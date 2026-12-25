@@ -349,7 +349,10 @@ impl Shower:
                     self.put("[")
                     self.list(&names.pool.list_items(args), ", ", d, marks)
                     self.close("]")
-            .Param(owner, index) => self.put(names.param_name(owner, index))
+            .Param(owner, index) =>
+                # An `impl Trait` parameter's name is no word of the source.
+                name := names.param_name(owner, index)
+                self.put(if name.starts_with("<"): "impl Trait" else: name)
             .Assoc(assoc, _, self_ty, _) =>
                 self.ty(self_ty, d, .None)
                 self.put("::")

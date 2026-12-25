@@ -13,7 +13,8 @@
 use pkg.check.body.{Ck, Declined, PlaceUse, Value, compound_op}
 use pkg.check.goals.{UNPROVED, choose, lacking, trait_call}
 use pkg.check.normal.stood
-use pkg.check.index.{key_of, literal_key, place_receiver, writable}
+use pkg.check.index.{key_of, known_base, literal_key, place_receiver, writable}
+use pkg.check.unsolved.still_unknown
 use pkg.check.operate.untaken
 use pkg.check.peek.keep_link
 use pkg.check.report.{REPORTED, no_deref, report, shown, spoiled}
@@ -70,7 +71,7 @@ fn whole(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]
     let .At(found, _) = reach(ck, base, .Write)? else:
         _ := ck.expr(key, .None)?
         return no_place(ck, rhs)
-    t := referent(ck, found)
+    t := known_base(ck, referent(ck, found), lhs)?
     if spoiled(ck, t):
         _ := ck.expr(key, .None)?
         return no_place(ck, rhs)
@@ -215,7 +216,7 @@ fn reach(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Reached, Declined]:
     while true:
         let .Some(link) = links.pop() else:
             break
-        t := referent(ck, found)
+        let t = referent(ck, found)
         if ck.src.kind(link) == FIELD_EXPR:
             if !spoiled(ck, found):
                 found = ck.field_named(t, ck.src.span_tokens(link)._1, link)?._1
@@ -225,6 +226,7 @@ fn reach(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Reached, Declined]:
             _ := ck.expr(key, .None)?
             found = t
             continue
+        t = known_base(ck, t, link)?
         k := key_at(ck, t, key)?
         if t == u32(STRING) || untaken(ck, ck.names.known.index, t, k._1):
             if use_ == .Write:
@@ -250,6 +252,7 @@ fn started(ck: &mut Ck, n: usize) -> Result[(u32, usize), Declined]:
     ck.parked[at] = v
     if kind != DEREF_EXPR:
         return .Ok((v._1, at))
+    _ := still_unknown(ck, v._1)
     match ck.ref_inner(v._1):
         .Some(inner) => .Ok((inner, at))
         .None => .Ok((no_deref(ck, v._1, n)?._1, at))

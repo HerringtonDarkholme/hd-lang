@@ -3889,6 +3889,7 @@ impl Ck:
     # `*e` at `n` for the value `v` of `e`.
     pub fn dereferenced(&mut self, n: usize, v: Value) -> Result[Value, Declined]:
         let (r, t) = v
+        _ := still_unknown(self, t)
         let .Some(inner) = self.ref_inner(t) else:
             return no_deref(self, t, n)
         if self.names.pool.trait_value(inner).is_some():
@@ -3901,6 +3902,7 @@ impl Ck:
     # The place `*e` at `n` for the value `v` of `e`.
     pub fn referent(&mut self, n: usize, v: Value) -> Result[Operand, Declined]:
         let (r, t) = v
+        _ := still_unknown(self, t)
         let .Some(ty) = self.ref_inner(t) else:
             let (v, t) = no_deref(self, t, n)?
             return .Ok(.Value(v, t))
@@ -5901,6 +5903,7 @@ impl Ck:
         if op == BANG:
             self.expect_at(t, u32(BOOL), e)?
             return .Ok((self.b.prim(P_NOT, &[r], t, self.syn(n)), t))
+        _ := still_unknown(self, t)
         found := self.shallow(t)
         if op == TILDE:
             whole := (found < u32(CHAR) && is_integer(u8(found))) || built_in(self, op, true, found)
@@ -6197,6 +6200,7 @@ impl Ck:
                 .Some(v) => return .Ok(v)
                 .None => pass
         let (r, t) = self.expr(args[0], .None)?
+        _ := still_unknown(self, t)
         match self.unwrapped_newtype((r, t), to, n)?:
             .Some(v) => return .Ok(v)
             .None => pass
@@ -6210,15 +6214,9 @@ impl Ck:
             .Some(v) => return .Ok(v)
             .None => pass
         if !self.is_number(t) || found == u32(CHAR):
-            pool := &self.names.pool
-            open := match pool.get(found):
-                .Ref(_, _, _) => pool.has_infer(found)
-                .Infer(_) => true
-                .Assoc(_, _, _, _) => !rigid(pool, found)
-                _ => false
-            if open:
-                return .Err("cast of a value whose type is open")
             no_cast(self, found, to, true, n)
+            if is_unknown(self, found):
+                _ := self.infer.unify(&mut self.names.pool, found, POISON)
             return .Ok(error_value(self, n))
         # A literal takes the target's type directly.
         class := self.class(found)
@@ -7329,7 +7327,8 @@ impl Ck:
             return unknown_variant(self, p, name, t, seen)
         let .Enum(_, variants, _) = &item.data else:
             return unknown_variant(self, p, name, t, seen)
-        token := self.variant_name(p, def)?
+        let .Some(token) = self.variant_name(p, t, def)? else:
+            return reject(self, p, seen)
         sym := self.sym(token)
         let .Some(found) = self.variant_index(def, variants, sym) else:
             return unknown_variant(self, p, name, t, seen)
@@ -7391,19 +7390,27 @@ impl Ck:
 
     # The token of the variant that the pattern `p` of an enum `def` names,
     # alone or after the enum (`flow.match.variant.shorthand`).
-    fn variant_name(&mut self, p: usize, def: u32) -> Result[u32, Declined]:
+    # `.None` for one after another type, which is reported.
+    fn variant_name(&mut self, p: usize, t: u32, def: u32) -> Result[u32?, Declined]:
         names := self.src.idents(p)
         if names.is_empty() || self.src.direct_token(p, DOT).is_none():
             return .Err("bare variant pattern")
         last := names[names.len() - 1]
         if names.len() > 1:
-            self.names_subject(&names.slice(0, names.len() - 1), def)?
-        .Ok(last)
+            if !self.names_subject(&names.slice(0, names.len() - 1), p, t, def)?:
+                return .Ok(.None)
+        .Ok(.Some(last))
 
-    # Declines a pattern whose type, written by the tokens `names`, is not
-    # the matched value's own, `def`: that is wrong
-    # (`flow.match.data.nominal`), and has no code.
-    fn names_subject(&mut self, names: &List[u32], def: u32) -> Result[void, Declined]:
+    # Whether the type that the pattern `p` writes by the tokens `names` is
+    # `def`, that of the matched value, whose type is `t`: another one is
+    # reported (`flow.match.data.nominal`).
+    fn names_subject(
+        &mut self,
+        names: &List[u32],
+        p: usize,
+        t: u32,
+        def: u32,
+    ) -> Result[bool, Declined]:
         text := self.src.text(names[0])
         let of = NONE
         if names.len() == 1 && text == "Self":
@@ -7443,7 +7450,17 @@ impl Ck:
                                 .unwrap_or(NONE)
                         _ => pass
                 .None => pass
-        if of == def: .Ok(()) else: .Err("pattern of another type")
+        if of == def && of != NONE:
+            return .Ok(true)
+        written := [for x in names => self.src.text(*x)].join(".")
+        if failed_use(self, text) || spoiled(self, t):
+            return .Ok(false)
+        if of != NONE || self.primitive(written).is_some():
+            to := shown(self, t)
+            report(self, "type-mismatch", p, "a pattern of the type $written, for a value of the type $to")
+        else:
+            report(self, "unknown-type", p, "no type named `$written`")
+        .Ok(false)
 
     pub fn data_pattern(
         &mut self,
@@ -7454,19 +7471,14 @@ impl Ck:
     ) -> Result[What, Declined]:
         let mut parts: List[Part] = []
         let mut named: Set[u32] = Set::new()
-        let count: usize? = match self.names.pool.adt(t):
-            .Some((def, _)) =>
-                match self.m.u.item(def):
-                    .Some(item) =>
-                        match &item.data:
-                            .Struct(fields, _) =>
-                                written := self.src.idents(p)
-                                self.names_subject(&written, def)?
-                                .Some(fields.len())
-                            .Enum(_, _, _) => .None
-                            _ => return .Err("struct pattern")
-                    .None => return .Err("struct pattern")
-            .None => .None
+        let count: usize? = .None
+        for (def, item, _) in self.declared_type(t):
+            match &item.data:
+                .Struct(fields, _) =>
+                    if !self.names_subject(&self.src.idents(p), p, t, def)?:
+                        return reject(self, p, seen)
+                    count = .Some(fields.len())
+                _ => pass
         for f in self.src.children(p):
             if self.src.kind(f) != DATA_PATTERN_FIELD:
                 continue
@@ -7494,8 +7506,10 @@ impl Ck:
             .Some(n) => .Ok(.Data(word(n), parts))
             # A value of another kind has no field, and each one named is an
             # error.
-            .None if !named.is_empty() => .Ok(.Wild)
-            .None => .Err("struct pattern of another type")
+            .None =>
+                if named.is_empty():
+                    _ := self.names_subject(&self.src.idents(p), p, t, NONE)?
+                .Ok(.Wild)
 
     # Whether a `break` leaves the loop whose body is `n`.
     pub fn has_break(&self, n: usize) -> bool:

@@ -7,6 +7,8 @@
 ## Cost: one check of each operand, one lookup of the left type's
 ## implementations and one solve, which the solver remembers.
 use pkg.check.noted.note_comparison
+use pkg.check.callable.unknown_value
+use pkg.check.unsolved.still_unknown
 use pkg.check.body.{Ck, Declined, Value, prim_op}
 use pkg.check.apart.apart
 use pkg.check.report.{
@@ -107,8 +109,11 @@ pub fn read_operand(ck: &mut Ck, op: u8, x: Value, n: usize) -> Result[Value, De
 
 ## `-v` or `~v` at `n` of a type `t` that is no number: `Neg` or `Not`.
 pub fn sign(ck: &mut Ck, op: u8, v: u32, t: u32, n: usize) -> Result[Value, Declined]:
-    if ck.is_open(t) || t == NEVER:
-        return .Err("operand type")
+    if ck.is_open(t):
+        unknown_value(ck, t, n, "operand")
+        return .Ok(error_value(ck, n))
+    if t == NEVER:
+        return .Ok((v, t))
     let (name, method) = if op == MINUS: ("Neg", "neg") else: ("Not", "not")
     trait_ := ck.names.child(ck.names.known.ops_module, ITEM, name)
     if unmet(ck, trait_, t, []):
@@ -202,6 +207,11 @@ pub fn with_left(ck: &mut Ck, op: u8, left: Side, r: usize, n: usize) -> Result[
     if spoiled(ck, left.t):
         _ := ck.expr(r, .Some(POISON))?
         return .Ok(error_value(ck, n))
+    # The operator is not reached, so its value is that of the left operand
+    # (`types.never.fits`).
+    if op != KW_IS && ck.shallow(left.t) == NEVER:
+        _ := ck.expr(r, .None)?
+        return if by_ref(op): .Ok((ck.coerce(left.v, NEVER, u32(BOOL), n)?, u32(BOOL))) else: .Ok((left.v, NEVER))
     if op == KW_IS:
         right := operand(ck, op, r, .Some(left.t), .Some(left.t))?
         if spoiled(ck, right.t):
@@ -255,6 +265,9 @@ pub fn with_left(ck: &mut Ck, op: u8, left: Side, r: usize, n: usize) -> Result[
 ## built-in rule covers and for which its trait has no implementation
 ## (`expr.op.no-impl`).
 pub fn no_operator(ck: &mut Ck, op: u8, at: u32, ct: u32, n: usize) -> Result[Value, Declined]:
+    if still_unknown(ck, at):
+        unknown_value(ck, at, ck.parts(n)[0], "operand")
+        return .Ok(error_value(ck, n))
     let (trait_, args) = if is_equality(op):
         (ck.names.known.eq, [])
     else if by_ref(op):
@@ -800,3 +813,22 @@ tests:
 
     fn said_with_ops(ops: string, cmp: string, source: string) -> string:
         told([("std.ops", ops), ("std.cmp", cmp)], source)
+
+    it("reports the use of a value whose type is not known"):
+        head := "fn any[T]() -> T: panic(\"\")\n\nfn stop() -> never: panic(\"\")\n\nfn f(n: i32) -> void:\n    "
+        for (body, says) in [
+            ("_ := any() + any()", "6 cannot-infer-type"),
+            ("_ := any() < any()", "6 cannot-infer-type"),
+            ("_ := -any()", "6 cannot-infer-type"),
+            ("_ := i32(any())", "6 not-callable"),
+            ("_ := i32(&1)", "6 not-callable"),
+            ("_ := *any()", "6 type-mismatch"),
+            ("_ := any()[n]", "6 cannot-infer-type"),
+            ("x := any()\n    x[n] = 1", "7 cannot-infer-type"),
+            ("for _ in any(): pass", "6 cannot-infer-type"),
+            # types.never.fits
+            ("_ := stop() + 1", ""),
+            ("b := stop() == 1\n    _c := b", ""),
+            ("_ := stop() + lost", "6 unknown-name"),
+        ]:
+            assert_equal(told([], "$head$body\n"), says, reason=body)

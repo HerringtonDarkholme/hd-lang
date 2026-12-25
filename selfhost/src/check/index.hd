@@ -5,6 +5,8 @@
 ## Cost: one check of the base and the key, and at most four solves, which
 ## the solver remembers.
 use pkg.check.body.{Ck, Declined, Operand, PlaceUse, Spot, Value}
+use pkg.check.callable.unknown_value
+use pkg.check.unsolved.still_unknown
 use pkg.check.goals.{judge, keys, trait_call}
 use pkg.check.operate.{narrow, untaken}
 use pkg.check.report.{REPORTED, error_value, report, shown, spoiled}
@@ -43,7 +45,7 @@ pub fn indexed(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[(usize, u32?, bo
         return .Ok((kids[0], .None, mutable))
     if ck.ref_inner(found).is_some():
         return .Ok((kids[0], .None, mutable))
-    t := ck.infer.resolve(&mut ck.names.pool, found)
+    t := known_base(ck, found, n)?
     if spoiled(ck, t):
         return .Err(REPORTED)
     # A byte is read from the string's value.
@@ -72,7 +74,7 @@ pub fn element_step(
         (.None, _) =>
             let (r, found) = ck.operand_value(b, base)
             whole := ck.infer.resolve(&mut ck.names.pool, found)
-            t := ck.ref_inner(whole).unwrap_or(whole)
+            t := known_base(ck, ck.ref_inner(whole).unwrap_or(whole), n)?
             if t == u32(STRING) && !sliced && !spoiled(ck, whole):
                 text := if t == whole: r else: ck.deref(r, whole, ck.syn(base))._0
                 return byte(ck, text, key, n)
@@ -162,6 +164,16 @@ fn key_value(ck: &mut Ck, key: usize) -> Result[u32, Declined]:
         arms := ck.b.record(&[then, els])
         return .Ok(ck.b.emit(IF, over, arms, u32(USIZE), at))
     ck.coerce(k, kt, u32(USIZE), key)
+
+## The type `t`, solved, that the base of the index `n` has: one that is not
+## known here is reported.
+pub fn known_base(ck: &mut Ck, t: u32, n: usize) -> Result[u32, Declined]:
+    if !still_unknown(ck, t):
+        return .Ok(ck.infer.resolve(&mut ck.names.pool, t))
+    kids := ck.parts(n)
+    unknown_value(ck, t, kids[0], "indexed value")
+    _ := ck.expr(kids[1], .None)?
+    .Err(REPORTED)
 
 # The key written at `key` of a value of type `t`: its value, type and node.
 pub fn key_of(ck: &mut Ck, t: u32, key: usize) -> Result[(u32, u32, usize), Declined]:

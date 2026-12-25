@@ -291,8 +291,9 @@ fn one_fact(
         .Untyped => fact_value(ck, e, single, .None)?
         _ => return .Ok(.None)
     found := ck.shallow(t)
-    if found == NEVER || found == VOID:
-        return .Err("fact without a value")
+    if found == NEVER:
+        # The facts are never given (`types.never.fits`).
+        return .Ok(.None)
     spot := ck.hold(r, t, word(e))
     object := ck.make_ref(&spot, false, true, word(e))
     shared := ck.b.body.ty[usize(object)]
@@ -576,8 +577,9 @@ tests:
     it("has no body without a line that attaches a value"):
         assert_equal(made("@track_caller\nfn f() -> void: pass\n"), ["no body"])
 
-    it("leaves a line that gives no value"):
-        assert_equal(made("@none()\nfn f() -> void: pass\n"), ["fact without a value"])
+    it("attaches `()`, which is a value"):
+        found := made("@none()\nfn f() -> void: pass\n")
+        assert(found[0].starts_with("app/none"), reason=found.join("\n"))
 
     # The body of `g` in a module where `f` has the facts of `lines`.
     fn read(lines: string, body: string) -> string:

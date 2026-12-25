@@ -537,9 +537,12 @@ pub fn power_base(ck: &mut Ck, t: u32, n: usize) -> Result[(u32, u32), Declined]
 ## `*e` at `n` reads through a value of the type `t`, which is no reference
 ## (`ref.deref.not-reference`).
 pub fn no_deref(ck: &mut Ck, t: u32, n: usize) -> Result[(u32, u32), Declined]:
-    if ck.is_open(ck.shallow(t)) && ck.class(t) == GENERAL:
-        return .Err("dereference of no reference")
-    wrong_value(ck, t, "`*` reads through a reference", ck.parts(n)[0])
+    says := "`*` reads through a reference"
+    if !is_unknown(ck, t):
+        return wrong_value(ck, t, says, ck.parts(n)[0])
+    report(ck, "type-mismatch", ck.parts(n)[0], "$says, found ${shown(ck, t)}")
+    _ := ck.infer.unify(&mut ck.names.pool, t, POISON)
+    .Ok(error_value(ck, n))
 
 ## The tuple `n` has `count` elements before its spread, if any, which do not
 ## fill the fixed ones of the expected type `want` (`expr.tuple.rest.collect`).

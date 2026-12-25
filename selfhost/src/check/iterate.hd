@@ -13,6 +13,8 @@ use pkg.check.bounds.CHOICE_BUILTIN
 use pkg.check.comprehend.Builder
 use pkg.check.cover.check_for
 use pkg.check.decide.{Arm, Part, Pattern}
+use pkg.check.callable.unknown_value
+use pkg.check.unsolved.still_unknown
 use pkg.check.goals.{UNPROVED, judge, trait_call}
 use pkg.syntax.kind.{ELSE_CLAUSE, LITERAL_EXPR, PAREN_EXPR}
 use pkg.syntax.token.{DOT_DOT, DOT_DOT_EQ, KW_TRUE}
@@ -290,6 +292,7 @@ pub fn iterate(
 ) -> Result[Value, Declined]:
     let (pattern, source) = of
     let (sr, found) = ck.expr(source, .None)?
+    _ := still_unknown(ck, found)
     st := ck.infer.resolve(&mut ck.names.pool, found)
     if spoiled(ck, st):
         return .Err(REPORTED)
@@ -298,7 +301,8 @@ pub fn iterate(
     if st == NEVER || st == VOID || ck.is_open(st) && ck.class(st) != GENERAL:
         return no_items(ck, st, source)
     if ck.is_open(st):
-        return .Err("loop over an open type")
+        unknown_value(ck, st, source, "loop's value")
+        return .Err(REPORTED)
     names := ck.names
     let cursor = sr
     let cursor_ty = st

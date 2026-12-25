@@ -21,7 +21,7 @@ use pkg.check.report.{
 }
 use std.collections.Set
 use std.mem.replace
-use pkg.check.body.{Ck, Declined, Member, Value}
+use pkg.check.body.{Ck, Declined, Member, Value, given_args}
 use pkg.resolve.show.show_ty
 use pkg.check.closures.{Built, FnWant, bounded, held, wanted}
 use pkg.check.crossing.{crossing_argument, passed}
@@ -36,6 +36,7 @@ use pkg.check.vararg.{Collects, First, vararg}
 use pkg.resolve.item.{Crossing, Field, FnSig}
 use pkg.resolve.names.HIDDEN
 use pkg.syntax.kind.{
+    ARGUMENT_LIST,
     BLOCK,
     CALL_EXPR,
     CLOSURE_EXPR,
@@ -371,8 +372,8 @@ pub fn arguments(
         values.push(v)
     .Ok((values, spoils))
 
-# The value that the argument `e` writes.
-fn value_of(ck: &Ck, e: usize) -> usize:
+## The value that the argument `e` writes.
+pub fn value_of(ck: &Ck, e: usize) -> usize:
     if ck.src.kind(e) == NAMED_ARGUMENT: ck.src.children(e)[0] else: e
 
 # Checks the arguments of the call `n` of `c` from the first on that names the
@@ -400,7 +401,7 @@ fn chosen_first(
         match &m.gives[i]:
             .One(k) if is_literal_fn(ck, e) => closures.push((k, e, ck.b.keep_place()))
             .One(k) =>
-                if !later(ck, &mut x, e, f.types[k], &mut out):
+                if !later(ck, &mut x, e, f.types[k], &mut out)?:
                     look(ck, c, f, &mut x, (k, e), met, &mut out)?
             .Rest => rest.push(e)
             .Each(free) =>
@@ -427,14 +428,48 @@ fn chosen_first(
 
 # Whether the argument `e` for one of the type `formal`, which the choice says
 # more of, is checked after it: a variant whose enum is known then only.
-fn later(ck: &mut Ck, x: &mut Contest, e: usize, formal: u32, out: &mut First) -> bool:
+#
+# What it holds is checked now, but for variants and functions, and tells which
+# enum it is of.
+fn later(
+    ck: &mut Ck,
+    x: &mut Contest,
+    e: usize,
+    formal: u32,
+    out: &mut First,
+) -> Result[bool, Declined]:
     let .Some(name) = variant_at(ck, e) else:
-        return false
-    if !x.names(ck, formal) || ck.has_variant(ck.shallow(formal), name):
-        return false
-    x.needs(name, formal)
+        return .Ok(false)
+    if !x.names(ck, formal) || known_variant(ck, e, name, formal):
+        return .Ok(false)
+    let mut within: List[(usize, u32)] = []
+    let mut work = [e]
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        for held in held_by(ck, at):
+            v := value_of(ck, held)
+            if variant_at(ck, v).is_some():
+                work.push(v)
+            else if !is_literal_fn(ck, v) && ck.src.kind(v) != SPREAD_EXPR:
+                found := ck.expr(v, .None)?
+                ck.parked[v] = found
+                within.push((v, found._1))
+    x.needs(e, formal, within)
     out.places[e] = ck.b.keep_place()
-    true
+    .Ok(true)
+
+# Whether the type `formal` says of which enum the variant `name` at `e` is, and
+# each variant that it holds.
+fn known_variant(ck: &mut Ck, e: usize, name: u32, formal: u32) -> bool:
+    ck.has_variant(ck.shallow(formal), name) && !held_by(ck, e).iter()
+        .any(fn(h): variant_at(ck, value_of(ck, *(*h))).is_some())
+
+## The arguments of the variant at `e`, in source order.
+pub fn held_by(ck: &Ck, e: usize) -> List[usize]:
+    let .Some(list) = ck.src.child(ck.unwrapped(e), ARGUMENT_LIST) else:
+        return []
+    given_args(ck.src, &ck.src.children(list)).unwrap_or([])
 
 # Checks the arguments `args` that the vararg collects, each as a part of one
 # whose trait's arguments are not known.
@@ -456,7 +491,7 @@ fn collected(
         formal := formals.takes(i, spread)
         let waits = false
         for t in formal:
-            waits = later(ck, x, e, t, out)
+            waits = later(ck, x, e, t, out)?
         if waits:
             continue
         v := ck.expr(e, hints.takes(i, spread))?
@@ -471,9 +506,9 @@ fn collected(
         x.gives(ck, whole, f.types[k])
     .Ok(())
 
-# The token that names the variant that the value `e` is or builds, when what
-# is expected there says of which enum (`expr.name.contextual`).
-fn variant_at(ck: &Ck, e: usize) -> u32?:
+## The token that names the variant that the value `e` is or builds, when what
+## is expected there says of which enum (`expr.name.contextual`).
+pub fn variant_at(ck: &Ck, e: usize) -> u32?:
     let at = ck.unwrapped(e)
     if ck.src.kind(at) == CALL_EXPR:
         at = ck.src.first_child(at)?

@@ -10,7 +10,7 @@ use pkg.check.goals.{judge, trait_call}
 use pkg.check.misuse.is_function
 use pkg.check.unknown.type_as_value
 use pkg.check.writable.{no_receiver_place, place_writable, read_only_receiver}
-use pkg.check.report.{error_value, is_unknown, report, shown, spoiled}
+use pkg.check.report.{error_value, is_unknown, meet_declared, report, shown, spoiled}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.src.Span
 use pkg.syntax.kind.{
@@ -42,17 +42,21 @@ fn callable(ck: &mut Ck, t: u32, name: string) -> Result[bool, Declined]:
         .Waits(_) => .Ok(true)
         _ => .Err("call of a value that is no function")
 
-# Reports the call `n` of a value of the unknown type `t`, which is an error's
-# from here on (`expr.call.callee-unknown`).
-fn untyped(ck: &mut Ck, t: u32, n: usize) -> void:
-    says := "the type of this callee is not known here: annotate the value it comes from"
-    report(ck, "cannot-infer-type", n, says)
+## Reports the use at `n` of a value of the unknown type `t`, which is an
+## error's from here on (`expr.call.callee-unknown`). `what` is the value.
+pub fn unknown_value(ck: &mut Ck, t: u32, n: usize, what: string) -> void:
+    if ck.m.bounds.excused || ck.m.met.is_some():
+        # A declaration with an error may be what leaves it unknown.
+        meet_declared(ck)
+    else:
+        says := "the type of this $what is not known here: annotate the value it comes from"
+        report(ck, "cannot-infer-type", n, says)
     _ := ck.infer.unify(&mut ck.names.pool, t, POISON)
 
 ## `f()` for a value `f` that is no function (`Ck::apply_call`).
 pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
     if is_unknown(ck, f._1):
-        untyped(ck, f._1, n)
+        unknown_value(ck, f._1, n, "callee")
         return uncallable(ck, args, n)
     ck.settle_literal(f._1)?
     t := ck.infer.resolve(&mut ck.names.pool, f._1)
@@ -142,7 +146,7 @@ pub fn call_place(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, 
     if spoiled(ck, found):
         return .Ok(VOID)
     if is_unknown(ck, found):
-        untyped(ck, found, lhs)
+        unknown_value(ck, found, lhs, "callee")
         return .Ok(VOID)
     ck.settle_literal(found)?
     held := ck.infer.resolve(&mut ck.names.pool, found)

@@ -239,8 +239,6 @@ pub fn unknown_payload(ck: &mut Ck, of: (u32, u32), fields: &List[Field], n: usi
 ## module is an error, and matched all the same
 ## (`flow.match.data.public`).
 pub fn pattern_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[(u32, u32)?, Declined]:
-    if ck.names.pool.has_assoc(t) || ck.names.pool.has_opaque(t) || ck.is_open(t):
-        return .Err("struct pattern of a type still open")
     let mut names: List[string] = []
     match ck.names.pool.get(t):
         .Adt(.Declared(def), args) =>
@@ -260,12 +258,8 @@ pub fn pattern_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[(u32, u
                             return .Ok(.Some((k, ck.names.pool.subst_owner(f.ty, def, &types))))
                         .None => pass
                     names = [for f in fields if ck.visible(def, f) => ck.names.text(f.name)]
-                .Enum(shared, _, _) if shared.is_empty() => pass
-                _ => return .Err("struct pattern")
-        .Param(_, _) => return .Err("struct pattern")
-        .Prim(_) => pass
-        .Adt(.Product(_), _) => pass
-        _ => return .Err("struct pattern")
+                _ => pass
+        _ => pass
     text := ck.src.text(name)
     best := meant(text, &names)
     report(ck, "unknown-field", n, "no field `$text` on ${shown(ck, t)}${did_you_mean(best)}")
@@ -276,7 +270,7 @@ pub fn pattern_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[(u32, u
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.checked_after
+    use pkg.check.alone.{checked_after, told}
     use pkg.check.report.{errors, errors_after}
 
     it("reads the variants of an enum once for all the names of one"):
@@ -529,3 +523,16 @@ fn h() -> i32:
             """6 cannot-infer-type: the type of the matched value is not known here; annotate it so `.Some` can be checked
 11 cannot-infer-type: the type of the matched value is not known here; annotate it so `.Some` can be checked""",
         )
+
+    it("reports a pattern of another type than the value's (flow.match.data.nominal)"):
+        head := "struct P:\n    x: i32\n\nstruct Q:\n    x: i32\n\nstruct W[T]:\n    x: T\n\nenum E:\n    A\n\nenum F:\n    A\n\ntrait As:\n    type Out\n\n"
+        for (body, says) in [
+            ("fn f(p: P) -> void:\n    let P { x: _ } = p", ""),
+            ("fn f(p: P) -> void:\n    let Q { x } = p\n    _ := x", "20 type-mismatch"),
+            ("fn f(p: P) -> void:\n    let Lost { x } = p\n    _ := x", "20 unknown-type"),
+            ("fn f[T](p: T) -> void:\n    let P { x } = p\n    _ := x", "20 unknown-field"),
+            ("fn f[T < As](p: W[T::Out]) -> T::Out:\n    let W { x } = p\n    x", ""),
+            ("fn f() -> void:\n    let P {} = 1", "20 type-mismatch"),
+            ("fn f(e: E) -> i32:\n    match e:\n        F.A => 1\n        _ => 2", "21 type-mismatch"),
+        ]:
+            assert_equal(told([], "$head$body\n"), says, reason=body)
