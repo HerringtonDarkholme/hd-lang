@@ -127,14 +127,19 @@ let NEEDS_ITEMS: string = "in spread: expected an iterable value"
 pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spread, Declined]:
     joins := ck.joins.contains_key(&elem)
     let (value, found) = ck.expr(e, if joins: .None else: .Some(list))?
-    ty := ck.infer.resolve(&mut ck.names.pool, found)
+    let ty = ck.infer.resolve(&mut ck.names.pool, found)
+    if spoiled(ck, ty):
+        return .Ok(Spread { value, ty: POISON, item: POISON, at: e })
     if ty == NEVER:
         # It stands for a list, which never exists.
         whole := ck.names.pool.list(&[elem])
         of := ck.applied(ck.names.known.list, whole)
         return .Ok(Spread { value: ck.coerce(value, NEVER, of, e)?, ty: of, item: elem, at: e })
     if ck.is_open(ty) && ck.class(ty) == GENERAL:
-        return .Err("spread of an unknown type")
+        # It must be a list (`expr.list.spread.type`).
+        whole := ck.names.pool.list(&[ck.infer.fresh(&mut ck.names.pool, GENERAL)])
+        ck.meet(ty, ck.applied(ck.names.known.list, whole))
+        ty = ck.infer.resolve(&mut ck.names.pool, ty)
     item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     args := ck.names.pool.list(&[item])
     goal := TraitRef { trait_: ck.names.known.iterable, self_ty: ty, args }
@@ -146,11 +151,13 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
         .Proves(p) =>
             if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
                 return .Err(UNPROVED)
+        # The body's end proves it, once its type is known.
+        .Waits(_) if ck.nominal(ty).is_some() =>
+            ck.owe_one(ty, ck.names.pool.intern_ty(&.TraitValue(goal.trait_, args, [])), .Used, e)
         # `expr.list.spread.type`
-        .Fails(_, _) =>
+        _ =>
             let (v, t) = wrong_value(ck, ty, NEEDS_ITEMS, e)?
             return .Ok(Spread { value: v, ty: t, item: t, at: e })
-        _ => return .Err("spread of no iterable value")
     if joins:
         # It contributes its item type (`expr.list.spread.inferred`).
         match ck.join_type(item, elem, e)?:
@@ -354,6 +361,9 @@ tests:
             ("_x := [1, panic(\"\")...]", "taken"),
             ("_x := [k, xs..., panic(\"\")...]", "taken"),
             ("let _x: List[bool] = [panic(\"\")...]", "taken"),
+            # One of an unknown type is a list, and one with an error is done.
+            ("_x := [1, any()...]", "taken"),
+            ("_x := [1, nope...]", "unknown-name"),
             ("_x := [true, xs...]", "no-common-type"),
             # types.lct.optional
             ("_x := [none, xs...]", "taken"),
@@ -364,7 +374,7 @@ tests:
             ("_x := [if b: 1 else: true]", "no-common-type"),
             ("_x := [1, true]", "no-common-type"),
         ]:
-            source := "use std.collections.List\n\nfn f(k: i32, b: bool, xs: List[i32], none: Option[i32], deep: Option[Option[i32]]) -> void:\n    $body\n"
+            source := "use std.collections.List\n\nfn any[T]() -> T: panic(\"\")\n\nfn f(k: i32, b: bool, xs: List[i32], none: Option[i32], deep: Option[Option[i32]]) -> void:\n    $body\n"
             assert_equal(verdict_with_lists(source), says, reason=body)
 
     it("gives an item of a hidden type's own literal that one type"):

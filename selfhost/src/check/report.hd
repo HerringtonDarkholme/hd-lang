@@ -30,6 +30,7 @@ use pkg.check.goals.{judge, refuted, unmet}
 use pkg.check.normal.rigid
 use pkg.check.rows.pending.{named, put_type, unnamed, waits_name}
 use pkg.check.rows.solve.Lacking
+use pkg.check.written.{field_note, float_note, marked_fields}
 use pkg.types.intern.NONE
 use pkg.resolve.names.Names
 use pkg.resolve.diag.{Diag, Diags}
@@ -179,9 +180,12 @@ pub fn shown(ck: &mut Ck, t: u32) -> string:
         return unnamed(solved)
     if ck.is_open(solved):
         class := ck.class(solved)
-        if class != GENERAL:
-            literal := if class == FLOAT_LIT: "a floating-point literal" else: "an integer literal"
-            return literal
+        return if class == GENERAL:
+            "{unknown}"
+        else if class == FLOAT_LIT:
+            "a floating-point literal"
+        else:
+            "an integer literal"
     # An open number inside another type has its default there.
     show_ty(ck.names, defaulted(ck, solved))
 
@@ -1083,7 +1087,17 @@ fn since(ck: &mut Ck, goal: (u32, u32), leaf: TraitRef) -> string:
     match ck.names.pool.get(leaf.self_ty):
         .Param(_, _) => out += "; declare that bound on ${shown(ck, leaf.self_ty)}"
         _ => pass
-    out
+    bound := goal._1
+    # `module.marker.unsatisfied.part`
+    for (name, self_ty) in marked_fields(ck.m.u, goal._0, bound):
+        let .Some((trait_, args)) = ck.names.pool.trait_value(bound) else:
+            break
+        match judge(ck, TraitRef { trait_, self_ty, args }):
+            .Ok(.Fails(_, _)) =>
+                lacks_it := shown(ck, self_ty)
+                return "$out${field_note(ck.names, name, lacks_it, bound)}"
+            _ => pass
+    "$out${float_note(ck.names, goal._0, bound)}"
 
 # Whether `t` is the type of a closure that changes a capture.
 fn changes(pool: &Pool, t: u32) -> bool:
@@ -1156,7 +1170,6 @@ let PLACES: List[(u16, string)] = [
     (MAP_ENTRY, "map"),
     (TUPLE_EXPR, "tuple element"),
     (DERIVATION, "member line list"),
-    (SPREAD_EXPR, "list spread"),
     (INDEX_EXPR, "index"),
     (RANGE_EXPR, "range bound"),
 ]
@@ -1177,6 +1190,17 @@ pub fn position(ck: &Ck, n: usize) -> string:
         # A label and its value are one place.
         if kind == PAREN_EXPR || kind == ARGUMENT_LIST:
             continue
+        # A spread is named after what holds it; a call's is an argument.
+        if kind == SPREAD_EXPR:
+            of := ck.src.kind(parents[at])
+            return if of == LIST_EXPR:
+                "list spread"
+            else if of == TUPLE_EXPR:
+                "tuple spread"
+            else if of == DATA_EXPR:
+                "copy-update source"
+            else:
+                "argument"
         return PLACES.find(fn(p): p._0 == kind).map(fn(p): p._1).unwrap_or("result")
     "value"
 

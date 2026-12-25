@@ -4,37 +4,92 @@
 ## `Ck::list_of` (`crates/hd_check/src/literal_builder.rs`).
 ##
 ## Cost: one check and one call an argument.
-use pkg.check.body.{Ck, Declined, Spot}
+use pkg.check.body.{Ck, Declined, Spot, Value}
 use pkg.check.lends.Lent
-use pkg.check.report.{error_value, report, spoiled}
+use pkg.check.report.{error_value, meet_declared, report, shown, shown_pair, spoiled}
 use pkg.syntax.kind.SPREAD_EXPR
 use pkg.tir.body.{L_ASSIGNED, READ_USE}
 use pkg.tir.tag.NEW_TUPLE
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, USIZE, VOID}
 
+## The arguments of a call that chooses an instantiation of its trait, checked
+## before the choice, each by the node of its value.
+pub struct First:
+    ## Those that chose, with the types of their own.
+    pub early: Map[usize, Value] = {}
+    ## The others, and whether each is an error's value.
+    pub done: Map[usize, (u32, bool)] = {}
+    ## The values that a spread tuple holds, or `.None` for one with an error.
+    pub parts: Map[usize, List[Value]?] = {}
+    ## The places where those that are not checked yet run.
+    pub places: Map[usize, usize] = {}
+
+impl First:
+    # The value of `e`, checked against `want` when it was not checked before.
+    fn value(&mut self, ck: &mut Ck, e: usize, want: u32?) -> Result[Value, Declined]:
+        for v in self.early.remove(&e):
+            return .Ok(v)
+        from := ck.b.here()
+        v := ck.expr(e, want)?
+        for place in self.places.remove(&e):
+            ck.b.put_in_place(place, from)
+        .Ok(v)
+
+## What the arguments of a vararg are checked against: a list's item, or a
+## tuple's elements and then its rest's item
+## (`fn.vararg.collect.tuple-expr`).
+pub struct Collects:
+    whole: u32
+    wants: List[u32] = []
+    tail: u32 = NONE
+    item: u32? = .None
+    is_list: bool = false
+
+impl Collects:
+    ## The vararg of the type `want` that the arguments `args` give.
+    pub fn new(ck: &mut Ck, args: &List[usize], want: u32) -> Collects:
+        whole := ck.infer.resolve(&mut ck.names.pool, want)
+        item := ck.names.pool.sole_arg(whole, ck.names.known.list)
+        if item.is_some():
+            return Collects { whole, item, is_list: true }
+        # A type parameter that a tuple gives takes anything.
+        let .Some((elems, tail)) = ck.names.pool.product_parts(whole) else:
+            return Collects { whole }
+        # Values of another number than the elements are one error.
+        spreads := args.iter().any(fn(e): ck.src.kind(*(*e)) == SPREAD_EXPR)
+        fits := tail != NONE || spreads || elems.len() == args.len()
+        wants := if fits: elems else: []
+        let of: u32? = if tail == NONE:
+            .None
+        else:
+            ck.names.pool.sole_arg(tail, ck.names.known.list)
+        Collects { whole, wants, tail, item: of }
+
+    ## The type that the argument `i` is checked against; that of the operand
+    ## for a spread, whose list after a tuple's elements is its rest. `.None`
+    ## for one of a tuple that is known as a whole only, and for a spread that
+    ## no rest takes.
+    pub fn takes(&self, i: usize, spread: bool) -> u32?:
+        if spread:
+            if i == 0: .Some(self.whole) else if self.tail == NONE: .None else: .Some(self.tail)
+        else if i < self.wants.len():
+            .Some(self.wants[i])
+        else:
+            self.item
+
 ## The value of the vararg of type `want` that the arguments `args` of the
-## call `n` give.
-pub fn vararg(ck: &mut Ck, args: &List[usize], want: u32, n: usize) -> Result[u32, Declined]:
-    lt := ck.infer.resolve(&mut ck.names.pool, want)
-    # What each argument is checked against: a list's item, or a tuple's
-    # elements and then its rest's item (`fn.vararg.collect.tuple-expr`).
-    let item: u32? = ck.names.pool.sole_arg(lt, ck.names.known.list)
-    is_list := item.is_some()
-    let mut wants: List[u32] = []
-    let tail = NONE
-    match ck.names.pool.product_parts(lt):
-        .Some((elems, rest)) =>
-            # Values of another number than the elements are one error.
-            spreads := args.iter().any(fn(e): ck.src.kind(*(*e)) == SPREAD_EXPR)
-            if rest != NONE || spreads || elems.len() == args.len():
-                wants = elems
-            if rest != NONE:
-                tail = rest
-                item = ck.names.pool.sole_arg(rest, ck.names.known.list)
-        # A list, or a type parameter that a tuple gives.
-        .None => pass
-    fixed := wants.len()
+## call `n` give. `first` has the values of those that were checked before.
+pub fn vararg(
+    ck: &mut Ck,
+    args: &List[usize],
+    want: u32,
+    first: &mut First,
+    n: usize,
+) -> Result[u32, Declined]:
+    by := Collects::new(ck, args, want)
+    let (lt, tail, is_list) = (by.whole, by.tail, by.is_list)
+    fixed := by.wants.len()
     let mut items: List[u32] = []
     let mut types: List[u32] = []
     for i in 0..args.len():
@@ -51,21 +106,17 @@ pub fn vararg(ck: &mut Ck, args: &List[usize], want: u32, n: usize) -> Result[u3
             return .Ok(error_value(ck, n)._0)
         if spread && i != 0 && (tail == NONE || i != fixed):
             # `expr.call.spread.vararg`
-            let (_, given) = ck.expr(ck.parts(e)[0], .None)?
+            let (_, given) = first.value(ck, ck.parts(e)[0], .None)?
             if spoiled(ck, given):
                 return .Ok(error_value(ck, n)._0)
+            if tail != NONE:
+                return .Ok(short_of(ck, lt, fixed, i, e))
             says := "in spread: the vararg's tuple type has no rest element for a list"
             report(ck, "type-mismatch", e, says)
             return .Ok(error_value(ck, n)._0)
         at := if spread: ck.parts(e)[0] else: e
-        # The last spread after a tuple's elements is its rest.
-        to := if spread:
-            Option.Some(if i == 0: lt else: tail)
-        else if i < fixed:
-            .Some(wants[i])
-        else:
-            item
-        let (r, t) = ck.expr(at, to)?
+        to := by.takes(i, spread)
+        let (r, t) = first.value(ck, at, to)?
         v := match to:
             .Some(w) => ck.coerce(r, t, w, at)?
             .None => r
@@ -80,9 +131,22 @@ pub fn vararg(ck: &mut Ck, args: &List[usize], want: u32, n: usize) -> Result[u3
     if tail != NONE:
         return rest_tuple(ck, lt, &items, .None, n)
     whole := ck.names.pool.product(ck.names.pool.list(&types), NONE)
-    ck.expect_at(whole, lt, if args.is_empty(): n else: args[0])?
+    if ck.infer.unify(&mut ck.names.pool, whole, lt).is_some():
+        given := ck.infer.resolve(&mut ck.names.pool, whole)
+        if !ck.names.pool.has_poison(given):
+            let (wants, found) = shown_pair(ck, lt, whole)
+            report(ck, "type-mismatch", n, "in argument: expected $wants, found $found")
+        return .Ok(error_value(ck, n)._0)
     fields := ck.b.record(&items)
     .Ok(ck.b.emit(NEW_TUPLE, NONE, fields, whole, ck.syn(n)))
+
+# Reports that `found` values stand at `n` before the rest of the tuple type
+# `t`, which takes `fixed` there (`expr.tuple.rest.collect`).
+fn short_of(ck: &mut Ck, t: u32, fixed: usize, found: usize, n: usize) -> u32:
+    elements := if fixed == 1: "1 element" else: "$fixed elements"
+    says := "${shown(ck, t)} takes $elements before its rest, found $found"
+    report(ck, "type-mismatch", n, says)
+    error_value(ck, n)._0
 
 ## The value of the rest tuple type `t`: `items` fill its fixed elements, and
 ## the others go into a new list, or `tail` is the rest
@@ -98,7 +162,7 @@ pub fn rest_tuple(
         return .Err("rest of no tuple")
     fixed := elems.len()
     if items.len() < fixed || (tail.is_some() && items.len() != fixed):
-        return .Err("tuple of another length")
+        return .Ok(short_of(ck, t, fixed, items.len(), n))
     last := match tail:
         .Some(v) => v
         .None => list_of(ck, &items.slice(fixed, items.len()), rest, n)?
@@ -110,7 +174,10 @@ pub fn list_of(ck: &mut Ck, items: &List[u32], ty: u32, n: usize) -> Result[u32,
     syn := ck.syn(n)
     trait_ := ck.names.known.from_list_literal
     let .Some((_, args)) = ck.nominal(ty) else:
-        return .Err("vararg that is no list")
+        # The parameter's declaration has the error
+        # (`fn.vararg.type.kinds`).
+        meet_declared(ck)
+        return .Ok(error_value(ck, n)._0)
     targs := ck.names.pool.list_items(args)
     choice := ck.builder_choice(false)?
     count := ck.b.const_value(u32(USIZE), u64(items.len()))
@@ -126,7 +193,8 @@ pub fn list_of(ck: &mut Ck, items: &List[u32], ty: u32, n: usize) -> Result[u32,
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.verdict_with_lists
+    use pkg.check.alone.{list_modules, verdict_with_lists}
+    use pkg.check.report.placed_errors
 
     it("collects and spreads the rest of a tuple"):
         head := "use std.collections.List\n\ntype R = (i32, List[i32]...)\n\nfn total(a: i32, xs...: List[i32]) -> i32:\n    a\n\nfn label(p...: (string, List[i32]...)) -> i32:\n    1\n\n"
@@ -149,7 +217,8 @@ tests:
             # fn.vararg.collect.tuple-expr
             ("    label(\"a\", 1, 2) + label(\"b\") + label(\"c\", xs...)\n", "taken"),
             ("    label(1)\n", "type-mismatch"),
-            ("    label()\n", "tuple of another length"),
+            ("    label()\n", "type-mismatch"),
+            ("    label(\"a\", 1, xs...)\n", "type-mismatch"),
         ]:
             source := "${head}fn f(k: i32, xs: List[i32]) -> i32:\n$body"
             assert_equal(verdict_with_lists(source), says, reason=body)
@@ -160,3 +229,29 @@ tests:
         for (rest, says) in [("xs...", "taken"), ("&k", "local-reference-escapes")]:
             source := "${head}fn f(xs: List[&i32]) -> List[&i32]:\n    let k = 1\n    let t: (i32, List[&i32]...) = (1, $rest)\n    t._1\n"
             assert_equal(verdict_with_lists(source), says, reason=rest)
+
+    it("reports values that do not collect into the vararg's type"):
+        # expr.tuple.rest.collect, fn.vararg.collect.tuple-expr
+        head := "use std.collections.List\n\nfn label(p...: (string, List[i32]...)) -> i32: 1\n\nfn two(p...: (i32, bool)) -> i32: 1\n\nfn bad(p...: (i32, i32...)) -> i32: 1\n\n"
+        for (call, says) in [
+            (
+                "label()",
+                "10:5 type-mismatch: (string, List[i32]...) takes 1 element before its rest, found 0",
+            ),
+            (
+                "label(\"a\", 1, xs...)",
+                "10:19 type-mismatch: (string, List[i32]...) takes 1 element before its rest, found 2",
+            ),
+            (
+                "label(xs...)",
+                "10:11 type-mismatch: in argument: expected (string, List[i32]...), found List[i32]",
+            ),
+            (
+                "two(1)",
+                "10:5 type-mismatch: in argument: expected (i32, bool), found (usize,)",
+            ),
+            # The declaration has the error (types.tuple.rest.list).
+            ("bad(1, 2)", ""),
+        ]:
+            source := "${head}fn f(xs: List[i32]) -> i32:\n    $call\n"
+            assert_equal(placed_errors(list_modules(), "", source), says, reason=call)

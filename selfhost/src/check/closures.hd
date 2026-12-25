@@ -46,6 +46,7 @@ use pkg.check.suspend.{await_cold, awaits, cold}
 use pkg.check.writable.{no_callee_place, place_writable}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.resolve.lower.{row_of, ty as lower_ty}
+use pkg.resolve.sig.vararg_type
 use pkg.resolve.src.is_type
 use pkg.resolve.state.{FN_PARAMS, Lower, STATIC_LIFETIME, Unit}
 use pkg.syntax.kind.{
@@ -362,6 +363,9 @@ pub fn closure_value(
             (t, false)
         .Some(at) => (ck.written_ty(at)?, false)
         .None => ck.join_target(expected_ret)
+    # A list's vararg is the rest of its inputs (`fn.type.vararg-rest`).
+    variadic := p.form.as_ref().is_some_and(fn(f): f.variadic)
+    inputs := if variadic && lists(ck, types.last()): REST else: FIXED
     let (opened, read) = (ck.opened.slots.len(), ck.opened.read.len())
     let ret = declared
     if p.ret.is_some():
@@ -378,7 +382,7 @@ pub fn closure_value(
     if p.name != NONE:
         # The name's type before the body: a result that it does not write
         # is what the body joins to.
-        t := signature(ck, &types, declared, written, suspends, &wanted, n)?
+        t := signature(ck, &types, declared, written, (suspends, inputs), &wanted, n)?
         own = ck.b.local(t, p.name, if p.fixed: L_ASSIGNED | L_SHORT else: L_ASSIGNED, ck.syn(n))
         ck.scopes[around_params][p.name] = own
     # A row that it does not write is found where its body ends.
@@ -467,7 +471,7 @@ pub fn closure_value(
     circular := !wrote && calls_itself(ck, &sub, recurs, n)?
     # Its callers have nothing to say of a type that an error left out.
     result := if circular: POISON else: declared
-    sig := signature(ck, &types, result, given, suspends, &wanted, n)?
+    sig := signature(ck, &types, result, given, (suspends, inputs), &wanted, n)?
     if recurs && !circular:
         # What its body read of its type is its type but for the row.
         read := ck.zonk(ck.b.body.local_ty[usize(own)])?
@@ -565,22 +569,30 @@ fn calls_itself(ck: &mut Ck, sub: &OpenSub, recurs: bool, n: usize) -> Result[bo
 fn circular_result(name: string) -> string:
     "`$name` calls itself through functions without a result type; write its result type"
 
+# Whether `t` is a list type.
+fn lists(ck: &mut Ck, t: u32?) -> bool:
+    let .Some(whole) = t else:
+        return false
+    solved := ck.infer.resolve(&mut ck.names.pool, whole)
+    ck.names.pool.adt(solved).is_some_and(fn(a): a._0 == ck.names.known.list)
+
 fn signature(
     ck: &mut Ck,
     types: &List[u32],
     ret: u32,
     row: u32,
-    suspends: bool,
+    form: (bool, u8),
     wanted: &(Wanted?),
     n: usize,
 ) -> Result[u32, Declined]:
+    let (suspends, inputs) = form
     deps := dependency_map(ck, types, ret, wanted, n)?
     # The map is that of the types as solved so far: over a variable, solving
     # it would add the slots again.
     solved := [for t in types => ck.infer.resolve(&mut ck.names.pool, *t)]
     result := ck.infer.resolve(&mut ck.names.pool, ret)
     params := ck.names.pool.list(&solved)
-    .Ok(ck.names.pool.intern_ty(&.Fn(params, result, row, suspends, FIXED, deps)))
+    .Ok(ck.names.pool.intern_ty(&.Fn(params, result, row, suspends, inputs, deps)))
 
 # Declares the parameter `p`, and gives what its type writes at each
 # reference slot where that is a lifetime. `how` is whether the body sees it,
@@ -635,8 +647,11 @@ fn parameter(
     let .Some(at) = ck.src.name(p) else:
         return .Err("closure parameter form")
     name := ck.sym(at)
-    if ck.src.direct_token(p, ELLIPSIS).is_some():
-        return .Err("vararg of a local function")
+    if seen == SEEN && ck.src.direct_token(p, ELLIPSIS).is_some():
+        _ := ck.lowered_with(p, fn(l: &mut Lower, at: usize) -> u32:
+            vararg_type(l, at, t)
+            VOID
+        , .None)?
     if seen == NOT_SEEN:
         hidden := ck.b.local(t, name, L_NOT_YET, ck.syn(p))
         ck.scopes[ck.scopes.len() - 1][name] = hidden
@@ -1026,9 +1041,9 @@ pub fn call_with(
     if spoiled(ck, t):
         # Its arguments are still checked.
         for a in args:
-            if ck.src.kind(*a) == NAMED_ARGUMENT || ck.src.kind(*a) == SPREAD_EXPR:
-                return .Err("form of an argument after an error")
-            _ := ck.expr(*a, .Some(u32(POISON)))?
+            named := ck.src.kind(*a) == NAMED_ARGUMENT || ck.src.kind(*a) == SPREAD_EXPR
+            e := if named: ck.src.children(*a)[0] else: *a
+            _ := ck.expr(e, .Some(u32(POISON)))?
         return .Ok(error_value(ck, n))
     match ck.ref_inner(t):
         .Some(inner) =>
@@ -1603,3 +1618,12 @@ tests:
         ]:
             source := "fn f() -> void:\n    let n = 0\n    $body\n"
             assert_equal(placed_errors([("std.ops", FN_TRAITS)], head, source), says, reason=body)
+
+    it("checks each argument of a call whose callee has an error"):
+        source := "fn f(xs: i32) -> void:\n    g := nope\n    _ := g(1, a=lost)\n    _ := g(gone...)\n"
+        assert_equal(
+            placed_errors([], "", source),
+            """2:10 unknown-name: `nope` is not defined
+3:17 unknown-name: `lost` is not defined
+4:12 unknown-name: `gone` is not defined""",
+        )

@@ -56,7 +56,11 @@ pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
         let (r, t) = ck.expr(*k, .Some(element))?
         values.push(ck.coerce(r, t, element, *k)?)
     match hint:
-        .Some(h) if ck.is_open(element) && ck.class(element) != GENERAL => ck.expect_ty(element, h)?
+        .Some(h) if ck.is_open(element) && ck.class(element) != GENERAL =>
+            told := ck.m.reports.len()
+            ck.expect_at(element, h, kids[0])?
+            if ck.m.reports.len() != told:
+                return .Err(REPORTED)
         _ => pass
     if !takes_range(ck, element):
         # `expr.range.bound.numeric`
@@ -289,10 +293,11 @@ pub fn iterate(
     st := ck.infer.resolve(&mut ck.names.pool, found)
     if spoiled(ck, st):
         return .Err(REPORTED)
-    # No implementation is for a number, whichever type a literal has.
-    if st != NEVER && st != VOID && ck.is_open(st) && ck.class(st) != GENERAL:
+    # No implementation is for a number, whichever type a literal has, nor for
+    # `()` or `never`.
+    if st == NEVER || st == VOID || ck.is_open(st) && ck.class(st) != GENERAL:
         return no_items(ck, st, source)
-    if st == NEVER || st == VOID || ck.is_open(st):
+    if ck.is_open(st):
         return .Err("loop over an open type")
     names := ck.names
     let cursor = sr
@@ -659,3 +664,18 @@ fn f() -> usize:
     n
 """
         assert_equal(verdict_of_loop(source), "taken")
+
+    it("reports a loop over a value of no items"):
+        head := "fn none(): pass\n\nfn stop() -> never: stop()\n\nfn f() -> void:\n    "
+        for (body, says) in [
+            ("for _ in none(): pass", "6 unsatisfied-trait-bound"),
+            ("for _ in stop(): pass", "6 unsatisfied-trait-bound"),
+        ]:
+            assert_equal(told([], "$head$body\n"), says, reason=body)
+
+    it("reports a range of another number than the one expected"):
+        # expr.range.expected
+        ops := "pub struct Range[T]:\n    pub start: T\n    pub end: T\n    pub inclusive: bool\n"
+        for (ty, says) in [("i64", ""), ("string", "4 type-mismatch"), ("f64", "4 type-mismatch")]:
+            source := "use std.ops.Range\n\nfn f() -> void:\n    let _r: Range[$ty] = 1..2\n"
+            assert_equal(told([("std.ops", ops)], source), says, reason=ty)

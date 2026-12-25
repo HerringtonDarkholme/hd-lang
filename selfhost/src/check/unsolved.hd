@@ -11,6 +11,7 @@
 ## an unsolved one is walked once more, and its errors are sorted.
 use pkg.check.body.Ck
 use pkg.check.binds.unpicked
+use pkg.check.instantiate.candidates
 use pkg.check.goals.{PENDING, judge, meet_all, open_parts}
 use pkg.check.normal.unstood
 use pkg.check.report.{is_unknown, report, shown}
@@ -251,7 +252,7 @@ pub fn ambiguous_calls(ck: &mut Ck) -> void:
             .slice(0, count) => ck.infer.resolve(&mut ck.names.pool, a)]
         if ck.names.pool.has_infer(t) || !args.iter().any(fn(a): ck.names.pool.has_infer(*(*a))):
             continue
-        fit := fitting(ck, trait_, t, &args)
+        fit := candidates(ck, trait_, t, &args)
         if fit.len() < 2:
             continue
         n := usize(ck.b.body.syn[i])

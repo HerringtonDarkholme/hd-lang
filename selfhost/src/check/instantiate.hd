@@ -20,6 +20,8 @@ use pkg.types.pool.VOID
 use pkg.types.unify.GENERAL
 use std.collections.Set
 
+let UNINITIALIZED: string = "possibly-uninitialized-binding"
+
 ## The instantiations that a call may take.
 pub struct Contest:
     ## The arguments of the trait in each.
@@ -35,7 +37,7 @@ pub struct Contest:
     # each with what its parameter takes.
     variants: List[(u32, u32)] = []
     # Whether an argument is an error's value, which fits any.
-    spoilt: bool = false
+    pub spoilt: bool = false
     # The callee with the trait's arguments unknown, for the types of its
     # parameters.
     apart: Member
@@ -161,7 +163,13 @@ impl Contest:
         if fit.len() == 1:
             take(ck, &self.owner, fit[0])
             return .Ok(())
-        if self.spoilt:
+        # An argument with an error tells nothing, and has said so. One that
+        # may not be initialized has its type (`trait.resolve.applies`).
+        at := ck.src.span(n)
+        own := ck.m.reports.rows.last().is_some_and(
+            fn(d): at.lo <= d.span.lo && d.span.hi <= at.hi && d.code != UNINITIALIZED
+        )
+        if self.spoilt || own:
             return .Err(REPORTED)
         listed := if fit.is_empty(): &self.fit else: &fit
         shows := [for args in listed => ck.names.pool.intern_ty(&.TraitValue(c.owner, *args, []))]
@@ -234,7 +242,7 @@ fn is_literal(ck: &mut Ck, t: u32) -> bool:
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.check.alone.{told, work_of}
+    use pkg.check.alone.{list_modules, told, work_of}
 
     fn body(line: string) -> string:
         head := """trait Take[A]:
@@ -388,6 +396,39 @@ impl Build[i32] for X:
             ("_ := q.run(fn(v): 300)", "ambiguous-method"),
         ]:
             assert_equal(told([], body(line)), "104 $says", reason=line)
+
+    it("chooses by what a vararg collects and by what a spread supplies"):
+        # `fn.vararg.collect.list`, `expr.call.spread.fills`
+        head := "use std.collections.List\n\ntrait Gather[T]:\n    fn gather(&self, xs...: List[T]) -> i32\n    fn two(&self, a: T, b: i32) -> i32\n\nstruct X: pass\n\nimpl Gather[i32] for X:\n    fn gather(&self, xs...: List[i32]) -> i32: 1\n    fn two(&self, a: i32, b: i32) -> i32: b\n\nimpl Gather[bool] for X:\n    fn gather(&self, xs...: List[bool]) -> i32: 2\n    fn two(&self, a: bool, b: i32) -> i32: b\n\nfn f(x: X, k: i32, l: List[bool], t: (bool, i32)) -> void:\n    _ := "
+        for (call, says) in [
+            ("x.gather(k, 1)", ""),
+            ("x.gather(true)", ""),
+            ("x.gather(l...)", ""),
+            ("x.gather(xs=l)", ""),
+            ("x.two(t...)", ""),
+            ("x.two(true, k)", ""),
+            ("x.gather()", "18 ambiguous-method"),
+            ("x.gather(\"a\")", "18 type-mismatch"),
+        ]:
+            assert_equal(told(list_modules(), "$head$call\n"), says, reason=call)
+
+    it("chooses among the bounds of a type parameter by the call"):
+        # `trait.resolve.applies`, `trait.resolve.many-apply`
+        head := "trait Conv[A]:\n    fn conv(&self) -> A\n    fn put(&self, a: A) -> i32\n    fn build(a: A) -> Self\n\n"
+        for (body, says) in [
+            ("let _a: bool = t.conv()", ""),
+            ("let _a: i32 = t.conv()", ""),
+            ("_ := t.put(true)", ""),
+            ("_ := T::build(true)", ""),
+            ("_ := t.conv()", "7 ambiguous-method"),
+            ("_ := t.put(\"a\")", "7 type-mismatch"),
+        ]:
+            source := "${head}fn f[T < Conv[i32] & Conv[bool]](t: T) -> void:\n    $body\n"
+            assert_equal(told([], source), says, reason=body)
+
+    it("adds no error to one in the call's own arguments"):
+        # `trait.resolve.applies`
+        assert_equal(told([], body("_ := x.take(lost)")), "104 unknown-name")
 
     it("checks a nest of such calls in one pass"):
         nest := fn(depth: usize) -> usize:

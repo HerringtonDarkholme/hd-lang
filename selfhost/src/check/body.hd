@@ -237,6 +237,7 @@ use pkg.check.binds.{
     unpicked,
 }
 use pkg.check.goals.{
+    PENDING,
     choose,
     judge,
     one_impl,
@@ -726,7 +727,12 @@ pub let ABSENT: string = "unknown-method: no method of the name"
 # Why a function without `self` is no method.
 let NO_RECEIVER: string = "unknown-method: associated function as a method"
 
-let NO_TYPES: string = "a function value takes no type arguments"
+# What an error says of the binding `name` in a template's body
+# (`module.package.template-private.no-binding`).
+fn in_a_template(name: string) -> string:
+    "a template body cannot name the top-level binding `$name`"
+
+pub let NO_TYPES: string = "a function value takes no type arguments"
 
 ## Why the port leaves a body to the Rust checker.
 pub type Declined = string
@@ -3628,7 +3634,11 @@ impl Ck:
             _ := self.expr(rhs, .None)?
             return .Ok(error_value(self, s)._0)
         base := self.parts(lhs)[0]
-        target := if kind == FIELD_EXPR && self.named_type(base)?.is_none():
+        target := if (
+            kind == FIELD_EXPR
+            && self.named_type(base)?.is_none()
+            && self.module_global(lhs).is_none()
+        ):
             b := self.place_for(base, .None, .Write)?
             of := match &b:
                 .Place(p) => p.ty
@@ -3651,6 +3661,9 @@ impl Ck:
             self.place_for(lhs, .None, .Write)?
         let p = match target:
             .Place(p) => p
+            .Value(_, t) if self.shallow(t) == NEVER =>
+                _ := self.expr(rhs, .None)?
+                return .Ok(VOID)
             .Value(_, t) =>
                 if !spoiled(self, t):
                     if kind == FIELD_EXPR && self.named_type(base)?.is_none():
@@ -3659,6 +3672,9 @@ impl Ck:
                         report(self, "invalid-assignment-target", lhs, NO_TARGET)
                 return .Ok(error_value(self, s)._0)
         stored := self.infer.resolve(&mut self.names.pool, p.ty)
+        if spoiled(self, stored):
+            _ := self.expr(rhs, .None)?
+            return .Ok(error_value(self, s)._0)
         if self.names.pool.trait_value(stored).is_some():
             # `trait.dyn.ref.no-store`
             whole := match p.root:
@@ -3932,8 +3948,7 @@ impl Ck:
             .Ok(at) => at.is_some()
             .Err(_) => self.m.tops.contains_key(&name)
         if named && in_template(self):
-            message := "a template body cannot name the top-level binding `$name`"
-            report(self, "template-names-binding", self.at, message)
+            report(self, "template-names-binding", self.at, in_a_template(name))
             return .Err("what follows a binding that a template names")
         found
 
@@ -4069,7 +4084,8 @@ impl Ck:
                 .Some(module) =>
                     let .Some(def) = self.exported(module, self.src.span_tokens(at)._1, at)? else:
                         return .Err(REPORTED)
-                    .Ok(.Some((def, written)))
+                    # A binding is a value.
+                    .Ok(if self.m.u.kind_of(def) == .Some(BINDING): .None else: .Some((def, written)))
                 .None => .Ok(.None)
         if self.src.kind(at) != NAME_EXPR:
             return .Ok(.None)
@@ -4134,8 +4150,6 @@ impl Ck:
                         l.names.pool.intern_ty(&.Row(row))
                     )?
                 )
-            else if tokens.len() == 1 && self.find_local(self.sym(tokens[0])).is_some():
-                return .Err("local value as a type argument")
             else if self.kind_named(tokens[0]) == .Some(TRAIT_HEAD):
                 # One for a row parameter is a key, whose slot says so.
                 out.push(open_constant(self, t))
@@ -4206,7 +4220,7 @@ impl Ck:
     pub fn exported(&mut self, module: string, name: u32, n: usize) -> Result[u32?, Declined]:
         text := self.src.text(name)
         match self.m.u.export(module, text):
-            .Found(def, kind) if kind != BINDING =>
+            .Found(def, kind) if kind != BINDING || !self.declared_here(def) =>
                 module_used(self, module, self.src.span_tokens(n)._0)
                 name_used(self, def, name)
                 .Ok(.Some(def))
@@ -4216,7 +4230,7 @@ impl Ck:
             .Failed(code) if code == "private-import" =>
                 report(self, code, n, "`$module` declares `$text` without `pub`")
                 .Ok(.None)
-            .Found(def, _) if self.declared_here(def) =>
+            .Found(_, _) =>
                 # A binding of this module is one of its names, and this one is
                 # not visible here (`names.scope.not-in-initializer`).
                 _ := unknown_name(self, text, n, .Value)?
@@ -4225,7 +4239,25 @@ impl Ck:
             .Failed(_) =>
                 meet_declared(self)
                 .Ok(.None)
-            _ => .Err("member of a module")
+
+    ## The binding of another module that `n` names through it, as
+    ## `posix.MAIN_SEPARATOR` does, with its type (`expr.name.qualified`).
+    pub fn module_global(&mut self, n: usize) -> (u32, u32)?:
+        if self.src.kind(n) != FIELD_EXPR && self.src.kind(n) != PATH_EXPR:
+            return .None
+        module := self.module_named(self.parts(n)[0])?
+        name := self.src.span_tokens(n)._1
+        let .Found(def, kind) = self.m.u.export(module, self.src.text(name)) else:
+            return .None
+        if kind != BINDING || self.declared_here(def):
+            return .None
+        let .Binding(ty) = &self.m.u.item(def)?.data else:
+            return .None
+        module_used(self, module, self.src.span_tokens(n)._0)
+        name_used(self, def, name)
+        if in_template(self):
+            report(self, "template-names-binding", n, in_a_template(self.src.text(name)))
+        .Some((def, ty))
 
     # The type the alias `item`, which `head` names, stands for, at new
     # variables.
@@ -4405,6 +4437,9 @@ impl Ck:
                     _ := self.b.read_global(def, READ_USE, ty, self.syn(n))
                     return .Ok(.Place(Spot { root: .Global(def, ty), path: [], ty }))
                 .None => pass
+        for (def, ty) in self.module_global(n):
+            _ := self.b.read_global(def, READ_USE, ty, self.syn(n))
+            return .Ok(.Place(Spot { root: .Global(def, ty), path: [], ty }))
         let (v, t) = self.expr(n, want)?
         .Ok(.Value(v, t))
 
@@ -4708,6 +4743,12 @@ impl Ck:
     ) -> Result[Value, Declined]:
         base := self.parts(callee)[0]
         name := self.src.span_tokens(callee)._1
+        for (def, ty) in self.module_global(callee):
+            # A binding that holds a function value (`module.init.binding`).
+            if !written.is_empty():
+                report(self, "argument-count", self.type_list(n), NO_TYPES)
+            f := self.b.read_global(def, READ_USE, ty, self.syn(callee))
+            return call_value(self, (f, ty), args, n)
         match self.module_named(base):
             .Some(module) =>
                 let .Some(def) = self.exported(module, name, callee)? else:
@@ -4739,6 +4780,9 @@ impl Ck:
         # `v::name(..)` is the call `v.name(..)` (`fn.ref.call`).
         let (c, recv, of) = self.receiver(base, name, written, n, false)?
         if c.def == NONE:
+            if self.shallow(of) == NEVER:
+                alone(self, args)?
+                return .Ok((recv, of))
             return call_value(self, (recv, of), args, n)
         self.call_member(&c, .Some(recv), args, n, want)
 
@@ -4791,6 +4835,12 @@ impl Ck:
         found := peeked.unwrap_or(op.map(fn(v): v._1).unwrap_or(POISON))
         if spoiled(self, found):
             let (v, t) = error_value(self, base)
+            return .Ok((Member { def: NONE, written: [] }, v, t))
+        if self.shallow(found) == NEVER:
+            # It ends the body before the call.
+            let (v, t) = match op:
+                .Some(v) => v
+                .None => self.expr(base, .None)?
             return .Ok((Member { def: NONE, written: [] }, v, t))
         self.settle_literal(found)?
         known := self.infer.resolve(&mut self.names.pool, found)
@@ -5035,6 +5085,14 @@ impl Ck:
             return .Err(REPORTED)
         if trait_ == self.names.known.structure && template_self(self, trait_).is_none():
             return .Err("structure-outside-template")
+        given := self.m.bounds.clause_args(solved, trait_)
+        if given.iter().any(fn(a): *(*a) != args):
+            # Several bounds are instantiations of one trait, and the call
+            # chooses (`trait.resolve.instantiation`).
+            let .Some(vars) = trait_vars(self, trait_) else:
+                return .Err("trait in scope that cannot be read")
+            through := Through { self_ty: solved, choice: CHOICE_BUILTIN, value: PENDING }
+            return .Ok(Member { def, owner: trait_, owner_args: vars, through: .Some(through) })
         .Ok(
             Member {
                 def,
@@ -5244,6 +5302,9 @@ impl Ck:
         let t = self.infer.resolve(&mut self.names.pool, t0)
         while self.ref_inner(t).is_some():
             (r, t) = self.deref(r, t, self.syn(at._0))
+        # The body ends before the field.
+        if t == NEVER:
+            return .Ok((r, t))
         for f in shared_param(self, t, name):
             return shared_field(self, r, t, &f, false, at._1).ok_or("enum without variants")
         for (k, ft) in &self.field_path(t, name, at._1)?:
@@ -5310,7 +5371,7 @@ impl Ck:
                     hidden_field(self, t, name, n)
                 types := self.names.pool.list_items(args)
                 .Ok((k, self.normal(self.names.pool.subst_owner(f.ty, def, &types))))
-            .Prim(_) if t != NEVER && t != VOID && t != POISON =>
+            .Prim(_) if t != NEVER && t != POISON =>
                 no_field(self, t, name, n)
                 .Ok((0, POISON))
             .Fn(_, _, _, _, _, _) =>
@@ -5332,6 +5393,12 @@ impl Ck:
                 no_field(self, t, name, n)
                 .Ok((0, POISON))
             .TraitValue(_, _, _) =>
+                no_field(self, t, name, n)
+                .Ok((0, POISON))
+            .Closure(_, _, _, _, _, _) =>
+                no_field(self, t, name, n)
+                .Ok((0, POISON))
+            .Assoc(_, _, _, _) if rigid(&self.names.pool, t) =>
                 no_field(self, t, name, n)
                 .Ok((0, POISON))
             _ => .Err("field")
@@ -5662,8 +5729,6 @@ impl Ck:
         let mut lists: Map[usize, Spread] = {}
         for i in 0..kids.len():
             k := &kids[i]
-            if self.src.kind(*k) == COMPREHENSION_EXPR || (map && spread[i]):
-                return .Err("spread in a literal")
             if spread[i]:
                 e := self.parts(*k)[0]
                 lists[i] = spread_operand(self, e, sites[0]._0, built.ty)?
@@ -5680,7 +5745,9 @@ impl Ck:
             let (site, closes) = sites[arity - 1 - i]
             if closes:
                 self.close_join(site)
-                self.expect_ty(built.targs[arity - 1 - i], site)?
+                # What the items join to stands for each of them.
+                first := if kids.is_empty(): n else if map: self.parts(kids[0])[arity - 1 - i] else: kids[0]
+                self.expect_at(site, built.targs[arity - 1 - i], first)?
         for i in 0..items.len():
             match lists.get(&i):
                 .Some(from) => built.extend(self, from)?

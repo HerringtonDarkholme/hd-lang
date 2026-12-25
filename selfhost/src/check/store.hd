@@ -202,8 +202,8 @@ fn reach(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Reached, Declined]:
             kids := ck.parts(at)
             if kind == INDEX_EXPR && kids.len() != 2:
                 return .Err("index of several keys")
-            # A member of a type is a value.
-            if kind == FIELD_EXPR && ck.named_type(kids[0])?.is_some():
+            # A member of a type is a value, and one of a module a name.
+            if kind == FIELD_EXPR && ck.names_member(kids[0])?:
                 break
             links.push(at)
         else if kind != PAREN_EXPR:
@@ -242,6 +242,8 @@ fn started(ck: &mut Ck, n: usize) -> Result[(u32, usize), Declined]:
             return .Ok((ck.b.body.local_ty[usize(l)], n))
         for (_, t) in ck.global(ck.src.text(ck.first(n)))?:
             return .Ok((t, n))
+    for (_, t) in ck.module_global(n):
+        return .Ok((t, n))
     at := if kind == DEREF_EXPR: ck.parts(n)[0] else: n
     v := ck.expr(at, .None)?
     ck.parked[at] = v

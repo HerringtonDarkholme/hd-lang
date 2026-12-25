@@ -19,7 +19,8 @@ use pkg.check.header.Heads
 use pkg.check.normal.{normal_in, rigid}
 use pkg.resolve.item.{AliasUse, Generic, Item}
 use pkg.resolve.lower.bound_goals
-use pkg.resolve.state.STATIC_LIFETIME
+use pkg.resolve.names.Names
+use pkg.resolve.state.{STATIC_LIFETIME, Unit}
 use pkg.types.answer.{Answer, NO_PROOF}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
@@ -69,9 +70,9 @@ pub fn fails(h: &mut Heads, t: u32, bound: u32, slot: u32) -> bool:
         _ => false
 
 # What a missing `Ord` of a float adds, as rustc's notes suggest `total_cmp`.
-fn float_note(h: &Heads, t: u32, bound: u32) -> string:
-    ord := h.names.pool.trait_value(bound).is_some_and(fn(b): b._0 == h.names.known.ord)
-    float := match h.names.pool.get(t):
+pub fn float_note(names: &Names, t: u32, bound: u32) -> string:
+    ord := names.pool.trait_value(bound).is_some_and(fn(b): b._0 == names.known.ord)
+    float := match names.pool.get(t):
         .Prim(p) => is_float(p)
         _ => false
     if ord && float:
@@ -79,20 +80,30 @@ fn float_note(h: &Heads, t: u32, bound: u32) -> string:
     ""
 
 # The first field of the struct or enum `t` that lacks the thread marker
-# `bound` (`module.marker.unsatisfied.part`). A std type's fields are private,
-# and its own rule names the marker. Cost: a goal a field, on an error only.
+# `bound` (`module.marker.unsatisfied.part`). Cost: a goal a field, on an
+# error only.
 fn marker_note(h: &mut Heads, t: u32, bound: u32, slot: u32) -> string:
-    known := &h.names.known
-    marker := h.names.pool.trait_value(bound).map(fn(b): b._0).unwrap_or(NONE)
+    for (name, of) in marked_fields(h.u, t, bound):
+        if fails(h, of, bound, slot):
+            shown := h.show(of)
+            return field_note(h.names, name, shown, bound)
+    ""
+
+## The fields of the struct or enum `t` that the thread marker `bound` asks
+## for, each with its type at `t`. A std type's fields are private, and its
+## own rule names the marker.
+pub fn marked_fields(u: &mut Unit, t: u32, bound: u32) -> List[(u32, u32)]:
+    known := &u.names.known
+    marker := u.names.pool.trait_value(bound).map(fn(b): b._0).unwrap_or(NONE)
     if marker == NONE || (marker != known.send && marker != known.sync):
-        return ""
-    let .Some((def, args)) = h.names.pool.adt(t) else:
-        return ""
-    module := h.names.module_of(def)
+        return []
+    let .Some((def, args)) = u.names.pool.adt(t) else:
+        return []
+    module := u.names.module_of(def)
     if module == "std" || module.starts_with("std."):
-        return ""
-    let .Some(item) = h.u.item(def) else:
-        return ""
+        return []
+    let .Some(item) = u.item(def) else:
+        return []
     fields := match &item.data:
         .Struct(fs, _) => [for f in fs => (f.name, f.ty)]
         .Enum(_, variants, _) =>
@@ -102,13 +113,14 @@ fn marker_note(h: &mut Heads, t: u32, bound: u32, slot: u32) -> string:
                     all.push((f.name, f.ty))
             all
         _ => []
-    items := h.names.pool.list_items(args)
-    for (name, ty) in &fields:
-        of := h.names.pool.subst_owner(ty, def, &items)
-        if fails(h, of, bound, slot):
-            shown := h.show(of)
-            return ": its field `${h.names.text(name)}` is $shown, which is not ${h.names.display_name(marker)}"
-    ""
+    items := u.names.pool.list_items(args)
+    [for (name, ty) in &fields => (name, u.names.pool.subst_owner(ty, def, &items))]
+
+## What a message says of the field `name`, whose type `shown` lacks the
+## marker `bound`.
+pub fn field_note(names: &Names, name: u32, shown: string, bound: u32) -> string:
+    marker := names.pool.trait_value(bound).map(fn(b): b._0).unwrap_or(NONE)
+    ": its field `${names.text(name)}` is $shown, which is not ${names.display_name(marker)}"
 
 ## One error for each written argument that misses a bound of its parameter,
 ## or a binding of it (`trait.bound.no-implied.positions`).
@@ -129,7 +141,7 @@ pub fn arg_bounds(h: &mut Heads, goals: &Goals, slot: u32) -> void:
             continue
         args := h.names.pool.trait_value(bound).map(fn(b): b._1).unwrap_or(EMPTY_LIST)
         bare := h.names.pool.intern_ty(&.TraitValue(trait_, args, []))
-        note := float_note(h, a, bare)
+        note := float_note(h.names, a, bare)
         part := marker_note(h, a, bare, slot)
         message := "${h.show(a)} does not implement ${h.show(bare)} in `$name`$note$part"
         h.report(slot, "unsatisfied-trait-bound", message)
@@ -379,7 +391,7 @@ pub fn check_defaults(h: &mut Heads, generics: &List[Generic]) -> void:
                 b := &g.bounds[k]
                 match ask(h, d, *b, 0):
                     .Some(.Fails(_)) =>
-                        note := float_note(h, d, *b)
+                        note := float_note(h.names, d, *b)
                         message := "the default ${h.show(d)} does not implement ${h.show(*b)}$note"
                         h.report(0, "unsatisfied-trait-bound", message)
                         break

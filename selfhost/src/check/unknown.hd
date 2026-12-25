@@ -4,8 +4,7 @@
 ## (`type-used-as-value`).
 ##
 ## The use goes on as a value of the type `POISON`, of which nothing more is
-## reported (`check.report`). A name that may be declared in a way this port
-## does not follow is declined instead.
+## reported (`check.report`).
 ##
 ## Cost: nothing for a name that is found. An error costs one pass over the
 ## names in scope.
@@ -34,24 +33,6 @@ pub enum Role:
 # of its own.
 let REGISTER: List[string] = ["it", "it_each", "it_prop"]
 
-# Why nothing certain can be said of `name` at the node `n`, which no local,
-# top-level binding or item of the scope has; `.None` when nothing declares
-# it.
-fn uncertain(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
-    sym := ck.names.sym(name)
-    # `Self` may build a newtype. A constant parameter is no value
-    # (`types.generic.const.no-runtime-value`).
-    if name == "Self" && ck.self_ty.is_some():
-        return .Some("unknown-name: `Self` as a value")
-    # An assignment sees bindings only.
-    if role == .Binding && !names_global(ck, name):
-        return .None
-    if ck.m.locals.at(sym, ck.src.span(n).lo).is_some():
-        return .Some("name of an item")
-    if ck.scope.lookup(name).is_some() || names_builtin(ck, name):
-        return .Some("name of an item")
-    .None
-
 ## Whether a `use` that failed is all that the scope has for `name`. The
 ## `use` has an error of its own, for which the body is refused, and nothing
 ## more is reported of the name.
@@ -73,24 +54,16 @@ pub fn names_global(ck: &mut Ck, name: string) -> bool:
                 .None => true
         _ => false
 
-# Whether `name` is a type of the language.
-fn names_builtin(ck: &Ck, name: string) -> bool:
-    name == "never" || name == "void" || ck.primitive(name).is_some()
-
-## Reports that nothing declares `name`, which `$name` writes at `at` in the
-## string literal `n`. The literal goes on without it.
-pub fn unknown_in_literal(ck: &mut Ck, name: string, n: usize, at: Span) -> Result[void, Declined]:
+## Reports at `said` that nothing declares `name`, which a string literal
+## writes at `at`. The literal goes on without it.
+pub fn unknown_in_literal(ck: &mut Ck, name: string, said: Span, at: Span) -> void:
     if failed_use(ck, name):
-        return .Ok(())
-    match uncertain(ck, name, n, .Value):
-        .Some(why) => return .Err(why)
-        .None => pass
-    best := misspelt(ck, name, n, .Binding)
-    report(ck, "unknown-name", n, "`$name` is not defined${did_you_mean(best)}")
+        return
+    best := misspelt(ck, name, at.lo, .Binding)
+    ck.m.reports.error("unknown-name", said, "`$name` is not defined${did_you_mean(best)}")
     match best:
         .Some(b) => ck.m.reports.add_fix("write `$b`", true, at, b)
         .None => pass
-    .Ok(())
 
 # The line at which the file's `tests:` block ended before the node `n`, which
 # registers a test by `name` and so is meant for it: that of the first token
@@ -110,9 +83,6 @@ fn tests_ended(ck: &mut Ck, name: string, n: usize) -> usize?:
 pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[Value, Declined]:
     if failed_use(ck, name):
         return .Ok(error_value(ck, n))
-    match uncertain(ck, name, n, role):
-        .Some(why) => return .Err(why)
-        .None => pass
     first := ck.first(n)
     for line in tests_ended(ck, name, n):
         says := "`$name` is not defined here; this line is outside the `tests:` block, which ended at line $line"
@@ -131,7 +101,7 @@ pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[V
         ImportHint {}
     else:
         ck.m.u.r.world.hint(name)
-    best := if hint.text.is_empty(): misspelt(ck, name, n, role) else: .None
+    best := if hint.text.is_empty(): misspelt(ck, name, ck.src.span(n).lo, role) else: .None
     report(ck, "unknown-name", n, "`$name` is not defined${hint.text}${did_you_mean(best)}")
     hint.add_fix(ck.src, &mut *ck.m.reports)
     match best:
@@ -172,10 +142,10 @@ fn named_by(ck: &mut Ck, n: usize) -> string:
         at = ck.parts(at)[0]
     [for t in ck.src.tokens(at) => ck.src.text(t)].join("")
 
-## The value in scope at `n` that `name` most likely means for `role`: a
+## The value in scope at byte `at` that `name` most likely means for `role`: a
 ## local, a top-level binding, or an item that is read as a value, or called
 ## (`Ck::value_typo`).
-pub fn misspelt(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
+pub fn misspelt(ck: &mut Ck, name: string, at: u32, role: Role) -> string?:
     call := role == .Call
     let mut candidates: List[string] = []
     for frame in &ck.scopes:
@@ -184,7 +154,6 @@ pub fn misspelt(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
     candidates.extend(ck.scope.name.clone())
     for (top, _) in &ck.m.tops:
         candidates.push(*top)
-    at := ck.src.span(n).lo
     for l in &ck.m.locals.items:
         if l.lo <= at && at < l.hi:
             candidates.push(ck.names.text(l.name))
@@ -225,6 +194,7 @@ fn names_value(ck: &mut Ck, name: string, at: u32, role: Role) -> bool:
 
 tests:
     use std.testing.assert_equal
+    use pkg.check.alone.told
     use pkg.check.report.errors
 
     it("reports a name that nothing declares, once for each use"):
@@ -405,3 +375,22 @@ fn f[T](x: T) -> void:
   fix: while true(1):
 19 unknown-name: `loop` is not defined""",
         )
+
+    it("reports the name of a type or a module where a value is needed"):
+        # names.module.other-module.value
+        head := "use std.times\n\nstruct P:\n    x: i32\n\n"
+        for (line, says) in [
+            ("times", "unknown-name"),
+            ("times[0]", "unknown-name"),
+            ("P", "type-used-as-value"),
+            ("i32", "type-used-as-value"),
+            ("\"\$P\"", "unknown-name"),
+            ("\"\$i32\"", "unknown-name"),
+        ]:
+            source := "${head}fn f() -> void:\n    _ := $line\n"
+            got := told([("std.times", "pub fn ms() -> i32: 1\n")], source)
+            assert_equal(got, "7 $says", reason=line)
+
+    it("reports `Self` as a value"):
+        source := "struct P:\n    x: i32\n\nimpl P:\n    fn a() -> void:\n        _ := Self\n"
+        assert_equal(told([], source), "6 unknown-name")

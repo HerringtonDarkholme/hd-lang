@@ -110,9 +110,9 @@ fn built(ck: &Ck, t: u32) -> (u32, List[u32])?:
 pub fn unknown_data(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]:
     path := named_path(ck, at)
     if ck.src.kind(path) == FIELD_EXPR:
-        if ck.module_named(ck.parts(path)[0]).is_some():
-            return .Err("literal of an unknown type")
-        message := "no type named `${path_text(ck, path)}`"
+        # What a module has is a binding here, and one without it is reported.
+        kind := if ck.module_named(ck.parts(path)[0]).is_some(): ": not a data type" else: ""
+        message := "no type named `${path_text(ck, path)}`$kind"
         report(ck, "unknown-type", at, message)
         return .Ok(error_value(ck, n))
     if ck.src.kind(path) != NAME_EXPR:
@@ -121,8 +121,6 @@ pub fn unknown_data(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]
     text := ck.src.text(token)
     if failed_use(ck, text):
         return .Ok(error_value(ck, n))
-    if ck.scope.lookup(text).is_some():
-        return .Err("literal of an unknown type")
     if ck.primitive(text).is_some():
         report(ck, "unknown-type", at, "no type named `$text`: not a data type")
         return .Ok(error_value(ck, n))
@@ -375,3 +373,11 @@ fn g(x: i32) -> i32:
     x
 """
         assert_equal(errors(source), "15 unknown-name: `z` is not defined")
+
+    it("reports a literal of a name through a module that is no data type"):
+        others := [("std.m", "pub let limit: i32 = 1\n\npub fn make() -> i32: 1\n")]
+        for name in ["limit", "make"]:
+            assert_equal(
+                errors_after(others.clone(), "use std.m\n\nfn f() -> void:\n    _ := m.$name { x: 1 }\n"),
+                "4 unknown-type: no type named `m.$name`: not a data type",
+            )

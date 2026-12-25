@@ -13,15 +13,17 @@ use pkg.check.report.{REPORTED, report}
 use pkg.resolve.item.Generic
 use pkg.check.remote.is_remote
 use pkg.resolve.lower.{before, const_arg, lane_count, trait_value}
+use pkg.resolve.heads.FN
+use pkg.resolve.scope.{ITEM, MODULE}
 use pkg.resolve.state.Lower
 use pkg.syntax.kind.{CONST_ARGUMENT, NAMED_TYPE, PAREN_TYPE, TYPE_ARGS_EXPR, UNION_TYPE}
 use pkg.types.intern.NONE
 use pkg.types.pool.POISON
 use pkg.types.unify.GENERAL
 
-## Whether the written argument `n` is a constant: an expression, or a name
-## of a constant parameter or a top-level binding. `LEFT | RIGHT` reads as a
-## union, whose first member tells what it is.
+## Whether the written argument `n` is no type: an expression, or a name of a
+## value or of nothing, whose slot says what it had to be. `LEFT | RIGHT`
+## reads as a union, whose first member tells what it is.
 pub fn is_constant(ck: &mut Ck, n0: usize) -> bool:
     let n = n0
     let kind = ck.src.kind(n)
@@ -33,20 +35,28 @@ pub fn is_constant(ck: &mut Ck, n0: usize) -> bool:
     if kind == CONST_ARGUMENT:
         return true
     let (first, last) = ck.src.span_tokens(n)
-    if kind != NAMED_TYPE || first != last || first == NONE:
+    if kind != NAMED_TYPE || first == NONE:
         return false
     text := ck.src.text(first)
     name := ck.names.sym(text)
-    if ck.gn.ty_named(name).is_some():
+    if ck.find_local(name).is_some():
+        return true
+    if first != last || ck.gn.ty_named(name).is_some():
         return false
     if ck.gn.consts.first_index(name).is_some() || ck.m.tops.contains_key(&text):
         return true
+    match ck.m.locals.at(name, ck.src.span(n).lo):
+        .Some((_, kind)) => return kind == FN
+        .None => pass
     let .Some(b) = ck.scope.lookup(text) else:
-        return false
+        return ck.primitive(text).is_none()
+    if b.kind != ITEM:
+        return b.kind == MODULE
     let .Some(item) = ck.m.u.item(b.value) else:
         return false
     match &item.data:
         .Binding(_) => true
+        .Fn(_, _) => true
         _ => false
 
 ## The open type that stands for the argument `n`, a constant or a trait,
@@ -98,6 +108,11 @@ pub fn settle(
                     value
                 )?
                 ck.expect_ty(written[k], v)?
+            (.Some(n), .None) if ck.src.kind(n) == NAMED_TYPE && !gs[k].row =>
+                # Its name is that of no type.
+                _ := ck.const_args.remove(&written[k])
+                t := ck.lowered_ty(n)?
+                _ := ck.infer.unify(&mut ck.names.pool, written[k], t)
             _ =>
                 # A constant slot also takes its default's value.
                 if node.is_some() || names_type(ck, written[k]):
@@ -219,7 +234,8 @@ pub fn unsolvable(
         _ := ck.infer.unify(&mut ck.names.pool, vars[k], POISON)
 
 tests:
-    use pkg.check.alone.judge
+    use std.testing.assert_equal
+    use pkg.check.alone.{judge, told}
 
     it("gives a written constant its slot's type and value"):
         head := "SIZE := 4\n\nstruct Fixed[T, N < const usize]:\n    value: T\n\nfn make[T, N < const usize](value: T) -> Fixed[T, N]:\n    Fixed { value }\n\nfn keep[T, N < const usize](value: Fixed[T, N]) -> Fixed[T, N]:\n    value\n\n"
@@ -329,3 +345,17 @@ tests:
                 ),
             ],
         )
+
+    it("reports a name that is no constant, or no type, by its slot"):
+        # types.generic.const.argument.kind, types.generic.const.evaluate
+        head := "fn size[N < const usize]() -> usize: 1\n\nfn same[T](x: T) -> T: x\n\nfn f(n: usize) -> void:\n    _ := "
+        for (call, says) in [
+            ("size::[n]()", "nonconstant-generic-argument"),
+            ("size::[n + 1]()", "nonconstant-generic-argument"),
+            ("size::[size]()", "nonconstant-generic-argument"),
+            ("size::[lost]()", "unknown-name"),
+            ("size::[i32]()", "generic-kind-mismatch"),
+            ("same::[n](1)", "unknown-type"),
+            ("same::[lost](1)", "unknown-type"),
+        ]:
+            assert_equal(told([], "$head$call\n"), "6 $says", reason=call)

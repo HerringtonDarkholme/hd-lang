@@ -988,3 +988,25 @@ tests:
                 says,
                 reason=body,
             )
+
+    it("takes a member of a call that does not return as that call"):
+        # types.never.fits
+        head := "fn stop() -> never: stop()\n\nfn none(): pass\n\nfn f(n: i32) -> void:\n    "
+        for (body, says) in [
+            ("stop().x", ""),
+            ("stop().x.y", ""),
+            ("stop().x = n", ""),
+            ("stop().go(n)", ""),
+            ("let _a: i32 = stop().x", ""),
+            ("_ := none().x", "6 unknown-field: no field `x` on ()"),
+            # The arguments of a call that has an error are checked still.
+            (
+                "_ := lost.go(a=absent)",
+                "6 unknown-name: `lost` is not defined\n6 unknown-name: `absent` is not defined",
+            ),
+            (
+                "_ := lost.go(absent...)",
+                "6 unknown-name: `lost` is not defined\n6 unknown-name: `absent` is not defined",
+            ),
+        ]:
+            assert_equal(errors("$head$body\n"), says, reason=body)

@@ -29,7 +29,7 @@ use pkg.resolve.fresh.fresh_default
 use pkg.resolve.generic_scope.Scoped
 use pkg.resolve.item.{FnSig, Generic}
 use pkg.resolve.lower.generics
-use pkg.resolve.sig.{anonymous_parameter, default_order, final_bare_fn}
+use pkg.resolve.sig.{anonymous_parameter, default_order, final_bare_fn, final_vararg}
 use pkg.resolve.src.is_type
 use pkg.resolve.state.{Lower, Mark}
 use pkg.syntax.kind.{
@@ -42,7 +42,7 @@ use pkg.syntax.kind.{
     PARAMETER_LIST,
     REQUIREMENT_ROW,
 }
-use pkg.syntax.token.{BANG, LIFETIME}
+use pkg.syntax.token.{BANG, ELLIPSIS, LIFETIME}
 use pkg.tir.body.{KIND_FN, KIND_TEST_CASE, L_READ, L_VIEW, S_GENERIC, word}
 use pkg.tir.tag.{CALL_VALUE, CLOSURE}
 use pkg.types.intern.NONE
@@ -58,6 +58,8 @@ pub struct Form:
     ## For each default, the local that holds its closure and a bit for each
     ## earlier parameter it views; `NONE` where there is no default.
     pub defaults: List[(u32, u32)]
+    ## Whether the last one is a vararg (`fn.vararg.form`).
+    pub variadic: bool = false
     ## The generic function that a call instantiates, its type arguments,
     ## and the type expected of the call.
     pub over: (Template, List[u32])? = .None
@@ -112,6 +114,7 @@ impl Form:
             sig: FnSig {
                 generics,
                 params,
+                variadic: self.variadic,
                 defaults: [for d in &self.defaults => d._0 != NONE],
                 ret: VOID,
                 row: EMPTY_ROW,
@@ -223,6 +226,7 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
         let .Some(t) = ck.src.name(*p) else:
             return .Err("closure parameter form")
         form.names.push(ck.sym(t))
+        form.variadic = ck.src.direct_token(*p, ELLIPSIS).is_some()
         form.defaults.push((NONE, 0))
     scope := ck.gn.mark()
     # `types.impl-parameter.anonymous`
@@ -294,6 +298,7 @@ fn ordered(
     params := nodes.clone()
     _ := ck.lowered_with(at, fn(l: &mut Lower, n: usize) -> u32:
         default_order(l, &params, true, final_bare_fn(l, &params, &gs))
+        final_vararg(l, &params)
         VOID
     , .None)?
     .Ok(())
@@ -649,8 +654,7 @@ pub fn local_default(
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.told
-    use pkg.check.alone.verdict
+    use pkg.check.alone.{list_modules, told, verdict}
 
     it("checks a local function as a closure bound to its name"):
         for (body, says) in [
@@ -972,3 +976,17 @@ tests:
             ("local(fn(x): x + 1)", "5 closure-parameter-needs-annotation"),
         ]:
             assert_equal(told([], "$head$value\n"), says, reason=value)
+
+    it("gives a local function a vararg"):
+        # fn.vararg.form, fn.vararg.final, fn.vararg.type.kinds
+        for (params, calls, says) in [
+            ("a: i32, xs...: List[i32]", "g(1) + g(1, 2, 3) + g(1, l...) + g(1, xs=[2])", ""),
+            ("a: i32, xs...: List[i32]", "g(1, true)", "5 type-mismatch"),
+            ("a: i32, xs...: (i32, bool)", "g(1, 2, true)", ""),
+            # fn.type.vararg-rest, fn.type.rest-call
+            ("a: i32, xs...: List[i32]", "(g)(1, 2, 3)", ""),
+            ("xs...: List[i32], a: i32", "1", "4 nonfinal-vararg"),
+            ("a: i32, xs...: i32", "1", "4 type-mismatch"),
+        ]:
+            source := "use std.collections.List\n\nfn f(l: List[i32]) -> i32:\n    fn g($params) -> i32: 1\n    $calls\n"
+            assert_equal(told(list_modules(), source), says, reason="$params: $calls")

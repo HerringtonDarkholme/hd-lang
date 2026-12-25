@@ -256,6 +256,29 @@ fn receiver(l: &mut Lower, p: usize, i: usize, token: u32, out: &mut Params) -> 
     out.defaults.push(false)
     out.fn_lifetimes.push([])
 
+## Reports the vararg `p` whose type `t` collects nothing
+## (`fn.vararg.type.kinds`).
+pub fn vararg_type(l: &mut Lower, p: usize, t: u32) -> void:
+    if t != POISON && !is_list(l, t) && !is_inputs_tuple(l, t):
+        l.error(
+            "type-mismatch",
+            l.src.span(p),
+            "a vararg's type must be a `List`, a tuple type, or a type parameter bounded by `Tuple`",
+        )
+
+## Reports each vararg of the parameters `nodes` that is not the last one
+## (`fn.vararg.final`).
+pub fn final_vararg(l: &mut Lower, nodes: &List[usize]) -> void:
+    for k in 1..nodes.len():
+        p := nodes[nodes.len() - 1 - k]
+        if l.src.direct_token(p, ELLIPSIS).is_some():
+            name := shown_name(l, p)
+            l.error(
+                "nonfinal-vararg",
+                l.src.span(p),
+                "`$name` is a vararg, so it must be the last parameter",
+            )
+
 fn parameter(l: &mut Lower, p: usize, i: usize, owner: u32, out: &mut Params) -> void:
     match l.src.direct_token(p, KW_SELF_VALUE):
         .Some(token) =>
@@ -306,13 +329,8 @@ fn parameter(l: &mut Lower, p: usize, i: usize, owner: u32, out: &mut Params) ->
     # `fn.type.lifetime.call.written`: the lifetimes the inputs and results
     # of its function types write, which no type keeps.
     out.fn_lifetimes.push(take_fn_written(l, t))
-    # `fn.vararg.type.kinds`.
-    if vararg && t != POISON && !is_list(l, t) && !is_inputs_tuple(l, t):
-        l.error(
-            "type-mismatch",
-            span,
-            "a vararg's type must be a `List`, a tuple type, or a type parameter bounded by `Tuple`",
-        )
+    if vararg:
+        vararg_type(l, p, t)
     out.list.push((sym, t))
     out.defaults.push(l.src.child(p, DEFAULT_VALUE).is_some())
 
@@ -324,16 +342,7 @@ fn sig_in_scope(l: &mut Lower, f: usize, owner: u32) -> FnSig:
     nodes := nodes_of(l, l.src.child(f, PARAMETER_LIST), PARAMETER)
     bare := final_bare_fn(l, &nodes, &out.generics)
     default_order(l, &nodes, true, bare)
-    # `fn.vararg.final`: a vararg is the last positional parameter.
-    for k in 1..nodes.len():
-        p := nodes[nodes.len() - 1 - k]
-        if l.src.direct_token(p, ELLIPSIS).is_some():
-            name := shown_name(l, p)
-            l.error(
-                "nonfinal-vararg",
-                l.src.span(p),
-                "`$name` is a vararg, so it must be the last parameter",
-            )
+    final_vararg(l, &nodes)
     # `fn.limit.parameters.error`: the first past the limit is reported,
     # and the signature leaves out every one past it.
     if nodes.len() > FN_PARAMS:

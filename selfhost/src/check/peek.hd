@@ -45,6 +45,9 @@ fn known(ck: &Ck, n: usize) -> Link?:
 # slice, or what a reference refers to.
 fn before(ck: &Ck, n: usize) -> usize?:
     kind := ck.src.kind(n)
+    # A name through a module is one name.
+    if kind == FIELD_EXPR && ck.module_named(ck.parts(n)[0]).is_some():
+        return .None
     if kind == PAREN_EXPR || kind == FIELD_EXPR || kind == DEREF_EXPR:
         return .Some(ck.parts(n)[0])
     if kind == INDEX_EXPR:
@@ -98,6 +101,8 @@ fn is_name(ck: &Ck, n: usize) -> bool:
 # waits there.
 fn root_ty(ck: &mut Ck, n: usize) -> Result[u32?, Declined]:
     if !is_name(ck, n):
+        for (_, t) in ck.module_global(n):
+            return .Ok(.Some(t))
         # A value that waits is a place only behind a reference.
         held := waiting(ck, n)
         return .Ok(if held.is_some_and(fn(t): ck.ref_inner(t).is_some()): held else: .None)

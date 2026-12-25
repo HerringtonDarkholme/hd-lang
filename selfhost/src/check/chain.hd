@@ -289,7 +289,12 @@ fn chained(
             base := ck.parts(at)[0]
             links.push((at, .Part(base)))
             at = base
-        else if !whole && kind == FIELD_EXPR && ck.named_type(ck.parts(at)[0])?.is_none():
+        else if (
+            !whole
+            && kind == FIELD_EXPR
+            && ck.module_named(ck.parts(at)[0]).is_none()
+            && ck.named_type(ck.parts(at)[0])?.is_none()
+        ):
             base := ck.parts(at)[0]
             links.push((at, .Field(base, for_)))
             at = base
@@ -428,3 +433,23 @@ tests:
             ("fn f(x: *Node) -> *Node:\n    x@\n", ".same()", 2),
         ]:
             linear(fn(n: usize) -> string: program(form, link, n), steps)
+
+    it("reads a binding of another module through the module's name"):
+        # expr.name.qualified
+        limits := "pub struct Pair:\n    pub x: i32\n\npub let TOP: i32 = 3\n\npub let ONE: Pair = Pair { x: 1 }\n\npub let RUN: fn(i32) -> i32 = fn(x): x\n"
+        for (body, says) in [
+            ("let _x: i32 = limits.TOP + 1", ""),
+            ("let _x: i32 = limits::TOP", ""),
+            ("let _x: &i32 = &limits.TOP", ""),
+            ("let _x: i32 = limits.ONE.x", ""),
+            ("let _x: i32 = limits.RUN(2)", ""),
+            ("let _x: bool = limits.TOP", "4 type-mismatch"),
+            ("_ := limits.TOP.y", "4 unknown-field"),
+            ("_ := limits.TOP { x: 1 }", "4 unknown-type"),
+            ("_ := limits.TOP::[i32]", "4 argument-count"),
+            # `module.vis.pub.binding.read-only`
+            ("limits.TOP = 4", "4 not-writable"),
+            ("limits.ONE.x = 4", "4 not-writable"),
+        ]:
+            source := "use std.limits\n\nfn f() -> void:\n    $body\n"
+            assert_equal(told([("std.limits", limits)], source), says, reason=body)

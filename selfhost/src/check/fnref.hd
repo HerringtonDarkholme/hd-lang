@@ -11,7 +11,7 @@ use pkg.check.noted.name_used
 use pkg.check.normal.rigid
 use pkg.check.facts.no_target
 use pkg.check.cases.is_registration_fn
-use pkg.check.body.{Ck, Declined, Member, Through, Value, ABSENT}
+use pkg.check.body.{Ck, Declined, Member, NO_TYPES, Through, Value, ABSENT}
 use pkg.check.bounds.{BY_BOUND, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE}
 use pkg.check.binds.default_of
 use pkg.check.caller.{caller_access, takes_site, value_site}
@@ -56,15 +56,15 @@ pub fn declaration(
     let .Some(item) = ck.m.u.item(def) else:
         return .Err("name of an item")
     match &item.data:
+        .Binding(ty) =>
+            if !written.is_empty():
+                report(ck, "argument-count", ck.type_list(n), NO_TYPES)
+            .Ok((ck.b.read_global(def, READ_USE, ty, ck.syn(n)), ty))
         .Fn(_, _) =>
             if misplaced_case(ck, def, n):
                 return .Ok(error_value(ck, n))
             unbound(ck, Member { def, written }, want, n)
-        .Binding(ty) if written.is_empty() =>
-            .Ok((ck.b.read_global(def, READ_USE, ty, ck.syn(n)), ty))
-        .Struct(fields, _) if fields.is_empty() =>
-            if !written.is_empty():
-                return .Err("type arguments of a struct's value")
+        .Struct(fields, _) if fields.is_empty() && written.is_empty() =>
             args := ck.type_args(&item.generics, def, &written)?
             t := ck.applied(def, ck.names.pool.list(&args))
             none := ck.b.record(&[])

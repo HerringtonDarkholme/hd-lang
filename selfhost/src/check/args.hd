@@ -20,6 +20,7 @@ use pkg.check.report.{
     is_unknown,
 }
 use std.collections.Set
+use std.mem.replace
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.resolve.show.show_ty
 use pkg.check.closures.{Built, FnWant, bounded, held, wanted}
@@ -31,7 +32,7 @@ use pkg.check.localfn.local_default
 use pkg.check.misuse.{no_trailing, takes}
 use pkg.check.normal.stood
 use pkg.check.soft.softly
-use pkg.check.vararg.vararg
+use pkg.check.vararg.{Collects, First, vararg}
 use pkg.resolve.item.{Crossing, Field, FnSig}
 use pkg.resolve.names.HIDDEN
 use pkg.syntax.kind.{
@@ -86,6 +87,16 @@ enum Gives:
     # Nothing, and an argument given twice or by no parameter's name is not
     # looked at.
     Unread
+
+impl Gives:
+    # The parameters that it gives a value or a part of one; `last` is the
+    # vararg.
+    fn params(&self, last: usize) -> List[usize]:
+        match self:
+            .One(k) => [k]
+            .Rest => [last]
+            .Each(free) => free.clone()
+            _ => []
 
 # The parameters of a call, or the fields of a constructor, that its
 # arguments are matched to.
@@ -300,14 +311,16 @@ pub fn arguments(
     for i in 0..args.len():
         e := args[i]
         if !rest.is_empty() && !is_positional(ck, e):
-            slots[fixed] = .Some(vararg(ck, &rest, f.types[fixed], n)?)
+            slots[fixed] = .Some(vararg(ck, &rest, f.types[fixed], &mut first, n)?)
             rest = []
         given := value_of(ck, e)
-        match &m.gives[i]:
-            .One(k) =>
-                if !settled && !m.wrong && names_open(ck, &c.owner_args, f.types[k]):
+        if !settled && !m.wrong:
+            for k in m.gives[i].params(fixed):
+                if !settled && names_open(ck, &c.owner_args, f.types[k]):
                     settled = true
                     first = chosen_first(ck, c, f, (&m, args, i), &mut met, n)?
+        match &m.gives[i]:
+            .One(k) =>
                 chosen := first.done.contains_key(&given) || first.early.contains_key(&given)
                 if i < plain && !chosen && is_literal_fn(ck, given) && is_vague(ck, c, f, k)?:
                     place := first.places.remove(&given)
@@ -324,7 +337,10 @@ pub fn arguments(
             .Rest => rest.push(e)
             .Each(free) =>
                 types := [for k in free => f.types[*k]]
-                values := spread(ck, e, &types, sig.variadic)?
+                parts := match first.parts.remove(&e):
+                    .Some(parts) => parts
+                    .None => spread_parts(ck, e, types.len(), sig.variadic)?
+                values := inputs(ck, e, parts, &types)?
                 for k in 0..free.len():
                     slots[free[k]] = .Some(values[k])
             .Nothing(.Some(k)) => _ := argument(ck, c, f, &mut met, k, given, .None)?
@@ -334,10 +350,10 @@ pub fn arguments(
         # What is expected of the result is all that chooses.
         for x in contest(ck, c):
             let mut x = x
-            if x.narrow(ck, f, n)? == 0:
+            if x.narrow(ck, f, n)? != 1:
                 x.decide(ck, f, c, n)?
     if sig.variadic && slots[fixed].is_none():
-        slots[fixed] = .Some(vararg(ck, &rest, f.types[fixed], n)?)
+        slots[fixed] = .Some(vararg(ck, &rest, f.types[fixed], &mut first, n)?)
     if !late.is_empty() && ck.scopes[ck.scopes.len() - 1].len() != names:
         return .Err("closure before an argument that binds a name")
     for (k, e, place) in late:
@@ -359,15 +375,6 @@ pub fn arguments(
 fn value_of(ck: &Ck, e: usize) -> usize:
     if ck.src.kind(e) == NAMED_ARGUMENT: ck.src.children(e)[0] else: e
 
-# The arguments of a call that chooses an instantiation of its trait, checked
-# before the choice: those that chose, with the types of their own, and the
-# others.
-struct First:
-    early: Map[usize, Value] = {}
-    done: Map[usize, (u32, bool)] = {}
-    # The places where the closures that are not checked yet run.
-    places: Map[usize, usize] = {}
-
 # Checks the arguments of the call `n` of `c` from the first on that names the
 # trait's open arguments, and chooses the instantiation that they all fit
 # (`trait.resolve.applies`). A closure is checked at the one that the others
@@ -387,20 +394,26 @@ fn chosen_first(
         return .Ok(out)
     let mut x = found
     let mut closures: List[(usize, usize, usize)] = []
+    let mut rest: List[usize] = []
     for i in start..args.len():
-        let .One(k) = m.gives[i] else:
-            return .Err(
-                "ambiguous-method: spread or variadic arguments that choose an instantiation",
-            )
         e := value_of(ck, args[i])
-        if is_literal_fn(ck, e):
-            closures.push((k, e, ck.b.keep_place()))
-        else if variant_at(ck, e).is_some() && x.names(ck, f.types[k]):
-            # Its enum is known once the choice is made.
-            for name in variant_at(ck, e):
-                x.needs(name, f.types[k])
-        else:
-            look(ck, c, f, &mut x, (k, e), met, &mut out)?
+        match &m.gives[i]:
+            .One(k) if is_literal_fn(ck, e) => closures.push((k, e, ck.b.keep_place()))
+            .One(k) =>
+                if !later(ck, &mut x, e, f.types[k], &mut out):
+                    look(ck, c, f, &mut x, (k, e), met, &mut out)?
+            .Rest => rest.push(e)
+            .Each(free) =>
+                parts := spread_parts(ck, e, free.len(), f.sig.variadic)?
+                for list in parts.clone():
+                    for j in 0..free.len():
+                        x.gives(ck, list[j]._1, f.types[free[j]])
+                x.spoilt = x.spoilt || parts.is_none()
+                out.parts[e] = parts
+            _ => pass
+        # The vararg's arguments follow one another.
+        if !rest.is_empty() && (i + 1 == args.len() || !is_positional(ck, args[i + 1])):
+            collected(ck, f, &mut x, &replace(&mut rest, []), &mut out)?
     if x.narrow(ck, f, n)? != 1:
         for (k, e, place) in closures:
             from := ck.b.here()
@@ -411,6 +424,52 @@ fn chosen_first(
         for (_, e, place) in closures:
             out.places[e] = place
     .Ok(out)
+
+# Whether the argument `e` for one of the type `formal`, which the choice says
+# more of, is checked after it: a variant whose enum is known then only.
+fn later(ck: &mut Ck, x: &mut Contest, e: usize, formal: u32, out: &mut First) -> bool:
+    let .Some(name) = variant_at(ck, e) else:
+        return false
+    if !x.names(ck, formal) || ck.has_variant(ck.shallow(formal), name):
+        return false
+    x.needs(name, formal)
+    out.places[e] = ck.b.keep_place()
+    true
+
+# Checks the arguments `args` that the vararg collects, each as a part of one
+# whose trait's arguments are not known.
+fn collected(
+    ck: &mut Ck,
+    f: &Formals,
+    x: &mut Contest,
+    args: &List[usize],
+    out: &mut First,
+) -> Result[void, Declined]:
+    k := f.types.len() - 1
+    hint := x.hint(ck, f, k)
+    hints := Collects::new(ck, args, hint)
+    formals := Collects::new(ck, args, f.types[k])
+    let mut types: List[u32] = []
+    for (i, a) in args.iter().enumerate():
+        spread := ck.src.kind(*a) == SPREAD_EXPR
+        e := if spread: ck.parts(*a)[0] else: *a
+        formal := formals.takes(i, spread)
+        let waits = false
+        for t in formal:
+            waits = later(ck, x, e, t, out)
+        if waits:
+            continue
+        v := ck.expr(e, hints.takes(i, spread))?
+        out.early[e] = v
+        types.push(v._1)
+        for t in formal:
+            if x.names(ck, t):
+                x.gives(ck, v._1, t)
+    if formals.takes(0, ck.src.kind(args[0]) == SPREAD_EXPR).is_none():
+        # A tuple that is known as a whole only.
+        whole := ck.names.pool.product(ck.names.pool.list(&types), NONE)
+        x.gives(ck, whole, f.types[k])
+    .Ok(())
 
 # The token that names the variant that the value `e` is or builds, when what
 # is expected there says of which enum (`expr.name.contextual`).
@@ -662,8 +721,18 @@ pub fn spread(
     types: &List[u32],
     vararg: bool,
 ) -> Result[List[u32], Declined]:
+    inputs(ck, whole, spread_parts(ck, whole, types.len(), vararg)?, types)
+
+# The values `parts` that the spread `whole` holds, as those of the inputs
+# `types`.
+fn inputs(
+    ck: &mut Ck,
+    whole: usize,
+    parts: List[Value]?,
+    types: &List[u32],
+) -> Result[List[u32], Declined]:
     e := ck.parts(whole)[0]
-    let .Some(elems) = spread_parts(ck, whole, types.len(), vararg)? else:
+    let .Some(elems) = parts else:
         lost := error_value(ck, e)._0
         return .Ok([for _ in types => lost])
     let mut out: List[u32] = []
