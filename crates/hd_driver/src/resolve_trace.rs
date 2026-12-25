@@ -33,7 +33,7 @@ use hd_iface::UnitIface;
 
 use crate::selfhost::{Session, UnitColumns, UnitEntry};
 use crate::unit_stage::{ModLines, Source, UnitGoal, bundle, hint_rows};
-use crate::{NotImplemented, Run, lock};
+use crate::{NotImplemented, Reads, Run, lock};
 
 /// One built unit's bundle and the views of what the front stage gave.
 #[derive(Clone, Debug)]
@@ -95,10 +95,12 @@ impl Run<'_> {
                 let job = self.modules_job(fi, &[m], UnitGoal::Module, tests);
                 let mut instance = stages.hold(Some(unit.id), None)?;
                 let mut seen = |request: &str, answer: &[u8]| note(&mut asked, request, answer);
-                let columns =
-                    self.answering((fi, false), &mut instance, &mut seen, |instance, serve| {
-                        instance.resolve(&unit.path, job, serve)
-                    })?;
+                let columns = self.answering(
+                    (fi, Reads::Module(m.idx())),
+                    &mut instance,
+                    &mut seen,
+                    |instance, serve| instance.resolve(&unit.path, job, serve),
+                )?;
                 Ok(module_view(
                     &self.table.modules[m.idx()].path,
                     tests,

@@ -301,8 +301,22 @@ struct UnitJob<'a> {
     index: Option<BuildingIndex<'a>>,
     /// What it told the driver and does not read.
     failed: Option<NotImplemented>,
-    /// Whether it checks the unit's bodies.
-    checks: bool,
+    /// The interfaces it may read.
+    reads: Reads,
+}
+
+/// The interfaces of other units a job of a unit may read: those its task
+/// waits for, so that one built early changes nothing.
+#[derive(Clone, Copy, Default)]
+enum Reads {
+    /// Those the unit's uses lead to.
+    #[default]
+    Uses,
+    /// Those a module's body reads: its unit's, those the uses of its
+    /// `tests:` block lead to in the test role, and the language's.
+    Module(usize),
+    /// Every one: the check of the unit's bodies waits for the language's.
+    Every,
 }
 
 /// Which job of the run's front stage builds std's import index: one at a
@@ -5638,6 +5652,19 @@ impl Run<'_> {
         self.closure(from).contains(to.raw())
     }
 
+    /// Whether a job of unit `from` that reads `reads` may open unit `to`.
+    fn may_read(&self, from: UnitId, reads: Reads, to: UnitId) -> bool {
+        match reads {
+            Reads::Uses => self.leads_to(from, to),
+            Reads::Module(m) => {
+                let units = self.module_units(m);
+                units.into_iter().any(|unit| self.leads_to(unit, to))
+                    || self.language_context().contains(to.raw())
+            }
+            Reads::Every => true,
+        }
+    }
+
     /// Unit `f`'s [`Digest`]: `None` while a unit of its closure has no
     /// interface. Folded in post order with an explicit stack, so the
     /// depth of the unit graph never sets a native stack depth; each
@@ -6035,16 +6062,21 @@ impl Run<'_> {
         let mut unbuilt: Option<String> = None;
         let mut asked = resolve_trace::Asked::default();
         let job = self.unit_job(fi, unit_stage::UnitGoal::Entry);
-        let entry = self.front(fi, &unit.path, job, &mut |request, answer| {
-            if let Some(named) = request.strip_prefix("deep ")
-                && answer == b"-"
-            {
-                unbuilt.get_or_insert_with(|| named.to_owned());
-            }
-            if self.resolve_traces.is_some() {
-                resolve_trace::note(&mut asked, request, answer);
-            }
-        });
+        let entry = self.front(
+            (fi, Reads::Uses),
+            &unit.path,
+            job,
+            &mut |request, answer| {
+                if let Some(named) = request.strip_prefix("deep ")
+                    && answer == b"-"
+                {
+                    unbuilt.get_or_insert_with(|| named.to_owned());
+                }
+                if self.resolve_traces.is_some() {
+                    resolve_trace::note(&mut asked, request, answer);
+                }
+            },
+        );
         let entry = entry.and_then(|columns| {
             let bug = |why: String| selfhost::resolve_bug(&unit.path, &why);
             selfhost::UnitEntry::of(columns).map_err(bug)
@@ -6155,11 +6187,11 @@ impl Run<'_> {
         let iface = |u: UnitId| {
             // A module's job reads its own unit's interface, which an
             // import of a test unit from outside never does
-            // ([`Self::iface`]). A unit no use leads to has none, built or
-            // not, except for the checker, which waits for the language's.
+            // ([`Self::iface`]). A unit whose build the job's task does not
+            // wait for has none, built or not.
             if u.idx() == fi {
                 self.iface_of(u)
-            } else if job.checks || self.leads_to(self.table.units[fi].id, u) {
+            } else if self.may_read(self.table.units[fi].id, job.reads, u) {
                 self.iface(u.raw())
             } else {
                 None
@@ -6267,12 +6299,12 @@ impl Run<'_> {
     /// answer.
     fn front(
         &self,
-        fi: usize,
+        (fi, reads): (usize, Reads),
         path: &str,
         job: Vec<u8>,
         seen: &mut dyn FnMut(&str, &[u8]),
     ) -> Result<selfhost::UnitColumns, NotImplemented> {
-        self.serving((fi, false), seen, |instance, serve| {
+        self.serving((fi, reads), seen, |instance, serve| {
             instance.resolve(path, job, serve)
         })
     }
@@ -6280,7 +6312,7 @@ impl Run<'_> {
     /// [`Self::answering`] in the instance unit `fi` belongs to.
     fn serving<R>(
         &self,
-        (fi, checks): (usize, bool),
+        (fi, reads): (usize, Reads),
         seen: &mut dyn FnMut(&str, &[u8]),
         run: impl FnOnce(
             &mut selfhost::Held<'_>,
@@ -6293,14 +6325,14 @@ impl Run<'_> {
             .first()
             .and_then(|m| self.files.parsed_by(m.idx()));
         let mut instance = self.files.stages.hold(Some(unit.id), near)?;
-        self.answering((fi, checks), &mut instance, seen, run)
+        self.answering((fi, reads), &mut instance, seen, run)
     }
 
     /// `run` in `instance`, with what answers the requests of a job of unit
-    /// `fi`, which `checks` its bodies or not.
+    /// `fi`, which may read `reads`.
     fn answering<R>(
         &self,
-        (fi, checks): (usize, bool),
+        (fi, reads): (usize, Reads),
         instance: &mut selfhost::Held<'_>,
         seen: &mut dyn FnMut(&str, &[u8]),
         run: impl FnOnce(
@@ -6310,7 +6342,7 @@ impl Run<'_> {
     ) -> Result<R, NotImplemented> {
         let mut job = UnitJob {
             at: instance.at,
-            checks,
+            reads,
             ..UnitJob::default()
         };
         let ran = run(instance, &mut |request| {
@@ -6408,7 +6440,7 @@ impl Run<'_> {
                 let claim = self.index_job.claim()?;
                 let job = self.std_job();
                 let ran = self.answering(
-                    (0, false),
+                    (0, Reads::Uses),
                     &mut instance,
                     &mut |_, _| {},
                     |instance, serve| instance.index(job, serve),
@@ -6464,7 +6496,7 @@ impl Run<'_> {
         let unit = &self.table.units[fi];
         let mut found = DiagBuf::default();
         let job = self.unit_job(fi, goal);
-        let [.., uses] = self.front(fi, &unit.path, job, &mut |_, _| {})?;
+        let [.., uses] = self.front((fi, Reads::Uses), &unit.path, job, &mut |_, _| {})?;
         let uses = uses
             .and_then(|bytes| decode_iface_diags(&bytes))
             .ok_or_else(|| selfhost::resolve_bug(&unit.path, "its use diagnostics do not read"))?;
@@ -7369,7 +7401,7 @@ impl Run<'_> {
         let tests = self.role(m) == "test";
         let job = self.modules_job(fi, &mid, unit_stage::UnitGoal::Module, tests);
         let [items, docs, facts, uses, tested, ..] =
-            self.front(fi, &module.path, job, &mut |_, _| {})?;
+            self.front((fi, Reads::Module(m)), &module.path, job, &mut |_, _| {})?;
         let sections = [&items, &docs, &facts].map(|s| s.as_deref().unwrap_or_default());
         let read = |bytes: Option<Vec<u8>>| decode_iface_diags(&bytes?);
         let out = hd_iface::module_wire::decode_module(&self.names(), module.file, sections)
@@ -8988,7 +9020,7 @@ impl Run<'_> {
         let unit = &self.table.units[fi];
         let given = self.ported[fi].get_or_init(|| {
             let job = self.unit_job(fi, unit_stage::UnitGoal::Bodies);
-            self.serving((fi, true), &mut |_, _| {}, |instance, serve| {
+            self.serving((fi, Reads::Every), &mut |_, _| {}, |instance, serve| {
                 let unit = (unit.path.as_str(), unit.modules.len());
                 instance.check(&self.names(), unit, job, serve)
             })
