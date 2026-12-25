@@ -8,6 +8,7 @@
 ## local reference, and no exemption applies. A body that meets the rule
 ## under it meets the rule, and a finding under it is no verdict. No other
 ## rule is known to be strict under them, so there they are missing.
+use std.mem.replace
 use pkg.own.cx.{OwnCx, Recorded}
 use pkg.own.replay.ported
 use pkg.own.shape.is_borrow
@@ -42,14 +43,15 @@ struct Found:
     # A question it was given the strict answer to.
     guess: string?
 
-fn findings(r: &Recording, b: &Body) -> List[Found]:
+fn findings(r: &mut Recording, b: &Body) -> List[Found]:
     let mut out: List[Found] = []
     answers := r.answers
     answers.missing.clear()
     answers.guesses.clear()
     answers.strict = true
     let cx: *dyn OwnCx = box(Recorded { answers })
-    each_rule(b, cx, &r.pool, fn(rule, errs):
+    pool := r.lend()
+    each_rule(b, cx, pool, fn(rule, errs):
         let asks: string? = answers.missing.get(0).map(fn(q) -> string: q.clone())
         guess := answers.guesses.get(0).map(fn(q) -> string: q.clone())
         if asks.is_none() && rule != "borrows":
@@ -61,7 +63,8 @@ fn findings(r: &Recording, b: &Body) -> List[Found]:
         answers.guesses.clear()
     )
     answers.strict = false
-    out
+    r.give(pool)
+    replace(&mut out, [])
 
 fn word_of(now: &Found, before: &List[Found]) -> Word:
     match &now.asks:

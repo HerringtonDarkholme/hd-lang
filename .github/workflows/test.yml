@@ -647,7 +647,7 @@ jobs:
       # with the Rust stages is `hd_driver --test selfhost`, a Rust test.
       - name: Self-host package tests
         if: ${{ !cancelled() }}
-        timeout-minutes: 6
+        timeout-minutes: 11
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
@@ -656,6 +656,28 @@ jobs:
           timeout 30 hd fmt --check
           # One cold release build of the whole port, about 100 s and growing.
           timeout 280 hd test --release --engine wasmtime
+          timeout 150 node --test tests/rt.test.mjs tests/tasks.test.mjs
+          # Its own compiler run may take 120 s.
+          timeout 150 node --test tests/std.test.mjs
+
+      # The last release builds the compiler's stages (selfhost/STAGE0): a
+      # source that needs a newer `hd` could start no new checkout. It is
+      # downloaded and checked by its SHA-256 (scripts/stage0.sh).
+      # cost: one download and five builds; syntax, front and check took 30
+      # CPU seconds together on an M-series Mac (2026-12-24), opt and emit
+      # not measured.
+      - name: Stage0 builds the stages
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        working-directory: selfhost
+        env:
+          HD_CACHE: ${{ github.workspace }}/target/stage0-cache
+          HD_JOBS: 2
+        run: |
+          stage0="$(bash ../scripts/stage0.sh)"
+          for stage in syntax front check opt emit; do
+            timeout 200 "$stage0" build --release --engine wasmtime --format wasm "src/bin/${stage}_stage.hd"
+          done
 
       - name: Check formatting
         if: ${{ !cancelled() }}

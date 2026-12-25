@@ -1,0 +1,667 @@
+## Wakes (`crates/hd_wasm/src/task.rs`): the table of the host operations a
+## task waits on, the wakers that carry a completion to the branches above
+## it, and the registry that lets a waker be named after it is gone.
+##
+## A completion marks the child bit of each waker above it and nothing else,
+## as `FuturesUnordered` and Tokio's `JoinSet` poll only the tasks that woke.
+## A waiter names its target by slot and generation, as a generational arena
+## does: a stale name finds nothing and never reads freed memory.
+##
+## Cost: a completion walks its waiters and their ancestors; a table grows
+## by doubling, so a registration is amortized O(1).
+use pkg.emit.code.{HEAP, I32, I64}
+use pkg.emit.layout.Leaf
+use pkg.emit.op
+use pkg.emit.rt.frame.{CELL_KIND, F_CHILD, F_SAVED, F_STATE, Zeroed, new_zeroed}
+use pkg.emit.rt.object.push_kind
+use pkg.emit.rt.program.Program
+use pkg.emit.rt.write.{Asm, BUF}
+use pkg.emit.sym.{Global, Helper, Sym}
+use pkg.emit.unit.Unit
+
+## A registration, 16 bytes, at the slot its handle's low 20 bits name: the
+## completed handle, the registered handle, and its waiters.
+let SLOT_BITS: u32 = 0xF_FFFF
+let WAKE_STRIDE: u32 = 16
+let HANDLE: u32 = 4
+pub let WAKE_LIST: u32 = 8
+
+## A waiter edge: its waker's slot and generation, the next edge, the bits.
+let GENERATION: u32 = 4
+let NEXT: u32 = 8
+
+fn edge_bits(p: &Program) -> u32:
+    NEXT + p.word()
+
+## A waker: the edges to those above it, its registry slot, its ready bits.
+fn waker_slot_at(p: &Program) -> u32:
+    p.word()
+
+pub fn waker_ready(p: &Program) -> u32:
+    p.word() + 4
+
+## A registry row: the waker or null, its generation, the next free slot. A
+## slot is counted from 1.
+fn row_generation(p: &Program) -> u32:
+    p.word()
+
+fn row_next(p: &Program) -> u32:
+    p.word() + 4
+
+fn row_bytes(p: &Program) -> u32:
+    p.word() + 8
+
+## A blocking leaf has no resume state and no child, so its registration
+## lies in those words: the next one, and whether it completed.
+fn blocking_next(p: &Program) -> u32:
+    if p.memory64: F_CHILD else: F_STATE
+
+pub fn blocking_ready(p: &Program) -> u32:
+    if p.memory64: F_STATE else: F_CHILD
+
+## The glue of an object whose one count is the edge at `offset`.
+fn edge_glue(p: &Program, offset: u32) -> Sym:
+    let leaf = Leaf {
+        offset,
+        val: if p.memory64: I64 else: I32,
+        bytes: if p.memory64: 8 else: 4,
+        signed: false,
+    }
+    .Helper(.DropParts([leaf], [(0, .Address(0, false))]))
+
+## Grows the raw table in globals `table` and `length` to the entries of
+## `stride` bytes in local `cap`: a zeroed block that takes the old one's.
+fn grow(f: &mut Asm, p: &Program, table: Global, length: Global, cap: u32, stride: u32) -> void:
+    fresh := f.local(f.ptr())
+    bytes := fn(f: &mut Asm) -> void:
+        f.with_i32(op.I32_MUL, stride)
+        f.widen()
+    f.get(cap)
+    bytes(f)
+    f.inst(p.runtime.alloc)
+    f.tee(fresh)
+    f.i32(0)
+    f.get(cap)
+    bytes(f)
+    f.fill(HEAP)
+    f.global_get(table.clone())
+    f.addr_nonzero()
+    f.then()
+    f.get(fresh)
+    f.global_get(table.clone())
+    f.global_get(length.clone())
+    bytes(f)
+    f.copy(HEAP, HEAP)
+    f.global_get(table.clone())
+    f.inst(p.runtime.raw_free)
+    f.end()
+    f.get(fresh)
+    f.global_set(table)
+    f.get(cap)
+    f.global_set(length)
+
+## Sets local `cap` to twice the `i32` on the stack and 16 more.
+fn doubled(f: &mut Asm, cap: u32) -> void:
+    f.with_i32(op.I32_MUL, 2)
+    f.with_i32(op.I32_ADD, 16)
+    f.set(cap)
+
+## Pushes the address of registry row `id`, a local.
+fn row(f: &mut Asm, p: &Program, id: u32) -> void:
+    f.global_get(.NodeTab)
+    f.get(id)
+    f.with_i32(op.I32_SUB, 1)
+    f.with_i32(op.I32_MUL, row_bytes(p))
+    f.widen()
+    f.on_addr(op.I32_ADD)
+
+## Pushes the slot of the handle in local `handle`.
+fn slot(f: &mut Asm, handle: u32) -> void:
+    f.get(handle)
+    f.with_i32(op.I32_AND, SLOT_BITS)
+
+## Pushes whether that slot is in the table.
+pub fn registered(f: &mut Asm, handle: u32) -> void:
+    slot(f, handle)
+    f.global_get(.WakeCap)
+    f.op(op.I32_LT_U)
+
+## Pushes the address of its registration, which is in the table.
+pub fn registration(f: &mut Asm, handle: u32) -> void:
+    f.global_get(.WakeTab)
+    slot(f, handle)
+    f.with_i32(op.I32_MUL, WAKE_STRIDE)
+    f.widen()
+    f.on_addr(op.I32_ADD)
+
+## `rt:waker_slot(id) -> row`: the row of a slot about to be used, in a
+## registry grown to hold it.
+pub fn waker_slot(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:waker_slot", [I32], [ptr])
+    cap := f.local(I32)
+    f.get(0)
+    f.global_get(.NodeCap)
+    f.op(op.I32_GT_U)
+    f.then()
+    f.get(0)
+    doubled(&mut f, cap)
+    grow(&mut f, p, .NodeTab, .NodeCap, cap, row_bytes(p))
+    f.end()
+    row(&mut f, p, 0)
+    f.finish()
+
+## `rt:waker_live(id, generation) -> waker`: the waker, or null when it is
+## gone, read from the registry alone.
+pub fn waker_live(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:waker_live", [I32, I32], [ptr])
+    at := f.local(ptr)
+    # Slot 0 is none, and wraps past every length.
+    f.get(0)
+    f.with_i32(op.I32_SUB, 1)
+    f.global_get(.NodeLen)
+    f.op(op.I32_GE_U)
+    f.then()
+    f.addr(0)
+    f.give()
+    f.end()
+    row(&mut f, p, 0)
+    f.tee(at)
+    f.load32(row_generation(p))
+    f.get(1)
+    f.op(op.I32_EQ)
+    f.if_giving(ptr)
+    f.get(at)
+    f.load_word(0)
+    f.otherwise()
+    f.addr(0)
+    f.end()
+    f.finish()
+
+## `rt:waker_drop(waker)`, its glue: the row is given up before the edges
+## are. A generation never wraps, so a slot whose last one ends is retired.
+pub fn waker_drop(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:waker_drop", [ptr], [])
+    id := f.local(I32)
+    at := f.local(ptr)
+    generation := f.local(I32)
+    f.get(0)
+    f.load32(waker_slot_at(p))
+    f.set(id)
+    row(&mut f, p, id)
+    f.tee(at)
+    f.addr(0)
+    f.store_word(0)
+    f.get(at)
+    f.load32(row_generation(p))
+    f.tee(generation)
+    f.with_i32(op.I32_NE, 0xFFFF_FFFF)
+    f.then()
+    f.get(at)
+    f.get(generation)
+    f.with_i32(op.I32_ADD, 1)
+    f.store32(row_generation(p))
+    f.get(at)
+    f.global_get(.NodeFree)
+    f.store32(row_next(p))
+    f.get(id)
+    f.global_set(.NodeFree)
+    f.end()
+    f.get(0)
+    f.load_word(0)
+    f.run(.ReleaseRef)
+    f.finish()
+
+## `rt:waker_new(ready) -> waker`: one under the current waker, whose bits
+## `ready` are set.
+pub fn waker_new(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:waker_new", [I32], [ptr])
+    waker := new_zeroed(
+        &mut f,
+        p,
+        Zeroed { size: p.word() + 8, glue: .Some(.Helper(.WakerDrop)), kind: CELL_KIND },
+    )
+    id := f.local(I32)
+    at := f.local(ptr)
+    f.global_get(.NodeFree)
+    f.tee(id)
+    f.then()
+    f.get(id)
+    f.run(.WakerSlot)
+    f.tee(at)
+    f.load32(row_next(p))
+    f.global_set(.NodeFree)
+    f.otherwise()
+    f.global_get(.NodeLen)
+    f.with_i32(op.I32_ADD, 1)
+    f.tee(id)
+    f.global_set(.NodeLen)
+    f.get(id)
+    f.run(.WakerSlot)
+    f.tee(at)
+    f.i32(1)
+    f.store32(row_generation(p))
+    f.end()
+    f.get(at)
+    f.get(waker)
+    f.store_word(0)
+    f.get(waker)
+    f.get(id)
+    f.store32(waker_slot_at(p))
+    f.get(waker)
+    f.run(.WakerParent)
+    f.get(waker)
+    f.get(0)
+    f.store32(waker_ready(p))
+    f.get(waker)
+    f.finish()
+
+## `rt:waker_parent(waker)`: links the waker under the current one.
+pub fn waker_parent(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:waker_parent", [ptr], [])
+    f.get(0)
+    link_current(&mut f)
+    f.finish()
+
+## Links the current waker to the list whose cell's address is on the stack.
+pub fn link_current(f: &mut Asm) -> void:
+    f.global_get(.Waker)
+    f.global_get(.WakeBit)
+    f.run(.WakeLink)
+
+## `rt:wake_link(list, waker, bits)`: an edge of the list to `waker` with
+## `bits`: the one it has already, else one whose waker is gone, else a new
+## one. In a program that makes no waker there is none to link.
+pub fn wake_link(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:wake_link", [ptr, ptr, I32], [])
+    if !p.wakers:
+        return f.finish()
+    edge := f.local(ptr)
+    id := f.local(I32)
+    generation := f.local(I32)
+    stale := f.local(ptr)
+    bits := edge_bits(p)
+    f.get(1)
+    f.on_addr(op.I32_EQZ)
+    f.then()
+    f.give()
+    f.end()
+    f.get(1)
+    f.load32(waker_slot_at(p))
+    f.set(id)
+    row(&mut f, p, id)
+    f.load32(row_generation(p))
+    f.set(generation)
+    f.get(0)
+    f.load_word(0)
+    f.set(edge)
+    f.while_address(edge)
+    f.get(edge)
+    f.load32(0)
+    f.get(id)
+    f.op(op.I32_EQ)
+    f.get(edge)
+    f.load32(GENERATION)
+    f.get(generation)
+    f.op(op.I32_EQ)
+    f.op(op.I32_AND)
+    f.then()
+    f.get(edge)
+    f.get(edge)
+    f.load32(bits)
+    f.get(2)
+    f.op(op.I32_OR)
+    f.store32(bits)
+    f.give()
+    f.end()
+    # The first edge whose waker is gone is kept: a later one may be live
+    # and name this waker.
+    f.get(stale)
+    f.on_addr(op.I32_EQZ)
+    f.then()
+    target(&mut f, edge)
+    f.on_addr(op.I32_EQZ)
+    f.then()
+    f.get(edge)
+    f.set(stale)
+    f.end()
+    f.end()
+    f.get(edge)
+    f.load_word(NEXT)
+    f.set(edge)
+    f.repeat()
+    f.get(stale)
+    f.addr_nonzero()
+    f.then()
+    store_edge(&mut f, stale, id, generation, bits)
+    f.give()
+    f.end()
+    f.addr((bits + 4 + 7) / 8 * 8)
+    push_kind(&mut f, p, .Some(edge_glue(p, NEXT)), false, CELL_KIND)
+    f.run(.New)
+    f.set(edge)
+    store_edge(&mut f, edge, id, generation, bits)
+    # The first edge's count moves into this one.
+    f.get(edge)
+    f.get(0)
+    f.load_word(0)
+    f.store_word(NEXT)
+    f.get(0)
+    f.get(edge)
+    f.store_word(0)
+    f.finish()
+
+fn store_edge(f: &mut Asm, edge: u32, id: u32, generation: u32, bits: u32) -> void:
+    for (at, value) in &[(0, id), (GENERATION, generation), (bits, 2)]:
+        f.get(edge)
+        f.get(value)
+        f.store32(at)
+
+## Pushes the waker of the edge in local `edge`, or null.
+fn target(f: &mut Asm, edge: u32) -> void:
+    f.get(edge)
+    f.load32(0)
+    f.get(edge)
+    f.load32(GENERATION)
+    f.run(.WakerLive)
+
+## `rt:wake_notify(edge)`: signals the waker of each edge from this one on.
+pub fn wake_notify(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:wake_notify", [ptr], [])
+    if !p.wakers:
+        return f.finish()
+    waker := f.local(ptr)
+    f.while_address(0)
+    target(&mut f, 0)
+    f.tee(waker)
+    f.addr_nonzero()
+    f.then()
+    f.get(waker)
+    f.get(0)
+    f.load32(edge_bits(p))
+    f.run(.WakeSignal)
+    f.end()
+    f.get(0)
+    f.load_word(NEXT)
+    f.set(0)
+    f.repeat()
+    f.finish()
+
+## `rt:wake_signal(waker, bits)`: sets the waker's bits and signals those
+## above it, never a sibling. It calls itself once per task a task waits in,
+## no deeper than the polls that made the wakers.
+pub fn wake_signal(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:wake_signal", [ptr, I32], [])
+    f.get(0)
+    f.on_addr(op.I32_EQZ)
+    f.then()
+    f.give()
+    f.end()
+    f.get(0)
+    f.get(0)
+    f.load32(waker_ready(p))
+    f.get(1)
+    f.op(op.I32_OR)
+    f.store32(waker_ready(p))
+    f.get(0)
+    f.load_word(0)
+    f.run(.WakeNotify)
+    f.finish()
+
+## `rt:wake_slot(handle) -> registration`: in a table grown to hold it.
+pub fn wake_slot(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:wake_slot", [I32], [ptr])
+    cap := f.local(I32)
+    registered(&mut f, 0)
+    f.op(op.I32_EQZ)
+    f.then()
+    slot(&mut f, 0)
+    doubled(&mut f, cap)
+    grow(&mut f, p, .WakeTab, .WakeCap, cap, WAKE_STRIDE)
+    f.end()
+    registration(&mut f, 0)
+    f.finish()
+
+## `rt:wake_register(handle)`: links the current waker to the handle's
+## completion. An older handle's waiters in the slot are released first.
+pub fn wake_register(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:wake_register", [I32], [])
+    at := f.local(ptr)
+    f.get(0)
+    f.run(.WakeSlot)
+    f.tee(at)
+    f.load32(HANDLE)
+    f.get(0)
+    f.op(op.I32_NE)
+    f.then()
+    release_waiters(&mut f, at)
+    f.get(at)
+    f.get(0)
+    f.store32(HANDLE)
+    f.end()
+    f.get(at)
+    f.addr_add(WAKE_LIST)
+    link_current(&mut f)
+    f.finish()
+
+fn release_waiters(f: &mut Asm, at: u32) -> void:
+    f.get(at)
+    f.load_word(WAKE_LIST)
+    f.run(.ReleaseRef)
+    f.get(at)
+    f.addr(0)
+    f.store_word(WAKE_LIST)
+
+## `rt:wake_remove(handle)`: ends the handle's registration, not that of a
+## later handle in its slot.
+pub fn wake_remove(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:wake_remove", [I32], [])
+    at := f.local(ptr)
+    registered(&mut f, 0)
+    f.op(op.I32_EQZ)
+    f.then()
+    f.give()
+    f.end()
+    registration(&mut f, 0)
+    f.tee(at)
+    f.load32(HANDLE)
+    f.get(0)
+    f.op(op.I32_EQ)
+    f.then()
+    release_waiters(&mut f, at)
+    f.get(at)
+    f.i32(0)
+    f.store32(HANDLE)
+    f.end()
+    f.finish()
+
+## `hd.wake(n)`: records the `n` completed handles in the exchange buffer
+## and signals who waits on each. A wake makes no registration: the first
+## poll made it before it answered Pending, and a handle whose slot another
+## has now is dropped.
+pub fn wake_mark(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:wake_mark", [I32], [])
+    i := f.local(I32)
+    handle := f.local(I32)
+    at := f.local(ptr)
+    f.while_below(i, 0)
+    f.get(i)
+    f.with_i32(op.I32_MUL, 4)
+    f.put(op.mem(op.I32_LOAD, 0, 2, BUF))
+    f.set(handle)
+    mark_blocking(&mut f, p, handle)
+    registered(&mut f, handle)
+    f.then()
+    registration(&mut f, handle)
+    f.tee(at)
+    f.load32(HANDLE)
+    f.get(handle)
+    f.op(op.I32_EQ)
+    f.then()
+    f.get(at)
+    f.get(handle)
+    f.store32(0)
+    f.get(at)
+    f.load_word(WAKE_LIST)
+    f.run(.WakeNotify)
+    f.end()
+    f.end()
+    f.next(i)
+    f.finish()
+
+## `rt:wake_take(handle) -> completed`: takes the handle's completion and
+## ends its registration.
+pub fn wake_take(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:wake_take", [I32], [I32])
+    at := f.local(ptr)
+    registered(&mut f, 0)
+    f.op(op.I32_EQZ)
+    f.then()
+    f.i32(0)
+    f.give()
+    f.end()
+    registration(&mut f, 0)
+    f.tee(at)
+    f.load32(0)
+    f.get(0)
+    f.op(op.I32_NE)
+    f.then()
+    f.i32(0)
+    f.give()
+    f.end()
+    f.get(at)
+    f.i32(0)
+    f.store32(0)
+    f.get(0)
+    f.run(.WakeRemove)
+    f.i32(1)
+    f.finish()
+
+## Registers the blocking leaf in local `leaf`, storage of a call that is
+## still running: the first of a list, as drives nest.
+pub fn register_blocking(f: &mut Asm, p: &Program, leaf: u32) -> void:
+    f.get(leaf)
+    f.global_get(.BlockingWakes)
+    f.store_word(blocking_next(p))
+    f.get(leaf)
+    f.global_set(.BlockingWakes)
+
+## Ends its registration, wherever it is in the list: an outer drive may be
+## cancelled below an inner one.
+pub fn remove_blocking(f: &mut Asm, p: &Program, leaf: u32) -> void:
+    ptr := f.ptr()
+    before := f.local(ptr)
+    at := f.local(ptr)
+    next := f.local(ptr)
+    f.addr(0)
+    f.set(before)
+    f.global_get(.BlockingWakes)
+    f.set(at)
+    f.while_address(at)
+    f.get(at)
+    f.load_word(blocking_next(p))
+    f.set(next)
+    f.get(at)
+    f.get(leaf)
+    f.on_addr(op.I32_EQ)
+    f.then()
+    f.get(before)
+    f.addr_nonzero()
+    f.then()
+    f.get(before)
+    f.get(next)
+    f.store_word(blocking_next(p))
+    f.otherwise()
+    f.get(next)
+    f.global_set(.BlockingWakes)
+    f.end()
+    f.get(at)
+    f.addr(0)
+    f.store_word(blocking_next(p))
+    f.get(at)
+    f.i32(0)
+    f.store32(blocking_ready(p))
+    f.br(2)
+    f.end()
+    f.get(at)
+    f.set(before)
+    f.get(next)
+    f.set(at)
+    f.repeat()
+
+## Marks each blocking leaf that waits on local `handle` as completed.
+fn mark_blocking(f: &mut Asm, p: &Program, handle: u32) -> void:
+    at := f.local(f.ptr())
+    f.global_get(.BlockingWakes)
+    f.set(at)
+    f.while_address(at)
+    f.get(at)
+    f.load32(F_SAVED)
+    f.get(handle)
+    f.op(op.I32_EQ)
+    f.then()
+    f.get(at)
+    f.i32(1)
+    f.store32(blocking_ready(p))
+    f.end()
+    f.get(at)
+    f.load_word(blocking_next(p))
+    f.set(at)
+    f.repeat()
+
+## A wait cell, std's one-shot event: the edges of who waits, and an epoch
+## each signal raises, so that a waiter tells a signal from before its poll.
+fn epoch(p: &Program) -> u32:
+    p.word()
+
+## `rt:wait_cell() -> cell`: no waiters, epoch 0.
+pub fn wait_cell(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:wait_cell", [], [ptr])
+    cell := new_zeroed(
+        &mut f,
+        p,
+        Zeroed { size: (p.word() + 11) / 8 * 8, glue: .Some(edge_glue(p, 0)), kind: CELL_KIND },
+    )
+    f.get(cell)
+    f.finish()
+
+## Pushes the epoch of the cell in local `cell`.
+pub fn cell_epoch(f: &mut Asm, p: &Program, cell: u32) -> void:
+    f.get(cell)
+    f.load32(epoch(p))
+
+## `rt:wait_signal(cell)`: raises the epoch, signals and unlinks each waiter,
+## and asks the driver for another poll, as no host event will come.
+pub fn wait_signal(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:wait_signal", [ptr], [])
+    first := f.local(ptr)
+    f.get(0)
+    cell_epoch(&mut f, p, 0)
+    f.with_i32(op.I32_ADD, 1)
+    f.store32(epoch(p))
+    f.get(0)
+    f.load_word(0)
+    f.set(first)
+    f.get(0)
+    f.addr(0)
+    f.store_word(0)
+    f.get(first)
+    f.run(.WakeNotify)
+    f.get(first)
+    f.run(.ReleaseRef)
+    f.assign(.Rewake, 1)
+    f.finish()

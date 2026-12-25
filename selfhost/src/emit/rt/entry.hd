@@ -1,0 +1,493 @@
+## The functions a host calls: the module inits, a root's poll, a test
+## program's cases, a thread's start, and a checked build's end.
+##
+## Cost: code linear in the inits, the providers and the cases. A test
+## program's dispatch is a tree of functions of at most 256 arms each, as
+## LLVM splits a large switch: an engine's compile of one function is more
+## than linear in its arms.
+use std.cmp.min
+
+use pkg.emit.code.{I32, I64}
+use pkg.emit.count.emit
+use pkg.emit.op
+use pkg.emit.rt.context.{begin_roots, push_context, push_providers, release_all, root_rows}
+use pkg.emit.rt.program.Program
+use pkg.emit.rt.write.Asm
+use pkg.emit.sym.{DataAddr, Global, Helper, Import, RootProvider, TestGraph}
+use pkg.emit.unit.Unit
+use pkg.hash.xxh3.Hash128
+
+## An entry's inits: each instance, and whether it runs as a forbidden
+## context.
+pub type Inits = List[(Hash128, bool)]
+
+## The most arms of one dispatch, a power of two.
+let ARMS: usize = 256
+
+## A unit's mark: 0, or one of these.
+let NEEDED: u32 = 1
+let RUN: u32 = 2
+
+fn forbid(f: &mut Asm, by: u32) -> void:
+    f.global_get(.Forbid)
+    f.with_i32(op.I32_ADD, by)
+    f.global_set(.Forbid)
+
+fn call_init(f: &mut Asm, key: Hash128, forbidden: bool) -> void:
+    if forbidden:
+        forbid(f, 1)
+    f.inst(key)
+    if forbidden:
+        forbid(f, 0xFFFF_FFFF)
+
+fn run_inits(f: &mut Asm, p: &Program, inits: &Inits) -> void:
+    for (key, forbidden) in inits:
+        if p.runs(&key):
+            call_init(f, key, forbidden)
+
+## `hd.init()`.
+pub fn entry_init(p: &Program, inits: &Inits) -> Unit:
+    let mut f = p.func("rt:entry_init", [], [])
+    run_inits(&mut f, p, inits)
+    f.finish()
+
+## A root that does not suspend, and what runs after it.
+pub struct Root['a]:
+    pub main: Hash128
+    pub providers: &'a List[RootProvider]
+    pub context: &'a (List[RootProvider]?)
+    pub results: u32
+    pub report: Hash128?
+    pub then: &'a Inits
+
+## Runs a root and leaves its status: `main` with its host providers, its
+## result to `report`, or dropped and followed by a script's later inits,
+## whose own bodies take new providers.
+fn run_root(f: &mut Asm, p: &Program, r: &Root) -> void:
+    let mut rows = root_rows(r.providers)
+    match r.context:
+        .Some(entries) => rows += root_rows(entries)
+        .None => pass
+    let mut roots = begin_roots(f, p, rows)
+    owned := push_providers(f, p, r.providers, &mut roots)
+    let made: u32? = match r.context:
+        .Some(entries) => push_context(f, p, entries, &mut roots)
+        .None => .None
+    f.inst(r.main)
+    release_all(f, &owned)
+    match made:
+        .Some(context) => release_all(f, &[context])
+        .None => pass
+    match r.report:
+        .Some(report) =>
+            f.inst(report)
+            return
+        .None => pass
+    drop_results(f, r.results)
+    for (key, forbidden) in r.then:
+        if p.quiet_inits.contains(&key):
+            continue
+        if forbidden:
+            call_init(f, key, true)
+            continue
+        let mut roots = begin_roots(f, p, root_rows(r.providers))
+        owned := push_providers(f, p, r.providers, &mut roots)
+        f.inst(key)
+        release_all(f, &owned)
+        drop_results(f, r.results)
+    f.i32(0)
+
+fn drop_results(f: &mut Asm, n: u32) -> void:
+    for _ in 0..n:
+        f.op(op.DROP)
+
+## `hd.poll(ctx) -> status` of a root that does not suspend, which ignores
+## the driver's context.
+pub fn entry_poll(p: &Program, r: &Root) -> Unit:
+    let mut f = p.func("rt:entry_poll", [I32], [I32])
+    run_root(&mut f, p, r)
+    f.finish()
+
+## `poll`'s answer, then a cycle collection: the entry is idle or done.
+pub fn collect_poll(p: &Program, poll: &Helper) -> Unit:
+    let mut f = p.func("rt:collect_poll", [I32], [I32])
+    f.get(0)
+    f.run(poll.clone())
+    if !p.acyclic:
+        f.run(.Collect)
+    f.finish()
+
+## A checked build's poll: once the root is not pending, everything the
+## program holds is released and the audit finds no block left.
+pub fn checked_poll(p: &Program, poll: &Helper, audit: Hash128) -> Unit:
+    let mut f = p.func("rt:checked_poll", [I32], [I32])
+    status := f.local(I32)
+    f.get(0)
+    f.run(poll.clone())
+    f.set(status)
+    checked_end(&mut f, p, audit, status, &[])
+    f.get(status)
+    f.finish()
+
+## The end of a checked poll whose answer is in local `status`. A binding's
+## cycle is garbage once the teardown drops it, so the collection follows;
+## a node gives up its weak slot in both, so the tables go after. `again`
+## then gives an instance that runs another case its bindings back.
+fn checked_end(
+    f: &mut Asm,
+    p: &Program,
+    audit: Hash128,
+    status: u32,
+    again: &List[Hash128],
+) -> void:
+    f.get(status)
+    f.with_i32(op.I32_NE, 0xFFFF_FFFF)
+    f.then()
+    f.run(.Teardown)
+    if !p.acyclic:
+        f.run(.Collect)
+    free_tables(f, p)
+    f.addr(0)
+    f.inst(audit)
+    for key in again:
+        if !p.quiet_inits.contains(key):
+            call_init(f, *key, true)
+    if !p.acyclic:
+        f.otherwise()
+        f.run(.Collect)
+    f.end()
+
+## Frees the tables an instance grows on demand, raw blocks that no count
+## holds, and zeroes their globals: the wake table and the wakers' registry.
+fn free_tables(f: &mut Asm, p: &Program) -> void:
+    ptr := f.ptr()
+    let mut tables: List[(Global, List[Global])] = [(Global.WakeTab, [Global.WakeCap])]
+    if p.wakers:
+        tables.push((.NodeTab, [.NodeCap, .NodeLen, .NodeFree]))
+    for (table, sizes) in &tables:
+        f.global_get(table.clone())
+        f.addr_nonzero()
+        f.then()
+        f.global_get(table.clone())
+        f.inst(p.runtime.raw_free)
+        f.clear(table.clone(), ptr)
+        for size in sizes:
+            f.clear(size.clone(), I32)
+        f.end()
+
+## `rt:teardown()`: each binding releases its values and is zeroed, so that
+## a later init's store releases nothing twice, and each constant that was
+## written gets its first value back.
+pub fn teardown(p: &Program) -> Unit:
+    let mut f = p.func("rt:teardown", [], [])
+    for (key, s) in &p.stored:
+        ls := f.new_locals(&s.vals)
+        for k in 0..ls.len():
+            match &s.slot:
+                .Some((at, leaves)) =>
+                    f.address(&at)
+                    f.load(&leaves[k], 0)
+                .None => f.global_get(.Storage(key, u32(k), s.vals[k]))
+            f.set(ls[k])
+        emit(&mut f.Code, p.runtime.retain, &s.counted, &ls, false)
+        for k in 0..ls.len():
+            match &s.slot:
+                .Some((at, leaves)) =>
+                    f.address(&at)
+                    f.push_zero(s.vals[k])
+                    f.store_leaf(&leaves[k], 0)
+                .None => f.clear(.Storage(key, u32(k), s.vals[k]), s.vals[k])
+    for c in &p.const_inits:
+        if c.reset:
+            f.int(c.val == I64, c.bits)
+            f.global_set(.Storage(c.key, 0, c.val))
+    f.finish()
+
+## `hd.reset()`: what an input that trapped left set. The bindings and the
+## heap stay; the wake table leaks, as its frames may be gone.
+pub fn entry_reset(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:entry_reset", [], [])
+    let words: List[Global] = [
+        .Forbid,
+        .Aband,
+        .AbSeen,
+        .Rewake,
+        .Owner,
+        .WakeCap,
+        .WakeBit,
+        .Releasing,
+        .Tracing,
+    ]
+    let addresses: List[Global] = [.Root, .WakeTab, .BlockingWakes, .Waker]
+    for g in &words:
+        f.clear(g.clone(), I32)
+    for g in &addresses:
+        f.clear(g.clone(), ptr)
+    f.finish()
+
+## `rt:entry_call() -> status`.
+pub fn entry_call(p: &Program, func: Hash128) -> Unit:
+    let mut f = p.func("rt:entry_call", [], [I32])
+    f.inst(func)
+    f.finish()
+
+## The cases each arm of a dispatch over `n` covers: 1, or the least power
+## of [`ARMS`] that leaves no more arms than that.
+fn span_of(n: usize) -> usize:
+    let mut span: usize = 1
+    while (n + span - 1) / span > ARMS:
+        span *= ARMS
+    span
+
+## Opens a dispatch on parameter 0 over `n` arms of `span` cases each: a
+## block an arm, arm 0's innermost, then the default's. Each arm follows its
+## block's end; [`close_dispatch`] ends the default.
+fn open_dispatch(f: &mut Asm, n: usize, span: usize) -> void:
+    for _ in 0..n + 1:
+        f.open()
+    f.get(0)
+    if span > 1:
+        f.with_i32(op.I32_SHR_U, u32(span).trailing_zeros())
+    f.br_table([for k in 0..n => u32(k)], u32(n))
+
+## A number past the arms traps.
+fn close_dispatch(f: &mut Asm) -> void:
+    f.end()
+    f.trap()
+
+## Pushes the case's number in its part of `span` cases.
+fn part_case(f: &mut Asm, span: usize) -> void:
+    f.get(0)
+    f.with_i32(op.I32_AND, u32(span - 1))
+
+## The runs of `span` items that `n` of them make.
+fn runs_of(n: usize, span: usize) -> List[(usize, usize)]:
+    [for k in 0..(n + span - 1) / span => (k * span, min(n, (k + 1) * span))]
+
+## `rt:test_init(unit)`: runs the inits of one of a test program's units.
+pub fn test_init(p: &Program, part: bool, units: &List[Inits]) -> Unit:
+    let mut f = p.func(if part: "rt:test_init_part" else: "rt:test_init", [I32], [])
+    span := span_of(units.len())
+    runs := runs_of(units.len(), span)
+    open_dispatch(&mut f, runs.len(), span)
+    for (from, to) in &runs:
+        f.end()
+        if span == 1:
+            run_inits(&mut f, p, &units[from])
+        else:
+            part_case(&mut f, span)
+            f.run(.TestInitPart(units.slice(from, to)))
+        f.give()
+    close_dispatch(&mut f)
+    f.finish()
+
+## `hd.test(case, ctx) -> status`, or a part of its cases (`again` is
+## `.None`), which has no end of its own: `case`'s poll, written in its arm
+## unless it suspends, then a checked poll's end, or a collection.
+pub fn test_poll(p: &Program, polls: &List[Helper], again: &(List[Hash128]?)) -> Unit:
+    name := if again.is_some(): "rt:test_poll" else: "rt:test_poll_part"
+    let mut f = p.func(name, [I32, I32], [I32])
+    status := f.local(I32)
+    span := span_of(polls.len())
+    runs := runs_of(polls.len(), span)
+    f.open()
+    open_dispatch(&mut f, runs.len(), span)
+    for k in 0..runs.len():
+        let (from, to) = runs[k]
+        f.end()
+        if span > 1:
+            part_case(&mut f, span)
+            f.get(1)
+            f.run(.TestPollPart(polls.slice(from, to)))
+        else:
+            match &polls[from]:
+                .EntryPoll(main, providers, results, report, then, .None, context) =>
+                    root := Root { main, providers, context, results, report, then }
+                    run_root(&mut f, p, &root)
+                suspending =>
+                    f.get(1)
+                    f.run(suspending.clone())
+        f.set(status)
+        # Out past the arms still open and the default, into the end.
+        f.br(u32(runs.len() - k))
+    close_dispatch(&mut f)
+    f.end()
+    match again:
+        .Some(again) =>
+            match &p.runtime.checked:
+                .Some(c) => checked_end(&mut f, p, c.audit, status, again)
+                .None =>
+                    if !p.acyclic:
+                        f.run(.Collect)
+        .None => pass
+    f.get(status)
+    f.finish()
+
+## `hd.test.init(group)`: marks the units the group reaches and runs each in
+## number order, once an instance. A unit's dependencies have lower numbers,
+## so one descending sweep marks them: a chain of modules is a loop, not a
+## recursion.
+##
+## Cost: at run time O(units + edges), a mark byte a unit.
+pub fn test_init_walk(p: &Program, inits: &List[Inits], g: &TestGraph) -> Unit:
+    let mut f = p.func("rt:test_init_walk", [I32], [])
+    i := f.local(I32)
+    end := f.local(I32)
+    unit := f.local(I32)
+    dep := f.local(I32)
+    f.get(0)
+    f.set(dep)
+    push_span(&mut f, g, dep, i, end)
+    f.while_below(i, end)
+    graph_word(&mut f, g, i)
+    f.set(unit)
+    need(&mut f, g, unit)
+    f.next(i)
+    f.i32(g.units)
+    f.set(unit)
+    f.while_nonzero(unit)
+    f.drop_one(unit)
+    push_mark(&mut f, g, unit)
+    f.with_i32(op.I32_EQ, NEEDED)
+    f.then()
+    f.get(unit)
+    f.with_i32(op.I32_ADD, g.unit_offsets)
+    f.set(dep)
+    push_span(&mut f, g, dep, i, end)
+    f.while_below(i, end)
+    graph_word(&mut f, g, i)
+    f.set(dep)
+    need(&mut f, g, dep)
+    f.next(i)
+    f.end()
+    f.repeat()
+    f.i32(g.units)
+    f.set(end)
+    f.while_below(unit, end)
+    push_mark(&mut f, g, unit)
+    f.with_i32(op.I32_EQ, NEEDED)
+    f.then()
+    mark(&mut f, g, unit, RUN)
+    f.get(unit)
+    f.run(.TestInit(inits.clone()))
+    f.end()
+    f.next(unit)
+    f.finish()
+
+## Sets `i` and `end` to the words the graph's offsets at `x` and `x + 1`
+## bound; `x` moves to the second.
+fn push_span(f: &mut Asm, g: &TestGraph, x: u32, i: u32, end: u32) -> void:
+    graph_word(f, g, x)
+    f.set(i)
+    f.bump(x, 1)
+    graph_word(f, g, x)
+    f.set(end)
+
+## Pushes the graph's word at the index in local `x`.
+fn graph_word(f: &mut Asm, g: &TestGraph, x: u32) -> void:
+    f.static_addr(g.at)
+    f.get(x)
+    f.with_i32(op.I32_SHL, 2)
+    f.widen()
+    f.on_addr(op.I32_ADD)
+    f.load32(0)
+
+## Pushes the address of unit `x`'s mark.
+fn mark_addr(f: &mut Asm, g: &TestGraph, x: u32) -> void:
+    f.static_addr(g.scratch)
+    f.get(x)
+    f.widen()
+    f.on_addr(op.I32_ADD)
+
+fn push_mark(f: &mut Asm, g: &TestGraph, x: u32) -> void:
+    mark_addr(f, g, x)
+    f.load8(0)
+
+fn mark(f: &mut Asm, g: &TestGraph, x: u32, to: u32) -> void:
+    mark_addr(f, g, x)
+    f.i32(to)
+    f.store8(0)
+
+fn need(f: &mut Asm, g: &TestGraph, x: u32) -> void:
+    push_mark(f, g, x)
+    f.op(op.I32_EQZ)
+    f.then()
+    mark(f, g, x, NEEDED)
+    f.end()
+
+## `hd.thread(block, stopped)`: std's `thread_spawn` block is address words:
+## the frame region's top and limit, the closure objects of `run` and of
+## `exit`, then the 32-bit state. With `stopped` 0 the host calls it in a new
+## thread's instance: the thread takes its frame region, runs the runtime's
+## inits and `run`, frees its tables while it owns its heap, and leaves by
+## `exit`, which retires that heap. With `stopped` 2, after a trap, it only
+## sets the state's ended and stopped bits and wakes the waiters.
+pub fn thread_start(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    word := p.word()
+    let mut f = p.func("rt:thread_start", [ptr, I32], [])
+    f.get(1)
+    f.op(op.I32_EQZ)
+    f.then()
+    f.get(0)
+    f.load_word(0)
+    f.global_set(.Stack)
+    f.get(0)
+    f.load_word(word)
+    f.global_set(.StackLimit)
+    let inits: List[Hash128] = [for k in &p.inits if p.rt_insts.contains(k) && p.runs(k) => *k]
+    if !inits.is_empty():
+        forbid(&mut f, 1)
+        for key in &inits:
+            f.inst(*key)
+        forbid(&mut f, 0xFFFF_FFFF)
+    call_closure(&mut f, 2 * word)
+    free_tables(&mut f, p)
+    match &p.runtime.checked:
+        .Some(c) => f.inst(c.drain_quarantine)
+        .None => pass
+    call_closure(&mut f, 3 * word)
+    f.otherwise()
+    # A thread that stopped never ended, so its two low bits are clear.
+    state := u64(4 * word)
+    f.get(0)
+    f.i32(3)
+    f.at(op.I32_ATOMIC_RMW_ADD, state, 2)
+    f.op(op.DROP)
+    f.get(0)
+    f.i32(0xFFFF_FFFF)
+    f.at(op.MEMORY_ATOMIC_NOTIFY, state, 2)
+    f.op(op.DROP)
+    f.end()
+    f.finish()
+
+## Calls the closure object in the block's word at `at` on the block, with
+## the context of an empty row; its code's table slot is at offset 0.
+fn call_closure(f: &mut Asm, at: u32) -> void:
+    ptr := f.ptr()
+    f.get(0)
+    f.load_word(at)
+    f.get(0)
+    f.addr(0)
+    f.get(0)
+    f.load_word(at)
+    f.load32(0)
+    f.call_indirect([ptr, ptr, ptr], [])
+
+## `rt:package_handle_release(payload)`: the host's handle, whose object is
+## at its last count and not only traced.
+pub fn package_handle_release(p: &Program, module: &string) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:package_handle_release", [ptr], [])
+    if !p.acyclic:
+        f.global_get(.Tracing)
+        f.then()
+        f.give()
+        f.end()
+    f.get(0)
+    f.load32(0)
+    f.call(
+        .Import(Import { module: module.clone(), name: "\$release", params: [I32], results: [] }),
+    )
+    f.finish()

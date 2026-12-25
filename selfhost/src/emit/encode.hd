@@ -1,0 +1,236 @@
+## A function as Wasm bytes (`module.rs`, the encoder at the link's end).
+##
+## Cost: linear in the function's instructions.
+use pkg.emit.op
+use pkg.emit.op.Op
+use pkg.emit.unit.{Func, Ins, LOCAL}
+
+## Each instruction's Wasm opcode by its number in [`op`], a prefixed one's
+## prefix in the second byte. A SIMD instruction holds its own.
+let OPCODES: List[u32] = [
+    0xFE03, 0x2, 0xC, 0xD, 0xE, 0x1A, 0x5, 0xB, 0x8B, 0x92, 0x8D, 0x98, 0x43, 0xB2, 0xB3, 0xB4,
+    0xB5, 0xB6, 0x95, 0x5B, 0x8E, 0x60, 0x5E, 0x5F, 0x2A, 0x5D, 0x94, 0x5C, 0x90, 0x8C, 0xBE, 0x91,
+    0x38, 0x93, 0x8F, 0x99, 0xA0, 0x9B, 0xA6, 0x44, 0xB7, 0xB8, 0xB9, 0xBA, 0xA3, 0x61, 0x9C, 0x66,
+    0x64, 0x65, 0x2B, 0x63, 0xA2, 0x62, 0x9E, 0x9A, 0xBB, 0xBF, 0x9F, 0x39, 0xA1, 0x9D, 0x6A, 0x71,
+    0x67, 0x41, 0x68, 0x6D, 0x6E, 0x46, 0x45, 0xC1, 0xC0, 0x4E, 0x4F, 0x4A, 0x4B, 0x4C, 0x4D,
+    0xFE10, 0xFE1E, 0xFE48, 0xFE25, 0xFE17, 0xFE2C, 0xFE33, 0xFE41, 0xFE3A, 0xFE11, 0xFE1F, 0xFE2D,
+    0xFE49, 0xFE34, 0xFE26, 0xFE42, 0xFE3B, 0xFE18, 0x28, 0x2E, 0x2F, 0x2C, 0x2D, 0x48, 0x49, 0x6C,
+    0x47, 0x72, 0x69, 0xBC, 0x6F, 0x70, 0x74, 0x75, 0x76, 0x36, 0x3B, 0x3A, 0x6B, 0xFC00, 0xFC01,
+    0xFC02, 0xFC03, 0xA7, 0x73, 0x7C, 0x83, 0x79, 0x42, 0x7A, 0x7F, 0x80, 0x51, 0x50, 0xAC, 0xAD,
+    0x59, 0x5A, 0x55, 0x56, 0x57, 0x58, 0x29, 0x53, 0x54, 0x7E, 0x52, 0x84, 0x7B, 0xBD, 0x81, 0x82,
+    0x86, 0x87, 0x88, 0x37, 0x7D, 0xFC04, 0xFC05, 0xFC06, 0xFC07, 0x85, 0x4, 0x20, 0x21, 0x22, 0x3,
+    0xFC0A, 0xFC0B, 0x40, 0xFE00, 0xFE01, 0x3F, 0xF, 0x1B, 0x0, 0xFD, 0xFD, 0xFD0C, 0xFD0D, 0x77,
+    0x78, 0x89, 0x8A, 0xFC16,
+]
+
+## What the link gave the ids of one unit: by position in the unit's own
+## tables, the function index of each name and its table slot, the global's
+## index, the type's index, the static block's address, and the address of
+## each function object. `vtables` are the whole program's, by number.
+pub struct Placed:
+    pub functions: List[u32]
+    pub slots: List[u32]
+    pub globals: List[u32]
+    pub types: List[u32]
+    pub statics: List[u32]
+    pub objects: List[u32]
+    pub vtables: List[u32]
+
+## Appends `x` in unsigned LEB128.
+pub fn leb(out: &mut List[u8], x: u64) -> void:
+    let mut rest = x
+    while rest >= 0x80:
+        out.push(u8(rest & 0x7F) | 0x80)
+        rest >>= 7
+    out.push(u8(rest))
+
+## Appends the integer whose 64 bits are `x` in signed LEB128.
+pub fn sleb(out: &mut List[u8], x: u64) -> void:
+    let mut rest = x
+    while true:
+        low := rest & 0x7F
+        # An arithmetic shift, by its bits.
+        sign := if rest >> 63 == 1: u64(0xFE00_0000_0000_0000) else: 0
+        rest = rest >> 7 | sign
+        done := rest == 0 && low < 0x40 || rest == 0xFFFF_FFFF_FFFF_FFFF && low >= 0x40
+        out.push(u8(low) | (if done: 0 else: 0x80))
+        if done:
+            break
+
+## The byte of value class `v`.
+pub fn class(v: u8) -> u8:
+    0x7F - v
+
+fn opcode(out: &mut List[u8], code: u32) -> void:
+    if code > 0xFF:
+        out.push(u8(code >> 8))
+        leb(out, u64(code & 0xFF))
+    else:
+        out.push(u8(code))
+
+fn word(out: &mut List[u8], x: u64, bytes: u32) -> void:
+    for k in 0..bytes:
+        out.push(u8(x >> (8 * k) & 0xFF))
+
+## A memory argument: its alignment, with the bit that says a memory's index
+## follows, the index, the offset.
+fn memory_arg(out: &mut List[u8], o: &Op) -> void:
+    align := o.b & 0xFFFF_FFFF
+    memory := o.b >> 32
+    if memory == 0:
+        leb(out, align)
+    else:
+        leb(out, align | 0x40)
+        leb(out, memory)
+    leb(out, o.a)
+
+fn instruction(out: &mut List[u8], f: &Func, o: &Op) -> void:
+    opcode(out, OPCODES[usize(o.code)])
+    c := o.code
+    if c == op.BLOCK || c == op.LOOP || c == op.IF:
+        if o.a == op.BLOCK_EMPTY:
+            out.push(0x40)
+        else if o.a == op.BLOCK_RESULT:
+            out.push(class(u8(o.b)))
+        else:
+            sleb(out, o.b)
+    else if c == op.I32_CONST:
+        bits := o.a & 0xFFFF_FFFF
+        sleb(out, if bits >> 31 == 1: bits | 0xFFFF_FFFF_0000_0000 else: bits)
+    else if c == op.I64_CONST:
+        sleb(out, o.a)
+    else if c == op.F32_CONST:
+        word(out, o.a, 4)
+    else if c == op.F64_CONST:
+        word(out, o.a, 8)
+    else if c == op.BR_TABLE:
+        labels := &f.labels[usize(o.a)]
+        leb(out, u64(labels.len()))
+        for l in labels:
+            leb(out, u64(*l))
+        leb(out, o.b)
+    else if c == op.MEMORY_COPY:
+        # The destination's memory comes first.
+        leb(out, o.b)
+        leb(out, o.a)
+    else if c == op.ATOMIC_FENCE:
+        out.push(0)
+    else if c == op.SIMD:
+        leb(out, o.a)
+        # An `extract_lane` or a `replace_lane` names its lane.
+        if o.a >= 0x15 && o.a <= 0x22:
+            leb(out, o.b)
+    else if c == op.SIMD_MEM:
+        leb(out, u64(o.simd))
+        memory_arg(out, o)
+        # A store of one lane names it: always lane 0.
+        if o.simd >= 0x54 && o.simd <= 0x5B:
+            out.push(0)
+    else if c == op.V128_CONST || c == op.I8X16_SHUFFLE:
+        word(out, o.a, 8)
+        word(out, o.b, 8)
+    else:
+        match op.shape(c):
+            .Word => leb(out, o.a)
+            .Memory => memory_arg(out, o)
+            .Plain => pass
+
+fn at(table: &List[u32], id: u32) -> u64:
+    u64(table[usize(id & ~LOCAL)])
+
+fn static_const(out: &mut List[u8], f: &Func, x: u64) -> void:
+    if f.memory64:
+        opcode(out, 0x42)
+        sleb(out, x)
+    else:
+        opcode(out, 0x41)
+        sleb(out, if x >> 31 == 1: x | 0xFFFF_FFFF_0000_0000 else: x)
+
+fn i32_const(out: &mut List[u8], x: u64) -> void:
+    opcode(out, 0x41)
+    sleb(out, if x >> 31 == 1: x | 0xFFFF_FFFF_0000_0000 else: x)
+
+## The function's entry in the code section, without its length: its locals,
+## a run a class, and its instructions.
+pub fn body(f: &Func, p: &Placed) -> List[u8]:
+    let mut out: List[u8] = []
+    let mut runs: List[(u32, u8)] = []
+    for v in &f.locals:
+        match runs.last_mut():
+            .Some(run) if run._1 == *v => run._0 += 1
+            _ => runs.push((1, *v))
+    leb(&mut out, u64(runs.len()))
+    for (n, v) in &runs:
+        leb(&mut out, u64(n))
+        out.push(class(v))
+    for ins in &f.body:
+        match ins:
+            .Op(o) => instruction(&mut out, f, &o)
+            .Call(to, _) =>
+                opcode(&mut out, 0x10)
+                leb(&mut out, at(&p.functions, to))
+            .CallCount(count, _) =>
+                opcode(&mut out, 0x10)
+                leb(&mut out, at(&p.functions, count.to))
+            .GlobalGet(id) =>
+                opcode(&mut out, 0x23)
+                leb(&mut out, at(&p.globals, id))
+            .GlobalSet(id) =>
+                opcode(&mut out, 0x24)
+                leb(&mut out, at(&p.globals, id))
+            .CallIndirect(sig, _) =>
+                opcode(&mut out, 0x11)
+                leb(&mut out, at(&p.types, sig))
+                leb(&mut out, 0)
+            .TableSlot(to) => i32_const(&mut out, at(&p.slots, to))
+            .Glue(to) => i32_const(&mut out, at(&p.slots, to))
+            .Descriptor(to, _) => i32_const(&mut out, at(&p.slots, to))
+            # A note to the link.
+            .DrainGlue(_) => pass
+            .Static(d) => static_const(&mut out, f, address(p, d.data, d.offset))
+            .Static64(d) =>
+                low := address(p, d._0.data, d._0.offset)
+                high := address(p, d._1.data, d._1.offset)
+                opcode(&mut out, 0x42)
+                sleb(&mut out, high << 32 | low)
+            .VTable(k) =>
+                own := k & u64(LOCAL) != 0
+                k := usize(k & ~u64(LOCAL))
+                static_const(&mut out, f, u64(if own: p.objects[k] else: p.vtables[k]))
+    opcode(&mut out, 0x0B)
+    out
+
+## The address of a place in the static data: a block of the unit's own, or
+## an absolute one.
+fn address(p: &Placed, data: u32, offset: u32) -> u64:
+    if data & LOCAL == 0: u64(offset) else: at(&p.statics, data) + u64(offset)
+
+tests:
+    use std.testing.assert_equal
+
+    fn signed(x: u64) -> List[u8]:
+        let mut out: List[u8] = []
+        sleb(&mut out, x)
+        out
+
+    it("writes integers in LEB128 as the Wasm format does"):
+        let mut out: List[u8] = []
+        for x in &[0u64, 127, 128, 624485, 0xFFFF_FFFF_FFFF_FFFF]:
+            leb(&mut out, *x)
+        assert_equal(
+            out,
+            [
+                0, 0x7F, 0x80, 1, 0xE5, 0x8E, 0x26, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                0xFF, 1,
+            ],
+        )
+        assert_equal(signed(63), [0x3F])
+        assert_equal(signed(64), [0xC0, 0])
+        # -1, -64, -65, and the least value.
+        assert_equal(signed(0xFFFF_FFFF_FFFF_FFFF), [0x7F])
+        assert_equal(signed(0xFFFF_FFFF_FFFF_FFC0), [0x40])
+        assert_equal(signed(0xFFFF_FFFF_FFFF_FFBF), [0xBF, 0x7F])
+        assert_equal(
+            signed(0x8000_0000_0000_0000),
+            [0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x7F],
+        )

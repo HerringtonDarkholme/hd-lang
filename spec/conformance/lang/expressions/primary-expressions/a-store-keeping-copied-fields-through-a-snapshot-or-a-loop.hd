@@ -1,0 +1,112 @@
+# test: a store that keeps copied, counted fields of the place it replaces holds each field as of its read, through a snapshot, a loop, or fields that trade places
+# Spec 05 Copy-Update: expr.update.copy-time, expr.update.copy-fields.
+# expect-stdout: spread a1/b1/c1/1 a1/b2/c1/1
+# expect-stdout: written-out a1/b3/c1/1
+# expect-stdout: snapshot a1/b3/c1/1 a1/b4/c1/1
+# expect-stdout: field-written a1/b4/c1/1 a1/a2/c1/7
+# expect-stdout: outer-snapshot a1/a2/c1/7 a1/b6/c1/8
+# expect-stdout: rotated a1/c1/b6/8
+# expect-stdout: loop a1/c1+++/b6/2
+# expect-stdout: carried a1/c1+++/b6/2 a1/xyz/b6/2
+# expect-stdout: pointer a1/xyz/b6/2 p2
+# expect-stdout: local a1/b1/c1/1 a1/b1---/c1/2
+struct Text:
+    head: string
+    tail: string
+    last: string
+    n: i32
+
+struct Holder:
+    text: Text
+    note: string
+
+struct Linked:
+    text: *mut Text
+    name: string
+    n: i32
+
+# Built at run time, so each string has a buffer of its own.
+fn joined(a: string, b: string) -> string:
+    "$a$b"
+
+fn make(n: i32) -> Text:
+    Text { head: joined("a", "1"), tail: joined("b", "1"), last: joined("c", "1"), n }
+
+fn show(t: &Text) -> string:
+    "${t.head}/${t.tail}/${t.last}/${t.n}"
+
+fn spread(h: &mut Holder, tail: string) -> void:
+    h.text = Text { ...h.text, tail }
+
+fn written_out(h: &mut Holder, tail: string) -> void:
+    h.text = Text { head: h.text.head, tail, last: h.text.last, n: h.text.n }
+
+fn snapshot(h: &mut Holder, tail: string) -> Text:
+    old := h.text
+    h.text = Text { ...old, tail }
+    old
+
+# The field is written between the snapshot and the store: the kept head is
+# the snapshot's, and the new tail is the written one.
+fn field_written(h: &mut Holder, head: string) -> void:
+    old := h.text
+    h.text.head = head
+    h.text = Text { head: old.head, tail: h.text.head, last: old.last, n: 7 }
+
+# The snapshot is of the struct around the place, which is replaced whole
+# before the store.
+fn outer_snapshot(h: &mut Holder, tail: string) -> Text:
+    outer := *h
+    h.text = Text { head: "x", tail: "y", last: "z", n: 0 }
+    h.text = Text { head: outer.text.head, tail, last: outer.text.last, n: 8 }
+    outer.text
+
+# No field but the first is kept: the others are read before either store.
+fn rotated(h: &mut Holder) -> void:
+    h.text = Text { head: h.text.head, tail: h.text.last, last: h.text.tail, n: h.text.n }
+
+fn looped(h: &mut Holder, n: i32) -> void:
+    for i in 0..n:
+        h.text = Text { ...h.text, tail: joined(h.text.tail, "+"), n: i }
+
+# Each round keeps the fields of the round before it.
+fn carried(h: &mut Holder) -> Text:
+    first := h.text
+    let mut before = first
+    let mut tail = ""
+    for part in ["x", "y", "z"]:
+        tail = joined(tail, part)
+        h.text = Text { ...before, tail }
+        before = h.text
+    first
+
+pub fn main() -> void $ Console:
+    let mut h = Holder { text: make(1), note: "note" }
+    first := h.text
+    spread(&mut h, joined("b", "2"))
+    println("spread ${show(&first)} ${show(&h.text)}")
+    written_out(&mut h, joined("b", "3"))
+    println("written-out ${show(&h.text)}")
+    old := snapshot(&mut h, joined("b", "4"))
+    println("snapshot ${show(&old)} ${show(&h.text)}")
+    before := h.text
+    field_written(&mut h, joined("a", "2"))
+    println("field-written ${show(&before)} ${show(&h.text)}")
+    outer := outer_snapshot(&mut h, joined("b", "6"))
+    println("outer-snapshot ${show(&outer)} ${show(&h.text)}")
+    rotated(&mut h)
+    println("rotated ${show(&h.text)}")
+    looped(&mut h, 3)
+    println("loop ${show(&h.text)}")
+    was := carried(&mut h)
+    println("carried ${show(&was)} ${show(&h.text)}")
+
+    let mut linked = Linked { text: box(h.text), name: joined("p", "1"), n: 0 }
+    linked = Linked { ...linked, name: joined("p", "2") }
+    println("pointer ${show(&*linked.text)} ${linked.name}")
+
+    let mut l = make(1)
+    kept := l
+    for i in 0..3:
+        l = Text { ...l, tail: joined(l.tail, "-"), n: i }
+    println("local ${show(&kept)} ${show(&l)}")

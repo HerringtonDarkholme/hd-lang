@@ -10,8 +10,15 @@ use pkg.mono.stable.ZERO
 use pkg.opt.cleanup.{Cleaner, Cleanup}
 use pkg.opt.pipeline.{Knobs, Pipeline}
 use pkg.opt.sroa.ColdSpill
-use pkg.opt.steps.gates
+use pkg.opt.steps.{Gates, VERIFY_OWNED, gates}
+use pkg.opt.stage.after_own
+use pkg.opt.prove.cx.Cx as Proof
 use pkg.opt.structures.env.Cx
+use pkg.own.cx.OwnCx
+use pkg.own.elaborate.elaborate
+use pkg.own.run.{Owned, run as own_body}
+use pkg.program.owning.{OwnTypes, own_types, owning}
+use pkg.tir.owned.verify.verify_owned
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
 use pkg.program.cleaning.Cleaning
@@ -22,7 +29,7 @@ use pkg.hash.xxh3.{Hash128}
 use pkg.inline.driver.{inliner as inliner_of}
 use pkg.inline.policy.{Policy, Priced}
 use pkg.program.cleaning.Folder
-use pkg.tir.body.{LOAN_RESULT, Body}
+use pkg.tir.body.{ELABORATED, LOAN_RESULT, Body}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL}
 use pkg.tir.wire.{read_body, write_body}
@@ -38,6 +45,7 @@ let FAILED: u8 = 2
 # What a job asks for.
 let CLEAN: u8 = 0
 let INLINE_CALLS: u8 = 1
+let OWN: u8 = 2
 
 ## The stage: its passes, over one build. The inliner keeps its copies from
 ## one body to the next.
@@ -45,6 +53,8 @@ pub struct Stage:
     build: Build
     cleaner: Cleaner
     inliner: Folder
+    # What the ownership passes asked of types, kept between jobs.
+    types: OwnTypes
     # Whether the settings read.
     ready: bool
 
@@ -90,7 +100,31 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
             },
         ),
     )
-    Stage { cleaner, inliner: folder, build, ready }
+    Stage { cleaner, inliner: folder, build, types: own_types(), ready }
+
+# The ownership passes over `b`, the proofs and the conditional moves; the
+# verifier over what they made, whose first finding is a compiler bug; and
+# the exits as statements.
+fn owned_by(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    proof: *dyn Proof,
+    pool: *mut Pool,
+    gates: &Gates,
+) -> Result[Owned, string]:
+    owned := own_body(b, cx, pool)?
+    # A copy that should not be is reported by its row, so none moves.
+    if !owned.uncopied.is_empty():
+        return .Ok(owned)
+    after_own(b, proof, gates)?
+    if gates.runs(VERIFY_OWNED):
+        for e in verify_owned(b, cx, pool):
+            at := if e.inst == NONE: "" else: " at %${e.inst}"
+            return .Err(
+                "the ownership passes' output breaks invariant ${e.invariant}$at: ${e.what}",
+            )
+    elaborate(b, cx)?
+    .Ok(owned)
 
 fn flagged(status: u8, why: string) -> List[u8]:
     let mut out = writer()
@@ -111,6 +145,8 @@ impl Stage:
             self.clean(&mut r)
         else if kind == INLINE_CALLS:
             self.inline(&mut r)
+        else if kind == OWN:
+            self.own(&mut r)
         else:
             flagged(FAILED, "no such job")
         notes := self.build.take_notes()
@@ -139,6 +175,75 @@ impl Stage:
             .Some(inliner) => inliner.inline_calls(self.build.pool, &mut body, args, hash)
             .None => hash
         self.made(&body, .Ok(after))
+
+    # The ownership passes, the proofs and the conditional moves over an
+    # instance, then its exits as statements: two bytes, whether the
+    # summaries read its result and whether its arithmetic panics on
+    # overflow, and the body. After the result's body come what the passes
+    # tell of it (`Stage.told`).
+    fn own(&self, r: &mut Reader) -> List[u8]:
+        summarizes := r.u8() != 0
+        checked := r.u8() != 0
+        bytes := r.blob()
+        if !r.ok():
+            return flagged(FAILED, "the job does not read")
+        let mut pool = self.build.pool
+        let mut paths = self.build.paths
+        let .Some(taken) = read_body(bytes, &mut *pool, &mut *paths) else:
+            return flagged(FAILED, "the job's body does not read")
+        let mut body = taken
+        cx := box(owning(&self.build, &self.types, summarizes, checked))
+        let owned = match owned_by(&mut body, cx, cx, self.build.pool, &*self.cleaner.gates):
+            .Ok(owned) => owned
+            .Err(why) => return self.refused(why)
+        let mut out = self.made(&body, .Ok(ZERO))
+        if out[0] == MADE:
+            out.append(&mut self.told(&owned))
+        out
+
+    # A body a pass refused; a question with no answer yet explains it first.
+    fn refused(&self, why: string) -> List[u8]:
+        unknown := self.build.take_declined()
+        if unknown.is_empty():
+            return flagged(FAILED, why)
+        flagged(DECLINED, unknown)
+
+    # The exclusive parameters the borrows rely on; the count of reference
+    # parameters, each its position and the fields reached, or 0 for any;
+    # the kept and the borrows bits, or 0; and the copies of values that do
+    # not copy, each its row, its capture or `NONE`, whether it is a
+    # `Retain`, whether every instance copies one, and its type.
+    fn told(&self, owned: &Owned) -> List[u8]:
+        let mut out = writer()
+        out.u64(owned.relies)
+        out.len(owned.param_fields.len())
+        for (at, fields) in &owned.param_fields:
+            out.u32(at)
+            match fields:
+                .Some(fields) =>
+                    out.u8(1)
+                    out.len(fields.len())
+                    for f in fields:
+                        out.u32(*f)
+                .None => out.u8(0)
+        match owned.kept:
+            .Some((kept, borrows)) =>
+                out.u8(1)
+                out.u64(kept)
+                out.u64(borrows)
+            .None => out.u8(0)
+        let mut tables = table_writer()
+        rows := [for u in &owned.uncopied => tables.ty(&*self.build.pool, &*self.build.paths, u.ty)
+            .unwrap_or(NONE)]
+        tables.write(&*self.build.paths, &mut out)
+        out.len(rows.len())
+        for (k, u) in owned.uncopied.iter().enumerate():
+            out.u32(u.inst)
+            out.u32(u.capture.unwrap_or(NONE))
+            out.u8(if u.retain: 1 else: 0)
+            out.u8(if u.copies == .No: 1 else: 0)
+            out.u32(rows[k])
+        out.bytes
 
     fn clean(&self, r: &mut Reader) -> List[u8]:
         instance := r.u8() != 0
@@ -249,6 +354,20 @@ fn guarded(n: usize) -> List[u8]:
     w.blob(&write_body(&body, &pool, &paths).unwrap())
     w.bytes
 
+# The ownership passes' facts of a type that copies and holds nothing.
+fn copied_type() -> List[u8]:
+    let mut w = writer()
+    w.u32(0)
+    for t in [0u8, 1, 0, 0, 0, 0]:
+        w.u8(t)
+    table_writer().write(&Paths::new(), &mut w)
+    for _ in 0..2:
+        w.u32(NONE)
+    w.u8(0)
+    w.u8(1)
+    w.len(0)
+    w.bytes
+
 # An `@inline(always)` function `() -> i32`.
 fn copied_item() -> List[u8]:
     let mut w = writer()
@@ -349,6 +468,33 @@ tests:
             # A kept copy is still read by the body that takes it.
             assert_equal(notes, [5])
         assert_equal(table.asked.get(&"body").copied(), .Some(1))
+
+    it("owns a body, asking about its item in each job and its types once"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        body := giving("f", &mut pool, &mut paths, fn(b): b.const_value(u32(I32), 7))
+        let mut item = writer()
+        item.u32(0)
+        item.u8(0)
+        table := box(Table { answers: { "own_item": item.bytes, "own_type": copied_type() } })
+        stage := new_stage(table, plain_settings())
+        let mut w = writer()
+        w.u8(OWN)
+        for _ in 0..2:
+            w.u8(1)
+        w.blob(&write_body(&body, &pool, &paths).unwrap())
+        for _ in 0..2:
+            let (mut r, _) = result(stage.run(w.bytes.clone()))
+            status := r.u8()
+            if status != MADE:
+                assert_equal(r.str(), "")
+            _ := r.hash()
+            made := read_body(r.blob(), &mut pool, &mut paths).unwrap()
+            assert_equal(made.phase, ELABORATED)
+            # It relies on no parameter.
+            assert_equal(r.u64(), 0)
+        for (kind, asked) in &table.asked:
+            assert(*asked == 1 || kind.starts_with("own_") && *asked == 2)
 
     it("cleans a body and asks about each callee once for all its jobs"):
         table := box(Table { answers: { "item": plain_item() } })

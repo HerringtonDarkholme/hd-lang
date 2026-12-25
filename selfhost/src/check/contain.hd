@@ -1,0 +1,201 @@
+## Whether a type of a body holds itself by value through a projection
+## (`data.enum.no-recursion`, `trait.assoc.projection`): a port of
+## `ProjectionCycles` of `crates/hd_check/src/value.rs`.
+##
+## `Holder[S]` with a payload `S::Item` holds itself where `S::Item` is
+## `Holder[S]`, which only its instance shows. A cycle that the declarations
+## show by themselves is their error, so one with no projection on it is
+## passed over here.
+##
+## Cost: each distinct type that the bodies of a module hold is entered
+## once, with one step for each of its members. A type that names a
+## parameter is asked at its instances, so no answer rests on a body.
+use std.collections.Set
+use pkg.check.bounds.Bounds
+use pkg.check.normal.normal_in
+use pkg.types.pool.{Pool, TYPE_DEPTH}
+
+type Refused = string
+
+pub struct Contained:
+    # The types that hold no cycle, and the ones whose parts were asked too.
+    clean: Set[u32] = Set::new()
+    asked: Set[u32] = Set::new()
+
+enum Step:
+    # A member, of the type written here.
+    Enter(t: u32)
+    Leave(t: u32)
+
+let CYCLE: string = "recursive-value-type: type that contains itself by value"
+
+impl Contained:
+    pub fn new() -> Contained:
+        Contained {}
+
+    ## Refuses the solved type `t0` when it, or a type written in it, holds
+    ## itself. An open type passes: [`Carried`] refuses it.
+    pub fn check(&mut self, b: &mut Bounds, t0: u32) -> Result[void, Refused]:
+        if self.asked.contains(&t0) || b.u.names.pool.has_infer(t0):
+            return .Ok(())
+        let mut work = [t0]
+        let mut here: Set[u32] = Set::new()
+        while true:
+            let .Some(t) = work.pop() else:
+                break
+            if self.asked.contains(&t) || !here.insert(t):
+                continue
+            self.hold(b, t)?
+            b.u.names.pool.children(t, &mut work)
+        self.asked.extend(here)
+        .Ok(())
+
+    # Refuses `t` when a value of it holds another of its own type.
+    fn hold(&mut self, b: &mut Bounds, t: u32) -> Result[void, Refused]:
+        let mut steps: List[Step] = [.Enter(t)]
+        # The types that hold the one at hand, outermost first: for each, how
+        # many up to it a projection stands for. And the place of each.
+        let mut path: List[usize] = []
+        let mut active: Map[u32, usize] = {}
+        while true:
+            let .Some(step) = steps.pop() else:
+                break
+            match step:
+                # A cycle that leads back out of a type done here has no
+                # projection, or it was refused: its declarations are in
+                # error, so the type is clean for this question.
+                .Leave(at) =>
+                    _ := active.remove(&at)
+                    _ := path.pop()
+                    _ := self.clean.insert(at)
+                .Enter(raw) =>
+                    pool := &b.u.names.pool
+                    if pool.has_param(raw) || pool.has_infer(raw) || pool.has_poison(raw):
+                        continue
+                    projected := pool.has_assoc(raw)
+                    at := if projected: normal_in(b, raw, &mut []) else: raw
+                    if self.clean.contains(&at):
+                        continue
+                    above := path.last().unwrap_or(0)
+                    match active.get(&at):
+                        .Some(k) =>
+                            b.u.work += 1
+                            if projected || above > path[*k]:
+                                return .Err(CYCLE)
+                            continue
+                        .None => pass
+                    if b.u.names.pool.depth(at) > TYPE_DEPTH:
+                        return .Err("deep type")
+                    b.u.work += 1
+                    active[at] = path.len()
+                    path.push(above + (if projected: 1usize else: 0usize))
+                    steps.push(.Leave(at))
+                    for m in members(b, at):
+                        steps.push(.Enter(m))
+        .Ok(())
+
+# The types that a value of type `t` holds in place. A reference, a function
+# and a trait value hold theirs elsewhere.
+fn members(b: &mut Bounds, t: u32) -> List[u32]:
+    let mut u = b.u
+    match u.names.pool.get(t):
+        .Adt(.Declared(def), args) =>
+            let mut out: List[u32] = []
+            let .Some(item) = u.item(def) else:
+                return out
+            match &item.data:
+                .Struct(fields, _) => out = [for f in fields => f.ty]
+                .Enum(shared, variants, _) =>
+                    out = [for f in shared => f.ty]
+                    for v in variants:
+                        for f in &v.fields:
+                            out.push(f.ty)
+                .Newtype(inner, _) => out.push(inner)
+                _ => pass
+            types := u.names.pool.list_items(args)
+            [for m in &out => u.names.pool.subst_owner(*m, def, &types)]
+        .Adt(_, args) => u.names.pool.list_items(args)
+        _ => []
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{checked_alone, linear}
+
+    it("refuses an instance that holds itself through a projection"):
+        head := """trait Source:
+    type Item
+
+struct Provider[T]:
+    n: i32
+
+struct Plain:
+    n: i32
+
+enum Holder[S < Source]:
+    Empty
+    Full(value: S::Item)
+
+struct Pair[S < Source]:
+    of: (i32, S::Item)
+
+struct Shared[S < Source]:
+    of: *S::Item
+
+impl[T] Source for Provider[T]:
+    type Item = Holder[Provider[T]]
+
+impl Source for Plain:
+    type Item = i32
+
+struct Two:
+    n: i32
+
+impl Source for Two:
+    type Item = Pair[Two]
+
+struct Three:
+    n: i32
+
+impl Source for Three:
+    type Item = Shared[Three]
+
+fn make[S < Source]() -> Holder[S]:
+    .Empty
+
+"""
+        cycle := "recursive-value-type: type that contains itself by value"
+        for (source, says) in [
+            ("fn f() -> void:\n    x := make::[Provider[i32]]()\n", cycle),
+            ("fn f() -> void:\n    x := (make::[Provider[i32]](), 1)\n", cycle),
+            ("fn f(x: &Pair[Two]) -> i32:\n    y := x\n    1\n", cycle),
+            ("fn f() -> void:\n    x := make::[Plain]()\n", "taken"),
+            # A counted reference ends what a value holds.
+            ("fn f(x: &Shared[Three]) -> i32:\n    y := x\n    1\n", "taken"),
+        ]:
+            let (bodies, _) = checked_alone("$head$source")
+            found := match &bodies[bodies.len() - 1].body:
+                .Ok(_) => "taken"
+                .Err(why) => why
+            assert_equal(found, says, reason=source)
+
+    it("enters each type once"):
+        linear(nest, 1)
+
+    it("compares a type that leads back with its place in one step"):
+        # One step to enter each struct, one for its way back to the first.
+        # The declarations are in error, but a body is still asked.
+        linear(back, 2)
+
+    # A chain of `n` structs, each of which holds the first one too.
+    fn back(n: usize) -> string:
+        let mut out = ""
+        for k in 0..n:
+            out += "struct S$k:\n    a: S${k + 1}\n    b: S0\n\n"
+        "${out}struct S$n:\n    n: i32\n\nfn f(x: &S0) -> i32:\n    y := x\n    1\n"
+
+    # `n` structs, each of which holds the one before it twice.
+    fn nest(n: usize) -> string:
+        let mut out = "struct S0:\n    n: i32\n"
+        for k in 1..n + 1:
+            out += "\nstruct S$k:\n    a: S${k - 1}\n    b: S${k - 1}\n"
+        "$out\nfn f(x: &S$n) -> i32:\n    y := x\n    1\n"

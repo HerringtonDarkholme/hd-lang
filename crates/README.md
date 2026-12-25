@@ -306,6 +306,16 @@ missing.
 A build without tests, clippy and the release profile keep copies of their
 own.
 
+## Stage0
+
+[`selfhost/STAGE0`](../selfhost/STAGE0) pins the last release by the SHA-256
+of its archives, and `scripts/stage0.sh` prints the path of its `hd`: it
+downloads the archive once and keeps it in `target/stage0/`. The code in
+`selfhost/` and `tools/` must compile with that `hd`, so it uses a new
+feature only after a release has it and the pin has moved. CI builds the
+stages with it on each push. With no network, set `HD_STAGE0_ARCHIVE` to the
+archive's path; the script's header has the rest.
+
 ## Builds Without The Ported Rust
 
 `hd_command`'s default features `rust-syntax` and `rust-resolve` are the

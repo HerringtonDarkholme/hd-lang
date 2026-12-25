@@ -1,0 +1,456 @@
+# The runtime's tasks, wakes and boundary codecs as modules an engine can run
+# (#3384), for `tests/tasks.test.mjs`. Like `rt`, it prints `NAME HEX` a
+# module.
+use std.console.Console
+use std.process.ExitCode
+use pkg.emit.code.{F32, F64, I32, I64}
+use pkg.emit.layout.{Flat, Leaf, Mem, Niche, flat_of}
+use pkg.emit.rt.probe.{Given, instances, key, module, runtime, show, std_given}
+use pkg.emit.rt.program.Program
+use pkg.emit.sym.{
+    CallRes,
+    Counted,
+    Elem,
+    Helper,
+    HostArg,
+    HostCounts,
+    HostRes,
+    LBuild,
+    LCodec,
+    LEnum,
+    LFill,
+    LHeld,
+    LObject,
+    LSeq,
+    LTable,
+    LTy,
+    LWalk,
+    Sym,
+}
+use pkg.emit.unit.FrameSpill
+
+fn given(ptr: u8) -> List[Given]:
+    let mut out = std_given(ptr)
+    out.extend(
+        instances(
+            &[
+                (40, "root", [], [ptr]),
+                (41, "report", [ptr, ptr], [I32]),
+                (42, "report_room", [ptr], [I32]),
+                (43, "hook", [ptr, ptr], []),
+                (60, "span_base", [ptr], [ptr]),
+                (61, "span_len", [ptr], [ptr]),
+                (62, "room", [ptr, ptr, ptr], [ptr]),
+                (63, "run_of_room", [ptr, ptr], [ptr, ptr]),
+                (64, "with_capacity", [ptr], [ptr, ptr]),
+                (65, "extend", [ptr, ptr, ptr], []),
+                (66, "iter", [ptr], [ptr, I32]),
+                (67, "cursor_len", [ptr], [ptr]),
+                (68, "next", [ptr], [ptr, ptr]),
+                (69, "insert", [ptr, I32, ptr, ptr], []),
+                (70, "write_codec", [ptr], [ptr, ptr]),
+                (71, "read_codec", [ptr, ptr], [I64]),
+            ],
+        ),
+    )
+    out.push(
+        Given {
+            sym: .Part(key(50), .Poll),
+            name: "task_poll",
+            params: [ptr],
+            results: [I32, ptr, ptr],
+        },
+    )
+    out.push(
+        Given { sym: .Part(key(50), .Cancel), name: "task_cancel", params: [ptr], results: [] },
+    )
+    out.push(Given { sym: .Part(key(50), .Drop), name: "task_drop", params: [ptr], results: [] })
+    out
+
+fn leaf(offset: u32, val: u8, bytes: u8) -> Leaf:
+    Leaf { offset, val, bytes, signed: false }
+
+# A field of `bytes`, whose least and greatest valid values are `valid`.
+fn scalar(val: u8, bytes: u8, valid: (u64, u64)?) -> Mem:
+    Mem {
+        size: u32(bytes),
+        align: u32(bytes),
+        leaves: [leaf(0, val, bytes)],
+        niche: valid.map(
+            fn(range): Niche { offset: 0, bytes, size: bytes, start: range._0, end: range._1 }
+        ),
+        uninhabited: false,
+    }
+
+struct Shapes:
+    ptr: u8
+    word: u32
+    bytes: u8
+
+impl Shapes:
+    fn at(&self, offset: u32) -> Leaf:
+        leaf(offset, self.ptr, self.bytes)
+
+    fn address(&self) -> Mem:
+        most := if self.word == 8: 0xFFFF_FFFF_FFFF_FFFF else: 0xFFFF_FFFF
+        scalar(self.ptr, self.bytes, .Some((1, most)))
+
+    fn text_mem(&self) -> Mem:
+        Mem { ...self.address(), size: 2 * self.word, leaves: [self.at(0), self.at(self.word)] }
+
+    # A value whose one count is its first address.
+    fn text(&self) -> Elem:
+        Elem {
+            size: 2 * self.word,
+            leaves: [self.at(0), self.at(self.word)],
+            counted: .Address(0, false),
+            parts: [(0, .Address(0, false))],
+            cyclic: false,
+            leaf: false,
+        }
+
+    fn held(&self) -> LHeld:
+        LHeld {
+            vals: [self.ptr, self.ptr],
+            size: 2 * self.word,
+            leaves: [self.at(0), self.at(self.word)],
+        }
+
+    fn sequence(&self, size: u32, leaves: List[Leaf], ty: LTy?) -> LTy:
+        .Seq(
+            box(
+                LSeq {
+                    held: self.held(),
+                    size,
+                    align: size,
+                    leaves,
+                    ty,
+                    span: .Some((key(60), key(61))),
+                    build: .Some(
+                        box(
+                            LBuild {
+                                calls: (key(62), key(63), key(64), key(65)),
+                                run: [self.ptr, self.ptr],
+                                left: .None,
+                            },
+                        ),
+                    ),
+                },
+            ),
+        )
+
+    fn table(&self) -> LTy:
+        entry := flat_of(
+            &[
+                [],
+                [
+                    Mem {
+                        ...self.address(),
+                        size: 2 * self.word,
+                        leaves: [self.at(0), self.at(self.word)],
+                    },
+                ],
+            ],
+        )
+            .unwrap()
+        .Table(
+            box(
+                LTable {
+                    held: self.held(),
+                    key: .Int(32, true),
+                    val: .Str(self.ptr),
+                    walk: .Some(
+                        box(
+                            LWalk {
+                                cursor: LHeld {
+                                    vals: [self.ptr, I32],
+                                    size: self.word + 4,
+                                    leaves: [self.at(0), leaf(self.word, I32, 4)],
+                                },
+                                calls: (key(66), key(67), key(68)),
+                                next: box(entry),
+                                some: 1,
+                                key_leaves: [leaf(0, I32, 4)],
+                                val_leaves: [self.at(0), self.at(self.word)],
+                                cursor_counted: .Address(0, false),
+                            },
+                        ),
+                    ),
+                    build: .Some(
+                        box(
+                            LFill {
+                                calls: (key(64), key(69)),
+                                left: (Counted.None, Counted.Address(0, false)),
+                            },
+                        ),
+                    ),
+                },
+            ),
+        )
+
+    # Each boundary type the test round-trips, by name.
+    fn types(&self) -> List[(string, LTy)]:
+        let text = LTy.Str(self.ptr)
+        int := scalar(I32, 4, .None)
+        maybe := flat_of(&[[], [self.text_mem()]]).unwrap()
+        shape := flat_of(
+            &[
+                [],
+                [int.clone()],
+                [self.text_mem()],
+                [scalar(F32, 4, .None), scalar(I32, 1, .None)],
+                [scalar(F64, 8, .None)],
+                [scalar(I64, 8, .None), int.clone()],
+            ],
+        )
+            .unwrap()
+        flags := flat_of(&[[], [scalar(I32, 1, .Some((0, 1)))], [], []]).unwrap()
+        let node = Elem {
+            size: 3 * self.word,
+            leaves: [leaf(0, I32, 4), self.at(self.word), self.at(2 * self.word)],
+            counted: .Address(1, false),
+            parts: [],
+            cyclic: false,
+            leaf: false,
+        }
+        pair := LTy.Record([.Int(32, true), text.clone()])
+        object := LObject {
+            ptr: self.ptr,
+            elem: node,
+            recursive: false,
+            tracked: true,
+            ty: pair.clone(),
+        }
+        codec := LCodec { vals: [I64], size: 8, leaves: [leaf(0, I64, 8)], codec: key(70) }
+        [
+            ("bool", .Int(1, false)),
+            ("i8", .Int(8, true)),
+            ("u16", .Int(16, false)),
+            ("i32", .Int(32, true)),
+            ("i64", .Int(64, true)),
+            ("u64", .Int(64, false)),
+            ("char", .Char),
+            ("f32", .F32),
+            ("f64", .F64),
+            ("text", text.clone()),
+            ("empty", .Record([.Void, .Record([])])),
+            ("record", .Record([.Int(8, true), pair, .Void, .F64])),
+            ("maybe", .Enum(box(LEnum { layout: box(maybe), variants: [[], [text.clone()]] }))),
+            (
+                "shape",
+                .Enum(
+                    box(
+                        LEnum {
+                            layout: box(shape),
+                            variants: [
+                                [],
+                                [.Int(32, true)],
+                                [text.clone()],
+                                [.F32, .Int(8, false)],
+                                [.F64],
+                                [.Int(64, true), .Int(32, false)],
+                            ],
+                        },
+                    ),
+                ),
+            ),
+            (
+                "flags",
+                .Enum(box(LEnum { layout: box(flags), variants: [[], [.Int(1, false)], [], []] })),
+            ),
+            ("object", .Object(box(object))),
+            ("bytes", self.sequence(1, [leaf(0, I32, 1)], .None)),
+            ("ints", self.sequence(4, [leaf(0, I32, 4)], .Some(.Int(32, true)))),
+            ("texts", self.sequence(2 * self.word, [self.at(0), self.at(self.word)], .Some(text))),
+            ("table", self.table()),
+            ("out_codec", .Codec(box(codec.clone()))),
+            ("in_codec", .Codec(box(LCodec { ...codec, codec: key(71) }))),
+        ]
+
+fn roots(p: &Program) -> List[(string, Helper)]:
+    ptr := if p.memory64: I64 else: I32
+    word := p.word()
+    s := Shapes { ptr, word, bytes: u8(word) }
+    text := s.text()
+    counted := Counted.Address(0, false)
+    let mut out: List[(string, Helper)] = [
+        ("release_ref", .ReleaseRef),
+        ("retain_any", .RetainAny),
+        ("str", .Str),
+        ("new", .New),
+        ("frame", .Frame(key(50))),
+        ("frame_ensure", .FrameEnsure(key(50))),
+        ("poll_check", .PollCheck),
+        ("cancel_check", .CancelCheck),
+        ("cancel_child", .CancelChild),
+        ("cancel_enter", .CancelEnter),
+        ("cancel_leave", .CancelLeave),
+        ("wake", .WakeMark),
+        ("entry_cancel", .EntryCancel(false)),
+        ("entry_abandon", .EntryCancel(true)),
+        ("cleanup_cold", .CleanupCold),
+        ("pending_cold", .PendingCold([ptr, ptr])),
+        ("wait_cell", .WaitCell),
+        ("wait_cold", .WaitCold),
+        ("wait_signal", .WaitSignal),
+        ("idle_hook", .IdleHook),
+        ("idle_block", .IdleBlock),
+        ("poll", .EntryPoll(key(40), [], 0, .Some(key(41)), [], .Some([ptr, ptr]), .None)),
+        ("poll_room", .EntryPoll(key(40), [], 0, .Some(key(42)), [], .Some([ptr]), .None)),
+        ("fit", .Fit),
+        ("leb_put", .LebPut),
+        ("leb_get", .LebGet),
+    ]
+    if p.wakers:
+        out.push(("join", .All(0, text.clone())))
+        out.push(("race", .Race(0, [ptr, ptr], counted.clone())))
+    # A `usize` crosses as 32 bits, which only a Wasm64 one is wrapped to.
+    let size: HostArg = if p.memory64: .Usize else: .Scalar(I32)
+    let size_result: CallRes = if p.memory64: .Usize else: .Scalar(I32)
+    # `read(text, i32) -> text`, lent its text or given it.
+    let args: List[HostArg] = [.Str, .Scalar(I32)]
+    area := Elem {
+        size: 2 * word + 8,
+        leaves: [s.at(0), s.at(word), leaf(2 * word, I32, 4)],
+        counted: .None,
+        parts: [(0, counted.clone())],
+        cyclic: false,
+        leaf: false,
+    }
+    res := HostRes.Buf(.Str(ptr))
+    let part: List[(u32, Counted)] = [(0, counted.clone())]
+    for (name, counts) in [
+        ("lent", HostCounts { borrowed: part.clone(), owned: [] }),
+        ("given", HostCounts { borrowed: [], owned: part }),
+    ]:
+        cold := Helper.HostCold(
+            "test",
+            "read",
+            args.clone(),
+            area.clone(),
+            box(counts.clone()),
+            res.clone(),
+        )
+        out.push(("${name}_cold", cold.clone()))
+        for blocking in [false, true]:
+            what := if blocking: "block" else: "drive"
+            out.push(
+                (
+                    "${name}_$what",
+                    .HostDrive(
+                        blocking,
+                        "test",
+                        "read",
+                        args.clone(),
+                        area.clone(),
+                        box(counts.clone()),
+                        res.clone(),
+                    ),
+                ),
+            )
+        out.push(("${name}_slot", .Drive(false, box(cold), [ptr, ptr, ptr, I32], [ptr, ptr])))
+    # `ping(usize, (i32, text)) -> tags`.
+    out.push(
+        (
+            "ping_drive",
+            .HostDrive(
+                false,
+                "test",
+                "ping",
+                [size.clone(), .Buf(.Record([.Int(32, true), .Str(ptr)]))],
+                Elem {
+                    size: 8 + 3 * word,
+                    leaves: [s.at(0), leaf(8, I32, 4), s.at(8 + word), s.at(8 + 2 * word)],
+                    counted: .None,
+                    parts: [(2, counted.clone())],
+                    cyclic: false,
+                    leaf: false,
+                },
+                box(HostCounts { borrowed: [(2, counted.clone())], owned: [] }),
+                .Tags,
+            ),
+        ),
+    )
+    out.push(
+        (
+            "call",
+            .HostCall(
+                "test",
+                "call",
+                [.Str, size, .Scalar(F64), .Buf(.Record([.Int(32, true), .Str(ptr)]))],
+                .Buf(.Str(ptr)),
+                .Some(Elem { ...text, parts: [(0, counted)] }),
+            ),
+        ),
+    )
+    out.push(("size", .HostCall("test", "size", [.Span((key(60), key(61)))], size_result, .None)))
+    out.push(
+        (
+            "handle",
+            .HandleSlot(
+                box(
+                    Helper.HostCall(
+                        "test",
+                        "handle",
+                        [.Scalar(I32), .Scalar(I64)],
+                        .Scalar(I32),
+                        .None,
+                    ),
+                ),
+                [I64],
+                true,
+                [I32],
+            ),
+        ),
+    )
+    out.push(("dec_never", .Dec(.Never("read"))))
+    for (name, t) in s.types():
+        if name != "in_codec":
+            out.push(("enc_$name", .Enc(t.clone())))
+        if name != "out_codec":
+            out.push(("dec_$name", .Dec(t)))
+    out
+
+fn build(p: &Program) -> Result[List[u8], string]:
+    ptr := if p.memory64: I64 else: I32
+    # The compiler's slot takes the number first and gives the handle box.
+    module(
+        p,
+        &given(ptr),
+        &roots(p),
+        &[Sym.Part(key(50), .Poll), .Part(key(50), .Cancel), .Part(key(50), .Drop), .Inst(key(43))],
+        &[],
+    )
+
+fn program(checked: bool) -> Program:
+    Program {
+        runtime: runtime(checked),
+        wakers: true,
+        cancellable: true,
+        idle: true,
+        counts_polls: true,
+        frames: { key(50): 96 },
+        frame_spills: {
+            key(50): FrameSpill {
+                start: 40,
+                size: 96,
+                row: [48, 64],
+                reason: .None,
+                origin: .None,
+                names_counts: false,
+            },
+        },
+    }
+
+pub fn main() -> ExitCode $ Console:
+    programs := [
+        ("wasm32", program(false)),
+        ("wasm64", Program { ...program(false), memory64: true }),
+        ("plain", Program { ...program(false), wakers: false, cancellable: false, idle: false }),
+        ("threads", Program { ...program(false), threads: true }),
+        ("checked", program(true)),
+    ]
+    for (name, p) in &programs:
+        if !show(&name, build(p)):
+            return ExitCode(1)
+    ExitCode(0)
