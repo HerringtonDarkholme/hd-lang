@@ -13,6 +13,7 @@ use pkg.resolve.item.{FnSig, Generic}
 use pkg.resolve.lower.{const_arg, lane_count}
 use pkg.resolve.state.Lower
 use pkg.syntax.kind.{CONST_ARGUMENT, NAMED_TYPE}
+use pkg.types.intern.NONE
 use pkg.types.unify.GENERAL
 
 ## Whether the written argument `n` is a constant: an expression, or a name
@@ -21,10 +22,10 @@ pub fn is_constant(ck: &mut Ck, n: usize) -> bool:
     kind := ck.src.kind(n)
     if kind == CONST_ARGUMENT:
         return true
-    tokens := ck.src.tokens(n)
-    if kind != NAMED_TYPE || tokens.len() != 1:
+    let (first, last) = ck.src.span_tokens(n)
+    if kind != NAMED_TYPE || first != last || first == NONE:
         return false
-    text := ck.src.text(tokens[0])
+    text := ck.src.text(first)
     name := ck.names.sym(text)
     if ck.gn.ty_named(name).is_some():
         return false
