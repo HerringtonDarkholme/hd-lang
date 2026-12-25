@@ -1,0 +1,195 @@
+## Goals of a body whose types may still be open, and what a trait's
+## implementation gives: the method a language form calls
+## (`Ck::trait_call_inferred`) and the type a projection stands for
+## (`Ck::normalize`).
+##
+## A goal teaches the body what its one implementation fixes, as in rustc's
+## `select_where_possible`: `List[?x]: Iterable[?t]` gives `?t := ?x`. Where
+## Rust hd keeps a goal that waits and asks it again after a statement, the
+## port leaves the body to it.
+##
+## Cost: one solve a goal, which the solver remembers by its canonical form.
+use pkg.check.body.{Ck, Declined}
+use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, Found, Proved}
+use pkg.resolve.item.FnSig
+use pkg.tir.body.{Callee, Providers}
+use pkg.types.canon.TraitRef
+use pkg.types.intern.{MEMBER, NONE}
+use pkg.types.pool.EMPTY_ROW
+use pkg.types.projection.PROJECTION_DEPTH
+use pkg.types.unify.GENERAL
+
+## Proves `goal` and takes what it teaches.
+pub fn prove(ck: &mut Ck, goal: TraitRef) -> Result[Proved, Declined]:
+    match judge(ck, goal)?:
+        .Proves(p) =>
+            if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
+                return .Err("goal with no one proof")
+            .Ok(p)
+        _ => .Err("goal with no one proof")
+
+# The choice of a call whose goal waits (`PENDING_CHOICE`).
+let PENDING: u32 = 0xFFFF_FFFE
+
+# The choice of a call that `goal` proves. A goal whose bound
+# waits on an open type teaches what its head fixes, and its call's choice is
+# made once the body is checked.
+fn choose(ck: &mut Ck, goal: TraitRef) -> Result[(u32, u32), Declined]:
+    let learned: List[(u32, u32)] = []
+    let choice = (CHOICE_BUILTIN, PENDING)
+    match judge(ck, goal)?:
+        .Proves(p) =>
+            learned = p.learned.clone()
+            choice = p.choice
+        .Waits(some) => learned = some
+        _ => return .Err("goal with no one proof")
+    if ck.infer.unify_batch(&mut ck.names.pool, &learned).is_some():
+        return .Err("goal with no one proof")
+    .Ok(choice)
+
+## What the solver says of `goal`, whose types are solved as far as they
+## are known. Nothing is learned.
+pub fn judge(ck: &mut Ck, goal: TraitRef) -> Result[Found, Declined]:
+    pool := &ck.names.pool
+    # A projection brings the bounds of its declaration as clauses.
+    if pool.has_assoc(goal.self_ty) || pool.has_assoc(goal.args):
+        return .Err("projection in a goal")
+    if ck.m.local_traits:
+        return .Err("goal beside a local trait or implementation")
+    ck.assume()
+    .Ok(ck.m.bounds.judge(goal))
+
+## The first trait argument of each implementation that a declared type `t`
+## may have of `trait_`, open where `t` fixes no part of it: a key's or a
+## right operand's type (`Ck::candidate_key`).
+pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
+    at := ck.infer.resolve(&mut ck.names.pool, t)
+    match ck.names.pool.get(at):
+        .Adt(_, _) => pass
+        _ => return .Err("implementations of a type that declares none")
+    if ck.names.pool.has_assoc(at):
+        return .Err("projection in a goal")
+    if ck.m.local_traits:
+        return .Err("goal beside a local trait or implementation")
+    ck.assume()
+    found := ck.m.bounds.keys(at, trait_).ok_or("implementations of a trait")?
+    let mut out: List[u32] = []
+    for (def, count, first) in &found:
+        vars := [for _ in 0..count => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+        out.push(ck.names.pool.subst_owner(first, def, &vars))
+    .Ok(out)
+
+## The type `t0` with the projection it may be replaced by the binding of
+## the implementation that proves it, and again while that is a projection.
+pub fn projected(ck: &mut Ck, t0: u32) -> Result[u32, Declined]:
+    let t = ck.infer.resolve(&mut ck.names.pool, t0)
+    # A reference to a projection refers to what it stands for.
+    match ck.names.pool.get(t):
+        .Ref(inner, mutable, counted) =>
+            let .Assoc(_, _, _, _) = ck.names.pool.get(inner) else:
+                return if ck.names.pool.has_assoc(t): .Err("projection within a type") else: .Ok(t)
+            of := projected(ck, inner)?
+            return .Ok(ck.names.pool.reference(of, mutable, counted))
+        _ => pass
+    for _ in 0..PROJECTION_DEPTH:
+        let .Assoc(assoc, trait_, self_ty, args) = ck.names.pool.get(t) else:
+            break
+        p := prove(ck, TraitRef { trait_, self_ty, args })?
+        let .Some(bound) = ck.m.bounds.binding(&p, assoc) else:
+            return .Err("projection of a bound")
+        t = ck.infer.resolve(&mut ck.names.pool, bound)
+    if ck.names.pool.has_assoc(t): .Err("projection within a type") else: .Ok(t)
+
+## Finds the implementation of the call whose callee record starts at `from`
+## once the body's types are solved, where none was named while they were open
+## (`Ck::settle_choice`).
+pub fn settle_choice(ck: &mut Ck, from: usize) -> Result[void, Declined]:
+    let (trait_, self_ty) = (ck.b.body.extra[from + 1], ck.b.body.extra[from + 3])
+    waited := ck.b.body.extra[from + 6] == PENDING
+    let base = self_ty
+    # Below references only a call with no evidence at all is asked again.
+    if ck.b.body.extra[from + 6] == 0:
+        while true:
+            let .Ref(inner, _, _) = ck.names.pool.get(base) else:
+                break
+            base = inner
+    match ck.names.pool.get(base):
+        .Adt(_, _) => pass
+        .Prim(_) => pass
+        _ if waited => pass
+        _ => return .Ok(())
+    arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
+    let mut args = ck.names.pool.list_items(ck.b.body.extra[from + 4])
+    args.truncate(arity)
+    goal := TraitRef { trait_, self_ty, args: ck.names.pool.list(&args) }
+    match judge(ck, goal)?:
+        .Proves(p) if p.choice._0 == CHOICE_IMPL =>
+            ck.b.body.extra[from + 5] = p.choice._0
+            ck.b.body.extra[from + 6] = p.choice._1
+        .Proves(p) if waited =>
+            ck.b.body.extra[from + 5] = p.choice._0
+            ck.b.body.extra[from + 6] = p.choice._1
+        .Proves(_) => pass
+        .Fails if !waited => pass
+        _ => return .Err("choice of an implementation")
+    .Ok(())
+
+## The value of a trait's method called on `recv`, its type, and the
+## trait's arguments.
+pub struct Called:
+    pub value: u32
+    pub ty: u32
+    pub args: List[u32]
+
+## Calls the method `name` of `trait_` on `recv` of type `rt`, with `args`:
+## each value, its type and its node (`Ck::trait_call_inferred`). `n` is
+## the form that makes the call.
+pub fn trait_call(
+    ck: &mut Ck,
+    trait_: u32,
+    name: string,
+    recv: (u32, u32),
+    args: &List[(u32, u32, usize)],
+    n: usize,
+) -> Result[Called, Declined]:
+    method := ck.names.child(trait_, MEMBER, name)
+    let sig: *FnSig = match ck.m.u.item(method):
+        .Some(item) =>
+            match &item.data:
+                .Method(_, sig, _, _) => box(sig.clone())
+                _ => return .Err("callee")
+        .None => return .Err("callee")
+    plain := sig.generics.is_empty() && sig.wheres.is_empty() && sig.crossing.is_empty()
+    if !plain || sig.suspends || sig.variadic || sig.row != EMPTY_ROW:
+        return .Err("method of a trait a form calls")
+    arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
+    t := ck.infer.resolve(&mut ck.names.pool, recv._1)
+    vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+    # An operator's right operand fixes `Rhs` when the implementation is
+    # generic.
+    if !args.is_empty() && !vars.is_empty() && sig.params.len() > 1:
+        if ck.names.pool.get(sig.params[1]._1) == .Param(trait_, 1):
+            _ := ck.infer.unify(&mut ck.names.pool, vars[0], args[0]._1)
+    asked := [for v in &vars => ck.infer.resolve(&mut ck.names.pool, *v)]
+    goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&asked) }
+    choice := choose(ck, goal)?
+    targs := [for v in &vars => ck.infer.resolve(&mut ck.names.pool, *v)]
+    self_ty := ck.infer.resolve(&mut ck.names.pool, t)
+    let mut refs = [recv._0]
+    for k in 0..args.len():
+        let (r, at, node) = args[k]
+        want := ck.names.pool.subst_trait_params(
+            sig.params[k + 1]._1,
+            trait_,
+            .Some(self_ty),
+            &targs,
+        )
+        refs.push(ck.coerce(r, at, want, node)?)
+    open := ck.names.pool.subst_trait_params(sig.ret, trait_, .Some(self_ty), &targs)
+    ret := projected(ck, open)?
+    list := ck.names.pool.list(&targs)
+    callee := Callee.TraitMethod(trait_, method, self_ty, list, choice._0, choice._1)
+    let none: Providers = .None
+    v := ck.b.call(&callee, &refs, &none, ret, ck.syn(n))
+    ck.lend(sig, &refs, v)
+    .Ok(Called { value: v, ty: ret, args: targs })

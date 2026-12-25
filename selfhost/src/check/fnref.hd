@@ -195,6 +195,7 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     sig := FnSig { ...declared.clone(), ret }
     owed := ck.owed.len()
     vars := ck.fresh_vars(&sig.generics, c.def, &c.written)?
+    ck.owed_by_call(owed)
     if c.owner != NONE:
         for k in owed..ck.owed.len():
             let (t, of) = ck.owed[k]

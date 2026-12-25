@@ -25,7 +25,7 @@ use pkg.check.args.{Formals, arguments}
 use pkg.check.default.{DEFAULT, check_defaults}
 use pkg.check.error.check_errors
 use pkg.check.facts.check_facts
-use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_TRAIT_VALUE, bounds}
+use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE, Proof, bounds}
 use pkg.check.caller.{caller_access, site_arg, site_param, takes_site}
 use pkg.check.carried.Carried
 use pkg.check.closures.{
@@ -44,6 +44,10 @@ use pkg.check.closures.{
     wanted,
 }
 use pkg.check.conform.nonconforming
+use pkg.check.goals.settle_choice
+use pkg.check.index.{index_expr, index_place, through_index}
+use pkg.check.iterate.{for_expr, range_expr}
+use pkg.check.operate.operation
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
 use pkg.check.delegate.check_forwarders
 use pkg.check.dependent.dependent
@@ -162,9 +166,12 @@ use pkg.syntax.kind.{
     FIELD_EXPR,
     FN_DECL,
     FOR_EXPR,
+    INDEX_EXPR,
+    RANGE_EXPR,
     GENERIC_PARAMETER_LIST,
     IF_EXPR,
     LET_STMT,
+    NAMED_ARGUMENT,
     LITERAL_EXPR,
     LOGICAL_AND_EXPR,
     LOGICAL_OR_EXPR,
@@ -440,6 +447,15 @@ pub struct Module:
     # may name.
     pub constants: *Map[string, usize]
 
+## An implementation that a call of top-level statement `stmt`, 0 in a
+## function, takes for a bound of what it calls: `impl_` of `trait_`, or
+## `NONE` when a bound or a trait value of the body gives it.
+@derive(Eq, Hash)
+pub struct ImplUse:
+    pub stmt: u32
+    pub trait_: u32
+    pub impl_: u32
+
 ## One body the module holds: its declaration, its node, and the finished
 ## body or why the port leaves it to the Rust checker.
 pub struct Checked:
@@ -453,6 +469,8 @@ pub struct Checked:
     pub uses: Uses = Uses {}
     # The least row of a function that writes none.
     pub row: u32 = EMPTY_ROW
+    ## The implementations its calls take for the bounds of what they call.
+    pub taken: List[ImplUse] = []
 
 ## Checks every function and method body of a module, in source order.
 ##
@@ -550,7 +568,8 @@ pub fn check_module(
             out.push(check_one(m, def, node))
     let mut starts: List[usize] = []
     let mut uses = Uses {}
-    let (init_def, checked) = check_init(m, &stmts, &mut uses)
+    let mut taken: List[ImplUse] = []
+    let (init_def, checked) = check_init(m, &stmts, &mut uses, &mut taken)
     init_body := match checked:
         .Ok((body, first)) =>
             starts = first
@@ -571,7 +590,7 @@ pub fn check_module(
             out.push(check_one(m, def, node))
     out.sort_by_key(fn(c): c.node)
     init := out.len()
-    out.push(Checked { def: init_def, node: 0, body: init_body, kind: INIT, uses })
+    out.push(Checked { def: init_def, node: 0, body: init_body, kind: INIT, uses, taken })
     # A name declared twice is one definition, whose item is one of the two
     # declarations (`names.module.unique`).
     let mut times: Map[u32, usize] = {}
@@ -655,10 +674,11 @@ pub fn top_bindings(src: &Src) -> Map[string, usize]:
 
 pub fn check_one(m: *Module, def: u32, node: usize) -> Checked:
     let mut uses = Uses {}
-    body := check_fn(m, def, node, &mut uses)
+    let mut taken: List[ImplUse] = []
+    body := check_fn(m, def, node, &mut uses, &mut taken)
     if body.is_ok() && m.open_rows.contains(&def):
         m.used_rows[def] = uses.clone()
-    Checked { def, node, body, uses }
+    Checked { def, node, body, uses, taken }
 
 # The bodies of `open` among `bodies`, each after those it names, except
 # within a cycle. A name stands for a call of each body of that name, so the
@@ -863,6 +883,9 @@ pub struct Ck:
     # The bounds the body's uses of generic items have, each a type and a
     # trait value, proved once its types are solved.
     pub owed: List[(u32, u32)] = []
+    # The ranges of `owed` that calls took, each with its top-level
+    # statement.
+    pub called: List[(usize, usize, usize)] = []
     # Whether the module's `Bounds` assumes this body's bounds yet.
     pub assumes: bool = false
     # Whether the function and each closure around the code being checked
@@ -929,7 +952,13 @@ pub fn is_left_binary(kind: u16) -> bool:
 # Checks the function `def`, declared at `node`, into its finished body, or
 # says why the port leaves it to the Rust checker. `uses` gets what it needs
 # of rows found with its own.
-pub fn check_fn(m: *Module, def: u32, node: usize, uses: &mut Uses) -> Result[Body, Declined]:
+pub fn check_fn(
+    m: *Module,
+    def: u32,
+    node: usize,
+    uses: &mut Uses,
+    taken: &mut List[ImplUse],
+) -> Result[Body, Declined]:
     let .Some(item) = m.u.item(def) else:
         return .Err("no item")
     match &item.data:
@@ -937,7 +966,7 @@ pub fn check_fn(m: *Module, def: u32, node: usize, uses: &mut Uses) -> Result[Bo
             no_owner := Owner { def: NONE, self_ty: .None }
             # The finished body holds no type of the body's own tier.
             m.u.names.pool.begin_body()
-            checked := fn_body(m, (def, node), sig, &attrs, &no_owner, &[], uses)
+            checked := fn_body(m, (def, node), sig, &attrs, &no_owner, &[], uses, taken)
             m.u.names.pool.end_body()
             checked
         .Method(owner, sig, _, call) =>
@@ -958,7 +987,7 @@ pub fn check_fn(m: *Module, def: u32, node: usize, uses: &mut Uses) -> Result[Bo
                     Owner { def: owner, self_ty: .Some(self_ty), first: 1 }
                 _ => return .Err("method of no implementation")
             m.u.names.pool.begin_body()
-            checked := fn_body(m, (def, node), sig, &attrs, &outer, &block.generics, uses)
+            checked := fn_body(m, (def, node), sig, &attrs, &outer, &block.generics, uses, taken)
             m.u.names.pool.end_body()
             checked
         _ => .Err("not a function")
@@ -1027,6 +1056,7 @@ pub fn fn_body(
     outer: &Owner,
     outer_generics: &List[Generic],
     uses: &mut Uses,
+    taken: &mut List[ImplUse],
 ) -> Result[Body, Declined]:
     src := m.src
     let (def, node) = at
@@ -1100,11 +1130,11 @@ pub fn fn_body(
         ret := ck.zonk(ck.ret)?
         _ := ck.carry(ret)?
         *uses = taken_uses(&mut ck)?
-        checked := ck.finish(end)?
+        checked := ck.finish(end, taken)?
         m.results[def] = ret
         return .Ok(checked)
     *uses = taken_uses(&mut ck)?
-    ck.finish(end)
+    ck.finish(end, taken)
 
 impl Ck:
     # The index of the field `name` of struct `def`, whose fields are
@@ -1626,18 +1656,46 @@ impl Ck:
             self.assumes = true
             self.m.bounds.assume(self.env)
 
-    # Proves the bounds the body owes, each distinct one once. Cost: a
-    # solve for each.
-    pub fn prove_owed(&mut self) -> Result[void, Declined]:
+    # The bounds owed since number `from` are those of what a call takes: the
+    # proofs reach the caller's initialization
+    # (`module.init.definite.implicit`), as those of a type's name do not.
+    pub fn owed_by_call(&mut self, from: usize) -> void:
+        if from < self.owed.len():
+            stmt := match self.top:
+                .Some(top) => top.stmt
+                .None => 0
+            self.called.push((from, self.owed.len(), stmt))
+
+    # Proves the bounds the body owes, each distinct one once, and gives the
+    # implementations its calls take. Cost: a solve for each distinct bound,
+    # and one lookup for each.
+    pub fn prove_owed(&mut self) -> Result[List[ImplUse], Declined]:
         if self.owed.is_empty():
-            return .Ok(())
+            return .Ok([])
         self.assume()
-        let mut asked: Set[(u32, u32)] = Set::new()
+        let mut found: Map[(u32, u32), Proof] = {}
+        let mut goals: List[(u32, u32)] = []
         for (t, bound) in replace(&mut self.owed, []):
             goal := (self.zonk(t)?, self.zonk(bound)?)
-            if asked.insert(goal) && !self.m.bounds.holds(goal._0, goal._1):
-                return .Err("unproved bound")
-        .Ok(())
+            goals.push(goal)
+            if !found.contains_key(&goal):
+                let .Some(by) = self.m.bounds.taken(goal._0, goal._1) else:
+                    return .Err("unproved bound")
+                found[goal] = by
+        let mut seen: Set[ImplUse] = Set::new()
+        let mut out: List[ImplUse] = []
+        for (from, to, stmt) in replace(&mut self.called, []):
+            for k in from..to:
+                impl_ := match found.get(&goals[k]):
+                    .Some(.Impl(def)) => def
+                    .Some(.Bound) => NONE
+                    _ => continue
+                let .TraitValue(trait_, _, _) = self.names.pool.get(goals[k]._1) else:
+                    continue
+                made := ImplUse { stmt: word(stmt), trait_, impl_ }
+                if seen.insert(made):
+                    out.push(made)
+        .Ok(out)
 
     # Binds the pattern `pat`, a plain name of type `want` if one is
     # written, to `rhs`; `at` is the binding.
@@ -1741,9 +1799,20 @@ impl Ck:
         kind := self.src.kind(lhs)
         if kind != FIELD_EXPR && kind != DEREF_EXPR:
             return .Err("assignment to an element")
+        # Its key and the value come before the reference to the element
+        # (`Ck::written_element`).
+        if through_index(self, lhs):
+            return .Err("assignment to an element")
         if self.writes_global(lhs)?:
             return .Err("assignment to a global")
-        let .Place(p) = self.place_of(lhs, .None)? else:
+        base := self.parts(lhs)[0]
+        target := if kind == FIELD_EXPR && self.named_type(base)?.is_none():
+            b := self.place_of(base, .None)?
+            # The base's node reads it (`Ck::field_store`).
+            self.field_step(b, self.src.span_tokens(lhs)._1, base, base)?
+        else:
+            self.place_of(lhs, .None)?
+        let .Place(p) = target else:
             return .Err("assignment to a value")
         match p.root:
             .Local(l) => self.add_flags(l, L_READ)
@@ -1833,6 +1902,12 @@ impl Ck:
             return self.while_expr(n)
         if kind == MATCH_EXPR:
             return self.match_expr(n, want)
+        if kind == FOR_EXPR:
+            return for_expr(self, n)
+        if kind == INDEX_EXPR:
+            return index_expr(self, n)
+        if kind == RANGE_EXPR:
+            return range_expr(self, n, want)
         if kind == TRY_EXPR:
             return self.try_expr(n, want)
         if kind == REF_EXPR:
@@ -1969,7 +2044,7 @@ impl Ck:
             .Some(t) =>
                 if !self.has_variant(t, name):
                     return .Err("member of a type")
-                return self.named_variant(t, name, &[], n, want)
+                return self.variant(t, name, &[], n)
             .None => pass
         let (r, t) = self.expr(base, .None)?
         self.field_of(r, t, name, (base, n))
@@ -2136,10 +2211,7 @@ impl Ck:
         # A variant with a payload meets the expected type before the
         # payload, one that values join included.
         match want:
-            .Some(w) if !args.is_empty() && w != VOID =>
-                mark := self.infer.snapshot()
-                if self.infer.unify(&mut self.names.pool, t, w).is_some():
-                    self.infer.rollback(mark)
+            .Some(w) if !args.is_empty() && w != VOID => self.meet(t, w)
             _ => self.hint(t, want)
         self.variant(t, name, args, n)
 
@@ -2147,10 +2219,14 @@ impl Ck:
     pub fn hint(&mut self, t: u32, want: u32?) -> void:
         match want:
             .Some(w) if w != VOID && !self.joins.contains_key(&w) && self.names.pool.has_infer(t) =>
-                mark := self.infer.snapshot()
-                if self.infer.unify(&mut self.names.pool, t, w).is_some():
-                    self.infer.rollback(mark)
+                self.meet(t, w)
             _ => pass
+
+    # Unifies `t` with the expected type `w` where they can be one.
+    pub fn meet(&mut self, t: u32, w: u32) -> void:
+        mark := self.infer.snapshot()
+        if self.infer.unify(&mut self.names.pool, t, w).is_some():
+            self.infer.rollback(mark)
 
     # Unifies a call's open result with the expected type where it can, a
     # variable that values join included. An expected trait value reference
@@ -2197,6 +2273,8 @@ impl Ck:
             let .Some(ty) = self.ref_inner(t) else:
                 return .Err("dereference of no reference")
             return .Ok(.Place(Spot { root: .Deref(r, t), path: [], ty }))
+        if kind == INDEX_EXPR:
+            return .Ok(.Place(index_place(self, n)?))
         if kind == FIELD_EXPR:
             base := self.parts(n)[0]
             if self.named_type(base)?.is_none():
@@ -2417,6 +2495,8 @@ impl Ck:
         peeked := self.receiver_place_ty(base)?
         if self.src.kind(self.unwrapped(base)) == BINDING_EXPR:
             return .Err("place of a binding expression")
+        if peeked.is_none() && through_index(self, base):
+            return .Err("method of an element of no std collection")
         let op: Value? = if peeked.is_none():
             let (v, t) = self.expr(base, .None)?
             .Some((v, t))
@@ -2501,6 +2581,22 @@ impl Ck:
             let .Some(t) = self.peek(self.parts(n)[0])? else:
                 return .Ok(.None)
             return .Ok(self.ref_inner(t))
+        if kind == INDEX_EXPR:
+            # An element of a list or a value of a map; a slice is no place.
+            kids := self.parts(n)
+            if self.src.kind(kids[1]) == RANGE_EXPR:
+                return .Ok(.None)
+            let .Some(outer) = self.peek(kids[0])? else:
+                return .Ok(.None)
+            of := self.ref_inner(outer).unwrap_or(outer)
+            held := self.infer.resolve(&mut self.names.pool, of)
+            let .Some((def, args)) = self.nominal(held) else:
+                return .Ok(.None)
+            if def == self.names.known.list:
+                return .Ok(.Some(self.names.pool.list_at(args, 0)))
+            if def == self.names.known.map:
+                return .Ok(.Some(self.names.pool.list_at(args, 1)))
+            return .Ok(.None)
         match self.parked:
             .Some((at, (_, t))) if at == n => .Ok(.Some(t))
             _ => .Ok(.None)
@@ -2670,9 +2766,11 @@ impl Ck:
         let .Impl(data) = &block.data else:
             return .Err("callee")
         # The bound of a numeric family holds for each member.
+        owed := self.owed.len()
         vars := match self.names.pool.get(data.self_ty):
             .Param(_, _) => [self.infer.fresh(&mut self.names.pool, GENERAL)]
             _ => self.fresh_vars(&block.generics, block.def, &[])?
+        self.owed_by_call(owed)
         target := self.names.pool.subst_owner(data.self_ty, block.def, &vars)
         if self.infer.unify(&mut self.names.pool, target, t).is_some():
             return .Err("method of another instantiation")
@@ -2946,7 +3044,10 @@ impl Ck:
             # The bounds of the implementation's parameters
             # (`expr.map.builder`).
             match self.m.u.item(choice._1):
-                .Some(block) => self.owe(&block.generics, block.def, &targs)
+                .Some(block) =>
+                    owed := self.owed.len()
+                    self.owe(&block.generics, block.def, &targs)
+                    self.owed_by_call(owed)
                 .None => return .Err("literal of another collection")
         kids := self.parts(n)
         syn := self.syn(n)
@@ -3222,12 +3323,13 @@ impl Ck:
         # A spread stays the node it is, and only a vararg takes one.
         let spread = false
         for c in given:
-            # A named argument stays the node it is too.
+            # Only a call of a function takes a named one, as its own node:
+            # as an expression it is declined.
             if self.src.kind(c) == NAMED_ARGUMENT:
                 args.push(c)
                 continue
             if self.src.kind(c) != ARGUMENT:
-                return .Err("argument form")
+                return .Err("form of an argument")
             if spread:
                 return .Err("argument after a spread")
             e := self.src.children(c)[0]
@@ -3440,6 +3542,7 @@ impl Ck:
                 .None => return .Err("call of a function with an omitted result")
         owed := self.owed.len()
         vars := self.fresh_vars(&sig.generics, c.def, &c.written)?
+        self.owed_by_call(owed)
         # A method's bound may name its implementation's parameters.
         if c.owner != NONE:
             for k in owed..self.owed.len():
@@ -3456,6 +3559,8 @@ impl Ck:
             self.result_hint(ret, want, &[])
         inputs := Formals { sig: sig.clone(), vars: vars.clone(), types: formals, open }
         let mut refs = arguments(self, c, &inputs, recv, args, n)?
+        if c.owner != NONE && !sig.suspends:
+            self.method_result(&sig.generics, &vars, ret, want)?
         if boxes:
             # A parameter's value may hold a local reference.
             held := self.infer.resolve(&mut self.names.pool, vars[0])
@@ -3499,15 +3604,52 @@ impl Ck:
         v := self.b.call(&callee, &refs, &none, ret, self.syn(n))
         if bang:
             self.b.body.tags[usize(v)] = AWAIT
-        for k in 0..written:
+        self.lend(sig, &refs.slice(0, written), v)
+        if must_use:
+            self.must_use = v
+        .Ok((v, ret))
+
+    # Whether `t`, solved as far as it is known, holds an open type.
+    fn unsolved(&mut self, t: u32) -> bool:
+        pool := &mut self.names.pool
+        solved := self.infer.resolve(pool, t)
+        pool.has_infer(solved)
+
+    # A method's result meets the expected type after its arguments, and only
+    # where they left a type parameter open that has a bound or a default
+    # (`Ck::fill_method_defaults`).
+    fn method_result(
+        &mut self,
+        gs: &List[Generic],
+        vars: &List[u32],
+        ret: u32,
+        want: u32?,
+    ) -> Result[void, Declined]:
+        let waits = false
+        for k in 0..gs.len():
+            if gs[k].default.is_some() && self.is_open(vars[k]):
+                return .Err("default type argument")
+            waits = waits || (!gs[k].bounds.is_empty() && self.unsolved(vars[k]))
+        if !waits:
+            return .Ok(())
+        match want:
+            .Some(w) if w != VOID => self.meet(ret, w)
+            _ => pass
+        # What is known but holds an open type is asked of the bounds.
+        for k in 0..gs.len():
+            if !gs[k].bounds.is_empty() && !self.is_open(vars[k]) && self.unsolved(vars[k]):
+                return .Err("type argument that a bound fills")
+        .Ok(())
+
+    # The references that the call `v` of a function with the signature
+    # `sig` takes.
+    pub fn lend(&mut self, sig: &FnSig, refs: &List[u32], v: u32) -> void:
+        for k in 0..refs.len():
             match self.names.pool.get(sig.params[k]._1):
                 .Ref(_, excl, false) =>
                     receiver := sig.receiver && k == 0
                     self.lent.push(Lent { arg: refs[k], call: v, excl, receiver })
                 _ => pass
-        if must_use:
-            self.must_use = v
-        .Ok((v, ret))
 
     # `t` at the arguments of what declares the callee `c`.
     pub fn at_owner(&mut self, c: &Member, t: u32) -> u32:
@@ -3561,11 +3703,10 @@ impl Ck:
     ) -> Result[Value, Declined]:
         op := self.src.parse.tokens.kind[usize(self.src.span_tokens(l)._1) + 1]
         logical := op == AND_AND || op == OR_OR
-        left := match checked:
-            .Some(v) => v
-            .None =>
-                self.expr(l, if logical: .Some(u32(BOOL)) else: .None)?
         if logical:
+            left := match checked:
+                .Some(v) => v
+                .None => self.expr(l, .Some(u32(BOOL)))?
             self.expect_ty(left._1, u32(BOOL))?
             block := self.b.open_block()
             all := op == AND_AND
@@ -3576,10 +3717,7 @@ impl Ck:
             self.paths.short(n, r, all, self.b.body.local_ty.len())
             tag := if op == AND_AND: AND else: OR
             return .Ok((self.b.emit(tag, left._0, right, u32(BOOL), self.syn(n)), u32(BOOL)))
-        # A shift count has its own type.
-        let want: u32? = if op == SHL || op == SHR: .None else: .Some(left._1)
-        right := self.expr(r, want)?
-        self.operate(op, left, right, n)
+        operation(self, op, l, r, checked, n)
 
     # A built-in operator on two primitive operands.
     pub fn operate(
@@ -3746,8 +3884,25 @@ impl Ck:
         if !spans.is_empty():
             self.guards.push(Guards { matched: sr, spans })
         self.covered(&seen.list, &arms)?
+        let mut record = [self.decided(seen, arms, (sr, subject, whole), n)?]
+        record.extend(suites)
+        at := self.b.record(&record)
+        ty := if all_never && count > 0: NEVER else: site
+        r := self.b.emit(MATCH, sr, at, ty, self.syn(n))
+        if closes:
+            self.close_join(site)
+        .Ok((r, ty))
+
+    # The block that chooses among `arms` for the value `of`: its
+    # instruction, its type, and whether a name binds all of it.
+    pub fn decided(
+        &mut self,
+        seen: Patterns,
+        arms: List[Arm],
+        of: (u32, u32, bool),
+        n: usize,
+    ) -> Result[u32, Declined]:
         block := self.b.open_block()
-        of := (sr, subject, whole)
         types := (seen.moving, seen.borrowed)
         let mut tree = decision(&self.b, seen.list, arms, types, of, self.fuel.left())
         while true:
@@ -3760,14 +3915,7 @@ impl Ck:
             tree.answer(&mut self.b, cond)
         if tree.over() || !self.fuel.charge(tree.steps):
             return .Err(PAST_FUEL)
-        let mut record = [self.b.close_block(block, NONE, NEVER, self.syn(n))]
-        record.extend(suites)
-        at := self.b.record(&record)
-        ty := if all_never && count > 0: NEVER else: site
-        r := self.b.emit(MATCH, sr, at, ty, self.syn(n))
-        if closes:
-            self.close_join(site)
-        .Ok((r, ty))
+        .Ok(self.b.close_block(block, NONE, NEVER, self.syn(n)))
 
     # Whether the arms take every value and are each reached, within the
     # limit of Rust hd (`Ck::check_match`), whose errors these are.
@@ -4175,7 +4323,7 @@ impl Ck:
         .Ok(())
 
     # The end of `Ck::finish_with`, for a body of carried values.
-    pub fn finish(self, root: u32) -> Result[Body, Declined]:
+    pub fn finish(self, root: u32, taken: &mut List[ImplUse]) -> Result[Body, Declined]:
         let mut ck = self
         for k in 0..ck.b.body.consts.len():
             let (t, bits) = ck.b.body.consts[k]
@@ -4203,12 +4351,14 @@ impl Ck:
                         return .Err("local reference type")
                     closed.push(z)
                 ck.b.body.extra[at] = ck.names.pool.list(&closed)
+                if through && ck.b.body.extra[from + 5] == CHOICE_BUILTIN:
+                    settle_choice(&mut ck, from)?
         for l in 0..ck.b.body.local_ty.len():
             t := ck.b.body.local_ty[l]
             z := ck.zonk(t)?
             _ := ck.carry(z)?
             ck.b.body.local_ty[l] = z
-        ck.prove_owed()?
+        *taken = ck.prove_owed()?
         settle_writes(&mut ck)?
         ck.check_ranges()?
         ck.fallback_rows(&open)
@@ -4367,6 +4517,29 @@ tests:
             "    if (x := b) || a:\n        return x\n    x\n",
         ]:
             assert_equal(flags(lines), "taken", reason=lines)
+
+    it("reads a byte of a string at a key that fits a usize"):
+        at := fn(key: string, ty: string) -> string:
+            verdict("fn f(s: string, k: $ty) -> u8:\n    s[$key]\n")
+        assert_equal(at("0", "usize"), "taken")
+        assert_equal(at("k", "u8"), "taken")
+        assert_equal(at("k", "u64"), "index by a u64")
+        assert_equal(at("k", "i32"), "type mismatch")
+
+    it("reads a reference that is an operand, and leaves a contextual left one"):
+        of := fn(e: string) -> string:
+            verdict("fn f(a: &i32, b: &mut i32, c: i32) -> bool:\n    $e\n")
+        assert_equal(of("a == c"), "taken")
+        assert_equal(of("a < b"), "taken")
+        assert_equal(of("c + a * b > 0"), "taken")
+        assert_equal(of("a == true"), "type mismatch")
+        assert_equal(of(".None == c"), "contextual left operand")
+
+    it("leaves a loop with an else clause, and one over a reference"):
+        over := fn(ty: string, after: string) -> string:
+            verdict("fn f(x: $ty) -> void:\n    for _ in x:\n        pass\n$after")
+        assert_equal(over("i32", "    else:\n        pass\n"), "loop with else")
+        assert_equal(over("&i32", ""), "loop over a reference")
 
     it("leaves a method that differs from the trait's"):
         differs := "method that differs from the trait's"

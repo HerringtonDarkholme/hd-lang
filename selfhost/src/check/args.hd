@@ -164,8 +164,7 @@ fn default(
     else:
         local_default(ck, f.hidden[k], f.types[k], earlier, n)
     for i in 0..k:
-        t := ck.infer.resolve(&mut ck.names.pool, f.types[i])
-        match ck.names.pool.get(t):
+        match ck.names.pool.get(f.sig.params[i]._1):
             .Ref(_, excl, false) =>
                 ck.lent.push(Lent { arg: earlier[i], call: v, excl, receiver: false })
             _ => pass

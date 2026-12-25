@@ -43,7 +43,7 @@ fn is_mut_ref(pool: &Pool, t: u32) -> bool:
 # reborrows it; `lends` holds those, by call and argument value.
 fn reborrows(b: &Body, pool: &Pool, i: usize, v: u32, lends: &Map[(u32, u32), bool]) -> bool:
     (
-        takes_call_loans(b.tags[i])
+        (takes_call_loans(b.tags[i]) || b.tags[i] == DEFAULT_CALL)
         && is_mut_ref(pool, b.ty[usize(v)])
         && lends.contains_key(&(word(i), v))
     )
@@ -131,10 +131,7 @@ fn used_values(
                 continue
             x.moved[v] = match op.role:
                 .Consume => true
-                .Arg(_) =>
-                    # A default's body views the earlier values
-                    # (`fn.default.earlier-borrows`).
-                    b.tags[i] != DEFAULT_CALL && !reborrows(b, &u.names.pool, i, op.value, lends)
+                .Arg(_) => !reborrows(b, &u.names.pool, i, op.value, lends)
                 .Tail =>
                     owner := topo.owner[i]
                     # The body's result goes to its caller, and an arm's

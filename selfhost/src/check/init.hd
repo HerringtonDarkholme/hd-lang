@@ -15,7 +15,7 @@
 ## of the module's bodies.
 use std.cmp.max
 use std.collections.Set
-use pkg.check.body.{Checked, Ck, Declined, Module, NODE_FUEL, PAST_FUEL}
+use pkg.check.body.{Checked, Ck, Declined, ImplUse, Module, NODE_FUEL, PAST_FUEL}
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.const_eval.{ConstName, ConstScope, const_initializer}
@@ -56,7 +56,7 @@ use pkg.syntax.kind.{
 use pkg.syntax.token.{EQ, IDENT, KW_MUT}
 use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, Place, READ_USE, ROOT_GLOBAL, word}
 use pkg.tir.builder.builder
-use pkg.tir.tag.{CALL, DEFAULT_CALL, READ, REF, REF_DYN, STORE, WITH}
+use pkg.tir.tag.{CALL, DEFAULT_CALL, ITEM_REF, READ, REF, REF_DYN, STORE, WITH}
 use pkg.types.fuel.{BODY_FUEL, fuel}
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{EMPTY_ROW, NEVER, STRING, VOID, is_float}
@@ -149,11 +149,12 @@ pub fn check_init(
     m: *Module,
     stmts: &List[usize],
     uses: &mut Uses,
+    taken: &mut List[ImplUse],
 ) -> (u32, Result[(Body, List[usize]), Declined]):
     names := m.u.names
     item := names.child(names.item(m.path, "init"), HIDDEN, "init")
     names.pool.begin_body()
-    out := init_steps(m, item, stmts, uses)
+    out := init_steps(m, item, stmts, uses, taken)
     names.pool.end_body()
     (item, out)
 
@@ -162,6 +163,7 @@ fn init_steps(
     item: u32,
     stmts: &List[usize],
     uses: &mut Uses,
+    taken: &mut List[ImplUse],
 ) -> Result[(Body, List[usize]), Declined]:
     let mut ck = Ck {
         m,
@@ -230,7 +232,7 @@ fn init_steps(
     for (name, def, ty) in last:
         m.globals[name] = .Some((def, ck.zonk(ty)?))
     *uses = taken_uses(&mut ck)?
-    .Ok((ck.finish(end)?, first))
+    .Ok((ck.finish(end, taken)?, first))
 
 # Records the types that statement `i` decided. One still open is not a
 # type another body can read yet.
@@ -770,7 +772,14 @@ fn facts_of(m: &Module, x: &Index, b: &Body, from: usize, to: usize) -> Facts:
             whole := tag == STORE && b.extra[w] == 3
             if b.extra[w + 1] == ROOT_GLOBAL && !whole:
                 f.read(x.at.get(&b.extra[w + 2]).copied())
-        else if tag == CALL || tag == DEFAULT_CALL:
+        else if tag == DEFAULT_CALL:
+            # A default of this module's, which no body here stands for, may
+            # read any binding.
+            if m.u.names.module_node(b.record(b.a[i])[0]) == x.module:
+                f.default = true
+                f.read(.Some((x.stmts, true)))
+            f.calls.push(x.through)
+        else if tag == CALL:
             let .Some(callee) = b.callee(i) else:
                 continue
             def := match callee:
@@ -778,11 +787,12 @@ fn facts_of(m: &Module, x: &Index, b: &Body, from: usize, to: usize) -> Facts:
                 .TraitMethod(_, method, _, _, _, _) => method
             match x.number.get(&def):
                 .Some(k) => f.calls.push(*k)
-                # A default of this module's, which no body here stands for,
-                # may read any binding.
-                .None if m.u.names.module_node(def) == x.module =>
-                    f.default = true
-                    f.read(.Some((x.stmts, true)))
+                .None => pass
+            f.calls.push(x.through)
+        else if tag == ITEM_REF:
+            # What is named may be called at once.
+            match x.number.get(&b.a[i]):
+                .Some(k) => f.calls.push(*k)
                 .None => pass
             f.calls.push(x.through)
         else if tag == REF_DYN:
@@ -854,6 +864,16 @@ tests:
         typed := verdicts("let a: i32 = f()\nlet b: i32 = 2\n\nfn f() -> i32:\n    b\n")
         assert_equal(typed[&"init"], late)
         assert_equal(typed[&"f"], "")
+
+    it("gives the implementation a call takes for a bound, and none for a bound's"):
+        source := "trait Tr:\n    fn go(&self) -> i32\nstruct S:\n    a: i32\nimpl Tr for S:\n    fn go(&self) -> i32:\n        1\nfn run[T < Tr](x: T) -> i32:\n    1\nfn f() -> i32:\n    run(S { a: 1 })\nfn g[T < Tr](x: T) -> i32:\n    run(x)\na := 1 + f()\nb := run(S { a: 1 })\n"
+        let mut taken: Map[string, List[(u32, bool)]] = {}
+        for (name, c) in bodies_of(source):
+            taken[name] = [for t in &c.taken => (t.stmt, t.impl_ != NONE)]
+        assert_equal(taken[&"f"].clone(), [(0, true)])
+        assert_equal(taken[&"g"].clone(), [(0, false)])
+        assert_equal(taken[&"init"].clone(), [(1, true)])
+        assert_equal(taken[&"run"].clone(), [])
 
     it("visits each body once, however many statements reach it"):
         let facts: List[Facts] = [Facts { reads: 9, calls: [1] }, Facts { calls: [0] }]

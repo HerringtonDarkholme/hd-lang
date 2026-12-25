@@ -51,6 +51,11 @@ impl Questions for Resolved:
     fn ask(&mut self, question: string, key: string) -> string:
         if question == "unit":
             return self.holder.get(&key).copied().unwrap_or("-")
+        # Every unit there is: more than a run in the compiler gives.
+        if question == "universe":
+            let mut names = [for u in &self.units => *u]
+            names.sort()
+            return names.join(",")
         if question == "iface" && self.units.contains(&key): "1" else: "0"
 
     fn file(&mut self, key: string, module: string) -> *File:
@@ -58,6 +63,13 @@ impl Questions for Resolved:
 
     fn interface(&mut self, key: string) -> List[u8]:
         panic("the interface of $key is not resolved")
+
+## Answers the questions of a body's check from the units in `store`.
+pub fn from_store(store: *mut Store) -> *mut dyn Questions:
+    let mut held: Set[string] = Set::new()
+    for (unit, _) in &store.units:
+        _ := held.insert(*unit)
+    box(Resolved { holder: store.module_unit.clone(), units: held })
 
 # The names of the body kinds the port checks, by number: a facts body is
 # recorded as the default it is checked as.
@@ -78,6 +90,7 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
         if !name.ends_with(".facts Default") || !wanted.contains_key(&name):
             wanted[name] = body
     let mut same: usize = 0
+    let mut refused: usize = 0
     let mut declined: Map[string, usize] = {}
     let mut out: List[string] = []
     let mut added: List[string] = []
@@ -95,10 +108,7 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
         if !is_std_unit(u.path):
             added.push(u.path)
         resolved.push((u, built))
-    let mut held: Set[string] = Set::new()
-    for (unit, _) in &store.units:
-        _ := held.insert(*unit)
-    let world: *mut dyn Questions = box(Resolved { holder: store.module_unit.clone(), units: held })
+    world := from_store(store)
     for (u, built) in &resolved:
         built.unit.r.world.live = .Some(world)
         for k in 0..u.mods.len():
@@ -125,6 +135,8 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
                                     out.push("rust\n")
                                     out.push(tir_view.read(want))
                             .None => out.push("unwritten $path\n")
+                    # Both checkers refuse it: Rust hd reports, the port declines.
+                    .Err(_) if want.is_empty() => refused += 1
                     .Err(why) => count(&mut declined, why)
     for path in &added:
         store.drop(*path)
@@ -145,7 +157,7 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
             out.push("unvisited $name\n")
         else:
             out.push("unreached $name\n")
-    let mut counts = "same $same\n"
+    let mut counts = "same $same\nrefused $refused\n"
     for (why, n) in &declined:
         counts += "declined $n $why\n"
     .Ok(counts + out.join(""))
