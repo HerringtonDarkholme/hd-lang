@@ -379,14 +379,17 @@ impl Topology:
 pub fn csr(n: usize, pairs: &List[(u32, u32)]) -> (List[u32], List[u32]):
     let mut at: List[u32] = List::filled(n + 1, 0)
     for (r, _) in pairs:
-        at[usize(r) + 1] += 1
+        at[usize(r)] += 1
+    # Each row's end, which its pairs, last first, move to its start.
     for k in 0..n:
         at[k + 1] += at[k]
-    let mut fill = at.clone()
     let mut out: List[u32] = List::filled(pairs.len(), 0)
-    for (r, v) in pairs:
-        out[usize(fill[usize(r)])] = v
-        fill[usize(r)] += 1
+    let i = pairs.len()
+    while i > 0:
+        i -= 1
+        let (r, v) = pairs[i]
+        at[usize(r)] -= 1
+        out[usize(at[usize(r)])] = v
     (at, out)
 
 # Owners precede their blocks, as lowering that appends a block makes

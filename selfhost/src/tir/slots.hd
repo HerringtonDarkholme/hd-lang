@@ -178,7 +178,11 @@ let W_NONE: u8 = 0
 let W_LEND: u8 = 1
 let W_CONSUME: u8 = 2
 let W_PLACE: u8 = 3
-let W_OTHER: u8 = 4
+let W_TAIL: u8 = 4
+let W_DROPPED: u8 = 5
+let W_RETURNED: u8 = 6
+let W_COERCED: u8 = 7
+let W_OTHER: u8 = 8
 
 fn value_word(layout: &Layout) -> u8:
     match layout:
@@ -186,6 +190,10 @@ fn value_word(layout: &Layout) -> u8:
         .OneLend => W_LEND
         .OneConsume => W_CONSUME
         .PlaceLend => W_PLACE
+        .OneTail => W_TAIL
+        .PlaceDropped => W_DROPPED
+        .Returned => W_RETURNED
+        .Coerced => W_COERCED
         .OneBlock => W_NONE
         .OneInst => W_NONE
         .EachBlock => W_NONE
@@ -202,16 +210,13 @@ let NAMES_B: List[bool] = [for layout in &LAYOUT_B => names(layout)]
 
 # A same-value coercion and `.Some(v)` take the operand's count; a row
 # adapter and a closure's function value own what they wrap.
-fn coerced(b: &Body, i: usize) -> Slot:
-    if (
+fn coercion_takes(b: &Body, i: usize) -> bool:
+    (
         b.same_value_coercion(i)
         || b.row_adaptation(i).is_some()
         || b.closure_to_fn(i)
         || b.wraps_some(i)
-    ):
-        .Consume
-    else:
-        .Lend
+    )
 
 # The words of `extra` from `from` to `to`, every `step`th, that it holds.
 fn words[S < Sink](b: &Body, from: usize, to: usize, step: usize, slot: Slot, s: &mut S) -> void:
@@ -277,7 +282,8 @@ fn walk[S < Sink](b: &Body, i: usize, k: u8, w: u32, layout: Layout, s: &mut S) 
                     words(b, usize(w) + n, usize(w) + n + 1, 1, .Block, s)
         .Returned =>
             s.take(b, .Data(k), w, if b.b[i] == RETURN_BORROWED: .Lend else: .Consume)
-        .Coerced => s.take(b, .Data(k), w, coerced(b, i))
+        .Coerced =>
+            s.take(b, .Data(k), w, if coercion_takes(b, i): .Consume else: .Lend)
 
 # Gives `s` the operands of instruction `i` in emission order: data word
 # `a`'s before `b`'s, but a tuple's elements before its first operand.
@@ -409,21 +415,26 @@ pub fn operands(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List[
     # Most instructions name at most two values, each by a data word.
     if first != W_OTHER && second != W_OTHER:
         if first != W_NONE:
-            value_of(b, b.a[i], 0, first, out)
+            value_of(b, i, b.a[i], 0, first, out)
         if second != W_NONE:
-            value_of(b, b.b[i], 1, second, out)
+            value_of(b, i, b.b[i], 1, second, out)
         return
     let mut found = Uses { out: replace(out, []), context: b.tags[i] == CONTEXT_NEW }
     visit(b, i, &mut found)
     swap(out, &mut found.out)
 
 # The value data word `w` gives, if any, by its `kind`.
-fn value_of(b: &Body, w: u32, k: u8, kind: u8, out: &mut List[Use]) -> void:
+fn value_of(b: &Body, i: usize, w: u32, k: u8, kind: u8, out: &mut List[Use]) -> void:
     if w == NONE:
         return
-    if kind != W_PLACE:
+    if kind != W_PLACE && kind != W_DROPPED:
         if w & CONST_BIT == 0 && usize(w) < b.len():
-            let role: Role = if kind == W_CONSUME: .Consume else: .Lend
+            takes := (
+                kind == W_CONSUME
+                || kind == W_RETURNED && b.b[i] != RETURN_BORROWED
+                || kind == W_COERCED && coercion_takes(b, i)
+            )
+            let role: Role = if takes: .Consume else if kind == W_TAIL: .Tail else: .Lend
             out.push(Use { value: w, role, at: .Data(k) })
         return
     if w & BARE_LOCAL != 0:
@@ -435,7 +446,8 @@ fn value_of(b: &Body, w: u32, k: u8, kind: u8, out: &mut List[Use]) -> void:
     if root == ROOT_VALUE || root == ROOT_PTR:
         v := b.extra[rec + 1]
         if v & CONST_BIT == 0 && usize(v) < b.len():
-            out.push(Use { value: v, role: .Lend, at: .Extra(rec + 1) })
+            let role: Role = if kind == W_DROPPED: .Dropped else: .Lend
+            out.push(Use { value: v, role, at: .Extra(rec + 1) })
 
 # The uses found of one instruction.
 struct Uses:
