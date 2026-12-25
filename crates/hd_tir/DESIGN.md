@@ -639,7 +639,11 @@ in `src/ir.rs`, so every encoding goes through it.
   `If`, `Match` or `Loop` child-block operand is owned by that
   instruction. It is also listed in the enclosing block (invariant 2),
   and walks skip it there. The structure passes (`ir::topo`) take the
-  owner as its parent, so a loop's body is inside its `Loop`.
+  owner as its parent, so a loop's body is inside its `Loop`. A guarded
+  `match` row has one condition block, named by the `Guard` of every
+  decision path that reaches the row. Its owner there is the innermost
+  instruction around those `Guard`s (`Topology::shared`), so the block
+  tree stays the dominator tree: what one path tests does not hold in it.
 - **Types** are pool indices. While a body is checked they may be
   inference variables; the checker's final pass resolves them.
 - **Capture modes** depend on statements after the closure, so they are

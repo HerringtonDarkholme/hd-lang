@@ -23,6 +23,8 @@ use pkg.opt.known_variant.exposure.exposed
 use pkg.opt.known_variant.sets.{Set, bit, except, joined, only, target}
 use pkg.opt.known_variant.state.{Access, Gen, State, Truth, keys, since}
 use pkg.opt.known_variant.stores.{
+    LOC,
+    MEM,
     Tree,
     Writes,
     fixed_locals,
@@ -270,11 +272,19 @@ impl Walk:
             self.s.work += 1
             if !self.s.init[i]:
                 self.kill[i] = kills(b, i, &quiet, &self.s.keys.locals, &asked)
-        # Children before parents: the kills of each subtree.
+        # Children before parents: the kills of each subtree. A shared
+        # guard's condition is no child of the `Guard`s that run it, so each
+        # changes what the condition may; its owner is around them and names
+        # it nowhere, so it comes after them.
         let k = t.nest.order.len()
         while k > 0:
             k -= 1
             x := usize(t.nest.order[k])
+            if b.tags[x] == GUARD && t.shared.binary_search(&b.a[x]).is_ok():
+                self.s.work += 1
+                cond := usize(b.a[x])
+                after := t.nest.entry[cond] > t.nest.entry[x]
+                self.kill[x] |= if after: self.kill[cond] | self.inner_kill[cond] else: MEM | LOC
             p := usize(t.nest.parent[x])
             if p < b.len():
                 self.inner_kill[p] |= self.kill[x] | self.inner_kill[x]
@@ -447,7 +457,11 @@ impl Walk:
         o := usize(owner)
         end := t.nest.exit[usize(x)]
         tag := b.tags[o]
-        if tag == SWITCH_TAG:
+        if t.shared.binary_search(&x).is_ok():
+            # Run from several of its alternatives, after anything they did:
+            # what holds before `owner` holds in it, no more.
+            self.s.now = self.s.after(before, self.inner_kill[o])
+        else if tag == SWITCH_TAG:
             self.s.now = before
             node := self.tested_node(b.a[o])
             if node != NONE:

@@ -67,13 +67,15 @@ use pkg.types.intern.NONE
 ## its arms, and the field stores that reach each read along it.
 pub struct Tree:
     pub nest: Nest
+    ## The blocks several instructions run (`Topology.shared`).
+    pub shared: List[u32]
     pub fields: FieldStores
 
 pub fn tree(b: &Body, topo: &Topology, work: &mut usize) -> Tree:
     *work += b.len() + b.extra.len()
     nest := nest_in_order(b, topo)
     fields := field_stores_in(b, topo, &nest.entry)
-    Tree { nest, fields }
+    Tree { nest, shared: topo.shared.clone(), fields }
 
 impl Tree:
     ## Whether statement `d` runs before `j` on every path to it: a later
