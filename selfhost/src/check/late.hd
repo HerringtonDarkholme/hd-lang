@@ -13,6 +13,7 @@
 ## of each call. The bodies that read the last binding are met first, then
 ## those of the one before, so each body is visited once, for the latest
 ## binding that it reaches.
+use std.mem.replace
 use std.collections.Set
 use pkg.check.body.{Checked, ImplUse, Module}
 use pkg.check.init.INIT
@@ -285,7 +286,7 @@ pub fn refuse_late(
         .Err(_) => pass
     if !errors.rows.is_empty():
         c := &mut bodies[k]
-        c.body = .Err(REFUSED)
+        c.taken.draft = replace(&mut c.body, .Err(REFUSED)).ok()
         c.refusal = Refusal { rows: errors.rows }
     kept
 
@@ -328,6 +329,8 @@ tests:
             "a := g()\nb := f()\n\nfn g() -> i32:\n    1\n\nfn f() -> i32:\n    a\n",
             "a := b := g()\n\nfn g() -> i32:\n    1\n",
             "a := g()\n\nfn g() -> i32:\n    1\n\nfn f() -> i32:\n    a + f()\n",
+            # A read that is folded into the store after it.
+            "struct O:\n    n: i32\n\nimpl O:\n    fn add(&mut self) -> void: pass\n\nlet mut o = O { n: 5 }\no.n += 5\nlet mut a = O { n: 1 }\na.add()\n",
         ]:
             assert_equal(late(source), "", reason=source)
 
