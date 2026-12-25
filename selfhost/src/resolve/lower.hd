@@ -384,17 +384,18 @@ fn head(l: &mut Lower, n: usize, segs: &Segs) -> NameOf:
     if l.is_outer(sym):
         outer_not_taken(l, first, span)
         return .Poison
-    report_unknown_type(l, first, ft, span)
+    report_unknown_type(l, first, ft, span, false)
     .Poison
 
 ## Reports that nothing declares the type `first`, which the token `ft`
-## writes, with the module to import it from or the type that it misspells.
-pub fn report_unknown_type(l: &mut Lower, first: string, ft: u32, span: Span) -> void:
+## writes, with the module to import it from or the type that it misspells: a
+## struct for a literal (`made`), as no other type's name starts one.
+pub fn report_unknown_type(l: &mut Lower, first: string, ft: u32, span: Span, made: bool) -> void:
     hint := l.import_hint(first)
     let best: string? = .None
     let numeric = ""
     if hint.text.is_empty():
-        best = type_typo(l, first)
+        best = type_typo(l, first, made)
         numeric = numeric_type_hint(first)
     l.error("unknown-type", span, "no type named `$first`${hint.text}${did_you_mean(best)}$numeric")
     hint.add_fix(l.src, &mut l.diags)
@@ -406,7 +407,7 @@ pub fn report_unknown_type(l: &mut Lower, first: string, ft: u32, span: Span) ->
 # alias or newtype in scope, a type parameter, or a builtin type. A near
 # candidate is looked up in the scope, which notes it (#248). One pass
 # over the names in scope, on an error only.
-fn type_typo(l: &mut Lower, name: string) -> string?:
+fn type_typo(l: &mut Lower, name: string, made: bool) -> string?:
     let mut params: Map[string, bool] = {}
     for p in &l.gn.tys.items:
         params[l.names.text(p.name)] = true
@@ -423,18 +424,27 @@ fn type_typo(l: &mut Lower, name: string) -> string?:
     ranked := near(name, &candidates)
     let mut accepted: List[bool] = []
     for (_, c) in &ranked:
-        accepted.push(names_type(l, c) || params.contains_key(&c) || builtin_ty(c).is_some())
+        accepted.push(
+            if made:
+                kind_named(l, c) == .Some(STRUCT)
+            else:
+                names_type(l, c) || params.contains_key(&c) || builtin_ty(c).is_some()
+        )
     best_of(&ranked, &accepted)
 
 # Whether `name` reaches a struct, enum, alias or newtype here.
 fn names_type(l: &mut Lower, name: string) -> bool:
-    let kind: u8? = match l.locals.at(l.names.sym(name), l.at):
+    kind := kind_named(l, name)
+    kind == .Some(STRUCT) || kind == .Some(ENUM) || kind == .Some(ALIAS) || kind == .Some(NEWTYPE)
+
+# The kind of the declaration that `name` reaches here.
+fn kind_named(l: &mut Lower, name: string) -> u8?:
+    match l.locals.at(l.names.sym(name), l.at):
         .Some((_, k)) => .Some(k)
         .None =>
             match l.scope_def(name):
                 .Some(d) => l.u.kind_of(d)
                 .None => .None
-    kind == .Some(STRUCT) || kind == .Some(ENUM) || kind == .Some(ALIAS) || kind == .Some(NEWTYPE)
 
 fn slot_at(l: &mut Lower, def: u32, position: usize) -> Slot:
     match l.u.slot(def, position):

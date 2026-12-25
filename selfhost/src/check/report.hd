@@ -25,10 +25,12 @@ use pkg.check.noted.end_notes
 use pkg.check.alone.checked_after
 use pkg.check.apart.apart
 use pkg.check.converts.changes_elements
+use pkg.check.distinct.distinct
 use pkg.check.escapes.not_static
 use pkg.check.body.{Ck, Declined, Literal, Module, PAST_FUEL, SCRIPT, Taken}
 use pkg.check.goals.{judge, refuted, unmet}
 use pkg.check.normal.rigid
+use pkg.check.repair.{boxed, made_at, missing_else, one_element, other_family, void_try}
 use pkg.check.rows.pending.{named, put_type, unnamed, waits_name}
 use pkg.check.rows.solve.Lacking
 use pkg.types.intern.NONE
@@ -373,6 +375,9 @@ fn fit(got: u8, want: u8) -> Fit:
         return .Unrelated
     if is_float(got) != is_float(want) || is_unsigned(got) != is_unsigned(want):
         return .Unrelated
+    # Neither of these is the wider on every target (`types.usize.convert`).
+    if got == U32 && want == USIZE:
+        return .Unknown
     let (least, most) = bits(got)
     let (floor, room) = bits(want)
     if room < least:
@@ -429,6 +434,7 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
                 "in $what: expected $to, found ${shown(ck, g)}; $hint",
             )
             convert_fix(ck, w, n, false)
+            other_family(ck, g, w, n)
             return .Ok(())
         (.Prim(a), .Prim(b)) =>
             match fit(a, b):
@@ -454,6 +460,9 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
         # A closure's type is its own, so no other value has it
         # (`fn.closure.type.distinct`).
         (_, .Closure(_, _, _, sig, _, _)) =>
+            # Only an assignment changes the value of one place.
+            if distinct(ck, g, w, n, what != "assignment"):
+                return .Ok(())
             let (to, found) = (shown(ck, sig), shown(ck, g))
             what := position(ck, n)
             report(
@@ -652,7 +661,10 @@ pub fn joined(ck: &mut Ck, got: u32, solved: u32, first: u32?, n: usize) -> Resu
     b := ck.infer.resolve(&mut ck.names.pool, before)
     if meets(ck, b, g):
         return .Ok(true)
-    let (to, found) = shown_pair(ck, settled_type(ck, b)?, settled_type(ck, g)?)
+    let (one, other) = (settled_type(ck, b)?, settled_type(ck, g)?)
+    if distinct(ck, other, one, n, true):
+        return .Ok(false)
+    let (to, found) = shown_pair(ck, one, other)
     what := position(ck, n)
     report(
         ck,
@@ -693,6 +705,7 @@ pub fn no_result(ck: &mut Ck, want: u32, n: usize) -> Result[void, Declined]:
         n,
         "this path ends without a ${shown(ck, to)} value; end it with one, with a `return` or with an `else`",
     )
+    missing_else(ck, to, n)
     .Ok(())
 
 ## The block `n` ends without the value of the type `want` that its place
@@ -765,6 +778,8 @@ pub fn no_propagation(ck: &mut Ck, t: u32, ret: u32, n: usize) -> Result[(u32, u
         n,
         "`?` needs a Result or an optional in a function returning one; ${is_}in a function returning ${shown(ck, to)}",
     )
+    if to == VOID:
+        void_try(ck, t, n)
     .Ok(error_value(ck, n))
 
 ## `?` at `n` returned to an inferred result that became `ret`, which has
@@ -854,6 +869,8 @@ fn no_reference(
         _ => target == g
     if !fits:
         plain_mismatch(ck, g, w, n)
+        if mutable && !counted:
+            one_element(ck, g, target, n)
         return .Ok(())
     mark := if mutable: "&mut " else: "&"
     advice := if counted: "box it, as `box(value)`" else: "write `${mark.trim()}` before it"
@@ -873,19 +890,11 @@ fn no_reference(
     let .Some(at) = value else:
         return .Ok(())
     span := ck.src.span(at)
-    if ck.src.kind(at) == DATA_EXPR && counted:
-        fix(
-            ck,
-            Fix {
-                message: "box the new value",
-                exact: false,
-                edits: [
-                    Edit { lo: span.lo, hi: span.lo, text: "box(" },
-                    Edit { lo: span.hi, hi: span.hi, text: ")" },
-                ],
-            },
-        )
-    else if !counted && REFERABLE.contains(&ck.src.kind(at)):
+    if counted:
+        match made_at(ck, at):
+            .Some(made) => boxed(ck, made)
+            .None => pass
+    else if REFERABLE.contains(&ck.src.kind(at)):
         edits := [Edit { lo: span.lo, hi: span.lo, text: mark }]
         fix(ck, Fix { message: "write `${mark.trim()}`", exact: true, edits })
     .Ok(())
@@ -1033,13 +1042,13 @@ impl Failed:
             # A bound that names no trait, which its declaration's check reports.
             meet_declared(ck)
             return .Ok(())
-        if trait_ == ck.names.known.static_bound:
-            not_static(ck, t, n)
-            return .Ok(())
         for part in [t, bound]:
             if ck.names.pool.has_poison(part):
                 meet_declared(ck)
                 return .Ok(())
+        if trait_ == ck.names.known.static_bound:
+            not_static(ck, t, n)
+            return .Ok(())
         ck.at = n
         # A closure literal that changes a capture is told of the change.
         if trait_ == ck.names.known.fn_trait:
@@ -1427,7 +1436,7 @@ fn closure(c: bool) -> void:
             ),
             (
                 "if c:\n        return 1",
-                "missing-return-value: this path ends without a i32 value; end it with one, with a `return` or with an `else`",
+                "missing-return-value: this path ends without a i32 value; end it with one, with a `return` or with an `else`\n  fix: if c:",
             ),
             (
                 "let _x = 1",
@@ -1479,7 +1488,7 @@ fn closure(c: bool) -> void:
         assert_equal(found.join("\n"), "")
         assert_equal(
             of("i == u"),
-            "2 mixed-signedness: in operand: expected i32, found u32; convert this operand explicitly with `i32(u)`\n  fix: _x := i == i32(u)",
+            "2 mixed-signedness: in operand: expected i32, found u32; convert this operand explicitly with `i32(u)`\n  fix: _x := i == i32(u)\n  fix: _x := u32(i) == u",
         )
         # An error of an operand is no error of what it is an operand of.
         assert_equal(of("(i + s) + b == u").split("\n").count(), 1)

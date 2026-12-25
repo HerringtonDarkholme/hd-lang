@@ -7,8 +7,11 @@
 ## around it leaves out, so no node is visited for two pipes.
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.report.{error_value, report}
+use pkg.resolve.src.Span
 use pkg.syntax.kind.{
+    ARGUMENT_LIST,
     BLOCK,
+    CALL_EXPR,
     CLOSURE_EXPR,
     FIELD_EXPR,
     NAME_EXPR,
@@ -94,6 +97,13 @@ pub fn pipe(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
         # `expr.pipe.bare.needs-placeholder`
         says := "write `_` where the piped value goes"
         report(ck, "pipe-step-needs-placeholder", step, says)
+        # A call with no argument has one place for it.
+        if ck.src.kind(step) == CALL_EXPR:
+            match ck.src.child(step, ARGUMENT_LIST):
+                .Some(list) if ck.src.first_child(list).is_none() =>
+                    at := ck.src.token_span(ck.src.span_tokens(list)._1).lo
+                    write(ck, "pass the piped value as `_`", at, "_")
+                _ => pass
     if found.own.len() != 1 || !found.closed.is_empty():
         return .Ok(error_value(ck, step))
     ck.parked[found.own[0]] = v
@@ -103,12 +113,30 @@ pub fn pipe(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
 pub fn suspending_step(ck: &mut Ck, n: usize) -> Value:
     says := "a bare pipe step cannot suspend; write `_` and `!`"
     report(ck, "suspending-pipe-step", n, says)
+    kind := ck.src.kind(n)
+    if kind == NAME_EXPR || kind == PATH_EXPR:
+        write(ck, "call the step with `!(_)`", ck.src.span(n).hi, "!(_)")
     error_value(ck, n)
+
+# The fix that writes `text` at `at`.
+fn write(ck: &mut Ck, title: string, at: u32, text: string) -> void:
+    ck.m.reports.add_fix(title, true, Span { file: ck.src.file, lo: at, hi: at }, text)
 
 tests:
     use std.testing.assert_equal
     use pkg.check.alone.{linear, verdict}
     use pkg.check.report.errors
+
+    it("writes the `_` of a step that has one place for it"):
+        head := "fn one(x: i32) -> i32: x\n\nfn later!(x: i32) -> i32: x\n\n"
+        for (step, fixed) in [
+            ("one()", "n |> one(_)"),
+            ("one(1)", ""),
+            ("later", "n |> later!(_)"),
+        ]:
+            said := errors("${head}fn f!(n: i32) -> i32:\n    n |> $step\n")
+            given := said.split_once("fix: ").map(fn(p): p._1).unwrap_or("")
+            assert_equal(given, fixed, reason=said)
 
     it("takes the value of a pipe where its step writes `_`, or alone"):
         head := "fn add(x: i32, y: i32) -> i32: x\n\nfn twice(x: i32) -> i32: x\n\nfn run(f: fn(i32) -> i32) -> i32: 1\n\nfn later!(x: i32) -> i32: x\n\n"

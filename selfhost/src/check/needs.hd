@@ -30,6 +30,7 @@ use pkg.check.apart.apart
 use pkg.check.deps.escape.{IN_COUNTED, IN_COUNTED_SELF}
 use pkg.check.escapes.{counted as counted_escape, escaping}
 use pkg.check.goals.{PENDING, choose, judge, trait_vars, unmet}
+use pkg.check.repair.writable_dyn
 use pkg.check.report.{
     Owing,
     REFUSED,
@@ -87,6 +88,8 @@ use pkg.resolve.show.show_ty
 use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
 use pkg.syntax.kind.{
+    CALL_EXPR,
+    FIELD_EXPR,
     BINDING_PATTERN,
     CONTEXT_ENTRY,
     CONTEXT_EXPR,
@@ -1782,6 +1785,9 @@ pub fn dyn_method(
         name := ck.names.text(sym)
         says := "`$name` changes its receiver, but this receiver is a read-only `&dyn` reference; take it as `&mut dyn` to call `$name`"
         report(ck, "not-writable", n, says)
+        callee := if ck.src.kind(n) == CALL_EXPR: ck.src.first_child(n).unwrap_or(n) else: n
+        if ck.src.kind(callee) == FIELD_EXPR:
+            writable_dyn(ck, ck.parts(callee)[0])
         return .Err(REPORTED)
     if counted && !held:
         # `fn.method.counted-self.local-receiver`

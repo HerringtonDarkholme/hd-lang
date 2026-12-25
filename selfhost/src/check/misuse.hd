@@ -10,11 +10,11 @@
 use pkg.check.advice.unknown_method
 use pkg.check.body.{Ck, Declined}
 use pkg.check.normal.rigid
-use pkg.check.report.{REPORTED, meet_declared, report, shown}
+use pkg.check.report.{REPORTED, above, meet_declared, report, shown}
 use pkg.resolve.item.{Field, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.src.Span
 use pkg.resolve.suggest.{best_of, did_you_mean, near}
-use pkg.syntax.kind.{ASSIGNMENT_STMT, PATH_EXPR}
+use pkg.syntax.kind.{ASSIGNMENT_STMT, PATH_EXPR, TYPE_ARGS_EXPR}
 use pkg.types.impls.head_key
 use pkg.types.intern.NONE
 use pkg.types.pool.{CHAR, EMPTY_LIST, NEVER, POISON, Pool, VOID}
@@ -88,15 +88,14 @@ pub fn no_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
         .Some(def) =>
             says := "no field `$called` on ${shown(ck, t)}; `$called` is a method: call it as `$called(…)`"
             report(ck, "unknown-field", n, says)
-            # A write reads nothing.
-            of := ck.stmt_at
-            written := (
-                of != usize(NONE)
-                && ck.src.kind(of) == ASSIGNMENT_STMT
-                && ck.parts(of)[0] == n
-            )
-            if !written && needs_none(ck, def):
-                at := ck.src.token_span(name)
+            # A store asks for its base's field.
+            access := if ck.src.span_tokens(n)._1 == name: n else: above(ck)[n]
+            over := above(ck)[access]
+            written := ck.src.kind(over) == ASSIGNMENT_STMT && ck.parts(over)[0] == access
+            if needs_none(ck, def) && !written:
+                # A call goes after the type arguments.
+                last := if ck.src.kind(over) == TYPE_ARGS_EXPR: over else: access
+                at := ck.src.span(last)
                 ck.m.reports.add_fix("call `$called()`", true, Span { ...at, lo: at.hi }, "()")
             return
         .None => pass
@@ -111,7 +110,9 @@ pub fn no_such_part(ck: &mut Ck, def: u32, name: u32, n: usize) -> void:
     best := meant(called, &fields_of(ck, def))
     did := did_you_mean(best)
     report(ck, "unknown-field", n, "no field `$called`$did")
-    respell(ck, name, best)
+    # A part with no value of its own names a binding too.
+    if ck.src.first_child(n).is_some():
+        respell(ck, name, best)
 
 ## The type `t` has no variant that the token `name` names
 ## (`data.enum.unknown-variant`).
@@ -380,6 +381,26 @@ tests:
             ("_ := add(y=1, x=2)", ""),
         ]:
             assert_equal(of(body), says, reason=body)
+
+    it("offers the call or the name that a field access means"):
+        head := "struct P:\n    x: i32\n\nimpl P:\n    fn norm(self) -> i32: 1\n    fn sized[N < const usize](self) -> usize: 1\n\n"
+        none := "no field `norm` on P; `norm` is a method: call it as `norm(…)`"
+        for (body, says) in [
+            ("_ := p.norm", "9 unknown-field: $none\n  fix: _ := p.norm()"),
+            # A call takes no store.
+            ("p.norm = 1", "9 unknown-field: $none"),
+            (
+                "_ := p.sized::[3]",
+                "9 unknown-field: no field `sized` on P; `sized` is a method: call it as `sized(…)`\n  fix: _ := p.sized::[3]()",
+            ),
+            (
+                "_ := P { y: 1, x: 1 }.x",
+                "9 unknown-field: no field `y`; did you mean `x`?\n  fix: _ := P { x: 1, x: 1 }.x",
+            ),
+            # The name is a binding's too.
+            ("y := 1\n    _ := P { y, x: 1 }", "10 unknown-field: no field `y`; did you mean `x`?"),
+        ]:
+            assert_equal(errors("${head}fn f(mut p: P) -> void:\n    $body\n"), says, reason=body)
 
     it("reports a field or a method that a type lacks"):
         for (body, says) in [

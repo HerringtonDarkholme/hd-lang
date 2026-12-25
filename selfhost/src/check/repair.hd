@@ -1,0 +1,752 @@
+## The ranked repairs of an error whose cause can be mended in more than one
+## way (`crates/hd_check/src/repair.rs`): each is a suggestion, in the order
+## of how likely it is what the program means, and none is applied by itself.
+##
+## A repair asks the solver what a type implements and learns nothing from the
+## answer, so the check goes on as without it.
+##
+## Cost: each is made for an error reported, from the nodes around it.
+use pkg.check.args.fits
+use pkg.check.body.Ck
+use pkg.check.naming.parameter
+use pkg.check.report.{above, shown}
+use pkg.resolve.hints.use_insertion
+use pkg.resolve.scope.ITEM
+use pkg.resolve.src.{Span, is_type}
+use pkg.syntax.kind.{
+    ADDITIVE_EXPR,
+    ARGUMENT,
+    ARGUMENT_LIST,
+    BINDING_EXPR,
+    BINDING_PATTERN,
+    BITWISE_AND_EXPR,
+    BITWISE_OR_EXPR,
+    BITWISE_XOR_EXPR,
+    CALL_EXPR,
+    COMPARISON_EXPR,
+    DATA_EXPR,
+    DATA_FIELD_INIT,
+    ELSE_CLAUSE,
+    EXPR_STMT,
+    FIELD_EXPR,
+    IF_EXPR,
+    LET_STMT,
+    MATCH_ARM,
+    MATCH_EXPR,
+    MULTIPLICATIVE_EXPR,
+    NAMED_ARGUMENT,
+    NAME_EXPR,
+    PAREN_EXPR,
+    PATTERN_ARGUMENT_LIST,
+    REF_TYPE,
+    SPREAD_EXPR,
+    VARIANT_PATTERN,
+    WILDCARD_PATTERN,
+}
+use pkg.syntax.lexer.{Edit, Fix}
+use pkg.syntax.token.{KW_MUT, QUESTION}
+use pkg.tir.body.L_PARAM
+use pkg.types.canon.TraitRef
+use pkg.types.pool.{EMPTY_LIST, VOID}
+
+## The value that `n`, an argument or a field, is given.
+pub fn value_of(ck: &Ck, n: usize) -> usize?:
+    if [ARGUMENT, NAMED_ARGUMENT, DATA_FIELD_INIT].contains(&ck.src.kind(n)):
+        ck.src.children(n).last()
+    else:
+        .Some(n)
+
+## `n` without the parentheses around it.
+pub fn bare(ck: &Ck, n: usize) -> usize:
+    let at = n
+    while ck.src.kind(at) == PAREN_EXPR:
+        let .Some(inner) = ck.src.first_child(at) else:
+            break
+        at = inner
+    at
+
+# The node above `n` and the parentheses around it, and what of it holds `n`.
+fn holder(ck: &Ck, n: usize) -> (usize, usize):
+    parents := above(ck)
+    let at = n
+    while ck.src.kind(parents[at]) == PAREN_EXPR:
+        at = parents[at]
+    (parents[at], at)
+
+fn insert(at: u32, text: string) -> Edit:
+    Edit { lo: at, hi: at, text }
+
+# The text `open` before the span and `close` after it.
+fn around(span: Span, open: string, close: string) -> List[Edit]:
+    [insert(span.lo, open), insert(span.hi, close)]
+
+# Offers `edits` with the last error.
+fn guess(ck: &mut Ck, title: string, edits: List[Edit]) -> void:
+    match ck.m.reports.rows.last_mut():
+        .Some(row) => row.fixes.push(Fix { message: title, exact: false, edits })
+        .None => pass
+
+# Whether the solved type `t` implements the trait `trait_`, which takes no
+# arguments.
+fn implements(ck: &mut Ck, t: u32, trait_: u32) -> bool:
+    of := ck.infer.resolve(&mut ck.names.pool, t)
+    pool := &ck.names.pool
+    if pool.has_infer(of) || pool.has_poison(of) || pool.has_assoc(of):
+        return false
+    ck.assume()
+    match ck.m.bounds.judge(TraitRef { trait_, self_ty: of, args: EMPTY_LIST }):
+        .Proves(_) => true
+        _ => false
+
+# Whether the program gives the name `name` its own meaning here.
+fn shadowed(ck: &mut Ck, name: string) -> bool:
+    sym := ck.names.sym(name)
+    ck.find_local(sym).is_some() || ck.m.tops.contains_key(&name)
+
+# Whether `name` names std's item `def` here.
+fn named(ck: &mut Ck, name: string, def: u32) -> bool:
+    if shadowed(ck, name):
+        return false
+    match ck.scope.lookup(name):
+        .Some(b) => b.kind == ITEM && b.value == def
+        .None => false
+
+# The edits that let `Default::default()` make a value of the type `t`: none
+# where `Default` names the trait already, else its import. `.None` where `t`
+# has no default, or the program gives the name another meaning.
+fn default_import(ck: &mut Ck, t: u32) -> List[Edit]?:
+    def := ck.names.known.default
+    if !implements(ck, t, def) || shadowed(ck, "Default"):
+        return .None
+    if ck.scope.lookup("Default").is_some():
+        return if named(ck, "Default", def): .Some([]) else: .None
+    place := use_insertion(ck.src)
+    nl := place.newline
+    import := "use std.ops.Default"
+    text := if place.after_use: "$nl$import" else: "$import$nl$nl"
+    .Some([insert(u32(place.at), text)])
+
+## A function's last statement `n` is an `if` without an `else`, where the
+## function gives a value of the type `want`: the branch that is missing.
+pub fn missing_else(ck: &mut Ck, want: u32, n: usize) -> void:
+    let node = n
+    while ck.src.kind(node) == EXPR_STMT || ck.src.kind(node) == PAREN_EXPR:
+        let .Some(inner) = ck.src.first_child(node) else:
+            return
+        node = inner
+    if ck.src.kind(node) != IF_EXPR || ck.src.child(node, ELSE_CLAUSE).is_some():
+        return
+    span := ck.src.span(node)
+    toks := &ck.src.parse.tokens
+    row := toks.line_of(span.lo)
+    same := row == toks.line_of(ck.src.span(ck.parts(node)[1]).lo)
+    at := if same: span.hi else: line_end(&ck.src.parse.source, span.hi)
+    leader := if same:
+        " else: "
+    else:
+        column := usize(span.lo - toks.line_start[row])
+        "${use_insertion(ck.src).newline}${" ".repeat(column)}else: "
+    match default_import(ck, want):
+        .Some(import) =>
+            guess(
+                ck,
+                "use the result type's default when the condition is false",
+                [import..., insert(at, "${leader}Default::default()")],
+            )
+        .None => pass
+    if named(ck, "panic", ck.names.item("std.core", "panic")):
+        fallback := insert(at, "${leader}panic(\"missing result\")")
+        guess(ck, "reject the missing path explicitly", [fallback])
+
+let TAB: u8 = 9
+let LF: u8 = 10
+let CR: u8 = 13
+let SPACE: u8 = 32
+let HASH: u8 = 35
+
+# Where the line that `at` is on ends, past a comment. `at` itself when more
+# code follows it there.
+fn line_end(source: &List[u8], at: u32) -> u32:
+    let i = usize(at)
+    while source.get(i) == .Some(SPACE) || source.get(i) == .Some(TAB):
+        i += 1
+    if source.get(i) == .Some(HASH):
+        while !ends_line(source.get(i)):
+            i += 1
+    if ends_line(source.get(i)): u32(i) else: at
+
+fn ends_line(byte: u8?) -> bool:
+    byte.is_none() || byte == .Some(LF) || byte == .Some(CR)
+
+## A text shows the optional value written at `at`, of the type `t`, which has
+## no `Display`. `short` when a `$` and the name alone write it.
+pub fn optional_text(ck: &mut Ck, t: u32, at: Span, short: bool) -> void:
+    of := ck.infer.resolve(&mut ck.names.pool, t)
+    let .Some(inner) = ck.option_arg(of) else:
+        return
+    text := ck.src.text.slice(usize(at.lo), usize(at.hi))
+    v := if short: text.slice(1, text.len()) else: text
+    offer := fn(ck: &mut Ck, title: string, made: string) -> void:
+        text := if short: "\${$made}" else: made
+        guess(ck, title, [Edit { lo: at.lo, hi: at.hi, text }])
+    # Each borrows first, as the value may be one that moves.
+    if implements(ck, inner, ck.names.known.display):
+        shown := "($v).as_ref().map(fn(value): \"\$value\").unwrap_or(\"\")"
+        offer(ck, "format it, or \"\" when absent", shown)
+        offer(ck, "expect a present value", "($v).as_ref().expect(\"missing value\")")
+    if (
+        named(ck, "debug", ck.names.item("std.format", "debug"))
+        && implements(ck, of, ck.names.known.debug)
+    ):
+        offer(ck, "format with `debug`", "debug($v)")
+
+# The operators whose two operands have one type.
+let MIXING: List[u16] = [
+    ADDITIVE_EXPR,
+    MULTIPLICATIVE_EXPR,
+    COMPARISON_EXPR,
+    BITWISE_AND_EXPR,
+    BITWISE_OR_EXPR,
+    BITWISE_XOR_EXPR,
+]
+
+## The right operand `n` has the integer type `got`, and the left one `want`,
+## of the other signedness: the operation in the right one's type, whose result
+## goes back to the left one's.
+pub fn other_family(ck: &mut Ck, got: u32, want: u32, n: usize) -> void:
+    let (at, operand) = holder(ck, n)
+    kind := ck.src.kind(at)
+    if !MIXING.contains(&kind):
+        return
+    sides := ck.parts(at)
+    if sides[1] != operand:
+        return
+    let (left, whole) = (ck.src.span(sides[0]), ck.src.span(at))
+    let (family, result) = (shown(ck, got), shown(ck, want))
+    edits := if kind == COMPARISON_EXPR:
+        around(left, "$family(", ")")
+    else:
+        # One place takes one edit.
+        [around(left, "$result($family(", ")")..., insert(whole.hi, ")")]
+    guess(ck, "calculate in the other integer family", edits)
+
+## The value at `n` is a `Result` of the type `got`, where an optional of
+## `inner` is expected.
+pub fn result_optional(ck: &mut Ck, got: u32, inner: u32, n: usize) -> void:
+    let .Some((ok, error)) = result_parts(ck, got) else:
+        return
+    let .Some(value) = value_of(ck, n) else:
+        return
+    if !fits(ck, ok, inner):
+        return
+    span := ck.src.span(value)
+    guess(ck, "turn an error into an absent value", around(span, "(", ").ok()"))
+    if implements(ck, error, ck.names.known.display):
+        edits := around(span, "(", ").expect(\"operation failed\")")
+        guess(ck, "expect success and keep the present value", edits)
+
+# The two types of the `Result` type `t`.
+fn result_parts(ck: &mut Ck, t: u32) -> (u32, u32)?:
+    of := ck.infer.resolve(&mut ck.names.pool, t)
+    let (def, args) = ck.names.pool.adt(of)?
+    if def != ck.names.known.result:
+        return .None
+    .Some((ck.names.pool.list_at(args, 0), ck.names.pool.list_at(args, 1)))
+
+## `?` at `n` on a `Result` or an optional of the type `t` in a function that
+## returns nothing. Its value is kept, or dropped where the whole statement is
+## the operation.
+pub fn void_try(ck: &mut Ck, t: u32, n: usize) -> void:
+    let (payload, display) = match result_parts(ck, t):
+        .Some((ok, error)) => (ok, implements(ck, error, ck.names.known.display))
+        .None =>
+            of := ck.infer.resolve(&mut ck.names.pool, t)
+            match ck.option_arg(of):
+                .Some(inner) => (inner, true)
+                .None => return
+    let .Some(token) = ck.src.direct_token(n, QUESTION) else:
+        return
+    question := ck.src.token_span(token)
+    tried := ck.src.span(ck.parts(n)[0])
+    let (over, _) = holder(ck, n)
+    statement := if ck.src.kind(over) == EXPR_STMT: Option.Some(ck.src.span(over)) else: .None
+    let mut kept: List[Edit] = match &statement:
+        .Some(s) if s.lo == tried.lo => [insert(s.lo, "_ := (")]
+        .Some(s) => [insert(s.lo, "_ := "), insert(tried.lo, "(")]
+        .None => [insert(tried.lo, "(")]
+    # An error that has no text cannot be the message.
+    text := if display: ")" else: ").map_err(fn(_error): \"\")"
+    kept.push(Edit { lo: question.lo, hi: question.hi, text: "$text.expect(\"operation failed\")" })
+    guess(ck, "expect success instead of propagating failure", kept)
+    match statement:
+        .Some(s) =>
+            dropped := [insert(s.lo, "_ := "), Edit { lo: question.lo, hi: question.hi, text: "" }]
+            guess(ck, "explicitly discard the operation's result", dropped)
+        .None =>
+            let .Some(import) = default_import(ck, payload) else:
+                return
+            text := ").unwrap_or(Default::default())"
+            edits := [
+                import...,
+                insert(tried.lo, "("),
+                Edit { lo: question.lo, hi: question.hi, text },
+            ]
+            guess(ck, "use the success type's default on failure", edits)
+
+## The argument `n`, of the type `got`, stands where a list's method takes
+## `inner`, a list to change: `append` given one element.
+pub fn one_element(ck: &mut Ck, got: u32, inner: u32, n: usize) -> void:
+    let .Some(element) = ck.names.pool.sole_arg(inner, ck.names.known.list) else:
+        return
+    if !fits(ck, got, element):
+        return
+    parents := above(ck)
+    let argument = n
+    while ck.src.kind(parents[argument]) != ARGUMENT_LIST:
+        kind := ck.src.kind(parents[argument])
+        if kind != ARGUMENT && kind != NAMED_ARGUMENT:
+            return
+        argument = parents[argument]
+    list := parents[argument]
+    call := parents[list]
+    if (
+        ck.src.kind(call) != CALL_EXPR
+        || ck.src.children(call).last() != .Some(list)
+        || ck.src.children(list).len() != 1
+        || ck.src.kind(argument) == SPREAD_EXPR
+    ):
+        return
+    let .Some(callee) = ck.src.first_child(call) else:
+        return
+    if ck.src.kind(callee) != FIELD_EXPR:
+        return
+    let .Ok(.Some(base)) = ck.peek(ck.parts(callee)[0]) else:
+        return
+    let of = ck.infer.resolve(&mut ck.names.pool, base)
+    while true:
+        let .Some(next) = ck.ref_inner(of) else:
+            break
+        of = next
+    if ck.names.pool.sole_arg(of, ck.names.known.list).is_none():
+        return
+    let (.Some(method), .Some(value)) = (ck.src.name(callee), value_of(ck, argument)) else:
+        return
+    at := ck.src.token_span(method)
+    let mut push = [Edit { lo: at.lo, hi: at.hi, text: "push" }]
+    if ck.src.kind(argument) == NAMED_ARGUMENT:
+        let .Some(name) = ck.src.name(argument) else:
+            return
+        label := ck.src.token_span(name)
+        push.push(Edit { lo: label.lo, hi: label.hi, text: "value" })
+    guess(ck, "push one element instead of appending a list", push)
+    span := ck.src.span(value)
+    guess(ck, "append a writable singleton list", around(span, "&mut [", "]"))
+
+## The pattern `p` names a variant that its enum lacks, in a match on a value
+## of the type `subject`: `.Some` or `.None`, which are an optional's, where
+## that is a `Result` or a reference to one. The parts of a payload are another
+## type's, so they get none.
+pub fn result_patterns(ck: &mut Ck, subject: u32, p: usize) -> void:
+    parents := above(ck)
+    let (arm, matched) = (parents[p], parents[parents[p]])
+    if ck.src.kind(arm) != MATCH_ARM || ck.src.kind(matched) != MATCH_EXPR:
+        return
+    let t = subject
+    # Whether each reference on the way is writable, if there is one.
+    let through: bool? = .None
+    while true:
+        let .Ref(inner, mutable, _) = ck.names.pool.get(t) else:
+            break
+        through = .Some(through.unwrap_or(true) && mutable)
+        t = ck.infer.resolve(&mut ck.names.pool, inner)
+    let .Some((payload, _)) = result_parts(ck, t) else:
+        return
+    let mut edits: List[Edit] = []
+    let whole = false
+    for a in ck.src.children(matched):
+        if ck.src.kind(a) != MATCH_ARM:
+            continue
+        let .Some(pattern) = ck.src.first_child(a) else:
+            return
+        kind := ck.src.kind(pattern)
+        if kind == BINDING_PATTERN:
+            # It binds the `Result`, which a conversion makes another type.
+            whole = true
+        if kind == BINDING_PATTERN || kind == WILDCARD_PATTERN:
+            continue
+        let .Some(name) = ck.src.idents(pattern).last() else:
+            return
+        if kind != VARIANT_PATTERN:
+            return
+        span := ck.src.span(pattern)
+        parts := match ck.src.child(pattern, PATTERN_ARGUMENT_LIST):
+            .Some(list) => ck.src.children(list).len()
+            .None => 0usize
+        match (ck.src.text(name), parts):
+            ("Some", 1) =>
+                edits.push(Edit { lo: span.lo, hi: ck.src.token_span(name).hi, text: ".Ok" })
+            ("None", 0) => edits.push(Edit { lo: span.lo, hi: span.hi, text: ".Err(_)" })
+            # The match mixes two enums.
+            _ => return
+    if edits.is_empty():
+        return
+    guess(ck, "match the Result's success and error variants", edits)
+    if whole:
+        return
+    suffix := match through:
+        .None => ").ok()"
+        # What a reference reaches is copied where it can be.
+        .Some(_) if implements(ck, payload, ck.names.known.copy) => ").as_ref().ok().copied()"
+        .Some(true) => ").as_mut().ok()"
+        .Some(false) => ").as_ref().ok()"
+    span := ck.src.span(ck.parts(matched)[0])
+    guess(ck, "turn the Result into an optional before matching", around(span, "(", suffix))
+
+## The read-only reference at `n` to a value of the type `inner` stands where a
+## writable one is needed: the writable one that `box` made, or that of a copy.
+pub fn writable_reference(ck: &mut Ck, inner: u32, n: usize) -> void:
+    let .Some(value) = value_of(ck, n) else:
+        return
+    if !named(ck, "box", ck.names.item("std.core", "box")):
+        return
+    match fresh_box(ck, value):
+        .Some(at) => guess(ck, "retain the fresh object's writable reference", [insert(at, "mut ")])
+        .None => pass
+    of := ck.infer.resolve(&mut ck.names.pool, inner)
+    # Nothing copies a trait value out of its reference
+    # (`trait.dyn.reference-no-bare-read`).
+    if ck.names.pool.trait_value(of).is_none() && implements(ck, of, ck.names.known.copy):
+        span := ck.src.span(value)
+        guess(ck, "provide a separate writable copy", around(span, "box(*(", "))"))
+
+## The type written for the local that the name `n` reads, if it has one, and
+## its first value. `.None` where no binding statement declares it.
+pub fn bound_by(ck: &Ck, n: usize) -> (usize?, usize)?:
+    if ck.src.kind(n) != NAME_EXPR:
+        return .None
+    l := ck.find_local(ck.sym(ck.first(n)))?
+    decl := usize(ck.b.body.local_syn[usize(l)])
+    if decl >= ck.src.end(0) || ck.src.kind(decl) != BINDING_PATTERN:
+        return .None
+    binding := above(ck)[decl]
+    if ck.src.kind(binding) != LET_STMT && ck.src.kind(binding) != BINDING_EXPR:
+        return .None
+    let mut rest = ck.src.children(binding)
+    _ := rest.remove(0)
+    let written: usize? = .None
+    if rest.len() > 1 && is_type(ck.src.kind(rest[0])):
+        written = .Some(rest.remove(0))
+    if rest.is_empty(): .None else: .Some((written, rest[0]))
+
+# Where `mut` goes in the read-only reference type of the local that `n` names,
+# which a call of `box` fills.
+fn fresh_box(ck: &Ck, n: usize) -> u32?:
+    let (written, value) = bound_by(ck, bare(ck, n))?
+    annotation := written?
+    if ck.src.kind(annotation) != REF_TYPE || ck.src.kind(value) != CALL_EXPR:
+        return .None
+    callee := ck.src.first_child(value)?
+    if ck.src.kind(callee) != NAME_EXPR || ck.src.node_text(callee) != "box":
+        return .None
+    to := ck.src.children(annotation).last()?
+    .Some(ck.src.span(to).lo)
+
+## The receiver `n` is the name of a local whose written type is a read-only
+## reference to a trait value, and the call needs a writable one.
+pub fn writable_dyn(ck: &mut Ck, n: usize) -> void:
+    if ck.src.kind(n) != NAME_EXPR:
+        return
+    name := ck.src.text(ck.first(n))
+    sym := ck.sym(ck.first(n))
+    let .Some(l) = ck.find_local(sym) else:
+        return
+    let written: usize? = .None
+    if ck.b.body.local_flags[usize(l)] & L_PARAM == 0:
+        written = bound_by(ck, n).and_then(fn(b): b._0)
+    else:
+        let .Some(p) = parameter(ck, name, usize(ck.b.body.local_syn[usize(l)])) else:
+            return
+        for k in ck.src.children(p):
+            if is_type(ck.src.kind(k)):
+                written = .Some(k)
+    let .Some(annotation) = written else:
+        return
+    if ck.src.kind(annotation) != REF_TYPE || ck.src.direct_token(annotation, KW_MUT).is_some():
+        return
+    let .Some(to) = ck.src.children(annotation).last() else:
+        return
+    guess(ck, "declare `$name` as `&mut dyn`", [insert(ck.src.span(to).lo, "mut ")])
+
+## The value made at `n` is boxed there.
+pub fn boxed(ck: &mut Ck, n: usize) -> void:
+    guess(ck, "box the value at its declaration", around(ck.src.span(n), "box(", ")"))
+
+## Where the value at `n` is made, if that is where it can be boxed: a struct
+## literal, or the one that fills the local it names.
+pub fn made_at(ck: &Ck, n: usize) -> usize?:
+    at := bare(ck, value_of(ck, n)?)
+    match bound_by(ck, at):
+        .Some((.None, value)) => .Some(value)
+        .Some(_) => .None
+        .None if ck.src.kind(at) == DATA_EXPR => .Some(at)
+        .None => .None
+
+# What the tests use of std.
+let STD: List[(string, string)] = [
+    (
+        "std.core",
+        "pub enum Option[T]:\n    None\n    Some(value: T)\n\npub enum Result[T, E]:\n    Ok(value: T)\n    Err(error: E)\n\npub trait Copy\n\npub fn panic(why: string) -> never: panic(why)\n\npub fn box[T](value: T) -> *mut T: panic(\"\")\n",
+    ),
+    (
+        "std.ops",
+        "pub trait Default:\n    fn default() -> Self\n\nimpl Default for i32:\n    fn default() -> i32: 0\n",
+    ),
+    (
+        "std.format",
+        "pub trait Display:\n    fn to_string(&self) -> string\n    fn write(&self, out: &mut i32) -> void\n\nimpl Display for i32:\n    fn to_string(&self) -> string: \"\"\n    fn write(&self, out: &mut i32) -> void: pass\n\nimpl Display for string:\n    fn to_string(&self) -> string: \"\"\n    fn write(&self, out: &mut i32) -> void: pass\n\npub trait Debug\n\nimpl[T < Debug] Debug for T?\n\nimpl Debug for i32\n\npub fn debug[T < Debug](value: T) -> string: \"\"\n",
+    ),
+    (
+        "std.text",
+        "pub struct Bytes: pass\n\nimpl Bytes:\n    pub fn new() -> Bytes: Bytes {}\n\npub struct StringBuilder:\n    bytes: Bytes\n",
+    ),
+    (
+        "std.collections.list",
+        "use std.core.Copy\n\npub struct List[T]:\n    first: T\n\nimpl[T] !Copy for List[T]\n\nimpl[T] List[T]:\n    pub fn append(&mut self, other: &mut List[T]) -> void: pass\n",
+    ),
+]
+
+tests:
+    use pkg.check.alone.checked_after
+    use std.testing.assert_equal
+
+    # The repairs of the errors of `source`, after a line that uses std: the
+    # code of each error, then the title of each repair with the lines that it
+    # makes, joined by ` / `.
+    fn repairs(source: string) -> List[string]:
+        whole := "use std.core.{Result, box, panic}\n$source"
+        let mut out: List[string] = []
+        for c in checked_after(STD.clone(), whole)._0:
+            for d in &c.refusal.rows:
+                out.push(d.code)
+                for f in &d.fixes:
+                    let at = 0u32
+                    let text = ""
+                    for e in &f.edits:
+                        # In source order, and none within another.
+                        assert(at <= e.lo && e.lo <= e.hi)
+                        text += whole.slice(usize(at), usize(e.lo)) + e.text
+                        at = e.hi
+                    text += whole.slice(usize(at), whole.len())
+                    let known: List[string] = whole.split("\n").collect()
+                    new := [for l in text.split("\n") if !known.contains(&l) => l.trim()]
+                    out.push("${f.message}: ${new.join(" / ")}")
+        out
+
+    it("adds the branch that an `if` at a function's end lacks"):
+        # fn.body.value-less-fallthrough
+        assert_equal(
+            repairs("fn f(c: bool) -> i32:\n    if c:\n        1  # one\n"),
+            [
+                "missing-return-value",
+                "use the result type's default when the condition is false: use std.ops.Default / else: Default::default()",
+                "reject the missing path explicitly: else: panic(\"missing result\")",
+            ],
+        )
+        # On the line of the branch, where the trait is named already.
+        assert_equal(
+            repairs("use std.ops.Default\nfn f(c: bool) -> i32:\n    if c: 1\n"),
+            [
+                "missing-return-value",
+                "use the result type's default when the condition is false: if c: 1 else: Default::default()",
+                "reject the missing path explicitly: if c: 1 else: panic(\"missing result\")",
+            ],
+        )
+        # Nothing makes a `string` here, and the program has its own `panic`.
+        for (head, says) in [
+            ("", "reject the missing path explicitly: if c: \"\" else: panic(\"missing result\")"),
+            (
+                "fn g(panic: i32) -> void: pass\n",
+                "reject the missing path explicitly: if c: \"\" else: panic(\"missing result\")",
+            ),
+        ]:
+            assert_equal(
+                repairs("${head}fn f(c: bool) -> string:\n    if c: \"\"\n"),
+                ["missing-return-value", says],
+            )
+        assert_equal(
+            repairs("fn f(c: bool, panic: i32) -> string:\n    if c: \"\"\n"),
+            ["missing-return-value"],
+        )
+
+    it("shows an optional in a text"):
+        assert_equal(
+            repairs("fn f(n: i32?) -> string:\n    \"a \$n\"\n"),
+            [
+                "unsatisfied-trait-bound",
+                "format it, or \"\" when absent: \"a \${(n).as_ref().map(fn(value): \"\$value\").unwrap_or(\"\")}\"",
+                "expect a present value: \"a \${(n).as_ref().expect(\"missing value\")}\"",
+                "format with `debug`: \"a \${debug(n)}\"",
+            ],
+        )
+        assert_equal(
+            repairs("fn f(n: i32?) -> string:\n    \"a \${n} b\"\n"),
+            [
+                "unsatisfied-trait-bound",
+                "format it, or \"\" when absent: \"a \${(n).as_ref().map(fn(value): \"\$value\").unwrap_or(\"\")} b\"",
+                "expect a present value: \"a \${(n).as_ref().expect(\"missing value\")} b\"",
+                "format with `debug`: \"a \${debug(n)} b\"",
+            ],
+        )
+        # Neither the value nor what it may hold has a text.
+        assert_equal(
+            repairs("struct P: pass\nfn f(n: P?) -> string:\n    \"\$n\"\n"),
+            ["unsatisfied-trait-bound"],
+        )
+
+    it("calculates in the right operand's family"):
+        for (line, made) in [
+            ("a + (b)", "i32(u32(a) + (b))"),
+            ("a & b", "i32(u32(a) & b)"),
+            ("(a) == b", "u32((a)) == b"),
+        ]:
+            got := repairs("fn f(a: i32, b: u32) -> void:\n    _ := $line\n")
+            assert_equal(got[2], "calculate in the other integer family: _ := $made")
+
+    it("makes an optional of a `Result`"):
+        head := "fn g() -> Result[i32, string]: .Ok(1)\n"
+        assert_equal(
+            repairs("${head}fn f() -> void:\n    let x: i32? = g()\n"),
+            [
+                "type-mismatch",
+                "turn an error into an absent value: let x: i32? = (g()).ok()",
+                "expect success and keep the present value: let x: i32? = (g()).expect(\"operation failed\")",
+            ],
+        )
+        assert_equal(
+            repairs("${head}fn f() -> void:\n    let x: string? = g()\n"),
+            ["type-mismatch"],
+        )
+
+    it("keeps or drops what `?` tries in a function that returns nothing"):
+        head := "struct P: pass\nfn g() -> Result[i32, string]: .Ok(1)\nfn h() -> Result[i32, P]: .Ok(1)\nfn o() -> i32?: .None\n"
+        for (line, made) in [
+            (
+                "g()?",
+                [
+                    "expect success instead of propagating failure: _ := (g()).expect(\"operation failed\")",
+                    "explicitly discard the operation's result: _ := g()",
+                ],
+            ),
+            (
+                "(o()?)",
+                [
+                    "expect success instead of propagating failure: _ := ((o()).expect(\"operation failed\"))",
+                    "explicitly discard the operation's result: _ := (o())",
+                ],
+            ),
+            (
+                "x := h()?",
+                [
+                    "expect success instead of propagating failure: x := (h()).map_err(fn(_error): \"\").expect(\"operation failed\")",
+                    "use the success type's default on failure: use std.ops.Default / x := (h()).unwrap_or(Default::default())",
+                ],
+            ),
+        ]:
+            got := repairs("${head}fn f() -> void:\n    $line\n")
+            assert_equal(got, ["invalid-result-propagation", made...], reason=line)
+
+    it("adds one element to a list"):
+        head := "use std.collections.list.List\n"
+        for (call, push, append) in [
+            ("xs.append(\"a\")", "xs.push(\"a\")", "xs.append(&mut [\"a\"])"),
+            ("xs.append(other=\"a\")", "xs.push(value=\"a\")", "xs.append(other=&mut [\"a\"])"),
+        ]:
+            assert_equal(
+                repairs("${head}fn f(xs: &mut List[string]) -> void:\n    $call\n"),
+                [
+                    "type-mismatch",
+                    "push one element instead of appending a list: $push",
+                    "append a writable singleton list: $append",
+                ],
+            )
+        # No element, or no list's method.
+        for (more, call) in [
+            ("", "xs.append(1)"),
+            ("fn append(a: &mut List[string]) -> void: pass\n", "append(\"a\")"),
+        ]:
+            source := "$head${more}fn f(xs: &mut List[string]) -> void:\n    $call\n"
+            assert_equal(repairs(source), ["type-mismatch"], reason=call)
+
+    it("matches a `Result` by its own variants, or as an optional"):
+        head := "struct P:\n    xs: List[i32]\n"
+        for (t, suffix) in [
+            ("Result[i32, i32]", ").ok()"),
+            ("&Result[P, i32]", ").as_ref().ok()"),
+            ("&mut Result[P, i32]", ").as_mut().ok()"),
+            ("*mut Result[P, i32]", ").as_mut().ok()"),
+            ("&(&mut Result[P, i32])", ").as_ref().ok()"),
+            ("&mut Result[i32, P]", ").as_ref().ok().copied()"),
+        ]:
+            assert_equal(
+                repairs(
+                    "use std.collections.list.List\n${head}fn f(r: $t) -> void:\n    match r:\n        .Some(x) => pass\n        .None => pass\n",
+                ),
+                [
+                    "unknown-variant",
+                    "match the Result's success and error variants: .Ok(x) => pass / .Err(_) => pass",
+                    "turn the Result into an optional before matching: match (r$suffix:",
+                ],
+                reason=t,
+            )
+        # A name takes the whole `Result`, and `.Two` is of neither enum.
+        for (arms, made) in [
+            (
+                "        .Some(x) => pass\n        _y => pass\n",
+                ["match the Result's success and error variants: .Ok(x) => pass"],
+            ),
+            ("        .Some(x) => pass\n        .Two => pass\n", []),
+            ("        .Some => pass\n        _ => pass\n", []),
+        ]:
+            source := "fn f(r: Result[i32, i32]) -> void:\n    match r:\n$arms"
+            assert_equal(repairs(source), ["unknown-variant", made...], reason=arms)
+
+    it("gives a writable reference to a provider"):
+        head := "trait Tick:\n    fn tick(&mut self) -> void\n\nstruct Clock:\n    at: i32\n\nimpl Tick for Clock:\n    fn tick(&mut self) -> void: pass\n\nfn use_it(t: *mut Clock) -> void: pass\n\n"
+        assert_equal(
+            repairs(
+                "${head}fn f() -> void:\n    let c: *Clock = box(Clock { at: 1 })\n    use_it((c))\n",
+            ),
+            [
+                "mutable-upgrade",
+                "retain the fresh object's writable reference: let c: *mut Clock = box(Clock { at: 1 })",
+                "provide a separate writable copy: use_it(box(*((c))))",
+            ],
+        )
+        assert_equal(
+            repairs("${head}fn f(c: *Clock) -> void:\n    use_it(c)\n"),
+            ["mutable-upgrade", "provide a separate writable copy: use_it(box(*(c)))"],
+        )
+
+    it("boxes a value where it is made, and declares a writable trait value"):
+        head := "trait Tick:\n    fn tick(&mut self) -> void\n\nstruct Clock:\n    at: i32\n\nimpl Tick for Clock:\n    fn tick(&mut self) -> void: pass\n\nfn put(t: *mut dyn Tick) -> void: pass\n\n"
+        title := "box the value at its declaration"
+        for (body, made) in [
+            ("c := Clock { at: 1 }\n    put(c)", ["$title: c := box(Clock { at: 1 })"]),
+            ("put(Clock { at: 1 })", ["$title: put(box(Clock { at: 1 }))"]),
+            ("let c: Clock = Clock { at: 1 }\n    put(c)", []),
+        ]:
+            source := "${head}fn f() -> void:\n    $body\n"
+            assert_equal(repairs(source), ["type-mismatch", made...], reason=body)
+        says := "declare `t` as `&mut dyn`"
+        for (source, made) in [
+            (
+                "fn f(t: &dyn Tick) -> void:\n    t.tick()\n",
+                ["$says: fn f(t: &mut dyn Tick) -> void:"],
+            ),
+            (
+                "fn f(c: &mut Clock) -> void:\n    let t: &dyn Tick = c\n    t.tick()\n",
+                ["$says: let t: &mut dyn Tick = c"],
+            ),
+            ("fn f(c: &dyn Tick) -> void:\n    t := c\n    t.tick()\n", []),
+        ]:
+            assert_equal(repairs("$head$source"), ["not-writable", made...], reason=source)

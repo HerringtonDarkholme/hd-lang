@@ -8,6 +8,7 @@ use pkg.check.noted.note_write
 use pkg.check.body.{Ck, Spot}
 use pkg.check.naming.mut_fix
 use pkg.check.earlier.Earlier
+use pkg.check.repair.writable_reference
 use pkg.check.report.{position, report, shown, spoiled}
 use pkg.syntax.lexer.{Edit, Fix}
 use pkg.resolve.src.Src
@@ -125,6 +126,9 @@ pub fn no_callee_place(ck: &mut Ck, at: usize) -> void:
 pub fn read_only_upgrade(ck: &mut Ck, got: u32, want: u32, n: usize) -> void:
     says := "in ${position(ck, n)}: expected ${shown(ck, want)}, found ${shown(ck, got)}; a read-only reference never becomes writable"
     report(ck, "mutable-upgrade", n, says)
+    match ck.ref_inner(got):
+        .Some(inner) => writable_reference(ck, inner, n)
+        .None => pass
 
 # Reports that the binding `b`, declared as `kind`, blocks `change`. `&mut`
 # and a store to a field name a binding that never changes by its own code
@@ -174,7 +178,7 @@ fn fix(ck: &mut Ck, name: string, kind: &Kind, change: &Change, decl: usize) -> 
         (.Short, .Lend) => return
         (.Short, .Field) => return
         (.Short, _) => true
-        (.Param, _) => return mut_fix(ck, name, decl)
+        (.Param, _) => return mut_fix(ck, name, decl, false)
         (.OwnSelf, .Lend) => return
         (.OwnSelf, _) => return self_fix(ck, decl)
         (.Let, _) => false

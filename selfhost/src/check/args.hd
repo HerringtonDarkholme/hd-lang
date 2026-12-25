@@ -605,8 +605,8 @@ fn bound_local(ck: &Ck, e: usize) -> bool:
         .Some(x) => ck.src.kind(x) == NAME_EXPR && ck.find_local(ck.sym(ck.first(x))).is_some()
         .None => false
 
-# Whether `a` and `b` can be one type.
-fn fits(ck: &mut Ck, a: u32, b: u32) -> bool:
+## Whether `a` and `b` can be one type.
+pub fn fits(ck: &mut Ck, a: u32, b: u32) -> bool:
     mark := ck.infer.snapshot()
     can := ck.infer.unify(&mut ck.names.pool, a, b).is_none()
     ck.infer.rollback(mark)
