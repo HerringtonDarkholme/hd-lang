@@ -1,0 +1,372 @@
+## Which origins a proof's `'static` requirements reach
+## (`ref.generic.static.impl`): a port of `proof_statics`,
+## `written_escapes` and `line_up_goal` in `dep_results.rs`, for a goal that a
+## header writes, whose origins are the lifetimes its slots name.
+##
+## A goal is one tuple, its subject and then its trait arguments, so that one
+## line-up pairs a head's or a bound's slots with the goal's. A static leaf
+## takes the top slots of its subject. An implementation passes on what each
+## of its parameters and lifetimes holds, as its head lines up with the goal,
+## to the goals of its bounds. As in rustc, a region constraint is found on
+## the way to it, and a proof with none is not entered.
+##
+## Cost: for each distinct proof node, goal and set of origins, one line-up of
+## a head and one of each bound with arguments.
+use std.collections.Set
+use pkg.check.deps.layout.{Key, Layouts}
+use pkg.resolve.item.{Generic, ImplData, Item}
+use pkg.resolve.state.STATIC_LIFETIME
+use pkg.types.answer.{NO_PROOF, Proof, Proofs}
+use pkg.types.impls.{ImplTable, ImplView}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, Pool, VOID}
+
+## The lifetimes at each slot of a goal: what each may hold.
+pub type Origins = List[List[u16]]
+
+## A goal as one type: its subject, then the arguments of its trait.
+pub fn goal_tuple(pool: &mut Pool, subject: u32, args: u32) -> u32:
+    let mut elems = [subject]
+    elems.extend(pool.list_items(args))
+    pool.product(pool.list(&elems), NONE)
+
+## The lifetime at each slot of the goal of `subject` with the trait arguments
+## `args`: `own` are the subject's written ones and `rest` the arguments', 0
+## where a slot writes none.
+pub fn goal_lifetimes(
+    ls: &mut Layouts,
+    subject: u32,
+    args: u32,
+    own: &List[u16],
+    rest: &List[u16],
+) -> List[u16]:
+    let mut out = ls.slot_lifetimes(subject, own)
+    for part in argument_lifetimes(ls, args, rest):
+        out.extend(part)
+    out
+
+## The lifetime at each slot of each type of the list `args`, whose reference
+## slots write `written` in turn.
+pub fn argument_lifetimes(ls: &mut Layouts, args: u32, written: &List[u16]) -> List[List[u16]]:
+    let mut out: List[List[u16]] = []
+    let from: usize = 0
+    for t in ls.u.names.pool.list_items(args):
+        to := from + ls.u.names.pool.ref_slots(t)
+        part := [for k in from..to => written.get(k).unwrap_or(0)]
+        out.push(ls.slot_lifetimes(t, &part))
+        from = to
+    out
+
+## The key of each slot of the goal `actual`, lined up with the goal
+## `declared` part by part. A part that the declared side does not place, as
+## an argument that the solver normalized, has keys that say nothing, and the
+## rest lines up as written.
+pub fn line_up_goal(ls: &mut Layouts, declared: u32, actual: u32) -> List[Key]:
+    pool := &ls.u.names.pool
+    let (.Some((ds, _)), .Some((parts, _))) = (
+        pool.product_parts(declared),
+        pool.product_parts(actual),
+    ) else:
+        return [for _ in 0..ls.count(actual) => .Nothing]
+    if ds.len() != parts.len():
+        return [for _ in 0..ls.count(actual) => .Nothing]
+    let mut out: List[Key] = []
+    let from: usize = 0
+    for k in 0..ds.len():
+        match ls.line_up(ds[k], parts[k], false):
+            .Some(keys) =>
+                for key in keys:
+                    out.push(
+                        match key:
+                            .Decl(x) => .Decl(x + from)
+                            other => other
+                    )
+            .None =>
+                for _ in 0..ls.count(parts[k]):
+                    out.push(.Nothing)
+        from += ls.count(ds[k])
+    out
+
+## The lifetimes that a header writes for a goal: those at each slot of the
+## goal it declares, and at each slot of what each parameter of `owner` stands
+## for.
+pub struct Written:
+    pub declared: List[u16]
+    pub owner: u32 = NONE
+    pub params: List[List[u16]] = []
+
+## Whether the proof `proof` of the goal `goal`, which `declared` writes,
+## asks a lifetime of `w` to be `'static` that is not (`written_escapes`).
+## `.None` when the port cannot tell.
+pub fn escapes(
+    ls: &mut Layouts,
+    view: &ImplView,
+    proofs: &Proofs,
+    proof: u32,
+    goals: (u32, u32),
+    w: &Written,
+) -> bool?:
+    let (declared, goal) = goals
+    if proof == NO_PROOF:
+        return .Some(false)
+    let mut origins: Origins = []
+    for key in line_up_goal(ls, declared, goal):
+        l := match key:
+            .Decl(d) => w.declared.get(d).unwrap_or(0)
+            .Param(owner, index, s) if owner == w.owner && usize(index) < w.params.len() =>
+                w.params[usize(index)].get(s).unwrap_or(0)
+            _ => 0
+        origins.push(if l == 0 || l == STATIC_LIFETIME: [] else: [l])
+    .Some(!statics(ls, view, proofs, proof, goal, origins)?.is_empty())
+
+# What the head of an implementation binds at one goal: the origins of each
+# type parameter, by its number in the walk's sets, those of each lifetime,
+# and those at each slot the head writes itself.
+struct Bindings:
+    types: Map[u16, u32] = {}
+    lives: Map[u16, List[u16]] = {}
+    declared: Origins = []
+
+struct Walk['a]:
+    ls: &'a mut Layouts
+    view: &'a ImplView
+    # Each distinct set of origins, by its number.
+    sets: List[*Origins] = []
+    index: Map[Origins, u32] = {}
+    heads: Map[(u32, u32, u32), *Bindings] = {}
+    # The parameter that each head is, below any wrappers.
+    wrapped: Map[u32, u16?] = {}
+
+## The lifetimes that the static requirements of the proof `proof` reach, from
+## those at each slot of its goal `goal`. `.None` when the proof names what
+## the units read do not hold.
+pub fn statics(
+    ls: &mut Layouts,
+    view: &ImplView,
+    proofs: &Proofs,
+    proof: u32,
+    goal: u32,
+    origins: Origins,
+) -> Set[u16]?:
+    let mut w = Walk { ls, view }
+    let mut out: Set[u16] = Set::new()
+    let mut met: Set[(u32, u32, u32)] = Set::new()
+    let mut work = [(proof, goal, w.set(origins))]
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if !met.insert(at):
+            continue
+        let (p, actual, held) = at
+        let .Some(node) = proofs.parts(p) else:
+            continue
+        w.node(&node, actual, held, &mut out, &mut work)?
+    .Some(out)
+
+impl['a] Walk['a]:
+    # The number of the set `given`, with each slot's lifetimes in order,
+    # each once.
+    fn set(&mut self, given: Origins) -> u32:
+        let mut origins = given
+        for k in 0..origins.len():
+            origins[k].sort()
+            origins[k].dedup()
+        match self.index.get(&origins):
+            .Some(k) => return *k
+            .None => pass
+        k := u32(self.sets.len())
+        self.sets.push(box(origins.clone()))
+        self.index[origins] = k
+        k
+
+    # One node of the proof, of the goal `actual` with the origins `held`:
+    # what it asks to be `'static` itself, and the goals below it.
+    fn node(
+        &mut self,
+        node: &Proof,
+        actual: u32,
+        held: u32,
+        out: &mut Set[u16],
+        work: &mut List[(u32, u32, u32)],
+    ) -> void?:
+        origins := self.sets[usize(held)]
+        let .Some(row) = &node.row else:
+            for k in &self.ls.of(actual).tops:
+                reach(&*origins, *k, out)
+            return .Some(())
+        table := self.view.table(row.module)?
+        r := usize(row.row)
+        def := table.def[r]
+        item := self.ls.u.item(def)?
+        let .Impl(data) = &item.data else:
+            return .None
+        head := goal_tuple(&mut self.ls.u.names.pool, table.head_self[r], table.head_args[r])
+        bound := self.bindings((item, data), (table, r), head, (actual, held))
+        if (
+            data.self_lifetimes.contains(&STATIC_LIFETIME)
+            || data.trait_slots.contains(&STATIC_LIFETIME)
+        ):
+            written := goal_lifetimes(
+                self.ls,
+                table.head_self[r],
+                table.head_args[r],
+                &data.self_lifetimes,
+                &data.trait_slots,
+            )
+            for k in 0..written.len():
+                if written[k] == STATIC_LIFETIME:
+                    reach(&bound.declared, k, out)
+        args := self.ls.u.names.pool.list_items(node.args)
+        for (step, below) in &node.steps:
+            # A template's step for a member comes with its plan, which no
+            # unit read has.
+            if usize(step) >= table.plan[r].len():
+                return .None
+            let (goal, given) = self.bound_goal(item, (table, r), &args, usize(step), bound)?
+            work.push((below, goal, given))
+        .Some(())
+
+    # What the head `head` of the row `at`, the implementation `of`, binds at
+    # the goal `actual` with the origins `held`.
+    fn bindings(
+        &mut self,
+        of: (*Item, &ImplData),
+        at: (*ImplTable, usize),
+        head: u32,
+        goal: (u32, u32),
+    ) -> *Bindings:
+        let (item, data) = of
+        let (actual, held) = goal
+        key := (item.def, actual, held)
+        match self.heads.get(&key):
+            .Some(found) => return *found
+            .None => pass
+        let mut out = Bindings {}
+        match self.sole(item, head):
+            # The goal's slots are the parameter's.
+            .Some(index) => out.types[index] = held
+            .None =>
+                origins := self.sets[usize(held)]
+                let (table, r) = at
+                written := goal_lifetimes(
+                    self.ls,
+                    table.head_self[r],
+                    table.head_args[r],
+                    &data.self_lifetimes,
+                    &data.trait_slots,
+                )
+                keys := line_up_goal(self.ls, head, actual)
+                let mut types: Map[u16, Origins] = {}
+                for k in 0..keys.len():
+                    let from: List[u16] = origins.get(k).map(fn(o): o.clone()).unwrap_or([])
+                    match keys[k]:
+                        .Decl(d) =>
+                            add(&mut out.declared, d, &from)
+                            # A lifetime of the implementation is bound as a
+                            # parameter is, by what the goal holds there.
+                            l := written.get(d).unwrap_or(0)
+                            if l != 0 && l != STATIC_LIFETIME:
+                                out.lives.get_or_insert(l, []).extend(from)
+                        .Param(owner, index, s) if owner == item.def =>
+                            add(types.get_or_insert(index, []), s, &from)
+                        _ => pass
+                for (index, slots) in types:
+                    out.types[index] = self.set(slots)
+        made := box(out)
+        self.heads[key] = made
+        made
+
+    # The one type parameter whose slots are those of the head `head` of
+    # `item`: it stands once in the head, which has no slot of its own. Its
+    # origins then pass as they are, however many types wrap it.
+    fn sole(&mut self, item: *Item, head: u32) -> u16?:
+        match self.wrapped.get(&item.def):
+            .Some(known) => return *known
+            .None => pass
+        found := self.find_sole(&item.generics, item.def, head)
+        self.wrapped[item.def] = found
+        found
+
+    fn find_sole(&mut self, generics: &List[Generic], def: u32, head: u32) -> u16?:
+        if self.ls.count(head) != 0:
+            return .None
+        pool := &mut self.ls.u.names.pool
+        slot := pool.reference(VOID, false, false)
+        let mut marks: List[u32] = []
+        for k in 0..generics.len():
+            g := &generics[k]
+            marks.push(
+                if g.row || g.lifetime || g.const_type.is_some():
+                    pool.generic_param(def, u16(k), g.row)
+                else:
+                    slot
+            )
+        marked := pool.subst_owner(head, def, &marks)
+        if pool.ref_slots(marked) != 1 || self.ls.count(marked) != 1:
+            return .None
+        match self.ls.line_up(head, marked, false)?.first():
+            .Some(.Param(_, index, 0)) => .Some(index)
+            _ => .None
+
+    # The goal of the bound at `step` of the plan of the row `at`, at the
+    # arguments `args`, and its origins.
+    fn bound_goal(
+        &mut self,
+        item: *Item,
+        at: (*ImplTable, usize),
+        args: &List[u32],
+        step: usize,
+        bound: *Bindings,
+    ) -> (u32, u32)?:
+        let (table, r) = at
+        let .Bound(param, trait_, bound_args) = &table.plan[r][step] else:
+            return .None
+        index := u16(param)
+        pool := &mut self.ls.u.names.pool
+        of := pool.intern_ty(&.Param(item.def, index))
+        declared := goal_tuple(pool, of, bound_args)
+        actual := pool.subst_owner(declared, item.def, args)
+        if bound_args == EMPTY_LIST:
+            held := match bound.types.get(&index):
+                .Some(known) => *known
+                .None => self.set([])
+            return .Some((actual, held))
+        # The lifetime that the bound writes at each of its own slots
+        # (`ref.lifetime.trait`).
+        g := item.generics.get(usize(index))?
+        let mut own: List[u16] = []
+        for k in 0..g.bounds.len():
+            if pool.trait_value(g.bounds[k]) == .Some((trait_, bound_args)):
+                own = g.bound_lifetimes.get(k).map(fn(l): l.clone()).unwrap_or([])
+                break
+        written := goal_lifetimes(self.ls, of, bound_args, &[], &own)
+        let mut origins: Origins = []
+        for key in line_up_goal(self.ls, declared, actual):
+            origins.push(
+                match key:
+                    .Param(_, i, s) => self.held(bound, i, s)
+                    .Decl(d) =>
+                        bound.lives.get(&written.get(d).unwrap_or(0))
+                            .map(fn(l): l.clone())
+                            .unwrap_or([])
+                    _ => []
+            )
+        .Some((actual, self.set(origins)))
+
+    # What slot `s` of the type parameter `index` holds.
+    fn held(&self, bound: *Bindings, index: u16, s: usize) -> List[u16]:
+        match bound.types.get(&index):
+            .Some(k) =>
+                self.sets[usize(*k)].get(s).map(fn(o): o.clone()).unwrap_or([])
+            .None => []
+
+# Adds what slot `k` holds to `out`.
+fn reach(origins: &Origins, k: usize, out: &mut Set[u16]) -> void:
+    if k < origins.len():
+        for l in &origins[k]:
+            _ := out.insert(*l)
+
+fn add(into: &mut Origins, k: usize, from: &List[u16]) -> void:
+    while into.len() <= k:
+        into.push([])
+    into[k].extend(from.clone())

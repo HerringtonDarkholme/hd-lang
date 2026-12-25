@@ -13,6 +13,7 @@
 ## goal for each bound declared on its parameter.
 use std.collections.Set
 use pkg.check.contain.inline_types
+use pkg.check.deps.outlives.{Written, goal_lifetimes, goal_tuple}
 use pkg.check.header.Heads
 use pkg.check.normal.{normal_in, rigid}
 use pkg.resolve.item.{AliasUse, Generic, Item}
@@ -391,40 +392,46 @@ pub fn check_defaults(h: &mut Heads, generics: &List[Generic]) -> void:
         if g.row:
             continue
         for d in g.default:
-            for b in &g.bounds:
+            for k in 0..g.bounds.len():
+                b := &g.bounds[k]
                 match ask(h, d, *b, 0):
                     .Some(.Fails(_)) =>
                         note := float_note(h, d, *b)
                         message := "the default ${h.show(d)} does not implement ${h.show(*b)}$note"
                         h.report(0, "unsatisfied-trait-bound", message)
                         break
-                    # The default itself is to be `'static`.
-                    .Some(.Holds(p, .Builtin(_), _)) if (
-                        p != NO_PROOF
-                        && borrows(h, d, &g.default_lifetimes)
-                    ) =>
+                    .Some(.Holds(p, _, _)) if default_escapes(h, p, g, k) =>
                         h.report(
                             0,
                             "local-reference-escapes",
                             "the default ${h.show(d)} does not outlive the lifetime required by its bound",
                         )
                         break
-                    # An implementation asks it of one part of the default,
-                    # and the port does not follow which one.
-                    .Some(.Holds(p, _, _)) if (
-                        p != NO_PROOF
-                        && borrows(h, d, &g.default_lifetimes)
-                    ) =>
-                        h.leave("local-reference-escapes: a default proved for a lifetime")
                     _ => pass
 
-# Whether the type `t` holds a local reference whose written lifetime, in
-# `written` by its place, is not `'static`.
-fn borrows(h: &Heads, t: u32, written: &List[u16]) -> bool:
-    for k in 0..h.names.pool.ref_slots(t):
-        if written.get(k).unwrap_or(0) != STATIC_LIFETIME:
-            return true
-    false
+# Whether the default of the parameter `g` has the bound `k` of `g`, by the
+# proof `proof`, only where a lifetime it writes is `'static` and is not
+# (`ref.generic.static.impl`).
+fn default_escapes(h: &mut Heads, proof: u32, g: &Generic, k: usize) -> bool:
+    let (.Some(d), .Some((_, args))) = (g.default, h.names.pool.trait_value(g.bounds[k])) else:
+        return false
+    if proof == NO_PROOF:
+        return false
+    # An elided lifetime is the default's own, never `'static`.
+    let mut own = g.default_lifetimes.clone()
+    for i in 0..h.names.pool.ref_slots(d):
+        if i >= own.len():
+            own.push(0)
+        if own[i] == 0:
+            own[i] = STATIC_LIFETIME - 1
+    rest := g.bound_lifetimes.get(k).map(fn(l): l.clone()).unwrap_or([])
+    goal := goal_tuple(&mut h.names.pool, d, args)
+    w := Written { declared: goal_lifetimes(&mut h.bounds.slots, d, args, &own, &rest) }
+    match h.bounds.escapes(proof, goal, goal, &w):
+        .Some(found) => found
+        .None =>
+            h.leave("local-reference-escapes: a proof that cannot be read")
+            false
 
 # An instance that holds itself by value through what an associated type
 # stands for (`data.enum.no-recursion`), which its declaration alone does not

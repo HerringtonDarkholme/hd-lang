@@ -30,6 +30,7 @@ use pkg.check.conflicts.promotions
 use pkg.check.conform.check_method
 use pkg.check.contain.{Contained, contained}
 use pkg.check.deps.layout.SlotCounts
+use pkg.check.entry.{Entries, entry_point}
 use pkg.check.expose.{Private, binding_leaks, exposed, header_leaks, leak}
 use pkg.check.fulfil.{check_impl, missing_members}
 use pkg.check.marked.{check_marked, marked}
@@ -48,7 +49,7 @@ use pkg.check.written.{
 }
 use pkg.resolve.anchor.{AnchorRow, NEGATIVE_CLONE_SLOT, Places, places}
 use pkg.resolve.diag.Diag
-use pkg.resolve.heads.{Head, IMPL, TRAIT}
+use pkg.resolve.heads.{FN, Head, IMPL, TRAIT}
 use pkg.resolve.item.{Generic, Item, ItemData}
 use pkg.resolve.locals.Locals
 use pkg.resolve.names.{MEMBER, Names}
@@ -171,8 +172,13 @@ pub struct Declared:
     pub work: usize
 
 ## Checks the declarations of each module of the unit `built`, whose sources
-## are `mods`.
-pub fn unit_errors(built: &UnitOut, mods: &List[ModIn]) -> List[Declared]:
+## are `mods`. `entries` says which are entry modules; without it, no `main`
+## is held to the rules of an entry point.
+pub fn unit_errors(
+    built: &UnitOut,
+    mods: &List[ModIn],
+    entries: *Entries = box(Entries {}),
+) -> List[Declared]:
     u := built.unit
     solver := box(bounds(u))
     let mut clashes: List[List[Fault]] = [for _ in mods => []]
@@ -203,6 +209,7 @@ pub fn unit_errors(built: &UnitOut, mods: &List[ModIn]) -> List[Declared]:
                 structured,
                 rejected,
                 twice,
+                entries,
             ),
         )
     out
@@ -233,6 +240,7 @@ fn module_errors(
     structured: bool,
     rejected: Set[u32],
     twice: *Set[u32],
+    entries: *Entries,
 ) -> Declared:
     let mut rows = stored_references(src)
     if items.is_empty():
@@ -252,10 +260,16 @@ fn module_errors(
     }
     # Each declaration's node, and whether it is in a `tests:` block.
     let mut nodes: Map[u32, (usize, bool)] = {}
+    # The entry points (`module.entry.definition`).
+    let mut mains: Set[u32] = Set::new()
+    entered := entries.modules.contains(&path)
     for head in heads:
         tested := head.test.is_some()
         _ := nodes.get_or_insert(head.def, (head.node, tested))
         if head.kind != IMPL && head.kind != TRAIT:
+            if entered && head.kind == FN && head.public && head.name == "main":
+                if !tested && head.local.is_none():
+                    _ := mains.insert(head.def)
             continue
         let .Some(block) = src.child(head.node, BLOCK) else:
             continue
@@ -273,6 +287,8 @@ fn module_errors(
         at := nodes.get(&it.def).copied()
         check_item(&mut h, src, at.map(fn(a): a._0), *it)
         for (node, tested) in at:
+            if mains.contains(&it.def):
+                entry_point(&mut h, src, node, *it, &entries.host)
             if marked(*it):
                 scope := if tested: scopes.test_scope.unwrap_or(scopes.scope) else: scopes.scope
                 let mut l = Lower::new(u, src, path, scope, locals)
@@ -637,10 +653,10 @@ tests:
                         "local-reference-escapes 1 the default &i32 does not outlive the lifetime required by its bound",
                     ],
                 ),
-                # Which of the two borrows the implementation asks is left.
+                # Which of the two borrows the implementation asks.
                 (
                     "${pair}fn f['a, T < Saved = Pair[&'static i32, &'a i32]](x: T) -> void: pass\n",
-                    ["left local-reference-escapes: a default proved for a lifetime"],
+                    [],
                 ),
             ],
         )

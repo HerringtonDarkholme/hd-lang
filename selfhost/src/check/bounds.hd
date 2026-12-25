@@ -18,6 +18,7 @@
 ## solve for each time a goal needs a unit not read yet.
 use std.collections.Set
 use pkg.check.normal.rigid
+use pkg.check.deps.outlives.{Written, escapes}
 use pkg.check.deps.layout.{Layouts, layouts}
 use pkg.resolve.item.{
     DELEGATED,
@@ -315,7 +316,7 @@ pub struct Bounds:
     read: Set[string] = Set::new()
     named: Set[u32] = Set::new()
     # The origin slots of the types a proof about `'static` is asked for.
-    slots: Layouts
+    pub slots: Layouts
     ## The solves so far, for cost tests.
     pub solves: usize = 0
     ## The projection whose bindings the last `normal_in` stopped following,
@@ -574,6 +575,12 @@ impl Bounds:
         if found.len() != 1:
             return .None
         .Some(found[0])
+
+    ## Whether the proof `proof` of the goal `goal`, which a header writes as
+    ## `declared`, asks a lifetime of `w` to be `'static` that is not
+    ## (`ref.generic.static.impl`).
+    pub fn escapes(&mut self, proof: u32, declared: u32, goal: u32, w: &Written) -> bool?:
+        escapes(&mut self.slots, &*self.view, &*self.proofs, proof, (declared, goal), w)
 
     # The clause of a declared bound, then those of its supertraits, depth
     # first in declared order (`add_bound`). A header's bounds carry their

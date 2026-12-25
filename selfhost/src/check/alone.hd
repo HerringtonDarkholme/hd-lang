@@ -1,6 +1,7 @@
 ## Checks a module on its own, for the checker's tests.
 use std.testing.{assert, assert_equal}
 use pkg.check.body.{Checked, Module, check_module, checked_module}
+use pkg.check.entry.Entries
 use pkg.check.facts.FACT
 use pkg.check.header.unit_errors
 use pkg.check.held.fact_errors
@@ -43,6 +44,12 @@ let STD: List[(string, string)] = [
     (
         "std.encoding.serde",
         "use std.meta.Structure\n\npub trait Serialize:\n    fn written(&self) -> i32\n\nimpl[T] Serialize for T by Structure:\n    fn written(&self) -> i32: 0\n\npub trait Deserialize:\n    fn read(&self) -> i32\n\nimpl[T] Deserialize for T by Structure:\n    fn read(&self) -> i32: 0\n\npub struct Skip: pass\n\npub fn skip() -> Skip: Skip {}\n\npub struct Flatten: pass\n\npub struct Rest: pass\n\npub struct Rename:\n    pub name: string\n\npub fn rename(name: string) -> Rename: Rename { name }\n\npub enum RenameCase:\n    CamelCase\n    KebabCase\n\npub struct RenameAll:\n    pub style: RenameCase\n\npub fn rename_all(style: RenameCase) -> RenameAll: RenameAll { style }\n\npub enum EnumTagging:\n    Internal(tag: string)\n    Adjacent(tag: string, content: string)\n    Untagged\n\npub fn tag(name: string, content: string = \"\") -> EnumTagging: .Internal(name)\n\npub fn untagged() -> EnumTagging: .Untagged\n",
+    ),
+    # `Suspend` is the compiler's own.
+    ("std.task", "pub struct Home: pass\n"),
+    (
+        "std.process",
+        "use std.error.Error\n\npub type ExitCode(u8)\n\npub trait Host\n\npub trait Termination:\n    fn report(self) -> ExitCode\n\nimpl Termination for void:\n    fn report(self) -> ExitCode: ExitCode(0)\n\nimpl Termination for ExitCode:\n    fn report(self) -> ExitCode: self\n\nimpl[T < Termination, E < Error] Termination for Result[T, E]:\n    fn report(self) -> ExitCode: ExitCode(0)\n",
     ),
     ("std.durable", "pub struct Step: pass\n\npub fn step() -> Step: Step {}\n"),
     (
@@ -134,10 +141,14 @@ fn beside_std(source: string, home: string) -> ((UnitIn, UnitOut), (UnitIn, Unit
 ## body, over the few declarations of [`STD`]: those of its resolution, then
 ## each of the check as `CODE LINE MESSAGE`, then what the port could not tell;
 ## and the types walked.
-pub fn declarations(source: string, home: string = "app") -> (List[string], usize):
+pub fn declarations(
+    source: string,
+    home: string = "app",
+    entries: *Entries = box(Entries {}),
+) -> (List[string], usize):
     let (unit, built) = over_std(source, home)
     src := unit.mods[0].src
-    found := unit_errors(&built, &unit.mods)
+    found := unit_errors(&built, &unit.mods, entries)
     let mut out = [for d in &built.diags.rows => "resolver ${d.code} ${d.message}"]
     for d in &found[0].rows:
         line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
@@ -204,6 +215,18 @@ fn checked_in(unit: &UnitIn, built: &UnitOut, k: usize) -> (*Module, List[Checke
 pub fn judge_declarations(cases: List[(string, List[string])]) -> void:
     for (source, want) in cases:
         let (got, _) = declarations(source)
+        assert_equal(got, want, reason=source)
+
+## [`judge_declarations`] of an entry module, whose host gives
+## `std.process.Host`.
+pub fn judge_entry(cases: List[(string, List[string])]) -> void:
+    for (source, want) in cases:
+        # Definitions are numbered alike in each unit over the same std.
+        let (_, built) = over_std(source, "app")
+        let mut entries = Entries {}
+        _ := entries.modules.insert("app")
+        _ := entries.host.insert(built.unit.names.item("std.process", "Host"))
+        let (got, _) = declarations(source, "app", box(entries))
         assert_equal(got, want, reason=source)
 
 ## Every body of the module `source` over the few declarations of [`STD`],
