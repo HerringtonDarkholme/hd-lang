@@ -341,7 +341,7 @@ impl Run<'_> {
                             kind: if mb.method { Kind::Method } else { Kind::Field },
                             detail: (!mb.detail.is_empty()).then(|| mb.detail.clone()),
                             deprecated: mb.deprecated,
-                            declared: mb.def.and_then(|d| self.declared(d, m, &lowered)),
+                            declared: self.declared(mb.def, m, &lowered),
                         })
                         .collect(),
                 }

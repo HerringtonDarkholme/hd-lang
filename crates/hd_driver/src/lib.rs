@@ -8809,7 +8809,7 @@ impl Run<'_> {
         };
         unit_stage::Checking {
             file: FileId::from_raw(u32_of(m)),
-            noted: self.stage_notes(m),
+            notes: self.stage_notes(m),
             binds,
         }
     }
@@ -8830,10 +8830,19 @@ impl Run<'_> {
         })
     }
 
-    /// Whether a check stage notes the linter's facts of module `m`: it gives
-    /// neither a completion's members nor every written name.
-    fn stage_notes(&self, m: usize) -> bool {
-        self.collect_checked_facts(m) && !self.probing(m) && !self.records_uses(m)
+    /// The facts of module `m` that its check stage notes.
+    fn stage_notes(&self, m: usize) -> unit_stage::Notes {
+        use unit_stage::Notes;
+        if self.probing(m) {
+            let receiver = self.probe_node(m);
+            Notes::Completion { receiver }
+        } else if self.records_uses(m) {
+            Notes::Names
+        } else if self.collect_checked_facts(m) {
+            Notes::Lints
+        } else {
+            Notes::None
+        }
     }
 
     /// `Body(m)`: every body of the module, in source order.

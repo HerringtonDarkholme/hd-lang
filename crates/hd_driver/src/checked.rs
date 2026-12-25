@@ -34,6 +34,12 @@ impl Run<'_> {
         let found = given.module(&names, (&module.path, &src), self.verify_tir, &mut diags);
         let mut inferred = given.summary().inferred.clone();
         inferred.extend(self.host_findings(src.file, given.hosts(), &mut diags));
+        if self.probing(m)
+            && let Some(facts) = given.noted()
+        {
+            let _ = self.probed.set(facts.members.clone());
+            let _ = self.bindings.set(facts.bindings.clone());
+        }
         let whole = match found {
             Ok(whole) => whole,
             Err(e) => {
@@ -68,6 +74,11 @@ impl Run<'_> {
                     self.lint_module(m, &of);
                 }
             });
+        }
+        if self.records_uses(m)
+            && let Some(facts) = given.noted()
+        {
+            self.keep_written(m, &facts.uses, lowered);
         }
         let summary = given.summary();
         // A later REPL input may assign a binding of this one, or of

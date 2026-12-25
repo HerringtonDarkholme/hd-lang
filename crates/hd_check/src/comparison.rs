@@ -100,20 +100,14 @@ pub struct Member {
     pub detail: String,
     /// The field, or the method a call on the receiver resolves to: an
     /// inherent method, else its trait's declaration of it.
-    pub def: Option<hd_base::DefId>,
+    pub def: hd_base::DefId,
 }
 
 /// Ephemeral observations requested by tooling, never cached with checked bodies.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SourceFacts {
-    /// A completion's receiver: the expression before the `.` whose
-    /// [`Self::members`] the checker records when it types it.
-    pub probe: Option<NodeIdx>,
-    /// The members of the probed receiver's type.
+    /// The members of the value that a completion asks about.
     pub members: Vec<Member>,
-    /// Keep the facts of a body with errors too, as a completion reads
-    /// code being written; a lint reads only bodies without errors.
-    pub with_errors: bool,
     pub comparisons: Vec<Comparison>,
     pub bindings: Vec<Binding>,
     pub patterns: Vec<VariantPattern>,
@@ -127,8 +121,6 @@ pub struct SourceFacts {
     pub nested_steps: Vec<NodeIdx>,
     /// Written targets carrying a lifecycle mark, or all targets for references.
     pub uses: Vec<hd_iface::facts::WrittenUse>,
-    /// Only a references index needs unmarked names too.
-    pub all_uses: bool,
 }
 
 impl SourceFacts {
@@ -223,6 +215,16 @@ impl SourceFacts {
                 def,
                 member,
                 span: hd_base::Span { file, lo, hi },
+            });
+        }
+        for _ in 0..r.count() {
+            let (name, of) = (r.str().to_owned(), r.u8());
+            out.members.push(Member {
+                name,
+                method: bit(of, 0),
+                deprecated: bit(of, 1),
+                detail: r.str().to_owned(),
+                def: tables.def(r.u32())?,
             });
         }
         (r.ok() && r.at_end()).then_some(out)

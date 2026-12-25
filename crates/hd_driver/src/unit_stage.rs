@@ -215,8 +215,16 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
             let _ = writeln!(head, "at {file}");
         }
         if let Some(check) = m.check {
-            if check.noted {
-                head.push_str("facts 0\n");
+            match check.notes {
+                Notes::None => {}
+                Notes::Lints => head.push_str("facts 0\n"),
+                Notes::Names => head.push_str("facts 1\nnames\n"),
+                Notes::Completion { receiver } => {
+                    head.push_str("facts 1\n");
+                    if let Some(node) = receiver {
+                        let _ = writeln!(head, "receiver {}", node.raw());
+                    }
+                }
             }
             for (module, name) in &check.binds {
                 let _ = writeln!(head, "binds {module} {name}");
@@ -371,12 +379,27 @@ pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str])
     w.bytes
 }
 
+/// The facts of a module that a [`UnitGoal::Bodies`] job asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Notes {
+    None,
+    /// Those that a lint reads, of its bodies without errors.
+    Lints,
+    /// Those of every body, and each name that one writes, for a search of
+    /// references.
+    Names,
+    /// Those of every body, and the members of the value `receiver`, which
+    /// stands before the `.` of a completion.
+    Completion {
+        receiver: Option<NodeIdx>,
+    },
+}
+
 /// A module of a [`UnitGoal::Bodies`] job.
 #[derive(Clone, Debug)]
 pub(crate) struct Checking {
     pub file: FileId,
-    /// Whether the job asks for the linter's facts of it.
-    pub noted: bool,
+    pub notes: Notes,
     /// The capabilities that the test runner binds for its test cases, each
     /// a module and a name; none when the job does not ask for them.
     pub binds: Vec<(String, String)>,
@@ -407,7 +430,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
         } else {
             Some(Cases::read(&mut r)?)
         };
-        let noted = if m.noted {
+        let noted = if m.notes != Notes::None {
             Some(SourceFacts::read(r.blob(), &tables, names.syms, m.file)?)
         } else {
             None
@@ -562,7 +585,7 @@ mod tests {
         };
         let module = |raw| Checking {
             file: FileId::from_raw(raw),
-            noted: false,
+            notes: Notes::None,
             binds: Vec::new(),
         };
         let both = [module(0), module(1)];
