@@ -15,12 +15,15 @@
 ## reached at, and one solve for each projection of a type that is no
 ## parameter, which the solver remembers.
 use std.collections.Set
-use pkg.check.body.Ck
+use pkg.check.body.{Ck, Declined}
 use pkg.check.bounds.Bounds
+use pkg.check.goals.{one_impl, open_parts}
 use pkg.check.report.{report, shown}
 use pkg.check.written.unsettled_message
+use pkg.types.canon.TraitRef
 use pkg.types.pool.{POISON, Pool}
 use pkg.types.projection.{Back, PROJECTION_DEPTH, Parts}
+use pkg.types.unify.GENERAL
 
 enum Step:
     Enter(t: u32, depth: u32)
@@ -156,6 +159,115 @@ pub fn normal(ck: &mut Ck, t0: u32) -> u32:
         t = out
     t
 
+enum Part:
+    Enter(t: u32)
+    Exit(t: u32, parts: usize)
+
+## The type `t0`, normalized, with a type of its own for each projection of a
+## type that is still open, which the node `n` owes: the type it is of has the
+## trait with that binding. So the projection takes part in inference, as in
+## rustc's `normalize_with_depth`, where a projection that is ambiguous becomes
+## a variable and an obligation (`types.generic.infer.projection`).
+##
+## Cost: each distinct part that holds a projection once.
+pub fn stood(ck: &mut Ck, t0: u32, n: usize) -> u32:
+    if !ck.names.pool.has_assoc(t0):
+        return t0
+    t := ck.normal(ck.infer.resolve(&mut ck.names.pool, t0))
+    if !ck.names.pool.has_infer(t):
+        return t
+    let mut steps: List[Part] = [.Enter(t)]
+    let mut done: List[u32] = []
+    let mut known: Map[u32, u32] = {}
+    let mut parts = Parts { out: [] }
+    while true:
+        let .Some(step) = steps.pop() else:
+            break
+        pool := &mut ck.names.pool
+        match step:
+            .Enter(at) =>
+                let as_is = !pool.has_assoc(at) || !pool.has_infer(at)
+                parts.out.clear()
+                if !as_is && !known.contains_key(&at):
+                    match pool.get(at):
+                        .Assoc(_, _, self_ty, args) =>
+                            parts.out.push(self_ty)
+                            parts.out.extend(pool.list_items(args))
+                        # A union keeps its identity.
+                        .Adt(.Sum, _) => pass
+                        .Adt(_, _) => _ := pool.map_children(at, &mut parts)
+                        .Ref(_, _, _) => _ := pool.map_children(at, &mut parts)
+                        .Fn(_, _, _, _, _, _) => _ := pool.map_children(at, &mut parts)
+                        _ => pass
+                if parts.out.is_empty():
+                    done.push(known.get(&at).copied().unwrap_or(at))
+                    continue
+                steps.push(.Exit(at, parts.out.len()))
+                for x in parts.out.iter().rev():
+                    steps.push(.Enter(*x))
+            .Exit(at, count) =>
+                items := done.split_off(done.len() - count)
+                r := match pool.get(at):
+                    .Assoc(assoc, trait_, _, _) =>
+                        args := pool.list(&items.slice(1, count))
+                        head := pool.intern_ty(&.Assoc(assoc, trait_, items[0], args))
+                        if pool.has_infer(head): owed(ck, head, n) else: head
+                    _ => pool.map_children(at, &mut Back { items, at: 0 })
+                known[at] = r
+                done.push(r)
+    done[0]
+
+# The type that stands for the projection `head` of an open type.
+fn owed(ck: &mut Ck, head: u32, n: usize) -> u32:
+    match ck.stands.get(&head):
+        .Some(v) => return *v
+        .None => pass
+    let .Assoc(assoc, trait_, self_ty, args) = ck.names.pool.get(head) else:
+        return head
+    v := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+    bound := ck.names.pool.intern_ty(&.TraitValue(trait_, args, [(assoc, v)]))
+    ck.owe_one(self_ty, bound, .Projected, n)
+    ck.stands[head] = v
+    ck.stood[v] = head
+    v
+
+## Lets the one implementation that may give the projection that the open type
+## `t` stands for say what it is, where its type must be known: a literal in
+## the type it is of is decided by it (`types.literal.local.obligation.one-impl`).
+pub fn unstood(ck: &mut Ck, t: u32) -> void:
+    let .Some(head) = ck.stood.get(&t).copied() else:
+        return
+    now := ck.normal(ck.infer.resolve(&mut ck.names.pool, head))
+    let .Assoc(assoc, trait_, self_ty, args) = ck.names.pool.get(now) else:
+        ck.meet(t, now)
+        return
+    if one_impl(ck, TraitRef { trait_, self_ty, args }):
+        ck.meet(t, ck.normal(ck.infer.resolve(&mut ck.names.pool, now)))
+
+## Gives the literals in the types whose projections the body asked for while
+## they were open their default types, and then says what each projection is:
+## a literal that meets a projection has the type that it stands for, and not
+## a default of its own (`types.literal.local.class.meet`). Whether it told
+## something. An outer projection of a nest comes after those in it.
+##
+## Cost: one step for each such projection.
+pub fn default_projected(ck: &mut Ck) -> Result[bool, Declined]:
+    let told = false
+    for (v, head) in ck.stood.clone():
+        t := ck.normal(ck.infer.resolve(&mut ck.names.pool, head))
+        of := match ck.names.pool.get(t):
+            .Assoc(_, _, self_ty, args) => [self_ty, ck.names.pool.list_items(args)...]
+            _ => []
+        for part in open_parts(ck, &of):
+            if ck.class(part) != GENERAL:
+                _ := ck.zonk(part)?
+                told = true
+        now := ck.normal(ck.infer.resolve(&mut ck.names.pool, t))
+        if !ck.names.pool.has_infer(now) && rigid(&ck.names.pool, now):
+            ck.meet(v, now)
+            told = true
+    .Ok(told)
+
 # Reports the projection `head`, whose bindings do not end, once a body, at the
 # statement being checked (`trait.assoc.projection.cycle`,
 # `trait.assoc.projection.depth`).
@@ -236,6 +348,76 @@ fn take[T](x: T) -> void:
             text := with_std("$head$source").get(&"app/f 0").copied().unwrap_or("no body")
             found := if text.contains("app/f (Fn)"): "taken" else: text
             assert_equal(found, says, reason=source)
+
+    it("infers through a projection of a type that is not known yet"):
+        head := """trait Neg:
+    type Out
+    fn neg(self) -> Self::Out
+
+impl Neg for f64:
+    type Out = f64
+    fn neg(self) -> f64: self
+
+impl Neg for f32:
+    type Out = f32
+    fn neg(self) -> f32: self
+
+trait Get:
+    type Out
+    fn get(self) -> Self::Out
+
+impl Get for (i32, string):
+    type Out = string
+    fn get(self) -> string: self._1
+
+impl Get for (i32, bool):
+    type Out = P
+    fn get(self) -> P: P { x: 5 }
+
+struct P:
+    x: i32
+
+trait Feed:
+    type Item
+    fn next(self) -> Self::Item
+
+struct Nums:
+    n: i32
+
+impl Feed for Nums:
+    type Item = i32
+    fn next(self) -> i32: self.n
+
+struct Pair[F, X]:
+    f: F
+    x: X
+
+fn first[G < Feed](p: Pair[G, G::Item]) -> G::Item: p.f.next()
+
+fn before[G < Feed](x: G::Item, g: G) -> G::Item: x
+
+"""
+        for (body, says) in [
+            ("fn f() -> f64:\n    Neg::neg(2.5)\n", ""),
+            ("fn f() -> f64:\n    let y: f64 = Neg::neg(2.5)\n    y\n", ""),
+            ("fn f() -> f64:\n    y := Neg::neg(2.5)\n    y + 1.0\n", ""),
+            ("fn f() -> f32:\n    x := 2.5\n    y := Neg::neg(x)\n    let z: f32 = x\n    y\n", ""),
+            ("fn f() -> i32:\n    (+1, true).get().x\n", ""),
+            ("fn f() -> i32:\n    Get::get((+1, true)).x\n", ""),
+            ("fn f() -> string:\n    (+1, \"a\").get()\n", ""),
+            ("fn f(p: Pair[Nums, i32]) -> i32:\n    first(p)\n", ""),
+            ("fn f(p: Pair[Nums, string]) -> i32:\n    first(p)\n", "48 type-mismatch"),
+            ("fn f() -> i32:\n    before(1, Nums { n: 1 })\n", ""),
+            ("fn f() -> i32:\n    before(true, Nums { n: 1 })\n", "48 type-mismatch"),
+            ("fn f() -> i32:\n    first(Pair { f: Nums { n: 1 }, x: 1 })\n", ""),
+            ("fn f() -> i32:\n    first(Pair { x: 1, f: Nums { n: 1 } })\n", ""),
+            ("fn f() -> i32:\n    first(Pair { f: Nums { n: 1 }, x: true })\n", "48 type-mismatch"),
+            ("fn f() -> i32:\n    first(Pair { f: 1, x: 2 })\n", "48 unsatisfied-trait-bound"),
+            ("fn f() -> void:\n    _ := Get::get((+1, 1.5))\n", "48 unsatisfied-trait-bound"),
+            ("fn f() -> void:\n    _ := Neg::neg(1)\n", "48 unsatisfied-trait-bound"),
+            ("fn f() -> string:\n    Get::get((+1, true))\n", "48 type-mismatch"),
+        ]:
+            assert_equal(told([], "$head$body"), says, reason=body)
 
     it("costs a step for each projection of a nest"):
         head := """trait Source:

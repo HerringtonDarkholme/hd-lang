@@ -383,7 +383,7 @@ fn no_identity(ck: &mut Ck, left: &Side, right: &Side, n: usize) -> Result[Value
         return .Ok(error_value(ck, n))
     for side in [left, right]:
         if ck.shallow(side.t) == NEVER:
-            return .Err("operand that never completes")
+            continue
         t := defaulted(ck, side.t)
         if ck.ref_inner(t).is_none() && unmet(ck, ck.names.known.any_ref, t, []):
             of := shown(ck, side.t)
@@ -394,6 +394,15 @@ fn no_identity(ck: &mut Ck, left: &Side, right: &Side, n: usize) -> Result[Value
                 "`is` compares the places of two references, and a value of the type $of has none",
             )
             return .Ok(error_value(ck, n))
+    # An operand that never completes has the other's type.
+    let (lost, gone) = (ck.shallow(left.t) == NEVER, ck.shallow(right.t) == NEVER)
+    if lost && gone:
+        return .Ok((right.v, NEVER))
+    if lost || gone:
+        to := if lost: right.t else: left.t
+        l := if lost: ck.coerce(left.v, NEVER, to, left.n)? else: left.v
+        r := if gone: ck.coerce(right.v, NEVER, to, right.n)? else: right.v
+        return .Ok((ck.b.emit(IS, l, r, u32(BOOL), ck.syn(n)), u32(BOOL)))
     a := settled_type(ck, left.t)?
     c := settled_type(ck, right.t)?
     # `expr.is.compatible.referent`, `expr.is.compatible.trait-value`
@@ -707,6 +716,14 @@ tests:
     it("compares the places of references"):
         assert_equal(shape("fn f(a: &Sum, b: &Sum) -> bool:\n    a is b\n"), "is")
         assert_equal(shape("fn f(a: &Sum, b: &mut Sum) -> bool:\n    a is b\n"), "is")
+
+    it("compares a reference with an operand that never completes"):
+        for body in ["a is panic(\"\")", "panic(\"\") is a", "panic(\"\") is panic(\"\")"]:
+            assert_equal(
+                told([], "struct S:\n    x: i32\n\nfn f(a: &S) -> bool:\n    $body\n"),
+                "",
+                reason=body,
+            )
 
     it("leaves operators that the types do not have"):
         for line in [

@@ -12,7 +12,7 @@
 use pkg.check.body.{Ck, Declined}
 use pkg.check.report.{Failed, Owing, REFUSED, REPORTED, meet_declared, settled_type}
 use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, Found, Proved}
-use pkg.check.normal.rigid
+use pkg.check.normal.{rigid, stood}
 use pkg.resolve.item.FnSig
 use pkg.tir.body.{Callee, Providers}
 use pkg.types.canon.TraitRef
@@ -177,10 +177,10 @@ pub fn judge(ck: &mut Ck, goal: TraitRef) -> Result[Found, Declined]:
     ck.assume()
     let of = goal
     if ck.names.pool.has_assoc(goal.self_ty) || ck.names.pool.has_assoc(goal.args):
-        self_ty := ck.normal(goal.self_ty)
-        items := [for a in ck.names.pool.list_items(goal.args) => ck.normal(a)]
+        self_ty := stood(ck, goal.self_ty, ck.at)
+        items := [for a in ck.names.pool.list_items(goal.args) => stood(ck, a, ck.at)]
         of = TraitRef { trait_: goal.trait_, self_ty, args: ck.names.pool.list(&items) }
-        if !rigid(&ck.names.pool, self_ty) || !rigid(&ck.names.pool, of.args):
+        if [self_ty, items...].iter().any(fn(a): !rigid(&ck.names.pool, *(*a))):
             return .Err("projection in a goal")
     .Ok(ck.m.bounds.judge(of))
 
@@ -220,6 +220,10 @@ pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
         _ => false
     if bounded:
         return .Ok(ck.m.bounds.clause_keys(at, trait_))
+    if ck.names.pool.has_assoc(at) && rigid(&ck.names.pool, at):
+        # What the bounds of its declaration say (`trait.assoc.bound-use`).
+        ck.m.bounds.assume_projections(at)
+        return .Ok(ck.m.bounds.clause_keys(at, trait_))
     if ck.names.pool.has_assoc(at):
         return .Err("projection in a goal")
     found := ck.m.bounds.keys(at, trait_).ok_or("implementations of a trait")?
@@ -229,10 +233,10 @@ pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
         out.push(ck.names.pool.subst_owner(first, def, &vars))
     .Ok(out)
 
-## The type `t` with its projections normalized, none of which may wait on an
-## open type.
+## The type `t` with its projections normalized. One of an open type has a type
+## that stands for it.
 pub fn projected(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
-    of := ck.normal(ck.infer.resolve(&mut ck.names.pool, t))
+    of := stood(ck, t, ck.at)
     if rigid(&ck.names.pool, of): .Ok(of) else: .Err("projection of a bound")
 
 ## Finds the implementation of the call whose callee record starts at `from`
@@ -272,6 +276,10 @@ pub fn settle_choice(ck: &mut Ck, from: usize, n: usize) -> Result[void, Decline
             let mut failed = Failed::new()
             failed.unmet(ck, (self_ty, bound), (n, .Used))?
             return .Err(REFUSED)
+        # The bounds of the body report it.
+        .Fails(_, _) if !ck.names.pool.has_infer(goal.args) =>
+            bound := ck.names.pool.intern_ty(&.TraitValue(trait_, goal.args, []))
+            ck.owe_one(self_ty, bound, .Chosen, n)
         _ => return .Err("choice of an implementation")
     .Ok(())
 
@@ -338,7 +346,7 @@ pub fn trait_call(
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_after, functions, work_of}
+    use pkg.check.alone.{checked_after, functions, told, work_of}
     use pkg.check.report.REFUSED
     use pkg.tir.verify.verify_checked
 
@@ -368,6 +376,15 @@ tests:
         ]:
             assert_equal(verdict(source), REFUSED, reason=source)
             assert_equal(verdict(source), "refused", reason=source)
+
+    it("asks the bounds of an associated type for the arguments of a trait"):
+        head := "trait Key[K]:\n    fn at(&self, k: K) -> i32\n\ntrait Arr:\n    type Row < Key[i32]\n    fn row(&self) -> &Self::Row\n\n"
+        for (k, says) in [("1", ""), ("+1", ""), ("true", "9 type-mismatch")]:
+            assert_equal(
+                told([], "${head}fn f[A < Arr](a: &A) -> i32:\n    a.row().at($k)\n"),
+                says,
+                reason=k,
+            )
 
     # A bound with one implementation, and a function whose argument it types.
     fn one(impls: string, body: string) -> string:

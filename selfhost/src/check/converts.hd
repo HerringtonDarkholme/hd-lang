@@ -8,13 +8,14 @@ use pkg.check.apart.variance
 use pkg.check.body.{Ck, Declined}
 use pkg.check.closures.deps_fit
 use pkg.check.goals.judge
+use pkg.check.normal.stood
 use pkg.check.needs.{key_among, known_row, supplies}
 use pkg.check.report.position
 use pkg.check.rows.pending.waits
 use pkg.check.rows.solve.Same
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_ROW, RowData, TUPLE, TyData}
+use pkg.types.pool.{EMPTY_ROW, NEVER, RowData, TUPLE, TyData}
 
 # How a part may change: as declared variance lets it, as below a read-only
 # reference, or not at all.
@@ -37,9 +38,11 @@ struct Pair:
 ## distinct pair of parts once, by an explicit stack. Two rows of which one is
 ## not known yet wait for it, for the value at `n`.
 pub fn converts(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[bool, Declined]:
+    # What stands for a projection stays, whether the types meet or not.
+    let (from, to) = (stood(ck, got, n), stood(ck, want, n))
     mark := ck.infer.snapshot()
     let mut later: List[(u32, u32)] = []
-    let mut work = [Pair { from: got, to: want, how: VARIES, top: true }]
+    let mut work = [Pair { from, to, how: VARIES, top: true }]
     let mut seen: Set[Pair] = Set::new()
     while true:
         let .Some(p) = work.pop() else:
@@ -267,6 +270,18 @@ fn meets(ck: &mut Ck, a: u32, b: u32) -> bool:
     fits := ck.infer.unify(&mut ck.names.pool, a, b).is_none()
     ck.infer.rollback(mark)
     fits
+
+## Whether a value of the type `got` goes into a place of the type `want`, by
+## itself or by a conversion. What it solves of them stays, and nothing is
+## noted of the value at `n`. Cost: as [`converts`].
+pub fn assignable(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[bool, Declined]:
+    if ck.shallow(got) == NEVER:
+        return .Ok(true)
+    let (from, to) = (stood(ck, got, n), stood(ck, want, n))
+    waits := ck.uses.same.len()
+    fits := converts(ck, from, to, n)?
+    ck.uses.same.truncate(waits)
+    if fits: .Ok(true) else: inserts(ck, from, to)
 
 # Whether a value of `from0` becomes one of `to0` by a trait value that it
 # implements, or by one optional layer.
