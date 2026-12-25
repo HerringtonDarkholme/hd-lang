@@ -10,16 +10,186 @@
 ## error.
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
+use pkg.check.conform.mentions
 use pkg.check.goals.{judge, one_impl}
 use pkg.check.report.{report, shown}
+use pkg.resolve.item.{FnSig, Generic}
 use pkg.types.canon.TraitRef
-use pkg.types.pool.{NEVER, POISON}
+use pkg.types.pool.{EMPTY_ROW, NEVER, POISON}
 use pkg.types.solver.variables
 use pkg.types.unify.GENERAL
+use std.mem.replace
+
+## A type parameter that only bounds name and that they leave open: its
+## variable, the node of its call, and whether a bound allows several types.
+pub struct Unpicked:
+    pub var: u32
+    pub at: usize
+    several: bool
+
+# What the bounds that name a parameter allow it to be.
+enum Pick:
+    # A type that one of them bounds is not known yet.
+    Waits
+    # One of them allows none, which is that bound's own error.
+    Nothing
+    Several
+    # What each of them says of what is open.
+    One(learned: List[(u32, u32)])
+
+## Solves the type parameters of the call `n` of `def`, `sig`, that only
+## bounds name: one that several of them name is solved once each allows one
+## type, and all the same (`types.generic.infer.bound.several-bounds`). It is
+## repeated, since one parameter may tell the type that another's bound is of.
+## What stays open is noted, for the end of the body to report. Cost: a goal
+## for each bound of such a parameter, again for each that is solved.
+pub fn solve_named_in_bounds(
+    ck: &mut Ck,
+    def: u32,
+    sig: &FnSig,
+    vars: &List[u32],
+    n: usize,
+) -> void:
+    gs := &sig.generics
+    let mut only: List[usize] = []
+    for i in 0..gs.len():
+        if gs[i].row || gs[i].lifetime || !is_unknown(ck, vars[i]):
+            continue
+        k := u16(i)
+        if sig.params.iter().any(fn(p): mentions(&ck.names.pool, p._1, def, k)):
+            continue
+        if !naming(ck, def, gs, i).is_empty():
+            only.push(i)
+    let mut several: Set[usize] = Set::new()
+    let mut known: Set[usize] = Set::new()
+    let again = !only.is_empty()
+    while again:
+        again = false
+        for i in only.clone():
+            if !is_unknown(ck, vars[i]):
+                continue
+            match allowed(ck, def, gs, vars, i):
+                .Waits => pass
+                .Nothing => _ := known.remove(&i)
+                .Several =>
+                    _ := several.insert(i)
+                    _ := known.insert(i)
+                .One(learned) =>
+                    mark := ck.infer.snapshot()
+                    if ck.infer.unify_batch(&mut ck.names.pool, &learned).is_some():
+                        ck.infer.rollback(mark)
+                        _ := known.insert(i)
+                    else if !learned.is_empty():
+                        again = true
+    for i in only.clone():
+        # A declared default comes after the bounds
+        # (`types.generic.infer.bound.default`).
+        if known.contains(&i) && gs[i].default.is_none() && is_unknown(ck, vars[i]):
+            ck.unpicked.push(Unpicked { var: vars[i], at: n, several: several.contains(&i) })
+
+# Whether nothing is known of `t` yet.
+fn is_unknown(ck: &mut Ck, t: u32) -> bool:
+    ck.is_open(t) && ck.class(t) == GENERAL
+
+# The bounds on the parameters `gs` of `def` that name parameter `i` of it,
+# each with the parameter it is of.
+fn naming(ck: &Ck, def: u32, gs: &List[Generic], i: usize) -> List[(usize, u32)]:
+    let mut out: List[(usize, u32)] = []
+    for j in 0..gs.len():
+        if j == i:
+            continue
+        for b in &gs[j].bounds:
+            if mentions(&ck.names.pool, *b, def, u16(i)):
+                out.push((j, *b))
+    out
+
+fn allowed(ck: &mut Ck, def: u32, gs: &List[Generic], vars: &List[u32], i: usize) -> Pick:
+    let mut learned: List[(u32, u32)] = []
+    let several = false
+    let nothing = false
+    for (j, b) in naming(ck, def, gs, i):
+        t := ck.normal(ck.infer.resolve(&mut ck.names.pool, vars[j]))
+        bound := ck.names.pool.subst_owner(b, def, vars)
+        at := ck.infer.resolve(&mut ck.names.pool, bound)
+        let .Some((trait_, wanted)) = ck.names.pool.trait_value(at) else:
+            continue
+        # One that names it in a binding alone: [`fills_from`].
+        if !ck.names.pool.has_infer(wanted):
+            continue
+        if t == NEVER || ck.names.pool.has_poison(t) || ck.is_open(t):
+            return .Waits
+        match judge(ck, TraitRef { trait_, self_ty: t, args: wanted }):
+            .Ok(.Proves(p)) =>
+                named := variables(&ck.names.pool, &ck.names.pool.list_items(wanted))
+                learned.extend([for x in p.learned if named.contains(&x._0) => x])
+            .Ok(.Waits(_)) => several = true
+            .Ok(.Fails(_, _)) => nothing = true
+            _ => return .Waits
+    if nothing: .Nothing else if several: .Several else: .One(learned)
+
+## What the parameter `g` of `owner` is when nothing says: its default, over
+## the arguments `whole` of `owner`'s parameters, and for a row the empty one
+## (`types.generic.default.fill`, `req.row.least.examples`).
+pub fn default_of(ck: &mut Ck, g: &Generic, owner: u32, whole: &List[u32]) -> u32?:
+    match g.default:
+        .Some(d) => .Some(ck.names.pool.subst_owner(d, owner, whole))
+        .None if g.row => .Some(ck.names.pool.intern_ty(&.Row(EMPTY_ROW)))
+        .None => .None
+
+## Gives each parameter of `gs` that nothing solved its default, in order:
+## one may name an earlier parameter. `vars` are those of `gs` and `whole`
+## those of every parameter of `owner`.
+pub fn fill_defaults(
+    ck: &mut Ck,
+    gs: &List[Generic],
+    vars: &List[u32],
+    owner: u32,
+    whole: &List[u32],
+) -> void:
+    for k in 0..gs.len():
+        if (gs[k].default.is_none() && !gs[k].row) || !is_unknown(ck, vars[k]):
+            continue
+        for d in default_of(ck, &gs[k], owner, whole):
+            _ := ck.infer.unify(&mut ck.names.pool, vars[k], d)
+
+## Gives the parameters of the functions that a body uses as values their
+## defaults, where nothing solved them by its end.
+pub fn settle_defaults(ck: &mut Ck) -> void:
+    for (v, d) in replace(&mut ck.defaulting, []):
+        if is_unknown(ck, v):
+            _ := ck.infer.unify(&mut ck.names.pool, v, d)
+
+## The variables that are open of the parameters that bounds left so. The
+## others are forgotten.
+pub fn unpicked(ck: &mut Ck) -> Set[u32]:
+    let mut out: Set[u32] = Set::new()
+    if ck.unpicked.is_empty():
+        return out
+    ck.unpicked = [for p in replace(&mut ck.unpicked, []) if is_unknown(ck, p.var) => p]
+    for k in 0..ck.unpicked.len():
+        of := ck.infer.resolve(&mut ck.names.pool, ck.unpicked[k].var)
+        for v in variables(&ck.names.pool, &[of]):
+            _ := out.insert(v)
+    out
+
+## Reports the parameters that the body's end finds as the bounds left them
+## (`types.generic.infer.bound.no-default`).
+pub fn report_unpicked(ck: &mut Ck) -> void:
+    for p in replace(&mut ck.unpicked, []):
+        if !is_unknown(ck, p.var):
+            continue
+        if p.several:
+            says := "a type argument has several instantiations through its bound; write it explicitly"
+            report(ck, "ambiguous-type", p.at, says)
+        else:
+            says := "a type argument named only in bounds has no solution; write it explicitly"
+            report(ck, "cannot-infer-type", p.at, says)
+        _ := ck.infer.unify(&mut ck.names.pool, p.var, POISON)
 
 ## Whether the bound `bound` of the type `t`, which is known but for parts of
-## it, decided something that was open of either.
-pub fn fills_from(ck: &mut Ck, t: u32, bound: u32) -> bool:
+## it, decided something that was open of either. It decides none of `held`
+## ([`unpicked`]).
+pub fn fills_from(ck: &mut Ck, t: u32, bound: u32, held: &Set[u32]) -> bool:
     of := ck.normal(ck.infer.resolve(&mut ck.names.pool, t))
     at := ck.infer.resolve(&mut ck.names.pool, bound)
     if of == NEVER || of == POISON || (ck.is_open(of) && ck.class(of) == GENERAL):
@@ -35,7 +205,8 @@ pub fn fills_from(ck: &mut Ck, t: u32, bound: u32) -> bool:
         return ck.names.pool.has_infer(args) && one_impl(ck, goal)
     let mut wanted: Set[u32] = Set::new()
     for v in variables(&ck.names.pool, &ck.names.pool.list_items(args)):
-        _ := wanted.insert(v)
+        if !held.contains(&v):
+            _ := wanted.insert(v)
     if !wanted.is_empty():
         let learned: List[(u32, u32)] = match judge(ck, TraitRef { trait_, self_ty: of, args }):
             .Ok(.Proves(p)) => p.learned.clone()
@@ -110,3 +281,32 @@ tests:
             ("stated(One { x: 1 })", "unsatisfied-trait-bound"),
         ]:
             assert_equal(verdict(asking(line)), says, reason=line)
+
+    # The function `f` whose body is `line`, beside types that have one trait
+    # for one type or for two.
+    fn picking(line: string) -> string:
+        have := "trait Source[T]:\n    fn take(self) -> T\n\nstruct Label:\n    x: i32\n\nstruct Name:\n    x: i32\n\nstruct Count:\n    x: i32\n\nstruct Both:\n    x: i32\n\nstruct Bare:\n    x: i32\n\nstruct Of[A]:\n    x: A\n\n"
+        impls := [for (t, of) in [
+            ("Label", "string"),
+            ("Name", "string"),
+            ("Count", "i32"),
+            ("Both", "i32"),
+            ("Both", "string"),
+            ("Of[i32]", "Count"),
+        ] => "impl Source[$of] for $t:\n    fn take(self) -> $of: panic(\"\")\n\n"]
+        uses := "fn joined[U, A < Source[U], B < Source[U]](x: A, y: B) -> U: x.take()\n\nfn chain[U, V < Source[U], A < Source[V]](x: A) -> U: x.take().take()\n\n"
+        "$have${impls.join("")}${uses}pub fn f() -> void:\n    $line\n"
+
+    it("solves a parameter that several bounds name once all allow one type"):
+        both := "Both { x: 1 }"
+        let (label, count) = ("Label { x: 1 }", "Count { x: 1 }")
+        for (rule, line, says) in [
+            ("agree", "let s: string = joined($label, Name { x: 1 })", "taken"),
+            ("agree", "s := joined($label, Name { x: 1 })", "taken"),
+            ("fixed-point", "let n: i32 = chain(Of { x: 1i32 })", "taken"),
+            ("precedence", "let s: string = joined($label, $both)", "taken"),
+            ("disagree", "s := joined($label, $count)", "cannot-infer-type"),
+            ("ambiguous", "s := joined($label, $both)", "ambiguous-type"),
+            ("ambiguous", "s := joined($both, $label)", "ambiguous-type"),
+        ]:
+            assert_equal(verdict(picking(line)), says, reason="$rule: $line")

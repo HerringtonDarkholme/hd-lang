@@ -14,7 +14,6 @@ use pkg.check.body.{
     Checked,
     Ck,
     Declined,
-    ImplUse,
     Member,
     Module,
     Owner,
@@ -25,6 +24,7 @@ use pkg.check.body.{
     plain,
     scope_generics,
     move_to,
+    Taken,
 }
 use pkg.check.default.DEFAULT
 use pkg.check.lends.Lent
@@ -66,7 +66,7 @@ pub fn check_facts(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> v
         def := names.child(h.def, HIDDEN, "facts")
         names.pool.begin_body()
         let mut uses = Uses {}
-        let mut taken: List[ImplUse] = []
+        let mut taken = Taken {}
         let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
         sources := [for e in fact_lines(&mut l, h.node) => Source.Value(e)]
         # The driver names the function in the body.
@@ -146,7 +146,7 @@ pub fn facts_body(
     generics: &List[Generic],
     sources: &List[Source],
     uses: &mut Uses,
-    taken: &mut List[ImplUse],
+    taken: &mut Taken,
 ) -> Result[Body, Declined]:
     names := m.u.names
     let mut values: List[Part] = []

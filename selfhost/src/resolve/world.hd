@@ -36,6 +36,9 @@ pub struct ModIn:
     ## Whether its public `main` is an entry point
     ## (`module.entry.definition`), whichever module this run starts.
     pub entry: bool = false
+    ## Its path as its declarations print, when that is another
+    ## (`trait.typeid.name.package`, `trait.typeid.name.single-file`).
+    pub prints: string? = .None
 
 ## What a REPL input sees besides its own names (`SessionScope`):
 ## `src/lib.hd`'s scope, its private declarations included, with each
@@ -670,6 +673,9 @@ fn read_units(
                 k := mods.len() - 1
                 mods[k].runs = v[1] == "1"
                 mods[k].entry = v[2] == "1"
+            else if v[0] == "prints" && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].prints = .Some(rest(next, 1))
             else if v[0] == "host" && v.len() == 3:
                 host.push((v[1], v[2]))
             else if v[0] == "dep" && v.len() == 3 && !mods.is_empty():

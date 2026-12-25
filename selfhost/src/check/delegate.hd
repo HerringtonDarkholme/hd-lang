@@ -11,7 +11,6 @@ use pkg.check.body.{
     Checked,
     Ck,
     Declined,
-    ImplUse,
     Module,
     Owner,
     Spot,
@@ -19,6 +18,7 @@ use pkg.check.body.{
     plain,
     scope_generics,
     move_to,
+    Taken,
 }
 use pkg.check.lends.Lent
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
@@ -84,7 +84,7 @@ pub fn check_forwarders(m: *Module, heads: &List[Head], out: &mut List[Checked])
                 _ => pass
             names.pool.begin_body()
             let mut uses = Uses {}
-            let mut taken: List[ImplUse] = []
+            let mut taken = Taken {}
             checked := forwarder(m, &part, def, sig, &outer, &item.generics, &mut uses, &mut taken)
             names.pool.end_body()
             let (body, refusal) = outcome(m, def, checked)
@@ -110,7 +110,7 @@ fn forwarder(
     outer: &Owner,
     generics: &List[Generic],
     uses: &mut Uses,
-    taken: &mut List[ImplUse],
+    taken: &mut Taken,
 ) -> Result[Body, Declined]:
     names := m.u.names
     if !plain(generics) || !plain(&sig.generics):

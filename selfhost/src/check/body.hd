@@ -69,6 +69,7 @@ use pkg.check.opaque.{Opened, close_result, constrain, is_hidden, open_result}
 use pkg.check.crossing.{
     Crossings,
     crossing_modes,
+    crossing_subs,
     crossings_of,
     declarable,
     finish_crossings,
@@ -145,7 +146,16 @@ use pkg.check.report.{
     Failed,
     Owing,
 }
-use pkg.check.binds.{fills_from, misbound}
+use pkg.check.binds.{
+    Unpicked,
+    fill_defaults,
+    fills_from,
+    misbound,
+    report_unpicked,
+    settle_defaults,
+    solve_named_in_bounds,
+    unpicked,
+}
 use pkg.check.goals.{choose, judge, one_impl, open_parts, settle_choice}
 use pkg.resolve.diag.Diags
 use pkg.check.pipe.{pipe, suspending_step}
@@ -224,6 +234,7 @@ use pkg.check.rows.solve.Uses
 use pkg.check.skipped.Paths
 use pkg.check.promote.{Step, promoted_field, beside_promoted, promoted_method}
 use pkg.check.store.{element_store, tuple_places}
+use pkg.check.step.step_body
 use pkg.check.suspend.{
     await_value,
     awaited,
@@ -264,7 +275,7 @@ use pkg.check.misfit.{
 use pkg.check.update.{update_source, updated}
 use pkg.resolve.enclosing.EnclosingScope
 use pkg.resolve.locals.Locals
-use pkg.resolve.lower.{fill_type_args, outer_args, ty as lower_ty}
+use pkg.resolve.lower.{fill_type_args, outer_args, row_of, ty as lower_ty}
 use pkg.resolve.heads.{
     ALIAS as ALIAS_HEAD,
     BINDING,
@@ -294,6 +305,7 @@ use pkg.resolve.state.{
     top_bindings as constant_bindings,
 }
 use pkg.resolve.uses.tests_block
+use pkg.resolve.world.ModIn
 use pkg.syntax.kind.{
     ADDITIVE_EXPR,
     ARGUMENT,
@@ -635,6 +647,8 @@ pub struct Module:
     pub src: *Src
     pub scope: *ModuleScope
     pub path: string
+    ## [`ModIn.prints`], or its path.
+    pub prints: string
     # What its top level is to the program that a run starts: `ORDINARY`,
     # `STARTS_MAIN` or `SCRIPT`.
     pub start: u8 = ORDINARY
@@ -710,6 +724,15 @@ pub struct ImplUse:
     pub trait_: u32
     pub impl_: u32
 
+## What the module's checks read of a finished body besides its TIR.
+pub struct Taken:
+    ## The implementations its calls take for the bounds of what they call.
+    pub impls: List[ImplUse] = []
+    ## The sub-body of each of its crossing closures, and whether its marker is
+    ## `Send`: what such a closure reaches is judged over the whole package
+    ## (`fn.crossing.global`).
+    pub crossing: List[(u32, bool)] = []
+
 ## One body the module holds: its declaration, its node, and the finished
 ## body or why the port leaves it to the Rust checker.
 pub struct Checked:
@@ -727,8 +750,7 @@ pub struct Checked:
     pub uses: Uses = Uses {}
     # The least row of a function that writes none.
     pub row: u32 = EMPTY_ROW
-    ## The implementations its calls take for the bounds of what they call.
-    pub taken: List[ImplUse] = []
+    pub taken: Taken = Taken {}
 
 ## What each of the arguments `given` of a call writes. A spread stays the node
 ## it is, and only a vararg takes one.
@@ -762,26 +784,29 @@ pub fn given_args(src: &Src, given: &List[usize]) -> Result[List[usize], Decline
 ## chain.
 pub fn check_module(
     u: *mut Unit,
-    src: *Src,
+    at: &ModIn,
     scope: *ModuleScope,
-    path: string,
     heads: &List[Head],
-    runs: bool = false,
 ) -> List[Checked]:
-    checked_module(u, src, scope, path, heads, runs)._1
+    checked_module(u, at, scope, heads)._1
 
 ## What [`check_module`] gives, and before it what the bodies were checked
 ## against, which holds the results found for the functions that write none.
-## `runs` is [`ModIn.runs`].
 pub fn checked_module(
     u: *mut Unit,
-    src: *Src,
+    at: &ModIn,
     scope: *ModuleScope,
-    path: string,
     heads: &List[Head],
-    runs: bool = false,
 ) -> (*Module, List[Checked]):
-    let (m, bodies, first) = opened(u, src, scope, path, heads, runs)
+    src := at.src
+    let (m, bodies, first) = opened(
+        u,
+        src,
+        scope,
+        at.path,
+        heads,
+        (at.runs, at.prints.unwrap_or(at.path)),
+    )
     let mut out: List[Checked] = []
     # The top-level statements come before each body that reads what they
     # bind (`module.init`).
@@ -794,7 +819,7 @@ pub fn checked_module(
                 drive(m, def, &mut open, &mut out)
     let mut starts: List[usize] = []
     let mut uses = Uses {}
-    let mut taken: List[ImplUse] = []
+    let mut taken = Taken {}
     let (init_def, found) = check_init(m, &stmts, &mut uses, &mut taken)
     let (checked, init_refusal) = outcome(m, init_def, found)
     init_body := match checked:
@@ -830,45 +855,64 @@ pub fn checked_module(
             taken,
         },
     )
-    # A name declared twice is one definition, whose item is one of the two
-    # declarations (`names.module.unique`).
-    let mut times: Map[u32, usize] = {}
-    for c in &out:
-        times[c.def] = times.get(&c.def).copied().unwrap_or(0) + 1
-    # A type or trait declared twice gives what uses it two meanings, and any
-    # body may use it.
-    let mut types: Set[u32] = Set::new()
-    let unclear = false
-    for h in heads:
-        if h.kind != FN_HEAD && h.kind != IMPL_HEAD && !types.insert(h.def):
-            unclear = true
-    for i in 0..out.len():
-        if unclear || times.get(&out[i].def).copied().unwrap_or(1) > 1:
-            out[i].body = .Err("name declared twice")
-            out[i].refusal = Refusal {}
     for k in late_reads(&*m, heads, &out, init, &starts, &stmts):
         if out[k].body.is_ok():
             out[k].body = .Err("binding read before its initialization")
-    # A function that each `@cfg` profile declares has a default of one name
-    # for each.
     let mut defaults: List[Checked] = []
     check_defaults(m, heads, &mut defaults)
     check_errors(m, heads, &mut defaults)
     check_forwarders(m, heads, &mut defaults)
     check_facts(m, heads, &mut defaults)
     check_derivations(m, heads, &mut defaults)
-    let mut named: Map[u32, usize] = {}
-    for c in &defaults:
-        named[c.def] = named.get(&c.def).copied().unwrap_or(0) + 1
-    for c in &mut defaults:
-        if unclear || named.get(&c.def).copied().unwrap_or(1) > 1:
-            c.body = .Err("name declared twice")
-            c.refusal = Refusal {}
+    check_declarations(m, heads, &mut defaults)
     out.append(&mut defaults)
-    if !unclear:
-        check_declarations(m, heads, &mut out)
+    excuse_twice(m, heads, &mut out)
     settle(m, &mut out)
     (m, out)
+
+# Refuses the bodies of a name that is declared twice for that error, which
+# its declaration has (`names.module.unique`): it is one definition, whose
+# item is one of the two. Any body may use a type or a trait that is: one with
+# an error may owe it to that. The declarations of a `@cfg` pair have one
+# signature and a body each, so both are judged (`annot.cfg.pair`).
+fn excuse_twice(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> void:
+    let mut met: Set[u32] = Set::new()
+    let mut twice: Set[u32] = Set::new()
+    let unclear = false
+    for h in heads:
+        # The functions are among the bodies.
+        if h.kind != FN_HEAD && h.kind != IMPL_HEAD && !met.insert(h.def):
+            unclear = true
+            _ := twice.insert(h.def)
+    for c in out.iter():
+        if c.part == FUNCTION && !met.insert(c.def) && !configured(m, c.def):
+            _ := twice.insert(c.def)
+    if twice.is_empty():
+        return
+    for k in 0..out.len():
+        c := &mut out[k]
+        if within(m, c.def, &twice) || (unclear && !c.refusal.is_none()):
+            c.body = .Err(REFUSED)
+            c.refusal = Refusal { cause: .Some(c.def) }
+
+# Whether `def` or a declaration that it belongs to is in `among`.
+fn within(m: *Module, def: u32, among: &Set[u32]) -> bool:
+    let at = def
+    while at != NONE:
+        if among.contains(&at):
+            return true
+        at = m.u.names.paths.parent(at)
+    false
+
+# Whether `def` is a function that each `@cfg` profile declares, or belongs to
+# one.
+fn configured(m: *Module, def: u32) -> bool:
+    let at = def
+    while at != NONE:
+        match m.u.item(at):
+            .Some(it) => return it.configured()
+            .None => at = m.u.names.paths.parent(at)
+    false
 
 ## The bodies of the derive templates among the declarations `heads` of a
 ## module, and what they were checked against. A function that writes no
@@ -881,7 +925,7 @@ pub fn checked_templates(
     path: string,
     heads: &List[Head],
 ) -> (*Module, List[Checked]):
-    let (m, _, first) = opened(u, src, scope, path, heads, false)
+    let (m, _, first) = opened(u, src, scope, path, heads, (false, path))
     let mut wanted: List[(u32, usize)] = []
     for h in heads:
         if h.kind == IMPL_HEAD && is_template(m, h.def):
@@ -896,14 +940,16 @@ pub fn checked_templates(
 
 # What the bodies of a module are checked against, each body and its node, and
 # those of the functions that write no result, in the order to check them in.
+# `entering` is [`ModIn.runs`] and [`Module.prints`].
 fn opened(
     u: *mut Unit,
     src: *Src,
     scope: *ModuleScope,
     path: string,
     heads: &List[Head],
-    runs: bool,
+    entering: (bool, string),
 ) -> (*Module, List[(u32, usize)], List[List[(u32, usize)]]):
+    let (runs, prints) = entering
     let mut open_results: Set[u32] = Set::new()
     let mut open_rows: Set[u32] = Set::new()
     let mut open_methods: Set[u32] = Set::new()
@@ -959,6 +1005,7 @@ fn opened(
             src,
             scope,
             path,
+            prints,
             start: if !runs: ORDINARY else if has_main(u, path): STARTS_MAIN else: SCRIPT,
             locals,
             open_results,
@@ -1079,7 +1126,7 @@ pub fn top_bindings(src: &Src) -> Map[string, usize]:
 
 pub fn check_one(m: *Module, def: u32, node: usize) -> Checked:
     let mut uses = Uses {}
-    let mut taken: List[ImplUse] = []
+    let mut taken = Taken {}
     checked := check_fn(m, def, node, &mut uses, &mut taken)
     if m.reads.unstated.contains(&def):
         reported := m.reports.rows.iter().any(fn(d): d.code == "missing-result-type")
@@ -1094,10 +1141,10 @@ pub fn conclude(
     node: usize,
     checked: Result[Body, Declined],
     uses: Uses,
-    taken: List[ImplUse],
+    taken: Taken,
 ) -> Checked:
     let (body, refusal) = outcome(m, def, checked)
-    if body.is_ok() && m.open_rows.contains(&def):
+    if body.is_ok() && m.open_rows.contains(&def) && !m.used_rows.contains_key(&def):
         m.used_rows[def] = uses.clone()
     # Its callers read a type that none of them is to blame for.
     if !refusal.is_none() && m.open_results.contains(&def):
@@ -1430,8 +1477,6 @@ pub struct Ck:
     pub guards: List[Guards] = []
     # The names of the type, row and const parameters in scope.
     pub generics: Set[u32] = Set::new()
-    # The constant parameters among them. No type here is written with one.
-    pub constants: Set[u32] = Set::new()
     # What the declaration around the body does not take of those around it.
     # The first type of a body in a module with local declarations asks.
     pub around: EnclosingScope? = .None
@@ -1442,6 +1487,10 @@ pub struct Ck:
     # The bounds the body's uses of generic items have, each a type and a
     # trait value, proved once its types are solved.
     pub owed: List[(u32, u32)] = []
+    # The parameters of its calls that only bounds name and that they left open.
+    pub unpicked: List[Unpicked] = []
+    # The variables of the functions it uses as values, each with its default.
+    pub defaulting: List[(u32, u32)] = []
     # The node that owes each of them, and what for (`Owing`).
     pub owed_at: List[(usize, Owing)] = []
     # The expression being checked.
@@ -1463,6 +1512,8 @@ pub struct Ck:
     pub top: (*mut TopLevel)? = .None
     # The body's crossing parameters and crossing closures.
     pub crossings: Crossings = Crossings {}
+    # The body of a step function, which is a block that `step_do!` takes.
+    pub step_block: usize? = .None
     pub opened: Opened = Opened {}
     # Whether the type being lowered is in a type argument list of an
     # expression, whose omitted arguments the uses solve.
@@ -1544,7 +1595,7 @@ pub fn check_fn(
     def: u32,
     node: usize,
     uses: &mut Uses,
-    taken: &mut List[ImplUse],
+    taken: &mut Taken,
 ) -> Result[Body, Declined]:
     let .Some(item) = m.u.item(def) else:
         return .Err("no item")
@@ -1651,8 +1702,6 @@ pub fn scope_generics(
     for gs in [outer_generics, own]:
         for g in gs:
             _ := ck.generics.insert(g.name)
-            if g.const_type.is_some():
-                _ := ck.constants.insert(g.name)
 
 ## Moves the check to the node `n`: from here on it sees the local
 ## implementations whose extent holds that place (`trait.impl.local.lookup`),
@@ -1676,7 +1725,7 @@ pub fn fn_body(
     outer: &Owner,
     outer_generics: &List[Generic],
     uses: &mut Uses,
-    taken: &mut List[ImplUse],
+    taken: &mut Taken,
 ) -> Result[Body, Declined]:
     src := m.src
     let (def, node) = at
@@ -1686,8 +1735,6 @@ pub fn fn_body(
     public := omitted && m.reads.unstated.contains(&def)
     if omitted && !public && !m.open_results.contains(&def):
         return .Err("omitted result")
-    if attrs.call.step || attrs.literal_fn != 0:
-        return .Err("function attribute")
     declarable(m.u, sig)?
     if !one_solution(&m.u.names.pool, sig):
         return .Err("row patterns with two solutions")
@@ -1757,7 +1804,10 @@ pub fn fn_body(
         site_param(&mut ck, word(node))
     if omitted:
         ck.ret = ck.open_join()
-    let (tail, _) = ck.block_value(body, .Some(ck.ret))?
+    let tail: u32? = if attrs.call.step:
+        .Some(step_body(&mut ck, (def, outer.def), sig, body, !omitted)?)
+    else:
+        ck.block_value(body, .Some(ck.ret))?._0
     close_result(&mut ck, 0, node)?
     ck.settle_bounds()
     if omitted:
@@ -2750,12 +2800,13 @@ impl Ck:
     # name each other are asked again when one decided something. Cost: a
     # solve for each bound with an open argument, again for each that decides.
     pub fn fill_from_bounds(&mut self, from: usize) -> void:
+        held := unpicked(self)
         let again = true
         while again:
             again = false
             for k in from..self.owed.len():
                 let (t, bound) = self.owed[k]
-                if fills_from(self, t, bound):
+                if fills_from(self, t, bound, &held):
                     again = true
 
     # Lets the bounds the body owes decide what is still open of their types
@@ -2763,6 +2814,8 @@ impl Ck:
     # default type. A bound is asked again when another decided a part of it:
     # at most once for each type that its types leave open.
     fn settle_bounds(&mut self) -> void:
+        report_unpicked(self)
+        settle_defaults(self)
         let mut by_class: Map[u32, List[usize]] = {}
         let mut work: List[usize] = []
         for k in 0..self.owed.len():
@@ -2782,7 +2835,7 @@ impl Ck:
             at := self.infer.resolve(&mut self.names.pool, bound)
             let .Some((trait_, args)) = self.names.pool.trait_value(at) else:
                 continue
-            filled := fills_from(self, t, at)
+            filled := fills_from(self, t, at, &Set::new())
             if !one_impl(self, TraitRef { trait_, self_ty: t, args }) && !filled:
                 continue
             for class in open:
@@ -3417,10 +3470,16 @@ impl Ck:
                 continue
             if !is_type(self.src.kind(t)):
                 return .Err("type argument form")
-            if self.src.kind(t) == REQUIREMENT_ROW:
-                return .Err("row or constant parameter")
             tokens := self.src.tokens(t)
-            if tokens.len() == 1 && self.find_local(self.sym(tokens[0])).is_some():
+            if self.src.kind(t) == REQUIREMENT_ROW:
+                # A row, for a slot that takes one.
+                out.push(
+                    self.lowered(t, fn(l: &mut Lower, at: usize) -> u32:
+                        row := row_of(l, .Some(at))
+                        l.names.pool.intern_ty(&.Row(row))
+                    )?
+                )
+            else if tokens.len() == 1 && self.find_local(self.sym(tokens[0])).is_some():
                 return .Err("local value as a type argument")
             else if self.kind_named(tokens[0]) == .Some(TRAIT_HEAD):
                 # One for a row parameter is a key.
@@ -3537,8 +3596,6 @@ impl Ck:
         def: u32,
         written: &List[u32],
     ) -> Result[List[u32], Declined]:
-        if !written.is_empty() && gs.iter().any(fn(g): g.row):
-            return .Err("written row argument")
         if written.len() > gs.len():
             return .Err("too many type arguments")
         settle_constants(self, gs, def, written)?
@@ -5392,8 +5449,6 @@ impl Ck:
             && self.names.text(item.name) == "handle_call"
         ):
             return .Err("call that serves a remote root")
-        if call.step:
-            return .Err("call of a step function")
         # The intrinsic whose call has a form of its own.
         let form: string? = .None
         boxes := match call.intrinsic:
@@ -5458,7 +5513,10 @@ impl Ck:
             return .Ok(error_value(self, n))
         if c.owner != NONE && !sig.suspends:
             self.method_result(&sig.generics, &vars, ret, want)?
+        if c.owner == NONE:
+            solve_named_in_bounds(self, c.def, sig, &vars, n)
         self.fill_from_bounds(owed)
+        self.fill_parameters(c, sig, &vars)
         if boxes:
             spot := self.hold(refs[0], vars[0], self.syn(n))
             r := self.make_ref(&spot, true, true, self.syn(n))
@@ -5522,6 +5580,17 @@ impl Ck:
         solved := self.infer.resolve(pool, t)
         pool.has_infer(solved)
 
+    # The defaults of the parameters of `c` that its arguments, its result and
+    # its bounds left open; those of a member may name its owner's.
+    fn fill_parameters(&mut self, c: &Member, sig: &FnSig, vars: &List[u32]) -> void:
+        if !sig.generics.iter().any(fn(g): g.default.is_some()):
+            return
+        let mut gs = sig.generics.clone()
+        if c.owner != NONE:
+            for g in &mut gs:
+                g.default = g.default.map(fn(d: u32): self.at_owner(c, d))
+        fill_defaults(self, &gs, vars, c.def, vars)
+
     # A method's result meets the expected type after its arguments, and only
     # where they left a type parameter open that has a bound or a default
     # (`Ck::fill_method_defaults`).
@@ -5534,9 +5603,8 @@ impl Ck:
     ) -> Result[void, Declined]:
         let waits = false
         for k in 0..gs.len():
-            if gs[k].default.is_some() && self.is_open(vars[k]):
-                return .Err("default type argument")
-            waits = waits || (!gs[k].bounds.is_empty() && self.unsolved(vars[k]))
+            asks := !gs[k].bounds.is_empty() || gs[k].default.is_some()
+            waits = waits || (asks && self.unsolved(vars[k]))
         if !waits:
             return .Ok(())
         match want:
@@ -6463,7 +6531,7 @@ impl Ck:
         .Ok(())
 
     # The end of `Ck::finish_with`, for a body of carried values.
-    pub fn finish(self, root: u32, taken: &mut List[ImplUse]) -> Result[Body, Declined]:
+    pub fn finish(self, root: u32, taken: &mut Taken) -> Result[Body, Declined]:
         let mut ck = self
         ck.settle_bounds()
         if !stops(&ck):
@@ -6519,7 +6587,8 @@ impl Ck:
             z := ck.zonk(t)?
             if ck.carry(z)? == moves:
                 return .Err("pattern of a type solved after it")
-        *taken = ck.prove_owed()?
+        taken.impls = ck.prove_owed()?
+        taken.crossing = crossing_subs(&ck)
         settle_writes(&mut ck)?
         ck.fallback_rows(&open)
         adapt_rows(&mut ck)?
@@ -6597,7 +6666,7 @@ tests:
     use pkg.resolve.unit.build_unit
     use pkg.resolve.uses.UseRoots
     use pkg.resolve.iface.{encode_dependency, write_iface}
-    use pkg.resolve.world.{Answers, ModIn, Questions, UnitIn, new_store}
+    use pkg.resolve.world.{Answers, Questions, UnitIn, new_store}
     use pkg.syntax.file.File
 
     it("negates a literal without a search of the body's others"):
@@ -6787,18 +6856,28 @@ tests:
         source = source.replace("c: *C", "c: *mut C")
         assert(verdict("${source}fn f(c: *mut C) -> i32:\n    g(c, &c.n)\n") != "taken")
 
-    it("leaves the bodies beside a type declared twice"):
+    it("lets a type declared twice answer for the errors of the bodies beside it"):
         source := "trait T:\n    fn a(&self) -> i32\n\ntrait T:\n    fn a(&self) -> i32\n\n"
-        assert_equal(verdict("${source}fn f() -> i32:\n    1\n"), "name declared twice")
+        assert_equal(verdict("${source}fn f() -> i32:\n    1\n"), "taken")
+        assert_equal(verdict("${source}fn f() -> i32:\n    true\n"), REFUSED)
 
     it("leaves type arguments beside an anonymous parameter"):
         source := "trait T:\n    fn a(&self) -> i32\n\nimpl T for i32:\n    fn a(&self) -> i32:\n        1\n\nfn g(x: impl T) -> i32:\n    1\n\n"
         assert_equal(verdict("${source}fn f(x: i32) -> i32:\n    g(x)\n"), "taken")
         assert_equal(verdict("${source}fn f(x: i32) -> i32:\n    g::[i32](x)\n"), "argument-count")
 
-    it("leaves both bodies of a name declared twice"):
-        source := "fn f() -> i32:\n    1\n\nfn f() -> i32:\n    2\n"
-        assert_equal(verdict(source), "name declared twice")
+    it("refuses a function declared twice, and checks each of a `@cfg` pair"):
+        twice := fn(first: string, second: string, one: string, two: string) -> List[string]:
+            source := "${first}fn f(x: i32) -> i32:\n    $one\n\n${second}fn f(x: i32) -> i32:\n    $two\n"
+            [for c in checked_alone(source)._0 => match c.body:
+                .Ok(_) => "taken"
+                .Err(why) =>
+                    if c.refusal.rows.is_empty(): why else: c.refusal.rows[0].code
+            ]
+        assert_equal(twice("", "", "1", "true"), [REFUSED, REFUSED])
+        cfg := fn(name: string): "@cfg(.$name)\n"
+        assert_equal(twice(cfg("Debug"), cfg("Release"), "1", "x"), ["taken", "taken"])
+        assert_equal(twice(cfg("Debug"), cfg("Release"), "1", "true"), ["taken", "type-mismatch"])
 
     it("finds a parameter's method without a search of its bounds' others"):
         linear(fn(n: usize) -> string:
@@ -6873,7 +6952,7 @@ tests:
         if world.withheld != "":
             built.unit.r.world.iface[world.withheld] = false
         scope := built.scopes[0].scope
-        out := functions(check_module(built.unit, src, scope, name, &built.heads[0]))
+        out := functions(check_module(built.unit, &unit.mods[0], scope, &built.heads[0]))
         let .Some(iface) = write_iface(
             &unit,
             &built,

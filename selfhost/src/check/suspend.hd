@@ -16,6 +16,7 @@ use pkg.check.closures.call_value
 use pkg.check.body.{Ck, Declined, SCRIPT, Value}
 use pkg.syntax.kind.{
     CALL_EXPR,
+    DECORATOR,
     SPREAD_EXPR,
     SUSPEND_EXPR,
     TRAILING_CALL_EXPR,
@@ -35,6 +36,9 @@ let JOIN_CHILDREN: usize = 31
 ## `f!::[T](..)`, whose bang is before the type arguments
 ## (`grammar.expr.bang-suffix`).
 pub fn awaits(ck: &Ck, n: usize) -> bool:
+    # A step function's body is `step_do!` at its line (`annot.step.body`).
+    if ck.src.kind(n) == DECORATOR:
+        return ck.step_block.is_some()
     if ck.src.kind(n) != CALL_EXPR && ck.src.kind(n) != TRAILING_CALL_EXPR:
         return false
     let .Some(callee) = ck.src.first_child(n) else:

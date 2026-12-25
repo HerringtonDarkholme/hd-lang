@@ -62,7 +62,7 @@ pub fn checked_bodies(
         m := &unit.mods[k]
         scope := built.scopes[k].scope
         heads := if files[&m.path] > 1: [] else: built.heads[k].clone()
-        let (module, checked) = checked_module(built.unit, m.src, scope, m.path, &heads, m.runs)
+        let (module, checked) = checked_module(built.unit, m, scope, &heads)
         asks.read(module, &checked)
         modules.push((module, checked))
     errors := unit_rows(unit, built, store, asks, &modules)
@@ -148,10 +148,10 @@ fn wire_forms(names: *mut Names, c: &Checked) -> Result[(List[u8], List[u8]), De
     match &c.body:
         .Err(why) => .Err(why)
         .Ok(body) =>
-            taken := [for x in &c.taken => (x.stmt, x.trait_, x.impl_)]
+            taken := [for x in &c.taken.impls => (x.stmt, x.trait_, x.impl_)]
             match (
                 write_body(body, &names.pool, &names.paths),
-                write_beside(c.row, &taken, &names.pool, &names.paths),
+                write_beside(c.row, &taken, &c.taken.crossing, &names.pool, &names.paths),
             ):
                 (.Some(tir), .Some(beside)) => .Ok((tir, beside))
                 _ => .Err("type with no wire form")

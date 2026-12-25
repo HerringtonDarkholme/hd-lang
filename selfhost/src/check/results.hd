@@ -21,7 +21,7 @@
 ## read.
 use std.collections.Set
 use std.mem.replace
-use pkg.check.body.{Checked, Ck, Declined, ImplUse, Module, Owner, check_fn, conclude}
+use pkg.check.body.{Checked, Ck, Declined, Module, Owner, check_fn, conclude, Taken}
 use pkg.check.report.{REFUSED, Refusal, in_order, meet_refused, report}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.diag.{Diag, Diags}
@@ -146,7 +146,7 @@ pub fn drive(m: *Module, root: u32, all: &mut Bodies, out: &mut List[Checked]) -
         _ := m.reads.waiting.insert(def)
         m.reads.active = .Some(def)
         let mut uses = Uses {}
-        let mut taken: List[ImplUse] = []
+        let mut taken = Taken {}
         checked := check_fn(m, def, node, &mut uses, &mut taken)
         m.reads.active = .None
         asked := replace(&mut m.reads.asked, [])

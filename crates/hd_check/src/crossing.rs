@@ -27,10 +27,27 @@ pub(crate) struct Root {
     pub facts: InitFacts,
 }
 
+/// Notes the crossing closures of the finished body `b`: the instruction of
+/// each, and whether its marker is `Send`. Cost: the body once for each.
+pub(crate) fn note_roots(cx: &BodyCx<'_>, b: &Body, closures: &[(usize, bool)]) {
+    if closures.is_empty() {
+        return;
+    }
+    let topo = Topology::new(b);
+    let roots: Vec<Root> = (closures.iter())
+        .map(|&(i, send)| Root {
+            node: b.syn[i],
+            send,
+            facts: root_facts(b, &topo, i),
+        })
+        .collect();
+    cx.init.borrow_mut().crossing_roots.extend(roots);
+}
+
 /// The top-level bindings closure `i` of `b` reads, and the functions it
 /// calls, nested closures included. Cost: the body's instructions once,
 /// plus one parent step per closure for each instruction's sub-body.
-pub(crate) fn root_facts(b: &Body, topo: &Topology, i: usize) -> InitFacts {
+fn root_facts(b: &Body, topo: &Topology, i: usize) -> InitFacts {
     let root = b.data[i][0];
     // Each sub-body's parent sub-body, from the closures that make them.
     let mut parent: HashMap<u32, u32> = HashMap::default();

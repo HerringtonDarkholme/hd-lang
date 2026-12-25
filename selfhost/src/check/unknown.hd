@@ -41,10 +41,11 @@ fn uncertain(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
     asserts := name == "assert" || name == "assert_equal"
     if REGISTER.contains(&name) || (asserts && in_test_code(ck, n)):
         return .Some("unknown-name: a name of test code")
-    # `Self` may build a newtype, a parameter of a number family converts as
-    # its types do, and a constant parameter has a value.
+    # `Self` may build a newtype, and a parameter of a number family converts as
+    # its types do. A constant parameter is no value
+    # (`types.generic.const.no-runtime-value`).
     called := role == .Call && ck.generics.contains(&sym)
-    if (name == "Self" && ck.self_ty.is_some()) || called || ck.constants.contains(&sym):
+    if (name == "Self" && ck.self_ty.is_some()) || called:
         return .Some("unknown-name: a parameter as a value")
     # A `use` that failed has an error of its own.
     if ck.scope.lookup(name).is_some_and(fn(b): b.kind == UNUSABLE):
@@ -277,8 +278,13 @@ fn f(n: i32) -> string:
 10 type-mismatch: in result: expected string, found i32""",
         )
 
-    it("declines a name that may be declared where the port does not look"):
-        assert_equal(errors("fn f[N < const usize](n: i32) -> i32:\n    a := N\n    n\n"), "")
+    it("takes a constant parameter for no value"):
+        # `types.generic.const.no-runtime-value`
+        source := "fn f[N < const usize](k: i32) -> i32:\n    a := N\n    k\n"
+        assert_equal(
+            errors(source).split("\n").next().unwrap_or(""),
+            "2 unknown-name: `N` is not defined",
+        )
 
     it("says nothing of a name whose `use` failed"):
         for line in ["GONE = 1", "_ := GONE"]:

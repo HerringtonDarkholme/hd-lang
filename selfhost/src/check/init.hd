@@ -16,7 +16,7 @@
 use std.cmp.{max, min}
 use std.collections.Set
 use pkg.check.args.spread
-use pkg.check.body.{Checked, Ck, Declined, ImplUse, Module, NODE_FUEL, PAST_FUEL, SCRIPT, move_to}
+use pkg.check.body.{Checked, Ck, Declined, Module, NODE_FUEL, PAST_FUEL, SCRIPT, move_to, Taken}
 use pkg.check.binding.let_pattern
 use pkg.check.misuse.takes
 use pkg.check.naming.{check_bindable, is_unseen, report_short, report_unseen}
@@ -193,7 +193,7 @@ pub fn check_init(
     m: *Module,
     stmts: &List[usize],
     uses: &mut Uses,
-    taken: &mut List[ImplUse],
+    taken: &mut Taken,
 ) -> (u32, Result[(Body, List[usize]), Declined]):
     names := m.u.names
     item := names.child(names.item(m.path, "init"), HIDDEN, "init")
@@ -207,7 +207,7 @@ fn init_steps(
     item: u32,
     stmts: &List[usize],
     uses: &mut Uses,
-    taken: &mut List[ImplUse],
+    taken: &mut Taken,
 ) -> Result[(Body, List[usize]), Declined]:
     script := m.start == SCRIPT
     # `?` leaves a script as it leaves `main!`
@@ -992,7 +992,7 @@ tests:
         answers.unit["app"] = "app"
         let mut unit = UnitIn { path: "app", mods, answers }
         built := build_unit(&mut unit, store)
-        checked := check_module(built.unit, src, built.scopes[0].scope, "app", &built.heads[0])
+        checked := check_module(built.unit, &unit.mods[0], built.scopes[0].scope, &built.heads[0])
         [for c in checked => (store.names.display_name(c.def), c)]
 
     # Each body of the module `source`, by its name: why it was declined, or
@@ -1097,7 +1097,7 @@ tests:
         source := "trait Tr:\n    fn go(&self) -> i32\nstruct S:\n    a: i32\nimpl Tr for S:\n    fn go(&self) -> i32:\n        1\nfn run[T < Tr](x: T) -> i32:\n    1\nfn f() -> i32:\n    run(S { a: 1 })\nfn g[T < Tr](x: T) -> i32:\n    run(x)\na := 1 + f()\nb := run(S { a: 1 })\n"
         let mut taken: Map[string, List[(u32, bool)]] = {}
         for (name, c) in bodies_of(source):
-            taken[name] = [for t in &c.taken => (t.stmt, t.impl_ != NONE)]
+            taken[name] = [for t in &c.taken.impls => (t.stmt, t.impl_ != NONE)]
         assert_equal(taken[&"f"].clone(), [(0, true)])
         assert_equal(taken[&"g"].clone(), [(0, false)])
         assert_equal(taken[&"init"].clone(), [(1, true)])

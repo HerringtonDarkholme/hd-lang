@@ -15,6 +15,8 @@
 ## one a step for each of its captures. Each default names every
 ## parameter of the list, at most the language's limit of them.
 use pkg.check.args.{Formals, arguments}
+use pkg.check.binds.{default_of, fill_defaults}
+use pkg.check.consts.settle as settle_constants
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.closures.{Parts, call_with, closure_value, reads_own}
 use pkg.check.report.report
@@ -99,9 +101,12 @@ impl Form:
             name: ck.names.text(self.called),
         }
         match &self.over:
-            .Some((_, given)) =>
+            .Some((made, given)) =>
                 ck.result_hint(ret, self.want, given)
-                .Ok(arguments(ck, &Member { def: ck.b.body.item }, &f, .None, args, n)?._0)
+                refs := arguments(ck, &Member { def: ck.b.body.item }, &f, .None, args, n)?._0
+                whole := numbered(ck, made, given)
+                fill_defaults(ck, &made.gs, given, ck.b.body.item, &whole)
+                .Ok(refs)
             .None => .Ok(arguments(ck, &Member { def: NONE }, &f, .None, args, n)?._0)
 
 ## A generic local function: what a use of its name instantiates
@@ -240,12 +245,6 @@ fn type_params(
     # another body's are.
     if ck.b.body.kind != KIND_FN:
         return .Err("generic local function outside a function")
-    match list:
-        .Some(written) =>
-            for c in ck.src.children(written):
-                if ck.src.kind(c) != GENERIC_PARAMETER:
-                    return .Err("row or constant parameter")
-        .None => pass
     owner := ck.b.body.item
     first := own_count(ck) + ck.added.len()
     let made: *mut List[Generic] = box([])
@@ -279,9 +278,8 @@ fn type_params(
     copy := ck.names.known.copy
     ck.assume()
     for k in 0..gs.len():
-        if gs[k].row || gs[k].const_type.is_some():
-            return .Err("row or constant parameter")
-        if gs[k].lifetime:
+        _ := ck.generics.insert(gs[k].name)
+        if gs[k].row || gs[k].const_type.is_some() || gs[k].lifetime:
             continue
         t := ck.names.pool.intern_ty(&.Param(owner, u16(first + k)))
         let copies = false
@@ -292,7 +290,6 @@ fn type_params(
                 .Some((def, _)) => copies = copies || ck.m.u.trait_implies(def, copy)
                 .None => pass
         ck.m.carried.declare(t, copies)
-        _ := ck.generics.insert(gs[k].name)
     ck.added.extend(gs.clone())
     ck.ranges.push((first, first + gs.len()))
     .Ok((gs, first))
@@ -321,15 +318,15 @@ fn instance_vars(ck: &mut Ck, made: &Template, written: List[u32]) -> Result[Lis
     # `types.impl-parameter.explicit`: only a written parameter takes one.
     if written.len() > made.gs.iter().filter(fn(g): !g.anonymous).count():
         return .Err("too many type arguments")
-    for w in &written:
-        # `req.row.param.one-kind`
-        match ck.shape(*w):
-            .Row(_) => return .Err("row for a type parameter")
-            _ => pass
+    settle_constants(ck, &made.gs, NONE, &written)?
+    from_written := written.len()
     let mut vars = written
     while vars.len() < made.gs.len():
         vars.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
     whole := numbered(ck, made, &vars)
+    for k in from_written..vars.len():
+        for d in default_of(ck, &made.gs[k], ck.b.body.item, &whole):
+            ck.defaulting.push((vars[k], d))
     from := ck.owed.len()
     for k in 0..vars.len():
         for b in &made.gs[k].bounds:
@@ -488,6 +485,53 @@ tests:
             ),
         ]:
             assert_equal(verdict("fn f(k: i32) -> i32:\n$body"), says, reason=body)
+
+    it("gives a local function constant and row parameters"):
+        head := "trait Log:\n    fn log(&self) -> i32\n\nfn quiet() -> i32: 1\n\nfn loud() -> i32 \$ Log: 1\n\n"
+        for (rule, body, says) in [
+            (
+                "types.generic.const.argument",
+                "    fn pick[T, N < const i32](x: T) -> T:\n        x\n    _ := pick::[bool, 1 + 2](true)\n    1\n",
+                "taken",
+            ),
+            (
+                "types.generic.const.argument",
+                "    fn pick[N < const i32]() -> i32:\n        1\n    pick::[bool]()\n",
+                "generic-kind-mismatch",
+            ),
+            (
+                "types.generic.const.no-runtime-value",
+                "    fn pick[N < const i32]() -> i32:\n        N\n    pick::[1]()\n",
+                "unknown-name",
+            ),
+            (
+                "req.row.param",
+                "    fn run[\$ R](job: fn() -> i32 \$ R) -> i32 \$ R:\n        job()\n    run(quiet) + run(loud)\n",
+                "taken",
+            ),
+            (
+                "fn.generic.explicit.row-dollar",
+                "    fn run[\$ R](job: fn() -> i32 \$ R) -> i32 \$ R:\n        job()\n    run::[\$ Log](loud) + run::[\$()](quiet)\n",
+                "taken",
+            ),
+            (
+                "fn.generic.explicit.row-dollar",
+                "    fn run[\$ R](job: fn() -> i32 \$ R) -> i32 \$ R:\n        job()\n    run::[bool](quiet)\n",
+                "generic-kind-mismatch",
+            ),
+            (
+                "fn.generic.explicit.row-dollar",
+                "    fn same[T](x: T) -> T:\n        x\n    same::[\$ Log](1)\n",
+                "generic-kind-mismatch",
+            ),
+            (
+                "types.generic.default.fill",
+                "    fn made[T = i32](x: i32) -> i32:\n        x\n    made(1)\n",
+                "taken",
+            ),
+        ]:
+            source := "${head}fn f(k: i32) -> i32 \$ Log:\n$body"
+            assert_equal(verdict(source), says, reason="$rule: $body")
 
     it("lets a closure that a statement binds call itself"):
         for (body, says) in [

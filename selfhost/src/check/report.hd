@@ -899,6 +899,8 @@ pub enum Owing:
     Identity
     ## A type's own method, where a trait in scope has one of the name.
     Recovers
+    ## What the declaration's own check asks of it too, and reports.
+    Declared
 
 ## The bounds of one body that failed.
 pub struct Failed:
@@ -963,6 +965,9 @@ impl Failed:
                 _ := self.written.insert(t)
                 "unsatisfied-trait-bound"
             .Used => "unsatisfied-trait-bound"
+            .Declared =>
+                meet_declared(ck)
+                return .Ok(())
             .Recovers => return .Err("method of a type or of a trait")
             .Dyn =>
                 message = "in ${position(ck, n)}: $message"

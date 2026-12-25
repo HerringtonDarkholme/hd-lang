@@ -12,7 +12,7 @@
 ## Cost: each fact expression once for each `Structure` that edits its
 ## place, and the members of the target once.
 use std.collections.Set
-use pkg.check.body.{Checked, Declined, ImplUse, Module}
+use pkg.check.body.{Checked, Declined, Module, Taken}
 use pkg.check.facts.{Attached, FACT, FactTarget, Source, facts_body}
 use pkg.check.part.DERIVED
 use pkg.check.report.outcome
@@ -148,7 +148,7 @@ fn every_place(
         at := hidden_method(names, def, "$prefix${place.name}")
         names.pool.begin_body()
         let mut uses = Uses {}
-        let mut taken: List[ImplUse] = []
+        let mut taken = Taken {}
         target := place.target.clone()
         to := Attached { owner: def, node, label: place.label.clone(), target }
         checked := facts_body(m, &to, at, &item.generics, &place.sources, &mut uses, &mut taken)

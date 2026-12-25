@@ -629,6 +629,9 @@ pub struct Beside {
     pub row: RowId,
     /// The implementations its calls take for the bounds of what they call.
     pub taken: Vec<ImplUse>,
+    /// The sub-body of each of its crossing closures, and whether its marker
+    /// is `Send` (`fn.crossing.global`).
+    pub crossing: Vec<(u32, bool)>,
 }
 
 /// An implementation that a call of top-level statement `stmt`, 0 in a
@@ -642,7 +645,8 @@ pub struct ImplUse {
 }
 
 /// Reads what `write_beside` (`selfhost/src/types/wire.hd`) writes: the
-/// tables, the row, then each implementation; nothing when there is neither.
+/// tables, the row, each implementation, then each crossing closure; nothing
+/// when there is none of them.
 /// `None` when it is malformed. Cost: one visit of each part.
 #[must_use]
 pub fn read_beside(
@@ -655,6 +659,7 @@ pub fn read_beside(
         return Some(Beside {
             row: RowId::EMPTY,
             taken: Vec::new(),
+            crossing: Vec::new(),
         });
     }
     let mut r = Reader::new(bytes);
@@ -674,7 +679,12 @@ pub fn read_beside(
             impl_,
         });
     }
-    (r.ok() && r.at_end()).then_some(Beside { row, taken })
+    let crossing = (0..r.count()).map(|_| (r.u32(), r.u8() != 0)).collect();
+    (r.ok() && r.at_end()).then_some(Beside {
+        row,
+        taken,
+        crossing,
+    })
 }
 
 /// A blob's rows re-interned into this run.

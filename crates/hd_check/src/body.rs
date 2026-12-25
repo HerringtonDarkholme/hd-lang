@@ -7048,19 +7048,11 @@ impl Ck<'_, '_> {
             let facts = self.spec.take_facts();
             self.cx.init.borrow_mut().facts.insert(item, facts);
         }
-        if !self.spec.crossing_closures.is_empty() {
-            let b = self.b.body();
-            let topo = hd_tir::ir::Topology::new(b);
-            let send = self.cx.names.known.send;
-            let roots: Vec<crate::crossing::Root> = (self.spec.crossing_closures.iter())
-                .map(|&(i, marker)| crate::crossing::Root {
-                    node: b.syn[i as usize],
-                    send: marker == send,
-                    facts: crate::crossing::root_facts(b, &topo, i as usize),
-                })
-                .collect();
-            self.cx.init.borrow_mut().crossing_roots.extend(roots);
-        }
+        let send = self.cx.names.known.send;
+        let crossing: Vec<(usize, bool)> = (self.spec.crossing_closures.iter())
+            .map(|&(i, marker)| (i as usize, marker == send))
+            .collect();
+        crate::crossing::note_roots(self.cx, self.b.body(), &crossing);
         let pool = self.pool();
         let n = self.b.body_mut().ty.len();
         self.fulfill(0, deferred::BODY)?;

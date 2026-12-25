@@ -14,7 +14,6 @@ use pkg.check.body.{
     Checked,
     Ck,
     Declined,
-    ImplUse,
     Member,
     Module,
     Owner,
@@ -24,6 +23,7 @@ use pkg.check.body.{
     plain,
     scope_generics,
     move_to,
+    Taken,
 }
 use pkg.check.goals.unmet
 use pkg.check.part.{ERROR_CAUSE, ERROR_FROM, ERROR_MESSAGE}
@@ -97,7 +97,7 @@ pub fn check_errors(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> 
             outer := Owner { def, self_ty: .Some(data.self_ty) }
             names.pool.begin_body()
             let mut uses = Uses {}
-            let mut taken: List[ImplUse] = []
+            let mut taken = Taken {}
             checked := error_body(
                 m,
                 &target,
@@ -154,7 +154,7 @@ fn error_body(
     outer: &Owner,
     generics: &List[Generic],
     uses: &mut Uses,
-    taken: &mut List[ImplUse],
+    taken: &mut Taken,
 ) -> Result[Body, Declined]:
     if !plain(generics):
         return .Err("lifetime, row or constant parameter")

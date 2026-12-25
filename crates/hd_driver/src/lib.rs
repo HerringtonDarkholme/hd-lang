@@ -5287,9 +5287,12 @@ impl Run<'_> {
     /// What the check of module `m` reads of the program that this run
     /// starts.
     fn entering(&self, m: usize) -> unit_stage::Entering {
+        let module = &self.table.modules[m];
+        let prints = self.printed_module(&module.path);
         unit_stage::Entering {
             runs: self.runs_entry_behavior(m),
-            module: self.entry_module(m) && self.table.modules[m].role != Role::Test,
+            module: self.entry_module(m) && module.role != Role::Test,
+            prints: (prints != module.path).then_some(prints),
         }
     }
 
@@ -6403,7 +6406,7 @@ impl Run<'_> {
                     key,
                     asked: self.queried(m.idx()),
                 },
-                entering: *entering,
+                entering,
             });
         let mut job = format!("goal {}\n", goal.word()).into_bytes();
         job.extend(unit_stage::bundle(&unit.path, lines));
@@ -6517,6 +6520,7 @@ impl Run<'_> {
                 (module, roots, unit_stage::file_key(&self.texts[m]))
             })
             .collect();
+        let entering = unit_stage::Entering::default();
         let lines = mods
             .iter()
             .map(|(module, roots, key)| unit_stage::ModLines {
@@ -6525,7 +6529,7 @@ impl Run<'_> {
                 roots,
                 session: None,
                 source: unit_stage::Source::Key { key, asked: false },
-                entering: unit_stage::Entering::default(),
+                entering: &entering,
             });
         let mut job = format!("goal {}\n", unit_stage::UnitGoal::Hints.word()).into_bytes();
         job.extend(unit_stage::bundle("std", lines));

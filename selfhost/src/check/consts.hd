@@ -9,6 +9,7 @@
 ## parameters visits each distinct type of its parameters once.
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
+use pkg.check.report.{REPORTED, report}
 use pkg.resolve.item.{FnSig, Generic}
 use pkg.resolve.lower.{const_arg, lane_count}
 use pkg.resolve.state.Lower
@@ -65,7 +66,7 @@ pub fn settle(
             break
         node := ck.const_args.get(&written[k]).copied()
         match (node, gs[k].const_type):
-            (.None, .None) => pass
+            (.None, .None) => row_slot(ck, &gs[k], written[k])?
             (.Some(n), .Some(prim)) =>
                 _ := ck.const_args.remove(&written[k])
                 v := ck.lowered(n, fn(l: &mut Lower, at: usize) -> u32:
@@ -80,8 +81,40 @@ pub fn settle(
             _ =>
                 # A constant slot also takes its default's value.
                 if node.is_some() || names_type(ck, written[k]):
-                    return .Err("generic-kind-mismatch: argument of another kind")
+                    # `types.generic.const.argument.kind`
+                    _ := ck.const_args.remove(&written[k])
+                    let (slot, found) = match gs[k].const_type:
+                        .Some(_) => ("const", "a type")
+                        .None =>
+                            (if gs[k].row: "row" else: "type", "a const expression")
+                    report(
+                        ck,
+                        "generic-kind-mismatch",
+                        node.unwrap_or(ck.at),
+                        "argument ${k + 1} fills a $slot parameter, not $found",
+                    )
+                    return .Err(REPORTED)
     .Ok(())
+
+# Reports a type in the slot of a row parameter, and a row in a type's
+# (`fn.generic.explicit.row-dollar`).
+fn row_slot(ck: &mut Ck, g: &Generic, t: u32) -> Result[void, Declined]:
+    found := ck.shallow(t)
+    let row = false
+    match ck.names.pool.get(found):
+        .Infer(_) => return .Ok(())
+        .Poison => return .Ok(())
+        .Row(_) => row = true
+        _ => pass
+    if row == g.row:
+        return .Ok(())
+    name := ck.names.text(g.name)
+    says := if g.row:
+        "the slot of row parameter `\$$name` takes a row type argument written after `\$`, as in `::[\$ ...]`"
+    else:
+        "the slot of type parameter `$name` takes a type, not a row"
+    report(ck, "generic-kind-mismatch", ck.at, says)
+    .Err(REPORTED)
 
 fn names_type(ck: &mut Ck, t: u32) -> bool:
     solved := ck.infer.resolve(&mut ck.names.pool, t)
@@ -168,17 +201,17 @@ tests:
                 (
                     "types.generic.const.argument.kind",
                     "${head}fn f() -> Fixed[i32, 4]:\n    make::[i32, bool](1)\n",
-                    "generic-kind-mismatch: argument of another kind",
+                    "generic-kind-mismatch",
                 ),
                 (
                     "types.generic.const.argument.kind",
                     "${head}fn f[U](x: U) -> void:\n    _ := make::[i32, U](1)\n",
-                    "generic-kind-mismatch: argument of another kind",
+                    "generic-kind-mismatch",
                 ),
                 (
                     "types.generic.const.argument.kind",
                     "${head}fn f() -> i32:\n    same::[4](1)\n",
-                    "generic-kind-mismatch: argument of another kind",
+                    "generic-kind-mismatch",
                 ),
                 (
                     "types.generic.const.infer-unsolved",

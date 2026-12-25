@@ -54,7 +54,10 @@ let STD: List[(string, string)] = [
         "std.process",
         "use std.error.Error\n\npub type ExitCode(u8)\n\npub trait Host\n\npub trait Termination:\n    fn report(self) -> ExitCode\n\nimpl Termination for void:\n    fn report(self) -> ExitCode: ExitCode(0)\n\nimpl Termination for ExitCode:\n    fn report(self) -> ExitCode: self\n\nimpl[T < Termination, E < Error] Termination for Result[T, E]:\n    fn report(self) -> ExitCode: ExitCode(0)\n",
     ),
-    ("std.durable", "pub struct Step: pass\n\npub fn step() -> Step: Step {}\n"),
+    (
+        "std.durable",
+        "use std.meta.Wire\n\npub struct Step: pass\n\npub fn step() -> Step: Step {}\n\npub fn step_do![T < Wire, \$ R](name: string, body: fn!() -> T + Wire \$ R) -> T \$ R:\n    body!()\n",
+    ),
     (
         "std.ops",
         "pub struct Suffix: pass\n\npub fn num_suffix() -> Suffix: Suffix {}\n\npub fn str_prefix() -> Suffix: Suffix {}\n\npub struct Template[T]: pass\n\npub trait Tuple\n\npub trait FnMut[I < Tuple, O, \$ R = \$()]:\n    @intrinsic(\"fn_mut_call\")\n    fn call_mut(&mut self, args: I) -> O \$ R\n\npub trait Fn[I < Tuple, O, \$ R = \$()] < FnMut[I, O, \$ R]:\n    @intrinsic(\"fn_call\")\n    fn call(&self, args: I) -> O \$ R\n",
@@ -219,8 +222,7 @@ pub fn judge_fact_bodies(cases: List[(string, List[string])]) -> void:
 
 # The module `k` of `unit` and its checked bodies.
 fn checked_in(unit: &UnitIn, built: &UnitOut, k: usize) -> (*Module, List[Checked]):
-    at := &unit.mods[k]
-    checked_module(built.unit, at.src, built.scopes[k].scope, at.path, &built.heads[k])
+    checked_module(built.unit, &unit.mods[k], built.scopes[k].scope, &built.heads[k])
 
 ## Each case is a source, and the errors of its declarations as [`declarations`]
 ## gives them. A fault it does not name is a failure.
@@ -269,10 +271,7 @@ pub fn std_bodies(source: string, home: string = "app") -> (*mut Unit, List[Chec
     assert_equal([for d in &built.use_diags.rows => d.message], [])
     units := [(&std._0, &std._1), (&unit, &built)]
     built.unit.plans = .Some(box(plans_of(units, .None, store)))
-    (
-        built.unit,
-        check_module(built.unit, unit.mods[0].src, built.scopes[0].scope, home, &built.heads[0]),
-    )
+    (built.unit, check_module(built.unit, &unit.mods[0], built.scopes[0].scope, &built.heads[0]))
 
 ## `bodies` without the module's initialization and default values.
 pub fn functions(bodies: List[Checked]) -> List[Checked]:
@@ -304,7 +303,7 @@ pub fn checked_after(
         src := box(Src::new(mods.len(), text.bytes().collect()))
         whole(src)
         roots := UseRoots { pkg: "app", base: "app", floor: "app" }
-        mods.push(ModIn { path, with_tests: false, src, roots })
+        mods.push(ModIn { path, with_tests: false, src, roots, runs })
         answers.unit[path] = "app"
         answers.usable[path] = true
     let mut unit = UnitIn { path: "app", mods, answers }
@@ -314,7 +313,7 @@ pub fn checked_after(
         assert(usize(d.span.file) == k, reason=d.message)
     u := built.unit
     u.work = 0
-    out := check_module(u, unit.mods[k].src, built.scopes[k].scope, "app", &built.heads[k], runs)
+    out := check_module(u, &unit.mods[k], built.scopes[k].scope, &built.heads[k])
     (out, u.work)
 
 let LIST: string = "pub struct List[T]:\n    len: usize\n"

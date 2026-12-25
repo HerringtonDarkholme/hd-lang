@@ -115,18 +115,21 @@ pub(crate) struct ModLines<'a> {
     pub roots: &'a UseRoots,
     pub session: Option<Session<'a>>,
     pub source: Source<'a>,
-    pub entering: Entering,
+    pub entering: &'a Entering,
 }
 
 /// What of a module depends on the program that a run starts, which only
 /// the driver knows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub(crate) struct Entering {
     /// Whether its top level runs as entry behavior in this run
     /// (`Run::runs_entry_behavior`).
     pub runs: bool,
     /// Whether its public `main` is an entry point (`Run::entry_module`).
     pub module: bool,
+    /// Its path as its declarations print, when that is another
+    /// (`Run::printed_module`).
+    pub prints: Option<String>,
 }
 
 /// The session of a REPL input.
@@ -188,9 +191,16 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
                 head.push('\n');
             }
         }
-        if m.entering != Entering::default() {
-            let Entering { runs, module } = m.entering;
-            let _ = writeln!(head, "entry {} {}", u8::from(runs), u8::from(module));
+        let Entering {
+            runs,
+            module,
+            prints,
+        } = m.entering;
+        if *runs || *module {
+            let _ = writeln!(head, "entry {} {}", u8::from(*runs), u8::from(*module));
+        }
+        if let Some(prints) = prints {
+            let _ = writeln!(head, "prints {prints}");
         }
         roots(m.roots, &mut head);
         match m.session {

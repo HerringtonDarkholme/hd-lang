@@ -586,8 +586,14 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     let mut group: List[u32] = []
     let mut uses: List[Uses] = []
     let mut at: List[usize] = []
+    let mut seen: Set[u32] = Set::new()
+    # The other body of each `@cfg` pair that writes no row.
+    let mut others: List[usize] = []
     for i in 0..out.len():
         if out[i].body.is_ok() && m.open_rows.contains(&out[i].def):
+            if !seen.insert(out[i].def):
+                others.push(i)
+                continue
             group.push(out[i].def)
             uses.push(replace(&mut out[i].uses, Uses {}))
             at.push(i)
@@ -604,6 +610,18 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
         withdraw(out)
         return
     let failed = false
+    # A pair has one signature (`annot.cfg.signature`): the row of its first
+    # body, which the other's needs are held to.
+    for i in others:
+        c := &mut out[i]
+        row := rows[&c.def]
+        c.row = row
+        let mut needs = [u.names.pool.row(&c.uses.used)]
+        for e in &c.uses.edges:
+            needs.push(through(u, keys, e, rows.get(&e.callee).copied().unwrap_or(EMPTY_ROW)))
+        if needs.iter().any(fn(r): !keys.entails(u, row, *(*r))):
+            c.body = .Err("configured pair whose bodies need different rows")
+            failed = true
     for c in &mut *out:
         if c.body.is_err():
             continue
@@ -1094,7 +1112,7 @@ pub fn as_dyn(
         return stand_in(ck, r0, to, n)
     literal := ck.is_open(behind) && ck.class(behind) != GENERAL
     # What the trait value binds decides an open literal in the type.
-    _ := fills_from(ck, behind, tv)
+    _ := fills_from(ck, behind, tv, &Set::new())
     inner := ck.zonk(inner0)?
     if inner == NEVER || inner == VOID:
         return .Err("value where a trait value reference goes")

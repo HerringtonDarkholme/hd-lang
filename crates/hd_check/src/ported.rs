@@ -569,6 +569,19 @@ fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<An
     }
     let beside = hd_types::wire::read_beside(beside, names.pool, names.paths, names.syms)
         .ok_or_else(|| bug(cx, def, "what it has beside its body does not read"))?;
+    let closures: HashMap<u32, usize> = if beside.crossing.is_empty() {
+        HashMap::default()
+    } else {
+        (0..body.len())
+            .filter(|&x| body.tags[x] == Tag::Closure && !body.is_instantiation(x))
+            .map(|x| (body.data[x][0], x))
+            .collect()
+    };
+    // One that no instruction makes any more is in code that is never run.
+    let crossing: Vec<(usize, bool)> = (beside.crossing.iter())
+        .filter_map(|(sub, send)| Some((*closures.get(sub)?, *send)))
+        .collect();
+    crate::crossing::note_roots(cx, &body, &crossing);
     hd_base::work::add(Counter::StageBodies, 1);
     hd_base::stage_log::made();
     Ok(Some(Answer::Checked(body, beside)))

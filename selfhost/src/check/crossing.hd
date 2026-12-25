@@ -67,8 +67,9 @@ pub struct Crossings:
     pub uses: Set[u32] = Set::new()
     ## The literals being written for a crossing parameter, innermost last.
     pub literals: List[(usize, u32)] = []
-    ## The crossing closures as they are passed.
-    pub closures: List[u32] = []
+    ## The crossing closures as they are passed, and whether each one's
+    ## marker is `Send`.
+    pub closures: List[(u32, bool)] = []
     pub lifted: Lifted? = .None
 
 ## A `Wire` literal whose captures were lifted: the local that holds them in
@@ -215,17 +216,22 @@ pub fn passed(ck: &mut Ck, marker: u32, v: Value, e: usize) -> Result[u32, Decli
         return .Ok(r)
     if ck.writing.contains(&r):
         return .Err("crossing-capture-written: crossing closure that changes a capture")
-    ck.crossings.closures.push(r)
+    send := marker == ck.names.known.send
+    ck.crossings.closures.push((r, send))
     let mut types: List[u32] = []
     let out = r
     match ck.crossings.lifted.take():
         .Some(l) =>
             types = l.types.clone()
             out = code_of(ck, r, t, &l, ck.syn(e))?
-            ck.crossings.closures.push(out)
+            ck.crossings.closures.push((out, send))
         .None =>
             for l in captures(ck, r):
                 types.push(ck.b.body.local_ty[usize(l)])
+    # Those of a step's block are its function's parameters, which owe it each
+    # (`annot.step.wire`).
+    if ck.step_block == .Some(e):
+        return .Ok(out)
     bound := ck.names.pool.bare_trait(marker)
     for c in &types:
         ck.owe_one(*c, bound, .Used, e)
@@ -357,14 +363,9 @@ fn remote(ck: &mut Ck, name: string, targ: u32, args: &List[u32], ty: u32, syn: 
 ## each crossing closure runs once (`fn.crossing.once`).
 pub fn finish_crossings(ck: &mut Ck) -> Result[void, Declined]:
     x := &ck.crossings
-    for c in &x.closures:
-        sub := usize(ck.b.body.a[usize(*c)])
+    for (c, _) in &x.closures:
+        sub := usize(ck.b.body.a[usize(c)])
         ck.b.body.sub_flags[sub] |= S_ONCE
-    if !x.closures.is_empty() && reaches_package(ck):
-        # gap: the driver joins what each crossing closure reaches
-        # (`fn.crossing.global`), and the stage does not say yet which
-        # closures cross.
-        return .Err("crossing closure that reaches its own package")
     if x.params.is_empty():
         return .Ok(())
     let mut codes: Map[u32, u32] = {}
@@ -389,36 +390,9 @@ pub fn finish_crossings(ck: &mut Ck) -> Result[void, Declined]:
         ck.b.body.local_ty[usize(*l)] = *code
     .Ok(())
 
-# Whether a crossing closure's own code names a top-level binding or a
-# function of the package.
-fn reaches_package(ck: &Ck) -> bool:
-    b := &ck.b.body
-    own := ck.names.package_node(b.item)
-    topo := topology(b)
-    # Whether each sub-body is a crossing closure's or inside one: a closure
-    # is made after its sub-body is, and one inside it is made before.
-    let mut inside: List[bool] = List::filled(b.sub_root.len(), false)
-    for c in &ck.crossings.closures:
-        inside[usize(b.a[usize(*c)])] = true
-    let i = b.len()
-    while i > 0:
-        i -= 1
-        if b.tags[i] == CLOSURE && !b.is_instantiation(i) && inside[usize(topo.sub[i])]:
-            inside[usize(b.a[i])] = true
-    for k in 0..b.len():
-        if !inside[usize(topo.sub[k])]:
-            continue
-        called := if [CALL, AWAIT, DEFAULT_CALL].contains(&b.tags[k]): b.callee(k) else: .None
-        match called:
-            .Some(.Item(def, _)) if ck.names.package_node(def) == own => return true
-            .Some(.TraitMethod(_, method, _, _, _, _)) if ck.names.package_node(method) == own =>
-                return true
-            _ => pass
-        if b.tags[k] == READ || b.tags[k] == REF || b.tags[k] == STORE:
-            match view(b, b.a[k]).root:
-                .Global(def, _) if ck.names.package_node(def) == own => return true
-                _ => pass
-    false
+## The sub-body of each crossing closure, and whether its marker is `Send`.
+pub fn crossing_subs(ck: &Ck) -> List[(u32, bool)]:
+    [for (c, send) in &ck.crossings.closures => (ck.b.body.a[usize(c)], send)]
 
 ## Marks each read of a crossing parameter `move`, whatever its type, while
 ## the moves are checked: its one call, or its passing on, ends it
@@ -450,8 +424,8 @@ pub fn unmark(ck: &mut Ck, was: &List[(usize, u32)]) -> void:
 ## captures; `.None` for one of another closure.
 pub fn crossing_modes(ck: &mut Ck) -> Result[List[u8?], Declined]:
     let mut modes: List[u8?] = List::filled(ck.b.body.cap_local.len(), .None)
-    for c in &ck.crossings.closures.clone():
-        at := usize(ck.b.body.b[usize(*c)])
+    for (c, _) in &ck.crossings.closures.clone():
+        at := usize(ck.b.body.b[usize(c)])
         start := usize(ck.b.body.extra[at + 1])
         for k in start..start + usize(ck.b.body.extra[at + 2]):
             t := ck.b.body.local_ty[usize(ck.b.body.cap_local[k])]
@@ -467,7 +441,7 @@ pub fn takes_captures(b: &Body, i: usize) -> bool:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{with_std, with_std_counted}
+    use pkg.check.alone.{std_bodies, with_std, with_std_counted}
 
     fn head() -> string:
         """use std.collections.list.List
@@ -715,24 +689,15 @@ fn plain(code: fn() -> i32) -> i32:
         assert_equal(uniques("p: Image[T]", "p.width"), 1)
         assert_equal(uniques("p: Image[T], q: Image[T], n: i32", "p.width + q.width + n"), 2)
 
-    it("leaves a closure that reaches its own package"):
-        says := "crossing closure that reaches its own package"
-        all_say(
-            [
-                (
-                    "fn.crossing.global",
-                    "let count = +0\n\nfn f() -> i32:\n    send(fn() -> i32: count)\n",
-                    says,
-                ),
-                (
-                    "fn.crossing.global",
-                    "fn g() -> i32:\n    1\n\nfn f() -> i32:\n    wire(fn() -> i32: g())\n",
-                    says,
-                ),
-                (
-                    "fn.crossing.global",
-                    "fn g() -> i32:\n    1\n\nfn f() -> i32:\n    send(fn() -> i32: (fn() -> i32: g())())\n",
-                    says,
-                ),
-            ],
-        )
+    it("names the crossing closures, whose reach the whole package decides"):
+        # `fn.crossing.global`
+        marks := fn(source: string) -> List[bool]:
+            let mut out: List[bool] = []
+            for c in std_bodies("${head()}fn g() -> i32:\n    1\n\n$source")._1:
+                assert(c.body.is_ok(), reason=source)
+                out.extend([for (_, send) in &c.taken.crossing => send])
+            out
+        assert_equal(marks("fn f() -> i32:\n    send(fn() -> i32: g())\n"), [true])
+        # The literal's code, and the closure that the callee takes for it.
+        assert_equal(marks("fn f() -> i32:\n    wire(fn() -> i32: g())\n"), [false, false])
+        assert_equal(marks("fn f() -> i32:\n    plain(fn() -> i32: g())\n"), [])

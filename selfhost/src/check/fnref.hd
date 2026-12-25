@@ -279,7 +279,7 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
             (sig, attrs.call.clone())
         .Method(_, sig, _, call) => (sig, call.clone())
         _ => return .Err("name of an item")
-    if call.step || call.configured || call.builtin.is_some():
+    if call.configured || call.builtin.is_some():
         return .Err("value of an attributed function")
     if ck.names.module_of(c.def) == "std.meta":
         return .Err("value of a structure's handle")

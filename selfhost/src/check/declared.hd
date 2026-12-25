@@ -11,7 +11,7 @@
 ##
 ## Cost: one scan of each declaration outside its function bodies, and each
 ## expression once.
-use pkg.check.body.{Checked, Ck, Declined, ImplUse, Member, Module, given_args}
+use pkg.check.body.{Checked, Ck, Declined, Member, Module, given_args, Taken}
 use pkg.check.derive.{declared_places, line_places}
 use pkg.check.facts.{Attached, FACT, FactTarget, Source, checker, facts_body}
 use pkg.check.default.DEFAULT
@@ -43,9 +43,6 @@ use std.collections.Set
 ## `out`.
 pub fn check_declarations(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> void:
     names := m.u.names
-    let mut times: Map[u32, usize] = {}
-    for h in heads:
-        *times.get_or_insert(h.def, 0) += 1
     for h in heads:
         places := decorated(m.src, h.node)
         block := match m.u.item(h.def):
@@ -56,14 +53,11 @@ pub fn check_declarations(m: *Module, heads: &List[Head], out: &mut List[Checked
             .None => false
         if places.is_empty() && !block:
             continue
-        # A function that each `@cfg` profile declares has facts of one name
-        # for each.
-        twice := times.get(&h.def).copied().unwrap_or(1) > 1
         lines := annotations(m, h, &places)
         if !lines.is_empty():
-            emit(m, h, twice, .Annotations(lines), out)
+            emit(m, h, .Annotations(lines), out)
         for (group, target) in groups(m, h, &places):
-            emit(m, h, twice, .Facts(group, target), out)
+            emit(m, h, .Facts(group, target), out)
 
 # What one body checks: the `annotate` lines on a declaration, or a list of
 # facts.
@@ -71,8 +65,8 @@ enum Work:
     Annotations(lines: List[usize])
     Facts(sources: List[Source], target: FactTarget)
 
-# Adds the body that checks `work` of `h`, which is declared `twice` or not.
-fn emit(m: *Module, h: &Head, twice: bool, work: Work, out: &mut List[Checked]) -> void:
+# Adds the body that checks `work` of `h`.
+fn emit(m: *Module, h: &Head, work: Work, out: &mut List[Checked]) -> void:
     names := m.u.names
     let target: FactTarget = .Other
     let (name, node, part) = match &work:
@@ -86,10 +80,9 @@ fn emit(m: *Module, h: &Head, twice: bool, work: Work, out: &mut List[Checked]) 
     def := names.child(h.def, HIDDEN, name)
     at := Attached { owner: h.def, node: h.node, label: "", target }
     let mut uses = Uses {}
-    let mut taken: List[ImplUse] = []
+    let mut taken = Taken {}
     names.pool.begin_body()
     let checked: Result[Body, Declined] = match (m.u.item(h.def), &work):
-        (_, _) if twice => .Err("name declared twice")
         (.None, _) => .Err("facts of a declaration with no item")
         (.Some(item), .Annotations(lines)) =>
             annotate_body(m, &at, item, def, lines, &mut uses, &mut taken)
@@ -204,7 +197,7 @@ fn annotate_body(
     def: u32,
     lines: &List[usize],
     uses: &mut Uses,
-    taken: &mut List[ImplUse],
+    taken: &mut Taken,
 ) -> Result[Body, Declined]:
     let mut ck = checker(m, at, def, item.own_generics(), u32(VOID))?
     root := ck.b.open_block()

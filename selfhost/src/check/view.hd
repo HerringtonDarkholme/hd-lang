@@ -199,14 +199,7 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
             at := &u.mods[k]
             module := names.module(at.path)
             _ := modules.insert(names.path(module))
-            let (m, bodies) = checked_module(
-                built.unit,
-                at.src,
-                built.scopes[k].scope,
-                at.path,
-                &built.heads[k],
-                at.runs,
-            )
+            let (m, bodies) = checked_module(built.unit, at, built.scopes[k].scope, &built.heads[k])
             asks.read(m, &bodies)
             checked.push((m, bodies))
         let (always, kept) = always_errors(built.unit, &[for (_, b) in &checked => b])

@@ -1,0 +1,107 @@
+## Step functions (`annot.step.*`): the body of a function with an `@step`
+## line is checked as the call `step_do!(NAME): BODY` of `std.durable`
+## (`Ck::step_body`, `crates/hd_check/src/step.rs`), so the body is a
+## trailing block for that function's `Wire` parameter. The function's
+## parameters are the block's captures and its result the block's, so the
+## rules of a crossing closure are those of a step, and a call of a step
+## function is a call like any other: the definition changed, not its calls.
+##
+## Cost: the check of one call, and a bound a parameter.
+use pkg.check.body.{Ck, Declined, Member}
+use pkg.resolve.decorators.line_of
+use pkg.resolve.item.FnSig
+use pkg.resolve.state.Lower
+use pkg.syntax.kind.{PARAMETER, PARAMETER_LIST}
+use pkg.types.pool.STRING
+
+## The body `body` of the step function `def`, whose signature is `sig`, and
+## what holds it, `outer` ([`Owner.def`]). `written` says whether its result
+## is.
+pub fn step_body(
+    ck: &mut Ck,
+    of: (u32, u32),
+    sig: &FnSig,
+    body: usize,
+    written: bool,
+) -> Result[u32, Declined]:
+    let (def, outer) = of
+    m := ck.m
+    let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
+    let .Some(line) = line_of(&mut l, ck.node, ck.names.known.step) else:
+        return .Err("form of a step function")
+    # `annot.step.wire`: each parameter is `Wire`, used or not, and so is the
+    # result. The declaration's own check reports what is not (`marked`).
+    wire := ck.names.pool.bare_trait(ck.names.known.wire)
+    let at: List[usize] = []
+    for list in ck.src.child(ck.node, PARAMETER_LIST):
+        at = ck.src.children_of(list, PARAMETER)
+    if at.len() != sig.params.len():
+        return .Err("form of a step function")
+    for k in 0..at.len():
+        t := ck.normal(sig.params[k]._1)
+        ck.owe_one(t, wire, .Declared, at[k])
+    if written:
+        ck.owe_one(ck.ret, wire, .Declared, line)
+    name := step_name(ck, def, outer)
+    ck.parked[line] = (ck.b.const_str(name), u32(STRING))
+    ck.step_block = .Some(body)
+    # `T` is the function's result, so the body's `return` and `?` and its
+    # literals see it, as they would without the line.
+    step_do := Member {
+        def: ck.names.item("std.durable", "step_do"),
+        written: if written: [ck.ret] else: []
+    }
+    let want: u32? = if written: .Some(ck.ret) else: .None
+    let (r, t) = ck.call_member(&step_do, .None, &[line, body], line, want)?
+    ck.coerce(r, t, ck.ret, line)
+
+# The name of the step function `def` (`annot.step.name`): its module's path as
+# its declarations print, for a method its type's or trait's name, and its own.
+fn step_name(ck: &Ck, def: u32, outer: u32) -> string:
+    let mut parts: List[string] = []
+    if ck.m.prints != "":
+        parts.push(ck.m.prints)
+    match ck.m.u.item(outer):
+        .Some(it) =>
+            match &it.data:
+                .Impl(i) =>
+                    for (d, _) in ck.names.pool.adt(i.self_ty):
+                        parts.push(ck.names.display_name(d))
+                .Trait(_) => parts.push(ck.names.display_name(outer))
+                _ => pass
+        .None => pass
+    parts.push(ck.names.display_name(def))
+    parts.join(".")
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.with_std
+
+    it("checks a step function's body as a block that its line runs"):
+        head := "use std.collections.list.List\nuse std.durable.step\n\nstruct Plain:\n    x: i32\n\n@step\nfn other!(x: i32) -> i32:\n    x\n\n"
+        let mut wrong: List[string] = []
+        for (rule, source, says) in [
+            ("annot.step.body", "fn f!(x: i32) -> i32:\n    x + 1\n", "taken"),
+            ("annot.step.body", "fn f!(x: i32):\n    x + 1\n", "taken"),
+            ("annot.step.body", "fn f!(x: i32) -> void:\n    _y := x\n", "taken"),
+            (
+                "annot.step.return",
+                "fn f!(x: i32) -> i32:\n    if x > 0:\n        return 1\n    2\n",
+                "taken",
+            ),
+            ("std-durable.step.call", "fn f!(x: i32) -> i32:\n    other!(x)\n", "taken"),
+            ("annot.step.body", "fn f!(x: i32) -> i32:\n    true\n", "type-mismatch"),
+            (
+                "annot.step.captures",
+                "fn f!(mut x: i32) -> i32:\n    x += 1\n    x\n",
+                "crossing-capture-written",
+            ),
+        ]:
+            text := with_std("${head}@step\n$source").get(&"app/f 0").copied().unwrap_or("no f")
+            found := if text.starts_with("reencode"):
+                "taken"
+            else:
+                text.split(":").next().unwrap_or("")
+            if found != says:
+                wrong.push("$rule: $text, not $says:\n$source")
+        assert_equal(wrong.join("\n"), "")

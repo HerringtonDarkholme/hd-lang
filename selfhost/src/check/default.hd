@@ -10,7 +10,6 @@ use pkg.check.body.{
     Checked,
     Ck,
     Declined,
-    ImplUse,
     Module,
     NODE_FUEL,
     Owner,
@@ -18,6 +17,7 @@ use pkg.check.body.{
     generic_scope,
     scope_generics,
     move_to,
+    Taken,
 }
 use pkg.check.part.DEFAULT_PART
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
@@ -89,7 +89,7 @@ fn each(m: *Module, slots: &Slots, nodes: &List[usize], out: &mut List[Checked])
         def := names.child(slots.owner, HIDDEN, names.text(name))
         names.pool.begin_body()
         let mut uses = Uses {}
-        let mut taken: List[ImplUse] = []
+        let mut taken = Taken {}
         checked := default_body(m, def, slots, k, e, &mut uses, &mut taken)
         names.pool.end_body()
         let (body, refusal) = outcome(m, def, checked)
@@ -104,7 +104,7 @@ fn default_body(
     k: usize,
     e: usize,
     uses: &mut Uses,
-    taken: &mut List[ImplUse],
+    taken: &mut Taken,
 ) -> Result[Body, Declined]:
     let .Some(item) = m.u.item(slots.owner) else:
         return .Err("no item")
