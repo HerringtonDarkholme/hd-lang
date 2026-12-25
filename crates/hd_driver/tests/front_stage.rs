@@ -53,13 +53,15 @@ static INSTANCES: AtomicUsize = AtomicUsize::new(0);
 struct Buggy;
 
 /// A job of an instance: its first two lines (its goal and its unit), and
-/// how many files it parsed and interfaces of other units it read.
+/// how many files it parsed and interfaces of other units it read, and the
+/// modules whose place it asked for.
 #[derive(Clone, Default)]
 struct Done {
     instance: usize,
     job: String,
     parses: usize,
     interfaces: usize,
+    places: Vec<Vec<u8>>,
 }
 
 /// An instance, by its number, and whether a trap ended it.
@@ -119,6 +121,8 @@ impl Front for BuggyFront {
                         done.parses += usize::from(answer[0] < 2);
                     }
                     done.interfaces += usize::from(request.starts_with(b"interface "));
+                    done.places
+                        .extend(request.strip_prefix(b"place ").map(<[u8]>::to_vec));
                     trapped |= request.starts_with(b"parsed ");
                     answer
                 });
@@ -281,7 +285,8 @@ fn every_number_of_threads_gives_the_same_bytes() {
 
 /// One parse per file and one build per unit, at every number of threads,
 /// with every job of a unit in the instance that built it. Each instance
-/// reads an interface of another's at most once. So the work is linear in
+/// reads an interface of another's at most once, and asks once where a
+/// module is, however many units use it. So the work is linear in
 /// the package.
 #[test]
 fn a_file_is_parsed_and_a_unit_built_once_at_every_number_of_threads() {
@@ -291,8 +296,13 @@ fn a_file_is_parsed_and_a_unit_built_once_at_every_number_of_threads() {
         let mut homes = BTreeMap::<&str, usize>::new();
         let mut built = BTreeMap::<&str, usize>::new();
         let mut instances = std::collections::BTreeSet::new();
+        let mut places = std::collections::BTreeSet::new();
         for job in &done {
             instances.insert(job.instance);
+            for module in &job.places {
+                let name = String::from_utf8_lossy(module);
+                assert!(places.insert((job.instance, module)), "{name} asked twice");
+            }
             let Some((goal, unit)) = job.job.split_once(" unit ") else {
                 continue;
             };

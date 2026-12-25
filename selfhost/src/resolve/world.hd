@@ -72,6 +72,13 @@ pub trait Questions:
     ## parsed once a run.
     fn file(&mut self, key: string, module: string) -> *File
     fn ask(&mut self, question: string, key: string) -> string
+    ## What the project says of the module `module`, the same all run.
+    fn place(&mut self, module: string) -> *Place:
+        box(place_of(self.ask("place", module)))
+    ## Forgets the places and ranks a job before asked for, so that a
+    ## trace of this one holds what it asks.
+    fn forget(&mut self) -> void:
+        pass
     ## The interface of the unit `key`, which `iface` answered `1` for:
     ## what [`decode_iface`] reads.
     fn interface(&mut self, key: string) -> List[u8]
@@ -82,7 +89,33 @@ pub trait Questions:
     fn keep_index(&mut self, index: *ImportIndex) -> void:
         _ := index
 
-## The world's answers to one unit's questions.
+## What the project says of one path, whether or not a module is there.
+pub struct Place:
+    ## The module's unit.
+    pub unit: string?
+    ## Whether a `use` may name it.
+    pub usable: bool
+    pub test: bool
+    ## Whether its parent publishes it; none when there is no such module.
+    pub published: bool?
+    ## The file outside the source root that would be this module.
+    pub outside: string?
+
+## A [`Place`] as the driver words it: a word per field, and the rest of
+## the line for the last.
+pub fn place_of(answer: string) -> Place:
+    w := words(answer)
+    file := rest(answer, 4)
+    Place {
+        unit: if w[0] == "-": .None else: .Some(w[0]),
+        usable: w[1] == "1",
+        test: w[2] == "1",
+        published: published_of(published_byte(w[3])),
+        outside: if file == "-": .None else: .Some(file)
+    }
+
+## The world's answers to one unit's questions: a bundle's are in the
+## maps, and the driver is asked for the others.
 pub struct Answers:
     ## Whom to ask what the maps below do not hold, in the compiler.
     pub live: (*mut dyn Questions)? = .None
@@ -145,61 +178,39 @@ impl Answers:
     ## The unit of `module`, asked by the interface writer, not by the
     ## lowering, so no read.
     pub fn holder(&mut self, module: string) -> string?:
-        let found = "-"
         match self.unit.get(&module):
-            .Some(u) => found = *u
-            .None =>
-                match self.answer("unit", module):
-                    .Some(u) =>
-                        found = u
-                        self.unit[module] = u
-                    .None => pass
-        if found == "-": .None else: .Some(found)
+            .Some(u) =>
+                return if *u == "-": .None else: .Some(*u)
+            .None => pass
+        self.place("unit", module)?.unit
 
     pub fn usable(&mut self, module: string) -> bool:
         self.read(module)
         match self.usable.get(&module):
             .Some(b) => return *b
             .None => pass
-        let .Some(a) = self.answer("usable", module) else:
-            return false
-        self.usable[module] = a == "1"
-        a == "1"
+        self.place("usable", module).is_some_and(fn(p): p.usable)
 
     pub fn test_only(&mut self, module: string) -> bool:
         self.read(module)
         match self.test.get(&module):
             .Some(b) => return *b
             .None => pass
-        let .Some(a) = self.answer("test", module) else:
-            return false
-        self.test[module] = a == "1"
-        a == "1"
+        self.place("test", module).is_some_and(fn(p): p.test)
 
     pub fn published(&mut self, module: string) -> bool?:
         self.read(module)
-        let found: u8 = 2
         match self.published.get(&module).copied():
-            .Some(p) => found = p
-            .None =>
-                match self.answer("published", module):
-                    .Some(a) =>
-                        found = published_byte(a)
-                        self.published[module] = found
-                    .None => pass
-        if found == 2: .None else: .Some(found == 1)
+            .Some(p) => return published_of(p)
+            .None => pass
+        self.place("published", module)?.published
 
     pub fn outside_source(&mut self, module: string) -> string?:
-        let found = "-"
         match self.outside.get(&module):
-            .Some(o) => found = *o
-            .None =>
-                match self.answer("outside", module):
-                    .Some(o) =>
-                        found = o
-                        self.outside[module] = o
-                    .None => pass
-        if found == "-": .None else: .Some(found)
+            .Some(o) =>
+                return if *o == "-": .None else: .Some(*o)
+            .None => pass
+        self.place("outside", module)?.outside
 
     ## Whether the world gives unit `unit`'s interface.
     pub fn has_iface(&mut self, unit: string) -> bool:
@@ -232,6 +243,15 @@ impl Answers:
             .None => pass
         self.hints.hint(name)
 
+    # What the driver says of `module`; a bundle's reader notes `question`
+    # as missing.
+    fn place(&mut self, question: string, module: string) -> (*Place)?:
+        match self.live:
+            .Some(live) => .Some(live.place(module))
+            .None =>
+                self.missing.push("$question $module")
+                .None
+
     # The driver's answer to a question the maps do not hold; a bundle's
     # reader notes it as missing.
     fn answer(&mut self, question: string, key: string) -> string?:
@@ -244,6 +264,9 @@ impl Answers:
 # How `published` holds an answer's word.
 fn published_byte(answer: string) -> u8:
     if answer == "1": 1 else if answer == "0": 0 else: 2
+
+fn published_of(word: u8) -> bool?:
+    if word == 2: .None else: .Some(word == 1)
 
 ## One unit of a bundle.
 pub struct UnitIn:
@@ -555,6 +578,11 @@ fn read_units(
     while !c.done():
         line := c.line()
         if line.is_empty():
+            continue
+        if line == "forget":
+            match live:
+                .Some(driver) => driver.forget()
+                .None => pass
             continue
         w := words(line)
         if w[0] != "unit" || w.len() < 2:

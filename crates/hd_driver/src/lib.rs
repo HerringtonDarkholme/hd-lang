@@ -6163,6 +6163,9 @@ impl Run<'_> {
                 },
             });
         let mut job = format!("goal {}\n", goal.word()).into_bytes();
+        if self.resolve_traces.is_some() {
+            job.extend_from_slice(b"forget\n");
+        }
         job.extend(unit_stage::bundle(&unit.path, lines));
         job.extend_from_slice(b"end\n");
         job
@@ -6225,11 +6228,14 @@ impl Run<'_> {
                         unit_stage::dependency(&self.names(), &iface, &modules)
                     });
             }
-            "unit" => (self.table.unit_of_module(key)).map_or_else(none, |u| path(u.raw())),
-            "usable" => flag(self.table.usable(key)),
-            "test" => flag(self.test_only(key)),
-            "published" => self.table.published(key).map_or_else(none, flag),
-            "outside" => (self.table.outside_source(key)).map_or_else(none, str::to_owned),
+            "place" => {
+                let unit = (self.table.unit_of_module(key)).map_or_else(none, |u| path(u.raw()));
+                let usable = flag(self.table.usable(key));
+                let test = flag(self.test_only(key));
+                let published = self.table.published(key).map_or_else(none, flag);
+                let outside = self.table.outside_source(key).unwrap_or("-");
+                format!("{unit} {usable} {test} {published} {outside}")
+            }
             "iface" => flag(unit().is_some_and(|u| iface(u).is_some())),
             "rank" => unit().map_or_else(none, |u| u.raw().to_string()),
             "deep" => unit()

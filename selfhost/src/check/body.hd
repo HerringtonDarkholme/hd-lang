@@ -4932,13 +4932,13 @@ tests:
         fn ask(&mut self, question: string, key: string) -> string:
             unit := key.split(".").next().unwrap_or("")
             has := self.built.contains_key(&unit)
-            if question == "unit":
-                return if has: unit else: "-"
-            if question == "outside":
-                return "-"
-            if question == "iface" || question == "usable" || question == "published":
-                return if has && (question != "usable" || key == unit): "1" else: "0"
-            if question == "test": "0" else: ""
+            match question:
+                "place" =>
+                    usable := if key == unit: 1 else: 0
+                    if has: "$unit $usable 0 1 -" else: "- 0 0 0 -"
+                "iface" =>
+                    if has: "1" else: "0"
+                _ => ""
 
         fn file(&mut self, key: string, module: string) -> *File:
             panic("no file $key of $module")
