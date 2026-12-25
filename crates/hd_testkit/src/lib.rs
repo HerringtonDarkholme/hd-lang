@@ -25,6 +25,7 @@ pub mod cli;
 pub mod known_failures;
 #[cfg(target_os = "macos")]
 pub mod pipe_race;
+pub mod programs;
 pub use hd_node as node;
 pub mod stages;
 pub use hd_stages::testing::{documentation, install_parser, lex, parse, syntax};
