@@ -600,7 +600,7 @@ pub fn const_arg(l: &mut Lower, argument: usize, want: u8?) -> u32:
                 return POISON
     l.const_declared = .None
     read := l.u.const_read(l.module)
-    bits := l.u.ptr_bits
+    bits := l.u.r.world.usize_bits
     names := l.names
     src := l.src
     match const_argument(l, names, src, argument, want, bits, read):
@@ -740,7 +740,14 @@ fn apply(l: &mut Lower, def: u32, kind: u8, args: &Args, n: usize, referent: boo
         (name == "Fn" || name == "SuspendFn")
         && l.names.module_node(def) == l.names.known.ops_module
     ):
-        inputs := if args.tys.is_empty(): POISON else: args.tys[0]
+        if args.tys.is_empty():
+            l.error(
+                "partial-generic-arguments",
+                span,
+                "`$name` is written without its inputs, which are a tuple type, as in `$name[(A, B), O]`",
+            )
+            return POISON
+        inputs := args.tys[0]
         if !is_inputs_tuple(l, inputs):
             l.error(
                 "generic-kind-mismatch",
@@ -796,6 +803,9 @@ fn apply(l: &mut Lower, def: u32, kind: u8, args: &Args, n: usize, referent: boo
                         "`$name` is written without its parameter `$param`, which has no default",
                     )
                     return POISON
+                else:
+                    # Its default has an error.
+                    filled.push(POISON)
         .None => pass
     if kind == ALIAS:
         record_alias_use(l, def, &filled, args, n)

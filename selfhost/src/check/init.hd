@@ -108,6 +108,8 @@ pub struct TopLevel:
     pub stmt: usize = 0
     ## The current statement's node.
     pub at: usize = 0
+    ## The first instruction of each statement, which `Ck.close` renumbers.
+    pub first: List[usize] = []
     pub globals: Map[string, Global] = {}
     ## The statement whose value a REPL input shows, or `NONE`, and that
     ## value once it is checked.
@@ -289,14 +291,13 @@ fn init_steps(
 
     let failed: Declined? = .None
     root := ck.b.open_block()
-    let mut first: List[usize] = []
     let .Some(top) = ck.top else:
         return .Err("no top level")
     top.shown = shown_statement(m, stmts)
     for i in 0..stmts.len():
         top.stmt = i
         top.at = stmts[i]
-        first.push(ck.b.body.len())
+        top.first.push(ck.b.body.len())
         start := ck.infer.var_count()
         match top_level(&mut ck, stmts[i], start):
             .Ok(_) => pass
@@ -340,7 +341,8 @@ fn init_steps(
         last.push((*name, g.def, g.ty))
     for (name, def, ty) in last:
         m.globals[name] = .Some((def, ck.zonk(ty)?))
-    .Ok((ck.close(end, uses, taken)?, first))
+    body := ck.close(end, uses, taken)?
+    .Ok((body, top.first.clone()))
 
 # The statement of a REPL input that is one expression, whose value the REPL
 # shows (`cli.repl.value`): its only item, an expression that binds nothing.
@@ -668,12 +670,13 @@ fn bound_name(ck: &mut Ck, pat: usize) -> Result[string, Declined]:
     met_twice(ck, name, pat)
     .Ok(name)
 
-# Notes an earlier top-level binding of the `name` bound at `at`: one of the two
-# is an error of the module's declarations (`names.module.unique`). A name of a
-# REPL input's session is not bound again (`cli.repl.redeclare.binding`).
+# Reports the second binding of a `name` at the top level, bound at `at`
+# (`names.bind.no-redeclare`). A name of a REPL input's session is not bound
+# again either (`cli.repl.redeclare.binding`).
 fn met_twice(ck: &mut Ck, name: string, at: usize) -> void:
     match ck.top:
-        .Some(top) if top.globals.contains_key(&name) => meet_declared(ck)
+        .Some(top) if top.globals.contains_key(&name) =>
+            report(ck, "duplicate-binding", at, "`$name` is already bound in this scope")
         _ => pass
     for why in clash(ck.m, name):
         report(ck, "duplicate-binding", at, why)
@@ -770,6 +773,9 @@ impl ConstScope for Constants:
 fn const_init(ck: &mut Ck, def: u32, t: u32, rhs: usize, start: usize) -> Result[bool, Declined]:
     close_literals(ck, start)
     ty := ck.infer.resolve(&mut ck.names.pool, t)
+    # An empty literal has no type yet, and is not one until it has.
+    if ck.names.pool.has_infer(ty):
+        return .Ok(false)
     let .Some(words) = const_words(ck, rhs, ty)? else:
         return .Ok(false)
     body := &mut ck.b.body
@@ -881,7 +887,7 @@ fn const_scalar(ck: &mut Ck, n: usize, want: u8) -> Result[u64?, Declined]:
     m := ck.m
     let mut scope = Constants { src: m.src, tops: m.constants }
     read := m.u.const_read(m.path)
-    match const_initializer(&mut scope, m.src, n, want, m.u.ptr_bits, read):
+    match const_initializer(&mut scope, m.src, n, want, m.u.r.world.usize_bits, read):
         .Ok(bits) => .Ok(bits)
         .Err(e) =>
             let at = n
@@ -983,9 +989,16 @@ tests:
         assert_equal(v[&"init"], "c0 s3")
         assert_equal(v[&"g"], "")
 
-    it("owes the read of a name bound twice to the error of its declaration"):
-        assert_equal(told([], "let a: i32 = +1\nlet a: i32 = +2\nlet b: i32 = a\n"), "")
+    it("reports a name that is bound twice (names.bind.no-redeclare)"):
+        assert_equal(
+            told([], "let a: i32 = +1\nlet a: i32 = +2\nlet b: i32 = a\n"),
+            "2 duplicate-binding",
+        )
         assert_equal(told([], "fn a() -> i32: 1\n\nlet a: i32 = +2\nlet b: i32 = +3\n"), "")
+
+    it("reports an empty literal that nothing gives a type"):
+        source := "x := []\ny := 1\n\nfn f() -> usize: x.len()\n"
+        assert_equal(told(library(), source), "1 cannot-infer-type")
 
     it("stores a chain from its last name to its first"):
         v := verdicts("a := b := f()\n\nfn f() -> i32:\n    1\n")

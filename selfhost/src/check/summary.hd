@@ -257,7 +257,7 @@ fn once(found: List[u32], but: &Set[u32]) -> List[u32]:
 # Adds the crossing closures of the body `c`. What one reads and runs is what
 # its instructions do, those of the closures within it too.
 fn roots_of(m: *Module, package: u32, c: &Checked, out: &mut List[Root]) -> void:
-    let .Ok(b) = &c.body else:
+    let .Some(b) = c.whole() else:
         return
     topo := topology(b)
     n := b.sub_root.len()

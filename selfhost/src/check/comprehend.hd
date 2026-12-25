@@ -337,6 +337,9 @@ tests:
         ]:
             source := "${HEAD}fn f($takes) -> List[i32]:\n    $gives\n"
             assert_equal(verdict_with_lists(source), says, reason=gives)
+        # One is an item of a list as any value is.
+        source := "${HEAD}fn f(o: Ones) -> void:\n    _x := [[1], [for x in o => x], []]\n"
+        assert_equal(verdict_with_lists(source), "taken")
 
     it("advances an iterator through a `&mut`, and not through a `&`"):
         over := fn(takes: string) -> string:

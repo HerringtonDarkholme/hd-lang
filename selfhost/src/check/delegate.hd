@@ -71,7 +71,8 @@ pub fn check_forwarders(m: *Module, heads: &List[Head], out: &mut List[Checked])
             _ := written.insert(def)
         outer := Owner { def: h.def, self_ty: .Some(data.self_ty) }
         for (_, def) in &data.methods:
-            if written.contains(&def):
+            # A method that the trait declares twice is written once.
+            if !written.insert(def):
                 continue
             let .Some(method) = m.u.item(def) else:
                 continue

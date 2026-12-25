@@ -292,9 +292,11 @@ pub fn fitting(ck: &mut Ck, goal: TraitRef) -> List[Head]?:
     .Some(found)
 
 # Whether several implementations may give `goal`, whose types are open: more
-# than one fits, or the type stands for a projection that waits. What a goal
-# that waits teaches is taken.
+# than one fits, or its type is not known yet. What a goal that waits teaches
+# is taken.
 fn several(ck: &mut Ck, goal: TraitRef) -> bool:
+    if is_unknown(ck, goal.self_ty):
+        return true
     if open_args(ck, goal) == 0:
         return false
     if ck.is_open(goal.self_ty):
@@ -472,9 +474,11 @@ pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
         return .Err("projection in a goal")
     found := ck.m.bounds.keys(at, trait_).ok_or("implementations of a trait")?
     let mut out: List[u32] = []
-    for (def, count, first) in &found:
-        vars := [for _ in 0..count => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
-        out.push(ck.names.pool.subst_owner(first, def, &vars))
+    for (def, fixed, first) in &found:
+        let mut args: List[u32] = []
+        for a in fixed:
+            args.push(a.unwrap_or_else(fn(): ck.infer.fresh(&mut ck.names.pool, GENERAL)))
+        out.push(ck.names.pool.subst_owner(first, def, &args))
     .Ok(out)
 
 ## The type `t` with its projections normalized. One of an open type has a type

@@ -5,7 +5,7 @@
 ##
 ## Cost: that of the pass, within its limit, and one visit of the matched
 ## type's variants for a match that leaves a value.
-use pkg.check.body.{Ck, Declined, PAST_FUEL, SIGNED_BITS, UNSIGNED_BITS}
+use pkg.check.body.{Ck, Declined, PAST_FUEL, value_bits}
 use pkg.check.decide.Pattern
 use pkg.check.report.report
 use pkg.check.useful.{Domain, Gaps, MATCH_WORK, Verdict, counted, usefulness, values_of}
@@ -22,17 +22,17 @@ pub struct Row:
     pub at: usize
     pub rejected: bool = false
 
-# The values of the solved type `t` that literals name.
-fn domain(t: u32) -> Domain:
+# The values of the type `open` that literals name.
+fn domain(ck: &mut Ck, open: u32) -> Domain:
+    t := ck.infer.resolve(&mut ck.names.pool, open)
     if t == u32(BOOL):
         return .Named(2)
     if t >= u32(CHAR) || !is_integer(u8(t)):
         return .Named(0)
     prim := u8(t)
-    if is_unsigned(prim):
-        .Integer(UNSIGNED_BITS[usize(prim) - 4], false)
-    else:
-        .Integer(SIGNED_BITS[usize(prim)] + 1, true)
+    signed := !is_unsigned(prim)
+    width := value_bits(prim, ck.m.u.r.world.usize_bits)
+    .Integer(if signed: width + 1 else: width, signed)
 
 ## The first and last value of each integer pattern of `patterns`, by its
 ## number.
@@ -44,7 +44,7 @@ pub fn spans(ck: &mut Ck, patterns: &List[Pattern]) -> Map[u32, (u64, u64)]:
             .Literal(_, t) => t
             .Range(_, _, _, t) => t
             _ => continue
-        match domain(ck.infer.resolve(&mut ck.names.pool, t)):
+        match domain(ck, t):
             .Integer(bits, signed) =>
                 for span in values_of(what, bits, signed):
                     out[word(k)] = span
@@ -66,10 +66,9 @@ fn verdict(
             _ => continue
         # An open number's literal has no value yet.
         if ck.class(t) == GENERAL:
-            solved := ck.infer.resolve(&mut ck.names.pool, t)
             # A literal of another type than its value's is one more value.
-            if solved != POISON:
-                values[t] = domain(solved)
+            if ck.infer.resolve(&mut ck.names.pool, t) != POISON:
+                values[t] = domain(ck, t)
     left := ck.fuel.left()
     limit := if left < MATCH_WORK: left else: MATCH_WORK
     let (found, work) = match usefulness(patterns, rows, &values, limit):
@@ -124,7 +123,7 @@ fn outside(ck: &mut Ck, p: &Pattern) -> bool:
         .Literal(key, t) => ([key], t)
         .Range(lo, hi, _, t) => ([lo, hi], t)
         _ => return false
-    match domain(ck.infer.resolve(&mut ck.names.pool, t)):
+    match domain(ck, t):
         .Integer(bits, signed) =>
             keys.any(
                 fn(key: &string) -> bool: !key.is_empty() && counted(*key, bits, signed)._1 != 0

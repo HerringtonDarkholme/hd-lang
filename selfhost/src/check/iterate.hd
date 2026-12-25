@@ -32,7 +32,7 @@ use pkg.types.canon.TraitRef
 use pkg.types.intern.{MEMBER, NONE}
 use pkg.types.pool.{BOOL, CHAR, NEVER, USIZE, VOID}
 use pkg.types.solver.variables
-use pkg.types.unify.{GENERAL, literal_default}
+use pkg.types.unify.{FLOAT_LIT, GENERAL, literal_default}
 
 # `a..b` and the other ranges: a struct of std, whose bounds have one type.
 pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
@@ -335,6 +335,10 @@ pub fn iterate(
                 # The bound is proved once the body's uses fix the element.
                 .Some((def, args)) if def == names.known.range || def == names.known.range_from =>
                     item = ck.names.pool.list_at(args, 0)
+                    # Every type that a float literal can take has no items.
+                    if ck.is_open(item) && ck.class(item) == FLOAT_LIT:
+                        default_literals(ck, &open_literals(ck, st))
+                        return no_items(ck, st, source)
                     iter := if def == names.known.range:
                         names.known.range_iter
                     else:

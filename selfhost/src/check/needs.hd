@@ -35,6 +35,7 @@ use pkg.check.report.{
     Owing,
     REFUSED,
     Refusal,
+    erring,
     in_order,
     is_unknown,
     meet_declared,
@@ -43,10 +44,12 @@ use pkg.check.report.{
     no_conversion,
     not_known,
     position,
+    spoiled,
     unlike,
     report,
     shown,
     shown_pair,
+    unfit,
     stand_in,
     error_value,
     erring,
@@ -327,6 +330,8 @@ pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
         return .Ok(())
     d := ck.names.pool.row_data(row)
     for key in &d.keys:
+        if spoiled(ck, *key):
+            continue
         if ck.names.pool.trait_value(*key).is_none():
             return .Err("key that names no trait ${shown(ck, *key)}")
         require_key(ck, *key, n)?
@@ -347,7 +352,7 @@ pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
 pub fn key_among(ck: &mut Ck, keys: &List[u32], want: u32) -> Result[bool, Declined]:
     pool := &mut ck.names.pool
     row := pool.row(&RowData { keys: keys.clone(), params: [] })
-    if supplies(ck, row, want):
+    if supplies(ck, row, want) || spoiled(ck, want):
         return .Ok(true)
     let .Some((def, _)) = ck.names.pool.trait_value(want) else:
         return .Err("key that names no trait")
@@ -454,12 +459,7 @@ pub fn fit_row(
             names.push(ck.names.param_name(p.owner, p.index))
         names.sort()
         what := place.unwrap_or_else(fn(): position(ck, n))
-        report(
-            ck,
-            "type-mismatch",
-            n,
-            "in $what: the function's row lists `${names[0]}`, which the expected row does not",
-        )
+        report(ck, "type-mismatch", n, unfit(what, names[0]))
         return .Ok(false)
     row := ck.names.pool.row(&RowData { keys: beyond, params })
     let sol = ck.names.pool.intern_ty(&.Row(row))
@@ -932,11 +932,7 @@ fn hold(
                 why = .Some("callee left to Rust")
                 break
             for what in unsupplied(u, keys, row, need).get(0):
-                said.error(
-                    "type-mismatch",
-                    src.span(usize(n)),
-                    "in $place: the function's row lists `$what`, which the expected row does not",
-                )
+                said.error("type-mismatch", src.span(usize(n)), unfit(place, what))
         match unproved.get(&i):
             .Some(.Err(reason)) => why = .Some(reason)
             .Some(.Ok(lacking)) =>
@@ -1019,8 +1015,8 @@ fn hold(
             .Ok(_) => pass
             .Err(why) => panic("the providers of a body: $why")
 
-# Gives the types of the checked bodies `out`, and of the module's bindings,
-# the rows `found`, and leaves out a body or a binding with one that was not
+# Gives the types of the checked bodies `out`, of the module's bindings and of
+# the results that the module's functions omit, the rows `found`, and leaves out a body or a binding with one that was not
 # found.
 fn fill(m: *Module, out: &mut List[Checked], found: *List[u32]) -> void:
     if found.is_empty():
@@ -1049,6 +1045,11 @@ fn fill(m: *Module, out: &mut List[Checked], found: *List[u32]) -> void:
         *left = false
         made := put(pool, t)
         m.globals[*name] = if *left: .None else: .Some((def, made))
+    defs := [for (def, _) in &*m.results => *def]
+    for def in defs:
+        *left = false
+        made := put(pool, m.results[&def])
+        m.results[def] = if *left: POISON else: made
     for c in &mut *out:
         *left = false
         match &mut c.body:
@@ -1123,6 +1124,9 @@ pub fn key_node(ck: &mut Ck, n: usize) -> Result[(u32, u32), Declined]:
         if rejects_key(l, t, at): NONE else: with_super_bindings(l.names, l.u, t)
     )?
     if found == NONE:
+        # Its trait's declaration has the error, unless the key has one.
+        if !erring(ck):
+            meet_declared(ck)
         return .Err(REPORTED)
     let .Some((def, _)) = ck.names.pool.trait_value(found) else:
         return .Err("key that names no trait")

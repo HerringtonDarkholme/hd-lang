@@ -6,7 +6,16 @@
 ##
 ## Cost: a constant number of calls a piece and value of the literal.
 use pkg.check.repair.optional_text
-use pkg.check.report.{wrong_value, Failed, Owing, shown as named_type, spoiled}
+use pkg.check.report.{
+    wrong_value,
+    Failed,
+    Owing,
+    REFUSED,
+    error_value,
+    shown as named_type,
+    spoiled,
+    stops,
+}
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.lends.Lent
 use pkg.check.unknown.unknown_in_literal
@@ -18,9 +27,11 @@ use pkg.syntax.token.{FORMAT_SPEC, STRING, STR_HEAD, STR_MID, STR_TAIL}
 use pkg.tir.body.{Callee, GENERATED_PIECE, L_ASSIGNED, Providers, is_const}
 use pkg.tir.tag.{NEW_STRUCT, P_ADD, P_CONV, P_DIV, P_MUL, P_SUB}
 use pkg.types.intern.NONE
+use std.mem.replace
 use pkg.types.pool.{
     CHAR,
     BOOL,
+    POISON,
     EMPTY_LIST,
     F64,
     I64,
@@ -293,8 +304,9 @@ fn shown(ck: &mut Ck, e: usize) -> Result[Shown, Declined]:
     peeked := ck.peek(e)?
     match peeked:
         .Some(t) if by_address(ck, t) =>
-            let .Place(p) = ck.place_of(e, .None)? else:
-                return .Err("interpolated place")
+            let p = match ck.place_of(e, .None)?:
+                .Place(p) => p
+                .Value(r, at) => return .Ok(Shown { value: r, ty: at, held: false, written })
             if read_whole(ck, p.ty) && p.path.len() > fields_of(ck, e):
                 # An embedded part gives the field: it is read where it is,
                 # so its local keeps no address.
@@ -374,8 +386,6 @@ fn prepare(ck: &mut Ck, out: &mut Pieces, v: &Shown, n: usize) -> Result[void, D
     ty := ck.infer.resolve(&mut ck.names.pool, v.ty)
     if spoiled(ck, ty):
         return .Ok(())
-    if v.value == NONE:
-        return .Err("interpolated value without a value")
     syn := ck.syn(n)
     open := is_open_integer(ck, ty)
     whole := ty < u32(CHAR) && is_integer(u8(ty))
@@ -401,6 +411,8 @@ fn prepare(ck: &mut Ck, out: &mut Pieces, v: &Shown, n: usize) -> Result[void, D
         out.list.push(Measured { piece: .Char(value), width })
         return .Ok(())
     text := if ty == u32(STRING_TY): v.value else: display_text(ck, v, ty, n)?
+    if ck.b.ty_of(text) == POISON:
+        return .Ok(())
     width := helper(ck, "text_width", &[text], u32(USIZE), n)?
     ck.b.mark_piece(width, TEXT_WIDTH)
     out.list.push(Measured { piece: .Text(text), width })
@@ -415,7 +427,9 @@ fn display_text(ck: &mut Ck, v: &Shown, ty: u32, n: usize) -> Result[u32, Declin
     builder := new_builder(ck, n)?
     spot := ck.local_spot(builder)
     dest := ck.make_ref(&spot, true, false, syn)
-    _ := display_call(ck, "write", (receiver, ty), .Some(dest), v.written, n)?
+    wrote := display_call(ck, "write", (receiver, ty), .Some(dest), v.written, n)?
+    if ck.b.ty_of(wrote) == POISON:
+        return .Ok(wrote)
     again := ck.make_ref(&spot, true, false, syn)
     text := helper(ck, "build", &[again], u32(STRING_TY), n)?
     ck.lent.push(Lent { arg: again, call: text, excl: true, receiver: true })
@@ -454,7 +468,8 @@ fn display_call(
     if !open:
         ck.assume()
         let .Some(found) = ck.m.bounds.choice(t, trait_) else:
-            return unshown(ck, t, written, n)
+            unshown(ck, t, written, n)?
+            return .Ok(error_value(ck, n)._0)
         choice = found
     let mut refs = [receiver]
     refs.extend(dest)
@@ -533,21 +548,53 @@ pub fn settle_writes(ck: &mut Ck) -> Result[void, Declined]:
         at := usize(ck.b.body.a[usize(w.call)]) + 1
         let .Some((choice, value)) = ck.m.bounds.choice(ck.b.body.extra[at + 3], w.trait_) else:
             of := ck.b.body.extra[at + 3]
-            return unshown(ck, of, w.written, usize(ck.b.body.syn[usize(w.call)]))
+            unshown(ck, of, w.written, usize(ck.b.body.syn[usize(w.call)]))?
+            continue
         ck.b.body.extra[at + 5] = choice
         ck.b.body.extra[at + 6] = value
+    if stops(ck): .Err(REFUSED) else: .Ok(())
+
+## Reports the values that a body with another error writes into a text, and
+## whose types, known by now, do not implement `Display`. Cost: a solve for
+## each value whose type was open.
+pub fn unshown_values(ck: &mut Ck) -> Result[void, Declined]:
+    if ck.waiting.is_empty():
+        return .Ok(())
+    ck.assume()
+    for w in replace(&mut ck.waiting, []):
+        of := ck.b.body.extra[usize(ck.b.body.a[usize(w.call)]) + 4]
+        t := ck.infer.resolve(&mut ck.names.pool, of)
+        if ck.names.pool.has_infer(t) || spoiled(ck, t):
+            continue
+        if ck.m.bounds.choice(t, w.trait_).is_none():
+            unshown(ck, t, w.written, usize(ck.b.body.syn[usize(w.call)]))?
     .Ok(())
 
-# The value at `n` is written into a text, and its type `t` is not known to
-# implement `Display`.
-fn unshown[T](ck: &mut Ck, t: u32, written: Written, n: usize) -> Result[T, Declined]:
+# Reports that the value at `n` is written into a text, and its type `t` does
+# not implement `Display` (`expr.interp.display`).
+fn unshown(ck: &mut Ck, t: u32, written: Written, n: usize) -> Result[void, Declined]:
     bound := ck.names.pool.bare_trait(ck.names.known.display)
     let mut failed = Failed::new()
     told := ck.m.reports.rows.len()
     failed.unmet(ck, (t, bound), (n, .Used, ck.stmt_at))?
     if ck.m.reports.rows.len() == told + 1:
+        optional := ck.option_arg(t).is_some()
+        if optional || holds_values(ck, t):
+            text := ck.src.text.slice(usize(written.at.lo), usize(written.at.hi))
+            value := if written.short: text.slice(1, text.len()) else: text
+            other := if optional: " or `unwrap_or(...)`" else: ""
+            ck.m.reports.rows[told].message += "; use `debug($value)`$other"
         optional_text(ck, t, written.at, written.short)
-    .Err("text of a value without `Display`")
+    .Ok(())
+
+# Whether `t` is a collection or a tuple, which `debug` shows.
+fn holds_values(ck: &Ck, t: u32) -> bool:
+    known_as := ck.shallow(t)
+    match ck.names.pool.adt(known_as):
+        .Some((def, _)) =>
+            known := &ck.names.known
+            def == known.list || def == known.map || ck.names.pool.product_parts(t).is_some()
+        .None => false
 
 # ---------------------------------------------------------- format specs
 
@@ -650,8 +697,6 @@ fn spec_value_pieces(
     literal: usize,
 ) -> Result[void, Declined]:
     let (s, span) = spec
-    if v.value == NONE:
-        return .Err("interpolated value without a value")
     column := column_of(ck, v.ty)
     match misapplied(s, column):
         .Some((option, rule)) =>
@@ -659,9 +704,10 @@ fn spec_value_pieces(
                 return prepare(ck, out, v, n)
             t := ck.infer.resolve(&mut ck.names.pool, v.ty)
             of := ck.ref_inner(t).unwrap_or(t)
-            if column == .Other && ck.is_open(of):
-                return .Err("format spec of an open type")
-            shows := named_type(ck, t)
+            shows := if column == .Other && ck.is_open(of):
+                "a value whose type is not known here; write its type where it is bound"
+            else:
+                named_type(ck, t)
             says := "$option in a format spec does not apply to $shows: $rule"
             ck.m.reports.error("format-spec-type", span, says)
             return prepare(ck, out, v, n)
@@ -711,7 +757,8 @@ fn spec_value_pieces(
             let mut one = Pieces {}
             prepare(ck, &mut one, v, n)?
             let .Some(m) = one.list.pop() else:
-                return .Err("interpolated value without a value")
+                # The value has an error.
+                return .Ok(())
             w := scalars(ck, padded, &m.piece, n)?
             (m, w)
     let .Some(total) = padded else:
@@ -953,3 +1000,26 @@ tests:
         ]:
             source := "fn f(n: i32, s: string, b: bool) -> string: \"\${$part}\"\n"
             assert_equal(placed_errors([], "", source), says, reason=part)
+
+    # expr.interp.display, expr.interp.spec.types
+    it("checks the rest of a literal after a value without a text"):
+        text := "pub struct Buffer: pass\n\nimpl Buffer:\n    pub fn new() -> Buffer: Buffer {}\n\npub struct StringBuilder:\n    buffer: Buffer\n\nimpl StringBuilder:\n    pub fn build(&mut self) -> string: \"\"\n    pub fn char_count(value: string) -> usize: 0\n    pub fn pad_len(width: usize, len: usize) -> usize: 0\n    pub fn room_fill(room: usize, at: usize, fill: char, count: usize) -> void: pass\n${text_module().split_once("impl StringBuilder:\n").map(fn(x): x._1).unwrap_or("")}"
+        format := "use std.text.StringBuilder\n\npub trait Display:\n    fn to_string(&self) -> string\n    fn write(&self, out: &mut StringBuilder) -> void\n\nimpl Display for ():\n    fn to_string(&self) -> string: \"()\"\n    fn write(&self, out: &mut StringBuilder) -> void: pass\n"
+        std := [("std.text", text), ("std.format", format)]
+        no_m := "unsatisfied-trait-bound: M does not implement Display"
+        for (body, says) in [
+            ("\"\${()} \${():3}\"", ""),
+            ("\"\${m} \${no}\"", "2:8 $no_m\n2:13 unknown-name: `no` is not defined"),
+            ("\"\$m \${m:4}\"", "2:5 $no_m\n2:11 $no_m"),
+            (
+                "x := id()\n    s := \"\${x} \${m}\"\n    let _y: M = x\n    s",
+                "3:13 $no_m\n3:18 $no_m",
+            ),
+            (
+                "x := id()\n    s := \"\${x:+} \${no}\"\n    let _y: M = x\n    s",
+                "3:13 $no_m\n3:14 format-spec-type: '+' in a format spec does not apply to a value whose type is not known here; write its type where it is bound: a value other than a built-in number or string takes fill, align and width only\n3:20 unknown-name: `no` is not defined",
+            ),
+        ]:
+            head := "struct M: pass\n\nfn id[T]() -> T: id()\n\n"
+            source := "fn f(m: M) -> string:\n    $body\n"
+            assert_equal(placed_errors(std.clone(), head, source), says, reason=body)

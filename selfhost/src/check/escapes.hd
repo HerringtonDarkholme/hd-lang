@@ -107,6 +107,7 @@ pub fn note_origin(ck: &mut Ck, l: u32, at: usize, rhs: usize) -> void:
 ## (`local_ref_escapes`).
 pub fn escaping(ck: &mut Ck, value: usize, at: u8) -> void:
     report(ck, ESCAPES, value, escape_words(ck, value, at))
+    soften(ck)
 
 # What the error of the local reference `value` that escapes to `at` says.
 fn escape_words(ck: &Ck, value: usize, at: u8) -> string:
@@ -142,6 +143,7 @@ pub fn counted_self(ck: &mut Ck, n: usize, name: string, temporary: bool) -> voi
     else:
         "$takes a variable, a field or an element; box the value at its declaration, as `x := box(value)`"
     report(ck, ESCAPES, n, words)
+    soften(ck)
 
 ## A local that a closure or a method reference keeps, and whose type holds a
 ## reference. It may keep a static one (`ref.static.not-local`), which the
@@ -164,9 +166,9 @@ pub fn check_captures(ck: &mut Ck, mark: &SubMark, n: usize) -> Result[void, Dec
         if ck.kept_captures.contains(&l):
             continue
         t := ck.infer.resolve(&mut ck.names.pool, ck.b.body.local_ty[usize(l)])
+        if ck.names.pool.has_poison(t):
+            continue
         if holds_local_ref(&mut ck.names.pool, t, &mut memo):
-            if ck.names.pool.has_poison(t):
-                continue
             _ := ck.kept_captures.insert(l)
             known := !static_param(ck, t)?
             ck.keeps.push(Kept { node: n, local: l, known })

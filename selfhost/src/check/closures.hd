@@ -601,6 +601,15 @@ fn vararg_type(ck: &mut Ck, t0: u32) -> bool:
             ck.m.bounds.bounded(t, ck.names.known.tuple)
         _ => false
 
+# `fn.closure.needs-annotation`
+let UNANNOTATED: string = "a closure parameter needs a type annotation here"
+
+## Reports the parameter `p` of a local function that is a `self`, which has
+## no type there and no name.
+pub fn no_receiver(ck: &mut Ck, p: usize) -> Declined:
+    report(ck, "closure-parameter-needs-annotation", p, UNANNOTATED)
+    REPORTED
+
 # Declares the parameter `p`, and gives what its type writes at each
 # reference slot where that is a lifetime. `how` is whether the body sees it,
 # and whether its type may write one, as only a closure expression's may.
@@ -644,15 +653,14 @@ fn parameter(
         _ := ck.carry(t)?
     if t == NONE:
         if locals.len() >= formals.len():
-            # `fn.closure.needs-annotation`, unless an error took the type.
+            # None is expected, unless an error took the type.
             if !spoilt:
-                says := "a closure parameter needs a type annotation here"
-                report(ck, "closure-parameter-needs-annotation", p, says)
+                report(ck, "closure-parameter-needs-annotation", p, UNANNOTATED)
             t = POISON
         else:
             t = formals[locals.len()]
     let .Some(at) = ck.src.name(p) else:
-        return .Err("closure parameter form")
+        return .Err(no_receiver(ck, p))
     name := ck.sym(at)
     if ck.src.direct_token(p, ELLIPSIS).is_some() && !vararg_type(ck, t):
         says := "a vararg's type must be a `List`, a tuple type, or a type parameter bounded by `Tuple`"
@@ -668,7 +676,7 @@ fn parameter(
     ck.scopes[ck.scopes.len() - 1][name] = l
     if ck.src.direct_token(p, KW_MUT).is_some():
         _ := ck.writable.insert(l)
-        note_param(ck, l, p)
+    note_param(ck, l, p)
     locals.push(l)
     types.push(t)
     .Ok(written)

@@ -84,10 +84,8 @@ struct Reading:
 pub fn part_of(u: *mut Unit, src: *Src, bodies: &List[Checked]) -> Part:
     let mut reading = Reading { u, src, out: Part {}, functions: {}, nodes: {}, held: {} }
     for c in bodies:
-        match &c.body:
-            .Ok(body) => reading.body(body)
-            # It reports its errors first.
-            .Err(_) => pass
+        for body in c.whole():
+            reading.body(body)
     reading.out
 
 impl Reading:

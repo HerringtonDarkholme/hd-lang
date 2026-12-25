@@ -206,7 +206,7 @@ pub fn drive(m: *Module, root: u32) -> void:
         _ := m.reads.done.insert(def)
         group.push(conclude(m, def, node, checked, uses, taken))
     settle_group(m, &mut group)
-    m.reads.checked.append(&mut group)
+    m.reads.checked.extend(group)
 
 # The names that the body of the function at `node` holds.
 fn names_in(src: &Src, node: usize) -> List[string]:
