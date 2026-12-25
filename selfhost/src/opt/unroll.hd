@@ -299,9 +299,9 @@ fn price(b: &Body, i: usize) -> usize:
             _ => pass
     words
 
-# The value of each scope with exactly one producing exit, or `NONE`:
-# instructions after that exit need not define its result.
-fn scope_forwarders(b: &Body) -> List[u32]:
+## The value of each scope with exactly one producing exit, or `NONE`:
+## instructions after that exit need not define its result.
+pub fn scope_forwarders(b: &Body) -> List[u32]:
     n := b.len()
     let mut counts: List[u32] = List::filled(n, 0)
     let mut values: List[u32] = List::filled(n, NONE)

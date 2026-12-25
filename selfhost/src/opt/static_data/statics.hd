@@ -1,0 +1,489 @@
+## Loads from data the program builds once and never changes.
+##
+## A call of a body of kind `Handle` returns the same read-only counted
+## reference every time: the body stores one record in a cell of static data
+## and returns `*T` to it, and nothing may write through a `*T`. A read
+## through that reference of a field the body built from a constant, an
+## item's function or a closure literal with no captures therefore always
+## gives that value. `Statics.leaf` finds it, so a caller reads the constant
+## itself, calls the item directly, or copies the closure's code in place of
+## a call through the field. A top-level binding only its statement stores is
+## such data too.
+##
+## This is LLVM's folding of a load from a constant global's initializer
+## (`ConstantFoldLoadFromConstPtr`, which `GlobalOpt` and `SCCP` apply),
+## followed by its devirtualization of a call through the loaded function
+## pointer.
+##
+## Cost: per body, one pass over its instructions and locals; each place
+## resolves in at most `MAX_LINKS` links of the caller and as many of the
+## source; each source body is fetched once per body that reads it.
+use std.collections.Map
+
+use pkg.hash.xxh3.Hash128
+use pkg.opt.static_data.env.{Environment, MAX_LINKS}
+use pkg.opt.static_data.source.{Source, definitions, init_source, item_source}
+use pkg.opt.unroll.scope_forwarders
+use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_COPY, READ_MOVE, is_const, word}
+use pkg.tir.facts.local_read
+use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_ALL,
+    AWAIT_VALUE,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    DEFAULT_CALL,
+    INTRINSIC,
+    ITEM_REF,
+    OPS_A,
+    OPS_B,
+    OP_PLACE,
+    READ,
+    REF,
+    SCOPE,
+    STORE,
+    SWITCH_TAG,
+}
+use pkg.tir.topo.{topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.PRIMS
+
+## What a read of built-once data always gives.
+@derive(Eq, Debug)
+pub enum Leaf:
+    ## A constant of a scalar type: its type and bits.
+    Const(source: usize, ty: u32, bits: u64)
+    ## An item's function value: the source's `ItemRef` row.
+    Item(source: usize, row: u32)
+    ## A closure literal with no captures: the source and its sub-body.
+    Code(source: usize, sub: u32)
+
+## Resolution state for one caller body.
+pub struct Statics:
+    # Whether loads through pointers, scopes and std memory calls resolve
+    # too: `Environment.operation` is asked.
+    loads: bool
+    sets: List[u32]
+    # A parameter bound to built-once data: its source and value.
+    arguments: Map[u32, (usize, u32)] = Map::new()
+    ## A switch's row and the value it projects.
+    pub projections: Map[u32, u32] = Map::new()
+    scopes: List[u32]? = .None
+    pub sources: List[*Source] = []
+    by_item: Map[(u32, u32), usize?] = Map::new()
+    # Per constant binding read, its source and stored value.
+    by_global: Map[u32, (usize, u32)?] = Map::new()
+    # Per init body, by its hash, its source, shared by its bindings.
+    by_init: Map[Hash128, usize] = Map::new()
+    ## Links followed and sources fetched, for the counted tests.
+    pub work: usize = 0
+
+## Indexes `b`'s locals stored once.
+pub fn statics(b: &Body) -> Statics:
+    Statics { loads: false, sets: definitions(b, false) }
+
+## The same for a body whose loads through pointers resolve too. Unrolling
+## repeats whole stores of the same definition, so a local's stores may be
+## several when all agree, on cold paths too.
+pub fn for_loads(b: &Body) -> Statics:
+    let mut sets = definitions(b, true)
+    for l in &b.cap_local:
+        sets[usize(*l)] = NONE
+    Statics { loads: true, sets }
+
+impl Statics:
+    ## Indexes `b` again after a change to its rows, keeping the sources
+    ## already fetched.
+    pub fn refresh(&mut self, b: &Body) -> void:
+        self.projections = Map::new()
+        self.sets = definitions(b, false)
+
+    fn forwarded(&mut self, b: &Body, value: u32) -> u32?:
+        let v = value
+        for _ in 0..MAX_LINKS:
+            self.work += 1
+            if is_const(v):
+                return .Some(v)
+            i := usize(v)
+            match local_read(b, i):
+                .Some(l) => v = self.sets[usize(l)]
+                .None =>
+                    if b.tags[i] == SCOPE:
+                        if self.scopes.is_none():
+                            self.scopes = .Some(scope_forwarders(b))
+                            self.work += 2 * b.len()
+                        v = self.scopes.as_ref()?.get(i)?
+                    else if b.same_value_coercion(i):
+                        v = b.a[i]
+                    else:
+                        return .Some(v)
+            if v == NONE:
+                return .None
+        .None
+
+    # The value of the cell `pointer`, an offset of an array's start, names.
+    fn element[E < Environment](
+        &mut self,
+        env: &E,
+        b: &Body,
+        pointer: u32,
+        links: usize,
+    ) -> (usize, u32)?:
+        off := self.forwarded(b, pointer)?
+        if is_const(off) || b.tags[usize(off)] != CALL:
+            return .None
+        let .Item(def, _) = b.callee(usize(off))? else:
+            return .None
+        if !self.loads || env.operation(def) != .Offset:
+            return .None
+        args := b.call_args(usize(off))
+        if args.len() != 2:
+            return .None
+        base := self.forwarded(b, args[0])?
+        if is_const(base) || b.tags[usize(base)] != READ:
+            return .None
+        place := b.decode_place(b.a[usize(base)])?
+        let (at, w) = self.object(env, b, place.root, place.proj, links)?
+        index := self.forwarded(b, args[1])?
+        let (_, n) = b.const_of(index)?
+        s := self.sources[at]
+        .Some((at, s.cell(w, n, &mut self.work)?))
+
+    ## Seeds this caller with a shared initializer's index.
+    pub fn supply(&mut self, def: u32, args: u32, source: *Source, stored: u32?) -> void:
+        match stored:
+            .Some(value) =>
+                at := self.init_at(source.hash, fn(): source)
+                _ := self.by_global.insert(def, .Some((at, value)))
+            .None =>
+                if !source.binding:
+                    _ := self.by_item.insert((def, args), .Some(self.sources.len()))
+                    self.sources.push(source)
+
+    # The source of the init body with `hash`, made the first time.
+    fn init_at(&mut self, hash: Hash128, make: fn() -> *Source) -> usize:
+        match self.by_init.get(&hash):
+            .Some(at) => return *at
+            .None => pass
+        at := self.sources.len()
+        self.sources.push(make())
+        _ := self.by_init.insert(hash, at)
+        at
+
+    ## What a read of `place` in `b` always gives, if the place lies in
+    ## built-once data: a dereference of a built-once reference followed by
+    ## fields only.
+    pub fn leaf[E < Environment](&mut self, env: &E, b: &Body, place: &Place) -> Leaf?:
+        let (source, value) = self.object(env, b, place.root, place.proj.clone(), MAX_LINKS)?
+        found := self.field_leaf(source, value)?
+        match found:
+            # A binding's number stays a read: the bounds prover relates a
+            # list's length to the value that sized it, not to a constant.
+            .Const(_, _, _) if self.sources[source].binding => .None
+            _ => .Some(found)
+
+    ## Per row of `b`, whether it is a call of a built-once body whose
+    ## building runs no code a caller could see, which may go when nothing
+    ## uses its result; and the sources it asked, in order.
+    pub fn inert_calls[E < Environment](&mut self, env: &E, b: &Body) -> (List[bool], List[usize]):
+        let mut inert: List[bool] = List::filled(b.len(), false)
+        let mut used: List[bool] = []
+        for i in 0..b.len():
+            if b.tags[i] != CALL:
+                continue
+            let .Some(.Item(def, args)) = b.callee(i) else:
+                continue
+            let .Some(at) = self.source(env, def, args) else:
+                continue
+            inert[i] = self.sources[at].inert
+            while used.len() <= at:
+                used.push(false)
+            used[at] = true
+        (inert, [for at in 0..used.len() if used[at] => at])
+
+    ## Binds a reference parameter proved immutable. Source bodies and their
+    ## local indices stay shared across all sites.
+    pub fn bind(&mut self, local: u32, source: *Source, value: u32) -> void:
+        _ := self.arguments.insert(local, (self.sources.len(), value))
+        self.sources.push(source)
+
+    ## Per local, the shared reference every whole store of it gives, with
+    ## the hash of the source behind it. Like LLVM's single-value `mem2reg`
+    ## promotion, it needs dominance at every use, no address of the binding,
+    ## no move and no capture; the call that makes the reference stays. A
+    ## shared built-once referent outlives all the copies and can't be
+    ## destroyed by deleting their counts.
+    pub fn shared_bindings[E < Environment](
+        &mut self,
+        env: &E,
+        b: &Body,
+        dominates: fn(u32, u32) -> bool,
+    ) -> List[(u32, Hash128)?]:
+        let mut found: List[(u32, Hash128)?] = List::filled(b.local_ty.len(), .None)
+        for l in 0..b.local_ty.len():
+            self.work += 1
+            v := self.sets[l]
+            if (
+                b.tags.get(usize(v)) == .Some(CALL)
+                && b.local_ty[l] == b.ty[usize(v)]
+                && env.shared(b.local_ty[l])
+            ):
+                match self.immutable(env, b, v):
+                    .Some((source, _)) => found[l] = .Some((v, source.hash))
+                    .None => pass
+        for i in 0..b.len():
+            self.work += 1
+            tag := b.tags[i]
+            for (op, w) in [(OPS_A[tag], b.a[i]), (OPS_B[tag], b.b[i])]:
+                if op != OP_PLACE || w == NONE:
+                    continue
+                seen := view(b, w)
+                let .Some(l) = seen.local() else:
+                    continue
+                let .Some((v, _)) = found[usize(l)] else:
+                    continue
+                bare := seen.from == seen.to
+                allowed := if tag == STORE:
+                    bare && b.b[i] == v
+                else if tag == READ && bare:
+                    b.b[i] == READ_COPY
+                else if (tag == READ || tag == REF) && !bare:
+                    (
+                        seen.to - seen.from <= MAX_LINKS
+                        && seen.first_is_deref(b)
+                        && (tag == REF || b.b[i] != READ_MOVE)
+                    )
+                else:
+                    false
+                if !allowed || !dominates(v, word(i)):
+                    found[usize(l)] = .None
+        found
+
+    ## For each argument `needed` names, its position, source and value; none
+    ## when one of them may change.
+    pub fn immutable_arguments[E < Environment](
+        &mut self,
+        env: &E,
+        b: &Body,
+        args: &List[u32],
+        needed: u64,
+    ) -> List[(usize, *Source, u32)]?:
+        let mut out: List[(usize, *Source, u32)] = []
+        for k in 0..64usize:
+            if (needed >> u64(k)) & 1 == 0:
+                continue
+            v := args.get(k)?
+            if !env.read_only(b.value_ty(v)?):
+                return .None
+            let (source, value) = self.immutable(env, b, v)?
+            out.push((k, source, value))
+        .Some(out)
+
+    ## The built-once object the reference `value` of `b` refers to.
+    pub fn immutable[E < Environment](&mut self, env: &E, b: &Body, value: u32) -> (*Source, u32)?:
+        let (at, w) = self.object(env, b, .Value(value), [.Deref], MAX_LINKS)?
+        .Some((self.sources[at], w))
+
+    pub fn literal(&mut self, b: &Body, value: u32) -> (u32, u64)?:
+        v := self.forwarded(b, value)?
+        b.const_of(v)
+
+    ## Whether the reference `root` holds refers into built-once data, which
+    ## nothing writes, so a loan on it never meets a write.
+    pub fn built_once[E < Environment](&mut self, env: &E, b: &Body, root: PlaceRoot) -> bool:
+        self.object(env, b, root, [.Deref], MAX_LINKS).is_some()
+
+    # The value fields `proj[from..]` of `value` name.
+    fn fields(&mut self, at: usize, value: u32, proj: &List[Proj], from: usize) -> (usize, u32)?:
+        s := self.sources[at]
+        let v = value
+        for j in from..proj.len():
+            let .Field(k) = proj[j] else:
+                return .None
+            v = s.field(v, k, &mut self.work)?
+        .Some((at, v))
+
+    # The source and value of the object `start` and `path` name: a
+    # dereference of a built-once reference, then fields. Each turn follows
+    # one link of the caller.
+    fn object[E < Environment](
+        &mut self,
+        env: &E,
+        b: &Body,
+        start: PlaceRoot,
+        path: List[Proj],
+        budget: usize,
+    ) -> (usize, u32)?:
+        let root = start
+        let proj = path
+        let links = budget
+        while links > 0:
+            links -= 1
+            self.work += 1
+            deref := proj.get(0) == .Some(.Deref)
+            let v = NONE
+            match root:
+                .Local(l) =>
+                    match self.arguments.get(&l):
+                        .Some(bound) =>
+                            let (at, value) = *bound
+                            return if deref: self.fields(at, value, &proj, 1) else: .None
+                        .None => v = self.sets.get(usize(l))?
+                .Value(value) => v = value
+                .Global(def, _) =>
+                    let (at, value) = self.global(env, def)?
+                    return self.fields(at, value, &proj, 0)
+                .Ptr(_) => return .None
+            if is_const(v):
+                return .None
+            i := usize(v)
+            tag := b.tags.get(i)?
+            if tag == SWITCH_TAG && deref:
+                from := *self.projections.get(&v)?
+                if !env.read_only(b.ty[i]) || b.value_ty(from)? != b.ty[i]:
+                    return .None
+                root = .Value(from)
+            else if tag == SCOPE && self.loads:
+                root = .Value(self.forwarded(b, v)?)
+            else if tag == REF && deref:
+                # `*(&p).rest` is `p.rest`.
+                w := b.a[i]
+                if w & BARE_LOCAL == 0 && b.record_len(w) > MAX_LINKS + 2:
+                    return .None
+                inner := b.decode_place(w)?
+                root = inner.root
+                proj = joined(&inner.proj, &proj, 1)
+            else if tag == READ:
+                match local_read(b, i):
+                    .Some(l) => root = .Local(l)
+                    .None =>
+                        if !self.loads || !deref:
+                            return .None
+                        inner := b.decode_place(b.a[i])?
+                        if inner.proj.len() + proj.len() > MAX_LINKS:
+                            return .None
+                        root = inner.root
+                        proj = joined(&inner.proj, &proj, 0)
+            else if tag == COERCE && b.same_value_coercion(i):
+                root = .Value(b.a[i])
+            else if tag == CALL && deref:
+                return self.called(env, b, i, &proj, links)
+            else:
+                return .None
+        .None
+
+    # The object `proj` names in what call `i` refers to.
+    fn called[E < Environment](
+        &mut self,
+        env: &E,
+        b: &Body,
+        i: usize,
+        proj: &List[Proj],
+        links: usize,
+    ) -> (usize, u32)?:
+        let .Item(def, args) = b.callee(i)? else:
+            return .None
+        let at: usize = 0
+        let v = NONE
+        if self.loads && env.operation(def) == .Borrow:
+            given := b.call_args(i)
+            if given.len() != 1:
+                return .None
+            let (source, value) = self.element(env, b, given[0], links)?
+            at = source
+            v = value
+        else:
+            at = self.source(env, def, args)?
+            v = self.sources[at].record
+            if v == NONE:
+                return .None
+        s := self.sources[at]
+        for j in 1..proj.len():
+            v = match proj[j]:
+                .Field(k) => s.field(v, k, &mut self.work)?
+                .Deref if self.loads => s.referent(env, s.resolve(v, &mut self.work)?)?
+                _ => return .None
+        .Some((at, v))
+
+    # The source and stored value of constant binding `def`, fetched once;
+    # the bindings of one init body share its source.
+    fn global[E < Environment](&mut self, env: &E, def: u32) -> (usize, u32)?:
+        match self.by_global.get(&def):
+            .Some(known) => return *known
+            .None => pass
+        self.work += 1
+        let made: (usize, u32)? = .None
+        match env.constant_global(def):
+            .Some(c) =>
+                at := self.init_at(c.hash, fn(): box(init_source(c.body, c.hash)))
+                made = .Some((at, c.value))
+            .None => pass
+        _ := self.by_global.insert(def, made)
+        made
+
+    # The source of built-once item `def` at `args`, fetched once.
+    fn source[E < Environment](&mut self, env: &E, def: u32, args: u32) -> usize?:
+        match self.by_item.get(&(def, args)):
+            .Some(known) => return *known
+            .None => pass
+        self.work += 1
+        let made: usize? = .None
+        match env.once_body(def, args):
+            .Some((body, hash)) =>
+                quiet := inert(&*body)
+                made = .Some(self.sources.len())
+                self.sources.push(box(item_source(env, body, hash, quiet, &mut self.work)))
+            .None => pass
+        _ := self.by_item.insert((def, args), made)
+        made
+
+    # What `value` of source `at` is when it is a leaf.
+    fn field_leaf(&mut self, at: usize, value: u32) -> Leaf?:
+        s := self.sources[at]
+        made := s.resolve(value, &mut self.work)?
+        if is_const(made):
+            let (ty, bits) = s.body.const_of(made)?
+            # A string's bits index the source body's strings: its reader
+            # copies the text.
+            return if ty < u32(PRIMS): .Some(.Const(at, ty, bits)) else: .None
+        i := usize(made)
+        tag := s.body.tags[i]
+        if tag == ITEM_REF:
+            return .Some(.Item(at, made))
+        # A closure with no captures and no instance arguments of its own:
+        # its code is the whole of its value.
+        if (
+            tag == CLOSURE
+            && !s.body.is_instantiation(i)
+            && s.body.record(s.body.b[i]).get(1) == .Some(0)
+        ):
+            return .Some(.Code(at, s.body.a[i]))
+        .None
+
+fn joined(first: &List[Proj], rest: &List[Proj], from: usize) -> List[Proj]:
+    let mut out = first.clone()
+    for j in from..rest.len():
+        out.push(rest[j])
+    out
+
+# Whether the root of `b` calls nothing.
+fn inert(b: &Body) -> bool:
+    topo := topology(b)
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if (
+            topo.sub[i] == 0
+            && (
+                tag == CALL
+                || tag == CALL_VALUE
+                || tag == DEFAULT_CALL
+                || tag == INTRINSIC
+                || tag == AWAIT
+                || tag == AWAIT_VALUE
+                || tag == AWAIT_ALL
+            )
+        ):
+            return false
+    true

@@ -7,6 +7,7 @@ pub use self.{
     replay,
     select,
     sroa,
+    static_data,
     tag_map,
     types,
     unroll,

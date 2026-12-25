@@ -1,0 +1,277 @@
+## A body built-once data comes from: a module's init, or the body of an item
+## whose every call returns the same read-only reference.
+##
+## Cost: a source's indexes are built once, on the first resolution that
+## needs one, and shared by every body that reads the source.
+use std.collections.Map
+
+use pkg.hash.xxh3.Hash128
+use pkg.opt.static_data.env.{Environment, MAX_LINKS}
+use pkg.opt.static_data.values.{Frozen, evaluate}
+use pkg.opt.unroll.scope_forwarders
+use pkg.tir.body.{Body, CONST_BIT, L_PARAM, READ_MOVE, REF_MUT, is_const, word}
+use pkg.tir.facts.{local_in_place, local_read}
+use pkg.tir.stores.{LocalStores, local_stores}
+use pkg.tir.tag.{BLOCK, NEW_STRUCT, READ, REF, SCOPE, STORE}
+use pkg.types.intern.NONE
+
+## The top-level bindings init body `b` stores once, whole, and writes no
+## other way: per binding, the value its store gives. One pass over the
+## body's instructions.
+pub fn stored_globals(b: &Body, work: &mut usize) -> Map[u32, u32]:
+    let mut stored: Map[u32, u32] = Map::new()
+    for i in 0..b.len():
+        *work += 1
+        tag := b.tags[i]
+        if !(
+            tag == STORE
+            || (tag == REF && b.b[i] & REF_MUT != 0)
+            || (tag == READ && b.b[i] == READ_MOVE)
+        ):
+            continue
+        let .Some(place) = b.decode_place(b.a[i]) else:
+            continue
+        let .Global(def, _) = place.root else:
+            continue
+        whole := tag == STORE && place.proj.is_empty()
+        once := !stored.contains_key(&def)
+        _ := stored.insert(def, if once && whole: b.b[i] else: NONE)
+    let mut out: Map[u32, u32] = Map::new()
+    for (def, v) in &stored:
+        if *v != NONE:
+            _ := out.insert(*def, *v)
+    out
+
+# gap: `inline.args.value_sets` (lane E31) is `definitions(b, false)`; one of
+# the two goes when both are on main.
+## Per local, the value of its one whole store, or with `repeats` of its
+## whole stores when all give the same value: `NONE` for any other local, a
+## parameter or a local whose storage a `Ref` takes.
+pub fn definitions(b: &Body, repeats: bool) -> List[u32]:
+    stores := local_stores(b)
+    let mut sets: List[u32] = List::with_capacity(b.local_ty.len())
+    for l in 0..b.local_ty.len():
+        v := if b.local_flags[l] & L_PARAM != 0:
+            NONE
+        else if repeats:
+            agreed(&stores, l)
+        else:
+            stores.unique(l).unwrap_or(NONE)
+        sets.push(v)
+    for i in 0..b.len():
+        if b.tags[i] == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) => sets[usize(l)] = NONE
+                .None => pass
+    sets
+
+fn agreed(stores: &LocalStores, l: usize) -> u32:
+    all := stores.of(l)
+    if all.is_empty():
+        return NONE
+    v := all[0]._1
+    for (_, w) in &all:
+        if w != v:
+            return NONE
+    v
+
+# A source's indexes, each made when a resolution first needs it.
+struct Indexes:
+    sets: List[u32]? = .None
+    scopes: List[u32]? = .None
+    readonly: List[u32]? = .None
+
+pub struct Source:
+    pub body: *Body
+    pub hash: Hash128
+    indexes: *mut Indexes
+    # Whether a scope with one producing exit forwards its value. Only a
+    # copy made for analysis after inlining has such scopes.
+    scoped: bool
+    # Scalar fields at the move that freezes their last local definition.
+    moved: Map[(u32, u32), u32]
+    frozen: Frozen?
+    ## The value of the record the body's result refers to, or `NONE`.
+    pub record: u32
+    ## Whether building the record runs no code a caller could see: the root
+    ## calls nothing (a closure it builds runs only when called).
+    pub inert: bool
+    ## Whether the body is a module's init, the source of constant bindings.
+    pub binding: bool
+
+fn plain(body: *Body, hash: Hash128, binding: bool, inert: bool) -> Source:
+    Source {
+        body,
+        hash,
+        indexes: box(Indexes {}),
+        scoped: false,
+        moved: Map::new(),
+        frozen: .None,
+        record: NONE,
+        inert,
+        binding,
+    }
+
+## The init body that stores constant bindings.
+pub fn init_source(body: *Body, hash: Hash128) -> Source:
+    plain(body, hash, true, false)
+
+## A built-once item's body.
+pub fn item_source[E < Environment](
+    env: &E,
+    body: *Body,
+    hash: Hash128,
+    inert: bool,
+    work: &mut usize,
+) -> Source:
+    let mut s = plain(body, hash, false, inert)
+    s.record = record_of(env, &s, work)
+    s
+
+## Indexes a body again after inlining has renumbered its rows. A successful
+## value proof alone never authorizes dropping the initializer.
+pub fn evaluated[E < Environment](
+    env: &E,
+    built: Body,
+    hash: Hash128,
+    binding: bool,
+    work: &mut usize,
+) -> Source:
+    let mut b = built
+    let mut moved: Map[(u32, u32), u32] = Map::new()
+    let mut frozen = Frozen {}
+    if !binding:
+        match evaluate(&b, env, work):
+            .Some(made) =>
+                for (row, k, ty, bits) in &made.fields:
+                    _ := moved.insert((row, k), CONST_BIT | word(b.consts.len()))
+                    b.consts.push((ty, bits))
+                frozen = made.frozen
+            .None => pass
+    let mut s = plain(box(b), hash, binding, false)
+    s.scoped = true
+    s.moved = moved
+    s.frozen = .Some(frozen)
+    if !binding:
+        s.record = record_of(env, &s, work)
+    s
+
+# The value of the scopes with one producing exit. An exit precedes its
+# scope, so nested wrappers collapse once, whatever the number of readers.
+fn collapsed_scopes(b: &Body, work: &mut usize) -> List[u32]:
+    let mut from = scope_forwarders(b)
+    *work += 3 * b.len()
+    for row in 0..from.len():
+        v := from[row]
+        if !is_const(v) && usize(v) < row && from[usize(v)] != NONE:
+            from[row] = from[usize(v)]
+    from
+
+impl Source:
+    ## The value `value` stands for: through locals stored once and
+    ## same-value coercions, at most `MAX_LINKS` links.
+    pub fn resolve(&self, value: u32, work: &mut usize) -> u32?:
+        let v = value
+        b := &*self.body
+        let mut index = self.indexes
+        for _ in 0..MAX_LINKS:
+            *work += 1
+            if is_const(v):
+                return .Some(v)
+            i := usize(v)
+            match local_read(b, i):
+                .Some(l) =>
+                    if index.sets.is_none():
+                        index.sets = .Some(definitions(b, false))
+                    v = index.sets.as_ref()?.get(usize(l))?
+                .None =>
+                    if b.tags[i] == SCOPE:
+                        if !self.scoped:
+                            return .None
+                        if index.scopes.is_none():
+                            index.scopes = .Some(collapsed_scopes(b, work))
+                        v = index.scopes.as_ref()?.get(i)?
+                    else if b.same_value_coercion(i):
+                        v = b.a[i]
+                    else:
+                        return .Some(v)
+            if v == NONE:
+                return .None
+        .None
+
+    ## Field `k` of the struct literal `value` stands for.
+    pub fn field(&self, value: u32, k: u32, work: &mut usize) -> u32?:
+        match self.moved.get(&(value, k)):
+            .Some(w) => return .Some(*w)
+            .None => pass
+        let from = value
+        match &self.frozen:
+            .Some(frozen) =>
+                match frozen.bases.get(&value):
+                    .Some(base) =>
+                        if frozen.changed.contains(&(value, k)):
+                            return .None
+                        from = *base
+                    .None => pass
+            .None => pass
+        made := self.resolve(from, work)?
+        if is_const(made) || self.body.tags[usize(made)] != NEW_STRUCT:
+            return .None
+        members := self.body.b[usize(made)]
+        if usize(k) < self.body.record_len(members):
+            .Some(self.body.extra[usize(members) + 1 + usize(k)])
+        else:
+            .None
+
+    ## Cell `n` of the array the record `value` stands for points to.
+    pub fn cell(&self, value: u32, n: u64, work: &mut usize) -> u32?:
+        base := self.resolve(value, work)?
+        cells := self.frozen.as_ref()?.cells.get(&base)?
+        if n < u64(cells.len()): .Some(cells[usize(n)]) else: .None
+
+    ## The value stored in the local the read-only `Ref` `value` lends: a
+    ## local stored once, whole, that nothing lends to be written.
+    pub fn referent[E < Environment](&self, env: &E, value: u32) -> u32?:
+        if is_const(value):
+            return .None
+        b := &*self.body
+        i := usize(value)
+        if b.tags[i] != REF || !env.read_only(b.ty[i]):
+            return .None
+        place := b.decode_place(b.a[i])?
+        let .Local(l) = place.root else:
+            return .None
+        if !place.proj.is_empty():
+            return .None
+        let mut index = self.indexes
+        if index.readonly.is_none():
+            index.readonly = .Some(readonly(env, b))
+        v := index.readonly.as_ref()?.get(usize(l))?
+        if v == NONE: .None else: .Some(v)
+
+# Each local's one definition when nothing can write it later.
+fn readonly[E < Environment](env: &E, b: &Body) -> List[u32]:
+    stores := local_stores(b)
+    let mut defs: List[u32] = List::with_capacity(b.local_ty.len())
+    for l in 0..b.local_flags.len():
+        param := b.local_flags[l] & L_PARAM != 0
+        defs.push(if param: NONE else: stores.unique(l).unwrap_or(NONE))
+    for l in &b.cap_local:
+        defs[usize(*l)] = NONE
+    for j in 0..b.len():
+        if b.tags[j] == REF && !env.read_only(b.ty[j]):
+            match local_in_place(b, b.a[j]):
+                .Some(l) => defs[usize(l)] = NONE
+                .None => pass
+    defs
+
+# The record a built-once body returns a reference to, or `NONE`: its root's
+# value is a `*T` to a local it stores once, whole, and only ever lends
+# read-only, so the record never changes.
+fn record_of[E < Environment](env: &E, s: &Source, work: &mut usize) -> u32:
+    root := usize(s.body.sub_root.get(0).unwrap_or(NONE))
+    if s.body.tags.get(root) != .Some(BLOCK):
+        return NONE
+    match s.resolve(s.body.b[root], work):
+        .Some(tail) => s.referent(env, tail).unwrap_or(NONE)
+        .None => NONE
