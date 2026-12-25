@@ -1,6 +1,7 @@
 ## The local rules of a function body, in their order, until they settle: at
-## most two sweeps of the ten rule groups, independent of body width and
-## nesting depth. Zero and liveness cleanup run in each sweep, exposing their
+## most three sweeps of the ten rule groups, independent of body width and
+## nesting depth. The third is for what the literals of the second leave: a
+## set and a read that nothing needs, at most allocations. Zero and liveness cleanup run in each sweep, exposing their
 ## results to the next one without waiting for a global fixpoint. The rewrites
 ## are optional: any remaining pattern is valid input code. A group that has
 ## already seen the current body is skipped.
@@ -46,7 +47,7 @@ pub fn run(f: &mut Func, env: &Env) -> void:
 ## tests of a slot's header.
 pub fn sweeps(f: &mut Func, env: &Env, between: impl Fn(&mut Func) -> bool) -> void:
     let mut settled = Settled { clean: List::filled(10, NONE) }
-    for sweep in 0..2:
+    for sweep in 0..3:
         before := settled.edits
         # Zero's blocks serve Live when Zero leaves the body as it is.
         let mut blocks: Solver? = .None
