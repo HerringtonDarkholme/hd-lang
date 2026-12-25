@@ -481,6 +481,8 @@ fn optimized(name: &str, main: &str, jobs: &str) -> (Vec<u8>, String) {
     let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
     let dir = empty_package(name);
     std::fs::write(dir.join("src/main.hd"), main).unwrap();
+    let manifest = "[package]\nname = \"empty\"\n\n[[executable]]\nname = \"out\"\nmodule = \"main\"\n\n[capabilities]\nConsole = true\n";
+    std::fs::write(dir.join("hd.toml"), manifest).unwrap();
     let cache = dir.join("cache");
     crate::own_objects(&cache);
     let work = dir.join("work.json");
@@ -489,12 +491,15 @@ fn optimized(name: &str, main: &str, jobs: &str) -> (Vec<u8>, String) {
         .env("HD_SELFHOST_PATH", &package)
         .env("HD_WORK", &work)
         .env("HD_JOBS", jobs)
-        .args(["build", "--release", "-o", "out.wasm"])
+        .args(["build", "--release", "--format", "wasm"])
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let report = std::fs::read_to_string(&work).unwrap();
-    (std::fs::read(dir.join("out.wasm")).unwrap(), report)
+    (
+        std::fs::read(dir.join("build/release/out.wasm")).unwrap(),
+        report,
+    )
 }
 
 /// The optimizer's stage gives a body that no other job shaped: one
@@ -511,7 +516,7 @@ fn the_optimizers_stage_makes_the_same_module_on_any_number_of_threads() {
         )
         .unwrap();
     }
-    main.push_str("fn main():\n    items := [1, 2, 3]\n");
+    main.push_str("pub fn main() -> void $ Console:\n    items := [1, 2, 3]\n");
     for k in 0..40 {
         writeln!(main, "    println(f{k}(&items))").unwrap();
     }
@@ -537,7 +542,11 @@ fn a_deep_chain_of_calls_takes_one_optimizer_job_at_a_time() {
             )
             .unwrap();
         }
-        writeln!(main, "fn main():\n    println(f{depth}(1))").unwrap();
+        writeln!(
+            main,
+            "pub fn main() -> void $ Console:\n    println(f{depth}(1))"
+        )
+        .unwrap();
         let (_, report) = optimized(&format!("opt-chain-{depth}"), &main, "1");
         counter(&report, "stage_calls")
     };

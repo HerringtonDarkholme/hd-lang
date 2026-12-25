@@ -14,6 +14,14 @@
 //! `hd_driver::result_key`), the key `hd build --release` keeps its
 //! `.cwasm` under. A warm run reads the sources' stamps and maps the
 //! image; it compiles nothing.
+//!
+//! A build that leaves the Rust implementation of a stage out
+//! (`Ported::alone`) always runs the ported one, and can build no program
+//! before that one runs, the program of a stage it has in Rust included:
+//! each program's module comes from another `hd`, at [`built_module`], and
+//! only the native image is made here and cached. A path, not bytes in the binary, so an
+//! edit of the stage needs no Rust build, and Wasm, not a native image, so
+//! the `hd` that built it need not have this one's Wasmtime.
 
 use std::path::{Path, PathBuf};
 
@@ -22,14 +30,18 @@ use hd_driver::selfhost::Ported;
 use crate::disk;
 use crate::report::Reporter;
 
-/// Selects the stages `HD_SELFHOST` names, building any whose image is
-/// missing. Nothing when it is unset or empty.
+/// Whether this build leaves out a stage's Rust implementation.
+pub(crate) fn alone() -> bool {
+    Ported::ALL.into_iter().any(Ported::alone)
+}
+
+/// Selects the stages `HD_SELFHOST` names, and those this build has no
+/// Rust implementation of, building any whose image is missing. Nothing
+/// when there are none.
 pub(crate) fn install() -> Result<(), String> {
-    let Some(value) = std::env::var_os("HD_SELFHOST") else {
-        return Ok(());
-    };
+    let value = std::env::var_os("HD_SELFHOST").unwrap_or_default();
     let value = value.to_string_lossy();
-    let mut stages = Vec::new();
+    let mut stages: Vec<Ported> = Ported::ALL.into_iter().filter(|s| s.alone()).collect();
     for name in value.split(',').map(str::trim).filter(|n| !n.is_empty()) {
         let Some(stage) = Ported::from_name(name) else {
             let known: Vec<&str> = Ported::ALL.iter().map(|p| p.name()).collect();
@@ -54,7 +66,11 @@ pub(crate) fn install() -> Result<(), String> {
         let key = if let Some((_, key, _)) = known {
             *key
         } else {
-            let (key, path) = image(program)?;
+            let (key, path) = if alone() {
+                given_image(program)?
+            } else {
+                image(program)?
+            };
             images.push((program, key, path));
             key
         };
@@ -113,6 +129,79 @@ fn package_dir() -> PathBuf {
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost"))
 }
 
+/// Where another `hd` puts the module of `program`, by the command
+/// [`given_image`]'s errors name.
+fn built_module(dir: &Path, program: Program) -> PathBuf {
+    dir.join(format!("build/release/files/{}_stage.wasm", program.name()))
+}
+
+/// The key and path of the native image of the module another `hd` built
+/// of `program`. A module older than a source of the package is refused.
+///
+/// cost: one stat of each file and folder of the package's `src`, and one
+/// read and hash of the module; the native compile runs once per module.
+fn given_image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> {
+    let dir = package_dir();
+    let dir = hd_base::path::canonicalize(&dir).unwrap_or(dir);
+    let name = program.name();
+    let module = built_module(&dir, program);
+    let refuse = |why: String| {
+        format!(
+            "this hd is built without some Rust stages, so it cannot build its `{name}` stage, and {}: {why}; in {}, run another hd: `hd build --release --engine wasmtime --format wasm src/bin/{name}_stage.hd`",
+            module.display(),
+            dir.display()
+        )
+    };
+    let modified = |path: &Path| {
+        std::fs::metadata(path)
+            .and_then(|m| m.modified())
+            .map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let built = std::fs::metadata(&module)
+        .and_then(|m| m.modified())
+        .map_err(|e| refuse(e.to_string()))?;
+    let mut paths = vec![dir.join("hd.toml"), dir.join("src")];
+    while let Some(path) = paths.pop() {
+        if modified(&path)? > built {
+            return Err(refuse(format!("it is older than {}", path.display())));
+        }
+        if path.is_dir() {
+            // cost: one listing of each folder of `src`, about 100 entries, in a
+            // build without the Rust stages only.
+            let entries =
+                std::fs::read_dir(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            for entry in entries {
+                paths.push(entry.map_err(|e| e.to_string())?.path());
+            }
+        }
+    }
+    let wasm = std::fs::read(&module).map_err(|e| refuse(e.to_string()))?;
+    let mut key = hd_base::StableHasher::new("selfhost-given-stage-v1");
+    key.hash(crate::engine::native_key(false)?);
+    key.hash(hd_base::hash128(&wasm));
+    let key = key.finish();
+    let path = image_path(program, key);
+    if !hd_run::artifact::Native::open(&path).is_ok_and(|image| image.key == key) {
+        publish_image(&wasm, key, &path)?;
+    }
+    Ok((key, path))
+}
+
+fn image_path(program: Program, key: hd_base::Hash128) -> PathBuf {
+    crate::cache_root()
+        .join("selfhost")
+        .join(format!("{}-{:032x}.cwasm", program.name(), key.0))
+}
+
+/// Compiles `wasm` to the native image `path`, of key `key`.
+fn publish_image(wasm: &[u8], key: hd_base::Hash128, path: &Path) -> Result<(), String> {
+    let image = crate::engine::precompile(wasm)
+        .and_then(|native| hd_run::artifact::encode(native, wasm, key))?;
+    let parent = path.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    crate::publish(path, &image)
+}
+
 /// The key and path of `program`'s release image, built now when the
 /// cache has none of that key.
 ///
@@ -138,24 +227,18 @@ fn image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> {
     else {
         return Err(format!("{} has no executable `{executable}`", what()));
     };
-    let mut program = disk::load_package(&dir, &entry).map_err(|e| format!("{}: {e}", what()))?;
-    program.only_program(&entry);
+    let mut sources = disk::load_package(&dir, &entry).map_err(|e| format!("{}: {e}", what()))?;
+    sources.only_program(&entry);
     let mut rep = Reporter::stderr(false);
     let key =
-        crate::stage_image_key(&program).ok_or_else(|| format!("{}: no build key", what()))?;
-    let path = crate::cache_root()
-        .join("selfhost")
-        .join(format!("{name}-{:032x}.cwasm", key.0));
+        crate::stage_image_key(&sources).ok_or_else(|| format!("{}: no build key", what()))?;
+    let path = image_path(program, key);
     drop(span);
     if hd_run::artifact::Native::open(&path).is_ok_and(|image| image.key == key) {
         return Ok((key, path));
     }
     let wasm =
-        crate::build_stage(&program, &mut rep).map_err(|_| format!("{} does not build", what()))?;
-    let image = crate::engine::precompile(&wasm)
-        .and_then(|native| hd_run::artifact::encode(native, &wasm, key))?;
-    let parent = path.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    crate::publish(&path, &image)?;
+        crate::build_stage(&sources, &mut rep).map_err(|_| format!("{} does not build", what()))?;
+    publish_image(&wasm, key, &path)?;
     Ok((key, path))
 }
