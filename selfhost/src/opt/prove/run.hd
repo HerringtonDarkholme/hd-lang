@@ -46,8 +46,11 @@ pub fn counted(b: &mut Body, cx: *dyn Cx, release: bool, work: *mut usize) -> Re
     let (divides, sums) = if release: signs.census(b) else: (false, false)
     checked := sums && cx.checked_arithmetic(b)
     loops := b.tags.contains(&LOOP)
+    reuses := release && load_reuse.may_apply(b)
+    if !divides && !checked && !loops && !reuses:
+        return .Ok(())
+    let mut p = facts(b, cx, work)
     if divides || checked || loops:
-        let mut p = facts(b, cx, work)
         p.count()
         if divides || checked:
             signs.run(&mut p, divides, checked)
@@ -58,19 +61,21 @@ pub fn counted(b: &mut Body, cx: *dyn Cx, release: bool, work: *mut usize) -> Re
                     proven.push(x)
         for x in &proven:
             p.b.a[usize(*x)] = p.b.a[usize(*x)] | UNCHECKED
-        swap(b, &mut p.b)
-    if !release:
-        return .Ok(())
-    if loops:
-        let mut p = facts(b, cx, work)
-        p.count()
-        done := loop_loads.run(&mut p)
-        swap(b, &mut p.b)
-        done?
-    let mut p = facts(b, cx, work)
-    done := load_reuse.run(&mut p)
+    # A primitive's flag is no part of the facts, which hold until a pass
+    # moves a load.
+    let mut done: Result[bool, string] = .Ok(false)
+    if release && loops:
+        done = loop_loads.run(&mut p)
+        if done == .Ok(true):
+            swap(b, &mut p.b)
+            p = facts(b, cx, work)
+    let mut end: Result[void, string] = match done:
+        .Ok(_) => .Ok(())
+        .Err(e) => .Err(e)
+    if reuses && end.is_ok():
+        end = load_reuse.run(&mut p)
     swap(b, &mut p.b)
-    done
+    end
 
 let LIST: u32 = 9000
 let REF_LIST: u32 = 9001

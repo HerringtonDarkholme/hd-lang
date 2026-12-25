@@ -3,6 +3,7 @@
 ##
 ## Cost: the instructions, operands and distinct place words, with one
 ## question per distinct type.
+use pkg.own.addresses.Shared
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, Query, analyze}
 use pkg.tir.body.{
@@ -364,7 +365,12 @@ pub fn frame_lending_roots(
 
 ## Each use, as an instruction and a local, of what may point into a frame
 ## local that a mutable reference can write.
-pub fn frame_reference_uses(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> List[(u32, u32)]:
+pub fn frame_reference_uses(
+    b: &Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    at: &mut Shared,
+) -> List[(u32, u32)]:
     framed := REF_MUT | REF_FRAME
     let any = false
     for i in 0..b.len():
@@ -386,7 +392,7 @@ pub fn frame_reference_uses(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> List[(
     if !some:
         return []
     let mut uses: List[FrameUse] = []
-    _ := analyze(b, topo, cx, .Frames, &mut uses, &mut [])
+    _ := analyze(b, topo, cx, .Frames, at, &mut uses, &mut [])
     let mut out: List[(u32, u32)] = []
     for u in &uses:
         tag := b.tags[usize(u.inst)]

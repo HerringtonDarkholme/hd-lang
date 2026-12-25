@@ -80,6 +80,7 @@
 ## uses of root locals, one more when a frame local's last read has no drop
 ## after it, and one per 64 addressed parts.
 use std.testing.{assert, assert_equal}
+use pkg.own.addresses.{Shared, unfound}
 use pkg.own.cx.{OwnCx, Tri}
 use pkg.own.frame.{FrameUse, Mark, Query, analyze, part_uses, roots}
 use pkg.own.reach.Reached
@@ -349,9 +350,10 @@ fn last_uses(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> Moves?:
             apart = true
             break
     known := uses.len()
+    let mut at = unfound()
     if apart:
-        frame_uses(b, topo, cx, &mut t, &mut uses)
-    root_uses(b, cx, &t, &mut uses)
+        frame_uses(b, topo, cx, &mut at, &mut t, &mut uses)
+    root_uses(b, cx, &mut at, &t, &mut uses)
     if apart || uses.len() > known:
         t.solve(b, &uses)
     .Some(t)
@@ -781,12 +783,13 @@ fn frame_uses(
     b: &Body,
     topo: &Topology,
     cx: *dyn OwnCx,
+    at: &mut Shared,
     t: &mut Moves,
     uses: &mut List[(u32, u32)],
 ) -> void:
     let mut found: List[FrameUse] = []
     let mut marks: List[Mark] = []
-    solved := analyze(b, topo, cx, .Frames, &mut found, &mut marks)
+    solved := analyze(b, topo, cx, .Frames, at, &mut found, &mut marks)
     for u in &found:
         l := usize(u.local)
         if u.framed && !u.drop_only && t.frame[l] && t.lnum[l] != NONE:
@@ -798,9 +801,15 @@ fn frame_uses(
 # The uses of each root local through what points into its object. A
 # binding local owns no count of what it holds: a use through it is one of
 # what its loan lives on.
-fn root_uses(b: &Body, cx: *dyn OwnCx, t: &Moves, uses: &mut List[(u32, u32)]) -> void:
+fn root_uses(
+    b: &Body,
+    cx: *dyn OwnCx,
+    at: &mut Shared,
+    t: &Moves,
+    uses: &mut List[(u32, u32)],
+) -> void:
     let mut found: List[FrameUse] = []
-    roots(b, cx, &mut found)
+    roots(b, cx, at, &mut found)
     for u in &found:
         if u.drop_only || b.tags[usize(u.inst)] == DROP:
             continue

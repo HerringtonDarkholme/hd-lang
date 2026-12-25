@@ -25,6 +25,7 @@
 ## constant time but for a path comparison. A control boundary and a write
 ## also read a row of those bits, 64 a word, as in rustc's dataflow.
 use std.collections.Set
+use pkg.own.addresses.unfound
 use pkg.own.capture_env.{CaptureDrop, CaptureDrops, capture_drops}
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, roots}
@@ -265,7 +266,7 @@ pub fn borrows(
         bit,
         needs,
         holds,
-        frame_uses: frame_reference_uses(b, topo, cx),
+        frame_uses: frame_reference_uses(b, topo, cx, &mut unfound()),
         root_uses,
         captures,
         silent: silent_drops(b, topo, cx, pool, &rooms),
@@ -380,7 +381,7 @@ fn binding_uses(
     if holds.items.is_empty():
         return []
     let mut found: List[FrameUse] = []
-    roots(b, cx, &mut found)
+    roots(b, cx, &mut unfound(), &mut found)
     let mut out: List[(u32, u32)] = []
     let mut scratch: List[Operand] = []
     let mut ops: List[Use] = []

@@ -115,6 +115,25 @@ fn between(rows: (&List[u32])?, lo: u32, hi: u32) -> u32:
             )
         .None => 0
 
+## Whether two loads of `b` may be one: each goes through a dereference of
+## a local.
+pub fn may_apply(b: &Body) -> bool:
+    let loads: usize = 0
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag != READ && tag != STORE && tag != REF || b.a[i] & BARE_LOCAL != 0:
+            continue
+        v := view(b, b.a[i])
+        if v.local().is_none():
+            continue
+        for k in v.from..v.to:
+            if b.extra[k] == PROJ_DEREF:
+                loads += 1
+                break
+        if loads == 2:
+            return true
+    false
+
 ## Reads each redundant load from the local its group's first load fills.
 ## An error is a malformed body, whose splice fails.
 pub fn run(p: &mut Facts) -> Result[void, string]:

@@ -543,7 +543,6 @@ pub struct Suites:
     seen: List[u32] = []
     roots: List[bool] = []
     stack: List[u32] = []
-    ops: List[Operand] = []
     ## How many instructions the walks have reached.
     pub steps: usize = 0
 
@@ -576,7 +575,7 @@ impl Suites:
                 jumps.push(x)
             if tag == BLOCK:
                 self.stack.extend(b.record(b.a[i]))
-            for_blocks(b, i, &mut self.ops, &mut self.stack)
+            for_blocks(b, i, &mut self.stack)
         let mut out: List[u32] = []
         for x in &jumps:
             i := usize(*x)

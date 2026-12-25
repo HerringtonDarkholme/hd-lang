@@ -24,7 +24,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.slots.{Loc, Operand, slots}
+use pkg.tir.slots.{HOLDS_A, HOLDS_B, HOLDS_NONE, HOLDS_ONE, HOLDS_RECORD, Loc, Operand, slots}
 use pkg.tir.tag.{BLOCK, DROP, FLAG_CLEAR, FLAG_SET, GUARD, LOAN_BEGIN, LOAN_CLOSE, OWN_LOANS, PRIM}
 use pkg.tir.topo.{Topology, topology}
 use pkg.types.intern.NONE
@@ -335,7 +335,16 @@ pub fn renumber(b: &mut Body, new_of: &List[u32]) -> Result[void, string]:
     let mut seen: List[bool] = List::filled(b.extra.len(), false)
     let mut ops: List[Operand] = []
     for i in 0..b.len():
-        slots(b, i, &mut ops)
+        # Most data words hold one operand, a place or none.
+        first := HOLDS_A[usize(b.tags[i])]
+        second := HOLDS_B[usize(b.tags[i])]
+        if first != HOLDS_RECORD && second != HOLDS_RECORD:
+            remap_word(b, i, 0, first, new_of, &mut seen)?
+            remap_word(b, i, 1, second, new_of, &mut seen)?
+        else:
+            slots(b, i, &mut ops)
+            for op in &ops:
+                remap(b, i, op.at, op.value, new_of, &mut seen)?
         # A drop flag statement's path names its root value without using
         # it; the renumbering maps that name all the same.
         flag := b.tags[i] == FLAG_SET || b.tags[i] == FLAG_CLEAR
@@ -346,8 +355,6 @@ pub fn renumber(b: &mut Body, new_of: &List[u32]) -> Result[void, string]:
                 match b.at(root + 1):
                     .Some(value) => remap(b, i, .Extra(root + 1), value, new_of, &mut seen)?
                     .None => pass
-        for op in &ops:
-            remap(b, i, op.at, op.value, new_of, &mut seen)?
     for k in 0..b.label_inst.len():
         b.label_inst[k] = moved(new_of, b.label_inst[k])
     for k in 0..b.sub_root.len():
@@ -394,6 +401,29 @@ fn pairs(new_of: &List[u32], rows: &List[(u32, u32)]) -> List[(u32, u32)]:
         if row._0 != NONE && row._1 != NONE:
             out.push(row)
     out
+
+# Maps what data word `k` of instruction `i` holds, by its `kind`.
+fn remap_word(
+    b: &mut Body,
+    i: usize,
+    k: u8,
+    kind: u8,
+    new_of: &List[u32],
+    seen: &mut List[bool],
+) -> Result[void, string]:
+    if kind == HOLDS_NONE:
+        return .Ok(())
+    w := if k == 0: b.a[i] else: b.b[i]
+    if w == NONE:
+        return .Ok(())
+    if kind == HOLDS_ONE:
+        return remap(b, i, .Data(k), w, new_of, seen)
+    if w & BARE_LOCAL != 0:
+        return .Ok(())
+    at := usize(w) + 1
+    if at + 1 < b.extra.len() && (b.extra[at] == ROOT_VALUE || b.extra[at] == ROOT_PTR):
+        return remap(b, i, .Extra(at + 1), b.extra[at + 1], new_of, seen)
+    .Ok(())
 
 # Maps operand `at` of instruction `i`, which holds `value`; a word of
 # `extra` once.

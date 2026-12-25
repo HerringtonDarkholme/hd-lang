@@ -59,25 +59,28 @@ fn build(b: &Body, topo: &Topology, operand_order: bool) -> Nest:
     for x in 0..n:
         from := kids.from(x)
         to := kids.to(x)
-        if to - from < 2:
+        if to - from < 2 || (b.tags[x] != BLOCK && !operand_order):
             continue
-        let mut mine = kids.items.slice(from, to)
+        let mut mine: List[u32] = []
         if b.tags[x] == BLOCK:
+            # Most blocks list their statements in index order already.
+            let mut k = from + 1
+            while k < to && topo.pos[usize(kids.items[k - 1])] < topo.pos[usize(kids.items[k])]:
+                k += 1
+            if k == to:
+                continue
+            mine = kids.items.slice(from, to)
             mine.sort_by_key(fn(k: &u32) -> u32: topo.pos[usize(*k)])
-        else if operand_order:
-            let mut ordered: List[u32] = []
+        else:
             slots(b, x, &mut ops)
             for op in &ops:
                 k := usize(op.value)
                 if is_block_slot(&op.slot) && parent.get(k) == .Some(word(x)) && !named[k]:
                     named[k] = true
-                    ordered.push(op.value)
-            for k in &mine:
-                if !named[usize(*k)]:
-                    ordered.push(*k)
-            mine = ordered
-        else:
-            continue
+                    mine.push(op.value)
+            for k in from..to:
+                if !named[usize(kids.items[k])]:
+                    mine.push(kids.items[k])
         for k in from..to:
             kids.items[k] = mine[k - from]
     let mut entry: List[u32] = List::filled(n, NONE)
