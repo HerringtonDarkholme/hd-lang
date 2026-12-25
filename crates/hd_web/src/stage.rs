@@ -13,8 +13,7 @@ pub type Run = fn(module: &'static [u8], input: &[u8]) -> Vec<u8>;
 
 struct Page {
     syntax: &'static [u8],
-    emit: &'static [u8],
-    link: &'static [u8],
+    code: &'static [u8],
     run: Run,
 }
 
@@ -23,19 +22,13 @@ struct Page {
 /// # Errors
 /// This build lacks one, or some are selected already.
 pub fn install(run: Run) -> Result<(), String> {
-    let (syntax, emit, link) = (hd_stages::PAGE_SYNTAX?, hd_stages::EMIT?, hd_stages::LINK?);
-    let page = Arc::new(Page {
-        syntax,
-        emit,
-        link,
-        run,
-    });
+    let (syntax, code) = (hd_stages::packed::PAGE_SYNTAX?, hd_stages::packed::CODE?);
+    let page = Arc::new(Page { syntax, code, run });
     selfhost::install(
         page,
         &[
             (Ported::Syntax, hd_base::hash128(syntax)),
-            (Ported::Emit, hd_base::hash128(emit)),
-            (Ported::Link, hd_base::hash128(link)),
+            (Ported::Code, hd_base::hash128(code)),
         ],
     )
 }
@@ -48,12 +41,8 @@ impl StageRunner for Page {
             .map_err(|e| e.0)
     }
 
-    fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
-        answered("emit", &(self.run)(self.emit, request))
-    }
-
-    fn link(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
-        answered("link", &(self.run)(self.link, request))
+    fn code(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        answered("code", &(self.run)(self.code, request))
     }
 
     fn front(&self) -> Result<Box<dyn Front>, String> {
@@ -154,7 +143,7 @@ mod tests {
         assert!(why(&head([1, 3, 0])).contains("width 3"));
         assert!(columns(b"", &[0]).is_ok());
         let answer = [head([1, 1, 2]), vec![7, 8]].concat();
-        assert_eq!(answered("emit", &answer), Ok(vec![7, 8]));
-        assert!(answered("link", &[0]).is_err());
+        assert_eq!(answered("code", &answer), Ok(vec![7, 8]));
+        assert!(answered("code", &[0]).is_err());
     }
 }

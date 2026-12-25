@@ -162,12 +162,8 @@ impl StageRunner for NodeStages {
         }
     }
 
-    fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
-        self.answer(Program::Emit, request)
-    }
-
-    fn link(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
-        self.answer(Program::Link, request)
+    fn code(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        self.answer(Program::Code, request)
     }
 
     fn front(&self) -> Result<Box<dyn Front>, String> {

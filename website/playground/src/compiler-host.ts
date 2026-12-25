@@ -1,3 +1,4 @@
+import { decompress } from "fzstd";
 import { runStage } from "../../../host/stage.ts";
 
 /** What a stage gave: a status byte, 0, and each column as its tag, its
@@ -41,8 +42,9 @@ export function stageAnswer(
 // call fills that buffer.
 //
 // The stages, which are written in hd: Rust lends a stage's module, which its
-// own data holds, and the stage's input. The first call with a module
-// compiles it. The answer waits here until Rust takes it into a buffer of its
+// own data holds packed (`scripts/pack-stage.ts`), and the stage's input. The
+// first call with a module unpacks and compiles it, about 0.1 s for the
+// largest. The answer waits here until Rust takes it into a buffer of its
 // length.
 export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembly.Imports {
   const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -66,7 +68,7 @@ export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembl
           new Uint8Array(getMemory().buffer, at >>> 0, bytes >>> 0).slice();
         let compiled = stages.get(module);
         if (compiled === undefined) {
-          compiled = new WebAssembly.Module(lent(module, moduleLength));
+          compiled = new WebAssembly.Module(decompress(lent(module, moduleLength)));
           stages.set(module, compiled);
         }
         answer = stageAnswer(compiled, lent(input, length));

@@ -5,8 +5,8 @@
 //! executable `syntax-stage` of the one `selfhost` package. `resolve` runs
 //! `front-stage`, which holds the parser too, so `syntax,resolve` runs
 //! that one program; it does `check` too. `check` alone runs `check-stage`,
-//! `opt` runs `opt-stage`, and `emit` and `link` run `emit-stage` and
-//! `link-stage` in place of the embedded ones. The package's other
+//! `opt` runs `opt-stage`, and `code` runs `code-stage` in place of the
+//! embedded one. The package's other
 //! executables print the views the equivalence harness compares or replay
 //! recorded inputs. The package ships beside `hd` as std does:
 //! `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped executable, else
@@ -19,7 +19,7 @@
 //! a Node process (`hd_stages::node`), and its image is the Wasm.
 //!
 //! A build always runs the ported stages it has no Rust implementation of
-//! (`Ported::alone`). The modules of the syntax, the emit and the link stage are
+//! (`Ported::alone`). The modules of the syntax and the code stage are
 //! in the binary (`hd_stages`, built by the last release), and only their native
 //! images are made here and cached: Wasm, not a native image, so the `hd`
 //! that built them need not have this one's Wasmtime. They run first, and
@@ -122,8 +122,7 @@ fn program_of(stage: Ported, selected: &[Ported]) -> Program {
         Ported::Syntax | Ported::Check if selected.contains(&Ported::Resolve) => Program::Front,
         Ported::Check => Program::Check,
         Ported::Syntax => Program::Syntax,
-        Ported::Emit => Program::Emit,
-        Ported::Link => Program::Link,
+        Ported::Code => Program::Code,
     }
 }
 

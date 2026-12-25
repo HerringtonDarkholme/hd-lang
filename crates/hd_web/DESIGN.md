@@ -258,18 +258,27 @@ The six hand-written exports carry `#[unsafe(no_mangle)]` in one
 
 ## Web Stages
 
-The parser and the emitter are hd programs (`selfhost/`), whose modules
-`hd_stages` embeds in this one's data, so the page downloads and versions
-one file. A Wasm
-module cannot run another, so the page does, through two imports:
+The parser is one hd program (`selfhost/`), and the emitter and the linker
+another. This module's data holds both, so the page downloads and versions
+one file. A Wasm module cannot run another, so the page does, through two
+imports:
 
 - `hd_web.stage(module, module_len, input, len)` runs a fresh instance of
   the stage on its input, a text or a link's request, and returns the length
-  of its answer. A module's first call compiles it, in the worker, and keeps
-  it.
+  of its answer. A module's first call unpacks and compiles it, in the
+  worker, and keeps it.
 - `hd_web.take_answer(output)` writes the answer into a buffer of that
   length: each column as its tag, element width, length and bytes, or why
   the stage failed, which is an internal error of the compiler.
+
+The modules are held packed: `scripts/pack-stage.ts` drops the sections that
+say where their code came from, which no page reads, and stores each as a
+Zstandard frame whose window is the whole module. gzip, which servers send
+the page with, looks back only 32 KB, while a module repeats itself over its
+whole length: the code stage is 5.1 MB, 1.8 MB after gzip and 0.92 MB packed.
+A browser has no synchronous decoder of any wide-window format, and the
+compiler asks for a stage in the middle of a call, so the page brings one of
+4 KB, `fzstd`. It unpacks the code stage in about 0.1 s, once.
 
 `host/stage.ts` is the stage's own host, the one an `hd` without Wasmtime
 runs in Node. `src/stage.rs` reads the answer.

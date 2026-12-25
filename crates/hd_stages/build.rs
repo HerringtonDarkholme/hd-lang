@@ -34,7 +34,8 @@ fn main() {
     watch(&listed);
     let list =
         std::fs::read_to_string(&listed).unwrap_or_else(|e| panic!("{}: {e}", listed.display()));
-    let (mut code, mut all) = (String::new(), String::new());
+    let page = std::env::var_os("CARGO_FEATURE_PAGE").is_some();
+    let (mut code, mut all, mut packed) = (String::new(), String::new(), String::new());
     for line in list.lines().filter(|l| !l.starts_with('#')) {
         let Some((name, inputs)) = line.split_once(':') else {
             continue;
@@ -45,12 +46,21 @@ fn main() {
             built(&root, name, inputs)
         };
         let item = name.to_uppercase();
+        let mut packs = page && PAGE.contains(&name);
         let value = match module {
             Ok(path) => {
                 // A copy, so a later build of the stage cannot change what
                 // this crate's unchanged source embeds.
                 let kept = out.join(format!("{name}.wasm"));
                 std::fs::copy(&path, &kept).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                if std::mem::take(&mut packs) {
+                    let bytes = pack(&root, &kept);
+                    let _ = writeln!(
+                        packed,
+                        "pub const {item}: crate::Stage = Ok(include_bytes!({:?}));",
+                        bytes.display().to_string()
+                    );
+                }
                 format!("Ok(include_bytes!({:?}))", kept.display().to_string())
             }
             Err(why) => {
@@ -66,13 +76,46 @@ fn main() {
             code,
             "/// The `{name}` stage (`selfhost/src/bin/{name}_stage.hd`).\npub const {item}: Stage = {value};"
         );
+        if packs {
+            let _ = writeln!(packed, "pub const {item}: crate::Stage = super::{item};");
+        }
         let _ = write!(all, "({name:?}, {item}), ");
     }
     let _ = writeln!(
         code,
         "/// Every stage by its name.\npub const ALL: &[(&str, Stage)] = &[{all}];"
     );
+    if page {
+        let _ = writeln!(
+            code,
+            "/// The page's stages as `scripts/pack-stage.ts` stores them.\npub mod packed {{\n{packed}}}"
+        );
+    }
     std::fs::write(out.join("stages.rs"), code).expect("write stages.rs");
+}
+
+/// The stages that the page's compiler holds.
+const PAGE: [&str; 2] = ["page_syntax", "code"];
+
+/// Writes the packed form of `module` beside it, with Node.
+///
+/// cost: about 3 s for the 6 MB of the code stage, once per module.
+fn pack(root: &Path, module: &Path) -> PathBuf {
+    let script = root.join("scripts/pack-stage.ts");
+    watch(&script);
+    let packed = module.with_extension("wasm.zst");
+    let output = Command::new("node")
+        .arg("--no-warnings")
+        .args([&script, module, &packed])
+        .output()
+        .unwrap_or_else(|e| panic!("packing a stage for the page runs `node` on PATH: {e}"));
+    assert!(
+        output.status.success(),
+        "{} failed: {}",
+        script.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    packed
 }
 
 fn watch(path: &Path) {

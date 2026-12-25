@@ -2970,8 +2970,11 @@ Without a mask, a node of two pointers costs one glue call, the count calls and 
 
 The emitter is written in hd (`selfhost/src/emit`, #3384). There is no
 other: every unit of every link, a program's, a REPL session's, a test
-build's, a mapped build's or a checked one's, is made by the `emit` stage,
-whose module `hd_stages` embeds in `hd` and in the web compiler.
+build's, a mapped build's or a checked one's, is made by the `code` stage,
+whose module `hd_stages` embeds in `hd` and in the web compiler. That
+program holds the linker too: the two share the stored form of a unit, the
+optimizer and the standard library, so one module is a sixth smaller than
+two. A request's last byte says what it asks.
 `emission.rs` first takes each unit the store holds, with the checks of
 §23.41, then asks the stage once for the others, in one request with one
 answer, each through the stage frame of `crates/hd_syntax/DESIGN.md` §4.7.

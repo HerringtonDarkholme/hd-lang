@@ -4,8 +4,8 @@
 //!
 //! cost: one start of Node in a test process that parses or links, and one
 //! compile of each stage in it; per text one instance of the syntax stage,
-//! about 0.5 ms, whose memory goes with it, and per link one of the emitter
-//! and one of the linker.
+//! about 0.5 ms, whose memory goes with it, and per link two of the code
+//! stage.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -21,8 +21,7 @@ use crate::{Program, Stage, StageRunner as _};
 pub struct Embedded {
     pub runner: Arc<NodeStages>,
     pub syntax: Hash128,
-    pub emit: Hash128,
-    pub link: Hash128,
+    pub code: Hash128,
 }
 
 /// # Panics
@@ -48,19 +47,16 @@ fn start() -> Result<Embedded, String> {
         Ok((key, module))
     };
     let (syntax, parser) = file(Program::Syntax, crate::SYNTAX)?;
-    let (emit, emitter) = file(Program::Emit, crate::EMIT)?;
-    let (link, linker) = file(Program::Link, crate::LINK)?;
+    let (code, coder) = file(Program::Code, crate::CODE)?;
     let modules = [
         (Program::Syntax, parser.as_path()),
-        (Program::Emit, emitter.as_path()),
-        (Program::Link, linker.as_path()),
+        (Program::Code, coder.as_path()),
     ];
     let runner = Arc::new(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()));
     Ok(Embedded {
         runner,
         syntax,
-        emit,
-        link,
+        code,
     })
 }
 

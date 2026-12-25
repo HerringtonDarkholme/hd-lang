@@ -29,10 +29,8 @@ pub enum Program {
     Check,
     /// The optimizer's stage, an instance per thread that cleans bodies.
     Opt,
-    /// The emit stage, an instance per link.
-    Emit,
-    /// The linker, an instance per link.
-    Link,
+    /// The emitter and the linker, an instance per request of a link.
+    Code,
     /// The formatter, an instance per command. No
     /// stage of a build, so `HD_SELFHOST` does not name it.
     Format,
@@ -50,8 +48,7 @@ impl Program {
             Program::Front => "front",
             Program::Check => "check",
             Program::Opt => "opt",
-            Program::Emit => "emit",
-            Program::Link => "link",
+            Program::Code => "code",
             Program::Format => "fmt",
             Program::Diag => "diag",
         }
@@ -63,8 +60,7 @@ impl Program {
     pub fn embedded(self) -> Option<Stage> {
         match self {
             Program::Syntax => Some(SYNTAX),
-            Program::Emit => Some(EMIT),
-            Program::Link => Some(LINK),
+            Program::Code => Some(CODE),
             Program::Format => Some(FMT),
             Program::Diag => Some(DIAG),
             Program::Front | Program::Check | Program::Opt => None,

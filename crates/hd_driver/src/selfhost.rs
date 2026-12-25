@@ -65,23 +65,20 @@ pub enum Ported {
     /// `hd_opt::cleanup`: an instance's body, or an inlined copy, in; the
     /// body its passes make out.
     Opt,
-    /// `hd_wasm`'s emission, which has no Rust implementation: a link's
-    /// request in (`hd_wasm::ported`), its stored units out.
-    Emit,
-    /// `hd_wasm`'s link, which has no Rust implementation: every unit and
-    /// what the link knows of the program in (`hd_wasm::module::request`),
-    /// the module out.
-    Link,
+    /// `hd_wasm`'s emission and link, which have no Rust implementation:
+    /// a link's instances in (`hd_wasm::ported`), their stored units out;
+    /// then every unit and what the link knows of the program in
+    /// (`hd_wasm::module::request`), the module out.
+    Code,
 }
 
 impl Ported {
-    pub const ALL: [Ported; 6] = [
+    pub const ALL: [Ported; 5] = [
         Ported::Syntax,
         Ported::Resolve,
         Ported::Check,
         Ported::Opt,
-        Ported::Emit,
-        Ported::Link,
+        Ported::Code,
     ];
 
     /// Whether this build leaves the stage's Rust implementation out: the
@@ -93,7 +90,7 @@ impl Ported {
             Ported::Resolve => !cfg!(feature = "rust-resolve"),
             // The Rust checker takes the bodies the stage leaves out.
             Ported::Check | Ported::Opt => false,
-            Ported::Emit | Ported::Link => true,
+            Ported::Code => true,
         }
     }
 
@@ -105,8 +102,7 @@ impl Ported {
             Ported::Resolve => "resolve",
             Ported::Check => "check",
             Ported::Opt => "opt",
-            Ported::Emit => "emit",
-            Ported::Link => "link",
+            Ported::Code => "code",
         }
     }
 
@@ -189,8 +185,7 @@ fn installed() -> Option<&'static Installed> {
         let embedded = hd_stages::testing::embedded();
         let stages = [
             (Ported::Syntax, embedded.syntax),
-            (Ported::Emit, embedded.emit),
-            (Ported::Link, embedded.link),
+            (Ported::Code, embedded.code),
         ];
         let alone: Vec<_> = stages.into_iter().filter(|(s, _)| s.alone()).collect();
         installs(Arc::clone(&embedded.runner) as _, &alone)
@@ -440,8 +435,27 @@ pub(crate) fn resolve_bug(path: &str, why: &str) -> NotImplemented {
     )
 }
 
-/// What a link of this run asks for its units and its module
-/// ([`hd_wasm::ported`]): the emit stage and the link stage. It holds the
+/// What a request asks of the code stage, its last byte
+/// (`selfhost/src/bin/code_stage.hd`).
+#[derive(Clone, Copy)]
+enum Asked {
+    Units = 1,
+    Module = 2,
+}
+
+/// The code stage's answer to `request`, or why it has none.
+///
+/// cost: one copy of the request and one move of the answer.
+fn code(asked: Asked, mut request: Vec<u8>) -> Result<Vec<u8>, String> {
+    let installed = installed().ok_or(NOT_INSTALLED)?;
+    request.push(asked as u8);
+    let answer = installed.runner.code(&request.into())?;
+    hd_base::work::add(Counter::StageCalls, 1);
+    Ok(answer)
+}
+
+/// What a link of this run asks the code stage for its units and its module
+/// ([`hd_wasm::ported`]). It holds the
 /// run's tables, which write a request and read an answer.
 pub(crate) struct Emit<'a> {
     pub(crate) pool: &'a hd_types::InternPool,
@@ -459,40 +473,28 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         let bug = |why: String| {
             NotImplemented::bug(
                 Stage::Emit,
-                format!("the ported `emit` stage failed: {why}"),
+                format!("the ported `code` stage failed: {why}"),
             )
         };
-        let Some(installed) = installed() else {
-            return Err(bug(NOT_INSTALLED.to_owned()));
-        };
         let mut request = link.encode(self.pool, self.paths, self.syms)?;
-        let bytes: Arc<[u8]> = std::mem::take(&mut request.bytes).into();
+        let bytes = std::mem::take(&mut request.bytes);
         hd_layout::replay::requested(&bytes);
-        let answer = installed.runner.emit(&bytes).map_err(bug)?;
+        let answer = code(Asked::Units, bytes).map_err(bug)?;
         let mut units =
             hd_wasm::ported::read_units(&answer, link, self.pool, self.paths, self.syms)?;
         request.settle(&mut units);
-        hd_base::work::add(Counter::StageCalls, 1);
         hd_base::work::add(Counter::StageUnits, units.len() as u64);
         Ok(units)
     }
 
-    /// cost: one copy of the request and one move of the answer.
     fn link(&self, request: Vec<u8>) -> hd_base::StageResult<Vec<u8>> {
         let bug = |why: &str| {
             NotImplemented::bug(
                 Stage::Link,
-                format!("the ported `link` stage failed: {why}"),
+                format!("the ported `code` stage failed: {why}"),
             )
         };
-        let Some(installed) = installed() else {
-            return Err(bug(NOT_INSTALLED));
-        };
-        let mut answer = installed
-            .runner
-            .link(&request.into())
-            .map_err(|e| bug(&e))?;
-        hd_base::work::add(Counter::StageCalls, 1);
+        let mut answer = code(Asked::Module, request).map_err(|e| bug(&e))?;
         // The answer after a 1, or why there is none after a 0.
         match answer.first() {
             Some(1) => Ok(answer.split_off(1)),

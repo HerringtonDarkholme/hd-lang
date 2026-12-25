@@ -185,10 +185,10 @@ fn a_program_checks_through_the_ported_syntax_as_through_the_rust_one() {
     assert_eq!(counter(&report, "stage_copies"), copies, "{report}");
 }
 
-/// The emit stage makes a link's units in one call, in a dev and a release
+/// The code stage makes a link's units in one call, in a dev and a release
 /// build, and makes them alike when `HD_SELFHOST` builds it from its package.
 #[test]
-fn a_program_runs_on_the_units_the_emit_stage_makes() {
+fn a_program_runs_on_the_module_the_code_stage_makes() {
     let dir = empty_package("emit");
     std::fs::write(
         dir.join("src/main.hd"),
@@ -212,7 +212,7 @@ fn a_program_runs_on_the_units_the_emit_stage_makes() {
         let mut command = crate::hd_cmd(&dir, &cache);
         if built {
             command
-                .env("HD_SELFHOST", "emit")
+                .env("HD_SELFHOST", "code")
                 .env("HD_SELFHOST_PATH", &package);
         }
         let ported = command
@@ -231,13 +231,13 @@ fn a_program_runs_on_the_units_the_emit_stage_makes() {
     }
 }
 
-/// A rebuild asks the emit stage for the units an edit reaches, not for the
+/// A rebuild asks the code stage for the units an edit reaches, not for the
 /// program's: the store keeps the ones it made, with what they read. A
 /// rebuild with no change makes no stage call, and neither does one that
 /// adds a function no unit reaches. Each module is the one a clean build of
 /// the same source makes.
 #[test]
-fn a_rebuild_asks_the_emit_stage_for_what_an_edit_reaches() {
+fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
     let dir = empty_package("rebuild");
     std::fs::write(
         dir.join("hd.toml"),

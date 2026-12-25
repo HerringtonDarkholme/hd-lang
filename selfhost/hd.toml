@@ -25,17 +25,12 @@ module = "bin.syntax_stage"
 name = "page-syntax-stage"
 module = "bin.page_syntax_stage"
 
-# The emit stage, which makes the functions of every link (#3384), through
-# the same trait.
+# The emitter and the linker in one program, which makes the functions and
+# the module of every link (#3384), through the same trait, and the linker on
+# a recorded request.
 [[executable]]
-name = "emit-stage"
-module = "bin.emit_stage"
-
-# The link stage, which `hd` runs in place of its Rust linker when
-# `HD_SELFHOST=link` names it, and the same on a recorded request.
-[[executable]]
-name = "link-stage"
-module = "bin.link_stage"
+name = "code-stage"
+module = "bin.code_stage"
 
 [[executable]]
 name = "link"
