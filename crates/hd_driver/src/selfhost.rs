@@ -182,7 +182,8 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
 }
 
 /// The ported stages' part of the compiler's identity, when any runs.
-pub(crate) fn identity() -> Option<&'static str> {
+#[must_use]
+pub fn identity() -> Option<&'static str> {
     INSTALLED.get().map(|i| i.identity.as_str())
 }
 
@@ -276,10 +277,14 @@ impl Session {
             )
         })?;
         match ported {
-            Some(syntax) if syntax.has_tree() || !Ported::Syntax.alone() => Ok(syntax),
+            Some(syntax) if syntax.has_tree() || !Ported::Syntax.alone() => {
+                hd_base::stage_log::made();
+                Ok(syntax)
+            }
             Some(_) => rust("it gave tokens and no tree"),
             None => {
                 hd_base::work::add(Counter::StageDeclined, 1);
+                hd_base::stage_log::left("syntax", || path.to_owned(), DECLINED);
                 rust(DECLINED)
             }
         }
@@ -313,8 +318,17 @@ impl Session {
             Err(why) => return Err(resolve_bug(path, &why)),
         };
         let given = crate::unit_stage::given(columns);
-        hd_base::work::add(Counter::StageDeclined, u64::from(given.is_none()));
-        given.map_or_else(|| rust(DECLINED), |given| Ok(Some(given)))
+        given.map_or_else(
+            || {
+                hd_base::work::add(Counter::StageDeclined, 1);
+                hd_base::stage_log::left("resolve", || path.to_owned(), DECLINED);
+                rust(DECLINED)
+            },
+            |given| {
+                hd_base::stage_log::made();
+                Ok(Some(given))
+            },
+        )
     }
 }
 

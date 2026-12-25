@@ -22,7 +22,6 @@
 //! Every body the stage makes is verified before a Rust pass reads it.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
 use hd_base::wire::{Reader, Writer};
@@ -56,15 +55,6 @@ struct Instance {
 thread_local! {
     /// Whether this thread runs a job, whose answers may start no other.
     static RUNNING: Cell<bool> = const { Cell::new(false) };
-}
-
-/// The jobs declined in this process, by reason, while work is counted.
-static DECLINED: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
-
-/// The declined jobs so far, by reason.
-#[must_use]
-pub fn declined() -> BTreeMap<String, u64> {
-    (DECLINED.lock().unwrap_or_else(PoisonError::into_inner)).clone()
 }
 
 /// What the stage made of a body.
@@ -131,13 +121,14 @@ impl Env<'_> {
             match made {
                 Made::Body(made, hash) => {
                     *body = *made;
+                    hd_base::stage_log::made();
                     return Ok(hash);
                 }
                 Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
                 Made::Declined(why) => {
                     hd_base::work::add(Counter::StageDeclined, 1);
-                    let mut all = DECLINED.lock().unwrap_or_else(PoisonError::into_inner);
-                    *all.entry(why).or_default() += 1;
+                    let item = || self.run.names().path(body.item);
+                    hd_base::stage_log::left("opt", item, &why);
                 }
             }
         }
