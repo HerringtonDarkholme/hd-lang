@@ -165,7 +165,7 @@ use pkg.resolve.literal.{decimal_digits, decode_piece, radix_digits, split_suffi
 use pkg.resolve.names.Names
 use pkg.resolve.scc.components
 use pkg.resolve.scope.{ITEM, ModuleScope}
-use pkg.resolve.src.{Src, is_type}
+use pkg.resolve.src.{Span, Src, is_type}
 use pkg.resolve.state.{
     Gen,
     Lower,
@@ -175,6 +175,7 @@ use pkg.resolve.state.{
     Unit,
     top_bindings as constant_bindings,
 }
+use pkg.resolve.uses.tests_block
 use pkg.syntax.kind.{
     ADDITIVE_EXPR,
     ARGUMENT,
@@ -500,6 +501,10 @@ pub struct Module:
     pub local_traits: bool
     # The fields of each struct asked for, by name (`GlobalMemo::field_index`).
     pub fields: *mut Map[u32, Map[u32, u32]]
+    # The variants of each enum asked for, by name.
+    pub variants: *mut Map[u32, Map[u32, u32]]
+    # Where the file's `tests:` block is.
+    pub test_span: Span?
     # The module's own top-level bindings: each name's statement and, once
     # asked, its definition and type.
     pub tops: Map[string, usize]
@@ -627,6 +632,8 @@ pub fn check_module(
             builders: box({}),
             local_traits,
             fields: box({}),
+            variants: box({}),
+            test_span: tests_block(src),
             tops: top_bindings(src),
             globals,
             keys: box(RowKeys::new()),
@@ -967,6 +974,8 @@ pub struct Ck:
     pub unbound: Set[u32] = Set::new()
     ## Whether each `:=` local that is assigned could be a `let` one.
     pub letting: Map[u32, bool] = {}
+    ## The parameters by name of each function one of whose is assigned.
+    pub parameters: Map[usize, Map[string, usize]] = {}
     ## Why the finished body is declined: it holds a form that is checked but
     ## has no instructions yet.
     pub later: Declined? = .None
@@ -1326,6 +1335,19 @@ impl Ck:
             let mut names: Map[u32, u32] = {}
             for k in 0..fields.len():
                 names[fields[k].name] = word(k)
+            index[def] = names
+        index.get(&def)?.get(&name).copied()
+
+    # The index of the variant `name` of the enum `def`, whose variants are
+    # `variants`, found as [`field_index`] finds a field's.
+    pub fn variant_index(&self, def: u32, variants: &List[Variant], name: u32) -> u32?:
+        index := &mut *self.m.variants
+        if !index.contains_key(&def):
+            let mut names: Map[u32, u32] = {}
+            for k in 0..variants.len():
+                self.m.u.work += 1
+                # The first of two with one name, which is an error of its own.
+                _ := names.get_or_insert(variants[k].name, word(k))
             index[def] = names
         index.get(&def)?.get(&name).copied()
 
@@ -2606,8 +2628,7 @@ impl Ck:
             return false
         sym := self.sym(name)
         match &item.data:
-            .Enum(_, variants, _) =>
-                variants.iter().any(fn(v): v.name == sym)
+            .Enum(_, variants, _) => self.variant_index(def, variants, sym).is_some()
             _ => false
 
     # `Enum.name` with a payload's expressions, for a type `t` of new
@@ -3364,22 +3385,20 @@ impl Ck:
         if !plain(&item.generics):
             return .Err("row or constant parameter")
         sym := self.sym(name)
-        for k in 0..variants.len():
-            if variants[k].name != sym:
-                continue
-            fields := &variants[k].fields
-            if fields.len() > 1 && self.src.kind(n) != CALL_EXPR:
-                return .Ok(unsaturated(self, name, fields.len(), n))
-            if fields.len() != args.len():
-                return .Err("variant payload count")
-            types := self.names.pool.list_items(targs)
-            let mut refs: List[u32] = []
-            for i in 0..args.len():
-                w := self.names.pool.subst_owner(fields[i].ty, def, &types)
-                refs.push(self.stored(args[i], w)?)
-            payload := self.b.record(&refs)
-            return .Ok((self.b.emit(NEW_VARIANT, word(k), payload, t, self.syn(n)), t))
-        no_variant(self, t, name, n)
+        let .Some(k) = self.variant_index(def, variants, sym) else:
+            return no_variant(self, t, name, n)
+        fields := &variants[usize(k)].fields
+        if fields.len() > 1 && self.src.kind(n) != CALL_EXPR:
+            return .Ok(unsaturated(self, name, fields.len(), n))
+        if fields.len() != args.len():
+            return .Err("variant payload count")
+        types := self.names.pool.list_items(targs)
+        let mut refs: List[u32] = []
+        for i in 0..args.len():
+            w := self.names.pool.subst_owner(fields[i].ty, def, &types)
+            refs.push(self.stored(args[i], w)?)
+        payload := self.b.record(&refs)
+        .Ok((self.b.emit(NEW_VARIANT, k, payload, t, self.syn(n)), t))
 
     # The expression `e` where a value of type `want` is kept.
     pub fn stored(&mut self, e: usize, want: u32) -> Result[u32, Declined]:
@@ -4727,11 +4746,9 @@ impl Ck:
             return unknown_variant(self, p, name, t, seen)
         token := self.variant_name(p, def)?
         sym := self.sym(token)
-        let k: usize = 0
-        while k < variants.len() && variants[k].name != sym:
-            k += 1
-        if k == variants.len():
+        let .Some(found) = self.variant_index(def, variants, sym) else:
             return unknown_variant(self, p, name, t, seen)
+        k := usize(found)
         fields := &variants[k].fields
         subs := list.map(fn(l: usize) -> List[usize]: self.src.children(l)).unwrap_or([])
         types := self.names.pool.list_items(targs)
@@ -4739,12 +4756,16 @@ impl Ck:
         let mut filled: List[bool] = [for _ in fields => false]
         # The named parts whose field the variant lacks or has already.
         let mut strays: List[(u32, usize)] = []
+        # The fields by name, for the first part that names one.
+        let mut index: Map[u32, usize] = {}
         let named = false
         let extra = false
         for i in 0..subs.len():
             let slot = i
             let sub = subs[i]
             if self.src.kind(sub) == NAMED_PATTERN:
+                if !named:
+                    index = {for f in 0..fields.len() => fields[f].name: f}
                 named = true
                 inner := self.src.children(sub)
                 if inner.is_empty():
@@ -4752,13 +4773,11 @@ impl Ck:
                 token := self.first(sub)
                 own := self.sym(token)
                 sub = inner[0]
-                slot = 0
-                while slot < fields.len() && fields[slot].name != own:
-                    slot += 1
-                if slot == fields.len():
+                let .Some(at) = index.get(&own).copied() else:
                     unknown_payload(self, (name, token), fields, sub)
                     strays.push((token, sub))
                     continue
+                slot = at
                 if filled[slot]:
                     repeated_field(self, token, sub)
                     strays.push((token, sub))

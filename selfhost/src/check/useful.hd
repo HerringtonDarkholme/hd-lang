@@ -514,6 +514,25 @@ tests:
         assert_equal(Arms::spans(8, false, &["0..", "_"]), "unreached [1] left []")
         assert_equal(Arms::spans(8, true, &["-1", "..0", "-1", "_"]), "unreached [2] left []")
 
+    it("splits integers with work in step with the arms"):
+        steps := fn(n: usize) -> u64:
+            let mut m = Arms {}
+            for k in 0..n:
+                m.patterns.push(
+                    Pattern { at: 0, what: .Range("${3 * k}", "${3 * k + 2}", false, 0) },
+                )
+                m.rows.push((word(m.patterns.len() - 1), false))
+            m.rows.push((0, false))
+            values := { 0: Domain.Integer(32, false) }
+            let .Covered(work) = usefulness(&m.patterns, &m.rows, &values, MATCH_WORK) else:
+                panic("a match whose arms are all reached")
+            work
+        # One and the n + 1 rows, two to read the first row, the classes of n
+        # ranges and of what is left, each with the last row, and the n rows
+        # that name a range.
+        for n in [10usize, 100, 1000, 10000]:
+            assert_equal(steps(n), u64(4 * n + 6))
+
     it("works no more for a match with an error than for one without"):
         for n in [10usize, 100, 1000]:
             let (whole, work) = match_of(0, n, n)

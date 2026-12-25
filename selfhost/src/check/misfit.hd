@@ -292,7 +292,20 @@ pub fn typo_fix(ck: &mut Ck, token: u32, best: string?) -> void:
 
 tests:
     use std.testing.assert_equal
+    use pkg.check.alone.checked_after
     use pkg.check.report.{errors, errors_after}
+
+    it("reads the variants of an enum once for all the names of one"):
+        looked := fn(n: usize) -> usize:
+            variants := [for k in 0..n => "    V$k\n"].join("")
+            arms := [for k in 0..n => "        .V$k => E.V$k\n"].join("")
+            source := "enum E:\n$variants\nfn f(e: E) -> E:\n    match e:\n$arms"
+            let (bodies, work) = checked_after([], source)
+            assert(bodies[0].body.is_ok())
+            work
+        few := looked(20)
+        assert(few >= 20)
+        assert(looked(200) <= 10 * few)
 
     it("reports a variant without its dot and one that its enum lacks"):
         source := """enum Shape:

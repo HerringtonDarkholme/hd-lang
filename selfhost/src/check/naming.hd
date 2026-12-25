@@ -16,7 +16,6 @@ use pkg.check.report.report
 use pkg.resolve.known.{PRELUDE, TEST_PRELUDE}
 use pkg.resolve.scope.OWN
 use pkg.resolve.src.Span
-use pkg.resolve.uses.tests_block
 use pkg.syntax.kind.{
     BINDING_EXPR,
     BINDING_PATTERN,
@@ -52,7 +51,7 @@ pub fn in_test_code(ck: &mut Ck, n: usize) -> bool:
     if ck.m.u.r.world.test_only(ck.m.path):
         return true
     at := ck.src.span(n).lo
-    match tests_block(ck.src):
+    match &ck.m.test_span:
         .Some(b) => b.lo <= at && at < b.hi
         .None => false
 
@@ -177,15 +176,18 @@ pub fn report_short(ck: &mut Ck, name: string, lhs: usize) -> void:
 fn mut_fix(ck: &mut Ck, name: string, decl: usize) -> void:
     let mut at = decl
     if ck.src.kind(decl) != PARAMETER:
-        let .Some(list) = ck.src.child(decl, PARAMETER_LIST) else:
-            return
-        named := ck.src.children(list)
-            .find(fn(p: &usize) -> bool:
-                match ck.src.name(*p):
-                    .Some(t) => ck.src.text(t) == name
-                    .None => false
-            )
-        let .Some(p) = named else:
+        # The list is read once for all the assignments to its names.
+        if !ck.parameters.contains_key(&decl):
+            let .Some(list) = ck.src.child(decl, PARAMETER_LIST) else:
+                return
+            let mut named: Map[string, usize] = {}
+            for p in ck.src.children(list):
+                ck.m.u.work += 1
+                match ck.src.name(p):
+                    .Some(t) => _ := named.get_or_insert(ck.src.text(t), p)
+                    .None => pass
+            ck.parameters[decl] = named
+        let .Some(p) = ck.parameters.get(&decl).and_then(fn(named): named.get(&name).copied()) else:
             return
         at = p
     let .Some(token) = ck.src.name(at) else:
@@ -236,6 +238,7 @@ fn let_fix(ck: &mut Ck, l: u32, decl: usize) -> void:
 
 tests:
     use std.testing.assert_equal
+    use pkg.check.alone.checked_after
     use pkg.check.report.errors
 
     it("reports a name that is taken"):
@@ -360,6 +363,17 @@ fn h() -> i32:
 14 top-level-read-before-initialization: `limit` is bound by a later statement, so this statement reads it before its initialization
 15 unknown-name: `own` is not defined""",
         )
+
+    it("reads a parameter list once for all the assignments to its names"):
+        looked := fn(n: usize) -> usize:
+            ps := [for k in 0..n => "p$k: i32"].join(", ")
+            sets := [for k in 0..n => "    p$k = 1\n"].join("")
+            let (bodies, work) = checked_after([], "fn f($ps) -> void:\n$sets")
+            assert_equal(bodies[0].refusal.rows.len(), n)
+            work
+        few := looked(20)
+        assert(few >= 20)
+        assert(looked(200) <= 10 * few)
 
     it("lets code that is no test bind a name of the test prelude"):
         source := """fn f() -> i32:
