@@ -1,0 +1,366 @@
+## Where a read's value comes from: the places its source goes through, by
+## the value or local each is at, up to its parent (`Bit.parent`), and what
+## may change the storage there. A port of `Tables::source`, `sources` and
+## `effective` of `hd_tir::own::derive`.
+##
+## The candidate reads form a forest, as rustc's move paths do. Each place
+## is walked by its own steps, and a parent's source is folded into its
+## children's, so a nest of columns costs one link a column. Cost: the
+## links, a counting sort by key, and one step a candidate per fold.
+use pkg.own.cx.OwnCx
+use pkg.own.derive_facts.{Bit, Facts}
+use pkg.own.shape.provider_ref
+use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, PROJ_DEREF, PROJ_KIND, word}
+use pkg.tir.facts.{Rows, buckets}
+use pkg.tir.tag.READ
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+
+## How far a walk follows a place: to its parent, for a read or a write, or
+## to the first place only, all that a `Drop` or a move records.
+@derive(Eq)
+pub enum Reach:
+    Read
+    Write
+    First
+
+## One place a source goes through: a local (`key` below the local count) or
+## a value (the local count more), the steps the walk took there (`own`
+## words from `start`), then those below them (`len` in all).
+pub struct Link:
+    pub key: u32
+    pub start: usize
+    pub own: usize
+    pub len: usize
+    ## The steps go behind a reference or into a buffer.
+    pub behind: bool
+    ## A direct read through one local reference, then fields only.
+    pub referent: bool
+
+pub struct Source:
+    ## Ends at a root the walk can reason about.
+    pub known: bool = false
+    ## Calls and writes through references may reach it.
+    pub heap: bool = false
+    ## In exclusive mode, the one reference it is reached by: a parameter's
+    ## local and index, or `NONE`.
+    pub excl: (u32, u32) = (NONE, NONE)
+    ## Behind a parameter declared `&T`, one dereference deep: frozen for
+    ## the whole call.
+    pub frozen: bool = false
+    ## A field path of a parameter the body never stores, whose count the
+    ## frame holds across a suspension point.
+    pub frame: bool = false
+    pub behind: bool = false
+    ## In a buffer room that a local owns and whose address stays in view:
+    ## that local's storage, not heap memory.
+    pub room: bool = false
+
+## One place's walk, reused.
+pub struct Walker:
+    pub links: List[Link] = []
+    pub chain: List[u32] = []
+    ## The binding the walk ended at, its parent bit, or `NONE`; whether the
+    ## steps up to the parent dereference; and whether the parent is what a
+    ## binding holds, reached through locals only.
+    pub stop: u32 = NONE
+    pub parent: u32 = NONE
+    pub steps: bool = false
+    pub bound: bool = false
+
+pub fn walker() -> Walker:
+    Walker {}
+
+fn known(list: &List[u32], key: usize) -> u32:
+    list.get(key).unwrap_or(NONE)
+
+impl Walker:
+    ## Follows the place at `w` into `links`, through the reads its root
+    ## values made, up to its parent. With `handle` its last dereference
+    ## reads a trait value's own words, and is no step. Every place on the
+    ## way was made before the one rooted at it, so the walk ends.
+    pub fn follow(&mut self, b: &Body, f: &Facts, w: u32, handle: bool, reach: Reach) -> Source:
+        self.links.clear()
+        self.chain.clear()
+        self.stop = NONE
+        self.parent = NONE
+        self.steps = false
+        self.bound = false
+        locals := word(b.local_ty.len())
+        let mut out = Source {}
+        let at = w
+        let trims = handle
+        let below_start: usize = 0
+        let below: usize = 0
+        let derefs: usize = 0
+        let first_deref = false
+        let above = false
+        # The dereferences that enter a buffer room by an element's address.
+        let room_derefs: usize = 0
+        # A borrow rooted at a value is of no frame slot, though the value
+        # was read out of one, so it may not cross a suspension.
+        let through_value = false
+        # Each origin names an earlier place, or a local's one store.
+        let follows = f.origins.place.len()
+        let followed = false
+        while reach != .First || self.links.is_empty():
+            p := view(b, at)
+            start := self.chain.len()
+            first := p.first_is_deref(b)
+            let d: usize = 0
+            for k in p.from..p.to:
+                self.chain.push(b.extra[k])
+                if b.extra[k] & PROJ_KIND == PROJ_DEREF:
+                    d += 1
+            if trims && d > 0 && b.extra[p.to - 1] & PROJ_KIND == PROJ_DEREF:
+                _ := self.chain.pop()
+                d -= 1
+            trims = false
+            let key = NONE
+            let row = f.rooms.len() + f.origins.place.len()
+            match p.root:
+                .Local(l) =>
+                    key = l
+                    row = b.len() + usize(l)
+                .Value(v) =>
+                    key = locals + v
+                    row = usize(v)
+                _ => pass
+            if reach == .Read && first && d == 1 && derefs == 0:
+                room := known(&f.rooms, row)
+                if room != NONE:
+                    # Only a shared parameter freezes the backing room for
+                    # the whole call; elsewhere the reference's own life
+                    # counts.
+                    below = 0
+                    through_value = true
+                    at = b.a[usize(room)]
+                    continue
+            own := self.chain.len() - start
+            for k in below_start..below_start + below:
+                self.chain.push(self.chain[k])
+            if derefs > 0 && own > 0:
+                above = true
+            if d > 0:
+                first_deref = first
+            derefs += d
+            link := Link {
+                key,
+                start,
+                own,
+                len: own + below,
+                behind: d > 0,
+                referent: !through_value && first && d == 1 && p.local().is_some(),
+            }
+            below_start = start
+            below = own + below
+            # An element address points into the room its room pointer read
+            # names: whatever releases, moves or overwrites the owner of
+            # that room changes what the address reaches. So the walk goes
+            # on through that read's place, as Swift's
+            # `findOwnershipReferenceRoot` goes from a borrow to its owner.
+            # The links past the address have none of the read's own steps.
+            if reach == .Read && first && key != NONE && follows > 0:
+                element := known(&f.origins.element, row)
+                origin := if followed: known(&f.origins.place, row) else: element
+                if origin != NONE:
+                    if d == 1 && element != NONE:
+                        room_derefs += 1
+                    follows -= 1
+                    followed = true
+                    self.links.push(link)
+                    below = 0
+                    through_value = true
+                    at = origin
+                    continue
+            match p.root:
+                .Local(l) =>
+                    self.links.push(link)
+                    x := f.l[usize(l)]
+                    if x.holds != NONE:
+                        self.stop = l
+                        if reach == .Read:
+                            self.parent = x.bit
+                            self.steps = derefs > 0
+                            self.bound = !through_value
+                    param := b.local_flags[usize(l)] & L_PARAM != 0
+                    out.known = !x.escapes || f.capture_drops.immutable_cell(usize(l))
+                    out.room = (
+                        room_derefs > 0
+                        && derefs == room_derefs
+                        && !x.escapes
+                        && !x.captured
+                        && f.room_reach.exposed.get(usize(l)) == .Some(false)
+                    )
+                    out.heap = derefs > 0 && !out.room
+                    one := derefs == 1 && first_deref && !above
+                    if one && x.excl != NONE && (!param || x.stores == 0):
+                        out.excl = (l, x.excl)
+                    out.frozen = one && x.shared && x.stores == 0
+                    out.frame = param && x.stores == 0 && derefs == 0 && !through_value
+                    return out
+                .Value(v) =>
+                    i := usize(v)
+                    through_value = true
+                    frame := known(&f.reference_roots, i)
+                    if first && frame != NONE:
+                        # A load through this address depends on the frame
+                        # local it is of, not on the address's end.
+                        below = 0
+                        at = frame | BARE_LOCAL
+                        continue
+                    self.links.push(link)
+                    if b.tags[i] == READ:
+                        bit := f.v[i].bit
+                        if reach != .First && !first && bit != NONE:
+                            if f.bits[usize(bit)].read == v:
+                                self.parent = bit
+                                self.steps = derefs > 0
+                                out.known = true
+                                return out
+                        at = b.a[i]
+                        continue
+                    match f.forwarded.get(&v).copied():
+                        .Some(read) =>
+                            # A part borrowed out of a constructor keeps the
+                            # whole source, by none of the constructor's
+                            # own field paths.
+                            below = 0
+                            at = b.a[usize(read)]
+                            continue
+                        .None => pass
+                    if frame != NONE:
+                        below = 0
+                        at = frame | BARE_LOCAL
+                        continue
+                    out.known = true
+                    bare := self.chain.len() == 1 && self.chain[0] & PROJ_KIND == PROJ_DEREF
+                    out.heap = derefs > 0 && !(bare && provider_ref(b, i))
+                    return out
+                .Global(_, _) =>
+                    self.links.push(link)
+                    out.known = true
+                    out.heap = true
+                    return out
+                _ => return out
+        out
+
+## Which bindings lead on to what they hold.
+pub enum Through:
+    NoBinding
+    EveryBinding
+    ## Those that borrow, as the solve has it now.
+    Borrowing
+
+## The candidates' sources: each one's own walk, and as far as the bindings
+## lead (`eff`), with how many it goes through.
+pub struct Sources:
+    walked: List[Source] = []
+    # Whether the steps up to the parent dereference, and `Walker.bound`.
+    steps: List[bool] = []
+    bound: List[bool] = []
+    pub eff: List[Source] = []
+    pub levels: List[u32] = []
+    ## The candidates, parents first.
+    pub order: List[u32] = []
+    ## Each candidate's children.
+    pub kids: Rows
+    ## The links by key: each row's candidate and link, whose steps are in
+    ## `paths`.
+    pub keys: Rows
+    pub rows: List[(u32, Link)] = []
+    pub paths: List[u32] = []
+    ## The candidates whose read is one counted address, and so are the
+    ## reads it goes through.
+    pub single: List[bool] = []
+
+pub fn sources(b: &Body, cx: *dyn OwnCx, f: &mut Facts, w: &mut Walker) -> Sources:
+    n := f.bits.len()
+    let mut out = Sources { kids: buckets(0, &[]), keys: buckets(0, &[]) }
+    for bit in 0..n:
+        r := usize(f.bits[bit].read)
+        p := view(b, b.a[r])
+        # A trait value read through a reference is that reference's words;
+        # the reference's count holds its object.
+        ends := !p.whole() && b.extra[p.to - 1] & PROJ_KIND == PROJ_DEREF
+        part := p.to - p.from < 2 || b.extra[p.to - 2] & PROJ_KIND != PROJ_DEREF
+        handle := ends && part && cx.trait_value(b.ty[r])
+        let mut source = w.follow(b, f, b.a[r], handle, .Read)
+        source.behind = w.links.any(fn(l: &Link): l.behind)
+        f.bits[bit].stop = w.stop
+        f.bits[bit].parent = w.parent
+        out.walked.push(source)
+        out.steps.push(w.steps)
+        out.bound.push(w.bound)
+        shift := out.paths.len()
+        out.paths.extend(w.chain.clone())
+        for link in &w.links:
+            if link.key != NONE:
+                let mut row = *link
+                row.start += shift
+                out.rows.push((word(bit), row))
+    out.eff = List::filled(n, Source {})
+    out.levels = List::filled(n, 0)
+    out.order = parents_first(&f.bits)
+    parents := [for bit in &f.bits => bit.parent]
+    out.kids = buckets(n, &parents)
+    links := [for (_, link) in &out.rows => link.key]
+    out.keys = buckets(b.local_ty.len() + b.len(), &links)
+    # A trivial store passes a read of one counted address only where what
+    # it reads through passes too: a payload read out of an option borrows
+    # that option, a read that the verifier holds to its own type.
+    out.single = [for bit in &f.bits => cx.single_counted_address(b.ty[usize(bit.read)])]
+    for k in &out.order:
+        parent := f.bits[usize(*k)].parent
+        if parent != NONE && !out.single[usize(parent)]:
+            out.single[usize(*k)] = false
+    out
+
+fn parents_first(bits: &List[Bit]) -> List[u32]:
+    let mut order: List[u32] = List::with_capacity(bits.len())
+    let mut done: List[bool] = List::filled(bits.len(), false)
+    let mut path: List[u32] = []
+    for k in 0..bits.len():
+        let at = word(k)
+        while at != NONE && !done[usize(at)]:
+            done[usize(at)] = true
+            path.push(at)
+            at = bits[usize(at)].parent
+        while true:
+            let .Some(x) = path.pop() else:
+                break
+            order.push(x)
+    order
+
+impl Sources:
+    ## Candidate `k`'s source as far as `through` leads, from its parent's:
+    ## its own steps on the parent's source, as a walk would find going on.
+    pub fn fold(&mut self, f: &Facts, k: usize, through: &Through) -> void:
+        bit := f.bits[k]
+        let on = bit.parent != NONE
+        if on && bit.stop != NONE:
+            on = match through:
+                .NoBinding => false
+                .EveryBinding => true
+                .Borrowing => f.l[usize(bit.stop)].unowned
+        if !on:
+            self.eff[k] = self.walked[k]
+            self.levels[k] = 0
+            return
+        up := self.eff[usize(bit.parent)]
+        deref := self.steps[k]
+        self.eff[k] = Source {
+            known: up.known,
+            heap: up.heap || deref,
+            excl: if deref: (NONE, NONE) else: up.excl,
+            frozen: !deref && up.frozen,
+            frame: self.bound[k] && !deref && up.frame,
+            behind: up.behind || self.walked[k].behind,
+            room: !deref && up.room,
+        }
+        let more: u32 = if bit.stop == NONE: 0 else: 1
+        self.levels[k] = self.levels[usize(bit.parent)] + more
+
+    pub fn fold_all(&mut self, f: &Facts, through: &Through) -> void:
+        for i in 0..self.order.len():
+            self.fold(f, usize(self.order[i]), through)

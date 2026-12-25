@@ -7,6 +7,8 @@ pub use self.{
     copy_struct,
     counts,
     cx,
+    derive_facts,
+    derive_source,
     draft,
     drop_flags,
     elaborate,
