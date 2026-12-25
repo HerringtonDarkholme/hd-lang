@@ -1,0 +1,268 @@
+## Which declared types hold a value of themselves (`data.struct.contains`,
+## `data.struct.no-recursion`, `data.enum.no-recursion`,
+## `types.newtype.no-recursion`): the decisions of `hd_check::value`.
+##
+## A value holds the values of its struct fields, enum payloads, tuple
+## elements, union members, optionals and newtypes, but not through a
+## reference, a collection, a trait value or a function
+## (`data.struct.contains.ends`).
+##
+## Each declaration is decided once, as rustc decides `params_in_repr` and
+## `representability` once an ADT and never an instance: the fields of an
+## instance may grow without end (`struct G[T]: x: G[(T, T)]`), and a
+## declaration's fields are written once.
+##
+## Cost: two walks of a declaration's field types, each entering a type once
+## a declaration, and the strongly connected components of the declarations
+## and of each component's members ([`components`]).
+use std.collections.Set
+use pkg.resolve.item.ItemData
+use pkg.resolve.scc.components
+use pkg.resolve.state.Unit
+use pkg.types.pool.Pool
+
+## What is decided of one declaration: which of its parameters a value of it
+## holds, and the declarations of its group, which hold one another.
+pub struct Holding:
+    pub params: List[bool]
+    pub group: List[u32]
+    pub cyclic: bool
+
+pub struct Contained:
+    decided: Map[u32, *Holding] = {}
+    reporters: Map[u32, u32?] = {}
+    ## The types entered so far, for cost tests.
+    pub work: usize = 0
+
+pub fn contained() -> Contained:
+    Contained {}
+
+## The types a value of a declaration holds directly: a struct's fields, an
+## enum's shared and payload fields, a newtype's base; none of another item.
+## In written order, which is that of their anchors.
+pub fn inline_types(u: &mut Unit, d: u32) -> List[u32]:
+    let .Some(item) = u.item(d) else:
+        return []
+    match &item.data:
+        .Struct(fields, _) => [for f in fields => f.ty]
+        .Enum(shared, variants, _) =>
+            let mut out = [for f in shared => f.ty]
+            for v in variants:
+                for f in &v.fields:
+                    out.push(f.ty)
+            out
+        .Newtype(base, _) => [base]
+        _ => []
+
+## Whether a value of the declaration holds others (`value_fields`).
+pub fn holds_values(data: &ItemData) -> bool:
+    match data:
+        .Struct(_, _) => true
+        .Enum(_, _, _) => true
+        .Newtype(_, _) => true
+        _ => false
+
+# The parts of `t` whose values one of `t` holds: with `params`, only the
+# arguments of the parameters a value of its declaration holds.
+fn parts(pool: &Pool, t: u32, params: (&List[bool])?, out: &mut List[u32]) -> void:
+    match pool.get(t):
+        .Adt(.Product(_), _) =>
+            match pool.product_parts(t):
+                # The rest of a product is a list, whose elements are on the
+                # heap.
+                .Some((items, _)) => out.extend(items)
+                .None => pass
+        .Adt(_, args) =>
+            items := pool.list_items(args)
+            for k in 0..items.len():
+                held := match params:
+                    .Some(list) => list.get(k).unwrap_or(false)
+                    .None => true
+                if held:
+                    out.push(items[k])
+        _ => pass
+
+impl Contained:
+    ## The decision on `d`, made first when it is not yet.
+    pub fn of(&mut self, u: &mut Unit, d: u32) -> (*Holding)?:
+        if !self.decided.contains_key(&d):
+            self.decide(u, d)
+        self.decided.get(&d).copied()
+
+    ## Whether a value of the declared type `d` holds one of itself, so that
+    ## it has no size.
+    pub fn holds_itself(&mut self, u: &mut Unit, d: u32) -> bool:
+        is_type := match u.item(d):
+            .Some(item) => holds_values(&item.data)
+            .None => false
+        is_type && self.of(u, d).is_some_and(fn(h: *Holding): h.cyclic)
+
+    ## Whether a value of `t` holds one of the group whose first member is
+    ## `head`. Every declaration that `t` holds is decided.
+    pub fn holds_group(&mut self, pool: &Pool, t: u32, head: u32) -> bool:
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [t]
+        while true:
+            let .Some(at) = work.pop() else:
+                return false
+            if !seen.insert(at):
+                continue
+            self.work += 1
+            match pool.adt(at):
+                .Some((d, _)) =>
+                    let .Some(h) = self.decided.get(&d).copied() else:
+                        continue
+                    if h.group.first() == .Some(head):
+                        return true
+                    parts(pool, at, .Some(&h.params), &mut work)
+                .None => parts(pool, at, .None, &mut work)
+        false
+
+    ## The member of `group` that reports it: the struct or enum whose module
+    ## path and name sort first (`data.enum.no-recursion.group`), and in a
+    ## group of newtypes alone, the first of those
+    ## (`types.newtype.no-recursion.group`). Chosen once a group.
+    pub fn reporter(&mut self, u: &mut Unit, group: &List[u32]) -> u32?:
+        head := group.first()?
+        match self.reporters.get(&head).copied():
+            .Some(known) => return known
+            .None => pass
+        let best: (u8, string, string, u32)? = .None
+        for d in group:
+            let .Some(item) = u.item(*d) else:
+                continue
+            if !holds_values(&item.data):
+                continue
+            newtype := match &item.data:
+                .Newtype(_, _) => true
+                _ => false
+            key := (if newtype: u8(1) else: 0, u.names.module_of(*d), u.names.display_name(*d), *d)
+            first := match &best:
+                .Some(least) => key < least
+                .None => true
+            if first:
+                best = .Some(key)
+        found := best.map(fn(k: (u8, string, string, u32)): k._3)
+        self.reporters[head] = found
+        found
+
+    # Decides `root` and each undecided declaration a value of it may hold,
+    # those that others hold first.
+    fn decide(&mut self, u: &mut Unit, root: u32) -> void:
+        let mut defs = [root]
+        let mut ids: Map[u32, usize] = {}
+        ids[root] = 0
+        let mut fields: List[List[u32]] = []
+        let mut edges: List[List[usize]] = []
+        while edges.len() < defs.len():
+            own := inline_types(u, defs[edges.len()])
+            let mut out: List[usize] = []
+            let mut mentioned: Set[usize] = Set::new()
+            let mut seen: Set[u32] = Set::new()
+            let mut work = own.clone()
+            pool := &u.names.pool
+            while true:
+                let .Some(t) = work.pop() else:
+                    break
+                if !seen.insert(t):
+                    continue
+                self.work += 1
+                let .Some((d, _)) = pool.adt(t) else:
+                    parts(pool, t, .None, &mut work)
+                    continue
+                match self.decided.get(&d).copied():
+                    .Some(known) =>
+                        parts(pool, t, .Some(&known.params), &mut work)
+                        continue
+                    .None => pass
+                id := match ids.get(&d).copied():
+                    .Some(id) => id
+                    .None =>
+                        id := defs.len()
+                        ids[d] = id
+                        defs.push(d)
+                        id
+                if mentioned.insert(id):
+                    out.push(id)
+                parts(pool, t, .None, &mut work)
+            fields.push(own)
+            edges.push(out)
+        for members in components(&edges):
+            self.component(u, &defs, &ids, &fields, &members)
+
+    # The decisions on one component. Which parameters a member holds is a
+    # least fixpoint, solved as Horn clauses in one walk of the members'
+    # fields: an argument of a member's instance waits on that member's
+    # parameter, and is walked once a value is found to hold the parameter.
+    fn component(
+        &mut self,
+        u: &mut Unit,
+        defs: &List[u32],
+        ids: &Map[u32, usize],
+        fields: &List[List[u32]],
+        members: &List[usize],
+    ) -> void:
+        let mut place: Map[usize, usize] = {}
+        let mut held: List[List[bool]] = []
+        let mut work: List[(usize, u32)] = []
+        for m in members:
+            i := held.len()
+            place[*m] = i
+            arity := match u.item(defs[*m]):
+                .Some(item) => item.generics.len()
+                .None => 0
+            held.push(List::filled(arity, false))
+            for t in &fields[*m]:
+                work.push((i, *t))
+        let mut holds: List[List[usize]] = [for _ in members => []]
+        let mut waiting: Map[(usize, usize), List[(usize, u32)]] = {}
+        let mut seen: Set[(usize, u32)] = Set::new()
+        let mut next: List[u32] = []
+        pool := &u.names.pool
+        while true:
+            let .Some((i, t)) = work.pop() else:
+                break
+            if !seen.insert((i, t)):
+                continue
+            self.work += 1
+            match pool.get(t):
+                .Param(owner, index) if owner == defs[members[i]] =>
+                    k := usize(index)
+                    if k < held[i].len() && !held[i][k]:
+                        held[i][k] = true
+                        match waiting.remove(&(i, k)):
+                            .Some(list) => work.extend(list)
+                            .None => pass
+                    continue
+                _ => pass
+            match pool.adt(t):
+                .Some((d, args)) =>
+                    member := ids.get(&d).copied().and_then(fn(id): place.get(&id).copied())
+                    match member:
+                        .Some(j) =>
+                            holds[i].push(j)
+                            items := pool.list_items(args)
+                            for k in 0..items.len():
+                                if held[j].get(k).unwrap_or(false):
+                                    work.push((i, items[k]))
+                                else:
+                                    waiting.get_or_insert((j, k), []).push((i, items[k]))
+                            continue
+                        .None =>
+                            match self.decided.get(&d).copied():
+                                .Some(known) => parts(pool, t, .Some(&known.params), &mut next)
+                                .None => pass
+                .None => parts(pool, t, .None, &mut next)
+            while true:
+                let .Some(p) = next.pop() else:
+                    break
+                work.push((i, p))
+        for group in components(&holds):
+            names := [for i in &group => defs[members[*i]]]
+            for i in &group:
+                holding := Holding {
+                    params: held[*i].clone(),
+                    group: names.clone(),
+                    cyclic: group.len() > 1 || holds[*i].contains(i),
+                }
+                self.decided[defs[members[*i]]] = box(holding)

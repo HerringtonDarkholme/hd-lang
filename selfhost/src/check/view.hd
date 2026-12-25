@@ -11,6 +11,7 @@
 ## Cost: the units' resolution, one check and one write of each body.
 use std.collections.Set
 use pkg.check.body.check_module
+use pkg.check.header.unit_errors
 use pkg.check.report.{REFUSED, Refusal}
 use pkg.resolve.names.Names
 use pkg.resolve.src.Src
@@ -104,6 +105,19 @@ fn refusal(
         .Some(def) => out.push("caused $path ${names.path(def)}\n")
         .None => pass
 
+# The errors of the unit's declarations, which belong to no body: those its
+# resolution found, one `header CODE MODULE:LINE MESSAGE` each.
+fn declared(u: &UnitIn, built: &UnitOut, out: &mut List[string]) -> void:
+    let mut lists = [&built.diags, &built.use_diags]
+    for list in &built.test_diags:
+        lists.push(list)
+    for list in lists:
+        for d in &list.rows:
+            m := &u.mods[d.span.file]
+            line := m.src.text.slice(0, usize(d.span.lo)).split("\n").count()
+            message := d.message.replace("\n", " ")
+            out.push("header ${d.code} ${m.path}:$line $message\n")
+
 fn count(declined: &mut Map[string, usize], why: string) -> void:
     declined[why] = declined.get(&why).copied().unwrap_or(0) + 1
 
@@ -141,15 +155,23 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
         store.add(u.path, unit_iface(&u, &built, &iface))
         if !is_std_unit(u.path):
             added.push(u.path)
+            declared(&u, &built, &mut out)
         resolved.push((u, built))
     world := from_store(store)
     for (u, built) in &resolved:
         built.unit.r.world.live = .Some(world)
+        errors := unit_errors(built, &u.mods)
         for k in 0..u.mods.len():
             src := u.mods[k].src
             scope := built.scopes[k].scope
             module := names.module(u.mods[k].path)
             _ := modules.insert(names.path(module))
+            own := &errors[k]
+            for d in &own.rows:
+                line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
+                out.push("report ${d.code} ${u.mods[k].path}:$line ${d.message}\n")
+            for why in &own.left:
+                out.push("left ${u.mods[k].path} $why\n")
             for c in check_module(built.unit, src, scope, u.mods[k].path, &built.heads[k]):
                 path := names.path(c.def)
                 name := "$path ${KINDS[usize(c.kind)]}"

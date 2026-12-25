@@ -756,7 +756,7 @@ pub fn as_dyn(ck: &mut Ck, v: Value, tv: u32, to: u32, n: usize) -> Result[u32, 
     let got = ck.names.pool.reference(inner, from_mut, from_counted)
     if from_counted != counted:
         if !from_counted:
-            return .Err("escaping local reference")
+            return .Err("local-reference-escapes: escaping local reference")
         # A counted reference lends itself (`ref.convert.lend`).
         r = ck.make_ref(
             &Spot { root: .Deref(r, got), path: [], ty: inner },

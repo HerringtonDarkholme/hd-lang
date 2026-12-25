@@ -1,0 +1,155 @@
+## Promotion conflicts (`names.conflict.*`): `ambiguous-promoted-member`, as
+## `crates/hd_check/src/conflicts.rs`. The members of a struct are its own
+## fields and inherent methods at depth 0, and the `pub` ones of every
+## embedded part at the part's depth. A part's embedded fields count as its
+## members, so a type embedded through two paths at one depth conflicts.
+##
+## Two members with one name at the smallest depth are a conflict at the later
+## embedded field of the declaration. A private own member with the name of a
+## promoted one is a conflict at that member.
+##
+## Cost: each part of the struct at most twice a depth, with its members,
+## however many paths lead to it: a conflict is between the first and the last
+## of the declaration's own embedded fields that reach a name, and the depth
+## is limited (`data.embed.depth`).
+use pkg.check.header.{Fault, Heads}
+use pkg.resolve.item.{Item, ItemData, WRITTEN}
+use pkg.types.impls.HeadKey
+use pkg.types.intern.NONE
+
+# The deepest chain of embedded parts (`data.embed.depth`).
+let MAX_DEPTH: usize = 3
+
+# Fields and methods have names of their own.
+let FIELD: u8 = 0
+let METHOD: u8 = 1
+
+# A member of the struct: its depth, the struct's own embedded field that
+# leads to it, its path as the message shows it, and where a private own
+# member is declared.
+struct Member:
+    depth: usize
+    first: usize
+    shown: string
+    private: (u32, u32)? = .None
+
+# A part at the depth reached.
+struct Part:
+    def: u32
+    first: usize
+    shown: string
+
+## Checks the members of the struct `it`.
+pub fn promotions(h: &mut Heads, it: &Item) -> void:
+    let .Struct(fields, _) = &it.data else:
+        return
+    if !fields.iter().any(fn(f): f.embedded):
+        return
+    root := h.names.text(it.name)
+    let mut table: Map[(u8, u32), List[Member]] = {}
+    let mut level = [Part { def: it.def, first: 0, shown: root }]
+    for depth in 0..MAX_DEPTH + 1:
+        let mut next: List[Part] = []
+        for part in &level:
+            members_of(h, part, depth, &mut table, &mut next)
+        level = ends(next)
+    for ((_, name), members) in &table:
+        conflict(h, it, root, h.names.text(name), members)
+
+# The first and the last path to each type, by the struct's own field that
+# starts it.
+fn ends(parts: List[Part]) -> List[Part]:
+    let mut last: Map[u32, usize] = {}
+    let mut first: Map[u32, usize] = {}
+    for k in 0..parts.len():
+        d := parts[k].def
+        _ := first.get_or_insert(d, k)
+        # The first path through the last field.
+        later := match last.get(&d).copied():
+            .Some(at) => parts[at].first < parts[k].first
+            .None => true
+        if later:
+            last[d] = k
+    let mut out: List[Part] = []
+    let k: usize = 0
+    for p in parts:
+        if first.get(&p.def).copied() == .Some(k) || last.get(&p.def).copied() == .Some(k):
+            out.push(p)
+        k += 1
+    out
+
+# Adds the members of `part` to the table, and its own parts to `next`.
+fn members_of(
+    h: &mut Heads,
+    part: &Part,
+    depth: usize,
+    table: &mut Map[(u8, u32), List[Member]],
+    next: &mut List[Part],
+) -> void:
+    let .Some(item) = h.u.item(part.def) else:
+        return
+    let .Struct(fields, _) = &item.data else:
+        return
+    h.work += 1
+    for k in 0..fields.len():
+        f := &fields[k]
+        open := f.public || f.embedded
+        first := if depth == 0: k else: part.first
+        shown := "${part.shown}.${h.names.text(f.name)}"
+        if depth == 0 || open:
+            private := if open: Option.None else: .Some((part.def, u32(k + 1)))
+            table.get_or_insert((FIELD, f.name), []).push(Member { depth, first, shown, private })
+        if f.embedded:
+            match h.names.pool.adt(f.ty):
+                .Some((def, _)) => next.push(Part { def, first, shown })
+                .None => pass
+    for block in h.u.inherent_of(.Ctor(part.def)):
+        let .Impl(data) = &block.data else:
+            continue
+        if data.kind != WRITTEN || data.trait_def != NONE:
+            continue
+        for (name, m) in &data.methods:
+            open := h.u.item(m).is_some_and(fn(i: *Item): i.public)
+            if depth != 0 && !open:
+                continue
+            shown := "${part.shown}.${h.names.text(name)}"
+            private := if open: Option.None else: .Some((m, 0u32))
+            table.get_or_insert((METHOD, name), [])
+                .push(Member { depth, first: part.first, shown, private })
+
+# The conflict of the members with one name, if there is one.
+fn conflict(h: &mut Heads, it: &Item, root: string, name: string, members: &List[Member]) -> void:
+    let private: (u32, u32)? = .None
+    let promoted: string? = .None
+    let least = MAX_DEPTH + 1
+    for m in members:
+        if private.is_none():
+            private = m.private
+        if m.depth > 0 && promoted.is_none():
+            promoted = .Some(m.shown)
+        if m.depth < least:
+            least = m.depth
+    match (private, promoted):
+        (.Some((item, slot)), .Some(path)) =>
+            message := "the private member `$root.$name` is also promoted as `$path`; rename the private member"
+            return h.found.push(Fault { item, slot, code: "ambiguous-promoted-member", message })
+        _ => pass
+    if least == 0:
+        return
+    let mut first: (usize, string)? = .None
+    let mut last: (usize, string)? = .None
+    for m in members:
+        if m.depth != least:
+            continue
+        if first.is_none_or(fn(f): m.first < f._0):
+            first = .Some((m.first, m.shown))
+        if last.is_none_or(fn(l): m.first > l._0):
+            last = .Some((m.first, m.shown))
+    let (.Some((a, one)), .Some((b, other))) = (first, last) else:
+        return
+    if a == b:
+        return
+    message := "`$one` and `$other` are both named `$name` at depth $least; hide them with a `pub` member of `$root`"
+    h.found.push(
+        Fault { item: it.def, slot: u32(b + 1), code: "ambiguous-promoted-member", message },
+    )

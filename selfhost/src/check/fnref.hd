@@ -8,8 +8,10 @@
 ## method of a trait value are left to Rust hd.
 ##
 ## Cost: a lookup for each name and the parameters of its signature.
+use pkg.check.normal.rigid
 use pkg.check.body.{Ck, Declined, Member, Through, Value}
 use pkg.check.bounds.{CHOICE_BOUND, CHOICE_TRAIT_VALUE}
+use pkg.check.consts.solvable
 use pkg.check.closures.captures_nothing_lent
 use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
@@ -193,14 +195,17 @@ pub fn chosen(ck: &mut Ck, c: &Member) -> Result[Through?, Declined]:
     if ck.names.pool.trait_value(t).is_some():
         return .Err("trait member of a trait value")
     ck.assume()
-    match ck.names.pool.get(t):
-        .Param(_, _) =>
-            # The call names the trait, so another bound of `t` may declare
-            # the same method.
-            let .Some(clause) = ck.m.bounds.clause_of(t, c.owner) else:
-                return .Err("method of a parameter no bound declares")
-            return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BOUND, value: word(clause) }))
-        _ => pass
+    bounded := match ck.names.pool.get(t):
+        .Param(_, _) => true
+        .Opaque(_, _, _, _, _) => true
+        .Assoc(_, _, _, _) => rigid(&ck.names.pool, t)
+        _ => false
+    if bounded:
+        # The call names the trait, so another bound of `t` may declare the
+        # same method.
+        let .Some(clause) = ck.m.bounds.clause_of(t, c.owner) else:
+            return .Err("method of a parameter no bound declares")
+        return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BOUND, value: word(clause) }))
     let .Some((choice, value)) = ck.m.bounds.choice(t, c.owner) else:
         return .Err("method of an unproved trait")
     .Ok(.Some(Through { self_ty: t, choice, value }))
@@ -248,6 +253,7 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
             .None => return .Err("value of a function whose result is not known yet")
     sig := FnSig { ...declared.clone(), ret }
     owed := ck.owed.len()
+    solvable(ck, &sig, c.def, c.written.len())?
     vars := ck.fresh_vars(&sig.generics, c.def, &c.written)?
     ck.owed_by_call(owed)
     if c.owner != NONE:

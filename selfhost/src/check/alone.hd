@@ -1,13 +1,14 @@
 ## Checks a module on its own, for the checker's tests.
 use std.testing.{assert, assert_equal}
 use pkg.check.body.{Checked, check_module}
+use pkg.check.header.unit_errors
 use pkg.check.view.from_store
 use pkg.resolve.iface.{IfaceOut, write_iface}
 use pkg.resolve.names.Names
 use pkg.types.wire.writer
 use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
-use pkg.resolve.unit.build_unit
+use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.uses.UseRoots
 use pkg.resolve.world.{Answers, Iface, ModIn, UnitIn, decode_iface, new_store}
 use pkg.tir.view as tir_view
@@ -29,11 +30,24 @@ let STD: List[(string, string)] = [
     ),
     (
         "std.meta",
-        "use std.collections.list.List\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n\npub struct Variant[S]: pass\n\npub struct Field[S, F]: pass\n\npub trait Describer[S]:\n    type Error\n    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]\n    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]\n",
+        "use std.collections.list.List\n\npub trait Marker\n\npub trait Send < Marker\n\npub trait Sync < Marker\n\npub trait Wire < Marker\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n\npub struct Variant[S]: pass\n\npub struct Field[S, F]: pass\n\npub trait Describer[S]:\n    type Error\n    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]\n    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]\n",
     ),
     (
         "std.error",
         "use std.format.Display\nuse std.meta.Inspectable\n\npub trait Error < Display & Inspectable:\n    fn source(&self) -> (&dyn Error)?:\n        .None\n",
+    ),
+    (
+        "std.ops",
+        "pub trait Tuple\n\npub trait FnMut[I < Tuple, O, \$ R = \$()]:\n    @intrinsic(\"fn_mut_call\")\n    fn call_mut(&mut self, args: I) -> O \$ R\n\npub trait Fn[I < Tuple, O, \$ R = \$()] < FnMut[I, O, \$ R]:\n    @intrinsic(\"fn_call\")\n    fn call(&self, args: I) -> O \$ R\n",
+    ),
+    (
+        "std.rt.memory",
+        "pub struct Ptr[T]:\n    pub address: usize\n\nimpl[T] Ptr[T]:\n    @intrinsic(\"ptr_read\")\n    pub fn read(self) -> T:\n        panic(\"\")\n\n    @intrinsic(\"ptr_write\")\n    pub fn write(self, value: T) -> void:\n        panic(\"\")\n",
+    ),
+    ("std.rt", "pub fn unique[T](value: &mut T) -> void: pass\n"),
+    (
+        "std.remote",
+        "use std.collections.list.List\n\npub fn crossing_frame[C](number: u64, captures: C) -> List[u8]: panic(\"\")\n\npub fn crossing_number[F](number: u64, code: F) -> u64: number\n",
     ),
     ("std.convert", "pub trait From[T]:\n    fn from(value: T) -> Self\n"),
     ("std.collections", "pub use std.collections.list.{List}\n"),
@@ -68,31 +82,19 @@ fn whole(src: &Src) -> void:
     broken := [for n in &src.broken => src.node_text(*n)]
     assert_equal(broken, [])
 
-## Every body of the module `source` over the few declarations of [`STD`],
-## by its path and kind: its text (`tir.view`), or why it was declined.
-pub fn with_std(source: string) -> Map[string, string]:
-    let mut out: Map[string, string] = {}
-    let (unit, bodies) = std_bodies(source)
-    names := unit.names
-    for c in &bodies:
-        text := match &c.body:
-            .Ok(b) => tir_view.read(write_body(b, &names.pool, &names.paths).unwrap_or([]))
-            .Err(why) => why.clone()
-        out["${names.path(c.def)} ${c.kind}"] = text
-    out
-
-## The unit of the module `source` over the declarations of [`STD`], and
-## every body of it.
-pub fn std_bodies(source: string) -> (*mut Unit, List[Checked]):
+# The module `source`, whose path is `home`, resolved over the few declarations
+# of [`STD`], and what resolving it reports.
+fn over_std(source: string, home: string) -> (UnitIn, UnitOut):
     store := new_store()
-    for path in ["std", "app"]:
+    for path in ["std", home]:
         given := if path == "std": STD.clone() else: [(path, source)]
         let mut mods: List[ModIn] = []
         let mut answers = Answers {}
         for (at, text) in &given:
             src := box(Src::new(0, text.bytes().collect()))
             whole(src)
-            roots := UseRoots { pkg: path, base: path, floor: path }
+            pkg := path.split(".").next().unwrap_or(path)
+            roots := UseRoots { pkg, base: pkg, floor: pkg }
             mods.push(ModIn { path: at, with_tests: false, src, roots })
             answers.unit[at] = path
         for (at, _) in &STD:
@@ -103,25 +105,56 @@ pub fn std_bodies(source: string) -> (*mut Unit, List[Checked]):
         answers.iface["std"] = true
         let mut unit = UnitIn { path, mods, answers }
         built := build_unit(&mut unit, store)
-        assert_equal([for d in &built.diags.rows => d.code], [])
-        assert_equal([for d in &built.use_diags.rows => d.message], [])
         if path == "std":
+            assert_equal([for d in &built.diags.rows => d.code], [])
             r := built.unit.r
             iface := write_iface(&unit, &built, &mut r.world, store)
             store.add(path, read_back(store.names, iface))
             continue
         built.unit.r.world.live = .Some(from_store(store))
-        return (
-            built.unit,
-            check_module(
-                built.unit,
-                unit.mods[0].src,
-                built.scopes[0].scope,
-                path,
-                &built.heads[0],
-            ),
-        )
-    panic("the module is always checked")
+        return (unit, built)
+    panic("no module is checked")
+
+## The errors of the module `source`, whose path is `home`, that belong to no
+## body, over the few declarations of [`STD`]: those of its resolution, then
+## each of the check as `CODE LINE MESSAGE`, then what the port could not tell;
+## and the types walked.
+pub fn declarations(source: string, home: string = "app") -> (List[string], usize):
+    let (unit, built) = over_std(source, home)
+    src := unit.mods[0].src
+    found := unit_errors(&built, &unit.mods)
+    let mut out = [for d in &built.diags.rows => "resolver ${d.code} ${d.message}"]
+    for d in &found[0].rows:
+        line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
+        out.push("${d.code} $line ${d.message}")
+    for why in &found[0].left:
+        out.push("left $why")
+    (out, found[0].work)
+
+## Every body of the module `source` over the few declarations of [`STD`],
+## by its path and kind: its text (`tir.view`), or why it was declined.
+## `home` is the module's path; one in `std` may use what only std may.
+pub fn with_std(source: string, home: string = "app") -> Map[string, string]:
+    let mut out: Map[string, string] = {}
+    let (unit, bodies) = std_bodies(source, home)
+    names := unit.names
+    for c in &bodies:
+        text := match &c.body:
+            .Ok(b) => tir_view.read(write_body(b, &names.pool, &names.paths).unwrap_or([]))
+            .Err(why) => why.clone()
+        out["${names.path(c.def)} ${c.kind}"] = text
+    out
+
+## The unit of the module `source`, whose path is `home`, over the
+## declarations of [`STD`], and every body of it.
+pub fn std_bodies(source: string, home: string = "app") -> (*mut Unit, List[Checked]):
+    let (unit, built) = over_std(source, home)
+    assert_equal([for d in &built.diags.rows => d.code], [])
+    assert_equal([for d in &built.use_diags.rows => d.message], [])
+    (
+        built.unit,
+        check_module(built.unit, unit.mods[0].src, built.scopes[0].scope, home, &built.heads[0]),
+    )
 
 ## `bodies` without the module's initialization and default values.
 pub fn functions(bodies: List[Checked]) -> List[Checked]:
@@ -205,6 +238,24 @@ pub fn verdict(source: string) -> string:
         .Ok(_) => "taken"
         .Err(why) => why
 
+## [`verdict`] in a unit with the loops' protocols of std (`flow.for.*`).
+pub fn verdict_of_loop(source: string) -> string:
+    iter := """pub trait Iterator[T]:
+    fn next(&mut self) -> T?
+
+pub trait Iterable[T]:
+    type IntoIter < Iterator[T]
+    fn into_iter(self) -> Self::IntoIter
+"""
+    let (every, _) = checked_after(
+        [("std.core", ""), ("std.ops", ""), ("std.iter", iter)],
+        "use std.iter.{Iterable, Iterator}\n\n" + source,
+    )
+    bodies := functions(every)
+    match &bodies[bodies.len() - 1].body:
+        .Ok(_) => "taken"
+        .Err(why) => why
+
 ## [`verdict`] for a module that uses `Fn` and `FnMut` of `std.ops`.
 pub fn verdict_with_fns(source: string) -> string:
     ops := "pub trait Tuple\n\npub trait FnMut[I < Tuple, O, \$ R = \$()]:\n    fn call_mut(&mut self, args: I) -> O \$ R\n\npub trait Fn[I < Tuple, O, \$ R = \$()] < FnMut[I, O, \$ R]:\n    fn call(&self, args: I) -> O \$ R\n"
@@ -281,6 +332,27 @@ pub fn judge(cases: List[(string, string, string)]) -> void:
         if found != says:
             wrong.push("$rule: $found, not $says:\n$source")
     assert_equal(wrong.join("\n"), "")
+
+# What the programs of [`judge_parts`] use besides [`HEAD`]: a struct with a
+# part, a pair and a pointer to reach through, and functions whose results
+# name a path.
+let PARTS: string = """struct Team:
+    lead: User
+    pair: (i32, User)
+    boss: *User
+    size: i32
+
+fn lead(t: &Team) -> &'t.lead User:
+    &t.lead
+
+fn lead_mut(t: &mut Team) -> &'t.lead mut User:
+    &mut t.lead
+
+"""
+
+## [`judge`] with a struct of parts, for result paths (`ref.result.path.*`).
+pub fn judge_parts(cases: List[(string, string, string)]) -> void:
+    judge([for (rule, source, says) in cases => (rule, "$PARTS$source", says)])
 
 tests:
     it("does not take a derive template for an implementation"):

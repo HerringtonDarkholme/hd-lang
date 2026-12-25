@@ -1,0 +1,105 @@
+## The rules of one callable's signature that its types alone decide: the
+## result of an `@auto_closing` function, the methods of a remote trait (R1
+## and R2, `module.remote.r1.*`, `module.remote.r2.result`), and the marker of
+## a crossing parameter (`fn.crossing.parameter.marker`).
+##
+## Cost: a goal for an `@auto_closing` result and for each type of a remote
+## method, and one read of each crossing parameter's marker.
+use pkg.check.conform.is_remote
+use pkg.check.header.Heads
+use pkg.check.written.fails
+use pkg.resolve.item.{FnSig, Item, ItemData}
+use pkg.types.intern.NONE
+use pkg.types.pool.EMPTY_LIST
+
+## Checks the signature of the item `it`, when it is a callable.
+pub fn check_signature(h: &mut Heads, it: &Item) -> void:
+    let .Some(sig) = it.sig() else:
+        return
+    result := u32(sig.params.len() + 1)
+    match &it.data:
+        .Fn(_, attrs) if attrs.auto_closing =>
+            bound := bare(h, h.names.known.auto_closing)
+            if fails(h, sig.ret, bound, result):
+                message := "an `@auto_closing` function must return an AutoClosing value, but ${h.show(sig.ret)} does not implement AutoClosing"
+                h.report(result, "unsatisfied-trait-bound", message)
+        .Method(owner, _, _, _) if h.u.item(owner).is_some_and(fn(o: *Item): o.is_trait()) =>
+            match is_remote(h.u, owner):
+                .Some(true) => remote_method(h, sig)
+                .Some(false) => pass
+                .None => h.leave("invalid-remote-method: a supertrait that cannot be read")
+        _ => pass
+    markers(h, sig)
+
+fn bare(h: &mut Heads, trait_: u32) -> u32:
+    h.names.pool.intern_ty(&.TraitValue(trait_, EMPTY_LIST, []))
+
+# A crossing parameter's bound names a trait that extends `Marker`.
+fn markers(h: &mut Heads, sig: &FnSig) -> void:
+    marker := h.names.known.marker
+    for c in &sig.crossing:
+        if c.marker == NONE:
+            continue
+        let supers = match h.u.item(c.marker):
+            .Some(item) =>
+                match &item.data:
+                    .Trait(data) => data.supers.clone()
+                    _ => []
+            .None => []
+        let extends = false
+        for s in &supers:
+            if h.names.pool.trait_value(*s).is_some_and(fn(v): v._0 == marker):
+                extends = true
+        if !extends:
+            h.report(
+                u32(c.param) + 1,
+                "invalid-marker-trait",
+                "a crossing parameter's bound names a marker, a trait that extends `Marker`, such as `Send` or `Wire`",
+            )
+
+# The first rule that a method of a remote trait breaks: it suspends, has no
+# parameter of its own and no row, gives `Result[V, E | CrossError]`, and its
+# parameters, `V` and `E` are `Wire`.
+fn remote_method(h: &mut Heads, sig: &FnSig) -> void:
+    match broken(h, sig):
+        .Some(why) =>
+            h.report(0, "invalid-remote-method", "a remote trait's method $why (R1, R2)")
+        .None => pass
+
+fn broken(h: &mut Heads, sig: &FnSig) -> string?:
+    if !sig.suspends:
+        return .Some("is not a bang method")
+    if !sig.generics.is_empty():
+        return .Some("declares a generic parameter")
+    row := h.names.pool.row_data(sig.row)
+    if !row.keys.is_empty() || !row.params.is_empty():
+        return .Some("has a requirement row")
+    let .Some((value, error)) = remote_result(h, sig.ret) else:
+        return .Some("does not return `Result[V, E | CrossError]`")
+    let mut parts: List[u32] = []
+    for k in 0..sig.params.len():
+        if k != 0 || !sig.receiver:
+            parts.push(sig.params[k]._1)
+    parts.push(value)
+    parts.push(error)
+    wire := bare(h, h.names.known.wire)
+    for t in &parts:
+        if fails(h, *t, wire, 0):
+            return .Some("takes or returns `${h.show(*t)}`, which is not Wire")
+    .None
+
+# `V` and `E` of a result `Result[V, E | CrossError]` (`raw_result`).
+fn remote_result(h: &mut Heads, ret: u32) -> (u32, u32)?:
+    cross := h.names.item("std.remote", "CrossError")
+    pool := &h.names.pool
+    let (def, args) = pool.adt(ret)?
+    if def != h.names.known.result || pool.list_len(args) != 2:
+        return .None
+    let .Adt(.Sum, members) = pool.get(pool.list_at(args, 1)) else:
+        return .None
+    if pool.list_len(members) != 2:
+        return .None
+    let (last, _) = pool.adt(pool.list_at(members, 1))?
+    if last != cross:
+        return .None
+    .Some((pool.list_at(args, 0), pool.list_at(members, 0)))

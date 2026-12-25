@@ -7,8 +7,8 @@
 ## what a type parameter stands for. A result slot takes the variables that
 ## may flow there.
 ##
-## A call whose callee writes a result path or a lifetime in a function type
-## or in an `Fn` bound is left to the Rust checker.
+## A call whose callee writes a lifetime in a function type or in an `Fn`
+## bound is left to the Rust checker.
 ##
 ## Cost: the slots of the call's types and the links its bounds write.
 use std.collections.Set
@@ -40,6 +40,7 @@ use pkg.check.deps.layout.{
     referent,
 }
 use pkg.check.deps.loan_shapes.Shapes
+use pkg.check.deps.path.call_paths
 use pkg.check.deps.sig.{ANON, ANY, DepSig, Elided, NO_SOURCE, dep_of, dep_of_fn, trait_lifetimes}
 use pkg.check.deps.var.{Link, Var}
 use pkg.resolve.item.{FnSig, Generic, Item}
@@ -90,6 +91,9 @@ pub struct CallSig:
     ## its captures, and where each top slot of its result lies in the
     ## bound's (`fn.closure.lifetime.return.scoped`).
     pub scoped: List[(u32, List[Spot])] = []
+    ## Each argument that the result holds only a part of, and the steps to
+    ## the part (`ref.result.path.caller`).
+    pub parts: List[(u32, List[u32])] = []
 
 impl CallSig:
     # Whether an argument has a lifetime that another place may name.
@@ -149,10 +153,6 @@ impl Origins:
     fn reaches_result(&self, v: Var) -> bool:
         self.all || self.returned.contains(&self.class(v))
 
-fn push_var(v: Var, classes: &Map[Var, u32], order: &mut List[Var]) -> void:
-    if !classes.contains_key(&v):
-        order.push(v)
-
 # Linear in the variables and links.
 fn origins(sig: &CallSig) -> Origins:
     let mut near: Map[Var, List[Var]] = {}
@@ -171,11 +171,12 @@ fn origins(sig: &CallSig) -> Origins:
         order.push(a)
         order.push(b)
     let mut classes: Map[Var, u32] = {}
-    let count: u32 = 0
     let mut work: List[Var] = []
     for v in order:
         if classes.contains_key(&v):
             continue
+        # A class is named by how many variables came before it, as in Rust hd.
+        count := u32(classes.len())
         classes[v] = count
         work.push(v)
         while true:
@@ -188,7 +189,6 @@ fn origins(sig: &CallSig) -> Origins:
                             classes[*next] = count
                             work.push(*next)
                 .None => pass
-        count += 1
     let mut returned: Set[u32] = Set::new()
     for o in &sig.outs:
         for v in o:
@@ -404,7 +404,8 @@ impl Through:
         l := slot_of(&self.target, usize(index), s)
         if l != 0: .Some(.Life(l)) else: .None
 
-fn sig_of(item: &Item) -> FnSig?:
+## The signature of the function or method `item`.
+pub fn sig_of(item: &Item) -> FnSig?:
     match &item.data:
         .Fn(sig, _) => .Some(sig.clone())
         .Method(_, sig, _, _) => .Some(sig.clone())
@@ -465,8 +466,6 @@ impl Calls:
         for l in &sig.fn_lifetimes:
             if l.any(fn(x): *x != 0):
                 return .Err("call with a lifetime in a function type")
-        if !sig.paths.is_empty() || !sig.crossing.is_empty():
-            return .Err("call with a result path")
         for g in &sig.generics:
             match fn_bound(ls.u.names, g):
                 .Some((_, _, true)) => return .Err("call with a lifetime in a function type")
@@ -486,6 +485,10 @@ impl Calls:
                         if lts[k] != 0:
                             out.links.push((.Life(u32(k + 1)), .Own(lts[k])))
                 .None => pass
+        for (p, steps) in call_paths(ls, &sig, &dep):
+            match b.call_args(i).get(p):
+                .Some(a) if a != NONE && !is_const(a) => out.parts.push((a, steps))
+                _ => pass
         out.guard = out.result && !intrinsic(item)
         out.store = held && out.shared() && writes(ls, &sig)
         self.finish(ls, b, i, &mut out)
