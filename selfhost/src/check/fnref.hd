@@ -8,6 +8,7 @@
 ## method of a trait value are left to Rust hd.
 ##
 ## Cost: a lookup for each name and the parameters of its signature.
+use pkg.check.normal.rigid
 use pkg.check.body.{Ck, Declined, Member, Through, Value}
 use pkg.check.bounds.{CHOICE_BOUND, CHOICE_TRAIT_VALUE}
 use pkg.check.consts.solvable
@@ -164,6 +165,7 @@ pub fn chosen(ck: &mut Ck, c: &Member) -> Result[Through?, Declined]:
     bounded := match ck.names.pool.get(t):
         .Param(_, _) => true
         .Opaque(_, _, _, _, _) => true
+        .Assoc(_, _, _, _) => rigid(&ck.names.pool, t)
         _ => false
     if bounded:
         let .Some(item) = ck.m.u.item(c.def) else:

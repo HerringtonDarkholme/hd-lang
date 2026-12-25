@@ -1,0 +1,301 @@
+## Whether an implementation's method borrows its result only from where the
+## trait's method lets it (`trait.impl.lifetime.subtype`). A port of
+## `DepSig::align_trait_impl` and `Ck::fn_deps_fit` of `dep_results.rs`.
+##
+## The maps are compared slot by slot and not as the interned maps of function
+## types, as Rust hd does: an interned map is empty as soon as one result slot
+## has no input, so two methods that each return one `&'static` slot would
+## match whatever their other slots borrow.
+##
+## Cost: the slots of the two signatures, and each result slot against each
+## parameter slot.
+use pkg.check.deps.bound.Lives
+use pkg.check.deps.layout.{Key, Layouts, layouts}
+use pkg.check.deps.sig.{
+    ANON,
+    ANY,
+    DepSig,
+    Header,
+    NO_SOURCE,
+    STATIC,
+    arg_ids,
+    dep_of,
+    dep_sig,
+    ref_ids_of,
+}
+use pkg.resolve.item.{FnSig, ImplData}
+use pkg.resolve.state.Unit
+
+# The slots that type parameters add to the trait's parameters, each at a
+# lifetime of its own from `next` on.
+struct Fresh:
+    at: Map[(u32, u16, usize), u32] = {}
+    next: u32
+
+# The lifetimes that the slots of `actual`, the implementation's type of a
+# parameter, take from the trait's declared type `decl`, whose slots have the
+# lifetimes `ids`; `.None` where the two do not line up.
+fn param_ids(
+    ls: &mut Layouts,
+    header: &Header,
+    decl: u32,
+    ids: &List[u32],
+    actual: u32,
+    fresh: &mut Fresh,
+) -> List[u32]?:
+    let mut out: List[u32] = []
+    for key in ls.line_up(decl, actual, false)?:
+        out.push(
+            (match key:
+                .Decl(j) => header.remap(ids.get(j)?)
+                .Param(owner, index, s) =>
+                    written := header.target(owner, index, s)
+                    if written != 0:
+                        written
+                    else:
+                        next := fresh.next
+                        id := *fresh.at.get_or_insert((owner, index, s), next)
+                        if id == next:
+                            fresh.next += 1
+                        id
+                _ => NO_SOURCE)
+        )
+    .Some(out)
+
+# The lifetimes that the slots of `ret`, the implementation's result, may
+# take. A slot that the implementation fills in, from a trait's type argument
+# or an associated type of `Self`, has the lifetime `outs` that its own result
+# gives it where the header writes that lifetime
+# (`ref.lifetime.impl-target.assoc`, `ref.lifetime.trait.bound-argument`).
+fn result_ids(
+    ls: &mut Layouts,
+    header: &Header,
+    dep: &DepSig,
+    ret: u32,
+    outs: &List[u32],
+) -> List[u32]?:
+    let mut lives = Lives::new()
+    keys := ls.line_up(dep.ret, ret, true)?
+    let mut out: List[u32] = []
+    for at in 0..keys.len():
+        id := outs.get(at).unwrap_or(NO_SOURCE)
+        of_self := id != 0 && header.self_lifetimes.contains(&id)
+        out.push(
+            (match keys[at]:
+                .Decl(j) => header.remap(dep.outs.get(j)?)
+                .AllOf(owner, index, t) =>
+                    if owner != header.trait_def || index != 0:
+                        return .None
+                    named := (
+                        of_self
+                        || (*lives.of_proj(ls, t)).any(fn(l): header.remap(*l) == id)
+                        || header.held(&ls.u.names.pool, t, id)
+                    )
+                    if named: id else: NO_SOURCE
+                .Param(owner, index, s) =>
+                    written := header.target(owner, index, s)
+                    if owner == header.trait_def && index > 0:
+                        if of_self || (id != 0 && written == id): id else: NO_SOURCE
+                    else if written != 0:
+                        written
+                    else:
+                        return .None
+                .Nothing => NO_SOURCE)
+        )
+    .Some(out)
+
+# Whether a result slot at `got` of a method whose parameters' slots have the
+# lifetimes `ins` depends only on parameters that the trait's, with `want` and
+# `want_ins`, permits.
+fn slot_fits(got: u32, ins: &List[u32], want: u32, want_ins: &List[u32]) -> bool:
+    # What lives as long as the program depends on no parameter.
+    if got == STATIC:
+        return true
+    if got == NO_SOURCE || want == NO_SOURCE:
+        return false
+    if want == ANY:
+        return true
+    if got == ANY:
+        return want_ins.all(fn(w): *w == want)
+    if !ins.contains(&got):
+        return false
+    for k in 0..ins.len():
+        if ins[k] == got && want_ins[k] != want:
+            return false
+    true
+
+## Whether the result of the method `sig` of the implementation `data`, which
+## declares `count` lifetimes, may borrow what it does: only from parameters
+## that `want`, the trait's method, lets it borrow from.
+pub fn borrows_fit(u: *mut Unit, data: &ImplData, count: usize, want: &FnSig, sig: &FnSig) -> bool:
+    if u.names.pool.ref_slots(sig.ret) == 0:
+        return true
+    let mut ls = layouts(u, u.names.known.suspend)
+    got := dep_of(&mut ls, sig)
+    dep := dep_sig(&mut ls, &want.params, want.receiver, want.ret, &want.lifetimes)
+    args := u.names.pool.list_items(data.trait_args)
+    header := Header {
+        trait_def: data.trait_def,
+        trait_lifetimes: [for l in &data.trait_lifetimes => u32(*l)],
+        self_lifetimes: [for l in &data.self_lifetimes => u32(*l)],
+        arg_lifetimes: arg_ids(&mut ls, &args, &[for l in &data.trait_slots => u32(*l)]),
+        count,
+    }
+    let slots: usize = 0
+    for (_, ids) in &dep.params:
+        slots += ids.len()
+    let mut fresh = Fresh { next: ANON + u32(slots) }
+    let mut ins: List[u32] = []
+    let mut want_ins: List[u32] = []
+    for k in 0..dep.params.len():
+        let (actual, own) = &got.params[k]
+        let .Some(ids) = param_ids(
+            &mut ls,
+            &header,
+            dep.params[k]._0,
+            &dep.params[k]._1,
+            actual,
+            &mut fresh,
+        ) else:
+            return false
+        ins.extend(ref_ids_of(&mut ls, actual, own))
+        want_ins.extend(ref_ids_of(&mut ls, actual, &ids))
+    let .Some(may) = result_ids(&mut ls, &header, &dep, got.ret, &got.outs) else:
+        return false
+    outs := ref_ids_of(&mut ls, got.ret, &got.outs)
+    wants := ref_ids_of(&mut ls, got.ret, &may)
+    if ins.len() != want_ins.len() || outs.len() != wants.len():
+        return false
+    for r in 0..outs.len():
+        if !slot_fits(outs[r], &ins, wants[r], &want_ins):
+            return false
+    true
+
+# The traits that the tests implement.
+let TRAITS: string = """struct Point:
+    x: i64
+    y: i64
+
+struct Pair:
+    a: i64
+    b: i64
+
+trait Pick:
+    fn pick(&self, other: &Point) -> &i64
+
+trait PickOf['a]:
+    fn of(&self, other: &'a Point) -> &'a i64
+
+trait Both:
+    fn both['a](&'a self, other: &'a Point) -> &'a i64
+
+trait Fixed:
+    fn fixed(&'static self, other: &Point) -> &'static i64
+
+trait Two:
+    fn two['a](&self, other: &'a Point) -> (&'static i64, &'a i64)
+
+"""
+
+tests:
+    use pkg.check.alone.verdict
+
+    it("an implementation borrows from what the trait lets it"):
+        assert_equal(
+            verdict(
+                TRAITS
+                + """impl Pick for Pair:
+    fn pick(&self, other: &Point) -> &i64:
+        &self.a
+""",
+            ),
+            "taken",
+        )
+        # A subset of what the trait permits (`trait.impl.lifetime.subtype`).
+        assert_equal(
+            verdict(
+                TRAITS
+                + """impl Both for Pair:
+    fn both(&self, other: &Point) -> &i64:
+        &self.a
+""",
+            ),
+            "taken",
+        )
+        assert_equal(
+            verdict(
+                TRAITS
+                + """impl['b] PickOf['b] for Pair:
+    fn of(&self, other: &'b Point) -> &'b i64:
+        &other.x
+""",
+            ),
+            "taken",
+        )
+
+    it("an implementation borrows from no other parameter"):
+        assert_equal(
+            verdict(
+                TRAITS
+                + """impl Pick for Pair:
+    fn pick['a](&self, other: &'a Point) -> &'a i64:
+        &other.x
+""",
+            ),
+            "trait-method-signature: result that borrows from another parameter",
+        )
+        assert_equal(
+            verdict(
+                TRAITS
+                + """impl['b] PickOf['b] for Pair:
+    fn of(&self, other: &'b Point) -> &i64:
+        &self.a
+""",
+            ),
+            "trait-method-signature: result that borrows from another parameter",
+        )
+        # A static slot beside it hides nothing.
+        assert_equal(
+            verdict(
+                TRAITS
+                + """impl Two for Pair:
+    fn two['a](&'a self, other: &Point) -> (&'static i64, &'a i64):
+        panic("none")
+""",
+            ),
+            "trait-method-signature: result that borrows from another parameter",
+        )
+
+    it("an associated type of the target holds the target's lifetimes"):
+        head := """struct Points['a]:
+    at: &'a Point
+
+trait Each:
+    type Item
+    fn each(&mut self) -> Self::Item
+
+"""
+        assert_equal(
+            verdict(
+                TRAITS
+                + head
+                + """impl['a] Each for Points['a]:
+    type Item = &'a i64
+    fn each(&mut self) -> &'a i64:
+        &self.at.x
+""",
+            ),
+            "taken",
+        )
+        assert_equal(
+            verdict(
+                TRAITS
+                + head
+                + """impl['a] Each for Points['a]:
+    type Item = &'a i64
+    fn each['s](&'s mut self) -> &'s i64:
+        &self.at.x
+""",
+            ),
+            "trait-method-signature: result that borrows from another parameter",
+        )

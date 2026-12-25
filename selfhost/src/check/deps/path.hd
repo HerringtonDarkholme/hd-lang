@@ -1,0 +1,267 @@
+## Result paths, `&'p.f T` (`ref.result.path.*`): the steps that one names,
+## what part of an argument a call's result then holds, and what of its
+## parameter a body returns there. A port of `path_steps`, `call_paths` and
+## `path_ref` of `dep_results.rs` and `dep_results/constraints.rs`.
+##
+## Cost: the steps written, and for a call each path against each parameter
+## that has the path's lifetime.
+use pkg.check.deps.layout.{Layouts, referent}
+use pkg.check.deps.sig.{ANY, DepSig, PATH, path_slots}
+use pkg.resolve.item.FnSig
+use pkg.resolve.state.Unit
+use pkg.tir.body.{PROJ_DEREF, PROJ_FIELD, word}
+
+## A field that a path names: the struct that declares it, and whether other
+## modules see it.
+pub type Named = (u32, bool)
+
+# The index of the tuple element that `name` writes, as `_1`.
+fn element(name: string) -> usize?:
+    if !name.starts_with("_"):
+        return .None
+    match u32::parse_radix(name.slice(1, name.len()), 10):
+        .Ok(k) => .Some(usize(k))
+        .Err(_) => .None
+
+## The steps of the path `fields` from what a parameter of type `t0` refers
+## to, with the counted references between them, or the error; `seen` gets
+## the fields.
+pub fn steps(
+    u: &mut Unit,
+    t0: u32,
+    fields: &List[u32],
+    seen: &mut List[Named],
+) -> Result[List[u32], string]:
+    unknown := "unknown-field: step of a result path"
+    let mut out: List[u32] = []
+    let t = referent(&u.names.pool, t0)
+    for name in fields:
+        while true:
+            let .Ref(inner, _, counted) = u.names.pool.get(t) else:
+                break
+            if !counted:
+                return .Err("references-not-yet-checked: result path through a local reference")
+            out.push(PROJ_DEREF)
+            t = inner
+        match u.names.pool.get(t):
+            .Adt(.Product(false), args) =>
+                let .Some(k) = element(u.names.text(*name)) else:
+                    return .Err(unknown)
+                if k >= u.names.pool.list_len(args):
+                    return .Err(unknown)
+                out.push(PROJ_FIELD | u32(k))
+                t = u.names.pool.list_at(args, k)
+            .Adt(.Declared(def), args) =>
+                let .Some(item) = u.item(def) else:
+                    return .Err(unknown)
+                let .Struct(declared, _) = &item.data else:
+                    return .Err(unknown)
+                let .Some(k) = declared.position(fn(f): f.name == *name) else:
+                    return .Err(unknown)
+                seen.push((def, declared[k].public || declared[k].embedded))
+                out.push(PROJ_FIELD | u32(k))
+                types := u.names.pool.list_items(args)
+                t = u.names.pool.subst_owner(declared[k].ty, def, &types)
+            _ => return .Err(unknown)
+    .Ok(out)
+
+## By parameter of a call of `sig`, whose map is `dep`: the steps its result's
+## paths share, where the parameter's lifetime reaches only result slots that
+## name a path of it (`ref.result.path.caller`, `ref.result.path.caller.whole`).
+pub fn call_paths(ls: &mut Layouts, sig: &FnSig, dep: &DepSig) -> List[(usize, List[u32])]:
+    let mut out: List[(usize, List[u32])] = []
+    if sig.paths.is_empty():
+        return out
+    slots := path_slots(ls, sig.ret, &sig.paths)
+    for p in 0..dep.params.len():
+        let .Some(id) = dep.params[p]._1.get(0) else:
+            continue
+        let mut mine: List[usize] = []
+        for k in 0..slots.len():
+            if slots[k]._1 == u32(p):
+                mine.push(k)
+        if mine.is_empty() || p >= sig.params.len():
+            continue
+        let whole = false
+        for r in 0..dep.outs.len():
+            only := mine.any(fn(k): slots[*k]._0 == r)
+            whole = whole || dep.outs[r] == ANY || (dep.outs[r] == id && !only)
+        for q in 0..dep.params.len():
+            whole = whole || (q != p && dep.params[q]._1.contains(&id))
+        if whole:
+            continue
+        let shared: List[u32]? = .None
+        for k in &mine:
+            let mut seen: List[Named] = []
+            found := steps(ls.u, sig.params[p]._1, &sig.paths[*k].fields, &mut seen).unwrap_or([])
+            shared = .Some(
+                (match &shared:
+                    .Some(s) => common(s, &found)
+                    .None => found)
+            )
+        match shared:
+            .Some(s) if !s.is_empty() => out.push((p, s))
+            _ => pass
+    out
+
+# The steps that both paths start with.
+fn common(a: &List[u32], b: &List[u32]) -> List[u32]:
+    let n: usize = 0
+    while n < a.len() && n < b.len() && a[n] == b[n]:
+        n += 1
+    a.slice(0, n)
+
+## A result path of the body itself: its parameter and its steps, which start
+## with the parameter's dereference.
+pub type OwnPath = (u32, List[u32])
+
+## The result paths that the body of `sig` writes, or the first one's error
+## (`ref.result.path.fields`, `ref.result.path.not-yet`). `ids`, the
+## lifetimes that each top slot of its result may depend on, get each path's
+## mark: `PATH` and its number, on every slot where the shapes do not line up
+## (`ref.result.path.callee`). `seen` gets the fields that the paths name.
+pub fn own_paths(
+    ls: &mut Layouts,
+    sig: &FnSig,
+    ids: &mut List[List[u32]],
+    seen: &mut List[Named],
+) -> Result[List[OwnPath], string]:
+    let mut out: List[OwnPath] = []
+    tops := ls.of(sig.ret).tops.clone()
+    slots := path_slots(ls, sig.ret, &sig.paths)
+    for k in 0..slots.len():
+        let (slot, p) = slots[k]
+        let mut path: List[u32] = [PROJ_DEREF]
+        path.extend(steps(ls.u, sig.params[usize(p)]._1, &sig.paths[k].fields, seen)?)
+        if !tops.contains(&slot):
+            return .Err("references-not-yet-checked: result path on an inner reference")
+        for x in 0..ids.len():
+            if !ids[x].is_empty() && (tops.len() != ids.len() || tops[x] == slot):
+                ids[x].push(PATH + word(k))
+        out.push((p, path))
+    .Ok(out)
+
+tests:
+    use pkg.check.alone.{judge, judge_parts}
+
+    it("returns only a reference into the path"):
+        escapes := "local-reference-escapes: reference kept where it may not go"
+        judge_parts(
+            [
+                (
+                    "ref.result.path.callee",
+                    "fn f(t: &Team) -> &'t.lead i32:\n    &t.lead.age\n",
+                    "taken",
+                ),
+                (
+                    "ref.result.path.callee",
+                    "fn f(t: &Team, c: bool) -> &'t.lead i32:\n    r := &t.lead.name\n    if c: &t.lead.age else: r\n",
+                    "taken",
+                ),
+                (
+                    "ref.result.path.callee",
+                    "fn f(t: &Team) -> &'t.lead i32:\n    &t.size\n",
+                    escapes,
+                ),
+                (
+                    "ref.result.path.callee",
+                    "fn f(t: &Team, c: bool) -> &'t.lead i32:\n    r := &t.size\n    if c: &t.lead.age else: r\n",
+                    escapes,
+                ),
+                # A call's result may point anywhere in its source.
+                (
+                    "ref.result.path.callee",
+                    "fn f(u: &User) -> &'u.name i32:\n    name(u)\n",
+                    escapes,
+                ),
+                (
+                    "ref.result.path.callee",
+                    "fn f(u: &User, v: &User) -> &'u.name i32:\n    &v.name\n",
+                    escapes,
+                ),
+                (
+                    "ref.result.path.tuple-element",
+                    "fn f(t: &Team) -> &'t.pair._1 i32:\n    &t.pair._1.age\n",
+                    "taken",
+                ),
+                (
+                    "ref.result.path.tuple-element",
+                    "fn f(t: &Team) -> &'t.pair._1 i32:\n    &t.pair._0\n",
+                    escapes,
+                ),
+                (
+                    "ref.result.path.pointer",
+                    "fn f(t: &Team) -> &'t.boss.name i32:\n    &t.boss.name\n",
+                    "taken",
+                ),
+                (
+                    "ref.result.path.pointer",
+                    "fn f(t: &Team) -> &'t.boss.name i32:\n    &t.boss.age\n",
+                    escapes,
+                ),
+            ],
+        )
+
+    it("refuses a step that names no field it may"):
+        unknown := "unknown-field: step of a result path"
+        judge(
+            [
+                (
+                    "ref.result.path.fields",
+                    "fn f(u: &User) -> &'u.nothing i32:\n    &u.name\n",
+                    unknown,
+                ),
+                (
+                    "ref.result.path.fields",
+                    "fn f(u: &(i32, i32)) -> &'u._2 i32:\n    &u._1\n",
+                    unknown,
+                ),
+                (
+                    "ref.result.path.not-yet",
+                    "fn f(p: &Pair[&User, i32]) -> &'p.a.name i32:\n    &p.a.name\n",
+                    "references-not-yet-checked: result path through a local reference",
+                ),
+                (
+                    "ref.result.path.public",
+                    "pub fn f(u: &User) -> &'u.name i32:\n    &u.name\n",
+                    "private-type-leak: step of a result path",
+                ),
+            ],
+        )
+
+    it("holds only the path's part of the argument after the call"):
+        conflict := "conflicting-access: conflicting use of a borrowed place"
+        judge_parts(
+            [
+                (
+                    "ref.result.path.caller",
+                    "fn f(t: &mut Team) -> i32:\n    l := lead(t)\n    t.size = 2\n    l.age\n",
+                    "taken",
+                ),
+                (
+                    "ref.result.path.caller",
+                    "fn f(t: &mut Team) -> i32:\n    l := lead(t)\n    t.lead.age = 2\n    l.age\n",
+                    conflict,
+                ),
+                (
+                    "ref.result.path.caller",
+                    "fn f(t: &mut Team) -> void:\n    l := lead_mut(t)\n    t.size += 1\n    l.age = t.size\n",
+                    "taken",
+                ),
+                (
+                    "ref.result.path.caller",
+                    "fn f(t: &mut Team) -> void:\n    l := lead_mut(t)\n    l.age = t.lead.name\n    l.name = 1\n",
+                    conflict,
+                ),
+                (
+                    "ref.result.path.caller",
+                    "fn f(t: &mut Team, by: Team) -> i32:\n    l := lead(t)\n    *t = by\n    l.age\n",
+                    conflict,
+                ),
+                (
+                    "ref.result.path.caller.whole",
+                    "fn both_of['a](t: &'a Team, o: &'a i32) -> &'t.lead User:\n    &t.lead\n\nfn f(t: &mut Team, n: i32) -> i32:\n    l := both_of(t, &n)\n    t.size = 2\n    l.age\n",
+                    conflict,
+                ),
+            ],
+        )

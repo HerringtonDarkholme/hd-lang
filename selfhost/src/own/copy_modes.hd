@@ -1,0 +1,146 @@
+## The ownership passes that settle what each read and capture copies, and
+## which place a borrowed value stands for: ports of `copy_borrows`,
+## `lend_places` and `copy_captures` of `hd_tir::own`. Each is linear in
+## the body's instructions and operands.
+use pkg.own.cx.{OwnCx, Tri}
+use pkg.own.shape.is_borrow
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_COPY,
+    CAP_SHARED,
+    L_COPY_CAPTURE,
+    Place,
+    READ_BORROW,
+    READ_COPY,
+    READ_USE,
+    is_const,
+    word,
+}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{OPS_A, OP_PLACE, READ, REF, STORE}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+
+## The checker's `borrow` of a value an instance copies becomes a `copy`.
+## One of a value no instance copies stays, and so does one nothing uses:
+## the mark that keeps a place alive to a cleanup suite. An unmarked read
+## is an error.
+pub fn copy_borrows(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    let mut copied: List[usize] = []
+    for i in 0..b.len():
+        if b.tags[i] != READ:
+            continue
+        if b.b[i] == READ_USE:
+            return .Err("instruction $i: a `Read` reached the ownership passes unmarked")
+        if b.b[i] == READ_BORROW && cx.copies(b.ty[i]) == .Yes:
+            copied.push(i)
+    if copied.is_empty():
+        return .Ok(())
+    let mut used: List[bool] = List::filled(b.len(), false)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            used[usize(op.value)] = true
+    for i in &copied:
+        if used[*i]:
+            b.b[*i] = READ_COPY
+    .Ok(())
+
+## Each place rooted at a `borrow` read's value becomes the read's own
+## place, extended, as MIR projects the matched place itself; so does each
+## place rooted at a local whose one `Store` is of such a read and that no
+## closure captures. A place's root comes first, so one pass in order.
+pub fn lend_places(b: &mut Body) -> void:
+    let any = false
+    for i in 0..b.len():
+        if is_borrow(b, word(i)):
+            any = true
+            break
+    if !any:
+        return
+    # Each local's whole stores, or `NONE` when anything else may change it.
+    let mut stores: List[u32] = List::filled(b.local_ty.len(), 0)
+    for i in 0..b.len():
+        if b.tags[i] == STORE:
+            match view(b, b.a[i]).local():
+                .Some(l) => stores[usize(l)] += 1
+                .None => pass
+    for l in &b.cap_local:
+        stores[usize(*l)] = NONE
+    let mut lent: Map[u32, Place] = {}
+    let mut held: Map[u32, Place] = {}
+    for i in 0..b.len():
+        tag := b.tags[i]
+        borrow := tag == READ && b.b[i] == READ_BORROW
+        w := b.a[i]
+        if OPS_A[usize(tag)] != OP_PLACE || (lent.is_empty() && !borrow):
+            continue
+        if w & BARE_LOCAL != 0 && !borrow && tag != STORE:
+            if !held.contains_key(&(w & ~BARE_LOCAL)):
+                continue
+        let .Some(p) = b.decode_place(w) else:
+            continue
+        let mut p = p
+        let found: Place? = .None
+        match &p.root:
+            .Value(v) => found = place_of(&lent, v)
+            .Local(l) =>
+                if tag != STORE || !p.proj.is_empty():
+                    found = place_of(&held, l)
+            _ => pass
+        match found:
+            .Some(base) =>
+                # A reference addresses memory: a part of a value has none.
+                if tag != REF || !at_value(&base) || base.proj.contains(&.Deref):
+                    let mut whole = base
+                    whole.proj.extend(p.proj.clone())
+                    match whole.words():
+                        .Some(words) => b.a[i] = push_record(b, &words)
+                        .None => b.a[i] = bare(&whole)
+                    p = whole
+            .None => pass
+        let rooted = false
+        let target = NONE
+        match &p.root:
+            .Local(l) =>
+                rooted = true
+                if p.proj.is_empty():
+                    target = l
+            .Value(v) => rooted = !is_const(v)
+            _ => pass
+        if borrow && rooted:
+            lent[word(i)] = p
+        else if tag == STORE && target != NONE && stores[usize(target)] == 1:
+            match place_of(&lent, b.b[i]):
+                .Some(at) => held[target] = at
+                .None => pass
+
+fn place_of(places: &Map[u32, Place], key: u32) -> Place?:
+    match places.get(&key):
+        .Some(p) => .Some(p.clone())
+        .None => .None
+
+fn at_value(p: &Place) -> bool:
+    match &p.root:
+        .Value(_) => true
+        _ => false
+
+# The place word of a local's whole place.
+fn bare(p: &Place) -> u32:
+    match &p.root:
+        .Local(l) => l | BARE_LOCAL
+        _ => NONE
+
+## A capture the checker shares only because its type may not copy is a
+## copy in a body whose type for it does: no cell, no allocation, as
+## Swift's SIL decides a capture convention per specialization.
+pub fn copy_captures(b: &mut Body, cx: *dyn OwnCx) -> void:
+    for k in 0..b.cap_local.len():
+        l := usize(b.cap_local[k])
+        if b.cap_mode[k] == CAP_SHARED && b.local_flags[l] & L_COPY_CAPTURE != 0:
+            if cx.copies(b.local_ty[l]) == .Yes:
+                b.cap_mode[k] = CAP_COPY

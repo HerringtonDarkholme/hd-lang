@@ -1,0 +1,685 @@
+## Value locals: a port of `hd_tir::own::values`. A local is a **place**
+## when its storage is reached other than by reading or storing it whole or
+## by a field path: a `Ref` rooted at it with no dereference on the way, a
+## closure that shares it, or a store into a variant of it. One defined in
+## more than one block is a place too, since TIR has no join form. Every
+## other local is a **value**: a read of it is the value its last
+## definition before the read made.
+##
+## [`aliases`] drops a value local that only renames another, and
+## [`forward`] gives a stored value to the one read that takes it.
+use std.collections.Set
+use pkg.own.cx.OwnCx
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_KIND,
+    ROOT_LOCAL,
+    Slot,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{in_place, is_value, only_fields, shares}
+use pkg.tir.slots.{Loc, Operand, Use, for_blocks, operands, slots}
+use pkg.tir.splice.{edits, push_record}
+use pkg.tir.tag.{
+    BLOCK,
+    CLOSURE,
+    COERCE,
+    COPY_STRUCT,
+    IS,
+    LOAN_BEGIN,
+    MATCH,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    PRIM,
+    READ,
+    REF,
+    STORE,
+    SWITCH_TAG,
+}
+use pkg.tir.topo.{PlaceView, Topology, is_await, topology, view}
+use pkg.types.intern.NONE
+
+## The class of a local that is a place; any other class is the number of
+## definitions of a value local: its stores, and one for a parameter.
+pub let PLACE: u32 = 0xFFFFFFFF
+
+# Whether a slot names an instruction as no operand value.
+fn is_statement(slot: &Slot) -> bool:
+    match slot:
+        .Inst => true
+        _ => false
+
+fn captures(b: &Body, i: usize) -> (usize, usize):
+    at := usize(b.b[i]) + 1
+    from := usize(b.extra[at])
+    (from, from + usize(b.extra[at + 1]))
+
+## The class of each local of `b`. Cost: two passes over the body.
+pub fn classify(b: &Body) -> List[u32]:
+    let mut out: List[u32] = List::with_capacity(b.local_ty.len())
+    for flags in &b.local_flags:
+        out.push(if flags & L_PARAM != 0: 1 else: 0)
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == REF:
+            match storage_local(b, b.a[i]):
+                .Some(l) => out[usize(l)] = PLACE
+                .None => pass
+        else if tag == STORE:
+            p := view(b, b.a[i])
+            let .Some(l) = p.local() else:
+                continue
+            if only_fields(b, &p):
+                if out[usize(l)] != PLACE:
+                    out[usize(l)] += 1
+            else if !p.has_deref(b):
+                out[usize(l)] = PLACE
+        else if tag == CLOSURE:
+            let (from, to) = captures(b, i)
+            for c in from..to:
+                if c < b.cap_mode.len() && shares(b.cap_mode[c]):
+                    out[usize(b.cap_local[c])] = PLACE
+    joined(b, &mut out)
+    out
+
+# Marks as places the value locals defined in more than one block. A
+# parameter's entry value is defined in its sub-body's root block.
+fn joined(b: &Body, out: &mut List[u32]) -> void:
+    if !out.any(fn(c: &u32) -> bool: *c > 1 && *c != PLACE):
+        return
+    let mut home: List[u32] = List::filled(out.len(), NONE)
+    if !b.sub_root.is_empty():
+        for l in 0..home.len():
+            if b.local_flags[l] & L_PARAM != 0:
+                home[l] = b.sub_root[0]
+    for s in 1..b.sub_params.len():
+        for l in b.sub_param_locals(s):
+            home[usize(l)] = b.sub_root[s]
+    for i in 0..b.len():
+        if b.tags[i] != BLOCK:
+            continue
+        at := usize(b.a[i]) + 1
+        for k in 0..b.record_len(b.a[i]):
+            m := usize(b.extra[at + k])
+            if m >= b.len() || b.tags[m] != STORE:
+                continue
+            p := view(b, b.a[m])
+            let .Some(local) = p.local() else:
+                continue
+            l := usize(local)
+            if out[l] <= 1 || out[l] == PLACE || !only_fields(b, &p):
+                continue
+            if home[l] == NONE:
+                home[l] = word(i)
+            else if home[l] != word(i):
+                out[l] = PLACE
+
+# The local whose own storage place word `w` names, directly or through a
+# chain of reads, when no step on the way is a dereference. A longer chain
+# than 64 reads names none, as in the Rust pass.
+fn storage_local(b: &Body, w: u32) -> u32?:
+    let at = w
+    for _ in 0..64:
+        p := view(b, at)
+        if p.has_deref(b):
+            return .None
+        match p.root:
+            .Local(l) => return .Some(l)
+            .Value(r) =>
+                if b.tags[usize(r)] != READ:
+                    return .None
+                at = b.a[usize(r)]
+            _ => return .None
+    .None
+
+fn suspends(b: &Body) -> bool:
+    b.tags.any(fn(tag: &u8) -> bool: is_await(*tag))
+
+# The local store `i` writes whole with a whole read of a local: the two
+# locals and the read.
+fn renames(b: &Body, i: usize) -> (u32, u32, u32)?:
+    if b.tags[i] != STORE || is_const(b.b[i]):
+        return .None
+    p := view(b, b.a[i])
+    to := p.local()?
+    r := usize(b.b[i])
+    if !p.whole() || b.tags[r] != READ:
+        return .None
+    q := view(b, b.a[r])
+    from := q.local()?
+    if q.whole(): .Some((to, from, word(r))) else: .None
+
+## Value locals that only rename another (`b := a`): each read of `b` reads
+## `a`, and the store and its read go. Both name one value for all of `b`'s
+## life. `b` has one whole store, of a whole read of `a`, and every use of
+## it follows that store in the store's block. A local that holds a
+## reference, but a function value's, keeps its name, and a body that
+## suspends keeps its locals. Cost: a fixed number of passes, and for each
+## renaming its local's own uses times the depth of their blocks.
+pub fn aliases(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    if suspends(b) || cx.suspending(b.item):
+        return .Ok(())
+    let mut found: List[(usize, (u32, u32, u32))] = []
+    for i in 0..b.len():
+        match renames(b, i):
+            .Some(r) => found.push((i, r))
+            .None => pass
+    if found.is_empty():
+        return .Ok(())
+    classes := classify(b)
+    topo := topology(b)
+    n := b.local_ty.len()
+    let mut unshared: List[bool] = List::filled(n, true)
+    for c in &b.cap_local:
+        unshared[usize(*c)] = false
+    let mut named: List[u32] = List::filled(b.len(), 0)
+    let mut ops: List[Operand] = []
+    for i in 0..b.len():
+        # A loan names its site, and a block its statements: no use.
+        member := b.tags[i] == BLOCK || b.tags[i] == LOAN_BEGIN
+        slots(b, i, &mut ops)
+        for op in &ops:
+            if !(member && is_statement(&op.slot)) && usize(op.value) < named.len():
+                named[usize(op.value)] += 1
+    touches := touches(b)
+    let mut to: List[u32] = List::filled(n, NONE)
+    let mut ed = edits()
+    for (i, (x, from, r)) in &found:
+        xi := usize(x)
+        fi := usize(from)
+        if (
+            x != from
+            && named[usize(r)] == 1
+            && classes[xi] == 1
+            && classes[fi] == 1
+            && b.local_flags[xi] & L_PARAM == 0
+            && unshared[xi]
+            && b.local_ty[xi] == b.local_ty[fi]
+            && cx.counted(b.local_ty[xi])
+            && (!cx.holds_ref(b.local_ty[xi]) || cx.function_value(b.local_ty[xi]))
+            && uses_follow(&topo, &touches, x, i)
+        ):
+            to[xi] = from
+            ed.remove(word(i))
+            ed.remove(r)
+    if ed.is_empty():
+        return .Ok(())
+    # Each chain of renamings is followed once, then points at its end.
+    for l in 0..n:
+        let end = word(l)
+        while to[usize(end)] != NONE:
+            end = to[usize(end)]
+        let at = word(l)
+        while at != end:
+            next := to[usize(at)]
+            to[usize(at)] = end
+            at = next
+    for i in 0..b.len():
+        if b.tags[i] != READ && b.tags[i] != STORE && b.tags[i] != REF:
+            continue
+        w := b.a[i]
+        let .Some(l) = view(b, w).local() else:
+            continue
+        end := to[usize(l)]
+        if end == NONE:
+            continue
+        if w & BARE_LOCAL != 0:
+            b.a[i] = end | BARE_LOCAL
+        else:
+            b.extra[usize(w) + 2] = end
+    _ := ed.apply(b, &topo)?
+    .Ok(())
+
+# Per local, the instructions that read it, store it or take a reference to
+# it, in body order.
+struct Touches:
+    starts: List[u32]
+    items: List[u32]
+
+fn touched(b: &Body, i: usize) -> u32?:
+    tag := b.tags[i]
+    if tag == READ || tag == STORE || tag == REF: view(b, b.a[i]).local() else: .None
+
+fn touches(b: &Body) -> Touches:
+    n := b.local_ty.len()
+    let mut starts: List[u32] = List::filled(n + 1, 0)
+    for i in 0..b.len():
+        match touched(b, i):
+            .Some(l) => starts[usize(l) + 1] += 1
+            .None => pass
+    for l in 0..n:
+        starts[l + 1] += starts[l]
+    let mut next = starts.clone()
+    let mut items: List[u32] = List::filled(usize(starts[n]), 0)
+    for i in 0..b.len():
+        match touched(b, i):
+            .Some(l) =>
+                items[usize(next[usize(l)])] = word(i)
+                next[usize(l)] += 1
+            .None => pass
+    Touches { starts, items }
+
+# Whether every use of local `l` comes after store `s` in `s`'s block.
+fn uses_follow(topo: &Topology, touches: &Touches, l: u32, s: usize) -> bool:
+    home := topo.blk[s]
+    for k in usize(touches.starts[usize(l)])..usize(touches.starts[usize(l) + 1]):
+        let x = touches.items[k]
+        if usize(x) == s:
+            continue
+        while x != NONE && topo.blk[usize(x)] != home:
+            x = if topo.is_root[usize(x)]: NONE else: topo.blk[usize(x)]
+        if x == NONE || topo.pos[usize(x)] <= topo.pos[s]:
+            return false
+    true
+
+# A plain statement has no call, store, suspension or child block, so the
+# forwarded value's uses see what the local's read saw.
+fn plain(tag: u8) -> bool:
+    (
+        tag == READ
+        || tag == PRIM
+        || tag == COERCE
+        || tag == NEW_STRUCT
+        || tag == NEW_TUPLE
+        || tag == NEW_VARIANT
+        || tag == IS
+        || tag == COPY_STRUCT
+    )
+
+# Each instruction's interval in a walk of the structured control flow: a
+# store dominates a use inside its block when it starts before the use. A
+# child block listed apart is met at its owner only.
+fn lexical_intervals(b: &Body, topo: &Topology) -> (List[u32], List[u32]):
+    let mut start: List[u32] = List::filled(b.len(), NONE)
+    let mut end: List[u32] = List::filled(b.len(), NONE)
+    let mut stack: List[(u32, bool)] = []
+    let mut scratch: List[Operand] = []
+    let mut blocks: List[u32] = []
+    let clock: u32 = 0
+    for root in &b.sub_root:
+        stack.push((*root, false))
+        while true:
+            let .Some(top) = stack.pop() else:
+                break
+            i := usize(top._0)
+            if top._1:
+                end[i] = clock
+                continue
+            if start[i] != NONE:
+                continue
+            start[i] = clock
+            clock += 1
+            stack.push((top._0, true))
+            if b.tags[i] == BLOCK:
+                at := usize(b.a[i]) + 1
+                let k = b.record_len(b.a[i])
+                while k > 0:
+                    k -= 1
+                    m := b.extra[at + k]
+                    apart := topo.owner[usize(m)] == NONE && !topo.is_root[usize(m)]
+                    if b.tags[usize(m)] != BLOCK || apart:
+                        stack.push((m, false))
+            else:
+                blocks.clear()
+                for_blocks(b, i, &mut scratch, &mut blocks)
+                for child in &blocks:
+                    if topo.owner[usize(*child)] == top._0 && !topo.is_root[usize(*child)]:
+                        stack.push((*child, false))
+    (start, end)
+
+# Per statement, the position of the last statement before it in its block
+# that is not plain: one census answers each store and read interval.
+fn forwarding_barriers(b: &Body) -> List[u32]:
+    let mut barrier: List[u32] = List::filled(b.len(), NONE)
+    for i in 0..b.len():
+        if b.tags[i] != BLOCK:
+            continue
+        let last = NONE
+        at := usize(b.a[i]) + 1
+        for pos in 0..b.record_len(b.a[i]):
+            m := usize(b.extra[at + pos])
+            barrier[m] = last
+            if !plain(b.tags[m]):
+                last = word(pos)
+    barrier
+
+# Follows each edge of `to` to its end once. The edges of a cycle, and those
+# that lead into one, are cut: their stores and reads stay.
+fn canonical_values(to: &mut List[u32]) -> void:
+    # 0 unmet, 1 on the path, 2 done, 3 leads to a cycle.
+    let mut state: List[u8] = List::filled(to.len(), 0)
+    let mut path: List[usize] = []
+    for start in 0..to.len():
+        if state[start] != 0:
+            continue
+        let at = start
+        while state[at] == 0 && to[at] != NONE:
+            state[at] = 1
+            path.push(at)
+            at = usize(to[at])
+        let root = to[at]
+        if state[at] == 1 || state[at] == 3:
+            root = NONE
+        else if to[at] == NONE:
+            state[at] = 2
+            root = word(at)
+        while true:
+            let .Some(p) = path.pop() else:
+                break
+            to[p] = root
+            state[p] = if root == NONE: 3 else: 2
+
+# The facts [`forward`] looks up once per place word or type.
+struct Memo:
+    cx: *dyn OwnCx
+    # Per place word: whether it reads a local's own storage, and whether it
+    # reads a part of a value in place.
+    reads: Map[u32, bool] = {}
+    projects: Map[u32, bool] = {}
+    # Per type: whether it is `Copy` and holds no `Drop`.
+    shapes: Map[u32, bool] = {}
+
+impl Memo:
+    # Whether value `v` may be forwarded as far as its own kind goes: any
+    # value but a read of memory a reference holds, which borrows where a
+    # call lends the local and would copy where the call takes it.
+    fn local_read(&mut self, b: &Body, v: usize) -> bool:
+        if b.tags[v] != READ:
+            return true
+        w := b.a[v]
+        match self.reads.get(&w).copied():
+            .Some(known) => known
+            .None =>
+                p := view(b, w)
+                yes := p.local().is_some() && in_place(b, &p)
+                self.reads[w] = yes
+                yes
+
+    fn projects(&mut self, b: &Body, w: u32, p: &PlaceView) -> bool:
+        match self.projects.get(&w).copied():
+            .Some(known) => known
+            .None =>
+                yes := in_place(b, p)
+                self.projects[w] = yes
+                yes
+
+    fn safe(&mut self, ty: u32) -> bool:
+        match self.shapes.get(&ty).copied():
+            .Some(known) => known
+            .None =>
+                yes := self.cx.copies(ty) == .Yes && self.cx.holds_drop(ty) == .No
+                self.shapes[ty] = yes
+                yes
+
+    # Whether store `s` of local `l` stores an instruction's value of the
+    # local's type that may be forwarded.
+    fn forwardable(&mut self, b: &Body, s: usize, l: u32) -> bool:
+        v := b.b[s]
+        if is_const(v) || usize(v) >= b.len() || b.ty[usize(v)] != b.local_ty[usize(l)]:
+            return false
+        self.local_read(b, usize(v))
+
+fn order_key(topo: &Topology, name: &(u32, u32)) -> (u32, u32, u32):
+    i := usize(name._1)
+    (name._0, topo.blk[i], topo.pos[i])
+
+## Gives the values a value local carries from a store to one read to that
+## read's consumers. Every naming of the local is a whole store or read,
+## and all are in one block. When the next naming after a store is its
+## value's one read, and only [`plain`] statements are between them, the
+## read's consumers take the stored value and the store and read go. A
+## `Copy` value whose sole read only supplies tag and field readers is
+## forwarded into dominated blocks too, and a literal's keeps its local,
+## which those readers then project from, so it is built in place. A counted
+## local stored with a value made from its own read (`s += "x"`) stays: the
+## backend appends to its buffer in place. A body that suspends keeps its
+## locals. Cost: a fixed number of passes and one sort of the namings.
+pub fn forward(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    if suspends(b):
+        return .Ok(())
+    n := b.len()
+    classes := classify(b)
+    let mut kept: List[bool] = List::with_capacity(classes.len())
+    let any = false
+    for l in 0..classes.len():
+        # A local that holds a reference keeps its name: the backend tells
+        # two references apart by the local each comes from.
+        candidate := (
+            classes[l] != PLACE
+            && classes[l] > 0
+            && b.local_flags[l] & L_PARAM == 0
+            && !cx.holds_ref(b.local_ty[l])
+        )
+        any = any || candidate
+        kept.push(!candidate)
+    if !any:
+        return .Ok(())
+    let mut names: List[(u32, u32)] = []
+    for i in 0..n:
+        if b.tags[i] == CLOSURE:
+            let (from, to) = captures(b, i)
+            for c in from..to:
+                kept[usize(b.cap_local[c])] = true
+            continue
+        let .Some(l) = touched(b, i) else:
+            continue
+        if kept[usize(l)]:
+            continue
+        if b.tags[i] != REF && view(b, b.a[i]).whole():
+            names.push((l, word(i)))
+        else:
+            kept[usize(l)] = true
+    let mut ops: List[Operand] = []
+    for (l, s) in &names:
+        if b.tags[usize(s)] != STORE || !cx.counted(b.local_ty[usize(l)]):
+            continue
+        v := b.b[usize(s)]
+        if is_const(v) || usize(v) >= n:
+            continue
+        slots(b, usize(v), &mut ops)
+        for op in &ops:
+            x := usize(op.value)
+            if is_value(&op.slot) && x < n && b.tags[x] == READ:
+                if view(b, b.a[x]).local() == .Some(l):
+                    kept[usize(l)] = true
+    names.retain(fn(name: &(u32, u32)) -> bool: !kept[usize(name._0)])
+    let mut memo = Memo { cx }
+    let found = false
+    for (l, s) in &names:
+        if b.tags[usize(s)] == STORE && memo.forwardable(b, usize(s), l):
+            found = true
+            break
+    if !found:
+        return .Ok(())
+    topo := topology(b)
+    names.sort_by_key(fn(name: &(u32, u32)) -> (u32, u32, u32): order_key(&topo, name))
+    # The namings of one local are `names[groups[g]..groups[g + 1]]`.
+    let mut groups: List[usize] = [0]
+    let pair = false
+    for k in 1..=names.len():
+        if k == names.len() || names[k]._0 != names[k - 1]._0:
+            pair = pair || k - groups[groups.len() - 1] == 2
+            groups.push(k)
+    let mut to: List[u32] = List::filled(n, NONE)
+    let mut pairs: List[(u32, u32)] = []
+    barrier := forwarding_barriers(b)
+    # Per value: whether a read projects a field of it, whether only tag and
+    # field readers use it, and whether any other use does.
+    let mut projected: List[bool] = List::filled(n, false)
+    let mut readers: List[bool] = List::filled(n, pair)
+    let mut other_use: List[bool] = List::filled(n, false)
+    if pair:
+        let mut uses: List[Use] = []
+        for i in 0..n:
+            operands(b, i, &mut ops, &mut uses)
+            tag := b.tags[i]
+            for op in &uses:
+                v := usize(op.value)
+                if op.role == .Dropped:
+                    other_use[v] = true
+                    continue
+                let field = false
+                if tag == READ:
+                    p := view(b, b.a[i])
+                    if p.value() == .Some(op.value) && !p.whole():
+                        field = memo.projects(b, b.a[i], &p)
+                if field:
+                    projected[v] = true
+                else:
+                    other_use[v] = true
+                probes := tag == MATCH || tag == SWITCH_TAG || tag == IS
+                if !field && !(probes && b.a[i] == op.value):
+                    readers[v] = false
+    # Dominance is asked only for a projection reader in another block.
+    let needed = false
+    for g in 0..groups.len() - 1:
+        if groups[g + 1] - groups[g] != 2:
+            continue
+        a := usize(names[groups[g]]._1)
+        z := usize(names[groups[g] + 1]._1)
+        if topo.blk[a] == topo.blk[z] || b.tags[a] == b.tags[z]:
+            continue
+        r := if b.tags[z] == READ: z else: a
+        needed = needed || (projected[r] && readers[r])
+    let mut start: List[u32] = []
+    let mut end: List[u32] = []
+    if needed:
+        let (s, e) = lexical_intervals(b, &topo)
+        start = s
+        end = e
+    for g in 0..groups.len() - 1:
+        from := groups[g]
+        until := groups[g + 1]
+        l := names[from]._0
+        blk := topo.blk[usize(names[from]._1)]
+        let one_block = blk != NONE
+        for k in from..until:
+            if topo.blk[usize(names[k]._1)] != blk:
+                one_block = false
+        if !one_block:
+            if until - from != 2 || !needed:
+                continue
+            a := usize(names[from]._1)
+            z := usize(names[from + 1]._1)
+            s := if b.tags[a] == STORE: a else: z
+            r := if b.tags[a] == STORE: z else: a
+            if !projected[r] || !readers[r]:
+                continue
+            home := topo.blk[s]
+            if (
+                memo.safe(b.local_ty[usize(l)])
+                && b.tags[s] == STORE
+                && b.tags[r] == READ
+                && classes[usize(l)] == 1
+                && home != NONE
+                && start[s] != NONE
+                && start[r] != NONE
+                && start[usize(home)] <= start[r]
+                && start[r] < end[usize(home)]
+                && start[s] < start[r]
+                && memo.forwardable(b, s, l)
+            ):
+                to[r] = b.b[s]
+                pairs.push((word(s), word(r)))
+            continue
+        for k in from..until - 1:
+            s := usize(names[k]._1)
+            r := usize(names[k + 1]._1)
+            read_again := k + 2 < until && b.tags[usize(names[k + 2]._1)] == READ
+            if b.tags[s] != STORE || b.tags[r] != READ || read_again:
+                continue
+            if !memo.forwardable(b, s, l):
+                continue
+            if barrier[r] == NONE || barrier[r] <= topo.pos[s]:
+                to[r] = b.b[s]
+                pairs.push((word(s), word(r)))
+    if pairs.is_empty():
+        return .Ok(())
+    # A read named other than as a value, a provider or a statement keeps
+    # its local. A loan's site moves to the value the read forwards to.
+    for i in 0..n:
+        member := b.tags[i] == BLOCK || b.tags[i] == LOAN_BEGIN
+        slots(b, i, &mut ops)
+        for op in &ops:
+            named := op.slot.is_block() || (is_statement(&op.slot) && !member)
+            if named && usize(op.value) < n:
+                to[usize(op.value)] = NONE
+    # A literal's local stays, and its readers project from it: the backend
+    # writes nested literals in one pass into a local that survives.
+    let mut owners: List[u32] = List::filled(n, NONE)
+    for (s, r) in &pairs:
+        k := usize(r)
+        if to[k] == NONE || !projected[k] || !readers[k]:
+            continue
+        let .Some(local) = view(b, b.a[usize(s)]).local() else:
+            continue
+        made := b.tags[usize(b.b[usize(s)])]
+        if classes[usize(local)] != 1 || (made != NEW_STRUCT && made != NEW_TUPLE):
+            continue
+        if memo.safe(b.local_ty[usize(local)]):
+            owners[k] = local
+            to[k] = NONE
+    let mut places: Map[u32, u32] = {}
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag != READ && tag != STORE && tag != REF:
+            continue
+        p := view(b, b.a[i])
+        let by_value = true
+        let root: u32 = 0
+        match p.root:
+            .Value(r) => root = r
+            .Ptr(r) =>
+                root = r
+                by_value = false
+            _ => continue
+        if usize(root) >= n:
+            continue
+        local := owners[usize(root)]
+        if local != NONE && tag == READ:
+            w := b.a[i]
+            b.a[i] = match places.get(&w).copied():
+                .Some(at) => at
+                .None =>
+                    let mut words = b.record(w)
+                    words[0] = ROOT_LOCAL
+                    words[1] = local
+                    at := push_record(b, &words)
+                    places[w] = at
+                    at
+        if tag != READ || !by_value || p.whole() || !memo.projects(b, b.a[i], &p):
+            to[usize(root)] = NONE
+    canonical_values(&mut to)
+    let mut ed = edits()
+    for r in 0..n:
+        if owners[r] != NONE && !other_use[r]:
+            ed.remove(word(r))
+    for (s, r) in &pairs:
+        if to[usize(r)] != NONE:
+            ed.remove(s)
+            ed.remove(r)
+    if ed.is_empty():
+        return .Ok(())
+    # Read before any is written: instructions share records.
+    let mut writes: List[(usize, Loc, u32)] = []
+    for i in 0..n:
+        slots(b, i, &mut ops)
+        for op in &ops:
+            site := is_statement(&op.slot) && b.tags[i] == LOAN_BEGIN
+            if usize(op.value) >= n || !(site || op.slot.uses_value()):
+                continue
+            v := to[usize(op.value)]
+            if v != NONE && !(site && is_const(v)):
+                writes.push((i, op.at, v))
+    for (i, at, v) in &writes:
+        match at:
+            .Data(k) =>
+                if k == 0: b.a[i] = v else: b.b[i] = v
+            .Extra(x) => b.extra[x] = v
+    _ := ed.apply(b, &topo)?
+    .Ok(())

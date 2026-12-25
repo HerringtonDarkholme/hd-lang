@@ -252,7 +252,7 @@ pub fn trait_lifetimes(generics: &List[Generic], ids: &List[List[u32]]) -> List[
     out
 
 ## What an implementation's header gives the lifetimes of its trait's method
-## (`ref.lifetime.trait.impl-target`).
+## (`ref.lifetime.trait.impl-target`); deps/fit.hd compares the two.
 pub struct Header:
     pub trait_def: u32
     ## The lifetime the implementation writes for each of the trait's.
@@ -265,18 +265,18 @@ pub struct Header:
     pub count: usize
 
 impl Header:
-    # A lifetime of the trait's method as the implementation's method counts
-    # it.
-    fn remap(&self, id: u32) -> u32:
-        if id == 0 || id >= ANON:
+    ## A lifetime of the trait's method as the implementation's method counts
+    ## it.
+    pub fn remap(&self, id: u32) -> u32:
+        if id == 0 || id >= STATIC:
             return id
         at := usize(id) - 1
         n := self.trait_lifetimes.len()
         if at < n: self.trait_lifetimes[at] else: u32(self.count + at + 1 - n)
 
-    # The lifetime the header writes at slot `s` of what a trait parameter
-    # stands for, or 0.
-    fn target(&self, owner: u32, index: u16, s: usize) -> u32:
+    ## The lifetime the header writes at slot `s` of what a trait parameter
+    ## stands for, or 0.
+    pub fn target(&self, owner: u32, index: u16, s: usize) -> u32:
         if owner != self.trait_def:
             0
         else if index == 0:
@@ -286,9 +286,9 @@ impl Header:
         else:
             0
 
-    # Whether projection `t` holds a trait argument in which the header
-    # writes `id`.
-    fn held(&self, pool: &Pool, t: u32, id: u32) -> bool:
+    ## Whether projection `t` holds a trait argument in which the header
+    ## writes `id`.
+    pub fn held(&self, pool: &Pool, t: u32, id: u32) -> bool:
         for k in 0..self.arg_lifetimes.len():
             if (
                 self.arg_lifetimes[k].contains(&id)

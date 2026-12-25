@@ -20,7 +20,7 @@ use pkg.check.deps.fn_flows.Spot
 use pkg.check.deps.kept.{Kept, drops_held, struct_parts}
 use pkg.check.deps.layout.{Layout, Layouts, is_dyn, local_ref, referent, under_mut}
 use pkg.check.deps.origin.Origin
-use pkg.check.deps.place.{Places, is_counted, is_mut, is_uncounted}
+use pkg.check.deps.place.{Path, Places, is_counted, is_mut, is_uncounted}
 use pkg.check.deps.regions.{
     BOUND,
     BOXED,
@@ -41,6 +41,8 @@ use pkg.check.deps.var.{Link, Var}
 use pkg.resolve.src.Src
 use pkg.tir.body.{
     Body,
+    L_ASSIGNED,
+    L_CAPTURED_ASSIGNED,
     L_PARAM,
     L_SHORT,
     Place,
@@ -130,6 +132,11 @@ pub struct Facts['a]:
     pub runtime: List[bool]
     ## The references that `box(..)` makes.
     pub boxes: Set[u32]
+    ## The body's own result paths.
+    pub paths: List[Path] = []
+    ## By loan site, the call whose result holds only a part of its place,
+    ## and the part (`ref.result.path.caller`).
+    pub parts: Map[u32, (u32, Path)] = {}
 
 impl['a] Facts['a]:
     pub fn ty(&self, v: u32) -> u32?:
@@ -239,6 +246,11 @@ impl['a] Gen['a]:
         for l in 0..self.locals:
             if self.f.b.local_flags[usize(l)] & L_PARAM != 0:
                 self.param(l)
+        # A result path's parameter may point anywhere in its referent.
+        for k in 0..self.f.paths.len():
+            v := self.local(self.f.paths[k]._0)
+            if !v.r.is_empty():
+                self.seed(v.r[0], .Outside(k))
         for i in 0..self.f.b.len():
             self.at = word(i)
             self.step(i)
@@ -517,6 +529,37 @@ impl['a] Gen['a]:
                     .None => pass
             .Past(l) => self.flow(self.local(l).r[0], r)
             .Unknown => pass
+
+    # `Ref` `i` of a place `at` behind a result path's parameter that is
+    # never assigned holds, in place of what the parameter does, its origin
+    # and the mark of each path that the place does not lie in.
+    fn path_ref(&mut self, i: u32, at: &At, r: u32) -> bool:
+        if self.f.paths.is_empty():
+            return false
+        b := self.f.b
+        let l = NONE
+        match at:
+            .Past(x) => l = x
+            .Behind(v) if b.tags[usize(v)] == READ =>
+                p := view(b, b.a[usize(v)])
+                if p.whole():
+                    l = p.local().unwrap_or(NONE)
+            _ => pass
+        if (
+            l == NONE
+            || b.local_flags[usize(l)] & (L_ASSIGNED | L_CAPTURED_ASSIGNED) != 0
+            || !self.f.paths.any(fn(p): p._0 == l)
+        ):
+            return false
+        place := self.f.places.at[usize(i)]
+        let mut out: List[usize] = []
+        for k in 0..self.f.paths.len():
+            if self.f.paths[k]._0 == l && !self.f.places.inside(place, self.f.paths[k]):
+                out.push(k)
+        self.seed(r, .Param(l, 0))
+        for k in out:
+            self.seed(r, .Outside(k))
+        true
 
     # The pointer value that the place starts by going through.
     fn through_pointer(&self, w: u32) -> u32?:
@@ -1167,7 +1210,8 @@ impl['a] Gen['a]:
         inv := is_mut(&pool.u.names.pool, me.ty)
         at := self.lies(h, place)
         held := self.place_at(place, &Way { reads: true, writes: inv })
-        self.lies_in(&at, me.r[0])
+        if !self.path_ref(h, &at, me.r[0]):
+            self.lies_in(&at, me.r[0])
         if self.f.places.is_site(self.f.b, &pool.u.names.pool, &*self.f.src, i):
             self.seed(me.r[0], .Site(h))
         else if self.f.runtime_site(h):

@@ -1,0 +1,723 @@
+## Insertion: each owned value and local gets its `Drop` after its last
+## use, each consumer of a shared value its own copy, and each jump the
+## drops it needs. A port of `hd_tir::own::insert`, whose module doc states
+## the rules.
+##
+## Where Rust marks the chain of blocks around each value, this finds a
+## home by the block tree's intervals (`pkg.tir.nest`), as LLVM's
+## `findNearestCommonDominator` over numbered dominator trees: the uses
+## under a value are one interval of preorder numbers, so its home is the
+## first block around it that covers the interval.
+##
+## Cost: linear in the operands, plus for each value and local the blocks
+## up to its home and a binary search, and for each jump the drops it
+## writes and the blocks with items it leaves, each a binary search.
+use std.testing.assert
+use pkg.own.cx.OwnCx
+use pkg.own.frame.{FrameUse, run as frame_run, runs_framed, viewed_values}
+use pkg.own.lent
+use pkg.own.shape.{is_loan_value, lent_values, takes_counts, tracked}
+use pkg.own.storage
+use pkg.own.uses.{UseRows, use_rows}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_PARAM,
+    L_VIEW,
+    READ_BORROW,
+    READ_COPY,
+    READ_MOVE,
+    RETURN_CANCELLED,
+    ROOT_VALUE,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{Rows, buckets, local_in_place, shares}
+use pkg.tir.nest.{Nest, nest}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.{Edits, Insert, edits, push_record}
+use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_VALUE,
+    BLOCK,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    CONTINUE,
+    DEFAULT_CALL,
+    DROP,
+    FLAG_CLEAR,
+    FLAG_SET,
+    HOLE,
+    MATCH,
+    OWN_LOANS,
+    POISON,
+    READ,
+    REF,
+    RETURN,
+    STORE,
+    TO_ARM,
+}
+use pkg.tir.topo.{Topology, is_await, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.VOID
+
+## A `Drop`'s reason word: it follows a last use.
+pub let LAST_USE: u32 = 2
+
+# The marks of `read_locals` for a chain that starts at no local: at a
+# value that has not gone into memory, and at a value's own parts; `NONE`
+# for a top-level binding or memory behind a value.
+let OPEN: u32 = 0xFFFFFFFD
+let PARTS: u32 = 0xFFFFFFFE
+
+# The preorder numbers some places cover. The end of block `u`, where its
+# tail is used, covers the whole of it.
+struct Span:
+    lo: u32 = 0xFFFFFFFF
+    hi: u32 = 0
+
+impl Span:
+    fn join(&mut self, lo: u32, hi: u32) -> void:
+        if lo < self.lo:
+            self.lo = lo
+        if hi > self.hi:
+            self.hi = hi
+
+# Where a value or a local is dropped: its home block, the position of the
+# statement there that holds its start, and of the one that holds its last
+# use, or the block's length for its tail.
+struct Home:
+    blk: u32
+    first: u32
+    last: u32
+
+# The home of what starts at instruction `start` and is used over `span`;
+# `.None` when a use is outside the blocks around the start.
+fn home(b: &Body, topo: &Topology, t: &Nest, start: u32, span: &Span) -> Home?:
+    let blk = topo.blk[usize(start)]
+    used := span.lo <= span.hi
+    while used && (span.lo < t.entry[usize(blk)] || span.hi > t.exit[usize(blk)]):
+        blk = above(topo, blk)
+        if blk == NONE:
+            return .None
+    .Some(home_in(b, topo, t, blk, start, span))
+
+# The same in block `blk`, which holds the start and the uses.
+fn home_in(b: &Body, topo: &Topology, t: &Nest, blk: u32, start: u32, span: &Span) -> Home:
+    first := statement(topo, t, blk, start)
+    if span.lo > span.hi:
+        return Home { blk, first, last: first }
+    # Only a use of the block's own tail covers the block itself.
+    if span.lo == t.entry[usize(blk)]:
+        return Home { blk, first, last: block_len(b, blk) }
+    last := statement(topo, t, blk, t.order[usize(span.hi)])
+    Home { blk, first, last: if last > first: last else: first }
+
+# The position in block `blk` of the statement that holds `i`.
+fn statement(topo: &Topology, t: &Nest, blk: u32, i: u32) -> u32:
+    match t.child_above(blk, i):
+        .Some(k) => topo.pos[usize(k)]
+        .None => 0
+
+# The block that holds the statement that runs `blk`, or `NONE`.
+fn above(topo: &Topology, blk: u32) -> u32:
+    o := topo.owner[usize(blk)]
+    if topo.is_root[usize(blk)] || o == NONE: NONE else: topo.blk[usize(o)]
+
+fn block_len(b: &Body, blk: u32) -> u32:
+    word(b.record_len(b.a[usize(blk)]))
+
+# The syntax node of statement `pos` of `blk`, or the block's own.
+fn statement_syn(b: &Body, blk: u32, pos: u32) -> u32:
+    if pos >= block_len(b, blk):
+        return b.syn[usize(blk)]
+    b.syn[usize(b.extra[usize(b.a[usize(blk)]) + 1 + usize(pos)])]
+
+fn value_place(b: &mut Body, v: u32) -> u32:
+    push_record(b, &[ROOT_VALUE, v])
+
+# The owner a use's block tail goes to, for `takes_counts`.
+fn tail_owner(topo: &Topology, u: u32, op: &Use) -> u32:
+    if op.role == .Tail && !topo.is_root[usize(u)]: topo.owner[usize(u)] else: NONE
+
+# A place a jump may need to drop: a value, or with `BARE_LOCAL` a local,
+# live in block `blk` from statement `first` to statement `last`.
+struct Item:
+    blk: u32
+    what: u32
+    first: u32
+    last: u32
+
+# A `Drop` after a last use. `age`: the instruction that defines the value
+# or is the local's first access, 0 for an entry local.
+struct After:
+    blk: u32
+    pos: u32
+    age: u32
+    what: u32
+    syn: u32
+
+# What the rules collect before the edits.
+struct Drops:
+    items: List[Item] = []
+    after: List[After] = []
+    exits: List[(u32, u32)] = []
+
+fn drop_at(ed: &mut Edits, block: u32, pos: u32, place: u32, syn: u32) -> void:
+    let _ = ed.insert(Insert { block, pos, tag: DROP, a: place, b: LAST_USE, ty: VOID, syn })
+
+fn well_formed(b: &Body) -> Result[void, string]:
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == HOLE || tag == POISON:
+            return .Err("a hole or poison (tag $tag) at %$i")
+        if tag == DROP || tag == FLAG_SET || tag == FLAG_CLEAR:
+            return .Err("an ownership statement (tag $tag) at %$i")
+        let call = (
+            tag == CALL
+            || tag == AWAIT
+            || tag == CALL_VALUE
+            || tag == AWAIT_VALUE
+            || tag == DEFAULT_CALL
+        )
+        if !call:
+            continue
+        match b.call_footer(i):
+            .Some(footer) =>
+                if b.extra[footer] > 2:
+                    return .Err("malformed call provider footer at %$i")
+            .None => return .Err("missing call provider footer at %$i")
+    if !b.exit_drops.is_empty():
+        return .Err("an exit set before insertion")
+    .Ok(())
+
+## Runs insertion over every sub-body of `b`.
+pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    well_formed(b)?
+    n := b.len()
+    topo := topology(b)
+    let mut ed = edits()
+    # Rule 3's accesses, as (sub-body, local, instruction). Those of a
+    # frame local or a cell include each use of what may point into it,
+    # one through raw addresses alone too: the drop follows it.
+    let mut acc: List[(u32, u32, u32)] = []
+    let mut framed: List[FrameUse] = []
+    frame_run(b, &topo, cx, .Insertion, &mut framed)
+    for u in &framed:
+        acc.push((topo.sub[usize(u.inst)], u.local, u.inst))
+    # A lent cold frame's awaits access the locals it refers to.
+    let mut awaits: List[(u32, u32)] = []
+    lent.run(b, &topo, cx, &mut awaits)
+    for (i, l) in &awaits:
+        acc.push((topo.sub[usize(i)], l, i))
+    storage.run(b, &topo, cx, runs_framed(b, &topo, cx))
+    let owned: List[bool] = [for i in 0..n => tracked(b, cx, i)]
+    uses := use_rows(b, fn(op: &Use) -> bool: op.role != .Dropped && owned[usize(op.value)])
+    rooted_accesses(b, &topo, &mut acc)
+    t := nest(b, &topo)
+    let mut drops = Drops {}
+    values(b, &topo, &t, cx, &owned, &uses, &mut drops, &mut ed)?
+    locals(b, &topo, &t, cx, acc, &mut drops, &mut ed)
+    # Youngest first where several follow one statement, so a binding that
+    # borrows from an older value is dropped before that value.
+    drops.after.sort_by_key(fn(a: &After) -> (u32, u32, u32): (a.blk, a.pos, ~a.age))
+    for a in &drops.after:
+        drop_at(&mut ed, a.blk, a.pos, a.what, a.syn)
+    jumps(b, &topo, &t, &drops.items, &mut ed)
+    storage.boxes(b, &topo, &t, &mut ed)
+    unowned_moves(b, &topo, cx, &owned, &uses)
+    drops.exits.sort()
+    drops.exits.dedup()
+    b.exit_drops = drops.exits
+    ed.apply(b, &topo)?
+    .Ok(())
+
+# A `move` of a value the passes copy as bits, or of one no use takes,
+# reads as a copy: its place keeps the value.
+fn unowned_moves(
+    b: &mut Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    owned: &List[bool],
+    uses: &UseRows,
+) -> void:
+    for i in 0..b.len():
+        if b.tags[i] != READ || b.b[i] != READ_MOVE || through_pointer(b, i):
+            continue
+        let moves = cx.copies(b.ty[i]) != .Yes
+        if moves && owned[i]:
+            moves = false
+            for k in uses.from(word(i))..uses.to(word(i)):
+                u := uses.user[k]
+                op := &uses.how[k]
+                if takes_counts(b, cx, usize(u), op, tail_owner(topo, u, op)):
+                    moves = true
+                    break
+        if !moves:
+            b.b[i] = READ_COPY
+
+# Whether read `i` takes the whole target of a pointer value.
+fn through_pointer(b: &Body, i: usize) -> bool:
+    p := view(b, b.a[i])
+    match p.root:
+        .Ptr(_) => p.whole()
+        _ => false
+
+# Per read: the `Match` whose scrutinee it is, when no instance copies its
+# value and it reads behind a dereference: `derive` borrows such a read, so
+# what its place is rooted at must live through the match.
+fn deciders(b: &Body, cx: *dyn OwnCx) -> List[u32]:
+    let mut out: List[u32] = List::filled(b.len(), NONE)
+    for m in 0..b.len():
+        if b.tags[m] != MATCH || is_const(b.a[m]):
+            continue
+        r := usize(b.a[m])
+        if b.tags[r] == READ && view(b, b.a[r]).has_deref(b) && cx.copies(b.ty[r]) != .Yes:
+            out[r] = word(m)
+    out
+
+# What instruction `i`'s own value may point through: what it is lent, the
+# value its reference's place is rooted at, and each argument of a
+# suspending call that is awaited later, whose frame holds no count of it.
+fn sources(b: &Body, cx: *dyn OwnCx, uses: &UseRows, i: usize) -> List[u32]:
+    let mut out = lent_values(b, cx, i)
+    if b.tags[i] == REF:
+        match view(b, b.a[i]).value():
+            .Some(r) => out.push(r)
+            .None => pass
+    if b.tags[i] != CALL && b.tags[i] != CALL_VALUE:
+        return out
+    for x in uses.from(word(i))..uses.to(word(i)):
+        if is_await(b.tags[usize(uses.user[x])]):
+            let mut scratch: List[Operand] = []
+            let mut ops: List[Use] = []
+            operands(b, i, &mut scratch, &mut ops)
+            for op in &ops:
+                out.push(op.value)
+            break
+    out
+
+# Per tracked value, the span of its uses and, at any depth, of the uses of
+# each reference made through it (`sources`). A user follows its operands,
+# so one walk from the last instruction finds each user's span done, where
+# Rust walks the chain again from each value on it.
+fn lent_spans(b: &Body, t: &Nest, cx: *dyn OwnCx, owned: &List[bool], uses: &UseRows) -> List[Span]:
+    let mut out: List[Span] = [for _ in 0..b.len() => Span {}]
+    decides := deciders(b, cx)
+    let k = b.len()
+    while k > 0:
+        k -= 1
+        if !owned[k]:
+            continue
+        for x in uses.from(word(k))..uses.to(word(k)):
+            u := usize(uses.user[x])
+            entry := t.entry[u]
+            out[k].join(entry, if uses.how[x].role == .Tail: t.exit[u] else: entry)
+            if decides[u] != NONE:
+                m := t.entry[usize(decides[u])]
+                out[k].join(m, m)
+        let (lo, hi) = (out[k].lo, out[k].hi)
+        for w in sources(b, cx, uses, k):
+            if usize(w) < k && owned[usize(w)]:
+                out[usize(w)].join(lo, hi)
+    out
+
+# Rule 2: each tracked value is consumed by its one use, or each consumer
+# gets a copy and the value a `Drop` after its home's last use.
+fn values(
+    b: &mut Body,
+    topo: &Topology,
+    t: &Nest,
+    cx: *dyn OwnCx,
+    owned: &List[bool],
+    uses: &UseRows,
+    drops: &mut Drops,
+    ed: &mut Edits,
+) -> Result[void, string]:
+    let mut spans = lent_spans(b, t, cx, owned, uses)
+    # Rule 7: a raw use of an address made from a value's own memory uses
+    # that value.
+    for (v, i) in viewed_values(b, cx):
+        if topo.blk[usize(i)] != NONE && topo.sub[usize(i)] == topo.sub[usize(v)]:
+            entry := t.entry[usize(i)]
+            spans[usize(v)].join(entry, entry)
+    for k in 0..owned.len():
+        own := topo.blk[k]
+        if !owned[k] || own == NONE:
+            continue
+        v := word(k)
+        let .Some(h) = home(b, topo, t, v, &spans[k]) else:
+            return .Err("%$v is used outside the blocks around it")
+        let (lo, hi) = (uses.from(v), uses.to(v))
+        if hi - lo == 1:
+            match consumed(b, topo, cx, own, uses.user[lo], &uses.how[lo]):
+                .Some(end) =>
+                    last := if end == 0: 0 else: end - 1
+                    drops.items.push(Item { blk: own, what: v, first: topo.pos[k], last })
+                    continue
+                .None => pass
+        for x in lo..hi:
+            u := uses.user[x]
+            op := &uses.how[x]
+            if !takes_counts(b, cx, usize(u), op, tail_owner(topo, u, op)):
+                continue
+            tail := op.role == .Tail
+            place := value_place(b, v)
+            copy := ed.insert(
+                Insert {
+                    block: if tail: u else: topo.blk[usize(u)],
+                    pos: if tail: block_len(b, u) else: topo.pos[usize(u)],
+                    tag: READ,
+                    a: place,
+                    b: READ_COPY,
+                    ty: b.ty[k],
+                    syn: b.syn[usize(u)],
+                }
+            )
+            ed.rewrite(u, op.at, copy)
+        place := value_place(b, v)
+        after(b, drops, &h, v, place)
+        drops.items.push(Item { blk: h.blk, what: v, first: h.first, last: h.last })
+    .Ok(())
+
+# Where a value's one use consumes it: as a statement of its own block
+# `own`, that statement's position, or as that block's tail, its length.
+fn consumed(b: &Body, topo: &Topology, cx: *dyn OwnCx, own: u32, u: u32, op: &Use) -> u32?:
+    tail := op.role == .Tail
+    direct := if tail: u == own else: topo.blk[usize(u)] == own
+    if !direct || !takes_counts(b, cx, usize(u), op, tail_owner(topo, u, op)):
+        return .None
+    .Some(if tail: block_len(b, own) else: topo.pos[usize(u)])
+
+fn after(b: &Body, drops: &mut Drops, h: &Home, age: u32, what: u32) -> void:
+    len := block_len(b, h.blk)
+    drops.after.push(
+        After {
+            blk: h.blk,
+            pos: if h.last + 1 < len: h.last + 1 else: len,
+            age,
+            what,
+            syn: statement_syn(b, h.blk, h.last),
+        }
+    )
+
+# The locals that hold what a loan lends and own nothing: one a `Store` of
+# a `borrow` value fills, and a default closure's view of an earlier
+# parameter.
+fn bound_locals(b: &Body) -> List[bool]:
+    both := L_PARAM | L_VIEW
+    let mut bound: List[bool] = [for f in &b.local_flags => *f & both == both]
+    for i in 0..b.len():
+        if b.tags[i] != STORE || !is_loan_value(b, b.b[i]):
+            continue
+        p := view(b, b.a[i])
+        match p.local():
+            .Some(l) =>
+                if p.whole():
+                    bound[usize(l)] = true
+            .None => pass
+    bound
+
+# The accesses each instruction names, onto `acc`, each closure body's
+# captures, onto `entries`, and the locals a cell may hold. An own-loan
+# counter's use keeps it as a read does.
+fn accesses(
+    b: &Body,
+    topo: &Topology,
+    acc: &mut List[(u32, u32, u32)],
+    entries: &mut List[(u32, u32)],
+) -> List[bool]:
+    let mut celled: List[bool] = List::filled(b.local_ty.len(), false)
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == READ || tag == STORE || tag == REF || tag == OWN_LOANS:
+            let .Some(l) = view(b, b.a[i]).local() else:
+                continue
+            acc.push((topo.sub[i], l, word(i)))
+            # A reference to the local's own storage puts it in a cell; one
+            # through it, to a referent or an element, does not.
+            if tag == REF && local_in_place(b, b.a[i]).is_some():
+                celled[usize(l)] = true
+        else if tag == CLOSURE:
+            at := usize(b.b[i]) + 1
+            from := usize(b.extra[at])
+            for c in from..from + usize(b.extra[at + 1]):
+                l := b.cap_local[c]
+                acc.push((topo.sub[i], l, word(i)))
+                if shares(b.cap_mode[c]):
+                    celled[usize(l)] = true
+                entries.push((b.a[i], l))
+    for (_, capture) in &b.inlined.shared:
+        celled[usize(b.cap_local[usize(capture)])] = true
+    celled
+
+# The body's parameters by sub-body: each closure body's own, and the
+# root's, those in no closure's list.
+fn parameters(b: &Body) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    let mut inner: List[bool] = List::filled(b.local_ty.len(), false)
+    for s in 1..b.sub_params.len():
+        for l in b.sub_param_locals(s):
+            out.push((word(s), l))
+            inner[usize(l)] = true
+    for l in 0..b.local_ty.len():
+        if b.local_flags[l] & L_PARAM != 0 && !inner[l]:
+            out.push((0, word(l)))
+    out
+
+# Rule 3: each owned local's `Drop` after its last access, and its exit
+# row. An entry local, a parameter or a capture, is homed at its
+# sub-body's root.
+fn locals(
+    b: &Body,
+    topo: &Topology,
+    t: &Nest,
+    cx: *dyn OwnCx,
+    named: List[(u32, u32, u32)],
+    drops: &mut Drops,
+    ed: &mut Edits,
+) -> void:
+    let mut acc = named
+    let mut entries = parameters(b)
+    celled := accesses(b, topo, &mut acc, &mut entries)
+    acc.sort()
+    entries.sort()
+    entries.dedup()
+    bound := bound_locals(b)
+    # The counts of only the locals some sub-body names are asked.
+    let mut owned: List[bool] = List::filled(b.local_ty.len(), false)
+    for (_, l, _) in &acc:
+        owned[usize(l)] = true
+    for (_, l) in &entries:
+        owned[usize(l)] = true
+    for l in 0..owned.len():
+        owned[l] = owned[l] && !bound[l] && (celled[l] || cx.counted(b.local_ty[l]))
+    # Per local, the sub-body whose entry local it is, and the last one it
+    # was placed in, as the sub-bodies pass in order.
+    let mut entry: List[u32] = List::filled(b.local_ty.len(), NONE)
+    let mut placed: List[u32] = List::filled(b.local_ty.len(), NONE)
+    let k: usize = 0
+    let e: usize = 0
+    for x in 0..b.sub_root.len():
+        s := word(x)
+        e0 := e
+        while e < entries.len() && entries[e]._0 == s:
+            entry[usize(entries[e]._1)] = s
+            e += 1
+        while k < acc.len() && acc[k]._0 == s:
+            l := acc[k]._1
+            let end = k
+            while end < acc.len() && acc[end]._0 == s && acc[end]._1 == l:
+                end += 1
+            placed[usize(l)] = s
+            if owned[usize(l)]:
+                place_local(b, topo, t, &acc, k, end, entry[usize(l)] == s, drops)
+            k = end
+        # An entry local with no access is dropped at its body's start.
+        for y in e0..e:
+            l := entries[y]._1
+            entry[usize(l)] = NONE
+            if placed[usize(l)] == s || !owned[usize(l)]:
+                continue
+            root := b.sub_root[x]
+            drop_at(ed, root, 0, l | BARE_LOCAL, b.syn[usize(root)])
+            drops.exits.push((s, l))
+
+# The `Drop` of the local whose accesses are `acc[from..to]`.
+fn place_local(
+    b: &Body,
+    topo: &Topology,
+    t: &Nest,
+    acc: &List[(u32, u32, u32)],
+    from: usize,
+    to: usize,
+    entry: bool,
+    drops: &mut Drops,
+) -> void:
+    let (s, l, first) = acc[from]
+    if topo.blk[usize(first)] == NONE:
+        return
+    let mut span = Span {}
+    for k in from..to:
+        x := usize(acc[k]._2)
+        # A sub-body's root is listed where its closure is.
+        if topo.blk[x] != NONE && !topo.is_root[x]:
+            # A block's access is its owner's: the block's value goes there.
+            at := t.entry[if b.tags[x] == BLOCK: usize(topo.owner[x]) else: x]
+            span.join(at, at)
+    root := b.sub_root[usize(s)]
+    let inner: Home? = if entry: .None else: home(b, topo, t, first, &span)
+    h := match inner:
+        .Some(h) => h
+        .None => home_in(b, topo, t, root, first, &span)
+    after(b, drops, &h, if entry: 0 else: first, l | BARE_LOCAL)
+    drops.exits.push((s, l))
+    if !entry:
+        drops.items.push(Item { blk: h.blk, what: l | BARE_LOCAL, first: 0, last: h.last })
+
+# The items of each block in order, with a tree of their `last`s: each node
+# the greater of its two, the items at `size..`.
+struct Live:
+    rows: Rows
+    size: usize
+    top: List[u32]
+    # Nodes visited: the counted test's work.
+    work: usize = 0
+
+fn live(blocks: usize, items: &List[Item]) -> Live:
+    rows := buckets(blocks, &items.map(fn(it: &Item) -> u32: it.blk))
+    let size: usize = 1
+    while size < items.len():
+        size *= 2
+    let mut top: List[u32] = List::filled(2 * size, 0)
+    for k in 0..rows.items.len():
+        # One more than it, so an empty slot is below every position.
+        top[size + k] = items[usize(rows.items[k])].last + 1
+    let k = size
+    while k > 1:
+        k -= 1
+        top[k] = if top[2 * k] > top[2 * k + 1]: top[2 * k] else: top[2 * k + 1]
+    Live { rows, size, top }
+
+impl Live:
+    # The first slot in `from..to` whose item is live at position `pos` or
+    # later, or `to`. Cost: the tree's height, up and down.
+    fn next(&mut self, from: usize, to: usize, pos: u32) -> usize:
+        if from >= to:
+            return to
+        let k = self.size + from
+        while self.top[k] <= pos:
+            # Up while `k` is a right child, then the subtree beside it.
+            while k & 1 == 1:
+                k /= 2
+                self.work += 1
+            if k == 0:
+                return to
+            k += 1
+        while k < self.size:
+            self.work += 1
+            k = if self.top[2 * k] > pos: 2 * k else: 2 * k + 1
+        at := k - self.size
+        if at < to: at else: to
+
+# Per block, the nearest one around it, itself included, that `marked`
+# marksof, or `NONE`. The preorder has parents first.
+fn nearest(b: &Body, topo: &Topology, t: &Nest, marked: &List[bool]) -> List[u32]:
+    let mut out: List[u32] = List::filled(b.len(), NONE)
+    for x in &t.order:
+        i := usize(*x)
+        if b.tags[i] != BLOCK:
+            continue
+        up := above(topo, *x)
+        out[i] = if marked[i]: *x else if up == NONE: NONE else: out[usize(up)]
+    out
+
+# Rule 4: the drops each `Break`, `Continue`, `ToArm` and `Return` needs
+# before it: what is live in the blocks it leaves. A `Return`'s locals are
+# in the exit set, and a cancel exit's values its point's cancel block
+# releases.
+fn jumps(b: &mut Body, topo: &Topology, t: &Nest, items: &List[Item], ed: &mut Edits) -> void:
+    let mut at = live(b.len(), items)
+    let mut full: List[bool] = List::filled(b.len(), false)
+    for it in items:
+        full[usize(it.blk)] = true
+    busy := nearest(b, topo, t, &full)
+    let matched: List[bool] = [for o in &topo.owner => *o != NONE && b.tags[usize(*o)] == MATCH]
+    arm := nearest(b, topo, t, &matched)
+    for j in 0..b.len():
+        tag := b.tags[j]
+        jb := topo.blk[j]
+        jump := tag == BREAK || tag == CONTINUE || tag == RETURN || tag == TO_ARM
+        if !jump || jb == NONE || tag == RETURN && b.b[j] == RETURN_CANCELLED:
+            continue
+        # The outermost block or statement the jump leaves; `NONE` for all.
+        stop := if tag == RETURN:
+            NONE
+        else if tag == TO_ARM:
+            arm[usize(jb)]
+        else:
+            b.label_inst.get(usize(b.a[j])).unwrap_or(NONE)
+        from := if stop != NONE && t.holds(stop, word(j)): t.entry[usize(stop)] else: 0
+        let blk = busy[usize(jb)]
+        while blk != NONE && t.entry[usize(blk)] >= from:
+            pos := statement(topo, t, blk, word(j))
+            end := at.rows.to(usize(blk))
+            let k = at.next(at.rows.from(usize(blk)), end, pos)
+            while k < end:
+                it := &items[usize(at.rows.items[k])]
+                if it.what & BARE_LOCAL != 0:
+                    if tag != RETURN:
+                        drop_at(ed, jb, topo.pos[j], it.what, b.syn[j])
+                else if usize(it.what) < j && pos >= it.first:
+                    place := value_place(b, it.what)
+                    drop_at(ed, jb, topo.pos[j], place, b.syn[j])
+                k = at.next(k + 1, end, pos)
+            up := above(topo, blk)
+            blk = if up == NONE: NONE else: busy[usize(up)]
+
+# The accesses of a local through a read of its place: a store or a
+# reference rooted at the read's value, and a use of a `borrow` read's
+# value, which lends its place and owns nothing, so the local's `Drop`
+# follows the value's last use, as rustc drops a local after its last
+# borrow ends.
+fn rooted_accesses(b: &Body, topo: &Topology, acc: &mut List[(u32, u32, u32)]) -> void:
+    roots := read_locals(b, topo)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        if topo.blk[i] == NONE:
+            continue
+        if b.tags[i] == STORE || b.tags[i] == REF:
+            match view(b, b.a[i]).value():
+                .Some(v) =>
+                    if roots[usize(v)] < OPEN:
+                        acc.push((topo.sub[i], roots[usize(v)], word(i)))
+                .None => pass
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            v := usize(op.value)
+            if b.tags[v] == READ && b.b[v] == READ_BORROW && roots[v] < OPEN:
+                acc.push((topo.sub[i], roots[v], word(i)))
+
+# The local the chain of reads ending at each value starts at. A place's
+# root value comes first, so one pass extends each producer's answer.
+fn read_locals(b: &Body, topo: &Topology) -> List[u32]:
+    let mut roots: List[u32] = List::filled(b.len(), OPEN)
+    for v in 0..b.len():
+        if b.tags[v] != READ || topo.blk[v] == NONE:
+            continue
+        p := view(b, b.a[v])
+        roots[v] = match p.root:
+            .Local(l) => l
+            .Value(u) =>
+                if roots[usize(u)] == OPEN && p.has_deref(b): NONE else: roots[usize(u)]
+            .Global(_, _) => NONE
+            _ => PARTS
+    roots
+
+tests:
+    it("finds the live items of a block by a tree, not a scan"):
+        for n in [100usize, 1000]:
+            # Two blocks; every item but one in 50 ends where it starts.
+            let mut items: List[Item] = []
+            for k in 0..n:
+                last := word(if k % 50 == 0: n else: k)
+                items.push(Item { blk: word(k % 2), what: word(k), first: word(k), last })
+            let mut at = live(2, &items)
+            let found: usize = 0
+            for pos in 0..n:
+                for blk in 0..2usize:
+                    let from = at.rows.from(blk)
+                    to := at.rows.to(blk)
+                    let k = at.next(from, to, word(pos))
+                    while from < to:
+                        dead := items[usize(at.rows.items[from])].last < word(pos)
+                        assert(dead == (from < k))
+                        from += 1
+                        if from > k:
+                            found += 1
+                            k = at.next(from, to, word(pos))
+            # A search climbs and descends the tree at most once.
+            assert(found > n && at.work <= (found + 2 * n) * 22)

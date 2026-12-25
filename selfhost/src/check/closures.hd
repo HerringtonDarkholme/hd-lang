@@ -419,7 +419,9 @@ fn dependency_map(
     deps := pool.fn_deps_written(&params, result, &[])
     match pool.deps_of(deps):
         .Some((_, outs)) if outs.contains(&0) =>
-            return .Err("closure result with no source for its reference")
+            return .Err(
+                "reference-result-without-source: closure result with no source for its reference",
+            )
         _ => pass
     .Ok(deps)
 
@@ -432,7 +434,7 @@ pub fn captures_nothing_lent(ck: &mut Ck, mark: &SubMark) -> Result[void, Declin
     for l in ck.b.open_captures(mark):
         t := ck.infer.resolve(&mut ck.names.pool, ck.b.body.local_ty[usize(l)])
         if holds_local_ref(&mut ck.names.pool, t, &mut memo):
-            return .Err("capture of a local reference")
+            return .Err("local-reference-escapes: capture of a local reference")
         if ck.names.pool.has_param(t):
             ck.assume()
             if !ck.m.bounds.is_static(t):

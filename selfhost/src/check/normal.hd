@@ -1,0 +1,206 @@
+## A body's types with their projections replaced by what these stand for
+## (`trait.assoc.projection`): a port of `Ck::normalize` and
+## `Ck::normalize_deep` of `crates/hd_check/src/call.rs`.
+##
+## A projection becomes the binding that a clause of the body's bounds, a
+## trait value or the implementation of its trait gives it, and that binding
+## is normalized again, at most [`PROJECTION_DEPTH`] times. One of a type
+## parameter that no bound binds stays, as rustc's placeholder projections
+## do. One whose own type is still open stays too: writeback asks again, and
+## what is left then is left to the Rust checker (`Carried`).
+##
+## Cost: each distinct part that holds a projection once per depth it is
+## reached at, and one solve for each projection of a type that is no
+## parameter, which the solver remembers.
+use std.collections.Set
+use pkg.check.body.Ck
+use pkg.check.bounds.Bounds
+use pkg.types.pool.Pool
+use pkg.types.projection.{Back, PROJECTION_DEPTH, Parts}
+
+enum Step:
+    Enter(t: u32, depth: u32)
+    Exit(t: u32, depth: u32, parts: usize)
+    # The last type done is what `t` stands for.
+    Keep(t: u32, depth: u32)
+
+## Whether each projection in `t` is one of a type parameter or an opaque
+## type, which no implementation gives. Cost: each distinct part with a
+## projection once.
+pub fn rigid(pool: &Pool, t: u32) -> bool:
+    if !pool.has_assoc(t):
+        return true
+    let mut work = [t]
+    let mut seen: Set[u32] = Set::new()
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if !pool.has_assoc(at) || !seen.insert(at):
+            continue
+        match pool.get(at):
+            .Assoc(_, _, base, args) =>
+                match pool.get(base):
+                    .Assoc(_, _, _, _) => pass
+                    .Param(_, _) => pass
+                    .Opaque(_, _, _, _, _) => pass
+                    _ => return false
+                work.push(base)
+                work.extend(pool.list_items(args))
+            _ => pool.children(at, &mut work)
+    true
+
+## The resolved type `t0` with its projections normalized as far as they are
+## known; `learned` gets what a proof fixes of the open types. The bounds'
+## environment is the body's.
+pub fn normal_in(b: &mut Bounds, t0: u32, learned: &mut List[(u32, u32)]) -> u32:
+    let mut steps: List[Step] = [.Enter(t0, 0)]
+    let mut done: List[u32] = []
+    let mut known: Map[(u32, u32), u32] = {}
+    let mut parts = Parts { out: [] }
+    while true:
+        let .Some(step) = steps.pop() else:
+            break
+        match step:
+            .Enter(t, depth) =>
+                pool := &mut b.u.names.pool
+                if !pool.has_assoc(t):
+                    done.push(t)
+                    continue
+                match known.get(&(t, depth)):
+                    .Some(n) =>
+                        done.push(*n)
+                        continue
+                    .None => pass
+                b.u.work += 1
+                parts.out.clear()
+                match pool.get(t):
+                    .Assoc(_, _, self_ty, args) =>
+                        parts.out.push(self_ty)
+                        parts.out.extend(pool.list_items(args))
+                    # A union keeps its identity.
+                    .Adt(.Sum, _) => pass
+                    .Adt(_, _) => _ := pool.map_children(t, &mut parts)
+                    .Ref(_, _, _) => _ := pool.map_children(t, &mut parts)
+                    .Fn(_, _, _, _, _, _) => _ := pool.map_children(t, &mut parts)
+                    _ => pass
+                let k = parts.out.len()
+                if k == 0:
+                    done.push(t)
+                    continue
+                steps.push(.Exit(t, depth, k))
+                while k > 0:
+                    k -= 1
+                    steps.push(.Enter(parts.out[k], depth))
+            .Exit(t, depth, n) =>
+                items := done.split_off(done.len() - n)
+                pool := &mut b.u.names.pool
+                match pool.get(t):
+                    .Assoc(assoc, trait_def, _, _) =>
+                        args := pool.list(&items.slice(1, n))
+                        head := pool.intern_ty(&.Assoc(assoc, trait_def, items[0], args))
+                        let (at, follow) = b.project(head, learned)
+                        if follow && depth < PROJECTION_DEPTH:
+                            steps.push(.Keep(t, depth))
+                            steps.push(.Enter(at, depth + 1))
+                        else:
+                            known[(t, depth)] = at
+                            done.push(at)
+                    _ =>
+                        r := pool.map_children(t, &mut Back { items, at: 0 })
+                        known[(t, depth)] = r
+                        done.push(r)
+            .Keep(t, depth) => known[(t, depth)] = done[done.len() - 1]
+    done[0]
+
+## The type `t0` with its projections normalized as far as inference
+## allows. What a proof fixes of an open type is learned, and the type is
+## read again: each round solves a variable of it.
+pub fn normal(ck: &mut Ck, t0: u32) -> u32:
+    if !ck.names.pool.has_assoc(t0):
+        return t0
+    ck.assume()
+    let t = ck.infer.resolve(&mut ck.names.pool, t0)
+    while true:
+        let mut learned: List[(u32, u32)] = []
+        let out = normal_in(&mut *ck.m.bounds, t, &mut learned)
+        if learned.is_empty():
+            return out
+        if ck.infer.unify_batch(&mut ck.names.pool, &learned).is_some():
+            return out
+        out = ck.infer.resolve(&mut ck.names.pool, out)
+        if out == t || !ck.names.pool.has_assoc(out):
+            return out
+        t = out
+    t
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.with_std
+
+    it("reads what a projection stands for"):
+        head := """use std.core.Copy
+
+trait Source:
+    type Out
+    fn get(&self) -> Self::Out
+
+trait Plain:
+    type Out < Copy
+    fn plain(&self) -> Self::Out
+
+trait Deep:
+    type Next < Source[Out = i32]
+    fn next(&self) -> Self::Next
+
+struct Num:
+    n: i32
+
+struct Held[S < Source]:
+    of: S::Out
+
+impl Source for Num:
+    type Out = i32
+    fn get(&self) -> i32: self.n
+
+struct Wrap[S]:
+    of: S
+
+impl[S < Source] Source for Wrap[S]:
+    type Out = S::Out
+    fn get(&self) -> S::Out: self.of.get()
+
+fn read[S < Source](s: &S) -> S::Out:
+    s.get()
+
+fn take[T](x: T) -> void:
+    pass
+
+"""
+        moved := "use-of-moved-value: use of a moved value"
+        for (source, says) in [
+            # An implementation's binding, and one that holds another.
+            ("fn f(n: &Num) -> i32:\n    read(n) + n.get()\n", "taken"),
+            ("fn f(w: &Wrap[Wrap[Num]]) -> i32:\n    read(w)\n", "taken"),
+            ("fn f(w: &Wrap[Num]) -> string:\n    read(w)\n", "type mismatch"),
+            # A field of a projection type.
+            ("fn f(h: &Held[Num]) -> i32:\n    h.of\n", "taken"),
+            ("fn f(h: Held[Num]) -> void:\n    take(h)\n    take(h)\n", "taken"),
+            # A parameter's stays, unless its bound binds it.
+            ("fn f[S < Source](s: &S) -> S::Out:\n    read(s)\n", "taken"),
+            ("fn f[S < Source](s: &S) -> i32:\n    s.get()\n", "type mismatch"),
+            ("fn f[S < Source[Out = i32]](s: &S) -> i32:\n    s.get() + read(s)\n", "taken"),
+            # The bounds of its declaration hold of it.
+            ("fn f[T < Copy](x: T) -> void:\n    take(x)\n    take(x)\n", "taken"),
+            ("fn f[D < Deep](d: &D) -> i32:\n    d.next().get()\n", "taken"),
+            (
+                "fn f[S < Source](s: &S) -> void:\n    x := s.get()\n    take(x)\n    take(x)\n",
+                moved,
+            ),
+            (
+                "fn f[S < Plain](s: &S) -> void:\n    x := s.plain()\n    take(x)\n    take(x)\n",
+                "taken",
+            ),
+        ]:
+            text := with_std("$head$source").get(&"app/f 0").copied().unwrap_or("no body")
+            found := if text.contains("app/f (Fn)"): "taken" else: text
+            assert_equal(found, says, reason=source)

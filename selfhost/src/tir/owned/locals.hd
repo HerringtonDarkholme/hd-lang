@@ -1,0 +1,45 @@
+## Which locals each sub-body owns on entry and drops at its exits.
+use pkg.tir.body.{Body, L_PARAM, word}
+use pkg.tir.tag.CLOSURE
+
+## Per sub-body, its locals on entry (its parameters and what it captures)
+## and in its exit set.
+pub struct SubLocals:
+    pub entry: List[List[u32]] = []
+    pub exit: List[List[u32]] = []
+
+## The parameters of `b` itself: those of no local function.
+pub fn root_params(b: &Body) -> List[u32]:
+    let mut inner: List[bool] = List::filled(b.local_ty.len(), false)
+    for sub in 1..b.sub_params.len():
+        for l in &b.sub_param_locals(sub):
+            inner[usize(*l)] = true
+    [for l in 0..b.local_ty.len() if b.local_flags[l] & L_PARAM != 0 && !inner[l] => word(l)]
+
+## Groups the rows by sub-body once, as rustc keeps a local domain per MIR
+## body: hd stores a function's local functions in one body. Cost: the
+## sub-bodies, parameters, instructions, captures and exit rows, each once.
+pub fn sub_locals(b: &Body) -> SubLocals:
+    subs := b.sub_root.len()
+    let mut out = SubLocals {}
+    for sub in 0..subs:
+        let mut entry: List[u32] = []
+        if sub == 0:
+            entry = root_params(b)
+        else if sub < b.sub_params.len():
+            entry = b.sub_param_locals(sub)
+        out.entry.push(entry)
+        out.exit.push([])
+    for i in 0..b.len():
+        if b.tags[i] != CLOSURE || b.is_instantiation(i):
+            continue
+        sub := usize(b.a[i])
+        if sub == 0 || sub >= subs:
+            continue
+        at := usize(b.b[i]) + 1
+        from := usize(b.extra[at])
+        for c in from..from + usize(b.extra[at + 1]):
+            out.entry[sub].push(b.cap_local[c])
+    for (sub, l) in &b.exit_drops:
+        out.exit[usize(sub)].push(l)
+    out

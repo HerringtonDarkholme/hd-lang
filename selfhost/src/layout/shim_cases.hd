@@ -4,7 +4,8 @@ use pkg.emit.layout.{Cx, DROP, ENUM, NEWTYPE, new_cx, new_env}
 use pkg.layout.answers.STRUCT
 use pkg.layout.shims.{Request, Way, shim}
 use pkg.tir.body.Body
-use pkg.tir.tag.{BLOCK, CALL, READ, REF, RELEASE, RETAIN, SWITCH_TAG}
+use pkg.tir.tag.{BLOCK, CALL, DROP as TAKE, IF, INTRINSIC, READ, REF, RELEASE, RETAIN, SWITCH_TAG}
+use pkg.types.intern.NONE
 use pkg.types.pool.{STRING, TyData, new_pool}
 
 pub fn cx(wasm64: bool) -> Cx:
@@ -65,6 +66,13 @@ pub fn release(cx: &mut Cx, t: u32, by_value: bool) -> Body?:
         .Ok(b) => b
         .Err(why) => panic(why)
 
+## The release of a `t` in a cell, under its drop slots.
+pub fn cell_release(cx: &mut Cx, t: u32) -> Body:
+    ask := Request { item: 7, ty: t, release: true, portion: 0, by_value: false, cell: true }
+    match shim(cx, &ask, way, fn(_layer: u32) -> (u32, u32)?: .None):
+        .Ok(b) => b.unwrap()
+        .Err(why) => panic(why)
+
 ## What a shim's body does, one line per instruction.
 pub fn shown(b: &Body) -> List[string]:
     let mut out: List[string] = []
@@ -80,6 +88,12 @@ pub fn shown(b: &Body) -> List[string]:
             "hook ${b.record(x)[1]}(%${b.record(y)[0]})"
         else if tag == SWITCH_TAG:
             "switch %$x ${words(&b.record(y))}"
+        else if tag == INTRINSIC:
+            "whole ${place(b, u32(b.consts[usize(b.record(y)[0] & 0x7FFFFFFF)]._1))}"
+        else if tag == TAKE:
+            "drop ${place(b, x)}"
+        else if tag == IF:
+            "if %$x ${(for_none(&b.record(y)))}"
         else if tag == BLOCK:
             "block ${words(&b.record(x))}"
         else:
@@ -91,6 +105,9 @@ fn place(b: &Body, w: u32) -> string:
     match b.decode_place(w):
         .Some(p) => p.text()
         .None => "?"
+
+fn for_none(list: &List[u32]) -> string:
+    [for w in list => (if *w == NONE: "none" else: "$w")].join(", ")
 
 fn words(list: &List[u32]) -> string:
     [for w in list => "$w"].join(", ")
