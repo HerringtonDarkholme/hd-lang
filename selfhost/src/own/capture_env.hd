@@ -1,0 +1,116 @@
+## What a plain closure's environment, which its caller holds while it
+## runs, keeps alive after the closure's entry slot drops: a port of
+## `hd_tir::own::capture_env`, whose doc gives the proof. Cost: one scan of
+## the instructions and captures, and a sort of the capture rows.
+use pkg.own.cx.OwnCx
+use pkg.tir.body.{Body, L_CAPTURED_ASSIGNED, L_MUTATED, L_PARAM, REF_MUT, S_ONCE, word}
+use pkg.tir.facts.{local_in_place, shares}
+use pkg.tir.tag.{CLOSURE, DROP, REF, STORE}
+use pkg.tir.topo.{Topology, view}
+use std.collections.Set
+
+## What of a captured local stays alive after a whole drop of its slot.
+@derive(Eq)
+pub enum CaptureDrop:
+    Nothing
+    ## What the reference points at.
+    Referent
+    ## The shared cell's payload.
+    Cell
+
+impl CaptureDrop:
+    pub fn preserves(&self, dereferences: bool) -> bool:
+        match self:
+            .Nothing => false
+            .Referent => dereferences
+            .Cell => true
+
+pub struct CaptureDrops:
+    # Per instruction; empty when no drop has one.
+    by_inst: List[CaptureDrop] = []
+    # Per local: nothing replaces its payload, and a closure shares it.
+    stable: List[bool] = []
+    shared: List[bool] = []
+
+impl CaptureDrops:
+    pub fn at(&self, i: usize) -> CaptureDrop:
+        self.by_inst.get(i).unwrap_or(.Nothing)
+
+    ## Whether nothing can replace this shared cell's payload.
+    pub fn immutable_cell(&self, local: usize) -> bool:
+        self.shared.get(local).unwrap_or(false) && self.stable[local]
+
+pub fn capture_drops(b: &Body, cx: *dyn OwnCx, topo: &Topology) -> CaptureDrops:
+    if b.cap_local.is_empty():
+        return CaptureDrops {}
+    # A capture's sub-body and local, and whether its slot is ineligible, so
+    # that the row that disqualifies a slot sorts last for it.
+    let mut slots: List[(u32, u32, u8)] = []
+    let mut cells: Set[(u32, u32)] = Set::new()
+    changed := L_CAPTURED_ASSIGNED | L_MUTATED
+    let mut stable: List[bool] = [for f in &b.local_flags => *f & changed == 0]
+    let mut shared: List[bool] = List::filled(b.local_ty.len(), false)
+    let mut stores: List[u32] = List::filled(b.local_ty.len(), 0)
+    for i in 0..b.len():
+        tag := b.tags[i]
+        sub := topo.sub[i]
+        if tag == STORE || tag == REF:
+            p := view(b, b.a[i])
+            match p.local():
+                .Some(local) =>
+                    l := usize(local)
+                    if tag == STORE:
+                        stores[l] += 1
+                        let initial: u32 = if b.local_flags[l] & L_PARAM == 0: 1 else: 0
+                        if !p.whole() || stores[l] > initial:
+                            stable[l] = false
+                    else if b.b[i] & REF_MUT != 0:
+                        stable[l] = false
+                .None => pass
+            if sub != 0:
+                match local_in_place(b, b.a[i]):
+                    .Some(l) => slots.push((sub, l, 1))
+                    .None => pass
+        else if tag == CLOSURE:
+            at := usize(b.b[i]) + 1
+            own := b.a[i]
+            from := usize(b.extra[at])
+            plain := !cx.function_suspends(b.ty[i])
+            for c in from..from + usize(b.extra[at + 1]):
+                local := b.cap_local[c]
+                l := usize(local)
+                shares_it := shares(b.cap_mode[c])
+                if shares_it:
+                    shared[l] = true
+                    if plain && b.sub_flags[usize(own)] & S_ONCE == 0:
+                        _ := cells.insert((own, local))
+                    else:
+                        stable[l] = false
+                ty := b.local_ty[l]
+                if cx.reference_target(ty).is_some() && cx.plain_reference(ty):
+                    slots.push((own, local, if !plain || shares_it: 1 else: 0))
+                    if shares_it && sub != 0:
+                        slots.push((sub, local, 1))
+    let mut kept: Set[(u32, u32)] = Set::new()
+    slots.sort()
+    for k in 0..slots.len():
+        let (sub, local, bad) = slots[k]
+        last := k + 1 == slots.len() || slots[k + 1]._0 != sub || slots[k + 1]._1 != local
+        if last && bad == 0:
+            _ := kept.insert((sub, local))
+    let mut by_inst: List[CaptureDrop] = List::with_capacity(b.len())
+    for i in 0..b.len():
+        let found: CaptureDrop = .Nothing
+        if b.tags[i] == DROP:
+            p := view(b, b.a[i])
+            match p.local():
+                .Some(l) =>
+                    key := (topo.sub[i], l)
+                    if p.whole():
+                        if stable[usize(l)] && cells.contains(&key):
+                            found = .Cell
+                        else if kept.contains(&key):
+                            found = .Referent
+                .None => pass
+        by_inst.push(found)
+    CaptureDrops { by_inst, stable, shared }

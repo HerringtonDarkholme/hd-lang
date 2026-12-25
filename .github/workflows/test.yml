@@ -647,14 +647,15 @@ jobs:
       # with the Rust stages is `hd_driver --test selfhost`, a Rust test.
       - name: Self-host package tests
         if: ${{ !cancelled() }}
-        timeout-minutes: 3
+        timeout-minutes: 6
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
           HD_JOBS: 2
         run: |
           timeout 30 hd fmt --check
-          timeout 100 hd test --release --engine wasmtime
+          # One cold release build of the whole port, about 100 s and growing.
+          timeout 280 hd test --release --engine wasmtime
 
       - name: Check formatting
         if: ${{ !cancelled() }}

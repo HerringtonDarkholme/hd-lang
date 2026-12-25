@@ -39,16 +39,22 @@ pub enum Part {
     ErrorMessage,
     ErrorCause,
     ErrorFrom,
-    /// A derived method's, without a node.
+    /// The facts of one place that a derivation sees, at the declaration of
+    /// its type.
     Derived,
     /// The module's initialization, at the file's root.
     Init,
     /// The facts of a function, at its declaration's node.
     Facts,
+    /// The facts of one place of a declaration, or of none, checked for
+    /// their errors, at the node of the first.
+    DeclarationFacts,
+    /// The `annotate` lines of a declaration, at its node, checked likewise.
+    AnnotateCheck,
 }
 
 impl Part {
-    const ALL: [Part; 8] = [
+    const ALL: [Part; 10] = [
         Part::Function,
         Part::Default,
         Part::ErrorMessage,
@@ -57,6 +63,8 @@ impl Part {
         Part::Derived,
         Part::Init,
         Part::Facts,
+        Part::DeclarationFacts,
+        Part::AnnotateCheck,
     ];
 
     #[must_use]
@@ -75,9 +83,11 @@ pub struct Key {
     pub node: NodeIdx,
 }
 
-/// The bodies a stage saw in one module.
+/// What a stage gave of one module: its bodies, and its errors that belong
+/// to no body.
 #[derive(Debug, Default)]
 pub struct Ported {
+    errors: Vec<Row>,
     bodies: HashMap<Key, Given>,
 }
 
@@ -166,6 +176,23 @@ pub fn read_rows(bytes: &[u8]) -> Option<Vec<Row>> {
 }
 
 impl Ported {
+    /// A module with the errors of its declarations and no body yet.
+    #[must_use]
+    pub fn new(errors: Vec<Row>) -> Ported {
+        Ported {
+            errors,
+            bodies: HashMap::default(),
+        }
+    }
+
+    /// Reports the module's errors that belong to no body. With one, the
+    /// module is refused, whatever its bodies are.
+    /// These are not compared with what this checker finds itself: a check
+    /// that a stage takes over must be off here when a stage gave the module.
+    pub fn report_errors(&self, cx: &BodyCx<'_>, diags: &mut DiagBuf) {
+        report(cx, &self.errors, diags);
+    }
+
     /// Keeps how a body ended; `false` when the stage gave another for
     /// `key`. Of the bodies of one key that it declined, as those of a name
     /// declared twice, the first stays.
@@ -398,6 +425,26 @@ pub(crate) fn generated(
     Ok(body(cx, Key { def, part, node }, diags)?.map(|(b, ..)| b))
 }
 
+/// [`body`] of the facts `key`, which the stage checks as a default is: a
+/// `Fact` body, whose panic names `label`.
+pub(crate) fn facts(
+    cx: &BodyCx<'_>,
+    key: Key,
+    label: &str,
+    diags: &mut DiagBuf,
+) -> StageResult<Option<Body>> {
+    let given = body(cx, key, diags).inspect_err(|e| {
+        // A caller that wants no body drops this error: the log keeps it.
+        let item = || format!("{} {:?}", cx.names.path(key.def), key.part);
+        hd_base::stage_log::left("check", item, &e.what);
+    })?;
+    Ok(given.map(|(mut b, ..)| {
+        b.kind = BodyKind::Fact;
+        b.label = label.into();
+        b
+    }))
+}
+
 /// What the stage answers for a body.
 enum Answer {
     Checked(Body, Beside),
@@ -407,28 +454,39 @@ enum Answer {
 
 /// How the body of `key` ended, or `None` when the stage declined it.
 fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<Answer>> {
-    let Some(given) = cx.ported.and_then(|p| p.bodies.get(&key)) else {
+    let Some(ported) = cx.ported else {
         return Ok(None);
     };
     let def = key.def;
+    let item = || format!("{} {:?}", cx.names.path(def), key.part);
+    let Some(given) = ported.bodies.get(&key) else {
+        hd_base::stage_log::left("check", item, "the frame has no body");
+        return Ok(None);
+    };
     if cx.source_facts.is_some() {
         return Ok(None);
     }
     let (tir, beside) = match given {
-        Given::Declined(_) => return Ok(None),
+        Given::Declined(why) => {
+            hd_base::stage_log::left("check", item, why);
+            return Ok(None);
+        }
         Given::Refused(refusal) => {
             report(cx, &refusal.rows, diags);
             let kind = match key.part {
-                Part::Default | Part::Facts => BodyKind::Default,
+                Part::Default
+                | Part::Facts
+                | Part::Derived
+                | Part::DeclarationFacts
+                | Part::AnnotateCheck => BodyKind::Default,
                 Part::Init => BodyKind::Init,
-                Part::Function
-                | Part::ErrorMessage
-                | Part::ErrorCause
-                | Part::ErrorFrom
-                | Part::Derived => BodyKind::Fn,
+                Part::Function | Part::ErrorMessage | Part::ErrorCause | Part::ErrorFrom => {
+                    BodyKind::Fn
+                }
             };
             let body = crate::body::poison_body((def, kind), key.node, cx.verify_tir)?;
             hd_base::work::add(Counter::StageBodies, 1);
+            hd_base::stage_log::made();
             return Ok(Some(Answer::Refused(body)));
         }
         Given::Checked { tir, beside, rows } => {
@@ -449,6 +507,7 @@ fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<An
     let beside = hd_types::wire::read_beside(beside, names.pool, names.paths, names.syms)
         .ok_or_else(|| bug(cx, def, "what it has beside its body does not read"))?;
     hd_base::work::add(Counter::StageBodies, 1);
+    hd_base::stage_log::made();
     Ok(Some(Answer::Checked(body, beside)))
 }
 

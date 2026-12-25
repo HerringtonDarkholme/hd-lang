@@ -30,10 +30,10 @@
 //! scalar. A copied/moved capture is walked as a value. An ordinary `fn`
 //! field remains open and capable: no callee/capture summary is inferred.
 
-use crate::cycle_graph::{Facts, Graph, Ranks, Shape};
+use crate::cycle_graph::{Facts, Graph, Growth, Ranks, Shape};
 use std::sync::Arc;
 
-use hd_base::HashSet;
+use hd_base::{DefId, HashSet};
 use hd_mono::ProgramEnv;
 use hd_mono::layout::StdKind;
 use hd_types::AdtId;
@@ -55,38 +55,79 @@ thread_local! {
 #[derive(Default)]
 struct Analysis {
     graph: Graph,
+    unfolding: Unfolding,
+}
+
+/// What ends a walk over types that would not end: facts of a type and its
+/// declaration alone, never of the types walked before it.
+#[derive(Default)]
+struct Unfolding {
+    growth: Growth,
     ranks: Ranks,
+}
+
+impl Unfolding {
+    /// Whether the types reached from `t`, or from a newtype layer of it,
+    /// may have no end: its declaration grows, or it holds a projection,
+    /// whose implementation can grow it, and is past [`UNFOLDS`] in height.
+    fn endless(&mut self, pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
+        let members = |def| declared_members(env, def);
+        let mut endless = false;
+        let mut layer = |t| {
+            if let TyData::Adt(AdtId::Declared(def), _) = pool.get(t) {
+                endless |= self.growth.grows(pool, def, &members)
+                    || self.growth.projects(pool, def, &members)
+                        && self.ranks.get(pool, t) > UNFOLDS;
+            }
+        };
+        crate::layout::newtype_layers(pool, env, t, &mut layer);
+        layer(strip_newtype(pool, env, t));
+        endless
+    }
+}
+
+/// The types a value of declaration `def` holds in place or refers to,
+/// over its own parameters: none for a buffer or a suspension, which
+/// [`holds`] reads from the type's arguments.
+fn declared_members(env: &dyn ProgramEnv, def: DefId) -> Vec<Ty> {
+    if env.raw_buffer(def) || env.std_kind(def) != StdKind::Other {
+        return Vec::new();
+    }
+    if let Some(base) = env.newtype_base(def) {
+        return vec![base];
+    }
+    match env.enum_declared(def) {
+        Some(variants) => variants.into_iter().flatten().collect(),
+        None => env.data_fields(def).unwrap_or_default(),
+    }
 }
 
 fn facts(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Facts {
     let t = strip_newtype(pool, env, t);
-    let classify = |ty, ranks: &mut Ranks| {
+    let classify = |ty, unfolding: &mut Unfolding| {
         let (parts, value_open, object_open) = match holds(pool, env, ty) {
             Holds::Parts(parts) => (parts, false, false),
             Holds::Ref(target) => (vec![target], writable(pool, env, target), false),
             Holds::Open => (vec![], true, true),
         };
         Shape {
+            endless: unfolding.endless(pool, env, ty)
+                || parts.iter().any(|&t| unfolding.endless(pool, env, t)),
             parts: parts
                 .into_iter()
                 .map(|t| strip_newtype(pool, env, t))
                 .collect(),
             value_open,
             object_open,
-            rank: ranks.get(pool, ty),
-            declaration: match pool.get(ty) {
-                TyData::Adt(AdtId::Declared(def), _) => Some(def),
-                _ => None,
-            },
         }
     };
     ANALYSIS.with(|analysis| {
         let mut analysis = analysis.borrow_mut();
-        if let Some(Analysis { graph, ranks }) = analysis.as_mut() {
-            graph.get(t, UNFOLDS, |ty| classify(ty, ranks))
+        if let Some(Analysis { graph, unfolding }) = analysis.as_mut() {
+            graph.get(t, |ty| classify(ty, unfolding))
         } else {
-            let mut ranks = Ranks::default();
-            Graph::default().get(t, UNFOLDS, |ty| classify(ty, &mut ranks))
+            let mut unfolding = Unfolding::default();
+            Graph::default().get(t, |ty| classify(ty, &mut unfolding))
         }
     })
 }
@@ -122,9 +163,9 @@ pub fn object(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
 }
 
 /// Whether release may reach the same glue again. This is independent of
-/// cycle collection. Open values add no known edge; a growing family that
-/// reaches the unfolding bound stays conservative, never proving that a
-/// recursion-safe release path is unnecessary.
+/// cycle collection. Open values add no known edge; a growing family stays
+/// conservative, never proving that a recursion-safe release path is
+/// unnecessary.
 pub fn recursive_object(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
     facts(pool, env, t).recursive
 }
@@ -170,7 +211,7 @@ fn holds(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Holds {
     }
 }
 
-/// The unfolding guard is indexed by declaration and structural type height.
-/// Proper argument/member descent strictly lowers that rank. A family cannot
-/// descend forever; non-decreasing re-entries reach this fixed bound.
-const UNFOLDS: usize = 4;
+/// The height past which a type that holds a projection is not entered:
+/// finitely many types are lower, so a walk that only an implementation's
+/// associated type keeps growing ends too.
+const UNFOLDS: u32 = 4;

@@ -134,7 +134,10 @@ as the job `goal bodies`, and gives it no other input. The program is its
 own, with an instance for each unit.
 
 - **Output.** Column 1 of `Compiler.bytes`: the wire tables that hold the
-  path of each body's definition, then for each body its
+  path of each body's definition, then for each module of the unit the
+  length and bytes of its errors that belong to no body (the errors of its
+  declarations; with one, the module is refused, whatever its bodies are),
+  then for each body its
   module's index in the unit, the row of its definition, a byte that says
   what it is of that, its node or `NONE`, and a byte that says how it ended:
   - *Checked* (0): the lengths and bytes of its finished TIR
@@ -147,11 +150,19 @@ own, with an instance for each unit.
     empty string; and the definition whose error the body is refused for,
     or `NONE`.
   - *Declined* (2): the reason.
+
+  An error's spans are bytes of the body's file. They are right only in the
+  run that made them: the driver places them at once, and nothing writes
+  the frame to the cache. A frame that is ever kept, so that an edit above a
+  function reuses its errors, needs the resolver's anchors
+  (`hd_resolve::anchor`) in their place.
 - **Keys.** A definition, a part and a node name a body
   (`hd_check::ported::Key`). The part tells apart what no node does: a
   function's own body or a forwarding method's, a default's value, each
-  method that `@error` generates, a derived method, the module's
-  initialization and a function's facts. The byte's values only grow
+  method that `@error` generates, the facts of one place that a derivation
+  sees, the module's initialization, a function's facts, and the facts and
+  the `annotate` lines of a declaration, which are checked only for their
+  errors. The byte's values only grow
   (`selfhost/src/check/part.hd`). Two bodies of one key, or an unknown part,
   make the frame unreadable, which is a bug of the stage.
 - **Refused bodies.** A refusal is final: the Rust checker does not check

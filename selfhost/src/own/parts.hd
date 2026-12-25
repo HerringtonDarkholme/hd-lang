@@ -1,0 +1,300 @@
+## Part places: the slots of the parts a `move` read or a `Drop` takes of
+## one root, and whether the parts taken leave a counted leaf. A port of
+## `hd_tir::own::parts`. Known-null and the verifier share this type
+## arithmetic; each tracks on its own which slots a path took.
+use std.cmp.Ordering
+use std.collections.Set
+use std.ops.FnMut
+use pkg.own.cx.OwnCx
+use pkg.own.shape.is_borrow
+use pkg.tir.body.{Body, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, PROJ_VARIANT, READ_MOVE, is_const, word}
+use pkg.tir.tag.{DROP, READ, REF, STORE, SWITCH_TAG}
+use pkg.tir.topo.{PlaceView, view}
+use pkg.types.intern.NONE
+
+## Empty-payload edge facts for one body. LLVM's `LazyValueInfo` computes a
+## switch default by excluding the cases that go elsewhere; an explicit
+## case that shares the default stays possible. Here the variants are a
+## finite set, so one pass before the flow walk is enough.
+pub struct EmptyVariants:
+    edges: Map[(u32, u32), u32] = {}
+    ## Instructions, case words and edges visited: the counted test's work.
+    pub work: usize = 0
+
+# One type's variants: which are empty, how many are not, and the last
+# switch that excluded each from its default.
+struct Variants:
+    empty: List[bool]
+    nonempty: usize
+    excluded: List[usize]
+    complete: bool
+
+fn variants(cx: *dyn OwnCx, ty: u32) -> Variants:
+    known := cx.empty_variants(ty)
+    complete := known.is_some()
+    empty := known.unwrap_or([])
+    let nonempty: usize = 0
+    for e in &empty:
+        if !*e:
+            nonempty += 1
+    excluded := List::filled(empty.len(), usize(NONE))
+    Variants { empty, nonempty, excluded, complete }
+
+fn holds_counted(cx: *dyn OwnCx, fields: &List[u32]) -> bool:
+    for f in fields:
+        if cx.counted(*f):
+            return true
+    false
+
+fn join(blocks: &mut Map[u32, bool], block: u32, empty: bool) -> void:
+    blocks[block] = blocks.get(&block).copied().unwrap_or(true) && empty
+
+## The edges of `b`'s switches on which the scrutinee holds no counted
+## leaf. Cost: the instructions, the case words and each distinct type's
+## variant fields; a query is O(1), whatever the flow rounds and nesting.
+pub fn empty_variants(b: &Body, cx: *dyn OwnCx) -> EmptyVariants:
+    let mut out = EmptyVariants {}
+    let mut addressed: Set[u32] = Set::new()
+    for i in 0..b.len():
+        out.work += 1
+        if b.tags[i] == REF || b.tags[i] == STORE:
+            match view(b, b.a[i]).value():
+                .Some(v) => _ := addressed.insert(v)
+                .None => pass
+    let mut types: List[Variants] = []
+    let mut type_of: Map[u32, usize] = {}
+    let mut explicit: Map[(u32, u32), bool] = {}
+    let mut blocks: Map[u32, bool] = {}
+    for x in 0..b.len():
+        out.work += 1
+        if b.tags[x] != SWITCH_TAG:
+            continue
+        value := b.a[x]
+        v := usize(value)
+        if (
+            is_const(value)
+            || v >= b.len()
+            || is_borrow(b, value)
+            || addressed.contains(&value)
+            || !cx.counted(b.ty[v])
+        ):
+            continue
+        ty := b.ty[v]
+        if !type_of.contains_key(&ty):
+            type_of[ty] = types.len()
+            types.push(variants(cx, ty))
+        info := &mut types[type_of.get(&ty).copied().unwrap_or(0)]
+        cases := b.record(b.b[x])
+        if cases.is_empty():
+            continue
+        default := cases[cases.len() - 1]
+        blocks.clear()
+        let remaining = info.nonempty
+        for k in 0..(cases.len() - 1) / 2:
+            out.work += 1
+            tag := cases[2 * k]
+            block := cases[2 * k + 1]
+            let empty: bool = false
+            if info.complete:
+                empty = info.empty.get(usize(tag)).unwrap_or(false)
+            else:
+                match explicit.get(&(ty, tag)).copied():
+                    .Some(e) => empty = e
+                    .None =>
+                        empty = match cx.parts(ty, .Some(tag)):
+                            .Some(fields) => !holds_counted(cx, &fields)
+                            .None => false
+                        explicit[(ty, tag)] = empty
+            join(&mut blocks, block, empty)
+            t := usize(tag)
+            if block != default && info.empty.get(t) == .Some(false) && info.excluded[t] != x:
+                info.excluded[t] = x
+                remaining -= 1
+        empty_default := info.complete && !info.empty.is_empty() && remaining == 0
+        join(&mut blocks, default, empty_default)
+        for (block, empty) in &blocks:
+            out.work += 1
+            if *empty && *block != NONE:
+                out.edges[(word(x), *block)] = value
+    out
+
+impl EmptyVariants:
+    ## The value that is empty on the edge from `switch` to `block`.
+    pub fn get(&self, switch: u32, block: u32) -> u32?:
+        self.edges.get(&(switch, block)).copied()
+
+## The `move` reads and the `Drop`s that `drop` keeps, by index, each with
+## the place word it takes all or a part of.
+pub fn takes(b: &Body, mut drop: impl FnMut(usize) -> bool) -> List[(usize, u32)]:
+    let mut out: List[(usize, u32)] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == READ && b.b[i] == READ_MOVE || tag == DROP && drop(i):
+            out.push((i, b.a[i]))
+    out
+
+# The order of two places' steps.
+fn compare_steps(b: &Body, p: &PlaceView, q: &PlaceView) -> Ordering:
+    let i = p.from
+    let j = q.from
+    while i < p.to && j < q.to:
+        if b.extra[i] != b.extra[j]:
+            return b.extra[i].cmp(&b.extra[j])
+        i += 1
+        j += 1
+    (p.to - p.from).cmp(&(q.to - q.from))
+
+## A body's part slots: each distinct part place of one root (a key) that a
+## `move` read or a `Drop` (an item) takes.
+pub struct Slots:
+    ## Per item, its slot, or `NONE`.
+    pub of: List[u32]
+    ## Per key, its slots in the order of their steps, in rows, with a
+    ## place word of each.
+    start: List[u32]
+    pub word: List[u32] = []
+
+## Numbers the part takes `(key, item, place word)` of `items` items over
+## `keys` keys: one slot per distinct projection of a key. Cost: a sort.
+pub fn part_slots(b: &Body, items: usize, keys: usize, taken: List[(u32, u32, u32)]) -> Slots:
+    let mut rows = taken
+    rows.sort_by(fn(p, q): p._0.cmp(&q._0).then(compare_steps(b, &view(b, p._2), &view(b, q._2))))
+    let mut out = Slots { of: List::filled(items, NONE), start: List::filled(keys + 1, 0) }
+    for x in 0..rows.len():
+        let (key, item, w) = rows[x]
+        same := (
+            x > 0
+            && rows[x - 1]._0 == key
+            && compare_steps(b, &view(b, rows[x - 1]._2), &view(b, w)) == .Equal
+        )
+        if !same:
+            out.word.push(w)
+            out.start[usize(key) + 1] += 1
+        out.of[usize(item)] = word(out.word.len() - 1)
+    for k in 0..keys:
+        out.start[k + 1] += out.start[k]
+    out
+
+# One type on the walk of [`uncovered`]: its places `paths[at..hi]`, which
+# share their first `depth` steps, and the run being checked: the fields of
+# one variant or of the struct, the next field, and the run's places.
+struct Level:
+    ty: u32
+    at: usize
+    hi: usize
+    depth: usize
+    fields: List[u32] = []
+    field: usize = 0
+    lo: usize = 0
+    end: usize = 0
+    step: usize = 0
+
+impl Slots:
+    ## The slots of key `key`, as a range.
+    pub fn of_key(&self, key: u32) -> (u32, u32):
+        (self.start[usize(key)], self.start[usize(key) + 1])
+
+    ## Whether a value of type `ty` at key `key` still holds a counted leaf
+    ## beside the slots `taken` (by slot and place word) says the path took:
+    ## a counted field that no taken place covers, or a step whose type's
+    ## parts `cx` does not give. Cost: the slots of the key and the fields
+    ## of the types on their paths.
+    pub fn rest(
+        &self,
+        b: &Body,
+        cx: *dyn OwnCx,
+        key: u32,
+        ty: u32,
+        mut taken: impl FnMut(u32, u32) -> bool,
+    ) -> bool:
+        let mut paths: List[PlaceView] = []
+        let (from, to) = self.of_key(key)
+        for s in from..to:
+            w := self.word[usize(s)]
+            if taken(s, w):
+                paths.push(view(b, w))
+        uncovered(b, cx, ty, &paths)
+
+fn step_at(b: &Body, p: &PlaceView, depth: usize) -> u32?:
+    if p.from + depth < p.to: .Some(b.extra[p.from + depth]) else: .None
+
+# Whether a value of type `ty` holds a counted leaf that none of the part
+# places `paths` covers: a value is one variant on a path. The paths are
+# distinct projections in order, so a place that ends at a depth comes
+# first there, and the places of one variant, of the fields and of one
+# field are each a run. The walk keeps its levels on a list, not the stack:
+# a place is as deep as the program writes it.
+fn uncovered(b: &Body, cx: *dyn OwnCx, ty: u32, paths: &List[PlaceView]) -> bool:
+    if paths.is_empty():
+        return cx.counted(ty)
+    if step_at(b, &paths[0], 0).is_none():
+        return false
+    let mut levels: List[Level] = [Level { ty, at: 0, hi: paths.len(), depth: 0 }]
+    while !levels.is_empty():
+        top := levels.len() - 1
+        level := &mut levels[top]
+        if level.field < level.fields.len():
+            field := PROJ_FIELD | word(level.field)
+            t := level.fields[level.field]
+            level.field += 1
+            lo := first_not_below(b, paths, level.lo, level.end, level.step, field)
+            hi := first_not_below(b, paths, lo, level.end, level.step, field + 1)
+            if !cx.counted(t):
+                continue
+            if lo == hi:
+                return true
+            depth := level.step + 1
+            if step_at(b, &paths[lo], depth).is_some():
+                levels.push(Level { ty: t, at: lo, hi, depth })
+            continue
+        if level.at >= level.hi:
+            _ := levels.pop()
+            continue
+        w := step_at(b, &paths[level.at], level.depth).unwrap_or(0)
+        kind := w & PROJ_KIND
+        if kind != PROJ_VARIANT && kind != PROJ_FIELD:
+            return true
+        let end = level.at
+        while end < level.hi:
+            match step_at(b, &paths[end], level.depth):
+                .Some(v) =>
+                    if v != w && !(kind == PROJ_FIELD && v & PROJ_KIND == PROJ_FIELD):
+                        break
+                .None => break
+            end += 1
+        let variant: u32? = if kind == PROJ_VARIANT: .Some(w & PROJ_INDEX) else: .None
+        level.lo = level.at
+        level.end = end
+        level.step = level.depth + (if kind == PROJ_VARIANT: 1 else: 0)
+        level.at = end
+        level.field = 0
+        level.fields = []
+        # A place that ends at the variant covers all of it.
+        if step_at(b, &paths[level.lo], level.step).is_some():
+            match cx.parts(level.ty, variant):
+                .Some(fields) => level.fields = fields
+                .None => return true
+    false
+
+# The first of `paths[lo..hi]` whose step at `depth` is not below `w`; one
+# that ends there is below. A binary search.
+fn first_not_below(
+    b: &Body,
+    paths: &List[PlaceView],
+    from: usize,
+    to: usize,
+    depth: usize,
+    w: u32,
+) -> usize:
+    let lo = from
+    let hi = to
+    while lo < hi:
+        mid := lo + (hi - lo) / 2
+        below := match step_at(b, &paths[mid], depth):
+            .Some(v) => v < w
+            .None => true
+        if below:
+            lo = mid + 1
+        else:
+            hi = mid
+    lo

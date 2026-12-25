@@ -17,12 +17,13 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, NodeIdx};
 use hd_check::ported::{Given, Key, Part, Ported, Refusal, read_rows};
 use hd_project::UseRoots;
-use hd_resolve::iface::Names;
-use hd_resolve::{BindingKind, SessionScope, UnitIface, World};
+use hd_resolve::iface::{ImportIndex, Names};
+use hd_resolve::{BindingKind, SessionScope, UnitIface};
 use hd_types::wire::Tables;
 
-/// How many columns the stage gives.
-pub const COLUMNS: usize = 13;
+/// How many columns the stage gives: those of a unit's entry, and std's
+/// import index ([`UnitGoal::Hints`]).
+pub const COLUMNS: usize = 14;
 
 /// What one call of the stage gave, by column tag less one.
 pub type Columns = [Option<Vec<u8>>; COLUMNS];
@@ -43,6 +44,10 @@ pub enum UnitGoal {
     /// documentation, its facts (`hd_resolve::module_wire`), and what its
     /// uses and its `tests:` block report.
     Module,
+    /// Std's import index (`selfhost/src/resolve/std_names.hd`), of the
+    /// unit of all std's modules: the last column alone. Any other job may
+    /// give that column too, when a hint made the stage build the index.
+    Hints,
 }
 
 impl UnitGoal {
@@ -52,6 +57,7 @@ impl UnitGoal {
             UnitGoal::Uses => "uses",
             UnitGoal::Bodies => "bodies",
             UnitGoal::Module => "module",
+            UnitGoal::Hints => "hints",
         }
     }
 }
@@ -73,9 +79,9 @@ pub struct UnitEntry {
 }
 
 impl UnitEntry {
-    /// The entry of columns 1 to [`COLUMNS`].
+    /// The entry of every column but the import index.
     pub fn of(columns: Columns) -> Result<UnitEntry, String> {
-        if let Some(k) = columns.iter().position(Option::is_none) {
+        if let Some(k) = columns[..COLUMNS - 1].iter().position(Option::is_none) {
             return Err(format!("the stage gave no column {}", k + 1));
         }
         let [
@@ -92,6 +98,7 @@ impl UnitEntry {
             transitive,
             broken,
             use_diags,
+            _hints,
         ] = columns.map(Option::unwrap_or_default);
         Ok(UnitEntry {
             reads,
@@ -232,10 +239,9 @@ fn session_rows(names: &Names<'_>, session: &SessionScope, out: &mut String) {
 
 /// Std's public exports of `name` and its modules of that name, a row a
 /// line: `home NAME MODULE DECLARED REEXPORT` and `leaf NAME MODULE`.
-pub(crate) fn hint_rows(world: &dyn World, name: &str) -> String {
+pub(crate) fn hint_rows(index: &ImportIndex, name: &str) -> String {
     let mut out = String::new();
-    let hints = world.import_hints();
-    let (homes, modules) = hints.index().candidates(name);
+    let (homes, modules) = index.candidates(name);
     for (module, declared, reexport) in homes {
         let reexport = u8::from(*reexport);
         let _ = writeln!(out, "home {name} {module} {declared} {reexport}");
@@ -265,17 +271,19 @@ pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str])
     w.bytes
 }
 
-/// The bodies a check stage gave of a unit of `modules` modules: the tables
-/// of their definitions' paths, then for each its module's index in the
+/// What a check stage gave of a unit of `modules` modules: the tables of its
+/// bodies' definitions' paths, the errors of each module that belong to no
+/// body (`read_rows`), then for each body its module's index in the
 /// unit, its key ([`Key`]) and how it ended ([`Given`])
-/// (`selfhost/src/bin/check_stage.hd`). `None` when they do not read, when
+/// (`selfhost/src/check/give.hd`). `None` when they do not read, when
 /// two have one key, or when a body is refused and no error says why.
 pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: usize) -> Option<Vec<Ported>> {
-    let mut out: Vec<Ported> = std::iter::repeat_with(Ported::default)
-        .take(modules)
-        .collect();
     let mut r = Reader::new(bytes);
     let tables = Tables::read(&mut r, names.pool, names.paths, names.syms)?;
+    let mut out = Vec::with_capacity(modules);
+    for _ in 0..modules {
+        out.push(Ported::new(read_rows(r.blob())?));
+    }
     while !r.at_end() {
         let (module, def, part, node) = (r.u32(), r.u32(), r.u8(), r.u32());
         let given = match r.u8() {
@@ -341,13 +349,27 @@ mod tests {
             known: &known,
         };
         let def = names.item("app", "f");
-        // The bodies `ends`, each of a definition, of a part of it and ended
+        let no_rows = 0u32.to_le_bytes().to_vec();
+        let error = {
+            let mut rows = Writer::default();
+            rows.u32(1);
+            rows.str("private-type-leak");
+            rows.u32(3);
+            rows.u32(4);
+            rows.str("`f` shows the private type `T`");
+            rows.u32(0);
+            rows.bytes
+        };
+        // Each module's errors, then the bodies `ends`, each of a definition, of a part of it and ended
         // as the function writes, at one node of the second module.
         let frame_of = |ends: &[(usize, u8, End)]| {
             let mut t = hd_types::wire::TableWriter::new(&pool, &paths, &syms);
             let rows = [t.def(def), t.def(names.item("app", "g"))];
             let mut w = Writer::default();
             t.write(&mut w);
+            for errors in [&no_rows, &error] {
+                w.blob(errors);
+            }
             for &(of, part, end) in ends {
                 w.u32(1);
                 w.u32(rows[of]);
@@ -374,7 +396,8 @@ mod tests {
         // A definition has a body of each part, and one of each.
         assert!(bodies(&names, &frame(&[0, 7]), 2).is_some());
         assert!(bodies(&names, &frame(&[0, 0]), 2).is_none());
-        assert!(bodies(&names, &frame(&[8]), 2).is_none());
+        assert!(bodies(&names, &frame(&[9]), 2).is_some());
+        assert!(bodies(&names, &frame(&[10]), 2).is_none());
 
         let declined: End = |w, _| {
             w.u8(2);

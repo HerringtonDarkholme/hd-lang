@@ -1,0 +1,619 @@
+## An emitted unit: what one instance's emission made, as a later link
+## merges it (`Emitted` and `Func` of `crates/hd_wasm/src/module.rs`), its
+## stored form (`module/wire.rs`), and a listing of it for the views.
+##
+## As wasm-ld's object files do, a unit names only its own tables: each
+## function, global and signature is an index into the unit's lists, with
+## [`LOCAL`] set, and each type an index into the types its reader is
+## given. The Rust linker renumbers them when it merges the unit.
+##
+## Cost: reading, writing and listing are linear in the unit.
+use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
+use pkg.emit.layout.Leaf
+use pkg.emit.op.Op
+use pkg.emit.sym.{Counted, DataAddr, Global, Reason, Sym}
+use pkg.hash.xxh3.Hash128
+
+## The version of the stored form this reads and writes
+## (`module::wire::VERSION`).
+pub let VERSION: u32 = 30
+
+## The mark of an id that names the unit's own table.
+pub let LOCAL: u32 = 0x8000_0000
+
+## Whose code a call is, and whether it is in tail position.
+@derive(Eq, Hash)
+pub struct Site:
+    pub at: u32?
+    pub tail: bool
+
+## What a count operation is given: any address, a payload's start, a new
+## object's address, or a value.
+@derive(Eq, Hash)
+pub enum Of:
+    Address
+    Known
+    Fresh
+    Value
+
+## A count operation: the shim or helper it calls, its values' number, and
+## whether it takes a count or gives one up.
+@derive(Eq, Hash)
+pub struct Count:
+    pub to: u32
+    pub width: u16
+    pub retain: bool
+    pub of: Of
+
+## One instruction of an unfinished body: Wasm's, or one that names what
+## the link numbers.
+@derive(Eq, Hash)
+pub enum Ins:
+    Op(op: Op)
+    ## An address in the static data, one word or two.
+    Static(at: DataAddr)
+    Static64(at: (DataAddr, DataAddr))
+    Call(to: u32, site: Site)
+    CallCount(count: Count, site: Site)
+    GlobalGet(id: u32)
+    GlobalSet(id: u32)
+    ## A function's slot in the table.
+    TableSlot(to: u32)
+    ## A descriptor's words: its release glue, its draining release glue,
+    ## and a whole descriptor of a kind.
+    Glue(to: u32)
+    DrainGlue(to: u32)
+    Descriptor(to: u32, kind: u8)
+    CallIndirect(sig: u32, site: Site)
+    ## The address of one of the unit's function objects.
+    VTable(at: u64)
+
+## What a count at one site does, for the count views.
+@derive(Eq, Hash)
+pub enum CountAction:
+    Retain
+    Release
+    Free
+
+@derive(Eq, Hash)
+pub struct CountOrigin:
+    pub origin: u32?
+    pub site: u32
+    pub action: CountAction
+    pub subject: string
+    pub reason: Reason
+    pub inlined: bool
+
+## One function's code and what it records for the link and the tools.
+@derive(Eq)
+pub struct Func:
+    pub memory64: bool = false
+    ## The target lists of its `br_table`s.
+    pub labels: List[List[u32]] = []
+    pub name: string = ""
+    pub params: List[u8] = []
+    pub results: List[u8] = []
+    ## The locals past the parameters.
+    pub locals: List[u8] = []
+    pub body: List[Ins] = []
+    ## The source anchor of each instruction, when a tool asked for them,
+    ## and the state that gives the next one's.
+    pub origins: List[u32?]? = .None
+    pub origin_at: u32? = .None
+    pub origin_item: string? = .None
+    pub origin_root: u32? = .None
+    pub origins_before_opt: List[u32?] = []
+    pub local_names: List[(u32, string)]? = .None
+    pub origin_args: List[string] = []
+    pub statics: List[DataAddr]? = .None
+    pub data_refs: List[DataAddr] = []
+    pub count_origin_base: u32? = .None
+    pub count_origins: List[CountOrigin] = []
+    pub count_sites: u32 = 0
+    ## Why the emitter counts now: the last reason it set.
+    pub reason: Reason? = .None
+    pub names_counts: bool = false
+    pub raw: List[u8]? = .None
+    pub at: u32? = .None
+    pub inlined: List[(string, u32, u32)] = []
+    ## Whether the function's locals are shared already.
+    pub coalesced: bool = false
+
+## A block of the unit's static data.
+@derive(Eq, Hash)
+pub enum Static:
+    Bytes(bytes: List[u8], align: u32)
+    Record(bytes: List[u8], align: u32, relocs: List[(u32, DataAddr)])
+    Slot(size: u32, align: u32)
+    Literal(bytes: List[u8], align: u32)
+    Room(bytes: List[u8], align: u32)
+
+@derive(Eq, Hash)
+pub enum Address:
+    Static(at: DataAddr)
+    Binding(key: Hash128)
+
+## How a top-level binding is kept: its values, how it counts, and its
+## place in memory.
+@derive(Eq, Hash)
+pub struct StoredBinding:
+    pub vals: List[u8]
+    pub counted: Counted
+    pub slot: (Address, List[Leaf])?
+
+@derive(Eq, Hash)
+pub struct FrameSpill:
+    pub start: u32
+    pub size: u32
+    pub row: List[u32]
+    pub reason: Reason?
+    pub origin: (string, u32, u64)?
+    pub names_counts: bool
+
+## A change to the module's tables beside its functions. The Rust backend
+## has two more, a package's interface and its C table, which no stored
+## unit holds.
+@derive(Eq, Hash)
+pub enum Edit:
+    Stored(key: Hash128, binding: StoredBinding)
+    StorageName(key: Hash128, name: string, once: bool)
+    Frame(key: Hash128, size: u32)
+    FrameSpill(key: Hash128, spill: FrameSpill)
+
+## A count shim the unit needs: its request's type, kind (`Shim`), portion
+## (`Portion`), whether it takes the value by value, and its key.
+@derive(Eq, Hash)
+pub struct ShimRequest:
+    pub at: Hash128
+    pub ty: u32
+    pub kind: u8
+    pub portion: u8
+    pub by_value: bool
+    pub key: Hash128
+
+## What one instance's emission made.
+@derive(Eq)
+pub struct Unit:
+    pub names: List[Sym] = []
+    pub globals: List[Global] = []
+    pub signatures: List[(List[u8], List[u8])] = []
+    ## The other functions it defines, by symbol.
+    pub defines: List[(u32, Func)] = []
+    pub main: Func = Func {}
+    pub shims: List[ShimRequest] = []
+    pub edits: List[Edit] = []
+    pub statics: List[Static] = []
+    pub labels: List[(DataAddr, string)] = []
+    ## The functions that have a static function object.
+    pub fn_objects: List[u32] = []
+
+impl Unit:
+    ## The unit's stored bytes, and the types they name by index.
+    pub fn encode(&self) -> (List[u8], List[u32]):
+        let mut o = new_out()
+        o.w.u32(VERSION)
+        self.names.put(&mut o)
+        self.globals.put(&mut o)
+        self.signatures.put(&mut o)
+        self.defines.put(&mut o)
+        self.main.put(&mut o)
+        self.shims.put(&mut o)
+        self.edits.put(&mut o)
+        self.statics.put(&mut o)
+        self.labels.put(&mut o)
+        self.fn_objects.put(&mut o)
+        (o.w.bytes, o.tys)
+
+    ## The unit as text: its tables, then each function's code, a line per
+    ## instruction, for a reader and not for comparison.
+    pub fn listing(&self) -> string:
+        let mut out: List[string] = []
+        for k in 0..self.names.len():
+            out.push("name $k ${self.names[k].text()}\n")
+        for k in 0..self.globals.len():
+            out.push("global $k ${self.globals[k].text()}\n")
+        for k in 0..self.signatures.len():
+            let (params, results) = &self.signatures[k]
+            out.push("signature $k ${debug(params.clone())} ${debug(results.clone())}\n")
+        for (id, f) in &self.defines:
+            f.list("define ${id & ~LOCAL}", &mut out)
+        self.main.list("main", &mut out)
+        for s in &self.shims:
+            out.push("shim ${s.key.hex()} t${s.ty} ${s.kind} ${s.portion} ${s.by_value}\n")
+        out.push(
+            "edits ${self.edits.len()} statics ${self.statics.len()} labels ${self.labels.len()} objects ${self.fn_objects.len()}\n",
+        )
+        out.join("")
+
+impl Func:
+    fn list(&self, title: string, out: &mut List[string]) -> void:
+        out.push("$title ${self.name}\n")
+        out.push(
+            "  params ${debug(self.params.clone())} results ${debug(self.results.clone())} locals ${debug(self.locals.clone())}\n",
+        )
+        reason := match &self.reason:
+            .Some(r) => r.text()
+            .None => "-"
+        out.push(
+            "  reason $reason sites ${self.count_sites} data ${self.data_refs.len()} labels ${debug(self.labels.clone())}\n",
+        )
+        let mut depth: usize = 1
+        for ins in &self.body:
+            text := ins.text()
+            if text == "End" || text == "Else":
+                depth -= if depth > 1: 1 else: 0
+            # A body nests as deep as its source; the listing stops at 32.
+            pad := "  ".repeat(if depth < 32: depth else: 32)
+            out.push("$pad$text\n")
+            if (
+                text == "Else"
+                || text.starts_with("Block")
+                || text.starts_with("If")
+                || text.starts_with("Loop")
+            ):
+                depth += 1
+
+impl Ins:
+    ## The instruction as a listing prints it, an id by its position.
+    pub fn text(&self) -> string:
+        match self:
+            .Op(op) => op.text()
+            .Static(at) => "static ${at.data & ~LOCAL}+${at.offset}"
+            .Static64(at) => "static64 ${at._0.data & ~LOCAL}+${at._0.offset}"
+            .Call(to, site) => "call ${to & ~LOCAL}${site.text()}"
+            .CallCount(c, site) =>
+                "count ${c.to & ~LOCAL} width=${c.width} retain=${c.retain}${site.text()}"
+            .GlobalGet(id) => "global.get ${id & ~LOCAL}"
+            .GlobalSet(id) => "global.set ${id & ~LOCAL}"
+            .TableSlot(to) => "slot ${to & ~LOCAL}"
+            .Glue(to) => "glue ${to & ~LOCAL}"
+            .DrainGlue(to) => "drain ${to & ~LOCAL}"
+            .Descriptor(to, kind) => "descriptor ${to & ~LOCAL} $kind"
+            .CallIndirect(sig, site) => "call_indirect ${sig & ~LOCAL}${site.text()}"
+            .VTable(at) => "object $at"
+
+impl Site:
+    fn text(&self) -> string:
+        at := match self.at:
+            .Some(at) => " at $at"
+            .None => ""
+        if self.tail: "$at tail" else: at
+
+## The unit stored as `bytes`, whose types are `tys`; `.None` when the
+## bytes are not a unit of this version.
+pub fn decode(bytes: List[u8], tys: List[u32]) -> Unit?:
+    let mut i = new_in(bytes, tys)
+    if i.r.u32() != VERSION:
+        return .None
+    unit := Unit {
+        names: read(&mut i)?,
+        globals: read(&mut i)?,
+        signatures: read(&mut i)?,
+        defines: read(&mut i)?,
+        main: read(&mut i)?,
+        shims: read(&mut i)?,
+        edits: read(&mut i)?,
+        statics: read(&mut i)?,
+        labels: read(&mut i)?,
+        fn_objects: read(&mut i)?,
+    }
+    if i.r.ok() && i.r.at_end(): .Some(unit) else: .None
+
+impl Coded for ShimRequest:
+    fn put(&self, o: &mut Out) -> void:
+        self.at.put(o)
+        o.ty(self.ty)
+        self.kind.put(o)
+        self.portion.put(o)
+        self.by_value.put(o)
+        self.key.put(o)
+
+    fn get(i: &mut In) -> ShimRequest?:
+        let at: Hash128 = read(i)?
+        ty := i.ty()?
+        let kind: u8 = read(i)?
+        let portion: u8 = read(i)?
+        let by_value: bool = read(i)?
+        let key: Hash128 = read(i)?
+        .Some(ShimRequest { at, ty, kind, portion, by_value, key })
+
+impl Coded for Site:
+    fn put(&self, o: &mut Out) -> void:
+        self.at.put(o)
+        self.tail.put(o)
+
+    fn get(i: &mut In) -> Site?:
+        .Some(Site { at: read(i)?, tail: read(i)? })
+
+impl Coded for Count:
+    fn put(&self, o: &mut Out) -> void:
+        self.to.put(o)
+        self.width.put(o)
+        self.retain.put(o)
+        self.of.put(o)
+
+    fn get(i: &mut In) -> Count?:
+        .Some(Count { to: read(i)?, width: read(i)?, retain: read(i)?, of: read(i)? })
+
+impl Coded for CountOrigin:
+    fn put(&self, o: &mut Out) -> void:
+        self.origin.put(o)
+        self.site.put(o)
+        self.action.put(o)
+        self.subject.put(o)
+        self.reason.put(o)
+        self.inlined.put(o)
+
+    fn get(i: &mut In) -> CountOrigin?:
+        .Some(
+            CountOrigin {
+                origin: read(i)?,
+                site: read(i)?,
+                action: read(i)?,
+                subject: read(i)?,
+                reason: read(i)?,
+                inlined: read(i)?,
+            },
+        )
+
+impl Coded for Func:
+    fn put(&self, o: &mut Out) -> void:
+        self.memory64.put(o)
+        self.labels.put(o)
+        self.name.put(o)
+        self.params.put(o)
+        self.results.put(o)
+        self.locals.put(o)
+        self.body.put(o)
+        self.origins.put(o)
+        self.origin_at.put(o)
+        self.origin_item.put(o)
+        self.origin_root.put(o)
+        self.origins_before_opt.put(o)
+        self.local_names.put(o)
+        self.origin_args.put(o)
+        self.statics.put(o)
+        self.data_refs.put(o)
+        self.count_origin_base.put(o)
+        self.count_origins.put(o)
+        self.count_sites.put(o)
+        self.reason.put(o)
+        self.names_counts.put(o)
+        self.raw.put(o)
+        self.at.put(o)
+        self.inlined.put(o)
+        self.coalesced.put(o)
+
+    fn get(i: &mut In) -> Func?:
+        .Some(
+            Func {
+                memory64: read(i)?,
+                labels: read(i)?,
+                name: read(i)?,
+                params: read(i)?,
+                results: read(i)?,
+                locals: read(i)?,
+                body: read(i)?,
+                origins: read(i)?,
+                origin_at: read(i)?,
+                origin_item: read(i)?,
+                origin_root: read(i)?,
+                origins_before_opt: read(i)?,
+                local_names: read(i)?,
+                origin_args: read(i)?,
+                statics: read(i)?,
+                data_refs: read(i)?,
+                count_origin_base: read(i)?,
+                count_origins: read(i)?,
+                count_sites: read(i)?,
+                reason: read(i)?,
+                names_counts: read(i)?,
+                raw: read(i)?,
+                at: read(i)?,
+                inlined: read(i)?,
+                coalesced: read(i)?,
+            },
+        )
+
+impl Coded for StoredBinding:
+    fn put(&self, o: &mut Out) -> void:
+        self.vals.put(o)
+        self.counted.put(o)
+        self.slot.put(o)
+
+    fn get(i: &mut In) -> StoredBinding?:
+        .Some(StoredBinding { vals: read(i)?, counted: read(i)?, slot: read(i)? })
+
+impl Coded for FrameSpill:
+    fn put(&self, o: &mut Out) -> void:
+        self.start.put(o)
+        self.size.put(o)
+        self.row.put(o)
+        self.reason.put(o)
+        self.origin.put(o)
+        self.names_counts.put(o)
+
+    fn get(i: &mut In) -> FrameSpill?:
+        .Some(
+            FrameSpill {
+                start: read(i)?,
+                size: read(i)?,
+                row: read(i)?,
+                reason: read(i)?,
+                origin: read(i)?,
+                names_counts: read(i)?,
+            },
+        )
+
+impl Coded for Of:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Address => o.w.u8(0)
+            .Known => o.w.u8(1)
+            .Fresh => o.w.u8(2)
+            .Value => o.w.u8(3)
+
+    fn get(i: &mut In) -> Of?:
+        match i.r.u8():
+            0 => .Some(.Address)
+            1 => .Some(.Known)
+            2 => .Some(.Fresh)
+            3 => .Some(.Value)
+            _ => .None
+
+impl Coded for CountAction:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Retain => o.w.u8(0)
+            .Release => o.w.u8(1)
+            .Free => o.w.u8(2)
+
+    fn get(i: &mut In) -> CountAction?:
+        match i.r.u8():
+            0 => .Some(.Retain)
+            1 => .Some(.Release)
+            2 => .Some(.Free)
+            _ => .None
+
+impl Coded for Static:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Bytes(bytes, align) =>
+                o.w.u8(0)
+                bytes.put(o)
+                align.put(o)
+            .Record(bytes, align, relocs) =>
+                o.w.u8(1)
+                bytes.put(o)
+                align.put(o)
+                relocs.put(o)
+            .Slot(size, align) =>
+                o.w.u8(2)
+                size.put(o)
+                align.put(o)
+            .Literal(bytes, align) =>
+                o.w.u8(3)
+                bytes.put(o)
+                align.put(o)
+            .Room(bytes, align) =>
+                o.w.u8(4)
+                bytes.put(o)
+                align.put(o)
+
+    fn get(i: &mut In) -> Static?:
+        match i.r.u8():
+            0 => .Some(.Bytes(read(i)?, read(i)?))
+            1 => .Some(.Record(read(i)?, read(i)?, read(i)?))
+            2 => .Some(.Slot(read(i)?, read(i)?))
+            3 => .Some(.Literal(read(i)?, read(i)?))
+            4 => .Some(.Room(read(i)?, read(i)?))
+            _ => .None
+
+impl Coded for Address:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Static(at) =>
+                o.w.u8(0)
+                at.put(o)
+            .Binding(key) =>
+                o.w.u8(1)
+                key.put(o)
+
+    fn get(i: &mut In) -> Address?:
+        match i.r.u8():
+            0 => .Some(.Static(read(i)?))
+            1 => .Some(.Binding(read(i)?))
+            _ => .None
+
+impl Coded for Edit:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Stored(key, binding) =>
+                o.w.u8(0)
+                key.put(o)
+                binding.put(o)
+            .StorageName(key, name, once) =>
+                o.w.u8(1)
+                key.put(o)
+                name.put(o)
+                once.put(o)
+            .Frame(key, size) =>
+                o.w.u8(2)
+                key.put(o)
+                size.put(o)
+            .FrameSpill(key, spill) =>
+                o.w.u8(3)
+                key.put(o)
+                spill.put(o)
+
+    fn get(i: &mut In) -> Edit?:
+        match i.r.u8():
+            0 => .Some(.Stored(read(i)?, read(i)?))
+            1 => .Some(.StorageName(read(i)?, read(i)?, read(i)?))
+            2 => .Some(.Frame(read(i)?, read(i)?))
+            3 => .Some(.FrameSpill(read(i)?, read(i)?))
+            _ => .None
+
+impl Coded for Ins:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Op(op) =>
+                o.w.u8(0)
+                op.put(o)
+            .Static(at) =>
+                o.w.u8(1)
+                at.put(o)
+            .Call(to, site) =>
+                o.w.u8(2)
+                to.put(o)
+                site.put(o)
+            .GlobalGet(id) =>
+                o.w.u8(3)
+                id.put(o)
+            .GlobalSet(id) =>
+                o.w.u8(4)
+                id.put(o)
+            .TableSlot(to) =>
+                o.w.u8(5)
+                to.put(o)
+            .Glue(to) =>
+                o.w.u8(6)
+                to.put(o)
+            .DrainGlue(to) =>
+                o.w.u8(7)
+                to.put(o)
+            .Descriptor(to, kind) =>
+                o.w.u8(8)
+                to.put(o)
+                kind.put(o)
+            .CallIndirect(sig, site) =>
+                o.w.u8(9)
+                sig.put(o)
+                site.put(o)
+            .VTable(at) =>
+                o.w.u8(10)
+                at.put(o)
+            .Static64(at) =>
+                o.w.u8(13)
+                at.put(o)
+            .CallCount(count, site) =>
+                o.w.u8(14)
+                count.put(o)
+                site.put(o)
+
+    fn get(i: &mut In) -> Ins?:
+        match i.r.u8():
+            0 => .Some(.Op(read(i)?))
+            1 => .Some(.Static(read(i)?))
+            2 => .Some(.Call(read(i)?, read(i)?))
+            3 => .Some(.GlobalGet(read(i)?))
+            4 => .Some(.GlobalSet(read(i)?))
+            5 => .Some(.TableSlot(read(i)?))
+            6 => .Some(.Glue(read(i)?))
+            7 => .Some(.DrainGlue(read(i)?))
+            8 => .Some(.Descriptor(read(i)?, read(i)?))
+            9 => .Some(.CallIndirect(read(i)?, read(i)?))
+            10 => .Some(.VTable(read(i)?))
+            13 => .Some(.Static64(read(i)?))
+            14 => .Some(.CallCount(read(i)?, read(i)?))
+            _ => .None

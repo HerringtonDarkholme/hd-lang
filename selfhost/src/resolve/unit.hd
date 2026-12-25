@@ -423,7 +423,28 @@ fn module_decorators(u: *mut Unit, m: &mut Mods) -> List[ModuleMark]:
     out
 
 tests:
-    use pkg.resolve.world.{new_store, read_bundle}
+    use pkg.resolve.iface.{encode_names, encode_paths, unit_iface, write_iface}
+    use pkg.resolve.item.encode_items
+    use pkg.resolve.names.Names
+    use pkg.resolve.world.{Iface, decode_iface, new_store, read_bundle}
+    use pkg.types.wire.writer
+
+    fn keys(rows: &Map[(string, string), bool]) -> List[(string, string)]:
+        let mut out = [for (k, _) in rows => *k]
+        out.sort()
+        out
+
+    # Every item of `i` that `defs` names, each in its wire form, with the
+    # parameters recorded for it.
+    fn records(names: *mut Names, i: &mut Iface, defs: &List[u32]) -> List[string]:
+        let mut out: List[string] = []
+        for def in defs:
+            let .Some(found) = i.item(*def) else:
+                panic("the interface has no item ${names.path(*def)}")
+            bytes := encode_items(names, &[found], &[], &[]).unwrap()
+            generics := i.generics_of(*def).map(fn(g): g.len()).unwrap_or(0)
+            out.push("${names.path(*def)} $generics ${debug(bytes)}")
+        out
 
     # The diagnostics of the input `source`, whose session holds the
     # module `repl.lib` with `Taken` and a private `helper`.
@@ -444,3 +465,99 @@ tests:
         assert_equal(input_codes("struct Fresh:\n    x: Taken\n"), [])
         assert_equal(input_codes("struct Taken:\n    pass\n"), ["duplicate-type"])
         assert_equal(input_codes("fn helper() -> void: pass\n"), ["duplicate-binding"])
+
+    it("an interface this run built and the same one read from bytes have the same tables"):
+        store := new_store()
+        names := store.names
+        # `std.meta`'s seeds hold `Structure`, which a template names.
+        texts := [
+            (
+                "std.meta",
+                """pub use std.meta.away.{Gone}
+pub trait Show:
+    fn show(&self) -> i32
+    fn twice(&self) -> i32: self.show() * 2
+pub struct Point[T]:
+    pub x: T
+    hidden: Inner
+struct Inner:
+    n: i32
+struct Unreached:
+    n: i32
+pub enum Shape:
+    Dot
+    Line(i32)
+pub type Pair = (i32, i32)
+impl Show for Shape:
+    fn show(&self) -> i32: 1
+impl Show for Inner:
+    fn show(&self) -> i32: 2
+impl[T] Show for T by Structure:
+    fn show(&self) -> i32: 3
+impl Shape:
+    pub fn kind(&self) -> i32: 4
+    fn secret(&self) -> i32: 5
+pub fn pick[A, B](a: A, b: B) -> A: a
+fn private() -> void: pass
+""",
+            ),
+            ("std.meta.away", "pub use std.meta.{Gone}\n"),
+            ("std.meta.torn", "pub struct Torn(\n"),
+        ]
+        let mut bundle = "unit std.meta\n"
+        for (path, text) in &texts:
+            bundle += "module $path 0 ${text.len()}\n$text\nroots std $path std none 0\n"
+        for (path, _) in &texts:
+            bundle += "ask unit $path std.meta\nask usable $path 1\nask published $path 1\n"
+        units := match read_bundle(names, (bundle + "end\n").to_utf8()):
+            .Ok(units) => units
+            .Err(message) => panic(message)
+        let mut unit = units[0].clone()
+        built := build_unit(&mut unit, store)
+        r := built.unit.r
+        out := write_iface(&unit, &built, &mut r.world, store)
+        entry := out.clone().unwrap()
+        # As the driver gives a dependency (`unit_stage::dependency`).
+        let mut w = writer()
+        w.blob(&entry.blob)
+        w.bytes.extend(entry.private_names.clone())
+        w.bytes.extend(entry.loop_names.clone())
+        w.bytes.extend(encode_names(&built.names.broken_names))
+        encode_paths(&mut w, &[for m in &unit.mods => m.path])
+        w.hash(entry.deep)
+        let mut held = unit_iface(&unit, &built, &out)
+        let mut read = decode_iface(names, w.bytes).unwrap()
+
+        path := fn(d: &u32) -> string: names.path(*d)
+        assert_equal(&held.modules, &read.modules)
+        assert_equal(held.deep.hex(), read.deep.hex())
+        assert_equal(held.exports.len(), read.exports.len())
+        for (key, found) in &held.exports:
+            assert_equal(read.exports.get(key).copied(), .Some(*found))
+        assert_equal(keys(&held.private), keys(&read.private))
+        assert_equal(keys(&held.loops), keys(&read.loops))
+        assert_equal(keys(&held.broken), keys(&read.broken))
+        assert_equal([for d in &held.of_traits => path(d)], [for d in &read.of_traits => path(d)])
+        assert_equal(
+            [for d in &held.without_trait => path(d)],
+            [for d in &read.without_trait => path(d)],
+        )
+        defs := [for x in &entry.items => x.def]
+        for (def, _) in &held.items:
+            assert(defs.contains(def), reason="${path(def)} is held and is not in the entry")
+        assert_equal(records(names, &mut held, &defs), records(names, &mut read, &defs))
+
+        # Each table has a row to compare. The template is no
+        # implementation, and a private type a public one holds is an item.
+        assert_equal(held.of_traits.len(), 2)
+        assert_equal(held.without_trait.len(), 1)
+        assert_equal(held.loops.len(), 2)
+        assert_equal(held.broken.len(), 1)
+        assert(held.private.contains_key(&("std.meta", "private")))
+        assert(held.items.contains_key(&names.item("std.meta", "Inner")))
+        assert(!held.items.contains_key(&names.item("std.meta", "Unreached")))
+        show := names.item("std.meta", "Show")
+        heads := held.implementers(show, &names.pool)
+        assert_equal(heads.len(), 2)
+        for d in &*heads:
+            assert(read.implementers(show, &names.pool).contains(d))

@@ -1,0 +1,153 @@
+## Bodies for the one-consumer walk's tests.
+use std.testing.assert_equal
+use pkg.own.draft.{Draft, HOLDER, MAYBE, PAIR, TEXT, draft, taking}
+use pkg.tir.body.{Body, Place, READ_MOVE, word}
+use pkg.tir.owned.balance.balance
+use pkg.tir.tag.{FLAG_SET, RELEASE, SWITCH_TAG}
+use pkg.tir.topo.topology
+use pkg.tir.verify.VerifyError
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, VOID}
+
+let NOTHING: u32 = u32(VOID)
+
+pub fn findings(body: &Body) -> List[string]:
+    let mut errs: List[VerifyError] = []
+    balance(body, &topology(body), taking(), &mut errs)
+    [for e in errs => e.what]
+
+## The walk finds nothing in `body`.
+pub fn accepts(body: &Body) -> void:
+    assert_equal(findings(body), [])
+
+## The first thing the walk finds in `body` says `what`; a value it ends
+## wrongly may show again at an exit.
+pub fn refuses(body: &Body, what: string) -> void:
+    first := findings(body).get(0).unwrap_or("nothing").clone()
+    assert_equal(if first.contains(what): what else: first, what)
+
+pub let ENDS: string = " is still owned where its sub-body ends"
+pub let EXIT: string = " may hold a value at the exit"
+
+## A value that waits, taken after; its cancel block releases it if
+## `releases`.
+pub fn waits(releases: bool) -> Body:
+    let mut d = draft()
+    v := d.make(TEXT)
+    d.wait()
+    point := word(d.b.body.len()) - 1
+    mark := d.b.open_block()
+    if releases:
+        _ := d.b.emit(RELEASE, v, NONE, NOTHING, 1)
+    blk := d.b.close_block(mark, NONE, NOTHING, 1)
+    d.eat(v)
+    let mut body = d.body()
+    body.cancel.push((point, blk))
+    body
+
+fn take(d: &mut Draft, l: u32, k: u32) -> void:
+    x := d.part(l, [.Field(k)], READ_MOVE, TEXT)
+    d.eat(x)
+
+## `l := make(); if c: [take l.0] else: [take l.0]; take l.1`, each arm
+## taking as its flag says, with no drop of `l` at the exit.
+pub fn arms(then: bool, other: bool) -> Body:
+    let mut d = draft()
+    c := d.param(u32(BOOL))
+    l := d.binding(PAIR)
+    v := d.make(PAIR)
+    d.b.set(l, v, 1)
+    d.choose(
+        c,
+        fn(d):
+            if then:
+                take(d, l, 0)
+        , fn(d):
+            if other:
+                take(d, l, 0)
+    )
+    take(&mut d, l, 1)
+    d.body()
+
+## One arm drops `l.0`, the other its first field and, if `both`, its
+## second; then `l.1` drops.
+pub fn nested(both: bool) -> Body:
+    let mut d = draft()
+    c := d.param(u32(BOOL))
+    l := d.binding(HOLDER)
+    v := d.make(HOLDER)
+    d.b.set(l, v, 1)
+    d.choose(
+        c,
+        fn(d): _ := d.drop_part(l, &[0]),
+        fn(d):
+            _ := d.drop_part(l, &[0, 0])
+            if both:
+                _ := d.drop_part(l, &[0, 1])
+    )
+    _ := d.drop_part(l, &[1])
+    d.body()
+
+## A pair in a local, its drop flag set at `path`, and a drop of `path`
+## under the flag, or under another boolean if not `flag`. The rest drops
+## after.
+pub fn flagged(path: &List[u32], flag: bool) -> Body:
+    let mut d = draft()
+    c := d.param(u32(BOOL))
+    l := d.binding(PAIR)
+    f := d.binding(u32(BOOL))
+    v := d.make(PAIR)
+    d.b.set(l, v, 1)
+    at := d.b.place(&Place { root: .Local(l), proj: [for k in path => .Field(*k)] })
+    _ := d.b.emit(FLAG_SET, at, f, NOTHING, 1)
+    d.choose(
+        if flag: f else: c,
+        fn(d):
+            _ := if path.is_empty(): d.drop_local(l) else: d.drop_part(l, path)
+        ,
+        fn(_d): pass
+    )
+    if !path.is_empty():
+        _ := d.drop_part(l, &[1])
+    d.body()
+
+## The same of a whole value.
+pub fn flagged_value(flag: bool) -> Body:
+    let mut d = draft()
+    c := d.param(u32(BOOL))
+    f := d.binding(u32(BOOL))
+    v := d.make(PAIR)
+    at := d.b.place(&Place { root: .Value(v), proj: [] })
+    _ := d.b.emit(FLAG_SET, at, f, NOTHING, 1)
+    d.choose(if flag: f else: c, fn(d): _ := d.drop_value(v), fn(_d): pass)
+    d.body()
+
+## A switch on a `MAYBE` that drops it in every arm but variant `skips`'s.
+pub fn switched(skips: u32) -> Body:
+    let mut d = draft()
+    v := d.make(MAYBE)
+    let mut words: List[u32] = []
+    for k in [0u32, 1]:
+        mark := d.b.open_block()
+        if k != skips:
+            _ := d.drop_value(v)
+        words.push(k)
+        words.push(d.b.close_block(mark, NONE, NOTHING, 1))
+    words.push(NONE)
+    cases := d.b.record(&words)
+    _ := d.b.emit(SWITCH_TAG, v, cases, NOTHING, 1)
+    d.body()
+
+## `n` local functions, each with a captured string its exit drops.
+pub fn closures(n: usize) -> Body:
+    let mut d = draft()
+    let mut inner: List[(u32, u32)] = []
+    for k in 0..n:
+        l := d.local(TEXT)
+        d.closure([l])
+        inner.push((word(k) + 1, l))
+        made := word(d.b.body.len()) - 1
+        d.eat(made)
+    let mut body = d.body()
+    body.exit_drops.append(&mut inner)
+    body

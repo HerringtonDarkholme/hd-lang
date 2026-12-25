@@ -1,0 +1,221 @@
+## A write through an element: `e[k] = v`, `e[k] op= v`, and a store to a
+## field of an element (`Ck::index_store`, `Ck::written_element`).
+##
+## The place's operands come first, in source order: a computed root, then
+## each key. Then comes the value, and only then the references that the calls
+## of `IndexMut` and `IndexSet` give, so nothing the value runs meets them
+## (`expr.assign.compound.index-place`). rustc orders an overloaded index's
+## operands the same way, with a two-phase borrow of the receiver. Here each
+## checked operand is kept by its node, and lowering the place takes it.
+##
+## Cost: one check of each operand, one lookup and at most four solves for
+## each step of the place, which the solver remembers.
+use pkg.check.body.{Ck, Declined, compound_op}
+use pkg.check.goals.{choose, projected, trait_call}
+use pkg.check.index.{key_of, literal_key, place_receiver, writable}
+use pkg.syntax.kind.{DEREF_EXPR, FIELD_EXPR, INDEX_EXPR, NAME_EXPR, PAREN_EXPR}
+use pkg.syntax.token.{EQ, SHL, SHR}
+use pkg.tir.body.Place
+use pkg.tir.tag.STORE
+use pkg.types.canon.TraitRef
+use pkg.types.intern.MEMBER
+use pkg.types.pool.{NEVER, STRING, VOID}
+use pkg.types.unify.GENERAL
+
+## `lhs = rhs` or `lhs op= rhs`, statement `s`, for a place `lhs` that an
+## element is on the path of.
+pub fn element_store(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
+    from := ck.parked.len()
+    done := if ck.src.kind(lhs) == INDEX_EXPR: whole(ck, s, lhs, rhs) else: part(ck, s, lhs, rhs)
+    # One that is left would answer for its node when that is checked again.
+    if done.is_ok() && ck.parked.len() != from:
+        return .Err("operand of a place not used")
+    done
+
+# A store to a field of an element, or to what an element refers to: the
+# operands and the value, then the store as to any place.
+fn part(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
+    t := operands(ck, lhs)?
+    value(ck, lhs, rhs, t)?
+    ck.store_place(s, lhs, rhs)
+
+# A store to an element: `IndexSet`, which may insert a missing key, and for
+# `op=` the place that `IndexMut` lends, once.
+fn whole(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
+    kids := ck.parts(lhs)
+    if kids.len() != 2:
+        return .Err("index of several keys")
+    let (base, key) = (kids[0], kids[1])
+    t := container(ck, base)?
+    let (_, kt, _) = key_at(ck, t, key)?
+    if ck.assign_op(lhs) != EQ:
+        out := element_ty(ck, t, kt)?
+        value(ck, lhs, rhs, out)?
+        r := receiver(ck, base)?
+        let (k, at) = ck.expr(key, .None)?
+        index_mut := ck.names.known.index_mut
+        lent := trait_call(ck, index_mut, "index_mut", (r, t), &[(k, at, key)], lhs)?
+        let (cur, ct) = ck.deref(lent.value, lent.ty, ck.syn(lhs))
+        v := ck.compound(cur, ct, lhs, rhs, s)?
+        place := ck.b.place(&Place { root: .Value(lent.value), proj: [.Deref] })
+        _ := ck.b.emit(STORE, place, v, VOID, ck.syn(s))
+        return .Ok(VOID)
+    set := ck.names.known.index_set
+    literal_key(ck, set, t, kt)?
+    want := set_value(ck, set, t, kt)?
+    value(ck, lhs, rhs, want)?
+    r := receiver(ck, base)?
+    let (k, at) = ck.expr(key, .None)?
+    v := ck.stored(rhs, want)?
+    _ := trait_call(ck, set, "index_set", (r, t), &[(k, at, key), (v, want, rhs)], s)?
+    .Ok(VOID)
+
+# Checks the value `rhs` of a store to a place of type `t`, and keeps it.
+fn value(ck: &mut Ck, lhs: usize, rhs: usize, t: u32) -> Result[void, Declined]:
+    op := ck.assign_op(lhs)
+    shift := op != EQ && compound_op(op).is_none_or(fn(k): k == SHL || k == SHR)
+    v := ck.expr(rhs, if shift: .None else: .Some(t))?
+    if ck.shallow(v._1) == NEVER:
+        return .Err("operand that never completes")
+    ck.parked[rhs] = v
+    .Ok(())
+
+# The type `V` that the implementation of `IndexSet[kt, V]` for `t` stores
+# (`Ck::index_set_value`).
+fn set_value(ck: &mut Ck, set: u32, t: u32, kt: u32) -> Result[u32, Declined]:
+    v := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+    k := ck.infer.resolve(&mut ck.names.pool, kt)
+    _ := choose(ck, TraitRef { trait_: set, self_ty: t, args: ck.names.pool.list(&[k, v]) })?
+    solved := ck.infer.resolve(&mut ck.names.pool, v)
+    if ck.names.pool.has_infer(solved): .Err("element of an open type") else: .Ok(solved)
+
+# The type of the element that `Index` of the type `t` lends at a key of type
+# `kt` (`Ck::index_out`).
+fn element_ty(ck: &mut Ck, t: u32, kt: u32) -> Result[u32, Declined]:
+    index := ck.names.known.index
+    literal_key(ck, index, t, kt)?
+    k := ck.infer.resolve(&mut ck.names.pool, kt)
+    out := ck.names.child(index, MEMBER, "Out")
+    args := ck.names.pool.list(&[k])
+    proj := ck.names.pool.intern_ty(&.Assoc(out, index, t, args))
+    projected(ck, proj)
+
+# Checks the key at `key` of a value of type `t`, and keeps it.
+fn key_at(ck: &mut Ck, t: u32, key: usize) -> Result[(u32, u32, usize), Declined]:
+    k := key_of(ck, t, key)?
+    ck.parked[key] = (k._0, k._1)
+    .Ok(k)
+
+# The type of what the operands of `base` index: behind a reference, what it
+# refers to.
+fn container(ck: &mut Ck, base: usize) -> Result[u32, Declined]:
+    found := operands(ck, base)?
+    whole := ck.infer.resolve(&mut ck.names.pool, found)
+    t := ck.ref_inner(whole).unwrap_or(whole)
+    if t == u32(STRING): .Err("assignment to a string's byte") else: .Ok(t)
+
+## Checks the operands of the place `n` in source order, keeps each by its
+## node, and gives the type of what the place holds (`Ck::place_operands`).
+## Checked again, a place takes what was kept.
+pub fn operands(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
+    ck.m.u.work += 1
+    kind := ck.src.kind(n)
+    if kind == PAREN_EXPR:
+        return operands(ck, ck.parts(n)[0])
+    if kind == INDEX_EXPR:
+        kids := ck.parts(n)
+        if kids.len() != 2:
+            return .Err("index of several keys")
+        t := container(ck, kids[0])?
+        k := key_at(ck, t, kids[1])?
+        return element_ty(ck, t, k._1)
+    if kind == FIELD_EXPR:
+        base := ck.parts(n)[0]
+        if ck.named_type(base)?.is_some():
+            return .Err("assignment to a value")
+        found := operands(ck, base)?
+        whole := ck.infer.resolve(&mut ck.names.pool, found)
+        t := ck.ref_inner(whole).unwrap_or(whole)
+        return .Ok(ck.field_named(t, ck.src.span_tokens(n)._1)?._1)
+    if kind == NAME_EXPR:
+        return match ck.bound_local(ck.sym(ck.first(n)))?:
+            .Some(l) => .Ok(ck.b.body.local_ty[usize(l)])
+            .None => .Err("assignment to a global")
+    at := if kind == DEREF_EXPR: ck.parts(n)[0] else: n
+    v := ck.expr(at, .None)?
+    ck.parked[at] = v
+    if kind == DEREF_EXPR: ck.ref_inner(v._1).ok_or("dereference of no reference") else: .Ok(v._1)
+
+## The `&mut self` of `IndexMut` or `IndexSet` for `base`: the address of a
+## place, or the writable reference it gives (`Ck::store_receiver`).
+pub fn receiver(ck: &mut Ck, base: usize) -> Result[u32, Declined]:
+    match ck.receiver_place_ty(base)?:
+        .Some(found) if ck.ref_inner(found).is_none() => return place_receiver(ck, base, true)
+        _ => pass
+    let (r, t) = ck.expr(base, .None)?
+    whole := ck.infer.resolve(&mut ck.names.pool, t)
+    writable(ck, r, whole, ck.syn(base))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.{checked_after, functions}
+    use pkg.tir.tag.CALL
+    use pkg.tir.verify.verify_checked
+
+    # The traits of an index and a row of three that takes a key of any
+    # value, as `lib/std/ops.hd` and a program declare them.
+    fn checked(source: string) -> (string, usize):
+        ops := "pub trait Index[K]:\n    type Out\n    fn index(&self, key: K) -> &Self::Out\n\npub trait IndexMut[K] < Index[K]:\n    fn index_mut(&mut self, key: K) -> &mut Self::Out\n\npub trait IndexSet[K, V]:\n    fn index_set(&mut self, key: K, value: V) -> void\n"
+        head := "use std.ops.{Index, IndexMut, IndexSet}\n\npub struct Cell:\n    pub n: i32\n\npub struct Row:\n    one: Cell\n\nimpl Index[usize] for Row:\n    type Out = Cell\n    fn index(&self, key: usize) -> &Cell: &self.one\n\nimpl IndexMut[usize] for Row:\n    fn index_mut(&mut self, key: usize) -> &mut Cell: &mut self.one\n\nimpl IndexSet[usize, Cell] for Row:\n    fn index_set(&mut self, key: usize, value: Cell) -> void:\n        self.one = value\n\npub struct Read:\n    one: i32\n\nimpl Index[usize] for Read:\n    type Out = i32\n    fn index(&self, key: usize) -> &i32: &self.one\n\nfn key() -> usize: 0\n\nfn cell() -> Cell: Cell { n: 1 }\n\n"
+        let (all, _) = checked_after([("std.ops", ops)], "$head$source")
+        bodies := functions(all)
+        last := bodies.len() - 1
+        match &bodies[last].body:
+            .Ok(b) =>
+                broken := [for e in &verify_checked(b) => (*e).what]
+                assert_equal(broken, [], reason=source)
+                calls := [for t in &b.tags if *t == CALL => *t]
+                ("taken", calls.len())
+            .Err(why) => (why.to_string(), 0)
+
+    fn said(params: string, line: string) -> string:
+        checked("fn f($params) -> void:\n    $line\n")._0
+
+    it("stores to an element and to a part of one"):
+        for line in [
+            "r[0] = Cell { n: 2 }",
+            "r[key()] = cell()",
+            "r[0].n = 2",
+            "r[0].n += 2",
+            "(r[0]).n = 2",
+        ]:
+            assert_equal(said("r: &mut Row", line), "taken", reason=line)
+
+    it("runs each operand of the place once"):
+        # The key, and the call of `IndexMut` or `IndexSet`.
+        for (line, calls) in [
+            ("r[key()].n = 2", 2),
+            ("r[key()].n += 2", 2),
+            ("r[key()] = cell()", 3),
+        ]:
+            got := checked("fn f(r: &mut Row) -> void:\n    $line\n")
+            assert_equal(got, ("taken", calls), reason=line)
+
+    it("takes `&mut` of an element"):
+        assert_equal(said("r: &mut Row", "_ := &mut r[0]"), "taken")
+
+    it("never writes through what is not writable"):
+        for (params, line) in [
+            ("r: &Row", "r[0].n = 2"),
+            ("r: &Row", "r[0] = cell()"),
+            ("r: &Row", "_ := &mut r[0]"),
+            ("r: Row", "r[0].n = 2"),
+            ("r: Row", "r[0] = cell()"),
+            ("r: &mut Read", "r[0] = 2"),
+            ("r: &mut Read", "r[0] += 2"),
+            ("r: &mut Read", "_ := &mut r[0]"),
+            ("r: &mut Row", "r[0] = 2"),
+            ("r: &mut Row", "r[true] = cell()"),
+            ("r: &mut Row", "r[0].n = true"),
+        ]:
+            assert(said(params, line) != "taken", reason="$params: $line")

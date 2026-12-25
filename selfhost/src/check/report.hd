@@ -117,6 +117,12 @@ pub fn shown(ck: &mut Ck, t: u32) -> string:
             return literal
     show_ty(ck.names, solved)
 
+## Puts errors in source order, each once. The check goes by goals, some of
+## which wait, so an error may be found after a later one. Cost: one sort.
+pub fn in_order(rows: &mut List[Diag]) -> void:
+    rows.sort_by_key(fn(d: &Diag): (d.span.lo, d.span.hi, d.code, d.message))
+    rows.dedup_by_key(fn(d: &Diag): (d.span.lo, d.span.hi, d.code, d.message))
+
 ## Ends the check of the body of `def`: `body` as it came out, and its
 ## refusal when it has an error.
 pub fn outcome[T](
@@ -128,10 +134,7 @@ pub fn outcome[T](
     cause := replace(&mut *m.met, .None)
     if rows.is_empty() && cause.is_none():
         return (body, Refusal {})
-    # The check goes by goals, some of which wait, so an error may be found
-    # after a later one.
-    rows.sort_by_key(fn(d: &Diag): (d.span.lo, d.span.hi, d.code, d.message))
-    rows.dedup_by_key(fn(d: &Diag): (d.span.lo, d.span.hi, d.code, d.message))
+    in_order(&mut rows)
     let partial: Declined? = match &body:
         .Err(why) if why != REFUSED => .Some(why)
         _ => .None

@@ -264,7 +264,7 @@ fn build(store: &MemoryStore, m: &Module, origins: bool) -> hd_driver::Output {
         }
     } else {
         Goal::Fixture {
-            module: m.files[0].0.trim_end_matches(".hd").into(),
+            modules: vec![m.files[0].0.trim_end_matches(".hd").into()],
         }
     };
     build_packages(&host, "app", &packages, &goal)

@@ -6,6 +6,7 @@
 ##
 ## Cost: the two signatures' types, and one walk of the supertraits.
 use std.collections.Set
+use pkg.check.deps.fit.borrows_fit
 use pkg.resolve.item.{DELEGATED, FnSig, ImplData, Item, WRITTEN}
 use pkg.resolve.state.Unit
 use pkg.types.intern.NONE
@@ -69,26 +70,6 @@ fn pair_up(pool: &Pool, xs: u32, ys: u32, stack: &mut List[(u32, u32)]) -> bool:
         stack.push((pool.list_at(xs, k), pool.list_at(ys, k)))
     true
 
-# Whether the result borrows from the parameters that the trait's does
-# (`trait.impl.lifetime.subtype`): it holds no local reference, or both
-# signatures leave every lifetime to one same elision. Any other pair is
-# left to Rust hd.
-fn borrows_alike(pool: &Pool, data: &ImplData, want: &FnSig, sig: &FnSig) -> bool:
-    if pool.ref_slots(sig.ret) == 0:
-        return true
-    (
-        pool.ref_slots(sig.ret) == pool.ref_slots(want.ret)
-        && pool.ref_slots(data.self_ty) == 0
-        && pool.ref_slots(data.trait_args) == 0
-        && data.trait_lifetimes.is_empty()
-        && data.self_lifetimes.is_empty()
-        && data.trait_slots.is_empty()
-        && want.receiver == sig.receiver
-        && want.lifetimes == sig.lifetimes
-        && want.paths.is_empty()
-        && sig.paths.is_empty()
-    )
-
 # Whether a trait above `trait_def` is `Remote` (`is_remote_trait`).
 # `.None` when a trait cannot be read.
 fn is_remote(u: &mut Unit, trait_def: u32) -> bool?:
@@ -144,9 +125,11 @@ fn takes_member(u: &Unit, trait_def: u32, method: u32, sig: &FnSig) -> bool:
             uses += 1
     if describes: uses == 1 else: uses >= 2
 
-## Why the method `def`, `sig` of the implementation `data`, is left to
+## Why the method `def`, `sig` of the implementation `block`, is left to
 ## Rust hd: `.None` when it is of no trait or conforms to the trait's.
-pub fn nonconforming(u: &mut Unit, data: &ImplData, def: u32, name: u32, sig: &FnSig) -> string?:
+pub fn nonconforming(u: *mut Unit, block: *Item, def: u32, name: u32, sig: &FnSig) -> string?:
+    let .Impl(data) = &block.data else:
+        return .None
     if data.trait_def == NONE || (data.kind != WRITTEN && data.kind != DELEGATED):
         return .None
     let .Some(item) = u.item(data.trait_def) else:
@@ -170,10 +153,9 @@ pub fn nonconforming(u: &mut Unit, data: &ImplData, def: u32, name: u32, sig: &F
         .Some(false) => pass
         .Some(true) => return .Some("method of a remote trait")
         .None => return .Some("method of an unread trait")
+    lifetimes := block.generics.iter().filter(fn(g): g.lifetime).count()
     strengthens := takes_member(u, data.trait_def, method, want)
     pool := &mut u.names.pool
-    if !borrows_alike(pool, data, want, sig):
-        return .Some("method whose result borrows")
     # The trait's types, instantiated with one memo: the result, the
     # parameters, the row, each parameter's bounds and default, and the
     # `where` conditions.
@@ -244,4 +226,6 @@ pub fn nonconforming(u: &mut Unit, data: &ImplData, def: u32, name: u32, sig: &F
         at += 2
     if wheres != sig.wheres:
         return .Some("method with other bounds than the trait's")
+    if !borrows_fit(u, data, lifetimes, want, sig):
+        return .Some("trait-method-signature: result that borrows from another parameter")
     .None

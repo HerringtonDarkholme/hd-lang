@@ -1,6 +1,6 @@
 # Runs the ported passes on recorded ones (#3384, `hd_tir::replay`).
 #
-#     passes [show=ITEM] PATH...
+#     passes [--judge] [show=ITEM] PATH...
 #
 # `show=ITEM` prints the input, the recorded output and the port's of each
 # recording of that item that differs.
@@ -14,7 +14,12 @@
 # port is checked for its bodies alone: each must read and write back to
 # the same bytes. The exit status is 1 when a recording differs.
 #
-# To add a pass, add its row to `ported`: a function that runs it on `b`,
+# With `--judge` the owned verifier (`pkg.tir.owned`) judges what the pass
+# gives, whether or not it is Rust's: for each of its rules, the outputs
+# that meet it, how many of those the pass changed and how many have a
+# borrow, and those it refuses.
+#
+# To add a pass, name it in a `ported` function: one that runs it on `b`,
 # asking `r.answers`, and gives its value's words.
 use std.cli.{Args, args}
 use std.console.{eprintln, println}
@@ -25,6 +30,8 @@ use pkg.inline.replay as inline
 use pkg.layout.replay as layout
 use pkg.mono.replay as mono
 use pkg.opt.replay as opt
+use pkg.own.judge.{Word, judge}
+use pkg.own.replay as own
 use pkg.tir.body.Body
 use pkg.tir.recording.{Port, Recording, read_recording}
 use pkg.tir.render.{TYPE_BYTES, render}
@@ -35,7 +42,13 @@ use pkg.types.wire.reader
 
 # The ported passes, by the recorder's name for each.
 fn ported(name: string) -> Port?:
-    for found in [inline.ported(name), mono.port(name), layout.port(name), opt.ported(name)]:
+    for found in [
+        own.ported(name),
+        inline.ported(name),
+        mono.port(name),
+        layout.port(name),
+        opt.ported(name),
+    ]:
         if found.is_some():
             return found
     .None
@@ -115,6 +128,57 @@ fn replay(r: &mut Recording) -> Outcome:
         return .Differs("the value: rust ${debug(&recorded)}, hd ${debug(&value)}")
     .Same
 
+# What one rule of the verifier says of one pass's outputs.
+struct RuleTally:
+    holds: usize = 0
+    changed: usize = 0
+    # Those whose output has a borrow.
+    lends: usize = 0
+    refused: usize = 0
+    first: string = ""
+    reasons: Map[string, usize] = {}
+
+fn judge_one(rules: &mut Map[string, RuleTally], r: &mut Recording) -> void:
+    let .Some(b) = read_body(r.input.clone(), &mut r.pool, &mut r.paths) else:
+        return
+    let mut b = b
+    rust := read_body(r.output.clone(), &mut r.pool, &mut r.paths)
+    let words: List[(string, Word)] = []
+    let changed = false
+    let lends = false
+    match judge(r, &mut b, rust):
+        .Rules(did, has, found) =>
+            changed = did
+            lends = has
+            words = found
+        .Declined(why) => words = [("the pass", .Open(why))]
+    for (rule, said) in words:
+        name := "${r.pass_name} $rule"
+        if !rules.contains_key(&name):
+            rules[name] = RuleTally {}
+        t := &mut rules[&name]
+        match said:
+            .Holds =>
+                t.holds += 1
+                if changed:
+                    t.changed += 1
+                if lends:
+                    t.lends += 1
+            .Broken(what) =>
+                if t.refused == 0:
+                    t.first = "${r.item}, wasm${r.width}, $what"
+                t.refused += 1
+            .Open(why) => *t.reasons.get_or_insert(why, 0) += 1
+
+fn report_rule(name: string, t: &RuleTally) -> void $ Console:
+    println(
+        "$name: ${t.holds} hold, ${t.changed} of them changed, ${t.lends} with a borrow, ${t.refused} refused",
+    )
+    if t.refused > 0:
+        println("    first: ${t.first}")
+    for (why, n) in &t.reasons:
+        println("    $n with no verdict: $why")
+
 fn show(r: &mut Recording) -> void $ Console:
     input := r.input.clone()
     println("== input ${r.item}\n${text_of(r, &input)}")
@@ -188,11 +252,13 @@ fn files_of!(path: string) -> Result[List[string], string] $ FsRead:
         .Err(error) => .Err("$path: $error")
 
 pub fn main!() -> ExitCode $ Args + Console + FsRead:
-    values := args()
+    judges := args().contains(&"--judge")
+    let values: List[string] = args().filter(fn(a: &string) -> bool: !a.starts_with("--"))
     if values.is_empty():
-        eprintln("usage: passes PATH...")
+        eprintln("usage: passes [--judge] [show=ITEM] PATH...")
         return ExitCode(2)
     let mut tallies: Map[string, Tally] = {}
+    let mut rules: Map[string, RuleTally] = {}
     let malformed: usize = 0
     let shown = ""
     for path in &values:
@@ -216,6 +282,9 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
                 match read_recording(one):
                     .Some(recording) =>
                         let mut recording = recording
+                        if judges:
+                            judge_one(&mut rules, &mut recording)
+                            continue
                         found := replay(&mut recording)
                         match &found:
                             .Differs(_) if recording.item == shown => show(&mut recording)
@@ -226,6 +295,9 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
     for (name, t) in &tallies:
         report(*name, t)
         differs += t.differs
+    for (name, t) in &rules:
+        report_rule(*name, t)
+        differs += t.refused
     if malformed > 0:
         println("$malformed malformed recordings")
     ExitCode(if differs > 0 || malformed > 0: 1 else: 0)

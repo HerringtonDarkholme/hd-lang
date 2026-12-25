@@ -4,14 +4,15 @@
 ##
 ## Cost: one check of the base and the key, and at most four solves, which
 ## the solver remembers.
-use pkg.check.body.{Ck, Declined, Spot, Value}
+use pkg.check.body.{Ck, Declined, PlaceUse, Spot, Value}
 use pkg.check.goals.{judge, keys, trait_call}
+use pkg.check.store.operands
 use pkg.check.unknown.{is_lost, lost}
 use pkg.syntax.kind.{FIELD_EXPR, INDEX_EXPR, PAREN_EXPR, RANGE_EXPR}
 use pkg.tir.tag.{INTRINSIC, I_STR_INDEX, P_CONV}
 use pkg.types.canon.TraitRef
 use pkg.types.pool.{I32, STRING, U64, U8, USIZE, is_unsigned}
-use pkg.types.unify.{FLOAT_LIT, INT_LIT, SIGNED_INT_LIT}
+use pkg.types.unify.{FLOAT_LIT, GENERAL, INT_LIT, SIGNED_INT_LIT}
 
 pub fn index_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
     kids := ck.parts(n)
@@ -26,9 +27,9 @@ pub fn index_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
         .Some(found) if ck.ref_inner(found).is_none() =>
             t := ck.infer.resolve(&mut ck.names.pool, found)
             if t != u32(STRING) || sliced:
-                r := place_receiver(ck, base)?
+                r := place_receiver(ck, base, false)?
                 k := key_of(ck, t, key)?
-                let (r, rt) = element(ck, r, t, k, n)?
+                let (r, rt) = element(ck, r, t, k, n, false)?
                 return .Ok(ck.deref(r, rt, syn))
         .None if through_index(ck, base) => return .Err("index of an element of no std collection")
         _ => pass
@@ -46,41 +47,63 @@ pub fn index_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
         return .Ok((ck.b.emit(INTRINSIC, I_STR_INDEX, record, u32(U8), syn), u32(U8)))
     k := key_of(ck, inner.unwrap_or(t), key)?
     lent := shared(ck, r, t, syn)
-    let (r, rt) = element(ck, lent, inner.unwrap_or(t), k, n)?
+    let (r, rt) = element(ck, lent, inner.unwrap_or(t), k, n, false)?
     .Ok(ck.deref(r, rt, syn))
 
-## The place `e[k]` names: what `Index` lends (`Ck::elem_operand`). A use that
-## changes it takes `IndexMut`, which the port does not call: the reference it
-## goes through is a shared one, so the place is not writable.
-pub fn index_place(ck: &mut Ck, n: usize) -> Result[Spot, Declined]:
+## The place `e[k]` names (`Ck::elem_operand`): what `Index` lends, or
+## `IndexMut` for one that is changed. A write to a part of an element that is
+## a writable reference changes what it refers to, so `Index` lends it
+## (`Ck::written_element`).
+pub fn index_place(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Spot, Declined]:
     kids := ck.parts(n)
     if kids.len() != 2:
         return .Err("index of several keys")
     let (base, key) = (kids[0], kids[1])
+    mutable := match use_:
+        .Read => false
+        .Mut => true
+        .Write =>
+            found := operands(ck, n)?
+            whole := ck.infer.resolve(&mut ck.names.pool, found)
+            match ck.names.pool.get(whole):
+                .Ref(_, m, _) => !m
+                _ => true
     let t: u32 = 0
     let lent = match ck.receiver_place_ty(base)?:
         .Some(found) if ck.ref_inner(found).is_none() =>
             t = ck.infer.resolve(&mut ck.names.pool, found)
-            place_receiver(ck, base)?
+            place_receiver(ck, base, mutable)?
         .None if through_index(ck, base) => return .Err("index of an element of no std collection")
         _ =>
             let (r, found) = ck.expr(base, .None)?
             whole := ck.infer.resolve(&mut ck.names.pool, found)
             t = ck.ref_inner(whole).unwrap_or(whole)
-            shared(ck, r, whole, ck.syn(base))
+            if mutable:
+                writable(ck, r, whole, ck.syn(base))?
+            else:
+                shared(ck, r, whole, ck.syn(base))
     if t == u32(STRING):
         return .Err("place of a string's byte")
     k := key_of(ck, t, key)?
-    let (r, rt) = element(ck, lent, t, k, n)?
+    let (r, rt) = element(ck, lent, t, k, n, mutable)?
     let .Some(ty) = ck.ref_inner(rt) else:
         return .Err("index that lends nothing")
     .Ok(Spot { root: .Deref(r, rt), path: [], ty })
 
-# The address of the place `base`, which an index of it borrows.
-fn place_receiver(ck: &mut Ck, base: usize) -> Result[u32, Declined]:
-    let .Place(p) = ck.place_of(base, .None)? else:
+## The address of the place `base`, which an index of it borrows.
+pub fn place_receiver(ck: &mut Ck, base: usize, mutable: bool) -> Result[u32, Declined]:
+    let .Place(p) = ck.place_for(base, .None, if mutable: .Mut else: .Read)? else:
         return .Err("receiver place")
-    .Ok(ck.make_ref(&p, false, false, ck.syn(base)))
+    if mutable && !ck.writable(&p):
+        return .Err("place not writable")
+    .Ok(ck.make_ref(&p, mutable, false, ck.syn(base)))
+
+## The value `r` of type `t` as the `&mut self` of an index or a store: only a
+## writable reference is one (`Ck::stored_through`).
+pub fn writable(ck: &mut Ck, r: u32, t: u32, syn: u32) -> Result[u32, Declined]:
+    match ck.names.pool.get(t):
+        .Ref(_, true, _) => .Ok(ck.retype(r, t, syn))
+        _ => .Err("place not writable")
 
 # The value `r` of type `t` as the `&self` of an index: a reference as a
 # shared one, any other value held in a local (`Ck::index_receiver`).
@@ -113,7 +136,7 @@ fn key_value(ck: &mut Ck, key: usize) -> Result[u32, Declined]:
     ck.coerce(k, kt, u32(USIZE), key)
 
 # The key written at `key` of a value of type `t`: its value, type and node.
-fn key_of(ck: &mut Ck, t: u32, key: usize) -> Result[(u32, u32, usize), Declined]:
+pub fn key_of(ck: &mut Ck, t: u32, key: usize) -> Result[(u32, u32, usize), Declined]:
     if ck.is_open(t):
         return .Err("index of an open type")
     let want: u32? = .None
@@ -131,15 +154,17 @@ fn element(
     t: u32,
     k: (u32, u32, usize),
     n: usize,
+    mutable: bool,
 ) -> Result[Value, Declined]:
-    index := ck.names.known.index
-    literal_key(ck, index, t, k._1)?
-    made := trait_call(ck, index, "index", (lent, t), &[k], n)?
+    known := &ck.names.known
+    let (of, name) = if mutable: (known.index_mut, "index_mut") else: (known.index, "index")
+    literal_key(ck, of, t, k._1)?
+    made := trait_call(ck, of, name, (lent, t), &[k], n)?
     .Ok((made.value, made.ty))
 
 # The type of an integer literal key that nothing else fixes, when the one
 # implementation takes any key its bound allows (`Ck::literal_key_default`).
-fn literal_key(ck: &mut Ck, index: u32, t: u32, key: u32) -> Result[void, Declined]:
+pub fn literal_key(ck: &mut Ck, index: u32, t: u32, key: u32) -> Result[void, Declined]:
     class := ck.class(key)
     if class != INT_LIT && class != SIGNED_INT_LIT:
         if class == FLOAT_LIT || ck.open_within(key):
@@ -152,8 +177,13 @@ fn literal_key(ck: &mut Ck, index: u32, t: u32, key: u32) -> Result[void, Declin
     if !ck.is_open(found[0]):
         return .Ok(())
     defaults := if class == INT_LIT: [u32(USIZE)] else: [u32(I32), u32(USIZE)]
+    # `IndexSet` has the element's type too, which the key fixes.
+    more := ck.m.u.item(index).map(fn(it): it.generics.len()).unwrap_or(1) - 1
     for d in &defaults:
-        asked := TraitRef { trait_: index, self_ty: t, args: ck.names.pool.list(&[*d]) }
+        let mut args = [*d]
+        for _ in 0..more:
+            args.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
+        asked := TraitRef { trait_: index, self_ty: t, args: ck.names.pool.list(&args) }
         match judge(ck, asked)?:
             .Proves(_) => return ck.expect_ty(key, *d)
             .Fails => pass

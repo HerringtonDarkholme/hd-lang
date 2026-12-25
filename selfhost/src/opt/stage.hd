@@ -47,7 +47,7 @@ impl[S < Sources] Stage[S]:
     ## fact lookups, before the inliner reads the body.
     pub fn before_inline(
         &mut self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         b: &mut Body,
         first: Hash128,
     ) -> Result[Before, string]:
@@ -76,7 +76,7 @@ impl[S < Sources] Stage[S]:
     ## is the inliner's.
     pub fn after_inline(
         &mut self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         b: &mut Body,
         before: &Before,
         hash: Hash128,

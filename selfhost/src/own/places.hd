@@ -1,0 +1,93 @@
+## Where places start and how their paths meet, as several ownership
+## passes ask: ports of `Body::read_roots` and `Body::root_local` of
+## `hd_tir::ir::view`, `may_alias_storage` of `hd_tir::ir::paths`,
+## `self_store::field_place`, and the re-rooting `hd_tir::own` does inline.
+use pkg.tir.body.{BARE_LOCAL, Body, PROJ_DEREF, PROJ_FIELD, PROJ_KIND, ROOT_LOCAL, ROOT_VALUE, word}
+use pkg.tir.tag.READ
+use pkg.tir.topo.{PlaceView, Root, view}
+
+## The root of each `Read`'s chain of reads; `Other` for the rest. One pass:
+## a read's root value comes before it.
+pub fn read_roots(b: &Body) -> List[Root]:
+    let mut roots: List[Root] = List::with_capacity(b.len())
+    for i in 0..b.len():
+        let root: Root = .Other
+        if b.tags[i] == READ:
+            match view(b, b.a[i]).root:
+                .Local(l) => root = .Local(l)
+                .Global(def, ty) => root = .Global(def, ty)
+                .Value(v) =>
+                    if usize(v) < i:
+                        root = roots[usize(v)]
+                _ => pass
+        roots.push(root)
+    roots
+
+## The local place word `w` is rooted at, directly or through the chain of
+## reads its root value is.
+pub fn root_local(b: &Body, roots: &List[Root], w: u32) -> u32?:
+    root := match view(b, w).root:
+        .Value(v) => roots[usize(v)]
+        root => root
+    match root:
+        .Local(l) => .Some(l)
+        _ => .None
+
+## Whether two paths from one root may share storage: the first step at
+## which both are fields or both variants, and differ, separates them.
+## Cost: the shorter path.
+pub fn may_alias_storage(b: &Body, x: &PlaceView, y: &PlaceView) -> bool:
+    steps_meet(&b.extra, x.from, x.to, &b.extra, y.from, y.to)
+
+## The same of the steps `xs[from..to]` and `ys[at..end]`.
+pub fn steps_meet(
+    xs: &List[u32],
+    from: usize,
+    to: usize,
+    ys: &List[u32],
+    at: usize,
+    end: usize,
+) -> bool:
+    let i = from
+    let j = at
+    while i < to && j < end:
+        s := xs[i]
+        t := ys[j]
+        if s != t && s & PROJ_KIND == t & PROJ_KIND && s & PROJ_KIND != PROJ_DEREF:
+            return false
+        i += 1
+        j += 1
+    true
+
+## Field `field` of the place at `w`, as a new record.
+pub fn field_place(b: &mut Body, w: u32, field: u32) -> u32:
+    at := word(b.extra.len())
+    if w & BARE_LOCAL != 0:
+        b.extra.push(3)
+        b.extra.push(ROOT_LOCAL)
+        b.extra.push(w & ~BARE_LOCAL)
+    else:
+        len := b.record_len(w)
+        b.extra.push(word(len + 1))
+        for k in 0..len:
+            b.extra.push(b.extra[usize(w) + 1 + k])
+    b.extra.push(PROJ_FIELD | field)
+    at
+
+## Field `field` of value `v`, as a new record.
+pub fn value_field(b: &mut Body, v: u32, field: u32) -> u32:
+    at := word(b.extra.len())
+    b.extra.push(3)
+    b.extra.push(ROOT_VALUE)
+    b.extra.push(v)
+    b.extra.push(PROJ_FIELD | field)
+    at
+
+## The place at record `w` rooted at local `local` instead, as a new record.
+pub fn rooted_at(b: &mut Body, w: u32, local: u32) -> u32:
+    at := word(b.extra.len())
+    for k in 0..=b.record_len(w):
+        b.extra.push(b.extra[usize(w) + k])
+    b.extra[usize(at) + 1] = ROOT_LOCAL
+    b.extra[usize(at) + 2] = local
+    at

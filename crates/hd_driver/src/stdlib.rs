@@ -46,10 +46,18 @@ impl StandardLibrary {
     }
 }
 
-impl hd_resolve::iface::ImportIndexSource for StandardLibrary {
-    fn import_index(&self) -> &hd_resolve::iface::ImportIndex {
-        self.import_index
-            .get_or_init(|| crate::import_hints::build(self))
+impl StandardLibrary {
+    /// Its import index, made by `build` for the first run that needs it.
+    pub(crate) fn import_index(
+        &self,
+        build: impl FnOnce() -> hd_resolve::iface::ImportIndex,
+    ) -> &hd_resolve::iface::ImportIndex {
+        self.import_index.get_or_init(build)
+    }
+
+    /// The index, if a run made it. It never waits for one being made.
+    pub(crate) fn held_import_index(&self) -> Option<&hd_resolve::iface::ImportIndex> {
+        self.import_index.get()
     }
 }
 

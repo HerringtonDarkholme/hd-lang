@@ -457,12 +457,14 @@ fn taped(r: &mut Recording) -> *Tape:
 fn structured(
     r: &mut Recording,
     b: &mut Body,
-    pass_: fn(&Cx, &mut Pool, &mut Body, Hash128) -> Hash128,
+    pass_: fn(&Cx, *mut Pool, &mut Body, Hash128) -> Hash128,
 ) -> Result[List[u32], string]:
     let mut given = r.answers.given("given")
     hash := hash_of(&mut given)
     t := taped(r)
-    after := pass_(&context(t), &mut r.pool, b, hash)
+    pool := r.lend()
+    after := pass_(&context(t), pool, b, hash)
+    r.give(pool)
     finished(t, after)
 
 # The metadata factories' bodies.
@@ -479,10 +481,12 @@ fn run_fact_calls(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
     t := taped(r)
     let mut facts = Facts {
         sources: Factories { t },
-        paths: r.paths.clone(),
+        paths: box(r.paths.clone()),
         canons: canons(),
         shape: t.shape(false),
         factory_shape: t.shape(true),
     }
-    after := fact_specialize.specialize_calls(&context(t), &mut r.pool, &mut facts, b, hash)
+    pool := r.lend()
+    after := fact_specialize.specialize_calls(&context(t), pool, &mut facts, b, hash)
+    r.give(pool)
     finished(t, after)

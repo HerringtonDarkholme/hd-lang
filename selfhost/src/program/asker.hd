@@ -1,0 +1,25 @@
+## How a stage asks the compiler a question whose words are bytes.
+use pkg.host.Compiler
+
+## Answers `kind` questions: the types, items and callees of a request are in
+## the wire form's tables, and so are those of its answer.
+pub trait Asker:
+    fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]
+
+## The compiler, through the stage's host trait, whose requests are text: a
+## request's bytes go as hexadecimal digits.
+pub struct Host:
+    pub compiler: *mut dyn Compiler
+
+fn digit(x: u8) -> u8:
+    if x < 10: x + 48 else: x + 87
+
+impl Asker for Host:
+    fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
+        let mut line = "$kind ".to_utf8()
+        for x in request:
+            line.push(digit(x / 16))
+            line.push(digit(x % 16))
+        let mut into = List::filled(self.compiler.ask(&line), u8(0))
+        self.compiler.answer(&mut into)
+        into

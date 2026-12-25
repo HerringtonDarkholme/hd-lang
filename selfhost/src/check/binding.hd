@@ -160,7 +160,7 @@ tests:
                     ),
                     "binding a path may skip",
                 ),
-                ("pattern names", f("    let (a, a) = (n, n)\n    a\n"), "name bound twice"),
+                ("pattern names", f("    let (a, a) = (n, n)\n    a\n"), "refused"),
             ],
         )
 

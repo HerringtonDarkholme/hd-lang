@@ -10,6 +10,7 @@ use pkg.check.lends.Lent
 use pkg.check.unknown.{is_lost, unknown_in_literal}
 use pkg.resolve.src.Span
 use pkg.resolve.literal.{decode_piece_spanned, strip_piece_offset}
+use pkg.check.literals.prefixed
 use pkg.syntax.kind.{FIELD_EXPR, INTERPOLATION, PAREN_EXPR, STRING_EXPR}
 use pkg.syntax.token.{FORMAT_SPEC, STRING, STR_HEAD, STR_MID, STR_TAIL}
 use pkg.tir.body.{Callee, GENERATED_PIECE, L_ASSIGNED, Providers, is_const}
@@ -183,9 +184,9 @@ fn read_spec(text: string) -> Spec:
     s
 
 ## The string literal at `n` (`Ck::string_expr`).
-pub fn string_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
+pub fn string_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     if !ck.src.text(ck.first(n)).starts_with("\""):
-        return .Err("prefixed string")
+        return prefixed(ck, n, want)
     let mut out = Pieces {}
     interpolate(ck, n, &mut out)?
     if out.list.is_empty():

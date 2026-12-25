@@ -1,0 +1,225 @@
+## Which reads are in a match's decision block and read through that
+## match's reference scrutinee: a port of `MatchReads`, `decision_only` and
+## `flatten_match_reference_reads` of `hd_tir::own::derive`.
+##
+## Each read is a child of the value it is rooted at, so the roots form a
+## forest, and one Euler tour answers a read by an ancestor test on entry
+## and exit times (Tarjan); a Fenwick tree over the tour counts the reads
+## that borrow since. Cost: O(n) to build, O(log n) per answer, where a
+## walk up each read's chain is quadratic in a pattern's depth.
+use pkg.tir.body.{Body, ROOT_GLOBAL, ROOT_LOCAL, ROOT_PTR, ROOT_VALUE, is_const, word}
+use pkg.tir.facts.buckets
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{MATCH, READ}
+use pkg.tir.topo.{Root, Topology, view}
+use pkg.own.room_origins.derefs
+use pkg.own.shape.is_borrow
+use pkg.types.intern.NONE
+
+pub struct MatchReads:
+    ## Each instruction's decision subject: the candidate of the match
+    ## whose first block encloses it, else `NONE`.
+    pub subject: List[u32]
+    parent: List[u32]
+    # Each node's times in the tour.
+    enter: List[u32]
+    exit: List[u32]
+    # The steps behind a dereference, and the nodes that are no borrowed
+    # read, on each node's path to its root, itself included; `fewer` holds
+    # those that borrow since, as a Fenwick tree.
+    behind: List[u32]
+    stops: List[u32]
+    fewer: List[u32]
+    ## Blocks and nodes visited: the counted test's work.
+    pub work: usize
+
+# The decision subject of each instruction, each block resolved once.
+fn subjects(b: &Body, topo: &Topology, work: &mut usize) -> List[u32]:
+    n := b.len()
+    let mut inside: List[u32] = List::filled(n, NONE)
+    let mut known: List[bool] = List::filled(n, false)
+    let mut passed: List[u32] = []
+    let mut subject: List[u32] = List::with_capacity(n)
+    for i in 0..n:
+        let block = topo.blk[i]
+        let found = NONE
+        while block != NONE:
+            *work += 1
+            if known[usize(block)]:
+                found = inside[usize(block)]
+                break
+            passed.push(block)
+            owner := topo.owner[usize(block)]
+            if owner != NONE && b.tags[usize(owner)] == MATCH:
+                blocks := b.b[usize(owner)]
+                if b.record_len(blocks) > 0 && b.extra[usize(blocks) + 1] == block:
+                    candidate := b.a[usize(owner)]
+                    found = if is_const(candidate): NONE else: candidate
+                    break
+            block = if owner == NONE: NONE else: topo.blk[usize(owner)]
+        for blk in &passed:
+            known[usize(*blk)] = true
+            inside[usize(*blk)] = found
+        passed.clear()
+        subject.push(found)
+    subject
+
+## The tour, where `borrows` says of each read whether it borrows already.
+pub fn match_reads(b: &Body, topo: &Topology, borrows: &List[bool]) -> MatchReads:
+    n := b.len()
+    let mut work: usize = 0
+    subject := subjects(b, topo, &mut work)
+    let mut parent: List[u32] = List::filled(n, NONE)
+    let mut behind: List[u32] = List::filled(n, 0)
+    let mut stops: List[u32] = List::filled(n, 1)
+    for r in 0..n:
+        if b.tags[r] == READ:
+            p := view(b, b.a[r])
+            match p.root:
+                .Value(v) =>
+                    parent[r] = v
+                    if derefs(b, &p) > 0:
+                        behind[r] = 1
+                _ => pass
+            if borrows[r]:
+                stops[r] = 0
+    kids := buckets(n, &parent)
+    let mut enter: List[u32] = List::filled(n, NONE)
+    let mut exit: List[u32] = List::filled(n, NONE)
+    let time: u32 = 0
+    # A node to enter, or with the flag to leave.
+    let mut stack: List[(usize, bool)] = []
+    for root in 0..n:
+        if parent[root] != NONE:
+            continue
+        stack.push((root, false))
+        while true:
+            let .Some((at, leaves)) = stack.pop() else:
+                break
+            work += 1
+            if leaves:
+                exit[at] = time
+                continue
+            enter[at] = time
+            time += 1
+            up := parent[at]
+            if up != NONE:
+                behind[at] += behind[usize(up)]
+                stops[at] += stops[usize(up)]
+            stack.push((at, true))
+            let k = kids.to(at)
+            while k > kids.from(at):
+                k -= 1
+                stack.push((usize(kids.items[k]), false))
+    MatchReads {
+        subject,
+        parent,
+        enter,
+        exit,
+        behind,
+        stops,
+        fewer: List::filled(usize(time) + 1, 0),
+        work,
+    }
+
+fn lowest(k: usize) -> usize:
+    k & (0usize.wrapping_sub(k))
+
+impl MatchReads:
+    fn add(&mut self, at: u32, more: bool) -> void:
+        let k = usize(at) + 1
+        while k <= self.fewer.len():
+            # The tree holds sums modulo 2^32: a later entry takes one back.
+            self.fewer[k - 1] = if more:
+                self.fewer[k - 1].wrapping_add(1)
+            else:
+                self.fewer[k - 1].wrapping_sub(1)
+            k += lowest(k)
+
+    # The stops on node `x`'s path to its root now.
+    fn stops_at(&self, x: usize) -> u32:
+        let k = usize(self.enter[x]) + 1
+        let fewer: u32 = 0
+        while k > 0:
+            fewer = fewer.wrapping_add(self.fewer[k - 1])
+            k -= lowest(k)
+        self.stops[x] - fewer
+
+    ## Read `r` borrows from now on, so a walk goes on through it.
+    pub fn borrows(&mut self, r: usize) -> void:
+        self.add(self.enter[r], true)
+        self.add(self.exit[r], false)
+
+    ## Whether read `r` reads through its match's reference scrutinee,
+    ## behind a dereference on the way.
+    pub fn get(&self, r: usize) -> bool:
+        if self.subject[r] == NONE || self.parent[r] == NONE:
+            return false
+        s := usize(self.subject[r])
+        p := usize(self.parent[r])
+        if s != p:
+            if self.enter[s] >= self.enter[p] || self.exit[p] > self.exit[s]:
+                return false
+            if self.stops_at(p) != self.stops_at(s):
+                return false
+        self.behind[r] > self.behind[s]
+
+## Per value: whether it is a match's scrutinee whose every use but its
+## drops is in that match's decision block.
+pub fn decision_only(b: &Body, reads: &MatchReads) -> List[bool]:
+    let mut only: List[bool] = List::filled(b.len(), false)
+    for i in 0..b.len():
+        if b.tags[i] == MATCH && !is_const(b.a[i]):
+            only[usize(b.a[i])] = true
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            if op.role == .Dropped || b.tags[i] == MATCH && b.a[i] == op.value:
+                continue
+            if reads.subject[i] != op.value:
+                only[usize(op.value)] = false
+    only
+
+# The words of a place record up to its steps.
+fn root_words(root: &Root) -> List[u32]:
+    match root:
+        .Local(l) => [ROOT_LOCAL, l]
+        .Global(d, t) => [ROOT_GLOBAL, d, t]
+        .Value(v) => [ROOT_VALUE, v]
+        .Const(v) => [ROOT_VALUE, v]
+        .Ptr(v) => [ROOT_PTR, v]
+        .Other => []
+
+## Re-roots borrowed match payload reads at the place that the borrowed
+## scrutinee reads.
+pub fn flatten(b: &mut Body, topo: &Topology) -> void:
+    let mut changed: List[(usize, List[u32])] = []
+    if b.tags.contains(&MATCH):
+        reads := match_reads(b, topo, &[for v in 0..b.len() => is_borrow(b, word(v))])
+        for r in 0..b.len():
+            if !is_borrow(b, word(r)) || !reads.get(r):
+                continue
+            # The steps, the innermost place's last.
+            let mut p = view(b, b.a[r])
+            let mut words = b.extra.slice(p.from, p.to)
+            let flat = false
+            while true:
+                let .Some(base) = p.value() else:
+                    break
+                i := usize(base)
+                if !is_borrow(b, base) || reads.get(i):
+                    break
+                p = view(b, b.a[i])
+                let mut longer = b.extra.slice(p.from, p.to)
+                longer.extend(words)
+                words = longer
+                flat = true
+            if flat:
+                let mut place = root_words(&p.root)
+                place.extend(words)
+                changed.push((r, place))
+    for (r, words) in &changed:
+        b.a[r] = push_record(b, words)

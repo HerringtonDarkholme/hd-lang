@@ -82,6 +82,8 @@ pub struct Known:
     pub remote: u32
     ## What a list and a map literal build through.
     pub index: u32
+    pub index_mut: u32
+    pub index_set: u32
     pub range: u32
     pub range_from: u32
     pub range_to: u32
@@ -190,6 +192,8 @@ impl Known:
             wire: paths.intern(meta, ITEM, "Wire"),
             remote: paths.intern(remote, ITEM, "Remote"),
             index: paths.intern(ops, ITEM, "Index"),
+            index_mut: paths.intern(ops, ITEM, "IndexMut"),
+            index_set: paths.intern(ops, ITEM, "IndexSet"),
             range: paths.intern(ops, ITEM, "Range"),
             range_from: paths.intern(ops, ITEM, "RangeFrom"),
             range_to: paths.intern(ops, ITEM, "RangeTo"),

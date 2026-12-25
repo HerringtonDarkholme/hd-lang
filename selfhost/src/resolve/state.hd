@@ -336,7 +336,7 @@ impl Unit:
         match self.unit_of(self.names.module_node(trait_def)):
             .Some(unit) if unit != self.r.unit && self.store.open(&mut self.r.world, unit) =>
                 match self.store.units.get_mut(&unit):
-                    .Some(i) => all.extend(i.templates())
+                    .Some(i) => all.extend(i.derive_templates())
                     .None => pass
             _ => pass
         let found: u32? = .None

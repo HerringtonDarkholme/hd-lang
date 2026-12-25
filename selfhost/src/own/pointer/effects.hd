@@ -1,0 +1,275 @@
+## What a range of an instance may access through a `*T`, by itself and by
+## what it calls: `Eff`, `EffectIndex` and `summaries` of
+## `hd_tir::own::pointer`.
+##
+## Only the objects that some loan asks about have a number, and the sets
+## are rows of bits over those numbers, so a summary costs a word for every
+## 64 of them, not an entry for each type the program accesses.
+use pkg.own.pointer.facts.Access
+use pkg.own.pointer.owners.{Positions, positions}
+use pkg.resolve.scc.components
+use pkg.tir.body.word
+use pkg.tir.topo.csr
+
+## Each instance's summary: its own accesses and those of every instance it
+## reaches through calls. Instances that reach one another share one.
+pub struct Summaries:
+    # Per asked object its number.
+    pub numbers: Map[u32, u32]
+    words: usize
+    # Per instance its component; per component its bits, the written
+    # objects' and then the read ones', and whether it may access anything.
+    comp: List[u32]
+    bits: List[u64]
+    any: List[bool]
+
+## The union over reachability, once a component, each after those it
+## calls, as LLVM's interprocedural mod/ref summaries are made. Cost: the
+## accesses, and a row of bits a component and a call edge.
+pub fn summaries(accesses: &List[List[Access]], asked: &List[u32]) -> Summaries:
+    let mut numbers: Map[u32, u32] = {}
+    for object in asked:
+        if !numbers.contains_key(object):
+            numbers[*object] = word(numbers.len())
+    words := (numbers.len() + 63) / 64
+    let mut calls: List[List[usize]] = []
+    for row in accesses:
+        let mut out: List[usize] = []
+        for access in row:
+            for c in &access.callees:
+                out.push(usize(*c))
+        out.sort()
+        out.dedup()
+        calls.push(out)
+    order := components(&calls)
+    let mut comp: List[u32] = List::filled(accesses.len(), 0)
+    for c in 0..order.len():
+        for m in &order[c]:
+            comp[*m] = word(c)
+    let mut bits: List[u64] = List::filled(2 * words * order.len(), 0)
+    let mut any: List[bool] = List::filled(order.len(), false)
+    for c in 0..order.len():
+        base := 2 * words * c
+        for m in &order[c]:
+            for access in &accesses[*m]:
+                any[c] = any[c] || access.any
+                for (object, _) in &access.writes:
+                    set(&mut bits, base, numbers.get(&object).copied())
+                for (object, _) in &access.reads:
+                    set(&mut bits, base + words, numbers.get(&object).copied())
+            for callee in &calls[*m]:
+                from := usize(comp[*callee])
+                if from == c:
+                    continue
+                any[c] = any[c] || any[from]
+                for k in 0..2 * words:
+                    bits[base + k] |= bits[2 * words * from + k]
+    Summaries { numbers, words, comp, bits, any }
+
+fn set(bits: &mut List[u64], base: usize, number: u32?) -> void:
+    match number:
+        .Some(k) => bits[base + usize(k / 64)] |= 1u64 << u64(k % 64)
+        .None => pass
+
+impl Summaries:
+    pub fn unknown(&self, row: u32) -> bool:
+        self.any[usize(self.comp[usize(row)])]
+
+    # Whether `row` may write object number `k`, or read it when `reads`.
+    fn has(&self, row: u32, k: u32, reads: bool) -> bool:
+        base := (2 * usize(self.comp[usize(row)]) + (if reads: 1 else: 0)) * self.words
+        self.bits[base + usize(k / 64)] & (1u64 << u64(k % 64)) != 0
+
+    # The numbers of the objects it may write or read.
+    fn objects(&self, row: u32, reads: bool) -> List[u32]:
+        base := (2 * usize(self.comp[usize(row)]) + (if reads: 1 else: 0)) * self.words
+        let mut out: List[u32] = []
+        for w in 0..self.words:
+            let bits = self.bits[base + w]
+            while bits != 0:
+                out.push(word(w * 64) + u32(bits.trailing_zeros()))
+                bits &= bits - 1
+        out
+
+## An instance's accesses by object. A callee called often keeps its one
+## summary and a list of its calls, so a wide summary is not copied into
+## every call.
+pub struct EffectIndex['s]:
+    sums: &'s Summaries
+    # Per object number.
+    writes: Map[u32, Positions]
+    reads: Map[u32, Positions]
+    unknown: Positions
+    frequent: List[(u32, Positions)]
+
+pub fn effect_index['s](accesses: &List[Access], sums: &'s Summaries) -> EffectIndex['s]:
+    let mut writes: List[(u32, u32, u32)] = []
+    let mut reads: List[(u32, u32, u32)] = []
+    let mut unknown: List[(u32, u32)] = []
+    let mut calls: Map[u32, List[(u32, u32)]] = {}
+    let sites: usize = 0
+    for access in accesses:
+        if access.any || access.callees.any(fn(c) -> bool: sums.unknown(*c)):
+            unknown.push((access.at, 0))
+            continue
+        for (object, label) in &access.writes:
+            match sums.numbers.get(&object):
+                .Some(k) => writes.push((*k, access.at, label))
+                .None => pass
+        for (object, label) in &access.reads:
+            match sums.numbers.get(&object):
+                .Some(k) => reads.push((*k, access.at, label))
+                .None => pass
+        for c in &access.callees:
+            calls.get_or_insert(*c, []).push((access.at, 0))
+            sites += 1
+    # At most the root of the call edges are called more often than it, so
+    # a query asks that many summaries, and each entry of any other summary
+    # expands into at most that many positions.
+    let limit: usize = 0
+    while (limit + 1) * (limit + 1) <= sites:
+        limit += 1
+    let mut frequent: List[(u32, Positions)] = []
+    for (callee, at) in calls:
+        if at.len() > limit:
+            frequent.push((callee, positions(at)))
+            continue
+        for k in &sums.objects(callee, false):
+            for (p, _) in &at:
+                writes.push((*k, p, 0))
+        for k in &sums.objects(callee, true):
+            for (p, _) in &at:
+                reads.push((*k, p, 0))
+    EffectIndex {
+        sums,
+        writes: by_object(sums, &writes),
+        reads: by_object(sums, &reads),
+        unknown: positions(unknown),
+        frequent,
+    }
+
+fn by_object(sums: &Summaries, rows: &List[(u32, u32, u32)]) -> Map[u32, Positions]:
+    let mut lists: Map[u32, List[(u32, u32)]] = {}
+    for (k, at, label) in rows:
+        lists.get_or_insert(k, []).push((at, label))
+    let mut out: Map[u32, Positions] = {}
+    for (k, list) in lists:
+        out[k] = positions(list)
+    out
+
+impl['s] EffectIndex['s]:
+    ## Whether `from..to` but for `skip` may write `object`, or with
+    ## `unique` read it, by an owner outside `scope`. `work` counts the
+    ## steps: logarithmic, and one more search a frequent callee.
+    pub fn meets(
+        &self,
+        from: u32,
+        to: u32,
+        skip: u32,
+        object: u32,
+        unique: bool,
+        scope: (u32, u32)?,
+        work: &mut usize,
+    ) -> bool:
+        if self.unknown.foreign(from, to, skip, .None, work):
+            return true
+        let .Some(k) = self.sums.numbers.get(&object).copied() else:
+            return true
+        match self.writes.get(&k):
+            .Some(p) =>
+                if p.foreign(from, to, skip, scope, work):
+                    return true
+            .None => pass
+        if unique:
+            match self.reads.get(&k):
+                .Some(p) =>
+                    if p.foreign(from, to, skip, scope, work):
+                        return true
+                .None => pass
+        for (callee, at) in &self.frequent:
+            *work += 1
+            if self.sums.has(callee, k, false) || unique && self.sums.has(callee, k, true):
+                if at.foreign(from, to, skip, .None, work):
+                    return true
+        false
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    # Seven accesses of objects 100 and 200, some through calls: instance 1
+    # writes 100, 2 reads 200, and 3 may do anything.
+    fn program() -> List[List[Access]]:
+        let own: List[Access] = [
+            Access { at: 0, callees: [1] },
+            Access { at: 1, reads: [(100, 0)] },
+            Access { at: 2, callees: [2] },
+            Access { at: 3, callees: [1] },
+            Access { at: 4, callees: [3] },
+            Access { at: 5, any: true },
+            Access { at: 6, callees: [1], writes: [(200, 3)] },
+        ]
+        [
+            own,
+            [Access { at: 0, writes: [(100, 0)] }],
+            [Access { at: 0, reads: [(200, 0)] }],
+            [Access { at: 0, any: true }],
+        ]
+
+    it("the index gives a scan's answer"):
+        rows := program()
+        sums := summaries(&rows, &[100, 200, 300])
+        index := effect_index(&rows[0], &sums)
+        let mut work: usize = 0
+        let nobody: (u32, u32)? = .None
+        for from in 0u32..8:
+            for to in from..8:
+                for skip in 0u32..8:
+                    for object in [100u32, 200, 300]:
+                        for unique in [false, true]:
+                            let expected = false
+                            for access in &rows[0]:
+                                if access.at < from || access.at >= to || access.at == skip:
+                                    continue
+                                let mut all: List[&Access] = [access]
+                                for c in &access.callees:
+                                    all.push(&rows[usize(*c)][0])
+                                for a in &all:
+                                    hit := (
+                                        a.any
+                                        || a.writes.iter().any(fn(w): w._0 == object)
+                                        || unique && a.reads.iter().any(fn(r): r._0 == object)
+                                    )
+                                    expected = expected || hit
+                            got := index.meets(from, to, skip, object, unique, nobody, &mut work)
+                            assert(got == expected, "$from..$to but $skip, $object, $unique")
+
+    it("a summary holds what any instance it reaches accesses"):
+        # 0 -> 1 -> 2 -> 1, and 3 apart.
+        let rows: List[List[Access]] = [
+            [Access { at: 0, callees: [1] }],
+            [Access { at: 0, callees: [2] }],
+            [Access { at: 0, callees: [1], writes: [(100, 0)], reads: [(200, 0)] }],
+            [Access { at: 0, any: true }],
+        ]
+        sums := summaries(&rows, &[100, 200])
+        for row in 0u32..3:
+            assert_equal(sums.objects(row, false), [0])
+            assert_equal(sums.objects(row, true), [1])
+            assert(!sums.unknown(row))
+        assert(sums.unknown(3))
+
+    it("calls of one wide callee share its summary"):
+        for width in [100u32, 10_000]:
+            let own: List[Access] = [for at in 0..width => Access { at, callees: [1] }]
+            wide := Access { at: 0, writes: [for k in 0u32..200 => (k, 0)] }
+            rows := [own, [wide]]
+            sums := summaries(&rows, &[for k in 0u32..200 => k])
+            index := effect_index(&rows[0], &sums)
+            assert_equal(index.frequent.len(), 1)
+            assert(index.writes.is_empty())
+            let mut work: usize = 0
+            let nobody: (u32, u32)? = .None
+            for k in 0u32..100:
+                assert(index.meets(k, k + 1, width, k, false, nobody, &mut work))
+                assert(!index.meets(k, k + 1, k, k, true, nobody, &mut work))
+            assert(work < 10_000, "$width calls take $work")

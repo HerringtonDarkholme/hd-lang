@@ -20,7 +20,8 @@ use pkg.resolve.world.{Questions, Store, UnitIn, read_bundle}
 use pkg.syntax.file.File
 use pkg.tir.verify.verify_checked
 use pkg.tir.view as tir_view
-use pkg.tir.wire.write_body
+use pkg.resolve.names.Names
+use pkg.tir.wire.{read_body, write_body}
 use pkg.types.wire.reader
 
 ## Whether a unit path names a unit of std, which stays for the inputs
@@ -171,9 +172,10 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
                                     same += 1
                                 else:
                                     out.push("differs $path\n")
-                                    out.push(tir_view.read(bytes))
+                                    out.push(tir_view.read(bytes.clone()))
                                     out.push("rust\n")
-                                    out.push(tir_view.read(want))
+                                    out.push(tir_view.read(want.clone()))
+                                    out.push(columns(names, bytes, want))
                             .None => out.push("unwritten $path\n")
                     # Both checkers refuse it: Rust hd reports, the port declines.
                     .Err(why) if want.is_empty() =>
@@ -209,3 +211,39 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     for (why, n) in &open:
         counts += "open $n $why\n"
     .Ok(counts + out.join(""))
+
+# The columns in which two encoded bodies differ, each with its first
+# differing row: what the text of a body leaves out, such as the value of a
+# call's choice, a loan's slot or a node.
+fn columns(names: *mut Names, one: List[u8], two: List[u8]) -> string:
+    let .Some(a) = read_body(one, &mut names.pool, &mut names.paths) else:
+        return "column unread\n"
+    let .Some(b) = read_body(two, &mut names.pool, &mut names.paths) else:
+        return "column unread\n"
+    let mut out = ""
+    for (name, x, y) in [
+        ("a", &a.a, &b.a),
+        ("b", &a.b, &b.b),
+        ("ty", &a.ty, &b.ty),
+        ("syn", &a.syn, &b.syn),
+        ("extra", &a.extra, &b.extra),
+        ("local_ty", &a.local_ty, &b.local_ty),
+        ("local_syn", &a.local_syn, &b.local_syn),
+        ("sub_root", &a.sub_root, &b.sub_root),
+        ("label_inst", &a.label_inst, &b.label_inst),
+        ("cap_local", &a.cap_local, &b.cap_local),
+    ]:
+        out += column(name, x, y)
+    if a.fallback != b.fallback:
+        out += "column fallback ${a.fallback.len()} ${b.fallback.len()}\n"
+    if a.held_args != b.held_args:
+        out += "column held_args ${a.held_args.len()} ${b.held_args.len()}\n"
+    if a.loan_slots.len() != b.loan_slots.len():
+        out += "column loan_slots ${a.loan_slots.len()} ${b.loan_slots.len()}\n"
+    out
+
+fn column(name: string, x: &List[u32], y: &List[u32]) -> string:
+    for k in 0..x.len():
+        if k < y.len() && x[k] != y[k]:
+            return "column $name row $k: ${x[k]} ${y[k]}\n"
+    if x.len() == y.len(): "" else: "column $name rows ${x.len()} ${y.len()}\n"

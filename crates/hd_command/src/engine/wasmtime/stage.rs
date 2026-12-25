@@ -188,23 +188,9 @@ impl SyntaxCall {
         let d = &mut wire::Decoder::new(args);
         let mut taken = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
         let column = match op {
-            Op::SourceLen => {
-                let mut handles = Handles::default();
-                let mut e = wire::Encoder::new(&mut handles);
-                e.unsigned(self.source.len() as u64);
-                return Ok(Answer::Ready(e.into_bytes()));
-            }
+            Op::SourceLen => return Ok(source_len(self.source.len())),
             Op::Source => {
-                let into = borrowed.slice_mut::<u8>(0).map_err(threw)?;
-                if into.len() != self.source.len() {
-                    return Err(threw(HostError(format!(
-                        "the stage's source list holds {} bytes; the source has {}",
-                        into.len(),
-                        self.source.len()
-                    ))));
-                }
-                into.copy_from_slice(self.source.as_bytes());
-                taken.copied(into.len());
+                taken.copied(give_source(self.source.as_bytes(), borrowed)?);
                 None
             }
             Op::Bytes => Some(Column::Bytes(borrowed.slice::<u8>(0).map_err(threw)?)),
@@ -226,6 +212,29 @@ impl SyntaxCall {
         d.finish().map_err(threw)?;
         Ok(Answer::Ready(Vec::new()))
     }
+}
+
+/// The answer to `source_len`.
+fn source_len(n: usize) -> Answer {
+    let mut handles = Handles::default();
+    let mut e = wire::Encoder::new(&mut handles);
+    e.unsigned(n as u64);
+    Answer::Ready(e.into_bytes())
+}
+
+/// Writes `source` into the list a `source` call lends, with one copy,
+/// and gives its length.
+fn give_source(source: &[u8], borrowed: &mut Borrowed<'_>) -> Result<usize, Failure> {
+    let into = borrowed.slice_mut::<u8>(0).map_err(Failure::Threw)?;
+    if into.len() != source.len() {
+        return Err(Failure::Threw(HostError(format!(
+            "the stage's source list holds {} bytes; the source has {}",
+            into.len(),
+            source.len()
+        ))));
+    }
+    into.copy_from_slice(source);
+    Ok(source.len())
 }
 
 /// A column call's tag argument.
@@ -319,6 +328,92 @@ impl SyntaxStage {
 }
 
 pub(crate) mod front;
+
+/// One call of the emit stage: the link's request, which it reads as its
+/// source, and its answer, column [`ANSWER`].
+struct EmitCall {
+    ops: Arc<Ops>,
+    request: Arc<[u8]>,
+    answer: Arc<Mutex<Option<Vec<u8>>>>,
+}
+
+/// The one column the emit stage gives: its units
+/// (`hd_wasm::ported::read_units`).
+const ANSWER: u32 = 1;
+
+impl EmitCall {
+    /// Serves method `method` of the stage trait. cost: O(1), but for one
+    /// copy of the request or of the answer.
+    fn serve(&mut self, method: usize, args: &[u8], borrowed: &mut Borrowed<'_>) -> Dispatched {
+        let threw = Failure::Threw;
+        let copied = |bytes: usize| {
+            hd_base::work::add(hd_base::work::Counter::StageCopies, 1);
+            hd_base::work::add(hd_base::work::Counter::StageCopiedBytes, bytes as u64);
+        };
+        let d = &mut wire::Decoder::new(args);
+        match self.ops.methods.get(method).copied().flatten() {
+            Some(Op::SourceLen) => return Ok(source_len(self.request.len())),
+            Some(Op::Source) => copied(give_source(&self.request, borrowed)?),
+            Some(Op::Bytes) => {
+                let tag: u32 = d.unsigned().map_err(threw)?;
+                if tag != ANSWER {
+                    return Err(threw(HostError(format!(
+                        "the `emit` stage gave column tag {tag}; it gives only {ANSWER}"
+                    ))));
+                }
+                let answer = borrowed.slice::<u8>(0).map_err(threw)?.to_vec();
+                copied(answer.len());
+                *self.answer.lock().unwrap_or_else(PoisonError::into_inner) = Some(answer);
+            }
+            _ => return Err(wire::unknown_method(method).into()),
+        }
+        d.finish().map_err(threw)?;
+        Ok(Answer::Ready(Vec::new()))
+    }
+}
+
+/// The dispatch of the emit stage's trait: [`EmitCall::serve`].
+fn dispatch_emit(
+    provider: &mut dyn std::any::Any,
+    method: usize,
+    args: &[u8],
+    borrowed: &mut Borrowed<'_>,
+    _: &mut Handles,
+) -> Dispatched {
+    wire::provider::<EmitCall>(provider)?.serve(method, args, borrowed)
+}
+
+/// A loaded emit stage and the ops of its trait.
+pub(crate) struct EmitStage {
+    stage: hd_run_wasmtime::Stage,
+    ops: Arc<Ops>,
+}
+
+impl EmitStage {
+    pub(crate) fn new(stage: hd_run_wasmtime::Stage) -> Result<EmitStage, String> {
+        let ops = Arc::new(Ops::of("emit", stage.contract(), &[])?);
+        Ok(EmitStage { stage, ops })
+    }
+
+    /// The stage's answer to one link's `request`. cost: the stage's run,
+    /// and one copy each way.
+    pub(crate) fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        let answer = Arc::new(Mutex::new(None));
+        let call = EmitCall {
+            ops: Arc::clone(&self.ops),
+            request: Arc::clone(request),
+            answer: Arc::clone(&answer),
+        };
+        let ops = Arc::clone(&self.ops);
+        self.stage.call(Box::new(move || {
+            ops.bindings(Box::new(call), dispatch_emit)
+        }))?;
+        let mut answer = answer.lock().unwrap_or_else(PoisonError::into_inner);
+        answer
+            .take()
+            .ok_or_else(|| "the `emit` stage gave no answer".to_owned())
+    }
+}
 
 #[cfg(test)]
 #[path = "stage_tests.rs"]

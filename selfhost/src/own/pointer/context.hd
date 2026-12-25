@@ -1,0 +1,62 @@
+## What the pointer-loan decisions ask of the program
+## (`hd_tir::own::pointer::Context`). An instance is its row in the
+## program's order.
+use pkg.tir.body.Body
+
+## An instance's body and sub-body, and the source it is a copy of:
+## instances of one item, type arguments and sub-body have one number.
+pub struct Instance:
+    pub body: u32
+    pub sub: u32
+    pub source: u32
+
+## Resolved reference layout, with the declaration's mutability. `whole` is
+## a `*T`, `fat` one that carries a vtable or a length.
+@derive(Eq)
+pub struct Reference:
+    pub target: u32
+    pub whole: bool
+    pub fat: bool
+    pub mutable: bool
+
+## The instances a call may enter. `unknown` when it may enter a body that
+## is no instance here.
+pub struct Edges:
+    pub callees: List[u32]
+    pub unknown: bool
+
+## What a call lends under a loan.
+pub enum CallLoans:
+    ## It is no call, or takes no loan.
+    Nothing
+    ## Its arguments, by its parameters' types.
+    Args
+    ## Those, and its receiver.
+    Receiver(mutable: bool)
+
+## One reachable trait conversion: the converted type and its vtable's
+## trait and supertraits, in order.
+pub struct Conversion:
+    pub from: u32
+    pub traits: List[u32]
+
+pub trait PointerCx:
+    fn reference(&self, ty: u32) -> Reference?
+    ## `ty` without its newtypes.
+    fn strip(&self, ty: u32) -> u32
+    ## Whether top-level binding `def` is an object that a place can cross
+    ## at its root.
+    fn object(&self, def: u32) -> bool
+    ## The `*T` dereferences among the steps `b.extra[from..to]` from a
+    ## value of type `root`: each step's number and the object it reaches.
+    fn crossings(&self, b: &Body, from: usize, to: usize, root: u32) -> List[(u32, u32)]
+    ## What instruction `i` of instance `row` calls, `.None` if it is no
+    ## call the program resolved. A default argument's call may be an
+    ## instruction of any tag.
+    fn edges(&self, row: u32, i: u32) -> Edges?
+    ## What it lends, and the types of its parameters.
+    fn call_loans(&self, row: u32, i: u32) -> CallLoans
+    fn params(&self, row: u32, i: u32) -> List[u32]
+    ## The trait of the `*dyn` that value `v` reads or refers through.
+    fn dyn_receiver(&self, row: u32, v: u32) -> u32?
+    fn conversions(&self) -> List[Conversion]
