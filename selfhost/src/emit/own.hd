@@ -174,13 +174,11 @@ pub fn count_portion(
         # A value with a hook is unique: it moves or is cloned. A shim is
         # made per shape, and runs only where a body's retain asks.
         return .Err("a retain of a unique value")
-    way := em.counts.way(&mut em.link.cx, &mut em.code, t, portion)?
-    count.emit_at(&mut em.code, em.link.retain, &way, lies, retain)
-    .Ok(())
+    em.counts.emit_count(&mut em.link.cx, &mut em.code, em.link.retain, t, portion, lies, retain)
 
 ## Whether a `t` value counts as one known address.
 pub fn known_address(em: &mut Em, t: u32) -> Result[bool, string]:
-    way := em.counts.way(&mut em.link.cx, &mut em.code, t, ALL)?
+    way := em.counts.way(&mut em.link.cx, t, ALL)?
     match way:
         .Address(_, known) => .Ok(known)
         _ => .Ok(false)
@@ -338,9 +336,9 @@ pub fn boundary_counts(em: &Em) -> Map[(u8, u32, u32, u32), u32]:
 pub fn input_transfers(em: &Em, t: u32) -> bool:
     em.link.cx.flag(t, INPUT_TRANSFER)
 
-## How a `t` value counts, whole.
+## How a `t` value counts, whole, for the glue the link writes.
 pub fn counted(em: &mut Em, t: u32) -> Result[Counted, string]:
-    em.counts.way(&mut em.link.cx, &mut em.code, t, ALL)
+    em.counts.glue(&mut em.link.cx, &mut em.code, t)
 
 # Entry and exit.
 
@@ -884,7 +882,7 @@ fn drop_part(em: &mut Em, p: &Place) -> Result[void, string]:
     # A part whose release runs where it lives takes its address.
     let at_home = false
     if from.base.is_some() && !slots.is_empty():
-        way := em.counts.way(&mut em.link.cx, &mut em.code, path.ty, ALL)?
+        way := em.counts.way(&mut em.link.cx, path.ty, ALL)?
         match &way:
             .Shims(s) =>
                 if s.release_at:
@@ -953,7 +951,7 @@ pub fn release_known(em: &mut Em, c: u32) -> void:
 
 ## Releases value `v` and zeroes its locals.
 pub fn release_value(em: &mut Em, v: u32) -> Result[void, string]:
-    let .Some(ls) = em.vals.get(&v).copied() else:
+    let .Some(ls) = em.held(v) else:
         return .Ok(())
     t := em.ty_of(v)
     if !em.needs_drop(t):
@@ -1002,7 +1000,7 @@ pub fn loan_end(em: &mut Em, w: u32) -> Result[void, string]:
             if em.borrowed.contains_key(&l):
                 return .Ok(())
             (em.b.local_ty[usize(l)], em.locals.get(&l).copied())
-        .Value(v) => (em.ty_of(v), em.vals.get(&v).copied())
+        .Value(v) => (em.ty_of(v), em.held(v))
         _ => return .Ok(())
     if em.needs_drop(t):
         for x in &*held.unwrap_or(box([])):

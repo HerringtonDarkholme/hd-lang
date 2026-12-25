@@ -41,6 +41,36 @@ pub struct PlacePart:
     pub slots: List[u32]
     niches: List[Broken]
 
+## The locals that hold a value: a run of a list. A part that names its own
+## locals in its owner's shares their list, so a nest opened level by level
+## costs its steps and not each level's width.
+pub struct Held:
+    of: *List[u32]
+    first: usize
+    count: usize
+
+## A value held in the whole of `of`.
+pub fn held_in(of: *List[u32]) -> Held:
+    Held { of, first: 0, count: of.len() }
+
+impl Held:
+    ## The local of its value `k`.
+    pub fn at(&self, k: usize) -> u32:
+        self.of[self.first + k]
+
+    ## Its locals, in order: the list itself when it is all of it.
+    pub fn all(&self) -> *List[u32]:
+        if self.count == self.of.len():
+            self.of
+        else:
+            box(self.of.slice(self.first, self.first + self.count))
+
+    ## The values that `path` reaches in it.
+    fn part(&self, path: &Path) -> Held:
+        match path.run():
+            .Some(first) => Held { of: self.of, first: self.first + first, count: path.width }
+            .None => held_in(box([for v in 0..path.width => self.at(usize(path.slot(v)))]))
+
 ## A step of a path: which of the values before it are those after it.
 enum Narrow:
     ## A run of them, from this one on.
@@ -73,6 +103,16 @@ impl Path:
                 .Run(first) => at += first
                 .Pick(flat, v, f) => at = usize(flat.positions[v][f][at])
         u32(at)
+
+    ## Where what the path reaches starts among the root's values, when those
+    ## lie in a row.
+    fn run(&self) -> usize?:
+        let first: usize = 0
+        for s in &self.steps:
+            match s:
+                .Run(at) => first += at
+                .Pick(_, _, _) => return .None
+        .Some(first)
 
     ## Takes step `k` of `proj`, and gives the next one's place; `.None`
     ## where the step leaves the value's locals.
@@ -131,19 +171,24 @@ impl Path:
 ##
 ## Cost: the steps, and the part's own values at each.
 pub fn place_part(em: &mut Em, t: u32, proj: &List[Proj]) -> PlacePart?:
+    path := path_to(em, t, proj)?
+    .Some(slots_of(em, path))
+
+## The path `proj` into a `t` value in locals, `.None` where a step leaves
+## them. O(steps).
+fn path_to(em: &mut Em, t: u32, proj: &List[Proj]) -> Path?:
     cx := &mut em.link.cx
     let mut path = Path::new(cx, t)
     let k: usize = 0
     while k < proj.len():
         k = path.step(cx, proj, k)?
-    em.steps += u64(proj.len() + path.width)
-    .Some(
-        PlacePart {
-            ty: path.ty,
-            slots: [for v in 0..path.width => path.slot(v)],
-            niches: path.niches,
-        },
-    )
+    em.steps += u64(proj.len())
+    .Some(path)
+
+## What `path` reaches, each of its values looked up: O(values).
+fn slots_of(em: &mut Em, path: Path) -> PlacePart:
+    em.steps += u64(path.width)
+    PlacePart { ty: path.ty, slots: [for v in 0..path.width => path.slot(v)], niches: path.niches }
 
 ## The type and locals of place `p`'s root, when they hold its value: a
 ## cell's hold its address.
@@ -188,16 +233,16 @@ pub fn read_part(em: &mut Em, i: u32, p: &Place, mode: u32) -> Result[void, stri
             if em.lazies.contains_key(&v):
                 return place.read(em, i, p)
             t := em.ty_of(v)
-            let .Some(part) = place_part(em, t, &p.proj) else:
+            let .Some(path) = path_to(em, t, &p.proj) else:
                 return .Err("a part out of its value's locals")
             fields := fields_only(&p.proj)
             if fields && !newtype_step(em, t, &p.proj) && !is_const(v) && names_part(em, i, v):
-                match em.vals.get(&v).copied():
-                    .Some(ls) =>
-                        em.vals[i] = box([for s in &part.slots => ls[usize(*s)]])
+                match em.vals.get(&v).map(fn(h): h.part(&path)):
+                    .Some(part) =>
+                        em.vals[i] = part
                         return .Ok(())
                     .None => pass
-            for s in &part.slots:
+            for s in &slots_of(em, path).slots:
                 em.comp(v, usize(*s))?
             em.store(i)
         .Local(l) =>
@@ -392,7 +437,7 @@ pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, str
             ls.push(l)
             made.push(l)
     em.set_all(&made)
-    em.vals[i] = box(ls)
+    em.vals[i] = held_in(box(ls))
     .Ok(())
 
 ## Value `i`, variant `v` of its enum with payload `fields`: each of the

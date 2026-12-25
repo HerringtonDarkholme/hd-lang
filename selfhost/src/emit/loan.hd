@@ -795,7 +795,7 @@ pub fn begin(em: &mut Em, i: u32, site: u32, word: u32) -> Result[void, string]:
 ## A site that is a `*T` value: its whole object's check and header, which its
 ## `LoanBegin` takes as any site's.
 fn lend_value(em: &mut Em, site: u32) -> Result[void, string]:
-    let .Some(o) = em.vals.get(&site).and_then(fn(ls): ls.first()) else:
+    let .Some(o) = em.held(site).and_then(fn(ls): ls.first()) else:
         return .Ok(())
     let .Some((target, false)) = em.link.cx.counted_ref(em.ty_of(site)) else:
         return .Ok(())

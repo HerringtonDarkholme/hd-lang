@@ -694,7 +694,9 @@ impl<'a> Link<'a> {
             .chain((link.fn_rows.iter()).flat_map(|(t, _)| signature(input, *t)))
             .chain(link.asks().flat_map(|i| {
                 i.calls.iter().flat_map(|(_, target)| match target {
-                    Target::Call(ct) => asked(input.pool, ct),
+                    Target::Call(ct)
+                    | Target::CrossingNumber { call: ct, .. }
+                    | Target::Default { call: ct, .. } => asked(input.pool, ct),
                     _ => Vec::new(),
                 })
             }))
@@ -1712,14 +1714,18 @@ pub(crate) fn referents(input: &Input<'_>, b: &Body) -> Vec<Ty> {
     found
 }
 
-/// The types an intrinsic's or a builtin operation's lowering asks about
-/// beyond its operands'.
+/// The types a call's lowering asks about beyond its operands': its
+/// result under its own arguments, which the caller casts back
+/// ([`hd_mono::CallTarget`]) and whose type no body may hold, and what an
+/// intrinsic or a builtin operation names.
 fn asked(pool: &InternPool, ct: &hd_mono::CallTarget) -> Vec<Ty> {
+    let mut found = vec![ct.ret];
     match &ct.kind {
-        TargetKind::Instance => Vec::new(),
-        TargetKind::Intrinsic(_) => pool.list_items(ct.args).to_vec(),
-        TargetKind::Builtin { self_ty, .. } => vec![*self_ty],
+        TargetKind::Instance => {}
+        TargetKind::Intrinsic(_) => found.extend(pool.list_items(ct.args)),
+        TargetKind::Builtin { self_ty, .. } => found.push(*self_ty),
     }
+    found
 }
 
 /// The flags of instance `id` of `item`.
