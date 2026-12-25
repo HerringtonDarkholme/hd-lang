@@ -7,7 +7,7 @@
 use pkg.check.repair.optional_text
 use pkg.check.report.{
     meet_declared,
-    wrong_value,
+    told_type,
     Failed,
     Owing,
     REFUSED,
@@ -674,26 +674,29 @@ fn read_count(ck: &mut Ck, count: &(Count?), n: usize, spec: Span) -> Result[u32
         .Some(.Literal(v)) => .Ok(.Some(ck.b.const_value(u32(USIZE), v)))
         .Some(.Name(name, at)) =>
             sym := ck.names.sym(name)
+            # After the token's colon.
+            lo := spec.lo + 1 + at
+            stands := Span { ...spec, lo, hi: lo + u32(name.len()) }
             let (r, t) = match ck.bound_local(sym, n)?:
                 .Some(l) => ck.read_local(l, n)
                 .None =>
                     let .Some(v) = ck.global_value(name, n)? else:
-                        # After the token's colon.
-                        lo := spec.lo + 1 + at
-                        unknown_in_literal(
-                            ck,
-                            name,
-                            n,
-                            Span { ...spec, lo, hi: lo + u32(name.len()) },
-                        )?
+                        unknown_in_literal(ck, name, n, stands)?
                         return .Ok(.None)
                     v
             solved := ck.shallow(t)
             if solved != u32(USIZE):
                 if ck.class(solved) != INT_LIT:
                     # `expr.interp.spec.count.usize`
-                    v := wrong_value(ck, solved, "a width or a precision is a `usize`", n)?
-                    return .Ok(.Some(v._0))
+                    if !spoiled(ck, solved):
+                        found := told_type(ck, solved, n)?
+                        says := "`\$$name` in a format spec must be `usize`, found `${named_type(ck, found)}`"
+                        fits := if solved < u32(BOOL):
+                            "; bind `usize($name)` to a name first"
+                        else:
+                            ""
+                        ck.m.reports.error("type-mismatch", stands, "$says$fits")
+                    return .Ok(.Some(error_value(ck, n)._0))
                 ck.expect_ty(solved, u32(USIZE))?
             .Ok(.Some(r))
 
@@ -1006,7 +1009,7 @@ tests:
                 "1:49 format-spec-type: a precision in a format spec does not apply to i32: an integer takes no precision",
             ),
             ("s:>4", ""),
-            ("n:>\$k", "1:45 unknown-name: `k` is not defined"),
+            ("n:>\$k", "1:52 unknown-name: `k` is not defined"),
         ]:
             source := "fn f(n: i32, s: string, b: bool) -> string: \"\${$part}\"\n"
             assert_equal(placed_errors([], "", source), says, reason=part)

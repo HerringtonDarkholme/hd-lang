@@ -128,6 +128,7 @@ use pkg.check.soft.{
 use pkg.check.consts.{
     Slots,
     is_constant,
+    names_no_type,
     open as open_constant,
     settle as settle_constants,
     unsolvable,
@@ -3804,6 +3805,10 @@ impl Ck:
                 # A number literal, whose type no store waits for.
                 no_field(self, whole, self.src.span_tokens(lhs)._1, lhs)
                 return .Ok(error_value(self, s)._0)
+            if whole == NEVER:
+                # The body ends before the store.
+                _ := self.expr(rhs, .None)?
+                return .Ok(VOID)
             name := self.src.span_tokens(lhs)._1
             if shared_param(self, whole, name).is_some():
                 # `expr.place.enum-shared-field`
@@ -4322,12 +4327,9 @@ impl Ck:
                         l.names.pool.intern_ty(&.Row(row))
                     )?
                 )
-            else if tokens.len() == 1 && self.find_local(self.sym(tokens[0])).is_some():
-                says := "no type named `${self.src.text(tokens[0])}`"
-                report(self, "unknown-type", t, "$says: a local binding has the name")
-                out.push(POISON)
-            else if self.kind_named(tokens[0]) == .Some(TRAIT_HEAD):
-                # One for a row parameter is a key, whose slot says so.
+            else if names_no_type(self, t) || self.kind_named(tokens[0]) == .Some(TRAIT_HEAD):
+                # A trait for a row parameter is a key, and one that names no
+                # type may stand where a constant does: the slot says so.
                 out.push(open_constant(self, t))
             else:
                 outer := replace(&mut self.in_type_args, true)
@@ -5600,7 +5602,10 @@ impl Ck:
                     match &item.data:
                         .Enum(_, _, _) => pass
                         .Newtype(_, _, _) => pass
-                        _ => return .Err("ruled out: field of no struct (checked before)")
+                        _ =>
+                            # Another declaration has the struct's name.
+                            meet_declared(self)
+                            return .Ok((0, POISON))
                     no_field(self, t, name, n)
                     return .Ok((0, POISON))
                 let .Some(k) = self.field_index(def, fields, sym) else:

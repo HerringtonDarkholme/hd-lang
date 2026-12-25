@@ -61,7 +61,7 @@ pub fn unknown_in_literal(ck: &mut Ck, name: string, n: usize, at: Span) -> Resu
         return .Ok(())
     # It names a value, so what else has the name is not meant.
     best := misspelt(ck, name, n, .Binding)
-    report(ck, "unknown-name", n, "`$name` is not defined${did_you_mean(best)}")
+    ck.m.reports.error("unknown-name", at, "`$name` is not defined${did_you_mean(best)}")
     match best:
         .Some(b) => ck.m.reports.add_fix("write `$b`", true, at, b)
         .None => pass
