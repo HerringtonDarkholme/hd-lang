@@ -1,0 +1,191 @@
+## What a copy of a body costs: a port of the pricing in
+## `hd_tir::inline`. LLVM's `InlineCost` asks `TargetTransformInfo` what
+## each instruction costs on the target; here the backend prices each
+## instruction of the body ([`RowCost`]), and nothing in this module keeps
+## a list of prices of its own.
+use pkg.tir.body.{Body, word}
+use pkg.tir.facts.{params, starts_deref}
+use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_ALL,
+    AWAIT_VALUE,
+    BLOCK,
+    CALL,
+    CALL_VALUE,
+    DEFAULT_CALL,
+    IF,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    MATCH,
+    OPS_A,
+    OPS_B,
+    OP_PLACE,
+    OWN_LOANS,
+    READ,
+    STORE,
+}
+use pkg.tir.topo.view
+use pkg.types.pool.NEVER
+
+## What one instruction costs once lowered, in the backend's units.
+pub trait RowCost:
+    ## What the lowering of instruction `i` emits, its operands' own
+    ## instructions aside. `labelled` marks a jump's target.
+    fn row(&self, b: &Body, i: usize, labelled: bool) -> usize
+    ## The cost of `Read` or `Store` `i` when the reference its place
+    ## starts at lends a caller's local slot, which the copy names in its
+    ## place and scalar replacement then splits.
+    fn slot_access(&self, b: &Body, i: usize) -> usize:
+        self.row(b, i, false)
+    ## Whether instruction `i` stays a call once lowered.
+    fn lowers_to_call(&self, _b: &Body, _i: usize) -> bool:
+        false
+
+## One unit an instruction: the measure of the tests.
+pub struct EachRow: pass
+
+impl RowCost for EachRow:
+    fn row(&self, _b: &Body, _i: usize, _labelled: bool) -> usize:
+        1
+
+## The cost of one site's copy whose reference parameters in `slots`, a
+## flag a local, lend caller slots: an access through one costs what it
+## costs on the slot, LLVM's `SROACostSavings`.
+pub struct SlotArgs[C, 'c]:
+    pub cost: &'c C
+    pub slots: List[bool]
+
+impl[C < RowCost, 'c] RowCost for SlotArgs[C, 'c]:
+    fn row(&self, b: &Body, i: usize, labelled: bool) -> usize:
+        if b.tags[i] == READ || b.tags[i] == STORE:
+            v := view(b, b.a[i])
+            match v.local():
+                .Some(l) =>
+                    if self.slots.get(usize(l)) == .Some(true) && starts_deref(b, &v):
+                        return self.cost.slot_access(b, i)
+                .None => pass
+        self.cost.row(b, i, labelled)
+
+    fn lowers_to_call(&self, b: &Body, i: usize) -> bool:
+        self.cost.lowers_to_call(b, i)
+
+## The parameters in `candidates`, a mask by parameter position, that
+## scalar replacement can take apart once the copy names the caller's
+## slot, as a flag a local: each use of the parameter is a `Read` or a
+## `Store` through it. Any other use may let its address escape. Loan
+## bookkeeping, which lowers to nothing, uses no address.
+pub fn slot_params(copy: &Body, candidates: u64) -> List[bool]:
+    let mut slots: List[bool] = List::filled(copy.local_ty.len(), false)
+    if candidates == 0:
+        return slots
+    own := params(copy)
+    for k in 0..own.len():
+        if k < 64 && (candidates >> u64(k)) & 1 != 0:
+            slots[usize(own[k])] = true
+    if !slots.contains(&true):
+        return slots
+    for i in 0..copy.len():
+        tag := copy.tags[i]
+        if tag == LOAN_BEGIN || tag == LOAN_END || tag == LOAN_CLOSE || tag == OWN_LOANS:
+            continue
+        for (w, op, first) in [
+            (copy.a[i], OPS_A[usize(tag)], true),
+            (copy.b[i], OPS_B[usize(tag)], false),
+        ]:
+            if op != OP_PLACE:
+                continue
+            v := view(copy, w)
+            match v.local():
+                .Some(l) =>
+                    if !(first && (tag == READ || tag == STORE) && starts_deref(copy, &v)):
+                        slots[usize(l)] = false
+                .None => pass
+    slots
+
+# A row's part in a cold arm.
+## Outside every cold arm.
+pub let WARM: u8 = 0
+## A warm jump target, marked only while pricing.
+pub let LABELLED: u8 = 1
+## Inside a cold arm: the arm and what it runs before its last call.
+pub let RUN: u8 = 2
+## The call that never returns, which ends the arm.
+pub let ENDS: u8 = 3
+
+# Each row's part in the cold arms: an `if` or `match` arm whose last row
+# is a call of type `never`. Cost: the branches, and each row of an arm
+# once.
+fn cold_arms(b: &Body) -> List[u8]:
+    n := b.len()
+    let mut cold: List[u8] = List::filled(n, WARM)
+    let mut stack: List[usize] = []
+    for i in 0..n:
+        if b.tags[i] != IF && b.tags[i] != MATCH:
+            continue
+        at := usize(b.b[i]) + 1
+        for k in (if b.tags[i] == MATCH: at + 1 else: at)..at + b.record_len(b.b[i]):
+            a := usize(b.extra[k])
+            if a >= n || b.tags[a] != BLOCK || cold[a] != WARM:
+                continue
+            len := b.record_len(b.a[a])
+            if len == 0:
+                continue
+            last := usize(b.extra[usize(b.a[a]) + len])
+            if (b.tags[last] != CALL && b.tags[last] != CALL_VALUE) || b.ty[last] != NEVER:
+                continue
+            stack.push(a)
+            while !stack.is_empty():
+                x := stack.pop().unwrap_or(0)
+                if cold[x] != WARM:
+                    continue
+                cold[x] = RUN
+                if b.tags[x] == BLOCK:
+                    from := usize(b.a[x]) + 1
+                    for m in from..from + b.record_len(b.a[x]):
+                        stack.push(usize(b.extra[m]))
+            cold[last] = ENDS
+    cold
+
+## Whether each instruction runs in a cold arm, its last call included.
+pub fn cold_rows(b: &Body) -> List[bool]:
+    cold_arms(b).map(fn(c: &u8) -> bool: *c != WARM)
+
+## The price of `b`'s lowering if it is at most `limit`: the sum of its
+## instructions' costs, stopped once it passes `limit`. An arm that ends
+## in a call that never returns costs that call alone, as LLVM does not
+## charge the cold path that leads to `unreachable`.
+pub fn lowered_size[C < RowCost](b: &Body, limit: usize, cost: &C) -> usize?:
+    let mut cold = cold_arms(b)
+    for target in &b.label_inst:
+        if cold.get(usize(*target)) == .Some(WARM):
+            cold[usize(*target)] = LABELLED
+    let size: usize = 0
+    for i in 0..b.len():
+        if cold[i] == RUN:
+            continue
+        # The limit is far below `usize`'s: the sum cannot wrap before it
+        # passes it, unless there is none.
+        size += cost.row(b, i, cold[i] == LABELLED)
+        if size > limit:
+            return .None
+    .Some(size)
+
+## Whether `b` fits the size budget `limit`, copyable or not: a callee
+## whose own simplification may still make it copyable.
+pub fn sized[C < RowCost](b: &Body, limit: usize, cost: &C) -> bool:
+    lowered_size(b, limit, cost).is_some()
+
+## Whether `b` calls nothing, not even a function value.
+pub fn leaf(b: &Body) -> bool:
+    for t in &b.tags:
+        if (
+            *t == CALL
+            || *t == CALL_VALUE
+            || *t == DEFAULT_CALL
+            || *t == AWAIT
+            || *t == AWAIT_VALUE
+            || *t == AWAIT_ALL
+        ):
+            return false
+    true

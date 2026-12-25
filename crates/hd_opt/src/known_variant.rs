@@ -461,6 +461,12 @@ pub struct Given {
     pub variant: u32,
 }
 
+impl hd_tir::replay::Put for Given {
+    fn put(&self, s: &mut hd_tir::replay::Sink<'_>) {
+        (self.param, self.deref, self.variant).put(s);
+    }
+}
+
 /// [`run`] on a copy of a callee for one call site, whose arguments give
 /// `given`: LLVM's `InlineCost` analysis simplifies a callee under the
 /// site's constant arguments the same way. A given fact holds wherever the

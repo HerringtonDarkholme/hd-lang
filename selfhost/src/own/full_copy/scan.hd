@@ -1,0 +1,435 @@
+## Finds full copies from a fresh allocation before ownership elaboration: a
+## port of `hd_tir::own::full_copy`. As LLVM `MemCpyOpt`'s
+## `performCallSlotOptzn`, it requires the original base and the full extent.
+## Here both are dynamic values, often carried through inlined scope results
+## and parameter locals. This is only the source's proof: moving the writes
+## also needs a destination and an effects proof (`motion`).
+##
+## Cost: rows, operands and locals once each. No alias walk recurses: each
+## scope result and eligible local carries one source established before it.
+## An unknown use invalidates its allocation, one after a copy included.
+use std.ops.Fn
+
+use pkg.tir.body.{Body, Callee, L_CAPTURED, L_PARAM, READ_COPY, is_const}
+use pkg.tir.copy.local_words
+use pkg.tir.facts.{local_read, scope_forwarders}
+use pkg.tir.slots.{Operand, Use, for_blocks, operands}
+use pkg.tir.stores.{LocalStores, local_stores}
+use pkg.tir.tag.{
+    AND,
+    BREAK,
+    CALL,
+    COERCE,
+    GUARD,
+    IF,
+    MATCH,
+    OR,
+    READ,
+    REF_DYN,
+    SCOPE,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    WITH,
+}
+use pkg.tir.topo.{Topology, step, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.STRING
+
+## The meaning of a memory operation, numbered as Rust's `Memory`. An
+## unknown call never relates its operands to its result.
+@derive(Eq)
+pub enum Memory:
+    ## Allocates exactly the requested number of bytes.
+    Fresh
+    ## An offset within the same allocation.
+    Offset
+    ## The base pointer of an allocation.
+    Base
+    ## Its exact byte length.
+    Length
+    ## Copy: destination, source, byte count.
+    Copy
+    ## A plain scalar store or byte fill, destination first.
+    Write
+    Other
+
+let MEMORIES: List[Memory] = [.Fresh, .Offset, .Base, .Length, .Copy, .Write, .Other]
+
+## The operation Rust numbers `k`.
+pub fn memory(k: u32) -> Memory:
+    MEMORIES.get(usize(k)).unwrap_or(.Other)
+
+## A candidate. It justifies no motion or deletion on its own.
+pub struct Transfer:
+    pub allocation: usize
+    pub producer_base: usize
+    pub length: usize
+    pub consumer_base: usize
+    pub copy: usize
+
+struct Uses:
+    bases: List[usize] = []
+    length: usize? = .None
+    copy: (usize, usize)? = .None
+    escaped: bool = false
+
+## What a value is of allocation `k`; a pointer or address names the `Base`
+## call it comes from.
+@derive(Eq)
+pub enum Origin:
+    Nothing
+    Owner(k: usize)
+    Pointer(k: usize, base: usize)
+    Address(k: usize, base: usize)
+    Length(k: usize)
+
+## What `w` is, by a table over the rows; a constant is nothing.
+pub fn origin(table: &List[Origin], w: u32) -> Origin:
+    table.get(usize(w)).unwrap_or(.Nothing)
+
+fn flagged(table: &List[bool], w: u32) -> bool:
+    table.get(usize(w)) == .Some(true)
+
+# The value each private local's one store holds, `NONE` for another local;
+# then the same with projected reads allowed: a projected read gives a fresh
+# owner another user, but leaves a stored pointer's provenance.
+fn private_sources(b: &Body, stores: &LocalStores) -> (List[u32], List[u32]):
+    let mut source: List[u32] = List::with_capacity(b.local_ty.len())
+    for l in 0..b.local_ty.len():
+        if b.local_flags[l] & (L_PARAM | L_CAPTURED) != 0:
+            source.push(NONE)
+        else:
+            source.push(stores.unique(l).unwrap_or(NONE))
+    let mut pointers = source.clone()
+    let mut named: List[u32] = []
+    for i in 0..b.len():
+        if local_read(b, i).is_some() || (b.tags[i] == STORE && view(b, b.a[i]).whole()):
+            continue
+        named.clear()
+        local_words(b, i, fn(l: u32): named.push(l))
+        for l in &named:
+            source[usize(*l)] = NONE
+            if b.tags[i] != READ:
+                pointers[usize(*l)] = NONE
+    (source, pointers)
+
+pub struct Scan:
+    pub memory: List[Memory]
+    pub topo: Topology
+    pub facts: List[Origin]
+    pub allocations: List[usize]
+    pub scopes: List[u32]
+    pub literals: List[bool]
+    pub snapshots: List[bool]
+    pub room: List[bool]
+    pub transfers: List[Transfer]
+
+impl Scan:
+    ## Whether `w` is the owner that call `allocation` made.
+    pub fn owns(&self, w: u32, allocation: usize) -> bool:
+        match origin(&self.facts, w):
+            .Owner(k) => self.allocations[k] == allocation
+            _ => false
+
+    ## Whether `w` is the owner of an allocation `active` marks.
+    pub fn owned(&self, active: &List[bool], w: u32) -> bool:
+        match origin(&self.facts, w):
+            .Owner(k) => active[k]
+            _ => false
+
+# Whether block `blk`'s owner takes its tail as a value. gap: the ownership
+# lane ports the same rule in own/shape.hd; keep one when both land.
+fn owner_takes_tail(b: &Body, i: usize, blk: u32) -> bool:
+    tag := b.tags[i]
+    if tag == MATCH:
+        return b.record(b.b[i]).get(0) != .Some(blk)
+    if tag == SCOPE || tag == GUARD:
+        return b.a[i] == blk
+    (
+        tag == IF
+        || tag == WITH
+        || tag == REF_DYN
+        || tag == AND
+        || tag == OR
+        || tag == SWITCH_TAG
+        || tag == SWITCH_INT
+    )
+
+# The value a read of a whole value reads, a constant included.
+fn value_read(b: &Body, i: usize) -> u32?:
+    if b.tags[i] != READ:
+        return .None
+    p := view(b, b.a[i])
+    if !p.whole():
+        return .None
+    match p.root:
+        .Value(v) => .Some(v)
+        .Const(v) => .Some(v)
+        _ => .None
+
+# The value whose first field `i` reads.
+fn first_field(b: &Body, i: usize) -> u32?:
+    if b.tags[i] != READ:
+        return .None
+    p := view(b, b.a[i])
+    if p.to != p.from + 1 || step(b.extra[p.from]) != .Field(0):
+        return .None
+    match p.root:
+        .Value(v) => .Some(v)
+        .Const(v) => .Some(v)
+        _ => .None
+
+# Whether each string is one of literals. As LLVM's ValueTracking follows
+# both inputs of a select and every value of a phi. TIR orders values before
+# their users, so literals meet once in that order, never by walking a chain
+# of joins. An unknown input, a loop-carried value included, loses the proof.
+struct Literals:
+    known: List[bool]
+    ops: List[Operand] = []
+    blocks: List[u32] = []
+
+impl Literals:
+    fn is_known(&self, b: &Body, v: u32) -> bool:
+        if is_const(v): b.value_ty(v) == .Some(u32(STRING)) else: flagged(&self.known, v)
+
+    fn source(
+        &mut self,
+        b: &Body,
+        i: usize,
+        sources: &List[u32],
+        scopes: &List[u32],
+        topo: &Topology,
+    ) -> bool:
+        if b.ty[i] != u32(STRING):
+            return false
+        tag := b.tags[i]
+        if tag == READ:
+            let from: u32? = match local_read(b, i):
+                .Some(l) => .Some(sources[usize(l)])
+                .None => value_read(b, i)
+            return match from:
+                .Some(v) => v != NONE && self.is_known(b, v)
+                .None => false
+        if tag == COERCE && b.same_value_coercion(i):
+            return self.is_known(b, b.a[i])
+        if tag == SCOPE && scopes[i] != NONE:
+            return self.is_known(b, scopes[i])
+        if !(tag == SCOPE || tag == IF || tag == MATCH || tag == SWITCH_INT || tag == SWITCH_TAG):
+            return false
+        self.blocks.clear()
+        for_blocks(b, i, &mut self.ops, &mut self.blocks)
+        let seen = false
+        for blk in &self.blocks:
+            if owner_takes_tail(b, i, *blk):
+                seen = true
+                k := usize(*blk)
+                if topo.label_of[k] != NONE || b.b[k] == NONE || !self.is_known(b, b.b[k]):
+                    return false
+        seen
+
+# A copied string read pins immutable bytes, and a writable buffer owns its
+# room alone. The two combine only at a copy into such a room. The read stays
+# before growth, and its use keeps the count live up to the moved copy.
+fn projected_copy(b: &Body, i: usize) -> bool:
+    b.tags[i] == READ && b.ty[i] == u32(STRING) && b.b[i] == READ_COPY && !view(b, b.a[i]).whole()
+
+## The scan of `b`, or nothing when it allocates nothing. `classify` gives a
+## callee's memory operation, and `room_pointer` whether a place holds the
+## pointer of a writable buffer's room; each place is asked once.
+##
+## The transfers are in allocation order. A second observation of the length,
+## even after the copy, defeats the proof. Only the first projected pointer
+## can feed the producer.
+pub fn analyze(
+    b: &Body,
+    classify: impl Fn(&Callee) -> Memory,
+    room_pointer: impl Fn(&Body, u32) -> bool,
+) -> Scan?:
+    n := b.len()
+    let mut memories: List[Memory] = [for _ in 0..n => Memory.Other]
+    let mut allocations: List[usize] = []
+    for i in 0..n:
+        if b.tags[i] != CALL:
+            continue
+        match b.call_providers(i):
+            .None => pass
+            _ => continue
+        match b.callee(i):
+            .Some(callee) =>
+                memories[i] = classify(&callee)
+                if memories[i] == .Fresh && b.call_args(i).len() == 1:
+                    allocations.push(i)
+            .None => pass
+    if allocations.is_empty():
+        return .None
+    stores := local_stores(b)
+    let (sources, pointers) = private_sources(b, &stores)
+    let mut room: List[bool] = List::filled(n, false)
+    let mut snapshots: List[bool] = List::filled(n, false)
+    let mut places: Map[u32, bool] = {}
+    scopes := scope_forwarders(b)
+    topo := topology(b)
+    let mut facts: List[Origin] = [for _ in 0..n => Origin.Nothing]
+    let mut literals = Literals { known: List::filled(n, false) }
+    let mut uses: List[Uses] = [for _ in 0..allocations.len() => Uses {}]
+    let fresh: usize = 0
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        a := b.a[i]
+        w := b.b[i]
+        literal := literals.source(b, i, &sources, &scopes, &topo)
+        literals.known[i] = literal
+        if tag == READ:
+            p := view(b, a)
+            base := match p.root:
+                .Local(l) => pointers[usize(l)]
+                .Value(v) => v
+                _ => NONE
+            first := p.to == p.from + 1 && step(b.extra[p.from]) == .Field(0)
+            let held = flagged(&room, base) && (p.whole() || first)
+            if !held && !p.whole():
+                held = match places.get(&a):
+                    .Some(known) => *known
+                    .None =>
+                        found := room_pointer(b, a)
+                        places[a] = found
+                        found
+            room[i] = held
+        else if tag == SCOPE:
+            held := flagged(&room, scopes[i])
+            room[i] = held
+        else if tag == COERCE && b.same_value_coercion(i):
+            held := flagged(&room, a)
+            room[i] = held
+        else if tag == CALL && memories[i] == .Offset:
+            held := match b.call_args(i).get(0):
+                .Some(v) => flagged(&room, v)
+                .None => false
+            room[i] = held
+        # A pattern's binding can be numbered after the arm that reads it.
+        # Looks through exactly one store, so no cycle is followed. A call's
+        # string result owns its immutable bytes: the call stays, and only
+        # its data read can move, and only into a disjoint room. A
+        # single-exit scope keeps that identity.
+        if b.ty[i] == u32(STRING):
+            let snapshot = (
+                tag == CALL
+                || (tag == SCOPE && flagged(&snapshots, scopes[i]))
+                || projected_copy(b, i)
+            )
+            if !snapshot && tag == READ && w == READ_COPY:
+                match local_read(b, i):
+                    .Some(l) =>
+                        v := usize(stores.unique(usize(l)).unwrap_or(NONE))
+                        snapshot = v < n && projected_copy(b, v)
+                    .None => pass
+            snapshots[i] = snapshot
+        # The one operand this row may use without an escape.
+        let allowed = NONE
+        let result: Origin = .Nothing
+        if tag == READ:
+            match local_read(b, i):
+                .Some(l) => result = origin(&facts, sources[usize(l)])
+                .None =>
+                    match value_read(b, i):
+                        .Some(v) =>
+                            allowed = v
+                            result = origin(&facts, v)
+                        .None =>
+                            v := first_field(b, i).unwrap_or(NONE)
+                            match origin(&facts, v):
+                                .Pointer(k, base) =>
+                                    allowed = v
+                                    result = .Address(k, base)
+                                _ => pass
+        else if tag == STORE:
+            match view(b, a).local():
+                .Some(l) if sources[usize(l)] == w => allowed = w
+                _ => pass
+        else if tag == COERCE && b.same_value_coercion(i):
+            allowed = a
+            result = origin(&facts, a)
+        else if tag == BREAK:
+            target := usize(b.label_inst.get(usize(a)).unwrap_or(NONE))
+            scope := usize(topo.owner.get(target).unwrap_or(NONE))
+            if scopes.get(scope) == .Some(w):
+                allowed = w
+        else if tag == SCOPE:
+            result = origin(&facts, scopes[i])
+        else if tag == CALL:
+            args := b.call_args(i)
+            op := memories[i]
+            if op == .Fresh && args.len() == 1:
+                result = .Owner(fresh)
+                fresh += 1
+            else if (op == .Base || op == .Length) && args.len() == 1:
+                match origin(&facts, args[0]):
+                    .Owner(k) =>
+                        allowed = args[0]
+                        if op == .Base:
+                            uses[k].bases.push(i)
+                            result = .Pointer(k, i)
+                        else:
+                            if uses[k].length.is_some():
+                                uses[k].escaped = true
+                            uses[k].length = .Some(i)
+                            result = .Length(k)
+                    _ => pass
+            else if op == .Copy && args.len() == 3:
+                match origin(&facts, args[1]):
+                    .Address(k, base) =>
+                        whole := origin(&facts, args[2]) == .Length(k)
+                        if whole && origin(&facts, args[0]) == .Nothing:
+                            if uses[k].copy.is_some():
+                                uses[k].escaped = true
+                            uses[k].copy = .Some((base, i))
+                            allowed = args[1]
+                    _ => pass
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            if op.value == allowed:
+                continue
+            match origin(&facts, op.value):
+                .Nothing => pass
+                .Length(_) => pass
+                .Address(k, base) =>
+                    if uses[k].bases.get(0) != .Some(base) || uses[k].length.is_some():
+                        uses[k].escaped = true
+                .Owner(k) => uses[k].escaped = true
+                .Pointer(k, _) => uses[k].escaped = true
+        facts[i] = result
+    let mut transfers: List[Transfer] = []
+    for k in 0..allocations.len():
+        u := &uses[k]
+        if u.escaped || u.bases.len() != 2:
+            continue
+        match (u.length, u.copy):
+            (.Some(length), .Some((base, copy))) =>
+                producer_base := u.bases[0]
+                if producer_base < length && length < base && u.bases[1] == base:
+                    transfers.push(
+                        Transfer {
+                            allocation: allocations[k],
+                            producer_base,
+                            length,
+                            consumer_base: base,
+                            copy,
+                        },
+                    )
+            _ => pass
+    .Some(
+        Scan {
+            memory: memories,
+            topo,
+            facts,
+            allocations,
+            scopes,
+            literals: literals.known,
+            snapshots,
+            room,
+            transfers,
+        },
+    )

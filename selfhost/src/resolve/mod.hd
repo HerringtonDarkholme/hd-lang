@@ -26,6 +26,7 @@ pub use self.{
     module,
     names,
     resolver,
+    online,
     scc,
     scope,
     seed,

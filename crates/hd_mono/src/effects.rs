@@ -58,7 +58,31 @@ pub struct Scan<'a> {
     pub threads: bool,
 }
 
+/// The bytes of [`Effects::write`], which name rows alone, as a list with
+/// a word for each.
+impl hd_tir::replay::Put for Effects {
+    fn put(&self, s: &mut hd_tir::replay::Sink<'_>) {
+        let mut w = Writer::default();
+        self.write(&mut w);
+        let words: Vec<u32> = w.bytes.into_iter().map(u32::from).collect();
+        words.put(s);
+    }
+}
+
 impl Scan<'_> {
+    /// [`Scan::run`], recorded over the program's tables `names`.
+    pub fn recorded<'p>(
+        self,
+        names: impl FnOnce() -> Option<hd_tir::replay::Names<'p>>,
+        is_guard: impl Fn(DefId) -> bool,
+    ) -> Effects {
+        hd_tir::replay::observe(names, "effects", self.body, |_, rec| {
+            rec.given("scope", self.scope.map(|(own, _)| own));
+            rec.given("threads", self.threads);
+            self.run(|d| rec.ask("is_guard", d, || is_guard(d)))
+        })
+    }
+
     /// Cost: one guard analysis and one linear scan. A repeated type cannot
     /// introduce data or drop glue its first use did not already reach.
     pub fn run(self, is_guard: impl Fn(DefId) -> bool) -> Effects {

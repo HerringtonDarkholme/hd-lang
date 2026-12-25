@@ -1,0 +1,48 @@
+## What the static data resolver asks (`pkg.opt.static_data`), answered
+## from the program and the type pool.
+use pkg.hash.xxh3.Hash128
+use pkg.inline.program.Program
+use pkg.opt.static_data.env.{Constant, Environment, Operation}
+use pkg.tir.body.Body
+use pkg.types.pool.Pool
+
+pub struct Cells['a]:
+    pub pool: &'a Pool
+    pub env: *dyn Program
+    ## Whether built-once bodies are fetched. An index seeded with the
+    ## sources it may use fetches no others.
+    pub sources: bool
+
+impl['a] Environment for Cells['a]:
+    fn wasm64(&self) -> bool:
+        self.env.wasm64()
+
+    fn read_only(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .Ref(_, mutable, _) => !mutable
+            _ => false
+
+    fn shared(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .Ref(_, mutable, counted) => counted && !mutable
+            _ => false
+
+    fn once_body(&self, def: u32, args: u32) -> (*Body, Hash128)?:
+        if self.sources: self.env.once_body(def, args) else: .None
+
+    fn constant_global(&self, def: u32) -> Constant?:
+        if self.sources: self.env.constant_global(def) else: .None
+
+    fn operation(&self, def: u32) -> Operation:
+        operation(self.env, def)
+
+## What a call of item `def` does to memory.
+pub fn operation(env: *dyn Program, def: u32) -> Operation:
+    match env.intrinsic(def):
+        .Some("ptr_offset") => .Offset
+        .Some("ptr_ref") => .Borrow
+        .Some("ptr_size_of") => .Layout
+        .Some("ptr_align_of") => .Layout
+        .Some(_) => .Unknown
+        .None =>
+            if env.fresh_allocator(def): .Allocate else: .Unknown

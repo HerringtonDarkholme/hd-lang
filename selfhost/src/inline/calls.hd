@@ -1,0 +1,1290 @@
+## The inliner's body copy: a port of `hd_tir::inline`. A call of a small
+## body becomes a copy, made before the ownership passes so they see the
+## combined body. The copy's locals, labels, constants, strings and records
+## move past the caller's; its used parameters are bound by a `Store` of
+## the call's argument; each `Return` is a `Break` to its root block, which
+## a `Scope` with no suites owns in the call's place. The caller
+## substitutes the call's type arguments first; choosing what to inline is
+## the driver's.
+##
+## Cost: all of a caller's sites are copied in one rebuild, so the caller
+## is renumbered and permuted once however many calls are copied, and each
+## copy costs its own words.
+use pkg.inline.price.{leaf, lowered_size, EachRow}
+use std.collections.Set
+use std.mem.replace
+use std.ops.Fn
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    CHOICE_BOUND,
+    CHOICE_BUILTIN,
+    CHOICE_IMPL,
+    Callee,
+    INLINED,
+    KIND_DEFAULT,
+    KIND_DERIVE_INSTANCE,
+    KIND_FN,
+    LOAN_RESULT,
+    LOAN_TRANSFER,
+    L_ASSIGNED,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    L_PARAM,
+    Place,
+    Proj,
+    READ_BORROW,
+    READ_COPY,
+    READ_MOVE,
+    S_ONCE,
+    is_call,
+    is_const,
+    word,
+    Providers,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.captures.settle_captures
+use pkg.tir.copy.{Remap, copy_rows, grow, next_frame, push_frame, take_side}
+use pkg.tir.facts.{anchor, local_read, params, starts_deref, sub_is_generic, use_counts}
+use pkg.tir.splice.{permute, push_record, renumber}
+use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_ALL,
+    AWAIT_VALUE,
+    BLOCK,
+    BOX,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    CONTEXT_NEW,
+    C_IDENTITY,
+    C_WEAKEN,
+    DEFAULT_CALL,
+    DEFER,
+    DROP,
+    FLAG_CLEAR,
+    FLAG_SET,
+    HOLE,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    OPS_A,
+    OPS_B,
+    OP_PLACE,
+    POISON,
+    READ,
+    REF,
+    RELEASE,
+    RETAIN,
+    RETURN,
+    SCOPE,
+    STORE,
+    IF,
+    OP_BLOCKS,
+    OP_RECORD,
+    OP_VALUES,
+}
+use pkg.tir.topo.{topology, view}
+use pkg.tir.verify.{verify_checked}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, STRING, VOID, BOOL, I32}
+use std.testing.{assert_equal}
+
+## The statically known callee of call `i` when its requirement context
+## needs no copying: a call with no providers. An argument may still be an
+## omitted one's `DefaultCall`.
+pub fn known_call(b: &Body, i: usize) -> Callee?:
+    match b.call_providers(i):
+        .None => pass
+        _ => return .None
+    if b.tags[i] == DEFAULT_CALL:
+        rec := usize(b.a[i])
+        if b.record_len(b.a[i]) != 2:
+            return .None
+        return .Some(.Item(b.extra[rec + 1], b.extra[rec + 2]))
+    if is_call(b.tags[i]): b.callee(i) else: .None
+
+## Whether call `i` passes every argument, none an omitted one's.
+pub fn plain_args(b: &Body, i: usize) -> bool:
+    for a in b.call_args(i):
+        if b.tags.get(usize(a)) == .Some(DEFAULT_CALL):
+            return false
+    true
+
+## The callee of call `i` under the ordinary inlining rule: a
+## [`known_call`] with no omitted argument.
+pub fn plain_call(b: &Body, i: usize) -> Callee?:
+    callee := known_call(b, i)?
+    if plain_args(b, i): .Some(callee) else: .None
+
+## The one call a forwarder runs.
+pub struct Forwards:
+    pub row: usize
+    pub tag: u8
+    pub def: u32
+    pub targs: u32
+
+## The one call forwarder `b` runs: its root gives that call's result,
+## through blocks only, and the call passes the parameters in order, each
+## read whole once, with no provider and at most an identity guard
+## transfer. A forwarder can call its callee directly, as LLVM resolves a
+## call of an alias to its aliasee. `.None` for any other body.
+pub fn forwarder(b: &Body) -> Forwards?:
+    if b.sub_root.len() != 1:
+        return .None
+    own := params(b)
+    # Every local is a parameter, so they are the first ones in order.
+    if own.len() != b.local_ty.len():
+        return .None
+    let v = b.sub_root[0]
+    let wrappers: usize = 0
+    while true:
+        if is_const(v) || usize(v) >= b.len():
+            return .None
+        tag := b.tags[usize(v)]
+        if tag == CALL || tag == AWAIT:
+            break
+        if tag != BLOCK || b.b[usize(v)] == NONE:
+            return .None
+        v = b.b[usize(v)]
+        wrappers += 1
+    call := usize(v)
+    let (def, targs) = match plain_call(b, call)?:
+        .Item(def, targs) => (def, targs)
+        _ => return .None
+    args := b.call_args(call)
+    if args.len() != own.len():
+        return .None
+    for k in 0..args.len():
+        if is_const(args[k]) || local_read(b, usize(args[k])) != .Some(word(k)):
+            return .None
+    # Taking and at once returning the very same guard is an identity too:
+    # calling the target leaves its guard in the return channel.
+    guard := (
+        call + 2 < b.len()
+        && b.tags[call + 1] == LOAN_BEGIN
+        && b.a[call + 1] == word(call)
+        && b.b[call + 1] == LOAN_RESULT
+        && b.tags[call + 2] == LOAN_CLOSE
+        && b.a[call + 2] == word(call + 1)
+        && b.b[call + 2] == LOAN_TRANSFER
+    )
+    if b.len() != wrappers + 1 + args.len() + (if guard: 2 else: 0):
+        return .None
+    .Some(Forwards { row: call, tag: b.tags[call], def, targs })
+
+fn anchor_all(b: &mut Body) -> void:
+    if b.anchors.is_empty():
+        b.anchors = [for i in 0..b.len() => word(i)]
+
+## Makes call `c` call `target` in place of the forwarders `through`, each
+## the one before's callee, with its call row: each gets an inlined frame
+## of that row, so a panic in `target` reports every forwarder's frame.
+pub fn call_through(b: &mut Body, c: usize, through: &List[(u32, u32)], target: &Callee) -> void:
+    anchor_all(b)
+    let call = b.anchors[c]
+    for (def, row) in through:
+        first := next_frame(b)
+        push_frame(b, &[row], def, call)
+        call = INLINED | first
+    b.anchors[c] = call
+    b.a[c] = push_record(b, &target.words())
+
+fn never_copied(tag: u8) -> bool:
+    (
+        tag == AWAIT_VALUE
+        || tag == AWAIT_ALL
+        || tag == DEFER
+        || tag == CONTEXT_NEW
+        || tag == HOLE
+        || tag == POISON
+        || tag == DROP
+        || tag == LOAN_END
+        || tag == RETAIN
+        || tag == RELEASE
+        || tag == FLAG_SET
+        || tag == FLAG_CLEAR
+        || tag == BOX
+    )
+
+## Whether `b` may be copied structurally: a function, a value default or
+## a derived instance, of one live sub-body, its root block last, with no
+## `defer`, closure, escaping context or ownership statement, and no call
+## with explicit providers. Any other sub-body is a deleted closure's: an
+## empty block with no parameters.
+pub fn copyable(b: &Body) -> bool:
+    n := b.len()
+    if b.kind != KIND_FN && b.kind != KIND_DEFAULT && b.kind != KIND_DERIVE_INSTANCE:
+        return false
+    if n == 0 || b.sub_root.get(0) != .Some(word(n - 1)) || !b.label.is_empty():
+        return false
+    for s in 1..b.sub_root.len():
+        r := usize(b.sub_root[s])
+        let (_, len) = b.sub_params[s]
+        if len != 0 || sub_is_generic(b, s) || b.tags.get(r) != .Some(BLOCK):
+            return false
+        if b.record_len(b.a[r]) != 0:
+            return false
+    let held: usize = 0
+    for i in 0..n:
+        tag := b.tags[i]
+        if never_copied(tag):
+            return false
+        if tag == CLOSURE:
+            if !b.is_instantiation(i):
+                return false
+            held += usize(b.extra[usize(b.b[i]) + 2])
+        else if is_call(tag):
+            at := usize(b.b[i])
+            len := b.record_len(b.b[i])
+            if len < 3 || b.extra[at + len - 2] != 0:
+                return false
+    # Only eliminated shared-cell facts and instantiations' captures
+    # remain, not a callee environment.
+    b.cap_local.len() == b.inlined.shared.len() + held
+
+## A call to copy: the caller's call and the callee's copy with the call's
+## types. Bit `k` of each mask is parameter `k`.
+pub struct Site:
+    pub call: usize
+    pub copy: Body
+    ## Parameters that take the value their argument, a `Ref` of the
+    ## caller's, refers to: the copy is promoted, and the `Ref` becomes a
+    ## `Read` of its place.
+    pub by_value: u64 = 0
+    ## Reference parameters replaced by their evaluated argument, with no
+    ## binding.
+    pub by_ref: u64 = 0
+    ## Those of `by_ref` whose argument names a place the copy names
+    ## directly ([`place_params`]).
+    pub places: u64 = 0
+    ## Whether the call, a `CallValue`, passes its callee value after its
+    ## written arguments, to the copy's last parameter.
+    pub callee: bool = false
+    ## The copy's captured locals, sorted, each with the caller's local it
+    ## stands for.
+    pub environment: List[(u32, u32)] = []
+
+# What a substituted reference parameter's places root at instead of it.
+enum Target:
+    # The argument's evaluated reference, `[*%a ..]`.
+    Value
+    # A caller local that holds the argument's reference throughout.
+    Local(u32)
+    # The place a `Ref` argument takes, then the rest of the steps.
+    Place(Place)
+
+struct Bound:
+    local: u32
+    argument: usize
+    target: Target
+
+# A site that passed its checks.
+struct Ready:
+    c: usize
+    k: Body
+    # The parameters a `Store` binds, each with its argument.
+    params: List[(u32, usize)]
+    refs: List[Bound]
+    outer: usize
+    # Where the copy starts.
+    base: u32 = 0
+    environment: List[(u32, u32)]
+    sub: u32
+
+# The rows of the cleanup suite that keeps the environment's locals alive
+# across the copy: a read of each, then their block. A copy of a body that
+# runs once takes them instead.
+fn kept(r: &Ready) -> usize:
+    if r.environment.is_empty() || r.k.sub_flags.get(0).unwrap_or(0) & S_ONCE != 0:
+        0
+    else:
+        r.environment.len() + 1
+
+fn bit(mask: u64, k: usize) -> bool:
+    k < 64 && (mask >> u64(k)) & 1 != 0
+
+## What [`inline_sites`] did: which sites it copied, and the calls the
+## copies added, ascending, which an inliner's next round judges, as
+## LLVM's `InlinerPass` queues an inlined body's call sites.
+pub struct Copied:
+    pub sites: List[bool]
+    pub fresh: List[u32] = []
+
+## Replaces each site's call by its copy, all in one rebuild. `sites` come
+## in descending call order, which is the order the copies' locals,
+## constants, labels and records are appended in. The copy stands where
+## its call stood, the `Scope` that holds it last.
+##
+## A site is skipped, the rest still copied, when its callee's parameters
+## do not match the call's arguments, or the call is in no block. `subs` is
+## each instruction's sub-body when the caller has it. An error is a
+## compiler bug.
+pub fn inline_sites(b: &mut Body, subs: List[u32]?, sites: List[Site]) -> Result[Copied, string]:
+    let mut copied: List[bool] = List::filled(sites.len(), false)
+    if sites.is_empty():
+        return .Ok(Copied { sites: copied })
+    # Each instruction's block, the first that lists it.
+    let mut outer: List[u32] = List::filled(b.len(), NONE)
+    for i in 0..b.len():
+        if b.tags[i] != BLOCK:
+            continue
+        at := usize(b.a[i]) + 1
+        for k in at..at + b.record_len(b.a[i]):
+            x := usize(b.extra[k])
+            if x < outer.len() && outer[x] == NONE:
+                outer[x] = word(i)
+    sub_of := match subs:
+        .Some(s) => s
+        .None => topology(b).sub
+    let mut ready: List[Ready] = []
+    let mut by_value_reads: List[(u32, u32)] = []
+    let s: usize = 0
+    for site in sites:
+        c := site.call
+        by_value := site.by_value
+        callee := site.callee
+        match prepare(b, site, &outer, sub_of[c]):
+            .Some(r) =>
+                if callee:
+                    pass_callee(b, c)?
+                # A by-value parameter's argument reads its place, at the
+                # type the copy's local has.
+                args := usize(b.b[c]) + 1
+                for (l, a) in &r.params:
+                    if !bit(by_value, a):
+                        continue
+                    arg := b.extra[args + a]
+                    if is_const(arg) || b.tags[usize(arg)] != REF:
+                        return .Err("a by-value argument that is no `Ref`")
+                    by_value_reads.push((arg, r.k.local_ty[usize(l)]))
+                copied[s] = true
+                ready.push(r)
+            .None => pass
+        s += 1
+    # An inlined call is a call no more: its call-loan rows go with it.
+    if !b.loan_slots.is_empty():
+        let mut gone: Set[u32] = Set::new()
+        for r in &ready:
+            _ := gone.insert(word(r.c))
+        b.loan_slots.retain(fn(row) -> bool: !gone.contains(&row.call))
+    # Each caller instruction moves past every copy at or before it, so a
+    # call's number becomes its `Scope`'s; each copy starts where its call
+    # moves to, less its own rows.
+    n := b.len()
+    let mut fin: List[u32] = List::with_capacity(n)
+    let shift: usize = 0
+    let left = ready.len()
+    for i in 0..n:
+        while left > 0 && ready[left - 1].c == i:
+            left -= 1
+            ready[left].base = word(i + shift)
+            r := &ready[left]
+            shift += r.params.len() + r.k.len() + 1 + kept(r)
+        fin.push(word(i + shift))
+    renumber(b, &fin)?
+    # Rows keep their places until the permutation below.
+    for (i, ty) in &by_value_reads:
+        b.tags[usize(i)] = READ
+        b.b[usize(i)] = READ_COPY
+        b.ty[usize(i)] = ty
+    anchor_all(b)
+    # The copies' rows go at the columns' end, then into place by one
+    # permutation. Each call's block gains the copy's bindings and root
+    # before its `Scope`; a block that holds many calls is rebuilt once,
+    # after every copy is in.
+    let mut spans: List[(usize, usize, usize)] = List::with_capacity(ready.len())
+    fallbacks := b.fallback.len()
+    let mut inserts: Map[u32, List[u32]] = {}
+    let mut outers: List[u32] = []
+    for r in ready:
+        c := r.c
+        start := b.len()
+        outers.push(word(r.outer))
+        made := copy_in(b, r)?
+        inserts[made._0] = made._1
+        spans.push((c, start, b.len()))
+    outers.sort()
+    outers.dedup()
+    for o in &outers:
+        let mut list: List[u32] = []
+        for x in b.record(b.a[usize(*o)]):
+            match inserts.get(&x):
+                .Some(members) =>
+                    for m in members:
+                        list.push(*m)
+                .None => pass
+            list.push(x)
+        b.a[usize(*o)] = push_record(b, &list)
+    let mut order: List[u32] = List::with_capacity(b.len())
+    let next = spans.len()
+    for i in 0..n:
+        if next > 0 && spans[next - 1]._0 == i:
+            next -= 1
+            for k in spans[next]._1..spans[next]._2:
+                order.push(word(k))
+        else:
+            order.push(word(i))
+    permute(&mut b.tags, &order)
+    permute(&mut b.a, &order)
+    permute(&mut b.b, &order)
+    permute(&mut b.ty, &order)
+    permute(&mut b.syn, &order)
+    permute(&mut b.anchors, &order)
+    if b.fallback.len() > fallbacks:
+        b.fallback.sort_by_key(fn(r: &(u32, u32)) -> u32: r._0)
+    # A by-value binding reads what a `Ref` took, and a substituted
+    # reference parameter names its place: a local may have nothing left
+    # that reaches it.
+    if copied.contains(&true):
+        settle_captures(b)
+    let mut fresh: List[u32] = []
+    for i in 0..order.len():
+        tag := b.tags[i]
+        if usize(order[i]) >= n && (is_call(tag) || tag == CALL_VALUE || tag == DEFAULT_CALL):
+            fresh.push(word(i))
+    .Ok(Copied { sites: copied, fresh })
+
+# Appends `CallValue` `c`'s callee value to its arguments, before the
+# provider footer, for a copy that takes it as its last parameter.
+fn pass_callee(b: &mut Body, c: usize) -> Result[void, string]:
+    let .Some(footer) = b.call_footer(c) else:
+        return .Err("a callee passed on a call with no footer")
+    let mut words = b.call_args(c)
+    words.push(b.a[c])
+    for k in footer..footer + 3:
+        words.push(b.extra[k])
+    b.b[c] = push_record(b, &words)
+    .Ok(())
+
+# Checks `site` against the caller, unchanged yet, and lists the
+# parameters it binds; `.None` skips it.
+fn prepare(b: &Body, site: Site, outer: &List[u32], sub: u32) -> Ready?:
+    let mut k = site.copy
+    c := site.call
+    args := b.call_args(c)
+    # Earlier default arguments are evaluated already for the enclosing
+    # call: a default binds only the ones it reads or addresses.
+    default := k.kind == KIND_DEFAULT
+    used := if default: named_locals(&k) else: []
+    let mut bound: List[(u32, usize)] = []
+    let mut refs: List[Bound] = []
+    let count: usize = 0
+    for l in 0..k.local_flags.len():
+        if k.local_flags[l] & L_PARAM == 0:
+            continue
+        if !default || used[l]:
+            if bit(site.by_ref, count):
+                target := if count < args.len():
+                    argument_target(b, args[count], bit(site.places, count))
+                else:
+                    Target.Value
+                refs.push(Bound { local: word(l), argument: count, target })
+            else:
+                bound.push((word(l), count))
+        count += 1
+    let .Some(block) = outer.get(c) else:
+        return .None
+    passed := args.len() + (if site.callee: 1 else: 0)
+    if block == NONE || passed != count || site.by_ref & site.by_value != 0 || k.len() == 0:
+        return .None
+    # Promotion consumes the referent by value, so it carries no borrowed
+    # parameter context.
+    if !k.inlined.borrowed.is_empty() && site.by_value != 0:
+        let mut promoted: Set[u32] = Set::new()
+        for (local, argument) in &bound:
+            if bit(site.by_value, argument):
+                _ := promoted.insert(local)
+        k.inlined.borrowed.retain(
+            fn(r: &(u32, u32)) -> bool: r._1 != NONE || !promoted.contains(&r._0)
+        )
+    .Some(
+        Ready {
+            c,
+            k,
+            params: bound,
+            refs,
+            outer: usize(block),
+            environment: site.environment,
+            sub,
+        },
+    )
+
+# Whether each local of `k` is the root of some place.
+fn named_locals(k: &Body) -> List[bool]:
+    let mut used: List[bool] = List::filled(k.local_ty.len(), false)
+    for i in 0..k.len():
+        tag := usize(k.tags[i])
+        for (w, op) in [(k.a[i], OPS_A[tag]), (k.b[i], OPS_B[tag])]:
+            if op == OP_PLACE:
+                match view(k, w).local():
+                    .Some(l) => used[usize(l)] = true
+                    .None => pass
+    used
+
+fn argument_target(b: &Body, argument: u32, place: bool) -> Target:
+    if place:
+        match plain_target(b, argument, fn(_t) -> bool: true, &[]):
+            .Some(target) => return target
+            .None => pass
+    if is_const(argument):
+        return .Value
+    match stable_read(b, usize(argument)):
+        .Some(l) => .Local(l)
+        .None => .Value
+
+# The copy's tables: its rows' numbers once permuted, its records,
+# constants, locals and labels after the caller's, a captured local's the
+# caller's.
+struct Moved:
+    new_of: List[u32]
+    xbase: u32
+    konst: u32
+    lbase: u32
+    environment: List[(u32, u32)]
+    lab: u32
+
+impl Remap for Moved:
+    fn inst(&self, w: u32) -> u32?:
+        self.new_of.get(usize(w))
+
+    fn konst(&mut self, _out: &mut Body, c: u32) -> u32?:
+        .Some(c + self.konst)
+
+    fn local(&self, l: u32) -> u32?:
+        .Some(relocated(l, self.lbase, &self.environment))
+
+    fn label(&mut self, _out: &mut Body, l: u32) -> u32?:
+        .Some(l + self.lab)
+
+    fn at(&self, w: u32) -> u32?:
+        .Some(w + self.xbase)
+
+fn relocated(local: u32, lbase: u32, environment: &List[(u32, u32)]) -> u32:
+    k := environment.partition_point(fn(e: &(u32, u32)) -> bool: e._0 < local)
+    if k < environment.len() && environment[k]._0 == local: environment[k]._1 else: local + lbase
+
+# The virtual source rows of a copy: each anchor its own instructions and
+# its frames' calls name, sorted. A sparse closure body names rows of its
+# enclosing body, so each gets a dense number, not the body's whole range.
+fn source_rows(k: &Body) -> List[u32]:
+    if k.anchors.is_empty():
+        return [for i in 0..k.len() => word(i)]
+    let mut rows: List[u32] = []
+    for a in &k.anchors:
+        if *a & INLINED == 0:
+            rows.push(*a)
+    for f in &k.inlined.frames:
+        if f._3 & INLINED == 0:
+            rows.push(f._3)
+    rows.sort()
+    rows.dedup()
+    if rows.is_empty():
+        rows.push(0)
+    rows
+
+# An anchor of the callee as the caller's: its own rows in the copy's
+# frame, those of its own copies after them, and the call's for none.
+struct Anchors:
+    call: u32
+    first: u32
+    nested: u32
+    rows: List[u32]
+
+impl Anchors:
+    fn moved(&self, a: u32) -> u32:
+        if a == NONE:
+            return self.call
+        if a & INLINED != 0:
+            return INLINED | (self.nested + (a & ~INLINED))
+        INLINED | (self.first + word(self.rows.partition_point(fn(r: &u32) -> bool: *r < a)))
+
+fn put(out: &mut Body, n: usize, tag: u8, a: u32, b: u32, ty: u32, syn: u32, at: u32) -> void:
+    out.tags[n] = tag
+    out.a[n] = a
+    out.b[n] = b
+    out.ty[n] = ty
+    out.syn[n] = syn
+    out.anchors[n] = at
+
+# Appends site `r`'s rows to the renumbered caller, numbered as they will
+# stand once permuted: the `Store`s, the callee's instructions but its
+# root, the captured reads and their cleanup, the final `Break`, the root,
+# the `Scope`. The `Scope`, and the members the call's block lists before
+# it.
+fn copy_in(out: &mut Body, r: Ready) -> Result[(u32, List[u32]), string]:
+    keep := kept(&r)
+    c := r.c
+    base := r.base
+    sub := r.sub
+    let mut k = r.k
+    bound := r.params
+    environment := r.environment
+    m := k.len()
+    np := bound.len()
+    args := out.record(out.b[c])
+    lbase := word(out.local_ty.len())
+    lend_roles(out, &mut k, &bound, &r.refs, &args, &environment, lbase)
+    root_at := base + word(np + m + keep)
+    start := out.len()
+    label := word(out.label_inst.len() + k.label_inst.len())
+    let mut new_of: List[u32] = [for j in 0..m => base + word(np + j)]
+    new_of[m - 1] = root_at
+    let mut map = Moved {
+        new_of,
+        xbase: word(out.extra.len()),
+        konst: word(out.consts.len()),
+        lbase,
+        environment: environment.clone(),
+        lab: word(out.label_inst.len()),
+    }
+    root := start + np + m + keep
+    grow(out, root + 2)
+    # The callee's records move whole, after the caller's.
+    for w in &k.extra:
+        out.extra.push(*w)
+    rows := [for j in 0..m => (word(j), word(if j + 1 == m: root else: start + np + j))]
+    copy_rows(&k, &rows, out, &mut map)?
+    take_side(&mut k).copy(out, &mut map)?
+    for x in &k.label_inst:
+        out.label_inst.push(map.new_of[usize(*x)])
+    out.label_inst.push(root_at)
+    for j in start + np..start + np + m - 1:
+        if out.tags[j] == RETURN:
+            out.tags[j] = BREAK
+            out.b[j] = out.a[j]
+            out.a[j] = label
+    substitute_refs(out, start + np, start + np + m - 1, &r.refs, &args, lbase, &environment)?
+    syn := out.syn[c]
+    ty := out.ty[c]
+    # The bindings stand right before the `Scope` in the call's block, so
+    # an argument is consumed in the block that made it; the block also
+    # lists the blocks the `Scope` runs.
+    let mut before: List[u32] = [for p in 0..np => base + word(p)]
+    if keep != 0:
+        before.push(root_at - 2)
+    before.push(root_at)
+    # The root's members: the callee's, then the final `Break`.
+    tail := out.b[root]
+    let mut list = out.record(out.a[root])
+    list.push(root_at - 1)
+    members := push_record(out, &list)
+    let mut cleanup: List[u32] = []
+    for i in 1..keep:
+        cleanup.push(base + word(np + m - 1 + i - 1))
+    cleanup_members := push_record(out, &cleanup)
+    let mut cleanups: List[u32] = []
+    if keep != 0:
+        cleanups.push(root_at - 2)
+    suites := push_record(out, &cleanups)
+    # The copy's own instructions name the callee's as their anchors, so a
+    # panic in the copy reports the callee's frame, then the call's; one
+    # without a position keeps none. A copy that holds copies of its own
+    # brings their frames after its own, each called at its anchor in the
+    # copy.
+    call_anchor := out.anchors[c]
+    first := next_frame(out)
+    sources := source_rows(&k)
+    push_frame(out, &sources, k.item, call_anchor)
+    nested := first + word(sources.len())
+    anchors := Anchors { call: call_anchor, first, nested, rows: sources }
+    for (f, len, callee, call) in &k.inlined.frames:
+        out.inlined.frames.push((nested + f, len, callee, anchors.moved(call)))
+    for (at, source) in &k.inlined.origins:
+        out.inlined.origins.push((nested + at, source))
+    # Each row the copy adds takes the call's position; the callee's keep
+    # theirs, or none.
+    for p in 0..np:
+        let (l, a) = bound[p]
+        to := (l + lbase) | BARE_LOCAL
+        put(out, start + p, STORE, to, args[a], VOID, syn, call_anchor)
+    for j in 0..m:
+        n := if j + 1 == m: root else: start + np + j
+        out.syn[n] = if k.syn[j] == NONE: NONE else: syn
+        out.anchors[n] = anchors.moved(anchor(&k, word(j)))
+    let n = start + np + m - 1
+    for i in 1..keep:
+        let (local, parent) = environment[i - 1]
+        read := k.local_ty[usize(local)]
+        put(out, n, READ, BARE_LOCAL | parent, READ_BORROW, read, syn, call_anchor)
+        n += 1
+    if keep != 0:
+        put(out, n, BLOCK, cleanup_members, NONE, VOID, syn, call_anchor)
+        n += 1
+    put(out, n, BREAK, label, tail, NEVER, syn, call_anchor)
+    # The root takes the call's type, which its `Break`s carry.
+    out.tags[root] = BLOCK
+    out.a[root] = members
+    out.b[root] = NONE
+    out.ty[root] = ty
+    put(out, root + 1, SCOPE, root_at, suites, ty, syn, call_anchor)
+    copy_tables(out, &mut k, syn, lbase, &environment, sub)
+    for x in &r.refs:
+        out.local_flags[usize(relocated(x.local, lbase, &environment))] = 0
+    .Ok((root_at + 1, before))
+
+# Binds the rows that describe the callee's declared reference roles to
+# the call's arguments, before the copy changes their types to the
+# arguments' kinds.
+fn lend_roles(
+    out: &mut Body,
+    k: &mut Body,
+    bound: &List[(u32, usize)],
+    refs: &List[Bound],
+    args: &List[u32],
+    environment: &List[(u32, u32)],
+    lbase: u32,
+) -> void:
+    if !k.inlined.borrowed.any(fn(r: &(u32, u32)) -> bool: r._1 == NONE):
+        return
+    let mut arguments: Map[u32, (usize, bool)] = {}
+    for (local, argument) in bound:
+        arguments[local] = (argument, false)
+    for r in refs:
+        arguments[r.local] = (r.argument, true)
+    let mut kept_rows: List[(u32, u32)] = []
+    for (parameter, argument) in replace(&mut k.inlined.borrowed, []):
+        if argument != NONE:
+            kept_rows.push((parameter, argument))
+            continue
+        match arguments.get(&parameter).copied():
+            .Some((at, substituted)) =>
+                local := if substituted: NONE else: relocated(parameter, lbase, environment)
+                out.inlined.borrowed.push((local, args[at]))
+            .None => pass
+    k.inlined.borrowed = kept_rows
+
+# The callee's locals, constants, strings and capture facts, after the
+# caller's.
+fn copy_tables(
+    out: &mut Body,
+    k: &mut Body,
+    syn: u32,
+    lbase: u32,
+    environment: &List[(u32, u32)],
+    sub: u32,
+) -> void:
+    for l in 0..k.local_ty.len():
+        out.local_ty.push(k.local_ty[l])
+        out.local_name.push(k.local_name[l])
+        out.local_syn.push(syn)
+        out.local_flags.push(k.local_flags[l] & ~L_PARAM)
+    strings := u64(out.strings.len())
+    for (ty, bits) in &k.consts:
+        out.consts.push((ty, if ty == u32(STRING): bits + strings else: bits))
+    out.strings.append(&mut k.strings)
+    # An instantiation's captures moved with it; the shared cells' facts
+    # take rows of their own.
+    for (_, c) in &k.inlined.shared:
+        out.inlined.shared.push((sub, word(out.cap_local.len())))
+        out.cap_local.push(relocated(k.cap_local[usize(c)], lbase, environment))
+        out.cap_mode.push(k.cap_mode[usize(c)])
+    for (_, snapshot, creator) in &k.inlined.captures:
+        out.inlined.captures.push(
+            (sub, relocated(snapshot, lbase, environment), relocated(creator, lbase, environment)),
+        )
+
+# The parameter instruction `i` reads whole, at its own type, when the
+# body never assigns or captures it: it holds that reference throughout,
+# so a place through the argument may name the parameter instead.
+fn stable_read(b: &Body, i: usize) -> u32?:
+    l := local_read(b, i)?
+    flags := b.local_flags[usize(l)]
+    if (
+        b.ty[i] == b.local_ty[usize(l)]
+        && flags & L_PARAM != 0
+        && flags & (L_ASSIGNED | L_CAPTURED) == 0
+    ):
+        .Some(l)
+    else:
+        .None
+
+# The place reference argument `argument` names, when naming it again at
+# each of the copy's uses finds the same address the call's binding would
+# hold, and no run-time loan starts at the call
+# (`ref.excl.alias.untracked-path`): a whole read of an unchanged
+# parameter of a local reference type, or its weakening; or a `Ref` of a
+# local no closure captures, or through such a parameter, then fields.
+# Neither root changes while the copy runs, and a field step moves
+# nothing. A `Ref` through another dereference, or of a variable a closure
+# shares, is one of the checker's loan sites (`sites`), and keeps its
+# binding.
+fn plain_target(
+    b: &Body,
+    argument: u32,
+    local_ref: impl Fn(u32) -> bool,
+    sites: &List[bool],
+) -> Target?:
+    if is_const(argument):
+        return .None
+    i := usize(argument)
+    tag := b.tags[i]
+    if tag == READ || (tag == COERCE && b.coercion(i) == C_WEAKEN):
+        read := if tag == READ: argument else: b.a[i]
+        if is_const(read):
+            return .None
+        l := stable_read(b, usize(read))?
+        return if local_ref(b.local_ty[usize(l)]): .Some(.Local(l)) else: .None
+    if tag != REF || sites.get(i) == .Some(true):
+        return .None
+    place := b.decode_place(b.a[i])?
+    l := match place.root:
+        .Local(l) => usize(l)
+        _ => return .None
+    captured := L_CAPTURED | L_CAPTURED_ASSIGNED
+    flags := b.local_flags[l]
+    let from: usize = 0
+    if place.proj.get(0) == .Some(.Deref):
+        # The referent of an unchanged reference parameter holds still
+        # while the parameter borrows it.
+        if flags & L_PARAM == 0 || flags & L_ASSIGNED != 0 || !local_ref(b.local_ty[l]):
+            return .None
+        from = 1
+    if flags & captured != 0:
+        return .None
+    for k in from..place.proj.len():
+        match place.proj[k]:
+            .Field(_) => pass
+            _ => return .None
+    .Some(.Place(place))
+
+## The reference parameters of `copy`, the callee of call `call` of
+## `caller`, a mask by position, that may name their argument's place
+## directly, as rustc's MIR inliner reuses a plain argument and its
+## reference propagation replaces `*_r` by the place `_r = &mut place`
+## took. Both the parameter and its argument are local references, as
+## `local_ref` says; the argument names a plain place; and the copy uses
+## the parameter only through a leading dereference, or by a whole read
+## nothing uses. `sites` are the caller's [`loan_sites`].
+##
+## Cost: the copy's instructions and the arguments' places.
+pub fn place_params(
+    caller: &Body,
+    call: usize,
+    copy: &Body,
+    local_ref: impl Fn(u32) -> bool,
+    sites: &List[bool],
+) -> u64:
+    args := caller.call_args(call)
+    own := params(copy)
+    let mut ordinal: List[u32] = List::filled(copy.local_ty.len(), NONE)
+    let mask: u64 = 0
+    for k in 0..own.len():
+        if k >= args.len() || k >= 64:
+            break
+        l := usize(own[k])
+        if copy.local_flags[l] & (L_ASSIGNED | L_CAPTURED | L_CAPTURED_ASSIGNED) != 0:
+            continue
+        if !local_ref(copy.local_ty[l]):
+            continue
+        lends := match caller.value_ty(args[k]):
+            .Some(t) => local_ref(t)
+            .None => false
+        if (
+            lends
+            && plain_target(caller, args[k], fn(t: u32) -> bool: local_ref(t), sites).is_some()
+        ):
+            mask |= 1u64 << u64(k)
+            ordinal[l] = word(k)
+    if mask == 0:
+        return 0
+    # A whole read nothing uses passes the reference nowhere: the argument
+    # of a call the copy itself copied with this reference in place.
+    uses := use_counts(copy, true)
+    for i in 0..copy.len():
+        tag := copy.tags[i]
+        for (w, op) in [(copy.a[i], OPS_A[usize(tag)]), (copy.b[i], OPS_B[usize(tag)])]:
+            if op != OP_PLACE:
+                continue
+            v := view(copy, w)
+            k := match v.local():
+                .Some(l) => ordinal[usize(l)]
+                .None => NONE
+            if k == NONE:
+                continue
+            fine := if v.whole():
+                tag == READ && uses[i] == 0 && copy.b[i] != READ_MOVE
+            else:
+                starts_deref(copy, &v)
+            if !fine:
+                mask &= ~(1u64 << u64(k))
+    mask
+
+## The instructions of `b` a `LoanBegin` names: its run-time loan sites.
+pub fn loan_sites(b: &Body) -> List[bool]:
+    let mut sites: List[bool] = List::filled(b.len(), false)
+    for i in 0..b.len():
+        if b.tags[i] == LOAN_BEGIN && usize(b.a[i]) < sites.len():
+            sites[usize(b.a[i])] = true
+    sites
+
+# Puts the caller's evaluated references in place of the parameters `refs`
+# in the copied rows from `from` to before `to`, so the argument is
+# neither duplicated nor mistaken for a callee value.
+fn substitute_refs(
+    b: &mut Body,
+    from: usize,
+    to: usize,
+    refs: &List[Bound],
+    args: &List[u32],
+    lbase: u32,
+    environment: &List[(u32, u32)],
+) -> Result[void, string]:
+    if refs.is_empty():
+        return .Ok(())
+    let mut by_local: Map[u32, usize] = {}
+    for k in 0..refs.len():
+        by_local[relocated(refs[k].local, lbase, environment)] = k
+    for i in from..to:
+        tag := usize(b.tags[i])
+        for (first, op) in [(true, OPS_A[tag]), (false, OPS_B[tag])]:
+            if op != OP_PLACE:
+                continue
+            let .Some(place) = b.decode_place(if first: b.a[i] else: b.b[i]) else:
+                return .Err("a reader with a malformed place")
+            let .Local(local) = place.root else:
+                continue
+            let .Some(at) = by_local.get(&local).copied() else:
+                continue
+            argument := args[refs[at].argument]
+            if place.proj.is_empty():
+                if b.tags[i] != READ:
+                    return .Err("a reader that changes its reference binding")
+                b.b[i] = push_record(b, &[C_IDENTITY, NONE])
+                b.tags[i] = COERCE
+                b.a[i] = argument
+                continue
+            new := named_place(place, &refs[at].target, argument)
+            w := place_word(b, &new)
+            if first:
+                b.a[i] = w
+            else:
+                b.b[i] = w
+    .Ok(())
+
+# `place`, rooted at a substituted parameter, at what `target` names.
+fn named_place(place: Place, target: &Target, argument: u32) -> Place:
+    match target:
+        .Place(named) if place.proj[0] == .Deref =>
+            let mut proj = named.proj.clone()
+            for k in 1..place.proj.len():
+                proj.push(place.proj[k])
+            Place { root: named.root, proj }
+        .Local(l) => Place { root: .Local(l), proj: place.proj }
+        _ => Place { root: .Value(argument), proj: place.proj }
+
+## The place word of `p`: a bare local as itself, else a new record.
+pub fn place_word(b: &mut Body, p: &Place) -> u32:
+    match p.words():
+        .Some(words) => push_record(b, &words)
+        .None =>
+            match p.root:
+                .Local(l) => BARE_LOCAL | l
+                _ => panic("a place without a record is a bare local")
+
+let N: u32 = 1
+let TEXT: u32 = u32(STRING)
+let INT: u32 = u32(I32)
+# Any type past the primitives: the tests ask no pool.
+let REFERENCE: u32 = 1_000_002
+
+# The builder's body, its root block closed over `tail`.
+fn closed(t: &mut TirBuilder, block: usize, tail: u32, ty: u32) -> Body:
+    root := t.close_block(block, tail, ty, N)
+    let mut b = t.body.clone()
+    b.sub_root[0] = root
+    b
+
+fn call_of(t: &mut TirBuilder, def: u32, args: &List[u32], ty: u32) -> u32:
+    t.call(&.Item(def, 0), args, &Providers.None, ty, N)
+
+# `fn f(x: string) -> string { loop { if true { return x }; break }; "s" }`
+fn returning() -> Body:
+    let mut t = builder(3, KIND_FN)
+    block := t.open_block()
+    x := t.local(TEXT, 0, L_PARAM, N)
+    lp := t.open_loop()
+    body := t.open_block()
+    yes := t.const_value(u32(BOOL), 1)
+    let then = t.open_block()
+    v := t.get(x, READ_COPY, TEXT, N)
+    ret := t.emit(RETURN, v, NONE, NEVER, N)
+    yes_arm := t.close_block(then, ret, NEVER, N)
+    then = t.open_block()
+    no_arm := t.close_block(then, NONE, VOID, N)
+    arms := t.record(&[yes_arm, no_arm])
+    _ := t.emit(IF, yes, arms, VOID, N)
+    _ := t.emit(BREAK, lp, NONE, NEVER, N)
+    inner := t.close_block(body, NONE, VOID, N)
+    _ := t.close_loop(lp, inner, VOID, N)
+    s := t.const_str("s")
+    closed(&mut t, block, s, TEXT)
+
+# `g() { 9(3(7("caller"))) }`.
+fn caller() -> Body:
+    let mut t = builder(4, KIND_FN)
+    block := t.open_block()
+    s := t.const_str("caller")
+    a := call_of(&mut t, 7, &[s], TEXT)
+    r := call_of(&mut t, 3, &[a], TEXT)
+    _ := call_of(&mut t, 9, &[r], VOID)
+    closed(&mut t, block, NONE, VOID)
+
+# `g() { r = 3(7("caller")); if true { 9(3(r)) } }`.
+fn two_calls() -> Body:
+    let mut t = builder(4, KIND_FN)
+    block := t.open_block()
+    s := t.const_str("caller")
+    a := call_of(&mut t, 7, &[s], TEXT)
+    r := call_of(&mut t, 3, &[a], TEXT)
+    yes := t.const_value(u32(BOOL), 1)
+    let then = t.open_block()
+    r2 := call_of(&mut t, 3, &[r], TEXT)
+    _ := call_of(&mut t, 9, &[r2], VOID)
+    yes_arm := t.close_block(then, NONE, VOID, N)
+    then = t.open_block()
+    no_arm := t.close_block(then, NONE, VOID, N)
+    arms := t.record(&[yes_arm, no_arm])
+    _ := t.emit(IF, yes, arms, VOID, N)
+    closed(&mut t, block, NONE, VOID)
+
+fn copy_one(b: &mut Body, site: Site) -> void:
+    match inline_sites(b, .None, [site]):
+        .Ok(done) => assert_equal(done.sites, [true])
+        .Err(e) => panic(e)
+
+fn tag_count(b: &Body, tag: u8) -> usize:
+    b.tags.filter(fn(t: &u8) -> bool: *t == tag).len()
+
+fn assert_valid(b: &Body) -> void:
+    let mut v = b.clone()
+    # Anchors are the driver's, which the checker's TIR has none of.
+    v.anchors.clear()
+    for e in verify_checked(&v):
+        panic("invariant ${e.invariant} at ${e.inst}: ${e.what}")
+
+# The rows with every record in use laid out in use order: one rebuild a
+# copy leaves the records it replaced behind.
+fn live(b: &Body) -> (List[(u8, u32, u32, u32, u32)], List[u32]):
+    let mut rows: List[(u8, u32, u32, u32, u32)] = []
+    let mut extra: List[u32] = []
+    for i in 0..b.len():
+        tag := usize(b.tags[i])
+        let mut words: List[u32] = []
+        for (w, op) in [(b.a[i], OPS_A[tag]), (b.b[i], OPS_B[tag])]:
+            rec := (
+                op == OP_VALUES
+                || op == OP_BLOCKS
+                || op == OP_RECORD
+                || (op == OP_PLACE && w & BARE_LOCAL == 0)
+            )
+            if rec && w != NONE:
+                words.push(word(extra.len()))
+                for x in b.record(w):
+                    extra.push(x)
+            else:
+                words.push(w)
+        rows.push((b.tags[i], words[0], words[1], b.ty[i], b.anchors[i]))
+    (rows, extra)
+
+# `fn put(r: &mut i32, v: i32)`, storing `v` through `r` on `rows` rows,
+# then reading `r` whole: 1 passes it to `f9`, 2 reads it for nothing.
+fn writer(whole: usize, flags: u16, rows: usize) -> Body:
+    let mut t = builder(3, KIND_FN)
+    block := t.open_block()
+    r := t.local(REFERENCE, 0, L_PARAM | flags, N)
+    v := t.local(INT, 1, L_PARAM, N)
+    through := t.place(&Place { root: .Local(r), proj: [.Deref] })
+    for _ in 0..rows:
+        value := t.get(v, READ_COPY, INT, N)
+        _ := t.emit(STORE, through, value, VOID, N)
+    if whole != 0:
+        it := t.get(r, READ_COPY, REFERENCE, N)
+        if whole == 1:
+            _ := call_of(&mut t, 9, &[it], VOID)
+    closed(&mut t, block, NONE, VOID)
+
+# What a caller passes `put` for its reference: its own parameter; a `Ref`
+# of a local `i32` with these steps, under a loan when `site`; or a `Ref`
+# through its own parameter, then these steps.
+enum Arg:
+    Param(flags: u16)
+    Of(flags: u16, proj: List[Proj], site: bool)
+    Through(ty: u32, flags: u16, rest: List[Proj])
+
+# A caller of `put` passing `arg` and `1`, and the call.
+fn writer_caller(arg: Arg) -> (Body, usize):
+    let mut t = builder(4, KIND_FN)
+    block := t.open_block()
+    argument := match arg:
+        .Param(flags) =>
+            p := t.local(REFERENCE, 2, L_PARAM | flags, N)
+            t.get(p, READ_COPY, REFERENCE, N)
+        .Of(flags, proj, site) =>
+            x := t.local(INT, 2, flags, N)
+            zero := t.const_value(INT, 0)
+            t.set(x, zero, N)
+            place := t.place(&Place { root: .Local(x), proj })
+            made := t.emit(REF, place, 5, REFERENCE, N)
+            if site:
+                _ := t.emit(LOAN_BEGIN, made, 0, VOID, N)
+            made
+        .Through(ty, flags, rest) =>
+            p := t.local(ty, 2, L_PARAM | flags, N)
+            _ := t.get(p, READ_COPY, ty, N)
+            let mut proj: List[Proj] = [.Deref]
+            for s in rest:
+                proj.push(s)
+            place := t.place(&Place { root: .Local(p), proj })
+            t.emit(REF, place, 5, REFERENCE, N)
+    one := t.const_value(INT, 1)
+    call := call_of(&mut t, 3, &[argument, one], VOID)
+    (closed(&mut t, block, NONE, VOID), usize(call))
+
+# The parameters `place_params` names in place for `put` with `arg`.
+fn named(copy: &Body, arg: Arg) -> u64:
+    let (b, call) = writer_caller(arg)
+    place_params(&b, call, copy, fn(t: u32) -> bool: t == REFERENCE, &loan_sites(&b))
+
+# The body `t` holds of a default that reads the last of its `n`
+# parameters.
+fn last_of(n: usize) -> Body:
+    let mut t = builder(3, KIND_DEFAULT)
+    block := t.open_block()
+    let last: u32 = 0
+    for k in 0..n:
+        last = t.local(TEXT, word(k), L_PARAM, N)
+    tail := t.get(last, READ_COPY, TEXT, N)
+    closed(&mut t, block, tail, TEXT)
+
+fn calls_three(b: &Body, i: usize) -> bool:
+    match known_call(b, i):
+        .Some(.Item(def, _)) => def == 3
+        _ => false
+
+tests:
+    it("binds the argument and breaks to the copy's block"):
+        let mut b = caller()
+        c := returning()
+        assert(copyable(&c) && leaf(&c) && !leaf(&b))
+        assert_equal(lowered_size(&c, c.len(), &EachRow), .Some(c.len()))
+        assert_equal(lowered_size(&c, c.len() - 1, &EachRow), .None)
+        copy_one(&mut b, Site { call: 1, copy: c })
+        assert_valid(&b)
+        let i: u32 = INLINED
+        assert_equal(
+            b.anchors.clone(),
+            [0, 1, i, i | 1, i | 2, i | 3, i | 4, i | 5, i | 6, i | 7, 1, i | 8, 1, 2, 3],
+        )
+        assert_equal(b.strings.clone(), ["caller", "s"])
+        last := b.consts.len() - 1
+        assert_equal(b.consts[last], (TEXT, 1u64))
+        assert_equal((b.tags[12], b.label_inst[1], b.b[11]), (SCOPE, 11, NONE))
+        assert_equal((b.tags[10], b.a[10], b.b[10]), (BREAK, 1, CONST_BIT | word(last)))
+
+    it("calls a copy inside a copy from its outer copy"):
+        let mut t = builder(5, KIND_FN)
+        block := t.open_block()
+        x := t.local(TEXT, 0, L_PARAM, N)
+        v := t.get(x, READ_COPY, TEXT, N)
+        r := call_of(&mut t, 3, &[v], TEXT)
+        let mut middle = closed(&mut t, block, r, TEXT)
+        copy_one(&mut middle, Site { call: 1, copy: returning() })
+        assert(leaf(&middle))
+        let mut b = caller()
+        copy_one(&mut b, Site { call: 1, copy: middle })
+        assert_equal(b.inlined.frames.len(), 2)
+        outer := b.inlined.frames[0]
+        inner := b.inlined.frames[1]
+        assert_equal((outer._2, outer._3, inner._2), (5, 1, 3))
+        assert(inner._3 & INLINED != 0 && inner._3 & ~INLINED < inner._0)
+        assert_valid(&b)
+
+    it("copies every site in one rebuild as one rebuild a site does"):
+        let mut one = two_calls()
+        let mut sites: List[Site] = []
+        let mut each = two_calls()
+        for k in 0..one.len():
+            c := one.len() - 1 - k
+            if calls_three(&one, c):
+                sites.push(Site { call: c, copy: returning() })
+                copy_one(&mut each, Site { call: c, copy: returning() })
+        match inline_sites(&mut one, .None, sites):
+            .Ok(done) =>
+                assert_equal(done.sites, [true, true])
+                # The copies hold no call.
+                assert(done.fresh.is_empty())
+            .Err(e) => panic(e)
+        assert_equal(live(&one), live(&each))
+        assert_valid(&one)
+
+    it("binds only the parameters a default reads"):
+        for n in [4usize, 65, 1000]:
+            copy := last_of(n)
+            assert(copyable(&copy))
+            let mut t = builder(4, KIND_FN)
+            block := t.open_block()
+            text := t.const_str("earlier")
+            effect := call_of(&mut t, 7, &[], TEXT)
+            target := t.record(&[3, 0])
+            let mut args = List::filled(n, text)
+            args[n - 1] = effect
+            earlier := t.call_args_record(&args, &.None)
+            call := t.emit(DEFAULT_CALL, target, earlier, TEXT, N)
+            let mut b = closed(&mut t, block, call, TEXT)
+            assert(calls_three(&b, usize(call)))
+            copy_one(&mut b, Site { call: usize(call), copy })
+            assert_equal(
+                (tag_count(&b, DEFAULT_CALL), tag_count(&b, STORE), tag_count(&b, CALL)),
+                (0, 1, 1),
+            )
+            assert_valid(&b)
+
+    it("names an argument's place only while it holds still"):
+        put := writer(0, 0, 1)
+        counted := 1_000_003
+        assert_equal(named(&put, .Param(0)), 1)
+        assert_equal(named(&put, .Of(0, [], false)), 1)
+        assert_equal(named(&put, .Through(REFERENCE, 0, [])), 1)
+        # Reassigned, shared with a closure, a run-time loan site, or past
+        # a dereference that may cross a pointer: each keeps the binding.
+        assert_equal(named(&put, .Param(L_ASSIGNED)), 0)
+        assert_equal(named(&put, .Of(L_CAPTURED, [], false)), 0)
+        assert_equal(named(&put, .Of(0, [], true)), 0)
+        assert_equal(named(&put, .Of(0, [.Deref], false)), 0)
+        assert_equal(named(&put, .Through(REFERENCE, L_ASSIGNED, [])), 0)
+        assert_equal(named(&put, .Through(REFERENCE, L_CAPTURED, [])), 0)
+        assert_equal(named(&put, .Through(REFERENCE, 0, [.Deref])), 0)
+        assert_equal(named(&put, .Through(counted, 0, [])), 0)
+        # The copy passes it on, reassigns or captures it.
+        assert_equal(named(&writer(1, 0, 1), .Param(0)), 0)
+        assert_equal(named(&writer(0, L_ASSIGNED, 1), .Param(0)), 0)
+        assert_equal(named(&writer(0, L_CAPTURED, 1), .Param(0)), 0)
+        # A whole read nothing uses passes it nowhere.
+        assert_equal(named(&writer(2, 0, 1), .Param(0)), 1)
+
+    it("leaves no binding of a reference named in place"):
+        for (arg, deref, writes) in [
+            (Arg.Param(0), true, 1usize),
+            (Arg.Of(0, [], false), false, 2),
+            (Arg.Through(REFERENCE, 0, []), true, 1),
+        ]:
+            let (mut b, call) = writer_caller(arg)
+            copy_one(&mut b, Site { call, copy: writer(0, 0, 1), by_ref: 1, places: 1 })
+            let mut to: List[usize] = [0, 0, 0]
+            for i in 0..b.len():
+                if b.tags[i] != STORE:
+                    continue
+                match b.decode_place(b.a[i]):
+                    .Some(p) =>
+                        match p.root:
+                            .Local(l) =>
+                                if l != 0 || p.proj.is_empty() != deref:
+                                    to[usize(l)] += 1
+                            _ => pass
+                    .None => panic("a store with no place")
+            assert_equal(to, [writes, 0, 1])
+            assert_valid(&b)

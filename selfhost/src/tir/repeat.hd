@@ -1,0 +1,120 @@
+## Copies chosen regions of a checked body back into that body: a port of
+## `hd_tir::ir::repeat`. As LLVM's `cloneBasicBlock` and
+## `RemapInstruction`, every copied instruction has a destination before
+## an operand is mapped. A region is a list of instructions in evaluation
+## order. Local storage is shared by the copies; a label defined inside
+## the region is private to each copy, and an exit to an outer label keeps
+## its destination.
+use pkg.tir.body.{Body, CHECKED, is_const, word}
+use pkg.tir.copy.{Remap, SideRows, copy_rows, grow, side_groups}
+use pkg.tir.topo.Topology
+use pkg.types.intern.NONE
+
+## The side rows by instruction, shared by every copy of one body. Built
+## once from the side tables; a copy costs its own instructions, record
+## words and side rows.
+pub struct Regions:
+    # Each instruction's group, 0 for one with no side row.
+    group: List[u32]
+    side: List[SideRows]
+    checked: bool
+
+pub fn regions(b: &Body) -> Regions:
+    let mut group: List[u32] = List::filled(b.len(), 0)
+    let next: u32 = 1
+    let mut named: List[u32] = [for r in &b.fallback => r._0]
+    for r in &b.held_args:
+        named.push(r._0)
+    for r in &b.loan_slots:
+        named.push(r.call)
+    for r in &b.inlined.borrowed:
+        # A declaration role with no source instruction stays on the
+        # original function.
+        named.push(r._1)
+    for w in &named:
+        if !is_const(*w) && group[usize(*w)] == 0:
+            group[usize(*w)] = next
+            next += 1
+    side := side_groups(b, usize(next), &group)
+    checked := (
+        b.phase == CHECKED
+        && b.exit_drops.is_empty()
+        && b.storage.is_empty()
+        && b.cancel.is_empty()
+        && b.forwarded_reads.is_empty()
+        && b.tail_calls.is_empty()
+        && b.exit_tree.is_empty()
+        && b.exits.is_empty()
+        && b.exit_empty.is_empty()
+    )
+    Regions { group, side, checked }
+
+impl Regions:
+    ## The side entries and loan path words attached to instruction `row`.
+    pub fn side_cost(&self, row: u32) -> usize:
+        let g = usize(self.group[usize(row)])
+        if g == 0:
+            return 0
+        side := &self.side[g]
+        let n = side.borrowed.len() + side.fallback.len() + side.held.len()
+        for s in &side.loan_slots:
+            n += 1 + s.path.len()
+        n
+
+    ## Appends one copy of `rows` to `out`, which began as a copy of
+    ## `source` and still agrees with it on the old numbers, constants,
+    ## locals and labels; only the live records may differ. The caller
+    ## reorders all the copies in one batch. An error is a source past the
+    ## ownership passes, an instruction named twice or out of range, or a
+    ## word with no copy; `out` is then unusable.
+    pub fn append(
+        &self,
+        source: &Body,
+        topo: &Topology,
+        rows: &List[u32],
+        out: &mut Body,
+    ) -> Result[void, string]:
+        if !self.checked || source.phase != CHECKED:
+            return .Err("regions require pre-ownership checked TIR")
+        if out.len() < source.len():
+            return .Err("region output must retain the source instruction prefix")
+        start := out.len()
+        let mut map = RegionMap {}
+        let mut copies: List[(u32, u32)] = List::with_capacity(rows.len())
+        for k in 0..rows.len():
+            row := rows[k]
+            if usize(row) >= source.len():
+                return .Err("region row ${row} outside source topology")
+            if map.rows.contains_key(&row):
+                return .Err("duplicate region row ${row}")
+            map.rows[row] = word(start + k)
+            copies.push((row, word(start + k)))
+        for (row, target) in &copies:
+            label := topo.label_of[usize(row)]
+            if label != NONE:
+                map.labels[label] = word(out.label_inst.len())
+                out.label_inst.push(target)
+        grow(out, start + rows.len())
+        copy_rows(source, &copies, out, &mut map)?
+        for row in rows:
+            g := usize(self.group[usize(*row)])
+            if g != 0:
+                self.side[g].copy(out, &mut map)?
+        .Ok(())
+
+struct RegionMap:
+    rows: Map[u32, u32] = {}
+    labels: Map[u32, u32] = {}
+
+impl Remap for RegionMap:
+    fn inst(&self, w: u32) -> u32?:
+        .Some(self.rows.get(&w).copied().unwrap_or(w))
+
+    fn konst(&mut self, _out: &mut Body, c: u32) -> u32?:
+        .Some(c)
+
+    fn local(&self, l: u32) -> u32?:
+        .Some(l)
+
+    fn label(&mut self, _out: &mut Body, l: u32) -> u32?:
+        .Some(self.labels.get(&l).copied().unwrap_or(l))

@@ -1,0 +1,332 @@
+## Constant numeric conversions, comparisons and arithmetic: a port of
+## `hd_mono::scalar` (`crates/hd_mono/src/scalar.rs`). LLVM's
+## `ConstantFoldCastOperand` likewise folds once the source and result
+## types are known. hd has fixed integer widths and two IEEE widths, so
+## every operation here costs O(1).
+##
+## A constant is its 64 bits: an integer sign- or zero-extended from its
+## type's width, a float its `f64` bits even when its type is `f32`. The
+## Rust code widens to `i128` to see an overflow; here an operand of less
+## than 64 bits is exact in 64, and a 64-bit one uses std's checked
+## operations.
+use std.num.Integer
+use pkg.tir.tag.{
+    P_ADD,
+    P_BIT_AND,
+    P_BIT_OR,
+    P_BIT_XOR,
+    P_DIV,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_MUL,
+    P_NE,
+    P_NEG,
+    P_NOT,
+    P_REM,
+    P_SHL,
+    P_SHR,
+    P_SUB,
+}
+use pkg.types.pool.{
+    BOOL,
+    CHAR,
+    F32,
+    F64,
+    I16,
+    I32,
+    I64,
+    I8,
+    PRIMS,
+    U16,
+    U32,
+    U64,
+    U8,
+    USIZE,
+    is_float,
+    is_integer,
+    is_unsigned,
+}
+
+pub let ALL_ONES: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+## The greatest 32-bit word.
+let PAST: u64 = 0xFFFF_FFFF
+
+## The primitive type `ty` is; a primitive's type id is its number.
+pub fn primitive(ty: u32) -> u8?:
+    if ty < u32(PRIMS): .Some(u8(ty)) else: .None
+
+## An integer type's width in bits, 0 for another primitive; `usize` has
+## the target's address width (`types.usize.behavior`).
+pub fn integer_width(p: u8, wasm64: bool) -> u32:
+    if p == USIZE:
+        return if wasm64: 64 else: 32
+    if p == I8 || p == U8:
+        return 8
+    if p == I16 || p == U16:
+        return 16
+    if p == I32 || p == U32:
+        return 32
+    if p == I64 || p == U64: 64 else: 0
+
+## The integer `bits` of a `width`-bit type, extended to 64.
+pub fn extend(bits: u64, width: u32, signed: bool) -> u64:
+    shift := 64 - width
+    up := bits << shift
+    if signed: u64(i64(up) >> shift) else: up >> shift
+
+fn integer(p: u8, bits: u64, wasm64: bool) -> u64:
+    extend(bits, integer_width(p, wasm64), !is_unsigned(p))
+
+## A float operand's value, rounded to its type's width as emission
+## rounds it.
+fn float(p: u8, bits: u64) -> f64:
+    value := f64::from_bits(bits)
+    if p == F32: f64(f32(value)) else: value
+
+## `bits` of type `from` as type `to`; `.None` unless both are numeric.
+## A float to an integer saturates, and NaN gives 0.
+pub fn convert(from: u8, to: u8, bits: u64, wasm64: bool) -> u64?:
+    if is_float(from):
+        value := float(from, bits)
+        return match to:
+            _ if to == I8 => .Some(u64(i64(i8(value))))
+            _ if to == I16 => .Some(u64(i64(i16(value))))
+            _ if to == I32 => .Some(u64(i64(i32(value))))
+            _ if to == I64 => .Some(u64(i64(value)))
+            _ if to == U8 => .Some(u64(u8(value)))
+            _ if to == U16 => .Some(u64(u16(value)))
+            _ if to == U32 => .Some(u64(u32(value)))
+            _ if to == U64 => .Some(u64(value))
+            _ if to == USIZE =>
+                .Some(if wasm64: u64(value) else: u64(u32(value)))
+            _ if to == F32 => .Some(f64(f32(value)).to_bits())
+            _ if to == F64 => .Some(value.to_bits())
+            _ => .None
+    if !is_integer(from):
+        return .None
+    word := integer(from, bits, wasm64)
+    if is_integer(to):
+        return .Some(integer(to, word, wasm64))
+    # Straight to `f32`, with no rounding to `f64` between.
+    if to == F32:
+        return .Some(f64(if is_unsigned(from): f32(word) else: f32(i64(word))).to_bits())
+    if to == F64:
+        return .Some((if is_unsigned(from): f64(word) else: f64(i64(word))).to_bits())
+    .None
+
+fn compare[T < PartialOrd & Copy](op: u32, left: T, right: T) -> u64?:
+    held := match op:
+        _ if op == P_EQ => left == right
+        _ if op == P_NE => left != right
+        _ if op == P_LT => left < right
+        _ if op == P_LE => left <= right
+        _ if op == P_GT => left > right
+        _ if op == P_GE => left >= right
+        _ => return .None
+    .Some(if held: 1 else: 0)
+
+## Comparison `op` of two values of primitive `p`, as 0 or 1.
+pub fn comparison(op: u32, p: u8, left: u64, right: u64, wasm64: bool) -> u64?:
+    if is_float(p):
+        return compare(op, float(p, left), float(p, right))
+    if is_integer(p):
+        x := integer(p, left, wasm64)
+        y := integer(p, right, wasm64)
+        return if is_unsigned(p): compare(op, x, y) else: compare(op, i64(x), i64(y))
+    if p == BOOL || p == CHAR: compare(op, left, right) else: .None
+
+# `op` on two signed values, or `.None` past 64 bits or by zero.
+fn signed_exact(op: u32, x: i64, y: i64) -> i64?:
+    match op:
+        _ if op == P_ADD => x.checked_add(y)
+        _ if op == P_SUB => x.checked_sub(y)
+        _ if op == P_MUL => x.checked_mul(y)
+        _ if op == P_DIV => x.checked_div(y)
+        _ if op == P_REM =>
+            if y == 0:
+                .None
+            else if y == -1:
+                # `MIN % -1` is 0, though the machine's division overflows.
+                .Some(0)
+            else:
+                .Some(x % y)
+        _ if op == P_NEG => (+0i64).checked_sub(y)
+        _ => .None
+
+fn unsigned_exact(op: u32, x: u64, y: u64) -> u64?:
+    match op:
+        _ if op == P_ADD => x.checked_add(y)
+        _ if op == P_SUB => x.checked_sub(y)
+        _ if op == P_MUL => x.checked_mul(y)
+        _ if op == P_DIV => x.checked_div(y)
+        _ if op == P_REM =>
+            if y == 0: .None else: .Some(x % y)
+        _ if op == P_NEG => (0u64).checked_sub(y)
+        _ => .None
+
+## Integer `op` on `left` and `right` of `p` (`right` alone for `P_NEG`
+## and `P_NOT`), or `.None` where a debug build panics at run time
+## (overflow, a zero divisor, a shift count past the width), so a folded
+## result is the same in every build.
+pub fn arithmetic(op: u32, p: u8, left: u64, right: u64, wasm64: bool) -> u64?:
+    width := integer_width(p, wasm64)
+    if width == 0:
+        return .None
+    signed := !is_unsigned(p)
+    match op:
+        _ if op == P_BIT_AND => return .Some(extend(left & right, width, signed))
+        _ if op == P_BIT_OR => return .Some(extend(left | right, width, signed))
+        _ if op == P_BIT_XOR => return .Some(extend(left ^ right, width, signed))
+        _ if op == P_NOT => return .Some(extend(~right, width, signed))
+        _ => pass
+    x := extend(left, width, signed)
+    y := extend(right, width, signed)
+    if op == P_SHL || op == P_SHR:
+        # A shift count has a type of its own: its bits as given, not read
+        # at `p`'s width, which would wrap a count past it into range.
+        if right >= u64(width):
+            return .None
+        if op == P_SHL:
+            return .Some(extend(left << right, width, signed))
+        return .Some(if signed: u64(i64(x) >> right) else: x >> right)
+    word := if signed: u64(signed_exact(op, i64(x), i64(y))?) else: unsigned_exact(op, x, y)?
+    # A narrower result that does not read back overflowed its width.
+    if extend(word, width, signed) == word: .Some(word) else: .None
+
+## The least or greatest value of integer type `ty`.
+pub fn integer_bound(ty: u32, minimum: bool, wasm64: bool) -> u64?:
+    p := primitive(ty)?
+    width := integer_width(p, wasm64)
+    if width == 0:
+        return .None
+    integer_bound_bits(width, !is_unsigned(p), minimum)
+
+## The least or greatest value of a `width`-bit integer; `.None` for a
+## width no integer has.
+pub fn integer_bound_bits(width: u32, signed: bool, minimum: bool) -> u64?:
+    if width == 0 || width > 64:
+        return .None
+    mask := ALL_ONES >> (64 - width)
+    if minimum:
+        return .Some(if signed: ALL_ONES << (width - 1) else: 0)
+    .Some(if signed: mask >> 1 else: mask)
+
+tests:
+    use pkg.tir.tag.{P_AND, P_CONV, PRIM_OPS}
+    use pkg.types.pool.STRING
+
+    it("arithmetic is exact, or none where a debug build panics"):
+        assert_equal(arithmetic(P_ADD, U8, 250, 5, false), .Some(255))
+        assert_equal(arithmetic(P_ADD, U8, 250, 6, false), .None)
+        assert_equal(arithmetic(P_SUB, I32, 0, 1, false), .Some(ALL_ONES))
+        assert_equal(arithmetic(P_DIV, I8, 0x80, ALL_ONES, false), .None)
+        assert_equal(arithmetic(P_DIV, U16, 7, 0, false), .None)
+        assert_equal(arithmetic(P_NOT, U8, 0, 0, false), .Some(255))
+        assert_equal(arithmetic(P_SHL, U8, 0x81, 1, false), .Some(2))
+        assert_equal(arithmetic(P_SHL, U8, 1, 8, false), .None)
+        assert_equal(arithmetic(P_SHR, I32, 1, 0x1_0000_0000, false), .None)
+        assert_equal(arithmetic(P_SHL, I32, 1, ALL_ONES, false), .None)
+        assert_equal(arithmetic(P_SHR, I8, 0x80, 7, false), .Some(ALL_ONES))
+        assert_equal(arithmetic(P_ADD, USIZE, PAST, 1, false), .None)
+
+    it("64-bit arithmetic stops at its own bounds"):
+        let least: u64 = u64(0x8000_0000_0000_0000)
+        assert_equal(arithmetic(P_DIV, I64, least, ALL_ONES, false), .None)
+        assert_equal(arithmetic(P_REM, I64, least, ALL_ONES, false), .Some(0))
+        assert_equal(arithmetic(P_NEG, I64, 0, least, false), .None)
+        assert_equal(arithmetic(P_NEG, U64, 0, 0, false), .Some(0))
+        assert_equal(arithmetic(P_NEG, U8, 0, 1, false), .None)
+        assert_equal(arithmetic(P_MUL, U64, PAST, PAST, false), .Some(0xFFFF_FFFE_0000_0001))
+        assert_equal(arithmetic(P_MUL, U32, PAST, PAST, false), .None)
+        assert_equal(arithmetic(P_MUL, U64, PAST + 1, PAST + 1, false), .None)
+
+    it("a usize folds at the target's width"):
+        assert_equal(arithmetic(P_ADD, USIZE, PAST, 1, true), .Some(PAST + 1))
+        assert_equal(arithmetic(P_ADD, USIZE, ALL_ONES, 1, true), .None)
+        assert_equal(arithmetic(P_SHL, USIZE, 1, 32, false), .None)
+        assert_equal(arithmetic(P_SHL, USIZE, 1, 32, true), .Some(PAST + 1))
+        assert_equal(comparison(P_LT, USIZE, 1, PAST + 1, false), .Some(0))
+        assert_equal(comparison(P_LT, USIZE, 1, PAST + 1, true), .Some(1))
+        assert_equal(convert(U64, USIZE, PAST + 1, false), .Some(0))
+        assert_equal(convert(U64, USIZE, PAST + 1, true), .Some(PAST + 1))
+        assert_equal(integer_bound(u32(USIZE), false, false), .Some(PAST))
+        assert_equal(integer_bound(u32(USIZE), false, true), .Some(ALL_ONES))
+
+    it("conversions accept exactly the numeric pairs"):
+        for from in 0..PRIMS:
+            for to in 0..PRIMS:
+                numeric := (is_integer(from) || is_float(from)) && (is_integer(to) || is_float(to))
+                assert_equal(convert(from, to, 0, false), if numeric: .Some(0) else: .None)
+                if !numeric:
+                    assert_equal(convert(from, to, ALL_ONES, false), .None)
+        for p in [F32, F64, BOOL, CHAR, STRING]:
+            assert_equal(integer_bound(u32(p), false, false), .None)
+            assert_equal(integer_bound(u32(p), true, false), .None)
+
+    it("only comparisons compare, and never strings"):
+        for op in 0..u32(PRIM_OPS.len()):
+            if op >= P_EQ && op <= P_GE:
+                assert_equal(comparison(op, STRING, 0, 1, false), .None)
+                continue
+            for p in 0..PRIMS:
+                assert_equal(comparison(op, p, 0, 1, false), .None)
+        assert_equal(comparison(P_AND, BOOL, 1, 1, false), .None)
+        assert_equal(comparison(P_CONV, BOOL, 1, 1, false), .None)
+        for p in [BOOL, CHAR]:
+            assert_equal(comparison(P_EQ, p, 1, 1, false), .Some(1))
+            assert_equal(comparison(P_NE, p, 1, 1, false), .Some(0))
+            assert_equal(comparison(P_LT, p, 0, 1, false), .Some(1))
+
+    it("every width canonicalizes and wraps"):
+        assert_equal(integer_bound(u32(I8), true, false), .Some(u64(-128i64)))
+        assert_equal(integer_bound(u32(I16), false, false), .Some(32767))
+        assert_equal(integer_bound(u32(I64), true, false), .Some(0x8000_0000_0000_0000))
+        assert_equal(integer_bound_bits(0, false, true), .None)
+        assert_equal(integer_bound_bits(65, true, false), .None)
+        for p in [I8, I16, I32, I64]:
+            assert_equal(convert(U64, p, ALL_ONES, false), .Some(ALL_ONES))
+            assert_equal(comparison(P_LT, p, ALL_ONES, 0, false), .Some(1))
+        for (p, most) in [(U8, 255u64), (U16, 65535), (U32, PAST), (USIZE, PAST), (U64, ALL_ONES)]:
+            assert_equal(convert(I64, p, ALL_ONES, false), .Some(most))
+            assert_equal(comparison(P_GT, p, ALL_ONES, 0, false), .Some(1))
+            assert_equal(integer_bound(u32(p), true, false), .Some(0))
+            assert_equal(integer_bound(u32(p), false, false), .Some(most))
+        assert_equal(convert(I8, I64, 255, false), .Some(ALL_ONES))
+        assert_equal(convert(U8, I64, 255, false), .Some(255))
+        assert_equal(convert(U64, I8, 128, false), .Some(u64(-128i64)))
+
+    it("float casts saturate and keep signed zero and one rounding"):
+        inf := 1.0 / 0.0
+        nan := inf - inf
+        assert_equal(convert(F64, I8, inf.to_bits(), false), .Some(127))
+        assert_equal(convert(F64, I8, (-inf).to_bits(), false), .Some(u64(-128i64)))
+        assert_equal(convert(F64, U64, inf.to_bits(), false), .Some(ALL_ONES))
+        assert_equal(convert(F64, I64, nan.to_bits(), false), .Some(0))
+        assert_equal(convert(F64, U32, (-1.5).to_bits(), false), .Some(0))
+        assert_equal(convert(F64, F32, (-0.0).to_bits(), false), .Some((-0.0).to_bits()))
+        # Just above a binary32 halfway point, lost by an `f64` between.
+        value := (1u64 << 63) + (1u64 << 39) + 1
+        rounded := f64(f32::from_bits(0x5F00_0001)).to_bits()
+        assert_equal(convert(U64, F32, value, false), .Some(rounded))
+        assert_equal(comparison(P_EQ, F64, nan.to_bits(), 0, false), .Some(0))
+        assert_equal(comparison(P_NE, F64, nan.to_bits(), 0, false), .Some(1))
+
+    it("an f32 operand rounds before it is used"):
+        near := (1.00000001).to_bits()
+        one := (1.0).to_bits()
+        assert_equal(comparison(P_EQ, F32, near, one, false), .Some(1))
+        assert_equal(comparison(P_LT, F32, one, near, false), .Some(0))
+        assert_equal(comparison(P_EQ, F64, near, one, false), .Some(0))
+        assert_equal(
+            convert(F32, F64, (16777217.0).to_bits(), false),
+            .Some((16777216.0).to_bits()),
+        )
+        for to in 0..PRIMS:
+            if is_integer(to):
+                assert_equal(convert(F32, to, (1.99999999).to_bits(), false), .Some(2))
+        assert_equal(convert(F32, I64, (-0.99999999).to_bits(), false), .Some(ALL_ONES))
+        assert_equal(convert(F64, I64, (1.99999999).to_bits(), false), .Some(1))

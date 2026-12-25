@@ -319,3 +319,26 @@ pub let ANY_ARITY: u8 = 255
 pub let VEC_ARITY: List[u8] = [
     1, 2, 3, 2, 2, 3, 255, 2, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2, 2, 255,
 ]
+
+# The lane-wise primitive operations' `@intrinsic` keys, past `simd_`.
+let LANE_KEYS: List[string] = [
+    "eq",
+    "ne",
+    "lt",
+    "le",
+    "gt",
+    "ge",
+    "min",
+    "max",
+    "saturating_add",
+    "saturating_sub",
+    "cast",
+    "select",
+]
+
+## Whether `@intrinsic(key)` is a `std.simd` operation: a `Vector` or a
+## lane-wise `Prim`, never a call, whose hd body is its reference body.
+pub fn is_simd_key(key: string) -> bool:
+    match key.strip_prefix("simd_"):
+        .Some(rest) => LANE_KEYS.contains(&rest) || VEC_KEYS.contains(&key)
+        .None => false

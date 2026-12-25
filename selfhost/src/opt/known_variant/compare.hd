@@ -1,0 +1,343 @@
+## Dominated integer comparisons (`hd_opt::known_variant::compare`): a
+## comparison whose operands a dominating comparison already ordered folds
+## to its constant, and a bounds check it decides is cleared.
+## `if start < size: bytes_at(text, start)` reads the byte with no second
+## test, once `size := bytes_len(text)`.
+##
+## This is LLVM's `ConstraintElimination` restricted to one pair of
+## operands at a time, and the fact is Go `prove.go`'s `relation`: the set
+## of orderings two values may have in one domain. An ordering is a variant
+## of the three-variant `Ordering`, so a fact is a `Set` on the pair's node
+## and the variant walk carries it. `a < b` and `b < c` do not give
+## `a < c`. Floats have no total order and are left alone.
+##
+## Cost: one census pass, a key per operand, then at most one lookup per
+## comparison and per check need in the walk.
+use pkg.opt.known_variant.sets.{Set, only}
+use pkg.opt.known_variant.state.{
+    Check,
+    Compares,
+    Pair,
+    SIGNED_PAIR,
+    Since,
+    State,
+    Truth,
+    UNSIGNED_PAIR,
+}
+use pkg.opt.known_variant.stores.{IN_RANGE, LOC, MEM, Tree}
+use pkg.tir.body.{Body, CONST_BIT, is_const, word}
+use pkg.tir.facts.local_read
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{
+    AND,
+    CALL,
+    COERCE,
+    C_IDENTITY,
+    INTRINSIC,
+    I_STR_INDEX,
+    OR,
+    PRIM,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_NE,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, PRIMS, is_integer, is_unsigned}
+
+# The orderings, as variants of a set on a pair's node: the first key is
+# less than, equal to, or greater than the second.
+let LT: u64 = 1
+let EQ: u64 = 2
+let GT: u64 = 4
+let ALL: u64 = 7
+
+# The orderings of `(b, a)` given those of `(a, b)`.
+fn mirror(m: u64) -> u64:
+    (m & EQ) | ((m & LT) << 2) | ((m & GT) >> 2)
+
+# The orderings under which comparison `op` holds; 0 for another operator.
+fn holds(op: u32) -> u64:
+    if op == P_LT:
+        return LT
+    if op == P_LE:
+        return LT | EQ
+    if op == P_GT:
+        return GT
+    if op == P_GE:
+        return EQ | GT
+    if op == P_EQ:
+        return EQ
+    if op == P_NE: LT | GT else: 0
+
+## Whether `b` has a comparison, the only source of a fact.
+pub fn candidates(b: &Body) -> bool:
+    for i in 0..b.len():
+        if b.tags[i] == PRIM && holds(b.a[i]) != 0:
+            return true
+    false
+
+## Whether a proof cleared call `i`'s check of its arguments.
+pub fn call_check_cleared(b: &Body, i: usize) -> bool:
+    match b.call_footer(i):
+        .Some(at) => b.extra[at] == 0 && b.extra[at + 1] == 0 && b.extra[at + 2] == 1
+        .None => false
+
+# Marks call `i`, which takes no providers, as one whose argument check a
+# proof cleared. The record may be shared, so `i` gets a copy.
+fn clear_call_check(b: &mut Body, i: usize) -> void:
+    let .Some(at) = b.call_footer(i) else:
+        return
+    if b.extra[at] != 0 || b.extra[at + 1] != 0 || b.extra[at + 2] != 0:
+        return
+    let mut record = b.record(b.b[i])
+    last := record.len() - 1
+    record[last] = 1
+    b.b[i] = push_record(b, &record)
+
+## Writes the folds and cleared checks into `b`. Whether it changed.
+pub fn apply(cmp: &Compares, b: &mut Body) -> bool:
+    for (i, value) in &cmp.folded:
+        k := usize(i)
+        b.consts.push((u32(BOOL), if value: 1 else: 0))
+        b.tags[k] = COERCE
+        b.a[k] = word(b.consts.len() - 1) | CONST_BIT
+        b.b[k] = push_record(b, &[C_IDENTITY, NONE])
+    for i in &cmp.cleared:
+        k := usize(*i)
+        if b.tags[k] == INTRINSIC:
+            b.a[k] |= IN_RANGE
+        else:
+            clear_call_check(b, k)
+    !cmp.folded.is_empty() || !cmp.cleared.is_empty()
+
+# The key of operand `w`: a constant's own node, read at no row, or its
+# value's. A local stored once with a copy of another local stands for its
+# own place: `i := j` then `j += 1` leaves `i` as it was, which the place
+# `j` is not. One stored with a length or a sum stands for that value, as
+# both sites of `size := bytes_len(text)` and `bytes_at(text, i)` need.
+fn operand_key(s: &mut State, b: &Body, t: &Tree, w: u32) -> (u32, u32)?:
+    if is_const(w):
+        let (ty, bits) = b.const_of(w)?
+        return .Some((s.keys.konst(ty, bits), NONE))
+    match local_read(b, usize(w)):
+        .Some(l) =>
+            let (store, value) = s.single[usize(l)]
+            if store != NONE && !is_const(value) && local_read(b, usize(value)).is_some():
+                return .Some((s.keys.local(l), w))
+        .None => pass
+    s.value_key(b, t, w)
+
+# The pair of keys `a` and `c` in one domain, and `mask` for `(a, c)` as
+# the pair's node orders them. Two constants are the folder's.
+fn pair(s: &mut State, t: &Tree, a: (u32, u32), c: (u32, u32), mask: u64, signed: bool) -> Pair?:
+    let (ka, ra) = a
+    let (kc, rc) = c
+    if ra == NONE && rc == NONE:
+        return .None
+    # Each generation rests on the earliest read of an operand that depends
+    # on it: a constant, a value or a fixed local depends on none, a length
+    # behind a reference on memory alone.
+    let mut from = Since { loc: NONE, mem: NONE }
+    entry := &t.nest.entry
+    let first = (ka, ra)
+    let second = (kc, rc)
+    if ka > kc:
+        first = (kc, rc)
+        second = (ka, ra)
+    for (k, r) in [first, second]:
+        if r == NONE:
+            continue
+        d := s.keys.depends[usize(k)]
+        if d & LOC != 0 && (from.loc == NONE || entry[usize(r)] < entry[usize(from.loc)]):
+            from.loc = r
+        if d & MEM != 0 && (from.mem == NONE || entry[usize(r)] < entry[usize(from.mem)]):
+            from.mem = r
+    step := if signed: SIGNED_PAIR else: UNSIGNED_PAIR
+    node := s.keys.child(first._0, step, second._0)
+    .Some(Pair { node, since: from, mask: if ka <= kc: mask else: mirror(mask) })
+
+# The need `index < len(text)` of a check.
+fn need_at(s: &mut State, b: &Body, t: &Tree, text: u32, index: u32) -> Pair?:
+    ki := operand_key(s, b, t, index)?
+    len := s.len_key(b, t, text)?
+    pair(s, t, ki, len, LT, false)
+
+# Whether constants `a` and `c` are in order, `a <= c` unsigned.
+fn const_le(b: &Body, a: u32, c: u32) -> bool:
+    match (b.const_of(a), b.const_of(c)):
+        (.Some((_, x)), .Some((_, y))) => x <= y
+        _ => false
+
+# The needs of a slice check, `start <= end` and `end <= len(text)`.
+fn need_slice(s: &mut State, b: &Body, t: &Tree, text: u32, start: u32, end: u32) -> List[Pair]?:
+    # Both keys are made before either decides.
+    from := operand_key(s, b, t, start)
+    to := operand_key(s, b, t, end)
+    ks := from?
+    ke := to?
+    let mut needs: List[Pair] = []
+    # Two constants in order need nothing.
+    ordered := ks._1 == NONE && ke._1 == NONE && const_le(b, start, end)
+    let whole = true
+    if !ordered:
+        match pair(s, t, ks, ke, LT | EQ, false):
+            .Some(p) => needs.push(p)
+            .None => whole = false
+    match s.len_key(b, t, text):
+        .Some(len) =>
+            match pair(s, t, ke, len, LT | EQ, false):
+                .Some(p) => needs.push(p)
+                .None => whole = false
+        .None => whole = false
+    if whole: .Some(needs) else: .None
+
+fn add_check(s: &mut State, i: usize, needs: List[Pair]) -> void:
+    from := word(s.cmp.needs.len())
+    s.cmp.needs.extend(needs)
+    s.cmp.checks.push((from, word(s.cmp.needs.len())))
+    s.cmp.row[i] = word(s.cmp.checks.len() - 1)
+
+## The keys of every comparison and check, and the chains of short-circuit
+## operators. One pass over the instructions.
+pub fn census(s: &mut State, b: &Body, t: &Tree) -> void:
+    s.cmp.row = List::filled(b.len(), NONE)
+    entry := &t.nest.entry
+    exit := &t.nest.exit
+    for i in 0..b.len():
+        s.work += 1
+        if entry[i] == NONE:
+            continue
+        tag := b.tags[i]
+        if tag == PRIM:
+            mask := holds(b.a[i])
+            if mask == 0 || b.record_len(b.b[i]) != 2:
+                continue
+            at := usize(b.b[i]) + 1
+            x := b.extra[at]
+            y := b.extra[at + 1]
+            let .Some(ty) = b.value_ty(x) else:
+                continue
+            if b.value_ty(y) != .Some(ty) || ty >= u32(PRIMS) || !is_integer(u8(ty)):
+                continue
+            kx := operand_key(s, b, t, x)
+            ky := operand_key(s, b, t, y)
+            match (kx, ky):
+                (.Some(kx), .Some(ky)) =>
+                    match pair(s, t, kx, ky, mask, !is_unsigned(u8(ty))):
+                        .Some(p) =>
+                            s.cmp.row[i] = word(s.cmp.pairs.len())
+                            s.cmp.pairs.push(p)
+                        .None => pass
+                _ => pass
+        else if tag == AND || tag == OR:
+            # The chain's previous operator: the left operand, of the same
+            # kind, just before this one in preorder.
+            l := b.a[i]
+            if !is_const(l):
+                k := usize(l)
+                if b.tags[k] == tag && entry[k] != NONE && exit[k] + 1 == entry[i]:
+                    s.cmp.chained[word(i)] = l
+        else if tag == INTRINSIC && b.a[i] == I_STR_INDEX:
+            if b.record_len(b.b[i]) == 2:
+                at := usize(b.b[i]) + 1
+                match need_at(s, b, t, b.extra[at], b.extra[at + 1]):
+                    .Some(p) => add_check(s, i, [p])
+                    .None => pass
+        else if tag == CALL:
+            let .Some(c) = b.callee(i) else:
+                continue
+            let .Some(access) = &s.access else:
+                return
+            let .Some(check) = access(&c) else:
+                continue
+            plain := match b.call_providers(i):
+                .None => true
+                _ => false
+            if call_check_cleared(b, i) || !plain:
+                continue
+            args := b.call_args(i)
+            if check == .At && args.len() == 2:
+                match need_at(s, b, t, args[0], args[1]):
+                    .Some(p) => add_check(s, i, [p])
+                    .None => pass
+            else if check == .Slice && args.len() == 3:
+                match need_slice(s, b, t, args[0], args[1], args[2]):
+                    .Some(needs) => add_check(s, i, needs)
+                    .None => pass
+    # Each chain's end, from its last operator back.
+    order := &t.nest.order
+    let k = order.len()
+    while k > 0:
+        k -= 1
+        x := order[k]
+        if b.tags[usize(x)] == AND || b.tags[usize(x)] == OR:
+            own := exit[usize(x)]
+            known := s.cmp.ends.get(&x).copied().unwrap_or(own)
+            end := if known > own: known else: own
+            s.cmp.ends[x] = end
+            match s.cmp.chained.get(&x).copied():
+                .Some(l) => s.cmp.ends[l] = end
+                .None => pass
+
+# The orderings the fact on `p` allows at preorder number `at`, where its
+# operands' reads are still current; 0 when it says nothing.
+fn orderings(s: &mut State, node: u32, from: Since, at: u32) -> u64:
+    if !s.current(node, from):
+        return 0
+    match s.lookup(node, at):
+        .Some(set) =>
+            if set.rest: ALL & ~set.mask else: set.mask & ALL
+        .None => 0
+
+## At instruction `x`, preorder number `p`: folds the comparison a fact
+## decides, and clears each check whose needs facts satisfy.
+pub fn decide(s: &mut State, b: &Body, x: u32, p: u32) -> void:
+    row := s.cmp.row[usize(x)]
+    if row == NONE:
+        return
+    if b.tags[usize(x)] == PRIM:
+        node := s.cmp.pairs[usize(row)].node
+        from := s.cmp.pairs[usize(row)].since
+        mask := s.cmp.pairs[usize(row)].mask
+        m := orderings(s, node, from, p)
+        if m != 0 && m & ~mask == 0:
+            s.cmp.folded.push((x, true))
+        else if m != 0 && m & mask == 0:
+            s.cmp.folded.push((x, false))
+        return
+    let (lo, hi) = s.cmp.checks[usize(row)]
+    let all = true
+    for k in usize(lo)..usize(hi):
+        s.work += 1
+        node := s.cmp.needs[k].node
+        from := s.cmp.needs[k].since
+        mask := s.cmp.needs[k].mask
+        m := orderings(s, node, from, p)
+        if m == 0 || m & ~mask != 0:
+            all = false
+    if all:
+        s.cmp.cleared.push(x)
+
+## The fact comparison `i` gives where it is `t`.
+pub fn truth(s: &State, i: usize, t: bool) -> Truth?:
+    row := s.cmp.row.get(i)?
+    if row == NONE:
+        return .None
+    p := &s.cmp.pairs[usize(row)]
+    .Some(Truth { node: p.node, since: p.since, set: only(if t: p.mask else: ALL & ~p.mask) })
+
+## The value whose facts the right-hand block of short-circuit operator `x`
+## runs under: its left operand, or, in a chain, only the previous
+## operator's right operand, the rest being in scope already.
+pub fn left_of(s: &State, b: &Body, x: u32) -> u32:
+    match s.cmp.chained.get(&x).copied():
+        .Some(l) => b.b[usize(l)]
+        .None => b.a[usize(x)]
+
+## The last preorder number the facts of operator `x`'s right-hand block
+## hold through.
+pub fn chain_end(s: &State, t: &Tree, x: u32) -> u32:
+    s.cmp.ends.get(&x).copied().unwrap_or(t.nest.exit[usize(x)])

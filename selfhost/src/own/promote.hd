@@ -1,0 +1,725 @@
+## Argument promotion (#1151): a port of `hd_tir::own::promote`. A `&T`
+## parameter whose body only reads through it takes its referent by value
+## in a promoted copy of the body, and a direct call whose argument is the
+## address of the caller's own local passes that local's value instead.
+## These are the TIR halves: which parameters the body only reads through,
+## the copy, which arguments a call may promote, and which an inlined copy
+## may bind by value.
+##
+## Each question about a body reads one census of its uses. The lending
+## proof follows bindings and coercions by an explicit stack, where Rust
+## recurses.
+use std.cmp.min
+use pkg.mono.scalar.primitive
+use pkg.own.writes.Writes
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_SHARED,
+    Callee,
+    PROJ_DEREF,
+    PROJ_KIND,
+    READ_COPY,
+    REF_FRAME,
+    REF_MUT,
+    REF_TAKES,
+    ROOT_VALUE,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{local_in_place, local_read, params}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.{Insert, edits, push_record}
+use pkg.tir.tag.{
+    CALL,
+    CALL_VALUE,
+    COERCE,
+    DEFAULT_CALL,
+    DROP,
+    LOAN_END,
+    MATCH,
+    READ,
+    REF,
+    RETURN,
+    STORE,
+}
+use pkg.tir.topo.{PlaceView, Topology, is_await, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, VOID}
+use std.ops.{Fn, FnMut}
+
+# A use's role as a word: an argument's index, or one of these.
+let CONSUMED: u32 = 0xFFFFFFFE
+let OTHER_ROLE: u32 = 0xFFFFFFFF
+
+fn role_word(u: &Use) -> u32:
+    match u.role:
+        .Arg(k) => k
+        .Consume => CONSUMED
+        _ => OTHER_ROLE
+
+fn bit(k: usize) -> u64:
+    1u64 << u64(k)
+
+## The bit `k` of the mask is set when `pred(k, args[k])` holds, over the
+## first 64 arguments, the width of a call's argument masks.
+pub fn arg_mask(args: &List[u32], mut pred: impl FnMut(usize, u32) -> bool) -> u64:
+    let mask: u64 = 0
+    for k in 0..min(args.len(), 64):
+        if pred(k, args[k]):
+            mask |= bit(k)
+    mask
+
+fn suspends(b: &Body) -> bool:
+    b.tags.any(fn(t: &u8) -> bool: is_await(*t))
+
+# Whether `tag`'s first word is a place.
+fn at_place(tag: u8) -> bool:
+    tag == READ || tag == STORE || tag == REF || tag == DROP || tag == LOAN_END
+
+# Whether steps `from..to` name fields and variant payloads alone.
+fn parts_only(b: &Body, from: usize, to: usize) -> bool:
+    for k in from..to:
+        if b.extra[k] & PROJ_KIND == PROJ_DEREF:
+            return false
+    true
+
+# Whether a place is a dereference, then fields and variant payloads.
+fn part_through(b: &Body, p: &PlaceView) -> bool:
+    p.first_is_deref(b) && parts_only(b, p.from + 1, p.to)
+
+## The parameters of `b` among `candidates` (bit k: parameter k, the
+## receiver first) that the body only reads through: every place rooted at
+## the parameter's local is a `Read` that dereferences it first and then
+## names fields or variant payloads, or a `Drop` of the whole local, and
+## no closure captures it. A selected intrinsic can also consume the
+## referent through a shared parameter at the call (`reads`). A whole
+## read, a `Ref` and a `Store` each keep the address. A body with a
+## suspension point keeps every parameter.
+pub fn read_only_params(b: &Body, candidates: u64, reads: impl Fn(&Callee) -> u64?) -> u64:
+    reading_params(b, candidates, false, fn(c: &Callee): reads(c))._0
+
+## [`read_only_params`] for a caller that keeps each reference rather than
+## binding its referent by value: a read through it may also go on through
+## elements and further dereferences, and it may take a shared reference to
+## a part of the referent that is only lent, as LLVM's inline cost keeps a
+## pointer argument SROA can split when its uses are loads and `nocapture`
+## calls.
+pub fn read_through_params(b: &Body, candidates: u64, reads: impl Fn(&Callee) -> u64?) -> u64:
+    reading_params(b, candidates, true, fn(c: &Callee): reads(c))._0
+
+## The mask, and the uses, places and rows visited after the census.
+pub fn reading_params(
+    b: &Body,
+    candidates: u64,
+    through: bool,
+    reads: impl Fn(&Callee) -> u64?,
+) -> (u64, usize):
+    if candidates == 0 || suspends(b):
+        return (0, 0)
+    own := params(b)
+    let mut ordinal: List[u32] = List::filled(b.local_ty.len(), NONE)
+    let mask: u64 = 0
+    for k in 0..min(own.len(), 64):
+        ordinal[usize(own[k])] = word(k)
+        mask |= bit(k)
+    for l in &b.cap_local:
+        k := ordinal[usize(*l)]
+        if k != NONE:
+            mask &= ~bit(usize(k))
+    mask &= candidates
+    # Built at the first whole read or lent part.
+    let mut uses: Lending? = .None
+    for i in 0..b.len():
+        if mask == 0:
+            break
+        tag := b.tags[i]
+        if !at_place(tag):
+            continue
+        p := view(b, b.a[i])
+        let .Some(l) = p.local() else:
+            continue
+        k := ordinal[usize(l)]
+        if k == NONE:
+            continue
+        let ok = false
+        if tag == DROP || tag == LOAN_END:
+            ok = p.whole()
+        else if tag == READ && !p.whole():
+            ok = p.first_is_deref(b) && (through || parts_only(b, p.from + 1, p.to))
+        else if tag == READ || (tag == REF && through):
+            if uses.is_none():
+                uses = .Some(lending(b))
+            match &mut uses:
+                .Some(index) =>
+                    if tag == READ:
+                        ok = index.only_deref(b, word(i), through, fn(c: &Callee): reads(c))
+                    else:
+                        ok = index.lent_part(b, i, fn(c: &Callee): reads(c))
+                .None => pass
+        if !ok:
+            mask &= ~bit(usize(k))
+    let work: usize = 0
+    match &uses:
+        .Some(index) => work = index.work
+        .None => pass
+    (mask, work)
+
+# A step of the lending proof: row `row` uses value `value` in role
+# `role`; or `row` names the binding local that store `role` made.
+struct Step:
+    row: u32
+    role: u32
+    value: u32
+    binding: bool
+
+# The uses of `b`'s values and locals, built once a body, O(rows +
+# operands).
+struct Lending:
+    # Value `v`'s users are `rows[at[v]..at[v + 1]]`, each with its role.
+    at: List[u32]
+    rows: List[(u32, u32)]
+    # Local `l`'s place users are `places[local_at[l]..local_at[l + 1]]`.
+    local_at: List[u32]
+    places: List[u32]
+    # Each local's whole stores, and whether a closure captures it.
+    stores: List[u32]
+    captured: List[bool]
+    # Per place record of a read through a value, whether it names a part.
+    parts: Map[u32, bool]
+    work: usize
+
+fn root_of(b: &Body, i: usize) -> usize?:
+    if !at_place(b.tags[i]):
+        return .None
+    l := usize(view(b, b.a[i]).local()?)
+    if l < b.local_ty.len(): .Some(l) else: .None
+
+# Turns the counts one slot up into starts.
+fn starts(at: &mut List[u32]) -> void:
+    for k in 1..at.len():
+        at[k] += at[k - 1]
+
+fn captured_locals(b: &Body) -> List[bool]:
+    let mut out: List[bool] = List::filled(b.local_ty.len(), false)
+    for l in &b.cap_local:
+        out[usize(*l)] = true
+    out
+
+fn lending(b: &Body) -> Lending:
+    n := b.len()
+    locals := b.local_ty.len()
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    # Counted two slots up, so the fill leaves each value's start.
+    let mut at: List[u32] = List::filled(n + 2, 0)
+    let mut local_at: List[u32] = List::filled(locals + 2, 0)
+    let mut stores: List[u32] = List::filled(locals, 0)
+    for i in 0..n:
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            at[usize(op.value) + 2] += 1
+        match root_of(b, i):
+            .Some(l) =>
+                local_at[l + 2] += 1
+                if b.tags[i] == STORE && view(b, b.a[i]).whole():
+                    stores[l] += 1
+            .None => pass
+    starts(&mut at)
+    starts(&mut local_at)
+    let mut rows: List[(u32, u32)] = List::filled(usize(at[n + 1]), (NONE, OTHER_ROLE))
+    let mut places: List[u32] = List::filled(usize(local_at[locals + 1]), 0)
+    for i in 0..n:
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            k := usize(op.value) + 1
+            rows[usize(at[k])] = (word(i), role_word(op))
+            at[k] += 1
+        match root_of(b, i):
+            .Some(l) =>
+                places[usize(local_at[l + 1])] = word(i)
+                local_at[l + 1] += 1
+            .None => pass
+    Lending { at, rows, local_at, places, stores, captured: captured_locals(b), parts: {}, work: 0 }
+
+# Whether call `at`'s callee only reads through the argument in `role`.
+fn reads_arg(b: &Body, at: usize, role: u32, reads: impl Fn(&Callee) -> u64?) -> bool:
+    if role >= 64 || b.tags[at] != CALL:
+        return false
+    match b.callee(at):
+        .Some(callee) =>
+            match reads(&callee):
+                .Some(m) => m & bit(usize(role)) != 0
+                .None => false
+        .None => false
+
+# Whether row `at`, using a reference in `role`, is a call that lends it
+# and whose result is a primitive or `void`, so holds no reference to it
+# (`ref.dep`).
+fn lent_to_call(b: &Body, at: usize, role: u32) -> bool:
+    (
+        b.tags[at] == CALL
+        && role < CONSUMED
+        && (b.ty[at] == u32(VOID) || primitive(b.ty[at]).is_some())
+    )
+
+impl Lending:
+    # Whether value `value`, a read of all of a reference, is used only
+    # through it: each place rooted at it is a `Read` of a part of its
+    # referent or a `Drop` of all of it, and its one other use is a
+    # `Match`'s scrutinee. With `parts`, a `Ref` of a part through it that
+    # is only lent counts too.
+    fn only_deref(
+        &mut self,
+        b: &Body,
+        value: u32,
+        parts: bool,
+        reads: impl Fn(&Callee) -> u64?,
+    ) -> bool:
+        for k in self.at[usize(value)]..self.at[usize(value) + 1]:
+            self.work += 1
+            let (row, role) = self.rows[usize(k)]
+            j := usize(row)
+            if reads_arg(b, j, role, fn(c: &Callee): reads(c)) || self.permits(b, j, value):
+                continue
+            lent := (
+                parts
+                && b.tags[j] == REF
+                && view(b, b.a[j]).value() == .Some(value)
+                && self.lent_part(b, j, fn(c: &Callee): reads(c))
+            )
+            if !lent:
+                return false
+        true
+
+    # Whether row `at` uses reference `value` only to read a part of what
+    # it refers to, or to end it. Each distinct place record is scanned
+    # once, even when many rows share it.
+    fn permits(&mut self, b: &Body, at: usize, value: u32) -> bool:
+        tag := b.tags[at]
+        if at_place(tag):
+            p := view(b, b.a[at])
+            if p.value() == .Some(value):
+                if tag == DROP || tag == LOAN_END:
+                    return p.whole()
+                if tag != READ:
+                    return false
+                match self.parts.get(&b.a[at]):
+                    .Some(known) => return *known
+                    .None => pass
+                self.work += p.to - p.from
+                part := part_through(b, &p)
+                self.parts[b.a[at]] = part
+                return part
+        tag == MATCH && b.a[at] == value
+
+    # Whether `Ref` `r` is a shared reference to a part of a parameter's
+    # referent that is only lent.
+    fn lent_part(&mut self, b: &Body, r: usize, reads: impl Fn(&Callee) -> u64?) -> bool:
+        (
+            b.b[r] & REF_MUT == 0
+            && part_through(b, &view(b, b.a[r]))
+            && self.lent(b, word(r), fn(c: &Callee): reads(c))
+        )
+
+    # Pushes the uses of `value`, the first to be judged on top.
+    fn push_uses(&self, value: u32, stack: &mut List[Step]) -> void:
+        let k = self.at[usize(value) + 1]
+        while k > self.at[usize(value)]:
+            k -= 1
+            let (row, role) = self.rows[usize(k)]
+            stack.push(Step { row, role, value, binding: false })
+
+    # Whether reference `value` is only lent: each use reads through it,
+    # ends its loan, lends it to a call whose result holds no reference,
+    # keeps it under a same-value coercion, or stores it as the one value
+    # of a local no closure captures, whose reads are in turn only lent. A
+    # use that stores it anywhere else, builds it into a value or returns
+    # it keeps the address. Each value and local is visited from its one
+    # source, in the order of its uses.
+    fn lent(&mut self, b: &Body, value: u32, reads: impl Fn(&Callee) -> u64?) -> bool:
+        let mut stack: List[Step] = []
+        self.push_uses(value, &mut stack)
+        while true:
+            let .Some(s) = stack.pop() else:
+                return true
+            self.work += 1
+            j := usize(s.row)
+            tag := b.tags[j]
+            p := view(b, b.a[j])
+            let ok = false
+            if s.binding:
+                if tag == STORE:
+                    ok = s.row == s.role
+                else if tag == DROP || tag == LOAN_END:
+                    ok = p.whole()
+                else if tag == READ:
+                    ok = p.whole() || p.first_is_deref(b)
+                    if p.whole():
+                        self.push_uses(s.row, &mut stack)
+            else if tag == STORE && s.role == CONSUMED:
+                ok = self.bind(b, s.row, s.value, &mut stack)
+            else if tag == LOAN_END || tag == DROP:
+                ok = p.whole()
+            else if tag == READ:
+                ok = p.first_is_deref(b)
+            else if tag == COERCE:
+                ok = b.same_value_coercion(j)
+                if ok:
+                    self.push_uses(s.row, &mut stack)
+            else:
+                ok = lent_to_call(b, j, s.role) || reads_arg(b, j, s.role, fn(c: &Callee): reads(c))
+            if !ok:
+                return false
+
+    # Whether `Store` `at` of `value` makes a whole local's one binding,
+    # whose places are then judged in turn.
+    fn bind(&self, b: &Body, at: u32, value: u32, stack: &mut List[Step]) -> bool:
+        p := view(b, b.a[usize(at)])
+        let .Some(local) = p.local() else:
+            return false
+        l := usize(local)
+        if !p.whole() || b.b[usize(at)] != value || self.stores[l] != 1 || self.captured[l]:
+            return false
+        let k = self.local_at[l + 1]
+        while k > self.local_at[l]:
+            k -= 1
+            stack.push(Step { row: self.places[usize(k)], role: at, value, binding: true })
+        true
+
+## Materializes the value inputs of calls whose argument contract permits
+## reading without capture. Like an ordinary promoted body, the call then
+## consumes the referent; its providers and dispatch stay. Loads are
+## immediately before the call, after all argument evaluation, and a call
+## that repeats an operand shares one. Whether a load was added; an error
+## is a malformed body. Cost: one traversal, bounded argument positions a
+## call and one batch splice.
+pub fn promote_inputs(
+    b: &mut Body,
+    reads: impl Fn(&Callee) -> u64?,
+    referent: impl Fn(u32) -> u32?,
+) -> Result[bool, string]:
+    let topo: Topology? = .None
+    let mut changes = edits()
+    first := word(b.len())
+    for i in 0..b.len():
+        if b.tags[i] != CALL:
+            continue
+        let mask: u64 = 0
+        match b.callee(i):
+            .Some(callee) => mask = reads(&callee).unwrap_or(0)
+            .None => pass
+        let mut seen: List[(u32, u32)] = []
+        args := b.call_args(i)
+        for k in 0..min(args.len(), 64):
+            if mask & bit(k) == 0:
+                continue
+            arg := args[k]
+            at := usize(b.b[i]) + 1 + k
+            let snapshot = NONE
+            for (v, s) in &seen:
+                if v == arg:
+                    snapshot = s
+            if snapshot == NONE:
+                let .Some(t) = b.value_ty(arg) else:
+                    continue
+                let .Some(ty) = referent(t) else:
+                    continue
+                if topo.is_none():
+                    topo = .Some(topology(b))
+                let .Some(tree) = &topo else:
+                    continue
+                snapshot = (
+                    first
+                    + changes.insert(
+                        Insert {
+                            block: tree.blk[i],
+                            pos: tree.pos[i],
+                            tag: READ,
+                            a: push_record(b, &[ROOT_VALUE, arg, PROJ_DEREF]),
+                            b: READ_COPY,
+                            ty,
+                            syn: b.syn[i],
+                        },
+                    )
+                )
+                seen.push((arg, snapshot))
+            b.extra[at] = snapshot
+    match topo:
+        .Some(tree) =>
+            _ := changes.apply(b, &tree)?
+            .Ok(true)
+        .None => .Ok(false)
+
+## Body `b` with each parameter in `mask` ([`read_only_params`]) taking its
+## referent by value: the local's type is `referent` of its reference
+## type, and each `Read [*$l rest]` reads `[$l rest]`. A read of all of
+## `$l` reads the referent, and a read through it, `[*%v rest]`, reads
+## `[%v rest]`. Cost: the rows and their places' steps.
+pub fn promote(b: &Body, mask: u64, mut referent: impl FnMut(u32) -> u32) -> Body:
+    let mut out = b.clone()
+    own := params(b)
+    let mut promoted: List[bool] = List::filled(b.local_ty.len(), false)
+    for k in 0..min(own.len(), 64):
+        if mask & bit(k) != 0:
+            l := usize(own[k])
+            promoted[l] = true
+            out.local_ty[l] = referent(b.local_ty[l])
+    # The whole reads of a promoted local, which now read its referent.
+    let mut whole: List[bool] = List::filled(b.len(), false)
+    for i in 0..b.len():
+        if b.tags[i] != READ:
+            continue
+        p := view(b, b.a[i])
+        match p.local():
+            .Some(l) if p.whole() && promoted[usize(l)] =>
+                out.ty[i] = referent(b.ty[i])
+                whole[i] = true
+            _ => pass
+    for i in 0..b.len():
+        if b.tags[i] != READ:
+            continue
+        p := view(b, b.a[i])
+        through := match p.root:
+            .Local(l) => promoted[usize(l)]
+            .Value(v) => whole[usize(v)]
+            _ => false
+        if !through || !p.first_is_deref(b):
+            continue
+        match p.local():
+            .Some(l) if p.to - p.from == 1 =>
+                out.a[i] = l | BARE_LOCAL
+                continue
+            _ => pass
+        # The record without its first step.
+        at := usize(b.a[i])
+        let mut words = [b.extra[at + 1], b.extra[at + 2]]
+        for k in p.from + 1..p.to:
+            words.push(b.extra[k])
+        out.a[i] = push_record(&mut out, &words)
+    out
+
+## The arguments of `Call` `call` whose values the passes keep alive over
+## the call (bit k: argument k): each a `Ref` of a frame local, or one that
+## takes its local's count, as `make().method()` lends the temporary. Any
+## other `Ref` may outlive its local's `Drop`, which can come before the
+## call.
+pub fn held_args(b: &Body, call: usize) -> u64:
+    if b.tags[call] != CALL:
+        return 0
+    arg_mask(
+        &b.call_args(call),
+        fn(_k, v):
+            !is_const(v) && b.tags[usize(v)] == REF && b.b[usize(v)] & (REF_FRAME | REF_TAKES) != 0
+    )
+
+## What the promotion questions of one immutable caller read, made once for
+## all its call sites: `n` calls cost one pass, not `n`.
+pub struct Census:
+    pub suspends: bool
+    captured: List[bool]
+    # Per local, the `Ref`s rooted at it.
+    addresses: List[u32]
+    # Per value, its uses that are no `Drop` or `LoanEnd`, and the last.
+    counts: List[(u32, u32)]
+
+pub fn census(b: &Body) -> Census:
+    let mut addresses: List[u32] = List::filled(b.local_ty.len(), 0)
+    let mut counts: List[(u32, u32)] = List::filled(b.len(), (0, 0))
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == REF:
+            match view(b, b.a[i]).local():
+                .Some(l) => addresses[usize(l)] += 1
+                .None => pass
+        if tag == DROP || tag == LOAN_END:
+            continue
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            let (n, _) = counts[usize(op.value)]
+            counts[usize(op.value)] = (n + 1, word(i))
+    Census { suspends: suspends(b), captured: captured_locals(b), addresses, counts }
+
+# How far the place of a lent `Ref` goes from its local.
+@derive(Eq)
+enum Reach:
+    # No such reference.
+    No
+    # Fields and variant payloads only: a part of the local.
+    InPlace
+    # A dereference too: a part of what a reference refers to.
+    Through
+
+impl Census:
+    # Whether `Ref` `i` is a reference to a part of a local no closure
+    # captures, used once by row `user` and otherwise only dropped, and how
+    # far its place goes. A `&mut` one is none, unless `changes`.
+    fn lent_ref(&self, b: &Body, i: usize, user: usize, changes: bool) -> Reach:
+        if b.tags[i] != REF || (!changes && b.b[i] & REF_MUT != 0):
+            return .No
+        p := view(b, b.a[i])
+        let .Some(local) = p.local() else:
+            return .No
+        l := usize(local)
+        # One that takes its local's count is the local's only `Ref`.
+        if self.captured[l] || (b.b[i] & REF_TAKES != 0 && self.addresses[l] > 1):
+            return .No
+        if self.counts[i] != (1, word(user)):
+            return .No
+        if parts_only(b, p.from, p.to): .InPlace else: .Through
+
+    ## Whether `Ref` `i` is a read-only reference to a part of a local no
+    ## closure captures, used once by row `user` and otherwise only dropped:
+    ## the reference a promoted argument replaces with its value.
+    pub fn promotable_ref(&self, b: &Body, i: usize, user: usize) -> bool:
+        self.lent_ref(b, i, user, false) == .InPlace
+
+    ## The arguments of call `call` eligible for promotion.
+    pub fn promotable_args(&self, b: &Body, call: usize) -> u64:
+        tag := b.tags[call]
+        if (tag != CALL && tag != DEFAULT_CALL) || self.suspends:
+            return 0
+        arg_mask(
+            &b.call_args(call),
+            fn(_k, v): !is_const(v) && self.promotable_ref(b, usize(v), call)
+        )
+
+    ## The `Ref` `Call` `call`'s first argument is, through links each used
+    ## once by the next, a `&mut` one with [`promotable_ref`]'s proof but
+    ## for the change, taking no count, in a body with no suspension point:
+    ## a list change may read its place and store the result back.
+    pub fn changed_in_place(&self, b: &Body, call: usize) -> usize?:
+        arg := b.call_args(call).get(0)?
+        if is_const(arg):
+            return .None
+        let user = call
+        let v = usize(arg)
+        while true:
+            let .Some(x) = link(b, v) else:
+                break
+            if self.counts[x] != (1, word(v)):
+                return .None
+            user = v
+            v = x
+        if self.suspends || b.b[v] & REF_TAKES != 0:
+            return .None
+        if self.lent_ref(b, v, user, true) == .InPlace: .Some(v) else: .None
+
+    ## The arguments of call `call` that an inlined copy may bind by value:
+    ## a lent `Ref` of a part of a local, or, for an argument in `relaxed`,
+    ## of what a reference reaches from it. The inliner relaxes the
+    ## arguments whose referents hold counted parts. The copy reads the
+    ## place once, at the `Ref`, where the plain callee would read it at
+    ## each use; the two agree while nothing writes it in between, so a
+    ## place behind a dereference counts only when no row from its `Ref` to
+    ## the call writes memory the body does not own, and `copy_writes`,
+    ## whether the copy may, is false.
+    pub fn inline_args(
+        &self,
+        b: &Body,
+        writes: &mut Writes,
+        call: usize,
+        relaxed: u64,
+        copy_writes: bool,
+        may_write: impl Fn(&Callee) -> bool,
+    ) -> u64:
+        if (b.tags[call] != CALL && b.tags[call] != CALL_VALUE) || self.suspends:
+            return 0
+        args := b.call_args(call)
+        let mask: u64 = 0
+        for k in 0..min(args.len(), 64):
+            if is_const(args[k]):
+                continue
+            i := usize(args[k])
+            fine := match self.lent_ref(b, i, call, false):
+                .InPlace => true
+                .Through =>
+                    (
+                        relaxed & bit(k) != 0
+                        && !copy_writes
+                        && !writes.in_range(b, i + 1, call, fn(c: &Callee): may_write(c))
+                    )
+                .No => false
+            if fine:
+                mask |= bit(k)
+        mask
+
+    ## The arguments of call `call` that a read-only inlined copy may bind
+    ## as its own reference parameter, the address kept: a shared `Ref`,
+    ## not one that takes its local's count, that the call alone uses. Its
+    ## place may go through elements and dereferences or start at a call's
+    ## result: the copy reads through the address where the call would,
+    ## inside the call's own loan, and writes nothing.
+    pub fn lent_shared_args(&self, b: &Body, call: usize) -> u64:
+        if (b.tags[call] != CALL && b.tags[call] != CALL_VALUE) || self.suspends:
+            return 0
+        arg_mask(
+            &b.call_args(call),
+            fn(_k, v):
+                (
+                    !is_const(v)
+                    && b.tags[usize(v)] == REF
+                    && b.b[usize(v)] & (REF_MUT | REF_TAKES) == 0
+                    && self.counts[usize(v)] == (1, word(call))
+                )
+        )
+
+## The row whose reference `v` is again, through whole reads and coercions
+## to its own type, as an inlined `self` passes it on.
+pub fn reference_source(b: &Body, v: usize) -> usize:
+    let at = v
+    while true:
+        match link(b, at):
+            .Some(x) => at = x
+            .None => return at
+    at
+
+# The value `v` reads all of or coerces, of `v`'s type.
+fn link(b: &Body, v: usize) -> usize?:
+    let x = NONE
+    if b.tags[v] == READ:
+        p := view(b, b.a[v])
+        if p.whole():
+            x = p.value()?
+    else if b.tags[v] == COERCE && !is_const(b.a[v]):
+        x = b.a[v]
+    if x == NONE || b.ty[usize(x)] != b.ty[v]:
+        return .None
+    .Some(usize(x))
+
+## The parameter every result of `b` is, read before the passes: each
+## `Return` of its own sub-body and its root's tail are a whole read of
+## that parameter, which no `Store`, `Ref`, change in place or shared
+## capture touches. A root with no tail must never complete.
+pub fn returned_param(b: &Body) -> usize?:
+    root := usize(b.sub_root.get(0)?)
+    let at = NONE
+    if b.b[root] != NONE:
+        at = whole_local(b, b.b[root])?
+    else if b.ty[root] != NEVER:
+        return .None
+    if b.tags.contains(&RETURN):
+        topo := topology(b)
+        for i in 0..b.len():
+            if b.tags[i] != RETURN || topo.sub[i] != 0:
+                continue
+            l := whole_local(b, b.a[i])?
+            if at != NONE && at != l:
+                return .None
+            at = l
+    for c in 0..b.cap_local.len():
+        if b.cap_local[c] == at && b.cap_mode[c] >= CAP_SHARED:
+            return .None
+    for i in 0..b.len():
+        if (b.tags[i] == STORE || b.tags[i] == REF) && local_in_place(b, b.a[i]) == .Some(at):
+            return .None
+    own := params(b)
+    for k in 0..min(own.len(), 256):
+        if own[k] == at:
+            return .Some(k)
+    .None
+
+fn whole_local(b: &Body, v: u32) -> u32?:
+    if is_const(v): .None else: local_read(b, usize(v))

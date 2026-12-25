@@ -1,0 +1,451 @@
+## Closed-instance specialization of compiler-generated `Structure`
+## traversals. The generator owns the traversal order, so copying one at a
+## closed call site keeps its semantics while making the concrete walker and
+## target visible to the ordinary instance pipeline.
+##
+## Cost: at most four fixed phases per traversal, each adding at most one
+## copy budget per input call, and one extra level of derivation: never a
+## fixpoint, whatever recursion the user's methods hold.
+use pkg.hash.xxh3.Hash128
+use pkg.inline.calls.{Site, inline_sites, known_call, plain_call}
+use pkg.inline.policy.{COPY_METADATA_BUDGET, bounded_metadata, lends_by_kind}
+use pkg.inline.unused.drop_unused
+use pkg.mono.stable.stable
+use pkg.opt.structures.env.{Cx, Traversal}
+use pkg.opt.structures.ordered.{cursor, sequence, starts_at_zero}
+use pkg.tir.body.{Body, Callee, KIND_FN, L_PARAM}
+use pkg.tir.retype.settled
+use pkg.tir.tag.{CALL, LOOP, NEW_VARIANT}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, Pool}
+
+let UNBOUNDED: usize = 0xFFFF_FFFF
+
+## Which trait calls a phase copies.
+@derive(Eq)
+enum Select:
+    All
+    Source
+    Describer
+    Walker
+    WalkerData
+    Always
+
+@derive(Eq)
+enum Phase:
+    Caller
+    Shared
+    # Prices both source bridge layers by emitted site, repeated fields of
+    # one type included. Each layer has one budget.
+    Counted
+    # One selection after the generated bridges. Each hook copy is charged on
+    # its own, with no retry on the newly exposed calls.
+    Hook
+    # The hook budget with one level of concrete derivation.
+    Nested
+
+impl Phase:
+    fn hooks(&self) -> bool:
+        *self == .Hook || *self == .Nested
+
+    # Whether each emitted site is priced.
+    fn by_site(&self) -> bool:
+        *self == .Counted || self.hooks()
+
+## An instance of a checked body, and what is left of the budget after it.
+pub struct Instance:
+    pub body: Body
+    pub hash: Hash128
+    pub left: usize
+
+fn keyed(tag: string, first: Hash128, rest: &List[Hash128]) -> Hash128:
+    let mut h = stable(tag)
+    h.hash(first)
+    for x in rest:
+        h.hash(*x)
+    h.finish()
+
+## Specializes hooks in one shared concrete generated traversal. The caller's
+## admission budget stays as it is: an overbudget walk stays a call.
+pub fn specialize_shared_walk(cx: &Cx, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
+    if !cx.env.release():
+        return hash
+    let mut hashes = copy_methods(cx, pool, b, .Shared, .WalkerData)
+    hashes.append(&mut copy_methods(cx, pool, b, .Shared, .Walker))
+    hashes.append(&mut copy_methods(cx, pool, b, .Shared, .Always))
+    hashes.append(&mut copy_methods(cx, pool, b, .Hook, .All))
+    hashes.append(&mut drop_unused_records(cx, b))
+    keyed("shared-structure-walk-hooks-v1", hash, &hashes)
+
+## Resolves the shared build's two `Source` bridge layers, only for a counted
+## source: a keyed reader keeps its shared dispatch.
+pub fn specialize_shared_build(cx: &Cx, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
+    if !cx.env.release():
+        return hash
+    let .Some((_, proof)) = source_cursor(cx, pool, b) else:
+        return hash
+    let mut hashes: List[Hash128] = [hash]
+    hashes.append(&mut copy_methods(cx, pool, b, .Counted, .Source))
+    hashes.append(&mut copy_methods(cx, pool, b, .Counted, .Source))
+    hashes.append(&mut copy_methods(cx, pool, b, .Hook, .All))
+    keyed("shared-structure-build-hooks-v1", proof, &hashes)
+
+## Deletes the generated handle records left unread once the caller's own
+## folds have run over its copies. Gives `hash`, extended by the handle bodies
+## that decided it when the body calls any. Linear in the body.
+pub fn drop_unread_records(cx: &Cx, b: &mut Body, hash: Hash128) -> Hash128:
+    if !cx.env.release():
+        return hash
+    hashes := drop_unused_records(cx, b)
+    if hashes.is_empty(): hash else: keyed("unread-structure-records-v1", hash, &hashes)
+
+## Copies closed generated walks, builds and descriptions into `b` after
+## substituting its concrete instance and choosing trait implementations
+## again. Open targets and custom `Structure` implementations stay calls.
+pub fn specialize_calls(cx: &Cx, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
+    specialize(cx, pool, b, hash, true)
+
+# A nested copy cannot ask for its own nested expansion, even for recursive
+# derives.
+fn specialize(cx: &Cx, pool: &mut Pool, b: &mut Body, hash: Hash128, nested: bool) -> Hash128:
+    if !cx.env.release():
+        return hash
+    let mut sites: List[Site] = []
+    let mut hashes: List[Hash128] = []
+    for back in 0..b.len():
+        call := b.len() - 1 - back
+        let .Some(callee) = known_call(b, call) else:
+            continue
+        match traversal(cx, pool, b, call, &callee, nested):
+            .Some((copy, key)) =>
+                sites.push(Site { call, copy })
+                hashes.push(key)
+            .None => pass
+    copied := inline_all(b, sites)
+    let mut key = stable("structure-walk-specialize-v1")
+    key.hash(hash)
+    let any = false
+    for k in 0..copied.len():
+        if copied[k]:
+            any = true
+            key.hash(hashes[k])
+    if any: key.finish() else: hash
+
+# The specialized traversal call `call` of `b` runs, with its hash.
+fn traversal(
+    cx: &Cx,
+    pool: &mut Pool,
+    b: &Body,
+    call: usize,
+    callee: &Callee,
+    allow_nested: bool,
+) -> (Body, Hash128)?:
+    supplied := cx.items.supplied_traversal(b.item, callee)
+    let (def, args) = match &supplied:
+        .Some(s) => (s.body.item, s.args)
+        .None =>
+            match callee:
+                .Item(def, targs) => (def, targs)
+                .TraitMethod(_, _, _, _, _, _) => cx.env.impl_target(callee)?
+    let kind: Traversal? = match &supplied:
+        .Some(s) => .Some(s.kind)
+        .None => .None
+    walk := kind == .Some(.Walk) || cx.items.generated(def, .Walk)
+    build := kind == .Some(.Build) || cx.items.generated(def, .Build)
+    describe := kind == .Some(.Describe) || cx.items.generated(def, .Describe)
+    if (!walk && !build && !describe) || !closed(pool, args):
+        return .None
+    let (made, hash) = match supplied:
+        .Some(s) => (instantiate(cx, pool, s.body, def, args)?, s.hash)
+        .None =>
+            own := instance(cx, pool, def, args, UNBOUNDED)?
+            (own.body, own.hash)
+    let mut copy = made
+    let ordered: Hash128? = .None
+    let sequential = false
+    if kind == .Some(.Build):
+        match counted_build(cx, pool, &copy, args, b, call):
+            .Some((compact, h, direct)) =>
+                ordered = .Some(h)
+                sequential = direct
+                copy = compact
+            .None => _ := bounded_metadata(&copy)?
+    # A data walk first reaches `Walker`'s default `data_*` bridge. Those
+    # hooks are copied before the `variant` and `member` methods they call:
+    # two bounded passes, so a recursive user method makes no fixpoint.
+    let mut inner: List[Hash128] = []
+    if walk:
+        inner.append(&mut copy_methods(cx, pool, &mut copy, .Caller, .WalkerData))
+        inner.append(&mut copy_methods(cx, pool, &mut copy, .Caller, .Walker))
+        inner.append(&mut copy_methods(cx, pool, &mut copy, .Caller, .Always))
+        inner.append(&mut drop_unused_records(cx, &mut copy))
+    else if describe:
+        # A describer's hooks see each member's type, never a value.
+        inner.append(&mut copy_methods(cx, pool, &mut copy, .Caller, .Describer))
+    else:
+        # `Source.data_variant` and `data_member` default to the ordinary
+        # hooks, which a second bounded pass copies.
+        for _ in 0..2:
+            let phase: Phase = if ordered.is_some(): .Counted else: .Caller
+            inner.append(&mut copy_methods(cx, pool, &mut copy, phase, .Source))
+    match ordered:
+        .Some(h) => inner.push(h)
+        .None => pass
+    let last: Phase = if sequential && allow_nested: .Nested else: .Hook
+    inner.append(&mut copy_methods(cx, pool, &mut copy, last, .All))
+    # A derived instance is a function for ownership but no general inline
+    # candidate; this pass has applied the narrower guards.
+    copy.kind = KIND_FN
+    if !fits_call(cx, pool, b, call, &mut copy):
+        return .None
+    .Some((copy, keyed("structure-walk-site-v1", hash, &inner)))
+
+# Which sites were copied. A site list the inliner refuses copies none.
+fn inline_all(b: &mut Body, sites: List[Site]) -> List[bool]:
+    match inline_sites(b, .None, sites):
+        .Ok(done) => done.sites
+        .Err(_) => []
+
+# Deletes the generated handle records whose accessors all folded, when
+# building them has no observable effect; gives the hashes of the handle
+# bodies that decided it. Each factory is asked once: linear in the body and
+# in the factories it calls. A known variant uses its active payload alone,
+# as in rustc's drop elaboration.
+fn drop_unused_records(cx: &Cx, b: &mut Body) -> List[Hash128]:
+    let mut asked: Map[(u32, u32), bool] = {}
+    let mut hashes: List[Hash128] = []
+    let mut inert: List[bool] = List::filled(b.len(), false)
+    let any = false
+    for i in 0..b.len():
+        if b.tags[i] == NEW_VARIANT:
+            inert[i] = cx.items.inert_variant(b, i)
+        else if b.tags[i] == CALL:
+            let .Some(.Item(def, args)) = b.callee(i) else:
+                continue
+            if !cx.items.generated_handle(def):
+                continue
+            inert[i] = match asked.get(&(def, args)):
+                .Some(known) => *known
+                .None =>
+                    let known = false
+                    match cx.items.inert_handle(def, args):
+                        .Some((quiet, hash)) =>
+                            hashes.push(hash)
+                            known = quiet
+                        .None => pass
+                    asked[(def, args)] = known
+                    known
+        any = any || inert[i]
+    if any:
+        quiet := inert
+        _ := drop_unused(b, fn(_b: &Body, i: usize): quiet.get(i) == .Some(true))
+    hashes
+
+fn selects(cx: &Cx, which: Select, callee: &Callee) -> bool:
+    let .TraitMethod(trait_, method, _, _, _, _) = callee else:
+        return false
+    match which:
+        .All => true
+        .Source => trait_ == cx.items.source_trait()
+        .Describer => trait_ == cx.items.describer_trait()
+        .Walker => trait_ == cx.items.walker_trait()
+        .WalkerData =>
+            let (variant, member) = cx.items.walker_data()
+            method == variant || method == member
+        .Always => cx.env.inline_hint(method) == .Always
+
+# Whether `b` looks a fact up. Such a method needs collection's
+# argument-context fold: copying it early loses the known fact source.
+fn inspects_facts(cx: &Cx, b: &Body) -> bool:
+    for i in 0..b.len():
+        match plain_call(b, i):
+            .Some(.Item(def, _)) if cx.items.reads_fact(def) => return true
+            _ => pass
+    false
+
+# A method's instance to copy, with its price.
+struct Template:
+    body: Body
+    hash: Hash128
+    cost: usize
+
+# Copies the selected concrete trait methods into `b`; the hashes of those
+# copied. A walker's methods take `&mut self`, which keeps them out of the
+# general inliner; the generated traversal and closed receiver prove the
+# narrower copy safe. Repeated fields of one type share the choice and the
+# instance, one per method, type arguments and phase, but each site's locals
+# are adjusted on their own (`fits_call`).
+fn copy_methods(
+    cx: &Cx,
+    pool: &mut Pool,
+    b: &mut Body,
+    phase: Phase,
+    which: Select,
+) -> List[Hash128]:
+    let remaining = COPY_METADATA_BUDGET
+    if phase == .Shared:
+        remaining = UNBOUNDED
+    else if phase == .Caller:
+        let .Some(used) = bounded_metadata(b) else:
+            return []
+        remaining -= used
+    let mut sites: List[Site] = []
+    let mut hashes: List[Hash128] = []
+    let mut prepared: Map[(u32, u32), Template?] = {}
+    for back in 0..b.len():
+        call := b.len() - 1 - back
+        let .Some(callee) = known_call(b, call) else:
+            continue
+        if !selects(cx, which, &callee):
+            continue
+        let chosen = cx.env.impl_target(&callee)
+        if chosen.is_none() && phase == .Nested:
+            chosen = cx.items.private_template(&callee)
+        let .Some(key) = chosen else:
+            continue
+        if !prepared.contains_key(&key):
+            made := template(cx, pool, key, phase, remaining)
+            match &made:
+                .Some(t) if phase == .Caller => remaining -= t.cost
+                _ => pass
+            _ := prepared.insert(key, made)
+        let .Some(.Some(found)) = prepared.get(&key) else:
+            continue
+        if phase.by_site() && found.cost > remaining:
+            # A partly unrolled walk keeps the shared method and its copies,
+            # so the shared calls stay when repetitions overflow.
+            return []
+        let mut copy = found.body.clone()
+        if !fits_call(cx, pool, b, call, &mut copy):
+            continue
+        if phase.by_site():
+            remaining -= found.cost
+        hashes.push(found.hash)
+        sites.push(Site { call, copy })
+    copied := inline_all(b, sites)
+    [for k in 0..copied.len() if copied[k] => hashes[k]]
+
+fn template(cx: &Cx, pool: &mut Pool, key: (u32, u32), phase: Phase, budget: usize) -> Template?:
+    let (def, args) = key
+    if (
+        phase.hooks()
+        && (
+            (phase == .Hook && cx.env.derived_method(def))
+            || cx.env.inline_hint(def) == .Never
+            || !closed(pool, args)
+        )
+    ):
+        return .None
+    let mut made = instance(cx, pool, def, args, budget)?
+    if phase == .Nested && cx.env.derived_method(def):
+        next := specialize(cx, pool, &mut made.body, made.hash, false)
+        if next == made.hash || made.body.tags.contains(&LOOP):
+            return .None
+        hash := cx.passes.simplify(pool, &mut made.body, true, next)?
+        cost := bounded_metadata(&made.body)?
+        made.body.kind = KIND_FN
+        return .Some(Template { body: made.body, hash, cost })
+    # A loop stays out of the caller's budget so the generated field lookup
+    # can still fold away.
+    if (
+        phase.hooks()
+        && (
+            made.body.kind != KIND_FN
+            || made.body.tags.contains(&LOOP)
+            || inspects_facts(cx, &made.body)
+        )
+    ):
+        return .None
+    made.body.kind = KIND_FN
+    .Some(Template { body: made.body, hash: made.hash, cost: budget - made.left })
+
+# The general inliner's check of a call's shape: this pass bypasses its
+# candidate policy, never its type safety.
+fn fits_call(cx: &Cx, pool: &mut Pool, caller: &Body, call: usize, copy: &mut Body) -> bool:
+    record := caller.record(caller.b[call])
+    count := if record.len() > 3: record.len() - 3 else: 0
+    params := [for l in 0..copy.local_ty.len() if copy.local_flags[l] & L_PARAM != 0 => l]
+    if params.len() != count:
+        return false
+    for k in 0..count:
+        if record[k] == NONE:
+            continue
+        let .Some(written) = caller.value_ty(record[k]) else:
+            return false
+        let .Some(got) = cx.passes.reveal(pool, written) else:
+            return false
+        want := copy.local_ty[params[k]]
+        if lends_by_kind(pool, got, want):
+            copy.local_ty[params[k]] = got
+        else if !fits(got, want):
+            return false
+    let .Some(root) = copy.sub_root.get(0) else:
+        return false
+    let .Some(result) = copy.ty.get(usize(root)) else:
+        return false
+    match cx.passes.reveal(pool, caller.ty[call]):
+        .Some(got) => fits(got, result)
+        .None => false
+
+fn fits(got: u32, want: u32) -> bool:
+    got == want || got == NEVER || want == NEVER
+
+fn closed(pool: &Pool, args: u32) -> bool:
+    for t in pool.list_items(args):
+        if pool.has_param(t) || pool.has_assoc(t) || pool.has_opaque(t):
+            return false
+    true
+
+## The instance of `def` at `args` when its metadata is within `budget`,
+## which is checked before the body is copied.
+pub fn instance(cx: &Cx, pool: &mut Pool, def: u32, args: u32, budget: usize) -> Instance?:
+    checked := cx.env.checked_body(def)?
+    left := budget.checked_sub(bounded_metadata(&checked.body)?)?
+    body := instantiate(cx, pool, checked.body.clone(), def, args)?
+    .Some(Instance { body, hash: checked.hash, left })
+
+fn instantiate(cx: &Cx, pool: &mut Pool, copy: Body, def: u32, args: u32) -> Body?:
+    let mut b = copy
+    cx.passes.instantiate(pool, def, args, &mut b)
+    if settled(pool, &b, false): .Some(b) else: .None
+
+# The cursor field of the source build `b` reads, with the hash of its
+# `next`. Every arm of a generated build calls the same `next`, so its first
+# call stands for all.
+fn source_cursor(cx: &Cx, pool: &mut Pool, b: &Body) -> (u32, Hash128)?:
+    for i in 0..b.len():
+        let .Some(callee) = known_call(b, i) else:
+            continue
+        let .TraitMethod(trait_, method, _, _, _, _) = callee else:
+            continue
+        if trait_ != cx.items.source_trait() || !cx.items.source_method(method, "next"):
+            continue
+        let (def, args) = cx.env.impl_target(&callee)?
+        next := instance(cx, pool, def, args, COPY_METADATA_BUDGET)?
+        return .Some((cursor(cx, &next.body)?, next.hash))
+    .None
+
+# The build with its reads in member order, its hash, and whether it also
+# needs no slot per member.
+fn counted_build(
+    cx: &Cx,
+    pool: &mut Pool,
+    b: &Body,
+    args: u32,
+    caller: &Body,
+    call: usize,
+) -> (Body, Hash128, bool)?:
+    let (at, hash) = source_cursor(cx, pool, b)?
+    if starts_at_zero(caller, call, at):
+        target := pool.list_items(args).get(0)?
+        match sequence(cx, pool, b, target):
+            .Some((subject, hooks)) =>
+                match cx.items.counted_build(b.item, args, at, true, subject):
+                    .Some(compact) if bounded_metadata(&compact).is_some() =>
+                        copy := instantiate(cx, pool, compact, b.item, args)?
+                        return .Some((copy, keyed("ordered-source-v2", hash, &[hooks]), true))
+                    _ => pass
+            .None => pass
+    compact := cx.items.counted_build(b.item, args, at, false, .None)?
+    _ := bounded_metadata(&compact)?
+    .Some((instantiate(cx, pool, compact, b.item, args)?, hash, false))

@@ -1,0 +1,51 @@
+## What the optimizer's passes ask about a type, answered by the pool and
+## the layouts. A default answer is the one that proves nothing.
+use pkg.types.pool.{PRIMS, VOID}
+
+pub trait Types:
+    ## The referent of a local reference type, which holds no count, and
+    ## whether it writes.
+    fn local_ref(&self, t: u32) -> (u32, bool)?:
+        .None
+
+    ## Whether a type is a primitive.
+    fn is_prim(&self, t: u32) -> bool:
+        t < u32(PRIMS)
+
+    ## Whether a type's values copy.
+    fn copies(&self, t: u32) -> bool:
+        false
+
+    ## Whether dropping a value runs nothing: no count and no `Drop`.
+    fn no_drop(&self, t: u32) -> bool:
+        false
+
+    ## How many variants an enum type has.
+    fn variants(&self, t: u32) -> usize?:
+        .None
+
+    ## Whether item `def` is an intrinsic.
+    fn intrinsic_item(&self, def: u32) -> bool:
+        false
+
+## A target where every value copies and drops nothing, for the tests: type
+## 9001 is `&mut i32`, and each enum has `variants` variants.
+pub struct Simple:
+    pub variants: usize = 0
+    pub intrinsic: u32 = 0xFFFF_FFFF
+
+impl Types for Simple:
+    fn local_ref(&self, t: u32) -> (u32, bool)?:
+        if t == 9001: .Some((2, true)) else: .None
+
+    fn copies(&self, t: u32) -> bool:
+        true
+
+    fn no_drop(&self, t: u32) -> bool:
+        true
+
+    fn variants(&self, t: u32) -> usize?:
+        .Some(self.variants)
+
+    fn intrinsic_item(&self, def: u32) -> bool:
+        def == self.intrinsic

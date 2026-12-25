@@ -1,0 +1,318 @@
+## A port of `hd_opt::simd_reference`: at decode, a `Simd::from_fn` call whose
+## closure only computes from the lane index, and a `Simd::from_list` call of
+## a list literal of build-time constants, become a constant vector, in every
+## build. Every other `std.simd` operation stays its `Vector` instruction.
+##
+## Cost: one tag scan, and for a body with a `from_list` call one constant
+## walk; a `from_fn` closure is evaluated once per lane, at most 64.
+use std.testing.{assert, assert_equal}
+
+use pkg.inline.extract.function_body
+use pkg.mono.folds.{known_scalars, result_given}
+use pkg.mono.scalar.primitive
+use pkg.tir.body.{
+    Body,
+    CHOICE_BOUND,
+    CONST_BIT,
+    KIND_FN,
+    L_ASSIGNED,
+    L_PARAM,
+    L_READ,
+    READ_MOVE,
+    READ_COPY,
+    REF_MUT,
+    is_const,
+    local_place,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.facts.use_counts
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    CALL,
+    CLOSURE,
+    COERCE,
+    IF,
+    OR,
+    PRIM,
+    P_ADD,
+    READ,
+    REF,
+    STORE,
+    VECTOR,
+    V_CONST,
+}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, I32, Pool, USIZE, VOID, is_integer, new_pool}
+
+## The items the pass knows: `Simd::from_fn` and `Simd::from_list`, and the
+## list literal protocol's `literal_push` and `literal_with_capacity`.
+pub struct Constructors:
+    pub from_fn: u32
+    pub from_list: u32
+    pub push: u32
+    pub with_capacity: u32
+
+let UNBOUNDED: usize = 0xFFFF_FFFF
+
+## Whether a constructor folded, so the caller can key the body.
+pub fn fold(pool: &Pool, b: &mut Body, known: &Constructors, wasm64: bool) -> bool:
+    let changed = false
+    let index: ListIndex? = .None
+    for i in 0..b.len():
+        if b.tags[i] != CALL:
+            continue
+        let .Some(.Item(def, _)) = b.callee(i) else:
+            continue
+        if def != known.from_fn && def != known.from_list:
+            continue
+        let .Some((lane, n, arg)) = vector_call(pool, b, i) else:
+            continue
+        let lanes: List[u64]? = .None
+        if def == known.from_fn:
+            lanes = from_fn_lanes(b, lane, n, arg, wasm64)
+        else if primitive(lane).is_some():
+            if index.is_none():
+                index = .Some(list_index(b, known.push, wasm64))
+            match &index:
+                .Some(facts) => lanes = from_list_lanes(b, n, arg, known.with_capacity, facts)
+                .None => pass
+        match lanes:
+            .Some(bits) =>
+                constant_vector(b, i, lane, &bits)
+                changed = true
+            .None => pass
+    changed
+
+# The lane type and count of the vector call `i` makes, and its argument.
+fn vector_call(pool: &Pool, b: &Body, i: usize) -> (u32, u64, u32)?:
+    let .Adt(_, args) = pool.get(b.ty[i]) else:
+        return .None
+    items := pool.list_items(args)
+    if items.len() != 2:
+        return .None
+    arg := b.record(b.b[i]).get(0)?
+    match pool.get(items[1]):
+        .Const(.Int(_, n)) => .Some((items[0], n, arg))
+        _ => .None
+
+# A capture-free integer closure at each index: one extraction, then the
+# closure's size per lane.
+fn from_fn_lanes(b: &Body, lane: u32, n: u64, c: u32, wasm64: bool) -> List[u64]?:
+    if (
+        !is_integer(primitive(lane)?)
+        || is_const(c)
+        || b.tags[usize(c)] != CLOSURE
+        || b.record(b.b[usize(c)]).get(1) != .Some(0)
+    ):
+        return .None
+    # The closure alone, whose only effects are its operators' panics.
+    code := function_body(b, usize(b.a[usize(c)]), UNBOUNDED)?
+    for tag in &code.tags:
+        t := *tag
+        if !(t == READ || t == PRIM || t == COERCE || t == BLOCK || t == IF || t == AND || t == OR):
+            return .None
+    let param: u32? = .None
+    for l in 0..code.local_flags.len():
+        if param.is_none() && code.local_flags[l] & L_PARAM != 0:
+            param = .Some(word(l))
+    let mut out: List[u64] = []
+    let k: u64 = 0
+    while k < n:
+        out.push(result_given(&code, param?, k, wasm64)?)
+        k += 1
+    .Some(out)
+
+# What `from_list_lanes` reads of a body, made once for the body's first
+# `from_list` call: each value's known constant and its use count, each
+# local's `Ref`, `Read` and `Store` instructions, each `literal_push` call by
+# its receiver, and the block structure.
+struct ListIndex:
+    known: List[u64?]
+    uses: List[u32]
+    places: List[List[u32]]
+    pushes: Map[u32, u32]
+    topo: Topology
+
+fn list_index(b: &Body, push: u32, wasm64: bool) -> ListIndex:
+    let mut places: List[List[u32]] = [for _ in 0..b.local_ty.len() => []]
+    let mut pushes: Map[u32, u32] = {}
+    for x in 0..b.len():
+        tag := b.tags[x]
+        if tag == REF || tag == READ || tag == STORE:
+            match view(b, b.a[x]).local():
+                .Some(l) => places[usize(l)].push(word(x))
+                .None => pass
+        else if tag == CALL && is_method(b, x, push):
+            match b.call_args(x).get(0):
+                .Some(receiver) => pushes[receiver] = word(x)
+                .None => pass
+    ListIndex {
+        known: known_scalars(b, wasm64),
+        uses: use_counts(b, false),
+        places,
+        pushes,
+        topo: topology(b),
+    }
+
+fn is_method(b: &Body, x: usize, method: u32) -> bool:
+    match b.callee(x):
+        .Some(.TraitMethod(_, m, _, _, _, _)) => m == method
+        _ => false
+
+fn whole_local(b: &Body, x: u32) -> u32?:
+    p := view(b, b.a[usize(x)])
+    if p.whole(): p.local() else: .None
+
+# The literal `list` builds through the list literal protocol when nothing
+# else touches its builder: a local whose one store is a
+# `literal_with_capacity` call, then one `literal_push` per item through
+# `&mut` of the whole local, all in the store's block, then `list`, the one
+# read of the local. Its items in order, and the instructions that build it.
+fn literal_items(b: &Body, index: &ListIndex, list: u32, start: u32) -> (List[u32], List[u32])?:
+    if is_const(list) || b.tags[usize(list)] != READ:
+        return .None
+    l := whole_local(b, list)?
+    blk := index.topo.blk[usize(list)]
+    let stored = false
+    let mut items: List[u32] = []
+    let mut built: List[u32] = [list]
+    for x in &index.places[usize(l)]:
+        at := usize(*x)
+        if index.topo.blk[at] != blk || whole_local(b, *x) != .Some(l):
+            return .None
+        tag := b.tags[at]
+        if tag == READ && *x == list:
+            continue
+        if *x >= list:
+            return .None
+        if tag == STORE && !stored:
+            value := b.b[at]
+            if (
+                is_const(value)
+                || b.tags[usize(value)] != CALL
+                || !is_method(b, usize(value), start)
+            ):
+                return .None
+            stored = true
+            built.push(*x)
+            built.push(value)
+        else if tag == REF && stored && b.b[at] & REF_MUT != 0:
+            call := *index.pushes.get(x)?
+            args := b.call_args(usize(call))
+            if args.len() != 2 || index.topo.blk[usize(call)] != blk || call > list:
+                return .None
+            items.push(args[1])
+            built.push(*x)
+            built.push(call)
+        else:
+            return .None
+    if stored: .Some((items, built)) else: .None
+
+# Takes a single-use list literal only after proving all its lanes constant.
+# Float lanes keep their bits. Linear in the literal.
+fn from_list_lanes(b: &mut Body, n: u64, list: u32, start: u32, index: &ListIndex) -> List[u64]?:
+    let (items, built) = literal_items(b, index, list, start)?
+    if u64(items.len()) != n || index.uses[usize(list)] != 1:
+        return .None
+    let mut lanes: List[u64] = []
+    for w in &items:
+        if is_const(*w):
+            lanes.push(b.const_of(*w)?._1)
+        else:
+            lanes.push(index.known.get(usize(*w))??)
+    # The literal's only reader is this call: it makes no list now.
+    empty := push_record(b, &[])
+    for x in &built:
+        i := usize(*x)
+        b.tags[i] = BLOCK
+        b.a[i] = empty
+        b.b[i] = NONE
+        b.ty[i] = VOID
+    .Some(lanes)
+
+# Call `i` as the vector constant of `lanes`, each of type `lane`.
+fn constant_vector(b: &mut Body, i: usize, lane: u32, lanes: &List[u64]) -> void:
+    let mut refs: List[u32] = []
+    for bits in lanes:
+        refs.push(word(b.consts.len()) | CONST_BIT)
+        b.consts.push((lane, *bits))
+    b.a[i] = V_CONST
+    b.b[i] = push_record(b, &refs)
+    b.tags[i] = VECTOR
+
+let KNOWN: Constructors = Constructors { from_fn: 71, from_list: 72, push: 73, with_capacity: 74 }
+
+# A pool with the type of vectors of four `i32`.
+fn vectors() -> (Pool, u32):
+    let mut pool = new_pool()
+    four := pool.intern_ty(&.Const(.Int(USIZE, 4)))
+    args := pool.list(&[u32(I32), four])
+    t := pool.intern_ty(&.Adt(.Declared(70), args))
+    (pool, t)
+
+# `from_fn(fn(k): k + 5)`.
+fn computed(t: u32) -> (Body, u32):
+    let mut b = builder(3, KIND_FN)
+    root := b.open_block()
+    k := b.local(u32(USIZE), 0, L_PARAM | L_READ, 1)
+    mark := b.open_sub(&[k])
+    body := b.open_block()
+    read := b.get(k, READ_COPY, u32(USIZE), 1)
+    five := b.const_value(u32(USIZE), 5)
+    sum := b.prim(P_ADD, &[read, five], u32(USIZE), 1)
+    end := b.close_block(body, sum, u32(USIZE), 1)
+    f := b.close_sub(&mark, end, 12, 1)
+    call := b.call(&.Item(71, EMPTY_LIST), &[f], &.None, t, 1)
+    last := b.close_block(root, NONE, VOID, 1)
+    (b.finish(last, &[], &[]).unwrap(), call)
+
+fn protocol(b: &mut TirBuilder, method: u32, args: &List[u32], ty: u32) -> u32:
+    b.call(&.TraitMethod(69, method, 13, EMPTY_LIST, CHOICE_BOUND, 0), args, &.None, ty, 1)
+
+# `from_list([1, 2, ..])` of `n` items, the list read twice with `shared`.
+fn listed(t: u32, n: u64, shared: bool) -> (Body, u32):
+    let mut b = builder(3, KIND_FN)
+    root := b.open_block()
+    size := b.const_value(u32(USIZE), n)
+    l := b.local(13, 0, L_ASSIGNED | L_READ, 1)
+    start := protocol(&mut b, 74, &[size], 13)
+    b.set(l, start, 1)
+    for k in 0..n:
+        at := b.place(&local_place(l))
+        lend := b.emit(REF, at, REF_MUT, 13, 1)
+        item := b.const_value(u32(I32), k + 1)
+        _ := protocol(&mut b, 73, &[lend, item], VOID)
+    list := b.get(l, READ_MOVE, 13, 1)
+    if shared:
+        _ := b.get(l, READ_COPY, 13, 1)
+    call := b.call(&.Item(72, EMPTY_LIST), &[list], &.None, t, 1)
+    end := b.close_block(root, NONE, VOID, 1)
+    (b.finish(end, &[], &[]).unwrap(), call)
+
+fn lanes_of(b: &Body, i: u32) -> List[u64]:
+    [for w in b.record(b.b[usize(i)]) => b.const_of(w).unwrap()._1]
+
+tests:
+    it("evaluates a closure at each lane"):
+        let (pool, t) = vectors()
+        let (mut b, call) = computed(t)
+        assert(fold(&pool, &mut b, &KNOWN, false))
+        assert_equal(b.tags[usize(call)], VECTOR)
+        assert_equal(lanes_of(&b, call), [5, 6, 7, 8])
+
+    it("takes a list literal of constants as lanes"):
+        let (pool, t) = vectors()
+        let (mut b, call) = listed(t, 4, false)
+        assert(fold(&pool, &mut b, &KNOWN, false))
+        assert_equal(lanes_of(&b, call), [1, 2, 3, 4])
+        assert(!b.tags.contains(&CALL))
+
+    it("keeps a list of another length or with another reader"):
+        let (pool, t) = vectors()
+        for (n, shared) in [(3u64, false), (4, true)]:
+            let (mut b, _) = listed(t, n, shared)
+            assert(!fold(&pool, &mut b, &KNOWN, false))

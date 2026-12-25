@@ -1,0 +1,223 @@
+## A program for the inliner's tests: each query answers from a table, and
+## a function no table names is an ordinary one with no body. Its passes
+## change nothing.
+use pkg.hash.xxh3.Hash128
+use pkg.inline.program.{ClosureCode, Hashed, Hint, Passes, Program, Signature}
+use pkg.own.writes.{Writes, writes_at}
+use pkg.tir.body.{Body, Callee}
+use pkg.tir.rechoose.Chosen
+use pkg.types.pool.Pool
+
+pub let NO_HASH: Hash128 = Hash128 { lo: 0, hi: 0 }
+
+## How often the target was asked for a price.
+pub struct Asked:
+    pub prices: usize = 0
+
+pub struct Fake:
+    pub release: bool = true
+    pub local_readers: bool = false
+    pub hints: Map[u32, Hint] = {}
+    pub bodies: Map[u32, *Hashed] = {}
+    pub signatures: Map[u32, Signature] = {}
+    pub results: Map[u32, u32] = {}
+    pub cold: List[u32] = []
+    pub derived: List[u32] = []
+    pub callers: Map[u32, u32] = {}
+    ## The functions whose calls may write, and the arguments each only
+    ## reads through.
+    pub writers: List[u32] = []
+    pub reads: Map[u32, u64] = {}
+    pub lent: Map[u32, u64] = {}
+    ## What a call that survives a copy costs.
+    pub retained: usize = 0
+    ## The types that hold a count, and those that are references.
+    pub counted: List[u32] = []
+    pub references: List[u32] = []
+    ## What the ownership facts say of a copy, whatever it is.
+    pub written: List[usize] = []
+    pub read_only: u64 = 0
+    pub read_through: u64 = 0
+    pub asked: *mut Asked = box(Asked {})
+
+impl Program for Fake:
+    fn release(&self) -> bool:
+        self.release
+
+    fn const_fold(&self) -> bool:
+        false
+
+    fn local_readers(&self) -> bool:
+        self.local_readers
+
+    fn wasm64(&self) -> bool:
+        false
+
+    fn inline_hint(&self, def: u32) -> Hint:
+        match self.hints.get(&def):
+            .Some(hint) => hint.clone()
+            .None => .Default
+
+    fn derived_method(&self, def: u32) -> bool:
+        self.derived.contains(&def)
+
+    fn signature(&self, def: u32) -> Signature?:
+        match self.signatures.get(&def):
+            .Some(s) =>
+                .Some(Signature { params: s.params.clone(), suspends: s.suspends, row: s.row })
+            .None => .None
+
+    fn result(&self, def: u32) -> u32?:
+        self.results.get(&def).copied()
+
+    fn suspends(&self, def: u32) -> bool:
+        match self.signatures.get(&def):
+            .Some(s) => s.suspends
+            .None => false
+
+    fn intrinsic(&self, _def: u32) -> string?:
+        .None
+
+    fn is_trait_method(&self, _def: u32) -> bool:
+        false
+
+    fn frees(&self, _def: u32) -> bool:
+        false
+
+    fn cold_item(&self, def: u32) -> bool:
+        self.cold.contains(&def)
+
+    fn sole_caller(&self, def: u32) -> u32?:
+        self.callers.get(&def).copied()
+
+    fn checked_body(&self, def: u32) -> (*Hashed)?:
+        self.bodies.get(&def).copied()
+
+    fn copy_trait(&self) -> u32:
+        0
+
+    fn reference(&self, t: u32) -> bool:
+        self.references.contains(&t)
+
+    fn counted_value(&self, t: u32) -> bool:
+        self.counted.contains(&t)
+
+    fn memory_value(&self, _t: u32) -> (bool, bool):
+        (false, false)
+
+    fn lent_referent(&self, _t: u32) -> u32?:
+        .None
+
+    fn rooted_referent(&self, _t: u32) -> u32?:
+        .None
+
+    fn counted_referent(&self, _t: u32) -> bool:
+        false
+
+    fn impl_target(&self, _callee: &Callee) -> (u32, u32)?:
+        .None
+
+    fn select_choice(&self, _trait: u32, _self_ty: u32, _targs: u32) -> Chosen?:
+        .None
+
+    fn call_may_write(&self, callee: &Callee) -> bool:
+        match callee:
+            .Item(def, _) => self.writers.contains(&def)
+            _ => true
+
+    fn call_reads(&self, callee: &Callee) -> u64?:
+        match callee:
+            .Item(def, _) => self.reads.get(&def).copied()
+            _ => .None
+
+    fn lends(&self, def: u32, _args: u32) -> u64:
+        self.lent.get(&def).copied().unwrap_or(0)
+
+    fn retained_call_cost(&self, _callee: &Callee) -> usize:
+        asked := self.asked
+        asked.prices += 1
+        self.retained
+
+    fn quiet(&self, _b: &Body, _i: usize) -> bool:
+        false
+
+    fn lifted_args(
+        &self,
+        _def: u32,
+        _args: u32,
+        _sub: u32,
+        _first: u32,
+        _own: u32,
+        _context: u32,
+    ) -> u32?:
+        .None
+
+    fn lifted_body(&self, _def: u32, _at: u32) -> Hashed?:
+        .None
+
+    fn closure_body(&self, _closure: u32) -> ClosureCode?:
+        .None
+
+    fn closure_shares(&self, _closure: u32) -> bool:
+        false
+
+impl Passes for Fake:
+    fn instantiate(&self, _pool: &mut Pool, _def: u32, _args: u32, _b: &mut Body) -> void:
+        pass
+
+    fn subst(&self, _pool: &mut Pool, _def: u32, _args: u32, t: u32) -> u32:
+        t
+
+    fn reveal(&self, _pool: &mut Pool, t: u32) -> u32?:
+        .Some(t)
+
+    fn prepare_copy(&self, _pool: &mut Pool, _b: &mut Body, hash: Hash128) -> Hash128:
+        hash
+
+    fn promote_inputs(&self, _pool: &mut Pool, _b: &mut Body) -> bool:
+        true
+
+    fn map_tags(&self, _pool: &mut Pool, _b: &mut Body) -> bool:
+        true
+
+    fn clean_copy(&self, _pool: &mut Pool, _b: &mut Body) -> void:
+        pass
+
+    fn thread_copy(&self, _pool: &mut Pool, _b: &mut Body) -> bool:
+        true
+
+    fn simplify(&self, _pool: &mut Pool, _b: &mut Body, _inlined: bool, hash: Hash128) -> Hash128?:
+        .Some(hash)
+
+    fn is_flag(&self, _pool: &mut Pool, _def: u32, _args: u32) -> bool:
+        false
+
+    fn fold_lookups(&self, _pool: &mut Pool, _b: &mut Body) -> void:
+        pass
+
+    fn fact_handle(&self, _t: u32) -> bool:
+        false
+
+    fn fold_lengths(&self, _pool: &mut Pool, _b: &mut Body) -> void:
+        pass
+
+    fn fold_fields(&self, _pool: &mut Pool, _b: &mut Body, _facts: bool) -> void:
+        pass
+
+    fn quiet_address(&self, _b: &Body, _i: usize) -> bool:
+        false
+
+    fn writes(&self, b: &Body) -> Writes:
+        writes_at(b.len(), &self.written)
+
+    fn read_only_params(&self, _b: &Body, mask: u64) -> u64:
+        self.read_only & mask
+
+    fn read_through_params(&self, _b: &Body, mask: u64) -> u64:
+        self.read_through & mask
+
+    fn promote(&self, _pool: &mut Pool, b: &Body, _mask: u64) -> Body:
+        b.clone()
+
+    fn returned_param(&self, _b: &Body) -> usize?:
+        .None

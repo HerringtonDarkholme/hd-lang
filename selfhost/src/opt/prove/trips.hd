@@ -1,0 +1,368 @@
+## Exact trip counts from the shared scalar-place inductions: a port of
+## `hd_opt::prove::unroll`. As LLVM's `ScalarEvolution`, a strict unit
+## recurrence is proved; the loop is never executed.
+##
+## Cost: one body census, then one visit to each asked innermost loop's own
+## instructions. A loop that holds another is refused before its contents
+## are looked at, so a deep nest stays linear.
+use pkg.opt.prove.facts.{Facts, prim_op, read_local, selected_arm}
+use pkg.opt.select.usize_max
+use pkg.tir.body.{Body, L_CAPTURED, is_const, word}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CONTINUE,
+    IF,
+    LOAN_CLOSE,
+    LOOP,
+    MATCH,
+    NEW_VARIANT,
+    P_ADD,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_NE,
+    P_SUB,
+    READ,
+    SCOPE,
+    SWITCH_TAG,
+    TO_ARM,
+}
+use pkg.tir.topo.is_await
+use pkg.types.intern.NONE
+use pkg.types.pool.{USIZE, VOID}
+
+## A loop's iterations and the counter reads to substitute in a copy of
+## each. The final header visit still runs; its reads have ordinal `trips`.
+pub struct Trip:
+    pub at: u32
+    pub trips: u32
+    ## Whether a read is `trips` minus its ordinal.
+    pub descending: bool
+    pub test: u32
+    pub exits_on_true: bool
+    ## The switch that a header's exit is routed through a constructor to,
+    ## and the arm its final visit takes, or `NONE`s.
+    pub terminal: (u32, u32)
+    ## Each read, and 1 when it comes after the mandatory increment.
+    pub reads: List[(u32, u32)]
+
+# A header exit that a constructor carries to a later switch or match.
+struct Route:
+    test: u32
+    exits: bool
+    transfer: u32
+    join: u32
+    exit_arm: u32
+    other: u32
+
+fn literal(b: &Body, v: u32, bits: u32) -> u64?:
+    match b.const_of(v):
+        .Some((ty, x)) if ty == u32(USIZE) => .Some(x & usize_max(bits))
+        _ => .None
+
+fn last_of(b: &Body, blk: u32) -> u32:
+    n := b.record_len(b.a[usize(blk)])
+    if n == 0: NONE else: b.extra[usize(b.a[usize(blk)]) + n]
+
+# The variant that transfer `x` carries to block `join` in a constructor,
+# or `NONE`.
+fn carried(b: &Body, x: u32, join: u32) -> u32:
+    if x == NONE || b.tags[usize(x)] != BREAK || b.label_inst[usize(b.a[usize(x)])] != join:
+        return NONE
+    made := b.b[usize(x)]
+    if is_const(made) || b.tags[usize(made)] != NEW_VARIANT: NONE else: b.a[usize(made)]
+
+# A value-producing scope can route its failure through a match. The whole
+# match stays in each copy; only the final header is proved to leave the
+# loop.
+fn matched_exit(p: &Facts, l: u32, exit: u32, arm: u32, m: u32) -> Route?:
+    b := &p.b
+    topo := &p.topo
+    root := b.a[usize(l)]
+    value := b.a[usize(m)]
+    if is_const(value):
+        return .None
+    scope := usize(value)
+    join := b.a[scope]
+    if (
+        b.tags[scope] != SCOPE
+        || topo.blk[scope] != root
+        || topo.blk[usize(m)] != root
+        || b.record_len(b.b[scope]) != 0
+        || b.b[usize(join)] != NONE
+        || p.sets.breaks[usize(join)] != 2
+        || !p.dominates(value, m)
+        || last_of(b, arm) != exit
+    ):
+        return .None
+    arms := b.record(b.b[usize(m)])
+    if arms.len() != 3:
+        return .None
+    decision := b.record(b.a[usize(arms[0])])
+    if decision.len() != 4:
+        return .None
+    switch := usize(decision[2])
+    end := usize(decision[3])
+    if (
+        b.tags[end] != BLOCK
+        || b.record_len(b.a[end]) != 0
+        || b.tags[switch] != SWITCH_TAG
+        || b.a[switch] != value
+    ):
+        return .None
+    cases := b.record(b.b[switch])
+    if cases.len() != 3 || cases[1] != decision[0] || cases[2] != decision[1]:
+        return .None
+    other := last_of(b, join)
+    success := carried(b, other, join)
+    if success == NONE:
+        return .None
+    let test = NONE
+    for i in b.record(b.a[usize(join)]):
+        if b.tags[usize(i)] == IF:
+            test = i
+            break
+    if test == NONE || b.record_len(b.b[usize(test)]) != 2:
+        return .None
+    sides := b.record(b.b[usize(test)])
+    if (sides[0] == NONE) == (sides[1] == NONE):
+        return .None
+    exits := sides[0] != NONE
+    block := if exits: sides[0] else: sides[1]
+    transfer := last_of(b, block)
+    fail := carried(b, transfer, join)
+    if fail == NONE || (fail == cases[0]) == (success == cases[0]):
+        return .None
+    selected := if fail == cases[0]: cases[1] else: cases[2]
+    jump := last_of(b, selected)
+    if jump == NONE || b.tags[usize(jump)] != TO_ARM || b.a[usize(jump)] > 1:
+        return .None
+    if arms[usize(b.a[usize(jump)]) + 1] != arm:
+        return .None
+    # No other control flow may skip either transfer.
+    for path in [arm, block, selected]:
+        list := b.record(b.a[usize(path)])
+        for k in 0..list.len() - 1:
+            tag := b.tags[usize(list[k])]
+            if tag != LOAN_CLOSE && tag != NEW_VARIANT:
+                return .None
+    .Some(Route { test, exits, transfer, join, exit_arm: arm, other })
+
+# Inlining can leave an exit as a constructor stored before a scope's
+# transfer, then a switch on the scope's forwarded result: that single edge
+# is followed. All effects stay in the copies.
+fn continuation(p: &Facts, l: u32) -> Route?:
+    b := &p.b
+    topo := &p.topo
+    counters := &p.counters
+    root := b.a[usize(l)]
+    let exit = NONE
+    for i in p.nest.own(l):
+        p.scan(1)
+        if b.tags[usize(i)] == BREAK && b.label_inst[usize(b.a[usize(i)])] == l:
+            if exit != NONE:
+                return .None
+            exit = i
+    if exit == NONE:
+        return .None
+    exit_arm := topo.blk[usize(exit)]
+    switch := topo.owner[usize(exit_arm)]
+    if switch == NONE:
+        return .None
+    if b.tags[usize(switch)] == MATCH:
+        return matched_exit(p, l, exit, exit_arm, switch)
+    if (
+        b.tags[usize(switch)] != SWITCH_TAG
+        || topo.blk[usize(switch)] != root
+        || b.record_len(b.a[usize(exit_arm)]) != 1
+    ):
+        return .None
+    read := counters.source(b.a[usize(switch)])
+    local := read_local(b, read)?
+    emptied := p.sets.empty_count(local)
+    if (
+        p.sets.referenced[local]
+        || b.local_flags[local] & L_CAPTURED != 0
+        || emptied > 1
+        || (emptied == 1 && p.sets.first_empty(local) != read)
+        || p.sets.stores.count(local) != 2
+    ):
+        return .None
+    let (store, made) = p.sets.stores.get(local, 0)
+    let (other, _) = p.sets.stores.get(local, 1)
+    if is_const(made) || b.tags[usize(made)] != NEW_VARIANT || topo.loop_of[usize(made)] != l:
+        return .None
+    block := topo.blk[usize(store)]
+    test := topo.owner[usize(block)]
+    if test == NONE || b.tags[usize(test)] != IF:
+        return .None
+    around := usize(topo.blk[usize(test)])
+    if counters.scope_block[around] != root || b.b[around] != NONE:
+        return .None
+    items := b.record(b.a[usize(block)])
+    if (
+        items.len() != 3
+        || items[0] != made
+        || items[1] != store
+        || b.tags[usize(items[2])] != BREAK
+    ):
+        return .None
+    transfer := items[2]
+    join := b.label_inst[usize(b.a[usize(transfer)])]
+    if (
+        !p.dominates(join, read)
+        || p.nest.child_above(join, other).is_none()
+        || !p.dominates(test, other)
+    ):
+        return .None
+    sides := b.record(b.b[usize(test)])
+    if sides.len() != 2:
+        return .None
+    exits := sides[0] == block && sides[1] == NONE
+    if !exits && (sides[0] != NONE || sides[1] != block):
+        return .None
+    arms := b.record(b.b[usize(switch)])
+    if arms.is_empty():
+        return .None
+    let selected = arms[arms.len() - 1]
+    let k: usize = 0
+    while k + 2 < arms.len():
+        if arms[k] == b.a[usize(made)]:
+            selected = arms[k + 1]
+            break
+        k += 2
+    if selected != exit_arm:
+        return .None
+    .Some(Route { test, exits, transfer, join, exit_arm, other })
+
+## The exact iterations of `Loop` `l`, when its test counts a `usize` from
+## 0 up to a literal or from a literal down to 0, and no edge skips the
+## step.
+pub fn exact(p: &Facts, l: u32, bits: u32) -> Trip?:
+    b := &p.b
+    topo := &p.topo
+    if b.tags.get(usize(l)) != .Some(LOOP):
+        return .None
+    own := p.nest.own(l)
+    for i in &own:
+        p.scan(1)
+        if b.tags[usize(*i)] == LOOP:
+            return .None
+    let guard: (u32, bool, u32) = (NONE, false, NONE)
+    let route: Route? = .None
+    match p.prefix_guard(l):
+        .Some(g) if g._2 == l => guard = g
+        _ =>
+            r := continuation(p, l)?
+            guard = (r.test, r.exits, r.join)
+            route = .Some(r)
+    let (test, exits, _) = guard
+    if b.ty[usize(test)] != VOID || p.awaits[usize(topo.sub[usize(l)])]:
+        return .None
+    c := b.a[usize(test)]
+    if is_const(c) || prim_op(b, usize(c)) == NONE || b.record_len(b.b[usize(c)]) != 2:
+        return .None
+    x := b.extra[usize(b.b[usize(c)]) + 1]
+    y := b.extra[usize(b.b[usize(c)]) + 2]
+    op := prim_op(b, usize(c))
+    # The whole exiting test must be the comparison. A countdown that goes
+    # on while nonzero can subtract one without wrapping.
+    let current = x
+    let bound = y
+    let descending = false
+    if op == (if exits: P_GE else: P_LT):
+        pass
+    else if op == (if exits: P_LE else: P_GT):
+        current = y
+        bound = x
+    else if op == (if exits: P_EQ else: P_NE):
+        descending = true
+        if literal(b, y, bits) != .Some(0):
+            if literal(b, x, bits) != .Some(0):
+                return .None
+            current = y
+            bound = x
+    else:
+        return .None
+    if b.value_ty(current) != .Some(u32(USIZE)):
+        return .None
+    ind := p.recurrence(l, &guard, current, bound, if descending: P_SUB else: P_ADD)?
+    if !descending && literal(b, ind.initial, bits) != .Some(0):
+        return .None
+    match &route:
+        .Some(r) if !p.dominates(ind.step, r.other) => return .None
+        _ => pass
+    count := literal(b, if descending: ind.initial else: ind.len, bits)?
+    if count > 0xFFFF_FFFF || b.b[usize(b.a[usize(l)])] != NONE:
+        return .None
+    exit := match &route:
+        .Some(r) => r.exit_arm
+        .None =>
+            b.record(b.b[usize(ind.test)]).get(if ind.outcome: 1usize else: 0usize).unwrap_or(NONE)
+    let mut reads: List[(u32, u32)] = []
+    for i in &own:
+        p.scan(1)
+        tag := b.tags[usize(*i)]
+        if tag == LOOP || tag == CONTINUE || is_await(tag):
+            return .None
+        if tag == BREAK:
+            target := b.label_inst.get(usize(b.a[usize(*i)]))?
+            # Like a return, an enclosing exit cannot reach the next copy.
+            if target != l && !p.nest.in_loop(target, l):
+                continue
+            if target == l:
+                block := topo.blk[usize(*i)]
+                if block != exit:
+                    # The other arm of a constant decision cannot exit.
+                    owner := topo.owner[usize(block)]
+                    if owner == NONE:
+                        return .None
+                    taken := selected_arm(b, usize(owner))
+                    if taken == NONE || taken == block:
+                        return .None
+                continue
+            match &route:
+                .Some(r) =>
+                    # Only the certified failure may jump past the step.
+                    if (
+                        *i != r.transfer
+                        && p.nest.child_above(target, ind.step).is_some()
+                        && !p.dominates(ind.step, *i)
+                        && !p.dominates(r.join, *i)
+                    ):
+                        return .None
+                .None =>
+                    # An internal exit rejoins before the step or is
+                    # dominated by it: neither can skip it.
+                    if !p.dominates(target, ind.step) && !p.dominates(ind.step, *i):
+                        return .None
+        else if tag == READ && p.counters.place(b, *i) == .Some(ind.current):
+            after := p.dominates(ind.step, *i)
+            # An early return can read the counter in an arm before the
+            # step: its statement then precedes the step.
+            if !after && !p.dominates(*i, ind.step):
+                up := p.nest.child_above(topo.blk[usize(ind.step)], *i)?
+                if topo.pos[usize(up)] >= topo.pos[usize(ind.step)]:
+                    return .None
+            reads.push((*i, if after: 1 else: 0))
+    let terminal: (u32, u32) = (NONE, NONE)
+    match &route:
+        .Some(r) =>
+            switch := topo.owner[usize(r.exit_arm)]
+            if b.tags[usize(switch)] == SWITCH_TAG:
+                terminal = (switch, r.exit_arm)
+        .None => pass
+    .Some(
+        Trip {
+            at: l,
+            trips: u32(count),
+            descending,
+            test: ind.test,
+            exits_on_true: !ind.outcome,
+            terminal,
+            reads,
+        },
+    )

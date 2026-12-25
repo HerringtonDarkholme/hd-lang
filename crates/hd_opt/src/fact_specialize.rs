@@ -6,6 +6,7 @@ use hd_tir::ir::{Body, Callee, PrimOp, Ref, Tag};
 use hd_types::Ty;
 
 use crate::inline::OptEnv;
+use crate::inline::recorded;
 
 /// A transparent record constructor. Each field is a direct read of
 /// the corresponding parameter. Reject stores, calls and control flow:
@@ -43,6 +44,12 @@ fn constructor(body: &Body) -> Option<(Ty, usize)> {
 }
 
 pub fn specialize_calls(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+    recorded(env, "fact_calls", body, hash, |env, body| {
+        calls(env, body, hash)
+    })
+}
+
+fn calls(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
     if env.memo().is_none() {
         return hash;
     }

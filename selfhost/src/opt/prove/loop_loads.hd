@@ -1,0 +1,789 @@
+## Invariant loads read once before their loop, and bounds guards that a
+## dominating loop test decides, in release: a port of
+## `hd_opt::prove::loop_loads`, whose module comment gives the soundness of
+## each rule. As LLVM's `LICM` and `ConstraintElimination` with a scoped
+## alias model: a loop that writes no memory gives up every load of a
+## place nothing changes; one whose writers are scoped to other parameters,
+## or write only one header's room, gives up the loads those cannot reach.
+##
+## Cost: one census marks, by preorder number, the writers, the loads
+## through a reference and the guards; a loop asks by a binary search per
+## block it runs and walks only its marked members.
+use pkg.opt.prove.facts.{Facts, Induction, loop_test, new_local}
+use pkg.opt.prove.load_reuse.{range_end, store_key}
+use pkg.opt.prove.memory.{is_pure, writes_memory}
+use pkg.opt.prove.places.{Def, Defs, defs}
+use pkg.opt.prove.readback.available
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    L_CAPTURED_ASSIGNED,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    READ_BORROW,
+    READ_COPY,
+    READ_MOVE,
+    ROOT_LOCAL,
+    is_const,
+    word,
+}
+use pkg.tir.captures.storage_exposure
+use pkg.tir.facts.stored_local
+use pkg.tir.spans.loop_holds
+use pkg.tir.splice.{Edits, Insert, edits, push_record}
+use pkg.tir.tag.{AND, CALL, CALL_VALUE, DROP, IF, INTRINSIC, I_EMPTY, LOOP, MATCH, OR, READ, STORE}
+use pkg.tir.topo.{Topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, PRIMS, STRING, USIZE, VOID}
+
+let ALL: u32 = 0xFFFF_FFFF
+
+# The private records whose direct field writes are known: a local with one
+# whole initializer, its address never taken, changed only by its own
+# fields' stores. As LLVM's SROA tells an address taken through a stored
+# reference from one of the record.
+struct FieldWrites:
+    exposed: List[bool]
+    init: List[u32]
+    changed: Map[(u32, u32), bool]
+
+fn field_writes(p: &Facts) -> FieldWrites:
+    b := &p.b
+    let mut init: List[u32] = List::filled(b.local_ty.len(), NONE)
+    let mut changed: Map[(u32, u32), bool] = {}
+    exposed := storage_exposure(b)
+    p.scan(b.len())
+    for l in 0..init.len():
+        n := p.sets.stores.count(l)
+        if exposed[l] || p.sets.loan_roots[l] || b.local_flags[l] & L_PARAM != 0 || n == 0:
+            continue
+        let (first, value) = p.sets.stores.get(l, 0)
+        if value == NONE:
+            continue
+        let simple = true
+        for k in 1..n:
+            p.scan(1)
+            let (store, whole) = p.sets.stores.get(l, k)
+            v := view(b, b.a[usize(store)])
+            if v.to - v.from != 1 || b.extra[v.from] & PROJ_KIND != PROJ_FIELD:
+                simple = false
+                break
+            changed[(word(l), b.extra[v.from] & PROJ_INDEX)] = true
+            if whole != NONE:
+                simple = false
+                break
+        if simple && n > 1:
+            init[l] = first
+    FieldWrites { exposed, init, changed }
+
+impl FieldWrites:
+    # Whether instruction `x` writes only a private record's own slot: a
+    # store the loop facts track, a drop that releases nothing, or the mark
+    # that empties a slot right after its move.
+    fn private_write(&self, p: &Facts, x: u32) -> bool:
+        b := &p.b
+        i := usize(x)
+        tag := b.tags[i]
+        let place: u32 = 0
+        if tag == STORE:
+            return match stored_local(b, i):
+                .Some((l, _)) => self.init[usize(l)] != NONE && !p.cell(x, usize(l))
+                .None => false
+        if tag == DROP:
+            place = b.a[i]
+        else if (
+            tag == INTRINSIC
+            && b.a[i] == I_EMPTY
+            && i > 0
+            && b.tags[i - 1] == READ
+            && b.b[i - 1] == READ_MOVE
+            && p.topo.blk[i] == p.topo.blk[i - 1]
+            && p.topo.pos[i] > 0
+            && p.topo.pos[i] - 1 == p.topo.pos[i - 1]
+        ):
+            place = b.a[i - 1]
+        else:
+            return false
+        v := view(b, place)
+        match v.local():
+            .Some(l) =>
+                (
+                    v.whole()
+                    && !p.cell(x, usize(l))
+                    && !self.exposed[usize(l)]
+                    && (tag != DROP || !p.cx.release_effect(b.local_ty[usize(l)]))
+                )
+            .None => false
+
+# A primitive type's bit; none for a string, which owns memory. Different
+# primitive leaves of counted objects cannot overlap.
+fn scalar_bit(ty: u32) -> u32:
+    if ty < u32(PRIMS) && ty != u32(STRING): 1u32 << ty else: 0
+
+# The bit of a direct field store through a counted pointer, or 0.
+fn counted_store(p: &Facts, x: u32) -> u32:
+    b := &p.b
+    i := usize(x)
+    if b.tags[i] != STORE:
+        return 0
+    v := view(b, b.a[i])
+    match v.local():
+        .Some(l) =>
+            if (
+                v.to - v.from == 2
+                && v.first_is_deref(b)
+                && b.extra[v.from + 1] & PROJ_KIND == PROJ_FIELD
+                && p.counted_pointer(b.local_ty[usize(l)])
+            ):
+                return scalar_bit(b.value_ty(b.b[i]).unwrap_or(NONE))
+            0
+        .None => 0
+
+# Whether writer `x` is a typed `Ptr` operation, which cannot change the
+# bytes of a live shared referent (`module.rt.ptr.write.shared`).
+fn pointer_access(p: &Facts, x: u32) -> bool:
+    b := &p.b
+    if b.tags[usize(x)] == CALL:
+        name := p.intrinsic(x)
+        return name == "ptr_write" || name == "ptr_read"
+    if b.tags[usize(x)] != STORE:
+        return false
+    v := view(b, b.a[usize(x)])
+    match v.value():
+        .Some(r) =>
+            if !v.first_is_deref(b) || !fields_from(b, v.from + 1, v.to):
+                return false
+            address := p.counters.source(r)
+            !is_const(address) && p.intrinsic(address) == "ptr_mut"
+        .None => false
+
+fn fields_from(b: &Body, from: usize, to: usize) -> bool:
+    for k in from..to:
+        if b.extra[k] & PROJ_KIND != PROJ_FIELD:
+            return false
+    true
+
+# A read group leaving its loop.
+struct Hoist:
+    l: u32
+    key: u32
+    ty: u32
+    loads: List[u32]
+
+# An inner loop's counter that only steps down by one on a positive test.
+struct Down:
+    local: usize
+    test: u32
+    outcome: bool
+
+struct Census:
+    defs: Defs
+    fields: FieldWrites
+    # The instructions that may write memory before each one, and those not
+    # scoped to a distinct mutable borrowed parameter.
+    kills: List[u32] = [0]
+    unscoped_kills: List[u32] = [0]
+    # Whether an instruction runs only on some trips of its loop.
+    conditional: List[bool]
+    # Each room pointer walk's header parameter, or `NONE`.
+    origins: Map[u32, u32] = {}
+    # Each inner loop's down counter.
+    descending: Map[u32, Down?] = {}
+    claimed: List[bool]
+    # The loop being asked, its first instruction, whether nothing in it
+    # writes memory, and whether every writer leaves a shared parameter's
+    # referent alone.
+    l: u32 = NONE
+    first: u32 = 0
+    read_only: bool = false
+    parameter_stable: bool = false
+    # The primitive fields written through counted pointers, or `ALL` for
+    # an unknown writer.
+    written: u32 = 0
+    # The parameter whose header's room every writer writes, or `NONE`.
+    room_writes: u32 = NONE
+    crosses_call: bool = false
+
+# Whether each instruction runs only on some trips of its loop: under a
+# genuine conditional, not under the arm of a loop's own test that goes on.
+fn conditionals(p: &Facts) -> List[bool]:
+    b := &p.b
+    n := b.len()
+    let mut entered: List[bool] = List::filled(n, false)
+    for i in 0..n:
+        if b.tags[i] != LOOP:
+            continue
+        match loop_test(b, word(i)):
+            .Some((test, _, a, bails)) =>
+                if a != bails:
+                    arms := b.record(b.b[usize(test)])
+                    body := arms[if a: 1usize else: 0usize]
+                    if body != NONE:
+                        entered[usize(body)] = true
+            .None => pass
+    let mut out: List[bool] = List::filled(n, false)
+    let i = n
+    # Blocks follow their contents, so an owner is decided first.
+    while i > 0:
+        i -= 1
+        blk := p.topo.blk[i]
+        if blk == NONE:
+            continue
+        owner := p.topo.owner[usize(blk)]
+        if owner == NONE:
+            continue
+        tag := b.tags[usize(owner)]
+        if tag == IF:
+            out[i] = !entered[usize(blk)]
+        else if tag == MATCH || tag == AND || tag == OR:
+            out[i] = true
+        else if tag != LOOP:
+            out[i] = out[usize(owner)]
+    out
+
+fn by_entry(marks: &mut List[(u32, u32)]) -> void:
+    marks.sort_by_key(fn(m: &(u32, u32)) -> u32: m._0)
+
+## Reads the body's invariant loads before their loops and decides its
+## guards. An error is a malformed body, whose splice fails.
+pub fn run(p: &mut Facts) -> Result[void, string]:
+    n := p.b.len()
+    let mut c = Census {
+        defs: defs(&p.b),
+        fields: field_writes(p),
+        conditional: conditionals(p),
+        claimed: List::filled(n, false),
+    }
+    p.scan(n)
+    let mut reads = available()
+    # Each pairs an instruction with its preorder number.
+    let mut writers: List[(u32, u32)] = []
+    let mut unscoped: List[(u32, u32)] = []
+    let mut calls: List[(u32, u32)] = []
+    let mut loads: List[(u32, u32)] = []
+    let mut guards: List[(u32, u32)] = []
+    let mut pointers: Map[u32, bool] = {}
+    let mut rooms: Map[u32, u32] = {}
+    let mut scalars: Map[u32, u32] = {}
+    for i in 0..n:
+        x := word(i)
+        tag := p.b.tags[i]
+        kill := !c.fields.private_write(p, x) && writes_memory(p, x)
+        let scoped = false
+        if kill:
+            match store_key(p, &mut c.defs, x):
+                .Some((_, s)) => scoped = s
+                .None => pass
+        c.kills.push(c.kills[i] + (if kill: 1u32 else: 0u32))
+        c.unscoped_kills.push(c.unscoped_kills[i] + (if kill && !scoped: 1u32 else: 0u32))
+        e := p.nest.entry[i]
+        if e == NONE:
+            continue
+        in_loop := p.topo.loop_of[i] != NONE
+        if in_loop:
+            # A dedicated operation that writes nothing implies no call.
+            let crosses = tag == CALL_VALUE || (tag == INTRINSIC && kill)
+            if tag == CALL:
+                name := p.intrinsic(x)
+                crosses = name != "panic" && !is_pure(name)
+            if crosses:
+                calls.push((e, x))
+            if !p.awaits[usize(p.topo.sub[i])]:
+                reads.visit(p, x, &c.kills)
+        if kill:
+            writers.push((e, x))
+            let pointer = false
+            if !scoped && in_loop:
+                if tag == STORE:
+                    place := p.b.a[i]
+                    match pointers.get(&place):
+                        .Some(known) => pointer = *known
+                        .None =>
+                            pointer = pointer_access(p, x)
+                            pointers[place] = pointer
+                else if tag == CALL:
+                    pointer = pointer_access(p, x)
+            if !scoped && !pointer:
+                unscoped.push((e, x))
+                if in_loop:
+                    bit := counted_store(p, x)
+                    if bit != 0:
+                        scalars[x] = bit
+            # A raw store is still an unscoped writer: its room proves only
+            # that the header owning the allocation stays.
+            let raw = false
+            if in_loop && tag == STORE:
+                raw = match view(&p.b, p.b.a[i]).root:
+                    .Ptr(_) => true
+                    _ => false
+            if pointer || raw:
+                header := c.room_object(p, x)
+                if header != NONE:
+                    rooms[x] = header
+        else if in_loop && c.load_through_ref(p, x):
+            loads.push((e, x))
+        else if in_loop && p.guard_shape(x).is_some():
+            guards.push((e, x))
+    by_entry(&mut writers)
+    by_entry(&mut unscoped)
+    by_entry(&mut calls)
+    by_entry(&mut loads)
+    by_entry(&mut guards)
+    let mut decided: List[u32] = []
+    let mut hoists: List[Hoist] = []
+    # Outer loops first (a loop follows its body), so a load leaves the
+    # outermost loop it is invariant in.
+    let at = n
+    while at > 0:
+        at -= 1
+        if p.b.tags[at] != LOOP || p.awaits[usize(p.topo.sub[at])]:
+            continue
+        l := word(at)
+        let .Some(first) = p.nest.loop_first(l) else:
+            continue
+        c.l = l
+        c.first = first
+        c.read_only = !loop_holds(&p.nest, l, &writers)
+        c.parameter_stable = !loop_holds(&p.nest, l, &unscoped)
+        c.crosses_call = loop_holds(&p.nest, l, &calls)
+        c.written = ALL
+        c.room_writes = NONE
+        if !c.read_only:
+            let bits: u32 = 0
+            let room = NONE
+            let one_room = true
+            let start = true
+            for x in p.members(l, &writers):
+                match scalars.get(&x):
+                    .Some(bit) if bits != ALL => bits |= *bit
+                    _ => bits = ALL
+                header := rooms.get(&x).copied().unwrap_or(NONE)
+                one_room = one_room && header != NONE && (start || header == room)
+                if start:
+                    room = header
+                start = false
+            c.written = bits
+            if one_room:
+                c.room_writes = room
+        body := p.members(l, &loads)
+        c.decide_guards(p, &guards, &mut decided)
+        c.invariant_loads(p, &body, &mut hoists)
+    let mut ed = edits()
+    reads.apply(p, &mut ed, &mut decided)
+    if !decided.is_empty():
+        no := word(p.b.consts.len()) | CONST_BIT
+        p.b.consts.push((u32(BOOL), 0))
+        for g in &decided:
+            p.b.a[usize(*g)] = no
+    for h in &hoists:
+        c.hoist(p, h, &mut ed)
+    if !ed.is_empty():
+        _ := ed.apply(&mut p.b, &p.topo)?
+    .Ok(())
+
+# The first instruction of the outermost loop around `at` that loop `l` is
+# outside of, or `at`: where a value read at `at` may last have been read
+# before `l` ends.
+fn reach(topo: &Topology, at: u32, l: u32) -> u32:
+    let out = at
+    let lp = topo.loop_of[usize(at)]
+    while lp != NONE && !(topo.first[usize(lp)] <= l && l <= lp):
+        out = topo.first[usize(lp)]
+        lp = topo.loop_of[usize(lp)]
+    out
+
+impl Census:
+    # Reads `h`'s place into a new local before its loop, and its loads from
+    # the local.
+    fn hoist(&self, p: &mut Facts, h: &Hoist, ed: &mut Edits) -> void:
+        n := word(p.b.len())
+        root := self.defs.root_of(h.key)
+        name := p.b.local_syn[usize(root)]
+        local := new_local(&mut p.b, h.ty, p.cx.load_name(), name) | BARE_LOCAL
+        let mut words: List[u32] = [ROOT_LOCAL, root]
+        for s in self.defs.proj(h.key):
+            words.push(s)
+        place := push_record(&mut p.b, &words)
+        l := usize(h.l)
+        syn := p.b.syn[l]
+        mode := p.b.b[usize(h.loads[0])]
+        block := p.topo.blk[l]
+        pos := p.topo.pos[l]
+        read := n + ed.insert(Insert { block, pos, tag: READ, a: place, b: mode, ty: h.ty, syn })
+        _ := ed.insert(Insert { block, pos, tag: STORE, a: local, b: read, ty: VOID, syn })
+        for x in &h.loads:
+            p.b.tags[usize(*x)] = READ
+            p.b.a[usize(*x)] = local
+            p.b.b[usize(*x)] = mode
+
+    # The parameter whose header's room pointer writer `x` writes through,
+    # or `NONE`: the pointer is offset from a room pointer read out of
+    # `*$p`. Each step goes to an earlier instruction, and each offset is
+    # visited once across the writers that share a chain.
+    fn room_object(&mut self, p: &Facts, x: u32) -> u32:
+        b := &p.b
+        i := usize(x)
+        let v = NONE
+        if b.tags[i] == STORE:
+            dest := view(b, b.a[i])
+            match dest.root:
+                # A dereference of a pointer stored in the room could write
+                # the header itself.
+                .Ptr(value) =>
+                    if fields_from(b, dest.from, dest.to):
+                        v = value
+                .Value(value) =>
+                    address := p.counters.source(value)
+                    if !is_const(address):
+                        v = b.call_args(usize(address)).get(0).unwrap_or(NONE)
+                _ => pass
+        else if b.tags[i] == CALL:
+            v = b.call_args(i).get(0).unwrap_or(NONE)
+        let mut path: List[u32] = []
+        let result = NONE
+        let before = x
+        while v != NONE:
+            v = p.source(v)
+            if is_const(v) || v >= before:
+                break
+            match self.origins.get(&v):
+                .Some(known) =>
+                    result = *known
+                    break
+                .None => pass
+            path.push(v)
+            before = v
+            j := usize(v)
+            if b.tags[j] == READ && p.cx.room_pointer(b, b.a[j]):
+                match self.defs.place(p, &view(b, b.a[j]), v):
+                    .Some(d) =>
+                        if self.direct(d.key):
+                            result = self.defs.root_of(d.key)
+                    .None => pass
+                break
+            if p.intrinsic(v) != "ptr_offset":
+                break
+            v = b.call_args(j).get(0).unwrap_or(NONE)
+        for row in &path:
+            self.origins[*row] = result
+        result
+
+    # Whether key `k` goes through its root local's own reference only.
+    fn direct(&self, k: u32) -> bool:
+        self.defs.deref_count(k) == 1 && self.defs.first_step(k) == PROJ_DEREF
+
+    # Whether `x` is a copy load or a borrow of a place whose definition
+    # goes through a reference.
+    fn load_through_ref(&mut self, p: &Facts, x: u32) -> bool:
+        if !loads_place(p, x):
+            return false
+        match self.defs.place(p, &view(&p.b, p.b.a[usize(x)]), x):
+            .Some(d) => self.defs.deref_count(d.key) != 0
+            .None => false
+
+    # Definition `d`'s key, where its root local keeps the value it had
+    # where the chain read it, from there or `from`, whichever is earlier,
+    # to the loop's end, and nothing writes the memory read on its way in
+    # that range.
+    fn holds(&self, p: &Facts, d: &Def, from: u32) -> u32?:
+        b := &p.b
+        l := self.l
+        r := usize(self.defs.root_of(d.key))
+        let lo = reach(&p.topo, d.root_at, l)
+        if from < lo:
+            lo = from
+        if d.mem_at != NONE:
+            let low = reach(&p.topo, d.mem_at, l)
+            if from < low:
+                low = from
+            if self.kills[usize(l) + 1] != self.kills[usize(low) + 1]:
+                return .None
+        next := p.sets.stores.before(r, lo + 1)
+        if (
+            !p.cell(l, r)
+            && b.local_flags[r] & L_CAPTURED_ASSIGNED == 0
+            && !p.sets.referenced[r]
+            && (next == p.sets.stores.count(r) || p.sets.stores.get(r, next)._0 > l)
+            && (p.sets.empty_count(r) == 0 || !p.sets.emptied(b, r, lo, l, &self.defs.proj(d.key)))
+        ):
+            return .Some(d.key)
+        # Only a read rooted inside this loop may name a private record's
+        # unchanged reference field, live on entry even if the loop never
+        # runs.
+        init := self.fields.init[r]
+        if (
+            init == NONE
+            || d.root_at < self.first
+            || d.root_at < init
+            || p.cell(l, r)
+            || self.defs.deref_count(d.key) != 1
+            || !p.dominates(init, l)
+            || (p.sets.empty_count(r) != 0 && p.sets.first_empty(r) <= l)
+        ):
+            return .None
+        path := self.defs.proj(d.key)
+        if path.len() < 2 || path[0] & PROJ_KIND != PROJ_FIELD || path[1] != PROJ_DEREF:
+            return .None
+        field := path[0] & PROJ_INDEX
+        if self.fields.changed.contains_key(&(word(r), field)):
+            return .None
+        match p.cx.field(b.local_ty[r], field):
+            .Some(ty) if p.cx.shared_ref(ty) => .Some(d.key)
+            _ => .None
+
+    # The key of copy load `x` through a reference, read where no local on
+    # its way changes after `from`.
+    fn load_key(&mut self, p: &Facts, x: u32, from: u32) -> u32?:
+        if is_const(x) || !loads_place(p, x):
+            return .None
+        d := self.defs.place(p, &view(&p.b, p.b.a[usize(x)]), x)?
+        key := self.holds(p, &d, from)?
+        if self.defs.deref_count(key) != 0: .Some(key) else: .None
+
+    # The loop's loads through a reference whose place nothing in the loop
+    # changes, grouped by place, type and mode.
+    fn invariant_loads(&mut self, p: &Facts, body: &List[u32], out: &mut List[Hoist]) -> void:
+        b := &p.b
+        let mut found: List[Hoist] = []
+        let mut groups: Map[(u32, u32, u32), usize] = {}
+        for x in body:
+            i := usize(*x)
+            if self.claimed[i]:
+                continue
+            # As LLVM's MachineLICM, no speculative cheap read under
+            # register pressure: an inner loop may never demand a value that
+            # would stay live across every call.
+            if self.crosses_call && p.topo.loop_of[i] != self.l:
+                continue
+            let .Some(key) = self.load_key(p, *x, self.before_loop()) else:
+                continue
+            if !self.ready(p, self.defs.root_of(key)):
+                continue
+            if (
+                !self.read_only
+                && !self.frozen(p, key)
+                && !self.room_frozen(p, key)
+                && !self.disjoint(p, key, i)
+            ):
+                continue
+            group := (key, b.ty[i], b.b[i])
+            match groups.get(&group):
+                .Some(g) => found[*g].loads.push(*x)
+                .None =>
+                    groups[group] = found.len()
+                    found.push(Hoist { l: self.l, key, ty: b.ty[i], loads: [*x] })
+        for h in found:
+            # A value only conditional uses demand is not worth its live
+            # range across a call.
+            let wanted = !self.crosses_call
+            for x in &h.loads:
+                wanted = wanted || !self.conditional[usize(*x)]
+            if wanted:
+                for x in &h.loads:
+                    self.claimed[usize(*x)] = true
+                out.push(h)
+
+    fn before_loop(&self) -> u32:
+        if self.first == 0: 0 else: self.first - 1
+
+    # A shared parameter stable under this loop's scoped writers.
+    fn frozen(&self, p: &Facts, key: u32) -> bool:
+        self.parameter_stable && self.shared_formal(p, key)
+
+    fn shared_formal(&self, p: &Facts, key: u32) -> bool:
+        k := usize(self.defs.root_of(key))
+        self.direct(key) && p.cx.shared_ref(p.b.local_ty[k]) && p.fixed(self.l, k)
+
+    # Whether load `i` reads a primitive that no writer of the loop writes.
+    fn disjoint(&self, p: &Facts, key: u32, i: usize) -> bool:
+        b := &p.b
+        if self.written == ALL || b.b[i] != READ_COPY || !self.shared_formal(p, key):
+            return false
+        bit := scalar_bit(b.ty[i])
+        if bit != 0:
+            return self.written & bit == 0
+        self.written & (1u32 << u32(USIZE)) == 0 && p.cx.room_pointer(b, b.a[i])
+
+    # A header parameter's place whose room is all this loop writes: the
+    # room never holds the header.
+    fn room_frozen(&self, p: &Facts, key: u32) -> bool:
+        k := self.defs.root_of(key)
+        self.room_writes == k && self.direct(key) && p.fixed(self.l, usize(k))
+
+    # Whether local `k` holds a value where the loop starts.
+    fn ready(&self, p: &Facts, l: u32) -> bool:
+        k := usize(l)
+        if p.b.local_flags[k] & L_PARAM != 0:
+            return true
+        init := self.fields.init[k]
+        if init != NONE && p.dominates(init, self.l):
+            return true
+        for s in 0..p.sets.stores.count(k):
+            if p.dominates(p.sets.stores.get(k, s)._0, self.l):
+                return true
+        false
+
+    # The loop's guards `if i >= n: panic` that its test `i < m` decides,
+    # `n` and `m` the same value or loads of one unchanged place.
+    fn decide_guards(&mut self, p: &Facts, marked: &List[(u32, u32)], out: &mut List[u32]) -> void:
+        if marked.is_empty() || !loop_holds(&p.nest, self.l, marked):
+            return
+        let .Some(ind) = p.induction(self.l) else:
+            return
+        bound := self.bound_key(p, ind.len)
+        # A loop that writes memory decides only by a frozen bound, and only
+        # for an induction no reference reaches.
+        if !self.read_only:
+            if bound == NONE:
+                return
+            match ind.current:
+                .Local(k) if p.sets.referenced[k] => return
+                _ => pass
+        for x in p.members(self.l, marked):
+            if p.guarded_by(&ind, x) && self.decides(p, &ind, bound, x):
+                out.push(x)
+
+    # The key of the bound's place, unchanged from its load through the
+    # loop, or `NONE`. A load before the loop reaches it again through each
+    # enclosing loop the load is outside of, whose whole body lies between.
+    fn bound_key(&mut self, p: &Facts, len: u32) -> u32:
+        if is_const(len):
+            return NONE
+        let lo = self.first
+        let hi = len
+        if len < self.first:
+            lo = len
+            hi = range_end(&p.topo, len, self.first)
+            if hi < self.first:
+                hi = self.first
+        let .Some(key) = self.load_key(p, len, lo) else:
+            return NONE
+        # A bound saved before entry must be from this enclosing trip, with
+        # no writer between.
+        room := (
+            self.room_frozen(p, key)
+            && (
+                p.nest.in_loop(len, self.l)
+                || (
+                    p.topo.loop_of[usize(len)] == p.topo.loop_of[usize(self.l)]
+                    && p.computed_before(len, self.l)
+                    && self.kills[usize(len)] == self.kills[usize(self.first)]
+                )
+            )
+        )
+        if (
+            room
+            || (self.read_only && self.kills[usize(lo)] == self.kills[usize(hi) + 1])
+            || (
+                self.frozen(p, key)
+                && self.unscoped_kills[usize(lo)] == self.unscoped_kills[usize(hi) + 1]
+            )
+        ):
+            return key
+        NONE
+
+    fn decides(&mut self, p: &Facts, ind: &Induction, bound: u32, x: u32) -> bool:
+        let .Some((i, n)) = p.guard_shape(x) else:
+            return false
+        if p.induction_index(ind, i):
+            # A nested traversal's outer index is invariant there: its room
+            # check is left to loop rotation.
+            if self.room_writes != NONE && p.topo.loop_of[usize(x)] != self.l:
+                return false
+        else if !self.descends(p, ind, i):
+            return false
+        limit := p.source(n)
+        if limit == ind.len:
+            return true
+        bound != NONE && self.load_key(p, limit, self.before_loop()) == .Some(bound)
+
+    # Whether `index` is a private `usize` that starts at the outer trip's
+    # checked index and can only shrink by one on a positive edge (LLVM
+    # `IndVarSimplify`'s monotone range argument). Its predecessor also
+    # needs that edge before the update.
+    fn descends(&mut self, p: &Facts, outer: &Induction, index: u32) -> bool:
+        b := &p.b
+        topo := &p.topo
+        x := p.counters.source(index)
+        if is_const(x):
+            return false
+        let read = x
+        previous := p.minus_one_of(x)
+        match previous:
+            .Some(a) => read = p.counters.source(a)
+            .None => pass
+        let .Some(.Local(k)) = p.counters.place(b, read) else:
+            return false
+        if p.sets.stores.count(k) != 2:
+            return false
+        let (init, seed) = p.sets.stores.get(k, 0)
+        let (step, _) = p.sets.stores.get(k, 1)
+        inner := topo.loop_of[usize(step)]
+        if (
+            inner == NONE
+            || topo.loop_of[usize(inner)] != self.l
+            || topo.loop_of[usize(init)] != self.l
+            || !p.dominates(init, inner)
+            || !p.guarded_by(outer, init)
+            || !p.induction_index(outer, seed)
+            || !p.dominates(init, read)
+        ):
+            return false
+        if !self.descending.contains_key(&inner):
+            self.descending[inner] = down_counter(p, inner)
+        let .Some(.Some(down)) = self.descending.get(&inner) else:
+            return false
+        if down.local != k:
+            return false
+        (
+            previous.is_none()
+            || (
+                topo.loop_of[usize(x)] == inner
+                && topo.loop_of[usize(read)] == inner
+                && p.after_test(down.test, down.outcome, read)
+                && p.dominates(read, step)
+            )
+        )
+
+# Whether `x` is a copy load or a borrow of a place that is not a bare
+# local.
+fn loads_place(p: &Facts, x: u32) -> bool:
+    b := &p.b
+    i := usize(x)
+    (
+        b.tags[i] == READ
+        && b.a[i] & BARE_LOCAL == 0
+        && (b.b[i] == READ_BORROW || (b.b[i] == READ_COPY && !p.cx.tracked(b.ty[i])))
+    )
+
+# Loop `inner`'s down counter: its only update reads the counter after the
+# positive test and before the store, in the same loop.
+fn down_counter(p: &Facts, inner: u32) -> Down?:
+    b := &p.b
+    let (test, exit) = p.loop_guard(inner)?
+    c := &p.counters
+    current := c.source(p.positive_operand(b.a[usize(test)], !exit)?)
+    let .Some(.Local(k)) = c.place(b, current) else:
+        return .None
+    if p.sets.stores.count(k) != 2:
+        return .None
+    let (step, value) = p.sets.stores.get(k, 1)
+    diff := c.source(value)
+    read := c.source(p.minus_one_of(diff)?)
+    if (
+        !is_const(read)
+        && p.plain_index_local(inner, k)
+        && p.topo.loop_of[usize(current)] == inner
+        && p.topo.loop_of[usize(step)] == inner
+        && p.topo.loop_of[usize(read)] == inner
+        && c.place(b, read) == .Some(.Local(k))
+        && p.after_test(test, !exit, read)
+        && p.dominates(read, diff)
+        && p.dominates(diff, step)
+    ):
+        return .Some(Down { local: k, test, outcome: !exit })
+    .None

@@ -1,0 +1,177 @@
+## Queries over the graph of instantiated supertraits: a port of
+## `hd_mono::dyn_graph` (#1987). Like rustc's `prepare_vtable_segments`, an
+## explicit stack and a visited set of instantiated traits, not a walk of
+## inheritance paths. Unlike rustc's segmented vtable, hd keeps a pointer
+## to each direct parent's table.
+use std.ops.FnMut
+use pkg.mono.env.ProgramEnv
+use pkg.mono.subst.subst
+use pkg.tir.body.word
+use pkg.types.intern.NONE
+use pkg.types.pool.{Pool, TyData}
+
+## Direct supertraits in declaration order, with `Self` and arguments
+## filled: one substitution per edge.
+pub fn direct_supers(
+    pool: &mut Pool,
+    env: *dyn ProgramEnv,
+    owner: u32,
+    args: u32,
+    self_ty: u32,
+) -> List[u32]:
+    let mut full: List[u32] = [self_ty]
+    full.extend(pool.list_items(args))
+    all := pool.list(&full)
+    let mut out: List[u32] = []
+    for sup in env.supertraits(owner):
+        out.push(subst(pool, env, owner, all, sup))
+    out
+
+struct Supplier:
+    index: u32
+    bindings: List[(u32, u32)]
+
+## The first depth-first path to each trait one erased source reaches.
+## Each node keeps a link to its predecessor, not a copied path, so the
+## walk is O(V + E + slots) and a lookup costs the path it returns.
+pub struct DynPaths:
+    # Per node, its predecessor (`NONE` for the root) and the offset of its
+    # table pointer in the predecessor's table.
+    from: List[(u32, u32)] = []
+    # Per node, its trait value type.
+    at: List[u32] = []
+    whole: Map[u32, u32] = {}
+    exact: Map[(u32, u32), Supplier] = {}
+    fallback: Map[u32, u32] = {}
+    ## Nodes entered, edges read and path steps: the counted test's work.
+    pub work: usize = 0
+
+## The paths from trait value `root`; `slots` gives how many slots a
+## trait's table keeps in this program.
+pub fn dyn_paths[F < FnMut(u32) -> usize](
+    pool: &mut Pool,
+    env: *dyn ProgramEnv,
+    root: u32,
+    mut slots: F,
+) -> DynPaths:
+    let mut out = DynPaths {}
+    let mut stack: List[(u32, u32, u32)] = [(root, NONE, 0)]
+    while true:
+        let .Some((t, up, offset)) = stack.pop() else:
+            break
+        if out.whole.contains_key(&t):
+            continue
+        let .TraitValue(def, args, bindings) = pool.get(t) else:
+            continue
+        out.work += 1
+        index := word(out.at.len())
+        out.from.push((up, offset))
+        out.at.push(t)
+        out.whole[t] = index
+        if !out.exact.contains_key(&(def, args)):
+            out.exact[(def, args)] = Supplier { index, bindings }
+        if !out.fallback.contains_key(&def):
+            out.fallback[def] = index
+        own := slots(def)
+        supers := direct_supers(pool, env, def, args, t)
+        out.work += supers.len()
+        # The rightmost first, so declared parents are visited leftmost
+        # first. A trait's methods and parents come from one source file,
+        # so an offset fits a `u32`.
+        let k = supers.len()
+        while k > 0:
+            k -= 1
+            stack.push((supers[k], index, word((own + k) * 4)))
+    out
+
+impl DynPaths:
+    ## The path to a checked whole key.
+    pub fn exact_path(&mut self, to: u32) -> List[u32]?:
+        index := self.whole.get(&to).copied()?
+        .Some(self.path_from(index))
+
+    ## Whole arguments and every requested associated binding must match. A
+    ## supertrait's binding to `Self` stays implicit in an erased key
+    ## (`trait.dyn.binding.self-fixed`), so an explicitly bound supplier
+    ## may serve that form.
+    pub fn key_path(&mut self, pool: &Pool, to: u32) -> List[u32]?:
+        match self.exact_path(to):
+            .Some(path) => return .Some(path)
+            .None => pass
+        let .TraitValue(def, args, bindings) = pool.get(to) else:
+            return .None
+        let index = NONE
+        match self.exact.get(&(def, args)):
+            .Some(supplier) =>
+                for b in &bindings:
+                    if !supplier.bindings.contains(b):
+                        return .None
+                index = supplier.index
+            .None => return .None
+        .Some(self.path_from(index))
+
+    ## Every trait the root reaches through its supertraits, the root
+    ## excepted, each with its first path, in the order the walk met them.
+    pub fn supers(&mut self) -> List[(u32, List[u32])]:
+        let mut out: List[(u32, List[u32])] = []
+        for k in 1..self.at.len():
+            path := self.path_from(word(k))
+            out.push((self.at[k], path))
+        out
+
+    ## The path to trait `def` at `args`: exact arguments win, else the
+    ## first occurrence of the definition.
+    pub fn path(&mut self, def: u32, args: u32) -> List[u32]?:
+        let index = NONE
+        match self.exact.get(&(def, args)):
+            .Some(supplier) => index = supplier.index
+            .None => index = self.fallback.get(&def).copied()?
+        .Some(self.path_from(index))
+
+    fn path_from(&mut self, index: u32) -> List[u32]:
+        let mut path: List[u32] = []
+        let at = index
+        while true:
+            let (up, offset) = self.from[usize(at)]
+            if up == NONE:
+                break
+            self.work += 1
+            path.push(offset)
+            at = up
+        path.reverse()
+        path
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.table_env.{TableEnv, Tables, table_env}
+    use pkg.types.intern.Paths
+    use pkg.types.pool.{EMPTY_LIST, new_pool}
+
+    # `n` traits, trait `k` extending the two after it.
+    fn ladder(pool: &mut Pool, n: usize) -> (*TableEnv, List[u32]):
+        let mut paths = Paths::new()
+        defs := [for k in 0..n => paths.item("app", "main", "T$k")]
+        values := [for d in &defs => pool.intern_ty(&.TraitValue(*d, EMPTY_LIST, []))]
+        let mut tables = Tables {}
+        for k in 0..n:
+            end := if k + 3 < n: k + 3 else: n
+            tables.supers[defs[k]] = values.slice(k + 1, end)
+        (table_env(&paths, &defs, tables), values)
+
+    it("a shared supertrait has the first path, past its table's slots"):
+        let mut pool = new_pool()
+        let (env, values) = ladder(&mut pool, 3)
+        let mut paths = dyn_paths(&mut pool, env, values[0], fn(_d: u32) -> usize: 2)
+        assert_equal(paths.exact_path(values[0]), .Some([]))
+        assert_equal(paths.exact_path(values[1]), .Some([8]))
+        # Through the first parent, not the direct edge.
+        assert_equal(paths.exact_path(values[2]), .Some([8, 8]))
+        assert_equal(paths.exact_path(1), .None)
+
+    it("a ladder of shared supertraits costs its edges, not its paths"):
+        for n in [100u32, 1000]:
+            let mut pool = new_pool()
+            let (env, values) = ladder(&mut pool, usize(n))
+            paths := dyn_paths(&mut pool, env, values[0], fn(_d: u32) -> usize: 0)
+            # A node each, and two edges from all but the last two.
+            assert_equal(paths.work, usize(3 * n - 3))
