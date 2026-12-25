@@ -3574,6 +3574,9 @@ impl Ck:
         if refused:
             report_constant(self, l, flags & L_PARAM != 0, lhs)
         lt := self.b.body.local_ty[usize(l)]
+        if misused(self, l, lhs):
+            _ := self.expr(rhs, .Some(lt))?
+            return .Ok(VOID)
         v := if self.assign_op(lhs) == EQ:
             let (r, t) = self.expr(rhs, .Some(lt))?
             # The value of a refused assignment has no second error.
@@ -5449,8 +5452,12 @@ impl Ck:
         # An element past the fixed ones is an item of the rest
         # (`expr.tuple.rest.collect`).
         if tail != NONE && !spread:
-            let .Some(item) = self.names.pool.sole_arg(tail, self.names.known.list) else:
-                return .Err("rest that is no list")
+            # A rest that is no list is an error of the type that writes it.
+            item := self.names.pool.sole_arg(tail, self.names.known.list)
+                .unwrap_or_else(fn() -> u32:
+                    meet_declared(self)
+                    POISON
+                )
             for _ in wants.len()..plain.len():
                 wants.push(item)
         let mut refs: List[u32] = []

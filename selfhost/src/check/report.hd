@@ -52,6 +52,7 @@ use pkg.syntax.kind.{
     BREAK_STMT,
     CALL_EXPR,
     CLOSURE_EXPR,
+    CONTEXT_ENTRY,
     DATA_EXPR,
     DATA_FIELD_INIT,
     DEFAULT_VALUE,
@@ -1005,9 +1006,6 @@ impl Failed:
             return .Ok(())
         if trait_ == ck.names.known.static_bound:
             return .Err("local-reference-escapes: bound by `'static`")
-        # Only the arguments or the row of such a bound can differ.
-        if ck.m.bounds.bounded(t, trait_):
-            return .Err("unsatisfied-trait-bound: type with a bound on the trait")
         for part in [t, bound]:
             if ck.names.pool.has_poison(part):
                 meet_declared(ck)
@@ -1147,6 +1145,7 @@ let PLACES: List[(u16, string)] = [
     (DATA_FIELD_INIT, "field"),
     (DATA_EXPR, "field"),
     (DEFAULT_VALUE, "default"),
+    (CONTEXT_ENTRY, "provider"),
     (LIST_EXPR, "list element"),
     (MAP_EXPR, "map"),
     (MAP_ENTRY, "map"),
@@ -1173,6 +1172,11 @@ pub fn position(ck: &Ck, n: usize) -> string:
         # A label and its value are one place.
         if kind == PAREN_EXPR || kind == ARGUMENT_LIST:
             continue
+        # A spread is a part of what takes it.
+        if kind == SPREAD_EXPR && ck.src.kind(parents[at]) == ARGUMENT_LIST:
+            continue
+        if kind == SPREAD_EXPR && ck.src.kind(parents[at]) == DATA_EXPR:
+            return "copy-update source"
         return PLACES.find(fn(p): p._0 == kind).map(fn(p): p._1).unwrap_or("result")
     "value"
 

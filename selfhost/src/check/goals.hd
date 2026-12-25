@@ -33,6 +33,7 @@ use pkg.types.pool.{CHAR, EMPTY_ROW, NEVER, is_unsigned}
 use pkg.types.solver.variables
 use pkg.types.unify.{GENERAL, SIGNED_INT_LIT}
 use std.collections.Set
+use std.mem.replace
 
 ## Why a body is left to Rust hd where a goal has no proof, or several.
 pub let UNPROVED: Declined = "goal with no one proof"
@@ -185,7 +186,103 @@ pub fn choose(ck: &mut Ck, goal: TraitRef) -> Result[(u32, u32), Declined]:
         _ => return .Err(proofless(ck, goal))
     if ck.infer.unify_batch(&mut ck.names.pool, &learned).is_some():
         return .Err(UNPROVED)
+    if waits(choice._1) && by_bounds(ck, goal):
+        match judge(ck, goal)?:
+            .Proves(p) => choice = p.choice
+            _ => pass
     .Ok(choice)
+
+# The bounds that one proof may nest (`trait.bound.depth.limit`).
+let MAX_DEPTH: u32 = 64
+
+# Solves the open arguments of `goal` by the bounds of the one implementation
+# that fits, where its head leaves them open, as `impl[T, I < Iterator[T]]
+# Iterator[T] for &mut I` leaves `T` to `I`. Whether all of them are known.
+# A bound may ask the same of its own implementation, to the depth that a
+# proof may have (`trait.bound.depth.limit`).
+#
+# Cost: a trial for each implementation that a goal's index gives, a goal for
+# each bound, and a round over the bounds that wait for each that taught
+# something.
+fn by_bounds(ck: &mut Ck, goal: TraitRef) -> bool:
+    let mut work: List[(TraitRef, u32)] = [(goal, 0)]
+    let mut later: List[(TraitRef, u32)] = []
+    while true:
+        let .Some((of, depth)) = work.pop() else:
+            break
+        asked := solved_goal(ck, of)
+        if !ck.names.pool.has_infer(asked.args):
+            continue
+        opened := open_args(ck, asked)
+        taught := match judge(ck, asked):
+            .Ok(.Proves(p)) => p.learned
+            .Ok(.Waits(some)) => some
+            _ => []
+        if ck.infer.unify_batch(&mut ck.names.pool, &taught).is_some():
+            return false
+        after := solved_goal(ck, asked)
+        if ck.names.pool.has_infer(after.args) && depth < MAX_DEPTH:
+            match fitting(ck, after):
+                .Some(heads) if heads.len() == 1 =>
+                    h := &heads[0]
+                    given := ck.names.pool.list_items(after.args)
+                    let .Some(vars) = matched(ck, h, after.self_ty, &given) else:
+                        return false
+                    for needs in bounds_at(ck, h.def, &vars):
+                        work.push((needs, depth + 1))
+                _ => later.push((after, depth))
+        if open_args(ck, asked) < opened:
+            work.extend(replace(&mut later, []))
+    open_args(ck, goal) == 0
+
+# How many types are open in the arguments of `goal`.
+fn open_args(ck: &mut Ck, goal: TraitRef) -> usize:
+    asked := solved_goal(ck, goal)
+    args := ck.names.pool.list_items(asked.args)
+    open_parts(ck, &args).len()
+
+fn solved_goal(ck: &mut Ck, goal: TraitRef) -> TraitRef:
+    given := ck.names.pool.list_items(goal.args)
+    args := [for a in given => ck.infer.resolve(&mut ck.names.pool, a)]
+    self_ty := ck.infer.resolve(&mut ck.names.pool, goal.self_ty)
+    TraitRef { trait_: goal.trait_, self_ty, args: ck.names.pool.list(&args) }
+
+# The bounds of the implementation `def` at `vars`, each a goal.
+fn bounds_at(ck: &mut Ck, def: u32, vars: &List[u32]) -> List[TraitRef]:
+    let mut out: List[TraitRef] = []
+    let .Some(item) = ck.m.u.item(def) else:
+        return out
+    for k in 0..item.generics.len():
+        for b in &item.generics[k].bounds:
+            bound := ck.names.pool.subst_owner(*b, def, vars)
+            for (trait_, args) in ck.names.pool.trait_value(bound):
+                out.push(TraitRef { trait_, self_ty: vars[k], args })
+    out
+
+## The implementations that may give `goal`: the head of each fits, and none
+## of its bounds fails (`Ck::candidate_may_apply`). `.None` when some are not
+## known.
+##
+## Cost: a goal for each bound of each implementation whose head fits.
+pub fn fitting(ck: &mut Ck, goal: TraitRef) -> List[Head]?:
+    targs := ck.names.pool.list_items(goal.args)
+    let mut found: List[Head] = []
+    for h in ck.m.bounds.heads(goal)?:
+        mark := ck.infer.snapshot()
+        let fits = false
+        match matched(ck, &h, goal.self_ty, &targs):
+            .Some(vars) =>
+                fits = true
+                for needs in bounds_at(ck, h.def, &vars):
+                    if fits:
+                        match judge(ck, solved_goal(ck, needs)):
+                            .Ok(.Fails(_, _)) => fits = false
+                            _ => pass
+            .None => pass
+        ck.infer.rollback(mark)
+        if fits:
+            found.push(h)
+    .Some(found)
 
 ## [`choose`] for the form at `n`, which needs `goal`: a trait that the type
 ## lacks is reported there.
@@ -351,7 +448,13 @@ pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
 ## that stands for it.
 pub fn projected(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
     of := stood(ck, t, ck.at)
-    if rigid(&ck.names.pool, of): .Ok(of) else: .Err("projection of a bound")
+    if rigid(&ck.names.pool, of):
+        return .Ok(of)
+    if !ck.names.pool.has_infer(of) && !ck.names.pool.has_param(of):
+        # The implementation that gives it does not bind it, an error there.
+        meet_declared(ck)
+        return .Err(REPORTED)
+    .Err("projection of a bound")
 
 ## Finds the implementation of the call whose callee record starts at `from`
 ## once the body's types are solved, where none was named while they were open
@@ -581,6 +684,69 @@ tests:
     it("refuses a method of a type that a broken supertrait bounds for that error"):
         source := "trait First < Second:\n    fn first(self) -> i32\n\ntrait Second < First:\n    fn second(self) -> i32\n\nfn f[X < Second](x: X) -> i32:\n    x.first()\n"
         assert_equal(ended(source), "refused")
+
+    it("solves a trait's argument by the bounds of the one implementation that fits"):
+        source := """trait It[T]:
+    fn next(&mut self) -> T?
+    fn last(self) -> T?: .None
+    fn count(self) -> usize: 0
+    fn by_ref(&mut self) -> &mut Self: self
+
+struct L[T]:
+    x: T
+
+struct Twice[I]:
+    i: I
+
+impl[T] It[T] for L[T]:
+    fn next(&mut self) -> T?: .None
+
+impl[T, I < It[T]] It[T] for &mut I:
+    fn next(&mut self) -> T?: .None
+
+impl[T, I < It[T]] It[T] for *mut I:
+    fn next(&mut self) -> T?: .None
+
+impl[T, I < It[T]] It[T] for Twice[I]:
+    fn next(&mut self) -> T?: .None
+
+fn a() -> void:
+    let mut c = L { x: +1 }
+    _ := (&mut c).last()
+
+fn b() -> void:
+    s := box(L { x: +1 })
+    _ := s.by_ref().count()
+    _ := s.last()
+
+fn c() -> void:
+    let mut c = L { x: 1i32 }
+    _ := Twice { i: Twice { i: &mut c } }.last()
+
+fn d() -> i32?:
+    let mut c = L { x: +1 }
+    t := Twice { i: &mut c }
+    t.last()
+"""
+        assert_equal(told([], source), "")
+
+    it("leaves an argument that several implementations may give to the call"):
+        source := """trait Src[T]:
+    fn get(&self) -> T
+
+trait Both < Src[i32] & Src[string]
+
+fn a(b: &dyn Both) -> i32:
+    b.get()
+
+fn c(b: &dyn Both) -> string:
+    x := b.get()
+    x
+
+fn d(b: &dyn Both) -> void:
+    x := b.get()
+"""
+        assert_equal(told([], source), "14 cannot-infer-type")
 
     it("reports a goal that nothing proves"):
         head := "pub trait Show:\n    fn show(&self) -> i32\n\npub trait Size[T]:\n    fn size(&self) -> T\n\npub struct P:\n    pub n: i32\n\npub struct Q[T]:\n    pub t: T\n\nimpl[T < Show] Show for Q[T]:\n    fn show(&self) -> i32: self.t.show()\n\nimpl Size[i32] for P:\n    fn size(&self) -> i32: 1\n\nfn say[T < Show](t: &T) -> i32: 1\n\nfn big[T < Size[bool]](t: &T) -> i32: 1\n\n"

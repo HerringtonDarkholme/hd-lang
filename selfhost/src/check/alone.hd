@@ -146,7 +146,6 @@ pub fn beside_std(
             r := built.unit.r
             iface := write_iface(&unit, &built, &mut r.world, store)
             store.add(path, read_back(store.names, &iface))
-            continue
         built.unit.r.world.live = .Some(from_store(store))
         match std.pop():
             .Some(first) => return (first, (unit, built))

@@ -60,10 +60,11 @@ pub struct Checkpoint:
     strings: usize
     cap_local: usize
 
-## An open sub-body, and where its captures begin.
+## An open sub-body, and where its captures and its `Defer`s begin.
 pub struct SubMark:
     pub sub: u32
     from: usize
+    defers: usize
 
 pub struct TirBuilder:
     pub body: Body
@@ -75,6 +76,9 @@ pub struct TirBuilder:
     open_caps: List[(u32, u32)] = []
     # The entries of `open_caps`: a sub-body and the local it captures.
     captured: Set[(u32, u32)] = Set::new()
+    # The `Defer`s of the open bodies, in order: a closed sub-body's are
+    # gone, since what runs it is its call.
+    defers: List[u32] = []
     # The closed sub-bodies whose captures were renamed, in order.
     scans: List[Scan] = []
     # What renaming read and changed, which its cost test counts.
@@ -285,14 +289,15 @@ impl TirBuilder:
         self.body.len()
 
     pub fn defer(&mut self, suite: u32, syn: u32) -> void:
-        _ := self.emit(DEFER, suite, NONE, VOID, syn)
+        at := self.emit(DEFER, suite, NONE, VOID, syn)
+        self.defers.push(at)
 
-    ## The scope's suites are the `Defer`s emitted since it opened.
+    ## The scope's suites are those of the `Defer`s emitted since it opened,
+    ## but for those of a sub-body, which its own scopes run. Cost: one step
+    ## for each suite.
     pub fn close_scope(&mut self, mark: usize, body: u32, ty: u32, syn: u32) -> u32:
-        let mut suites: List[u32] = []
-        for i in mark..self.body.len():
-            if self.body.tags[i] == DEFER:
-                suites.push(self.body.a[i])
+        from := self.defers.partition_point(fn(i): usize(*i) < mark)
+        suites := [for k in from..self.defers.len() => self.body.a[usize(self.defers[k])]]
         r := self.record(&suites)
         self.emit(SCOPE, body, r, ty, syn)
 
@@ -327,7 +332,7 @@ impl TirBuilder:
         self.body.sub_root.push(NONE)
         self.body.sub_params.push((at, word(params.len())))
         self.body.sub_flags.push(0)
-        SubMark { sub, from: self.open_caps.len() }
+        SubMark { sub, from: self.open_caps.len(), defers: self.defers.len() }
 
     ## The open sub-body `m` captures the outer local `outer`.
     pub fn capture(&mut self, m: &SubMark, outer: u32) -> void:
@@ -359,6 +364,7 @@ impl TirBuilder:
 
     pub fn close_sub(&mut self, m: &SubMark, root: u32, fn_ty: u32, syn: u32) -> u32:
         self.body.sub_root[usize(m.sub)] = root
+        self.defers.truncate(m.defers)
         let mut mine = self.take_captures(m)
         start := word(self.body.cap_local.len())
         r := self.record(&[start, word(mine.len())])
@@ -565,6 +571,8 @@ impl TirBuilder:
         b.cap_local.truncate(c.cap_local)
         self.scratch.truncate(c.scratch)
         self.kept.truncate(c.kept)
+        kept := self.defers.partition_point(fn(i): usize(*i) < c.insts)
+        self.defers.truncate(kept)
         while self.scans.last().is_some_and(fn(s): s.hi > c.insts):
             _ := self.scans.pop()
         while self.open_caps.len() > c.captures:
@@ -720,3 +728,16 @@ tests:
         assert_equal(moved.text(), "[\$$p .0]")
         assert_equal(t.body.sub_param_locals(usize(m.sub)), [p])
         assert_equal(t.open_captures(&m).len(), 0)
+
+    it("runs what a sub-body registers in the sub-body's own scope"):
+        let (mut t, _, _) = body_with_local()
+        scope := t.open_scope()
+        t.defer(t.const_value(u32(I32), 1), 0)
+        m := t.open_sub(&[])
+        within := t.open_scope()
+        t.defer(t.const_value(u32(I32), 2), 0)
+        inner := t.close_scope(within, 0, VOID, 0)
+        _ := t.close_sub(&m, inner, VOID, 0)
+        outer := t.close_scope(scope, 0, VOID, 0)
+        count := fn(r: u32): t.body.record(t.body.b[usize(r)]).len()
+        assert_equal((count(inner), count(outer)), (1, 1))

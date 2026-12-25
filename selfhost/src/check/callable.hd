@@ -6,9 +6,9 @@
 ## Cost: that of the one or two calls.
 use pkg.check.body.{Ck, Declined, Spot, Value, is_plain}
 use pkg.check.closures.call_value
-use pkg.check.goals.{judge, trait_call}
+use pkg.check.goals.{judge, proofless, trait_call}
 use pkg.check.misuse.is_function
-use pkg.check.unknown.type_as_value
+use pkg.check.unknown.{item_as_value, type_as_value}
 use pkg.check.writable.{no_receiver_place, place_writable, read_only_receiver}
 use pkg.check.report.{error_value, is_unknown, not_known, report, shown, spoiled}
 use pkg.resolve.scope.ITEM
@@ -36,11 +36,12 @@ fn callable(ck: &mut Ck, t: u32, name: string) -> Result[bool, Declined]:
     let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
         return .Err("call of a value that is no function")
     vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
-    match judge(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?:
+    goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) }
+    match judge(ck, goal)?:
         .Fails(_, _) => .Ok(false)
         .Proves(_) => .Ok(true)
         .Waits(_) => .Ok(true)
-        _ => .Err("call of a value that is no function")
+        _ => .Err(proofless(ck, goal))
 
 ## `f()` for a value `f` that is no function (`Ck::apply_call`).
 pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
@@ -111,8 +112,13 @@ pub fn call_place(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, 
         || kind == SUSPEND_EXPR
     ):
         return no_place(ck, lhs)
-    if kind == NAME_EXPR && names_item(ck, callee)?:
-        return no_place(ck, lhs)
+    if kind == NAME_EXPR:
+        match named(ck, callee):
+            .Function => return no_place(ck, lhs)
+            .Declared(def) =>
+                _ := item_as_value(ck, def, callee)?
+                return .Ok(VOID)
+            .Value => pass
     # A place is lent to `update` where it stands, and a reference is passed.
     let peeked: u32? = match ck.receiver_place_ty(callee)?:
         .Some(seen) =>
@@ -189,9 +195,7 @@ pub fn call_indexed(
 pub fn alone(ck: &mut Ck, args: &List[usize]) -> Result[void, Declined]:
     for a in args:
         kind := ck.src.kind(*a)
-        if kind == SPREAD_EXPR:
-            continue
-        e := if kind == NAMED_ARGUMENT: ck.src.children(*a)[0] else: *a
+        e := if kind == NAMED_ARGUMENT || kind == SPREAD_EXPR: ck.src.children(*a)[0] else: *a
         _ := ck.expr(e, if kind == BLOCK: .Some(POISON) else: .None)?
     .Ok(())
 
@@ -207,26 +211,31 @@ fn takes_types(ck: &Ck, name: string) -> bool:
         .Fn(sig, _) => !sig.generics.is_empty()
         _ => false
 
-# Whether the name `n` is that of a function of a module, which no local or
-# binding hides.
-fn names_item(ck: &mut Ck, n: usize) -> Result[bool, Declined]:
+# What the name `n` is: a local or a binding, a function of a module, or a type
+# or a trait, which is no value.
+enum Named:
+    Value
+    Function
+    Declared(def: u32)
+
+fn named(ck: &mut Ck, n: usize) -> Named:
     token := ck.first(n)
     if ck.find_local(ck.sym(token)).is_some():
-        return .Ok(false)
+        return .Value
     let .Some(b) = ck.scope.lookup(ck.src.text(token)) else:
-        return .Ok(false)
+        return .Value
     if b.kind != ITEM:
-        return .Ok(false)
+        return .Value
     let .Some(item) = ck.m.u.item(b.value) else:
-        return .Err("assignment to a call")
+        return .Value
     match &item.data:
-        .Fn(_, _) => .Ok(true)
-        .Binding(_) => .Ok(false)
-        _ => .Err("assignment to a call")
+        .Fn(_, _) => .Function
+        .Binding(_) => .Value
+        _ => .Declared(b.value)
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.verdict_after
+    use pkg.check.alone.{told, verdict_after}
 
     it("calls a value whose type implements `Apply`"):
         ops := "pub trait Apply:\n    type Out\n    fn apply(self) -> Self::Out\n\npub trait Update[V]:\n    fn update(&mut self, value: V) -> void\n"
@@ -285,3 +294,12 @@ tests:
         ]:
             says := verdict_after([("std.ops", ops)], "$head$body")
             assert_equal(says, "invalid-assignment-target", reason=body)
+
+    it("names what is assigned as a call and is no value"):
+        head := "struct S: pass\n\ntrait T1\n\n"
+        for (body, says) in [
+            # names.type-namespace
+            ("fn f() -> void:\n    S() = 3\n", "6 type-used-as-value"),
+            ("fn f() -> void:\n    T1() = 3\n", "6 type-used-as-value"),
+        ]:
+            assert_equal(told([], "$head$body"), says, reason=body)

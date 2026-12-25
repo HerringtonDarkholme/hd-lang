@@ -35,7 +35,7 @@ pub struct Contest:
     # each with what its parameter takes.
     variants: List[(u32, u32)] = []
     # Whether an argument is an error's value, which fits any.
-    spoilt: bool = false
+    pub spoilt: bool = false
     # The callee with the trait's arguments unknown, for the types of its
     # parameters.
     apart: Member

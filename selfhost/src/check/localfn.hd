@@ -21,7 +21,7 @@ use pkg.check.consts.{Slots, settle as settle_constants, unsolvable}
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.closures.{Parts, call_with, closure_value, name_type}
 use pkg.check.needs.solve_pending
-use pkg.check.report.report
+use pkg.check.report.{report, shown}
 use pkg.check.unsolved.open_name
 use pkg.check.naming.{check_bindable, check_unbound}
 use pkg.check.soft.{finish, hint_of, hints_of}
@@ -42,7 +42,7 @@ use pkg.syntax.kind.{
     PARAMETER_LIST,
     REQUIREMENT_ROW,
 }
-use pkg.syntax.token.{BANG, LIFETIME}
+use pkg.syntax.token.{BANG, ELLIPSIS, LIFETIME}
 use pkg.tir.body.{KIND_FN, KIND_TEST_CASE, L_READ, L_VIEW, S_GENERIC, word}
 use pkg.tir.tag.{CALL_VALUE, CLOSURE}
 use pkg.types.intern.NONE
@@ -58,6 +58,8 @@ pub struct Form:
     ## For each default, the local that holds its closure and a bit for each
     ## earlier parameter it views; `NONE` where there is no default.
     pub defaults: List[(u32, u32)]
+    ## Whether the last parameter is a vararg (`fn.vararg.form`).
+    pub variadic: bool = false
     ## The generic function that a call instantiates, its type arguments,
     ## and the type expected of the call.
     pub over: (Template, List[u32])? = .None
@@ -113,6 +115,7 @@ impl Form:
                 generics,
                 params,
                 defaults: [for d in &self.defaults => d._0 != NONE],
+                variadic: self.variadic,
                 ret: VOID,
                 row: EMPTY_ROW,
             },
@@ -222,6 +225,12 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
             return .Err("closure parameter form")
         let .Some(t) = ck.src.name(*p) else:
             return .Err("closure parameter form")
+        # `fn.vararg.final`
+        if form.variadic:
+            name := ck.names.text(form.names[form.names.len() - 1])
+            says := "`$name` is a vararg, so it must be the last parameter"
+            report(ck, "nonfinal-vararg", nodes[form.names.len() - 1], says)
+        form.variadic = ck.src.direct_token(*p, ELLIPSIS).is_some()
         form.names.push(ck.sym(t))
         form.defaults.push((NONE, 0))
     scope := ck.gn.mark()
@@ -571,10 +580,17 @@ pub fn capture_late(ck: &mut Ck) -> Result[void, Declined]:
                 if (l < base || l == own) && held.insert((sub, l)):
                     late.get_or_insert(sub, []).push((had, k, l))
                     work.push((sub, l))
+    let crossing: Set[u32] = ck.crossings.closures.iter().map(fn(c): c._0).collect()
     for (sub, more) in &mut late:
         i := at[sub]
-        if ck.crossings.closures.iter().any(fn(c): c._0 == word(i)):
-            return .Err("late capture of a crossing closure")
+        if crossing.contains(&word(i)):
+            # A crossing closure captures no function value
+            # (`fn.crossing.fn-value`), which one around the use is here.
+            of := ck.own_uses[more[0]._1].of
+            for t in ck.templates.values().find(fn(t): t.sub == of).map(fn(t): t.ty):
+                says := "${shown(ck, t)} does not cross into another domain"
+                report(ck, "unsatisfied-trait-bound", usize(ck.b.body.syn[i]), says)
+            continue
         more.sort()
         let mut caps: List[u32] = []
         next := box(0usize)
@@ -649,7 +665,7 @@ pub fn local_default(
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.told
+    use pkg.check.alone.{library, told}
     use pkg.check.alone.verdict
 
     it("checks a local function as a closure bound to its name"):
@@ -727,6 +743,50 @@ tests:
             ),
         ]:
             assert_equal(verdict("fn f(k: i32) -> i32:\n$body"), says, reason=body)
+
+    it("collects the arguments of a local function's vararg (fn.vararg)"):
+        for (source, says) in [
+            (
+                """fn f() -> i32:
+    fn go(a: i32, xs...: List[i32]) -> i32: a
+    h := go
+    go(1) + go(1, 2, 3) + go(1, [+1, 2]...) + go(a=3, xs=[1]) + h(1, 2, 3) + h(1)
+""",
+                "",
+            ),
+            (
+                """fn f() -> i32:
+    fn go(xs...: (i32, string)) -> i32: xs._0
+    go(1, "a")
+""",
+                "",
+            ),
+            (
+                """fn f() -> i32:
+    fn go[T](a: T, xs...: List[T]) -> i32: 1
+    go(1, 2) + go("a", "b", "c") + go("a")
+""",
+                "",
+            ),
+            (
+                """fn f() -> i32:
+    fn go(n: i32, xs...: List[i32]) -> i32:
+        if n == 0: n else: go(n - 1, 1, 2)
+    go(3)
+""",
+                "",
+            ),
+            ("fn f() -> void:\n    fn go(xs...: i32) -> i32: 3\n    pass\n", "2 type-mismatch"),
+            (
+                "fn f() -> void:\n    fn go(xs...: List[i32], a: i32) -> i32: 3\n    pass\n",
+                "2 nonfinal-vararg",
+            ),
+            (
+                "fn f() -> void:\n    fn go(xs...: List[i32]) -> i32: 3\n    _ := go(\"a\")\n    _ := go([+1]..., 2)\n",
+                "3 type-mismatch, 4 duplicate-argument",
+            ),
+        ]:
+            assert_equal(told(library(), source), says, reason=source)
 
     it("gives a local function constant and row parameters"):
         head := "trait Log:\n    fn log(&self) -> i32\n\nfn quiet() -> i32: 1\n\nfn loud() -> i32 \$ Log: 1\n\n"

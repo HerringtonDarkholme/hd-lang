@@ -23,7 +23,7 @@ use pkg.check.deps.sig.dep_of
 use pkg.check.escapes.receiver_kept
 use pkg.check.lends.Lent
 use pkg.check.needs.{dyn_method, row_at, unavailable}
-use pkg.check.unknown.item_as_value
+use pkg.check.unknown.{item_as_value, type_as_value}
 use pkg.check.instantiate.candidates
 use pkg.check.goals.{PENDING, choose, judge, lacking, meet_all}
 use pkg.check.report.{Failed, erring, REPORTED, error_value, is_unknown, report, shown, spoiled}
@@ -64,7 +64,7 @@ pub fn declaration(
             .Ok((ck.b.read_global(def, READ_USE, ty, ck.syn(n)), ty))
         .Struct(fields, _) if fields.is_empty() =>
             if !written.is_empty():
-                return .Err("type arguments of a struct's value")
+                return .Ok(type_as_value(ck, n))
             args := ck.type_args(&item.generics, def, &written)?
             t := ck.applied(def, ck.names.pool.list(&args))
             none := ck.b.record(&[])
@@ -317,7 +317,9 @@ pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
         # The call names the trait, so another bound of `t` may declare the
         # same method.
         if ck.m.bounds.clause_of(t, c.owner).is_none():
-            return .Err("method of a parameter no bound declares")
+            # `trait.bound.unsatisfied`
+            goal := TraitRef { trait_: c.owner, self_ty: t, args: EMPTY_LIST }
+            return .Err(lacking(ck, goal, n)?)
         return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BOUND, value: BY_BOUND }))
     let .Some((choice, value)) = ck.m.bounds.choice(t, c.owner) else:
         # `trait.bound.unsatisfied`

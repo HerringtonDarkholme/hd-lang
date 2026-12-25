@@ -25,20 +25,22 @@ use pkg.check.body.{
     move_to,
     withdraw,
 }
-use pkg.check.bounds.CHOICE_TRAIT_VALUE
+use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_TRAIT_VALUE}
 use pkg.check.apart.apart
-use pkg.check.deps.escape.IN_COUNTED_SELF
+use pkg.check.deps.escape.{IN_COUNTED, IN_COUNTED_SELF}
 use pkg.check.escapes.{counted as counted_escape, escaping}
-use pkg.check.goals.{choose, judge, unmet}
+use pkg.check.goals.{PENDING, choose, judge, trait_vars, unmet}
 use pkg.check.report.{
     Owing,
     REFUSED,
     Refusal,
     in_order,
+    is_unknown,
     meet_declared,
     mismatch,
     named_rows,
     no_conversion,
+    not_known,
     position,
     unlike,
     report,
@@ -1420,7 +1422,9 @@ fn install(ck: &mut Ck, v: Value, key: u32, def: u32, n: usize) -> Result[u32, D
     if ck.ref_inner(t).is_none() && !mutable:
         inner := ck.zonk(t)?
         if ck.names.pool.ref_slots(inner) != 0:
-            return .Err("provider that holds a reference")
+            # `req.with` keeps the value in a counted reference.
+            escaping(ck, n, IN_COUNTED)
+            return stand_in(ck, r, key, n)
         if !binds_as(ck, inner, key, n)?:
             return stand_in(ck, r, key, n)
         ck.owe_one(inner, key, .Dyn, n)
@@ -1571,9 +1575,13 @@ pub fn as_dyn(
     if fills_from(ck, behind, tv, &Set::new()):
         tv = ck.infer.resolve(&mut ck.names.pool, tv)
         to = ck.infer.resolve(&mut ck.names.pool, to)
+    if is_unknown(ck, behind):
+        # `types.generic.infer.no-bare-dyn`: the trait value solves no type.
+        return .Err(not_known(ck, behind, "reference's value", n))
     inner := ck.zonk(inner0)?
     if inner == NEVER:
-        return .Err("value where a trait value reference goes")
+        report(ck, "type-mismatch", n, "${shown(ck, inner)} does not implement ${shown(ck, tv)}")
+        return stand_in(ck, r0, to, n)
     # `types.literal.local.erased.reference-values`
     if literal && !binds_as(ck, inner, tv, n)?:
         return stand_in(ck, r0, to, n)
@@ -1604,7 +1612,7 @@ pub fn as_dyn(
         if counted && ck.names.pool.ref_slots(inner) != 0:
             ck.erased.push(r)
         return .Ok(dyn_ref(ck, r, got, tv, to, C_REF_TO_TRAIT_VALUE, n))
-    if !reaches(ck, inner, tv)?:
+    if !reaches(ck, inner, tv, n):
         # The way may go over an edge that a reported cycle lost.
         if broken_supers(ck, inner):
             meet_declared(ck)
@@ -1632,14 +1640,15 @@ fn broken_supers(ck: &mut Ck, from: u32) -> bool:
 # Whether the trait value `from` has the supertrait `to`
 # (`trait.dyn.ref.widen`): of the instances of that trait which it reaches,
 # one that `to` can be, whose arguments then fill what is open in `to`. An
-# instance may bind more associated types than `to` names. Cost: one visit of
-# each supertrait.
-fn reaches(ck: &mut Ck, from: u32, to: u32) -> Result[bool, Declined]:
+# instance may bind more associated types than `to` names. What is open waits
+# where several fit (`trait.resolve.many-apply`). Cost: one visit of each
+# supertrait.
+fn reaches(ck: &mut Ck, from: u32, to: u32, n: usize) -> bool:
     supers := ck.m.keys.supers_of(&mut *ck.m.u, from)
     if supers.contains(&to):
-        return .Ok(true)
+        return true
     let .TraitValue(trait_, _, wanted) = ck.names.pool.get(to) else:
-        return .Ok(false)
+        return false
     let mut fits: List[u32] = []
     for k in 0..supers.len():
         let .TraitValue(def, args, bindings) = ck.names.pool.get(supers[k]) else:
@@ -1659,11 +1668,12 @@ fn reaches(ck: &mut Ck, from: u32, to: u32) -> Result[bool, Declined]:
         if met && !fits.contains(&candidate):
             fits.push(candidate)
     if fits.len() > 1:
-        return .Err("open type")
+        ck.owe_one(from, to, .Dyn, n)
+        return true
     let .Some(only) = fits.pop() else:
-        return .Ok(false)
+        return false
     let _ = ck.infer.unify(&mut ck.names.pool, only, to)
-    .Ok(true)
+    true
 
 ## Whether a trait value has no method `sym` of the signature `sig`, which
 ## only a type that the caller knows supplies (`trait.dyn.member.unavailable`). Reports
@@ -1721,9 +1731,9 @@ pub fn dyn_method(
         return .Err(ABSENT)
     let (def, args, method) = found[0]
     for (other, _, _) in found.slice(1, found.len()):
-        if other == def:
-            return .Err("method of two instances of a supertrait")
-        return .Err(ambiguous(ck, t, &[def, other], sym, n)?)
+        if other != def:
+            return .Err(ambiguous(ck, t, &[def, other], sym, n)?)
+    several := found.len() > 1
     let .Some(item) = ck.m.u.item(method) else:
         return .Err("callee")
     let .Method(_, sig, _, _) = &item.data else:
@@ -1760,6 +1770,11 @@ pub fn dyn_method(
         # `fn.method.counted-self.local-receiver`
         escaping(ck, n, IN_COUNTED_SELF)
         return .Err(REPORTED)
+    if several:
+        # What the call gives and takes chooses among the trait's instances.
+        owner_args := trait_vars(ck, def).unwrap_or([])
+        through := Through { self_ty: t, choice: CHOICE_BUILTIN, value: PENDING }
+        return .Ok(Member { def: method, owner: def, owner_args, through: .Some(through) })
     .Ok(
         Member {
             def: method,
@@ -2049,3 +2064,29 @@ tests:
         # types.generic.instantiation-depth.error
         source := "trait Repo[T]:\n    fn count(&self) -> i32\n\nstruct Box[T]:\n    x: T\n\nfn outer() -> void:\n    fn grow[T](n: i32) -> i32:\n        if n == 0:\n            return \$.use(Repo[T]).count()\n        grow::[Box[T]](n - 1)\n"
         assert_equal(told([], source), "11 instantiation-too-deep")
+
+    it("reads a trait value of several instances, or of no trait's type"):
+        head := """trait Src[T]:
+    fn get(&self) -> T
+
+trait Both < Src[i32] & Src[bool]
+
+struct S: pass
+
+fn take[T](s: &dyn Src[T], t: T) -> T: t
+
+fn any[T](s: &dyn Src[T]) -> T: s.get()
+
+"""
+        for (body, says) in [
+            # trait.resolve.applies.expected
+            ("fn f(b: &dyn Both) -> i32: b.get()", ""),
+            ("fn f(b: &dyn Both) -> bool: b.get()", ""),
+            ("fn f(b: &dyn Both) -> i32: any(b)", ""),
+            ("fn f(b: &dyn Both) -> bool: take(b, true)", ""),
+            ("fn f(b: &dyn Both) -> void:\n    _ := b.get()", "13 cannot-infer-type"),
+            ("fn f(b: &dyn Both) -> void:\n    _ := any(b)", "13 cannot-infer-type"),
+            ("fn f(b: &dyn Both) -> bool:\n    x := any(b)\n    x", ""),
+            ("fn f(b: &dyn Both) -> u8:\n    x := any(b)\n    x", "13 type-mismatch"),
+        ]:
+            assert_equal(told([], "$head$body\n"), says, reason=body)

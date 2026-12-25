@@ -213,7 +213,7 @@ tests:
                 ),
                 (
                     "_ := d.shuot()",
-                    "1:10 unknown-method: no method `shuot` on dyn Shout; did you mean `shout`?",
+                    "1:10 unknown-method: no method `shuot` on Shout; did you mean `shout`?",
                 ),
                 # A function without a receiver is no method of a value.
                 ("_ := s.whiskd()", "1:10 unknown-method: no method `whiskd` on S"),
@@ -230,7 +230,7 @@ tests:
             [
                 (
                     "_ := s.shout()",
-                    "1:10 unknown-method: no method `shout` on S; `Shout` supplies it; add `use pkg.loud.Shout`",
+                    "1:10 unknown-method: no method `shout` on S; `Shout` supplies it but is not available here, add a `use` for it",
                 ),
             ],
         )
@@ -238,21 +238,21 @@ tests:
     it("gives the call that hd writes for `T::new(x)`, `T::from(x)` and `x.into()`"):
         judge_calls(
             library(),
-            "type Path(string)\n\nstruct S:\n    n: i32\n\nfn f(n: i32) -> void:\n",
+            "type Path(string)\n\nstruct S:\n    n: i32\n\nstruct P:\n    n: i32\n\nfn f(n: S) -> void:\n",
             [
                 (
                     "_ := Path::new(\"x\")",
                     "1:10 unknown-method: no method `new` on Path; hd constructs `Path` with a call: `Path(..)`",
                 ),
                 (
-                    "_ := f32::from(n)",
-                    "1:10 unknown-method: no method `from` on f32; hd converts to `f32` with a call: `f32(..)`",
+                    "_ := Path::from(\"x\")",
+                    "1:10 unknown-method: no method `from` on Path; hd constructs `Path` with a call: `Path(..)`",
                 ),
                 (
                     "let a: f64 = n.into()",
-                    "1:18 unknown-method: no method `into` on i32; hd converts to `f64` with a call: `f64(..)`",
+                    "1:18 unknown-method: no method `into` on S; hd converts to `f64` with a call: `f64(..)`",
                 ),
-                ("let a: S = n.into()", "1:16 unknown-method: no method `into` on i32"),
+                ("let a: P = n.into()", "1:16 unknown-method: no method `into` on S"),
                 ("_ := S::new(n)", "1:10 unknown-method: no method `new` on S"),
             ],
         )

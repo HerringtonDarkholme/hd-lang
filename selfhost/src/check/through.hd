@@ -5,11 +5,11 @@
 ## Cost: for each reference level, one goal for each trait in scope that
 ## declares a method of the name.
 use pkg.check.body.{Ck, Declined, Member, Through, Value}
-use pkg.check.bounds.{CHOICE_IMPL, CHOICE_TRAIT_VALUE}
-use pkg.check.goals.{choose, judge, trait_vars}
+use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, CHOICE_TRAIT_VALUE}
+use pkg.check.goals.{PENDING, choose, fitting, judge, trait_vars}
 use pkg.check.methods.ambiguous
 use pkg.types.canon.TraitRef
-use pkg.types.unify.GENERAL
+use pkg.types.intern.NONE
 
 ## The method `name` that a trait in scope gives the reference type `t`
 ## itself, as an `impl Tr for &T` does; with `by_value`, only one that takes
@@ -35,17 +35,22 @@ pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Memb
                 match applying(ck, trait_, t)?:
                     .Some(all) if all.is_empty() => continue
                     .Some(all) if all.len() == 1 => written = .Some(all[0])
-                    _ => return .Err("method of a reference no one proof gives")
+                    _ => return .Err("method of a reference to a trait value with several implementations")
             .Proves(_) => pass
             _ if applying(ck, trait_, t)?.is_some_and(fn(all): all.is_empty()) => continue
-            _ => return .Err("method of a reference no one proof gives")
+            # What is open of the type decides about a bound of it later.
+            .Waits(_) => pass
+            # Several implementations fit: the call's types choose one.
+            _ => written = .Some(NONE)
         match &found:
             .Some(first) => return .Err(ambiguous(ck, t, &[first.owner, trait_], name, ck.at)?)
             .None => pass
         let (choice, value) = match written:
+            .Some(def) if def == NONE => (CHOICE_BUILTIN, PENDING)
             .Some(def) => (CHOICE_IMPL, def)
-            .None if !vars.is_empty() =>
-                # The one implementation that fits fixes the trait's arguments.
+            .None if !vars.is_empty() || ck.names.pool.has_infer(t) =>
+                # The one implementation that fits fixes the trait's arguments
+                # and what is open of the type.
                 choose(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?
             .None => ck.chosen_for(t, trait_).ok_or("method of an unproved trait")?
         found = .Some(
@@ -59,39 +64,14 @@ pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Memb
     .Ok(found)
 
 # Each implementation of `trait_` that may be the one of the reference type
-# `t`: its head fits, and none of its bounds fails (`Ck::candidate_may_apply`).
-# `.None` when some are not known.
-# Cost: a goal for each bound of each implementation whose head fits.
+# `t`, as [`fitting`] finds them.
 fn applying(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32]?, Declined]:
     let .Some(open) = trait_vars(ck, trait_) else:
         return .Ok(.None)
     goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&open) }
-    let .Some(heads) = ck.m.bounds.heads(goal) else:
-        return .Ok(.None)
-    let mut found: List[u32] = []
-    for h in heads:
-        let .Some(item) = ck.m.u.item(h.def) else:
-            return .Ok(.None)
-        vars := [for _ in 0..h.params => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
-        own := ck.names.pool.subst_owner(h.self_ty, h.def, &vars)
-        mark := ck.infer.snapshot()
-        let fits = ck.infer.unify(&mut ck.names.pool, own, t).is_none()
-        for k in 0..item.generics.len():
-            for b in &item.generics[k].bounds:
-                bound := ck.names.pool.subst_owner(*b, h.def, &vars)
-                let .Some((needs, args)) = ck.names.pool.trait_value(bound) else:
-                    continue
-                if !fits:
-                    break
-                self_ty := ck.infer.resolve(&mut ck.names.pool, vars[k])
-                found := judge(ck, TraitRef { trait_: needs, self_ty, args })
-                fits = match found:
-                    .Ok(.Fails(_, _)) => false
-                    _ => true
-        ck.infer.rollback(mark)
-        if fits:
-            found.push(h.def)
-    .Ok(.Some(found))
+    match fitting(ck, goal):
+        .Some(heads) => .Ok(.Some([for h in &heads => h.def]))
+        .None => .Ok(.None)
 
 ## The receiver of a method call, read through its references.
 pub struct Reached:
@@ -259,8 +239,8 @@ fn made() -> *Low: box(Low { n: 1 })
     it("leaves out an implementation for a reference whose bounds fail"):
         for (small, says) in [
             ("i64", "taken"),
-            # Either of the two may hold the method, which the key tells.
-            ("Bag", "method of a reference no one proof gives"),
+            # Either of the two may hold the method, which the result tells.
+            ("Bag", "taken"),
         ]:
             source := """trait Small:
     fn small(&self) -> i64
