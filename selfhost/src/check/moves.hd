@@ -247,7 +247,7 @@ tests:
                 (
                     "ref.move.use",
                     "fn f[T](x: T, c: bool) -> void:\n    if c:\n        take(x)\n    take(x)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.use",
@@ -262,7 +262,7 @@ tests:
                 (
                     "ref.move.use",
                     "fn f[T](x: T, c: bool) -> void:\n    while c:\n        take(x)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.use",
@@ -282,22 +282,22 @@ tests:
                 (
                     "ref.move.use.partial",
                     "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p.a)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.use.partial",
                     "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.pattern",
                     "fn f[T](m: Maybe[T]) -> void:\n    match m:\n        .Some(x) => take(x)\n        .None => pass\n    take(m)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.out-of-place",
                     "fn f[T](p: &Pair[T, i32]) -> void:\n    take(p.a)\n",
-                    "move out of a place",
+                    "move-out-of-place: move out of a place",
                 ),
                 (
                     "ref.move.out-of-place",

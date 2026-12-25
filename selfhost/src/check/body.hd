@@ -21,6 +21,7 @@
 ## the unifier's work.
 use std.mem.replace
 use std.collections.Set
+use pkg.check.through.{by_value, last_reference}
 use pkg.check.default.{DEFAULT, check_defaults}
 use pkg.check.error.check_errors
 use pkg.check.facts.check_facts
@@ -974,7 +975,7 @@ pub fn check_fn(
             attrs := FnAttrs { call }
             outer := match &block.data:
                 .Impl(data) =>
-                    match nonconforming(m.u, data, def, item.name, sig):
+                    match nonconforming(m.u, block, def, item.name, sig):
                         .Some(why) => return .Err(why)
                         .None => pass
                     Owner { def: owner, self_ty: .Some(data.self_ty) }
@@ -1390,7 +1391,7 @@ impl Ck:
                         return .Ok(v)
                     return .Ok(self.b.coerce(C_WEAKEN, NONE, v, w, self.syn(n)))
                 if !counted:
-                    return .Err("escaping local reference")
+                    return .Err("local-reference-escapes: escaping local reference")
                 # A counted reference lends itself (`ref.convert.lend`).
                 spot := Spot { root: .Deref(v, g), path: [], ty: to }
                 return .Ok(self.make_ref(&spot, to_mut, false, self.syn(n)))
@@ -2506,10 +2507,9 @@ impl Ck:
             .None
         found := peeked.unwrap_or(op.map(fn(v): v._1).unwrap_or(POISON))
         self.settle_literal(found)?
-        outer := self.infer.resolve(&mut self.names.pool, found)
+        known := self.infer.resolve(&mut self.names.pool, found)
+        let (op, outer) = last_reference(self, base, self.sym(name), op, known)?
         vt := self.ref_inner(outer).unwrap_or(outer)
-        if self.ref_inner(vt).is_some():
-            return .Err("receiver behind two references")
         if self.names.pool.trait_value(vt).is_some() && self.inherent(vt, name)?.is_none():
             # The reference is read through, and the trait value passes what
             # it holds to the method itself (`trait.dyn.ref.member`).
@@ -2523,19 +2523,23 @@ impl Ck:
             return .Ok((c, held, outer))
         c := Member { ...self.method(vt, name)?, written }
         takes := self.receiver_kind(c.def)?
+        if by_value(self, outer, self.sym(name), takes)?.is_some():
+            return .Err("reference's own method beside its referent's")
         recv := match (self.names.pool.get(outer), takes):
             (.Ref(_, writable, counted), .Some((mutable, wants_counted))) =>
                 if (mutable && !writable) || (wants_counted && !counted):
                     return .Err("receiver of another reference kind")
-                # A computed reference's own methods come first when they
-                # take it by value.
-                if op.is_some() && (mutable, wants_counted) != (writable, counted):
-                    return .Err("method of a computed reference")
                 let (v, _) = match op:
                     .Some(v) => v
                     .None => self.expr(base, .None)?
                 self.retype(v, self.names.pool.reference(vt, mutable, counted), self.syn(base))
-            (.Ref(_, _, _), .None) => return .Err("receiver read through a reference")
+            (.Ref(_, _, _), .None) =>
+                if bound:
+                    return .Err("reference to a method that reads its receiver")
+                let (v, t) = match op:
+                    .Some(v) => v
+                    .None => self.expr(base, .None)?
+                self.deref(v, t, self.syn(base))._0
             (_, .None) =>
                 match op:
                     .Some((v, _)) => v
@@ -4507,10 +4511,10 @@ impl Ck:
                 lends[(x.call, x.arg)] = true
         moved := mark_reads(&mut ck.b.body, ck.m.u, ck.src, &copied, &lends)
         if moves_out_of_place(&ck.b.body):
-            return .Err("move out of a place")
+            return .Err("move-out-of-place: move out of a place")
         # Each `copy` mark is of a type that copies.
         if !verify_marks(&ck.b.body, fn(t: u32) -> bool: t != NONE).is_empty():
-            return .Err("use of a moved value")
+            return .Err("use-of-moved-value: use of a moved value")
         if guard_changes(&ck.b.body, &ck.names.pool, &ck.guards):
             return .Err("guard that changes the matched value")
         if unread_suspension(&ck):
@@ -4672,11 +4676,10 @@ tests:
         assert_equal(of("a == true"), "type mismatch")
         assert_equal(of(".None == c"), "contextual left operand")
 
-    it("leaves a loop with an else clause, and one over a reference"):
+    it("leaves a loop with an else clause"):
         over := fn(ty: string, after: string) -> string:
             verdict("fn f(x: $ty) -> void:\n    for _ in x:\n        pass\n$after")
         assert_equal(over("i32", "    else:\n        pass\n"), "loop with else")
-        assert_equal(over("&i32", ""), "loop over a reference")
 
     it("leaves a method that differs from the trait's"):
         differs := "method that differs from the trait's"
@@ -4705,7 +4708,7 @@ tests:
                 "['a](e: &E[T], o: &'a S[T]) -> &'a S[T]",
                 "s",
                 "o",
-                "reference kept where it may not go",
+                "local-reference-escapes: reference kept where it may not go",
             ),
         ]:
             generics := if header.starts_with("["):
@@ -4732,7 +4735,10 @@ tests:
         # A result lasts as long as the trait's lifetime, or it is declined.
         for (body, says) in [
             ("fn two(&self, x: &'a i32) -> &'a i32:\n        x", "taken"),
-            ("fn two(&self, x: &i32) -> &'a i32:\n        x", "reference kept where it may not go"),
+            (
+                "fn two(&self, x: &i32) -> &'a i32:\n        x",
+                "local-reference-escapes: reference kept where it may not go",
+            ),
         ]:
             assert_equal(verdict("trait T['a]:\n    $body\n"), says, reason=body)
 

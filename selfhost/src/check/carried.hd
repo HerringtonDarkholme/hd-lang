@@ -186,7 +186,7 @@ tests:
                 (
                     "ref.move.mut",
                     "fn f(u: &mut User) -> void:\n    a := u\n    change(a)\n    change(u)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.reborrow.explicit",
@@ -201,18 +201,18 @@ tests:
                 (
                     "ref.move.reborrow.excl",
                     "fn f(u: &mut User) -> void:\n    let a: &mut User = u\n    change(u)\n    change(a)\n",
-                    "conflicting use of a borrowed place",
+                    "conflicting-access: conflicting use of a borrowed place",
                 ),
                 ("ref.copy.structure", "fn f(v: User) -> i32:\n    take(v)\n    v.name\n", "taken"),
                 (
                     "ref.copy.generic",
                     "fn f[T](x: T) -> void:\n    take(x)\n    take(x)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.holds",
                     "fn f[T](p: Pair[T, i32]) -> void:\n    take(p)\n    take(p)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.holds",

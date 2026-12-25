@@ -188,6 +188,24 @@ pub fn verdict(source: string) -> string:
         .Ok(_) => "taken"
         .Err(why) => why
 
+## [`verdict`] in a unit with the loops' protocols of std (`flow.for.*`).
+pub fn verdict_of_loop(source: string) -> string:
+    iter := """pub trait Iterator[T]:
+    fn next(&mut self) -> T?
+
+pub trait Iterable[T]:
+    type IntoIter < Iterator[T]
+    fn into_iter(self) -> Self::IntoIter
+"""
+    let (every, _) = checked_after(
+        [("std.core", ""), ("std.ops", ""), ("std.iter", iter)],
+        "use std.iter.{Iterable, Iterator}\n\n" + source,
+    )
+    bodies := functions(every)
+    match &bodies[bodies.len() - 1].body:
+        .Ok(_) => "taken"
+        .Err(why) => why
+
 ## The types and functions that the programs of [`judge`] use.
 pub let HEAD: string = """use std.ops.Fn
 

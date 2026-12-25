@@ -145,6 +145,16 @@ impl['a] Rules['a]:
             return global || self.owned(e, o)
         global
 
+    # Whether the target of `e` is written `&'static` (`ref.static.form`).
+    fn wants_static(&self, e: &Edge) -> bool:
+        if e.cat == STATIC_VALUE:
+            return true
+        if e.cat != RESULT:
+            return false
+        match self.results.get(&e.to).copied():
+            .Some((x, k)) => self.given[x].dep.is_none() && self.given[x].ids[k].contains(&STATIC)
+            .None => false
+
     # Whether the result region `r` of a scoped closure may hold loan `l`, as
     # the closure's value holds it.
     fn captured(&self, of: &Results, r: u32, l: u32) -> bool:
@@ -209,8 +219,9 @@ fn of_param(o: &Origin, q: u32) -> bool:
         .Param(p, _) => p == q
         _ => false
 
-## Whether a checked edge's source holds what its target may not.
-pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results]) -> bool:
+## The error where a checked edge's source holds what its target may not:
+## the diagnostic's code, then what it is about.
+pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results]) -> string?:
     rules := Rules::new(g, sol, results)
     # gap: a closure over `rules` stops the build ("copy of a non-copyable
     # value": it captures a struct that borrows), so this is
@@ -220,8 +231,13 @@ pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results]) -> bool:
             continue
         for l in sol.loans(e.from):
             if !rules.allowed(e, l):
-                return true
-    false
+                return .Some(
+                    if rules.wants_static(e):
+                        "static-reference-source: reference that is not static"
+                    else:
+                        "local-reference-escapes: reference kept where it may not go"
+                )
+    .None
 
 # The locals and temporaries that one component's references may point into:
 # the nodes in scope for all of them, and those of every loop that makes one

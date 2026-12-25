@@ -152,10 +152,6 @@ impl Origins:
     fn reaches_result(&self, v: Var) -> bool:
         self.all || self.returned.contains(&self.class(v))
 
-fn push_var(v: Var, classes: &Map[Var, u32], order: &mut List[Var]) -> void:
-    if !classes.contains_key(&v):
-        order.push(v)
-
 # Linear in the variables and links.
 fn origins(sig: &CallSig) -> Origins:
     let mut near: Map[Var, List[Var]] = {}
@@ -174,11 +170,12 @@ fn origins(sig: &CallSig) -> Origins:
         order.push(a)
         order.push(b)
     let mut classes: Map[Var, u32] = {}
-    let count: u32 = 0
     let mut work: List[Var] = []
     for v in order:
         if classes.contains_key(&v):
             continue
+        # A class is named by how many variables came before it, as in Rust hd.
+        count := u32(classes.len())
         classes[v] = count
         work.push(v)
         while true:
@@ -191,7 +188,6 @@ fn origins(sig: &CallSig) -> Origins:
                             classes[*next] = count
                             work.push(*next)
                 .None => pass
-        count += 1
     let mut returned: Set[u32] = Set::new()
     for o in &sig.outs:
         for v in o:

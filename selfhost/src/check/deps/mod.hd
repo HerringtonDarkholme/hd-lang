@@ -6,6 +6,7 @@ pub use self.{
     call,
     escape,
     exclusive,
+    fit,
     fn_flows,
     gen,
     layout,
