@@ -1,0 +1,346 @@
+## Declaration-fact folds using the same source proof as collection's
+## argument-context specialization: a port of `hd_opt::fact_specialize`. Fact
+## values still evaluate normally.
+##
+## Cost: one scan for lookups; a body with one takes the origin walk, a use
+## count and one more scan. The constants a body gains are bounded by its own
+## row count, so repeated reads of a wide record can't multiply its width.
+use std.collections.Set
+
+use pkg.hash.xxh3.Hash128
+use pkg.inline.calls.{Site, inline_sites, plain_call}
+use pkg.mono.keys.Canons
+use pkg.mono.origins.{
+    Item,
+    Origin,
+    Shape,
+    Sources,
+    UNKNOWN,
+    factory_calls,
+    origins_for_local_folding,
+    prepare_sources,
+}
+use pkg.mono.stable.{ZERO, stable}
+use pkg.opt.structures.env.Cx
+use pkg.tir.body.{
+    Body,
+    CONST_BIT,
+    KIND_FACT,
+    KIND_FN,
+    L_PARAM,
+    READ_COPY,
+    REF_LOCAL,
+    is_const,
+    word,
+}
+use pkg.tir.builder.builder
+use pkg.tir.facts.{local_read, params}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{BLOCK, LOAN_BEGIN, LOAN_CLOSE, NEW_STRUCT, NEW_VARIANT, PRIM, P_NOT, READ, REF}
+use pkg.tir.topo.{step, view}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{BOOL, EMPTY_LIST, Pool, VOID}
+
+## What the source proof of facts reads, besides the program.
+pub struct Facts[S]:
+    pub sources: S
+    pub paths: Paths
+    pub canons: Canons
+    pub shape: Shape
+
+# The type and field count of a transparent record constructor: each field is
+# a direct read of the parameter at its place. Stores, calls and control flow
+# refuse it: even a constant result can't justify dropping an effect.
+fn constructor(b: &Body) -> (u32, usize)?:
+    if b.sub_root.len() != 1:
+        return .None
+    let i = usize(b.sub_root[0])
+    while b.tags.get(i) == .Some(BLOCK):
+        if is_const(b.b[i]):
+            return .None
+        i = usize(b.b[i])
+    if b.tags.get(i) != .Some(NEW_STRUCT):
+        return .None
+    for k in 0..b.len():
+        tag := b.tags[k]
+        if !(tag == BLOCK || (tag == READ && local_read(b, k).is_some()) || k == i):
+            return .None
+    fields := b.record(b.b[i])
+    own := params(b)
+    if fields.len() != own.len():
+        return .None
+    for k in 0..fields.len():
+        if is_const(fields[k]) || local_read(b, usize(fields[k])) != .Some(own[k]):
+            return .None
+    .Some((b.ty[i], fields.len()))
+
+# Each call in factory `source` of a transparent constructor with constant
+# arguments, as the record it builds.
+fn open_constructors(cx: &Cx, source: &mut Body, known: &mut Map[u32, (u32, usize)?]) -> void:
+    if source.kind != KIND_FACT:
+        return
+    for i in 0..source.len():
+        let .Some(.Item(def, targs)) = plain_call(source, i) else:
+            continue
+        args := source.call_args(i)
+        if targs != EMPTY_LIST || args.is_empty() || !args.all(fn(v): is_const(*v)):
+            continue
+        shape := match known.get(&def):
+            .Some(shape) => *shape
+            .None =>
+                cx.env.reads_bodies(&[def])
+                made := match cx.env.checked_body(def):
+                    .Some(checked) => constructor(&checked.body)
+                    .None => .None
+                known[def] = made
+                made
+        if shape == .Some((source.ty[i], args.len())):
+            source.b[i] = push_record(source, &args)
+            source.a[i] = NONE
+            source.tags[i] = NEW_STRUCT
+
+## Folds the fact lookups and list emptiness tests of `b` whose facts are
+## proved; `hash`, extended by the proofs used.
+pub fn specialize_calls[S < Sources](
+    cx: &Cx,
+    pool: &mut Pool,
+    facts: &mut Facts[S],
+    b: &mut Body,
+    hash: Hash128,
+) -> Hash128:
+    if !cx.env.release():
+        return hash
+    let lookup = false
+    let emptiness = false
+    for i in 0..b.len():
+        match plain_call(b, i):
+            .Some(.Item(def, _)) =>
+                lookup = lookup || cx.items.reads_fact(def)
+                emptiness = emptiness || cx.items.list_is_empty(def)
+            _ => pass
+    if !lookup && !emptiness:
+        return hash
+    wasm64 := cx.env.wasm64()
+    let mut origins = origins_for_local_folding()
+    let mut sources: Map[Item, Origin] = {}
+    let mut constructors: Map[u32, (u32, usize)?] = {}
+    prepare_sources(
+        &mut origins,
+        pool,
+        &facts.paths,
+        &mut facts.canons,
+        &facts.shape,
+        &mut sources,
+        &mut facts.sources,
+        b,
+        fn(source: &mut Body): open_constructors(cx, source, &mut constructors),
+        wasm64,
+    )
+    # A lookup may fold through a member or variant handle: the fold keeps the
+    # handle's factory call, which builds the handle and so evaluates its
+    # facts, and only an inert one is ever dropped. A facts factory this body
+    # calls is quiet, so a lookup on its list folds only when reading it
+    # evaluates nothing: an empty list or one of literal records. Emptiness
+    # folds read no fact and take every source.
+    let mut excluded: Set[Origin] = Set::new()
+    if lookup:
+        for key in factory_calls(b):
+            let .Some(found) = sources.get(&key) else:
+                continue
+            list := origins.read_list(*found)
+            if (
+                origins.contains_facts(*found)
+                && cx.items.inert_handle(key._0, key._1).is_none()
+                && !origins.literal_list(list)
+            ):
+                _ := excluded.insert(list)
+    let none: (fn(u32) -> string?)? = .None
+    values := origins.analyze(
+        pool,
+        &facts.paths,
+        &mut facts.canons,
+        &facts.shape,
+        b,
+        &[],
+        &sources,
+        &none,
+        wasm64,
+    )
+    let mut proofs: List[Hash128] = []
+    let mut sites: List[Site] = []
+    let unwrapped: List[bool]? = .None
+    let mut folded: List[bool] = List::filled(b.len(), false)
+    let mut erased: List[bool] = List::filled(b.len(), false)
+    let any_erased = false
+    let room = b.len()
+    let mut strings: Map[usize, u64] = {}
+    uses := if lookup: value_uses(b) else: []
+    for call in 0..b.len():
+        let .Some(.Item(def, targs)) = plain_call(b, call) else:
+            continue
+        let .Some(receiver) = b.call_args(call).get(0) else:
+            continue
+        let .Some(origin) = values.get(usize(receiver)) else:
+            continue
+        if !lookup || !cx.items.reads_fact(def):
+            if !cx.items.list_is_empty(def):
+                continue
+            let .Some(empty) = origins.items_empty(origin) else:
+                continue
+            # The receiver's own instructions stay: knowing an answer never
+            # permits deleting an initializer or a panic.
+            input := word(b.consts.len()) | CONST_BIT
+            b.consts.push((u32(BOOL), if empty: 0 else: 1))
+            b.b[call] = push_record(b, &[input])
+            b.a[call] = P_NOT
+            b.tags[call] = PRIM
+            proofs.push(origins.signature(&[origin]))
+            folded[call] = true
+            continue
+        let .Some(want) = pool.list_items(targs).last() else:
+            continue
+        at := usize(receiver)
+        if uses[at] != 1 || b.tags[at] != REF || b.b[at] != REF_LOCAL:
+            continue
+        if excluded.contains(&origins.read_list(origin)):
+            continue
+        identity := origins.type_identity(pool, &facts.paths, &mut facts.canons, want)
+        # The sole-use shared borrow and its call give the two rows of the
+        # literal and its `Some`. The factory stays: only `inert_handle` may
+        # later prove its effects removable.
+        match origins.find(origin, identity):
+            .None => continue
+            .Some(.None) =>
+                empty := push_record(b, &[])
+                b.tags[at] = BLOCK
+                b.a[at] = empty
+                b.b[at] = NONE
+                b.ty[at] = VOID
+                b.a[call] = 0
+                b.b[call] = empty
+            .Some(.Some(slot)) =>
+                let .Some(fields) = origins.literal_fields(origin, slot, want) else:
+                    # A present fact whose value the proof does not hold, such
+                    # as one a fact function made: the lookup is `.Some` of
+                    # what the same lookup finds, so its variant is known here
+                    # and only a read of the payload runs the lookup. A call
+                    # already in that form stays.
+                    if unwrapped.is_none():
+                        unwrapped = .Some(unwrapped_calls(b))
+                    already := match &unwrapped:
+                        .Some(marks) => marks[call]
+                        .None => false
+                    if uses[call] == 1 && already:
+                        continue
+                    match present_copy(b, call, want):
+                        .Some(copy) =>
+                            sites.push(Site { call, copy })
+                            proofs.push(origins.signature(&[origin]))
+                        .None => pass
+                    continue
+                if fields.len() > room:
+                    continue
+                room -= fields.len()
+                let mut args: List[u32] = List::with_capacity(fields.len())
+                for f in &fields:
+                    args.push(word(b.consts.len()) | CONST_BIT)
+                    held := origins.copy_field(f, b, &mut strings)
+                    b.consts.push(held)
+                made := push_record(b, &args)
+                b.tags[at] = NEW_STRUCT
+                b.a[at] = NONE
+                b.b[at] = made
+                b.ty[at] = want
+                b.b[call] = push_record(b, &[receiver])
+                b.a[call] = 1
+        b.tags[call] = NEW_VARIANT
+        erased[at] = true
+        any_erased = true
+        folded[call] = true
+        proofs.push(origins.signature(&[origin]))
+    if proofs.is_empty():
+        return hash
+    if any_erased:
+        drop_loans(b, &mut erased)
+    # A folded call is a call no more: its call-loan rows go with it.
+    b.loan_slots = [for r in &b.loan_slots if !folded[usize(r.call)] => r.clone()]
+    if !sites.is_empty():
+        sites.reverse()
+        # Each copy is the lookup's own known-slot instance, whose one
+        # parameter is the call's one argument.
+        match inline_sites(b, .None, sites):
+            .Ok(_) => pass
+            .Err(e) => panic("a known-slot fact lookup copy does not inline: ${e}")
+    let mut key = stable("declaration-fact-specialize-v3")
+    key.hash(hash)
+    for proof in &proofs:
+        key.hash(*proof)
+    key.finish()
+
+# Erases the loans of the erased rows. A `LoanBegin` names its reference and a
+# `LoanClose` its earlier `LoanBegin`, so forward order takes both and leaves
+# every other loan.
+fn drop_loans(b: &mut Body, erased: &mut List[bool]) -> void:
+    empty := push_record(b, &[])
+    for i in 0..b.len():
+        if (b.tags[i] == LOAN_BEGIN || b.tags[i] == LOAN_CLOSE) && erased[usize(b.a[i])]:
+            erased[i] = true
+            b.tags[i] = BLOCK
+            b.a[i] = empty
+            b.b[i] = NONE
+            b.ty[i] = VOID
+
+# How many operands name each row.
+fn value_uses(b: &Body) -> List[u32]:
+    let mut uses: List[u32] = List::filled(b.len(), 0)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            uses[usize(op.value)] += 1
+    uses
+
+# Per instruction, whether some `Read` takes its `.Some` payload, the form
+# `present_copy` leaves, so a later run keeps a sole-use lookup read so.
+fn unwrapped_calls(b: &Body) -> List[bool]:
+    let mut out: List[bool] = List::filled(b.len(), false)
+    for i in 0..b.len():
+        if b.tags[i] != READ:
+            continue
+        p := view(b, b.a[i])
+        match p.value():
+            .Some(at) if p.from < p.to && usize(at) < out.len() =>
+                if step(b.extra[p.from]) == .Variant(1):
+                    out[usize(at)] = true
+            _ => pass
+    out
+
+# A copy of lookup `call` for a fact the proof finds but whose value it does
+# not hold: `.Some` of the payload the same lookup returns.
+fn present_copy(b: &Body, call: usize, want: u32) -> Body?:
+    callee := b.callee(call)?
+    receiver := b.value_ty(b.call_args(call).get(0)?)?
+    ret := b.ty[call]
+    let mut k = builder(b.item, KIND_FN)
+    this := k.local(receiver, 0, L_PARAM, NONE)
+    block := k.open_block()
+    read := k.get(this, READ_COPY, receiver, NONE)
+    found := k.call(&callee, &[read], &.None, ret, NONE)
+    # The lookup asks its fact type to copy, so the payload copies out.
+    value := k.payload(found, 1, 0, READ_COPY, want, NONE)
+    values := k.record(&[value])
+    made := k.emit(NEW_VARIANT, 1, values, ret, NONE)
+    root := k.close_block(block, made, ret, NONE)
+    k.finish(root, &[], &[]).ok()
+
+## The folds a lookup takes once inlining has put its handle in place; whether
+## anything changed.
+pub fn after_inline[S < Sources](
+    cx: &Cx,
+    pool: &mut Pool,
+    facts: &mut Facts[S],
+    b: &mut Body,
+) -> bool:
+    specialize_calls(cx, pool, facts, b, ZERO) != ZERO
