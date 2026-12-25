@@ -64,7 +64,6 @@ use pkg.check.closures.{
     wanted,
     lowered,
 }
-use pkg.check.conform.nonconforming
 use pkg.check.consts.{is_constant, open as open_constant, settle as settle_constants, solvable}
 use pkg.check.opaque.{Opened, close_result, constrain, is_hidden, open_result}
 use pkg.check.crossing.{
@@ -78,6 +77,15 @@ use pkg.check.crossing.{
     unmark,
 }
 use pkg.check.part.{FUNCTION, INITIALIZATION}
+use pkg.check.union.{
+    constructed,
+    constructor_value,
+    gives_union,
+    member_index,
+    union_declaration,
+    union_named,
+}
+use pkg.check.remote.{public_exit, public_result}
 use pkg.check.misuse.{
     discarded,
     hidden_field,
@@ -759,92 +767,7 @@ pub fn checked_module(
     heads: &List[Head],
     runs: bool = false,
 ) -> (*Module, List[Checked]):
-    let mut open_results: Set[u32] = Set::new()
-    let mut open_rows: Set[u32] = Set::new()
-    let mut open_methods: Set[u32] = Set::new()
-    let mut functions: Map[u32, bool] = {}
-    named := template_named(u, src, scope, heads)
-    let mut reads = Reads::new(named.clone())
-    for h in heads:
-        if h.kind == FN_HEAD:
-            functions[h.def] = true
-            if src.type_child(h.node).is_none():
-                if src.is_pub(h.node):
-                    _ := reads.unstated.insert(h.def)
-                else:
-                    _ := open_results.insert(h.def)
-            if !src.is_pub(h.node) && src.child(h.node, REQUIREMENT_ROW).is_none():
-                _ := open_rows.insert(h.def)
-        else:
-            # A trait's method, and one that implements it, has the row it
-            # writes (`req.row.omitted.empty-pub`).
-            infers := match u.item(h.def):
-                .Some(item) =>
-                    match &item.data:
-                        .Impl(data) => data.trait_def == NONE
-                        _ => false
-                .None => true
-            for (def, node) in body_nodes(u.names, src, h):
-                if src.type_child(node).is_none():
-                    if !infers || src.child(node, BLOCK).is_none():
-                        _ := open_methods.insert(def)
-                    else if src.is_pub(node):
-                        _ := reads.unstated.insert(def)
-                    else:
-                        _ := open_results.insert(def)
-                if infers && !src.is_pub(node) && src.child(node, REQUIREMENT_ROW).is_none():
-                    _ := open_rows.insert(def)
-    for d in &named:
-        _ := open_rows.remove(d)
-    locals := box(Locals::new(u.names, heads))
-    local_traits := locals.items.iter().any(fn(l): l.kind == TRAIT_HEAD || l.kind == IMPL_HEAD)
-    let (by_method, knows_traits) = trait_methods(u, scope)
-    let mut bodies: List[(u32, usize)] = []
-    for h in heads:
-        bodies.append(&mut body_nodes(u.names, src, h))
-    first := call_groups(src, &bodies, &open_results)
-    let results: *mut Map[u32, u32] = box({})
-    let globals: *mut Map[string, (u32, u32)?] = box({})
-    let met: *mut (u32?) = box(.None)
-    let fixes: *mut (CaptureFixes?) = box(.None)
-    m := box(
-        Module {
-            u,
-            src,
-            scope,
-            path,
-            start: if !runs: ORDINARY else if has_main(u, path): STARTS_MAIN else: SCRIPT,
-            locals,
-            open_results,
-            open_rows,
-            used_rows: box({}),
-            known_rows: box({}),
-            open_methods,
-            reads: box(reads),
-            results,
-            carried: box(Carried::new()),
-            projected: box(Projected::new()),
-            bounds: box(bounds(u, local_traits)),
-            by_method,
-            knows_traits,
-            builders: box({}),
-            local_traits,
-            fields: box({}),
-            variants: box({}),
-            test_span: tests_block(src),
-            tops: top_bindings(src),
-            mutable_tops: mutable_bindings(src),
-            globals,
-            keys: box(RowKeys::new()),
-            changing: box({}),
-            constants: box(constant_bindings(src)),
-            reports: box(Diags::new()),
-            fixes,
-            met,
-            roots: box({}),
-            parents: box([]),
-        }
-    )
+    let (m, bodies, first) = opened(u, src, scope, path, heads, runs)
     let mut out: List[Checked] = []
     # The top-level statements come before each body that reads what they
     # bind (`module.init`).
@@ -932,6 +855,128 @@ pub fn checked_module(
         check_declarations(m, heads, &mut out)
     settle(m, &mut out)
     (m, out)
+
+## The bodies of the derive templates among the declarations `heads` of a
+## module, and what they were checked against. A function that writes no
+## result is checked when one of them reads it. Cost: a check of those
+## bodies, and one pass over the module's declarations.
+pub fn checked_templates(
+    u: *mut Unit,
+    src: *Src,
+    scope: *ModuleScope,
+    path: string,
+    heads: &List[Head],
+) -> (*Module, List[Checked]):
+    let (m, _, first) = opened(u, src, scope, path, heads, false)
+    let mut wanted: List[(u32, usize)] = []
+    for h in heads:
+        if h.kind == IMPL_HEAD && is_template(m, h.def):
+            wanted.append(&mut body_nodes(u.names, src, h))
+    let mut groups = first
+    groups.push(wanted.clone())
+    let mut open = Bodies::new(src, &groups)
+    let mut out: List[Checked] = []
+    for (def, _) in &wanted:
+        drive(m, def, &mut open, &mut out)
+    (m, out)
+
+# What the bodies of a module are checked against, each body and its node, and
+# those of the functions that write no result, in the order to check them in.
+fn opened(
+    u: *mut Unit,
+    src: *Src,
+    scope: *ModuleScope,
+    path: string,
+    heads: &List[Head],
+    runs: bool,
+) -> (*Module, List[(u32, usize)], List[List[(u32, usize)]]):
+    let mut open_results: Set[u32] = Set::new()
+    let mut open_rows: Set[u32] = Set::new()
+    let mut open_methods: Set[u32] = Set::new()
+    let mut functions: Map[u32, bool] = {}
+    named := template_named(u, src, scope, heads)
+    let mut reads = Reads::new(named.clone())
+    for h in heads:
+        if h.kind == FN_HEAD:
+            functions[h.def] = true
+            if src.type_child(h.node).is_none():
+                if src.is_pub(h.node):
+                    _ := reads.unstated.insert(h.def)
+                else:
+                    _ := open_results.insert(h.def)
+            if !src.is_pub(h.node) && src.child(h.node, REQUIREMENT_ROW).is_none():
+                _ := open_rows.insert(h.def)
+        else:
+            # A trait's method, and one that implements it, has the row it
+            # writes (`req.row.omitted.empty-pub`).
+            infers := match u.item(h.def):
+                .Some(item) =>
+                    match &item.data:
+                        .Impl(data) => data.trait_def == NONE
+                        _ => false
+                .None => true
+            for (def, node) in body_nodes(u.names, src, h):
+                if src.type_child(node).is_none():
+                    if !infers || src.child(node, BLOCK).is_none():
+                        _ := open_methods.insert(def)
+                    else if src.is_pub(node):
+                        _ := reads.unstated.insert(def)
+                    else:
+                        _ := open_results.insert(def)
+                if infers && !src.is_pub(node) && src.child(node, REQUIREMENT_ROW).is_none():
+                    _ := open_rows.insert(def)
+    for d in &named:
+        _ := open_rows.remove(d)
+    locals := box(Locals::new(u.names, heads))
+    local_traits := locals.items.iter().any(fn(l): l.kind == TRAIT_HEAD || l.kind == IMPL_HEAD)
+    let (by_method, knows_traits) = trait_methods(u, scope)
+    let mut bodies: List[(u32, usize)] = []
+    for h in heads:
+        bodies.append(&mut body_nodes(u.names, src, h))
+    first := call_groups(src, &bodies, &open_results)
+    let results: *mut Map[u32, u32] = box({})
+    let globals: *mut Map[string, (u32, u32)?] = box({})
+    let met: *mut (u32?) = box(.None)
+    let fixes: *mut (CaptureFixes?) = box(.None)
+    m := box(
+        Module {
+            u,
+            src,
+            scope,
+            path,
+            start: if !runs: ORDINARY else if has_main(u, path): STARTS_MAIN else: SCRIPT,
+            locals,
+            open_results,
+            open_rows,
+            used_rows: box({}),
+            known_rows: box({}),
+            open_methods,
+            reads: box(reads),
+            results,
+            carried: box(Carried::new()),
+            projected: box(Projected::new()),
+            bounds: box(bounds(u, local_traits)),
+            by_method,
+            knows_traits,
+            builders: box({}),
+            local_traits,
+            fields: box({}),
+            variants: box({}),
+            test_span: tests_block(src),
+            tops: top_bindings(src),
+            mutable_tops: mutable_bindings(src),
+            globals,
+            keys: box(RowKeys::new()),
+            changing: box({}),
+            constants: box(constant_bindings(src)),
+            reports: box(Diags::new()),
+            fixes,
+            met,
+            roots: box({}),
+            parents: box([]),
+        }
+    )
+    (m, bodies, first)
 
 # The methods of the traits that `scope` binds, by name, and whether each
 # name could be read: one that could not may be a trait. Cost: the bindings
@@ -1217,6 +1262,11 @@ pub struct Ck:
     # The block scopes, innermost last: a name's symbol to its local.
     pub scopes: List[Map[u32, u32]] = [{}]
     pub ret: u32
+    # The result of a remote implementation's method as it is written, and as
+    # its callers see it, which the function's exits make (`check.remote`).
+    pub public_ret: (u32, u32)? = .None
+    # The declarations that the body's unions stand for (`check.union`).
+    pub unions: *mut Map[u32, *Item] = box({})
     # The open loops' labels.
     pub loops: List[(u32, u32)] = []
     pub literals: List[Literal] = []
@@ -1480,11 +1530,10 @@ pub fn check_fn(
                 return .Err("no item")
             attrs := FnAttrs { call }
             outer := match &block.data:
-                .Impl(data) =>
-                    match nonconforming(m.u, block, def, item.name, sig):
-                        .Some(why) => return .Err(why)
-                        .None => pass
-                    Owner { def: owner, self_ty: .Some(data.self_ty) }
+                # Whether it is the trait's method is its declaration's
+                # check (`check.conform`): its body is checked by its own
+                # signature, as rustc's is.
+                .Impl(data) => Owner { def: owner, self_ty: .Some(data.self_ty) }
                 # A trait's default method: `Self` is its parameter 0.
                 .Trait(_) =>
                     if m.src.child(node, BLOCK).is_none():
@@ -1618,6 +1667,10 @@ pub fn fn_body(
     ck.rows.push(Frame { kind: base, row: sig.row })
     ret := ck.normal(sig.ret)
     ck.ret = open_result(&mut ck, ret)?
+    match m.u.item(outer.def):
+        .Some(block) =>
+            ck.public_ret = public_result(m.u, block, ret).map(fn(public: u32): (ret, public))
+        .None => pass
     if !ck.fuel.charge(NODE_FUEL * u64(src.end(node) - node)):
         return .Err(PAST_FUEL)
     if !omitted:
@@ -1663,7 +1716,14 @@ pub fn fn_body(
     ck.settle_bounds()
     if omitted:
         ck.close_join(ck.ret)
-    end := ck.b.close_block(root, tail.unwrap_or(NONE), ck.ret, word(body))
+    let gives = ck.ret
+    last := match tail:
+        .Some(r) => public_exit(&mut ck, r, gives, word(body))
+        .None => NONE
+    match ck.public_ret:
+        .Some((_, public)) => gives = public
+        .None => pass
+    end := ck.b.close_block(root, last, gives, word(body))
     if omitted:
         settled := ck.zonk(ck.ret)
         # What an error left open is no error of its own.
@@ -1705,6 +1765,8 @@ impl Ck:
     # The index of the variant `name` of the enum `def`, whose variants are
     # `variants`, found as [`field_index`] finds a field's.
     pub fn variant_index(&self, def: u32, variants: &List[Variant], name: u32) -> u32?:
+        if def == NONE:
+            return member_index(self.names.text(name), variants.len())
         index := &mut *self.m.variants
         if !index.contains_key(&def):
             let mut names: Map[u32, u32] = {}
@@ -2266,7 +2328,8 @@ impl Ck:
             else:
                 let (v, t) = self.expr(kids[0], .Some(ret))?
                 self.coerce(v, t, ret, kids[0])?
-            _ := self.b.emit(RETURN, r, NONE, NEVER, self.syn(s))
+            whole := public_exit(self, r, ret, self.syn(s))
+            _ := self.b.emit(RETURN, whole, NONE, NEVER, self.syn(s))
             return .Ok(NEVER)
         if kind == BREAK_STMT || kind == CONTINUE_STMT:
             if self.loops.is_empty():
@@ -2990,7 +3053,7 @@ impl Ck:
         if kind == VARIANT_EXPR:
             let .Some(t) = expected_enum(self, want, n)? else:
                 return .Ok(error_value(self, n))
-            return self.variant(t, self.src.span_tokens(n)._1, &[], n)
+            return self.variant(t, self.src.span_tokens(n)._1, &[], n, want)
         if kind == TUPLE_EXPR:
             return self.tuple_expr(n, want)
         if kind == LIST_EXPR || kind == MAP_EXPR:
@@ -3196,12 +3259,17 @@ impl Ck:
                     return .Ok(.Some(error_value(self, n)))
                 return .Ok(.Some(declaration(self, def, [], want, n)?))
             .None => pass
+        if union_named(self, base):
+            built := match constructed(self, want, n):
+                .Some(t) => self.variant(t, name, &[], n, want)?
+                .None => error_value(self, n)
+            return .Ok(.Some(built))
         let .Some(t) = self.named_type(base)? else:
             return .Ok(.None)
         if payload_of(self, t, self.sym(name)).is_none() && !is_enum(self, t):
             # A member of a type is read by no name but a variant's.
             return .Ok(.Some(type_as_value(self, base)))
-        .Ok(.Some(self.variant(t, name, &[], n)?))
+        .Ok(.Some(self.variant(t, name, &[], n, want)?))
 
     # The item that `base` leads to, a name or one of a module's, with the
     # type arguments written after it.
@@ -3382,11 +3450,19 @@ impl Ck:
         self.owe(gs, def, &out)
         .Ok(out)
 
+    ## The definition, declaration and type arguments of the struct, enum or
+    ## newtype `t`. A union has the ones of the enum that it stands for
+    ## (`check.union`), and `NONE` for a definition.
+    pub fn declared_type(&self, t: u32) -> (u32, *Item, u32)?:
+        match self.names.pool.adt(t):
+            .Some((def, args)) =>
+                self.m.u.item(def).map(fn(it: *Item): (def, it, args))
+            .None =>
+                union_declaration(self, t).map(fn(it: *Item): (NONE, it, EMPTY_LIST))
+
     # Whether the enum type `t` has the variant `name`.
     pub fn has_variant(&self, t: u32, name: u32) -> bool:
-        let .Some((def, _)) = self.names.pool.adt(t) else:
-            return false
-        let .Some(item) = self.m.u.item(def) else:
+        let .Some((def, item, _)) = self.declared_type(t) else:
             return false
         sym := self.sym(name)
         match &item.data:
@@ -3408,7 +3484,7 @@ impl Ck:
         match want:
             .Some(w) if !args.is_empty() && w != VOID => self.meet(t, w)
             _ => self.hint(t, want)
-        self.variant(t, name, args, n)
+        self.variant(t, name, args, n, want)
 
     # Unifies the open type `t` with the expected one where it can.
     pub fn hint(&mut self, t: u32, want: u32?) -> void:
@@ -3691,7 +3767,7 @@ impl Ck:
         payload := self.b.record(&kept)
         left := self.b.emit(NEW_VARIANT, 1 - good, payload, ret, syn)
         back := self.coerce(left, ret, target, n)?
-        _ := self.b.emit(RETURN, back, NONE, NEVER, syn)
+        _ := self.b.emit(RETURN, public_exit(self, back, target, syn), NONE, NEVER, syn)
         failed := self.b.close_block(other, NONE, NEVER, syn)
         table := self.b.record(&[good, ok, failed])
         .Ok((self.b.emit(SWITCH_TAG, r, table, inner, syn), inner))
@@ -3753,6 +3829,10 @@ impl Ck:
                 c := member_of_trait(self, def, name, written, n)?
                 return self.call_member(&c, .None, args, n, .None)
             .None => pass
+        if union_named(self, base):
+            return match constructed(self, want, n):
+                .Some(t) => self.variant(t, name, args, n, want)
+                .None => .Ok(error_value(self, n))
         match self.named_type(base)?:
             .Some(t) =>
                 if self.has_variant(t, name):
@@ -4361,11 +4441,10 @@ impl Ck:
         name: u32,
         args: &List[usize],
         n: usize,
+        want: u32?,
     ) -> Result[Value, Declined]:
-        let .Some((def, targs)) = self.names.pool.adt(t) else:
+        let .Some((def, item, targs)) = self.declared_type(t) else:
             return .Err("variant without a type")
-        let .Some(item) = self.m.u.item(def) else:
-            return .Err("variant")
         let .Enum(_, variants, _) = &item.data else:
             no_variant(self, t, name, n)
             return .Ok(error_value(self, n))
@@ -4376,15 +4455,15 @@ impl Ck:
             no_variant(self, t, name, n)
             return .Ok(error_value(self, n))
         fields := &variants[usize(k)].fields
-        if self.src.kind(n) != CALL_EXPR:
+        types := self.names.pool.list_items(targs)
+        wants := [for f in fields => self.normal(self.names.pool.subst_owner(f.ty, def, &types))]
+        if self.src.kind(n) != CALL_EXPR && self.src.kind(n) != TRAILING_CALL_EXPR:
             # One with a payload field is a function value, and one with more
             # is an error (`data.enum.fn-value`).
             if fields.len() == 1:
-                return .Err("variant as a function value")
+                return constructor_value(self, t, k, wants[0], want, n)
             if fields.len() > 1:
                 return .Ok(unsaturated(self, name, fields.len(), n))
-        types := self.names.pool.list_items(targs)
-        wants := [for f in fields => self.normal(self.names.pool.subst_owner(f.ty, def, &types))]
         let .Some(refs) = payload(self, self.names.text(sym), fields, &wants, args, n)? else:
             return .Ok(error_value(self, n))
         payload := self.b.record(&refs)
@@ -4857,7 +4936,7 @@ impl Ck:
             let .Some(t) = expected_enum(self, want, path)? else:
                 return .Ok(error_value(self, n))
             self.no_variant_types(&written, t, name, n)
-            return self.variant(t, name, args, n)
+            return self.variant(t, name, args, n, want)
         if member:
             return self.member_call(path, written, args, n, want)
         if callee == INDEX_EXPR:
@@ -5212,7 +5291,7 @@ impl Ck:
         open := [for t in &formals => self.is_open(*t)]
         if c.owner == NONE && !sig.suspends:
             self.result_hint(ret, want, &vars)
-        else if recv.is_some() && takes_closure(self, c, sig):
+        else if recv.is_some() && (takes_closure(self, c, sig) || gives_union(self, args)):
             self.result_hint(ret, want, &[])
         inputs := Formals {
             sig: sig.clone(),
@@ -5971,10 +6050,8 @@ impl Ck:
             return .Err("variant pattern")
         if self.src.direct_token(p, DOT).is_none():
             return bare_variant(self, p, name, seen)
-        let .Some((def, targs)) = self.names.pool.adt(t) else:
+        let .Some((def, item, targs)) = self.declared_type(t) else:
             return unknown_variant(self, p, name, t, seen)
-        let .Some(item) = self.m.u.item(def) else:
-            return .Err("variant pattern of no enum")
         let .Enum(_, variants, _) = &item.data else:
             return unknown_variant(self, p, name, t, seen)
         token := self.variant_name(p, def)?
@@ -6491,19 +6568,15 @@ tests:
         assert_equal(of("a == true"), "type-mismatch")
         assert_equal(of(".None == c"), "contextual left operand")
 
-    it("leaves a method that differs from the trait's"):
-        differs := "method that differs from the trait's"
+    it("checks a method that differs from the trait's by its own signature"):
         for (method, says) in [
             ("fn get(&self, by: i32) -> i32:\n        by", "taken"),
-            ("fn get(&self, by: i64) -> i32:\n        1", "$differs: a parameter type"),
-            ("fn get(&self, by: i32) -> i64:\n        1", "$differs: the result type"),
-            ("fn get(&self) -> i32:\n        1", "$differs: the parameter count"),
-            ("fn get(self, by: i32) -> i32:\n        by", "$differs: a parameter or the receiver"),
-            (
-                "fn get[T](&self, by: i32) -> i32:\n        by",
-                "$differs: the number of type parameters",
-            ),
-            ("fn got(&self, by: i32) -> i32:\n        by", "method the trait does not declare"),
+            ("fn get(&self, by: i64) -> i32:\n        1", "taken"),
+            ("fn get(&self, by: i32) -> i64:\n        1", "taken"),
+            ("fn get(&self) -> i32:\n        1", "taken"),
+            ("fn get(self, by: i32) -> i32:\n        by", "taken"),
+            ("fn get[T](&self, by: i32) -> i32:\n        by", "taken"),
+            ("fn got(&self, by: i32) -> i32:\n        by", "taken"),
         ]:
             source := "trait Get:\n    fn get(&self, by: i32) -> i32\n\nstruct S:\n    x: i32\n\n"
             assert_equal(verdict("${source}impl Get for S:\n    $method\n"), says, reason=method)
@@ -6548,12 +6621,10 @@ tests:
             assert_equal(verdict("trait T['a]:\n    $body\n"), says, reason=body)
 
     it("takes a method whose trait bounds it, each condition repeated"):
-        wheres := "method that differs from the trait's: the `where` bounds"
-        bounds := "method that differs from the trait's: a type parameter's bounds"
         for (header, method, says) in [
             ("[T] Get[T] for S", "fn get[U](&self, u: U) -> i32 where T < A:", "taken"),
-            ("[T] Get[T] for S", "fn get[U](&self, u: U) -> i32:", wheres),
-            ("[T] Get[T] for S", "fn get[U < A](&self, u: U) -> i32 where T < A:", bounds),
+            ("[T] Get[T] for S", "fn get[U](&self, u: U) -> i32:", "taken"),
+            ("[T] Get[T] for S", "fn get[U < A](&self, u: U) -> i32 where T < A:", "taken"),
             # `T` is `i32` here, so its condition is not written again.
             (" Get[i32] for S", "fn get[U](&self, u: U) -> i32:", "taken"),
         ]:

@@ -183,10 +183,9 @@ impl Carried:
             .Adt(id, args) =>
                 match id:
                     .Declared(def) => self.declared(b, def, args, work)
-                    .Product(_) =>
+                    _ =>
                         work.extend(pool.list_items(args))
                         .Ok(true)
-                    .Sum => .Err("union type")
             # It copies where its declaration says so (`ref.copy.generic`).
             .Assoc(assoc, _, _, _) =>
                 let .Some(item) = u.item(assoc) else:

@@ -339,8 +339,8 @@ pub fn own_fn_type(ck: &mut Ck, def: u32) -> Result[u32, Declined]:
         written.push(ck.names.pool.intern_ty(&.Param(def, u16(k))))
     .Ok(member_fn(ck, &Member { def, written }, 0)?.ty)
 
-# Solves what the expected function type determines (`Ck::fit_expected`).
-fn fit_expected(ck: &mut Ck, ft: u32, want: u32?) -> void:
+## Solves what the expected function type determines (`Ck::fit_expected`).
+pub fn fit_expected(ck: &mut Ck, ft: u32, want: u32?) -> void:
     let .Some(w) = want else:
         return
     let (.Fn(wp, wr, _, _, wi, _), .Fn(fp, fr, _, _, fi, _)) = (ck.shape(w), ck.shape(ft)) else:

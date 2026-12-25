@@ -1,13 +1,14 @@
 ## Whether a method of a trait's implementation is the trait's method: a port
 ## of `Ck::check_impl_method` (`crates/hd_check/src/conform.rs`). The check of
-## a module's declarations reports what differs ([`check_method`]), and a body
-## whose method differs is not checked ([`nonconforming`]).
+## a module's declarations reports what differs ([`check_method`]); a body is
+## checked by its own signature, whatever the trait's is.
 ##
 ## Cost: the two signatures' types, one walk of the supertraits, and a goal for
 ## each `impl Trait` in the trait's result.
 use std.collections.Set
 use pkg.check.deps.fit.borrows_fit
 use pkg.check.header.Heads
+use pkg.check.remote.{is_remote, remote_result}
 use pkg.check.written.{ask, binding_misses, settled}
 use pkg.resolve.item.{DELEGATED, FnSig, ImplData, Item, WRITTEN}
 use pkg.resolve.src.Src
@@ -109,43 +110,6 @@ fn pair_up(pool: &Pool, xs: u32, ys: u32, stack: &mut List[(u32, u32)]) -> bool:
     for k in 0..pool.list_len(xs):
         stack.push((pool.list_at(xs, k), pool.list_at(ys, k)))
     true
-
-## Whether a trait above `trait_def` is `Remote` (`is_remote_trait`).
-## `.None` when a trait cannot be read.
-pub fn is_remote(u: &mut Unit, trait_def: u32) -> bool?:
-    remote := u.names.known.remote
-    let mut stack = [trait_def]
-    let mut seen: Set[u32] = Set::new()
-    while true:
-        let .Some(def) = stack.pop() else:
-            break
-        if !seen.insert(def):
-            continue
-        let .Trait(data) = &u.item(def)?.data else:
-            return .None
-        for s in &data.supers:
-            match u.names.pool.get(*s):
-                .TraitValue(above, _, _) if above == remote => return .Some(true)
-                .TraitValue(above, _, _) => stack.push(above)
-                _ => return .None
-    .Some(false)
-
-## `V` and `E` of a remote method's result `Result[V, E | CrossError]`
-## (`raw_result`).
-pub fn remote_result(u: &mut Unit, ret: u32) -> (u32, u32)?:
-    cross := u.names.item("std.remote", "CrossError")
-    pool := &u.names.pool
-    let (def, args) = pool.adt(ret)?
-    if def != u.names.known.result || pool.list_len(args) != 2:
-        return .None
-    let .Adt(.Sum, members) = pool.get(pool.list_at(args, 1)) else:
-        return .None
-    if pool.list_len(members) != 2:
-        return .None
-    let (last, _) = pool.adt(pool.list_at(members, 1))?
-    if last != cross:
-        return .None
-    .Some((pool.list_at(args, 0), pool.list_at(members, 0)))
 
 ## Whether `t` mentions the parameter `index` of `owner`. Cost: each type
 ## in `t` once.
@@ -343,29 +307,6 @@ fn fit(u: *mut Unit, block: &Item, def: u32, name: u32, sig: &FnSig, got: &List[
     if !borrows_fit(u, data, lifetimes, want, sig):
         return .Borrows
     if u.names.pool.has_opaque(wanted.ret): .Opaque(wanted.ret) else: .Same
-
-## Why the body of the method `def`, `sig`, of the implementation `block` is
-## not checked: `.None` when it is of no trait or conforms to the trait's.
-pub fn nonconforming(u: *mut Unit, block: *Item, def: u32, name: u32, sig: &FnSig) -> string?:
-    # Its types as written: a projection stands against another type for one
-    # that differs.
-    let mut got = [sig.ret]
-    got.extend([for p in &sig.params => p._1])
-    match fit(u, block, def, name, sig, &got):
-        .Same => pass
-        .Opaque(_) => return .Some("method of an opaque result")
-        .Extra => return .Some("method the trait does not declare")
-        .Differs(why) => return .Some("method that differs from the trait's: $why")
-        .Borrows =>
-            return .Some("trait-method-signature: result that borrows from another parameter")
-        .Unsure(why) => return .Some(why)
-    let .Impl(data) = &block.data else:
-        return .None
-    if data.trait_def != NONE && is_remote(u, data.trait_def) == .Some(true):
-        return .Some("method of a remote trait")
-    if got.iter().any(fn(t): u.names.pool.has_poison(*(*t))):
-        return .Some("type error")
-    .None
 
 ## Checks the method `it` of an implementation, whose declaration is `node`,
 ## against its trait's.

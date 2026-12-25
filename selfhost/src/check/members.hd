@@ -82,6 +82,40 @@ impl Asks:
                 .Ok(body) => asked(m, owner, c.def, body)
                 .Err(why) => .Err(why.clone())
 
+    ## The modules of the templates that the derivations of the module `m`
+    ## ask about and whose bodies are not read.
+    pub fn missing(&self, m: *Module) -> List[string]:
+        let mut out: List[string] = []
+        for (_, template) in owing(m):
+            let .Some(it) = m.u.item(template) else:
+                continue
+            let .Impl(shape) = &it.data else:
+                continue
+            read := shape.methods.iter().any(fn(x): self.of.contains_key(&x._1))
+            path := m.u.names.module_of(template)
+            if !read && !out.contains(&path):
+                out.push(path)
+        out
+
+# The derivations of the module `m` whose template asks something of their
+# members, each with the template.
+fn owing(m: *Module) -> List[(*Item, u32)]:
+    names := m.u.names
+    known := &names.known
+    compared := [known.eq, known.partial_ord, known.ord, known.hash]
+    let mut out: List[(*Item, u32)] = []
+    for it in &m.u.derivations_in(names.module(m.path)):
+        let .Impl(data) = &it.data else:
+            continue
+        if data.trait_def == NONE || data.kind != DERIVED && data.kind != DERIVATION:
+            continue
+        # `check.optin` has the members that a comparison or `Hash` covers.
+        if compared.contains(&data.trait_def):
+            continue
+        for template in m.u.template_of(data.trait_def):
+            out.push((*it, template))
+    out
+
 # The template whose method `def` is.
 fn template_method(m: *Module, def: u32) -> u32?:
     item := m.u.item(def)?
@@ -220,15 +254,8 @@ pub fn markers(h: &mut Held, heads: &List[Head], asks: &Asks) -> void:
 ## (`annot.impl-fact.skips.no-default`).
 pub fn members_owed(h: &mut Held, asks: &Asks, at: &mut Spans) -> void:
     m := h.m
-    names := m.u.names
-    for it in &m.u.derivations_in(names.module(m.path)):
+    for (it, template) in owing(m):
         let .Impl(data) = &it.data else:
-            continue
-        if data.trait_def == NONE || data.kind != DERIVED && data.kind != DERIVATION:
-            continue
-        # `check.optin` has the members that a comparison or `Hash` covers.
-        known := &names.known
-        if [known.eq, known.partial_ord, known.ord, known.hash].contains(&data.trait_def):
             continue
         # A misplaced block, or one whose `Structure` names nothing, has its
         # error and derives nothing.
@@ -237,9 +264,7 @@ pub fn members_owed(h: &mut Held, asks: &Asks, at: &mut Spans) -> void:
             .None => false
         if rejects:
             continue
-        let .Some(template) = m.u.template_of(data.trait_def) else:
-            continue
-        match one_derivation(h, asks, *it, data, template, at):
+        match one_derivation(h, asks, it, data, template, at):
             .Ok(_) => pass
             .Err(why) => _ := h.left.insert("member-not-derivable: $why")
 

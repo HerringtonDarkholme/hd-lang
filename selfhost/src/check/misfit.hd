@@ -115,7 +115,7 @@ pub fn unknown_variant(
         # The match's other patterns share the cause.
         _ := ck.infer.unify(&mut ck.names.pool, t, u32(POISON))
         return reject(ck, p, seen)
-    if ck.names.pool.adt(t).is_none():
+    if ck.declared_type(t).is_none():
         message := "`.$text` needs an enum subject, not ${shown(ck, t)}"
         report(ck, "missing-contextual-enum-type", p, message)
         return reject(ck, p, seen)

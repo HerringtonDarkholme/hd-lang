@@ -363,6 +363,12 @@ fn callee_sig(ls: &mut Layouts, b: &Body, i: usize) -> (u32, FnSig)?:
 
 # Declared field `j` of `t`, and its struct's or enum's arguments.
 fn field_of(ls: &mut Layouts, t: u32, variant: u32, j: usize) -> (u32, List[u32], Field)?:
+    # The member of a union, of its own type.
+    match ls.u.names.pool.get(t):
+        .Adt(.Sum, members) if variant != NONE && j == 0 =>
+            ty := ls.u.names.pool.list_at(members, usize(variant))
+            return .Some((NONE, [], Field { name: NONE, ty }))
+        _ => pass
     let (def, args) = ls.u.names.pool.adt(t)?
     item := ls.u.item(def)?
     field := match &item.data:

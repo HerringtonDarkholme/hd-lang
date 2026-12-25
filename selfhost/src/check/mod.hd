@@ -16,6 +16,7 @@ pub use self.{
     header,
     init,
     lends,
+    members,
     moved,
     moves,
     part,

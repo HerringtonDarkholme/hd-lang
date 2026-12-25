@@ -334,7 +334,8 @@ pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str])
 
 /// What a check stage gave of a unit of `modules` modules: the tables of its
 /// bodies' definitions' paths, the errors of each module that belong to no
-/// body (`read_rows`), then for each body its module's index in the
+/// body (`read_rows`) and why some of its declarations are not judged, empty
+/// when all are, then for each body its module's index in the
 /// unit, its key ([`Key`]) and how it ended ([`Given`])
 /// (`selfhost/src/check/give.hd`). `None` when they do not read, when
 /// two have one key, or when a body is refused and no error says why.
@@ -343,7 +344,9 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: usize) -> Option<
     let tables = Tables::read(&mut r, names.pool, names.paths, names.syms)?;
     let mut out = Vec::with_capacity(modules);
     for _ in 0..modules {
-        out.push(Ported::new(read_rows(r.blob())?));
+        let errors = read_rows(r.blob())?;
+        let left = Some(r.str().to_owned()).filter(|why| !why.is_empty());
+        out.push(Ported::new(errors, left));
     }
     while !r.at_end() {
         let (module, def, part, node) = (r.u32(), r.u32(), r.u8(), r.u32());
@@ -429,6 +432,7 @@ mod tests {
             t.write(&mut w);
             for errors in [&no_rows, &error] {
                 w.blob(errors);
+                w.str("");
             }
             for &(of, part, end) in ends {
                 w.u32(1);

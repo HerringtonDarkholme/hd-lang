@@ -1,7 +1,8 @@
 ## A unit's checked bodies as the driver takes them (`goal bodies`,
 ## `crates/hd_tir/DESIGN.md` §4.13.1): the wire tables (`pkg.types.wire`)
 ## that hold the path of each body's definition, then for each module its
-## errors that belong to no body (`encode_rows`), then for each body the index
+## errors that belong to no body (`encode_rows`), and why the Rust checker
+## judges its declarations instead or an empty string, then for each body the index
 ## of its module in the unit, the row of its definition, what it is of that
 ## (`pkg.check.part`) in a byte, its node or `NONE`, and how it ended, in a
 ## byte:
@@ -13,11 +14,16 @@
 ##   string, and the row of the definition whose error it is refused for, or
 ##   `NONE` when it has its own (`pkg.check.report`);
 ## - `DECLINED`: why. The Rust checker takes the body.
-use pkg.check.body.{Checked, Declined, check_module}
-use pkg.check.report.encode_rows
+use pkg.check.always.always_errors
+use pkg.check.body.{Checked, Declined, Module, checked_module, checked_templates}
+use pkg.check.entry.entries_of
+use pkg.check.header.{Declared, unit_errors}
+use pkg.check.held.fact_errors
+use pkg.check.members.Asks
+use pkg.check.report.{encode_rows, in_order}
 use pkg.resolve.names.Names
-use pkg.resolve.unit.UnitOut
-use pkg.resolve.world.{Store, UnitIn}
+use pkg.resolve.unit.{UnitOut, build_unit}
+use pkg.resolve.world.{Store, UnitIn, read_job}
 use pkg.tir.body.word
 use pkg.tir.wire.write_body
 use pkg.types.intern.NONE
@@ -30,12 +36,17 @@ let DECLINED: u8 = 2
 
 ## The bodies of `unit`, whose build is `built`, made with `store`.
 ##
+## `asks` keeps what the templates of the run's units ask, across its units.
+##
 ## Cost: one check of each body and one write of what it gave.
-pub fn checked_bodies(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List[u8]:
+pub fn checked_bodies(
+    unit: &UnitIn,
+    built: &UnitOut,
+    store: *mut Store,
+    asks: *mut Asks,
+) -> List[u8]:
     names := store.names
     let mut tables = table_writer()
-    # Each module's errors that belong to no body.
-    let mut errors = writer()
     # The bodies, which follow the tables that they add to.
     let mut rows = writer()
     # Two files that are one module, an error of the package
@@ -44,23 +55,19 @@ pub fn checked_bodies(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List
     let mut files: Map[string, usize] = {}
     for m in &unit.mods:
         *files.get_or_insert(m.path, 0) += 1
+    let mut modules: List[(*Module, List[Checked])] = []
     for k in 0..unit.mods.len():
         m := &unit.mods[k]
-        if files[&m.path] > 1:
-            errors.blob(&encode_rows(&[]))
+        scope := built.scopes[k].scope
+        heads := if files[&m.path] > 1: [] else: built.heads[k].clone()
+        let (module, checked) = checked_module(built.unit, m.src, scope, m.path, &heads, m.runs)
+        asks.read(module, &checked)
+        modules.push((module, checked))
+    errors := unit_rows(unit, built, store, asks, &modules)
+    for k in 0..unit.mods.len():
+        if files[&unit.mods[k].path] > 1:
             continue
-        # gap: what `unit_errors` (`check/header.hd`) finds waits for the Rust
-        # half of these checks to be turned off, or each error shows twice.
-        errors.blob(&encode_rows(&[]))
-        checked := check_module(
-            built.unit,
-            m.src,
-            built.scopes[k].scope,
-            m.path,
-            &built.heads[k],
-            m.runs,
-        )
-        for c in &checked:
+        for c in &modules[k]._1:
             rows.u32(word(k))
             rows.u32(tables.def(&names.paths, c.def))
             rows.u8(c.part)
@@ -84,9 +91,60 @@ pub fn checked_bodies(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List
                     rows.str(why)
     let mut out = writer()
     tables.write(&names.paths, &mut out)
-    out.bytes.append(&mut errors.bytes)
+    for k in 0..unit.mods.len():
+        # The two files have one name for each declaration of both.
+        twice := files[&unit.mods[k].path] > 1
+        if twice:
+            out.blob(&encode_rows(&[]))
+            out.str("two files of one module")
+        else:
+            out.blob(&encode_rows(&errors[k].rows))
+            out.str(errors[k].left.iter().next().map(fn(why): *why).unwrap_or(""))
     out.bytes.append(&mut rows.bytes)
     out.bytes
+
+# What the check of each module's declarations found: the errors that belong
+# to no body, in source order, and why some declaration is not judged.
+fn unit_rows(
+    unit: &UnitIn,
+    built: &UnitOut,
+    store: *mut Store,
+    asks: *mut Asks,
+    modules: &List[(*Module, List[Checked])],
+) -> List[Declared]:
+    let mut out = unit_errors(built, &unit.mods, entries_of(store.names, unit))
+    let (always, kept) = always_errors(built.unit, &[for (_, bodies) in modules => bodies])
+    for d in always.rows:
+        out[d.span.file].rows.push(d)
+    for k in 0..out.len():
+        let (m, _) = &modules[k]
+        read_templates(m, unit, store, asks)
+        held := fact_errors(m, built, k, asks)
+        out[k].rows.extend(held.rows)
+        out[k].left.extend(held.left)
+        # Which of the unit's marked functions one names is not kept.
+        out[k].left.extend(kept.clone())
+        in_order(&mut out[k].rows)
+    out
+
+# Reads the templates of other units that the module `m` of `unit` derives
+# with, each checked once a run over its unit's finished interface.
+fn read_templates(m: *Module, unit: &UnitIn, store: *mut Store, asks: *mut Asks) -> void:
+    let .Some(live) = unit.answers.live else:
+        return
+    for path in asks.missing(m):
+        let (_, taken) = read_job(store.names, live, live.ask("module", path).to_utf8())
+        let mut of = taken
+        of.over = true
+        built := build_unit(&mut of, store)
+        let (module, bodies) = checked_templates(
+            built.unit,
+            of.mods[0].src,
+            built.scopes[0].scope,
+            path,
+            &built.heads[0],
+        )
+        asks.read(module, &bodies)
 
 # The wire forms of the body of `c` and of what it has beside it, or why the
 # Rust checker takes it.

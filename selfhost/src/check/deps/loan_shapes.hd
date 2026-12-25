@@ -119,6 +119,9 @@ fn parts_of(ls: &mut Layouts, ty: u32) -> List[Part]:
     let mut groups: List[(u32, usize)] = []
     match ls.u.names.pool.get(ty):
         .Adt(.Product(_), args) => groups.push((NONE, ls.u.names.pool.list_len(args)))
+        .Adt(.Sum, args) =>
+            for k in 0..ls.u.names.pool.list_len(args):
+                groups.push((u32(k), 1))
         .Adt(.Declared(def), _) =>
             match ls.u.item(def):
                 .Some(item) =>

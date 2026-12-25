@@ -189,8 +189,8 @@ fn value_names(ck: &mut Ck, t: u32) -> List[string]?:
         return .Some(["true", "false"])
     if ck.names.pool.product_parts(st).is_some():
         return .Some(["()"])
-    let (def, _) = ck.names.pool.adt(st)?
-    match &ck.m.u.item(def)?.data:
+    let (_, item, _) = ck.declared_type(st)?
+    match &item.data:
         .Enum(_, variants, _) => .Some([for v in variants => ck.names.text(v.name)])
         .Struct(_, _) => .Some(["{}"])
         _ => .None

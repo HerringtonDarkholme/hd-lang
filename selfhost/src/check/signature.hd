@@ -10,7 +10,7 @@
 ##
 ## Cost: a goal for an `@auto_closing` result and for each type of a remote
 ## method, and one read of each crossing parameter's marker.
-use pkg.check.conform.{is_remote, remote_result}
+use pkg.check.remote.{is_remote, remote_result}
 use pkg.check.deps.layout.layouts
 use pkg.check.deps.path.{Named, steps}
 use pkg.check.deps.sig.path_slots

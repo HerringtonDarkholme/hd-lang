@@ -88,6 +88,8 @@ pub struct Key {
 #[derive(Debug, Default)]
 pub struct Ported {
     errors: Vec<Row>,
+    /// Why some declaration of the module is not judged, when one is not.
+    left: Option<String>,
     bodies: HashMap<Key, Given>,
 }
 
@@ -172,19 +174,34 @@ pub fn read_rows(bytes: &[u8]) -> Option<Vec<Row>> {
 }
 
 impl Ported {
-    /// A module with the errors of its declarations and no body yet.
+    /// A module with the errors of its declarations and no body yet. With
+    /// `left`, why the stage did not judge each declaration.
     #[must_use]
-    pub fn new(errors: Vec<Row>) -> Ported {
+    pub fn new(errors: Vec<Row>, left: Option<String>) -> Ported {
         Ported {
             errors,
+            left,
             bodies: HashMap::default(),
         }
     }
 
+    /// Whether the stage judged every declaration of the module: what it
+    /// reports is then all that is wrong with them, and this checker's own
+    /// findings are not reported. Else its errors are not, so that none
+    /// shows twice, and this checker judges the module's declarations.
+    #[must_use]
+    pub fn judged(&self) -> bool {
+        self.left.is_none()
+    }
+
+    /// Why the stage left the module's declarations to this checker.
+    #[must_use]
+    pub fn left(&self) -> Option<&str> {
+        self.left.as_deref()
+    }
+
     /// Reports the module's errors that belong to no body. With one, the
     /// module is refused, whatever its bodies are.
-    /// These are not compared with what this checker finds itself: a check
-    /// that a stage takes over must be off here when a stage gave the module.
     pub fn report_errors(&self, cx: &BodyCx<'_>, diags: &mut DiagBuf) {
         report(cx, &self.errors, diags);
     }

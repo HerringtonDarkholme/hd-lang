@@ -683,6 +683,13 @@ impl Layouts:
                 start := self.start_of(&es, j)
                 at := self.run(start, es[j])
                 .Some(box(FieldMap { ty: es[j], at: .Some(at), written: [], statik: false }))
+            # Each variant of a union holds one member.
+            .Adt(.Sum, args) if variant != NONE && j == 0 =>
+                es := self.u.names.pool.list_items(args)
+                ty := es.get(usize(variant))?
+                start := self.start_of(&es, usize(variant))
+                at := self.run(start, ty)
+                .Some(box(FieldMap { ty, at: .Some(at), written: [], statik: false }))
             .Adt(.Declared(def), args) =>
                 item := self.u.item(def)?
                 field := match &item.data:

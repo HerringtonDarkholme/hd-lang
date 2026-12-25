@@ -112,9 +112,7 @@ pub fn no_variant(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
 
 # The variants of the enum type `t`, each with the number of its fields.
 pub fn variants_of(ck: &Ck, t: u32) -> List[(u32, usize)]:
-    let .Some((def, _)) = ck.names.pool.adt(t) else:
-        return []
-    let .Some(item) = ck.m.u.item(def) else:
+    let .Some((_, item, _)) = ck.declared_type(t) else:
         return []
     match &item.data:
         .Enum(_, variants, _) => [for v in variants => (v.name, v.fields.len())]
@@ -122,10 +120,8 @@ pub fn variants_of(ck: &Ck, t: u32) -> List[(u32, usize)]:
 
 ## Whether the values of the type `t` are variants that have names.
 pub fn is_enum(ck: &Ck, t: u32) -> bool:
-    let .Some((def, _)) = ck.names.pool.adt(t) else:
-        return false
-    match ck.m.u.item(def):
-        .Some(item) =>
+    match ck.declared_type(t):
+        .Some((_, item, _)) =>
             match &item.data:
                 .Enum(_, _, _) => true
                 _ => false

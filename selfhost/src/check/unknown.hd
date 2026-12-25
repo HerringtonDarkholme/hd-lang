@@ -54,10 +54,6 @@ fn uncertain(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
         return .None
     if ck.m.locals.at(sym, ck.src.span(n).lo).is_some():
         return .Some("name of an item")
-    # `Union._k` builds a value of the union that is expected
-    # (`types.union.constructor-context`).
-    if name == "Union":
-        return .Some("union constructor")
     if ck.scope.lookup(name).is_some() || names_builtin(ck, name):
         return .Some("name of an item")
     .None
@@ -283,7 +279,6 @@ fn f(n: i32) -> string:
 
     it("declines a name that may be declared where the port does not look"):
         assert_equal(errors("fn f[N < const usize](n: i32) -> i32:\n    a := N\n    n\n"), "")
-        assert_equal(errors("fn f(n: i32) -> i32:\n    a := Union._0\n    n\n"), "")
 
     it("says nothing of a name whose `use` failed"):
         for line in ["GONE = 1", "_ := GONE"]:

@@ -269,7 +269,12 @@ impl['a] Uses['a]:
 
     # Whether field `j` of a value of type `t` is declared `&mut`.
     fn field_is_mut(&self, t: u32, variant: u32, j: usize) -> bool:
-        let .Some((def, _)) = self.u.names.pool.adt(t) else:
+        pool := &self.u.names.pool
+        match pool.get(t):
+            .Adt(.Sum, members) if variant != NONE =>
+                return is_mut_ref(pool, pool.list_at(members, usize(variant)))
+            _ => pass
+        let .Some((def, _)) = pool.adt(t) else:
             return false
         let .Some(item) = self.u.item(def) else:
             return false

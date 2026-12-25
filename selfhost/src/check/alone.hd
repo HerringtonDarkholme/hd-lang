@@ -1,6 +1,6 @@
 ## Checks a module on its own, for the checker's tests.
 use std.testing.{assert, assert_equal}
-use pkg.check.body.{Checked, Module, check_module, checked_module}
+use pkg.check.body.{Checked, Module, check_module, checked_module, checked_templates}
 use pkg.check.entry.Entries
 use pkg.check.facts.FACT
 use pkg.check.header.unit_errors
@@ -159,20 +159,28 @@ pub fn declarations(
 
 ## The errors of the facts that the declarations of the module `source` hold,
 ## as [`declarations`] gives them. `alone` leaves the bodies of std's templates
-## unread.
+## unread; else those that the module asks for are read alone.
 pub fn judge_facts(cases: List[(string, List[string])], alone: bool = false) -> void:
     for (source, want) in cases:
         let (std, (unit, built)) = beside_std(source, "app")
         assert_equal([for d in &built.diags.rows => d.message], [])
         assert_equal([for d in &built.use_diags.rows => d.message], [])
         let mut asks = no_asks()
-        if !alone:
-            for k in 0..std._0.mods.len():
-                let (m, bodies) = checked_in(&std._0, &std._1, k)
-                asks.read(m, &bodies)
         src := unit.mods[0].src
         let (m, bodies) = checked_in(&unit, &built, 0)
         asks.read(m, &bodies)
+        if !alone:
+            for path in asks.missing(m):
+                for k in 0..std._0.mods.len():
+                    at := &std._0.mods[k]
+                    if at.path != path:
+                        continue
+                    let (over, heads) = (std._1.scopes[k].scope, &std._1.heads[k])
+                    let (of, read) = checked_templates(std._1.unit, at.src, over, path, heads)
+                    # A template's methods, and no other body of its module.
+                    assert(read.len() < heads.len())
+                    asks.read(of, &read)
+            assert_equal(asks.missing(m), [])
         found := fact_errors(m, &built, 0, &asks)
         let mut got: List[string] = []
         for d in &found.rows:

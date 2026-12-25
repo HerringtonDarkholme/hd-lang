@@ -31,6 +31,7 @@
 # opens; an item of one is decoded when it is asked for. Memory: the trees and texts of the run's files and the items of its
 # units.
 use pkg.check.give.checked_bodies
+use pkg.check.members.{Asks, no_asks}
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
 use pkg.resolve.anchor.encode_diags
@@ -70,6 +71,7 @@ pub fn main() -> void $ Compiler:
     driver := new_driver(compiler)
     store := new_store()
     let mut built: Built = {}
+    let asks: *mut Asks = box(no_asks())
     while true:
         job := driver.next()
         if job.is_empty():
@@ -78,7 +80,7 @@ pub fn main() -> void $ Compiler:
             .Some(key) =>
                 file := driver.file(key, "-")
                 give(compiler, file.parse, &file.diagnostics)
-            .None => resolve(compiler, driver, store, &mut built, job)
+            .None => resolve(compiler, driver, store, &mut built, job, asks)
 
 # The key of a file's job, `.None` for a unit's.
 fn file_key(job: &List[u8]) -> string?:
@@ -93,6 +95,7 @@ fn resolve(
     store: *mut Store,
     units: &mut Built,
     job: List[u8],
+    asks: *mut Asks,
 ) -> void:
     let (goal, taken) = read_job(store.names, driver, job)
     let mut unit = taken
@@ -108,11 +111,11 @@ fn resolve(
         return
     if goal == .Bodies:
         match units.get(&unit.path):
-            .Some(held) => compiler.bytes(1, &checked_bodies(&held.unit, &held.built, store))
+            .Some(held) => compiler.bytes(1, &checked_bodies(&held.unit, &held.built, store, asks))
             # The run reused its interface, so no job built it.
             .None =>
                 built := build_unit(&mut unit, store)
-                compiler.bytes(1, &checked_bodies(&unit, &built, store))
+                compiler.bytes(1, &checked_bodies(&unit, &built, store, asks))
                 units[unit.path] = box(Held { unit, built })
         return
     built := build_unit(&mut unit, store)

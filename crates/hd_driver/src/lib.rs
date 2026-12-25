@@ -2167,6 +2167,9 @@ struct RunCaches {
     /// Per unit: whether it is an earlier REPL input's, read from the
     /// session ([`Run::read_kept`]), so it has no task.
     kept: OnceLock<Vec<bool>>,
+    /// Per module: whether the run checks its bodies
+    /// ([`TaskKind::ModulePrep`]), set with the run's tasks.
+    prepared: OnceLock<Vec<bool>>,
     /// `src/lib.hd`'s scope, kinds and items, lowered once for the REPL
     /// inputs' session scopes (`cli.repl.package.lib`).
     lib_scope: OnceLock<Option<LibScope>>,
@@ -5555,6 +5558,7 @@ impl Run<'_> {
             prep_task[m] = Some(prep);
         }
         let _ = checked;
+        let _ = (self.prepared).set(prep_task.iter().map(Option::is_some).collect());
         // A REPL input's bodies read the earlier inputs' bindings from their
         // `check` entries: its `ModulePrep` waits for theirs to finish
         // checking and publishing. An edge from the input
@@ -7975,6 +7979,9 @@ impl Run<'_> {
     }
 
     fn emit_findings(&self, findings: &[hd_check::header::Finding]) {
+        let findings: Vec<_> = (findings.iter())
+            .filter(|f| !self.judges_item(f.item))
+            .collect();
         let mut d = lock(&self.diags);
         for f in findings {
             emit_finding(
@@ -8416,12 +8423,21 @@ impl Run<'_> {
         } else {
             encode_overlaps(&found, &all)
         };
+        self.say_overlaps(&found);
+        bytes
+    }
+
+    /// Reports the overlaps `found`: the implementation at fault, the one it
+    /// conflicts with, and the message.
+    fn say_overlaps(&self, found: &[(DefId, DefId, String)]) {
+        let found: Vec<_> = (found.iter())
+            .filter(|(item, ..)| !self.judges_item(*item))
+            .collect();
         let mut d = lock(&self.diags);
         for (item, other, msg) in found {
-            d.error(Code::OverlappingImpl, self.item_span(item, 0), &msg);
-            d.add_label(self.item_span(other, 0), "conflicting implementation");
+            d.error(Code::OverlappingImpl, self.item_span(*item, 0), msg);
+            d.add_label(self.item_span(*other, 0), "conflicting implementation");
         }
-        bytes
     }
 
     /// The key of the package's coherence rows: one `graph` entry per
@@ -8548,13 +8564,7 @@ impl Run<'_> {
             return false;
         };
         self.report_lock().ok(Stage::Coherence);
-        {
-            let mut d = lock(&self.diags);
-            for (item, other, msg) in found {
-                d.error(Code::OverlappingImpl, self.item_span(item, 0), &msg);
-                d.add_label(self.item_span(other, 0), "conflicting implementation");
-            }
-        }
+        self.say_overlaps(&found);
         for (&f, r) in units.iter().zip(runs) {
             let _ = self.init_runs[f].set(r);
             self.report_lock().ok(Stage::InitOrder);
@@ -9321,6 +9331,20 @@ impl Run<'_> {
         }
     }
 
+    /// Whether the check stage judges the declarations of the module of
+    /// `item`, so that what the Rust checker finds there is not reported.
+    /// Asked for a finding, so a unit without one costs nothing.
+    ///
+    /// A module without a [`TaskKind::ModulePrep`] reports nothing of its
+    /// stage's: the Rust findings about it stand.
+    fn judges_item(&self, item: DefId) -> bool {
+        self.item_module(item).is_some_and(|m| {
+            let m = m.idx();
+            (self.prepared.get()).is_some_and(|prepared| prepared[m])
+                && matches!(self.ported_bodies(m), Ok(Some(given)) if given.judged())
+        })
+    }
+
     /// `Body(m)`: every body of the module, in source order.
     fn body(&self, m: usize, lowered: &ModOut, use_errors: bool) {
         if self.stop_source_error() {
@@ -9462,13 +9486,21 @@ impl Run<'_> {
         });
         let mut diags = DiagBuf::default();
         hd_check::init::earlier_binding_clashes(&cx, &heads, &mut diags);
+        // The errors of the module's declarations, which belong to no body.
+        let mut declared = DiagBuf::default();
         // `ref.local.escape.*`: written local references that are kept.
-        hd_check::local_ref_declarations(&cx.src, &mut diags);
+        hd_check::local_ref_declarations(&cx.src, &mut declared);
         // The `tests:` block's use and header diagnostics, which no unit
         // interface reports.
         diags.append(&lowered.test_diags);
         if let Some(given) = ported {
-            given.report_errors(&cx, &mut diags);
+            match given.left() {
+                None => given.report_errors(&cx, &mut diags),
+                Some(why) => {
+                    let of = || format!("{} declarations", module.path);
+                    hd_base::stage_log::left("check", of, why);
+                }
+            }
         }
         if tests {
             self.test_overlaps(
@@ -9597,7 +9629,7 @@ impl Run<'_> {
                     "the implementation does not {}",
                     omitted.join(" and does not ")
                 );
-                diags.error(Code::MissingTraitMethod, src.span(h.node), &msg);
+                declared.error(Code::MissingTraitMethod, src.span(h.node), &msg);
             }
             // An associated type the trait does not declare
             // (spec 09 `trait.impl.extra-methods`), at its binding.
@@ -9613,7 +9645,7 @@ impl Run<'_> {
                     });
                 let msg = format!("the trait does not declare an associated type `{name}`");
                 let at = decl.map_or_else(|| src.span(h.node), |d| src.span(d));
-                diags.error(Code::ExtraTraitMember, at, &msg);
+                declared.error(Code::ExtraTraitMember, at, &msg);
             }
         }
         // Member promotion conflicts are declaration errors (spec 03
@@ -9649,7 +9681,7 @@ impl Run<'_> {
                     None => methods.iter().find(|(d, _)| *d == c.item).map(|(_, n)| *n),
                 };
                 if let Some(node) = node {
-                    diags.error(Code::AmbiguousPromotedMember, src.span(node), &c.message);
+                    declared.error(Code::AmbiguousPromotedMember, src.span(node), &c.message);
                 }
             }
         }
@@ -9826,11 +9858,11 @@ impl Run<'_> {
             }
             let derived = derived_of.get(&h.def).into_iter().flatten().copied();
             match hd_check::newtype::derived_newtype_findings(
-                &cx, h.def, derived, h.node, &mut diags,
+                &cx, h.def, derived, h.node, &mut declared,
             ) {
                 Ok(findings) => {
                     for f in findings {
-                        diags.error(
+                        declared.error(
                             Code::NewtypeDerivationSelf,
                             self.item_span(f.impl_, 0),
                             &f.message,
@@ -9968,12 +10000,12 @@ impl Run<'_> {
         // The fact and metadata expressions of the declarations, their
         // members and their derivation blocks, checked though nothing reads
         // them (spec 14 `annot.metadata.eval-as-fact`).
-        hd_check::check_enum_tagging_decls(&cx, &heads, &mut diags);
+        hd_check::check_enum_tagging_decls(&cx, &heads, &mut declared);
         for h in &heads {
-            hd_check::check_decl_facts(&cx, h.def, h.node, &mut diags);
+            hd_check::check_decl_facts(&cx, h.def, h.node, &mut declared);
         }
         for h in &heads {
-            hd_check::check_duplicate_facts(&cx, &heads, h, &mut diags);
+            hd_check::check_duplicate_facts(&cx, &heads, h, &mut declared);
             self.foreign_repeats(m, (&cx, &heads, &impls), h, &mut diags);
         }
         if !init_facts.is_empty() {
@@ -10001,7 +10033,7 @@ impl Run<'_> {
                     }
                 ) && !hd_check::results::reads_structure(&cx, h.def)
                 {
-                    diags.error(
+                    declared.error(
                         Code::MarkerTemplate,
                         src.span(h.node),
                         "a template must have a body that calls `walk`, `describe`, or `build`",
@@ -10012,9 +10044,9 @@ impl Run<'_> {
         // The reports that template bodies left for the module: they are
         // checked after the first sweep took the module's reports.
         diags.append(&hd_check::results::module_diags(&cx));
-        self.private_headers(&cx, &lowered.anchors, &mut diags);
+        self.private_headers(&cx, &lowered.anchors, &mut declared);
         let c_spans = self.host_boundaries(&cx, &heads, &mut diags);
-        self.entry_points(m, &cx, &heads, &mut diags);
+        self.entry_points(m, &cx, &heads, &mut declared);
         // Each derivation opt-in checks its template's instance
         // (spec 14 `annot.template.checked`, `crates/hd_tir/DESIGN.md` §4.13.9),
         // whose bodies join the module's.
@@ -10024,8 +10056,14 @@ impl Run<'_> {
             return;
         }
         if failed.is_none() {
-            derived = self.derive_in_scopes(m, &cx, &heads, &impls, &mut diags);
+            derived = self.derive_in_scopes(m, &cx, &heads, &impls, &mut declared);
         }
+        // What the check stage judges is not said twice. It reads no
+        // `tests:` block.
+        let judged = ported.is_some_and(hd_check::ported::Ported::judged);
+        diags.append_at(&declared, &|at| {
+            !judged || blocks.iter().any(|b| b.lo <= at.lo && at.hi <= b.hi)
+        });
         if self.probing(m)
             && let Some(facts) = &cx.source_facts
         {
