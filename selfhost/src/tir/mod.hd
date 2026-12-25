@@ -6,6 +6,7 @@ pub use self.{
     loans,
     marks,
     paths,
+    recording,
     render,
     root,
     slots,

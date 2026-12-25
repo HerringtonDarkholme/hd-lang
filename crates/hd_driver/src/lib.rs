@@ -80,6 +80,10 @@ mod positions;
 mod reach;
 mod remote;
 mod report;
+#[cfg(feature = "rust-resolve")]
+mod resolve_trace;
+#[cfg(not(feature = "rust-resolve"))]
+#[path = "resolve_trace_off.rs"]
 mod resolve_trace;
 mod unit_stage;
 pub use resolve_trace::ResolveTrace;
@@ -4710,13 +4714,23 @@ impl Run<'_> {
         let from_fn = names.member(owner, PathKind::Member, "from_fn");
         let from_list = names.member(owner, PathKind::Member, "from_list");
         let b = &names.known.boundary;
-        let changed = hd_opt::simd_reference::fold(
-            &self.pool,
+        let items = (from_fn, from_list, b.push, b.list_with_capacity);
+        let changed = hd_tir::replay::pass(
+            || Some((&self.pool, &self.paths, &self.syms)),
+            "simd_reference",
             body,
-            from_fn,
-            from_list,
-            b.push,
-            b.list_with_capacity,
+            |body, rec| {
+                rec.given("items", items);
+                let (from_fn, from_list, push, with_capacity) = items;
+                hd_opt::simd_reference::fold(
+                    &self.pool,
+                    body,
+                    from_fn,
+                    from_list,
+                    push,
+                    with_capacity,
+                )
+            },
         );
         if !changed {
             return hash;
@@ -5794,6 +5808,7 @@ impl Run<'_> {
     /// its interface can never be built after that unit's, so the two
     /// form a loop the unit graph does not show, and every unit that
     /// reaches either is blocked.
+    #[cfg(feature = "rust-resolve")]
     fn unordered_mentions<'a>(
         &self,
         fid: UnitId,
@@ -6005,13 +6020,19 @@ impl Run<'_> {
                 .transpose()
         });
         match entry {
-            Ok(None) => {}
+            #[cfg(feature = "rust-resolve")]
+            Ok(None) => self.build_iface(fi, own, (input, broken), key_of),
+            #[cfg(not(feature = "rust-resolve"))]
+            Ok(None) => {
+                let bug = selfhost::resolve_bug(&unit.path, "it gave no result");
+                self.stage::<()>(Stage::UnitIface, Err(bug));
+                let _ = self.iface[fi].set(None);
+            }
             // As `mentions` for the Rust stage: a named unit has no
             // interface, since its own build stopped.
             Ok(Some(_)) if unbuilt => {
                 self.blocked(Stage::UnitIface);
                 let _ = self.iface[fi].set(None);
-                return;
             }
             Ok(Some(entry)) => {
                 if self.stop_source_error() {
@@ -6020,14 +6041,28 @@ impl Run<'_> {
                     self.stage::<()>(Stage::UnitIface, Err(e));
                     let _ = self.iface[fi].set(None);
                 }
-                return;
             }
             Err(e) => {
                 self.stage::<()>(Stage::UnitIface, Err(e));
                 let _ = self.iface[fi].set(None);
-                return;
             }
         }
+    }
+
+    /// Sets unit `fi`'s interface from the Rust resolver, and stores the
+    /// entry. `own` and `key_of` are the parts of its key, and `input` and
+    /// `broken` whether it holds a REPL input or a module that does not
+    /// parse, whose interface no later run reads.
+    #[cfg(feature = "rust-resolve")]
+    fn build_iface(
+        &self,
+        fi: usize,
+        own: Hash128,
+        (input, broken): (bool, bool),
+        key_of: impl FnOnce(&[(String, bool)]) -> Hash128,
+    ) {
+        let unit = &self.table.units[fi];
+        let fid = unit.id;
         let names = self.names();
         let mods: Vec<hd_resolve::ModIn<'_>> =
             unit.modules.iter().map(|m| self.mod_in(m.idx())).collect();
@@ -6231,6 +6266,7 @@ impl Run<'_> {
 
     /// With [`Packages::resolve_trace`], adds what `lower_module` makes of
     /// each module of unit `fi`, over its interface `iface`, to its trace.
+    #[cfg(feature = "rust-resolve")]
     fn trace_modules(&self, fi: usize, iface: &Arc<UnitIface>) {
         let Some(traces) = &self.resolve_traces else {
             return;
@@ -6391,6 +6427,14 @@ impl Run<'_> {
             self.place_iface_diags(fi, &uses, &mut found);
             return Ok(found);
         }
+        #[cfg(feature = "rust-resolve")]
+        self.rust_use_diags(fi, &mut found);
+        Ok(found)
+    }
+
+    #[cfg(feature = "rust-resolve")]
+    fn rust_use_diags(&self, fi: usize, found: &mut DiagBuf) {
+        let unit = &self.table.units[fi];
         let mods: Vec<hd_resolve::ModIn<'_>> =
             unit.modules.iter().map(|m| self.mod_in(m.idx())).collect();
         let cx = hd_resolve::Cx {
@@ -6398,8 +6442,7 @@ impl Run<'_> {
             unit: unit.id.raw(),
             world: self,
         };
-        hd_resolve::use_diags(&cx, &mods, &mut found);
-        Ok(found)
+        hd_resolve::use_diags(&cx, &mods, found);
     }
 
     /// Sets unit `fi`'s interface from the entry a ported resolve stage
@@ -6597,6 +6640,7 @@ impl Run<'_> {
     /// its read list: each module path it asked about, and whether it
     /// opened the interface of that module's unit. A unit opened
     /// through no module it asked about is listed by its first module.
+    #[cfg(feature = "rust-resolve")]
     fn read_list(&self, fid: UnitId, reads: &hd_resolve::Reads) -> Vec<(String, bool)> {
         // `reads.modules` is sorted, so `out` is, by path.
         let mut out: Vec<(String, bool)> = Vec::new();
@@ -6905,6 +6949,7 @@ impl Run<'_> {
             .insert(path.to_owned(), hd_base::hash128(&iface.blob));
     }
 
+    #[cfg(feature = "rust-resolve")]
     fn mod_in(&self, m: usize) -> hd_resolve::ModIn<'_> {
         let path = self.table.modules[m].path.clone();
         let seeds = hd_resolve::seed::items(&self.names(), &path);
@@ -7374,15 +7419,23 @@ impl Run<'_> {
     /// `diags` here is the caller's to drop.
     fn lower_module(&self, m: usize, diags: &mut DiagBuf) -> Option<ModOut> {
         let module = &self.table.modules[m];
-        let own = self.iface_of(module.unit)?;
+        self.iface_of(module.unit)?;
         match self.ported_module(m, diags) {
-            Ok(None) => {}
-            Ok(ported) => return ported,
+            #[cfg(feature = "rust-resolve")]
+            Ok(None) => self.build_module(m, diags),
+            Ok(ported) => ported,
             Err(e) => {
                 self.stage::<()>(Stage::ModulePrep, Err(e));
-                return None;
+                None
             }
         }
+    }
+
+    /// [`Self::lower_module`] from the Rust resolver.
+    #[cfg(feature = "rust-resolve")]
+    fn build_module(&self, m: usize, diags: &mut DiagBuf) -> Option<ModOut> {
+        let module = &self.table.modules[m];
+        let own = self.iface_of(module.unit)?;
         let cx = hd_resolve::Cx {
             names: self.names(),
             unit: module.unit.raw(),
@@ -15130,6 +15183,7 @@ fn names_hash(private: &[u8], looped: &[u8]) -> Hash128 {
 
 /// A header lowering's read list ([`Run::read_list`]), as its entry
 /// stores it: sorted rows of (module path, opened).
+#[cfg(feature = "rust-resolve")]
 fn encode_reads(reads: &[(String, bool)]) -> Vec<u8> {
     let mut w = Writer::default();
     w.len_of(reads);
@@ -15552,6 +15606,7 @@ fn decode_overlaps(b: &[u8], all: &[Arc<UnitIface>]) -> Option<Vec<(DefId, DefId
 /// An interface entry's transitive section (#2986): the hash of the part
 /// a unit reads without naming this one ([`UnitIface::visible_hash`]),
 /// then the paths of [`UnitIface::value_units`].
+#[cfg(feature = "rust-resolve")]
 fn encode_transitive(visible: Hash128, value_units: &[String]) -> Vec<u8> {
     let mut w = Writer::default();
     w.hash(visible);
@@ -15571,6 +15626,7 @@ fn decode_transitive(b: &[u8]) -> Option<(Hash128, Vec<String>)> {
 
 /// Stage-B findings by item index in the unit's interface.
 /// The units an interface names, by path, for its entry.
+#[cfg(feature = "rust-resolve")]
 fn encode_mentioned(mentions: &[(String, Hash128)]) -> Vec<u8> {
     let mut w = Writer::default();
     w.len_of(mentions);
@@ -16292,6 +16348,9 @@ impl Env<'_> {
 }
 
 impl ProgramEnv for Env<'_> {
+    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
+        Some(self.tables())
+    }
     fn float_operator(&self, op: hd_tir::ir::PrimOp, ty: Ty) -> Option<DefId> {
         use hd_tir::ir::PrimOp;
         use hd_types::Prim;

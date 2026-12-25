@@ -115,6 +115,7 @@ pub(crate) struct ModLines<'a> {
 /// A module's text in a bundle.
 pub(crate) enum Source<'a> {
     /// The text itself, for a bundle on disk.
+    #[cfg_attr(not(feature = "rust-resolve"), expect(dead_code))]
     Text(&'a str),
     /// Its key ([`file_key`]): the stage holds its parse, or asks for the
     /// text once (`source PATH`). For a module a query asked about, an

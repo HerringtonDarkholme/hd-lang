@@ -31,6 +31,9 @@
 //! `HD_SELFHOST_CHECKED=1` builds the stages in checked mode, where a count
 //! change on a freed block or a leak fails the run.
 //!
+//! `HD_PASS_RECORDINGS=DIR` records the passes of the corpus's builds
+//! instead ([`pass_recordings`]).
+//!
 //! Each stage runs on Node (`host/run.ts`). With the `wasmtime` feature, as
 //! in CI, it runs on Wasmtime instead, and only that build times the lexers
 //! (`--report`).
@@ -150,6 +153,9 @@ const STAGES: &[Stage] = &[
 /// `crates` contributes only its stage cases (`crates/*/tests/cases/`).
 const CORPUS: &[&str] = &["lib/std", "spec/conformance", "tools", "examples"];
 
+#[path = "support/pass_recordings.rs"]
+mod pass_recordings;
+
 fn main() {
     let mut report = false;
     let mut args = std::env::args().skip(1);
@@ -193,6 +199,10 @@ fn main() {
         "HD_STAGE_ONLY={} selects no corpus file",
         only.map_or_else(String::new, |o| o.join(","))
     );
+    if let Some(dir) = std::env::var_os("HD_PASS_RECORDINGS") {
+        pass_recordings::record(&root, Path::new(&dir), &files[..corpus_files]);
+        return;
+    }
     let known = known_mismatches(&root);
     let mut failed = Vec::new();
     let mut wasm_size = 0;
@@ -1452,7 +1462,7 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
 /// `type` case is only checked there, so the emit stage leaves it out too.
 /// gap: #3394, a by-value type of N bytes costs O(N) compile memory, so
 /// the `type accept` case at `types.limit.value-size` cannot be linked.
-fn conformance_linked(root: &Path) -> BTreeSet<String> {
+fn linked_conformance(root: &Path) -> BTreeSet<String> {
     let table =
         std::fs::read_to_string(root.join("spec/conformance/cases.tsv")).expect("cases.tsv");
     (table.lines().skip(1))
@@ -1485,7 +1495,7 @@ fn conformance_linked(root: &Path) -> BTreeSet<String> {
 fn emit_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
     let dir = scratch(root).join("selfhost-emit");
     std::fs::create_dir_all(&dir).expect("the emit input directory");
-    let linked = conformance_linked(root);
+    let linked = linked_conformance(root);
     let whole = std::env::var("HD_SELFHOST_EMIT").is_ok_and(|v| v == "all")
         || std::env::var_os("HD_STAGE_ONLY").is_some();
     let stride = if whole { 1 } else { EMIT_STRIDE };

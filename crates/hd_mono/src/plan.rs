@@ -3,6 +3,7 @@
 //! [`Planner`]; collection applies a plan by generic rules that name no
 //! pass, so it never decides *whether* to devirtualize or specialize.
 
+use hd_tir::replay::{Put, Sink};
 use std::sync::Arc;
 
 use hd_base::DefId;
@@ -16,6 +17,29 @@ use crate::ProgramEnv;
 pub enum Source {
     Made(u32),
     Param(u32),
+}
+
+/// 0 and the instruction, or 1 and the parameter.
+impl Put for Source {
+    fn put(&self, s: &mut Sink<'_>) {
+        match *self {
+            Self::Made(x) => (0u32, x).put(s),
+            Self::Param(p) => (1u32, p).put(s),
+        }
+    }
+}
+
+/// Its four lists, in order.
+impl Put for BodyPlan {
+    fn put(&self, s: &mut Sink<'_>) {
+        (
+            &self.direct,
+            &self.spec_args,
+            &self.carry,
+            &self.spec_params,
+        )
+            .put(s);
+    }
 }
 
 /// The decisions body-unit passes made for one generic body. Collection
