@@ -376,7 +376,7 @@ tests:
                 (with_facts("struct S[T < Whole]:\n    @bound\n    a: T\n"), []),
                 (
                     with_facts("struct S[T]:\n    @bound\n    a: T\n"),
-                    ["$lacks 45 T does not implement Whole"],
+                    ["$lacks 45 T does not implement Whole; declare that bound on T"],
                 ),
             ],
         )

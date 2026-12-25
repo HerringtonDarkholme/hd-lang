@@ -4,19 +4,26 @@
 ## As wasm-ld's object files do, a unit names only its own tables: each
 ## function, global and signature is an index into the unit's lists, with
 ## [`LOCAL`] set, and each type an index into the types its reader is
-## given. The Rust linker renumbers them when it merges the unit.
+## given. A link gives them the module's numbers when it merges the unit.
+##
+## A stored unit holds its functions in two parts, as LLVM's ThinLTO keeps a
+## summary beside a module's bitcode. The first has the few instructions of each
+## that a link's steps on the whole program read ([`Func.thin`]). The code is
+## after everything else, so a link may leave it stored until it has decided
+## what those steps decide (`pkg.wasm_opt.stored`).
 ##
 ## Cost: reading, writing and listing are linear in the unit.
 use std.mem.replace
-use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
+use pkg.emit.codec.{Coded, In, Out, new_out, read}
 use pkg.emit.layout.Leaf
+use pkg.emit.op
 use pkg.emit.op.Op
 use pkg.emit.sym.{Counted, DataAddr, Global, Reason, Sym}
 use pkg.hash.xxh3.Hash128
 
 ## The version of the stored form this reads and writes
 ## (`module::wire::VERSION`).
-pub let VERSION: u32 = 32
+pub let VERSION: u32 = 33
 
 ## The mark of an id that names the unit's own table.
 pub let LOCAL: u32 = 0x8000_0000
@@ -237,22 +244,34 @@ pub struct Unit:
     pub labels: List[(DataAddr, string)] = []
     ## The static objects its code names, which the link numbers.
     pub objects: List[Object] = []
+    ## The stored code of each function, those of `defines` and then `main`,
+    ## when the bodies here are what [`Func.thin`] keeps of them. Empty when they
+    ## are whole.
+    pub codes: List[List[u8]] = []
 
 impl Unit:
     ## The unit's stored bytes, and the types they name by index.
     pub fn encode(&self) -> (List[u8], List[u32]):
         let mut o = new_out()
         o.w.u32(VERSION)
+        # The compiler reads these first ones (`hd_wasm::emission::Emitted`).
+        o.w.len(self.main.params.len())
+        self.shims.put(&mut o)
+        self.objects.put(&mut o)
         self.names.put(&mut o)
         self.globals.put(&mut o)
         self.signatures.put(&mut o)
-        self.defines.put(&mut o)
-        self.main.put(&mut o)
-        self.shims.put(&mut o)
+        o.w.len(self.defines.len())
+        for (id, f) in &self.defines:
+            id.put(&mut o)
+            f.put_thin(&mut o)
+        self.main.put_thin(&mut o)
         self.edits.put(&mut o)
         self.statics.put(&mut o)
         self.labels.put(&mut o)
-        self.objects.put(&mut o)
+        for (_, f) in &self.defines:
+            f.put_code_blob(&mut o)
+        self.main.put_code_blob(&mut o)
         (o.w.bytes, o.tys)
 
     ## The unit as text: its tables, then each function's code, a line per
@@ -499,31 +518,56 @@ impl Site:
             .None => ""
         if self.tail: "$at tail" else: at
 
-## The unit stored as `bytes`, whose types are `tys`; `.None` when the
-## bytes are not a unit of this version.
-pub fn decode(bytes: List[u8], tys: List[u32]) -> Unit?:
-    let mut i = new_in(bytes, tys)
-    unit := next_unit(&mut i)?
-    if i.r.ok() && i.r.at_end(): .Some(unit) else: .None
-
-## The unit that is next in `i`, which holds that unit's types.
-pub fn next_unit(i: &mut In) -> Unit?:
+## The unit that is next in `i`, which holds that unit's types. With `thin`, its
+## code stays stored, in `codes`.
+pub fn next_unit(i: &mut In, thin: bool) -> Unit?:
     if i.r.u32() != VERSION:
         return .None
-    .Some(
-        Unit {
-            names: read(i)?,
-            globals: read(i)?,
-            signatures: read(i)?,
-            defines: read(i)?,
-            main: read(i)?,
-            shims: read(i)?,
-            edits: read(i)?,
-            statics: read(i)?,
-            labels: read(i)?,
-            objects: read(i)?,
-        },
-    )
+    # How many parameters `main` has.
+    i.r.skip(4)
+    let shims: List[ShimRequest] = read(i)?
+    let objects: List[Object] = read(i)?
+    let names: List[Sym] = read(i)?
+    let globals: List[Global] = read(i)?
+    let signatures: List[(List[u8], List[u8])] = read(i)?
+    let mut defines: List[(u32, Func)] = []
+    for _ in 0..i.r.count():
+        let id: u32 = read(i)?
+        defines.push((id, next_thin(i, thin)?))
+    main := next_thin(i, thin)?
+    let mut unit = Unit {
+        names,
+        globals,
+        signatures,
+        defines,
+        main,
+        shims,
+        edits: read(i)?,
+        statics: read(i)?,
+        labels: read(i)?,
+        objects,
+    }
+    for k in 0..unit.defines.len() + 1:
+        if thin:
+            unit.codes.push(i.r.blob())
+            continue
+        i.r.skip(4)
+        f := if k < unit.defines.len(): &mut unit.defines[k]._1 else: &mut unit.main
+        f.take_code(next_code(i)?)
+    .Some(unit)
+
+# A function without its code; `thin` says whether to read what is beside it.
+fn next_thin(i: &mut In, thin: bool) -> Func?:
+    let mut f: Func = next_rest(i)?
+    n := i.r.count()
+    if thin:
+        end := i.r.pos() + n
+        f.body = read(i)?
+        if i.r.pos() != end:
+            return .None
+    else:
+        i.r.skip(n)
+    .Some(f)
 
 impl Coded for ShimRequest:
     fn put(&self, o: &mut Out) -> void:
@@ -582,26 +626,108 @@ impl Coded for CountOrigin:
             },
         )
 
-impl Coded for Func:
-    fn put(&self, o: &mut Out) -> void:
+impl Func:
+    ## The instructions of the body that a link's steps on the whole program
+    ## read (`pkg.link.choices`, `pkg.link.inits`), in order: each that names a
+    ## function, a vtable, a global or static data, and the flags of a
+    ## descriptor, the constant and the sum right after its glue.
+    pub fn thin(&self) -> List[Ins]:
+        let mut out: List[Ins] = []
+        # How much of a descriptor's flags may come next.
+        let flags: u8 = 0
+        for i in &self.body:
+            match i:
+                .Op(x) =>
+                    flags = if flags == 2 && x.code == op.I32_CONST:
+                        1
+                    else if flags == 1 && x.code == op.I32_ADD:
+                        3
+                    else:
+                        0
+                    if flags != 0:
+                        out.push(*i)
+                .CallIndirect(_, _) => flags = 0
+                .Static64(_) => flags = 0
+                .Glue(_) =>
+                    flags = 2
+                    out.push(*i)
+                .Descriptor(_, _) =>
+                    flags = 2
+                    out.push(*i)
+                _ =>
+                    flags = 0
+                    out.push(*i)
+        out
+
+    ## Writes what a pass of `pkg.wasm_opt` reads of the function: its code and
+    ## its type.
+    pub fn put_code(&self, o: &mut Out) -> void:
+        # First its length, which [`code_len`] reads.
+        self.body.put(o)
         self.memory64.put(o)
         self.labels.put(o)
-        self.name.put(o)
         self.params.put(o)
         self.results.put(o)
         self.locals.put(o)
-        self.body.put(o)
+        self.coalesced.put(o)
+        # What a rewrite of the body keeps true of it.
         self.origins.put(o)
+        self.origin_root.put(o)
+        self.local_names.put(o)
+        self.count_origin_base.put(o)
+        self.count_origins.put(o)
+
+    fn put_code_blob(&self, o: &mut Out) -> void:
+        at := o.w.bytes.len()
+        o.w.len(0)
+        self.put_code(o)
+        o.w.close(at)
+
+    ## Takes the function's code out, with a copy of its type.
+    pub fn give_code(&mut self) -> Func:
+        Func {
+            memory64: self.memory64,
+            labels: replace(&mut self.labels, []),
+            params: self.params.clone(),
+            results: self.results.clone(),
+            locals: replace(&mut self.locals, []),
+            body: replace(&mut self.body, []),
+            coalesced: self.coalesced,
+            origins: replace(&mut self.origins, .None),
+            origin_root: self.origin_root,
+            local_names: replace(&mut self.local_names, .None),
+            count_origin_base: self.count_origin_base,
+            count_origins: replace(&mut self.count_origins, []),
+        }
+
+    ## Gives the function the code and the type of `code`.
+    pub fn take_code(&mut self, code: Func) -> void:
+        let mut code = code
+        self.memory64 = code.memory64
+        self.labels = replace(&mut code.labels, [])
+        self.params = replace(&mut code.params, [])
+        self.results = replace(&mut code.results, [])
+        self.locals = replace(&mut code.locals, [])
+        self.body = replace(&mut code.body, [])
+        self.coalesced = code.coalesced
+        self.origins = replace(&mut code.origins, .None)
+        self.origin_root = code.origin_root
+        self.local_names = replace(&mut code.local_names, .None)
+        self.count_origin_base = code.count_origin_base
+        self.count_origins = replace(&mut code.count_origins, [])
+
+    # Everything but its code, then what [`Func.thin`] keeps of that, a blob.
+    fn put_thin(&self, o: &mut Out) -> void:
+        self.memory64.put(o)
+        self.name.put(o)
+        self.params.put(o)
+        self.results.put(o)
         self.origin_at.put(o)
         self.origin_item.put(o)
-        self.origin_root.put(o)
         self.origins_before_opt.put(o)
-        self.local_names.put(o)
         self.origin_args.put(o)
         self.statics.put(o)
         self.data_refs.put(o)
-        self.count_origin_base.put(o)
-        self.count_origins.put(o)
         self.count_sites.put(o)
         self.reason.put(o)
         self.names_counts.put(o)
@@ -609,39 +735,60 @@ impl Coded for Func:
         self.at.put(o)
         self.inlined.put(o)
         self.frame_paths.put(o)
-        self.coalesced.put(o)
+        at := o.w.bytes.len()
+        o.w.len(0)
+        self.thin().put(o)
+        o.w.close(at)
 
-    fn get(i: &mut In) -> Func?:
-        .Some(
-            Func {
-                memory64: read(i)?,
-                labels: read(i)?,
-                name: read(i)?,
-                params: read(i)?,
-                results: read(i)?,
-                locals: read(i)?,
-                body: read(i)?,
-                origins: read(i)?,
-                origin_at: read(i)?,
-                origin_item: read(i)?,
-                origin_root: read(i)?,
-                origins_before_opt: read(i)?,
-                local_names: read(i)?,
-                origin_args: read(i)?,
-                statics: read(i)?,
-                data_refs: read(i)?,
-                count_origin_base: read(i)?,
-                count_origins: read(i)?,
-                count_sites: read(i)?,
-                reason: read(i)?,
-                names_counts: read(i)?,
-                raw: read(i)?,
-                at: read(i)?,
-                inlined: read(i)?,
-                frame_paths: read(i)?,
-                coalesced: read(i)?,
-            },
-        )
+## The function whose code [`Func.put_code`] wrote next in `i`, with nothing
+## beside it.
+pub fn next_code(i: &mut In) -> Func?:
+    .Some(
+        Func {
+            body: read(i)?,
+            memory64: read(i)?,
+            labels: read(i)?,
+            params: read(i)?,
+            results: read(i)?,
+            locals: read(i)?,
+            coalesced: read(i)?,
+            origins: read(i)?,
+            origin_root: read(i)?,
+            local_names: read(i)?,
+            count_origin_base: read(i)?,
+            count_origins: read(i)?,
+        },
+    )
+
+## How many instructions the stored code `code` has.
+pub fn code_len(code: &List[u8]) -> usize:
+    if code.len() < 4:
+        return 0
+    usize(u32(code[0]) | (u32(code[1]) << 8) | (u32(code[2]) << 16) | (u32(code[3]) << 24))
+
+# What `put_thin` writes before the instructions.
+fn next_rest(i: &mut In) -> Func?:
+    .Some(
+        Func {
+            memory64: read(i)?,
+            name: read(i)?,
+            params: read(i)?,
+            results: read(i)?,
+            origin_at: read(i)?,
+            origin_item: read(i)?,
+            origins_before_opt: read(i)?,
+            origin_args: read(i)?,
+            statics: read(i)?,
+            data_refs: read(i)?,
+            count_sites: read(i)?,
+            reason: read(i)?,
+            names_counts: read(i)?,
+            raw: read(i)?,
+            at: read(i)?,
+            inlined: read(i)?,
+            frame_paths: read(i)?,
+        },
+    )
 
 impl Coded for StoredBinding:
     fn put(&self, o: &mut Out) -> void:

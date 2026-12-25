@@ -2674,8 +2674,8 @@ fn the_release_mutation_scan_takes_no_stack_per_field_level() {
     });
 }
 
-// Ownership: #2686, the short-loan root search finds the one store of a
-// local from the use census, not by scanning the body per local.
+// Emission: #2686, the short-loan root search finds the one store of a
+// local from the body's uses, not by scanning the body per local.
 fn list_lookups(n: usize) -> String {
     let root =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/all/programs/pathological");
@@ -2708,21 +2708,21 @@ fn compile_short_root(source: &str) -> Output {
 }
 
 #[test]
-fn short_loan_root_search_reads_a_local_s_sole_store_in_one_step() {
+fn short_loans_of_many_lookups_emit_in_linear_steps() {
     on_test_stack(|| {
         compile_short_root(&list_lookups(2));
         let mut base = 0;
         for n in [250, 1_000] {
             let (out, work) =
-                hd_tir::work::count_short_root_work(|| compile_short_root(&list_lookups(n)));
+                hd_wasm::work::count_emission(|| compile_short_root(&list_lookups(n)));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            eprintln!("short roots: {n} lookups, {work} instructions read");
+            eprintln!("short roots: {n} lookups, {work} steps");
             if base == 0 {
                 base = work;
             }
             assert!(
                 base > 0 && work <= base * (n as u64 / 250) * 5 / 4,
-                "root search reads for 250 and {n}: {base}, {work}"
+                "emission steps for 250 and {n}: {base}, {work}"
             );
         }
     });

@@ -78,9 +78,9 @@ pub struct Crossing:
     pub key: Hash128
     pub ty: u32
 
-pub struct Cx['a]:
-    pub pool: &'a mut Pool
-    pub paths: &'a Paths
+pub struct Cx:
+    pub pool: *mut Pool
+    pub paths: *mut Paths
     pub env: *dyn ProgramEnv
     pub planner: *dyn Planner
     ## Whether the target's addresses are 64 bits wide.
@@ -183,13 +183,13 @@ pub struct Cx['a]:
     pub fact_proofs: Map[(u32, Origin), *List[Origin]] = {}
 
 ## The state collection starts in.
-pub fn new_cx['a](
-    pool: &'a mut Pool,
-    paths: &'a Paths,
+pub fn new_cx(
+    pool: *mut Pool,
+    paths: *mut Paths,
     env: *dyn ProgramEnv,
     planner: *dyn Planner,
     wasm64: bool,
-) -> Cx['a]:
+) -> Cx:
     let (templates, structure) = env.private_templates()
     proves_facts := env.proves_facts()
     let mut shape = Shape {}
@@ -266,7 +266,7 @@ pub fn is_ref(pool: &Pool, t: u32) -> bool:
         .Ref(_, _, _) => true
         _ => false
 
-impl['a] Cx['a]:
+impl Cx:
     ## `t` at instance arguments `args` of `item`.
     pub fn subst(&mut self, item: u32, args: u32, t: u32) -> u32:
         subst(self.pool, self.env, item, args, t)

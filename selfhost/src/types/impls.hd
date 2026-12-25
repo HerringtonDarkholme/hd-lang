@@ -160,8 +160,17 @@ pub struct ImplTable:
     by_trait: Map[u32, (usize, usize)]
     # Within each trait's range, the rows sorted by (head key code, row).
     by_key: List[u32]
+    # By row, the declared type that the head's first argument is of, else
+    # `NONE`: a goal whose own is of another passes over the row.
+    first_arg: List[u32]
     # Each head key code's traits, each once.
     traits_by_key: Map[u64, List[u32]]
+
+# The declared type that the first of `args` is of, else `NONE`.
+fn first_declared(pool: &Pool, args: &List[u32]) -> u32:
+    let .Some(a) = args.get(0) else:
+        return NONE
+    pool.adt(a).map(fn(of): of._0).unwrap_or(NONE)
 
 pub fn impl_table() -> ImplTable:
     ImplTable {
@@ -179,6 +188,7 @@ pub fn impl_table() -> ImplTable:
         rank: [],
         by_trait: {},
         by_key: [],
+        first_arg: [],
         traits_by_key: {},
     }
 
@@ -218,6 +228,7 @@ impl ImplTable:
         self.n_params.push(row.n_params)
         self.head_self.push(row.head_self)
         self.head_args.push(row.head_args)
+        self.first_arg.push(first_declared(pool, &pool.list_items(row.head_args)))
         self.head_outlives.push(row.head_outlives)
         self.self_head_params.push(row.self_head_params)
         self.plan.push(row.plan)
@@ -309,6 +320,12 @@ impl ImplTable:
         if buckets > 1:
             out.sort()
         out
+
+    # Whether row `r` may answer a goal whose first argument is of the declared
+    # type `first`, or `NONE`.
+    fn takes_first(&self, r: u32, first: u32) -> bool:
+        of := self.first_arg[usize(r)]
+        of == first || of == NONE || first == NONE
 
 ## The table id of the asking module's own impls. Its rows sit in its
 ## unit's table too; this table is read first.
@@ -626,16 +643,19 @@ impl ImplView:
         owners.sort()
         owners.dedup()
         let mut refs: List[ImplRef] = []
+        first := first_declared(pool, args)
         match self.own:
             .Some(t) =>
                 for row in t.candidates(trait_, k):
-                    refs.push(ImplRef { module: OWN_TABLE, row })
+                    if t.takes_first(row, first):
+                        refs.push(ImplRef { module: OWN_TABLE, row })
             .None => pass
         for unit in owners:
             match self.units.get(&unit):
                 .Some(u) =>
                     for row in u.table.candidates(trait_, k):
-                        refs.push(ImplRef { module: unit, row })
+                        if u.table.takes_first(row, first):
+                            refs.push(ImplRef { module: unit, row })
                 .None => pass
         before := refs.len()
         self.extra.unowned.candidates(self.maps, trait_, k, &mut refs)
@@ -644,17 +664,39 @@ impl ImplView:
         if open:
             seen.dir = true
             self.extra.directory.candidates(self.maps, trait_, k, &mut refs)
-        if refs.len() > 1:
+        # The owners' rows are in order, those of the universe's maps not.
+        if refs.len() > before && refs.len() > 1:
             refs.sort_by_key(fn(r): (position(r.module), r.row))
             refs.dedup()
-        let mut met: Set[u32] = Set::new()
         let mut out: List[Row] = []
-        for at in refs:
-            let .Some(table) = self.table(at.module) else:
-                continue
+        let of: (u32, *ImplTable)? = .None
+        # The rows of one table differ. A module's own come again among its
+        # unit's, in one order: `step` passes over them, and `met` tells
+        # apart what a third table adds.
+        let mut defs: List[u32] = []
+        let step: usize = 0
+        let mut met: Set[u32] = Set::new()
+        for at in &refs:
+            table := match &of:
+                .Some((module, t)) if module == at.module => t
+                _ =>
+                    let .Some(t) = self.table(at.module) else:
+                        continue
+                    of = .Some((at.module, t))
+                    t
             def := table.def[usize(at.row)]
-            if met.insert(def) && !self.hidden.hides(def):
-                out.push(Row { at, table })
+            if at.module != refs[0].module:
+                if defs.get(step) == .Some(def):
+                    step += 1
+                    continue
+                if met.is_empty():
+                    met.extend(defs.clone())
+                if !met.insert(def):
+                    continue
+            else:
+                defs.push(def)
+            if !self.hidden.hides(def):
+                out.push(Row { at: *at, table })
         out
 
 tests:

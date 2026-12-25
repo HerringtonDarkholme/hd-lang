@@ -78,9 +78,13 @@ pub struct Frame:
 ## `0..=size` lies on the local stack and cannot wrap. `.None` when there is
 ## no such entry.
 pub fn frame_of(f: &Func, env: &Env) -> Frame?:
+    frame_in(&f.body, f.params.len(), f.memory64, env)
+
+## [`frame_of`] the function of body `b` with `params` parameters, on a 64-bit
+## heap when `wide`.
+pub fn frame_in(b: &List[Ins], params: usize, wide: bool, env: &Env) -> Frame?:
     if env.stack == NONE:
         return .None
-    b := &f.body
     let found: Frame? = .None
     for k in 0..b.len():
         if !writes_local(code(&b[k])):
@@ -90,13 +94,13 @@ pub fn frame_of(f: &Func, env: &Env) -> Frame?:
                 if arg(&b[k]) == frame.base:
                     return .None
             .None =>
-                if reserves(b, k, f.memory64, env) && usize(arg(&b[k])) >= f.params.len():
+                if reserves(b, k, wide, env) && usize(arg(&b[k])) >= params:
                     found = .Some(Frame { base: arg(&b[k]), size: arg(&b[k - 2]) })
     let frame = found?
     # A write before the entry's would be a second one too.
     for k in 0..b.len():
         if writes_local(code(&b[k])) && arg(&b[k]) == frame.base:
-            return if reserves(b, k, f.memory64, env): .Some(frame) else: .None
+            return if reserves(b, k, wide, env): .Some(frame) else: .None
     .None
 
 # Whether the write at `k` is the entry's.
@@ -113,8 +117,38 @@ fn reserves(b: &List[Ins], k: usize, wide: bool, env: &Env) -> bool:
         && arg(&b[k - 3]) == env.stack
     )
 
+# Whether the body may write the address of a slot of its frame: an offset
+# from the local of a `local.tee b; global.set $stack` before it.
+fn names_slot(f: &Func, env: &Env) -> bool:
+    let base = NONE
+    for k in 0..f.body.len():
+        c := code(&f.body[k])
+        if c == op.LOCAL_GET:
+            if base != NONE && arg(&f.body[k]) == base && adds(f, k):
+                return true
+        else if (
+            c == op.LOCAL_TEE
+            && code_at(&f.body, k + 1) == GLOBAL_SET
+            && arg(&f.body[k + 1]) == env.stack
+        ):
+            if base != NONE && base != arg(&f.body[k]):
+                return true
+            base = arg(&f.body[k])
+    false
+
+# Whether what follows the read at `k` adds a constant to it and writes the sum
+# to a local.
+fn adds(f: &Func, k: usize) -> bool:
+    (
+        code_at(&f.body, k + 1) == sized(op.I32_CONST, f.memory64)
+        && code_at(&f.body, k + 2) == sized(op.I32_ADD, f.memory64)
+        && writes_local(code_at(&f.body, k + 3))
+    )
+
 pub fn run(f: &mut Func, env: &Env) -> bool:
     if env.stack == NONE:
+        return false
+    if !names_slot(f, env):
         return false
     np := f.params.len()
     wide := f.memory64
@@ -122,27 +156,25 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
     let .Some((base, base_at)) = frame_base(f, &writes, env) else:
         return false
     n := f.body.len()
-    s := structure(f)
-    let mut slots: List[Slot?] = List::filled(reads.len(), .None)
-    let any = false
+    # The writes of addresses of slots, each with its local.
+    let mut found: List[(usize, u32)] = []
     for k in base_at + 1..n.saturating_sub(3):
         if code(&f.body[k]) != op.LOCAL_GET || arg(&f.body[k]) != base:
             continue
-        if (
-            code(&f.body[k + 1]) != sized(op.I32_CONST, wide)
-            || code(&f.body[k + 2]) != sized(op.I32_ADD, wide)
-            || !writes_local(code(&f.body[k + 3]))
-        ):
+        if !adds(f, k):
             continue
         offset := word(&f.body[k + 1])
         a := arg(&f.body[k + 3])
         if offset < 0x8000_0000 && usize(a) >= np && a != base && writes[a] == 1 && reads[a] > 0:
-            arm := s.arm[k + 3]
-            end := if arm == FUNC: n else: s.close(usize(arm))
-            slots[a] = .Some(Slot { offset, at: k + 3, end })
-            any = true
-    if !any:
+            found.push((k + 3, a))
+    if found.is_empty():
         return false
+    s := structure(f)
+    let mut slots: List[Slot?] = List::filled(reads.len(), .None)
+    for (at, a) in &found:
+        arm := s.arm[at]
+        end := if arm == FUNC: n else: s.close(usize(arm))
+        slots[a] = .Some(Slot { offset: word(&f.body[at - 2]), at, end })
     # Every read must lie in its write's dominated range.
     for k in 0..n:
         if code(&f.body[k]) == op.LOCAL_GET:

@@ -369,6 +369,17 @@ pub struct Bounds:
     # The heads (`head_of`) of the types that may have any trait, as an
     # implementation of theirs names none.
     poisoned: Set[u32] = Set::new()
+    # By trait and type, what [`Bounds.heads`] says of a goal whose arguments
+    # are all open, with the number of units read then.
+    open_heads: Map[(u32, u32), (usize, *List[Head])] = {}
+    # By parameter, how many of its bounds [`Bounds.is_numeric`] read, and what
+    # it found.
+    numeric: Map[u32, (usize, bool)] = {}
+    # The normal forms of types that no environment changes, for as long as
+    # what was proved holds ([`Bounds.normal_of`]).
+    normals: Map[u32, u32] = {}
+    # By head, [`Bounds.traits_of`] with the number of units read then.
+    by_head: Map[u64, (usize, *List[u32])] = {}
     ## Whether a proof of the body rests on an implementation that has an
     ## error, which its declaration reports.
     pub excused: bool = false
@@ -509,6 +520,7 @@ impl Bounds:
     ## Forgets what was proved.
     pub fn forget(&mut self) -> void:
         self.global.forget()
+        self.normals = {}
         self.new_body()
 
     # What the body's memo holds is of its own types, and names the answers
@@ -533,6 +545,7 @@ impl Bounds:
         self.unclear = Set::new()
         self.broken = Set::new()
         self.indexed = Set::new()
+        self.numeric = {}
         self.opaques = Set::new()
         let .Some(item) = self.u.item(def) else:
             return
@@ -558,6 +571,7 @@ impl Bounds:
         self.methods = {}
         self.unclear = Set::new()
         self.indexed = Set::new()
+        self.numeric = {}
         self.assume_params(def)
 
     ## Assumes what the declaration `def` may of its own parameters, for the
@@ -736,16 +750,21 @@ impl Bounds:
         if found.len() != 1:
             return .None
         .Some(found[0])
+
     ## Whether a bound of the parameter `t` is a family of numbers, a trait
-    ## of `std.num`.
-    pub fn is_numeric(&self, t: u32) -> bool:
+    ## of `std.num`. Cost: the first ask reads the bounds that are new.
+    pub fn is_numeric(&mut self, t: u32) -> bool:
         clauses := match self.env.clauses_of(t):
-            .Some(list) => list.clone()
-            .None => []
-        for i in clauses:
-            if self.u.names.module_of(self.env.clause_trait[i]) == "std.num":
-                return true
-        false
+            .Some(list) => list
+            .None => return false
+        let (read, numeric) = self.numeric.get(&t).copied().unwrap_or((0, false))
+        let found = numeric
+        if read < clauses.len() && !found:
+            found = clauses.slice(read, clauses.len())
+                .any(fn(i): self.u.names.module_of(self.env.clause_trait[*i]) == "std.num")
+        if read != clauses.len():
+            self.numeric[t] = (clauses.len(), found)
+        found
 
     ## Whether a bound of `t` names no trait.
     pub fn is_broken(&self, t: u32) -> bool:
@@ -1012,7 +1031,7 @@ impl Bounds:
     ## `.None` when an implementation is no head to take types from: a
     ## compiler-supplied one, a marker's or a structural template's; or when
     ## the port cannot tell.
-    pub fn heads(&mut self, goal: TraitRef) -> List[Head]?:
+    pub fn heads(&mut self, goal: TraitRef) -> (*List[Head])?:
         sealed := self.decls.traits
         if sealed.answers_without_rows(goal.trait_) || self.breaks():
             return .None
@@ -1023,6 +1042,16 @@ impl Bounds:
         if marker:
             return .None
         args := self.u.names.pool.list_items(goal.args)
+        # Calls of one method of one type ask the same, each with arguments not
+        # known yet. A block's own implementations depend on the place.
+        plain := (
+            args.iter().all(fn(a): self.u.names.pool.infer_var(*(*a)).is_some())
+            && self.view.hidden.extents.is_empty()
+        )
+        at := (goal.trait_, goal.self_ty)
+        match self.open_heads.get(&at):
+            .Some((units, known)) if plain && units == self.view.units.len() => return .Some(known)
+            _ => pass
         let mut seen = reads()
         rows := seen.candidates(
             self.view,
@@ -1045,7 +1074,10 @@ impl Bounds:
                     args: row.table.head_args[at],
                 },
             )
-        .Some(out)
+        made := box(out)
+        if plain && !is_local(goal.self_ty):
+            self.open_heads[at] = (self.view.units.len(), made)
+        .Some(made)
 
     # Reads the plans that the last solve asked for and did not have: whether
     # there are some, and the goal is to be asked again. `.None` when one
@@ -1271,6 +1303,26 @@ impl Bounds:
                 _ => return bound
         .None
 
+    # Whether the normal form of `t` is the same in every body.
+    fn is_fixed(&self, t: u32) -> bool:
+        pool := &self.u.names.pool
+        (
+            self.view.hidden.extents.is_empty()
+            && !is_local(t)
+            && !pool.has_param(t)
+            && !pool.has_opaque(t)
+        )
+
+    ## The normal form of `t`, when [`Bounds.keep_normal`] was told it.
+    pub fn normal_of(&self, t: u32) -> u32?:
+        self.normals.get(&t).copied()
+
+    ## Keeps `of`, the whole normal form of `t`, where no body changes it: the
+    ## types of a chain of aliases then cost their number, each read once.
+    pub fn keep_normal(&mut self, t: u32, of: u32) -> void:
+        if self.is_fixed(t) && !is_local(of):
+            self.normals[t] = of
+
     ## What the projection `t`, whose parts are normalized, stands for, and
     ## whether that is another type to normalize (`Ck::normalize`); `learned`
     ## gets what a proof fixes of its open types.
@@ -1485,6 +1537,41 @@ impl Bounds:
         for unit in self.u.universe():
             grew = self.read_impls(unit) || grew
         grew
+
+    ## [`traits_of`] the head of `t`, which may be asked for each call: kept
+    ## until another unit is read.
+    pub fn head_traits(&mut self, t: u32) -> *List[u32]:
+        code := head_key(&self.u.names.pool, t).code()
+        match self.by_head.get(&code):
+            .Some((units, found)) if units == self.view.units.len() => return found
+            _ => pass
+        found := box(self.traits_of(t, false))
+        self.by_head[code] = (self.view.units.len(), found)
+        found
+
+    ## Whether an error may let the type `t` hold any trait, as
+    ## [`Bounds.judge`] excuses one.
+    pub fn may_be_broken(&mut self, t: u32) -> bool:
+        _ := self.head_traits(t)
+        self.breaks() || self.may_have_any(TraitRef { trait_: NONE, self_ty: t, args: EMPTY_LIST })
+
+    ## The traits that the bounds assumed of `t` itself name.
+    pub fn clause_traits(&self, t: u32) -> List[u32]:
+        let .Some(all) = self.env.clauses_of(t) else:
+            return []
+        [for i in all => self.env.clause_trait[*i]]
+
+    ## Reads the unit that declares `trait_`, where an implementation for every
+    ## type may stand; whether a goal on it may hold with no implementation.
+    pub fn reads_trait(&mut self, trait_: u32) -> bool:
+        if self.read_unit(trait_):
+            self.forget()
+        if self.decls.traits.answers_without_rows(trait_):
+            return true
+        let mut pool = self.u.names.pool.take()
+        marker := self.decls.traits.is_marker(self.decls, &pool, trait_)
+        self.u.names.pool = pool
+        marker
 
     ## The traits that some implementation in the units read gives a type with
     ## the head of `t`. With `all`, every unit of the closure is read first.

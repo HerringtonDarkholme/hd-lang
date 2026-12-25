@@ -45,9 +45,7 @@ use pkg.types.pool.Pool
 
 # Whether `t` is `&mut`.
 fn is_mut_ref(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .Ref(_, mutable, counted) => mutable && !counted
-        _ => false
+    pool.ref_kind(t).is_some_and(fn(k): k._0 && !k._1)
 
 # Whether argument `k` of call `i` is for a `&mut` parameter, which
 # reborrows it; `lends` holds those, by call and argument value.

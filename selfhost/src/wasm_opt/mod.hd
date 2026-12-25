@@ -164,6 +164,7 @@ pub use self.{
     shapes,
     shrink_wrap,
     static_values,
+    stored,
     strides,
     steps,
     structure,

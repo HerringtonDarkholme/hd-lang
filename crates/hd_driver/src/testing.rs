@@ -17,7 +17,7 @@ pub use crate::own::test_hooks::{
     ReadKind, forget_reads, hide_thread_guards, nested_owning_keeps_assumptions,
     verify_stored_bodies,
 };
-pub use crate::own::{RefFacts, TypeFacts, TypeTable, read_only_factories, ref_facts};
+pub use crate::own::{RefFacts, TypeFacts, TypeTable, ref_facts};
 pub use crate::package_result::{read_diags, write_diags};
 pub use crate::selfhost::crew_answers;
 pub use crate::skims::FileSkim;
@@ -257,8 +257,8 @@ mod context_graphs;
 pub use context_graphs::unit_contexts;
 
 pub use crate::own::test_hooks::{
-    CallEffect, Price, arm_call_effects, arm_link_layouts, arm_prices, arm_wire_reasons,
-    take_call_effects, take_link_layouts, take_prices, take_wire_reasons,
+    CallEffect, Price, arm_call_effects, arm_link_layouts, arm_prices, take_call_effects,
+    take_link_layouts, take_prices,
 };
 
 /// The actual per-program prelude-name cache, over an export provider.

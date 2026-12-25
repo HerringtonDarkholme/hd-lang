@@ -291,7 +291,7 @@ fn is_ref(pool: &Pool, t: u32) -> bool:
 ## at a trait value reference, which cannot move the object out from behind
 ## it (`trait.dyn.ref.by-value-self`).
 pub fn runs_at_reference(
-    pool: &Pool,
+    pool: *mut Pool,
     env: *dyn ProgramEnv,
     self_ty: u32,
     trait_: u32,
@@ -312,7 +312,7 @@ pub fn runs_at_reference(
 ## it itself, as every `*dyn Tr` implements `Clone` by copy. Cost: each
 ## supertrait once.
 pub fn dispatches_through_table(
-    pool: &Pool,
+    pool: *mut Pool,
     env: *dyn ProgramEnv,
     self_ty: u32,
     trait_: u32,
@@ -341,7 +341,7 @@ pub fn dispatches_through_table(
 ## Whether a reference coercion reads an erased referent's data and table.
 ## Identity erasure describes the immediate referent, a reference value
 ## included; it does not peel through that value.
-pub fn trait_value_widens(pool: &Pool, env: *dyn ProgramEnv, from: u32, to: u32) -> bool:
+pub fn trait_value_widens(pool: *mut Pool, env: *dyn ProgramEnv, from: u32, to: u32) -> bool:
     sealed := env.sealed()
     match pool.get(to):
         .TraitValue(def, _, _) if def == sealed.inspectable || def == sealed.any => return false
@@ -361,7 +361,7 @@ pub fn through(pool: &Pool, t: u32) -> u32:
 ## whose last step dereferences a `*mut`: the object an exclusive loan of
 ## `v` holds. Cost: one step per projection.
 pub fn behind_mut_pointer(
-    pool: &mut Pool,
+    pool: *mut Pool,
     env: *dyn ProgramEnv,
     b: &Body,
     v: u32,
@@ -414,7 +414,7 @@ pub fn behind_mut_pointer(
 ## suspending item's call is its cold constructor, whose frame the body
 ## returns (`fn.ref.suspending`).
 pub fn adapter_call_body(
-    pool: &mut Pool,
+    pool: *mut Pool,
     env: *dyn ProgramEnv,
     item: u32,
     args: u32,
@@ -460,7 +460,7 @@ pub fn adapter_call_body(
 ## every call site sees bound; any other stays itself, so the instance owns
 ## the function alone. `.None` for a parameter outside the item's owner's.
 pub fn lifted_args(
-    pool: &mut Pool,
+    pool: *mut Pool,
     env: *dyn ProgramEnv,
     item: u32,
     args: u32,

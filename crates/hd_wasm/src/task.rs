@@ -38,14 +38,3 @@ pub enum HostRes {
     Tags,
     Buf(LTy),
 }
-
-/// Scalar storage after the stable addressable-cell region of a task.
-#[cfg_attr(feature = "testing", derive(Debug))]
-pub(crate) struct FrameSpill {
-    pub start: u32,
-    pub size: u32,
-    pub row: Vec<u32>,
-    pub reason: Option<hd_tir::own::Reason>,
-    pub origin: Option<(String, u32, usize)>,
-    pub names_counts: bool,
-}

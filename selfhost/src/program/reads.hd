@@ -7,19 +7,24 @@
 ## Cost: a note is one word looked at; a frame closes in its own notes; and a
 ## job's notes are one walk of the frames it reaches, each once.
 use std.cmp.max
-use std.collections.Set
 use std.testing.assert_equal
 use pkg.types.intern.NONE
 
-# What a closed frame read: its own notes, and the frames inside it.
+# What a closed frame read: its own notes, and the frames inside it. Either
+# may be here more than once: a frame inside this one took it in between.
 struct Frame:
-    # A note may be here more than once: a frame inside this one took it in
-    # between.
     notes: List[u32]
-    inner: Set[u32]
+    inner: List[u32]
 
 fn frame() -> Frame:
-    Frame { notes: [], inner: Set::new() }
+    Frame { notes: [], inner: [] }
+
+# Adds each of `ids` that `last` does not have as `turn`'s to `out`.
+fn fresh(ids: &List[u32], turn: u32, last: &mut List[u32], out: &mut List[u32]) -> void:
+    for id in ids:
+        if last[usize(*id)] != turn:
+            last[usize(*id)] = turn
+            out.push(*id)
 
 pub struct Reads:
     closed: List[Frame] = []
@@ -28,11 +33,15 @@ pub struct Reads:
     # Per note, the frame that noted it last. The driver numbers its notes
     # from 0, and `turn` numbers the frames from 1.
     noted: List[u32] = []
+    # Per closed frame, the frame that took it in last.
+    taken: List[u32] = []
     turn: u32 = 1
     # The innermost frame's.
     current: u32 = 1
     # The turns of the frames around the innermost one.
     around: List[u32] = []
+    # How many frames the jobs' ends have walked.
+    walked: usize = 0
 
 pub fn reads() -> Reads:
     Reads { open: [frame()] }
@@ -58,23 +67,50 @@ impl Reads:
         self.current = self.turn
 
     ## Closes the innermost frame, which the enclosing one takes in too, and
-    ## gives its number.
+    ## gives its number, or `NONE` for one that read nothing.
     pub fn end(&mut self) -> u32:
         if self.open.len() < 2:
             return NONE
         let .Some(done) = self.open.pop() else:
             return NONE
-        id := u32(self.closed.len())
-        self.closed.push(done)
         self.current = self.around.pop().unwrap_or(0)
+        if done.notes.is_empty() && done.inner.is_empty():
+            return NONE
+        id := self.close(done)
         self.take_in(id)
         id
 
+    ## Drops the innermost frame: what it read is no read of the job.
+    pub fn forget(&mut self) -> void:
+        if self.open.len() < 2:
+            return
+        _ := self.open.pop()
+        self.current = self.around.pop().unwrap_or(0)
+
+    fn close(&mut self, done: Frame) -> u32:
+        id := u32(self.closed.len())
+        self.closed.push(done)
+        self.taken.push(0)
+        id
+
+    ## The frame that reads what `frame` and each of `others` did: `NONE`
+    ## for none that read anything, and the one itself for one alone.
+    pub fn join(&mut self, frame: u32, others: List[u32]) -> u32:
+        let mut inner = [for id in others if id != NONE => id]
+        if frame != NONE:
+            inner.push(frame)
+        inner.sort()
+        inner.dedup()
+        if inner.len() < 2:
+            return inner.first().unwrap_or(NONE)
+        self.close(Frame { notes: [], inner })
+
     ## Notes what frame `id` read in the innermost frame.
     pub fn take_in(&mut self, id: u32) -> void:
-        if id != NONE:
+        if id != NONE && self.taken[usize(id)] != self.current:
+            self.taken[usize(id)] = self.current
             last := self.open.len() - 1
-            _ := self.open[last].inner.insert(id)
+            self.open[last].inner.push(id)
 
     ## The notes of the job that ends here, in order. A frame left open by a
     ## pass that stopped is part of it.
@@ -84,23 +120,22 @@ impl Reads:
         let .Some(job) = self.open.pop() else:
             return []
         self.open.push(frame())
-        self.turn += 1
+        # The walk's own turn: what it has seen is what it stamped.
+        walk := self.turn + 1
+        self.turn += 2
         self.current = self.turn
-        let mut out = job.notes
-        let mut seen: Set[u32] = Set::new()
-        let mut left = [for id in &job.inner => *id]
+        let mut out: List[u32] = []
+        let mut left: List[u32] = []
+        fresh(&job.notes, walk, &mut self.noted, &mut out)
+        fresh(&job.inner, walk, &mut self.taken, &mut left)
         while true:
             let .Some(id) = left.pop() else:
                 break
-            if !seen.insert(id):
-                continue
+            self.walked += 1
             at := &self.closed[usize(id)]
-            for n in &at.notes:
-                out.push(*n)
-            for inner in &at.inner:
-                left.push(*inner)
+            fresh(&at.notes, walk, &mut self.noted, &mut out)
+            fresh(&at.inner, walk, &mut self.taken, &mut left)
         out.sort()
-        out.dedup()
         out
 
 tests:
@@ -137,3 +172,21 @@ tests:
         assert_equal(r.take(), [5])
         r.take_in(inner)
         assert_equal(r.take(), [5, 700])
+
+    it("walks a frame that many others hold once a job"):
+        for n in [50u32, 200]:
+            let mut r = reads()
+            let mut ids: List[u32] = []
+            # Each frame reads all the frames before it.
+            for k in 0..n:
+                r.begin()
+                r.note(k)
+                for id in &ids:
+                    r.take_in(*id)
+                    r.take_in(*id)
+                ids.push(r.end())
+            assert_equal(r.take().len(), usize(n))
+            assert_equal(r.walked, usize(n))
+            r.take_in(ids[0])
+            assert_equal(r.take(), [0])
+            assert_equal(r.walked, usize(n) + 1)

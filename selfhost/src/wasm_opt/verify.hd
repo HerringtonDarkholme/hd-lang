@@ -38,15 +38,6 @@ impl Check:
             .Ok(_) => pass
             .Err(why) => self.failed = .Some("after $step, function ${f.name}: $why")
 
-    ## Checks every function of `funcs` as `step` left them.
-    pub fn all(&mut self, step: &string, funcs: &List[Func?], env: &Env) -> void:
-        if !self.on:
-            return
-        for f in funcs:
-            match f:
-                .Some(f) => self.after(step, f, env)
-                .None => pass
-
 # A control frame: what opened it, the height below its operands, its results,
 # and whether nothing reaches the code that comes next in it.
 struct Frame:

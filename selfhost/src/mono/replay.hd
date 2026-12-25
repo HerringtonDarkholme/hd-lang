@@ -1,4 +1,5 @@
 ## The ports of this folder on recorded runs (`pkg.bin.passes`).
+use std.mem.replace as swap_in
 use pkg.mono.collect.{Roots, collect}
 use pkg.mono.effects.scanner
 use pkg.mono.env.{Planner, ProgramEnv}
@@ -11,7 +12,8 @@ use pkg.mono.value.{Defaults, Value}
 use pkg.tir.body.{Body, word}
 use pkg.tir.rechoose.Chosen
 use pkg.tir.recording.{Answers, Port, Recording, question}
-use pkg.types.pool.Pool
+use pkg.types.intern.Paths
+use pkg.types.pool.{Pool, new_pool}
 use pkg.types.wire.writer
 
 ## The port of the recorded pass `name`.
@@ -88,21 +90,27 @@ fn instantiated(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
     a := r.answers
     item := a.given("item").def(&*a)
     args := a.given("args").list(&*a)
-    let env: *dyn ProgramEnv = box(recorded(a, &mut r.pool, &mut r.paths))
-    instantiate(
-        &mut r.pool,
-        env,
-        item,
-        args,
-        b,
-        fn(_p: &mut Pool, t: u32, s: u32, l: u32): pick(a, t, s, l)
-    )
+    pool := shared(r)
+    let env: *dyn ProgramEnv = box(recorded(a, pool, &mut r.paths))
+    instantiate(pool, env, item, args, b, fn(t: u32, s: u32, l: u32) -> Chosen?: pick(a, t, s, l))
+    give_back(r, pool)
     .Ok([])
+
+# The recording's pool, where the answers read types into the pool a pass
+# works in; [`give_back`] puts it back.
+fn shared(r: &mut Recording) -> *mut Pool:
+    box(swap_in(&mut r.pool, new_pool()))
+
+fn give_back(r: &mut Recording, pool: *mut Pool) -> void:
+    r.pool = swap_in(&mut *pool, new_pool())
 
 fn closed(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
     a := r.answers
-    let env: *dyn ProgramEnv = box(recorded(a, &mut r.pool, &mut r.paths))
-    .Ok([if close_body(&mut r.pool, env, b): 1 else: 0])
+    pool := shared(r)
+    let env: *dyn ProgramEnv = box(recorded(a, pool, &mut r.paths))
+    changed := close_body(pool, env, b)
+    give_back(r, pool)
+    .Ok([if changed: 1 else: 0])
 
 # The effects' bytes as a list, a word per byte.
 fn scanned(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
@@ -128,7 +136,9 @@ fn scanned(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
 # value is.
 fn collected(r: &mut Recording, _b: &mut Body) -> Result[List[u32], string]:
     a := r.answers
-    program := box(recorded(a, &mut r.pool, &mut r.paths))
+    pool := shared(r)
+    paths := box(swap_in(&mut r.paths, Paths::new()))
+    program := box(recorded(a, pool, paths))
     let mut root = a.given("root")
     let entry: u32? = if root.some(): .Some(root.def(&*a)) else: .None
     let mut from = a.given("inits")
@@ -149,11 +159,13 @@ fn collected(r: &mut Recording, _b: &mut Body) -> Result[List[u32], string]:
     }
     let env: *dyn ProgramEnv = program
     let planner: *dyn Planner = program
-    text := match collect(&mut r.pool, &r.paths, env, planner, &roots, r.width == 64):
-        .Ok(out) => shown(&out, &r.pool, &r.paths)
+    text := match collect(pool, paths, env, planner, &roots, r.width == 64):
+        .Ok(out) => shown(&out, pool, paths)
         .Err(.Bug(why)) => ["bug $why"]
         .Err(.TooDeep(_, message)) => ["too deep $message"]
         .Err(.BitcastSize) => ["bitcast size"]
+    give_back(r, pool)
+    r.paths = swap_in(&mut *paths, Paths::new())
     want := a.given("collected").text(&*a)
     let mut k: usize = 0
     for line in want.lines():

@@ -616,11 +616,11 @@ fn near_function(ck: &mut Ck, trait_: u32, t: u32, right: u32) -> string:
         return ""
     ck.assume()
     args := ck.names.pool.list(&[right])
-    heads := ck.m.bounds.heads(TraitRef { trait_, self_ty: own, args }).unwrap_or([])
+    heads := ck.m.bounds.heads(TraitRef { trait_, self_ty: own, args }).unwrap_or(box([]))
     let mut tried: Set[u32] = Set::new()
     if !closure:
         _ := tried.insert(row)
-    for h in heads:
+    for h in &*heads:
         let .Fn(_, _, other, _, _, _) = ck.names.pool.get(h.self_ty) else:
             continue
         if !tried.insert(other) || ck.names.pool.has_param(h.self_ty):

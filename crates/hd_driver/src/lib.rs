@@ -1004,7 +1004,6 @@ struct SuppliedFamily {
     index: HashMap<DefId, usize>,
     hash: Hash128,
     inlineable: bool,
-    factories_read_only: bool,
 }
 type SuppliedFamilyCell = Arc<OnceLock<StageResult<Option<Arc<SuppliedFamily>>>>>;
 
@@ -2145,9 +2144,6 @@ struct RunCaches {
     /// it is a local reference or a counted owning reference, and what
     /// references it may hold.
     own_types: Mutex<own::TypeTable>,
-    /// Lazily indexed type edges used to find shared reference fields.
-    own_place_parts: Mutex<HashMap<own::PlacePart, Option<Ty>>>,
-    own_place_substs: Mutex<own::PlaceSubstitutions>,
     /// Whether a value of a type may be copied, per run (`own.rs`,
     /// `OwnCx::copies`).
     copy_types: Mutex<own::CopyFacts>,
@@ -4776,56 +4772,6 @@ fn spans_of(
     rows.iter()
         .filter_map(|(i, m, slot, a)| Some(((*items.defs().get(*i as usize)?, *slot), (*m, *a))))
         .collect()
-}
-
-impl Run<'_> {
-    fn simd_reference_calls(
-        &self,
-        body: &mut Body,
-        hash: Hash128,
-        items: Option<&ProgramItems>,
-    ) -> Hash128 {
-        use hd_intern::PathKind;
-        let names = self.names();
-        if items.is_none_or(|items| items.get(names.known.simd).is_none()) {
-            return hash;
-        }
-        let module = hd_iface::known::SIMD_MODULE;
-        let owner = names.member(
-            DefId::from_raw(names.module(module).raw()),
-            PathKind::Impl,
-            "impl[T < Lane, N < const usize] Simd[T, N]",
-        );
-        let from_fn = names.member(owner, PathKind::Member, "from_fn");
-        let from_list = names.member(owner, PathKind::Member, "from_list");
-        let b = &names.known.boundary;
-        let items = (from_fn, from_list, b.push, b.list_with_capacity);
-        let changed = hd_tir::replay::pass(
-            || Some((&self.pool, &self.paths, &self.syms)),
-            "simd_reference",
-            body,
-            |body, rec| {
-                rec.given("items", items);
-                let (from_fn, from_list, push, with_capacity) = items;
-                hd_opt::simd_reference::fold(
-                    &self.pool,
-                    body,
-                    from_fn,
-                    from_list,
-                    push,
-                    with_capacity,
-                )
-            },
-        );
-        if !changed {
-            return hash;
-        }
-        let mut digest = hd_base::StableHasher::new("simd-from-fn-v1");
-        digest.hash(hash);
-        digest.hash(names.path_hash(from_fn));
-        digest.hash(names.path_hash(from_list));
-        digest.finish()
-    }
 }
 
 impl Run<'_> {
@@ -9891,7 +9837,6 @@ impl Run<'_> {
                 let mut body = hd_tir::wire::read_body(bytes, &self.pool, &self.paths, &self.syms)?;
                 let mut hash = hd_tir::wire::tir_hash(bytes);
                 hash = self.checked_room_calls(&mut body, hash);
-                hash = self.simd_reference_calls(&mut body, hash, items);
                 if self.fetched[usize::from(self.table.modules[*m].package)] {
                     let sites = items.is_some_and(|items| {
                         dbg::foreign_sites(&mut body, |def| {
@@ -12013,7 +11958,7 @@ impl Run<'_> {
                     .and_then(|s| s.bodies.get(&id).map(AsRef::as_ref))
                     .or_else(|| collected(id))
             };
-            let boundary = |id| settled.get().and_then(|s| s.boundaries.get(&id)).cloned();
+            let settling = |id| settled.get().and_then(|s| s.reads.get(&id)).cloned();
             let inits = &c.collected.inits;
             let entry = match &c.roots {
                 #[cfg(feature = "fixtures")]
@@ -12326,7 +12271,7 @@ impl Run<'_> {
                 collected: &c.collected,
                 order: &c.order,
                 body: &body,
-                boundary: &boundary,
+                settling: &settling,
                 float_ops,
                 result: self.known.result,
                 entry,
@@ -12361,7 +12306,6 @@ impl Run<'_> {
                         .collect()
                 };
                 own::test_hooks::observe_prices(env, bodies);
-                own::test_hooks::observe_wire_reasons(env, bodies);
                 own::test_hooks::observe_link_layouts(env, bodies);
             }
             for (id, b) in &settled_now.bodies {

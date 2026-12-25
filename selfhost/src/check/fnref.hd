@@ -25,17 +25,7 @@ use pkg.check.needs.{dyn_method, row_at, unavailable}
 use pkg.check.unknown.{item_as_value, type_as_value}
 use pkg.check.instantiate.candidates
 use pkg.check.goals.{PENDING, choose, judge, lacking, meet_all}
-use pkg.check.report.{
-    Failed,
-    erring,
-    REPORTED,
-    error_value,
-    is_unknown,
-    meet_declared,
-    report,
-    shown,
-    spoiled,
-}
+use pkg.check.report.{Failed, erring, REPORTED, error_value, is_unknown, report, shown, spoiled}
 use pkg.check.results.result_of
 use pkg.resolve.item.{FnSig, is_template}
 use pkg.check.localfn.instance_value
@@ -258,7 +248,9 @@ pub fn member_of_trait(
         return .Err(REPORTED)
     target := template_self(ck, trait_)
     if target.is_none() && trait_ == known.structure:
-        meet_declared(ck)
+        # `annot.structure.named-positions.error`
+        says := "`Structure` may be named only inside a template"
+        report(ck, "structure-outside-template", n, says)
         return .Err(REPORTED)
     sym := ck.sym(name)
     for (at, def) in &data.methods:

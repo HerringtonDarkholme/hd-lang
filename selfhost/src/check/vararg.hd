@@ -7,7 +7,7 @@
 use pkg.check.args.First
 use pkg.check.body.{Ck, Declined, Spot}
 use pkg.check.lends.Lent
-use pkg.check.report.{error_value, report, spoiled}
+use pkg.check.report.{REPORTED, error_value, report, shown, spoiled}
 use pkg.syntax.kind.SPREAD_EXPR
 use pkg.tir.body.{L_ASSIGNED, READ_USE}
 use pkg.tir.tag.NEW_TUPLE
@@ -133,7 +133,11 @@ pub fn rest_tuple(
         return .Err("ruled out: rest of no tuple (checked before)")
     fixed := elems.len()
     if items.len() < fixed || (tail.is_some() && items.len() != fixed):
-        return .Err("ruled out: tuple of another length (checked before)")
+        # `expr.tuple.rest.collect`, for a function's rest parameter too
+        let (of, found) = (shown(ck, t), items.len())
+        some := if fixed == 1: "1 element" else: "$fixed elements"
+        report(ck, "type-mismatch", n, "$of takes $some before its rest, found $found")
+        return .Err(REPORTED)
     last := match tail:
         .Some(v) => v
         .None => list_of(ck, &items.slice(fixed, items.len()), rest, n)?
@@ -184,7 +188,7 @@ tests:
             # fn.vararg.collect.tuple-expr
             ("    label(\"a\", 1, 2) + label(\"b\") + label(\"c\", xs...)\n", "taken"),
             ("    label(1)\n", "type-mismatch"),
-            ("    label()\n", "tuple of another length"),
+            ("    label()\n", "type-mismatch"),
         ]:
             source := "${head}fn f(k: i32, xs: List[i32]) -> i32:\n$body"
             assert_equal(verdict_with_lists(source), says, reason=body)

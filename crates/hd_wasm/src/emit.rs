@@ -3,7 +3,7 @@
 //! of it: which parameters pass by address, a call's argument types, the
 //! keys of a row, the loans a link leaves out, and the vtables' slots.
 
-use hd_base::{DefId, Hash128, HashMap, InstId};
+use hd_base::{DefId, Hash128, InstId};
 use hd_mono::{Sub, Target, TargetKind, subst};
 use hd_tir::ir::{Body, Tag, local_flags};
 use hd_types::{AdtId, Ty, TyData, TyList};
@@ -29,7 +29,7 @@ pub(crate) use excl::collect_loans;
 mod indirect;
 pub(crate) use indirect::Params as IndirectParams;
 mod promote;
-pub use promote::{Settle, Settled, settled};
+pub use promote::{Settled, settled};
 pub(crate) mod susp;
 
 /// Read a fact guaranteed by the named checked/collected producer.
@@ -43,24 +43,6 @@ pub(crate) fn required<T>(value: Option<T>, producer: &str) -> T {
         // or ownership producer before requesting the mandatory fact.
         None => unreachable!("{producer}"),
     }
-}
-
-/// The ownership boundary of body `b` of `item`, which no link pass
-/// settled: a generated body's.
-fn boundary_of(
-    input: &Input<'_>,
-    b: &Body,
-    targets: &HashMap<u32, Target>,
-    item: DefId,
-    cold: bool,
-    lends: u64,
-) -> std::sync::Arc<hd_tir::own::boundary::Boundary> {
-    let inputs = promote::boundary_inputs(input, b, targets, item, cold, lends);
-    let topo = hd_tir::ir::Topology::new(b);
-    let work = &mut crate::work::loan_queries;
-    let mut boundary = hd_tir::own::boundary::plan(b, &topo, input.own_cx, &inputs, work);
-    promote::short_loans(input, b, &topo, &mut boundary);
-    std::sync::Arc::new(boundary)
 }
 
 /// The call body of an adapter that does not forward ([`forwards`]).
@@ -104,19 +86,6 @@ impl CallBody {
             ret,
             cold,
         }
-    }
-
-    /// Its ownership boundary, whose one call reaches `target`.
-    pub(crate) fn boundary(
-        &self,
-        input: &Input<'_>,
-        id: InstId,
-        b: &Body,
-        target: Target,
-    ) -> std::sync::Arc<hd_tir::own::boundary::Boundary> {
-        let calls = HashMap::from_iter([(self.at, target)]);
-        let item = input.collected.table.item[id.idx()];
-        boundary_of(input, b, &calls, item, self.cold.is_some(), 0)
     }
 }
 

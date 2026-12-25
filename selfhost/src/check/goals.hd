@@ -91,7 +91,7 @@ pub fn one_impl(ck: &mut Ck, goal: TraitRef) -> bool:
         return false
     signed := [for t in &literals if ck.class(*t) == SIGNED_INT_LIT => *t]
     let fit: List[(u32, u32)]? = .None
-    for h in &heads:
+    for h in &*heads:
         items := ck.names.pool.list_items(h.args)
         if items.len() != args.len():
             continue
@@ -263,17 +263,18 @@ fn bounds_at(ck: &mut Ck, def: u32, vars: &List[u32]) -> List[TraitRef]:
 
 ## The implementations that may give `goal`: the head of each fits, and none
 ## of its bounds fails (`Ck::candidate_may_apply`). `.None` when some are not
-## known.
+## known. Two stand for any more: no use tells them apart.
 ##
-## Cost: a goal for each bound of each implementation whose head fits.
+## Cost: the implementations of the type, and a goal for each bound of those
+## whose head fits, up to the second.
 pub fn fitting(ck: &mut Ck, goal: TraitRef) -> List[Head]?:
     targs := ck.names.pool.list_items(goal.args)
     let mut found: List[Head] = []
-    for h in ck.m.bounds.heads(goal)?:
+    for h in &*ck.m.bounds.heads(goal)?:
         mark := ck.infer.snapshot()
         owed := ck.owed.len()
         let fits = false
-        match matched(ck, &h, goal.self_ty, &targs):
+        match matched(ck, h, goal.self_ty, &targs):
             .Some(vars) =>
                 fits = true
                 for needs in bounds_at(ck, h.def, &vars):
@@ -286,7 +287,9 @@ pub fn fitting(ck: &mut Ck, goal: TraitRef) -> List[Head]?:
         ck.forgive(owed)
         ck.infer.rollback(mark)
         if fits:
-            found.push(h)
+            found.push(h.clone())
+            if found.len() > 1:
+                break
     .Some(found)
 
 # Whether several implementations may give `goal`, whose types are open: more
@@ -348,9 +351,13 @@ pub fn derived_lacks(ck: &mut Ck, leaf: TraitRef, n: usize) -> void:
     says := "${shown(ck, leaf.self_ty)} does not implement $of, which the derived implementation requires of its type argument"
     report(ck, "missing-derived-bound", n, says)
 
-## Whether `t` is a map whose key type lacks the bound `leaf`: an error where
-## the map is made (`types.map-key.declared-bound`).
+## Whether `t` is a map whose key type lacks the bound `leaf`, one that every
+## map's key has: an error where the map is made
+## (`types.map-key.declared-bound`).
 pub fn keyed(ck: &mut Ck, t: u32, leaf: TraitRef) -> bool:
+    known := &ck.names.known
+    if leaf.trait_ != known.eq && leaf.trait_ != known.hash:
+        return false
     match ck.nominal(t):
         .Some((def, args)) if def == ck.names.known.map =>
             key := ck.names.pool.list_at(args, 0)
@@ -368,7 +375,7 @@ fn taught(ck: &mut Ck, goal: TraitRef) -> void:
         a,
     )]
     asked := TraitRef { ...goal, args: ck.names.pool.list(&args) }
-    heads := ck.m.bounds.heads(asked).unwrap_or([])
+    heads := ck.m.bounds.heads(asked).unwrap_or(box([]))
     if heads.len() != 1:
         return
     _ := matched(ck, &heads[0], goal.self_ty, &ck.names.pool.list_items(goal.args))

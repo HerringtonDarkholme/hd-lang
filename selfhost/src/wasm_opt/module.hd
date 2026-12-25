@@ -37,6 +37,7 @@ use pkg.wasm_opt.parts.{Crew, Edges, Item, Shared}
 use pkg.wasm_opt.rotate
 use pkg.wasm_opt.static_values
 use pkg.wasm_opt.static_values.Values
+use pkg.wasm_opt.stored.{Bodies, no_bodies}
 use pkg.wasm_opt.strides
 use pkg.wasm_opt.tables
 use pkg.wasm_opt.tables.Records
@@ -67,6 +68,9 @@ pub struct Module:
     ## The function of each symbol, `.None` for an import, a helper that the
     ## link has yet to build, and a function that nothing reaches.
     pub funcs: List[Func?] = []
+    ## The code of the functions of `funcs` that hold only what [`fold`] and the
+    ## steps before it read (`Func.thin`). [`passes`] reads the rest.
+    pub bodies: Bodies = no_bodies()
     ## The parameter and result classes of each symbol of no function, where
     ## they are known.
     pub types: List[(List[u8], List[u8])?] = []
@@ -99,7 +103,23 @@ pub struct Module:
 pub fn verify(m: &mut Module, step: &string) -> void:
     if verifies() && m.check.on:
         env := environment(m)
-        m.check.all(step, &m.funcs, &env)
+        check_all(m, step, &env)
+
+# A stored body is checked when it is read.
+fn check_all(m: &mut Module, step: &string, env: &Env) -> void:
+    if !m.check.on:
+        return
+    for k in 0..m.funcs.len():
+        match &m.funcs[k]:
+            .Some(f) if !m.bodies.holds(u32(k)) => m.check.after(step, f, env)
+            _ => pass
+
+impl Module:
+    ## Reads the code of function `id`, when it is stored.
+    pub fn open(&mut self, id: u32) -> void:
+        match &mut self.funcs[id]:
+            .Some(f) => self.bodies.open(id, f)
+            .None => pass
 
 ## Optimizes `m`.
 pub fn optimize(m: Module, settings: &Settings) -> Module:
@@ -121,8 +141,11 @@ pub fn fold(m: &mut Module, settings: &Settings) -> void:
     if !settings.open:
         env := environment(m)
         is_init := inits.init_symbols(&m.names, &m.inits)
+        for id in 0..is_init.len():
+            if is_init[id]:
+                m.open(u32(id))
         init_constants(m, &is_init, settings.skipped != NONE, &env)
-        m.check.all(&"the inits' constants", &m.funcs, &env)
+        check_all(m, &"the inits' constants", &env)
         reach(m, settings)
 
 ## The passes of [`rules`] after [`fold`].
@@ -142,11 +165,29 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
         List::filled(m.names.len(), false)
     else:
         inits.init_symbols(&m.names, &m.inits)
+    for (g, constant) in &m.folded:
+        m.bodies.edits.values[g] = constant
+    funcs := &m.funcs
+    let mut stored = m.bodies.take(fn(id): funcs[id].is_some())
+    let mut whole: List[bool] = List::filled(m.names.len(), true)
+    for unit in &mut stored:
+        for (id, _) in &unit.funcs:
+            whole[id] = false
+            if m.check.on:
+                unit.names.push(m.funcs[id].as_ref().map(fn(f): f.name.clone()).unwrap_or(""))
+    let mut rest: List[Func?] = List::with_capacity(whole.len())
+    for k in 0..whole.len():
+        # A finished body stays.
+        gone := m.funcs[k].as_ref().is_some_and(fn(f): f.raw.is_none())
+        rest.push(if gone: replace(&mut m.funcs[k], .None) else: .None)
+    items := items(m, &mut rest, &whole, &is_init)
     let mut parts = parts.split(
-        items(m, &is_init),
+        rest,
+        items,
+        stored,
+        &m.bodies.edits,
         shared,
         &m.check,
-        m.names.len(),
         m.crew,
         m.workers,
     )
@@ -167,19 +208,30 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
     # A folded vtable word leaves its vtable unnamed.
     reach(m, settings)
 
-# The functions of `m` that have a body, taken out of it.
-fn items(m: &mut Module, is_init: &List[bool]) -> List[Item]:
+# The code of the functions `rest`, by symbol, that `whole` marks, taken out of
+# them.
+fn items(
+    m: &Module,
+    rest: &mut List[Func?],
+    whole: &List[bool],
+    is_init: &List[bool],
+) -> List[Item]:
     let mut items: List[Item] = []
-    for k in 0..m.funcs.len():
-        match &m.funcs[k]:
-            .Some(f) if f.raw.is_none() => pass
-            _ => continue
-        match replace(&mut m.funcs[k], .None):
-            .Some(f) =>
+    for k in 0..rest.len():
+        match &mut rest[k]:
+            .Some(f) if whole[k] =>
+                let mut code = f.give_code()
+                if m.check.on:
+                    code.name = f.name
                 items.push(
-                    Item { at: u32(k), plain: counts.plain(&m.names[k]), init: is_init[k], f },
+                    Item {
+                        at: u32(k),
+                        plain: counts.plain(&m.names[k]),
+                        init: is_init[k],
+                        f: code,
+                    },
                 )
-            .None => pass
+            _ => pass
     items
 
 ## Shares the locals of each function whose emitter has not.
@@ -235,7 +287,7 @@ pub fn jumps(m: &mut Module) -> void:
             .Some(f) if f.raw.is_none() => _ := tail.run(f, u32(k), &results, &env)
             _ => pass
     m.check.jumps = true
-    m.check.all(&"tail calls", &m.funcs, &env)
+    check_all(m, &"tail calls", &env)
 
 # What the passes ask about the symbols, signatures and globals of `m`. It
 # names the globals that a pass reads, so it adds the ones `m` does not have.
@@ -287,6 +339,7 @@ impl Names for List[Func?]:
             return
         for i in &f.body:
             match i:
+                .Op(_) => pass
                 .VTable(at) => to.vtable(at)
                 _ =>
                     match symbol(i):

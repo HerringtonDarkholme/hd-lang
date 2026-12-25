@@ -209,10 +209,16 @@ fn learn(ck: &mut Ck, t: u32) -> void:
                 .Ok(.Proves(p)) => p.learned.clone()
                 .Ok(.Waits(some)) => some
                 _ => []
-            taken := [for x in learned if !held.contains(&x._0) => x]
+            # One that says what is known already teaches nothing.
+            taken := [for x in learned if !held.contains(&x._0) && !says_known(ck, x) => x]
             if !taken.is_empty() && ck.infer.unify_batch(&mut ck.names.pool, &taken).is_none():
                 again = true
         ck.untaught = left
+
+# Whether the variable of `x` stands for its type already.
+fn says_known(ck: &mut Ck, x: (u32, u32)) -> bool:
+    var := ck.names.pool.intern_ty(&.Infer(x._0))
+    ck.infer.resolve(&mut ck.names.pool, var) == ck.infer.resolve(&mut ck.names.pool, x._1)
 
 # The `@literal_default` implementation of `trait_`, asked for the open `t`.
 fn default_impl(ck: &mut Ck, trait_: u32, t: u32) -> u32?:
@@ -224,7 +230,7 @@ fn default_impl(ck: &mut Ck, trait_: u32, t: u32) -> u32?:
     ck.assume()
     goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) }
     let found: u32? = .None
-    for h in ck.m.bounds.heads(goal).unwrap_or([]):
+    for h in &*ck.m.bounds.heads(goal).unwrap_or(box([])):
         for item in ck.m.u.item(h.def):
             match &item.data:
                 .Impl(data) if data.literal_default => found = .Some(h.def)
@@ -310,7 +316,17 @@ pub fn fitting(ck: &mut Ck, trait_: u32, t: u32, args: &List[u32]) -> List[u32]:
     ck.assume()
     goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(args) }
     let mut out: List[u32] = []
-    for h in ck.m.bounds.heads(goal).unwrap_or([]):
+    let mut free: Set[u32] = Set::new()
+    # Whether nothing is known of the arguments, which then fit any.
+    any := args.iter()
+        .all(fn(a):
+            at := ck.shallow(*(*a))
+            ck.is_open(at) && ck.class(at) == GENERAL && free.insert(at)
+        )
+    for h in &*ck.m.bounds.heads(goal).unwrap_or(box([])):
+        if any && h.params == 0 && h.self_ty == t && ck.names.pool.list_len(h.args) == args.len():
+            out.push(h.args)
+            continue
         vars := [for _ in 0..h.params => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
         its := [for a in ck.names.pool.list_items(h.args) => ck.names.pool.subst_owner(
             a,
@@ -514,6 +530,23 @@ fn holder(src: &Src, around: &Map[usize, usize], n: usize, kinds: List[u16]) -> 
     if kinds.contains(&src.kind(p)): .Some(p) else: .None
 
 tests:
+    use pkg.check.alone.verdict_with_fns
+    it("a field of an unknown receiver asks a bound that teaches nothing once"):
+        source := """use std.ops.FnMut
+
+struct Of[T]:
+    x: T
+
+impl[T] Of[T]:
+    fn map[U, F < FnMut(&T) -> U](&self, mut f: F) -> Of[U]: Of { x: f(&self.x) }
+
+fn keep(v: i32) -> i32: v
+
+fn run(a: Of[i64]) -> i32:
+    a.map(keep).x.name
+"""
+        assert_equal(verdict_with_fns(source), "cannot-infer-type, type-mismatch")
+
     use std.testing.assert_equal
     use pkg.check.alone.{linear, told}
     use pkg.check.report.placed_errors

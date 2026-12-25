@@ -1,0 +1,446 @@
+## What an instance's boundary does with counts: which use takes each value's
+## count, which parameters and captures the function only borrows, and what
+## each parameter's entry counts (`docs/compiler/tir-v2.md`, "Conventions").
+##
+## A caller's convention and an instance's own choice meet here, so the
+## decisions wait for the instance, as Swift's `OwnershipModelEliminator`
+## lowers a function's ownership to its final convention. A body's part of
+## them is one [`Census`], shared by its instances; an instance adds its lend
+## mask and whether it suspends.
+##
+## Cost: two passes over the body, then one visit of each read of a parameter
+## and, for a closure, of its own instructions.
+use pkg.emit.emitter.Em
+use pkg.emit.facts.{Facts, GIVES, LEAVES, TAIL}
+use pkg.emit.layout.{COUNTED, Cx, INPUT_OWNED, INPUT_TRANSFER, TRACKED}
+use pkg.emit.own.{AT_ENTRY, PART_LOCAL, input_transfers, stated_reason}
+use pkg.emit.sym.Reason
+use pkg.own.shape.{is_borrow, is_borrowed_coercion, owned_value, owner_takes_tail}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_PARAM,
+    READ_MOVE,
+    REF_PROMOTED,
+    REF_TAKES,
+    S_BORROWED_RESULT,
+    S_ONCE,
+    is_const,
+}
+use pkg.tir.facts.shares
+use pkg.tir.tag
+use pkg.tir.topo.{is_await, view}
+use pkg.types.intern.NONE
+
+## What a parameter's entry does with its count: nothing for one its caller
+## lends, a count taken for one that arrives with none, or the counts a
+## caller keeps of an input it transfers.
+pub enum Entry:
+    Lent
+    Retain(reason: Reason)
+    Transfer(reason: Reason)
+
+# How a body uses one of its parameters or captures.
+struct Used:
+    # Whether a store or a reference changes it, and whether some read takes
+    # a part of it.
+    changed: bool = false
+    parted: bool = false
+    # The reads of it, and of its parts in place.
+    reads: List[u32] = []
+
+## What the boundaries of a body's instances rest on.
+pub struct Census:
+    ## The one use that takes each value's count, a statement of the value's
+    ## block or that block, `NONE` for a value that ends with a `Drop`.
+    pub consumers: List[u32]
+    ## By sub-body, each promoted argument with the type it is read as.
+    pub promoted: List[List[(u32, u32)]]
+    # By sub-body, the values that hold no count of their own.
+    lends: List[List[u32]]
+    # The parameters, those of closures too.
+    params: Map[u32, Used]
+    # The values some part of which a read moves out.
+    moved: Map[u32, bool]
+    # The locals a closure shares through a cell.
+    shared: Map[u32, bool]
+    # Whether some point of the body waits.
+    waits: bool
+
+impl Census:
+    pub fn none() -> Census:
+        Census {
+            consumers: [],
+            promoted: [],
+            lends: [],
+            params: {},
+            moved: {},
+            shared: {},
+            waits: false,
+        }
+
+    # Whether read `i` hands its value's count to no one.
+    fn only_lends(&self, i: u32) -> bool:
+        self.consumers[usize(i)] == NONE && !self.moved.contains_key(&i)
+
+# Whether a value of `tag` can hold a loan and no count: a coercion, a
+# wrapper, a selection, or a scope that a borrow breaks out of.
+fn forwards(t: u8) -> bool:
+    (
+        t == tag.NEW_STRUCT
+        || t == tag.NEW_TUPLE
+        || t == tag.NEW_VARIANT
+        || t == tag.COERCE
+        || t == tag.SCOPE
+        || t == tag.IF
+        || t == tag.MATCH
+        || t == tag.SWITCH_TAG
+        || t == tag.SWITCH_INT
+    )
+
+## The census of `b`, whose facts are `f`.
+pub fn census(cx: &mut Cx, b: &Body, f: &Facts) -> Census:
+    let mut out = Census {
+        ...Census.none(),
+        consumers: consumers(cx, b, f),
+        promoted: [for _ in &b.sub_root => []],
+        lends: [for _ in &b.sub_root => []],
+    }
+    for l in 0..b.local_flags.len():
+        if b.local_flags[l] & L_PARAM != 0:
+            out.params[u32(l)] = Used {}
+    for c in 0..b.cap_local.len():
+        if shares(b.cap_mode.get(c).unwrap_or(0)):
+            out.shared[b.cap_local[c]] = true
+    for i in 0..b.len():
+        t := b.tags[i]
+        x := u32(i)
+        sub := usize(f.sub[i])
+        if is_borrow(b, x) || forwards(t) && is_borrowed_coercion(b, x):
+            out.lends[sub].push(x)
+            if t == tag.SCOPE:
+                out.lends[sub].push(b.a[i])
+        if is_await(t):
+            out.waits = true
+        if t != tag.READ && t != tag.STORE && t != tag.REF:
+            continue
+        if t == tag.REF && b.b[i] & REF_PROMOTED != 0:
+            match cx.reference(b.ty[i]):
+                # A promoted argument is a read of its place, typed as its
+                # thin referent. A counted one lends, unless it takes its
+                # local's count.
+                .Some((target, false)) =>
+                    out.promoted[sub].push((x, target))
+                    if b.b[i] & REF_TAKES == 0 && cx.needs_drop(target):
+                        out.lends[sub].push(x)
+                _ => pass
+        p := view(b, b.a[i])
+        match p.root:
+            .Local(l) =>
+                if p.has_deref(b):
+                    continue
+                let .Some(used) = out.params.get_mut(&l) else:
+                    continue
+                if t != tag.READ:
+                    used.changed = true
+                    continue
+                used.reads.push(x)
+                if b.a[i] & BARE_LOCAL == 0:
+                    used.parted = true
+            .Value(v) =>
+                if t == tag.READ && b.b[i] == READ_MOVE:
+                    out.moved[v] = true
+            _ => pass
+    out
+
+## The one use that takes each value's count, or `NONE`: a value with one use
+## that may take it, as a statement of the value's own block or as that
+## block's tail, which the block's owner takes. The passes gave every other
+## owned value a `Drop` by the same rule. Cost: O(1) for each value.
+fn consumers(cx: &mut Cx, b: &Body, f: &Facts) -> List[u32]:
+    let mut out: List[u32] = List::filled(b.len(), NONE)
+    borrows := b.sub_flags.get(0).unwrap_or(0) & S_BORROWED_RESULT != 0
+    for v in 0..b.len():
+        how := f.last_use[v]
+        if how == LEAVES || f.uses_left[v] != 1 || f.blk[v] == NONE:
+            continue
+        user := f.last_user[v]
+        u := usize(user)
+        if how == TAIL:
+            if user != f.blk[v]:
+                continue
+            root := b.sub_root[usize(f.sub[u])] == user
+            if root && borrows && f.sub[u] == 0:
+                continue
+            if !root && f.owner[u] != NONE && !owner_takes_tail(b, f.owner[u], user):
+                continue
+        else if f.blk[u] != f.blk[v]:
+            continue
+        else if how >= GIVES:
+            key := b.record_at(b.a[u], 2 * usize(how - GIVES))
+            if !cx.is_trait_value(key):
+                continue
+        else if b.tags[u] == tag.COERCE && lends_operand(cx, b, u):
+            continue
+        if cx.needs_drop(b.ty[v]) && owned_value(b, v):
+            out[v] = user
+    out
+
+## Whether coercion `i` lends a counted reference as a local one, or a
+## closure's value as an object made in the frame.
+pub fn lends_operand(cx: &mut Cx, b: &Body, i: usize) -> bool:
+    if is_const(b.a[i]):
+        return false
+    if b.same_value_coercion(i):
+        match cx.counted_ref(b.ty[usize(b.a[i])]):
+            .Some((_, fat)) if cx.local_ref(b.ty[i], fat) => return true
+            _ => pass
+    b.closure_in_frame(i) || views(cx, b, i)
+
+# Whether coercion `i` makes the trait value of a `&dyn`, which counts
+# nothing: it is the tail of the block of a `RefDyn` right after it, with a
+# few statements at most between.
+fn views(cx: &mut Cx, b: &Body, i: usize) -> bool:
+    k := b.coercion(i)
+    if k != tag.C_SUPERTRAIT && k != tag.C_REF_TO_TRAIT_VALUE:
+        return false
+    for x in i + 1..i + 6:
+        if b.tags.get(x) != .Some(tag.BLOCK) || b.b[x] != u32(i):
+            continue
+        by := x + 1
+        if b.tags.get(by) != .Some(tag.REF_DYN) || b.a[by] != u32(x):
+            return false
+        t := b.ty[by]
+        return !cx.holds_drop(t) && cx.holds(t, TRACKED) && !cx.holds(t, COUNTED)
+    false
+
+# How a parameter arrives: with its count, lent, or as a value that counts
+# nothing.
+@derive(Eq)
+enum Mode:
+    Owned
+    Lent
+    Plain
+
+# The mode of a parameter of type `t` in the sub-body being emitted, before
+# its callers' choice to lend it.
+fn mode(em: &mut Em, t: u32) -> Mode:
+    counted := em.needs_drop(t)
+    cx := &em.link.cx
+    if em.sub != 0:
+        if cx.flag(t, INPUT_OWNED):
+            return .Owned
+        return if counted || !cx.is_value(t): .Lent else: .Plain
+    if cx.reference(t).is_some() && cx.counted_ref(t).is_none():
+        return .Lent
+    if counted: .Owned else: .Plain
+
+fn arrives_lent(em: &mut Em, t: u32, lends: u64, k: usize) -> bool:
+    match mode(em, t):
+        .Owned => k < 64 && lends >> u64(k) & 1 != 0
+        .Lent => true
+        .Plain => false
+
+# Whether a parameter of type `t` arrives at a frame with its count.
+fn frame_takes(em: &mut Em, t: u32) -> bool:
+    if em.sub != 0:
+        return input_transfers(em, t)
+    mode(em, t) == .Owned && !em.link.cx.holds_drop(t)
+
+## An instance's boundary.
+pub struct Boundary:
+    ## The parameters and captures it borrows though its body owns them.
+    pub borrowed: List[u32]
+    ## What each parameter's entry does, for those where it does something.
+    pub entry: List[(u32, Entry)]
+
+## The boundary of the function being emitted, whose parameters are `params`:
+## `lends` are those its callers lend, by bit; `suspending` says that it
+## takes a frame, and `cold` that its one call is a cold one. Its loans go to
+## `em.loans`.
+pub fn plan(
+    em: &mut Em,
+    params: &List[u32],
+    lends: u64,
+    suspends: bool,
+    suspending: bool,
+    cold: bool,
+) -> Result[Boundary, string]:
+    b := em.b
+    census := em.census
+    sub := em.sub
+    for x in &census.lends[usize(sub)]:
+        em.loans[*x] = true
+    let mut cells: Map[u32, bool] = {}
+    for (l, _) in &em.facts.storage[usize(sub)]:
+        cells[l] = true
+    let mut owned: Map[u32, bool] = {}
+    for l in &em.facts.exits[usize(sub)]:
+        owned[*l] = true
+    let mut out = Boundary { borrowed: [], entry: [] }
+    let mut held: Map[u32, bool] = {}
+    by_type := cold || !suspending && (sub != 0 || !suspends)
+    # A frame no point waits in ends with its first poll.
+    framed := suspending && sub == 0 && !census.waits
+    for k in 0..params.len():
+        l := params[k]
+        if !by_type && !framed || cells.contains_key(&l) || census.shared.contains_key(&l):
+            continue
+        t := b.local_ty[usize(l)]
+        # A framed body's lent parameter ends with its frame, whose glue only
+        # releases counts, so the body owns one that ends with more work.
+        passes := if framed:
+            !em.link.cx.holds_drop(t) && !frame_takes(em, t)
+        else:
+            arrives_lent(em, t, lends, k)
+        if !passes:
+            continue
+        used := &census.params[&l]
+        let fits = !used.changed && !(framed && used.parted)
+        for i in &used.reads:
+            fits = fits && census.only_lends(*i)
+        if owned.contains_key(&l):
+            if !fits:
+                continue
+            out.borrowed.push(l)
+            held[l] = true
+        for i in &used.reads:
+            if census.only_lends(*i):
+                em.loans[*i] = true
+    if sub != 0 && !suspending && b.sub_flags[usize(sub)] & S_ONCE == 0:
+        captures(em, &cells, &mut out.borrowed)
+        for l in &out.borrowed:
+            held[*l] = true
+    for k in 0..params.len():
+        l := params[k]
+        t := b.local_ty[usize(l)]
+        borrowed := held.contains_key(&l)
+        if by_type:
+            if sub != 0 && input_transfers(em, t):
+                match stated_reason(em, tag.RETAIN, AT_ENTRY, PART_LOCAL, l):
+                    .Some(why) if !suspending => out.entry.push((l, .Transfer(why)))
+                    _ => pass
+                continue
+            if !arrives_lent(em, t, lends, k):
+                # Its count, if it has one, arrives with it.
+                continue
+            if borrowed || !owned.contains_key(&l):
+                out.entry.push((l, .Lent))
+                continue
+        transferred := suspending && frame_takes(em, t)
+        if framed && borrowed && !transferred:
+            out.entry.push((l, .Lent))
+        else if !transferred && !em.link.cx.holds_drop(t):
+            match stated_reason(em, tag.RETAIN, AT_ENTRY, PART_LOCAL, l):
+                .Some(why) => out.entry.push((l, .Retain(why)))
+                .None =>
+                    # ruled out: `pkg.own.counts` states the count of each
+                    # tracked parameter that the exit of its body owns.
+                    if em.tracked(t):
+                        return .Err("a parameter that arrives with no count and takes none")
+    .Ok(out)
+
+# Adds the captures that the closure being emitted, which may run again, only
+# reads to `borrowed`, and their reads to the loans: the closure's value
+# keeps their counts. Cost: the closure's own instructions.
+fn captures(em: &mut Em, cells: &Map[u32, bool], borrowed: &mut List[u32]) -> void:
+    b := em.b
+    census := em.census
+    facts := em.facts
+    made_by := facts.made_by[usize(em.sub)]
+    if made_by == NONE:
+        return
+    itself := facts.self_local.get(&made_by).copied()
+    let mut reads: Map[u32, List[u32]] = {}
+    let mut names: List[u32] = []
+    row := b.record(b.b[usize(made_by)])
+    for c in row[0]..row[0] + row[1]:
+        l := b.cap_local[usize(c)]
+        shared := shares(b.cap_mode.get(usize(c)).unwrap_or(0)) && !facts.recursive.contains_key(&l)
+        if itself == .Some(l) || shared || cells.contains_key(&l):
+            continue
+        reads[l] = []
+        names.push(l)
+    if names.is_empty():
+        return
+    for x in &facts.rows[usize(em.sub)]:
+        i := usize(*x)
+        t := b.tags[i]
+        if t == tag.CLOSURE:
+            row := b.record(b.b[i])
+            for c in row[0]..row[0] + row[1]:
+                _ := reads.remove(&b.cap_local[usize(c)])
+            continue
+        if t != tag.READ && t != tag.STORE && t != tag.REF:
+            continue
+        p := view(&*b, b.a[i])
+        let .Some(l) = p.local() else:
+            continue
+        if p.has_deref(&*b):
+            continue
+        if t == tag.READ && b.a[i] & BARE_LOCAL != 0 && census.only_lends(*x):
+            match reads.get_mut(&l):
+                .Some(found) => found.push(*x)
+                .None => pass
+        else:
+            _ := reads.remove(&l)
+    for l in &names:
+        let .Some(found) = reads.get(l) else:
+            continue
+        borrowed.push(*l)
+        for x in found:
+            em.loans[*x] = true
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.facts.facts
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.own.draft.{Draft, draft}
+    use pkg.tir.body.READ_COPY
+    use pkg.types.pool.{I32, STRING, new_pool}
+
+    fn census_of(d: Draft) -> Census:
+        b := d.body()
+        census(&mut new_cx(new_pool(), new_env(), false), &b, &facts(&b, &[]))
+
+    it("a parameter is changed by a store or a reference, and not through its target"):
+        s := u32(STRING)
+        n := u32(I32)
+        let mut d = draft()
+        ps := [for _ in 0..6 => d.param(s)]
+        v := d.make(s)
+        whole := d.copy(ps[0], s)
+        d.put(ps[1], [], v)
+        _ := d.reference(ps[2], 0)
+        d.put(ps[3], [.Field(0)], v)
+        part := d.part(ps[4], [.Field(0)], READ_COPY, n)
+        d.put(ps[5], [.Deref], v)
+        _ := d.part(ps[5], [.Deref], READ_COPY, n)
+        # A part moved out of the first read is one its value cannot lend.
+        _ := d.of(whole, [.Field(0)], READ_MOVE, n)
+        found := census_of(d)
+        assert_equal(
+            [for p in &ps => found.params.get_ref(p).unwrap().changed],
+            [false, true, true, true, false, false],
+        )
+        assert_equal(
+            [for p in &ps => found.params.get_ref(p).unwrap().parted],
+            [false, false, false, false, true, false],
+        )
+        let none: List[u32] = []
+        for (p, reads) in [(ps[0], [whole]), (ps[4], [part]), (ps[5], none)]:
+            assert_equal(&found.params.get_ref(&p).unwrap().reads, &reads)
+        assert(!found.only_lends(whole))
+
+    it("lists each read of many parameters once"):
+        for (width, depth) in [(100, 20), (1000, 20), (20, 1000)]:
+            let mut d = draft()
+            ps := [for _ in 0..width => d.param(u32(I32))]
+            for p in &ps:
+                _ := d.copy(*p, u32(I32))
+                for _ in 0..3:
+                    _ := d.part(*p, [for _ in 0..depth => .Field(0)], READ_COPY, u32(I32))
+            found := census_of(d)
+            for p in &ps:
+                used := found.params.get_ref(p).unwrap()
+                assert_equal((used.reads.len(), used.parted, used.changed), (4, true, false))

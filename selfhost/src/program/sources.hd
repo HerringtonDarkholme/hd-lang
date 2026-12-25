@@ -1,0 +1,248 @@
+## Where the storage and the references of a body's values are: the body's
+## own, a parameter's referent, or anywhere. This is what a write through one
+## of them reaches, and what a call given one may write.
+##
+## The analysis is flow-insensitive about a local: only one whose one store
+## gives all of it, and whose address no `&mut` takes, stands for the value it
+## holds. It classifies effects and removes no address, loan or check.
+##
+## Cost: one pass over the stores and one over the values, each a step per row
+## and per projection word. Alias depth adds rows, never recursion.
+use std.testing.{assert, assert_equal}
+
+use pkg.own.memory_effects.Origin
+use pkg.own.writes.value_read
+use pkg.tir.body.{
+    Body,
+    ELABORATED,
+    KIND_FN,
+    L_CAPTURED_ASSIGNED,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_KIND,
+    Place,
+    READ_BORROW,
+    READ_COPY,
+    REF_LOCAL,
+    REF_MUT,
+    is_const,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.facts.{local_in_place, local_read, params, stored_local}
+use pkg.tir.tag.{COERCE, READ, REF}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{I32, VOID}
+
+## What a value is the same as: a parameter of the body, an earlier word of
+## it, or nothing but itself.
+pub enum Same:
+    Parameter(index: u32)
+    Value(word: u32)
+    Itself
+
+pub struct Sources:
+    # Per value, where its first dereference lands, and where its own
+    # storage is.
+    references: List[Origin] = []
+    storage: List[Origin] = []
+    # Per local, the parameter that it names throughout, or `NONE`.
+    parameters: List[u32] = []
+    # Per local, its stores, and the row of the last, `NONE` for a part's.
+    stores: List[(u32, u32)] = []
+    ## Per local, whether something besides its stores may change it.
+    pub changes: List[bool] = []
+
+pub fn sources_of(b: &Body) -> Sources:
+    n := b.len()
+    locals := b.local_ty.len()
+    let mut out = Sources {
+        references: List::filled(n, Origin.External),
+        storage: List::filled(n, Origin.Private),
+        parameters: List::filled(locals, NONE),
+        stores: List::filled(locals, (0, NONE)),
+        changes: [for f in &b.local_flags => *f & L_CAPTURED_ASSIGNED != 0],
+    }
+    for i in 0..n:
+        match stored_local(b, i):
+            .Some((l, whole)) =>
+                let (count, _) = out.stores[usize(l)]
+                out.stores[usize(l)] = (count + 1, if whole: word(i) else: NONE)
+            .None => pass
+        if b.tags[i] == REF && b.b[i] & REF_MUT != 0:
+            match local_in_place(b, b.a[i]):
+                .Some(l) => out.changes[usize(l)] = true
+                .None => pass
+    let index: u32 = 0
+    for l in params(b):
+        let (count, _) = out.stores[usize(l)]
+        if count == 0 && !out.changes[usize(l)]:
+            out.parameters[usize(l)] = index
+        index += 1
+    for i in 0..n:
+        out.follow(b, i)
+    out
+
+impl Sources:
+    # Row `i`'s two answers, from those of the rows before it.
+    fn follow(&mut self, b: &Body, i: usize) -> void:
+        tag := b.tags[i]
+        a := b.a[i]
+        w := b.b[i]
+        if tag == READ:
+            # A read whose value may stay in its place: a `borrow`, and until
+            # the passes have run a `copy`, which they may still lend.
+            if w == READ_BORROW || w == READ_COPY && b.phase != ELABORATED:
+                self.storage[i] = self.at(b, a, i)
+            self.references[i] = match self.same(b, i):
+                .Parameter(k) => .Parameter(k)
+                .Value(v) => self.reference(v)
+                .Itself => .External
+        else if tag == REF:
+            if w & REF_LOCAL != 0:
+                self.references[i] = self.at(b, a, i)
+        else if tag == COERCE && b.same_value_coercion(i):
+            if !is_const(a):
+                self.storage[i] = self.storage[usize(a)]
+            self.references[i] = self.reference(a)
+
+    ## What value `i` is the same as.
+    pub fn same(&self, b: &Body, i: usize) -> Same:
+        if b.same_value_coercion(i):
+            return .Value(b.a[i])
+        if b.tags[i] != READ:
+            return .Itself
+        match local_read(b, i):
+            .Some(l) =>
+                if self.parameters[usize(l)] != NONE:
+                    return .Parameter(self.parameters[usize(l)])
+                return match self.held(b, l, i):
+                    .Some(v) => .Value(v)
+                    .None => .Itself
+            .None => pass
+        match value_read(b, i):
+            .Some(v) => .Value(v)
+            .None => .Itself
+
+    ## The value of local `l`'s one whole store, made before row `before`,
+    ## when nothing else changes it.
+    pub fn held(&self, b: &Body, l: u32, before: usize) -> u32?:
+        at := usize(l)
+        let (count, store) = self.stores[at]
+        if count != 1 || store == NONE || usize(store) >= before:
+            return .None
+        if self.changes[at] || b.local_flags[at] & L_PARAM != 0:
+            return .None
+        .Some(b.b[usize(store)])
+
+    ## The object that reference `v` points into. An unknown producer, a local
+    ## assigned again and a reference read from a field all give `.External`.
+    pub fn reference(&self, v: u32) -> Origin:
+        if is_const(v): .External else: self.references.get(usize(v)).unwrap_or(.External)
+
+    ## Where place word `w`, used by row `before`, is. An exact first
+    ## dereference can name a parameter's referent; a later one follows a
+    ## reference stored in it.
+    pub fn at(&self, b: &Body, w: u32, before: usize) -> Origin:
+        p := view(b, w)
+        let origin: Origin = .External
+        let behind: Origin = .External
+        match p.root:
+            .Local(l) =>
+                origin = .Private
+                if self.parameters[usize(l)] != NONE:
+                    behind = .Parameter(self.parameters[usize(l)])
+                else:
+                    match self.held(b, l, before):
+                        .Some(v) => behind = self.reference(v)
+                        .None => pass
+            .Value(v) =>
+                origin = self.storage[usize(v)]
+                behind = self.reference(v)
+            _ => return .External
+        for k in p.from..p.to:
+            if b.extra[k] & PROJ_KIND == PROJ_DEREF:
+                origin = if k == p.from: behind else: .External
+        origin
+
+let INT: u32 = u32(I32)
+
+fn finished(mut t: TirBuilder, block: usize) -> Body:
+    root := t.close_block(block, NONE, u32(VOID), NONE)
+    match t.finish(root, &[], &[]):
+        .Ok(b) => b
+        .Err(_) => panic("a malformed body")
+
+# A place's origin as the tests compare it: -2 private, -1 external, else the
+# parameter.
+fn shown(o: Origin) -> i32:
+    match o:
+        .Private => -2
+        .Parameter(k) => i32(k)
+        .External => -1
+
+tests:
+    it("names a parameter only while its binding cannot change"):
+        # Unchanged; assigned; its address taken by a `&mut`.
+        for how in 0..3:
+            let mut t = builder(4, KIND_FN)
+            block := t.open_block()
+            p := t.local(INT, NONE, L_PARAM, NONE)
+            q := t.local(INT, NONE, L_PARAM, NONE)
+            direct := t.place(&Place { root: .Local(p), proj: [.Deref, .Field(0)] })
+            nested := t.place(&Place { root: .Local(p), proj: [.Deref, .Field(0), .Deref] })
+            if how == 1:
+                other := t.get(q, READ_COPY, INT, NONE)
+                t.set(p, other, NONE)
+            else if how == 2:
+                whole := t.place(&Place { root: .Local(p), proj: [] })
+                _ := t.emit(REF, whole, REF_LOCAL | REF_MUT, INT, NONE)
+            v := t.get(p, READ_COPY, INT, NONE)
+            alias := t.local(INT, NONE, 0, NONE)
+            t.set(alias, v, NONE)
+            again := t.get(alias, READ_COPY, INT, NONE)
+            indirect := t.place(&Place { root: .Value(again), proj: [.Deref] })
+            b := finished(t, block)
+            s := sources_of(&b)
+            expected := if how == 0: 0i32 else: -1
+            assert_equal(shown(s.at(&b, direct, b.len())), expected)
+            assert_equal(shown(s.at(&b, indirect, b.len())), expected)
+            assert_equal(shown(s.at(&b, nested, b.len())), -1)
+
+    it("follows a local's address through any depth of aliases"):
+        for depth in [0usize, 1, 20, 10_000]:
+            let mut t = builder(4, KIND_FN)
+            block := t.open_block()
+            l := t.local(INT, NONE, 0, NONE)
+            from := t.place(&Place { root: .Local(l), proj: [] })
+            let v = t.emit(REF, from, REF_LOCAL, INT, NONE)
+            for _ in 0..depth:
+                alias := t.local(INT, NONE, 0, NONE)
+                t.set(alias, v, NONE)
+                v = t.get(alias, READ_COPY, INT, NONE)
+            once := t.place(&Place { root: .Value(v), proj: [.Deref] })
+            twice := t.place(&Place { root: .Value(v), proj: [.Deref, .Deref] })
+            raw := t.place(&Place { root: .Ptr(v), proj: [] })
+            b := finished(t, block)
+            s := sources_of(&b)
+            assert_equal(shown(s.at(&b, once, b.len())), -2)
+            assert_equal(shown(s.at(&b, twice, b.len())), -1)
+            assert_equal(shown(s.at(&b, raw, b.len())), -1)
+
+    it("proves nothing of a reference whose local a caller may assign"):
+        let mut t = builder(4, KIND_FN)
+        block := t.open_block()
+        l := t.local(INT, NONE, 0, NONE)
+        from := t.place(&Place { root: .Local(l), proj: [] })
+        r := t.emit(REF, from, REF_LOCAL, INT, NONE)
+        alias := t.local(INT, NONE, 0, NONE)
+        t.set(alias, r, NONE)
+        whole := t.place(&Place { root: .Local(alias), proj: [] })
+        _ := t.emit(REF, whole, REF_LOCAL | REF_MUT, INT, NONE)
+        read := t.get(alias, READ_COPY, INT, NONE)
+        seen := t.place(&Place { root: .Value(read), proj: [.Deref] })
+        b := finished(t, block)
+        s := sources_of(&b)
+        assert(s.held(&b, alias, b.len()).is_none())
+        assert_equal(shown(s.at(&b, seen, b.len())), -1)

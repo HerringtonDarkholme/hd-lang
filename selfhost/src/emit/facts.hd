@@ -7,6 +7,7 @@
 ## its sub-body and loop from its parent, which an explicit stack resolves
 ## first, so the nesting of the source takes no native depth.
 use pkg.own.call_row.transfers
+use pkg.own.shape.lends_arg
 use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, L_PARAM, L_SHORT, Proj, READ_MOVE, is_const}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag
@@ -18,6 +19,8 @@ pub struct Facts:
     ## there.
     pub blk: List[u32]
     pub pos: List[u32]
+    ## The instruction that runs each block, `NONE` for a sub-body's root.
+    pub owner: List[u32]
     ## Each instruction's sub-body, and the innermost loop that runs it,
     ## `NONE` for none.
     pub sub: List[u32]
@@ -37,6 +40,11 @@ pub struct Facts:
     ## How often each value is an operand, its `Drop`s among them: the
     ## instructions first, then the constants ([`Facts.uses`]).
     operands: List[u32]
+    ## How many uses each value has that may take its count, and the last
+    ## one: its instruction, and how it uses the value ([`TAKES`]).
+    pub uses_left: List[u32]
+    pub last_user: List[u32]
+    pub last_use: List[u32]
     ## Whether every use of a value decides on its tag, reaches a part of a
     ## variant, or ends it.
     pub part_only: List[bool]
@@ -69,13 +77,24 @@ impl Facts:
     pub fn uses(&self, b: &Body, v: u32) -> u32:
         self.operands[operand_at(b, v)]
 
+## How a use treats its value's count: it leaves it, or takes it; or, for a
+## block's tail, the block's owner may; or a context takes provider
+## `k` of a key's trait, by [`GIVES`]` + k`.
+pub let LEAVES: u32 = 0
+pub let TAKES: u32 = 1
+pub let TAIL: u32 = 2
+pub let GIVES: u32 = 3
+
 fn operand_at(b: &Body, v: u32) -> usize:
     if is_const(v): b.len() + usize(v & ~CONST_BIT) else: usize(v)
 
-pub fn facts(b: &Body) -> Facts:
+## The facts of `b`, whose calls take the arguments of `owned` with their
+## counts, each by the call and its position, in order.
+pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
     let mut f = Facts {
         blk: List::filled(b.len(), NONE),
         pos: List::filled(b.len(), 0),
+        owner: [],
         sub: List::filled(b.len(), NONE),
         loop_of: List::filled(b.len(), NONE),
         stored: List::filled(b.local_ty.len(), false),
@@ -84,6 +103,9 @@ pub fn facts(b: &Body) -> Facts:
         parted: {},
         whole: List::filled(b.len(), false),
         operands: List::filled(b.len() + b.consts.len(), 0),
+        uses_left: List::filled(b.len(), 0),
+        last_user: List::filled(b.len(), NONE),
+        last_use: List::filled(b.len(), LEAVES),
         part_only: List::filled(b.len(), true),
         rows: [for s in &b.sub_root => []],
         made_by: List::filled(b.sub_root.len(), NONE),
@@ -120,6 +142,7 @@ pub fn facts(b: &Body) -> Facts:
     let mut words: List[Operand] = []
     # The locals each closure's sub-body captures.
     let mut captured: Map[(u32, u32), bool] = {}
+    let next_owned: usize = 0
     for i in 0..b.len():
         t := b.tags[i]
         if t == tag.BLOCK:
@@ -154,7 +177,10 @@ pub fn facts(b: &Body) -> Facts:
         slots(b, i, &mut words)
         # A value's end is a use here.
         used := part_use(b, i)
+        # A context's operands are its providers, in order.
+        let given: u32 = 0
         for w in &words:
+            given += 1
             if w.slot.is_block():
                 if b.tags.get(usize(w.value)) != .Some(tag.BLOCK):
                     continue
@@ -169,6 +195,26 @@ pub fn facts(b: &Body) -> Facts:
                 f.whole[usize(w.value)] = true
             if w.value != used:
                 f.part_only[usize(w.value)] = false
+            # A default argument's call borrows the earlier arguments, which
+            # their own call takes after it.
+            if t == tag.DEFAULT_CALL:
+                continue
+            how := match w.slot:
+                .Consume => TAKES
+                .Tail => TAIL
+                .Dropped => continue
+                .Arg(k) =>
+                    while next_owned < owned.len() && owned[next_owned] < (u32(i), k):
+                        next_owned += 1
+                    if lends_arg(b, i, k):
+                        continue
+                    if owned.get(next_owned) == .Some((u32(i), k)): TAKES else: LEAVES
+                .Provider =>
+                    if t == tag.CONTEXT_NEW: GIVES + given - 1 else: LEAVES
+                _ => LEAVES
+            f.uses_left[usize(w.value)] += 1
+            f.last_user[usize(w.value)] = u32(i)
+            f.last_use[usize(w.value)] = how
     place(b, &mut f, owner)
     names(b, &mut f)
     for i in 0..b.len():
@@ -262,6 +308,7 @@ fn place(b: &Body, f: &mut Facts, owner: List[u32]) -> void:
             f.sub[k] = f.sub[p]
             body := b.tags[k] == tag.BLOCK && b.tags[p] == tag.LOOP && usize(b.a[p]) == k
             f.loop_of[k] = if body: u32(p) else: f.loop_of[p]
+    f.owner = owner
 
 ## The whole local that `Read` or `Store` `i` names, `NONE` for another
 ## place.
@@ -339,7 +386,7 @@ tests:
 
     it("gives each closure its own instructions, each once"):
         for n in [100u32, 100000]:
-            f := facts(&closures(n))
+            f := facts(&closures(n), &[])
             let listed: usize = 0
             for k in 1..f.rows.len():
                 assert_equal(&f.rows[k], &[2 * u32(k) - 2])

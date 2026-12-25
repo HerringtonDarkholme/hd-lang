@@ -73,7 +73,8 @@ pub fn register(ck: &mut Ck, v: u32, t0: u32, at: usize) -> Result[void, Decline
         .Fails(_, _) if unmet(ck, ck.names.item("std.ops", "AsyncDisposable"), t, []) =>
             return .Ok(())
         .Fails(_, _) => true
-        _ => return .Err(not_known(ck, t, "auto-closing value", at))
+        # An error in its arguments may be why it is open.
+        _ => return .Err(UNPROVED)
     dispose_suite(ck, l, t, awaits, at)?
     last := ck.cleanups.len() - 1
     ck.cleanups[last] = true
