@@ -138,6 +138,11 @@ tests:
             assert_equal(at(&mut cx, 4).size, 4)
             assert_equal(at(&mut cx, 5).size, 2)
 
+    it("a type that nothing answered for has no layout, and is not empty"):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        t := cx.pool.intern_ty(&.Adt(.Declared(1), EMPTY_LIST))
+        assert(cx.layout(t).is_none(), "a layout from no answer")
+
     it("each type of a chain is asked once"):
         let mut cx = new_cx(new_pool(), new_env(), false)
         let mut tables = Tables {}

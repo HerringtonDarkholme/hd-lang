@@ -19,7 +19,7 @@ use pkg.emit.request.{THREADS, WIDE_ARITHMETIC}
 use pkg.emit.closure.GLUE
 use pkg.emit.sym.{Global, Helper, Import, Sym}
 use pkg.emit.text
-use pkg.emit.value.{From, push_value}
+use pkg.emit.value.{From, held_in, push_value}
 use pkg.tir.body.is_const
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -540,11 +540,11 @@ pub fn builtin(
         m := place.memory(em, target)?
         held := em.code.load_locals(at, &m.leaves)
         saved.push((r, em.computed(r), t))
-        em.vals[r] = box(held)
+        em.vals[r] = held_in(box(held))
         em.retyped[r] = target
     operator(em, i, self_ty, b, args)?
     for (r, ls, t) in saved:
-        em.vals[r] = ls
+        em.vals[r] = held_in(ls)
         em.retyped[r] = t
     .Ok(())
 

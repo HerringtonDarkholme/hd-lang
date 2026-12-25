@@ -557,6 +557,13 @@ impl Cx:
                 self.std_kind_other(t) && !self.is_vector(t) && self.is_value(t)
             _ => false
 
+    ## Whether the program answered what `t` holds, or no answer is needed.
+    fn answered(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .Adt(.Product(_), _) => true
+            .Adt(_, _) => self.env.flags.contains_key(&t) && !self.flag(t, SHALLOW)
+            _ => true
+
     ## The types `t`'s layout is made of, held by value
     ## (`hd_layout::value_parts`).
     fn value_parts(&self, t: u32) -> List[u32]:
@@ -942,6 +949,9 @@ impl Cx:
         .Some(any)
 
     fn build_layout(&mut self, t: u32) -> Layout?:
+        # Without its answers a type would look empty, and wrong code follow.
+        if !self.answered(t):
+            return .None
         match self.vector_shape(t):
             .Some(shape) =>
                 let .Ok(s) = shape else:

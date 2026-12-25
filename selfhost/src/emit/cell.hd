@@ -285,7 +285,7 @@ pub fn new_object(em: &mut Em, size: u32, glue: Sym?, cyclic: bool, recursive: b
 ## The parts of a payload that is one `t` value: the value whole, when it
 ## counts anything.
 pub fn typed_parts(em: &mut Em, t: u32) -> Result[List[(u32, Counted)], string]:
-    way := em.counts.way(&mut em.link.cx, &mut em.code, t, ALL)?
+    way := em.counts.glue(&mut em.link.cx, &mut em.code, t)?
     match &way:
         .None => .Ok([])
         _ => .Ok([(0, way.clone())])

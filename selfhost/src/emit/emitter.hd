@@ -210,7 +210,7 @@ pub struct Em:
     ## (`own::boundary`), and a builtin's operands while it runs.
     pub retyped: Map[u32, u32]
     ## Each value's Wasm locals, and each TIR local's, once made.
-    pub vals: Map[u32, *List[u32]]
+    pub vals: Map[u32, value.Held]
     pub locals: Map[u32, *List[u32]]
     ## What the body says of itself, by its place in the request.
     facts_of: Map[u32, *Facts]
@@ -972,7 +972,9 @@ impl Em:
             return self.konst_part(r, k)
         if self.constant(r) || self.b.cell_flag_place(usize(r)).is_some():
             return self.push(r)
-        self.code.get(self.computed(r)[k])
+        match self.vals.get(&r):
+            .Some(h) => self.code.get(h.at(k))
+            .None => return .Err("a value of no locals")
         .Ok(())
 
     ## The value of `r` when the build fixes it in a program without threads:
@@ -1080,9 +1082,11 @@ impl Em:
     ## The locals of instruction `r`'s values: none for a `void` one that
     ## only acts.
     pub fn computed(&self, r: u32) -> *List[u32]:
-        match self.vals.get(&r):
-            .Some(ls) => *ls
-            .None => box([])
+        self.held(r).unwrap_or(box([]))
+
+    ## The locals of instruction `r`'s values, `.None` when it has none yet.
+    pub fn held(&self, r: u32) -> *List[u32]?:
+        self.vals.get(&r).map(fn(h): h.all())
 
     fn konst(&mut self, r: u32) -> Result[void, string]:
         let .Some((t, bits)) = self.b.const_of(r) else:
@@ -1115,12 +1119,12 @@ impl Em:
 
     ## Instruction `i`'s locals, made on first use.
     pub fn slot(&mut self, i: u32) -> Result[*List[u32], string]:
-        match self.vals.get(&i):
-            .Some(ls) => return .Ok(*ls)
+        match self.held(i):
+            .Some(ls) => return .Ok(ls)
             .None => pass
         vs := self.classes_of(self.ty_of(i))?
         let ls: *List[u32] = box([for v in &*vs => self.code.local(*v)])
-        self.vals[i] = ls
+        self.vals[i] = value.held_in(ls)
         .Ok(ls)
 
     ## TIR local `l`'s locals, made on first use: a cell's address, or the
@@ -1724,7 +1728,7 @@ impl Em:
             && !self.vals.contains_key(&i)
             && !self.ended.contains_key(&i)
         ):
-            self.vals[i] = ls
+            self.vals[i] = value.held_in(ls)
             return .Ok(())
         for x in &*ls:
             self.code.get(*x)

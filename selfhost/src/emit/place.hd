@@ -19,6 +19,7 @@ use pkg.emit.own.{
     because,
     consume,
     count_locals,
+    count_portion,
     count_value,
     release_local,
     release_old,
@@ -449,7 +450,6 @@ pub fn store(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, string]:
         return .Err("a store to a payload")
     let (t, part) = fold(em, target, &path)?
     m := memory(em, t)?
-    way := em.counts.way(&mut em.link.cx, &mut em.code, t, ALL)?
     ls := [for l in &m.leaves => em.code.local(l.val)]
     moved := take(em, v, i)
     em.push(v)?
@@ -457,7 +457,7 @@ pub fn store(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, string]:
     if ls.is_empty():
         return .Ok(())
     if !moved:
-        count.emit(&mut em.code, em.link.retain, &way, &ls, true)
+        count_portion(em, &Lies.Locals(ls.clone()), t, ALL, true)?
     # The field lies within its object, so its offset cannot wrap: the accesses
     # take it, and no address of the field is made.
     leaves := [for l in &m.leaves => Leaf { ...*l, offset: l.offset + part.offset }]
@@ -465,7 +465,7 @@ pub fn store(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, string]:
     em.code.store_locals(r, &leaves, &ls)
     if store_releases(em, i):
         was := because(em, .Overwritten)
-        count.emit(&mut em.code, em.link.retain, &way, &old, false)
+        count_portion(em, &Lies.Locals(old), t, ALL, false)?
         again(em, was)
     .Ok(())
 
@@ -566,7 +566,7 @@ pub fn replace_late(
 pub fn note_stored(em: &mut Em, h: Hash128, t: u32, slot: &(Address?)) -> Result[void, string]:
     if !em.link.on(CHECKED):
         return .Ok(())
-    counted := em.counts.way(&mut em.link.cx, &mut em.code, t, ALL)?
+    counted := em.counts.glue(&mut em.link.cx, &mut em.code, t)?
     match &counted:
         .None => return .Ok(())
         _ => pass
@@ -705,7 +705,6 @@ fn refer_from(
             field := off + part.offset
             if fat:
                 m := memory(em, ft)?
-                _ := em.counts.way(&mut em.link.cx, &mut em.code, ft, ALL)?
                 for l in &m.leaves:
                     em.code.get(a)
                     em.code.load(l, field)

@@ -20,7 +20,7 @@
 ## body, shared by its instances and closures.
 use pkg.emit.cell
 use pkg.emit.code.{ABSOLUTE, F32, HEAP}
-use pkg.emit.count.Lies
+use pkg.emit.count.{ALL, Lies}
 use pkg.emit.emitter.Em
 use pkg.emit.frame
 use pkg.emit.layout.{COUNTED, Leaf, Mem, Members, Part}
@@ -284,7 +284,7 @@ pub fn retain(em: &mut Em, v: u32) -> Result[bool, string]:
                 return .Ok(false)
             if !em.link.cx.by_address(t):
                 return .Ok(false)
-            match &own.counted(em, t)?:
+            match &em.counts.way(&mut em.link.cx, t, ALL)?:
                 .Shims(s) =>
                     if !s.retain_at:
                         return .Ok(false)
