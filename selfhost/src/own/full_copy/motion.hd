@@ -1,0 +1,562 @@
+## Sinks a closed region of private stores to the original full copy: a port
+## of `hd_tir::own::full_copy::motion`. The destination's calculation
+## (growth included), all loans, branches and later commits keep their
+## places. No pointer is speculated across growth: only scalars already
+## evaluated and disjoint immutable bytes may enter the producer, whose
+## private scratch nothing outside sees. The source API requires full
+## initialization before another use, so the full copy supplies room for
+## every producer write.
+##
+## Cost: candidate intervals are disjoint, so all region walks together are
+## bounded by the body, and the body is renumbered once.
+use std.ops.Fn
+
+use pkg.opt.prove.facts.prim_op
+use pkg.own.full_copy.scan.{Memory, Scan, Transfer, analyze}
+use pkg.tir.body.{Body, CONST_BIT, Callee, L_CAPTURED, L_PARAM, is_const, word}
+use pkg.tir.copy.local_words
+use pkg.tir.facts.{local_read, stored_local}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.{push_record, reorder}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    COERCE,
+    C_IDENTITY,
+    CONTINUE,
+    IF,
+    LOOP,
+    NEW_STRUCT,
+    PRIM,
+    P_ADD,
+    P_CONV,
+    P_DIV,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_MUL,
+    P_NE,
+    P_NEG,
+    P_REM,
+    P_SUB,
+    READ,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.topo.{step, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{STRING, USIZE, is_unsigned}
+
+# Rows `from..to` move to copy `copy`; those directly in `parent` go into
+# its statement list.
+struct Plan:
+    allocation: usize
+    producer_base: usize
+    length: usize
+    consumer_base: usize
+    copy: usize
+    from: usize
+    to: usize
+    parent: u32
+
+impl Plan:
+    fn holds(&self, i: usize) -> bool:
+        i >= self.from && i < self.to
+
+@derive(Eq)
+enum Value:
+    Unknown
+    Scalar
+    Immutable
+    InputPointer
+    InputAddress
+    Pointer
+    Address
+
+struct Scratch:
+    # Each local's first and last row, and the last row that uses each value.
+    first: List[usize]
+    last: List[usize]
+    end: List[usize]
+    values: List[Value]
+    locals: List[Value]
+    into_room: bool = false
+
+fn scratch(b: &Body) -> Scratch:
+    n := b.len()
+    let mut first: List[usize] = List::filled(b.local_ty.len(), n)
+    let mut last: List[usize] = List::filled(b.local_ty.len(), 0)
+    let mut end: List[usize] = List::filled(n, 0)
+    let mut raw: List[Operand] = []
+    let mut ops: List[Use] = []
+    let mut named: List[u32] = []
+    for i in 0..n:
+        named.clear()
+        local_words(b, i, fn(l: u32): named.push(l))
+        for l in &named:
+            k := usize(*l)
+            if i < first[k]:
+                first[k] = i
+            last[k] = i
+        operands(b, i, &mut raw, &mut ops)
+        for op in &ops:
+            end[usize(op.value)] = i
+    for l in 0..b.local_ty.len():
+        if b.local_flags[l] & (L_PARAM | L_CAPTURED) != 0:
+            last[l] = n
+    Scratch {
+        first,
+        last,
+        end,
+        values: [for _ in 0..n => Value.Unknown],
+        locals: [for _ in 0..b.local_ty.len() => Value.Unknown],
+    }
+
+fn is_usize(b: &Body, v: u32) -> bool:
+    b.value_ty(v) == .Some(u32(USIZE))
+
+impl Scratch:
+    fn plan(&mut self, b: &Body, s: &Scan, t: &Transfer) -> Plan?:
+        topo := &s.topo
+        let root = t.allocation
+        while true:
+            owner := topo.owner.get(usize(topo.blk[root])).unwrap_or(NONE)
+            if owner == NONE || usize(owner) >= t.producer_base:
+                break
+            if s.scopes[usize(owner)] != word(root):
+                break
+            root = usize(owner)
+        parent := topo.blk[root]
+        if parent == NONE || root >= t.producer_base || topo.loop_of[root] != topo.loop_of[t.copy]:
+            return .None
+        let outer = t.copy
+        while topo.blk[outer] != parent:
+            owner := usize(topo.owner.get(usize(topo.blk[outer]))?)
+            if (
+                owner <= outer
+                || b.tags.get(owner) != .Some(SCOPE)
+                || usize(topo.first[owner]) <= root
+            ):
+                return .None
+            outer = owner
+        let tail = t.length
+        let found = false
+        while !found && tail > t.producer_base:
+            tail -= 1
+            found = s.memory[tail] == .Copy || s.memory[tail] == .Write
+        if !found:
+            return .None
+        while topo.blk[tail] != parent:
+            owner := usize(topo.owner.get(usize(topo.blk[tail]))?)
+            if owner <= tail || owner >= t.length:
+                return .None
+            tail = owner
+        plan := Plan {
+            allocation: t.allocation,
+            producer_base: t.producer_base,
+            length: t.length,
+            consumer_base: t.consumer_base,
+            copy: t.copy,
+            from: root + 1,
+            to: tail + 1,
+            parent,
+        }
+        if (
+            topo.pos[root] >= topo.pos[tail]
+            || topo.pos[tail] >= topo.pos[outer]
+            || !plan.holds(t.producer_base)
+        ):
+            return .None
+        dst := b.call_args(t.copy)[0]
+        self.into_room = s.room.get(usize(dst)) == .Some(true)
+        if !is_usize(b, dst) || !is_usize(b, b.call_args(t.allocation)[0]):
+            return .None
+        for i in plan.from..plan.to:
+            tag := b.tags[i]
+            if tag == LOOP && topo.loop_of[i] != topo.loop_of[root]:
+                return .None
+            if (
+                self.end[i] >= plan.to
+                || topo.sub[i] != topo.sub[root]
+                || usize(topo.first[i]) < plan.from
+            ):
+                return .None
+            block := topo.blk[i]
+            if block != parent && !plan.holds(usize(block)):
+                return .None
+            # Folding can leave an empty block in the list after its owner is
+            # gone. It has no edge, result or label; a live arm must still
+            # move with its owner.
+            if (
+                tag == BLOCK
+                && !plan.holds(usize(topo.owner[i]))
+                && (
+                    topo.owner[i] != NONE
+                    || topo.label_of[i] != NONE
+                    || b.b[i] != NONE
+                    || b.record_len(b.a[i]) != 0
+                )
+            ):
+                return .None
+            made := self.check(b, s, i, &plan)?
+            self.values[i] = made
+        .Some(plan)
+
+    # What `v` is to a producer.
+    fn input(&self, b: &Body, s: &Scan, v: u32, plan: &Plan) -> Value:
+        if s.owns(v, plan.allocation):
+            return .Scalar
+        if plan.holds(usize(v)):
+            return self.values[usize(v)]
+        let .Some(ty) = b.value_ty(v) else:
+            return .Unknown
+        if ty < u32(STRING):
+            return .Scalar
+        if (
+            ty == u32(STRING)
+            && (
+                is_const(v)
+                || s.literals.get(usize(v)) == .Some(true)
+                || (self.into_room && s.snapshots.get(usize(v)) == .Some(true))
+            )
+        ):
+            return .Immutable
+        .Unknown
+
+    # Whether every row of local `l` is in the plan.
+    fn private(&self, l: u32, plan: &Plan) -> bool:
+        plan.holds(self.first[usize(l)]) && plan.holds(self.last[usize(l)])
+
+    # What row `i` gives, or nothing when it may not move.
+    fn check(&mut self, b: &Body, s: &Scan, i: usize, plan: &Plan) -> Value?:
+        tag := b.tags[i]
+        a := b.a[i]
+        w := b.b[i]
+        if tag == BLOCK:
+            if w == NONE:
+                return .Some(.Unknown)
+            # A plain tail is the only exit that supplies this value. Both
+            # arms meet at the `If`, never one path or a label.
+            if s.topo.label_of[i] == NONE && self.input(b, s, w, plan) == .Scalar:
+                return .Some(.Scalar)
+            return .None
+        if tag == SCOPE:
+            if b.record_len(w) != 0:
+                return .None
+            return .Some(self.input(b, s, s.scopes[i], plan))
+        if tag == BREAK:
+            target := b.label_inst.get(usize(a))?
+            return if plan.holds(usize(target)): .Some(.Unknown) else: .None
+        if tag == IF:
+            if self.input(b, s, a, plan) != .Scalar:
+                return .None
+            arms := b.record(w)
+            if (
+                arms.len() == 2
+                && arms[1] != NONE
+                && self.input(b, s, arms[0], plan) == .Scalar
+                && self.input(b, s, arms[1], plan) == .Scalar
+            ):
+                return .Some(.Scalar)
+            return .Some(.Unknown)
+        if tag == LOOP:
+            return if terminating(b, s, i): .Some(.Unknown) else: .None
+        if tag == STORE:
+            p := view(b, a)
+            l := p.local()?
+            if !p.whole() || !self.private(l, plan):
+                return .None
+            value := self.input(b, s, w, plan)
+            old := self.locals[usize(l)]
+            if value == .Unknown || (old != .Unknown && value != old):
+                return .None
+            self.locals[usize(l)] = value
+            return .Some(.Unknown)
+        if tag == READ:
+            p := view(b, a)
+            base := match p.root:
+                .Local(l) =>
+                    if !self.private(l, plan):
+                        return .None
+                    self.locals[usize(l)]
+                .Value(v) => self.input(b, s, v, plan)
+                .Const(v) => self.input(b, s, v, plan)
+                _ => return .None
+            if p.whole():
+                return .Some(base)
+            if p.to != p.from + 1 || step(b.extra[p.from]) != .Field(0):
+                return .None
+            return match base:
+                .Pointer => .Some(.Address)
+                .InputPointer => .Some(.InputAddress)
+                _ => .None
+        if tag == NEW_STRUCT:
+            fields := b.record(w)
+            if fields.len() == 1 && self.input(b, s, fields[0], plan) == .Address:
+                return .Some(.Pointer)
+            return .None
+        if tag == COERCE && b.same_value_coercion(i):
+            return .Some(self.input(b, s, a, plan))
+        if tag == PRIM:
+            return self.operator(b, s, i, plan)
+        if tag == CALL:
+            return self.call(b, s, i, plan)
+        .None
+
+    fn operator(&self, b: &Body, s: &Scan, i: usize, plan: &Plan) -> Value?:
+        op := prim_op(b, i)
+        args := b.record(b.b[i])
+        what := [for v in &args => self.input(b, s, *v, plan)]
+        if (
+            args.len() == 2
+            && (op == P_ADD || op == P_SUB)
+            && what[0] == .Address
+            && what[1] == .Scalar
+        ):
+            return .Some(.Address)
+        if op == P_DIV || op == P_REM:
+            if args.len() == 2 && what[0] == .Scalar && unsigned(b, args[0]):
+                return if constant(b, args[1])? != 0: .Some(.Scalar) else: .None
+            return .None
+        total := (
+            op == P_ADD
+            || op == P_SUB
+            || op == P_MUL
+            || op == P_NEG
+            || op == P_CONV
+            || op == P_EQ
+            || op == P_NE
+            || op == P_LT
+            || op == P_LE
+            || op == P_GT
+            || op == P_GE
+        )
+        if total && what.all(fn(x): *x == .Scalar): .Some(.Scalar) else: .None
+
+    fn call(&self, b: &Body, s: &Scan, i: usize, plan: &Plan) -> Value?:
+        args := b.call_args(i)
+        what := [for v in &args => self.input(b, s, *v, plan)]
+        match s.memory[i]:
+            .Base if what.len() == 1 =>
+                if i == plan.producer_base:
+                    .Some(.Pointer)
+                else if what[0] == .Immutable:
+                    .Some(.InputPointer)
+                else:
+                    .None
+            .Length if what == [Value.Immutable] => .Some(.Scalar)
+            .Copy if what == [Value.Address, .InputAddress, .Scalar] => .Some(.Unknown)
+            .Write if what.get(0) == .Some(.Address) =>
+                for k in 1..what.len():
+                    if what[k] != .Scalar:
+                        return .None
+                .Some(.Unknown)
+            _ => .None
+
+fn unsigned(b: &Body, v: u32) -> bool:
+    match b.value_ty(v):
+        .Some(ty) => ty < u32(STRING) && is_unsigned(u8(ty))
+        .None => false
+
+fn constant(b: &Body, v: u32) -> u64?:
+    if !is_const(v):
+        return .None
+    let (_, bits) = b.const_of(v)?
+    .Some(bits)
+
+# The operands of `Prim` `v` when it is operator `op` over two.
+fn binary(b: &Body, v: u32, op: u32) -> (u32, u32)?:
+    if is_const(v) || prim_op(b, usize(v)) != op:
+        return .None
+    args := b.record(b.b[usize(v)])
+    if args.len() == 2: .Some((args[0], args[1])) else: .None
+
+# Whether loop `i` ends. An unsigned division by a constant above one
+# strictly decreases every positive input, so a mandatory exit at zero bounds
+# the loop by the bit width. No continue or inner exit may skip the update or
+# the test.
+fn terminating(b: &Body, s: &Scan, i: usize) -> bool:
+    topo := &s.topo
+    start := usize(topo.first[i])
+    let block = b.a[i]
+    # Descends through unconditional branch wrappers. Each block is below the
+    # last, so it ends.
+    while true:
+        let branch: usize? = .None
+        for x in b.record(b.a[usize(block)]):
+            if b.tags[usize(x)] != BLOCK:
+                branch = .Some(usize(x))
+                break
+        let .Some(at) = branch else:
+            return false
+        if b.tags[at] != IF:
+            break
+        let .Some(taken) = constant(b, b.a[at]) else:
+            break
+        side := if taken == 0: 1usize else: 0
+        next := b.record(b.b[at]).get(side).unwrap_or(NONE)
+        if next == NONE || next >= block:
+            return false
+        block = next
+    let update: (u32, usize)? = .None
+    let exit = false
+    for j in start..i:
+        tag := b.tags[j]
+        if (
+            tag == LOOP
+            || tag == CONTINUE
+            || (tag == BREAK && b.label_inst[usize(b.a[j])] != word(i))
+        ):
+            return false
+        if topo.blk[j] != block:
+            continue
+        if tag == STORE:
+            let .Some((l, true)) = stored_local(b, j) else:
+                return false
+            match update:
+                .Some((tracked, _)) =>
+                    if tracked == l:
+                        return false
+                    continue
+                .None => pass
+            match binary(b, b.b[j], P_DIV):
+                .Some((x, y)) =>
+                    if (
+                        unsigned(b, x)
+                        && constant(b, y).unwrap_or(0) > 1
+                        && reads_here(b, s, x, l, start, j, block)
+                    ):
+                        update = .Some((l, j))
+                .None => pass
+        else if tag == IF:
+            let .Some((l, store)) = update else:
+                continue
+            a := usize(b.a[j])
+            if a < store || a >= j:
+                continue
+            let .Some((x, y)) = binary(b, b.a[j], P_EQ) else:
+                continue
+            if constant(b, y) != .Some(0) || !reads_here(b, s, x, l, store, j, block):
+                continue
+            yes := b.record(b.b[j]).get(0).unwrap_or(NONE)
+            if yes == NONE:
+                continue
+            rows := b.record(b.a[usize(yes)])
+            if rows.len() == 1 && b.tags[usize(rows[0])] == BREAK:
+                exit = true
+    let .Some((tracked, at)) = update else:
+        return false
+    if !exit:
+        return false
+    for j in start..i:
+        if j == at:
+            continue
+        match stored_local(b, j):
+            .Some((l, _)) if l == tracked => return false
+            _ => pass
+    true
+
+# Whether `x` is a read of local `l` in `block`, among rows `from..to`.
+fn reads_here(b: &Body, s: &Scan, x: u32, l: u32, from: usize, to: usize, block: u32) -> bool:
+    i := usize(x)
+    i >= from && i < to && local_read(b, i) == .Some(l) && s.topo.blk[i] == block
+
+## Moves proved private producers to their one full copy, and retypes the
+## owner's flow as its byte extent, which follows the very same scope exits
+## and local stores. No instruction is copied into another control path.
+## Whether anything moved.
+pub fn forward(
+    b: &mut Body,
+    classify: impl Fn(&Callee) -> Memory,
+    room_pointer: impl Fn(&Body, u32) -> bool,
+) -> Result[bool, string]:
+    let .Some(s) = analyze(b, classify, room_pointer) else:
+        return .Ok(false)
+    if s.transfers.is_empty():
+        return .Ok(false)
+    let mut work = scratch(b)
+    let mut plans: List[Plan] = []
+    let end: usize = 0
+    for t in &s.transfers:
+        if t.allocation < end:
+            continue
+        end = t.copy + 1
+        match work.plan(b, &s, t):
+            .Some(plan) => plans.push(plan)
+            .None => pass
+    if plans.is_empty():
+        return .Ok(false)
+    apply(b, &s, &plans)?
+    .Ok(true)
+
+# Makes row `i` the value `v` itself.
+fn identity(b: &mut Body, i: usize, v: u32) -> void:
+    b.tags[i] = COERCE
+    b.a[i] = v
+    b.b[i] = push_record(b, &[C_IDENTITY, NONE])
+
+fn apply(b: &mut Body, s: &Scan, plans: &List[Plan]) -> Result[void, string]:
+    n := b.len()
+    let mut chosen: List[bool] = List::filled(n, false)
+    let mut moved: List[bool] = List::filled(n, false)
+    let mut at: List[usize?] = List::filled(n, .None)
+    let mut insert: List[List[u32]] = [for _ in 0..plans.len() => []]
+    zero := word(b.consts.len()) | CONST_BIT
+    b.consts.push((u32(USIZE), 0))
+    for k in 0..plans.len():
+        plan := &plans[k]
+        chosen[plan.allocation] = true
+        size := b.call_args(plan.allocation)[0]
+        dst := b.call_args(plan.copy)[0]
+        len := b.call_args(plan.length)[0]
+        identity(b, plan.allocation, size)
+        identity(b, plan.length, len)
+        # The fresh byte pointer has one field. The consumer's projection fed
+        # only the removed copy, and goes with its aliases.
+        for (base, v) in [(plan.producer_base, dst), (plan.consumer_base, zero)]:
+            b.tags[base] = NEW_STRUCT
+            b.a[base] = NONE
+            b.b[base] = push_record(b, &[v])
+        for j in plan.from..plan.to:
+            moved[j] = true
+            if s.topo.blk[j] == plan.parent:
+                insert[k].push(word(j))
+        at[plan.copy] = .Some(k)
+    active := [for i in &s.allocations => chosen[*i]]
+    let mut order: List[u32] = List::with_capacity(n)
+    for i in 0..n:
+        if s.owned(&active, word(i)):
+            b.ty[i] = u32(USIZE)
+            if b.tags[i] == SCOPE:
+                blk := usize(b.a[i])
+                b.ty[blk] = u32(USIZE)
+        if b.tags[i] == STORE && s.owned(&active, b.b[i]):
+            match stored_local(b, i):
+                .Some((l, true)) => b.local_ty[usize(l)] = u32(USIZE)
+                _ => pass
+        if b.tags[i] == BLOCK:
+            old := b.record(b.a[i])
+            let mut list: List[u32] = []
+            for member in &old:
+                j := usize(*member)
+                match at[j]:
+                    .Some(k) =>
+                        for x in &insert[k]:
+                            list.push(*x)
+                    .None =>
+                        if !moved[j] || moved[i]:
+                            list.push(*member)
+            if list != old:
+                b.a[i] = push_record(b, &list)
+        match at[i]:
+            .Some(k) =>
+                for j in plans[k].from..plans[k].to:
+                    order.push(word(j))
+            .None =>
+                if !moved[i]:
+                    order.push(word(i))
+    _ := reorder(b, &order)?
+    .Ok(())

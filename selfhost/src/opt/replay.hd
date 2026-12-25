@@ -15,6 +15,8 @@ use pkg.opt.sroa.{ColdSpill, run as split}
 use pkg.opt.tag_map
 use pkg.opt.types.Types
 use pkg.opt.unroll
+use pkg.own.full_copy.motion
+use pkg.own.full_copy.scan.{Memory, memory}
 use pkg.tir.body.{Body, Callee}
 use pkg.tir.recording.{Answer, Answers, Port, Recording, question}
 use pkg.types.pool.TyData
@@ -32,6 +34,7 @@ pub fn ported(name: string) -> Port?:
         "known_variant_given" => .Some(run_known_variant_given)
         "prove" => .Some(run_prove)
         "control" => .Some(run_control)
+        "forward_copies" => .Some(run_forward_copies)
         _ => .None
 
 fn flag(yes: bool) -> List[u32]:
@@ -221,3 +224,15 @@ fn run_prove(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
 fn run_control(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
     wide := r.width == 64
     outcome(control.run(b, fn(x: &Body): known_values(x, wide)))
+
+fn run_forward_copies(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    a := r.answers
+    classify := fn(c: &Callee) -> Memory:
+        let mut got = of_callee(a, "memory", c)
+        memory(got.word())
+    room := fn(x: &Body, w: u32) -> bool:
+        let mut asked = a
+        let mut q = question("room_pointer")
+        q.place(&*a, x, w)
+        asked.ask(&q).flag()
+    outcome(motion.forward(b, classify, room))

@@ -1,0 +1,2 @@
+## Full copies from a fresh allocation: `hd_tir::own::full_copy`.
+pub use self.{motion, scan}

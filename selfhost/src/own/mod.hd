@@ -1,1 +1,1 @@
-pub use self.{promote, promote_cases, writes}
+pub use self.{full_copy, promote, promote_cases, writes}
