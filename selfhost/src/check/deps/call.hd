@@ -137,6 +137,17 @@ impl CallSig:
                 _ => false
         self.params.any(fn(p): p._1.any(own)) || self.links.any(fn(l): own(&l._0) || own(&l._1))
 
+## By call, what its callee's type arguments write `'static`, by their
+## places, and which slots the type before the callee's name does.
+pub struct WrittenCalls:
+    pub args: Map[u32, List[(usize, List[usize])]] = {}
+    pub owners: Map[u32, List[Key]] = {}
+    ## By function value: of a named function, the slots of its type
+    ## parameters that are; of a variant, by its node, `'static` or 0 at each
+    ## input of its closure.
+    pub items: Map[u32, List[Key]] = {}
+    pub variants: Map[u32, List[u16]] = {}
+
 ## What the calls of one body are read with.
 pub struct Calls:
     pub lives: Lives
@@ -148,9 +159,9 @@ pub struct Calls:
     ## By call, the bounds it takes whose proofs ask for `'static`.
     pub asked: Map[u32, List[Asked]] = {}
     pub prover: Prover
-    ## By call, the reference slots that its written type arguments write
-    ## `'static`, each by its position (`ref.static.form`).
-    pub written: Map[u32, List[(usize, List[usize])]] = {}
+    ## What the types that name each callee write `'static`
+    ## (`ref.static.form`).
+    pub written: WrittenCalls = WrittenCalls {}
     ## By local, the map of the default of a local function's parameter that
     ## it holds, and whether its value may refer to what it makes.
     pub defaults: Map[u32, (DepSig, bool)] = {}
@@ -842,7 +853,14 @@ impl Calls:
         took: &Took,
         links: &mut List[Link],
     ) -> void:
-        let (.Some(written), (def, .Some(sig))) = (self.written.get(&word(i)), callee) else:
+        for list in self.written.owners.get(&word(i)):
+            for key in list:
+                match key:
+                    .Param(owner, index, s) =>
+                        for v in took.at(owner, index, s):
+                            links.push((v, .Life(STATIC)))
+                    _ => pass
+        let (.Some(written), (def, .Some(sig))) = (self.written.args.get(&word(i)), callee) else:
             return
         targs := match b.callee(i):
             .Some(.Item(_, targs)) => ls.u.names.pool.list_items(targs)

@@ -10,7 +10,7 @@ use pkg.check.body.{Ck, Declined}
 use pkg.check.closing.Marker
 use pkg.check.deps.asked.{Asked, Stands, asks, of_bound, of_method, of_value, slot_origins}
 use pkg.check.deps.bound.Lives
-use pkg.check.deps.call.{CallSig, Calls}
+use pkg.check.deps.call.{CallSig, Calls, WrittenCalls}
 use pkg.check.deps.defaults.{borrowed_twice, default_map, field_map, omitted_map}
 use pkg.check.deps.escape.{Escapes, NOWHERE, escape_in, message}
 use pkg.check.deps.exclusive.conflicts
@@ -37,6 +37,7 @@ use pkg.check.default.DEFAULT
 use pkg.check.deps.verdict.{misplaced, unscoped}
 use pkg.check.moves.Moved
 use pkg.check.report.{meet_declared, report}
+use pkg.check.static_names.written_static
 use pkg.resolve.fresh.makes_own
 use pkg.resolve.item.FnSig
 use pkg.syntax.kind.DECORATOR
@@ -274,7 +275,12 @@ fn own_default(ck: &Ck, ls: &mut Layouts, ret: u32) -> (DepSig, bool):
 # The lifetimes at which the body's function values take their inputs. It
 # reports each value whose declared type lets a caller pass a reference that
 # lives less than the value needs (`fn.type.lifetime.input`).
-fn fn_values(ck: &mut Ck, ls: &mut Layouts, root: u32) -> Result[FnValues, Declined]:
+fn fn_values(
+    ck: &mut Ck,
+    ls: &mut Layouts,
+    root: u32,
+    names: &WrittenCalls,
+) -> Result[FnValues, Declined]:
     b := &ck.b.body
     sig := if b.kind == KIND_FN: signature(ck, b.item) else: .None
     let mine: DepSig? = match &sig:
@@ -284,7 +290,11 @@ fn fn_values(ck: &mut Ck, ls: &mut Layouts, root: u32) -> Result[FnValues, Decli
             lives.with_wholes(ls, &mut map)
             .Some(map)
         .None => .None
-    let mut out = FnValues::new(b, sig, mine, ck.closure_lifetimes.clone())
+    let mut closures = ck.closure_lifetimes.clone()
+    for (at, written) in &names.variants:
+        _ := closures.insert(*at, written.clone())
+    let mut out = FnValues::new(b, sig, mine, closures)
+    out.items = names.items.clone()
     out.read(ls, b, fn(): returned(b, &topology(b).sub, root)[0].clone())
     match &out.left:
         .Some(why) => return .Err(why.clone())
@@ -321,26 +331,6 @@ fn annotated(ck: &Ck, ls: &mut Layouts) -> Map[u32, List[u32]]:
                     at += 1
             out[p] = ids
     out
-
-# By call, the type arguments it writes with `'static` in them. Cost: each
-# instruction once.
-fn written_static(ck: &Ck) -> Result[Map[u32, List[(usize, List[usize])]], Declined]:
-    let mut out: Map[u32, List[(usize, List[usize])]] = {}
-    let mut used: Set[usize] = Set::new()
-    b := &ck.b.body
-    for i in 0..b.len():
-        if b.tags[i] != CALL && b.tags[i] != AWAIT:
-            continue
-        if b.syn[i] == NONE:
-            continue
-        list := ck.type_list(usize(b.syn[i]))
-        for places in ck.static_args.get(&list):
-            out[word(i)] = places.clone()
-            _ := used.insert(list)
-    # Any other form does not say which of its values such an argument types.
-    if used.len() != ck.static_args.len():
-        return .Err("lifetime in a type")
-    .Ok(out)
 
 # What the proofs of the body's bounds ask to be `'static`
 # (`ref.generic.static.impl`): the bounds of each call go to `calls`, and the
@@ -448,7 +438,14 @@ pub fn dependent(
     if escaping_types(ck):
         meet_declared(ck)
     ls := box(layouts(ck.m.u, ck.names.known.suspend))
-    let mut calls = Calls::new(fn_values(ck, &mut *ls, root)?, ck.m.bounds.prover())
+    let names = WrittenCalls {}
+    let mut named: List[Static] = []
+    if !ck.static_args.is_empty() || !ck.static_aliases.is_empty():
+        let (written, values) = written_static(ck, &mut *ls)?
+        names = written
+        named = values
+    let mut calls = Calls::new(fn_values(ck, &mut *ls, root, &names)?, ck.m.bounds.prover())
+    calls.written = names
     calls.bounds = ck.fn_bounds.clone()
     # The map of each default of a local function, by its sub-body: that of
     # the function says what a caller may do with the value.
@@ -462,9 +459,8 @@ pub fn dependent(
                 omitted[d.sub] = (map, d.makes)
             _ => pass
     let mut static_locals: List[(u32, List[usize])] = []
-    if !ck.static_args.is_empty():
-        calls.written = written_static(ck)?
     let mut statics = proved(ck, &mut *ls, &mut calls, &markers)?
+    statics.extend(named)
     let mut waiting: Set[u32] = Set::new()
     for x in &statics:
         if x.cat == MARKED:
