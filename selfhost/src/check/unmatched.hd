@@ -1,0 +1,64 @@
+## The errors of a pattern whose shape is not its value's: a tuple pattern
+## of another number of elements, or against no tuple (#3384).
+##
+## The names of such a pattern still bind, to values without a type, so what
+## reads them reports nothing. Its match is not judged further: neither
+## whether the arms take every value nor which part decides
+## (`Patterns.broken`).
+##
+## Cost: one pass over the pattern's nodes.
+use pkg.check.body.{Ck, Declined, Patterns}
+use pkg.check.report.{report, settled_type, shown}
+use pkg.syntax.kind.{BINDING_PATTERN, DATA_PATTERN_FIELD, SPREAD_PATTERN}
+use pkg.syntax.token.IDENT
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, POISON, VOID}
+
+## The names of the pattern `p` as values without a type, once an error of
+## it, or of its value, is reported.
+pub fn bind_poisoned(ck: &mut Ck, p: usize, seen: &mut Patterns) -> Result[void, Declined]:
+    seen.broken = true
+    for k in p..ck.src.end(p):
+        kind := ck.src.kind(k)
+        binds := (
+            kind == BINDING_PATTERN
+            || kind == SPREAD_PATTERN
+            || (kind == DATA_PATTERN_FIELD && ck.src.first_child(k).is_none())
+        )
+        if !binds:
+            continue
+        match ck.src.direct_token(k, IDENT):
+            .Some(name) => _ := ck.bind_part(name, k, POISON, .None, seen)?
+            # `_...` binds nothing (`flow.match.spread.bind`).
+            .None => pass
+    .Ok(())
+
+## Whether the tuple pattern at `p` fits a value of the type `t`. One that
+## does not is reported, and its names are bound.
+pub fn tuple_fits(ck: &mut Ck, p: usize, t: u32, seen: &mut Patterns) -> Result[bool, Declined]:
+    subs := ck.src.children(p)
+    if t == NEVER || (t == VOID && subs.is_empty()):
+        return .Err("tuple pattern of no value")
+    let found = shown(ck, settled_type(ck, t)?)
+    says := match ck.names.pool.product_parts(t):
+        _ if subs.is_empty() => "in pattern: expected (), found $found"
+        .None => "in pattern: $found is not a tuple"
+        .Some((elems, rest)) =>
+            spread := ck.src.kind(subs[subs.len() - 1]) == SPREAD_PATTERN
+            fixed := subs.len() - (if spread: 1usize else: 0usize)
+            # `flow.match.spread.required`, `flow.match.spread.fixed-tuple`,
+            # `flow.match.spread.arity`, `flow.match.tuple.arity`.
+            if rest != NONE && !spread:
+                "$found has a rest element, so its pattern ends in a spread pattern"
+            else if rest == NONE && spread:
+                "$found has no rest element to spread"
+            else if elems.len() == fixed:
+                return .Ok(true)
+            else if spread:
+                "the tuple takes ${elems.len()} patterns before its spread, found $fixed"
+            else:
+                noun := if elems.len() == 1: "element" else: "elements"
+                "$found has ${elems.len()} $noun, but the pattern has $fixed"
+    report(ck, "type-mismatch", p, says)
+    bind_poisoned(ck, p, seen)?
+    .Ok(false)

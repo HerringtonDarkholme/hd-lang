@@ -24,7 +24,10 @@ pub fn vararg(ck: &mut Ck, args: &List[usize], want: u32, n: usize) -> Result[u3
     let tail = NONE
     match ck.names.pool.product_parts(lt):
         .Some((elems, rest)) =>
-            wants = elems
+            # Values of another number than the elements are one error.
+            spreads := args.iter().any(fn(e): ck.src.kind(*(*e)) == SPREAD_EXPR)
+            if rest != NONE || spreads || elems.len() == args.len():
+                wants = elems
             if rest != NONE:
                 tail = rest
                 item = ck.names.pool.sole_arg(rest, ck.names.known.list)
@@ -64,7 +67,7 @@ pub fn vararg(ck: &mut Ck, args: &List[usize], want: u32, n: usize) -> Result[u3
     if tail != NONE:
         return rest_tuple(ck, lt, &items, .None, n)
     whole := ck.names.pool.product(ck.names.pool.list(&types), NONE)
-    ck.expect_ty(whole, lt)?
+    ck.expect_at(whole, lt, if args.is_empty(): n else: args[0])?
     fields := ck.b.record(&items)
     .Ok(ck.b.emit(NEW_TUPLE, NONE, fields, whole, ck.syn(n)))
 
@@ -118,20 +121,17 @@ tests:
             # expr.tuple.rest.collect
             ("    let t: R = (1, 2, 3)\n    t._0\n", "taken"),
             ("    let t: R = (1, 2, true)\n    1\n", "refused"),
-            ("    let t: (i32, i32, List[i32]...) = (1,)\n    1\n", "tuple of another length"),
+            ("    let t: (i32, i32, List[i32]...) = (1,)\n    1\n", "refused"),
             # expr.tuple.rest.spread
             ("    t := (1, xs...)\n    total(t...)\n", "taken"),
-            ("    let t: R = (1, 2, xs...)\n    1\n", "tuple of another length"),
+            ("    let t: R = (1, 2, xs...)\n    1\n", "refused"),
             ("    t := (1, k...)\n    1\n", "spread of no list"),
             # flow.match.spread
             (
                 "    let t: R = (1, 2)\n    match t:\n        (a, ys...) => total(a, ys...)\n",
                 "taken",
             ),
-            (
-                "    let t: R = (1, 2)\n    match t:\n        (a, b) => a\n",
-                "tuple pattern of another type",
-            ),
+            ("    let t: R = (1, 2)\n    match t:\n        (a, b) => a\n", "refused"),
             ("    let t: R = (1, 2)\n    match t:\n        (a, _...) => a\n", "taken"),
             # fn.vararg.collect.tuple-expr
             ("    label(\"a\", 1, 2) + label(\"b\") + label(\"c\", xs...)\n", "taken"),

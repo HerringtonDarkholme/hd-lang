@@ -25,6 +25,7 @@ use pkg.check.body.{
 use pkg.check.default.DEFAULT
 use pkg.check.lends.Lent
 use pkg.check.part.FACTS
+use pkg.check.goals.unmet
 use pkg.check.needs.{DECLARED, Frame, as_dyn, taken_uses}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.decorators.fact_lines
@@ -160,6 +161,9 @@ pub fn facts_body(
         found := ck.shallow(t)
         if found == NEVER || found == VOID:
             return .Err("fact without a value")
+        # Rust hd says what may be a fact.
+        if unmet(&mut ck, names.known.inspectable, found, []):
+            return .Err("fact that is not inspectable")
         spot := ck.hold(r, t, word(e))
         object := ck.make_ref(&spot, false, true, word(e))
         shared := ck.b.body.ty[usize(object)]

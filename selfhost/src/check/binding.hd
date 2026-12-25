@@ -10,6 +10,7 @@
 ##
 ## Cost: that of the pattern's `match`, and one move of each name into the
 ## scope around it.
+use pkg.check.report.valueless
 use pkg.check.body.{Ck, Declined, Patterns}
 use pkg.check.decide.{Arm, Pattern}
 use pkg.tir.body.word
@@ -30,7 +31,7 @@ pub fn let_pattern(
 ) -> Result[void, Declined]:
     let (v0, found) = ck.expr(rhs, annot)?
     shown := ck.shallow(found)
-    if v0 == NONE || shown == NEVER || shown == VOID:
+    if (v0 == NONE && shown != VOID) || valueless(ck, found, annot):
         return .Err("binding of no value")
     let (v, t) = match annot:
         .Some(a) => (ck.coerce(v0, found, a, rhs)?, a)
@@ -59,6 +60,9 @@ pub fn let_pattern(
             seen.list.push(Pattern { at: word(clause), what: .Wild })
             arms.push(Arm { pattern: word(seen.list.len() - 1), guard: NONE })
         .None => pass
+    if seen.broken:
+        ck.scopes[ck.scopes.len() - 1].extend(names)
+        return .Ok(())
     # Alone, a pattern takes every value (`flow.let.refutable.else`); before
     # an `else`, it does not (`flow.let.else.unreachable`).
     ck.covered(&seen.list, &arms)?

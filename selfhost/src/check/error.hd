@@ -24,6 +24,7 @@ use pkg.check.body.{
     plain,
     scope_generics,
 }
+use pkg.check.goals.unmet
 use pkg.check.part.{ERROR_CAUSE, ERROR_FROM, ERROR_MESSAGE}
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
 use pkg.check.rows.solve.Uses

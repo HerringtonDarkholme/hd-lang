@@ -10,15 +10,17 @@
 ##
 ## Cost: one check of each operand, one lookup and at most four solves for
 ## each step of the place, which the solver remembers.
+use pkg.check.apart.apart
+use pkg.check.report.{erring, error_value, mismatch, no_deref}
 use pkg.check.body.{Ck, Declined, compound_op}
 use pkg.check.goals.{choose, projected, trait_call}
 use pkg.check.index.{key_of, literal_key, place_receiver, writable}
-use pkg.syntax.kind.{DEREF_EXPR, FIELD_EXPR, INDEX_EXPR, NAME_EXPR, PAREN_EXPR}
+use pkg.syntax.kind.{DEREF_EXPR, FIELD_EXPR, INDEX_EXPR, NAME_EXPR, PAREN_EXPR, TUPLE_EXPR}
 use pkg.syntax.token.{EQ, SHL, SHR}
 use pkg.tir.body.Place
 use pkg.tir.tag.STORE
 use pkg.types.canon.TraitRef
-use pkg.types.intern.MEMBER
+use pkg.types.intern.{MEMBER, NONE}
 use pkg.types.pool.{NEVER, STRING, VOID}
 use pkg.types.unify.GENERAL
 
@@ -144,7 +146,49 @@ pub fn operands(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
     at := if kind == DEREF_EXPR: ck.parts(n)[0] else: n
     v := ck.expr(at, .None)?
     ck.parked[at] = v
-    if kind == DEREF_EXPR: ck.ref_inner(v._1).ok_or("dereference of no reference") else: .Ok(v._1)
+    if kind != DEREF_EXPR:
+        return .Ok(v._1)
+    match ck.ref_inner(v._1):
+        .Some(inner) => .Ok(inner)
+        .None => .Ok(no_deref(ck, v._1, n)?._1)
+
+## `(a, b) = value`: checks the value against the types of the places
+## (`expr.assign.tuple`). The store itself is left to Rust hd.
+pub fn tuple_places(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
+    want := places_ty(ck, lhs)?
+    let (_, t) = ck.expr(rhs, .Some(want))?
+    fits(ck, t, want, rhs)?
+    if erring(ck): .Ok(error_value(ck, s)._0) else: .Err("assignment to a tuple")
+
+# The type of what the places `n`, a name or a tuple of places, hold.
+fn places_ty(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
+    kind := ck.src.kind(n)
+    if kind == TUPLE_EXPR:
+        let mut tys: List[u32] = []
+        for e in ck.parts(n):
+            tys.push(places_ty(ck, e)?)
+        return .Ok(ck.names.pool.product(ck.names.pool.list(&tys), NONE))
+    if kind != NAME_EXPR:
+        return .Err("assignment to a tuple")
+    match ck.bound_local(ck.sym(ck.first(n)))?:
+        .Some(l) => .Ok(ck.b.body.local_ty[usize(l)])
+        .None => .Err("assignment to a tuple")
+
+# Reports where the value `n` of the type `got` does not fit the places of
+# the type `want`: each element converts as in an assignment of its own
+# (`expr.assign.tuple.element`). Cost: one visit of each pair of elements.
+fn fits(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Declined]:
+    at := ck.shallow(got)
+    match (ck.names.pool.product_parts(at), ck.names.pool.product_parts(want)):
+        (.Some((given, rest)), .Some((places, _))) if rest == NONE && given.len() == places.len() =>
+            inner := ck.unwrapped(n)
+            written := ck.src.kind(inner) == TUPLE_EXPR
+            elements := if written: ck.parts(inner) else: []
+            for k in 0..given.len():
+                fits(ck, given[k], places[k], if written: elements[k] else: n)?
+            .Ok(())
+        _ =>
+            if apart(ck, got, want): mismatch(ck, got, want, n) else: .Ok(())
 
 ## The `&mut self` of `IndexMut` or `IndexSet` for `base`: the address of a
 ## place, or the writable reference it gives (`Ck::store_receiver`).
@@ -158,7 +202,7 @@ pub fn receiver(ck: &mut Ck, base: usize) -> Result[u32, Declined]:
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.check.alone.{checked_after, functions}
+    use pkg.check.alone.{checked_after, functions, told}
     use pkg.tir.tag.CALL
     use pkg.tir.verify.verify_checked
 
@@ -219,3 +263,21 @@ tests:
             ("r: &mut Row", "r[0].n = true"),
         ]:
             assert(said(params, line) != "taken", reason="$params: $line")
+
+    it("holds each element of a tuple assignment to its place"):
+        left := "declined: assignment to a tuple"
+        for (body, says) in [
+            # expr.assign.tuple.element, expr.assign.tuple.type
+            ("(n, s) = (1, \"a\")", left),
+            ("(n, s) = (1, 2)", "7 type-mismatch"),
+            ("(n, s) = (true, 2)", "7 type-mismatch, 7 type-mismatch"),
+            ("(n, s) = pair()", "7 type-mismatch"),
+            ("(s, s) = pair()", "7 type-mismatch"),
+            ("(n, (o, s)) = (1, (2, 3))", "7 type-mismatch"),
+            ("(n, s) = (1, \"a\", 2)", "7 type-mismatch"),
+            ("(n, s) = 1", "7 type-mismatch"),
+            # Each element converts by itself, as an optional takes a value.
+            ("(o, s) = (n, s)", left),
+        ]:
+            source := "fn pair() -> (i32, i32): (1, 2)\n\nfn f() -> void:\n    let n = 0i32\n    let s = \"\"\n    let o: i32? = 1i32\n    $body\n"
+            assert_equal(told([], source), says, reason=body)

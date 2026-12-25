@@ -34,7 +34,8 @@ pub fn key_is(pool: &Pool, have: u32, inst: u32, want: u32) -> bool:
 ## The strict supertrait keys that the key `have` supplies beside itself
 ## (`req.row.entail.super`): each supertrait instance its trait reaches,
 ## with the bindings the supertrait lists write and `have`'s own. The
-## resolver cuts every supertrait cycle, so the walk ends. Cost: one visit
+## resolver cuts every supertrait cycle, so the walk ends: a cut edge, as a
+## supertrait that names no trait, leaves `POISON`. Cost: one visit
 ## an instance reached and one substitution a supertrait edge.
 pub fn supertrait_keys(u: &mut Unit, have: u32) -> List[u32]:
     let mut out: List[u32] = []
@@ -56,6 +57,8 @@ pub fn supertrait_keys(u: &mut Unit, have: u32) -> List[u32]:
             # `Self` stays the trait's own parameter: no key names it.
             s := u.names.pool.subst_trait_params(s0, def, .None, &known)
             let .TraitValue(d, a, own) = u.names.pool.get(s) else:
+                if s == POISON && seen.insert(s):
+                    out.push(s)
                 continue
             let mut bindings = own
             for b in &listed:

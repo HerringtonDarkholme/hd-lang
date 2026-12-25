@@ -33,7 +33,7 @@ pub fn update_source(
     if ck.shallow(found) == NEVER:
         return .Err("operand that never completes")
     # `expr.update.exact-type`
-    ck.expect_ty(found, target)?
+    ck.expect_at(found, target, ck.parts(at)[0])?
     let runs = false
     let mut named: Set[u32] = Set::new()
     for a in inits.slice(1, inits.len()):
@@ -89,7 +89,7 @@ tests:
                 (
                     "expr.update.exact-type",
                     "fn f(p: Pair[i32, i32]) -> User:\n    User { ...p, name: 1 }\n",
-                    "type-mismatch: a place without its node",
+                    "refused",
                 ),
                 (
                     "expr.update.copy-fields",

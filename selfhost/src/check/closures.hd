@@ -20,6 +20,7 @@ use pkg.check.deps.fn_flows.scoped_generic
 use pkg.check.lends.Lent
 use pkg.check.localfn.{Form, Template}
 use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, fit_row}
+use pkg.check.report.{mismatch, stand_in}
 use pkg.check.suspend.{await_cold, awaits, cold}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.resolve.lower.{row_of, ty as lower_ty}
@@ -63,7 +64,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, NEVER, NO_DEPS, REST, TUPLE, TyData, VOID}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, NEVER, NO_DEPS, POISON, REST, TUPLE, TyData, VOID}
 
 ## A sub-body being checked: its mark, the first local of its own, and
 ## whether it changes a capture.
@@ -269,8 +270,9 @@ pub fn closure_value(
         .None => pass
     let own = NONE
     if p.name != NONE:
-        # The name's type before the body is that of its written parts.
-        let t = VOID
+        # The name's type before the body is that of its written parts. A
+        # name that has none yet is not read in a body that is taken.
+        let t = POISON
         if p.ret.is_some():
             t = signature(ck, &types, ret, written, suspends, &wanted)?
         own = ck.b.local(t, p.name, if p.fixed: L_ASSIGNED | L_SHORT else: L_ASSIGNED, ck.syn(n))
@@ -292,7 +294,7 @@ pub fn closure_value(
     let mut decides = Frame { kind: INFERRED }
     if p.row.is_some() || p.upto.is_some():
         # A default uses no provider (`fn.default.requirement-free`).
-        decides = Frame { kind: DECLARED, row: written }
+        decides = Frame { kind: DECLARED, row: written, default: p.upto.is_some() }
     ck.rows.push(decides)
     entry := ck.paths.here()
     ck.suspends.push(suspends)
@@ -306,6 +308,7 @@ pub fn closure_value(
         if ck.shallow(t) == NEVER:
             return .Err("operand that never completes")
         tail = .Some(ck.coerce(v, t, ret, p.body)?)
+    ck.finish_tries(ret)?
     root := ck.b.close_block(open, tail.unwrap_or(NONE), ret, ck.syn(n))
     ck.loops = around
     ck.paths.rejoin(entry)
@@ -622,7 +625,7 @@ pub fn bounded(
     if literal && open && ck.src.kind(e) != BLOCK:
         match lowered(ck, t, f.ty):
             .Some(made) =>
-                ck.expect_ty(made, f.ty)?
+                ck.expect_at(made, f.ty, e)?
                 return .Ok((r, own_type(ck, r, ck.infer.resolve(&mut ck.names.pool, t))))
             .None => pass
     # A type parameter of the bound's result, as `R` of `F < Fn(T) -> R`,
@@ -744,8 +747,8 @@ pub fn call_with(
     # Its arguments may have solved what its row names.
     solved := ck.infer.resolve(&mut ck.names.pool, sig)
     match ck.names.pool.get(solved):
-        .Fn(_, _, now, _, _, _) => check_row(ck, now)?
-        _ => check_row(ck, row)?
+        .Fn(_, _, now, _, _, _) => check_row(ck, now, n)?
+        _ => check_row(ck, row, n)?
     let callee = f
     # A value that does not copy is read where it is called
     # (`Ck::late_callee`).
@@ -792,8 +795,11 @@ pub fn fitted(ck: &mut Ck, v: u32, got: u32, want: u32, n: usize) -> Result[u32,
         ck.names.pool.get(g),
         ck.names.pool.get(w),
     ) else:
-        return .Err("row inside a type")
-    fit_row(ck, from, to)?
+        # A row inside a type stays as it is (`types.variance.row`).
+        mismatch(ck, g, w, n)?
+        return stand_in(ck, v, w, n)
+    if !fit_row(ck, from, to, n)?:
+        return stand_in(ck, v, w, n)
     g = ck.infer.resolve(&mut ck.names.pool, got)
     w = ck.infer.resolve(&mut ck.names.pool, want)
     if g == w:
@@ -801,7 +807,8 @@ pub fn fitted(ck: &mut Ck, v: u32, got: u32, want: u32, n: usize) -> Result[u32,
     match (ck.names.pool.get(g), ck.names.pool.get(w)):
         (.Fn(p, r, _, s, i, d), .Fn(q, t, _, u, j, e)) =>
             if (p, r, s, i, d) != (q, t, u, j, e):
-                return .Err("function type of another variance")
+                mismatch(ck, g, w, n)?
+                return stand_in(ck, v, w, n)
         _ => pass
     if ck.names.pool.has_infer(g) || ck.names.pool.has_infer(w):
         return .Err("function type still open")
@@ -1005,7 +1012,7 @@ tests:
             ("change(fn(x):\n        k += 1\n        x\n    )", "taken"),
             # fn.type.ctor.inputs
             ("read(fn(x, y): x)", "closure parameter without a type"),
-            ("read(fn(): 1)", "type-mismatch: two functions"),
+            ("read(fn(): 1)", "refused"),
             ("read(fn(x): true)", "refused"),
         ]:
             source := "${head}fn f(n: i32) -> i32:\n    let k = n\n    $body\n"
@@ -1044,7 +1051,4 @@ tests:
             "taken",
         )
         check("fn f!(g: fn!(i32) -> i32) -> i32:\n    kept := g(5)\n    kept!()\n", "taken")
-        check(
-            "fn f() -> void:\n    kept := id(fn!(v: i64) -> i32: 1)\n",
-            "type-mismatch: a place without its node",
-        )
+        check("fn f() -> void:\n    kept := id(fn!(v: i64) -> i32: 1)\n", "refused")

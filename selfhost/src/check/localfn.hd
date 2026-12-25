@@ -492,11 +492,11 @@ tests:
             ),
             (
                 "pub fn f() -> i32:\n    fn g() -> i32:\n        \$.use(Log).log()\n    g()\n",
-                "missing requirement",
+                "refused",
             ),
             (
                 "fn f() -> i32 \$ Log:\n    fn g() -> i32 \$ Other:\n        \$.use(Log).log()\n    1\n",
-                "missing requirement",
+                "refused",
             ),
             (
                 "fn f() -> i32 \$ Log:\n    fn g(x: i32) -> i32:\n        if x == 0: \$.use(Log).log() else: g(x - 1)\n    g(1)\n",

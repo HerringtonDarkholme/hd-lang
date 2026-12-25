@@ -16,7 +16,7 @@ use pkg.resolve.generic_scope.{Entry, Scoped}
 use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
 use pkg.resolve.hints.ImportHint
 use pkg.resolve.inherent.{builtin_home, by_head, by_name}
-use pkg.resolve.item.{AliasUse, DERIVED, Generic, Item, ResultPath}
+use pkg.resolve.item.{AliasUse, DERIVED, Generic, Item, POISON_IMPL, ResultPath}
 use pkg.resolve.locals.Locals
 use pkg.resolve.names.{MEMBER, Names}
 use pkg.resolve.resolver.{Res, Resolver, Written}
@@ -241,6 +241,17 @@ impl Unit:
         i := self.store.units.get_mut(&unit)?
         modules := [for m in &i.modules => self.names.module(*m)]
         .Some((unit, modules, i.trait_impls()))
+
+    ## The targets of this unit's implementations that name no trait: such a
+    ## type may have any trait, so that the unknown name stays the one error
+    ## (`grammar.recovery.item`). No other unit of a closure has one.
+    pub fn poisoned_targets(&self) -> List[u32]:
+        let mut out: List[u32] = []
+        for (_, it) in &self.own:
+            match &it.data:
+                .Impl(data) if data.kind == POISON_IMPL => out.push(data.self_ty)
+                _ => pass
+        out
 
     ## The std module that holds a language type's implementations, as a
     ## definition of it, when the unit is there.

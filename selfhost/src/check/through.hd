@@ -30,7 +30,7 @@ fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Member?,
         arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
         vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
         match judge(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?:
-            .Fails(_) => continue
+            .Fails(_, _) => continue
             .Proves(_) => pass
             _ => return .Err("method of a reference no one proof gives")
         if arity != 0:

@@ -14,7 +14,6 @@
 ##   `NONE` when it has its own (`pkg.check.report`);
 ## - `DECLINED`: why. The Rust checker takes the body.
 use pkg.check.body.{Checked, Declined, check_module}
-use pkg.check.header.module_errors
 use pkg.check.report.encode_rows
 use pkg.resolve.names.Names
 use pkg.resolve.unit.UnitOut
@@ -50,8 +49,11 @@ pub fn checked_bodies(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List
         if files[&m.path] > 1:
             errors.blob(&encode_rows(&[]))
             continue
-        own := module_errors(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k])
-        errors.blob(&encode_rows(&own))
+        # gap: what `module_errors` finds is not sent until the Rust half of
+        # those checks (`hd_check::header`, run by the driver for every
+        # module) is off for a module this stage answers for: the user would
+        # see each error twice.
+        errors.blob(&encode_rows(&[]))
         checked := check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k])
         for c in &checked:
             rows.u32(word(k))

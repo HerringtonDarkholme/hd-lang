@@ -5,6 +5,7 @@
 ## A format spec is constant: its fields become call arguments.
 ##
 ## Cost: a constant number of calls a piece and value of the literal.
+use pkg.check.report.wrong_value
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.report.{Failed, Owing}
 use pkg.check.lends.Lent
@@ -575,7 +576,9 @@ fn read_count(ck: &mut Ck, count: &(Count?), n: usize) -> Result[u32?, Declined]
             solved := ck.shallow(t)
             if solved != u32(USIZE):
                 if ck.class(solved) != INT_LIT:
-                    return .Err("count of a format spec")
+                    # `expr.interp.spec.count.usize`
+                    v := wrong_value(ck, solved, "a width or a precision is a `usize`", n)?
+                    return .Ok(.Some(v._0))
                 ck.expect_ty(solved, u32(USIZE))?
             .Ok(.Some(r))
 
@@ -750,7 +753,7 @@ fn scalars(ck: &mut Ck, padded: u32?, p: &Piece, n: usize) -> Result[u32, Declin
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_after, functions}
+    use pkg.check.alone.{checked_after, functions, told}
     use pkg.tir.body.L_CAPTURED
     use pkg.tir.tag.REF
 
@@ -848,3 +851,9 @@ tests:
             ("X", "X"),
         ]:
             assert_equal(fields(text), says, reason=text)
+
+    it("takes a `usize` for a width"):
+        # expr.interp.spec.count.usize
+        for (ty, says) in [("i32", "1 type-mismatch"), ("string", "1 type-mismatch")]:
+            source := "fn f(n: i32, w: $ty) -> string: \"\${n:>\$w}\"\n"
+            assert_equal(told([], source), says, reason=ty)

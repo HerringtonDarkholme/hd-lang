@@ -6,6 +6,7 @@
 ## its own and advances it through a `&mut` to it.
 ##
 ## Cost: two solves of the loop's goals, and the pattern's match.
+use pkg.check.report.{error_value, wrong_value}
 use pkg.check.body.{Ck, Declined, Patterns, Value}
 use pkg.check.report.{report, shown}
 use pkg.check.bounds.CHOICE_BUILTIN
@@ -58,7 +59,10 @@ pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
         .Some(h) if ck.is_open(element) && ck.class(element) != GENERAL => ck.expect_ty(element, h)?
         _ => pass
     if !ck.numeric(element) || ck.shallow(element) == u32(CHAR):
-        return .Err("range of no number")
+        if ck.is_number(element) && ck.shallow(element) != u32(CHAR):
+            return .Err("range of a parameter")
+        # `expr.range.bound.numeric`
+        return wrong_value(ck, element, "a range's bounds are integers or floats", n)
     if of != names.known.range_from:
         inclusive := ck.src.direct_token(n, DOT_DOT_EQ).is_some()
         values.push(ck.b.const_value(u32(BOOL), if inclusive: 1 else: 0))
@@ -79,7 +83,7 @@ fn cursor_item(ck: &mut Ck, t: u32) -> Result[u32?, Declined]:
             if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
                 return .Err("goal with no one proof")
             .Ok(.Some(ck.infer.resolve(&mut ck.names.pool, item)))
-        .Fails(_) => .Ok(.None)
+        .Fails(_, _) => .Ok(.None)
         _ => .Err("loop over an open type")
 
 # A loop over the value at `n` of type `t`, which has no items. The type of the
@@ -254,7 +258,7 @@ pub fn iterate(
                             some := ck.infer.fresh(&mut ck.names.pool, GENERAL)
                             args := ck.names.pool.list(&[some])
                             match judge(ck, TraitRef { trait_, self_ty: st, args })?:
-                                .Fails(leaf) if leaf.trait_ == trait_ =>
+                                .Fails(leaf, _) if leaf.trait_ == trait_ =>
                                     return no_items(ck, st, source)
                                 _ => pass
                             made := trait_call(
@@ -299,7 +303,8 @@ pub fn iterate(
     let mut seen = Patterns {}
     bound := ck.pattern(pattern, item, .None, &mut seen)?
     # `flow.for.pattern.irrefutable`: it matches every item.
-    ck.covered(&seen.list, &[Arm { pattern: bound, guard: NONE }])?
+    if !seen.broken:
+        ck.covered(&seen.list, &[Arm { pattern: bound, guard: NONE }])?
     block := ck.b.open_block()
     entry := ck.paths.here()
     body(ck)?
@@ -323,7 +328,10 @@ pub fn iterate(
     arms := [Arm { pattern: top - 2, guard: NONE }, Arm { pattern: top - 1, guard: NONE }]
     seen.moving[option] = ck.moves(option)?
     seen.moving[next.ty] = ck.moves(next.ty)?
-    choose := ck.decided(seen, arms, (next.value, next.ty, false), n)?
+    choose := if seen.broken:
+        error_value(ck, n)._0
+    else:
+        ck.decided(seen, arms, (next.value, next.ty, false), n)?
     record := ck.b.record(&[choose, first, last])
     _ := ck.b.emit(MATCH, next.value, record, VOID, at)
     whole := ck.b.close_block(round, NONE, VOID, at)
@@ -351,7 +359,7 @@ impl Iterable[i32] for &Bag:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{verdict, verdict_of_loop}
+    use pkg.check.alone.{told, verdict, verdict_of_loop}
 
     it("advances the iterator that a `&mut` refers to"):
         assert_equal(
@@ -399,17 +407,14 @@ tests:
             # flow.loop.else.value
             ("    while stop(k):\n        break 1\n    else:\n        k\n", "taken"),
             ("    while stop(k):\n        pass\n    else:\n        2\n", "taken"),
-            (
-                "    while stop(k):\n        break\n    else:\n        2\n",
-                "break value of another loop form",
-            ),
-            ("    while stop(k):\n        break 1\n    2\n", "break value of another loop form"),
+            ("    while stop(k):\n        break\n    else:\n        2\n", "refused"),
+            ("    while stop(k):\n        break 1\n    2\n", "refused"),
             # flow.loop.else.type
             ("    while stop(k):\n        break true\n    else:\n        2\n", "refused"),
             ("    v := while stop(k):\n        break 1\n    else:\n        k\n    v\n", "taken"),
             (
                 "    v := while stop(k):\n        break true\n    else:\n        k\n    1\n",
-                "no common type",
+                "refused",
             ),
             # The inner loop's `break` is its own.
             (
@@ -426,3 +431,14 @@ tests:
             ),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)
+
+    it("takes numbers for the bounds of a range"):
+        for (e, says) in [
+            # expr.range.bound.numeric
+            ("true..false", "2 type-mismatch"),
+            ("s..s", "2 type-mismatch"),
+            ("c..c", "2 type-mismatch"),
+            ("1..s", "2 type-mismatch"),
+        ]:
+            source := "fn f(s: string, c: char) -> void:\n    _x := $e\n"
+            assert_equal(told([], source), says, reason=e)

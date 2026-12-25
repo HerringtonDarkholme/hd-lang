@@ -51,7 +51,7 @@ use pkg.types.impls.{
 }
 use pkg.types.intern.NONE
 use pkg.types.param_env.{ParamEnv, param_env}
-use pkg.types.pool.{EMPTY_LIST, Pool}
+use pkg.types.pool.{EMPTY_LIST, POISON, Pool}
 use pkg.types.sealed.{CopyDecl, Declarations, SealedTraits, TypeDecl}
 use pkg.types.solver.{GlobalMemo, global_memo, solver}
 
@@ -190,6 +190,18 @@ impl Declarations for Decls:
                     .None => pass
         false
 
+# What the type `t` is at its head, as a type: a declared type without its
+# arguments, a primitive, or `POISON` for any other form. A parameter, the
+# target of a blanket implementation, is `NONE`. That a declaration and a
+# primitive may have one number is harmless: a match only leaves a type alone.
+fn head_of(pool: &Pool, t: u32) -> u32:
+    match pool.get(t):
+        .Param(_, _) => NONE
+        .Prim(_) => t
+        .Adt(_, _) =>
+            pool.adt(t).map(fn(a): a._0).unwrap_or(POISON)
+        _ => POISON
+
 # The implementations `items` as a table (`impl_table`). Rows of one trait
 # come together; within one, Rust hd orders them by path, which decides
 # only between heads that overlap, and no two of a closure do.
@@ -278,7 +290,9 @@ pub enum Found:
     Proves(p: Proved)
     ## No implementation gives it, in any unit of the closure. The goal that
     ## failed is it, or a bound of the one implementation that fits.
-    Fails(leaf: TraitRef)
+    ## `derived` when a derived one would give it, but for a bound of a type
+    ## argument (`trait.derive.bound-unmet`).
+    Fails(leaf: TraitRef, derived: bool)
     ## Its one head is known, which teaches these, and a bound of it waits
     ## on an open type.
     Waits(learned: List[(u32, u32)])
@@ -315,6 +329,12 @@ pub struct Bounds:
     methods: Map[(u32, u32), (usize, u32)] = {}
     unclear: Set[(u32, u32)] = Set::new()
     indexed: Set[u32] = Set::new()
+    # Whether a bound of the body's parameters names no trait: its parameter
+    # may then have any (`finish` in `pkg.resolve.lower`).
+    pub vague: bool = false
+    # The heads (`head_of`) of the types that may have any trait, as an
+    # implementation of theirs names none.
+    poisoned: Set[u32] = Set::new()
     # The tuple and union templates whose steps for each member a solve asked
     # for (`TuplePlans`), which the port does not make: an answer that went
     # through one is not known to hold.
@@ -401,6 +421,7 @@ impl Bounds:
         self.methods = {}
         self.unclear = Set::new()
         self.indexed = Set::new()
+        self.vague = false
         let .Some(item) = self.u.item(def) else:
             return
         match &item.data:
@@ -517,6 +538,7 @@ impl Bounds:
                 break
             pool := &mut self.u.names.pool
             let .TraitValue(def, args, bindings) = pool.get(at) else:
+                self.vague = self.vague || at == POISON
                 continue
             if !self.env.push(t, def, args, bindings):
                 continue
@@ -594,11 +616,38 @@ impl Bounds:
         match answer:
             .Holds(obligations, evidence, learned) if obligations == NO_PROOF =>
                 self.proved(evidence, learned)
+            .Fails(_) if self.vague || self.may_have_any(goal) => .Unsure
             .Fails(info) =>
                 at := &info.leaf
-                .Fails(TraitRef { trait_: at.trait_, self_ty: at.self_ty, args: at.args })
+                derived := match info.chain.first():
+                    .Some(step) =>
+                        match step.origin:
+                            .Derived(_) => true
+                            _ => false
+                    .None => false
+                leaf := TraitRef { trait_: at.trait_, self_ty: at.self_ty, args: at.args }
+                .Fails(leaf, derived)
             .Stalled(_, learned) if headed => .Waits(learned)
             _ => .Unsure
+
+    # Whether a type that `goal` names has the head of one that may have any
+    # trait. Cost: a visit of each part, only when there is such a head.
+    fn may_have_any(&self, goal: TraitRef) -> bool:
+        if self.poisoned.is_empty():
+            return false
+        if self.poisoned.contains(&NONE):
+            return true
+        pool := &self.u.names.pool
+        let mut work = [goal.self_ty, pool.list_items(goal.args)...]
+        let mut seen: Set[u32] = Set::new()
+        while true:
+            let .Some(t) = work.pop() else:
+                break
+            if self.poisoned.contains(&head_of(pool, t)):
+                return true
+            if seen.insert(t):
+                pool.children(t, &mut work)
+        false
 
     ## Each implementation of `trait_` that a declared type `self_ty` may
     ## have: its definition, how many parameters it has, and the first
@@ -622,6 +671,8 @@ impl Bounds:
         let grew = self.read_goal(goal)
         if !self.universe:
             self.universe = true
+            for t in self.u.poisoned_targets():
+                _ := self.poisoned.insert(head_of(&self.u.names.pool, t))
             for unit in self.u.universe():
                 grew = self.read_impls(self.u.impls_in(unit)) || grew
         while true:

@@ -55,6 +55,34 @@ use pkg.check.closures.{
 }
 use pkg.check.conform.nonconforming
 use pkg.check.part.{FUNCTION, INITIALIZATION}
+use pkg.check.report.{
+    REFUSED,
+    Refusal,
+    erring,
+    meet_refused,
+    mismatch,
+    no_common_type,
+    not_unsigned,
+    error_value,
+    power_base,
+    no_result,
+    no_unary,
+    out_of_range,
+    shown,
+    fixed_elements,
+    no_conversion,
+    no_deref,
+    valueless,
+    no_propagation,
+    no_target,
+    no_value,
+    void_final,
+    callable,
+    report,
+    spoiled,
+    outcome,
+    stand_in,
+}
 use pkg.check.goals.{choose, settle_choice}
 use pkg.check.report.{
     Failed,
@@ -71,7 +99,7 @@ use pkg.check.report.{
 use pkg.resolve.diag.Diags
 use pkg.check.index.{index_expr, index_place, through_index}
 use pkg.check.iterate.{for_loop, loop_site, range_expr, while_loop}
-use pkg.check.operate.{built_in, operation, read_operand, sign}
+use pkg.check.operate.{built_in, no_operator, operation, read_operand, sign}
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
 use pkg.check.delegate.check_forwarders
 use pkg.check.dependent.dependent
@@ -122,7 +150,7 @@ use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.Uses
 use pkg.check.skipped.Paths
 use pkg.check.promote.{Step, promoted_field}
-use pkg.check.store.element_store
+use pkg.check.store.{element_store, tuple_places}
 use pkg.check.suspend.{
     await_value,
     awaited,
@@ -134,6 +162,7 @@ use pkg.check.suspend.{
 }
 use pkg.check.using.{direct_call, register, using_stmt}
 use pkg.check.vararg.{rest_tuple, vararg}
+use pkg.check.unmatched.{bind_poisoned, tuple_fits}
 use pkg.check.useful.{MATCH_WORK, usefulness}
 use pkg.check.update.{update_source, updated}
 use pkg.resolve.locals.Locals
@@ -315,6 +344,7 @@ use pkg.tir.marks.verify_marks
 use pkg.tir.topo.view
 use pkg.tir.wire.erase_deps
 use pkg.tir.tag.{
+    SCOPE,
     AND,
     AWAIT,
     BREAK,
@@ -437,6 +467,10 @@ pub struct Literal:
     pub value: u32
     pub text: string
     pub negated: bool
+    ## The expression or pattern it is, with its sign.
+    pub node: usize
+    ## Whether its digits name more than a `u64` holds.
+    pub over: bool
 
 ## What the bodies of one module are checked against.
 pub struct Module:
@@ -811,7 +845,7 @@ pub fn withdraw(out: &mut List[Checked]) -> void:
             failed.push(out[i].def)
         for e in &out[i].uses.edges:
             callers.get_or_insert(e.callee, []).push(i)
-        for (e, _) in &out[i].uses.waits:
+        for (e, _, _) in &out[i].uses.waits:
             callers.get_or_insert(e.callee, []).push(i)
     while !failed.is_empty():
         let .Some(d) = failed.pop() else:
@@ -829,6 +863,16 @@ pub struct Joined:
     pub slot: u32
     pub value: u32
     pub syn: u32
+
+# A `?` whose operand's kind the inferred result `target` of its function
+# gives: the operand, the type of its payload, the instruction kept for it
+# and its node.
+pub struct OpenTry:
+    pub target: u32
+    pub operand: Value
+    pub success: u32
+    pub slot: u32
+    pub node: usize
 
 # Whether no parameter of `gs` is a row or a constant. A lifetime is a
 # parameter that every use gives one argument.
@@ -849,6 +893,8 @@ pub struct Patterns:
     # that moves.
     pub names: Set[u32] = Set::new()
     pub moves: bool = false
+    # Whether an error of a pattern is reported: the match is not judged.
+    pub broken: bool = false
     # The type of each name that takes a reference to its payload, and
     # whether that is a `&mut` (`ref.match.borrow`).
     pub borrowed: Map[u32, (u32, bool)] = {}
@@ -922,6 +968,8 @@ pub struct Ck:
     # The open loops' labels.
     pub loops: List[(u32, u32)] = []
     pub literals: List[Literal] = []
+    # The negated operands of an open type, and where each is negated.
+    pub negations: List[(u32, usize)] = []
     # The function's place in the source, which orders the top level.
     pub node: usize
     # The result of the last call of a `@must_use` function.
@@ -994,6 +1042,12 @@ pub struct Ck:
     # The open places where values join into their least common type, by
     # the type variable they join (`types.lct`).
     pub joins: Map[u32, List[Joined]] = {}
+    # The variables whose values were reported to have no common type.
+    pub unjoined: Set[u32] = Set::new()
+    # Each `?` that returns to an inferred result: that result, whether the
+    # operand is an optional, and its node; and those that wait for its kind.
+    pub exits: List[(u32, bool, usize)] = []
+    pub tries: List[OpenTry] = []
     # The guards of each match.
     pub guards: List[Guards] = []
     # The names of the type, row and const parameters in scope.
@@ -1285,7 +1339,7 @@ impl Ck:
 
     # Whether a value of the solved type `t`, which the port checks, copies.
     pub fn carry(&mut self, t: u32) -> Result[bool, Declined]:
-        if t == VOID || t == NEVER:
+        if t == VOID || t == NEVER || spoiled(self, t):
             return .Ok(true)
         self.assume()
         self.m.contained.check(&mut *self.m.bounds, t)?
@@ -1387,9 +1441,22 @@ impl Ck:
         self.joins[v] = []
         v
 
-    # Ends the join `var`: each value converts to the type they joined to.
+    # Ends the join `var`: each value converts to the type they joined to. A
+    # `?` that left a function whose inferred result is `var` needs a result
+    # of its own kind (`expr.try.misuse.target`).
     pub fn close_join(&mut self, var: u32) -> void:
         joined := self.infer.resolve(&mut self.names.pool, var)
+        failed := self.unjoined.contains(&var) || joined == POISON
+        kind := self.names.pool.adt(joined).map(fn(a): a._0).unwrap_or(NONE)
+        while true:
+            let .Some((target, optional, n)) = self.exits.last() else:
+                break
+            if target != var:
+                break
+            _ := self.exits.pop()
+            needs := if optional: self.names.known.option else: self.names.known.result
+            if !failed && kind != needs:
+                no_target(self, optional, joined, n)
         layers := self.option_layers(joined)
         for x in self.joins.remove(&var).unwrap_or([]):
             wraps := self.option_layers(x.ty) < layers
@@ -1428,25 +1495,25 @@ impl Ck:
     # `types.lct.optional`: a plain value and an optional one of its type
     # meet in the optional type, one layer apart. `.None` when neither is
     # the case.
-    pub fn join_optional(&mut self, got: u32, var: u32) -> Result[bool, Declined]:
+    pub fn join_optional(&mut self, got: u32, var: u32) -> Result[bool?, Declined]:
         has := self.option_layers(got)
         layers := self.option_layers(var)
         if has == layers:
-            return .Ok(false)
+            return .Ok(.Some(false))
         if has + 1 != layers && layers + 1 != has:
-            return .Err("no common type")
+            return .Ok(.None)
         let (outer, plain) = if has < layers: (var, got) else: (got, var)
         let .Some(inner) = self.option_arg(outer) else:
-            return .Err("no common type")
-        if self.class(plain) == GENERAL && self.open_within(plain):
+            return .Ok(.None)
+        if self.is_open(plain) && self.class(plain) == GENERAL:
             return .Err("open type in a join")
         if self.infer.unify_join(&mut self.names.pool, inner, plain).is_some():
-            return .Err("no common type")
+            return .Ok(.None)
         full := self.infer.resolve(&mut self.names.pool, outer)
         if self.names.pool.has_infer(full):
             return .Err("open type in a join")
         if has < layers:
-            return .Ok(true)
+            return .Ok(.Some(true))
         # The site widens, and each earlier value is wrapped or equal.
         let mut reached: List[u32] = []
         match self.joins.get(&var):
@@ -1456,13 +1523,17 @@ impl Ck:
         for t in reached:
             found := self.infer.resolve(&mut self.names.pool, t)
             if found != full && found != element:
-                return .Err("no common type")
+                return .Ok(.None)
         self.infer.rebind(&mut self.names.pool, var, full)
-        .Ok(true)
+        .Ok(.Some(true))
 
     # A value of type `got` that joins `var` (`Ck::join_value`). An optional
     # layer is the one conversion between the types here.
-    pub fn join_value(&mut self, v: u32, got: u32, var: u32, syn: u32) -> Result[u32, Declined]:
+    pub fn join_value(&mut self, v: u32, got: u32, var: u32, n: usize) -> Result[u32, Declined]:
+        # A place reports once: after a value that does not join, the others
+        # are not compared.
+        if self.unjoined.contains(&var):
+            return stand_in(self, v, var, n)
         # The first value solves the variable. One still open is aliased
         # rather than bound, so a later widening leaves its own type alone.
         let first: u32? = match self.shape(var):
@@ -1474,12 +1545,14 @@ impl Ck:
                 false
             (.Some(_), _) => self.infer.unify(&mut self.names.pool, var, got).is_some()
             (.None, _) =>
-                (
-                    !self.join_optional(got, var)?
-                    && self.infer.unify_join(&mut self.names.pool, var, got).is_some()
-                )
+                match self.join_optional(got, var)?:
+                    .Some(true) => false
+                    .Some(false) => self.infer.unify_join(&mut self.names.pool, var, got).is_some()
+                    .None => true
         if failed:
-            return .Err("no common type")
+            no_common_type(self, got, var, n)?
+            _ := self.unjoined.insert(var)
+            return stand_in(self, v, var, n)
         # Types that hold references of two kinds may unify to either
         # (`types.lct.conversions`).
         a := self.infer.resolve(&mut self.names.pool, got)
@@ -1488,11 +1561,18 @@ impl Ck:
             return .Err("references that join")
         if a != b && (self.names.pool.has_fn(a) || self.names.pool.has_fn(b)):
             if self.option_layers(a) == self.option_layers(b):
+                top := callable(&self.names.pool.get(a)) || callable(&self.names.pool.get(b))
+                # Rows meet only at the top (`types.lct.no-combine`).
+                if !top && self.option_layers(a) == 0:
+                    no_common_type(self, a, b, n)?
+                    _ := self.unjoined.insert(var)
+                    return stand_in(self, v, var, n)
                 union_rows(self, var, (a, b))?
             else if self.option_arg(a) != .Some(b) && self.option_arg(b) != .Some(a):
                 return .Err("functions without a common type")
         slot := self.b.reserve()
         self.b.body.ty[usize(slot)] = got
+        syn := self.syn(n)
         match self.joins.get_mut(&var):
             .Some(values) => values.push(Joined { ty: got, slot, value: v, syn })
             .None => pass
@@ -1525,7 +1605,7 @@ impl Ck:
         ):
             return .Ok(v)
         if self.joins.contains_key(&want):
-            return self.join_value(v, got, want, self.syn(n))
+            return self.join_value(v, got, want, n)
         # Literals inside a reference meet the known type, as they do in any
         # value (`types.literal.local.class.meet`).
         known := self.infer.resolve(&mut self.names.pool, w)
@@ -1545,8 +1625,11 @@ impl Ck:
                 tv := self.infer.resolve(pool, to)
                 if !same && pool.trait_value(tv).is_some():
                     return as_dyn(self, (v, g), tv, w, .Dyn, n)
+                if !counted && other:
+                    return .Err("local-reference-escapes: escaping local reference")
                 if self.infer.unify(pool, from, to).is_some():
-                    return .Err("reference conversion")
+                    mismatch(self, g, whole, n)?
+                    return stand_in(self, v, w, n)
                 if counted == other:
                     # A shared reference to a type still open here is a
                     # conversion, though none may be left once it is solved
@@ -1554,8 +1637,6 @@ impl Ck:
                     if from_mut == to_mut && (to_mut || same || literal):
                         return .Ok(v)
                     return .Ok(self.b.coerce(C_WEAKEN, NONE, v, w, self.syn(n)))
-                if !counted:
-                    return .Err("local-reference-escapes: escaping local reference")
                 # A counted reference lends itself (`ref.convert.lend`).
                 spot := Spot { root: .Deref(v, g), path: [], ty: to }
                 return .Ok(self.make_ref(&spot, to_mut, false, self.syn(n)))
@@ -1654,15 +1735,31 @@ impl Ck:
             if last && valued && self.src.kind(s) == EXPR_STMT:
                 e := self.parts(s)[0]
                 if self.src.kind(e) == IF_EXPR && self.src.child(e, ELSE_CLAUSE).is_none():
-                    return .Err("missing else")
+                    if self.fn_body != block:
+                        return .Err("missing else")
+                    let .Some(w) = want else:
+                        return .Err("missing else")
+                    _ := self.expr(e, .Some(VOID))?
+                    no_result(self, w, s)?
+                    diverged = true
+                    continue
                 let (r, t) = self.expr(e, want)?
                 if self.shallow(t) == NEVER:
                     diverged = true
                     continue
                 match want:
                     .Some(w) =>
-                        if self.shallow(t) == VOID && !self.open_within(w):
-                            return .Err("missing value")
+                        if (
+                            self.shallow(t) == VOID
+                            && self.shallow(w) != VOID
+                            && !self.open_within(w)
+                        ):
+                            if self.fn_body != block:
+                                no_value(self, w, block, false)?
+                            else:
+                                no_result(self, w, s)?
+                            diverged = true
+                            continue
                         tail = .Some(self.coerce(r, t, w, e)?)
                         ty = w
                     .None =>
@@ -1681,7 +1778,13 @@ impl Ck:
                     if self.names.pool.has_infer(found) && self.class(found) == GENERAL:
                         self.expect_ty(u32(VOID), found)?
                     else if found != VOID && found != NEVER:
-                        return .Err("missing value")
+                        if self.fn_body != block:
+                            no_value(self, w, block, false)?
+                        else:
+                            # Where the body falls through from.
+                            at := if stmts.is_empty(): block else: stmts[stmts.len() - 1]
+                            no_result(self, w, at)?
+                        diverged = true
                 .None => pass
         if diverged && tail.is_none():
             ty = NEVER
@@ -1707,7 +1810,7 @@ impl Ck:
             if self.discards(t):
                 return .Err("discarded must-use value")
             if void_tail && t != VOID && t != NEVER:
-                return .Err("value in a void function")
+                void_final(self, v, t, kids[0])?
             return .Ok(if t == NEVER: NEVER else: VOID)
         if kind == FN_DECL:
             local_fn(self, s)?
@@ -1724,12 +1827,14 @@ impl Ck:
         if kind == ASSIGNMENT_STMT:
             return self.assign(s, kids[0], kids[1])
         if kind == RETURN_STMT:
-            if self.top.is_some():
-                return .Err("return outside a function")
+            # `flow.return.outside`: a closure is a function, a block is not.
+            if self.top.is_some() && self.suspends.is_empty():
+                report(self, "return-outside-function", s, "`return` needs a function or closure")
+                return .Ok(NEVER)
             ret := self.ret
             r := if kids.is_empty():
                 if self.shallow(ret) != VOID:
-                    return .Err("return without a value")
+                    return .Err("type-mismatch: return without a value")
                 NONE
             else:
                 let (v, t) = self.expr(kids[0], .Some(ret))?
@@ -1738,15 +1843,26 @@ impl Ck:
             return .Ok(NEVER)
         if kind == BREAK_STMT || kind == CONTINUE_STMT:
             if self.loops.is_empty():
-                return .Err("break outside a loop")
+                word := if kind == BREAK_STMT: "break" else: "continue"
+                report(self, "break-outside-loop", s, "`$word` needs a loop around it")
+                return .Ok(NEVER)
             let (label, result) = self.loops[self.loops.len() - 1]
             if kind == CONTINUE_STMT:
                 _ := self.b.emit(CONTINUE, label, NONE, NEVER, self.syn(s))
                 return .Ok(NEVER)
             # A loop with `else` takes a value from each `break`, and another
             # none (`flow.loop.else.value`).
-            if kids.is_empty() != (result == NONE):
-                return .Err("break value of another loop form")
+            if !kids.is_empty() && result == NONE:
+                report(
+                    self,
+                    "break-value-context",
+                    kids[0],
+                    "only a loop with `else` takes a `break` value",
+                )
+                return .Ok(NEVER)
+            if kids.is_empty() && result != NONE:
+                report(self, "break-value-context", s, "a loop with `else` needs a `break` value")
+                return .Ok(NEVER)
             let v = NONE
             if result != NONE:
                 let (r, t) = self.expr(kids[0], .Some(result))?
@@ -2018,7 +2134,7 @@ impl Ck:
             x
         else:
             self.expr(rhs, want)?
-        if self.shallow(found) == NEVER || self.shallow(found) == VOID:
+        if valueless(self, found, want):
             return .Err("binding of no value")
         let (r, ty) = match want:
             .Some(w) => (self.coerce(v, found, w, rhs)?, w)
@@ -2089,7 +2205,10 @@ impl Ck:
             return .Err("shift")
         let want: u32? = if op == SHL || op == SHR: .None else: .Some(t)
         let (r, rt) = self.expr(rhs, want)?
-        let (v, vt) = self.operate(op, (cur, t), (r, rt), s)?
+        if spoiled(self, t) || spoiled(self, rt):
+            return .Ok(error_value(self, s)._0)
+        right := read_operand(self, op, (r, rt), rhs)?
+        let (v, vt) = self.operate(op, (cur, t), right, rhs, s)?
         self.coerce(v, vt, t, s)
 
     # An assignment to what a `&mut` or `*mut` refers to, or to a field of a
@@ -2105,6 +2224,8 @@ impl Ck:
         kind := self.src.kind(lhs)
         if kind == CALL_EXPR:
             return call_place(self, s, lhs, rhs)
+        if kind == TUPLE_EXPR && self.assign_op(lhs) == EQ:
+            return tuple_places(self, s, lhs, rhs)
         if kind != FIELD_EXPR && kind != DEREF_EXPR:
             return .Err("assignment to a value")
         if self.writes_global(lhs)?:
@@ -2226,7 +2347,7 @@ impl Ck:
         if kind == DEREF_EXPR:
             let (r, t) = self.expr(self.parts(n)[0], .None)?
             let .Some(inner) = self.ref_inner(t) else:
-                return .Err("dereference of no reference")
+                return no_deref(self, t, n)
             if self.names.pool.trait_value(inner).is_some():
                 return .Err("trait value read whole")
             return .Ok(self.deref(r, t, self.syn(n)))
@@ -2611,7 +2732,8 @@ impl Ck:
         if kind == DEREF_EXPR:
             let (r, t) = self.expr(self.parts(n)[0], .None)?
             let .Some(ty) = self.ref_inner(t) else:
-                return .Err("dereference of no reference")
+                let (v, t) = no_deref(self, t, n)?
+                return .Ok(.Value(v, t))
             return .Ok(.Place(Spot { root: .Deref(r, t), path: [], ty }))
         if kind == INDEX_EXPR:
             return .Ok(.Place(index_place(self, n, use_)?))
@@ -2725,33 +2847,64 @@ impl Ck:
     # error that `From` converts is left to Rust hd.
     pub fn try_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         target := self.ret
-        if self.joins.contains_key(&target):
-            return .Err("propagation to an inferred result")
+        inferred := self.joins.contains_key(&target)
         ret := self.infer.resolve(&mut self.names.pool, target)
-        known := &self.names.known
-        let .Some((kind, targs)) = self.names.pool.adt(ret) else:
-            return .Err("propagation from another result")
-        optional := kind == known.option
-        if !optional && kind != known.result:
-            return .Err("propagation from another result")
         success := match want:
             .Some(w) => self.shallow(w)
             .None => self.infer.fresh(&mut self.names.pool, GENERAL)
-        let mut args = self.names.pool.list_items(targs)
-        args[0] = success
-        hint := self.applied(kind, self.names.pool.list(&args))
+        hint := self.propagated(ret, success)
         e := self.parts(n)[0]
-        let (r, found) = self.expr(e, .Some(hint))?
+        let (r, found) = self.expr(e, hint)?
         let t = self.infer.resolve(&mut self.names.pool, found)
         if self.names.pool.has_infer(t):
-            mark := self.infer.snapshot()
-            if self.infer.unify(&mut self.names.pool, t, hint).is_some():
-                self.infer.rollback(mark)
-            t = self.infer.resolve(&mut self.names.pool, t)
-        let .Some((of, from)) = self.names.pool.adt(t) else:
-            return .Err("propagation of another value")
-        if of != kind:
-            return .Err("propagation of another value")
+            match hint:
+                .Some(h) => t = self.meet_hint(t, h)
+                .None => pass
+        if inferred && self.is_open(ret) && self.is_open(t) && self.class(t) == GENERAL:
+            # A later return gives the operand its kind
+            # (`expr.try.expected.inferred-kind`).
+            slot := self.b.reserve()
+            self.b.body.ty[usize(slot)] = success
+            self.tries.push(OpenTry { target, operand: (r, t), success, slot, node: n })
+            return .Ok((slot, success))
+        self.lower_try((r, t), target, n)
+
+    # The type `t`, solved by `hint` where that fits.
+    fn meet_hint(&mut self, t: u32, hint: u32) -> u32:
+        mark := self.infer.snapshot()
+        if self.infer.unify(&mut self.names.pool, t, hint).is_some():
+            self.infer.rollback(mark)
+        self.infer.resolve(&mut self.names.pool, t)
+
+    # The type that the operand of a `?` for a value of type `success` is
+    # expected to have in a function of the result `ret`
+    # (`expr.try.expected`).
+    fn propagated(&mut self, ret: u32, success: u32) -> u32?:
+        let (kind, targs) = self.names.pool.adt(ret)?
+        known := &self.names.known
+        if kind != known.option && kind != known.result:
+            return .None
+        let mut args = self.names.pool.list_items(targs)
+        args[0] = success
+        .Some(self.applied(kind, self.names.pool.list(&args)))
+
+    # `?` at `n` on the value `v` in a function whose result is `target`
+    # (`Ck::try_return`, `Ck::lower_try`). An inferred result joins the
+    # failure's own error type (`expr.try.convert.inferred-closure`).
+    fn lower_try(&mut self, v: Value, target: u32, n: usize) -> Result[Value, Declined]:
+        let (r, t) = v
+        results := self.names.known.result
+        let (of, from) = self.names.pool.adt(t).unwrap_or((NONE, EMPTY_LIST))
+        optional := of == self.names.known.option
+        let ret = self.infer.resolve(&mut self.names.pool, target)
+        if self.joins.contains_key(&target) && (optional || of == results):
+            self.exits.push((target, optional, n))
+            let mut args = self.names.pool.list_items(from)
+            args[0] = self.infer.fresh(&mut self.names.pool, GENERAL)
+            ret = self.applied(of, self.names.pool.list(&args))
+        let (kind, targs) = self.names.pool.adt(ret).unwrap_or((NONE, EMPTY_LIST))
+        if of != kind || (!optional && of != results):
+            return no_propagation(self, t, ret, n)
         syn := self.syn(n)
         inner := self.names.pool.list_at(from, 0)
         # `Some` is the optional's second variant, `Ok` the result's first.
@@ -2763,9 +2916,10 @@ impl Ck:
         let mut kept: List[u32] = []
         if !optional:
             et := self.names.pool.list_at(from, 1)
+            into := self.names.pool.list_at(targs, 1)
             failure := self.b.payload(r, 1, 0, READ_USE, et, syn)
-            if self.infer.unify(&mut self.names.pool, et, args[1]).is_some():
-                return .Err("propagation that converts the error")
+            if self.infer.unify(&mut self.names.pool, et, into).is_some():
+                no_conversion(self, et, into, n)?
             kept.push(failure)
         payload := self.b.record(&kept)
         left := self.b.emit(NEW_VARIANT, 1 - good, payload, ret, syn)
@@ -2774,6 +2928,32 @@ impl Ck:
         failed := self.b.close_block(other, NONE, NEVER, syn)
         table := self.b.record(&[good, ok, failed])
         .Ok((self.b.emit(SWITCH_TAG, r, table, inner, syn), inner))
+
+    # Ends each `?` that waits for the inferred result `target` of the
+    # function that ends here, before its root block does
+    # (`Ck::finish_tries`).
+    pub fn finish_tries(&mut self, target: u32) -> Result[void, Declined]:
+        # A nested function has ended its own, so those of `target` are last.
+        let from = self.tries.len()
+        while from > 0 && self.tries[from - 1].target == target:
+            from -= 1
+        for w in self.tries.split_off(from):
+            let (r, t0) = w.operand
+            ret := self.infer.resolve(&mut self.names.pool, target)
+            let t = self.infer.resolve(&mut self.names.pool, t0)
+            match self.propagated(ret, w.success):
+                .Some(hint) =>
+                    if self.names.pool.has_infer(t):
+                        t = self.meet_hint(t, hint)
+                .None => pass
+            block := self.b.open_block()
+            let (v, found) = self.lower_try((r, t), target, w.node)?
+            value := self.coerce(v, found, w.success, w.node)?
+            syn := self.syn(w.node)
+            root := self.b.close_block(block, value, w.success, syn)
+            none := self.b.record(&[])
+            _ := self.b.fill(w.slot, SCOPE, root, none, w.success, syn)
+        .Ok(())
 
     # A new object that holds `v`, as a place (`Ck::hold`).
     pub fn hold(&mut self, v: u32, t: u32, syn: u32) -> Spot:
@@ -3206,6 +3386,7 @@ impl Ck:
         # The expected rest tuple, and its rest's list type.
         let whole = NONE
         let tail = NONE
+        let misfit = false
         match want:
             .Some(w) if !self.joins.contains_key(&w) =>
                 at := self.shallow(w)
@@ -3219,9 +3400,8 @@ impl Ck:
                             elems.len() <= plain.len()
                         if fits:
                             wants = elems
-                        else if rest != NONE:
-                            return .Err("tuple of another length")
-                        if rest != NONE:
+                        misfit = rest != NONE && !fits
+                        if rest != NONE && fits:
                             whole = at
                             tail = rest
                     .None => pass
@@ -3259,6 +3439,9 @@ impl Ck:
                 last = .Some(r)
             else:
                 last = .Some(self.coerce(r, t, tail, operand)?)
+        if misfit:
+            # `expr.tuple.rest.collect`, `expr.tuple.rest.spread`
+            return fixed_elements(self, want.unwrap_or(NONE), plain.len(), n)
         if tail != NONE:
             if whole == NONE:
                 whole = self.names.pool.product(self.names.pool.list(&tys), tail)
@@ -3478,11 +3661,11 @@ impl Ck:
                 if self.lit_arg != .Some(n):
                     return literal_call(self, n, suffix, SUFFIX, want)
                 self.lit_arg = .None
-                return .Ok(self.number(t)?._0)
-        self.literal_at(t)
+                return .Ok(self.number(t, n)?._0)
+        self.literal_at(t, n)
 
-    # The literal of the token `t`.
-    pub fn literal_at(&mut self, t: u32) -> Result[Value, Declined]:
+    # The literal of the token `t`, which the expression or pattern `n` is.
+    pub fn literal_at(&mut self, t: u32, n: usize) -> Result[Value, Declined]:
         token := self.src.tkind(t).unwrap_or(0)
         if token == KW_TRUE || token == KW_FALSE:
             bits := if token == KW_TRUE: 1u64 else: 0u64
@@ -3496,18 +3679,19 @@ impl Ck:
             let .Some(c) = text.chars().next() else:
                 return .Err("character literal")
             return .Ok((self.b.const_value(u32(CHAR), u64(c.to_u32())), u32(CHAR)))
-        let ((r, lt), suffix) = self.number(t)?
+        let ((r, lt), suffix) = self.number(t, n)?
         if suffix.is_empty():
             return .Ok((r, lt))
         let .Some(p) = self.primitive(suffix) else:
             return .Err("literal suffix")
         if p >= u32(BOOL):
             return .Err("literal suffix")
-        self.expect_ty(lt, p)?
+        # `types.literal.primitive.kind`
+        self.expect_at(lt, p, n)?
         .Ok((r, p))
 
-    # The number of the token `t` without its suffix, and that.
-    fn number(&mut self, t: u32) -> Result[(Value, string), Declined]:
+    # The number of the token `t` of `n` without its suffix, and that.
+    fn number(&mut self, t: u32, n: usize) -> Result[(Value, string), Declined]:
         if self.src.tkind(t) != .Some(NUMBER):
             return .Err("literal")
         let (digits, suffix) = split_suffix(self.src.text(t))
@@ -3516,17 +3700,21 @@ impl Ck:
         value := match radix:
             .Some((radix, digits)) => u64::parse_radix(digits, radix)
             .None => u64::parse_radix(text, 10)
-        let (bits, class) = match value:
-            .Ok(v) => (v, INT_LIT)
+        let (bits, class, over) = match value:
+            .Ok(v) => (v, INT_LIT, false)
             .Err(_) =>
-                if radix.is_some() || decimal_digits(text):
+                if radix.is_some():
                     return .Err("literal range")
-                let .Ok(f) = text.parse::[f64]() else:
-                    return .Err("float literal")
-                (f.to_bits(), FLOAT_LIT)
+                if decimal_digits(text):
+                    # Out of the range of every integer type.
+                    (~0u64, INT_LIT, true)
+                else:
+                    let .Ok(f) = text.parse::[f64]() else:
+                        return .Err("float literal")
+                    (f.to_bits(), FLOAT_LIT, false)
         lt := self.infer.fresh(&mut self.names.pool, class)
         r := self.b.const_value(lt, bits)
-        self.literals.push(Literal { value: r, text, negated: false })
+        self.literals.push(Literal { value: r, text, negated: false, node: n, over })
         .Ok(((r, lt), suffix))
 
     # The primitive type named `name`.
@@ -3551,6 +3739,8 @@ impl Ck:
     pub fn unary(&mut self, n: usize, e: usize, want: u32?) -> Result[Value, Declined]:
         op := self.src.tkind(self.first(n)).unwrap_or(0)
         let (r, t) = self.expr(e, want)?
+        if spoiled(self, t):
+            return .Ok(error_value(self, n))
         # `+x`, `-x` and `~x` read what a reference refers to
         # (`expr.op.ref-read`).
         let (r, t) = if op == BANG: (r, t) else: read_operand(self, op, (r, t), e)?
@@ -3564,47 +3754,49 @@ impl Ck:
         if signs && self.src.tkind(self.first(core)) == .Some(NUMBER):
             self.infer.mark_signed(&mut self.names.pool, t)
         if op == BANG:
-            self.expect_ty(t, u32(BOOL))?
+            self.expect_at(t, u32(BOOL), e)?
             return .Ok((self.b.prim(P_NOT, &[r], t, self.syn(n)), t))
         found := self.shallow(t)
         if op == TILDE:
             whole := (found < u32(CHAR) && is_integer(u8(found))) || built_in(self, op, true, found)
             if !whole && self.class(found) != INT_LIT && self.class(found) != SIGNED_INT_LIT:
-                return if self.numeric(t): .Err("complement") else: sign(self, op, r, t, n)
+                return if self.numeric(t): no_unary(self, "~", t, n) else: sign(self, op, r, t, n)
             return .Ok((self.b.prim(P_NOT, &[r], t, self.syn(n)), t))
         if op == MINUS && !(self.numeric(t) || built_in(self, op, true, found)):
             return sign(self, op, r, t, n)
         if !self.is_number(t) || found == u32(CHAR) || found == NEVER:
-            return .Err("operand type")
+            return no_unary(self, if op == PLUS: "+" else: "-", t, n)
         if op == PLUS:
             return .Ok((r, t))
         if found < u32(CHAR) && is_unsigned(u8(found)):
-            return .Err("negated unsigned")
+            return no_unary(self, "-", t, n)
         if !constant:
             # The operand's type is known only once the body settles.
             if self.names.pool.has_infer(found):
-                return .Err("negated open literal")
+                self.negations.push((found, n))
             return .Ok((self.b.prim(P_NEG, &[r], t, self.syn(n)), t))
         let (ct, bits) = self.b.body.consts[usize(r & ~CONST_BIT)]
         floats := self.class(found) == FLOAT_LIT || (found < u32(CHAR) && is_float(u8(found)))
         opposite := if floats: bits ^ (1u64 << 63) else: 0u64.wrapping_sub(bits)
         negated := self.b.const_value(ct, opposite)
-        self.negate_literal(r, negated)
+        self.negate_literal(r, negated, n)
         .Ok((negated, t))
 
     # Replaces the literal `r`, the operand just checked, by its negation
-    # `negated`. Each literal is a constant of its own and an operand holds
+    # `negated`, which is `n`. Each literal is a constant of its own and an operand holds
     # no other, so it is the last one, and the order stays that of Rust hd,
     # which removes the entry and adds the negation at the end.
-    pub fn negate_literal(&mut self, r: u32, negated: u32) -> void:
+    pub fn negate_literal(&mut self, r: u32, negated: u32, n: usize) -> void:
         self.m.u.work += 1
         let text = ""
+        let over = false
         match self.literals.last():
             .Some(x) if x.value == r =>
                 text = x.text
+                over = x.over
                 _ := self.literals.pop()
             _ => pass
-        self.literals.push(Literal { value: negated, text, negated: true })
+        self.literals.push(Literal { value: negated, text, negated: true, node: n, over })
 
     # `n` without its parentheses.
     pub fn unwrapped(&self, n: usize) -> usize:
@@ -3622,27 +3814,39 @@ impl Ck:
     pub fn power(&mut self, n: usize) -> Result[Value, Declined]:
         kids := self.parts(n)
         let (a, at) = self.expr(kids[0], .None)?
+        if spoiled(self, at):
+            _ := self.expr(kids[1], .None)?
+            return .Ok(error_value(self, n))
         base := self.shallow(at)
         if !self.numeric(at) || base == u32(CHAR) || base == NEVER:
-            return .Err("power base")
+            return power_base(self, at, n)
         floats := self.class(base) == FLOAT_LIT || (base < u32(CHAR) && is_float(u8(base)))
         want := if floats: at else: u32(U32)
         let (c, ct) = self.expr(kids[1], .Some(want))?
         if floats:
-            self.expect_ty(ct, at)?
-        else:
-            self.unsigned_count(ct, false)?
+            self.expect_at(ct, at, kids[1])?
+        else if !self.unsigned_count(ct, kids[1], "an exponent", false)?:
+            return .Ok(error_value(self, n))
         .Ok((self.b.prim(P_POW, &[a, c], at, self.syn(n)), at))
 
-    # A shift count or an exponent, which is unsigned.
-    pub fn unsigned_count(&mut self, ct: u32, negated_ok: bool) -> Result[void, Declined]:
+    # Whether the value at `n` of the type `ct`, a shift count or an
+    # exponent, is unsigned. One that is not is reported.
+    pub fn unsigned_count(
+        &mut self,
+        ct: u32,
+        n: usize,
+        what: string,
+        negated_ok: bool,
+    ) -> Result[bool, Declined]:
         c := self.shallow(ct)
         class := self.class(c)
         if class == INT_LIT || (class == SIGNED_INT_LIT && negated_ok):
-            return self.expect_ty(c, u32(U32))
+            self.expect_ty(c, u32(U32))?
+            return .Ok(true)
         if c < u32(CHAR) && is_unsigned(u8(c)):
-            return .Ok(())
-        .Err("unsigned count")
+            return .Ok(true)
+        not_unsigned(self, c, n, what)?
+        .Ok(false)
 
     # A call of a function by its name, or a cast.
     # `block` is the trailing block that gives its last argument.
@@ -3650,7 +3854,7 @@ impl Ck:
         bang := awaits(self, n)
         out := self.call_form(n, block, bang, want)?
         if bang:
-            awaited(self, out._0)?
+            awaited(self, out._0, n)?
         .Ok(out)
 
     # The call `n`, `bang` when it is a bang call.
@@ -3809,7 +4013,7 @@ impl Ck:
             return .Err("newtype of a joined value")
         kept := self.names.pool.subst_owner(inner, c.def, &vars)
         let (r, from) = self.expr(args[0], .Some(kept))?
-        if self.shallow(from) == NEVER || self.shallow(from) == VOID:
+        if valueless(self, from, .Some(kept)):
             return .Err("argument without a value")
         match self.unwrapped_newtype((r, from), t, args[0])?:
             .Some(v) => return .Ok(v)
@@ -3957,7 +4161,7 @@ impl Ck:
             if self.names.pool.trait_value(solved).is_some():
                 return .Err("parameter that is a trait value")
         through := chosen(self, c)?
-        call_needs(self, c, &sig.generics, &vars, sig.row)?
+        call_needs(self, c, &sig.generics, &vars, sig.row, n)?
         # The result has the types its arguments solved
         # (`Ck::open_projections`).
         ret = self.normal(self.infer.resolve(&mut self.names.pool, ret))
@@ -3970,7 +4174,7 @@ impl Ck:
         let none: Providers = .None
         bang := sig.suspends && awaits(self, n)
         if bang:
-            bang_context(self)?
+            bang_context(self, n)?
         else if sig.suspends:
             ret = cold(self, ret)
         match &accessor:
@@ -4093,12 +4297,12 @@ impl Ck:
             left := match checked:
                 .Some(v) => v
                 .None => self.expr(l, .Some(u32(BOOL)))?
-            self.expect_ty(left._1, u32(BOOL))?
+            self.expect_at(left._1, u32(BOOL), l)?
             block := self.b.open_block()
             all := op == AND_AND
             self.paths.right(l, all, self.b.body.local_ty.len())
             let (c, ct) = self.expr(r, .Some(u32(BOOL)))?
-            self.expect_ty(ct, u32(BOOL))?
+            self.expect_at(ct, u32(BOOL), r)?
             right := self.b.close_block(block, c, u32(BOOL), self.syn(r))
             self.paths.short(n, r, all, self.b.body.local_ty.len())
             tag := if op == AND_AND: AND else: OR
@@ -4111,6 +4315,7 @@ impl Ck:
         op: u8,
         left: Value,
         right: Value,
+        right_at: usize,
         n: usize,
     ) -> Result[Value, Declined]:
         let .Some(prim) = prim_op(op) else:
@@ -4124,7 +4329,7 @@ impl Ck:
         equality := prim == P_EQ || prim == P_NE
         compares := prim >= P_EQ && prim <= P_GE
         if found == u32(STRING) && (equality || prim == P_ADD):
-            self.expect_ty(ct, u32(STRING))?
+            self.expect_at(ct, u32(STRING), right_at)?
             args := self.b.record(&[a, c])
             if prim == P_ADD:
                 v := self.b.emit(INTRINSIC, I_STR_CONCAT, args, u32(STRING), self.syn(n))
@@ -4140,15 +4345,21 @@ impl Ck:
             || built_in(self, op, false, found)
         )
         if !(known || (found == u32(BOOL) && equality)):
-            return .Err("operator trait")
+            return no_operator(self, op, at, ct, n)
         if shift:
-            self.unsigned_count(ct, true)?
-        else:
-            self.expect_ty(ct, at)?
+            if !self.unsigned_count(ct, right_at, "a shift count", true)?:
+                return .Ok(error_value(self, n))
+        else if self.infer.unify(&mut self.names.pool, ct, at).is_some():
+            # The result is not checked against its context.
+            mismatch(self, ct, at, right_at)?
+            return .Ok(error_value(self, n))
         settled := self.shallow(at)
         floats := self.class(settled) == FLOAT_LIT || (settled < u32(CHAR) && is_float(u8(settled)))
         if prim >= P_BIT_AND && floats:
-            return .Err("bitwise operator on a float")
+            # `expr.bit.non-integer-no-impl`
+            taken := shown(self, settled)
+            report(self, "type-mismatch", n, "bitwise operators take integers, not $taken")
+            return .Ok(error_value(self, n))
         result := if compares: u32(BOOL) else: at
         .Ok((self.b.prim(prim, &[a, c], result, self.syn(n)), result))
 
@@ -4167,7 +4378,13 @@ impl Ck:
         self.expect_at(ct, u32(BOOL), branches[0]._1)?
         # Without an `else` it is a statement.
         if last_else.is_none() && want != .Some(VOID):
-            return .Err("missing else")
+            let .Some(w) = want else:
+                return .Err("missing else")
+            if self.open_within(w):
+                return .Err("missing else")
+            no_value(self, w, e, true)?
+            let (v, _) = self.if_expr(e, .Some(VOID))?
+            return .Ok((stand_in(self, v, w, e)?, w))
         let (site, closes) = self.join_target(want)
         # Each branch: its node, condition, suite and suite's type, and the
         # open `else` block the next branch is checked in.
@@ -4278,6 +4495,12 @@ impl Ck:
         count := arms.len()
         if !spans.is_empty():
             self.guards.push(Guards { matched: sr, spans })
+        if seen.broken:
+            ty := if all_never && count > 0: NEVER else: site
+            v := error_value(self, n)._0
+            if closes:
+                self.close_join(site)
+            return .Ok((stand_in(self, v, ty, n)?, ty))
         self.covered(&seen.list, &arms)?
         let mut record = [self.decided(seen, arms, (sr, subject, whole), n)?]
         record.extend(suites)
@@ -4394,6 +4617,10 @@ impl Ck:
     ) -> Result[u32, Declined]:
         kind := self.src.kind(p)
         let mut t = self.infer.resolve(&mut self.names.pool, t0)
+        if spoiled(self, t):
+            bind_poisoned(self, p, seen)?
+            seen.list.push(Pattern { at: word(p), what: .Wild })
+            return .Ok(word(seen.list.len() - 1))
         seen.moving[t] = self.moves(t)?
         let below = lent
         if kind != WILDCARD_PATTERN && kind != BINDING_PATTERN:
@@ -4417,7 +4644,7 @@ impl Ck:
             .Bind(self.bind_part(name, p, t0, below, seen)?)
         else if kind == LITERAL_PATTERN:
             let (r, lt, key) = self.literal_pattern(p, t)?
-            self.expect_ty(lt, t)?
+            self.expect_at(lt, t, p)?
             seen.literals[word(seen.list.len())] = word(p)
             .Literal(key, t)
         else if kind == TUPLE_PATTERN:
@@ -4481,7 +4708,7 @@ impl Ck:
             text := self.string_text(p)?
             return .Ok((self.b.const_str(text), u32(STRING), "s$text"))
         negative := token == MINUS
-        let (r, lt) = self.literal_at(if negative: first + 1 else: first)?
+        let (r, lt) = self.literal_at(if negative: first + 1 else: first, p)?
         class := self.class(lt)
         if class == FLOAT_LIT:
             return .Err("float pattern")
@@ -4493,7 +4720,7 @@ impl Ck:
         if !negative:
             return .Ok((r, lt, "$bits"))
         v := self.b.const_value(ct, 0u64.wrapping_sub(bits))
-        self.negate_literal(r, v)
+        self.negate_literal(r, v, p)
         .Ok((v, lt, if bits == 0: "0" else: "-$bits"))
 
     # Whether the tested value equals the literal of the pattern at `p`
@@ -4513,16 +4740,14 @@ impl Ck:
         seen: &mut Patterns,
     ) -> Result[What, Declined]:
         subs := self.src.children(p)
-        if subs.is_empty():
-            return .Err("empty tuple pattern")
-        let .Some((elems, rest)) = self.names.pool.product_parts(t) else:
-            return .Err("tuple pattern of another type")
+        if !tuple_fits(self, p, t, seen)?:
+            return .Ok(.Wild)
         # A rest is matched by a last spread, which names its list
         # (`flow.match.spread.required`).
         last := subs[subs.len() - 1]
         spread := self.src.kind(last) == SPREAD_PATTERN
         fixed := if spread: subs.len() - 1 else: subs.len()
-        if (rest != NONE) != spread || elems.len() != fixed:
+        let .Some((elems, rest)) = self.names.pool.product_parts(t) else:
             return .Err("tuple pattern of another type")
         let mut parts: List[Part] = []
         for k in 0..fixed:
@@ -4720,11 +4945,22 @@ impl Ck:
             if any:
                 self.b.body.fallback.push((word(i), read))
 
-    # Every literal fits its type (`types.literal.int-range`).
+    # Reports each literal that its type does not hold: one out of the
+    # type's range (`types.literal.int-range`, `types.literal.float-finite`)
+    # and a negated one of an unsigned type
+    # (`types.literal.negation.unsigned`). A negated operand whose type
+    # settled only with the body is of no unsigned one either
+    # (`expr.arith.unary-minus`). Those of a type that stays open are passed
+    # over: their body has an error of its own.
     pub fn check_ranges(&mut self) -> Result[void, Declined]:
-        for x in &self.literals:
+        for (t0, n) in replace(&mut self.negations, []):
+            t := self.infer.resolve(&mut self.names.pool, t0)
+            if t < u32(CHAR) && is_unsigned(u8(t)):
+                _ := no_unary(self, "-", t, n)?
+        for x in replace(&mut self.literals, []):
             at := usize(x.value & ~CONST_BIT)
-            let (t, bits) = self.b.body.consts[at]
+            let (t0, bits) = self.b.body.consts[at]
+            t := self.infer.resolve(&mut self.names.pool, t0)
             if t == u32(F32):
                 # The decimal text converts to the final width at once, so
                 # the constant is rounded once.
@@ -4739,21 +4975,20 @@ impl Ck:
                     return .Err("float literal halfway between two")
                 value := near.copysign(f64::from_bits(bits))
                 if !value.is_finite():
-                    return .Err("literal range")
-                self.b.body.consts[at] = (t, value.to_bits())
-                continue
-            if t == u32(F64):
+                    out_of_range(self, &x, t)
+                self.b.body.consts[at] = (t0, value.to_bits())
+            else if t == u32(F64):
                 if !f64::from_bits(bits).is_finite():
-                    return .Err("literal range")
-                continue
-            if !fits(t, bits, x.negated):
-                return .Err("literal range")
+                    out_of_range(self, &x, t)
+            else if t < u32(CHAR) && (x.over || !fits(t, bits, x.negated)):
+                out_of_range(self, &x, t)
         .Ok(())
 
     # The end of `Ck::finish_with`, for a body of carried values.
     pub fn finish(self, root: u32, taken: &mut List[ImplUse]) -> Result[Body, Declined]:
         let mut ck = self
         if erring(&ck):
+            _ := ck.check_ranges()
             return .Err(REFUSED)
         for k in 0..ck.b.body.consts.len():
             let (t, bits) = ck.b.body.consts[k]
@@ -4801,6 +5036,8 @@ impl Ck:
         *taken = ck.prove_owed()?
         settle_writes(&mut ck)?
         ck.check_ranges()?
+        if erring(&ck):
+            return .Err(REFUSED)
         ck.fallback_rows(&open)
         adapt_rows(&mut ck)?
         ck.b.body.sub_root[0] = root
@@ -4972,7 +5209,7 @@ tests:
         assert_equal(of("a == c"), "taken")
         assert_equal(of("a < b"), "taken")
         assert_equal(of("c + a * b > 0"), "taken")
-        assert_equal(of("a == true"), "type-mismatch: a place without its node")
+        assert_equal(of("a == true"), "refused")
         assert_equal(of(".None == c"), "contextual left operand")
 
     it("leaves a method that differs from the trait's"):
