@@ -16,11 +16,10 @@
 ## every row below it, so it is read once, as the constants it sets in reverse
 ## (`rest`), and a row whose constants are not the first row's stops the
 ## choice before it costs more than a row.
-use std.ops.FnMut
 use pkg.emit.op
 use pkg.emit.op.{BLOCK_RESULT, mem}
 use pkg.emit.sym.DataAddr
-use pkg.emit.unit.{Func, Ins}
+use pkg.emit.unit.{Func, Ins, Static}
 use pkg.wasm_opt.ins.{
     ABSOLUTE,
     NONE,
@@ -266,13 +265,31 @@ fn choice(f: &Func, s: &Structure, start: usize) -> Choice?:
 fn rounded(at: u32, width: u32) -> u32?:
     .Some(at.checked_add(width - 1)? & ~(width - 1))
 
-## Rewrites the choices of constants in `f`; gives whether there was one.
-## `allocate` places a record of static data, given its bytes, its alignment
-## and the offsets of the words that hold a static address, with each address.
-pub fn run(
-    f: &mut Func,
-    mut allocate: impl FnMut(List[u8], u32, List[(u32, DataAddr)]) -> DataAddr,
-) -> bool:
+## The static data that tables made, each once, as data numbered on from
+## `next`.
+pub struct Records:
+    pub next: u32 = 0
+    pub made: List[Static] = []
+    ids: Map[Static, u32] = {}
+
+## No records, the first one to be data `next`.
+pub fn records(next: u32) -> Records:
+    Records { next }
+
+impl Records:
+    ## Places `record`; gives its address.
+    pub fn place(&mut self, record: Static) -> DataAddr:
+        let at = u32(self.made.len())
+        match self.ids.get(&record):
+            .Some(known) => at = *known
+            .None =>
+                self.ids[record.clone()] = at
+                self.made.push(record)
+        DataAddr { data: self.next + at, offset: 0 }
+
+## Rewrites the choices of constants in `f`, whose tables join `records`;
+## gives whether there was one.
+pub fn run(f: &mut Func, records: &mut Records) -> bool:
     let any = false
     for i in &f.body:
         if code(i) == op.IF:
@@ -296,12 +313,10 @@ pub fn run(
     wide := f.memory64
     let mut e = edit(f, 16 * plans.len())
     for p in &plans:
-        let (bytes, pointers) = record(p)
-        table := allocate(bytes, p.align, pointers)
-        base := if table.data == ABSOLUTE: i32c(table.offset) else: Ins.Static(table)
+        table := records.place(record(p))
         slot := new_local(f, if wide: I64 else: I32)
         last := u32(p.rows.len() - 1)
-        let mut code = [
+        code := [
             get(p.local),
             i32c(last),
             get(p.local),
@@ -311,21 +326,16 @@ pub fn run(
             i32c(p.stride),
             ins(op.I32_MUL),
         ]
-        if table.data == ABSOLUTE:
-            code.extend([base, ins(op.I32_ADD)])
-        # The row's offset is below 2^32, so it widens as it is.
-        if wide:
-            code.push(ins(op.I64_EXTEND_I32_U))
-        if table.data != ABSOLUTE:
-            code.extend([base, sized_ins(op.I32_ADD, wide)])
-        code.push(set(slot))
-        for c in &p.columns:
-            code.push(get(slot))
-            code.push(load(c.class, c.offset))
-            if c.local != NONE:
-                code.push(set(c.local))
         e.upto(p.start)
         e.put(&code, p.start, p.start + 1)
+        # The row's offset is below 2^32, so it widens as it is.
+        if wide:
+            e.one(ins(op.I64_EXTEND_I32_U), p.start)
+        e.put(&[.Static(table), sized_ins(op.I32_ADD, wide), set(slot)], p.start, p.start + 1)
+        for c in &p.columns:
+            e.put(&[get(slot), load(c.class, c.offset)], p.start, p.start + 1)
+            if c.local != NONE:
+                e.one(set(c.local), p.start)
         e.skip(p.end)
     e.finish(f)
     true
@@ -342,7 +352,7 @@ fn load(class: u8, offset: u32) -> Ins:
         .Op(mem(op.F64_LOAD, at, 3, 0))
 
 # The table's bytes, and where the layout writes static addresses.
-fn record(p: &Choice) -> (List[u8], List[(u32, DataAddr)]):
+fn record(p: &Choice) -> Static:
     let mut bytes: List[u8] = List::filled(usize(p.stride) * p.rows.len(), 0)
     let mut pointers: List[(u32, DataAddr)] = []
     for r in 0..p.rows.len():
@@ -359,7 +369,7 @@ fn record(p: &Choice) -> (List[u8], List[(u32, DataAddr)]):
                     continue
                 for b in 0..4:
                     bytes[at + n + b] = u8(w.offset >> (8 * u32(b)) & 255)
-    (bytes, pointers)
+    if pointers.is_empty(): .Bytes(bytes, p.align) else: .Record(bytes, p.align, pointers)
 
 tests:
     use pkg.wasm_opt.case.{case, text}
@@ -368,12 +378,14 @@ tests:
     fn ran(wide: bool, body: string) -> (string, List[List[u8]]):
         let mut f = case(1, 3, body)
         f.memory64 = wide
+        let mut all = records(7)
+        _ := run(&mut f, &mut all)
         let mut made: List[List[u8]] = []
-        place := fn(bytes: List[u8], align: u32, pointers: List[(u32, DataAddr)]) -> DataAddr:
-            made.push(bytes)
-            DataAddr { data: 7, offset: 0 }
-        _ := run(&mut f, place)
-        (text(&f), made.clone())
+        for record in &all.made:
+            match record:
+                .Bytes(bytes, _) => made.push(bytes.clone())
+                _ => pass
+        (text(&f), made)
 
     fn kept(body: string) -> void:
         assert_equal(ran(false, body), (body, []))

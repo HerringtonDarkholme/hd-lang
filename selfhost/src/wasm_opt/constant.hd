@@ -52,6 +52,7 @@ use pkg.wasm_opt.ins.{
     zero,
 }
 use pkg.wasm_opt.structure.structure
+use pkg.wasm_opt.wide.form
 
 struct Frame:
     start: usize = 0
@@ -105,11 +106,33 @@ pub fn literal(i: &Ins) -> bool:
     c := code(i)
     number_const(c) || c == VTABLE || c == TABLE_SLOT || static_const(c)
 
-## Folds `f`'s constants. `words(k, offset)` gives the `i32` word at `offset`
-## of the static vtable or function object `k`, as the instruction that
-## pushes it, or `.None` where nothing is known. With `double`, a float times
-## 2.0 of a local's value becomes an add ([`doubled`]).
-pub fn run(f: &mut Func, words: impl Fn(u64, u64) -> Ins?, double: bool) -> bool:
+## A vtable or function object of the static data: `i32` words, its functions'
+## table slots, then its parents' addresses, then the slots of its drives.
+@derive(Eq, Hash)
+pub struct VTable:
+    pub slots: List[u32] = []
+    ## The parents, by number.
+    pub parents: List[u32] = []
+    pub drives: List[u32] = []
+
+impl VTable:
+    # The word at `offset` as the instruction that pushes it.
+    fn word(&self, offset: u64) -> Ins?:
+        if offset % 4 != 0:
+            return .None
+        let at = offset / 4
+        if at < u64(self.slots.len()):
+            return .Some(.TableSlot(self.slots[at]))
+        at -= u64(self.slots.len())
+        if at < u64(self.parents.len()):
+            return .Some(.VTable(u64(self.parents[at])))
+        at -= u64(self.parents.len())
+        if at < u64(self.drives.len()): .Some(.TableSlot(self.drives[at])) else: .None
+
+## Folds `f`'s constants. A load from one of `vtables`, by number, becomes the
+## word stored there; a vtable past them is not known. With `double`, a float
+## times 2.0 of a local's value becomes an add ([`doubled`]).
+pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
     s := structure(f)
     if !s.valid:
         return false
@@ -259,7 +282,7 @@ pub fn run(f: &mut Func, words: impl Fn(u64, u64) -> Ins?, double: bool) -> bool
             at = frames[id].end
             continue
         else:
-            match folded(&w.out, &i, &words, double):
+            match folded(&w.out, &i, vtables, f.memory64, double):
                 .Some((n, made)) =>
                     w.fold(n, at, &made)
                     at += 1
@@ -286,10 +309,11 @@ fn known(last: Ins?) -> bool?:
 
 # What instruction `i` and the last few of `out` fold to: how many of `out`
 # go, and what takes their place and `i`'s.
-fn folded[W < Fn(u64, u64) -> Ins?](
+fn folded(
     out: &List[Ins],
     i: &Ins,
-    words: &W,
+    vtables: &List[VTable],
+    wide: bool,
     double: bool,
 ) -> (usize, List[Ins])?:
     n := out.len()
@@ -303,8 +327,19 @@ fn folded[W < Fn(u64, u64) -> Ins?](
         .VTable(k) =>
             if c != op.I32_LOAD || word2_memory(i) != 0:
                 return .None
-            return .Some((1, [(*words)(k, word(i))?]))
+            made := stored(vtables, k, word(i))?
+            # A parent's address is an `i64` of a 64-bit heap, once the
+            # loaded word is extended.
+            if wide && code(&made) == VTABLE:
+                return .None
+            return .Some((1, [made]))
         _ => pass
+    if wide && c == op.I64_EXTEND_I32_U && code(last) == op.I32_LOAD && n > 1:
+        match out[n - 2]:
+            .VTable(k) if word2_memory(last) == 0 =>
+                made := stored(vtables, k, word(last))?
+                return if code(&made) == VTABLE: .Some((2, [made])) else: .None
+            _ => pass
     match evaluate(c, out).or(evaluate_static(c, out)):
         .Some((n, made)) => return .Some((n, [made]))
         .None => pass
@@ -326,6 +361,10 @@ fn word2_memory(i: &Ins) -> u64:
     match i:
         .Op(o) => o.b >> 32
         _ => 0
+
+fn stored(vtables: &List[VTable], k: u64, offset: u64) -> Ins?:
+    at := usize(k)
+    if at < vtables.len(): vtables[at].word(offset) else: .None
 
 # Whether the literal that a local's write at `wrote` gave holds at a read at
 # `at`: the write's frame, which ends at `end`, is open, and no loop opened
@@ -471,20 +510,22 @@ fn evaluate_static(c: u8, out: &List[Ins]) -> (usize, Ins)?:
     last := &out[n - 1]
     a_static := n >= 2 && code(&out[n - 2]) == STATIC
     b_static := code(last) == STATIC
+    # An address is an `i64` on a 64-bit heap, as what it joins then is.
+    let (c, wide) = form(c)
     if c == op.I32_EQZ && b_static && nonzero_word(last):
         return .Some((1, i32c(0)))
     if !a_static && !b_static || n < 2:
         return .None
     first := &out[n - 2]
     if c == op.I32_ADD || c == op.I32_SUB:
-        return .Some((2, sum(first, last, c == op.I32_SUB)?))
+        return .Some((2, sum(first, last, c == op.I32_SUB, wide)?))
     if c != op.I32_EQ && c != op.I32_NE:
         return .None
     if a_static && b_static:
-        difference := sum(first, last, true)?
-        return .Some((2, i32c(if (arg(&difference) == 0) == (c == op.I32_EQ): 1 else: 0)))
+        difference := sum(first, last, true, wide)?
+        return .Some((2, i32c(if (word(&difference) == 0) == (c == op.I32_EQ): 1 else: 0)))
     let (address, other) = if a_static: (first, last) else: (last, first)
-    if code(other) == op.I32_CONST && arg(other) == 0 && nonzero_word(address):
+    if form(code(other))._0 == op.I32_CONST && word(other) == 0 && nonzero_word(address):
         return .Some((2, i32c(if c == op.I32_NE: 1 else: 0)))
     .None
 
@@ -622,11 +663,12 @@ fn arithmetic(c: u8, a: u64, b: u64, bits: u32) -> u64?:
     .None
 
 tests:
+    use pkg.emit.op.Op
     use pkg.wasm_opt.case.{case, text}
 
     fn ran(params: usize, locals: usize, body: string) -> string:
         let mut f = case(params, locals, body)
-        _ := run(&mut f, fn(k, at): .None, false)
+        _ := run(&mut f, &[], false)
         text(&f)
 
     it("a literal local folds what reads it"):
@@ -649,3 +691,30 @@ tests:
 
     it("a division by a literal zero still traps"):
         assert_equal(ran(0, 1, "i32 3; i32 0; I32DivU; call 0"), "i32 3; i32 0; I32DivU; call 0")
+
+    it("a word of a vtable folds, a parent's address in the heap's own class"):
+        vtables := [VTable { slots: [7], parents: [1], drives: [8] }, VTable { slots: [9] }]
+        load := fn(offset: u64) -> Ins: .Op(Op { code: op.I32_LOAD, a: offset, b: 2, simd: 0 })
+        run_on := fn(body: List[Ins], memory64: bool) -> List[Ins]:
+            let mut f = Func { memory64, body }
+            _ := run(&mut f, &vtables, false)
+            f.body
+        assert(run_on([.VTable(0), load(0)], false) == [.TableSlot(7)])
+        assert(run_on([.VTable(0), load(4), load(0)], false) == [.TableSlot(9)])
+        assert(run_on([.VTable(0), load(8)], true) == [.TableSlot(8)])
+        parent := [Ins.VTable(0), load(4), ins(op.I64_EXTEND_I32_U), load(0)]
+        assert(run_on(parent, true) == [.TableSlot(9)])
+        assert(run_on([.VTable(0), load(4)], true) == [.VTable(0), load(4)])
+        assert(run_on([.VTable(0), load(12)], false) == [.VTable(0), load(12)])
+
+    it("a 64-bit heap's address folds as an i64"):
+        wide := fn(body: string) -> string:
+            let mut f = case(0, 1, body)
+            f.memory64 = true
+            f.locals = [1]
+            _ := run(&mut f, &[], false)
+            text(&f)
+        assert_equal(wide("static 3 4; i64 8; I64Add; I32Load 0 2 0"), "static 3+12; I32Load 0 2 0")
+        assert_equal(wide("static 3 12; static 3 4; I64Sub; call 0"), "i64 8; call 0")
+        assert_equal(wide("static 3 4; I64Eqz; call 0"), "i32 0; call 0")
+        assert_equal(wide("static 3 4; i64 8; I64Sub; call 0"), "static 3+4; i64 8; I64Sub; call 0")

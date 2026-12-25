@@ -21,6 +21,8 @@ use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.ins.{
     COUNT,
+    DESCRIPTOR,
+    DRAIN_GLUE,
     GLUE,
     NOWHERE,
     TABLE_SLOT,
@@ -239,7 +241,7 @@ pub fn values(f: &Func, env: &Env, counts: bool) -> Values:
             sources(body, &from, &joined, at, 0, &mut atoms)
             v.writes[arg(i)] += 1
             v.rule(.Local(arg(i)), &atoms)
-        else if c == TABLE_SLOT || c == GLUE:
+        else if c == TABLE_SLOT || c == GLUE || c == DRAIN_GLUE || c == DESCRIPTOR:
             v.open.push(u32(index_of(arg(i))))
         else if c == op.LOOP || c == op.IF || c == op.ELSE || c == op.RETURN || c == op.UNREACHABLE:
             straight = false

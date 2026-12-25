@@ -1,4 +1,4 @@
-## The constants that module inits store (`constants` and `does_nothing` of
+## The constants that module inits store (`constants` of
 ## `crates/hd_wasm/src/opt.rs`). A top-level binding that one instruction
 ## writes, a constant stored by an init, is read as that constant, and the
 ## store goes. An init runs before any code that reads its bindings
@@ -17,7 +17,7 @@ use pkg.emit.op
 use pkg.emit.sym.{Global, Sym}
 use pkg.emit.unit.{Func, Ins}
 use pkg.hash.xxh3.Hash128
-use pkg.wasm_opt.facts.{Env, facts}
+use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.ins.{
     NONE,
     PENDING,
@@ -82,7 +82,8 @@ fn is_storage(g: &Global) -> bool:
         _ => false
 
 ## Folds the constants of the inits, which `is_init` marks by symbol, into
-## the functions `funcs`, by symbol; gives the globals it folded. It cleans
+## the functions `funcs`, by symbol; gives each global it folded, with its
+## constant. It cleans
 ## the locals of each init first: a value held across the old value's release
 ## reaches its global through one.
 pub fn constants(
@@ -92,7 +93,7 @@ pub fn constants(
     starts: &Map[Hash128, (u8, u64)],
     is_init: &List[bool],
     env: &Env,
-) -> List[u32]:
+) -> List[(u32, Ins)]:
     let mut writes: List[Writes] = []
     writes.resize_with(globals.len(), fn(): Writes {})
     for id in 0..funcs.len():
@@ -113,7 +114,7 @@ pub fn constants(
                     _ => pass
     # What each global's reads become, by global.
     let mut value: List[Ins?] = List::filled(globals.len(), .None)
-    let mut folded: List[u32] = []
+    let mut folded: List[(u32, Ins)] = []
     for g in 0..globals.len():
         let .Storage(key, at, class) = &globals[g] else:
             continue
@@ -130,8 +131,9 @@ pub fn constants(
                 match w.last:
                     .Some((_, _, _, constant)) if w.count == 1 => value[g] = .Some(constant)
                     _ => pass
-        if value[g].is_some():
-            folded.push(u32(g))
+        match value[g]:
+            .Some(constant) => folded.push((u32(g), constant))
+            .None => pass
     if folded.is_empty():
         return folded
     for id in 0..funcs.len():
@@ -150,9 +152,9 @@ pub fn constants(
     # The stores that go, with their constants, by function.
     let mut gone: List[List[usize]] = []
     gone.resize(funcs.len(), [])
-    for g in &folded:
-        match writes[*g].last:
-            .Some((id, store, from, _)) if writes[*g].count == 1 =>
+    for (g, _) in &folded:
+        match writes[g].last:
+            .Some((id, store, from, _)) if writes[g].count == 1 =>
                 gone[id].push(store)
                 gone[id].push(from)
             _ => pass
@@ -227,17 +229,6 @@ pub fn null_releases(f: &mut Func) -> bool:
         drop_rows(f, &gone)
     any
 
-## Whether a call of `f` does nothing: it takes and gives no values, and its
-## body has no effect outside its frame. An init whose constant stores
-## [`constants`] took is one.
-pub fn does_nothing(f: &Func) -> bool:
-    if f.raw.is_some() || !f.params.is_empty() || !f.results.is_empty():
-        return false
-    for i in &f.body:
-        if !facts(i).frame_only():
-            return false
-    true
-
 tests:
     use pkg.wasm_opt.case.{case, text}
 
@@ -258,7 +249,7 @@ tests:
             match f:
                 .Some(f) => out.push(text(f))
                 .None => pass
-        (out, folded)
+        (out, [for (g, _) in &folded => g])
 
     it("a constant that an init stores once is read as that constant"):
         assert_equal(
@@ -286,10 +277,8 @@ tests:
         assert_equal(ran("", "global.get 1; call 1")._0, ["", "i32 41; call 1"])
         assert_equal(ran("i32 3; global.set 1", "global.get 1; call 1")._1, [])
 
-    it("a release of null goes, and what is left may do nothing"):
+    it("a release of null goes"):
         let mut f = case(0, 1, "i32 0; release 5; i32 3; set 0")
-        assert(!does_nothing(&f))
         assert(null_releases(&mut f))
         assert_equal(text(&f), "i32 3; set 0")
-        assert(does_nothing(&f))
-        assert(!does_nothing(&case(0, 0, "global.get 0; global.set 0")))
+        assert(!null_releases(&mut f))

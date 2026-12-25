@@ -4,6 +4,8 @@
 ## stage reads (`pkg.emit.view`), whose units the hd emitter makes. As the
 ## linker does, it gives the units one numbering of their symbols, globals,
 ## signatures and data.
+use std.collections.Set
+use std.encoding.hex.hex_encode
 use pkg.emit.emitter.emit_link
 use pkg.emit.request.read_link
 use pkg.emit.sym.{DataAddr, Global, Helper, Import, Sym}
@@ -11,9 +13,24 @@ use pkg.emit.unit.{Func, Ins, LOCAL, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.types.wire.reader
 use pkg.wasm_opt.case.{body, classes}
-use pkg.wasm_opt.encode.{Shape, Signature, Solver, module, solver}
+use pkg.wasm_opt.constant.VTable
+use pkg.wasm_opt.encode.{
+    RECORDS,
+    RECORDS_END,
+    Shape,
+    Signature,
+    Solver,
+    module,
+    object_address,
+    slot_number,
+    solver,
+    static_address,
+}
 use pkg.wasm_opt.facts.Env
-use pkg.wasm_opt.ins.{ABSOLUTE, NONE, PENDING, code, index_of}
+use pkg.wasm_opt.inits.Inits
+use pkg.wasm_opt.ins.{ABSOLUTE, NONE, PENDING, code, index_of, word}
+use pkg.wasm_opt.tables
+use pkg.wasm_opt.tables.Records
 
 pub struct Link:
     pub names: List[Sym] = []
@@ -27,11 +44,19 @@ pub struct Link:
     ## symbols' calls do nothing, once a pass has found them.
     pub fixed: List[List[bool]] = []
     pub quiet: List[u32?] = []
+    pub vtables: List[VTable] = []
+    ## The bindings a pass read as constants, and the module inits.
+    pub folded: List[(u32, Ins)] = []
+    pub inits: Inits = Inits {}
+    ## The tables that a pass made, and whether marked calls are jumps now.
+    pub records: Records = tables.records(0)
+    pub jumps: bool = false
+    ## The functions, by index, that the whole optimizer dropped.
+    pub dropped: List[bool] = []
     ## How many units the emitter refused.
     pub refused: usize = 0
     name_ids: Map[Sym, u32] = {}
     global_ids: Map[Global, u32] = {}
-    data: u32 = 0
     # Each symbol's types, `.None` for one of no known counts, and each
     # global's.
     shapes: List[Shape?] = []
@@ -76,24 +101,62 @@ fn stubs(v: u8) -> List[Sym]:
 ## [`stubs`] and globals 0 to 2: the local stack's pointer and limit, and the
 ## collector's flag. A line that starts with `#` is a comment. A line
 ## `memory64` gives every function a 64-bit heap, and the stubs `i64` words.
+## `@NAME` stands for the number of the file's function NAME. A name that
+## starts with `init-` is a module init's, and with `drop-` a cell's drop
+## glue's; static data below 64 is free to name; globals 4 and 5 are bindings, of
+## an address and of a number, and 6 is constant storage that starts at 41.
+## Vtable 0 has the slot of stub 3 and the parent 1, whose slot is stub 2's.
 pub fn written(text: string) -> Link:
     let mut l = Link { solver: solver() }
     wide := text.lines().any(fn(line): line == "memory64")
     for sym in stubs(if wide: 1 else: 0):
         _ := l.name(&sym)
+    binding := fn(k: u64, class: u8) -> Global: .Storage(Hash128 { lo: k, hi: 1 }, 0, class)
+    all := [
+        Global.Stack,
+        .StackLimit,
+        .Tracing,
+        .HeapFloor,
+        binding(4, if wide: 1 else: 0),
+        binding(5, 0),
+        binding(6, 0),
+    ]
+    for g in &all:
+        _ := l.global(g)
+    l.records.next = 64
+    l.inits.starts[Hash128 { lo: 6, hi: 1 }] = (0, 41)
+    l.vtables = [VTable { slots: [3], parents: [1] }, VTable { slots: [2] }]
+    let mut rows: List[List[string]] = []
+    let mut syms: List[Sym] = []
+    let mut numbers: Map[string, u32] = {}
     for line in text.lines():
         if line.is_empty() || line.starts_with("#") || line == "memory64":
             continue
-        parts := line.splitn(" ", 5)
+        row := line.splitn(" ", 5)
+        key := Hash128 { lo: u64(rows.len()), hi: 0 }
+        let sym: Sym = .Inst(key)
+        if row[0usize].starts_with("init-"):
+            l.inits.keys.push(key)
+        else if row[0usize].starts_with("drop-"):
+            sym = .CellDrop(key)
+        syms.push(sym.clone())
+        numbers["@${row[0usize]}"] = l.name(&sym)
+        rows.push(row)
+    named := fn(word: string) -> string:
+        name := word.trim_end_matches(";")
+        match numbers.get(&name):
+            .Some(id) => word.replace(name, "$id")
+            .None => word
+    for parts in &rows:
         f := Func {
             memory64: wide,
             name: parts[0usize],
             params: classes(parts[1usize]),
             locals: classes(parts[2usize]),
             results: classes(parts[3usize]),
-            body: body(parts[4usize]),
+            body: body([for word in parts[4usize].split(" ") => named(word)].join(" ")),
         }
-        l.syms.push(l.name(&.Inst(Hash128 { lo: u64(l.funcs.len()), hi: 0 })))
+        l.syms.push(l.name(&syms[l.funcs.len()]))
         l.funcs.push(f)
     l.type_names()
     l
@@ -124,8 +187,11 @@ impl Link:
         signatures := u32(self.signatures.len())
         for s in &unit.signatures:
             self.signatures.push(s.clone())
-        data := self.data
-        self.data += u32(unit.statics.len())
+        data := self.records.next
+        self.records.next += u32(unit.statics.len())
+        objects := u64(self.vtables.len())
+        for to in &unit.fn_objects:
+            self.vtables.push(VTable { slots: [names[index_of(*to)]] })
         place := fn(at: DataAddr) -> DataAddr:
             if at.data == ABSOLUTE || at.data & LOCAL == 0:
                 at
@@ -152,6 +218,7 @@ impl Link:
                     .DrainGlue(to) => .DrainGlue(names[index_of(to)])
                     .Descriptor(to, kind) => .Descriptor(names[index_of(to)], kind)
                     .CallIndirect(sig, site) => .CallIndirect(u32(index_of(sig)) + signatures, site)
+                    .VTable(k) => .VTable((k & ~u64(LOCAL)) + objects)
                     other => other
             self.syms.push(id)
             self.funcs.push(f)
@@ -162,6 +229,7 @@ impl Link:
         self.env.stack = self.global(&.Stack)
         self.env.limit = self.global(&.StackLimit)
         self.env.tracing = self.global(&.Tracing)
+        self.env.floor = self.global(&.HeapFloor)
         for k in 0..self.names.len():
             name := self.names[k].clone()
             shape := self.declared(&name)
@@ -173,7 +241,13 @@ impl Link:
                     results: [for v in &self.funcs[k].results => u32(*v)],
                 },
             )
-        self.global_types = [for _ in &self.globals => self.solver.fresh()]
+        for g in &self.globals:
+            class := match g:
+                .Storage(_, _, class) => u32(class)
+                .HeapFloor =>
+                    if self.funcs.iter().any(fn(f): f.memory64): 1 else: 0
+                _ => self.solver.fresh()
+            self.global_types.push(class)
         # A type a later body fixes reaches earlier ones through the
         # variables.
         for f in &self.funcs:
@@ -212,9 +286,8 @@ impl Link:
                 let (params, results) = arity(h)?
                 .Some(self.fresh(params, results))
 
-    ## `before` and `after`, two forms of one function, as modules with the
-    ## same globals; `.None` when a callee's type is not known.
-    pub fn encode(&mut self, before: &Func, after: &Func) -> (List[u8], List[u8])?:
+    ## The parameter and result classes of each symbol, where they are known.
+    pub fn types(&mut self) -> List[Signature?]:
         let mut calls: List[Signature?] = []
         for shape in &self.shapes:
             let row: Signature? = match shape:
@@ -227,13 +300,27 @@ impl Link:
                     )
                 .None => .None
             calls.push(row)
+        calls
+
+    ## `before` and `after`, two forms of function `k`, as modules with the
+    ## same globals and callees of [`types`]; `.None` when a callee's type is
+    ## not known.
+    pub fn encode(
+        &mut self,
+        k: usize,
+        before: &Func,
+        after: &Func,
+        calls: &List[Signature?],
+    ) -> (List[u8], List[u8])?:
+        me := self.syms[k]
+        let (placed, _) = self.placed(after)?
         let mut globals: List[(u32, u8)] = []
         for g in used(before, after, true):
             globals.push((g, self.solver.of(self.global_types[g])))
         .Some(
             (
-                module(before, &calls, &globals, &self.signatures)?,
-                module(after, &calls, &globals, &self.signatures)?,
+                module(before, me, false, calls, &globals, &self.signatures)?,
+                module(&placed, me, self.jumps, calls, &globals, &self.signatures)?,
             ),
         )
 
@@ -241,8 +328,9 @@ impl Link:
     ## `ID:KIND` for each symbol, then each global: `+` and `-` for a count
     ## taken and given up, `!` for a panic, `q` for a call that does nothing,
     ## `s` and `l` for the local stack's pointer and limit, `t` for the
-    ## collector's flag. Then `1` for each parameter that holds only
-    ## constants.
+    ## collector's flag, `h` for the heap's first address. Then `1` for each
+    ## parameter that holds only constants; `ADDRESS:BYTES` for the vtables and
+    ## the tables they read; and `ID:NUMBER` for a global that always holds it.
     pub fn kinds(&self, k: usize, before: &Func, after: &Func) -> string:
         let mut names: List[string] = []
         counted := count_kinds(before)
@@ -268,13 +356,95 @@ impl Link:
                 .Stack => "s"
                 .StackLimit => "l"
                 .Tracing => "t"
+                .HeapFloor => "h"
                 _ => "g"
             globals.push("$id:$kind")
         let mut fixed: List[string] = []
         if k < self.fixed.len():
             for one in &self.fixed[k]:
                 fixed.push(if *one: "1" else: "0")
-        "${names.join(",")}|${globals.join(",")}|${fixed.join("")}"
+        let mut memory: List[string] = []
+        for (at, bytes) in &self.data(before, after):
+            memory.push("$at:${hex_encode(bytes)}")
+        let mut held: List[string] = []
+        for (g, constant) in &self.folded:
+            value := match constant:
+                .Static(at) => u64(static_address(&at))
+                _ => word(&constant)
+            held.push("$g:$value")
+        parts := [
+            names.join(","),
+            globals.join(","),
+            fixed.join(""),
+            memory.join(","),
+            held.join(","),
+        ]
+        parts.join("|")
+
+    # `f` with each table that a pass made at a number of its own in the
+    # runner's memory, and those tables; `.None` when there is no room.
+    fn placed(&self, f: &Func) -> (Func, List[(u32, List[u8])])?:
+        let mut f = f.clone()
+        let mut at: Map[u32, u32] = {}
+        let mut data: List[(u32, List[u8])] = []
+        let next = RECORDS
+        for k in 0..f.body.len():
+            let .Static(x) = f.body[k] else:
+                continue
+            id := x.data.wrapping_sub(self.records.next)
+            if usize(id) >= self.records.made.len():
+                continue
+            if !at.contains_key(&id):
+                let mut bytes: List[u8] = []
+                match &self.records.made[id]:
+                    .Record(made, _, relocs) =>
+                        bytes = made.clone()
+                        for (offset, to) in relocs:
+                            put_word(&mut bytes, usize(offset), static_address(&to))
+                    .Bytes(made, _) => bytes = made.clone()
+                    _ => return .None
+                at[id] = next
+                next += u32(bytes.len() + 15) & ~15
+                if next > RECORDS_END:
+                    return .None
+                data.push((at[&id], bytes))
+            f.body[k] = .Static(DataAddr { data: ABSOLUTE, offset: at[&id] + x.offset })
+        .Some((f, data))
+
+    # The static data that the two forms read and that has contents of its
+    # own: the vtables, with their parents, and the tables that a pass made.
+    fn data(&self, before: &Func, after: &Func) -> List[(u32, List[u8])]:
+        let mut out: List[(u32, List[u8])] = []
+        match self.placed(after):
+            .Some((_, data)) => out = data
+            .None => pass
+        let mut work: List[u64] = []
+        for f in [before, after]:
+            for i in &f.body:
+                match i:
+                    .VTable(k) => work.push(k)
+                    _ => pass
+        let mut seen: Set[u64] = Set::new()
+        while true:
+            let .Some(k) = work.pop() else:
+                break
+            if !seen.insert(k):
+                continue
+            table := &self.vtables[k]
+            let mut words: List[u32] = [for s in &table.slots => slot_number(*s)]
+            for p in &table.parents:
+                words.push(object_address(u64(*p)))
+                work.push(u64(*p))
+            words.extend([for s in &table.drives => slot_number(*s)])
+            let mut bytes: List[u8] = List::filled(4 * words.len(), 0)
+            for n in 0..words.len():
+                put_word(&mut bytes, 4 * n, words[n])
+            out.push((object_address(k), bytes))
+        out
+
+fn put_word(bytes: &mut List[u8], at: usize, v: u32) -> void:
+    for k in 0..4:
+        bytes[at + k] = u8(v >> (8 * u32(k)) & 255)
 
 # What each symbol `f` counts with does: `+` or `-`.
 fn count_kinds(f: &Func) -> Map[u32, string]:

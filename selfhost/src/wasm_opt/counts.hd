@@ -135,22 +135,23 @@ pub fn pairs(f: &mut Func, env: &Env) -> bool:
     !gone.is_empty()
 
 ## What [`quiet`] reads of one function, without its body: whether it may be
-## quiet at all (a runtime helper, a count shim or a cell's drop glue, with
-## no result, whose every instruction but its calls has no effect outside its
-## frame), its parameter count, and the functions it calls.
+## quiet at all (a runtime helper, a count shim, a cell's drop glue, or a
+## module init that keeps no store, with no result, whose every instruction but
+## its calls has no effect outside its frame), its parameter count, and the
+## functions it calls.
 pub struct Summary:
     pub eligible: bool
     pub params: u32
     pub calls: List[u32]
 
-pub fn summary(name: &Sym, f: &Func) -> Summary:
+pub fn summary(name: &Sym, is_init: bool, f: &Func) -> Summary:
     let mut calls: List[u32] = []
     let eligible = f.raw.is_none() && f.results.is_empty()
     match name:
         .Helper(_) => pass
         .Shim(_, _, _, _) => pass
         .CellDrop(_) => pass
-        _ => eligible = false
+        _ => eligible = eligible && is_init
     if eligible:
         for i in &f.body:
             match callee(i):
@@ -377,12 +378,12 @@ tests:
 
     it("only a call of a function with no effect goes"):
         facts := [
-            summary(&.Helper(.ReleaseRef), &case(1, 0, "get 0; Drop")),
-            summary(&.Helper(.ReleaseRef), &case(1, 0, "get 0; call 0")),
-            summary(&.Helper(.ReleaseRef), &case(1, 0, "get 0; i32 0; I32Store 0 2 0")),
-            summary(&.Helper(.ReleaseRef), &case(1, 0, "get 0; call 3")),
-            summary(&.Helper(.ReleaseRef), &case(1, 0, "get 0; call 2")),
-            summary(&.Inst(Hash128 { lo: 1, hi: 0 }), &case(1, 0, "get 0; Drop")),
+            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; Drop")),
+            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; call 0")),
+            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; i32 0; I32Store 0 2 0")),
+            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; call 3")),
+            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; call 2")),
+            summary(&.Inst(Hash128 { lo: 1, hi: 0 }), false, &case(1, 0, "get 0; Drop")),
         ]
         free := quiet(&[for s in facts => .Some(s)])
         assert_equal(free.clone(), [.Some(1), .Some(1), .None, .None, .None, .None])

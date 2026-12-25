@@ -33,14 +33,16 @@ use pkg.wasm_opt.ins.{
     opens,
     remap,
     take_body,
+    word,
     writes_local,
 }
 use pkg.wasm_opt.structure.{FUNC, structure}
+use pkg.wasm_opt.wide.{number, sized, sized_ins}
 
 # A slot's address: its offset, and where its write and the range the write
 # dominates end.
 struct Slot:
-    offset: u32
+    offset: u64
     at: usize
     end: usize
 
@@ -69,6 +71,7 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
     if env.stack == NONE:
         return false
     np := f.params.len()
+    wide := f.memory64
     let (reads, writes) = counts(f)
     let .Some((base, base_at)) = frame_base(f, &writes, env) else:
         return false
@@ -80,12 +83,12 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
         if code(&f.body[k]) != op.LOCAL_GET || arg(&f.body[k]) != base:
             continue
         if (
-            code(&f.body[k + 1]) != op.I32_CONST
-            || code(&f.body[k + 2]) != op.I32_ADD
+            code(&f.body[k + 1]) != sized(op.I32_CONST, wide)
+            || code(&f.body[k + 2]) != sized(op.I32_ADD, wide)
             || !writes_local(code(&f.body[k + 3]))
         ):
             continue
-        offset := arg(&f.body[k + 1])
+        offset := word(&f.body[k + 1])
         a := arg(&f.body[k + 3])
         if offset < 0x8000_0000 && usize(a) >= np && a != base && writes[a] == 1 && reads[a] > 0:
             arm := s.arm[k + 3]
@@ -129,8 +132,8 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
                         origins.copy(k, k + 1)
                     else:
                         out.push(get(base))
-                        out.push(i32c(slot.offset))
-                        out.push(ins(op.I32_ADD))
+                        out.push(number(slot.offset, wide))
+                        out.push(sized_ins(op.I32_ADD, wide))
                         origins.merged(k, k + 1, 3)
                 # The write's value goes unused: rule 15 takes back the sum.
                 else if c == op.LOCAL_SET:
@@ -167,3 +170,14 @@ tests:
             ),
             "global.get 0; i32 16; I32Sub; tee 1; global.set 0; get 0; If; get 1; i32 8; I32Add; set 2; End; get 2; release 0",
         )
+
+    it("a 64-bit heap's slot is an i64 sum"):
+        let mut f = case(
+            0,
+            0,
+            "global.get 0; i64 16; I64Sub; tee 0; global.set 0; get 0; i64 8; I64Add; set 1; get 1; I32Load 0 2 0; Drop",
+        )
+        f.memory64 = true
+        f.locals = [1, 1]
+        assert(run(&mut f, &Env { stack: 0 }))
+        assert(text(&f).ends_with("Drop; get 0; i64 8; I64Add; I32Load 0 2 0; Drop"))

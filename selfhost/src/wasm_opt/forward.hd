@@ -151,9 +151,9 @@ pub fn forward(f: &mut Func) -> bool:
         j := read_at[t]
         if j <= put || j >= end:
             continue
-        # Only an i32 literal may cross an empty block, and only to expose a
+        # Only a literal word may cross an empty block, and only to expose a
         # bulk-memory width. All other control edges remain barriers.
-        literal := c == op.I32_CONST || c == STATIC
+        literal := c == op.I32_CONST || c == op.I64_CONST || c == STATIC
         stop := if literal: hard_boundary else: boundary
         if stop < j:
             continue

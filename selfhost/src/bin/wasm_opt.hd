@@ -1,6 +1,6 @@
 # The Wasm optimizer's functions as modules to run (#3384), a test tool.
 #
-#     wasm-opt PASS FILE [K]
+#     wasm-opt PASS[,PASS..] FILE [K]
 #
 # FILE is a link's recording, as `emit` reads it, or a `.txt` of hand-written
 # functions (`tests/wasm_opt/cases.txt`), and PASS a `+` list of the
@@ -8,7 +8,9 @@
 # functions. For each function, or function K alone, it
 # prints a line that `tests/wasm_opt/run.mjs` runs: `K NAME KINDS SIZE SIZE
 # BEFORE AFTER`, the instruction counts and the modules in hex. With K it
-# also lists the two bodies, to stderr.
+# also lists the two bodies, to stderr. Several lists, apart by `,`, each start
+# from the file's functions; then `[PASS]` comes before NAME, and a function
+# that a list leaves alone has no line.
 use std.cli.{Args, args}
 use std.console.{eprintln, println}
 use std.encoding.hex.hex_encode
@@ -36,31 +38,47 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
     let .Some(l) = found else:
         eprintln("${values[1]}: malformed")
         return ExitCode(1)
+    lists := values[0].split(",").collect::[List[string]]()
+    let only: usize? = if values.len() > 2: values[2].parse::[usize]().ok() else: .None
+    for list in &lists:
+        compare(l.clone(), *list, only, lists.len() > 1)
+    eprintln("refused ${l.refused}")
+    ExitCode(0)
+
+# Runs the passes `list` on `l`, and prints the functions before and after
+# them; only those they changed when it is one list of several.
+fn compare(l: Link, list: string, only: usize?, several: bool) -> void $ Console:
     let mut l = l
     let mut before = l.funcs.clone()
-    for name in values[0].split("+"):
+    for name in list.split("+"):
         if name == "=":
             before = l.funcs.clone()
         else:
             steps.apply(name, &mut l)
-    let only: usize? = if values.len() > 2: values[2].parse::[usize]().ok() else: .None
+    types := l.types()
     let untyped: usize = 0
+    let dropped: usize = 0
     for k in 0..l.funcs.len():
         if only.unwrap_or(k) != k:
             continue
+        if k < l.dropped.len() && l.dropped[k]:
+            dropped += 1
+            continue
         after := l.funcs[k].clone()
+        if several && after.body == before[k].body:
+            continue
         if only.is_some():
-            eprintln("--- before\n${listing(&l, &before[k])}--- after\n${listing(&l, &after)}")
-        let .Some((a, b)) = l.encode(&before[k], &after) else:
+            eprintln("--- before\n${listing(&before[k])}--- after\n${listing(&after)}")
+        let .Some((a, b)) = l.encode(k, &before[k], &after, &types) else:
             untyped += 1
             continue
+        mark := if several: "[$list]" else: ""
         name := after.name.replace(" ", "_")
         sizes := "${before[k].body.len()} ${after.body.len()}"
         println(
-            "$k $name ${l.kinds(k, &before[k], &after)} $sizes ${hex_encode(&a)} ${hex_encode(&b)}",
+            "$k $mark$name ${l.kinds(k, &before[k], &after)} $sizes ${hex_encode(&a)} ${hex_encode(&b)}",
         )
-    eprintln("refused ${l.refused}, not typed $untyped")
-    ExitCode(0)
+    eprintln("$list: not typed $untyped, dropped $dropped")
 
-fn listing(l: &Link, f: &Func) -> string:
-    Unit { main: f.clone(), signatures: l.signatures.clone() }.listing()
+fn listing(f: &Func) -> string:
+    Unit { main: f.clone() }.listing()

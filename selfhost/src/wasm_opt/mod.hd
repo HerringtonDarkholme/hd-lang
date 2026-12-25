@@ -24,6 +24,7 @@ pub use self.{
     live_rules,
     locals,
     minmax,
+    module,
     names,
     operands,
     peel,

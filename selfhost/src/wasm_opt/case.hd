@@ -2,9 +2,13 @@
 ## apart by `;`, each as [`Op.text`] prints it (`I32Load 0 2 0`, `If result
 ## 0`), with `get`, `set`, `tee`, `i32` and `i64` for the locals' and
 ## constants' names, and `call N`, `retain N`, `release N`, `global.get N`,
-## `global.set N` for a symbol's or a global's number.
+## `global.set N` for a symbol's or a global's number. `jump N` is a call
+## marked for the tail-call pass, `retain.any` and `release.any` count an
+## address that may be null or static, `release.fresh` one just allocated,
+## and `static D O`, `slot N` and `vtable K` are what the link places.
 use pkg.emit.op.{BLOCK_FUNCTION, BLOCK_RESULT, OP_NAMES, Op}
-use pkg.emit.unit.{Count, Func, Ins, Site}
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{Count, Func, Ins, Of, Site}
 use pkg.wasm_opt.ins
 
 let SHORT: List[(string, string)] = [
@@ -15,8 +19,8 @@ let SHORT: List[(string, string)] = [
     ("i64", "I64Const"),
 ]
 
-fn count(to: u32, retain: bool) -> Ins:
-    .CallCount(Count { to, width: 1, retain, of: .Known }, Site { at: .None, tail: false })
+fn count(to: u32, retain: bool, of: Of) -> Ins:
+    .CallCount(Count { to, width: 1, retain, of }, Site { at: .None, tail: false })
 
 fn parse(text: string) -> Ins:
     words := text.split_whitespace().collect::[List[string]]()
@@ -29,8 +33,16 @@ fn parse(text: string) -> Ins:
     a := given.get(0).unwrap_or(0)
     match name:
         "call" => return ins.call(u32(a))
-        "retain" => return count(u32(a), true)
-        "release" => return count(u32(a), false)
+        "jump" => return .Call(u32(a), Site { at: .None, tail: true })
+        "retain" => return count(u32(a), true, .Known)
+        "release" => return count(u32(a), false, .Known)
+        "retain.any" => return count(u32(a), true, .Address)
+        "release.any" => return count(u32(a), false, .Address)
+        "release.fresh" => return count(u32(a), false, .Fresh)
+        "static" =>
+            return .Static(DataAddr { data: u32(a), offset: u32(given.get(1).unwrap_or(0)) })
+        "slot" => return .TableSlot(u32(a))
+        "vtable" => return .VTable(a)
         "global.get" => return .GlobalGet(u32(a))
         "global.set" => return .GlobalSet(u32(a))
         _ => pass

@@ -2,7 +2,7 @@
 // on the same inputs, and compares what the two do (#3384).
 //
 //     wasm-opt PASS FILE > OUT; node run.mjs OUT [--inputs N] [--show N] [--only K]
-//         [--counts 1] [--fuel N]
+//         [--counts 1] [--fuel N] [--tracing 0]
 //
 // Each line of OUT is `K NAME KINDS SIZE SIZE BEFORE AFTER`
 // (`src/bin/wasm_opt.hd`). Both modules must be valid. Then each runs on N
@@ -17,7 +17,10 @@
 //
 // With `--counts 1` a count is made in the object's header, as the runtime's
 // helpers do, for the pass that writes their fast paths in place; without, two
-// forms may make different counts that come to the same net.
+// forms may make different counts that come to the same net. Static data then
+// has a count of 0, as an object that is never freed does. One run in four has
+// the collector's trace on, whose counts no pass may skip; a pass that pairs
+// counts off runs with `--tracing 0`.
 //
 // The optimizer takes the emitter's word that an address is in bounds, so an
 // input where the first form reads or writes out of bounds decides nothing;
@@ -34,6 +37,7 @@ const INPUTS = flag("--inputs", 6);
 const SHOW = flag("--show", 5);
 const ONLY = flag("--only", -1);
 const COUNTS = flag("--counts", 0);
+const TRACING = flag("--tracing", COUNTS);
 
 // Memory 0: static data below 1/4 MiB, the local stack, then the heap.
 const STATIC_END = 0x40000;
@@ -72,7 +76,7 @@ const word = (h) => {
 const wide = (h) => {
   const low = BigInt(word(h) >>> 0);
   const k = mix(h, 7);
-  if ((k & 3) === 0) return BigInt.asIntN(64, (BigInt(word(mix(h, 9)) >>> 0) << 32n) | low);
+  if ((k & 15) === 0) return BigInt.asIntN(64, (BigInt(word(mix(h, 9)) >>> 0) << 32n) | low);
   return (k & 4) && low >> 31n ? low - (1n << 32n) : low;
 };
 const value = (kind, h) => {
@@ -84,6 +88,7 @@ const value = (kind, h) => {
 // The memory every run starts from.
 const IMAGE = new Int32Array(SIZE / 4);
 for (let i = 0; i < IMAGE.length; i++) IMAGE[i] = word(mix(i, 0x1234));
+if (COUNTS) for (let i = 0; i < STATIC_END / 4; i += 2) IMAGE[i] = 0;
 const BUFFER = new Int32Array(0x20000 / 4).map((_, i) => mix(i, 0x77));
 
 
@@ -138,9 +143,11 @@ const shown = (v) => (typeof v === "bigint" ? `${v}n` : Object.is(v, -0) ? "-0" 
 // One run of module `m` from `seed`: what it did.
 function run(m, s, kinds, seed, limit) {
   const table = (text) => new Map(text === "" ? [] : text.split(",").map((row) => [row.slice(0, -2), row.slice(-1)]));
-  const [namesText, globalsText, fixed] = kinds.split("|");
+  const [namesText, globalsText, fixed, dataText, heldText] = kinds.split("|");
   const names = table(namesText);
   const globals = table(globalsText);
+  const pairs = (text) => (text === "" ? [] : text.split(",").map((row) => row.split(":")));
+  const constants = new Map(pairs(heldText));
   const calls = [];
   const counts = new Map();
   let ticks = 0;
@@ -173,9 +180,13 @@ function run(m, s, kinds, seed, limit) {
         const at = p;
         if (at < 8 || at > SIZE) throw new WebAssembly.RuntimeError("memory access out of bounds");
         const now = view.getInt32(at - 8, true);
+        // The function wrote over a static object's count: no program does.
+        if (at < STATIC_END && now !== 0) throw new WebAssembly.RuntimeError("count out of bounds");
         const tracing = [...globals].some(([k, what]) => what === "t" && Number(exports[`g${k}`].value) !== 0);
         const candidate = view.getInt32(at - 4, true) >>> 30 === 2;
         if (what === "+") {
+          // Nor does a program hold an object 2^32 times.
+          if (now === -1) throw new WebAssembly.RuntimeError("count out of bounds");
           if (now !== 0) view.setInt32(at - 8, now + 1, true);
         } else if (now >>> 0 > 1 && !tracing && !candidate) view.setInt32(at - 8, now - 1, true);
         else if (now !== 0 || tracing) calls.push(`drop(${p})`);
@@ -195,7 +206,7 @@ function run(m, s, kinds, seed, limit) {
         memory[(HEAP >> 2) + (w % ((SIZE - HEAP) >> 2))] = word(mix(w, 3));
       }
       for (const [k, what] of globals) {
-        if (what === "g" && (mix(h, 50 + Number(k)) & 7) === 0) exports[`g${k}`].value = value(globalKinds.get(k), mix(h, 90 + Number(k)));
+        if (what === "g" && !constants.has(k) && (mix(h, 50 + Number(k)) & 7) === 0) exports[`g${k}`].value = value(globalKinds.get(k), mix(h, 90 + Number(k)));
       }
       const out = type.results.map((kind, k) => value(kind, mix(h, 100 + k)));
       return out.length === 0 ? undefined : out.length === 1 ? out[0] : out;
@@ -208,15 +219,18 @@ function run(m, s, kinds, seed, limit) {
   // Each input has some words of its own.
   for (let k = 0; k < 4000; k++) {
     const w = mix(seed, k + 1000);
-    memory[w % (SIZE >> 2)] = word(mix(w, 11));
+    const at = w % (SIZE >> 2);
+    if (!COUNTS || at >= STATIC_END >> 2) memory[at] = word(mix(w, 11));
   }
+  for (const [at, bytes] of pairs(dataText)) Buffer.from(exports.m0.buffer).write(bytes, Number(at), "hex");
   new Int32Array(exports.m1.buffer).set(BUFFER);
   for (const [k, what] of globals) {
     const g = exports[`g${k}`];
-    const tracing = COUNTS && (seed & 3) === 0 ? 1 : 0;
-    const v = what === "s" ? STACK_TOP : what === "l" ? STACK_LOW : what === "t" ? tracing : null;
+    const tracing = TRACING && (seed & 3) === 0 ? 1 : 0;
+    const place = { s: STACK_TOP, l: STACK_LOW, h: HEAP, t: tracing };
+    const v = constants.has(k) ? BigInt.asIntN(g.value === 0n ? 64 : 32, BigInt(constants.get(k))) : (place[what] ?? null);
     if (v === null) g.value = value(globalKinds.get(k), mix(seed, 500 + Number(k)));
-    else g.value = globalKinds.get(k) === "i64" ? BigInt(v) : v;
+    else g.value = globalKinds.get(k) === "i64" ? BigInt(v) : Number(v);
   }
   // A parameter that holds only constants is null or a static address.
   const given = s.main.params.map((kind, k) => {
@@ -230,6 +244,8 @@ function run(m, s, kinds, seed, limit) {
     end = `gives ${out === undefined ? "" : Array.isArray(out) ? out.map(shown) : shown(out)}`;
   } catch (e) {
     if (e instanceof Fuel) return { end: "fuel" };
+    // The stack's end: a function that calls itself without one.
+    if (e instanceof RangeError) return { end: "fuel" };
     if (e instanceof Panic) end = `panics ${e.message}`;
     else if (e instanceof WebAssembly.RuntimeError) {
       if (/out of bounds/.test(e.message)) return { end: "bounds" };
@@ -263,14 +279,22 @@ function differs(a, b) {
   return null;
 }
 
-const total = { functions: 0, changed: 0, invalid: 0, different: 0, undecided: 0, before: 0, after: 0 };
-const runs = { agree: 0, ended: 0, bounds: 0, fuel: 0 };
+// The totals of each list of passes, by its name.
+const totals = new Map();
+const none = () => ({
+  functions: 0, changed: 0, invalid: 0, different: 0, undecided: 0, before: 0, after: 0,
+  runs: { agree: 0, ended: 0, bounds: 0, fuel: 0 },
+});
 let printed = 0;
 const say = (text) => { if (printed++ < SHOW) console.log(text); };
 for (const file of args) {
   for await (const line of createInterface({ input: createReadStream(file) })) {
     const [k, name, kinds, before, after, a, b] = line.split(" ");
     if (b === undefined || (ONLY >= 0 && Number(k) !== ONLY)) continue;
+    const list = /^\[([^\]]*)\]/.exec(name)?.[1] ?? "";
+    if (!totals.has(list)) totals.set(list, none());
+    const total = totals.get(list);
+    const { runs } = total;
     total.functions++;
     total.before += Number(before);
     total.after += Number(after);
@@ -321,5 +345,8 @@ for (const file of args) {
     if (!decided) total.undecided++;
   }
 }
-console.log(JSON.stringify({ ...total, runs }));
-process.exitCode = total.invalid || total.different ? 1 : 0;
+if (totals.size === 0) totals.set("", none());
+for (const [list, total] of totals) {
+  console.log(`${list === "" ? "" : `${list} `}${JSON.stringify(total)}`);
+  if (total.invalid || total.different) process.exitCode = 1;
+}

@@ -27,14 +27,16 @@ use pkg.wasm_opt.ins.{
     take_body,
     void_block,
     with_offset,
+    word,
 }
 use pkg.wasm_opt.structure.{Structure, scan}
+use pkg.wasm_opt.wide.{form, number, ones, sized_ins}
 
-# A nonzero `i32` constant, a number or an address inside its symbol.
+# A nonzero integer constant, a number or an address inside its symbol.
 fn nonzero(i: &Ins) -> bool:
     match i:
         .Static(at) => nonzero_address(&at)
-        _ => code(i) == op.I32_CONST && arg(i) != 0
+        _ => (code(i) == op.I32_CONST || code(i) == op.I64_CONST) && word(i) != 0
 
 fn is_const(b: &List[Ins], at: usize, c: u32) -> bool:
     code_at(b, at) == op.I32_CONST && arg(&b[at]) == c
@@ -91,8 +93,10 @@ pub fn fold(f: &mut Func) -> bool:
 # no rule holds there.
 fn window(b: &List[Ins], k: usize, out: &mut List[Ins], nest: &mut (Structure?)) -> usize:
     c0 := code(&b[k])
-    c1 := code_at(b, k + 1)
-    c2 := code_at(b, k + 2)
+    # Each operation by its `i32` form: an address is an `i64` on a 64-bit
+    # heap, and an operation takes operands of its own class.
+    let (c1, wide) = form(code_at(b, k + 1))
+    let (c2, wide2) = form(code_at(b, k + 2))
     # `c; local.tee t; i32.eqz; if ... end` of a nonzero `c`, with no `else`:
     # the test never holds.
     if c1 == op.LOCAL_TEE && c2 == op.I32_EQZ && code_at(b, k + 3) == op.IF && nonzero(&b[k]):
@@ -109,39 +113,40 @@ fn window(b: &List[Ins], k: usize, out: &mut List[Ins], nest: &mut (Structure?))
             .None => pass
     if c0 == op.IF:
         return select_bool(b, k, out)
-    if !is_word(&b[k]):
+    literal := c0 == op.I32_CONST || c0 == op.I64_CONST
+    if !literal && !is_word(&b[k]):
         return if c0 == op.I32_EQZ && c1 == op.I32_EQZ && tests_word(c2): 2 else: 0
-    if c0 == op.I32_CONST:
-        c := arg(&b[k])
+    if literal:
+        c := word(&b[k])
         if c == 0:
             size := with_zero(b, k, out)
             if size != 0:
                 return size
-        # Multiplication by one leaves the existing i32 on the stack.
+        # Multiplication by one leaves the existing word on the stack.
         if c == 1 && c1 == op.I32_MUL:
             return 2
         if c1 == op.I32_CONST && c2 == op.I32_MUL:
-            out.push(i32c(c.wrapping_mul(arg(&b[k + 1]))))
+            out.push(number(c.wrapping_mul(word(&b[k + 1])), wide2))
             return 3
     # Two constants joined by `+` or `-` are one constant.
     if c2 == op.I32_ADD || c2 == op.I32_SUB:
-        match sum(&b[k], &b[k + 1], c2 == op.I32_SUB):
+        match sum(&b[k], &b[k + 1], c2 == op.I32_SUB, wide2):
             .Some(folded) =>
                 out.push(folded)
                 return 3
             .None => pass
     if c1 != op.I32_ADD:
-        return if c0 == op.I32_CONST: power(arg(&b[k]), c1, out) else: 0
-    # `+ a ± b` is one addition, of `a ± b` (`i32` wraps either way).
-    c3 := code_at(b, k + 3)
+        return if literal: power(word(&b[k]), c1, wide, out) else: 0
+    # `+ a ± b` is one addition, of `a ± b` (it wraps either way).
+    let (c3, _) = form(code_at(b, k + 3))
     if c3 == op.I32_ADD || c3 == op.I32_SUB:
-        match sum(&b[k], &b[k + 2], c3 == op.I32_SUB):
+        match sum(&b[k], &b[k + 2], c3 == op.I32_SUB, wide):
             .Some(folded) =>
                 out.push(folded)
-                out.push(ins(op.I32_ADD))
+                out.push(sized_ins(op.I32_ADD, wide))
                 return 4
             .None => pass
-    if c0 == op.I32_CONST && arg(&b[k]) < 0x8000_0000 && k + 2 < b.len():
+    if literal && word(&b[k]) < 0x8000_0000 && k + 2 < b.len():
         if facts(&b[k + 2]).loads():
             match with_offset(&b[k + 2], arg(&b[k])):
                 .Some(load) =>
@@ -180,39 +185,41 @@ fn select_bool(b: &List[Ins], k: usize, out: &mut List[Ins]) -> usize:
         out.push(ins(op.I32_NE))
     5
 
-# The windows that start with `i32.const 0`.
+# The windows that start with the constant 0.
 fn with_zero(b: &List[Ins], k: usize, out: &mut List[Ins]) -> usize:
-    c1 := code_at(b, k + 1)
+    let (c1, wide) = form(code_at(b, k + 1))
     # `b != 0` of a `bool` `b` is `b`.
     if c1 == op.I32_NE && bool_last(out):
         return 2
     # Adding 0 goes, on either side.
     if c1 == op.I32_ADD:
         return 2
-    if code_at(b, k + 2) == op.I32_ADD && simple_push(c1):
+    if form(code_at(b, k + 2))._0 == op.I32_ADD && simple_push(code_at(b, k + 1)):
         out.push(b[k + 1])
         return 3
     if c1 == op.I32_EQ:
-        out.push(ins(op.I32_EQZ))
+        out.push(sized_ins(op.I32_EQZ, wide))
         return 2
     # A test of `x != 0` or `x >u 0` is a test of `x`, and so is its zero
     # check.
-    if (c1 == op.I32_NE || c1 == op.I32_GT_U) && tests_word(code_at(b, k + 2)): 2 else: 0
+    zero := !wide && (c1 == op.I32_NE || c1 == op.I32_GT_U)
+    if zero && tests_word(code_at(b, k + 2)): 2 else: 0
 
-# `i32.const c` and a division, remainder or product `by`, of a power of two.
-fn power(c: u32, by: u8, out: &mut List[Ins]) -> usize:
-    if c == 0 || c >= 0x8000_0000 || c & (c - 1) != 0:
+# The constant `c` and a division, remainder or product `by`, given by its
+# `i32` form, of a power of two.
+fn power(c: u64, by: u8, wide: bool, out: &mut List[Ins]) -> usize:
+    if c == 0 || c >= (ones(wide) >> 1) + 1 || c & (c - 1) != 0:
         return 0
-    n := c.trailing_zeros()
+    n := u64(c.trailing_zeros())
     if by == op.I32_DIV_U:
-        out.push(i32c(n))
-        out.push(ins(op.I32_SHR_U))
+        out.push(number(n, wide))
+        out.push(sized_ins(op.I32_SHR_U, wide))
     else if by == op.I32_REM_U:
-        out.push(i32c(c - 1))
-        out.push(ins(op.I32_AND))
+        out.push(number(c - 1, wide))
+        out.push(sized_ins(op.I32_AND, wide))
     else if by == op.I32_MUL && c >= 64:
-        out.push(i32c(n))
-        out.push(ins(op.I32_SHL))
+        out.push(number(n, wide))
+        out.push(sized_ins(op.I32_SHL, wide))
     else:
         return 0
     2
@@ -386,4 +393,29 @@ tests:
         assert_equal(
             ran(2, 0, "get 0; get 1; i32 255; I32And; I32Store16 0 1 0"),
             "get 0; get 1; i32 255; I32And; I32Store16 0 1 0",
+        )
+
+    it("an i64 word folds as an i32 one does"):
+        let mut texts: List[string] = []
+        for body in [
+            "get 0; i64 3; I64Add; i64 4; I64Sub",
+            "get 0; i64 0; I64Add",
+            "get 0; i64 1; I64Mul",
+            "get 0; i64 128; I64Mul",
+            "get 0; i64 8; I64RemU",
+            "get 0; i64 0; I64Eq",
+            "get 0; i64 8; I64Add; I32Load 4 2 0",
+        ]:
+            texts.push(ran(1, 0, body))
+        assert_equal(
+            texts,
+            [
+                "get 0; i64 18446744073709551615; I64Add",
+                "get 0",
+                "get 0",
+                "get 0; i64 7; I64Shl",
+                "get 0; i64 7; I64And",
+                "get 0; I64Eqz",
+                "get 0; I32Load 12 2 0",
+            ],
         )
