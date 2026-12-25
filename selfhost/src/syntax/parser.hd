@@ -435,30 +435,44 @@ pub fn parse_within(lexed: Lexed, chain_limit: u32) -> Parse:
 fn diag(code: string, lo: u32, hi: u32, message: string) -> Diagnostic:
     Diagnostic { code, lo, hi, message }
 
-# A tab at `at` inside a line's indentation: the span from it through the
-# line's first token, whose column the tab left undefined.
-fn tabbed_indentation(src: &List[u8], at: u32) -> (u32, u32)?:
-    position := usize(at)
-    let back = if position < src.len(): position else: src.len()
-    while back > 0:
-        byte := src[back - 1]
-        if byte == 0x0A || byte == 0x0D:
-            break
-        if byte != 0x20 && byte != 0x09:
-            return .None
-        back -= 1
-    if position > src.len():
-        return .None
-    let first = position
-    while first < src.len() && (src[first] == 0x20 || src[first] == 0x09):
-        first += 1
-    .Some((at, u32(first + 1)))
+# A run of spaces and tabs, `src[from..to]`, and whether it is a line's
+# indentation.
+struct Blanks:
+    from: usize
+    to: usize
+    indents: bool
+
+fn blanks_around(src: &List[u8], at: usize) -> Blanks:
+    let from = at
+    while from > 0 && (src[from - 1] == 0x20 || src[from - 1] == 0x09):
+        from -= 1
+    let to = at
+    while to < src.len() && (src[to] == 0x20 || src[to] == 0x09):
+        to += 1
+    Blanks { from, to, indents: from == 0 || src[from - 1] == 0x0A || src[from - 1] == 0x0D }
+
+# The span of each tab in a line's indentation that the lexer reported, from
+# it through the line's first token, whose column the tab left undefined.
+#
+# Cost: one scan a run of blanks, however many tabs it has.
+fn tabbed_indentation(src: &List[u8], lexed: &List[Diagnostic]) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    let mut blanks = Blanks { from: 0, to: 0, indents: false }
+    for d in lexed:
+        if d.code != "tab-whitespace":
+            continue
+        at := usize(d.lo)
+        if at < blanks.from || at >= blanks.to:
+            blanks = blanks_around(src, at)
+        if blanks.indents:
+            out.push((d.lo, u32(blanks.to + 1)))
+    out
 
 # The scope of each `unclosed-delimiter` the lexer reported: from its
-# opener to the next column-0 item start, else to the end of the file.
-# They are sorted, and since each ends at the first item start after its
-# opener, a later one never ends before an earlier one.
-# cost: a sort of the scopes, and a binary search of the item starts each.
+# opener to the next column-0 item start, else to the end of the file. The
+# lexer matches the brackets in order, so both columns ascend.
+#
+# Cost: a binary search a scope.
 fn unclosed_scopes(toks: &TokenBuf, lexed: &List[Diagnostic]) -> List[(u32, u32)]:
     let mut out: List[(u32, u32)] = []
     for d in lexed:
@@ -468,7 +482,6 @@ fn unclosed_scopes(toks: &TokenBuf, lexed: &List[Diagnostic]) -> List[(u32, u32)
         next := toks.resync.partition_point(fn(token): toks.start[usize(*token)] <= lo)
         end := if next < toks.resync.len(): toks.start[usize(toks.resync[next])] else: NONE
         out.push((lo, end))
-    out.sort()
     out
 
 # The top-level children that hold a parse error (`grammar.recovery.item`),
@@ -865,15 +878,11 @@ fn format_count(
     if is_digit(src[at]):
         let end = at
         let value: u64 = 0
-        let fits = true
         while end < hi && is_digit(src[end]):
-            # The digits after the one that no longer fits only have an end.
-            if fits:
-                value = value * 10 + u64(src[end] - 0x30)
-                fits = value <= 4294967295
+            value = value * 10 + u64(src[end] - 0x30)
+            if value > 4294967295:
+                return (end, .Some((at - lo, "a literal $what must fit in 32 bits")))
             end += 1
-        if !fits:
-            return (end, .Some((at - lo, "a literal $what must fit in 32 bits")))
         return (end, .None)
     if src[at] != 0x24:
         return (at, .None)
@@ -902,7 +911,8 @@ pub struct Parser:
     # far at each: no second diagnostic there.
     lexed: List[(u32, u32)]
     lexed_reach: List[u32]
-    # The scope of each delimiter the lexer found unclosed.
+    # The scope of each delimiter the lexer found unclosed, both ends
+    # ascending ([`unclosed_scopes`]).
     unclosed: List[(u32, u32)]
     # The current statement already reported its error.
     stmt_errored: bool = false
@@ -958,11 +968,7 @@ impl Parser:
         let mut spans: List[(u32, u32)] = []
         for d in lexed:
             spans.push((d.lo, d.hi))
-        for d in lexed:
-            if d.code == "tab-whitespace":
-                match tabbed_indentation(&src, d.lo):
-                    .Some(span) => spans.push(span)
-                    .None => pass
+        spans.extend(tabbed_indentation(&src, lexed))
         spans.sort()
         let mut reach: List[u32] = []
         let greatest: u32 = 0
@@ -1230,20 +1236,15 @@ impl Parser:
         end := u32(self.cur.src.len())
         (end, end)
 
-    # The end of the last scope of an unclosed delimiter that opens before
-    # `offset`: no other such scope ends later (`unclosed_scopes`).
-    # cost: a binary search.
-    fn unclosed_before(&self, offset: u32) -> u32?:
-        index := self.unclosed.partition_point(fn(scope): scope._0 < offset)
-        if index == 0: .None else: .Some(self.unclosed[index - 1]._1)
-
     # Whether the lexer already reported at `offset`. Cost: two binary
     # searches; `lexed_reach` holds the greatest end of each prefix, so no
     # lookup scans the prefix.
     fn lexed_covers(&self, offset: u32) -> bool:
         # grammar.recovery.unclosed: the lines after an unclosed opener are
         # inside it until the item start that ended it.
-        if self.unclosed_before(offset).is_some_and(fn(end): offset <= end):
+        # Of the scopes that begin before it, the last ends last.
+        opened := self.unclosed.partition_point(fn(scope): scope._0 < offset)
+        if opened > 0 && offset <= self.unclosed[opened - 1]._1:
             return true
         index := self.lexed.partition_point(fn(span): span._0 <= offset)
         if index == 0:
@@ -1254,19 +1255,23 @@ impl Parser:
     # unclosed: the end of the file, or the item start that ended it.
     fn at_unclosed_end(&self) -> bool:
         let (at, _) = self.token_span(self.pos())
-        end_of_file := self.pos() >= self.count()
-        self.unclosed_before(at).is_some_and(fn(end): at == end || end_of_file && end == NONE)
+        if self.pos() >= self.count():
+            return self.unclosed_to_end()
+        ended := self.unclosed.partition_point(fn(scope): scope._1 < at)
+        ended < self.unclosed.len() && self.unclosed[ended]._1 == at
+
+    # A delimiter's scope is open at the end of the file.
+    fn unclosed_to_end(&self) -> bool:
+        match self.unclosed.last():
+            .Some(scope) => scope._1 == NONE
+            .None => false
 
     # A lexer error's span or an unclosed delimiter's scope reaches the
     # end of the file, so an error found there is its fallout.
     fn lexed_reaches_end(&self) -> bool:
-        end := u32(self.cur.src.len())
-        if self.unclosed.last().is_some_and(fn(scope): scope._1 == NONE):
-            return true
-        for (_, hi) in &self.lexed:
-            if hi >= end:
-                return true
-        false
+        match self.lexed_reach.last():
+            .Some(reach) if reach >= u32(self.cur.src.len()) => true
+            _ => self.unclosed_to_end()
 
     # Reports `code` at the current token, once per statement, and never
     # where the lexer already reported.
@@ -5140,3 +5145,30 @@ tests:
                 assert(at.diagnostics.is_empty())
                 past := parse_within(lex(chain(limit + 1).to_utf8()), limit)
                 assert(!past.diagnostics.is_empty())
+
+    fn codes(source: string) -> List[string]:
+        [for d in &parse(source.to_utf8()).diagnostics => d.code]
+
+    it("a format spec's count may have any number of digits"):
+        long := "9".repeat(100)
+        assert_equal(codes("x := \"\${n:$long}\"\n"), ["invalid-format-spec"])
+        assert_equal(codes("x := \"\${n:.$long}\"\n"), ["invalid-format-spec"])
+
+    it("an unclosed bracket's scope ends at the next item, or with the file"):
+        items := "fn a(\nfn b() -> i32:\n    x + (\nfn c(\n    y"
+        assert_equal(
+            [for d in &parse(items.to_utf8()).diagnostics => (d.code, d.lo)],
+            [("unclosed-delimiter", 4), ("unclosed-delimiter", 29), ("unclosed-delimiter", 35)],
+        )
+
+    it("finds the scope of each unclosed bracket in one search"):
+        # A walk of the scopes for each token would take 10^10 steps.
+        let n: usize = 100000
+        parsed := parse("fn f(\n".repeat(n).to_utf8())
+        assert_equal(parsed.diagnostics.len(), n)
+
+    it("reads a line's indentation once for its tabs"):
+        # A scan for each tab would take 10^10 steps.
+        let n: usize = 100000
+        parsed := parse(("\t".repeat(n) + "x\n").to_utf8())
+        assert_equal(parsed.diagnostics.len(), n)

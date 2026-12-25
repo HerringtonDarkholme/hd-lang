@@ -1,0 +1,5 @@
+# test: a literal width with more digits than any integer holds is an error
+# Spec 01 Interpolation: lex.interp.spec.count.
+
+fn shown(n: i32) -> string:
+    "${n:>99999999999999999999999999}"  # diagnostic: invalid-format-spec

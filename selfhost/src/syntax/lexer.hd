@@ -1373,3 +1373,16 @@ tests:
                 deep += 1
         assert(deep > 1)
         assert_equal(lexed.diagnostics[0].code, "nesting-too-deep")
+
+    it("a bare carriage return is an error in a string too, and ends its line"):
+        for source in [
+            "a := 1\rb := 2\n",
+            "a := \"\"\"x\r\"\"\"\nb := 2\n",
+            "a := p\"\"\"x\r\"\"\"\nb := 2\n",
+        ]:
+            lexed := lex(source.to_utf8())
+            assert_equal([for d in &lexed.diagnostics => d.code], ["invalid-token"])
+            # `b` starts the line that the line table gives it.
+            t := &lexed.tokens
+            let b: usize = 3
+            assert_equal(t.line_tok[t.line_of(t.start[b])], u32(b))
