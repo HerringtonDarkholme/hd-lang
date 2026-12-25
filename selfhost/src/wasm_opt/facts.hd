@@ -459,12 +459,14 @@ pub fn clobbers(p: Facts, i: Facts) -> bool:
 
 ## What the passes ask beyond the body: each callee's parameter and result
 ## counts by its symbol, an import's by its own type; each signature's; and
-## which globals are the local stack's pointer and limit.
+## which globals are the local stack's pointer and limit, and the collector's
+## tracing flag.
 pub struct Env:
     pub arity: List[(u32, u32)?] = []
     pub signatures: List[(u32, u32)] = []
     pub stack: u32 = NONE
     pub limit: u32 = NONE
+    pub tracing: u32 = NONE
 
 ## What straight-line instruction `i` pops and pushes, a call's by its
 ## callee; `.None` for control, for a callee of no known arity, and for a

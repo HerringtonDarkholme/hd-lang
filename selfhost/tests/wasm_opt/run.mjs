@@ -2,6 +2,7 @@
 // on the same inputs, and compares what the two do (#3384).
 //
 //     wasm-opt PASS FILE > OUT; node run.mjs OUT [--inputs N] [--show N] [--only K]
+//         [--counts 1] [--fuel N]
 //
 // Each line of OUT is `K NAME KINDS SIZE SIZE BEFORE AFTER`
 // (`src/bin/wasm_opt.hd`). Both modules must be valid. Then each runs on N
@@ -10,7 +11,13 @@
 // change a little memory and give values drawn from what they were given, so
 // two runs that call alike see the same world. The two runs must agree on
 // the results, the calls, the memory past the local stack, the globals, and
-// the net count each object took, or on the trap.
+// the net count each object took, or on the trap. They must also agree on those
+// net counts at each call and at a panic, so a count that a pass moves over
+// something that may see it, or drops on one path, is a difference.
+//
+// With `--counts 1` a count is made in the object's header, as the runtime's
+// helpers do, for the pass that writes their fast paths in place; without, two
+// forms may make different counts that come to the same net.
 //
 // The optimizer takes the emitter's word that an address is in bounds, so an
 // input where the first form reads or writes out of bounds decides nothing;
@@ -26,6 +33,7 @@ const flag = (name, otherwise) => {
 const INPUTS = flag("--inputs", 6);
 const SHOW = flag("--show", 5);
 const ONLY = flag("--only", -1);
+const COUNTS = flag("--counts", 0);
 
 // Memory 0: static data below 1/4 MiB, the local stack, then the heap.
 const STATIC_END = 0x40000;
@@ -33,7 +41,7 @@ const STACK_LOW = 0x40000;
 const STACK_TOP = 0x60000;
 const HEAP = 0x60000;
 const SIZE = 0x100000;
-const TICKS = 3000;
+const TICKS = flag("--fuel", 3000);
 
 class Fuel extends Error {}
 class Panic extends Error {}
@@ -77,9 +85,6 @@ const value = (kind, h) => {
 const IMAGE = new Int32Array(SIZE / 4);
 for (let i = 0; i < IMAGE.length; i++) IMAGE[i] = word(mix(i, 0x1234));
 const BUFFER = new Int32Array(0x20000 / 4).map((_, i) => mix(i, 0x77));
-
-
-
 
 
 // The parameter and result kinds of each function type and import, read from
@@ -132,15 +137,22 @@ const shown = (v) => (typeof v === "bigint" ? `${v}n` : Object.is(v, -0) ? "-0" 
 
 // One run of module `m` from `seed`: what it did.
 function run(m, s, kinds, seed, limit) {
-  const [names, globals] = kinds.split("|");
+  const table = (text) => new Map(text === "" ? [] : text.split(",").map((row) => [row.slice(0, -2), row.slice(-1)]));
+  const [namesText, globalsText, fixed] = kinds.split("|");
+  const names = table(namesText);
+  const globals = table(globalsText);
   const calls = [];
   const counts = new Map();
   let ticks = 0;
   let exports;
   let memory;
+  // The net counts as one word: the sum over the objects of a hash of the
+  // address times its count, so a count changes it in one step.
+  let held = 0;
   const count = (p, by) => {
     const key = shown(p);
     if (Number(p) < STATIC_END && Number(p) >= 0) return;
+    held = (held + Math.imul(mix(Number(p) | 0, 0x5eed), by)) | 0;
     const next = (counts.get(key) ?? 0) + by;
     if (next === 0) counts.delete(key);
     else counts.set(key, next);
@@ -148,31 +160,49 @@ function run(m, s, kinds, seed, limit) {
   const imports = { t: { t: () => { if (++ticks > limit) throw new Fuel(); } }, f: {}, i: {} };
   for (const { module, field, type } of s.imports) {
     if (module === "t") continue;
-    const what = module === "f" ? names[field] : "i";
+    const what = module === "f" ? names.get(field) : "i";
     imports[module][field] = (...given) => {
       if (++ticks > limit) throw new Fuel();
+      if (what === "q") return undefined;
+      if (COUNTS && (what === "+" || what === "-") && given.length === 1) {
+        // The helper itself (`rt:retain_known`, `rt:release_known`): what
+        // the inlined fast path leaves to it is part of the trace.
+        const p = Number(given[0]);
+        if (p === 0) return undefined;
+        const view = new DataView(exports.m0.buffer);
+        const at = p >>> 0;
+        if (at < 8 || at > SIZE) throw new WebAssembly.RuntimeError("memory access out of bounds");
+        const now = view.getInt32(at - 8, true);
+        const tracing = [...globals].some(([k, what]) => what === "t" && Number(exports[`g${k}`].value) !== 0);
+        const candidate = view.getInt32(at - 4, true) >>> 30 === 2;
+        if (what === "+") {
+          if (now !== 0) view.setInt32(at - 8, now + 1, true);
+        } else if (now >>> 0 > 1 && !tracing && !candidate) view.setInt32(at - 8, now - 1, true);
+        else if (now !== 0 || tracing) calls.push(`drop(${p})`);
+        return undefined;
+      }
       if (what === "+" || what === "-") {
         for (const p of given) if (Number(p) !== 0) count(p, what === "+" ? 1 : -1);
         return undefined;
       }
-      if (what === "!") throw new Panic(field);
+      if (what === "!") throw new Panic(`${field} holding ${held}`);
       let h = mix(seed, calls.length + 1);
       for (const v of given) h = mix(h, typeof v === "bigint" ? Number(v & 0xffffffffn) ^ Number((v >> 32n) & 0xffffffffn) : Number.isNaN(v) ? 5 : v | 0);
       h = mix(h, Number(field) + 1);
-      calls.push(`${module}${field}(${given.map(shown)})`);
+      calls.push(`${module}${field}(${given.map(shown)})${held === 0 ? "" : `:${held}`}`);
       for (let k = 0; k < 3; k++) {
         const w = mix(h, k);
         memory[(HEAP >> 2) + (w % ((SIZE - HEAP) >> 2))] = word(mix(w, 3));
       }
-      for (let k = 0; k < globals.length; k++) {
-        if (globals[k] === "g" && (mix(h, 50 + k) & 7) === 0) exports[`g${k}`].value = value(globalKinds[k], mix(h, 90 + k));
+      for (const [k, what] of globals) {
+        if (what === "g" && (mix(h, 50 + Number(k)) & 7) === 0) exports[`g${k}`].value = value(globalKinds.get(k), mix(h, 90 + Number(k)));
       }
       const out = type.results.map((kind, k) => value(kind, mix(h, 100 + k)));
       return out.length === 0 ? undefined : out.length === 1 ? out[0] : out;
     };
   }
   exports = new WebAssembly.Instance(m, imports).exports;
-  const globalKinds = [...globals].map((_, k) => (typeof exports[`g${k}`].value === "bigint" ? "i64" : "i32"));
+  const globalKinds = new Map([...globals.keys()].map((k) => [k, typeof exports[`g${k}`].value === "bigint" ? "i64" : "i32"]));
   memory = new Int32Array(exports.m0.buffer);
   memory.set(IMAGE);
   // Each input has some words of its own.
@@ -181,13 +211,19 @@ function run(m, s, kinds, seed, limit) {
     memory[w % (SIZE >> 2)] = word(mix(w, 11));
   }
   new Int32Array(exports.m1.buffer).set(BUFFER);
-  for (let k = 0; k < globals.length; k++) {
+  for (const [k, what] of globals) {
     const g = exports[`g${k}`];
-    const v = globals[k] === "s" ? STACK_TOP : globals[k] === "l" ? STACK_LOW : globals[k] === "t" ? 0 : null;
-    if (v === null) g.value = value(globalKinds[k], mix(seed, 500 + k));
-    else g.value = globalKinds[k] === "i64" ? BigInt(v) : v;
+    const tracing = COUNTS && (seed & 3) === 0 ? 1 : 0;
+    const v = what === "s" ? STACK_TOP : what === "l" ? STACK_LOW : what === "t" ? tracing : null;
+    if (v === null) g.value = value(globalKinds.get(k), mix(seed, 500 + Number(k)));
+    else g.value = globalKinds.get(k) === "i64" ? BigInt(v) : v;
   }
-  const given = s.main.params.map((kind, k) => value(kind, mix(seed, 200 + k)));
+  // A parameter that holds only constants is null or a static address.
+  const given = s.main.params.map((kind, k) => {
+    if (fixed[k] !== "1" || kind[0] !== "i") return value(kind, mix(seed, 200 + k));
+    const at = (mix(seed, 200 + k) & 3) * 0x500;
+    return kind === "i64" ? BigInt(at) : at;
+  });
   let end;
   try {
     const out = exports.main(...given);
@@ -201,7 +237,7 @@ function run(m, s, kinds, seed, limit) {
     } else throw e;
   }
   const net = [...counts].sort().map(([p, n]) => `${p}:${n}`).join(" ");
-  const state = globals === "" ? "" : [...globals].map((_, k) => shown(exports[`g${k}`].value)).join(" ");
+  const state = [...globals.keys()].map((k) => `${k}=${shown(exports[`g${k}`].value)}`).join(" ");
   const all = new Uint8Array(exports.m0.buffer);
   return {
     given, end, calls: calls.join(" "), net, state,

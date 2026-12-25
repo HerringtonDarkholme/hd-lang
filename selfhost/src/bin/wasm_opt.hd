@@ -2,20 +2,21 @@
 #
 #     wasm-opt PASS FILE [K]
 #
-# FILE is a link's recording, as `emit` reads it. For each function the hd
-# emitter makes of it, or function K alone, prints a line that
-# `tests/wasm_opt/run.mjs` runs: `K NAME KINDS BEFORE AFTER`, the module
-# before and after PASS in hex, with both instruction counts. With K it also
-# lists the two bodies, to stderr.
+# FILE is a link's recording, as `emit` reads it, and PASS a `+` list of the
+# names in `pkg.wasm_opt.steps`; what precedes a `=` in it only prepares the
+# functions. For each function the hd emitter makes, or function K alone, it
+# prints a line that `tests/wasm_opt/run.mjs` runs: `K NAME KINDS SIZE SIZE
+# BEFORE AFTER`, the instruction counts and the modules in hex. With K it
+# also lists the two bodies, to stderr.
 use std.cli.{Args, args}
 use std.console.{eprintln, println}
 use std.encoding.hex.hex_encode
 use std.fs.{FsRead, read_bytes}
 use std.path.Path
 use std.process.ExitCode
-use pkg.emit.unit.Unit
+use pkg.emit.unit.{Func, Unit}
 use pkg.wasm_opt.steps
-use pkg.wasm_opt.subject.{subjects, units}
+use pkg.wasm_opt.subject.{Link, link}
 
 pub fn main!() -> ExitCode $ Args + Console + FsRead:
     values := args()
@@ -27,33 +28,34 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
         .Err(error) =>
             eprintln("${values[1]}: $error")
             return ExitCode(1)
-    let .Some((made, names, refused)) = units(bytes) else:
+    let .Some(l) = link(bytes) else:
         eprintln("${values[1]}: malformed")
         return ExitCode(1)
-    let mut s = subjects(made, &names)
+    let mut l = l
+    let mut before = l.funcs.clone()
+    for name in values[0].split("+"):
+        if name == "=":
+            before = l.funcs.clone()
+        else:
+            steps.apply(name, &mut l)
     let only: usize? = if values.len() > 2: values[2].parse::[usize]().ok() else: .None
-    let skipped: usize = 0
-    for k in 0..s.units.len():
+    let untyped: usize = 0
+    for k in 0..l.funcs.len():
         if only.unwrap_or(k) != k:
             continue
-        before := s.units[k].main.clone()
-        env := s.env(k)
-        let mut after = before.clone()
-        steps.apply(values[0], &mut after, &env)
+        after := l.funcs[k].clone()
         if only.is_some():
-            let mut unit = s.units[k].clone()
-            eprintln("--- before\n${unit.listing()}")
-            unit.main = after.clone()
-            eprintln("--- after\n${unit.listing()}")
-        let .Some(a) = s.encode(k, &before) else:
-            skipped += 1
+            eprintln("--- before\n${listing(&l, &before[k])}--- after\n${listing(&l, &after)}")
+        let .Some((a, b)) = l.encode(&before[k], &after) else:
+            untyped += 1
             continue
-        let .Some(b) = s.encode(k, &after) else:
-            skipped += 1
-            continue
-        name := before.name.replace(" ", "_")
+        name := after.name.replace(" ", "_")
+        sizes := "${before[k].body.len()} ${after.body.len()}"
         println(
-            "$k $name ${s.kinds(k)} ${before.body.len()} ${after.body.len()} ${hex_encode(&a)} ${hex_encode(&b)}",
+            "$k $name ${l.kinds(k, &before[k], &after)} $sizes ${hex_encode(&a)} ${hex_encode(&b)}",
         )
-    eprintln("refused $refused, not typed $skipped")
+    eprintln("refused ${l.refused}, not typed $untyped")
     ExitCode(0)
+
+fn listing(l: &Link, f: &Func) -> string:
+    Unit { main: f.clone(), signatures: l.signatures.clone() }.listing()

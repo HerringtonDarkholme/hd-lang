@@ -5,8 +5,8 @@
 ## index in the unit's names, with an indirect call as `i.S`, `S` its
 ## signature, the slot its last argument, and `t.t`, called at each loop's
 ## start, for a runner to stop a body that does not end. It exports the
-## function as `main`, its memories as `m0` and `m1`, and global `K` as
-## `gK`. An address the link would place stands as a number that
+## function as `main`, its memories as `m0` and `m1`, and each global `K` it
+## is given as `gK`. An address the link would place stands as a number that
 ## [`static_address`] gives. A load's or a store's constant offset is added
 ## to its address with wrapping, as the additions a pass folds into it did, so
 ## an address that no program has reads the same bytes either way.
@@ -542,13 +542,13 @@ fn place(list: &mut List[u32], x: u32) -> usize:
             list.push(x)
             list.len() - 1
 
-## `main` as a module, whose callees have the types `calls` and whose globals
-## have the classes `globals`; `.None` when it calls a symbol of no known
+## `main` as a module, whose callees have the types `calls`, with the
+## globals `held`, each its id and class; `.None` when it calls a symbol of no known
 ## type or holds only finished bytes.
 pub fn module(
     main: &Func,
     calls: &List[Signature?],
-    globals: &List[u8],
+    globals: &List[(u32, u8)],
     signatures: &List[(List[u8], List[u8])],
 ) -> List[u8]?:
     if main.raw.is_some():
@@ -622,13 +622,15 @@ pub fn module(
     exports.u8(2)
     exports.unsigned(1)
     for k in 0..globals.len():
-        held.u8(val(globals[k]))
+        let (id, class) = globals[k]
+        held.u8(val(class))
         held.u8(1)
-        zero_of(&mut held, globals[k])
+        zero_of(&mut held, class)
         held.u8(0x0B)
-        exports.name("g$k")
+        exports.name("g$id")
         exports.u8(3)
         exports.unsigned(u64(k))
+    shared := [for (id, _) in globals => id]
     let mut functions = Out {}
     functions.unsigned(1)
     functions.unsigned(0)
@@ -639,7 +641,7 @@ pub fn module(
         own.push(u8(v))
     locals(&mut body, &own)
     for i in &main.body:
-        write(&mut body, main, i, &names, &tables, &blocks)
+        write(&mut body, main, i, &names, &tables, &blocks, &shared)
     body.u8(0x0B)
     let mut code_ = Out {}
     code_.unsigned(1)
@@ -687,6 +689,7 @@ fn write(
     names: &List[u32],
     tables: &List[u32],
     blocks: &List[u32],
+    globals: &List[u32],
 ) -> void:
     index := fn(list: &List[u32], x: usize):
         u64(list.position(fn(y): usize(*y) == x).unwrap_or(0))
@@ -703,10 +706,10 @@ fn write(
             o.signed(u64(static_address(&at._1)) << 32 | u64(static_address(&at._0)), 64)
         .GlobalGet(g) =>
             o.u8(0x23)
-            o.unsigned(u64(index_of(g)))
+            o.unsigned(index(globals, index_of(g)))
         .GlobalSet(g) =>
             o.u8(0x24)
-            o.unsigned(u64(index_of(g)))
+            o.unsigned(index(globals, index_of(g)))
         .CallIndirect(sig, _) =>
             o.u8(0x10)
             o.unsigned(1 + u64(names.len()) + index(tables, index_of(sig)))

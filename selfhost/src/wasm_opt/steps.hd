@@ -1,20 +1,50 @@
-## The passes by name, for the test tools.
-use pkg.emit.unit.Func
+## The passes by name, over the functions of one link, for the test tools.
 use pkg.wasm_opt.blocks
 use pkg.wasm_opt.coalesce
 use pkg.wasm_opt.constant
-use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.counts
+use pkg.wasm_opt.counts.Summary
 use pkg.wasm_opt.locals
+use pkg.wasm_opt.static_values
+use pkg.wasm_opt.static_values.Values
+use pkg.wasm_opt.subject.Link
 
-## Runs `pass` on `f`, or every pass of a `+` list in order.
-pub fn apply(pass_: string, f: &mut Func, env: &Env) -> void:
-    for name in pass_.split("+"):
+## Runs `name` on each function of `l`.
+pub fn apply(name: string, l: &mut Link) -> void:
+    match name:
+        "static-counts" => l.fixed = fixed(l)
+        "quiet" => l.quiet = quiet(l)
+        _ => pass
+    env := &l.env
+    for k in 0..l.funcs.len():
+        f := &mut l.funcs[k]
         match name:
-            "none" => pass
             "constant" =>
                 _ := constant.run(f, fn(k, at): .None, true)
             "locals" => locals.run(f, env)
             "blocks" => _ := blocks.run(f, env)
             "last-blocks" => _ := blocks.last(f, env)
             "coalesce" => coalesce.run(f)
+            "count-pairs" => _ := counts.pairs(f, env)
+            "static-counts" => _ := static_values.static_counts(f, env, &l.fixed[k])
+            "quiet" => _ := counts.drop_quiet(f, &l.quiet)
+            "inline-counts" => _ := counts.inline(f, env, false)
+            "inline-acyclic-counts" => _ := counts.inline(f, env, true)
             _ => panic("no pass $name")
+
+# Which parameters of each function hold only constants. A symbol that a
+# refused unit may call has unknown callers.
+fn fixed(l: &Link) -> List[List[bool]]:
+    let mut facts: List[Values?] = []
+    facts.resize_with(l.names.len(), fn(): .None)
+    for k in 0..l.funcs.len():
+        facts[l.syms[k]] = .Some(static_values.values(&l.funcs[k], &l.env, false))
+    by_sym := static_values.solve(&mut facts, &[])
+    [for sym in &l.syms => by_sym[*sym].clone()]
+
+fn quiet(l: &Link) -> List[u32?]:
+    let mut facts: List[Summary?] = []
+    facts.resize_with(l.names.len(), fn(): .None)
+    for k in 0..l.funcs.len():
+        facts[l.syms[k]] = .Some(counts.summary(&l.names[l.syms[k]], &l.funcs[k]))
+    counts.quiet(&facts)
