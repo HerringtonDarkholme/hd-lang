@@ -138,6 +138,8 @@ fn default_body(
         # A default is looked up where it is written
         # (`trait.impl.local.lookup`).
         node: e,
+        at: e,
+        stmt_at: e,
         self_ty: outer.self_ty,
         gn: generic_scope(m, &outer, &outer_generics, slots.owner, own),
         fuel: fuel(BODY_FUEL),

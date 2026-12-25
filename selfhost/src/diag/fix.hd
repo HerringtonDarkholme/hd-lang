@@ -1,0 +1,337 @@
+## The fixing pass of `hd check --fix` and `hd lint --fix`: check the
+## package, apply the eligible fix-its, and check again, in rounds.
+## `crates/hd_command/DESIGN.md` §7.6 has the design. The edits are tried in
+## memory: the compiler checks the texts it is given ([`Package.check`]), and
+## only the files they change are written, at the end ([`Package.write`]).
+##
+## A fix-it is tried when the compiler marks it exact and every edit lies in
+## a file of the package. The manifest is one only for the fix-its that
+## insert missing grants. A fix-it is safe when the check after it has no
+## diagnostic that the check before it lacked, counting diagnostics by code,
+## severity, file and message (`cli.check.fix.safe`); a syntax error is a
+## diagnostic too. rustfix has the same rounds, but keeps a file's fix-its
+## only together: here a round whose fix-its add a diagnostic tries each half
+## of them in output order on top of those kept, down to the fix-it that
+## brought it.
+##
+## Cost: each round plans in O(n log n) for the n fix-its offered and applies
+## them in one pass over each file they change; k unsafe fix-its among n cost
+## O(k log n) checks, each the compiler's own.
+use pkg.diag.lines.{LineIndex, line_index}
+use pkg.diag.record.{Edit, Fix, Report, error}
+use pkg.diag.render.push_text
+use pkg.diag.taken.{Range, Taken}
+use std.collections.Set
+use std.text.StringBuilder
+
+## The most rounds of check and apply that one run makes
+## (`cli.check.fix.rounds`).
+pub let ROUNDS: usize = 3
+
+let MANIFEST: string = "hd.toml"
+
+## The package that is fixed, as the compiler and the disk hold it.
+pub trait Package:
+    ## The diagnostics of the package, when its files hold `texts`.
+    fn check(&mut self, texts: &List[string]) -> List[Report]
+    ## Writes `text` to file `file`, or says why it is left as it was.
+    fn write(&mut self, file: usize, text: string) -> Result[void, string]
+
+## What tells one diagnostic from another across an edit, which moves
+## positions.
+@derive(Eq, Hash)
+pub struct Key:
+    pub code: string?
+    pub error: bool
+    pub file: string?
+    pub message: string
+
+fn key(d: &Report) -> Key:
+    Key { code: d.code, error: d.is_error(), file: d.place.file, message: d.message }
+
+## One fix-it to apply.
+pub struct Change:
+    ## The file of its first edit, and that edit's line and column in the
+    ## text it applies to.
+    pub file: string
+    pub line: usize
+    pub column: usize
+    ## Its diagnostic.
+    pub diag: Key
+    ## What the fix-it does.
+    pub message: string
+    pub edits: List[Edit]
+    # The files of its edits, by index.
+    ranges: List[Range]
+
+## The files a run may edit, by the path their diagnostics name.
+pub struct Names:
+    pub list: List[string]
+    index: Map[string, usize]
+
+impl Names:
+    pub fn new(list: List[string]) -> Names:
+        index := {for i in 0..list.len() => list[i]: i}
+        Names { list, index }
+
+## What the rounds did: the final texts, each change in order, and the
+## diagnostics of the last check, which match the final texts.
+pub struct Outcome:
+    pub texts: List[string]
+    pub changes: List[Change]
+    pub remaining: List[Report]
+
+# Fix-its found unsafe, by diagnostic and message, which later rounds skip
+# so that a fix-it they overlapped gets its turn.
+type Rejected = Set[(Key, string)]
+
+## The rounds of `cli.check.fix.rounds` from `texts`. They stop when a check
+## offers no fix-it that fits and was not found unsafe, or after [`ROUNDS`]
+## rounds. A round that keeps none of its fix-its still counts, and the next
+## one offers what they overlapped.
+pub fn fix[P < Package](
+    package: &mut P,
+    names: &Names,
+    texts0: List[string],
+    lint: bool,
+) -> Outcome:
+    let mut texts = texts0
+    let mut remaining = package.check(&texts)
+    let mut changes: List[Change] = []
+    let mut rejected: Rejected = Set::new()
+    for _ in 0..ROUNDS:
+        offered := plan(&remaining, names, &texts, &rejected, lint).changes
+        if offered.is_empty():
+            break
+        kept := round(package, &texts, &remaining, offered, &mut rejected)
+        if kept.changes.is_empty():
+            continue
+        texts = apply(&texts, &kept.changes)
+        remaining = kept.diags
+        changes.extend(kept.changes)
+    Outcome { texts, changes, remaining }
+
+# The fix-its a round keeps so far, and the check with them applied.
+struct Kept:
+    changes: List[Change]
+    diags: List[Report]
+
+# One round: the offered fix-its that are safe, and the check of `texts`
+# with them applied. All of them are tried together first.
+fn round[P < Package](
+    package: &mut P,
+    texts: &List[string],
+    before: &List[Report],
+    offered: List[Change],
+    rejected: &mut Rejected,
+) -> Kept:
+    all := package.check(&apply(texts, &offered))
+    if adds_none(before, &all):
+        return Kept { changes: offered, diags: all }
+    let mut kept = Kept { changes: [], diags: before.clone() }
+    settle(package, texts, offered, true, &mut kept, rejected)
+    kept
+
+# Keeps the fix-its of `group` that are safe on top of those already kept,
+# in output order: the whole group when its check adds no diagnostic, else
+# each half in turn, down to one fix-it, which is rejected. So an added
+# diagnostic is charged to the fix-it that brought it, and k unsafe fix-its
+# among n cost O(k log n) checks, where trying each in turn cost n.
+# `unsafe_known` skips the check of a group whose own check just added a
+# diagnostic. A group halves at each level, so the calls nest log n deep.
+fn settle[P < Package](
+    package: &mut P,
+    texts: &List[string],
+    group: List[Change],
+    unsafe_known: bool,
+    kept: &mut Kept,
+    rejected: &mut Rejected,
+) -> void:
+    if !unsafe_known:
+        len := kept.changes.len()
+        kept.changes.extend(group.clone())
+        after := package.check(&apply(texts, &kept.changes))
+        if adds_none(&kept.diags, &after):
+            kept.diags = after
+            return
+        kept.changes.truncate(len)
+    if group.len() == 1:
+        rejected.insert((group[0].diag, group[0].message))
+        return
+    half := group.len() / 2
+    settle(package, texts, group.slice(0, half), false, kept, rejected)
+    settle(package, texts, group.slice(half, group.len()), false, kept, rejected)
+
+# Whether `after` has no diagnostic that `before` lacks: no key occurs more
+# often in it.
+fn adds_none(before: &List[Report], after: &List[Report]) -> bool:
+    let mut counts: Map[Key, usize] = {}
+    for d in before:
+        *counts.get_or_insert(key(d), 0) += 1
+    for d in after:
+        match counts.get_mut(&key(d)):
+            .Some(left) if *left > 0 => *left -= 1
+            _ => return false
+    true
+
+# What a check offers, and how many steps the overlap tests took.
+pub struct Plan:
+    pub changes: List[Change]
+    pub steps: usize
+
+## The fix-its a check offers to apply, in output order: of each diagnostic,
+## its first exact fix-it not rejected before, when every edit lies in a file
+## of the package and fits its text, and no edit overlaps another of it or an
+## edit of a fix-it taken before it (`cli.check.fix.overlap`).
+pub fn plan(
+    diags: &List[Report],
+    names: &Names,
+    texts: &List[string],
+    rejected: &Rejected,
+    lint: bool,
+) -> Plan:
+    let mut offered: List[Change] = []
+    let mut ranges: List[Range] = []
+    for d in diags:
+        match offer(d, names, texts, rejected, lint):
+            .Some(change) =>
+                ranges.extend(change.ranges.clone())
+                offered.push(change)
+            .None => pass
+    let mut taken = Taken::among(&ranges)
+    let mut changes = [for c in offered if taken.take(&c.ranges) => c]
+    # Each file's lines, found when a fix-it is first taken in it.
+    let mut lines: Map[usize, LineIndex] = {}
+    for c in &mut changes:
+        first := c.ranges[0]
+        if !lines.contains_key(&first.file):
+            lines[first.file] = line_index(texts[first.file])
+        let (line, column) = lines[&first.file].line_column(usize(first.start))
+        c.line = line
+        c.column = column
+    Plan { changes, steps: taken.steps }
+
+# The fix-it of `d` to try, if it has one that fits. Its line and column are
+# not known yet.
+fn offer(
+    d: &Report,
+    names: &Names,
+    texts: &List[string],
+    rejected: &Rejected,
+    lint: bool,
+) -> Change?:
+    # Lint fixing has the stronger, semantic bar of #805: the one edit proven
+    # to keep a program's behavior removes a redundant `mut`.
+    if lint && d.code != .Some("redundant-let-mut"):
+        return .None
+    diag := key(d)
+    f := first_exact(d, diag, rejected)?
+    # Any other edit of the manifest stays a suggestion.
+    if d.code != .Some("missing-capability") && f.edits.any(fn(e): e.file == MANIFEST):
+        return .None
+    if f.edits.is_empty():
+        return .None
+    let mut ranges: List[Range] = []
+    for e in &f.edits:
+        file := names.index.get(&e.file).copied()?
+        if !fits(texts[file], e):
+            return .None
+        ranges.push(Range { file, start: e.start, end: e.end })
+    .Some(
+        Change {
+            file: f.edits[0].file,
+            line: 0,
+            column: 0,
+            diag,
+            message: f.message,
+            edits: f.edits,
+            ranges,
+        },
+    )
+
+fn first_exact(d: &Report, diag: Key, rejected: &Rejected) -> Fix?:
+    for f in &d.fixes:
+        if f.exact && !rejected.contains(&(diag, f.message)):
+            return .Some(f.clone())
+    .None
+
+# Whether an edit's bytes lie in `text`, on character boundaries.
+fn fits(text: string, e: &Edit) -> bool:
+    start := usize(e.start)
+    end := usize(e.end)
+    start <= end && end <= text.len() && text.is_char_boundary(start) && text.is_char_boundary(end)
+
+## `texts` with the edits of `changes`, which overlap nowhere and fit. Each
+## file is rebuilt in one pass over its edits in order: O(text + edits), not
+## a shift of the text for each edit.
+pub fn apply(texts: &List[string], changes: &List[Change]) -> List[string]:
+    let mut edits = [for c in changes for (i, r) in c.ranges.enumerate() => (
+        r.file,
+        r.start,
+        r.end,
+        c.edits[i].text,
+    )]
+    edits.sort_by_key(fn(e: &(usize, u32, u32, string)): (e._0, e._1))
+    let mut out = texts.clone()
+    let from: usize = 0
+    while from < edits.len():
+        file := edits[from]._0
+        text := texts[file]
+        done := StringBuilder::with_capacity(text.len())
+        let at: usize = 0
+        while from < edits.len() && edits[from]._0 == file:
+            let (_, start, end, with) = edits[from]
+            done.push(text.slice(at, usize(start)))
+            done.push(with)
+            at = usize(end)
+            from += 1
+        done.push(text.slice(at, text.len()))
+        out[file] = done.build()
+    out
+
+## What a run prints, and whether an error is left.
+pub struct Fixed:
+    pub text: string
+    pub failed: bool
+
+## Fixes the package and writes the files that changed. The report has a
+## line for each fix-it whose files were written, the diagnostics that are
+## left and those of files that could not be written, and the counts.
+pub fn run[P < Package](
+    package: &mut P,
+    command: string,
+    names: &Names,
+    texts: List[string],
+    lint: bool,
+) -> Fixed:
+    done := fix(package, names, texts.clone(), lint)
+    let mut unwritten: Set[string] = Set::new()
+    let mut diags: List[Report] = []
+    for (file, text) in done.texts.enumerate():
+        if text == texts[file]:
+            continue
+        match package.write(file, *text):
+            .Ok(_) => pass
+            .Err(why) =>
+                name := names.list[file]
+                diags.push(error("$name: $why"))
+                unwritten.insert(name)
+    diags.extend(done.remaining)
+    out := StringBuilder::new()
+    let fixed: usize = 0
+    for c in &done.changes:
+        if c.edits.all(fn(e): !unwritten.contains(&e.file)):
+            fixed += 1
+            code := match c.diag.code:
+                .Some(code) => "$code: "
+                .None => ""
+            out.push("fixed: ${c.file}:${c.line}:${c.column}: $code${c.message}\n")
+    let errors: usize = 0
+    for d in &diags:
+        if d.is_error():
+            errors += 1
+        push_text(out, d)
+    result := if errors > 0: "FAILED" else: "ok"
+    warnings := diags.len() - errors
+    out.push("$command result: $result. fixed: $fixed; errors: $errors; warnings: $warnings\n")
+    Fixed { text: out.build(), failed: errors > 0 }

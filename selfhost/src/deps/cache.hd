@@ -1,0 +1,204 @@
+## The version cache (`cli.cache.*`): one directory per user, shared by
+## every package (`cli.cache.shared`). A fetched version lives in
+## `pkg/HOST_PATH@VERSION` (`cli.cache.entry`), read-only once written
+## (`cli.cache.read-only`), and appears only once complete
+## (`cli.cache.complete`). The tree hash computed when the entry was
+## written is kept beside it, in `hash/HOST_PATH@VERSION`
+## (`cli.cache.hash`), so a command compares `hd.sum` with that record
+## instead of hashing the tree again.
+##
+## Prior art: Go's module cache (`cmd/go/internal/modfetch`), with its
+## `cache/lock` files, its read-only trees and its `.ziphash` records.
+use pkg.deps.links.TemplateLinks
+use pkg.deps.machine.Machine
+use pkg.deps.sum.tree_hash
+use std.encoding.Serialize
+use std.fs.{FsError, FsRead, list_dir, read_bytes, read_text, stat}
+use std.path.Path
+
+## A version's entry: its tree's directory and the tree hash recorded
+## with it.
+@derive(Serialize, Eq, Debug)
+pub struct CacheEntry:
+    pub directory: string
+    pub hash: string
+
+## The cache directory (`cli.cache.directory`), as the command resolved
+## it. A `key` is `HOST_PATH@VERSION`, a checked host path and version, so
+## each of its segments is a plain name.
+pub struct Cache:
+    pub root: string
+
+impl Cache:
+    fn place(&self, section: string, key: string) -> string:
+        "${self.root}/$section/$key"
+
+    ## The cached entry of `key`, or `.None` when the cache lacks it. A
+    ## tree in place whose hash record is missing, as after a crash
+    ## between the two steps of `store`, gets its record now: the tree is
+    ## complete once it is in place.
+    pub fn cached!(&self, key: string) -> Result[CacheEntry?, string] $ FsRead + Machine:
+        directory := self.place("pkg", key)
+        match stat!(Path(directory)):
+            .Ok(.Some(entry)) if entry.kind == .Directory => ()
+            _ => return .Ok(.None)
+        record := match read_text!(Path(self.place("hash", key))):
+            .Ok(text) => text
+            .Err(_) => ""
+        if record.starts_with("h1:") && record.ends_with("\n"):
+            return .Ok(.Some(CacheEntry { directory, hash: record.trim_end_matches("\n") }))
+        hash := tree_hash!(Path(directory)).map_err(fn(e): "$directory: $e")?
+        self.record!("hash", key, "$hash\n".to_utf8())?
+        .Ok(.Some(CacheEntry { directory, hash }))
+
+    ## Waits for the lock of `key`, a file `lock/HOST_PATH@VERSION`, which
+    ## one command at a time holds while it fetches that version
+    ## (`cli.cache.shared.concurrent`). Fetches of other versions go on.
+    pub fn lock!(&self, key: string) -> Result[void, string] $ Machine:
+        path := self.place("lock", key)
+        make_parent!(path)?
+        $.use(Machine).lock!(path)
+
+    pub fn unlock!(&self, key: string) -> Result[void, string] $ Machine:
+        $.use(Machine).unlock!(self.place("lock", key))
+
+    ## A new directory on the file system of the entries, so that a tree
+    ## moves into place in one rename.
+    pub fn scratch!(&self) -> Result[string, string] $ Machine:
+        $.use(Machine).scratch!("${self.root}/tmp")
+
+    ## Stores the tree in `tree`, a directory of a scratch directory, as
+    ## the entry of `key`: made read-only, then moved into place in one
+    ## rename, then its hash and its links recorded.
+    ##
+    ## Several `hd` processes may store one version at once. The first
+    ## rename wins; a loser leaves its tree to be removed with its scratch
+    ## directory and uses the winner's entry, so a record always describes
+    ## the tree in place.
+    ##
+    ## Cost: two walks of the tree and one hash of its bytes.
+    pub fn store!(
+        &self,
+        key: string,
+        tree: string,
+        links: &TemplateLinks,
+    ) -> Result[CacheEntry, string] $ FsRead + Machine:
+        hash := tree_hash!(Path(tree)).map_err(fn(e): "$tree: $e")?
+        make_contents_read_only!(tree)?
+        directory := self.place("pkg", key)
+        make_parent!(directory)?
+        entry := match $.use(Machine).rename!(tree, directory):
+            .Ok(_) =>
+                # Not before the move: some systems cannot rename a
+                # directory that nobody may write.
+                $.use(Machine).make_read_only!(directory)?
+                self.record!("hash", key, "$hash\n".to_utf8())?
+                CacheEntry { directory, hash }
+            .Err(why) =>
+                match self.cached!(key)?:
+                    .Some(entry) => entry
+                    .None => return .Err(why)
+        if entry.hash == hash:
+            self.record!("links", key, links.encode(hash))?
+        .Ok(entry)
+
+    ## The links of the entry of `key`, whose tree hash is `hash`, for a
+    ## template; `.None` when no record of that tree is there.
+    pub fn links!(&self, key: string, hash: string) -> Result[TemplateLinks?, string] $ FsRead:
+        match read_bytes!(Path(self.place("links", key))):
+            .Ok(bytes) => .Ok(TemplateLinks::decode(&bytes, hash))
+            .Err(.NotFound(_)) => .Ok(.None)
+            .Err(e) => .Err("$e")
+
+    ## Writes a record of `key`, replacing any in one rename.
+    fn record!(
+        &self,
+        section: string,
+        key: string,
+        bytes: List[u8],
+    ) -> Result[void, string] $ Machine:
+        path := self.place(section, key)
+        make_parent!(path)?
+        scratch := self.scratch!()?
+        machine := $.use(Machine)
+        machine.write!("$scratch/$section", bytes)?
+        machine.rename!("$scratch/$section", path)?
+        machine.remove_tree!(scratch)
+
+fn make_parent!(path: string) -> Result[void, string] $ Machine:
+    match path.rsplit_once("/"):
+        .Some((parent, _)) => $.use(Machine).make_directories!(parent)
+        .None => .Ok(())
+
+## Makes every file and directory inside `tree` read-only. `tree` itself
+## stays writable until it is in place.
+fn make_contents_read_only!(tree: string) -> Result[void, string] $ FsRead + Machine:
+    let mut open: List[string] = [tree]
+    while true:
+        let .Some(directory) = open.pop() else:
+            break
+        for e in list_dir!(Path(directory)).map_err(fn(e): "$e")?:
+            path := "$directory/${e.name}"
+            if e.kind == .Directory:
+                open.push(path)
+            if e.kind == .Directory || e.kind == .File:
+                $.use(Machine).make_read_only!(path)?
+    .Ok(())
+
+let KEY: string = "github.com/acme/text@1.0.0"
+
+tests:
+    use pkg.deps.links.TemplateLink
+    use pkg.deps.testing.FakeMachine
+
+    ## Stores a tree with one library file of `text`.
+    fn stored!(cache: &Cache, text: string) -> CacheEntry $ FsRead + Machine:
+        scratch := cache.scratch!().unwrap()
+        tree := "$scratch/tree"
+        machine := $.use(Machine)
+        machine.make_directories!("$tree/src").unwrap()
+        machine.write!("$tree/hd.toml", "[package]\nname = \"text\"\n".to_utf8()).unwrap()
+        machine.write!("$tree/src/lib.hd", text.to_utf8()).unwrap()
+        let links = TemplateLinks { links: [TemplateLink { path: "a", target: [255] }] }
+        entry := cache.store!(KEY, tree, &links).unwrap()
+        machine.remove_tree!(scratch).unwrap()
+        entry
+
+    it("an entry is read-only and keeps its hash and links"):
+        machine := FakeMachine::new()
+        cache := Cache { root: "/cache" }
+        $.with(Machine=machine, FsRead=machine.files):
+            assert_equal(cache.cached!(KEY), .Ok(.None))
+            entry := stored!(&cache, "pub fn f() -> i32: 1\n")
+            assert_equal(entry.directory, "/cache/pkg/github.com/acme/text@1.0.0")
+            assert_equal(tree_hash!(Path(entry.directory)).unwrap(), entry.hash)
+            for path in ["", "/src", "/src/lib.hd", "/hd.toml"]:
+                found := stat!(Path("${entry.directory}$path")).unwrap().unwrap()
+                assert(found.readonly)
+            assert_equal(cache.cached!(KEY), .Ok(.Some(entry)))
+            links := cache.links!(KEY, entry.hash).unwrap().unwrap()
+            assert_equal(&links.links[0].target, &[255])
+            assert_equal(cache.links!(KEY, "h1:other"), .Ok(.None))
+            assert_equal(cache.links!("github.com/acme/x@1.0.0", "h1:"), .Ok(.None))
+            # Nothing is left of the scratch directories.
+            assert(list_dir!(Path("/cache/tmp")).unwrap().is_empty())
+
+    it("a lost record is written again from the tree in place"):
+        machine := FakeMachine::new()
+        cache := Cache { root: "/cache" }
+        $.with(Machine=machine, FsRead=machine.files):
+            entry := stored!(&cache, "pub fn f() -> i32: 1\n")
+            for lost in ["", "h1:cut short", "nonsense\n"]:
+                machine.write!("/cache/hash/$KEY", lost.to_utf8()).unwrap()
+                assert_equal(cache.cached!(KEY), .Ok(.Some(entry)))
+                assert_equal(read_text!(Path("/cache/hash/$KEY")), .Ok("${entry.hash}\n"))
+
+    it("the first tree stored stays"):
+        machine := FakeMachine::new()
+        cache := Cache { root: "/cache" }
+        $.with(Machine=machine, FsRead=machine.files):
+            first := stored!(&cache, "pub fn f() -> i32: 1\n")
+            assert_equal(stored!(&cache, "pub fn f() -> i32: 2\n"), first)
+            assert_equal(cache.cached!(KEY), .Ok(.Some(first)))
+            # The links of the tree that lost are not recorded.
+            assert(cache.links!(KEY, first.hash).unwrap().is_some())

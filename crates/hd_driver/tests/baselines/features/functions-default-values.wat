@@ -3,7 +3,7 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -99,7 +99,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )
@@ -234,7 +234,7 @@
       i32.load $heap
       if
         local.get $size
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.tee $source

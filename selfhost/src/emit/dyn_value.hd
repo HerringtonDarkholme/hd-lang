@@ -1,13 +1,13 @@
-## Trait values: a port of `crates/hd_wasm/src/emit/dyn_value.rs` and of
-## the dynamic calls of `crates/hd_wasm/src/emit.rs`. A trait value is the
-## address of its data and of its vtable: a slot for each method some call
-## names, then the vtables of its trait's direct supertraits, as rustc lays
-## a trait object's out. A call loads the slot past the supertraits' tables
-## on its way; the walks come with the request, which knows the slots the
-## program keeps. The tables themselves are the link's, so a coercion that
-## makes one never gets here.
+## Trait values and dynamic calls. A trait value is the address of its data
+## and of its vtable: a slot for each method some call names, then the
+## vtables of its trait's direct supertraits, as rustc lays a trait object's
+## out. A call loads the slot past the supertraits' tables on its way; the
+## walks come with the request, which knows the slots the program keeps. The
+## tables themselves are the link's, so a coercion that makes one names
+## itself, and the merge builds the table there (`unit.TraitTable`).
 ##
 ## Cost: O(1) lookups a value, plus the steps of each walk.
+use pkg.emit.cell
 use pkg.emit.code.{Code, HEAP, I32}
 use pkg.emit.emitter.Em
 use pkg.emit.layout.{COUNTED, TRACKED}
@@ -15,14 +15,16 @@ use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own.{
     PART_OPERAND,
+    again,
+    because,
     consume,
     count_locals,
-    operation,
+    operation_reason,
     result_retained,
     retain_copy,
     take,
 }
-use pkg.emit.place.memory
+use pkg.emit.place.{memory, store_src}
 use pkg.emit.provider
 use pkg.emit.request.DynCall
 use pkg.emit.sym.{Helper, TypeIdParts}
@@ -31,8 +33,7 @@ use pkg.tir.body.is_const
 use pkg.tir.tag
 use pkg.types.intern.NONE
 
-## The count statement's part that a receiver read through a reference is
-## (`ir::count::Part::DynamicReceiver`).
+## The count statement's part that a receiver read through a reference is.
 let PART_RECEIVER: u32 = 10
 
 fn is_dyn(em: &Em, t: u32) -> bool:
@@ -44,11 +45,11 @@ fn is_dyn(em: &Em, t: u32) -> bool:
 ## and its vtable, and whether they were loaded.
 struct Found:
     ty: u32
-    ls: List[u32]
+    ls: *List[u32]
     loaded: bool
 
-## The trait value that value `r`, perhaps through more references, reaches
-## (`Em::read_dyn_value`). A load borrows it.
+## The trait value that value `r`, perhaps through more references, reaches. A
+## load borrows it.
 fn reached(em: &mut Em, r: u32) -> Result[Found, string]:
     let mut found = Found { ty: em.ty_of(r), ls: em.computed(r), loaded: false }
     while true:
@@ -56,7 +57,7 @@ fn reached(em: &mut Em, r: u32) -> Result[Found, string]:
             .Some((next, false)) =>
                 # Each thin reference is the address of the next one.
                 m := memory(em, next)?
-                found.ls = em.code.load_locals(found.ls[0], &m.leaves)
+                found.ls = box(em.code.load_locals(found.ls[0], &m.leaves))
                 found.ty = next
                 found.loaded = true
             .Some((next, true)) =>
@@ -71,12 +72,11 @@ fn walk(code: &mut Code, steps: &List[u32]) -> void:
 
 # Calls.
 
-## Call `i` of a trait method through the trait value `args[0]`
-## (`Em::call_dyn`).
+## Call `i` of a trait method through the trait value `args[0]`.
 pub fn call(em: &mut Em, i: u32, to: &DynCall, args: &List[u32]) -> Result[void, string]:
     t := em.ty_of(i)
     results := em.classes_of(t)?
-    through(em, i, to, args, results, .None, to.slot)?
+    through(em, i, to, args, (*results).clone(), .None, to.slot)?
     em.results(i, t)?
     # A method that gives a counted trait value the checker typed as a
     # local reference gives its count too.
@@ -85,8 +85,7 @@ pub fn call(em: &mut Em, i: u32, to: &DynCall, args: &List[u32]) -> Result[void,
     .Ok(())
 
 ## Pushes `results` of slot `slot` of the method `to` names, called with
-## `args`, the receiver first, and with the address in `buffer` last
-## (`Em::push_dyn`).
+## `args`, the receiver first, and with the address in `buffer` last.
 pub fn through(
     em: &mut Em,
     i: u32,
@@ -102,14 +101,16 @@ pub fn through(
     match &found:
         .Some(v) =>
             if v.loaded:
-                if !operation(em, i, tag.RETAIN, PART_RECEIVER, 0):
+                let .Some(why) = operation_reason(em, i, tag.RETAIN, PART_RECEIVER, 0) else:
                     return .Err("a loaded receiver that states no count")
-                count_locals(em, &v.ls, v.ty, true)?
+                was := because(em, why)
+                count_locals(em, v.ls, v.ty, true)?
+                again(em, was)
             em.code.get(v.ls[0])
         .None => em.comp(receiver, 0)?
     for k in 1..args.len():
-        params.extend(em.classes_of(em.ty_of(args[k]))?)
-        cold_operand(em, i, k, args[k], to.transfers.get(k).unwrap_or(false))?
+        params.extend((*em.classes_of(em.ty_of(args[k]))?).clone())
+        cold_operand(em, i, k, args[k], to.transfers.get(k).unwrap_or(false), .None)?
     let made: u32? = .None
     match &to.row:
         .Some(row) =>
@@ -130,34 +131,93 @@ pub fn through(
     match &found:
         .Some(v) =>
             if v.loaded:
-                if !operation(em, i, tag.RELEASE, PART_RECEIVER, 0):
+                let .Some(why) = operation_reason(em, i, tag.RELEASE, PART_RECEIVER, 0) else:
                     return .Err("a loaded receiver that states no release")
+                was := because(em, why)
                 em.code.get(v.ls[0])
                 em.code.count(false, .Address, 1, .Helper(Helper.ReleaseRef))
+                again(em, was)
         .None => pass
-    provider.release(em, made)
-    .Ok(())
+    provider.release(em, i, made)
 
-## Pushes operand `k`, `r`, of cold call `i`, which `transfers` its count
-## into the frame (`Em::push_cold_operand`).
-pub fn cold_operand(em: &mut Em, i: u32, k: usize, r: u32, transfers: bool) -> Result[void, string]:
+## Pushes operand `k`, `r`, of cold call `i`, which `transfers` its count into
+## the frame. With `child`, a copy is only made while that local is 0: a
+## resumed call has its arguments.
+pub fn cold_operand(
+    em: &mut Em,
+    i: u32,
+    k: usize,
+    r: u32,
+    transfers: bool,
+    child: u32?,
+) -> Result[void, string]:
     if transfers:
         if !take(em, r, i) && r != NONE && !is_const(r) && em.link.cx.holds(em.ty_of(r), TRACKED):
-            if !operation(em, i, tag.RETAIN, PART_OPERAND, u32(k)):
+            let .Some(why) = operation_reason(em, i, tag.RETAIN, PART_OPERAND, u32(k)) else:
                 return .Err("a cold operand that states no count")
-            retain_copy(em, r)?
+            was := because(em, why)
+            match child:
+                .Some(c) =>
+                    copy_once(em, r, c)?
+                    again(em, was)
+                    return .Ok(())
+                .None => retain_copy(em, r)?
+            again(em, was)
     else if em.link.cx.holds_drop(em.ty_of(r)):
         consume(em, r, i)?
     em.push(r)
 
+## Pushes a copy of value `r` with a count of its own when local `child` is 0,
+## else zeros.
+fn copy_once(em: &mut Em, r: u32, child: u32) -> Result[void, string]:
+    copy := [for v in &*em.classes_of(em.ty_of(r))? => em.code.local(*v)]
+    em.code.get(child)
+    em.code.addr_op(op.I32_EQZ, op.I64_EQZ)
+    em.code.block(op.IF)
+    retain_copy(em, r)?
+    em.push(r)?
+    em.set_all(&copy)
+    em.code.op(op.END)
+    for l in &copy:
+        em.code.get(*l)
+    .Ok(())
+
 # Coercions and references.
 
+## `Coerce` `i` of value `a` to a trait value of a new vtable: the vtable,
+## after the data. The data is `a` itself when that is one counted address,
+## zero when `a` has no Wasm values, and else a new object that holds it.
+pub fn trait_value(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
+    from := em.ty_of(a)
+    direct := em.link.cx.direct(from)
+    if direct || em.classes_of(from)?.is_empty():
+        if direct:
+            em.comp(a, 0)?
+        else:
+            em.code.addr(0)
+        em.code.trait_table(i, from)
+        # A trait value made of a local reference borrows its referent too.
+        if direct && !result_retained(em, i) && !em.link.cx.holds(from, COUNTED):
+            em.loans[i] = true
+        return em.store(i)
+    m := memory(em, from)?
+    held := cell.typed_parts(em, from)?
+    cyclic := cell.cyclic_holding(em, from)
+    object := cell.new_object(em, m.size, cell.drop_parts(m, &held), cyclic, false)
+    store_src(em, object, 0, &m.leaves, &.Ref(a))?
+    if !held.is_empty():
+        em.code.get(object)
+        em.code.helper(.RetainFields(m.leaves.clone(), held))
+    em.code.get(object)
+    em.code.trait_table(i, from)
+    em.store(i)
+
 ## `Coerce` `i` of trait value `a`, perhaps through references, to a
-## supertrait's (`Em::widen`): the data as it is, and the supertrait's
-## vtable read off the value's.
+## supertrait's: the data as it is, and the supertrait's vtable read off the
+## value's.
 pub fn widen(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     let .Some(path) = em.link.body_paths[usize(em.body_at)].get(&i).map(fn(w): w[0].clone()) else:
-        return .Err("a trait value of a new vtable")
+        return .Err("a widening of no recorded walk")
     from := em.ty_of(a)
     let found: Found? = if is_dyn(em, from): .None else: .Some(reached(em, a)?)
     retained := result_retained(em, i)
@@ -166,7 +226,9 @@ pub fn widen(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
         .Some(v) =>
             if v.loaded && retained:
                 # A loaded pair takes its count before the vtable's loads.
-                count_locals(em, &v.ls, v.ty, true)?
+                was := because(em, .Stored)
+                count_locals(em, v.ls, v.ty, true)?
+                again(em, was)
                 em.pre_retained[i] = true
             em.code.get(v.ls[0])
             em.code.get(v.ls[1])
@@ -180,8 +242,8 @@ pub fn widen(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
         em.loans[i] = true
     em.store(i)
 
-## Notes that `i`, a `&dyn` made from value `made` that it or `user`
-## consumes, owns the trait value it is (`Em::own_dyn_value`).
+## Notes that `i`, a `&dyn` made from value `made` that it or `user` consumes,
+## owns the trait value it is.
 pub fn own_made(em: &mut Em, i: u32, made: u32, user: u32) -> void:
     if !em.link.cx.local_ref(em.ty_of(i), true) || made == NONE || is_const(made):
         return
@@ -209,8 +271,8 @@ fn recorded(em: &mut Em, i: u32) -> Result[void, string]:
     em.code.call_indirect([ptr], [ptr])
     .Ok(())
 
-## Builtin `runtime_type` of `r`, a `t` (`Em::runtime_type`): a trait
-## value's is its vtable's, another's is `t`.
+## Builtin `runtime_type` of `r`, a `t`: a trait value's is its vtable's,
+## another's is `t`.
 pub fn runtime_type(em: &mut Em, i: u32, t: u32, r: u32) -> Result[void, string]:
     if !is_dyn(em, t):
         return type_id_of(em, i, t)
@@ -223,9 +285,8 @@ pub fn type_id_of(em: &mut Em, i: u32, t: u32) -> Result[void, string]:
     em.code.helper(.TypeIdOf(parts(em, t)?))
     em.store(i)
 
-## Call `i` of `downcast_ref` or `downcast_mut` to `t` (`Em::downcast`): the
-## reference trait value `r` was made from, after a test of its type unless
-## it is `proven`.
+## Call `i` of `downcast_ref` or `downcast_mut` to `t`: the reference trait
+## value `r` was made from, after a test of its type unless it is `proven`.
 pub fn downcast(em: &mut Em, i: u32, t: u32, r: u32, proven: bool) -> Result[void, string]:
     let .Some(vs) = em.link.cx.variants(em.ty_of(i)) else:
         return .Err("a downcast to no option")

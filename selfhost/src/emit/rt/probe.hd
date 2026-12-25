@@ -134,7 +134,7 @@ struct Link:
     object_of: Map[u32, u32] = {}
 
 ## The class of global `g` (`Global::val`).
-fn global_class(g: &Global, memory64: bool) -> u8:
+pub fn global_class(g: &Global, memory64: bool) -> u8:
     ptr := if memory64: I64 else: I32
     match g:
         .Storage(_, _, v) => v
@@ -302,7 +302,12 @@ pub fn module_at(
                 .Literal(bytes, align) => l.place(bytes, align)
                 .Room(bytes, align) => l.place(bytes, align)
             statics.push(block)
-        objects := [for id in &unit.fn_objects => l.object(table[usize(*id & ~LOCAL)])]
+        let mut objects: List[u32] = []
+        for object in &unit.objects:
+            match object:
+                .Code(id) => objects.push(l.object(table[usize(id & ~LOCAL)]))
+                # No runtime function coerces to a trait value.
+                .Table(_) => return .Err("a runtime function's vtable")
         kinds.push(l.signature(&unit.main.params, &unit.main.results))
         placed := Placed {
             functions,

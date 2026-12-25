@@ -1,0 +1,218 @@
+## The versions and host paths a requirement names
+## (`module.version.*`, `module.repo.*` of `spec/lang/10-modules.md`).
+use std.cmp.{Eq, Ord, Ordering, PartialOrd, min}
+use std.encoding.Serialize
+
+## A Semantic Versioning 2.0.0 version without a leading `v`
+## (`module.version.tag`).
+@derive(Debug)
+pub struct Version:
+    pub major: u64
+    pub minor: u64
+    pub patch: u64
+    ## The pre-release identifiers; empty for a release.
+    pub pre: List[string]
+
+impl Version:
+    ## `MAJOR.MINOR.PATCH[-PRE]`, with no leading zeros, or `.None`.
+    pub fn parse(text: string) -> Version?:
+        let (core, pre) = text.split_once("-").unwrap_or((text, ""))
+        parts := core.splitn(".", 4)
+        if parts.len() != 3 || (pre == "" && core != text):
+            return .None
+        let ids: List[string] = if pre == "": [] else: pre.split(".").collect()
+        for id in &ids:
+            if !id.bytes().all(fn(b): word_byte(*b)) || *id == "":
+                return .None
+            if id.bytes().all(fn(b): digit(*b)) && number(*id).is_none():
+                return .None
+        .Some(
+            Version {
+                major: number(parts[0])?,
+                minor: number(parts[1])?,
+                patch: number(parts[2])?,
+                pre: ids,
+            },
+        )
+
+    ## The compatibility line (`module.version.line`): the major version
+    ## when it is at least 1, else `0.MINOR`.
+    pub fn line(&self) -> string:
+        if self.major >= 1: "${self.major}" else: "0.${self.minor}"
+
+fn digit(b: u8) -> bool:
+    b >= 48 && b <= 57
+
+## A byte of a pre-release identifier: an ASCII letter or digit, or `-`.
+fn word_byte(b: u8) -> bool:
+    letter_or_digit(b) || b == 45
+
+fn letter_or_digit(b: u8) -> bool:
+    digit(b) || (b >= 97 && b <= 122) || (b >= 65 && b <= 90)
+
+## A number of a version, which has no leading zero.
+fn number(text: string) -> u64?:
+    if text == "" || (text != "0" && text.starts_with("0")) || !text.bytes().all(fn(b): digit(*b)):
+        return .None
+    text.parse::[u64]().ok()
+
+## The version as a requirement writes it, as `2.1.0` or `1.0.0-rc.1`.
+impl Display for Version:
+    fn to_string(&self) -> string:
+        core := "${self.major}.${self.minor}.${self.patch}"
+        if self.pre.is_empty(): core else: "$core-${self.pre.join(".")}"
+
+impl Eq for Version:
+    fn eq(&self, other: &Self) -> bool:
+        self.cmp(other) == .Equal
+
+impl PartialOrd for Version:
+    fn partial_cmp(&self, other: &Self) -> Ordering?:
+        .Some(self.cmp(other))
+
+## Semantic Versioning 2.0.0 precedence (`module.version.order`).
+impl Ord for Version:
+    fn cmp(&self, other: &Self) -> Ordering:
+        core := (self.major, self.minor, self.patch).cmp(&(other.major, other.minor, other.patch))
+        if core != .Equal:
+            return core
+        # A release comes after its pre-releases.
+        if self.pre.is_empty() || other.pre.is_empty():
+            return min(other.pre.len(), 1).cmp(&min(self.pre.len(), 1))
+        for (a, b) in self.pre.zip(&other.pre):
+            order := match (a.parse::[u64](), b.parse::[u64]()):
+                (.Ok(x), .Ok(y)) => x.cmp(&y)
+                (.Ok(_), .Err(_)) => .Less
+                (.Err(_), .Ok(_)) => .Greater
+                _ => a.cmp(&b)
+            if order != .Equal:
+                return order
+        self.pre.len().cmp(&other.pre.len())
+
+## A host path split into the repository it names and the package's
+## directory inside it (`module.repo.github`, `module.repo.git-suffix`,
+## `module.repo.subdirectory`).
+@derive(Serialize, Eq, Hash, Debug)
+pub struct HostPath:
+    ## As written, as `github.com/acme/tools/lint`.
+    pub path: string
+    ## The repository part, as `github.com/acme/tools`.
+    pub repository: string
+    ## The package's directory in the repository, as `lint`; empty at its
+    ## root.
+    pub subdirectory: string
+
+## A host path, or why it breaks [Host Paths] (`module.repo.*`,
+## `module.dep.no-major-suffix`).
+pub fn host_path(path: string) -> Result[HostPath, string]:
+    let segments: List[string] = path.split("/").collect()
+    if !segments.all(fn(s): path_segment(*s)):
+        return .Err(
+            "`$path` is not a host path: each segment is letters, digits, `.`, `_`, `~` or `-`, separated by single `/`",
+        )
+    host := segments[0]
+    if !host.contains(".") || host.starts_with(".") || host.ends_with("."):
+        return .Err("`$path` does not start with a host name, such as `github.com`")
+    let parts: usize = 3
+    if host == "github.com":
+        if segments.len() < 3:
+            return .Err(
+                "`$path` names no repository: on github.com, a host path is `github.com/OWNER/REPOSITORY`",
+            )
+    else:
+        let .Some(last) = (
+            segments.slice(1, segments.len())
+                .position(fn(s): s.ends_with(".git"))
+        ) else:
+            return .Err(
+                "`$path` names no repository: on a host other than github.com, the repository part ends with a segment that ends in `.git`",
+            )
+        parts = last + 2
+    below := segments.slice(parts, segments.len())
+    if below.any(fn(s): major_suffix(*s)):
+        return .Err(
+            "`$path` has a major-version suffix; a host path carries none, so a second compatibility line takes a second key",
+        )
+    .Ok(
+        HostPath {
+            path,
+            repository: segments.slice(0, parts).join("/"),
+            subdirectory: below.join("/"),
+        },
+    )
+
+fn path_segment(s: string) -> bool:
+    named := s != "" && s != "." && s != ".."
+    named && s.bytes().all(fn(b): word_byte(*b) || *b == 46 || *b == 95 || *b == 126)
+
+## Whether a segment is `vN`, a major version.
+fn major_suffix(s: string) -> bool:
+    n := s.strip_prefix("v").unwrap_or("")
+    n != "" && n.bytes().all(fn(b): digit(*b))
+
+tests:
+    use std.testing.it_each
+
+    it("versions order by semver precedence"):
+        order := [
+            "0.9.0",
+            "0.10.0",
+            "1.0.0-1",
+            "1.0.0-2",
+            "1.0.0-10",
+            "1.0.0-alpha",
+            "1.0.0-alpha.1",
+            "1.0.0-beta",
+            "1.0.0-rc.1",
+            "1.0.0",
+            "1.0.1",
+            "1.1.0",
+            "2.0.0",
+        ].map(fn(v): Version::parse(*v).unwrap())
+        for i in 1..order.len():
+            assert(order[i - 1] < order[i], "${order[i - 1]} < ${order[i]}")
+            assert_equal(Version::parse("${order[i]}"), .Some(order[i].clone()))
+
+    it_each(
+        "text that is no version",
+        [
+            "1.0",
+            "01.0.0",
+            "v1.0.0",
+            "1.0.0-",
+            "1.0.0-01",
+            "1.0.0.0",
+            "1.0.x",
+            "",
+            "1.0.0-a..b",
+            "1.0.0+b",
+        ],
+        body=fn!(text: string): assert(Version::parse(text).is_none())
+    )
+
+    it("a compatibility line is the major version, or 0 and the minor"):
+        assert_equal(Version::parse("2.1.0").unwrap().line(), "2")
+        assert_equal(Version::parse("0.4.2").unwrap().line(), "0.4")
+
+    it("a host path names a repository and a directory in it"):
+        at := host_path("github.com/acme/tools/lint/core").unwrap()
+        assert_equal(at.repository, "github.com/acme/tools")
+        assert_equal(at.subdirectory, "lint/core")
+        other := host_path("git.example.com/team/x/json.git/sub").unwrap()
+        assert_equal(other.repository, "git.example.com/team/x/json.git")
+        assert_equal(other.subdirectory, "sub")
+
+    it_each("a path that is no host path says why", [
+        ("github.com/acme", "names no repository: on github.com"),
+        ("git.example.com/a/b", "ends in `.git`"),
+        ("localhost/a/b.git", "does not start with a host name"),
+        (".x/a/b.git", "does not start with a host name"),
+        ("github.com//b", "is not a host path"),
+        ("github.com/a/..", "is not a host path"),
+        ("github.com/a/b c", "is not a host path"),
+        ("github.com/a/b/v2", "major-version suffix"),
+    ], body=fn!(row: (string, string)):
+        let .Err(why) = host_path(row._0) else:
+            panic("no error")
+        assert(why.contains(row._1), why)
+    )

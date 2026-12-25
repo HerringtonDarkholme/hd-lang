@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "pass_on" (func $pass_on (param i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $returned (result i64) (local $t0 i32)
     ;; 15 |     tally := box(Tally { n: 0 })
@@ -27,7 +27,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )

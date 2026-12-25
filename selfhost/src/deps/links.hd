@@ -1,0 +1,99 @@
+## The symbolic links and nested packages of a version's tree, which its
+## `h1:` hash leaves out and templates read. The cache keeps them beside
+## the tree, in the codec of `hd_base::wire`: little-endian 32-bit
+## lengths before each text and list.
+use std.encoding.Serialize
+
+@derive(Serialize, Eq, Debug)
+pub struct TemplateLink:
+    pub path: string
+    ## Git stores a symbolic link's target as the bytes of a blob.
+    pub target: List[u8]
+
+@derive(Serialize, Eq, Debug)
+pub struct TemplateLinks:
+    pub links: List[TemplateLink] = []
+    ## Package roots that the tree of regular files leaves out.
+    pub nested_packages: List[string] = []
+
+let FORMAT: string = "hd-template-links-1"
+
+impl TemplateLinks:
+    ## The record of the links beside the tree with the hash `hash`.
+    pub fn encode(&self, hash: string) -> List[u8]:
+        let mut out: List[u8] = []
+        write_text(&mut out, FORMAT)
+        write_text(&mut out, hash)
+        write_length(&mut out, self.nested_packages.len())
+        for path in &self.nested_packages:
+            write_text(&mut out, *path)
+        write_length(&mut out, self.links.len())
+        for link in &self.links:
+            write_text(&mut out, link.path)
+            write_length(&mut out, link.target.len())
+            out.extend(link.target.clone())
+        out
+
+    ## The links of a record, or `.None` when it is not whole or belongs to
+    ## another tree.
+    pub fn decode(bytes: &List[u8], hash: string) -> TemplateLinks?:
+        let mut from = Reader { bytes: bytes.clone(), at: 0 }
+        if from.text()? != FORMAT || from.text()? != hash:
+            return .None
+        let mut out = TemplateLinks {}
+        for _ in 0..from.length()?:
+            out.nested_packages.push(from.text()?)
+        for _ in 0..from.length()?:
+            path := from.text()?
+            out.links.push(TemplateLink { path, target: from.blob()? })
+        if from.at == from.bytes.len(): .Some(out) else: .None
+
+struct Reader:
+    bytes: List[u8]
+    at: usize
+
+impl Reader:
+    fn length(&mut self) -> usize?:
+        if self.bytes.len() - self.at < 4:
+            return .None
+        let n: usize = 0
+        for i in 0..4:
+            n += usize(self.bytes[self.at + i]) << (8 * i)
+        self.at += 4
+        # Nothing takes less than a byte, so more than are left is no length.
+        if n > self.bytes.len() - self.at: .None else: .Some(n)
+
+    fn blob(&mut self) -> List[u8]?:
+        n := self.length()?
+        self.at += n
+        .Some(self.bytes.slice(self.at - n, self.at))
+
+    fn text(&mut self) -> string?:
+        string::from_utf8(self.blob()?).ok()
+
+fn write_length(out: &mut List[u8], n: usize) -> void:
+    for i in 0..4:
+        out.push(u8((n >> (8 * i)) & 0xFF))
+
+fn write_text(out: &mut List[u8], text: string) -> void:
+    write_length(out, text.len())
+    out.extend(text.to_utf8())
+
+tests:
+    it("a record keeps the bytes of its links and reads back"):
+        links := TemplateLinks {
+            links: [TemplateLink { path: "alias", target: [0, 255, 10] }],
+            nested_packages: ["nested"],
+        }
+        bytes := links.encode("h1:tree")
+        assert_equal(TemplateLinks::decode(&bytes, "h1:tree"), .Some(links))
+        assert_equal(TemplateLinks::decode(&bytes, "h1:other"), .None)
+
+    it("a record that is cut short or goes on is none"):
+        links := TemplateLinks { links: [TemplateLink { path: "a", target: [1, 2] }] }
+        bytes := links.encode("h1:tree")
+        for length in 0..bytes.len():
+            assert_equal(TemplateLinks::decode(&bytes.slice(0, length), "h1:tree"), .None)
+        let mut longer = bytes.clone()
+        longer.push(0)
+        assert_equal(TemplateLinks::decode(&longer, "h1:tree"), .None)

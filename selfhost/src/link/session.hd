@@ -1,0 +1,261 @@
+## A REPL session's modules: each input is a module of its own that imports
+## what the earlier ones define, and exports all of its own for the later ones.
+##
+## The first module holds the heap, the table and the runtime's state. A later
+## one appends to the table, and gets a segment of the heap for its static
+## data, whose address the global `hd:session` `data` gives it when it runs: so
+## its code adds that to each static address.
+##
+## Cost: linear in the module, and in what the earlier ones export.
+use std.collections.Set
+
+use pkg.emit.codec.{Coded, In, Out, read}
+use pkg.emit.code.HEAP
+use pkg.emit.op
+use pkg.emit.sym.{DataAddr, Global, Import, Sym}
+use pkg.emit.unit.{Func, Ins}
+use pkg.hash.xxh3.Hash128
+use pkg.link.linker.Linker
+use pkg.wasm_opt.ins.{ABSOLUTE, edit, i32c, i64c, ins}
+
+## A function that module `module` of a session exports as `name`.
+@derive(Eq)
+pub struct Exported:
+    pub module: u32
+    pub name: string
+    pub params: List[u8]
+    pub results: List[u8]
+
+## What the modules of a session define, for the later ones.
+@derive(Eq)
+pub struct Session:
+    pub modules: u32 = 0
+    pub table_len: u32 = 0
+    pub functions: List[(Sym, Exported)] = []
+    ## By global: its module and its name there.
+    pub globals: List[(Global, u32, string)] = []
+    ## The table slot of a function, and of a glue for a kind of allocation.
+    pub slots: List[(Sym, u32)] = []
+    pub kinds: List[(Sym, u8, u32)] = []
+
+## What a link of one input is given: what the earlier ones define, or
+## `.None` for the first; the static slot of each new binding; and the
+## runtime's functions, which the first module keeps for the later ones.
+pub struct Epoch:
+    pub previous: Session?
+    pub bindings: List[(Hash128, DataAddr)]
+    pub kept: List[Hash128]
+
+impl Coded for Exported:
+    fn put(&self, o: &mut Out) -> void:
+        self.module.put(o)
+        self.name.put(o)
+        self.params.put(o)
+        self.results.put(o)
+
+    fn get(i: &mut In) -> Exported?:
+        .Some(Exported { module: read(i)?, name: read(i)?, params: read(i)?, results: read(i)? })
+
+impl Coded for Session:
+    fn put(&self, o: &mut Out) -> void:
+        self.modules.put(o)
+        self.table_len.put(o)
+        self.functions.put(o)
+        self.globals.put(o)
+        self.slots.put(o)
+        self.kinds.put(o)
+
+    fn get(i: &mut In) -> Session?:
+        .Some(
+            Session {
+                modules: read(i)?,
+                table_len: read(i)?,
+                functions: read(i)?,
+                globals: read(i)?,
+                slots: read(i)?,
+                kinds: read(i)?,
+            },
+        )
+
+impl Coded for Epoch:
+    fn put(&self, o: &mut Out) -> void:
+        self.previous.put(o)
+        self.bindings.put(o)
+        self.kept.put(o)
+
+    fn get(i: &mut In) -> Epoch?:
+        .Some(Epoch { previous: read(i)?, bindings: read(i)?, kept: read(i)? })
+
+impl Exported:
+    ## The function as a later module imports it.
+    pub fn import(&self) -> Sym:
+        .Import(
+            Import {
+                module: "hd:session:${self.module}",
+                name: self.name.clone(),
+                params: self.params.clone(),
+                results: self.results.clone(),
+            },
+        )
+
+## Imports each function that an earlier module defines, in place of its
+## definition. It runs once signatures are final, so both sides of a call
+## agree on them.
+pub fn import(l: &mut Linker, previous: &Session) -> Result[void, string]:
+    # By symbol, the import that takes its place.
+    let mut to: Map[u32, u32] = {}
+    for (sym, of) in &previous.functions:
+        let .Some(id) = l.find(sym) else:
+            continue
+        match l.func(id):
+            .Some(f) if f.params != of.params || f.results != of.results =>
+                return .Err("ruled out: a session's function changed its signature")
+            _ => pass
+        to[id] = l.name(&of.import())
+    for f in &mut l.m.funcs:
+        match f:
+            .Some(f) =>
+                for k in 0..f.body.len():
+                    f.body[k] = renamed(f.body[k], &to)
+            .None => pass
+    for k in 0..l.exports.len():
+        l.exports[k]._1 = moved(l.exports[k]._1, &to)
+    for v in &mut l.m.vtables:
+        for k in 0..v.slots.len():
+            v.slots[k] = moved(v.slots[k], &to)
+        for k in 0..v.drives.len():
+            v.drives[k] = moved(v.drives[k], &to)
+    l.retained.retain(fn(id): !to.contains_key(id))
+    l.keep(fn(id, _s): !to.contains_key(&id))
+    .Ok(())
+
+fn moved(id: u32, to: &Map[u32, u32]) -> u32:
+    to.get(&id).copied().unwrap_or(id)
+
+# `i` with the function it names replaced.
+fn renamed(i: Ins, to: &Map[u32, u32]) -> Ins:
+    match i:
+        .Call(id, site) => .Call(moved(id, to), site)
+        .CallCount(count, site) =>
+            let mut count = count
+            count.to = moved(count.to, to)
+            .CallCount(count, site)
+        .TableSlot(id) => .TableSlot(moved(id, to))
+        .Glue(id) => .Glue(moved(id, to))
+        .DrainGlue(id) => .DrainGlue(moved(id, to))
+        .Descriptor(id, kind) => .Descriptor(moved(id, to), kind)
+        _ => i
+
+## Makes each static address the module's place on the heap and an offset,
+## which the writer then gives from the start of the module's data.
+pub fn relocate(l: &mut Linker) -> void:
+    base := l.global(&.SessionData)
+    for f in &mut l.m.funcs:
+        match f:
+            .Some(f) => relocate_in(f, base)
+            .None => pass
+
+fn relocate_in(f: &mut Func, base: u32) -> void:
+    let any = false
+    for i in &f.body:
+        any = any || is_static(i)
+    if !any:
+        return
+    add := ins(if f.memory64: op.I64_ADD else: op.I32_ADD)
+    let mut e = edit(f, 2)
+    for k in 0..e.body.len():
+        i := e.body[k]
+        if !is_static(&i):
+            continue
+        let mut code: List[Ins] = []
+        match i:
+            # Two words of a 32-bit heap, the first the lower.
+            .Static64(words) =>
+                for (at, high) in [(words._0, false), (words._1, true)]:
+                    if at.data == ABSOLUTE:
+                        code.push(i32c(at.offset))
+                    else:
+                        code.extend([Ins.GlobalGet(base), Ins.Static(at), ins(op.I32_ADD)])
+                    code.push(ins(op.I64_EXTEND_I32_U))
+                    if high:
+                        code.extend([i64c(32), ins(op.I64_SHL), ins(op.I64_OR)])
+            _ => code.extend([Ins.GlobalGet(base), i, add])
+        e.upto(k)
+        e.put(&code, k, k + 1)
+        e.skip(k + 1)
+    e.finish(f)
+
+fn is_static(i: &Ins) -> bool:
+    match i:
+        .Static(_) => true
+        .Static64(_) => true
+        .VTable(_) => true
+        _ => false
+
+tests:
+    use pkg.emit.rt.probe.key
+    use pkg.emit.unit.LOCAL
+    use pkg.link.input.{Input, Inst}
+    use pkg.link.link.link
+    use pkg.link.probe.{body, function_names, host, made, request, sections, unit}
+    use std.testing.{assert, assert_equal}
+
+    # An input whose instance `n` calls instance 0 and points at `bytes`.
+    fn program(n: u64, bytes: List[u8], previous: Session?) -> Input:
+        shared := unit("shared", [host("seen")], [], "i32 7; call #0")
+        let mut own = unit(
+            "own",
+            [.Inst(key(0)), host("seen")],
+            [.Bytes(bytes, 4), .Literal([9, 9, 9, 9], 0)],
+            "call #0; static #0 0; call #1",
+        )
+        # What a tool lists, with a literal that no code names any more.
+        own.main.statics = .Some([for k in 0u32..2 => DataAddr { data: LOCAL + k, offset: 0 }])
+        let mut input = request([shared], 0, false)
+        input.open = true
+        input.tools = true
+        input.insts.push(Inst { key: key(n), unit: own })
+        input.asked.entry = .Fixture([key(n)])
+        # What the first module keeps: std's allocator, for the later ones.
+        for k in 1u64..22:
+            if k != n && previous.is_none():
+                input.insts.push(Inst { key: key(k), unit: unit("std$k", [], [], "Unreachable") })
+        input.session = .Some(Epoch { previous, bindings: [], kept: [] })
+        input
+
+    fn words(content: &List[u8]) -> List[u32]:
+        [for k in 0..content.len() / 4 => u32(content[4 * k])]
+
+    it("a later input imports what an earlier one defines, and holds its own data"):
+        first := link(program(30, [1, 2, 3, 4], .None)).unwrap()
+        session := first.session.unwrap()
+        assert_equal(session.modules, 1)
+        assert(session.functions.any(fn(f): f._0 == Sym.Inst(key(0))))
+
+        slots := session.table_len
+        second := link(program(31, [5, 6, 7, 8], .Some(session))).unwrap()
+        names := function_names(&second.wasm)
+        assert(names.contains(&"own") && !names.contains(&"shared"))
+        parts := sections(&second.wasm)
+        assert_equal(
+            [for (name, _) in &parts => name.clone()],
+            ["hd.build", "hd.session", "1", "2", "3", "7", "10", "11", "name"],
+        )
+        # The form, the module's number, its data's size, the table, no words.
+        assert_equal(words(&parts[1]._1), [1, 1, 4, slots, 0])
+        # An active segment at the global that says where the data goes.
+        assert_equal(parts[7]._1.clone(), [1, 0, 0x23, 0, 0x0B, 4, 5, 6, 7, 8])
+        added := second.session.unwrap()
+        assert_equal(added.modules, 2)
+        assert_equal([for (sym, _) in &added.functions => sym.clone()], [Sym.Inst(key(31))])
+
+    it("an address in code is the data's place and an offset"):
+        let mut l = made(&[(0, 0, "static 0 4; Drop; vtable 0; Drop")])
+        l.m.funcs[0].as_mut().unwrap().body[2] = .Static64(
+            (DataAddr { data: 0, offset: 8 }, DataAddr { data: ABSOLUTE, offset: 3 }),
+        )
+        relocate(&mut l)
+        assert_equal(
+            body(&l, 0),
+            "global.get 0; static 0+4; I32Add; Drop; global.get 0; static 0+8; I32Add; I64ExtendI32U; i32 3; I64ExtendI32U; i64 32; I64Shl; I64Or; Drop",
+        )

@@ -5,7 +5,7 @@
   (import "fixture" "impl[T] T?.expect[&string]" (func $"impl[T] T?.expect[&string]" (param i32 i32 i32) (result i32)))
   (import "fixture" "read" (func $read (param i32) (result i32 i32)))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $seen.0 i32) (local $seen.1 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     block
@@ -37,9 +37,9 @@
       i32.const 0
       local.set $seen.1
       local.get $p
-      call $rt:release_ref
+      call $rt:release_known
       local.get $alias
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t1
     local.get $t0
@@ -55,7 +55,7 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl Slots.push" (func $"impl Slots.push" (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $expression (param $p i32) (param $alias i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $seen.1 i32) (local $t0 i32) (local $seen.0 i32) (local $t1 i32)
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
@@ -275,9 +275,9 @@
       i32.const 0
       local.set $seen.1
       local.get $p
-      call $rt:release_ref
+      call $rt:release_known
       local.get $alias
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t3
     local.get $t2

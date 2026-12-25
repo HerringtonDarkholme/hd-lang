@@ -2,7 +2,7 @@ use hd_base::SliceSort as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
-use hd_syntax::parse;
+use hd_testkit::parse;
 
 struct Rng(u64);
 

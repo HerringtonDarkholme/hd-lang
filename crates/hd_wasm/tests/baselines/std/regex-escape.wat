@@ -9,9 +9,9 @@
   (import "fixture" "impl Iterator[char] for Chars.next" (func $"impl Iterator[char] for Chars.next" (param i32) (result i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl StringBuilder.push_char" (func $"impl StringBuilder.push_char" (param i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -418,7 +418,7 @@
         i32.load $heap offset=12
         local.set $t4
         local.get $t3
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
       i32.const 0
       local.set $t4
@@ -431,7 +431,7 @@
       local.set $t2
       local.set $t5
       local.get $t3
-      call $rt:release_ref'2
+      call $rt:release_known
       i32.const 0
       local.set $t3
     end
@@ -471,9 +471,9 @@
   (import "fixture" "impl Iterator[char] for Chars.next" (func $"impl Iterator[char] for Chars.next" (param i32) (result i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "impl StringBuilder.push_char" (func $"impl StringBuilder.push_char" (param i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -720,8 +720,6 @@
         local.get $t4
         call $is_meta_character
         if
-          i32.const 573 ;; &"\\"
-          local.set $t3
           i32.const 1
           local.get $t2
           i32.load $heap offset=4
@@ -736,13 +734,12 @@
           end
           local.get $t2
           i32.load $heap offset=8
-          local.set $t1
+          local.set $t3
           local.get $t2
           i32.load $heap
-          local.get $t1
-          i32.add
           local.get $t3
-          i32.load8_u $heap
+          i32.add
+          i32.const 92
           i32.store8 $heap
           local.get $t2
           local.get $t2
@@ -764,7 +761,7 @@
     i32.ge_u
     if
       local.get $t4
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t2
     call $"impl StringBuilder.build"
@@ -776,7 +773,7 @@
       i32.load $heap
       if
         local.get $t2
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     local.get $t0

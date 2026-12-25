@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "run[i32]" (func $"run[i32]" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -51,7 +51,7 @@
       local.set $env
       local.set $t0
       local.get $n
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $n
       local.get $ctx
@@ -66,13 +66,13 @@
       call $count#2
       local.set $t1
       local.get $env
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t0
       i32.const 0
       local.set $env
       local.get $n
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t1
     local.get $ctx

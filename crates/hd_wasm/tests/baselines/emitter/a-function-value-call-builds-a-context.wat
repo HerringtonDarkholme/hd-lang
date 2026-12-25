@@ -2,8 +2,8 @@
 (module
   (import "fixture" "rt:ctx_new" (func $rt:ctx_new (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 9 funcref))
   (func $notify (param $send i32) (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
@@ -32,9 +32,9 @@
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32 i32)
       local.get $t0
-      call $rt:release_ref'1
+      call $rt:release_ref
       local.get $send
-      call $rt:release_ref'2
+      call $rt:release_known
     end
   )
 )

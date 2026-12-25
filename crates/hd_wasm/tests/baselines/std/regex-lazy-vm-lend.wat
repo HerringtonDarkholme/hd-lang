@@ -3,9 +3,9 @@
   (import "fixture" "impl Regex.first_literal_at" (func $"impl Regex.first_literal_at" (param i32 i32 i32 i32) (result i64)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Regex.take" (func $"impl Regex.take" (param i32 i32 i32 i32 i64) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "advance" (func $advance (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl Vm.groups" (func $"impl Vm.groups" (param i32 i32) (result i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -64,25 +64,22 @@
       call $"impl Regex.take"
       local.set $t2
       local.get $t0
-      i32.const 84
-      i32.add
+      i32.load $heap offset=84
       local.tee $t3
-      i32.load $heap
-      local.tee $t4
-      local.get $t3
+      local.get $t0
       local.get $t2
-      i32.store $heap
+      i32.store $heap offset=84
       if
         block
-          local.get $t4
+          local.get $t3
           i32.eqz
           br_if 0
-          local.get $t4
+          local.get $t3
           i32.const 8
           i32.sub
           local.tee $t2
           i32.load $heap
-          local.tee $t3
+          local.tee $t4
           i32.const 1
           i32.gt_u
           global.get $tracing
@@ -95,17 +92,17 @@
           i32.and
           if
             local.get $t2
-            local.get $t3
+            local.get $t4
             i32.const 1
             i32.sub
             i32.store $heap
           else
-            local.get $t3
+            local.get $t4
             global.get $tracing
             i32.or
             if
-              local.get $t4
-              call $rt:release_ref'1
+              local.get $t3
+              call $rt:release_known
             end
           end
         end
@@ -114,11 +111,11 @@
     local.get $t0
     i32.const 84
     i32.add
-    local.tee $t4
+    local.tee $t3
     local.set $t2
     block
       block
-        local.get $t4
+        local.get $t3
         i32.load $heap
         i32.eqz
         br_if 0
@@ -144,61 +141,58 @@
     if
       local.get $t0
       i32.load $heap offset=84
-      local.set $t4
+      local.set $t3
       block
         block
-          local.get $t4
+          local.get $t3
           i32.eqz
           br_if 0
           block
-            local.get $t4
+            local.get $t3
             i32.eqz
             br_if 0
-            local.get $t4
+            local.get $t3
             i32.const 8
             i32.sub
             local.tee $t2
             i32.load $heap
-            local.tee $t3
+            local.tee $t4
             i32.eqz
             br_if 0
             local.get $t2
-            local.get $t3
+            local.get $t4
             i32.const 1
             i32.add
             i32.store $heap
           end
-          local.get $t4
+          local.get $t3
           i32.const 0
           i32.store8 $heap offset=292
-          local.get $t4
-          i32.const 80
-          i32.add
-          local.tee $t2
-          i32.load $heap
-          local.get $t2
+          local.get $t3
+          i32.load $heap offset=80
+          local.get $t3
           i32.const 16 ;; &""
-          i32.store $heap
-          local.get $t2
+          i32.store $heap offset=80
+          local.get $t3
           i32.const 0
-          i32.store $heap offset=4
+          i32.store $heap offset=84
           local.tee $t2
           global.get $heap_floor
           i32.ge_u
           if
             local.get $t2
-            call $rt:release_ref'2
+            call $rt:release_ref
           end
           block
-            local.get $t4
+            local.get $t3
             i32.eqz
             br_if 0
-            local.get $t4
+            local.get $t3
             i32.const 8
             i32.sub
             local.tee $t2
             i32.load $heap
-            local.tee $t3
+            local.tee $t4
             i32.const 1
             i32.gt_u
             global.get $tracing
@@ -211,17 +205,17 @@
             i32.and
             if
               local.get $t2
-              local.get $t3
+              local.get $t4
               i32.const 1
               i32.sub
               i32.store $heap
             else
-              local.get $t3
+              local.get $t4
               global.get $tracing
               i32.or
               if
-                local.get $t4
-                call $rt:release_ref'1
+                local.get $t3
+                call $rt:release_known
               end
             end
           end
@@ -229,25 +223,22 @@
         end
       end
       local.get $t0
-      i32.const 84
-      i32.add
-      local.tee $t2
-      i32.load $heap
-      local.tee $t4
-      local.get $t2
+      i32.load $heap offset=84
+      local.tee $t3
+      local.get $t0
       i32.const 0
-      i32.store $heap
+      i32.store $heap offset=84
       if
         block
-          local.get $t4
+          local.get $t3
           i32.eqz
           br_if 0
-          local.get $t4
+          local.get $t3
           i32.const 8
           i32.sub
           local.tee $t2
           i32.load $heap
-          local.tee $t3
+          local.tee $t4
           i32.const 1
           i32.gt_u
           global.get $tracing
@@ -260,17 +251,17 @@
           i32.and
           if
             local.get $t2
-            local.get $t3
+            local.get $t4
             i32.const 1
             i32.sub
             i32.store $heap
           else
-            local.get $t3
+            local.get $t4
             global.get $tracing
             i32.or
             if
-              local.get $t4
-              call $rt:release_ref'1
+              local.get $t3
+              call $rt:release_known
             end
           end
         end

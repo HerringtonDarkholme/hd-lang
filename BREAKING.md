@@ -29,6 +29,22 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `cargo install --locked --git
+  https://github.com/HerringtonDarkholme/hd-lang hd-lang` no longer works.
+  The parser is now written in hd, so building it takes the last released
+  `hd`, which a git install has no step to fetch: the build stops and names
+  the commands below. A plain `cargo build` in a new checkout stops too.
+  - To install, use `install.sh` or `install.ps1` (README), or `cargo install
+    --locked hd-lang`: the crates.io package holds the compiled parser and
+    needs no earlier `hd`.
+  - To build a checkout on arm64 macOS, arm64 or x86_64 Linux or x86_64
+    Windows, first run `bash scripts/build-stages.sh`. It downloads the
+    release that `selfhost/STAGE0` pins and checks its SHA-256. With no
+    network, set `HD_STAGE0_ARCHIVE` to that release's archive.
+  - Other machines, Intel macOS among them, have no release. To build a
+    checkout there, build `hd` from the pinned tag, which needs none, and run
+    the script with `HD_STAGE0` set to its path and `HD_STAGE0_LOCAL=1`.
+
 ## v0.0.14 — 2026-12-24
 
 - The Rust companion `NAME.host.rs` that `hd build --engine wasmtime`

@@ -128,7 +128,7 @@ fn snapshot(case: &str, contract: &Contract) {
     fixed
         .interfaces
         .sort_stable_by_key(|i| (i.identity.to_string(), i.handle));
-    let text = hd_host_abi::native_rust::generate(&fixed).expect("a companion");
+    let text = hd_testkit::native_companion(&fixed.encode()).expect("a companion");
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/all/native/parity")
         .join(format!("{case}.host.rs"));
@@ -989,7 +989,7 @@ fn an_hdru_shaped_surface_answers_ready_and_pending_calls_alike() {
         matches!(&apply.params[0].value, hd_host_abi::schema::Value::List(item)
         if matches!(item.as_ref(), hd_host_abi::schema::Value::Enum(name, _) if name == "Action"))
     );
-    let rust = hd_host_abi::native_rust::generate(&renamed.contract).unwrap();
+    let rust = hd_testkit::native_companion(&renamed.contract.encode()).unwrap();
     assert!(rust.contains("pub enum Action {"));
     assert!(rust.contains("pub enum Input {"));
     assert!(rust.contains("fn apply(&mut self, batch: Vec<Action>"));

@@ -17,14 +17,17 @@ mod disk;
 mod doc_cmd;
 mod doc_facts;
 mod doc_include;
+mod doc_stage;
 mod durable_cmd;
 mod engine;
 mod fix;
 mod fmt_cmd;
 mod formatter;
 mod help;
+mod host_text;
 mod install_cmd;
 mod lint_cmd;
+mod linter;
 #[cfg(any(unix, windows))]
 mod lsp_cmd;
 mod native_assets;
@@ -33,6 +36,7 @@ mod node;
 #[cfg(test)]
 mod pipeline_tests;
 mod selfhost;
+mod stage_jobs;
 #[cfg(test)]
 mod jobs_tests {
     /// `cli.jobs.default`: the cores less the load, rounded, in 1..=8.
@@ -95,6 +99,7 @@ fn usage() -> ExitCode {
 /// As the command's: an unknown stage, or one that does not build.
 #[cfg(feature = "testing")]
 pub fn install_stages() -> Result<(), String> {
+    selfhost::install_packages();
     selfhost::install()
 }
 
@@ -118,6 +123,7 @@ pub fn main() -> ExitCode {
         Err(_) => command_main(),
     };
     join_publishing();
+    selfhost::finish();
     work::finish(work);
     work::finish_trace(trace);
     status
@@ -179,6 +185,7 @@ fn dispatch_command() -> ExitCode {
         Some(arg) if arg == "--process-job" => return process_job::run(),
         _ => {}
     }
+    selfhost::install_packages();
     let arguments = format_after_command(std::env::args_os().skip(1).collect());
     let Some(command) = arguments.first().and_then(|c| c.to_str()) else {
         // `cli.repl.open.terminal`: `hd` with no arguments on a terminal
@@ -434,6 +441,20 @@ pub(crate) fn disk_store() -> work::Store {
     }))
 }
 
+/// The store of the package stage's answers, which a command opens before
+/// its build's. The build's holds the cap for both as the command ends:
+/// evicting here would make the build compute what it is about to read. It
+/// also warns for both when the cache cannot be written.
+pub(crate) fn package_store() -> work::Store {
+    work::Store::new(hd_base::work::uncounted(|| {
+        set_cache_file_budget();
+        DiskStore::new(cache_dir())
+            .with_cap(u64::MAX)
+            .on_collection_due(spawn_collection)
+            .with_claims()
+    }))
+}
+
 /// The name of this command's run record (`DiskStore::with_record`,
 /// #3342): the working directory, the command line and the executable, so
 /// each run of one command in one place reads the record the last one
@@ -459,7 +480,7 @@ pub(crate) fn open_disk_store() -> DiskStore {
     set_cache_file_budget();
     DiskStore::new(cache_dir())
         .with_cap(cache_cap().unwrap_or(hd_cache::disk::DEFAULT_CAP))
-        .on_write_failure(warn_cache_write)
+        .on_write_failure(|root, error| warn_cache_write(root, error))
         .on_collection_due(spawn_collection)
 }
 
@@ -504,7 +525,7 @@ fn spawn_collection(_root: &std::path::Path) {
 
 /// Warns once per command that the compiled cache cannot be written; the
 /// command continues uncached (`crates/hd_cache/DESIGN.md` §5.4).
-fn warn_cache_write(root: &Path, error: &std::io::Error) {
+fn warn_cache_write(root: &Path, error: &dyn std::fmt::Display) {
     static WARNED: std::sync::Once = std::sync::Once::new();
     WARNED.call_once(|| {
         warn(format!(
@@ -2190,15 +2211,11 @@ fn write_companions(
     // changing portable Wasm (`native-portable-identity`). A build that needs
     // neither removes a stale one.
     let native = match &artifacts {
-        Some(a) if target == hd_base::EngineTarget::Wasmtime => {
-            Some(hd_host_abi::native_rust::generate(&a.contract).map_err(str::to_owned)?)
-        }
+        Some(a) if target == hd_base::EngineTarget::Wasmtime => Some(host_text::native_rust(a)?),
         _ => None,
     };
-    companion(
-        &dir.join(format!("{stem}.host.mjs")),
-        artifacts.map(|a| a.javascript),
-    )?;
+    let glue = artifacts.as_ref().map(host_text::javascript).transpose()?;
+    companion(&dir.join(format!("{stem}.host.mjs")), glue)?;
     companion(&dir.join(format!("{stem}.host.rs")), native)
 }
 
@@ -2326,11 +2343,7 @@ fn write_header(
     package: &str,
     c_tables: &[(String, String, hd_host_abi::c::Table)],
 ) -> Result<(), String> {
-    let tables: Vec<(&str, &str, &hd_host_abi::c::Table)> = c_tables
-        .iter()
-        .map(|(path, library, table)| (path.as_str(), library.as_str(), table))
-        .collect();
-    let text = hd_host_abi::c::header(package, &tables);
+    let text = host_text::c_header(package, c_tables)?;
     let path = header_path(root, package);
     if std::fs::read(&path).is_ok_and(|old| old == text.as_bytes()) {
         return Ok(());

@@ -1,6 +1,5 @@
-## Derivation advice over nominal, resolved declaration facts
-## (`crates/hd_lint/src/derivation.rs`): `deprecated-derive-clone`,
-## `unused-derivation-fact` and `derivation-line-drift`. The syntax is
+## Derivation advice over nominal, resolved declaration facts:
+## `deprecated-derive-clone`, `unused-derivation-fact` and `derivation-line-drift`. The syntax is
 ## read from the tree; what a name resolves to is asked of [`Decls`].
 use pkg.lint.event.Cx
 use pkg.lint.facts.{Decls, Derived, ItemKind}

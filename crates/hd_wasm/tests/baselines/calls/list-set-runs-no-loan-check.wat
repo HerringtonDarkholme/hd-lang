@@ -33,8 +33,7 @@
       i64.const 8
       i64.mul
       local.tee $bytes
-      i64.const 0
-      i64.eq
+      i64.eqz
       br_if 0
       local.get $bytes
       i64.const 4294836224

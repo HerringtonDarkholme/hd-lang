@@ -3,11 +3,11 @@
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "block_of" (func $block_of (param i32) (result i32)))
   (import "fixture" "suspect" (func $suspect (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -54,7 +54,7 @@
         i32.or
         if
           local.get $t2
-          call $rt:release_ref'1
+          call $rt:release_known
         end
       end
     end
@@ -68,7 +68,7 @@
       i32.or
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_known
       end
     end
     ;; 17 |     println(copied("owned ${7}"))
@@ -120,8 +120,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -141,7 +140,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
   )
   (func $release (param $t0 i32) (result i32) (local $t1 i32)
@@ -203,11 +202,11 @@
 == @build: std wasmtime release
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "block_of" (func $block_of (param i32) (result i32)))
   (import "fixture" "suspect" (func $suspect (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -285,7 +284,7 @@
           i32.or
           if
             local.get $t2
-            call $rt:release_ref'1
+            call $rt:release_known
           end
         end
       end
@@ -324,7 +323,7 @@
         i32.or
         if
           local.get $t2
-          call $rt:release_ref'1
+          call $rt:release_known
         end
       end
     end
@@ -377,8 +376,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -398,7 +396,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
   )
   (func $release (param $t0 i32) (result i32) (local $t1 i32)

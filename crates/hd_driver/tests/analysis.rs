@@ -19,6 +19,9 @@ use hd_syntax::Decl;
 struct Recorder {
     events: Mutex<Vec<String>>,
     requests: Requests,
+    identity: Hash128,
+    /// Why the module hook fails, when it does.
+    fails: Option<&'static str>,
 }
 
 impl Recorder {
@@ -26,6 +29,8 @@ impl Recorder {
         Self {
             events: Mutex::default(),
             requests,
+            identity: Hash128(0),
+            fails: None,
         }
     }
 
@@ -39,11 +44,15 @@ impl AnalysisSink for Recorder {
         self.requests
     }
 
+    fn identity(&self) -> Hash128 {
+        self.identity
+    }
+
     fn diagnostic_code(&self, name: &str) -> Option<Code> {
         (name == Code::MixedScriptIdentifier.as_str()).then_some(Code::MixedScriptIdentifier)
     }
 
-    fn module(&self, module: &Module<'_>, out: &mut DiagBuf) {
+    fn module(&self, module: &Module<'_>, out: &mut DiagBuf) -> Result<(), String> {
         let src = module.src;
         for node in src.root().descendants() {
             let Some(decl) = Decl::cast(node) else {
@@ -67,9 +76,16 @@ impl AnalysisSink for Recorder {
             .lock()
             .unwrap()
             .push(format!("module:{}", module.path));
+        self.fails.map_or(Ok(()), |why| Err(why.to_owned()))
     }
 
-    fn fetched_debug(&self, package: &str, span: Span, src: Src<'_>, out: &mut DiagBuf) {
+    fn fetched_debug(
+        &self,
+        package: &str,
+        span: Span,
+        src: Src<'_>,
+        out: &mut DiagBuf,
+    ) -> Result<(), String> {
         let reference = &src.text[span.lo as usize..span.hi as usize];
         assert!(reference.starts_with("dbg"), "{reference}");
         out.push(
@@ -83,6 +99,7 @@ impl AnalysisSink for Recorder {
             .lock()
             .unwrap()
             .push(format!("fetched-debug:{package}:{reference}"));
+        Ok(())
     }
 }
 
@@ -110,11 +127,15 @@ impl AnalysisSink for TypedRecorder {
         Requests::CHECKED
     }
 
+    fn identity(&self) -> Hash128 {
+        Hash128(0)
+    }
+
     fn diagnostic_code(&self, _: &str) -> Option<Code> {
         None
     }
 
-    fn module(&self, module: &Module<'_>, _: &mut DiagBuf) {
+    fn module(&self, module: &Module<'_>, _: &mut DiagBuf) -> Result<(), String> {
         let src = module.src;
         let text = |node| {
             let span = src.span(src.parse.tree.node(node));
@@ -173,9 +194,10 @@ impl AnalysisSink for TypedRecorder {
                 call.standard_dbg
             ));
         }
+        Ok(())
     }
 
-    fn fetched_debug(&self, _: &str, _: Span, _: Src<'_>, _: &mut DiagBuf) {
+    fn fetched_debug(&self, _: &str, _: Span, _: Src<'_>, _: &mut DiagBuf) -> Result<(), String> {
         unreachable!("ruled out: the recorder requests checked facts only");
     }
 }
@@ -341,6 +363,112 @@ fn verified_modules_reach_the_hook_then_load_the_lint_cache() {
     assert_eq!(warm.analysis_diags.text, cold.analysis_diags.text);
 }
 
+/// The findings of another consumer, such as another build of the linter,
+/// are not this one's.
+#[test]
+fn findings_are_kept_under_the_consumers_identity() {
+    let source = include_str!("programs/analysis/main_pass.hd");
+    let store = MemoryStore::default();
+    for (identity, runs) in [(1, 1), (2, 1), (1, 0), (2, 0)] {
+        let sink = Recorder {
+            identity: Hash128(identity),
+            ..Recorder::new(Requests::MODULE)
+        };
+        let out = run(&store, source, Some(&sink));
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        assert_eq!(sink.take().len(), runs, "{identity}");
+        assert_eq!(out.analysis_diags.len(), 1);
+    }
+}
+
+/// A consumer that fails is an internal error of the run, and the module
+/// is not kept as one without findings.
+#[test]
+fn a_consumer_that_fails_is_an_error_and_keeps_no_findings() {
+    let source = include_str!("programs/analysis/main_pass.hd");
+    let store = MemoryStore::default();
+    for _ in 0..2 {
+        let sink = Recorder {
+            fails: Some("the consumer ended"),
+            ..Recorder::new(Requests::MODULE)
+        };
+        let out = run(&store, source, Some(&sink));
+        assert_eq!(sink.take(), ["module:app.main"]);
+        assert!(
+            out.render().contains("the consumer ended"),
+            "{}",
+            out.render()
+        );
+        assert!(out.diags.has_errors() && out.analysis_diags.is_empty());
+    }
+    let sink = Recorder::new(Requests::MODULE);
+    let out = run(&store, source, Some(&sink));
+    assert_eq!(sink.take(), ["module:app.main"]);
+    assert_eq!(out.analysis_diags.len(), 1);
+}
+
+/// Counts the bindings that own a disposable value no `using` registers.
+#[derive(Default)]
+struct Unbound(Mutex<usize>);
+
+impl AnalysisSink for Unbound {
+    fn requests(&self) -> Requests {
+        Requests::CHECKED
+    }
+
+    fn identity(&self) -> Hash128 {
+        Hash128(0)
+    }
+
+    fn diagnostic_code(&self, _: &str) -> Option<Code> {
+        None
+    }
+
+    fn module(&self, module: &Module<'_>, _: &mut DiagBuf) -> Result<(), String> {
+        let facts = module.facts.expect("the sink requests checked facts");
+        let unbound = facts.bindings.iter().filter(|b| b.unbound_disposable);
+        *self.0.lock().unwrap() += unbound.count();
+        Ok(())
+    }
+
+    fn fetched_debug(&self, _: &str, _: Span, _: Src<'_>, _: &mut DiagBuf) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// A body of `n` aliases of a registered binding and `n - 1` fresh ones:
+/// the provenance visits each value and edge a bounded number of times,
+/// so ten times the bindings is ten times the work.
+#[test]
+fn cleanup_provenance_is_linear_in_the_body() {
+    let chain = include_str!("programs/analysis/disposable_chain.hd");
+    let (head, rest) = chain.split_once("    # link\n").unwrap();
+    let (link, tail) = rest.split_once("    # end\n").unwrap();
+    let program = |n: usize| {
+        let mut s = head.to_owned();
+        for i in 1..n {
+            let at = link.replace("alias_0", &format!("alias_{}", i - 1));
+            s.push_str(&at.replace("_next", &format!("_{i}")));
+        }
+        s + &tail.replace("_next", &format!("_{}", n - 1))
+    };
+    let measure = |n: usize| {
+        let (source, sink) = (program(n), Unbound::default());
+        let (out, work) = hd_check::work::count_cleanup_provenance(|| {
+            run(&MemoryStore::default(), &source, Some(&sink))
+        });
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        assert_eq!(*sink.0.lock().unwrap(), n - 1);
+        work
+    };
+    let (small, large) = (measure(20), measure(200));
+    assert!(small > 0);
+    assert!(
+        large <= small * 11,
+        "work {small} at 20 bindings, {large} at 200"
+    );
+}
+
 #[test]
 fn cached_finding_spans_follow_comment_only_line_shifts() {
     let store = MemoryStore::default();
@@ -385,7 +513,9 @@ fn lint_entries_from_another_toolchain_are_cache_misses() {
     let cold_sink = Recorder::new(Requests::MODULE);
     let cold = run(&store, source, Some(&cold_sink));
     assert!(!cold.diags.has_errors(), "{}", cold.render());
-    let key = cold.counters.check_keys["app.main"];
+    let written = store.drain_new();
+    let entry = written.iter().find(|(kind, _)| *kind == EntryKind::Lint);
+    let key = entry.expect("a findings entry").1;
     let foreign = encode_entry(
         EntryKind::Lint,
         LAYOUT_VERSION,

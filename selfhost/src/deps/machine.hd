@@ -1,0 +1,43 @@
+## What the package commands need of the machine beside reading files:
+## git, the files of the version cache, and a lock that other `hd`
+## processes see. `std.fs.FsRead` reads.
+##
+## It is a trait of its own, not `std.fs.FsWrite` with
+## `std.process.Process`, since a fetch needs two things std has no name
+## for: a program that is ended when it takes too long, and a file lock
+## that ends with its process.
+use std.process.{Command, ProcessOutputBytes}
+
+## Why a program gave no output.
+@derive(Eq, Debug)
+pub enum RunError:
+    ## No such program is on the search path.
+    NotFound
+    ## It took longer than its limit, and was ended.
+    TimedOut
+    Other(message: string)
+
+pub trait Machine:
+    ## Runs `command` to its end, or ends it after `seconds`.
+    fn run!(&mut self, command: Command, seconds: u64) -> Result[ProcessOutputBytes, RunError]
+    ## The value of an environment variable that is set.
+    fn variable(&mut self, name: string) -> string?
+    ## Tells the user that a fetch of `key` starts.
+    fn fetching(&mut self, key: string) -> void
+    ## Makes a new empty directory in the directory `parent`, which it
+    ## makes too. It is removed when the command ends, if not before.
+    fn scratch!(&mut self, parent: string) -> Result[string, string]
+    fn make_directories!(&mut self, path: string) -> Result[void, string]
+    fn write!(&mut self, path: string, bytes: List[u8]) -> Result[void, string]
+    ## Moves a file or a directory in one step. A directory never replaces
+    ## one that is not empty.
+    fn rename!(&mut self, from: string, to: string) -> Result[void, string]
+    ## Lets nobody write the file or the directory at `path`.
+    fn make_read_only!(&mut self, path: string) -> Result[void, string]
+    ## Removes `path` and what is in it, read-only entries too, following
+    ## no symbolic link. A path that is not there is no error.
+    fn remove_tree!(&mut self, path: string) -> Result[void, string]
+    ## Waits until no other command holds the lock file at `path`, and
+    ## holds it until `unlock`, or until the process ends.
+    fn lock!(&mut self, path: string) -> Result[void, string]
+    fn unlock!(&mut self, path: string) -> Result[void, string]

@@ -329,7 +329,8 @@ keeps this path separate from the CLI's asynchronous `host.run` loop.
 
 ## Generated Glue For JS Hosts
 
-`crates/hd_host_abi/src/javascript.rs` generates `bind(runtime, implementations)` from checked signatures.
+`selfhost/src/host_abi/javascript.hd` generates `bind(runtime, implementations)` from checked signatures.
+It is part of the `host_abi` stage, which also writes a Wasmtime build's Rust companion and a package's C header.
 `implementations` is a `Map` from generated interface module keys to plain method objects.
 Generated wrappers pin nominal identity and the full checked schema; provider files import no application artifact.
 Returned handles may have prototype methods, while root provider methods must be own functions.

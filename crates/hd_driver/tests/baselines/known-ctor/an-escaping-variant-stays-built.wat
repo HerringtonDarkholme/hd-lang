@@ -6,8 +6,7 @@
       local.get $k
       i64.const 2
       i64.rem_s
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         i32.const 1
         local.get $k
@@ -56,8 +55,7 @@
     local.get $k
     i64.const 2
     i64.rem_s
-    i64.const 0
-    i64.eq
+    i64.eqz
     if
     ;; 11 |         return .Some(k / 2)
       i32.const 1

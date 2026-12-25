@@ -4,9 +4,9 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "release_value[Result[i64, string]]" (func $"release_value[Result[i64, string]]" (param i32 i32 i32 i64)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
@@ -100,8 +100,7 @@
           i64.const 10
           i64.div_u
           local.tee $value'1
-          i64.const 0
-          i64.eq
+          i64.eqz
           br_if 1
           br 0
         end
@@ -383,7 +382,7 @@
     i32.ge_u
     if
       local.get $text.0'3
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t6
     local.get $text.0'2
@@ -405,7 +404,7 @@
     i32.ge_u
     if
       local.get $text.0'5
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t6
     local.get $text.0'1
@@ -427,7 +426,7 @@
     i32.ge_u
     if
       local.get $text.0'6
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t5
     local.get $t4
@@ -439,7 +438,7 @@
     i32.ge_u
     if
       local.get $t5
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     ;; 53 |     println("${optional(quarter(12))} ${optional(quarter(6))} ${optional(quarter(5))}")
     block
@@ -530,7 +529,7 @@
     i32.ge_u
     if
       local.get $text.0'1
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t6
     local.get $t0
@@ -548,7 +547,7 @@
     i32.ge_u
     if
       local.get $text.0'2
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t6
     local.get $t3
@@ -566,7 +565,7 @@
     i32.ge_u
     if
       local.get $text.0'4
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t5
     local.get $t4
@@ -578,7 +577,7 @@
     i32.ge_u
     if
       local.get $t5
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     ;; 54 |     println("${shown(checked(5))} ${shown(checked(500))}")
     i64.const 5
@@ -653,7 +652,7 @@
     i32.ge_u
     if
       local.get $text.0'3
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t3
     local.get $text.0'2
@@ -671,7 +670,7 @@
     i32.ge_u
     if
       local.get $text.0'5
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t1
     local.get $text.0'1
@@ -684,7 +683,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref'2
+      call $rt:release_known
     end
   )
   (func $opaque (param $a i64) (result i32 i32 i32 i64)
@@ -719,8 +718,7 @@
             local.get $a
             i64.const 2
             i64.rem_s
-            i64.const 0
-            i64.eq
+            i64.eqz
             if
               local.get $a
               i64.const 2
@@ -743,8 +741,7 @@
     local.get $a
     i64.const 2
     i64.rem_s
-    i64.const 0
-    i64.eq
+    i64.eqz
     if
       i32.const 1
       local.get $a
@@ -908,8 +905,7 @@
           i64.const 10
           i64.div_u
           local.tee $value'1
-          i64.const 0
-          i64.eq
+          i64.eqz
           br_if 1
           br 0
         end
@@ -1031,8 +1027,7 @@
           i64.const 10
           i64.div_u
           local.tee $value'1
-          i64.const 0
-          i64.eq
+          i64.eqz
           br_if 1
           br 0
         end
@@ -1067,8 +1062,7 @@
     local.get $a
     i64.const 2
     i64.rem_s
-    i64.const 0
-    i64.eq
+    i64.eqz
     if
     ;; 19 |         return .Some(a / 2)
       i32.const 1

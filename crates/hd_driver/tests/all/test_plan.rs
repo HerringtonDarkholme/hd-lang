@@ -337,14 +337,10 @@ fn split_link_moves_programs_and_sorts_each_list_once() {
     assert!(one.chunks.len() > 1 && one.chunks.iter().all(|c| !c.is_empty()));
     let expected = &one.counters;
     assert!(!expected.units_emitted.is_empty() && expected.units_emitted.is_sorted());
-    assert!(!expected.finish_ran.is_empty() && expected.finish_ran.is_sorted());
-    assert!(!expected.objects_made.is_empty() && expected.objects_made.is_sorted());
     for out in [&one, &compile(8), &compile(14)] {
         assert_eq!(out.chunks, one.chunks);
         assert_eq!(out.counters.units_emitted, expected.units_emitted);
-        assert_eq!(out.counters.finish_ran, expected.finish_ran);
-        assert_eq!(out.counters.objects_made, expected.objects_made);
-        assert_eq!(out.counters.link_sorts, 4, "one sort per list");
+        assert_eq!(out.counters.link_sorts, 2, "one sort per list");
         assert_eq!(out.counters.copied_output_bytes, 0);
     }
 }

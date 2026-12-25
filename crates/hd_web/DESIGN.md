@@ -256,28 +256,40 @@ The six hand-written exports carry `#[unsafe(no_mangle)]` in one
 `exports` module of `hd_web`, the only module with
 `#[allow(unsafe_code)]`; it has no unsafe blocks. No wasm-bindgen.
 
-## Web Syntax Stage
+## Web Stages
 
-The parser is an hd program (`selfhost/`), whose module `hd_stages` embeds
-in this one's data, so the page downloads and versions one file. A Wasm
-module cannot run another, so the page does, through two imports:
+The parser is one hd program (`selfhost/`), and the emitter and the linker
+another. This module's data holds both, so the page downloads and versions
+one file. A Wasm module cannot run another, so the page does, through two
+imports:
 
-- `hd_web.syntax(module, module_len, source, len)` runs a fresh instance of
-  the stage on the text and returns the length of its answer. The first call
-  compiles the module, in the worker, and keeps it.
+- `hd_web.stage(module, module_len, input, len)` runs a fresh instance of
+  the stage on its input, a text or a link's request, and returns the length
+  of its answer. A module's first call unpacks and compiles it, in the
+  worker, and keeps it.
 - `hd_web.take_answer(output)` writes the answer into a buffer of that
   length: each column as its tag, element width, length and bytes, or why
   the stage failed, which is an internal error of the compiler.
+
+The modules are held packed: `scripts/pack-stage.ts` drops the sections that
+say where their code came from, which no page reads, and stores each as a
+Zstandard frame whose window is the whole module. gzip, which servers send
+the page with, looks back only 32 KB, while a module repeats itself over its
+whole length: the code stage is 5.1 MB, 1.8 MB after gzip and 0.92 MB packed.
+A browser has no synchronous decoder of any wide-window format, and the
+compiler asks for a stage in the middle of a call, so the page brings one of
+4 KB, `fzstd`. It unpacks the code stage in about 0.1 s, once.
 
 `host/stage.ts` is the stage's own host, the one an `hd` without Wasmtime
 runs in Node. `src/stage.rs` reads the answer.
 
 ## Web Unicode Normalization
 
-On wasm32, the lexer and module-path checks share `hd_syntax`'s installed
-NFC callback. The existing exports state installs it before compiling.
-Native builds keep `unicode-normalization`; web builds contain no Unicode
-normalization tables. Case-fold data remains in `hd_project`, and its NFC
+The syntax stage checks identifiers with its own tables
+(`selfhost/src/unicode/`). On wasm32, module-path checks use `hd_syntax`'s
+installed NFC callback. The existing exports state installs it before
+compiling. Native builds keep `unicode-normalization`; the web build's Rust
+holds no Unicode normalization tables. Case-fold data remains in `hd_project`, and its NFC
 step uses the same callback as the identifier predicate.
 
 The `hd_web.nfc_utf8(input, input_len, output, capacity)` import
@@ -288,7 +300,7 @@ buffer fits, and takes fresh memory views on every call. Rust verifies
 the returned length and UTF-8 before taking the buffer as a String.
 No input reference or memory view is retained across calls.
 
-ASCII identifiers and case-folded paths return before the callback.
+ASCII paths return before the callback.
 `compiler-host.ts` supplies the same imports to workers, the synchronous
 website syntax checker, and the smoke/REPL tests. Guest program imports
 are unchanged. The web smoke checks ASCII host-call count, composed and

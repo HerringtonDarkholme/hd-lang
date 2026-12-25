@@ -1,0 +1,27 @@
+# The documentation's stage (#3384), which `hd doc`, `hd lint`, the
+# language server and the REPL run.
+#
+# It asks for its next job, whose fields `pkg.doc.job` has, and gives the
+# answer in column 1. During a job it asks for the files the texts include
+# and for std's pages: an answer is one byte and the text, or empty when
+# there is none. An empty job ends it.
+#
+# Cost: the job's own work, and the job in and the answer out, once each.
+# Nothing stays between jobs.
+use pkg.doc.job.answer
+use pkg.host.Compiler
+
+pub fn main() -> void $ Compiler:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    ask := fn(what: string) -> string?:
+        let mut found = List.filled(compiler.ask(&what.to_utf8()), u8(0))
+        if found.is_empty():
+            return .None
+        compiler.answer(&mut found)
+        string.from_utf8(found.slice(1, found.len())).ok()
+    while true:
+        let mut job = List.filled(compiler.ask(&"next".to_utf8()), u8(0))
+        if job.is_empty():
+            return
+        compiler.answer(&mut job)
+        compiler.bytes(1, &answer(job, ask))

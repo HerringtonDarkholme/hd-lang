@@ -1,0 +1,421 @@
+## The values and keys of a TOML document that are one token or a run of
+## them: strings, numbers, booleans and bare keys, with the messages
+## `toml_parser` gives (`decoder/string.rs`, `decoder/scalar.rs`).
+##
+## Cost: each function reads the bytes of its token a fixed number of times.
+use pkg.project.toml.time.date_time
+use std.convert.TryFrom
+use std.text.StringBuilder
+
+## Why a document is not TOML, and the byte offset it says so at.
+@derive(Eq, Debug)
+pub struct TomlError:
+    pub message: string
+    pub at: usize
+
+## A value that holds no others.
+pub enum Scalar:
+    Text(text: string)
+    Integer(value: i64)
+    Float(value: f64)
+    Bool(value: bool)
+    ## In its normal form, as `1979-05-27T07:32:00Z`.
+    DateTime(text: string)
+
+let TAB: u8 = 9
+let LF: u8 = 10
+let CR: u8 = 13
+let QUOTE: u8 = 34
+let APOSTROPHE: u8 = 39
+let ESCAPE: u8 = 92
+let UNDERSCORE: u8 = 95
+
+let ESCAPES: string = "expected `b`, `e`, `f`, `n`, `r`, `\\`, `\"`, `x`, `u`, `U`"
+let LONE_CR: string = "carriage return must be followed by newline, expected newline"
+
+pub fn fail[T](message: string, at: usize) -> Result[T, TomlError]:
+    .Err(TomlError { message, at })
+
+## The text of `'...'` at `start..end`.
+pub fn literal(
+    bytes: &List[u8],
+    text: string,
+    start: usize,
+    end: usize,
+) -> Result[string, TomlError]:
+    if end < start + 2 || bytes[end - 1] != APOSTROPHE:
+        return fail("invalid literal string, expected `'`", end)
+    for i in start + 1..end - 1:
+        if !visible(bytes[i]) || bytes[i] == APOSTROPHE:
+            return fail("invalid literal string, expected non-single-quote visible characters", i)
+    .Ok(text.slice(start + 1, end - 1))
+
+## The text of `'''...'''` at `start..end`.
+pub fn literal_lines(
+    bytes: &List[u8],
+    text: string,
+    start: usize,
+    end: usize,
+) -> Result[string, TomlError]:
+    from := past_newline(bytes, start + 3)
+    to := closing(bytes, from, end, APOSTROPHE)
+    if to == end:
+        return fail("invalid multi-line literal string, expected `'`", end)
+    for i in from..to:
+        b := bytes[i]
+        if b == CR && bytes[i + 1] != LF:
+            return fail(LONE_CR, i + 1)
+        if b != CR && b != LF && !visible(b):
+            return fail(
+                "invalid multi-line literal string, expected non-single-quote characters",
+                i,
+            )
+    .Ok(text.slice(from, to))
+
+## The text of `"..."` at `start..end`.
+pub fn basic(bytes: &List[u8], text: string, start: usize, end: usize) -> Result[string, TomlError]:
+    if end < start + 2 || bytes[end - 1] != QUOTE:
+        return fail("invalid basic string, expected `\"`", end)
+    out := StringBuilder::new()
+    let at = start + 1
+    let plain = at
+    while at < end - 1:
+        b := bytes[at]
+        if b == ESCAPE:
+            out.push(text.slice(plain, at))
+            at = escape(bytes, text, at + 1, end - 1, out)?
+            plain = at
+        else if visible(b) && b != QUOTE:
+            at += 1
+        else:
+            return fail(
+                "invalid basic string, expected non-double-quote visible characters, `\\`",
+                at,
+            )
+    if plain == start + 1:
+        return .Ok(text.slice(plain, end - 1))
+    out.push(text.slice(plain, end - 1))
+    .Ok(out.build())
+
+## The text of `"""..."""` at `start..end`.
+pub fn basic_lines(
+    bytes: &List[u8],
+    text: string,
+    start: usize,
+    end: usize,
+) -> Result[string, TomlError]:
+    from := past_newline(bytes, start + 3)
+    to := closing(bytes, from, end, QUOTE)
+    if to == end:
+        return fail("invalid multi-line basic string, expected `\"`", end)
+    out := StringBuilder::new()
+    let at = from
+    let plain = at
+    while at < to:
+        b := bytes[at]
+        if b == ESCAPE:
+            out.push(text.slice(plain, at))
+            let next: u8 = if at + 1 < to: bytes[at + 1] else: 0
+            at = if next == TAB || next == 32 || next == CR || next == LF:
+                folded(bytes, at + 1, to)?
+            else:
+                escape(bytes, text, at + 1, to, out)?
+            plain = at
+        else if b == CR:
+            if at + 1 >= to || bytes[at + 1] != LF:
+                return fail(LONE_CR, at + 1)
+            at += 2
+        else if visible(b) || b == LF:
+            at += 1
+        else:
+            return fail("invalid multi-line basic string, expected `\\`, characters", at)
+    out.push(text.slice(plain, to))
+    .Ok(out.build())
+
+## Past the newline that may follow opening quotes, which is not text.
+fn past_newline(bytes: &List[u8], at: usize) -> usize:
+    if at < bytes.len() && bytes[at] == LF:
+        return at + 1
+    if at + 1 < bytes.len() && bytes[at] == CR && bytes[at + 1] == LF:
+        return at + 2
+    at
+
+## Where the closing three quotes of a string whose text starts at `from`
+## begin, or `end` when it has none.
+fn closing(bytes: &List[u8], from: usize, end: usize, quote: u8) -> usize:
+    if end < from + 3:
+        return end
+    let closed = true
+    for i in end - 3..end:
+        closed = closed && bytes[i] == quote
+    if closed: end - 3 else: end
+
+## A line ending with a backslash: past every space and newline after it.
+fn folded(bytes: &List[u8], at: usize, end: usize) -> Result[usize, TomlError]:
+    let next = at
+    while next < end && (bytes[next] == 32 || bytes[next] == TAB):
+        next += 1
+    if next == end || (bytes[next] != LF && bytes[next] != CR):
+        return fail("invalid multi-line basic string, expected newline", next)
+    while next < end:
+        b := bytes[next]
+        if b == CR && (next + 1 >= end || bytes[next + 1] != LF):
+            return fail(LONE_CR, next + 1)
+        if b != 32 && b != TAB && b != LF && b != CR:
+            break
+        next += 1
+    .Ok(next)
+
+## Adds the character of the escape whose letter is at `at`, and returns
+## where the text goes on.
+fn escape(
+    bytes: &List[u8],
+    text: string,
+    at: usize,
+    end: usize,
+    out: *mut StringBuilder,
+) -> Result[usize, TomlError]:
+    if at >= end:
+        return fail("missing escaped value, $ESCAPES", at)
+    let c = '\\'
+    match bytes[at]:
+        98 => c = '\u{8}'
+        101 => c = '\u{1b}'
+        102 => c = '\u{c}'
+        110 => c = '\n'
+        114 => c = '\r'
+        116 => c = '\t'
+        92 => c = '\\'
+        34 => c = '"'
+        120 => return hex(bytes, text, at + 1, 2, end, out)
+        117 => return hex(bytes, text, at + 1, 4, end, out)
+        85 => return hex(bytes, text, at + 1, 8, end, out)
+        _ => return fail("missing escaped value, $ESCAPES", at)
+    out.push_char(c)
+    .Ok(at + 1)
+
+fn hex(
+    bytes: &List[u8],
+    text: string,
+    at: usize,
+    digits: usize,
+    end: usize,
+    out: *mut StringBuilder,
+) -> Result[usize, TomlError]:
+    let value: u32 = 0
+    for i in at..at + digits:
+        let .Some(digit) = (if i < end: hex_digit(bytes[i]) else: .None) else:
+            return fail("too few unicode value digits, expected unicode hexadecimal value", i)
+        value = (value << 4) | digit
+    let .Ok(c) = char::try_from(value) else:
+        return fail("invalid value, expected unicode hexadecimal value", at)
+    out.push_char(c)
+    .Ok(at + digits)
+
+fn hex_digit(b: u8) -> u32?:
+    if digit(b):
+        return .Some(u32(b - 48))
+    if b >= 97 && b <= 102:
+        return .Some(u32(b - 87))
+    if b >= 65 && b <= 70:
+        return .Some(u32(b - 55))
+    .None
+
+fn digit(b: u8) -> bool:
+    b >= 48 && b <= 57
+
+## A byte a string holds as it is: a tab, or no control character.
+fn visible(b: u8) -> bool:
+    b == TAB || (b >= 32 && b != 127)
+
+## Reports what a bare key may not hold.
+pub fn bare_key(bytes: &List[u8], start: usize, end: usize) -> Result[void, TomlError]:
+    if start == end:
+        return fail("unquoted keys cannot be empty, expected letters, numbers, `-`, `_`", start)
+    for i in start..end:
+        if !bare_key_byte(bytes[i]):
+            return fail("invalid unquoted key, expected letters, numbers, `-`, `_`", i)
+    .Ok(())
+
+pub fn bare_key_byte(b: u8) -> bool:
+    digit(b) || (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || b == 45 || b == UNDERSCORE
+
+## The value written without quotes as `s`, which starts at `start`.
+pub fn bare_value(s: string, start: usize) -> Result[Scalar, TomlError]:
+    bytes := s.to_utf8()
+    value := Bare { s, bytes, start }
+    value.read()
+
+struct Bare:
+    s: string
+    bytes: List[u8]
+    start: usize
+
+impl Bare:
+    ## The byte at `i`, or 0 past the end.
+    fn at(&self, i: usize) -> u8:
+        if i < self.bytes.len(): self.bytes[i] else: 0
+
+    fn fail[T](&self, message: string, i: usize) -> Result[T, TomlError]:
+        fail(message, self.start + i)
+
+    fn read(&self) -> Result[Scalar, TomlError]:
+        first := self.at(0)
+        if !digit(first) && self.s.contains(" "):
+            return self.unquoted()
+        match first:
+            43 => self.signed()
+            45 => self.signed()
+            46 => self.fail("invalid mantissa, expected digits", 0)
+            48 => self.zero(0)
+            116 => self.word("true", "invalid boolean", .Bool(true))
+            84 => self.word("true", "invalid boolean", .Bool(true))
+            102 => self.word("false", "invalid boolean", .Bool(false))
+            70 => self.word("false", "invalid boolean", .Bool(false))
+            _ =>
+                if digit(first) || first == UNDERSCORE: self.number(0) else: self.special(0)
+
+    fn word(&self, word: string, message: string, value: Scalar) -> Result[Scalar, TomlError]:
+        if self.s == word: .Ok(value) else: self.fail("$message, expected `$word`", 0)
+
+    ## A name that is a number: `inf` and `nan`, after its sign at `at`.
+    fn special(&self, at: usize) -> Result[Scalar, TomlError]:
+        name := self.s.slice(at, self.s.len())
+        let sign: f64 = if self.at(0) == 45: -1.0 else: 1.0
+        match self.at(at):
+            105 => ()
+            73 => ()
+            110 => ()
+            78 => ()
+            _ => return self.unquoted()
+        word := if self.at(at) == 105 || self.at(at) == 73: "inf" else: "nan"
+        if name != word:
+            return self.fail("invalid float, expected `$word`", at)
+        .Ok(.Float(if word == "inf": sign / 0.0 else: 0.0 / 0.0))
+
+    fn signed(&self) -> Result[Scalar, TomlError]:
+        match self.at(1):
+            0 => self.unquoted()
+            43 => self.fail("redundant numeric sign, expected nothing", 1)
+            45 => self.fail("redundant numeric sign, expected nothing", 1)
+            46 => self.fail("invalid mantissa, expected digits", 1)
+            48 => self.zero(1)
+            _ =>
+                if digit(self.at(1)) || self.at(1) == UNDERSCORE:
+                    self.number(1)
+                else:
+                    self.special(1)
+
+    ## A number whose first digit, at `at`, is 0: 0 itself, one with a
+    ## radix, or a date, time or float.
+    fn zero(&self, at: usize) -> Result[Scalar, TomlError]:
+        match self.at(at + 1):
+            120 => self.radix(at, 16, "0x", "hexadecimal")
+            88 => self.radix(at, 16, "0x", "hexadecimal")
+            111 => self.radix(at, 8, "0o", "octal")
+            79 => self.radix(at, 8, "0o", "octal")
+            98 => self.radix(at, 2, "0b", "binary")
+            66 => self.radix(at, 2, "0b", "binary")
+            _ => self.number(at)
+
+    fn radix(
+        &self,
+        at: usize,
+        radix: u32,
+        prefix: string,
+        name: string,
+    ) -> Result[Scalar, TomlError]:
+        if self.s.contains(" "):
+            return self.unquoted()
+        if at > 0:
+            return self.fail("integers with a radix cannot be signed, expected nothing", 0)
+        if self.s.slice(0, 2) != prefix:
+            return self.fail("radix must be lowercase, expected `$prefix`", 0)
+        let value: u64 = 0
+        let wide = self.s.len() == 2
+        for i in 2..self.s.len():
+            b := self.bytes[i]
+            if b == UNDERSCORE:
+                self.separator(i, 2)?
+                continue
+            if i == 2 && (b == 43 || b == 45):
+                return self.fail("unexpected sign, expected nothing", i)
+            let .Some(digit) = hex_digit(b) else:
+                return self.fail("invalid $name number", i)
+            if digit >= radix:
+                return self.fail("invalid $name number", i)
+            wide = wide || value > (0x7fffffffffffffff - u64(digit)) / u64(radix)
+            if !wide:
+                value = value * u64(radix) + u64(digit)
+        if wide:
+            return self.fail("integer number overflowed", 0)
+        .Ok(.Integer(i64(value)))
+
+    ## A `_` at `i` of digits that start at `from` stands between two.
+    fn separator(&self, i: usize, from: usize) -> Result[void, TomlError]:
+        if i == from || hex_digit(self.at(i - 1)) == .None || hex_digit(self.at(i + 1)) == .None:
+            return self.fail("`_` may only go between digits, expected nothing", i)
+        .Ok(())
+
+    ## A decimal number, a date or a time, whose first digit is at `at`.
+    fn number(&self, at: usize) -> Result[Scalar, TomlError]:
+        let end = at
+        while digit(self.at(end)):
+            end += 1
+        if self.at(end) == 45 || self.at(end) == 58:
+            return match date_time(self.s):
+                .Ok(text) => .Ok(.DateTime(text))
+                .Err(message) => self.fail(message, 0)
+        if self.s.contains(" "):
+            return self.unquoted()
+        if self.s.contains(".") || self.s.contains("e") || self.s.contains("E"):
+            return self.float(at)
+        if end < self.s.len() && self.at(end) != UNDERSCORE:
+            return self.unquoted()
+        for i in at..self.s.len():
+            if self.bytes[i] == UNDERSCORE:
+                self.separator(i, at)?
+            else if !digit(self.bytes[i]):
+                return self.fail("invalid integer number", i)
+        if self.at(at) == 48 && self.s.len() > at + 1:
+            return self.fail("unexpected leading zero, expected nothing", at)
+        match self.s.replace("_", "").parse::[i64]():
+            .Ok(value) => .Ok(.Integer(value))
+            .Err(_) => self.fail("integer number overflowed", 0)
+
+    fn float(&self, at: usize) -> Result[Scalar, TomlError]:
+        let next = self.digits(at, "mantissa")?
+        if self.at(at) == 48 && next > at + 1:
+            return self.fail("unexpected leading zero, expected nothing", at)
+        if self.at(next) == 46:
+            next = self.digits(next + 1, "fraction")?
+        if self.at(next) == 101 || self.at(next) == 69:
+            next += 1
+            if self.at(next) == 43 || self.at(next) == 45:
+                next += 1
+            next = self.digits(next, "exponent")?
+        if next < self.s.len():
+            return self.fail("invalid float, expected nothing", next)
+        match self.s.replace("_", "").parse::[f64]():
+            .Ok(value) if value - value == 0.0 => .Ok(.Float(value))
+            _ => self.fail("floating-point number overflowed", 0)
+
+    ## Past the digits at `from`, with their separators.
+    fn digits(&self, from: usize, part: string) -> Result[usize, TomlError]:
+        let next = from
+        let count: usize = 0
+        while digit(self.at(next)) || self.at(next) == UNDERSCORE:
+            if self.at(next) == UNDERSCORE:
+                if next == from || !digit(self.at(next - 1)) || !digit(self.at(next + 1)):
+                    return self.fail("`_` may only go between digits, expected nothing", next)
+            else:
+                count += 1
+            next += 1
+        if count == 0: self.fail("invalid $part, expected digits", from) else: .Ok(next)
+
+    ## Text without quotes, or without its opening ones.
+    fn unquoted(&self) -> Result[Scalar, TomlError]:
+        for quotes in ["'''", "\"\"\"", "'", "\""]:
+            if self.s.ends_with(quotes):
+                return self.fail("missing opening quote, expected `$quotes`", 0)
+        self.fail("string values must be quoted, expected literal string", 0)

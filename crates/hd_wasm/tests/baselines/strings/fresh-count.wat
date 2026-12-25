@@ -2,8 +2,8 @@
 (module
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $mixed (param $name.0 i32) (param $name.1 i32) (param $copy i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
@@ -36,7 +36,7 @@
       i32.ge_u
       if
         local.get $name.0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
       local.get $t0
     else
@@ -47,7 +47,7 @@
     i32.ge_u
     if
       local.get $name.0
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $name.1
   )
@@ -79,7 +79,7 @@
     i32.ge_u
     if
       local.get $text.0
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t0
   )
@@ -109,7 +109,7 @@
     i32.ge_u
     if
       local.get $text.0
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t0
   )

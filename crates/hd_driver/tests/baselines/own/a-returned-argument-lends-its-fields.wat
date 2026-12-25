@@ -3,7 +3,7 @@
 (module
   (import "fixture" "announce" (func $announce (param i32 i32 i32) (result i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (func $length (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 25 |     announce(value).text.len()
     block
@@ -24,7 +24,7 @@
       i32.const 0
       local.set $provider0
       local.get $value
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $value
     end
@@ -35,7 +35,7 @@
 (module
   (import "fixture" "announce" (func $announce (param i32 i32 i32) (result i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (func $length (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 25 |     announce(value).text.len()
     block
@@ -56,7 +56,7 @@
       i32.const 0
       local.set $provider0
       local.get $value
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $value
     end

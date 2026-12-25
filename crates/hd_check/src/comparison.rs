@@ -1,7 +1,8 @@
 //! Optional checked facts for tools: only what needs checker state. Names,
-//! spans and written forms are read from syntax by the consumer (`hd_lint`'s
-//! checked view), and no diagnostic or policy lives here.
+//! spans and written forms are read from syntax by the consumer (the linter,
+//! `selfhost/src/lint`), and no diagnostic or policy lives here.
 
+use hd_base::wire::Reader;
 use hd_base::{DefId, LocalId, NodeIdx};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_types::Prim;
@@ -174,6 +175,103 @@ impl SourceFacts {
         }
     }
 
+    /// The facts that a ported check stage gave of the module of `file`
+    /// (`selfhost/src/check/facts_wire.hd`), their definitions rows of
+    /// `tables`, or `None` when they do not read. Cost: the facts.
+    #[must_use]
+    pub fn read(
+        bytes: &[u8],
+        tables: &hd_types::wire::Tables,
+        syms: &hd_intern::ShardedInterner,
+        file: hd_base::FileId,
+    ) -> Option<Self> {
+        let mut r = Reader::new(bytes);
+        let mut out = Self::default();
+        let node = |r: &mut Reader<'_>| NodeIdx::from_raw(r.u32());
+        let bit = |of: u8, k: u8| of >> k & 1 != 0;
+        for _ in 0..r.count() {
+            out.comparisons.push(Comparison {
+                node: node(&mut r),
+                left: primitive(r.u8())?,
+                right: primitive(r.u8())?,
+            });
+        }
+        for _ in 0..r.count() {
+            let body = tables.def(r.u32())?;
+            let local = LocalId::from_raw(r.u32());
+            let (at, name, of) = (node(&mut r), node(&mut r), r.u8());
+            out.bindings.push(Binding {
+                body,
+                local,
+                node: at,
+                name,
+                read: bit(of, 0),
+                unbound_disposable: bit(of, 1),
+                mutability: bit(of, 2).then(|| Mutability {
+                    primitive: bit(of, 3),
+                    address_taken: bit(of, 4),
+                    pattern: node(&mut r),
+                }),
+            });
+        }
+        for _ in 0..r.count() {
+            let mut pattern = VariantPattern {
+                node: node(&mut r),
+                variant: r.str().to_owned(),
+                fields: Vec::new(),
+                subs: Vec::new(),
+            };
+            for _ in 0..r.count() {
+                pattern.fields.push(r.str().to_owned());
+                pattern
+                    .subs
+                    .push(Some(node(&mut r)).filter(|n| *n != NodeIdx::NONE));
+            }
+            out.patterns.push(pattern);
+        }
+        for _ in 0..r.count() {
+            out.unreachable.push(node(&mut r));
+        }
+        for _ in 0..r.count() {
+            out.parameter_writes.push(ParameterWrite {
+                body: node(&mut r),
+                parameter: node(&mut r),
+                write: node(&mut r),
+            });
+        }
+        for _ in 0..r.count() {
+            let (at, selected, of) = (node(&mut r), r.u32(), r.u8());
+            out.discarded.push(DiscardedExpression {
+                node: at,
+                effect_free: bit(of, 0),
+                rows: 0..0,
+                selected: match selected {
+                    u32::MAX => None,
+                    row => Some(tables.def(row)?),
+                },
+                prelude_debug: bit(of, 1),
+                unbound_disposable: bit(of, 2),
+                standard_debug: bit(of, 3),
+                standard_dbg: bit(of, 4),
+            });
+        }
+        for _ in 0..r.count() {
+            out.nested_steps.push(node(&mut r));
+        }
+        for _ in 0..r.count() {
+            let (owner, def) = (tables.def(r.u32())?, tables.def(r.u32())?);
+            let member = (0..r.count()).map(|_| syms.intern(r.str())).collect();
+            let (lo, hi) = (r.u32(), r.u32());
+            out.uses.push(hd_resolve::facts::WrittenUse {
+                owner,
+                def,
+                member,
+                span: hd_base::Span { file, lo, hi },
+            });
+        }
+        (r.ok() && r.at_end()).then_some(out)
+    }
+
     pub(crate) const fn mark(&self) -> FactsMark {
         FactsMark([
             self.comparisons.len(),
@@ -209,6 +307,18 @@ impl SourceFacts {
         self.discarded.extend(other.discarded);
         self.nested_steps.extend(other.nested_steps);
         self.uses.extend(other.uses);
+    }
+}
+
+/// The operand type that the byte `b` stands for: `None` for no byte of one.
+#[expect(
+    clippy::option_option,
+    reason = "a byte may be torn, or say no primitive"
+)]
+fn primitive(b: u8) -> Option<Option<Prim>> {
+    match b {
+        0xFF => Some(None),
+        b => Prim::ALL.get(usize::from(b)).copied().map(Some),
     }
 }
 

@@ -5,7 +5,7 @@
   (import "fixture" "impl string.repeat" (func $"impl string.repeat" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[string]" (func $"impl[T] Buffer[T].capacity[string]" (param i32) (result i32)))
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
@@ -23,7 +23,7 @@
   (import "fixture" "impl[T] T?.expect[&string]" (func $"impl[T] T?.expect[&string]" (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -171,15 +171,11 @@
               i32.eq
               local.set $self.end
               local.get $t1
-              i32.const 9
-              i32.add
+              i32.load8_u $heap offset=9
               local.set $self.start
-              local.get $self.start
-              i32.load8_u $heap
-              local.set $value.0
-              local.get $self.start
+              local.get $t1
               local.get $self.end
-              i32.store8 $heap
+              i32.store8 $heap offset=9
               local.get $t1
               i32.load8_u $heap offset=9
               local.set $self.end
@@ -278,7 +274,7 @@
               i32.add
               local.set $t4
               local.get $self.end
-              call $rt:release_ref'1
+              call $rt:release_ref
               i32.const 0
               local.set $self.end
               i32.const 0
@@ -345,15 +341,11 @@
                   i32.add
                   local.set $self.end
                   local.get $self.inclusive
-                  i32.const 8
-                  i32.add
-                  local.set $self.inclusive
-                  local.get $self.inclusive
-                  i32.load $heap
+                  i32.load $heap offset=8
                   local.set $self.start
                   local.get $self.inclusive
                   local.get $self.end
-                  i32.store $heap
+                  i32.store $heap offset=8
                   br 0
                 end
               end
@@ -459,7 +451,7 @@
       i32.add
       local.set $t5
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
       i32.const 0
       local.set $t1
       i32.const 0
@@ -717,9 +709,9 @@
       i32.const 0
       local.set $r
       local.get $p
-      call $rt:release_ref'2
+      call $rt:release_known
       local.get $alias
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t2
     local.get $value
@@ -862,9 +854,9 @@
       i32.const 0
       local.set $r
       local.get $p
-      call $rt:release_ref'2
+      call $rt:release_known
       local.get $alias
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t3
     local.get $t0

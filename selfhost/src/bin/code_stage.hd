@@ -1,0 +1,32 @@
+# The code stage of `hd` (#3384), which holds the emitter and the linker: it
+# makes the functions of a link, and then one module of them. They are one
+# program because they share the stored form of a unit, the optimizer and the
+# standard library, so a compiler holds and starts one module, not two.
+#
+# It reads one request through the compiler's host trait, as a stage reads
+# its source, and its last byte says what is asked. The answer is column 1:
+# each instance's unit in the linker's stored form, or why it makes none
+# (`hd_wasm::ported::read_units`); or a 1 and the module, or a 0 and why
+# there is none.
+#
+# Cost: the emission or the link, and one copy each way.
+use pkg.emit.emitter
+use pkg.host.Compiler
+use pkg.link.answer
+
+## What a request asks for (`hd_driver::selfhost`).
+let UNITS: u8 = 1
+let MODULE: u8 = 2
+
+pub fn main() -> void $ Compiler:
+    compiler := $.use(Compiler)
+    let mut request = List::filled(compiler.source_len(), u8(0))
+    compiler.source(&mut request)
+    match request.pop():
+        .Some(asked) if asked == UNITS =>
+            match emitter.answer(request):
+                .Some(units) => compiler.bytes(1, &units)
+                # No answer: the compiler reports the stage's failure.
+                .None => pass
+        .Some(asked) if asked == MODULE => compiler.bytes(1, &answer.answer(request))
+        _ => pass

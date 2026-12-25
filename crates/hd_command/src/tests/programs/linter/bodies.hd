@@ -1,0 +1,14 @@
+enum Pair:
+    Values(left: i32, right: i32)
+
+fn inferred(a: u32):
+    extra := +1
+    a >= 0
+
+# body
+fn f_0(value: Pair, a: u32) -> i32:
+    let mut count = +1
+    count += +1
+    unused := a >= 0
+    match value:
+        .Values(right, left) => count + left - right

@@ -87,4 +87,7 @@ pub use test_engine::{
     TestModule, TestPoolConfig,
 };
 
-pub use precompiled::{load as load_native, precompile, precompile_key, precompile_reusing};
+pub use precompiled::{
+    load as load_native, precompile, precompile_key, precompile_reusing, precompile_stage,
+    stage_key,
+};

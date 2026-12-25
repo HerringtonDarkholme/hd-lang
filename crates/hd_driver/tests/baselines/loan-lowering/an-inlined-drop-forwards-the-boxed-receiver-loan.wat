@@ -11,7 +11,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]" (param i32 i32) (result i32)))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].len[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].len[string, i64]" (param i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]" (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].group_mask[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].group_mask[string, i64]" (param i32) (result i32)))
@@ -21,7 +21,7 @@
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]" (func $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]" (param i32 i32) (result i32)))
   (import "fixture" "impl Eq for string.eq" (func $"impl Eq for string.eq" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
@@ -330,7 +330,7 @@
         call $rt:panic'2
         unreachable
       end
-      i32.const 664
+      i32.const 664 ;; &bytes[8]
       local.set $initial.slots.ptr
       local.get $initial.slots.capacity
       local.get $initial.slots.ptr
@@ -364,7 +364,7 @@
         call $rt:panic'2
         unreachable
       end
-      i32.const 672
+      i32.const 672 ;; &bytes[8]
       local.set $t14
       local.get $initial.slots.capacity
       local.get $t14
@@ -383,7 +383,7 @@
       call $"println[i64]"
     ;; 38 |     let initial: Map[string, i64] = { "present": 3 }
       local.get $initial.slots.capacity
-      call $rt:release_ref'1
+      call $rt:release_known
       i32.const 0
       local.set $initial.slots.capacity
     end
@@ -1191,15 +1191,11 @@
                             i32.add
                             local.set $t1
                             local.get $self
-                            i32.const 24
-                            i32.add
+                            i32.load $heap offset=24
                             local.set $t2
-                            local.get $t2
-                            i32.load $heap
-                            local.set $gmask
-                            local.get $t2
+                            local.get $self
                             local.get $t1
-                            i32.store $heap
+                            i32.store $heap offset=24
                             local.get $hasher
                             i64.extend_i32_u
                             local.set $lx
@@ -1291,15 +1287,11 @@
                             i32.add
                             local.set $hasher
                             local.get $self
-                            i32.const 20
-                            i32.add
-                            local.set $self
-                            local.get $self
-                            i32.load $heap
+                            i32.load $heap offset=20
                             local.set $overwrite
                             local.get $self
                             local.get $hasher
-                            i32.store $heap
+                            i32.store $heap offset=20
                             i32.const 0
                             i64.const 0
                             local.set $lx
@@ -1339,7 +1331,7 @@
                   i32.load $heap offset=4
                   local.set $key.1
                   local.get $self
-                  call $rt:release_ref'2
+                  call $rt:release_ref
                 end
                 i32.const 0
                 local.set $key.1
@@ -1351,13 +1343,13 @@
         end
       end
       local.get $key.0
-      call $rt:release_ref'2
+      call $rt:release_ref
       i32.const 0
       local.set $key.0
       i32.const 0
       local.set $key.1
       local.get $other
-      call $rt:release_ref'1
+      call $rt:release_known
     end
     local.get $t0
     i32.const 72
@@ -2165,15 +2157,11 @@
                                 i32.add
                                 local.set $t1
                                 local.get $self
-                                i32.const 24
-                                i32.add
+                                i32.load $heap offset=24
                                 local.set $t2
-                                local.get $t2
-                                i32.load $heap
-                                local.set $gmask
-                                local.get $t2
+                                local.get $self
                                 local.get $t1
-                                i32.store $heap
+                                i32.store $heap offset=24
                                 local.get $hasher
                                 i64.extend_i32_u
                                 local.set $lx
@@ -2265,15 +2253,11 @@
                                 i32.add
                                 local.set $hasher
                                 local.get $self
-                                i32.const 20
-                                i32.add
-                                local.set $self
-                                local.get $self
-                                i32.load $heap
+                                i32.load $heap offset=20
                                 local.set $overwrite
                                 local.get $self
                                 local.get $hasher
-                                i32.store $heap
+                                i32.store $heap offset=20
                                 i32.const 0
                                 i64.const 0
                                 local.set $lx
@@ -2313,7 +2297,7 @@
                       i32.load $heap offset=4
                       local.set $key.1
                       local.get $self
-                      call $rt:release_ref'2
+                      call $rt:release_ref
                     end
                     i32.const 0
                     local.set $key.1
@@ -2328,13 +2312,13 @@
         end
       end
       local.get $key.0
-      call $rt:release_ref'2
+      call $rt:release_ref
       i32.const 0
       local.set $key.0
       i32.const 0
       local.set $key.1
       local.get $other
-      call $rt:release_ref'1
+      call $rt:release_known
     end
     local.get $t0
     i32.const 72
@@ -3409,15 +3393,11 @@
                                       unreachable
                                     end
                                     local.get $self'3
-                                    i32.const 24
-                                    i32.add
+                                    i32.load $heap offset=24
                                     local.set $t5
-                                    local.get $t5
-                                    i32.load $heap
-                                    local.set $gmask
-                                    local.get $t5
+                                    local.get $self'3
                                     local.get $t4
-                                    i32.store $heap
+                                    i32.store $heap offset=24
                                     local.get $hasher
                                     i64.extend_i32_u
                                     local.set $lx
@@ -3539,15 +3519,11 @@
                                       unreachable
                                     end
                                     local.get $self'3
-                                    i32.const 20
-                                    i32.add
+                                    i32.load $heap offset=20
                                     local.set $self'4
-                                    local.get $self'4
-                                    i32.load $heap
-                                    local.set $t4
-                                    local.get $self'4
+                                    local.get $self'3
                                     local.get $hasher
-                                    i32.store $heap
+                                    i32.store $heap offset=20
                                     i32.const 0
                                     i64.const 0
                                     local.set $lx
@@ -3587,12 +3563,12 @@
                           i32.load $heap offset=4
                           local.set $key.1
                           local.get $self'4
-                          call $rt:release_ref'2
+                          call $rt:release_ref
                         end
                         i32.const 0
                         local.set $key.1
                         local.get $self'3
-                        call $rt:release_ref'1
+                        call $rt:release_known
                         i32.const 0
                         local.set $self'3
                         br 0
@@ -3603,11 +3579,11 @@
                 end
               end
               local.get $self'1
-              call $rt:release_ref'1
+              call $rt:release_known
               i32.const 0
               local.set $self'1
               local.get $self'2
-              call $rt:release_ref'1
+              call $rt:release_known
               i32.const 0
               local.set $self'2
               br 0
@@ -3660,7 +3636,7 @@
         local.set $t2
       end
       local.get $key.0
-      call $rt:release_ref'2
+      call $rt:release_ref
       i32.const 0
       local.set $key.0
       i32.const 0
@@ -4469,15 +4445,11 @@
                         i32.add
                         local.set $t1
                         local.get $self
-                        i32.const 24
-                        i32.add
+                        i32.load $heap offset=24
                         local.set $t2
-                        local.get $t2
-                        i32.load $heap
-                        local.set $gmask
-                        local.get $t2
+                        local.get $self
                         local.get $t1
-                        i32.store $heap
+                        i32.store $heap offset=24
                         local.get $hasher
                         i64.extend_i32_u
                         local.set $lx
@@ -4569,15 +4541,11 @@
                         i32.add
                         local.set $hasher
                         local.get $self
-                        i32.const 20
-                        i32.add
-                        local.set $self
-                        local.get $self
-                        i32.load $heap
+                        i32.load $heap offset=20
                         local.set $overwrite
                         local.get $self
                         local.get $hasher
-                        i32.store $heap
+                        i32.store $heap offset=20
                         i32.const 0
                         i64.const 0
                         local.set $lx
@@ -4617,7 +4585,7 @@
               i32.load $heap offset=4
               local.set $key.1
               local.get $self
-              call $rt:release_ref'2
+              call $rt:release_ref
             end
             i32.const 0
             local.set $key.1
@@ -4627,13 +4595,13 @@
     ;; 24 |         if self.len() != other.len():
       end
       local.get $key.0
-      call $rt:release_ref'2
+      call $rt:release_ref
       i32.const 0
       local.set $key.0
       i32.const 0
       local.set $key.1
       local.get $other
-      call $rt:release_ref'1
+      call $rt:release_known
     end
     local.get $t0
     i32.const 72
@@ -4654,11 +4622,11 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]" (param i32 i32) (result i32)))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]" (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
@@ -4886,7 +4854,7 @@
       unreachable
     end
     local.get $t7
-    i32.const 624
+    i32.const 624 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]"
     i64.load $heap
     local.get $provider0
@@ -4904,7 +4872,7 @@
       unreachable
     end
     local.get $t7
-    i32.const 632
+    i32.const 632 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]"
     i64.load $heap
     local.get $provider0
@@ -4919,7 +4887,7 @@
       i32.load $heap
       if
         local.get $t7
-        call $rt:release_ref'1
+        call $rt:release_known
       else
         call $skipped_test
       end
@@ -5237,7 +5205,7 @@
           i32.ge_u
           if
             local.get $text.0
-            call $rt:release_ref'2
+            call $rt:release_ref
           else
             call $skipped_test
           end
@@ -5530,7 +5498,7 @@
       i32.ge_u
       if
         local.get $self
-        call $rt:release_ref'2
+        call $rt:release_ref
       else
         call $skipped_test
       end
@@ -5540,7 +5508,7 @@
     i32.ge_u
     if
       local.get $key.0
-      call $rt:release_ref'2
+      call $rt:release_ref
     else
       call $skipped_test
     end
@@ -5855,7 +5823,7 @@
           i32.ge_u
           if
             local.get $text.0
-            call $rt:release_ref'2
+            call $rt:release_ref
           else
             call $skipped_test
           end
@@ -6148,7 +6116,7 @@
       i32.ge_u
       if
         local.get $self
-        call $rt:release_ref'2
+        call $rt:release_ref
       else
         call $skipped_test
       end
@@ -6158,7 +6126,7 @@
     i32.ge_u
     if
       local.get $key.0
-      call $rt:release_ref'2
+      call $rt:release_ref
     else
       call $skipped_test
     end
@@ -6659,7 +6627,7 @@
           i32.ge_u
           if
             local.get $text.0
-            call $rt:release_ref'2
+            call $rt:release_ref
           else
             call $skipped_test
           end
@@ -7036,7 +7004,7 @@
       i32.ge_u
       if
         local.get $self'1
-        call $rt:release_ref'2
+        call $rt:release_ref
       else
         call $skipped_test
       end
@@ -7048,7 +7016,7 @@
         i32.load $heap
         if
           local.get $self'2
-          call $rt:release_ref'1
+          call $rt:release_known
         else
           call $skipped_test
         end
@@ -7398,7 +7366,7 @@
           i32.ge_u
           if
             local.get $text.0
-            call $rt:release_ref'2
+            call $rt:release_ref
           else
             call $skipped_test
           end
@@ -7691,7 +7659,7 @@
       i32.ge_u
       if
         local.get $key.1
-        call $rt:release_ref'2
+        call $rt:release_ref
       else
         call $skipped_test
       end
@@ -7702,7 +7670,7 @@
     i32.ge_u
     if
       local.get $key.0
-      call $rt:release_ref'2
+      call $rt:release_ref
     else
       call $skipped_test
     end

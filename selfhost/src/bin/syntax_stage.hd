@@ -1,7 +1,6 @@
-# The syntax stage that `hd` runs in place of its Rust lexer and parser
-# when `HD_SELFHOST=syntax` names it (#3389). It reads the source through
+# The syntax stage, the compiler's only parser (#3384). It reads the source through
 # the compiler's host trait, lexes and parses it with the port, and gives
-# the token and tree columns back, so no Rust parser runs. Each column
+# the token and tree columns back. Each column
 # is lent to the compiler for one call, by address and length, and the
 # compiler copies it once (module.host.package.native-references; the
 # column tags are in crates/hd_syntax/DESIGN.md §4.7).

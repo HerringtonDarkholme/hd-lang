@@ -1,0 +1,5 @@
+use pkg.nowhere.thing
+use dep.none.other
+use super.super.up
+
+fn never() -> i32: 1

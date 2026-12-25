@@ -1,1 +1,0 @@
-pub fn min[T < Ord, 'a](a: T, b: T) -> T

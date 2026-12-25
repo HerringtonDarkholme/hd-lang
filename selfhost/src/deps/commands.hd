@@ -1,0 +1,768 @@
+## What the dependency commands do to a manifest (Dependency Commands,
+## `cli.dep.*`): `hd add`, `hd update` and `hd remove`, and the packages
+## `hd install` and `hd new` start from. Each gives its whole result, and
+## writes nothing but the cache, so an error leaves `hd.toml` and `hd.sum`
+## as they were (`cli.dep.unchanged-on-error`).
+##
+## Cost: one map lookup per target and per requirement, and one parse of
+## the manifest per changed key.
+use pkg.deps.change.{lowered, newest_release}
+use pkg.deps.git.safe_path
+use pkg.deps.machine.Machine
+use pkg.deps.query.{Query, parse_query}
+use pkg.deps.remote.{Failure, Remote, invalid_requirement, is_file}
+use pkg.deps.select.{Edited, Request, Selection, select}
+use pkg.deps.sum.{Sum, tree_files}
+use pkg.deps.tags.{pseudo_commit, tag_name}
+use pkg.deps.target.{Target, TargetForm, inferred_key, parse_target, split_target}
+use pkg.project.edit.{path_value, remove_key, set_value}
+use pkg.project.manifest.{Manifest, Requirement, parse_manifest}
+use pkg.project.problems.key_problem
+use pkg.project.toml.quoted
+use pkg.project.version.{HostPath, Version, host_path}
+use std.encoding.Serialize
+use std.fs.{FsRead, canonicalize, read_text}
+use std.path.Path
+
+## The package a command edits.
+pub struct Package:
+    ## Its canonical directory.
+    pub directory: string
+    ## The text of its `hd.toml`.
+    pub text: string
+    pub manifest: Manifest
+
+## Why a command changes nothing.
+@derive(Serialize, Eq, Debug)
+pub struct Refused:
+    ## The diagnostic's code, when a rule names it.
+    pub code: string?
+    pub message: string
+    ## Whether the command itself was wrong, not what it named.
+    pub usage: bool
+
+fn failed(failure: Failure) -> Refused:
+    Refused { code: failure.code, message: failure.message, usage: false }
+
+fn invalid(message: string) -> Refused:
+    failed(invalid_requirement(message))
+
+fn usage(message: string) -> Refused:
+    Refused { code: .None, message, usage: true }
+
+## The manifest a command is about to write.
+@derive(Serialize, Eq, Debug)
+pub struct Change:
+    ## The text of `hd.toml`.
+    pub edited: string
+    ## The lines of the requirements that only this text has.
+    pub new_lines: List[u32] = []
+    ## What the command prints of what it did, once it is written.
+    pub lines: List[string] = []
+    ## What it notes beside that.
+    pub notes: List[string] = []
+
+## The other of the two tables of requirements.
+fn other_table(table: string) -> string:
+    if table == "dependencies": "dev-dependencies" else: "dependencies"
+
+fn requirements(m: &Manifest, table: string) -> &List[Requirement]:
+    if table == "dependencies": &m.dependencies else: &m.dev_dependencies
+
+## The table and requirement of the key `name`.
+fn find(m: &Manifest, name: string) -> (string, Requirement)?:
+    for table in ["dependencies", "dev-dependencies"]:
+        match requirements(m, table).find_ref(fn(r): r.key == name):
+            .Some(r) => return .Some((table, r.clone()))
+            .None => ()
+    .None
+
+fn no_key(name: string) -> Refused:
+    usage("`$name` is no key of `[dependencies]` or `[dev-dependencies]` in hd.toml")
+
+fn cannot_edit(command: string, table: string) -> Refused:
+    usage(
+        "hd.toml writes `[$table]` in a form `hd $command` does not edit, such as `[$table.NAME]` or an inline table; change it by hand",
+    )
+
+## The error of a query other than an exact version that the network did
+## not answer, which also suggests one (`cli.dep.query.offline`).
+fn offline_hint(failure: Failure, query: &Query, word: string) -> Failure:
+    exact := match query:
+        .Exact(_) => true
+        _ => false
+    if exact || failure.code != .Some("fetch-failed"):
+        return failure
+    Failure {
+        code: failure.code,
+        message: "${failure.message}; without the network, name an exact version that the cache holds, as `${split_target(word)._0}@1.2.0`",
+    }
+
+## The note of an untagged package (`cli.dep.query.latest.note`).
+fn untagged_note(host: &HostPath) -> string:
+    first := Version { major: 0, minor: 1, patch: 0, pre: [] }
+    tag := tag_name(host.subdirectory, &first)
+    "${host.path} has no version tag, so its requirement is the pseudo-version of its default branch's head; tag a release, as `git tag $tag`, and push the tag"
+
+## What a target's key requires.
+@derive(Eq, Debug)
+enum Names:
+    ## The package in a canonical directory.
+    Directory(path: string)
+    Host(path: string)
+
+## One target of `hd add`, resolved.
+struct Plan:
+    word: string
+    key: string
+    # Whether the key came from the package's name, not `--name`.
+    inferred: bool
+    # The TOML text of the value its line writes.
+    value: string
+    names: Names
+    # A fetched target's version.
+    version: Version? = .None
+    # The note of an untagged package.
+    note: string? = .None
+
+## The package in `directory`, if it declares one.
+fn package_in!(directory: string) -> Manifest? $ FsRead:
+    text := read_text!(Path(directory).join("hd.toml")).ok()?
+    parse_manifest(text).ok().filter(fn(m): m.declares_package && m.name != "")
+
+## A path target (`cli.dep.target.path`, `cli.dep.target.self`): the
+## directory, relative to the working directory `from`, of a package with
+## a library (`cli.dep.no-library`).
+fn path_plan!(
+    package: &Package,
+    from: string,
+    text: string,
+    name: string?,
+) -> Result[Plan, Refused] $ FsRead:
+    let .Ok(found) = canonicalize!(Path(from).join(text)) else:
+        return .Err(invalid("the path target `$text` names no directory"))
+    directory := "$found"
+    if directory == package.directory:
+        return .Err(
+            invalid(
+                "the path target `$text` is this package's own directory, and a package cannot require itself",
+            ),
+        )
+    let .Some(manifest) = package_in!(directory) else:
+        return .Err(
+            invalid(
+                "the directory `$text` holds no package: it has no `hd.toml` with a `[package]` section",
+            ),
+        )
+    src := manifest.source_directory()
+    if !is_file!("$directory/$src/lib.hd"):
+        return .Err(
+            invalid(
+                "the package in `$text` has no library (`$src/lib.hd`), so no package can depend on it",
+            ),
+        )
+    key := match name:
+        .Some(name) => name
+        .None => inferred_key(manifest.name, "`$text`").map_err(invalid)?
+    # An absolute path is what a directory on another drive has.
+    written := found.relative_to(Path(package.directory)).unwrap_or(found)
+    .Ok(
+        Plan {
+            word: text,
+            key,
+            inferred: name.is_none(),
+            value: path_value("$written".replace("\\", "/")),
+            names: .Directory(directory),
+        },
+    )
+
+## The key that the `hd.toml` of a version gives (`cli.dep.key.inferred`),
+## fetching it into the cache; reads only that file of the tree
+## (`cli.dep.no-code`).
+fn fetched_key!(
+    remote: &mut Remote,
+    host: &HostPath,
+    version: &Version,
+) -> Result[string, Failure] $ FsRead + Machine:
+    entry := remote.entry!(host, version)?
+    shown := "${host.path}@${*version}"
+    text := read_text!(Path("${entry.directory}/hd.toml"))
+        .map_err(fn(e): Failure { code: .None, message: "$e" })?
+    manifest := parse_manifest(text)
+        .map_err(fn(e): invalid_requirement("$shown: hd.toml: ${e.message}"))?
+    inferred_key(manifest.name, shown).map_err(invalid_requirement)
+
+## A fetched target: the version its query selects, and its key from the
+## fetched `hd.toml` unless `--name` gives one.
+fn host_plan!(
+    remote: &mut Remote,
+    host: &HostPath,
+    query: &Query,
+    word: string,
+    name: string?,
+) -> Result[Plan, Failure] $ FsRead + Machine:
+    resolved := remote.resolve!(host, query)?
+    key := match name:
+        .Some(name) => name
+        .None => fetched_key!(remote, host, &resolved.version)?
+    .Ok(
+        Plan {
+            word,
+            key,
+            inferred: name.is_none(),
+            value: quoted("${host.path}@${resolved.version}"),
+            names: .Host(host.path),
+            version: .Some(resolved.version),
+            note: if resolved.untagged: .Some(untagged_note(host)) else: .None
+        }
+    )
+
+## What an existing requirement of the package in `directory` requires.
+fn names_of!(directory: string, r: &Requirement) -> Names? $ FsRead:
+    match r.path:
+        .Some(path) => .Some(.Directory("${canonicalize!(Path(directory).join(path)).ok()?}"))
+        .None if r.table => .None
+        .None =>
+            .Some(.Host(r.text.rsplit_once("@").map(fn(t): t._0).unwrap_or(r.text)))
+
+## What `hd add` was asked for.
+pub struct Add:
+    ## The targets, in order.
+    pub words: List[string]
+    ## The key that `--name` gives.
+    pub name: string? = .None
+    ## Whether it adds dev dependencies.
+    pub dev: bool = false
+    ## The working directory, which path targets are relative to.
+    pub from: string
+    ## Whether paths are those of Windows.
+    pub windows: bool = false
+
+## `hd add [--dev] [--name NAME] TARGET[@QUERY]...`
+## (`cli.dep.add.target`, `cli.dep.add.check`, `cli.dep.add.lower`,
+## `cli.dep.add.dev`, `cli.dep.add.other-table`, `cli.dep.add.several`,
+## `cli.dep.add.report*`, Targets, Version Queries, Dependency Keys).
+pub fn add!(
+    package: &Package,
+    asked: &Add,
+    remote: &mut Remote,
+) -> Result[Change, Refused] $ FsRead + Machine:
+    # Every target and the key are checked before anything is fetched
+    # (`cli.dep.add.check`).
+    match asked.name.and_then(fn(n): key_problem(n)):
+        .Some(why) => return .Err(invalid(why))
+        .None => ()
+    let mut targets: List[(string, Target)] = []
+    for word in &asked.words:
+        targets.push((*word, parse_target(*word, asked.windows).map_err(invalid)?))
+    table := if asked.dev: "dev-dependencies" else: "dependencies"
+    other := other_table(table)
+    current := by_name(requirements(&package.manifest, table))
+    elsewhere := by_name(requirements(&package.manifest, other))
+    # With the key from `--name`, the other table is checked before any
+    # fetch (`cli.dep.add.other-table`).
+    match asked.name.and_then(fn(n): elsewhere.get(&n.replace("-", "_")).copied()):
+        .Some(r) => return .Err(in_other_table(r.key, other, ""))
+        .None => ()
+    let mut plans: List[Plan] = []
+    for (word, target) in targets:
+        plan := match target.form:
+            .Path(text) => path_plan!(package, asked.from, text, asked.name)?
+            .Host(host) =>
+                query := parse_query(target.query.unwrap_or("latest")).map_err(invalid)?
+                host_plan!(remote, &host, &query, word, asked.name)
+                    .map_err(fn(f): failed(offline_hint(f, &query, word)))?
+        plans.push(plan)
+    # Dependency Keys: the other table, the key's current requirement, and
+    # keys that two targets share.
+    let mut change = Change { edited: package.text }
+    let mut words: Map[string, string] = {}
+    for resolved in plans:
+        let mut plan = resolved
+        named := plan.key.replace("-", "_")
+        match elsewhere.get(&named):
+            .Some(r) =>
+                hint := if plan.inferred:
+                    ", or choose another key with `hd add --name NAME ${plan.word}`"
+                else:
+                    ""
+                return .Err(in_other_table(r.key, other, hint))
+            .None => ()
+        old := current.get(&named).copied()
+        match &old:
+            .Some(r) =>
+                if names_of!(package.directory, &r) != .Some(plan.names):
+                    has := match r.path:
+                        .Some(path) => "the directory `$path`"
+                        .None => r.text
+                    return .Err(
+                        invalid(
+                            "the key `${r.key}` already requires $has; choose another key with `hd add --name NAME ${plan.word}`, or run `hd remove ${r.key}` first",
+                        ),
+                    )
+                # The key keeps its spelling (`cli.dep.key.same`).
+                plan.key = r.key
+            .None => ()
+        match words.insert(named, plan.word):
+            .Some(first) =>
+                return .Err(
+                    invalid(
+                        "the targets `$first` and `${plan.word}` both take the key `${plan.key}`; add one of them with `hd add --name NAME TARGET`",
+                    ),
+                )
+            .None => ()
+        match set_value(change.edited, table, plan.key, plan.value):
+            .Some(edited) => change.edited = edited
+            .None => return .Err(cannot_edit("add", table))
+        report(&plan, old, &mut change)
+    match parse_manifest(change.edited):
+        .Ok(m) =>
+            for r in requirements(&m, table):
+                if !current.contains_key(&r.name()) && !elsewhere.contains_key(&r.name()):
+                    change.new_lines.push(r.line)
+        .Err(_) => ()
+    .Ok(change)
+
+## The requirements by the name source writes.
+fn by_name(list: &List[Requirement]) -> Map[string, Requirement]:
+    let mut out: Map[string, Requirement] = {}
+    for r in list:
+        _ := out.get_or_insert(r.name(), r.clone())
+    out
+
+fn in_other_table(key: string, table: string, hint: string) -> Refused:
+    usage("$key is in [$table]; run `hd remove $key` first$hint")
+
+## What `hd add` prints for one target (`cli.dep.add.report*`).
+fn report(plan: &Plan, old: Requirement?, change: &mut Change) -> void:
+    change.notes.extend(plan.note)
+    line := "${plan.key} = ${plan.value}"
+    let (.Host(path), .Some(version)) = (&plan.names, &plan.version) else:
+        change.lines.push(line)
+        return
+    match pseudo_commit(version):
+        .Some(commit) => change.lines.push("$line # commit ${commit.hash} has no version tag")
+        .None => change.lines.push(line)
+    let .Some(before) = old else:
+        return
+    match lowered(&before, path, version):
+        .Some(was) => change.lines.push("lowered ${plan.key} $was -> ${*version}")
+        .None => ()
+
+## `hd update NAME@QUERY` (`cli.dep.update.query`,
+## `cli.dep.update.query.path`): sets NAME's requirement to the version
+## QUERY selects on its host path, raising or lowering it.
+pub fn update_to!(
+    package: &Package,
+    name: string,
+    query: string,
+    remote: &mut Remote,
+) -> Result[Change, Refused] $ FsRead + Machine:
+    let .Some((table, r)) = find(&package.manifest, name) else:
+        return .Err(no_key(name))
+    if r.path.is_some() || r.table:
+        return .Err(
+            invalid(
+                "`$name` holds a path requirement, which uses its directory as it is and takes no version query",
+            ),
+        )
+    let .Some((path, current)) = r.host() else:
+        return .Err(invalid("`$name` holds `${r.text}`, which is no requirement PATH@VERSION"))
+    host := host_path(path).map_err(invalid)?
+    asked := parse_query(query).map_err(invalid)?
+    resolved := remote.resolve!(&host, &asked)
+        .map_err(fn(f): failed(offline_hint(f, &asked, name)))?
+    version := resolved.version
+    let .Some(edited) = set_value(package.text, table, r.key, quoted("$path@$version")) else:
+        return .Err(cannot_edit("update", table))
+    let mut change = Change { edited }
+    if version < current:
+        change.lines.push("lowered ${r.key} $current -> $version")
+    else if version > current:
+        change.lines.push("${r.key}: $current -> $version")
+    if resolved.untagged:
+        change.notes.push(untagged_note(&host))
+    .Ok(change)
+
+## `hd update [NAME]` (`cli.dep.update`, `cli.dep.update.release`,
+## `cli.dep.update.network`, `cli.dep.update.dev`): moves each requirement
+## that names a version, or NAME's, in manifest order. A path requirement
+## or an invalid one has no tag to move to.
+pub fn update!(
+    package: &Package,
+    name: string?,
+    remote: &mut Remote,
+) -> Result[Change, Refused] $ FsRead + Machine:
+    match name:
+        .Some(name) if find(&package.manifest, name).is_none() => return .Err(no_key(name))
+        _ => ()
+    let mut change = Change { edited: package.text }
+    for table in ["dependencies", "dev-dependencies"]:
+        for r in requirements(&package.manifest, table):
+            if name.is_some() && name != .Some(r.key):
+                continue
+            let .Some((path, current)) = r.host() else:
+                continue
+            let .Ok(host) = host_path(path) else:
+                continue
+            versions := remote.versions!(&host).map_err(failed)?
+            let .Some(newest) = newest_release(&versions, &current) else:
+                continue
+            match set_value(change.edited, table, r.key, quoted("$path@$newest")):
+                .Some(edited) => change.edited = edited
+                .None => return .Err(cannot_edit("update", table))
+            change.lines.push("${r.key}: $current -> $newest")
+    .Ok(change)
+
+## `hd remove NAME` (`cli.dep.remove`, `cli.dep.edit`,
+## `cli.dep.edit.empty-table`).
+pub fn remove(package: &Package, name: string) -> Result[Change, Refused]:
+    let .Some((table, _)) = find(&package.manifest, name) else:
+        return .Err(no_key(name))
+    match remove_key(package.text, table, name):
+        .Some(edited) => .Ok(Change { edited })
+        .None => .Err(cannot_edit("remove", table))
+
+## A template's files (`cli.new.template.*`).
+@derive(Serialize)
+pub struct Template:
+    ## Its `HOST_PATH@VERSION`.
+    pub shown: string
+    ## The directory of its tree in the cache.
+    pub directory: string
+    ## Each of its files, by its path with `/`, sorted.
+    pub files: List[string]
+    ## The text of its `hd.toml`, with the new package's name
+    ## (`cli.new.template.name`).
+    pub manifest: string
+    ## Each symbolic link: its path and the bytes of its target.
+    pub links: List[(string, List[u8])]
+    ## The directories in it that are other packages, which it leaves out.
+    pub nested_packages: List[string]
+
+## The template that `word` names, for a package named `name`: a fetched
+## target, resolved and fetched into the version cache as a dependency is,
+## so a version the cache holds needs no network. Its files are read, and
+## none of them is run.
+pub fn template!(
+    word: string,
+    name: string,
+    windows: bool,
+    remote: &mut Remote,
+) -> Result[Template, string] $ FsRead + Machine:
+    target := parse_target(word, windows)?
+    host := match target.form:
+        .Host(host) => host
+        .Path(_) =>
+            return .Err(
+                "the template `$word` is a local path; a template is a repository, named as OWNER/REPO[/DIR], a host path, or a repository URL",
+            )
+    query := parse_query(target.query.unwrap_or("latest"))?
+    resolved := remote.resolve!(&host, &query)
+        .map_err(fn(f): offline_hint(f, &query, word).message)?
+    version := resolved.version
+    let (entry, links) = remote.template!(&host, &version)
+        .map_err(fn(f): offline_hint(f, &query, word).message)?
+    shown := "${host.path}@$version"
+    files := tree_files!(Path(entry.directory)).map_err(fn(e): "${entry.directory}: $e")?
+    for path in files.map(fn(f): *f).into_iter().chain(links.links.map(fn(l): l.path)):
+        if !safe_path(path):
+            return .Err("template path `$path` is not a relative tree path")
+    text := match read_text!(Path("${entry.directory}/hd.toml")):
+        .Ok(text) => text
+        .Err(.InvalidUtf8(_)) => return .Err("the template $shown has an hd.toml that is not UTF-8")
+        .Err(e) => return .Err("$e")
+    .Ok(
+        Template {
+            manifest: named_manifest(text, name, shown)?,
+            shown,
+            directory: entry.directory,
+            files,
+            links: links.links.map(fn(l): (l.path, l.target.clone())),
+            nested_packages: links.nested_packages,
+        }
+    )
+
+## A template's `hd.toml` with `name` as its package's name, its other
+## text as it is.
+fn named_manifest(text: string, name: string, shown: string) -> Result[string, string]:
+    manifest := parse_manifest(text).map_err(fn(e): "$shown: hd.toml: ${e.message}")?
+    if !manifest.declares_package:
+        return .Err("the template $shown is no package: its hd.toml has no [package] section")
+    set_value(text, "package", "name", quoted(name))
+        .ok_or(
+            "the template $shown writes its package's name in a form that `hd new` cannot set; write `name = \"...\"` under [package]",
+        )
+
+## What `hd install` builds.
+@derive(Serialize)
+pub enum Source:
+    ## The package in a directory, as the target wrote it.
+    Path(directory: string)
+    ## A fetched version, and the selection of its dependencies.
+    Fetched(source: FetchedSource)
+
+@derive(Serialize)
+pub struct FetchedSource:
+    pub host: string
+    pub version: string
+    ## Its `HOST_PATH@VERSION`.
+    pub key: string
+    ## The index of its package in `selection`.
+    pub first: usize
+    pub selection: Selection
+
+## The package that the target `word` of `hd install` names. A fetched one
+## is selected as a dependency of a package that has no other, with the
+## lines of its own `hd.sum`.
+pub fn install_source!(
+    word: string,
+    windows: bool,
+    toolchain: string,
+    remote: &mut Remote,
+) -> Result[Source, string] $ FsRead + Machine:
+    target := parse_target(word, windows)?
+    host := match target.form:
+        .Host(host) => host
+        .Path(text) => return .Ok(.Path(text))
+    query := parse_query(target.query.unwrap_or("latest"))?
+    message := fn(f: Failure): f.message
+    version := remote.resolve!(&host, &query).map_err(message)?.version
+    entry := remote.entry!(&host, &version).map_err(message)?
+    sum := match read_text!(Path("${entry.directory}/hd.sum")):
+        .Ok(text) =>
+            Sum::parse(text).map_err(fn(e): "hd.sum:${e.line}: ${e.message}")?
+        .Err(_) => Sum {}
+    scratch := remote.cache.scratch!()?
+    directory := "${canonicalize!(Path(scratch)).map_err(fn(e): "$e")?}"
+    key := "${host.path}@$version"
+    text := "[package]\nname = \"install_selector\"\n[dependencies]\napp = ${quoted(key)}\n"
+    request := Request {
+        members: [directory],
+        edited: .Some(Edited { directory, text }),
+        executable: .Some("app"),
+        sum,
+        mode: .Record,
+        toolchain,
+    }
+    selection := select!(request, remote)
+    $.use(Machine).remove_tree!(scratch)?
+    match selection.problems.first():
+        .Some(problem) => return .Err(problem.message)
+        .None => ()
+    identity := "${host.path}@${version.line()}"
+    let .Some(first) = selection.packages.position(fn(p): p.identity == identity) else:
+        return .Err("installation source was not selected")
+    .Ok(.Fetched(FetchedSource { host: host.path, version: "$version", key, first, selection }))
+
+## The page of the releases of a fetched package on github.com.
+@derive(Serialize, Eq, Debug)
+pub struct Release:
+    ## The repository part of its host path.
+    pub repository: string
+    ## The tag of its version.
+    pub tag: string
+
+## The release that the assets of the version `key`, `HOST_PATH@VERSION`,
+## come from (`cli.host.c.asset.*`). `.None` for a host other than
+## github.com, and for a pseudo-version, which no release has.
+pub fn release_of(key: string) -> Result[Release?, string]:
+    let .Some((path, written)) = key.rsplit_once("@") else:
+        return .Ok(.None)
+    host := host_path(path)?
+    if !host.repository.starts_with("github.com/"):
+        return .Ok(.None)
+    let .Some(version) = Version::parse(written) else:
+        return .Err("invalid selected dependency version: $written")
+    if pseudo_commit(&version).is_some():
+        return .Ok(.None)
+    .Ok(.Some(Release { repository: host.repository, tag: tag_name(host.subdirectory, &version) }))
+
+let MANIFEST: string = """[package]
+name = "app"
+
+[dependencies]
+# Reads JSON.
+json = "github.com/acme/json@2.0.0-rc.1" # soon
+money = { path = "../money" }
+
+[dev-dependencies]
+fx = "github.com/acme/fx@1.0.0"
+"""
+
+tests:
+    use pkg.deps.testing.{FakeMachine, answered, failed, json_repository}
+    use std.testing.it_each
+
+    fn app(text: string) -> Package:
+        Package { directory: "/w/app", text, manifest: parse_manifest(text).unwrap() }
+
+    ## A machine with git's repository, `app`, and its neighbour `money`.
+    fn world!() -> *mut FakeMachine:
+        machine := json_repository()
+        for name in ["app", "money", "tool"]:
+            machine.make_directories!("/w/$name/src").unwrap()
+            text := "[package]\nname = \"$name-pkg\"\n"
+            machine.write!("/w/$name/hd.toml", text.to_utf8()).unwrap()
+            if name != "tool":
+                machine.write!("/w/$name/src/lib.hd", []).unwrap()
+        machine
+
+    fn shown(change: Result[Change, Refused]) -> string:
+        match change:
+            .Ok(change) => change.lines.join("\n")
+            .Err(refused) => "${refused.code.unwrap_or("-")}: ${refused.message}"
+
+    fn added!(machine: *mut FakeMachine, text: string, asked: Add) -> Result[Change, Refused]:
+        $.with(Machine=machine, FsRead=machine.files):
+            let mut remote = Remote::new("/cache")
+            add!(&app(text), &asked, &mut remote)
+
+    fn words(list: List[string]) -> Add:
+        Add { words: list, from: "/w/app/src" }
+
+    it("a target is added under its package's name"):
+        text := "[package]\nname = \"app\"\n"
+        change := added!(world!(), text, words(["acme/json", "../../money"])).unwrap()
+        assert_equal(
+            change.edited,
+            "$text\n[dependencies]\njson = \"github.com/acme/json@1.2.0\"\nmoney_pkg = { path = \"../money\" }\n",
+        )
+        assert_equal(change.new_lines, [5, 6])
+        assert_equal(
+            change.lines,
+            ["json = \"github.com/acme/json@1.2.0\"", "money_pkg = { path = \"../money\" }"],
+        )
+
+    it("a key that is there changes in place and keeps its comments"):
+        change := added!(world!(), MANIFEST, words(["acme/json@1.0"])).unwrap()
+        assert_equal(change.edited, MANIFEST.replace("2.0.0-rc.1", "1.0.0"))
+        assert_equal(change.new_lines, [])
+        assert_equal(
+            change.lines,
+            ["json = \"github.com/acme/json@1.0.0\"", "lowered json 2.0.0-rc.1 -> 1.0.0"],
+        )
+
+    it("a commit with no tag says so, and an untagged package is noted"):
+        machine := world!()
+        machine.reply("--quiet refs/tags/v1.0.0^{commit}", answered("cccc\n"))
+        machine.reply("merge-base", answered(""))
+        change := added!(machine, MANIFEST, words(["acme/json@main"])).unwrap()
+        assert(change.lines[0].ends_with(" # commit a94a8fe5ccb1 has no version tag"))
+        assert(change.notes.is_empty())
+        head := "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3"
+        machine.reply("ls-remote", answered("$head\tHEAD\n"))
+        noted := added!(machine, MANIFEST, words(["acme/json"])).unwrap()
+        assert(noted.notes[0].starts_with("github.com/acme/json has no version tag"))
+        assert(noted.notes[0].contains("`git tag v0.1.0`"))
+
+    it_each("a target that cannot be added says why", [
+        (["json"], "invalid-requirement: `json` names no repository"),
+        (["../nothing"], "invalid-requirement: the path target `../nothing` names no directory"),
+        ([".."], "invalid-requirement: the path target `..` is this package's own directory"),
+        (["../../../w"], "invalid-requirement: the directory `../../../w` holds no package"),
+        (["../../tool"], "invalid-requirement: the package in `../../tool` has no library"),
+        (["acme/json@9"], "unknown-version: github.com/acme/json has no version 9.x"),
+        (
+            ["acme/json", "github.com/acme/json@1.0.0"],
+            "invalid-requirement: the targets `acme/json` and `github.com/acme/json@1.0.0` both take the key `json`",
+        ),
+    ], body=fn!(row: (List[string], string)):
+        said := shown(added!(world!(), MANIFEST, words(row._0)))
+        if !said.starts_with(row._1):
+            panic(said)
+    )
+
+    it("a key belongs to one package and one table"):
+        machine := world!()
+        asked := Add { words: ["../../money"], name: .Some("json"), from: "/w/app/src" }
+        assert(
+            shown(added!(machine, MANIFEST, asked))
+                .starts_with(
+                    "invalid-requirement: the key `json` already requires github.com/acme/json@2.0.0-rc.1; choose another key",
+                ),
+        )
+        dev := Add { words: ["acme/json"], dev: true, from: "/w/app/src" }
+        assert_equal(
+            shown(added!(machine, MANIFEST, dev)),
+            "-: json is in [dependencies]; run `hd remove json` first, or choose another key with `hd add --name NAME acme/json`",
+        )
+        named := Add { words: ["acme/x"], name: .Some("fx"), from: "/w/app/src" }
+        count := machine.commands.len()
+        assert_equal(
+            shown(added!(machine, MANIFEST, named)),
+            "-: fx is in [dev-dependencies]; run `hd remove fx` first",
+        )
+        # It was found before any fetch.
+        assert_equal(machine.commands.len(), count)
+
+    it("without the network an exact version is suggested"):
+        machine := world!()
+        machine.reply("ls-remote", failed(128, "fatal: offline\n"))
+        said := shown(added!(machine, MANIFEST, words(["acme/json@1.0"])))
+        assert(said.ends_with("name an exact version that the cache holds, as `acme/json@1.2.0`"))
+        exact := shown(added!(machine, MANIFEST, words(["acme/json@1.0.0"])))
+        assert(!exact.contains("without the network"))
+
+    it("a requirement moves to a release on its line"):
+        machine := world!()
+        text := MANIFEST.replace("2.0.0-rc.1", "1.0.0")
+        $.with(Machine=machine, FsRead=machine.files):
+            let mut remote = Remote::new("/cache")
+            change := update!(&app(text), .Some("json"), &mut remote).unwrap()
+            assert_equal(change.edited, MANIFEST.replace("2.0.0-rc.1", "1.2.0"))
+            assert_equal(change.lines, ["json: 1.0.0 -> 1.2.0"])
+            # Every table moves; `fx` has the same repository's tags here.
+            all := update!(&app(text), .None, &mut remote).unwrap()
+            assert_equal(all.lines, ["json: 1.0.0 -> 1.2.0", "fx: 1.0.0 -> 1.2.0"])
+            assert_equal(
+                shown(update!(&app(text), .Some("no"), &mut remote)),
+                "-: `no` is no key of `[dependencies]` or `[dev-dependencies]` in hd.toml",
+            )
+
+    it("a requirement is set to the version a query selects"):
+        machine := world!()
+        $.with(Machine=machine, FsRead=machine.files):
+            let mut remote = Remote::new("/cache")
+            lower := update_to!(&app(MANIFEST), "json", "1.0", &mut remote)
+            assert_equal(shown(lower), "lowered json 2.0.0-rc.1 -> 1.0.0")
+            higher := update_to!(&app(MANIFEST), "fx", "latest", &mut remote)
+            assert_equal(shown(higher), "fx: 1.0.0 -> 1.2.0")
+            path := update_to!(&app(MANIFEST), "money", "latest", &mut remote)
+            assert(shown(path).starts_with("invalid-requirement: `money` holds a path requirement"))
+
+    it("a requirement is removed with its line"):
+        change := remove(&app(MANIFEST), "money").unwrap()
+        assert_equal(change.edited, MANIFEST.replace("money = { path = \"../money\" }\n", ""))
+        assert(remove(&app(MANIFEST), "no").is_err())
+
+    it("a template takes the new package's name"):
+        machine := world!()
+        $.with(Machine=machine, FsRead=machine.files):
+            let mut remote = Remote::new("/cache")
+            found := template!("acme/json", "mine", false, &mut remote).unwrap()
+            assert_equal(found.shown, "github.com/acme/json@1.2.0")
+            assert_equal(&found.files, &["hd.toml", "src/lib.hd"])
+            assert_equal(found.manifest, "[package]\nname = \"mine\"\n")
+            assert(template!("./x", "mine", false, &mut remote).is_err())
+
+    it("an executable is selected as the only dependency"):
+        machine := world!()
+        $.with(Machine=machine, FsRead=machine.files):
+            let mut remote = Remote::new("/cache")
+            match install_source!("acme/json@1.0.0", false, "9.9.9", &mut remote):
+                .Ok(.Fetched(source)) =>
+                    assert_equal(source.key, "github.com/acme/json@1.0.0")
+                    assert_equal(source.first, 1)
+                    assert_equal(source.selection.packages.len(), 2)
+                _ => panic("no fetched source")
+
+    it_each("a release has the tag of its version", [
+        ("github.com/acme/json@1.2.0", "github.com/acme/json v1.2.0"),
+        ("github.com/acme/tools/lint@1.2.0", "github.com/acme/tools lint/v1.2.0"),
+        ("github.com/acme/json@0.0.0-20250912082500-a94a8fe5ccb1", "none"),
+        ("git.example.com/json.git@1.2.0", "none"),
+    ], body=fn!(row: (string, string)):
+        found := release_of(row._0).unwrap()
+        assert_equal(found.map(fn(r): "${r.repository} ${r.tag}").unwrap_or("none"), row._1)
+    )

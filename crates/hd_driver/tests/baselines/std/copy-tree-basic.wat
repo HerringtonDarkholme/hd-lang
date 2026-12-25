@@ -3,7 +3,7 @@
 (module
   (import "fixture" "copy_dir_all" (func $copy_dir_all (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 94 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $self.2'1 i32) (local $self.1'2 i32) (local $self.0'1 i32) (local $self.1'1 i32) (local $self.0'2 i32) (local $message.1 i32) (local $value.19 i32) (local $value.20 i32) (local $message.0 i32) (local $self.2'2 i32) (local $self.0'3 i32) (local $self.1'3 i32) (local $value.13 i32) (local $value.14 i32) (local $t0 i32)
@@ -26,9 +26,9 @@
           local.get $self.2'1
           i32.const 11
           local.get $self.0'1
-          i32.const 7252 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
+          i32.const 7156 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
           local.get $self.0'2
-          i32.const 7284 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
+          i32.const 7188 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
           call $copy_dir_all
           local.set $self.1'2
           local.set $message.1
@@ -148,7 +148,7 @@
                 i32.const 0
                 local.set $self.1'1
                 local.get $provider0.vtable
-                i32.const 7308 ;; &vtable[rt:dyn_slot]
+                i32.const 7212 ;; &vtable[rt:dyn_slot]
                 local.set $self.0'1
                 local.set $t0
                 i32.const 0
@@ -161,13 +161,13 @@
                 local.get $provider0
                 i32.const 9
                 local.get $provider0.vtable
-                i32.const 7308 ;; &vtable[rt:dyn_slot]
+                i32.const 7212 ;; &vtable[rt:dyn_slot]
                 i32.const 78
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
               local.get $self.1'1
-              call $rt:release_ref
+              call $rt:release_known
               i32.const 0
               local.set $self.1'1
               br 0
@@ -186,7 +186,7 @@
 (module
   (import "fixture" "copy_dir_all" (func $copy_dir_all (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 93 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $self.2'1 i32) (local $self.1'2 i32) (local $self.0'1 i32) (local $self.1'1 i32) (local $self.0'2 i32) (local $message.1 i32) (local $value.19 i32) (local $value.20 i32) (local $message.0 i32) (local $self.2'2 i32) (local $self.0'3 i32) (local $self.1'3 i32) (local $value.13 i32) (local $value.14 i32) (local $t0 i32)
@@ -209,9 +209,9 @@
           local.get $self.2'1
           i32.const 11
           local.get $self.0'1
-          i32.const 7688 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
+          i32.const 7592 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive, rt:drive]
           local.get $self.0'2
-          i32.const 7720 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
+          i32.const 7624 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
           call $copy_dir_all
           local.set $self.1'2
           local.set $message.1
@@ -331,7 +331,7 @@
                 i32.const 0
                 local.set $self.1'1
                 local.get $provider0.vtable
-                i32.const 7744 ;; &vtable[rt:dyn_slot]
+                i32.const 7648 ;; &vtable[rt:dyn_slot]
                 local.set $self.0'1
                 local.set $t0
                 i32.const 0
@@ -344,13 +344,13 @@
                 local.get $provider0
                 i32.const 9
                 local.get $provider0.vtable
-                i32.const 7744 ;; &vtable[rt:dyn_slot]
+                i32.const 7648 ;; &vtable[rt:dyn_slot]
                 i32.const 78
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
               local.get $self.1'1
-              call $rt:release_ref
+              call $rt:release_known
               i32.const 0
               local.set $self.1'1
               br 0
@@ -369,7 +369,7 @@
 (module
   (import "fixture" "copy_dir_all" (func $copy_dir_all (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 44 funcref))
@@ -461,7 +461,7 @@
         i32.or
         if
           local.get $error
-          call $rt:release_ref
+          call $rt:release_known
         end
       end
     end

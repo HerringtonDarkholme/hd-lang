@@ -1,6 +1,6 @@
 # The syntax stage of the self-hosted compiler (#3384).
 #
-#     syntax --view VIEW FILE   prints one view of FILE: tokens, tree or lexed
+#     syntax --view VIEW FILE   prints one view of FILE: tokens, lexed or skim
 #     syntax --batch FILE...           prints every view of every FILE
 #     syntax --time N FILE...          lexes each FILE N times
 #
@@ -13,8 +13,7 @@
 #
 # `--time` prints a line `FILE BYTES TOKENS NANOS` per file, NANOS the
 # fastest of the N lexes; each lex gets its own copy of the bytes, made
-# before its clock starts. The harness's `--report` compares it with the
-# Rust lexer.
+# before its clock starts. The harness's `--report` prints them.
 use std.cli.{Args, args}
 use std.console.{eprintln, print}
 use std.fs.{FsRead, read_bytes}
@@ -26,7 +25,7 @@ use pkg.syntax.parser.parse_lexed
 use pkg.syntax.view
 
 fn usage() -> ExitCode $ Console:
-    eprintln("usage: syntax --view tokens|tree|lexed FILE, or syntax --batch FILE...")
+    eprintln("usage: syntax --view tokens|lexed|skim FILE, or syntax --batch FILE...")
     ExitCode(2)
 
 fn record(name: string, status: string, text: string) -> void $ Console:

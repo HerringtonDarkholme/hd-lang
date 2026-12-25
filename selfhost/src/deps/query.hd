@@ -1,0 +1,232 @@
+## Version queries (`cli.dep.query.*` of `spec/cli.md`): what a query
+## means, and which version a repository's refs give it. Everything here
+## only computes; `fetch.hd` lists and fetches.
+use pkg.deps.tags.tag_version
+use pkg.project.version.Version
+
+## A query, by the first row of the table it matches
+## (`cli.dep.query.order`).
+@derive(Eq, Debug)
+pub enum Query:
+    ## No query, or `latest` (`cli.dep.query.latest`).
+    Latest
+    ## A version or pseudo-version, without its `v`
+    ## (`cli.dep.query.exact`, `cli.dep.query.v-prefix`).
+    Exact(version: Version)
+    ## `X` or `X.Y` (`cli.dep.query.partial`).
+    Partial(major: u64, minor: u64?)
+    ## A branch name, or a commit's hash or a prefix of one
+    ## (`cli.dep.query.revision`).
+    Revision(name: string)
+
+## Whether `name` could name a branch: git's rules for a ref's name,
+## roughly, and never a word git would read as an option.
+fn branch_like(name: string) -> bool:
+    for start in ["-", "/", "."]:
+        if name.starts_with(start):
+            return false
+    for end in ["/", ".", ".lock"]:
+        if name.ends_with(end):
+            return false
+    for part in ["..", "@{", "//"]:
+        if name.contains(part):
+            return false
+    (
+        name != ""
+        && name.chars()
+            .all(
+                fn(c): !c.is_control() && !c.is_whitespace() && !"~^:?*[\\".contains(c.to_string())
+            )
+    )
+
+## The query of a target, or why it is none (`cli.dep.add.check`).
+pub fn parse_query(text: string) -> Result[Query, string]:
+    if text == "latest":
+        return .Ok(.Latest)
+    bare := text.strip_prefix("v").unwrap_or(text)
+    match Version::parse(bare):
+        .Some(version) => return .Ok(.Exact(version))
+        .None => ()
+    # `X` and `X.Y` are what a version `X.Y.0` or `X.0.0` leaves out.
+    match (Version::parse("$bare.0.0"), Version::parse("$bare.0")):
+        (.Some(v), _) if v.pre.is_empty() => return .Ok(.Partial(v.major, .None))
+        (_, .Some(v)) if v.pre.is_empty() => return .Ok(.Partial(v.major, .Some(v.minor)))
+        _ => ()
+    if branch_like(text):
+        return .Ok(.Revision(text))
+    if text == "":
+        return .Err(
+            "nothing follows the `@`: write a version, as `@2.1.0`, or leave the `@` out for the newest release",
+        )
+    .Err(
+        "`$text` is no version query: write a version, as `2.1.0`, a partial one, as `2` or `2.1`, `latest`, a branch name, or a commit hash",
+    )
+
+## The refs a repository lists: the commit of its default branch's head,
+## and of each branch and tag (an annotated tag peeled to its commit).
+@derive(Eq, Debug)
+pub struct Refs:
+    pub head: string? = .None
+    pub heads: Map[string, string] = {}
+    pub tags: Map[string, string] = {}
+
+## What a query picks from a repository's refs.
+@derive(Eq, Debug)
+pub enum Pick:
+    ## A tagged version, or the exact version the query named.
+    Version(version: Version)
+    ## A commit, whose version is its tag's or its pseudo-version;
+    ## `untagged` when the package has no version tag at all
+    ## (`cli.dep.query.latest.untagged`).
+    Commit(commit: string, untagged: bool)
+    ## A prefix of a commit's hash, which only the fetched history
+    ## resolves.
+    Prefix(hash: string)
+
+## Every version a tag of `refs` names for the package in `directory`
+## (`cli.dep.query.tags`).
+pub fn tag_versions(directory: string, refs: &Refs) -> List[Version]:
+    let mut out: List[Version] = []
+    for tag in refs.tags.keys():
+        out.extend(tag_version(directory, *tag))
+    out
+
+## The greatest release among `versions`, else the greatest pre-release.
+fn newest(versions: &List[Version]) -> Version?:
+    versions.filter(fn(v): v.pre.is_empty()).max().or_else(fn(): versions.max())
+
+## What `query` picks for the package in `directory` of its repository,
+## or the message of `cli.dep.query.unknown`. `shown` is how the message
+## names the package.
+pub fn pick(directory: string, refs: &Refs, query: &Query, shown: string) -> Result[Pick, string]:
+    versions := tag_versions(directory, refs)
+    match query:
+        .Exact(version) => .Ok(.Version(version.clone()))
+        .Latest =>
+            match (newest(&versions), refs.head):
+                (.Some(version), _) => .Ok(.Version(version))
+                (.None, .Some(commit)) => .Ok(.Commit(commit, untagged=true))
+                _ =>
+                    .Err(
+                        "$shown has no version tag and no default branch, so it has no version to require",
+                    )
+        .Partial(major, minor) =>
+            fits := versions.filter(
+                fn(v): v.major == major && (minor.is_none() || minor == .Some(v.minor))
+            )
+            match newest(&fits):
+                .Some(version) => return .Ok(.Version(version))
+                .None => ()
+            wanted := match minor:
+                .Some(minor) => "$major.$minor"
+                .None => "$major"
+            listed := if versions.is_empty():
+                "it has no version tag"
+            else:
+                ("its versions are ${versions.sorted().join(", ")}")
+            .Err("$shown has no version $wanted.x; $listed")
+        .Revision(name) =>
+            match refs.heads.get(&name):
+                .Some(commit) => return .Ok(.Commit(*commit, untagged=false))
+                .None => ()
+            hex := name.chars().all(fn(c): c.is_ascii_hexdigit())
+            if hex && name.len() >= 4 && name.len() <= 40:
+                return .Ok(.Prefix(name.to_ascii_lowercase()))
+            .Err("$shown has no branch `$name`, and `$name` is no commit hash")
+
+## The greatest version of the package in `directory` whose tag names
+## `commit` (`cli.dep.query.revision.tagged`).
+pub fn tagged_version(directory: string, refs: &Refs, commit: string) -> Version?:
+    let mut found: List[Version] = []
+    for (tag, at) in &refs.tags:
+        if *at == commit:
+            found.extend(tag_version(directory, *tag))
+    found.max()
+
+fn version(text: string) -> Version:
+    Version::parse(text).unwrap()
+
+fn refs(tags: List[string], heads: List[(string, string)], head: string?) -> Refs:
+    Refs {
+        head,
+        heads: heads.into_iter().collect(),
+        tags: tags.into_iter().map(fn(t): (t, "at $t")).collect()
+    }
+
+fn picked(directory: string, refs: &Refs, query: string) -> string:
+    let .Ok(q) = parse_query(query) else:
+        panic(query)
+    match pick(directory, refs, &q, "json"):
+        .Ok(.Version(version)) => "$version"
+        .Ok(.Commit(commit, untagged)) => "commit $commit $untagged"
+        .Ok(.Prefix(hash)) => "prefix $hash"
+        .Err(message) => message
+
+tests:
+    use std.testing.it_each
+
+    it_each(
+        "a query is the first row it matches",
+        [
+            ("latest", Query.Latest),
+            ("2.1.0", Query.Exact(version("2.1.0"))),
+            ("v2.1.0", Query.Exact(version("2.1.0"))),
+            ("v1.0.0-rc.1", Query.Exact(version("1.0.0-rc.1"))),
+            (
+                "0.0.0-20260912081500-3f2c9e1a7b6d",
+                Query.Exact(version("0.0.0-20260912081500-3f2c9e1a7b6d")),
+            ),
+            ("2", Query.Partial(2, .None)),
+            ("v2.1", Query.Partial(2, .Some(1))),
+            ("02", Query.Revision("02")),
+            ("main", Query.Revision("main")),
+            ("9a1b2c3", Query.Revision("9a1b2c3")),
+            ("2.1.0.4", Query.Revision("2.1.0.4")),
+            ("1-x", Query.Revision("1-x")),
+        ],
+        body=fn!(row: (string, Query)): assert_equal(parse_query(row._0), .Ok(row._1))
+    )
+
+    it_each(
+        "a word that is no query",
+        ["", "-x", "--upload-pack=x", "a b", "a..b", "x~1", "a:b", "x.lock", "a@{1}"],
+        body=fn!(text: string): assert(parse_query(text).is_err())
+    )
+
+    it("latest is a release, then a pre-release, then the head"):
+        all := refs(["v2.3.0", "v2.2.0", "v3.0.0-rc.1", "other"], [], .Some("c5"))
+        assert_equal(picked("", &all, "latest"), "2.3.0")
+        beta := refs(["v0.2.0-rc.1", "v0.2.0-rc.2"], [], .Some("b"))
+        assert_equal(picked("", &beta, "latest"), "0.2.0-rc.2")
+        none := refs(["release-1"], [("main", "h")], .Some("h"))
+        assert_equal(picked("", &none, "latest"), "commit h true")
+        assert_equal(
+            picked("", &Refs {}, "latest"),
+            "json has no version tag and no default branch, so it has no version to require",
+        )
+
+    it_each("a partial query reads the tags of the package's directory", [
+        ("2", "2.1.3"),
+        ("2.1", "2.1.3"),
+        ("2.2", "2.2.0-rc.1"),
+        ("3", "3.0.0-beta"),
+        ("2.9", "json has no version 2.9.x; its versions are 2.1.0, 2.1.3, 2.2.0-rc.1, 3.0.0-beta"),
+        ("latest", "2.1.3"),
+    ], body=fn!(row: (string, string)):
+        tags := ["lint/v2.1.3", "lint/v2.1.0", "lint/v2.2.0-rc.1", "v2.9.0", "lint/v3.0.0-beta"]
+        assert_equal(picked("lint", &refs(tags, [], .None), row._0), row._1)
+    )
+
+    it_each("a revision is a branch, then a prefix of a hash", [
+        ("feature/x", "commit ccc false"),
+        ("9A1B2C3", "prefix 9a1b2c3"),
+        ("nosuch", "json has no branch `nosuch`, and `nosuch` is no commit hash"),
+        ("abc", "json has no branch `abc`, and `abc` is no commit hash"),
+    ], body=fn!(row: (string, string)):
+        all := refs(["v1.0.0"], [("main", "bbb"), ("feature/x", "ccc")], .Some("bbb"))
+        assert_equal(picked("", &all, row._0), row._1)
+    )
+
+    it("a commit with tags has its greatest version"):
+        tags := { "v1.0.0": "c1", "v1.0.1": "c1", "lint/v9.0.0": "c1", "v2.0.0": "c2" }
+        assert_equal(tagged_version("", &Refs { tags }, "c1"), .Some(version("1.0.1")))

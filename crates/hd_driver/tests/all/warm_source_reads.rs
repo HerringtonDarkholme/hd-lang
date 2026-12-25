@@ -250,7 +250,7 @@ fn a_warm_no_change_check_does_the_same_lookups_at_ten_times_the_modules() {
 
 /// `package`, with one diagnostic: `m1` returns a name it never binds.
 /// The checker reports no warning of its own (a lint run's findings are
-/// `hd_lint`'s tests'), so an error stands for any reported diagnostic.
+/// the linter's tests'), so an error stands for any reported diagnostic.
 fn warned(name: &str, modules: usize) -> Counted {
     let mut sources = package(name, modules);
     sources

@@ -1,5 +1,5 @@
 ## `rt:memory_copy` and `rt:memory_fill`: copies and fills of a length known
-## only when they run (`crates/hd_wasm/src/bulk.rs`, `helper`).
+## only when they run.
 ##
 ## A length from 1 to 31 takes scalar loads and stores, as an engine calls
 ## out for the bulk instructions; any other takes those. A class of `w` to

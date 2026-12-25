@@ -1,3 +1,0 @@
-
-pub fn step__INDEX__(x: i64) -> List[i64]:
-    [bump(x), __INDEX__]

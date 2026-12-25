@@ -160,7 +160,7 @@ impl Repl<'_> {
             &hd_driver::Host::serial(self.std, &self.files, &self.store),
             &self.metadata,
             &self.failed(),
-            n,
+            (n, n),
         );
         assert!(out.diags.is_empty(), "{file}: {}", out.render());
         Built {
@@ -2088,16 +2088,18 @@ fn build_linked_input(
         &hd_testkit::serial_host(files, store),
         metadata,
         failed,
-        number,
+        (1, number),
     )
 }
 
-/// [`build_linked_input`] on `host`, whose std the build uses.
+/// Builds the inputs `from` to `number` on `host`, whose std the build uses.
+/// `hd repl` builds the next input alone, `from` itself: `metadata` says which
+/// earlier ones it reaches, so a build does not grow with the session.
 fn build_linked_host(
     host: &hd_driver::Host<'_>,
     metadata: &hd_driver::Session,
     failed: &[u32],
-    number: u32,
+    (from, number): (u32, u32),
 ) -> hd_driver::Output {
     hd_driver::build_packages(
         host,
@@ -2107,7 +2109,7 @@ fn build_linked_host(
             target: hd_base::EngineTarget::Wasmtime,
             session: Some(metadata),
             failed_inputs: failed,
-            inputs_from: Some(1),
+            inputs_from: Some(from),
             ..hd_driver::Packages::default()
         },
         &hd_driver::Goal::ReplInput { input: number },

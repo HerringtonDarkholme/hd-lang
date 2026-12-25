@@ -22,7 +22,7 @@
       local.set $n
       local.set $self
       br 0
-    ;; 9 |         if n <= 0:
+    ;; (no span)
       return
     end
     unreachable

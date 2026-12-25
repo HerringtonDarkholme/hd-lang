@@ -1,0 +1,166 @@
+## The names and literals of generated source text.
+use std.collections.Set
+use std.text.StringBuilder
+use pkg.host_abi.escaped.is_escaped
+
+## Names handed out in one scope: a taken one gets a number after it.
+pub struct Names:
+    used: Set[string] = Set::new()
+    # Base name -> the last number tried for it.
+    suffix: Map[string, usize] = {}
+    ## How many names it has tried, for tests of its cost.
+    pub probes: usize = 0
+
+impl Names:
+    pub fn new() -> Names:
+        Names {}
+
+    ## Takes `name`, whoever has it.
+    pub fn reserve(&mut self, name: string) -> void:
+        _ := self.used.insert(name)
+
+    ## `base`, or `base2`, `base3`... when taken. Each base resumes from its
+    ## last number, so `k` uses of one base probe `O(k)` names in all.
+    pub fn fresh(&mut self, base: string) -> string:
+        self.probes += 1
+        if self.used.insert(base):
+            return base
+        let next = self.suffix.get(&base).copied().unwrap_or(1)
+        while true:
+            next += 1
+            self.probes += 1
+            name := "$base$next"
+            if self.used.insert(name):
+                self.suffix[base] = next
+                return name
+
+## `next_event` -> `NextEvent`, `screen` -> `Screen`.
+pub fn camel(name: string) -> string:
+    out := StringBuilder::new()
+    let up = true
+    for c in name.chars():
+        if c == '_':
+            up = true
+        else if up:
+            out.push(c.to_uppercase())
+            up = false
+        else:
+            out.push_char(c)
+    out.build()
+
+## `NextEvent` -> `next_event`; already snake text is unchanged.
+pub fn snake(name: string) -> string:
+    out := StringBuilder::new()
+    for c in name.chars():
+        if c.is_uppercase():
+            if !out.is_empty():
+                out.push("_")
+            out.push(c.to_lowercase())
+        else:
+            out.push_char(c)
+    out.build()
+
+# Rust's strict and reserved keywords that a raw identifier may spell.
+let KEYWORDS: Set[string] = [
+    "as", "async", "await", "break", "const", "continue", "dyn", "else", "enum", "extern", "false",
+    "fn", "for", "gen", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+    "ref", "return", "static", "struct", "trait", "true", "try", "type", "unsafe", "use", "where",
+    "while", "abstract", "become", "box", "do", "final", "macro", "override", "priv", "typeof",
+    "unsized", "virtual", "yield",
+].into_iter()
+    .collect()
+
+## A Rust identifier for an hd name: a raw identifier for a Rust keyword, a
+## trailing `_` for the four keywords no raw identifier may spell, and a
+## leading `_` for a union case's positional payload `0`, which no Rust
+## field declaration may spell.
+pub fn ident(name: string) -> string:
+    match name.chars().next():
+        .Some(c) if c.is_ascii_digit() => "_$name"
+        _ =>
+            if ["self", "Self", "super", "crate", "_"].contains(&name):
+                "${name}_"
+            else if KEYWORDS.contains(&name):
+                "r#$name"
+            else:
+                name
+
+## A Rust string literal of `text`, as `{:?}` writes it.
+pub fn rust_literal(text: string) -> string:
+    out := StringBuilder::new()
+    out.push("\"")
+    for c in text.chars():
+        code := c.to_u32()
+        match c:
+            '"' => out.push("\\\"")
+            '\\' => out.push("\\\\")
+            '\0' => out.push("\\0")
+            '\t' => out.push("\\t")
+            '\r' => out.push("\\r")
+            '\n' => out.push("\\n")
+            _ if code < 0x20 || code == 0x7f || code >= 0x80 && is_escaped(code) =>
+                out.push("\\u{${code:x}}")
+            _ => out.push_char(c)
+    out.push("\"")
+    out.build()
+
+## A JavaScript string literal of `text`, which no line ending cuts.
+pub fn js_literal(text: string) -> string:
+    out := StringBuilder::new()
+    out.push("\"")
+    for c in text.chars():
+        code := c.to_u32()
+        match c:
+            '"' => out.push("\\\"")
+            '\\' => out.push("\\\\")
+            _ if code < 0x20 || code == 0x2028 || code == 0x2029 => out.push("\\u${code:04x}")
+            _ => out.push_char(c)
+    out.push("\"")
+    out.build()
+
+tests:
+    it("numbers a taken name from where it stopped"):
+        let mut names = Names::new()
+        names.reserve("Box")
+        assert_equal(names.fresh("Box"), "Box2")
+        assert_equal(names.fresh("Item3"), "Item3")
+        assert_equal([for _ in 0..4 => names.fresh("Item")], ["Item", "Item2", "Item4", "Item5"])
+
+    it("tries two names for each use of one base"):
+        let mut names = Names::new()
+        for _ in 0..1000:
+            _ := names.fresh("Item")
+        assert_equal(names.probes, 1999)
+
+    it("changes a name's case by its words"):
+        for (from, camels, snakes) in [
+            ("next_event", "NextEvent", "next_event"),
+            ("NextEvent", "NextEvent", "next_event"),
+            ("__a__b", "AB", "__a__b"),
+            ("HTTPServer", "HTTPServer", "h_t_t_p_server"),
+            ("ßa", "SSa", "ßa"),
+            ("Ünï", "Ünï", "ünï"),
+        ]:
+            assert_equal(camel(from), camels)
+            assert_equal(snake(from), snakes)
+
+    it("spells every name as a Rust identifier"):
+        for (from, to) in [
+            ("type", "r#type"),
+            ("self", "self_"),
+            ("_", "__"),
+            ("0", "_0"),
+            ("name", "name"),
+        ]:
+            assert_equal(ident(from), to)
+
+    it("escapes a literal as each language reads it"):
+        text := "a\"\\\n\0\u{1}\u{7f}é\u{301}\u{2028}\u{ad}\$"
+        assert_equal(
+            rust_literal(text),
+            "\"a\\\"\\\\\\n\\0\\u{1}\\u{7f}é\\u{301}\\u{2028}\\u{ad}\$\"",
+        )
+        assert_equal(
+            js_literal(text),
+            "\"a\\\"\\\\\\u000a\\u0000\\u0001\u{7f}é\u{301}\\u2028\u{ad}\$\"",
+        )

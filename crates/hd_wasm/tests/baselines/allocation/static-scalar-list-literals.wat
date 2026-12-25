@@ -142,7 +142,7 @@
     i32.add
     global.set $stack
   )
-  (func $init.init (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
+  (func $init.init (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -162,16 +162,12 @@
     i64.const 0
     i64.store $heap
     block
+      local.get $t0
     ;; 4 | let top_values = [1.5, 2.5, 3.5]
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[f64]"
       local.set $t1
       local.set $t2
-      local.set $t3
-    ;; (no span)
-      local.get $t0
-    ;; 4 | let top_values = [1.5, 2.5, 3.5]
-      local.get $t3
     ;; (no span)
       i32.store $heap offset=8
     ;; 4 | let top_values = [1.5, 2.5, 3.5]

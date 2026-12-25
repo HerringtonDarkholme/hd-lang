@@ -27,7 +27,46 @@ pub mod known_failures;
 pub mod pipe_race;
 pub use hd_node as node;
 pub mod stages;
-pub use hd_stages::testing::{install_parser, parse};
+pub use hd_stages::testing::{documentation, install_parser, lex, parse, syntax};
+
+/// The skim of `text`, as the driver makes it.
+#[must_use]
+pub fn file_skim(text: &str) -> hd_project::file_skim::FileSkim {
+    let syntax = syntax(text);
+    hd_project::file_skim::FileSkim::of_syntax(text, &syntax.lexed, syntax.skeleton)
+}
+
+/// Gives `hd_deps` the embedded package stage, on Node, in a test that calls
+/// it. No answer is kept.
+pub fn install_packages() {
+    hd_deps::install(|| hd_deps::Setup {
+        start: hd_stages::testing::packages,
+        key: Hash128(0),
+        toolchain: env!("CARGO_PKG_VERSION"),
+        kept: None,
+    });
+}
+
+/// What the `hd.toml` `text` says, for a test's package.
+///
+/// # Panics
+/// The text does not parse.
+#[must_use]
+pub fn manifest(text: &str) -> hd_project::Manifest {
+    install_packages();
+    hd_deps::parse_manifest(text)
+        .expect("a test's manifest parses")
+        .manifest
+}
+
+/// The Rust companion (`cli.host.package.native-artifact-companion`) of the
+/// encoded package host `contract`, as `hd build` writes it.
+///
+/// # Errors
+/// The contract is malformed, or Rust cannot name what it holds.
+pub fn native_companion(contract: &[u8]) -> Result<String, String> {
+    hd_stages::testing::host_abi().native_rust(contract)
+}
 
 /// A [`MemoryStore`] that counts its lookups and the bytes they returned
 /// (Cost Model: a warm run's lookups do not grow with the program).

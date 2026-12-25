@@ -112,15 +112,15 @@ impl Stage {
     #[allow(unsafe_code)]
     pub unsafe fn load(name: &str, native: &Native) -> Result<Stage, String> {
         // SAFETY: the caller's contract.
-        let (engine, module) = unsafe { crate::precompiled::load(native)? };
+        let (engine, module) = unsafe { crate::precompiled::load_stage(native)? };
         Self::link(name, engine, module)
     }
 
     /// Compiles `wasm` on the release engine, for a test that has no
-    /// image on disk. The image `hd` keeps is [`crate::precompile`]'s of
+    /// image on disk. The image `hd` keeps is [`crate::precompile_stage`]'s of
     /// the same bytes, so the code is the same.
     pub fn compile(name: &str, wasm: &[u8]) -> Result<Stage, String> {
-        let engine = crate::precompiled::engine(1, false)?;
+        let engine = crate::precompiled::stage_engine(1)?;
         let compiled = wasmtime::Module::new(&engine.engine, wasm).map_err(|e| format!("{e:#}"))?;
         let package = engine.package(wasm).map_err(|e| match e {
             hd_run::LoadError::NotHd(m) | hd_run::LoadError::Engine(m) => m,
@@ -252,8 +252,13 @@ impl Stage {
             // cost: one thread per process, reused by every call (one per
             // call made at once, when callers overlap).
             .spawn(move || {
-                while let Ok((bind, answer)) = next.recv() {
-                    let _ = answer.send(core.call(bind));
+                let mut job = hd_base::work::waiting(|| next.recv());
+                while let Ok((bind, answer)) = job {
+                    let ended = core.call(bind);
+                    job = hd_base::work::waiting(|| {
+                        let _ = answer.send(ended);
+                        next.recv()
+                    });
                 }
             })
             .map_err(|e| e.to_string())?;

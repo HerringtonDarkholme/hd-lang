@@ -160,7 +160,7 @@ pub fn check_facts(
         part: crate::ported::Part::Facts,
         node: node.index(),
     };
-    if let Some(body) = crate::ported::facts(cx, key, &label, diags)? {
+    if let Some(body) = crate::ported::facts(cx, key, Some(&label), diags)? {
         return Ok(body);
     }
     check_fact_list(
@@ -1084,7 +1084,7 @@ fn check_annotate(
         part: crate::ported::Part::AnnotateCheck,
         node: node.index(),
     };
-    if crate::ported::facts(cx, key, "", diags)?.is_some() {
+    if crate::ported::facts(cx, key, None, diags)?.is_some() {
         return Ok(());
     }
     let local = hd_types::LocalPool::new();
@@ -1201,7 +1201,7 @@ pub fn check_decl_facts(cx: &BodyCx<'_>, owner: DefId, node: NodeRef<'_>, diags:
                 node,
             };
             // Only its errors are wanted, and it has reported them.
-            if let Ok(Some(_)) = crate::ported::facts(cx, key, "", diags) {
+            if let Ok(Some(_)) = crate::ported::facts(cx, key, None, diags) {
                 continue;
             }
         }

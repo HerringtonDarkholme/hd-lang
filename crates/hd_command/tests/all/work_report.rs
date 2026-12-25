@@ -8,6 +8,11 @@ const MAIN: &str = include_str!("programs/work_report/main.hd");
 
 fn package(name: &str) -> Scratch {
     let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
+    fill(&dir);
+    dir
+}
+
+fn fill(dir: &Scratch) {
     std::fs::write(
         dir.join("hd.toml"),
         "[package]\nname = \"shop\"\n\n[capabilities]\nConsole = true\n",
@@ -15,7 +20,6 @@ fn package(name: &str) -> Scratch {
     .expect("write");
     std::fs::create_dir_all(dir.join("src")).expect("src");
     std::fs::write(dir.join("src/main.hd"), MAIN).expect("write");
-    dir
 }
 
 fn check(dir: &Scratch, work: &std::path::Path) -> std::process::Output {
@@ -38,7 +42,16 @@ fn a_serial_run_reports_every_counter_and_repeats_its_counts() {
     // `disk::SETTLE`) and start from the same cache, however slow the
     // machine. A settled file cannot be made by setting its times back:
     // that moves its change time to now.
-    let save = || std::fs::write(dir.join("src/main.hd"), MAIN).expect("write");
+    let manifest = std::fs::read(dir.join("hd.toml")).expect("manifest");
+    let save = || {
+        std::fs::write(dir.join("src/main.hd"), MAIN).expect("write");
+        std::fs::write(dir.join("hd.toml"), &manifest).expect("write");
+    };
+    assert!(check(&dir, &work).status.success());
+    // A first run that outlasts `disk::SETTLE`, as one that makes the
+    // package stage's image can, keeps the files as settled, and the next
+    // run takes that back: this one, which is not compared.
+    save();
     assert!(check(&dir, &work).status.success());
     save();
     let first = check(&dir, &work);
@@ -82,13 +95,16 @@ fn two_runs_from_copies_of_one_warm_cache_count_the_same_work() {
     assert!(check(&warm, &warm.join("work.json")).status.success());
     let parens = format!("{}1{}", "(".repeat(40), ")".repeat(40));
     let run = |name: &str| {
-        let dir = package(name);
+        let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
+        copy_tree(&warm.cache(), &dir.cache());
+        // Saved last: a run reads a file saved within `disk::SETTLE` another
+        // way, and on a slow machine the copy takes longer than that.
+        fill(&dir);
         std::fs::write(
             dir.join("src/main.hd"),
             format!("pub fn main() -> void $ Console:\n    println(\"${{{parens}}}\")\n"),
         )
         .expect("write");
-        copy_tree(&warm.cache(), &dir.cache());
         let work = dir.join("work.json");
         let out = check(&dir, &work);
         assert!(
@@ -280,6 +296,8 @@ fn a_dependency_tests_are_not_listed() {
     let save = || {
         std::fs::write(dir.join("src/main.hd"), MAIN).expect("write");
         std::fs::write(dep.join("src/lib.hd"), lib).expect("write");
+        std::fs::write(dir.join("hd.toml"), manifest).expect("write");
+        std::fs::write(dep.join("hd.toml"), "[package]\nname = \"dep\"\n").expect("write");
     };
     let allocs = || {
         save();
@@ -298,6 +316,9 @@ fn a_dependency_tests_are_not_listed() {
         );
         counter(&std::fs::read_to_string(&work).expect("report"), "allocs")
     };
+    // Not compared: the run after a cold one that outlasts `disk::SETTLE`
+    // takes back what that one kept of the files as settled.
+    allocs();
     let none = allocs();
     for k in 0..300 {
         let test = format!("use dep.dep.{{one}}\n\nfn t{k}() -> i32: one()\n");

@@ -1,0 +1,255 @@
+## The Rust that comes from the ABI model: `crates/hd_host_abi/src/wire/types.rs`,
+## every std type the host call table reaches as a Rust type with its `Wire`
+## codec, and `crates/hd_run_wasmtime/src/abi.rs`, every host method's
+## descriptor.
+use std.collections.Set
+use std.text.StringBuilder
+use pkg.host_abi.names.{camel, rust_literal}
+use pkg.host_abi.reach.{Known, Reach}
+use pkg.host_abi.rust_table.{WIDTH, codec, resource}
+use pkg.host_abi.std_decls.Field
+use pkg.host_abi.table.Table
+use pkg.host_abi.type_text.{Ty, parse_type}
+
+# The primitive types that Rust and hd write alike.
+let SAME: Set[string] = ["bool", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64"].into_iter(
+)
+    .collect()
+
+# The items of the generated Rust that a std type may not be named as.
+let OWN: List[string] = [
+    "Codec",
+    "Handle",
+    "HostMethod",
+    "Id",
+    "METHODS",
+    "ResourceArg",
+    "Scalar",
+    "Wait",
+    "wire_enum",
+    "wire_struct",
+]
+
+fn all(types: &List[Ty], generics: &List[string], reach: &Reach) -> Result[string, string]:
+    let mut out: List[string] = []
+    for t in types:
+        out.push(rust_type(t, generics, reach)?)
+    .Ok(out.join(", "))
+
+# The Rust type (`crates/hd_host_abi/src/wire.rs`, or a generated std type)
+# of `ty`; `generics` are the parameters in scope.
+fn rust_type(ty: &Ty, generics: &List[string], reach: &Reach) -> Result[string, string]:
+    match &ty.form:
+        .Optional => .Ok("Option<${all(&ty.args, generics, reach)?}>")
+        .Tuple =>
+            if ty.args.len() < 2:
+                return .Err("a one-element tuple has no Rust codec")
+            .Ok("(${all(&ty.args, generics, reach)?})")
+        .Named(name) =>
+            args := all(&ty.args, generics, reach)
+            match name:
+                "void" if ty.args.is_empty() => .Ok("()")
+                "string" if ty.args.is_empty() => .Ok("String")
+                _ if ty.args.is_empty() && (SAME.contains(&name) || generics.contains(&name)) =>
+                    .Ok(name)
+                # A list of bytes has a codec of its own: the length, then
+                # the bytes.
+                "List" if ty.args.len() == 1 && ty.args[0].names("u8") => .Ok("Vec<u8>")
+                "List" if ty.args.len() == 1 => .Ok("Vec<${args?}>")
+                "Result" if ty.args.len() == 2 => .Ok("Result<${args?}>")
+                _ if !reach.knows(name) =>
+                    .Err("no Rust codec for `$name`: add one to hd_host_abi's wire.rs")
+                _ if ty.args.is_empty() => .Ok(name)
+                _ => .Ok("$name<${args?}>")
+
+fn fields(
+    fields: &List[Field],
+    generics: &List[string],
+    reach: &Reach,
+) -> Result[List[string], string]:
+    let mut out: List[string] = []
+    for f in fields:
+        out.push("${f.name}: ${rust_type(&parse_type(f.of)?, generics, reach)?}")
+    .Ok(out)
+
+# The declaration of a std type: a `wire_struct!` or `wire_enum!`
+# (`codec.rs`) that also derives its `Wire` codec.
+fn declaration(t: &Known, reach: &Reach) -> Result[string, string]:
+    name := t.name
+    let .Some(decl) = t.decl else:
+        return .Ok("/// `$name`, a host handle: its handle number.\npub type $name = Handle;\n")
+    doc := "    /// `$name` of `${decl.module}`."
+    generics := if decl.generics.is_empty(): "" else: "<${decl.generics.join(", ")}>"
+    match &decl.shape:
+        .Newtype(of) =>
+            of := rust_type(&parse_type(of)?, &[], reach)?
+            .Ok("wire_struct! {\n$doc\n    pub struct $name(pub $of);\n}\n")
+        .Data(parts) =>
+            if parts.is_empty():
+                return .Err("`$name` has no fields to cross")
+            lines := fields(parts, &decl.generics, reach)?
+            body := [for line in &lines => "        pub $line,\n"].join("")
+            .Ok("wire_struct! {\n$doc\n    pub struct $name$generics {\n$body    }\n}\n")
+        .Choice(variants) =>
+            body := StringBuilder::new()
+            for (at, v) in variants.iter().enumerate():
+                payload := fields(&v.fields, &decl.generics, reach)?.join(", ")
+                body.push("        $at => ${v.name}")
+                body.push(if payload == "": ",\n" else: " { $payload },\n")
+            .Ok("wire_enum! {\n$doc\n    pub enum $name$generics {\n${body.build()}    }\n}\n")
+
+WIRE_HEAD := """//! The host ABI's Rust codecs, generated from the ABI model
+//! (`host/gen/abi.json`) by `crates/hd_host_abi/tests/abi_model.rs`.
+//! Do not edit: `HD_BLESS=1 cargo test -p hd_host_abi --test abi_model`
+//! rewrites it. `wire.rs` says how each value crosses.
+//!
+//! Each std type a host method crosses is a Rust type of the same name
+//! and shape: a data type a struct, an enum an enum, a newtype a tuple
+//! struct, a host handle a `Handle`; `T?` is `Option`, `List[T]` a
+//! `Vec` and `string` a `String`.
+
+"""
+
+## The text of `types.rs`. Cost: linear in it.
+pub fn wire_types(reach: &Reach) -> Result[string, string]:
+    for name in &OWN:
+        if reach.knows(*name):
+            return .Err("the std type `$name` has the name of an item of the generated Rust")
+    # What the declarations use of `codec.rs`, in rustfmt's order.
+    let (handles, enums, structs) = (false, false, false)
+    for t in &reach.types:
+        match t.decl:
+            .None => handles = true
+            .Some(decl) =>
+                match decl.shape:
+                    .Choice(_) => enums = true
+                    _ => structs = true
+    uses := [for (name, used) in [
+        ("Handle", handles),
+        ("wire_enum", enums),
+        ("wire_struct", structs),
+    ] if used => name]
+    out := StringBuilder::new()
+    out.push(WIRE_HEAD)
+    out.push("use crate::wire::{${uses.join(", ")}};\n")
+    for t in &reach.types:
+        out.push("\n${declaration(t, reach)?}")
+    held := [for name in reach.holding() => "    ${rust_literal(name)},\n"].join("")
+    out.push(
+        """
+/// The std types whose value holds a host handle, itself or in a field:
+/// a call that returns one returns a live resource.
+pub const HOLDS_HANDLE: &[&str] = &[
+$held];
+""",
+    )
+    .Ok(out.build())
+
+METHODS_HEAD := """//! The host ABI's wasmtime method descriptors, generated from the ABI
+//! model (`host/gen/abi.json`) by `crates/hd_host_abi/tests/abi_model.rs`.
+//! Do not edit: `HD_BLESS=1 cargo test -p hd_host_abi --test abi_model`
+//! rewrites it. The std types the methods cross, with their codecs,
+//! are `hd_host_abi::wire::types`.
+
+pub use hd_host_abi::wire::types::*;
+use hd_host_abi::{Codec, ResourceArg, Scalar, Wait};
+
+/// A host method of the ABI model, by its trait key and name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Id {
+"""
+
+DESCRIPTOR := """/// A host method (`crates/hd_run_wasmtime/DESIGN.md` §17.2): `wait` is
+/// `Never` for one import or `May` for `.start` and `.finish`;
+/// `resource` names the argument a grant checks; each parameter and the
+/// result is a scalar or a value of the std type it names in the
+/// exchange buffer.
+#[derive(Debug)]
+pub struct HostMethod {
+    pub id: Id,
+    pub trait_: Trait,
+    pub name: &'static str,
+    pub wait: Wait,
+    pub resource: Option<ResourceArg>,
+    pub params: &'static [Codec],
+    pub result: Codec,
+}
+
+impl HostMethod {
+    const fn new(
+        id: Id,
+        trait_: Trait,
+        name: &'static str,
+        wait: Wait,
+        resource: Option<ResourceArg>,
+        params: &'static [Codec],
+        result: Codec,
+    ) -> Self {
+        Self {
+            id,
+            trait_,
+            name,
+            wait,
+            resource,
+            params,
+            result,
+        }
+    }
+}
+
+/// Each host method by import module and name: its id, trait, name,
+/// wait, resource, parameters and result.
+#[rustfmt::skip]
+pub static METHODS: &[HostMethod] = &[
+"""
+
+## The text of `abi.rs`. Cost: linear in it.
+pub fn wasmtime_methods(table: &Table) -> string:
+    out := StringBuilder::new()
+    out.push(METHODS_HEAD)
+    # A trait and the handles it gives share its key.
+    let mut keys: Set[string] = Set::new()
+    rows := StringBuilder::new()
+    for (_, traits) in table.groups():
+        for t in traits:
+            _ := keys.insert(t.key)
+            for m in &t.methods:
+                # `Net`'s `TcpStream.read` is `NetTcpStreamRead`.
+                id := "${t.key}${camel(m.name.replace(".", "_"))}"
+                out.push("    $id,\n")
+                wait := if m.waits: "May" else: "Never"
+                head := "    HostMethod::new(Id::$id, Trait::${t.key}, ${rust_literal(m.name)}, Wait::$wait, ${resource(m)},"
+                params := [for p in &m.params => codec(p)].join(", ")
+                tail := "&[$params], ${codec(&m.result)}),"
+                # One line, or the codecs on a second.
+                rows.push(head)
+                rows.push(if head.len() + 1 + tail.len() <= WIDTH: " " else: "\n        ")
+                rows.push("$tail\n")
+    variants := [for key in &keys => "    $key,\n"].join("")
+    modules := [for key in &keys => "            Self::$key => ${rust_literal("hd:$key")},\n"].join(
+        "",
+    )
+    out.push(
+        """}
+
+/// A host trait of the ABI model, by its key: the import module
+/// `hd:<key>` its own methods and its handles' methods share.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trait {
+$variants}
+
+impl Trait {
+    /// The import module of the trait's methods.
+    #[must_use]
+    pub const fn module(self) -> &'static str {
+        match self {
+$modules        }
+    }
+}
+
+""",
+    )
+    out.push(DESCRIPTOR)
+    out.push(rows.build())
+    out.push("];\n")
+    out.build()

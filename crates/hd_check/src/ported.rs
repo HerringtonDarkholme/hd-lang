@@ -19,7 +19,9 @@ use hd_types::wire::{Beside, ImplUse};
 use hd_types::{Ty, TyData};
 
 use crate::body::BodyCx;
+use crate::comparison::SourceFacts;
 use crate::init::{Global, InitFacts, StmtSummary};
+use crate::opt_ins::Derived;
 use crate::results::RowFacts;
 
 /// The node of a module's `Init` body: the file's root.
@@ -87,10 +89,45 @@ pub struct Key {
 /// to no body.
 #[derive(Debug, Default)]
 pub struct Ported {
-    errors: Vec<Row>,
-    /// Why some declaration of the module is not judged, when one is not.
-    left: Option<String>,
+    head: Heading,
     bodies: HashMap<Key, Given>,
+    /// The keys of `bodies` that are the facts of a derivation, in the
+    /// frame's order.
+    facts: Vec<Key>,
+}
+
+/// What a stage gave of a module besides its bodies.
+#[derive(Debug, Default)]
+pub struct Heading {
+    /// The errors of its declarations, which belong to no body.
+    pub errors: Vec<Row>,
+    /// Why some declaration of the module is not judged, when one is not.
+    pub left: Option<String>,
+    pub derived: Derivations,
+    /// What the linter reads of its headers and of the bodies that the stage
+    /// checked, when the job asked for it.
+    pub noted: Option<SourceFacts>,
+}
+
+/// What a module's derivations add to it (`selfhost/src/check/give.hd`,
+/// `write_derived`).
+#[derive(Debug)]
+pub enum Derivations {
+    /// Why this checker makes it all instead.
+    Left(String),
+    /// The methods, in the bytes of `hd_resolve::encode_items`, and the wire
+    /// form of the body of each. The bodies of the facts that they read are
+    /// the module's of [`Part::Derived`].
+    Made {
+        items: Vec<u8>,
+        bodies: Vec<Vec<u8>>,
+    },
+}
+
+impl Default for Derivations {
+    fn default() -> Derivations {
+        Derivations::Left("no stage gave them".to_owned())
+    }
 }
 
 /// How the stage's check of one body ended.
@@ -174,15 +211,20 @@ pub fn read_rows(bytes: &[u8]) -> Option<Vec<Row>> {
 }
 
 impl Ported {
-    /// A module with the errors of its declarations and no body yet. With
-    /// `left`, why the stage did not judge each declaration.
+    /// A module with no body yet.
     #[must_use]
-    pub fn new(errors: Vec<Row>, left: Option<String>) -> Ported {
+    pub fn new(head: Heading) -> Ported {
         Ported {
-            errors,
-            left,
-            bodies: HashMap::default(),
+            head,
+            ..Ported::default()
         }
+    }
+
+    /// The linter's facts of the module, but for those of the bodies left to
+    /// this checker, which notes them itself.
+    #[must_use]
+    pub fn noted(&self) -> Option<&SourceFacts> {
+        self.head.noted.as_ref()
     }
 
     /// Whether the stage judged every declaration of the module: what it
@@ -191,19 +233,19 @@ impl Ported {
     /// shows twice, and this checker judges the module's declarations.
     #[must_use]
     pub fn judged(&self) -> bool {
-        self.left.is_none()
+        self.head.left.is_none()
     }
 
     /// Why the stage left the module's declarations to this checker.
     #[must_use]
     pub fn left(&self) -> Option<&str> {
-        self.left.as_deref()
+        self.head.left.as_deref()
     }
 
     /// Reports the module's errors that belong to no body. With one, the
     /// module is refused, whatever its bodies are.
     pub fn report_errors(&self, cx: &BodyCx<'_>, diags: &mut DiagBuf) {
-        report(cx, &self.errors, diags);
+        report(cx, &self.head.errors, diags);
     }
 
     /// Keeps how a body ended; `false` when the stage gave another for
@@ -213,6 +255,9 @@ impl Ported {
     pub fn add(&mut self, key: Key, given: Given) -> bool {
         if let Some(first) = self.bodies.get(&key) {
             return matches!((first, &given), (Given::Declined(_), Given::Declined(_)));
+        }
+        if key.part == Part::Derived && matches!(given, Given::Checked { .. }) {
+            self.facts.push(key);
         }
         self.bodies.insert(key, given);
         true
@@ -270,7 +315,7 @@ fn report(cx: &BodyCx<'_>, rows: &[Row], diags: &mut DiagBuf) {
 /// The body the stage gave for `key`, with what a check of it gives: its
 /// result type, the inferred one if its declaration omits it, and its row
 /// facts. `None` when the stage declined it, or when a tool collects the
-/// check's source facts, which a body's TIR does not hold.
+/// check's source facts and the stage gave none.
 ///
 /// A refused body has reported its errors to `diags` and is one poison
 /// value, its result too, as one that ran out of fuel is
@@ -492,11 +537,11 @@ pub(crate) fn generated(
 }
 
 /// [`body`] of the facts `key`, which the stage checks as a default is: a
-/// `Fact` body, whose panic names `label`.
+/// `Fact` body, whose panic names `label`, or the label that the stage gave.
 pub(crate) fn facts(
     cx: &BodyCx<'_>,
     key: Key,
-    label: &str,
+    label: Option<&str>,
     diags: &mut DiagBuf,
 ) -> StageResult<Option<Body>> {
     let given = body(cx, key, diags).inspect_err(|e| {
@@ -506,9 +551,56 @@ pub(crate) fn facts(
     })?;
     Ok(given.map(|(mut b, ..)| {
         b.kind = BodyKind::Fact;
-        b.label = label.into();
+        if let Some(label) = label {
+            b.label = label.into();
+        }
         b
     }))
+}
+
+/// What the derivations of the module add to it, or `None` when the stage
+/// left them to this checker. A fact with an error has reported it as its
+/// declaration's. Cost: one decode of each body.
+pub fn derived(cx: &BodyCx<'_>) -> StageResult<Option<Derived>> {
+    let Some(ported) = cx.ported else {
+        return Ok(None);
+    };
+    let (items, bodies) = match &ported.head.derived {
+        Derivations::Made { items, bodies } => (items, bodies),
+        Derivations::Left(why) => {
+            hd_base::stage_log::left("check", || format!("{} derivations", cx.file_name), why);
+            return Ok(None);
+        }
+    };
+    let torn = |what: &str| {
+        NotImplemented::bug(
+            Stage::Body,
+            format!(
+                "the ported `check` stage failed on the derivations of {}: {what}",
+                cx.file_name
+            ),
+        )
+    };
+    let mut out = Derived::default();
+    for key in &ported.facts {
+        if let Some(b) = facts(cx, *key, None, &mut DiagBuf::default())? {
+            out.bodies.push(b);
+        }
+    }
+    let names = &cx.names;
+    (out.items, _) =
+        hd_resolve::decode_items(names, items).ok_or_else(|| torn("its methods do not read"))?;
+    if out.items.len() != bodies.len() {
+        return Err(torn("a method has no body"));
+    }
+    for (item, tir) in out.items.iter().zip(bodies) {
+        let body = hd_tir::wire::read_body(tir, names.pool, names.paths, names.syms)
+            .filter(|b| b.item == item.def)
+            .ok_or_else(|| bug(cx, item.def, "its body does not read"))?;
+        out.bodies.push(body);
+    }
+    hd_base::work::add(Counter::StageBodies, bodies.len() as u64);
+    Ok(Some(out))
 }
 
 /// What the stage answers for a body.
@@ -529,7 +621,8 @@ fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<An
         hd_base::stage_log::left("check", item, "the frame has no body");
         return Ok(None);
     };
-    if cx.source_facts.is_some() {
+    // A tool wants facts of the body that the stage did not note.
+    if cx.source_facts.is_some() && ported.head.noted.is_none() {
         return Ok(None);
     }
     let (tir, beside) = match given {

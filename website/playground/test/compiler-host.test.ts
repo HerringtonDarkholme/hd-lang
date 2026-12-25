@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { zstdCompressSync } from "node:zlib";
 import { compilerImports } from "../src/compiler-host.ts";
 
 test("NFC uses a sized owned output, including expansion and memory growth", () => {
@@ -38,24 +39,24 @@ test("NFC uses a sized owned output, including expansion and memory growth", () 
   }
 });
 
-const stage = join(import.meta.dirname, "../../../target/stages/syntax.wasm");
+const syntax = join(import.meta.dirname, "../../../target/stages/syntax.wasm");
 
 test("a lent text's syntax is taken whole, and a stage that fails says why", (context) => {
-  if (!existsSync(stage)) {
+  if (!existsSync(syntax)) {
     context.skip("run scripts/build-stages.sh");
     return;
   }
   const memory = new WebAssembly.Memory({ initial: 64 });
-  const { syntax, take_answer: take } = compilerImports(() => memory).hd_web as {
-    syntax(module: number, moduleLength: number, source: number, length: number): number;
+  const { stage, take_answer: take } = compilerImports(() => memory).hd_web as {
+    stage(module: number, moduleLength: number, input: number, length: number): number;
     take_answer(output: number): void;
   };
-  const module = readFileSync(stage);
+  const module = zstdCompressSync(readFileSync(syntax));
   new Uint8Array(memory.buffer).set(module, 0);
   const source = new TextEncoder().encode("x := 1\n");
   new Uint8Array(memory.buffer).set(source, module.length);
   const out = 1 << 20;
-  const length = syntax(0, module.length, module.length, source.length);
+  const length = stage(0, module.length, module.length, source.length);
   take(out);
   const view = new DataView(memory.buffer, out, length);
   assert.equal(view.getUint8(0), 0);
@@ -74,14 +75,13 @@ test("a lent text's syntax is taken whole, and a stage that fails says why", (co
   assert.equal(at, length);
   assert.ok(tags.size > 5);
 
-  // Not a stage: an empty module has no `hd.init` to call.
-  const empty = compilerImports(() => memory).hd_web as {
-    syntax: typeof syntax;
-    take_answer: typeof take;
-  };
-  new Uint8Array(memory.buffer).set([0, 97, 115, 109, 1, 0, 0, 0], 0);
-  const failed = empty.syntax(0, 8, module.length, source.length);
-  empty.take_answer(out);
+  // Another module, at its own address: an empty one has no `hd.init` to call.
+  const empty = 2 << 20;
+  const bare = zstdCompressSync(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
+  new Uint8Array(memory.buffer).set(bare, empty);
+  const failed = stage(empty, bare.length, module.length, source.length);
+  take(out);
   assert.equal(new Uint8Array(memory.buffer)[out], 1);
   assert.ok(failed > 1);
+  assert.equal(stage(0, module.length, module.length, source.length), length);
 });

@@ -31,6 +31,7 @@
 //! REPL reports each stopped input the rebuild skipped and the first
 //! input it dropped.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -630,6 +631,8 @@ struct Repl {
     failed: std::collections::BTreeSet<u32>,
     /// What Tab completes from: the kept inputs and the session's entries.
     analysis: lsp::ReplAnalysis,
+    /// The documentation's stage, for `:doc`.
+    docs: RefCell<Option<hd_lsp::documentation::Stage>>,
 }
 
 /// The pipeline of every module a session builds (`crates/hd_opt/DESIGN.md` (optimization pipelines) §5): the
@@ -723,6 +726,7 @@ impl Repl {
             inputs: BTreeMap::new(),
             failed: std::collections::BTreeSet::new(),
             analysis,
+            docs: RefCell::new(Some(crate::doc_stage::Documentation::default().entries())),
         };
         let target = repl.session.kind().target();
         repl.analysis.start(repl.cwd.clone(), target);
@@ -772,7 +776,10 @@ impl Repl {
             &file,
             tokens.start[index],
         )?;
-        Ok(found.as_ref().map(hd_lsp::handlers::hover::markdown))
+        let mut docs = self.docs.borrow_mut();
+        found
+            .map(|found| hd_lsp::handlers::hover::markdown(&found, &mut docs))
+            .transpose()
     }
 
     /// The kept inputs that did not end with status 0.
@@ -813,9 +820,7 @@ impl Repl {
             target,
             &self.metadata,
         );
-        for d in &found {
-            let _ = writeln!(diags, "{}", d.text());
-        }
+        let _ = write!(diags, "{}", report::lines(&found, false));
         let Some(wasm) = wasm else {
             self.program.sources.remove_synthetic(&file);
             return;
@@ -890,9 +895,7 @@ impl Repl {
             if diagnostics.is_empty() {
                 let _ = writeln!(diags, "error: {file} does not replay: {reason}");
             } else {
-                for d in diagnostics {
-                    let _ = writeln!(diags, "{}", d.text());
-                }
+                let _ = write!(diags, "{}", report::lines(diagnostics, false));
             }
             let later = ran.dropped.len() - 1;
             let _ = writeln!(
@@ -929,9 +932,7 @@ impl Repl {
                 return;
             }
         };
-        for d in &program.problems {
-            let _ = writeln!(diags, "{}", d.text());
-        }
+        let _ = write!(diags, "{}", report::lines(&program.problems, false));
         if program.problems.iter().any(report::Diag::is_error) {
             return;
         }

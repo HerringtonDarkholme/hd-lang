@@ -21,7 +21,7 @@ fn module() -> &'static Path {
     static MODULE: OnceLock<PathBuf> = OnceLock::new();
     MODULE.get_or_init(|| {
         let path = folder("module").join("syntax.wasm");
-        std::fs::write(&path, crate::SYNTAX.unwrap()).unwrap();
+        std::fs::write(&path, crate::SYNTAX).unwrap();
         path
     })
 }
@@ -57,11 +57,8 @@ fn error(stages: &NodeStages, text: &str) -> String {
 fn parses(stages: &NodeStages, text: &str) -> Result<bool, String> {
     let text: Arc<str> = Arc::from(text);
     let syntax = stages.syntax(&text)?.ok_or("declined")?;
-    if !syntax.has_tree() {
-        return Err("declined the tree".to_owned());
-    }
     let lexed = !syntax.lexed.diagnostics.is_empty();
-    let parse = syntax.into_parse(text.as_bytes());
+    let parse = syntax.into_parse();
     if parse.tree.reconstruct(&parse.tokens, &text) != *text {
         return Err("the tree is not the text's".to_owned());
     }
@@ -110,9 +107,9 @@ const send = (kind, bytes) => {
 };
 ";
 
-/// The emit stage gives one column, its answer; another is an error.
+/// The code stage gives one column, its answer; another is an error.
 #[test]
-fn the_emit_stage_gives_its_one_column() {
+fn the_code_stage_gives_its_one_column() {
     for (name, tag, given) in [
         ("answer", 1, Ok(b"units of link".to_vec())),
         ("other", 2, Err("a column that is not its answer")),
@@ -124,8 +121,8 @@ send(3, Buffer.alloc(0));
 while (read());"
         );
         let mut stages = running(name, &script);
-        stages.modules = vec![(Program::Emit, PathBuf::from("none.wasm"))];
-        match (stages.emit(&Arc::from(&b"link"[..])), given) {
+        stages.modules = vec![(Program::Code, PathBuf::from("none.wasm"))];
+        match (stages.code(&Arc::from(&b"link"[..])), given) {
             (Ok(units), Ok(want)) => assert_eq!(units, want),
             (Err(why), Err(want)) => assert!(why.contains(want), "{why}"),
             (got, _) => panic!("{got:?}"),
@@ -149,7 +146,7 @@ while (read());";
     let mut stages = running("served", &format!("{FRAMES}{script}"));
     stages.modules = vec![(Program::Front, PathBuf::from("none.wasm"))];
     let mut front = stages.front().unwrap();
-    let mut serve = |request: &str| format!("<{request}>").into_bytes();
+    let mut serve = |request: &[u8]| [b"<", request, b">"].concat();
     let given = front.run(b"job".to_vec(), Given::Unit(Box::default()), &mut serve);
     let Ok(Given::Unit(columns)) = given else {
         panic!("the job's columns");

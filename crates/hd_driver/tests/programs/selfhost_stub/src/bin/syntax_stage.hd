@@ -49,3 +49,12 @@ pub fn main() -> void $ Compiler:
     compiler.bytes(18, &no_diagnostics) # the parse's diagnostics
     compiler.words(19, &no_words) # broken items
     compiler.words(20, &no_words) # whole items
+    # The skeleton: four hashes of no bytes, and four empty lists.
+    let none: List[u32] = [0x468D497F, 0x6001C324, 0x014798D8, 0x99AA06D3]
+    let mut skeleton: List[u32] = []
+    for _ in 0..4:
+        for word in &none:
+            skeleton.push(*word)
+    for _ in 0..4:
+        skeleton.push(0)
+    compiler.words(21, &skeleton)

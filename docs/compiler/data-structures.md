@@ -256,11 +256,18 @@ one `text` buffer. A `RootKey` is `(item DefId, cause, value)`.
 - **Checkpoint.** `DiagMark` holds the column lengths; rollback
   truncates them, as a trial needs (TC-5).
 - Messages are stored as text, rendered when reported through stable
-  paths, so a message is the same on every run. Rendering into compact
-  or JSON form happens at output, so `--format` never enters a key.
+  paths, so a message is the same on every run. Rendering into text
+  or JSON lines happens at output (`selfhost/src/diag/render.hd`), so
+  `--format` never enters a key.
   Typed message arguments and generated per-template builders are not
   used: text is simpler and deterministic.
 - `--max-errors` caps output, not storage, so summary counts stay exact.
+
+**The stages in hd** report into `Diags` (`selfhost/src/resolve/diag.hd`),
+a list of records. `selfhost/src/diag/buf.hd` orders them, keeps one of
+each, and gives each its file, line and column. It has no `RootKey`: no
+stage makes one, since a poisoned type or name already stops a second
+report.
 
 **Structured `NotImplemented` carries an optional span.**
 `hd_base::unsupported::NotImplemented` has `span: Option<Span>`;
@@ -517,7 +524,7 @@ column), the bracket depths of open same-line suites, and a queue of
 pending layout tokens. Its decisions are recorded as zero-width positions
 in the tree's layout columns, not in the token stream.
 
-Skim (`hd_syntax::skim`) lexes the file and finds body ranges, `use`
+Skim (`selfhost/src/syntax/skim.hd`) finds body ranges, `use`
 lines and the hashes from the token columns (§3.14).
 
 ### 3.13 The Green Tree, Its Wire Format And The JS Decoder
@@ -554,9 +561,8 @@ source order. It is sorted by node index, so a binary search finds the
 item that holds a node.
 
 An interface cache miss fully parses every file of the unit
-(`hd_driver::Run::unit_iface`). Skim lexes the whole file without
-building a tree; the driver retains that lexing for a later parse
-(`hd_syntax::skim_lexed`).
+(`hd_driver::Run::unit_iface`). The syntax stage gives a file's tokens, its
+skeleton and its tree from one lexing.
 
 That full parse is rarely wasted. The interface key holds
 the unit's API text and what its headers read: each read unit's
