@@ -711,8 +711,14 @@ impl['a] Machine['a]:
             if self.steps > LONGEST:
                 return .Err(.Skip("a path of $LONGEST statements"))
             let (end, held) = self.one(x, &bundle)?
-            if !end.falls():
-                return .Ok((end, held))
+            match &end:
+                .Falls => pass
+                .Leaves(l, value) =>
+                    # A wrapper scope's label names its block.
+                    if b.label_inst[usize(l)] == blk:
+                        return .Ok((.Falls, value))
+                    return .Ok((end, held))
+                _ => return .Ok((end, held))
             self.values[x] = self.room(held, b.ty[usize(x)], false)
         .Ok((.Falls, self.value(b.b[usize(blk)])))
 
@@ -1008,6 +1014,10 @@ impl['a] Machine['a]:
                     held := self.get(&at)?
                     if !self.counted:
                         self.retain(&held)?
+                    if w & REF_TAKES != 0:
+                        # The local's count goes here, as the emitter
+                        # releases it, before the stated copy.
+                        self.drops(a)?
                     return .Ok(held)
             .None => pass
         if !self.cx.thin_counted_reference(ty):
