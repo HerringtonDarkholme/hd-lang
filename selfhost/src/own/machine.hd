@@ -28,6 +28,7 @@ use pkg.tir.body.{
     Body,
     Callee,
     CAP_FRAME,
+    CAP_MOVE,
     CONST_BIT,
     PROJ_DEREF,
     PROJ_INDEX,
@@ -147,6 +148,8 @@ pub enum Stop:
     Fault(string)
     ## The machine does not run a form of it.
     Skip(string)
+    ## The path is longer than [`LONGEST`], so its end is not checked.
+    Cut
     ## The path ends the program, or is one no run takes.
     Ends
 
@@ -221,8 +224,8 @@ struct Machine['a]:
     steps: usize = 0
     ran: Map[u32, bool] = {}
 
-## What a path did: why it stopped, if it did, the rows that counted or
-## released an object, and its length.
+## What a path did: why it stopped, if it did, the rows it ran, with
+## whether each counted or released an object, and its length.
 pub struct Path:
     pub stop: Stop?
     pub ran: Map[u32, bool]
@@ -239,9 +242,10 @@ impl Path:
             .Some(.Skip(what)) => .Some(what.clone())
             _ => .None
 
-## Runs the root of `b` once, the way `seed` picks. With `lent`, a
-## parameter whose copy the body states on entry arrives lent, as in an
-## instance whose caller keeps it.
+## Runs the root of `b` once, the way `seed` picks. A parameter whose copy
+## the body states on entry arrives lent, and its caller keeps a count for
+## the whole call. With `lent`, so does each one a link may lend
+## ([`lendable`]).
 pub fn run_path(b: &Body, cx: *dyn OwnCx, lent: bool, seed: u32) -> Path:
     let mut m = Machine { b, cx, seed }
     let stop: Stop? = .None
@@ -249,6 +253,29 @@ pub fn run_path(b: &Body, cx: *dyn OwnCx, lent: bool, seed: u32) -> Path:
         .Ok(_) => pass
         .Err(why) => stop = .Some(why)
     Path { stop, ran: m.ran, steps: m.steps }
+
+# The parameters whose drop the body leaves to its instance
+# (`I_PARAM_OWNED`) and that it gives to nothing: a link lends no other.
+fn lendable(b: &Body) -> List[u32]:
+    let mut asked: List[u32] = []
+    let mut given: List[u32] = []
+    for i in 0..b.len():
+        match param_owned(b, word(i)):
+            .Some(l) => asked.push(l)
+            .None => pass
+        if (
+            (b.tags[i] == READ && b.b[i] == READ_MOVE)
+            || (b.tags[i] == REF && b.b[i] & REF_TAKES != 0)
+        ):
+            match view(b, b.a[i]).root:
+                .Local(l) => given.push(l)
+                _ => pass
+        if b.tags[i] == CLOSURE:
+            at := usize(b.b[i])
+            for c in usize(b.extra[at + 1])..usize(b.extra[at + 1] + b.extra[at + 2]):
+                if b.cap_mode[c] == CAP_MOVE:
+                    given.push(b.cap_local[c])
+    asked.filter(fn(l: &u32) -> bool: !given.contains(l))
 
 impl['a] Machine['a]:
     fn whole(&mut self, lent: bool) -> Result[void, Stop]:
@@ -261,6 +288,7 @@ impl['a] Machine['a]:
             self.locals.push(self.room(held, ty, false))
         ps := params(b)
         let (entry, exit) = self.stated()?
+        asked := if lent: lendable(b) else: []
         declared := self.cx.parameter_count(b.item) == .Some(ps.len())
         for k in 0..ps.len():
             l := ps[k]
@@ -269,8 +297,8 @@ impl['a] Machine['a]:
             home := usize(self.locals[usize(l)])
             self.rooms[home].held = given
             let owns = self.cx.received(b.item, k, ps.len()) == .Owned
-            if entry.contains(&l):
-                owns = owns && !lent
+            if entry.contains(&l) || asked.contains(&l):
+                owns = false
             else:
                 owns = owns && (declared || exit.contains(&l))
             if owns:
@@ -711,7 +739,14 @@ impl['a] Machine['a]:
             self.at = x
             self.steps += 1
             if self.steps > LONGEST:
-                return .Err(.Skip("a path of $LONGEST statements"))
+                return .Err(.Cut)
+            if !self.ran.contains_key(&x):
+                self.ran[x] = false
+            # A count of an operand is the callee's to need, which this
+            # doesn't follow: it may act whenever the operation does.
+            for (row, info) in &bundle:
+                if info != OLD_VALUE && info.part != PART_CAPTURES:
+                    self.ran[row] = true
             let (end, held) = self.one(x, &bundle)?
             match &end:
                 .Falls => pass
@@ -966,6 +1001,7 @@ impl['a] Machine['a]:
             room := self.room(held, from, false)
             _ := self.target(&Spot { room, path: box([]), ty: from })?
         view := usize(self.object(ty, 0))
+        self.objects[view].plain = true
         self.objects[view].lenders = [o]
         self.objects[view].room = self.objects[usize(o)].room
         .Ok(.Object(word(view)))
@@ -1191,23 +1227,39 @@ impl['a] Machine['a]:
         at := usize(b.b[i])
         itself := recursive_bindings(b).self_local(i)
         framed := b.sub_flags.get(usize(b.a[i])).unwrap_or(0) & S_FRAME_ENV != 0
+        # What the environment holds, and the part of it that arrives with no
+        # count: a moved capture brings its local's.
         let mut parts: List[Held] = []
+        let mut lent: List[Held] = []
         for c in usize(b.extra[at + 1])..usize(b.extra[at + 1] + b.extra[at + 2]):
             l := b.cap_local[c]
             if itself == .Some(l) || b.cap_mode[c] == CAP_FRAME:
                 continue
             match self.cells.get(&l).copied():
-                .Some(o) => parts.push(.Object(o))
-                .None => parts.push(self.rooms[usize(self.locals[usize(l)])].held)
-        copies := bundle.any(fn(c) -> bool: c._1.part == PART_CAPTURES)
-        let held: Held = .Parts(NONE, box(parts))
+                .Some(o) =>
+                    parts.push(.Object(o))
+                    lent.push(.Object(o))
+                .None =>
+                    room := usize(self.locals[usize(l)])
+                    held := self.rooms[room].held
+                    parts.push(held)
+                    if b.cap_mode[c] == CAP_MOVE && !framed:
+                        self.rooms[room].held = if self.cx.counted(b.local_ty[usize(l)]):
+                            .Empty
+                        else:
+                            .Plain
+                    else:
+                        lent.push(held)
         o := self.object(b.ty[i], 1)
-        if copies:
-            self.retain(&held)?
-            self.objects[usize(o)].room = self.room(held, VOID, false)
-        else if framed:
+        for (row, info) in bundle:
+            if info.part == PART_CAPTURES:
+                self.at = row
+                self.retain(&.Parts(NONE, box(lent.clone())))?
+        if framed:
             # Its frame borrows them.
             self.objects[usize(o)].plain = true
+        else:
+            self.objects[usize(o)].room = self.room(.Parts(NONE, box(parts)), VOID, false)
         .Ok(.Object(o))
 
     fn intrinsic(&mut self, x: u32, bundle: &List[(u32, Info)]) -> Result[Held, Stop]:

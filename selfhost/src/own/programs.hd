@@ -639,6 +639,10 @@ pub struct Sweep:
     pub paths: usize = 0
     ## The paths that ran to the end, and the statements of them all.
     pub whole: usize = 0
+    ## The paths that stopped where the program ends, as at a panic, and
+    ## those cut off for their length: neither checks what is left.
+    pub ended: usize = 0
+    pub cut: usize = 0
     pub steps: usize = 0
     ## What a pass, the verifier or a path says is wrong, by seed.
     pub wrong: List[string] = []
@@ -664,10 +668,82 @@ pub fn sweep(from: u32, count: u32, size: usize, ways: u32) -> Sweep:
                 out.steps += path.steps
                 match path.stop:
                     .None => out.whole += 1
-                    .Some(.Ends) => pass
+                    .Some(.Ends) => out.ended += 1
+                    .Some(.Cut) => out.cut += 1
                     .Some(.Fault(what)) => out.wrong.push("$seed lent $lent way $way: $what")
                     .Some(.Skip(what)) => out.wrong.push("$seed is not run: $what")
     out
+
+## What the two checks say of bodies with one count or drop taken out.
+pub struct Damage:
+    ## The bodies the verifier refuses, then those it accepts, each by what
+    ## the machine says: a fault; nothing, though the statement released or
+    ## counted something; nothing, as the exit set drops the same place
+    ## again; nothing, as the statement found nothing to do on any path; and
+    ## nothing, as no path ran it.
+    pub refused: List[usize] = [0, 0, 0, 0, 0]
+    pub accepted: List[usize] = [0, 0, 0, 0, 0]
+    ## The bodies neither check refuses, though a path ran the statement and
+    ## nothing makes up for it, by seed.
+    pub missed: List[string] = []
+
+## Takes one count or drop, which its seed picks, out of each of `count`
+## generated programs, and asks both checks, the machine on `ways` paths
+## with parameters owned and as many with them lent. `passes
+## damage=FROM,COUNT,SIZE,WAYS` runs it.
+pub fn damage_sweep(from: u32, count: u32, size: usize, ways: u32) -> Damage:
+    world := box(world())
+    let mut out = Damage {}
+    for seed in from..from + count:
+        let .Ok(b) = finished(world, seed, size) else:
+            continue
+        at := picked(&b, seed)
+        x := b.record(b.a[usize(at._0)])[at._1]
+        let mut less = b.clone()
+        damage(&mut less, at, false)
+        refused := !verified(world, &less).broken.is_empty()
+        let reached = false
+        let ran = false
+        let caught = false
+        for lent in [false, true]:
+            for way in 0..ways:
+                pick := way.wrapping_mul(40_503)
+                match run_path(&b, world.cx, lent, pick).ran.get(&x):
+                    .Some(acted) =>
+                        reached = true
+                        ran = ran || *acted
+                    .None => pass
+                caught = caught || run_path(&less, world.cx, lent, pick).fault().is_some()
+        let said: usize = 1
+        if caught:
+            said = 0
+        else if !reached:
+            said = 4
+        else if !ran:
+            said = 3
+        else if dropped_again(&b, x):
+            said = 2
+        if refused:
+            out.refused[said] += 1
+        else:
+            out.accepted[said] += 1
+            if said == 1:
+                out.missed.push("$seed: ${stated_as(&b, x)}")
+    out
+
+# Count or drop `x` of `b` as text: a count with the operation it is of.
+fn stated_as(b: &Body, x: u32) -> string:
+    i := usize(x)
+    name := TAG_NAMES[usize(b.tags[i])]
+    if b.tags[i] == DROP || usize(b.a[i]) >= b.len():
+        return "%$x $name"
+    of := TAG_NAMES[usize(b.tags[usize(b.a[i])])]
+    "%$x $name ${debug(b.record(b.b[i]))} of a $of"
+
+# The count or drop of `b` that `seed` picks.
+fn picked(b: &Body, seed: u32) -> (u32, usize):
+    sites := releases(b)
+    sites[usize(seed.wrapping_mul(7_919) >> 3) % sites.len()]
 
 # Whether `x` drops a whole local that the exit set drops too.
 fn dropped_again(b: &Body, x: u32) -> bool:
@@ -758,8 +834,7 @@ tests:
         for seed in 0..300u32:
             let .Ok(b) = finished(world, seed, 14) else:
                 continue
-            sites := releases(&b)
-            at := sites[usize(seed.wrapping_mul(7_919) >> 3) % sites.len()]
+            at := picked(&b, seed)
             x := b.record(b.a[usize(at._0)])[at._1]
             # A drop run again finds its place empty, so only the verifier
             # tells; it trusts the exit set, so only a path tells the other.
@@ -772,7 +847,7 @@ tests:
             let caught = false
             for way in 0..8u32:
                 pick := way.wrapping_mul(40_503)
-                ran = ran || run_path(&b, world.cx, true, pick).ran.contains_key(&x)
+                ran = ran || run_path(&b, world.cx, true, pick).ran.get(&x) == .Some(&true)
                 caught = caught || run_path(&less, world.cx, true, pick).fault().is_some()
             tried += if ran: 1 else: 0
             # The exit set drops the place of an early drop again.
