@@ -6,7 +6,8 @@
 //     HD=PATH_TO_HD node --test tests/tasks.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { World as Model, encoder, load } from "./world.ts";
+import { World as Model, encoder, load, moduleOf } from "./world.ts";
+import type { Dynamic, Given, Pointer } from "./world.ts";
 
 const modules = load("rt-tasks");
 const ALL = ["wasm32", "wasm64", "plain", "threads", "checked"];
@@ -18,14 +19,50 @@ const [ACTIVE, DONE, CANCELLED, UNWINDING] = [1, 4, 8, 16];
 const RUNNING = 128;
 
 /** One test for each kind of program. */
-function each(name, kinds, run) {
+function each(name: string, kinds: string[], run: (kind: string) => void): void {
   for (const kind of kinds) {
     test(`${name} (${kind})`, () => run(kind));
   }
 }
 
+/** What a task does; it answers a text. */
+type Spec =
+  | { op: "text"; text: string; count: number; given?: boolean }
+  // An operation polled as it starts, in a slot of the caller's or not.
+  | { op: "drive"; text: string; count: number; given?: boolean; slot?: boolean }
+  | { op: "join" | "race"; parts: Spec[] }
+  | { op: "seq"; steps: Spec[]; cleanup?: Spec }
+  | { op: "share" | "cancel"; part: Spec }
+  | { op: "cell" | "end" | "hold" | "never" | "shared" };
+
+interface Held {
+  at: number;
+  kids: number[];
+}
+/** A body that runs: its spec, the step it is at and its answer so far. */
+interface Task {
+  spec: Spec;
+  step: number;
+  text: string;
+  held?: Held;
+  cleaning?: number;
+  cleaned?: boolean;
+}
+interface Operation {
+  answer: number[];
+  state: "open" | "done";
+}
+/** A collection: its elements' run, or a map's entries. */
+interface Store {
+  base: number;
+  count: number;
+  entries: [number, number, number][];
+}
+
+type Next = (bound: number) => number;
+
 /** A generator of numbers below a bound, the same every run. */
-function random(seed) {
+function random(seed: number): Next {
   let state = BigInt(seed) + 0x9e37_79b9n;
   return (bound) => {
     state = (state * 6364136223846793005n + 1442695040888963407n) & ((1n << 64n) - 1n);
@@ -34,8 +71,8 @@ function random(seed) {
 }
 
 // The wire format, written from its description alone.
-function uleb(value) {
-  const out = [];
+function uleb(value: number | bigint): number[] {
+  const out: number[] = [];
   let rest = BigInt.asUintN(64, BigInt(value));
   for (; rest >= 128n; rest >>= 7n) {
     out.push(Number(rest & 127n) | 128);
@@ -43,26 +80,52 @@ function uleb(value) {
   return [...out, Number(rest)];
 }
 
-const sleb = (value) => uleb((BigInt(value) << 1n) ^ (BigInt(value) >> 63n));
-const wire = (text) => {
+const sleb = (value: number | bigint): number[] =>
+  uleb((BigInt(value) << 1n) ^ (BigInt(value) >> 63n));
+const wire = (text: string): number[] => {
   const bytes = encoder.encode(text);
   return [...uleb(bytes.length), ...bytes];
 };
-const floats = (value, size) => {
+const floats = (value: number, size: 4 | 8): number[] => {
   const view = new DataView(new ArrayBuffer(size));
   (size === 8 ? view.setFloat64 : view.setFloat32).call(view, 0, value, true);
   return [...new Uint8Array(view.buffer)];
 };
 
+/** Steps whose parts are held elsewhere: a race alone, and a join. */
+const HOLD: Spec = { op: "race", parts: [] };
+const JOIN: Spec = { op: "join", parts: [] };
+
 /** A world whose host has slow operations and whose bodies are the test's. */
 class World extends Model {
-  constructor(kind) {
-    const self = {};
+  // Host operations by handle: a slot in its low 20 bits, then the
+  // generation that tells it from the last one there.
+  ops = new Map<number, Operation>();
+  slots: { generation: number; used: boolean }[] = [];
+  /** The last handle that ended. */
+  stale?: number;
+  tasks = new Map<number, Task>();
+  cells = new Map<number, Pointer>();
+  stores = new Map<number, Store>();
+  polls = new Map<number, number>();
+  reports: string[] = [];
+  /** The arguments of the last host call. */
+  seen: Dynamic[] = [];
+  /** The task that one body made and another may end. */
+  shared = 0;
+  onHook?: () => void;
+  /** Takes what a root that is a join answers, as a test says. */
+  reportRoom: (room: Pointer) => number = () => assert.fail("the root is no join");
+  /** Makes the root task's frame, as a test says. */
+  rootFrame: () => number = () => assert.fail("the test has no root");
+
+  constructor(kind: string) {
+    const self: { world?: Dynamic } = {};
     const bind =
-      (name) =>
-      (...args) =>
+      (name: string) =>
+      (...args: Dynamic[]): Dynamic =>
         self.world[name](...args);
-    const given = Object.fromEntries(
+    const given: Given = Object.fromEntries(
       [
         ["root", "makeRoot"],
         ["report", "report"],
@@ -92,30 +155,20 @@ class World extends Model {
         "ping.start": bind("startPing"),
         "ping.finish": bind("finish"),
         call: bind("call"),
-        size: (...args) => ((self.world.seen = args), 41),
-        handle: (...args) => ((self.world.seen = args), 9),
+        size: (...args: Dynamic[]) => ((self.world.seen = args), 41),
+        handle: (...args: Dynamic[]) => ((self.world.seen = args), 9),
       },
       "hd:rt": { abort: bind("abort"), block: bind("block") },
     };
-    super(modules.get(kind), kind, given);
+    super(moduleOf(modules, kind), kind, given);
     self.world = this;
-    this.kind = kind;
-    this.x.Stack.value = this.ptr(65536 * 2);
-    this.x.StackLimit.value = this.ptr(65536 + 32768);
-    // Host operations by handle: a slot in its low 20 bits, then the
-    // generation that tells it from the last one there.
-    this.ops = new Map();
-    this.slots = [];
-    this.tasks = new Map();
-    this.cells = new Map();
-    this.stores = new Map();
-    this.polls = new Map();
-    this.reports = [];
+    this.wasm.Stack.value = this.ptr(65536 * 2);
+    this.wasm.StackLimit.value = this.ptr(65536 + 32768);
   }
 
   // The host.
 
-  open(answer) {
+  open(answer: number[]): number {
     let slot = this.slots.findIndex((item) => !item.used);
     if (slot < 0) {
       slot = this.slots.push({ generation: 0, used: false }) - 1;
@@ -128,37 +181,37 @@ class World extends Model {
     return handle;
   }
 
-  write(bytes, at = 0) {
-    const short = at + bytes.length - this.x.buffer.buffer.byteLength;
+  write(bytes: ArrayLike<number>, at = 0): number {
+    const short = at + bytes.length - this.wasm.buffer.buffer.byteLength;
     if (short > 0) {
-      this.x.buffer.grow(Math.ceil(short / 65536));
+      this.wasm.buffer.grow(Math.ceil(short / 65536));
     }
-    new Uint8Array(this.x.buffer.buffer).set(bytes, at);
+    new Uint8Array(this.wasm.buffer.buffer).set(bytes, at);
     return at + bytes.length;
   }
 
-  start(count, length) {
+  start(count: number, length: number): [number, number] {
     // The argument is a text alone, so its bytes, not its codec's.
     const text = this.buffer(length);
     const answer = wire(`${text}${count}`);
     return text.startsWith("!") ? [0, this.write(answer)] : [1, this.open(answer)];
   }
 
-  startPing(size, length) {
-    this.seen = [size, [...new Uint8Array(this.x.buffer.buffer, 0, length)]];
+  startPing(size: number, length: number): [number, number] {
+    this.seen = [size, [...new Uint8Array(this.wasm.buffer.buffer, 0, length)]];
     return [1, this.open([2, 5])];
   }
 
-  finish(handle) {
+  finish(handle: number): number {
     const op = this.close(handle, "done");
     return this.write(op.answer);
   }
 
-  abort(handle) {
+  abort(handle: number): void {
     this.close(handle);
   }
 
-  close(handle, state) {
+  close(handle: number, state?: Operation["state"]): Operation {
     const op = this.ops.get(handle);
     assert(op, `handle ${handle} is not open`);
     if (state) {
@@ -170,77 +223,74 @@ class World extends Model {
     return op;
   }
 
-  waiting() {
+  waiting(): number[] {
     return [...this.ops].filter(([, op]) => op.state === "open").map(([handle]) => handle);
   }
 
   /** Completes `handles`, and tells the program so. */
-  complete(handles) {
+  complete(handles: number[]): number {
     for (const handle of handles) {
-      if (this.ops.has(handle)) {
-        this.ops.get(handle).state = "done";
+      const op = this.ops.get(handle);
+      if (op) {
+        op.state = "done";
       }
     }
     this.write(new Uint8Array(new Int32Array(handles).buffer));
     return handles.length;
   }
 
-  wake(handles) {
-    this.x.wake(this.complete(handles));
+  wake(handles: number[]): void {
+    this.wasm.wake(this.complete(handles));
   }
 
-  call(...args) {
+  call(...args: Dynamic[]): number {
     this.seen = args;
     return this.write(wire("called"));
   }
 
-  block() {
+  block(): number {
     return this.complete(this.waiting());
   }
 
-  runHook() {
+  runHook(): void {
     this.log.push("hook");
     this.onHook?.();
   }
 
   // Frames.
 
-  flags(at) {
+  flags(at: Pointer): number {
     return this.view.getUint32(Number(at) + F_FLAGS, true);
   }
 
-  mark(at, on, off = 0) {
+  mark(at: Pointer, on: number, off = 0): void {
     this.view.setUint32(Number(at) + F_FLAGS, (this.flags(at) & ~off) | on, true);
   }
 
-  slot(at, field) {
-    return this.x.table.get(this.ptr32(this.view.getUint32(Number(at) + field, true)));
+  slot(at: Pointer, field: number): Dynamic {
+    return this.wasm.table.get(this.view.getUint32(Number(at) + field, true));
   }
 
-  ptr32(item) {
-    return item;
-  }
-
-  poll(at) {
+  poll(at: Pointer): Dynamic {
     const key = Number(at);
     this.polls.set(key, (this.polls.get(key) ?? 0) + 1);
     return this.unmarked(key, () => this.slot(key, F_POLL)(this.ptr(key)));
   }
 
   /** What `run` answers, which leaves the collector's mark as it was. */
-  unmarked(at, run) {
+  unmarked(at: Pointer, run: () => Dynamic): Dynamic {
     const before = this.flags(at) & RUNNING;
     const out = run();
     assert.equal(this.flags(at) & RUNNING, before);
     return out;
   }
 
-  cancel(at) {
+  cancel(at: Pointer): void {
     this.unmarked(at, () => this.slot(at, F_CANCEL)(this.ptr(Number(at))));
   }
 
   /** The bytes of a text that is given up. */
-  taken(text) {
+  taken(text: Pointer[]): string {
     const out = this.read(text);
     if (Number(text[1])) {
       this.drop(text);
@@ -249,16 +299,16 @@ class World extends Model {
   }
 
   /** A list of tasks, which its holder owns. */
-  list(specs) {
+  list(specs: Spec[]): Held {
     const kids = specs.map((spec) => this.make(spec));
-    const at = Number(this.x.new(this.ptr(Math.max(8, kids.length * this.word)), 0));
+    const at = Number(this.wasm.new(this.ptr(Math.max(8, kids.length * this.word)), 0));
     for (const [index, kid] of kids.entries()) {
       this.store(at + index * this.word, kid);
     }
     return { at, kids };
   }
 
-  dropList({ at, kids }) {
+  dropList({ at, kids }: Held): void {
     for (const kid of kids) {
       this.drop(this.ptr(kid));
     }
@@ -266,41 +316,41 @@ class World extends Model {
   }
 
   /** The cold frame of the text task `spec` describes. */
-  make(spec) {
-    let at;
+  make(spec: Spec): number {
+    let at: Pointer;
     if (spec.op === "text") {
       const text = this.text(spec.text);
       const name = spec.given ? "given_cold" : "lent_cold";
-      at = this.x[name](this.ptr(0), ...text, spec.count);
+      at = this.wasm[name](this.ptr(0), ...text, spec.count);
       if (!spec.given) {
         this.drop(text);
       }
     } else if (spec.op === "race") {
       const held = this.list(spec.parts);
-      at = this.x.race(this.ptr(held.at), this.ptr(held.kids.length));
+      at = this.wasm.race(this.ptr(held.at), this.ptr(held.kids.length));
       // Its holder is a body of its own.
-      const outer = Number(this.x.frame());
+      const outer = Number(this.wasm.frame());
       this.tasks.set(outer, { spec: { op: "hold" }, step: 0, text: "", held });
-      this.store(outer + F_CHILD, at);
+      this.store(outer + F_CHILD, Number(at));
       return outer;
     } else if (spec.op === "never") {
-      at = this.x.pending_cold();
+      at = this.wasm.pending_cold();
     } else {
-      at = this.x.frame();
+      at = this.wasm.frame();
       this.tasks.set(Number(at), { spec, step: 0, text: "" });
     }
     return Number(at);
   }
 
   /** Starts a body's step: its child's frame, or its text at once. */
-  begin(task, step) {
+  begin(task: Task, step: Spec): { at?: Pointer; text?: string } {
     if (step.op === "join") {
       task.held = this.list(step.parts);
-      return { at: this.x.join(this.ptr(task.held.at), this.ptr(task.held.kids.length)) };
+      return { at: this.wasm.join(this.ptr(task.held.at), this.ptr(task.held.kids.length)) };
     }
     if (step.op === "cell") {
-      const cell = this.x.wait_cell();
-      const at = this.x.wait_cold(cell);
+      const cell = this.wasm.wait_cell();
+      const at = this.wasm.wait_cold(cell);
       this.cells.set(Number(cell), at);
       return { at };
     }
@@ -311,7 +361,7 @@ class World extends Model {
     }
     if (step.op === "end") {
       // `cancel!` of a task that another body made.
-      const at = this.x.cleanup_cold(this.ptr(this.shared));
+      const at = this.wasm.cleanup_cold(this.ptr(this.shared));
       this.drop(this.ptr(this.shared));
       return { at };
     }
@@ -321,14 +371,14 @@ class World extends Model {
       if (ready) {
         this.taken(text);
       }
-      const at = this.x.cleanup_cold(this.ptr(kid));
+      const at = this.wasm.cleanup_cold(this.ptr(kid));
       this.drop(this.ptr(kid));
       return { at };
     }
     if (step.op === "drive") {
       const text = this.text(step.text);
       const name = `${step.given ? "given" : "lent"}_${step.slot ? "slot" : "drive"}`;
-      const [at, ...got] = this.x[name](this.ptr(0), ...text, step.count);
+      const [at, ...got] = this.wasm[name](this.ptr(0), ...text, step.count);
       if (!step.given) {
         this.drop(text);
       }
@@ -338,10 +388,11 @@ class World extends Model {
   }
 
   /** What a step's child answered, as text. */
-  answer(task, step, got) {
+  answer({ held }: Pick<Task, "held">, step: Spec, got: Pointer[]): string {
     if (step.op === "join") {
+      assert(held);
       const room = Number(got[0]);
-      const texts = task.held.kids.map((_, index) => {
+      const texts = held.kids.map((_, index) => {
         const at = room + 2 * index * this.word;
         return this.taken([this.ptr(this.load(at)), this.ptr(this.load(at + this.word))]);
       });
@@ -360,8 +411,8 @@ class World extends Model {
     return this.taken(got);
   }
 
-  endChild(at, task) {
-    this.x.release_ref(this.ptr(this.load(at + F_CHILD)));
+  endChild(at: number, task: Task): void {
+    this.wasm.release_ref(this.ptr(this.load(at + F_CHILD)));
     this.store(at + F_CHILD, 0);
     if (task.held) {
       this.dropList(task.held);
@@ -371,14 +422,23 @@ class World extends Model {
 
   // The bodies: a step after another, then a cleanup when it is cancelled.
 
-  pollTask(frame) {
+  /** The task whose frame is at `at`. */
+  task(at: number): Task {
+    const task = this.tasks.get(at);
+    assert(task, `no task has its frame at ${at}`);
+    return task;
+  }
+
+  pollTask(frame: Pointer): Dynamic[] {
     const at = Number(frame);
     const none = [0, this.ptr(0), this.ptr(0)];
-    if (this.x.poll_check(frame)) {
+    if (this.wasm.poll_check(frame)) {
       return none;
     }
-    const task = this.tasks.get(at);
-    const steps = task.spec.op === "hold" ? [{ op: "race" }] : task.spec.steps;
+    const task = this.task(at);
+    const { spec } = task;
+    assert(spec.op === "seq" || spec.op === "hold");
+    const steps = spec.op === "seq" ? spec.steps : [HOLD];
     this.mark(at, ACTIVE);
     while (task.step < steps.length) {
       const step = steps[task.step];
@@ -389,7 +449,7 @@ class World extends Model {
           task.step += 1;
           continue;
         }
-        this.store(at + F_CHILD, child);
+        this.store(at + F_CHILD, Number(child));
         // A driven child was polled when it was made.
         if (step.op === "drive") {
           this.mark(at, 0, ACTIVE);
@@ -411,10 +471,10 @@ class World extends Model {
     return [1, ...this.text(task.text)];
   }
 
-  cancelTask(frame) {
+  cancelTask(frame: Pointer): void {
     const at = Number(frame);
-    const task = this.tasks.get(at);
-    if (!this.x.cancel_check(frame)) {
+    const task = this.task(at);
+    if (!this.wasm.cancel_check(frame)) {
       return;
     }
     this.mark(at, ACTIVE);
@@ -423,27 +483,28 @@ class World extends Model {
   }
 
   /** Whether the body still unwinds. */
-  unwind(at, task) {
+  unwind(at: number, task: Task): boolean {
     if (!task.cleaning && this.load(at + F_CHILD)) {
-      if (this.x.cancel_child(this.ptr(at))) {
+      if (this.wasm.cancel_child(this.ptr(at))) {
         return true;
       }
       this.endChild(at, task);
     }
-    if (task.spec.cleanup === undefined || task.cleaned) {
+    const cleanup = task.spec.op === "seq" ? task.spec.cleanup : undefined;
+    if (cleanup === undefined || task.cleaned) {
       return false;
     }
     if (!task.cleaning) {
-      if (this.x.Aband.value) {
+      if (this.wasm.Aband.value) {
         return false;
       }
-      task.cleaning = this.make(task.spec.cleanup);
+      task.cleaning = this.make(cleanup);
     }
     const [ready, ...text] = this.poll(task.cleaning);
     if (ready) {
       assert(this.taken(text).length > 0);
       this.log.push("cleaned");
-    } else if (!this.x.Aband.value) {
+    } else if (!this.wasm.Aband.value) {
       return true;
     } else {
       this.cancel(task.cleaning);
@@ -452,9 +513,9 @@ class World extends Model {
     return false;
   }
 
-  dropTask(frame) {
+  dropTask(frame: Pointer): void {
     const at = Number(frame);
-    const task = this.tasks.get(at);
+    const task = this.task(at);
     if (this.load(at + F_CHILD)) {
       this.endChild(at, task);
     }
@@ -464,19 +525,19 @@ class World extends Model {
     this.tasks.delete(at);
   }
 
-  makeRoot() {
+  makeRoot(): Pointer {
     return this.ptr(this.rootFrame());
   }
 
-  report(...text) {
+  report(...text: Pointer[]): number {
     this.reports.push(this.taken(text));
     return 7;
   }
 
-  signal() {
+  signal(): void {
     for (const [cell, at] of this.cells) {
       this.cells.delete(cell);
-      this.x.wait_signal(this.ptr(cell));
+      this.wasm.wait_signal(this.ptr(cell));
       this.drop(this.ptr(cell));
       assert(at);
     }
@@ -484,47 +545,49 @@ class World extends Model {
 
   // Collections: a held one is the address of a block that names it.
 
-  collection(held) {
-    return this.stores.get(this.load(Number(held)));
+  collection(held: Pointer): Store {
+    const store = this.stores.get(this.load(Number(held)));
+    assert(store, `${held} holds no collection`);
+    return store;
   }
 
-  withCapacity() {
-    const at = Number(this.x.new(this.ptr(8), 0));
+  withCapacity(): Pointer[] {
+    const at = Number(this.wasm.new(this.ptr(8), 0));
     this.stores.set(at, { base: 0, count: 0, entries: [] });
     return [this.ptr(at), this.ptr(0)];
   }
 
-  room(count, size) {
-    return this.x.new(this.ptr(Number(count) * Number(size)), 0);
+  room(count: Pointer, size: Pointer): Pointer {
+    return this.wasm.new(this.ptr(Number(count) * Number(size)), 0);
   }
 
-  runOfRoom(room, count) {
+  runOfRoom(room: Pointer, count: Pointer): Pointer[] {
     return [room, count];
   }
 
-  extend(held, base, count) {
+  extend(held: Pointer, base: Pointer, count: Pointer): void {
     Object.assign(this.collection(held), { base: Number(base), count: Number(count) });
   }
 
-  spanBase(held) {
+  spanBase(held: Pointer): Pointer {
     return this.ptr(this.collection(held).base);
   }
 
-  spanLen(held) {
+  spanLen(held: Pointer): Pointer {
     return this.ptr(this.collection(held).count);
   }
 
-  insert(held, key, at, length) {
+  insert(held: Pointer, key: number, at: Pointer, length: Pointer): void {
     if (Number(length)) {
       this.retain(Number(at));
     }
     this.collection(held).entries.push([key, Number(at), Number(length)]);
   }
 
-  iter(held) {
+  iter(held: Pointer): Pointer[] {
     const { entries } = this.collection(held);
     const stride = 4 * this.word;
-    const at = Number(this.x.new(this.ptr(8 + entries.length * stride), 0));
+    const at = Number(this.wasm.new(this.ptr(8 + entries.length * stride), 0));
     this.view.setUint32(at, entries.length, true);
     for (const [index, [key, text, length]] of entries.entries()) {
       const entry = at + 8 + index * stride;
@@ -535,11 +598,11 @@ class World extends Model {
     return [this.ptr(at), 0];
   }
 
-  cursorLen(cursor) {
+  cursorLen(cursor: Pointer): Pointer {
     return this.ptr(this.view.getUint32(this.load(Number(cursor)), true));
   }
 
-  next(cursor) {
+  next(cursor: Pointer): Pointer[] {
     const at = this.load(Number(cursor));
     const index = this.view.getUint32(Number(cursor) + this.word, true);
     if (index >= this.view.getUint32(at, true)) {
@@ -550,22 +613,22 @@ class World extends Model {
     return [this.ptr(entry), this.ptr(entry + 2 * this.word)];
   }
 
-  writeCodec(at) {
+  writeCodec(at: Pointer): Pointer[] {
     return this.text(String(this.view.getBigInt64(Number(at), true)));
   }
 
-  readCodec(...text) {
+  readCodec(...text: Pointer[]): bigint {
     return BigInt(this.taken(text));
   }
 
   /** Everything ended: no operation, body, or block is left. */
-  done() {
+  done(): void {
     assert.deepEqual([...this.ops], []);
     assert.equal(this.tasks.size, 0);
-    assert.equal(Number(this.x.Root.value), 0);
-    assert.equal(Number(this.x.BlockingWakes.value), 0);
+    assert.equal(Number(this.wasm.Root.value), 0);
+    assert.equal(Number(this.wasm.BlockingWakes.value), 0);
     for (const table of ["WakeTab", "NodeTab"]) {
-      const at = Number(this.x[table]?.value ?? 0);
+      const at = Number(this.wasm[table]?.value ?? 0);
       if (at) {
         this.free(at);
       }
@@ -575,7 +638,7 @@ class World extends Model {
 }
 
 each("validates", ALL, (kind) => {
-  const names = WebAssembly.Module.exports(modules.get(kind)).map((entry) => entry.name);
+  const names = WebAssembly.Module.exports(moduleOf(modules, kind)).map((entry) => entry.name);
   assert(names.includes("wake"));
 });
 
@@ -583,7 +646,7 @@ each("an operation starts, waits and finishes once", ALL, (kind) => {
   for (const name of ["lent_cold", "given_cold"]) {
     const world = new World(kind);
     const text = world.text("a");
-    const at = world.x[name](world.ptr(0), ...text, 5);
+    const at = world.wasm[name](world.ptr(0), ...text, 5);
     assert.equal(world.count(Number(text[0])), name === "lent_cold" ? 2 : 1);
     if (name === "lent_cold") {
       world.drop(text);
@@ -615,7 +678,7 @@ each("a drive makes no frame for an answer at once", ALL, (kind) => {
       const text = world.text("!now");
       const before = world.live.size;
       const storage = how === "block" ? [world.ptr(4096 + 8)] : [];
-      const [at, ...got] = world.x[`${name}_${how}`](world.ptr(0), ...text, 1, ...storage);
+      const [at, ...got] = world.wasm[`${name}_${how}`](world.ptr(0), ...text, 1, ...storage);
       assert.equal(Number(at), 0);
       assert.equal(world.taken(got), "!now1");
       if (how !== "slot") {
@@ -636,7 +699,12 @@ each("a blocking drive waits in its caller's frame", ALL, (kind) => {
       const texts = [world.text("a"), world.text("b"), world.text("c")];
       const at = texts.map((text, index) => {
         const storage = 8192 + 256 * index;
-        const [frame] = world.x[`${name}_block`](world.ptr(0), ...text, index, world.ptr(storage));
+        const [frame] = world.wasm[`${name}_block`](
+          world.ptr(0),
+          ...text,
+          index,
+          world.ptr(storage),
+        );
         assert.equal(Number(frame), storage);
         return storage;
       });
@@ -660,7 +728,7 @@ each("a blocking drive waits in its caller's frame", ALL, (kind) => {
         const glue = world.view.getInt32(at[index] + field, true);
         assert.equal(glue >= 0, name === "given");
         if (glue >= 0) {
-          world.x.table.get(glue)(world.ptr(at[index]));
+          world.wasm.table.get(glue)(world.ptr(at[index]));
         } else {
           world.drop(text);
         }
@@ -673,7 +741,7 @@ each("a blocking drive waits in its caller's frame", ALL, (kind) => {
 each("structured arguments and tags cross", ALL, (kind) => {
   const world = new World(kind);
   const text = world.text("hé");
-  const [at] = world.x.ping_drive(world.ptr(0), world.ptr(77), -3, ...text);
+  const [at] = world.wasm.ping_drive(world.ptr(0), world.ptr(77), -3, ...text);
   assert.deepEqual(world.seen, [77, [...sleb(-3), ...wire("hé")]]);
   assert.deepEqual(world.poll(at), [0, 0, 0]);
   world.wake(world.waiting());
@@ -682,7 +750,7 @@ each("structured arguments and tags cross", ALL, (kind) => {
   world.drop(text);
 
   const [lhs, rhs] = [world.text("x"), world.text("yz")];
-  const got = world.x.call(world.ptr(0), ...lhs, world.ptr(6), 2.5, 8, ...rhs);
+  const got = world.wasm.call(world.ptr(0), ...lhs, world.ptr(6), 2.5, 8, ...rhs);
   const bytes = [...encoder.encode("x"), ...sleb(8), ...wire("yz")];
   assert.deepEqual(world.seen, [6, 2.5, bytes.length]);
   assert.equal(world.taken(got), "called");
@@ -692,11 +760,11 @@ each("structured arguments and tags cross", ALL, (kind) => {
   const held = world.withCapacity();
   world.store(4096, Number(held[0]));
   world.extend(4096, 512, 3);
-  assert.equal(Number(world.x.size(world.ptr(0), world.ptr(4096))), 41);
+  assert.equal(Number(world.wasm.size(world.ptr(0), world.ptr(4096))), 41);
   assert.deepEqual(world.seen.map(Number), [512, 3]);
   world.drop(held);
   world.view.setInt32(4096, 13, true);
-  assert.equal(world.x.handle(world.ptr(4096), 1n << 40n, world.ptr(1)), 9);
+  assert.equal(world.wasm.handle(world.ptr(4096), 1n << 40n, world.ptr(1)), 9);
   assert.deepEqual(world.seen, [13, 1n << 40n]);
   world.done();
 });
@@ -708,15 +776,15 @@ each("a frame takes over what a cold call saved", ALL, (kind) => {
   world.bytes.fill(0, saved, saved + 56);
   world.store(saved + 8, Number(text[0]));
   // Made for its slots alone, it takes no count until it is handed out.
-  const [at, owes] = world.x.frame_ensure(world.ptr(0), world.ptr(saved), 0, 0);
-  world.tasks.set(Number(at), { spec: { op: "hold" } });
+  const [at, owes] = world.wasm.frame_ensure(world.ptr(0), world.ptr(saved), 0, 0);
+  world.tasks.set(Number(at), { spec: { op: "hold" }, step: 0, text: "" });
   assert.equal(owes, 1);
   assert.equal(world.flags(at), RUNNING);
   assert.equal(world.load(Number(at) + 48), Number(text[0]));
   assert.equal(world.count(Number(text[0])), 1);
-  assert.deepEqual(world.x.frame_ensure(at, world.ptr(saved), owes, 1), [at, 0]);
+  assert.deepEqual(world.wasm.frame_ensure(at, world.ptr(saved), owes, 1), [at, 0]);
   assert.equal(world.count(Number(text[0])), 2);
-  assert.deepEqual(world.x.frame_ensure(at, world.ptr(saved), 0, 1), [at, 0]);
+  assert.deepEqual(world.wasm.frame_ensure(at, world.ptr(saved), 0, 1), [at, 0]);
   world.drop(text);
   world.drop(text);
   world.drop(at);
@@ -727,20 +795,20 @@ each("a frame is polled by one caller, and not once it is done", ALL, (kind) => 
   for (const [flags, message] of [
     [ACTIVE, /suspension-reentrant-poll/],
     [DONE, /suspension-invalid-state/],
-  ]) {
+  ] as const) {
     const world = new World(kind);
-    const at = world.x.frame();
+    const at = world.wasm.frame();
     world.mark(at, flags);
     assert.match(
-      world.trap(() => world.x.poll_check(at)),
+      world.trap(() => world.wasm.poll_check(at)),
       message,
     );
   }
   const world = new World(kind);
-  const at = world.x.frame();
+  const at = world.wasm.frame();
   world.mark(at, ACTIVE);
   assert.match(
-    world.trap(() => world.x.cancel_check(at)),
+    world.trap(() => world.wasm.cancel_check(at)),
     /suspension-reentrant-poll/,
   );
   // A frame that ended is left as it is; one that unwinds goes on.
@@ -751,7 +819,7 @@ each("a frame is polled by one caller, and not once it is done", ALL, (kind) => 
     [CANCELLED | UNWINDING, 1, CANCELLED | UNWINDING],
   ]) {
     world.mark(at, flags, 0xffff);
-    assert.equal(world.x.cancel_check(at), goes);
+    assert.equal(world.wasm.cancel_check(at), goes);
     assert.equal(world.flags(at), after);
   }
 });
@@ -761,33 +829,31 @@ each("a join polls only the tasks that woke", WAKERS, (kind) => {
     const world = new World(kind);
     const next = random(size);
     const parts = Array.from({ length: size }, (_, index) => ({
-      op: "text",
+      op: "text" as const,
       text: "t",
       count: index,
     }));
-    let kids = [];
+    let held: Held = { at: 0, kids: [] };
     world.rootFrame = () => {
-      const held = world.list(parts);
-      ({ kids } = held);
-      world.held = held;
-      return Number(world.x.join(world.ptr(held.at), world.ptr(size)));
+      held = world.list(parts);
+      return Number(world.wasm.join(world.ptr(held.at), world.ptr(size)));
     };
-    let texts;
+    let texts: string[] = [];
     world.reportRoom = (room) => {
-      texts = world.answer({ held: { kids } }, { op: "join" }, [room]).slice(1, -1).split(",");
+      texts = world.answer({ held }, JOIN, [room]).slice(1, -1).split(",");
       return 7;
     };
-    let status = world.x.poll_room(0);
-    assert.equal(world.x.AllPolls.value, size);
+    let status = world.wasm.poll_room(0);
+    assert.equal(world.wasm.AllPolls.value, size);
     let rounds = 0;
     while (status === -1) {
       const open = world.waiting();
       // One of them, or a few.
       const some = open.filter((_, index) => index === 0 || next(open.length) < 9);
-      const before = world.x.AllPolls.value;
+      const before = world.wasm.AllPolls.value;
       world.wake(some);
-      status = world.x.poll_room(0);
-      assert.equal(world.x.AllPolls.value - before, some.length);
+      status = world.wasm.poll_room(0);
+      assert.equal(world.wasm.AllPolls.value - before, some.length);
       rounds += 1;
     }
     assert(rounds <= size);
@@ -798,7 +864,7 @@ each("a join polls only the tasks that woke", WAKERS, (kind) => {
         parts.map((part) => `t${part.count}`),
       );
     }
-    world.dropList(world.held);
+    world.dropList(held);
     world.done();
   }
 });
@@ -810,30 +876,30 @@ each("a race's first ready task wins", WAKERS, (kind) => {
       op: "race",
       parts: ["a", "b", "c"].map((text, count) => ({ op: "text", text, count })),
     });
-  assert.equal(world.x.poll(0), -1);
+  assert.equal(world.wasm.poll(0), -1);
   const [, lhs, rhs] = world.waiting();
   world.wake([rhs, lhs]);
-  assert.equal(world.x.poll(0), 7);
+  assert.equal(world.wasm.poll(0), 7);
   assert.deepEqual(world.reports, ["b1"]);
   world.done();
 
   const none = new World(kind);
   none.rootFrame = () => none.make({ op: "race", parts: [] });
   assert.match(
-    none.trap(() => none.x.poll(0)),
+    none.trap(() => none.wasm.poll(0)),
     /explicit-panic: `race!` of an empty list/,
   );
 });
 
 /** A root that is a join of `parts`, and what it answers as text. */
-function joined(world, parts) {
-  let held;
+function joined(world: World, parts: () => Spec[]): () => void {
+  let held: Held = { at: 0, kids: [] };
   world.rootFrame = () => {
     held = world.list(parts());
-    return Number(world.x.join(world.ptr(held.at), world.ptr(held.kids.length)));
+    return Number(world.wasm.join(world.ptr(held.at), world.ptr(held.kids.length)));
   };
   world.reportRoom = (room) => {
-    world.reports.push(world.answer({ held }, { op: "join" }, [room]));
+    world.reports.push(world.answer({ held }, JOIN, [room]));
     return 7;
   };
   return () => world.dropList(held);
@@ -844,24 +910,24 @@ each("a task that another cancels ends the join that waits on it", WAKERS, (kind
   const drop = joined(world, () => {
     world.shared = world.make({ op: "text", text: "a", count: 0 });
     world.retain(world.shared);
-    const other = { op: "seq", steps: [{ op: "text", text: "b", count: 0 }, { op: "end" }] };
+    const other: Spec = { op: "seq", steps: [{ op: "text", text: "b", count: 0 }, { op: "end" }] };
     const make = world.make.bind(world);
     world.make = (spec) => (spec.op === "shared" ? world.shared : make(spec));
     return [{ op: "shared" }, other];
   });
-  assert.equal(world.x.poll_room(0), -1);
+  assert.equal(world.wasm.poll_room(0), -1);
   const [, handle] = world.waiting();
   world.wake([handle]);
   // No completion follows, as the host's operation was aborted.
-  assert.equal(world.x.poll_room(0), -2);
+  assert.equal(world.wasm.poll_room(0), -2);
   drop();
   world.done();
 });
 
 each("a cleanup wakes who cancels, not who made the task", WAKERS, (kind) => {
   const world = new World(kind);
-  const text = (name) => ({ op: "text", text: name, count: 0 });
-  const slow = { op: "seq", steps: [text("a")], cleanup: text("b") };
+  const text = (name: string): Spec => ({ op: "text", text: name, count: 0 });
+  const slow: Spec = { op: "seq", steps: [text("a")], cleanup: text("b") };
   const drop = joined(world, () => [
     {
       op: "seq",
@@ -869,11 +935,11 @@ each("a cleanup wakes who cancels, not who made the task", WAKERS, (kind) => {
     },
     { op: "seq", steps: [text("c"), { op: "end" }] },
   ]);
-  assert.equal(world.x.poll_room(0), -1);
+  assert.equal(world.wasm.poll_room(0), -1);
   world.wake([world.waiting()[1]]);
-  assert.equal(world.x.poll_room(0), -1);
+  assert.equal(world.wasm.poll_room(0), -1);
   world.wake(world.waiting());
-  assert.equal(world.x.poll_room(0), 7);
+  assert.equal(world.wasm.poll_room(0), 7);
   assert.deepEqual(world.reports, ["[s,c0k]"]);
   drop();
   world.done();
@@ -882,9 +948,9 @@ each("a cleanup wakes who cancels, not who made the task", WAKERS, (kind) => {
 each("one driver owns a root", ALL, (kind) => {
   const world = new World(kind);
   world.rootFrame = () => world.make({ op: "text", text: "a", count: 0 });
-  assert.equal(world.x.poll(3), -1);
+  assert.equal(world.wasm.poll(3), -1);
   assert.match(
-    world.trap(() => world.x.poll(4)),
+    world.trap(() => world.wasm.poll(4)),
     /suspension-competing-driver/,
   );
 });
@@ -893,34 +959,35 @@ test("the idle hook runs where every task waits (wasm32)", () => {
   const world = new World("wasm32");
   // A closure object, whose code is in the fourth slot.
   world.view.setUint32(4096, 3, true);
-  world.x.idle_hook(4096);
+  world.wasm.idle_hook(4096);
   world.rootFrame = () => world.make({ op: "seq", steps: [{ op: "cell" }, { op: "cell" }] });
   world.onHook = () => world.signal();
-  assert.equal(world.x.poll(0), 7);
+  assert.equal(world.wasm.poll(0), 7);
   assert.deepEqual(world.reports, ["cc"]);
   assert.equal(world.log.filter((item) => item === "hook").length, 2);
   world.onHook = undefined;
-  assert.equal(world.x.idle_block(), 0);
+  assert.equal(world.wasm.idle_block(), 0);
   world.done();
 });
 
 /** A random task of texts, joins, races, cells and cancels. */
-function grow(next, depth, wide, alone) {
+function grow(next: Next, depth: number, wide: boolean): Spec {
   const text = () => ({
-    op: "text",
+    op: "text" as const,
     text: `${next(4) ? "" : "!"}${"abcdef"[next(6)]}`,
     count: next(3),
     given: next(2) === 0,
   });
-  const some = (least, most, make) => Array.from({ length: least + next(most - least + 1) }, make);
-  const task = (level) => {
+  const some = (least: number, most: number, make: () => Spec): Spec[] =>
+    Array.from({ length: least + next(most - least + 1) }, make);
+  const task = (level: number): Spec => {
     if (level === 0 || next(4) === 0) {
       return text();
     }
     if (wide && next(3) === 0) {
       return { op: "race", parts: some(1, 4, () => task(level - 1)) };
     }
-    const steps = some(1, 3, () => {
+    const steps = some(1, 3, (): Spec => {
       const kind = next(wide ? 7 : 2);
       if (kind === 0) {
         return { ...text(), op: "drive", slot: next(2) === 0 };
@@ -939,18 +1006,18 @@ function grow(next, depth, wide, alone) {
     const cleanup = wide && next(2) === 0 ? text() : undefined;
     return { op: "seq", steps, cleanup };
   };
-  return alone ?? task(depth);
+  return task(depth);
 }
 
 /** Whether `text` from `at` on may be what `spec` answers: each end of it. */
-function ends(spec, text, starts) {
+function ends(spec: Spec, text: string, starts: Set<number>): Set<number> {
   if (spec.op === "race") {
     return new Set(spec.parts.flatMap((part) => [...ends(part, text, starts)]));
   }
   if (spec.op === "seq") {
     return spec.steps.reduce((from, step) => ends(step, text, from), starts);
   }
-  const after = (from, tokens) =>
+  const after = (from: Set<number>, tokens: string[]): Set<number> =>
     new Set(
       [...from].flatMap((at) =>
         tokens.filter((token) => text.startsWith(token, at)).map((token) => at + token.length),
@@ -969,11 +1036,12 @@ function ends(spec, text, starts) {
   if (spec.op === "cancel") {
     return after(starts, ["k", "x"]);
   }
+  assert(spec.op === "text" || spec.op === "drive");
   return after(starts, [`${spec.text}${spec.count}`]);
 }
 
 /** One round of the host and of who else holds the root. */
-function disturb(world, next, cancels, seed) {
+function disturb(world: World, next: Next, cancels: boolean, seed: number): void {
   const open = world.waiting();
   const some = open.filter(() => next(3) === 0);
   if (some.length === 0 && open.length) {
@@ -991,7 +1059,7 @@ function disturb(world, next, cancels, seed) {
     world.signal();
   }
   if (cancels && next(3) === 0) {
-    world.x[next(3) ? "entry_cancel" : "entry_abandon"]();
+    world.wasm[next(3) ? "entry_cancel" : "entry_abandon"]();
   }
 }
 
@@ -1004,13 +1072,13 @@ each("random tasks under random schedules end as they should", ALL, (kind) => {
     const spec = grow(next, 3, wide);
     const cancels = wide && next(3) === 0;
     world.rootFrame = () => world.make(spec);
-    let status = world.x.poll(0);
+    let status = world.wasm.poll(0);
     let rounds = 0;
     while (status === -1) {
       rounds += 1;
       assert(rounds < 2000, `seed ${seed} does not end`);
       disturb(world, next, cancels, seed);
-      status = world.x.poll(0);
+      status = world.wasm.poll(0);
     }
     if (status === 7) {
       const [text] = world.reports;
@@ -1032,7 +1100,7 @@ each("random tasks under random schedules end as they should", ALL, (kind) => {
 
 // The codecs.
 
-const VALUES = {
+const VALUES: Record<string, number[][]> = {
   bool: [[0], [1]],
   i8: [-128, -1, 0, 127].map(sleb),
   u16: [0, 127, 128, 65535].map(uleb),
@@ -1070,14 +1138,14 @@ each("every codec writes what it read, and counts what it made", ALL, (kind) => 
       const inward = name === "codec" ? "in_codec" : name;
       const outward = name === "codec" ? "out_codec" : name;
       world.write(bytes, 11);
-      const got = [world.x[`dec_${inward}`](11)].flat();
+      const got = [world.wasm[`dec_${inward}`](11)].flat();
       const at = got.pop();
       assert.equal(at, 11 + bytes.length, name);
       // Over other bytes, across the page's end.
       const from = 65536 - 1;
-      const after = world.x[`enc_${outward}`](from, ...got);
+      const after = world.wasm[`enc_${outward}`](from, ...got);
       assert.equal(after, from + bytes.length, name);
-      const written = [...new Uint8Array(world.x.buffer.buffer, from, bytes.length)];
+      const written = [...new Uint8Array(world.wasm.buffer.buffer, from, bytes.length)];
       assert.deepEqual(written, bytes, name);
       if (name === "object") {
         world.drop(got[0]);
@@ -1089,14 +1157,14 @@ each("every codec writes what it read, and counts what it made", ALL, (kind) => 
           world.free(block);
         }
       }
-      assert.equal(Number(world.x.Stack.value), 65536 * 2);
+      assert.equal(Number(world.wasm.Stack.value), 65536 * 2);
       world.done();
     }
   }
 });
 
 each("a decoder refuses what no value encodes to", ALL, (kind) => {
-  const refused = [
+  const refused: [string, number[], RegExp][] = [
     ["bool", [2], /out of range/],
     ["i8", sleb(128), /out of range/],
     ["u16", uleb(65536), /out of range/],
@@ -1118,14 +1186,14 @@ each("a decoder refuses what no value encodes to", ALL, (kind) => {
     const world = new World(kind);
     world.write(bytes);
     assert.match(
-      world.trap(() => world.x[`dec_${name}`](0)),
+      world.trap(() => world.wasm[`dec_${name}`](0)),
       message,
       name,
     );
   }
   const world = new World(kind);
   assert.match(
-    world.trap(() => world.x.dec_never(0)),
+    world.trap(() => world.wasm.dec_never(0)),
     /host-contract: read answered, but it never returns/,
   );
 });
@@ -1143,10 +1211,12 @@ each("no bytes make a decoder read past the buffer", ALL, (kind) => {
       : Array.from({ length: next(12) }, () => next(256) & (next(2) ? 255 : 7));
     world.write(bytes, 65536 - bytes.length);
     try {
-      const got = [world.x[`dec_${name}`](65536 - bytes.length)].flat();
+      const got = [world.wasm[`dec_${name}`](65536 - bytes.length)].flat();
       assert(got.pop() <= 65536);
     } catch (error) {
-      assert(error instanceof WebAssembly.RuntimeError, error);
+      if (!(error instanceof WebAssembly.RuntimeError)) {
+        throw error;
+      }
       assert.match(world.stderr.join(""), /host-contract/);
     }
   }
@@ -1155,22 +1225,22 @@ each("no bytes make a decoder read past the buffer", ALL, (kind) => {
 each("a value that reaches itself is refused", ALL, (kind) => {
   const world = new World(kind);
   world.write([...sleb(3), ...wire("held")]);
-  const [at] = world.x.dec_object(0);
+  const [at] = world.wasm.dec_object(0);
   const mark = 0x4000_0000;
   world.view.setUint32(Number(at) - 8, mark | 1, true);
   assert.match(
-    world.trap(() => world.x.enc_object(0, at)),
+    world.trap(() => world.wasm.enc_object(0, at)),
     /boundary-cycle/,
   );
   world.view.setUint32(Number(at) - 8, 1, true);
-  world.x.enc_object(0, at);
+  world.wasm.enc_object(0, at);
   assert.equal(world.view.getUint32(Number(at) - 8, true), 1);
 });
 
 each("the buffer cannot grow past its memory", ["wasm32"], (kind) => {
   const world = new World(kind);
-  world.x.fit(65537);
-  assert.equal(world.x.buffer.buffer.byteLength, 131072);
-  world.x.fit(131072);
-  assert.equal(world.x.buffer.buffer.byteLength, 131072);
+  world.wasm.fit(65537);
+  assert.equal(world.wasm.buffer.buffer.byteLength, 131072);
+  world.wasm.fit(131072);
+  assert.equal(world.wasm.buffer.buffer.byteLength, 131072);
 });
