@@ -204,7 +204,7 @@ impl Link:
         for id in used(before, after, false):
             kind := match &self.names[id]:
                 _ if self.quiet[id].is_some() => "q"
-                _ if counted.contains_key(&id) => counted[id]
+                _ if counted.contains_key(&id) => counted[&id]
                 .Shim(_, retain, _, _) =>
                     if retain: "+" else: "-"
                 .CellDrop(_) => "-"
