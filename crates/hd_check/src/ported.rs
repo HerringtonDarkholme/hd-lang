@@ -536,22 +536,26 @@ impl Ported {
         })
     }
 
-    /// The first form of the module that hd's checker does not support, and
-    /// what it is of: a body, the module's declarations or a derivation.
-    fn unsupported(&self, names: &Names<'_>, path: &str) -> Option<(NodeIdx, String)> {
-        for key in &self.order {
-            if let Given::Declined(why) = &self.bodies[key] {
-                return Some((key.node, format!("{why}, in `{}`", names.path(key.def))));
+    /// Each form of the module that hd's checker does not support, and what it
+    /// is of: a body, the module's declarations or a derivation.
+    fn unsupported(&self, names: &Names<'_>, path: &str) -> Vec<(NodeIdx, String)> {
+        let bodies = self.order.iter().filter_map(|key| match &self.bodies[key] {
+            Given::Declined(why) => {
+                let item = names.path(key.def).to_string();
+                hd_base::stage_log::left("check", || format!("{item} {:?}", key.part), why);
+                Some((key.node, format!("{why}, in `{item}`")))
             }
-        }
-        let whole = |why: &String| (NodeIdx::NONE, format!("{why}, in `{path}`"));
-        if let Some(why) = &self.head.left {
-            return Some(whole(why));
-        }
-        match &self.head.derived {
-            Derivations::Left(why) => Some(whole(why)),
+            Given::Checked { .. } | Given::Refused(_) => None,
+        });
+        let derived = match &self.head.derived {
+            Derivations::Left(why) => Some(why),
             Derivations::Made { .. } => None,
-        }
+        };
+        let whole = self.head.left.iter().chain(derived).map(|why| {
+            hd_base::stage_log::left("check", || path.to_owned(), why);
+            (NodeIdx::NONE, format!("{why}, in `{path}`"))
+        });
+        bodies.chain(whole).collect()
     }
 
     #[must_use]
@@ -614,8 +618,9 @@ impl Ported {
             report(file, &cases.errors, diags);
         }
         // One in a module with an error may owe it to that.
+        let unsupported = self.unsupported(names, path);
         if !diags.has_errors()
-            && let Some((node, what)) = self.unsupported(names, path)
+            && let Some((node, what)) = unsupported.into_iter().next()
         {
             let span = src.span(match node {
                 NodeIdx::NONE => src.root(),

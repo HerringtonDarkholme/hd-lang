@@ -14176,11 +14176,13 @@ impl ProgramEnv for Env<'_> {
             _ => s.row,
         };
         let names = self.run.names();
+        // A row keeps the projections in its keys, and `Kv[T::Out]` is the
+        // key that the binding of `T::Out` gives (`req.key.identity`).
         let keys: Vec<Ty> = pool
             .row_data(row)
             .keys
             .into_iter()
-            .map(|k| self.low(k))
+            .map(|k| self.low(hd_mono::close(pool, self, k)))
             .collect();
         hd_mono::key_order(pool, &|d| names.path_hash(d), keys)
     }
