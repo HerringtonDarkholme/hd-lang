@@ -32,12 +32,11 @@ impl Declared for Names:
 
 fn folded(b: &mut Body) -> usize:
     let pool: *mut Pool = box(new_pool())
-    paths := Paths::new()
     let mut known = canons()
     shape := Shape {}
     let mut cx = FactCx {
         pool: pool,
-        paths: &paths,
+        paths: box(Paths::new()),
         canons: &mut known,
         env: box(Names {}),
         shape: &shape,

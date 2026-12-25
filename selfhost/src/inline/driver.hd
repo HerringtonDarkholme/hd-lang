@@ -72,7 +72,7 @@ use pkg.mono.value.Value
 use pkg.tir.body.{Body, KIND_FN, word}
 use pkg.tir.facts.{call_lends, local_in_place, params}
 use pkg.tir.rechoose.rechoose
-use pkg.tir.retype.{substitute_body, opaque_types}
+use pkg.tir.retype.{substitute_body, open_types}
 use pkg.tir.splice.push_record
 use pkg.tir.stores.local_stores
 use pkg.tir.tag.{AWAIT, CALL, CALL_VALUE, CLOSURE, DEFAULT_CALL, ITEM_REF, LOOP, REF}
@@ -414,7 +414,7 @@ impl[C < RowCost] Inliner[C]:
             p := &self.policy
             # The answers come first: the substitution holds the pool.
             let mut opened: Map[u32, u32] = {}
-            for ty in opaque_types(pool, &t.body):
+            for ty in open_types(pool, &t.body, false):
                 match p.passes.reveal(pool, ty):
                     .Some(u) => opened[ty] = u
                     .None => pass

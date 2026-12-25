@@ -94,21 +94,24 @@ pub fn inst_type_words(b: &Body, i: usize, out: &mut List[(usize, bool)]) -> voi
         if b.record_len(b.b[i]) == 5:
             out.push((w + 5, true))
 
-## The distinct types `b` records that hold an opaque result, those of its
-## type lists included. One flag test per type word.
-pub fn opaque_types(pool: &Pool, b: &Body) -> List[u32]:
+## The distinct types `b` records that hold an opaque result, or with
+## `assoc` a projection too, those of its type lists included: what a caller
+## that must not hold the pool while it opens them asks for first. One flag
+## test per type word.
+pub fn open_types(pool: &Pool, b: &Body, assoc: bool) -> List[u32]:
+    # A list's flags join its items'.
+    open := fn(pool: &Pool, w: u32) -> bool: pool.has_opaque(w) || (assoc && pool.has_assoc(w))
     let mut out: List[u32] = []
     for col in [&b.ty, &b.local_ty]:
         for t in col:
-            if pool.has_opaque(*t):
+            if open(pool, *t):
                 out.push(*t)
     for (t, _) in &b.consts:
-        if pool.has_opaque(t):
+        if open(pool, t):
             out.push(t)
     for (at, is_list) in record_type_words(b):
         w := b.extra[at]
-        # A list's flags join its items'.
-        if !pool.has_opaque(w):
+        if !open(pool, w):
             continue
         if is_list:
             out.extend(pool.list_items(w))

@@ -9,19 +9,28 @@
 ## a later build knows when to build it again. A kept answer keeps the
 ## driver's note of that, and a job names the notes it used, as rustc's
 ## queries replay a cached answer's edges.
-use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.inline.program.{ClosureCode, Hashed}
+use pkg.opt.structures.env.{Supplied, Traversal}
 use pkg.program.asker.Asker
+use pkg.program.reads.{Reads, reads}
 use pkg.program.facts.{
     CallFacts,
+    EffectFacts,
     ItemFacts,
+    Known,
     TypeFacts,
     read_call,
+    read_effects,
     read_item,
+    read_known,
     read_type,
     unknown_item,
     unknown_type,
 }
-use pkg.tir.body.{CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee}
+use pkg.tir.body.{CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee, Body}
+use pkg.tir.rechoose.{Chosen}
+use pkg.tir.wire.{read_body}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{Pool, new_pool}
 use pkg.types.wire.{Reader, TableWriter, read_tables, reader, table_writer, writer}
@@ -41,10 +50,20 @@ pub struct Build:
     calls: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[CallFacts]]
     # The item `std`'s `Buffer` is, once asked.
     buffer: *mut (u32?)
-    # The notes the running job used.
-    notes: *mut Set[u32]
+    bodies: *mut Map[u32, Kept[(*Hashed)?]]
+    effects: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[EffectFacts]]
+    callers: *mut Map[u32, Kept[u32]]
+    choices: *mut Map[(u32, u32, u32), Kept[Chosen?]]
+    # A type closed, or with its opaque results opened alone.
+    closed: *mut Map[(u32, bool), Kept[u32]]
+    shares: *mut Map[u32, Kept[bool]]
+    constants: *mut Map[u32, Kept[(u32, u32)?]]
+    once: *mut Map[(u32, u32), Kept[(*Body, Hash128)?]]
+    inert: *mut Map[(u32, u32), Kept[(bool, Hash128)?]]
+    pub reads: *mut Reads
     # Why the running job is declined: the first question with no answer yet.
     declined: *mut string
+    pub known: *mut Known
     pub release: bool
     pub wasm64: bool
 
@@ -58,8 +77,18 @@ pub fn new_build(asker: *mut dyn Asker, release: bool, wasm64: bool) -> Build:
         items: box({}),
         calls: box({}),
         buffer: box(.None),
-        notes: box(Set::new()),
+        bodies: box({}),
+        effects: box({}),
+        callers: box({}),
+        choices: box({}),
+        closed: box({}),
+        shares: box({}),
+        constants: box({}),
+        once: box({}),
+        inert: box({}),
+        reads: box(reads()),
         declined: box(""),
+        known: box(Known {}),
         release,
         wasm64,
     }
@@ -71,6 +100,17 @@ fn key_of(c: &Callee) -> ((u32, u32, u32), (u32, u32, u32, u32)):
             ((1, trait_, method), (self_ty, targs, choice, value))
 
 impl Build:
+    ## Reads what the settings say the stage knows by name; whether it reads.
+    pub fn learn(&self, r: &mut Reader) -> bool:
+        let mut pool = self.pool
+        let mut paths = self.paths
+        let mut known = self.known
+        match read_known(r, &mut *pool, &mut *paths):
+            .Some(found) =>
+                *known = found
+                true
+            .None => false
+
     ## Leaves the running job to the Rust passes, for `why`.
     pub fn decline(&self, why: string) -> void:
         let mut declined = self.declined
@@ -86,16 +126,38 @@ impl Build:
 
     ## The notes of the answers the job that ends here used, in order.
     pub fn take_notes(&self) -> List[u32]:
-        let mut notes = self.notes
-        let mut out = [for n in &*notes => *n]
-        notes.clear()
-        out.sort()
-        out
+        let mut reads = self.reads
+        reads.take()
 
     fn used(&self, note: u32) -> void:
-        if note != NONE:
-            let mut notes = self.notes
-            _ := notes.insert(note)
+        let mut reads = self.reads
+        reads.note(note)
+
+    # What `memo` keeps for `key`, noted as used.
+    fn kept[K < Eq & Hash, T < Clone](&self, memo: *mut Map[K, Kept[T]], key: &K) -> T?:
+        match memo.get(key):
+            .Some(known) =>
+                self.used(known.note)
+                .Some(known.value.clone())
+            .None => .None
+
+    # Keeps `value` for `key`; or, where the answer `r` did not read,
+    # declines the job for `why`.
+    fn keep[K < Eq & Hash, T < Clone](
+        &self,
+        memo: *mut Map[K, Kept[T]],
+        key: K,
+        value: T,
+        r: &Reader,
+        note: u32,
+        why: string,
+    ) -> T:
+        if !r.ok():
+            self.decline(why)
+            return value
+        let mut memo = memo
+        memo[key] = Kept { value: value.clone(), note }
+        value
 
     # The answer to a `kind` question about what `tables` names, by `words`,
     # and its note.
@@ -124,7 +186,9 @@ impl Build:
             self.decline("a type with no wire form")
             return unknown_type()
         let (mut r, note) = self.ask("type", &tables, &[row])
-        found := read_type(&mut r)
+        let mut pool = self.pool
+        let mut paths = self.paths
+        found := read_type(&mut r, &mut *pool, &mut *paths)
         if !r.ok():
             self.decline("a type the driver does not know")
             return unknown_type()
@@ -171,7 +235,9 @@ impl Build:
         let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
         let (mut r, note) = self.ask("item", &tables, &[row])
-        found := read_item(&mut r)
+        let mut pool = self.pool
+        let mut paths = self.paths
+        found := read_item(&mut r, &mut *pool, &mut *paths)
         if !r.ok():
             self.decline("an item the driver does not know")
             return unknown_item()
@@ -191,15 +257,9 @@ impl Build:
             self.decline("a callee with no wire form")
             return CallFacts {}
         let (mut r, note) = self.ask("call", &tables, &words)
-        let mut found = read_call(&mut r)
-        if r.u8() != 0:
-            let mut pool = self.pool
-            let mut paths = self.paths
-            match read_tables(&mut r, &mut *pool, &mut *paths, &[]):
-                .Some(named) =>
-                    def := named.def(r.u32()).unwrap_or(NONE)
-                    found.target = .Some((def, named.list(r.u32()).unwrap_or(NONE)))
-                .None => pass
+        let mut pool = self.pool
+        let mut paths = self.paths
+        found := read_call(&mut r, &mut *pool, &mut *paths)
         if !r.ok():
             self.decline("a callee the driver does not know")
             return CallFacts {}
@@ -239,4 +299,305 @@ impl Build:
         if found == NONE:
             self.decline("no `Buffer`")
         *buffer = .Some(found)
+        found
+
+    # Tables that hold item `def` and the list `args`, with their rows.
+    fn item_words(&self, def: u32, args: u32) -> (TableWriter, List[u32])?:
+        let mut tables = table_writer()
+        row := tables.def(&*self.paths, def)
+        let .Some(list) = tables.list(&*self.pool, &*self.paths, args) else:
+            self.decline("type arguments with no wire form")
+            return .None
+        .Some((tables, [row, list]))
+
+    # Tables and an item's row, or `NONE`.
+    fn named_item(&self, r: &mut Reader) -> u32:
+        let mut pool = self.pool
+        let mut paths = self.paths
+        match read_tables(r, &mut *pool, &mut *paths, &[]):
+            .Some(tables) => tables.def_or_none(r.u32()).unwrap_or(NONE)
+            .None => NONE
+
+    # A byte, then a body's hash and wire form when it is 1.
+    fn hashed(&self, r: &mut Reader) -> Hashed?:
+        if r.u8() == 0:
+            return .None
+        hash := r.hash()
+        bytes := r.blob()
+        let mut pool = self.pool
+        let mut paths = self.paths
+        match read_body(bytes, &mut *pool, &mut *paths):
+            .Some(body) => .Some(Hashed { body, hash })
+            .None =>
+                self.decline("a body that does not read")
+                .None
+
+    ## The checked body of `def`, one object however often it is asked for.
+    pub fn body(&self, def: u32) -> (*Hashed)?:
+        match self.kept(self.bodies, &def):
+            .Some(known) => return known
+            .None => pass
+        let mut tables = table_writer()
+        row := tables.def(&*self.paths, def)
+        let (mut r, note) = self.ask("body", &tables, &[row])
+        let found: (*Hashed)? = match self.hashed(&mut r):
+            .Some(b) => .Some(box(b))
+            .None => .None
+        self.keep(self.bodies, def, found, &r, note, "a body the driver does not know")
+
+    ## What a call of `c` does by its callee's body and all it calls.
+    pub fn effect(&self, c: &Callee) -> EffectFacts:
+        key := key_of(c)
+        match self.kept(self.effects, &key):
+            .Some(known) => return known
+            .None => pass
+        let mut tables = table_writer()
+        let .Some(words) = self.callee_words(&mut tables, c) else:
+            self.decline("a callee with no wire form")
+            return EffectFacts {}
+        let (mut r, note) = self.ask("effects", &tables, &words)
+        found := read_effects(&mut r)
+        self.keep(self.effects, key, found, &r, note, "effects the driver does not know")
+
+    ## The one caller of `def`, or `NONE`.
+    pub fn sole_caller(&self, def: u32) -> u32:
+        match self.kept(self.callers, &def):
+            .Some(known) => return known
+            .None => pass
+        let mut tables = table_writer()
+        row := tables.def(&*self.paths, def)
+        let (mut r, note) = self.ask("sole_caller", &tables, &[row])
+        found := self.named_item(&mut r)
+        self.keep(self.callers, def, found, &r, note, "callers the driver does not know")
+
+    ## What `trait_`'s call at `self_ty` runs. The answer is a byte: 0 for
+    ## nothing selected; 1, tables and the impl's row; 2 and the builtin's
+    ## word.
+    pub fn choice(&self, trait_: u32, self_ty: u32, targs: u32) -> Chosen?:
+        key := (trait_, self_ty, targs)
+        match self.kept(self.choices, &key):
+            .Some(known) => return known
+            .None => pass
+        let (mut tables, words) = self.item_words(trait_, targs)?
+        let .Some(ty) = tables.ty(&*self.pool, &*self.paths, self_ty) else:
+            self.decline("a type with no wire form")
+            return .None
+        let (mut r, note) = self.ask("choice", &tables, &[words[0], ty, words[1]])
+        let found: Chosen? = match r.u8():
+            0 => .None
+            1 => .Some(.Impl(self.named_item(&mut r)))
+            _ => .Some(.Builtin(r.u32()))
+        self.keep(self.choices, key, found, &r, note, "a choice the driver does not know")
+
+    ## `t` with its opaque results opened and, unless `opened` alone, its
+    ## projections normalized; `NONE` where that cannot be. The answer is a
+    ## byte, and tables with the type's row when it is 1.
+    pub fn close(&self, t: u32, opened: bool) -> u32:
+        key := (t, opened)
+        match self.kept(self.closed, &key):
+            .Some(known) => return known
+            .None => pass
+        let mut tables = table_writer()
+        let .Some(row) = tables.ty(&*self.pool, &*self.paths, t) else:
+            self.decline("a type with no wire form")
+            return NONE
+        let (mut r, note) = self.ask(if opened: "reveal" else: "close", &tables, &[row])
+        found := if r.u8() != 0: self.named(&mut r) else: NONE
+        self.keep(self.closed, key, found, &r, note, "a type the driver does not know")
+
+    ## The generic local function `sub` of `def`'s instance at `args`,
+    ## instantiated from parameter `first` at `own` in `context`: its
+    ## arguments. The answer is a byte, and tables with their row when it is
+    ## 1.
+    pub fn lifted_args(
+        &self,
+        def: u32,
+        args: u32,
+        sub: u32,
+        first: u32,
+        own: u32,
+        context: u32,
+    ) -> u32?:
+        let (mut tables, words) = self.item_words(def, args)?
+        own_row := tables.list(&*self.pool, &*self.paths, own)
+        context_row := tables.list(&*self.pool, &*self.paths, context)
+        let (.Some(own), .Some(context)) = (own_row, context_row) else:
+            self.decline("type arguments with no wire form")
+            return .None
+        all := [words[0], words[1], sub, first, own, context]
+        let (mut r, _) = self.ask("lifted_args", &tables, &all)
+        found := if r.u8() != 0: self.named_list(&mut r) else: .None
+        if !r.ok():
+            self.decline("a local function the driver does not know")
+        found
+
+    # Tables and a type list's row.
+    pub fn named_list(&self, r: &mut Reader) -> u32?:
+        let mut pool = self.pool
+        let mut paths = self.paths
+        read_tables(r, &mut *pool, &mut *paths, &[])?.list(r.u32())
+
+    ## The body of the generic local function `def`'s instance at `args`
+    ## runs. The inliner keeps the copy it makes of it.
+    pub fn lifted(&self, def: u32, args: u32) -> Hashed?:
+        let (tables, words) = self.item_words(def, args)?
+        let (mut r, _) = self.ask("lifted", &tables, &words)
+        found := self.hashed(&mut r)
+        if !r.ok():
+            self.decline("a local function the driver does not know")
+        found
+
+    ## A built-once body: a handle factory's at its arguments ("once"), or a
+    ## module's init ("init"), one object however often it is asked for.
+    pub fn once(&self, kind: string, def: u32, args: u32) -> (*Body, Hash128)?:
+        key := (def, args)
+        match self.kept(self.once, &key):
+            .Some(known) => return known
+            .None => pass
+        let (tables, words) = self.item_words(def, args)?
+        let (mut r, note) = self.ask(kind, &tables, &words)
+        let found: (*Body, Hash128)? = match self.hashed(&mut r):
+            .Some(code) => .Some((box(code.body), code.hash))
+            .None => .None
+        self.keep(self.once, key, found, &r, note, "an instance the driver does not know")
+
+    ## A closure's code. After the body: a count, and a byte for each
+    ## capture, 1 for one shared through a cell.
+    pub fn closure(&self, t: u32) -> ClosureCode?:
+        let mut tables = table_writer()
+        let .Some(row) = tables.ty(&*self.pool, &*self.paths, t) else:
+            self.decline("a type with no wire form")
+            return .None
+        let (mut r, _) = self.ask("closure", &tables, &[row])
+        code := self.hashed(&mut r)?
+        shared := [for _ in 0..r.count() => r.u8() != 0]
+        if !r.ok():
+            self.decline("a closure the driver does not know")
+            return .None
+        .Some(ClosureCode { code, shared })
+
+    ## Whether closure `t` shares a captured variable through a cell.
+    pub fn closure_shares(&self, t: u32) -> bool:
+        match self.kept(self.shares, &t):
+            .Some(known) => return known
+            .None => pass
+        let mut tables = table_writer()
+        let .Some(row) = tables.ty(&*self.pool, &*self.paths, t) else:
+            self.decline("a type with no wire form")
+            return true
+        let (mut r, note) = self.ask("closure_shares", &tables, &[row])
+        found := r.u8() != 0
+        self.keep(self.shares, t, found, &r, note, "a closure the driver does not know")
+
+    ## The module init that stores constant `def`, and the value's word in
+    ## it. The answer is a byte, and tables, the init's row and that word
+    ## when it is 1. The init's body is [`Build.once`]'s, so a
+    ## module's constants share one.
+    pub fn constant(&self, def: u32) -> (u32, u32)?:
+        match self.kept(self.constants, &def):
+            .Some(known) => return known
+            .None => pass
+        let mut tables = table_writer()
+        row := tables.def(&*self.paths, def)
+        let (mut r, note) = self.ask("constant", &tables, &[row])
+        let found: (u32, u32)? = .None
+        if r.u8() != 0:
+            init := self.named_item(&mut r)
+            found = .Some((init, r.u32()))
+        self.keep(self.constants, def, found, &r, note, "a constant the driver does not know")
+
+    ## Whether the handle factory `def` at `args` runs only discardable
+    ## calls, and the digest that says so. The answer is a byte, and that
+    ## byte and hash when it is 1.
+    pub fn inert_handle(&self, def: u32, args: u32) -> (bool, Hash128)?:
+        key := (def, args)
+        match self.kept(self.inert, &key):
+            .Some(known) => return known
+            .None => pass
+        let (tables, words) = self.item_words(def, args)?
+        let (mut r, note) = self.ask("inert_handle", &tables, &words)
+        let found: (bool, Hash128)? = .None
+        if r.u8() != 0:
+            inert := r.u8() != 0
+            found = .Some((inert, r.hash()))
+        self.keep(self.inert, key, found, &r, note, "a handle the driver does not know")
+
+    ## The supplied traversal a call in `origin` runs. The request's words
+    ## are `origin`'s row, then the callee's. After the body: tables, the
+    ## arguments' row, and 0, 1 or 2 for a walk, a build or a description.
+    pub fn supplied(&self, origin: u32, c: &Callee) -> Supplied?:
+        let mut tables = table_writer()
+        let mut words = [tables.def(&*self.paths, origin)]
+        let .Some(callee) = self.callee_words(&mut tables, c) else:
+            self.decline("a callee with no wire form")
+            return .None
+        words.extend(callee)
+        let (mut r, _) = self.ask("supplied", &tables, &words)
+        let found: Supplied? = .None
+        match self.hashed(&mut r):
+            .Some(code) =>
+                args := self.named_list(&mut r).unwrap_or(NONE)
+                let kind: Traversal = match r.u8():
+                    0 => .Walk
+                    1 => .Build
+                    _ => .Describe
+                found = .Some(Supplied { body: code.body, hash: code.hash, args, kind })
+            .None => pass
+        if !r.ok():
+            self.decline("a traversal the driver does not know")
+        found
+
+    ## The dense supplied build. The words are the item's, the cursor, 1 for
+    ## a sequential one, and the subject or `NONE`; the answer a byte, a
+    ## hash no one reads and the body.
+    pub fn counted_build(
+        &self,
+        method: u32,
+        args: u32,
+        cursor: u32,
+        sequential: bool,
+        subject: u32?,
+    ) -> Body?:
+        let (tables, words) = self.item_words(method, args)?
+        let flag: u32 = if sequential: 1 else: 0
+        all := [words[0], words[1], cursor, flag, subject.unwrap_or(NONE)]
+        let (mut r, _) = self.ask("counted_build", &tables, &all)
+        found := self.hashed(&mut r)
+        if !r.ok():
+            self.decline("a build the driver does not know")
+        .Some(found?.body)
+
+    ## The private template collection selects for `c`. The answer is a byte,
+    ## and tables with the item's and its arguments' rows when it is 1.
+    pub fn template(&self, c: &Callee) -> (u32, u32)?:
+        let mut tables = table_writer()
+        let .Some(words) = self.callee_words(&mut tables, c) else:
+            self.decline("a callee with no wire form")
+            return .None
+        let (mut r, _) = self.ask("template", &tables, &words)
+        let found: (u32, u32)? = .None
+        if r.u8() != 0:
+            let mut pool = self.pool
+            let mut paths = self.paths
+            match read_tables(&mut r, &mut *pool, &mut *paths, &[]):
+                .Some(t) =>
+                    def := t.def(r.u32()).unwrap_or(NONE)
+                    found = .Some((def, t.list(r.u32()).unwrap_or(NONE)))
+                .None => pass
+        if !r.ok():
+            self.decline("a template the driver does not know")
+        found
+
+    ## Whether `def` is an inherent method of the directory type behind the
+    ## reference `receiver`, or of its list: one byte.
+    pub fn directory(&self, def: u32, receiver: u32) -> bool:
+        let mut tables = table_writer()
+        item := tables.def(&*self.paths, def)
+        let .Some(row) = tables.ty(&*self.pool, &*self.paths, receiver) else:
+            self.decline("a type with no wire form")
+            return false
+        let (mut r, _) = self.ask("directory", &tables, &[item, row])
+        found := r.u8() != 0
+        if !r.ok():
+            self.decline("a method the driver does not know")
         found

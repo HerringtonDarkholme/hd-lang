@@ -45,7 +45,7 @@ use pkg.types.pool.{BOOL, EMPTY_LIST, Pool, VOID}
 ## What the source proof of facts reads, besides the program.
 pub struct Facts[S]:
     pub sources: S
-    pub paths: Paths
+    pub paths: *mut Paths
     pub canons: Canons
     pub shape: Shape
     ## The shape a metadata factory is read with: its literal records count.
@@ -130,7 +130,7 @@ pub fn specialize_calls[S < Sources](
     prepare_sources(
         &mut origins,
         pool,
-        &facts.paths,
+        &*facts.paths,
         &mut facts.canons,
         &facts.factory_shape,
         &mut sources,
@@ -160,7 +160,7 @@ pub fn specialize_calls[S < Sources](
     let none: (fn(u32) -> string?)? = .None
     values := origins.analyze(
         pool,
-        &facts.paths,
+        &*facts.paths,
         &mut facts.canons,
         &facts.shape,
         b,
@@ -207,7 +207,7 @@ pub fn specialize_calls[S < Sources](
             continue
         if excluded.contains(&origins.read_list(origin)):
             continue
-        identity := origins.type_identity(pool, &facts.paths, &mut facts.canons, want)
+        identity := origins.type_identity(pool, &*facts.paths, &mut facts.canons, want)
         # The sole-use shared borrow and its call give the two rows of the
         # literal and its `Some`. The factory stays: only `inert_handle` may
         # later prove its effects removable.

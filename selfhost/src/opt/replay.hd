@@ -481,7 +481,7 @@ fn run_fact_calls(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
     t := taped(r)
     let mut facts = Facts {
         sources: Factories { t },
-        paths: r.paths.clone(),
+        paths: box(r.paths.clone()),
         canons: canons(),
         shape: t.shape(false),
         factory_shape: t.shape(true),

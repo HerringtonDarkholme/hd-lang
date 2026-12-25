@@ -167,7 +167,7 @@ fn asked(pool: *mut Pool, n: usize, factory: u32, test: u32, targs: u32, ty: u32
 fn facts() -> Facts[Factories]:
     Facts {
         sources: Factories {},
-        paths: Paths::new(),
+        paths: box(Paths::new()),
         canons: canons(),
         shape: Shape { items: .Some(5), facts: .Some(6) },
         factory_shape: Shape {

@@ -622,7 +622,7 @@ impl Passing:
         }
         let mut facts = Facts {
             sources: Factories { t },
-            paths: (*t.paths).clone(),
+            paths: t.paths,
             canons: canons(),
             shape: t.shape(false),
             factory_shape: t.shape(true),
@@ -642,7 +642,7 @@ impl Passing:
         let mut known = canons()
         let mut cx = FactCx {
             pool,
-            paths: &*self.t.paths,
+            paths: self.t.paths,
             canons: &mut known,
             env: self.t,
             shape: &shape,
