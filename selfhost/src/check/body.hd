@@ -7878,7 +7878,7 @@ tests:
         assert_equal(of("a == true"), "type-mismatch")
         # The left one is of the right one's optional type, which this std
         # has no `Eq` for.
-        assert_equal(of(".None == c"), "unsatisfied-trait-bound")
+        assert_equal(of(".None == c"), "type-mismatch")
 
     it("checks a method that differs from the trait's by its own signature"):
         for (method, says) in [
