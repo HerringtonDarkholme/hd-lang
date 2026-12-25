@@ -9714,3 +9714,9 @@ lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-call.hd
 lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-method.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.call.pointer
 lang/references/pointer-loans/same-root/pointer-loan-same-root-observer-notify.hd	type	reject	lang/13-values-and-references.md#r-ref.excl.place
 lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-outlives-root.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.call.pointer
+lang/grammar/declarations/a-receiver-belongs-to-a-method.hd	type	reject	lang/02-grammar.md#r-grammar.fn.receiver
+lang/types/generics/type-argument-defaults/fn-type-without-its-inputs-is-partial-generic-arguments.hd	type	reject	lang/04-type-system.md#r-types.generic.default.written-missing
+lang/names/scope-kinds/a-top-level-name-is-bound-once.hd	type	reject	lang/03-names-and-scopes.md#r-names.bind.no-redeclare
+lang/control-flow/match-expressions/data-patterns/a-pattern-of-another-type.hd	type	reject	lang/06-control-flow.md#r-flow.match.data.nominal
+lang/expressions/collection-literals/an-empty-top-level-list-needs-a-type.hd	type	reject	lang/05-expressions.md#r-expr.collection.empty.error
+lang/functions/declarations/an-omitted-result-that-is-a-function.hd	runtime	accept	lang/07-functions.md#r-fn.decl.result-inferred
