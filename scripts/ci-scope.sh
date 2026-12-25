@@ -47,7 +47,7 @@ else
   else
     echo "packages=false"
   fi
-  if echo "$changed" | grep -qE '^(crates/hd_cache/|crates/hd_run_wasmtime/|crates/hd_run/|crates/hd_command/|host/|\.github/|Cargo\.lock$|Cargo\.toml$|rust-toolchain)'; then
+  if echo "$changed" | grep -qE '^(crates/hd_cache/|crates/hd_run_wasmtime/|crates/hd_run/|crates/hd_command/|crates/hd_stages/|host/|\.github/|Cargo\.lock$|Cargo\.toml$|rust-toolchain)'; then
     echo "run=true"
   else
     echo "run=false"

@@ -5,9 +5,34 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-# `tools/src/publish_crates.hd` stages `stages/` into the package.
-include = ["/src/**", "/build.rs", "/stages/**"]
+# `tools/src/publish_crates.hd` stages `stages/` and `host/` into the package.
+include = ["/src/**", "/build.rs", "/stages/**", "/host/**"]
 description = "The compiler stages written in hd, as WebAssembly modules (hd compiler internals, no stable API; install `hd-lang`)"
+
+[features]
+# The runner on a Node process, with the host it runs. The browser has none.
+node = ["dep:hd_run", "dep:libc", "dep:nix", "dep:rustix", "dep:process-wrap", "dep:windows-sys"]
+# The syntax stage as a test process's parser (`src/testing.rs`).
+testing = ["node"]
+
+[dependencies]
+hd_base = { workspace = true }
+hd_run = { workspace = true, optional = true }
+hd_syntax = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "=0.2.190", optional = true }
+nix = { version = "=0.31.3", default-features = false, features = ["signal", "fs"], optional = true }
+rustix = { version = "=1.1.6", default-features = false, features = ["process", "std"], optional = true }
+
+# The Node process helper owns the child Job before it runs.
+[target.'cfg(windows)'.dependencies]
+process-wrap = { version = "=10.0.1", default-features = false, features = ["std", "job-object", "process-group"], optional = true }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"], optional = true }
+
+[dev-dependencies]
+hd_node = { path = "../hd_node" }
+hd_stages = { path = ".", features = ["testing"] }
 
 [lints]
 workspace = true

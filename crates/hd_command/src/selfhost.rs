@@ -15,7 +15,7 @@
 //! `hd_driver::result_key`), the key `hd build --release` keeps its
 //! `.cwasm` under. A warm run reads the sources' stamps and maps the
 //! image; it compiles nothing. An `hd` without Wasmtime runs the stages in
-//! a Node process (`engine/node_stage.rs`), and its image is the Wasm.
+//! a Node process (`hd_stages::node`), and its image is the Wasm.
 //!
 //! A build that leaves the Rust implementation of a stage out
 //! (`Ported::alone`) always runs the ported one, and can build no program
@@ -29,6 +29,7 @@
 use std::path::{Path, PathBuf};
 
 use hd_driver::selfhost::{Front, Ported};
+use hd_stages::Program;
 
 use crate::disk;
 use crate::report::Reporter;
@@ -64,7 +65,7 @@ pub(crate) fn install() -> Result<(), String> {
     let mut images: Vec<(Program, hd_base::Hash128, PathBuf)> = Vec::new();
     let mut keys = Vec::new();
     for stage in &stages {
-        let program = Program::of(*stage, &stages);
+        let program = program_of(*stage, &stages);
         let known = images.iter().find(|(p, ..)| *p == program);
         let key = if let Some((_, key, _)) = known {
             *key
@@ -84,47 +85,16 @@ pub(crate) fn install() -> Result<(), String> {
     hd_driver::selfhost::install(runner, &keys)
 }
 
-/// A program of the package that runs selected stages.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Program {
-    /// The syntax stage alone, an instance per file.
-    Syntax,
-    /// The parser, the resolver and the checker, an instance per run.
-    Front,
-    /// The check stage alone, an instance per unit.
-    Check,
-    /// The optimizer's stage, an instance per thread that cleans bodies.
-    Opt,
-    /// The emit stage, an instance per link.
-    Emit,
-    /// The formatter, an instance per command ([`crate::formatter`]). No
-    /// stage of a build, so `HD_SELFHOST` does not name it.
-    Format,
-}
-
-impl Program {
-    /// The program that runs `stage` when `selected` are selected.
-    fn of(stage: Ported, selected: &[Ported]) -> Program {
-        match stage {
-            Ported::Opt => Program::Opt,
-            Ported::Resolve => Program::Front,
-            // The front stage holds what these two read.
-            Ported::Syntax | Ported::Check if selected.contains(&Ported::Resolve) => Program::Front,
-            Ported::Check => Program::Check,
-            Ported::Syntax => Program::Syntax,
-            Ported::Emit => Program::Emit,
-        }
-    }
-
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Program::Syntax => "syntax",
-            Program::Front => "front",
-            Program::Check => "check",
-            Program::Opt => "opt",
-            Program::Emit => "emit",
-            Program::Format => "fmt",
-        }
+/// The program that runs `stage` when `selected` are selected.
+fn program_of(stage: Ported, selected: &[Ported]) -> Program {
+    match stage {
+        Ported::Opt => Program::Opt,
+        Ported::Resolve => Program::Front,
+        // The front stage holds what these two read.
+        Ported::Syntax | Ported::Check if selected.contains(&Ported::Resolve) => Program::Front,
+        Ported::Check => Program::Check,
+        Ported::Syntax => Program::Syntax,
+        Ported::Emit => Program::Emit,
     }
 }
 

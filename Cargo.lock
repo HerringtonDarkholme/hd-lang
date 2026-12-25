@@ -884,6 +884,7 @@ dependencies = [
  "hd_run",
  "hd_run_wasmtime",
  "hd_sched",
+ "hd_stages",
  "hd_structure",
  "hd_syntax",
  "hd_testkit",
@@ -1114,6 +1115,18 @@ dependencies = [
 [[package]]
 name = "hd_stages"
 version = "0.0.14"
+dependencies = [
+ "hd_base",
+ "hd_node",
+ "hd_run",
+ "hd_stages",
+ "hd_syntax",
+ "libc",
+ "nix",
+ "process-wrap",
+ "rustix",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "hd_structure"
@@ -1151,6 +1164,7 @@ dependencies = [
  "hd_node",
  "hd_project",
  "hd_sched",
+ "hd_stages",
  "hd_syntax",
  "serde",
  "shlex",

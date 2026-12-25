@@ -1,11 +1,55 @@
-#![forbid(unsafe_code)]
 //! The compiler's stages written in hd (`selfhost/`), as portable Wasm
 //! modules that the last release built (`scripts/build-stages.sh`). They are
 //! bytes of the program that runs them, as the Node host is, so `cargo
 //! install`, a test binary and a shipped `hd` find them alike.
 //!
+//! [`node`] runs them in a Node process: `hd_command`'s builds without
+//! Wasmtime use it, and tests, by `hd_testkit`.
+//!
 //! Prior art: rustc and Go build themselves with an earlier release of
 //! themselves; hd does so for the stages only, since Rust builds the rest.
+
+pub mod columns;
+#[cfg(feature = "node")]
+pub mod node;
+mod runner;
+#[cfg(feature = "testing")]
+pub mod testing;
+
+pub use runner::{COLUMNS, Front, Given, StageRunner, UnitColumns};
+
+/// A program of the package that runs selected stages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Program {
+    /// The syntax stage alone, an instance per file.
+    Syntax,
+    /// The parser, the resolver and the checker, an instance per run.
+    Front,
+    /// The check stage alone, an instance per unit.
+    Check,
+    /// The optimizer's stage, an instance per thread that cleans bodies.
+    Opt,
+    /// The emit stage, an instance per link.
+    Emit,
+    /// The formatter, an instance per command. No
+    /// stage of a build, so `HD_SELFHOST` does not name it.
+    Format,
+}
+
+impl Program {
+    /// The name in `selfhost/`: `src/bin/<name>_stage.hd`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Program::Syntax => "syntax",
+            Program::Front => "front",
+            Program::Check => "check",
+            Program::Opt => "opt",
+            Program::Emit => "emit",
+            Program::Format => "fmt",
+        }
+    }
+}
 
 /// A stage's module, or how to get it when this build has none.
 pub type Stage = Result<&'static [u8], &'static str>;

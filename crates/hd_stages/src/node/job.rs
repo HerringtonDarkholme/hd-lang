@@ -9,7 +9,8 @@ use std::io;
 use std::ops::{Deref, DerefMut};
 use std::process::{Child, Command, ExitStatus};
 
-pub(crate) struct NodeChild {
+/// A Node process. Dropping it kills it, and its group.
+pub struct NodeChild {
     #[cfg(not(windows))]
     child: Child,
     #[cfg(windows)]
@@ -57,8 +58,13 @@ impl DerefMut for NodeChild {
     }
 }
 
+/// Starts `command`, whose process ends with this one. With `foreground` it
+/// takes the terminal.
+///
+/// # Errors
+/// The process does not start.
 // cost: one Node process; O(argument bytes) setup and fixed owner resources.
-pub(crate) fn spawn(command: Command, foreground: bool) -> io::Result<NodeChild> {
+pub fn spawn(command: Command, foreground: bool) -> io::Result<NodeChild> {
     #[cfg(not(windows))]
     let mut command = command;
     #[cfg(target_os = "linux")]
@@ -155,7 +161,9 @@ fn inherit_owner(command: &mut Command) -> io::Result<std::io::PipeWriter> {
 }
 
 impl NodeChild {
-    pub(crate) fn wait(&mut self) -> io::Result<ExitStatus> {
+    /// # Errors
+    /// The operating system refuses.
+    pub fn wait(&mut self) -> io::Result<ExitStatus> {
         if let Some(status) = self.status {
             return Ok(status);
         }
@@ -164,14 +172,18 @@ impl NodeChild {
         Ok(status)
     }
 
-    pub(crate) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+    /// # Errors
+    /// The operating system refuses.
+    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
         if self.status.is_none() {
             self.status = self.deref_mut().try_wait()?;
         }
         Ok(self.status)
     }
 
-    pub(crate) fn kill(&mut self) -> io::Result<()> {
+    /// # Errors
+    /// The operating system refuses.
+    pub fn kill(&mut self) -> io::Result<()> {
         if self.cancelled || self.status.is_some() {
             return Ok(());
         }

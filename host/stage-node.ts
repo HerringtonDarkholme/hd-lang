@@ -1,5 +1,5 @@
 // A Node process that runs compiler stages for an `hd` without Wasmtime
-// (`crates/hd_command/src/engine/node_stage.rs`, which starts it): frames
+// (`crates/hd_stages/src/node/stages.rs`, which starts it): frames
 // on standard input and output, one instance at a time.
 //
 // A frame is its kind, one byte, its payload's length, a little-endian

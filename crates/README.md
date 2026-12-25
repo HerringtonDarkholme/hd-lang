@@ -44,7 +44,7 @@ in each crate's `Cargo.toml`.
 | `hd_features` | No code: the one set of features every test build asks for | [One Feature Set](#one-feature-set) |
 | `hd_testkit` | Determinism and incremental-test support, and the `KNOWN_FAILURES.tsv` reader | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_node` | Finds the pinned Node (`.node-version`) that tests run; dev only | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
-| `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built | [Stage0](#stage0) |
+| `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built, and their runner on Node | [Stage0](#stage0) |
 | `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
 | `hd-lang` | The crate users install: the `hd` binary over `hd_command` with the shipped features, and std's sources in `~/.hd` | [Publishing](#publishing) |
 
@@ -349,13 +349,17 @@ cargo build -p hd_command --no-default-features --features wasmtime
   image. A missing module, or one older than a source of `selfhost/`, is an
   error that gives the command.
 - **Without `--features wasmtime`** the stages run in one Node process, which
-  starts with the first file to parse (`hd_command/src/engine/node_stage.rs`,
+  starts with the first file to parse (`hd_stages/src/node/stages.rs`,
   `host/stage-node.ts`). Build their modules with `--engine node`: V8 lacks
   the wide arithmetic that a module for Wasmtime may use.
 - **Nothing stands in for a stage.** What it declines or fails on is an
   internal error that names the stage and the file.
 - **Tools** (`hd fmt`, `hd doc`, `hd lint`, `hd lsp`, the REPL, doc tests)
   call `hd_syntax::parse`, which runs the hd parser there.
+- **Tests** in such a build parse with the embedded syntax stage, in one
+  Node process per test process (`hd_stages/src/testing.rs`). The driver
+  starts it by itself; a test that parses without the driver calls
+  `hd_testkit::parse`, or `install_parser` before what it tests.
 - **Test builds** always have both features (`hd_features`). CI lints the
   reduced build on each push, and `scripts/reduced-build.sh` builds and runs
   it on the schedule.

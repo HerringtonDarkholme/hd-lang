@@ -48,7 +48,8 @@ use hd_syntax::columns::{Columns, Syntax};
 
 use crate::unit_stage::file_key;
 
-pub use crate::unit_stage::{Columns as UnitColumns, UnitEntry};
+pub use crate::unit_stage::UnitEntry;
+pub use hd_stages::{Front, Given, StageRunner, UnitColumns};
 
 /// A stage that can run ported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -111,59 +112,6 @@ impl Ported {
     }
 }
 
-/// Runs a ported stage.
-pub trait StageRunner: Send + Sync {
-    /// The syntax stage's columns for `source`, or `None` when it
-    /// declines the file, or why the stage failed or its columns do not
-    /// make a syntax. Each call is a fresh instance.
-    fn syntax(&self, source: &Arc<str>) -> Result<Option<Syntax>, String>;
-
-    /// The emit stage's answer to a link's `request`, both in the forms
-    /// of `hd_wasm::ported`, or why the stage failed.
-    fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String>;
-
-    /// Starts the front stage for one run of the driver.
-    fn front(&self) -> Result<Box<dyn Front>, String>;
-
-    /// Starts the check stage for one unit: a program of its own, which
-    /// takes the unit as a job, as the front stage does.
-    fn check(&self) -> Result<Box<dyn Front>, String>;
-
-    /// Starts an instance of the optimizer's stage for a run of the driver,
-    /// whose build `settings` describe (`crate::opt_stage`).
-    fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String>;
-
-    /// Starts an instance of the formatter, whose job is a source.
-    fn format(&self) -> Result<Box<dyn Front>, String>;
-}
-
-/// One running front stage: an instance that takes jobs, one at a time,
-/// until it is dropped, and keeps what they made for the jobs after
-/// them.
-pub trait Front: Send {
-    /// Runs `job` (`syntax KEY`, or a unit's bundle), whose columns go
-    /// into `given`. `serve` answers each request the stage makes, on
-    /// this thread, while the job runs.
-    ///
-    /// # Errors
-    /// Why the stage failed, now or in an earlier job: the instance is
-    /// gone.
-    fn run(
-        &mut self,
-        job: Vec<u8>,
-        given: Given,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
-    ) -> Result<Given, String>;
-}
-
-/// Where a front job's columns go.
-pub enum Given {
-    /// A file's token and tree columns, by `hd_syntax::columns::Tag`.
-    Syntax(Box<Columns>),
-    /// A unit's columns ([`UnitColumns`]).
-    Unit(Box<UnitColumns>),
-}
-
 struct Installed {
     runner: Arc<dyn StageRunner>,
     syntax: bool,
@@ -180,13 +128,22 @@ static INSTALLED: OnceLock<Installed> = OnceLock::new();
 /// build (its image's input hash), run by `runner`. Refused when stages
 /// are already installed.
 pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Result<(), String> {
+    INSTALLED
+        .set(installs(runner, stages))
+        .map_err(|_| "ported stages are already selected for this process".to_owned())?;
+    #[cfg(not(feature = "rust-syntax"))]
+    hd_syntax::install_parser(parse);
+    Ok(())
+}
+
+fn installs(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Installed {
     let identity = stages
         .iter()
         .fold(String::from("selfhost"), |mut id, (stage, key)| {
             let _ = write!(id, " {}={:032x}", stage.name(), key.0);
             id
         });
-    let installed = Installed {
+    Installed {
         runner,
         syntax: stages.iter().any(|(s, _)| *s == Ported::Syntax),
         resolve: stages.iter().any(|(s, _)| *s == Ported::Resolve),
@@ -194,23 +151,30 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
         opt: stages.iter().any(|(s, _)| *s == Ported::Opt),
         emit: stages.iter().any(|(s, _)| *s == Ported::Emit),
         identity,
-    };
-    INSTALLED
-        .set(installed)
-        .map_err(|_| "ported stages are already selected for this process".to_owned())?;
-    #[cfg(not(feature = "rust-syntax"))]
-    hd_syntax::install_parser(parse);
-    Ok(())
+    }
+}
+
+/// The stages this process runs. A test build with no Rust parser, whose
+/// tests call the driver with nothing selected, takes the embedded syntax
+/// stage on one Node process: `node` on PATH, started by the first file.
+fn installed() -> Option<&'static Installed> {
+    #[cfg(all(feature = "testing", not(feature = "rust-syntax")))]
+    INSTALLED.get_or_init(|| {
+        hd_stages::testing::install_parser();
+        let (runner, key) = hd_stages::testing::embedded();
+        installs(Arc::clone(runner) as _, &[(Ported::Syntax, *key)])
+    });
+    INSTALLED.get()
 }
 
 /// The ported stages' part of the compiler's identity, when any runs.
 pub(crate) fn identity() -> Option<&'static str> {
-    INSTALLED.get().map(|i| i.identity.as_str())
+    installed().map(|i| i.identity.as_str())
 }
 
 /// What runs the ported optimizer's stage, when it is selected.
 pub(crate) fn opt() -> Option<&'static dyn StageRunner> {
-    (INSTALLED.get().filter(|i| i.opt)).map(|i| &*i.runner)
+    (installed().filter(|i| i.opt)).map(|i| &*i.runner)
 }
 
 /// What the ported stages hold for one run of the driver: the front
@@ -274,7 +238,7 @@ impl Session {
             }
             Ok(Syntax::lexed(hd_syntax::lex(text.as_bytes())))
         };
-        let Some(installed) = INSTALLED.get().filter(|i| i.syntax) else {
+        let Some(installed) = installed().filter(|i| i.syntax) else {
             return rust(NOT_INSTALLED);
         };
         let ported = if installed.resolve {
@@ -327,7 +291,7 @@ impl Session {
             }
             Ok(None)
         };
-        let Some(installed) = INSTALLED.get().filter(|i| i.resolve) else {
+        let Some(installed) = installed().filter(|i| i.resolve) else {
             return rust(NOT_INSTALLED).map(|none| (none, None));
         };
         let mut columns = match self.run(installed, bundle(), Given::Unit(Box::default()), serve) {
@@ -351,7 +315,7 @@ impl Session {
     /// Whether the front stage runs.
     #[cfg(feature = "rust-resolve")]
     pub(crate) fn resolves() -> bool {
-        INSTALLED.get().is_some_and(|i| i.resolve)
+        installed().is_some_and(|i| i.resolve)
     }
 
     /// The bodies the ported check stage gives of the unit at `path`, one
@@ -371,7 +335,7 @@ impl Session {
         bundle: impl FnOnce() -> Vec<u8>,
         serve: &mut dyn FnMut(&str) -> Vec<u8>,
     ) -> Result<Option<Vec<hd_check::ported::Ported>>, NotImplemented> {
-        let Some(installed) = INSTALLED.get().filter(|i| i.check) else {
+        let Some(installed) = installed().filter(|i| i.check) else {
             return Ok(None);
         };
         let columns = Given::Unit(Box::default());
@@ -464,7 +428,7 @@ const REASONS: usize = 8;
 
 impl hd_wasm::ported::Emitter for Emit<'_> {
     fn emits(&self) -> bool {
-        INSTALLED.get().is_some_and(|i| i.emit)
+        installed().is_some_and(|i| i.emit)
     }
 
     fn emit(
@@ -472,7 +436,7 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         link: &hd_wasm::ported::Link<'_>,
     ) -> hd_base::StageResult<Vec<Option<hd_wasm::ported::Unit>>> {
         // ruled out: a call with no stage; `emits` was asked first.
-        let Some(installed) = INSTALLED.get() else {
+        let Some(installed) = installed() else {
             return Ok(vec![None; link.len()]);
         };
         let request: Arc<[u8]> = link.encode(self.pool, self.paths, self.syms)?.into();
