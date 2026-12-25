@@ -1,0 +1,360 @@
+## The module a link builds: its symbol tables, the units merged into them, and
+## the functions that the program reaches (`Symbols`, `Module::merge` and
+## `Module::reach` of `crates/hd_wasm/src/module.rs`).
+##
+## Each unit numbers its own names, globals, signatures and data. The merge
+## gives each entry the module's number, one a content, and renumbers the
+## unit's functions in place, as wasm-ld resolves an object file's symbols.
+## The module is the optimizer's own (`pkg.wasm_opt.module`), so it reads and
+## writes these tables with no copy.
+##
+## Cost: a merge is one lookup a table entry and one step an instruction. A
+## walk of what is reached visits each function and each vtable once.
+use std.collections.Set
+use std.mem.replace
+
+use pkg.emit.rt.helper
+use pkg.emit.rt.program.Program
+use pkg.emit.sym.{DataAddr, Global, Sym}
+use pkg.emit.unit.{Address, Edit, Func, Ins, LOCAL, ShimRequest, Static, StoredBinding, Unit}
+use pkg.hash.xxh3.Hash128
+use pkg.link.data.{Data, TOOLCHAIN, no_data}
+use pkg.link.input.Table
+use pkg.wasm_opt.constant.VTable
+use pkg.wasm_opt.ins.{ABSOLUTE, index_of, symbol}
+use pkg.wasm_opt.module.Module
+
+pub struct Linker:
+    pub m: Module = Module {}
+    pub p: Program
+    pub data: Data = no_data()
+    name_at: Map[Sym, u32] = {}
+    global_at: Map[Global, u32] = {}
+    signature_at: Map[(List[u8], List[u8]), u32] = {}
+    # The static closure object of each function that has one.
+    object_at: Map[u32, u32] = {}
+    ## The instances, shims and parts, in the order they were defined.
+    pub order: List[u32] = []
+    ## The rank of each symbol's function (`pkg.link.data`).
+    pub ranks: List[u8] = []
+    ## The count shims asked for and not made yet, each once.
+    pub shims: List[ShimRequest] = []
+    shims_seen: Set[Hash128] = Set::new()
+    ## What a checked teardown releases.
+    stored: Map[Hash128, StoredBinding] = {}
+    ## The functions that the host calls, by name.
+    pub exports: List[(string, u32)] = []
+    ## Functions to keep that nothing names.
+    pub retained: List[u32] = []
+    ## Data to keep that an init named, which a fold may have deleted.
+    pub data_roots: List[DataAddr] = []
+    ## Whether each count is a plain call now.
+    pub lowered: bool = false
+    ## The instructions and table entries that merges renumbered, and the
+    ## functions that walks visited, for the tests of their cost.
+    pub merged: usize = 0
+    pub walked: usize = 0
+
+# The module's numbers of one unit's entries.
+struct Remap:
+    names: List[u32] = []
+    globals: List[u32] = []
+    signatures: List[u32] = []
+    data: List[u32] = []
+    objects: List[u64] = []
+
+fn local(id: u32) -> bool:
+    id & LOCAL != 0
+
+impl Remap:
+    fn at(&self, at: DataAddr) -> DataAddr:
+        if local(at.data):
+            DataAddr { data: self.data[at.data & ~LOCAL], offset: at.offset }
+        else:
+            at
+
+    fn name(&self, id: u32) -> u32:
+        if local(id): self.names[id & ~LOCAL] else: id
+
+    fn global(&self, id: u32) -> u32:
+        if local(id): self.globals[id & ~LOCAL] else: id
+
+    fn func(&self, f: &mut Func) -> void:
+        for k in 0..f.body.len():
+            f.body[k] = match f.body[k]:
+                .Op(o) => Ins.Op(o)
+                .Static(x) => .Static(self.at(x))
+                .Static64(x) => .Static64((self.at(x._0), self.at(x._1)))
+                .Call(to, site) => .Call(self.name(to), site)
+                .CallCount(count, site) =>
+                    let mut count = count
+                    count.to = self.name(count.to)
+                    .CallCount(count, site)
+                .GlobalGet(g) => .GlobalGet(self.global(g))
+                .GlobalSet(g) => .GlobalSet(self.global(g))
+                .TableSlot(to) => .TableSlot(self.name(to))
+                .Glue(to) => .Glue(self.name(to))
+                .DrainGlue(to) => .DrainGlue(self.name(to))
+                .Descriptor(to, kind) => .Descriptor(self.name(to), kind)
+                .CallIndirect(sig, site) =>
+                    .CallIndirect(
+                        if local(sig): self.signatures[sig & ~LOCAL] else: sig,
+                        site,
+                    )
+                .VTable(k) =>
+                    .VTable(if k & u64(LOCAL) != 0: self.objects[k & ~u64(LOCAL)] else: k)
+        for k in 0..f.data_refs.len():
+            f.data_refs[k] = self.at(f.data_refs[k])
+
+## Whether `s` is a function that a unit defines, not a helper or an import.
+pub fn is_instance(s: &Sym) -> bool:
+    match s:
+        .Helper(_) => false
+        .Import(_) => false
+        _ => true
+
+impl Linker:
+    ## The number of function `s`, the next one on first use.
+    pub fn name(&mut self, s: &Sym) -> u32:
+        match self.name_at.get(s).copied():
+            .Some(id) => id
+            .None =>
+                id := u32(self.m.names.len())
+                self.m.types.push(
+                    match s:
+                        .Import(i) => .Some((i.params.clone(), i.results.clone()))
+                        _ => .None
+                )
+                self.m.funcs.push(.None)
+                self.m.names.push(s.clone())
+                self.ranks.push(TOOLCHAIN)
+                self.name_at[s.clone()] = id
+                id
+
+    ## The number of `s`, when something named it.
+    pub fn find(&self, s: &Sym) -> u32?:
+        self.name_at.get(s).copied()
+
+    pub fn global(&mut self, g: &Global) -> u32:
+        match self.global_at.get(g).copied():
+            .Some(id) => id
+            .None =>
+                id := u32(self.m.globals.len())
+                self.m.globals.push(g.clone())
+                self.global_at[g.clone()] = id
+                id
+
+    pub fn signature(&mut self, of: &(List[u8], List[u8])) -> u32:
+        match self.signature_at.get(of).copied():
+            .Some(id) => id
+            .None =>
+                id := u32(self.m.signatures.len())
+                self.m.signatures.push(of.clone())
+                self.signature_at[of.clone()] = id
+                id
+
+    ## The function of symbol `id`, when it is defined.
+    pub fn func(&self, id: u32) -> (&Func)?:
+        self.m.funcs[id].as_ref()
+
+    ## The module's table `t`, whose parents are numbers already.
+    pub fn table(&mut self, t: &Table) -> VTable:
+        VTable {
+            slots: [for s in &t.slots => self.name(s)],
+            parents: [for p in &t.parents => u32(*p)],
+            drives: [for s in &t.drives => self.name(s)],
+        }
+
+    ## The number of the static closure object of function `code`, one a
+    ## function.
+    fn object(&mut self, code: u32) -> u32:
+        match self.object_at.get(&code).copied():
+            .Some(k) => k
+            .None =>
+                k := u32(self.m.vtables.len())
+                self.m.vtables.push(VTable { slots: [code] })
+                self.m.objects.push(k)
+                self.object_at[code] = k
+                k
+
+    ## The module's symbols of the data `statics`, which `rank` asks for.
+    pub fn place(&mut self, statics: List[Static], rank: u8) -> List[u32]:
+        self.data.rank = rank
+        let mut r = Remap {}
+        for s in statics:
+            id := match s:
+                .Bytes(bytes, align) => self.data.bytes(bytes, align)
+                .Record(bytes, align, relocs) =>
+                    moved := [for (at, to) in &relocs => (at, r.at(to))]
+                    self.data.record(bytes, align, moved)
+                .Slot(size, align) => self.data.slot(size, align)
+                .Literal(bytes, offset) => self.data.literal(bytes, offset)
+                .Room(bytes, align) => self.data.room(bytes, align)
+            r.data.push(id)
+        self.data.rank = TOOLCHAIN
+        r.data
+
+    ## Merges `unit`, whose code is of rank `rank` and whose trait tables are
+    ## `tables`, in order: defines its functions but the main one, which it
+    ## gives in the module's numbers.
+    pub fn merge(&mut self, unit: Unit, tables: &List[u64], rank: u8) -> Func:
+        let mut unit = unit
+        let mut r = Remap {}
+        for s in &unit.names:
+            r.names.push(self.name(s))
+        for g in &unit.globals:
+            r.globals.push(self.global(g))
+        for s in &unit.signatures:
+            r.signatures.push(self.signature(s))
+        let next: usize = 0
+        for object in &unit.objects:
+            k := match object:
+                .Code(code) => u64(self.object(r.name(code)))
+                .Table(_) =>
+                    next += 1
+                    tables[next - 1]
+            r.objects.push(k)
+        self.merged += unit.statics.len() + r.names.len() + r.globals.len() + unit.main.body.len()
+        r.data = self.place(replace(&mut unit.statics, []), rank)
+        for ask in &unit.shims:
+            self.ask(ask)
+        for edit in replace(&mut unit.edits, []):
+            self.edit(edit, &r)
+        for (id, f) in replace(&mut unit.defines, []):
+            let mut f = f
+            self.merged += f.body.len()
+            r.func(&mut f)
+            self.define(r.name(id), f, rank)
+        let mut main = replace(&mut unit.main, Func {})
+        r.func(&mut main)
+        main
+
+    ## Queues count shim `ask` when it is new.
+    pub fn ask(&mut self, ask: &ShimRequest) -> void:
+        if self.shims_seen.insert(ask.key):
+            self.shims.push(ask.clone())
+
+    fn edit(&mut self, edit: Edit, r: &Remap) -> void:
+        match edit:
+            .Stored(key, binding) =>
+                let mut binding = binding
+                binding.slot = match binding.slot:
+                    .Some((.Static(at), leaves)) => .Some((Address.Static(r.at(at)), leaves))
+                    other => other
+                self.stored[key] = binding
+            # A name of a global, for tools that list the module.
+            .StorageName(_, _, _) => pass
+            .Frame(key, size) => self.p.frames[key] = size
+            .FrameSpill(key, spill) => self.p.frame_spills[key] = spill
+
+    ## Gives the program the stored bindings, in key order, without those that
+    ## `folded` says hold only constants: how many of a binding's values a fold
+    ## read as constants, by its key.
+    pub fn store(&mut self, folded: &Map[Hash128, usize]) -> void:
+        let mut rows: List[(Hash128, StoredBinding)] = []
+        for (key, s) in &self.stored:
+            let gone = match folded.get(key):
+                .Some(n) => *n >= s.vals.len() && s.slot.is_none()
+                .None => false
+            if !gone:
+                rows.push((*key, s.clone()))
+        rows.sort_by_key(fn(row): (row._0.hi, row._0.lo))
+        self.p.stored = rows
+
+    ## Defines function `id` as `f`, whose code is of rank `rank`.
+    pub fn define(&mut self, id: u32, f: Func, rank: u8) -> void:
+        let mut f = f
+        if self.lowered:
+            lower_counts(&mut f)
+        if is_instance(&self.m.names[id]) && self.m.funcs[id].is_none():
+            self.order.push(id)
+        self.ranks[id] = rank
+        self.m.funcs[id] = .Some(f)
+
+    ## Makes each count of each function, and of each one defined from here
+    ## on, a plain call.
+    pub fn lower(&mut self) -> void:
+        self.lowered = true
+        for f in &mut self.m.funcs:
+            match f:
+                .Some(f) => lower_counts(f)
+                .None => pass
+
+    ## Writes helper `id`.
+    pub fn build(&mut self, id: u32) -> void:
+        let .Helper(h) = self.m.names[id].clone() else:
+            return
+        unit := helper(&h, &self.p)
+        f := self.merge(unit, &[], TOOLCHAIN)
+        self.define(id, f, TOOLCHAIN)
+
+    ## Which functions the exports, the kept functions and the trait tables
+    ## reach, writing each helper among them that is not there.
+    pub fn reached(&mut self) -> List[bool]:
+        let mut seen: List[bool] = List::filled(self.m.names.len(), false)
+        let mut tables: List[bool] = List::filled(self.m.vtables.len(), true)
+        for k in &self.m.objects:
+            tables[*k] = false
+        let mut work: List[u32] = [for (_, id) in &self.exports => id]
+        work.extend(self.retained.clone())
+        for k in 0..tables.len():
+            if tables[k]:
+                work.extend(self.m.vtables[k].slots.clone())
+                work.extend(self.m.vtables[k].drives.clone())
+        while true:
+            let .Some(id) = work.pop() else:
+                break
+            if seen[id]:
+                continue
+            seen[id] = true
+            if self.m.funcs[id].is_none():
+                self.build(id)
+                seen.resize(self.m.names.len(), false)
+                tables.resize(self.m.vtables.len(), false)
+            let .Some(f) = &self.m.funcs[id] else:
+                continue
+            self.walked += 1
+            for i in &f.body:
+                match symbol(i):
+                    .Some(to) =>
+                        if !seen[to]:
+                            work.push(to)
+                    .None => pass
+                match i:
+                    .VTable(k) =>
+                        if !tables[k]:
+                            tables[k] = true
+                            work.extend(self.m.vtables[k].slots.clone())
+                            work.extend(self.m.vtables[k].drives.clone())
+                    _ => pass
+        seen
+
+    ## Writes the helpers that the program reaches, and drops each function
+    ## that it does not.
+    pub fn reach(&mut self) -> void:
+        seen := self.reached()
+        self.keep(fn(id, _s): seen[id])
+
+    ## Drops the functions that `wanted` does not name.
+    pub fn keep(&mut self, wanted: fn(u32, &Sym) -> bool) -> void:
+        for k in 0..self.m.funcs.len():
+            if self.m.funcs[k].is_some() && !wanted(u32(k), &self.m.names[k]):
+                self.m.funcs[k] = .None
+        funcs := &self.m.funcs
+        self.order.retain(fn(id): funcs[*id].is_some())
+
+    ## Drops the helpers, which are written again for what the program is now.
+    pub fn drop_helpers(&mut self) -> void:
+        self.keep(
+            fn(_id, s):
+                match s:
+                    .Helper(_) => false
+                    _ => true
+        )
+
+## Makes each count of `f` a plain call.
+pub fn lower_counts(f: &mut Func) -> void:
+    for k in 0..f.body.len():
+        match f.body[k]:
+            .CallCount(count, site) => f.body[k] = .Call(count.to, site)
+            _ => pass

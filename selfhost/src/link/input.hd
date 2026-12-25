@@ -1,0 +1,158 @@
+## What a link is given: the units of the emitted instances, what the program
+## says of each, its trait tables, and its entry (`Input` and `link_prepared`
+## of `crates/hd_wasm/src/lib.rs`).
+##
+## The driver writes it beside the emitter's request, and its stored form is
+## the units' own (`pkg.emit.codec`).
+##
+## Cost: linear in what it holds.
+use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
+use pkg.emit.rt.program.ConstInit
+use pkg.emit.rt.start.Asked
+use pkg.emit.sym.Sym
+use pkg.emit.unit.{Unit, decode}
+use pkg.hash.xxh3.Hash128
+
+## The version of the stored form.
+pub let VERSION: u32 = 1
+
+## The flags of an instance: a `@cold` function; one whose calls stay
+## (`@inline(.Never)` or `@cold`); one of the runtime's modules; one of the
+## collector; and a module init.
+pub let COLD: u32 = 1
+pub let NEVER: u32 = 2
+pub let RUNTIME: u32 = 4
+pub let COLLECTOR: u32 = 8
+pub let INIT: u32 = 16
+
+## An instance: its key, the rank of its package's data (`pkg.link.data`), its
+## flags, what its emission made, and the tables that its unit asks for, by
+## number, one for each `Object.Table` in order.
+pub struct Inst:
+    pub key: Hash128
+    pub rank: u8 = 0
+    pub flags: u32 = 0
+    pub unit: Unit
+    pub tables: List[u64] = []
+
+## A trait value's vtable: its slots, the tables of its supertraits, by
+## number, and its drive slots.
+@derive(Eq)
+pub struct Table:
+    pub slots: List[Sym] = []
+    pub parents: List[u64] = []
+    pub drives: List[Sym] = []
+
+pub struct Input:
+    pub memory64: bool = false
+    pub optimized: bool = false
+    ## Whether the names of the functions go in the compact section.
+    pub release: bool = false
+    ## Something reachable starts a thread.
+    pub threads: bool = false
+    ## A test build counts the polls of the tasks that wait together.
+    pub counts_polls: bool = false
+    ## Code outside the module may call any function and write any binding.
+    pub open: bool = false
+    ## Whether the host reads arguments in the heap.
+    pub lends: bool = false
+    ## The instances, in content order.
+    pub insts: List[Inst] = []
+    ## The slots of the bindings that a reference reaches, by size and
+    ## alignment: static data 0 and on, which the units name.
+    pub slots: List[(u32, u32)] = []
+    ## The suspending instances that complete at once.
+    pub ready: List[Hash128] = []
+    ## The bindings whose globals start with their value.
+    pub const_inits: List[ConstInit] = []
+    ## The program's trait tables. The entry's host tables have the numbers
+    ## before them.
+    pub tables: List[Table] = []
+    pub asked: Asked
+    ## A checked build's function that a skipped count calls.
+    pub skipped_test: Hash128? = .None
+    ## Custom sections to copy, by name, such as a package's contract.
+    pub sections: List[(string, List[u8])] = []
+
+impl Coded for Table:
+    fn put(&self, o: &mut Out) -> void:
+        self.slots.put(o)
+        self.parents.put(o)
+        self.drives.put(o)
+
+    fn get(i: &mut In) -> Table?:
+        .Some(Table { slots: read(i)?, parents: read(i)?, drives: read(i)? })
+
+impl Coded for Inst:
+    fn put(&self, o: &mut Out) -> void:
+        self.key.put(o)
+        self.rank.put(o)
+        self.flags.put(o)
+        # A unit numbers its own types.
+        let (bytes, tys) = self.unit.encode()
+        bytes.put(o)
+        o.w.len(tys.len())
+        for t in &tys:
+            o.ty(*t)
+        self.tables.put(o)
+
+    fn get(i: &mut In) -> Inst?:
+        let key: Hash128 = read(i)?
+        let rank: u8 = read(i)?
+        let flags: u32 = read(i)?
+        let bytes: List[u8] = read(i)?
+        let mut tys: List[u32] = []
+        for _ in 0..i.r.count():
+            tys.push(i.ty()?)
+        unit := decode(bytes, tys)?
+        .Some(Inst { key, rank, flags, unit, tables: read(i)? })
+
+impl Input:
+    pub fn encode(&self) -> (List[u8], List[u32]):
+        let mut o = new_out()
+        o.w.u32(VERSION)
+        flags := [
+            self.memory64,
+            self.optimized,
+            self.release,
+            self.threads,
+            self.counts_polls,
+            self.open,
+            self.lends,
+        ]
+        for f in &flags:
+            f.put(&mut o)
+        self.insts.put(&mut o)
+        self.slots.put(&mut o)
+        self.ready.put(&mut o)
+        self.const_inits.put(&mut o)
+        self.tables.put(&mut o)
+        self.asked.put(&mut o)
+        self.skipped_test.put(&mut o)
+        self.sections.put(&mut o)
+        (o.w.bytes, o.tys)
+
+## The input stored as `bytes`, whose types are `tys`; `.None` when they are
+## not one of this version.
+pub fn decode_input(bytes: List[u8], tys: List[u32]) -> Input?:
+    let mut i = new_in(bytes, tys)
+    if i.r.u32() != VERSION:
+        return .None
+    input := Input {
+        memory64: read(&mut i)?,
+        optimized: read(&mut i)?,
+        release: read(&mut i)?,
+        threads: read(&mut i)?,
+        counts_polls: read(&mut i)?,
+        open: read(&mut i)?,
+        lends: read(&mut i)?,
+        insts: read(&mut i)?,
+        slots: read(&mut i)?,
+        ready: read(&mut i)?,
+        const_inits: read(&mut i)?,
+        tables: read(&mut i)?,
+        asked: read(&mut i)?,
+        skipped_test: read(&mut i)?,
+        sections: read(&mut i)?,
+    }
+    if i.r.ok() && i.r.at_end(): .Some(input) else: .None

@@ -3,6 +3,7 @@
 ## `Module` of `crates/hd_wasm`).
 use std.collections.Set
 
+use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.rt.write.{Asm, new_asm}
 use pkg.emit.sym.Sym
 use pkg.emit.unit.{FrameSpill, StoredBinding}
@@ -77,6 +78,16 @@ pub struct ConstInit:
     pub val: u8
     pub bits: u64
     pub reset: bool
+
+impl Coded for ConstInit:
+    fn put(&self, o: &mut Out) -> void:
+        self.key.put(o)
+        self.val.put(o)
+        self.bits.put(o)
+        self.reset.put(o)
+
+    fn get(i: &mut In) -> ConstInit?:
+        .Some(ConstInit { key: read(i)?, val: read(i)?, bits: read(i)?, reset: read(i)? })
 
 pub struct Program:
     pub runtime: Runtime

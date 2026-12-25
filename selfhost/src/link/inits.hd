@@ -1,0 +1,132 @@
+## The module inits at a link: the bindings that they store constants to are
+## constants (`pkg.wasm_opt.module.fold`), a literal that no code names any
+## more gets no data, and an init that is left with nothing to do is not called
+## (`fold_init_constants`, `place_literals` and `skip_quiet_inits` of
+## `crates/hd_wasm/src/module.rs`).
+##
+## Cost: a fixed number of walks of the program, each linear in it.
+use std.collections.Set
+
+use pkg.emit.sym.{DataAddr, Helper, Sym}
+use pkg.emit.unit.Ins
+use pkg.hash.xxh3.Hash128
+use pkg.link.data.is_pending
+use pkg.link.linker.Linker
+use pkg.wasm_opt.counts
+use pkg.wasm_opt.counts.Summary
+use pkg.wasm_opt.inits.init_symbols
+use pkg.wasm_opt.module
+use pkg.wasm_opt.module.Settings
+
+## Folds what the inits store, places the literals that code still names, and
+## leaves out the inits that do nothing.
+pub fn settle(l: &mut Linker, settings: &Settings) -> void:
+    if settings.open:
+        place_literals(l, true)
+        l.store(&{})
+        return
+    # The inits may go, with the only uses of what they name.
+    is_init := init_symbols(&l.m.names, &l.m.inits)
+    for id in 0..is_init.len():
+        match &l.m.funcs[id]:
+            .Some(f) if is_init[id] => l.data_roots.extend(f.data_refs.clone())
+            _ => pass
+    module.fold(&mut l.m, settings)
+    place_literals(l, false)
+    forget(l)
+    skip_quiet(l)
+    l.reach()
+
+# Gives data to the binding literals that a function still pushes, or to all.
+fn place_literals(l: &mut Linker, all: bool) -> void:
+    if !l.data.has_literals():
+        return
+    let mut live: List[bool] = List::filled(l.data.literal_count(), all)
+    for f in &l.m.funcs:
+        match f:
+            .Some(f) =>
+                for i in &f.body:
+                    match i:
+                        .Static(at) if is_pending(&at) =>
+                            live[at.data & 0x3FFF_FFFF] = true
+                        _ => pass
+            .None => pass
+    l.data_roots.extend(l.data.place_literals(&live))
+    for k in 0..l.m.funcs.len():
+        match &mut l.m.funcs[k]:
+            .Some(f) =>
+                for at in 0..f.body.len():
+                    match f.body[at]:
+                        .Static(x) if is_pending(&x) =>
+                            f.body[at] = Ins.Static(l.data.settled(x))
+                        _ => pass
+                # One that no function pushes now is dead data.
+                let mut refs: List[DataAddr] = []
+                for at in &f.data_refs:
+                    if !is_pending(at):
+                        refs.push(*at)
+                f.data_refs = refs
+            .None => pass
+    let mut roots: List[DataAddr] = []
+    for at in &l.data_roots:
+        if !is_pending(at):
+            roots.push(*at)
+    l.data_roots = roots
+    # What a fold read as constant, for the tools.
+    for row in &mut l.m.folded:
+        match row._1:
+            .Static(x) if is_pending(&x) => row._1 = Ins.Static(l.data.settled(x))
+            _ => pass
+
+# A checked build's teardown neither releases nor gives back a binding whose
+# every value is a constant now, so it is written again without them.
+fn forget(l: &mut Linker) -> void:
+    let mut folded: Map[Hash128, usize] = {}
+    for (g, _) in &l.m.folded:
+        match &l.m.globals[g]:
+            .Storage(key, _, _) => folded[key] = folded.get(&key).copied().unwrap_or(0) + 1
+            _ => pass
+    l.store(&folded)
+    if folded.is_empty():
+        return
+    l.p.const_inits.retain(fn(c): !folded.contains_key(&c.key))
+    match l.find(&.Helper(.Teardown)):
+        .Some(id) if l.m.funcs[id].is_some() => l.build(id)
+        _ => pass
+
+# Writes again each entry helper that calls an init whose call does nothing.
+fn skip_quiet(l: &mut Linker) -> void:
+    is_init := init_symbols(&l.m.names, &l.m.inits)
+    let mut facts: List[Summary?] = []
+    for id in 0..l.m.names.len():
+        facts.push(
+            match &l.m.funcs[id]:
+                .Some(f) => .Some(counts.summary(&l.m.names[id], is_init[id], f))
+                .None => .None
+        )
+    quiet := counts.quiet(&facts)
+    let mut keys: Set[Hash128] = Set::new()
+    for id in 0..is_init.len():
+        match &l.m.names[id]:
+            .Inst(key) if is_init[id] && quiet[id].is_some() => _ := keys.insert(key)
+            _ => pass
+    if keys.is_empty():
+        return
+    for key in &keys:
+        _ := l.p.quiet_inits.insert(*key)
+    for id in 0..is_init.len():
+        if l.m.funcs[id].is_some() && calls_any(&l.m.names[id], &keys):
+            l.build(u32(id))
+
+# Whether `s` is an entry helper that calls an init of `keys` itself.
+fn calls_any(s: &Sym, keys: &Set[Hash128]) -> bool:
+    let .Helper(h) = s else:
+        return false
+    match h:
+        .EntryInit(inits) => inits.any(fn(i): keys.contains(&i._0))
+        .TestInit(units) => units.any(fn(inits): inits.any(fn(i): keys.contains(&i._0)))
+        .TestInitPart(units) => units.any(fn(inits): inits.any(fn(i): keys.contains(&i._0)))
+        # A suspending root's poll calls no later init.
+        .EntryPoll(_, _, _, _, then, .None, _) => then.any(fn(i): keys.contains(&i._0))
+        .TestPoll(_, again) => again.any(fn(k): keys.contains(k))
+        _ => false
