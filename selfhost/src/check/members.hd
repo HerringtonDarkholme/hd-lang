@@ -19,7 +19,7 @@
 ## goal for each member and each different bound of the calls.
 use std.collections.Set
 use pkg.check.body.{Checked, Module}
-use pkg.check.bounds.{CHOICE_BOUND, CHOICE_IMPL}
+use pkg.check.bounds.{CHOICE_BOUND, CHOICE_IMPL, deep_message}
 use pkg.check.derive.{Covered, Places, edit, member_lines, members_covered}
 use pkg.check.held.{Held, declaration}
 use pkg.check.instance.Settled
@@ -560,6 +560,12 @@ fn unmet(
                             "the member `${x.label}` of type ${show_ty(names, x.ty)} does not implement ${show_ty(names, bound)}, so ${d.shown} cannot derive ${d.trait_}",
                         )
                         break
+                    .Deep =>
+                        h.error_at(
+                            "trait-resolution-depth",
+                            d.span,
+                            deep_message(names, TraitRef { trait_, self_ty: x.ty, args }),
+                        )
                     .Unsure =>
                         _ := h.left.insert("member-not-derivable: a goal the port cannot tell")
                     _ => pass
@@ -614,6 +620,7 @@ fn no_defaults(
                 why := "the positional member `${x.label}` is skipped but its type ${show_ty(names, x.ty)} does not implement `Default`, so `build` has no value to use and ${d.shown} cannot derive ${d.trait_}; implement `Default` for that type"
                 h.error_at("omitted-member-without-default", d.span, why)
             .Proves(p) => settled.skipped[x.place] = .Some(p.choice)
+            .Deep => h.error_at("trait-resolution-depth", d.span, deep_message(names, goal))
             .Unsure =>
                 _ := h.left.insert("omitted-member-without-default: a goal the port cannot tell")
             .Waits(_) => pass

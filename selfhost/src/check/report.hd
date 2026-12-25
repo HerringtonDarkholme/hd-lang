@@ -161,8 +161,12 @@ pub fn meet_refused(ck: &mut Ck, of: u32) -> void:
 ## Notes that the body reads a type of a declaration that has an error, which
 ## its own check reports: the body is refused for that one.
 pub fn meet_declared(ck: &mut Ck) -> void:
-    if ck.m.met.is_none():
-        *ck.m.met = .Some(NONE)
+    meet_in(ck.m)
+
+## [`meet_declared`] for the body that the module `m` checks.
+pub fn meet_in(m: *Module) -> void:
+    if m.met.is_none():
+        *m.met = .Some(NONE)
 
 ## The type `t` as it is solved, in a message.
 pub fn shown(ck: &mut Ck, t: u32) -> string:
@@ -979,21 +983,30 @@ impl Failed:
         if why == .Projected:
             return .Ok(())
         let .TraitValue(trait_, args, bindings) = ck.names.pool.get(bound) else:
-            return .Err("unproved bound")
+            # A bound that names no trait, which its declaration's check reports.
+            meet_declared(ck)
+            return .Ok(())
         if trait_ == ck.names.known.static_bound:
             return .Err("local-reference-escapes: bound by `'static`")
         # Only the arguments or the row of such a bound can differ.
         if ck.m.bounds.bounded(t, trait_):
             return .Err("unsatisfied-trait-bound: type with a bound on the trait")
         for part in [t, bound]:
-            if ck.names.pool.has_opaque(part) || ck.names.pool.has_poison(part):
-                return .Err("unsatisfied-trait-bound: opaque or open type")
+            if ck.names.pool.has_poison(part):
+                meet_declared(ck)
+                return .Ok(())
+        ck.at = n
         # A closure literal that changes a capture is told of the change.
-        if (
-            trait_ == ck.names.known.fn_trait
-            && (n..ck.src.end(n)).into_iter().any(fn(x): ck.src.kind(*x) == CLOSURE_EXPR)
-        ):
-            return .Err("not-writable: closure where `Fn` is needed")
+        if trait_ == ck.names.known.fn_trait:
+            match changing(ck, n):
+                .Some((at, l)) =>
+                    report(ck, "not-writable", at, changes_capture(ck, l))
+                    return .Ok(())
+                .None => pass
+            # Nor does a closure with an error of its own have one more.
+            let (lo, hi) = (ck.src.span(n).lo, ck.src.span(n).hi)
+            if ck.m.reports.rows.iter().any(fn(d): lo <= d.span.lo && d.span.hi <= hi):
+                return .Ok(())
         let .Some(leaf) = refuted(ck, TraitRef { trait_, self_ty: t, args })? else:
             if !bindings.is_empty():
                 return .Err("unsatisfied-trait-bound: bound with a binding")
@@ -1029,6 +1042,31 @@ impl Failed:
                 "incompatible-identity-operands"
         report(ck, code, n, message)
         .Ok(())
+
+# The first closure written at `n` that changes a capture, or the field that
+# it is the value of, and the capture (`fn.trait.read-only.positions`). Cost:
+# a look at each closure of the body that changes one, on an error.
+fn changing(ck: &Ck, n: usize) -> (usize, u32)?:
+    let first: (usize, u32)? = .None
+    for (v, l) in &ck.writing:
+        at := usize(ck.b.body.syn[usize(*v)])
+        if n <= at && at < ck.src.end(n) && first.is_none_or(fn(f): at < f._0):
+            first = .Some((at, *l))
+    let (at, l) = first?
+    field := (n..at).into_iter()
+        .filter(fn(x): ck.src.kind(*x) == DATA_FIELD_INIT && ck.src.end(*x) == ck.src.end(at))
+        .last()
+    .Some((field.unwrap_or(at), l))
+
+## What is wrong with a closure that changes its capture `l` where an `Fn`
+## bound is (`fn.trait.read-only`).
+pub fn changes_capture(ck: &Ck, l: u32) -> string:
+    name := ck.names.text(ck.b.body.local_name[usize(l)])
+    what := if name == "\$receiver":
+        "this method reference changes its receiver"
+    else:
+        "this closure changes its capture `$name`"
+    "$what, but a value passed for an `Fn` bound only reads its captures; the parameter's bound must be `FnMut` to allow it"
 
 ## Whether `t` is a function type or a closure's.
 pub fn callable(t: &TyData) -> bool:
@@ -1582,6 +1620,32 @@ fn closure(c: bool) -> void:
         for (bound, says) in [(" < K", "3 identity-requires-references"), (" < Missing", "")]:
             source := "trait K\n\nfn f[T$bound](a: T, b: T) -> bool: a is b\n"
             assert_equal(told([], source), says, reason=bound)
+
+    it("reads no trait value whole (trait.dyn.reference-no-bare-read)"):
+        head := "trait Shape:\n    fn area(&self) -> i32\n\n"
+        for (line, says) in [
+            (
+                "_ := *s",
+                "2:10 trait-used-as-type: a trait value referent cannot be read as a bare value",
+            ),
+            (
+                "_ := (*s).area()",
+                "2:11 trait-used-as-type: a trait value referent cannot be read as a bare value",
+            ),
+            ("_ := &*s", ""),
+        ]:
+            source := "fn f(s: &dyn Shape) -> void:\n    $line\n"
+            assert_equal(placed_errors([], head, source), says, reason=line)
+
+    it("reports a local reference that escapes once a place"):
+        head := "struct Point:\n    x: i32\n\nimpl Point:\n    fn x_ref(&self) -> &i32: &self.x\n\n"
+        # ref.local.escape.fn-value-result, ref.local.escape.fn-capture
+        assert_equal(
+            placed_errors([], head, "fn f(p: Point) -> i32:\n    f := p::x_ref\n    *f()\n")
+                .split("\n")
+                .count(),
+            1,
+        )
 
     it("says of two counted references how to compare them"):
         source := "struct P:\n    n: i32\n\nfn f(a: *P, b: *P) -> bool: a == b\n"

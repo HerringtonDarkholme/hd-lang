@@ -73,11 +73,13 @@ use pkg.syntax.kind.{
     LET_STMT,
     LIST_EXPR,
     NAME_EXPR,
+    LITERAL_EXPR,
     PAREN_EXPR,
     REF_TYPE,
     RETURN_STMT,
     SPREAD_EXPR,
     TRY_EXPR,
+    UNARY_EXPR,
     TYPE_ARGS_EXPR,
     USING_STMT,
     VARIANT_SHARED_DATA,
@@ -872,7 +874,8 @@ fn boxed(ck: &mut Ck, n: usize) -> usize?:
     ck.src.first_child(args[0])
 
 # The bits of constant expression `n` of scalar type `want`: `.None` for a
-# float, a string or an expression that is not constant.
+# float, a string, an expression that is not constant and one whose evaluation
+# fails, which is an error (`module.init.constant`).
 fn const_scalar(ck: &mut Ck, n: usize, want: u8) -> Result[u64?, Declined]:
     if is_float(want) || want == STRING:
         return .Ok(.None)
@@ -881,7 +884,16 @@ fn const_scalar(ck: &mut Ck, n: usize, want: u8) -> Result[u64?, Declined]:
     read := m.u.const_read(m.path)
     match const_initializer(&mut scope, m.src, n, want, m.u.ptr_bits, read):
         .Ok(bits) => .Ok(bits)
-        .Err(_) => .Err("constant that fails")
+        .Err(e) =>
+            let at = n
+            while ck.src.kind(at) == PAREN_EXPR || ck.src.kind(at) == UNARY_EXPR:
+                let .Some(inner) = ck.src.first_child(at) else:
+                    break
+                at = inner
+            # The check of a literal's own type says that it does not fit.
+            if ck.src.kind(at) != LITERAL_EXPR:
+                report(ck, e.code, n, e.message)
+            .Ok(.None)
 
 ## What the module holds of a body whose check stops for that of another
 ## ([`set_aside`]).

@@ -158,8 +158,6 @@ pub struct WrittenCalls:
 pub struct Calls:
     pub lives: Lives
     shapes: Shapes
-    ## The function type by which a type parameter's bound calls its values.
-    pub bounds: Map[u32, u32] = {}
     ## At which lifetimes the body's function values take their inputs.
     pub values: FnValues
     ## By call, the bounds it takes whose proofs ask for `'static`.
@@ -652,8 +650,8 @@ impl Calls:
         i: usize,
         own: u32,
     ) -> Result[CallSig?, string]:
-        function := match self.bounds.get(&own):
-            .Some(t) => *t
+        function := match self.values.bounds.get(&own):
+            .Some(bound) => bound.ty
             .None => ls.u.names.pool.fn_view(own)
         let .Some(dep) = dep_of_fn(ls, function) else:
             return .Err("call of a value that is no function")

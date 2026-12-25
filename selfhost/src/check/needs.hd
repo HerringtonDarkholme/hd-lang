@@ -87,6 +87,8 @@ use pkg.tir.tag.{
     REF_DYN,
     WITH as WITH_TAG,
 }
+use pkg.check.methods.ambiguous
+use pkg.check.soft.hinted
 use pkg.types.canon.TraitRef
 use pkg.types.unify.GENERAL
 use pkg.types.intern.{MEMBER, NONE}
@@ -192,7 +194,9 @@ fn missing(ck: &mut Ck, what: string, n: usize) -> Result[void, Declined]:
         report(ck, "missing-requirement", n, at_top("this needs $what"))
         return .Ok(())
     if unresolved_entry(ck.names, ck.src, ck.node, ck.rows[0].row):
-        return .Err("missing-requirement: row with an unresolved name")
+        # The name's own error stands for what the row lacks.
+        meet_declared(ck)
+        return .Ok(())
     note := row_note(ck.names, ck.src, ck.node, ck.rows[0].row)
     report(ck, "missing-requirement", n, lacks(what, note))
     .Ok(())
@@ -1096,10 +1100,11 @@ fn selected(ck: &mut Ck, key: u32) -> u32:
 # --- Provider expressions ---
 
 ## `$.use(K, ...)`, `$.with(...)` (`Ck::context_expr`).
-pub fn context_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
+pub fn context_expr(ck: &mut Ck, n: usize, wanted: u32?) -> Result[Value, Declined]:
     form := ck.src.text(ck.first(n) + 2)
     if form == "with":
-        return with_expr(ck, n, want)
+        return with_expr(ck, n, wanted)
+    want := hinted(ck, wanted)
     if form == "context":
         # A context has one provider for each key its entries bind
         # (`req.context.create`, `req.context.row`).
@@ -1110,7 +1115,9 @@ pub fn context_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined
         rec := ck.b.record(&pairs)
         return .Ok((ck.b.emit(CONTEXT_NEW, rec, NONE, t, ck.syn(n)), t))
     if form != "use":
-        return .Err("context value")
+        # `$.Context[..]` (`names.type-as-value`).
+        report(ck, "type-used-as-value", n, "`\$.Context[..]` is a type, not a value")
+        return .Ok(error_value(ck, n))
     keys := ck.src.type_children(n)
     let expected: u32? = .None
     match want:
@@ -1613,22 +1620,28 @@ fn members(ck: &mut Ck, t: u32, sym: u32) -> Result[List[(u32, u32, u32)], Decli
 
 ## The method `sym` of the trait value `t`, its trait's or a supertrait's
 ## (`trait.dyn.value-methods`), called through a reference of type `outer`:
-## one that one object can supply (`trait.dyn.ref.member`).
-pub fn dyn_method(ck: &mut Ck, t: u32, outer: u32, sym: u32, n: usize) -> Result[Member, Declined]:
-    found := members(ck, t, sym)?
+## one that one object can supply (`trait.dyn.ref.member`). With `of` it is
+## that trait's.
+pub fn dyn_method(
+    ck: &mut Ck,
+    t: u32,
+    outer: u32,
+    sym: u32,
+    n: usize,
+    of: u32? = .None,
+) -> Result[Member, Declined]:
+    let mut found = members(ck, t, sym)?
+    match of:
+        .Some(trait_) =>
+            found.retain(fn(m): m._0 == trait_)
+        .None => pass
     if found.is_empty():
         return .Err(ABSENT)
     let (def, args, method) = found[0]
     for (other, _, _) in found.slice(1, found.len()):
         if other == def:
             return .Err("method of two instances of a supertrait")
-        # `trait.resolve.ambiguous`
-        called := ck.names.text(sym)
-        let mut both = [ck.names.display_name(def), ck.names.display_name(other)]
-        both.sort()
-        says := "`$called` on ${shown(ck, t)} is ambiguous: the traits `${both[0]}` and `${both[1]}` each supply it; write `Trait::$called(..)`"
-        report(ck, "ambiguous-method", n, says)
-        return .Err(REPORTED)
+        return .Err(ambiguous(ck, t, &[def, other], sym, n)?)
     let .Some(item) = ck.m.u.item(method) else:
         return .Err("callee")
     let .Method(_, sig, _, _) = &item.data else:
@@ -1891,6 +1904,17 @@ tests:
             ("enum S(at: i32 = asks() + asks()):\n    A -> S()\n", "9 requirement-in-default"),
         ]:
             assert_equal(told([], "$head$body"), says, reason=body)
+
+    it("replaces and reads no whole trait value (trait.dyn.ref.no-store)"):
+        head := "trait Counter:\n    fn bump(&mut self) -> void\n\n"
+        assert_equal(
+            told([], "${head}fn f(a: &mut dyn Counter, b: &dyn Counter) -> void:\n    *a = b\n"),
+            "5 type-mismatch",
+        )
+        assert_equal(
+            told([], "${head}fn f(a: &dyn Counter) -> void:\n    _ := *a\n"),
+            "5 trait-used-as-type",
+        )
 
     it("takes no row alias as a key, and no type parameter in a row"):
         head := "trait Db\n\nstruct One: pass\n\nimpl Db for One\n\ntype Row = \$ Db\n\n"

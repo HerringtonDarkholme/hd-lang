@@ -10,9 +10,10 @@
 ##
 ## Cost: one check of each operand, one lookup and at most four solves for
 ## each step of the place, which the solver remembers.
-use pkg.check.body.{Ck, Declined, Value, compound_op}
+use pkg.check.body.{Ck, Declined, PlaceUse, Value, compound_op}
 use pkg.check.goals.{choose, projected, trait_call}
 use pkg.check.index.{key_of, literal_key, place_receiver, writable}
+use pkg.check.operate.untaken
 use pkg.check.peek.keep_link
 use pkg.check.report.{REPORTED, no_deref, report, shown, spoiled}
 use pkg.syntax.kind.{
@@ -46,7 +47,8 @@ pub fn element_store(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
 # A store to a field of an element, or to what an element refers to: the
 # operands and the value, then the store as to any place.
 fn part(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
-    t := operands(ck, lhs)?
+    let .At(t, _) = reach(ck, lhs, .Write)? else:
+        return no_place(ck, rhs)
     if spoiled(ck, t):
         return no_place(ck, rhs)
     value(ck, lhs, rhs, t)?
@@ -64,12 +66,21 @@ fn whole(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]
     if kids.len() != 2:
         return .Err("index of several keys")
     let (base, key) = (kids[0], kids[1])
-    let (t, _) = container(ck, base)?
+    let .At(found, _) = reach(ck, base, .Write)? else:
+        _ := ck.expr(key, .None)?
+        return no_place(ck, rhs)
+    t := referent(ck, found)
     if spoiled(ck, t):
         _ := ck.expr(key, .None)?
         return no_place(ck, rhs)
     let (_, kt, _) = key_at(ck, t, key)?
-    if ck.assign_op(lhs) != EQ:
+    compound := ck.assign_op(lhs) != EQ
+    known := &ck.names.known
+    wanted := if compound: known.index_mut else: known.index_set
+    if t == u32(STRING) || untaken(ck, wanted, t, kt):
+        no_element(ck, lhs, t, compound)
+        return no_place(ck, rhs)
+    if compound:
         out := element_ty(ck, t, kt)?
         value(ck, lhs, rhs, out)?
         r := receiver(ck, base, "index_mut")?
@@ -124,23 +135,48 @@ fn key_at(ck: &mut Ck, t: u32, key: usize) -> Result[(u32, u32, usize), Declined
     ck.parked[key] = (k._0, k._1)
     .Ok(k)
 
-# The type of what the operands of `base` index: behind a reference, what it
-# refers to; and the root of the chain.
-fn container(ck: &mut Ck, base: usize) -> Result[(u32, usize), Declined]:
-    let (found, root) = reach(ck, base)?
+# The type `found` as it is solved, or behind a reference what it refers to.
+fn referent(ck: &mut Ck, found: u32) -> u32:
     whole := ck.infer.resolve(&mut ck.names.pool, found)
-    t := ck.ref_inner(whole).unwrap_or(whole)
-    if t == u32(STRING): .Err("assignment to a string's byte") else: .Ok((t, root))
+    ck.ref_inner(whole).unwrap_or(whole)
+
+# Reports that no store reaches the element that `n` indexes of a value of
+# the type `t`, where `lent` says that it needs `IndexMut`: a byte of a string
+# is no place (`expr.index.string.no-assign`), and another type lacks the
+# implementation (`expr.index.trait.mutable-required`,
+# `expr.index.trait.store-required`).
+fn no_element(ck: &mut Ck, n: usize, t: u32, lent: bool) -> void:
+    if t == u32(STRING):
+        report(ck, "invalid-assignment-target", n, "this index cannot be assigned")
+        return
+    of := shown(ck, t)
+    if lent:
+        report(ck, "not-writable", n, "$of has no `IndexMut` implementation for this key")
+    else:
+        says := "$of has no `IndexSet` implementation for this key"
+        report(ck, "invalid-assignment-target", n, says)
+
+# What the operands of a place tell.
+enum Reached:
+    # The type of what the place holds, and the root of its chain: a name, or
+    # a value that is kept.
+    At(ty: u32, root: usize)
+    # Nothing: an element on its path is of a type that lends none.
+    Nothing
 
 ## Checks the operands of the place `n` in source order, keeps each by its
 ## node, and gives the type of what the place holds (`Ck::place_operands`).
 ## Checked again, a place takes what was kept, and the type of each element on
-## its path is known, so a check of it link by link looks each up once.
-pub fn operands(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
-    .Ok(reach(ck, n)?._0)
+## its path is known, so a check of it link by link looks each up once. `.None`
+## where a type on the path lends no element, which that check reports.
+pub fn operands(ck: &mut Ck, n: usize) -> Result[u32?, Declined]:
+    match reach(ck, n, .Read)?:
+        .At(t, _) => .Ok(.Some(t))
+        .Nothing => .Ok(.None)
 
-# [`operands`], and the root of the chain `n`: a name, or a value that is kept.
-fn reach(ck: &mut Ck, n: usize) -> Result[(u32, usize), Declined]:
+# [`operands`] of the place `n`. One that is written to and that nothing
+# reaches is reported.
+fn reach(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Reached, Declined]:
     let mut links: List[usize] = []
     let at = n
     while true:
@@ -150,8 +186,9 @@ fn reach(ck: &mut Ck, n: usize) -> Result[(u32, usize), Declined]:
             kids := ck.parts(at)
             if kind == INDEX_EXPR && kids.len() != 2:
                 return .Err("index of several keys")
+            # A member of a type is a value.
             if kind == FIELD_EXPR && ck.named_type(kids[0])?.is_some():
-                return .Err("assignment to a value")
+                break
             links.push(at)
         else if kind != PAREN_EXPR:
             break
@@ -161,23 +198,24 @@ fn reach(ck: &mut Ck, n: usize) -> Result[(u32, usize), Declined]:
     while true:
         let .Some(link) = links.pop() else:
             break
-        whole := ck.infer.resolve(&mut ck.names.pool, found)
-        t := ck.ref_inner(whole).unwrap_or(whole)
+        t := referent(ck, found)
         if ck.src.kind(link) == FIELD_EXPR:
             if !spoiled(ck, found):
                 found = ck.field_named(t, ck.src.span_tokens(link)._1, link)?._1
             continue
         key := ck.parts(link)[1]
-        if t == u32(STRING):
-            return .Err("assignment to a string's byte")
         if spoiled(ck, t):
             _ := ck.expr(key, .None)?
             found = t
             continue
         k := key_at(ck, t, key)?
+        if t == u32(STRING) || untaken(ck, ck.names.known.index, t, k._1):
+            if use_ == .Write:
+                no_element(ck, link, t, true)
+            return .Ok(.Nothing)
         found = element_ty(ck, t, k._1)?
         keep_link(ck, link, found, root)
-    .Ok((found, root))
+    .Ok(.At(found, root))
 
 # The type of what the root `n` of a chain names, or of the value that it is,
 # which is kept, and the node of that.
@@ -188,9 +226,6 @@ fn started(ck: &mut Ck, n: usize) -> Result[(u32, usize), Declined]:
             return .Ok((ck.b.body.local_ty[usize(l)], n))
         for (_, t) in ck.global(ck.src.text(ck.first(n)))?:
             return .Ok((t, n))
-        # The check of a name that is unknown reports it.
-        let (_, t) = ck.expr(n, .None)?
-        return if spoiled(ck, t): .Ok((t, n)) else: .Err("assignment to a value")
     at := if kind == DEREF_EXPR: ck.parts(n)[0] else: n
     v := ck.expr(at, .None)?
     ck.parked[at] = v
@@ -304,6 +339,7 @@ pub fn receiver(ck: &mut Ck, base: usize, name: string) -> Result[u32, Declined]
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.check.alone.{checked_after, functions, told}
+    use pkg.check.report.placed_errors
     use pkg.tir.tag.CALL
     use pkg.tir.verify.verify_checked
 
@@ -369,6 +405,67 @@ tests:
             ("r: &mut Row", "r[0].n = true"),
         ]:
             assert(said(params, line) != "taken", reason="$params: $line")
+
+    it("says why nothing is stored where no element is lent"):
+        ops := "pub trait Index[K]:\n    type Out\n    fn index(&self, key: K) -> &Self::Out\n\npub trait IndexMut[K] < Index[K]:\n    fn index_mut(&mut self, key: K) -> &mut Self::Out\n\npub trait IndexSet[K, V]:\n    fn index_set(&mut self, key: K, value: V) -> void\n"
+        head := "use std.ops.{Index, IndexSet}\n\nstruct Cell:\n    n: i32\n\nstruct Read:\n    one: Cell\n\nimpl Index[usize] for Read:\n    type Out = Cell\n    fn index(&self, key: usize) -> &Cell: &self.one\n\nstruct Sink:\n    n: i32\n\nimpl IndexSet[usize, i32] for Sink:\n    fn index_set(&mut self, key: usize, value: i32) -> void:\n        self.n = value\n\nfn go(c: &mut Cell) -> void: pass\n\n"
+        no_mut := "not-writable: Read has no `IndexMut` implementation for this key"
+        sink := "not-writable: Sink has no `IndexMut` implementation for this key"
+        no_place := "invalid-assignment-target: this expression is not a place that can be assigned"
+        byte := "invalid-assignment-target: this index cannot be assigned"
+        for (params, line, says) in [
+            # expr.index.trait.store-required
+            (
+                "r: &mut Read",
+                "r[0] = Cell { n: 1 }",
+                "2:5 invalid-assignment-target: Read has no `IndexSet` implementation for this key",
+            ),
+            (
+                "s: &mut Sink",
+                "s[true] = 1",
+                "2:5 invalid-assignment-target: Sink has no `IndexSet` implementation for this key",
+            ),
+            # expr.index.trait.mutable-required
+            ("r: &mut Read", "r[0].n = 1", "2:5 $no_mut"),
+            ("r: &mut Read", "r[0].n += 1", "2:5 $no_mut"),
+            ("r: &mut Read", "go(&mut r[0])", "2:13 $no_mut"),
+            ("r: &mut Read", "_ := &mut r[0].n", "2:15 $no_mut"),
+            ("s: &mut Sink", "s[0] += 1", "2:5 $sink"),
+            ("s: &mut Sink", "s[0].n = 1", "2:5 $sink"),
+            ("s: &mut Sink", "s[0][1] = 1", "2:5 $sink"),
+            ("s: &mut Sink", "s[0] = 1", ""),
+            # expr.index.trait.no-read
+            (
+                "s: &mut Sink",
+                "_ := s[0].n",
+                "2:10 type-mismatch: Sink has no `Index` implementation for this key",
+            ),
+            # expr.index.string.no-assign
+            ("s: string", "s[0] = 65", "2:5 $byte"),
+            ("s: string", "s[0] += 1", "2:5 $byte"),
+            ("s: string", "s[0..1] = \"a\"", "2:5 $byte"),
+            ("s: string", "s[0].x = 1", "2:5 $byte"),
+            # The value stored is checked too.
+            ("s: string", "s[0] = nope", "2:5 $byte\n2:12 unknown-name: `nope` is not defined"),
+            # expr.assign.target, expr.place.value-forms
+            ("n: i32", "n + 1 = 2", "2:5 $no_place"),
+            ("n: i32", "1 = n", "2:5 $no_place"),
+            ("n: i32", "(n + 1) = 2", "2:5 $no_place"),
+            ("n: i32", "_ = n", "2:5 $no_place"),
+            ("n: i32", "n + 1 += nope", "2:5 $no_place\n2:14 unknown-name: `nope` is not defined"),
+            # expr.assign.tuple.no-compound
+            (
+                "mut a: i32, mut b: i32",
+                "(a, b) += (1, 2)",
+                "2:5 invalid-assignment-target: a compound assignment changes one place, not a tuple of places",
+            ),
+        ]:
+            source := "fn f($params) -> void:\n    $line\n"
+            assert_equal(
+                placed_errors([("std.ops", ops)], head, source),
+                says,
+                reason="$params: $line",
+            )
 
     it("holds each element of a tuple assignment to its place"):
         left := ""

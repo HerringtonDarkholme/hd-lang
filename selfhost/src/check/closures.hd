@@ -19,6 +19,7 @@ use pkg.check.crossing.{close_literal, value_call}
 use pkg.check.callable.apply_call
 use pkg.check.deps.escape.{Escapes, holds_local_ref}
 use pkg.check.deps.fn_flows.scoped_generic
+use pkg.check.deps.fn_inputs.BoundFn
 use pkg.check.escapes.{check_captures, sourceless}
 use pkg.check.lends.Lent
 use pkg.check.localfn.{Form, Template, own_count, own_params}
@@ -28,6 +29,7 @@ use pkg.check.opaque.{close_result, leave_result, open_result}
 use pkg.check.pipe.suspending_step
 use pkg.check.report.{
     REPORTED,
+    changes_capture,
     error_value,
     is_unknown,
     meet_declared,
@@ -162,6 +164,7 @@ let NOT_SEEN: u8 = 2
 
 ## The function type that a bare type parameter's `Fn` or `FnMut` bound
 ## gives an argument (`FnWant`), and whether the bound is `Fn`.
+@derive(Clone)
 pub struct FnWant:
     pub ty: u32
     pub read_only: bool
@@ -775,7 +778,7 @@ pub fn wanted(
         return .Ok(.None)
     if owner != c.def || usize(index) >= sig.generics.len():
         return .Ok(.None)
-    let .Some(f) = bound_fn(
+    let .Some((f, _)) = bound_fn(
         ck,
         &sig.generics[usize(index)].bounds,
         &sig.generics[usize(index)].bound_lifetimes,
@@ -792,10 +795,22 @@ pub fn held(ck: &mut Ck, of: &Built, t: u32) -> Result[FnWant?, Declined]:
     if owner != of.def || usize(index) >= of.generics.len():
         return .Ok(.None)
     g := &of.generics[usize(index)]
-    let .Some(f) = bound_fn(ck, &g.bounds, &g.bound_lifetimes)? else:
+    let .Some((f, _)) = bound_fn(ck, &g.bounds, &g.bound_lifetimes)? else:
         return .Ok(.None)
     ty := ck.normal(ck.names.pool.subst_owner(f.ty, of.def, &of.args))
     .Ok(.Some(FnWant { ty, read_only: f.read_only, scoped: false }))
+
+## The value `v` at `e` for a part whose bound is `takes`, or an error's where
+## the bound is `Fn` and the value may change a capture.
+pub fn only_reads(ck: &mut Ck, v: Value, takes: &(FnWant?), e: usize) -> Value:
+    let .Some(f) = takes else:
+        return v
+    # A value of any other type meets the bound by its own.
+    function := match ck.shape(v._1):
+        .Fn(_, _, _, _, _, _) => true
+        .Closure(_, _, _, _, _, _) => true
+        _ => false
+    if function && f.read_only && changes(ck, v, e): error_value(ck, e) else: v
 
 # The function type of the bound of the one implementation that takes a
 # function for one of the traits `bounds`, a callable sealed blanket: `impl[F <
@@ -820,7 +835,7 @@ fn blanket_fn(ck: &mut Ck, bounds: &List[u32]) -> Result[FnWant?, Declined]:
                     let .Some(item) = ck.m.u.item(owner) else:
                         return .Err("implementation of a trait")
                     g := &item.generics[usize(index)]
-                    for w in bound_fn(ck, &g.bounds, &g.bound_lifetimes)?:
+                    for (w, _) in bound_fn(ck, &g.bounds, &g.bound_lifetimes)?:
                         several = several || found.is_some()
                         found = .Some(w)
                 _ => several = true
@@ -829,26 +844,28 @@ fn blanket_fn(ck: &mut Ck, bounds: &List[u32]) -> Result[FnWant?, Declined]:
             _ => pass
     .Ok(.None)
 
-# The bounds that the parameter `index` of the declaration `owner` writes.
-fn bounds_of(ck: &Ck, owner: u32, index: usize) -> List[u32]:
+# The bounds of the parameter `index` of the declaration `owner`, and the
+# lifetimes that they write.
+fn bounds_of(ck: &Ck, owner: u32, index: usize) -> (List[u32], List[List[u16]]):
     let .Some(item) = ck.m.u.item(owner) else:
-        return []
-    gs := match &item.data:
-        .Fn(sig, _) => sig.generics.clone()
-        .Method(_, sig, _, _) => sig.generics.clone()
-        _ => item.generics.clone()
-    if owner == ck.b.body.item && index >= gs.len():
-        k := index - gs.len()
-        return if k < ck.added.len(): ck.added[k].bounds.clone() else: []
-    if index < gs.len(): gs[index].bounds.clone() else: []
+        return ([], [])
+    gs := item.own_generics()
+    g := if owner == ck.b.body.item && index >= gs.len():
+        ck.added.get_ref(index - gs.len())
+    else:
+        gs.get_ref(index)
+    match g:
+        .Some(g) => (g.bounds.clone(), g.bound_lifetimes.clone())
+        .None => ([], [])
 
 # The function type that the `Fn` or `FnMut` bound among `bounds` gives, where
-# each writes the lifetimes `lifetimes` in its arguments.
+# each writes the lifetimes `lifetimes` in its arguments, and the one that it
+# writes at each reference of the inputs, or 0.
 fn bound_fn(
     ck: &mut Ck,
     bounds: &List[u32],
     lifetimes: &List[List[u16]],
-) -> Result[FnWant?, Declined]:
+) -> Result[(FnWant, List[u16])?, Declined]:
     known := &ck.names.known
     let bound: u32? = .None
     let read_only = false
@@ -871,7 +888,9 @@ fn bound_fn(
     deps := ck.names.pool.fn_deps_written(&[parts[0]], parts[1], &written)
     inputs := ck.names.pool.list(&[parts[0]])
     ty := ck.names.pool.intern_ty(&.Fn(inputs, parts[1], row, false, TUPLE, deps))
-    .Ok(.Some(FnWant { ty: normal(ck, ty), read_only, scoped: false }))
+    n := ck.names.pool.ref_slots(parts[0])
+    at := if n <= written.len(): written.slice(0, n) else: []
+    .Ok(.Some((FnWant { ty: normal(ck, ty), read_only, scoped: false }, at)))
 
 # `ty` with the parameters of an input tuple that is known.
 fn normal(ck: &mut Ck, ty: u32) -> u32:
@@ -973,13 +992,7 @@ fn changes(ck: &mut Ck, v: Value, e: usize) -> bool:
     if tag == CLOSURE:
         let .Some(l) = ck.writing.get(&at).copied() else:
             return false
-        name := ck.names.text(ck.b.body.local_name[usize(l)])
-        what := if name == "\$receiver":
-            "this method reference changes its receiver"
-        else:
-            "this closure changes its capture `$name`"
-        says := "$what, but a value passed for an `Fn` bound only reads its captures; the parameter's bound must be `FnMut` to allow it"
-        report(ck, "not-writable", e, says)
+        report(ck, "not-writable", e, changes_capture(ck, l))
         return true
     says := if owned.is_some():
         "this value's closure changes a capture, so its type implements only `FnMut`, but this parameter's bound is `Fn`; the bound must be `FnMut` to allow it"
@@ -1022,6 +1035,7 @@ pub fn call_with(
     let sig = whole_ty
     let own = false
     let held = false
+    let bound: (FnWant, List[u16])? = .None
     match ck.names.pool.get(sig):
         .Closure(_, _, _, inner, _, writes) =>
             own = true
@@ -1030,16 +1044,20 @@ pub fn call_with(
                 changed_callee(ck, f, n)
             sig = inner
         .Param(owner, index) =>
-            # What its `Fn` or `FnMut` bound exposes (`Ck::fn_bound_type`).
-            match bound_fn(ck, &bounds_of(ck, owner, usize(index)), &[])?:
-                .Some(found) =>
-                    if !found.read_only:
-                        changed_callee(ck, f, n)
-                    sig = found.ty
-                    held = true
-                    ck.fn_bounds[whole_ty] = sig
-                .None => pass
+            let (bounds, lifetimes) = bounds_of(ck, owner, usize(index))
+            bound = bound_fn(ck, &bounds, &lifetimes)?
+        # The lifetimes of the function that made it are not the body's own.
+        .Opaque(_, _, _, _, exposed) => bound = bound_fn(ck, &[exposed], &[])?
         _ => pass
+    # What its `Fn` or `FnMut` bound exposes (`Ck::fn_bound_type`).
+    match &bound:
+        .Some((found, at)) =>
+            if !found.read_only:
+                changed_callee(ck, f, n)
+            sig = found.ty
+            held = true
+            ck.fn_bounds[whole_ty] = BoundFn { ty: found.ty, at: at.clone() }
+        .None => pass
     let .Fn(params, result, row, suspends, inputs, _) = ck.names.pool.get(sig) else:
         return apply_call(ck, (f, t), args, n)
     formals := ck.names.pool.list_items(params)
@@ -1327,7 +1345,7 @@ pub fn capture_modes(ck: &mut Ck, crossing: &List[u8?]) -> Result[List[u8], Decl
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_alone, judge, verdict, verdict_with_fns}
+    use pkg.check.alone.{checked_alone, judge, judge_with_fns, verdict, verdict_with_fns}
     use pkg.check.report.placed_errors
 
     # How each sub-body of the last body of `source` takes its captures.
@@ -1397,6 +1415,78 @@ tests:
             ("fn f[F](g: F) -> i32:\n    g(1)\n", "not-callable"),
         ]:
             assert_equal(verdict_with_fns("$head$source"), says, reason=source)
+
+    it("calls a value of an opaque type by its bound"):
+        opaque := (
+            "fn opaque_name() -> impl Fn(&User) -> &i32:\n    fn(u: &User): &u.name\n\n"
+            + "fn opaque_count() -> impl FnMut() -> i32:\n    let n = 0\n    fn():\n        n += 1\n        n\n\n"
+        )
+        let mut cases: List[(string, string, string)] = []
+        for (rule, body, says) in [
+            ("fn.type.lifetime.call", "g := opaque_name()\n    *g(&v)", "taken"),
+            ("fn.type.lifetime.call", "*opaque_name()(&v)", "taken"),
+            (
+                "fn.type.lifetime.call",
+                "g := opaque_name()\n    r := g(&v)\n    v.name = 2\n    *r",
+                "conflicting-access",
+            ),
+            (
+                "fn.type.lifetime.call",
+                "g := opaque_name()\n    r := g(&v)\n    n := *r\n    v.name = 2\n    n",
+                "taken",
+            ),
+            ("fn.trait.mut.call", "let mut g = opaque_count()\n    g() + g()", "taken"),
+            ("fn.trait.mut.call", "g := opaque_count()\n    g()", "not-writable"),
+            ("fn.type.ctor.inputs", "g := opaque_name()\n    *g(&v, 1)", "argument-count"),
+            ("fn.type.ctor.inputs", "g := opaque_name()\n    *g(1)", "type-mismatch"),
+        ]:
+            cases.push(
+                (
+                    rule,
+                    "${opaque}fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    $body\n",
+                    says,
+                ),
+            )
+        judge_with_fns(cases)
+
+    it("holds what a type keeps to the `Fn` bound of its parameter"):
+        head := "use std.ops.{Fn, FnMut}\n\nstruct Read[F < Fn() -> i32]:\n    run: F\n\nstruct Change[F < FnMut() -> i32]:\n    run: F\n\nstruct Any[F]:\n    run: F\n\ntype Kept[F < Fn() -> i32](F)\n\ntype Moved[F < FnMut() -> i32](F)\n\nenum Task[F < Fn() -> i32]:\n    Run(run: F)\n    Idle\n\nfn one() -> i32: 1\n\nfn bump(n: &mut i32) -> i32:\n    *n += 1\n    *n\n\n"
+        for (body, says) in [
+            # fn.trait.read-only.positions, fn.trait.read-only.changes
+            ("_ := Read { run: fn(): bump(&mut k) }", "not-writable"),
+            ("_ := Read { run: fn(): k }", "taken"),
+            ("_ := Change { run: fn(): bump(&mut k) }", "taken"),
+            ("_ := Any { run: fn(): bump(&mut k) }", "taken"),
+            # fn.trait.read-only.items, fn.trait.read-only.values
+            ("_ := Read { run: one }", "taken"),
+            ("_ := Read { run: g }", "unsatisfied-trait-bound"),
+            ("run := g\n    _ := Read { run }", "unsatisfied-trait-bound"),
+            ("run := fn(): k\n    _ := Read { run }", "taken"),
+            ("run := fn(): bump(&mut k)\n    _ := Read { run }", "unsatisfied-trait-bound"),
+            # A newtype and a payload keep one as a field does.
+            ("_ := Kept(fn(): bump(&mut k))", "not-writable"),
+            ("_ := Kept(fn(): k)", "taken"),
+            ("_ := Kept(one)", "taken"),
+            ("_ := Kept(g)", "unsatisfied-trait-bound"),
+            ("_ := Moved(g)", "taken"),
+            ("_ := Task.Run(fn(): bump(&mut k))", "not-writable"),
+            ("_ := Task.Run(run=fn(): bump(&mut k))", "not-writable"),
+            ("_ := Task.Run(fn(): k)", "taken"),
+            ("_ := Task.Run(g)", "unsatisfied-trait-bound"),
+            # fn.trailing.fn-bound
+            ("_ := Kept:\n        k", "taken"),
+            ("_ := Kept:\n        k += 1\n        k", "not-writable"),
+            ("_ := Moved:\n        k += 1\n        k", "taken"),
+        ]:
+            source := "${head}fn f(n: i32, g: fn() -> i32) -> void:\n    let mut k = n\n    $body\n"
+            assert_equal(verdict_with_fns(source), says, reason=body)
+        # A value of a parameter's type meets the bound by its own.
+        for (bound, says) in [
+            ("Fn() -> i32", "taken"),
+            ("FnMut() -> i32", "unsatisfied-trait-bound"),
+        ]:
+            source := "${head}fn f[G < $bound](g: G) -> void:\n    _ := Kept(g)\n"
+            assert_equal(verdict_with_fns(source), says, reason=bound)
 
     it("lets a suspending function meet a bound whose result is its suspension"):
         head := "use std.ops.Fn\nfn id[F < Fn(i32) -> Suspend[i32]](f: F) -> F: f\n"

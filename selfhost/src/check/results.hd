@@ -65,6 +65,9 @@ pub struct Reads:
     ## The module's functions of these, and those checked so far.
     pub bodies: Bodies = Bodies {}
     pub checked: List[Checked] = []
+    ## The first binding, of no written type, that one of them reads which a
+    ## statement of the module after the one that waits for it makes.
+    pub early: string? = .None
 
 impl Reads:
     ## `named` are the functions that the body of a template's method names.
@@ -126,8 +129,15 @@ fn ahead(ck: &mut Ck, def: u32) -> void:
     ):
         return
     held := set_aside(ck.m)
+    reads.early = .None
     drive(ck.m, def)
     take_back(ck, held)
+    match (&ck.top, replace(&mut reads.early, .None)):
+        (.Some(top), .Some(name)) =>
+            # `module.init.definite`
+            says := "this statement reads `$name` before its initialization"
+            report(ck, "top-level-read-before-initialization", top.at, says)
+        _ => pass
 
 ## The functions of a module that write no result: the declaration of each,
 ## and those of each name that no body waited for by its name.

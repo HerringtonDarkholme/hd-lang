@@ -13,6 +13,7 @@ use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.facts.{Attached, checker, fact_value}
 use pkg.check.fnref.own_fn_type
 use pkg.check.needs.{fit_row, key_among}
+use pkg.check.goals.too_deep
 use pkg.check.report.{report, shown}
 use pkg.resolve.decorators.named_def
 use pkg.resolve.item.{Generic, Item}
@@ -330,6 +331,9 @@ fn bounds_met(
                     good = false
                     why := "${shown(ck, t)} does not implement ${shown(ck, bound)}"
                     report(ck, "unsatisfied-trait-bound", e, why)
+                .Deep =>
+                    too_deep(ck, TraitRef { trait_, self_ty: t, args })
+                    good = false
                 _ => return .Err("unproved bound")
     .Ok(good)
 

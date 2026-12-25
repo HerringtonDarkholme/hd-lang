@@ -10,8 +10,8 @@
 ##
 ## Cost: one solve a goal, which the solver remembers by its canonical form.
 use pkg.check.body.{Ck, Declined}
-use pkg.check.report.{Failed, Owing, REFUSED, REPORTED, meet_declared, settled_type}
-use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, Found, Proved}
+use pkg.check.report.{Failed, Owing, REFUSED, REPORTED, meet_declared, report, settled_type}
+use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, Found, Proved, deep_message}
 use pkg.check.normal.{rigid, stood}
 use pkg.resolve.item.FnSig
 use pkg.resolve.lower.outer_args
@@ -33,10 +33,12 @@ pub fn prove(ck: &mut Ck, goal: TraitRef) -> Result[Proved, Declined]:
             .Ok(p)
         _ => .Err(proofless(ck, goal))
 
-# Why `goal` has no one proof: a bound in error may be the one that proves it,
-# which that bound's own check reports.
-fn proofless(ck: &mut Ck, goal: TraitRef) -> Declined:
-    if !ck.m.bounds.breaks() || !in_param(ck, goal):
+## Why `goal` has no one proof: a bound in error may be the one that proves it,
+## which that bound's own check reports.
+pub fn proofless(ck: &mut Ck, goal: TraitRef) -> Declined:
+    # A supertrait in error gives its type every trait.
+    any := ck.m.bounds.clause_of(goal.self_ty, NONE).is_some()
+    if !any && (!ck.m.bounds.breaks() || !in_param(ck, goal)):
         return "goal with no one proof"
     meet_declared(ck)
     REPORTED
@@ -187,7 +189,19 @@ pub fn judge(ck: &mut Ck, goal: TraitRef) -> Result[Found, Declined]:
         of = TraitRef { trait_: goal.trait_, self_ty, args: ck.names.pool.list(&items) }
         if [self_ty, items...].iter().any(fn(a): !rigid(&ck.names.pool, *(*a))):
             return .Err("projection in a goal")
-    .Ok(ck.m.bounds.judge(of))
+    match ck.m.bounds.judge(of):
+        .Deep =>
+            too_deep(ck, of)
+            .Err(REPORTED)
+        found => .Ok(found)
+
+## Reports the goal `of`, whose proof nests too many bounds, once a use, at the
+## expression being checked (`trait.bound.depth.limit`).
+pub fn too_deep(ck: &mut Ck, of: TraitRef) -> void:
+    if !ck.too_deep.insert(ck.at):
+        return
+    message := deep_message(ck.names, of)
+    report(ck, "trait-resolution-depth", ck.at, message)
 
 ## Whether it is certain that no implementation gives the type `t0` the trait
 ## `trait_` with the first arguments `args`. False also where a derived one
@@ -361,7 +375,7 @@ pub fn trait_call(
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_after, functions, told, work_of}
+    use pkg.check.alone.{checked_after, functions, told, verdict as ended, work_of}
     use pkg.check.report.REFUSED
     use pkg.tir.verify.verify_checked
 
@@ -451,3 +465,17 @@ tests:
             one("impl Like[i32] for i64:\n    fn like(&self) -> i32: 1\n", "pass\n$lines")
         few := work_of(source(20))
         assert(work_of(source(40)) <= 2 * few + 100)
+
+    it("reports once a proof that nests too many bounds (trait.bound.depth.limit)"):
+        head := "trait Walk:\n    fn go(&self) -> i32\n\nstruct A: pass\n\nstruct S[T]:\n    of: T\n\nimpl Walk for A:\n    fn go(&self) -> i32: 0\n\nimpl[T < Walk] Walk for S[T]:\n    fn go(&self) -> i32: 1\n\nfn walk[T < Walk](_t: &T) -> i32: 1\n\n"
+        deep := "${"S[".repeat(70)}A${"]".repeat(70)}"
+        for (body, says) in [
+            ("d.go()", "18 trait-resolution-depth"),
+            ("walk(d)", "18 trait-resolution-depth"),
+            ("walk::[S[A]](&S { of: A {} })", ""),
+        ]:
+            assert_equal(told([], "${head}fn f(d: &$deep) -> i32:\n    $body\n"), says, reason=body)
+
+    it("refuses a method of a type that a broken supertrait bounds for that error"):
+        source := "trait First < Second:\n    fn first(self) -> i32\n\ntrait Second < First:\n    fn second(self) -> i32\n\nfn f[X < Second](x: X) -> i32:\n    x.first()\n"
+        assert_equal(ended(source), "refused")

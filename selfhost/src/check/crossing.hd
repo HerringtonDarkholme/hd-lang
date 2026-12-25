@@ -72,6 +72,9 @@ pub struct Crossings:
     ## marker is `Send`.
     pub closures: List[(u32, bool)] = []
     pub lifted: Lifted? = .None
+    ## By the local that holds the captures of a lifted literal, the locals
+    ## that the literal captured, in the order of the tuple's fields.
+    pub captured: Map[u32, List[u32]] = {}
 
 ## A `Wire` literal whose captures were lifted: the local that holds them in
 ## one tuple, and their types.
@@ -216,6 +219,7 @@ fn lift(ck: &mut Ck, m: &SubMark, from: usize, sig: u32, syn: u32) -> u32:
     held := hidden(ck, tuple, "\$held", L_CAPTURED, syn)
     ck.b.set(held, made, syn)
     ck.crossings.lifted = .Some(Lifted { held, types })
+    ck.crossings.captured[p] = caps
     led(&mut ck.names.pool, sig, tuple, .None)
 
 ## The argument `v` at `e`, for a crossing parameter of `marker`: as it is
@@ -710,6 +714,27 @@ fn plain(code: fn() -> i32) -> i32:
         assert(text.contains("std/remote/crossing_frame"), reason=text)
         kept := check_f("fn f(n: i32) -> i32:\n    send(fn() -> i32: n + 1)\n")
         assert(!kept.contains("std/remote/"), reason=kept)
+
+    it("moves each capture of a lifted literal once, and names it"):
+        # `fn.crossing.lift`, `own.move.use`
+        for (kind, says) in [("i32", "taken"), ("T", "use-of-moved-value")]:
+            all_say(
+                [
+                    (
+                        "fn.crossing.lift",
+                        "fn f[T < Wire & 'static](m: i32, p: $kind) -> void:\n    _ := wire(fn() -> (i32, $kind, $kind): (m, p, p))\n",
+                        says,
+                    ),
+                ],
+            )
+        source := "use std.meta.Wire\n\nfn wire[T < Wire](code: fn() -> T + Wire) -> T:\n    code()\n\nfn f[T < Wire & 'static](m: i32, p: T, q: T) -> void:\n    _ := wire(fn() -> (i32, T, T): (m, q, q))\n"
+        said := [for c in &std_bodies(source)._1 for d in &c.refusal.rows => d.message]
+        assert_equal(
+            said,
+            [
+                "`q` was moved before this use; its type holds `T`, which has no `Copy` bound, so it is not copied",
+            ],
+        )
 
     it("makes each capture that may hold a counted buffer unique for `Send`"):
         uniques := fn(params: string, code: string) -> usize:

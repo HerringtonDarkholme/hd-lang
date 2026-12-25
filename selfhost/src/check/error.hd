@@ -9,7 +9,7 @@
 ## here they open in one loop and close in another. Cost: a visit a variant,
 ## and each message once.
 use std.collections.Set
-use pkg.check.report.{error_value, outcome}
+use pkg.check.report.{REPORTED, meet_declared, outcome}
 use pkg.check.body.{
     Checked,
     Ck,
@@ -322,9 +322,9 @@ fn forwarded(
     let (trait_, method) = what
     ty := names.pool.subst_owner(t.fields[k][0].ty, t.ty, &x.args)
     let .Some((choice, value)) = ck.chosen_for(ty, trait_) else:
-        # `annot.error.transparent.type`
-        ck.owe_one(ty, names.pool.bare_trait(names.known.error), .Used, t.shape[k].members[0])
-        return .Ok(error_value(ck, t.shape[k].members[0]))
+        # The declaration's check reports it (`annot.error.transparent.type`).
+        meet_declared(ck)
+        return .Err(REPORTED)
     let (r, _) = lent(ck, t, x, (k, 0), ty, &[])
     c := Member {
         def: names.child(trait_, MEMBER, method),
@@ -451,9 +451,9 @@ tests:
     it("leaves a cause that is no error, and a message that names no member"):
         cause := "@error\nenum E:\n    A(@source why: P)\n\nstruct P: pass\n"
         assert_equal(steps(cause, "error Error for E.source"), ["unsatisfied-trait-bound"])
-        # annot.error.transparent.type
+        # The declaration's check has its error (`annot.error.transparent.type`).
         same := "@error\nenum E:\n    @error(transparent)\n    A(why: P)\n\nstruct P: pass\n"
-        assert_equal(steps(same, "error Error for E.source"), ["unsatisfied-trait-bound"])
+        assert_equal(steps(same, "error Error for E.source"), ["refused"])
         # The error itself has no name in its message.
         for name in ["other", "self"]:
             source := "@error(\"got ${"$"}$name\")\nstruct E:\n    n: string\n"

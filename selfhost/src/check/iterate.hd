@@ -7,7 +7,7 @@
 ##
 ## Cost: two solves of the loop's goals, two more when the source holds open
 ## literals, and the pattern's match.
-use pkg.check.report.{error_value, wrong_value, report, shown, spoiled}
+use pkg.check.report.{REPORTED, error_value, meet_declared, wrong_value, report, shown, spoiled}
 use pkg.check.body.{Ck, Declined, Patterns, Value}
 use pkg.check.bounds.CHOICE_BUILTIN
 use pkg.check.comprehend.Builder
@@ -103,7 +103,7 @@ fn iterator_item(ck: &mut Ck, t: u32) -> Result[Cursor, Declined]:
             .Ok(.Item(ck.infer.resolve(&mut ck.names.pool, item)))
         .Fails(_, _) => .Ok(.None)
         .Waits(_) => .Ok(.Waits)
-        .Unsure => .Err("loop over an open type")
+        _ => .Err("loop over an open type")
 
 # The open literals of `t`, each with the default type it takes.
 fn open_literals(ck: &mut Ck, t: u32) -> List[(u32, u32)]:
@@ -172,12 +172,13 @@ fn settle_source(ck: &mut Ck, t: u32) -> Result[void, Declined]:
 # A loop over the value at `n` of type `t`, which has no items. The type of the
 # pattern is unknown then, so the loop's body is not checked.
 fn no_items(ck: &mut Ck, t: u32, n: usize) -> Result[Value, Declined]:
-    # An opaque type's bounds, which are not read yet, may give them.
-    if ck.names.pool.has_opaque(t) || ck.names.pool.has_poison(t):
-        return .Err("unsatisfied-trait-bound: opaque or open type")
+    if ck.names.pool.has_poison(t):
+        meet_declared(ck)
+        return .Err(REPORTED)
     of := shown(ck, t)
     report(ck, "unsatisfied-trait-bound", n, "$of does not implement Iterable: `for` has no items")
-    .Err("body of a loop without items")
+    # What the loop does with items is not checked.
+    .Ok(error_value(ck, n))
 
 ## The `else` suite of a loop, and the type its value and each `break` value
 ## join.
@@ -299,7 +300,10 @@ pub fn iterate(
             match cursor_item(ck, inner)?:
                 .Some(t) =>
                     if !writable:
-                        return .Err("not-writable: loop over a shared reference to an iterator")
+                        # `flow.for.iterator.shared-reference`
+                        says := "a loop cannot advance an iterator through a shared reference; use `&mut`"
+                        report(ck, "not-writable", source, says)
+                        return .Ok(error_value(ck, n))
                     advances = true
                     .Some((inner, t))
                 .None => .None
@@ -486,8 +490,15 @@ tests:
         pass
 """,
             ),
-            "not-writable: loop over a shared reference to an iterator",
+            "not-writable",
         )
+
+    it("checks what follows a loop that has no items"):
+        source := "use std.iter.{Iterable, Iterator}\n\n${LOOPS}fn f(d: &Down) -> void:\n    for _ in d:\n        pass\n    for _ in true:\n        pass\n    nope\n"
+        iter := "pub trait Iterator[T]:\n    fn next(&mut self) -> T?\n\npub trait Iterable[T]:\n    type IntoIter < Iterator[T]\n    fn into_iter(self) -> Self::IntoIter\n"
+        found := told([("std.iter", iter)], source)
+        codes := [for f in found.split(", ") => f.split(" ").last().unwrap_or("")]
+        assert_equal(codes, ["not-writable", "unsatisfied-trait-bound", "unknown-name"])
 
     it("takes a reference whose type is iterable"):
         assert_equal(

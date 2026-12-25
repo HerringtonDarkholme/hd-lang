@@ -17,7 +17,7 @@
 use std.collections.Set
 use pkg.check.args.{Formals, arguments}
 use pkg.check.binds.{default_of, fill_defaults}
-use pkg.check.consts.settle as settle_constants
+use pkg.check.consts.{Slots, settle as settle_constants, unsolvable}
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.closures.{Parts, call_with, closure_value, name_type}
 use pkg.check.needs.solve_pending
@@ -524,7 +524,13 @@ pub fn call_instance(
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
         return .Err("local function form")
     let mut form = ck.forms.get(&l).map(fn(f): f.clone())
+    given := written.len()
     vars := instance_vars(ck, &made, written, n)?
+    match ck.names.pool.get(made.ty):
+        .Fn(params, _, _, _, _, _) =>
+            of := Slots { owner: ck.b.body.item, first: made.first, written: given }
+            unsolvable(ck, &made.gs, ck.names.pool.list_items(params), &of, &vars, n)
+        _ => pass
     f := instance(ck, l, &vars, path)?
     match &mut form:
         .Some(known) =>

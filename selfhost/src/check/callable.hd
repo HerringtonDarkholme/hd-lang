@@ -38,8 +38,9 @@ fn callable(ck: &mut Ck, t: u32, name: string) -> Result[bool, Declined]:
     vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
     match judge(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?:
         .Fails(_, _) => .Ok(false)
-        .Unsure => .Err("call of a value that is no function")
-        _ => .Ok(true)
+        .Proves(_) => .Ok(true)
+        .Waits(_) => .Ok(true)
+        _ => .Err("call of a value that is no function")
 
 # Reports the call `n` of a value of the unknown type `t`, which is an error's
 # from here on (`expr.call.callee-unknown`).
