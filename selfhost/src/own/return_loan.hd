@@ -1,0 +1,51 @@
+## The borrowed result convention: a port of `hd_tir::own::return_loan`.
+use pkg.own.cx.OwnCx
+use pkg.tir.body.{Body, is_const, word}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{CALL, READ, REF, STORE}
+use pkg.tir.topo.view
+
+## Forwards address uses of a returned-argument call to that argument,
+## keeping the call and its effects (LLVM `InstCombine`'s `returned` rule).
+## One pass in SSA order makes call chains canonical; each shared place is
+## copied once. Cleanup still names the call result, whose loan lifetime is
+## independent.
+pub fn forward_places(b: &mut Body, cx: *dyn OwnCx) -> void:
+    if !b.tags.contains(&CALL):
+        return
+    let mut sources: List[u32] = [for i in 0..b.len() => word(i)]
+    let found = false
+    for i in 0..b.len():
+        if b.tags[i] != CALL:
+            continue
+        let .Some(callee) = b.callee(i) else:
+            continue
+        let .Some(k) = cx.returned_loan(&callee) else:
+            continue
+        if usize(k) >= b.record_len(b.b[i]):
+            continue
+        arg := b.extra[usize(b.b[i]) + 1 + usize(k)]
+        # Exact types keep the meaning of every field projection.
+        if !is_const(arg) && usize(arg) < i && b.ty[usize(arg)] == b.ty[i]:
+            sources[i] = sources[usize(arg)]
+            found = true
+    if !found:
+        return
+    let mut places: Map[u32, u32] = {}
+    for i in 0..b.len():
+        if b.tags[i] != READ && b.tags[i] != REF && b.tags[i] != STORE:
+            continue
+        old := b.a[i]
+        let .Some(value) = view(b, old).value() else:
+            continue
+        source := sources[usize(value)]
+        if source == value:
+            continue
+        match places.get(&old).copied():
+            .Some(at) => b.a[i] = at
+            .None =>
+                let mut words = b.record(old)
+                words[1] = source
+                at := push_record(b, &words)
+                places[old] = at
+                b.a[i] = at

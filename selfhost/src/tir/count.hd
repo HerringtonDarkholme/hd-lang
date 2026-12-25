@@ -1,0 +1,195 @@
+## The record of a count statement, a `Retain` or a `Release`: a port of
+## `hd_tir::ir::count`. The statement's first word names the instruction
+## whose value, operation or function boundary it counts; its second is
+## the record `[4, at, part, index, reason]` that [`read_info`] decodes.
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{Body, word}
+use pkg.tir.tag.{BLOCK, READ, RELEASE, RETAIN}
+use pkg.tir.topo.{Topology, topology}
+use pkg.types.intern.NONE
+
+## The boundaries a count runs at (`At`).
+pub let AT_VALUE: u32 = 0
+pub let AT_OPERATION: u32 = 1
+pub let AT_ENTRY: u32 = 2
+pub let AT_EXIT: u32 = 3
+pub let AT_COLD: u32 = 4
+pub let AT_CACHE_READ: u32 = 5
+pub let AT_CACHE_WRITE: u32 = 6
+pub let AT_MATERIALIZE: u32 = 7
+pub let AT_FRAME_DROP: u32 = 8
+
+## What a count statement counts (`Part`): of these, a local, an operand
+## and a referent carry an index, and the others 0.
+pub let PART_RESULT: u32 = 0
+pub let PART_LOCAL: u32 = 1
+## Provider data an ABI row or a constructed context's row keeps.
+pub let PART_ROW: u32 = 2
+pub let PART_OPERAND: u32 = 3
+pub let PART_CHILD: u32 = 4
+pub let PART_WAKER: u32 = 5
+pub let PART_REFERENT: u32 = 6
+## Copied fields of a new closure environment.
+pub let PART_CAPTURES: u32 = 7
+## Owned ABI parameters copied from a call's flattened arguments.
+pub let PART_ARGUMENTS: u32 = 8
+## Completed child results a fixed-arity join still holds.
+pub let PART_RESULTS: u32 = 9
+## A dynamic receiver loaded from reference storage for one call.
+pub let PART_DYNAMIC_RECEIVER: u32 = 10
+
+## Why a count statement or a `Drop` stands where it does (`own::reason`).
+pub let R_LAST_USE: u32 = 2
+pub let R_OVERWRITTEN: u32 = 3
+pub let R_CANCELLED: u32 = 4
+pub let R_EXIT_DROP: u32 = 9
+
+@derive(Eq)
+pub struct Info:
+    pub at: u32
+    pub part: u32
+    pub index: u32 = 0
+    pub reason: u32
+
+## The release of what a `Store` overwrites.
+pub let OLD_VALUE: Info = Info { at: 1, part: 0, reason: 3 }
+
+## The count record of instruction `i`; `.None` for another tag or a
+## malformed record.
+pub fn read_info(b: &Body, i: usize) -> Info?:
+    tag := b.tags.get(i)?
+    if tag != RETAIN && tag != RELEASE:
+        return .None
+    r := usize(b.b[i])
+    if b.at(r) != .Some(4) || b.extra.len() < r + 5:
+        return .None
+    at := b.extra[r + 1]
+    part := b.extra[r + 2]
+    index := b.extra[r + 3]
+    reason := b.extra[r + 4]
+    if at > AT_FRAME_DROP || part > PART_DYNAMIC_RECEIVER || reason >= 9:
+        return .None
+    known := if part == PART_LOCAL || part == PART_REFERENT:
+        usize(index) < b.local_ty.len()
+    else:
+        part == PART_OPERAND || index == 0
+    if known: .Some(Info { at, part, index, reason }) else: .None
+
+## Whether instruction `i` is a count statement with record `info`.
+pub fn has_info(b: &Body, i: usize, info: &Info) -> bool:
+    match read_info(b, i):
+        .Some(c) => c == info
+        .None => false
+
+## Whether statement `i` runs nothing itself: its target's operation or
+## boundary does.
+pub fn boundary(b: &Body, i: usize) -> bool:
+    match read_info(b, i):
+        .Some(c) => c.at != AT_VALUE
+        .None => false
+
+impl Info:
+    ## The record's words, onto `b.extra`: its position.
+    pub fn write(&self, b: &mut Body) -> u32:
+        at := word(b.extra.len())
+        b.extra.push(4)
+        b.extra.push(self.at)
+        b.extra.push(self.part)
+        b.extra.push(self.index)
+        b.extra.push(self.reason)
+        at
+
+## The member of block `blk` at `pos`, if it has one. O(1).
+pub fn member(b: &Body, blk: u32, pos: u32) -> u32?:
+    list := b.a[usize(blk)]
+    if usize(pos) < b.record_len(list): .Some(b.extra[usize(list) + 1 + usize(pos)]) else: .None
+
+## The count of tag `tag` in the bundle right after `target`; it ends at
+## another target's statement, or past a count of `target`'s value.
+pub fn following(b: &Body, topo: &Topology, target: u32, tag: u8) -> Info?:
+    blk := topo.blk.get(usize(target))?
+    if blk == NONE:
+        return .None
+    let pos = topo.pos[usize(target)] + 1
+    while true:
+        i := usize(member(b, blk, pos)?)
+        info := read_info(b, i)?
+        if b.a[i] != target:
+            return .None
+        if b.tags[i] == tag:
+            return .Some(info)
+        if info.at != AT_OPERATION:
+            return .None
+        pos += 1
+
+## The count of `tag` and `part` in the operation bundle right after
+## `target`. Several parts may take one action: an await copies its row and
+## keeps its child.
+pub fn operation(b: &Body, topo: &Topology, target: u32, tag: u8, part: u32, index: u32) -> Info?:
+    blk := topo.blk.get(usize(target))?
+    if blk == NONE:
+        return .None
+    let pos = topo.pos[usize(target)] + 1
+    while true:
+        i := usize(member(b, blk, pos)?)
+        info := read_info(b, i)?
+        if b.a[i] != target || info.at != AT_OPERATION:
+            return .None
+        if b.tags[i] == tag && info.part == part && info.index == index:
+            return .Some(info)
+        pos += 1
+
+## The insertion point just after instruction `i`, as (block, position):
+## past the count statements that follow it, which stay next to their
+## operation. Cost: those statements.
+pub fn after(b: &Body, topo: &Topology, i: usize) -> (u32, u32):
+    blk := topo.blk[i]
+    let pos = topo.pos[i] + 1
+    while true:
+        let .Some(m) = member(b, blk, pos) else:
+            return (blk, pos)
+        tag := b.tags[usize(m)]
+        if tag != RETAIN && tag != RELEASE:
+            return (blk, pos)
+        pos += 1
+
+# A block of one read, a retain and a release of it, then a retain of the
+# read's value.
+fn counted_read() -> Body:
+    let mut b = Body { item: 1, kind: 0, sub_root: [4], sub_params: [(0, 0)], sub_flags: [0] }
+    for tag in [READ, RELEASE, RETAIN, RETAIN, BLOCK]:
+        b.tags.push(tag)
+        b.a.push(0)
+        b.b.push(NONE)
+        b.ty.push(1)
+        b.syn.push(0)
+    b.b[0] = 1
+    b.a[0] = 0x80000000
+    b.local_ty.push(1)
+    b.b[1] = Info { at: AT_OPERATION, part: PART_RESULT, reason: 3 }.write(&mut b)
+    b.b[2] = Info { at: AT_OPERATION, part: PART_OPERAND, index: 7, reason: 0 }.write(&mut b)
+    b.b[3] = Info { at: AT_VALUE, part: PART_RESULT, reason: 0 }.write(&mut b)
+    b.a[4] = word(b.extra.len())
+    for w in [4u32, 0, 1, 2, 3]:
+        b.extra.push(w)
+    b
+
+tests:
+    it("reads the bundle after an operation, and inserts past it"):
+        b := counted_read()
+        topo := topology(&b)
+        assert(has_info(&b, 1, &OLD_VALUE))
+        assert(boundary(&b, 2) && !boundary(&b, 3))
+        assert_equal(following(&b, &topo, 0, RETAIN).map(fn(c): c.index), .Some(7))
+        assert(operation(&b, &topo, 0, RETAIN, PART_OPERAND, 7).is_some())
+        assert(operation(&b, &topo, 0, RETAIN, PART_RESULT, 0).is_none())
+        assert_equal(after(&b, &topo, 0), (4, 4))
+
+    it("refuses a malformed record"):
+        let mut b = counted_read()
+        b.extra[usize(b.b[2]) + 3] = 1
+        b.extra[usize(b.b[2]) + 2] = PART_LOCAL
+        assert(read_info(&b, 2).is_none())
+        b.extra[usize(b.b[1]) + 4] = 9
+        assert(read_info(&b, 1).is_none())
+        assert(read_info(&b, 0).is_none())

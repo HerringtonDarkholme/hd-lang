@@ -426,15 +426,23 @@ enum Answer {
 
 /// How the body of `key` ended, or `None` when the stage declined it.
 fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<Answer>> {
-    let Some(given) = cx.ported.and_then(|p| p.bodies.get(&key)) else {
+    let Some(ported) = cx.ported else {
         return Ok(None);
     };
     let def = key.def;
+    let item = || format!("{} {:?}", cx.names.path(def), key.part);
+    let Some(given) = ported.bodies.get(&key) else {
+        hd_base::stage_log::left("check", item, "the frame has no body");
+        return Ok(None);
+    };
     if cx.source_facts.is_some() {
         return Ok(None);
     }
     let (tir, beside) = match given {
-        Given::Declined(_) => return Ok(None),
+        Given::Declined(why) => {
+            hd_base::stage_log::left("check", item, why);
+            return Ok(None);
+        }
         Given::Refused(refusal) => {
             report(cx, &refusal.rows, diags);
             let kind = match key.part {
@@ -448,6 +456,7 @@ fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<An
             };
             let body = crate::body::poison_body((def, kind), key.node, cx.verify_tir)?;
             hd_base::work::add(Counter::StageBodies, 1);
+            hd_base::stage_log::made();
             return Ok(Some(Answer::Refused(body)));
         }
         Given::Checked { tir, beside, rows } => {
@@ -468,6 +477,7 @@ fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<An
     let beside = hd_types::wire::read_beside(beside, names.pool, names.paths, names.syms)
         .ok_or_else(|| bug(cx, def, "what it has beside its body does not read"))?;
     hd_base::work::add(Counter::StageBodies, 1);
+    hd_base::stage_log::made();
     Ok(Some(Answer::Checked(body, beside)))
 }
 

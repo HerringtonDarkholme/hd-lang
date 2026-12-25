@@ -116,6 +116,45 @@ enum Verdict {
     Crash(String),
 }
 
+impl Verdict {
+    /// The verdict as `KNOWN_FAILURES.tsv` names it; `None` for a pass.
+    fn bucket(&self) -> Option<String> {
+        match self {
+            Verdict::Pass => None,
+            Verdict::Fail(code) => Some(format!("fail:{code}")),
+            Verdict::Unsupported(stage) => Some(format!("unsupported:{stage}")),
+            Verdict::Crash(message) => Some(format!("crash:{message}")),
+        }
+    }
+
+    /// The verdict of a kept text: `pass`, or [`Verdict::bucket`]'s.
+    fn from_text(text: &str) -> Option<Verdict> {
+        if text == "pass" {
+            return Some(Verdict::Pass);
+        }
+        let (kind, of) = text.split_once(':')?;
+        match kind {
+            "fail" => Some(Verdict::Fail(of.to_owned())),
+            "unsupported" => Some(Verdict::Unsupported(of.to_owned())),
+            "crash" => Some(Verdict::Crash(of.to_owned())),
+            _ => None,
+        }
+    }
+}
+
+/// What keeps the verdicts of a run in more than one process, as each case
+/// finishes (`hd_command/tests/stage_conformance.rs`), each as the text
+/// [`Verdict::from_text`] reads.
+pub(crate) trait Record: Sync {
+    /// Runs the case at `path`, or gives what an earlier process kept, or
+    /// `None` when the run has no time left for it.
+    fn judge(&self, path: &str, run: &mut dyn FnMut() -> String) -> Option<String>;
+
+    /// Notes the selected case at `path`, which runs only on another Wasm
+    /// target than this run's.
+    fn elsewhere(&self, path: &str);
+}
+
 #[derive(Default)]
 struct Counts {
     pass: usize,
@@ -3370,11 +3409,8 @@ fn print_filtered(cases: &[Case], results: &[Verdict], store: &Store) {
     let mut buckets: BTreeMap<String, usize> = BTreeMap::new();
     for (case, verdict) in cases.iter().zip(results) {
         add_count(chapters.entry(chapter(case)).or_default(), verdict);
-        let bucket = match verdict {
-            Verdict::Pass => continue,
-            Verdict::Fail(code) => format!("fail:{code}"),
-            Verdict::Unsupported(stage) => format!("unsupported:{stage}"),
-            Verdict::Crash(message) => format!("crash:{message}"),
+        let Some(bucket) = verdict.bucket() else {
+            continue;
         };
         *buckets.entry(bucket.clone()).or_default() += 1;
         println!(
@@ -3433,7 +3469,13 @@ fn workers() -> usize {
 /// before the parse and type cases, and within each the largest fixture
 /// file first. A runtime case costs about 30 times a type case on
 /// average, and the widest fixtures take many seconds to compile.
-fn run_all(cases: &[Case], store: &Store) -> (Vec<Verdict>, Vec<Duration>) {
+///
+/// A case that `record` has no time for has no verdict.
+fn run_all(
+    cases: &[Case],
+    store: &Store,
+    record: Option<&dyn Record>,
+) -> (Vec<Option<Verdict>>, Vec<Duration>) {
     let timings = timings();
     let size =
         |case: &Case| std::fs::metadata(suite_root().join(&case.path)).map_or(0, |m| m.len());
@@ -3442,7 +3484,7 @@ fn run_all(cases: &[Case], store: &Store) -> (Vec<Verdict>, Vec<Duration>) {
         let case = &cases[i];
         (case.phase != Phase::Runtime, std::cmp::Reverse(size(case)))
     });
-    pool(cases.len(), &order, |serial| {
+    let judged = |serial: usize| {
         let started = Instant::now();
         let case = &cases[serial];
         if timings {
@@ -3469,6 +3511,23 @@ fn run_all(cases: &[Case], store: &Store) -> (Vec<Verdict>, Vec<Duration>) {
             );
         }
         (verdict, elapsed)
+    };
+    pool(cases.len(), &order, |serial| {
+        let Some(record) = record else {
+            let (verdict, elapsed) = judged(serial);
+            return (Some(verdict), elapsed);
+        };
+        let mut spent = Duration::ZERO;
+        let text = record.judge(&cases[serial].path, &mut || {
+            let (verdict, elapsed) = judged(serial);
+            spent = elapsed;
+            verdict.bucket().unwrap_or_else(|| "pass".to_owned())
+        });
+        let verdict = text.map(|text| {
+            Verdict::from_text(&text)
+                .unwrap_or_else(|| panic!("a kept verdict does not read: {text}"))
+        });
+        (verdict, spent)
     })
     .into_iter()
     .unzip()
@@ -3605,12 +3664,27 @@ fn pool<R: Send>(len: usize, order: &[usize], run: impl Fn(usize) -> R + Sync) -
 
 #[test]
 fn specification_conformance_passes_except_known_failures() {
+    judge_the_suite(None);
+}
+
+/// The selected cases, judged: the test above, and with a ported stage in
+/// place of a Rust one `hd_command/tests/stage_conformance.rs`, which gives
+/// a `record`. It judges the cases that have a verdict, then fails when any
+/// has none.
+pub(crate) fn judge_the_suite(record: Option<&dyn Record>) {
     let mode = engine_mode();
     let all = cases();
     let only = filtered(all.clone());
     local_selection_guard(only.as_ref().map(Vec::len), all.len());
-    let mut cases = on_target(only.clone().unwrap_or(all), harness_target().name())
+    let named = only.clone().unwrap_or(all);
+    let mut cases = on_target(named.clone(), harness_target().name())
         .unwrap_or_else(|error| panic!("conformance harness error: {error}"));
+    if let Some(record) = record {
+        let here: BTreeSet<&str> = cases.iter().map(|case| case.path.as_str()).collect();
+        for case in named.iter().filter(|c| !here.contains(c.path.as_str())) {
+            record.elsewhere(&case.path);
+        }
+    }
     let selected_tier = selection_env("HD_CONFORMANCE_TIER");
     if let Some(name) = &selected_tier {
         assert!(
@@ -3650,8 +3724,21 @@ fn specification_conformance_passes_except_known_failures() {
         let _code = (mode != EngineMode::Node)
             .then(wasmtime::code_cache)
             .flatten();
-        run_all(&cases, &store)
+        run_all(&cases, &store, record)
     };
+    let mut unjudged = Vec::new();
+    let ((cases, results), case_elapsed): ((Vec<Case>, Vec<Verdict>), Vec<Duration>) = cases
+        .into_iter()
+        .zip(results)
+        .zip(case_elapsed)
+        .filter_map(|((case, verdict), elapsed)| {
+            let Some(verdict) = verdict else {
+                unjudged.push(case.path);
+                return None;
+            };
+            Some(((case, verdict), elapsed))
+        })
+        .unzip();
     let elapsed = started.elapsed();
     report_slowest(&cases, &case_elapsed);
     finish_wasm_digests();
@@ -3702,12 +3789,7 @@ fn specification_conformance_passes_except_known_failures() {
         .zip(&results)
         .map(|(case, verdict)| Outcome {
             path: &case.path,
-            bucket: match verdict {
-                Verdict::Pass => None,
-                Verdict::Fail(code) => Some(format!("fail:{code}")),
-                Verdict::Unsupported(stage) => Some(format!("unsupported:{stage}")),
-                Verdict::Crash(message) => Some(format!("crash:{message}")),
-            },
+            bucket: verdict.bucket(),
         })
         .collect();
     let (summary, errors) =
@@ -3732,6 +3814,11 @@ fn specification_conformance_passes_except_known_failures() {
         errors.is_empty(),
         "conformance cases break the KNOWN_FAILURES.tsv rule:\n{}",
         errors.join("\n")
+    );
+    assert!(
+        unjudged.is_empty(),
+        "{} cases have no verdict yet",
+        unjudged.len()
     );
 }
 

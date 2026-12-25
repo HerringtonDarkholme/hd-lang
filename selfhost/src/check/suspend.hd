@@ -39,7 +39,11 @@ pub fn awaits(ck: &Ck, n: usize) -> bool:
 pub fn bang_context(ck: &mut Ck, n: usize) -> Result[void, Declined]:
     if ck.suspends.last().unwrap_or(false):
         return .Ok(())
-    if ck.suspends.is_empty() && ck.top.is_none():
+    # A script's top level may suspend (`module.init.script-driver`), and the
+    # stage does not know which module is one.
+    if ck.suspends.is_empty() && ck.top.is_some():
+        return .Err("bang-call-outside-suspension: top level")
+    if ck.suspends.is_empty():
         report(ck, "suspension-forbidden-context", n, "a default or a fact cannot suspend")
     else:
         report(

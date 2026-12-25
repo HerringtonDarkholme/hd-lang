@@ -1,0 +1,311 @@
+## Raw addresses: which values may become an address, where in a local
+## they were read from, and which local owns the memory they reach. A port
+## of the address analysis of `hd_tir::own::frame` (`addresses`, `owners`),
+## whose comments give each rule's reason.
+##
+## Cost: one backward pass over the body, and one more each time a local
+## gains an addressed place, whose number the local's type bounds; the
+## owners are one counting sort of the edges and one worklist, where each
+## value's owner falls at most twice.
+use pkg.own.cx.{CallMemory, OwnCx}
+use pkg.tir.body.{Body, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, is_const, word}
+use pkg.tir.facts.in_place
+use pkg.tir.slots.{Operand, Use, operands, slots}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    DROP,
+    INTRINSIC,
+    NEW_STRUCT,
+    PRIM,
+    READ,
+    REF,
+    STORE,
+}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{PRIMS, STRING, USIZE}
+
+# A value made from the addresses of more than one local, or from one no
+# local is known to own.
+let MANY_OWNERS: u32 = 0xFFFFFFFE
+
+pub struct Addresses:
+    ## Per value: whether it may become an address.
+    pub addr: List[bool] = []
+    ## Per value: whether a call views its memory as an address.
+    pub viewed: List[bool] = []
+    ## Per local: the paths in it a read of which may become an address.
+    pub places: List[List[List[u32]]] = []
+    # Per value: the local whose own storage the address was read out of.
+    owner: List[u32] = []
+
+pub fn no_addresses() -> Addresses:
+    Addresses {}
+
+impl Addresses:
+    pub fn is_address(&self, v: usize) -> bool:
+        self.addr.get(v).unwrap_or(false)
+
+    ## The one local whose own storage pointer `v` addresses.
+    pub fn owner_of(&self, v: u32) -> u32?:
+        l := self.owner.get(usize(v))?
+        if l == NONE || l == MANY_OWNERS: .None else: .Some(l)
+
+## Whether a value of `ty` is a raw address, when it is one: the passes
+## track nothing in it.
+pub fn raw_address(cx: *dyn OwnCx, ty: u32) -> bool:
+    !cx.tracked(ty) && cx.holds_drop(ty) == .No
+
+## Whether instruction `i` reads a raw address out of a local's storage.
+pub fn address_read(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    if b.tags[i] != READ:
+        return false
+    p := view(b, b.a[i])
+    in_place(b, &p) && p.local().is_some() && raw_address(cx, b.ty[i])
+
+## Whether a value of `ty` may carry origins: a reference, or a
+## suspension, whose type does not show the references it holds.
+pub fn holds(cx: *dyn OwnCx, ty: u32) -> bool:
+    cx.holds_ref(ty) || cx.holds_suspension(ty)
+
+# A scalar other than `usize` is a count or a value, never an address.
+fn numeric(ty: u32) -> bool:
+    ty < u32(PRIMS) && ty != u32(USIZE) && ty != u32(STRING)
+
+# Each raw address instruction `i` accesses memory through.
+fn raw_access(b: &Body, cx: *dyn OwnCx, i: usize, out: &mut List[u32]) -> void:
+    tag := b.tags[i]
+    if tag == READ || tag == STORE || tag == REF || tag == DROP:
+        match view(b, b.a[i]).root:
+            .Ptr(p) => out.push(p)
+            _ => pass
+    if tag != CALL:
+        return
+    let .Some(callee) = b.callee(i) else:
+        return
+    mask := cx.raw_addresses(&callee)
+    if mask == 0:
+        return
+    args := b.call_args(i)
+    for k in 0..32usize:
+        if (mask >> k) & 1 != 0 && k < args.len():
+            out.push(args[k])
+
+fn starts_with(path: &List[u32], of: &List[u32], n: usize) -> bool:
+    for k in 0..n:
+        if path[k] != of[k]:
+            return false
+    true
+
+# Whether the value stored at the first `depth` steps of local `l`, or a
+# part of it on the way to `path`, has a `Drop` of its own: it brought its
+# memory with it. A walk that cannot see a part's type gives no.
+fn owned_within(b: &Body, cx: *dyn OwnCx, l: u32, path: &List[u32], depth: usize) -> bool:
+    let ty = b.local_ty[usize(l)]
+    let variant: u32? = .None
+    for at in 0..path.len():
+        code := path[at]
+        if variant.is_none() && at >= depth && cx.own_drop(ty) == .Yes:
+            return true
+        if code & PROJ_KIND == PROJ_DEREF:
+            return false
+        if code & PROJ_KIND != PROJ_FIELD:
+            variant = .Some(code & PROJ_INDEX)
+            continue
+        let .Some(parts) = cx.parts(ty, variant) else:
+            return false
+        let .Some(next) = parts.get(usize(code)) else:
+            return false
+        ty = next
+        variant = .None
+    false
+
+# Whether store `i`'s place overlaps an addressed place of its local.
+fn feeds_address(b: &Body, cx: *dyn OwnCx, t: &Addresses, i: usize) -> bool:
+    p := view(b, b.a[i])
+    let .Some(l) = p.local() else:
+        return false
+    if t.places[usize(l)].is_empty():
+        return false
+    path := b.extra.slice(p.from, p.to)
+    for r in &t.places[usize(l)]:
+        k := if r.len() < path.len(): r.len() else: path.len()
+        if starts_with(r, &path, k) && !owned_within(b, cx, l, r, k):
+            return true
+    false
+
+fn push_operands(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List[u32]) -> void:
+    let mut ops: List[Use] = []
+    operands(b, i, scratch, &mut ops)
+    for op in &ops:
+        out.push(op.value)
+
+# The values address `i` is made from, onto `out`; whether a local gained
+# an addressed place.
+fn made_from(
+    b: &Body,
+    cx: *dyn OwnCx,
+    t: &mut Addresses,
+    i: usize,
+    scratch: &mut List[Operand],
+    out: &mut List[u32],
+) -> bool:
+    tag := b.tags[i]
+    mine := t.addr[i]
+    if tag == BREAK:
+        x := b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
+        if t.is_address(usize(x)):
+            out.push(b.b[i])
+        return false
+    if tag == STORE:
+        if feeds_address(b, cx, t, i):
+            out.push(b.b[i])
+        return false
+    if tag == READ:
+        if !mine:
+            return false
+        p := view(b, b.a[i])
+        let again = false
+        if raw_address(cx, b.ty[i]) && in_place(b, &p):
+            match p.local():
+                .Some(l) =>
+                    path := b.extra.slice(p.from, p.to)
+                    if !t.places[usize(l)].contains(&path):
+                        t.places[usize(l)].push(path)
+                        again = true
+                .None => pass
+        # A part of a raw address value is that value's address.
+        match p.root:
+            .Value(v) =>
+                if raw_address(cx, b.ty[usize(v)]):
+                    out.push(v)
+            _ => pass
+        return again
+    if tag == NEW_STRUCT && holds(cx, b.ty[i]):
+        push_operands(b, i, scratch, out)
+        return false
+    if !mine:
+        return false
+    if tag == CALL:
+        match b.callee(i):
+            .Some(callee) =>
+                # A call that derives its result from one argument, or
+                # allocates it, names only that one.
+                match cx.call_memory(&callee):
+                    .Derive(k) =>
+                        match b.call_args(i).get(usize(k)):
+                            .Some(v) =>
+                                out.push(v)
+                                if !is_const(v) && usize(v) < t.viewed.len():
+                                    t.viewed[usize(v)] = true
+                            .None => pass
+                        return false
+                    .Allocate => return false
+                    _ => pass
+            .None => pass
+    if tag == PRIM || tag == BLOCK || tag == CALL || tag == CALL_VALUE || tag == INTRINSIC:
+        push_operands(b, i, scratch, out)
+        return false
+    # A branch's value is its blocks'.
+    slots(b, i, scratch)
+    for s in scratch:
+        if s.slot.is_block():
+            out.push(s.value)
+    false
+
+pub fn addresses(b: &Body, cx: *dyn OwnCx) -> Addresses:
+    n := b.len()
+    let mut t = Addresses {
+        addr: List::filled(n, false),
+        viewed: List::filled(n, false),
+        places: [for _ in 0..b.local_ty.len() => []],
+    }
+    let mut scratch: List[Operand] = []
+    let mut found: List[u32] = []
+    # The derivations: a value, and one it is made from.
+    let mut edges: List[(u32, u32)] = []
+    let again = true
+    while again:
+        again = false
+        edges.clear()
+        let i = n
+        while i > 0:
+            i -= 1
+            found.clear()
+            raw_access(b, cx, i, &mut found)
+            accesses := found.len()
+            if made_from(b, cx, &mut t, i, &mut scratch, &mut found):
+                again = true
+            # A break's value is its label's.
+            let to = word(i)
+            if b.tags[i] == BREAK:
+                to = b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
+            for k in 0..found.len():
+                v := found[k]
+                if is_const(v) || usize(v) >= n || numeric(b.ty[usize(v)]):
+                    continue
+                t.addr[usize(v)] = true
+                if k >= accesses && to != NONE:
+                    edges.push((to, v))
+    owners(b, cx, &mut t, &edges)
+    t
+
+# The local whose own storage owns the memory each address reaches, where
+# that is certain: a must-analysis along the derivations. Every doubt
+# gives none.
+fn owners(b: &Body, cx: *dyn OwnCx, t: &mut Addresses, edges: &List[(u32, u32)]) -> void:
+    n := b.len()
+    t.owner = List::filled(n, NONE)
+    # Only a source with a derivation can seed an owner.
+    if edges.is_empty():
+        return
+    let mut start: List[u32] = List::filled(n + 1, 0)
+    for (_, from) in edges:
+        start[usize(from)] += 1
+    for k in 1..=n:
+        start[k] += start[k - 1]
+    let mut to_of: List[u32] = List::filled(edges.len(), NONE)
+    let mut made: List[bool] = List::filled(n, false)
+    for (to, from) in edges:
+        start[usize(from)] -= 1
+        to_of[usize(start[usize(from)])] = to
+        made[usize(to)] = true
+    let mut queue: List[u32] = []
+    for i in 0..n:
+        if start[i] == start[i + 1] || made[i]:
+            continue
+        t.owner[i] = seed(b, cx, t, i)
+        queue.push(word(i))
+    while true:
+        let .Some(v) = queue.pop() else:
+            break
+        from := t.owner[usize(v)]
+        for k in usize(start[usize(v)])..usize(start[usize(v) + 1]):
+            to := usize(to_of[k])
+            old := t.owner[to]
+            if old == from:
+                continue
+            met := if old == NONE: from else: MANY_OWNERS
+            if old != met:
+                t.owner[to] = met
+                queue.push(word(to))
+
+# A raw address read out of a field path of a local whose type owns a
+# drop: that local owns what it points to.
+fn seed(b: &Body, cx: *dyn OwnCx, t: &Addresses, i: usize) -> u32:
+    if b.tags[i] != READ || !t.addr[i]:
+        return MANY_OWNERS
+    p := view(b, b.a[i])
+    let .Some(l) = p.local() else:
+        return MANY_OWNERS
+    owned := (
+        raw_address(cx, b.ty[i])
+        && b.ty[i] != u32(USIZE)
+        && in_place(b, &p)
+        && !p.whole()
+        && cx.holds_drop(b.local_ty[usize(l)]) == .Yes
+    )
+    if owned: l else: MANY_OWNERS

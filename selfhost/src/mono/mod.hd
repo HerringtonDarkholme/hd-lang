@@ -1,6 +1,7 @@
 pub use self.{
     admit,
     boundary,
+    boundary_cases,
     close,
     collect,
     collect_cases,

@@ -61,10 +61,13 @@ pub enum Ported {
     /// `hd_check::check_fn`: a unit, as the resolve stage reads it, in;
     /// the finished TIR of the function bodies it checked out.
     Check,
+    /// `hd_opt::cleanup`: an instance's body, or an inlined copy, in; the
+    /// body its passes make out.
+    Opt,
 }
 
 impl Ported {
-    pub const ALL: [Ported; 3] = [Ported::Syntax, Ported::Resolve, Ported::Check];
+    pub const ALL: [Ported; 4] = [Ported::Syntax, Ported::Resolve, Ported::Check, Ported::Opt];
 
     /// Whether this build leaves the stage's Rust implementation out: the
     /// ported one then always runs.
@@ -74,7 +77,7 @@ impl Ported {
             Ported::Syntax => !cfg!(feature = "rust-syntax"),
             Ported::Resolve => !cfg!(feature = "rust-resolve"),
             // The Rust checker takes the bodies the stage leaves out.
-            Ported::Check => false,
+            Ported::Check | Ported::Opt => false,
         }
     }
 
@@ -85,6 +88,7 @@ impl Ported {
             Ported::Syntax => "syntax",
             Ported::Resolve => "resolve",
             Ported::Check => "check",
+            Ported::Opt => "opt",
         }
     }
 
@@ -107,6 +111,10 @@ pub trait StageRunner: Send + Sync {
     /// Starts the check stage for one unit: a program of its own, which
     /// takes the unit as a job, as the front stage does.
     fn check(&self) -> Result<Box<dyn Front>, String>;
+
+    /// Starts an instance of the optimizer's stage for a run of the driver,
+    /// whose build `settings` describe (`crate::opt_stage`).
+    fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String>;
 }
 
 /// One running front stage: an instance that takes jobs, one at a time,
@@ -141,6 +149,7 @@ struct Installed {
     syntax: bool,
     resolve: bool,
     check: bool,
+    opt: bool,
     identity: String,
 }
 
@@ -161,6 +170,7 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
         syntax: stages.iter().any(|(s, _)| *s == Ported::Syntax),
         resolve: stages.iter().any(|(s, _)| *s == Ported::Resolve),
         check: stages.iter().any(|(s, _)| *s == Ported::Check),
+        opt: stages.iter().any(|(s, _)| *s == Ported::Opt),
         identity,
     };
     INSTALLED
@@ -172,8 +182,14 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
 }
 
 /// The ported stages' part of the compiler's identity, when any runs.
-pub(crate) fn identity() -> Option<&'static str> {
+#[must_use]
+pub fn identity() -> Option<&'static str> {
     INSTALLED.get().map(|i| i.identity.as_str())
+}
+
+/// What runs the ported optimizer's stage, when it is selected.
+pub(crate) fn opt() -> Option<&'static dyn StageRunner> {
+    (INSTALLED.get().filter(|i| i.opt)).map(|i| &*i.runner)
 }
 
 /// What the ported stages hold for one run of the driver: the front
@@ -261,10 +277,14 @@ impl Session {
             )
         })?;
         match ported {
-            Some(syntax) if syntax.has_tree() || !Ported::Syntax.alone() => Ok(syntax),
+            Some(syntax) if syntax.has_tree() || !Ported::Syntax.alone() => {
+                hd_base::stage_log::made();
+                Ok(syntax)
+            }
             Some(_) => rust("it gave tokens and no tree"),
             None => {
                 hd_base::work::add(Counter::StageDeclined, 1);
+                hd_base::stage_log::left("syntax", || path.to_owned(), DECLINED);
                 rust(DECLINED)
             }
         }
@@ -298,8 +318,17 @@ impl Session {
             Err(why) => return Err(resolve_bug(path, &why)),
         };
         let given = crate::unit_stage::given(columns);
-        hd_base::work::add(Counter::StageDeclined, u64::from(given.is_none()));
-        given.map_or_else(|| rust(DECLINED), |given| Ok(Some(given)))
+        given.map_or_else(
+            || {
+                hd_base::work::add(Counter::StageDeclined, 1);
+                hd_base::stage_log::left("resolve", || path.to_owned(), DECLINED);
+                rust(DECLINED)
+            },
+            |given| {
+                hd_base::stage_log::made();
+                Ok(Some(given))
+            },
+        )
     }
 }
 

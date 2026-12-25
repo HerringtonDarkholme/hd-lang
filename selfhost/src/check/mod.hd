@@ -4,6 +4,7 @@ pub use self.{
     caller,
     carried,
     decide,
+    declared,
     default,
     delegate,
     dependent,
@@ -13,6 +14,7 @@ pub use self.{
     init,
     lends,
     moves,
+    part,
     report,
     view,
 }

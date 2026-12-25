@@ -22,7 +22,8 @@
 ## up to `d` steps at each level and recurses `d` deep.
 use std.ops.FnMut
 use pkg.emit.layout.Cx
-use pkg.layout.facts.newtype_layers
+use pkg.layout.facts.{in_place_parts, newtype_layers}
+use pkg.own.elaborate.{Parts, cell_drop}
 use pkg.tir.body.{
     Body,
     L_PARAM,
@@ -74,6 +75,9 @@ pub struct Request:
     ## A struct or tuple kept by address takes its values, for a value in
     ## Wasm locals, and counts each of their counted leaves.
     pub by_value: bool
+    ## The release of a value in a cell, under the drop slots after it that
+    ## say what is whole (`Shim::CellDrop`).
+    pub cell: bool = false
 
 ## Whether a shim of `t` for `portion` runs `Drop` hooks.
 pub fn hooked(cx: &mut Cx, t: u32, release: bool, portion: u32) -> bool:
@@ -122,8 +126,6 @@ struct Writer['a, F]:
 ## address, which the caller states itself. `count` gives each type's
 ## [`Way`] for the portion, and `hook` a type's `std.rt.Drop.drop` instance.
 ## O(own fields) in place; by value, O(its values).
-## gap: the drop of a value in a cell under its drop slots (`Shim::CellDrop`)
-## is the ownership pass's `cell_drop`, which `own/elaborate.hd` is to hold.
 pub fn shim[F < FnMut(&mut Cx, u32) -> Way, H < FnMut(u32) -> (u32, u32)?](
     cx: &mut Cx,
     ask: &Request,
@@ -134,6 +136,8 @@ pub fn shim[F < FnMut(&mut Cx, u32) -> Way, H < FnMut(u32) -> (u32, u32)?](
     own := count(cx, t)
     if own == .Nothing || own == .Address:
         return .Ok(.None)
+    if ask.cell:
+        return cell_shim(cx, ask, count)
     hooks := hooked(cx, t, ask.release, ask.portion)
     # A struct or tuple kept by address has two forms: in place, for a value
     # in memory, and by value, for one in Wasm locals, which have no
@@ -168,15 +172,66 @@ pub fn shim[F < FnMut(&mut Cx, u32) -> Way, H < FnMut(u32) -> (u32, u32)?](
     v := if at: Src.At(WHOLE) else: Src.Val(w.b.get(param, READ_BORROW, t, NONE))
     w.whole(t, v)
     end := w.b.close_block(root, NONE, VOID, NONE)
-    let mut made = w.b
+    finished(w.b, end)
+
+fn finished(b: TirBuilder, root: u32) -> Result[Body?, string]:
+    let mut made = b
     made.body.phase = LOWERED
-    match made.finish(end, &[], &[]):
+    match made.finish(root, &[], &[]):
         .Ok(body) => .Ok(.Some(body))
         .Err(errs) =>
             why := match errs.first():
                 .Some(e) => e.what
                 .None => ""
             .Err("count shim TIR verifier: $why")
+
+# What the open drop of a cell asks of each type in place under it: its
+# parts, by variant, `.None` past the last; a type with no counted part is
+# one slot, so it has no row.
+struct CellParts:
+    products: Map[u32, List[u32]] = {}
+    sums: Map[u32, List[List[u32]]] = {}
+
+impl Parts for CellParts:
+    fn parts(&self, ty: u32, variant: u32?) -> List[u32]?:
+        match variant:
+            .None => .Some(self.products.get(&ty)?.clone())
+            .Some(v) => self.sums.get(&ty)?.get(usize(v))
+
+    fn opens(&self, ty: u32) -> bool:
+        self.products.contains_key(&ty) || self.sums.contains_key(&ty)
+
+# The body of a cell's release: its parameter is the address of a `ty` with
+# its drop slots after it. The types under it are read once each.
+fn cell_shim[F < FnMut(&mut Cx, u32) -> Way](
+    cx: &mut Cx,
+    ask: &Request,
+    mut count: F,
+) -> Result[Body?, string]:
+    let mut types = CellParts {}
+    let mut todo: List[u32] = [ask.ty]
+    while true:
+        let .Some(t) = todo.pop() else:
+            break
+        if types.opens(t) || count(cx, t) == .Nothing:
+            continue
+        match in_place_parts(cx, t, .None):
+            .Some(fields) =>
+                todo.extend(fields.clone())
+                types.products[t] = fields
+                continue
+            .None => pass
+        let mut variants: List[List[u32]] = []
+        while true:
+            let .Some(fields) = in_place_parts(cx, t, .Some(word(variants.len()))) else:
+                break
+            todo.extend(fields.clone())
+            variants.push(fields)
+        types.sums[t] = variants
+    let mut b = builder(ask.item, 0)
+    param := b.local(cx.pool.reference(ask.ty, true, false), 0, L_PARAM, NONE)
+    root := cell_drop(&mut b.body, param, ask.ty, box(types))?
+    finished(b, root)
 
 impl['a, F < FnMut(&mut Cx, u32) -> Way] Writer['a, F]:
     # The shim's own type: a sum switches on its variants; a newtype counts
@@ -346,7 +401,7 @@ impl['a, F < FnMut(&mut Cx, u32) -> Way] Writer['a, F]:
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.layout.shim_cases.{cx, dropped, enum_of, newtype, release, shown, tuple}
+    use pkg.layout.shim_cases.{cell_release, cx, dropped, enum_of, newtype, release, shown, tuple}
     use pkg.types.pool.{I32, STRING}
 
     it("a product in values counts each part, a newtype's base included"):
@@ -431,3 +486,38 @@ tests:
             b := release(&mut c, t, true).unwrap()
             # A read and a count per string, a read per product, the block.
             assert_equal(b.len(), 3 * *depth + 3)
+
+    it("a cell's release drops what its slots say is whole, else its parts"):
+        for wide in &[false, true]:
+            let mut c = cx(*wide)
+            s := u32(STRING)
+            t := tuple(&mut c, &[s, u32(I32), s])
+            lines := shown(&cell_release(&mut c, t))
+            assert_equal(
+                lines.slice(0, 4),
+                ["%0 whole [*\$0]", "%1 drop [*\$0]", "%2 whole [*\$0 .0]", "%3 drop [*\$0 .0]"],
+            )
+            # Each part is dropped under its own slot, and the whole value,
+            # or else its parts, under the value's.
+            assert_equal(
+                lines.slice(14, 18),
+                [
+                    "%14 block 1",
+                    "%15 block 2, 5, 6, 9, 10, 13",
+                    "%16 if %0 14, 15",
+                    "%17 block 0, 16",
+                ],
+            )
+
+    it("a cell's release opens each variant, and a deep type off the stack"):
+        let mut c = cx(false)
+        s := u32(STRING)
+        sum := enum_of(&mut c, 20, [[], [s], [u32(I32), s]])
+        lines := shown(&cell_release(&mut c, sum))
+        places := [for l in &lines if l.contains(" drop ") => l.split(" drop ").last().unwrap()]
+        assert_equal(places, ["[*\$0]", "[*\$0 as .1 .0]", "[*\$0 as .2 .0]", "[*\$0 as .2 .1]"])
+        let t = tuple(&mut c, &[s, s])
+        for _ in 1..400:
+            t = tuple(&mut c, &[s, t])
+        # A slot's read, drop, block and `if` per node, and an arm per open one.
+        assert_equal(cell_release(&mut c, t).len(), 4 * 801 + 400 + 1)

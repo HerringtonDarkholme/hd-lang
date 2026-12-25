@@ -60,6 +60,11 @@ pub(super) type PlaceSubstitutions = HashMap<(DefId, TyList), HashMap<Ty, Ty>>;
 impl Env<'_> {
     /// O(1) indexed declaration access; substitute just the selected field.
     /// Cache each type edge, never copy/scan every field for each reference.
+    /// The type of field `field` of a `ty`, at `variant` of an enum.
+    pub(super) fn field_part(&self, ty: Ty, variant: Option<u32>, field: u32) -> Option<Ty> {
+        self.own_place_part(PlacePart { ty, variant, field })
+    }
+
     fn own_place_part(&self, key: PlacePart) -> Option<Ty> {
         if let Some(hit) = lock(&self.run.own_place_parts).get(&key) {
             return *hit;
@@ -3050,8 +3055,7 @@ impl OptEnv for Env<'_> {
         // No `decided`: only a derived copy takes the structure and facts
         // folds (`OptEnv::prepare_copy`), and only in a pipeline with
         // `const_fold`, whose fold runs whether or not they decided.
-        self.simplify_inlined(copy, Cleanup::Copy { inlined }, hash, &self.run.gates)
-            .ok()
+        self.clean(copy, Cleanup::Copy { inlined }, hash).ok()
     }
 
     fn clean_copy(&self, copy: &mut Body) {
@@ -4265,7 +4269,7 @@ impl Env<'_> {
             decided,
             clone_read,
         };
-        self.simplify_inlined(body, cleanup, hash, &self.run.gates)
+        self.clean(body, cleanup, hash)
     }
 
     /// Instance `(def, args)` as collection keys it ([`Node`]).

@@ -1,0 +1,62 @@
+## The bodies of a derive template (`crates/hd_check/src/derive.rs`).
+##
+## A template's method is checked with its `T` left a parameter, bound by
+## `Structure` and by the trait it derives: what a target has beyond those
+## never enters, so a template means the same for every target. A name that
+## only some target has is an error in the template, and a target's own
+## method never takes the place of the trait's.
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.with_std
+
+    # What the check says of `tell`, a template's method whose body is
+    # `line`, where a target `Point` has the declarations `beside`.
+    fn told(line: string, beside: string) -> string:
+        head := "use std.core.Eq\nuse std.meta.Structure\n\ntrait Tag:\n    fn tag(&self) -> i32\n\ntrait Tell:\n    fn tell(&self) -> i32\n\n    fn label(&self) -> i32:\n        1\n\n    fn name() -> i32\n\nstruct Point:\n    x: i32\n\n"
+        template := "impl[T] Tell for T by Structure:\n    fn name() -> i32: 5\n\n    fn tell(&self) -> i32:\n        $line\n"
+        bodies := with_std("$head$beside\n$template")
+        bodies.get(&"app/impl[T] Tell for T by Structure.tell 0")
+            .map(fn(t): t.clone())
+            .unwrap_or("no such body")
+
+    it("reads a template with its type a parameter, whatever its targets have"):
+        only := "impl Point:\n    fn only(&self) -> i32:\n        3\n"
+        tag := "impl Tag for Point:\n    fn tag(&self) -> i32:\n        4\n"
+        for (line, beside, says) in [
+            ("self.x", "", "unknown-field"),
+            ("self.only()", only, "method of a parameter no bound declares"),
+            ("self.tag()", tag, "method of a parameter no bound declares"),
+            (
+                "if *self == *self: 1 else: 2",
+                "impl Eq for Point:\n    fn eq(&self, other: &Point) -> bool: true\n",
+                "goal with no one proof",
+            ),
+        ]:
+            assert_equal(told(line, beside), says, reason=line)
+
+    it("calls the derived trait's method where a target has one of its own"):
+        own := "impl Point:\n    fn label(&self) -> i32:\n        2\n"
+        other := "impl Point:\n    fn label(&self) -> bool:\n        true\n"
+        alone := told("self.label()", "")
+        assert(alone.contains("Tell.label"), reason=alone)
+        assert_equal(told("self.label()", own), alone)
+        assert_equal(told("self.label()", other), alone)
+
+    it("takes a call qualified by `Structure` or the derived trait at its type"):
+        # `Structure` and `Tell` each declare `name`.
+        for (line, called) in [
+            ("Tell::name()", "Call app/Tell.name for "),
+            ("Tell::label(self)", "Call app/Tell.label for "),
+            ("T::label(self)", "Call app/Tell.label for "),
+            ("_ := Structure::name()\n        1", "Call std/meta/Structure.name for "),
+        ]:
+            found := told(line, "")
+            assert(found.contains(called), reason="$line: $found")
+
+    it("leaves a call of `Structure` outside a template"):
+        bodies := with_std("use std.meta.Structure\n\nfn f() -> string:\n    Structure::name()\n")
+        assert_equal(
+            bodies.get(&"app/f 0").map(fn(t): t.clone()),
+            .Some("structure-outside-template"),
+        )

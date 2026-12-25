@@ -1,0 +1,126 @@
+## Small host boundaries the tests of [`pkg.mono.boundary`] run.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.collect_cases.{Program, empty, program}
+use pkg.mono.program.Collected
+use pkg.types.intern.Paths
+use pkg.types.pool.{EMPTY_LIST, I32, VOID}
+
+## What collection gave, and the names of the program's declarations.
+pub struct Ran:
+    pub collected: Collected
+    paths: Paths
+
+impl Ran:
+    ## The functions the codecs of `ty` call: out, then in.
+    pub fn names(&self, ty: u32) -> List[string]:
+        let .Some(c) = self.collected.boundary.get(&ty) else:
+            return []
+        let mut out: List[string] = []
+        for key in [c.encode, c.package_encode, c.decode, c.package_decode, c.handle_ref]:
+            match key:
+                .Some(k) => out.push(self.name_of(k))
+                .None => pass
+        out
+
+    fn name_of(&self, key: Hash128) -> string:
+        t := &self.collected.table
+        for i in 0..t.len():
+            if t.key[i] == key:
+                return self.paths.segment(t.item[i])
+        "no instance"
+
+## Runs `p`, whose codecs it declares first.
+pub fn codecs_of(program: Program, main: u32) -> Ran:
+    let mut p = program
+    p.tables.host.encode = p.generic("encode")
+    p.tables.host.decode = p.generic("decode")
+    p.tables.host.package_encode = p.generic("package_encode")
+    p.tables.host.package_decode = p.generic("package_decode")
+    let (out, _, paths) = p.run(main)
+    match out:
+        .Ok(collected) => Ran { collected, paths }
+        .Err(e) => panic("${debug(&e)}")
+
+## A struct of `fields`, whose fields are private when `hidden`.
+pub fn record(p: &mut Program, name: string, hidden: bool, fields: List[u32]) -> u32:
+    d := p.def(name)
+    p.tables.fields[d] = fields
+    if hidden:
+        p.tables.private[d] = true
+    p.pool.intern_ty(&.Adt(.Declared(d), EMPTY_LIST))
+
+# The entry of a program whose profile host sends (`out`) or gives (`back`)
+# a value of `ty`.
+fn host_of(p: &mut Program, ty: u32, out: bool, back: bool) -> u32:
+    main := p.def("main")
+    m := p.def("Host.run")
+    let (host, key) = p.trait_("Host", [m])
+    let params: List[u32] = if out: [ty] else: []
+    p.method(host, m, &params, if back: ty else: u32(VOID))
+    p.tables.boundaries[host] = .Profile
+    p.tables.rows[main] = [key]
+    p.function(main, [], VOID, empty(main))
+    main
+
+# `names` as methods of `trait_`, implemented for `ty`.
+fn methods_for(p: &mut Program, trait_: u32, ty: u32, args: List[u32], n: usize) -> List[u32]:
+    ms := [for _ in 0..n => p.def("m${p.defs.len()}")]
+    p.implement(trait_, ty, args, &ms)
+    ms
+
+## A host that crosses a list of private values: the program, its entry, the
+## list's type and its element's.
+pub fn seq_program(out: bool, back: bool) -> (Program, u32, u32, u32):
+    let mut p = program()
+    elem := record(&mut p, "Item", true, [])
+    list := record(&mut p, "Bag", true, [])
+    let mut b = p.tables.host.boundary
+    b.as_span = p.def("AsSpan")
+    span := methods_for(&mut p, b.as_span, list, [elem], 2)
+    b.span_base = span[0]
+    b.span_len = span[1]
+    b.from_list = p.def("FromList")
+    build := methods_for(&mut p, b.from_list, list, [elem], 2)
+    b.list_with_capacity = build[0]
+    b.extend_run = build[1]
+    b.from_map = p.def("FromMap")
+    b.room = p.def("room")
+    p.function(b.room, [], VOID, empty(b.room))
+    b.run_of_room = p.generic("run_of_room")
+    p.tables.host.boundary = b
+    main := host_of(&mut p, list, out, back)
+    (p, main, list, elem)
+
+## A host that sends (`out`) or gives a map to private values: the program,
+## its entry, and the types of the map, its key and its value.
+pub fn table_program(out: bool) -> (Program, u32, u32, u32, u32):
+    let mut p = program()
+    key := u32(I32)
+    value := record(&mut p, "Item", true, [])
+    map := record(&mut p, "Index", true, [])
+    let mut b = p.tables.host.boundary
+    b.as_span = p.def("AsSpan")
+    b.from_map = p.def("FromMap")
+    build := methods_for(&mut p, b.from_map, map, [key, value], 2)
+    b.map_with_capacity = build[0]
+    b.insert = build[1]
+    p.tables.option = p.def("Option")
+    b.iterable = p.def("Iterable")
+    cursor := p.def("Iterable.Cursor")
+    p.tables.assocs[b.iterable] = [cursor]
+    # The map is walked through a reference, whose item is a pair of them.
+    near := p.pool.reference(key, false, false)
+    far := p.pool.reference(value, false, false)
+    pair := p.pool.list(&[near, far])
+    item := p.pool.product(pair, u32(0xFFFFFFFF))
+    items := p.pool.list(&[item])
+    lent := p.pool.reference(map, false, false)
+    walked := p.pool.intern_ty(&.Assoc(cursor, b.iterable, lent, items))
+    b.into_iter = methods_for(&mut p, b.iterable, lent, [item], 1)[0]
+    b.exact = p.def("ExactSize")
+    b.len = methods_for(&mut p, b.exact, walked, [item], 1)[0]
+    b.iterator = p.def("Iterator")
+    b.next = methods_for(&mut p, b.iterator, walked, [item], 1)[0]
+    p.tables.host.boundary = b
+    main := host_of(&mut p, map, out, !out)
+    (p, main, map, key, value)

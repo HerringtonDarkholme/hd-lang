@@ -16,7 +16,7 @@ use pkg.resolve.generic_scope.{Entry, Scoped}
 use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
 use pkg.resolve.hints.ImportHint
 use pkg.resolve.inherent.{builtin_home, by_head, by_name}
-use pkg.resolve.item.{AliasUse, Generic, Item, ResultPath}
+use pkg.resolve.item.{AliasUse, DERIVED, Generic, Item, ResultPath}
 use pkg.resolve.locals.Locals
 use pkg.resolve.names.{MEMBER, Names}
 use pkg.resolve.resolver.{Res, Resolver, Written}
@@ -115,6 +115,11 @@ pub struct Unit:
     own_heads: Map[u32, *Set[u32]] = {}
     # The unit's own implementations without a trait, by their type.
     own_inherent: Map[HeadKey, List[*Item]]? = .None
+    # The unit's own derivations, `@derive`d implementations and derivation
+    # blocks with or without a trait, by the node of their module.
+    own_derivations: Map[u32, List[*Item]]? = .None
+    # The answers of [`Unit.template_of`].
+    templates: Map[u32, u32?] = {}
     # The answers of [`Unit.inherent_of`], by the methods' names.
     methods: Map[HeadKey, Map[u32, List[(*Item, u32)]]] = {}
     ## The methods and the literals that name lookups and negations looked
@@ -299,6 +304,48 @@ impl Unit:
                 .Some(i) => out.extend(i.inherent_of(head, self.names))
                 .None => pass
         out
+
+    ## The derivations of the unit's own module `module`, its node, in the
+    ## order of their declarations. Cost: the first ask of a unit reads its
+    ## items once.
+    pub fn derivations_in(&mut self, module: u32) -> List[*Item]:
+        if self.own_derivations.is_none():
+            let mut index: Map[u32, List[*Item]] = {}
+            for (d, it) in &self.own:
+                match &it.data:
+                    .Impl(data) if data.kind == DERIVED || data.by.is_some() =>
+                        index.get_or_insert(self.names.module_node(*d), []).push(*it)
+                    _ => pass
+            self.own_derivations = .Some(index)
+        match &self.own_derivations:
+            .Some(index) =>
+                index.get(&module).map(fn(l: &List[*Item]) -> List[*Item]: l.clone()).unwrap_or([])
+            .None => []
+
+    ## The derive template of `trait_def` for declared types
+    ## (`annot.template.form`), among the unit's own implementations and
+    ## those of the unit that declares the trait. A template in a third unit
+    ## of the trait's package, which re-exports the trait
+    ## (`annot.template.module`), is not found. Cost: one pass over the
+    ## templates of both, and the unit's items, once a trait.
+    pub fn template_of(&mut self, trait_def: u32) -> u32?:
+        match self.templates.get(&trait_def).copied():
+            .Some(known) => return known
+            .None => pass
+        let mut all = [for (_, it) in &self.own if it.is_template() => *it]
+        match self.unit_of(self.names.module_node(trait_def)):
+            .Some(unit) if unit != self.r.unit && self.store.open(&mut self.r.world, unit) =>
+                match self.store.units.get_mut(&unit):
+                    .Some(i) => all.extend(i.templates())
+                    .None => pass
+            _ => pass
+        let found: u32? = .None
+        for it in &all:
+            match &it.data:
+                .Impl(data) if data.trait_def == trait_def => found = found.or(.Some(it.def))
+                _ => pass
+        self.templates[trait_def] = found
+        found
 
     ## Whether the unit that declares `d` can be read.
     pub fn reads(&mut self, d: u32) -> bool:

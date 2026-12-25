@@ -1,0 +1,350 @@
+## How a member's type refers to the type that declares it, a handle's
+## `self_ref` (annotations, "Self References";
+## `crates/hd_check/src/structure.rs`).
+##
+## A type refers to the enclosing type when it can reach it through any
+## argument, element, reference or member: a walk over declarations, each
+## read once.
+##
+## A type needs the enclosing type when no value of it exists without one of
+## the enclosing type's. That is the least solution of "a struct needs it
+## when some member does, an enum when some member of each variant does". A
+## declaration asks nothing of an argument but whether the argument needs
+## it, so the unknowns are a declaration with one bit for each argument,
+## finite even where a generic type grows its own arguments. They are solved
+## by a worklist, as Horn clauses are (Dowling and Gallier): one is computed
+## again only when one that it read turns true.
+##
+## Cost: the members' types, once for each unknown, and again for each that
+## it read and that turned true.
+use std.collections.Set
+use pkg.resolve.item.{Field, Item}
+use pkg.resolve.names.{Known, Names}
+use pkg.structure.target.{SELF_ABSENT, SELF_OPTIONAL, SELF_REQUIRED}
+use pkg.types.intern.NONE
+
+# A step that finds whether a type needs the enclosing one, after the steps
+# of its arguments, whose answers it takes from a stack.
+enum Step:
+    # The answer is known.
+    Known(needs: bool)
+    # It is that of the declaration's argument `index`.
+    Argument(index: usize)
+    # Any of the `count` elements.
+    Any(count: usize)
+    # A struct or enum `def` at its `count` arguments.
+    Declared(def: u32, count: usize)
+
+# What a struct or enum needs: some member of each group. A struct is one
+# group, an enum one for each variant.
+type Groups = List[List[List[Step]]]
+
+# A declaration at the answers of its arguments, or the type of a member.
+struct Unknown:
+    groups: *Groups
+    arguments: List[bool]
+    needs: bool = false
+    # The unknowns that read this one.
+    readers: Set[usize] = Set::new()
+
+pub struct SelfRefs:
+    names: *mut Names
+    items: fn(u32) -> (*Item)?
+    data: u32
+    unknowns: List[Unknown] = []
+    # Each unknown of a declaration, by it and its arguments' answers.
+    known: Map[string, usize] = {}
+    groups: Map[u32, *Groups] = {}
+    # The declarations whose members were read, those that name each, and
+    # those that reach the enclosing type.
+    walked: Set[u32] = Set::new()
+    named_by: Map[u32, List[u32]] = {}
+    reaching: Set[u32] = Set::new()
+    ## The steps and types looked at.
+    pub work: usize = 0
+
+pub fn self_refs(names: *mut Names, items: fn(u32) -> (*Item)?, data: u32) -> SelfRefs:
+    let mut reaching: Set[u32] = Set::new()
+    _ := reaching.insert(data)
+    SelfRefs { names, items, data, reaching }
+
+impl SelfRefs:
+    ## The `self_ref` of a member of type `t` (`annot.self-ref.member`).
+    pub fn member(&mut self, t: u32) -> u32:
+        if self.needs(t): SELF_REQUIRED else if self.refers(t): SELF_OPTIONAL else: SELF_ABSENT
+
+    # The members of the struct or enum `def` over its own parameters, by
+    # variant; `.None` for another item, which has none.
+    fn members(&self, def: u32) -> List[List[u32]]?:
+        item := (self.items)(def)?
+        types := fn(fields: &List[Field]) -> List[u32]: [for f in fields => f.ty]
+        match &item.data:
+            .Struct(fields, _) => .Some([types(fields)])
+            .Enum(_, variants, _) => .Some([for v in variants => types(&v.fields)])
+            _ => .None
+
+    ## Whether `t` refers to the enclosing type (`annot.self-ref.refers`).
+    ## An argument refers whether or not a member uses it, so a
+    ## declaration's members are read over its own parameters.
+    pub fn refers(&mut self, t: u32) -> bool:
+        roots := self.named(t)
+        let mut open = roots.clone()
+        let mut found: List[u32] = []
+        while true:
+            let .Some(def) = open.pop() else:
+                break
+            if self.reaching.contains(&def) || !self.walked.insert(def):
+                continue
+            for group in self.members(def).unwrap_or([]):
+                for m in group:
+                    for d in self.named(m):
+                        if self.reaching.contains(&d):
+                            found.push(def)
+                        else:
+                            self.named_by.get_or_insert(d, []).push(def)
+                            open.push(d)
+        while true:
+            let .Some(def) = found.pop() else:
+                break
+            if self.reaching.insert(def):
+                found.extend(self.named_by.remove(&def).unwrap_or([]))
+        roots.iter().any(fn(d): self.reaching.contains(*d))
+
+    # The declarations that `t` names, itself or in an argument, an element
+    # or behind a reference.
+    fn named(&mut self, t: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        let mut open = [t]
+        while true:
+            let .Some(at) = open.pop() else:
+                break
+            self.work += 1
+            match self.names.pool.get(at):
+                .Ref(inner, _, _) => open.push(inner)
+                .Adt(.Product(_), args) => open.extend(self.names.pool.list_items(args))
+                .Adt(.Declared(def), args) =>
+                    out.push(def)
+                    open.extend(self.names.pool.list_items(args))
+                _ => pass
+        out
+
+    ## Whether `t` needs the enclosing type (`annot.self-ref.needs.self`).
+    pub fn needs(&mut self, t: u32) -> bool:
+        root := self.unknowns.len()
+        self.unknowns.push(Unknown { groups: box([[self.steps(t, NONE)]]), arguments: [] })
+        let mut open = [root]
+        while true:
+            let .Some(at) = open.pop() else:
+                break
+            if self.unknowns[at].needs || !self.holds(at, &mut open):
+                continue
+            self.unknowns[at].needs = true
+            for reader in &self.unknowns[at].readers:
+                open.push(*reader)
+        self.unknowns[root].needs
+
+    # Whether each group of the unknown `at` has a member that needs the
+    # enclosing type, by the answers so far. Those it is first to ask for
+    # join `open`.
+    fn holds(&mut self, at: usize, open: &mut List[usize]) -> bool:
+        groups := self.unknowns[at].groups
+        arguments := self.unknowns[at].arguments.clone()
+        let all = !groups.is_empty()
+        for group in &*groups:
+            let some = false
+            for steps in group:
+                if self.run(steps, &arguments, at, open):
+                    some = true
+            all = all && some
+        all
+
+    fn run(
+        &mut self,
+        steps: &List[Step],
+        arguments: &List[bool],
+        at: usize,
+        open: &mut List[usize],
+    ) -> bool:
+        let mut stack: List[bool] = []
+        for step in steps:
+            self.work += 1
+            answer := match step:
+                .Known(needs) => needs
+                .Argument(index) => arguments[index]
+                .Any(count) => stack.split_off(stack.len() - count).contains(&true)
+                .Declared(def, count) =>
+                    read := self.unknown(def, stack.split_off(stack.len() - count), open)
+                    _ := self.unknowns[read].readers.insert(at)
+                    self.unknowns[read].needs
+            stack.push(answer)
+        stack.pop().unwrap_or(false)
+
+    # The unknown of the struct or enum `def` at the answers `arguments`.
+    fn unknown(&mut self, def: u32, arguments: List[bool], open: &mut List[usize]) -> usize:
+        bits := [for a in &arguments => if *a: "1" else: "0"].join("")
+        key := "$def $bits"
+        match self.known.get(&key).copied():
+            .Some(at) => return at
+            .None => pass
+        groups := match self.groups.get(&def).copied():
+            .Some(groups) => groups
+            .None =>
+                read := [for group in self.members(def)
+                    .unwrap_or([]) => [for m in group => self.steps(m, def)]]
+                groups := box(read)
+                self.groups[def] = groups
+                groups
+        at := self.unknowns.len()
+        self.unknowns.push(Unknown { groups, arguments })
+        self.known[key] = at
+        open.push(at)
+        at
+
+    # The steps of the type `t`, which a member of `owner` has, each after
+    # those of its arguments.
+    fn steps(&mut self, t: u32, owner: u32) -> List[Step]:
+        result := self.names.known.result
+        let mut out: List[Step] = []
+        # Each type to read, or the step that follows its arguments'.
+        let mut open: List[(u32, Step?)] = [(t, .None)]
+        while true:
+            let .Some((at, after)) = open.pop() else:
+                break
+            self.work += 1
+            match after:
+                .Some(step) =>
+                    out.push(step)
+                    continue
+                .None => pass
+            match self.names.pool.get(at):
+                .Param(of, index) if of == owner => out.push(.Argument(usize(index)))
+                .Ref(inner, _, _) => open.push((inner, .None))
+                .Adt(.Product(_), args) =>
+                    elements := self.names.pool.list_items(args)
+                    open.push((at, .Some(.Any(elements.len()))))
+                    for e in elements.iter().rev():
+                        open.push((*e, .None))
+                .Adt(.Declared(def), _) if def == self.data => out.push(.Known(true))
+                .Adt(.Declared(def), args) if def == result =>
+                    # A failure holds no value of the enclosing type.
+                    match self.names.pool.list_items(args).first():
+                        .Some(value) => open.push((value, .None))
+                        .None => out.push(.Known(false))
+                .Adt(.Declared(def), args) if !stops(&self.names.known, def) =>
+                    given := self.names.pool.list_items(args)
+                    open.push((at, .Some(.Declared(def, given.len()))))
+                    for a in given.iter().rev():
+                        open.push((*a, .None))
+                _ => out.push(.Known(false))
+        out
+
+# Whether a value of the std type `def` may hold none of its arguments'
+# (`annot.self-ref.needs.stop`).
+fn stops(known: &Known, def: u32) -> bool:
+    def == known.list || def == known.map || def == known.option
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.resolve.src.Src
+    use pkg.resolve.unit.{UnitOut, build_unit}
+    use pkg.resolve.uses.UseRoots
+    use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
+
+    # The unit of the module `app`, whose source is `source`.
+    fn unit_of(source: string) -> UnitOut:
+        let mut mods: List[ModIn] = []
+        let mut answers = Answers {}
+        for (path, text) in [
+            (
+                "std.collections.list",
+                "pub struct List[T]:\n    len: usize\n\npub struct Map[K, V]:\n    len: usize\n",
+            ),
+            ("std.core", "pub enum Result[T, E]:\n    Ok(T)\n    Err(E)\n"),
+            ("app", "use std.collections.list.{List, Map}\nuse std.core.Result\n\n$source"),
+        ]:
+            src := box(Src::new(mods.len(), text.bytes().collect()))
+            assert(src.broken.is_empty(), reason=text)
+            roots := UseRoots { pkg: "app", base: "app", floor: "app" }
+            mods.push(ModIn { path, with_tests: false, src, roots })
+            answers.unit[path] = "app"
+            answers.usable[path] = true
+        let mut unit = UnitIn { path: "app", mods, answers }
+        out := build_unit(&mut unit, new_store())
+        assert_equal([for d in &out.diags.rows => d.message], [])
+        assert_equal([for d in &out.use_diags.rows => d.message], [])
+        out
+
+    # How each member of the declaration `name` of `source` refers to it, and
+    # the work of finding out.
+    fn found(source: string, name: string) -> (List[u32], usize):
+        out := unit_of(source)
+        names := out.unit.names
+        def := names.item("app", name)
+        let mut refs = self_refs(names, fn(d): out.unit.item(d), def)
+        types := [for g in refs.members(def).expect(name) for t in g => t]
+        ([for t in types => refs.member(t)], refs.work)
+
+    fn said(source: string, name: string) -> string:
+        words := ["absent", "optional", "required"]
+        let (all, _) = found(source, name)
+        [for r in all => words[usize(r)]].join(" ")
+
+    it("needs the type that a value cannot do without"):
+        for (members, says) in [
+            ("a: i32", "absent"),
+            ("a: *D", "required"),
+            ("a: (i32, *D)", "required"),
+            ("a: *D?", "optional"),
+            ("a: List[D]", "optional"),
+            ("a: Map[i32, D]", "optional"),
+            ("a: Result[*D, i32]", "required"),
+            ("a: Result[i32, *D]", "optional"),
+            ("a: fn(i32) -> *D", "absent"),
+        ]:
+            assert_equal(said("struct D:\n    $members\n", "D"), says, reason=members)
+
+    it("needs through another declaration with its arguments"):
+        for (other, member, says) in [
+            ("struct Pair[A, B]:\n    a: A\n    b: List[B]", "Pair[*D, i32]", "required"),
+            ("struct Pair[A, B]:\n    a: A\n    b: List[B]", "Pair[i32, *D]", "optional"),
+            # An argument that no member uses is still named.
+            ("struct Tag[A]:\n    n: i32", "Tag[*D]", "optional"),
+            ("enum Two[A, B]:\n    L(A)\n    R(B)", "Two[*D, *D]", "required"),
+            ("enum Two[A, B]:\n    L(A)\n    R(B)", "Two[*D, i32]", "optional"),
+            ("enum May[A]:\n    Some(A)\n    None", "May[*D]", "optional"),
+            ("struct Back:\n    d: *D", "Back", "required"),
+            ("struct Back:\n    d: *D?", "Back", "optional"),
+        ]:
+            source := "$other\n\nstruct D:\n    a: $member\n"
+            assert_equal(said(source, "D"), says, reason=source)
+
+    it("ends where declarations hold each other"):
+        # `L` needs itself, which gives no value of `D`.
+        assert_equal(said("struct L:\n    l: *L\n\nstruct D:\n    a: *L\n", "D"), "absent")
+        # Each of the two reads the other before either is known.
+        both := "struct A:\n    b: *B\n\nstruct B:\n    a: *A?\n    d: *D\n\nstruct D:\n    a: *A\n    b: *B\n"
+        assert_equal(said(both, "D"), "required required")
+        some := "enum A:\n    X(b: *B)\n    Y(d: *D)\n\nenum B:\n    X(a: *A)\n    Y(d: *D)\n\nstruct D:\n    a: *A\n"
+        # A value of `A` ends in `Y` of either, which holds a `D`; but the
+        # least solution of the rules asks each variant for a proof.
+        assert_equal(said(some, "D"), "optional")
+
+    it("ends where a declaration grows its own argument"):
+        grow := "struct Grow[T]:\n    value: T\n    next: *Grow[(T, T)]?\n\n"
+        assert_equal(said("${grow}struct D:\n    a: Grow[*D]\n", "D"), "required")
+        assert_equal(said("${grow}struct D:\n    a: Grow[i32]\n", "D"), "absent")
+        deep := "struct Deep[T]:\n    next: *Deep[(T, T)]\n\n"
+        assert_equal(said("${deep}struct D:\n    a: Deep[*D]\n", "D"), "optional")
+
+    it("reads each declaration once, however many members name it"):
+        # `E0` holds `E1` twice in each of two variants, and so on.
+        chain := fn(n: usize) -> usize:
+            let mut source = ""
+            for k in 0..n:
+                next := if k + 1 < n: "E${k + 1}" else: "D"
+                source += "enum E$k:\n    L(a: *$next, b: *$next)\n    R(a: *$next, b: *$next)\n\n"
+            let (all, work) = found("${source}struct D:\n    a: *E0\n", "D")
+            assert_equal(all, [SELF_REQUIRED])
+            work
+        works := [for n in [20usize, 40, 80] => chain(n)]
+        assert_equal(works[2] - works[1], 2 * (works[1] - works[0]))

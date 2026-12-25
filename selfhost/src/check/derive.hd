@@ -1,0 +1,672 @@
+## The derivations of a module, `@derive(X)` on a type and `impl X for D by
+## Structure:` blocks (`crates/hd_check/src/{derive,opt_ins,structure}.rs`,
+## annotations, "Derivation Blocks").
+##
+## A derivation sees one `Structure` of its type: the type's members and the
+## facts on each place, which the block with no trait edits for every
+## derivation, and a derivation's own member lines for itself
+## (`annot.structure.per-derivation`). Here are those facts, one hidden body
+## for each place that has any, and the target that the generator of
+## `Structure`'s methods (`pkg.structure`) reads.
+##
+## Cost: each fact expression once for each `Structure` that edits its
+## place, and the members of the target once.
+use std.collections.Set
+use pkg.check.body.{Checked, Declined, ImplUse, Module}
+use pkg.check.facts.{Attached, FACT, Source, facts_body}
+use pkg.check.part.DERIVED
+use pkg.check.report.outcome
+use pkg.check.rows.solve.Uses
+use pkg.resolve.decorators.{fact_lines, never_a_list}
+use pkg.resolve.checks.is_traitless
+use pkg.resolve.heads.Head
+use pkg.resolve.item.{DERIVATION as DERIVATION_BLOCK, DERIVED as DERIVED_IMPL, Field, Item}
+use pkg.resolve.names.Names
+use pkg.resolve.src.Src
+use pkg.resolve.state.Unit
+use pkg.resolve.state.Lower
+use pkg.structure.gen.hidden_method
+use pkg.structure.selfref.{SelfRefs, self_refs}
+use pkg.structure.target.{Mem, Shape, Shared, Target, Var}
+use pkg.syntax.kind.{
+    BLOCK,
+    DATA_FIELD,
+    DERIVATION,
+    EMBEDDED_FIELD,
+    ENUM_VARIANT,
+    LITERAL_EXPR,
+    PARAMETER,
+    PARAMETER_LIST,
+}
+use pkg.syntax.token.{KW_PASS, PLUS_EQ}
+use pkg.types.intern.{HIDDEN, NONE}
+
+## One member line of a derivation block (`annot.line.*`): the member or
+## variant it names, or `Self`; whether it extends the facts (`+=`) or
+## replaces them (`=`); and its list, or `.None` for `= pass`.
+pub struct MemberLine:
+    pub name: string
+    pub extend: bool
+    pub list: usize?
+    pub node: usize
+
+## The member lines of the derivation block `block`, in source order.
+pub fn member_lines(src: &Src, block: usize) -> List[MemberLine]:
+    let mut out: List[MemberLine] = []
+    let .Some(body) = src.child(block, BLOCK) else:
+        return out
+    for line in src.children(body):
+        if src.kind(line) != DERIVATION:
+            continue
+        words := src.tokens(line)
+        kids := src.children(line)
+        if words.len() < 2 || kids.is_empty():
+            continue
+        value := kids[kids.len() - 1]
+        omits := (
+            src.kind(value) == LITERAL_EXPR
+            && src.tokens(value).iter().any(fn(t): src.tkind(*(*t)) == .Some(KW_PASS))
+        )
+        out.push(
+            MemberLine {
+                name: src.text(words[0]),
+                extend: src.tkind(words[1]) == .Some(PLUS_EQ),
+                list: if omits: .None else: .Some(value),
+                node: line,
+            }
+        )
+    out
+
+## One place that facts attach to (`annot.fact.*`): the type, a variant, or
+## a member. It has the name of its hidden body, the name a panic gives it,
+## and where its facts are written, in order.
+@derive(Clone)
+pub struct Place:
+    pub name: string
+    pub label: string
+    pub sources: List[Source] = []
+    ## Whether a member line of the derivation edits it.
+    pub edited: bool = false
+
+## The places of a type: its own, each variant's, and each member's by
+## variant.
+@derive(Clone)
+pub struct Places:
+    pub of_type: Place
+    pub variants: List[Place] = []
+    pub members: List[List[Place]] = []
+
+## The bodies that build the facts a derivation sees, place by place; none
+## where it sees no fact.
+@derive(Clone)
+pub struct FactBodies:
+    pub of_type: u32? = .None
+    pub variants: List[u32?] = []
+    pub members: List[List[u32?]] = []
+
+## The bodies of the facts of `places`, hidden methods of `owner`, whose
+## parameters are its item's, each with a `prefix` before its place's name.
+## They join `out`. With `base`, a place that no line edits keeps the body it
+## has there. A fact that the port leaves declines them all.
+pub fn place_bodies(
+    m: *Module,
+    owner: (u32, usize),
+    prefix: string,
+    places: &Places,
+    base: FactBodies?,
+    out: &mut List[Checked],
+) -> Result[FactBodies, Declined]:
+    let (def, node) = owner
+    let .Some(item) = m.u.item(def) else:
+        return .Err("derivation without its item")
+    let mut made: List[Checked] = []
+    let mut body = fn(place: &Place, known: u32?) -> Result[u32?, Declined]:
+        if base.is_some() && !place.edited:
+            return .Ok(known)
+        if place.sources.is_empty():
+            return .Ok(.None)
+        names := m.u.names
+        at := hidden_method(names, def, "$prefix${place.name}")
+        names.pool.begin_body()
+        let mut uses = Uses {}
+        let mut taken: List[ImplUse] = []
+        to := Attached { owner: def, node, label: place.label.clone() }
+        checked := facts_body(m, &to, at, &item.generics, &place.sources, &mut uses, &mut taken)
+        names.pool.end_body()
+        # The check of the declaration reports the errors of its facts
+        # (`check.declared`), once whatever derives from it.
+        let (body, _) = outcome(m, at, checked)
+        given := body?
+        made.push(
+            Checked { def: at, node, body: .Ok(given), kind: FACT, part: DERIVED, uses, taken },
+        )
+        .Ok(.Some(at))
+    kept := base.clone().unwrap_or(FactBodies {})
+    let mut all = FactBodies { of_type: body(&places.of_type, kept.of_type)? }
+    for v in 0..places.variants.len():
+        all.variants.push(
+            body(&places.variants[v], if v < kept.variants.len(): kept.variants[v] else: .None)?
+        )
+        let mut members: List[u32?] = []
+        for i in 0..places.members[v].len():
+            known := if v < kept.members.len(): kept.members[v][i] else: .None
+            members.push(body(&places.members[v][i], known)?)
+        all.members.push(members)
+    out.append(&mut made)
+    .Ok(all)
+
+## A derivation of the trait `trait_def` for a struct or enum: a derived
+## implementation or a derivation block (`OptIn`).
+pub struct OptIn:
+    pub impl_: u32
+    pub template: u32
+    pub trait_def: u32
+    ## The struct or enum, and the target type over the implementation's
+    ## parameters.
+    pub data: u32
+    pub target: u32
+    ## Whether it has a member line, which gives it a `Structure` of its own.
+    pub lines: bool = false
+    ## The fields its lines omit (`name = pass`); none in an enum.
+    pub omitted: Set[string] = Set::new()
+    ## Whether its `build` fills each member that declares a default from
+    ## that default (`annot.impl-fact.fills-defaults`).
+    pub fills_defaults: bool = false
+    ## The members, by variant and place, that a walker, describer or source
+    ## of its template omits (`annot.impl-fact.skips`), and the choice of
+    ## `Default::default` that fills an unnamed payload.
+    pub skipped: Map[(usize, usize), (u32, u32)?] = {}
+
+impl OptIn:
+    ## The owner of the `Structure` it sees (`annot.structure.per-derivation`):
+    ## itself when it differs from what the declaration gives, or the struct
+    ## or enum, whose `Structure` every other derivation shares.
+    pub fn owner(&self) -> u32:
+        if self.lines || self.fills_defaults || !self.skipped.is_empty(): self.impl_ else: self.data
+
+## The target of the `Structure` that `opt` sees, with the bodies `facts`,
+## over the parameters of the `Structure`'s owner (`structure_target`).
+## `.None` for a target that is no struct or enum.
+pub fn structure_target(u: *mut Unit, opt: &OptIn, facts: &FactBodies) -> Target?:
+    names := u.names
+    item := u.item(opt.data)?
+    ty := if opt.owner() == opt.data:
+        own := [for i in 0..item.generics.len() => names.pool.generic_param(
+            opt.data,
+            u16(i),
+            item.generics[i].row,
+        )]
+        names.pool.intern_ty(&.Adt(.Declared(opt.data), names.pool.list(&own)))
+    else:
+        opt.target
+    let (_, args) = names.pool.adt(ty)?
+    given := names.pool.list_items(args)
+    let mut refs = self_refs(names, fn(d): u.item(d), opt.data)
+    let mut vars: List[Var] = []
+    match &item.data:
+        .Struct(fields, _) =>
+            held := members_of(names, &mut refs, opt, &given, 0, fields, &facts.members[0])
+            vars.push(
+                Var {
+                    name: names.text(item.name),
+                    index: 0,
+                    def: opt.data,
+                    shape: Shape.Data,
+                    self_ref: strongest(&held),
+                    members: held,
+                },
+            )
+        .Enum(shared, variants, _) =>
+            for k in 0..variants.len():
+                v := &variants[k]
+                held := members_of(names, &mut refs, opt, &given, k, &v.fields, &facts.members[k])
+                vars.push(
+                    Var {
+                        name: names.text(v.name),
+                        index: k,
+                        def: v.def,
+                        shape: Shape.Enum,
+                        self_ref: strongest(&held),
+                        members: held,
+                        facts: facts.variants[k],
+                        shared: [for f in shared => Shared {
+                            name: shown(names.text(f.name)),
+                            global: names.child(v.def, HIDDEN, names.text(f.name)),
+                            ty: f.ty,
+                        }],
+                    },
+                )
+        _ => return .None
+    .Some(Target { ty, name: names.text(item.name), vars, facts: facts.of_type })
+
+# The members `fields` of the variant `variant` at the arguments `given`, with
+# the bodies `facts`. Only a struct's member has a line that omits it, and
+# only a struct's declares a default (`data.default`).
+fn members_of(
+    names: *mut Names,
+    refs: &mut SelfRefs,
+    opt: &OptIn,
+    given: &List[u32],
+    variant: usize,
+    fields: &List[Field],
+    facts: &List[u32?],
+) -> List[Mem]:
+    let mut out: List[Mem] = []
+    for i in 0..fields.len():
+        f := &fields[i]
+        declared := names.text(f.name)
+        name := shown(declared)
+        ty := names.pool.subst_owner(f.ty, opt.data, given)
+        skipped := opt.skipped.get(&(variant, i)).copied()
+        omitted := (
+            skipped.is_some()
+            || (opt.fills_defaults && f.has_default)
+            || opt.omitted.contains(&name)
+        )
+        out.push(
+            Mem {
+                name,
+                declared,
+                position: i,
+                ty,
+                embedded: f.embedded,
+                positional: is_positional(declared),
+                has_default: f.has_default,
+                omitted,
+                type_default: skipped.unwrap_or(.None),
+                self_ref: refs.member(ty),
+                facts: facts[i],
+            },
+        )
+    out
+
+# `annot.self-ref.variant`: an omitted member counts too.
+fn strongest(members: &List[Mem]) -> u32:
+    let most: u32 = 0
+    for m in members:
+        if m.self_ref > most:
+            most = m.self_ref
+    most
+
+## Checks the facts of each `Structure` that the module's derivations see,
+## and adds their bodies to `out` (`opt_ins`): those of a type's declaration
+## once, and those a derivation's own lines edit for itself.
+##
+## Cost: each derivation's lines, and the facts of a type once for the type
+## and once for each derivation with lines.
+pub fn check_derivations(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> void:
+    names := m.u.names
+    found := m.u.derivations_in(names.module(m.path))
+    if found.is_empty():
+        return
+    let mut nodes: Map[u32, usize] = {}
+    for h in heads:
+        _ := nodes.get_or_insert(h.def, h.node)
+    # The block with no trait of each type.
+    let mut traitless: Map[u32, usize] = {}
+    for it in &found:
+        let .Impl(data) = &it.data else:
+            continue
+        match (names.pool.adt(data.self_ty), nodes.get(&it.def).copied()):
+            (.Some((def, _)), .Some(node)) if is_traitless(names, data) =>
+                _ := traitless.get_or_insert(def, node)
+            _ => pass
+    let mut declared: Map[u32, (Places?, Result[FactBodies, Declined])] = {}
+    for it in &found:
+        let .Impl(data) = &it.data else:
+            continue
+        let .Some((def, _)) = names.pool.adt(data.self_ty) else:
+            continue
+        if data.trait_def == NONE || data.kind != DERIVED_IMPL && data.kind != DERIVATION_BLOCK:
+            continue
+        # A comparison or `Hash` has no block (`trait.derive.cmp-every-member`).
+        known := &names.known
+        compares := [known.eq, known.partial_ord, known.ord, known.hash]
+        if data.kind == DERIVATION_BLOCK && compares.contains(&data.trait_def):
+            continue
+        # Only an input of a session derives for a type that another module
+        # declares; Rust hd has those.
+        let (.Some(node), .Some(item)) = (nodes.get(&def).copied(), m.u.item(def)) else:
+            continue
+        if m.u.template_of(data.trait_def).is_none():
+            continue
+        if !declared.contains_key(&def):
+            places := declared_places(m, &*item, node, traitless.get(&def).copied())
+            let bodies: Result[FactBodies, Declined] = match &places:
+                .Some(at) => place_bodies(m, (def, node), "", at, .None, out)
+                .None => .Err("derivation of no struct or enum")
+            declared[def] = (places, bodies)
+        let .Some((.Some(places), .Ok(shared))) = declared.get(&def) else:
+            continue
+        lines := match nodes.get(&it.def).copied():
+            .Some(block) if data.kind == DERIVATION_BLOCK => member_lines(m.src, block)
+            _ => []
+        if lines.is_empty():
+            continue
+        let mut own = places.clone()
+        edit(m, &*item, &mut own, &lines, true)
+        # gap: what the bodies are for, the target and the template's
+        # methods, waits for the projections in a template's calls.
+        _ := place_bodies(m, (it.def, node), "", &own, .Some(shared.clone()), out)
+
+# The members of the struct or the variants of the enum that `decl` declares,
+# in the order of its item's.
+fn member_nodes(src: &Src, decl: usize) -> List[usize]:
+    let .Some(body) = src.child(decl, BLOCK) else:
+        return []
+    [for c in src.children(body) if [DATA_FIELD, PARAMETER, EMBEDDED_FIELD, ENUM_VARIANT].contains(
+        &src.kind(c),
+    ) => c]
+
+## The facts that the declaration `decl` of the struct or enum `item` attaches
+## by decorators (`annot.fact.type-level-decorator`,
+## `annot.fact.member-metadata`, `annot.fact.payload`), edited by the block
+## with no trait of the type, `traitless` (`annot.no-trait.after-decorators`).
+## `.None` for another item.
+pub fn declared_places(m: *Module, item: &Item, decl: usize, traitless: usize?) -> Places?:
+    names := m.u.names
+    src := m.src
+    let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
+    ty := names.text(item.name)
+    nodes := member_nodes(src, decl)
+    of_type := Place { name: "type facts", label: ty, sources: written(&mut l, decl) }
+    let mut out = Places { of_type }
+    match &item.data:
+        .Struct(fields, _) =>
+            # The one variant of a struct has no facts of its own
+            # (`annot.variant.data-facts`).
+            out.variants.push(Place { name: "variant facts 0", label: ty })
+            out.members.push(member_places(&mut l, 0, ty, fields, &nodes))
+        .Enum(_, variants, _) =>
+            for k in 0..variants.len():
+                label := "$ty.${names.text(variants[k].name)}"
+                node := nodes[k]
+                out.variants.push(
+                    Place { name: "variant facts $k", label, sources: written(&mut l, node) },
+                )
+                payloads := match src.child(node, PARAMETER_LIST):
+                    .Some(list) => [for c in src.children(list) if src.kind(c) == PARAMETER => c]
+                    .None => []
+                out.members.push(member_places(&mut l, k, label, &variants[k].fields, &payloads))
+        _ => return .None
+    match traitless:
+        .Some(block) => edit(m, item, &mut out, &member_lines(src, block), false)
+        .None => pass
+    .Some(out)
+
+## What the member lines of the derivation block `block` for the type
+## `target` write by themselves, every line kept (`block_facts`). A line that
+## can hold no list is an error of its form. `.None` when the target is no
+## struct or enum.
+pub fn line_places(m: *Module, target: u32, block: usize) -> Places?:
+    names := m.u.names
+    let (data, _) = names.pool.adt(target)?
+    item := m.u.item(data)?
+    sizes := match &item.data:
+        .Struct(fields, _) => [fields.len()]
+        .Enum(_, variants, _) => [for v in variants => v.fields.len()]
+        _ => return .None
+    let mut out = Places { of_type: Place { name: "", label: "" } }
+    for n in sizes:
+        out.variants.push(Place { name: "", label: "" })
+        out.members.push([for _ in 0..n => Place { name: "", label: "" }])
+    let mut lines: List[MemberLine] = []
+    for line in member_lines(m.src, block):
+        if line.list.is_some_and(fn(e): never_a_list(m.src.kind(e))):
+            continue
+        let mut kept = line
+        kept.extend = true
+        lines.push(kept)
+    edit(m, &*item, &mut out, &lines, true)
+    .Some(out)
+
+fn written(l: &mut Lower, node: usize) -> List[Source]:
+    [for e in fact_lines(l, node) => .Value(e)]
+
+# The places of the members `fields` of variant `variant`, whose label is
+# `parent`.
+fn member_places(
+    l: &mut Lower,
+    variant: usize,
+    parent: string,
+    fields: &List[Field],
+    nodes: &List[usize],
+) -> List[Place]:
+    let mut out: List[Place] = []
+    for i in 0..fields.len():
+        out.push(
+            Place {
+                name: "member facts $variant $i",
+                label: "$parent.${l.names.text(fields[i].name)}",
+                sources: written(l, nodes[i]),
+            },
+        )
+    out
+
+## Applies member lines to the places of `item` (`annot.line.extend`,
+## `annot.line.replace`, `annot.line.self`). An omission edits no fact, and a
+## line that names no place is an error reported elsewhere. The lines of a
+## derivation, which are its `own`, mark what they edit.
+pub fn edit(
+    m: *Module,
+    item: &Item,
+    places: &mut Places,
+    lines: &List[MemberLine],
+    own: bool,
+) -> void:
+    names := m.u.names
+    let mut at: Map[string, usize] = {}
+    match &item.data:
+        .Struct(fields, _) =>
+            for i in 0..fields.len():
+                at[shown(names.text(fields[i].name))] = i
+        .Enum(_, variants, _) =>
+            for i in 0..variants.len():
+                at[names.text(variants[i].name)] = i
+        _ => return
+    is_struct := match &item.data:
+        .Struct(_, _) => true
+        _ => false
+    for line in lines:
+        let .Some(list) = line.list else:
+            continue
+        place := if line.name == "Self":
+            &mut places.of_type
+        else:
+            let .Some(i) = at.get(&line.name).copied() else:
+                continue
+            if is_struct: &mut places.members[0][i] else: &mut places.variants[i]
+        if !line.extend:
+            place.sources = []
+        place.sources.push(.Facts(list))
+        place.edited = place.edited || own
+
+## How a handle names the member declared as `name`: an unnamed payload
+## parameter is `_0`, `_1`... (`annot.member.positional`).
+pub fn shown(name: string) -> string:
+    if is_positional(name): "_$name" else: name
+
+fn is_positional(name: string) -> bool:
+    match name.bytes().next():
+        .Some(b) => b >= u8(48) && b <= u8(57)
+        .None => false
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.std_bodies
+    use pkg.resolve.show.show_ty
+    use pkg.structure.target.SELF_ABSENT
+    use pkg.tir.tag.CALL
+
+    # The facts bodies of the declarations `source`: the owner and the place
+    # of each, the name a panic in it gives, and the facts it calls for.
+    fn facts_of(source: string) -> List[string]:
+        head := "use std.core.Listed\nuse std.meta.Structure\n\nstruct Fact:\n    n: i32\n\nfn one() -> Fact:\n    Fact { n: 1 }\n\nfn two() -> Fact:\n    Fact { n: 2 }\n\nfn three() -> Fact:\n    Fact { n: 3 }\n\n"
+        let (unit, bodies) = std_bodies("$head$source")
+        names := unit.names
+        let mut out: List[string] = []
+        for c in &bodies:
+            if c.part != DERIVED:
+                continue
+            path := names.path(c.def).replace("app/", "").replace("structure ", "")
+            match &c.body:
+                .Ok(body) =>
+                    let mut called: List[string] = []
+                    for i in 0..body.tags.len():
+                        if body.tags[i] != CALL:
+                            continue
+                        match body.callee(i):
+                            .Some(.Item(def, _)) => called.push(names.path(def).replace("app/", ""))
+                            _ => pass
+                    out.push("$path of ${body.label}: ${called.join(" ")}")
+                .Err(why) => out.push("$path: $why")
+        out
+
+    it("makes the facts of each place of a type that derives"):
+        assert_equal(
+            facts_of(
+                "@derive(Listed)\n@one()\nstruct P:\n    @two()\n    @three\n    x: i32\n    y: i32\n    @one()\n    z: i32\n",
+            ),
+            [
+                "P.type facts of P: one",
+                "P.member facts 0 0 of P.x: two three",
+                "P.member facts 0 2 of P.z: one",
+            ],
+        )
+        assert_equal(
+            facts_of(
+                "@derive(Listed)\nenum E:\n    @one()\n    A(@two() i32, @three() b: i32)\n    B\n    @three()\n    C\n",
+            ),
+            [
+                "E.variant facts 0 of E.A: one",
+                "E.member facts 0 0 of E.A.0: two",
+                "E.member facts 0 1 of E.A.b: three",
+                "E.variant facts 2 of E.C: three",
+            ],
+        )
+
+    it("makes none for a type that derives nothing, and one set for two derivations"):
+        assert_equal(facts_of("struct P:\n    @one()\n    x: i32\n"), [])
+        # `Mark` has a template too.
+        mark := "trait Mark:\n    fn mark(&self) -> i32\n\nimpl[T] Mark for T by Structure:\n    fn mark(&self) -> i32: 0\n\n"
+        assert_equal(
+            facts_of("$mark@derive(Listed, Mark)\nstruct P:\n    @one()\n    x: i32\n"),
+            ["P.member facts 0 0 of P.x: one"],
+        )
+
+    it("edits the places that a derivation's lines name, for it alone"):
+        head := "@derive(Listed)\nstruct P:\n    @one()\n    x: i32\n    @one()\n    y: i32\n\n"
+        own := "impl Mark for P by Structure"
+        mark := "trait Mark:\n    fn mark(&self) -> i32\n\nimpl[T] Mark for T by Structure:\n    fn mark(&self) -> i32: 0\n\n"
+        shared := ["P.member facts 0 0 of P.x: one", "P.member facts 0 1 of P.y: one"]
+        for (lines, edited) in [
+            ("x += [two()]", ["$own.member facts 0 0 of P.x: one two"]),
+            ("x = [two()]", ["$own.member facts 0 0 of P.x: two"]),
+            ("x = []", ["$own.member facts 0 0 of P.x: "]),
+            ("x = [two()]\n    x += [three()]", ["$own.member facts 0 0 of P.x: two three"]),
+            ("Self += [three()]", ["$own.type facts of P: three"]),
+        ]:
+            source := "$mark$head${own}:\n    $lines\n"
+            assert_equal(facts_of(source), [shared.clone()..., edited...], reason=lines)
+
+    it("gives the edits of the block with no trait to every derivation"):
+        block := "@derive(Listed)\nstruct P:\n    @one()\n    x: i32\n\nimpl P by Structure:\n    x += [two()]\n"
+        assert_equal(facts_of(block), ["P.member facts 0 0 of P.x: one two"])
+
+    # The unit of `source`, whose type `P` the derivation `app/$impl_` is for,
+    # and that derivation with nothing of its own.
+    fn derivation(source: string, impl_: string) -> (*mut Unit, OptIn):
+        let (unit, _) = std_bodies("use std.core.Listed\nuse std.meta.Structure\n\n$source")
+        names := unit.names
+        for found in unit.derivations_in(names.module("app")):
+            if names.path(found.def) != "app/$impl_":
+                continue
+            let .Impl(data) = &found.data else:
+                continue
+            opt := OptIn {
+                impl_: found.def,
+                template: unit.template_of(data.trait_def).expect("a template"),
+                trait_def: data.trait_def,
+                data: names.item("app", "P"),
+                target: data.self_ty,
+            }
+            return (unit, opt)
+        panic("no derivation $impl_")
+
+    # A member as `name type`, with what marks it.
+    fn member_text(unit: *mut Unit, m: &Mem) -> string:
+        let mut out = "${m.name} ${show_ty(unit.names, m.ty)}"
+        if m.positional:
+            out += " positional"
+        if m.has_default:
+            out += " default"
+        if m.omitted:
+            out += " omitted"
+        if m.type_default.is_some():
+            out += " type-default"
+        if m.self_ref != SELF_ABSENT:
+            out += " self${m.self_ref}"
+        match m.facts:
+            .Some(f) => out += " facts$f"
+            .None => pass
+        out
+
+    fn target_text(unit: *mut Unit, opt: &OptIn, facts: &FactBodies) -> List[string]:
+        t := structure_target(unit, opt, facts).expect("a struct or an enum")
+        let mut out = ["${t.name}: ${show_ty(unit.names, t.ty)} ${t.facts.unwrap_or(0)}"]
+        for v in &t.vars:
+            held := [for m in &v.members => member_text(unit, m)]
+            out.push(
+                "${v.name} ${v.index} self${v.self_ref} ${v.facts.unwrap_or(0)}: ${held.join(", ")}",
+            )
+        out
+
+    it("targets a struct as every derivation without its own lines sees it"):
+        source := "@derive(Listed)\nstruct P[T]:\n    x: T\n    y: i32 = 1\n    next: List[P[T]]\n"
+        let (unit, opt) = derivation(source, "derive Listed for P")
+        assert_equal(opt.owner(), opt.data)
+        assert_equal(
+            target_text(unit, &opt, &FactBodies { of_type: 7, members: [[.None, 8, .None]] }),
+            ["P: P[T] 7", "P 0 self1 0: x T, y i32 default facts8, next List[P[T]] self1"],
+        )
+
+    it("marks what a derivation of its own omits, and gives it its own `Structure`"):
+        source := "@derive(Listed)\nstruct P:\n    x: i32\n    y: i32 = 1\n    z: i32 = 2\n"
+        none := FactBodies { members: [[.None, .None, .None]] }
+        let (unit, opt) = derivation(source, "derive Listed for P")
+        let mut lines = opt.clone()
+        lines.lines = true
+        _ := lines.omitted.insert("y")
+        assert_equal(lines.owner(), lines.impl_)
+        assert_equal(
+            target_text(unit, &lines, &none),
+            ["P: P 0", "P 0 self0 0: x i32, y i32 default omitted, z i32 default"],
+        )
+        let mut fills = opt.clone()
+        fills.fills_defaults = true
+        assert_equal(fills.owner(), fills.impl_)
+        assert_equal(
+            target_text(unit, &fills, &none),
+            ["P: P 0", "P 0 self0 0: x i32, y i32 default omitted, z i32 default omitted"],
+        )
+        let mut skips = opt.clone()
+        skips.skipped[(0, 0)] = .Some((1, 2))
+        assert_equal(skips.owner(), skips.impl_)
+        assert_equal(
+            target_text(unit, &skips, &none),
+            ["P: P 0", "P 0 self0 0: x i32 omitted type-default, y i32 default, z i32 default"],
+        )
+
+    it("targets an enum by its variants, each with its payloads and facts"):
+        source := "@derive(Listed)\nenum P:\n    A(i32, b: bool)\n    B\n    C(List[P])\n"
+        let (unit, opt) = derivation(source, "derive Listed for P")
+        facts := FactBodies { variants: [.None, 5, .None], members: [[6, .None], [], [.None]] }
+        assert_equal(
+            target_text(unit, &opt, &facts),
+            [
+                "P: P 0",
+                "A 0 self0 0: _0 i32 positional facts6, b bool",
+                "B 1 self0 5: ",
+                "C 2 self1 0: _0 List[P] positional self1",
+            ],
+        )

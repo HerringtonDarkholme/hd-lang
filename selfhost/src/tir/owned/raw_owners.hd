@@ -1,0 +1,339 @@
+## A raw access through an address made from a value's memory runs before
+## that value's `Drop` (`hd_tir::ir::owned::raw_owners`). The passes place
+## drops from `pkg.own.frame`'s origins; this check derives the owners
+## again, more simply, so a gap in those shows as a refused body and not as
+## a write into a freed block.
+##
+## An address's owner is the counted local or value whose memory a call
+## views (`string_bytes(text)`) or whose place it takes the address of. An
+## address made from an owned one has its owner: a part read of it, a
+## conversion, arithmetic, a block's or a `Break`'s value, and a read of a
+## local that only owned addresses are stored into. A raw access is an
+## argument the intrinsic table marks, or a place behind a raw pointer. A
+## `Drop` of the whole owner on some path before one, with no store that
+## refills a local owner between, is refused. A move hands the memory over,
+## so it ends nothing here.
+##
+## Cost: with a raw access, the operands twice and a sort of them, a visit
+## of each value's users whenever its owner changes, at most twice; then a
+## forward walk with a bit for each owner accessed.
+use std.collections.Set
+use pkg.own.cx.OwnCx
+use pkg.tir.body.{Body, is_const, word}
+use pkg.tir.facts.in_place
+use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{BLOCK, BREAK, CALL, COERCE, DROP, OPS_A, OP_PLACE, PRIM, READ, REF, SCOPE, STORE}
+use pkg.tir.topo.{Topology, csr, view}
+use pkg.tir.verify.VerifyError
+use pkg.types.intern.NONE
+
+# An owner: a value, or a local with this bit.
+let LOCAL: u32 = 0x80000000
+# More than one owner meets here: the address is no one's to check.
+let MANY: u32 = NONE - 1
+
+## Refuses each raw access after a `Drop` of the owner of its address.
+pub fn raw_owners(b: &Body, topo: &Topology, cx: *dyn OwnCx, errs: &mut List[VerifyError]) -> void:
+    # The raw operands, each an instruction and an address.
+    let mut raw: List[(u32, u32)] = []
+    for i in 0..b.len():
+        raw_operands(b, cx, i, &mut raw)
+    if raw.is_empty():
+        return
+    found := owners(b, cx)
+    let mut accesses: List[(u32, u32)] = []
+    for (at, v) in &raw:
+        o := found.of(v)
+        if o != NONE && o != MANY:
+            accesses.push((at, o))
+    if accesses.is_empty():
+        return
+    accesses.sort()
+    accesses.dedup()
+    let mut list = [for (_, o) in &accesses => o]
+    list.sort()
+    list.dedup()
+    let mut bits: Map[u32, u32] = {}
+    for k in 0..list.len():
+        bits[list[k]] = word(k)
+    let mut walk = Walk { accesses, bits, at: List::filled(list.len(), NONE) }
+    let mut s = flow(list.len())
+    for root in &b.sub_root:
+        st := s.arena.alloc()
+        _ := forward(b, topo, &mut s, &mut walk, *root, st)
+        s.arena.free(st)
+    errs.append(&mut walk.errs)
+
+# The addresses instruction `i` reads or writes memory through.
+fn raw_operands(b: &Body, cx: *dyn OwnCx, i: usize, out: &mut List[(u32, u32)]) -> void:
+    tag := b.tags[i]
+    if OPS_A[usize(tag)] == OP_PLACE:
+        match view(b, b.a[i]).root:
+            .Ptr(v) => out.push((word(i), v))
+            _ => pass
+    if tag != CALL:
+        return
+    let .Some(callee) = b.callee(i) else:
+        return
+    let mask = cx.raw_addresses(&callee)
+    if mask == 0:
+        return
+    args := b.call_args(i)
+    while mask != 0:
+        match args.get(usize(mask.trailing_zeros())):
+            .Some(v) => out.push((word(i), v))
+            .None => pass
+        mask &= mask - 1
+
+struct Owners:
+    value: List[u32]
+    local: List[u32]
+    # The values and locals (after the values) whose users look again.
+    grown: List[usize] = []
+    # Users visited: the counted test's work.
+    work: usize = 0
+
+fn owners(b: &Body, cx: *dyn OwnCx) -> Owners:
+    n := b.len()
+    let mut pairs: List[(u32, u32)] = []
+    let mut ops: List[Operand] = []
+    for i in 0..n:
+        slots(b, i, &mut ops)
+        for op in &ops:
+            if !is_const(op.value) && usize(op.value) < n:
+                pairs.push((op.value, word(i)))
+        if b.tags[i] == READ || b.tags[i] == REF:
+            match view(b, b.a[i]).local():
+                .Some(l) => pairs.push((word(n) + l, word(i)))
+                .None => pass
+    let (from, users) = csr(n + b.local_ty.len(), &pairs)
+    let mut out = Owners {
+        value: List::filled(n, NONE),
+        local: List::filled(b.local_ty.len(), NONE),
+    }
+    for i in 0..n:
+        out.visit(b, cx, i, &mut ops)
+    while true:
+        let .Some(key) = out.grown.pop() else:
+            break
+        for k in usize(from[key])..usize(from[key + 1]):
+            out.visit(b, cx, usize(users[k]), &mut ops)
+    out
+
+# The value behind `v`'s conversions, whose object they view.
+fn source(b: &Body, v: u32) -> u32:
+    let x = v
+    while b.tags[usize(x)] == COERCE && !is_const(b.a[usize(x)]):
+        x = b.a[usize(x)]
+    x
+
+impl Owners:
+    fn of(&self, v: u32) -> u32:
+        if is_const(v): NONE else: self.value.get(usize(v)).unwrap_or(NONE)
+
+    # Owner `o` meets what value or local `key` has: none, one, then many.
+    fn meet(&mut self, key: usize, o: u32) -> void:
+        if o == NONE:
+            return
+        n := self.value.len()
+        old := if key < n: self.value[key] else: self.local[key - n]
+        if old == o || old == MANY:
+            return
+        new := if old == NONE: o else: MANY
+        if key < n:
+            self.value[key] = new
+        else:
+            self.local[key - n] = new
+        self.grown.push(key)
+
+    fn visit(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &mut List[Operand]) -> void:
+        self.work += 1
+        tag := b.tags[i]
+        a := b.a[i]
+        w := b.b[i]
+        if tag == CALL:
+            self.meet(i, self.viewed(b, cx, i))
+        else if tag == READ || tag == REF:
+            p := view(b, a)
+            if in_place(b, &p):
+                match p.root:
+                    .Value(v) => self.meet(i, self.of(v))
+                    .Local(l) => self.meet(i, self.local[usize(l)])
+                    _ => pass
+        else if tag == PRIM:
+            slots(b, i, ops)
+            for op in ops:
+                if op.slot.uses_value() && self.of(op.value) != NONE:
+                    self.meet(i, self.of(op.value))
+                    return
+        else if tag == SCOPE || tag == COERCE && b.same_value_coercion(i):
+            self.meet(i, self.of(a))
+        else if tag == BLOCK && w != NONE:
+            self.meet(i, self.of(w))
+        else if tag == BREAK && w != NONE:
+            self.meet(usize(b.label_inst[usize(a)]), self.of(w))
+        else if tag == STORE:
+            p := view(b, a)
+            match p.local():
+                .Some(l) =>
+                    if p.whole():
+                        self.meet(self.value.len() + usize(l), self.of(w))
+                .None => pass
+
+    # The owner of call `i`'s result: what it views, or takes the address
+    # of.
+    fn viewed(&self, b: &Body, cx: *dyn OwnCx, i: usize) -> u32:
+        let .Some(callee) = b.callee(i) else:
+            return NONE
+        k := match cx.call_memory(&callee):
+            .Derive(k) => usize(k)
+            .Address(k) => usize(k)
+            _ => return NONE
+        arg := b.call_args(i).get(k).unwrap_or(NONE)
+        if is_const(arg):
+            return NONE
+        # An address viewed again (`Ptr.offset(p)`) keeps its owner.
+        if self.of(arg) != NONE:
+            return self.of(arg)
+        x := source(b, arg)
+        if b.tags[usize(x)] != READ && b.tags[usize(x)] != REF:
+            return owned(b, cx, x)
+        p := view(b, b.a[usize(x)])
+        if !in_place(b, &p):
+            return NONE
+        match p.root:
+            .Local(l) =>
+                if cx.counted(b.local_ty[usize(l)]): LOCAL | l else: NONE
+            .Value(v) =>
+                if self.of(v) != NONE: self.of(v) else: owned(b, cx, source(b, v))
+            _ => NONE
+
+# Value `v` as an owner: only a counted object's drop frees memory; a
+# reference's ends a loan, and a scalar's frame slot stays.
+fn owned(b: &Body, cx: *dyn OwnCx, v: u32) -> u32:
+    if cx.counted(b.ty[usize(v)]): v else: NONE
+
+# The forward walk: a bit for each owner, set by its `Drop`.
+struct Walk:
+    # Each raw access and its owner, sorted.
+    accesses: List[(u32, u32)]
+    bits: Map[u32, u32]
+    # Per owner, the first `Drop` seen, which a finding names.
+    at: List[u32]
+    reported: Set[u32] = Set::new()
+    errs: List[VerifyError] = []
+
+# The owner that a whole `Drop` or `Store` at `i` names.
+fn whole_owner(b: &Body, i: usize) -> u32:
+    p := view(b, b.a[i])
+    if !p.whole():
+        return NONE
+    match p.root:
+        .Local(l) => LOCAL | l
+        .Value(v) => v
+        _ => NONE
+
+impl Walk:
+    fn bit(&self, o: u32) -> u32?:
+        self.bits.get(&o).copied()
+
+    fn check(&mut self, x: u32, s: &BitArena, st: usize) -> void:
+        let k = self.accesses.partition_point(fn(r): r._0 < x)
+        while k < self.accesses.len() && self.accesses[k]._0 == x:
+            o := self.accesses[k]._1
+            k += 1
+            bit := self.bit(o).unwrap_or(0)
+            if !s.get(st, bit):
+                continue
+            name := if o & LOCAL != 0: "local ${o & ~LOCAL}" else: "%$o"
+            # A loop's body is walked again; one finding is enough.
+            if self.reported.insert(x):
+                what := "a raw access through an address into $name after its `Drop` at %${self.at[usize(bit)]}"
+                self.errs.push(VerifyError { invariant: 23, inst: x, what })
+
+impl Forward for Walk:
+    fn suites_from(&self) -> Suites:
+        .FromExits
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        self.enter(b, x, s, st)
+        self.check(x, s, st)
+        tag := b.tags[usize(x)]
+        if tag != DROP && tag != STORE:
+            return
+        o := whole_owner(b, usize(x))
+        let .Some(bit) = self.bit(o) else:
+            return
+        if tag == DROP:
+            s.set(st, bit, true)
+            if self.at[usize(bit)] == NONE:
+                self.at[usize(bit)] = x
+        else if o & LOCAL != 0:
+            s.set(st, bit, false)
+
+    # A new value of `x`, in a loop's next round, is not dropped.
+    fn enter(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        match self.bit(x):
+            .Some(bit) => s.set(st, bit, false)
+            .None => pass
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.own.draft.{TEXT, draft}
+    use pkg.tir.body.READ_BORROW
+    use pkg.tir.owned.raw_cases.{POKE, VIEW, long_chain, raw_facts, viewed}
+    use pkg.tir.owned.rows_cases.{accept, refuse}
+    use pkg.tir.topo.topology
+
+    fn found(b: &Body) -> List[string]:
+        let mut errs: List[VerifyError] = []
+        raw_owners(b, &topology(b), raw_facts(), &mut errs)
+        [for e in errs => e.what]
+
+    it("a write through a view of a string runs before the string's drop"):
+        for in_local in [true, false]:
+            accept(found(&viewed(in_local, false, false)))
+            who := if in_local: "an address into local 0" else: "an address into %0"
+            refuse(found(&viewed(in_local, true, false)), who)
+
+    it("a store refills a dropped local"):
+        accept(found(&viewed(true, true, true)))
+
+    it("a write in a loop runs before a drop later in the loop"):
+        for early in [true, false]:
+            let mut d = draft()
+            c := d.param(0)
+            l := d.local(TEXT)
+            lent := d.b.get(l, READ_BORROW, TEXT, 1)
+            view := d.call(VIEW, [lent], 0)
+            d.repeat(c, fn(d):
+                _ := d.call(POKE, [view], 0)
+                if early:
+                    _ := d.drop_local(l)
+            )
+            if early:
+                refuse(found(&d.body()), "an address into local")
+            else:
+                accept(found(&d.body()))
+
+    it("an address stored from two owners is no one's to check"):
+        let mut d = draft()
+        a := d.make(TEXT)
+        b := d.make(TEXT)
+        l := d.binding(0)
+        for owner in [a, b]:
+            view := d.call(VIEW, [owner], 0)
+            d.b.set(l, view, 1)
+        _ := d.drop_value(a)
+        held := d.copy(l, 0)
+        _ := d.call(POKE, [held], 0)
+        accept(found(&d.body()))
+
+    it("owners settle in linear work on a chain through locals"):
+        fn work(n: usize) -> usize:
+            b := long_chain(n)
+            assert_equal(found(&b).len(), 1)
+            owners(&b, raw_facts()).work
+        small := work(200)
+        assert(work(2000) <= small * 11, "200 links take ${small}")

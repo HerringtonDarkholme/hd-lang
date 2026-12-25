@@ -23,9 +23,11 @@ use pkg.mono.origins.{Builder, Item, Origin, Origins}
 use pkg.mono.plan.BodyPlan
 use pkg.mono.value.Defaults
 use pkg.tir.body.Body
+use pkg.tir.builder.builder
 use pkg.tir.rechoose.Chosen
+use pkg.tir.tag.CALL_VALUE
 use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{ConstValue, Pool}
+use pkg.types.pool.{ConstValue, Pool, VOID}
 use pkg.types.sealed.SealedTraits
 
 ## A function: its parameters' and result's types over its own parameters.
@@ -55,6 +57,18 @@ pub struct Tables:
     pub intrinsics: Map[u32, string] = {}
     ## `std.rt.Drop` and its `drop`.
     pub drop_items: (u32, u32)? = .None
+    ## A declaration's row keys, which providers its host rows name.
+    pub rows: Map[u32, List[u32]] = {}
+    ## The std items of the host boundary, a trait's kind of boundary (`Abi`
+    ## when absent), and the declarations with a private field.
+    pub host: HostItems = HostItems {}
+    pub boundaries: Map[u32, HostBoundary] = {}
+    pub private: Map[u32, bool] = {}
+    ## By trait and self type, the arguments its one impl fixes.
+    pub fixed: Map[(u32, u32), List[u32]] = {}
+    pub assocs: Map[u32, List[u32]] = {}
+    pub option: u32 = NONE
+    pub crossing: CrossingItems? = .None
 
 pub struct TableEnv:
     pub tables: Tables
@@ -65,6 +79,23 @@ pub fn table_env(paths: &Paths, defs: &List[u32], tables: Tables) -> *TableEnv:
     for d in defs:
         tables.hashes[*d] = paths.hash(*d)
     box(TableEnv { tables })
+
+# A dispatcher's body with only what collection reads of it: a call of a
+# function value for each arm that has code.
+fn arm_calls(item: u32, arms: &List[u32?]) -> Outcome[Body]:
+    let mut b = builder(item, 0)
+    root := b.open_block()
+    for arm in arms:
+        match arm:
+            .Some(ty) =>
+                code := b.const_value(ty, 0)
+                args := b.call_args_record(&[], &.None)
+                _ := b.emit(CALL_VALUE, code, args, u32(VOID), NONE)
+            .None => pass
+    end := b.close_block(root, NONE, VOID, NONE)
+    match b.finish(end, &[], &[]):
+        .Ok(body) => .Ok(body)
+        .Err(errs) => bug(errs[0].what)
 
 impl ProgramEnv for TableEnv:
     fn path_hash(&self, def: u32) -> Hash128:
@@ -97,7 +128,7 @@ impl ProgramEnv for TableEnv:
         .None
 
     fn option(&self) -> u32:
-        NONE
+        self.tables.option
 
     fn suspend_def(&self) -> u32:
         NONE
@@ -150,7 +181,9 @@ impl ProgramEnv for TableEnv:
             .None => false
 
     fn row_keys(&self, pool: &mut Pool, def: u32, args: u32) -> List[u32]:
-        []
+        match self.tables.rows.get(&def):
+            .Some(keys) => keys.clone()
+            .None => []
 
     fn select(&self, pool: &mut Pool, trait_: u32, self_ty: u32, args: u32, choice: u32) -> Picked?:
         match self.tables.impls.get(&(trait_, self_ty)):
@@ -185,10 +218,10 @@ impl ProgramEnv for TableEnv:
         NONE
 
     fn host_items(&self) -> HostItems:
-        HostItems {}
+        self.tables.host
 
     fn crossing_items(&self) -> CrossingItems?:
-        .None
+        self.tables.crossing
 
     fn step_items(&self) -> StepItems?:
         .None
@@ -218,22 +251,24 @@ impl ProgramEnv for TableEnv:
         self.tables.impl_methods.get(&(impl_, method)).copied()
 
     fn trait_assocs(&self, trait_: u32) -> List[u32]:
-        []
+        match self.tables.assocs.get(&trait_):
+            .Some(a) => a.clone()
+            .None => []
 
     fn stub_answers(&self, trait_: u32, self_ty: u32) -> bool:
         false
 
     fn has_private_field(&self, def: u32) -> bool:
-        false
+        self.tables.private.contains_key(&def)
 
     fn host_bridge(&self, key: u32) -> HostBridge?:
         .None
 
     fn host_boundary(&self, def: u32, handle: bool) -> HostBoundary:
-        .Abi
+        self.tables.boundaries.get(&def).copied().unwrap_or(.Abi)
 
     fn self_fixed_args(&self, pool: &mut Pool, trait_: u32, self_ty: u32) -> u32?:
-        .None
+        .Some(pool.list(self.tables.fixed.get(&(trait_, self_ty))?))
 
     fn transfer_adapter(&self, def: u32, args: u32) -> bool:
         false
@@ -284,7 +319,7 @@ impl ProgramEnv for TableEnv:
         .Ok(b)
 
     fn crossing_run_body(&self, pool: &mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
-        bug("no generated body in a table")
+        arm_calls(item, arms)
 
     fn step_pick_body(&self, pool: &mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
         bug("no generated body in a table")
