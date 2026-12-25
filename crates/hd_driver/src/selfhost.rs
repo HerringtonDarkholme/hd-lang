@@ -280,7 +280,7 @@ impl Held<'_> {
                 .and_then(|installed| installed.runner.front())
                 .and_then(|front| none.insert(front).run(job, given, serve)),
         };
-        hd_base::work::add(Counter::FrontJobs, u64::from(ran.is_ok()));
+        hd_base::work::add(Counter::StageJobs, u64::from(ran.is_ok()));
         ran.map_err(|why| {
             let bug = bug(&why);
             self.session.lock().failed.get_or_insert(bug).clone()
@@ -288,7 +288,7 @@ impl Held<'_> {
     }
 
     /// The syntax of module text `text`, of file `path`, whose parse this
-    /// instance keeps for the unit's resolution. `HD_WORK`'s `front_jobs`
+    /// instance keeps for the unit's resolution. `HD_WORK`'s `stage_jobs`
     /// counts the stage's jobs, and `stage_parses` the files parsed.
     ///
     /// # Errors
