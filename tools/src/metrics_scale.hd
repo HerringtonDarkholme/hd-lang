@@ -213,6 +213,15 @@ fn measure!(
                 .len()
     .Ok(Run { counters, bytes, formatted })
 
+# The issue of a shape's command that is superlinear today; it fails here
+# once it is linear, so the row goes with its cause.
+fn known_issue(label: string) -> string?:
+    match label:
+        "dyn-values build" => .Some("#3400")
+        "struct-chain-values build" => .Some("#3401")
+        "list-type-nest check" => .Some("#3402")
+        _ => .None
+
 fn shape!(
     root: Path,
     hd: &HdCommand,
@@ -241,6 +250,7 @@ fn shape!(
                         &runs[1].counters,
                         &runs[2].counters,
                         growth(&runs, fn(run): run.bytes),
+                        known=known_issue("${shape.name} $command"),
                         copied=(if command == "fmt":
                             .Some(growth(&runs, fn(run): run.bytes + run.formatted))
                         else:
