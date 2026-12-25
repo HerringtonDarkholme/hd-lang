@@ -124,7 +124,7 @@ impl['a] Environment for Finder['a]:
 # itself. A module's constants share its init, whatever their names.
 fn inputs(
     env: *dyn Program,
-    pool: &Pool,
+    pool: *mut Pool,
     b: &Body,
     readers: &List[Reader],
     originals: *mut Map[u32, (*Body, Hash128)],
@@ -165,7 +165,7 @@ fn populate(statics: &mut Statics, edges: &List[Use], cache: &Initializers) -> v
 
 fn finish[C < RowCost](
     p: &Policy[C],
-    pool: &mut Pool,
+    pool: *mut Pool,
     b: &mut Body,
     hash: Hash128,
     statics: Statics,
@@ -181,7 +181,7 @@ fn finish[C < RowCost](
 
 fn apply[C < RowCost](
     p: &Policy[C],
-    pool: &mut Pool,
+    pool: *mut Pool,
     b: &mut Body,
     hash: Hash128,
     edges: &List[Use],
@@ -217,7 +217,7 @@ pub fn rounds(budget: usize, mut round: impl FnMut(&mut Budget) -> bool?) -> boo
 # for its size or its Memory result is a rule of emission, and as LLVM's
 # evaluator does, this looks at the definition in private storage only. Each
 # round may copy the input body's volume, over all its sites.
-fn expand[C < RowCost](p: &Policy[C], pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128?:
+fn expand[C < RowCost](p: &Policy[C], pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128?:
     let mut digest = stable("initializer-definitions-v1")
     digest.hash(hash)
     budget := b.len() + b.extra.len() + b.local_ty.len()
@@ -229,7 +229,7 @@ fn expand[C < RowCost](p: &Policy[C], pool: &mut Pool, b: &mut Body, hash: Hash1
 
 fn expand_round[C < RowCost](
     p: &Policy[C],
-    pool: &mut Pool,
+    pool: *mut Pool,
     b: &mut Body,
     digest: &mut Stable,
     left: &mut Budget,
@@ -255,7 +255,7 @@ fn expand_round[C < RowCost](
 # The copy call `c` of an initializer takes, with its hash.
 fn definition[C < RowCost](
     p: &Policy[C],
-    pool: &mut Pool,
+    pool: *mut Pool,
     b: &Body,
     c: usize,
     loans: &List[bool],
@@ -290,7 +290,7 @@ fn definition[C < RowCost](
 
 # Chooses each bound call whose receiver is closed, opaque results opened.
 # An open receiver's stays bound.
-fn rechoose_closed[C < RowCost](p: &Policy[C], pool: &mut Pool, b: &mut Body) -> void:
+fn rechoose_closed[C < RowCost](p: &Policy[C], pool: *mut Pool, b: &mut Body) -> void:
     _ := rechoose(b, fn(trait_, self_ty, targs):
         match p.passes.reveal(pool, self_ty):
             .Some(t) => p.env.select_choice(trait_, t, targs)
@@ -300,7 +300,7 @@ fn rechoose_closed[C < RowCost](p: &Policy[C], pool: &mut Pool, b: &mut Body) ->
 # The real evaluation: the inliner on a private copy.
 struct Evaluation[C, 'a]:
     work: &'a mut Inliner[C]
-    pool: &'a mut Pool
+    pool: *mut Pool
     originals: *mut Map[u32, (*Body, Hash128)]
 
 impl[C < RowCost, 'a] Evaluation[C, 'a]:
@@ -357,7 +357,7 @@ impl[C < RowCost, 'a] Evaluator for Evaluation[C, 'a]:
 ## with each source used.
 pub fn fold_initializers[C < RowCost](
     work: &mut Inliner[C],
-    pool: &mut Pool,
+    pool: *mut Pool,
     b: &mut Body,
     hash: Hash128,
 ) -> Hash128:
