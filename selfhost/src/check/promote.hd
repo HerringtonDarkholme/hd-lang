@@ -49,7 +49,7 @@ fn parts(ck: &mut Ck, t: u32) -> List[Step]:
     let mut out: List[Step] = []
     for k in 0..fields.len():
         if fields[k].embedded:
-            out.push((u32(k), ck.names.pool.subst_owner(fields[k].ty, def, &types)))
+            out.push((u32(k), ck.normal(ck.names.pool.subst_owner(fields[k].ty, def, &types))))
     out
 
 # The field `sym` of the part type `t`, where a struct that embeds it has it.
@@ -63,7 +63,7 @@ fn public_field(ck: &mut Ck, t: u32, sym: u32) -> Step?:
     if !f.public && !f.embedded:
         return .None
     types := ck.names.pool.list_items(args)
-    .Some((k, ck.names.pool.subst_owner(f.ty, def, &types)))
+    .Some((k, ck.normal(ck.names.pool.subst_owner(f.ty, def, &types))))
 
 # A struct that embeds another, to three levels, for the tests.
 let PARTS: string = "struct Inner:\n    pub xs: Pair[User, User]\n    hidden: i32\n\nstruct Base:\n    pub inner: Inner\n\nstruct Outer:\n    Base\n    own: i32\n\nstruct Far:\n    Outer\n\n"
