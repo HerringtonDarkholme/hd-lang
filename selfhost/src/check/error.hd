@@ -1,8 +1,8 @@
 ## The bodies of the implementations that `@error` generates
 ## (`crates/hd_check/src/error.rs`, spec 14 "Error Derivation"): the message
 ## of each variant, its cause, and the variant that holds a `@from`
-## payload. Each is ## checked as ordinary code of the error type's module, so a message is
-## checked in its variant's scope (`annot.error.message.checked`).
+## payload. Each is checked as ordinary code of the error type's module, so
+## a message is checked in its variant's scope (`annot.error.message.checked`).
 ##
 ## A body tests one variant after another, each in the last one's `else`.
 ## Rust hd recurses to write them and copies the variants left at each step;
@@ -384,3 +384,64 @@ fn lent(
     place := member_place(ck, t, x, at, rest)
     to := ck.names.pool.reference(ty, false, false)
     (ck.b.emit(REF, place, REF_LOCAL, to, word(t.shape[at._0].members[at._1])), to)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.with_std
+
+    # The lines of the body `name` of `source` that show a value given for a
+    # variant or a variant tested, each without its number and its type.
+    fn steps(source: string, name: string) -> List[string]:
+        bodies := with_std(source)
+        text := bodies.get(&"app/$name 0").copied().unwrap_or("no body")
+        if !text.contains("%"):
+            return [text]
+        let mut out: List[string] = []
+        for line in text.split("\n"):
+            let .Some(at) = line.find(" = ") else:
+                continue
+            step := line.slice(at + 3, line.len())
+            end := step.find(" : ").unwrap_or(step.len())
+            for kind in ["Block \"", "Ref ", "SwitchTag ", "NewVariant "]:
+                if step.starts_with(kind):
+                    out.push(step.slice(0, end))
+        out
+
+    it("gives each variant its message, or its name"):
+        source := "@error\nenum E:\n    A\n    @error(\"no way\")\n    B(n: string)\n    C(m: string)\n"
+        # The last variant is every other one, so it has no test.
+        assert_equal(
+            steps(source, "error Display for E.to_string"),
+            [
+                "Block \"A\"",
+                "Block \"no way\"",
+                "Block \"C\"",
+                "SwitchTag %3 [#1 %1 %2]",
+                "SwitchTag %6 [#0 %0 %5]",
+            ],
+        )
+
+    it("lends the cause of a variant from the error, an optional one when present"):
+        source := "@error\nenum E:\n    A\n    C(@from inner: F)\n    D(@source why: F?)\n\n@error(\"f\")\nstruct F: pass\n"
+        assert_equal(
+            steps(source, "error Error for E.source"),
+            [
+                "Ref local [*$0 as #1 .0]",
+                "Ref local [*$0 as #2 .0 as #1 .0]",
+                "NewVariant #0 []",
+                "SwitchTag %8 [#1 %16 %18]",
+                "NewVariant #0 []",
+                "SwitchTag %23 [#2 %20 %22]",
+                "SwitchTag %26 [#1 %7 %25]",
+            ],
+        )
+        assert_equal(steps(source, "error From 1.0 for E.from"), ["NewVariant #1 [%0]"])
+
+    it("leaves a cause that is no error, and a message that names no member"):
+        cause := "@error\nenum E:\n    A(@source why: P)\n\nstruct P: pass\n"
+        assert_equal(steps(cause, "error Error for E.source"), ["unproved bound"])
+        # The error itself has no name in its message.
+        for name in ["other", "self"]:
+            source := "@error(\"got ${"$"}$name\")\nstruct E:\n    n: string\n"
+            text := steps(source, "error Display for E.to_string")
+            assert(!text[0].contains("Block"), reason=text[0])

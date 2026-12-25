@@ -185,3 +185,37 @@ fn listed(ck: &mut Ck, values: &List[u32], ty: u32, at: u32) -> Result[u32, Decl
         call := ck.builder_call("literal_push", trait_, ty, &targs, choice, [recv, *v], at)
         ck.lent.push(Lent { arg: recv, call, excl: true, receiver: true })
     .Ok(ck.b.get(l, READ_USE, ty, at))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.with_std
+
+    # The calls of the facts body of `f` in the module `source` with their
+    # arguments, in order, or why it was declined.
+    fn made(source: string) -> List[string]:
+        head := "struct Tag:\n    n: i32\n\nfn tag(n: i32) -> Tag: Tag { n }\n\nfn bare() -> Tag: Tag { n: 0 }\n\nfn none() -> void: pass\n\n"
+        text := with_std(head + source).get(&"app/f.facts 3").copied().unwrap_or("no body")
+        if !text.contains("%"):
+            return [text]
+        [for line in text.split("\n") if line.contains("= Call ") => line.slice(
+            line.find("= Call ").unwrap_or(0) + 7,
+            line.len(),
+        )]
+
+    it("makes the value of each line in source order, then their list"):
+        found := made("@tag(1)\n@track_caller\n@bare\n@tag(2)\nfn f() -> void: pass\n")
+        assert_equal(found.len(), 7)
+        # `@track_caller` attaches no value, and a bare name is called.
+        assert_equal(
+            found.slice(0, 3),
+            ["app/tag[] (1:i32) : Tag", "app/bare[] () : Tag", "app/tag[] (2:i32) : Tag"],
+        )
+        assert(found[3].contains("literal_with_capacity") && found[3].contains("(3:usize)"))
+        for call in found.slice(4, 7):
+            assert(call.contains("literal_push"), reason=call)
+
+    it("has no body without a line that attaches a value"):
+        assert_equal(made("@track_caller\nfn f() -> void: pass\n"), ["no body"])
+
+    it("leaves a line that gives no value"):
+        assert_equal(made("@none()\nfn f() -> void: pass\n"), ["fact without a value"])

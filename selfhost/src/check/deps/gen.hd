@@ -102,6 +102,8 @@ enum At:
     # What a reference value refers to.
     Behind(v: u32)
     Unknown
+    # Behind the local reference that the local holds.
+    Past(l: u32)
 
 ## What a body gives the generator besides its instructions.
 pub struct Facts['a]:
@@ -449,6 +451,11 @@ impl['a] Gen['a]:
             let .Some(p) = b.decode_place(w) else:
                 return .Unknown
             match &p.root:
+                .Local(l) if (
+                    starts_deref(&p)
+                    && is_uncounted(&self.ls.u.names.pool, b.local_ty[usize(l)])
+                ) =>
+                    return .Past(l)
                 .Local(l) => return .On(.Local(l))
                 .Global(d, _) => return .On(.Global(d))
                 .Ptr(_) => return .Unknown
@@ -470,22 +477,28 @@ impl['a] Gen['a]:
     ## The locals and temporaries that the place of instruction `i` lies in,
     ## or that the reference it starts from may point into, by the solution.
     pub fn storages(&self, i: u32, place: u32, sol: &Solution) -> List[Origin]:
-        let at = self.lies(i, place)
+        at := self.lies(i, place)
+        match &at:
+            .On(o) => return [o]
+            _ => pass
+        let mut out: List[Origin] = []
+        match self.pointer(&at):
+            .Some(whole) =>
+                for r in self.tops(&whole):
+                    for l in sol.loans(r):
+                        match &self.loans[usize(l)]:
+                            .Local(x) => out.push(.Local(x))
+                            .Hidden(x) => out.push(.Hidden(x))
+                            _ => pass
+            .None => pass
+        out
+
+    # The reference that the storage `at` lies behind.
+    fn pointer(&self, at: &At) -> View?:
         match at:
-            .On(o) => [o]
-            .Behind(v) =>
-                let mut out: List[Origin] = []
-                match self.val(v):
-                    .Some(whole) =>
-                        for r in self.tops(&whole):
-                            for l in sol.loans(r):
-                                match &self.loans[usize(l)]:
-                                    .Local(x) => out.push(.Local(x))
-                                    .Hidden(x) => out.push(.Hidden(x))
-                                    _ => pass
-                    .None => pass
-                out
-            .Unknown => []
+            .Behind(v) => self.val(v)
+            .Past(l) => .Some(self.local(l))
+            _ => .None
 
     fn lies_in(&mut self, at: &At, r: u32) -> void:
         match at:
@@ -494,6 +507,7 @@ impl['a] Gen['a]:
                 match self.top(v):
                     .Some(from) => self.flow(from, r)
                     .None => pass
+            .Past(l) => self.flow(self.local(l).r[0], r)
             .Unknown => pass
 
     # The pointer value that the place starts by going through.
@@ -1124,15 +1138,6 @@ impl['a] Gen['a]:
                 match &held:
                     .Some(p) if p.ty == inner.ty => from = .Some(p.copy())
                     _ => pass
-            .Behind(v) =>
-                match held:
-                    .Some(p) if p.ty == inner.ty => from = .Some(p)
-                    _ =>
-                        match self.val(v):
-                            .Some(whole) =>
-                                way := Way { reads: true, writes: inv }
-                                from = .Some(self.project(whole, &[.Deref], 1, &way))
-                            .None => pass
             .On(.Hidden(x)) if x == h =>
                 match held:
                     .Some(p) =>
@@ -1143,7 +1148,13 @@ impl['a] Gen['a]:
                         self.hidden[h] = part.copy()
                         from = .Some(part)
                     .None => pass
-            _ => pass
+            _ =>
+                match (held, self.pointer(&at)):
+                    (.Some(p), .Some(_)) if p.ty == inner.ty => from = .Some(p)
+                    (_, .Some(whole)) =>
+                        way := Way { reads: true, writes: inv }
+                        from = .Some(self.project(whole, &[.Deref], 1, &way))
+                    _ => pass
         match from:
             .Some(p) => self.relate(&p, &inner, inv, p.ty != inner.ty)
             .None => pass
