@@ -139,6 +139,11 @@ fn used_values(
                     x.moved[v] = x.moved[v] || moves
                     continue
                 .None => pass
+            if b.closure_to_fn(i):
+                # The function value holds the closure's captures
+                # (`fn.closure.coerce`).
+                x.moved[v] = true
+                continue
             if b.tags[i] == COERCE:
                 # A conversion to a type that copies reborrows; another
                 # passes the value on.
@@ -365,6 +370,83 @@ tests:
                     "ref.move.out-of-place",
                     "fn f[T](p: &Pair[T, i32]) -> void:\n    take(p.b)\n",
                     "taken",
+                ),
+            ],
+        )
+
+    it("moves a closure whose captures move into a function value"):
+        judge(
+            [
+                (
+                    "fn.closure.coerce",
+                    "fn run(g: fn() -> i32) -> i32:\n    g()\n\nfn f(p: User) -> i32:\n    g := fn() -> i32: p.name\n    run(g) + g()\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.coerce",
+                    "fn run(g: fn() -> i32) -> i32:\n    g()\n\nfn f(p: User) -> i32:\n    g := fn() -> i32: p.name\n    h := g\n    h() + g()\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.coerce",
+                    "fn run(g: fn() -> i32) -> i32:\n    g()\n\nfn f(p: User) -> i32:\n    g := fn() -> i32: p.name\n    let h: fn() -> i32 = g\n    h() + g()\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.coerce",
+                    "fn run(g: fn() -> i32) -> i32:\n    g()\n\nfn f[T < 'static](p: T) -> i32:\n    g := fn() -> i32:\n        _ := &p\n        1\n    run(g) + g()\n",
+                    "use-of-moved-value",
+                ),
+                (
+                    "fn.closure.coerce",
+                    "fn run(g: fn() -> i32) -> i32:\n    g()\n\nfn f(p: i32) -> i32:\n    g := fn() -> i32: p\n    run(g) + g() + run(g)\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.coerce",
+                    "fn run(g: fn() -> i32) -> i32:\n    g()\n\nfn f[T < 'static](p: T, c: bool) -> i32:\n    g := fn() -> i32:\n        _ := &p\n        1\n    if c: run(g) else: g()\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.coerce",
+                    "fn run(g: fn() -> i32) -> i32:\n    g()\n\nfn f[T < 'static](p: T) -> i32:\n    g := fn() -> i32:\n        _ := &p\n        1\n    n := g()\n    n + run(g)\n",
+                    "taken",
+                ),
+            ],
+        )
+
+    it("reborrows a `&mut` argument of a closure's call"):
+        judge(
+            [
+                (
+                    "ref.move.reborrow",
+                    "fn f(u: &mut User) -> void:\n    g := fn(z: &mut User) -> void: z.name = 1\n    g(u)\n    g(u)\n    u.age = 2\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.reborrow",
+                    "fn f(u: &mut User) -> void:\n    g := fn(z: &mut User) -> &mut i32: &mut z.name\n    *g(u) = 1\n    *g(u) = 2\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.reborrow",
+                    "fn f(u: &mut User, g: fn(&mut User, i32) -> void) -> void:\n    g(u, 1)\n    g(u, u.age)\n",
+                    "taken",
+                ),
+                (
+                    "ref.excl.args",
+                    "fn f(u: &mut User) -> void:\n    g := fn(z: &mut User, y: &User) -> void: z.name = y.name\n    g(u, u)\n",
+                    "conflicting-access",
+                ),
+                (
+                    "ref.excl.live",
+                    "fn f(u: &mut User) -> void:\n    g := fn(z: &mut User) -> &mut i32: &mut z.name\n    r := g(u)\n    u.age = 1\n    *r = 2\n",
+                    "conflicting-access",
+                ),
+                (
+                    "ref.move.use",
+                    "fn f[T](x: T) -> void:\n    g := fn(z: T) -> void: take(z)\n    g(x)\n    g(x)\n",
+                    "use-of-moved-value",
                 ),
             ],
         )

@@ -5,7 +5,8 @@
 ## as in rustc's lowering of `for`. The loop owns the cursor in a local of
 ## its own and advances it through a `&mut` to it.
 ##
-## Cost: two solves of the loop's goals, and the pattern's match.
+## Cost: two solves of the loop's goals, two more when the source holds open
+## literals, and the pattern's match.
 use pkg.check.report.error_value
 use pkg.check.body.{Ck, Declined, Patterns, Value}
 use pkg.check.bounds.CHOICE_BUILTIN
@@ -19,7 +20,8 @@ use pkg.tir.tag.{BREAK, IF, MATCH, NEW_STRUCT}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.{MEMBER, NONE}
 use pkg.types.pool.{BOOL, CHAR, NEVER, USIZE, VOID}
-use pkg.types.unify.GENERAL
+use pkg.types.solver.variables
+use pkg.types.unify.{GENERAL, literal_default}
 
 # `a..b` and the other ranges: a struct of std, whose bounds have one type.
 pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
@@ -66,21 +68,94 @@ pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     record := ck.b.record(&values)
     .Ok((ck.b.emit(NEW_STRUCT, NONE, record, t, ck.syn(n)), t))
 
-# The item type of `t` if it is an iterator (`Ck::iterator_item`), learned.
-fn cursor_item(ck: &mut Ck, t: u32) -> Result[u32?, Declined]:
+# What the probe of a loop's source for a cursor finds (`CursorItem`).
+enum Cursor:
+    Item(t: u32)
+    None
+    # The answer waits on an open type.
+    Waits
+
+# Whether `t` is an iterator, and then its item type, learned
+# (`Ck::iterator_item`).
+fn iterator_item(ck: &mut Ck, t: u32) -> Result[Cursor, Declined]:
     item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     goal := TraitRef {
         trait_: ck.names.known.iterator,
-        self_ty: t,
+        self_ty: ck.infer.resolve(&mut ck.names.pool, t),
         args: ck.names.pool.list(&[item]),
     }
     match judge(ck, goal)?:
         .Proves(p) =>
             if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
                 return .Err("goal with no one proof")
-            .Ok(.Some(ck.infer.resolve(&mut ck.names.pool, item)))
+            .Ok(.Item(ck.infer.resolve(&mut ck.names.pool, item)))
         .Fails => .Ok(.None)
-        _ => .Err("loop over an open type")
+        .Waits(_) => .Ok(.Waits)
+        .Unsure => .Err("loop over an open type")
+
+# The open literals of `t`, each with the default type it takes.
+fn open_literals(ck: &mut Ck, t: u32) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    of := ck.infer.resolve(&mut ck.names.pool, t)
+    for v in variables(&ck.names.pool, &[of]):
+        var := ck.names.pool.intern_ty(&.Infer(v))
+        match literal_default(ck.class(var)):
+            .Some(d) => out.push((var, d))
+            .None => pass
+    out
+
+# Gives each of `lits` its default type.
+fn default_literals(ck: &mut Ck, lits: &List[(u32, u32)]) -> void:
+    for (var, d) in lits:
+        ck.note_fallback(var)
+        _ := ck.infer.unify(&mut ck.names.pool, var, d)
+
+# [`iterator_item`] of `t`, whose open literals take their defaults when the
+# probe waits on them, or when with them `t` is a cursor. A source that is no
+# cursor either way keeps them open for the loop's uses to fix
+# (`Ck::cursor_item`).
+fn cursor_item(ck: &mut Ck, t: u32) -> Result[u32?, Declined]:
+    found := iterator_item(ck, t)?
+    let known = false
+    match found:
+        .Item(item) => return .Ok(.Some(item))
+        .None => known = true
+        .Waits => pass
+    lits := open_literals(ck, t)
+    if lits.is_empty():
+        return .Ok(.None)
+    if known:
+        before := ck.infer.snapshot()
+        for (var, d) in &lits:
+            _ := ck.infer.unify(&mut ck.names.pool, var, d)
+        fits := iterator_item(ck, t)
+        ck.infer.rollback(before)
+        match fits?:
+            .Item(_) => pass
+            _ => return .Ok(.None)
+    default_literals(ck, &lits)
+    match iterator_item(ck, t)?:
+        .Item(item) => .Ok(.Some(item))
+        _ => .Ok(.None)
+
+# Gives the open literals of `t` their defaults when its `Iterable`
+# implementation waits on them, as the bounded key of a map's does
+# (`Ck::iterable_waits`).
+fn settle_source(ck: &mut Ck, t: u32) -> Result[void, Declined]:
+    lits := open_literals(ck, t)
+    if lits.is_empty():
+        return .Ok(())
+    item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+    goal := TraitRef {
+        trait_: ck.names.known.iterable,
+        self_ty: ck.infer.resolve(&mut ck.names.pool, t),
+        args: ck.names.pool.list(&[item]),
+    }
+    match judge(ck, goal)?:
+        .Proves(_) => pass
+        .Fails => pass
+        _ => default_literals(ck, &lits)
+    .Ok(())
 
 ## The `else` suite of a loop, and the type its value and each `break` value
 ## join.
@@ -235,9 +310,14 @@ pub fn iterate(
                     let none: Providers = .None
                     cursor = ck.b.call(&callee, &[sr], &none, cursor_ty, ck.syn(source))
                 _ =>
-                    match cursor_item(ck, st)?:
+                    # What a reference refers to was asked above.
+                    let own: u32? = match ck.names.pool.get(st):
+                        .Ref(_, _, _) => .None
+                        _ => cursor_item(ck, st)?
+                    match own:
                         .Some(t) => item = t
                         .None =>
+                            settle_source(ck, st)?
                             made := trait_call(
                                 ck,
                                 names.known.iterable,
@@ -408,3 +488,63 @@ tests:
             ),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)
+
+    it("gives the open literals of a source their default types"):
+        # A cursor, whose implementation waits on the type of the literal.
+        let cursor = """trait Key
+
+impl Key for usize
+impl Key for i64
+
+struct Run[T]:
+    at: T
+    left: usize
+
+impl[T < Copy & Key] Iterator[T] for Run[T]:
+    fn next(&mut self) -> T?:
+        if self.left == 0:
+            return .None
+        self.left -= 1
+        .Some(self.at)
+
+fn f() -> usize:
+    let mut r = Run { at: 1, left: 3 }
+    let mut n = 0
+    for x in &mut r:
+        n = x
+    n
+"""
+        assert_equal(verdict_of_loop(cursor), "taken")
+        assert_equal(verdict_of_loop(cursor.replace("in &mut r", "in r")), "taken")
+        # Written while the loop's own `&mut` is still used.
+        assert_equal(
+            verdict_of_loop(cursor.replace("        n = x\n", "        r.left = x\n")),
+            "conflicting-access",
+        )
+        # A source that makes its iterator, whose implementation waits too.
+        let source = """trait Key
+
+impl Key for usize
+impl Key for i64
+
+struct Once[T]:
+    at: T?
+
+impl[T] Iterator[T] for Once[T]:
+    fn next(&mut self) -> T?: self.at.take()
+
+struct One[T]:
+    at: T
+
+impl[T < Copy & Key] Iterable[T] for &One[T]:
+    type IntoIter = Once[T]
+    fn into_iter(self) -> Once[T]: Once { at: .Some(self.at) }
+
+fn f() -> usize:
+    r := One { at: 1 }
+    let mut n = 0
+    for x in &r:
+        n = x
+    n
+"""
+        assert_equal(verdict_of_loop(source), "taken")

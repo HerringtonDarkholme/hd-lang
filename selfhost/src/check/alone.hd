@@ -255,7 +255,7 @@ pub fn verdict_with_lists(source: string) -> string:
     )
 
 ## The types and functions that the programs of [`judge`] use.
-pub let HEAD: string = """use std.ops.Fn
+pub let HEAD: string = """use std.ops.{Fn, FnMut}
 
 struct User:
     name: i32
@@ -315,9 +315,17 @@ fn take[T](x: T) -> void:
 ## [`HEAD`], and what the check says of its last function: every case it
 ## judges otherwise is listed.
 pub fn judge(cases: List[(string, string, string)]) -> void:
+    judge_by(cases, fn(source: string) -> string: verdict(source))
+
+## [`judge`] in a unit that has `Fn` and `FnMut`, so that their bounds are
+## proved.
+pub fn judge_with_fns(cases: List[(string, string, string)]) -> void:
+    judge_by(cases, fn(source: string) -> string: verdict_with_fns(source))
+
+fn judge_by(cases: List[(string, string, string)], says_of: fn(string) -> string) -> void:
     let mut wrong: List[string] = []
     for (rule, source, says) in cases:
-        found := verdict("$HEAD$source")
+        found := says_of("$HEAD$source")
         if found != says:
             wrong.push("$rule: $found, not $says:\n$source")
     assert_equal(wrong.join("\n"), "")

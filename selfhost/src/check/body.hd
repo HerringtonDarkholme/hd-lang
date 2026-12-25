@@ -45,6 +45,7 @@ use pkg.check.closures.{
     capture_modes,
     closure,
     fitted,
+    varies,
     note_store_through,
     takes_closure,
     union_rows,
@@ -87,6 +88,7 @@ use pkg.check.delegate.check_forwarders
 use pkg.check.dependent.dependent
 use pkg.check.deps.escape.IN_COUNTED_SELF
 use pkg.check.deps.kept.capturing
+use pkg.check.deps.words.lifetime_names
 use pkg.check.escapes.{
     counted as counted_escape,
     counted_self,
@@ -175,11 +177,12 @@ use pkg.resolve.names.Names
 use pkg.resolve.scc.components
 use pkg.resolve.scope.{ITEM, ModuleScope, OWN}
 use pkg.resolve.src.{Src, is_type}
+use pkg.resolve.generic_scope.Scoped
 use pkg.resolve.state.{
     Gen,
     Lower,
+    NameEntry,
     RowEntry,
-    STATIC_LIFETIME,
     TyParam,
     Unit,
     top_bindings as constant_bindings,
@@ -231,6 +234,13 @@ use pkg.syntax.kind.{
     IF_EXPR,
     LET_STMT,
     NAMED_ARGUMENT,
+    CONTEXT_TYPE,
+    FUNCTION_TYPE,
+    IMPL_TYPE,
+    PROJECTION_TYPE,
+    REF_TYPE,
+    REST_TYPE,
+    UNION_TYPE,
     LITERAL_EXPR,
     LOGICAL_AND_EXPR,
     LOGICAL_OR_EXPR,
@@ -309,6 +319,7 @@ use pkg.tir.body.{
     Body,
     CONST_BIT,
     Callee,
+    KIND_FN,
     L_ASSIGNED,
     L_CAPTURED,
     L_CAPTURED_ASSIGNED,
@@ -346,6 +357,7 @@ use pkg.tir.tag.{
     C_IDENTITY,
     C_ROW_SUBSUME,
     C_SUSPEND_FN_TO_CTOR,
+    C_CLOSURE_TO_FN,
     C_WEAKEN,
     C_WRAP_SOME,
     COERCE,
@@ -1051,6 +1063,12 @@ pub struct Ck:
     # What each type parameter whose value is called takes and gives, by its
     # `Fn` or `FnMut` bound.
     pub fn_bounds: Map[u32, u32] = {}
+    ## By a closure's node, the lifetime that the annotations of its
+    ## parameters write at each reference slot, or 0.
+    pub closure_lifetimes: Map[u32, List[u16]] = {}
+    # The function's lifetimes by name and as a scope, once a closure's
+    # parameter writes one.
+    pub lifetime_scope: (Map[string, u16], Scoped[NameEntry])? = .None
     # The literal that its literal function is being called with.
     pub lit_arg: usize? = .None
     # The generic local functions, by the locals of their names.
@@ -1661,9 +1679,23 @@ impl Ck:
             .None => pass
         if self.names.pool.has_poison(g) || self.names.pool.has_poison(w):
             return stand_in(self, v, w, n)
+        match (self.names.pool.get(g), self.names.pool.get(w)):
+            # A closure's own type goes where its function type is expected,
+            # as the same value (`fn.closure.coerce`).
+            (.Closure(_, _, _, sig, _, _), .Fn(_, _, _, _, _, _)) =>
+                r := self.b.coerce(C_CLOSURE_TO_FN, NONE, v, sig, self.syn(n))
+                return self.coerce_in(r, sig, want, n, whole)
+            _ => pass
+        mark := self.infer.snapshot()
         if self.infer.unify(&mut self.names.pool, g, w).is_some():
-            mismatch(self, g, whole, n)?
-            return stand_in(self, v, w, n)
+            functions := match (self.names.pool.get(g), self.names.pool.get(w)):
+                (.Fn(_, _, _, _, _, _), .Fn(_, _, _, _, _, _)) => true
+                _ => false
+            if functions:
+                self.infer.rollback(mark)
+            if !functions || !varies(self, g, w)?:
+                mismatch(self, g, whole, n)?
+                return stand_in(self, v, w, n)
         fitted(self, v, g, w, n)
 
     # Whether every variable in `t` is a literal's.
@@ -1955,6 +1987,18 @@ impl Ck:
                 continue
             if !bounds || self.src.text(t) != "'static":
                 return .Err("lifetime in a type")
+        let (t, _, _) = self.lowered_with(n, form, .None)?
+        .Ok(t)
+
+    # The type that `form` lowers `n` to. With the `lifetimes` in scope it may
+    # write one, and gives what each reference slot writes too, or 0, and the
+    # lifetimes back.
+    fn lowered_with(
+        &mut self,
+        n: usize,
+        form: fn(&mut Lower, usize) -> u32,
+        lifetimes: Scoped[NameEntry]?,
+    ) -> Result[(u32, List[u16], Scoped[NameEntry]?), Declined]:
         m := self.m
         let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
         l.at = self.src.span(n).lo
@@ -1965,7 +2009,18 @@ impl Ck:
         around := (l.u.use_item, l.u.use_slot)
         l.gn = replace(&mut self.gn, Gen::new())
         l.u.use_item = BODY_TYPE
+        let own: Scoped[NameEntry]? = .None
+        match lifetimes:
+            .Some(names) =>
+                own = .Some(replace(&mut l.gn.lifetimes, names))
+                l.slots = .Some([])
+            .None => pass
         t := form(&mut l, n)
+        slots := replace(&mut l.slots, .None).unwrap_or([])
+        let lent: Scoped[NameEntry]? = .None
+        match own:
+            .Some(names) => lent = .Some(replace(&mut l.gn.lifetimes, names))
+            .None => pass
         l.u.use_item = around._0
         l.u.use_slot = around._1
         self.gn = replace(&mut l.gn, Gen::new())
@@ -1975,7 +2030,61 @@ impl Ck:
         if l.diags.len() != 0:
             return .Err("type error")
         self.written.push(t)
-        .Ok(t)
+        .Ok((t, slots, lent))
+
+    # The type at `n`, the annotation of a closure's parameter, and the
+    # lifetime of the function's that each of its reference slots writes, or 0
+    # (`fn.type.lifetime.call.written.closure`). A lifetime that no reference
+    # writes directly, and one in a type that does not say where it places it,
+    # is left to Rust hd (`ref.lifetime.not-yet.body`).
+    pub fn annotated(
+        &mut self,
+        n: usize,
+        form: fn(&mut Lower, usize) -> u32,
+    ) -> Result[(u32, List[u16]), Declined]:
+        if self.b.body.kind != KIND_FN:
+            return .Err("lifetime of a closure parameter")
+        # Made once for the body.
+        if self.lifetime_scope.is_none():
+            let mut names: Map[string, u16] = {}
+            let mut scope: Scoped[NameEntry] = Scoped::new()
+            for name in lifetime_names(self.src, self.node):
+                entry := NameEntry { name: self.names.sym(name), span: self.src.span(n) }
+                names[name] = u16(scope.push(entry) + 1)
+            self.lifetime_scope = .Some((names, scope))
+        let .Some((names, scope)) = replace(&mut self.lifetime_scope, .None) else:
+            return .Err("lifetime in a type")
+        let mut written: List[u16] = []
+        for c in n..self.src.end(n):
+            kind := self.src.kind(c)
+            let l: u16 = 0
+            for t in self.src.direct_tokens(c):
+                if self.src.tkind(t) == LIFETIME:
+                    match names.get(&self.src.text(t)):
+                        .Some(k) if kind == REF_TYPE => l = *k
+                        _ => return .Err("lifetime in a type")
+            counted := self.src.direct_token(c, STAR).is_some()
+            if (
+                kind == UNION_TYPE
+                || kind == FUNCTION_TYPE
+                || kind == IMPL_TYPE
+                || kind == PROJECTION_TYPE
+                || kind == CONTEXT_TYPE
+                || kind == REST_TYPE
+                || (l != 0 && counted)
+            ):
+                return .Err("lifetime in a type")
+            if kind == REF_TYPE && !counted:
+                written.push(l)
+        around := self.gn.mark()
+        let (t, slots, lent) = self.lowered_with(n, form, .Some(scope))?
+        self.gn.restore(around)
+        match lent:
+            .Some(scope) => self.lifetime_scope = .Some((names, scope))
+            .None => pass
+        if slots != written || self.names.pool.ref_slots(t) != written.len():
+            return .Err("lifetime in a type")
+        .Ok((t, slots))
 
     # Owes the bounds of each generic type that `t` names
     # (`types.generic.bound.use`).
@@ -4047,8 +4156,8 @@ impl Ck:
             .None => false
         if !sig.crossing.is_empty():
             return .Err("call of a crossing function")
-        if sig.lifetimes.contains(&STATIC_LIFETIME) || !sig.wheres.is_empty():
-            return .Err("call with a static lifetime or a condition")
+        if !sig.wheres.is_empty():
+            return .Err("call with a condition")
         let ret = sig.ret
         if self.m.open_methods.contains(&c.def):
             return .Err("call of a function with an omitted result")

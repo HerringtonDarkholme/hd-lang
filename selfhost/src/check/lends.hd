@@ -44,6 +44,10 @@ pub struct Lent:
     pub call: u32
     pub excl: bool
     pub receiver: bool
+    ## Whether the call may hold a loan of it at run time. The call of a
+    ## closure's own value holds none, and only reborrows its argument
+    ## (`ref.move.reborrow`).
+    pub held: bool = true
 
 ## The guards of one match: the value it matches, and each guard's first
 ## and last instruction.

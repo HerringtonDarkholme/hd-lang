@@ -26,7 +26,7 @@ use pkg.check.deps.regions.{
     TOP_LEVEL,
 }
 use pkg.check.deps.scope.{Nodes, Scope, within}
-use pkg.check.deps.sig.{DepSig, NO_SOURCE, PATH, STATIC}
+use pkg.check.deps.sig.{DepSig, NO_SOURCE, PATH, STATIC, within as slots_within}
 use pkg.check.deps.words.{CALLER_PLACE_MESSAGE, Row, Words, kept_message}
 use pkg.tir.body.{Body, L_PARAM, is_const, word}
 use pkg.tir.slots.{Operand, slots}
@@ -45,10 +45,28 @@ struct Rules['a]:
     # Of each result region: its result, and the number of its slot.
     results: Map[u32, (usize, usize)] = {}
     given: &'a List[Results]
+    # By component: the calls whose lifetimes a later call of the function
+    # value they returned names, and the body's own lifetimes that those
+    # calls passed at them.
+    made: Map[u32, Set[u32]] = {}
+    passed: Map[u32, List[u32]] = {}
 
 fn own_allows(ls: *mut Layouts, own: &DepSig, o: &Origin, l: u32) -> bool:
     match o:
         .Param(p, s) => own.allows(&mut *ls, usize(p), s, l)
+        _ => false
+
+# Whether `o` lives as long as the body's own lifetime `l`: what a parameter
+# slot of `l`, or one behind it, refers to, of the function or of a closure
+# whose annotation writes `l` (`fn.type.lifetime.call.written.closure`).
+fn outlives(g: &Gen, o: &Origin, l: u32) -> bool:
+    if own_allows(g.ls, &g.f.own, o, l):
+        return true
+    match o:
+        .Param(p, s) =>
+            match g.f.annotated.get(&p):
+                .Some(ids) => slots_within(&mut *g.ls, g.f.b.local_ty[usize(p)], ids, s, l)
+                .None => false
         _ => false
 
 impl['a] Rules['a]:
@@ -78,6 +96,12 @@ impl['a] Rules['a]:
         for x in 0..g.results.len():
             for k in 0..g.results[x].len():
                 out.results[g.results[x][k]] = (x, k)
+        for (call, regions) in &g.lifetimes:
+            for (_, r) in regions:
+                c := sol.component(r)
+                if !out.made.contains_key(&c):
+                    out.passed[c] = lifetimes_at(g, sol, r)
+                _ := out.made.get_or_insert(c, Set::new()).insert(*call)
         out
 
     fn statik(&self, o: &Origin) -> bool:
@@ -89,8 +113,33 @@ impl['a] Rules['a]:
     fn owned(&self, e: &Edge, o: &Origin) -> bool:
         match self.owns.get(&self.sol.component(e.to)):
             .Some(ls) =>
-                ls.all(fn(l): own_allows(self.g.ls, &self.g.f.own, o, *l))
+                ls.all(fn(l): outlives(self.g, o, *l))
             .None => true
+
+    # Whether `o` outlives the body's own lifetimes that the lifetime of a call
+    # at the target of `e` holds. The call that made it passes its own
+    # arguments at it, which only make it longer.
+    fn outlives_passed(&self, e: &Edge, o: &Origin) -> bool:
+        c := self.sol.component(e.to)
+        match (self.made.get(&c), self.passed.get(&c)):
+            (.Some(calls), .Some(ls)) =>
+                calls.contains(&e.inst) || ls.all(fn(l): outlives(self.g, o, *l))
+            _ => true
+
+    # Whether slot `j` of closure parameter `q` is at a call's lifetime and `o`
+    # outlives that call: a place or a temporary that the closure's own body
+    # does not declare, which its call keeps alive as a capture
+    # (`fn.closure.lifetime.call`).
+    fn outlives_call(&self, q: u32, j: usize, o: &Origin) -> bool:
+        let .Some(nodes) = self.g.bound.get(&(q, j)) else:
+            return false
+        b := self.g.f.b
+        at := match o:
+            .Param(l, _) => b.local_syn[usize(l)]
+            .Local(l) => b.local_syn[usize(l)]
+            .Hidden(h) => b.syn[usize(h)]
+            _ => return false
+        at != NONE && !within(*nodes, at)
 
     # Whether the target of edge `e` may hold loan `l`.
     fn allowed(&self, e: &Edge, l: u32) -> bool:
@@ -148,11 +197,21 @@ impl['a] Rules['a]:
             call := tag != STORE && tag != INTRINSIC
             fits := match self.caller.get(&self.sol.component(e.to)):
                 .Some(slots) =>
-                    slots.all(fn(at): (call && of_param(o, at._0)) || self.takes(at._0, at._1, o))
+                    slots.all(
+                        fn(at):
+                            (
+                                (call && of_param(o, at._0))
+                                || self.takes(at._0, at._1, o)
+                                || self.outlives_call(at._0, at._1, o)
+                            )
+                    )
                 .None => true
             return fits && (global || self.owned(e, o))
+        # A call's lifetime is at least each of the body's own that the call
+        # passed a parameter's slot at, whatever function value its result
+        # holds (`fn.type.lifetime.call.written`).
         if cat == BOUND:
-            return global || self.owned(e, o)
+            return global || (self.owned(e, o) && self.outlives_passed(e, o))
         global
 
     # Whether the result region `r` of a scoped closure may hold loan `l`, as
@@ -216,6 +275,20 @@ impl['a] Rules['a]:
                     return false
             return own_allows(self.g.ls, own, o, l)
         false
+
+# The body's own lifetimes of the parameter slots that region `r` holds.
+fn lifetimes_at(g: &Gen, sol: &Solution, r: u32) -> List[u32]:
+    let mut out: List[u32] = []
+    for l in sol.loans(r):
+        match &g.loans[usize(l)]:
+            .Param(p, s) =>
+                match g.f.lifetime_of(p, s):
+                    .Some(l) => out.push(l)
+                    .None => pass
+            _ => pass
+    out.sort()
+    out.dedup()
+    out
 
 fn of_param(o: &Origin, q: u32) -> bool:
     match o:
@@ -289,7 +362,7 @@ impl['a] Rules['a]:
         match self.owns.get(&self.sol.component(to)):
             .Some(ls) =>
                 for l in ls:
-                    if !own_allows(self.g.ls, &self.g.f.own, o, *l):
+                    if !outlives(self.g, o, *l):
                         return *l
             .None => pass
         NO_SOURCE

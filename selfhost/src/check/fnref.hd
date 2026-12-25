@@ -18,7 +18,6 @@ use pkg.check.lends.Lent
 use pkg.check.needs.row_at
 use pkg.resolve.item.{FnSig, is_template}
 use pkg.resolve.scope.ITEM
-use pkg.resolve.state.STATIC_LIFETIME
 use pkg.syntax.kind.{NAME_EXPR, PATH_EXPR}
 use pkg.tir.body.{Callee, L_ASSIGNED, L_CAPTURED, L_PARAM, L_READ, READ_USE, word}
 use pkg.tir.tag.{AWAIT, ITEM_REF, NEW_STRUCT}
@@ -242,8 +241,6 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
         _ => pass
     if !declared.crossing.is_empty() || !declared.wheres.is_empty():
         return .Err("value of a function with a crossing parameter or a condition")
-    if declared.lifetimes.contains(&STATIC_LIFETIME):
-        return .Err("value of a function with a static lifetime")
     if ck.m.open_methods.contains(&c.def):
         return .Err("value of a method with an omitted result")
     let ret = declared.ret

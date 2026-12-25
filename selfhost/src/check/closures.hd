@@ -28,6 +28,7 @@ use pkg.resolve.src.is_type
 use pkg.resolve.state.{FN_PARAMS, Lower}
 use pkg.syntax.kind.{
     BLOCK,
+    CLOSURE_EXPR,
     DEFAULT_VALUE,
     FN_DECL,
     PARAMETER,
@@ -72,7 +73,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, NEVER, NO_DEPS, REST, TUPLE, TyData, VOID}
+use pkg.types.pool.{Pool, EMPTY_LIST, EMPTY_ROW, FIXED, NEVER, NO_DEPS, REST, TUPLE, TyData, VOID}
 
 ## A sub-body being checked: its mark, the first local of its own, and
 ## whether it changes a capture.
@@ -250,6 +251,9 @@ pub fn closure_value(
     base := u32(ck.b.body.local_ty.len())
     let mut locals: List[u32] = []
     let mut types: List[u32] = []
+    let mut lifetimes: List[u16] = []
+    let slots: usize = 0
+    records := ck.src.kind(n) == CLOSURE_EXPR && p.upto.is_none() && p.generic.is_none()
     around_params := ck.scopes.len() - 1
     ck.scopes.push({})
     match p.params:
@@ -262,9 +266,18 @@ pub fn closure_value(
                     .Some(k) =>
                         if at < k: SEEN_LENT else: NOT_SEEN
                     .None => SEEN
-                parameter(ck, c, seen, &formals, &mut locals, &mut types)?
+                written := parameter(ck, c, seen, &formals, &mut locals, &mut types)?
+                if !written.is_empty():
+                    if !records:
+                        return .Err("lifetime of a closure parameter")
+                    lifetimes.extend(List::filled(slots - lifetimes.len(), 0u16))
+                    lifetimes.extend(written)
+                if seen != NOT_SEEN:
+                    slots += ck.names.pool.ref_slots(types[types.len() - 1])
                 at += 1
         .None => pass
+    if !lifetimes.is_empty():
+        ck.closure_lifetimes[ck.syn(n)] = lifetimes
     if locals.len() > FN_PARAMS:
         return .Err("closure with too many parameters")
     let (ret, joins) = match p.ret:
@@ -369,9 +382,15 @@ fn signature(
     n: usize,
 ) -> Result[u32, Declined]:
     deps := dependency_map(ck, types, ret, wanted, n)?
-    params := ck.names.pool.list(types)
-    .Ok(ck.names.pool.intern_ty(&.Fn(params, ret, row, suspends, FIXED, deps)))
+    # The map is that of the types as solved so far: over a variable, solving
+    # it would add the slots again.
+    solved := [for t in types => ck.infer.resolve(&mut ck.names.pool, *t)]
+    result := ck.infer.resolve(&mut ck.names.pool, ret)
+    params := ck.names.pool.list(&solved)
+    .Ok(ck.names.pool.intern_ty(&.Fn(params, result, row, suspends, FIXED, deps)))
 
+# Declares the parameter `p`, and gives what its type writes at each
+# reference slot where that is a lifetime.
 fn parameter(
     ck: &mut Ck,
     p: usize,
@@ -379,17 +398,20 @@ fn parameter(
     formals: &List[u32],
     locals: &mut List[u32],
     types: &mut List[u32],
-) -> Result[void, Declined]:
+) -> Result[List[u16], Declined]:
     let t = NONE
+    let mut written: List[u16] = []
     for c in ck.src.children(p):
         if ck.src.kind(c) == DEFAULT_VALUE && t != NONE:
             continue
         if !is_type(ck.src.kind(c)) || t != NONE:
             return .Err("closure parameter form")
-        for x in ck.src.tokens(c):
-            if ck.src.tkind(x) == LIFETIME:
-                return .Err("lifetime of a closure parameter")
-        t = ck.lowered(c, lower_ty)?
+        if ck.src.tokens(c).iter().any(fn(x): ck.src.tkind(*(*x)) == LIFETIME):
+            let (lowered, slots) = ck.annotated(c, lower_ty)?
+            t = lowered
+            written = slots
+        else:
+            t = ck.lowered(c, lower_ty)?
         _ := ck.carry(t)?
         ck.owe_within(t)?
     if t == NONE:
@@ -404,7 +426,7 @@ fn parameter(
     if seen == NOT_SEEN:
         hidden := ck.b.local(t, name, L_NOT_YET, ck.syn(p))
         ck.scopes[ck.scopes.len() - 1][name] = hidden
-        return .Ok(())
+        return .Ok(written)
     ck.bindable(name, at)?
     if ck.scopes[ck.scopes.len() - 1].contains_key(&name):
         return .Err("duplicate binding")
@@ -415,7 +437,7 @@ fn parameter(
         _ := ck.writable.insert(l)
     locals.push(l)
     types.push(t)
-    .Ok(())
+    .Ok(written)
 
 # The function type expected of a closure, and whether it is written for a
 # parameter that lets it capture local references.
@@ -545,7 +567,11 @@ pub fn wanted(
         return .Ok(.None)
     if owner != c.def || usize(index) >= sig.generics.len():
         return .Ok(.None)
-    let .Some(f) = bound_fn(ck, &sig.generics[usize(index)].bounds)? else:
+    let .Some(f) = bound_fn(
+        ck,
+        &sig.generics[usize(index)].bounds,
+        &sig.generics[usize(index)].bound_lifetimes,
+    )? else:
         return .Ok(.None)
     scoped := scoped_generic(&*ck.names, sig, owner, index)
     .Ok(.Some(FnWant { ty: ck.instance(c, f.ty, vars), read_only: f.read_only, scoped }))
@@ -563,16 +589,23 @@ fn bounds_of(ck: &Ck, owner: u32, index: usize) -> List[u32]:
         return if k < ck.added.len(): ck.added[k].bounds.clone() else: []
     if index < gs.len(): gs[index].bounds.clone() else: []
 
-# The function type that the `Fn` or `FnMut` bound among `bounds` gives.
-fn bound_fn(ck: &mut Ck, bounds: &List[u32]) -> Result[FnWant?, Declined]:
+# The function type that the `Fn` or `FnMut` bound among `bounds` gives, where
+# each writes the lifetimes `lifetimes` in its arguments.
+fn bound_fn(
+    ck: &mut Ck,
+    bounds: &List[u32],
+    lifetimes: &List[List[u16]],
+) -> Result[FnWant?, Declined]:
     known := &ck.names.known
     let bound: u32? = .None
     let read_only = false
-    for b in bounds:
-        match ck.names.pool.trait_value(*b):
+    let mut written: List[u16] = []
+    for k in 0..bounds.len():
+        match ck.names.pool.trait_value(bounds[k]):
             .Some((d, args)) if d == known.fn_trait || d == known.fn_mut_trait =>
                 if bound.is_none():
                     bound = .Some(args)
+                    written = if k < lifetimes.len(): lifetimes[k].clone() else: []
                 read_only = read_only || d == known.fn_trait
             _ => pass
     let .Some(args) = bound else:
@@ -582,7 +615,7 @@ fn bound_fn(ck: &mut Ck, bounds: &List[u32]) -> Result[FnWant?, Declined]:
         return .Err("function bound")
     let .Row(row) = ck.names.pool.get(parts[2]) else:
         return .Err("function bound")
-    deps := ck.names.pool.fn_deps_written(&[parts[0]], parts[1], &[])
+    deps := ck.names.pool.fn_deps_written(&[parts[0]], parts[1], &written)
     inputs := ck.names.pool.list(&[parts[0]])
     ty := ck.names.pool.intern_ty(&.Fn(inputs, parts[1], row, false, TUPLE, deps))
     .Ok(.Some(FnWant { ty: normal(ck, ty), read_only, scoped: false }))
@@ -709,7 +742,7 @@ pub fn call_with(
             sig = inner
         .Param(owner, index) =>
             # What its `Fn` or `FnMut` bound exposes (`Ck::fn_bound_type`).
-            match bound_fn(ck, &bounds_of(ck, owner, usize(index)))?:
+            match bound_fn(ck, &bounds_of(ck, owner, usize(index)), &[])?:
                 .Some(found) =>
                     if !found.read_only:
                         changed_callee(ck, f)?
@@ -759,11 +792,11 @@ pub fn call_with(
     # awaits it.
     ret := if suspends: cold(ck, result) else: result
     v := ck.b.emit(CALL_VALUE, callee, record, ret, ck.syn(n))
-    if !own && inputs != TUPLE:
+    if inputs != TUPLE:
         for k in 0..formals.len():
             match ck.names.pool.get(formals[k]):
-                .Ref(_, excl, false) =>
-                    ck.lent.push(Lent { arg: refs[k], call: v, excl, receiver: false })
+                .Ref(_, excl, false) if excl || !own =>
+                    ck.lent.push(Lent { arg: refs[k], call: v, excl, receiver: false, held: !own })
                 _ => pass
     if suspends && awaits(ck, n):
         return await_cold(ck, v, result, n)
@@ -798,14 +831,79 @@ pub fn fitted(ck: &mut Ck, v: u32, got: u32, want: u32, n: usize) -> Result[u32,
     w = ck.infer.resolve(&mut ck.names.pool, want)
     if g == w:
         return .Ok(v)
-    match (ck.names.pool.get(g), ck.names.pool.get(w)):
-        (.Fn(p, r, _, s, i, d), .Fn(q, t, _, u, j, e)) =>
-            if (p, r, s, i, d) != (q, t, u, j, e):
-                return .Err("function type of another variance")
-        _ => pass
     if ck.names.pool.has_infer(g) || ck.names.pool.has_infer(w):
         return .Err("function type still open")
     .Ok(ck.b.coerce(C_ROW_SUBSUME, NONE, v, want, ck.syn(n)))
+
+## Whether a value of the function type `got` goes where one of `want` is
+## expected (`fn.type.lifetime.subtype`, `types.variance.function`): its result
+## may depend on fewer inputs, each input takes what the other's does, and so
+## for the function types in them. Types that differ in more are left to Rust
+## hd. Cost: one step for each pair of parts, by an explicit stack.
+pub fn varies(ck: &mut Ck, got: u32, want: u32) -> Result[bool, Declined]:
+    let mut work = [(got, want, true)]
+    let fits = true
+    while true:
+        let .Some((a, b, top)) = work.pop() else:
+            break
+        from := ck.infer.resolve(&mut ck.names.pool, a)
+        to := ck.infer.resolve(&mut ck.names.pool, b)
+        if from == to:
+            continue
+        match (ck.names.pool.get(from), ck.names.pool.get(to)):
+            (.Fn(ps, r, row, s, inputs, deps), .Fn(qs, t, other, u, js, wants)) =>
+                xs := ck.names.pool.list_items(ps)
+                ys := ck.names.pool.list_items(qs)
+                if s != u || inputs != js || xs.len() != ys.len():
+                    return .Ok(false)
+                fits = fits && deps_fit(&ck.names.pool, deps, wants)
+                if !top && row != other:
+                    return .Err("function type of another variance")
+                work.push((r, t, false))
+                for k in 0..xs.len():
+                    work.push((ys[k], xs[k], false))
+            _ if top => return .Ok(false)
+            _ =>
+                failed := ck.infer.unify(&mut ck.names.pool, from, to).is_some()
+                same := (
+                    ck.infer.resolve(&mut ck.names.pool, from)
+                    == ck.infer.resolve(&mut ck.names.pool, to)
+                )
+                if failed || !same:
+                    return .Err("function type of another variance")
+    .Ok(fits)
+
+# Whether the map `got` of a function value is at least as general as `want`:
+# each result may borrow from a subset of the inputs that the expected result
+# may (`Ck::fn_deps_fit`).
+fn deps_fit(pool: &Pool, got: u32, want: u32) -> bool:
+    if got == want:
+        return true
+    let none: (List[u32], List[u32]) = ([], [])
+    let (ins, outs) = pool.deps_of(got).unwrap_or(none.clone())
+    let (want_ins, want_outs) = pool.deps_of(want).unwrap_or(none)
+    # A map without results is open: a type hole may add them.
+    if outs.is_empty() && want_outs.is_empty():
+        return true
+    if pool.deps_of(got).is_none() || pool.deps_of(want).is_none() || ins.len() != want_ins.len():
+        return false
+    # What the inputs of each id of `got` have in `want`; `NONE` for more
+    # than one id.
+    let mut maps: Map[u32, u32] = {}
+    for k in 0..ins.len():
+        met := maps.get(&ins[k]).copied().unwrap_or(want_ins[k])
+        maps[ins[k]] = if met == want_ins[k]: met else: NONE
+    if want_outs.is_empty():
+        # A result slot added later may depend on the inputs that it marks.
+        return outs.all(fn(o): *o == 0 || maps.get(o).copied().unwrap_or(1) == 1)
+    if outs.is_empty():
+        return want_outs.all(fn(o): maps.get(&1).copied().unwrap_or(*o) == *o)
+    if outs.len() != want_outs.len():
+        return false
+    for k in 0..outs.len():
+        if maps.get(&outs[k]).copied().unwrap_or(want_outs[k]) != want_outs[k]:
+            return false
+    true
 
 ## The adapter of each widened function row, once the body's types are
 ## solved: where a key of the value's row comes from another key, as a
@@ -945,7 +1043,7 @@ pub fn capture_modes(ck: &mut Ck) -> Result[List[u8], Declined]:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_alone, verdict, verdict_with_fns}
+    use pkg.check.alone.{checked_alone, judge, verdict, verdict_with_fns}
 
     # How each sub-body of the last body of `source` takes its captures.
     fn captures(source: string) -> string:
@@ -1039,4 +1137,40 @@ tests:
         check(
             "fn f() -> void:\n    kept := id(fn!(v: i64) -> i32: 1)\n",
             "type-mismatch: two functions",
+        )
+
+    it("gives a closure's result the lifetimes of its parameters"):
+        judge(
+            [
+                (
+                    "fn.closure.lifetime",
+                    "fn f(u: &User) -> &i32:\n    g := fn(z: &User): &z.name\n    g(u)\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.lifetime",
+                    "fn f(u: &User) -> &i32:\n    v := User { name: 1, age: 2 }\n    g := fn(z: &User): &z.name\n    g(&v)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.closure.lifetime.return",
+                    "fn f(u: &User) -> i32:\n    g := fn(z: &User): name(&User { name: 1, age: 2 })\n    *g(u)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.closure.lifetime.return.scoped.open",
+                    "fn give['s, R, F < Fn(&'s i32) -> R](s: &'s i32, g: F) -> R:\n    g(s)\n\nfn f(u: &User) -> i32:\n    *give(&u.name, fn(x): x)\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.lifetime.return.scoped.open",
+                    "fn give[R, F < Fn(&i32) -> R](s: &i32, g: F) -> R:\n    g(s)\n\nfn f(u: &User) -> i32:\n    *give(&u.name, fn(x): x)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.closure.lifetime",
+                    "fn map[T, U, F < Fn(T) -> U](t: T, g: F) -> U:\n    g(t)\n\nfn f(u: &User) -> &i32:\n    map(u, fn(z): &z.name)\n",
+                    "taken",
+                ),
+            ],
         )

@@ -8,6 +8,7 @@ pub use self.{
     exclusive,
     fit,
     fn_flows,
+    fn_inputs,
     gen,
     kept,
     layout,

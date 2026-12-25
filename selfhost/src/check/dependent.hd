@@ -12,14 +12,15 @@ use pkg.check.deps.call.{CallSig, Calls}
 use pkg.check.deps.escape.{Escapes, NOWHERE, escape_in, message}
 use pkg.check.deps.exclusive.conflicts
 use pkg.check.deps.fn_flows.Spot
+use pkg.check.deps.fn_inputs.{FnValues, misfit_message}
 use pkg.check.deps.gen.{Facts, Gen, Results, direct}
 use pkg.check.deps.layout.{SlotCounts, Layouts, layouts, referent}
 use pkg.check.deps.path.{Named, own_paths}
 use pkg.check.deps.place.{Path, Places, is_mut}
-use pkg.check.deps.regions.STATIC_PARAM
+use pkg.check.deps.regions.{STATIC_PARAM, STATIC_PROOF}
 use pkg.check.deps.run_loans.{no_loans, run_loans, runtime_sites}
-use pkg.check.deps.sig.{DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_fn}
-use pkg.check.deps.words.{Row, Words}
+use pkg.check.deps.sig.{DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig}
+use pkg.check.deps.words.{Row, Words, lifetime_names}
 use pkg.check.deps.var.Var
 use pkg.check.default.DEFAULT
 use pkg.check.deps.verdict.{misplaced, unscoped}
@@ -28,7 +29,7 @@ use pkg.check.report.report
 use pkg.resolve.item.FnSig
 use pkg.syntax.kind.DECORATOR
 use pkg.syntax.token.{IDENT, KW_MUT}
-use pkg.tir.body.{Body, L_NOT_YET, L_PARAM, LoanSlot, is_const, calls_signature, word}
+use pkg.tir.body.{Body, KIND_FN, L_NOT_YET, L_PARAM, LoanSlot, is_const, calls_signature, word}
 use pkg.tir.loans.Loans
 use pkg.tir.slots.taken
 use pkg.tir.tag.{
@@ -52,7 +53,7 @@ use pkg.types.pool.{Pool, VOID}
 fn passes_static(sig: &CallSig) -> bool:
     let statik = fn(v: &Var) -> bool: v == .Life(STATIC)
     kept := sig.cats.any(fn(cs):
-        cs.any(fn(c): *c == STATIC_PARAM)
+        cs.any(fn(c): *c == STATIC_PARAM || *c == STATIC_PROOF)
     )
     kept || sig.params.any(fn(p): p._1.any(statik)) || sig.links.any(fn(l): statik(&l._1))
 
@@ -88,7 +89,6 @@ struct Scan:
 fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[Scan, Declined]:
     let mut out = Scan {}
     let first_held = NONE
-    let asked = false
     b := &ck.b.body
     for i in 0..b.len():
         tag := b.tags[i]
@@ -101,10 +101,6 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
                     _ => pass
             match calls.of(ls, b, i, omitted)?:
                 .Some(sig) =>
-                    if tag == CALL_VALUE && !asked:
-                        asked = true
-                        if written_values(ls, b):
-                            return .Err("call with a lifetime in a function type")
                     lay := ls.of(b.ty[i])
                     held := (
                         sig.result
@@ -159,62 +155,6 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
                     .Some(f) if f.statik => out.keeps = true
                     _ => pass
     .Ok(out)
-
-fn any_written(lifetimes: &List[List[u16]]) -> bool:
-    lifetimes.any(fn(l):
-        l.any(fn(x): *x != 0)
-    )
-
-# Whether place `w` may go through a field, or start at a top-level binding,
-# whose declared function type writes a lifetime.
-fn through_written(ls: &mut Layouts, b: &Body, w: u32) -> bool:
-    let .Some(p) = b.decode_place(w) else:
-        return false
-    let ty = match &p.root:
-        .Local(l) => b.local_ty[usize(l)]
-        .Global(_, _) => return true
-        .Value(v) => b.value_ty(v).unwrap_or(VOID)
-        _ => return false
-    let variant = NONE
-    for step in &p.proj:
-        match step:
-            .Deref => ty = referent(&ls.u.names.pool, ty)
-            .Variant(k) => variant = k
-            .Field(j) =>
-                let .Some(f) = ls.field(ty, variant, j) else:
-                    return true
-                if f.inputs:
-                    return true
-                ty = f.ty
-                variant = NONE
-    false
-
-# Whether the body may read a function value whose declaration writes a
-# lifetime: a field of a type, a top-level binding, or a call's result.
-# gap: `Ck::written_inputs` finds at which lifetime a call of such a value
-# passes each argument.
-fn written_values(ls: &mut Layouts, b: &Body) -> bool:
-    for i in 0..b.len():
-        tag := b.tags[i]
-        if tag == READ || tag == REF:
-            if through_written(ls, b, b.a[i]):
-                return true
-        else if calls_signature(tag) && tag != CALL_VALUE:
-            let def = NONE
-            match b.callee(i):
-                .Some(.Item(d, _)) => def = d
-                .Some(.TraitMethod(_, d, _, _, _, _)) => def = d
-                .None => pass
-            match ls.u.item(def):
-                .Some(item) =>
-                    written := match &item.data:
-                        .Fn(sig, _) => any_written(&sig.fn_lifetimes)
-                        .Method(_, sig, _, _) => any_written(&sig.fn_lifetimes)
-                        _ => false
-                    if written:
-                        return true
-                .None => pass
-    false
 
 # Reports the types that the finished body inferred and that keep a local
 # reference where none may stand (`Ck::check_local_ref_types`,
@@ -298,15 +238,59 @@ fn binds(ck: &Ck) -> bool:
                 return true
     false
 
+# The lifetimes at which the body's function values take their inputs. It
+# reports each value whose declared type lets a caller pass a reference that
+# lives less than the value needs (`fn.type.lifetime.input`).
+fn fn_values(ck: &mut Ck, ls: &mut Layouts, root: u32) -> Result[FnValues, Declined]:
+    b := &ck.b.body
+    sig := if b.kind == KIND_FN: signature(ck, b.item) else: .None
+    let mine: DepSig? = match &sig:
+        .Some(s) =>
+            let mut map = dep_sig(ls, &s.params, s.receiver, VOID, &s.lifetimes)
+            let mut lives = Lives::new()
+            lives.with_wholes(ls, &mut map)
+            .Some(map)
+        .None => .None
+    let mut out = FnValues::new(b, sig, mine, ck.closure_lifetimes.clone())
+    out.read(ls, b, fn(): returned(b, &topology(b).sub, root)[0].clone())
+    if out.endless:
+        return .Err("function value within a recursive type")
+    misfits := out.misfits()
+    names := if misfits.is_empty(): [] else: lifetime_names(ck.src, ck.node)
+    let mut seen: Set[u32] = Set::new()
+    for x in misfits:
+        if x.node == NONE || !seen.insert(x.node):
+            continue
+        report(ck, "type-mismatch", usize(x.node), misfit_message(&x, &names))
+    .Ok(out)
+
+# The lifetimes that the annotations of each closure's parameters write, by
+# the slots of the parameter.
+fn annotated(ck: &Ck, ls: &mut Layouts) -> Map[u32, List[u32]]:
+    let mut out: Map[u32, List[u32]] = {}
+    if ck.closure_lifetimes.is_empty():
+        return out
+    b := &ck.b.body
+    for i in 0..b.len():
+        if b.tags[i] != CLOSURE:
+            continue
+        let .Some(written) = ck.closure_lifetimes.get(&b.syn[i]) else:
+            continue
+        let at: usize = 0
+        for p in b.sub_param_locals(usize(b.a[i])):
+            let mut ids: List[u32] = []
+            for s in &ls.of(b.local_ty[usize(p)]).slots:
+                if s.fun || s.whole || s.hold:
+                    ids.push(0)
+                else:
+                    ids.push(u32(written.get(at).unwrap_or(0)))
+                    at += 1
+            out[p] = ids
+    out
+
 ## The run-time loans of the finished body whose root block is `root` and
 ## whose result has type `ret`.
 pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans, Declined]:
-    # gap: what a function type lets a caller pass at a lifetime it writes
-    # (`dep_results/fn_inputs.rs`) is not compared yet.
-    match signature(ck, ck.env):
-        .Some(sig) if any_written(&sig.fn_lifetimes) =>
-            return .Err("function type that writes a lifetime")
-        _ => pass
     let mut slots = SlotCounts::new(ck.names.known.suspend)
     for t in &ck.b.body.ty:
         if ck.names.pool.has_ref(*t) && slots.over(&ck.names.pool, *t):
@@ -318,9 +302,10 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     else:
         .None
     ls := box(layouts(ck.m.u, ck.names.known.suspend))
-    let mut calls = Calls::new()
+    let mut calls = Calls::new(fn_values(ck, &mut *ls, root)?)
     calls.bounds = ck.fn_bounds.clone()
     found := scan(ck, &mut *ls, &mut calls, root)?
+    ls.u.work += calls.values.work
     let mut held: List[(u32, u32)] = []
     let mut rows: List[LoanSlot] = []
     for (call, sig) in &found.calls:
@@ -336,7 +321,7 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     runtime := runtime_sites(b, &ck.names.pool)
     let mut lent: List[(u32, bool, u32)] = []
     for x in &ck.lent:
-        if direct_site(b, x.arg, &runtime):
+        if x.held && direct_site(b, x.arg, &runtime):
             lent.push((x.arg, x.excl, if x.excl && x.receiver: x.call else: NONE))
     let lends = !lent.is_empty()
     for i in 0..b.len():
@@ -366,11 +351,6 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
             fun = .Some(ck.node)
             if !declared.crossing.is_empty():
                 return .Err("function with a crossing parameter")
-            # gap: the lifetimes that a returned function's type writes are
-            # not compared (`fn.type.lifetime.input`).
-            for l in &declared.fn_lifetimes:
-                if l.any(fn(x): *x != 0):
-                    return .Err("function type that writes a lifetime")
             let mut sig = declared
             sig.ret = ret
             own = dep_of(&mut *ls, &sig)
@@ -450,6 +430,7 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
         changing: changing(ck),
         kept_captures: ck.kept_captures.clone(),
         globals,
+        annotated: annotated(ck, &mut *ls),
     }
     let mut results: List[Results] = []
     let mut skip: Set[u32] = Set::new()
@@ -517,8 +498,71 @@ fn direct_site(b: &Body, v: u32, sites: &List[bool]) -> bool:
         .Some(at) => sites[usize(at)]
         .None => false
 
+# What the tests of `&'static` parameters use besides `HEAD`.
+let STATICS: string = """struct Kept:
+    r: &'static i32
+
+let LIT: i32 = 5
+let mut VAR: User = User { name: 1, age: 2 }
+let ONE: User = User { name: 1, age: 2 }
+
+fn need(x: &'static i32) -> i32:
+    *x
+
+fn need_u(x: &'static User) -> &'static i32:
+    &x.name
+
+fn both_['a](x: &'static i32, y: &'a i32) -> &'a i32:
+    y
+
+impl User:
+    fn own(&'static self) -> i32:
+        self.name
+    fn with_(&self, x: &'static i32) -> &i32:
+        &self.name
+
+fn dflt(x: &'static i32 = &LIT) -> i32:
+    *x
+
+"""
+
+# What the tests of `'static` bounds use besides `HEAD`.
+let BOUNDS: string = """struct Shelf[T < 'static]:
+    n: i32
+
+impl[T < 'static] Shelf[T]:
+    fn put(&self, x: T) -> void:
+        pass
+
+fn keep[T < 'static](x: T) -> void:
+    pass
+
+fn all[T < 'static](x: &Pair[T, i32]) -> void:
+    pass
+
+"""
+
+# What the tests of a closure literal's own call use besides `HEAD`.
+let FILLS: string = """fn fill['s, F < FnMut(&mut View['s]) -> i32](s: &'s i32, mut g: F) -> i32:
+    let mut w = View { at: s }
+    g(&mut w)
+
+fn plain['s](s: &'s i32, g: fn(&mut View['s]) -> i32) -> i32:
+    let mut w = View { at: s }
+    g(&mut w)
+
+fn free(g: fn(&mut View) -> i32) -> i32:
+    n := 1
+    let mut w = View { at: &n }
+    g(&mut w)
+
+fn give['s, R, F < Fn(&'s i32) -> R](s: &'s i32, g: F) -> R:
+    g(s)
+
+"""
+
 tests:
-    use pkg.check.alone.judge
+    use pkg.check.alone.{judge, judge_with_fns}
 
     it("returns only what its source lends"):
         judge(
@@ -875,7 +919,7 @@ tests:
                 (
                     "ref.static.source.error",
                     "struct Keep:\n    f: fn(&'static User) -> i32\n\nfn f(k: Keep) -> i32:\n    v := User { name: 1, age: 2 }\n    (k.f)(&v)\n",
-                    "call with a lifetime in a function type",
+                    "static-reference-source",
                 ),
                 (
                     "ref.excl.call",
@@ -953,6 +997,275 @@ tests:
                     "ref.generic.static.capture.scoped",
                     "pub fn run[F < Fn() -> i32](g: F) -> i32:\n    g()\n\nfn f[T](x: T) -> i32:\n    run(fn() -> i32:\n        _ := &x\n        1\n    )\n",
                     "taken",
+                ),
+            ],
+        )
+
+    it("passes only static data where a parameter is written `&'static`"):
+        judge(
+            [
+                ("ref.static.source", "${STATICS}fn f() -> i32:\n    need(&3)\n", "taken"),
+                ("ref.static.source", "${STATICS}fn f() -> i32:\n    need(&LIT)\n", "taken"),
+                ("ref.static.source", "${STATICS}fn f() -> i32:\n    need(&ONE.name)\n", "taken"),
+                (
+                    "ref.static.source.error",
+                    "${STATICS}fn f() -> i32:\n    need(&VAR.name)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${STATICS}fn f() -> i32:\n    x := 3\n    need(&x)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${STATICS}fn f(x: &i32) -> i32:\n    need(x)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${STATICS}fn f(x: i32) -> i32:\n    need(&(x + 1))\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source",
+                    "${STATICS}fn f(x: &'static i32) -> i32:\n    need(x)\n",
+                    "taken",
+                ),
+                ("ref.static.source", "${STATICS}fn f(k: Kept) -> i32:\n    need(k.r)\n", "taken"),
+                ("ref.static.source", "${STATICS}fn f(k: &Kept) -> i32:\n    need(k.r)\n", "taken"),
+                (
+                    "ref.static.source.error",
+                    "${STATICS}fn f(p: &Pair[&i32, i32]) -> i32:\n    need(p.a)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source",
+                    "${STATICS}fn f() -> i32:\n    need(need_u(&ONE))\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${STATICS}fn f(u: &User) -> i32:\n    need(name(u))\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source",
+                    "${STATICS}fn f() -> i32:\n    need(name(&ONE))\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source",
+                    "${STATICS}fn f(y: &i32) -> &i32:\n    both_(&LIT, y)\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${STATICS}fn f(y: &i32) -> &i32:\n    both_(y, y)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${STATICS}fn f(u: &User) -> i32:\n    u.own()\n",
+                    "static-reference-source",
+                ),
+                ("ref.static.source", "${STATICS}fn f() -> i32:\n    ONE.own()\n", "taken"),
+                (
+                    "ref.static.source",
+                    "${STATICS}fn f(u: &User) -> &i32:\n    u.with_(&LIT)\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.source",
+                    "${STATICS}fn f() -> i32:\n    dflt()\n",
+                    "default argument that is a reference",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${STATICS}fn f(c: bool, y: &i32) -> i32:\n    need(if c: &LIT else: y)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source",
+                    "${STATICS}fn f(c: bool, y: &i32) -> i32:\n    need(if c: &LIT else: &3)\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${STATICS}fn f() -> i32:\n    g := need\n    x := 1\n    g(&x)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source",
+                    "${STATICS}fn f() -> i32:\n    g := need\n    g(&LIT)\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${STATICS}fn f(u: *User) -> i32:\n    need(&u.name)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${STATICS}fn f(u: &mut User) -> i32:\n    need(&u.name)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${STATICS}fn f(u: &User) -> i32:\n    r := &u.name\n    s := r\n    need(s)\n",
+                    "static-reference-source",
+                ),
+            ],
+        )
+
+    it("holds a type parameter bounded by `'static` to it"):
+        judge(
+            [
+                (
+                    "ref.generic.static.error",
+                    "${BOUNDS}fn f(u: &User) -> void:\n    keep(u)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "ref.generic.static.error",
+                    "${BOUNDS}fn f() -> void:\n    v := User { name: 1, age: 2 }\n    keep(&v)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "ref.generic.static.error",
+                    "${BOUNDS}fn f(u: &User) -> void:\n    keep::[&User](u)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "ref.generic.static.error",
+                    "${BOUNDS}fn f(u: &User) -> void:\n    keep((1, u))\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "ref.generic.static.error",
+                    "${BOUNDS}fn f(u: &User, w: &User) -> void:\n    keep(Pair { a: u, b: w })\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "ref.generic.static.error",
+                    "${BOUNDS}fn f(u: &User) -> void:\n    p := Pair { a: u, b: 1 }\n    all(&p)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "ref.generic.static.error",
+                    "${BOUNDS}fn f(u: &(&User)) -> void:\n    keep(u)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "ref.generic.static.error",
+                    "${BOUNDS}fn f(u: &User) -> void:\n    keep(name(u))\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "ref.generic.static.error",
+                    "${BOUNDS}fn f(s: &Shelf[i32], u: &User) -> void:\n    s.put(u.name)\n",
+                    "taken",
+                ),
+                (
+                    "ref.generic.static.no-local",
+                    "${BOUNDS}fn f(u: &'static User) -> void:\n    keep(u)\n",
+                    "taken",
+                ),
+                (
+                    "ref.generic.static.no-local",
+                    "${BOUNDS}fn f(u: *User) -> void:\n    keep((u, 1))\n",
+                    "taken",
+                ),
+                (
+                    "ref.generic.static.no-local",
+                    "${BOUNDS}fn f() -> void:\n    keep(&3)\n",
+                    "taken",
+                ),
+                (
+                    "ref.generic.static.no-local",
+                    "${BOUNDS}fn f() -> void:\n    keep(fn() -> i32: 3)\n",
+                    "taken",
+                ),
+                (
+                    "ref.generic.static.no-local",
+                    "${BOUNDS}fn f[T < 'static](x: T) -> void:\n    keep(x)\n",
+                    "taken",
+                ),
+                (
+                    "ref.generic.static.error",
+                    "${BOUNDS}fn f[T](x: T) -> void:\n    keep(x)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "ref.generic.static.no-local",
+                    "${BOUNDS}fn f(u: User) -> void:\n    all(&Pair { a: 1, b: 2 })\n",
+                    "taken",
+                ),
+            ],
+        )
+
+    it("gives a closure literal's parameters the lifetimes of its call"):
+        judge_with_fns(
+            [
+                (
+                    "fn.closure.lifetime.call",
+                    "${FILLS}fn f(u: &User, v: &User) -> i32:\n    first := &v.name\n    fill(&u.name, fn(w: &mut View) -> i32:\n        w.at = first\n        *w.at\n    )\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.lifetime.call.bound",
+                    "${FILLS}fn f(u: &User, v: &User) -> i32:\n    first := &v.name\n    fill(&u.name, fn(w) -> i32:\n        w.at = first\n        *w.at\n    )\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.lifetime.call",
+                    "${FILLS}fn f(u: &User) -> i32:\n    fill(&u.name, fn(w: &mut View) -> i32:\n        mine := 1\n        w.at = &mine\n        0\n    )\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.closure.lifetime.call",
+                    "${FILLS}fn f(u: &User) -> i32:\n    plain(&u.name, fn(w: &mut View) -> i32:\n        mine := 1\n        w.at = &mine\n        0\n    )\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.closure.lifetime.call",
+                    "${FILLS}fn f(u: &User) -> i32:\n    fill(&u.name, fn(w: &mut View) -> i32:\n        w.at = &(1 + *w.at)\n        0\n    )\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.closure.lifetime.call",
+                    "${FILLS}fn f(u: &User) -> i32:\n    let mut n = 1\n    fill(&u.name, fn(w: &mut View) -> i32:\n        w.at = &n\n        0\n    )\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.lifetime.call.loan",
+                    "${FILLS}fn f(u: &User) -> i32:\n    let mut n = 1\n    whole := &mut n\n    fill(&u.name, fn(w: &mut View) -> i32:\n        w.at = &*whole\n        *whole = 2\n        0\n    )\n",
+                    "conflicting-access",
+                ),
+                (
+                    "fn.closure.lifetime.call.loan",
+                    "${FILLS}fn f(u: &User) -> i32:\n    let mut n = 1\n    whole := &mut n\n    fill(&u.name, fn(w: &mut View) -> i32:\n        r := &*whole\n        k := *r\n        *whole = 2\n        k\n    )\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.lifetime.call",
+                    "${FILLS}fn f(u: &User) -> i32:\n    first := &u.name\n    free(fn(w: &mut View) -> i32:\n        mine := 1\n        w.at = &mine\n        0\n    )\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.closure.lifetime.return.scoped",
+                    "${FILLS}fn f(u: &User, v: &User) -> i32:\n    r := give(&u.name, fn(x): &v.name)\n    *r\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.lifetime.return.scoped.open",
+                    "${FILLS}fn f(u: &User, v: &User) -> i32:\n    r := give(&u.name, fn(x): x)\n    *r\n",
+                    "taken",
+                ),
+                (
+                    "fn.closure.lifetime.return.scoped.own",
+                    "${FILLS}fn f(u: &User) -> i32:\n    n := 1\n    r := give(&u.name, fn(x): &n)\n    *r\n",
+                    "local-reference-escapes",
                 ),
             ],
         )

@@ -62,7 +62,7 @@ pub fn kept_message(cat: u8, tag: u8) -> string:
 
 ## The lifetimes in scope at the function `fun`, an enclosing
 ## implementation's first, with their `'`.
-fn lifetime_names(src: &Src, fun: usize) -> List[string]:
+pub fn lifetime_names(src: &Src, fun: usize) -> List[string]:
     let mut owners: List[usize] = []
     for n in src.above(fun):
         if src.kind(n) == IMPL_DECL || src.kind(n) == TRAIT_DECL:

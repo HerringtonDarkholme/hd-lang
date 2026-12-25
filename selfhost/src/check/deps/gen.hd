@@ -142,12 +142,24 @@ pub struct Facts['a]:
     pub changing: Set[u32] = Set::new()
     ## The values stored in top-level bindings of an inferred type.
     pub globals: List[u32] = []
+    ## The lifetimes of the body's own that the annotation of each closure
+    ## parameter writes, by its slots, 0 where none
+    ## (`fn.type.lifetime.call.written.closure`).
+    pub annotated: Map[u32, List[u32]] = {}
     ## The locals whose capture by a closure is an error already.
     pub kept_captures: Set[u32] = Set::new()
 
 impl['a] Facts['a]:
     pub fn ty(&self, v: u32) -> u32?:
         if is_const(v): .None else: self.b.ty.get(usize(v))
+
+    ## The body's own lifetime that slot `s` of parameter `p` writes or takes.
+    pub fn lifetime_of(&self, p: u32, s: usize) -> u32?:
+        match self.own.params.get_ref(usize(p)):
+            .Some(own) if s < own._1.len() => return .Some(own._1[s])
+            _ => pass
+        l := self.annotated.get(&p)?.get(s)?
+        if l == 0: .None else: .Some(l)
 
     pub fn runtime_site(&self, v: u32) -> bool:
         match direct(self.b, v):
@@ -203,6 +215,15 @@ pub struct Gen['a]:
     pub reported: Map[u32, u32] = {}
     ## The regions of the body's own lifetimes that a call writes.
     pub owns: Map[u32, u32] = {}
+    ## By call, the region of each of its lifetimes that a function value it
+    ## returned writes, which a later call of that value passes its arguments
+    ## at (`fn.type.lifetime.call.written`).
+    pub lifetimes: Map[u32, List[(u32, u32)]] = {}
+    # The same regions, by call and lifetime.
+    lifetime_at: Map[(u32, u32), u32] = {}
+    ## The slots of closure parameters that are at a call's lifetime, and
+    ## the nodes of the closure (`fn.closure.lifetime.call`).
+    pub bound: Map[(u32, usize), (u32, u32)] = {}
 
 # The variables that `links` make one with those of `from`, `from` included.
 fn linked(links: &List[Link], from: List[Var]) -> Set[Var]:
@@ -253,6 +274,7 @@ impl['a] Gen['a]:
 
     ## The constraints of the whole body, solved.
     pub fn run(&mut self, results: &List[Results]) -> Solution:
+        self.call_lifetimes()
         for l in 0..self.locals:
             if self.f.b.local_flags[usize(l)] & L_PARAM != 0:
                 self.param(l)
@@ -274,6 +296,22 @@ impl['a] Gen['a]:
                 self.returned(*v, &into, x)
             self.results.push(into)
         self.c.solve(self.t.len)
+
+    # Makes the region of each lifetime of a call that another call names.
+    fn call_lifetimes(&mut self) -> void:
+        let mut named: Set[(u32, u32)] = Set::new()
+        for (_, sig) in &self.f.calls:
+            for (x, y) in &sig.links:
+                for v in [x, y]:
+                    match v:
+                        .At(call, l) if l != STATIC => _ := named.insert((call, l))
+                        _ => pass
+        let mut order = [for x in &named => *x]
+        order.sort()
+        for (call, l) in order:
+            r := self.t.fresh(1)
+            self.lifetimes.get_or_insert(call, []).push((l, r))
+            self.lifetime_at[(call, l)] = r
 
     ## The number of origin `o`'s loan.
     pub fn loan(&mut self, o: Origin) -> u32:
@@ -805,7 +843,24 @@ impl['a] Gen['a]:
                     else if !vars.of.contains_key(&v):
                         vars.of[v] = self.own_lifetime(l)
                         fixed.push(v)
+                .At(c, l) =>
+                    if l == STATIC:
+                        statics.push(v)
+                    else if !vars.of.contains_key(&v):
+                        match self.lifetime_at.get(&(c, l)).copied():
+                            .Some(r) =>
+                                vars.of[v] = r
+                                fixed.push(v)
+                            .None => pass
                 _ => pass
+        for (l, r) in (
+            self.lifetimes.get(&word(i))
+                .map(fn(x: &List[(u32, u32)]): x.clone())
+                .unwrap_or([])
+        ):
+            let mine: Var = .Life(l)
+            if !vars.of.contains_key(&mine):
+                vars.of[mine] = r
         of_own := linked(&sig.links, fixed)
         of_static := linked(&sig.links, statics)
         for (x, y) in &sig.links:
@@ -816,6 +871,11 @@ impl['a] Gen['a]:
             rx := vars.region(&mut self.t, x)
             ry := vars.region(&mut self.t, y)
             self.flow(rx, ry)
+        # A parameter slot of a closure literal that the callee's function
+        # type gives one of its lifetimes is at the call's: what the closure
+        # stores there flows into it (`fn.closure.lifetime.call`).
+        for (c, lts) in &sig.closures:
+            self.closure_inputs(usize(c), lts, &mut vars)
         any := sig.result && sig.outs.any(fn(o): o.contains(&.Life(ANY)))
         held := sig.result && sig.outs.any(fn(o): o.contains(&.Held))
         args := self.f.b.call_args(i)
@@ -931,6 +991,24 @@ impl['a] Gen['a]:
             for s in &lay.tops:
                 if !lay.slots[*s].fun:
                     self.seed(me.r[*s], .Lent(word(i)))
+
+    fn closure_inputs(&mut self, c: usize, lts: &List[u16], vars: &mut Vars) -> void:
+        b := self.f.b
+        n := b.syn[c]
+        nodes := (n, word(self.f.src.end(usize(n))))
+        let next: usize = 0
+        for p in b.sub_param_locals(usize(b.a[c])):
+            rs := self.local(p).r
+            slots := &self.ls.of(b.local_ty[usize(p)]).slots
+            for j in 0..slots.len():
+                s := &slots[j]
+                if s.fun || s.whole || s.hold:
+                    continue
+                l := lts.get(next).unwrap_or(0)
+                next += 1
+                if l != 0 && j < rs.len():
+                    self.flow(rs[j], vars.region(&mut self.t, .Life(u32(l))))
+                    self.bound[(p, j)] = nodes
 
     # Each argument that is a loan's own site gives its value the loan.
     fn call_loans(&mut self) -> void:

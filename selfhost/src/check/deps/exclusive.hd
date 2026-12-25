@@ -18,6 +18,7 @@ use pkg.check.deps.order.Order
 use pkg.check.deps.opaque.opaque_param
 use pkg.check.deps.place.{NOWHERE, Path, is_mut}
 use pkg.check.deps.regions.Solution
+use pkg.check.deps.scope.within
 use pkg.check.deps.stab.{Stab, stab}
 use pkg.check.deps.words.{InCall, Row, Words, source_name}
 use pkg.resolve.src.Src
@@ -147,6 +148,8 @@ pub struct Exclusive['a]:
     # By local: the instructions that read it, and its whole stores.
     reads: List[List[u32]] = []
     sets: List[List[u32]] = []
+    # The closure parameters at a call's lifetime, and the closure's nodes.
+    bound: Map[u32, (u32, u32)] = {}
     # The accesses and loans compared, for cost tests.
     work: *mut usize = box(0)
 
@@ -205,6 +208,8 @@ pub fn conflicts(g: &Gen, sol: &Solution, words: &Words) -> List[Row]:
     order := Order::new(g.f.b, g.f.src)
     let mut x = Exclusive { g, sol, order, users: users(g.f.b) }
     x.note_locals()
+    for (at, nodes) in &g.bound:
+        x.bound[at._0] = *nodes
     sites := x.sites()
     let mut marked = Marked { src: g.f.src }
     if !sites.is_empty():
@@ -434,6 +439,12 @@ impl['a] Exclusive['a]:
         for (h, other) in &s.holders:
             if !order.hop(s.at, at, h) || order.kills(other, s.at, at):
                 continue
+            # A closure's parameter at a call's lifetime holds its loan until
+            # the call ends, so for the rest of the closure's body
+            # (`fn.closure.lifetime.call.loan`).
+            node := self.g.f.b.syn[usize(touch._0)]
+            if self.bound.get(&h).is_some_and(fn(nodes: &(u32, u32)): within(*nodes, node)):
+                return .Local(h)
             for u in &self.reads[usize(h)]:
                 if order.hop(at, *u, h) && !order.kills(&self.sets[usize(h)], at, *u):
                     return .Local(h)
@@ -467,7 +478,9 @@ impl['a] Exclusive['a]:
                 last = .Some(max(last.unwrap_or(0), user))
             for (h, _) in &s.holders:
                 reads := &self.reads[usize(h)]
-                if !reads.is_empty():
+                if self.bound.contains_key(&h):
+                    last = .Some(NONE)
+                else if !reads.is_empty():
                     last = .Some(max(last.unwrap_or(0), reads[reads.len() - 1]))
                 theirs := match around.get(&h):
                     .Some(known) => *known
