@@ -1,0 +1,150 @@
+## The rows of the functions and methods that write none
+## (`req.row.omitted.inferred-private`): a port of the rows' part of
+## `crates/hd_check/src/results.rs` and of `least_rows`
+## (`crates/hd_check/src/local_rows.rs`).
+##
+## Bodies are checked callees first, one strongly connected component at a
+## time, so a call finds its callee's row unless both are in one component.
+## Such a call leaves an [`Edge`], and once the component's bodies are
+## checked, a semi-naive worklist finds its least rows
+## (`req.row.omitted.cycle`), as a dataflow solver does: only a row's new
+## keys cross its edges. Cost: O((rows + edges) * K) for K distinct keys.
+use std.collections.Set
+use pkg.check.rows.keys.RowKeys
+use pkg.resolve.state.Unit
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, Pool, RowData, RowParam}
+
+## The deepest type an inferred key may have, past which a recursive call
+## grows it without end (`results::MAX_KEY_DEPTH`).
+pub let MAX_KEY_DEPTH: u32 = 32
+
+## How a callee's row reaches the caller: the callee's and its owner's type
+## arguments in place of their parameters, less what the `$.with` blocks
+## around the call supply (`local_rows::Via`).
+@derive(Clone, Eq, Hash)
+pub struct Edge:
+    pub callee: u32
+    pub args: u32
+    ## What declares the callee, and that one's arguments, a trait's `Self`
+    ## first.
+    pub owner: u32 = NONE
+    pub owner_args: u32 = EMPTY_LIST
+    pub minus: u32 = EMPTY_ROW
+
+## What a body asks of rows not known while it was checked.
+@derive(Clone)
+pub struct Uses:
+    ## The keys and parameters the body itself uses, when it writes no row.
+    pub used: RowData = RowData { keys: [], params: [] }
+    pub edges: List[Edge] = []
+    ## The calls below a written row, which must entail the callee's.
+    pub waits: List[(Edge, u32)] = []
+
+## The nesting depth of `t`, counted to just past the limit
+## (`results::depth`). Cost: each type once a depth.
+pub fn key_depth(pool: &Pool, t: u32) -> u32:
+    let mut deepest: Map[u32, u32] = {}
+    let mut work: List[(u32, u32)] = [(t, 0)]
+    let max: u32 = 0
+    let mut parts: List[u32] = []
+    while true:
+        let .Some((at, depth)) = work.pop() else:
+            break
+        if deepest.get(&at).is_some_and(fn(seen): *seen >= depth):
+            continue
+        deepest[at] = depth
+        if depth + 1 > max:
+            max = depth + 1
+        if max > MAX_KEY_DEPTH:
+            break
+        parts.clear()
+        match pool.get(at):
+            .Fn(params, result, _, _, _, _) =>
+                parts = pool.list_items(params)
+                parts.push(result)
+            .Adt(.Sum, _) => pass
+            .Adt(_, _) => pool.children(at, &mut parts)
+            .Ref(_, _, _) => pool.children(at, &mut parts)
+            .TraitValue(_, _, _) => pool.children(at, &mut parts)
+            _ => pass
+        for p in &parts:
+            work.push((*p, depth + 1))
+    max
+
+## The row `row` of a callee at the arguments of `edge`.
+pub fn at_args(pool: &mut Pool, edge: &Edge, row: u32) -> u32:
+    if row == EMPTY_ROW || (edge.args == EMPTY_LIST && edge.owner_args == EMPTY_LIST):
+        return row
+    own := pool.list_items(edge.args)
+    outer := pool.list_items(edge.owner_args)
+    let (callee, owner) = (edge.callee, edge.owner)
+    pool.subst_row(row, fn(of: u32, index: u16) -> u32?:
+        if of == callee:
+            own.get(usize(index))
+        else if of == owner:
+            outer.get(usize(index))
+        else:
+            .None
+    )
+
+## [`at_args`], less what the blocks around the call supply.
+pub fn through(u: &mut Unit, keys: &mut RowKeys, edge: &Edge, row: u32) -> u32:
+    seen := at_args(&mut u.names.pool, edge, row)
+    keys.less(u, seen, edge.minus)
+
+## The least rows of the functions `group`, whose uses are `uses` and whose
+## edges lead into the group or to a row of `known`; `.None` when a key
+## grows past the limit.
+pub fn least_rows(
+    u: &mut Unit,
+    keys: &mut RowKeys,
+    group: &List[u32],
+    uses: &List[Uses],
+    known: &Map[u32, u32],
+) -> List[u32]?:
+    let mut index: Map[u32, usize] = {}
+    for i in 0..group.len():
+        index[group[i]] = i
+    # The readers of each row: a function and one of its edges.
+    let mut readers: List[List[(usize, usize)]] = [for _ in group => []]
+    let mut queue: List[(usize, u32, bool)] = []
+    for i in 0..group.len():
+        queue.push((i, u.names.pool.row(&uses[i].used), false))
+        for k in 0..uses[i].edges.len():
+            e := &uses[i].edges[k]
+            match index.get(&e.callee):
+                .Some(c) => readers[*c].push((i, k))
+                .None =>
+                    found := known.get(&e.callee).copied().unwrap_or(EMPTY_ROW)
+                    queue.push((i, through(u, keys, e, found), true))
+    let mut held: List[Set[u32]] = [for _ in group => Set::new()]
+    let mut params: List[List[RowParam]] = [for _ in group => []]
+    let next: usize = 0
+    while next < queue.len():
+        let (i, delta, checked) = queue[next]
+        u.work += 1
+        next += 1
+        found := u.names.pool.row_data(delta)
+        let mut fresh = RowData { keys: [], params: [] }
+        for key in found.keys:
+            if checked && key_depth(&u.names.pool, key) > MAX_KEY_DEPTH:
+                return .None
+            if held[i].insert(key):
+                fresh.keys.push(key)
+        for p in found.params:
+            if !params[i].contains(&p):
+                params[i].push(p.clone())
+                fresh.params.push(p)
+        if fresh.keys.is_empty() && fresh.params.is_empty():
+            continue
+        row := u.names.pool.row(&fresh)
+        for (f, k) in &readers[i]:
+            queue.push((f, through(u, keys, &uses[f].edges[k], row), true))
+    let mut out: List[u32] = []
+    for i in 0..group.len():
+        let mut d = RowData { keys: [], params: params[i].clone() }
+        for key in &held[i]:
+            d.keys.push(*key)
+        out.push(u.names.pool.row(&d))
+    .Some(out)

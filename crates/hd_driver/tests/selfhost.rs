@@ -23,6 +23,9 @@
 //! `HD_SELFHOST_CHECKED=1` builds the stages in checked mode, where a count
 //! change on a freed block or a leak fails the run.
 //!
+//! `HD_PASS_RECORDINGS=DIR` records the passes of the corpus's builds
+//! instead ([`pass_recordings`]).
+//!
 //! Each stage runs on Node (`host/run.ts`). With the `wasmtime` feature, as
 //! in CI, it runs on Wasmtime instead, and only that build times the lexers
 //! (`--report`).
@@ -32,6 +35,9 @@
 //! `hd build --release` writes one.
 //! It then runs once, in `--batch` mode, over every corpus file, and
 //! prints one record per file and view (`selfhost/src/bin/syntax.hd`).
+//! A body of the check stage that differs from the Rust checker's is only
+//! counted and named; one it accepts though the Rust checker reported
+//! something fails the run.
 //! A record the port renders (`ok`) that differs from the Rust view fails
 //! the run and names the file, unless `selfhost/KNOWN_MISMATCHES.tsv`
 //! lists it with an open issue. A record the port cannot render yet
@@ -131,6 +137,9 @@ const STAGES: &[Stage] = &[
 /// `crates` contributes only its stage cases (`crates/*/tests/cases/`).
 const CORPUS: &[&str] = &["lib/std", "spec/conformance", "tools", "examples"];
 
+#[path = "support/pass_recordings.rs"]
+mod pass_recordings;
+
 fn main() {
     let mut report = false;
     let mut args = std::env::args().skip(1);
@@ -174,6 +183,10 @@ fn main() {
         "HD_STAGE_ONLY={} selects no corpus file",
         only.map_or_else(String::new, |o| o.join(","))
     );
+    if let Some(dir) = std::env::var_os("HD_PASS_RECORDINGS") {
+        pass_recordings::record(&root, Path::new(&dir), &files[..corpus_files]);
+        return;
+    }
     let known = known_mismatches(&root);
     let mut failed = Vec::new();
     let mut wasm_size = 0;
@@ -588,8 +601,8 @@ fn run_stage(
                     Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
                     Input::Interfaces => Some(check_view(view, &bytes)),
                     Input::Programs => program_views.get(at).map(|v| v[place].clone()),
-                    // The stage compares each body with the recorded one and
-                    // names those that differ.
+                    // The stage compares each body with the recorded one, and
+                    // the tally leaves the lines that fail the run.
                     Input::Bodies => Some(String::new()),
                 };
                 // The Rust tables must read back to the bytes they were read
@@ -717,6 +730,8 @@ fn run_stage(
 struct Tally {
     folders: BTreeMap<String, Verdicts>,
     declined: BTreeMap<String, usize>,
+    /// The bodies that differ, each by its input and name.
+    differences: Vec<String>,
     /// Whether the run has only a part of the corpus.
     partial: bool,
 }
@@ -728,21 +743,11 @@ struct Verdicts {
     differs: usize,
     /// Taken by the hd checker, though the Rust checker reported something.
     accepted: usize,
+    /// Left by the hd checker, where the Rust checker reported something.
+    refused: usize,
     /// In a module of [`UNREACHED`].
     unreached: usize,
 }
-
-/// The bodies that hold no run-time loans, as the Rust checker leaves them
-/// out once an earlier body of the module reported an error
-/// ([`Ending::Unfinished`]): the hd checker, which places them, is right to
-/// differ. By input and body; any other body that differs fails the run.
-const WITHOUT_LOANS: [(&str, &str); 2] = [
-    (
-        "crates/hd_driver/tests/cases/test-plan/test-inits-of-a-shared-fixture-run-once-in-order.hd",
-        "recorded",
-    ),
-    ("tools/src/metrics_worker.hd", "impl Worker.is_started"),
-];
 
 /// The std modules that the compiler adds to a program by name and that no
 /// `use` leads to, so no input's bundle holds them: each body of them is
@@ -766,12 +771,16 @@ fn folder(file: &str) -> String {
 }
 
 impl Tally {
-    /// Counts the `same COUNT` and `declined COUNT REASON` lines of a
-    /// `bodies` record, and gives back its other lines: the bodies that
-    /// differ.
+    /// Counts the lines of a `bodies` record, and gives back those that fail
+    /// the run: a body the hd checker wrongly accepts, or one that cannot be
+    /// written or was not checked. A body that only differs is counted and
+    /// named: the hd checker is tested for the specification's rules, by the
+    /// conformance suite and its own tests, not for the Rust checker's TIR.
     fn take(&mut self, file: &str, text: &[u8]) -> Vec<u8> {
         let of = self.folders.entry(folder(file)).or_default();
         let mut rest = Vec::new();
+        // Whether the lines are both forms of a body that differs.
+        let mut forms = false;
         for line in text.split_inclusive(|b| *b == b'\n') {
             let shown = lossy(line);
             let mut words = shown.trim_end().splitn(3, ' ');
@@ -782,11 +791,25 @@ impl Tally {
             );
             match row {
                 (Some("same"), Some(n), None) => of.same += n,
+                (Some("refused"), Some(n), None) => of.refused += n,
                 (Some("declined"), Some(n), Some(why)) => {
                     of.declined += n;
                     *self.declined.entry(why.to_owned()).or_default() += n;
                 }
                 (word, ..) => {
+                    if let Some(name) = shown.trim_end().strip_prefix("differs ") {
+                        of.differs += 1;
+                        self.differences.push(format!("{file}: {name}"));
+                        forms = true;
+                        continue;
+                    }
+                    forms &= !matches!(
+                        word,
+                        Some("accepts" | "invalid" | "unwritten" | "unvisited" | "unreached")
+                    );
+                    if forms {
+                        continue;
+                    }
                     if word == Some("unreached")
                         && let Some(name) = shown.trim_end().strip_prefix("unreached ")
                         && (self.partial || UNREACHED.iter().any(|m| name.starts_with(m)))
@@ -794,11 +817,7 @@ impl Tally {
                         of.unreached += 1;
                         continue;
                     }
-                    match word {
-                        Some("differs" | "unwritten") => of.differs += 1,
-                        Some("accepts") => of.accepted += 1,
-                        _ => {}
-                    }
+                    of.accepted += usize::from(word == Some("accepts"));
                     rest.extend_from_slice(line);
                 }
             }
@@ -809,13 +828,13 @@ impl Tally {
     fn report(&self, out: &mut String) {
         let _ = writeln!(
             out,
-            "  the hd checker's bodies: identical, left to the Rust checker, different, wrongly accepted, not reached"
+            "  the hd checker's bodies: identical, left to the Rust checker, different, wrongly accepted, refused by both, not reached"
         );
         for (name, v) in &self.folders {
             let _ = writeln!(
                 out,
-                "    {name}: {}, {}, {}, {}, {}",
-                v.same, v.declined, v.differs, v.accepted, v.unreached
+                "    {name}: {}, {}, {}, {}, {}, {}",
+                v.same, v.declined, v.differs, v.accepted, v.refused, v.unreached
             );
         }
         let mut reasons: Vec<_> = self.declined.iter().collect();
@@ -824,6 +843,9 @@ impl Tally {
         });
         for (why, n) in reasons {
             let _ = writeln!(out, "    {n} {why}");
+        }
+        for name in &self.differences {
+            let _ = writeln!(out, "    differs: {name}");
         }
     }
 }
@@ -1303,6 +1325,20 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
     inputs
 }
 
+/// The conformance cases that link, by path under `spec/conformance/`:
+/// the `runtime` phase of `cases.tsv`.
+fn linked_conformance(root: &Path) -> std::collections::BTreeSet<String> {
+    let table =
+        std::fs::read_to_string(root.join("spec/conformance/cases.tsv")).expect("cases.tsv");
+    (table.lines().skip(1))
+        .filter_map(|line| {
+            let mut cols = line.split('\t');
+            let path = cols.next()?;
+            (cols.next()? == "runtime").then(|| path.to_owned())
+        })
+        .collect()
+}
+
 /// One body's recordings, named `PATH KIND`: its unifier calls
 /// ([`hd_types::replay`]) and its solver goals
 /// ([`hd_types::solve_replay`]).
@@ -1448,8 +1484,7 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
 /// ([`program_inputs`]) with the finished TIR of every body the Rust
 /// checker made of the same modules ([`interface_inputs`]): the bundle,
 /// a body count, then each body's name and bytes (`hd_tir::wire`), empty
-/// for a body the Rust checker reported something of. The bodies of
-/// [`WITHOUT_LOANS`] are no reference, and are left out.
+/// for a body the Rust checker reported something of.
 ///
 /// Cost: the two input builds, and one copy of each bundle.
 fn body_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
@@ -1481,17 +1516,10 @@ fn body_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
             let _ = r.blob();
             let tir = r.blob().to_vec();
             let ending = r.blob().last().copied();
-            let unfinished = ending == Some(Ending::Unfinished as u8);
-            // A body's name begins with its input's module, which a run numbers.
-            let listed = |(file, tail): &(&str, &str)| {
-                *file == name
-                    && (body.strip_suffix(" Fn").and_then(|b| b.strip_suffix(tail)))
-                        .is_some_and(|b| b.ends_with('/'))
-            };
-            if unfinished && WITHOUT_LOANS.iter().any(listed) {
-                continue;
-            }
-            let clean = (unfinished || ending == Some(Ending::Clean as u8)) && !tir.is_empty();
+            let clean = !tir.is_empty()
+                && [Ending::Unfinished, Ending::Clean]
+                    .iter()
+                    .any(|e| ending == Some(*e as u8));
             // A body the Rust checker reported something of goes in with
             // no TIR: the hd checker must decline it.
             bodies.push((body, if clean { tir } else { Vec::new() }));

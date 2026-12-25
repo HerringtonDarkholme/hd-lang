@@ -1,0 +1,922 @@
+## The known-variant walk (`hd_opt::known_variant::Walk`): the block tree in
+## preorder, with each statement's blocks in the order it runs them, so a
+## `match` decides before its arms.
+##
+## Generations follow `EarlyCSE`'s scoping: each alternative (an `if`
+## branch, a switch case, a `match` arm) starts from the generation its
+## test ran in, so a call in one arm kills nothing in another; after a
+## statement with alternatives the generation is new only when an
+## alternative that finishes, or the decision, may kill; a loop that may
+## kill starts a new generation for its back edge. A fact flows through the
+## `bool` a `match` of constant arms makes, through `not`, `and`, `or` and
+## an inlined body's `Scope`, into each branch of the `if` that tests it.
+##
+## Cost: linear in the body. The walk visits each instruction once; each
+## decision's targets are scanned once for the arms they reach, and each
+## condition's operators once per polarity and consumer kind. A `Scope`
+## left by one `Break` scans the facts recorded since it opened once, there,
+## and each one still live is recorded again after it, one step per fact per
+## `Scope` it is carried out of, as `PredicateInfo` adds one copy per fact
+## per edge it crosses.
+use pkg.opt.known_variant.compare.{census, chain_end, decide, left_of, truth}
+use pkg.opt.known_variant.exposure.exposed
+use pkg.opt.known_variant.sets.{Set, bit, except, joined, only, target}
+use pkg.opt.known_variant.state.{Access, Gen, State, Truth, keys, since}
+use pkg.opt.known_variant.stores.{
+    Tree,
+    Writes,
+    fixed_locals,
+    initializers,
+    kills,
+    quiet_tags,
+    single_stores,
+}
+use pkg.tir.body.{
+    Body,
+    CONST_BIT,
+    Callee,
+    PROJ_DEREF,
+    PROJ_INDEX,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    READ_MOVE,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{local_read, params, stored_local}
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    BREAK,
+    COERCE,
+    C_IDENTITY,
+    GUARD,
+    IF,
+    INTRINSIC,
+    I_TAG_MAP,
+    LOOP,
+    MATCH,
+    NEW_VARIANT,
+    OR,
+    PRIM,
+    P_NOT,
+    READ,
+    SCOPE,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    TO_ARM,
+}
+use pkg.tir.tag_map.{at_record, preview}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER}
+
+## A variant one call site gives a parameter of its callee: parameter
+## `param` holds variant `variant`, or, with `deref`, refers to a place that
+## does.
+@derive(Eq, Debug)
+pub struct Given:
+    pub param: u32
+    pub deref: bool
+    pub variant: u32
+
+# A statement with blocks, open in the walk.
+struct Frame:
+    at: u32
+    exit: u32
+    # The generations its alternatives start from.
+    start: Gen
+    # The generations from before it, which hold after it when nothing it
+    # finishes through may kill.
+    before: Gen
+    # An `if`'s facts for its `then` and its `else`, `truths[lo..mid]` and
+    # `truths[mid..hi]`.
+    lo: usize
+    mid: usize
+    hi: usize
+    # The length of the fact log when it opened.
+    log: usize
+
+# A `match`'s tested place, the read its facts rest on, and where its arms'
+# sets start.
+struct MatchInfo:
+    node: u32
+    read: u32
+    arms: usize
+
+# What held at a `Scope`'s one `Break`.
+struct Carried:
+    at: Gen
+    facts: List[u32]
+
+pub struct Walk:
+    pub s: State
+    # Per value a test reads: its key, or `NONE`, and the read its fact
+    # rests on.
+    tested: List[u32]
+    tested_at: List[u32]
+    # The row whose value each row is, through scopes and coercions, and the
+    # fact each whole read of a local saw: a move empties the place, not the
+    # value it returned.
+    origin: List[u32]
+    snapshots: List[u32]
+    # The last preorder number each block reaches through fall-through
+    # scopes.
+    through: List[u32]
+    kill: List[u8]
+    inner_kill: List[u8]
+    frames: List[Frame] = []
+    truths: List[Truth] = []
+    # Per switch target, the variants it runs for; none when unknown.
+    cases: Map[u32, Set?] = {}
+    matches: Map[u32, MatchInfo] = {}
+    arm_sets: List[Set?] = []
+    # Per arm, its number.
+    arm_of: Map[u32, u32] = {}
+    seen: List[u8]
+    # The open decisions: the last preorder number and the match.
+    deciders: List[(u32, u32)] = []
+    ## Each switch one target of which runs, that target, and the match it
+    ## decides or `NONE`.
+    pub decided: List[(u32, u32, u32)] = []
+    ## Each tag map of a known variant, and its value.
+    pub mapped: List[(u32, u64)] = []
+    carried: Map[u32, Carried] = {}
+    # Each open `Scope`'s place in the log.
+    opened: Map[u32, usize] = {}
+    # The keys a call site gives a variant, true where the body starts.
+    given: Map[u32, bool] = {}
+    given_at: Gen? = .None
+
+pub fn is_tag_map(b: &Body, i: usize) -> bool:
+    b.tags[i] == INTRINSIC && b.a[i] == I_TAG_MAP
+
+# The constant an arm block of no statements makes, if it is a `bool`.
+fn constant_bool(b: &Body, arm: u32) -> bool?:
+    i := usize(arm)
+    if b.tags.get(i) != .Some(BLOCK):
+        return .None
+    at := usize(b.a[i]) + 1
+    for k in at..at + b.record_len(b.a[i]):
+        if b.tags[usize(b.extra[k])] != BLOCK:
+            return .None
+    let (ty, bits) = b.const_of(b.b[i])?
+    if ty == u32(BOOL): .Some(bits != 0) else: .None
+
+fn finishes(b: &Body, blk: u32) -> bool:
+    blk == NONE || b.ty.get(usize(blk)) != .Some(NEVER)
+
+pub fn walk_of(b: &Body, t: &Tree, access: Access?, mut work: usize) -> Walk:
+    n := b.len()
+    lent := exposed(b, &mut work)
+    let mut breaks: List[u32] = List::filled(n, 0)
+    let mut broken: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        if b.tags[i] == BREAK:
+            match b.label_inst.get(usize(b.a[i])):
+                .Some(blk) if usize(blk) < n =>
+                    breaks[usize(blk)] += 1
+                    broken[usize(blk)] = b.b[i]
+                _ => pass
+    single := single_stores(b, t, &lent, &mut work)
+    init := initializers(b, t, &single, &mut work)
+    fixed := fixed_locals(b, &init, &mut work)
+    let mut origin: List[u32] = List::with_capacity(n)
+    for i in 0..n:
+        origin.push(word(i))
+    compares := access.is_some()
+    let mut w = Walk {
+        s: State {
+            access,
+            keys: keys(lent, fixed),
+            single,
+            init,
+            breaks,
+            broken,
+            stamps: List::filled(n, Gen { mem: 0, loc: 0 }),
+            work,
+        },
+        tested: List::filled(n, NONE),
+        tested_at: List::filled(n, NONE),
+        origin,
+        snapshots: List::filled(n, NONE),
+        through: List::filled(n, 0),
+        kill: List::filled(n, 0),
+        inner_kill: List::filled(n, 0),
+        seen: List::filled(n, 0),
+    }
+    for i in 0..n:
+        w.s.work += 1
+        w.source(b, t, i)
+    if compares:
+        census(&mut w.s, b, t)
+    w
+
+impl Walk:
+    # Row `i`'s origin, and the key of the value it tests. Blocks are
+    # topological: the sole incoming value is recorded once, rather than
+    # chasing a scope chain again at every use.
+    fn source(&mut self, b: &Body, t: &Tree, i: usize) -> void:
+        a := b.a[i]
+        tag := b.tags[i]
+        if tag == SCOPE && b.record_len(b.b[i]) == 0:
+            tail := b.b[usize(a)]
+            count := self.s.breaks[usize(a)]
+            let input = NONE
+            if count == 0:
+                input = tail
+            else if count == 1 && tail == NONE:
+                input = self.s.broken[usize(a)]
+            if usize(input) < self.origin.len():
+                self.origin[i] = self.origin[usize(input)]
+        else if b.same_value_coercion(i) && usize(a) < self.origin.len():
+            self.origin[i] = self.origin[usize(a)]
+        let v = NONE
+        if tag == SWITCH_TAG:
+            v = a
+        else if is_tag_map(b, i):
+            match preview(b, b.b[i]):
+                .Some((from, _)) => v = from
+                .None => pass
+        if is_const(v) || self.tested[usize(v)] != NONE:
+            return
+        match self.s.value_key(b, t, v):
+            .Some((node, at)) =>
+                self.tested[usize(v)] = node
+                self.tested_at[usize(v)] = at
+                match local_read(b, usize(self.origin[usize(v)])):
+                    .Some(l) => _ := self.s.keys.local(l)
+                    .None => pass
+            .None => pass
+
+    ## What each instruction may change, and each subtree. Runs once every
+    ## key exists ([`Walk.seed`] adds the last).
+    ##
+    ## A call's write changes only a key in memory another name reaches.
+    ## With no such key every call is taken as writing, which no fact reads,
+    ## and `writes` is never asked: the answer reads the callee, which would
+    ## tie this body's cached result to the callee's body for nothing
+    ## (rustc's queries record what they read).
+    pub fn kills(&mut self, b: &Body, t: &Tree, writes: Writes) -> void:
+        let asks = false
+        for d in &self.s.keys.depends:
+            if d & 1 != 0:
+                asks = true
+                break
+        let asked: Writes? = if asks: .Some(writes) else: .None
+        quiet := quiet_tags()
+        for i in 0..b.len():
+            self.s.work += 1
+            if !self.s.init[i]:
+                self.kill[i] = kills(b, i, &quiet, &self.s.keys.locals, &asked)
+        # Children before parents: the kills of each subtree.
+        let k = t.nest.order.len()
+        while k > 0:
+            k -= 1
+            x := usize(t.nest.order[k])
+            p := usize(t.nest.parent[x])
+            if p < b.len():
+                self.inner_kill[p] |= self.kill[x] | self.inner_kill[x]
+
+    ## Records each fact in `given` on its parameter's key, when the body
+    ## never writes the parameter itself. One pass over the body.
+    pub fn seed(&mut self, b: &Body, given: &List[Given]) -> void:
+        if given.is_empty():
+            return
+        own := params(b)
+        let mut written: List[bool] = List::filled(b.local_ty.len(), false)
+        for i in 0..b.len():
+            self.s.work += 1
+            if b.tags[i] == STORE || (b.tags[i] == READ && b.b[i] == READ_MOVE):
+                p := view(b, b.a[i])
+                match p.local():
+                    .Some(l) if !p.has_deref(b) => written[usize(l)] = true
+                    _ => pass
+        for g in given:
+            let .Some(p) = own.get(usize(g.param)) else:
+                continue
+            if written[usize(p)] || self.s.keys.exposed[usize(p)] || g.variant >= 64:
+                continue
+            let node = self.s.keys.local(p)
+            if g.deref:
+                node = self.s.keys.child(node, PROJ_DEREF, NONE)
+            self.s.built[node] = g.variant
+            self.given[node] = true
+
+    pub fn walk(&mut self, b: &Body, t: &Tree) -> void:
+        nest := &t.nest
+        compares := self.s.access.is_some()
+        for k in 0..nest.order.len():
+            x := nest.order[k]
+            p := word(k)
+            while !self.frames.is_empty() && self.frames[self.frames.len() - 1].exit < p:
+                match self.frames.pop():
+                    .Some(f) => self.leave(b, t, &f, p)
+                    .None => pass
+            while !self.deciders.is_empty() && self.deciders[self.deciders.len() - 1]._0 < p:
+                _ := self.deciders.pop()
+            i := usize(x)
+            tag := b.tags[i]
+            if tag == BLOCK:
+                owner := nest.parent[i]
+                if owner == NONE:
+                    # A sub-body starts fresh.
+                    self.s.now = self.s.after(self.s.now, 3)
+                    if b.sub_root.get(0) == .Some(x):
+                        self.given_at = .Some(self.s.now)
+                else:
+                    self.enter(b, t, x, owner, p)
+                let end = nest.exit[i]
+                if owner != NONE:
+                    o := usize(owner)
+                    if b.tags[o] == SCOPE && b.a[o] == x && self.s.breaks[i] == 0:
+                        outer := usize(nest.parent[o])
+                        if outer < b.len():
+                            end = self.through[outer]
+                self.through[i] = end
+            self.s.stamps[i] = self.s.now
+            match local_read(b, i):
+                .Some(l) =>
+                    node := self.s.keys.locals[usize(l)]
+                    if node != NONE:
+                        match self.s.fact(node, p):
+                            .Some(f) => self.snapshots[i] = f
+                            .None => pass
+                .None => pass
+            if tag == SWITCH_TAG:
+                self.switch(b, i, p)
+            else if tag == INTRINSIC:
+                if is_tag_map(b, i):
+                    self.tag_map(b, i, p)
+            else if tag == BREAK:
+                self.exit_by(b, t, i, p)
+            else if tag == MATCH:
+                self.decision(b, t, x)
+            if compares:
+                decide(&mut self.s, b, x, p)
+            if self.kill[i] != 0:
+                self.s.now = self.s.after(self.s.now, self.kill[i])
+            # A store's fact starts once its write advanced the generation,
+            # exactly where the new value starts to dominate (EarlyCSE).
+            if tag == STORE:
+                self.stored(b, t, i, p)
+            if tag != BLOCK && nest.exit[i] > p:
+                self.open(b, t, x)
+
+    # The fact whole store `i` of a constructor gives its local.
+    fn stored(&mut self, b: &Body, t: &Tree, i: usize, p: u32) -> void:
+        let .Some((l, true)) = stored_local(b, i) else:
+            return
+        node := self.s.keys.locals[usize(l)]
+        if node == NONE || is_const(b.b[i]):
+            return
+        source := self.origin[usize(b.b[i])]
+        variant := b.a[usize(source)]
+        if b.tags[usize(source)] != NEW_VARIANT || variant >= 64:
+            return
+        match self.through.get(usize(t.nest.parent[i])):
+            .Some(hi) => self.s.put(node, only(bit(variant)), p, hi, source)
+            .None => pass
+
+    # Opens statement `x`, which runs blocks.
+    fn open(&mut self, b: &Body, t: &Tree, x: u32) -> void:
+        i := usize(x)
+        before := self.s.now
+        let start = before
+        lo := self.truths.len()
+        let mid = lo
+        let hi = lo
+        tag := b.tags[i]
+        if tag == LOOP:
+            # A loop that may kill does on its back edge, before its body.
+            start = self.s.after(before, self.inner_kill[i])
+            self.s.now = start
+        else if tag == MATCH:
+            if b.record_len(b.b[i]) != 0:
+                d := usize(b.extra[usize(b.b[i]) + 1])
+                if d < b.len():
+                    start = self.s.after(before, self.inner_kill[d] | self.kill[d])
+                    self.deciders.push((t.nest.exit[d], x))
+        else if tag == SCOPE:
+            self.opened[x] = self.s.log.len()
+        else if tag == IF:
+            self.truth(b, b.a[i], true, 0)
+            mid = self.truths.len()
+            self.truth(b, b.a[i], false, 0)
+            hi = self.truths.len()
+        else if (tag == AND || tag == OR) && self.s.access.is_some():
+            # The right-hand block runs where the left operand is `true`
+            # for `and`, `false` for `or`.
+            self.truth(b, left_of(&self.s, b, x), tag == AND, 1)
+            mid = self.truths.len()
+            hi = mid
+        self.frames.push(
+            Frame {
+                at: x,
+                exit: t.nest.exit[i],
+                start,
+                before,
+                lo,
+                mid,
+                hi,
+                log: self.s.log.len(),
+            },
+        )
+
+    # Records facts `truths[lo..hi]` through preorder number `end`.
+    fn push_truths(&mut self, lo: usize, hi: usize, p: u32, end: u32) -> void:
+        for k in lo..hi:
+            node := self.truths[k].node
+            from := self.truths[k].since
+            set := self.truths[k].set
+            self.s.push(node, from, set, p, end)
+
+    # Enters block `x`, which statement `owner` runs: an alternative starts
+    # from its test's generations, and the facts its test establishes hold
+    # in it.
+    fn enter(&mut self, b: &Body, t: &Tree, x: u32, owner: u32, p: u32) -> void:
+        if self.frames.is_empty() || self.frames[self.frames.len() - 1].at != owner:
+            return
+        top := &self.frames[self.frames.len() - 1]
+        start := top.start
+        before := top.before
+        lo := top.lo
+        mid := top.mid
+        hi := top.hi
+        o := usize(owner)
+        end := t.nest.exit[usize(x)]
+        tag := b.tags[o]
+        if tag == SWITCH_TAG:
+            self.s.now = before
+            node := self.tested_node(b.a[o])
+            if node != NONE:
+                match self.cases.get(&x).copied():
+                    .Some(.Some(set)) =>
+                        from := since(self.tested_at[usize(b.a[o])])
+                        self.s.push(node, from, set, p, end)
+                    _ => pass
+        else if tag == SWITCH_INT:
+            self.s.now = before
+        else if tag == AND || tag == OR:
+            self.push_truths(lo, mid, p, chain_end(&self.s, t, owner))
+        else if tag == IF:
+            self.s.now = before
+            if b.record_len(b.b[o]) != 0 && b.extra[usize(b.b[o]) + 1] == x:
+                self.push_truths(lo, mid, p, end)
+            else:
+                self.push_truths(mid, hi, p, end)
+        else if tag == MATCH:
+            # The decision runs first, from the match's own generations.
+            if b.extra[usize(b.b[o]) + 1] == x:
+                return
+            self.s.now = start
+            match (self.arm_of.get(&x), self.matches.get(&owner)):
+                (.Some(k), .Some(info)) =>
+                    k := usize(*k)
+                    node := info.node
+                    from := since(info.read)
+                    match self.arm_sets[info.arms + k]:
+                        .Some(set) => self.s.push(node, from, set, p, end)
+                        .None => pass
+                _ => pass
+
+    fn tested_node(&self, v: u32) -> u32:
+        self.tested.get(usize(v)).unwrap_or(NONE)
+
+    # What block `blk` may change.
+    fn sub(&self, blk: u32) -> u8:
+        i := usize(blk)
+        if i < self.kill.len(): self.kill[i] | self.inner_kill[i] else: 0
+
+    # Leaves statement frame `f`, at preorder number `p`: the generations
+    # after it, and the facts its ways that finish leave for the rest of its
+    # block.
+    fn leave(&mut self, b: &Body, t: &Tree, f: &Frame, p: u32) -> void:
+        i := usize(f.at)
+        tag := b.tags[i]
+        hi := self.through.get(usize(t.nest.parent[i])).unwrap_or(0)
+        if tag == IF:
+            n := b.record_len(b.b[i])
+            at := usize(b.b[i]) + 1
+            then := if n > 0: b.extra[at] else: NONE
+            other := if n > 1: b.extra[at + 1] else: NONE
+            let k: u8 = 0
+            for blk in [then, other]:
+                if finishes(b, blk):
+                    k |= self.sub(blk)
+            self.s.now = self.s.after(f.before, k)
+            if finishes(b, then) && !finishes(b, other):
+                self.push_truths(f.lo, f.mid, p, hi)
+            else if !finishes(b, then) && finishes(b, other):
+                self.push_truths(f.mid, f.hi, p, hi)
+        else if tag == SCOPE:
+            # When only the end of its block reaches what follows, the
+            # generations there hold after it.
+            if self.s.breaks[usize(b.a[i])] != 0:
+                match self.carried.remove(&f.at):
+                    .Some(c) =>
+                        # Its one `Break` dominates what follows it: the
+                        # facts there hold after it, as of that `Break`.
+                        self.s.now = c.at
+                        self.s.log.truncate(f.log)
+                        for k in &c.facts:
+                            self.s.work += 1
+                            node := self.s.facts[usize(*k)].node
+                            set := self.s.facts[usize(*k)].set
+                            made := self.s.facts[usize(*k)].constructor
+                            self.s.put(node, set, p, hi, made)
+                    .None => self.s.now = self.s.after(f.before, self.inner_kill[i])
+        else if tag == MATCH:
+            self.leave_match(b, f, p, hi)
+        else if tag == SWITCH_TAG:
+            self.leave_switch(b, f, p, hi)
+        else:
+            self.s.now = self.s.after(f.before, self.inner_kill[i])
+        if tag == IF || tag == AND || tag == OR:
+            self.truths.truncate(f.lo)
+
+    fn leave_match(&mut self, b: &Body, f: &Frame, p: u32, hi: u32) -> void:
+        i := usize(f.at)
+        blocks := b.record(b.b[i])
+        let k: u8 = 0
+        for a in 0..blocks.len():
+            if a == 0 || finishes(b, blocks[a]):
+                k |= self.sub(blocks[a])
+        self.s.now = self.s.after(f.before, k)
+        let .Some(info) = self.matches.get(&f.at) else:
+            return
+        node := info.node
+        read := info.read
+        arms := info.arms
+        let set: Set? = .None
+        let all = true
+        let known = true
+        for a in 1..blocks.len():
+            self.s.work += 1
+            if !finishes(b, blocks[a]):
+                all = false
+                continue
+            match self.arm_sets[arms + a - 1]:
+                .Some(s) => set = .Some(joined(set, s))
+                .None => known = false
+        match set:
+            .Some(set) if !all && known => self.s.push(node, since(read), set, p, hi)
+            _ => pass
+
+    fn leave_switch(&mut self, b: &Body, f: &Frame, p: u32, hi: u32) -> void:
+        i := usize(f.at)
+        rec := b.record(b.b[i])
+        default := if rec.is_empty(): NONE else: rec[rec.len() - 1]
+        let k: u8 = 0
+        let set: Set? = .None
+        let all = true
+        let known = true
+        let cases: u64 = 0
+        let c: usize = 0
+        while c + 2 < rec.len():
+            self.s.work += 1
+            v := rec[c]
+            blk := rec[c + 1]
+            c += 2
+            cases |= bit(v)
+            if !finishes(b, blk):
+                all = false
+                continue
+            k |= self.sub(blk)
+            if v < 64:
+                set = .Some(joined(set, only(bit(v))))
+            else:
+                known = false
+        if default != NONE:
+            if finishes(b, default):
+                k |= self.sub(default)
+                set = .Some(joined(set, except(cases)))
+            else:
+                all = false
+        self.s.now = self.s.after(f.before, k)
+        node := self.tested_node(b.a[i])
+        if node == NONE:
+            return
+        match set:
+            .Some(set) if !all && known =>
+                self.s.push(node, since(self.tested_at[usize(b.a[i])]), set, p, hi)
+            _ => pass
+
+    # At `Break` `x`, preorder number `p`, where it is the only way out of
+    # its `Scope`: the facts that hold here, the ones recorded since the
+    # `Scope` opened that are still in scope and current.
+    fn exit_by(&mut self, b: &Body, t: &Tree, x: usize, p: u32) -> void:
+        let .Some(scope) = self.only_exit(b, t, x) else:
+            return
+        let .Some(from) = self.opened.get(&scope).copied() else:
+            return
+        let mut facts: List[u32] = []
+        for k in from..self.s.log.len():
+            self.s.work += 1
+            f := self.s.log[k]
+            fact := &self.s.facts[usize(f)]
+            if fact.hi >= p && self.s.valid(fact.node, fact.at):
+                facts.push(f)
+        self.carried[scope] = Carried { at: self.s.now, facts }
+
+    # The `Scope` whose only way out `Break` `x` is: the `Scope`'s one
+    # `Break`, from a block that never falls through.
+    fn only_exit(&mut self, b: &Body, t: &Tree, x: usize) -> u32?:
+        body := b.label_inst.get(usize(b.a[x]))?
+        scope := t.nest.parent.get(usize(body))?
+        s := usize(scope)
+        if s >= b.len() || b.tags[s] != SCOPE || b.a[s] != body || self.s.breaks[usize(body)] != 1:
+            return .None
+        # It is `never`, or one of its statements is; its member blocks are
+        # other statements' arms.
+        let ends = b.ty[usize(body)] == NEVER
+        at := usize(b.a[usize(body)]) + 1
+        let k = at
+        while !ends && k < at + b.record_len(b.a[usize(body)]):
+            self.s.work += 1
+            m := usize(b.extra[k])
+            ends = b.tags[m] != BLOCK && b.ty[m] == NEVER
+            k += 1
+        if ends: .Some(scope) else: .None
+
+    ## The static value switch `switch`'s arm `arm` gives, where it is a
+    ## payload field of the constructor the switch tests.
+    pub fn payload(&self, b: &Body, switch: u32, arm: u32) -> u32?:
+        tested := b.a[usize(switch)]
+        f := self.snapshots.get(usize(self.origin.get(usize(tested))?))?
+        if f == NONE:
+            return .None
+        constructor := self.s.facts[usize(f)].constructor
+        if constructor == NONE:
+            return .None
+        tail := b.b[usize(arm)]
+        if is_const(tail) || b.tags[usize(tail)] != READ:
+            return .None
+        p := view(b, b.a[usize(tail)])
+        if !p.at_value() || p.to != p.from + 2 || p.value() != .Some(tested):
+            return .None
+        variant := b.extra[p.from]
+        field := b.extra[p.from + 1]
+        if (
+            variant & PROJ_KIND != PROJ_VARIANT
+            || field & PROJ_KIND != 0
+            || variant & PROJ_INDEX != b.a[usize(constructor)]
+        ):
+            return .None
+        fields := b.b[usize(constructor)]
+        if usize(field) < b.record_len(fields):
+            .Some(b.extra[usize(fields) + 1 + usize(field)])
+        else:
+            .None
+
+    # At tag map `i`: its value, where its source's variant is known.
+    fn tag_map(&mut self, b: &Body, i: usize, p: u32) -> void:
+        let .Some((source, _)) = preview(b, b.b[i]) else:
+            return
+        node := self.tested_node(source)
+        if node == NONE || !self.s.valid(node, self.s.stamps[usize(self.tested_at[usize(source)])]):
+            return
+        let variant: u32? = .None
+        let holds = true
+        if self.given.contains_key(&node):
+            holds = match self.given_at:
+                .Some(at) => self.s.valid(node, at)
+                .None => false
+        if holds:
+            variant = self.s.built.get(&node).copied()
+        if variant.is_none():
+            match self.s.lookup(node, p):
+                .Some(s) if !s.rest && s.mask.count_ones() == 1 =>
+                    variant = .Some(u32(s.mask.trailing_zeros()))
+                _ => pass
+        match variant:
+            .Some(v) =>
+                match at_record(b, b.b[i], v):
+                    .Some(bits) => self.mapped.push((word(i), bits))
+                    .None => pass
+            .None => pass
+
+    # The variants the value switch `i` tests may hold. It stands for its
+    # place only while nothing changed the place since the read.
+    fn held(&mut self, v: u32, p: u32) -> Set?:
+        if usize(v) < self.origin.len():
+            f := self.snapshots[usize(self.origin[usize(v)])]
+            if f != NONE:
+                return .Some(self.s.facts[usize(f)].set)
+        node := self.tested_node(v)
+        if node == NONE || !self.s.valid(node, self.s.stamps[usize(self.tested_at[usize(v)])]):
+            return .None
+        match self.s.built.get(&node).copied():
+            .Some(v) if v < 64 => .Some(only(bit(v)))
+            _ => self.s.lookup(node, p)
+
+    # At switch `i`: folds it where a fact decides it, and records the
+    # variants each of its blocks runs for.
+    fn switch(&mut self, b: &Body, i: usize, p: u32) -> void:
+        rec := b.b[i]
+        n := b.record_len(rec)
+        if n == 0:
+            return
+        at := usize(rec) + 1
+        match self.held(b.a[i], p):
+            .Some(set) =>
+                match target(b, rec, set, &mut self.s.work):
+                    .Some(blk) if n != 1 || b.extra[at] != blk =>
+                        d := self.deciders.len()
+                        inside := d != 0 && self.deciders[d - 1]._0 >= p
+                        m := if inside: self.deciders[d - 1]._1 else: NONE
+                        self.decided.push((word(i), blk, m))
+                    _ => pass
+            .None => pass
+        let cases: u64 = 0
+        let k: usize = 0
+        while k + 2 < n:
+            self.s.work += 1
+            v := b.extra[at + k]
+            blk := b.extra[at + k + 1]
+            k += 2
+            cases |= bit(v)
+            e := self.cases.get_or_insert(blk, .Some(only(0)))
+            *e = match *e:
+                .Some(a) if v < 64 => .Some(a.join(only(bit(v))))
+                _ => .None
+        default := b.extra[at + n - 1]
+        if default != NONE:
+            e := self.cases.get_or_insert(default, .Some(only(0)))
+            *e = match *e:
+                .Some(a) => .Some(a.join(except(cases)))
+                .None => .None
+
+    # The switch a decision starts with, past reads and pure steps.
+    fn first_switch(&mut self, b: &Body, decision: u32) -> usize?:
+        if b.tags.get(usize(decision)) != .Some(BLOCK):
+            return .None
+        list := b.a[usize(decision)]
+        for k in 0..b.record_len(list):
+            self.s.work += 1
+            x := usize(b.extra[usize(list) + 1 + k])
+            tag := b.tags[x]
+            if tag == SWITCH_TAG:
+                return .Some(x)
+            if tag != BLOCK && tag != READ && tag != COERCE && tag != PRIM:
+                return .None
+        .None
+
+    # The arms the block `blk` reaches, onto `out`, past any `match` inside
+    # it, whose arms are its own.
+    fn arms_reached(&mut self, b: &Body, t: &Tree, blk: u32, out: &mut List[u32]) -> void:
+        out.clear()
+        if !t.runs(blk):
+            return
+        let q = t.nest.entry[usize(blk)]
+        hi := t.nest.exit[usize(blk)]
+        while q <= hi:
+            self.s.work += 1
+            y := usize(t.nest.order[usize(q)])
+            tag := b.tags[y]
+            if tag == TO_ARM:
+                out.push(b.a[y])
+            else if tag == GUARD:
+                if b.record_len(b.b[y]) != 0:
+                    out.push(b.extra[usize(b.b[y]) + 1])
+            else if tag == MATCH:
+                q = t.nest.exit[y] + 1
+                continue
+            q += 1
+
+    # At `match` `m`: the variants of its tested place that reach each arm,
+    # from the first switch of its decision. Each target block is scanned
+    # once, for all of its cases, where `hd_opt` copies its arms per case.
+    fn decision(&mut self, b: &Body, t: &Tree, m: u32) -> void:
+        blocks := b.record(b.b[usize(m)])
+        if blocks.is_empty():
+            return
+        n := blocks.len() - 1
+        for k in 0..n:
+            self.arm_of[blocks[k + 1]] = word(k)
+        let .Some(s) = self.first_switch(b, blocks[0]) else:
+            return
+        node := self.tested_node(b.a[s])
+        rec := b.record(b.b[s])
+        if node == NONE || rec.is_empty():
+            return
+        # Per arm: its cases below 64, whether one is past that, and whether
+        # the default reaches it.
+        let mut ins: List[u64] = List::filled(n, 0)
+        let mut big: List[bool] = List::filled(n, false)
+        let mut by_default: List[bool] = List::filled(n, false)
+        # The targets in case order, and each one's cases.
+        let mut targets: List[(u32, u64, bool)] = []
+        let mut at: Map[u32, usize] = {}
+        let cases: u64 = 0
+        let c: usize = 0
+        while c + 2 < rec.len():
+            v := rec[c]
+            blk := rec[c + 1]
+            c += 2
+            cases |= bit(v)
+            fresh := targets.len()
+            k := *at.get_or_insert(blk, fresh)
+            if k == fresh:
+                targets.push((blk, 0, false))
+            let (_, mask, past) = targets[k]
+            targets[k] = (blk, mask | bit(v), past || v >= 64)
+        let mut reached: List[u32] = []
+        for (blk, mask, past) in &targets:
+            self.arms_reached(b, t, blk, &mut reached)
+            for k in &reached:
+                if usize(*k) < n:
+                    ins[usize(*k)] |= mask
+                    if past:
+                        big[usize(*k)] = true
+        default := rec[rec.len() - 1]
+        if default != NONE:
+            self.arms_reached(b, t, default, &mut reached)
+            for k in &reached:
+                if usize(*k) < n:
+                    by_default[usize(*k)] = true
+        arms := self.arm_sets.len()
+        for k in 0..n:
+            let set: Set? = .Some(only(ins[k]))
+            if by_default[k]:
+                set = .Some(except(cases & ~ins[k]))
+            else if big[k]:
+                set = .None
+            self.arm_sets.push(set)
+        self.matches[m] = MatchInfo { node, read: self.tested_at[usize(b.a[s])], arms }
+
+    # The facts value `cond` gives where it is `yes`: through `not`, `and`,
+    # `or`, an identity conversion and a block's or wrapper `Scope`'s one
+    # value, down to a `match` whose arms make constants. `mode` is the kind
+    # of consumer, 0 for an `if` and 1 for a short-circuit operator's
+    # right-hand block: each operator is followed once per polarity for each.
+    fn truth(&mut self, b: &Body, cond: u32, yes: bool, mode: u32) -> void:
+        let mut work: List[(u32, bool)] = [(cond, yes)]
+        while true:
+            let .Some((w, yes)) = work.pop() else:
+                return
+            i := usize(w)
+            if i >= b.len():
+                continue
+            mark := 1u8 << (2 * mode + (if yes: 1 else: 0))
+            if self.seen[i] & mark != 0:
+                continue
+            self.seen[i] |= mark
+            self.s.work += 1
+            a := b.a[i]
+            c := b.b[i]
+            tag := b.tags[i]
+            if tag == SCOPE:
+                match b.wrapper_value(i):
+                    .Some(v) if self.s.breaks[usize(a)] == 1 => work.push((v, yes))
+                    _ =>
+                        if b.record_len(c) == 0:
+                            work.push((a, yes))
+            else if tag == BLOCK:
+                n := self.s.breaks[i]
+                if n == 0 && c != NONE:
+                    work.push((c, yes))
+                else if n == 1 && c == NONE && self.s.broken[i] != NONE:
+                    work.push((self.s.broken[i], yes))
+            else if tag == COERCE:
+                if b.coercion(i) == C_IDENTITY:
+                    work.push((a, yes))
+            else if tag == PRIM:
+                if a == P_NOT && b.ty[i] == u32(BOOL):
+                    if b.record_len(c) == 1:
+                        work.push((b.extra[usize(c) + 1], !yes))
+                else:
+                    match truth(&self.s, i, yes):
+                        .Some(fact) => self.truths.push(fact)
+                        .None => pass
+            else if tag == AND:
+                if yes:
+                    work.push((a, true))
+                    work.push((c, true))
+            else if tag == OR:
+                if !yes:
+                    work.push((a, false))
+                    work.push((c, false))
+            else if tag == MATCH && b.ty[i] == u32(BOOL):
+                self.match_truth(b, i, yes)
+
+    # The fact `match` `m`, whose arms make `bool`s, gives where its value is
+    # `yes`: its tested place holds a variant that reaches an arm that
+    # finishes and may make `yes`.
+    fn match_truth(&mut self, b: &Body, m: usize, yes: bool) -> void:
+        let .Some(info) = self.matches.get(&word(m)) else:
+            return
+        at := usize(b.b[m]) + 1
+        let set: Set? = .None
+        for k in 1..b.record_len(b.b[m]):
+            self.s.work += 1
+            arm := b.extra[at + k]
+            if b.ty.get(usize(arm)) == .Some(NEVER) || constant_bool(b, arm) == .Some(!yes):
+                continue
+            match self.arm_sets[info.arms + k - 1]:
+                .Some(s) => set = .Some(joined(set, s))
+                .None => return
+        match set:
+            .Some(set) => self.truths.push(Truth { node: info.node, since: since(info.read), set })
+            .None => pass

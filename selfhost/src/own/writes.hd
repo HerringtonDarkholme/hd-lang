@@ -1,0 +1,296 @@
+## Which instructions of a body may write memory its caller can reach: a
+## port of `hd_tir::own::effect_places` and of `WriteEffects::in_range`.
+## The summaries' half, which names the storage each write reaches, is not
+## here.
+##
+## One store census and one walk of the values, which alias depth adds
+## instructions to and never recursion, cost O(rows + projection words +
+## locals). Rust judges a range row by row at each query; here a row
+## judged quiet leaves a skip list, so the queries of one body judge each
+## row once.
+use pkg.tir.body.{
+    Body,
+    Callee,
+    ELABORATED,
+    L_CAPTURED_ASSIGNED,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_KIND,
+    READ_BORROW,
+    READ_COPY,
+    READ_MOVE,
+    REF_LOCAL,
+    REF_MUT,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{local_in_place, local_read, stored_local}
+use pkg.tir.tag.{
+    CALL,
+    CALL_VALUE,
+    COERCE,
+    CONTEXT_NEW,
+    DEFAULT_CALL,
+    FLAG_CLEAR,
+    FLAG_SET,
+    INTRINSIC,
+    I_ITEM,
+    PROVIDER_GET,
+    READ,
+    REF,
+    STORE,
+    WITH,
+}
+use pkg.tir.topo.{is_await, view}
+use pkg.types.intern.NONE
+use std.ops.{Fn}
+
+## The effects of one immutable body.
+pub struct Writes:
+    ## Whether the body has a suspension point.
+    pub suspends: bool = false
+    # Whether a value's storage is the body's own.
+    storage: List[bool] = []
+    # Whether a reference's first dereference reaches private local storage.
+    references: List[bool] = []
+    # Each local's stores, and the row of its last, `NONE` for a field's.
+    stores: List[(u32, u32)] = []
+    # Whether a local may change other than by its stores.
+    ambiguous: List[bool] = []
+    # Per row, itself, or a later row with only quiet rows between.
+    next: List[u32] = []
+    # Whether a row is known to write.
+    known: List[bool] = []
+    ## The rows judged: the counted tests' work.
+    pub judged: usize = 0
+
+## The value `Read` `i` reads all of.
+pub fn value_read(b: &Body, i: usize) -> u32?:
+    if b.tags[i] != READ:
+        return .None
+    p := view(b, b.a[i])
+    if p.whole(): p.value() else: .None
+
+pub fn writes_of(b: &Body) -> Writes:
+    n := b.len()
+    locals := b.local_ty.len()
+    let mut out = Writes {
+        suspends: false,
+        storage: List::filled(n, true),
+        references: List::filled(n, false),
+        stores: List::filled(locals, (0, NONE)),
+        ambiguous: List::filled(locals, false),
+        next: [for i in 0..n + 1 => word(i)],
+        known: List::filled(n, false),
+        judged: 0,
+    }
+    for i in 0..n:
+        tag := b.tags[i]
+        if is_await(tag):
+            out.suspends = true
+        match stored_local(b, i):
+            .Some((l, whole)) =>
+                let (count, _) = out.stores[usize(l)]
+                out.stores[usize(l)] = (count + 1, if whole: word(i) else: NONE)
+            .None => pass
+        if tag == REF && b.b[i] & REF_MUT != 0:
+            match local_in_place(b, b.a[i]):
+                .Some(l) => out.ambiguous[usize(l)] = true
+                .None => pass
+    for l in 0..locals:
+        if b.local_flags[l] & (L_PARAM | L_CAPTURED_ASSIGNED) != 0:
+            out.ambiguous[l] = true
+    for i in 0..n:
+        out.follow(b, i)
+    out
+
+## The effects of a body of `n` rows, of which those of `rows` write: a
+## test's own answer.
+pub fn writes_at(n: usize, rows: &List[usize]) -> Writes:
+    Writes {
+        next: [for i in 0..n + 1 => word(if i == n || rows.contains(&i): i else: i + 1)],
+        known: [for i in 0..n => rows.contains(&i)],
+    }
+
+impl Writes:
+    # Row `i`'s own storage and reference, from those before it.
+    fn follow(&mut self, b: &Body, i: usize) -> void:
+        tag := b.tags[i]
+        a := b.a[i]
+        if tag == READ:
+            # A read whose value may stay in its place: a `borrow`, and
+            # until the passes have run a `copy`, which the counted-copy
+            # elision may still lend.
+            mode := b.b[i]
+            if mode == READ_BORROW || (mode == READ_COPY && b.phase != ELABORATED):
+                self.storage[i] = self.private(b, a)
+            match local_read(b, i):
+                .Some(l) =>
+                    match self.single_store(b, l, i):
+                        .Some(value) =>
+                            self.references[i] = self.reference(value)
+                            return
+                        .None => pass
+                .None => pass
+            match value_read(b, i):
+                .Some(value) => self.references[i] = self.reference(value)
+                .None => pass
+        else if tag == REF:
+            self.references[i] = b.b[i] & REF_LOCAL != 0 && self.private(b, a)
+        else if tag == COERCE && b.same_value_coercion(i):
+            if !is_const(a):
+                self.storage[i] = self.storage[usize(a)]
+            self.references[i] = self.reference(a)
+
+    # The value of local `l`'s one whole store, made before `before`, when
+    # nothing else stores it or observes its address.
+    fn single_store(&self, b: &Body, l: u32, before: usize) -> u32?:
+        let (count, store) = self.stores[usize(l)]
+        if count != 1 || store == NONE || usize(store) >= before || self.ambiguous[usize(l)]:
+            return .None
+        .Some(b.b[usize(store)])
+
+    fn reference(&self, value: u32) -> bool:
+        !is_const(value) && self.references.get(usize(value)).unwrap_or(false)
+
+    ## Whether place word `w` is private storage. A global or pointer root,
+    ## or a value read from one, is not. Only an exact known local address
+    ## proves a first dereference; a later one reaches unknown storage.
+    pub fn private(&self, b: &Body, w: u32) -> bool:
+        p := view(b, w)
+        let own = true
+        let reference = false
+        match p.root:
+            .Local(l) =>
+                match self.single_store(b, l, b.len()):
+                    .Some(value) => reference = self.reference(value)
+                    .None => pass
+            .Value(v) =>
+                own = self.storage.get(usize(v)).unwrap_or(false)
+                reference = self.reference(v)
+            _ => return false
+        for k in p.from..p.to:
+            if b.extra[k] & PROJ_KIND == PROJ_DEREF:
+                own = own && k == p.from && reference
+        own
+
+    # Whether row `i` may write memory the body does not own.
+    fn judge(&self, b: &Body, i: usize, may_write: impl Fn(&Callee) -> bool) -> bool:
+        tag := b.tags[i]
+        if tag == STORE || tag == FLAG_SET || tag == FLAG_CLEAR:
+            return !self.private(b, b.a[i])
+        # A move out of a place the body does not own, a pointer's target
+        # among them (`module.rt.ptr.read`).
+        if tag == READ:
+            return b.b[i] == READ_MOVE && !self.private(b, b.a[i])
+        # A shared loan only computes an address.
+        if tag == REF:
+            return b.b[i] & REF_MUT != 0 && !self.private(b, b.a[i])
+        # The string operations and the passes' own write nothing.
+        if tag == INTRINSIC:
+            return b.a[i] == I_ITEM
+        if tag == CALL:
+            return match b.callee(i):
+                .Some(callee) => may_write(&callee)
+                .None => true
+        (
+            tag == CALL_VALUE
+            || tag == DEFAULT_CALL
+            || tag == PROVIDER_GET
+            || tag == WITH
+            || tag == CONTEXT_NEW
+            || is_await(tag)
+        )
+
+    # The first row at or after `i` not known to be quiet. Halves the path
+    # it walks, as union-find does.
+    fn skip(&mut self, i: usize) -> usize:
+        let at = i
+        while usize(self.next[at]) != at:
+            on := self.next[usize(self.next[at])]
+            self.next[at] = on
+            at = usize(on)
+        at
+
+    ## Whether a row of `from..to` of `b` may write memory the body does
+    ## not own. `may_write` answers for a call, the same at each query.
+    pub fn in_range(
+        &mut self,
+        b: &Body,
+        from: usize,
+        to: usize,
+        may_write: impl Fn(&Callee) -> bool,
+    ) -> bool:
+        let at = self.skip(from)
+        while at < to:
+            if self.known[at]:
+                return true
+            self.judged += 1
+            if self.judge(b, at, fn(c: &Callee): may_write(c)):
+                self.known[at] = true
+                return true
+            self.next[at] = word(at + 1)
+            at = self.skip(at)
+        false
+
+    ## Whether row `i` may write memory the body does not own.
+    pub fn at(&mut self, b: &Body, i: usize, may_write: impl Fn(&Callee) -> bool) -> bool:
+        self.in_range(b, i, i + 1, fn(c: &Callee): may_write(c))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.tir.body.{KIND_FN, Place}
+    use pkg.tir.builder.builder
+    use pkg.types.pool.{EMPTY_LIST, I32, VOID}
+
+    # Whether a store through the last of `depth` aliases of a reference
+    # to a local, or with `outside` to a parameter's referent, is private.
+    fn alias_store(depth: usize, outside: bool) -> (Body, usize):
+        let mut t = builder(4, KIND_FN)
+        int := u32(I32)
+        block := t.open_block()
+        l := t.local(int, NONE, if outside: L_PARAM else: 0, NONE)
+        from := t.place(&Place { root: .Local(l), proj: [] })
+        let v = if outside:
+            t.get(l, READ_COPY, int, NONE)
+        else:
+            t.emit(REF, from, REF_LOCAL, int, NONE)
+        for _ in 0..depth:
+            alias := t.local(int, NONE, 0, NONE)
+            t.set(alias, v, NONE)
+            v = t.get(alias, READ_COPY, int, NONE)
+        to := t.place(&Place { root: .Value(v), proj: [.Deref] })
+        one := t.const_value(int, 1)
+        at := t.emit(STORE, to, one, u32(VOID), NONE)
+        root := t.close_block(block, NONE, u32(VOID), NONE)
+        match t.finish(root, &[], &[]):
+            .Ok(b) => (b, usize(at))
+            .Err(_) => panic("a malformed body")
+
+    it("follows a local's address through any depth of aliases"):
+        for depth in [0usize, 1, 20, 10_000]:
+            for outside in [false, true]:
+                let (b, at) = alias_store(depth, outside)
+                let mut w = writes_of(&b)
+                assert_equal(w.at(&b, at, fn(_c: &Callee): true), outside)
+
+    it("judges each row once over every query of a body"):
+        let mut t = builder(4, KIND_FN)
+        nothing := u32(VOID)
+        block := t.open_block()
+        n := 5000usize
+        for k in 0..n:
+            _ := t.call(&.Item(word(k), EMPTY_LIST), &[], &.None, nothing, NONE)
+        root := t.close_block(block, NONE, nothing, NONE)
+        let .Ok(b) = t.finish(root, &[], &[]) else:
+            panic("a malformed body")
+        let mut w = writes_of(&b)
+        quiet := fn(c: &Callee) -> bool:
+            match c:
+                .Item(def, _) => def == 4000
+                _ => true
+        # Every range ending at row 3999, then every one that starts there.
+        for from in 0..n:
+            assert_equal(w.in_range(&b, from, 3999, fn(c: &Callee): quiet(c)), false)
+            assert_equal(w.in_range(&b, from, n, fn(c: &Callee): quiet(c)), from <= 4000)
+        assert(w.judged <= b.len(), reason="${w.judged} of ${b.len()} rows")

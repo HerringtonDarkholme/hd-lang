@@ -1,0 +1,217 @@
+## What the inliner reads of the program beyond a body: a port of
+## `hd_opt::inline::OptEnv`. The first trait is the driver's tables, its
+## checked bodies and the backend's layout facts, each a pure query. The
+## second is the passes other modules own, which the inliner runs on its
+## copies.
+use pkg.hash.xxh3.Hash128
+use pkg.opt.static_data.env.Constant
+use pkg.own.writes.Writes
+use pkg.tir.body.{Body, Callee}
+use pkg.tir.rechoose.Chosen
+use pkg.types.pool.Pool
+
+## A declaration's inlining choice.
+@derive(Eq, Debug)
+pub enum Hint:
+    ## No decorator: the compiler's ordinary profile-dependent rule.
+    Default
+    ## Prefer a copy in every build, up to `HINT_THRESHOLD`.
+    Auto
+    ## Several shared inputs, bound at once on local-reader targets.
+    Shared
+    ## The only direct call of a private loop, in the named caller.
+    Single(caller: u32)
+    ## Require a copy at every statically known call.
+    Always
+    ## Keep every call as a call.
+    Never
+
+## A function's declared parameter types as written, whether it suspends,
+## and whether it has a requirement row.
+pub struct Signature:
+    pub params: List[u32]
+    pub suspends: bool
+    pub row: bool
+
+## A body and its hash.
+pub struct Hashed:
+    pub body: Body
+    pub hash: Hash128
+
+## A closure's code as a function body, whose first locals are its
+## captures, with whether each shares its variable through a cell.
+pub struct ClosureCode:
+    pub code: Hashed
+    pub shared: List[bool]
+
+pub trait Program:
+    ## Whether this is a release build, which copies ordinary functions
+    ## and remembers each copy.
+    fn release(&self) -> bool
+    ## Whether the pipeline holds `const_fold` (#1518): a copy whose only
+    ## effect is one known result is copied as that result.
+    fn const_fold(&self) -> bool
+    ## Whether the pipeline holds `local_readers` (#2971), a cost policy of
+    ## the target engine, as LLVM's inliner asks `TargetTransformInfo`.
+    fn local_readers(&self) -> bool
+    fn wasm64(&self) -> bool
+
+    ## Declarations.
+    fn inline_hint(&self, def: u32) -> Hint
+    ## Whether `def` is a method of a derived implementation.
+    fn derived_method(&self, def: u32) -> bool
+    ## `.None` for a body without a signature (a module's init).
+    fn signature(&self, def: u32) -> Signature?
+    fn result(&self, def: u32) -> u32?
+    fn suspends(&self, def: u32) -> bool
+    ## The compiler's name of an intrinsic declaration.
+    fn intrinsic(&self, def: u32) -> string?
+    ## The impl or trait `def` is a member of, when it is a trait.
+    fn is_trait_method(&self, def: u32) -> bool
+    ## Whether `def` is a freeing allocator entry, which stays a call, as
+    ## LLVM keeps `free` one.
+    fn frees(&self, def: u32) -> bool
+    ## Whether `def` is marked `@cold`.
+    fn cold_item(&self, def: u32) -> bool
+    ## The one caller of `def`; none includes exports, table uses and
+    ## recursive calls.
+    fn sole_caller(&self, def: u32) -> u32?
+    ## The checker's body of `def`, and its hash: one object however often
+    ## it is asked for.
+    fn checked_body(&self, def: u32) -> (*Hashed)?
+    ## The built-once body of item `def` at `args`, with its hash.
+    fn once_body(&self, _def: u32, _args: u32) -> (*Body, Hash128)?:
+        .None
+    ## The init body that stores constant binding `def`.
+    fn constant_global(&self, _def: u32) -> Constant?:
+        .None
+    ## Whether `def` makes a fresh allocation, independent of any storage
+    ## that exists.
+    fn fresh_allocator(&self, _def: u32) -> bool:
+        false
+    ## The `Copy` trait.
+    fn copy_trait(&self) -> u32
+
+    ## Types, as the backend lays them out.
+    ## Whether a value of type `t`, which names no parameter, is a
+    ## reference.
+    fn reference(&self, t: u32) -> bool
+    ## Whether a value of type `t` holds a count or a `Drop` hook; an open
+    ## type may.
+    fn counted_value(&self, t: u32) -> bool
+    ## Whether the closed layout is Memory, and contains a Memory field.
+    fn memory_value(&self, t: u32) -> (bool, bool)
+    ## The referent of a reference of type `t` that a copy may take by
+    ## value (#1151, #1167).
+    fn lent_referent(&self, t: u32) -> u32?
+    ## The referent of a reference of type `t` that holds a `std.rt.Drop`:
+    ## a copy never takes it by value.
+    fn rooted_referent(&self, t: u32) -> u32?
+    ## Whether the referent `lent_referent` gives holds a counted part.
+    fn counted_referent(&self, t: u32) -> bool
+
+    ## Calls.
+    ## The item and type arguments a trait call chosen as an impl runs.
+    fn impl_target(&self, callee: &Callee) -> (u32, u32)?
+    ## What a bound's trait call at a concrete receiver runs, as collection
+    ## selects it.
+    fn select_choice(&self, trait_: u32, self_ty: u32, targs: u32) -> Chosen?
+    ## Whether a call of `callee` may write memory its caller reaches: the
+    ## callee's resolved effects, a function of the program alone (#3037).
+    fn call_may_write(&self, callee: &Callee) -> bool
+    ## The arguments a call of `callee` only reads through.
+    fn call_reads(&self, callee: &Callee) -> u64?
+    ## The parameters `def`'s instance at `args` takes with no count.
+    fn lends(&self, def: u32, args: u32) -> u64
+    ## Target cost of a call boundary which a copy cannot remove, in the
+    ## units of the size budgets.
+    fn retained_call_cost(&self, callee: &Callee) -> usize
+    ## Whether `Call` or `Drop` `i` of `b` has no effect a caller sees.
+    fn quiet(&self, b: &Body, i: usize) -> bool
+
+    ## Local functions and closures.
+    ## The arguments of the instance that runs generic local function
+    ## `sub` of `def`, instantiated from parameter `first` at the list
+    ## `own`, with the sparse enclosing bindings `context`, in `def`'s
+    ## instance at `args`.
+    fn lifted_args(&self, def: u32, args: u32, sub: u32, first: u32, own: u32, context: u32) -> u32?
+    ## The generic local function `def`'s instance at `at` runs, whose
+    ## first locals are its captures.
+    fn lifted_body(&self, def: u32, at: u32) -> Hashed?
+    ## The code of a non-generic item's literal of own type `closure`
+    ## (#2910).
+    fn closure_body(&self, closure: u32) -> ClosureCode?
+    ## Whether that closure shares a captured variable through a cell.
+    fn closure_shares(&self, closure: u32) -> bool
+
+    ## What the answers read, for a release build's reuse of its bodies
+    ## (#2826). Frames nest as the copies do.
+    fn reads_open(&self) -> void:
+        pass
+    ## Closes the innermost frame, which the enclosing one takes in too;
+    ## the number that names its reads.
+    fn reads_close(&self) -> u32:
+        0
+    ## Notes the reads `reads` names in the innermost frame: a caller of a
+    ## remembered copy read them too.
+    fn reads_note(&self, _reads: u32) -> void:
+        pass
+    ## Notes reads of the checked bodies of `defs`.
+    fn reads_bodies(&self, _defs: &List[u32]) -> void:
+        pass
+
+## The passes the inliner runs on a copy. Each is the pass its own module
+## holds; the inliner only orders them.
+pub trait Passes:
+    ## The body of `def` at `args`: types substituted, trait calls chosen.
+    fn instantiate(&self, pool: &mut Pool, def: u32, args: u32, b: &mut Body) -> void
+    ## `t` of `def`'s declaration at its instance `args`
+    ## (`hd_mono::subst`).
+    fn subst(&self, pool: &mut Pool, def: u32, args: u32, t: u32) -> u32
+    ## `t` with every opaque result opened (`hd_mono::reveal`).
+    fn reveal(&self, pool: &mut Pool, t: u32) -> u32?
+    ## The folds an instance's own body takes before the inliner; its hash,
+    ## the same one when nothing changed.
+    fn prepare_copy(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128
+    ## Small scalar inputs by value (`own::promote::promote_inputs`); false
+    ## for a body it refuses.
+    fn promote_inputs(&self, pool: &mut Pool, b: &mut Body) -> bool
+    ## Tag tests through a map from tags (`tag_map`); false for a body it
+    ## refuses.
+    fn map_tags(&self, pool: &mut Pool, b: &mut Body) -> bool
+    ## Scalar replacement of one site's copy (`sroa`).
+    fn clean_copy(&self, pool: &mut Pool, b: &mut Body) -> void
+    ## Threads known constructor predecessors; false where the pass
+    ## refuses the copy.
+    fn thread_copy(&self, pool: &mut Pool, b: &mut Body) -> bool
+    ## The cleanup an instance's own body takes after the inliner, with its
+    ## hash (#3034); `.None` where a pass refuses the copy.
+    fn simplify(&self, pool: &mut Pool, b: &mut Body, inlined: bool, hash: Hash128) -> Hash128?
+    ## Whether `def` at `args` is a flag method (`flags.is_flag_method`).
+    fn is_flag(&self, pool: &mut Pool, def: u32, args: u32) -> bool
+
+    ## The folds a fact lookup takes once its handle is in place
+    ## (`fact_specialize`).
+    fn fold_lookups(&self, pool: &mut Pool, b: &mut Body) -> void
+    ## Whether `t` is a member's or a variant's fact handle.
+    fn fact_handle(&self, t: u32) -> bool
+    ## Folds the lengths of immutable lists (`flag_fields.lengths`).
+    fn fold_lengths(&self, pool: &mut Pool, b: &mut Body) -> void
+    ## Folds constants through local records (`flag_fields.fold`), with the
+    ## facts' own values when `facts`.
+    fn fold_fields(&self, pool: &mut Pool, b: &mut Body, facts: bool) -> void
+    ## Whether `Call` `i` of a folded flag only makes an address.
+    fn quiet_address(&self, b: &Body, i: usize) -> bool
+
+    ## Ownership facts of a body before the passes (`own`, `own::promote`).
+    ## Which rows of `b` may write memory it does not own.
+    fn writes(&self, b: &Body) -> Writes
+    ## The parameters among `mask` that `b` only reads through, by the
+    ## callees' own reads.
+    fn read_only_params(&self, b: &Body, mask: u64) -> u64
+    ## As `read_only_params`, their elements included.
+    fn read_through_params(&self, b: &Body, mask: u64) -> u64
+    ## `b` with the parameters in `mask` taking their referents' values.
+    fn promote(&self, pool: &mut Pool, b: &Body, mask: u64) -> Body
+    ## The parameter every result of `b` is.
+    fn returned_param(&self, b: &Body) -> usize?

@@ -374,7 +374,8 @@ fn a_hint_reads_the_import_index_the_front_stage_built_once() {
 
 /// The real check stage: the bodies hd checked are taken in place of the
 /// Rust checker's. The program builds to the bytes it builds to without
-/// the stage, a module's initialization order sees the calls of a ported
+/// the stage, a binding that a ported function assigns is read again and not
+/// taken for a constant, a module's initialization order sees the calls of a ported
 /// body, and a body with an error is the Rust checker's to report.
 #[test]
 fn a_program_is_checked_and_built_through_the_ported_bodies() {
@@ -415,8 +416,9 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
     }
     assert!(images[0] == images[1], "the check stage's build differs");
     assert!(images[0] == images[2], "the front stage's build differs");
-    // `numbers.hd`'s eighteen, and what std's modules give.
-    assert!(taken[1] >= 18, "{taken:?}");
+    // `numbers.hd`'s twenty-two functions, three defaults and its
+    // initialization, and what std's modules give.
+    assert!(taken[1] >= 26, "{taken:?}");
     assert_eq!(taken[1], taken[2], "{taken:?}");
 
     std::fs::write(

@@ -1,0 +1,208 @@
+## The bodies of default values: a struct field's, which sees no other
+## field, and a parameter's, which sees the parameters before it
+## (`check_default` in `crates/hd_check/src/body.rs`,
+## `data.default.requirement-free`, `fn.default.requirement-free`).
+##
+## Cost: each default expression once, and a local for each parameter of its
+## function, as in Rust hd.
+use pkg.check.body.{
+    Checked,
+    Ck,
+    Declined,
+    ImplUse,
+    Module,
+    NODE_FUEL,
+    Owner,
+    PAST_FUEL,
+    generic_scope,
+    scope_generics,
+}
+use pkg.check.needs.{DECLARED, Frame, taken_uses}
+use pkg.check.rows.solve.Uses
+use pkg.resolve.heads.{Head, STRUCT, body_nodes}
+use pkg.resolve.item.{Generic, ItemData}
+use pkg.syntax.kind.{BLOCK, DATA_FIELD, DEFAULT_VALUE, PARAMETER_LIST}
+use pkg.tir.body.{Body, L_NOT_YET, L_PARAM, word}
+use pkg.tir.builder.builder
+use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.intern.{HIDDEN, NONE}
+use pkg.types.pool.{EMPTY_ROW, NEVER}
+
+## The kind of a default's body (`BodyKind::Default`).
+pub let DEFAULT: u8 = 4
+
+# The slots of one owner, each its name and type, and the one a default is
+# for; `sees` is whether the default may name those before it.
+struct Slots:
+    owner: u32
+    all: List[(u32, u32)]
+    sees: bool
+
+## Checks the module's default values: the fields' of its structs, then the
+## parameters' of its functions and methods, in source order.
+pub fn check_defaults(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> void:
+    src := m.src
+    for h in heads:
+        if h.kind != STRUCT:
+            continue
+        let .Some(item) = m.u.item(h.def) else:
+            continue
+        let .Struct(fields, _) = &item.data else:
+            continue
+        let .Some(block) = src.child(h.node, BLOCK) else:
+            continue
+        slots := Slots { owner: h.def, all: [for f in fields => (f.name, f.ty)], sees: false }
+        nodes := [for f in src.children(block) if src.kind(f) == DATA_FIELD => f]
+        each(m, &slots, &nodes, out)
+    for h in heads:
+        for (def, node) in body_nodes(m.u.names, src, h):
+            let .Some(list) = src.child(node, PARAMETER_LIST) else:
+                continue
+            let .Some(item) = m.u.item(def) else:
+                continue
+            all := match &item.data:
+                .Fn(sig, _) => sig.params.clone()
+                .Method(_, sig, _, _) => sig.params.clone()
+                _ => continue
+            each(m, &Slots { owner: def, all, sees: true }, &src.children(list), out)
+
+# The defaults that the fields or parameters `nodes` write.
+fn each(m: *Module, slots: &Slots, nodes: &List[usize], out: &mut List[Checked]) -> void:
+    src := m.src
+    names := m.u.names
+    let mut index: Map[u32, usize] = {}
+    for k in 0..slots.all.len():
+        _ := index.get_or_insert(slots.all[k]._0, k)
+    for n in nodes:
+        let .Some(value) = src.child(*n, DEFAULT_VALUE) else:
+            continue
+        let .Some(e) = src.first_child(value) else:
+            continue
+        let .Some(t) = src.name(*n) else:
+            continue
+        name := names.sym(src.text(t))
+        let .Some(k) = index.get(&name).copied() else:
+            continue
+        def := names.child(slots.owner, HIDDEN, names.text(name))
+        names.pool.begin_body()
+        let mut uses = Uses {}
+        let mut taken: List[ImplUse] = []
+        body := default_body(m, def, slots, k, e, &mut uses, &mut taken)
+        names.pool.end_body()
+        out.push(Checked { def, node: e, body, kind: DEFAULT, uses, taken })
+
+fn default_body(
+    m: *Module,
+    def: u32,
+    slots: &Slots,
+    k: usize,
+    e: usize,
+    uses: &mut Uses,
+    taken: &mut List[ImplUse],
+) -> Result[Body, Declined]:
+    let .Some(item) = m.u.item(slots.owner) else:
+        return .Err("no item")
+    let mut outer = Owner { def: NONE, self_ty: .None }
+    let mut outer_generics: List[Generic] = []
+    match &item.data:
+        .Method(owner, _, _, _) =>
+            let .Some(block) = m.u.item(owner) else:
+                return .Err("no item")
+            match &block.data:
+                .Impl(data) => outer = Owner { def: owner, self_ty: .Some(data.self_ty) }
+                .Trait(_) =>
+                    self_ty := m.u.names.pool.intern_ty(&.Param(owner, 0))
+                    outer = Owner { def: owner, self_ty: .Some(self_ty), first: 1 }
+                _ => return .Err("method of no implementation")
+            outer_generics = block.generics.clone()
+        _ => pass
+    own := item.own_generics()
+    ty := slots.all[k]._1
+    let mut ck = Ck {
+        m,
+        names: m.u.names,
+        src: m.src,
+        scope: m.scope,
+        b: builder(def, DEFAULT),
+        env: slots.owner,
+        ret: ty,
+        # No block of the expression is the body's own.
+        fn_body: usize(NONE),
+        # A default is looked up where it is written
+        # (`trait.impl.local.lookup`).
+        node: e,
+        self_ty: outer.self_ty,
+        gn: generic_scope(m, &outer, &outer_generics, slots.owner, own),
+        fuel: fuel(BODY_FUEL),
+    }
+    scope_generics(&mut ck, &outer, &outer_generics, slots.owner, own)
+    ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
+    if !ck.fuel.charge(NODE_FUEL * u64(m.src.end(e) - e)):
+        return .Err(PAST_FUEL)
+    _ := ck.carry(ty)?
+    root := ck.b.open_block()
+    if slots.sees:
+        for i in 0..slots.all.len():
+            let (name, t) = slots.all[i]
+            _ := ck.carry(t)?
+            # The parameter itself and the later ones are named, but not
+            # visible (`fn.default.later-parameter`).
+            l := ck.b.local(t, name, if i < k: L_PARAM else: L_NOT_YET, word(e))
+            ck.scopes[0][name] = l
+    let (v, found) = ck.expr(e, .Some(ty))?
+    if ck.shallow(found) == NEVER:
+        return .Err("operand that never completes")
+    r := ck.coerce(v, found, ty, e)?
+    end := ck.b.close_block(root, r, ty, word(e))
+    *uses = taken_uses(&mut ck)?
+    ck.finish(end, taken)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.all_alone
+
+    # Each default of `source`: why it is declined, or its locals and
+    # instructions.
+    fn defaults(source: string) -> List[string]:
+        let (bodies, _) = all_alone(source)
+        let mut out: List[string] = []
+        for c in &bodies:
+            if c.kind == DEFAULT:
+                out.push(
+                    match &c.body:
+                        .Ok(b) => "l${b.local_ty.len()} i${b.tags.len()}"
+                        .Err(why) => why
+                )
+        out
+
+    it("checks a field's default without the other fields"):
+        assert_equal(
+            defaults("struct P:\n    x: i32 = 1\n    y: i32\n    z: i32 = 3\n"),
+            ["l0 i1", "l0 i1"],
+        )
+        # The other field is no name in scope.
+        assert(defaults("struct P:\n    x: i32\n    y: i32 = x\n")[0] != "l0 i1")
+
+    it("lets a parameter's default see the parameters before it only"):
+        # Every parameter is a local, the later ones not yet visible.
+        assert_equal(defaults("fn f(a: i32, b: i32 = a, c: i32) -> i32:\n    a\n"), ["l3 i2"])
+        assert_equal(
+            defaults("fn f(a: i32 = b, b: i32) -> i32:\n    a\n"),
+            ["later parameter in a default"],
+        )
+        assert_equal(
+            defaults("fn f(a: i32 = a) -> i32:\n    a\n"),
+            ["later parameter in a default"],
+        )
+
+    it("borrows the parameters before it"):
+        # `ref.move.out-of-place`.
+        assert_equal(defaults("fn f[T](a: T, b: T = a) -> i32:\n    1\n"), ["move out of a place"])
+
+    it("has the parameters of a method and of its block in scope"):
+        assert_equal(
+            defaults(
+                "struct P[T]:\n    x: T\n\nimpl[T] P[T]:\n    fn f[U](&self, a: *T, u: *U, b: *T = a, v: *U = u) -> i32:\n        1\n",
+            ),
+            ["l5 i2", "l5 i2"],
+        )

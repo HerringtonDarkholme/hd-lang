@@ -1,0 +1,295 @@
+## The region table, the constraint graph and the one location-insensitive
+## solver of the lifetime check (`crates/hd_check/DESIGN.md` §15.2). Each
+## value and local has one region variable per slot of its type, each
+## instruction adds outlives edges between them, and [`Constraints.solve`]
+## computes every region's loan set at once: an iterative Tarjan pass
+## collapses strongly connected components, then one pass builds each
+## component's set once, in topological order (`ref.dep.origin.set`), as
+## rustc's NLL region inference does.
+use std.mem.replace
+use std.ops.FnMut
+use pkg.check.deps.loan_set.{Builder, LoanSet}
+
+## Why an edge exists (`Category`). [`FLOW`] edges only propagate; every
+## other category is a checked edge, whose source's loans must all be
+## allowed in its target, and picks the diagnostic.
+pub let FLOW: u8 = 0
+## A returned value or body value into the result's universal regions.
+pub let RESULT: u8 = 1
+## A store into a universal slot of a place the caller owns.
+pub let CALLER_PLACE: u8 = 2
+## A call argument passed at one of the body's own lifetimes.
+pub let BOUND: u8 = 3
+## The value of a `box`, into `'static`.
+pub let BOXED: u8 = 4
+## A provider's value, into `'static`.
+pub let PROVIDER: u8 = 5
+## A captured local into a struct field's capture slot.
+pub let FIELD_CAPTURE: u8 = 6
+## What a suspension holds into a destination with no position for it.
+pub let HELD: u8 = 7
+## An argument of a `'static` type parameter.
+pub let STATIC_PARAM: u8 = 8
+## An argument constrained by a deferred static trait proof.
+pub let STATIC_PROOF: u8 = 9
+## A value where a static reference is expected.
+pub let STATIC_VALUE: u8 = 10
+## A reference stored by a top-level binding.
+pub let TOP_LEVEL: u8 = 11
+## A scoped closure's returned value at a position of a type parameter
+## bounded by `'static`.
+pub let SCOPED_STATIC: u8 = 12
+## A captured function value passed for a type parameter with no position for
+## captures.
+pub let FORWARD: u8 = 13
+
+## The region variables of one body: each key (a value or a local) owns one
+## variable per slot of its type; [`RegionTable.fresh`] makes variables that
+## no key owns.
+pub struct RegionTable:
+    # Where each key's variables start, and the end of the last key's.
+    starts: List[u32] = []
+    ends: List[u32] = []
+    pub len: u32 = 0
+
+impl RegionTable:
+    pub fn new() -> RegionTable:
+        RegionTable {}
+
+    ## Gives the next key `slots` variables.
+    pub fn push(&mut self, slots: usize) -> void:
+        self.starts.push(self.len)
+        self.len += u32(slots)
+        self.ends.push(self.len)
+
+    ## The first of `n` new variables that belong to no key.
+    pub fn fresh(&mut self, n: usize) -> u32:
+        start := self.len
+        self.len += u32(n)
+        start
+
+    ## The first variable of `key`, and one past its last.
+    pub fn slots(&self, key: usize) -> (u32, u32):
+        (self.starts[key], self.ends[key])
+
+## One constraint `from ⊑ to`: everything `from` may point into, `to` may
+## too. `inst` is the instruction that added it.
+@derive(Eq, Debug)
+pub struct Edge:
+    pub from: u32
+    pub to: u32
+    pub inst: u32
+    pub cat: u8
+
+## The constraint graph of one body: outlives edges and seed loans.
+pub struct Constraints:
+    pub edges: List[Edge] = []
+    seeds: List[(u32, u32)] = []
+
+## A checked edge whose source holds a loan its target does not allow, and
+## the lowest such loan.
+pub struct Violation:
+    pub edge: Edge
+    pub loan: u32
+
+## Every region's solved value.
+pub struct Solution:
+    # Each region's component.
+    comp: List[u32]
+    values: List[LoanSet]
+    ## The words of loan sets built and read, for cost tests.
+    pub work: usize = 0
+
+# The strongly connected components of a graph in compressed rows, each
+# after every component it reaches: each node's component, and the
+# components' members in one list with each one's start.
+struct Components:
+    comp: List[u32]
+    members: List[u32]
+    starts: List[u32]
+
+let UNSEEN: u32 = 0xFFFFFFFF
+
+# Tarjan's algorithm with one explicit stack of nodes; `next` keeps each
+# open node's place in its row. Linear in nodes and edges.
+fn condense(n: usize, off: &List[u32], adj: &List[u32]) -> Components:
+    let mut comp: List[u32] = List::filled(n, UNSEEN)
+    let mut order: List[u32] = List::filled(n, UNSEEN)
+    let mut low: List[u32] = List::filled(n, 0)
+    let mut next: List[u32] = off.clone()
+    let mut open: List[u32] = []
+    let mut path: List[u32] = []
+    let mut members: List[u32] = List::with_capacity(n)
+    let mut starts: List[u32] = [0]
+    let count: u32 = 0
+    for root in 0..n:
+        if order[root] != UNSEEN:
+            continue
+        path.push(u32(root))
+        while !path.is_empty():
+            v := usize(path[path.len() - 1])
+            if order[v] == UNSEEN:
+                order[v] = count
+                low[v] = count
+                count += 1
+                open.push(u32(v))
+            let entered = false
+            while next[v] < off[v + 1]:
+                t := usize(adj[usize(next[v])])
+                if order[t] == UNSEEN:
+                    # Its low link is read once it is finished, as `t` then
+                    # has an order.
+                    path.push(u32(t))
+                    entered = true
+                    break
+                if comp[t] == UNSEEN && low[t] < low[v]:
+                    low[v] = low[t]
+                next[v] += 1
+            if entered:
+                continue
+            _ := path.pop()
+            if low[v] != order[v]:
+                continue
+            c := u32(starts.len() - 1)
+            while true:
+                let .Some(x) = open.pop() else:
+                    break
+                comp[usize(x)] = c
+                members.push(x)
+                if usize(x) == v:
+                    break
+            starts.push(u32(members.len()))
+    Components { comp, members, starts }
+
+impl Constraints:
+    pub fn new() -> Constraints:
+        Constraints {}
+
+    ## Adds `from ⊑ to`.
+    pub fn outlives(&mut self, from: u32, to: u32, inst: u32, cat: u8) -> void:
+        self.edges.push(Edge { from, to, inst, cat })
+
+    ## Adds both `a ⊑ b` and `b ⊑ a`, as an invariant slot asks.
+    pub fn equal(&mut self, a: u32, b: u32, inst: u32) -> void:
+        self.outlives(a, b, inst, FLOW)
+        self.outlives(b, a, inst, FLOW)
+
+    ## Puts loan `l` in region `r`'s value.
+    pub fn seed(&mut self, r: u32, l: u32) -> void:
+        self.seeds.push((r, l))
+
+    ## Solves the graph over `regions` variables. Linear in regions plus
+    ## edges, plus each source set's size once per component it reaches by an
+    ## edge.
+    pub fn solve(&self, regions: u32) -> Solution:
+        n := usize(regions)
+        # The out-edges of each region, in edge order (compressed rows).
+        let mut off: List[u32] = List::filled(n + 1, 0)
+        for e in &self.edges:
+            off[usize(e.from) + 1] += 1
+        for i in 0..n:
+            off[i + 1] += off[i]
+        let mut adj: List[u32] = List::filled(self.edges.len(), 0)
+        let mut at = off.clone()
+        for e in &self.edges:
+            adj[usize(at[usize(e.from)])] = e.to
+            at[usize(e.from)] += 1
+        sccs := condense(n, &off, &adj)
+        count := sccs.starts.len() - 1
+        # A component comes after every one it reaches, so every edge into a
+        # component comes from a higher one: build each set once, from its
+        # seeds and the finished sets of its sources, each source once.
+        let mut parts: List[Builder] = [for _ in 0..count => Builder::new()]
+        for (r, l) in &self.seeds:
+            parts[usize(sccs.comp[usize(r)])].insert(l)
+        let mut from: List[u32] = List::filled(count, UNSEEN)
+        let mut values: List[LoanSet] = [for _ in 0..count => LoanSet::empty()]
+        let work: usize = 0
+        let c = count
+        while c > 0:
+            c -= 1
+            let mut part = replace(&mut parts[c], Builder::new())
+            work += part.parts()
+            value := part.finish()
+            for m in usize(sccs.starts[c])..usize(sccs.starts[c + 1]):
+                r := usize(sccs.members[m])
+                for k in usize(off[r])..usize(off[r + 1]):
+                    d := usize(sccs.comp[usize(adj[k])])
+                    if d != c && from[d] != u32(c):
+                        from[d] = u32(c)
+                        work += value.size()
+                        parts[d].union(&value)
+            values[c] = value
+        Solution { comp: sccs.comp, values, work }
+
+impl Solution:
+    ## The loans region `r` may point into, in increasing order.
+    pub fn loans(&self, r: u32) -> List[u32]:
+        self.values[usize(self.comp[usize(r)])].members()
+
+    ## The loan set of region `r`.
+    pub fn set(&self, r: u32) -> &LoanSet:
+        &self.values[usize(self.comp[usize(r)])]
+
+    ## Whether region `r` may point into loan `l`.
+    pub fn holds(&self, r: u32, l: u32) -> bool:
+        self.values[usize(self.comp[usize(r)])].contains(l)
+
+    ## The component `r` ended in: one key for every region sharing its
+    ## value.
+    pub fn component(&self, r: u32) -> u32:
+        self.comp[usize(r)]
+
+    ## Whether `a` and `b` share a component, and so a value.
+    pub fn same(&self, a: u32, b: u32) -> bool:
+        self.comp[usize(a)] == self.comp[usize(b)]
+
+    ## The checked edges whose source holds a loan that `allowed` rejects for
+    ## that edge, by instruction, then in edge order: the first is the one to
+    ## report.
+    pub fn violations[F < FnMut(&Edge, u32) -> bool](
+        &self,
+        cons: &Constraints,
+        mut allowed: F,
+    ) -> List[Violation]:
+        let mut out: List[Violation] = []
+        for e in &cons.edges:
+            if e.cat == FLOW:
+                continue
+            bad := self.set(e.from).find(fn(l: u32): !allowed(e, l))
+            match bad:
+                .Some(loan) => out.push(Violation { edge: *e, loan })
+                .None => pass
+        out.sort_by_key(fn(v: &Violation): v.edge.inst)
+        out
+
+tests:
+    it("a cycle shares one value and a checked edge finds its lowest loan"):
+        let mut c = Constraints::new()
+        c.seed(0, 7)
+        c.seed(3, 2)
+        c.outlives(0, 1, 0, FLOW)
+        c.equal(1, 2, 1)
+        c.outlives(3, 2, 2, FLOW)
+        c.outlives(2, 4, 9, RESULT)
+        c.outlives(3, 4, 5, RESULT)
+        s := c.solve(6)
+        assert_equal(s.loans(1), [2, 7])
+        assert(s.same(1, 2) && !s.same(0, 1))
+        assert_equal(s.loans(0), [7])
+        assert_equal(s.loans(5), [])
+        found := s.violations(&c, fn(e: &Edge, l: u32): e.cat == RESULT && l == 7)
+        assert_equal([for v in &found => (v.edge.inst, v.loan)], [(5, 2), (9, 2)])
+
+    fn chain_work(n: u32) -> usize:
+        let mut c = Constraints::new()
+        c.seed(0, 1)
+        for i in 0..n:
+            c.outlives(i, i + 1, i, FLOW)
+            c.outlives(0, i + 1, i, FLOW)
+        c.solve(n + 1).work
+
+    it("a chain costs its edges"):
+        small := chain_work(1000)
+        large := chain_work(4000)
+        assert(large <= 4 * small + 16, reason="$small then $large")

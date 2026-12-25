@@ -1,0 +1,213 @@
+## Small facts about a body's instructions that several passes ask: ports
+## of the shape helpers of `hd_tir::ir::Body`, of `hd_tir::ir::slots`'s
+## `use_counts`, of `hd_tir::ir::nest`'s `buckets` and `csr`, and of
+## `hd_tir::own::params` and `RecursiveBindings`. Each is one pass, or
+## constant time.
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_COPY,
+    CAP_FRAME,
+    CAP_SHARED,
+    L_PARAM,
+    L_SHORT,
+    PROJ_FIELD,
+    PROJ_KIND,
+    PROJ_DEREF,
+    Slot,
+    S_GENERIC,
+    is_const,
+    word,
+}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{BLOCK, BREAK, CALL_VALUE, CLOSURE, READ, REF, SCOPE, STORE}
+use pkg.tir.topo.{PlaceView, view}
+use pkg.types.intern.NONE
+
+## The local that `Read` `i` reads whole.
+pub fn local_read(b: &Body, i: usize) -> u32?:
+    w := b.a[i]
+    if b.tags[i] == READ && w & BARE_LOCAL != 0: .Some(w & ~BARE_LOCAL) else: .None
+
+## Whether every step of `v` is a field or a variant, which name a part of
+## the value at the root itself.
+pub fn in_place(b: &Body, v: &PlaceView) -> bool:
+    !v.has_deref(b)
+
+## Whether every step of `v` is a field.
+pub fn only_fields(b: &Body, v: &PlaceView) -> bool:
+    for k in v.from..v.to:
+        if b.extra[k] & PROJ_KIND != PROJ_FIELD:
+            return false
+    true
+
+## Whether `v`'s first step is a dereference.
+pub fn starts_deref(b: &Body, v: &PlaceView) -> bool:
+    v.from < v.to && b.extra[v.from] & PROJ_KIND == PROJ_DEREF
+
+## The local whose own storage place word `w` is in.
+pub fn local_in_place(b: &Body, w: u32) -> u32?:
+    v := view(b, w)
+    l := v.local()?
+    if in_place(b, &v): .Some(l) else: .None
+
+## The local `Store` `i` writes, all of it or a field, and whether all.
+pub fn stored_local(b: &Body, i: usize) -> (u32, bool)?:
+    if b.tags[i] != STORE:
+        return .None
+    v := view(b, b.a[i])
+    l := v.local()?
+    if only_fields(b, &v): .Some((l, v.whole())) else: .None
+
+## Instruction `i`'s anchor: itself in a body that copied nothing.
+pub fn anchor(b: &Body, i: u32) -> u32:
+    if b.anchors.is_empty(): i else: b.anchors.get(usize(i)).unwrap_or(NONE)
+
+pub fn sub_is_generic(b: &Body, sub: usize) -> bool:
+    b.sub_flags.get(sub).unwrap_or(0) & S_GENERIC != 0
+
+## Whether a capture of mode `mode` shares its variable through a cell.
+pub fn shares(mode: u8) -> bool:
+    mode == CAP_SHARED || mode == CAP_FRAME
+
+## Empties sub-body `sub`'s parameters, which are parameters no more.
+pub fn clear_sub_params(b: &mut Body, sub: usize) -> void:
+    for l in b.sub_param_locals(sub):
+        b.local_flags[usize(l)] &= ~L_PARAM
+    b.sub_params[sub] = (0, 0)
+
+## The arguments `CallValue` `i` lends (`lending_call_args_record`).
+pub fn call_lends(b: &Body, i: usize) -> u32:
+    if b.tags.get(i) != .Some(CALL_VALUE):
+        return 0
+    match b.call_footer(i):
+        .Some(at) =>
+            if b.extra[at] == 0 && b.extra[at + 2] == 0: b.extra[at + 1] else: 0
+        .None => 0
+
+## The instruction behind the same-value coercions of value `v`.
+pub fn direct_value(b: &Body, v: u32) -> usize?:
+    let at = v
+    while true:
+        if is_const(at):
+            return .None
+        if !b.same_value_coercion(usize(at)):
+            return .Some(usize(at))
+        at = b.a[usize(at)]
+    .None
+
+## The body's own parameters: those of no closure's.
+pub fn params(b: &Body) -> List[u32]:
+    let mut inner: List[bool] = List::filled(b.local_ty.len(), false)
+    for sub in 1..b.sub_params.len():
+        for l in b.sub_param_locals(sub):
+            inner[usize(l)] = true
+    let mut out: List[u32] = []
+    for l in 0..b.local_ty.len():
+        if b.local_flags[l] & L_PARAM != 0 && !inner[l]:
+            out.push(word(l))
+    out
+
+## How many operand slots of the body use each instruction's value: the
+## value slots, and with `all` the provider slots too.
+pub fn use_counts(b: &Body, all: bool) -> List[u32]:
+    let mut uses: List[u32] = List::filled(b.len(), 0)
+    let mut ops: List[Operand] = []
+    for i in 0..b.len():
+        slots(b, i, &mut ops)
+        for op in &ops:
+            counts := if all: op.slot.uses_value() else: is_value(&op.slot)
+            if counts && usize(op.value) < uses.len():
+                uses[usize(op.value)] += 1
+    uses
+
+## Whether a slot is a value operand (`Word::Value`), not a provider, a
+## block or a statement.
+pub fn is_value(slot: &Slot) -> bool:
+    match slot:
+        .Provider => false
+        .ProviderRef => false
+        .Block => false
+        .Inst => false
+        _ => true
+
+## Rows of values by key: row `k` is `items[at[k]..at[k + 1]]`.
+pub struct Rows:
+    pub at: List[u32] = [0]
+    pub items: List[u32] = []
+
+impl Rows:
+    pub fn from(&self, k: usize) -> usize:
+        usize(self.at[k])
+
+    pub fn to(&self, k: usize) -> usize:
+        usize(self.at[k + 1])
+
+## The numbers `0..keys.len()` grouped by key, each group in index order,
+## by counting sort; a key at or past `n`, such as `NONE`, joins no group.
+pub fn buckets(n: usize, keys: &List[u32]) -> Rows:
+    let mut at: List[u32] = List::filled(n + 1, 0)
+    for k in keys:
+        if usize(*k) < n:
+            at[usize(*k) + 1] += 1
+    for i in 0..n:
+        at[i + 1] += at[i]
+    let mut fill = at.clone()
+    let mut items: List[u32] = List::filled(usize(at[n]), 0)
+    for i in 0..keys.len():
+        k := usize(keys[i])
+        if k < n:
+            items[usize(fill[k])] = word(i)
+            fill[k] += 1
+    Rows { at, items }
+
+## The local functions that name themselves: such a function's capture of
+## its own binding is a copy, not a shared cell.
+pub struct RecursiveBindings:
+    recursive: List[bool]
+
+pub fn recursive_bindings(b: &Body) -> RecursiveBindings:
+    let mut addressed: List[bool] = List::filled(b.local_ty.len(), false)
+    for (_, capture) in &b.inlined.shared:
+        addressed[usize(b.cap_local[usize(capture)])] = true
+    for i in 0..b.len():
+        if b.tags[i] == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) => addressed[usize(l)] = true
+                .None => pass
+    let mut recursive: List[bool] = List::filled(b.local_ty.len(), false)
+    for ci in 0..b.len():
+        if b.tags[ci] != CLOSURE || b.syn[ci] == NONE:
+            continue
+        rec := usize(b.b[ci]) + 1
+        start := usize(b.extra[rec])
+        for k in start..start + usize(b.extra[rec + 1]):
+            l := usize(b.cap_local[k])
+            if b.local_flags[l] & L_SHORT != 0 && b.local_syn[l] == b.syn[ci] && !addressed[l]:
+                recursive[l] = true
+                break
+    RecursiveBindings { recursive }
+
+impl RecursiveBindings:
+    pub fn capture_mode(&self, local: u32, mode: u8) -> u8:
+        if shares(mode) && self.recursive[usize(local)]: CAP_COPY else: mode
+## The value of each scope with exactly one producing exit, or `NONE`:
+## instructions after that exit need not define its result.
+pub fn scope_forwarders(b: &Body) -> List[u32]:
+    n := b.len()
+    let mut counts: List[u32] = List::filled(n, 0)
+    let mut values: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        if b.tags[i] == BREAK:
+            blk := usize(b.label_inst.get(usize(b.a[i])).unwrap_or(NONE))
+            if blk < n:
+                counts[blk] += 1
+                values[blk] = b.b[i]
+    let mut out: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        if b.tags[i] != SCOPE || b.record_len(b.b[i]) != 0:
+            continue
+        blk := usize(b.a[i])
+        if counts.get(blk) == .Some(1) && b.tags[blk] == BLOCK && b.b[blk] == NONE:
+            out[i] = values[blk]
+    out

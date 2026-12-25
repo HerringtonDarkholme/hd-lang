@@ -1,0 +1,298 @@
+## The locals a fact may rest on (`hd_opt::known_variant`): the tree the
+## walk follows, each local's one whole store, the stores that initialize a
+## local, the locals nothing else writes, and what each instruction may
+## change.
+##
+## Cost: one pass over the instructions each.
+use pkg.tir.body.{Body, Callee, L_PARAM, READ_MOVE, word}
+use pkg.tir.nest.{Nest, nest_in_order}
+use pkg.tir.stores.{FieldStores, field_stores_in}
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    BREAK,
+    CALL,
+    CLOSURE,
+    COERCE,
+    CONTEXT_NEW,
+    CONTINUE,
+    COPY_STRUCT,
+    DEFER,
+    GUARD,
+    HOLE,
+    IF,
+    INTRINSIC,
+    IS,
+    ITEM_REF,
+    I_CELL_FLAG,
+    I_PARAM_OWNED,
+    I_STR_CONCAT,
+    I_STR_EQ,
+    I_STR_INDEX,
+    I_TAG_MAP,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    LOOP,
+    MATCH,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    OPS_A,
+    OP_PLACE,
+    OR,
+    OWN_LOANS,
+    POISON,
+    PRIM,
+    PROVIDER_GET,
+    READ,
+    REF,
+    REF_DYN,
+    REF_IDENTITY,
+    RETURN,
+    SCOPE,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    TO_ARM,
+    UNREACHABLE,
+    VECTOR,
+    V_STORE,
+    WITH,
+}
+use pkg.tir.topo.{Topology, view}
+use pkg.types.intern.NONE
+
+## The block tree in operand order, so a `match`'s decision comes before
+## its arms, and the field stores that reach each read along it.
+pub struct Tree:
+    pub nest: Nest
+    pub fields: FieldStores
+
+pub fn tree(b: &Body, topo: &Topology, work: &mut usize) -> Tree:
+    *work += b.len() + b.extra.len()
+    nest := nest_in_order(b, topo)
+    fields := field_stores_in(b, topo, &nest.entry)
+    Tree { nest, fields }
+
+impl Tree:
+    ## Whether statement `d` runs before `j` on every path to it: a later
+    ## statement of `d`'s block, or one inside it, holds `j`.
+    pub fn dominates(&self, b: &Body, d: u32, j: u32) -> bool:
+        blk := self.nest.parent[usize(d)]
+        (
+            usize(blk) < b.len()
+            && b.tags[usize(blk)] == BLOCK
+            && self.nest.holds(blk, j)
+            && self.nest.entry[usize(j)] > self.nest.exit[usize(d)]
+        )
+
+    ## Whether row `i` is under a root.
+    pub fn runs(&self, i: u32) -> bool:
+        match self.nest.entry.get(usize(i)):
+            .Some(e) => e != NONE
+            .None => false
+
+## What an instruction may change, as bits: memory another name reaches,
+## and a local a key reads.
+pub let MEM: u8 = 1
+pub let LOC: u8 = 2
+
+# More than one write of a local.
+let TWICE: u32 = 0xFFFFFFFE
+
+# Whether row `i` writes the place it names, or empties it.
+fn writes_place(b: &Body, i: usize) -> bool:
+    b.tags[i] == STORE || (b.tags[i] == READ && b.b[i] == READ_MOVE)
+
+## Each local's one whole store and its value, where it is the local's only
+## write and nothing else can change the local; `(NONE, NONE)` for any
+## other. A read the store dominates sees that value.
+##
+## Before ownership a list's elements are its local's value
+## (`types.coll.element-place`), so a store to `[$l [i]]` writes `$l` as a
+## store to `[$l .f]` does, and so does a move out of any part of it. A
+## store through a dereference writes the referent, not `$l`.
+pub fn single_stores(
+    b: &Body,
+    t: &Tree,
+    exposed: &List[bool],
+    work: &mut usize,
+) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = List::filled(b.local_ty.len(), (NONE, NONE))
+    for i in 0..b.len():
+        *work += 1
+        if !writes_place(b, i):
+            continue
+        p := view(b, b.a[i])
+        let .Some(local) = p.local() else:
+            continue
+        if p.has_deref(b):
+            continue
+        l := usize(local)
+        first := out[l]._0 == NONE && b.tags[i] == STORE && p.whole()
+        out[l] = if first: (word(i), b.b[i]) else: (TWICE, NONE)
+    for l in 0..out.len():
+        let (store, value) = out[l]
+        if (
+            store == TWICE
+            || value == NONE
+            || exposed[l]
+            || b.local_flags[l] & L_PARAM != 0
+            || !t.runs(store)
+        ):
+            out[l] = (NONE, NONE)
+    out
+
+## The stores that initialize their local: its one whole store, which
+## dominates every other access to it. No key reads the local before that
+## store, so it changes no fact (an SSA definition, which LLVM's
+## `ConstraintElimination` never treats as a clobber).
+pub fn initializers(b: &Body, t: &Tree, single: &List[(u32, u32)], work: &mut usize) -> List[bool]:
+    let mut ok: List[bool] = List::with_capacity(single.len())
+    for (store, _) in single:
+        ok.push(store != NONE)
+    for i in 0..b.len():
+        *work += 1
+        if OPS_A[usize(b.tags[i])] != OP_PLACE:
+            continue
+        let .Some(local) = view(b, b.a[i]).local() else:
+            continue
+        l := usize(local)
+        if ok[l]:
+            store := single[l]._0
+            ok[l] = store == word(i) || t.dominates(b, store, word(i))
+    let mut out: List[bool] = List::filled(b.len(), false)
+    for l in 0..single.len():
+        if ok[l]:
+            out[usize(single[l]._0)] = true
+    out
+
+## The locals no store or move but their initializer writes, by the rule
+## [`kills`] gives `LOC` by: a parameter never stored, a binding set once.
+## Such a local is an SSA value, so a key reading it needs no local
+## generation. Memory is not the local: a key that reaches memory through
+## it keeps `MEM`.
+pub fn fixed_locals(b: &Body, init: &List[bool], work: &mut usize) -> List[bool]:
+    let mut fixed: List[bool] = List::filled(b.local_ty.len(), true)
+    for i in 0..b.len():
+        *work += 1
+        if init[i] || !writes_place(b, i):
+            continue
+        p := view(b, b.a[i])
+        match p.root:
+            .Local(l) =>
+                if !p.has_deref(b):
+                    fixed[usize(l)] = false
+            # A malformed place may be any local.
+            .Other => return List::filled(fixed.len(), false)
+            _ => pass
+    fixed
+
+## The tags that change nothing, whatever their operands: [`kills`] looks at
+## the operands of `Store`, `Read`, `Call`, `Intrinsic` and `Vector`. Any
+## other tag (a call of a value, a suspension, a default's call, and the
+## ownership passes' statements, which this pass never sees) writes memory.
+pub fn quiet_tags() -> List[bool]:
+    let mut quiet: List[bool] = List::filled(256, false)
+    for t in [
+        REF,
+        PRIM,
+        AND,
+        OR,
+        IS,
+        COERCE,
+        NEW_STRUCT,
+        COPY_STRUCT,
+        NEW_VARIANT,
+        NEW_TUPLE,
+        CLOSURE,
+        ITEM_REF,
+        PROVIDER_GET,
+        CONTEXT_NEW,
+        WITH,
+        HOLE,
+        POISON,
+        REF_IDENTITY,
+        REF_DYN,
+        BLOCK,
+        SCOPE,
+        DEFER,
+        IF,
+        LOOP,
+        BREAK,
+        CONTINUE,
+        RETURN,
+        UNREACHABLE,
+        MATCH,
+        SWITCH_TAG,
+        SWITCH_INT,
+        GUARD,
+        TO_ARM,
+        LOAN_BEGIN,
+        LOAN_END,
+        LOAN_CLOSE,
+        OWN_LOANS,
+    ]:
+        quiet[usize(t)] = true
+    quiet
+
+fn local_write(b: &Body, w: u32, watched: &List[u32]) -> u8:
+    p := view(b, w)
+    match p.root:
+        .Local(l) =>
+            if p.has_deref(b): MEM else if watched[usize(l)] != NONE: LOC else: 0
+        .Other => MEM | LOC
+        _ => MEM
+
+## The bit that marks a string index whose check a proof cleared
+## (`IntrinsicOp::IN_RANGE`).
+pub let IN_RANGE: u32 = 0x80000000
+
+## Whether a call of a callee may write memory its caller reaches.
+pub type Writes = fn(&Callee) -> bool
+
+## What instruction `i` may change, where `watched` gives each local a key
+## reads a node. `writes` answers whether a call of a
+## callee may write memory its caller reaches; without it every call does.
+pub fn kills(
+    b: &Body,
+    i: usize,
+    quiet: &List[bool],
+    watched: &List[u32],
+    writes: &Option[Writes],
+) -> u8:
+    tag := b.tags[i]
+    if quiet[usize(tag)]:
+        return 0
+    if tag == STORE:
+        return local_write(b, b.a[i], watched)
+    if tag == READ:
+        if b.b[i] != READ_MOVE:
+            return 0
+        # A move out of memory or of a value writes no byte: only a local
+        # it empties changes, as one a key reads.
+        p := view(b, b.a[i])
+        return match p.root:
+            .Other => MEM | LOC
+            .Local(_) if !p.has_deref(b) => local_write(b, b.a[i], watched)
+            _ => 0
+    if tag == CALL:
+        let .Some(writes) = writes else:
+            return MEM
+        return match b.callee(i):
+            .Some(c) =>
+                if writes(&c): MEM else: 0
+            .None => MEM
+    if tag == INTRINSIC:
+        op := b.a[i] & ~IN_RANGE
+        none := (
+            op == I_STR_INDEX
+            || op == I_STR_CONCAT
+            || op == I_STR_EQ
+            || op == I_PARAM_OWNED
+            || op == I_CELL_FLAG
+            || op == I_TAG_MAP
+        )
+        return if none: 0 else: MEM
+    if tag == VECTOR && b.a[i] & 0x7FFF_FFFF != V_STORE: 0 else: MEM

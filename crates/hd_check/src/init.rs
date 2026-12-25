@@ -563,6 +563,13 @@ pub fn check_init(
     top: TopLevel,
     diags: &mut DiagBuf,
 ) -> StageResult<(Body, Vec<StmtSummary>)> {
+    // A REPL input shows its value and declares over earlier inputs, which
+    // no stage was given.
+    if top != TopLevel::Input
+        && let Some(done) = crate::ported::init(cx, item, module, stmts)?
+    {
+        return Ok(done);
+    }
     match init_steps(cx, item, module, stmts, top, diags) {
         Err(e) if is_out_of_fuel(&e) => {
             poison_bindings(cx, module, stmts);
@@ -584,32 +591,45 @@ fn poison_bindings(cx: &BodyCx<'_>, module: &str, stmts: &[NodeRef<'_>]) {
         }
     }
     for (i, s) in (0u32..).zip(stmts.iter()) {
-        let mut node = match s.kind() {
-            SyntaxKind::LetStmt => Some(*s),
-            SyntaxKind::ExprStmt => s
-                .children()
-                .next()
-                .filter(|b| b.kind() == SyntaxKind::BindingExpr),
-            _ => None,
-        };
-        // A chain `a := b := e` binds each name.
-        while let Some(n) = node {
-            let mut kids = n.undecorated();
-            let (pat, rhs) = (kids.next(), kids.last());
-            node = rhs.filter(|r| r.kind() == SyntaxKind::BindingExpr);
-            for name in pat.map_or_default(|p| pattern_names(cx, p)) {
-                let def = cx.names.item(module, cx.names.text(name));
-                init.globals.entry(name).or_insert_with(|| Global {
-                    def,
-                    ty: Ty::POISON,
-                    stmt: i,
-                    at: cx.src.span(*s).lo,
-                    short: s.kind() == SyntaxKind::ExprStmt,
-                    mutable: false,
-                });
-            }
+        for (name, _) in statement_bindings(cx, *s) {
+            let def = cx.names.item(module, cx.names.text(name));
+            init.globals.entry(name).or_insert_with(|| Global {
+                def,
+                ty: Ty::POISON,
+                stmt: i,
+                at: cx.src.span(*s).lo,
+                short: s.kind() == SyntaxKind::ExprStmt,
+                mutable: false,
+            });
         }
     }
+}
+
+/// The names the top-level statement `s` binds, read from its syntax, and
+/// whether its pattern writes `mut` itself.
+pub(crate) fn statement_bindings(cx: &BodyCx<'_>, s: NodeRef<'_>) -> Vec<(Symbol, bool)> {
+    let mut node = match s.kind() {
+        SyntaxKind::LetStmt => Some(s),
+        SyntaxKind::ExprStmt => s
+            .children()
+            .next()
+            .filter(|b| b.kind() == SyntaxKind::BindingExpr),
+        _ => None,
+    };
+    let mut out = Vec::new();
+    // A chain `a := b := e` binds each name.
+    while let Some(n) = node {
+        let mut kids = n.undecorated();
+        let (pat, rhs) = (kids.next(), kids.last());
+        node = rhs.filter(|r| r.kind() == SyntaxKind::BindingExpr);
+        if let Some(p) = pat {
+            let mutable = p
+                .direct_tokens()
+                .any(|t| cx.src.tkind(t) == Some(TokenKind::KwMut));
+            out.extend(pattern_names(cx, p).into_iter().map(|name| (name, mutable)));
+        }
+    }
+    out
 }
 
 /// The names a top-level binding's pattern binds, read from its syntax

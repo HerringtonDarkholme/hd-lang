@@ -39,6 +39,7 @@ use hd_base::{DefId, NotImplemented, Stage, StageResult};
 use hd_mono::ProgramEnv;
 use hd_tir::ir::{Body, NONE, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Tag, Topology, VecOp};
 use hd_tir::own::{BatchInsert, insert_batch};
+use hd_tir::replay::{Rec, pass};
 use hd_types::{AdtId, ConstValue, InternPool, Prim, Ty, TyData};
 
 use crate::{VectorShape, vector_shape};
@@ -59,9 +60,26 @@ pub struct Target<'a> {
 /// A vector of no vector type, a `bitcast` between sizes, or a refused
 /// splice.
 pub fn simd_legalize(b: &mut Body, target: &Target<'_>) -> StageResult<usize> {
+    let mut out = Ok(0);
+    pass(
+        || target.env.names(),
+        "simd_legalize",
+        b,
+        |b, rec| {
+            rec.given("simd", target.simd);
+            rec.given("mask", target.mask);
+            out = legalize(b, target, rec);
+            out.as_ref().ok().copied()
+        },
+    );
+    out
+}
+
+fn legalize(b: &mut Body, target: &Target<'_>, rec: &Rec<'_>) -> StageResult<usize> {
     let topo = Topology::new(b);
     let mut lz = Lz {
         t: target,
+        rec,
         ins: Vec::new(),
         tys: Vec::new(),
         old: u32_of(b.len()),
@@ -70,7 +88,7 @@ pub fn simd_legalize(b: &mut Body, target: &Target<'_>) -> StageResult<usize> {
         syn: b.syn[0],
     };
     for i in 0..b.len() {
-        if !vector_at(b, target.pool, target.env, i) {
+        if !rec.ask("vector_at", i, || vector_at(b, target.pool, target.env, i)) {
             continue;
         }
         (lz.blk, lz.pos, lz.syn) = (topo.blk[i], topo.pos[i], b.syn[i]);
@@ -127,8 +145,9 @@ fn u32_of(n: usize) -> u32 {
 }
 
 /// The insertions before one instruction, and the types of all so far.
-struct Lz<'a> {
+struct Lz<'a, 'p> {
     t: &'a Target<'a>,
+    rec: &'a Rec<'p>,
     ins: Vec<BatchInsert>,
     tys: Vec<Ty>,
     old: u32,
@@ -137,7 +156,7 @@ struct Lz<'a> {
     syn: hd_base::NodeIdx,
 }
 
-impl Lz<'_> {
+impl Lz<'_, '_> {
     fn one(&mut self, b: &mut Body, i: usize) -> StageResult<()> {
         let bug = |what| NotImplemented::bug(Stage::Emit, what);
         let op = VecOp::from_u32(b.data[i][0]).ok_or_else(|| bug("an unknown vector operation"))?;
@@ -697,12 +716,18 @@ impl Lz<'_> {
     }
 
     fn shape(&self, t: Ty) -> StageResult<VectorShape> {
-        vector_shape(self.t.pool, self.t.env, t).unwrap_or_else(|| {
+        let shape = vector_shape(self.t.pool, self.t.env, t).unwrap_or_else(|| {
             Err(NotImplemented::bug(
                 Stage::Emit,
                 "a vector of no vector type",
             ))
-        })
+        });
+        // The lane's number, the lanes and whether it is a mask.
+        self.rec.ask("vector_shape", t, || {
+            let of = |s: &VectorShape| (s.lane as u32, s.lanes, s.mask);
+            shape.as_ref().ok().map(of)
+        });
+        shape
     }
 
     /// Whether `t` is one register piece, full or narrower.

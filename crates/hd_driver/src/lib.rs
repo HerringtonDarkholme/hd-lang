@@ -4711,13 +4711,23 @@ impl Run<'_> {
         let from_fn = names.member(owner, PathKind::Member, "from_fn");
         let from_list = names.member(owner, PathKind::Member, "from_list");
         let b = &names.known.boundary;
-        let changed = hd_opt::simd_reference::fold(
-            &self.pool,
+        let items = (from_fn, from_list, b.push, b.list_with_capacity);
+        let changed = hd_tir::replay::pass(
+            || Some((&self.pool, &self.paths, &self.syms)),
+            "simd_reference",
             body,
-            from_fn,
-            from_list,
-            b.push,
-            b.list_with_capacity,
+            |body, rec| {
+                rec.given("items", items);
+                let (from_fn, from_list, push, with_capacity) = items;
+                hd_opt::simd_reference::fold(
+                    &self.pool,
+                    body,
+                    from_fn,
+                    from_list,
+                    push,
+                    with_capacity,
+                )
+            },
         );
         if !changed {
             return hash;
@@ -6413,6 +6423,15 @@ impl Run<'_> {
                 .held_index()
                 .map_or_else(|| "?".to_owned(), |index| unit_stage::hint_rows(index, key)),
             "std" => return self.std_job(),
+            // The units whose implementations neither their trait nor their
+            // type leads to, in the closure of a unit under check. A unit
+            // whose closure does not read is not checked.
+            "universe" => unit()
+                .and_then(|u| self.check_view([u]))
+                .map_or_default(|c| {
+                    let units: Vec<String> = c.metadata.universe.iter().map(path).collect();
+                    units.join(",")
+                }),
             _ => String::new(),
         };
         answer.into_bytes()
@@ -16440,6 +16459,9 @@ impl Env<'_> {
 }
 
 impl ProgramEnv for Env<'_> {
+    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
+        Some(self.tables())
+    }
     fn float_operator(&self, op: hd_tir::ir::PrimOp, ty: Ty) -> Option<DefId> {
         use hd_tir::ir::PrimOp;
         use hd_types::Prim;

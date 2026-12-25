@@ -271,7 +271,8 @@ pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str])
 }
 
 /// The bodies a check stage gave of a unit of `modules` modules: for each,
-/// its module's index in the unit, its node, and its TIR's wire form
+/// its module's index in the unit, its node, and the wire forms of its TIR
+/// and of what it has beside it (`hd_types::wire::read_beside`)
 /// (`selfhost/src/bin/check_stage.hd`). `None` when they do not read.
 pub(crate) fn bodies(bytes: &[u8], modules: usize) -> Option<Vec<Ported>> {
     let mut out: Vec<Ported> = std::iter::repeat_with(Ported::default)
@@ -280,12 +281,12 @@ pub(crate) fn bodies(bytes: &[u8], modules: usize) -> Option<Vec<Ported>> {
     let mut r = Reader::new(bytes);
     while !r.at_end() {
         let (module, node) = (r.u32(), r.u32());
-        let body = r.blob().to_vec();
+        let (tir, beside) = (r.blob().to_vec(), r.blob().to_vec());
         if !r.ok() {
             return None;
         }
         out.get_mut(module as usize)?
-            .add(hd_base::NodeIdx::from_raw(node), body);
+            .add(hd_base::NodeIdx::from_raw(node), tir, beside);
     }
     Some(out)
 }
@@ -306,6 +307,7 @@ mod tests {
         w.u32(1);
         w.u32(7);
         w.blob(b"tir");
+        w.blob(b"beside");
         assert_eq!(bodies(&w.bytes, 2).unwrap().len(), 2);
         assert!(bodies(&w.bytes, 1).is_none());
         assert!(bodies(&w.bytes[..w.bytes.len() - 1], 2).is_none());

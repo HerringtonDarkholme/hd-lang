@@ -1,0 +1,405 @@
+## A signature's dependency map (`ref.dep.position`): the lifetime of each
+## origin slot of its parameters and its result, in layout order over the
+## declared types. A port of `dep_results.rs`'s `DepSig`.
+##
+## Cost: one step a slot of the signature's types.
+use pkg.check.deps.layout.{Key, Layouts, Slot, is_param, local_ref, proj_holds}
+use pkg.resolve.item.{Crossing, FnSig, Generic, ResultPath}
+use pkg.resolve.state.STATIC_LIFETIME
+use pkg.types.pool.{NO_DEPS, Pool}
+
+## The lifetime of an input slot that writes none: its own, this plus the
+## slot's index. A written lifetime is its 1-based place in scope.
+pub let ANON: u32 = 0x10000
+## A result slot that depends on every parameter (`types.opaque.borrows.source`,
+## `ref.dep.suspension.result`).
+pub let ANY: u32 = 0xFFFFFFFF
+## A declared result slot with no source, while lining up; also a slot of
+## [`DepSig.outs`] that depends on nothing.
+pub let NO_SOURCE: u32 = 0xFFFFFFFE
+## The lifetime of a slot written `&'static T` (`ref.static.form`).
+pub let STATIC: u32 = 0xFFFF
+## The mark of a returned slot that names result path `k`: this plus `k`
+## beside its lifetime (`ref.result.path.callee`).
+pub let PATH: u32 = 0x40000000
+
+## What a result slot that writes no lifetime depends on (`ref.dep.elide`).
+@derive(Eq, Debug)
+pub enum Elided:
+    ## The receiver's lifetime, or the parameters' one lifetime.
+    Lifetime(id: u32)
+    ## No reference position.
+    Missing
+    ## Two or more lifetimes, and no reference receiver.
+    Ambiguous
+
+pub struct DepSig:
+    ## Each parameter's declared type and its slots' lifetimes.
+    pub params: List[(u32, List[u32])]
+    ## Each result slot's lifetime; [`NO_SOURCE`] when it has none.
+    pub outs: List[u32]
+    pub ret: u32
+    ## Elision for ordinary local-reference result slots.
+    pub elided: Elided
+    ## The lifetimes a result with no slot of its own may depend on as a
+    ## whole: its projections'.
+    pub whole: List[u32] = []
+
+# The one lifetime of `ids` (`ref.dep.elide`).
+fn one_id(ids: &List[u32]) -> Elided:
+    if ids.is_empty():
+        return .Missing
+    if ids.all(fn(x): *x == ids[0]): .Lifetime(ids[0]) else: .Ambiguous
+
+# What a suspension in a result depends on (`ref.dep.suspension.result`): the
+# parameters' one lifetime, or every parameter under two or more.
+fn hold_id(params: &List[(u32, List[u32])]) -> u32:
+    let mut all: List[u32] = []
+    for (_, ids) in params:
+        for id in ids:
+            all.push(*id)
+    match one_id(&all):
+        .Lifetime(id) => id
+        .Missing => NO_SOURCE
+        .Ambiguous => ANY
+
+## The entries of `ids`, one per slot of `t`, at its reference slots.
+pub fn ref_ids_of(ls: &mut Layouts, t: u32, ids: &List[u32]) -> List[u32]:
+    let mut out: List[u32] = []
+    slots := &ls.of(t).slots
+    for k in 0..slots.len():
+        if k < ids.len() && !slots[k].fun && !slots[k].whole:
+            out.push(ids[k])
+    out
+
+# Reads the written lifetimes of a signature in order: a type's reference
+# slots at `at`, its suspensions' at `held`.
+struct Written:
+    ids: List[u32]
+    # Whether the parameters' slots may take a written lifetime.
+    trust: bool
+    at: usize = 0
+    held: usize
+    # The slots of the parameters so far.
+    slots: usize = 0
+
+impl Written:
+    fn next_held(&mut self) -> u32:
+        self.held += 1
+        self.ids.get(self.held - 1).unwrap_or(0)
+
+    # The lifetimes of the slots of a declared parameter type `t`: a
+    # reference slot's as written, or its own; a capture slot's its own.
+    fn of(&mut self, ls: &mut Layouts, t: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        for s in &ls.of(t).slots:
+            own := ANON + u32(self.slots)
+            self.slots += 1
+            let id: u32 = 0
+            if s.hold:
+                id = self.next_held()
+            else if !s.fun && !s.whole:
+                id = if self.trust: self.ids.get(self.at).unwrap_or(0) else: 0
+                self.at += 1
+            out.push(if id != 0: id else: own)
+        out
+
+fn borrows(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Opaque(_, _, _, _, _) => true
+        _ => false
+
+fn is_uncounted(pool: &Pool, t: u32) -> bool:
+    match local_ref(pool, t):
+        .Some((counted, _)) => !counted
+        .None => false
+
+## The map of a signature: `written` has one lifetime per reference slot of
+## `params` and then of `ret`, 0 where none is written, then one per
+## suspension.
+pub fn dep_sig(
+    ls: &mut Layouts,
+    params: &List[(u32, u32)],
+    has_receiver: bool,
+    ret: u32,
+    written: &List[u16],
+) -> DepSig:
+    let ref_ins: usize = 0
+    for (_, t) in params:
+        ref_ins += ls.u.names.pool.ref_slots(t)
+    ref_outs := ls.u.names.pool.ref_slots(ret)
+    trust_out := written.len() >= ref_ins + ref_outs
+    let mut w = Written {
+        ids: [for l in written => u32(*l)],
+        trust: written.len() >= ref_ins,
+        held: ref_ins + ref_outs,
+    }
+    ps := [for (_, t) in params => (t, w.of(ls, t))]
+    let mut firsts: List[u32] = []
+    if has_receiver && !ps.is_empty() && is_uncounted(&ls.u.names.pool, ps[0]._0):
+        firsts = ref_ids_of(ls, ps[0]._0, &ps[0]._1)
+    let elided: Elided = if !firsts.is_empty():
+        .Lifetime(firsts[0])
+    else:
+        let mut ids: List[u32] = []
+        for k in (if has_receiver: 1usize else: 0)..ps.len():
+            ids.extend(ref_ids_of(ls, ps[k]._0, &ps[k]._1))
+        one_id(&ids)
+    held := hold_id(&ps)
+    let r: usize = 0
+    let mut outs: List[u32] = []
+    for s in &ls.of(ret).slots:
+        if s.hold:
+            id := w.next_held()
+            outs.push(if id != 0: id else: held)
+        else if s.whole || s.fun:
+            # A `fn(..)` result holds no local reference
+            # (`ref.local.fn-static`).
+            outs.push(NO_SOURCE)
+        else:
+            id := if trust_out: w.ids.get(ref_ins + r).unwrap_or(0) else: 0
+            r += 1
+            outs.push(if id != 0: id else: unnamed(&ls.u.names.pool, s, &elided))
+    DepSig { params: ps, outs, ret, elided }
+
+# The lifetime of a result slot that writes none. An opaque type with no one
+# lifetime to take borrows from every parameter (`types.opaque.borrows.source`).
+fn unnamed(pool: &Pool, s: &Slot, elided: &Elided) -> u32:
+    match elided:
+        .Lifetime(id) => id
+        _ =>
+            if borrows(pool, s.ty): ANY else: NO_SOURCE
+
+## The map of an item's signature, its result paths and crossing parameters
+## taken in.
+pub fn dep_of(ls: &mut Layouts, sig: &FnSig) -> DepSig:
+    let mut out = dep_sig(ls, &sig.params, sig.receiver, sig.ret, &sig.lifetimes)
+    out.take_paths(ls, &sig.paths)
+    out
+
+## The layout slot of each result reference slot of `ret` that names a field
+## path, and its parameter (`ref.result.path.form`).
+pub fn path_slots(ls: &mut Layouts, ret: u32, paths: &List[ResultPath]) -> List[(usize, u32)]:
+    let mut out: List[(usize, u32)] = []
+    if paths.is_empty():
+        return out
+    let j: usize = 0
+    slots := &ls.of(ret).slots
+    for r in 0..slots.len():
+        if slots[r].fun:
+            continue
+        for p in paths:
+            if usize(p.slot) == j:
+                out.push((r, u32(p.param)))
+                break
+        j += 1
+    out
+
+## The map a function type carries (`fn.type.lifetime`), for a call through a
+## function value; `.None` for another type.
+pub fn dep_of_fn(ls: &mut Layouts, t: u32) -> DepSig?:
+    fun := ls.u.names.pool.fn_view(t)
+    let (params, ret) = match ls.u.names.pool.get(fun):
+        .Fn(params, result, _, _, _, _) => (params, result)
+        _ => return .None
+    # An open map's inputs mark which write a lifetime, not which share one.
+    let (ins, written_outs) = match ls.u.names.pool.fn_ty_deps(fun):
+        .Some((ins, outs)) if !outs.is_empty() => (ins, outs)
+        _ => ([], [])
+    # The type writes no lifetime for a suspension: each is past the end.
+    held_at := ins.len()
+    let mut w = Written { ids: ins, trust: true, held: held_at }
+    ps := [for t in ls.u.names.pool.list_items(params) => (t, w.of(ls, t))]
+    let mut ids: List[u32] = []
+    for (t, slots) in &ps:
+        ids.extend(ref_ids_of(ls, t, slots))
+    held := hold_id(&ps)
+    let r: usize = 0
+    let mut outs: List[u32] = []
+    for s in &ls.of(ret).slots:
+        if s.hold:
+            outs.push(held)
+        else if s.whole || s.fun:
+            outs.push(NO_SOURCE)
+        else if r < written_outs.len():
+            l := written_outs[r]
+            r += 1
+            outs.push(if l != 0: l else if borrows(&ls.u.names.pool, s.ty): ANY else: NO_SOURCE)
+    .Some(DepSig { params: ps, outs, ret, elided: one_id(&ids) })
+
+## Splits `lts`, one lifetime per reference slot of `args` in order, into
+## each argument's layout slots; 0 for each slot of an argument whose layout
+## has other slots too.
+pub fn arg_ids(ls: &mut Layouts, args: &List[u32], lts: &List[u32]) -> List[List[u32]]:
+    let at: usize = 0
+    let mut out: List[List[u32]] = []
+    for a in args:
+        n := ls.u.names.pool.ref_slots(*a)
+        slots := &ls.of(*a).slots
+        plain := slots.len() == n && !slots.any(fn(s): s.fun) && at + n <= lts.len()
+        out.push(if plain: lts.slice(at, at + n) else: List::filled(slots.len(), 0))
+        at += n
+    out
+
+## Each lifetime parameter's lifetime of a trait whose arguments' slots have
+## the lifetimes `ids`: the one its argument's slot names, or 0.
+pub fn trait_lifetimes(generics: &List[Generic], ids: &List[List[u32]]) -> List[u32]:
+    let mut out: List[u32] = []
+    for k in 0..generics.len():
+        if generics[k].lifetime:
+            out.push(if k < ids.len(): ids[k].get(0).unwrap_or(0) else: 0)
+    out
+
+## What an implementation's header gives the lifetimes of its trait's method
+## (`ref.lifetime.trait.impl-target`).
+pub struct Header:
+    pub trait_def: u32
+    ## The lifetime the implementation writes for each of the trait's.
+    pub trait_lifetimes: List[u32]
+    ## The lifetime of each slot of the target.
+    pub self_lifetimes: List[u32]
+    ## The lifetime of each slot of each trait argument.
+    pub arg_lifetimes: List[List[u32]]
+    ## How many lifetimes the implementation declares.
+    pub count: usize
+
+impl Header:
+    # A lifetime of the trait's method as the implementation's method counts
+    # it.
+    fn remap(&self, id: u32) -> u32:
+        if id == 0 || id >= ANON:
+            return id
+        at := usize(id) - 1
+        n := self.trait_lifetimes.len()
+        if at < n: self.trait_lifetimes[at] else: u32(self.count + at + 1 - n)
+
+    # The lifetime the header writes at slot `s` of what a trait parameter
+    # stands for, or 0.
+    fn target(&self, owner: u32, index: u16, s: usize) -> u32:
+        if owner != self.trait_def:
+            0
+        else if index == 0:
+            self.self_lifetimes.get(s).unwrap_or(0)
+        else if usize(index) - 1 < self.arg_lifetimes.len():
+            self.arg_lifetimes[usize(index) - 1].get(s).unwrap_or(0)
+        else:
+            0
+
+    # Whether projection `t` holds a trait argument in which the header
+    # writes `id`.
+    fn held(&self, pool: &Pool, t: u32, id: u32) -> bool:
+        for k in 0..self.arg_lifetimes.len():
+            if (
+                self.arg_lifetimes[k].contains(&id)
+                && proj_holds(pool, t, self.trait_def, u16(k + 1))
+            ):
+                return true
+        false
+
+impl DepSig:
+    ## A crossing parameter's closure lends its captured references for the
+    ## lifetime its marker bound names (`ref.frozen.lifetime`).
+    pub fn take_crossing(&mut self, ls: &mut Layouts, crossing: &List[Crossing]) -> void:
+        for c in crossing:
+            if c.lifetime == 0 || usize(c.param) >= self.params.len():
+                continue
+            slots := &ls.of(self.params[usize(c.param)]._0).slots
+            match slots.position(fn(s): s.fun):
+                .Some(k) => self.params[usize(c.param)]._1[k] = u32(c.lifetime)
+                .None => pass
+
+    # `ref.result.path.lifetime`: a result slot that names a field path takes
+    # its parameter's lifetime.
+    fn take_paths(&mut self, ls: &mut Layouts, paths: &List[ResultPath]) -> void:
+        for (r, p) in path_slots(ls, self.ret, paths):
+            if usize(p) < self.params.len() && !self.params[usize(p)]._1.is_empty():
+                self.outs[r] = self.params[usize(p)]._1[0]
+
+    ## The map as a function type carries it: the slots of the parameters
+    ## from `skip` on, then the result's (`fn.type.lifetime.value`).
+    ## `NO_DEPS` when a result slot depends on none of those, as on a bound
+    ## receiver.
+    pub fn to_fn(&self, ls: &mut Layouts, skip: usize) -> u32:
+        let mut ins: List[u32] = []
+        for k in skip..self.params.len():
+            ins.extend(ref_ids_of(ls, self.params[k]._0, &self.params[k]._1))
+        outs := ref_ids_of(ls, self.ret, &self.outs)
+        if outs.any(fn(l): *l == NO_SOURCE || !ins.contains(l)):
+            return NO_DEPS
+        ls.u.names.pool.fn_deps(&ins, &outs)
+
+    ## Takes the map of a body whose declared result has opaque types over to
+    ## its hidden result `hidden`: each slot of a hidden type takes its opaque
+    ## type's lifetime (`types.opaque.borrows.body`).
+    pub fn open(&mut self, ls: &mut Layouts, hidden: u32) -> void:
+        let mut outs: List[u32] = List::filled(ls.count(hidden), NO_SOURCE)
+        match ls.line_up(self.ret, hidden, false):
+            .Some(keys) =>
+                for k in 0..keys.len():
+                    outs[k] = match keys[k]:
+                        .Decl(j) => self.outs.get(j).unwrap_or(NO_SOURCE)
+                        _ => NO_SOURCE
+            .None => pass
+        self.outs = outs
+        self.ret = hidden
+
+    ## Whether the result depends on any input.
+    pub fn depends(&self) -> bool:
+        (
+            self.outs.any(fn(l): *l != NO_SOURCE)
+            || !self.whole.is_empty()
+            || (match &self.elided:
+                .Lifetime(_) => true
+                _ => false)
+        )
+
+    ## Every lifetime the result may depend on, for a value whose slots do
+    ## not line up with the result's.
+    pub fn all_ids(&self) -> List[u32]:
+        let mut ids: List[u32] = [for l in &self.outs if *l != NO_SOURCE => *l]
+        match &self.elided:
+            .Lifetime(id) => ids.push(id)
+            _ => pass
+        for l in &self.whole:
+            ids.push(*l)
+        ids.sort()
+        ids.dedup()
+        ids
+
+    ## The lifetimes of the result's top slots as those of a value of type
+    ## `t`: one a slot, or for another shape every lifetime for each.
+    pub fn result_ids(&self, ls: &mut Layouts, t: u32) -> List[List[u32]]:
+        have := ls.of(t)
+        want := ls.of(self.ret)
+        if have.tops.len() != want.tops.len() || have.tops.is_empty():
+            return [for _ in 0..have.width => self.all_ids()]
+        let mut out: List[List[u32]] = []
+        for r in &want.tops:
+            l := self.outs.get(*r).unwrap_or(NO_SOURCE)
+            out.push(if l != NO_SOURCE: [l] else: [])
+        out
+
+    ## Whether the result slot of lifetime `id` may depend on slot `s` of
+    ## parameter `p`: a slot of that lifetime, or one behind it, whose
+    ## referent outlives it (`ref.dep.return`).
+    pub fn allows(&self, ls: &mut Layouts, p: usize, s: usize, id: u32) -> bool:
+        if p >= self.params.len():
+            return false
+        id == ANY || within(ls, self.params[p]._0, &self.params[p]._1, s, id)
+
+## Whether slot `s` of a value of type `t`, whose slots have the lifetimes
+## `ids`, has lifetime `id` or lies behind a slot that does.
+pub fn within(ls: &mut Layouts, t: u32, ids: &List[u32], s: usize, id: u32) -> bool:
+    if s < ids.len() && ids[s] == id:
+        return true
+    slots := &ls.of(t).slots
+    for k in 0..slots.len():
+        if k < s && k < ids.len() && ids[k] == id && s < slots[k].end:
+            return true
+    false
+
+tests:
+    it("one lifetime elides, two are ambiguous"):
+        assert_equal(one_id(&[4, 4]), Elided.Lifetime(4))
+        assert_equal(one_id(&[]), Elided.Missing)
+        assert_equal(one_id(&[4, 5]), Elided.Ambiguous)

@@ -1,0 +1,750 @@
+## The origin slots of types (`ref.dep.position`), and how the slots of a
+## declared type lie in its instance: a port of `dep_results.rs`'s `Layout`,
+## `Layouts` and `line_up`.
+##
+## Cost: each type is laid out once for a [`Layouts`]' lifetime, a part with
+## no slots is entered once, and a line-up checks each distinct pair of parts
+## once. Every walk keeps its own stack.
+use std.cmp.min
+use std.collections.Set
+use pkg.check.deps.escape.{Escapes, holds_local_ref}
+use pkg.resolve.item.{Field, Generic}
+use pkg.resolve.state.{STATIC_LIFETIME, Unit}
+use pkg.types.intern.NONE
+use pkg.types.pool.{Pool, VOID}
+
+## The most origin slots a type may have (`hd_base::limits::REFERENCES`).
+let REFERENCES: u32 = 1024
+
+## Whether each type asked about has more origin slots than the limit
+## allows, a part counted at each of its uses (`SlotCounts`).
+##
+## Cost: one visit to each distinct part of the types of a body.
+pub struct SlotCounts:
+    suspend: u32
+    counts: Map[u32, u32] = {}
+
+impl SlotCounts:
+    pub fn new(suspend: u32) -> SlotCounts:
+        SlotCounts { suspend }
+
+    pub fn over(&mut self, pool: &Pool, t: u32) -> bool:
+        let mut stack: List[(u32, bool)] = [(t, false)]
+        while true:
+            let .Some((at, done)) = stack.pop() else:
+                break
+            if self.counts.contains_key(&at):
+                continue
+            let mut parts: List[u32] = []
+            own := self.parts(pool, at, &mut parts)
+            if done:
+                let n = own
+                for p in &parts:
+                    n = min(n + self.counts[p], REFERENCES + 1)
+                self.counts[at] = n
+            else:
+                stack.push((at, true))
+                for p in &parts:
+                    stack.push((*p, false))
+        self.counts[&t] > REFERENCES
+
+    # Puts the parts of `t` whose slots it has into `out`, and returns how
+    # many slots it adds.
+    fn parts(&self, pool: &Pool, t: u32, out: &mut List[u32]) -> u32:
+        match pool.get(t):
+            .Ref(inner, _, counted) =>
+                out.push(inner)
+                return if counted: 0 else: 1
+            .Opaque(_, _, borrows, _, _) =>
+                return if borrows: 1 else: 0
+            .TraitValue(_, args, _) => out.extend(pool.list_items(args))
+            .Adt(d, args) =>
+                out.extend(pool.list_items(args))
+                match d:
+                    .Declared(def) if def == self.suspend => return 1
+                    _ => pass
+            _ =>
+                return if capture_slot(pool, t): 1 else: 0
+        0
+
+## One origin slot of a type.
+pub struct Slot:
+    ## A local reference type, a borrowing opaque type, or a function type,
+    ## whose slot holds what its closure captures.
+    pub ty: u32
+    ## Whether it is a function type's capture slot, or a suspension's.
+    pub fun: bool
+    ## Whether it is a suspension's slot, which holds what its call's
+    ## arguments hold (`ref.dep.suspension`).
+    pub hold: bool
+    ## Whether it is at the top, outside another reference.
+    pub top: bool
+    ## One past the last slot behind it.
+    pub end: usize
+    ## Whether it is a function type written inside another type, which holds
+    ## no captured origins (`ref.generic.outlives.written`).
+    pub written: bool = false
+    ## Whether a `*mut` holds it, which every copy shares: it is related both
+    ## ways, as behind a `&mut`.
+    pub shared_mut: bool = false
+    ## Whether it is the one origin set of a referent with no slot of its own
+    ## that holds origins, as `S::Item` behind `&mut S::Item`.
+    pub whole: bool = false
+
+## The origin slots of a type in pre-order: each local reference type outside
+## function types, through counted references, each borrowing opaque type,
+## each function type outside another, each suspension after its result's
+## slots, and one whole slot for a referent with none that holds origins.
+pub struct Layout:
+    pub slots: List[Slot]
+    ## The top slots.
+    pub tops: List[usize]
+    ## How many origin sets a value has: one per top slot, or one for a trait
+    ## value with none; 0 when it may hold no origins.
+    pub width: usize
+
+## Which slot of a declared type a slot of its instance is ([`Layouts.line_up`]).
+@derive(Eq, Hash, Debug)
+pub enum Key:
+    ## The declared type's slot `k`.
+    Decl(k: usize)
+    ## Slot `s` of what a type parameter stands for; slot 0 also for the
+    ## whole of one with no slot of its own.
+    Param(owner: u32, index: u16, s: usize)
+    ## A slot of projection `t` of a type parameter, as `P::Out`, in a call's
+    ## line-up only.
+    AllOf(owner: u32, index: u16, t: u32)
+    ## A slot of an opaque type that does not borrow.
+    Nothing
+
+## A field's slot that is no one slot of its instance.
+pub let ALL_SLOTS: usize = 0xFFFF_FFFF
+
+## Where a field's slots lie in an instance's.
+pub struct FieldMap:
+    ## The field's type in the instance.
+    pub ty: u32
+    ## For each of its slots the instance's slot it is, or [`ALL_SLOTS`];
+    ## `.None` where its top slots do not line up, and each takes all.
+    pub at: List[usize]?
+    ## The capture slots of the function types the declaration writes, which
+    ## hold no captured origins.
+    pub written: List[usize]
+    ## The field is written `&'static T`.
+    pub statik: bool
+
+## The slot layouts of the types one check meets, and the slot maps of the
+## fields it projects, each made once.
+pub struct Layouts:
+    pub u: *mut Unit
+    suspend: u32
+    types: Map[u32, *Layout] = {}
+    # The types whose walk pushed no slot.
+    slotless: Set[u32] = Set::new()
+    # Whether each part met holds a projection of a trait with lifetimes.
+    own_projs: Map[u32, bool] = {}
+    escapes: Escapes = {}
+    fields: Map[(u32, u32, u32), (*FieldMap)?] = {}
+    ## The types entered, for cost tests.
+    pub work: usize = 0
+
+## A `Layouts` for the unit `u`, whose suspension type is `suspend`.
+pub fn layouts(u: *mut Unit, suspend: u32) -> Layouts:
+    Layouts { u, suspend }
+
+pub fn is_dyn(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .TraitValue(_, _, _) => true
+        _ => false
+
+## Whether `t` is a direct function value, which has one checker-only slot
+## for the origins its closure captured.
+pub fn capture_slot(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Fn(_, _, _, _, _, _) => true
+        .Closure(_, _, _, _, _, _) => true
+        _ => false
+
+## What reference type `t` refers to, `void` for another.
+pub fn referent(pool: &Pool, t: u32) -> u32:
+    match pool.get(t):
+        .Ref(inner, _, _) => inner
+        _ => VOID
+
+## Whether reference type `t` is counted, and refers to a trait value.
+pub fn local_ref(pool: &Pool, t: u32) -> (bool, bool)?:
+    match pool.get(t):
+        .Ref(inner, _, counted) => .Some((counted, is_dyn(pool, inner)))
+        _ => .None
+
+## Whether `t` is `&T` or `&mut T`.
+pub fn uncounted(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, _, counted) => !counted
+        _ => false
+
+## Whether `t` is the type parameter `index` of `owner`.
+pub fn is_param(pool: &Pool, t: u32, owner: u32, index: u16) -> bool:
+    match pool.get(t):
+        .Param(o, i) => o == owner && i == index
+        _ => false
+
+pub fn param_of(pool: &Pool, t: u32) -> (u32, u16)?:
+    match pool.get(t):
+        .Param(o, i) => .Some((o, i))
+        _ => .None
+
+## The type parameters `t` holds outside a projection, which a type argument
+## with no slot of its own passes whole, and whether it holds a trait value
+## or an opaque type. Each distinct part is entered once.
+pub fn bare_parts(pool: &Pool, t: u32) -> (List[(u32, u16)], bool):
+    let mut out: List[(u32, u16)] = []
+    let other = false
+    let mut seen: Set[u32] = Set::new()
+    let mut stack = [t]
+    while true:
+        let .Some(at) = stack.pop() else:
+            break
+        if !seen.insert(at):
+            continue
+        match pool.get(at):
+            .TraitValue(_, _, _) => other = true
+            .Opaque(_, _, _, _, _) => other = true
+            .Param(owner, index) => out.push((owner, index))
+            .Assoc(_, _, _, _) => pass
+            _ =>
+                if pool.has_param(at):
+                    pool.children(at, &mut stack)
+    (out, other)
+
+## Whether a slot of what the type parameter `index` of `owner` stands for is
+## part of what projection `proj` holds: it is its base or in its trait's
+## arguments. A trait's own `Self::Item` holds each of the trait's
+## parameters.
+pub fn proj_holds(pool: &Pool, proj: u32, owner: u32, index: u16) -> bool:
+    let mut seen: Set[u32] = Set::new()
+    let mut stack = [proj]
+    while true:
+        let .Some(at) = stack.pop() else:
+            break
+        if !pool.has_param(at) || !seen.insert(at):
+            continue
+        match pool.get(at):
+            .Param(o, i) if o == owner && i == index => return true
+            .Assoc(_, trait_def, self_ty, _) if (
+                owner == trait_def
+                && is_param(pool, self_ty, trait_def, 0)
+            ) =>
+                return true
+            _ => pool.children(at, &mut stack)
+    false
+
+## The lifetime that bounds field type `f` of `def`, a type parameter of
+## `def` bounded by a declared one (`ref.generic.outlives.position`).
+pub fn outlives_field(pool: &Pool, def: u32, generics: &List[Generic], f: u32) -> u16?:
+    match pool.get(f):
+        .Param(owner, index) if owner == def && usize(index) < generics.len() =>
+            l := generics[usize(index)].outlives
+            if l != 0: .Some(l) else: .None
+        _ => .None
+
+# A step of a line-up: a pair of types, or what a pair does after its parts.
+enum Step:
+    Pair(d: u32, t: u32)
+    # The pair is done; its keys start at `start` and its declared slots at
+    # `base`.
+    Done(d: u32, t: u32, start: usize, base: usize)
+    # The whole referent of a local reference.
+    Whole(d: u32, t: u32)
+    # A suspension's slot of retained origins.
+    Retained
+
+# The keys a pair gave: a range of the output, its first declared slot and
+# how many declared slots it took.
+type Lined = (usize, usize, usize, usize)
+
+impl Layouts:
+    pub fn of(&mut self, t: u32) -> *Layout:
+        match self.types.get(&t):
+            .Some(l) => return *l
+            .None => pass
+        let mut slots: List[Slot] = []
+        self.walk(t, &mut slots)
+        pool := &mut *self.u.names
+        for k in 0..slots.len():
+            if slots[k].fun && !slots[k].hold:
+                own := if k == 0:
+                    capture_slot(&pool.pool, t)
+                else:
+                    capture_slot(&pool.pool, referent(&pool.pool, slots[k - 1].ty))
+                slots[k].written = !own
+        tops := [for k in 0..slots.len() if slots[k].top => k]
+        # A trait value may hold a local reference (`trait.dyn.ref.convert`),
+        # and so may a trait's own projection where the trait has lifetimes.
+        width := if !tops.is_empty():
+            tops.len()
+        else if (
+            holds_local_ref(&mut pool.pool, t, &mut self.escapes)
+            || is_dyn(&pool.pool, t)
+            || self.own_proj(t)
+        ):
+            1
+        else:
+            0
+        l := box(Layout { slots, tops, width })
+        self.types[t] = l
+        l
+
+    ## Whether a value of type `t` may have origins.
+    pub fn holds(&mut self, t: u32) -> bool:
+        self.of(t).width > 0
+
+    ## How many slots `t` has.
+    pub fn count(&mut self, t: u32) -> usize:
+        self.of(t).slots.len()
+
+    # Pushes the slots of `t` onto `out`. A part found to have no slots,
+    # which the pool shares between its uses, is not entered again, so a type
+    # of n doubled levels costs n steps; a part with slots is entered once a
+    # use, so a layout's work is its slots' paths.
+    fn walk(&mut self, t: u32, out: &mut List[Slot]) -> void:
+        # A part to enter, or one to finish, with where its slots start.
+        let mut stack: List[(u32, bool, usize?)] = [(t, true, .None)]
+        while true:
+            let .Some((at, top, entered)) = stack.pop() else:
+                break
+            data := self.u.names.pool.get(at)
+            hold := match &data:
+                .Adt(.Declared(def), _) => def == self.suspend
+                _ => false
+            match entered:
+                .Some(start) =>
+                    match &data:
+                        .Ref(inner, mutable, counted) =>
+                            if !counted:
+                                # A referent with no slot of its own that
+                                # holds origins is one place, which a store
+                                # fills whole.
+                                if out.len() == start + 1 && self.whole_referent(inner):
+                                    out.push(
+                                        Slot {
+                                            ty: inner,
+                                            fun: false,
+                                            hold: false,
+                                            top: false,
+                                            end: start + 2,
+                                            whole: true,
+                                        },
+                                    )
+                                out[start].end = out.len()
+                            else if mutable:
+                                for k in start..out.len():
+                                    out[k].shared_mut = true
+                        _ =>
+                            if hold:
+                                out.push(Slot { ty: at, fun: true, hold, top, end: out.len() + 1 })
+                    if out.len() == start:
+                        _ := self.slotless.insert(at)
+                    continue
+                .None => pass
+            if self.slotless.contains(&at):
+                continue
+            self.work += 1
+            stack.push((at, top, .Some(out.len())))
+            fun := capture_slot(&self.u.names.pool, at)
+            slot := Slot { ty: at, fun, hold: false, top, end: out.len() + 1 }
+            match &data:
+                .Ref(inner, _, counted) =>
+                    if !counted:
+                        out.push(slot)
+                    # A counted reference holds its referent's slots, as a
+                    # generic instance does (`ref.local.holding.counted`).
+                    stack.push((inner, top && counted, .None))
+                .Opaque(_, _, borrows, _, _) =>
+                    if borrows:
+                        out.push(slot)
+                .Adt(_, args) => self.enter(args, top, &mut stack)
+                .TraitValue(_, args, _) => self.enter(args, top, &mut stack)
+                _ =>
+                    if fun:
+                        out.push(slot)
+
+    # The items of list `l` as parts to enter, the first on top.
+    fn enter(&self, l: u32, top: bool, stack: &mut List[(u32, bool, usize?)]) -> void:
+        items := self.u.names.pool.list_items(l)
+        let k = items.len()
+        while k > 0:
+            k -= 1
+            stack.push((items[k], top, .None))
+
+    # Whether a referent `t` with no slot of its own still holds origins as a
+    # whole: a projection, or a type holding one, as `S::Item` with
+    # `S < Shelf['a]` (`ref.lifetime.trait.bound-argument`).
+    fn whole_referent(&mut self, t: u32) -> bool:
+        if !self.u.names.pool.has_assoc(t) || is_dyn(&self.u.names.pool, t):
+            return false
+        holds_local_ref(&mut self.u.names.pool, t, &mut self.escapes) || self.own_proj(t)
+
+    # Whether trait `d` has a lifetime parameter.
+    fn lifetimed(&self, d: u32) -> bool:
+        match self.u.item(d):
+            .Some(it) =>
+                it.generics.iter().any(fn(g): g.lifetime)
+            .None => false
+
+    ## Whether `t` holds a trait's own projection, as `Self::Item`, of a
+    ## trait with a lifetime parameter. Each distinct part is answered once
+    ## over the whole check.
+    pub fn own_proj(&mut self, t: u32) -> bool:
+        if !self.u.names.pool.has_assoc(t):
+            return false
+        let mut stack = [(t, false)]
+        let mut parts: List[u32] = []
+        while true:
+            let .Some((n, entered)) = stack.pop() else:
+                break
+            if self.own_projs.contains_key(&n):
+                continue
+            if !self.u.names.pool.has_assoc(n):
+                self.own_projs[n] = false
+                continue
+            parts.clear()
+            own := match self.u.names.pool.get(n):
+                .Assoc(_, trait_def, self_ty, _) =>
+                    is_param(&self.u.names.pool, self_ty, trait_def, 0) && self.lifetimed(trait_def)
+                _ => false
+            if !own:
+                self.u.names.pool.children(n, &mut parts)
+            if own || entered || parts.is_empty():
+                let any = own
+                for p in &parts:
+                    any = any || self.own_projs.get(p).copied().unwrap_or(false)
+                self.own_projs[n] = any
+            else:
+                stack.push((n, true))
+                for p in &parts:
+                    stack.push((*p, false))
+        self.own_projs.get(&t).copied().unwrap_or(false)
+
+    ## The projections a value of type `t` holds where its layout has no slot
+    ## for them, as `List[S::Item]`, each outermost one, and whether it holds
+    ## a trait value or an opaque type besides.
+    pub fn wholes(&mut self, t: u32) -> (List[u32], bool):
+        let mut out: List[u32] = []
+        let other = false
+        if self.count(t) != 0 || !self.u.names.pool.has_assoc(t):
+            return (out, other)
+        let mut seen: Set[u32] = Set::new()
+        let mut stack = [t]
+        while true:
+            let .Some(at) = stack.pop() else:
+                break
+            if !seen.insert(at):
+                continue
+            match self.u.names.pool.get(at):
+                .Assoc(_, _, _, _) => out.push(at)
+                .TraitValue(_, _, _) => other = true
+                .Opaque(_, _, _, _, _) => other = true
+                _ => self.u.names.pool.children(at, &mut stack)
+        (out, other)
+
+    ## Lines the instantiated type `t` up with the declared `d`: the key of
+    ## each slot of `t`, in layout order; `.None` where the shapes differ. In
+    ## a `call`'s argument or result (`ref.generic.call`), a projection of a
+    ## type parameter keys as [`Key.AllOf`].
+    ##
+    ## Each distinct pair is checked once; another use replays its keys with
+    ## the declared slots moved to the current position.
+    pub fn line_up(&mut self, d: u32, t: u32, call: bool) -> List[Key]?:
+        let mut memo: Map[(u32, u32), Lined] = {}
+        let next: usize = 0
+        let mut keys: List[Key] = []
+        let mut stack: List[Step] = [.Pair(d, t)]
+        while true:
+            let .Some(step) = stack.pop() else:
+                break
+            self.work += 1
+            match step:
+                .Done(a, b, start, base) => memo[(a, b)] = (start, keys.len(), base, next - base)
+                .Retained =>
+                    keys.push(.Decl(next))
+                    next += 1
+                .Whole(a, b) => next = self.whole_key(a, b, call, next, &mut keys)
+                .Pair(a, b) =>
+                    match memo.get(&(a, b)).copied():
+                        .Some((start, end, base, advance)) =>
+                            for k in start..end:
+                                keys.push(
+                                    (match keys[k]:
+                                        .Decl(slot) => .Decl(next + (slot - base))
+                                        key => key)
+                                )
+                            next += advance
+                            continue
+                        .None => pass
+                    stack.push(.Done(a, b, keys.len(), next))
+                    next = self.pair(a, b, call, next, &mut keys, &mut stack)?
+        .Some(keys)
+
+    # One pair of a line-up: its own keys, and its parts pushed in reverse.
+    # Returns the next declared slot, or `.None` where the shapes differ.
+    fn pair(
+        &mut self,
+        d: u32,
+        t: u32,
+        call: bool,
+        next: usize,
+        keys: &mut List[Key],
+        stack: &mut List[Step],
+    ) -> usize?:
+        pool := &self.u.names
+        dd := pool.pool.get(d)
+        match &dd:
+            .Param(owner, index) =>
+                for s in 0..self.count(t):
+                    keys.push(.Param(owner, index, s))
+                return .Some(next)
+            # Each slot of an opaque type's hidden type, or of its instance,
+            # takes the opaque type's lifetime (`types.opaque.borrows`).
+            .Opaque(_, _, borrows, _, _) =>
+                for _ in 0..self.count(t):
+                    keys.push(if borrows: .Decl(next) else: .Nothing)
+                return .Some(if borrows: next + 1 else: next)
+            .Assoc(_, _, self_ty, _) if call =>
+                match param_of(&pool.pool, self_ty):
+                    .Some((owner, index)) =>
+                        for _ in 0..self.count(t):
+                            keys.push(.AllOf(owner, index, d))
+                        return .Some(next)
+                    .None => pass
+            _ => pass
+        td := pool.pool.get(t)
+        match (&dd, &td):
+            (.Ref(a, _, counted), .Ref(b, _, other)) if counted == other =>
+                if !counted:
+                    keys.push(.Decl(next))
+                    stack.push(.Whole(d, t))
+                stack.push(.Pair(a, b))
+                return .Some(if counted: next else: next + 1)
+            (.Adt(x, a), .Adt(y, b)) if x == y =>
+                # A suspension's retained origins follow its result's slots.
+                match x:
+                    .Declared(def) if def == self.suspend => stack.push(.Retained)
+                    _ => pass
+                return self.pairs(a, b, next, stack)
+            (.TraitValue(x, a, _), .TraitValue(y, b, _)) if x == y =>
+                return self.pairs(a, b, next, stack)
+            _ => pass
+        # A function value's one capture slot.
+        if capture_slot(&pool.pool, d) && capture_slot(&pool.pool, t):
+            keys.push(.Decl(next))
+            return .Some(next + 1)
+        if self.count(d) == 0 && self.count(t) == 0: .Some(next) else: .None
+
+    fn pairs(&self, a: u32, b: u32, next: usize, stack: &mut List[Step]) -> usize?:
+        xs := self.u.names.pool.list_items(a)
+        ys := self.u.names.pool.list_items(b)
+        if xs.len() != ys.len():
+            return .None
+        let k = xs.len()
+        while k > 0:
+            k -= 1
+            stack.push(.Pair(xs[k], ys[k]))
+        .Some(next)
+
+    # The whole slot of each side's referent: the declared one, or what a
+    # type parameter there stands for whole, its slot 0.
+    fn whole_key(&mut self, d: u32, t: u32, call: bool, next: usize, keys: &mut List[Key]) -> usize:
+        inner := referent(&self.u.names.pool, d)
+        of_d := self.has_whole(d)
+        of_t := self.has_whole(t)
+        if of_d:
+            if of_t:
+                keys.push(.Decl(next))
+            return next + 1
+        if of_t:
+            let (bare, _) = bare_parts(&self.u.names.pool, inner)
+            if !bare.is_empty():
+                let (owner, index) = bare[0]
+                keys.push(.Param(owner, index, 0))
+            else if call:
+                keys.push(self.param_proj(inner))
+            else:
+                keys.push(.Nothing)
+        next
+
+    fn has_whole(&mut self, r: u32) -> bool:
+        l := self.of(r)
+        l.slots.len() > 1 && l.slots[1].whole
+
+    # The first projection of a type parameter in `t`, as `Self::Item` of a
+    # trait with no lifetimes.
+    fn param_proj(&self, t: u32) -> Key:
+        pool := self.u.names
+        let mut seen: Set[u32] = Set::new()
+        let mut stack = [t]
+        while true:
+            let .Some(at) = stack.pop() else:
+                break
+            if !seen.insert(at):
+                continue
+            match pool.pool.get(at):
+                .Assoc(_, _, self_ty, _) =>
+                    match param_of(&pool.pool, self_ty):
+                        .Some((owner, index)) => return .AllOf(owner, index, at)
+                        .None => pass
+                _ => pass
+            pool.pool.children(at, &mut stack)
+        .Nothing
+
+    ## Written lifetimes by origin slot, with zero for capture and whole
+    ## slots. A suspension's lifetime follows the reference slots
+    ## (`ref.dep.suspension.lifetime`).
+    pub fn slot_lifetimes(&mut self, f: u32, lifetimes: &List[u16]) -> List[u16]:
+        let r: usize = 0
+        let h = self.u.names.pool.ref_slots(f)
+        let mut out: List[u16] = []
+        for s in &self.of(f).slots:
+            if s.whole || (s.fun && !s.hold):
+                out.push(0)
+            else if s.hold:
+                out.push(lifetimes.get(h).unwrap_or(0))
+                h += 1
+            else:
+                out.push(lifetimes.get(r).unwrap_or(0))
+                r += 1
+        out
+
+    ## The slot of an instance with arguments `args` that the `l`th lifetime
+    ## of `generics`, 1-based, lies in: that argument's one top slot.
+    pub fn lifetime_slot(&mut self, generics: &List[Generic], args: &List[u32], l: u16) -> usize?:
+        if l == 0:
+            return .None
+        let left = l
+        let start: usize = 0
+        for k in 0..generics.len():
+            if k >= args.len():
+                return .None
+            if generics[k].lifetime:
+                left -= 1
+                if left == 0:
+                    lay := self.of(args[k])
+                    return if lay.tops.len() == 1: .Some(start + lay.tops[0]) else: .None
+            start += self.count(args[k])
+        .None
+
+    ## Field `j` of `t`, of variant `variant` or `NONE` for a struct's or a
+    ## product's, made once.
+    pub fn field(&mut self, t: u32, variant: u32, j: u32) -> (*FieldMap)?:
+        key := (t, variant, j)
+        match self.fields.get(&key):
+            .Some(known) => return *known
+            .None => pass
+        made := self.field_map(t, variant, usize(j))
+        self.fields[key] = made
+        made
+
+    # The first slot of element `k` among consecutive `parts`.
+    fn start_of(&mut self, parts: &List[u32], k: usize) -> usize:
+        let at: usize = 0
+        for i in 0..k:
+            at += self.count(parts[i])
+        at
+
+    fn run(&mut self, start: usize, t: u32) -> List[usize]:
+        [for k in start..start + self.count(t) => k]
+
+    fn field_map(&mut self, t: u32, variant: u32, j: usize) -> (*FieldMap)?:
+        match self.u.names.pool.get(t):
+            .Adt(.Product(_), _) if variant == NONE =>
+                let (es, _) = self.u.names.pool.product_parts(t)?
+                if j >= es.len():
+                    return .None
+                start := self.start_of(&es, j)
+                at := self.run(start, es[j])
+                .Some(box(FieldMap { ty: es[j], at: .Some(at), written: [], statik: false }))
+            .Adt(.Declared(def), args) =>
+                item := self.u.item(def)?
+                field := match &item.data:
+                    .Struct(fields, _) if variant == NONE => fields.get_ref(j)?.clone()
+                    .Enum(shared, variants, _) if variant != NONE && shared.is_empty() =>
+                        variants.get_ref(usize(variant))?.fields.get_ref(j)?.clone()
+                    _ => return .None
+                .Some(box(self.declared_field(def, &item.generics, args, &field)))
+            _ => .None
+
+    # Where the slots of field `field` of `def` lie in its instance at the
+    # type list `args`.
+    fn declared_field(
+        &mut self,
+        def: u32,
+        generics: &List[Generic],
+        args: u32,
+        field: &Field,
+    ) -> FieldMap:
+        f := field.ty
+        items := self.u.names.pool.list_items(args)
+        ty := self.u.names.pool.subst_owner(f, def, &items)
+        bound := outlives_field(&self.u.names.pool, def, generics, f)
+        param := param_of(&self.u.names.pool, f)
+        decl := self.of(f)
+        inst := self.of(ty)
+        let at: List[usize]? = .None
+        match bound:
+            # `ref.generic.outlives.position`
+            .Some(l) =>
+                at = match self.lifetime_slot(generics, &items, l):
+                    .Some(s) => .Some(List::filled(inst.slots.len(), s))
+                    .None => .None
+            .None =>
+                match param:
+                    .Some((owner, index)) if owner == def && usize(index) < items.len() =>
+                        start := self.start_of(&items, usize(index))
+                        at = .Some(self.run(start, ty))
+                    _ => at = self.named_slots(field, generics, &items, &*decl, &*inst)
+        # A capture slot of a function type the field's type writes, not one a
+        # type argument brings.
+        let mut written: List[usize] = []
+        match self.line_up(f, ty, false):
+            .Some(keys) =>
+                for k in 0..keys.len():
+                    match keys[k]:
+                        .Decl(d) if (
+                            d < decl.slots.len()
+                            && decl.slots[d].fun
+                            && !decl.slots[d].hold
+                        ) =>
+                            written.push(k)
+                        _ => pass
+            .None => pass
+        FieldMap {
+            ty,
+            at,
+            written,
+            statik: (
+                field.lifetimes.first() == .Some(STATIC_LIFETIME)
+                && uncounted(&self.u.names.pool, f)
+            ),
+        }
+
+    # `ref.lifetime.struct.read`: each slot of a field lies in the position of
+    # the lifetime it names, so a field of several lifetimes maps each slot on
+    # its own. A slot a type argument adds behind a reference is no one slot.
+    fn named_slots(
+        &mut self,
+        field: &Field,
+        generics: &List[Generic],
+        items: &List[u32],
+        decl: &Layout,
+        inst: &Layout,
+    ) -> List[usize]?:
+        lts := self.slot_lifetimes(field.ty, &field.lifetimes)
+        if decl.tops.len() != inst.tops.len() || decl.tops.is_empty():
+            return .None
+        let mut at: List[usize] = List::filled(inst.slots.len(), ALL_SLOTS)
+        if decl.slots.len() == inst.slots.len():
+            for k in 0..lts.len():
+                at[k] = self.lifetime_slot(generics, items, lts[k]).unwrap_or(ALL_SLOTS)
+        for k in 0..decl.tops.len():
+            at[inst.tops[k]] = self.lifetime_slot(generics, items, lts[decl.tops[k]])?
+        .Some(at)

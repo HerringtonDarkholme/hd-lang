@@ -1,0 +1,229 @@
+## Which instructions of a body may run after which: a port of `Order` in
+## `dep_results/constraints/exclusive.rs`.
+##
+## Rust hd compares two lists of ancestors a question. Here each instruction
+## has its depth, and what follows it in its block is known from one pass, so
+## a question costs the depth of its two instructions.
+use pkg.resolve.src.Src
+use pkg.tir.body.{Body, L_PARAM, word}
+use pkg.tir.tag.{BLOCK, BREAK, CALL, CONTINUE, IF, LOOP, MATCH, RETURN, SWITCH_INT, SWITCH_TAG}
+use pkg.tir.topo.{Topology, topology}
+use pkg.types.intern.NONE
+use pkg.types.pool.NEVER
+
+# What a later statement of an instruction's block does and never comes back
+# from: leaves the function, breaks a loop, or starts its next round.
+let LEAVES: u8 = 1
+let BREAKS: u8 = 2
+let CONTINUES: u8 = 4
+
+pub struct Order['a]:
+    b: &'a Body
+    src: *Src
+    pub topo: Topology
+    # What runs each instruction, or `NONE`, and its distance from the root.
+    up: List[u32] = []
+    depth: List[u32] = []
+    rest: List[u8] = []
+
+# Two instructions' nearest common ancestor and its child on the way to each,
+# `NONE` where the instruction is the ancestor itself.
+struct Meet:
+    at: u32
+    x: u32
+    y: u32
+
+impl['a] Order['a]:
+    pub fn new(b: &'a Body, src: *Src) -> Order['a]:
+        topo := topology(b)
+        n := b.len()
+        let mut out = Order { b, src, topo }
+        out.rest = List::filled(n, 0)
+        for i in 0..n:
+            t := &out.topo
+            out.up.push(if t.is_root[i]: NONE else if t.owner[i] == NONE: t.blk[i] else: t.owner[i])
+            if b.tags[i] == BLOCK:
+                let after: u8 = 0
+                list := b.record(b.a[i])
+                let k = list.len()
+                while k > 0:
+                    k -= 1
+                    s := usize(list[k])
+                    if out.topo.blk[s] == word(i):
+                        out.rest[s] = after
+                    if b.ty[s] == NEVER:
+                        tag := b.tags[s]
+                        if tag == RETURN || tag == CALL:
+                            after |= LEAVES
+                        else if tag == BREAK:
+                            after |= BREAKS
+                        else if tag == CONTINUE:
+                            after |= CONTINUES
+        # A block runs its list, and what runs a block comes after it.
+        out.depth = List::filled(n, 0)
+        let k = n
+        while k > 0:
+            k -= 1
+            p := out.up[k]
+            if p != NONE && usize(p) > k:
+                out.depth[k] = out.depth[usize(p)] + 1
+        out
+
+    ## What runs `x`, or `NONE` for a root.
+    pub fn parent(&self, x: u32) -> u32:
+        self.up[usize(x)]
+
+    ## Whether `x` is a block that lists `c`'s block's statement `c`, whose
+    ## later statements have one of `kinds`.
+    fn then(&self, c: u32, kinds: u8) -> bool:
+        p := self.up[usize(c)]
+        (
+            self.rest[usize(c)] & kinds != 0
+            && p != NONE
+            && self.b.tags[usize(p)] == BLOCK
+            && self.topo.blk[usize(c)] == p
+        )
+
+    fn meet(&self, x0: u32, y0: u32) -> Meet?:
+        let x = x0
+        let y = y0
+        let bx = NONE
+        let by = NONE
+        while x != y:
+            dx := self.depth[usize(x)]
+            dy := self.depth[usize(y)]
+            if dx >= dy:
+                bx = x
+                x = self.up[usize(x)]
+            if dy >= dx:
+                by = y
+                y = self.up[usize(y)]
+            if x == NONE || y == NONE:
+                return .None
+        .Some(Meet { at: x, x: bx, y: by })
+
+    ## Whether `y` may run after `x` where local `h` keeps its value from one
+    ## round of a loop to the next.
+    pub fn hop(&self, x: u32, y: u32, h: u32) -> bool:
+        self.after(x, y, h)
+
+    ## Whether `y` may run after `x` within one round of each loop around both.
+    pub fn flows(&self, x: u32, y: u32) -> bool:
+        self.after(x, y, NONE)
+
+    fn after(&self, x: u32, y: u32, holder: u32) -> bool:
+        let .Some(m) = self.meet(x, y) else:
+            return x < y
+        if holder != NONE && self.again(x, m.at, holder):
+            return true
+        tag := self.b.tags[usize(m.at)]
+        # A `match` decides before any arm runs, wherever its decision is
+        # numbered.
+        first := if tag == MATCH: self.decision(m.at) else: NONE
+        before := if tag == MATCH && m.x != NONE && m.y != NONE && (m.x == first) != (m.y == first):
+            m.x == first
+        else:
+            x < y
+        before && !self.apart(tag, first, &m) && !self.ends(x, m.at)
+
+    fn decision(&self, at: u32) -> u32:
+        self.b.at(usize(self.b.b[usize(at)]) + 1).unwrap_or(NONE)
+
+    # Whether a loop at `top` or around it brings `x`'s effect back, `h`
+    # living outside it, and nothing after `x` leaves the loop first.
+    fn again(&self, x: u32, top: u32, h: u32) -> bool:
+        need := self.depth[usize(top)]
+        let leaves = false
+        let breaks = false
+        let c = x
+        # Whether `c`'s block is itself below the loop looked at.
+        let pending: u8 = 0
+        while c != NONE:
+            if self.b.tags[usize(c)] == LOOP:
+                if self.depth[usize(c)] <= need && !leaves && !breaks && self.outside(h, c):
+                    return true
+                breaks = false
+                pending &= LEAVES
+            # The statements after `c` in its block count for a loop above
+            # that block.
+            leaves = leaves || pending & LEAVES != 0
+            breaks = breaks || pending & BREAKS != 0
+            pending = if self.then(c, LEAVES | BREAKS): self.rest[usize(c)] else: 0
+            c = self.up[usize(c)]
+        false
+
+    # Whether the two lie in arms of which one alone runs.
+    fn apart(&self, tag: u8, first: u32, m: &Meet) -> bool:
+        if m.x == NONE || m.y == NONE || m.x == m.y:
+            return false
+        if tag == IF || tag == SWITCH_TAG || tag == SWITCH_INT:
+            return true
+        tag == MATCH && m.x != first && m.y != first
+
+    # Whether control leaves after `x` before it comes back to `top`.
+    fn ends(&self, x: u32, top: u32) -> bool:
+        let c = x
+        while c != top && c != NONE && self.up[usize(c)] != top:
+            if self.then(c, LEAVES | CONTINUES):
+                return true
+            c = self.up[usize(c)]
+        false
+
+    ## Whether `at` runs before the use `user`: before it, or in the part of
+    ## a `match` that decides on the value it uses.
+    pub fn before_use(&self, at: u32, user: u32) -> bool:
+        if !self.flows(at, user):
+            return false
+        child := self.child_in(at, user)
+        if child == NONE:
+            return at != user
+        self.b.tags[usize(user)] == MATCH && self.decision(user) == child
+
+    # The child of `top` that `x` lies in, or `NONE` when it lies in none.
+    fn child_in(&self, x: u32, top: u32) -> u32:
+        need := self.depth[usize(top)]
+        let c = x
+        while c != NONE && self.depth[usize(c)] > need + 1:
+            c = self.up[usize(c)]
+        if c != NONE && self.up[usize(c)] == top: c else: NONE
+
+    ## Whether a store of `sets` surely runs after `x` and before `y`, and so
+    ## replaces what `x` gave the local.
+    pub fn kills(&self, sets: &List[u32], x: u32, y: u32) -> bool:
+        for s in sets:
+            blk := self.topo.blk[usize(*s)]
+            if blk == NONE:
+                continue
+            cy := self.child_in(y, blk)
+            if cy == NONE:
+                continue
+            pos := self.topo.pos[usize(*s)]
+            to := self.topo.pos[usize(cy)]
+            if pos >= to:
+                continue
+            cx := self.child_in(x, blk)
+            if cx == NONE:
+                if x != blk:
+                    return true
+                continue
+            from := self.topo.pos[usize(cx)]
+            if from > to || (from < to && from < pos):
+                return true
+        false
+
+    ## Whether local `h` is declared outside loop `l`.
+    pub fn outside(&self, h: u32, l: u32) -> bool:
+        decl := self.b.local_syn[usize(h)]
+        at := self.b.syn[usize(l)]
+        if self.b.local_flags[usize(h)] & L_PARAM != 0 || decl == NONE || at == NONE:
+            return true
+        decl == at || !(at <= decl && usize(decl) < self.src.end(usize(at)))
+
+    ## The instructions from `x` up to its root.
+    pub fn chain(&self, x: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        let c = x
+        while c != NONE:
+            out.push(c)
+            c = self.up[usize(c)]
+        out

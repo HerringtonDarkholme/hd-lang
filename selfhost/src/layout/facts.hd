@@ -1,0 +1,280 @@
+## Type facts the ownership passes and the optimizer read from a type's
+## layout: whether it is counted, a reference's target and ownership, the
+## parts a value holds in place, and the referents a promoted copy may take
+## by value. A port of `hd_layout::facts`, but for `place_part` and its
+## empty pattern, which the emitter's `value.hd` holds, and of
+## `newtype_layers`, `overlapping` and `value_paths` of `hd_layout`.
+##
+## Cost: each question reads memoized answers of the type's own parts.
+use std.ops.FnMut
+use pkg.emit.layout.{COUNTED, Cx, Leaf, TRACKED, VAL_I32, VAL_I64}
+use pkg.layout.answers.STRUCT
+use pkg.types.pool.TyData
+
+## Whether the value's representation is one counted address at word zero.
+pub fn single_counted_address(cx: &mut Cx, t: u32) -> bool:
+    address := if cx.wasm64: VAL_I64 else: VAL_I32
+    if cx.vals(t) != [address]:
+        return false
+    leaves := cx.ref_leaves(t)
+    leaves.len() == 1 && leaves[0].value == 0 && leaves[0].guards.is_empty()
+
+## Whether the concrete type is a thin counted reference to a whole object.
+pub fn thin_counted_reference(cx: &Cx, t: u32) -> bool:
+    match cx.kind(t):
+        .Ref(_, fat, whole) => whole && !fat
+        .Value => false
+
+## A reference's concrete target type, counted and trait references
+## included; `.None` for a value.
+pub fn reference_target(cx: &Cx, t: u32) -> u32?:
+    match cx.kind(t):
+        .Ref(target, _, _) => .Some(target)
+        .Value => .None
+
+## A reference's ownership: `.None` for no reference, false for a local
+## loan, true for a counted owner.
+pub fn reference_ownership(cx: &Cx, t: u32) -> bool?:
+    match cx.kind(t):
+        .Ref(_, _, whole) => .Some(whole)
+        .Value => .None
+
+## Whether every counted value of `t` the ownership passes track is a local
+## reference's, thin or a `&dyn`, which counts nothing, with no
+## `std.rt.Drop` to run.
+pub fn plain_reference(cx: &mut Cx, t: u32) -> bool:
+    !cx.holds_drop(t) && cx.holds(t, TRACKED) && !cx.holds(t, COUNTED)
+
+## Whether a same-value coercion or read from `from` to `to` lends a counted
+## reference as a local one (`ref.convert.lend`), which the ownership passes
+## treat as no consumer: a thin `*T` as a thin `&T`, or a `*dyn Tr` as a
+## `&dyn Tr` (`trait.dyn.ref.counted.lend`).
+pub fn lends(cx: &Cx, from: u32, to: u32) -> bool:
+    match (cx.kind(from), cx.kind(to)):
+        (.Ref(_, a, true), .Ref(_, b, false)) => a == b
+        _ => false
+
+## The parts of a value of `t`, which names no parameter, laid out in
+## locals: a newtype's one field, a struct's fields, a tuple's members, or
+## the payload of variant `variant` of an enum. `.None` for any other type,
+## whose parts no `move` or `Drop` can take one by one.
+pub fn in_place_parts(cx: &Cx, t: u32, variant: u32?) -> List[u32]?:
+    match cx.newtype(t):
+        .Some(base) =>
+            return if variant.is_some(): .None else: .Some([base])
+        .None => pass
+    if !cx.is_value(t):
+        return .None
+    s := cx.strip(t)
+    match cx.pool.get(s):
+        .Adt(.Product(_), _) =>
+            return if variant.is_some(): .None else: .Some(cx.tuple_members(s))
+        _ => pass
+    match cx.variants(s):
+        .Some(vs) => return vs.get(usize(variant?)).clone()
+        .None => pass
+    if variant.is_none() && cx.flag(s, STRUCT): .Some(cx.product_fields(s)) else: .None
+
+## Of an enum held in place, whether each variant has no field `counted`
+## says is counted; empty for any other type, a newtype or a reference
+## included. The caller excludes open types and `Drop` hooks.
+pub fn in_place_empty_variants[F < FnMut(u32) -> bool](
+    cx: &Cx,
+    t: u32,
+    mut counted: F,
+) -> List[bool]:
+    if cx.newtype(t).is_some() || !cx.is_value(t):
+        return []
+    let .Some(vs) = cx.variants(t) else:
+        return []
+    let mut out: List[bool] = List::with_capacity(vs.len())
+    for fields in &vs:
+        let mut empty = true
+        for f in fields:
+            if counted(*f):
+                empty = false
+                break
+        out.push(empty)
+    out
+
+## The referent of `t` when a reference of type `t` may be passed by value:
+## a thin, read-only reference to a value held in locals with no counted
+## leaf and at most four scalar values, such as a number, a `bool`, or a
+## small struct or tuple of them.
+pub fn promotable_referent(cx: &mut Cx, t: u32) -> u32?:
+    r := lent_referent(cx, t)?
+    if cx.holds(r, TRACKED): .None else: .Some(r)
+
+## [`promotable_referent`], counted parts allowed: lent with no count, such
+## as a `string` or a small struct holding one.
+pub fn lent_referent(cx: &mut Cx, t: u32) -> u32?:
+    r := small_referent(cx, t)?
+    if cx.holds_drop(r): .None else: .Some(r)
+
+## The small referent of `t` that holds a value with a `std.rt.Drop`: a
+## value no copy may take but where nothing can drop it while the copy reads
+## it, through its caller's reference parameter.
+pub fn rooted_referent(cx: &mut Cx, t: u32) -> u32?:
+    r := small_referent(cx, t)?
+    if cx.holds_drop(r): .Some(r) else: .None
+
+fn small_referent(cx: &mut Cx, t: u32) -> u32?:
+    let .Ref(inner, false, _) = cx.pool.get(cx.strip(t)) else:
+        return .None
+    target := cx.strip(inner)
+    match cx.pool.get(target):
+        .TraitValue(_, _, _) => return .None
+        .Ref(_, _, _) => return .None
+        _ => pass
+    n := cx.vals(target).len()
+    # Layout erases newtypes, but promotion keeps the declared referent: a
+    # path through `&Meters` must still step through its one field.
+    if n >= 1 && n <= 4: .Some(inner) else: .None
+
+## The newtype layers of `t`, outermost first, `t` itself when it is one,
+## without the base they strip to.
+pub fn newtype_layers(cx: &Cx, t: u32) -> List[u32]:
+    base := cx.strip(t)
+    let mut out: List[u32] = []
+    let layer = t
+    while layer != base:
+        let .Some(inner) = cx.newtype(layer) else:
+            break
+        out.push(layer)
+        layer = inner
+    out
+
+## The values among `values`, in offset order, whose bytes overlap any of
+## `leaves`'s: what holds a part's bytes, its own values and other variants'.
+pub fn overlapping(values: &List[Leaf], leaves: &List[Leaf]) -> List[u32]:
+    let mut out: List[u32] = []
+    for k in 0..values.len():
+        s := &values[k]
+        for l in leaves:
+            if l.offset < s.offset + u32(s.bytes) && l.offset + u32(l.bytes) > s.offset:
+                out.push(u32(k))
+                break
+    out
+
+## Each of a concrete type's scalar values' path below the value, for
+## development tools' local names: a struct value's field by name (`pos.x`),
+## a tuple's member by index (`1`), and the values of any other type of
+## several by their index among its values. A type of one value has the one
+## path `""`, and a type of none no path. `names` gives a declaration's
+## field names. O(the paths' text), on a stack of its own.
+pub fn value_paths[F < FnMut(u32) -> List[string]?](
+    cx: &mut Cx,
+    t: u32,
+    mut names: F,
+) -> List[string]:
+    let mut out: List[string] = []
+    let mut stack: List[(u32, string)] = [(t, "")]
+    while true:
+        let .Some((u, prefix)) = stack.pop() else:
+            break
+        n := match cx.mem(u):
+            .Some(m) => m.leaves.len()
+            .None => 1
+        if n == 0:
+            continue
+        if n == 1:
+            out.push(prefix)
+            continue
+        s := cx.strip(u)
+        let mut tys: List[u32] = []
+        let mut named: List[string]? = .None
+        match cx.pool.get(s):
+            .Adt(.Product(_), _) => tys = cx.tuple_members(s)
+            .Adt(.Declared(def), _) if cx.flag(s, STRUCT) =>
+                tys = cx.product_fields(s)
+                named = names(def)
+            _ => pass
+        let mut total: usize = 0
+        for f in &tys:
+            total += match cx.mem(*f):
+                .Some(m) => m.leaves.len()
+                .None => 1
+        if total != n:
+            for k in 0..n:
+                out.push(under(&prefix, "$k"))
+            continue
+        let mut k = tys.len()
+        while k > 0:
+            k -= 1
+            name := match &named:
+                .Some(ns) if ns.len() == tys.len() => ns[k].clone()
+                _ => "$k"
+            stack.push((tys[k], under(&prefix, name)))
+    out
+
+fn under(prefix: &string, name: string) -> string:
+    if prefix.is_empty(): name else: "$prefix.$name"
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.layout.shim_cases.{cx, dropped, enum_of, newtype, tuple}
+    use pkg.types.pool.{I32, STRING}
+
+    it("a reference lends, owns and promotes by its referent"):
+        for wide in &[false, true]:
+            let mut c = cx(*wide)
+            i := u32(I32)
+            s := u32(STRING)
+            local := c.pool.reference(i, false, false)
+            whole := c.pool.reference(i, false, true)
+            text := c.pool.reference(s, false, false)
+            assert(lends(&c, whole, local) && !lends(&c, local, whole) && !lends(&c, i, local))
+            assert(thin_counted_reference(&c, whole) && !thin_counted_reference(&c, local))
+            assert(single_counted_address(&mut c, whole) && !single_counted_address(&mut c, i))
+            assert(plain_reference(&mut c, local) && !plain_reference(&mut c, whole))
+            assert_equal(reference_ownership(&c, local), .Some(false))
+            assert_equal(reference_ownership(&c, i), .None)
+            assert_equal(reference_target(&c, text), .Some(s))
+            assert_equal(promotable_referent(&mut c, local), .Some(i))
+            assert_equal(promotable_referent(&mut c, text), .None)
+            assert_equal(lent_referent(&mut c, text), .Some(s))
+            changing := c.pool.reference(i, true, false)
+            assert_equal(promotable_referent(&mut c, changing), .None)
+            held := dropped(&mut c, 22, [i])
+            to_held := c.pool.reference(held, false, false)
+            assert_equal(lent_referent(&mut c, to_held), .None)
+            assert_equal(rooted_referent(&mut c, to_held), .Some(held))
+
+    it("the parts of a value in place are its fields, or a variant's"):
+        let mut c = cx(false)
+        i := u32(I32)
+        s := u32(STRING)
+        t := tuple(&mut c, &[i, s])
+        e := enum_of(&mut c, 20, [[], [s, i]])
+        n := newtype(&mut c, 21, t)
+        d := dropped(&mut c, 22, [t])
+        assert_equal(in_place_parts(&c, t, .None), .Some([i, s]))
+        assert_equal(in_place_parts(&c, t, .Some(0)), .None)
+        assert_equal(in_place_parts(&c, e, .Some(1)), .Some([s, i]))
+        assert_equal(in_place_parts(&c, e, .Some(2)), .None)
+        assert_equal(in_place_parts(&c, e, .None), .None)
+        assert_equal(in_place_parts(&c, n, .None), .Some([t]))
+        assert_equal(in_place_parts(&c, d, .None), .Some([t]))
+        assert_equal(in_place_parts(&c, s, .None), .None)
+        text := fn(f: u32) -> bool: f == u32(STRING)
+        assert_equal(in_place_empty_variants(&c, e, text), [true, false])
+        outer := newtype(&mut c, 23, n)
+        assert_equal(newtype_layers(&c, outer), [outer, n])
+
+    it("a value's paths name its fields, or number its values"):
+        let mut c = cx(false)
+        i := u32(I32)
+        s := u32(STRING)
+        pair := tuple(&mut c, &[i, i])
+        d := dropped(&mut c, 22, [pair, i, s])
+        named := fn(_def: u32) -> List[string]?: .Some(["pos", "n", "name"])
+        got := value_paths(&mut c, d, named)
+        width := c.vals(s).len()
+        let mut want = ["pos.0", "pos.1", "n"]
+        if width == 1:
+            want.push("name")
+        else:
+            for k in 0..width:
+                want.push("name.$k")
+        assert_equal(got, want)
+        assert_equal(value_paths(&mut c, i, named), [""])

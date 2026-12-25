@@ -1,0 +1,315 @@
+## A body's capture facts recomputed from what is left of it, once
+## inlining and dead code elimination have removed closures: a port of
+## `hd_tir::inline::captures`. LLVM promotes an alloca from the uses the
+## alloca still has, never from a call the inliner removed; here a local's
+## capture facts come from the live `Closure`s, the `Ref`s and `RefDyn`s
+## still in the body, and the run-time loans on its cell.
+use std.collections.Set
+use std.mem.replace
+use std.testing.assert_equal
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_SHARED,
+    KIND_FN,
+    LOAN_ACTIVATE,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    L_MUTATED,
+    READ_COPY,
+    word,
+}
+use pkg.tir.builder.builder
+use pkg.tir.facts.local_in_place
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{
+    BLOCK,
+    CLOSURE,
+    FLAG_CLEAR,
+    FLAG_SET,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    OPS_A,
+    OPS_B,
+    OP_PLACE,
+    OWN_LOANS,
+    READ,
+    REF,
+    REF_DYN,
+}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{I32, VOID}
+
+## Recomputes `b`'s capture facts from its remaining instructions:
+##
+## 1. `cap_local` and `cap_mode` keep only the rows of live `Closure`s and
+##    of the logical shared rows that stay.
+## 2. A logical shared row, a shared capture whose closure inlining
+##    removed, stays while its local's cell is still observable: a live
+##    closure captures the local, or a run-time loan on the cell may meet
+##    another access of the local. The cell then keeps its
+##    `borrow-conflict` checks (`ref.excl.alias.shared-variable`).
+## 3. A local no closure captures and no `Ref` or `RefDyn` reaches loses
+##    its captured flags; a write the closure made is then a mutation.
+##
+## Running it again changes nothing. Cost: the instructions, operand
+## words, capture rows and locals.
+pub fn settle_captures(b: &mut Body) -> void:
+    locals := b.local_ty.len()
+    let mut live: List[bool] = List::filled(locals, false)
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE:
+            rec := usize(b.b[i]) + 1
+            start := usize(b.extra[rec])
+            for k in start..start + usize(b.extra[rec + 1]):
+                live[usize(b.cap_local[k])] = true
+    let mut candidates: List[bool] = List::filled(locals, false)
+    let any = false
+    for (_, c) in &b.inlined.shared:
+        l := usize(b.cap_local[usize(c)])
+        candidates[l] = !live[l]
+        any = any || !live[l]
+    observed := if any: observed_cells(b, &candidates) else: candidates
+    # Live closures' spans, each once, then the logical rows that stay.
+    old_locals := replace(&mut b.cap_local, [])
+    old_modes := replace(&mut b.cap_mode, [])
+    let mut spans: Map[(u32, u32), u32] = {}
+    let mut records: Set[u32] = Set::new()
+    for i in 0..b.len():
+        if b.tags[i] != CLOSURE || !records.insert(b.b[i]):
+            continue
+        rec := usize(b.b[i]) + 1
+        key := (b.extra[rec], b.extra[rec + 1])
+        let next = NONE
+        match spans.get(&key).copied():
+            .Some(at) => next = at
+            .None =>
+                next = word(b.cap_local.len())
+                for k in usize(key._0)..usize(key._0 + key._1):
+                    b.cap_local.push(old_locals[k])
+                    b.cap_mode.push(old_modes[k])
+                spans[key] = next
+        b.extra[rec] = next
+    let mut seen: Set[(u32, u32)] = Set::new()
+    for (sub, c) in replace(&mut b.inlined.shared, []):
+        l := old_locals[usize(c)]
+        if !(live[usize(l)] || observed[usize(l)]) || !seen.insert((sub, l)):
+            continue
+        b.inlined.shared.push((sub, word(b.cap_local.len())))
+        b.cap_local.push(l)
+        b.cap_mode.push(old_modes[usize(c)])
+    let (reached, _) = exposure_routes(b)
+    for l in 0..locals:
+        if reached[l]:
+            continue
+        flags := b.local_flags[l]
+        kept := flags & ~(L_CAPTURED | L_CAPTURED_ASSIGNED)
+        b.local_flags[l] = if flags & L_CAPTURED_ASSIGNED != 0: kept | L_MUTATED else: kept
+
+## The locals whose own storage something besides their scalar uses may
+## reach: like [`exposure_routes`], but a borrow through a reference that
+## a local holds addresses its referent, not the local.
+pub fn storage_exposure(b: &Body) -> List[bool]:
+    let (routes, _) = exposure(b, true)
+    routes
+
+## Per local, whether storage outside its own scalar uses sees it: a
+## capture, a `Ref` or a dynamic borrow, as the current instructions say
+## whatever the checker's flags are; and the one `Ref` that is its only
+## route, or `NONE`: a local lent once, to one call, whose fields its
+## caller still knows up to that lend.
+pub fn exposure_routes(b: &Body) -> (List[bool], List[u32]):
+    exposure(b, false)
+
+# More than one route.
+let SEVERAL: u32 = 0xFFFFFFFE
+
+fn exposure(b: &Body, storage: bool) -> (List[bool], List[u32]):
+    let mut routes: List[bool] = List::filled(b.local_ty.len(), false)
+    let mut only: List[u32] = List::filled(b.local_ty.len(), NONE)
+    for l in &b.cap_local:
+        routes[usize(*l)] = true
+    # Each distinct record is scanned once.
+    let mut dynamic: Set[u32] = Set::new()
+    let mut seen: Set[u32] = Set::new()
+    for i in 0..b.len():
+        if b.tags[i] == REF:
+            w := b.a[i]
+            if storage && !seen.insert(w):
+                continue
+            root := if storage: local_in_place(b, w) else: view(b, w).local()
+            match root:
+                .Some(l) =>
+                    only[usize(l)] = if routes[usize(l)]: SEVERAL else: word(i)
+                    routes[usize(l)] = true
+                .None => pass
+        else if b.tags[i] == REF_DYN:
+            blk := usize(b.a[i])
+            if b.tags.get(blk) != .Some(BLOCK) || !dynamic.insert(b.a[blk]):
+                continue
+            at := usize(b.a[blk]) + 1
+            for k in at..at + b.record_len(b.a[blk]):
+                x := usize(b.extra[k])
+                if b.tags.get(x) == .Some(READ):
+                    match view(b, b.a[x]).local():
+                        .Some(l) =>
+                            routes[usize(l)] = true
+                            only[usize(l)] = SEVERAL
+                        .None => pass
+    for l in &b.cap_local:
+        only[usize(*l)] = NONE
+    for l in 0..only.len():
+        if only[l] == SEVERAL:
+            only[l] = NONE
+    (routes, only)
+
+# What each instruction reaches of the candidates, for [`observed_cells`].
+struct Reaches:
+    observed: List[bool]
+    # The candidate the current instruction reaches.
+    at: u32 = NONE
+
+impl Reaches:
+    fn note(&mut self, l: u32) -> void:
+        if self.at == NONE:
+            self.at = l
+        else if self.at != l:
+            self.observed[usize(self.at)] = true
+            self.observed[usize(l)] = true
+
+fn moves_no_value(tag: u8) -> bool:
+    (
+        tag == LOAN_BEGIN
+        || tag == LOAN_CLOSE
+        || tag == LOAN_END
+        || tag == OWN_LOANS
+        || tag == FLAG_SET
+        || tag == FLAG_CLEAR
+    )
+
+# Of the `candidates`, the locals whose cell a run-time loan may observe:
+# a `LoanBegin` whose site reaches the local, and in the loan's range
+# another instruction that reaches it too. The range runs from the site to
+# the loan's last `LoanClose`, or to the body's end with none, widened to
+# each enclosing loop the loan may outlive into its next round, there
+# counting the site itself. An instruction reaches a local through a place
+# rooted at it or a value read from it; a `Ref`'s value is the loan
+# itself, so uses through it reach the referent, not the variable.
+#
+# Cost: the instructions and operand words, one topology, and for each
+# loan its enclosing loops and a binary search of the accesses.
+fn observed_cells(b: &Body, candidates: &List[bool]) -> List[bool]:
+    n := b.len()
+    let mut reaches = Reaches { observed: List::filled(candidates.len(), false) }
+    if !b.tags.contains(&LOAN_BEGIN):
+        return reaches.observed
+    # The candidate each instruction reaches, and the one each value
+    # carries.
+    let mut touched: List[u32] = List::filled(n, NONE)
+    let mut carried: List[u32] = List::filled(n, NONE)
+    let mut accesses: List[List[u32]] = [for _ in 0..candidates.len() => []]
+    let mut ops: List[Operand] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        if moves_no_value(tag):
+            continue
+        reaches.at = NONE
+        for (op, w) in [(OPS_A[usize(tag)], b.a[i]), (OPS_B[usize(tag)], b.b[i])]:
+            if op == OP_PLACE && w != NONE:
+                match view(b, w).local():
+                    .Some(l) if candidates[usize(l)] => reaches.note(l)
+                    _ => pass
+        slots(b, i, &mut ops)
+        for op in &ops:
+            if op.slot.uses_value():
+                l := carried.get(usize(op.value)).unwrap_or(NONE)
+                if l != NONE:
+                    reaches.note(l)
+        if reaches.at != NONE:
+            touched[i] = reaches.at
+            accesses[usize(reaches.at)].push(word(i))
+            if tag != REF && tag != REF_DYN:
+                carried[i] = reaches.at
+    let mut observed = reaches.observed
+    # Each loan's first and last close, by its `LoanBegin`.
+    let mut closes: Map[u32, (u32, u32)] = {}
+    for i in 0..n:
+        if b.tags[i] == LOAN_CLOSE:
+            first := match closes.get(&b.a[i]):
+                .Some(e) => e._0
+                .None => word(i)
+            closes[b.a[i]] = (first, word(i))
+    topo := topology(b)
+    for i in 0..n:
+        if b.tags[i] != LOAN_BEGIN:
+            continue
+        site := b.a[i]
+        # An activation acts on its site's own loan, ranged there.
+        l := touched.get(usize(site)).unwrap_or(NONE)
+        if b.b[i] & LOAN_ACTIVATE != 0 || l == NONE || observed[usize(l)]:
+            continue
+        let (first, last) = closes.get(&word(i)).copied().unwrap_or((NONE, NONE))
+        let (lo, hi) = loan_range(&topo, site, first, last, word(n))
+        at := &accesses[usize(l)]
+        from := at.partition_point(fn(p: &u32) -> bool: *p < lo)
+        to := at.partition_point(fn(p: &u32) -> bool: *p < hi)
+        # The site meets its own loan only in a later round of a loop. It
+        # is in the range once, so two accesses decide.
+        if to > from && (lo < site || to - from > 1 || at[from] != site):
+            observed[usize(l)] = true
+    observed
+
+# The positions from the first to before the second that a loan taken at
+# `site` may be live in: to its last close, or the body's end `n` with
+# none, widened to each loop around the site that the loan may outlive: a
+# close past the loop's end, or one before the site, which only a back
+# edge reaches.
+fn loan_range(topo: &Topology, site: u32, first: u32, last: u32, n: u32) -> (u32, u32):
+    let lo = site
+    let hi = if last == NONE: n else: last + 1
+    around := first != NONE && first < site
+    let l = topo.loop_of[usize(site)]
+    while l != NONE:
+        if hi > l || around:
+            if topo.first[usize(l)] < lo:
+                lo = topo.first[usize(l)]
+            if l + 1 > hi:
+                hi = l + 1
+        l = topo.loop_of[usize(l)]
+    (lo, hi)
+
+# A body that takes a loan on local 0 and reads it again, before the loan
+# closes when `over`; local 0 is a shared cell no closure captures.
+fn lent(over: bool) -> Body:
+    let mut t = builder(1, KIND_FN)
+    block := t.open_block()
+    l := t.local(u32(I32), 0, L_CAPTURED | L_CAPTURED_ASSIGNED, 0)
+    site := t.get(l, READ_COPY, u32(I32), 0)
+    begin := t.emit(LOAN_BEGIN, site, 0, VOID, 0)
+    if over:
+        _ := t.get(l, READ_COPY, u32(I32), 0)
+    _ := t.emit(LOAN_CLOSE, begin, 0, VOID, 0)
+    _ := t.get(l, READ_COPY, u32(I32), 0)
+    root := t.close_block(block, NONE, VOID, 0)
+    let mut b = t.body.clone()
+    b.sub_root[0] = root
+    b.cap_local = [l]
+    b.cap_mode = [CAP_SHARED]
+    b.inlined.shared = [(0, 0)]
+    b
+
+tests:
+    it("keeps a cell only for a loan that another access meets"):
+        for over in [true, false]:
+            let mut b = lent(over)
+            settle_captures(&mut b)
+            assert_equal(b.cap_local.len(), if over: 1 else: 0)
+            assert_equal(b.inlined.shared.len(), if over: 1 else: 0)
+            assert_equal(b.local_flags[0] & L_CAPTURED != 0, over)
+            assert_equal(b.local_flags[0] & L_MUTATED != 0, !over)
+            once := b.clone()
+            settle_captures(&mut b)
+            assert_equal(b.cap_local, once.cap_local)
+            assert_equal(b.local_flags, once.local_flags)

@@ -154,6 +154,12 @@ impl Answers:
         self.rank[unit] = n
         n
 
+    ## The units of the closure of `unit` that hold an implementation which
+    ## neither its trait nor its type leads to.
+    pub fn universe(&mut self, unit: string) -> List[string]:
+        found := self.answer("universe", unit).unwrap_or("")
+        [for u in found.split(",") if !u.is_empty() => u]
+
     ## The unit of `module`, if it has one.
     pub fn module_unit(&mut self, module: string) -> string?:
         self.read(module)

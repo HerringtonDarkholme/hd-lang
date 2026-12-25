@@ -1,0 +1,779 @@
+## Whether an inlined program does what it did before: random programs run
+## by an interpreter of TIR, once as written and once with their calls
+## copied. The ownership facts and the control pass are the real ones, so a
+## copy that binds a reference by value where something writes shows here.
+##
+## A program holds functions `fn(i32, &mut i32, &(i32, i32)) -> i32`, some
+## without the one reference or the other, that
+## read and write through their references, branch, loop, return early, call
+## each other, cycles too, and call `900`, which notes its argument.
+##
+## Not covered yet: counted pointers, globals and closures. A write through
+## another pointer to a lent object panics (`ref.excl.alias.conflict`), so
+## false write facts (`Passes.writes`) can lose a panic, which no program
+## here has.
+use std.testing.{assert, assert_equal}
+use pkg.hash.xxh3.Hash128
+use pkg.inline.driver.inliner
+use pkg.inline.fake.{Fake, NO_HASH}
+use pkg.inline.policy.{Policy, Priced}
+use pkg.inline.price.EachRow
+use pkg.inline.program.{Hashed, Hint, Passes, Signature}
+use pkg.mono.folds.known_values
+use pkg.opt.control.forward as control
+use pkg.own.promote.{promote, read_only_params, read_through_params, returned_param}
+use pkg.own.writes.{Writes, writes_of}
+use pkg.tir.body.{
+    Body,
+    Callee,
+    KIND_FN,
+    L_ASSIGNED,
+    L_MUTATED,
+    L_PARAM,
+    L_READ,
+    Place,
+    Proj,
+    READ_COPY,
+    REF_LOCAL,
+    REF_MUT,
+    is_const,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{
+    AND,
+    OR,
+    BLOCK,
+    BREAK,
+    CALL,
+    COERCE,
+    CONTINUE,
+    IF,
+    LOOP,
+    NEW_STRUCT,
+    PRIM,
+    P_ADD,
+    P_BIT_XOR,
+    P_GE,
+    P_LT,
+    P_MUL,
+    P_SUB,
+    READ,
+    REF,
+    RETURN,
+    SCOPE,
+    STORE,
+    TAG_NAMES,
+    P_NOT,
+}
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, EMPTY_LIST, I32, NEVER, Pool, VOID, new_pool}
+
+let INT: u32 = u32(I32)
+# The function that notes its argument.
+let NOTE: u32 = 900
+
+# The passes the inliner takes facts from, as the compiler runs them.
+struct Real:
+    calls: *Fake
+    # The first flag method; every later function is one.
+    flags: u32 = NONE
+
+impl Passes for Real:
+    fn instantiate(&self, _pool: &mut Pool, _def: u32, _args: u32, _b: &mut Body) -> void:
+        pass
+
+    fn subst(&self, _pool: &mut Pool, _def: u32, _args: u32, t: u32) -> u32:
+        t
+
+    fn reveal(&self, _pool: &mut Pool, t: u32) -> u32?:
+        .Some(t)
+
+    fn prepare_copy(&self, _pool: &mut Pool, _b: &mut Body, hash: Hash128) -> Hash128:
+        hash
+
+    fn promote_inputs(&self, _pool: &mut Pool, _b: &mut Body) -> bool:
+        true
+
+    fn map_tags(&self, _pool: &mut Pool, _b: &mut Body) -> bool:
+        true
+
+    fn clean_copy(&self, _pool: &mut Pool, _b: &mut Body) -> void:
+        pass
+
+    fn thread_copy(&self, _pool: &mut Pool, b: &mut Body) -> bool:
+        control.run(b, fn(x: &Body): known_values(x, false)).is_ok()
+
+    fn simplify(&self, _pool: &mut Pool, _b: &mut Body, _inlined: bool, hash: Hash128) -> Hash128?:
+        .Some(hash)
+
+    fn is_flag(&self, _pool: &mut Pool, def: u32, _args: u32) -> bool:
+        def >= self.flags && def != NOTE
+
+    fn fold_lookups(&self, _pool: &mut Pool, _b: &mut Body) -> void:
+        pass
+
+    fn fact_handle(&self, _t: u32) -> bool:
+        false
+
+    fn fold_lengths(&self, _pool: &mut Pool, _b: &mut Body) -> void:
+        pass
+
+    fn fold_fields(&self, _pool: &mut Pool, _b: &mut Body, _facts: bool) -> void:
+        pass
+
+    fn quiet_address(&self, _b: &Body, _i: usize) -> bool:
+        false
+
+    fn writes(&self, b: &Body) -> Writes:
+        writes_of(b)
+
+    fn read_only_params(&self, b: &Body, mask: u64) -> u64:
+        read_only_params(b, mask, fn(_c: &Callee) -> u64?: .None)
+
+    fn read_through_params(&self, b: &Body, mask: u64) -> u64:
+        read_through_params(b, mask, fn(_c: &Callee) -> u64?: .None)
+
+    fn promote(&self, _pool: &mut Pool, b: &Body, mask: u64) -> Body:
+        calls := self.calls
+        promote(b, mask, fn(t: u32) -> u32: calls.referents.get(&t).copied().unwrap_or(t))
+
+    fn returned_param(&self, b: &Body) -> usize?:
+        returned_param(b)
+
+# The interpreter.
+
+@derive(Eq, Debug)
+enum Value:
+    Nothing
+    Int(bits: u32)
+    Two(a: u32, b: u32)
+    # The address of a memory cell.
+    At(cell: usize)
+
+# Where a place is: a cell, or a part of a value in hand.
+enum Spot:
+    Cell(at: usize)
+    Held(value: Value)
+
+@derive(Eq)
+enum Flow:
+    Next
+    Break(to: u32, value: Value)
+    Again(to: u32)
+    Return(value: Value)
+    # Out of steps or too deep: the run says nothing.
+    Stop
+
+struct Machine['a]:
+    bodies: &'a Map[u32, Body]
+    pair: u32
+    cells: List[Value]
+    notes: List[u32]
+    steps: usize
+    flags: u32 = NONE
+    # The flags running: a call of one of them reads `true`.
+    active: List[u32] = []
+
+struct Frame['b]:
+    b: &'b Body
+    values: List[Value]
+    # Each local's first cell.
+    at: List[usize]
+
+fn int(v: Value) -> u32:
+    match v:
+        .Int(bits) => bits
+        _ => panic("no integer: ${debug(&v)}")
+
+fn part(v: Value, k: u32) -> Value:
+    match v:
+        .Two(a, b) =>
+            .Int(if k == 0: a else: b)
+        _ => panic("no record: ${debug(&v)}")
+
+impl['b] Frame['b]:
+    fn value(&self, w: u32) -> Value:
+        if w == NONE:
+            return .Nothing
+        if is_const(w):
+            return .Int(u32(self.b.consts[usize(w & 0x7FFFFFFF)]._1 & 0xFFFFFFFF))
+        self.values[usize(w)]
+
+impl['a] Machine['a]:
+    fn spot(&self, f: &Frame, w: u32) -> Spot:
+        p := f.b.decode_place(w).expect("a place")
+        let mut s: Spot = match p.root:
+            .Local(l) => .Cell(f.at[usize(l)])
+            .Value(v) => .Held(f.value(v))
+            _ => panic("a global")
+        for step in &p.proj:
+            s = match (step, s):
+                (.Field(k), .Cell(at)) => .Cell(at + usize(k))
+                (.Field(k), .Held(v)) => .Held(part(v, k))
+                (.Deref, .Cell(at)) => self.target(self.cells[at])
+                (.Deref, .Held(v)) => self.target(v)
+                _ => panic("a variant")
+        s
+
+    fn target(&self, v: Value) -> Spot:
+        match v:
+            .At(cell) => .Cell(cell)
+            _ => panic("no address: ${debug(&v)}")
+
+    fn load(&self, s: Spot, ty: u32) -> Value:
+        match s:
+            .Held(v) => v
+            .Cell(at) if ty == self.pair => .Two(int(self.cells[at]), int(self.cells[at + 1]))
+            .Cell(at) => self.cells[at]
+
+    fn store(&mut self, s: Spot, v: Value) -> void:
+        let .Cell(at) = s else:
+            panic("a store to a value")
+        match v:
+            .Two(a, b) =>
+                self.cells[at] = .Int(a)
+                self.cells[at + 1] = .Int(b)
+            _ => self.cells[at] = v
+
+    # Runs function `def`; `.None` when it ran out of steps.
+    fn call(&mut self, def: u32, args: &List[Value], depth: usize) -> Value?:
+        if def == NOTE:
+            self.notes.push(int(args[0]))
+            return .Some(.Nothing)
+        if depth > 60:
+            return .None
+        if def >= self.flags:
+            if self.active.contains(&def):
+                return .Some(.Int(1))
+            self.active.push(def)
+        bodies := self.bodies
+        b := &bodies[&def]
+        base := self.cells.len()
+        let mut f = Frame { b, values: List::filled(b.len(), Value.Nothing), at: [] }
+        let next: usize = 0
+        for l in 0..b.local_ty.len():
+            f.at.push(self.cells.len())
+            self.cells.push(.Nothing)
+            if b.local_ty[l] == self.pair:
+                self.cells.push(.Nothing)
+            if b.local_flags[l] & L_PARAM != 0:
+                self.store(.Cell(f.at[l]), args[next])
+                next += 1
+        flow := self.block(&mut f, usize(b.sub_root[0]), depth)
+        # A reference to a dead local must not read a later one.
+        for at in base..self.cells.len():
+            self.cells[at] = .Nothing
+        if def >= self.flags:
+            _ := self.active.pop()
+        match flow:
+            .Next => .Some(f.values[usize(b.sub_root[0])])
+            .Return(v) => .Some(v)
+            .Stop => .None
+            _ => panic("a break out of a function")
+
+    # Runs block `i`, whose value is its tail's, or what a break to it
+    # gives.
+    fn block(&mut self, f: &mut Frame, i: usize, depth: usize) -> Flow:
+        b := f.b
+        if b.tags[i] != BLOCK:
+            panic("no block")
+        for row in b.record(b.a[i]):
+            match self.step(f, usize(row), depth):
+                .Next => pass
+                .Break(to, v) if to == word(i) =>
+                    f.values[i] = v
+                    return .Next
+                flow => return flow
+        f.values[i] = f.value(b.b[i])
+        .Next
+
+    fn step(&mut self, f: &mut Frame, i: usize, depth: usize) -> Flow:
+        if self.steps == 0:
+            return .Stop
+        self.steps -= 1
+        b := f.b
+        tag := b.tags[i]
+        # A block runs where the row that owns it does.
+        if tag == BLOCK:
+            return .Next
+        if tag == READ:
+            f.values[i] = self.load(self.spot(f, b.a[i]), b.ty[i])
+        else if tag == STORE:
+            self.store(self.spot(f, b.a[i]), f.value(b.b[i]))
+        else if tag == REF:
+            f.values[i] = match self.spot(f, b.a[i]):
+                .Cell(at) => .At(at)
+                .Held(_) => panic("the address of a value")
+        else if tag == COERCE:
+            f.values[i] = f.value(b.a[i])
+        else if tag == NEW_STRUCT:
+            parts := b.record(b.b[i])
+            f.values[i] = .Two(int(f.value(parts[0])), int(f.value(parts[1])))
+        else if tag == PRIM:
+            args := b.record(b.b[i])
+            second := if args.len() > 1: int(f.value(args[1])) else: 0
+            f.values[i] = .Int(primitive(b.a[i], int(f.value(args[0])), second))
+        else if tag == CALL:
+            let .Some(.Item(def, _)) = b.callee(i) else:
+                panic("no item")
+            args := [for a in b.call_args(i) => f.value(a)]
+            match self.call(def, &args, depth + 1):
+                .Some(v) => f.values[i] = v
+                .None => return .Stop
+        else if tag == IF:
+            arms := b.record(b.b[i])
+            arm := usize(arms[if int(f.value(b.a[i])) != 0: 0 else: 1])
+            flow := self.block(f, arm, depth)
+            f.values[i] = f.values[arm]
+            return flow
+        else if tag == AND || tag == OR:
+            left := f.value(b.a[i])
+            if (int(left) != 0) == (tag == OR):
+                f.values[i] = left
+            else:
+                arm := usize(b.b[i])
+                flow := self.block(f, arm, depth)
+                f.values[i] = f.values[arm]
+                return flow
+        else if tag == SCOPE:
+            body := usize(b.a[i])
+            match self.block(f, body, depth):
+                .Next => f.values[i] = f.values[body]
+                .Break(to, v) if to == word(i) => f.values[i] = v
+                flow => return flow
+        else if tag == LOOP:
+            while true:
+                match self.block(f, usize(b.a[i]), depth):
+                    .Next => pass
+                    .Again(to) if to == word(i) => pass
+                    .Break(to, v) if to == word(i) =>
+                        f.values[i] = v
+                        break
+                    flow => return flow
+        else if tag == BREAK:
+            return .Break(b.label_inst[usize(b.a[i])], f.value(b.b[i]))
+        else if tag == CONTINUE:
+            return .Again(b.label_inst[usize(b.a[i])])
+        else if tag == RETURN:
+            return .Return(f.value(b.a[i]))
+        else:
+            panic("no rule for ${TAG_NAMES[usize(tag)]}")
+        .Next
+
+fn primitive(op: u32, a: u32, b: u32) -> u32:
+    wide := match op:
+        k if k == P_ADD => u64(a) + u64(b)
+        k if k == P_SUB => u64(a) + 0x1_0000_0000 - u64(b)
+        k if k == P_MUL => u64(a) * u64(b)
+        k if k == P_BIT_XOR => u64(a ^ b)
+        k if k == P_LT =>
+            if a < b: 1 else: 0
+        k if k == P_NOT => u64(1 - a)
+        k if k == P_GE =>
+            if a >= b: 1 else: 0
+        _ => panic("no rule for operator $op")
+    u32(wide & 0xFFFFFFFF)
+
+# The programs.
+
+struct Random:
+    state: u64
+
+impl Random:
+    fn below(&mut self, m: u32) -> u32:
+        self.state = self.state ^ (self.state << 13)
+        self.state = self.state ^ (self.state >> 7)
+        self.state = self.state ^ (self.state << 17)
+        u32((self.state >> 8) % u64(m))
+
+struct Kinds:
+    pair: u32
+    change: u32
+    share: u32
+
+# Which references a function takes after its `i32`.
+struct Shape:
+    change: bool
+    share: bool
+
+impl Shape:
+    fn params(&self, kinds: &Kinds) -> List[u32]:
+        let mut out = [INT]
+        if self.change:
+            out.push(kinds.change)
+        if self.share:
+            out.push(kinds.share)
+        out
+
+# A function being made: its parameters, then its locals.
+struct Maker['r]:
+    t: TirBuilder
+    random: &'r mut Random
+    kinds: &'r Kinds
+    shapes: &'r List[Shape]
+    # The reference parameters; an `i32` and a pair the body lends; the
+    # last call's result.
+    change: u32?
+    share: u32?
+    x: u32
+    q: u32
+    y: u32
+    # What the body may still add.
+    room: u32
+
+let READ_WRITE: u16 = L_READ | L_ASSIGNED | L_MUTATED
+
+impl['r] Maker['r]:
+    fn load(&mut self, root: u32, proj: List[Proj], ty: u32) -> u32:
+        at := self.t.place(&Place { root: .Local(root), proj })
+        self.t.emit(READ, at, READ_COPY, ty, NONE)
+
+    fn store(&mut self, root: u32, proj: List[Proj], v: u32) -> void:
+        at := self.t.place(&Place { root: .Local(root), proj })
+        _ := self.t.emit(STORE, at, v, VOID, NONE)
+
+    fn lend(&mut self, root: u32, proj: List[Proj], ty: u32) -> u32:
+        mutable := if ty == self.kinds.change: REF_MUT else: 0
+        at := self.t.place(&Place { root: .Local(root), proj })
+        self.t.emit(REF, at, REF_LOCAL | mutable, ty, NONE)
+
+    fn expression(&mut self, depth: u32) -> u32:
+        k := self.random.below(if depth == 0: 7 else: 11)
+        match k:
+            0 =>
+                bits := self.random.below(9)
+                self.t.const_value(INT, u64(bits))
+            1 => self.t.get(0, READ_COPY, INT, NONE)
+            2 => self.t.get(self.x, READ_COPY, INT, NONE)
+            3 => self.t.get(self.y, READ_COPY, INT, NONE)
+            4 =>
+                match self.change:
+                    .Some(p) => self.load(p, [.Deref], INT)
+                    .None => self.t.get(self.x, READ_COPY, INT, NONE)
+            5 =>
+                field := self.random.below(2)
+                match self.share:
+                    .Some(p) => self.load(p, [.Deref, .Field(field)], INT)
+                    .None => self.load(self.q, [.Field(field)], INT)
+            6 =>
+                field := self.random.below(2)
+                self.load(self.q, [.Field(field)], INT)
+            _ =>
+                a := self.expression(depth - 1)
+                b := self.expression(depth - 1)
+                op := [P_ADD, P_SUB, P_MUL, P_BIT_XOR][usize(k - 7)]
+                self.t.prim(op, &[a, b], INT, NONE)
+
+    fn arm(&mut self, depth: u32, leaves: bool) -> u32:
+        block := self.t.open_block()
+        self.statements(depth)
+        if leaves:
+            v := self.expression(1)
+            _ := self.t.emit(RETURN, v, NONE, NEVER, NONE)
+        self.t.close_block(block, NONE, if leaves: NEVER else: VOID, NONE)
+
+    fn statements(&mut self, depth: u32) -> void:
+        for _ in 0..1 + self.random.below(3):
+            if self.room == 0:
+                return
+            self.room -= 1
+            self.statement(depth)
+
+    fn statement(&mut self, depth: u32) -> void:
+        match self.random.below(if depth == 0: 7 else: 10):
+            0 =>
+                v := self.expression(2)
+                self.t.set(self.x, v, NONE)
+            1 =>
+                v := self.expression(2)
+                match self.change:
+                    .Some(p) => self.store(p, [.Deref], v)
+                    .None => self.t.set(self.y, v, NONE)
+            2 =>
+                v := self.expression(1)
+                field := self.random.below(2)
+                self.store(self.q, [.Field(field)], v)
+            3 =>
+                v := self.expression(1)
+                _ := self.t.call(&.Item(NOTE, EMPTY_LIST), &[v], &.None, VOID, NONE)
+            7 =>
+                a := self.expression(1)
+                b := self.expression(1)
+                test := self.t.prim(P_LT, &[a, b], u32(BOOL), NONE)
+                leaves := self.random.below(4) == 0
+                yes := self.arm(depth - 1, leaves)
+                no := self.arm(depth - 1, false)
+                arms := self.t.record(&[yes, no])
+                _ := self.t.emit(IF, test, arms, VOID, NONE)
+            8 => self.repeat(depth)
+            _ => self.call()
+
+    # `i = 0; loop { if i >= n { break }; i = i + 1; .. }`.
+    fn repeat(&mut self, depth: u32) -> void:
+        i := self.t.local(INT, NONE, READ_WRITE, NONE)
+        zero := self.t.const_value(INT, 0)
+        self.t.set(i, zero, NONE)
+        label := self.t.open_loop()
+        body := self.t.open_block()
+        now := self.t.get(i, READ_COPY, INT, NONE)
+        n := self.t.const_value(INT, u64(1 + self.random.below(3)))
+        test := self.t.prim(P_GE, &[now, n], u32(BOOL), NONE)
+        out := self.t.open_block()
+        _ := self.t.emit(BREAK, label, NONE, NEVER, NONE)
+        yes := self.t.close_block(out, NONE, NEVER, NONE)
+        stay := self.t.open_block()
+        no := self.t.close_block(stay, NONE, VOID, NONE)
+        arms := self.t.record(&[yes, no])
+        _ := self.t.emit(IF, test, arms, VOID, NONE)
+        one := self.t.const_value(INT, 1)
+        next := self.t.prim(P_ADD, &[now, one], INT, NONE)
+        self.t.set(i, next, NONE)
+        self.statements(depth - 1)
+        done := self.t.close_block(body, NONE, VOID, NONE)
+        _ := self.t.close_loop(label, done, VOID, NONE)
+
+    fn call(&mut self) -> void:
+        # Mostly a later function, so that most programs end.
+        own := self.t.body.item
+        functions := word(self.shapes.len())
+        def := if own == functions || self.random.below(12) == 0:
+            1 + self.random.below(functions)
+        else:
+            own + 1 + self.random.below(functions - own)
+        let mut args = [self.expression(1)]
+        shapes := self.shapes
+        shape := &shapes[usize(def) - 1]
+        if shape.change:
+            through := self.random.below(2) == 0
+            args.push(
+                match self.change:
+                    .Some(p) if through => self.lend(p, [.Deref], self.kinds.change)
+                    _ => self.lend(self.x, [], self.kinds.change)
+            )
+        let holds = false
+        if shape.share:
+            k := self.random.below(3)
+            holds = k == 2 || self.share == .None
+            args.push(
+                match self.share:
+                    .Some(p) if k == 0 => self.lend(p, [.Deref], self.kinds.share)
+                    .Some(p) if k == 1 => self.t.get(p, READ_COPY, self.kinds.share, NONE)
+                    _ => self.lend(self.q, [], self.kinds.share)
+            )
+        # A write between the loans and the call, of what the call does not
+        # hold: hd refuses the others (`conflicting-access`).
+        if !holds && self.random.below(3) == 0:
+            bits := self.random.below(9)
+            late := self.t.const_value(INT, u64(bits))
+            field := self.random.below(2)
+            self.store(self.q, [.Field(field)], late)
+        got := self.t.call(&.Item(def, EMPTY_LIST), &args, &.None, INT, NONE)
+        self.t.set(self.y, got, NONE)
+
+fn function(def: u32, shapes: &List[Shape], random: &mut Random, kinds: &Kinds) -> Body:
+    let mut t = builder(def, KIND_FN)
+    block := t.open_block()
+    shape := &shapes[usize(def) - 1]
+    let change: u32? = .None
+    let share: u32? = .None
+    for ty in shape.params(kinds):
+        p := t.local(ty, NONE, L_PARAM | L_READ, NONE)
+        if ty == kinds.change:
+            change = .Some(p)
+        if ty == kinds.share:
+            share = .Some(p)
+    x := t.local(INT, NONE, READ_WRITE, NONE)
+    q := t.local(kinds.pair, NONE, READ_WRITE, NONE)
+    y := t.local(INT, NONE, READ_WRITE, NONE)
+    first := t.const_value(INT, u64(random.below(5)))
+    second := t.const_value(INT, u64(random.below(5)))
+    t.set(x, first, NONE)
+    t.set(y, second, NONE)
+    fields := t.record(&[first, second])
+    made := t.emit(NEW_STRUCT, NONE, fields, kinds.pair, NONE)
+    t.set(q, made, NONE)
+    room := 1 + random.below(8)
+    let mut m = Maker { t, random, kinds, shapes, change, share, x, q, y, room }
+    m.statements(2)
+    v := m.expression(2)
+    root := m.t.close_block(block, v, INT, NONE)
+    match m.t.finish(root, &[], &[]):
+        .Ok(b) => b
+        .Err(_) => panic("a malformed body")
+
+# What a program does: its result, its notes and what it left in memory.
+@derive(Eq, Debug)
+struct Outcome:
+    result: Value
+    notes: List[u32]
+    left: List[Value]
+
+fn run(bodies: &Map[u32, Body], pair: u32, steps: usize) -> Outcome?:
+    let mut m = Machine { bodies, pair, cells: [.Int(3), .Int(5), .Int(7)], notes: [], steps }
+    result := m.call(1, &[.Int(2), .At(0), .At(1)], 0)?
+    .Some(Outcome { result, notes: m.notes.clone(), left: m.cells.slice(0, 3) })
+
+# A random answer over the flags `2` to `last`.
+fn condition(t: &mut TirBuilder, random: &mut Random, last: u32, depth: u32) -> u32:
+    k := random.below(if depth == 0: 2 else: 5)
+    if k == 0:
+        return t.const_value(u32(BOOL), u64(random.below(2)))
+    if k == 1:
+        return t.call(&.Item(2 + random.below(last - 1), EMPTY_LIST), &[], &.None, u32(BOOL), NONE)
+    a := condition(t, random, last, depth - 1)
+    if k == 2:
+        return t.prim(P_NOT, &[a], u32(BOOL), NONE)
+    right := t.open_block()
+    b := condition(t, random, last, depth - 1)
+    arm := t.close_block(right, b, u32(BOOL), NONE)
+    t.emit(if k == 3: AND else: OR, a, arm, u32(BOOL), NONE)
+
+# Flag `def`: a condition, or one of two by a third.
+fn flag(def: u32, last: u32, random: &mut Random) -> Body:
+    let mut t = builder(def, KIND_FN)
+    block := t.open_block()
+    if random.below(2) == 0:
+        test := condition(&mut t, random, last, 1)
+        yes := t.open_block()
+        early := condition(&mut t, random, last, 1)
+        _ := t.emit(RETURN, early, NONE, NEVER, NONE)
+        left := t.close_block(yes, NONE, NEVER, NONE)
+        no := t.open_block()
+        right := t.close_block(no, NONE, VOID, NONE)
+        arms := t.record(&[left, right])
+        _ := t.emit(IF, test, arms, VOID, NONE)
+    v := condition(&mut t, random, last, 2)
+    root := t.close_block(block, v, u32(BOOL), NONE)
+    match t.finish(root, &[], &[]):
+        .Ok(b) => b
+        .Err(_) => panic("a malformed flag")
+
+# `fn 1(): 900(2()); 900(3()); ..`.
+fn asks(last: u32) -> Body:
+    let mut t = builder(1, KIND_FN)
+    block := t.open_block()
+    for def in 2..last + 1:
+        v := t.call(&.Item(def, EMPTY_LIST), &[], &.None, u32(BOOL), NONE)
+        _ := t.call(&.Item(NOTE, EMPTY_LIST), &[v], &.None, VOID, NONE)
+    root := t.close_block(block, NONE, VOID, NONE)
+    match t.finish(root, &[], &[]):
+        .Ok(b) => b
+        .Err(_) => panic("a malformed caller")
+
+fn notes(bodies: &Map[u32, Body]) -> List[u32]:
+    let mut m = Machine { bodies, pair: NONE, cells: [], notes: [], steps: 1_000_000, flags: 2 }
+    _ := m.call(1, &[], 0).expect("flags end")
+    m.notes.clone()
+
+tests:
+    it("runs an inlined program as the program it was"):
+        let mut random = Random { state: 0x9E37_79B9_7F4A_7C15 }
+        let ran: usize = 0
+        let copied: usize = 0
+        for seed in 0u32..3000:
+            let mut pool = new_pool()
+            list := pool.list(&[INT, INT])
+            pair := pool.intern_ty(&.Adt(.Product(false), list))
+            kinds := Kinds {
+                pair,
+                change: pool.reference(INT, true, false),
+                share: pool.reference(pair, false, false),
+            }
+            functions := 1 + random.below(5)
+            # The first takes both, as the caller of the program lends them.
+            let mut shapes = [Shape { change: true, share: true }]
+            for _ in 1..functions:
+                shapes.push(Shape { change: random.below(2) == 0, share: random.below(3) != 0 })
+            let mut before: Map[u32, Body] = {}
+            let mut world = Fake {
+                release: random.below(4) != 0,
+                local_readers: random.below(2) == 0,
+                references: [kinds.change, kinds.share],
+                referents: { kinds.change: INT, kinds.share: pair },
+            }
+            for def in 1..functions + 1:
+                body := function(def, &shapes, &mut random, &kinds)
+                for e in &verify_checked(&body):
+                    panic("the generator: ${debug(e)}")
+                before[def] = body.clone()
+                world.bodies[def] = box(Hashed { body, hash: NO_HASH })
+                world.results[def] = INT
+                world.writers.push(def)
+                world.signatures[def] = Signature {
+                    params: shapes[usize(def) - 1].params(&kinds),
+                    suspends: false,
+                    row: false,
+                }
+                let hint: Hint = match random.below(6):
+                    0 => .Auto
+                    1 => .Always
+                    2 => .Never
+                    _ => .Default
+                world.hints[def] = hint
+            let .Some(expected) = run(&before, pair, 20_000) else:
+                continue
+            shared := box(world)
+            let mut work = inliner(
+                Policy {
+                    env: shared,
+                    passes: box(Real { calls: shared }),
+                    rows: Priced { cost: EachRow {} },
+                },
+            )
+            let mut after: Map[u32, Body] = {}
+            for def in 1..functions + 1:
+                let mut b = before[&def].clone()
+                _ := work.inline_calls(&mut pool, &mut b, EMPTY_LIST, NO_HASH)
+                b.anchors.clear()
+                for e in &verify_checked(&b):
+                    panic("program $seed, function $def: ${debug(e)}")
+                if b.inlined.frames.len() > 0:
+                    copied += 1
+                after[def] = b
+            got := run(&after, pair, 400_000)
+            assert_equal(got, .Some(expected), reason="program $seed")
+            ran += 1
+        assert(ran > 1500 && copied > 1000, reason="$ran ran, $copied functions took copies")
+
+    it("folds a flag method to the answer it gives at run time"):
+        let mut random = Random { state: 0xD1B5_4A32_D192_ED03 }
+        let folded: usize = 0
+        let kept: usize = 0
+        for seed in 0u32..1000:
+            last := 2 + random.below(5)
+            let mut pool = new_pool()
+            let mut before: Map[u32, Body] = { 1: asks(last) }
+            let mut world = Fake { const_fold: true }
+            for def in 2..last + 1:
+                before[def] = flag(def, last, &mut random)
+            for (def, body) in &before:
+                world.bodies[*def] = box(Hashed { body: body.clone(), hash: NO_HASH })
+                world.results[*def] = if *def == 1: u32(VOID) else: u32(BOOL)
+                world.signatures[*def] = Signature { params: [], suspends: false, row: false }
+            shared := box(world)
+            let mut work = inliner(
+                Policy {
+                    env: shared,
+                    passes: box(Real { calls: shared, flags: 2 }),
+                    rows: Priced { cost: EachRow {} },
+                },
+            )
+            let mut b = before[&1].clone()
+            _ := work.inline_calls(&mut pool, &mut b, EMPTY_LIST, NO_HASH)
+            b.anchors.clear()
+            for e in &verify_checked(&b):
+                panic("system $seed: ${debug(e)}")
+            for i in 0..b.len():
+                if b.tags[i] == CALL:
+                    match b.callee(i):
+                        .Some(.Item(def, _)) if def != NOTE => kept += 1
+                        .Some(_) => folded += 1
+                        .None => pass
+            expected := notes(&before)
+            before[1] = b
+            assert_equal(notes(&before), expected, reason="system $seed")
+        # `folded` counted each note; the flags still asked are no folds.
+        folded -= kept
+        assert(folded > 1000 && kept > 1000, reason="$folded folded, $kept kept")

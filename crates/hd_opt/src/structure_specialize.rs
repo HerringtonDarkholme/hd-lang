@@ -8,6 +8,7 @@ use hd_tir::inline::Site;
 use hd_tir::ir::{Body, BodyKind, Callee, Tag};
 use hd_types::{Ty, TyList};
 
+use crate::inline::recorded;
 use crate::inline::{InlineHint, OptEnv};
 
 mod ordered;
@@ -30,6 +31,12 @@ pub enum GeneratedHandle {
 /// admission budget remains unchanged: an overbudget walk stays a call. Only
 /// bounded individual hooks are copied here, through four fixed stages.
 pub fn specialize_shared_walk(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+    recorded(env, "structure_shared_walk", body, hash, |env, body| {
+        shared_walk(env, body, hash)
+    })
+}
+
+fn shared_walk(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
     if env.memo().is_none() {
         return hash;
     }
@@ -54,6 +61,12 @@ pub fn specialize_shared_walk(env: &dyn OptEnv, body: &mut Body, hash: Hash128) 
 /// Resolve the shared build's two Source bridge layers only for a
 /// counted source. Dynamic keyed readers retain their shared dispatch.
 pub fn specialize_shared_build(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+    recorded(env, "structure_shared_build", body, hash, |env, body| {
+        shared_build(env, body, hash)
+    })
+}
+
+fn shared_build(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
     if env.memo().is_none() {
         return hash;
     }
@@ -83,6 +96,12 @@ pub fn specialize_shared_build(env: &dyn OptEnv, body: &mut Body, hash: Hash128)
 /// `hash`, extended by the handle bodies that decided it when the body
 /// calls any. Linear in the body.
 pub fn drop_unread_records(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
+    recorded(env, "structure_unread_records", body, hash, |env, body| {
+        unread_records(env, body, hash)
+    })
+}
+
+fn unread_records(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
     if env.memo().is_none() {
         return hash;
     }
@@ -103,7 +122,9 @@ pub fn drop_unread_records(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> 
 /// Open targets and custom `Structure` implementations never satisfy the
 /// generator predicate and remain calls.
 pub fn specialize_calls(env: &dyn OptEnv, body: &mut Body, hash: Hash128) -> Hash128 {
-    specialize(env, body, hash, true)
+    recorded(env, "structure_calls", body, hash, |env, body| {
+        specialize(env, body, hash, true)
+    })
 }
 
 // Cost: one extra level, never a fixpoint. A nested copy cannot
@@ -276,7 +297,15 @@ fn drop_unused_records(env: &dyn OptEnv, body: &mut Body) -> Vec<Hash128> {
         });
     }
     if inert.contains(&true) {
-        crate::unused::drop_unused(body, &|_, i| inert.get(i) == Some(&true));
+        hd_tir::replay::pass(
+            || env.names(),
+            "drop_unused",
+            body,
+            |body, rec| {
+                let quiet = |i: usize| inert.get(i) == Some(&true);
+                crate::unused::drop_unused(body, &|_, i| rec.ask("quiet", i, || quiet(i)))
+            },
+        );
     }
     hashes
 }

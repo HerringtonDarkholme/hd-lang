@@ -1,0 +1,235 @@
+## Which key of a requirement row supplies a needed one: a port of
+## `KeyCandidates`, `KeyIndex` and `supertrait_keys`
+## (`crates/hd_check/src/rows.rs`).
+##
+## A row's keys are indexed by trait and arguments, each key with the
+## supertrait keys it supplies, so a question compares keys of one trait
+## only, and among those the ones with the rarest binding asked for, as
+## rustc's typed implementation buckets filter before they check.
+##
+## Cost: one visit a supertrait key of each row to build its index, once a
+## row and module; one probe and the narrowed keys a question.
+use std.collections.Set
+use pkg.resolve.state.Unit
+use pkg.types.pool.{EMPTY_ROW, POISON, Pool, RowData, is_local}
+
+## Whether `inst`, the listed key `have` or a supertrait key of it, is the
+## needed key `want`: the same trait and arguments
+## (`req.row.entail.super.arguments`), and each binding `want` writes fixed
+## so by `inst` (`req.key.binding.identity`). The listed key itself also
+## fits a key that binds nothing.
+pub fn key_is(pool: &Pool, have: u32, inst: u32, want: u32) -> bool:
+    if inst == want:
+        return true
+    let (.Some(a), .Some(b)) = (pool.trait_value(inst), pool.trait_value(want)) else:
+        return false
+    if a != b:
+        return false
+    held := pool.trait_value_bindings(inst).unwrap_or([])
+    wanted := pool.trait_value_bindings(want).unwrap_or([])
+    if inst == have:
+        return held.is_empty() || wanted.is_empty() || held == wanted
+    wanted.iter().all(fn(x): held.contains(*x))
+
+## The strict supertrait keys that the key `have` supplies beside itself
+## (`req.row.entail.super`): each supertrait instance its trait reaches,
+## with the bindings the supertrait lists write and `have`'s own. The
+## resolver cuts every supertrait cycle, so the walk ends. Cost: one visit
+## an instance reached and one substitution a supertrait edge.
+pub fn supertrait_keys(u: &mut Unit, have: u32) -> List[u32]:
+    let mut out: List[u32] = []
+    let .TraitValue(first, first_args, listed) = u.names.pool.get(have) else:
+        return out
+    let mut seen: Set[u32] = Set::new()
+    let mut stack = [(first, first_args)]
+    while true:
+        let .Some((def, args)) = stack.pop() else:
+            break
+        let .Some(item) = u.item(def) else:
+            continue
+        let .Trait(data) = &item.data else:
+            continue
+        known := u.names.pool.list_items(args)
+        for k in 0..data.supers.len():
+            u.work += 1
+            s0 := data.supers[data.supers.len() - 1 - k]
+            # `Self` stays the trait's own parameter: no key names it.
+            s := u.names.pool.subst_trait_params(s0, def, .None, &known)
+            let .TraitValue(d, a, own) = u.names.pool.get(s) else:
+                continue
+            let mut bindings = own
+            for b in &listed:
+                if !bindings.iter().any(fn(x): x._0 == b._0):
+                    bindings.push(*b)
+            key := u.names.pool.intern_ty(&.TraitValue(d, a, bindings))
+            if seen.insert(key):
+                out.push(key)
+                stack.push((d, a))
+    out
+
+# The keys of one trait and arguments that a row lists or supplies, in the
+# row's order, each a listed key and the instance of it that fits.
+struct Candidates:
+    values: List[(u32, u32)] = []
+    # The instances with each binding, each once.
+    bindings: Map[(u32, u32), List[u32]] = {}
+    # Each instance's first value, and its first as a supertrait key.
+    groups: Map[u32, (usize, usize?)] = {}
+    direct: u32? = .None
+    plain: usize? = .None
+
+impl Candidates:
+    fn push(&mut self, pool: &Pool, have: u32, inst: u32) -> void:
+        at := self.values.len()
+        self.values.push((have, inst))
+        bindings := pool.trait_value_bindings(inst).unwrap_or([])
+        if have == inst:
+            if self.direct.is_none():
+                self.direct = .Some(have)
+            if bindings.is_empty() && self.plain.is_none():
+                self.plain = .Some(at)
+        match self.groups.get(&inst).copied():
+            .Some((first, projected)) =>
+                if have != inst && projected.is_none():
+                    self.groups[inst] = (first, .Some(at))
+                return
+            .None => pass
+        let projected: usize? = if have != inst: .Some(at) else: .None
+        self.groups[inst] = (at, projected)
+        for b in bindings:
+            self.bindings.get_or_insert(b, []).push(inst)
+
+    # The first key that supplies `want` (`KeyCandidates::supplier`).
+    fn supplier(&self, pool: &Pool, want: u32) -> u32?:
+        let (have, inst) = self.values.get(0)?
+        if key_is(pool, have, inst, want):
+            return .Some(have)
+        bindings := pool.trait_value_bindings(want)?
+        if bindings.is_empty():
+            return .None
+        let best = self.plain
+        let rarest: (u32, u32)? = .None
+        let least: usize = 0
+        for b in &bindings:
+            let .Some(keys) = self.bindings.get(b) else:
+                return best.map(fn(at: usize) -> u32: self.values[at]._0)
+            if rarest.is_none() || keys.len() < least:
+                least = keys.len()
+                rarest = .Some(*b)
+        for inst in self.bindings.get(&rarest?)?:
+            let (first, projected) = self.groups[inst]
+            # The groups are in the order of their first values.
+            if best.is_some_and(fn(at): at <= first):
+                break
+            let found: usize? = if *inst == want: .Some(first) else: projected
+            let .Some(at) = found else:
+                continue
+            if best.is_none_or(fn(old): at < old) && key_is(pool, self.values[at]._0, *inst, want):
+                best = .Some(at)
+        best.map(fn(at: usize) -> u32: self.values[at]._0)
+
+## The keys of one row, for questions of which supplies another.
+pub struct KeyIndex:
+    # A key whose name did not resolve supplies every key.
+    poisoned: bool = false
+    all: Set[u32] = Set::new()
+    by_trait: Map[(u32, u32), Candidates] = {}
+
+impl KeyIndex:
+    ## Whether the row lists `key` itself.
+    pub fn lists(&self, key: u32) -> bool:
+        self.all.contains(&key)
+
+    ## The first key, in the row's order, that supplies `want`.
+    pub fn supplier(&self, pool: &Pool, want: u32) -> u32?:
+        if self.poisoned:
+            return .Some(want)
+        match pool.trait_value(want):
+            .Some(of) => self.by_trait.get(&of)?.supplier(pool, want)
+            .None =>
+                if self.all.contains(&want): .Some(want) else: .None
+
+    ## A key listed for this very trait instance, not one that supplies it
+    ## through a supertrait.
+    pub fn direct_supplier(&self, pool: &Pool, want: u32) -> u32?:
+        if self.poisoned || self.all.contains(&want):
+            return .Some(want)
+        held := self.by_trait.get(&pool.trait_value(want)?)?
+        if pool.trait_value_bindings(want)?.is_empty():
+            return held.direct
+        held.plain.map(fn(at: usize) -> u32: held.values[at]._0)
+
+## The indexes made so far. A key or row of a body's own tier leaves the
+## pool with the body, so only the module tier's are kept.
+pub struct RowKeys:
+    supers: Map[u32, *List[u32]] = {}
+    rows: Map[u32, *KeyIndex] = {}
+
+impl RowKeys:
+    pub fn new() -> RowKeys:
+        RowKeys {}
+
+    ## [`supertrait_keys`], once a key.
+    pub fn supers_of(&mut self, u: &mut Unit, have: u32) -> *List[u32]:
+        match self.supers.get(&have):
+            .Some(known) => return *known
+            .None => pass
+        made := box(supertrait_keys(u, have))
+        if !is_local(have):
+            self.supers[have] = made
+        made
+
+    ## The index of the row `row`.
+    pub fn index(&mut self, u: &mut Unit, row: u32) -> *KeyIndex:
+        match self.rows.get(&row):
+            .Some(known) => return *known
+            .None => pass
+        let mut out = KeyIndex {}
+        for have in u.names.pool.row_data(row).keys:
+            out.poisoned = out.poisoned || have == POISON
+            _ := out.all.insert(have)
+            supers := self.supers_of(u, have)
+            for k in 0..=supers.len():
+                u.work += 1
+                inst := if k == 0: have else: supers[k - 1]
+                match u.names.pool.trait_value(inst):
+                    .Some(of) =>
+                        out.by_trait.get_or_insert(of, Candidates {})
+                            .push(&u.names.pool, have, inst)
+                    .None => pass
+        made := box(out)
+        if !is_local(row):
+            self.rows[row] = made
+        made
+
+    ## Whether the row `have` entails the row `need` (`req.row.entail`):
+    ## it supplies each key, and lists each parameter.
+    pub fn entails(&mut self, u: &mut Unit, have: u32, need: u32) -> bool:
+        if need == EMPTY_ROW || need == have:
+            return true
+        index := self.index(u, have)
+        wanted := u.names.pool.row_data(need)
+        params := u.names.pool.row_data(have).params
+        (
+            wanted.keys.iter().all(fn(k): index.supplier(&u.names.pool, *(*k)).is_some())
+            && wanted.params.iter().all(fn(p): params.contains(*p))
+        )
+
+    ## Whether two rows are equal (`types.variance.function`).
+    pub fn equal(&mut self, u: &mut Unit, a: u32, b: u32) -> bool:
+        if a == b:
+            return true
+        same := u.names.pool.row_data(a).params == u.names.pool.row_data(b).params
+        same && self.entails(u, a, b) && self.entails(u, b, a)
+
+    ## The row `need` less what the row `minus` supplies.
+    pub fn less(&mut self, u: &mut Unit, need: u32, minus: u32) -> u32:
+        if minus == EMPTY_ROW || need == EMPTY_ROW:
+            return need
+        index := self.index(u, minus)
+        gone := u.names.pool.row_data(minus).params
+        let mut d = u.names.pool.row_data(need)
+        pool := &mut u.names.pool
+        d.keys.retain(fn(k): index.supplier(pool, *k).is_none())
+        d.params.retain(fn(p): !gone.contains(p))
+        pool.row(&RowData { keys: d.keys, params: d.params })

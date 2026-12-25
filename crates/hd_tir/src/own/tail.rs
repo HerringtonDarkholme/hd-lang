@@ -87,6 +87,13 @@ enum Tail {
 /// Writes `b.tail_calls` for elaborated body `b` (`Phase::Elaborated`);
 /// `wraps` says the build's integer `+` wraps (`types.arith.release`).
 pub fn mark(b: &mut Body, cx: &dyn OwnCx, wraps: bool) {
+    super::recorded("own.tail", b, cx, |b, cx, rec| {
+        rec.given("wraps", wraps);
+        mark_calls(b, cx, wraps);
+    });
+}
+
+fn mark_calls(b: &mut Body, cx: &dyn OwnCx, wraps: bool) {
     b.tail_calls.clear();
     let n = b.len();
     if n == 0 {

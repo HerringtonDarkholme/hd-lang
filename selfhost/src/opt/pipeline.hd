@@ -1,0 +1,271 @@
+## The pipelines, one per engine target and level, and the body passes'
+## decisions for collection: a port of `hd_opt::passes`.
+use std.testing.{assert, assert_equal}
+
+use pkg.hash.xxh3.Hash128
+use pkg.mono.plan.{BodyPlan, Source}
+use pkg.mono.stable.stable
+use pkg.opt.sroa.ColdSpill
+use pkg.opt.value_flow.{ValueFlow, closures, value_flow}
+use pkg.tir.body.{Body, KIND_FN, L_ASSIGNED, L_PARAM, L_READ, READ_COPY}
+use pkg.tir.builder.builder
+use pkg.tir.tag.{CALL, CALL_VALUE, CLOSURE}
+use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.intern.NONE
+use pkg.types.pool.EMPTY_LIST
+
+## The body passes, `plan`.
+pub let F_PLAN: u32 = 1
+## Constant decisions after inlining.
+pub let F_CONST_FOLD: u32 = 2
+## Scalar replacement after inlining.
+pub let F_SROA: u32 = 4
+## Case of a known constructor after inlining.
+pub let F_KNOWN_CTOR: u32 = 8
+## Bodies owned callees first, with what each one's code says of its
+## parameters.
+pub let F_SUMMARIES: u32 = 16
+## Small read-only `&T` arguments passed by value.
+pub let F_ARG_PROMOTE: u32 = 32
+## The link inlines the count fast paths, which Cranelift does not.
+pub let F_INLINE_COUNTS: u32 = 64
+## Conditional updates and two-way values as selects.
+pub let F_SELECT: u32 = 128
+## A nonnegative 32-bit dividend divided by a constant as a 64-bit multiply
+## and shift. Only Cranelift gains.
+pub let F_MUL_DIVIDE: u32 = 256
+## The inliner admits a release reader of local references whose result
+## holds a count where each argument lends a local place. Only Cranelift
+## gains.
+pub let F_LOCAL_READERS: u32 = 512
+## A float times 2.0 as the value plus itself. Only Cranelift gains.
+pub let F_DOUBLE_ADD: u32 = 2048
+## The bounds proofs that hold only where overflow wraps.
+pub let F_RELEASE_PROOFS: u32 = 4096
+pub let F_TAIL_CALLS: u32 = 8192
+## Collection proves fact lookups and folds them to their source.
+pub let F_FACT_PROOFS: u32 = 16384
+## Emission's optimized forms.
+pub let F_EMIT_OPTIMIZED: u32 = 32768
+
+## A pipeline's tuning values.
+@derive(Eq)
+pub struct Knobs:
+    ## `closure_spec`'s largest callee, in instructions with sub-bodies.
+    pub max_insts: u32 = 0
+    ## How many specialized instances may nest; 0 makes none.
+    pub max_depth: u32 = 0
+    ## Whether `sroa` spills a local around a cold call that takes its
+    ## address.
+    pub cold_spill: ColdSpill = .Off
+
+impl Knobs:
+    ## The knobs as a key hashes them.
+    pub fn words(&self) -> List[u32]:
+        spill := match self.cold_spill:
+            .Off => 0u32
+            .On => 1
+            .LowPressure => 2
+        [self.max_insts, self.max_depth, spill]
+
+## What a pipeline runs, and its knobs.
+pub struct Pipeline:
+    ## A label for messages; not content, so never hashed.
+    pub name: string
+    pub flags: u32
+    pub knobs: Knobs = Knobs {}
+
+# The version of what the passes decide.
+let VERSION: u32 = 1
+
+impl Pipeline:
+    pub fn has(&self, flag: u32) -> bool:
+        self.flags & flag != 0
+
+    ## The pipeline's key: its flags and knobs, never its name or target, so
+    ## pipelines of equal content share every cache entry.
+    pub fn key(&self) -> Hash128:
+        let mut h = stable("pipeline")
+        h.u32(VERSION)
+        h.u32(self.flags)
+        for w in &self.knobs.words():
+            h.u32(*w)
+        h.finish()
+
+    ## How many specialized instances may nest in a build that plans.
+    pub fn spec_depth(&self) -> u32:
+        if self.has(F_PLAN): self.knobs.max_depth else: 0
+
+let OPTIMIZED_FLAGS: u32 = (
+    F_PLAN
+    | F_CONST_FOLD
+    | F_SROA
+    | F_KNOWN_CTOR
+    | F_SUMMARIES
+    | F_ARG_PROMOTE
+    | F_SELECT
+    | F_RELEASE_PROOFS
+    | F_TAIL_CALLS
+    | F_FACT_PROOFS
+    | F_EMIT_OPTIMIZED
+)
+
+## The pipeline of an engine and level: V8 and browsers run the same one.
+pub fn pipeline(wasmtime: bool, optimized: bool) -> Pipeline:
+    if !optimized:
+        return Pipeline { name: "dev", flags: if wasmtime: F_INLINE_COUNTS else: 0 }
+    if !wasmtime:
+        return Pipeline {
+            name: "optimized",
+            flags: OPTIMIZED_FLAGS,
+            knobs: Knobs { max_insts: 64, max_depth: 2, cold_spill: .On },
+        }
+    # On Wasmtime the epoch check already competes for registers at the back
+    # edge, so an aggregate stays in memory if the hot path also carries its
+    # fields across a call.
+    Pipeline {
+        name: "optimized",
+        flags: (OPTIMIZED_FLAGS | F_INLINE_COUNTS | F_MUL_DIVIDE | F_LOCAL_READERS | F_DOUBLE_ADD),
+        knobs: Knobs { max_insts: 64, max_depth: 2, cold_spill: .LowPressure },
+    }
+
+## The body passes' decisions for `b`: `value_flow`, then `devirt_known`
+## where the body calls a value, then `closure_spec`. None for a body that
+## calls nothing, one whose passes decide nothing, or one past its fuel,
+## which is plain code. `plain` says whether the body's item is neither an
+## intrinsic nor suspending.
+##
+## Cost: three passes over the body and the parameter lists of its closures.
+pub fn plan(b: &Body, plain: fn() -> bool, knobs: &Knobs) -> BodyPlan?:
+    values := b.tags.contains(&CALL_VALUE)
+    if !values && !b.tags.contains(&CALL):
+        return .None
+    let mut left = fuel(BODY_FUEL)
+    if !left.charge(u64(b.len())):
+        return .None
+    flow := value_flow(b)
+    let mut out = BodyPlan {}
+    if values:
+        if !left.charge(u64(b.len())):
+            return .None
+        devirt_known(b, &flow, &mut out)
+    if !left.charge(u64(b.len())):
+        return .None
+    closure_spec(b, plain, knobs, &flow, &mut out)
+    # The two passes each push in instruction order; the made value goes
+    # before the parameter where a call has both.
+    out.direct.sort_by_key(fn(d): d._0)
+    if out == BodyPlan {}: .None else: .Some(out)
+
+# Each `CallValue` whose callee is a closure value made in the call's own
+# sub-body has that instruction as its callee's source.
+fn devirt_known(b: &Body, flow: &ValueFlow, out: &mut BodyPlan) -> void:
+    for i in 0..b.len():
+        if b.tags[i] == CALL_VALUE:
+            match flow.made(b, b.a[i], i):
+                .Some(made) => out.direct.push((u32(i), .Made(made)))
+                .None => pass
+
+# A small callee that calls a parameter is worth one instance per closure
+# literal passed for it, in which the parameter's calls are direct. As a
+# callee, the body gives the parameters it calls, itself or in a closure it
+# creates; as a caller, each argument's source; per closure, the parameters
+# its sub-body calls, which a specialized instance carries into it.
+fn closure_spec(
+    b: &Body,
+    plain: fn() -> bool,
+    knobs: &Knobs,
+    flow: &ValueFlow,
+    out: &mut BodyPlan,
+) -> void:
+    if b.len() <= usize(knobs.max_insts) && plain():
+        called := flow.called_in(0)
+        if !called.is_empty():
+            let mut marks: List[bool] = List::filled(flow.param_count(), false)
+            for p in &called:
+                marks[usize(*p)] = true
+            out.spec_params = .Some(marks)
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == CALL_VALUE:
+            match flow.param(b, b.a[i]):
+                .Some(p) => out.direct.push((u32(i), .Param(p)))
+                .None => pass
+        else if tag == CALL:
+            let .Some(.Item(_, _)) = b.callee(i) else:
+                continue
+            let mut sources: List[Source?] = []
+            let any = false
+            for w in &b.call_args(i):
+                let source: Source? = match flow.made(b, *w, i):
+                    .Some(made) => .Some(.Made(made))
+                    .None =>
+                        flow.param(b, *w).map(fn(p): .Param(p))
+                any = any || source.is_some()
+                sources.push(source)
+            if any:
+                out.spec_args.push((u32(i), sources))
+        else if tag == CLOSURE:
+            listed := flow.called_in(b.a[i])
+            if !listed.is_empty():
+                out.carry.push((u32(i), listed))
+
+tests:
+    it("makes a key of the flags and knobs, not the name"):
+        base := pipeline(false, true)
+        let mut other = pipeline(false, true)
+        other.name = "other"
+        assert(base.key() == other.key())
+        other.knobs.max_insts = 128
+        wider := other.key()
+        assert(wider != base.key())
+        other.flags = other.flags | F_INLINE_COUNTS
+        assert(other.key() != base.key() && other.key() != wider)
+        assert(pipeline(false, false).key() != base.key())
+
+    it("specializes only in the optimized pipelines"):
+        for wasmtime in [false, true]:
+            assert_equal(pipeline(wasmtime, false).spec_depth(), 0)
+            assert_equal(pipeline(wasmtime, true).spec_depth(), 2)
+            assert_equal(pipeline(wasmtime, true).has(F_LOCAL_READERS), wasmtime)
+            assert_equal(pipeline(wasmtime, false).has(F_INLINE_COUNTS), wasmtime)
+
+    it("plans a callee by the parameters its closures call"):
+        b := closures(2)
+        made := plan(&b, fn(): true, &pipeline(false, true).knobs).unwrap()
+        assert_equal(made.spec_params, .Some([true, true]))
+        assert_equal(made.carry.len(), 2)
+        assert_equal([for c in &made.carry => c._1.clone()], [[0], [1]])
+        assert_equal(made.direct.len(), 2)
+        for (_, source) in &made.direct:
+            assert(source == .Param(0) || source == .Param(1))
+        # An intrinsic or a suspending item, or one past the size, is no
+        # callee to specialize.
+        other := plan(&b, fn(): false, &pipeline(false, true).knobs).unwrap()
+        assert(other.spec_params.is_none())
+        assert(plan(&b, fn(): true, &Knobs {}).unwrap().spec_params.is_none())
+
+    it("plans a call by where its arguments come from"):
+        let mut b = builder(3, KIND_FN)
+        root := b.open_block()
+        p := b.local(12, 0, L_PARAM | L_READ, 1)
+        l := b.local(12, 1, L_ASSIGNED | L_READ, 1)
+        mark := b.open_sub(&[])
+        body := b.open_block()
+        inner := b.close_block(body, NONE, 2, 1)
+        made := b.close_sub(&mark, inner, 12, 1)
+        b.set(l, made, 1)
+        first := b.get(l, READ_COPY, 12, 1)
+        second := b.get(p, READ_COPY, 12, 1)
+        seven := b.const_value(2, 7)
+        call := b.call(&.Item(9, EMPTY_LIST), &[first, second, seven], &.None, 2, 1)
+        f := b.get(l, READ_COPY, 12, 1)
+        args := b.call_args_record(&[], &.None)
+        value := b.emit(CALL_VALUE, f, args, 2, 1)
+        end := b.close_block(root, NONE, 2, 1)
+        built := b.finish(end, &[], &[]).unwrap()
+        found := plan(&built, fn(): true, &pipeline(false, true).knobs).unwrap()
+        sources := found.spec_args_at(call).unwrap()
+        assert_equal(sources, [.Some(.Made(made)), .Some(.Param(0)), .None])
+        assert_equal(found.direct_at(value), .Some(.Made(made)))
+        assert(found.spec_params.is_none())

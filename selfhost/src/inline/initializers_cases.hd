@@ -1,0 +1,83 @@
+## Tests of the initializers' walk and budget, as `hd_opt`'s own.
+use std.testing.{assert, assert_equal}
+use pkg.inline.initializers.{Evaluator, Pending, ensure, rounds}
+use pkg.inline.memo.{Answer, Initializers, Need, Use}
+use pkg.mono.stable.ZERO
+use pkg.tir.body.{Body, KIND_HANDLE}
+use pkg.types.intern.NONE
+use pkg.types.pool.EMPTY_LIST
+
+fn edge(id: u32) -> Use:
+    Use { need: (id, EMPTY_LIST), binding: NONE }
+
+fn pending(edges: List[Use]) -> Pending:
+    Pending { body: Body { item: 0, kind: KIND_HANDLE }, hash: ZERO, edges, reads: NONE }
+
+# A chain of `depth` initializers, or two that read each other.
+struct Counting:
+    depth: u32
+    cycle: bool = false
+    enters: usize = 0
+    finishes: List[u32] = []
+    replays: usize = 0
+
+impl Evaluator for Counting:
+    fn enter(&mut self, need: Need) -> Pending?:
+        self.enters += 1
+        if self.cycle:
+            return .Some(pending([edge(if need._0 == 1: 2 else: 1)]))
+        .Some(pending(if need._0 < self.depth: [edge(need._0 + 1)] else: []))
+
+    fn finish(&mut self, need: Need, job: Pending) -> Answer:
+        self.finishes.push(need._0)
+        Answer { edges: job.edges, reads: [job.reads, NONE], value: .None }
+
+    fn replay(&mut self, _reads: u32) -> void:
+        self.replays += 1
+
+tests:
+    it("prepares a shared initializer once and replays it by edge"):
+        for (width, depth) in [(1usize, 1u32), (1000, 20), (1, 8192)]:
+            cache := box(Initializers {})
+            let mut work = Counting { depth }
+            roots := [for _ in 0..width => edge(1)]
+            for _ in 0..2:
+                ensure(cache, &roots, &mut work)
+            assert_equal(work.enters, usize(depth))
+            assert_equal(work.finishes, [for k in 0..depth => depth - k])
+            assert_equal(work.replays, 2 * usize(depth))
+
+    it("never answers a cycle with a part of an initializer"):
+        cache := box(Initializers {})
+        let mut work = Counting { depth: 0, cycle: true }
+        ensure(cache, &[edge(1)], &mut work)
+        assert_equal(work.enters, 2)
+        ensure(cache, &[edge(2), edge(1)], &mut work)
+        assert_equal(work.enters, 2)
+        assert_equal(work.finishes, [])
+        assert_equal(work.replays, 2)
+        assert_equal(cache.answers.len(), 2)
+        for (_, a) in &cache.answers:
+            assert(a.value.is_none())
+
+    it("limits an expansion's volume and stops on failure"):
+        width := 1000usize
+        let visits: usize = 0
+        let copied: usize = 0
+        done := rounds(width, fn(left):
+            for _ in 0..width:
+                visits += 1
+                if left.spend(3):
+                    copied += 3
+            .Some(true)
+        )
+        assert_equal(done, .Some(true))
+        assert_equal(visits, width * 3)
+        assert_equal(copied, width / 3 * 3 * 3)
+        let asked: usize = 0
+        failed := rounds(width, fn(_left):
+            asked += 1
+            .None
+        )
+        assert_equal(failed, .None)
+        assert_equal(asked, 1)
