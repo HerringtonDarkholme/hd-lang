@@ -24,6 +24,7 @@ ledger = []
 
 [dependencies]
 hd_base = { workspace = true }
+hd_intern = { workspace = true }
 hd_types = { workspace = true }
 hd_tir = { workspace = true }
 hd_opt = { workspace = true }

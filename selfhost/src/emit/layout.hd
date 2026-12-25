@@ -639,6 +639,14 @@ impl Cx:
             .Ref(target, fat, _) => .Some((target, fat))
             .Value => .None
 
+    ## The type a counted reference `t` names whole and whether it is a
+    ## trait value; `.None` for a local reference or another type.
+    pub fn counted_ref(&self, t: u32) -> (u32, bool)?:
+        match self.kind(t):
+            .Ref(target, fat, whole) =>
+                if whole: .Some((target, fat)) else: .None
+            .Value => .None
+
     ## The type reference `t` refers to, as declared: its newtypes stay, so a
     ## field path steps into them.
     pub fn referent(&self, t: u32) -> u32:

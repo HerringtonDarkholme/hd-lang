@@ -1,0 +1,275 @@
+## A parameter the body only copies from is lent: a port of
+## `hd_tir::own::derive::lend_copied_parameters`. Each copy has a count of
+## its own, so the parameter needs no owner here, and its drop goes. It runs
+## after the moves are settled, so a parameter whose count some consumer
+## takes keeps it.
+##
+## Lending is a choice of this body alone. Where the ABI still hands it an
+## owned count, `pkg.own.counts` releases that at the exit.
+##
+## Cost: three passes over the body and its operands, and one splice.
+use std.testing.{assert, assert_equal}
+use pkg.own.cx.OwnCx
+use pkg.own.draft.{Draft, HOLDER, ONCE, PAIR, TEXT, draft, facts, taking}
+use pkg.tir.body.{
+    Body,
+    KIND_DERIVE_INSTANCE,
+    KIND_FN,
+    L_PARAM,
+    READ_BORROW,
+    READ_COPY,
+    READ_MOVE,
+    is_const,
+    word,
+}
+use pkg.tir.facts.params
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.{Edits, edits}
+use pkg.tir.tag.{
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    DEFAULT_CALL,
+    DROP,
+    INTRINSIC,
+    I_ITEM,
+    I_STR_CONCAT,
+    MATCH,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    READ,
+    REF,
+    SWITCH_TAG,
+}
+use pkg.tir.topo.{Topology, is_await, topology, view}
+use pkg.types.intern.NONE
+
+# Whether instruction `i` may write through a copy of a parameter, by its
+# tag and callee alone.
+fn mutates(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    tag := b.tags[i]
+    if tag == INTRINSIC:
+        return b.a[i] == I_ITEM || b.a[i] == I_STR_CONCAT
+    if tag == CALL:
+        return !b.callee(i).is_some_and(fn(c): cx.call_reads_storage_only(&c))
+    (
+        tag == DROP
+        || tag == CALL_VALUE
+        || tag == DEFAULT_CALL
+        || tag == NEW_STRUCT
+        || tag == NEW_TUPLE
+        || tag == NEW_VARIANT
+        || tag == CLOSURE
+    )
+
+# Per value whether some use needs a count of it, and the last instruction
+# that may write.
+struct Needs:
+    counted: List[bool]
+    last_write: usize = 0
+
+fn needs(b: &Body, cx: *dyn OwnCx) -> Needs:
+    let mut out = Needs { counted: List::filled(b.len(), false) }
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        let writes = mutates(b, cx, i)
+        operands(b, i, &mut scratch, &mut ops)
+        callee := if tag == CALL && !ops.is_empty(): b.callee(i) else: .None
+        n := if tag == CALL && !ops.is_empty(): b.call_args(i).len() else: 0
+        for op in &ops:
+            takes := match op.role:
+                .Consume => true
+                .Tail => true
+                # A read, reference or match may move a field out through a
+                # borrowed alias or a pattern's binding; only a copy of its
+                # own supplies that owner's count.
+                .Lend => tag == READ || tag == REF || tag == MATCH || tag == SWITCH_TAG
+                .Dropped => false
+                .Arg(k) =>
+                    match &callee:
+                        .Some(c) => cx.passes(&c, usize(k), n) == .Owned || cx.retains_result(&c)
+                        .None => true
+            if takes:
+                out.counted[usize(op.value)] = true
+                writes = writes || (tag == CALL && cx.counted(b.ty[usize(op.value)]))
+        if writes:
+            out.last_write = i + 1
+    out
+
+# The parameters whose type and body allow lending them, or `.None`.
+fn candidates(b: &Body, cx: *dyn OwnCx, fixed: &List[bool]) -> List[bool]?:
+    if (b.kind != KIND_FN && b.kind != KIND_DERIVE_INSTANCE) || cx.suspending(b.item):
+        return .None
+    let mut out: List[bool] = List::filled(b.local_ty.len(), false)
+    let some = false
+    for p in params(b):
+        l := usize(p)
+        ty := b.local_ty[l]
+        if !fixed[l] && cx.counted(ty) && cx.copies(ty) == .Yes && cx.holds_drop(ty) == .No:
+            out[l] = true
+            some = true
+    if !some || b.tags.any(fn(tag: &u8) -> bool: is_await(*tag)):
+        return .None
+    # A local's cleanup at the exit may still use a copy: there a temporary
+    # argument's earlier end is of use, so the parameter keeps its count.
+    for (sub, l) in &b.exit_drops:
+        if sub != 0:
+            continue
+        if b.local_flags[usize(l)] & L_PARAM == 0 || cx.holds_drop(b.local_ty[usize(l)]) != .No:
+            return .None
+    .Some(out)
+
+# The parameter whose whole value `Drop` `i` ends: itself, or the value of a
+# read that moved it out.
+fn ended(b: &Body, moved_from: &List[u32], i: usize) -> u32?:
+    p := view(b, b.a[i])
+    if !p.whole():
+        return .None
+    match p.root:
+        .Local(l) => .Some(l)
+        .Value(v) if moved_from[usize(v)] != NONE => .Some(moved_from[usize(v)])
+        _ => .None
+
+fn plan(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    topo: &Topology,
+    fixed: &List[bool],
+    ed: &mut Edits,
+) -> List[u32]:
+    let mut lent = match candidates(b, cx, fixed):
+        .Some(found) => found
+        .None => return []
+    need := needs(b, cx)
+    let mut copied: List[bool] = List::filled(b.local_ty.len(), false)
+    let mut moved_from: List[u32] = List::filled(b.len(), NONE)
+    for i in 0..b.len():
+        if b.tags[i] == READ:
+            p := view(b, b.a[i])
+            let .Some(local) = p.local() else:
+                continue
+            l := usize(local)
+            if b.b[i] == READ_COPY:
+                copied[l] = copied[l] || need.counted[i]
+            else if !lent[l]:
+                continue
+            else if need.counted[i] || (!p.whole() && b.b[i] == READ_MOVE):
+                lent[l] = false
+            else if b.b[i] == READ_MOVE:
+                moved_from[i] = local
+        else if b.tags[i] == DROP:
+            # Releasing a temporary argument before a later write can leave
+            # a copy its only owner, and the write then copies nothing. A
+            # lent argument lives for the call. In a loop an earlier write
+            # may run again.
+            if topo.loop_of[i] != NONE || i + 1 < need.last_write:
+                match ended(b, &moved_from, i):
+                    .Some(l) => lent[usize(l)] = false
+                    .None => pass
+    let mut out: List[u32] = []
+    for l in 0..lent.len():
+        lent[l] = lent[l] && copied[l]
+        if lent[l]:
+            out.push(word(l))
+    if out.is_empty():
+        return out
+    for i in 0..b.len():
+        if b.tags[i] == DROP:
+            match ended(b, &moved_from, i):
+                # No `LoanEnd` in its place: that would clear the words an
+                # owned ABI's release at the exit still reads.
+                .Some(l) if lent[usize(l)] => ed.remove(word(i))
+                _ => pass
+        else if moved_from[i] != NONE && lent[usize(moved_from[i])]:
+            b.b[i] = READ_BORROW
+    b.exit_drops.retain(fn(d: &(u32, u32)) -> bool: d._0 != 0 || !lent[usize(d._1)])
+    out
+
+## Lends each parameter of `b` that is only copied from, but those the
+## borrow derivation ruled out (`fixed`, per local), and gives them. `empty`,
+## the stores known to find their places empty, is renumbered. An error is a
+## compiler bug.
+pub fn run(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    fixed: &List[bool],
+    empty: &mut List[u32],
+) -> Result[List[u32], string]:
+    topo := topology(b)
+    let mut ed = edits()
+    lent := plan(b, cx, &topo, fixed, &mut ed)
+    if !ed.is_empty():
+        numbers := ed.apply(b, &topo)?
+        for i in empty:
+            *i = numbers[usize(*i)]
+    .Ok(lent)
+
+# A body whose one parameter of type `ty` is copied into a consuming call,
+# then dropped, before or after another write.
+fn copied(ty: u32, drop_last: bool) -> (Body, u32):
+    let mut d = draft()
+    l := d.param(ty)
+    v := d.copy(l, ty)
+    d.eat(v)
+    if drop_last:
+        _ := d.drop_local(l)
+    else:
+        _ := d.drop_local(l)
+        d.eat(d.make(TEXT))
+    (d.body(), l)
+
+fn lends(b: &mut Body, fixed: bool) -> List[u32]:
+    let mut empty: List[u32] = []
+    match run(b, taking(), &List::filled(b.local_ty.len(), fixed), &mut empty):
+        .Ok(lent) => lent
+        .Err(why) => panic(why)
+
+tests:
+    it("lends a parameter each use of which takes a copy, and removes its drop"):
+        let (mut b, l) = copied(TEXT, true)
+        assert_equal(lends(&mut b, false), [l])
+        assert(!b.tags.contains(&DROP))
+        let (mut b, _) = copied(TEXT, true)
+        assert_equal(lends(&mut b, true), [])
+
+    it("keeps one no instance copies, one with a hook, and one that ends before a write"):
+        for ty in [ONCE, HOLDER]:
+            let (mut b, _) = copied(ty, true)
+            assert_equal(lends(&mut b, false), [])
+        let (mut b, _) = copied(TEXT, false)
+        assert_equal(lends(&mut b, false), [])
+        assert(b.tags.contains(&DROP))
+
+    it("keeps one whose own count a call takes"):
+        let mut d = draft()
+        l := d.param(TEXT)
+        v := d.copy(l, TEXT)
+        d.eat(v)
+        d.eat(d.part(l, [], READ_MOVE, TEXT))
+        let mut b = d.body()
+        assert_equal(lends(&mut b, false), [])
+
+    it("borrows a read that moved the parameter out only to look at it"):
+        let mut d = draft()
+        l := d.param(TEXT)
+        v := d.copy(l, TEXT)
+        d.eat(v)
+        seen := d.part(l, [], READ_MOVE, TEXT)
+        d.look(seen)
+        _ := d.drop_value(seen)
+        let mut b = d.body()
+        assert_equal(lends(&mut b, false), [l])
+        assert(b.b.contains(&READ_BORROW) && !b.tags.contains(&DROP))
+
+    # Past parameter 63 too: the count at the exit covers any of them.
+    it("lends every parameter of a wide function"):
+        let mut d = draft()
+        ps := [for _ in 0..100 => d.param(TEXT)]
+        for l in &ps:
+            v := d.copy(*l, TEXT)
+            d.eat(v)
+        let mut b = d.body()
+        assert_equal(lends(&mut b, false), ps)

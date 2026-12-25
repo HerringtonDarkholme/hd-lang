@@ -65,7 +65,7 @@ fn reader(t: u32, ty: u32, make: fn(&mut TirBuilder, u32) -> u32) -> Body:
     done := b.close_block(root, value, ty, NONE)
     finish(b, done)
 
-fn reference(pool: &mut Pool, mutable: bool, counted: bool) -> u32:
+fn reference(pool: *mut Pool, mutable: bool, counted: bool) -> u32:
     pool.reference(u32(I32), mutable, counted)
 
 # `fn f(p): g(p)`.
@@ -154,9 +154,9 @@ tests:
             .None => panic("5,000 words that nothing reaches stay")
 
     it("gives an argument's kind to unique bindings alone"):
-        let mut pool = new_pool()
-        local := reference(&mut pool, true, false)
-        counted := reference(&mut pool, true, true)
+        let pool: *mut Pool = box(new_pool())
+        local := reference(pool, true, false)
+        counted := reference(pool, true, true)
         let mut b = Body { item: 1, kind: KIND_FN }
         b.local_ty = [counted, local, local, local]
         b.local_flags = [L_PARAM, 0, 0, 0]
@@ -171,35 +171,35 @@ tests:
         ]
         b.b = [READ_USE, 0, READ_USE, 2, READ_USE, 4]
         b.ty = [local, VOID, local, VOID, local, VOID]
-        plain().keep_parameter_kind(&mut pool, &mut b, 0)
+        plain().keep_parameter_kind(pool, &mut b, 0)
         # Two writes keep the declared kind, and a read held there too.
         assert_equal(b.local_ty.clone(), [counted, counted, local, local])
         assert_equal(b.ty.clone(), [counted, VOID, local, VOID, local, VOID])
 
     it("finds a reference in a result or an explicit return"):
-        let mut pool = new_pool()
-        t := reference(&mut pool, false, false)
-        assert(!result_holds_local(&pool, &Body { item: 1, kind: KIND_FN }))
+        let pool: *mut Pool = box(new_pool())
+        t := reference(pool, false, false)
+        assert(!result_holds_local(pool, &Body { item: 1, kind: KIND_FN }))
         lent := reader(t, t, fn(b, p): b.get(p, READ_COPY, t, NONE))
-        assert(result_holds_local(&pool, &lent))
+        assert(result_holds_local(pool, &lent))
         seven := reader(t, u32(I32), fn(b, _p): b.const_value(u32(I32), 7))
-        assert(!result_holds_local(&pool, &seven))
+        assert(!result_holds_local(pool, &seven))
         for returned in [true, false]:
             b := reader(t, NEVER, fn(b, p):
                 v := if returned: b.get(p, READ_COPY, t, NONE) else: b.const_value(u32(I32), 7)
                 _ := b.emit(RETURN, v, NONE, NEVER, NONE)
                 NONE
             )
-            assert_equal(result_holds_local(&pool, &b), returned)
+            assert_equal(result_holds_local(pool, &b), returned)
 
     it("finds no reference in a return of nothing, or a closure's return"):
-        let mut pool = new_pool()
-        t := reference(&mut pool, false, false)
+        let pool: *mut Pool = box(new_pool())
+        t := reference(pool, false, false)
         b := reader(t, NEVER, fn(b, _p):
             _ := b.emit(RETURN, NONE, NONE, NEVER, NONE)
             NONE
         )
-        assert(!result_holds_local(&pool, &b))
+        assert(!result_holds_local(pool, &b))
         list := pool.list(&[t])
         code := pool.fn_ty(list, t, 0)
         nested := reader(t, NEVER, fn(b, _p):
@@ -214,21 +214,21 @@ tests:
             _ := b.emit(RETURN, seven, NONE, NEVER, NONE)
             NONE
         )
-        assert(!result_holds_local(&pool, &nested))
+        assert(!result_holds_local(pool, &nested))
 
     it("reads a wide type's repeated parts once a layer"):
-        let mut pool = new_pool()
-        let t = reference(&mut pool, false, true)
+        let pool: *mut Pool = box(new_pool())
+        let t = reference(pool, false, true)
         for _ in 0..20:
             wide := pool.list(&List::filled(1000, t))
             t = pool.intern_ty(&.Adt(.Product(false), wide))
-        assert(!holds_local(&pool, &[t]))
-        assert(!holds_local(&pool, &List::filled(1000, t)))
+        assert(!holds_local(pool, &[t]))
+        assert(!holds_local(pool, &List::filled(1000, t)))
 
     it("finds a reference by a value's shape, not a function's signature"):
-        let mut pool = new_pool()
-        local := reference(&mut pool, true, false)
-        counted := reference(&mut pool, false, true)
+        let pool: *mut Pool = box(new_pool())
+        local := reference(pool, true, false)
+        counted := reference(pool, false, true)
         through := pool.reference(local, true, true)
         list := pool.list(&[local])
         sum := pool.intern_ty(&.Adt(.Sum, list))
@@ -237,17 +237,17 @@ tests:
         value := pool.intern_ty(&.TraitValue(2, list, []))
         function := pool.fn_ty(list, local, 0)
         for t in [local, through, sum, hidden, value]:
-            assert(holds_local(&pool, &[t]))
+            assert(holds_local(pool, &[t]))
         for t in [counted, closed, function, u32(I32)]:
-            assert(!holds_local(&pool, &[t]))
+            assert(!holds_local(pool, &[t]))
 
     it("walks a deep type with no recursion"):
-        let mut pool = new_pool()
-        let t = reference(&mut pool, false, false)
+        let pool: *mut Pool = box(new_pool())
+        let t = reference(pool, false, false)
         for _ in 0..20_000:
             one := pool.list(&[t])
             t = pool.intern_ty(&.Adt(.Product(false), one))
-        assert(holds_local(&pool, &[t]))
+        assert(holds_local(pool, &[t]))
 
     it("sets a site's threshold by its loops, its arm and its caller"):
         b := calls(1, 0)
@@ -268,9 +268,9 @@ tests:
         )
 
     it("binds a reader of several shared inputs at once where readers are local"):
-        let mut pool = new_pool()
-        shared := reference(&mut pool, false, false)
-        written := reference(&mut pool, true, false)
+        let pool: *mut Pool = box(new_pool())
+        shared := reference(pool, false, false)
+        written := reference(pool, true, false)
         hint := fn(
             params: List[u32],
             derived: List[u32],
@@ -290,7 +290,7 @@ tests:
                     callers: { 7: 9 },
                 },
             )
-            p.hint(&pool, &Key { def: 7, args: EMPTY_LIST, form: .Item })
+            p.hint(pool, &Key { def: 7, args: EMPTY_LIST, form: .Item })
         assert_equal(hint([shared, shared], [], true, false), .Shared)
         assert_equal(hint([shared, shared], [], false, false), .Default)
         assert_equal(hint([shared], [], true, false), .Default)
@@ -300,26 +300,26 @@ tests:
         assert_equal(hint([written], [], true, true), .Default)
 
     it("keeps a reference only where the copy reads through it"):
-        let mut pool = new_pool()
-        t := reference(&mut pool, false, false)
-        m := reference(&mut pool, true, false)
+        let pool: *mut Pool = box(new_pool())
+        t := reference(pool, false, false)
+        m := reference(pool, true, false)
         b := forwards(t)
-        assert(!policy(Fake { read_through: 1 }).read_only_refs(&mut pool, &b, 0))
+        assert(!policy(Fake { read_through: 1 }).read_only_refs(pool, &b, 0))
         world := fn(): Fake { read_through: 1, reads: { 2: 1u64 } }
-        assert(policy(world()).read_only_refs(&mut pool, &b, 0))
-        assert(!policy(world()).read_only_refs(&mut pool, &forwards(m), 0))
-        assert(!policy(Fake { reads: { 2: 1u64 } }).read_only_refs(&mut pool, &b, 0))
+        assert(policy(world()).read_only_refs(pool, &b, 0))
+        assert(!policy(world()).read_only_refs(pool, &forwards(m), 0))
+        assert(!policy(Fake { reads: { 2: 1u64 } }).read_only_refs(pool, &b, 0))
         assert(
             !policy(Fake { read_through: 1, reads: { 2: 1u64 }, written: [1] })
-                .read_only_refs(&mut pool, &b, 0),
+                .read_only_refs(pool, &b, 0),
         )
         # A result with a count needs the argument lent, or a plain read.
         counted := policy(Fake { read_through: 1, reads: { 2: 1u64 }, counted: [u32(I32)] })
-        assert(!counted.read_only_refs(&mut pool, &b, 0))
-        assert(counted.read_only_refs(&mut pool, &b, 1))
+        assert(!counted.read_only_refs(pool, &b, 0))
+        assert(counted.read_only_refs(pool, &b, 1))
 
     # The reference and loan masks of a forwarder of a `t`.
-    fn extents(pool: &mut Pool, world: Fake, t: u32, forwarder: bool) -> (u64, u64)?:
+    fn extents(pool: *mut Pool, world: Fake, t: u32, forwarder: bool) -> (u64, u64)?:
         found := policy(world)
             .reference_extents(pool, &forwards(t), forwarder, .Some((1, EMPTY_LIST)))
         match found:
@@ -327,21 +327,21 @@ tests:
             .None => .None
 
     it("extends a loan only past the last use"):
-        let mut pool = new_pool()
-        shared := reference(&mut pool, false, false)
-        mutable := reference(&mut pool, true, false)
-        assert_equal(extents(&mut pool, Fake {}, shared, true), .Some((1, 0)))
+        let pool: *mut Pool = box(new_pool())
+        shared := reference(pool, false, false)
+        mutable := reference(pool, true, false)
+        assert_equal(extents(pool, Fake {}, shared, true), .Some((1, 0)))
         # The call at row 1 may write while it holds the loan; the block at
         # row 2 is past it.
-        assert_equal(extents(&mut pool, Fake { written: [1] }, shared, true), .Some((1, 0)))
-        assert_equal(extents(&mut pool, Fake { written: [2] }, shared, true), .Some((1, 1)))
-        assert_equal(extents(&mut pool, Fake {}, mutable, true), .Some((1, 0)))
-        assert_equal(extents(&mut pool, Fake {}, mutable, false), .None)
-        assert_equal(extents(&mut pool, Fake { release: false }, shared, true), .None)
+        assert_equal(extents(pool, Fake { written: [1] }, shared, true), .Some((1, 0)))
+        assert_equal(extents(pool, Fake { written: [2] }, shared, true), .Some((1, 1)))
+        assert_equal(extents(pool, Fake {}, mutable, true), .Some((1, 0)))
+        assert_equal(extents(pool, Fake {}, mutable, false), .None)
+        assert_equal(extents(pool, Fake { release: false }, shared, true), .None)
 
     it("moves a counted pointer on where the outer call took it owned"):
-        let mut pool = new_pool()
-        t := reference(&mut pool, false, true)
-        assert_equal(extents(&mut pool, Fake {}, t, true), .Some((0, 0)))
-        assert_equal(extents(&mut pool, Fake { lent: { 1: 1u64 } }, t, true), .Some((1, 0)))
-        assert_equal(extents(&mut pool, Fake { lent: { 2: 1u64 } }, t, true), .Some((1, 0)))
+        let pool: *mut Pool = box(new_pool())
+        t := reference(pool, false, true)
+        assert_equal(extents(pool, Fake {}, t, true), .Some((0, 0)))
+        assert_equal(extents(pool, Fake { lent: { 1: 1u64 } }, t, true), .Some((1, 0)))
+        assert_equal(extents(pool, Fake { lent: { 2: 1u64 } }, t, true), .Some((1, 0)))

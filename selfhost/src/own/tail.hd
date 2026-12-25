@@ -1,0 +1,547 @@
+## Tail calls: a port of `hd_tir::own::tail`, whose module doc has the
+## reasons. The calls of a release body that a backend may lower as a jump
+## reusing the caller's frame (`Body.tail_calls`), as LLVM's `TailCallElim`
+## marks a call `tail`. An optimization, never a language guarantee.
+##
+## A `Call` or `CallValue` is marked when all of these hold:
+##
+## 1. Its value is the sub-body's result with nothing run after it. It
+##    reaches the exit through block values, a `Break` to a target in tail
+##    position, or a plain `Return` whose exit chain runs nothing.
+## 2. No argument may point into the caller's frame (`pkg.own.frame`).
+## 3. Its type is the sub-body's result type, and the sub-body returns an
+##    owned result as the callee does.
+## 4. The sub-body never suspends.
+## 5. Or, for a call of the body's own item, its value reaches the result
+##    through wrapping adds alone: tail recursion modulo addition, as
+##    LLVM's `TailRecursionElimination` accumulator does. A backend sums the
+##    adds' other operands into an accumulator, which is sound since a
+##    wrapping sum is associative and commutative and no add can trap.
+##
+## Cost: a census of the block lists, the count records and the operands of
+## `Prim`s and calls; one walk up the blocks per call, memoized, so one
+## visit an instruction in all; and the frame's uses once, only for a body
+## with a frame slot or frame cell and a call to mark.
+use std.testing.{assert, assert_equal}
+use pkg.opt.prove.facts.prim_op
+use pkg.own.cx.OwnCx
+use pkg.own.draft.table
+use pkg.own.frame
+use pkg.own.frame.FrameUse
+use pkg.tir.body.{
+    Body,
+    CAP_FRAME,
+    KIND_DEFAULT,
+    KIND_DERIVE_INSTANCE,
+    KIND_FN,
+    RETURN_BORROWED,
+    RETURN_CANCELLED,
+    S_BORROWED_RESULT,
+    S_GENERIC,
+    is_const,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.count.{AT_OPERATION, PART_OPERAND, boundary, read_info}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    DROP,
+    IF,
+    INTRINSIC,
+    I_PARAM_OWNED,
+    LOAN_CLOSE,
+    LOAN_END,
+    MATCH,
+    OWN_LOANS,
+    PRIM,
+    P_ADD,
+    P_BIT_AND,
+    P_BIT_OR,
+    P_BIT_XOR,
+    P_CONV,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_MAX,
+    P_MIN,
+    P_MUL,
+    P_NE,
+    P_NEG,
+    P_NOT,
+    P_SHL,
+    P_SHR,
+    P_SUB,
+    READ,
+    RELEASE,
+    RETAIN,
+    RETURN,
+    SCOPE,
+    SWITCH_INT,
+    SWITCH_TAG,
+}
+use pkg.tir.topo.{Topology, is_await, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, F64, I32, I64, U32, U64, USIZE, VOID, is_integer}
+
+# `Body.storage`'s kind of a frame slot.
+let SLOT: u8 = 0
+
+# Whether each instruction's value is its sub-body's result with nothing
+# run after it: not asked yet, being asked, yes, through wrapping adds only
+# (rule 5), or no.
+let UNKNOWN: u8 = 0
+let ASKING: u8 = 1
+let YES: u8 = 2
+let SUM: u8 = 3
+let NO: u8 = 4
+
+# Where a value goes next.
+enum Step:
+    # Out of the sub-body.
+    Exit
+    # Something runs after it, or it is not the result.
+    Out
+    # It is the value of this enclosing instruction.
+    To(at: u32)
+    # It is an operand of this wrapping add.
+    Sum(at: u32)
+
+# What the walk of rule 1 reads, and its memo.
+struct Walk:
+    cx: *dyn OwnCx
+    wraps: bool
+    # Per listed instruction, the next one in its list that runs code.
+    next: List[u32]
+    # Per listed instruction, its place in its list and how many statements
+    # before it there block rule 5: they run code and are not settled.
+    place: List[(u32, u32)]
+    # How often each value is an operand of a `Prim` or a call, up to two,
+    # and the last of those.
+    uses: List[u8]
+    taker: List[u32]
+    # Per sub-body, whether its calls may be marked; per exit chain node,
+    # whether it and the nodes after it run nothing.
+    roots: List[bool]
+    chain_quiet: List[bool]
+    memo: List[u8]
+    # List members, operands and steps visited: the counted test's.
+    work: usize
+
+# Per sub-body, whether its calls may be marked (rules 3 and 4).
+fn eligible_roots(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> List[bool]:
+    let mut ok: List[bool] = []
+    for s in 0..b.sub_root.len():
+        flags := b.sub_flags.get(s).unwrap_or(0)
+        root := usize(b.sub_root[s])
+        ok.push(
+            root < b.len()
+            && flags & S_GENERIC == 0
+            && (flags & S_BORROWED_RESULT == 0 || !cx.counted(b.ty[root])),
+        )
+    if ok.is_empty():
+        return ok
+    kind := b.kind
+    if (
+        (kind != KIND_FN && kind != KIND_DERIVE_INSTANCE && kind != KIND_DEFAULT)
+        || cx.suspending(b.item)
+    ):
+        ok[0] = false
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if is_await(tag):
+            sub := usize(topo.sub[i])
+            if sub < ok.len():
+                ok[sub] = false
+        else if tag == CLOSURE && usize(b.a[i]) < ok.len() && cx.function_suspends(b.ty[i]):
+            ok[usize(b.a[i])] = false
+    ok
+
+# Per local, whether its drop runs nothing: a value that counts nothing and
+# has no `Drop` hook, in no heap cell.
+fn inert_locals(b: &Body, cx: *dyn OwnCx) -> List[bool]:
+    let mut out: List[bool] = List::filled(b.local_ty.len(), true)
+    for (_, l, kind) in &b.storage:
+        if kind != SLOT:
+            out[usize(l)] = false
+    for l in 0..out.len():
+        if out[l]:
+            out[l] = !cx.counted(b.local_ty[l]) && cx.holds_drop(b.local_ty[l]) == .No
+    out
+
+fn param_owned(b: &Body, i: usize) -> bool:
+    b.tags[i] == INTRINSIC && b.a[i] == I_PARAM_OWNED
+
+# Whether statement `i` runs nothing where it stands, or runs code only on
+# a backend's decision, which its lowering then sees after the call: the
+# end of a pointer's loan, or the drop of a parameter the link may give the
+# body.
+fn is_quiet(b: &Body, inert: &List[bool], i: usize) -> bool:
+    tag := b.tags[i]
+    if tag == DROP:
+        p := view(b, b.a[i])
+        return p.whole() && p.local().is_some_and(fn(l): inert[usize(l)])
+    if tag == RETAIN || tag == RELEASE:
+        return boundary(b, i)
+    if tag == IF:
+        return usize(b.a[i]) < b.len() && param_owned(b, usize(b.a[i]))
+    tag == BLOCK || tag == OWN_LOANS || tag == LOAN_CLOSE || tag == LOAN_END || param_owned(b, i)
+
+fn is_scalar(t: u32) -> bool:
+    t == u32(BOOL) || (t <= u32(USIZE) && is_integer(u8(t)))
+
+# Whether statement `i` computes a value from constants and locals no call
+# writes, reads no memory and cannot trap (rule 5), so a backend may
+# compute it before a call it follows. `held` are the locals in a cell, a
+# slot or a capture.
+fn is_settled(b: &Body, held: &List[bool], wraps: bool, i: usize) -> bool:
+    if b.tags[i] == READ:
+        p := view(b, b.a[i])
+        return p.whole() && p.local().is_some_and(fn(l): !held[usize(l)])
+    if b.tags[i] != PRIM:
+        return false
+    op := prim_op(b, i)
+    fits := match op:
+        _ if (
+            op == P_ADD
+            || op == P_SUB
+            || op == P_MUL
+            || op == P_NEG
+            || op == P_SHL
+            || op == P_SHR
+        ) =>
+            wraps
+        _ =>
+            (
+                op == P_BIT_AND
+                || op == P_BIT_OR
+                || op == P_BIT_XOR
+                || op == P_NOT
+                || op == P_EQ
+                || op == P_NE
+                || op == P_LT
+                || op == P_LE
+                || op == P_GT
+                || op == P_GE
+                || op == P_CONV
+                || op == P_MIN
+                || op == P_MAX
+            )
+    # On integers and `bool` only: a string's `==` reads memory.
+    (
+        fits
+        && b.record(b.b[i])
+            .all(
+                fn(v: &u32) -> bool:
+                    is_const(*v) || (usize(*v) < b.len() && is_scalar(b.ty[usize(*v)]))
+            )
+    )
+
+# The calls a count stated after them follows (rule 1).
+fn counted_after(b: &Body) -> List[bool]:
+    let mut out: List[bool] = List::filled(b.len(), false)
+    for i in 0..b.len():
+        match read_info(b, i):
+            .Some(info) =>
+                if (
+                    info.at == AT_OPERATION
+                    && (b.tags[i] != RETAIN || info.part != PART_OPERAND)
+                    && usize(b.a[i]) < b.len()
+                ):
+                    out[usize(b.a[i])] = true
+            .None => pass
+    out
+
+# The census of the block lists and the operands.
+fn walk_of(b: &Body, cx: *dyn OwnCx, wraps: bool, roots: List[bool]) -> Walk:
+    n := b.len()
+    let mut w = Walk {
+        cx,
+        wraps,
+        next: List::filled(n, NONE),
+        place: List::filled(n, (0, 0)),
+        uses: List::filled(n, 0),
+        taker: List::filled(n, NONE),
+        roots,
+        chain_quiet: [],
+        memo: List::filled(n, UNKNOWN),
+        work: 0,
+    }
+    inert := inert_locals(b, cx)
+    let mut held: List[bool] = List::filled(b.local_ty.len(), false)
+    for (_, l, _) in &b.storage:
+        held[usize(l)] = true
+    for l in &b.cap_local:
+        held[usize(*l)] = true
+    # Whether every member of each block is quiet.
+    let mut silent: List[bool] = List::filled(n, true)
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag == BLOCK:
+            from := usize(b.a[i]) + 1
+            len := b.record_len(b.a[i])
+            w.work += len
+            # The members that wait for the next one that runs code.
+            let waits: usize = 0
+            let blocks: u32 = 0
+            for k in 0..len:
+                x := usize(b.extra[from + k])
+                if x >= n:
+                    continue
+                w.place[x] = (word(k), blocks)
+                if is_quiet(b, &inert, x):
+                    continue
+                silent[i] = false
+                for j in waits..k:
+                    before := usize(b.extra[from + j])
+                    if before < n:
+                        w.next[before] = word(x)
+                waits = k
+                if !is_settled(b, &held, wraps, x):
+                    blocks += 1
+        else if tag == PRIM || tag == CALL:
+            args := if tag == PRIM: b.record(b.b[i]) else: b.call_args(i)
+            w.work += args.len()
+            for v in args:
+                if !is_const(v) && usize(v) < n:
+                    if w.uses[usize(v)] < 2:
+                        w.uses[usize(v)] += 1
+                    w.taker[usize(v)] = word(i)
+    # A node runs only earlier ones next.
+    for (_, blk, after) in &b.exit_tree:
+        w.chain_quiet.push(
+            silent[usize(blk)]
+            && (after == NONE || w.chain_quiet.get(usize(after)).unwrap_or(false)),
+        )
+    w
+
+impl Walk:
+    # Whether add `at` is a wrapping one of value `v` and one other value,
+    # with `v` an operand of nothing else (rule 5).
+    fn sums(&self, b: &Body, v: usize, at: usize) -> bool:
+        ty := b.ty[at]
+        if (
+            b.ty[v] != ty
+            || self.uses[v] != 1
+            || !(
+                ty == u32(I32)
+                || ty == u32(I64)
+                || ty == u32(U32)
+                || ty == u32(U64)
+                || ty == u32(USIZE)
+            )
+        ):
+            return false
+        adds := if b.tags[at] == PRIM:
+            self.wraps && prim_op(b, at) == P_ADD
+        else:
+            b.callee(at).is_some_and(fn(c): self.cx.wrapping_add(&c))
+        # `uses` counts one occurrence, so the other operand is another.
+        adds && (if b.tags[at] == PRIM: b.record_len(b.b[at]) else: b.call_args(at).len()) == 2
+
+    fn value_step(&self, b: &Body, topo: &Topology, x: usize) -> Step:
+        blk := topo.blk[x]
+        if blk == NONE:
+            return .Out
+        add := self.taker[x]
+        if add != NONE && topo.blk[usize(add)] == blk:
+            let (at, before) = self.place[x]
+            let (end, until) = self.place[usize(add)]
+            blocks := if b.tags[x] == CALL: before + 1 else: before
+            if at < end && until == blocks && self.sums(b, x, usize(add)):
+                return .Sum(add)
+        after := self.next[x]
+        if after == NONE:
+            # The last statement that runs: the block's value, or a unit
+            # value its unit block ends with.
+            tail := b.b[usize(blk)]
+            unit := tail == NONE && b.ty[x] == u32(VOID) && b.ty[usize(blk)] == u32(VOID)
+            return if tail == word(x) || unit: .To(blk) else: .Out
+        # No `Scope` has a cleanup suite left to run at an exit.
+        k := usize(after)
+        if b.tags[k] == RETURN:
+            if b.a[k] != word(x) || b.b[k] == RETURN_BORROWED || b.b[k] == RETURN_CANCELLED:
+                return .Out
+            at := b.exits.partition_point(fn(e: &(u32, u32)) -> bool: e._0 < after)
+            return match b.exits.get(at):
+                .Some((inst, chain)) if inst == after =>
+                    if self.chain_quiet.get(usize(chain)).unwrap_or(false): .Exit else: .Out
+                _ => .Exit
+        if b.tags[k] == BREAK && b.b[k] == word(x):
+            return match b.label_inst.get(usize(b.a[k])):
+                .Some(target) => .To(target)
+                .None => .Out
+        .Out
+
+    fn block_step(&self, b: &Body, topo: &Topology, blk: u32) -> Step:
+        i := usize(blk)
+        if topo.is_root[i]:
+            return if self.roots.get(usize(topo.sub[i])).unwrap_or(false): .Exit else: .Out
+        owner := topo.owner[i]
+        if owner == NONE || b.ty[i] != b.ty[usize(owner)]:
+            return .Out
+        tag := b.tags[usize(owner)]
+        arm := if tag == MATCH:
+            # Not the decision block, whose way out is a `ToArm`.
+            list := b.b[usize(owner)]
+            b.record_len(list) == 0 || b.extra[usize(list) + 1] != blk
+        else if tag == SCOPE:
+            b.a[usize(owner)] == blk
+        else:
+            tag == IF || tag == SWITCH_TAG || tag == SWITCH_INT
+        if arm: .To(owner) else: .Out
+
+    # The answer for value `x`. Each step goes to a later or enclosing
+    # instruction, and every instruction on the chain takes the answer,
+    # `SUM` from the first add back, so each is walked once.
+    fn in_tail(&mut self, b: &Body, topo: &Topology, x: u32) -> u8:
+        let mut chain: List[(u32, bool)] = []
+        let at = usize(x)
+        let answer = ASKING
+        while answer == ASKING:
+            known := self.memo[at]
+            if known == ASKING:
+                answer = NO
+                break
+            if known != UNKNOWN:
+                answer = known
+                break
+            self.memo[at] = ASKING
+            self.work += 1
+            step := if b.tags[at] == BLOCK:
+                self.block_step(b, topo, word(at))
+            else:
+                self.value_step(b, topo, at)
+            let sum = false
+            here := word(at)
+            match step:
+                .Exit => answer = YES
+                .Out => answer = NO
+                .To(up) => at = usize(up)
+                .Sum(up) =>
+                    sum = true
+                    at = usize(up)
+            chain.push((here, sum))
+        while true:
+            let .Some((k, sum)) = chain.pop() else:
+                break
+            if sum && answer != NO:
+                answer = SUM
+            self.memo[usize(k)] = answer
+        answer
+
+fn calls_itself(b: &Body, c: usize) -> bool:
+    if b.tags[c] != CALL:
+        return false
+    match b.callee(c):
+        .Some(.Item(def, _)) => def == b.item
+        _ => false
+
+# Rule 2: `marked` without the calls that use the frame's storage.
+fn outside_frame(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, marked: List[u32]) -> List[u32]:
+    let mut framed: List[bool] = List::filled(b.local_ty.len(), false)
+    let some = false
+    for (_, l, kind) in &b.storage:
+        if kind == SLOT:
+            framed[usize(l)] = true
+            some = true
+    for k in 0..b.cap_mode.len():
+        if b.cap_mode[k] == CAP_FRAME:
+            framed[usize(b.cap_local[k])] = true
+            some = true
+    if !some:
+        return marked
+    let mut found: List[FrameUse] = []
+    _ := frame.run(b, topo, cx, .All, &mut found)
+    let mut used: List[bool] = List::filled(b.len(), false)
+    for u in &found:
+        if u.framed || framed[usize(u.local)]:
+            used[usize(u.inst)] = true
+    marked.filter(fn(c: &u32) -> bool: !used[usize(*c)])
+
+## Writes `b.tail_calls` of an elaborated body; `wraps` says the build's
+## integer `+` wraps. Gives the work done, which the counted test reads.
+pub fn mark(b: &mut Body, cx: *dyn OwnCx, wraps: bool) -> usize:
+    b.tail_calls.clear()
+    if !b.tags.any(fn(tag: &u8) -> bool: *tag == CALL || *tag == CALL_VALUE):
+        return 0
+    topo := topology(b)
+    roots := eligible_roots(b, &topo, cx)
+    if !roots.contains(&true):
+        return 0
+    let mut w = walk_of(b, cx, wraps, roots)
+    counted := counted_after(b)
+    let mut marked: List[u32] = []
+    for c in 0..b.len():
+        if (b.tags[c] != CALL && b.tags[c] != CALL_VALUE) || counted[c]:
+            continue
+        sub := usize(topo.sub[c])
+        if !w.roots.get(sub).unwrap_or(false) || b.ty[c] != b.ty[usize(b.sub_root[sub])]:
+            continue
+        found := w.in_tail(b, &topo, word(c))
+        if found == YES || (found == SUM && calls_itself(b, c)):
+            marked.push(word(c))
+    if !marked.is_empty():
+        b.tail_calls = outside_frame(b, &topo, cx, marked)
+    w.work
+
+let ME: u32 = 1
+
+# `if c: (if c: ... callee() + 0 + 1 + ...) else: 0`, `depth` deep, with
+# `width` adds of constants after the call, of type `ty`; and the call.
+fn nested(callee: u32, width: u64, depth: usize, ty: u32) -> (Body, u32):
+    let mut b = builder(ME, KIND_FN)
+    root := b.open_block()
+    yes := b.const_value(u32(BOOL), 1)
+    thens := [for _ in 0..depth => b.open_block()]
+    call := b.call(&.Item(callee, 0), &[], &.None, ty, 1)
+    let v = call
+    for k in 0..width:
+        c := b.const_value(ty, k)
+        v = b.prim(P_ADD, &[v, c], ty, 1)
+    for k in 0..depth:
+        then := b.close_block(thens[depth - 1 - k], v, ty, 1)
+        other := b.open_block()
+        zero := b.const_value(ty, 0)
+        otherwise := b.close_block(other, zero, ty, 1)
+        arms := b.record(&[then, otherwise])
+        v = b.emit(IF, yes, arms, ty, 1)
+    last := b.close_block(root, v, ty, 1)
+    match b.finish(last, &[], &[]):
+        .Ok(body) => (body, call)
+        .Err(errs) => panic(errs[0].what)
+
+tests:
+    it("marks a call of itself that wrapping adds take, and no other sum"):
+        let (mut b, call) = nested(ME, 3, 2, u32(I64))
+        _ := mark(&mut b, box(table()), true)
+        assert_equal(b.tail_calls, [call])
+        # Where `+` panics on overflow, another function's call, a float sum.
+        for (wraps, callee, ty) in [
+            (false, ME, u32(I64)),
+            (true, ME + 1, u32(I64)),
+            (true, ME, u32(F64)),
+        ]:
+            let (mut b, _) = nested(callee, 3, 2, ty)
+            _ := mark(&mut b, box(table()), wraps)
+            assert_equal(b.tail_calls, [])
+
+    it("marks any call whose value is the result, unless its body suspends"):
+        for suspends in [false, true]:
+            let (mut b, call) = nested(ME + 1, 0, 3, u32(F64))
+            let mut cx = table()
+            cx.suspends = suspends
+            _ := mark(&mut b, box(cx), false)
+            assert_equal(b.tail_calls, if suspends: [] else: [call])
+
+    it("does work linear in the width and the depth"):
+        for (width, depth) in [(1u64, 0usize), (1000, 0), (1, 1000), (1000, 1000)]:
+            let (mut b, call) = nested(ME, width, depth, u32(I64))
+            work := mark(&mut b, box(table()), true)
+            assert(work <= 4 * b.len(), reason="$width x $depth: $work for ${b.len()}")
+            assert_equal(b.tail_calls, [call])

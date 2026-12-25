@@ -1909,6 +1909,10 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
   `ACTIVE` or `RUNNING` is set, its saved slots may be stale: what it
   holds counts as held from outside, and its candidate stays buffered
   until an idle collection. An idle frame participates like any other object.
+- **A type that unfolds without end**, as `struct N[T]: next: *N[List[T]]`
+  does, counts as able to be on a cycle. The declarations alone decide it
+  (`cycle_graph::Growth`, ECMA-335 §II.9.2's test of recursive generics),
+  so an answer never depends on which type was asked first.
 - **The collector's state** is three bits of the descriptor word
   (§23.4): bits 22 and 23 are the color (black, gray, white) and bit 24
   marks a frame. `rt:new` writes the descriptor whole, so a new object is
@@ -2966,3 +2970,75 @@ Without a mask, a node of two pointers costs one glue call, the count calls and 
   one inline count per bit of each unrolled mask, one `ctz` loop when
   some mask is walked, and the inline free when some mask is unrolled.
   The link adds two passes over the reached bodies.
+
+### 23.44 Ported Units
+
+`HD_SELFHOST=emit` has the hd port of the emitter
+(`selfhost/src/emit`, #3384) make a link's units. `link_prepared` first
+takes each unit the store holds, with the checks of §23.41, then asks the
+port once for the others, in one request with one answer, each through the
+stage frame of `crates/hd_syntax/DESIGN.md` §4.7. So a link makes at most
+two copies and no host call per function, a rebuild sends what the edit
+reaches, and one whose units are all stored makes no call.
+
+- **The request** (`ported::Link`) holds the asked instances alone, and
+  what emission reads outside their
+  bodies: the options, each type's answers (`hd_layout::rows`), the
+  bodies in their wire form, their ownership boundaries, the callees, and
+  each instance's call targets, kept pointer loans, captures and
+  provider rows. Types and declarations are named by
+  position in one table each. It is linear in the bodies and the calls.
+- **The answer** is a unit in its stored form (§23.41) per instance, or
+  why the port refuses it. The Rust emitter makes a refused one, so both
+  kinds merge in one module. `HD_WORK` counts the port's units as
+  `stage_units`, its refusals as `stage_declined`, the Rust emitter's units
+  as `units_emitted` and the store's as `units_reused`; `HD_TRACE` names
+  the most common reasons.
+- **What a unit read.** A unit the port made is stored as a Rust one is
+  (§23.41), so it needs the instances and summaries its emission read. Rust
+  derives them; the port reports nothing. The port sees only the request
+  and answers for each instance from that instance's part, so what making
+  the part read is all the unit can depend on. `Link::new` makes each part
+  under a recording of its own (`UnitStore::record`), and lists each callee
+  whose facts it holds. A callee's row, shared by its callers, keeps its
+  own recording, which each caller's part takes in, as `BodyFacts` does. A
+  read set reported by the port would be as sound only while the port
+  forgets none, and a missing read leaves a stale unit. rustc derives a
+  query's dependencies the same way, from what the query asked of its
+  context, not from what the query says it used. This may record a fact
+  the unit did not use, such as a callee whose call is dead; the unit is
+  then made again, never kept stale. A compiler that verifies its cache
+  hits emits each reused unit again in Rust and compares it.
+- **Not asked.** An instance that makes a vtable has no stored form, so the
+  Rust emitter makes it in each link.
+- **What stays in Rust**: sharing a dev unit's locals
+  (`Emitted::share_locals`), the merge and every pass after it.
+
+The port computes the range test of a checked operation with a constant
+in saturating 64-bit arithmetic, where Rust uses `i128`. No input gives a
+different range. Write the range of `x` as `[lo, hi]` before it is cut to
+the type's `[min, max]`; the constant `c` is masked to the type, so
+`min <= c <= max`.
+
+| Operation | `lo` | `hi` | Beyond 64 bits |
+| --- | --- | --- | --- |
+| `x + c` | `min - c`, at most 0 | `max - c`, at least 0 | `lo` downward (unsigned) |
+| `x - c` | `min + c`, at most -1, or `c` if unsigned | `max + c`, at least -1 | `lo` downward, `hi` upward |
+| `c - x`, `-x` | `c - max`, at most 0 | `c - min`, at least 0 | `lo` downward, `hi` upward |
+| `x * c` | a quotient of `min` or `max` | the other quotient | `hi` upward, `MIN / -1` only |
+
+So `lo` saturates only at or below `min` and `hi` only at or above `max`,
+and the cut that follows gives `min` or `max` either way. A type narrower
+than 64 bits never saturates. A package test in
+`selfhost/src/emit/arith.hd` checks each bound at the ends of `i64` and
+`u64` against checked arithmetic.
+
+It serves plain programs only. A session's units name an earlier module's
+functions, and a mapped build's hold source anchors.
+
+The self-host harness records the request and the Rust units of the same
+link, before their locals are shared, and compares stored bytes. This is
+rustc's split between code generation units and its linker, with hd's
+stored unit as the object file. rustc's units go through an object format
+that a linker resolves; hd's name their own tables and the merge renumbers
+them.

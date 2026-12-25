@@ -1,0 +1,248 @@
+## Counts of fresh allocations: a port of `crates/hd_wasm/src/emit/payload.rs`.
+## A counted address may be the start of a new allocation though its type
+## admits a view into the middle of one. This follows each value from the
+## allocator through the function's locals, as Swift's Ownership SSA
+## follows forwarding uses, and a count whose every source is an
+## allocation, or the empty value, needs no search for the block's start.
+## An offset, a load or any other call breaks the proof.
+##
+## Cost: O(instructions + locals). Each local write is one edge and each
+## join of an `if`'s values two; a node leaves the worklist at most once,
+## even on a loop of copies.
+use pkg.emit.code.{Code, EMPTY_STRING}
+use pkg.emit.op
+use pkg.emit.sym.Helper
+use pkg.emit.unit.{Count, Ins, Of}
+
+## The nodes: three roots, then the locals, then one for each join.
+## Unknown wins over fresh, which wins over null or the empty value.
+let UNKNOWN: u32 = 0
+let FRESH: u32 = 1
+let EMPTY: u32 = 2
+let LOCALS: u32 = 3
+
+## No edge, and no `else`.
+let NIL: u32 = 0xFFFF_FFFF
+
+## Where values go, each node's edges a list through `next`.
+struct Flow:
+    first: List[u32]
+    to: List[u32]
+    next: List[u32]
+
+impl Flow:
+    fn edge(&mut self, from: u32, to: u32) -> void:
+        self.next.push(self.first[usize(from)])
+        self.first[usize(from)] = u32(self.to.len())
+        self.to.push(to)
+
+    fn node(&mut self) -> u32:
+        self.first.push(NIL)
+        u32(self.first.len()) - 1
+
+    ## Each node's root, and how many nodes and edges that took.
+    fn origins(&self) -> (List[u32], usize):
+        let mut origin: List[u32] = List::filled(self.first.len(), EMPTY)
+        let work: usize = 0
+        for root in [UNKNOWN, FRESH]:
+            origin[usize(root)] = root
+            let mut left = [root]
+            while true:
+                let .Some(node) = left.pop() else:
+                    break
+                work += 1
+                let at = self.first[usize(node)]
+                while at != NIL:
+                    work += 1
+                    dest := self.to[usize(at)]
+                    if origin[usize(dest)] == EMPTY:
+                        origin[usize(dest)] = root
+                        left.push(dest)
+                    at = self.next[usize(at)]
+        (origin, work)
+
+## An `if` or a block around the code: whether it gives a value, its
+## `else`, and the ways out before it.
+struct Open:
+    gives: bool
+    other: u32
+    exits: usize
+
+## The `else` of each `end` whose value is one of its two arms': no code
+## in them leaves (`opt::constant_joins`). Empty when no `if` gives a value.
+fn joins(body: &List[Ins]) -> List[u32]:
+    let any = false
+    for ins in body:
+        match ins:
+            .Op(o) => any = any || o.code == op.IF && o.a != 0
+            _ => pass
+    if !any:
+        return []
+    let mut out: List[u32] = List::filled(body.len(), NIL)
+    let mut open: List[Open] = []
+    let exits: usize = 0
+    for at in 0..body.len():
+        let .Op(o) = &body[at] else:
+            continue
+        c := o.code
+        if c == op.IF || c == op.BLOCK || c == op.LOOP:
+            open.push(Open { gives: c == op.IF && o.a != 0, other: NIL, exits })
+        else if c == op.ELSE:
+            match open.pop():
+                .Some(x) => open.push(Open { gives: x.gives, other: u32(at), exits: x.exits })
+                .None => pass
+        else if c == op.END:
+            match open.pop():
+                .Some(x) =>
+                    if x.gives && x.exits == exits:
+                        out[at] = x.other
+                .None => pass
+        else if (
+            c == op.BR
+            || c == op.BR_IF
+            || c == op.BR_TABLE
+            || c == op.RETURN
+            || c == op.UNREACHABLE
+        ):
+            exits += 1
+    out
+
+## Whether the function allocates, and counts an address of any kind.
+fn concerns(code: &Code, body: &List[Ins]) -> bool:
+    let allocates = false
+    let counts = false
+    for ins in body:
+        match ins:
+            .Call(to, _) => allocates = allocates || allocation(code, to)
+            .CallCount(c, _) => counts = counts || c.of == .Address
+            _ => pass
+        if allocates && counts:
+            return true
+    false
+
+fn allocation(code: &Code, to: u32) -> bool:
+    match code.name(to):
+        .Some(.Helper(h)) =>
+            match h:
+                .Str => true
+                .New => true
+                .NewFixed(_) => true
+                _ => false
+        _ => false
+
+## Makes each count of an allocation's start the count of a known one.
+## Gives the nodes and edges visited.
+pub fn specialize(code: &mut Code) -> usize:
+    if !concerns(&*code, &code.f.body):
+        return 0
+    params := u32(code.f.params.len())
+    n := usize(LOCALS + params) + code.f.locals.len()
+    let mut flow = Flow { first: List::filled(n, NIL), to: [], next: [] }
+    for l in 0..params:
+        flow.edge(UNKNOWN, LOCALS + l)
+    joined := joins(&code.f.body)
+    let mut then: List[u32] = List::filled(joined.len(), UNKNOWN)
+    # The known top of the operand stack: whatever else runs forgets it.
+    let mut stack: List[u32] = []
+    let mut counts: List[(usize, u32)] = []
+    for at in 0..code.f.body.len():
+        match &code.f.body[at]:
+            .Op(o) =>
+                c := o.code
+                if c == op.LOCAL_GET:
+                    stack.push(LOCALS + u32(o.a))
+                else if c == op.LOCAL_SET || c == op.LOCAL_TEE:
+                    from := stack.pop().unwrap_or(UNKNOWN)
+                    flow.edge(from, LOCALS + u32(o.a))
+                    if c == op.LOCAL_TEE:
+                        stack.push(from)
+                else if c == op.I32_CONST:
+                    # A literal's bytes have no count before them; the
+                    # empty value has a zero one.
+                    stack.push(if o.a == 0 || o.a == u64(EMPTY_STRING): EMPTY else: UNKNOWN)
+                else if c == op.I64_CONST:
+                    stack.push(UNKNOWN)
+                else if c == op.DROP:
+                    _ := stack.pop()
+                else if c == op.ELSE && !joined.is_empty():
+                    then[at] = stack.pop().unwrap_or(UNKNOWN)
+                    stack.clear()
+                else if c == op.END && !joined.is_empty() && joined[at] != NIL:
+                    other := stack.pop().unwrap_or(UNKNOWN)
+                    stack.clear()
+                    join := flow.node()
+                    flow.edge(then[usize(joined[at])], join)
+                    flow.edge(other, join)
+                    stack.push(join)
+                else:
+                    stack.clear()
+            .Static(_) => stack.push(UNKNOWN)
+            .Static64(_) => stack.push(UNKNOWN)
+            .DrainGlue(_) => pass
+            .CallCount(c, _) =>
+                if c.of == .Address:
+                    counts.push((at, stack.pop().unwrap_or(UNKNOWN)))
+                stack.clear()
+            .Call(to, _) =>
+                stack.clear()
+                if allocation(&*code, to):
+                    stack.push(FRESH)
+            _ => stack.clear()
+    let (origin, work) = flow.origins()
+    for (at, from) in counts:
+        if origin[usize(from)] != FRESH:
+            continue
+        let .CallCount(c, site) = code.f.body[at].clone() else:
+            continue
+        to := code.symbol(.Helper(if c.retain: Helper.RetainKnown else: Helper.ReleaseKnown))
+        code.f.body[at] = .CallCount(
+            Count { to, width: c.width, retain: c.retain, of: if c.retain: .Known else: .Fresh },
+            site,
+        )
+    work
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.code.{I32, new_code}
+
+    ## A function that allocates a string into local 0, copies it through
+    ## `n` locals, closes the copies into a loop and releases the last.
+    fn chain_of(n: u32) -> Code:
+        let mut code = new_code("chain", [], [], false)
+        for _ in 0..n + 1:
+            _ := code.local(I32)
+        code.i32(8)
+        code.helper(Helper.Str)
+        code.set(0)
+        for l in 0..n:
+            code.get(l)
+            code.set(l + 1)
+        code.get(n)
+        code.set(0)
+        code.get(n)
+        code.count(false, .Address, 1, .Helper(Helper.ReleaseRef))
+        code
+
+    fn released(code: &Code) -> Of:
+        match &code.f.body[code.f.body.len() - 1]:
+            .CallCount(c, _) => c.of.clone()
+            _ => .Value
+
+    it("visits a loop of 5,000 copies once"):
+        let mut code = chain_of(5000)
+        # Three roots at most, 5,001 locals, and an edge for each write.
+        assert_equal(specialize(&mut code) <= 10010, true)
+        assert_equal(released(&code) == .Fresh, true)
+
+    it("keeps the search for a release of what an address may be inside"):
+        let mut code = chain_of(3)
+        last := code.f.body.pop().unwrap()
+        _ := code.f.body.pop()
+        code.get(3)
+        code.i32(4)
+        code.op(op.I32_ADD)
+        code.set(2)
+        code.get(2)
+        code.f.body.push(last)
+        _ := specialize(&mut code)
+        assert_equal(released(&code) == .Address, true)

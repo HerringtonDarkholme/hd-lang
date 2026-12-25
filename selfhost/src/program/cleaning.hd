@@ -2,7 +2,11 @@
 ## (`pkg.opt.cleanup`).
 use pkg.hash.xxh3.Hash128
 use pkg.inline.allocations.CallMemory
+use pkg.emit.cost.Lowered
+use pkg.inline.driver.Inliner
+use pkg.inline.initializers.fold_initializers
 use pkg.mono.lanes.Shape
+use pkg.program.passes.Layouts
 use pkg.opt.cleanup.Questions
 use pkg.program.build.Build
 use pkg.tir.body.{Body, Callee, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, PROJ_VARIANT}
@@ -11,8 +15,13 @@ use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.types.pool.{Pool, TyData}
 
+## The stage's inliner, `.None` until the stage is whole: its passes ask the
+## cleanup, which asks it.
+pub type Folder = *mut (Inliner[Lowered[Layouts]]?)
+
 pub struct Cleaning:
     pub build: Build
+    pub inliner: Folder
 
 impl Questions for Cleaning:
     fn holds_drop(&self, t: u32) -> bool:
@@ -113,17 +122,13 @@ impl Questions for Cleaning:
     fn facts_factory(&self, def: u32) -> bool:
         self.build.item(def).factory()
 
-    # Folding a global's load needs its initializer's body, which the job
-    # does not hold.
-    fn fold_initializers(&self, _pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
-        for i in 0..b.len():
-            if b.tags[i] == READ || b.tags[i] == REF:
-                match view(b, b.a[i]).root:
-                    .Global(_, _) =>
-                        self.build.decline("a load of a module's initializer")
-                        return hash
-                    _ => pass
-        hash
+    fn fold_initializers(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
+        # Only an instance's cleanup unrolls, so no copy of the inliner's own
+        # comes back to it here.
+        let mut inliner = self.inliner
+        match &mut *inliner:
+            .Some(work) => fold_initializers(work, pool, b, hash)
+            .None => hash
 
     fn ctor_payload(&self) -> u32:
         let mut paths = self.build.paths

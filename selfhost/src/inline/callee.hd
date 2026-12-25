@@ -82,7 +82,7 @@ fn returns_new_object(b: &Body) -> bool:
 ## nothing: the local may outlive the locals it would read.
 pub fn lifted_call[C < RowCost](
     p: &Policy[C],
-    pool: &Pool,
+    pool: *mut Pool,
     b: &Body,
     sets: &List[u32],
     c: usize,
@@ -115,7 +115,12 @@ pub fn lifted_call[C < RowCost](
 ## cell the copy writes as the code would (#3141). A call through a
 ## reference passes no value the copy could read captures from, so it
 ## copies only a closure with none.
-pub fn closure_call[C < RowCost](p: &Policy[C], pool: &Pool, b: &Body, c: usize) -> KnownClosure?:
+pub fn closure_call[C < RowCost](
+    p: &Policy[C],
+    pool: *mut Pool,
+    b: &Body,
+    c: usize,
+) -> KnownClosure?:
     if b.tags[c] != CALL_VALUE || !no_providers(b, c):
         return .None
     let ty = b.value_ty(b.a[c])?
@@ -140,7 +145,7 @@ pub fn closure_call[C < RowCost](p: &Policy[C], pool: &Pool, b: &Body, c: usize)
         _ => .None
 
 ## Whether `t` is a primitive that counts nothing.
-pub fn is_scalar(pool: &Pool, t: u32) -> bool:
+pub fn is_scalar(pool: *mut Pool, t: u32) -> bool:
     match pool.get(t):
         .Prim(prim) => prim != STRING
         _ => false
@@ -151,7 +156,7 @@ pub fn is_scalar(pool: &Pool, t: u32) -> bool:
 # A shared capture's member is its cell's address, a `*mut` as the
 # closure's own environment holds: an access through it takes the cell's
 # borrow check, as the closure's code does.
-fn closure_code[C < RowCost](p: &Policy[C], pool: &mut Pool, args: u32) -> Hashed?:
+fn closure_code[C < RowCost](p: &Policy[C], pool: *mut Pool, args: u32) -> Hashed?:
     if pool.list_len(args) != 1:
         return .None
     ty := pool.list_at(args, 0)
@@ -178,7 +183,7 @@ fn closure_code[C < RowCost](p: &Policy[C], pool: &mut Pool, args: u32) -> Hashe
 # collection selects the marker. Its placeholder body never runs.
 fn constant_intrinsic[C < RowCost](
     p: &Policy[C],
-    pool: &mut Pool,
+    pool: *mut Pool,
     key: &Key,
     name: string,
 ) -> Hashed?:
@@ -231,7 +236,7 @@ pub fn metadata_allowed[C < RowCost](p: &Policy[C], def: u32, body: &Body) -> bo
 # An undecorated or `.Auto` body is priced here by size only: whether it
 # copies is judged on its simplified copy, where a closure nothing reads
 # has gone.
-fn inline_callee[C < RowCost](p: &Policy[C], pool: &Pool, def: u32) -> (*Hashed)?:
+fn inline_callee[C < RowCost](p: &Policy[C], pool: *mut Pool, def: u32) -> (*Hashed)?:
     hint := p.hint(pool, &Key { def, args: EMPTY_LIST, form: .Item })
     decorated := hint == .Auto || hint == .Always
     if (
@@ -266,7 +271,7 @@ fn inline_callee[C < RowCost](p: &Policy[C], pool: &Pool, def: u32) -> (*Hashed)
 
 ## The callee's body at the call's types; `.None` when no copy of it can
 ## inline, or its types do not settle.
-pub fn instance[C < RowCost](p: &Policy[C], pool: &mut Pool, key: &Key) -> Instantiated?:
+pub fn instance[C < RowCost](p: &Policy[C], pool: *mut Pool, key: &Key) -> Instantiated?:
     let mut copy = match key.form:
         .Lifted => p.env.lifted_body(key.def, key.args)?
         .Closure => closure_code(p, pool, key.args)?
@@ -308,7 +313,7 @@ pub fn instance[C < RowCost](p: &Policy[C], pool: &mut Pool, key: &Key) -> Insta
 ## Only such a function makes one value at every call.
 pub fn prepared[C < RowCost](
     p: &Policy[C],
-    pool: &mut Pool,
+    pool: *mut Pool,
     def: u32,
     args: u32,
 ) -> (Hash128, Hashed)?:

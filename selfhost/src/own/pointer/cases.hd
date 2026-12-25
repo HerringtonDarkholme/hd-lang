@@ -1,0 +1,138 @@
+## Small programs whose pointer loans an access may or may not meet.
+use std.ops.FnMut
+use pkg.own.draft.{Draft, draft}
+use pkg.own.pointer.context.{CallLoans, Conversion, Edges, Instance, PointerCx, Reference}
+use pkg.own.pointer.decide.{Decisions, decide}
+use pkg.tir.body.{Body, Place, Proj, READ_COPY, REF_MUT}
+use pkg.tir.tag.{BREAK, LOAN_BEGIN, LOAN_CLOSE, REF}
+use pkg.tir.topo.step
+use pkg.types.intern.NONE
+use pkg.types.pool.{I32, NEVER, VOID}
+
+## A struct of a number and a `*OTHER`, another struct, and references.
+pub let OBJECT: u32 = 2_000_000
+pub let OTHER: u32 = 2_000_001
+pub let POINTER: u32 = 2_000_002
+pub let SHARED: u32 = 2_000_003
+pub let UNIQUE: u32 = 2_000_004
+pub let DYN: u32 = 2_000_005
+pub let UNIQUE_DYN: u32 = 2_000_006
+pub let OTHER_POINTER: u32 = 2_000_007
+let NUMBER: u32 = u32(I32)
+let NOTHING: u32 = u32(VOID)
+
+## The program's facts, by instance and instruction.
+pub struct Facts:
+    ## The instances that a call enters; none, for one with no body here.
+    pub calls: Map[(u32, u32), List[u32]] = {}
+    ## The receiver's mutability of each call that takes loans, and the
+    ## calls that lend their arguments alone.
+    pub receivers: Map[(u32, u32), bool] = {}
+    pub params: Map[(u32, u32), List[u32]] = {}
+    pub dyns: Map[(u32, u32), u32] = {}
+    pub objects: List[u32] = []
+    pub conversions: List[(u32, List[u32])] = []
+
+fn reference(ty: u32) -> Reference?:
+    if ty == POINTER:
+        return .Some(Reference { target: OBJECT, whole: true, fat: false, mutable: true })
+    if ty == OTHER_POINTER:
+        return .Some(Reference { target: OTHER, whole: true, fat: false, mutable: true })
+    if ty == SHARED || ty == UNIQUE:
+        return .Some(Reference { target: OBJECT, whole: false, fat: false, mutable: ty == UNIQUE })
+    if ty == DYN || ty == UNIQUE_DYN:
+        return .Some(Reference { target: NONE, whole: false, fat: true, mutable: ty == UNIQUE_DYN })
+    .None
+
+impl PointerCx for Facts:
+    fn reference(&self, ty: u32) -> Reference?:
+        reference(ty)
+
+    fn strip(&self, ty: u32) -> u32:
+        ty
+
+    fn object(&self, def: u32) -> bool:
+        self.objects.contains(&def)
+
+    fn crossings(&self, b: &Body, from: usize, to: usize, root: u32) -> List[(u32, u32)]:
+        let mut out: List[(u32, u32)] = []
+        let ty = root
+        for k in from..to:
+            match step(b.extra[k]):
+                .Deref =>
+                    let .Some(r) = reference(ty) else:
+                        return out
+                    if r.whole && !r.fat:
+                        out.push((u32(k - from), r.target))
+                    ty = r.target
+                .Field(f) =>
+                    ty = if ty == OBJECT && f == 1: OTHER_POINTER else: NUMBER
+                .Variant(_) => return out
+        out
+
+    fn edges(&self, row: u32, i: u32) -> Edges?:
+        callees := self.calls.get(&(row, i))?
+        .Some(Edges { callees: callees.clone(), unknown: callees.is_empty() })
+
+    fn call_loans(&self, row: u32, i: u32) -> CallLoans:
+        match self.receivers.get(&(row, i)).copied():
+            .Some(m) => .Receiver(m)
+            .None =>
+                if self.params.contains_key(&(row, i)): .Args else: .Nothing
+
+    fn params(&self, row: u32, i: u32) -> List[u32]:
+        match self.params.get(&(row, i)):
+            .Some(list) => list.clone()
+            .None => []
+
+    fn dyn_receiver(&self, row: u32, v: u32) -> u32?:
+        self.dyns.get(&(row, v)).copied()
+
+    fn conversions(&self) -> List[Conversion]:
+        [for (from, traits) in &self.conversions => Conversion { from, traits: traits.clone() }]
+
+## A reference to field 0 of what local `l` points to.
+pub fn field_of(d: &mut Draft, l: u32, flags: u32) -> u32:
+    at := d.b.place(&Place { root: .Local(l), proj: [.Deref, .Field(0)] })
+    d.b.emit(REF, at, flags, if flags & REF_MUT != 0: UNIQUE else: SHARED, 1)
+
+## A `LoanBegin` of value `v`.
+pub fn begin(d: &mut Draft, v: u32, word: u32) -> u32:
+    d.b.emit(LOAN_BEGIN, v, word, NOTHING, 1)
+
+pub fn close(d: &mut Draft, begun: u32, mode: u32) -> void:
+    _ := d.b.emit(LOAN_CLOSE, begun, mode, NOTHING, 1)
+
+## A store to, or read of, field 0 of what local `l` points to.
+pub fn write(d: &mut Draft, l: u32) -> void:
+    d.put(l, [.Deref, .Field(0)], d.b.const_value(NUMBER, 1))
+
+pub fn read(d: &mut Draft, l: u32) -> void:
+    _ := d.part(l, [.Deref, .Field(0)], READ_COPY, NUMBER)
+
+## A function with two pointer parameters to one type, whose body `f`
+## writes.
+pub fn function(mut f: impl FnMut(&mut Draft, u32, u32) -> void) -> Body:
+    let mut d = draft()
+    p := d.param(POINTER)
+    q := d.param(POINTER)
+    f(&mut d, p, q)
+    d.body()
+
+## The decisions for a program of one instance a body, each its own source.
+pub fn decided(bodies: &List[Body], facts: Facts) -> Decisions:
+    rows := [for k in 0..bodies.len() => Instance { body: u32(k), sub: 0, source: u32(k) }]
+    decide(bodies, &rows, box(facts))
+
+## `f`'s instructions inside `depth` loops, each left when `c` holds.
+pub fn nest(d: &mut Draft, c: u32, depth: usize, mut f: impl FnMut(&mut Draft) -> void) -> void:
+    let mut open: List[(u32, usize)] = []
+    for _ in 0..depth:
+        label := d.b.open_loop()
+        open.push((label, d.b.open_block()))
+    f(d)
+    open.reverse()
+    for (label, mark) in &open:
+        d.choose(c, fn(d): _ := d.b.emit(BREAK, label, NONE, u32(NEVER), 1), fn(_d): pass)
+        blk := d.b.close_block(mark, NONE, NOTHING, 1)
+        _ := d.b.close_loop(label, blk, NOTHING, 1)

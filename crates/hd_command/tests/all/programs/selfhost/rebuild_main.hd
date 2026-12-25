@@ -1,0 +1,40 @@
+use std.meta.inline
+use pkg.util.bump
+
+@inline(.Never)
+fn step0(x: i64) -> i64:
+    bump(x) * 3
+
+@inline(.Never)
+fn step1(x: i64) -> i64:
+    bump(x) * 4
+
+@inline(.Never)
+fn step2(x: i64) -> i64:
+    bump(x) * 5
+
+@inline(.Never)
+fn step3(x: i64) -> i64:
+    bump(x) * 6
+
+@inline(.Never)
+fn step4(x: i64) -> i64:
+    bump(x) * 7
+
+@inline(.Never)
+fn step5(x: i64) -> i64:
+    bump(x) * 8
+
+@inline(.Never)
+fn note(x: i64) -> i64:
+    x * 7
+
+pub fn main() -> void $ Console:
+    let s: i64 = note(4)
+    s += step0(s)
+    s += step1(s)
+    s += step2(s)
+    s += step3(s)
+    s += step4(s)
+    s += step5(s)
+    println("$s")

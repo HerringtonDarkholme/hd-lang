@@ -164,42 +164,42 @@ pub trait Program:
 ## holds; the inliner only orders them.
 pub trait Passes:
     ## The body of `def` at `args`: types substituted, trait calls chosen.
-    fn instantiate(&self, pool: &mut Pool, def: u32, args: u32, b: &mut Body) -> void
+    fn instantiate(&self, pool: *mut Pool, def: u32, args: u32, b: &mut Body) -> void
     ## `t` of `def`'s declaration at its instance `args`
     ## (`hd_mono::subst`).
-    fn subst(&self, pool: &mut Pool, def: u32, args: u32, t: u32) -> u32
+    fn subst(&self, pool: *mut Pool, def: u32, args: u32, t: u32) -> u32
     ## `t` with every opaque result opened (`hd_mono::reveal`).
-    fn reveal(&self, pool: &mut Pool, t: u32) -> u32?
+    fn reveal(&self, pool: *mut Pool, t: u32) -> u32?
     ## The folds an instance's own body takes before the inliner; its hash,
     ## the same one when nothing changed.
-    fn prepare_copy(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128
+    fn prepare_copy(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128
     ## Small scalar inputs by value (`own::promote::promote_inputs`); false
     ## for a body it refuses.
-    fn promote_inputs(&self, pool: &mut Pool, b: &mut Body) -> bool
+    fn promote_inputs(&self, pool: *mut Pool, b: &mut Body) -> bool
     ## Tag tests through a map from tags (`tag_map`); false for a body it
     ## refuses.
-    fn map_tags(&self, pool: &mut Pool, b: &mut Body) -> bool
+    fn map_tags(&self, pool: *mut Pool, b: &mut Body) -> bool
     ## Scalar replacement of one site's copy (`sroa`).
-    fn clean_copy(&self, pool: &mut Pool, b: &mut Body) -> void
+    fn clean_copy(&self, pool: *mut Pool, b: &mut Body) -> void
     ## Threads known constructor predecessors; false where the pass
     ## refuses the copy.
-    fn thread_copy(&self, pool: &mut Pool, b: &mut Body) -> bool
+    fn thread_copy(&self, pool: *mut Pool, b: &mut Body) -> bool
     ## The cleanup an instance's own body takes after the inliner, with its
     ## hash (#3034); `.None` where a pass refuses the copy.
-    fn simplify(&self, pool: &mut Pool, b: &mut Body, inlined: bool, hash: Hash128) -> Hash128?
+    fn simplify(&self, pool: *mut Pool, b: &mut Body, inlined: bool, hash: Hash128) -> Hash128?
     ## Whether `def` at `args` is a flag method (`flags.is_flag_method`).
-    fn is_flag(&self, pool: &mut Pool, def: u32, args: u32) -> bool
+    fn is_flag(&self, pool: *mut Pool, def: u32, args: u32) -> bool
 
     ## The folds a fact lookup takes once its handle is in place
     ## (`fact_specialize`).
-    fn fold_lookups(&self, pool: &mut Pool, b: &mut Body) -> void
+    fn fold_lookups(&self, pool: *mut Pool, b: &mut Body) -> void
     ## Whether `t` is a member's or a variant's fact handle.
     fn fact_handle(&self, t: u32) -> bool
     ## Folds the lengths of immutable lists (`flag_fields.lengths`).
-    fn fold_lengths(&self, pool: &mut Pool, b: &mut Body) -> void
+    fn fold_lengths(&self, pool: *mut Pool, b: &mut Body) -> void
     ## Folds constants through local records (`flag_fields.fold`), with the
     ## facts' own values when `facts`.
-    fn fold_fields(&self, pool: &mut Pool, b: &mut Body, facts: bool) -> void
+    fn fold_fields(&self, pool: *mut Pool, b: &mut Body, facts: bool) -> void
     ## Whether `Call` `i` of a folded flag only makes an address.
     fn quiet_address(&self, b: &Body, i: usize) -> bool
 
@@ -212,6 +212,6 @@ pub trait Passes:
     ## As `read_only_params`, their elements included.
     fn read_through_params(&self, b: &Body, mask: u64) -> u64
     ## `b` with the parameters in `mask` taking their referents' values.
-    fn promote(&self, pool: &mut Pool, b: &Body, mask: u64) -> Body
+    fn promote(&self, pool: *mut Pool, b: &Body, mask: u64) -> Body
     ## The parameter every result of `b` is.
     fn returned_param(&self, b: &Body) -> usize?

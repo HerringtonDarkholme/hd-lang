@@ -60,7 +60,7 @@ fn by_trait(ck: &mut Ck, op: u8, t0: u32) -> Result[bool, Declined]:
     t := ck.infer.resolve(&mut ck.names.pool, t0)
     let built_in = (
         t == NEVER
-        || ck.number(t)
+        || ck.is_number(t)
         || t == u32(BOOL)
         || (is_equality(op) && t == u32(STRING))
     )
@@ -111,7 +111,7 @@ pub fn sign(ck: &mut Ck, op: u8, v: u32, t: u32, n: usize) -> Result[Value, Decl
 pub fn built_in(ck: &mut Ck, op: u8, alone: bool, t: u32) -> bool:
     let .Param(_, _) = ck.names.pool.get(t) else:
         return false
-    if !ck.number(t):
+    if !ck.is_number(t):
         return false
     trait_ := if alone:
         ck.names.child(ck.names.known.ops_module, ITEM, if op == MINUS: "Neg" else: "Not")
@@ -257,7 +257,7 @@ fn by_method(ck: &mut Ck, op: u8, left: u32, right: u32) -> bool:
     r := ck.infer.resolve(&mut ck.names.pool, right)
     if l == NEVER || r == NEVER || (ck.is_open(l) && ck.class(l) == GENERAL):
         return false
-    if ck.number(l):
+    if ck.is_number(l):
         two := match (ck.names.pool.get(l), ck.names.pool.get(r)):
             (.Param(_, _), .Param(_, _)) => l != r
             _ => false
