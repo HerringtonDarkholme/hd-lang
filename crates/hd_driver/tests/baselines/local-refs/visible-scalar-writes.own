@@ -76,14 +76,15 @@ fn observed(value: i32) -> i32:
 >   local $1 state: State [read assigned captured]
 >   %0 = Read copy [$0] : i32
 >   %1 = NewStruct [%0 7:i32] : State
->   %2 = Box #1 #255 : ()
+>   %2 = Box #1 #0 : ()
 >   %3 = Store [$1] %1 : ()
 >   %8 = Block %5 : i32
     observe(&state)
->   %4 = Ref local frame promoted [$1] : &State
+>   %4 = Ref local frame [$1] : &State
 >   %5 = Call app/main/observe[] (%4) : i32
 >   %6 = LoanEnd [%4] : ()
 >   %7 = Drop [$1] : ()
+>   storage sub 0: $1 slot
 >   summary kept []
 
 fn identity(value: i32) -> bool:
