@@ -2740,10 +2740,6 @@ fn parameter_joins(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) {
     }
 }
 
-/// A needed copy has its own count; it does not also need an owner for
-/// its unchanged source parameter. Run after move decisions so an input
-/// count actually donated to a consumer keeps the consuming ABI. In
-/// particular, a temporary can still move straight into a mutable local.
 /// Per local, whether what [`run`] found rules out lending it, the one
 /// fact of an earlier stage [`lend_copied_parameters`] reads: the
 /// recording of that stage holds it (`crate::replay`).
@@ -2752,6 +2748,10 @@ pub(super) fn unlendable(t: &Tables) -> Vec<bool> {
     t.l.iter().map(fixed).collect()
 }
 
+/// A needed copy has its own count; it does not also need an owner for
+/// its unchanged source parameter. Run after move decisions so an input
+/// count actually donated to a consumer keeps the consuming ABI. In
+/// particular, a temporary can still move straight into a mutable local.
 pub(super) fn lend_copied_parameters(
     b: &mut Body,
     cx: &dyn OwnCx,
