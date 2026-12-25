@@ -4,7 +4,6 @@
 use pkg.own.cx.{OwnCx, Recorded}
 use pkg.own.moves
 use pkg.own.replay.ported
-use pkg.own.retains
 use pkg.tir.body.Body
 use pkg.tir.owned.verify.each_rule
 use pkg.tir.recording.{Port, Recording}
@@ -36,15 +35,6 @@ fn alone(name: string) -> Port?:
                 let mut ed = edits()
                 moves.run(b, &topo, box(Recorded { answers: r.answers }), &mut ed)
                 ed.apply(b, &topo).map(fn(_rows) -> List[u32]: [])
-            )
-        "own.counts" =>
-            .Some(fn(r, b):
-                topo := topology(b)
-                let mut ed = edits()
-                retains.plan(b, box(Recorded { answers: r.answers }), &topo, &mut ed)?
-                _ := ed.apply(b, &topo)?
-                retains.anchor(b)
-                .Ok([])
             )
         _ => ported(name)
 
