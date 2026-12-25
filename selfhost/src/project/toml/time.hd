@@ -1,0 +1,177 @@
+## TOML's dates and times (RFC 3339), read and written back in one form.
+## The messages are `toml_datetime`'s.
+use std.cmp.min
+
+## The normal form of a date, a time, or a date and time with or without
+## an offset: `T` between them, seconds always, and no trailing zeros in
+## the fraction.
+pub fn date_time(s: string) -> Result[string, string]:
+    reader := box(Reader { bytes: s.to_utf8(), s, at: 0 })
+    first := reader.digits()
+    if first == "":
+        return .Err("invalid datetime, expected year or hour")
+    if reader.peek() == 58:
+        reader.at = 0
+        return finish(reader, reader.time()?)
+    if reader.peek() != 45:
+        return .Err("invalid datetime, expected `-` (YYYY-MM) or `:` (HH:MM)")
+    date := reader.date(first)?
+    if reader.done():
+        return .Ok(date)
+    if !reader.either(84, 116) && !reader.either(32, 32):
+        return .Err("invalid date-time, expected `T` between date and time")
+    time := reader.time()?
+    offset := reader.offset()?
+    finish(reader, "${date}T$time$offset")
+
+fn finish(reader: *mut Reader, text: string) -> Result[string, string]:
+    if reader.done(): .Ok(text) else: .Err("invalid datetime")
+
+struct Reader:
+    bytes: List[u8]
+    s: string
+    at: usize
+
+impl Reader:
+    fn done(&self) -> bool:
+        self.at == self.bytes.len()
+
+    ## The next byte, or 0 at the end.
+    fn peek(&self) -> u8:
+        if self.at < self.bytes.len(): self.bytes[self.at] else: 0
+
+    ## Reads one byte when it is `a` or `b`.
+    fn either(&mut self, a: u8, b: u8) -> bool:
+        found := !self.done() && (self.peek() == a || self.peek() == b)
+        if found:
+            self.at += 1
+        found
+
+    ## Reads a run of digits.
+    fn digits(&mut self) -> string:
+        start := self.at
+        while self.peek() >= 48 && self.peek() <= 57:
+            self.at += 1
+        self.s.slice(start, self.at)
+
+    ## Reads a run of digits, or says that `part` of `what` is missing.
+    fn part(&mut self, what: string, part: string) -> Result[string, string]:
+        text := self.digits()
+        if text == "": .Err("invalid $what, expected $part") else: .Ok(text)
+
+    ## The date whose year was read.
+    fn date(&mut self, year: string) -> Result[string, string]:
+        self.at += 1
+        month := self.part("date", "month")?
+        if !self.either(45, 45):
+            return .Err("invalid date, expected `-` (MM-DD)")
+        day := self.part("date", "day")?
+        if year.len() != 4:
+            return .Err("invalid date, expected a four-digit year (YYYY)")
+        two(month, "date", "month (MM)")?
+        two(day, "date", "day (DD)")?
+        y := number(year)
+        m := number(month)
+        if m < 1 || m > 12:
+            return .Err("invalid date, expected month between 01 and 12")
+        leap := y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
+        let days: u32 = match m:
+            2 =>
+                (if leap: 29 else: 28)
+            4 => 30
+            6 => 30
+            9 => 30
+            11 => 30
+            _ => 31
+        if number(day) < 1 || number(day) > days:
+            return .Err("invalid date, expected day between 01 and $days")
+        .Ok("$year-$month-$day")
+
+    fn time(&mut self) -> Result[string, string]:
+        hour := self.part("time", "hour")?
+        if !self.either(58, 58):
+            return .Err("invalid time, expected `:` (HH:MM)")
+        minute := self.part("time", "minute")?
+        let second = "00"
+        let fraction = ""
+        if self.either(58, 58):
+            second = self.part("time", "second")?
+            if self.either(46, 46):
+                fraction = self.part("time", "nanosecond")?
+        two(hour, "time", "hour (HH)")?
+        two(minute, "time", "minute (MM)")?
+        two(second, "time", "second (SS)")?
+        if number(hour) > 23:
+            return .Err("invalid time, expected hour between 00 and 23")
+        if number(minute) > 59:
+            return .Err("invalid time, expected minute between 00 and 59")
+        if number(second) > 60:
+            return .Err("invalid time, expected second between 00 and 60")
+        # Nanoseconds are as fine as a time gets; later digits are cut.
+        fraction = fraction.slice(0, min(fraction.len(), 9)).trim_end_matches("0")
+        if fraction == "": .Ok("$hour:$minute:$second") else: .Ok("$hour:$minute:$second.$fraction")
+
+    ## The offset after a date and time, or nothing.
+    fn offset(&mut self) -> Result[string, string]:
+        if self.done():
+            return .Ok("")
+        if self.either(90, 122):
+            return .Ok("Z")
+        sign := if self.peek() == 45: "-" else: "+"
+        if !self.either(43, 45):
+            return .Err("invalid offset, expected `Z`, +OFFSET, -OFFSET")
+        hours := self.part("offset", "hour")?
+        if !self.either(58, 58):
+            return .Err("invalid offset, expected `:` (HH:MM)")
+        minutes := self.part("offset", "minute")?
+        two(hours, "offset", "hour (HH)")?
+        two(minutes, "offset", "minute (MM)")?
+        if number(hours) > 23:
+            return .Err("invalid offset, expected hours between 00 and 23")
+        if number(minutes) > 59:
+            return .Err("invalid offset, expected minutes between 00 and 59")
+        # No offset has no sign.
+        shown := if number(hours) + number(minutes) == 0: "+" else: sign
+        .Ok("$shown$hours:$minutes")
+
+fn two(text: string, what: string, part: string) -> Result[void, string]:
+    if text.len() == 2: .Ok(()) else: .Err("invalid $what, expected a two-digit $part")
+
+## The value of at most four digits.
+fn number(text: string) -> u32:
+    text.parse::[u32]().unwrap_or(0)
+
+tests:
+    use std.testing.it_each
+
+    it_each(
+        "a date or time has one normal form",
+        [
+            ("1979-05-27", "1979-05-27"),
+            ("07:32", "07:32:00"),
+            ("00:32:00.990000", "00:32:00.99"),
+            ("00:32:00.000", "00:32:00"),
+            ("1979-05-27 07:32:00z", "1979-05-27T07:32:00Z"),
+            ("1979-05-27t07:32:00-07:00", "1979-05-27T07:32:00-07:00"),
+            ("1979-05-27T07:32:00-00:00", "1979-05-27T07:32:00+00:00"),
+            ("2024-02-29", "2024-02-29"),
+        ],
+        body=fn!(row: (string, string)): assert_equal(date_time(row._0), .Ok(row._1))
+    )
+
+    it_each(
+        "a malformed date or time says what it needs",
+        [
+            ("1979", "invalid datetime, expected `-` (YYYY-MM) or `:` (HH:MM)"),
+            ("+1-2", "invalid datetime, expected year or hour"),
+            ("79-05-27", "invalid date, expected a four-digit year (YYYY)"),
+            ("1979-13-27", "invalid date, expected month between 01 and 12"),
+            ("2023-02-29", "invalid date, expected day between 01 and 28"),
+            ("1979-05-27x", "invalid date-time, expected `T` between date and time"),
+            ("1979-05-27T7:32", "invalid time, expected a two-digit hour (HH)"),
+            ("24:00", "invalid time, expected hour between 00 and 23"),
+            ("07:32:00Z", "invalid datetime"),
+            ("1979-05-27T07:32+1:00", "invalid offset, expected a two-digit hour (HH)"),
+        ],
+        body=fn!(row: (string, string)): assert_equal(date_time(row._0), .Err(row._1))
+    )

@@ -1,0 +1,406 @@
+## The manifest `hd.toml`: its tables, read into the facts the rest of hd
+## asks for ([Dependency Requirements], [Workspaces] and [Toolchain
+## Version] of `spec/lang/10-modules.md`, `cli.manifest.*` of
+## `spec/cli.md`). What a manifest may not say is in `problems.hd`.
+##
+## Cost: one parse of the text, one list of its line starts, and for each
+## key one search of that list.
+use pkg.project.toml.{Doc, Entry, parse, show}
+use pkg.project.version.Version
+use std.encoding.Serialize
+
+## A parsed `hd.toml`. Every line is 1-based.
+@derive(Serialize)
+pub struct Manifest:
+    ## Whether it declares a package: it has a `[package]` table
+    ## (`cli.mode.package.nearest`).
+    pub declares_package: bool = false
+    pub name: string = ""
+    pub name_line: u32 = 0
+    ## `[package] hd`, the minimum toolchain version
+    ## (`cli.manifest.toolchain-keys`).
+    pub hd: Located? = .None
+    ## `[toolchain] pin` (`module.toolchain.pin`).
+    pub pin: Located? = .None
+    ## `[package] repository`, the package's host path
+    ## (`cli.manifest.repository`).
+    pub repository: Located? = .None
+    ## The `[[doc.link]]` tables, in order (`cli.manifest.doc-link`).
+    pub doc_links: List[DocLink] = []
+    ## `[source] root`, the source root when it is not `src`
+    ## (`module.manifest.source-root`).
+    pub source_root: Located? = .None
+    ## `[build] target`, the Wasm target its builds are for
+    ## (`cli.target.manifest`).
+    pub build_target: Located? = .None
+    pub dependencies: List[Requirement] = []
+    pub dev_dependencies: List[Requirement] = []
+    ## Package-owned host traits and their provider files. The root
+    ## application's grant authorizes loading one; this table alone does
+    ## not.
+    pub host: HostDeclarations? = .None
+    ## `[capabilities]` (`cli.cap.table`).
+    pub capabilities: List[GrantEntry] = []
+    ## `[dev-capabilities]`, added to the root grant for tests and tasks.
+    pub dev_capabilities: List[GrantEntry] = []
+    ## The `[[executable]]` tables, in order (`cli.exe.table`).
+    pub executables: List[Executable] = []
+    ## `[workspace]` (`cli.mode.workspace`).
+    pub workspace: Workspace? = .None
+    ## `[lint]`, whose policy names only the linter knows.
+    pub lint: LintTable? = .None
+    ## Each table or key that no rule gives a meaning, by its dotted path,
+    ## in line order (`cli.manifest.unknown-key.error`).
+    pub unknown: List[Unknown] = []
+
+## A value that should be a string, and its key's line: `.None` when it is
+## something else.
+@derive(Serialize, Eq, Debug)
+pub struct Located:
+    pub value: string?
+    pub line: u32
+
+## One `[[doc.link]]` table: the label and target of a link in the
+## documentation's top bar (`cli.manifest.doc-link`).
+@derive(Serialize)
+pub struct DocLink:
+    pub name: string?
+    pub url: string?
+    pub line: u32
+
+@derive(Serialize)
+pub struct LintTable:
+    ## Whether the value is a table.
+    pub table: bool
+    pub line: u32
+    pub allow: LintNames? = .None
+    pub warn: LintNames? = .None
+    pub deny: LintNames? = .None
+
+## One level of `[lint]`: `.None` when it is not a list of only strings.
+@derive(Serialize)
+pub struct LintNames:
+    pub names: List[string]?
+    pub line: u32
+
+@derive(Serialize)
+pub struct HostDeclarations:
+    ## `.None` when the value is not a table.
+    pub providers: List[HostProvider]?
+    pub line: u32
+
+## One `[host]` entry: a JavaScript provider file, a C library, or both
+## (`cli.host.declaration.kinds`). The file is relative to the declaring
+## package.
+@derive(Serialize)
+pub struct HostProvider:
+    pub trait_path: string
+    ## The JavaScript provider file: the string value, or a table's `js`.
+    pub path: string? = .None
+    ## A table's `c` library name (`cli.host.c.name`, `cli.host.c.file`).
+    pub c: string? = .None
+    ## Why the value is neither a string nor a `{ c, js }` table.
+    pub malformed: string? = .None
+    pub line: u32
+
+## One `[[executable]]` table; a field that is missing or no string is
+## `.None`.
+@derive(Serialize)
+pub struct Executable:
+    pub name: string?
+    pub module: string?
+    pub line: u32
+
+## A `[workspace]` table: its members and excluded directories, relative
+## to the workspace root, and the line of `members`, or of the table when
+## it has none.
+@derive(Serialize)
+pub struct Workspace:
+    pub members: List[string]
+    pub exclude: List[string]
+    pub line: u32
+
+## One entry of a grant table: `.None` when the value is neither a boolean
+## nor a list of strings.
+@derive(Serialize)
+pub struct GrantEntry:
+    pub key: string
+    pub grant: Grant?
+    pub line: u32
+
+## What a grant gives one host capability trait (`cli.cap.value.*`).
+@derive(Serialize, Eq, Debug)
+pub enum Grant:
+    ## `true`: no limit.
+    All
+    ## `false`: a total deny.
+    Deny
+    ## A list of scope entries.
+    Scopes(entries: List[string])
+
+@derive(Serialize)
+pub struct Unknown:
+    pub path: string
+    pub line: u32
+
+## One dependency requirement (`module.dep.*`).
+@derive(Serialize)
+pub struct Requirement:
+    ## The manifest key, as written.
+    pub key: string
+    ## The directory of a path requirement, relative to the requiring
+    ## manifest's directory (`module.path-dep.form`).
+    pub path: string?
+    ## The requirement as written: `PATH@VERSION`, or the inline table.
+    pub text: string
+    ## Whether the value is a table, as a path requirement is.
+    pub table: bool
+    ## A path requirement's `version` (`module.workspace.path-version`).
+    pub version: string?
+    pub line: u32
+
+impl Requirement:
+    ## The name source writes after `dep.`: the key with each `-` as `_`
+    ## (`module.dep.key-name`).
+    pub fn name(&self) -> string:
+        self.key.replace("-", "_")
+
+    ## The host path and version of a requirement `PATH@VERSION`; `.None`
+    ## for a path requirement or a malformed one.
+    pub fn host(&self) -> (string, Version)?:
+        if self.table:
+            return .None
+        let (path, version) = self.text.rsplit_once("@")?
+        .Some((path, Version::parse(version)?))
+
+## A syntax error in `hd.toml`, and the 1-based line and column it starts
+## at.
+@derive(Serialize, Eq, Debug)
+pub struct ManifestError:
+    pub message: string
+    pub line: u32
+    pub column: u32
+
+## Parses `hd.toml`: each table and key the specification lists is read,
+## and every other one is recorded as unknown
+## (`cli.manifest.unknown-key.error`).
+pub fn parse_manifest(text: string) -> Result[Manifest, ManifestError]:
+    match parse(text):
+        .Ok(doc) => .Ok(read(doc))
+        .Err(e) =>
+            before := text.slice(0, e.at)
+            line := before.split("\n").last().unwrap_or("")
+            .Err(
+                ManifestError {
+                    message: e.message,
+                    line: u32(before.count("\n")) + 1,
+                    column: u32(line.chars().count()) + 1,
+                },
+            )
+
+## The facts of a document that parsed.
+pub fn read(doc: Doc) -> Manifest:
+    let mut reader = Reader { starts: line_starts(doc.text), doc, m: Manifest {} }
+    for section in reader.doc.entries(0):
+        reader.section(section)
+    let mut m = reader.m
+    m.unknown.sort_by_key(fn(u): u.line)
+    m
+
+## The byte offset each line of `text` starts at.
+fn line_starts(text: string) -> List[usize]:
+    let mut starts: List[usize] = [0]
+    for (i, _) in text.match_indices("\n"):
+        starts.push(i + 1)
+    starts
+
+struct Reader:
+    starts: List[usize]
+    doc: Doc
+    m: Manifest
+
+impl Reader:
+    fn line(&self, at: usize) -> u32:
+        u32(self.starts.partition_point(fn(s): *s <= at))
+
+    ## The key `name` of the table `at`, read as a string.
+    fn located(&self, at: usize, name: string) -> Located?:
+        e := self.doc.entry(at, name)?
+        .Some(Located { value: self.doc.string(e.node), line: self.line(e.start) })
+
+    ## The same, or `.None` when it is no string.
+    fn string_at(&self, at: usize, name: string) -> Located?:
+        found := self.located(at, name)?
+        if found.value.is_some(): .Some(found) else: .None
+
+    fn string(&self, at: usize, name: string) -> string?:
+        self.located(at, name)?.value
+
+    ## Records each key of the table `at` that is not one of `keys`.
+    fn only(&mut self, path: string, at: usize, keys: &List[string]) -> void:
+        for e in self.doc.entries(at):
+            if !keys.contains(&e.key):
+                self.m.unknown.push(Unknown { path: "$path.${e.key}", line: self.line(e.start) })
+
+    fn section(&mut self, e: Entry) -> void:
+        at := e.node
+        line := self.line(e.start)
+        table := self.doc.is_table(at)
+        match e.key:
+            "package" if table =>
+                self.only("package", at, &["name", "hd", "repository"])
+                self.m.declares_package = true
+                name := self.string_at(at, "name")
+                self.m.name = name.and_then(fn(n): n.value).unwrap_or("")
+                self.m.name_line = name.map(fn(n): n.line).unwrap_or(0)
+                self.m.hd = self.string_at(at, "hd")
+                self.m.repository = self.located(at, "repository")
+            "toolchain" if table =>
+                self.only("toolchain", at, &["pin"])
+                self.m.pin = self.string_at(at, "pin")
+            "dependencies" if table => self.m.dependencies = self.requirements(at)
+            "dev-dependencies" if table => self.m.dev_dependencies = self.requirements(at)
+            "host" =>
+                let providers: List[HostProvider]? = if table:
+                    .Some(self.doc.entries(at).map(fn(p): self.provider(*p)))
+                else:
+                    .None
+                self.m.host = .Some(HostDeclarations { providers, line })
+            "capabilities" if table => self.m.capabilities = self.grants(at)
+            "dev-capabilities" if table => self.m.dev_capabilities = self.grants(at)
+            "workspace" if table =>
+                self.only("workspace", at, &["members", "exclude"])
+                members := self.located(at, "members")
+                self.m.workspace = .Some(
+                    Workspace {
+                        members: self.texts(at, "members"),
+                        exclude: self.texts(at, "exclude"),
+                        line: members.map(fn(m): m.line).unwrap_or(line)
+                    }
+                )
+            "lint" =>
+                self.only("lint", at, &["allow", "warn", "deny"])
+                self.m.lint = .Some(
+                    LintTable {
+                        table,
+                        line,
+                        allow: self.lint_names(at, "allow"),
+                        warn: self.lint_names(at, "warn"),
+                        deny: self.lint_names(at, "deny"),
+                    },
+                )
+            "executable" if self.doc.items(at).is_some() =>
+                for (i, item) in self.doc.items(at).unwrap_or([]).into_iter().enumerate():
+                    self.only("executable.$i", item, &["name", "module"])
+                    self.m.executables.push(
+                        Executable {
+                            name: self.string(item, "name"),
+                            module: self.string(item, "module"),
+                            line: self.item_line(item, line),
+                        },
+                    )
+            "doc" if table =>
+                self.only("doc", at, &["link"])
+                let .Some(link) = self.doc.entry(at, "link") else:
+                    return
+                self.links(link)
+            "build" if table =>
+                self.only("build", at, &["target"])
+                self.m.build_target = self.located(at, "target")
+            "source" if table =>
+                self.only("source", at, &["root"])
+                self.m.source_root = self.string_at(at, "root")
+            _ => self.m.unknown.push(Unknown { path: e.key, line })
+
+    ## The line of one entry of an array of tables: its header, or the
+    ## line of the array's key when it is no table.
+    fn item_line(&self, item: usize, line: u32) -> u32:
+        if self.doc.is_table(item): self.line(self.doc.node(item).start) else: line
+
+    ## Reads `[[doc.link]]`; a value that is no array is one bad link.
+    fn links(&mut self, link: Entry) -> void:
+        line := self.line(link.start)
+        let .Some(items) = self.doc.items(link.node) else:
+            self.m.doc_links.push(DocLink { name: .None, url: .None, line })
+            return
+        for (i, item) in items.into_iter().enumerate():
+            self.only("doc.link.$i", item, &["name", "url"])
+            self.m.doc_links.push(
+                DocLink {
+                    name: self.string(item, "name"),
+                    url: self.string(item, "url"),
+                    line: self.item_line(item, line),
+                },
+            )
+
+    fn lint_names(&self, at: usize, level: string) -> LintNames?:
+        e := self.doc.entry(at, level)?
+        .Some(LintNames { names: self.doc.strings(e.node), line: self.line(e.start) })
+
+    ## The strings of the list `name`, without its other values.
+    fn texts(&self, at: usize, name: string) -> List[string]:
+        let .Some(e) = self.doc.entry(at, name) else:
+            return []
+        let mut out: List[string] = []
+        for item in self.doc.items(e.node).unwrap_or([]):
+            match self.doc.string(item):
+                .Some(text) => out.push(text)
+                .None => ()
+        out
+
+    fn requirements(&self, at: usize) -> List[Requirement]:
+        self.doc.entries(at)
+            .map(fn(e):
+                Requirement {
+                    key: e.key,
+                    path: self.string(e.node, "path"),
+                    text: self.doc.string(e.node).unwrap_or_else(fn(): show(&self.doc, e.node)),
+                    table: self.doc.is_table(e.node),
+                    version: self.string(e.node, "version"),
+                    line: self.line(e.start),
+                }
+            )
+
+    ## `[capabilities]` or `[dev-capabilities]`.
+    fn grants(&self, at: usize) -> List[GrantEntry]:
+        self.doc.entries(at)
+            .map(
+                fn(e):
+                    GrantEntry { key: e.key, grant: self.grant(e.node), line: self.line(e.start) }
+            )
+
+    fn grant(&self, at: usize) -> Grant?:
+        match self.doc.node(at).value:
+            .Bool(value) =>
+                .Some(if value: Grant.All else: Grant.Deny)
+            _ =>
+                self.doc.strings(at).map(fn(entries): Grant.Scopes(entries))
+
+    ## One `[host]` value: a provider file, or a table with a `c` library
+    ## name, a `js` provider file, or both.
+    fn provider(&self, e: Entry) -> HostProvider:
+        let mut p = HostProvider {
+            trait_path: e.key,
+            path: self.doc.string(e.node),
+            line: self.line(e.start),
+        }
+        if !self.doc.is_table(e.node):
+            return p
+        of := "`[host]` entry for `${e.key}`"
+        for field in self.doc.entries(e.node):
+            text := self.doc.string(field.node)
+            match field.key:
+                "c" => p.c = text
+                "js" => p.path = text
+                other =>
+                    p.malformed = .Some(
+                        "the $of has the key `$other`; an entry table takes `c`, a library name, and `js`, a provider file",
+                    )
+                    continue
+            if text.is_none():
+                p.malformed = .Some("`${field.key}` of the $of must be a string")
+        if p.malformed.is_none() && p.c.is_none() && p.path.is_none():
+            p.malformed = .Some(
+                "the $of names no provider; write `c = \"NAME\"`, `js = \"FILE\"`, or both",
+            )
+        p

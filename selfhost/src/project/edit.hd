@@ -1,0 +1,323 @@
+## Edits of `hd.toml` that keep everything else as written, its comments
+## and layout included: the commands that change a manifest (`hd new`, the
+## dependency commands) touch only the lines they must.
+##
+## Prior art: `toml_edit`, which cargo edits `Cargo.toml` with; here the
+## parsed document gives the span to replace, and the text around it is
+## copied.
+##
+## Cost: a fixed number of parses and copies of the text for each edit.
+use pkg.project.manifest.{Grant, read}
+use pkg.project.problems.grant_problem
+use pkg.project.toml.{Doc, Entry, parse, quoted}
+use std.cmp.max
+
+## The bytes `start..end` of the text.
+struct Range:
+    start: usize
+    end: usize
+
+## The start of the line that holds the byte `at`.
+fn line_start(text: string, at: usize) -> usize:
+    text.slice(0, at).rfind("\n").map(fn(i): i + 1).unwrap_or(0)
+
+## Past the end of the line that holds the byte `at`.
+fn line_end(text: string, at: usize) -> usize:
+    text.slice(at, text.len()).find("\n").map(fn(i): at + i + 1).unwrap_or(text.len())
+
+fn cut(text: string, range: Range, with: string) -> string:
+    "${text.slice(0, range.start)}$with${text.slice(range.end, text.len())}"
+
+## The lines of an entry `key = value`, from the start of its key's line to
+## the end of its value's, or `.None` when it is not written so: a
+## `[table.key]` header, or a key inside an inline table. An edit leaves
+## those to the user.
+fn entry_lines(doc: &Doc, e: Entry) -> Range?:
+    value := doc.node(e.node)
+    start := line_start(doc.text, e.start)
+    if doc.text.slice(start, e.start).trim() != "" || value.start < e.end:
+        return .None
+    if !doc.text.slice(e.end, value.start).contains("="):
+        return .None
+    .Some(Range { start, end: line_end(doc.text, value.end) })
+
+## The entry `table.key`, when it has lines of its own.
+fn own_lines(doc: &Doc, table: string, key: string) -> (Entry, Range)?:
+    e := doc.at_path(&[table, key])?
+    .Some((e, entry_lines(doc, e)?))
+
+## The manifest with `entry` added to its `[workspace]` list `key`, which
+## is `members` or `exclude` (`cli.new.workspace-member`,
+## `cli.mode.member.unlisted.fix`), or `.None` when it has no
+## `[workspace]` table. An entry already listed is not added again.
+pub fn add_to_workspace_list(text: string, key: string, entry: string) -> string?:
+    doc := parse(text).ok()?
+    old := own_lines(&doc, "workspace", key).map(fn(o): doc.node(o._0.node))
+    w := read(doc).workspace?
+    let mut entries = if key == "members": w.members else: w.exclude
+    if entries.contains(&entry):
+        return .Some(text)
+    entries.push(entry)
+    list := "[${entries.map(fn(x): quoted(*x)).join(", ")}]"
+    match old:
+        .Some(value) => return .Some(cut(text, Range { start: value.start, end: value.end }, list))
+        .None => ()
+    # No such key yet: it goes right under the `[workspace]` header.
+    at := line_end(text, text.find("[workspace]")?)
+    newline := if at == text.len() && !text.ends_with("\n"): "\n" else: ""
+    .Some(cut(text, Range { start: at, end: at }, "$newline$key = $list\n"))
+
+## The manifest without the key `table.key`, and without the table's
+## header too when that was its last key (`cli.dep.edit.empty-table`), or
+## `.None` when the key has no line of its own.
+pub fn remove_key(text: string, table: string, key: string) -> string?:
+    let (_, lines) = own_lines(&parse(text).ok()?, table, key)?
+    out := cut(text, lines, "")
+    doc := parse(out).ok()?
+    let .Some(left) = doc.entry(0, table) else:
+        return .Some(out)
+    if !doc.is_table(left.node) || !doc.entries(left.node).is_empty():
+        return .Some(out)
+    let .Some(at) = out.find("[$table]") else:
+        return .Some(out)
+    let start = line_start(out, at)
+    # A blank line left before the header goes with it.
+    if out.slice(0, start).ends_with("\n\n"):
+        start -= 1
+    .Some(cut(out, Range { start, end: line_end(out, at) }, ""))
+
+## Past the header line `[table]`, or `.None` when there is no such line.
+fn header_end(text: string, table: string) -> usize?:
+    let at: usize = 0
+    for line in text.split_inclusive("\n"):
+        at += line.len()
+        code := line.split("#").next().unwrap_or("").trim()
+        if code.starts_with("[") && code.ends_with("]") && !code.starts_with("[["):
+            if code.slice(1, code.len() - 1).trim() == table:
+                return .Some(at)
+    .None
+
+## The value a path requirement on `dir` writes: `{ path = "DIR" }`
+## (`module.path-dep.form`).
+pub fn path_value(dir: string) -> string:
+    "{ path = ${quoted(dir)} }"
+
+## The manifest with `table.key` set to `written`, a value's TOML text
+## (`cli.dep.edit`): the key's value changes in place, so a comment on its
+## line stays; or a new line follows the table's last key; or a new table
+## ends the manifest. `key` is a bare TOML key. `.None` when the table or
+## key is written in a form that has no such line, as `[table.key]`.
+pub fn set_value(text: string, table: string, key: string, written: string) -> string?:
+    doc := parse(text).ok()?
+    match own_lines(&doc, table, key):
+        .Some((e, _)) =>
+            value := doc.node(e.node)
+            return .Some(cut(text, Range { start: value.start, end: value.end }, written))
+        .None => ()
+    line := "$key = $written\n"
+    let .Some(found) = doc.entry(0, table) else:
+        # A new table at the end, set off by one blank line.
+        let gap = if text == "" || text.ends_with("\n"): "" else: "\n"
+        if text != "" && !text.ends_with("\n\n"):
+            gap = "$gap\n"
+        return .Some("$text$gap[$table]\n$line")
+    if !doc.is_table(found.node):
+        return .None
+    let at = header_end(text, table)?
+    for e in doc.entries(found.node):
+        at = max(at, entry_lines(&doc, e)?.end)
+    before := text.slice(0, at)
+    newline := if before.ends_with("\n"): "" else: "\n"
+    .Some("$before$newline$line${text.slice(at, text.len())}")
+
+## One insertion that adds a missing grant of `true` for each of `names`
+## to `[capabilities]`, or to `[dev-capabilities]` for `development`: the
+## byte offset and the text to put there. No grant that is present
+## changes, not even `false`. `.None` when nothing is missing, or the
+## table is written in a form an insertion cannot extend.
+pub fn capability_insertion(
+    text: string,
+    names: &List[string],
+    development: bool,
+) -> (usize, string)?:
+    table := if development: "dev-capabilities" else: "capabilities"
+    doc := parse(text).ok()?
+    present := doc.entry(0, table)
+    let mut missing: List[string] = []
+    for name in names.sorted().unique():
+        granted := present.and_then(fn(t): doc.entry(t.node, name)).is_some()
+        if !granted && grant_problem(name, &.All).is_none():
+            missing.push(name)
+    if missing.is_empty():
+        return .None
+    newline := if text.contains("\r\n"): "\r\n" else: "\n"
+    lines := fn(prefix: string) -> string:
+        missing.map(fn(name): "$prefix${grant_key(*name)} = true$newline").join("")
+    let .Some(found) = present else:
+        gap := if text == "" || text.ends_with("\n"): "" else: newline
+        return .Some((text.len(), "$gap$newline[$table]$newline${lines("")}"))
+    line := text.slice(line_start(text, found.start), found.start)
+    if line.trim_start().starts_with("["):
+        # A table's header, its name plain or quoted. The keys go right
+        # under it, before another table can change what they belong to.
+        end := line_end(text, found.start)
+        gap := if text.slice(0, end).ends_with("\n"): "" else: newline
+        return .Some((end, "$gap${lines("")}"))
+    value := doc.node(found.node)
+    if text.slice(value.start, value.start + 1) == "{":
+        list := missing.map(fn(name): "${grant_key(*name)} = true").join(", ")
+        tail := if doc.entries(found.node).is_empty(): "" else: ", "
+        return .Some((value.start + 1, "$list$tail"))
+    # Dotted keys at the root make the table; more of them extend it.
+    .Some((0, lines("$table.")))
+
+fn grant_key(name: string) -> string:
+    plain := name.chars().all(fn(c): c.is_ascii_alphanumeric() || *c == '_')
+    if plain: name else: quoted(name)
+
+let JSON: string = "\"github.com/acme/json@2.1.0\""
+
+## `table.json` set to a version, for the tests.
+fn set_json(text: string, table: string) -> string?:
+    set_value(text, table, "json", JSON)
+
+let GRANTED: Grant? = .Some(.All)
+
+## The grants of `text` after an insertion, and the ones it should have:
+## its own and two more.
+fn grants_added(text: string, development: bool) -> (List[string], List[string]):
+    names := ["Process", "dep.sdk.server.HttpServer"]
+    let .Some((at, add)) = capability_insertion(text, &names, development) else:
+        panic(text)
+    after := "${text.slice(0, at)}$add${text.slice(at, text.len())}"
+    let .Ok(doc) = parse(after) else:
+        panic(after)
+    let .Ok(before) = parse(text) else:
+        panic(text)
+    m := read(doc)
+    old := read(before)
+    now := if development: m.dev_capabilities else: m.capabilities
+    was := if development: old.dev_capabilities else: old.capabilities
+    let mut keys = was.map(fn(g): "${g.key} ${debug(&g.grant)}")
+    for name in &names:
+        keys.push("$name ${debug(&GRANTED)}")
+    if capability_insertion(after, &names, development).is_some():
+        keys.push("a second insertion")
+    (now.map(fn(g): "${g.key} ${debug(&g.grant)}"), keys.sorted())
+
+tests:
+    use std.testing.it_each
+
+    it("a workspace list grows in place"):
+        assert_equal(
+            add_to_workspace_list(
+                "# ws\n[workspace]\nmembers = [\"app\"]  # kept\n",
+                "members",
+                "lib",
+            ),
+            .Some("# ws\n[workspace]\nmembers = [\"app\", \"lib\"]  # kept\n"),
+        )
+        assert_equal(
+            add_to_workspace_list("[workspace]\nexclude = []\n", "members", "lib"),
+            .Some("[workspace]\nmembers = [\"lib\"]\nexclude = []\n"),
+        )
+        assert_equal(
+            add_to_workspace_list("[workspace]", "exclude", "tools"),
+            .Some("[workspace]\nexclude = [\"tools\"]\n"),
+        )
+        assert_equal(
+            add_to_workspace_list("[workspace]\nmembers = [\"a\"]\n", "members", "a"),
+            .Some("[workspace]\nmembers = [\"a\"]\n"),
+        )
+        assert_equal(add_to_workspace_list("[package]\nname = \"x\"\n", "members", "lib"), .None)
+
+    it("a removed last key takes its table's header"):
+        head := "[package]\nname = \"app\"\n"
+        json := "json = \"github.com/acme/json@2.1.0\"\n"
+        yaml := "yaml = \"github.com/acme/yaml@1.0.0\"\n"
+        assert_equal(
+            remove_key("$head\n[dependencies]\n$json$yaml", "dependencies", "json"),
+            .Some("$head\n[dependencies]\n$yaml"),
+        )
+        one := "$head\n[dependencies]\n$json"
+        assert_equal(remove_key(one, "dependencies", "json"), .Some(head))
+        assert_equal(remove_key(one, "dependencies", "yaml"), .None)
+        # Another table's comment stays.
+        two := "[dependencies]\n# why\n$json"
+        assert_equal(
+            remove_key(
+                "$two\n[dev-dependencies]\nfix = \"a\"  # tests\n",
+                "dev-dependencies",
+                "fix",
+            ),
+            .Some(two),
+        )
+
+    it("a changed requirement keeps the comments around it"):
+        assert_equal(
+            set_json(
+                "# app\n[dependencies]\n# parsing\njson = \"github.com/acme/json@2.0.0\"  # pinned\nyaml = \"x\"\n",
+                "dependencies",
+            ),
+            .Some("# app\n[dependencies]\n# parsing\njson = $JSON  # pinned\nyaml = \"x\"\n"),
+        )
+        assert_equal(
+            set_json("[dependencies]\njson = { path = \"../json\" }  # local\n", "dependencies"),
+            .Some("[dependencies]\njson = $JSON  # local\n"),
+        )
+
+    it_each(
+        "a new key follows the last key of its table",
+        [
+            (
+                "[dependencies]\nyaml = \"y\"  # data\n\n# tests\n[dev-dependencies]\nfix = \"f\"\n",
+                "[dependencies]\nyaml = \"y\"  # data\njson = $JSON\n\n# tests\n[dev-dependencies]\nfix = \"f\"\n",
+            ),
+            ("[dependencies]\n", "[dependencies]\njson = $JSON\n"),
+            ("[dependencies]", "[dependencies]\njson = $JSON\n"),
+            ("[dependencies]\n# none yet\n", "[dependencies]\njson = $JSON\n# none yet\n"),
+            (
+                "[package]\nname = \"a\"\n",
+                "[package]\nname = \"a\"\n\n[dependencies]\njson = $JSON\n",
+            ),
+            (
+                "[package]\nname = \"a\"",
+                "[package]\nname = \"a\"\n\n[dependencies]\njson = $JSON\n",
+            ),
+            ("", "[dependencies]\njson = $JSON\n"),
+        ],
+        body=fn!(row: (string, string)):
+            assert_equal(set_json(row._0, "dependencies"), .Some(row._1))
+    )
+
+    it_each("a form without a line of its own is not edited", [
+        "dependencies = { json = \"x\" }\n",
+        "dependencies = { yaml = \"x\" }\n",
+        "[dependencies.json]\nversion = \"1\"\n",
+        "dependencies = 1\n",
+    ], body=fn!(text: string):
+        assert_equal(set_json(text, "dependencies"), .None)
+        assert_equal(remove_key(text, "dependencies", "json"), .None)
+    )
+
+    it("a path requirement is an inline table"):
+        assert_equal(path_value("money-utils"), "{ path = \"money-utils\" }")
+
+    it_each("an added grant keeps the manifest and its denials", [
+        "# keep\n[package]\nname = \"app\"\n",
+        "# keep\n[package]\nname = \"app\"\n[capabilities]\nConsole = false\n[dependencies]\n",
+        "# keep\r\n[package]\r\nname = \"app\"\r\n[ \"capabilities\" ] # header\r\nConsole = false\r\n",
+        "# keep\ncapabilities = { Console = false, }\n[package]\nname = \"app\"\n",
+        "# keep\ncapabilities = {}\n[package]\nname = \"app\"\n",
+        "# keep\ncapabilities.Console = false\n[package]\nname = \"app\"\n",
+        "[capabilities]",
+    ], body=fn!(text: string):
+        grants_added(text, false)
+        grants_added(text.replace("capabilities", "dev-capabilities"), true)
+    )
+
+    it("a grant of `false` is never overwritten"):
+        assert(
+            capability_insertion("[capabilities]\nProcess = false\n", &["Process"], false)
+                .is_none(),
+        )
