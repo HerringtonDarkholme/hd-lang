@@ -179,23 +179,27 @@ fn syntax_errors(text: &str, shown: &str, diags: &[hd_diag::Diagnostic]) -> Vec<
 
 #[cfg(test)]
 mod tests {
-    use std::fmt::Write as _;
+    use hd_base::{FileId, Span};
+    use hd_diag::{Code, Diagnostic};
 
     /// #1850: a file of n syntax errors is located through one line
     /// index, not one scan from its start per error.
     #[test]
     fn syntax_errors_index_their_file_once() {
-        for n in [2000, 20_000] {
-            let mut text = String::new();
-            for i in 0..n {
-                let _ = writeln!(text, "fn f{i}( -> i32: 1");
-            }
-            let diags = hd_syntax::parse(text.as_bytes()).diagnostics;
+        for lines in [2000_u32, 20_000] {
+            let n = lines as usize;
+            let text = "x\n".repeat(n);
+            let file = FileId::from_raw(0);
+            let diags: Vec<_> = (0..lines)
+                .map(|line| {
+                    let (lo, hi) = (2 * line, 2 * line + 1);
+                    Diagnostic::error(Code::SyntaxError, Span { file, lo, hi }, "")
+                })
+                .collect();
             let (errors, indexed) =
                 hd_base::lines::count_indexed_bytes(|| super::syntax_errors(&text, "a.hd", &diags));
             assert_eq!(indexed, text.len() as u64, "{n} errors");
-            assert_eq!(errors.len(), diags.len());
-            assert!(errors.len() >= n, "{} errors", errors.len());
+            assert_eq!(errors.len(), n);
             assert_eq!(errors.last().and_then(|d| d.line), Some(n));
         }
     }

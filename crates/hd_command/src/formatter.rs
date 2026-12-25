@@ -7,10 +7,20 @@ use hd_driver::selfhost::{Front, Given};
 use crate::selfhost::start_formatter;
 
 /// One instance of the formatter, started by the first text that needs it
-/// and kept for the texts after it.
-#[derive(Default)]
+/// and kept for the texts after it. One that fails is dropped, so a text
+/// that breaks it never stops the next one from being formatted.
 pub(crate) struct Formatter {
+    start: fn() -> Result<Box<dyn Front>, String>,
     running: Option<Box<dyn Front>>,
+}
+
+impl Default for Formatter {
+    fn default() -> Self {
+        Formatter {
+            start: start_formatter,
+            running: None,
+        }
+    }
 }
 
 /// Why a text has no formatted one.
@@ -52,13 +62,72 @@ impl Formatter {
     }
 
     fn run(&mut self, text: &str) -> Result<Given, String> {
-        let running = match &mut self.running {
+        let mut running = match self.running.take() {
             Some(running) => running,
-            none => none.insert(start_formatter()?),
+            None => (self.start)()?,
         };
-        let given = Given::Unit(Box::default());
-        running
-            .run(text.as_bytes().to_vec(), given, &mut |_| Vec::new())
-            .map_err(|why| format!("the formatter failed: {why}"))
+        let given = running
+            .run(
+                text.as_bytes().to_vec(),
+                Given::Unit(Box::default()),
+                &mut |_| Vec::new(),
+            )
+            .map_err(|why| format!("the formatter failed: {why}"))?;
+        self.running = Some(running);
+        Ok(given)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use hd_driver::selfhost::{Front, Given};
+
+    use super::{Formatter, Refused};
+
+    static STARTS: AtomicUsize = AtomicUsize::new(0);
+
+    /// Gives each text back; the text `trap` ends it, as a trap does.
+    struct Echo {
+        ended: bool,
+    }
+
+    impl Front for Echo {
+        fn run(
+            &mut self,
+            job: Vec<u8>,
+            mut given: Given,
+            _: &mut dyn FnMut(&str) -> Vec<u8>,
+        ) -> Result<Given, String> {
+            self.ended |= job == b"trap";
+            if self.ended {
+                return Err("it ended".to_owned());
+            }
+            if let Given::Unit(columns) = &mut given {
+                columns[0] = Some(job);
+            }
+            Ok(given)
+        }
+    }
+
+    #[test]
+    fn a_text_after_one_that_ends_the_formatter_starts_another() {
+        let mut formatter = Formatter {
+            start: || {
+                STARTS.fetch_add(1, Ordering::Relaxed);
+                Ok(Box::new(Echo { ended: false }))
+            },
+            running: None,
+        };
+        let mut formats = |text| match formatter.format(text) {
+            Ok(text) => text,
+            Err(Refused::Stage(why)) => why,
+            Err(Refused::Syntax(_)) => "syntax".to_owned(),
+        };
+        assert_eq!(formats("trap"), "the formatter failed: it ended");
+        assert_eq!(formats("a"), "a");
+        assert_eq!(formats("b"), "b");
+        assert_eq!(STARTS.load(Ordering::Relaxed), 2);
     }
 }

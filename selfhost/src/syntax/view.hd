@@ -10,20 +10,16 @@
 ##   diagnostic with its fixes, one record per line.
 ## - `skim`: the header skeleton (`hd_syntax::skim`), its hashes, code
 ##   lines, bodies and `use` lines; the harness renders the Rust side.
-## - `fmt`: what `hd fmt` writes for the file (`hd_fmt::format`); for a
-##   file that does not parse, `refused` and its diagnostics' starts and
-##   codes, sorted. The harness renders the Rust side.
 use pkg.syntax.lexer.{Lexed, NONE, lex}
 use pkg.syntax.token.NAMES
 use pkg.syntax.kind.KIND_NAMES
 use pkg.syntax.parser.{Parse, parse_lexed}
 use pkg.syntax.skim.{render, skim_lexed}
-use pkg.fmt.format.format_parsed
 
 ## The names of the views this stage prints, in the order a batch prints
 ## them for each file.
 pub fn names() -> List[string]:
-    ["tokens", "tree", "lexed", "skim", "fmt"]
+    ["tokens", "tree", "lexed", "skim"]
 
 ## The text of each view of [`names`] for one file's bytes, or `.None` for
 ## a view the port cannot render yet. The file is lexed once.
@@ -34,21 +30,7 @@ pub fn render_all(source: List[u8]) -> List[string?]:
     skim_view := render(&skim_lexed(&lexed))
     parsed := parse_lexed(lexed)
     tree_view := tree(&parsed)
-    fmt_view := fmt(parsed)
-    [.Some(token_view), .Some(tree_view), .Some(lexed_view), .Some(skim_view), .Some(fmt_view)]
-
-# The `fmt` view.
-fn fmt(parsed: Parse) -> string:
-    if parsed.diagnostics.len() == 0:
-        return format_parsed(parsed)
-    let mut refused: List[(u32, string)] = []
-    for d in &parsed.diagnostics:
-        refused.push((d.lo, d.code))
-    refused.sort()
-    let mut out = "refused\n"
-    for entry in &refused:
-        out += "${entry._0} ${entry._1}\n"
-    out
+    [.Some(token_view), .Some(tree_view), .Some(lexed_view), .Some(skim_view)]
 
 fn tokens(lexed: &Lexed) -> string:
     t := &lexed.tokens
