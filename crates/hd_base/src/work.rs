@@ -78,18 +78,21 @@ counters! {
     StageBodies = "stage_bodies",
     StageCopies = "stage_copies",
     StageCopiedBytes = "stage_copied_bytes",
+    StageFuel = "stage_fuel",
     StageParses = "stage_parses",
     StageInterfaces = "stage_interfaces",
     StageKeyBytes = "stage_key_bytes",
 }
 
 static ON: AtomicBool = AtomicBool::new(false);
+/// How many [`uncounted`] windows are open, on any thread.
+static WINDOWS: AtomicUsize = AtomicUsize::new(0);
 static COUNTS: [AtomicU64; Counter::ALL.len()] = [const { AtomicU64::new(0) }; Counter::ALL.len()];
 
 /// Adds `n` units to `counter` while the signal is on.
 #[inline]
 pub fn add(counter: Counter, n: u64) {
-    if ON.load(Ordering::Relaxed) && !QUIET.get() {
+    if ON.load(Ordering::Relaxed) && WINDOWS.load(Ordering::Relaxed) == 0 && !QUIET.get() {
         COUNTS[counter as usize].fetch_add(n, Ordering::Relaxed);
     }
 }
@@ -119,19 +122,29 @@ pub fn start() {
     ON.store(true, Ordering::Relaxed);
 }
 
+/// Whether the signal was started, inside a window of [`uncounted`] too: what
+/// is built to be counted, as a stage's image, does not depend on the window.
+#[must_use]
+pub fn on() -> bool {
+    ON.load(Ordering::Relaxed)
+}
+
 /// Runs `f` with the signal off, then restores it: work that is not a
 /// function of the program, as the disk cache's file names and its
 /// time-bounded maintenance, stays out of the totals. Process-wide, so a
 /// measured run is serial (`HD_JOBS=1`): another thread's work in the
 /// window is not counted either.
 pub fn uncounted<R>(f: impl FnOnce() -> R) -> R {
-    struct Restore(bool);
-    impl Drop for Restore {
+    struct Window;
+    impl Drop for Window {
         fn drop(&mut self) {
-            ON.store(self.0, Ordering::Relaxed);
+            WINDOWS.fetch_sub(1, Ordering::Relaxed);
         }
     }
-    let _restore = Restore(ON.swap(false, Ordering::Relaxed));
+    // A count, since two threads' windows may overlap: one that restored what
+    // it found would leave the signal off for good.
+    WINDOWS.fetch_add(1, Ordering::Relaxed);
+    let _window = Window;
     f()
 }
 
@@ -196,7 +209,24 @@ mod tests {
         add(Counter::Hashes, 5);
         start();
         add(Counter::Control, 2);
-        super::uncounted(|| add(Counter::Control, 7));
+        // The first of two overlapping windows closes first.
+        let (opened, open) = std::sync::mpsc::channel();
+        let (closed, close) = std::sync::mpsc::channel::<()>();
+        // cost: one thread, which adds nothing.
+        let other = std::thread::spawn(move || {
+            super::uncounted(|| {
+                opened.send(()).unwrap();
+                close.recv().unwrap();
+            });
+        });
+        super::uncounted(|| {
+            open.recv().unwrap();
+            add(Counter::Control, 7);
+        });
+        add(Counter::Control, 7);
+        assert!(super::on());
+        closed.send(()).unwrap();
+        other.join().unwrap();
         add(Counter::Control, 3);
         let mut set = crate::HashSet::default();
         set.insert(1u32);

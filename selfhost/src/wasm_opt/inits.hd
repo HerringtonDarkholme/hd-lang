@@ -9,8 +9,8 @@
 ## This is LLVM's `GlobalOpt` for an internal global stored once
 ## (`optimizeOnceStoredGlobal`) and evaluated initializers.
 ##
-## Cost: O(instructions + keys + globals): a walk of all bodies for the writes,
-## one for the reads, and one rebuild of each init that loses a store.
+## Cost: O(instructions + keys + globals): a walk of all bodies for the writes
+## and the reads, and one rebuild of each init that loses a store.
 use std.collections.Set
 use pkg.emit.op
 use pkg.emit.op.with
@@ -93,22 +93,27 @@ pub fn constants(
 ) -> List[(u32, Ins)]:
     let mut writes: List[Writes] = []
     writes.resize_with(globals.len(), fn(): Writes {})
+    # The reads of bindings: the function, the place and the global.
+    let mut reads: List[(u32, u32, u32)] = []
     for id in 0..funcs.len():
         let .Some(f) = &mut funcs[id] else:
             continue
-        match &names[id]:
-            .Helper(.Teardown) => continue
-            _ => pass
+        let counts = true
         if is_init[id]:
             locals.run(f, env)
             stored(f, id, globals, env, &mut writes)
-        else:
-            for i in &f.body:
-                match i:
-                    .GlobalSet(g) =>
-                        writes[index_of(g)].count += 1
-                        writes[index_of(g)].last = .None
-                    _ => pass
+            counts = false
+        match &names[id]:
+            .Helper(.Teardown) => counts = false
+            _ => pass
+        for (at, i) in f.body.iter().enumerate():
+            match i:
+                .GlobalSet(g) if counts =>
+                    writes[index_of(g)].count += 1
+                    writes[index_of(g)].last = .None
+                .GlobalGet(g) if is_storage(&globals[index_of(g)]) =>
+                    reads.push((u32(id), u32(at), g))
+                _ => pass
     # What each global's reads become, by global.
     let mut value: List[Ins?] = List::filled(globals.len(), .None)
     let mut folded: List[(u32, Ins)] = []
@@ -131,19 +136,16 @@ pub fn constants(
             .None => pass
     if folded.is_empty():
         return folded
-    for id in 0..funcs.len():
-        let .Some(f) = &mut funcs[id] else:
+    for (id, at, g) in reads:
+        let .Some(constant) = value[index_of(g)] else:
             continue
-        for at in 0..f.body.len():
-            match f.body[at]:
-                .GlobalGet(g) =>
-                    let .Some(constant) = value[index_of(g)] else:
-                        continue
-                    f.body[at] = if early(&constant, &writes[index_of(g)], id, at):
-                        number(0, f.memory64)
-                    else:
-                        constant
-                _ => pass
+        match &mut funcs[id]:
+            .Some(f) =>
+                f.body[at] = if early(&constant, &writes[index_of(g)], usize(id), usize(at)):
+                    number(0, f.memory64)
+                else:
+                    constant
+            .None => pass
     # The stores that go, with their constants, by function.
     let mut gone: List[List[usize]] = []
     gone.resize(funcs.len(), [])

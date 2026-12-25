@@ -59,7 +59,10 @@ pub fn declaration(
             if misplaced_case(ck, def, n):
                 return .Ok(error_value(ck, n))
             unbound(ck, Member { def, written }, want, n)
-        .Binding(ty) if written.is_empty() =>
+        .Binding(ty) =>
+            if !written.is_empty():
+                # `expr.call.generic.targets`
+                report(ck, "argument-count", ck.type_list(n), "a value takes no type arguments")
             .Ok((ck.b.read_global(def, READ_USE, ty, ck.syn(n)), ty))
         .Struct(fields, _) if fields.is_empty() =>
             if !written.is_empty():

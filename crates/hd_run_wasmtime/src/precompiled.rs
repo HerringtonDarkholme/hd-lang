@@ -16,9 +16,10 @@ pub(crate) fn engine(jobs: usize, epochs: bool) -> Result<WasmtimeEngine, String
 
 /// The engine of the compiler's own stages: a plain run's, without the
 /// program's profiler (`EngineConfig::profiler`).
-pub(crate) fn stage_engine(jobs: usize) -> Result<WasmtimeEngine, String> {
+pub(crate) fn stage_engine(jobs: usize, metered: bool) -> Result<WasmtimeEngine, String> {
     let config = EngineConfig {
         profiler: None,
+        metered,
         ..release(jobs, false)
     };
     engine_of(config, false)
@@ -74,8 +75,8 @@ pub fn precompile_key(epochs: bool) -> Result<Hash128, String> {
 }
 
 /// [`precompile_key`] of a compiler stage's image ([`precompile_stage`]).
-pub fn stage_key() -> Result<Hash128, String> {
-    stage_engine(1).map(|engine| crate::code_cache::salt(&engine.engine))
+pub fn stage_key(metered: bool) -> Result<Hash128, String> {
+    stage_engine(1, metered).map(|engine| crate::code_cache::salt(&engine.engine))
 }
 
 /// Compiles a release image, without the function cache.
@@ -84,9 +85,10 @@ pub fn precompile(wasm: &[u8], jobs: usize, epochs: bool) -> Result<Vec<u8>, Str
 }
 
 /// Compiles the image of a compiler stage, which [`crate::Stage::load`]
-/// loads.
-pub fn precompile_stage(wasm: &[u8], jobs: usize) -> Result<Vec<u8>, String> {
-    precompile_on(&stage_engine(jobs)?, wasm, jobs)
+/// loads. Its code counts the instructions it runs when `metered`
+/// (`EngineConfig::metered`).
+pub fn precompile_stage(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u8>, String> {
+    precompile_on(&stage_engine(jobs, metered)?, wasm, jobs)
 }
 
 fn precompile_on(engine: &WasmtimeEngine, wasm: &[u8], jobs: usize) -> Result<Vec<u8>, String> {
@@ -146,7 +148,12 @@ pub unsafe fn load(native: &Native) -> Result<(WasmtimeEngine, Module), String> 
 /// As [`load`].
 pub(crate) unsafe fn load_stage(native: &Native) -> Result<(WasmtimeEngine, Module), String> {
     // SAFETY: the caller's contract.
-    unsafe { load_on(native, &[|| stage_engine(1)]) }
+    unsafe {
+        load_on(
+            native,
+            &[|| stage_engine(1, false), || stage_engine(1, true)],
+        )
+    }
 }
 
 /// Loads `native` on the first of `engines` that takes it.

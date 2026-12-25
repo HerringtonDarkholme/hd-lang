@@ -499,21 +499,27 @@ impl Site:
 ## bytes are not a unit of this version.
 pub fn decode(bytes: List[u8], tys: List[u32]) -> Unit?:
     let mut i = new_in(bytes, tys)
+    unit := next_unit(&mut i)?
+    if i.r.ok() && i.r.at_end(): .Some(unit) else: .None
+
+## The unit that is next in `i`, which holds that unit's types.
+pub fn next_unit(i: &mut In) -> Unit?:
     if i.r.u32() != VERSION:
         return .None
-    unit := Unit {
-        names: read(&mut i)?,
-        globals: read(&mut i)?,
-        signatures: read(&mut i)?,
-        defines: read(&mut i)?,
-        main: read(&mut i)?,
-        shims: read(&mut i)?,
-        edits: read(&mut i)?,
-        statics: read(&mut i)?,
-        labels: read(&mut i)?,
-        objects: read(&mut i)?,
-    }
-    if i.r.ok() && i.r.at_end(): .Some(unit) else: .None
+    .Some(
+        Unit {
+            names: read(i)?,
+            globals: read(i)?,
+            signatures: read(i)?,
+            defines: read(i)?,
+            main: read(i)?,
+            shims: read(i)?,
+            edits: read(i)?,
+            statics: read(i)?,
+            labels: read(i)?,
+            objects: read(i)?,
+        },
+    )
 
 impl Coded for ShimRequest:
     fn put(&self, o: &mut Out) -> void:

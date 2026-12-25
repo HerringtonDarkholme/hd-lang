@@ -141,7 +141,6 @@ impl FrontCall {
                 let column = Column::Words(borrowed.slice::<u32>(0).map_err(threw)?);
                 self.give(d, column).map_err(threw)?;
             }
-            Op::SourceLen | Op::Source => return Err(wire::unknown_method(method).into()),
         }
         d.finish().map_err(threw)?;
         Ok(Answer::Ready(reply))

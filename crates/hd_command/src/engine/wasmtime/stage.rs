@@ -1,13 +1,10 @@
 //! The compiler's side of a ported stage (#3389): the native provider of
 //! the stage's package host trait, and the call that runs the stage through
-//! it (`hd_driver::selfhost::StageRunner`). The emit stage reads one request
-//! and gives one answer; the others take jobs ([`front`]).
+//! it (`hd_driver::selfhost::StageRunner`), which takes jobs ([`front`]).
 //!
 //! The stage declares one root `@host` trait whose methods are, by name:
 //!
 //! ```text
-//! source_len(&mut self) -> usize
-//! source(&mut self, into: &mut List[u8]) -> void
 //! ask(&mut self, request: &List[u8]) -> usize
 //! answer(&mut self, into: &mut List[u8]) -> void
 //! bytes(&mut self, tag: u32, column: &List[u8]) -> void
@@ -18,7 +15,7 @@
 //! A contract lists only the methods a stage calls, so the provider maps
 //! each of its methods to one of these by name, once, when the stage
 //! loads ([`Ops::of`]). Each list is lent to the provider for the call
-//! (`module.host.package.native-references`): `source` writes the text
+//! (`module.host.package.native-references`): `answer` writes it
 //! into the guest's list with one copy, and each column call copies its
 //! column once, from the guest heap into the Rust stage's own vector
 //! (`hd_syntax::columns::Columns::put`).
@@ -28,20 +25,13 @@
 //! slice here is that span, checked against the guest heap and borrowed
 //! for the call only, so the copy is the provider's own.
 
-use std::sync::{Arc, Mutex, PoisonError};
-
 use hd_host_abi::c::{Num, Param};
 use hd_host_abi::schema::{Contract, Interface, Value};
-use hd_run_wasmtime::native::{
-    Answer, Bindings, Borrowed, Dispatch, Dispatched, Failure, Handles, HostError, wire,
-};
-use hd_stages::columns::copied;
+use hd_run_wasmtime::native::{Bindings, Dispatch};
 
 /// What one of the stage trait's methods does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Op {
-    SourceLen,
-    Source,
     Bytes,
     Halves,
     Words,
@@ -58,8 +48,6 @@ impl Op {
             signed: false,
         };
         Some(match name {
-            "source_len" => (Op::SourceLen, vec![]),
-            "source" => (Op::Source, vec![lent(Num::U8, true)]),
             "bytes" => (Op::Bytes, vec![tag(), lent(Num::U8, false)]),
             "halves" => (Op::Halves, vec![tag(), lent(Num::U16, false)]),
             "words" => (Op::Words, vec![tag(), lent(Num::U32, false)]),
@@ -110,7 +98,7 @@ impl Ops {
                 ));
             };
             let result = match op {
-                Op::SourceLen | Op::Ask => matches!(m.result, Value::Int { signed: false, .. }),
+                Op::Ask => matches!(m.result, Value::Int { signed: false, .. }),
                 _ => m.result == Value::Void,
             };
             if !result || m.suspends || !m.params.iter().map(|p| &p.value).eq(&params) {
@@ -144,115 +132,4 @@ impl Ops {
     }
 }
 
-/// The answer to `source_len`.
-fn source_len(n: usize) -> Answer {
-    let mut handles = Handles::default();
-    let mut e = wire::Encoder::new(&mut handles);
-    e.unsigned(n as u64);
-    Answer::Ready(e.into_bytes())
-}
-
-/// Writes `source` into the list a `source` call lends, with one copy,
-/// and gives its length.
-fn give_source(source: &[u8], borrowed: &mut Borrowed<'_>) -> Result<usize, Failure> {
-    let into = borrowed.slice_mut::<u8>(0).map_err(Failure::Threw)?;
-    if into.len() != source.len() {
-        return Err(Failure::Threw(HostError(format!(
-            "the stage's source list holds {} bytes; the source has {}",
-            into.len(),
-            source.len()
-        ))));
-    }
-    into.copy_from_slice(source);
-    Ok(source.len())
-}
-
 pub(crate) mod front;
-
-/// One call of a stage that answers a link's request, which it reads as its
-/// source, in one column, [`ANSWER`].
-struct AnswerCall {
-    name: &'static str,
-    ops: Arc<Ops>,
-    request: Arc<[u8]>,
-    answer: Arc<Mutex<Option<Vec<u8>>>>,
-}
-
-/// The one column such a stage gives.
-const ANSWER: u32 = 1;
-
-impl AnswerCall {
-    /// Serves method `method` of the stage trait. cost: O(1), but for one
-    /// copy of the request or of the answer.
-    fn serve(&mut self, method: usize, args: &[u8], borrowed: &mut Borrowed<'_>) -> Dispatched {
-        let threw = Failure::Threw;
-        let d = &mut wire::Decoder::new(args);
-        match self.ops.op(method) {
-            Some(Op::SourceLen) => return Ok(source_len(self.request.len())),
-            Some(Op::Source) => copied(give_source(&self.request, borrowed)?),
-            Some(Op::Bytes) => {
-                let tag: u32 = d.unsigned().map_err(threw)?;
-                if tag != ANSWER {
-                    return Err(threw(HostError(format!(
-                        "the `{}` stage gave column tag {tag}; it gives only {ANSWER}",
-                        self.name
-                    ))));
-                }
-                let answer = borrowed.slice::<u8>(0).map_err(threw)?.to_vec();
-                copied(answer.len());
-                *self.answer.lock().unwrap_or_else(PoisonError::into_inner) = Some(answer);
-            }
-            _ => return Err(wire::unknown_method(method).into()),
-        }
-        d.finish().map_err(threw)?;
-        Ok(Answer::Ready(Vec::new()))
-    }
-}
-
-/// The dispatch of such a stage's trait: [`AnswerCall::serve`].
-fn dispatch_answer(
-    provider: &mut dyn std::any::Any,
-    method: usize,
-    args: &[u8],
-    borrowed: &mut Borrowed<'_>,
-    _: &mut Handles,
-) -> Dispatched {
-    wire::provider::<AnswerCall>(provider)?.serve(method, args, borrowed)
-}
-
-/// A loaded stage that answers requests, and the ops of its trait.
-pub(crate) struct AnswerStage {
-    name: &'static str,
-    stage: hd_run_wasmtime::Stage,
-    ops: Arc<Ops>,
-}
-
-impl AnswerStage {
-    pub(crate) fn new(
-        name: &'static str,
-        stage: hd_run_wasmtime::Stage,
-    ) -> Result<AnswerStage, String> {
-        let ops = Arc::new(Ops::of(name, stage.contract())?);
-        Ok(AnswerStage { name, stage, ops })
-    }
-
-    /// The stage's answer to one link's `request`. cost: the stage's run,
-    /// and one copy each way.
-    pub(crate) fn answer(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
-        let answer = Arc::new(Mutex::new(None));
-        let call = AnswerCall {
-            name: self.name,
-            ops: Arc::clone(&self.ops),
-            request: Arc::clone(request),
-            answer: Arc::clone(&answer),
-        };
-        let ops = Arc::clone(&self.ops);
-        self.stage.call(Box::new(move || {
-            ops.bindings(Box::new(call), dispatch_answer)
-        }))?;
-        let mut answer = answer.lock().unwrap_or_else(PoisonError::into_inner);
-        answer
-            .take()
-            .ok_or_else(|| format!("the `{}` stage gave no answer", self.name))
-    }
-}
