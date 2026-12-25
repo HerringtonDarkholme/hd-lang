@@ -45,6 +45,7 @@ use pkg.emit.frame.reserve
 use pkg.emit.place
 use pkg.emit.place.Lazy
 use pkg.emit.payload.specialize
+use pkg.emit.share
 use pkg.emit.shim
 use pkg.emit.tagmap
 use pkg.emit.text
@@ -66,6 +67,7 @@ use pkg.emit.request.{
     INIT,
     Inst,
     Link,
+    OPTIMIZED,
     ORIGINS,
     READY,
     RELEASE,
@@ -472,12 +474,17 @@ fn lowers(t: u8) -> bool:
 impl Em:
     ## The unit of `inst`, which gives `adapts` when it is an adapter.
     pub fn instance(&mut self, inst: Inst, adapts: Adapts?) -> Result[Unit, string]:
+        # The link writes an init's constants out of its code first.
+        shares := self.link.options & OPTIMIZED == 0 && inst.flags & INIT == 0
         match adapts:
             .Some(gives) => adapter.write(self, inst, gives)?
             .None => self.function(inst, false)?
         done := replace(&mut self.code, new_code("", [], [], false))
         self.steps += u64(done.f.body.len())
-        .Ok(done.finish())
+        let mut unit = done.finish()
+        if shares:
+            self.steps += share.locals(&mut unit)
+        .Ok(unit)
 
     ## Starts a unit whose code is no body's.
     pub fn start(&mut self, name: string) -> void:

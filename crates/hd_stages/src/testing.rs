@@ -2,9 +2,10 @@
 //! driver (`hd_driver::selfhost`): Node processes, `node` on PATH, which
 //! the first text or link starts.
 //!
-//! cost: one start of Node in a test process that parses, and one compile of
-//! each stage in it; per text one instance of the syntax stage, about 0.5 ms,
-//! whose memory goes with it.
+//! cost: one start of Node in a test process that parses or links, and one
+//! compile of each stage in it; per text one instance of the syntax stage,
+//! about 0.5 ms, whose memory goes with it, and per link one of the emitter
+//! and one of the linker.
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -21,6 +22,7 @@ pub struct Embedded {
     pub runner: Arc<NodeStages>,
     pub syntax: Hash128,
     pub emit: Hash128,
+    pub link: Hash128,
 }
 
 /// # Panics
@@ -47,15 +49,18 @@ fn start() -> Result<Embedded, String> {
     };
     let (syntax, parser) = file(Program::Syntax, crate::SYNTAX)?;
     let (emit, emitter) = file(Program::Emit, crate::EMIT)?;
+    let (link, linker) = file(Program::Link, crate::LINK)?;
     let modules = [
         (Program::Syntax, parser.as_path()),
         (Program::Emit, emitter.as_path()),
+        (Program::Link, linker.as_path()),
     ];
     let runner = Arc::new(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()));
     Ok(Embedded {
         runner,
         syntax,
         emit,
+        link,
     })
 }
 

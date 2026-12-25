@@ -39,7 +39,7 @@
 //! A local of such a type kept in memory (step 3, rustc's
 //! `LocalRef::Place`) lives in a slot of one *frame block* on the shadow
 //! stack, reserved at the function's entry and given back at every exit
-//! ([`Em::frame_locals`], [`crate::wide::locals_frame`]). Its store writes a literal
+//! ([`Em::frame_locals`]). Its store writes a literal
 //! or a worker's result in place, copies a value read from memory with
 //! one `memory.copy`, or stores leaves; a read of it, whole or of fields,
 //! is an address like a parameter's.

@@ -392,7 +392,7 @@ impl Lowered<'_> {
             // only sequences its rows writes nothing, nor does one whose
             // last row breaks out of it: the local optimizer drops that
             // `br 0` before `end`, then the block no other branch names
-            // (`opt::branch_shapes`), which a copy's result leaves at
+            // (`wasm_opt/shapes.hd`), which a copy's result leaves at
             // every return. Its other breaks pay for the block.
             Tag::Block => 2 * usize::from(labelled && !ends_in_break(b, i)),
             // A cleanup suite's scope is a block its exits branch through.
@@ -425,7 +425,7 @@ impl Lowered<'_> {
             // A pointer loan's end, its counter's decrement.
             Tag::LoanEnd => 1,
             // A count in place: the value's test that it holds a block,
-            // then the count helper's call (`opt::inline_counts` writes
+            // then the count helper's call (`wasm_opt/counts.hd` writes
             // its fast path at the call).
             Tag::Retain => 2,
             Tag::Release => 1,

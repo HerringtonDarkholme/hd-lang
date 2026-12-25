@@ -1,0 +1,274 @@
+## Calls that cost more than what they run (`call_retains_directly` and
+## `inline_leaves` of `crates/hd_wasm/src/module.rs`), found once the passes
+## have emptied the bodies that they do.
+##
+## A leaf only pushes constants or globals: its call is the `drop` of its
+## arguments and that. A forwarder is glue that hands its parameters to one
+## function: its call is a call of that one. Only glue forwards, as a source
+## function's frame is a line of a panic's trace; a leaf is never on the stack
+## when a panic unwinds. A function that must keep its calls does, and so does
+## a leaf that counts, whose calls the count views list.
+##
+## Cost: one walk of the program, and one step a forwarder.
+use pkg.emit.op
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{CountAction, Func, Ins}
+use pkg.link.linker.Linker
+use pkg.wasm_opt.ins.{
+    GLOBAL_GET,
+    NONE,
+    STATIC,
+    arg,
+    call_anchor,
+    code,
+    edit,
+    ins,
+    is_void,
+    number_const,
+}
+
+struct Leaf:
+    code: List[Ins]
+    ## What it names in the static data, folded addresses included.
+    refs: List[DataAddr]
+    params: usize
+
+## Makes each such call what it runs.
+pub fn run(l: &mut Linker) -> void:
+    if l.p.checked():
+        # Its audit reads each count's helper by name.
+        inline(l, &[])
+        return
+    let mut to: List[(u32, u32)] = []
+    for (helper, key) in [
+        (l.find(&.Helper(.RetainKnown)), l.p.runtime.retain_known),
+        (l.find(&.Helper(.RetainAny)), l.p.runtime.retain),
+    ]:
+        match (helper, l.find(&.Inst(key))):
+            (.Some(from), .Some(id)) if l.m.funcs[id].is_some() => to.push((from, id))
+            _ => pass
+    inline(l, &to)
+
+# How many instructions of `body` come before the returns that close it.
+fn closed(body: &List[Ins]) -> usize:
+    let n = body.len()
+    while n > 0 && code(&body[n - 1]) == op.RETURN:
+        n -= 1
+    n
+
+fn leaf(l: &Linker, id: u32, f: &Func) -> Leaf?:
+    n := closed(&f.body)
+    if f.raw.is_some() || !f.locals.is_empty() || n != f.results.len() || l.action(id).is_some():
+        return .None
+    match &l.m.names[id]:
+        .Inst(key) if l.never.contains(&key) => return .None
+        _ => pass
+    let mut out: List[Ins] = List::filled(f.params.len(), ins(op.DROP))
+    for i in f.body.iter().take(n):
+        c := code(i)
+        if c != GLOBAL_GET && c != STATIC && !number_const(c):
+            return .None
+        out.push(*i)
+    .Some(Leaf { code: out, refs: f.data_refs.clone(), params: f.params.len() })
+
+# The function that glue `id` hands its parameters to, after leaves that give
+# nothing. Its blocks are only brackets, as it has no branch.
+fn forward(l: &Linker, id: u32, f: &Func, leaves: &List[Leaf?]) -> u32?:
+    glue := match &l.m.names[id]:
+        .Shim(_, _, _, _) => true
+        .CellDrop(_) => true
+        _ => false
+    if !glue || f.raw.is_some() || !f.locals.is_empty() || leaves[id].is_some():
+        return .None
+    n := f.params.len()
+    # The arguments pushed so far, and the last call.
+    let given: usize = 0
+    let mut last: u32? = .None
+    for i in f.body.iter().take(closed(&f.body)):
+        c := code(i)
+        if c == op.BLOCK && is_void(i) || c == op.END:
+            continue
+        match i:
+            .Call(to, _) if given == n =>
+                match last:
+                    .Some(before) =>
+                        idle := match &leaves[before]:
+                            .Some(leaf) => leaf.params == n && leaf.code.len() == n
+                            .None => false
+                        if !idle:
+                            return .None
+                    .None => pass
+                last = .Some(to)
+                given = 0
+            _ =>
+                if c != op.LOCAL_GET || usize(arg(i)) != given || given == n:
+                    return .None
+                given += 1
+    if given == 0: last else: .None
+
+fn kind(l: &Linker, id: u32) -> usize:
+    match l.action(id):
+        .None => 0
+        .Some(.Retain) => 1
+        .Some(.Release) => 2
+        .Some(.Free) => 3
+
+# What a call of each forwarder may be a call of: the last function along its
+# chain that is the same count operation. A chain that meets itself stays.
+fn lasts(l: &Linker, forwards: &List[u32?]) -> List[u32?]:
+    n := forwards.len()
+    # The last function of each kind from each one on, once its walk is done.
+    let mut known: List[List[u32]?] = List::filled(n, .None)
+    let mut on_path: List[bool] = List::filled(n, false)
+    let mut out: List[u32?] = List::filled(n, .None)
+    for start in 0..n:
+        if forwards[start].is_none():
+            continue
+        let mut path: List[usize] = []
+        let at = start
+        let mut tail = [NONE, NONE, NONE, NONE]
+        # Whether the walk met itself, at `at`.
+        let looped = false
+        while true:
+            if known[at].is_some():
+                tail = known[at].clone().unwrap()
+                break
+            if on_path[at]:
+                looped = true
+                break
+            on_path[at] = true
+            path.push(at)
+            match forwards[at]:
+                .Some(next) => at = usize(next)
+                .None => break
+        while true:
+            let .Some(f) = path.pop() else:
+                break
+            on_path[f] = false
+            if looped:
+                looped = f != at
+            else:
+                k := kind(l, u32(f))
+                if tail[k] == NONE:
+                    tail[k] = u32(f)
+            known[f] = .Some(tail.clone())
+    for id in 0..n:
+        let .Some(next) = forwards[id] else:
+            continue
+        match &known[next]:
+            .Some(tail) =>
+                to := tail[kind(l, u32(id))]
+                if to != NONE:
+                    out[id] = .Some(to)
+            .None => pass
+    out
+
+# `direct` are functions whose calls are calls of another whatever they count.
+fn inline(l: &mut Linker, direct: &List[(u32, u32)]) -> void:
+    n := l.m.funcs.len()
+    let mut leaves: List[Leaf?] = []
+    for id in 0..n:
+        leaves.push(
+            match &l.m.funcs[id]:
+                .Some(f) => leaf(l, u32(id), f)
+                .None => .None
+        )
+    let mut forwards: List[u32?] = []
+    for id in 0..n:
+        forwards.push(
+            match &l.m.funcs[id]:
+                .Some(f) => forward(l, u32(id), f, &leaves)
+                .None => .None
+        )
+    let mut to = lasts(l, &forwards)
+    let mut any = leaves.any(fn(x: &(Leaf?)): x.is_some()) || to.any(fn(x: &(u32?)): x.is_some())
+    for (from, id) in direct:
+        to[from] = .Some(to[id].unwrap_or(id))
+        any = true
+    if !any:
+        return
+    for k in 0..n:
+        match &mut l.m.funcs[k]:
+            .Some(f) => calls(f, &leaves, &to)
+            .None => pass
+
+fn calls(f: &mut Func, leaves: &List[Leaf?], to: &List[u32?]) -> void:
+    let mut at: List[usize] = []
+    for k in 0..f.body.len():
+        match f.body[k]:
+            .Call(id, site) =>
+                id := match to[id]:
+                    .Some(next) =>
+                        f.body[k] = .Call(next, site)
+                        next
+                    .None => id
+                if leaves[id].is_some():
+                    at.push(k)
+            _ => pass
+    if at.is_empty():
+        return
+    let mut refs: List[DataAddr] = []
+    let mut e = edit(f, 2 * at.len())
+    for k in at:
+        match &leaves[arg(&e.body[k])]:
+            .Some(leaf) =>
+                e.upto(k)
+                e.put(&leaf.code, k, k + 1)
+                e.skip(k + 1)
+                refs.extend(leaf.refs.clone())
+            .None => pass
+    e.finish(f)
+    match &mut f.statics:
+        .Some(statics) => statics.extend(refs.clone())
+        .None => pass
+    f.data_refs.extend(refs)
+
+tests:
+    use pkg.emit.rt.probe.key
+    use pkg.emit.sym.Sym
+    use pkg.link.data.TOOLCHAIN
+    use pkg.link.probe.{body, made}
+    use pkg.wasm_opt.case.case
+    use std.testing.{assert, assert_equal}
+
+    it("a call of a function that only pushes constants is those constants"):
+        let mut l = made(
+            &[(0, 0, "i32 3; i32 4; call 1; call 2"), (2, 0, "i32 7; Return"), (1, 0, "get 0")],
+        )
+        for k in 1..3:
+            l.m.funcs[k].as_mut().unwrap().results = [0]
+        run(&mut l)
+        assert_equal(body(&l, 0), "i32 3; i32 4; Drop; Drop; i32 7; call 2")
+
+    it("a function whose calls must stay is no leaf"):
+        let mut l = made(&[(0, 0, "call 1"), (0, 0, "")])
+        l.never.insert(key(1))
+        run(&mut l)
+        assert_equal(body(&l, 0), "call 1")
+
+    # Function `n` more of glue, whose body is `text`.
+    fn glue(l: &mut Linker, n: u64, text: string) -> u32:
+        id := l.name(&Sym.Shim(key(n), false, 1, false))
+        l.define(id, case(1, 0, text), TOOLCHAIN)
+        id
+
+    it("glue that hands its parameters on is what it calls, however long the chain"):
+        let mut l = made(&[(0, 0, "i32 1"), (1, 0, "get 0; call 0; Drop")])
+        n := 2000u32
+        # Each calls the next, and the last one the function.
+        for k in 0..n:
+            to := if k + 1 == n: 1 else: k + 3
+            id := glue(&mut l, u64(k + 100), "get 0; call $to")
+            assert_equal(id, k + 2)
+        l.define(0, case(0, 0, "i32 1; call 2"), TOOLCHAIN)
+        run(&mut l)
+        # The last glue is the last function that is itself a release.
+        assert_equal(body(&l, 0), "i32 1; call ${n + 1}")
+
+    it("a chain of glue that meets itself keeps its calls"):
+        let mut l = made(&[(0, 0, "")])
+        a := glue(&mut l, 100, "get 0; call 2")
+        _ := glue(&mut l, 101, "get 0; call 1")
+        l.define(0, case(0, 0, "i32 1; call $a"), TOOLCHAIN)
+        run(&mut l)
+        assert_equal(body(&l, 0), "i32 1; call $a")

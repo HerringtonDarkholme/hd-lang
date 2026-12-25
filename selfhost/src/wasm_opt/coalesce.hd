@@ -1,8 +1,7 @@
 ## Rule 14: locals of one type whose values are never live at once share one
-## local, and a copy between two locals that share one goes (`coalesce` of
-## `crates/hd_wasm/src/opt.rs`). Binaryen's `CoalesceLocals` decides this
-## from a pairwise interference matrix, which costs the square of the locals
-## live at once; this is the linear scan with lifetime holes of regalloc2 and
+## local, and a copy between two locals that share one goes.
+## Binaryen's `CoalesceLocals` decides this from a pairwise interference
+## matrix, which costs the square of the locals live at once; this is the linear scan with lifetime holes of regalloc2 and
 ## of Traub, Holloway and Smith ("Quality and Speed in Linear-scan Register
 ## Allocation", 1998).
 ##
@@ -299,15 +298,20 @@ fn bundles(f: &Func, ranges: &List[(u32, u32, u32)], sources: &List[(u32, usize)
     b
 
 pub fn run(f: &mut Func) -> void:
+    _ := counted(f)
+
+## [`run`], and its steps: each instruction, local, range and probe.
+pub fn counted(f: &mut Func) -> usize:
     if f.raw.is_some():
-        return
+        return 0
     let .Some(l) = live(f, .None) else:
-        return
+        return 0
     np := f.params.len()
     n := np + f.locals.len()
     ranges := l.ranges(f)
     sources := copy_sources(&f.body, n)
     let mut b = bundles(f, &ranges, &sources)
+    steps := f.body.len() + n + ranges.len() + b.probed
     # The bundles, by their first position, parameters first.
     let mut order: List[u64] = []
     for x in 0..n:
@@ -344,6 +348,7 @@ pub fn run(f: &mut Func) -> void:
         for m in &b.members[root]:
             to[*m] = scan.classes[c].local
     rename(f, &to, &sources)
+    steps
 
 # Renames each local by `to`, and takes out each copy of a local to itself.
 fn rename(f: &mut Func, to: &List[u32], sources: &List[(u32, usize)]) -> void:

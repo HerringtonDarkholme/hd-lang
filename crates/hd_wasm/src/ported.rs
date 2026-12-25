@@ -508,6 +508,9 @@ pub trait Emitter: Sync {
     /// The units of `link`'s instances and count shims, in order, each or
     /// why the stage refused it.
     fn emit(&self, link: &Link<'_>) -> StageResult<Vec<Result<Unit, String>>>;
+    /// The module of the link that `request` asks for
+    /// (`crate::module::request`).
+    fn link(&self, request: Vec<u8>) -> StageResult<Vec<u8>>;
 }
 
 impl<'a> Link<'a> {

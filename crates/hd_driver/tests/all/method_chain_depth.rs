@@ -120,7 +120,7 @@ fn power_chain_liveness_work_is_near_linear() {
                 src.insert("main.hd", &text);
                 let store = crate::warm_store();
                 let host = hd_testkit::serial_host(&src, &store);
-                let (out, work) = hd_wasm::work::count_liveness(|| {
+                let (out, work) = hd_wasm::work::count_emission(|| {
                     build(
                         &host,
                         "app",

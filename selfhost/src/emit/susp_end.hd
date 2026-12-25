@@ -274,7 +274,7 @@ fn over_frame(
     # that a nested call grew.
     if below + size - start != 0:
         reserve(&mut em.code, base, below + size - start)
-    coalesce.run(&mut em.code.f)
+    em.steps += u64(coalesce.counted(&mut em.code.f))
 
 ## Makes the body of an instance that completes at once a plain function: over
 ## no frame, whose parameter and result go.

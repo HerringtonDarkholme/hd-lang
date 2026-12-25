@@ -103,14 +103,28 @@ pub fn optimize(m: Module, settings: &Settings) -> Module:
 
 ## The passes before the link lowers signatures: all of them but [`finish`]'s.
 pub fn rules(m: &mut Module, settings: &Settings) -> void:
-    env := environment(m)
-    checked := settings.skipped != NONE
-    let mut is_init: List[bool] = List::filled(m.names.len(), false)
+    fold(m, settings)
+    passes(m, settings)
+
+## Reads each binding that an init stores a constant to as that constant, for
+## the whole module. A link does this in every build: the bindings that it
+## folds, `m.folded`, need no store, and an init of nothing else needs no call.
+pub fn fold(m: &mut Module, settings: &Settings) -> void:
     reach(m, settings)
     if !settings.open:
-        is_init = inits.init_symbols(&m.names, &m.inits)
-        init_constants(m, &is_init, checked, &env)
+        env := environment(m)
+        is_init := inits.init_symbols(&m.names, &m.inits)
+        init_constants(m, &is_init, settings.skipped != NONE, &env)
         reach(m, settings)
+
+## The passes of [`rules`] after [`fold`].
+pub fn passes(m: &mut Module, settings: &Settings) -> void:
+    env := environment(m)
+    checked := settings.skipped != NONE
+    is_init := if settings.open:
+        List::filled(m.names.len(), false)
+    else:
+        inits.init_symbols(&m.names, &m.inits)
     for f in &mut m.funcs:
         match f:
             .Some(f) if f.raw.is_none() =>
@@ -155,8 +169,32 @@ pub fn rules(m: &mut Module, settings: &Settings) -> void:
     # A folded vtable word leaves its vtable unnamed.
     reach(m, settings)
 
+## Shares the locals of each function whose emitter has not.
+pub fn share_locals(m: &mut Module) -> void:
+    for f in &mut m.funcs:
+        match f:
+            .Some(f) if f.raw.is_none() && !f.coalesced => coalesce.run(f)
+            _ => pass
+
 ## The passes on the module's final signatures.
 pub fn finish(m: &mut Module) -> void:
+    env := environment(m)
+    for f in &mut m.funcs:
+        match f:
+            .Some(f) if f.raw.is_none() =>
+                _ := bases.run(f, &env)
+                _ := strides.run(f)
+                _ := blocks.last(f, &env)
+                _ := fill.run(f)
+                _ := rotate.run(f)
+                _ := minmax.run(f)
+            _ => pass
+    jumps(m)
+
+## Makes each call that the program marks as a jump, and that nothing follows,
+## one. A build without the other passes does this too: a program may rest on
+## it to run in bounded stack.
+pub fn jumps(m: &mut Module) -> void:
     env := environment(m)
     let mut results = Results { signatures: m.signatures.clone() }
     for k in 0..m.names.len():
@@ -168,14 +206,7 @@ pub fn finish(m: &mut Module) -> void:
         )
     for k in 0..m.funcs.len():
         match &mut m.funcs[k]:
-            .Some(f) if f.raw.is_none() =>
-                _ := bases.run(f, &env)
-                _ := strides.run(f)
-                _ := blocks.last(f, &env)
-                _ := fill.run(f)
-                _ := rotate.run(f)
-                _ := minmax.run(f)
-                _ := tail.run(f, u32(k), &results, &env)
+            .Some(f) if f.raw.is_none() => _ := tail.run(f, u32(k), &results, &env)
             _ => pass
 
 # The rules of one function, once its counts are final.

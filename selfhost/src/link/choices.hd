@@ -1,0 +1,352 @@
+## What a link decides once it has the whole program: whether anything can be
+## cancelled, takes part in a cycle, or waits, how the objects' descriptors
+## name their release glue, and the calls that depend on it (`finish_link` and
+## `mask_glues` of `crates/hd_wasm/src/module.rs`).
+##
+## The runtime's helpers are written for the program as it is, so each decision
+## drops them, and the next walk writes the ones it reaches again.
+##
+## Cost: a fixed number of walks of the program, each linear in it.
+use std.collections.Set
+
+use pkg.emit.op
+use pkg.emit.rt.object.drop_mask
+use pkg.emit.rt.program.{CYCLIC, MASKED, Masks}
+use pkg.emit.sym.{Helper, Sym}
+use pkg.emit.unit.{Func, Ins, Site}
+use pkg.hash.xxh3.Hash128
+use pkg.link.linker.Linker
+use pkg.wasm_opt.ins.{arg, code_at, drop_rows, edit, i32c}
+
+## How many recursive release glues the drain calls directly.
+let DRAIN_GLUES: usize = 8
+
+## Decides, and drops what the program then does not reach. `acyclic` are the
+## runtime's `release` and `release_known` without the collector's hooks;
+## `aliases` says that each descriptor names its allocation's kind.
+pub fn choose(l: &mut Linker, acyclic: (Hash128, Hash128), aliases: bool, open: bool) -> void:
+    # Without a root of cancellation, a frame's cancel slots stay unread.
+    l.p.cancellable = false
+    let seen = l.reached()
+    l.p.cancellable = open || reaches(l, &seen, cancels)
+    if l.p.cancellable:
+        l.drop_helpers()
+        seen = l.reached()
+    # A later module may bring any of these to an open one.
+    cyclic := open || any_cyclic(l, &seen)
+    l.p.fixed_allocations = open || reaches(l, &seen, allocates_fixed)
+    l.p.wakers = open || reaches(l, &seen, makes_wakers)
+    l.p.idle = open || reaches(l, &seen, hooks_idle)
+    l.p.masks = Masks {}
+    if !open && !aliases:
+        mask_glues(l, &seen)
+    drains(l, &seen)
+    if (
+        l.p.fixed_allocations
+        || l.p.wakers
+        || l.p.idle
+        || masked(&l.p.masks)
+        || !l.p.drain_glues.is_empty()
+    ):
+        l.drop_helpers()
+    if !cyclic:
+        l.p.acyclic = true
+        l.p.runtime.free = l.p.runtime.raw_free
+        l.p.runtime.release = acyclic._0
+        l.p.runtime.release_known = acyclic._1
+        l.drop_helpers()
+        # Code that calls the collector itself, as std's own tests do, still
+        # needs its state, so its init runs after all.
+        seen = l.reached()
+        if reaches_any(l, &seen, &l.p.cycle_insts):
+            l.p.cycle_insts = Set::new()
+            l.drop_helpers()
+    l.reach()
+
+fn masked(masks: &Masks) -> bool:
+    masks.walked || !masks.unrolled.is_empty()
+
+fn reaches(l: &Linker, seen: &List[bool], wanted: fn(&Sym) -> bool) -> bool:
+    for k in 0..seen.len():
+        if seen[k] && wanted(&l.m.names[k]):
+            return true
+    false
+
+fn reaches_any(l: &Linker, seen: &List[bool], keys: &Set[Hash128]) -> bool:
+    for k in 0..seen.len():
+        match &l.m.names[k]:
+            .Inst(key) if seen[k] && keys.contains(&key) => return true
+            _ => pass
+    false
+
+fn cancels(s: &Sym) -> bool:
+    match s:
+        .Helper(.CancellationRoot) => true
+        .Helper(.EntryCancel(_)) => true
+        .Helper(.CleanupCold) => true
+        .Helper(.Race(part, _, _)) => part == 0
+        .Helper(.WakerNew) => true
+        _ => false
+
+fn allocates_fixed(s: &Sym) -> bool:
+    match s:
+        .Helper(.NewFixed(_)) => true
+        .Helper(.NewFixedCycle(_)) => true
+        _ => false
+
+fn makes_wakers(s: &Sym) -> bool:
+    match s:
+        .Helper(.WakerNew) => true
+        _ => false
+
+fn hooks_idle(s: &Sym) -> bool:
+    match s:
+        .Helper(.IdleHook) => true
+        _ => false
+
+# What the instructions after a descriptor's glue at `k` add to it: one, and
+# the cycle bit when it is set.
+fn flags(body: &List[Ins], k: usize) -> u32?:
+    if code_at(body, k + 1) == op.I32_CONST && code_at(body, k + 2) == op.I32_ADD:
+        .Some(arg(&body[k + 1]))
+    else:
+        .None
+
+fn any_cyclic(l: &Linker, seen: &List[bool]) -> bool:
+    for id in 0..seen.len():
+        if !seen[id]:
+            continue
+        let .Some(f) = &l.m.funcs[id] else:
+            continue
+        for k in 0..f.body.len():
+            names_glue := match f.body[k]:
+                .Glue(_) => true
+                .Descriptor(_, _) => true
+                _ => false
+            if (
+                names_glue
+                && code_at(&f.body, k + 1) == op.I32_CONST
+                && arg(&f.body[k + 1]) & CYCLIC != 0
+            ):
+                return true
+    false
+
+# Gives each object whose release glue an owned-address mask describes that
+# mask in its descriptor, in place of the glue's table slot: the glue is then
+# linked only where some other object names it. No object gets a mask when the
+# glues that keep their slots could reach the mask's bit.
+fn mask_glues(l: &mut Linker, seen: &List[bool]) -> void:
+    let mut masks: Map[u32, u32] = {}
+    let mut kept: Set[u32] = Set::new()
+    let mut cyclic: Set[u32] = Set::new()
+    let mut recursive: List[u32] = []
+    for id in 0..seen.len():
+        if !seen[id]:
+            continue
+        let .Some(f) = &l.m.funcs[id] else:
+            continue
+        for k in 0..f.body.len():
+            match f.body[k]:
+                .DrainGlue(g) => recursive.push(g)
+                .Descriptor(g, _) => _ := kept.insert(g)
+                .Glue(g) =>
+                    added := flags(&f.body, k)
+                    mask := if added.is_some(): mask_of(&l.m.names[g]) else: .None
+                    match mask:
+                        .Some(mask) =>
+                            masks[g] = mask
+                            if added.unwrap_or(0) & CYCLIC != 0:
+                                _ := cyclic.insert(g)
+                        .None => _ := kept.insert(g)
+                _ => pass
+    masks.retain(fn(g, _mask): !kept.contains(g))
+    if masks.is_empty() || kept.len() >= usize(MASKED - 1):
+        return
+    let mut unrolled: List[u32] = []
+    for g in &recursive:
+        match masks.get(g):
+            .Some(mask) if unrolled.len() < DRAIN_GLUES && !unrolled.contains(mask) =>
+                unrolled.push(*mask)
+            _ => pass
+    l.p.masks = Masks {
+        walked: masks.values().any(fn(m): !unrolled.contains(*m)),
+        traced: masks.keys().any(fn(g): cyclic.contains(*g)),
+        unrolled,
+    }
+    for f in &mut l.m.funcs:
+        match f:
+            .Some(f) => write_masks(f, &masks)
+            .None => pass
+
+fn mask_of(s: &Sym) -> u32?:
+    match s:
+        .Helper(.DropParts(leaves, parts)) => drop_mask(leaves, parts)
+        _ => .None
+
+fn write_masks(f: &mut Func, masks: &Map[u32, u32]) -> void:
+    let any = false
+    for i in &f.body:
+        named := match i:
+            .Glue(g) => masks.contains_key(&g)
+            .DrainGlue(g) => masks.contains_key(&g)
+            _ => false
+        any = any || named
+    if !any:
+        return
+    let mut e = edit(f, 0)
+    for k in 0..e.body.len():
+        match e.body[k]:
+            .Glue(g) if masks.contains_key(&g) =>
+                match flags(&e.body, k):
+                    .Some(added) =>
+                        e.upto(k)
+                        # The constant is the glue field's one and the flags.
+                        e.put(&[i32c(masks[&g] + added.wrapping_sub(1))], k, k + 3)
+                        e.skip(k + 3)
+                    .None => pass
+            .DrainGlue(g) if masks.contains_key(&g) =>
+                e.upto(k)
+                e.skip(k + 1)
+            _ => pass
+    e.finish(f)
+
+# Lists the recursive release glues, which the drain calls directly, and takes
+# their marks out.
+fn drains(l: &mut Linker, seen: &List[bool]) -> void:
+    let mut glues: List[Sym] = []
+    for id in 0..seen.len():
+        match &mut l.m.funcs[id]:
+            .Some(f) if seen[id] =>
+                let mut gone: List[bool] = List::filled(f.body.len(), false)
+                let any = false
+                for k in 0..f.body.len():
+                    match f.body[k]:
+                        .DrainGlue(g) =>
+                            any = true
+                            gone[k] = true
+                            if glues.len() < DRAIN_GLUES && !glues.contains(&l.m.names[g]):
+                                glues.push(l.m.names[g].clone())
+                        _ => pass
+                if any:
+                    drop_rows(f, &gone)
+            _ => pass
+    l.p.drain_glues = glues
+
+## Lowers the calls that the program's facts settle: a direct call of a
+## `@cold` function goes through the table, where no engine inlines it; a
+## question whether anything can be cancelled is its answer; and the mark of a
+## cancellation's root is nothing.
+pub fn settle(l: &mut Linker, cold: &Set[Hash128]) -> void:
+    # The signature of each cold function, by symbol, and the two helpers.
+    let mut ways: Map[u32, List[Ins]] = {}
+    for id in 0..l.m.names.len():
+        let .Some(f) = &l.m.funcs[id] else:
+            continue
+        match l.m.names[id].clone():
+            .Inst(key) if cold.contains(&key) =>
+                of := (f.params.clone(), f.results.clone())
+                sig := l.signature(&of)
+                ways[u32(id)] = [
+                    .TableSlot(u32(id)),
+                    .CallIndirect(sig, Site { at: .None, tail: false }),
+                ]
+            .Helper(.CanCancel) =>
+                ways[u32(id)] = [i32c(if l.p.cancellable: 1 else: 0)]
+            .Helper(.CancellationRoot) => ways[u32(id)] = []
+            _ => pass
+    if !ways.is_empty():
+        for f in &mut l.m.funcs:
+            match f:
+                .Some(f) => settle_calls(f, &ways)
+                .None => pass
+    l.reach()
+
+fn settle_calls(f: &mut Func, ways: &Map[u32, List[Ins]]) -> void:
+    let any = false
+    for i in &f.body:
+        match i:
+            .Call(to, _) => any = any || ways.contains_key(&to)
+            _ => pass
+    if !any:
+        return
+    let mut e = edit(f, 0)
+    for k in 0..e.body.len():
+        match e.body[k]:
+            .Call(to, site) if ways.contains_key(&to) =>
+                e.upto(k)
+                e.skip(k + 1)
+                for i in &ways[&to]:
+                    let way: Ins = match i:
+                        .CallIndirect(sig, _) => .CallIndirect(sig, site)
+                        _ => *i
+                    e.one(way, k)
+            _ => pass
+    e.finish(f)
+
+tests:
+    use pkg.emit.layout.Leaf
+    use pkg.emit.rt.probe.key
+    use pkg.link.probe.{body, empty, made}
+    use pkg.wasm_opt.case.case
+    use pkg.link.data.TOOLCHAIN
+    use std.testing.{assert, assert_equal}
+
+    fn plain() -> (Hash128, Hash128):
+        (key(30), key(31))
+
+    fn leaf(offset: u32) -> Leaf:
+        Leaf { offset, val: 0, bytes: 4, signed: false }
+
+    # A release glue over an object whose one counted address is at 0.
+    fn glue() -> Helper:
+        .DropParts([leaf(0)], [(0, .Address(0, true))])
+
+    # A program that allocates an object whose descriptor is `glue` plus
+    # `flags`.
+    fn allocates(flags: u32) -> Linker:
+        let mut l = made(&[(0, 0, "")])
+        id := l.name(&.Helper(glue()))
+        let mut f = case(0, 0, "Drop")
+        f.body = [.Glue(id), i32c(flags), .Op(op.plain(op.I32_ADD)), .Op(op.plain(op.DROP))]
+        l.define(0, f, TOOLCHAIN)
+        l
+
+    it("a program without a cyclic object links no collector"):
+        let mut l = allocates(1)
+        choose(&mut l, plain(), true, false)
+        assert(l.p.acyclic)
+        assert_equal(l.p.runtime.release, key(30))
+        let mut l = allocates(CYCLIC + 1)
+        choose(&mut l, plain(), true, false)
+        assert(!l.p.acyclic && l.p.runtime.release != key(30))
+        # Code that comes later may bring a cyclic object to an open program.
+        let mut l = allocates(1)
+        choose(&mut l, plain(), true, true)
+        assert(!l.p.acyclic && l.p.cancellable && l.p.wakers)
+
+    it("a mask in the descriptor stands for the glue it describes"):
+        let mut l = allocates(1)
+        choose(&mut l, plain(), false, false)
+        assert(l.p.masks.walked)
+        assert_equal(body(&l, 0), "i32 ${MASKED | 1}; Drop")
+        # A report names each allocation's glue, so there it stays.
+        let mut l = allocates(1)
+        choose(&mut l, plain(), true, false)
+        assert(body(&l, 0).starts_with("glue"))
+
+    it("a call of a cold function goes through the table"):
+        let mut l = made(&[(0, 0, "i32 1; call 1; call 2"), (1, 0, "get 0; Drop"), (0, 0, "")])
+        let mut cold: Set[Hash128] = Set::new()
+        cold.insert(key(1))
+        settle(&mut l, &cold)
+        assert_equal(body(&l, 0), "i32 1; slot 1; call_indirect 0; call 2")
+        assert_equal(l.m.signatures.clone(), [([0], [])])
+
+    it("whether anything can be cancelled is a constant once it is known"):
+        let mut l = made(&[(0, 0, "")])
+        can := l.name(&.Helper(.CanCancel))
+        l.define(0, case(0, 0, "call $can; Drop"), TOOLCHAIN)
+        l.reach()
+        settle(&mut l, &Set::new())
+        assert_equal(body(&l, 0), "i32 0; Drop")
+        assert(l.func(can).is_none())

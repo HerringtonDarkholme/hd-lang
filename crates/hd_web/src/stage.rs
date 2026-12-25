@@ -14,6 +14,7 @@ pub type Run = fn(module: &'static [u8], input: &[u8]) -> Vec<u8>;
 struct Page {
     syntax: &'static [u8],
     emit: &'static [u8],
+    link: &'static [u8],
     run: Run,
 }
 
@@ -22,13 +23,19 @@ struct Page {
 /// # Errors
 /// This build lacks one, or some are selected already.
 pub fn install(run: Run) -> Result<(), String> {
-    let (syntax, emit) = (hd_stages::PAGE_SYNTAX?, hd_stages::EMIT?);
-    let page = Arc::new(Page { syntax, emit, run });
+    let (syntax, emit, link) = (hd_stages::PAGE_SYNTAX?, hd_stages::EMIT?, hd_stages::LINK?);
+    let page = Arc::new(Page {
+        syntax,
+        emit,
+        link,
+        run,
+    });
     selfhost::install(
         page,
         &[
             (Ported::Syntax, hd_base::hash128(syntax)),
             (Ported::Emit, hd_base::hash128(emit)),
+            (Ported::Link, hd_base::hash128(link)),
         ],
     )
 }
@@ -42,7 +49,11 @@ impl StageRunner for Page {
     }
 
     fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
-        units(&(self.run)(self.emit, request))
+        answered("emit", &(self.run)(self.emit, request))
+    }
+
+    fn link(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        answered("link", &(self.run)(self.link, request))
     }
 
     fn front(&self) -> Result<Box<dyn Front>, String> {
@@ -89,12 +100,11 @@ fn parts(answer: &[u8]) -> Result<Vec<Part<'_>>, String> {
     Ok(parts)
 }
 
-/// The one column of an emit stage's answer: its units
-/// (`hd_wasm::ported::read_units`).
-fn units(answer: &[u8]) -> Result<Vec<u8>, String> {
+/// The one column of the answer of `stage`, which gives no other.
+fn answered(stage: &str, answer: &[u8]) -> Result<Vec<u8>, String> {
     match parts(answer)?[..] {
-        [(1, 1, units)] => Ok(units.to_vec()),
-        _ => Err("the emit stage gave no answer".to_owned()),
+        [(1, 1, given)] => Ok(given.to_vec()),
+        _ => Err(format!("the {stage} stage gave no answer")),
     }
 }
 
@@ -126,7 +136,7 @@ fn columns(source: &[u8], answer: &[u8]) -> Result<Columns, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{columns, units};
+    use super::{answered, columns};
 
     #[test]
     fn an_answer_the_page_cut_or_a_stage_that_failed_is_an_error() {
@@ -144,7 +154,7 @@ mod tests {
         assert!(why(&head([1, 3, 0])).contains("width 3"));
         assert!(columns(b"", &[0]).is_ok());
         let answer = [head([1, 1, 2]), vec![7, 8]].concat();
-        assert_eq!(units(&answer), Ok(vec![7, 8]));
-        assert!(units(&[0]).is_err());
+        assert_eq!(answered("emit", &answer), Ok(vec![7, 8]));
+        assert!(answered("link", &[0]).is_err());
     }
 }

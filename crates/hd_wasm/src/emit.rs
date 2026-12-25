@@ -20,7 +20,6 @@ pub(crate) use borrow::lent_receiver_reads;
 pub(crate) use hd_tir::own::pointer::LoanSite;
 pub(crate) use hd_tir::own::pointer::global_root;
 pub(crate) mod ctx;
-pub(crate) use ctx::ctx_lookup;
 pub(crate) use ctx::key_id;
 pub(crate) use ctx::slot_ctx;
 pub(crate) mod dyn_value;
@@ -196,11 +195,4 @@ pub(super) fn param_local_ids(b: &Body) -> impl Iterator<Item = hd_base::LocalId
 
 pub(super) fn param_locals(b: &Body) -> Vec<hd_base::LocalId> {
     param_local_ids(b).collect()
-}
-
-/// The low Wasm32 word of a constant's stored bits.
-#[must_use]
-pub fn low_u32(bits: u64) -> u32 {
-    let [a, b, c, d, ..] = bits.to_le_bytes();
-    u32::from_le_bytes([a, b, c, d])
 }

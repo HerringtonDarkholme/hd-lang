@@ -1,0 +1,394 @@
+## What the tools that show a module read of each function: the source of each
+## instruction, the counts that are left and why each stands, and the names of
+## its locals, its globals and the static data it points at
+## (`crates/hd_wasm/src/origins.rs`, and `function_origin` of its
+## `module.rs`).
+##
+## A link gives it only when a tool asks, and its module's bytes are the same
+## with and without.
+##
+## Cost: linear in the code, plus a sort of what each function names.
+use std.collections.Set
+
+use pkg.emit.codec.{Coded, In, Out}
+use pkg.emit.sym.{Global, Reason, Sym}
+use pkg.emit.unit.{CountAction, CountOrigin, Func, Ins}
+use pkg.hash.xxh3.Hash128
+use pkg.link.data.{Layout, STATIC_BASE, is_pending}
+use pkg.link.linker.Linker
+
+## A count that the final code has, by its bytes from the start of the
+## function's body.
+@derive(Eq, Debug)
+pub struct CountOperation:
+    pub offset: u32
+    pub origin: u32?
+    pub action: CountAction
+    ## A source type or a runtime object.
+    pub subject: string
+    pub reason: Reason
+
+@derive(Eq, Debug)
+pub enum StaticData:
+    Bytes(List[u8])
+    Named(string)
+    ## The function of each slot.
+    VTable(List[u32])
+
+@derive(Eq, Debug)
+pub struct FunctionOrigins:
+    pub index: u32
+    pub name: string
+    ## The source item's path; a function of the runtime has none.
+    pub item: string?
+    pub type_args: List[string]
+    ## The origins of the code that the emitter made.
+    pub before_opt: List[u32?]
+    pub counts: List[CountOperation]
+    ## Each instruction's bytes from the start, and its origin; the `end` that
+    ## closes the body is the last.
+    pub instructions: List[(u32, u32?)]
+    pub locals: List[string?]
+    pub statics: List[(u32, StaticData)]
+    pub globals: List[(u32, string)]
+
+impl Coded for CountOperation:
+    fn put(&self, o: &mut Out) -> void:
+        self.offset.put(o)
+        self.origin.put(o)
+        self.action.put(o)
+        self.subject.put(o)
+        self.reason.put(o)
+
+    # The compiler reads it.
+    fn get(_i: &mut In) -> CountOperation?:
+        .None
+
+impl Coded for StaticData:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Bytes(bytes) =>
+                o.w.u8(0)
+                bytes.put(o)
+            .Named(name) =>
+                o.w.u8(1)
+                name.put(o)
+            .VTable(slots) =>
+                o.w.u8(2)
+                slots.put(o)
+
+    fn get(_i: &mut In) -> StaticData?:
+        .None
+
+impl Coded for FunctionOrigins:
+    fn put(&self, o: &mut Out) -> void:
+        self.index.put(o)
+        self.name.put(o)
+        self.item.put(o)
+        self.type_args.put(o)
+        self.before_opt.put(o)
+        self.counts.put(o)
+        self.instructions.put(o)
+        self.locals.put(o)
+        self.statics.put(o)
+        self.globals.put(o)
+
+    fn get(_i: &mut In) -> FunctionOrigins?:
+        .None
+
+## `f`'s note of a count at `origin`, which is then a number past its
+## instructions.
+pub fn count_note(f: &Func, origin: u32?) -> (&CountOrigin)?:
+    at := origin?
+    base := f.count_origin_base?
+    if at < base: .None else: f.count_origins.get_ref(usize(at - base))
+
+## The source instruction that `origin` stands for.
+pub fn source_origin(f: &Func, origin: u32?) -> u32?:
+    match count_note(f, origin):
+        .Some(note) => note.origin
+        .None => origin
+
+pub fn reason_text(r: &Reason) -> string:
+    match r:
+        .Stored => "stored"
+        .SecondOwner => "second owner"
+        .LastUse => "last use"
+        .Overwritten => "overwritten"
+        .Cancelled => "cancelled"
+        .PointerLoan => "pointer loan"
+        .ByDesign => "by design"
+        .Conservative(site) => "conservative: $site"
+
+## Records what the emitter made, before a pass of the link runs.
+pub fn before(l: &mut Linker) -> void:
+    for f in &mut l.m.funcs:
+        match f:
+            .Some(f) =>
+                f.origins_before_opt = match &f.origins:
+                    .Some(all) => [for o in all => source_origin(f, *o)]
+                    .None => []
+            .None => pass
+
+## What the numbers of a finished module are.
+pub struct Numbers['a]:
+    ## By symbol, by global and by vtable.
+    pub index: &'a List[u32]
+    pub global: &'a List[u32]
+    pub vtable: &'a List[u32]
+    pub layout: &'a Layout
+
+## What function `id`, called `name`, holds. Its instructions are at `places`:
+## bytes from its start, and an index in its body; `size` bytes are before the
+## `end` that closes it.
+pub fn of(
+    l: &Linker,
+    id: u32,
+    f: &Func,
+    name: string,
+    places: &List[(u32, u32)],
+    size: u32,
+    n: &Numbers,
+) -> FunctionOrigins:
+    let mut instructions: List[(u32, u32?)] = []
+    for (offset, at) in places:
+        instructions.push((offset, source_origin(f, origin_of(f, at))))
+    instructions.push((size, f.origin_root))
+    let mut locals: List[string?] = List::filled(f.params.len() + f.locals.len(), .None)
+    match &f.local_names:
+        .Some(names) =>
+            for (at, name) in names:
+                locals[at] = .Some(name.clone())
+        .None => pass
+    FunctionOrigins {
+        index: n.index[id],
+        name,
+        item: f.origin_item.clone(),
+        type_args: f.origin_args.clone(),
+        before_opt: f.origins_before_opt.clone(),
+        counts: counts(l, id, f, places),
+        instructions,
+        locals,
+        statics: statics(l, f, n),
+        globals: globals(l, f, n),
+    }
+
+fn origin_of(f: &Func, at: u32) -> u32?:
+    match &f.origins:
+        .Some(all) => all[at]
+        .None => .None
+
+fn counts(l: &Linker, id: u32, f: &Func, places: &List[(u32, u32)]) -> List[CountOperation]:
+    # A release helper does its caller's count, which is listed there. So do
+    # the drain and the collector's trace, which run a release glue's work.
+    wrapper := match &l.m.names[id]:
+        .Helper(.ReleaseDrain) => true
+        .Helper(.CycleTrace) => true
+        .Helper(_) => l.action(id) == .Some(CountAction.Release)
+        _ => false
+    let mut sites: Set[u32] = Set::new()
+    let mut out: List[CountOperation] = []
+    for (offset, at) in places:
+        origin := origin_of(f, at)
+        note := count_note(f, origin)
+        action := match f.body[at]:
+            .Call(to, _) => l.action(to)
+            # A count's code in place is one count, of one site, which its
+            # store stands for.
+            .Op(_) =>
+                match note:
+                    .Some(n) if n.inlined => .Some(n.action.clone())
+                    _ => .None
+            _ => .None
+        let .Some(action) = action else:
+            continue
+        match note:
+            .Some(n) =>
+                if !sites.insert(n.site):
+                    continue
+            .None =>
+                if wrapper && action == CountAction.Release:
+                    continue
+        let (subject, reason) = match note:
+            .Some(n) => (n.subject.clone(), n.reason.clone())
+            # A call that the source itself makes.
+            .None =>
+                block := action == CountAction.Free
+                (if block: "block" else: "counted reference", Reason.Conservative("source call"))
+        out.push(
+            CountOperation { offset, origin: source_origin(f, origin), action, subject, reason },
+        )
+    out
+
+fn statics(l: &Linker, f: &Func, n: &Numbers) -> List[(u32, StaticData)]:
+    let mut found: Map[u32, StaticData] = {}
+    let empty = false
+    for at in f.statics.as_ref().unwrap_or(&[]):
+        # The literal of a binding that no code names any more.
+        if is_pending(at):
+            continue
+        address := n.layout.resolve(at)
+        match l.labels.get(at):
+            .Some(name) => found[address] = .Named(name.clone())
+            .None =>
+                match l.data.content(at):
+                    .Some(bytes) => found[address] = .Bytes(bytes)
+                    # Data that starts where the empty buffer is names the
+                    # address first.
+                    .None => empty = empty || address == STATIC_BASE
+    if empty && !found.contains_key(&STATIC_BASE):
+        found[STATIC_BASE] = .Named("\"\"")
+    for i in &f.body:
+        match i:
+            .VTable(k) =>
+                v := &l.m.vtables[k]
+                let mut slots = [for s in &v.slots => n.index[*s]]
+                for s in &v.drives:
+                    slots.push(n.index[*s])
+                found[n.vtable[k]] = .VTable(slots)
+            _ => pass
+    let mut out = [for (at, what) in &found => (*at, what.clone())]
+    out.sort_by_key(fn(row): row._0)
+    out
+
+fn globals(l: &Linker, f: &Func, n: &Numbers) -> List[(u32, string)]:
+    let mut seen: Set[u32] = Set::new()
+    let mut out: List[(u32, string)] = []
+    for i in &f.body:
+        let named: u32? = match i:
+            .GlobalGet(g) => .Some(g)
+            .GlobalSet(g) => .Some(g)
+            _ => .None
+        match named:
+            .Some(g) if seen.insert(g) =>
+                out.push((n.global[g], global_name(&l.m.globals[g], &l.storage_names)))
+            _ => pass
+    out.sort_by_key(fn(row): row._0)
+    out
+
+fn path_of(key: &Hash128, storage: &Map[Hash128, string]) -> string:
+    match storage.get(key):
+        .Some(path) => path.clone()
+        .None => "binding"
+
+# A binding's path, with the value's number after the first, or the runtime's
+# own name for the global, in snake case.
+fn global_name(g: &Global, storage: &Map[Hash128, string]) -> string:
+    match g:
+        .Binding(key) if storage.contains_key(&key) => return path_of(&key, storage)
+        .Storage(key, k, _) =>
+            path := path_of(&key, storage)
+            return if k == 0: path else: "$path.$k"
+        _ => pass
+    shown := debug(g)
+    let mut out = ""
+    for c in shown.strip_prefix("Global.").unwrap_or(shown).chars():
+        if c.is_ascii_uppercase() && !out.is_empty():
+            out = "${out}_"
+        out = "$out${c.to_ascii_lowercase()}"
+    out
+
+tests:
+    use pkg.emit.rt.probe.key
+    use pkg.emit.sym.DataAddr
+    use pkg.emit.unit.LOCAL
+    use pkg.link.input.{Input, Inst}
+    use pkg.link.link.link
+    use pkg.link.probe.{host, request, unit}
+    use std.testing.assert_equal
+
+    # A function whose count of local 0 is noted, and which reads a binding's
+    # global and points at a named datum and at plain bytes.
+    fn program(optimized: bool) -> Input:
+        let mut a = unit(
+            "a",
+            [host("seen"), .Helper(.RetainAny)],
+            [.Bytes([1, 2], 1), .Bytes([3, 4, 5], 1)],
+            "get 0; call #0; get 0; call #1; static #0 0; call #0; static #1 0; call #0; global.get #0; call #0",
+        )
+        a.globals = [.Storage(key(7), 0, 0)]
+        a.labels = [(DataAddr { data: LOCAL, offset: 0 }, "the datum")]
+        a.edits = [.StorageName(key(7), "main.total", true)]
+        a.main.locals = [0]
+        a.main.local_names = .Some([(0, "$0")])
+        a.main.origin_item = .Some("main.a")
+        a.main.origin_root = .Some(0)
+        a.main.count_origin_base = .Some(100)
+        a.main.count_origins = [
+            CountOrigin {
+                origin: .Some(5),
+                site: 1,
+                action: .Retain,
+                subject: "main.P",
+                reason: .SecondOwner,
+                inlined: false,
+            },
+        ]
+        a.main.origins = .Some(
+            [
+                .Some(1),
+                .Some(2),
+                .Some(100),
+                .Some(100),
+                .Some(6),
+                .Some(6),
+                .Some(7),
+                .Some(7),
+                .None,
+                .Some(8),
+            ],
+        )
+        a.main.statics = .Some(
+            [DataAddr { data: LOCAL, offset: 0 }, DataAddr { data: LOCAL + 1, offset: 0 }],
+        )
+        let mut input = request([a], 1, optimized)
+        input.insts.push(Inst { key: key(3), unit: unit("retain", [], [], "Unreachable") })
+        input.tools = true
+        input
+
+    it("a function's map has a row an instruction, and names what it holds"):
+        made := link(program(false)).unwrap()
+        f := &made.functions[0]
+        assert_equal(f.name.clone(), "a")
+        assert_equal(f.item.clone(), .Some("main.a"))
+        assert_equal(f.locals.clone(), [.Some("$0")])
+        assert_equal(
+            [for (_, origin) in &f.instructions => origin],
+            [
+                .Some(1),
+                .Some(2),
+                .Some(5),
+                .Some(5),
+                .Some(6),
+                .Some(6),
+                .Some(7),
+                .Some(7),
+                .None,
+                .Some(8),
+                .Some(0),
+            ],
+        )
+        assert_equal(
+            [for c in &f.counts => (
+                c.action.clone(),
+                c.origin,
+                c.subject.clone(),
+                reason_text(&c.reason),
+            )],
+            [(CountAction.Retain, .Some(5), "main.P", "second owner")],
+        )
+        assert_equal(
+            [for (_, what) in &f.statics => what.clone()],
+            [StaticData.Named("the datum"), StaticData.Bytes([3, 4, 5])],
+        )
+        assert_equal(f.globals.clone(), [(0, "main.total")])
+
+    it("the module is the same with a map and without"):
+        for optimized in [false, true]:
+            let mut plain = program(optimized)
+            plain.tools = false
+            alone := link(plain).unwrap()
+            assert_equal(alone.functions.len(), 0)
+            mapped := link(program(optimized)).unwrap()
+            assert_equal(mapped.wasm, alone.wasm)
+            assert_equal(mapped.functions[0].before_opt.len(), 10)

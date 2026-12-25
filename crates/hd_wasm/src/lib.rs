@@ -10,11 +10,9 @@
 //! [`build`] still links one whole program at a time.
 
 mod boundary;
-mod bulk;
 pub mod cost;
 #[cfg(feature = "checked-report")]
 mod count_audit;
-mod count_tests;
 mod cycle;
 mod cycle_graph;
 mod drive;
@@ -23,22 +21,14 @@ mod emit;
 mod layout;
 mod module;
 mod op;
-mod opt;
 mod origins;
 pub mod ported;
 mod rt;
-mod scan;
-mod static_data;
-pub use static_data::DataRank;
-mod tables;
-mod tail;
 mod task;
 #[cfg(feature = "testing")]
 pub mod testing;
 use module::units;
-mod verify;
 pub mod views;
-mod wide;
 pub mod work;
 
 use hd_base::{DefId, Hash128, InstId, StageResult};
@@ -54,6 +44,18 @@ pub use emit::{Settle, Settled, settled};
 pub use module::{Session, Sym, shared_heap_pages};
 pub use origins::{FunctionOrigins, InstructionOrigin, MappedModule, StaticData};
 pub use rt::{DISPATCH_ARMS, Helper};
+
+/// Where a data symbol's code comes from, which orders the layout
+/// (`selfhost/src/link/data.hd`): data the toolchain's code names (std and the runtime)
+/// first, then dependencies', then the root package's, which edits
+/// change most, so an edit there moves no other package's data.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DataRank {
+    #[default]
+    Toolchain,
+    Dependency,
+    Root,
+}
 
 /// An intrinsic's lowering crosses a runtime boundary instead of being
 /// ordinary local Wasm work. Shared by emission and inline costing.
@@ -249,7 +251,7 @@ pub type ShimFn<'a> = dyn Fn(Ty, hd_layout::shims::Portion) -> StageResult<(hd_l
     + 'a;
 
 /// What emission and the link read of the build's gates, each by the
-/// step or phase that reads it ([`hd_opt::steps`]).
+/// step that reads it ([`hd_opt::steps`]).
 pub(crate) trait Reads {
     fn gates(&self) -> &Gates;
 
@@ -285,6 +287,24 @@ pub(crate) trait Reads {
         use hd_opt::steps::{Input, Step};
         self.gates()
             .reads(Step::Emit, Input::Flag(hd_opt::passes::flags::MUL_DIVIDE))
+    }
+
+    /// Whether the link's optimizer writes a count's fast path in place
+    /// (`hd_opt::passes::flags::INLINE_COUNTS`).
+    fn inline_counts(&self) -> bool {
+        use hd_opt::steps::{Input, Step};
+        self.gates().reads(
+            Step::Emit,
+            Input::Flag(hd_opt::passes::flags::INLINE_COUNTS),
+        )
+    }
+
+    /// Whether it writes a float times 2.0 as a sum
+    /// (`hd_opt::passes::flags::DOUBLE_ADD`).
+    fn double_add(&self) -> bool {
+        use hd_opt::steps::{Input, Step};
+        self.gates()
+            .reads(Step::Emit, Input::Flag(hd_opt::passes::flags::DOUBLE_ADD))
     }
 }
 
@@ -369,8 +389,8 @@ pub struct Input<'a> {
     /// The store of emitted units a dev link reads and fills (#2423),
     /// `None` where a link may not share one.
     pub units: Option<&'a dyn UnitStore>,
-    /// The emitter written in hd, which makes this link's units
-    /// ([`ported`], #3384).
+    /// The stages written in hd ([`ported`], #3384): the emitter, which makes
+    /// this link's units, and the linker.
     pub ported: &'a dyn ported::Emitter,
 }
 
@@ -420,18 +440,6 @@ pub trait UnitStore: Sync {
     /// What the link did: the item paths of the units it emitted, in
     /// emission order, and how many it took from the store.
     fn report(&self, emitted: Vec<String>, reused: usize);
-    /// A function's finish stored under `key` (`module::memo`): its
-    /// segments' summaries and answers, and the finished function.
-    fn finished(&self, key: Hash128) -> Option<Vec<u8>>;
-    fn put_finished(&self, key: Hash128, bytes: &[u8]);
-    /// Replace this program's previous object pack as a unit.
-    fn put_object_pack(&self, key: Hash128, bytes: &[u8]);
-    /// What the finish did: the names of the functions that ran their
-    /// segments, and how many it took from the store.
-    fn report_finished(&self, ran: Vec<String>, reused: usize);
-    /// What a dev link's object cache did: the names of the functions
-    /// whose objects it made, and how many it took from the store.
-    fn report_objects(&self, made: Vec<String>, reused: usize);
     /// The loan facts pack stored under `key` (`emit::loan_facts`): its
     /// bytes, and the types they name by number, which the store keeps as
     /// `hd_types::wire` tables, as a unit's.
@@ -441,7 +449,7 @@ pub trait UnitStore: Sync {
     /// whose facts it derived, and how many it took from the store.
     fn report_loans(&self, derived: Vec<String>, reused: usize);
     /// Which program the link makes, across runs: its root package's
-    /// identity and its entry. A dev link's object pack is kept under it,
+    /// identity and its entry. A link's loan facts pack is kept under it,
     /// so two programs whose exports agree keep packs of their own.
     fn program(&self) -> Hash128;
 }
@@ -455,26 +463,6 @@ pub struct StoredUnit {
     pub bytes: Vec<u8>,
     /// What its emission read of other bodies ([`UnitStore::record`]).
     pub summaries: Vec<u8>,
-}
-
-impl StoredUnit {
-    /// What the emission of the unit stored at `key` read: the key, each
-    /// instance it read and what it read of other bodies. The unit store
-    /// takes a unit while these are unchanged, so they name its body, as
-    /// its key alone does not: an emission again under the same key reads
-    /// other answers. Cost: O(reads + summaries).
-    #[must_use]
-    pub fn emission(&self, key: Hash128) -> Hash128 {
-        let mut h = hd_base::StableHasher::new("unit-emission");
-        h.hash(key);
-        h.len(self.reads.len());
-        for &(inst, content) in &self.reads {
-            h.hash(inst);
-            h.hash(content);
-        }
-        h.bytes(&self.summaries);
-        h.finish()
-    }
 }
 
 /// What a step of the link read of other bodies ([`UnitStore::record`]),
@@ -1029,6 +1017,18 @@ fn report_units(input: &Input<'_>, keys: Option<&units::Keys<'_, '_>>, units: &[
     );
 }
 
+/// The runtime's functions, which a session keeps even when input 1 does not
+/// use a facility that a later input needs: its state must have one owner.
+fn session_runtime(input: &Input<'_>) -> Vec<Hash128> {
+    (input.order.iter())
+        .filter_map(|id| {
+            (input.path)(input.collected.table.item[id.idx()])
+                .starts_with("std/rt.")
+                .then_some(input.collected.table.key[id.idx()])
+        })
+        .collect()
+}
+
 fn link_prepared(
     input: &Input<'_>,
     track_origins: bool,
@@ -1117,81 +1117,33 @@ fn link_prepared(
     let keys = bases.map(|bases| units::Keys::new(bases, &m.shared_facts(), targets.as_deref()));
     let units = emission::instances(input, &m, &groups, keys.as_ref())?;
     report_units(input, keys.as_ref(), &units);
-    // The merge, in order, numbers what the units added, so the bytes depend
-    // neither on the store nor on the thread count.
-    for made in units {
-        let id = made.id;
-        let rank = (input.data_rank)(input.collected.table.item[id.idx()]);
-        let f = m
-            .merge(made.unit, rank, |m, ask| {
-                emit::dyn_value::trait_table(input, m, id, ask)
-            })
-            .map_err(|error| locate_unit_error(input, id, error))?;
-        let inst = input.collected.table.key[id.idx()];
-        if let Some(key) = made.emission {
-            m.unit_emissions.insert(inst, key);
-        }
-        m.define(Sym::Inst(inst), f);
-    }
     drop(span);
-    let span = hd_base::trace::span("phase", || "link: entry, shims".to_owned());
-    rt::entry(input, &mut m)?;
-    emission::shims(input, &mut m, keys.as_ref())?;
-    #[cfg(feature = "checked-report")]
-    if let Some(r) = m.runtime.report()
-        && m.count_audit
-    {
-        let h = r.count_audit;
-        m.retain_instances(&[
-            h.mark,
-            h.generated,
-            h.observe,
-            h.header,
-            h.escape,
-            h.escape_range,
-        ]);
-    }
-    if let Some(session) = session {
-        // Retain the base runtime even when input 1 does not use a facility
-        // that a later input needs. Its state must have one owner.
-        let runtime: Vec<_> = input
-            .order
-            .iter()
-            .filter_map(|id| {
-                (input.path)(input.collected.table.item[id.idx()])
-                    .starts_with("std/rt.")
-                    .then_some(input.collected.table.key[id.idx()])
-            })
-            .collect();
-        m.retain_instances(&runtime);
-        if previous.is_none() {
-            // Extension constants are static storage, not counted heap
-            // objects. The private bump allocator owns pages outside std's
-            // object allocator, so block_of never retains or frees them.
-            m.export("hd.session.alloc", Sym::Helper(Helper::Alloc));
-        }
-        let (mapped, mut linked) = if let Some(previous) = previous {
-            m.finish_extension(previous)?
-        } else {
-            m.finish_session(true)?
-        };
-        linked.complete(&input.entry);
-        *session = linked;
-        return Ok(mapped);
-    }
+    let span = hd_base::trace::span("phase", || "link: request".to_owned());
+    let failed = |id, error| locate_unit_error(input, id, error);
+    let epoch = (session.is_some()).then(|| module::request::Epoch {
+        previous,
+        kept: session_runtime(input),
+    });
+    let request = module::request::encode(
+        input,
+        &mut m,
+        keys.as_ref(),
+        units,
+        track_origins,
+        epoch,
+        failed,
+    )?;
     drop(span);
     let _span = hd_base::trace::span("phase", || "link: finish".to_owned());
-    let store = input.units.filter(|_| previous.is_none());
-    m.finish_stored(store).map(|mapped| {
-        if track_origins {
-            mapped
-        } else {
-            MappedModule {
-                wasm: mapped.wasm,
-                functions: Vec::new(),
-            }
-        }
-    })
+    let answer = input.ported.link(request.bytes)?;
+    let Some(session) = session else {
+        return module::request::decode(answer, &request.tys, track_origins, None);
+    };
+    let mut linked = previous.cloned().unwrap_or_default();
+    let mapped = module::request::decode(answer, &request.tys, track_origins, Some(&mut linked))?;
+    linked.complete(&input.entry);
+    *session = linked;
+    Ok(mapped)
 }
 
 /// Attach the requesting item's position when layout has no finer source

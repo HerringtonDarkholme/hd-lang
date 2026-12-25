@@ -14779,9 +14779,8 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         let sections: [&[u8]; 4] = [&reads, &tys, &unit.bytes, &unit.summaries];
         self.run.put(EntryKind::Unit, key, &sections);
     }
-    /// Kept beside the object pack, under a key of its own.
     fn loan_pack(&self, key: Hash128) -> Option<(Vec<u8>, Vec<Ty>)> {
-        let sections = self.run.lookup(EntryKind::Finish, key)?;
+        let sections = self.run.lookup(EntryKind::Loans, key)?;
         let [tys, bytes] = &sections[..] else {
             return None;
         };
@@ -14792,7 +14791,7 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
             return;
         };
         self.run.put_flagged(
-            EntryKind::Finish,
+            EntryKind::Loans,
             key,
             &[&tys, bytes],
             hd_cache::store::PROGRAM_PACK,
@@ -14815,36 +14814,8 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     fn verify(&self) -> bool {
         self.run.verifies_cache_hits()
     }
-    fn finished(&self, key: Hash128) -> Option<Vec<u8>> {
-        let sections = self.run.lookup(EntryKind::Finish, key)?;
-        let [bytes] = &sections[..] else {
-            return None;
-        };
-        Some(bytes.to_vec())
-    }
-    fn put_finished(&self, key: Hash128, bytes: &[u8]) {
-        self.run.put(EntryKind::Finish, key, &[bytes]);
-    }
-    fn put_object_pack(&self, key: Hash128, bytes: &[u8]) {
-        self.run.put_flagged(
-            EntryKind::Finish,
-            key,
-            &[bytes],
-            hd_cache::store::PROGRAM_PACK,
-        );
-    }
-    fn report_finished(&self, ran: Vec<String>, reused: usize) {
-        let mut c = lock(&self.run.counters);
-        c.finish_ran.extend(ran);
-        c.finish_reused += reused;
-    }
     fn program(&self) -> Hash128 {
         self.run.program_identity
-    }
-    fn report_objects(&self, made: Vec<String>, reused: usize) {
-        let mut c = lock(&self.run.counters);
-        c.objects_made.extend(made);
-        c.objects_reused += reused;
     }
     fn report(&self, emitted: Vec<String>, reused: usize) {
         // A split test program's chunks each report theirs.

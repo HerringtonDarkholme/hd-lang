@@ -31,6 +31,16 @@ module = "bin.page_syntax_stage"
 name = "emit-stage"
 module = "bin.emit_stage"
 
+# The link stage, which `hd` runs in place of its Rust linker when
+# `HD_SELFHOST=link` names it, and the same on a recorded request.
+[[executable]]
+name = "link-stage"
+module = "bin.link_stage"
+
+[[executable]]
+name = "link"
+module = "bin.link"
+
 # The parser and the resolver in one program, which `hd` runs in place of
 # `hd_resolve::build_unit` when `HD_SELFHOST` names `resolve`, and of the
 # lexer and parser when it names `syntax` too.

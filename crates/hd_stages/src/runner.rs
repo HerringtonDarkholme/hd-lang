@@ -25,6 +25,10 @@ pub trait StageRunner: Send + Sync {
     /// of `hd_wasm::ported`, or why the stage failed.
     fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String>;
 
+    /// The link stage's answer to a link's `request`, both in the forms of
+    /// `selfhost/src/bin/link_stage.hd`, or why the stage failed.
+    fn link(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String>;
+
     /// Starts the front stage for one run of the driver.
     fn front(&self) -> Result<Box<dyn Front>, String>;
 

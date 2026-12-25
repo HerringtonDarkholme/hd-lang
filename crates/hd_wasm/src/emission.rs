@@ -11,14 +11,12 @@ use hd_types::Ty;
 use crate::module::{Emitted, Facts, Module, ShimRequest, Sym, wire};
 use crate::ported::{Link, Reads, Unit};
 use crate::units::Keys;
-use crate::{Input, Reads as _, StoredUnit, emit};
+use crate::{Input, StoredUnit, emit};
 
 /// One instance's unit on its way to the merge.
 pub(crate) struct Made {
     pub id: InstId,
     pub unit: Emitted,
-    /// What its emission read ([`StoredUnit::emission`]).
-    pub emission: Option<Hash128>,
     /// Whether the store held it.
     pub reused: bool,
 }
@@ -29,7 +27,6 @@ struct Part {
     /// Its key in the store, when it can be stored.
     key: Option<Hash128>,
     unit: Option<Emitted>,
-    emission: Option<Hash128>,
     reused: bool,
     /// The stored form of a unit from the store, where the store's units are
     /// checked: it is asked for again and compared.
@@ -59,7 +56,6 @@ pub(crate) fn instances<'a>(
             id,
             key: None,
             unit: None,
-            emission: None,
             reused: false,
             checked: None,
             answer: None,
@@ -72,7 +68,6 @@ pub(crate) fn instances<'a>(
             let Some((unit, stored)) = stored(facts, keys, key, known(part.id)) else {
                 return;
             };
-            part.emission = Some(stored.emission(key));
             part.unit = Some(unit);
             part.reused = true;
             part.checked = keys.store.verify().then_some(stored);
@@ -93,20 +88,14 @@ pub(crate) fn instances<'a>(
             }
         }
     }
-    // The link's init constants fold rewrites an init's locals first
-    // (`opt::constants`), so an init's unit leaves them to the link.
-    let inits: HashSet<Hash128> = facts.init_insts.iter().copied().collect();
     hd_sched::par_each_mut(&mut parts, |_, part| {
         let Some((n, (bytes, tys))) = part.answer.take() else {
             return;
         };
         let own = table.key[part.id.idx()];
-        let Some(mut unit) = wire::decode(&bytes, &tys) else {
+        let Some(unit) = wire::decode(&bytes, &tys) else {
             return;
         };
-        if !input.optimized() && !inits.contains(&own) {
-            unit.share_locals();
-        }
         if let Some(stored) = part.checked.take() {
             let path = || (input.path)(table.item[part.id.idx()]);
             assert_same(&unit, &stored, path);
@@ -117,7 +106,6 @@ pub(crate) fn instances<'a>(
         if let (Some(keys), Some(key)) = (keys, part.key)
             && let Some(unit) = to_store(facts, keys, own, &unit, read)
         {
-            part.emission = Some(unit.emission(key));
             keys.store.put(key, &unit, known(part.id));
         }
         part.unit = Some(unit);
@@ -127,47 +115,18 @@ pub(crate) fn instances<'a>(
             Ok(Made {
                 id: part.id,
                 unit: part.unit.ok_or_else(another_form)?,
-                emission: part.emission,
                 reused: part.reused,
             })
         })
         .collect()
 }
 
-/// Defines each count shim the units asked for (`Module::shim_key`), and
-/// those that they ask for, until none is left: an instance of its lang
-/// item at its type whose one parameter is lent, so the shim's own
-/// statements are its only counts.
-///
-/// With the link's unit `keys`, a shim is a unit too: stored under its
-/// key, which names its shape in every build
-/// (`hd_layout::shims::Counts::shape`), and taken from the store while its
-/// reads are unchanged, as an instance's unit is (#2423). They merge in the
-/// order the module asks, wherever each came from, so the module's bytes do
-/// not depend on the store. Cost: each shim emitted or read once.
-pub(crate) fn shims(
-    input: &Input<'_>,
-    m: &mut Module,
-    keys: Option<&Keys<'_, '_>>,
-) -> StageResult<()> {
-    let mut made = shim_units(input, m, keys)?;
-    while let Some(request) = m.shim_queue.pop() {
-        // ruled out: `shim_units` follows every request of every unit.
-        let unit = emit::required(made.remove(&request.4), "a requested count shim");
-        let f = m.merge(
-            unit,
-            crate::static_data::DataRank::Toolchain,
-            // ruled out: a count shim coerces nothing.
-            |_, _| Err(emit::dyn_value::no_table()),
-        )?;
-        let sym = shim_sym(input, &request, f.params.len());
-        m.define(sym, f);
-    }
-    Ok(())
-}
-
 /// The symbol of count shim `request`, whose function takes `width` values.
-fn shim_sym(input: &Input<'_>, &(t, kind, portion, _, key): &ShimRequest, width: usize) -> Sym {
+pub(crate) fn shim_sym(
+    input: &Input<'_>,
+    &(t, kind, portion, _, key): &ShimRequest,
+    width: usize,
+) -> Sym {
     use hd_layout::shims::{Portion, Shim};
     let width = u32::try_from(width).unwrap_or(u32::MAX);
     let hooked = kind == Shim::Release
@@ -179,9 +138,18 @@ fn shim_sym(input: &Input<'_>, &(t, kind, portion, _, key): &ShimRequest, width:
     }
 }
 
-/// The unit of each count shim that `m` waits for, and of each that those
-/// ask for, by key: the stored ones, then the rest from one request.
-fn shim_units(
+/// The unit of each count shim that `m` waits for (`Module::shim_key`), and
+/// of each that those ask for, by key: the stored ones, then the rest from
+/// one request. A shim is an instance of its lang item at its type whose one
+/// parameter is lent, so the shim's own statements are its only counts.
+///
+/// With the link's unit `keys`, a shim is a unit too: stored under its
+/// key, which names its shape in every build
+/// (`hd_layout::shims::Counts::shape`), and taken from the store while its
+/// reads are unchanged, as an instance's unit is (#2423). The link takes them
+/// in the order the module asks, wherever each came from, so the module's
+/// bytes do not depend on the store. Cost: each shim emitted or read once.
+pub(crate) fn shim_units(
     input: &Input<'_>,
     m: &Module,
     keys: Option<&Keys<'_, '_>>,

@@ -116,48 +116,37 @@ fn suspension_module_size_is_linear_even_when_all_results_stay_live() {
     });
 }
 
-/// The `optimizer` phase is liveness work: the resume entry's query and
-/// dev's local sharing. The programs build in dev, so the optimized
-/// link's rule passes do not hide the query's depth factor (#2401); the
-/// loops nest 2 to 20 deep.
+/// The emission's steps hold those of dev's local sharing. The programs
+/// build in dev, so the optimized link's rule passes do not hide a depth
+/// factor (#2401); the loops nest 2 to 20 deep.
 #[test]
 fn resident_spill_work_is_linear_in_width_and_depth_together() {
     on_worker_stack(|| {
         let work = |width, depth| {
-            let ((out, steps), optimizer) = hd_wasm::work::count_liveness(|| {
-                hd_wasm::work::count_emission(|| {
-                    let source = program(width, true, depth, true);
-                    compile(&source, EngineTarget::V8, false, OptLevel::Dev)
-                })
+            let (out, steps) = hd_wasm::work::count_emission(|| {
+                let source = program(width, true, depth, true);
+                compile(&source, EngineTarget::V8, false, OptLevel::Dev)
             });
             assert!(out.wasm.is_some());
-            eprintln!(
-                "resident spill work width={width}, depth={depth}: {steps}, optimizer={optimizer}"
-            );
-            (steps, optimizer)
+            eprintln!("resident spill work width={width}, depth={depth}: {steps}");
+            steps
         };
-        let (small, small_optimizer) = work(100, 2);
-        let (wide, wide_optimizer) = work(1000, 2);
+        let small = work(100, 2);
+        let wide = work(1000, 2);
+        assert!(small > 0 && wide <= 14 * small, "{small}, {wide}");
         for depth in [5, 10, 20] {
-            let (nested, nested_optimizer) = work(1000, depth);
-            for (phase, a, b, c) in [
-                ("emission", small, wide, nested),
-                (
-                    "optimizer",
-                    small_optimizer,
-                    wide_optimizer,
-                    nested_optimizer,
-                ),
-            ] {
-                assert!(a > 0 && b <= 14 * a, "{phase}: {a}, {b}");
-                // Growing both dimensions catches a per-point walk of every
-                // ancestor, not just the per-point scan of every live value.
-                assert!(c <= 14 * a, "{phase}: {a}, {c}");
-            }
+            // Growing both dimensions catches a per-point walk of every
+            // ancestor, not just the per-point scan of every live value.
+            let nested = work(1000, depth);
+            assert!(nested <= 14 * small, "{small}, {nested}");
         }
     });
 }
 
+/// #2453: local sharing is linear in width and depth together: a
+/// loop-carried local read at an outer header is live in the inner loops'
+/// blocks, which a worklist fixed point finds one nesting level per round.
+/// `selfhost/src/wasm_opt/live.hd` counts the same for an optimized build.
 /// #2453: local sharing's liveness (dev) and rule 13's dead accesses
 /// (optimized) are linear in width and depth together: a loop-carried
 /// local read at an outer header is live in the inner loops' blocks,
@@ -165,22 +154,19 @@ fn resident_spill_work_is_linear_in_width_and_depth_together() {
 #[test]
 fn local_liveness_work_has_no_loop_depth_factor() {
     on_worker_stack(|| {
-        let rows = [OptLevel::Dev, OptLevel::Optimized].map(|level| {
-            [2, 5, 10, 20].map(|depth| {
-                let (out, work) = hd_wasm::work::count_liveness(|| {
-                    compile(&looped_program(1000, depth), EngineTarget::V8, false, level)
-                });
-                assert!(out.wasm.is_some());
-                eprintln!("liveness {level:?}, depth={depth}: {work}");
-                work
-            })
+        let row = [2, 5, 10, 20].map(|depth| {
+            let source = looped_program(1000, depth);
+            let (out, work) = hd_wasm::work::count_emission(|| {
+                compile(&source, EngineTarget::V8, false, OptLevel::Dev)
+            });
+            assert!(out.wasm.is_some());
+            eprintln!("liveness, depth={depth}: {work}");
+            work
         });
-        for row in rows {
-            assert!(
-                row.iter().all(|&deep| deep * 10 <= row[0] * 13),
-                "liveness at 2, 5, 10 and 20 loops (dev, optimized): {rows:?}"
-            );
-        }
+        assert!(
+            row.iter().all(|&deep| deep * 10 <= row[0] * 13),
+            "liveness at 2, 5, 10 and 20 loops: {row:?}"
+        );
     });
 }
 

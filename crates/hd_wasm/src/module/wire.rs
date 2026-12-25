@@ -22,8 +22,8 @@ use hd_types::Ty;
 use wasm_encoder::{BlockType, Ieee32, Ieee64, MemArg, ValType};
 
 use super::{
-    Edge, Edit, Emitted, Func, Global, GlobalId, Import, Ins, Part, SigId, Static, Stored, Sym,
-    SymId, Symbols, Unit,
+    Edit, Emitted, Func, Global, GlobalId, Import, Ins, Part, SigId, Static, Stored, Sym, SymId,
+    Symbols, Unit,
 };
 use crate::op::LabelListId;
 use crate::rt::Helper;
@@ -36,13 +36,18 @@ pub(crate) struct Out {
     ty_at: hd_base::HashMap<Ty, u32>,
     /// The unit names something the module numbers: it is not stored.
     pub(super) unstorable: bool,
+    /// The bytes are for this link's linker ([`super::request`]), which has
+    /// the module's numbers, so such a name has a form.
+    linked: bool,
 }
 
 impl Out {
-    /// The bytes put so far: link hashes a function's as its fold key
-    /// (`super::fold`).
-    pub(crate) fn bytes(&self) -> &[u8] {
-        &self.w.bytes
+    /// A writer for this link's own linker.
+    pub(super) fn linked() -> Self {
+        Self {
+            linked: true,
+            ..Self::default()
+        }
     }
 
     /// Type `t`'s index among the types named so far.
@@ -60,6 +65,21 @@ impl Out {
 pub(crate) struct In<'a> {
     pub(super) r: Reader<'a>,
     pub(super) tys: &'a [Ty],
+    /// Whether the link's own linker wrote it, for the module whose numbers
+    /// it holds.
+    linked: bool,
+}
+
+impl<'a> In<'a> {
+    /// The reader of what this link's own linker wrote, whose types are
+    /// `tys`.
+    pub(super) fn linked(bytes: &'a [u8], tys: &'a [Ty]) -> Self {
+        In {
+            r: Reader::new(bytes),
+            tys,
+            linked: true,
+        }
+    }
 }
 
 /// A value's stored form.
@@ -86,8 +106,7 @@ macro_rules! wire_struct {
 
 /// The codec of an enum: each variant by its tag, then its fields.
 macro_rules! wire_enum {
-    ($t:ty { $( $tag:literal => $v:ident $( ( $($a:ident),+ ) )? $( { $($f:ident),+ } )? ),+ $(,)? }
-        $( unstored { $($u:ident),+ } )?) => {
+    ($t:ty { $( $tag:literal => $v:ident $( ( $($a:ident),+ ) )? $( { $($f:ident),+ } )? ),+ $(,)? }) => {
         impl Wire for $t {
             fn put(&self, o: &mut Out) {
                 match self {
@@ -96,12 +115,6 @@ macro_rules! wire_enum {
                         $( $( $a.put(o); )+ )?
                         $( $( $f.put(o); )+ )?
                     } )+
-                    // A form no stored entry holds: unstorable, under the
-                    // tag no reader takes, so an entry with one is a miss.
-                    $( $( Self::$u )|+ => {
-                        o.unstorable = true;
-                        o.w.u8(u8::MAX);
-                    } )?
                 }
             }
             fn get(i: &mut In<'_>) -> Option<Self> {
@@ -604,20 +617,6 @@ wire_enum!(super::Of {
     3 => Value,
 });
 wire_struct!(super::Site { at, tail });
-wire_struct!(super::object::Pos { at, relocs });
-wire_struct!(super::object::Reloc { at, kind });
-wire_enum!(super::object::Kind {
-    0 => Call { to, count, site },
-    1 => GlobalGet(a),
-    2 => GlobalSet(a),
-    3 => Glue { to, plus },
-    4 => TableSlot { to, plus },
-    5 => Descriptor { to, key, plus },
-    6 => Static(a),
-    7 => Static64(a),
-    8 => Indirect { sig, site },
-    9 => VTable(a),
-});
 wire_enum!(Global {
     0 => Forbid,
     1 => HeapTop,
@@ -673,10 +672,7 @@ wire_enum!(Ins {
     10 => VTable(a),
     13 => Static64(a),
     14 => Count(a, b),
-}
-// Emission expands them before `Module::define`, which the verifier
-// checks (`crate::verify`): no stored function or unit holds one.
-unstored { LoadAll, SpillBase });
+});
 
 use crate::boundary::{
     CallRes, LBuild, LCodec, LEnum, LFill, LHandle, LHeld, LNamed, LObject, LSeq, LTable, LTy,
@@ -838,23 +834,32 @@ wire_struct!(LObject {
     ty
 });
 /// A handle's vtable and a recursive type's codec are numbered by the
-/// module: no unit names one.
-impl Wire for LHandle {
-    fn put(&self, o: &mut Out) {
-        o.unstorable = true;
-    }
-    fn get(_: &mut In<'_>) -> Option<Self> {
-        None
-    }
+/// module: no unit names one, and the link's own linker has the numbers.
+macro_rules! numbered {
+    ($t:ident { $($f:ident),* }) => {
+        impl Wire for $t {
+            fn put(&self, o: &mut Out) {
+                let Self { $($f),* } = self;
+                o.unstorable |= !o.linked;
+                $( $f.put(o); )*
+            }
+            fn get(i: &mut In<'_>) -> Option<Self> {
+                if !i.linked {
+                    return None;
+                }
+                $( let $f = Wire::get(i)?; )*
+                Some(Self { $($f),* })
+            }
+        }
+    };
 }
-impl Wire for LNamed {
-    fn put(&self, o: &mut Out) {
-        o.unstorable = true;
-    }
-    fn get(_: &mut In<'_>) -> Option<Self> {
-        None
-    }
-}
+numbered!(LHandle {
+    ptr,
+    vtable,
+    wrap,
+    release
+});
+numbered!(LNamed { id, vals });
 
 wire_enum!(Counted {
     0 => None,
@@ -978,59 +983,6 @@ impl Wire for Edit {
     }
 }
 
-// A function's finish summaries (`super::memo`).
-impl Wire for std::ops::Range<usize> {
-    fn put(&self, o: &mut Out) {
-        (self.start, self.end).put(o);
-    }
-    fn get(i: &mut In<'_>) -> Option<Self> {
-        let (start, end) = Wire::get(i)?;
-        Some(start..end)
-    }
-}
-wire_enum!(crate::opt::Atom {
-    0 => Never,
-    1 => Always,
-    2 => Local(a),
-    3 => Result(a, b),
-});
-wire_struct!(crate::opt::Produced { atom, proved });
-wire_struct!(crate::opt::Site { callee, args });
-wire_struct!(crate::opt::Writes { writes, sources });
-wire_struct!(crate::opt::Values {
-    params,
-    locals,
-    results,
-    len,
-    sites,
-    ends,
-    writes_read,
-    writes,
-    open
-});
-wire_struct!(crate::opt::Quiet {
-    eligible,
-    params,
-    local_only,
-    calls
-});
-wire_enum!(Edge {
-    0 => Function(a),
-    1 => VTable(a),
-});
-wire_struct!(super::memo::Summary {
-    values,
-    params,
-    quiet,
-    free,
-    inlined,
-    body,
-    any_inlined,
-    callees,
-    records,
-    added
-});
-
 /// A function's stored fields: all but its symbol tables, which are the
 /// unit's, and its callees, which its body gives again.
 pub(super) fn put_func(f: &Func, o: &mut Out) {
@@ -1062,7 +1014,6 @@ pub(super) fn put_func(f: &Func, o: &mut Out) {
         at,
         inlined,
         coalesced,
-        data_rank: _,
     } = f;
     if body
         .iter()
@@ -1070,7 +1021,7 @@ pub(super) fn put_func(f: &Func, o: &mut Out) {
     {
         // Another vtable's number is the module's; a static object's of the
         // unit's own ([`super::Object`]) is the unit's.
-        o.unstorable = true;
+        o.unstorable |= !o.linked;
     }
     target.memory64().put(o);
     labels.put(o);
@@ -1133,7 +1084,6 @@ pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
         at: Wire::get(i)?,
         inlined: Wire::get(i)?,
         coalesced: Wire::get(i)?,
-        data_rank: crate::static_data::DataRank::Toolchain,
     };
     f.rebuild_callees();
     Some(f)
@@ -1160,14 +1110,19 @@ const VERSION: u32 = 31;
 /// that names something the module numbers (a handle's vtable, a recursive
 /// boundary codec, a package host interface).
 pub(crate) fn encode(e: &Emitted) -> Option<(Vec<u8>, Vec<Ty>)> {
-    let f = &e.f;
     let mut o = Out::default();
+    put(e, &mut o);
+    (!o.unstorable).then_some((o.w.bytes, o.tys))
+}
+
+/// Writes unit `e`.
+pub(super) fn put(e: &Emitted, o: &mut Out) {
     o.w.u32(VERSION);
     {
         let data = e.symbols.live();
-        data.names.put(&mut o);
-        data.globals.put(&mut o);
-        data.signatures.put(&mut o);
+        data.names.put(o);
+        data.globals.put(o);
+        data.signatures.put(o);
     }
     let Unit {
         defines,
@@ -1177,20 +1132,18 @@ pub(crate) fn encode(e: &Emitted) -> Option<(Vec<u8>, Vec<Ty>)> {
         statics,
         labels,
         objects,
-        fn_object_at: _,
     } = &e.unit;
     o.w.len_of(defines);
     for (id, g) in defines {
-        id.put(&mut o);
-        put_func(g, &mut o);
+        id.put(o);
+        put_func(g, o);
     }
-    put_func(f, &mut o);
-    shim_queue.put(&mut o);
-    edits.put(&mut o);
-    statics.put(&mut o);
-    labels.put(&mut o);
-    objects.put(&mut o);
-    (!o.unstorable).then_some((o.w.bytes, o.tys))
+    put_func(&e.f, o);
+    shim_queue.put(o);
+    edits.put(o);
+    statics.put(o);
+    labels.put(o);
+    objects.put(o);
 }
 
 /// The unit stored as `bytes`, whose types are `tys`, ready to merge;
@@ -1199,6 +1152,7 @@ pub(crate) fn decode(bytes: &[u8], tys: &[Ty]) -> Option<Emitted> {
     let i = &mut In {
         r: Reader::new(bytes),
         tys,
+        linked: false,
     };
     if i.r.u32() != VERSION {
         return None;
@@ -1245,7 +1199,6 @@ pub(crate) fn decode(bytes: &[u8], tys: &[Ty]) -> Option<Emitted> {
         statics: Wire::get(i)?,
         labels: Wire::get(i)?,
         objects: Wire::get(i)?,
-        fn_object_at: hd_base::HashMap::default(),
     };
     (i.r.ok() && i.r.at_end()).then_some(Emitted { symbols, unit, f })
 }

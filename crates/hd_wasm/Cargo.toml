@@ -31,12 +31,6 @@ hd_host_abi = { workspace = true }
 hd_sched = { workspace = true }
 wasm-encoder = { version = "0.261.0", default-features = false, features = ["std"] }
 
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-hashbrown = { version = "0.17.1", default-features = false }
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-hashbrown = { version = "0.17.1", default-features = false, features = ["inline-more"] }
-
 [dev-dependencies]
 hd_wasm = { path = ".", features = ["testing"] }
 hd_testkit = { path = "../hd_testkit" }

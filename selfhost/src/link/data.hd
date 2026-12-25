@@ -1,0 +1,505 @@
+## A module's static data: its symbols, their layout, and the bytes the module
+## need not hold (`crates/hd_wasm/src/static_data.rs`).
+##
+## Code names static data by symbol and offset ([`DataAddr`]) until its last
+## step, as an object file's code does until wasm-ld resolves its
+## `R_WASM_MEMORY_ADDR_*` relocations: [`Data.lay_out`] places each symbol
+## then, and what the optimizer reads of static data it reads through the
+## symbol ([`Data.read`]).
+##
+## As Binaryen's memory packing, a range that no code reaches is left out of the
+## module's segments and keeps its addresses, so nothing moves.
+##
+## Cost: a symbol is one hash of its bytes; the layout sorts the symbols and
+## is linear in the data; marking visits each symbol and each address word once.
+use pkg.emit.encode.leb
+use pkg.emit.sym.DataAddr
+use pkg.wasm_opt.ins.{ABSOLUTE, NONE, PENDING}
+
+## The first address of static data: addresses below it are never used, so 0
+## stays null.
+pub let STATIC_BASE: u32 = 16
+
+## Where a symbol's code comes from: data that std and the runtime name comes
+## first, then the dependencies', then the root package's, which edits change
+## most, so an edit there moves no other package's data.
+pub let TOOLCHAIN: u8 = 0
+pub let DEPENDENCY: u8 = 1
+pub let ROOT: u8 = 2
+
+# One symbol: its bytes and the address words among them, by offset, or the
+# size of a slot of zeros that the program writes.
+struct Datum:
+    bytes: List[u8]
+    pointers: List[(u32, DataAddr)]
+    slot: u32?
+    align: u32
+    # The lowest rank of code that asked for it, and the number of the first
+    # request at that rank.
+    rank: u8 = ROOT
+    seq: u32 = NONE
+
+# The literal of a top-level binding, which gets a symbol once code still
+# uses it: its bytes, the offset of the pointer that code pushes, its rank,
+# and that symbol.
+struct Literal:
+    bytes: List[u8]
+    offset: u32
+    rank: u8
+    placed: u32 = NONE
+
+## The static data that a link has so far.
+pub struct Data:
+    data: List[Datum] = []
+    ## The rank of the code whose requests come now.
+    pub rank: u8 = TOOLCHAIN
+    requests: u32 = 0
+    # The symbols of plain bytes and of records, by content: one a content.
+    bytes_at: Map[List[u8], u32] = {}
+    record_at: Map[(List[u8], List[(u32, DataAddr)]), u32] = {}
+    literals: List[Literal] = []
+    literal_at: Map[List[u8], u32] = {}
+
+## What a constant copy of static data reads: the bytes, and the address words
+## that lie in them, wholly or in part, by offset from the first byte.
+pub struct Read:
+    pub bytes: List[u8]
+    pub pointers: List[(i64, DataAddr)]
+
+# An immutable symbol's bytes in the laid-out data, and whether the module
+# needs them.
+struct Chunk:
+    from: usize
+    to: usize
+    live: bool = false
+
+## Where each symbol went.
+pub struct Layout:
+    ## The data from [`STATIC_BASE`] on.
+    pub bytes: List[u8] = []
+    at: List[u32] = []
+    chunks: List[Chunk] = []
+    ## The address words, by offset in `bytes`.
+    pub pointers: List[u32] = []
+    ## The address of the gap that [`Data.lay_out`] was asked for.
+    pub gap: u32 = STATIC_BASE
+    # The addresses that marking looked up, for the test of its cost.
+    looked: usize = 0
+
+## No data yet.
+pub fn no_data() -> Data:
+    Data {}
+
+fn zero(data: u32) -> DataAddr:
+    DataAddr { data, offset: 0 }
+
+impl Data:
+    ## How many symbols there are.
+    pub fn len(&self) -> u32:
+        u32(self.data.len())
+
+    fn add(&mut self, datum: Datum) -> u32:
+        id := u32(self.data.len())
+        # ruled out: each symbol is a byte of static data, and an engine
+        # refuses a module over 1 GiB.
+        if id >= ABSOLUTE:
+            panic("too much static data")
+        self.data.push(datum)
+        self.request(id)
+        id
+
+    # Records a request for symbol `id` from code of the rank now.
+    fn request(&mut self, id: u32) -> void:
+        d := &mut self.data[id]
+        if self.rank < d.rank || self.rank == d.rank && self.requests < d.seq:
+            d.rank = self.rank
+            d.seq = self.requests
+        self.requests += 1
+
+    ## The symbol of `bytes`, one a content.
+    pub fn bytes(&mut self, bytes: List[u8], align: u32) -> u32:
+        match self.bytes_at.get(&bytes).copied():
+            .Some(id) =>
+                self.request(id)
+                # The Rust linker keeps the first request's alignment, which a
+                # later one may pass.
+                if align > self.data[id].align:
+                    self.data[id].align = align
+                id
+            .None =>
+                id := self.add(
+                    Datum {
+                        bytes: bytes.clone(),
+                        pointers: [],
+                        slot: .None,
+                        align: at_least_one(align),
+                    },
+                )
+                self.bytes_at[bytes] = id
+                id
+
+    ## The symbol of `bytes` whose words at `pointers` are addresses, one a
+    ## content.
+    pub fn record(&mut self, bytes: List[u8], align: u32, pointers: List[(u32, DataAddr)]) -> u32:
+        if pointers.is_empty():
+            return self.bytes(bytes, align)
+        key := (bytes, pointers)
+        match self.record_at.get(&key).copied():
+            .Some(id) =>
+                self.request(id)
+                id
+            .None =>
+                id := self.add(
+                    Datum {
+                        bytes: key._0.clone(),
+                        pointers: key._1.clone(),
+                        slot: .None,
+                        align: if align > 4: align else: 4
+                    }
+                )
+                self.record_at[key] = id
+                id
+
+    ## A symbol of `size` zero bytes that no other use shares.
+    pub fn slot(&mut self, size: u32, align: u32) -> u32:
+        self.add(
+            Datum {
+                bytes: [],
+                pointers: [],
+                slot: .Some(at_least_one(size)),
+                align: at_least_one(align),
+            },
+        )
+
+    ## A copy of `bytes` that no other use shares, for values the program
+    ## writes in place.
+    pub fn room(&mut self, bytes: List[u8], align: u32) -> u32:
+        self.add(Datum { bytes, pointers: [], slot: .None, align: at_least_one(align) })
+
+    ## The pending symbol of a top-level binding's literal, whose code pushes
+    ## the address `offset` bytes in: [`Data.place_literals`] gives it data when
+    ## code still names it then.
+    pub fn literal(&mut self, bytes: List[u8], offset: u32) -> u32:
+        match self.literal_at.get(&bytes).copied():
+            .Some(k) =>
+                if self.rank < self.literals[k].rank:
+                    self.literals[k].rank = self.rank
+                PENDING | k
+            .None =>
+                k := u32(self.literals.len())
+                self.literals.push(Literal { bytes: bytes.clone(), offset, rank: self.rank })
+                self.literal_at[bytes] = k
+                PENDING | k
+
+    pub fn has_literals(&self) -> bool:
+        !self.literals.is_empty()
+
+    ## Gives data to each literal that `live` marks, by number. The addresses
+    ## it gives are roots: a fold may forward one and delete the init that
+    ## held it.
+    pub fn place_literals(&mut self, live: &List[bool]) -> List[DataAddr]:
+        let mut roots: List[DataAddr] = []
+        rank := self.rank
+        for k in 0..self.literals.len():
+            if live[k] && self.literals[k].placed == NONE:
+                self.rank = self.literals[k].rank
+                bytes := self.literals[k].bytes.clone()
+                id := self.bytes(bytes, 8)
+                self.literals[k].placed = id
+                roots.push(DataAddr { data: id, offset: self.literals[k].offset })
+        self.rank = rank
+        roots
+
+    pub fn literal_count(&self) -> usize:
+        self.literals.len()
+
+    ## `at` with a literal's pending symbol replaced by its data.
+    pub fn settled(&self, at: DataAddr) -> DataAddr:
+        if !is_pending(&at):
+            return at
+        DataAddr { data: self.literals[at.data & ~PENDING].placed, offset: at.offset }
+
+    ## The `len` bytes at `at` when they lie inside one immutable symbol.
+    pub fn read(&self, at: &DataAddr, len: u32) -> Read?:
+        d := self.data.get_ref(usize(at.data))?
+        start := usize(at.offset)
+        end := start + usize(len)
+        if d.slot.is_some() || end > d.bytes.len():
+            return .None
+        let mut pointers: List[(i64, DataAddr)] = []
+        for (p, target) in &d.pointers:
+            if usize(p) < end && usize(p) + 4 > start:
+                pointers.push((i64(p) - i64(at.offset), target))
+        .Some(Read { bytes: d.bytes.slice(start, end), pointers })
+
+    ## Which symbols the addresses `roots` reach, directly or through the
+    ## address words of those. A later module of a session holds only these: the
+    ## data that an earlier one's functions name is there.
+    pub fn reached(&self, roots: &List[DataAddr]) -> List[bool]:
+        let mut live: List[bool] = List::filled(self.data.len(), false)
+        let mut work: List[DataAddr] = roots.clone()
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            if at.data != ABSOLUTE && !live[at.data]:
+                live[at.data] = true
+                for (_, target) in &self.data[at.data].pointers:
+                    work.push(target)
+        live
+
+    ## The bytes of the immutable symbol that begins at `at`.
+    pub fn content(&self, at: &DataAddr) -> List[u8]?:
+        d := self.data.get_ref(usize(at.data))?
+        if d.slot.is_some() || at.offset != 0: .None else: .Some(d.bytes.clone())
+
+    ## Places every symbol, by rank, then by alignment, largest first, so
+    ## padding falls only where it drops, then by first request: an edit's data
+    ## moves only data of its rank and alignment that was asked for after it.
+    ## `gap` zero bytes go before the root package's data, for the vtables,
+    ## which code of every rank names. With `keep`, only the symbols that it
+    ## marks have a place ([`Data.reached`]).
+    pub fn lay_out(&self, gap: u32, keep: (&List[bool])? = .None) -> Layout:
+        let mut out = Layout { at: List::filled(self.data.len(), NONE) }
+        let mut order: List[usize] = []
+        for k in 0..self.data.len():
+            if keep.is_none_or(fn(keep): keep[k]):
+                order.push(k)
+        order.sort_by_key(fn(k):
+            d := &self.data[*k]
+            (d.rank, NONE - d.align, d.seq)
+        )
+        let gone = gap == 0
+        for k in &order:
+            d := &self.data[*k]
+            if !gone && d.rank == ROOT:
+                out.gap = out.zeros(gap, 4)
+                gone = true
+            match d.slot:
+                .Some(size) => out.at[*k] = out.zeros(size, d.align)
+                .None =>
+                    at := out.zeros(0, d.align)
+                    out.at[*k] = at
+                    if !d.bytes.is_empty():
+                        from := usize(at - STATIC_BASE)
+                        out.bytes.extend(d.bytes.clone())
+                        out.chunks.push(Chunk { from, to: out.bytes.len() })
+        if !gone:
+            out.gap = out.zeros(gap, 4)
+        for k in &order:
+            for (offset, target) in &self.data[*k].pointers:
+                word := out.at[*k] - STATIC_BASE + offset
+                out.write(word, out.resolve(&target))
+                out.pointers.push(word)
+        out
+
+fn at_least_one(x: u32) -> u32:
+    if x == 0: 1 else: x
+
+## Whether `at` names a literal that has no data yet.
+pub fn is_pending(at: &DataAddr) -> bool:
+    at.data & (PENDING | 0x8000_0000) == PENDING
+
+impl Layout:
+    ## The address `at` names.
+    pub fn resolve(&self, at: &DataAddr) -> u32:
+        if at.data == ABSOLUTE: at.offset else: self.at[at.data].wrapping_add(at.offset)
+
+    ## Whether `at` has a place.
+    pub fn holds(&self, at: &DataAddr) -> bool:
+        at.data == ABSOLUTE || self.at[at.data] != NONE
+
+    # Appends `size` zeros at alignment `align`, and gives their address.
+    fn zeros(&mut self, size: u32, align: u32) -> u32:
+        start := (self.bytes.len() + usize(align) - 1) / usize(align) * usize(align)
+        # ruled out: an engine refuses a module over 1 GiB.
+        if start + usize(size) >= usize(PENDING - STATIC_BASE):
+            panic("too much static data")
+        self.bytes.resize(start + usize(size), 0)
+        STATIC_BASE + u32(start)
+
+    ## Writes `value` at offset `word` of the data.
+    pub fn write(&mut self, word: u32, value: u32) -> void:
+        for k in 0u32..4:
+            self.bytes[word + k] = u8(value >> (8 * k) & 0xFF)
+
+    fn word(&self, at: u32) -> u32:
+        let v: u32 = 0
+        for k in 0u32..4:
+            v |= u32(self.bytes[at + k]) << (8 * k)
+        v
+
+    ## Keeps the symbols that hold an address of `roots`, and what the address
+    ## words of a kept one name.
+    pub fn mark(&mut self, roots: &List[DataAddr]) -> void:
+        self.pointers.sort()
+        let mut work: List[usize] = []
+        for at in roots:
+            # A module of a session leaves out what an earlier one holds.
+            if self.holds(at):
+                self.reach(self.resolve(at), &mut work)
+        while true:
+            let .Some(k) = work.pop() else:
+                break
+            from := self.chunks[k].from
+            to := self.chunks[k].to
+            let p = self.pointers.partition_point(fn(p): usize(*p) < from)
+            while p < self.pointers.len() && usize(self.pointers[p]) < to:
+                target := self.word(self.pointers[p])
+                self.reach(target, &mut work)
+                p += 1
+
+    # Keeps the symbol that holds `address`. At a boundary it keeps both
+    # neighbours: an empty payload may point past its header.
+    fn reach(&mut self, address: u32, work: &mut List[usize]) -> void:
+        self.looked += 1
+        if address < STATIC_BASE:
+            return
+        offset := usize(address - STATIC_BASE)
+        next := self.chunks.partition_point(fn(c): c.from <= offset)
+        if next == 0:
+            return
+        last := next - 1
+        if offset <= self.chunks[last].to:
+            self.keep(last, work)
+        if last > 0 && self.chunks[last].from == offset && self.chunks[last - 1].to == offset:
+            self.keep(last - 1, work)
+
+    fn keep(&mut self, k: usize, work: &mut List[usize]) -> void:
+        if !self.chunks[k].live:
+            self.chunks[k].live = true
+            work.push(k)
+
+    ## The ranges of the data that the module's segments hold: all of it, or
+    ## all but the symbols that nothing keeps where that is smaller. A segment
+    ## costs up to 13 bytes, so a smaller hole stays.
+    pub fn segments(&self) -> List[(usize, usize)]:
+        let mut cuts: List[(usize, usize)] = []
+        for c in &self.chunks:
+            if c.live:
+                continue
+            match cuts.last_mut():
+                .Some(cut) if cut._1 == c.from => cut._1 = c.to
+                _ => cuts.push((c.from, c.to))
+        let mut kept: List[(usize, usize)] = []
+        let start: usize = 0
+        for (from, to) in &cuts:
+            if to - from > 13:
+                if from > start:
+                    kept.push((start, from))
+                start = to
+        if self.bytes.len() > start:
+            kept.push((start, self.bytes.len()))
+        let mut whole: List[(usize, usize)] = []
+        if !self.bytes.is_empty():
+            whole.push((0, self.bytes.len()))
+        if encoded(&kept) < encoded(&whole): kept else: whole
+
+# The bytes of a data section of active segments `ranges`.
+fn encoded(ranges: &List[(usize, usize)]) -> usize:
+    let mut out: List[u8] = []
+    leb(&mut out, u64(ranges.len()))
+    let n = 0
+    for (from, to) in ranges:
+        # Flags, the address's instruction and its end; an address as its
+        # signed form, which has one bit more.
+        n += 3 + to - from
+        leb(&mut out, u64(from + usize(STATIC_BASE)) * 2)
+        leb(&mut out, u64(to - from))
+    n + out.len()
+
+tests:
+    fn text(l: &Layout, at: u32, len: u32) -> List[u8]:
+        l.bytes.slice(usize(at - STATIC_BASE), usize(at - STATIC_BASE + len))
+
+    it("keeps one symbol a content, at the largest alignment asked for"):
+        let mut d = Data {}
+        a := d.bytes([1, 2, 3], 1)
+        b := d.bytes([4], 1)
+        assert_equal(d.bytes([1, 2, 3], 4), a)
+        l := d.lay_out(0)
+        assert_equal(l.resolve(&zero(a)) % 4, 0)
+        assert_equal(text(&l, l.resolve(&zero(a)), 3), [1, 2, 3])
+        assert_equal(text(&l, l.resolve(&zero(b)), 1), [4])
+        assert_equal(d.len(), 2)
+
+    it("shares no slot and no room, and orders by rank, alignment and request"):
+        let mut d = Data { rank: ROOT }
+        r := d.bytes([9], 1)
+        d.rank = TOOLCHAIN
+        s := d.slot(0, 1)
+        t := d.slot(8, 8)
+        u := d.room([7], 1)
+        v := d.room([7], 1)
+        l := d.lay_out(12)
+        at := [for id in [t, s, u, v, r] => l.resolve(&zero(id))]
+        assert_equal(at, [16, 24, 25, 26, 40])
+        assert_equal(l.gap, 28)
+
+    it("a root's data that std asks for too moves before the gap"):
+        let mut d = Data { rank: ROOT }
+        a := d.bytes([1], 1)
+        d.rank = TOOLCHAIN
+        assert_equal(d.bytes([1], 1), a)
+        assert_equal(d.lay_out(4).gap, 20)
+
+    it("writes the address words of a record, and keeps what a kept one names"):
+        let mut d = Data {}
+        zeros := List::filled(40, u8(1))
+        dead := d.bytes(zeros.clone(), 1)
+        far := d.bytes(List::filled(40, u8(2)), 1)
+        near := d.record([0, 0, 0, 0, 5], 1, [(0, DataAddr { data: far, offset: 3 })])
+        top := d.record([0, 0, 0, 0], 4, [(0, zero(near))])
+        assert_equal(d.record([0, 0, 0, 0], 4, [(0, zero(near))]), top)
+        let mut l = d.lay_out(0)
+        assert_equal(l.word(l.resolve(&zero(near)) - 16), l.resolve(&zero(far)) + 3)
+        l.mark(&[zero(top)])
+        holds := fn(id: u32) -> bool:
+            at := usize(l.resolve(&zero(id)) - 16)
+            l.segments().any(fn(s): s._0 <= at && at < s._1)
+        assert_equal([for id in [top, near, far, dead] => holds(id)], [true, true, true, false])
+
+    it("a chain of records costs its length to mark, not its square"):
+        let mut d = Data {}
+        n := 3000
+        let at = d.bytes([1, 2, 3, 4], 4)
+        # Asked for last to first, so an address word names data before it.
+        for k in 0..n:
+            at = d.record([u8(k & 255), u8(k >> 8), 0, 0, 0, 0, 0, 0], 4, [(4, zero(at))])
+        let mut l = d.lay_out(0)
+        l.mark(&[zero(at)])
+        assert(l.chunks.all(fn(c): c.live))
+        assert_equal(l.looked, n + 1)
+
+    it("a literal gets data once code still uses it, at the lowest rank"):
+        let mut d = Data { rank: ROOT }
+        a := d.literal([1, 2, 3, 4], 2)
+        b := d.literal([5], 0)
+        d.rank = TOOLCHAIN
+        assert_equal(d.literal([1, 2, 3, 4], 2), a)
+        assert(is_pending(&zero(b)) && !is_pending(&zero(ABSOLUTE)))
+        assert_equal(d.len(), 0)
+        roots := d.place_literals(&[true, false])
+        assert_equal(roots, [DataAddr { data: 0, offset: 2 }])
+        assert_equal(d.settled(DataAddr { data: a, offset: 3 }), DataAddr { data: 0, offset: 3 })
+        assert_equal(d.lay_out(4).gap, 20)
+
+    it("reads bytes and address words of one immutable symbol"):
+        let mut d = Data {}
+        a := d.bytes([1, 2], 1)
+        s := d.slot(8, 4)
+        r := d.record([1, 0, 0, 0, 0, 0, 0, 0], 4, [(4, zero(a))])
+        assert(d.read(&zero(s), 1).is_none())
+        assert(d.read(&DataAddr { data: a, offset: 1 }, 2).is_none())
+        assert(d.read(&zero(ABSOLUTE), 0).is_none())
+        got := d.read(&DataAddr { data: r, offset: 6 }, 2).unwrap()
+        assert_equal(got.pointers, [(-2, zero(a))])
+        assert_equal(d.read(&zero(r), 4).unwrap().pointers.len(), 0)
+
+    it("leaves a hole only where it saves bytes"):
+        let mut d = Data {}
+        _ := d.bytes(List::filled(12, u8(1)), 1)
+        a := d.bytes([2], 1)
+        let mut l = d.lay_out(0)
+        l.mark(&[zero(a)])
+        assert_equal(l.segments(), [(0, 13)])
+        assert_equal(Data {}.lay_out(0).segments(), [])

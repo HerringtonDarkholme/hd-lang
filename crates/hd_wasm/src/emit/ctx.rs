@@ -9,13 +9,10 @@
 //! the first entry wins, so a context built in front of an open one shadows
 //! it. A `$.Context` value is one such buffer, its entries in key order.
 
-use crate::op::Op as I;
 use hd_mono::layout::{CanonMemo, canon};
 use hd_types::{Ty, TyData, TyList};
 
 use crate::layout::strip_newtype;
-use crate::module::Func;
-use crate::rt::{CTX_DATA, Helper, ctx_vtable};
 
 /// The id a context gives key `k`: the low bits of its content hash, so
 /// `Repo[User]` and `Repo[Post]` have two ids
@@ -68,24 +65,6 @@ fn with_self(pool: &hd_types::InternPool, args: hd_types::TyList) -> hd_types::T
     let mut all = vec![hd_mono::class_ref(pool)];
     all.extend(pool.list_items(args).iter().copied());
     pool.list(&all)
-}
-
-/// Reads the provider of key id `id` from the context in local `c` into
-/// two fresh locals of `f`, its data and its vtable. The provider is
-/// borrowed from the context.
-pub(crate) fn ctx_lookup(f: &mut Func, c: u32, id: i64) -> [u32; 2] {
-    let [at, d, v] = f.locals([f.ptr(); 3]);
-    f.get(c);
-    f.op(I::I64Const(id));
-    f.helper(Helper::CtxFind);
-    f.set(at);
-    f.get(at);
-    f.addr_load(CTX_DATA);
-    f.set(d);
-    f.get(at);
-    f.addr_load(ctx_vtable(f.target));
-    f.set(v);
-    [d, v]
 }
 
 /// The keys of function type `t`'s row in key order, but its open row, and

@@ -1,0 +1,128 @@
+## A linker of a small program, for the unit tests of the link's steps: its
+## functions are instances numbered in order, each of `i32` values with its
+## body as `pkg.wasm_opt.case` writes one.
+use pkg.emit.rt.probe.{key, runtime}
+use pkg.emit.rt.program.Program
+use pkg.emit.rt.start.Asked
+use pkg.emit.code.I32
+use pkg.emit.sym.{Import, Sym}
+use pkg.emit.unit.{LOCAL, Static, Unit}
+use pkg.link.data.TOOLCHAIN
+use pkg.link.input.{Input, Inst}
+use pkg.link.linker.{Linker, new_linker}
+use pkg.wasm_opt.case.{case, text}
+
+## An empty program, of std's functions as `pkg.emit.rt.probe` numbers them.
+pub fn empty() -> Linker:
+    new_linker(Program { runtime: runtime(false) })
+
+## The program whose instance `k`, function `k`, has parameters, more locals
+## and a body as `bodies[k]` says, and that exports function 0.
+pub fn made(bodies: &List[(usize, usize, string)]) -> Linker:
+    let mut l = empty()
+    for k in 0..bodies.len():
+        _ := l.name(&.Inst(key(u64(k))))
+    for k in 0..bodies.len():
+        let (params, locals, body) = bodies[k]
+        l.define(u32(k), case(params, locals, body), TOOLCHAIN)
+    l.exports.push(("main", 0))
+    l
+
+## Function `id`'s body, or `gone`.
+pub fn body(l: &Linker, id: u32) -> string:
+    match l.func(id):
+        .Some(f) => text(f)
+        .None => "gone"
+
+## The symbol of function `id`.
+pub fn symbol(l: &Linker, id: u32) -> Sym:
+    l.m.names[id].clone()
+
+## The symbol of the test's import `name`, which takes an `i32`.
+pub fn host(name: string) -> Sym:
+    .Import(Import { module: "test", name, params: [I32], results: [] })
+
+## A unit that names `names`, whose data are `statics` and whose function,
+## called `name`, is `text`: `#k` there is number `k` of the unit's own, which
+## has one digit.
+pub fn unit(name: string, names: List[Sym], statics: List[Static], text: string) -> Unit:
+    let own = text
+    for k in 0u32..10:
+        own = own.replace("#$k", "${LOCAL + k}")
+    let mut main = case(0, 0, own)
+    main.name = name
+    Unit { names, statics, main }
+
+## A request to link `units` as instances numbered in order, and to keep the
+## first `roots` of them.
+pub fn request(units: List[Unit], roots: usize, optimized: bool) -> Input:
+    let mut insts: List[Inst] = []
+    for unit in units:
+        insts.push(Inst { key: key(u64(insts.len())), unit })
+    Input {
+        optimized,
+        insts,
+        asked: Asked {
+            shims: [],
+            runtime: runtime(false),
+            acyclic: (key(30), key(31)),
+            audits: .None,
+            kinds: false,
+            entry: .Fixture([for k in 0..roots => key(u64(k))]),
+            roots: [],
+            keys: [],
+            names: .None,
+        },
+    }
+
+## The sections of module `bytes`, in order: each one's number, or a custom
+## one's name, and its content.
+pub fn sections(bytes: &List[u8]) -> List[(string, List[u8])]:
+    let mut out: List[(string, List[u8])] = []
+    let mut r = Bytes { of: bytes, at: 8 }
+    while r.at < bytes.len():
+        id := r.byte()
+        end := r.number() + r.at
+        name := if id == 0: r.text() else: "$id"
+        out.push((name, bytes.slice(r.at, end)))
+        r.at = end
+    out
+
+## The names of the functions of module `bytes`, by index, the imports first.
+pub fn function_names(bytes: &List[u8]) -> List[string]:
+    let mut out: List[string] = []
+    for (name, content) in sections(bytes):
+        if name == "name" || name == "hd.names":
+            let mut r = Bytes { of: &content, at: 0 }
+            if name == "name":
+                r.at = 1
+                _ := r.number()
+            for _ in 0..r.number():
+                _ := r.number()
+                out.push(r.text())
+    out
+
+struct Bytes['a]:
+    of: &'a List[u8]
+    at: usize
+
+impl['a] Bytes['a]:
+    fn byte(&mut self) -> u8:
+        self.at += 1
+        self.of[self.at - 1]
+
+    fn number(&mut self) -> usize:
+        let n: usize = 0
+        let shift: u32 = 0
+        while true:
+            b := self.byte()
+            n |= usize(b & 0x7F) << shift
+            shift += 7
+            if b < 0x80:
+                break
+        n
+
+    fn text(&mut self) -> string:
+        n := self.number()
+        self.at += n
+        string::from_utf8(self.of.slice(self.at - n, self.at)).unwrap()

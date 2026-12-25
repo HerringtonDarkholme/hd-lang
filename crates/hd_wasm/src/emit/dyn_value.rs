@@ -77,8 +77,7 @@ pub(crate) fn no_table() -> hd_base::NotImplemented {
     )
 }
 
-/// The module's number of vtable `ask`, which a unit of instance `id` names
-/// ([`crate::module::Module::merge`]): the table collection recorded at the
+/// The module's number of vtable `ask`, which a unit of instance `id` names: the table collection recorded at the
 /// coercion, for its payload's representation.
 pub(crate) fn trait_table(
     input: &crate::Input<'_>,
