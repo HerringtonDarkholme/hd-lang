@@ -37,8 +37,16 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
     built := build_unit(&mut unit, store)
     names := store.names
     let mut out = writer()
+    # Two files that are one module, an error of the package
+    # (`module.path.no-root-mod`), have one path, by which the driver finds a
+    # source: the Rust checker takes both.
+    let mut files: Map[string, usize] = {}
+    for m in &unit.mods:
+        *files.get_or_insert(m.path, 0) += 1
     for k in 0..unit.mods.len():
         m := &unit.mods[k]
+        if files[&m.path] > 1:
+            continue
         for c in check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k]):
             let .Ok(body) = c.body else:
                 continue

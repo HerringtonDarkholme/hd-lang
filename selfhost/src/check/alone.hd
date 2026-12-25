@@ -123,7 +123,7 @@ pub fn all_alone(source: string) -> (List[Checked], usize):
 
 # Every body of the module `source` in a unit with the modules `others`,
 # each a path and a source, and what the lookups looked at.
-fn checked_after(others: List[(string, string)], source: string) -> (List[Checked], usize):
+pub fn checked_after(others: List[(string, string)], source: string) -> (List[Checked], usize):
     store := new_store()
     k := others.len()
     let mut mods: List[ModIn] = []
@@ -181,9 +181,11 @@ pub fn linear(source: fn(usize) -> string, per_line: usize) -> void:
     assert_equal(works[1] - works[0], 500 * per_line)
     assert_equal(works[2] - works[1], 1000 * per_line)
 
-## What the check says of the last body of `source`.
+## What the check says of the last body of `source`, which uses only what the
+## compiler supplies of `std.core` and `std.ops`.
 pub fn verdict(source: string) -> string:
-    let (bodies, _) = checked_alone(source)
+    let (every, _) = checked_after([("std.core", ""), ("std.ops", "")], source)
+    bodies := functions(every)
     match &bodies[bodies.len() - 1].body:
         .Ok(_) => "taken"
         .Err(why) => why
@@ -215,7 +217,9 @@ pub fn verdict_with_lists(source: string) -> string:
     )
 
 ## The types and functions that the programs of [`judge`] use.
-pub let HEAD: string = """struct User:
+pub let HEAD: string = """use std.ops.Fn
+
+struct User:
     name: i32
     age: i32
 
@@ -288,3 +292,37 @@ tests:
         )
         # gap: the port has no form for that proof yet.
         assert_equal(bodies[&"app/f 0"], "method of an unproved trait")
+
+    it("remembers a skipped binding past a branch that never completes"):
+        # `names.definite.skipped`: `x` is bound only where `a` holds.
+        skip := "binding a path may skip"
+        head := "fn f(a: bool, b: bool, n: i32) -> i32:\n    c := a && (x := n) > 0\n"
+        both := "if b: return 1 else: return 2"
+        let mut wrong: List[string] = []
+        for (what, rest, says) in [
+            ("next arm", "    match n:\n        1 =>\n            $both\n        _ => x\n", skip),
+            (
+                "after match",
+                "    match n:\n        1 => 0\n        _ =>\n            $both\n    x\n",
+                skip,
+            ),
+            ("after while", "    while b:\n        $both\n    x\n", skip),
+            ("after closure", "    g := fn() -> i32:\n        $both\n    x\n", skip),
+            ("in closure", "    g := fn() -> i32: x\n    0\n", skip),
+            ("other branch", "    if b:\n        $both\n    x\n", skip),
+            ("no use", "    match n:\n        1 =>\n            $both\n        _ => 0\n", "taken"),
+            (
+                "proved",
+                "    if a && (y := n) > 0:\n        match n:\n            1 => y\n            _ => y\n    else: 0\n",
+                "taken",
+            ),
+            (
+                "guard returns",
+                "    if !(a && (y := n) > 0):\n        return 0\n    match n:\n        1 => 1\n        _ => y\n",
+                "taken",
+            ),
+        ]:
+            found := verdict("$HEAD$head$rest")
+            if found != says:
+                wrong.push("$what: $found")
+        assert_equal(wrong, [])

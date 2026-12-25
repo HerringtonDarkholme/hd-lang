@@ -190,7 +190,9 @@ pub fn iterate(
     # `flow.for.pattern.irrefutable`: it matches every item.
     ck.covered(&seen.list, &[Arm { pattern: bound, guard: NONE }])?
     block := ck.b.open_block()
+    entry := ck.paths.here()
     body(ck)?
+    ck.paths.rejoin(entry)
     first := ck.b.close_block(block, NONE, VOID, at)
     _ := ck.scopes.pop()
     _ := ck.loops.pop()

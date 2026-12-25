@@ -38,6 +38,7 @@ use pkg.check.closures.{
     capture_modes,
     closure,
     fitted,
+    note_store_through,
     takes_closure,
     union_rows,
     named_closure,
@@ -92,6 +93,7 @@ use pkg.check.needs.{
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.Uses
 use pkg.check.skipped.Paths
+use pkg.check.promote.{Step, promoted_field}
 use pkg.check.suspend.{
     await_value,
     awaited,
@@ -101,6 +103,7 @@ use pkg.check.suspend.{
     join_tasks,
     unread_suspension,
 }
+use pkg.check.using.{direct_call, register, using_stmt}
 use pkg.check.vararg.vararg
 use pkg.check.useful.{MATCH_WORK, usefulness}
 use pkg.resolve.locals.Locals
@@ -192,6 +195,7 @@ use pkg.syntax.kind.{
     SUSPEND_EXPR,
     TRAILING_CALL_EXPR,
     TUPLE_EXPR,
+    USING_STMT,
     LIST_EXPR,
     MAP_EXPR,
     COMPREHENSION_EXPR,
@@ -835,6 +839,16 @@ pub struct Ck:
     pub node: usize
     # The result of the last call of a `@must_use` function.
     pub must_use: u32 = NONE
+    # The call that a statement may make of an `@auto_closing` function, and
+    # the result of the last such call, which that statement registers.
+    pub direct: usize? = .None
+    pub closing: u32 = NONE
+    # Whether each open block around the code being checked registers cleanup.
+    pub cleanups: List[bool] = []
+    # The registered results of auto-closing calls and the locals of them:
+    # the only values of an auto-closing type (`flow.auto-closing.binding`).
+    pub closers: Set[u32] = Set::new()
+    pub closer_locals: Set[u32] = Set::new()
     # The literal classes that took `usize` by default.
     pub fell_back: Set[u32] = Set::new()
     # The available keys, outermost first (`Ck::rows`), the declarations
@@ -857,6 +871,9 @@ pub struct Ck:
     pub lent: List[Lent] = []
     # The references that `box(..)` made.
     pub boxes: Set[u32] = Set::new()
+    # The closure written for a parameter that lets it capture local
+    # references (`ref.generic.outlives.argument`).
+    pub lending: usize? = .None
     # The functions of cold joins, which capture nothing.
     pub cold_joins: Set[u32] = Set::new()
     # The instructions made for interpolated values of an open type.
@@ -1450,11 +1467,25 @@ impl Ck:
             .Infer(_) => self.infer.kind_of(&mut self.names.pool, t).unwrap_or(GENERAL) != GENERAL
             _ => t == NEVER
 
+    # A block whose `using` statements or auto-closing calls register cleanup
+    # is a scope over its lines (`flow.cleanup.scopes`). Which calls do is
+    # known once they are checked, so its lines go to a block of their own,
+    # which is dropped where nothing was registered.
     pub fn block_value(&mut self, block: usize, want: u32?) -> Result[(u32?, u32), Declined]:
         self.scopes.push({})
-        out := self.lines(block, want)?
+        mark := self.b.open_scope()
+        inner := self.b.open_block()
+        self.cleanups.push(self.src.child(block, USING_STMT).is_some())
+        let (tail, ty) = self.lines(block, want)?
+        cleans := self.cleanups.pop().unwrap_or(false)
         _ := self.scopes.pop()
-        .Ok(out)
+        if !cleans:
+            self.b.cancel_block(inner)
+            return .Ok((tail, ty))
+        syn := self.syn(block)
+        body := self.b.close_block(inner, tail.unwrap_or(NONE), ty, syn)
+        scope := self.b.close_scope(mark, body, ty, syn)
+        .Ok((tail.map(fn(_t): scope), ty))
 
     pub fn lines(&mut self, block: usize, want: u32?) -> Result[(u32?, u32), Declined]:
         stmts := self.src.children(block)
@@ -1508,8 +1539,14 @@ impl Ck:
             if kids.is_empty():
                 return .Ok(VOID)
             self.stmt_binding = kids[0]
+            direct := direct_call(self, kids[0])
+            around := replace(&mut self.direct, direct)
             let (v, t0) = self.expr(kids[0], .Some(VOID))?
+            self.direct = around
             t := self.shallow(t0)
+            if v != NONE && v == self.closing:
+                register(self, v, t, kids[0])?
+                return .Ok(VOID)
             if v != NONE && v == self.must_use:
                 return .Err("discarded must-use value")
             if self.discards(t):
@@ -1522,6 +1559,9 @@ impl Ck:
             return .Ok(VOID)
         if kind == LET_STMT:
             return self.let_stmt(s, &kids)
+        if kind == USING_STMT:
+            using_stmt(self, s)?
+            return .Ok(VOID)
         if kind == DISCARD_STMT:
             if !kids.is_empty():
                 _ := self.expr(kids[kids.len() - 1], .None)?
@@ -1568,13 +1608,17 @@ impl Ck:
 
     # `let x = e`: the plain name, which may be assigned later.
     pub fn let_stmt(&mut self, s: usize, kids: &List[usize]) -> Result[u32, Declined]:
+        _ := self.let_parts(s, kids)?
+        .Ok(VOID)
+
+    # The local that the parts `kids` of the binding statement `s` bind.
+    pub fn let_parts(&mut self, s: usize, kids: &List[usize]) -> Result[u32, Declined]:
         annotated := kids.len() > 1 && is_type(self.src.kind(kids[1]))
         rest := if annotated: 2usize else: 1usize
         if kids.len() != rest + 1:
             return .Err("let else")
         let ty: u32? = if annotated: .Some(self.written_ty(kids[1])?) else: .None
-        _ := self.bind(kids[0], ty, kids[rest], s)?
-        .Ok(VOID)
+        self.bind(kids[0], ty, kids[rest], s)
 
     # The type written at `n` in the body.
     pub fn written_ty(&mut self, n: usize) -> Result[u32, Declined]:
@@ -1870,6 +1914,7 @@ impl Ck:
                 proj.push(.Deref)
                 inner := self.infer.resolve(&mut self.names.pool, p.ty)
                 v = self.retype(v, inner, self.syn(s))
+                note_store_through(self, r)
                 .Value(r)
             .Global(def, ty) => .Global(def, ty)
         for (k, _) in &p.path:
@@ -2355,9 +2400,9 @@ impl Ck:
                 break
             let (v, t) = self.read_spot(&spot, self.syn(n))
             spot = Spot { root: .Deref(v, t), path: [], ty }
-        let (k, ft) = self.field_named(spot.ty, name)?
-        spot.path.push((k, ft))
-        spot.ty = ft
+        for (k, ft) in &self.field_path(spot.ty, name)?:
+            spot.path.push((k, ft))
+            spot.ty = ft
         .Ok(.Place(spot))
 
     # Reads a place: its root, then each field (`Ck::read_place`).
@@ -2622,7 +2667,8 @@ impl Ck:
                 let .Some(inner) = self.ref_inner(t) else:
                     break
                 t = inner
-            return .Ok(.Some(self.field_named(t, self.src.span_tokens(n)._1)?._1))
+            path := self.field_path(t, self.src.span_tokens(n)._1)?
+            return .Ok(.Some(path[path.len() - 1]._1))
         if kind == DEREF_EXPR:
             let .Some(t) = self.peek(self.parts(n)[0])? else:
                 return .Ok(.None)
@@ -2838,8 +2884,27 @@ impl Ck:
         let t = self.infer.resolve(&mut self.names.pool, t0)
         while self.ref_inner(t).is_some():
             (r, t) = self.deref(r, t, self.syn(at._0))
-        let (k, ft) = self.field_named(t, name)?
-        .Ok((self.field_read(r, k, ft, self.syn(at._1)), ft))
+        for (k, ft) in &self.field_path(t, name)?:
+            r = self.field_read(r, k, ft, self.syn(at._1))
+            t = ft
+        .Ok((r, t))
+
+    # The steps from the struct or tuple type `t` to its field `name`: more
+    # than one where an embedded part gives it (`names.promoted.path`).
+    pub fn field_path(&mut self, t0: u32, name: u32) -> Result[List[Step], Declined]:
+        t := self.infer.resolve(&mut self.names.pool, t0)
+        sym := self.sym(name)
+        match self.names.pool.get(t):
+            .Adt(.Declared(def), _) =>
+                match self.m.u.item(def):
+                    .Some(item) =>
+                        match &item.data:
+                            .Struct(fields, _) if self.field_index(def, fields, sym).is_none() =>
+                                return promoted_field(self, t, sym).ok_or("unknown field")
+                            _ => pass
+                    .None => pass
+            _ => pass
+        .Ok([self.field_named(t, name)?])
 
     # The index and type of the field `name` of the struct or tuple type
     # `t`.
@@ -2860,7 +2925,7 @@ impl Ck:
                     return .Err("field of no struct")
                 sym := self.sym(name)
                 let .Some(k) = self.field_index(def, fields, sym) else:
-                    return .Err("promoted or unknown field")
+                    return .Err("unknown field")
                 f := &fields[usize(k)]
                 if !self.visible(def, f):
                     return .Err("private field")
@@ -3485,9 +3550,11 @@ impl Ck:
             return .Err("callee")
         let must_use = false
         let tracked = false
+        let closes = false
         let (sig, call) = match &item.data:
             .Fn(sig, attrs) =>
-                if attrs.auto_closing:
+                closes = attrs.auto_closing
+                if closes && self.direct != .Some(n):
                     return .Err("call of an auto-closing function")
                 tracked = takes_site(&attrs)
                 must_use = attrs.must_use.is_some()
@@ -3612,6 +3679,8 @@ impl Ck:
         self.lend(sig, &refs.slice(0, written), v)
         if must_use:
             self.must_use = v
+        if closes:
+            self.closing = v
         .Ok((v, ret))
 
     # Whether `t`, solved as far as it is known, holds an open type.
@@ -3850,7 +3919,9 @@ impl Ck:
         let mut spans: List[(u32, u32)] = []
         let all_never = true
         let whole = false
+        entry := self.paths.here()
         for arm in kids.slice(1, kids.len()):
+            self.paths.rejoin(entry)
             if self.src.kind(arm) != MATCH_ARM:
                 return .Err("match form")
             parts := self.parts(arm)
@@ -3881,6 +3952,7 @@ impl Ck:
             suites.push(self.b.close_block(block, tail.unwrap_or(NONE), ty, self.syn(body)))
             _ := self.scopes.pop()
             arms.push(Arm { pattern, guard })
+        self.paths.rejoin(entry)
         # A name that takes all of a value that moves takes it from a local's
         # place; Rust hd stores any other value in a local first.
         if whole && !self.reads_local(sr):
@@ -4340,7 +4412,10 @@ impl Ck:
             z := ck.zonk(t)?
             ck.b.body.ty[i] = z
             tag := ck.b.body.tags[i]
-            copied.push(ck.names.pool.trait_value(z).is_some() || ck.carry(z)?)
+            if ck.closers.contains(&word(i)):
+                copied.push(false)
+            else:
+                copied.push(ck.names.pool.trait_value(z).is_some() || ck.carry(z)?)
             if tag == DEFAULT_CALL || tag == CALL || tag == AWAIT:
                 # The callee's record (`Callee.words`), then its arguments.
                 from := usize(ck.b.body.a[i]) + (if tag == DEFAULT_CALL: 0usize else: 1usize)
@@ -4362,7 +4437,8 @@ impl Ck:
         for l in 0..ck.b.body.local_ty.len():
             t := ck.b.body.local_ty[l]
             z := ck.zonk(t)?
-            _ := ck.carry(z)?
+            if !ck.closer_locals.contains(&word(l)):
+                _ := ck.carry(z)?
             ck.b.body.local_ty[l] = z
         *taken = ck.prove_owed()?
         settle_writes(&mut ck)?
