@@ -31,6 +31,10 @@ pub fn prove(ck: &mut Ck, goal: TraitRef) -> Result[Proved, Declined]:
 # The choice of a call whose goal waits (`PENDING_CHOICE`).
 let PENDING: u32 = 0xFFFF_FFFE
 
+## Whether a choice that [`choose`] gave waits for the call's arguments.
+pub fn waits(value: u32) -> bool:
+    value == PENDING
+
 # The choice of a call that `goal` proves. A goal whose bound
 # waits on an open type teaches what its head fixes, and its call's choice is
 # made once the body is checked.

@@ -41,6 +41,7 @@ pub fn table() -> TestCx:
         hooked: [HOOKED, HOLDER],
         own_hook: [HOOKED],
         pointers: [POINTER],
+        structs: [PAIR, HOOKED],
         types: {
             (PAIR, NONE): [TEXT, TEXT],
             (HOOKED, NONE): [TEXT, TEXT],

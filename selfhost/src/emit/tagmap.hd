@@ -1,0 +1,505 @@
+## Matches that map a tag to a constant: a port of `TagMap`
+## (`crates/hd_tir/src/ir/tag_map.rs`), of the plan a match left for
+## emission gets (`hd_opt::tag_map::at_emission`) and of its lowering
+## (`crates/hd_wasm/src/emit/match_value.rs`). As in LLVM's `SimplifyCFG`
+## (`SwitchToLookupTable`), the plan is the cheapest of a constant, a
+## `select`, a line, a bitmap and a table, in that order.
+##
+## Cost: linear in a match's decision and arms, and in a table's entries,
+## which are at most 64 or twice the cases.
+use pkg.emit.code.{HEAP, I32, I64}
+use pkg.emit.decide
+use pkg.emit.emitter.Em
+use pkg.emit.layout.Is
+use pkg.emit.op
+use pkg.emit.op.mem
+use pkg.emit.ordering
+use pkg.emit.place
+use pkg.tir.body.{Body, is_const}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use pkg.types.pool
+
+let LOW32: u64 = 0xFFFF_FFFF
+let ALL: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+## The variants a machine word has a bit for.
+let WORD: usize = 64
+
+## A set of variants.
+pub enum TagTest:
+    Is(v: u32)
+    Mask(bits: u64)
+    Below(k: u32)
+    From(k: u32)
+
+## How each variant's constant is made.
+pub enum Plan:
+    One(v: u64)
+    Two(test: TagTest, yes: u64, no: u64)
+    ## `c + tag * d`.
+    Line(c: u64, d: u64)
+    ## `w` bits a variant of one word.
+    Bits(map: u64, w: u32)
+    Table(values: List[u64])
+
+## Plan word `w`, a `u64` constant.
+fn number(b: &Body, w: u32) -> u64?:
+    if !is_const(w):
+        return .None
+    let (t, bits) = b.const_of(w)?
+    if t == u32(pool.U64): .Some(bits) else: .None
+
+fn small(v: u64) -> u32?:
+    if v > LOW32: .None else: .Some(u32(v))
+
+## The enum value and the plan at record `at` (`TagMap::decode`).
+pub fn decode(b: &Body, at: u32) -> (u32, Plan)?:
+    r := b.record(at)
+    from := r.get(0)?
+    kind := number(b, r.get(1)?)?
+    if kind == 4:
+        let mut values: List[u64] = List::with_capacity(r.len())
+        for k in 2..r.len():
+            values.push(number(b, r[k])?)
+        return if values.is_empty(): .None else: .Some((from, .Table(values)))
+    if kind == 1:
+        let (_, test) = test_of(b, at)?
+        return .Some((from, .Two(test, number(b, r[4])?, number(b, r[5])?)))
+    x := number(b, r.get(2)?)?
+    if kind == 0:
+        return if r.len() == 3: .Some((from, .One(x))) else: .None
+    if r.len() != 4:
+        return .None
+    y := number(b, r[3])?
+    if kind == 2:
+        return .Some((from, .Line(x, y)))
+    if kind != 3 || y > 32 || y.count_ones() != 1:
+        return .None
+    .Some((from, .Bits(x, u32(y))))
+
+## The enum value and the test of the plan at record `at`, when it picks one
+## of two constants. O(1), whatever the plan.
+pub fn test_of(b: &Body, at: u32) -> (u32, TagTest)?:
+    if b.record_len(at) != 6 || number(b, b.extra[usize(at) + 2])? != 1:
+        return .None
+    r := b.record(at)
+    which := number(b, r[2])?
+    x := number(b, r[3])?
+    _ := number(b, r[4])?
+    _ := number(b, r[5])?
+    let test: TagTest = if which == 1:
+        .Mask(x)
+    else if which == 0:
+        .Is(small(x)?)
+    else if which == 2:
+        .Below(small(x)?)
+    else if which == 3:
+        .From(small(x)?)
+    else:
+        return .None
+    .Some((r[0], test))
+
+# The plan of a match.
+
+## The instructions of block `blk` but for the blocks they run, when no
+## label names it (`tag_map::items`).
+fn members(em: &Em, blk: u32) -> List[u32]?:
+    if blk == NONE || em.b.tags[usize(blk)] != tag.BLOCK || em.is_label(blk):
+        return .None
+    .Some([for i in em.b.record(em.b.a[usize(blk)]) if em.b.tags[usize(i)] != tag.BLOCK => i])
+
+fn only(em: &Em, blk: u32) -> u32?:
+    r := members(em, blk)?
+    tail := em.b.b[usize(blk)]
+    if r.len() != 1 || tail != NONE && tail != r[0]: .None else: .Some(r[0])
+
+## The constant that arm `blk` gives and does nothing else.
+fn constant(em: &Em, blk: u32) -> (u32, u64)?:
+    r := members(em, blk)?
+    tail := em.b.b[usize(blk)]
+    if !r.is_empty() || tail == NONE || !is_const(tail):
+        return .None
+    em.b.const_of(tail)
+
+## The reads before `Match` `at`'s decision, the enum it decides on and its
+## plan, when each arm is a constant and the decision only goes to them.
+fn plan_of(em: &mut Em, at: u32) -> (List[u32], u32, Plan)?:
+    b := em.b
+    t := b.ty[usize(at)]
+    if t == u32(pool.VOID) || em.facts.blk[usize(at)] == NONE || em.is_label(at):
+        return .None
+    r := b.record(b.b[usize(at)])
+    if r.len() < 3:
+        return .None
+    let mut pre = members(em, r[0])?
+    head := pre.pop()?
+    tail := b.b[usize(r[0])]
+    if tail != NONE && tail != head || b.tags[usize(head)] != tag.SWITCH_TAG:
+        return .None
+    for i in &pre:
+        if b.tags[usize(*i)] != tag.READ:
+            return .None
+    let wide = false
+    match em.link.cx.pool.get(t):
+        .Prim(p) =>
+            if p == pool.F32 || p == pool.F64 || p == pool.STRING:
+                return .None
+            wide = p == pool.I64 || p == pool.U64
+        _ => return .None
+    let mut values: List[u64] = List::with_capacity(r.len())
+    for k in 1..r.len():
+        let (ty, bits) = constant(em, r[k])?
+        if ty != t:
+            return .None
+        values.push(if wide: bits else: bits & LOW32)
+    subject := b.a[usize(head)]
+    let mut cases: List[(u32, u64)] = []
+    let mut seen: Map[u32, bool] = {}
+    let cur = head
+    let rest: u64? = .None
+    while true:
+        s := b.record(b.b[usize(cur)])
+        for k in 0..s.len() / 2:
+            if seen.contains_key(&s[2 * k]):
+                return .None
+            seen[s[2 * k]] = true
+            cases.push((s[2 * k], arm_value(em, only(em, s[2 * k + 1])?, &values)?))
+        other := s.last()?
+        if other == NONE:
+            break
+        next := only(em, other)?
+        if b.tags[usize(next)] == tag.SWITCH_TAG && b.a[usize(next)] == subject:
+            cur = next
+            continue
+        if b.tags[usize(next)] != tag.UNREACHABLE:
+            rest = .Some(arm_value(em, next, &values)?)
+        break
+    tags := em.link.cx.variants(em.ty_of(subject))?.len()
+    .Some((pre, subject, choose(&cases, rest, tags, wide)?))
+
+fn arm_value(em: &Em, i: u32, values: &List[u64]) -> u64?:
+    if em.b.tags[usize(i)] != tag.TO_ARM:
+        return .None
+    values.get(usize(em.b.a[usize(i)]))
+
+## The plan for `cases`, each a variant and its value, and `rest`, every
+## other's, over an enum of `tags` variants (`tag_map::plan`).
+fn choose(cases: &List[(u32, u64)], rest: u64?, tags: usize, wide: bool) -> Plan?:
+    let mut distinct: List[u64] = []
+    for (_, v) in cases:
+        if distinct.len() < 3 && !distinct.contains(&v):
+            distinct.push(v)
+    match rest:
+        .Some(v) =>
+            if !distinct.contains(&v):
+                distinct.push(v)
+        .None => pass
+    if distinct.is_empty():
+        return .None
+    if distinct.len() == 1:
+        return .Some(.One(distinct[0]))
+    if distinct.len() == 2:
+        let (yes, no) = (distinct[0], distinct[1])
+        for (v, w) in [(yes, no), (no, yes)]:
+            match lone(cases, rest, v):
+                .Some(k) => return .Some(.Two(.Is(k), v, w))
+                .None => pass
+        # The set on the side of 1, so that a `bool`'s test is the value.
+        if yes == 0 && no == 1:
+            yes = 1
+            no = 0
+        table := table_of(cases, rest, tags)?
+        if tags > WORD:
+            return .Some(lookup(&table))
+        return .Some(.Two(tag_set(&table, yes, no), yes, no))
+    table := table_of(cases, rest, tags)?
+    match line(&table, wide):
+        .Some(p) => return .Some(p)
+        .None => pass
+    match bits(&table):
+        .Some(p) => .Some(p)
+        .None => .Some(lookup(&table))
+
+## The one variant whose value is `v`.
+fn lone(cases: &List[(u32, u64)], rest: u64?, v: u64) -> u32?:
+    if rest == .Some(v):
+        return .None
+    let found: u32? = .None
+    for (k, w) in cases:
+        if w == v:
+            if found.is_some():
+                return .None
+            found = .Some(k)
+    found
+
+## The test that a variant's value in `table` is `yes`, not `no`: a range
+## where one holds every `yes` and no `no`, else a mask.
+fn tag_set(table: &List[u64?], yes: u64, no: u64) -> TagTest:
+    let mut first: List[u32?] = [.None, .None]
+    let last: (u32, u32) = (0, 0)
+    let mask: u64 = 0
+    for k in 0..table.len():
+        if table[k] == .Some(yes):
+            first[0] = first[0].or(.Some(u32(k)))
+            last = (u32(k), last._1)
+            mask |= u64(1) << k
+        else if table[k] == .Some(no):
+            first[1] = first[1].or(.Some(u32(k)))
+            last = (last._0, u32(k))
+    let .Some(yes_from) = first[0] else:
+        return .Mask(0)
+    let .Some(no_from) = first[1] else:
+        return .Mask(ALL)
+    if last._0 < no_from:
+        .Below(last._0 + 1)
+    else if last._1 < yes_from:
+        .From(yes_from)
+    else:
+        .Mask(mask)
+
+## Each variant's value, `.None` for one that nothing names; `.None` for a
+## sparse decision wider than a word.
+fn table_of(cases: &List[(u32, u64)], rest: u64?, tags: usize) -> List[u64?]?:
+    if tags > WORD && tags > 2 * cases.len():
+        return .None
+    let mut table: List[u64?] = List::filled(tags, rest)
+    for (k, v) in cases:
+        if usize(k) >= tags:
+            return .None
+        table[usize(k)] = .Some(v)
+    .Some(table)
+
+## `c + tag * d` through every named variant's value, wrapping at the word:
+## the first two named give the slope, and all are checked against it.
+fn line(table: &List[u64?], wide: bool) -> Plan?:
+    mask := if wide: ALL else: LOW32
+    let mut named: List[(u64, u64)] = []
+    for k in 0..table.len():
+        match table[k]:
+            .Some(v) => named.push((u64(k), v))
+            .None => pass
+    let (t0, v0) = named.get(0)?
+    let (t1, v1) = named.get(1)?
+    rise := v1.wrapping_sub(v0) & mask
+    if rise % (t1 - t0) != 0:
+        return .None
+    d := rise / (t1 - t0)
+    c := v0.wrapping_sub(t0.wrapping_mul(d)) & mask
+    for (t, v) in &named:
+        if c.wrapping_add(t.wrapping_mul(d)) & mask != v:
+            return .None
+    .Some(.Line(c, d))
+
+## Every value in `w` bits of one word, `w` the least power of two that
+## holds each; `.None` when they pass 64.
+fn bits(table: &List[u64?]) -> Plan?:
+    let any: u64 = 0
+    for v in table:
+        any |= v.unwrap_or(0)
+    let w: u32 = 1
+    while w < 64 && any >> w != 0:
+        w *= 2
+    if w > 32 || u64(table.len()) * u64(w) > 64:
+        return .None
+    let map: u64 = 0
+    for k in 0..table.len():
+        map |= table[k].unwrap_or(0) << (u64(k) * u64(w))
+    .Some(.Bits(map, w))
+
+fn lookup(table: &List[u64?]) -> Plan:
+    .Table([for v in table => v.unwrap_or(0)])
+
+# Lowering.
+
+## `TagMap` `i`, a plan chosen before emission.
+pub fn chosen(em: &mut Em, i: u32) -> Result[void, string]:
+    let .Some((s, plan)) = decode(&*(em.b), em.b.b[usize(i)]) else:
+        return .Err("a malformed match plan")
+    lower(em, i, s, &plan)
+
+## Whether `Match` `i` is a constant of its tag, which it then computes
+## (`Em::match_value`).
+pub fn match_value(em: &mut Em, i: u32) -> Result[bool, string]:
+    if em.homes.placed.contains_key(&i):
+        return .Ok(false)
+    let .Some((pre, s, plan)) = plan_of(em, i) else:
+        return .Ok(false)
+    match &plan:
+        .One(_) => pass
+        .Two(.Is(v), _, _) =>
+            flat := place.flat_of(em, em.ty_of(s))?
+            match &flat.disc:
+                .Cell(d) =>
+                    if d.enc.is_of(v) == Is.Never:
+                        return .Ok(false)
+                .One(_) => pass
+        _ =>
+            if em.orderings.contains_key(&s):
+                return .Ok(false)
+    for r in &pre:
+        em.now(*r)?
+    lower(em, i, s, &plan)?
+    .Ok(true)
+
+fn lower(em: &mut Em, i: u32, s: u32, plan: &Plan) -> Result[void, string]:
+    wide := em.classes_of(em.b.ty[usize(i)])?.first() == .Some(I64)
+    match plan:
+        .One(v) => em.code.int(wide, v)
+        .Two(test, yes, no) =>
+            bool_like := !wide && (yes == 1 && no == 0 || yes == 0 && no == 1)
+            let one = false
+            match test:
+                .Is(_) => one = true
+                _ => pass
+            # A set's test is the `bool` itself.
+            if bool_like && !one:
+                holds(em, s, &test)?
+                if yes == 0:
+                    em.code.op(op.I32_EQZ)
+                return em.store(i)
+            if !bool_like:
+                em.code.int(wide, yes)
+                em.code.int(wide, no)
+            holds(em, s, &test)?
+            if bool_like:
+                em.code.if_giving(I32)
+                em.code.i32(if yes == 1: 1 else: 0)
+                em.code.op(op.ELSE)
+                em.code.i32(if no == 1: 1 else: 0)
+                em.code.op(op.END)
+            else:
+                em.code.op(op.SELECT)
+        .Line(c, d) =>
+            variant(em, s)?
+            if wide:
+                em.code.op(op.I64_EXTEND_I32_U)
+            if d.count_ones() != 1:
+                em.code.int(wide, d)
+                em.code.op(if wide: op.I64_MUL else: op.I32_MUL)
+            else if d != 1:
+                em.code.int(wide, u64(d.trailing_zeros()))
+                em.code.op(if wide: op.I64_SHL else: op.I32_SHL)
+            if c != 0:
+                em.code.int(wide, c)
+                em.code.op(if wide: op.I64_ADD else: op.I32_ADD)
+        .Bits(map, w) =>
+            variant(em, s)?
+            if w > 1:
+                em.code.i32(w.trailing_zeros())
+                em.code.op(op.I32_SHL)
+            entry(em, s, map, w)?
+            if wide:
+                em.code.op(op.I64_EXTEND_I32_U)
+        .Table(values) =>
+            variant(em, s)?
+            table(em, values, wide)
+    em.store(i)
+
+## Loads the entry of static table `values` whose index is on the stack.
+fn table(em: &mut Em, values: &List[u64], wide: bool) -> void:
+    let size: usize = if wide: 8 else: 4
+    let mut bytes: List[u8] = List::with_capacity(size * values.len())
+    for v in values:
+        bytes.extend(v.to_le_bytes().slice(0, size))
+    memory64 := em.link.cx.wasm64
+    em.code.i32(if wide: 3 else: 2)
+    em.code.op(op.I32_SHL)
+    if memory64:
+        em.code.op(op.I64_EXTEND_I32_U)
+    em.code.record(bytes, u32(size), [])
+    em.code.op(if memory64: op.I64_ADD else: op.I32_ADD)
+    em.code.put(if wide: mem(op.I64_LOAD, 0, 3, HEAP) else: mem(op.I32_LOAD, 0, 2, HEAP))
+
+## The packed entry of `map` whose first bit is on the stack (`Em::bit`).
+fn entry(em: &mut Em, s: u32, map: u64, w: u32) -> Result[void, string]:
+    let .Some(vs) = em.link.cx.variants(em.ty_of(s)) else:
+        return .Err("a match plan of no enum")
+    # Wasm takes a shift's count modulo the word, so every entry counts.
+    if vs.len() <= 32 / usize(w):
+        at := em.code.local(I32)
+        em.code.set(at)
+        em.code.i32(u32(map & LOW32))
+        em.code.get(at)
+        em.code.op(op.I32_SHR_U)
+    else:
+        em.code.op(op.I64_EXTEND_I32_U)
+        at := em.code.local(I64)
+        em.code.set(at)
+        em.code.i64(map)
+        em.code.get(at)
+        em.code.op(op.I64_SHR_U)
+        em.code.op(op.I32_WRAP_I64)
+    if w < 32:
+        em.code.i32((u32(1) << w) - 1)
+        em.code.op(op.I32_AND)
+    .Ok(())
+
+## Pushes whether enum value `s` is in the set `test` names
+## (`Em::tag_test`).
+fn holds(em: &mut Em, s: u32, test: &TagTest) -> Result[void, string]:
+    if em.orderings.contains_key(&s):
+        match ordering.relation(test):
+            .Some((v, invert)) =>
+                decide.is_variant(em, s, v)?
+                if invert:
+                    em.code.op(op.I32_EQZ)
+                return .Ok(())
+            .None => pass
+    match test:
+        .Is(v) => return decide.is_variant(em, s, v)
+        .Mask(m) =>
+            variant(em, s)?
+            return entry(em, s, m, 1)
+        .Below(k) =>
+            variant(em, s)?
+            em.code.i32(k)
+            em.code.op(op.I32_LT_U)
+        .From(k) =>
+            variant(em, s)?
+            em.code.i32(k)
+            em.code.op(op.I32_GE_U)
+    .Ok(())
+
+## Pushes enum value `s`'s variant index (`Em::tag_cell`).
+fn variant(em: &mut Em, s: u32) -> Result[void, string]:
+    flat := place.flat_of(em, em.ty_of(s))?
+    match &flat.disc:
+        .One(k) => em.code.i32(k)
+        .Cell(d) =>
+            if d.enc == .Direct:
+                return decide.cell(em, s, &d)
+            raw := em.code.local(d.leaf.val)
+            decide.cell(em, s, &d)?
+            em.code.set(raw)
+            decide.read_index(em, &d, raw)
+    .Ok(())
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    fn shape(p: Plan?) -> string:
+        match p:
+            .None => "none"
+            .Some(.One(v)) => "one $v"
+            .Some(.Two(.Is(v), yes, no)) => "is $v $yes $no"
+            .Some(.Two(.Mask(m), yes, no)) => "mask $m $yes $no"
+            .Some(.Two(.Below(k), yes, no)) => "below $k $yes $no"
+            .Some(.Two(.From(k), yes, no)) => "from $k $yes $no"
+            .Some(.Line(c, d)) => "line $c $d"
+            .Some(.Bits(map, w)) => "bits $map $w"
+            .Some(.Table(vs)) => "table ${vs.len()}"
+
+    it("picks the cheapest plan that gives every value"):
+        assert_equal(shape(choose(&[(0, 5)], .Some(5), 3, false)), "one 5")
+        assert_equal(shape(choose(&[(0, 5), (1, 6), (2, 6)], .None, 3, false)), "is 0 5 6")
+        assert_equal(
+            shape(choose(&[(0, 0), (1, 0), (2, 1), (3, 1)], .None, 4, false)),
+            "from 2 1 0",
+        )
+        assert_equal(shape(choose(&[(0, 1), (2, 1)], .Some(0), 4, false)), "mask 5 1 0")
+        assert_equal(shape(choose(&[(2, 5), (0, 1), (1, 3)], .None, 3, true)), "line 1 2")
+        assert_equal(shape(choose(&[(0, 4), (1, 7), (2, 1)], .None, 3, false)), "bits 372 4")
+        far := [(u32(0), u64(0)), (1, 123_456), (2, 6), (3, 90012), (4, 124), (5, 7)]
+        assert_equal(shape(choose(&far, .None, 6, false)), "table 6")
+        assert_equal(shape(choose(&far, .Some(7), 1_000_000, false)), "none")

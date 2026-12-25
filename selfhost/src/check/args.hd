@@ -77,10 +77,8 @@ pub fn arguments(
             if sig.variadic && (at >= fixed || free.first() == .Some(fixed)):
                 rest.push(*e)
                 continue
-            if sig.variadic:
-                return .Err("spread before a vararg")
             types := [for k in &free => f.types[*k]]
-            values := spread(ck, *e, &types)?
+            values := spread(ck, *e, &types, sig.variadic)?
             for k in 0..free.len():
                 slots[free[k]] = values[k]
             continue
@@ -191,16 +189,25 @@ fn declared_default(ck: &mut Ck, c: &Member, f: &Formals, earlier: &List[u32], n
 
 ## The spread `e` of a tuple as the values of the inputs `types`, one for
 ## each (`expr.call.spread.inputs`).
-pub fn spread(ck: &mut Ck, whole: usize, types: &List[u32]) -> Result[List[u32], Declined]:
+pub fn spread(
+    ck: &mut Ck,
+    whole: usize,
+    types: &List[u32],
+    vararg: bool,
+) -> Result[List[u32], Declined]:
     e := ck.parts(whole)[0]
     let (r, t0) = ck.expr(e, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
     if ck.shallow(t) == NEVER || ck.is_open(t):
         return .Err("spread of an unknown type")
-    let .Some((elems, rest)) = ck.names.pool.product_parts(t) else:
+    let .Some((fixed, rest)) = ck.names.pool.product_parts(t) else:
         return .Err("spread of no tuple")
-    if rest != NONE:
-        return .Err("spread of a rest tuple")
+    # A rest fills the vararg.
+    if (rest != NONE) != vararg:
+        return .Err("spread of another length")
+    let mut elems = fixed
+    if vararg:
+        elems.push(rest)
     if elems.len() != types.len():
         return .Err("spread of another length")
     let mut out: List[u32] = []

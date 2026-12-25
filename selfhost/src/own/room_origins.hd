@@ -265,3 +265,27 @@ pub fn silent_ends(
         if derefs(b, &p) > 0 || owned_room:
             silent[*i] = holder_origin(b, pool, origins, &p.root, false)
     silent
+
+## Per instruction: a `Drop` that ends a whole local of a local reference
+## type which one whole store fills with a reference made behind a
+## dereference, into storage the caller holds (`lent_reference_ends`): it
+## writes nothing a borrow reads. The end counts nothing
+## (`ref.count.local`), and no instruction of the body releases what it
+## points into. MIR's `StorageDead` of a `&T` local ends no borrow either.
+pub fn lent_ends(b: &Body, pool: &Pool, origins: &Origins) -> List[bool]:
+    let mut ends: List[bool] = List::filled(b.len(), false)
+    for i in 0..b.len():
+        if b.tags[i] != DROP:
+            continue
+        p := view(b, b.a[i])
+        let .Some(local) = p.local() else:
+            continue
+        l := usize(local)
+        param := b.local_flags[l] & L_PARAM != 0
+        if param || !p.whole() || !local_reference(pool, b.local_ty[l]):
+            continue
+        place := origins.place[b.len() + l]
+        if place != NONE:
+            from := view(b, place)
+            ends[i] = derefs(b, &from) > 0 && holder_origin(b, pool, origins, &from.root, true)
+    ends

@@ -1,0 +1,937 @@
+## Values passed and kept by address: a port of
+## `crates/hd_wasm/src/emit/indirect.rs`. A struct, tuple or enum of more
+## than `INDIRECT` values goes to an instance's *worker*,
+## `Sym.Part(key, .Indirect)`, as the address of its bits on the shadow
+## stack, and a result of such a type is written into a block its caller
+## provides: rustc's `PassMode::Indirect` and its `sret` pointer. A local of
+## such a type that is stored once lives in a slot of one frame block, as
+## rustc's `LocalRef::Place`, and a literal or a worker's result that heads
+## there is written in place. The instance's own symbol stays the leaf ABI,
+## a wrapper that spills its parameters, as GHC's worker/wrapper split.
+##
+## Cost: each plan visits its sub-body's instructions once, and each value
+## it places once, from a work list. The use counts are one pass over the
+## body, shared by its instances and closures.
+use pkg.emit.cell
+use pkg.emit.code.{ABSOLUTE, F32, HEAP}
+use pkg.emit.count.Lies
+use pkg.emit.emitter.Em
+use pkg.emit.frame
+use pkg.emit.layout.{COUNTED, Leaf, Mem, Members, Part}
+use pkg.emit.op
+use pkg.emit.own
+use pkg.emit.place
+use pkg.emit.provider
+use pkg.emit.place.{Src, memory, store_src}
+use pkg.emit.request.{SUSPENDS, Target}
+use pkg.emit.sym.{DataAddr, Part as SymPart, Sym}
+use pkg.emit.unit.Func
+use pkg.emit.value.borrowed_alias
+use pkg.hash.xxh3.Hash128
+use pkg.tir.body.{Body, Place, PlaceRoot, Proj, READ_BORROW, READ_COPY, READ_MOVE, is_const}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use pkg.types.pool.STRING
+use std.mem.replace
+
+## The values one function keeps or writes in memory.
+pub struct Homes:
+    ## Each local kept in memory, a parameter or one in the frame block:
+    ## the local that holds an address, and the bytes past it. The
+    ## parameters among them.
+    pub locals: Map[u32, (u32, u32)] = {}
+    params: Map[u32, bool] = {}
+    ## Every parameter of the function.
+    here: Map[u32, bool] = {}
+    ## The frame block, its address local and size.
+    pub block: (u32, u32)? = .None
+    ## The values stored whole into such a local, and the borrowed reads
+    ## one only names again.
+    copies: List[u32] = []
+    aliased: Map[u32, bool] = {}
+    ## The reads that only pass their address on, and where each such
+    ## value, or a kept result, lies.
+    forward: Map[u32, bool] = {}
+    pub vals: Map[u32, (u32, u32)] = {}
+    ## Where a copy loaded from memory was read (`Em::copied_from`).
+    pub copied: Map[u32, (u32, u32)] = {}
+    ## The parameter that holds the address of the result's block, and the
+    ## result's type.
+    pub result: (u32, u32)? = .None
+    ## The values planned in place, and those written there already.
+    pub placed: Map[u32, (u32, u32)] = {}
+    pub written: Map[u32, bool] = {}
+    ## The calls whose result stays in its block for the next one, and
+    ## those blocks.
+    keep: Map[u32, bool] = {}
+    blocks: Map[u32, (u32, u32)] = {}
+
+impl Homes:
+    pub fn new(params: &List[u32]) -> Homes:
+        let mut here: Map[u32, bool] = {}
+        for l in params:
+            here[*l] = true
+        Homes { here }
+
+    ## Keeps parameter `l` where the address in local `at` says.
+    pub fn param(&mut self, l: u32, at: u32) -> void:
+        self.locals[l] = (at, 0)
+        self.params[l] = true
+
+    ## Whether value `v` was planned in place and is written there.
+    pub fn is_written(&self, v: u32) -> bool:
+        self.placed.contains_key(&v) && self.written.contains_key(&v)
+
+fn round8(x: u32) -> u32:
+    (x + 7) & ~7
+
+## Pushes the address in local `at` plus `off` (`indirect::address`).
+pub fn address(em: &mut Em, at: u32, off: u32) -> void:
+    em.code.get(at)
+    if off != 0:
+        em.code.addr_add(off)
+
+## Copies `size` bytes from `from` to `to`, each a local and an offset.
+fn copy(em: &mut Em, to: (u32, u32), from: (u32, u32), size: u32) -> void:
+    address(em, to._0, to._1)
+    address(em, from._0, from._1)
+    em.code.addr(size)
+    em.code.op1(op.MEMORY_COPY, HEAP)
+
+## How often value `v` is an operand, its `Drop`s among them
+## (`indirect::value_uses`).
+fn uses(em: &mut Em, v: u32) -> u32:
+    match em.operands_of.get(&em.body_at):
+        .Some(counts) => return counts[usize(v)]
+        .None => pass
+    counts := value_uses(&*(em.b))
+    n := counts[usize(v)]
+    em.operands_of[em.body_at] = counts
+    n
+
+fn value_uses(b: &Body) -> List[u32]:
+    let mut out: List[u32] = List::filled(b.len(), 0)
+    let mut words: List[Operand] = []
+    for i in 0..b.len():
+        slots(b, i, &mut words)
+        for w in &words:
+            if w.slot.is_value() && w.value != NONE && !is_const(w.value):
+                out[usize(w.value)] += 1
+    out
+
+fn is_inst(v: u32) -> bool:
+    v != NONE && !is_const(v)
+
+fn all_fields(proj: &List[Proj]) -> bool:
+    place.fields(proj).is_some()
+
+## Whether a value of `t` kept by address is released from it at its drop
+## (`Em::released`).
+fn released(em: &mut Em, t: u32) -> bool:
+    em.tracked(t) || em.link.cx.holds_drop(t)
+
+## Whether each proper prefix of field path `path` into a `t` names a field
+## kept by address, so that a drop that skips the moved field opens only
+## those (`indirect::moves_through_addresses`).
+fn through_addresses(em: &mut Em, t: u32, path: &List[u32]) -> bool:
+    let ty = t
+    for k in 0..path.len():
+        if k + 1 == path.len():
+            return true
+        ty = em.link.cx.members(ty).tys[usize(path[k])]
+        if !em.link.cx.by_address(ty):
+            return false
+    true
+
+# What direct calls take and give.
+
+## The callee of a direct call to a worker, and what the call lends it.
+struct Worker:
+    callee: usize
+    lends: u64
+
+## The worker that call `i` reaches, when its arguments line up with the
+## worker's parameters one to one (`Em::worker_abi`).
+fn worker(em: &Em, i: u32) -> Worker?:
+    let .Some(.Call(c)) = em.calls.get(&i) else:
+        return .None
+    let .Instance(at) = c.kind else:
+        return .None
+    callee := &em.link.callees[usize(at)]
+    if callee.flags & SUSPENDS != 0 || callee.by_address.is_empty():
+        return .None
+    n := em.b.call_args(usize(i)).len()
+    if callee.by_address.len() != n + 1 || callee.params.len() != n:
+        return .None
+    .Some(Worker { callee: usize(at), lends: c.lends | callee.promoted })
+
+## Whether call `i`'s worker writes its result (`Em::writes_result`).
+fn writes_result(em: &Em, i: u32) -> bool:
+    match worker(em, i):
+        .Some(w) => em.link.callees[w.callee].by_address.last() == .Some(true)
+        .None => false
+
+# Reads and stores.
+
+## Where `Read` `r` of a local kept in memory lies, with its type and the
+## leaves of it, when it names the local or fields of it (`Em::mem_field`).
+struct Field:
+    at: u32
+    off: u32
+    local: u32
+    path: List[u32]
+
+fn field(em: &Em, r: u32) -> Field?:
+    if em.b.tags[usize(r)] != tag.READ:
+        return .None
+    p := em.b.decode_place(em.b.a[usize(r)])?
+    let .Local(l) = p.root else:
+        return .None
+    let (at, off) = em.homes.locals.get(&l).copied()?
+    .Some(Field { at, off, local: l, path: place.fields(&p.proj)? })
+
+## Emits `Read` `i` of a local kept in memory: its address when that only
+## passes on, else its leaves (`Em::mem_read`). Whether it did.
+pub fn read(em: &mut Em, i: u32) -> Result[bool, string]:
+    if em.homes.locals.is_empty():
+        return .Ok(false)
+    let .Some(f) = field(em, i) else:
+        return .Ok(false)
+    declared := em.b.local_ty[usize(f.local)]
+    let (_, part) = place.fold(em, declared, &f.path)?
+    if em.homes.forward.contains_key(&i):
+        em.homes.vals[i] = (f.at, f.off + part.offset)
+        return .Ok(true)
+    m := memory(em, declared)?
+    for k in part.first..part.first + part.count:
+        em.code.get(f.at)
+        em.code.load(&m.leaves[k], f.off)
+    em.store(i)?
+    .Ok(true)
+
+## Emits `Store` `i` of `v` in the whole of a local kept in memory: nothing
+## for a value written there already, a copy for one in memory, else its
+## leaves (`Em::mem_store`). Whether it did.
+pub fn store(em: &mut Em, i: u32, v: u32) -> Result[bool, string]:
+    if em.homes.locals.is_empty():
+        return .Ok(false)
+    let .Some(p) = em.b.decode_place(em.b.a[usize(i)]) else:
+        return .Ok(false)
+    let .Local(l) = p.root else:
+        return .Ok(false)
+    let .Some(to) = em.homes.locals.get(&l).copied() else:
+        return .Ok(false)
+    if !p.proj.is_empty():
+        return .Ok(false)
+    if em.homes.written.contains_key(&v) || em.homes.aliased.contains_key(&v):
+        return .Ok(true)
+    m := memory(em, em.b.local_ty[usize(l)])?
+    match em.homes.vals.get(&v).copied():
+        .Some(from) => copy(em, to, from, m.size)
+        .None => store_src(em, to._0, to._1, &m.leaves, &.Ref(v))?
+    .Ok(true)
+
+## Releases local `l` kept in memory from its address, whole: its flags
+## guard this (`Em::mem_release`). Whether `l` is such a local.
+pub fn release(em: &mut Em, l: u32) -> Result[bool, string]:
+    let .Some((at, off)) = em.homes.locals.get(&l).copied() else:
+        return .Ok(false)
+    t := em.b.local_ty[usize(l)]
+    if !em.homes.params.contains_key(&l) && !released(em, t):
+        return .Ok(false)
+    way := own.counted(em, t)?
+    match &way:
+        .None => return .Ok(true)
+        _ => pass
+    address(em, at, off)
+    m := memory(em, t)?
+    em.code.helper(.DropParts(m.leaves.clone(), [(0, way)]))
+    .Ok(true)
+
+## `Retain` of copy read `v` whose bits lie in memory, counted where they
+## lie by one address (`Em::retain_where_read`). Whether it is one.
+pub fn retain(em: &mut Em, v: u32) -> Result[bool, string]:
+    t := em.ty_of(v)
+    let (at, off) = match em.homes.vals.get(&v).copied():
+        .Some(home) => home
+        .None =>
+            let .Some(home) = em.homes.copied.remove(&v) else:
+                return .Ok(false)
+            if !em.link.cx.by_address(t):
+                return .Ok(false)
+            match &own.counted(em, t)?:
+                .Shims(s) =>
+                    if !s.retain_at:
+                        return .Ok(false)
+                _ => return .Ok(false)
+            home
+    m := memory(em, t)?
+    own.count_value(em, &Lies.Mem(at, off, m.leaves.clone()), t, true)?
+    .Ok(true)
+
+## Notes that copy read `i` was loaded from local `at` plus `off`.
+pub fn note_copied(em: &mut Em, i: u32, at: u32, off: u32) -> void:
+    if em.b.b[usize(i)] == READ_COPY:
+        em.homes.copied[i] = (at, off)
+
+# Plans.
+
+## The reads of a local that this sub-body's direct calls pass by address
+## and that can pass as one: a move, a read that counts nothing, a copy to
+## a callee that owns it, or a lent place (`Em::worker_reads`).
+fn worker_reads(em: &mut Em) -> List[u32]:
+    b := em.b
+    let mut out: List[u32] = []
+    for i in &em.facts.rows[usize(em.sub)].clone():
+        if b.tags[usize(*i)] != tag.CALL:
+            continue
+        let .Some(w) = worker(em, *i) else:
+            continue
+        args := b.call_args(usize(*i))
+        for k in 0..args.len():
+            r := args[k]
+            if (
+                !em.link.callees[w.callee].by_address[k]
+                || !is_inst(r)
+                || b.tags[usize(r)] != tag.READ
+            ):
+                continue
+            rooted := match b.decode_place(b.a[usize(r)]):
+                .Some(p) =>
+                    match p.root:
+                        .Local(_) => true
+                        _ => false
+                .None => false
+            if !rooted:
+                continue
+            mode := b.b[usize(r)]
+            t := em.ty_of(r)
+            lent := k < 64 && (w.lends >> u64(k)) & 1 == 1
+            owned := !lent && em.link.cx.holds(t, COUNTED)
+            if mode == READ_MOVE || !em.tracked(t) || mode == READ_COPY && owned || lent:
+                out.push(r)
+    out
+
+## The reads that only pass on as an address, at their one use
+## (`Em::forwarded`).
+fn forwarded(em: &mut Em) -> Map[u32, bool]:
+    let mut out: Map[u32, bool] = {}
+    if em.homes.locals.is_empty():
+        return out
+    let mut candidates = replace(&mut em.homes.copies, [])
+    candidates.extend(worker_reads(em))
+    if em.homes.result.is_some():
+        for i in &em.facts.rows[usize(em.sub)].clone():
+            if em.b.tags[usize(*i)] == tag.RETURN && is_inst(em.b.a[usize(*i)]):
+                candidates.push(em.b.a[usize(*i)])
+    for r in candidates:
+        if field(em, r).is_some() && uses(em, r) == 1:
+            out[r] = true
+    out
+
+## The calls whose result stays in its block for the call right after,
+## which takes it by address at its one use (`Em::kept_results`): nothing
+## runs between the two, so nothing leaves the block reserved.
+fn kept_results(em: &mut Em) -> Map[u32, bool]:
+    b := em.b
+    let mut out: Map[u32, bool] = {}
+    for blk in &em.facts.rows[usize(em.sub)].clone():
+        if b.tags[usize(*blk)] != tag.BLOCK:
+            continue
+        items := em.items(b.a[usize(*blk)])
+        for k in 1..items.len():
+            r := items[k - 1]
+            c := items[k]
+            if (
+                b.tags[usize(r)] != tag.CALL
+                || b.tags[usize(c)] != tag.CALL
+                || !writes_result(em, r)
+            ):
+                continue
+            let .Some(w) = worker(em, c) else:
+                continue
+            args := b.call_args(usize(c))
+            let takes = false
+            for n in 0..args.len():
+                takes = takes || args[n] == r && em.link.callees[w.callee].by_address[n]
+            if takes && uses(em, r) == 1:
+                out[r] = true
+    out
+
+## Plans what this function writes in place, then which calls and reads
+## pass addresses on, once its locals in memory are known.
+pub fn plan(em: &mut Em, tail: u32) -> Result[void, string]:
+    match em.homes.result:
+        .Some((base, _)) =>
+            let mut roots = [tail]
+            for i in &em.facts.rows[usize(em.sub)].clone():
+                if em.b.tags[usize(*i)] == tag.RETURN && em.b.b[usize(*i)] == NONE:
+                    roots.push(em.b.a[usize(*i)])
+            for r in roots:
+                if is_inst(r) && uses(em, r) <= 1:
+                    place_at(em, r, base, 0)?
+        .None => pass
+    em.homes.keep = kept_results(em)
+    em.homes.forward = forwarded(em)
+    .Ok(())
+
+## Plans `root`, headed for local `base` plus `off`, written there: a
+## literal's fields, a wrapper's value, each arm of a branch, and a call to
+## a worker that writes its result (`Em::plan_in_place`).
+fn place_at(em: &mut Em, root: u32, base: u32, off: u32) -> Result[void, string]:
+    b := em.b
+    let mut work = [(root, off)]
+    while true:
+        let .Some((r, off)) = work.pop() else:
+            break
+        at := usize(r)
+        t := b.tags[at]
+        if (
+            (t == tag.NEW_STRUCT || t == tag.NEW_TUPLE)
+            && em.link.cx.by_address(b.ty[at])
+            && constant(em, r)?.is_some()
+        ):
+            em.homes.placed[r] = (base, off)
+            continue
+        if t == tag.SCOPE:
+            # An inlined call's wrapper, which one `Break` leaves.
+            let .Some(v) = b.wrapper_value(at) else:
+                continue
+            blk := b.a[at]
+            once := em.facts.breaks.get(&blk).copied() == .Some(1)
+            if once && is_const(v) == false && uses(em, v) == 1:
+                em.homes.placed[r] = (base, off)
+                em.homes.placed[blk] = (base, off)
+                work.push((v, off))
+            continue
+        if t == tag.IF || t == tag.MATCH:
+            let mut arms = b.record(b.b[at])
+            if t == tag.MATCH:
+                arms = arms.slice(1, arms.len())
+            let whole = true
+            for a in &arms:
+                whole = whole && *a != NONE && b.tags[usize(*a)] == tag.BLOCK
+            if !whole:
+                continue
+            em.homes.placed[r] = (base, off)
+            for a in &arms:
+                em.homes.placed[*a] = (base, off)
+                v := em.live_tail(*a)
+                if is_inst(v) && uses(em, v) == 1:
+                    work.push((v, off))
+            continue
+        if t == tag.READ:
+            em.homes.copies.push(r)
+            continue
+        if t == tag.CALL:
+            if writes_result(em, r):
+                em.homes.placed[r] = (base, off)
+            continue
+        if (
+            t == tag.NEW_STRUCT && em.link.cx.newtype(b.ty[at]).is_some()
+            || t == tag.NEW_TUPLE && b.a[at] != NONE
+            || t != tag.NEW_STRUCT && t != tag.NEW_TUPLE
+        ):
+            continue
+        em.homes.placed[r] = (base, off)
+        members := b.record(b.b[at])
+        ms := em.link.cx.members(b.ty[at])
+        for k in 0..members.len():
+            f := members[k]
+            if !is_inst(f) || uses(em, f) != 1:
+                continue
+            u := b.tags[usize(f)]
+            if u == tag.READ:
+                em.homes.copies.push(f)
+            else if (
+                u == tag.CALL
+                || u == tag.NEW_STRUCT
+                || u == tag.NEW_TUPLE
+                || u == tag.SCOPE
+                || u == tag.IF
+                || u == tag.MATCH
+            ):
+                work.push((f, off + ms.parts[k].offset))
+    .Ok(())
+
+## What the body does with one local: its whole stores, and the last value
+## stored.
+struct Seen:
+    stores: u32
+    value: u32
+    ok: bool = true
+
+## Plans the locals this function keeps in its frame block
+## (`Em::frame_locals`): one stored whole once, with a value that lands
+## there without its leaves, and otherwise only read, whole or by fields,
+## or dropped whole.
+pub fn frame_locals(em: &mut Em) -> Result[void, string]:
+    b := em.b
+    let mut seen: Map[u32, Seen] = {}
+    let mut moves: List[(u32, u32, List[u32])] = []
+    let mut moved_from: Map[u32, bool] = {}
+    let mut whole_reads: List[(u32, u32)] = []
+    let mut dropped: Map[u32, bool] = {}
+    for row in &em.facts.rows[usize(em.sub)].clone():
+        i := usize(*row)
+        t := b.tags[i]
+        if t != tag.READ && t != tag.STORE && t != tag.REF && t != tag.DROP && t != tag.LOAN_END:
+            continue
+        let .Some(p) = b.decode_place(b.a[i]) else:
+            continue
+        let .Local(l) = p.root else:
+            continue
+        let mut s = seen.remove(&l).unwrap_or(Seen { stores: 0, value: NONE })
+        path := place.fields(&p.proj)
+        if !s.ok:
+            pass
+        else if t == tag.READ && path.is_some():
+            if p.proj.is_empty():
+                whole_reads.push((l, *row))
+            else if b.b[i] == READ_MOVE:
+                moves.push((l, *row, path.unwrap()))
+            if b.b[i] == READ_MOVE:
+                moved_from[l] = true
+        else if t == tag.STORE && p.proj.is_empty() && b.b[i] != NONE:
+            s.stores += 1
+            s.value = b.b[i]
+            slot_store(em, l, *row, b.b[i])?
+        else if t == tag.DROP && path.is_some():
+            dropped[l] = true
+        else:
+            s.ok = false
+        seen[l] = s
+    # A move that passes a field not kept by address rules its local out.
+    let mut far: Map[u32, bool] = {}
+    for (l, i, path) in &moves:
+        t := b.local_ty[usize(l)]
+        if far.contains_key(&l) || !em.tracked(b.ty[usize(i)]) && !em.link.cx.holds_drop(t):
+            continue
+        if !through_addresses(em, t, path):
+            far[l] = true
+    # So does a whole read that would load a counted local's leaves.
+    let mut whole: Map[u32, bool] = {}
+    if !whole_reads.is_empty():
+        let mut passed: Map[u32, bool] = {}
+        for r in worker_reads(em):
+            passed[r] = true
+        for (l, r) in &whole_reads:
+            if !passed.contains_key(&r) || uses(em, r) != 1:
+                whole[l] = true
+    let mut order = [for l in seen.keys() => *l]
+    order.sort()
+    let base = NONE
+    let size: u32 = 0
+    let mut kept: List[u32] = []
+    for l in order:
+        s := &seen[&l]
+        v := s.value
+        if !s.ok || s.stores != 1 || !is_inst(v):
+            continue
+        made := b.tags[usize(v)]
+        lands := made == tag.READ || made == tag.NEW_STRUCT || made == tag.NEW_TUPLE
+        if !lands && !(made == tag.CALL && writes_result(em, v)):
+            continue
+        if (
+            em.homes.here.contains_key(&l)
+            || em.homes.locals.contains_key(&l)
+            || em.facts.captured.contains_key(&l)
+            || em.is_cell(l)
+        ):
+            continue
+        t := b.local_ty[usize(l)]
+        if !em.link.cx.by_address(t):
+            continue
+        single := uses(em, v) == 1
+        mode := b.b[usize(v)]
+        if (
+            made == tag.READ
+            && mode == READ_BORROW
+            && single
+            && !moved_from.contains_key(&l)
+            && !dropped.contains_key(&l)
+            && !whole.contains_key(&l)
+        ):
+            kept.push(l)
+            continue
+        out := if released(em, t):
+            copied := made == tag.READ && mode != READ_MOVE
+            whole.contains_key(&l) || far.contains_key(&l) || !single || copied
+        else:
+            dropped.contains_key(&l)
+        if !out:
+            kept.push(l)
+    if kept.is_empty():
+        return .Ok(())
+    base = em.code.local(em.code.ptr())
+    for l in kept:
+        v := seen[&l].value
+        t := b.local_ty[usize(l)]
+        if b.tags[usize(v)] == tag.READ:
+            # Copied only from memory: a parameter or a local before it.
+            let .Some(f) = field(em, v) else:
+                continue
+            if b.b[usize(v)] == READ_BORROW:
+                let (_, part) = place.fold(em, b.local_ty[usize(f.local)], &f.path)?
+                em.homes.locals[l] = (f.at, f.off + part.offset)
+                em.homes.copies.push(v)
+                em.homes.aliased[v] = true
+                continue
+        off := size
+        size = round8(size + memory(em, t)?.size)
+        em.homes.locals[l] = (base, off)
+        if uses(em, v) == 1:
+            em.homes.copies.push(v)
+            place_at(em, v, base, off)?
+    if size != 0:
+        em.homes.block = .Some((base, size))
+    .Ok(())
+
+## Plans `v`, which `Store` `i` declares slot local `l` with, in the slot.
+fn slot_store(em: &mut Em, l: u32, i: u32, v: u32) -> Result[void, string]:
+    let .Some(off) = em.slots.get(&l).copied() else:
+        return .Ok(())
+    if em.cells.get(&l) != .Some(&i) || !is_inst(v) || uses(em, v) != 1:
+        return .Ok(())
+    t := em.b.tags[usize(v)]
+    if t != tag.CALL && t != tag.NEW_STRUCT && t != tag.NEW_TUPLE && t != tag.SCOPE:
+        return .Ok(())
+    if own.store_releases(em, i) || !em.link.cx.by_address(em.b.local_ty[usize(l)]):
+        return .Ok(())
+    base := cell.frame_base(em)?
+    em.homes.copies.push(v)
+    place_at(em, v, base, off)
+
+# Writing in place.
+
+## Writes `r`, the tail that `user` reads, where `dest` is planned
+## (`Em::placed_tail`). Whether it is planned.
+pub fn tail(em: &mut Em, r: u32, dest: u32, user: u32) -> Result[bool, string]:
+    let .Some(to) = em.homes.placed.get(&dest).copied() else:
+        return .Ok(false)
+    if !em.homes.written.contains_key(&r):
+        m := memory(em, em.b.ty[usize(dest)])?
+        match em.homes.vals.get(&r).copied():
+            .Some(from) => copy(em, to, from, m.size)
+            .None =>
+                _ := own.take(em, r, user)
+                store_src(em, to._0, to._1, &m.leaves, &.Ref(r))?
+    em.homes.written[dest] = true
+    .Ok(true)
+
+## Writes literal `i` where it is planned, each of `members` that is not
+## there already (`Em::write_in_place`).
+pub fn write(em: &mut Em, i: u32, members: &List[u32]) -> Result[void, string]:
+    let (base, off) = em.homes.placed[&i]
+    if write_constant(em, i, base, off)?:
+        return .Ok(())
+    borrowed := borrowed_alias(&*(em.b), i).is_some()
+    ms := em.link.cx.members(em.ty_of(i))
+    for k in 0..members.len():
+        r := members[k]
+        if em.homes.written.contains_key(&r):
+            continue
+        t := ms.tys[k]
+        at := off + ms.parts[k].offset
+        m := memory(em, t)?
+        match em.homes.vals.get(&r).copied():
+            .Some(from) =>
+                copy(em, (base, at), from, m.size)
+                continue
+            .None => pass
+        if !borrowed:
+            own.consume(em, r, i)?
+        store_src(em, base, at, &m.leaves, &.Ref(r))?
+    em.homes.written[i] = true
+    .Ok(())
+
+## Copies literal `r` from the static data, when it is all constants of a
+## type kept by address (`Em::write_constant`). Whether it did.
+fn write_constant(em: &mut Em, r: u32, base: u32, off: u32) -> Result[bool, string]:
+    if !is_inst(r):
+        return .Ok(false)
+    t := em.ty_of(r)
+    if !em.link.cx.by_address(t):
+        return .Ok(false)
+    let .Some(at) = constant(em, r)? else:
+        return .Ok(false)
+    size := memory(em, t)?.size
+    address(em, base, off)
+    em.code.static_addr(at)
+    em.code.addr(size)
+    em.code.op1(op.MEMORY_COPY, HEAP)
+    em.homes.written[r] = true
+    .Ok(true)
+
+## The static data that holds `root`'s bits, when it is a literal of
+## constants only; a part that is itself kept by address makes it none
+## (`constant::allocation`). Cost: the literal's nodes and bytes.
+fn constant(em: &mut Em, root: u32) -> Result[DataAddr?, string]:
+    b := em.b
+    let mut work = [(root, 0u32, true)]
+    let mut constants: List[(u32, u32)] = []
+    let mut tags: List[(u32, Leaf, u32)] = []
+    while true:
+        let .Some((r, off, whole)) = work.pop() else:
+            break
+        if r == NONE:
+            return .Ok(.None)
+        if is_const(r):
+            constants.push((r, off))
+            continue
+        at := usize(r)
+        t := b.ty[at]
+        if !whole && em.link.cx.by_address(t):
+            return .Ok(.None)
+        g := b.tags[at]
+        if g == tag.SCOPE:
+            let .Some(v) = b.wrapper_value(at) else:
+                return .Ok(.None)
+            work.push((v, off, whole))
+        else if g == tag.BLOCK && b.b[at] != NONE:
+            work.push((b.b[at], off, whole))
+        else if g == tag.NEW_STRUCT && em.link.cx.newtype(t).is_some():
+            work.push((b.record(b.b[at])[0], off, whole))
+        else if g == tag.NEW_STRUCT || g == tag.NEW_TUPLE && b.a[at] == NONE:
+            ms := em.link.cx.members(t)
+            values := b.record(b.b[at])
+            for n in 0..values.len():
+                k := values.len() - 1 - n
+                work.push((values[k], off + ms.parts[k].offset, false))
+        else if g == tag.NEW_VARIANT && em.link.cx.is_value(t):
+            flat := place.flat_of(em, t)?
+            match &flat.disc:
+                .Cell(d) =>
+                    match d.enc.raw(b.a[at]):
+                        .Some(raw) => tags.push((off, d.leaf.after(0), raw))
+                        .None => pass
+                .One(_) => pass
+            values := b.record(b.b[at])
+            for n in 0..values.len():
+                k := values.len() - 1 - n
+                work.push((values[k], off + flat.offsets[usize(b.a[at])][k], false))
+        else:
+            return .Ok(.None)
+    m := memory(em, b.ty[usize(root)])?
+    let mut bytes: List[u8] = List::filled(usize(m.size), 0)
+    let mut relocs: List[(u32, DataAddr)] = []
+    for (off, leaf, raw) in &tags:
+        place.write_leaf(&mut bytes, off, &leaf, u64(raw))
+    for (r, off) in &constants:
+        place.write_constant(em, r, off, &mut bytes, &mut relocs)?
+    .Ok(.Some(em.code.record(bytes, m.align, relocs)))
+
+## Stores `r` as this function's result, in the block at `base`
+## (`Em::store_result`): the tail moves out to the root, `user`, and a
+## `return` at its only use, unless it is borrowed.
+pub fn give(em: &mut Em, r: u32, base: u32, t: u32, user: u32?) -> Result[void, string]:
+    if em.homes.written.contains_key(&r) || write_constant(em, r, base, 0)?:
+        return .Ok(())
+    m := memory(em, t)?
+    match em.homes.vals.get(&r).copied():
+        .Some(from) =>
+            copy(em, (base, 0), from, m.size)
+            return .Ok(())
+        .None => pass
+    match user:
+        .Some(u) =>
+            if em.tracked(em.ty_of(r)):
+                _ := own.take(em, r, u)
+        .None => pass
+    store_src(em, base, 0, &m.leaves, &.Ref(r))
+
+# Calls.
+
+## Where a call's worker writes its result: where it is planned, or in a
+## block of the call's own, of a size.
+struct Dest:
+    base: u32
+    off: u32
+    block: u32?
+
+## Emits call `i` through its callee's worker (`Em::call_instance`).
+## `.None` when it has none, else whether the result is written in memory,
+## so that no value is on the stack, and the context made for the call.
+pub fn call(em: &mut Em, i: u32) -> Result[(bool, u32?)?, string]:
+    let .Some(w) = worker(em, i) else:
+        return .Ok(.None)
+    args := em.b.call_args(usize(i))
+    c := &em.link.callees[w.callee]
+    key := c.key
+    params := c.params.clone()
+    ways := c.by_address.clone()
+    t := em.ty_of(i)
+    # The result's block comes before the arguments', so that the two are
+    # given back in order.
+    let dest: Dest? = .None
+    if ways[args.len()]:
+        dest = .Some(
+            match em.homes.placed.get(&i).copied():
+                .Some((base, off)) => Dest { base, off, block: .None }
+                .None =>
+                    size := round8(memory(em, t)?.size)
+                    base := em.code.local(em.code.ptr())
+                    frame.take(&mut em.code, base, size)
+                    Dest { base, off: 0, block: .Some(size) }
+        )
+    block := push_args(em, i, &args, &params, w.lends, &ways)?
+    made := provider.pass_to(em, i, u32(w.callee))?
+    match &dest:
+        .Some(d) => address(em, d.base, d.off)
+        .None => pass
+    em.code.call(Sym.Part(key, SymPart.Indirect))
+    match block:
+        .Some((base, size)) => frame.give(&mut em.code, base, size)
+        .None => pass
+    let written = false
+    match &dest:
+        .Some(d) => written = finish(em, i, &d, t)?
+        .None => pass
+    # At most one kept result is an argument: the item right before.
+    for r in &args:
+        let .Some((base, size)) = em.homes.blocks.remove(r) else:
+            continue
+        if em.homes.blocks.contains_key(&i):
+            em.homes.blocks[i] = (base, size)
+        else:
+            frame.give(&mut em.code, base, size)
+    .Ok(.Some((written, made)))
+
+## After call `i` wrote its result: whether it stays in memory
+## (`Em::dest_written`), else its leaves are on the stack.
+fn finish(em: &mut Em, i: u32, d: &Dest, t: u32) -> Result[bool, string]:
+    let .Some(size) = d.block else:
+        em.homes.written[i] = true
+        return .Ok(true)
+    if em.homes.keep.contains_key(&i):
+        em.homes.vals[i] = (d.base, 0)
+        em.homes.blocks[i] = (d.base, size)
+        em.homes.written[i] = true
+        return .Ok(true)
+    m := memory(em, t)?
+    em.code.push_leaves(d.base, 0, &m.leaves)
+    frame.give(&mut em.code, d.base, size)
+    .Ok(false)
+
+## Pushes the arguments of call `i` to a worker that takes `ways` by
+## address: an address, or one of a block that the leaves are stored in
+## (`Em::push_worker_args`). The block, to give back after the call.
+fn push_args(
+    em: &mut Em,
+    i: u32,
+    args: &List[u32],
+    params: &List[u32],
+    lends: u64,
+    ways: &List[bool],
+) -> Result[(u32, u32)?, string]:
+    # A counted copy read from memory is copied into the block, where its
+    # `Retain` counts it.
+    let mut offs: List[u32?] = []
+    let size: u32 = 0
+    for k in 0..args.len():
+        r := args[k]
+        copied := (
+            em.homes.vals.contains_key(&r)
+            && em.b.b[usize(r)] == READ_COPY
+            && em.tracked(params[k])
+        )
+        if ways[k] && (copied || !em.homes.vals.contains_key(&r)):
+            offs.push(.Some(size))
+            size = round8(size + memory(em, params[k])?.size)
+        else:
+            offs.push(.None)
+    let base = NONE
+    if size != 0:
+        base = em.code.local(em.code.ptr())
+        frame.take(&mut em.code, base, size)
+    for k in 0..args.len():
+        r := args[k]
+        if !ways[k]:
+            own.push_arg(em, i, k, r, params[k], lends)?
+            continue
+        home := em.homes.vals.get(&r).copied()
+        match (home, offs[k]):
+            (.Some(from), .Some(off)) =>
+                copy(em, (base, off), from, memory(em, params[k])?.size)
+                address(em, base, off)
+            (.Some((at, off)), .None) => address(em, at, off)
+            (.None, .Some(off)) =>
+                if em.tracked(params[k]):
+                    own.count_arg(em, i, k, r, params[k], lends)?
+                m := memory(em, params[k])?
+                store_src(em, base, off, &m.leaves, &.Ref(r))?
+                address(em, base, off)
+            (.None, .None) => return .Err("an argument of no block")
+    .Ok(if size != 0: .Some((base, size)) else: .None)
+
+# The leaf ABI.
+
+## Ends the unit of an instance whose worker is written: its own function
+## stores its parameters' leaves in one block, calls the worker, and loads
+## the result (`indirect::wrapper`). `params` and `ret` are its types, and
+## `ways` what the worker takes and gives by address.
+pub fn wrap(
+    em: &mut Em,
+    key: Hash128,
+    params: &List[u32],
+    ret: u32,
+    ways: &List[bool],
+) -> Result[void, string]:
+    let mut own_params: List[u8] = []
+    # Per parameter of the worker: the wrapper's first for it, and the
+    # block offset and type of one by address.
+    let mut plan: List[(u32, (u32, u32)?)] = []
+    let size: u32 = 0
+    for k in 0..params.len():
+        at := u32(own_params.len())
+        vs := em.classes_of(params[k])?
+        own_params.extend(vs.clone())
+        if ways[k]:
+            plan.push((at, .Some((size, params[k]))))
+            size = round8(size + memory(em, params[k])?.size)
+        else:
+            for n in 0..u32(vs.len()):
+                plan.push((at + n, .None))
+    out := ways[params.len()]
+    back := size
+    if out:
+        size = round8(size + memory(em, ret)?.size)
+    made := &em.code.f
+    end := made.params.len() - (if out: 1 else: 0)
+    for v in &made.params.slice(plan.len(), end):
+        plan.push((u32(own_params.len()), .None))
+        own_params.push(*v)
+    results := em.classes_of(ret)?
+    outer := Func {
+        name: "${em.code.f.name}#leaves",
+        params: own_params,
+        results,
+        memory64: em.code.f.memory64,
+    }
+    inner := replace(&mut em.code.f, outer)
+    base := em.code.local(em.code.ptr())
+    frame.take(&mut em.code, base, size)
+    for (at, home) in &plan:
+        let .Some((off, t)) = home else:
+            continue
+        m := memory(em, t)?
+        for k in 0..m.leaves.len():
+            em.code.get(base)
+            em.code.get(at + u32(k))
+            em.code.store_leaf(&m.leaves[k], off)
+    for (at, home) in &plan:
+        match home:
+            .Some((off, _)) => address(em, base, off)
+            .None => em.code.get(at)
+    if out:
+        address(em, base, back)
+    worker := Sym.Part(key, SymPart.Indirect)
+    em.code.call(worker.clone())
+    if out:
+        m := memory(em, ret)?
+        em.code.push_leaves(base, back, &m.leaves)
+    frame.give(&mut em.code, base, size)
+    id := em.code.symbol(worker)
+    em.code.unit.defines.push((id, inner))
+    .Ok(())

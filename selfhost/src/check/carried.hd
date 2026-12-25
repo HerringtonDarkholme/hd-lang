@@ -23,6 +23,8 @@ pub struct Carried:
     # Whether a value of each carried type copies.
     known: Map[u32, bool] = {}
     refused: Map[u32, Refused] = {}
+    # The type parameters that local functions declare.
+    params: Map[u32, bool] = {}
     # The same for the types whose answer rests on the body, and that body.
     here: Map[u32, bool] = {}
     refused_here: Map[u32, Refused] = {}
@@ -81,6 +83,11 @@ impl Carried:
             self.refused_here[t] = why
         else:
             self.refused[t] = why
+
+    ## The type parameter `t` of a local function, which its item does not
+    ## list.
+    pub fn declare(&mut self, t: u32, copies: bool) -> void:
+        self.params[t] = copies
 
     ## Whether a value of the solved type `t` copies, if it is carried. A
     ## walk answers for every type it meets: one that holds a type which does
@@ -150,15 +157,15 @@ impl Carried:
             .Never => .Ok(true)
             .Const(_) => .Ok(true)
             .Param(owner, index) =>
-                .Ok(u.param_copies(owner, index) || b.assumes(t, names.known.copy))
+                match self.params.get(&t):
+                    .Some(copies) => .Ok(*copies)
+                    .None => .Ok(u.param_copies(owner, index) || b.assumes(t, names.known.copy))
             # A `&mut` does not copy (`ref.move`).
             .Ref(_, mutable, counted) => .Ok(counted || !mutable)
             .Adt(id, args) =>
                 match id:
                     .Declared(def) => self.declared(b, def, args, work)
-                    .Product(rest) =>
-                        if rest:
-                            return .Err("rest tuple type")
+                    .Product(_) =>
                         work.extend(pool.list_items(args))
                         .Ok(true)
                     .Sum => .Err("union type")

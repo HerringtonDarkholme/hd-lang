@@ -40,7 +40,7 @@ pub struct Emitted:
 ##
 ## Cost: the bodies' rows, and each distinct type expanded once a program.
 pub fn mutation_targets(
-    pool: &mut Pool,
+    pool: *mut Pool,
     env: *dyn ProgramEnv,
     layout: *dyn Layout,
     all: &Collected,
@@ -87,7 +87,7 @@ pub fn mutation_targets(
 # `work`. A worklist: a chain of field types as long as the program takes
 # no stack.
 fn expand_types(
-    pool: &mut Pool,
+    pool: *mut Pool,
     env: *dyn ProgramEnv,
     layout: *dyn Layout,
     work: List[u32],
@@ -130,7 +130,7 @@ fn expand_types(
                 push_all(pool, args, &mut work)
             _ => pass
 
-fn push_all(pool: &Pool, list: u32, out: &mut List[u32]) -> void:
+fn push_all(pool: *mut Pool, list: u32, out: &mut List[u32]) -> void:
     for t in pool.list_items(list):
         out.push(t)
 
@@ -153,7 +153,7 @@ fn runs_instance(t: &CallTarget) -> bool:
 ##
 ## Cost: one Tarjan walk, linear in instances, targets and flags.
 pub fn coinductive_flags(
-    pool: &mut Pool,
+    pool: *mut Pool,
     env: *dyn ProgramEnv,
     all: &Collected,
     code: &Emitted,
