@@ -103,6 +103,7 @@ export function compilerImports(
         }
         return bytes.length;
       },
+      // oxlint-disable-next-line max-params -- the import takes three slices of the compiler's memory.
       stage(
         packed: number,
         packedLength: number,

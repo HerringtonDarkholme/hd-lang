@@ -60,17 +60,16 @@ const PLACE: [&str; 5] = ["unit", "usable", "test", "published", "outside"];
 /// Writes down `request` and its `answer`, when a bundle holds it. A job
 /// of a traced run asks for what an earlier one did again (`forget`).
 pub(crate) fn note(asked: &mut Asked, request: &str, answer: &[u8]) {
-    match request.split_once(' ') {
-        Some(("place", module)) => {
-            let words = answer.splitn(PLACE.len(), |b| *b == b' ');
-            for (question, word) in PLACE.into_iter().zip(words) {
-                asked.insert(format!("{question} {module}"), word.to_vec());
-            }
+    let Some((question, module)) = request.split_once(' ') else {
+        return;
+    };
+    if question == "place" {
+        let words = answer.splitn(PLACE.len(), |b| *b == b' ');
+        for (question, word) in PLACE.into_iter().zip(words) {
+            asked.insert(format!("{question} {module}"), word.to_vec());
         }
-        Some(("iface" | "rank", _)) => {
-            asked.insert(request.to_owned(), answer.to_vec());
-        }
-        _ => {}
+    } else if matches!(question, "iface" | "rank") {
+        asked.insert(request.to_owned(), answer.to_vec());
     }
 }
 
