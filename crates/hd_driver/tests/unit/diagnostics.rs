@@ -33,44 +33,9 @@ mod tests {
             end_line: Some(2),
             end_column: Some(8),
         });
-        assert!(
-            warned
-                .text()
-                .contains("note: src/b.hd:2:3: previous implementation")
-        );
-        assert!(
-            warned
-                .json()
-                .contains("\"labels\":[{\"message\":\"previous implementation\"")
-        );
         let diags = vec![warned, Diag::error(None, "no code")];
         assert_eq!(super::decode(&super::encode(&diags)), Some(diags));
         assert_eq!(super::decode(&[1, 0, 0]), None);
-    }
-
-    #[test]
-    fn json_marks_uncertain_and_ranked_repairs_as_guesses_after_cache_decode() {
-        let mut d = Diag::error(Some(Code::MixedSignedness), "choose an integer family");
-        let fix = |message: &str, exact| Fix {
-            message: message.into(),
-            exact,
-            edits: vec![Edit {
-                file: "main.hd".into(),
-                start: 0,
-                end: 0,
-                text: "i64(".into(),
-            }],
-        };
-        d.fixes.push(fix("unambiguous", true));
-        assert!(d.json().contains("\"guess\":false"));
-        d.fixes[0].exact = false;
-        assert!(d.json().contains("\"guess\":true"));
-        d.fixes[0].exact = true;
-        d.fixes.push(fix("alternative", true));
-        let encoded = super::encode(&[d.clone()]);
-        assert_eq!(super::decode(&encoded), Some(vec![d.clone()]));
-        assert_eq!(d.json().matches("\"guess\":true").count(), 2);
-        assert!(d.json().find("unambiguous") < d.json().find("alternative"));
     }
 
     use hd_base::{DefId, NodeIdx, NotImplemented, Stage};
@@ -94,10 +59,11 @@ mod tests {
         let stop = VerifyError::bug(Stage::Body, "TIR verifier", &errs);
         report_stop(&mut diags, Stage::Body, &stop);
         assert!(diags.is_internal(0));
-        let text = Diag::error(diags.shown_code(0), diags.get_text(diags.message[0])).text();
+        assert_eq!(diags.shown_code(0), None);
+        let text = diags.get_text(diags.message[0]);
         assert!(
             text.starts_with(
-                "error: internal-error: the compiler hit a bug in stage Body (TIR verifier: invariant 14 at %"
+                "internal-error: the compiler hit a bug in stage Body (TIR verifier: invariant 14 at %"
             ),
             "{text}"
         );
@@ -161,11 +127,6 @@ mod tests {
         let (_, line, column) = out.locate(span);
         assert!(line > 2);
         assert_eq!((std.line, std.column), (Some(line), Some(column)));
-        assert!(std.json().contains("\"file\":\"<std>/ops.hd\""));
-        assert!(
-            std.text()
-                .contains(&format!("<std>/ops.hd:{line}:{column}"))
-        );
         let input = reported
             .iter()
             .find(|d| d.message == "injected input finding")

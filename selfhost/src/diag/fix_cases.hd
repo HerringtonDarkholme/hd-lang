@@ -1,0 +1,274 @@
+# Tests of the fixing rounds ([`pkg.diag.fix`]) on a package of one file,
+# whose check is a function of its text.
+use pkg.diag.fix.{Names, Outcome, Package, Plan, ROUNDS, apply, fix, plan, run}
+use pkg.diag.record.{Edit, Fix, Place, Report}
+use std.collections.Set
+use std.testing.assert_equal
+
+struct Fake:
+    diagnose: fn(string) -> List[Report]
+    checks: usize = 0
+    # Why no file can be written, or what was.
+    refuses: string? = .None
+    written: List[string] = []
+
+impl Package for Fake:
+    fn check(&mut self, texts: &List[string]) -> List[Report]:
+        self.checks += 1
+        (self.diagnose)(texts[0])
+
+    fn write(&mut self, file: usize, text: string) -> Result[void, string]:
+        match self.refuses:
+            .Some(why) => .Err(why)
+            .None =>
+                self.written.push("$file $text")
+                .Ok(())
+
+fn names() -> Names:
+    Names::new(["f.hd"])
+
+fn edit(start: u32, end: u32, text: string) -> Edit:
+    Edit { file: "f.hd", start, end, text }
+
+# An error in `f.hd` with these fix-its.
+fn diag(code: string, message: string, fixes: List[Fix] = []) -> Report:
+    place := Place { file: .Some("f.hd"), line: .Some(1), column: .Some(1) }
+    Report { code: .Some(code), message, place, fixes }
+
+# One whose exact fix-it writes `text` at byte `at`.
+fn inserting(message: string, at: u32, text: string, code: string = "unknown-name") -> Report:
+    diag(code, message, [Fix { message: "insert $text", exact: true, edits: [edit(at, at, text)] }])
+
+# One whose exact fix-it, of the same message, makes these edits.
+fn editing(message: string, edits: List[Edit]) -> Report:
+    diag("unknown-name", message, [Fix { message, exact: true, edits }])
+
+fn planned(diags: List[Report], text: string, lint: bool = false) -> Plan:
+    plan(&diags, &names(), &[text], &Set::new(), lint)
+
+fn messages(p: &Plan) -> string:
+    [for c in &p.changes => c.message].join(", ")
+
+fn fixing(text: string, diagnose: fn(string) -> List[Report]) -> (Outcome, usize):
+    let mut package = Fake { diagnose }
+    done := fix(&mut package, &names(), [text], false)
+    (done, package.checks)
+
+fn outcome(done: &Outcome) -> string:
+    changes := [for c in &done.changes => c.message].join(", ")
+    left := [for d in &done.remaining => d.message].join(", ")
+    "${done.texts[0].trim_end()} | $changes | $left"
+
+# How many steps the overlap tests of `n` fix-its take, each second one at
+# the start of the one before it.
+fn overlap_steps(n: usize) -> usize:
+    text := "x".repeat(n)
+    p := planned([for i in 0..n => inserting("x", u32(i / 2), "y")], text)
+    assert_equal(p.changes.len(), n / 2)
+    assert_equal(apply(&[text], &p.changes)[0].len(), n + n / 2)
+    p.steps
+
+# Fix-it `i` replaces byte `i`'s `x` with `y`; the one at `bad` brings a new
+# diagnostic.
+fn one_bad(text: string, bad: usize) -> List[Report]:
+    let mut out: List[Report] = []
+    for (i, b) in text.to_utf8().into_iter().enumerate():
+        if b == 0x78:
+            out.push(editing("replace $i", [edit(u32(i), u32(i) + 1, "y")]))
+        else if i == bad && b == 0x79:
+            out.push(diag("type-mismatch", "brought by the bad one"))
+    out
+
+tests:
+    # `cli.check.fix.overlap`
+    it("takes the first diagnostic's of two fix-its that insert at one byte"):
+        p := planned(
+            [inserting("a", 0, "a"), inserting("b", 0, "b"), inserting("c", 1, "c")],
+            "xy\n",
+        )
+        assert_equal(messages(&p), "insert a, insert c")
+
+    # A range taken before a byte overlaps an edit at that byte when it
+    # reaches past it, and one that ends there does not; a fix-it whose own
+    # edits overlap is not taken either.
+    it("tests an edit against a range taken around it"):
+        p := planned(
+            [
+                editing("replace", [edit(1, 4, "R")]),
+                editing("inside", [edit(2, 2, "i")]),
+                editing("across", [edit(3, 6, "a")]),
+                editing("around", [edit(0, 9, "o")]),
+                editing("itself", [edit(6, 8, "s"), edit(7, 7, "t")]),
+                editing("after", [edit(4, 4, "A"), edit(0, 1, "Z")]),
+            ],
+            "abcdefgh\n",
+        )
+        assert_equal(messages(&p), "replace, after")
+        assert_equal(apply(&["abcdefgh\n"], &p.changes)[0], "ZRAefgh\n")
+
+    # #1851: a test looks at the taken edits around its own by rank, not at
+    # every one, so ten times the fix-its take about ten times the steps.
+    it("tests overlaps in n log n steps"):
+        small := overlap_steps(1000)
+        large := overlap_steps(10000)
+        assert(small < 1000 * 45, "$small")
+        assert(large < 10000 * 60, "$large")
+        assert(large < small * 14, "$small then $large")
+
+    it("takes only exact fix-its that fit a file of the package"):
+        suggestion := diag(
+            "unknown-name",
+            "a",
+            [Fix { message: "s", exact: false, edits: [edit(0, 0, "a")] }],
+        )
+        manifest := editing("b", [Edit { file: "hd.toml", start: 0, end: 0, text: "b" }])
+        dependency := editing("c", [Edit { file: "<std>/list.hd", start: 0, end: 0, text: "c" }])
+        diags := [
+            suggestion,
+            manifest,
+            dependency,
+            editing("none", []),
+            inserting("past", 9, "d"),
+            inserting("inside a character", 1, "e"),
+            editing("backwards", [edit(2, 0, "f")]),
+        ]
+        assert_equal(messages(&planned(diags, "é\n")), "")
+
+    it("edits the manifest for a missing capability only"):
+        grants := Names::new(["f.hd", "hd.toml"])
+        write := Fix {
+            message: "grant",
+            exact: true,
+            edits: [Edit { file: "hd.toml", start: 0, end: 0, text: "x" }],
+        }
+        diags := [
+            diag("missing-capability", "a", [write.clone()]),
+            diag("unknown-name", "b", [write]),
+        ]
+        p := plan(&diags, &grants, &["", "y"], &Set::new(), false)
+        assert_equal(p.changes.len(), 1)
+        assert_equal(p.changes[0].diag.code, .Some("missing-capability"))
+        assert_equal(apply(&["", "y"], &p.changes), ["", "xy"])
+
+    # Lint fixing has a semantic allowlist in addition to exact edits.
+    it("takes for lint only the rule that keeps behavior"):
+        diags := [
+            inserting("changes the entry point", 0, "pub ", code="private-main"),
+            inserting("redundant mut", 1, "", code="redundant-let-mut"),
+        ]
+        p := planned(diags, "xy\n", lint=true)
+        assert_equal([for c in &p.changes => c.diag.message], ["redundant mut"])
+
+    it("places a change at its first edit, in the text it applies to"):
+        p := planned([inserting("a", 6, "a"), inserting("b", 0, "b")], "é\nxéy\n")
+        assert_equal([for c in &p.changes => (c.line, c.column)], [(2, 3), (1, 1)])
+
+    # `cli.check.fix.overlap`, `cli.check.fix.rounds`: at its new offset.
+    it("leaves an overlapped fix-it to the next round"):
+        let (done, _) = fixing(
+            "x\n",
+            fn(text): [for c in ["a", "b"] if !text.contains(c) => inserting(c, 0, c)]
+        )
+        assert_equal(outcome(&done), "bax | insert a, insert b | ")
+
+    # `cli.check.fix.rounds`: the diagnostic the second fix-it mends was there
+    # before, so it is no new one.
+    it("applies a fix-it that the first one makes possible"):
+        let (done, _) = fixing("x\n", fn(text):
+            let mut out: List[Report] = []
+            if !text.contains("a"):
+                out.push(inserting("a", 0, "a"))
+            if !text.contains("b"):
+                out.push(
+                    if text.contains("a"):
+                        inserting("b", 0, "b", code="type-mismatch")
+                    else:
+                        diag("type-mismatch", "b")
+                )
+            out
+        )
+        assert_equal(outcome(&done), "bax | insert a, insert b | ")
+
+    # `cli.check.fix.safe`
+    it("reverts a fix-it that adds a diagnostic, and keeps the rest"):
+        let (done, _) = fixing("xy\n", fn(text):
+            let mut out: List[Report] = []
+            if !text.contains("a"):
+                out.push(inserting("a", 0, "a"))
+            out.push(
+                if text.contains("z"):
+                    diag("type-mismatch", "brought by z")
+                else:
+                    inserting("z", 1, "z")
+            )
+            out
+        )
+        assert_equal(outcome(&done), "axy | insert a | z")
+
+    it("offers a fix-it that an unsafe one overlapped in the next round"):
+        let (done, _) = fixing("x\n", fn(text):
+            if text.contains("z"):
+                return [diag("type-mismatch", "brought by z")]
+            let mut out = [inserting("z", 0, "z")]
+            if !text.contains("b"):
+                out.push(inserting("b", 0, "b"))
+            out
+        )
+        assert_equal(outcome(&done), "bx | insert b | z")
+
+    # `cli.check.fix.rounds`
+    it("stops at the bound"):
+        let (done, checks) = fixing("x\n", fn(_text): [inserting("again", 0, "q")])
+        assert_equal(done.texts[0], "${"q".repeat(ROUNDS)}x\n")
+        assert_equal(checks, ROUNDS + 1)
+
+    # `cli.check.fix.safe`: the first check, the round of all, then two for
+    # each of 10 halvings. The next check offers only the rejected fix-it,
+    # which is skipped, so no round follows. Trying each in turn takes 1,002.
+    it("finds one unsafe fix-it among 1,000 in 22 checks"):
+        let (done, checks) = fixing("x".repeat(1000), fn(text): one_bad(text, 637))
+        assert_equal(done.changes.len(), 999)
+        assert_equal(done.texts[0], "${"y".repeat(637)}x${"y".repeat(362)}")
+        assert_equal(checks, 22)
+
+    it("changes nothing with no fix-it"):
+        let (done, checks) = fixing("x\n", fn(_text): [diag("type-mismatch", "no fix-it")])
+        assert_equal(outcome(&done), "x |  | no fix-it")
+        assert_equal(checks, 1)
+
+    it("counts a diagnostic that comes twice where it came once as added"):
+        let (done, _) = fixing("x\n", fn(text):
+            let mut out = [diag("type-mismatch", "same")]
+            if text.contains("z"):
+                out.push(diag("type-mismatch", "same"))
+            else:
+                out.push(inserting("z", 0, "z"))
+            out
+        )
+        assert_equal(outcome(&done), "x |  | same, z")
+
+    it("writes what changed and prints what it did"):
+        diagnose := fn(text: string) -> List[Report]:
+            if text.contains("a"):
+                [diag("type-mismatch", "left")]
+            else:
+                [inserting("a", 1, "a"), diag("type-mismatch", "left")]
+        let mut package = Fake { diagnose }
+        done := run(&mut package, "check", &names(), ["xy\n"], false)
+        assert_equal(package.written, ["0 xay\n"])
+        assert(done.failed)
+        assert_equal(
+            done.text,
+            "fixed: f.hd:1:2: unknown-name: insert a\nerror: f.hd:1:1: type-mismatch: left\ncheck result: FAILED. fixed: 1; errors: 1; warnings: 0\n",
+        )
+
+    it("reports a file that could not be written, and not its fix-its"):
+        let mut package = Fake {
+            diagnose: fn(text): [for c in ["a"] if !text.contains(c) => inserting(c, 0, c)],
+            refuses: .Some("read-only"),
+        }
+        done := run(&mut package, "lint", &names(), ["x\n"], false)
+        assert_equal(
+            done.text,
+            "error: f.hd: read-only\nlint result: FAILED. fixed: 0; errors: 1; warnings: 0\n",
+        )
