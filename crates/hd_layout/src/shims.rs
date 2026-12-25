@@ -229,12 +229,6 @@ impl Counts {
         if let Some(&h) = self.shapes.get(&t) {
             return Ok(h);
         }
-        let std_hash = |v: &dyn Fn(&mut std::collections::hash_map::DefaultHasher)| {
-            use std::hash::Hasher as _;
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            v(&mut h);
-            h.finish()
-        };
         let vals = crate::vals(pool, env, t)?;
         let mut h = StableHasher::new("count-shape");
         // ruled out: a hash input, not emitted code.
@@ -251,7 +245,10 @@ impl Counts {
                 t,
             ));
         }
-        h.u64(std_hash(&|s| std::hash::Hash::hash(&vals, s)));
+        h.len(vals.len());
+        for v in &vals {
+            h.u8(val_byte(*v));
+        }
         match self.of(pool, env, t)? {
             Count::None => h.u32(0),
             Count::Address { index, known } => {
@@ -271,19 +268,22 @@ impl Counts {
                 let s = strip_newtype(pool, env, t);
                 if let Some(vs) = variants(pool, env, s) {
                     let flat = crate::flat(pool, env, s)?;
-                    let disc = flat.as_ref().map(|f| f.disc);
-                    h.u64(std_hash(&|x| std::hash::Hash::hash(&disc, x)));
+                    hash_disc(flat.as_ref().map(|f| f.disc), &mut h);
                     for (v, fields) in (0u32..).zip(vs.iter()) {
                         for (k, &p) in (0u32..).zip(fields) {
                             if self.of(pool, env, p)? == Count::None {
                                 continue;
                             }
-                            let at = flat.as_ref().and_then(|f| {
-                                f.positions.get(v as usize)?.get(k as usize).cloned()
-                            });
+                            let at = flat
+                                .as_ref()
+                                .and_then(|f| f.positions.get(v as usize)?.get(k as usize))
+                                .map_or(&[][..], Vec::as_slice);
                             h.u32(v);
                             h.u32(k);
-                            h.u64(std_hash(&|x| std::hash::Hash::hash(&at, x)));
+                            h.len(at.len());
+                            for &slot in at {
+                                h.u32(slot);
+                            }
                             h.hash(self.shape(pool, env, p)?);
                         }
                     }
@@ -370,6 +370,48 @@ impl Counts {
             }
             _ => Count::Call,
         })
+    }
+}
+
+/// A value class as a shape hashes it: its number, the same in every build
+/// and in the emitter written in hd (`selfhost/src/emit/count.hd`), which
+/// std's `Hash` and `DefaultHasher` do not promise.
+fn val_byte(v: crate::Val) -> u8 {
+    // ruled out: `Val::index` is below 5.
+    u8::try_from(v.index()).unwrap_or(u8::MAX)
+}
+
+/// Hashes how an enum's values say its variant into a shape.
+fn hash_disc(disc: Option<crate::Disc>, h: &mut StableHasher) {
+    let d = match disc {
+        None => return h.u8(0),
+        Some(crate::Disc::One(v)) => {
+            h.u8(1);
+            return h.u32(v);
+        }
+        Some(crate::Disc::Cell(d)) => d,
+    };
+    h.u8(2);
+    h.u32(d.leaf.offset);
+    h.u8(val_byte(d.leaf.val));
+    h.u8(d.leaf.bytes);
+    h.u8(u8::from(d.leaf.signed));
+    h.u32(d.value);
+    match d.enc {
+        crate::Enc::Direct => h.u8(0),
+        crate::Enc::Niche {
+            untagged,
+            first,
+            last,
+            start,
+            bytes,
+        } => {
+            h.u8(1);
+            for word in [untagged, first, last, start] {
+                h.u32(word);
+            }
+            h.u8(bytes);
+        }
     }
 }
 

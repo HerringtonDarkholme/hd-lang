@@ -1180,6 +1180,7 @@ dependencies = [
  "hashbrown 0.17.2",
  "hd_base",
  "hd_host_abi",
+ "hd_intern",
  "hd_layout",
  "hd_mono",
  "hd_opt",

@@ -163,7 +163,7 @@ fn build(
         }
     } else {
         Goal::Fixture {
-            module: "main".to_owned(),
+            modules: vec!["main".to_owned()],
         }
     };
     hd_driver::build_packages(&host, "app", &packages, &goal).wasm

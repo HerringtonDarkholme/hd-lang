@@ -1,0 +1,416 @@
+## The code writer: one unit being made, its symbol table and the function
+## being written (`Func` and `Symbols` of `crates/hd_wasm/src/module.rs`).
+##
+## Cost: O(1) an instruction, plus one hash of a symbol per call.
+use pkg.emit.op
+use pkg.emit.layout.Leaf
+use pkg.emit.op.{Op, mem, plain, with}
+use pkg.emit.sym.{DataAddr, Global, Helper, Reason, Sym}
+use pkg.emit.unit.{Address, Count, Func, Ins, LOCAL, Of, Site, Static, Unit}
+
+## The Wasm value classes, as a leaf's `val` numbers them.
+pub let I32: u8 = 0
+pub let I64: u8 = 1
+pub let F32: u8 = 2
+pub let F64: u8 = 3
+pub let V128: u8 = 4
+
+## The data symbol of absolute addresses (`module::DataId::ABS`), and the
+## address of the one empty string (`module::EMPTY`).
+pub let ABSOLUTE: u32 = 0x3FFF_FFFF
+pub let EMPTY_STRING: u32 = 16
+
+## The Wasm memory of the program's heap (`module::HEAP`).
+pub let HEAP: u32 = 0
+
+## A block type's kinds (`op.hd`): none, or one result.
+let EMPTY: u64 = 0
+let RESULT: u64 = 1
+
+## The binary logarithm of an access of `bytes`: 1, 2, 4 or 8.
+fn align_of(bytes: u8) -> u32:
+    if bytes == 8: 3 else: u32(bytes / 2)
+
+pub struct Code:
+    pub unit: Unit
+    name_at: Map[Sym, u32]
+    global_at: Map[Global, u32]
+    signature_at: Map[(List[u8], List[u8]), u32]
+    ## Each code's static closure object.
+    object_at: Map[u32, u64]
+    ## The function being written.
+    pub f: Func
+
+pub fn new_code(name: string, params: List[u8], results: List[u8], memory64: bool) -> Code:
+    Code {
+        unit: Unit {},
+        name_at: {},
+        global_at: {},
+        signature_at: {},
+        object_at: {},
+        f: Func { name, params, results, memory64, reason: .Some(Reason.Conservative("entry")) },
+    }
+
+impl Code:
+    ## The unit, once its instance's function is written.
+    pub fn finish(self) -> Unit:
+        let mut unit = self.unit
+        unit.main = self.f
+        unit
+
+    ## The id of `s`, the next one of the unit's own on first use.
+    pub fn symbol(&mut self, s: Sym) -> u32:
+        match self.name_at.get(&s):
+            .Some(id) => *id
+            .None =>
+                id := LOCAL | u32(self.unit.names.len())
+                self.unit.names.push(s.clone())
+                self.name_at[s] = id
+                id
+
+    ## The symbol that `id` names, when it is the unit's own.
+    pub fn name(&self, id: u32) -> (&Sym)?:
+        self.unit.names.get_ref(usize(id & ~LOCAL))
+
+    ## Whether `id` names an instance's function.
+    pub fn is_instance(&self, id: u32) -> bool:
+        match self.name(id):
+            .Some(.Inst(_)) => true
+            _ => false
+
+    ## The id of `g`, the unit's own by its first use.
+    pub fn global(&mut self, g: Global) -> u32:
+        match self.global_at.get(&g):
+            .Some(id) => *id
+            .None =>
+                id := LOCAL | u32(self.unit.globals.len())
+                self.unit.globals.push(g.clone())
+                self.global_at[g] = id
+                id
+
+    pub fn global_get(&mut self, g: Global) -> void:
+        id := self.global(g)
+        self.f.body.push(.GlobalGet(id))
+
+    pub fn global_set(&mut self, g: Global) -> void:
+        id := self.global(g)
+        self.f.body.push(.GlobalSet(id))
+
+    ## A new local of class `v`.
+    pub fn local(&mut self, v: u8) -> u32:
+        self.f.locals.push(v)
+        u32(self.f.params.len() + self.f.locals.len() - 1)
+
+    pub fn op(&mut self, code: u8) -> void:
+        self.f.body.push(.Op(plain(code)))
+
+    ## An instruction with its operands.
+    pub fn put(&mut self, o: Op) -> void:
+        self.f.body.push(.Op(o))
+
+    pub fn op1(&mut self, code: u8, a: u32) -> void:
+        self.f.body.push(.Op(with(code, u64(a))))
+
+    pub fn get(&mut self, l: u32) -> void:
+        self.op1(op.LOCAL_GET, l)
+
+    pub fn set(&mut self, l: u32) -> void:
+        self.op1(op.LOCAL_SET, l)
+
+    ## An `i32` constant, by its bits.
+    pub fn i32(&mut self, bits: u32) -> void:
+        self.op1(op.I32_CONST, bits)
+
+    ## An `i64` constant, by its bits.
+    pub fn i64(&mut self, bits: u64) -> void:
+        self.f.body.push(.Op(with(op.I64_CONST, bits)))
+
+    ## An integer constant of the word `wide` names, by its low bits.
+    pub fn int(&mut self, wide: bool, bits: u64) -> void:
+        if wide:
+            self.i64(bits)
+        else:
+            self.i32(u32(bits & 0xFFFF_FFFF))
+
+    ## The constant of class `v` with bits `bits`: a float literal's are its
+    ## `f64`'s, whatever type it ends up with (`Em::scalar_ops`).
+    pub fn scalar(&mut self, v: u8, bits: u64) -> void:
+        if v == I32:
+            self.i32(u32(bits & 0xFFFF_FFFF))
+        else if v == I64:
+            self.i64(bits)
+        else if v == F32:
+            self.op1(op.F32_CONST, f32(f64::from_bits(bits)).to_bits())
+        else:
+            self.f.body.push(.Op(with(op.F64_CONST, bits)))
+
+    ## A branch by the table `labels`, else out `other` levels.
+    pub fn br_table(&mut self, labels: List[u32], other: u32) -> void:
+        at := u64(self.f.labels.len())
+        self.f.labels.push(labels)
+        self.put(Op { code: op.BR_TABLE, a: at, b: u64(other), simd: 0 })
+
+    ## `code`, a block, loop or `if`, of no result.
+    pub fn block(&mut self, code: u8) -> void:
+        self.f.body.push(.Op(with(code, EMPTY)))
+
+    ## An `if` of one result of class `v`.
+    pub fn if_giving(&mut self, v: u8) -> void:
+        self.f.body.push(.Op(Op { code: op.IF, a: RESULT, b: u64(v), simd: 0 }))
+
+    pub fn helper(&mut self, h: Helper) -> void:
+        self.call(.Helper(h))
+
+    pub fn call(&mut self, s: Sym) -> void:
+        id := self.symbol(s)
+        self.f.body.push(.Call(id, Site { at: self.f.at, tail: false }))
+
+    ## A call through the table slot on the stack of a function that takes
+    ## `params` and gives `results`.
+    pub fn call_indirect(&mut self, params: List[u8], results: List[u8]) -> void:
+        signature := (params, results)
+        id := match self.signature_at.get(&signature):
+            .Some(id) => *id
+            .None =>
+                id := LOCAL | u32(self.unit.signatures.len())
+                self.unit.signatures.push(signature.clone())
+                self.signature_at[signature] = id
+                id
+        self.f.body.push(.CallIndirect(id, Site { at: self.f.at, tail: false }))
+
+    ## Pushes function `s`'s slot in the table.
+    pub fn table_slot(&mut self, s: Sym) -> void:
+        id := self.symbol(s)
+        self.f.body.push(.TableSlot(id))
+
+    ## Pushes the address of the static closure object whose code is `s`
+    ## (`Module::fn_object`): one per code instance.
+    pub fn fn_object(&mut self, s: Sym) -> void:
+        id := self.symbol(s)
+        at := match self.object_at.get(&id):
+            .Some(at) => *at
+            .None =>
+                at := u64(self.unit.fn_objects.len())
+                self.unit.fn_objects.push(id)
+                self.object_at[id] = at
+                at
+        self.f.body.push(.VTable(u64(LOCAL) | at))
+
+    ## A call of helper `h` through the function table, for a path a caller
+    ## rarely takes: an engine inlines none of it (`Func::cold_helper`).
+    pub fn cold_helper(&mut self, h: Helper, params: List[u8], results: List[u8]) -> void:
+        id := self.symbol(.Helper(h))
+        self.f.body.push(.TableSlot(id))
+        self.call_indirect(params, results)
+
+    ## The class of an address.
+    pub fn ptr(&self) -> u8:
+        if self.f.memory64: I64 else: I32
+
+    ## Panics by helper `h`, which formats the `words` addresses on the
+    ## stack into its message, and never returns.
+    pub fn panic_with(&mut self, h: Helper, words: usize) -> void:
+        self.cold_helper(h, List::filled(words, self.ptr()), [])
+        self.op(op.UNREACHABLE)
+
+    ## A count by `to` of `width` values of form `of` (`Func::count`).
+    pub fn count(&mut self, retain: bool, of: Of, width: u32, to: Sym) -> void:
+        id := self.symbol(to)
+        count := Count { to: id, width: u16(width), retain, of }
+        self.f.body.push(.CallCount(count, Site { at: self.f.at, tail: false }))
+
+    ## The class of local `l`.
+    pub fn class(&self, l: u32) -> u8:
+        n := self.f.params.len()
+        if usize(l) < n: self.f.params[usize(l)] else: self.f.locals[usize(l) - n]
+
+    ## Pushes a zero of class `v`.
+    pub fn push_zero(&mut self, v: u8) -> void:
+        if v == V128:
+            self.put(Op { code: op.V128_CONST, a: 0, b: 0, simd: 0 })
+        else:
+            self.scalar(v, 0)
+
+    ## Zeroes local `l`.
+    pub fn zero(&mut self, l: u32) -> void:
+        self.push_zero(self.class(l))
+        self.set(l)
+
+    ## The address on the stack as a condition: nothing on Wasm32, where
+    ## it is an `i32` already.
+    pub fn addr_nonzero(&mut self) -> void:
+        if self.f.memory64:
+            self.i64(0)
+            self.op(op.I64_NE)
+
+    ## Pushes the address, or the size, `at` of the target's class.
+    pub fn addr(&mut self, at: u32) -> void:
+        self.int(self.f.memory64, u64(at))
+
+    ## The instruction on addresses: `narrow` on Wasm32, `wide` on Wasm64.
+    pub fn addr_op(&mut self, narrow: u8, wide: u8) -> void:
+        self.op(if self.f.memory64: wide else: narrow)
+
+    ## Loads the address `off` bytes past the address on the stack.
+    pub fn addr_load(&mut self, off: u32) -> void:
+        wide := self.f.memory64
+        code := if wide: op.I64_LOAD else: op.I32_LOAD
+        self.put(mem(code, u64(off), if wide: 3 else: 2, HEAP))
+
+    ## Stores the address on the stack `off` bytes past the address under it.
+    pub fn addr_store(&mut self, off: u32) -> void:
+        wide := self.f.memory64
+        code := if wide: op.I64_STORE else: op.I32_STORE
+        self.put(mem(code, u64(off), if wide: 3 else: 2, HEAP))
+
+    ## The `i32` on the stack as an address.
+    pub fn widen(&mut self) -> void:
+        if self.f.memory64:
+            self.op(op.I64_EXTEND_I32_U)
+
+    ## Pushes the address of a top-level binding (`Func::address`).
+    pub fn address(&mut self, at: &Address) -> void:
+        match at:
+            .Static(d) =>
+                self.f.data_refs.push(d.clone())
+                if d.data == ABSOLUTE:
+                    self.addr(d.offset)
+                else:
+                    self.f.body.push(.Static(d.clone()))
+            .Binding(key) => self.global_get(.Binding(key))
+
+    ## Adds `k` to the address on the stack.
+    pub fn addr_add(&mut self, k: u32) -> void:
+        self.addr(k)
+        self.op(if self.f.memory64: op.I64_ADD else: op.I32_ADD)
+
+    ## A local holding the address in local `at` plus `off`.
+    pub fn offset(&mut self, at: u32, off: u32) -> u32:
+        if off == 0:
+            return at
+        x := self.local(self.ptr())
+        self.get(at)
+        self.addr_add(off)
+        self.set(x)
+        x
+
+    ## Loads leaf `l` of the value `base` bytes past the address on the
+    ## stack. A vector's own load is not lowered (`Em.classes_of`).
+    pub fn load(&mut self, l: &Leaf, base: u32) -> void:
+        code := if l.val == I64:
+            op.I64_LOAD
+        else if l.val == F32:
+            op.F32_LOAD
+        else if l.val == F64:
+            op.F64_LOAD
+        else if l.bytes == 1:
+            if l.signed: op.I32_LOAD8_S else: op.I32_LOAD8_U
+        else if l.bytes == 2:
+            if l.signed: op.I32_LOAD16_S else: op.I32_LOAD16_U
+        else:
+            op.I32_LOAD
+        self.put(mem(code, u64(base + l.offset), align_of(l.bytes), HEAP))
+
+    ## Stores the value on the stack as leaf `l` of the value `base` bytes
+    ## past the address under it.
+    pub fn store_leaf(&mut self, l: &Leaf, base: u32) -> void:
+        code := if l.val == I64:
+            op.I64_STORE
+        else if l.val == F32:
+            op.F32_STORE
+        else if l.val == F64:
+            op.F64_STORE
+        else if l.bytes == 1:
+            op.I32_STORE8
+        else if l.bytes == 2:
+            op.I32_STORE16
+        else:
+            op.I32_STORE
+        self.put(mem(code, u64(base + l.offset), align_of(l.bytes), HEAP))
+
+    ## Pushes each of `leaves` of the value `base` bytes past local `at`.
+    pub fn push_leaves(&mut self, at: u32, base: u32, leaves: &List[Leaf]) -> void:
+        for l in leaves:
+            self.get(at)
+            self.load(l, base)
+
+    ## New locals holding `leaves` of the value at the address in `at`.
+    pub fn load_locals(&mut self, at: u32, leaves: &List[Leaf]) -> List[u32]:
+        xs := [for l in leaves => self.local(l.val)]
+        for k in 0..xs.len():
+            self.get(at)
+            self.load(&leaves[k], 0)
+            self.set(xs[k])
+        xs
+
+    ## Stores locals `xs` as `leaves` at the address in local `at`.
+    pub fn store_locals(&mut self, at: u32, leaves: &List[Leaf], xs: &List[u32]) -> void:
+        for k in 0..xs.len():
+            self.get(at)
+            self.get(xs[k])
+            self.store_leaf(&leaves[k], 0)
+
+    ## The address of static record `bytes`, `relocs` of whose words are
+    ## static addresses themselves (`Module::static_record`).
+    pub fn record(
+        &mut self,
+        bytes: List[u8],
+        align: u32,
+        relocs: List[(u32, DataAddr)],
+    ) -> DataAddr:
+        at := DataAddr { data: LOCAL | u32(self.unit.statics.len()), offset: 0 }
+        self.unit.statics.push(
+            if relocs.is_empty(): .Bytes(bytes, align) else: .Record(bytes, align, relocs)
+        )
+        at
+
+    ## Pushes static address `at`.
+    pub fn static_addr(&mut self, at: DataAddr) -> void:
+        self.f.data_refs.push(at)
+        self.f.body.push(.Static(at))
+
+    ## Asks for `size` zero bytes of static data of their own
+    ## (`Module::static_slot`): their address.
+    pub fn static_slot(&mut self, size: u32, align: u32) -> DataAddr:
+        self.unit.statics.push(.Slot(size, align))
+        DataAddr { data: LOCAL | u32(self.unit.statics.len() - 1), offset: 0 }
+
+    ## Asks for string literal `text` in the static data, and pushes its
+    ## address when `pushed`. Every empty string is the one empty value.
+    pub fn string_address(&mut self, text: List[u8], pushed: bool) -> void:
+        at := self.string_data(text)
+        if pushed && at.data == ABSOLUTE:
+            self.addr(at.offset)
+        else if pushed:
+            self.f.body.push(.Static(at))
+
+    ## Asks for string literal `text` in the static data: its address,
+    ## whose symbol is [`ABSOLUTE`] for the empty one.
+    pub fn string_data(&mut self, text: List[u8]) -> DataAddr:
+        at := if text.is_empty():
+            DataAddr { data: ABSOLUTE, offset: EMPTY_STRING }
+        else:
+            DataAddr { data: LOCAL | u32(self.unit.statics.len()), offset: 0 }
+        if at.data != ABSOLUTE:
+            self.unit.statics.push(.Bytes(text, 1))
+        self.f.data_refs.push(at)
+        at
+
+    ## Pushes the address of the static empty buffer's payload, past its
+    ## header (`rt::empty_buffer`).
+    pub fn empty_buffer(&mut self, header: u32) -> void:
+        at := DataAddr { data: LOCAL | u32(self.unit.statics.len()), offset: header }
+        self.unit.statics.push(.Bytes(List::filled(32, 0), 8))
+        self.f.data_refs.push(at)
+        self.f.body.push(.Static(at))
+
+    ## Panics with `message`: the helper never returns.
+    pub fn panic(&mut self, message: string) -> void:
+        self.call(.Helper(Helper.Panic(message)))
+        self.op(op.UNREACHABLE)
+
+    ## Panics with `message` when the condition on the stack holds.
+    pub fn trap_if(&mut self, message: string) -> void:
+        self.block(op.IF)
+        self.panic(message)
+        self.op(op.END)

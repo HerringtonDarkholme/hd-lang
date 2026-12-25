@@ -91,6 +91,24 @@ pub(crate) fn ctx_lookup(f: &mut Func, c: u32, id: i64) -> [u32; 2] {
     [d, v]
 }
 
+/// The keys of function type `t`'s row in key order, but its open row, and
+/// whether it lists the open row, whose keys only the context names.
+pub(crate) fn fn_row(input: &crate::Input<'_>, t: Ty) -> (Vec<Ty>, bool) {
+    let (pool, env) = (input.pool, input.env);
+    let TyData::Fn { row, .. } = pool.get(strip_newtype(pool, env, pool.fn_view(t))) else {
+        // ruled out: asked only for the type of a `Closure` or of the callee
+        // of a `CallValue`, which checking types as a function.
+        unreachable!("a closure's or a called value's type is a function");
+    };
+    // ruled out: mono::subst replaces owned row parameters with concrete keys
+    // or the open-row key before fn_row is called (req.poly.one-body).
+    let open = hd_mono::row_is_open(pool, row);
+    let keys: Vec<Ty> = (pool.row_data(row).keys.into_iter())
+        .filter(|k| !matches!(pool.get(*k), TyData::Canon(_)))
+        .collect();
+    (hd_mono::key_order(pool, &|d| env.path_hash(d), keys), open)
+}
+
 impl Em<'_, '_, '_> {
     /// Consume the checker's selected provider operands. Never rediscover a
     /// supplier by trait: the key is whole and an explicit coercion operand
@@ -156,31 +174,9 @@ impl Em<'_, '_, '_> {
         ctx_lookup(&mut self.f, context.as_slice()[0], id)
     }
 
-    /// The keys of function type `t`'s row in key order, but its open
-    /// row, and whether it lists the open row, whose keys only the
-    /// context names.
+    /// [`fn_row`], of this link.
     pub(super) fn fn_row(&self, t: Ty) -> (Vec<Ty>, bool) {
-        let TyData::Fn { row, .. } = self.pool().get(strip_newtype(
-            self.pool(),
-            self.env(),
-            self.pool().fn_view(t),
-        )) else {
-            unreachable!("a closure's or a called value's type is a function");
-        };
-        // ruled out: mono::subst replaces owned row parameters with concrete keys
-        // or the open-row key before fn_row is called (req.poly.one-body).
-        let data = self.pool().row_data(row);
-        let open = hd_mono::row_is_open(self.pool(), row);
-        let keys: Vec<Ty> = data
-            .keys
-            .into_iter()
-            .filter(|k| !matches!(self.pool().get(*k), TyData::Canon(_)))
-            .collect();
-        let env = self.env();
-        (
-            hd_mono::key_order(self.pool(), &|d| env.path_hash(d), keys),
-            open,
-        )
+        fn_row(self.input, t)
     }
 
     /// The keys of a context type's row, whole and in key order: the

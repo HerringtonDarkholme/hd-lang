@@ -1,0 +1,283 @@
+## Equality chains on one integer (#2912): a port of
+## `crates/hd_wasm/src/emit/int_switch.rs`, whose head explains the rule
+## and its measurements. A `match` on literals, an `if`/`else if` chain and
+## a run of `if x == C: return` branch once on the value, by LLVM's test
+## for a jump table: enough cases, filling enough of their span.
+##
+## Cost: each test is walked once, and a table is linear in its cases and
+## its span, which the density bounds by 2.5 times the cases.
+use pkg.emit.arith.num
+use pkg.emit.code.{I32, I64}
+use pkg.emit.emitter.Em
+use pkg.emit.text
+use pkg.tir.body.{Body, READ_MOVE, is_const}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use pkg.types.pool
+
+## The fewest cases a chain branches once on, and the least share of a
+## table's entries that are cases, in percent.
+let TABLE_MIN: usize = 40
+let DENSITY: usize = 40
+
+## A test of `x` against the constant `bits` by comparison `cmp`, and the
+## words of the place `x` reads, when it reads one.
+pub struct Test:
+    pub place: List[u32]?
+    pub x: u32
+    pub cmp: u32
+    pub bits: u64
+
+## One case: its entry past the least case, its block and its test.
+pub struct Case:
+    pub at: usize
+    pub block: u32
+    pub test: u32
+
+## A chain or run to branch on once.
+pub struct Chain:
+    ## The first test's value, already computed.
+    pub x: u32
+    pub wide: bool
+    ## The least case's constant.
+    pub lo: u64
+    ## The entries from the least case to the greatest.
+    pub span: usize
+    pub cases: List[Case]
+    ## The block every other value runs, `NONE` for none.
+    pub default: u32
+
+## What is known of the chains of the function being emitted.
+pub struct Chains:
+    ## Each run by its first test, and the instructions it stands for.
+    pub runs: Map[u32, Chain] = {}
+    pub skip: Map[u32, bool] = {}
+    pub walked: Map[u32, bool] = {}
+
+impl Chains:
+    pub fn none() -> Chains:
+        Chains {}
+
+## How many uses each value of `b` has, its `Drop` aside. Cost: the body's
+## operand words.
+fn count_uses(b: &Body) -> List[u32]:
+    let mut uses: List[u32] = List::filled(b.len(), 0)
+    let mut words: List[Operand] = []
+    for i in 0..b.len():
+        slots(b, i, &mut words)
+        for w in &words:
+            let dropped = false
+            match w.slot:
+                .Dropped => dropped = true
+                _ => pass
+            if !dropped && w.slot.uses_value() && !is_const(w.value):
+                uses[usize(w.value)] += 1
+    uses
+
+## How often value `v` is used other than to end it.
+pub fn uses(em: &mut Em, v: u32) -> u32:
+    match em.uses_of.get(&em.body_at):
+        .Some(uses) => return uses[usize(v)]
+        .None => pass
+    uses := count_uses(&*(em.b))
+    n := uses[usize(v)]
+    em.uses_of[em.body_at] = uses
+    n
+
+## The words of the place that value `x` reads, when it is a read that
+## moves nothing. A bare local has none of its own: its place word is it.
+pub fn read_words(b: &Body, x: u32) -> List[u32]?:
+    if b.tags[usize(x)] != tag.READ || b.b[usize(x)] == READ_MOVE:
+        return .None
+    p := b.decode_place(b.a[usize(x)])?
+    .Some(p.words().unwrap_or([b.a[usize(x)]]))
+
+## `bits` of an integer of the word `wide` names, as an unsigned number
+## that orders as the integer does.
+fn ordered(wide: bool, signed: bool, bits: u64) -> u64:
+    if !signed:
+        return bits
+    word := if wide || bits >> 31 == 0: bits else: bits | 0xFFFF_FFFF_0000_0000
+    word ^ 0x8000_0000_0000_0000
+
+## The arms of `If` `i`: its `then` block and its `else`, `NONE` for none.
+pub fn arms(b: &Body, i: u32) -> (u32, u32):
+    r := b.record(b.b[usize(i)])
+    (r[0], r.get(1).unwrap_or(NONE))
+
+## `If` `i` as a test, when its condition is `x == K` of an integer `x`
+## held in one Wasm value.
+fn test_of(em: &mut Em, i: u32) -> Test?:
+    b := em.b
+    if b.tags[usize(i)] != tag.IF:
+        return .None
+    cmp := b.a[usize(i)]
+    if cmp == NONE || is_const(cmp):
+        return .None
+    if b.tags[usize(cmp)] != tag.PRIM || b.a[usize(cmp)] != tag.P_EQ:
+        return .None
+    ops := b.record(b.b[usize(cmp)])
+    if ops.len() != 2 || is_const(ops[0]) == is_const(ops[1]):
+        return .None
+    x := if is_const(ops[0]): ops[1] else: ops[0]
+    k := if is_const(ops[0]): ops[0] else: ops[1]
+    if x == NONE:
+        return .None
+    t := em.link.cx.strip(em.ty_of(x))
+    match em.link.cx.pool.get(t):
+        .Prim(p) =>
+            if p == pool.BOOL || p == pool.STRING || p == pool.F32 || p == pool.F64:
+                return .None
+        _ => return .None
+    let .Ok(vs) = em.classes_of(t) else:
+        return .None
+    let (_, raw) = b.const_of(k)?
+    let bits = raw
+    if vs == [I32]:
+        bits = raw & 0xFFFF_FFFF
+    else if vs != [I64]:
+        return .None
+    .Some(Test { place: read_words(&*b, x), x, cmp, bits })
+
+## Test `t`'s own instructions when it tests `head`'s value, each used only
+## by the next: its compare, after its read unless it compares the same
+## value.
+pub fn own_test(em: &mut Em, head: &Test, t: &Test) -> List[u32]?:
+    if uses(em, t.cmp) != 1:
+        return .None
+    if t.x == head.x:
+        return .Some([t.cmp])
+    if head.place.is_some() && head.place == t.place && uses(em, t.x) == 1:
+        return .Some([t.x, t.cmp])
+    .None
+
+## Whether block `blk` may be skipped or entered as a target.
+pub fn plain(em: &Em, blk: u32) -> bool:
+    blk != NONE && em.b.tags[usize(blk)] == tag.BLOCK && !em.is_label(blk)
+
+## The chain from `If` `i`: each `else` that holds only the next test.
+pub fn chain(em: &mut Em, i: u32) -> Chain?:
+    if em.chains.walked.contains_key(&i):
+        return .None
+    em.chains.walked[i] = true
+    head := test_of(em, i)?
+    ty := em.b.ty[usize(i)]
+    let mut cases: List[(u64, u32, u32)] = []
+    let mut seen: Map[u64, bool] = {}
+    let cur = i
+    let bits = head.bits
+    while true:
+        let (then, other) = arms(&*(em.b), cur)
+        if !seen.contains_key(&bits):
+            seen[bits] = true
+            cases.push((bits, then, cur))
+        match link(em, &head, other, ty):
+            .None => return chain_of(em, &head, &cases, other)
+            .Some((next, value)) =>
+                em.chains.walked[next] = true
+                cur = next
+                bits = value
+    .None
+
+## The next test of a chain and its constant: the one test block `e` holds.
+fn link(em: &mut Em, head: &Test, e: u32, ty: u32) -> (u32, u64)?:
+    if !plain(em, e) || em.b.ty[usize(e)] != ty:
+        return .None
+    items := em.items(em.b.a[usize(e)])
+    tail := em.b.b[usize(e)]
+    j := items.last()?
+    if tail != NONE && tail != j || em.homes.placed.contains_key(&j):
+        return .None
+    t := test_of(em, j)?
+    own := own_test(em, head, &t)?
+    if items.slice(0, items.len() - 1) != own || (tail != NONE && em.b.ty[usize(j)] != ty):
+        return .None
+    .Some((j, t.bits))
+
+## `If` `i` as a test whose `then` leaves and that has no `else`.
+fn leaves(em: &mut Em, i: u32) -> Test?:
+    if em.b.tags[usize(i)] != tag.IF:
+        return .None
+    let (then, other) = arms(&*(em.b), i)
+    if other != NONE || !plain(em, then) || !em.diverges(then):
+        return .None
+    test_of(em, i)
+
+## Finds the runs of tests among block items `items`.
+pub fn find_runs(em: &mut Em, items: &List[u32]) -> void:
+    let p: usize = 0
+    while p < items.len():
+        i := items[p]
+        p += 1
+        if em.b.tags[usize(i)] != tag.IF:
+            continue
+        if text.test_chain(em, items, p - 1):
+            continue
+        let .Some(head) = leaves(em, i) else:
+            continue
+        let (first, _) = arms(&*(em.b), i)
+        let mut cases: List[(u64, u32, u32)] = [(head.bits, first, i)]
+        let mut seen: Map[u64, bool] = {}
+        seen[head.bits] = true
+        let mut skip: List[u32] = []
+        while true:
+            # The next test, after its read when it reads anew and its
+            # compare.
+            let n: usize = 0
+            while n < 3 && p + n < items.len() && em.b.tags[usize(items[p + n])] != tag.IF:
+                n += 1
+            if n == 3 || p + n >= items.len():
+                break
+            j := items[p + n]
+            let .Some(t) = leaves(em, j) else:
+                break
+            let .Some(own) = own_test(em, &head, &t) else:
+                break
+            if items.slice(p, p + n) != own:
+                break
+            for k in p..p + n + 1:
+                skip.push(items[k])
+            if !seen.contains_key(&t.bits):
+                seen[t.bits] = true
+                let (then, _) = arms(&*(em.b), j)
+                cases.push((t.bits, then, j))
+            p += n + 1
+        match chain_of(em, &head, &cases, NONE):
+            .Some(c) =>
+                for k in &skip:
+                    em.chains.skip[*k] = true
+                em.chains.runs[i] = c
+            .None => pass
+
+## The chain of `cases` on `head`'s value, when a table serves it.
+fn chain_of(em: &mut Em, head: &Test, cases: &List[(u64, u32, u32)], default: u32) -> Chain?:
+    if cases.len() < TABLE_MIN:
+        return .None
+    n := num(em, em.ty_of(head.x))
+    let least: u64 = 0xFFFF_FFFF_FFFF_FFFF
+    let most: u64 = 0
+    let lo: u64 = 0
+    for (bits, _, _) in cases:
+        v := ordered(n.wide(), n.signed, bits)
+        if v <= least:
+            least = v
+            lo = bits
+        if v >= most:
+            most = v
+    if most - least >= u64(cases.len() * 100 / DENSITY):
+        return .None
+    .Some(
+        Chain {
+            x: head.x,
+            wide: n.wide(),
+            lo,
+            span: usize(most - least) + 1,
+            cases: [for (bits, block, test) in cases => Case {
+                at: usize(ordered(n.wide(), n.signed, bits) - least),
+                block,
+                test,
+            }],
+            default,
+        },
+    )

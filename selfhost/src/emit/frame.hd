@@ -1,0 +1,146 @@
+## A function's frame of slots on the local stack: a port of
+## `locals_frame` in `crates/hd_wasm/src/wide.rs`. The entry checks the
+## bytes left before it takes them, and every way out of the function gives
+## them back, as LLVM's prologue and epilogue insertion does for wasm's
+## `__stack_pointer`.
+##
+## Cost: one pass over the body, plus the labels of its table branches.
+use pkg.emit.code.{Code, I32}
+use pkg.emit.op
+use pkg.emit.op.{Op, plain, with}
+use pkg.emit.sym.{Global, Helper, Sym}
+use pkg.emit.unit.{Ins, Site}
+
+let EXHAUSTED: string = ("stack-exhausted: the call stack ran out; check for recursion that never ends")
+
+fn one(code: u8, a: u32) -> Ins:
+    .Op(with(code, u64(a)))
+
+## The code that takes `size` bytes of the local stack and leaves their
+## address in local `base` (`wide::frame_enter`).
+fn enter(code: &mut Code, base: u32, size: u32) -> List[Ins]:
+    top := code.global(.Stack)
+    limit := code.global(.StackLimit)
+    exhausted := code.symbol(.Helper(Helper.Panic(EXHAUSTED)))
+    wide := code.f.memory64
+    let bytes: Ins = .Op(with(if wide: op.I64_CONST else: op.I32_CONST, u64(size)))
+    let minus: Ins = .Op(plain(if wide: op.I64_SUB else: op.I32_SUB))
+    [
+        .GlobalGet(top),
+        .GlobalGet(limit),
+        minus.clone(),
+        bytes.clone(),
+        .Op(plain(if wide: op.I64_LT_U else: op.I32_LT_U)),
+        .Op(with(op.IF, 0)),
+        .Call(exhausted, Site { at: code.f.at, tail: false }),
+        .Op(plain(op.UNREACHABLE)),
+        .Op(plain(op.END)),
+        .GlobalGet(top),
+        bytes.clone(),
+        minus,
+        one(op.LOCAL_TEE, base),
+        .GlobalSet(top),
+    ]
+
+## Takes `size` bytes of the local stack here, their address in `base`.
+pub fn take(code: &mut Code, base: u32, size: u32) -> void:
+    code.f.body.extend(enter(code, base, size))
+
+## Gives back the `size` bytes at `base` that [`take`] took.
+pub fn give(code: &mut Code, base: u32, size: u32) -> void:
+    code.get(base)
+    code.addr(size)
+    code.addr_op(op.I32_ADD, op.I64_ADD)
+    code.global_set(.Stack)
+
+## Gives the function a frame of `size` bytes, whose address local `base`
+## holds.
+pub fn reserve(code: &mut Code, base: u32, size: u32) -> void:
+    let mut out = enter(code, base, size)
+    top := code.global(.Stack)
+    wide := code.f.memory64
+    selector := code.local(I32)
+    let restore: List[Ins] = [
+        one(op.LOCAL_GET, base),
+        .Op(with(if wide: op.I64_CONST else: op.I32_CONST, u64(size))),
+        .Op(plain(if wide: op.I64_ADD else: op.I32_ADD)),
+        .GlobalSet(top),
+    ]
+    let depth: u64 = 0
+    for ins in &code.f.body:
+        let .Op(o) = ins else:
+            out.push(ins.clone())
+            continue
+        c := o.code
+        if c == op.BLOCK || c == op.LOOP || c == op.IF:
+            depth += 1
+        else if c == op.END:
+            depth -= 1
+        else if c == op.RETURN || c == op.BR && o.a == depth:
+            out.extend(restore.clone())
+        else if c == op.BR_IF && o.a == depth:
+            # The branch's own values stay under the condition.
+            out.push(one(op.LOCAL_TEE, selector))
+            out.push(one(op.LOCAL_TEE, selector))
+            give_back(&mut out, &restore)
+            out.push(one(op.LOCAL_GET, selector))
+        else if c == op.BR_TABLE:
+            leaving(&mut out, &code.f.labels[usize(o.a)], &o, depth, selector, &restore)
+        out.push(ins.clone())
+    out.extend(restore)
+    code.f.body = out
+
+fn give_back(out: &mut List[Ins], restore: &List[Ins]) -> void:
+    out.push(.Op(with(op.IF, 0)))
+    out.extend(restore.clone())
+    out.push(.Op(plain(op.END)))
+
+## Before table branch `o` of `labels`: gives the frame back when the index
+## on the stack picks a way out.
+fn leaving(
+    out: &mut List[Ins],
+    labels: &List[u32],
+    o: &Op,
+    depth: u64,
+    selector: u32,
+    restore: &List[Ins],
+) -> void:
+    let any = o.b == depth
+    for l in labels:
+        any = any || u64(*l) == depth
+    if !any:
+        return
+    out.push(one(op.LOCAL_SET, selector))
+    out.push(one(op.I32_CONST, 0))
+    for k in 0..labels.len():
+        if u64(labels[k]) == depth:
+            out.push(one(op.LOCAL_GET, selector))
+            out.push(one(op.I32_CONST, u32(k)))
+            out.push(.Op(plain(op.I32_EQ)))
+            out.push(.Op(plain(op.I32_OR)))
+    if o.b == depth:
+        out.push(one(op.LOCAL_GET, selector))
+        out.push(one(op.I32_CONST, u32(labels.len())))
+        out.push(.Op(plain(op.I32_GE_U)))
+        out.push(.Op(plain(op.I32_OR)))
+    give_back(out, restore)
+    out.push(one(op.LOCAL_GET, selector))
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.code.new_code
+
+    it("gives the frame back at every way out, in one pass"):
+        for n in [100u32, 100000]:
+            let mut code = new_code("ways", [], [], false)
+            base := code.local(I32)
+            # Each block is left through the function's end, then closed.
+            for k in 0..n:
+                code.block(op.BLOCK)
+                code.op1(op.BR, k + 1)
+            for _ in 0..n:
+                code.op(op.END)
+            reserve(&mut code, base, 32)
+            # Three instructions a block, four before each branch out, and
+            # the entry's 14 and the end's 4.
+            assert_equal(code.f.body.len(), 7 * usize(n) + 18)
