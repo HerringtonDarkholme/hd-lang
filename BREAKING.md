@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+## v0.0.14 — 2026-12-24
+
 - The Rust companion `NAME.host.rs` that `hd build --engine wasmtime`
   writes now passes a call's borrowed references to each generated
   `dispatch_*` function, as `borrowed: &mut Borrowed<'_>` before
