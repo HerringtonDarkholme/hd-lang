@@ -132,7 +132,7 @@ pub fn unknown_data(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]
         return .Ok(error_value(ck, n))
     span := ck.src.span(at)
     _ := ck.lowering(at, false, fn(l: &mut Lower, _at: usize) -> u32:
-        report_unknown_type(l, text, token, span)
+        report_unknown_type(l, text, token, span, true)
         u32(POISON)
     )?
     .Ok(error_value(ck, n))
@@ -199,8 +199,7 @@ fn f[T]() -> void:
             errors(source),
             """8 unknown-type: no type named `Self`: not a data type
 11 unknown-type: no type named `Num`: not a data type
-12 unknown-type: no type named `T`; did you mean `E`?
-  fix: _ := E { x: 1 }
+12 unknown-type: no type named `T`
 13 unknown-type: no type named `E`: not a data type""",
         )
 

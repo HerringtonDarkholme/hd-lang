@@ -173,7 +173,7 @@ fn fix(ck: &mut Ck, name: string, kind: &Kind, change: &Change, decl: usize) -> 
         (.Short, .Lend) => return
         (.Short, .Field) => return
         (.Short, _) => true
-        (.Param, _) => return mut_fix(ck, name, decl)
+        (.Param, _) => return mut_fix(ck, name, decl, false)
         (.OwnSelf, .Lend) => return
         (.OwnSelf, _) => return self_fix(ck, decl)
         (.Let, _) => false

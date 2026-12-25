@@ -740,6 +740,7 @@ fn own_type(ck: &mut Ck, r: u32, sig: u32) -> u32:
     own := ck.names.pool.intern_ty(
         &.Closure(ck.b.body.item, ck.b.body.a[i], args, sig, captures, writes),
     )
+    ck.m.closures[(ck.b.body.item, ck.b.body.a[i])] = usize(ck.b.body.syn[i])
     ck.b.body.ty[i] = own
     own
 

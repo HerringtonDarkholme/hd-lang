@@ -49,15 +49,15 @@ use pkg.tir.body.L_PARAM
 use pkg.types.canon.TraitRef
 use pkg.types.pool.{EMPTY_LIST, VOID}
 
-# The value that `n`, an argument or a field, is given.
-fn value_of(ck: &Ck, n: usize) -> usize?:
+## The value that `n`, an argument or a field, is given.
+pub fn value_of(ck: &Ck, n: usize) -> usize?:
     if [ARGUMENT, NAMED_ARGUMENT, DATA_FIELD_INIT].contains(&ck.src.kind(n)):
         ck.src.children(n).last()
     else:
         .Some(n)
 
-# `n` without the parentheses around it.
-fn bare(ck: &Ck, n: usize) -> usize:
+## `n` without the parentheses around it.
+pub fn bare(ck: &Ck, n: usize) -> usize:
     let at = n
     while ck.src.kind(at) == PAREN_EXPR:
         let .Some(inner) = ck.src.first_child(at) else:
@@ -419,9 +419,9 @@ pub fn writable_reference(ck: &mut Ck, inner: u32, n: usize) -> void:
         span := ck.src.span(value)
         guess(ck, "provide a separate writable copy", around(span, "box(*(", "))"))
 
-# The statement or expression that binds the local that the name `n` reads,
-# with its written type, if it has one, and its value.
-fn bound_by(ck: &Ck, n: usize) -> (usize?, usize)?:
+## The type written for the local that the name `n` reads, if it has one, and
+## its first value. `.None` where no binding statement declares it.
+pub fn bound_by(ck: &Ck, n: usize) -> (usize?, usize)?:
     if ck.src.kind(n) != NAME_EXPR:
         return .None
     l := ck.find_local(ck.sym(ck.first(n)))?
@@ -479,7 +479,7 @@ pub fn writable_dyn(ck: &mut Ck, n: usize) -> void:
 
 ## The value made at `n` is boxed there.
 pub fn boxed(ck: &mut Ck, n: usize) -> void:
-    guess(ck, "box the value where it is made", around(ck.src.span(n), "box(", ")"))
+    guess(ck, "box the value at its declaration", around(ck.src.span(n), "box(", ")"))
 
 ## Where the value at `n` is made, if that is where it can be boxed: a struct
 ## literal, or the one that fills the local it names.
@@ -490,3 +490,263 @@ pub fn made_at(ck: &Ck, n: usize) -> usize?:
         .Some(_) => .None
         .None if ck.src.kind(at) == DATA_EXPR => .Some(at)
         .None => .None
+
+# What the tests use of std.
+let STD: List[(string, string)] = [
+    (
+        "std.core",
+        "pub enum Option[T]:\n    None\n    Some(value: T)\n\npub enum Result[T, E]:\n    Ok(value: T)\n    Err(error: E)\n\npub trait Copy\n\npub fn panic(why: string) -> never: panic(why)\n\npub fn box[T](value: T) -> *mut T: panic(\"\")\n",
+    ),
+    (
+        "std.ops",
+        "pub trait Default:\n    fn default() -> Self\n\nimpl Default for i32:\n    fn default() -> i32: 0\n",
+    ),
+    (
+        "std.format",
+        "pub trait Display:\n    fn to_string(&self) -> string\n    fn write(&self, out: &mut i32) -> void\n\nimpl Display for i32:\n    fn to_string(&self) -> string: \"\"\n    fn write(&self, out: &mut i32) -> void: pass\n\nimpl Display for string:\n    fn to_string(&self) -> string: \"\"\n    fn write(&self, out: &mut i32) -> void: pass\n\npub trait Debug\n\nimpl[T < Debug] Debug for T?\n\nimpl Debug for i32\n\npub fn debug[T < Debug](value: T) -> string: \"\"\n",
+    ),
+    (
+        "std.text",
+        "pub struct Bytes: pass\n\nimpl Bytes:\n    pub fn new() -> Bytes: Bytes {}\n\npub struct StringBuilder:\n    bytes: Bytes\n",
+    ),
+    (
+        "std.collections.list",
+        "use std.core.Copy\n\npub struct List[T]:\n    first: T\n\nimpl[T] !Copy for List[T]\n\nimpl[T] List[T]:\n    pub fn append(&mut self, other: &mut List[T]) -> void: pass\n",
+    ),
+]
+
+tests:
+    use pkg.check.alone.checked_after
+    use std.testing.assert_equal
+
+    # The repairs of the errors of `source`, after a line that uses std: the
+    # code of each error, then the title of each repair with the lines that it
+    # makes, joined by ` / `.
+    fn repairs(source: string) -> List[string]:
+        whole := "use std.core.{Result, box, panic}\n$source"
+        let mut out: List[string] = []
+        for c in checked_after(STD.clone(), whole)._0:
+            for d in &c.refusal.rows:
+                out.push(d.code)
+                for f in &d.fixes:
+                    let at = 0u32
+                    let text = ""
+                    for e in &f.edits:
+                        # In source order, and none within another.
+                        assert(at <= e.lo && e.lo <= e.hi)
+                        text += whole.slice(usize(at), usize(e.lo)) + e.text
+                        at = e.hi
+                    text += whole.slice(usize(at), whole.len())
+                    let known: List[string] = whole.split("\n").collect()
+                    new := [for l in text.split("\n") if !known.contains(&l) => l.trim()]
+                    out.push("${f.message}: ${new.join(" / ")}")
+        out
+
+    it("adds the branch that an `if` at a function's end lacks"):
+        # fn.body.value-less-fallthrough
+        assert_equal(
+            repairs("fn f(c: bool) -> i32:\n    if c:\n        1  # one\n"),
+            [
+                "missing-return-value",
+                "use the result type's default when the condition is false: use std.ops.Default / else: Default::default()",
+                "reject the missing path explicitly: else: panic(\"missing result\")",
+            ],
+        )
+        # On the line of the branch, where the trait is named already.
+        assert_equal(
+            repairs("use std.ops.Default\nfn f(c: bool) -> i32:\n    if c: 1\n"),
+            [
+                "missing-return-value",
+                "use the result type's default when the condition is false: if c: 1 else: Default::default()",
+                "reject the missing path explicitly: if c: 1 else: panic(\"missing result\")",
+            ],
+        )
+        # Nothing makes a `string` here, and the program has its own `panic`.
+        for (head, says) in [
+            ("", "reject the missing path explicitly: if c: \"\" else: panic(\"missing result\")"),
+            (
+                "fn g(panic: i32) -> void: pass\n",
+                "reject the missing path explicitly: if c: \"\" else: panic(\"missing result\")",
+            ),
+        ]:
+            assert_equal(
+                repairs("${head}fn f(c: bool) -> string:\n    if c: \"\"\n"),
+                ["missing-return-value", says],
+            )
+        assert_equal(
+            repairs("fn f(c: bool, panic: i32) -> string:\n    if c: \"\"\n"),
+            ["missing-return-value"],
+        )
+
+    it("shows an optional in a text"):
+        assert_equal(
+            repairs("fn f(n: i32?) -> string:\n    \"a \$n\"\n"),
+            [
+                "unsatisfied-trait-bound",
+                "format it, or \"\" when absent: \"a \${(n).as_ref().map(fn(value): \"\$value\").unwrap_or(\"\")}\"",
+                "expect a present value: \"a \${(n).as_ref().expect(\"missing value\")}\"",
+                "format with `debug`: \"a \${debug(n)}\"",
+            ],
+        )
+        assert_equal(
+            repairs("fn f(n: i32?) -> string:\n    \"a \${n} b\"\n"),
+            [
+                "unsatisfied-trait-bound",
+                "format it, or \"\" when absent: \"a \${(n).as_ref().map(fn(value): \"\$value\").unwrap_or(\"\")} b\"",
+                "expect a present value: \"a \${(n).as_ref().expect(\"missing value\")} b\"",
+                "format with `debug`: \"a \${debug(n)} b\"",
+            ],
+        )
+        # Neither the value nor what it may hold has a text.
+        assert_equal(
+            repairs("struct P: pass\nfn f(n: P?) -> string:\n    \"\$n\"\n"),
+            ["unsatisfied-trait-bound"],
+        )
+
+    it("calculates in the right operand's family"):
+        for (line, made) in [
+            ("a + (b)", "i32(u32(a) + (b))"),
+            ("a & b", "i32(u32(a) & b)"),
+            ("(a) == b", "u32((a)) == b"),
+        ]:
+            got := repairs("fn f(a: i32, b: u32) -> void:\n    _ := $line\n")
+            assert_equal(got[2], "calculate in the other integer family: _ := $made")
+
+    it("makes an optional of a `Result`"):
+        head := "fn g() -> Result[i32, string]: .Ok(1)\n"
+        assert_equal(
+            repairs("${head}fn f() -> void:\n    let x: i32? = g()\n"),
+            [
+                "type-mismatch",
+                "turn an error into an absent value: let x: i32? = (g()).ok()",
+                "expect success and keep the present value: let x: i32? = (g()).expect(\"operation failed\")",
+            ],
+        )
+        assert_equal(
+            repairs("${head}fn f() -> void:\n    let x: string? = g()\n"),
+            ["type-mismatch"],
+        )
+
+    it("keeps or drops what `?` tries in a function that returns nothing"):
+        head := "struct P: pass\nfn g() -> Result[i32, string]: .Ok(1)\nfn h() -> Result[i32, P]: .Ok(1)\nfn o() -> i32?: .None\n"
+        for (line, made) in [
+            (
+                "g()?",
+                [
+                    "expect success instead of propagating failure: _ := (g()).expect(\"operation failed\")",
+                    "explicitly discard the operation's result: _ := g()",
+                ],
+            ),
+            (
+                "(o()?)",
+                [
+                    "expect success instead of propagating failure: _ := ((o()).expect(\"operation failed\"))",
+                    "explicitly discard the operation's result: _ := (o())",
+                ],
+            ),
+            (
+                "x := h()?",
+                [
+                    "expect success instead of propagating failure: x := (h()).map_err(fn(_error): \"\").expect(\"operation failed\")",
+                    "use the success type's default on failure: use std.ops.Default / x := (h()).unwrap_or(Default::default())",
+                ],
+            ),
+        ]:
+            got := repairs("${head}fn f() -> void:\n    $line\n")
+            assert_equal(got, ["invalid-result-propagation", made...], reason=line)
+
+    it("adds one element to a list"):
+        head := "use std.collections.list.List\n"
+        for (call, push, append) in [
+            ("xs.append(\"a\")", "xs.push(\"a\")", "xs.append(&mut [\"a\"])"),
+            ("xs.append(other=\"a\")", "xs.push(value=\"a\")", "xs.append(other=&mut [\"a\"])"),
+        ]:
+            assert_equal(
+                repairs("${head}fn f(xs: &mut List[string]) -> void:\n    $call\n"),
+                [
+                    "type-mismatch",
+                    "push one element instead of appending a list: $push",
+                    "append a writable singleton list: $append",
+                ],
+            )
+        # No element, or no list's method.
+        for (more, call) in [
+            ("", "xs.append(1)"),
+            ("fn append(a: &mut List[string]) -> void: pass\n", "append(\"a\")"),
+        ]:
+            source := "$head${more}fn f(xs: &mut List[string]) -> void:\n    $call\n"
+            assert_equal(repairs(source), ["type-mismatch"], reason=call)
+
+    it("matches a `Result` by its own variants, or as an optional"):
+        head := "struct P:\n    xs: List[i32]\n"
+        for (t, suffix) in [
+            ("Result[i32, i32]", ").ok()"),
+            ("&Result[P, i32]", ").as_ref().ok()"),
+            ("&mut Result[P, i32]", ").as_mut().ok()"),
+            ("*mut Result[P, i32]", ").as_mut().ok()"),
+            ("&(&mut Result[P, i32])", ").as_ref().ok()"),
+            ("&mut Result[i32, P]", ").as_ref().ok().copied()"),
+        ]:
+            assert_equal(
+                repairs(
+                    "use std.collections.list.List\n${head}fn f(r: $t) -> void:\n    match r:\n        .Some(x) => pass\n        .None => pass\n",
+                ),
+                [
+                    "unknown-variant",
+                    "match the Result's success and error variants: .Ok(x) => pass / .Err(_) => pass",
+                    "turn the Result into an optional before matching: match (r$suffix:",
+                ],
+                reason=t,
+            )
+        # A name takes the whole `Result`, and `.Two` is of neither enum.
+        for (arms, made) in [
+            (
+                "        .Some(x) => pass\n        _y => pass\n",
+                ["match the Result's success and error variants: .Ok(x) => pass"],
+            ),
+            ("        .Some(x) => pass\n        .Two => pass\n", []),
+            ("        .Some => pass\n        _ => pass\n", []),
+        ]:
+            source := "fn f(r: Result[i32, i32]) -> void:\n    match r:\n$arms"
+            assert_equal(repairs(source), ["unknown-variant", made...], reason=arms)
+
+    it("gives a writable reference to a provider"):
+        head := "trait Tick:\n    fn tick(&mut self) -> void\n\nstruct Clock:\n    at: i32\n\nimpl Tick for Clock:\n    fn tick(&mut self) -> void: pass\n\nfn use_it(t: *mut Clock) -> void: pass\n\n"
+        assert_equal(
+            repairs(
+                "${head}fn f() -> void:\n    let c: *Clock = box(Clock { at: 1 })\n    use_it((c))\n",
+            ),
+            [
+                "mutable-upgrade",
+                "retain the fresh object's writable reference: let c: *mut Clock = box(Clock { at: 1 })",
+                "provide a separate writable copy: use_it(box(*((c))))",
+            ],
+        )
+        assert_equal(
+            repairs("${head}fn f(c: *Clock) -> void:\n    use_it(c)\n"),
+            ["mutable-upgrade", "provide a separate writable copy: use_it(box(*(c)))"],
+        )
+
+    it("boxes a value where it is made, and declares a writable trait value"):
+        head := "trait Tick:\n    fn tick(&mut self) -> void\n\nstruct Clock:\n    at: i32\n\nimpl Tick for Clock:\n    fn tick(&mut self) -> void: pass\n\nfn put(t: *mut dyn Tick) -> void: pass\n\n"
+        title := "box the value at its declaration"
+        for (body, made) in [
+            ("c := Clock { at: 1 }\n    put(c)", ["$title: c := box(Clock { at: 1 })"]),
+            ("put(Clock { at: 1 })", ["$title: put(box(Clock { at: 1 }))"]),
+            ("let c: Clock = Clock { at: 1 }\n    put(c)", []),
+        ]:
+            source := "${head}fn f() -> void:\n    $body\n"
+            assert_equal(repairs(source), ["type-mismatch", made...], reason=body)
+        says := "declare `t` as `&mut dyn`"
+        for (source, made) in [
+            (
+                "fn f(t: &dyn Tick) -> void:\n    t.tick()\n",
+                ["$says: fn f(t: &mut dyn Tick) -> void:"],
+            ),
+            (
+                "fn f(c: &mut Clock) -> void:\n    let t: &dyn Tick = c\n    t.tick()\n",
+                ["$says: let t: &mut dyn Tick = c"],
+            ),
+            ("fn f(c: &dyn Tick) -> void:\n    t := c\n    t.tick()\n", []),
+        ]:
+            assert_equal(repairs("$head$source"), ["not-writable", made...], reason=source)

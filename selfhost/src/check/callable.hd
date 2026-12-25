@@ -183,7 +183,7 @@ pub fn call_indexed(
             report(ck, "cannot-infer-type", path, says)
             at := ck.src.token_span(token)
             fix := "insert `::` before the type arguments"
-            ck.m.reports.add_fix(fix, false, Span { ...at, lo: at.hi }, "::")
+            ck.m.reports.add_fix(fix, true, Span { ...at, lo: at.hi }, "::")
             return .Ok(error_value(ck, n))
         if ck.named_type(base)?.is_some():
             _ := type_as_value(ck, base)

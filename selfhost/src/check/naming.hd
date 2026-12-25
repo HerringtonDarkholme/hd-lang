@@ -149,7 +149,7 @@ pub fn report_constant(ck: &mut Ck, l: u32, param: bool, lhs: usize) -> void:
             lhs,
             "parameter `$name` cannot be reassigned",
         )
-        mut_fix(ck, name, decl)
+        mut_fix(ck, name, decl, true)
         return
     if decl > 0 && ck.src.kind(decl - 1) == USING_STMT:
         report(
@@ -189,15 +189,16 @@ pub fn parameter(ck: &mut Ck, name: string, decl: usize) -> usize?:
     ck.parameters.get(&decl)?.get(&name).copied()
 
 ## The fix that lets the parameter `name` of the function or the parameter
-## node `decl` be assigned: a `mut` before it.
-pub fn mut_fix(ck: &mut Ck, name: string, decl: usize) -> void:
+## node `decl` be written: a `mut` before it. It is `exact` unless a change of
+## the caller's value may be what is meant.
+pub fn mut_fix(ck: &mut Ck, name: string, decl: usize, exact: bool) -> void:
     let .Some(p) = parameter(ck, name, decl) else:
         return
     let .Some(token) = ck.src.name(p) else:
         return
     span := ck.src.token_span(token)
     before := Span { file: span.file, lo: span.lo, hi: span.lo }
-    ck.m.reports.add_fix("mark `$name` with `mut`", true, before, "mut ")
+    ck.m.reports.add_fix("mark `$name` with `mut`", exact, before, "mut ")
 
 # The fix of an assignment to the local `l`, which the statement
 # `name := value` binds with the pattern `decl`: `let name = value`. A
