@@ -18,7 +18,6 @@ use pkg.check.caller.{caller_access, takes_site, value_site}
 use pkg.check.localfn.instance_value
 use pkg.check.intrinsic.{has_form, lowered as form_call}
 use pkg.check.unsolved.{OpenSelf, open_name}
-use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
 use pkg.check.escapes.receiver_kept
 use pkg.check.lends.Lent
@@ -75,7 +74,7 @@ pub fn declaration(
 ## which only a statement in test position does
 ## (`module.testing.direct-call`).
 pub fn misplaced_case(ck: &mut Ck, def: u32, n: usize) -> bool:
-    if ck.names.module_of(def) != "std.testing" || !is_registration_fn(ck.names, def):
+    if ck.names.module_node(def) != ck.names.known.testing || !is_registration_fn(ck.names, def):
         return false
     name := ck.names.display_name(def)
     says := "`$name` is called only as a test registration in test position"
@@ -86,7 +85,7 @@ pub fn misplaced_case(ck: &mut Ck, def: u32, n: usize) -> bool:
 ## only an integration test does (`std-testing.hd-run.integration-only`).
 pub fn misplaced_run(ck: &mut Ck, def: u32, n: usize) -> bool:
     # The files of an integration test (`module.test.integration`).
-    if ck.m.file.starts_with("tests/") || def != ck.names.item("std.testing", "hd_run"):
+    if ck.m.file.starts_with("tests/") || def != ck.names.known.hd_run:
         return false
     says := "`hd_run!` runs a package executable, so only an integration test module may call it"
     report(ck, "test-only-use", n, says)
@@ -407,7 +406,7 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     deps := if ck.names.pool.ref_slots(ret) == 0:
         NO_DEPS
     else:
-        ls := box(layouts(ck.m.u, ck.names.known.suspend))
+        ls := ck.m.known.ls
         dep_of(&mut *ls, &sig).to_fn(&mut *ls, skip)
     by_list := match params.last():
         .Some(t) =>

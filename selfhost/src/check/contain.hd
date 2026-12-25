@@ -31,6 +31,10 @@ pub struct Holding:
     pub params: List[bool]
     pub group: List[u32]
     pub cyclic: bool
+    ## Whether a field of it, or of a declaration that it holds, is written
+    ## with a projection. A value of one with none holds what its declarations
+    ## and its arguments show.
+    pub projects: bool
 
 pub struct Contained:
     decided: Map[u32, *Holding] = {}
@@ -166,6 +170,7 @@ impl Contained:
         let mut fields: List[List[u32]] = []
         let mut arities: List[usize] = []
         let mut edges: List[List[usize]] = []
+        let mut projects: List[bool] = []
         let whole = true
         while edges.len() < defs.len():
             def := defs[edges.len()]
@@ -179,6 +184,7 @@ impl Contained:
             let mut mentioned: Set[usize] = Set::new()
             let mut seen: Set[u32] = Set::new()
             let mut work = own.clone()
+            let projected = own.any(fn(t): pool.has_assoc(*t))
             while true:
                 let .Some(t) = work.pop() else:
                     break
@@ -190,6 +196,7 @@ impl Contained:
                     continue
                 match self.decided.get(&d).copied():
                     .Some(known) =>
+                        projected = projected || known.projects
                         parts(pool, t, .Some(&known.params), &mut work)
                         continue
                     .None => pass
@@ -205,8 +212,15 @@ impl Contained:
                 parts(pool, t, .None, &mut work)
             fields.push(own)
             edges.push(out)
+            projects.push(projected)
         for members in components(&edges):
-            self.component(pool, &defs, &ids, &fields, &arities, &members)
+            # Those that the component leads to come before it.
+            projected := members.any(fn(m):
+                projects[*m] || edges[*m].any(fn(e): projects[*e])
+            )
+            for m in &members:
+                projects[*m] = projected
+            self.component(pool, &defs, &ids, &fields, &arities, &members, projected)
             made.extend([for m in &members => defs[*m]])
         whole
 
@@ -222,6 +236,7 @@ impl Contained:
         fields: &List[List[u32]],
         arities: &List[usize],
         members: &List[usize],
+        projects: bool,
     ) -> void:
         let mut place: Map[usize, usize] = {}
         let mut held: List[List[bool]] = []
@@ -281,6 +296,7 @@ impl Contained:
                     params: held[*i].clone(),
                     group: names.clone(),
                     cyclic: group.len() > 1 || holds[*i].contains(i),
+                    projects,
                 }
                 self.decided[defs[members[*i]]] = box(holding)
 

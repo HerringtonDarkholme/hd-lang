@@ -1086,12 +1086,14 @@ pub fn call_with(
         refs = spread_inputs(ck, args[0], formals[0])?
     else:
         f := Formals {
-            sig: FnSig {
-                params: [for t in &formals => (NONE, *t)],
-                variadic: inputs == REST,
-                ret: VOID,
-                row: EMPTY_ROW,
-            },
+            sig: box(
+                FnSig {
+                    params: [for t in &formals => (NONE, *t)],
+                    variadic: inputs == REST,
+                    ret: VOID,
+                    row: EMPTY_ROW,
+                },
+            ),
             vars: [],
             types: formals.clone(),
             open: [for t in &formals => ck.is_open(*t)],

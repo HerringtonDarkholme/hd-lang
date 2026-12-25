@@ -348,7 +348,7 @@ pub struct Bounds:
     # an open type; the fuel that the body has left; and the pool's local tier
     # that holds the types of both.
     solver: *mut Solver
-    left: Fuel
+    pub left: Fuel
     tier: usize = 0
     # What the body being checked assumes of its type parameters.
     env: *mut ParamEnv
@@ -1472,3 +1472,16 @@ impl Bounds:
         view.extra.add(&mut *view.maps, id, &rows)
         view.units[id] = rows
         true
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.proof_steps
+
+    it("proves a bound once for a body, however many calls ask for it"):
+        steps := fn(n: usize) -> u64:
+            head := "trait Show:\n    fn show(&self) -> i32\n\nstruct Wrap[T]:\n    v: T\n\nimpl[T < Show] Show for Wrap[T]:\n    fn show(&self) -> i32: 1\n\nfn need[X < Show](x: &X) -> void: pass\n\nfn f[T < Show](w: &Wrap[T]) -> void:\n"
+            calls := [for _ in 0..n => "    need(w)\n"].join("")
+            proof_steps("$head$calls")
+        once := steps(1)
+        assert(once > 0)
+        assert_equal(steps(40), once)

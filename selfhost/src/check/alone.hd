@@ -302,6 +302,21 @@ pub fn checked_after(
     u := built.unit
     (checked_in(&unit, &built, unit.mods.len() - 1)._1, u.work)
 
+## The types that the calls of the module `source` laid out or lined up with
+## those of their callees (`Layouts.work`).
+pub fn laid_out(source: string) -> usize:
+    let (unit, built) = unit_after([], source, false, .None)
+    let (m, bodies) = checked_in(&unit, &built, 0)
+    all_taken(&functions(bodies))
+    m.known.ls.work
+
+## The steps of the proofs that the last body of the module `source` asks for.
+pub fn proof_steps(source: string) -> u64:
+    let (unit, built) = unit_after([], source, false, .None)
+    let (m, bodies) = checked_in(&unit, &built, 0)
+    all_taken(&functions(bodies))
+    m.bounds.left.spent()
+
 ## The facts for the linter (`check.noted`) of the module `source` in a unit
 ## with the modules `others`, its tree, and what the check counted. `always`
 ## keeps those of a body with an error.
@@ -438,11 +453,15 @@ pub fn checked_with_tasks(source: string) -> List[Checked]:
 ## methods are listed too, though these have no body.
 pub fn work_of(source: string) -> usize:
     let (bodies, work) = checked_alone(source)
-    for c in &bodies:
+    all_taken(&bodies)
+    work
+
+# Fails unless each of `bodies` was taken, or is a declaration without a body.
+fn all_taken(bodies: &List[Checked]) -> void:
+    for c in bodies:
         match &c.body:
             .Err(why) if why != "no body" => assert(false, reason=why)
             _ => pass
-    work
 
 ## Each of `n` more lines adds `per_line` of work to `source(n)`.
 pub fn linear(source: fn(usize) -> string, per_line: usize) -> void:

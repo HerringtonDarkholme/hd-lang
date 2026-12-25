@@ -204,16 +204,13 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
         if !file.is_empty() {
             let _ = writeln!(head, "at {file}");
         }
-        match m.check {
-            Some(check) => {
-                if check.noted {
-                    head.push_str("facts 0\n");
-                }
-                for (module, name) in &check.binds {
-                    let _ = writeln!(head, "binds {module} {name}");
-                }
+        if let Some(check) = m.check {
+            if check.noted {
+                head.push_str("facts 0\n");
             }
-            None => {}
+            for (module, name) in &check.binds {
+                let _ = writeln!(head, "binds {module} {name}");
+            }
         }
         roots(m.roots, &mut head);
         if let Some(outer) = m.session {
@@ -455,7 +452,6 @@ mod tests {
             w.u8(0);
             w.blob(b"tir");
             w.blob(b"beside");
-            w.blob(&0u32.to_le_bytes());
         };
         let frame = |parts: &[u8]| {
             let ends: Vec<_> = parts.iter().map(|&part| (0, part, checked)).collect();
@@ -468,7 +464,7 @@ mod tests {
         };
         let both = [module(0), module(1)];
         let one = frame(&[0]);
-        assert_eq!(bodies(&names, &one, &both).unwrap().len(), &both);
+        assert_eq!(bodies(&names, &one, &both).unwrap().len(), both.len());
         assert!(bodies(&names, &one, &both[..1]).is_none());
         assert!(bodies(&names, &one[..one.len() - 1], &both).is_none());
         // A definition has a body of each part, and one of each.

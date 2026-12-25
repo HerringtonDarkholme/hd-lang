@@ -17,7 +17,7 @@ use pkg.check.deps.exclusive.conflicts
 use pkg.check.deps.fn_flows.Spot
 use pkg.check.deps.fn_inputs.{FnValues, misfit_message}
 use pkg.check.deps.gen.{Facts, Gen, Results, Static, direct}
-use pkg.check.deps.layout.{SlotCounts, Layouts, layouts, referent}
+use pkg.check.deps.layout.{Layouts, referent}
 use pkg.check.deps.path.{Named, own_paths}
 use pkg.check.deps.place.{Path, Places, is_mut, is_uncounted}
 use pkg.check.deps.regions.{
@@ -77,7 +77,7 @@ use pkg.tir.tag.{
 use pkg.types.answer.NO_PROOF
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
-use pkg.tir.topo.{topology, view}
+use pkg.tir.topo.{Topology, view}
 use pkg.types.pool.{Pool, VOID}
 
 # Whether a call checks an argument at `'static` (`CallSig::passes_static`).
@@ -201,10 +201,10 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
 #
 # Cost: each distinct part of a written type that holds a reference, then
 # one lookup for a value or a local.
-fn escaping_types(ck: &mut Ck) -> (List[Row], bool):
+fn escaping_types(ck: &mut Ck, own: (*FnSig)?) -> (List[Row], bool):
     let mut written: Set[u32] = Set::new()
     let mut parts = ck.written.clone()
-    match signature(ck, ck.b.body.item):
+    match own:
         .Some(sig) =>
             parts.push(sig.ret)
             parts.extend(ck.b.body.local_ty.slice(0, sig.params.len()))
@@ -259,12 +259,9 @@ fn changing(ck: &Ck) -> Set[u32]:
 
 # The signature of the function `of`: the body's own item, or the declaration
 # whose parameters it names, which a default's body has beside its own.
-fn signature(ck: &Ck, of: u32) -> FnSig?:
+fn signature(ck: &Ck, of: u32) -> (*FnSig)?:
     item := ck.m.u.item(of)?
-    match &item.data:
-        .Fn(sig, _) => .Some(sig.clone())
-        .Method(_, sig, _, _) => .Some(sig.clone())
-        _ => .None
+    ck.m.known.sig_of(item)
 
 # The map of the default that the body is: a parameter's, after those it
 # sees, or a field's; and whether its value may be a temporary at any slot.
@@ -273,7 +270,7 @@ fn own_default(ck: &Ck, ls: &mut Layouts, ret: u32) -> (DepSig, bool):
     match signature(ck, ck.env):
         .Some(sig) =>
             k := b.local_flags.position(fn(f): *f & L_NOT_YET != 0).unwrap_or(0)
-            (default_map(ls, &mut Lives::new(), &sig, k), sig.fresh.contains(&u16(k)))
+            (default_map(ls, &mut ck.m.known.lives, &*sig, k), sig.fresh.contains(&u16(k)))
         .None => (field_map(ls, ret), makes_own(ck.src, ck.node))
 
 # The lifetimes at which the body's function values take their inputs. It
@@ -282,25 +279,26 @@ fn own_default(ck: &Ck, ls: &mut Layouts, ret: u32) -> (DepSig, bool):
 fn fn_values(
     ck: &mut Ck,
     ls: &mut Layouts,
+    topo: *Topology,
+    own: (*FnSig)?,
     root: u32,
     names: &WrittenCalls,
 ) -> Result[FnValues, Declined]:
     b := &ck.b.body
-    sig := if b.kind == KIND_FN: signature(ck, b.item) else: .None
+    sig := if b.kind == KIND_FN: own else: .None
     let mine: DepSig? = match &sig:
         .Some(s) =>
             let mut map = dep_sig(ls, &s.params, s.receiver, VOID, &s.lifetimes)
-            let mut lives = Lives::new()
-            lives.with_wholes(ls, &mut map)
+            ck.m.known.lives.with_wholes(ls, &mut map)
             .Some(map)
         .None => .None
     let mut closures = ck.closure_lifetimes.clone()
     for (at, written) in &names.variants:
         _ := closures.insert(*at, written.clone())
-    let mut out = FnValues::new(b, sig, mine, closures)
+    let mut out = FnValues::new(ck.m.known.parts, b, sig, mine, closures)
     out.items = names.items.clone()
     out.bounds = ck.fn_bounds.clone()
-    out.read(ls, b, fn(): returned(b, &topology(b).sub, root)[0].clone())
+    out.read(ls, b, fn(): returned(b, &topo.sub, root)[0].clone())
     match &out.left:
         .Some(why) => return .Err(why.clone())
         .None => pass
@@ -480,31 +478,37 @@ fn proved(
 ## `markers` are the uses of values that may be auto-closing ones.
 pub fn dependent(
     ck: &mut Ck,
+    topo: *Topology,
     root: u32,
     ret: u32,
     moved: Moved,
     markers: List[Marker],
 ) -> Result[Loans, Declined]:
-    let mut slots = SlotCounts::new(ck.names.known.suspend)
+    ls := ck.m.known.ls
+    # What the body's function is declared with.
+    header := signature(ck, ck.b.body.item)
     for i in 0..ck.b.body.ty.len():
         t := ck.b.body.ty[i]
-        if ck.names.pool.has_ref(t) && slots.over(&ck.names.pool, t):
+        if ck.names.pool.has_ref(t) && ls.counts.over(&ck.names.pool, t):
             # `types.limit.references.error`: the first value of such a type.
             at := ck.b.body.syn[i]
             report(ck, "type-too-large", if at == NONE: ck.node else: usize(at), TOO_MANY)
             return .Err(REFUSED)
     # The check of the written types has the error (`check.stored`).
-    let (escaping, declared) = escaping_types(ck)
+    let (escaping, declared) = escaping_types(ck, header)
     if declared:
         meet_declared(ck)
-    ls := box(layouts(ck.m.u, ck.names.known.suspend))
     let names = WrittenCalls {}
     let mut named: List[Static] = []
     if !ck.static_args.is_empty() || !ck.static_aliases.is_empty():
         let (written, values) = written_static(ck, &mut *ls)?
         names = written
         named = values
-    let mut calls = Calls::new(fn_values(ck, &mut *ls, root, &names)?, ck.m.bounds.prover())
+    let mut calls = Calls::new(
+        ck.m.known,
+        fn_values(ck, &mut *ls, topo, header, root, &names)?,
+        ck.m.bounds.prover(),
+    )
     calls.written = names
     # The map of each default of a local function, by its sub-body: that of
     # the function says what a caller may do with the value.
@@ -597,10 +601,10 @@ pub fn dependent(
     let fun: usize? = .None
     # Whether the result's references are all behind an opaque type.
     let hides = false
-    match signature(ck, ck.b.body.item):
+    match header:
         .Some(declared) =>
             fun = .Some(ck.node)
-            let mut sig = declared
+            let mut sig = (*declared).clone()
             opaque := ck.names.pool.has_opaque(sig.ret)
             hides = opaque && ck.names.pool.ref_slots(sig.ret) == 0
             if !opaque:
@@ -608,8 +612,7 @@ pub fn dependent(
             own = dep_of(&mut *ls, &sig)
             if opaque:
                 own.open(&mut *ls, ret)
-            let mut lives = Lives::new()
-            lives.with_wholes(&mut *ls, &mut own)
+            ck.m.known.lives.with_wholes(&mut *ls, &mut own)
         .None => base = 0
     let makes = false
     if default && returns:
@@ -652,7 +655,7 @@ pub fn dependent(
     let mut places = Places::new(b, &ck.names.pool)
     let mut paths: List[Path] = []
     let mut spelled: List[string] = []
-    match signature(ck, ck.b.body.item):
+    match header:
         .Some(sig) if !sig.paths.is_empty() =>
             public := match ck.m.u.item(b.item):
                 .Some(item) => item.public
@@ -660,7 +663,7 @@ pub fn dependent(
             let mut seen: List[Named] = []
             # The declaration's own check reports a wrong path
             # (`check.signature.result_paths`).
-            let .Ok(own) = own_paths(&mut *ls, &sig, &mut ids, &mut seen) else:
+            let .Ok(own) = own_paths(&mut *ls, &*sig, &mut ids, &mut seen) else:
                 meet_declared(ck)
                 return .Err(REFUSED)
             for (p, steps) in own:
@@ -693,6 +696,7 @@ pub fn dependent(
         shared.extend(vars.clone())
     facts := Facts {
         b,
+        topo,
         src: ck.src,
         places,
         calls: found.calls,
@@ -727,7 +731,7 @@ pub fn dependent(
     for sub in &seen_by:
         for (map, _) in omitted.get(sub):
             asked.push((*sub, .Some(map.clone()), [for l in &map.outs => [*l]]))
-    values := returned(b, &topology(b).sub, root)
+    values := returned(b, &topo.sub, root)
     for (sub, dep, of) in asked:
         local := omitted.get(&sub)
         given := local.is_some() || default && sub == 0
@@ -898,7 +902,7 @@ fn give['s, R, F < Fn(&'s i32) -> R](s: &'s i32, g: F) -> R:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{judge, judge_with_fns, linear, told, with_std}
+    use pkg.check.alone.{judge, judge_with_fns, laid_out, linear, told, with_std}
     use pkg.check.report.placed_errors
 
     it("a call without an argument holds what the default borrows"):
@@ -1899,6 +1903,17 @@ tests:
             doubled(12),
             "16:12 type-too-large: this type holds more references than the compiler allows, counting each use of a part; keep them in a list",
         )
+
+    it("reads the types of a callee once for a module"):
+        # `n` functions make one call each, of one function at one type.
+        calls := fn(n: usize) -> usize:
+            let mut out = "struct Pair['a, T]:\n    a: &'a T\n    b: T\n\nfn pick['a, T](p: &Pair['a, T], q: &'a T) -> &'a T: q\n"
+            for k in 0..n:
+                out += "\nfn f$k(p: &Pair[i32], q: &i32) -> i32:\n    r := pick(p, q)\n    *r\n"
+            laid_out(out)
+        once := calls(1)
+        assert(once > 0)
+        assert_equal(calls(40), once)
 
     it("follows a chain of defaults once"):
         # Each function's default calls the function before it.

@@ -205,7 +205,7 @@ pub fn conflicts(g: &Gen, sol: &Solution, words: &Words) -> List[Row]:
     let mut found: List[(u32, string)] = []
     if g.f.places.loan.all(fn(p): p._0 == NONE):
         return []
-    order := Order::new(g.f.b, g.f.src)
+    order := Order::new(g.f.b, g.f.src, g.f.topo)
     let mut x = Exclusive { g, sol, order, users: users(g.f.b) }
     x.note_locals()
     for (at, nodes) in &g.bound:

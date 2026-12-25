@@ -8,8 +8,9 @@
 ## passed over here.
 ##
 ## Cost: each distinct type that the bodies of a module hold is entered
-## once, with one step for each of its members. A type that names a
-## parameter is asked at its instances, so no answer rests on a body.
+## once, and its members are too where its declaration leads to a projection
+## (`Holding.projects`), which few do. A type that names a parameter is
+## asked at its instances, so no answer rests on a body.
 use std.collections.Set
 use pkg.check.bounds.Bounds
 use pkg.check.carried.DEEP
@@ -55,7 +56,8 @@ impl Projected:
                 break
             if self.asked.contains(&t) || !here.insert(t):
                 continue
-            self.hold(b, t)?
+            if projects(b, t):
+                self.hold(b, t)?
             b.u.names.pool.children(t, &mut work)
         self.asked.extend(here)
         .Ok(())
@@ -103,6 +105,16 @@ impl Projected:
                     for m in members(b, at):
                         steps.push(.Enter(m))
         .Ok(())
+
+# Whether a value of `t` may hold what a projection stands for. One that a
+# part of `t` holds is that part's to answer.
+fn projects(b: &mut Bounds, t: u32) -> bool:
+    if b.u.names.pool.has_assoc(t):
+        return true
+    match b.u.names.pool.get(t):
+        .Adt(.Declared(def), _) =>
+            b.holding(def).is_some_and(fn(h): h.projects)
+        _ => false
 
 # The types that a value of type `t` holds in place. A reference, a function
 # and a trait value hold theirs elsewhere. The declaration of a type that
@@ -198,8 +210,11 @@ fn make[S < Source]() -> Holder[S]:
         ]:
             assert_equal(placed_errors([], head, source), says, reason=source)
 
-    it("enters each type once"):
-        linear(nest, 1)
+    it("enters no type whose declaration leads to no projection"):
+        linear(nest, 0)
+
+    it("enters each other type once"):
+        linear(leads, 1)
 
     it("does not enter a declaration that holds itself"):
         # `check.contain` finds each of the chain, once.
@@ -211,6 +226,14 @@ fn make[S < Source]() -> Holder[S]:
         for k in 0..n:
             out += "struct S$k:\n    a: S${k + 1}\n    b: S0\n\n"
         "${out}struct S$n:\n    n: i32\n\nfn f(x: &S0) -> i32:\n    y := x\n    1\n"
+
+    # `n` structs over a projection, each of which holds the one before it
+    # twice.
+    fn leads(n: usize) -> string:
+        let mut out = "trait Source:\n    type Item\n\nstruct Plain:\n    n: i32\n\nimpl Source for Plain:\n    type Item = i32\n\nstruct S0[S < Source]:\n    n: S::Item\n"
+        for k in 1..n + 1:
+            out += "\nstruct S$k[S < Source]:\n    a: S${k - 1}[S]\n    b: S${k - 1}[S]\n"
+        "$out\nfn f(x: &S$n[Plain]) -> i32:\n    y := x\n    1\n"
 
     # `n` structs, each of which holds the one before it twice.
     fn nest(n: usize) -> string:

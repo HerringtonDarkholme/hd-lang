@@ -311,7 +311,18 @@ pub struct BoundFn:
 # The lifetimes of a call that function values it returned write.
 type Life = (u32, u32)
 
+## What the functions that a module's bodies call ask of the function values
+## they take, and where the types of those hold them, each found once.
+pub struct FnParts:
+    fields: Map[u32, *List[List[u32]]] = {}
+    paths: Map[u32, *List[List[u32]]] = {}
+    wants: Map[u32, *Wants] = {}
+
+pub fn fn_parts() -> FnParts:
+    FnParts {}
+
 pub struct FnValues:
+    known: *mut FnParts
     steps: Steps = Steps {}
     nodes: List[Node] = []
     parts: List[Part] = []
@@ -329,7 +340,7 @@ pub struct FnValues:
     ## type parameter's or an opaque type's, what the bound says.
     pub bounds: Map[u32, BoundFn] = {}
     # The function's signature and its map, for a function's body.
-    sig: FnSig? = .None
+    sig: (*FnSig)? = .None
     mine: DepSig? = .None
     asks: Map[u32, List[Ask]] = {}
     ## By call, each closure literal it takes, and the call's lifetimes that
@@ -351,9 +362,6 @@ pub struct FnValues:
     pub left: string? = .None
     ## The parts, needs and limits that were looked at, for the cost tests.
     pub work: usize = 0
-    fields: Map[u32, *List[List[u32]]] = {}
-    paths: Map[u32, *List[List[u32]]] = {}
-    wants: Map[u32, *Wants] = {}
     # The variables that calls made one, each with the class it is in.
     vars: Map[Var, u32] = {}
     met: Map[(u32, usize), u32] = {}
@@ -736,8 +744,14 @@ fn kind_of(v: &Var) -> u8:
 impl FnValues:
     ## Reads the stores of `b`, whose function has the signature `sig` and the
     ## map `mine`, if it is a function's body.
-    pub fn new(b: &Body, sig: FnSig?, mine: DepSig?, closures: Map[u32, List[u16]]) -> FnValues:
-        let mut out = FnValues { sig, mine, closures }
+    pub fn new(
+        known: *mut FnParts,
+        b: &Body,
+        sig: (*FnSig)?,
+        mine: DepSig?,
+        closures: Map[u32, List[u16]],
+    ) -> FnValues:
+        let mut out = FnValues { known, sig, mine, closures }
         for i in 0..b.len():
             if b.tags[i] != STORE:
                 continue
@@ -815,7 +829,7 @@ impl FnValues:
         let k: usize = 0
         for p in 0..min(tys.len(), dep.params.len()):
             let (d, ids) = &dep.params[p]
-            keys := ls.line_up(d, tys[p], true).unwrap_or([])
+            keys := ls.line_up(d, tys[p], true).unwrap_or(box([]))
             for s in ls.of(tys[p]).written_slots():
                 statik := match keys.get(s):
                     .Some(.Decl(j)) => ids.get(j) == .Some(STATIC)
@@ -1219,7 +1233,7 @@ impl FnValues:
     # function type that writes a lifetime, through a reference at the top and
     # through fields of struct types with lifetimes (`Ck::fn_field_paths`).
     fn fn_fields(&mut self, ls: &mut Layouts, t: u32) -> *List[List[u32]]:
-        match self.fields.get(&t):
+        match self.known.fields.get(&t):
             .Some(known) => return *known
             .None => pass
         let mut out: List[List[u32]] = []
@@ -1249,14 +1263,14 @@ impl FnValues:
                 else if ls.u.names.pool.adt(f.ty).is_some():
                     work.push((f.ty, here, [outer.clone()..., def]))
         found := box(out)
-        self.fields[t] = found
+        self.known.fields[t] = found
         found
 
     # The parts of a value of type `t` that hold a function type whose inputs
     # take references: `t` itself, a tuple's element, a variant's field, or a
     # struct's (`Ck::fn_paths`).
     fn fn_paths(&mut self, ls: &mut Layouts, t: u32) -> *List[List[u32]]:
-        match self.paths.get(&t):
+        match self.known.paths.get(&t):
             .Some(known) => return *known
             .None => pass
         let mut out: List[List[u32]] = []
@@ -1274,12 +1288,12 @@ impl FnValues:
                 .None => variant_fields(ls, t, &mut out)
         out.extend((*self.fn_fields(ls, t)).clone())
         found := box(out)
-        self.paths[t] = found
+        self.known.paths[t] = found
         found
 
     # What the callee `def` asks (`call_sig`, `Ck::input_fits`).
     fn wanted(&mut self, ls: &mut Layouts, def: u32) -> *Wants:
-        match self.wants.get(&def):
+        match self.known.wants.get(&def):
             .Some(known) => return *known
             .None => pass
         let mut out = Wants {}
@@ -1287,7 +1301,7 @@ impl FnValues:
             .Some(sig) => self.wanted_by(ls, def, &sig, &mut out)
             .None => pass
         found := box(out)
-        self.wants[def] = found
+        self.known.wants[def] = found
         found
 
     fn wanted_by(&mut self, ls: &mut Layouts, def: u32, sig: &FnSig, out: &mut Wants) -> void:

@@ -40,7 +40,7 @@ use pkg.tir.body.{
 use pkg.tir.body.{Body, is_const, word}
 use pkg.tir.marks.{Part, Reuse, reuses}
 use pkg.tir.tag.{CLOSURE, READ, REF, STORE}
-use pkg.tir.topo.{PlaceView, topology, view}
+use pkg.tir.topo.{PlaceView, Topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.TyData
 
@@ -75,13 +75,16 @@ enum Base:
 
 ## Reports each move of a value from behind a reference, out of a top-level
 ## binding, or out of a default's parameter: the first of each binding.
-pub fn moves_out_of_place(ck: &mut Ck, life: &CaptureLife) -> Result[void, Declined]:
+pub fn moves_out_of_place(
+    ck: &mut Ck,
+    topo: &Topology,
+    life: &CaptureLife,
+) -> Result[void, Declined]:
     # The reads a place starts from go back to a local or to a computed
     # value. A value is made before its uses, so one pass answers a chain of
     # reads once.
     n := ck.b.body.len()
     captures := captures_of(ck)
-    subs := if captures.is_empty(): [] else: topology(&ck.b.body).sub
     let mut from: List[From] = List::with_capacity(n)
     let mut seen: Set[Base] = Set::new()
     for i in 0..n:
@@ -98,7 +101,7 @@ pub fn moves_out_of_place(ck: &mut Ck, life: &CaptureLife) -> Result[void, Decli
                     From.Guard
                 else if lent:
                     From.Earlier
-                else if !captures.is_empty() && captures.contains(&(subs[i], l)):
+                else if !captures.is_empty() && captures.contains(&(topo.sub[i], l)):
                     .Capture
                 else if life.pinned.contains(&l):
                     .Cell

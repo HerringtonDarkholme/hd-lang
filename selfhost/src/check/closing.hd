@@ -19,7 +19,7 @@ use pkg.syntax.kind.USING_STMT
 use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, is_const, word}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag.{AWAIT, BLOCK, CALL, COPY_STRUCT, NEW_STRUCT, NEW_TUPLE, NEW_VARIANT, RETURN, STORE}
-use pkg.tir.topo.{topology, view}
+use pkg.tir.topo.{Topology, view}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
 use pkg.types.answer.NO_PROOF
@@ -42,7 +42,7 @@ fn stored(place: string) -> string:
 ## Reports each use of an auto-closing value in the body, whose root block is
 ## `root`, that does not register it, and gives the ones that wait for the
 ## region check.
-pub fn unregistered(ck: &mut Ck, root: u32) -> List[Marker]:
+pub fn unregistered(ck: &mut Ck, topo: &Topology, root: u32) -> List[Marker]:
     let mut closing: Map[u32, u32] = {}
     let mut seen: Set[u32] = Set::new()
     for t in ck.b.body.ty.clone():
@@ -58,7 +58,6 @@ pub fn unregistered(ck: &mut Ck, root: u32) -> List[Marker]:
                 .Fn(_, attrs) => attrs.auto_closing
                 _ => false
         )
-    sub := topology(&ck.b.body).sub
     let mut roots: Map[u32, u32] = {}
     for k in 0..ck.b.body.sub_root.len():
         roots[ck.b.body.sub_root[k]] = word(k)
@@ -72,7 +71,7 @@ pub fn unregistered(ck: &mut Ck, root: u32) -> List[Marker]:
                 continue
             if !closing.contains_key(&ck.b.body.ty[usize(v)]):
                 continue
-            for says in keeps(ck, i, op, (&roots, sub[i], closes)):
+            for says in keeps(ck, i, op, (&roots, topo.sub[i], closes)):
                 found.push((v, says))
     for (v, says) in found:
         t := ck.b.body.ty[usize(v)]

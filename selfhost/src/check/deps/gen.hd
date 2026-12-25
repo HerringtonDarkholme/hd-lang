@@ -78,7 +78,7 @@ use pkg.tir.tag.{
     STORE,
     WITH,
 }
-use pkg.tir.topo.view
+use pkg.tir.topo.{Topology, view}
 use pkg.types.intern.NONE
 
 ## The regions of a value or a part of one, one per slot of its type.
@@ -129,6 +129,7 @@ pub struct Static:
 ## What a body gives the generator besides its instructions.
 pub struct Facts['a]:
     pub b: &'a Body
+    pub topo: *Topology
     pub src: *Src
     pub places: Places
     ## The maps of the calls that pass or return origins.

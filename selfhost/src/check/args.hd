@@ -55,7 +55,7 @@ use pkg.types.unify.GENERAL
 ## A callee as its arguments see it: its parameters' types at the call, and
 ## which of them were bare open variables before the expected result came in.
 pub struct Formals:
-    pub sig: FnSig
+    pub sig: *FnSig
     pub vars: List[u32]
     pub types: List[u32]
     pub open: List[bool]
@@ -454,7 +454,7 @@ fn last_plain(ck: &Ck, args: &List[usize]) -> usize:
 # Whether the type of a parameter that the function for the parameter `k`
 # takes is not known yet, or that type itself.
 fn is_vague(ck: &mut Ck, c: &Member, f: &Formals, k: usize) -> Result[bool, Declined]:
-    formal := match wanted(ck, c, &f.sig, f.sig.params[k]._1, &f.vars, true)?:
+    formal := match wanted(ck, c, &*f.sig, f.sig.params[k]._1, &f.vars, true)?:
         .Some(w) => w.ty
         .None => f.types[k]
     t := ck.infer.resolve(&mut ck.names.pool, formal)
@@ -466,7 +466,7 @@ fn is_vague(ck: &mut Ck, c: &Member, f: &Formals, k: usize) -> Result[bool, Decl
 # Whether the parameter `k` may take a trailing block: a function without
 # parameters. A type that is still open is left to the closure's check.
 fn takes_block(ck: &mut Ck, c: &Member, f: &Formals, k: usize) -> Result[bool, Declined]:
-    formal := match wanted(ck, c, &f.sig, f.sig.params[k]._1, &f.vars, true)?:
+    formal := match wanted(ck, c, &*f.sig, f.sig.params[k]._1, &f.vars, true)?:
         .Some(w) => w.ty
         .None => f.types[k]
     .Ok(is_callback(ck, formal))
@@ -525,7 +525,7 @@ fn argument(
     joins := open_ && !ck.is_open(formal)
     written := ck.src.kind(ck.unwrapped(e))
     literal := written == CLOSURE_EXPR || written == BLOCK
-    takes := wanted(ck, c, &f.sig, f.sig.params[k]._1, &f.vars, literal)?
+    takes := wanted(ck, c, &*f.sig, f.sig.params[k]._1, &f.vars, literal)?
     let hint = formal
     match &takes:
         .Some(w) if literal => hint = w.ty
