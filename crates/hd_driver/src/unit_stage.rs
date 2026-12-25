@@ -390,7 +390,8 @@ mod tests {
         // A definition has a body of each part, and one of each.
         assert!(bodies(&names, &frame(&[0, 7]), 2).is_some());
         assert!(bodies(&names, &frame(&[0, 0]), 2).is_none());
-        assert!(bodies(&names, &frame(&[8]), 2).is_none());
+        assert!(bodies(&names, &frame(&[9]), 2).is_some());
+        assert!(bodies(&names, &frame(&[10]), 2).is_none());
 
         let declined: End = |w, _| {
             w.u8(2);

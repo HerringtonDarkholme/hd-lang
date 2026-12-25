@@ -39,16 +39,22 @@ pub enum Part {
     ErrorMessage,
     ErrorCause,
     ErrorFrom,
-    /// A derived method's, without a node.
+    /// The facts of one place that a derivation sees, at the declaration of
+    /// its type.
     Derived,
     /// The module's initialization, at the file's root.
     Init,
     /// The facts of a function, at its declaration's node.
     Facts,
+    /// The facts of one place of a declaration, or of none, checked for
+    /// their errors, at the node of the first.
+    DeclarationFacts,
+    /// The `annotate` lines of a declaration, at its node, checked likewise.
+    AnnotateCheck,
 }
 
 impl Part {
-    const ALL: [Part; 8] = [
+    const ALL: [Part; 10] = [
         Part::Function,
         Part::Default,
         Part::ErrorMessage,
@@ -57,6 +63,8 @@ impl Part {
         Part::Derived,
         Part::Init,
         Part::Facts,
+        Part::DeclarationFacts,
+        Part::AnnotateCheck,
     ];
 
     #[must_use]
@@ -417,6 +425,26 @@ pub(crate) fn generated(
     Ok(body(cx, Key { def, part, node }, diags)?.map(|(b, ..)| b))
 }
 
+/// [`body`] of the facts `key`, which the stage checks as a default is: a
+/// `Fact` body, whose panic names `label`.
+pub(crate) fn facts(
+    cx: &BodyCx<'_>,
+    key: Key,
+    label: &str,
+    diags: &mut DiagBuf,
+) -> StageResult<Option<Body>> {
+    let given = body(cx, key, diags).inspect_err(|e| {
+        // A caller that wants no body drops this error: the log keeps it.
+        let item = || format!("{} {:?}", cx.names.path(key.def), key.part);
+        hd_base::stage_log::left("check", item, &e.what);
+    })?;
+    Ok(given.map(|(mut b, ..)| {
+        b.kind = BodyKind::Fact;
+        b.label = label.into();
+        b
+    }))
+}
+
 /// What the stage answers for a body.
 enum Answer {
     Checked(Body, Beside),
@@ -446,13 +474,15 @@ fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<An
         Given::Refused(refusal) => {
             report(cx, &refusal.rows, diags);
             let kind = match key.part {
-                Part::Default | Part::Facts => BodyKind::Default,
+                Part::Default
+                | Part::Facts
+                | Part::Derived
+                | Part::DeclarationFacts
+                | Part::AnnotateCheck => BodyKind::Default,
                 Part::Init => BodyKind::Init,
-                Part::Function
-                | Part::ErrorMessage
-                | Part::ErrorCause
-                | Part::ErrorFrom
-                | Part::Derived => BodyKind::Fn,
+                Part::Function | Part::ErrorMessage | Part::ErrorCause | Part::ErrorFrom => {
+                    BodyKind::Fn
+                }
             };
             let body = crate::body::poison_body((def, kind), key.node, cx.verify_tir)?;
             hd_base::work::add(Counter::StageBodies, 1);
