@@ -1,0 +1,161 @@
+## A value mapping over an enum's logical tag (`hd_tir::ir::tag_map`). Its
+## record is ordinary value words, the enum value and then typed `u64`
+## constants of the plan, so every remap of value slots handles both.
+##
+## Cost: a table's entries to encode or decode one, constant work for the
+## other plans.
+use std.testing.assert_equal
+use pkg.tir.body.{Body, CONST_BIT, word}
+use pkg.tir.builder.builder
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, U64, VOID}
+
+@derive(Eq, Debug)
+pub enum TagTest:
+    Is(tag: u32)
+    Mask(mask: u64)
+    Below(tag: u32)
+    From(tag: u32)
+
+@derive(Eq, Debug)
+pub enum TagMap:
+    One(value: u64)
+    Two(test: TagTest, yes: u64, no: u64)
+    ## `c + tag * d`, wrapping.
+    Line(c: u64, d: u64)
+    ## `w` bits a tag.
+    Bits(map: u64, w: u32)
+    ## One word per logical variant, in declaration order.
+    Table(words: List[u64])
+
+fn number(b: &Body, w: u32) -> u64?:
+    match b.const_of(w):
+        .Some((ty, bits)) if ty == u32(U64) => .Some(bits)
+        _ => .None
+
+fn narrow(x: u64) -> u32?:
+    if x <= 0xFFFF_FFFF: .Some(u32(x)) else: .None
+
+fn power(w: u32) -> bool:
+    w != 0 && w & (w - 1) == 0
+
+fn read(b: &Body, record: u32, shape: bool) -> (u32, TagMap)?:
+    n := b.record_len(record)
+    if n < 3:
+        return .None
+    at := usize(record) + 1
+    if at + n > b.extra.len():
+        return .None
+    source := b.extra[at]
+    _ := b.value_ty(source)?
+    kind := number(b, b.extra[at + 1])?
+    let mut v: List[u64] = []
+    if kind == 4:
+        if shape:
+            return .Some((source, .Table([])))
+        for k in at + 2..at + n:
+            v.push(number(b, b.extra[k])?)
+        return .Some((source, .Table(v)))
+    if n > 6:
+        return .None
+    for k in at + 2..at + n:
+        v.push(number(b, b.extra[k])?)
+    match (kind, v.len()):
+        (0, 1) => .Some((source, .One(v[0])))
+        (1, 4) =>
+            let test: TagTest = match v[0]:
+                0 => .Is(narrow(v[1])?)
+                1 => .Mask(v[1])
+                2 => .Below(narrow(v[1])?)
+                3 => .From(narrow(v[1])?)
+                _ => return .None
+            .Some((source, .Two(test, v[2], v[3])))
+        (2, 2) => .Some((source, .Line(v[0], v[1])))
+        (3, 2) =>
+            w := narrow(v[1])?
+            if power(w) && w <= 32: .Some((source, .Bits(v[0], w))) else: .None
+        _ => .None
+
+## The source and plan of a value record, without assuming its length or
+## its constants' kinds.
+pub fn decode(b: &Body, record: u32) -> (u32, TagMap)?:
+    read(b, record, false)
+
+## A plan's shape in constant work, for pricing a checked body: a table is
+## an empty one, which must never be emitted or evaluated.
+pub fn preview(b: &Body, record: u32) -> (u32, TagMap)?:
+    read(b, record, true)
+
+## A checked plan's value for one logical variant, in constant work.
+pub fn at_record(b: &Body, record: u32, variant: u32) -> u64?:
+    match preview(b, record)?._1:
+        .One(v) => .Some(v)
+        .Two(test, yes, no) =>
+            holds := match test:
+                .Is(v) => variant == v
+                .Mask(mask) =>
+                    if variant >= 64:
+                        return .None
+                    mask >> variant & 1 != 0
+                .Below(v) => variant < v
+                .From(v) => variant >= v
+            .Some(if holds: yes else: no)
+        .Line(c, d) => .Some(c.wrapping_add(u64(variant).wrapping_mul(d)))
+        .Bits(map, w) =>
+            shift := u64(variant) * u64(w)
+            if shift < 64: .Some(map >> u32(shift) & ((1u64 << w) - 1)) else: .None
+        .Table(_) =>
+            k := usize(variant) + 2
+            if k >= b.record_len(record): .None else: number(b, b.extra[usize(record) + 1 + k])
+
+impl TagMap:
+    ## The plan over `source`, as a record of `b`.
+    pub fn encode(&self, b: &mut Body, source: u32) -> u32:
+        let numbers: List[u64] = match self:
+            .One(v) => [0, v]
+            .Two(test, yes, no) =>
+                let (kind, payload): (u64, u64) = match test:
+                    .Is(v) => (0, u64(v))
+                    .Mask(v) => (1, v)
+                    .Below(v) => (2, u64(v))
+                    .From(v) => (3, u64(v))
+                [1, kind, payload, yes, no]
+            .Line(c, d) => [2, c, d]
+            .Bits(map, w) => [3, map, u64(w)]
+            .Table(words) =>
+                let mut all: List[u64] = [4]
+                all.extend(words.clone())
+                all
+        at := word(b.extra.len())
+        b.extra.push(word(numbers.len() + 1))
+        b.extra.push(source)
+        for x in &numbers:
+            b.extra.push(word(b.consts.len()) | CONST_BIT)
+            b.consts.push((u32(U64), *x))
+        at
+
+tests:
+    it("decodes what it encodes, and evaluates one variant alone"):
+        let mut t = builder(1, 0)
+        root := t.open_block()
+        flag := t.local(u32(BOOL), 0, 1, 0)
+        source := t.get(flag, 1, u32(BOOL), 0)
+        block := t.close_block(root, NONE, VOID, 0)
+        let mut b = t.finish(block, &[], &[]).unwrap()
+        let plans: List[(TagMap, u32, u64)] = [
+            (.One(7), 3, 7),
+            (.Two(.Is(2), 5, 6), 2, 5),
+            (.Two(.Mask(0b101), 5, 6), 1, 6),
+            (.Two(.Below(2), 5, 6), 2, 6),
+            (.Two(.From(2), 5, 6), 2, 5),
+            (.Line(1, 0xFFFF_FFFF_FFFF_FFFF), 1, 0),
+            (.Bits(0x321, 4), 2, 3),
+            (.Table([9, 8, 7]), 2, 7),
+        ]
+        for (plan, variant, value) in &plans:
+            record := plan.encode(&mut b, source)
+            assert_equal(at_record(&b, record, variant), .Some(value))
+            assert_equal(decode(&b, record), .Some((source, plan.clone())))
+        short := TagMap.Table([1])
+        record := short.encode(&mut b, source)
+        assert_equal(at_record(&b, record, 1), .None)

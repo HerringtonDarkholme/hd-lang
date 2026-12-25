@@ -43,6 +43,8 @@ pub struct Answers:
     body_rows: Map[List[u8], u32]
     # The next row of a recording in order, as a word offset.
     at: usize
+    # Per name, the row [`Answers.follow`] reads next of it.
+    after: Map[u32, usize]
     ## The questions asked that the recording does not hold.
     pub missing: List[string]
 
@@ -154,6 +156,7 @@ fn read_answers(bytes: List[u8], pool: &mut Pool, paths: &mut Paths) -> Answers?
             bodies,
             body_rows,
             at: 0,
+            after: {},
             missing: [],
         },
     )
@@ -218,11 +221,15 @@ impl Question:
     pub fn sym(&mut self, a: &Answers, s: u32) -> void:
         self.row(a.sym_rows.get(&s).copied())
 
+    ## A text, which is a symbol row.
+    pub fn text(&mut self, a: &Answers, text: &string) -> void:
+        self.row(a.symbols.index_of(text).map(fn(k): word(k)))
+
     ## A body, by the bytes [`write_body`] gives.
     pub fn body(&mut self, a: &Answers, bytes: &List[u8]) -> void:
         self.row(a.body_rows.get(bytes).copied())
 
-    ## The two words of a hash's or a mask's half.
+    ## A `u64`, such as half a hash or a mask, its low word first.
     pub fn wide(&mut self, w: u64) -> void:
         self.words.push(u32(w & 0xFFFFFFFF))
         self.words.push(u32(w >> 32))
@@ -322,6 +329,12 @@ impl Answers:
                 self.missing.push(q.name)
                 Answer { words: [], pos: 0 }
 
+    ## The answer to `q`, or `.None`, and nothing noted, when the recording
+    ## has none.
+    pub fn asked(&self, q: &Question) -> Answer?:
+        words := self.find(q)?
+        .Some(Answer { words, pos: 0 })
+
     # The name of the row at word `at`.
     fn row_name(&self, at: usize) -> string:
         if at >= self.words.len():
@@ -359,6 +372,30 @@ impl Answers:
         self.at = from + usize(self.words[at + 2])
         Answer { words: self.words.slice(from, self.at), pos: 0 }
 
+    ## The answer to `q`, which must be the next row of its name. For a
+    ## question about the body at hand, whose row alone it names: its
+    ## answers follow the order it is asked in, while a port may ask the
+    ## others in any order.
+    pub fn follow(&mut self, q: &Question) -> Answer:
+        let .Some(name) = self.names.get(&q.name).copied() else:
+            self.missing.push("${q.name} is never asked")
+            return Answer { words: [], pos: 0 }
+        let at = self.after.get(&name).copied().unwrap_or(0)
+        while at < self.words.len() && self.words[at] != name:
+            at += 3 + usize(self.words[at + 1]) + usize(self.words[at + 2])
+        if at >= self.words.len():
+            self.missing.push("${q.name} is asked more often")
+            return Answer { words: [], pos: 0 }
+        args := at + 3
+        from := args + usize(self.words[at + 1])
+        end := from + usize(self.words[at + 2])
+        self.after[name] = end
+        if self.words.slice(args, from) != q.words:
+            if self.missing.is_empty():
+                self.missing.push("${q.name} in another order")
+            return Answer { words: [], pos: 0 }
+        Answer { words: self.words.slice(from, end), pos: 0 }
+
     ## Whether every question of a recording in order was asked: the row
     ## left is the value's.
     pub fn walked(&self) -> bool:
@@ -368,9 +405,28 @@ impl Answers:
     pub fn given(&mut self, name: string) -> Answer:
         self.ask(&question(name))
 
+    ## Whether the pass asked anything, beyond the rows `written` names.
+    pub fn asks_beyond(&self, written: &List[string]) -> bool:
+        for (name, _) in &self.names:
+            if !written.contains(name):
+                return true
+        false
+
     ## Whether the recording holds a row of `name` with no arguments.
     pub fn holds(&self, name: string) -> bool:
         self.find(&question(name)).is_some()
+
+    ## Whether the recording holds a question `name`, of any arguments. Cost:
+    ## one step a row.
+    pub fn asks(&self, name: string) -> bool:
+        let .Some(k) = self.names.get(&name) else:
+            return false
+        let at: usize = 0
+        while at + 2 < self.words.len():
+            if self.words[at] == *k:
+                return true
+            at += 3 + usize(self.words[at + 1]) + usize(self.words[at + 2])
+        false
 
     ## The words a value `Result[void, string]` has in a recording. An error
     ## the recording has no text for gives a row no recording has.
@@ -379,6 +435,14 @@ impl Answers:
             .Ok(_) => [1]
             .Err(why) =>
                 [0, self.symbols.index_of(&why).map(fn(k): word(k)).unwrap_or(NONE)]
+
+    ## How many bodies the recording's answers name.
+    pub fn body_count(&self) -> usize:
+        self.bodies.len()
+
+    ## Body row `k`, read into the recording's tables.
+    pub fn body_at(&self, k: usize, pool: &mut Pool, paths: &mut Paths) -> Body?:
+        read_body(self.bodies.get(k)?, pool, paths)
 
     ## The recorded value of the pass.
     pub fn result(&self) -> List[u32]:

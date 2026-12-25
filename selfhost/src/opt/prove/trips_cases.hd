@@ -1,0 +1,398 @@
+## Which loops have an exact trip count, and the counter reads each gives.
+use std.mem.swap
+use std.testing.{assert, assert_equal}
+use pkg.opt.prove.cx.Plain
+use pkg.opt.prove.facts.{Facts, facts, prim_op}
+use pkg.opt.prove.trips
+use pkg.opt.prove.trips.Trip
+use pkg.opt.unroll
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_ASSIGNED,
+    L_CAPTURED,
+    L_PARAM,
+    Place,
+    READ_COPY,
+    READ_MOVE,
+    REF_LOCAL,
+    REF_MUT,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{
+    BREAK,
+    CALL,
+    C_IDENTITY,
+    IF,
+    LOOP,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    P_ADD,
+    P_EQ,
+    P_GE,
+    P_LE,
+    P_LT,
+    P_NE,
+    P_SUB,
+    READ,
+    REF,
+    STORE,
+    SWITCH_TAG,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, VOID}
+
+let US: u32 = 8
+# A tuple type and a reference type, which this proof only carries.
+let TUPLE: u32 = 9100
+let REF_TY: u32 = 9101
+# The enum type of a routed exit, opaque to the proof.
+let ENUM: u32 = 9102
+
+struct Counted:
+    body: Body
+    at: u32
+    before: u32
+    after: u32
+
+# How a counted loop differs from `while i < n: i += 1`.
+struct Shape:
+    captured: bool = false
+    # Identity conversions over the bound.
+    depth: usize = 0
+    # Whether the step stands under an `if`.
+    conditional: bool = false
+    # A constant `if` around the iteration, and which arm holds it.
+    outer: bool? = .None
+
+# `if c: break 'label`, or `if c: () else: break 'label`.
+fn exit_if(b: &mut TirBuilder, label: u32, c: u32, exits: bool) -> void:
+    eb := b.open_block()
+    _ := b.emit(BREAK, label, NONE, NEVER, 0)
+    exit := b.close_block(eb, NONE, NEVER, 0)
+    arms := b.record(&(if exits: [exit, NONE] else: [NONE, exit]))
+    _ := b.emit(IF, c, arms, VOID, 0)
+
+fn close_loop(b: &mut TirBuilder, label: u32, block: usize) -> u32:
+    body := b.close_block(block, NONE, VOID, 0)
+    b.close_loop(label, body, VOID, 0)
+
+fn close_root(mut b: TirBuilder, root: usize) -> Body:
+    block := b.close_block(root, NONE, VOID, 0)
+    b.finish(block, &[], &[22]).unwrap()
+
+fn aliases(b: &mut TirBuilder, from: u32, depth: usize, ty: u32) -> u32:
+    let v = from
+    for _ in 0..depth:
+        v = b.coerce(C_IDENTITY, NONE, v, ty, 0)
+    v
+
+# One loop that tests its counter with `op` against `count`, or counts
+# down to zero for an equality.
+fn counted(op: u32, exits: bool, count: u64, shape: &Shape) -> Counted:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    counter := b.local(US, 0, if shape.captured: L_CAPTURED else: 0, 0)
+    zero := b.const_value(US, 0)
+    one := b.const_value(US, 1)
+    limit := b.const_value(US, count)
+    bound := aliases(&mut b, limit, shape.depth, US)
+    observed := b.local(US, 0, 0, 0)
+    down := op == P_EQ || op == P_NE
+    b.set(counter, if down: bound else: zero, 0)
+    if shape.captured:
+        b.body.cap_local.push(counter)
+    label := b.open_loop()
+    block := b.open_block()
+    inner := if shape.outer.is_some(): b.open_block() else: 0usize
+    before := b.get(counter, READ_COPY, US, 0)
+    b.set(observed, before, 0)
+    end := if down: zero else: bound
+    c := b.prim(op, &[before, end], u32(BOOL), 0)
+    exit_if(&mut b, label, c, exits)
+    branch := if shape.conditional: b.open_block() else: 0usize
+    next := b.prim(if down: P_SUB else: P_ADD, &[before, one], US, 0)
+    b.set(counter, next, 0)
+    if shape.conditional:
+        child := b.close_block(branch, NONE, VOID, 0)
+        arms := b.record(&[child, NONE])
+        _ := b.emit(IF, c, arms, VOID, 0)
+    after := b.get(counter, READ_COPY, US, 0)
+    match shape.outer:
+        .Some(bit) =>
+            live := b.close_block(inner, NONE, VOID, 0)
+            db := b.open_block()
+            _ := b.emit(BREAK, label, NONE, NEVER, 0)
+            dead := b.close_block(db, NONE, VOID, 0)
+            arms := b.record(&[live, dead])
+            known := b.const_value(u32(BOOL), if bit: 1 else: 0)
+            _ := b.emit(IF, known, arms, VOID, 0)
+        .None => pass
+    at := close_loop(&mut b, label, block)
+    Counted { body: close_root(b, root), at, before, after }
+
+# The proof's facts of `b`, with the scalar census the queries read.
+fn indexed(b: &mut Body, work: *mut usize) -> Facts:
+    let mut p = facts(b, box(Plain { bits: 32 }), work)
+    p.count()
+    p
+
+fn trip_of(b: &mut Body, at: u32) -> Trip?:
+    p := indexed(b, box(0))
+    trips.exact(&p, at, 32)
+
+struct Fields:
+    body: Body
+    # Each loop, and its counter read before and after the step.
+    loops: List[(u32, u32, u32)]
+
+# A loop over each of `width` fields of one tuple, up to 19 or, when
+# `dynamic`, a parameter, through `depth` conversions. `escape` borrows
+# each field; `snapshot` steps from a read before the loop.
+fn fields(width: usize, depth: usize, escape: bool, snapshot: bool, dynamic: bool) -> Fields:
+    let mut b = builder(2, 0)
+    root := b.open_block()
+    zero := b.const_value(US, 0)
+    one := b.const_value(US, 1)
+    let limit = b.const_value(US, 19)
+    if dynamic:
+        parameter := b.local(US, 0, L_PARAM, 0)
+        limit = b.get(parameter, READ_COPY, US, 0)
+    bound := aliases(&mut b, limit, depth, US)
+    values := b.record(&List::filled(width, zero))
+    made := b.emit(NEW_TUPLE, NONE, values, TUPLE, 0)
+    tuple := b.local(TUPLE, 0, L_ASSIGNED, 0)
+    b.set(tuple, made, 0)
+    let mut loops: List[(u32, u32, u32)] = []
+    for k in 0..width:
+        place := b.place(&Place { root: .Local(tuple), proj: [.Field(u32(k))] })
+        if escape:
+            _ := b.emit(REF, place, REF_LOCAL | REF_MUT, REF_TY, 0)
+        saved := if snapshot: b.emit(READ, place, READ_COPY, US, 0) else: NONE
+        label := b.open_loop()
+        block := b.open_block()
+        before := b.emit(READ, place, READ_COPY, US, 0)
+        c := b.prim(P_GE, &[before, bound], u32(BOOL), 0)
+        exit_if(&mut b, label, c, true)
+        from := if snapshot: saved else: before
+        next := b.prim(P_ADD, &[from, one], US, 0)
+        _ := b.emit(STORE, place, next, VOID, 0)
+        after := b.emit(READ, place, READ_COPY, US, 0)
+        loops.push((close_loop(&mut b, label, block), before, after))
+    Fields { body: close_root(b, root), loops }
+
+@derive(Eq)
+enum Route:
+    Good
+    Countdown
+    WrongTag
+    ExtraStore
+    Escape
+    ConditionalStep
+    Snapshot
+
+fn effect(b: &mut TirBuilder, def: u32) -> void:
+    _ := b.call(&.Item(def, 16), &[], &.None, VOID, 0)
+
+fn variant(b: &mut TirBuilder, k: u32) -> u32:
+    empty := b.record(&[])
+    b.emit(NEW_VARIANT, k, empty, ENUM, 0)
+
+# A loop over an inlined `next()`: a scope sets `result` to variant 0 and
+# leaves, or steps and sets it to variant 1; a switch after the scope
+# leaves the loop on variant 0.
+fn routed(depth: usize, change: &Route) -> (Body, u32):
+    let mut b = builder(90, 0)
+    root := b.open_block()
+    counter := b.local(US, 0, L_ASSIGNED, 0)
+    result := b.local(ENUM, 0, L_ASSIGNED, 0)
+    zero := b.const_value(US, 0)
+    one := b.const_value(US, 1)
+    down := *change == Route.Countdown
+    b.set(counter, if down: one else: zero, 0)
+    snapshot := *change == Route.Snapshot
+    saved := if snapshot: b.get(counter, READ_COPY, US, 0) else: NONE
+    label := b.open_loop()
+    block := b.open_block()
+    out := b.open_loop()
+    scope := b.open_scope()
+    inner := b.open_block()
+    current := b.get(counter, READ_COPY, US, 0)
+    let c = NONE
+    if down:
+        c = b.prim(P_EQ, &[zero, current], u32(BOOL), 0)
+    else:
+        c = b.prim(P_GE, &[current, one], u32(BOOL), 0)
+    fb := b.open_block()
+    none := variant(&mut b, 0)
+    b.set(result, none, 0)
+    _ := b.emit(BREAK, out, NONE, NEVER, 0)
+    fail := b.close_block(fb, NONE, NEVER, 0)
+    arms := b.record(&[fail, NONE])
+    _ := b.emit(IF, c, arms, VOID, 0)
+    conditional := *change == Route.ConditionalStep
+    ub := if conditional: b.open_block() else: 0usize
+    from := if snapshot: saved else: current
+    next := b.prim(if down: P_SUB else: P_ADD, &[from, one], US, 0)
+    b.set(counter, next, 0)
+    if conditional:
+        update := b.close_block(ub, NONE, VOID, 0)
+        update_arms := b.record(&[update, NONE])
+        _ := b.emit(IF, c, update_arms, VOID, 0)
+    some := variant(&mut b, 1)
+    b.set(result, some, 0)
+    suite := b.close_block(inner, NONE, VOID, 0)
+    b.body.label_inst[usize(out)] = suite
+    _ := b.close_scope(scope, suite, VOID, 0)
+    # Stays after the scope, on the final visit too.
+    effect(&mut b, 9001)
+    if *change == Route.ExtraStore:
+        overwrite := variant(&mut b, 1)
+        b.set(result, overwrite, 0)
+    if *change == Route.Escape:
+        _ := b.emit(REF, BARE_LOCAL | result, REF_LOCAL | REF_MUT, REF_TY, 0)
+    moved := b.get(result, READ_MOVE, ENUM, 0)
+    value := aliases(&mut b, moved, depth, ENUM)
+    eb := b.open_block()
+    _ := b.emit(BREAK, label, NONE, NEVER, 0)
+    exit := b.close_block(eb, NONE, NEVER, 0)
+    let key: u32 = if *change == Route.WrongTag: 1 else: 0
+    cases := b.record(&[key, exit, NONE])
+    _ := b.emit(SWITCH_TAG, value, cases, VOID, 0)
+    effect(&mut b, 9002)
+    at := close_loop(&mut b, label, block)
+    (close_root(b, root), at)
+
+fn calls(b: &Body, def: u32) -> usize:
+    let n: usize = 0
+    for i in 0..b.len():
+        if b.tags[i] == CALL && b.extra[usize(b.a[i]) + 2] == def:
+            n += 1
+    n
+
+tests:
+    it("answers each query from the facts it has"):
+        let mut c = counted(P_LT, false, 9, &Shape {})
+        work := box(0usize)
+        p := indexed(&mut c.body, work)
+        let mut costs: List[usize] = []
+        for width in [100usize, 1000]:
+            *work = 0
+            for _ in 0..width:
+                assert_equal(trips.exact(&p, c.at, 32).unwrap().trips, 9)
+            costs.push(*work)
+        assert(costs[0] > 0)
+        assert_equal(costs[1], 10 * costs[0])
+
+    it("reads the test either way round and up or down"):
+        for (op, exits) in [(P_LT, false), (P_GE, true), (P_EQ, true), (P_NE, false)]:
+            for count in [0u64, 1, 19, 0xFFFF_FFFF]:
+                let mut c = counted(op, exits, count, &Shape {})
+                trip := trip_of(&mut c.body, c.at).unwrap()
+                assert_equal(u64(trip.trips), count)
+                assert_equal(trip.descending, op == P_EQ || op == P_NE)
+                assert(trip.reads.contains(&(c.before, 0)))
+                assert(trip.reads.contains(&(c.after, 1)))
+        for (op, exits, captured) in [
+            (P_LE, false, false),
+            (P_LT, true, false),
+            (P_LT, false, true),
+        ]:
+            let mut c = counted(op, exits, 3, &Shape { captured })
+            assert(trip_of(&mut c.body, c.at).is_none())
+
+    it("refuses a countdown that subtracts from one or ends elsewhere"):
+        for op in [P_SUB, P_EQ]:
+            let mut c = counted(P_EQ, true, 3, &Shape {})
+            let at: usize = 0
+            while prim_op(&c.body, at) != op:
+                at += 1
+            pair := c.body.record(c.body.b[at])
+            let mut b = builder(1, 0)
+            swap(&mut b.body, &mut c.body)
+            word := b.record(&(if op == P_SUB: [pair[1], pair[0]] else: [pair[0], pair[0]]))
+            swap(&mut b.body, &mut c.body)
+            c.body.b[at] = word
+            assert(trip_of(&mut c.body, c.at).is_none())
+
+    it("follows a long chain of aliases in linear work"):
+        for depth in [100usize, 1000]:
+            let mut c = counted(P_LT, false, 4, &Shape { depth })
+            work := box(0usize)
+            p := indexed(&mut c.body, work)
+            assert(*work <= 24 * p.b.len())
+            assert_equal(trips.exact(&p, c.at, 32).unwrap().trips, 4)
+
+    it("counts an exit only in the arm a constant test takes"):
+        let mut live = counted(P_GE, true, 1, &Shape { outer: .Some(true) })
+        assert_equal(trip_of(&mut live.body, live.at).unwrap().trips, 1)
+        let mut dead = counted(P_GE, true, 1, &Shape { outer: .Some(false) })
+        assert(trip_of(&mut dead.body, dead.at).is_none())
+
+    it("refuses a step under a condition"):
+        let mut c = counted(P_LT, false, 4, &Shape { conditional: true })
+        assert(trip_of(&mut c.body, c.at).is_none())
+
+    it("counts in a field of a local's storage"):
+        let mut f = fields(3, 12, false, false, false)
+        p := indexed(&mut f.body, box(0))
+        for (at, before, after) in &f.loops:
+            trip := trips.exact(&p, at, 32).unwrap()
+            assert_equal(trip.trips, 19)
+            assert(trip.reads.contains(&(before, 0)))
+            assert(trip.reads.contains(&(after, 1)))
+        for (escape, snapshot) in [(true, false), (false, true)]:
+            let mut c = fields(1, 0, escape, snapshot, false)
+            assert(trip_of(&mut c.body, c.loops[0]._0).is_none())
+
+    it("needs a literal bound at the end of its aliases"):
+        let mut known = fields(1, 100, false, false, false)
+        assert_equal(trip_of(&mut known.body, known.loops[0]._0).unwrap().trips, 19)
+        let mut asked = fields(1, 100, false, false, true)
+        assert(trip_of(&mut asked.body, asked.loops[0]._0).is_none())
+
+    it("proves many fields through deep aliases in linear work"):
+        let previous: usize = 0
+        for n in [100usize, 1000]:
+            let mut f = fields(n, n, false, false, false)
+            work := box(0usize)
+            p := indexed(&mut f.body, work)
+            for (at, _, _) in &f.loops:
+                assert_equal(trips.exact(&p, at, 32).unwrap().trips, 19)
+            assert(*work > 0 && *work <= 64 * p.b.len())
+            assert(previous == 0 || *work <= 11 * previous)
+            previous = *work
+
+    it("proves an exit a constructor carries, and keeps what follows it"):
+        for change in &[Route.Good, Route.Countdown]:
+            let (mut b, at) = routed(4, change)
+            assert_equal(trip_of(&mut b, at).unwrap().trips, 1)
+            let (mut whole, _) = routed(4, change)
+            assert_equal(unroll.run(&mut whole, 32), .Ok(true))
+            assert(!whole.tags.contains(&LOOP))
+            # The ordinary copy and the final visit; the final exit then
+            # skips the rest.
+            assert_equal(calls(&whole, 9001), 2)
+            assert_equal(calls(&whole, 9002), 1)
+
+    it("refuses a route that a write, a borrow or the step breaks"):
+        for change in &[
+            Route.WrongTag,
+            Route.ExtraStore,
+            Route.Escape,
+            Route.ConditionalStep,
+            Route.Snapshot,
+        ]:
+            let (mut b, at) = routed(3, change)
+            assert(trip_of(&mut b, at).is_none())
+
+    it("follows a routed value in work linear in its depth"):
+        let previous: usize = 0
+        for depth in [100usize, 1000]:
+            let (mut b, at) = routed(depth, &Route.Good)
+            work := box(0usize)
+            p := indexed(&mut b, work)
+            assert_equal(trips.exact(&p, at, 32).unwrap().trips, 1)
+            assert(*work > 0 && *work <= 128 * p.b.len())
+            assert(previous == 0 || *work <= 11 * previous)
+            previous = *work

@@ -251,10 +251,10 @@ fn a_rebuild_asks_the_ported_emitter_for_what_an_edit_reaches() {
     };
     let cache = dir.join("cache");
     crate::own_objects(&cache);
-    for (output, profile) in [
-        ("debug", &["build"][..]),
-        ("release", &["build", "--release"][..]),
-    ] {
+    // Named, since a `dist` build's release output is a `.cwasm` module.
+    let portable = ["build", "--engine=node", "--format=wasm"];
+    let release = [&portable[..], &["--release"]].concat();
+    for (output, profile) in [("debug", &portable[..]), ("release", &release[..])] {
         let mut builds = 0;
         // The module a build makes, and its counters.
         let mut build = |ported: bool| {

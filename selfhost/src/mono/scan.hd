@@ -1,0 +1,680 @@
+## The scan of one instance: what each instruction of its body requests,
+## and the hash of what its code reads besides its own TIR. A port of
+## `drain_instance` and `drain_adapter` of `hd_mono`. A closure's code
+## instance scans its own sub-body only, as rustc collects each instance's
+## mentioned items from its own MIR.
+##
+## Cost: the requests of the instance's own instructions.
+use std.collections.Set
+use std.ops.FnMut
+use pkg.hash.xxh3.Hash128
+use pkg.mono.cx.{Crossing, Cx, Site}
+use pkg.mono.env.{BodyRef, Outcome, bug}
+use pkg.mono.facts_of.fact_proof
+use pkg.mono.instances.source_of
+use pkg.mono.keys.Sub
+use pkg.mono.layout_hash.note_data
+use pkg.mono.origins.{Origin, UNKNOWN}
+use pkg.mono.plan.{BodyPlan, Source}
+use pkg.mono.program.{
+    CallTarget,
+    Target,
+    adapter_call_body,
+    behind_mut_pointer,
+    default_needs_bracket,
+    default_returns_new_object,
+    dispatches_through_table,
+    lifted_args,
+    runs_at_reference,
+    scalar_constant,
+    trait_value_widens,
+}
+use pkg.mono.stable.{Stable, ZERO, stable}
+use pkg.mono.value.Known
+use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
+use pkg.tir.body.{CHOICE_BUILTIN, CHOICE_IMPL, is_const}
+use pkg.tir.tag.{CALL_VALUE, READ, STORE, is_simd_key}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, POISON, VOID}
+
+# The evidence that a type's `Clone` is the compiler's: one past the
+# solver's built-in number of `Clone`.
+let CLONE_EVIDENCE: u32 = 17
+
+# What an instruction's request gave.
+type Requested = Outcome[Target?]
+
+# The instance being scanned.
+struct Scan:
+    id: u32
+    item: u32
+    args: u32
+    kind: Sub
+    ## Its sub-body, 0 for the item's own.
+    sub: u32
+    body: BodyRef
+    ## Whether the instance runs a body of its own, not its item's.
+    own_body: bool
+    ## Whether the compiler supplied the body.
+    supplied: bool
+    plan: *BodyPlan?
+    known: Known
+    ## Each value's proven facts.
+    facts: *List[Origin]
+    calls: Map[u32, Target] = {}
+    reps: Stable
+
+## Scans instance `id`.
+pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
+    # A signature's or a generated request has no instruction.
+    cx.at = .None
+    if cx.out.table.sub[usize(id)] == .Adapter:
+        return scan_adapter(cx, id)
+    let mut scan = start(cx, id)?
+    b := scan.body.body
+    rows := cx.scanner(scan.body)
+    let own: u32? = if scan.sub == 0: .None else: .Some(scan.sub)
+    effects := rows.scan(b, own)
+    let mut seen: Set[u32] = Set::new()
+    for e in &effects:
+        if e.action == .Dead:
+            scan.calls[e.at] = .Dead
+            continue
+        i := usize(e.at)
+        # A generated body's nodes are in no source file.
+        cx.at = .None
+        if !scan.supplied && b.syn[i] != NONE:
+            cx.at = .Some(source_of(scan.item, b, i))
+        ty := cx.subst(scan.item, scan.args, b.ty[i])
+        if e.first && seen.insert(ty):
+            scan.reps.hash(cx.layout(ty))
+            note_slot_user(cx, id, ty)
+            note_data(cx.pool, cx.env, ty, &mut cx.out.data)
+            cx.note_drop(ty, id)?
+        sub := rows.sub(i)
+        let found: Target? = match e.action:
+            .Call => call(cx, &mut scan, i, sub, ty)?
+            .CallValue => call_value(cx, &mut scan, i)?
+            .Primitive => primitive(cx, &mut scan, i, ty)?
+            .Default => default_call(cx, &mut scan, i)?
+            .Closure => closure(cx, &mut scan, i, sub)?
+            .Adapter => adapter(cx, &mut scan, i)?
+            .VTable => table(cx, &mut scan, i, ty)?
+            _ => .None
+        match found:
+            .Some(target) => scan.calls[e.at] = target
+            .None => pass
+    match scan.plan:
+        .Some(plan) =>
+            direct_calls(plan, scan.sub, fn(i): rows.sub(i), &scan.known, &mut scan.calls)
+        .None => pass
+    dispatcher_arms(cx, &mut scan)
+    if scan.sub == 0:
+        cx.hash_signature(scan.item, scan.args, &mut scan.reps)
+    scan.kind.hash_into(&mut scan.reps)
+    reps := scan.reps.finish()
+    record(cx, id, scan.calls, reps)
+    # A thread may start while this instance is scanned: the instance is
+    # then scanned again at once, else when one does
+    # (`module.rt.thread.reachable`).
+    if rows.guarded:
+        if cx.out.threads:
+            cx.work.push(id)
+        else:
+            cx.unthreaded.push(id)
+    .Ok(())
+
+fn record(cx: &mut Cx, id: u32, calls: Map[u32, Target], reps: Hash128) -> void:
+    k := usize(id)
+    while cx.out.calls.len() <= k:
+        cx.out.calls.push({})
+    while cx.out.callee_reps.len() <= k:
+        cx.out.callee_reps.push(ZERO)
+    cx.out.calls[k] = calls
+    cx.out.callee_reps[k] = reps
+
+# The instance's body and what its scan reads besides it.
+fn start(cx: &mut Cx, id: u32) -> Outcome[Scan]:
+    k := usize(id)
+    item := cx.out.table.item[k]
+    args := cx.out.table.args[k]
+    kind := cx.out.table.sub[k]
+    sub := match kind:
+        .Body(n) => u32(n)
+        .Adapter => 0
+    # A compiler-supplied method's instance has no item body: its TIR was
+    # generated at its self type.
+    generated := cx.out.supplied_body(cx.pool, item, args)
+    # An item's root instance asks for its body; a closure's code instance
+    # shares its parent's, which made its environment. A direct call of a
+    # known closure can request another specialization without a `Closure`
+    # that creates the key: it gets the item's body for it. An intrinsic's
+    # source body is a placeholder, never asked for, but a `std.simd`
+    # intrinsic's, its reference body.
+    lowered := match cx.env.intrinsic(item):
+        .Some(key) => !is_simd_key(key)
+        .None => false
+    if (!lowered || generated.is_some()) && !cx.out.bodies.contains_key(&id):
+        match cx.item_body(item, args)?:
+            .Some(body) => cx.out.bodies[id] = body
+            .None => pass
+    cx.out.table.closed_depth[k] = closed_depth(cx, item)
+    own := cx.out.bodies.get(&id).copied()
+    let found = own
+    if found.is_none():
+        found = generated
+    if found.is_none():
+        found = cx.checked(item)
+    let .Some(body) = found else:
+        return bug("an instance whose item has no TIR")
+    context := cx.fact_contexts.get(&id).copied().unwrap_or(UNKNOWN)
+    facts := fact_proof(cx, body, context, &[])
+    for t in cx.signature(item):
+        at := cx.subst(item, args, t)
+        cx.note_drop(at, id)?
+    # The keys of its provider context, which a projection to a supertrait
+    # key starts at.
+    for key in cx.env.row_keys(cx.pool, item, args):
+        note_slot_user(cx, id, key)
+    plan := cx.plan(item, body)
+    known := cx.out.table.known[k].clone()
+    .Ok(
+        Scan {
+            id,
+            item,
+            args,
+            kind,
+            sub,
+            body,
+            own_body: own.is_some(),
+            supplied: generated.is_some(),
+            plan,
+            known,
+            facts,
+            reps: stable("callee-reps"),
+        },
+    )
+
+# The depth of the deepest type `item`'s source body writes closed, which a
+# request may name without growing by substitution (§13.4).
+fn closed_depth(cx: &mut Cx, item: u32) -> u32:
+    match cx.closed.get(&item):
+        .Some(d) => return *d
+        .None => pass
+    let deepest: u32 = 0
+    match cx.env.shape_body(item):
+        .Some(b) =>
+            let mut seen: Set[u32] = Set::new()
+            for k in 0..b.ty.len() + b.local_ty.len():
+                t := if k < b.ty.len(): b.ty[k] else: b.local_ty[k - b.ty.len()]
+                if seen.insert(t) && !cx.pool.has_param(t):
+                    d := cx.depths.of(cx.pool, t)
+                    if d > deepest:
+                        deepest = d
+        .None => pass
+    cx.closed[item] = deepest
+    deepest
+
+# The types of `list` at the scanned instance's arguments.
+fn at_instance(cx: &mut Cx, s: &Scan, list: u32) -> List[u32]:
+    let mut out: List[u32] = []
+    for t in cx.pool.list_items(list):
+        out.push(cx.subst(s.item, s.args, t))
+    out
+
+# A call of a value of a closure's own type calls that closure's code, in
+# every build (`fn.closure.own-type`).
+fn call_value(cx: &mut Cx, s: &mut Scan, i: usize) -> Requested:
+    b := s.body.body
+    from := cx.subst(s.item, s.args, b.value_ty(b.a[i]).unwrap_or(POISON))
+    let .Closure(owner, sub, args, _, _, _) = cx.pool.get(from) else:
+        return .Ok(.None)
+    if sub > 0xFFFF:
+        return bug("a closure type's sub-body past the sub-body limit")
+    # One in a generic local function names only the parameters in scope
+    # there; its instance is the lifted function's.
+    around := cx.local_scopes(owner).get(usize(sub)).unwrap_or([])
+    let at = args
+    if !around.is_empty():
+        match lifted_args(cx.pool, cx.env, owner, args, &around, 0, &[], EMPTY_LIST):
+            .Some(found) => at = found
+            .None => return bug("a closure type's argument outside its owner's")
+    key := cx.push(owner, .Body(u16(sub)), at, s.id)?
+    s.reps.hash(key)
+    .Ok(.Some(.KnownClosure(key)))
+
+# A float operator at a type the target computes in software calls a
+# function.
+fn primitive(cx: &mut Cx, s: &mut Scan, i: usize, ty: u32) -> Requested:
+    match cx.env.float_operator(s.body.body.a[i], ty):
+        .Some(def) =>
+            target := cx.target(def, EMPTY_LIST, s.id)?
+            cx.hash_target(&target, &mut s.reps)
+        .None => pass
+    .Ok(.None)
+
+fn call(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32, ty: u32) -> Requested:
+    b := s.body.body
+    at := u32(i)
+    let .Some(callee) = b.callee(i) else:
+        return bug("a malformed callee record")
+    let target: CallTarget? = .None
+    match callee:
+        .Item(def, targs) =>
+            types := at_instance(cx, s, targs)
+            args := cx.pool.list(&types)
+            match cx.crossing:
+                .Some(items) if items.number == def => return crossing(cx, s, i, def, args)
+                _ => pass
+            match cx.default_target(s.body, at, def, args, s.id)?:
+                .Some(found) =>
+                    cx.hash_target(&found, &mut s.reps)
+                    return .Ok(.Some(.Call(found)))
+                .None => pass
+            let sources: List[Source?]? = .None
+            match s.plan:
+                .Some(plan) => sources = plan.spec_args_at(at)
+                .None => pass
+            match sources:
+                .Some(from) =>
+                    site := Site { id: s.id, body: s.body, at, sources: from, own: sub == s.sub }
+                    match cx.copy_target(&site, &s.calls, def, args)?:
+                        .Copy(found) => target = .Some(found)
+                        .Plain => pass
+                        .Skip => return .Ok(.None)
+                .None => pass
+            if target.is_none():
+                target = .Some(cx.target(def, args, s.id)?)
+        .TraitMethod(trait_, method, self_ty, targs, choice, value) =>
+            recv := cx.subst(s.item, s.args, self_ty)
+            types := at_instance(cx, s, targs)
+            to := Method { trait_, method, self_ty: recv, targs: types, choice, value }
+            match trait_call(cx, s, i, ty, &to)?:
+                .Call(found) => target = .Some(found)
+                .Done(done) => return .Ok(.Some(done))
+    let mut out = target.unwrap()
+    match cx.promoted_target(s.body, at, &out, s.id)?:
+        .Some(copy) => out = copy
+        .None => out = cx.exclusive_target(s.body, at, out, s.id)?
+    if proven_downcast(cx, s, i, &out):
+        # An internal proof about the call's target, not a source
+        # intrinsic: ownership and the downcast's signature stay. A source
+        # factory can change the proof without changing this body.
+        out.kind = .Intrinsic("downcast_ref_proven")
+        s.reps.str("proven-dynamic-downcast-v1")
+    cx.hash_target(&out, &mut s.reps)
+    .Ok(.Some(.Call(out)))
+
+# Whether call `i`, a `downcast_ref`, asks for its receiver's one proven
+# dynamic type.
+fn proven_downcast(cx: &mut Cx, s: &Scan, i: usize, t: &CallTarget) -> bool:
+    if s.facts.is_empty() || t.kind != .Intrinsic("downcast_ref"):
+        return false
+    args := s.body.body.call_args(i)
+    if args.is_empty() || cx.pool.list_len(t.args) == 0:
+        return false
+    origin := s.facts.get(usize(args[0])).unwrap_or(UNKNOWN)
+    let .Some(concrete) = cx.fact_origins.concrete(origin) else:
+        return false
+    want := cx.pool.list_at(t.args, 0)
+    concrete == cx.fact_origins.type_identity(cx.pool, cx.paths, &mut cx.canons, want)
+
+# A trait method call's callee at the instance's arguments.
+struct Method:
+    trait_: u32
+    method: u32
+    self_ty: u32
+    targs: List[u32]
+    choice: u32
+    value: u32
+
+# What a trait method call resolves to: a target that may still run a copy,
+# or a finished record.
+enum Resolved:
+    Call(target: CallTarget)
+    Done(target: Target)
+
+fn trait_call(cx: &mut Cx, s: &mut Scan, i: usize, ty: u32, to: &Method) -> Outcome[Resolved]:
+    # A member the compiler lowers at each call, at any receiver, a trait
+    # value included: its arguments are `[Self, method arguments...]`.
+    match cx.env.intrinsic(to.method):
+        .Some(key) =>
+            args := cx.with_self(to.self_ty, &to.targs)
+            target := CallTarget {
+                key: ZERO,
+                item: to.method,
+                args,
+                ret: ty,
+                kind: .Intrinsic(key),
+            }
+            cx.hash_target(&target, &mut s.reps)
+            return .Ok(.Done(.Call(target)))
+        .None => pass
+    # A call at a trait-value receiver goes through the value's table,
+    # whatever the checker chose: a bound at `T = dyn Tr` included
+    # (trait.dyn.bound.reference-dispatch).
+    if dispatches_through_table(cx.pool, cx.env, to.self_ty, to.trait_):
+        if runs_at_reference(cx.pool, cx.env, to.self_ty, to.trait_, to.method):
+            all := cx.with_self(to.self_ty, &to.targs)
+            target := cx.target(to.method, all, s.id)?
+            cx.hash_target(&target, &mut s.reps)
+            return .Ok(.Done(.Call(target)))
+        s.reps.hash(cx.env.path_hash(to.method))
+        note_dyn(cx, to.method)?
+        if !holds_receiver(cx, s, i):
+            cx.dyn_shared.insert(to.method)
+        return .Ok(.Done(.Dyn))
+    # `dbg_structural`'s call of `DbgStructural.show`, and the codec's of
+    # `WireStructural`'s methods: the private template's method at the
+    # receiver.
+    let private = false
+    for t in &cx.templates.clone():
+        if t.method == to.method && t.trait_ != cx.sealed.clone:
+            args := cx.pool.list(&[to.self_ty])
+            return .Ok(.Call(cx.target(t.own, args, s.id)?))
+        private = private || t.own == s.item
+    supplier := private && to.trait_ == cx.structure
+    if !supplier && to.choice == CHOICE_BUILTIN:
+        if to.trait_ == cx.sealed.clone && to.value != CLONE_EVIDENCE:
+            # Evidence in generic code may carry the trait alone: it is
+            # selected again once per concrete receiver.
+            return .Ok(.Call(chosen(cx, s, to, NONE)?))
+        match cx.copy_clone_target(to.trait_, to.self_ty, s.id)?:
+            .Some(target) => return .Ok(.Call(target))
+            .None => pass
+    if supplier || to.choice == CHOICE_BUILTIN:
+        match cx.supplied_target(to.method, to.self_ty, &to.targs, s.id)?:
+            .Some(target) => return .Ok(.Call(target))
+            .None => pass
+    if to.choice == CHOICE_IMPL:
+        return .Ok(.Call(chosen(cx, s, to, to.value)?))
+    if to.choice != CHOICE_BUILTIN:
+        # ruled out: instantiation chooses again for each bound call at a
+        # concrete receiver, and trait-value receivers dispatched above.
+        return bug("an unresolved trait choice at a concrete receiver")
+    s.reps.hash(cx.env.path_hash(to.method))
+    op := cx.env.builtin(to.method)
+    target := CallTarget {
+        key: ZERO,
+        item: to.method,
+        args: EMPTY_LIST,
+        ret: ty,
+        kind: .Builtin(to.self_ty, op),
+    }
+    .Ok(.Done(.Call(target)))
+
+fn chosen(cx: &mut Cx, s: &Scan, to: &Method, choice: u32) -> Outcome[CallTarget]:
+    cx.method_target(to.trait_, to.method, to.self_ty, &to.targs, choice, s.id)
+
+# Whether the receiver of dynamic call `i` is loaned exclusively for the
+# call, behind a `*mut`.
+fn holds_receiver(cx: &mut Cx, s: &Scan, i: usize) -> bool:
+    args := s.body.body.call_args(i)
+    if args.is_empty() || cx.loaned(s.body).binary_search(&args[0]).is_err():
+        return false
+    behind_mut_pointer(cx.pool, cx.env, s.body.body, args[0], s.item, s.args)
+
+# An omitted argument: the default body's instance at the call's type
+# arguments (§13.13).
+fn default_call(cx: &mut Cx, s: &mut Scan, i: usize) -> Requested:
+    b := s.body.body
+    rec := b.record(b.a[i])
+    if rec.len() < 2:
+        return bug("a malformed default call record")
+    let bracket = false
+    let owned = false
+    match cx.env.body(rec[0]):
+        .Some(body) =>
+            match scalar_constant(body):
+                .Some(bits) =>
+                    s.reps.u8(2)
+                    s.reps.u64(bits)
+                    return .Ok(.Some(.ConstDefault(bits)))
+                .None => pass
+            bracket = default_needs_bracket(body)
+            owned = default_returns_new_object(body)
+        .None => pass
+    types := at_instance(cx, s, rec[1])
+    args := cx.pool.list(&types)
+    target := cx.target(rec[0], args, s.id)?
+    s.reps.u8(if bracket: 1 else: 0)
+    s.reps.u8(if owned: 1 else: 0)
+    cx.hash_target(&target, &mut s.reps)
+    .Ok(.Some(.Default(target, bracket, owned)))
+
+# A closure literal's code instance. One that a specialized instance
+# creates carries the known closures for the parameters its plan lists, so
+# those calls are direct there too.
+fn closure(cx: &mut Cx, s: &mut Scan, i: usize, sub: u32) -> Requested:
+    b := s.body.body
+    let mut carried: Known = []
+    if !s.known.is_empty():
+        # One outside the instance's own sub-body is never emitted here:
+        # the instance that emits it decides what it carries.
+        if sub != s.sub:
+            return .Ok(.None)
+        match s.plan:
+            .Some(plan) =>
+                listed := plan.carry_at(u32(i))
+                for (p, key) in &s.known:
+                    if listed.contains(&p):
+                        carried.push((p, key))
+            .None => pass
+    # A generic local function's code is its sub-body at `lifted_args`; its
+    # body is the item's instance at those.
+    let at = s.args
+    if b.is_instantiation(i):
+        r := b.record(b.b[i])
+        own := at_instance(cx, s, r[3])
+        around := cx.local_scopes(s.item).get(usize(b.a[i])).unwrap_or([])
+        context := r.get(4).unwrap_or(EMPTY_LIST)
+        match lifted_args(cx.pool, cx.env, s.item, s.args, &around, r[2], &own, context):
+            .Some(found) => at = found
+            .None => return bug("a local function's parameter outside its owner's")
+    defaults := cx.out.table.defaults[usize(s.id)].clone()
+    key := cx.push_specialized(s.item, .Body(u16(b.a[i])), at, &carried, &defaults, s.id)?
+    child := cx.ids[&key]
+    let shared: BodyRef? = .None
+    if at != s.args:
+        shared = cx.item_body(s.item, at)?
+    else if s.own_body:
+        shared = .Some(s.body)
+    match shared:
+        .Some(body) =>
+            if !cx.out.bodies.contains_key(&child):
+                cx.out.bodies[child] = body
+            if at == s.args && !cx.fact_contexts.contains_key(&child):
+                match cx.fact_contexts.get(&s.id).copied():
+                    .Some(context) => cx.fact_contexts[child] = context
+                    .None => pass
+        .None => pass
+    .Ok(.Some(.Closure(key)))
+
+# A function reference is a closure whose code is the adapter instance of
+# the item at its substituted type arguments (§13.11).
+fn adapter(cx: &mut Cx, s: &mut Scan, i: usize) -> Requested:
+    b := s.body.body
+    def := b.record(b.a[i])
+    targs := b.record(b.b[i])
+    if def.is_empty() || targs.is_empty():
+        return bug("a malformed function reference record")
+    types := at_instance(cx, s, targs[0])
+    args := cx.pool.list(&types)
+    key := cx.push(def[0], .Adapter, args, s.id)?
+    .Ok(.Some(.Closure(key)))
+
+fn table(cx: &mut Cx, s: &mut Scan, i: usize, to: u32) -> Requested:
+    b := s.body.body
+    from := cx.subst(s.item, s.args, b.value_ty(b.a[i]).unwrap_or(POISON))
+    # A reference whose target is already a trait value widens without a
+    # new table (trait.erase.keeps, trait.dyn.widen).
+    if trait_value_widens(cx.pool, cx.env, from, to):
+        return .Ok(.None)
+    let .TraitValue(def, targs, _) = cx.pool.get(to) else:
+        return bug("a trait-value coercion to a non-trait type")
+    # A `dyn Any` is laid out as a `dyn Inspectable`, so its table is that
+    # trait's.
+    inspectable := cx.sealed.inspectable
+    let trait_ = def
+    let args = targs
+    if def == cx.sealed.any && inspectable != NONE:
+        trait_ = inspectable
+        args = EMPTY_LIST
+    id := vtable(cx, trait_, args, from, s.id)?
+    .Ok(.Some(.VTable(id)))
+
+# A call of `crossing_number[F](literal, code)` (`fn.crossing.lift`):
+# records the lifted function `code` names under its full instance
+# identity, for the helper's argument and the dispatcher. The number is the
+# literal's place among those numbered before it that suspend as it does or
+# not, so every instance of the build gives it the same one. Cost: a few
+# generated instructions back to the closure and one lookup.
+fn crossing(cx: &mut Cx, s: &mut Scan, i: usize, def: u32, args: u32) -> Requested:
+    b := s.body.body
+    operands := b.call_args(i)
+    if operands.len() < 2:
+        return bug("a malformed crossing number")
+    # The closure: the argument, or the one stored into the local it reads.
+    let at = operands[1]
+    if !is_const(at) && b.tags.get(usize(at)) == .Some(READ):
+        place := b.a[usize(at)]
+        let k = usize(at)
+        at = NONE
+        while k > 0:
+            k -= 1
+            if b.tags[k] == STORE && b.a[k] == place:
+                at = b.b[k]
+                break
+    let .Some(.Closure(key)) = s.calls.get(&at).copied() else:
+        return bug("a crossing number without its literal")
+    if b.const_of(operands[0]).is_none():
+        return bug("a crossing number without its literal")
+    ty := if cx.pool.list_len(args) > 0: cx.pool.list_at(args, 0) else: VOID
+    number := number_crossing(cx, key, ty)
+    target := cx.target(def, args, s.id)?
+    cx.hash_target(&target, &mut s.reps)
+    s.reps.u64(number)
+    .Ok(.Some(.CrossingNumber(target, number)))
+
+fn number_crossing(cx: &mut Cx, key: Hash128, ty: u32) -> u64:
+    match cx.crossing_numbers.get(&key):
+        .Some(number) => return *number
+        .None => pass
+    let suspends = false
+    match cx.pool.get(ty):
+        .Fn(_, _, _, yes, _, _) => suspends = yes
+        _ => pass
+    let (run, step) = cx.crossing_counts
+    number := if suspends: step else: run
+    cx.crossing_counts = if suspends: (run, step + 1) else: (run + 1, step)
+    cx.crossing_numbers[key] = number
+    cx.crossings.push(Crossing { number, key, ty })
+    number
+
+# Direct calls: each `CallValue` the plan gives a callee source records its
+# closure when that source is known in this instance: an instruction whose
+# target is a closure's code instance, or, in the instance's own sub-body,
+# a parameter it is specialized on.
+fn direct_calls[F < FnMut(usize) -> u32](
+    plan: &BodyPlan,
+    own: u32,
+    mut sub: F,
+    known: &Known,
+    calls: &mut Map[u32, Target],
+) -> void:
+    for (at, source) in &plan.direct:
+        let key: Hash128? = .None
+        match source:
+            .Made(m) =>
+                match calls.get(&m):
+                    .Some(.Closure(made)) => key = .Some(made)
+                    _ => pass
+            .Param(p) =>
+                if sub(usize(at)) == own:
+                    for (q, had) in known:
+                        if q == p:
+                            key = .Some(had)
+                            break
+        match key:
+            .Some(found) => calls[at] = .KnownClosure(found)
+            .None => pass
+
+# A dispatcher's arm k calls the code instance of lifted literal k
+# directly, as a known closure.
+fn dispatcher_arms(cx: &Cx, s: &mut Scan) -> void:
+    let mut arms: List[Hash128] = []
+    match cx.steps:
+        .Some(items) if items.pick == s.item => arms = cx.step_arms.clone()
+        _ => pass
+    match cx.crossing:
+        .Some(items) if items.run == s.item => arms = cx.crossing_arms.clone()
+        _ => pass
+    if arms.is_empty():
+        return
+    let at: usize = 0
+    b := s.body.body
+    for i in 0..b.len():
+        if b.tags[i] == CALL_VALUE && at < arms.len():
+            s.calls[u32(i)] = .KnownClosure(arms[at])
+            s.reps.hash(arms[at])
+            at += 1
+
+# A function reference's adapter (§13.11): its one call, of the item at the
+# instance's arguments, recorded as instruction 0.
+fn scan_adapter(cx: &mut Cx, id: u32) -> Outcome[void]:
+    item := cx.out.table.item[usize(id)]
+    args := cx.out.table.args[usize(id)]
+    let mut reps = stable("callee-reps")
+    for t in cx.signature(item):
+        at := cx.subst(item, args, t)
+        reps.hash(cx.layout(at))
+        note_data(cx.pool, cx.env, at, &mut cx.out.data)
+        note_slot_user(cx, id, at)
+    for key in cx.env.row_keys(cx.pool, item, args):
+        note_slot_user(cx, id, key)
+    reps.u8(if cx.env.suspends(item): 1 else: 0)
+    target := adapter_target(cx, id, item, args, &mut reps)?
+    # A target emission lowers at each call is called from a body of one
+    # `Call`, which goes through the ownership passes as every body does.
+    let lowered = true
+    match target.call():
+        .Some(c) =>
+            cx.hash_target(&c, &mut reps)
+            lowered = !c.is_instance() || cx.env.transfer_adapter(c.item, c.args)
+        .None => pass
+    if lowered:
+        made := adapter_call_body(cx.pool, cx.env, item, args, &target)?
+        body := cx.env.own_generated(cx.pool, made)?
+        cx.out.bodies[id] = cx.adopt(box(body))
+    let kind: Sub = .Adapter
+    kind.hash_into(&mut reps)
+    let mut calls: Map[u32, Target] = {}
+    calls[0] = target
+    record(cx, id, calls, reps.finish())
+    .Ok(())
+
+# A trait member's arguments are `[Self, trait args..., own...]`, and its
+# implementation is selected at that `Self`: the reference carries no
+# evidence.
+fn adapter_target(cx: &mut Cx, id: u32, item: u32, args: u32, reps: &mut Stable) -> Outcome[Target]:
+    let trait_ = NONE
+    match cx.env.parent(item):
+        .Some((owner, _)) if cx.env.impl_head(owner).is_none() => trait_ = owner
+        _ => pass
+    if trait_ == NONE:
+        return .Ok(.Call(cx.target(item, args, id)?))
+    all := cx.pool.list_items(args)
+    if all.is_empty():
+        return bug("a trait member reference without `Self`")
+    # At a trait-value `Self` the adapter dispatches through the receiver's
+    # table; a member with no slot runs its default body at the reference
+    # type, as a call does (trait.dyn.bound.reference).
+    if dispatches_through_table(cx.pool, cx.env, all[0], trait_):
+        if runs_at_reference(cx.pool, cx.env, all[0], trait_, item):
+            return .Ok(.Call(cx.target(item, args, id)?))
+        reps.hash(cx.env.path_hash(item))
+        note_dyn(cx, item)?
+        cx.dyn_shared.insert(item)
+        return .Ok(.Dyn)
+    targs := all.slice(1, all.len())
+    .Ok(.Call(cx.method_target(trait_, item, all[0], &targs, NONE, id)?))

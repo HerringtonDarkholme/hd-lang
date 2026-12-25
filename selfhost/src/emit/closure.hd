@@ -76,16 +76,16 @@ fn image(em: &Em, t: u32) -> u32?:
         .Adt(_, _) => .Some(repr)
         _ => .None
 
-## The layout of an environment of `fields`, each a type or a cell's
-## address, after its code's table slot, and each one's place in it.
-fn environment(em: &mut Em, fields: &List[u32?]) -> Result[(Mem, List[Part]), string]:
+## The layout of an environment of `fields`, each a type and whether the
+## closure holds a cell of it, after its code's table slot, and each one's place in it.
+fn environment(em: &mut Em, fields: &List[(u32, bool)]) -> Result[(Mem, List[Part]), string]:
     em.link.cx.env_mem(fields).ok_or("a closure's captures of no layout")
 
 ## The environment that a value laid out as the tuple `repr` is the image
 ## of (`Em::closure_env`).
 fn image_environment(em: &mut Em, repr: u32) -> Result[(Mem, List[Part]), string]:
     tys := em.link.cx.members(repr).tys.clone()
-    let fields: List[u32?] = [for t in &tys.slice(1, tys.len()) => .Some(*t)]
+    let fields: List[(u32, bool)] = [for t in &tys.slice(1, tys.len()) => (*t, false)]
     environment(em, &fields)
 
 ## The environment closure `ci` reads its `caps` from (`Em::env_layout`).
@@ -95,11 +95,8 @@ fn own_environment(em: &mut Em, ci: u32, caps: &List[Capture]) -> Result[(Mem, L
         .None => pass
     environment(em, &fields_of(em, caps))
 
-fn fields_of(em: &Em, caps: &List[Capture]) -> List[u32?]:
-    let mut out: List[u32?] = []
-    for c in caps:
-        out.push(if c.shared: .None else: .Some(em.b.local_ty[usize(c.local)]))
-    out
+fn fields_of(em: &Em, caps: &List[Capture]) -> List[(u32, bool)]:
+    [for c in caps => (em.b.local_ty[usize(c.local)], c.shared)]
 
 ## The locals that hold what each capture copies: a shared one's cell, or
 ## the local's value.
@@ -113,17 +110,18 @@ fn sources(em: &mut Em, caps: &List[Capture]) -> Result[List[List[u32]], string]
 ## anything (`Em::payload_parts`).
 fn counted_parts(
     em: &mut Em,
-    fields: &List[u32?],
+    fields: &List[(u32, bool)],
     parts: &List[Part],
 ) -> Result[List[(u32, Counted)], string]:
     let mut out: List[(u32, Counted)] = []
     for k in 0..fields.len():
         first := u32(parts[k].first)
-        match fields[k]:
-            .Some(t) =>
-                for (_, way) in cell.typed_parts(em, t)?:
-                    out.push((first, way))
-            .None => out.push((first, .Address(0, true)))
+        let (t, shared) = fields[k]
+        if shared:
+            out.push((first, .Address(0, true)))
+            continue
+        for (_, way) in cell.typed_parts(em, t)?:
+            out.push((first, way))
     .Ok(out)
 
 fn store_part(em: &mut Em, at: u32, m: &Mem, p: &Part, src: &List[u32]) -> Result[void, string]:
@@ -164,10 +162,8 @@ pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
         return em.store(i)
     fields := fields_of(em, &caps)
     let cyclic = false
-    for f in &fields:
-        match f:
-            .Some(t) => cyclic = cyclic || cell.cyclic_holding(em, t)
-            .None => cyclic = true
+    for (t, shared) in &fields:
+        cyclic = cyclic || shared || cell.cyclic_holding(em, t)
     counted := counted_parts(em, &fields, &parts)?
     at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
     store_slot(em, at, key)
@@ -244,7 +240,7 @@ pub fn to_fn(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     tys := em.link.cx.members(repr).tys.clone()
     let mut parts = [Part { first: 0, count: 1, offset: 0 }]
     parts.extend(rest)
-    let fields: List[u32?] = [for t in &tys => .Some(*t)]
+    let fields: List[(u32, bool)] = [for t in &tys => (*t, false)]
     counted := counted_parts(em, &fields, &parts)?
     let cyclic = false
     for t in &tys:

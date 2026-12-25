@@ -227,7 +227,7 @@ pub struct VectorShape:
     pub mask: bool
 
 impl VectorShape:
-    fn lane_bytes(&self) -> u32:
+    pub fn lane_bytes(&self) -> u32:
         l := self.lane
         if l == I8 || l == U8:
             1
@@ -237,6 +237,11 @@ impl VectorShape:
             8
         else:
             4
+
+    ## The pieces of the register form, and the lanes each holds.
+    pub fn pieces(&self) -> (u32, u32):
+        per := 16 / self.lane_bytes()
+        ((self.lanes + per - 1) / per, per)
 
     ## The memory form: the lanes packed, aligned to the smaller of the
     ## size and 16, one `v128` leaf per 16 bytes.
@@ -447,7 +452,7 @@ impl Env:
 ## The layouts of one link, over its pool and answers, each type's once.
 pub struct Cx:
     pub pool: Pool
-    env: Env
+    pub env: Env
     pub wasm64: bool
     mems: Map[u32, Mem?]
     layouts: Map[u32, Layout?]
@@ -482,15 +487,15 @@ pub fn new_cx(pool: Pool, env: Env, wasm64: bool) -> Cx:
 
 ## What a type is to the backend (`hd_layout::Kind`): its values, or a
 ## reference to a place of `target`.
-enum Kind:
+pub enum Kind:
     Value
     Ref(target: u32, fat: bool, whole: bool)
 
 ## Which facts [`Cx.holds`] answers.
 pub let TRACKED: u8 = 0
 pub let COUNTED: u8 = 1
-let LOCAL: u8 = 2
-let THIN: u8 = 3
+pub let LOCAL: u8 = 2
+pub let THIN: u8 = 3
 
 impl Cx:
     pub fn flag(&self, t: u32, bit: u32) -> bool:
@@ -509,7 +514,7 @@ impl Cx:
             .TraitValue(_, _, _) => true
             _ => false
 
-    fn kind(&self, t: u32) -> Kind:
+    pub fn kind(&self, t: u32) -> Kind:
         u := self.strip(t)
         match self.pool.get(u):
             .Ref(inner, _, counted) =>
@@ -529,7 +534,7 @@ impl Cx:
     fn is_vector(&self, t: u32) -> bool:
         self.flag(t, SIMD) || self.flag(t, MASK)
 
-    fn tuple_members(&self, t: u32) -> List[u32]:
+    pub fn tuple_members(&self, t: u32) -> List[u32]:
         match self.pool.get(t):
             .Adt(.Product(_), args) => self.pool.list_items(args)
             _ => []
@@ -540,7 +545,7 @@ impl Cx:
             .Some(vs) => .Some(vs.clone())
             .None => .None
 
-    fn product_fields(&self, t: u32) -> List[u32]:
+    pub fn product_fields(&self, t: u32) -> List[u32]:
         match self.env.fields.get(&t):
             .Some(fs) => fs.clone()
             .None => []
@@ -711,20 +716,23 @@ impl Cx:
             return .None
         if !self.is_vector(t):
             return .None
-        mask := self.flag(t, MASK)
+        .Some(self.vector_of(self.flag(t, MASK), args))
+
+    ## The lanes of `std.simd.Simd` (`Mask`) with type arguments `args`.
+    pub fn vector_of(&self, mask: bool, args: u32) -> Result[VectorShape, Failed]:
         items := self.pool.list_items(args)
         if items.len() < 2:
-            return .Some(.Err(Failed { what: "a vector type without its two arguments" }))
+            return .Err(Failed { what: "a vector type without its two arguments" })
         let .Prim(lane) = self.pool.get(self.strip(items[0])) else:
-            return .Some(.Err(Failed { what: "a vector lane that is no `Lane`" }))
+            return .Err(Failed { what: "a vector lane that is no `Lane`" })
         if !(is_integer(lane) && lane != USIZE || lane == F32 || lane == F64):
-            return .Some(.Err(Failed { what: "a vector lane that is no `Lane`" }))
+            return .Err(Failed { what: "a vector lane that is no `Lane`" })
         let .Const(.Int(_, bits)) = self.pool.get(items[1]) else:
-            return .Some(.Err(Failed { what: "a vector lane count that is no `usize`" }))
+            return .Err(Failed { what: "a vector lane count that is no `usize`" })
         if bits == 0 || bits & (bits - 1) != 0 || bits > SIMD_LANES:
-            return .Some(.Err(Failed { what: "simd-lane-count" }))
+            return .Err(Failed { what: "simd-lane-count" })
         kept := if mask: mask_lane(lane) else: lane
-        .Some(.Ok(VectorShape { lane: kept, lanes: u32(bits), mask }))
+        .Ok(VectorShape { lane: kept, lanes: u32(bits), mask })
 
     ## `t` and every type it holds by value that `done` lacks, parts
     ## first (`hd_layout::by_parts`), each stripped: the order to compute
@@ -872,23 +880,23 @@ impl Cx:
         _ := self.payload_by(fields, false)?
         self.payload_by(fields, true)
 
-    ## A closure's environment (`hd_layout::env_mem`): its code's table
-    ## slot, then `fields` in order, each a type's value or, for `.None`, a
-    ## cell's address. The layout, and each field's place in it.
-    pub fn env_mem(&mut self, fields: &List[u32?]) -> (Mem, List[Part])?:
-        _ := self.env_by(fields, false)?
-        self.env_by(fields, true)
-
-    fn env_by(&mut self, fields: &List[u32?], full: bool) -> (Mem, List[Part])?:
-        let mut ms = [one(VAL_I32, 4, false)]
-        for f in fields:
-            match f:
-                .Some(t) => ms.push(self.part_mem(t, full)?)
-                .None => ms.push(address(self.wasm64))
-        order := [for k in 0..ms.len() => k]
-        offsets := offsets_in(&ms, &order, 0)?
-        let (m, parts) = place(&ms, &offsets, 0, false)
-        .Some((m, parts.slice(1, parts.len())))
+    ## A closure object's payload (`env_mem`): its code's table slot at
+    ## offset 0, 4 bytes on every target, then its captures, each its
+    ## type's value or, when shared, a cell's address; with the captures'
+    ## places. `.None` past [`VALUE_SIZE`].
+    pub fn env_mem(&mut self, fields: &List[(u32, bool)]) -> (Mem, List[Part])?:
+        # The sum fits before any capture's leaves are copied.
+        let mut parts: List[Mem] = [one(VAL_I32, 4, false)]
+        for (t, shared) in fields:
+            parts.push(if shared: address(self.wasm64) else: self.part_layout(t)?.part())
+        let order: List[usize] = [for k in 0..parts.len() => k]
+        offsets := offsets_in(&parts, &order, 0)?
+        for k in 0..fields.len():
+            let (t, shared) = fields[k]
+            if !shared:
+                parts[k + 1] = self.mem(t)?
+        let (whole, places) = place(&parts, &offsets, 0, false)
+        .Some((whole, places.slice(1, places.len())))
 
     ## A type's [`Layout`] (`hd_layout::layout`), `.None` when it fails.
     pub fn layout(&mut self, t: u32) -> Layout?:

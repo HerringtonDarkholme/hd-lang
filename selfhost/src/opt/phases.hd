@@ -1,0 +1,247 @@
+## The link's Wasm cleanup phases, the `Emit` step of the body table spelled
+## out as one ordered sub-table: a port of `hd_opt::steps::phases`. Each row
+## names its segment, the inputs that gate it, what runs after it when it
+## changed the function, how many times it may run again, and the properties
+## of a function it requires, forbids, establishes and clears, as LLVM's
+## `MachineFunctionProperties` do.
+use std.testing.{assert, assert_equal}
+
+use pkg.opt.pipeline.{F_DOUBLE_ADD, F_EMIT_OPTIMIZED, F_INLINE_COUNTS}
+
+## A build input a step's gate or its output reads, besides its body.
+@derive(Eq, Debug)
+pub enum Input:
+    ## A pipeline flag.
+    Flag(flag: u32)
+    ## The release build profile: overflow wraps.
+    Release
+    ## A checked build, whose counts are audited.
+    Checked
+    ## The owned verifier runs on each body.
+    Verify
+
+## No emission marker is left. Every phase requires it.
+pub let H_MARKERS_EXPANDED: u8 = 1
+## The function's locals are shared.
+pub let H_COALESCED: u8 = 2
+## No signature is wider than the limit.
+pub let H_WIDE_LOWERED: u8 = 4
+## Each bulk memory operation of an unknown or small length is a helper call
+## or inline code.
+pub let H_BULK_LOWERED: u8 = 8
+## A marked call is a `return_call`, which ends its block.
+pub let H_FINAL: u8 = 16
+
+# The segments: where a phase runs. `G_CLEANUP` runs only after another phase
+# that changed the function.
+pub let G_LOCALS: u8 = 0
+pub let G_COUNTS: u8 = 1
+pub let G_QUIET: u8 = 2
+pub let G_TESTS: u8 = 3
+pub let G_RULES: u8 = 4
+pub let G_TABLES: u8 = 5
+pub let G_SHARE: u8 = 6
+pub let G_LOWER: u8 = 7
+pub let G_FINAL: u8 = 8
+pub let G_TAIL: u8 = 9
+pub let G_CLEANUP: u8 = 10
+
+## The constants each local holds, folded.
+pub let FOLD_LOCALS: u8 = 0
+## The local rules.
+pub let LOCALS: u8 = 1
+## Counts that cancel and counts of static data, gone.
+pub let STATIC_COUNTS: u8 = 2
+## Calls of functions that do nothing, gone.
+pub let DROP_QUIET_CALLS: u8 = 3
+## The count fast paths inlined.
+pub let INLINE_COUNTS: u8 = 4
+## A count's tests of null and static data.
+pub let COUNT_TESTS: u8 = 5
+## Branches and labels that only fall through.
+pub let BLOCKS: u8 = 6
+## The constants of static words, folded.
+pub let FOLD_STATIC: u8 = 7
+pub let DELETE_EMPTY_LOOPS: u8 = 8
+## Byte search loops as word searches; a loop's own temporary must
+## keep its local.
+pub let BYTE_SEARCHES: u8 = 9
+## The frame shrunk to what is stored in it; its base must keep its
+## local.
+pub let SHRINK_FRAME: u8 = 10
+## Locals shared.
+pub let COALESCE: u8 = 11
+## Loop bounds versioned and loops peeled.
+pub let VERSION_BOUNDS: u8 = 12
+## Rule 15 across sets: twice, since the local rules after the first
+## turn a leaf's sets whose last read went into drops, which the
+## second takes back.
+pub let BURIED_DROPS: u8 = 13
+## Switches as lookup tables.
+pub let TABLES: u8 = 14
+## The callee lists, from the code.
+pub let CALLEES: u8 = 15
+## Locals shared, where the optimized segments did not.
+pub let SHARE_LOCALS: u8 = 16
+## Bulk memory operations of an unknown or small length.
+pub let BULK_LOWER: u8 = 17
+## Wide signatures through the shadow stack, whose frames add fills.
+pub let WIDE_LOWER: u8 = 18
+## The wide frames' fills.
+pub let BULK_LOWER_FILL: u8 = 19
+pub let LOOP_BASES: u8 = 20
+pub let FINAL_BLOCKS: u8 = 21
+pub let FILL: u8 = 22
+pub let ROTATE: u8 = 23
+pub let MIN_MAX: u8 = 24
+## Marked calls in tail position as `return_call`.
+pub let TAIL_CALLS: u8 = 25
+
+pub struct PhaseInfo:
+    pub name: string
+    pub segment: u8
+    ## The inputs that must all hold for the phase to run.
+    pub gate: List[Input] = []
+    ## The inputs its output reads besides its gate.
+    pub reads: List[Input] = []
+    ## What runs after it, in order, when it changed the function: each one's
+    ## own step, never its `then`.
+    pub then: List[u8] = []
+    ## The most times it and its `then` run while it changes the function.
+    pub rounds: u8 = 1
+    pub requires: u8 = 0
+    pub forbids: u8 = 0
+    pub establishes: u8 = 0
+    pub clears: u8 = 0
+
+let OPT: Input = .Flag(F_EMIT_OPTIMIZED)
+let DOUBLE: Input = .Flag(F_DOUBLE_ADD)
+
+## Every phase, in the order a function meets them.
+pub let PHASES: List[PhaseInfo] = [
+    PhaseInfo { name: "FoldLocals", segment: G_LOCALS, gate: [OPT], reads: [DOUBLE] },
+    PhaseInfo { name: "Locals", segment: G_LOCALS, gate: [OPT] },
+    PhaseInfo { name: "StaticCounts", segment: G_COUNTS, gate: [OPT], then: [LOCALS] },
+    PhaseInfo { name: "DropQuietCalls", segment: G_QUIET, gate: [OPT], then: [LOCALS] },
+    PhaseInfo {
+        name: "InlineCounts",
+        segment: G_QUIET,
+        gate: [OPT, .Flag(F_INLINE_COUNTS)],
+        then: [LOCALS],
+    },
+    PhaseInfo { name: "CountTests", segment: G_TESTS, gate: [OPT], then: [LOCALS, CALLEES] },
+    PhaseInfo { name: "Blocks", segment: G_RULES, gate: [OPT], then: [LOCALS] },
+    PhaseInfo {
+        name: "FoldStatic",
+        segment: G_RULES,
+        gate: [OPT],
+        reads: [DOUBLE],
+        then: [LOCALS, BLOCKS, CALLEES],
+    },
+    PhaseInfo { name: "DeleteEmptyLoops", segment: G_RULES, gate: [OPT], then: [LOCALS, BLOCKS] },
+    PhaseInfo {
+        name: "ByteSearches",
+        segment: G_RULES,
+        gate: [OPT],
+        then: [LOCALS, BLOCKS],
+        forbids: H_COALESCED,
+    },
+    PhaseInfo {
+        name: "ShrinkFrame",
+        segment: G_RULES,
+        gate: [OPT],
+        then: [LOCALS, BLOCKS],
+        forbids: H_COALESCED,
+    },
+    PhaseInfo { name: "Coalesce", segment: G_RULES, gate: [OPT], establishes: H_COALESCED },
+    PhaseInfo {
+        name: "VersionBounds",
+        segment: G_RULES,
+        gate: [OPT],
+        then: [LOCALS, BLOCKS, COALESCE],
+        requires: H_COALESCED,
+    },
+    PhaseInfo {
+        name: "BuriedDrops",
+        segment: G_RULES,
+        gate: [OPT],
+        then: [LOCALS],
+        rounds: 2,
+        requires: H_COALESCED,
+    },
+    PhaseInfo { name: "Tables", segment: G_TABLES, gate: [OPT], then: [LOCALS, COALESCE] },
+    PhaseInfo { name: "Callees", segment: G_CLEANUP },
+    PhaseInfo { name: "ShareLocals", segment: G_SHARE, establishes: H_COALESCED },
+    PhaseInfo { name: "BulkLower", segment: G_LOWER, establishes: H_BULK_LOWERED },
+    PhaseInfo {
+        name: "WideLower",
+        segment: G_LOWER,
+        establishes: H_WIDE_LOWERED,
+        clears: H_BULK_LOWERED,
+    },
+    PhaseInfo {
+        name: "BulkLowerFill",
+        segment: G_LOWER,
+        requires: H_WIDE_LOWERED,
+        establishes: H_BULK_LOWERED,
+    },
+    PhaseInfo {
+        name: "LoopBases",
+        segment: G_FINAL,
+        gate: [OPT],
+        requires: H_WIDE_LOWERED | H_BULK_LOWERED,
+    },
+    PhaseInfo { name: "FinalBlocks", segment: G_FINAL, gate: [OPT], requires: H_WIDE_LOWERED },
+    PhaseInfo { name: "Fill", segment: G_FINAL, gate: [OPT], requires: H_WIDE_LOWERED },
+    PhaseInfo { name: "Rotate", segment: G_FINAL, gate: [OPT], requires: H_WIDE_LOWERED },
+    PhaseInfo { name: "MinMax", segment: G_FINAL, gate: [OPT], requires: H_WIDE_LOWERED },
+    PhaseInfo {
+        name: "TailCalls",
+        segment: G_TAIL,
+        requires: H_WIDE_LOWERED | H_BULK_LOWERED,
+        establishes: H_FINAL,
+    },
+]
+
+## The phases of `segment`, in order.
+pub fn phases_of(segment: u8) -> List[u8]:
+    [for k in 0..PHASES.len() if PHASES[k].segment == segment => u8(k)]
+
+## The properties of a function before and after each phase; a phase whose
+## gate is off leaves them as they were.
+pub struct Order:
+    pub before: List[u8] = []
+    pub after: List[u8] = []
+
+## The properties along the table where `runs` marks the phases that run, from
+## what emission establishes; an error names the first phase whose
+## requirements the order does not meet.
+pub fn order(runs: &List[bool]) -> Result[Order, string]:
+    let held = H_MARKERS_EXPANDED
+    let mut out = Order {}
+    for k in 0..PHASES.len():
+        row := &PHASES[k]
+        out.before.push(held)
+        # A cleanup runs inside the phase that names it, whose own
+        # properties hold for it.
+        if row.segment != G_CLEANUP && runs[k]:
+            if row.requires & ~held != 0 || row.forbids & held != 0:
+                return .Err(
+                    "phase ${row.name} runs where ${held} holds, but requires ${row.requires} and forbids ${row.forbids}",
+                )
+            held = (held | row.establishes) & ~row.clears
+            for then in &row.then:
+                held = held | PHASES[usize(*then)].establishes
+        out.after.push(held)
+    .Ok(out)
+
+tests:
+    it("keeps the properties in the order of the table"):
+        found := order(&[for p in &PHASES => p.gate.is_empty()]).unwrap()
+        assert_equal(found.before[usize(BULK_LOWER_FILL)] & H_WIDE_LOWERED, H_WIDE_LOWERED)
+        assert_equal(found.before[usize(WIDE_LOWER)] & H_WIDE_LOWERED, 0)
+        assert_equal(found.after[usize(WIDE_LOWER)] & H_BULK_LOWERED, 0)
+        assert_equal(found.after[usize(TAIL_CALLS)] & H_FINAL, H_FINAL)
+
+    it("names the phase whose requirement is missing"):
+        assert(order(&[for k in 0..PHASES.len() => u8(k) == TAIL_CALLS]).is_err())

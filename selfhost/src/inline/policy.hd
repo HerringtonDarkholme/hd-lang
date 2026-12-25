@@ -1,0 +1,1179 @@
+## Which copies a call may take: a port of the decisions of
+## `hd_opt::inline`, apart from the order of the work (`driver`). A copy is
+## made at a site when its price is at most the site's threshold, both in
+## Wasm instructions, as LLVM's `InlineCost.cpp` decides for its own units.
+use std.collections.Set
+use pkg.inline.args.{arg_mask, has, independent_values, uncounted_lends, Origin}
+use pkg.inline.calls.{copyable, known_call, place_params}
+use pkg.inline.cells.{Cells}
+use pkg.inline.closures.writes_beyond_cells
+use pkg.inline.price.{RowCost, cold_rows, sized}
+use pkg.inline.program.{Hint, Passes, Program}
+use pkg.opt.static_data.statics.{Statics}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    Callee,
+    L_ASSIGNED,
+    L_CAPTURED,
+    L_PARAM,
+    READ_MOVE,
+    is_call,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{is_value, local_in_place, local_read, params, use_counts}
+use pkg.tir.slots.{Operand, Use, operands, slots}
+use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_ALL,
+    AWAIT_VALUE,
+    BLOCK,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    DEFAULT_CALL,
+    GUARD,
+    IF,
+    INTRINSIC,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOOP,
+    MATCH,
+    OPS_A,
+    OPS_B,
+    OP_BLOCK,
+    OP_BLOCKS,
+    OP_PLACE,
+    READ,
+    REF,
+    RETURN,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.topo.{is_await, topology, view}
+use pkg.tir.wire.{reached_words}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, NEVER, POISON as POISON_TY, Pool, VOID}
+use std.cmp.{max, min}
+
+# Wasm instructions for a threshold of LLVM's, which charges 5 units an IR
+# instruction (`InstrCost`). One IR instruction lowers to two Wasm ones:
+# 1.99 over the bench programs' Rust ports, `rustc -O` against `llc -O2`.
+fn wasm_threshold(llvm: usize) -> usize:
+    llvm * 2 / 5
+
+## At an ordinary site: LLVM's `-inline-threshold` 225.
+pub let INLINE_THRESHOLD: usize = wasm_threshold(225)
+## At a site of an `@inline` function and of a shared-input reader: LLVM's
+## `-inlinehint-threshold` 325.
+pub let HINT_THRESHOLD: usize = wasm_threshold(325)
+## At a locally hot site: LLVM's `-locally-hot-callsite-threshold` 525, the
+## most any site allows.
+pub let LOCALLY_HOT_THRESHOLD: usize = wasm_threshold(525)
+## At a site in an arm that ends in a call that never returns: LLVM's
+## `-inline-cold-callsite-threshold` 45.
+pub let COLD_SITE_THRESHOLD: usize = wasm_threshold(45)
+## What a call left in a copy costs past its own instructions: LLVM's
+## `-inline-call-penalty` 25.
+pub let CALL_PENALTY: usize = wasm_threshold(25)
+## At every site in a `@cold` function: LLVM's `OptSizeThreshold` 75.
+pub let OPT_SIZE_THRESHOLD: usize = wasm_threshold(75)
+# How many times per entry of its caller a site must run to be locally
+# hot: LLVM's `-hot-callsite-rel-freq` 60.
+let HOT_RELATIVE_FREQUENCY: u64 = 60
+# The runs of a loop's body per entry of the loop, as LLVM's static block
+# frequencies estimate one: 124 against 4.
+let LOOP_TRIP_ESTIMATE: u64 = 32
+## What one copy may add to its caller's metadata (records, locals,
+## constants and strings), whatever its price, so that many literal rows
+## cannot multiply by sites.
+pub let COPY_METADATA_BUDGET: usize = 1024
+let ALL: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+## The backend's row costs with [`CALL_PENALTY`] on each row that stays a
+## call, as LLVM's `CallAnalyzer` adds `CallPenalty`.
+pub struct Priced[C]:
+    pub cost: C
+
+impl[C < RowCost] RowCost for Priced[C]:
+    fn row(&self, b: &Body, i: usize, labelled: bool) -> usize:
+        base := self.cost.row(b, i, labelled)
+        if self.cost.lowers_to_call(b, i): base + CALL_PENALTY else: base
+
+    fn slot_access(&self, b: &Body, i: usize) -> usize:
+        self.cost.slot_access(b, i)
+
+    fn lowers_to_call(&self, b: &Body, i: usize) -> bool:
+        self.cost.lowers_to_call(b, i)
+
+## A callee, as rustc's `Instance`: item `def` at `args`, or the generic
+## local function item `def`'s instance runs (`Lifted`), or the code of the
+## closure literal of item `def` whose own type is `args`' one type
+## (`Closure`, #2910). Neither of the last two declares a hint or result.
+@derive(Eq, Debug)
+pub enum Form:
+    Item
+    Lifted
+    Closure
+
+pub struct Key:
+    pub def: u32
+    pub args: u32
+    pub form: Form
+
+impl Key:
+    ## Whether the callee is a local function's or a closure's.
+    pub fn local(&self) -> bool:
+        self.form != .Item
+
+## The reference parameters a copy takes by value, those whose referents
+## hold counted parts, and those whose referents hold a `Drop`.
+pub struct ByValue:
+    pub mask: u64
+    pub counted: u64
+    pub rooted: u64
+
+## Reference parameters a copy takes as the call's own arguments, and those
+## whose arguments must then take no loan.
+pub struct Extents:
+    pub refs: u64
+    pub needs: u64
+
+## What a body adds to a caller's metadata, when it is within
+## [`COPY_METADATA_BUDGET`]. Only the `extra` words an instruction reaches
+## count: a rebuild leaves the records it replaced behind, so their length
+## tells how often a body was rewritten, not what a copy of it holds.
+##
+## The lengths reject a large body before any element is read. Cost: at
+## most the budget's strings and rows, with the sort of their records.
+##
+## gap: Rust's `bounded_inline_metadata` charges the whole of `extra`, so a
+## copy it refuses may fit here.
+pub fn bounded_metadata(b: &Body) -> usize?:
+    left := metadata_left(b)?
+    words := reached_words(b, left)?
+    .Some(COPY_METADATA_BUDGET - (left - words))
+
+# What the budget leaves `b`'s records.
+fn metadata_left(b: &Body) -> usize?:
+    let left = COPY_METADATA_BUDGET
+    for len in [
+        b.len(),
+        b.local_ty.len(),
+        b.consts.len(),
+        b.sub_root.len(),
+        b.cap_local.len(),
+        b.label_inst.len(),
+        b.fallback.len(),
+        b.held_args.len(),
+        b.loan_slots.len() * 4,
+        b.inlined.frames.len(),
+        b.inlined.origins.len(),
+        b.inlined.shared.len(),
+        b.inlined.captures.len() * 3,
+        b.inlined.borrowed.len() * 2,
+    ]:
+        left = left.checked_sub(len)?
+    for row in &b.loan_slots:
+        left = left.checked_sub(row.path.len())?
+    for text in &b.strings:
+        left = left.checked_sub(max((text.len() + 3) / 4, 1))?
+    .Some(left)
+
+pub fn metadata_fits(b: &Body) -> bool:
+    match metadata_left(b):
+        # Every word fits, so the reached ones do.
+        .Some(left) => b.extra.len() <= left || reached_words(b, left).is_some()
+        .None => false
+
+## The type of `b`'s root, its result.
+pub fn root_type(b: &Body) -> u32?:
+    match b.sub_root.get(0):
+        .Some(r) => .Some(b.ty[usize(r)])
+        .None => .None
+
+## Whether a value of one of the types `roots` holds a local reference
+## (`&T`), outside function types. Cost: each distinct part that holds a
+## reference once; the pool's metadata skips the rest.
+pub fn holds_local(pool: &Pool, roots: &List[u32]) -> bool:
+    let mut seen: Set[u32] = Set::new()
+    let mut work: List[u32] = []
+    let mut parts = roots.clone()
+    while true:
+        for t in &parts:
+            if pool.has_ref(*t) && seen.insert(*t):
+                work.push(*t)
+        let .Some(t) = work.pop() else:
+            return false
+        parts = match pool.get(t):
+            .Ref(inner, _, counted) =>
+                if !counted:
+                    return true
+                [inner]
+            .Opaque(_, _, borrows, _, _) =>
+                if borrows:
+                    return true
+                []
+            .Adt(_, args) => pool.list_items(args)
+            .TraitValue(_, args, _) => pool.list_items(args)
+            _ => []
+    false
+
+## Whether the result of `b`, or an explicit return when its root never
+## completes, holds a local reference.
+pub fn result_holds_local(pool: &Pool, b: &Body) -> bool:
+    let .Some(ty) = root_type(b) else:
+        return false
+    if ty != NEVER:
+        return holds_local(pool, &[ty])
+    subs := topology(b).sub
+    let mut returned: List[u32] = []
+    for i in 0..b.len():
+        if b.tags[i] == RETURN && subs[i] == 0:
+            match b.value_ty(b.a[i]):
+                .Some(t) => returned.push(t)
+                .None => pass
+    holds_local(pool, &returned)
+
+## Whether argument type `arg` differs from parameter type `want` only by
+## reference kinds: a counted argument lends itself to a local reference
+## parameter (`ref.convert.lend`), so a copy's parameter takes its kind.
+pub fn lends_by_kind(pool: &mut Pool, arg: u32, want: u32) -> bool:
+    arg != want && pool.erase_ref_kinds(arg) == pool.erase_ref_kinds(want)
+
+fn is_local_ref(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, _, counted) => !counted
+        _ => false
+
+fn is_shared_ref(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, mutable, _) => !mutable
+        _ => false
+
+# The address of a shared capture's cell.
+fn is_cell_ref(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, mutable, counted) => mutable && counted
+        _ => false
+
+fn is_ref(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, _, _) => true
+        _ => false
+
+# Whether each value a block of `b` takes, as its tail or by a `Break`,
+# still has the block's type once parameters took their arguments' kinds: a
+# getter returning `self` would give the counted reference where its result
+# is the local one.
+fn kinds_agree(b: &Body) -> bool:
+    for i in 0..b.len():
+        want := if b.tags[i] == BLOCK:
+            b.ty[i]
+        else if b.tags[i] == BREAK && usize(b.a[i]) < b.label_inst.len():
+            target := usize(b.label_inst[usize(b.a[i])])
+            if target >= b.len():
+                continue
+            b.ty[target]
+        else:
+            continue
+        # `NONE` has the constant bit too.
+        if is_const(b.b[i]):
+            continue
+        t := b.ty[usize(b.b[i])]
+        if t != want && t != NEVER:
+            return false
+    true
+
+## The inliner's decisions over one program.
+pub struct Policy[C]:
+    pub env: *dyn Program
+    pub passes: *dyn Passes
+    pub rows: Priced[C]
+
+impl[C < RowCost] Policy[C]:
+    pub fn is_open(&self, pool: &Pool, t: u32) -> bool:
+        pool.has_param(t) || pool.has_assoc(t) || pool.has_opaque(t)
+
+    # Hints.
+
+    ## `key`'s hint: an undecorated function's for a local one.
+    pub fn hint(&self, pool: &Pool, key: &Key) -> Hint:
+        if key.local(): .Default else: self.item_hint(pool, key.def)
+
+    # Several borrowed addresses can share a caller's frame. A loop
+    # receives that binding only at its sole static use, as LLVM's
+    # `LastCallToStaticBonus` credits removing the callee. A result that
+    # carries a reference must keep its original loan boundary.
+    fn item_hint(&self, pool: &Pool, def: u32) -> Hint:
+        hint := self.env.inline_hint(def)
+        if hint != .Default || !self.env.local_readers() || !self.env.release():
+            return hint
+        match self.env.result(def):
+            .Some(t) if !pool.has_ref(t) => pass
+            _ => return hint
+        let .Some(checked) = self.env.checked_body(def) else:
+            return hint
+        if !metadata_fits(&checked.body):
+            return hint
+        let .Some(sig) = self.env.signature(def) else:
+            return hint
+        let all_shared = true
+        let loops = true
+        for t in &sig.params:
+            shared := is_shared_ref(pool, *t) && is_local_ref(pool, *t)
+            all_shared = all_shared && shared
+            loops = loops && (shared || !pool.has_ref(*t))
+        if checked.body.tags.contains(&LOOP):
+            if loops:
+                match self.env.sole_caller(def):
+                    .Some(caller) => return .Single(caller)
+                    .None => pass
+            return hint
+        # A derived reader can expand into several shared reads even with
+        # only a receiver.
+        n := sig.params.len()
+        if all_shared && (n > 1 || (n == 1 && self.env.derived_method(def))):
+            return .Shared
+        hint
+
+    ## Whether `def` is a method whose structure traversal a copy expands
+    ## first. Factories with no argument stay visible to the facts folds.
+    pub fn structure_method(&self, def: u32) -> bool:
+        if (
+            !self.env.local_readers()
+            || !self.env.release()
+            || self.env.inline_hint(def) != .Default
+            || !self.env.derived_method(def)
+        ):
+            return false
+        match self.env.signature(def):
+            .Some(sig) => !sig.params.is_empty()
+            .None => false
+
+    ## `key`'s declared result: a local function's is its copy's.
+    pub fn declared(&self, key: &Key, copy: &Body) -> u32?:
+        if key.local(): root_type(copy) else: self.env.result(key.def)
+
+    pub fn declares_local_reference(&self, pool: &Pool, def: u32) -> bool:
+        match self.env.signature(def):
+            .Some(sig) =>
+                sig.params.any(fn(t: &u32) -> bool: is_local_ref(pool, *t))
+            .None => false
+
+    # Prices.
+
+    ## Whether an undecorated function's copy prices within `limit`: its
+    ## instructions, and the retained calls of its straight-line entry.
+    ## `whole` asks also that it be copyable.
+    pub fn priced[R < RowCost](&self, b: &Body, limit: usize, rows: &R, whole: bool) -> bool:
+        if !sized(b, limit, rows) || (whole && !copyable(b)):
+            return false
+        retained := self.entry_work(b)
+        retained <= limit && (retained == 0 || sized(b, limit - retained, rows))
+
+    # Non-removable work on the root's straight-line entry prefix. Nested
+    # blocks and instructions past a control transfer have an unproved
+    # frequency, so keep their ordinary size cost.
+    pub fn entry_work(&self, b: &Body) -> usize:
+        let .Some(root) = b.sub_root.get(0) else:
+            return 0
+        if b.tags[usize(root)] != BLOCK:
+            return 0
+        let work: usize = 0
+        for row in b.record(b.a[usize(root)]):
+            i := usize(row)
+            match known_call(b, i):
+                .Some(callee) => work += self.env.retained_call_cost(&callee)
+                .None => pass
+            a := OPS_A[usize(b.tags[i])]
+            c := OPS_B[usize(b.tags[i])]
+            nested := a == OP_BLOCK || a == OP_BLOCKS || c == OP_BLOCK || c == OP_BLOCKS
+            if b.ty[i] == NEVER || b.tags[i] == BLOCK || nested:
+                break
+        work
+
+    ## Whether `copy` prices within `limit`, by `rows`. A larger return
+    ## scope has not proved the loan-end contract of a result that carries
+    ## a reference, so that boundary stays.
+    pub fn fits_size[R < RowCost](&self, pool: &Pool, copy: &Body, limit: usize, rows: &R) -> bool:
+        if copy.len() > limit && result_holds_local(pool, copy):
+            return false
+        self.priced(copy, limit, rows, true)
+
+    ## Whether `copy`, the body of `key`, may inline at some site: within
+    ## the most any site allows, with the reference rule its hint selects.
+    ## Each site then holds it to its own threshold.
+    pub fn fits(&self, pool: &mut Pool, key: &Key, copy: &Body) -> bool:
+        match self.hint(pool, key):
+            .Default =>
+                if !self.fits_size(pool, copy, LOCALLY_HOT_THRESHOLD, &self.rows):
+                    return false
+                result := self.declared(key, copy)
+                if !self.takes_reference(pool, result, copy) || self.by_value(pool, copy).is_some():
+                    return true
+                if !self.env.release():
+                    return false
+                (
+                    self.read_only_refs(pool, copy, self.assumed_lends())
+                    || self.reference_extents(pool, copy, true, .None).is_some()
+                    || self.borrowed_writer(pool, copy)
+                    || (
+                        self.env.local_readers()
+                        && self.only_local_references(pool, copy)
+                        && self.read_only_refs(pool, copy, ALL)
+                    )
+                )
+            .Single(_) =>
+                (
+                    metadata_fits(copy)
+                    && copyable(copy)
+                    && self.reference_params(pool, copy, true).is_some()
+                )
+            .Always => copyable(copy)
+            .Never => false
+            _ =>
+                (
+                    self.fits_size(pool, copy, LOCALLY_HOT_THRESHOLD, &self.rows)
+                    && self.reference_params(pool, copy, true).is_some()
+                )
+
+    ## The threshold of call `c` of `b` for a callee with `hint`, as LLVM's
+    ## `updateThreshold` sets it: the hint's, raised at a locally hot site
+    ## and lowered at a cold one, and every site of a `@cold` caller held
+    ## to [`OPT_SIZE_THRESHOLD`]. Cost: the site's loops.
+    pub fn site_threshold(
+        &self,
+        hint: &Hint,
+        b: &Body,
+        c: usize,
+        loop_of: &List[u32],
+        cold: &List[bool],
+    ) -> usize:
+        if cold[c]:
+            return COLD_SITE_THRESHOLD
+        if self.env.cold_item(b.item):
+            return OPT_SIZE_THRESHOLD
+        base := match hint:
+            .Default => INLINE_THRESHOLD
+            .Never => INLINE_THRESHOLD
+            _ => HINT_THRESHOLD
+        let frequency: u64 = 1
+        let at = loop_of[c]
+        while at != NONE && frequency < HOT_RELATIVE_FREQUENCY:
+            frequency *= LOOP_TRIP_ESTIMATE
+            at = loop_of[usize(at)]
+        if frequency >= HOT_RELATIVE_FREQUENCY: max(base, LOCALLY_HOT_THRESHOLD) else: base
+
+    # References.
+
+    ## Each parameter of the instantiated `copy` that is, or may be in an
+    ## instance, a reference, with its type. `.None` when a parameter's
+    ## type does not settle; with `open_referents`, a declared reference
+    ## may keep an open referent.
+    pub fn reference_params(
+        &self,
+        pool: &mut Pool,
+        copy: &Body,
+        open_referents: bool,
+    ) -> List[(usize, u32)]?:
+        own := params(copy)
+        let mut out: List[(usize, u32)] = []
+        for k in 0..own.len():
+            t := pool.erase_fn_deps(copy.local_ty[usize(own[k])])
+            declared := is_ref(pool, t)
+            if t == POISON_TY || (self.is_open(pool, t) && !(open_referents && declared)):
+                return .None
+            if declared || self.env.reference(t):
+                out.push((k, t))
+        .Some(out)
+
+    ## Whether a parameter is, or may be, a reference, unless the callee is
+    ## a reference getter. A copy binds a parameter in a local, and a
+    ## reference held there was counted, where a call lends it; so such a
+    ## callee stays a call unless a rule below takes it (#856). A getter's
+    ## result borrows from its one reference parameter (`ref.dep.elide`),
+    ## so the call already keeps that local alive.
+    pub fn takes_reference(&self, pool: &mut Pool, result: u32?, copy: &Body) -> bool:
+        let .Some(refs) = self.reference_params(pool, copy, false) else:
+            return true
+        if refs.len() != 1:
+            return refs.len() > 1
+        match result:
+            .Some(t) => !holds_local(pool, &[t])
+            .None => true
+
+    ## The parameters a copy takes by value (#1151), when each reference
+    ## parameter's referent may be and `copy` only reads through it. The
+    ## copy then binds the referent's value, an ordinary read of the
+    ## caller's place before the passes, and no cell follows.
+    pub fn by_value(&self, pool: &mut Pool, copy: &Body) -> ByValue?:
+        let mut out = ByValue { mask: 0, counted: 0, rooted: 0 }
+        for (k, t) in self.reference_params(pool, copy, false)?:
+            if k >= 64:
+                return .None
+            one := shifted(k)
+            if self.env.lent_referent(t).is_some():
+                if self.env.counted_referent(t):
+                    out.counted |= one
+            else:
+                _ := self.env.rooted_referent(t)?
+                out.rooted |= one
+                out.counted |= one
+            out.mask |= one
+        if out.mask != 0 && self.passes.read_only_params(copy, out.mask) == out.mask:
+            .Some(out)
+        else:
+            .None
+
+    ## Whether `copy` may write memory a call argument could lend: any
+    ## write but one through a bound capture cell.
+    pub fn writes_beyond_cells(&self, pool: &Pool, copy: &Body) -> bool:
+        env := self.env
+        let mut writes = self.passes.writes(copy)
+        writes_beyond_cells(
+            copy,
+            fn(i: usize) -> bool:
+                writes.at(copy, i, fn(c: &Callee): env.call_may_write(c))
+            , fn(t: u32) -> bool: is_cell_ref(pool, t)
+        )
+
+    ## Whether a small release copy may keep its reference parameters: it
+    ## only reads through them, or through their elements too where its
+    ## result holds no count or the argument is in `lends`. Unlike
+    ## promotion, this keeps each address and its lifetime, an open or
+    ## uncopyable referent's included.
+    pub fn read_only_refs(&self, pool: &mut Pool, copy: &Body, lends: u64) -> bool:
+        match self.reference_params(pool, copy, true):
+            .Some(refs) => self.read_only_inputs(pool, &refs, copy, lends)
+            .None => false
+
+    pub fn read_only_inputs(
+        &self,
+        pool: &Pool,
+        refs: &List[(usize, u32)],
+        copy: &Body,
+        lends: u64,
+    ) -> bool:
+        # A mutable-reference parameter establishes its call loan even if
+        # this body only reads it: keep that boundary.
+        let mask: u64 = 0
+        for (k, t) in refs:
+            if k >= 64 || !is_shared_ref(pool, t):
+                return false
+            mask |= shifted(k)
+        if mask == 0 || self.writes_beyond_cells(pool, copy):
+            return false
+        # An unused receiver still has its argument's loan and view cleanup
+        # contract: each reference must be read through.
+        if mask & ~self.read_parameters(copy) != 0:
+            return false
+        deep := self.passes.read_through_params(copy, mask)
+        counted := match root_type(copy):
+            .Some(t) => self.env.counted_value(t)
+            .None => true
+        if counted:
+            # A reader that returns a count read from an element of a place
+            # a counted pointer leads to makes its caller count that
+            # pointer too, where the call counts only the result.
+            self.passes.read_only_params(copy, mask) | (deep & lends) == mask
+        else:
+            deep == mask
+
+    # The parameters `copy` reads through: a place, a `match`, or a call
+    # that only reads its input.
+    fn read_parameters(&self, copy: &Body) -> u64:
+        ordinal := self.ordinals(copy)
+        let read: u64 = 0
+        for i in 0..copy.len():
+            tag := copy.tags[i]
+            if tag == CALL:
+                inputs := match copy.callee(i):
+                    .Some(callee) => self.env.call_reads(&callee).unwrap_or(0)
+                    .None => 0
+                if inputs != 0:
+                    args := copy.call_args(i)
+                    for k in 0..min(args.len(), 64):
+                        if has(inputs, k):
+                            read |= parameter_bit(copy, &ordinal, args[k])
+            else if tag == MATCH:
+                read |= parameter_bit(copy, &ordinal, copy.a[i])
+            else if tag == READ:
+                v := view(copy, copy.a[i])
+                if v.first_is_deref(copy):
+                    match v.root:
+                        .Local(l) => read |= ordinal_bit(ordinal[usize(l)])
+                        .Value(r) => read |= parameter_bit(copy, &ordinal, r)
+                        _ => pass
+        read
+
+    # The parameter each local is, or `NONE`.
+    fn ordinals(&self, copy: &Body) -> List[u32]:
+        own := params(copy)
+        let mut out: List[u32] = List::filled(copy.local_ty.len(), NONE)
+        for k in 0..own.len():
+            out[usize(own[k])] = word(k)
+        out
+
+    ## The arguments of call `c` whose element a counted result may be read
+    ## from: those that lend a local place, where the engine asks.
+    pub fn site_lends(&self, pool: &Pool, b: &Body, c: usize) -> u64:
+        if self.env.local_readers(): self.uncounted_lends(pool, b, c) else: 0
+
+    ## The lends a callee's own rule assumes of its calls.
+    pub fn assumed_lends(&self) -> u64:
+        if self.env.local_readers(): ALL else: 0
+
+    fn uncounted_lends(&self, pool: &Pool, b: &Body, c: usize) -> u64:
+        uncounted_lends(b, c, fn(t: u32) -> bool: is_local_ref(pool, t))
+
+    ## The arguments of call `c` that take no loan: a local place no
+    ## counted pointer leads to, or data built once that no write reaches.
+    ## `statics` is `b`'s index.
+    pub fn loan_free(
+        &self,
+        pool: &Pool,
+        b: &Body,
+        c: usize,
+        statics: &mut Statics,
+        sources: bool,
+    ) -> u64:
+        cells := Cells { pool, env: self.env, sources }
+        built := arg_mask(&b.call_args(c), fn(_k, v): statics.built_once(&cells, b, .Value(v)))
+        self.uncounted_lends(pool, b, c) | built
+
+    fn only_local_references(&self, pool: &mut Pool, copy: &Body) -> bool:
+        match self.reference_params(pool, copy, true):
+            .Some(refs) =>
+                for (_, t) in &refs:
+                    if !is_local_ref(pool, t):
+                        return false
+                true
+            .None => false
+
+    ## Whether call `c` of `b` lends its argument `k`: the callee's
+    ## instance takes it with no count. An unknown callee owns it.
+    pub fn lends_argument(&self, b: &Body, c: usize, k: usize) -> bool:
+        match self.target(b, c):
+            .Some((def, args)) => has(self.env.lends(def, args), k)
+            .None => false
+
+    ## The item and type arguments call `c` of `b` runs, by name or through
+    ## a trait method's impl.
+    pub fn target(&self, b: &Body, c: usize) -> (u32, u32)?:
+        callee := known_call(b, c)?
+        match callee:
+            .Item(def, args) => .Some((def, args))
+            _ => self.env.impl_target(&callee)
+
+    # Forwarders.
+
+    ## The reference parameters of `copy` it may take as the call's own
+    ## arguments (`Site.by_ref`), and those whose arguments must take no
+    ## loan for that. A call lends an argument until it returns; a copy
+    ## lends it until the last use of the last value derived from it: a
+    ## whole read, a reference into its referent, a same-value coercion, or
+    ## a block or decision whose value one is. One that flows out of the
+    ## copy lives on in the caller. So where a write follows the last use,
+    ## the argument must take no loan at the site ([`Policy.loan_free`]). A
+    ## use of another kind ends nowhere the copy can see, so any write asks
+    ## the same.
+    ##
+    ## With `forwarder`, `copy` must only make one call, whose result it
+    ## gives, with each reference read through, or passed on once, whole or
+    ## reborrowed, a `&mut` one too. Copying it replaces one call with
+    ## another, as LLVM's inliner does a wrapper and rustc's MIR inliner a
+    ## forwarding shim. `outer` is then the site's callee and arguments,
+    ## `.None` to ask only whether it is one.
+    ##
+    ## `.None` for a copy with a loop, a mutable reference parameter (but a
+    ## forwarder's uncounted one), or a dev build.
+    ##
+    ## Cost: the copy's instructions and operand slots, and its writes.
+    pub fn reference_extents(
+        &self,
+        pool: &mut Pool,
+        copy: &Body,
+        forwarder: bool,
+        outer: (u32, u32)?,
+    ) -> Extents?:
+        if !self.env.release() || copy.tags.contains(&LOOP):
+            return .None
+        if forwarder && !one_call(copy):
+            return .None
+        refs := self.reference_params(pool, copy, true)?
+        if refs.is_empty():
+            return .None
+        own := params(copy)
+        let mut ordinal: List[u32] = List::filled(copy.local_ty.len(), NONE)
+        for (k, t) in &refs:
+            fine := match pool.get(t):
+                # The inner call holds a `&mut` argument's loan exactly as
+                # the outer call did.
+                .Ref(_, mutable, counted) => !mutable || (forwarder && !counted)
+                _ => false
+            if k >= 64 || !fine:
+                return .None
+            ordinal[usize(own[k])] = word(k)
+        # A forwarder's parameters bound as values.
+        moved := if forwarder: self.forwarded_values(pool, copy, &ordinal, outer)? else: 0u64
+        walk := derive_uses(copy, &ordinal, forwarder)?
+        let mut writes = self.passes.writes(copy)
+        let written = NONE
+        let last = copy.len()
+        while last > 0 && written == NONE:
+            last -= 1
+            if writes.at(copy, last, fn(c: &Callee): self.env.call_may_write(c)):
+                written = word(last)
+        let mut out = Extents { refs: 0, needs: 0 }
+        for (k, _) in &refs:
+            if has(moved, k):
+                continue
+            out.refs |= shifted(k)
+            if written != NONE && (has(walk.unknown, k) || usize(written) > walk.last[k]):
+                out.needs |= shifted(k)
+        .Some(out)
+
+    # Checks that forwarder `copy` only makes its one call and gives that
+    # call's result; the parameters it moves on as values. A direct call,
+    # or one through a function value read through a reference parameter,
+    # which a caller that knows the referent may make direct, as LLVM
+    # credits an indirect call the site's arguments resolve
+    # (`CallAnalyzer::visitCallBase`).
+    fn forwarded_values(
+        &self,
+        pool: &Pool,
+        copy: &Body,
+        ordinal: &List[u32],
+        outer: (u32, u32)?,
+    ) -> u64?:
+        let call = copy.len()
+        for i in 0..copy.len():
+            if copy.tags[i] == CALL || copy.tags[i] == CALL_VALUE:
+                call = i
+                break
+        if call == copy.len():
+            return .None
+        moved := self.moved_on(pool, copy, call, ordinal, outer)
+        if copy.tags[call] == CALL_VALUE:
+            if is_const(copy.a[call]) || copy.tags[usize(copy.a[call])] != READ:
+                return .None
+            v := view(copy, copy.a[usize(copy.a[call])])
+            l := v.local()?
+            if ordinal[usize(l)] == NONE || !v.first_is_deref(copy):
+                return .None
+        root := usize(copy.sub_root.get(0)?)
+        tail := copy.b[root]
+        # It gives the call's result, or ends after a call that gives
+        # nothing; a reborrow's loan spans the call alone.
+        if copy.tags[root] != BLOCK:
+            return .None
+        if tail != word(call) && !(tail == NONE && copy.ty[call] == copy.ty[root]):
+            return .None
+        # A run-time pointer loan around the call comes along: each copy
+        # opens and closes its own.
+        for i in 0..copy.len():
+            tag := copy.tags[i]
+            fine := tag == READ || tag == REF || tag == LOAN_BEGIN || tag == LOAN_CLOSE
+            if i != call && i != root && !fine:
+                return .None
+        .Some(moved)
+
+    # A reference parameter that carries a count (`*T`), which the outer
+    # call takes owned, passed whole to an inner argument that keeps it, is
+    # bound as a value, not named in place: the copy then moves the
+    # caller's argument on, as the outer call did. Named in place, the copy
+    # would read it as a copy for the inner call and drop the caller's own
+    # after it: one retain and one release more.
+    fn moved_on(
+        &self,
+        pool: &Pool,
+        copy: &Body,
+        call: usize,
+        ordinal: &List[u32],
+        outer: (u32, u32)?,
+    ) -> u64:
+        let .Some((def, args)) = outer else:
+            return 0
+        # Only forwarding a counted pointer can depend on the outer call's
+        # lent mask. Asking earlier records a dependency even for a
+        # rejected copy (#3342).
+        let lent: u64? = .None
+        let moved: u64 = 0
+        passed := copy.call_args(call)
+        for k in 0..passed.len():
+            let .Some(l) = whole_parameter(copy, passed[k]) else:
+                continue
+            p := usize(ordinal[usize(l)])
+            t := copy.local_ty[usize(l)]
+            if ordinal[usize(l)] == NONE || !is_ref(pool, t) || is_local_ref(pool, t):
+                continue
+            mask := match lent:
+                .Some(m) => m
+                .None => self.env.lends(def, args)
+            lent = .Some(mask)
+            # A borrow (`&T`) keeps nothing.
+            borrow := is_local_ref(pool, copy.ty[usize(passed[k])])
+            if !has(mask, p) && !borrow && !self.lends_argument(copy, call, k):
+                moved |= shifted(p)
+        moved
+
+    # Writers.
+
+    ## The unchanged reference bindings of a scalar void writer: direct
+    ## substitution keeps the writes through them without an owning copy.
+    pub fn scalar_writer_refs(&self, pool: &Pool, copy: &Body) -> u64?:
+        if !self.env.release() || root_type(copy) != .Some(VOID):
+            return .None
+        if !self.plain_memory(pool, copy, false):
+            return .None
+        own := params(copy)
+        let mask: u64 = 0
+        for k in 0..own.len():
+            l := usize(own[k])
+            if is_local_ref(pool, copy.local_ty[l]):
+                if k >= 64 || copy.local_flags[l] & (L_ASSIGNED | L_CAPTURED) != 0:
+                    return .None
+                mask |= shifted(k)
+        if mask == 0: .None else: .Some(mask)
+
+    ## Whether `copy` writes plain memory through references and its result
+    ## is void or a plain value: no reference and no count, so it cannot
+    ## carry a borrow of a parameter out. Its owning parameter bindings
+    ## keep the counted pointers' call boundaries.
+    pub fn borrowed_writer(&self, pool: &Pool, copy: &Body) -> bool:
+        if !params(copy).any(fn(l: &u32) -> bool: is_local_ref(pool, copy.local_ty[usize(*l)])):
+            return false
+        plain := match root_type(copy):
+            .Some(t) =>
+                (
+                    t == VOID
+                    || (
+                        !self.is_open(pool, t)
+                        && !self.env.reference(t)
+                        && !self.env.counted_value(t)
+                    )
+                )
+            .None => false
+        plain && self.plain_memory(pool, copy, true)
+
+    # Only local references, or with `counted` any reference, and
+    # value-layout types; no lowered collection intrinsic, and no
+    # continuing call but a compiler intrinsic. Each distinct type is
+    # asked once.
+    fn plain_memory(&self, pool: &Pool, copy: &Body, counted: bool) -> bool:
+        for i in 0..copy.len():
+            tag := copy.tags[i]
+            if tag == INTRINSIC:
+                return false
+            if tag != CALL && tag != CALL_VALUE && tag != DEFAULT_CALL:
+                continue
+            if copy.ty[i] == NEVER:
+                continue
+            match known_call(copy, i):
+                .Some(.Item(def, _)) =>
+                    if self.env.intrinsic(def).is_none():
+                        return false
+                _ => return false
+        let mut seen: Set[u32] = Set::new()
+        for list in [&copy.ty, &copy.local_ty]:
+            for t in list:
+                if seen.insert(*t) && !self.plain_type(pool, *t, counted):
+                    return false
+        true
+
+    fn plain_type(&self, pool: &Pool, t: u32, counted: bool) -> bool:
+        if self.is_open(pool, t):
+            return false
+        if t == NEVER || is_local_ref(pool, t) || (counted && is_ref(pool, t)):
+            return true
+        !self.env.reference(t)
+
+    ## The scalar readers among the writer's parameters in `mask` that may
+    ## be promoted while another parameter writes.
+    pub fn writer_values(
+        &self,
+        pool: &Pool,
+        copy: &Body,
+        caller: &Body,
+        c: usize,
+        mask: u64,
+        origins: &List[Origin?],
+    ) -> u64:
+        readonly := self.passes.read_only_params(copy, mask)
+        own := params(copy)
+        let candidates: u64 = 0
+        let writable = mask & ~readonly
+        for k in 0..min(own.len(), 64):
+            t := copy.local_ty[usize(own[k])]
+            if is_ref(pool, t) && !is_shared_ref(pool, t):
+                # An unused mutable argument still has its call loan.
+                writable |= shifted(k)
+            else if (
+                has(readonly, k)
+                && self.env.lent_referent(t).is_some()
+                && !self.env.counted_referent(t)
+            ):
+                candidates |= shifted(k)
+        independent_values(&caller.call_args(c), candidates, writable, origins)
+
+    ## The reference parameters of `copy` that name their argument's place
+    ## directly, in a release build.
+    pub fn place_refs(
+        &self,
+        pool: &Pool,
+        caller: &Body,
+        c: usize,
+        copy: &Body,
+        sites: &List[bool],
+    ) -> u64:
+        if !self.env.release():
+            return 0
+        place_params(caller, c, copy, fn(t: u32) -> bool: is_local_ref(pool, t), sites)
+
+    # Binding.
+
+    ## Whether `copy`, a callee's body at the types of call `c` of
+    ## `caller`, takes the call's arguments and gives its result at the
+    ## types they have once the caller's opaque results are opened: each
+    ## parameter's `Store` and the root's `Break` are then well typed. A
+    ## parameter the call lends by kind takes the argument's type. Any
+    ## other difference keeps the call. `emit` is false for a copy made
+    ## only to read its constants.
+    pub fn bind_call(
+        &self,
+        pool: &mut Pool,
+        caller: &Body,
+        c: usize,
+        copy: &mut Body,
+        emit: bool,
+    ) -> bool:
+        # Every copied body must complete before cancellation can unwind it.
+        if copy.tags.any(fn(t: &u8) -> bool: is_await(*t)):
+            return false
+        args := caller.call_args(c)
+        # Only a whole forwarding wrapper keeps an existing Memory place.
+        if (
+            emit
+            && self.env.inline_hint(copy.item) != .Always
+            && self.env.memory_value(caller.ty[c])._1
+            && !self.forwards_place(caller, copy, &args)
+        ):
+            return false
+        own := params(copy)
+        let rebound = false
+        if own.len() < args.len():
+            return false
+        for k in 0..args.len():
+            # A `()` argument has no value; its `Store` stores none.
+            if args[k] == NONE:
+                continue
+            let .Some(raw) = caller.value_ty(args[k]) else:
+                return false
+            let .Some(arg) = self.passes.reveal(pool, raw) else:
+                return false
+            l := usize(own[k])
+            want := copy.local_ty[l]
+            if is_local_ref(pool, want):
+                copy.inlined.borrowed.push((own[k], NONE))
+            if lends_by_kind(pool, arg, want):
+                copy.local_ty[l] = arg
+                self.keep_parameter_kind(pool, copy, l)
+                rebound = true
+            else if arg != want && arg != NEVER && want != NEVER:
+                return false
+        let .Some(root) = root_type(copy) else:
+            return false
+        let .Some(result) = self.passes.reveal(pool, caller.ty[c]) else:
+            return false
+        if result != root && result != NEVER && root != NEVER:
+            return false
+        !rebound || kinds_agree(copy)
+
+    # Whether `copy` gives back an argument that reads a whole place in
+    # storage of the caller's.
+    fn forwards_place(&self, caller: &Body, copy: &Body, args: &List[u32]) -> bool:
+        match self.passes.returned_param(copy):
+            .Some(k) =>
+                if k >= args.len() || is_const(args[k]):
+                    return false
+                i := usize(args[k])
+                caller.tags[i] == READ && local_in_place(caller, caller.a[i]).is_some()
+            .None => false
+
+    # Carries a rebound parameter's reference kind through copies already
+    # inlined into `copy`: its whole reads and the binding locals they fill
+    # follow the argument's kind too; otherwise ownership sees a `&mut T`
+    # read of a `*mut T` local and inserts a page-table count.
+    #
+    # The kind follows a read only into a destination that lends it: a
+    # place's root, an argument the callee's instance is lent, or a binding
+    # local, whose own reads follow the same rule. A destination that holds
+    # the read keeps the declared kind: its type is a local reference,
+    # which its drop releases as one.
+    pub fn keep_parameter_kind(&self, pool: &mut Pool, copy: &mut Body, param: usize) -> void:
+        n := copy.len()
+        let mut stores: List[u32] = List::filled(copy.local_ty.len(), 0)
+        for i in 0..n:
+            if copy.tags[i] == STORE && copy.a[i] & BARE_LOCAL != 0:
+                stores[usize(copy.a[i] & ~BARE_LOCAL)] += 1
+        let mut held: List[bool] = List::filled(n, false)
+        let mut scratch: List[Operand] = []
+        let mut ops: List[Use] = []
+        for i in 0..n:
+            operands(copy, i, &mut scratch, &mut ops)
+            for o in &ops:
+                lends := match o.role:
+                    .Lend => true
+                    .Dropped => true
+                    .Arg(k) => is_call(copy.tags[i]) && self.lends_argument(copy, i, usize(k))
+                    .Consume =>
+                        (
+                            copy.tags[i] == STORE
+                            && copy.a[i] & BARE_LOCAL != 0
+                            && stores[usize(copy.a[i] & ~BARE_LOCAL)] == 1
+                        )
+                    .Tail => false
+                if !lends:
+                    held[usize(o.value)] = true
+        let mut locals: List[bool] = List::filled(copy.local_ty.len(), false)
+        locals[param] = true
+        let mut values: List[bool] = List::filled(n, false)
+        for i in 0..n:
+            match local_read(copy, i):
+                .Some(l) if locals[usize(l)] && !held[i] =>
+                    kind := copy.local_ty[usize(l)]
+                    if copy.ty[i] == kind || lends_by_kind(pool, kind, copy.ty[i]):
+                        copy.ty[i] = kind
+                        values[i] = true
+                _ => pass
+            if copy.tags[i] != STORE || copy.a[i] & BARE_LOCAL == 0 || is_const(copy.b[i]):
+                continue
+            l := usize(copy.a[i] & ~BARE_LOCAL)
+            source := usize(copy.b[i])
+            if values[source] && stores[l] == 1:
+                kind := copy.ty[source]
+                if copy.local_ty[l] == kind || lends_by_kind(pool, kind, copy.local_ty[l]):
+                    copy.local_ty[l] = kind
+                    locals[l] = true
+
+fn shifted(k: usize) -> u64:
+    if k < 64: 1u64 << u64(k) else: 0
+
+fn ordinal_bit(k: u32) -> u64:
+    if k == NONE: 0 else: shifted(usize(k))
+
+# The parameter value `v` is a whole read of.
+fn parameter_bit(copy: &Body, ordinal: &List[u32], v: u32) -> u64:
+    if is_const(v):
+        return 0
+    match local_read(copy, usize(v)):
+        .Some(l) => ordinal_bit(ordinal[usize(l)])
+        .None => 0
+
+# Whether `b` makes exactly one call, of any kind.
+fn one_call(b: &Body) -> bool:
+    let n: usize = 0
+    for t in &b.tags:
+        tag := *t
+        if (
+            tag == CALL
+            || tag == CALL_VALUE
+            || tag == DEFAULT_CALL
+            || tag == AWAIT
+            || tag == AWAIT_VALUE
+            || tag == AWAIT_ALL
+        ):
+            n += 1
+    n == 1
+
+# The local a whole read gives `v`, through same-value coercions.
+fn whole_parameter(b: &Body, v: u32) -> u32?:
+    let at = v
+    while !is_const(at) && b.same_value_coercion(usize(at)):
+        at = b.a[usize(at)]
+    if is_const(at): .None else: local_read(b, usize(at))
+
+# Per parameter, the last row a value derived from it is used at, the
+# body's length when one flows out, and whether a use ends nowhere the copy
+# can see.
+struct Uses:
+    last: List[usize]
+    unknown: u64 = 0
+
+fn derive_uses(copy: &Body, ordinal: &List[u32], forwarder: bool) -> Uses?:
+    n := copy.len()
+    root := usize(copy.sub_root.get(0)?)
+    # Per row, the parameter its value derives from.
+    let mut derived: List[u32] = List::filled(n, NONE)
+    let mut out = Uses { last: List::filled(64, 0) }
+    counts := if forwarder: use_counts(copy, true) else: []
+    let mut ops: List[Operand] = []
+    for i in 0..n:
+        tag := copy.tags[i]
+        for (w, op) in [(copy.a[i], OPS_A[usize(tag)]), (copy.b[i], OPS_B[usize(tag)])]:
+            if op != OP_PLACE:
+                continue
+            v := view(copy, w)
+            from := match v.root:
+                .Local(l) => ordinal[usize(l)]
+                .Value(r) =>
+                    if is_const(r): NONE else: derived[usize(r)]
+                _ => NONE
+            if from == NONE:
+                continue
+            k := usize(from)
+            out.last[k] = max(out.last[k], i)
+            through := v.first_is_deref(copy)
+            if tag == READ && v.whole():
+                if copy.b[i] == READ_MOVE:
+                    return .None
+                derived[i] = from
+            else if tag == READ && through:
+                pass
+            else if tag == REF && (if forwarder: through else: !v.whole()):
+                # A reborrow through the parameter, `&*p`, passed on.
+                derived[i] = from
+            else if forwarder:
+                return .None
+            else:
+                out.unknown |= shifted(k)
+        slots(copy, i, &mut ops)
+        for s in &ops:
+            if !s.slot.uses_value() || is_const(s.value) || derived[usize(s.value)] == NONE:
+                continue
+            from := derived[usize(s.value)]
+            k := usize(from)
+            passed := match s.slot:
+                .Arg(_) => tag == CALL || tag == CALL_VALUE
+                _ => false
+            if passed:
+                out.last[k] = max(out.last[k], i)
+                continue
+            if forwarder:
+                return .None
+            tail := match s.slot:
+                .Tail => true
+                _ => false
+            lent := match s.slot:
+                .Lend => true
+                _ => false
+            if tail && i == root:
+                out.last[k] = n
+            else if tail || (is_value(&s.slot) && copy.same_value_coercion(i)):
+                out.last[k] = max(out.last[k], i)
+                derived[i] = from
+            else if is_value(&s.slot) && (tag == BREAK || tag == RETURN):
+                out.last[k] = n
+            else if !(lent && (tag == READ || tag == REF)):
+                out.unknown |= shifted(k)
+        # A decision takes the value of the blocks it runs.
+        if tag == IF || tag == MATCH || tag == SCOPE || tag == GUARD:
+            for s in &ops:
+                if s.slot.is_block() && usize(s.value) < n && derived[usize(s.value)] != NONE:
+                    derived[i] = derived[usize(s.value)]
+        reads := tag == READ || tag == REF
+        if forwarder && reads && derived[i] != NONE && counts[i] != 1:
+            return .None
+    .Some(out)

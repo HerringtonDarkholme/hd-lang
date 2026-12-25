@@ -1,0 +1,118 @@
+## Row parameters: a port of `hd_mono::rows`. A row-polymorphic body is
+## compiled once, whatever keys its row argument lists, and takes those
+## keys' providers in a context (`req.poly.one-body`,
+## `crates/hd_mono/DESIGN.md` §12.4).
+use std.collections.Set
+use pkg.mono.env.ProgramEnv
+use pkg.types.pool.{CANON_MARKERS, EMPTY_ROW, Pool, TyData}
+
+## The open row: what each row-polymorphic instance holds for its row
+## parameters. Its keys arrive in the context.
+let ROW: u32 = CANON_MARKERS + 1
+
+pub fn open_row(pool: &mut Pool) -> u32:
+    pool.intern_ty(&.Canon(ROW))
+
+fn is_open_key(pool: &Pool, k: u32) -> bool:
+    match pool.get(k):
+        .Canon(n) => n == ROW
+        _ => false
+
+## Whether a row argument lists an open row.
+pub fn arg_is_open(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Row(r) => row_is_open(pool, r)
+        .Canon(n) => n == ROW
+        _ => false
+
+## Whether a row lists the open row, whose keys only the context names.
+pub fn row_is_open(pool: &Pool, row: u32) -> bool:
+    for k in pool.row_data(row).keys:
+        if is_open_key(pool, k):
+            return true
+    false
+
+## Whether an item or its parent declares a row parameter (`$R`): it takes
+## the context of those rows' keys.
+pub fn has_row_params(env: *dyn ProgramEnv, def: u32) -> bool:
+    for r in env.generic_rows(env.generics_owner(def)):
+        if r:
+            return true
+    false
+
+## An instance's arguments with polymorphic row arguments made open.
+## Trait-owner arguments stay concrete because they select an
+## implementation.
+pub fn rowless(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> u32:
+    if !has_row_params(env, def):
+        return args
+    owner := env.generics_owner(def)
+    fixed := match env.parent(owner):
+        .Some((up, n)) =>
+            if env.impl_head(up).is_none(): n else: 0
+        .None => 0
+    open := open_row(pool)
+    let mut all = pool.list_items(args)
+    rows := env.generic_rows(owner)
+    for j in fixed..rows.len():
+        if rows[j] && j < all.len():
+            all[j] = open
+    pool.list(&all)
+
+## Whether any own or inherited row argument lists an open row: a call at
+## it passes the caller's open context on.
+pub fn row_args_open(pool: &Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> bool:
+    rows := env.generic_rows(env.generics_owner(def))
+    for j in 0..rows.len():
+        if rows[j] && j < pool.list_len(args) && arg_is_open(pool, pool.list_at(args, j)):
+            return true
+    false
+
+# The arguments of an item's own and inherited row parameters, and `args`
+# with each of them the empty row.
+fn split_rows(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> (List[u32], u32):
+    empty := pool.intern_ty(&.Row(EMPTY_ROW))
+    let mut taken: List[u32] = []
+    let mut emptied = pool.list_items(args)
+    rows := env.generic_rows(env.generics_owner(def))
+    for j in 0..rows.len():
+        if rows[j] && j < emptied.len():
+            taken.push(emptied[j])
+            emptied[j] = empty
+    (taken, pool.list(&emptied))
+
+## The keys of an instance's row that come from its row arguments, in key
+## order: their providers arrive in one context. A key the row also lists
+## itself is one of them too.
+pub fn row_param_keys(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> List[u32]:
+    let (rows, _) = split_rows(pool, env, def, args)
+    if rows.is_empty():
+        return []
+    let mut from: Set[u32] = Set::new()
+    for r in &rows:
+        match pool.get(*r):
+            .Row(data) => from.extend(pool.row_data(data).keys)
+            _ => pass
+    [for k in env.row_keys(pool, def, args) if from.contains(&k) => k]
+
+## The keys an instance's row lists itself, with its row arguments left
+## out, in key order: the providers it takes one per key.
+pub fn declared_row_keys(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> List[u32]:
+    if !has_row_params(env, def):
+        return env.row_keys(pool, def, args)
+    let (_, emptied) = split_rows(pool, env, def, args)
+    env.row_keys(pool, def, emptied)
+
+## The methods of `trait_` that have a dispatch table slot, in slot order:
+## those with no type or row parameter of their own
+## (`trait.dyn.type-param.no-slot`) and no `where` bound
+## (`trait.dyn.member.where`).
+pub fn slot_methods(env: *dyn ProgramEnv, trait_: u32) -> List[u32]:
+    let mut methods = env.trait_methods(trait_)
+    methods.retain(fn(m):
+        let bare = match env.bounded(*m):
+            .Some(b) => b.is_empty()
+            .None => true
+        bare && !env.where_bounded(*m)
+    )
+    methods
