@@ -10,7 +10,6 @@ thread_local! {
     static INIT_ORDER_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
     static LAYOUT_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
     static EMISSIONS: Cell<Option<u64>> = const { Cell::new(None) };
-    static EFFECT_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
     static STAGE_ASKS: Cell<Option<u64>> = const { Cell::new(None) };
     static POSITION_MODULE_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
     static TYPE_DEF_VISITS: Cell<Option<u64>> = const { Cell::new(None) };
@@ -73,17 +72,6 @@ pub fn count_emissions<R>(run: impl FnOnce() -> R) -> (R, u64) {
 
 pub(crate) fn emission() {
     tally(&EMISSIONS, 1);
-}
-
-/// Counts the steps of the inliner's resolved effects on this thread
-/// (`Env::resolved_effects`): each call its walk visits or solves.
-pub fn count_effect_steps<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    count(&EFFECT_STEPS, run)
-}
-
-/// One step of the resolved effects' walk.
-pub(crate) fn effect_step() {
-    tally(&EFFECT_STEPS, 1);
 }
 
 #[cfg(feature = "testing")]

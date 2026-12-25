@@ -11,7 +11,8 @@ use hd_base::{Hash128, HashMap, HashSet, InstId, NotImplemented, Stage, StageRes
 use hd_tir::ir::Body;
 use hd_types::Ty;
 
-use crate::module::{Emitted, Facts, Module, ShimRequest, Sym, wire};
+use crate::module::wire::Emitted;
+use crate::module::{Facts, Module, ShimRequest, Sym};
 use crate::ported::{Link, Reads, Unit};
 use crate::units::Keys;
 use crate::{Input, StoredUnit, emit};
@@ -33,7 +34,7 @@ struct Part {
     reused: bool,
     /// The stored form of a unit from the store, where the store's units are
     /// checked: it is asked for again and compared.
-    checked: Option<StoredUnit>,
+    checked: Option<Unit>,
     /// The emitter's answer, and its request's place among the link's and
     /// its own in it.
     answer: Option<(usize, usize, Unit)>,
@@ -73,12 +74,12 @@ pub(crate) fn instances<'a>(
         hd_sched::par_each_mut(&mut parts, |_, part| {
             part.key = keys.key(part.id);
             let Some(key) = part.key else { return };
-            let Some((unit, stored)) = stored(facts, keys, key, known(part.id)) else {
+            let Some((unit, checked)) = stored(facts, keys, key, known(part.id)) else {
                 return;
             };
             part.unit = Some(unit);
             part.reused = true;
-            part.checked = keys.store.verify().then_some(stored);
+            part.checked = checked;
         });
     }
     let asked: Vec<usize> = (parts.iter().enumerate())
@@ -116,11 +117,11 @@ pub(crate) fn instances<'a>(
         links.push(link);
     }
     hd_sched::par_each_mut(&mut parts, |_, part| {
-        let Some((of, n, (bytes, tys))) = part.answer.take() else {
+        let Some((of, n, unit)) = part.answer.take() else {
             return;
         };
         let own = table.key[part.id.idx()];
-        let Some(unit) = wire::decode(&bytes, &tys) else {
+        let Some(unit) = Emitted::read(unit) else {
             return;
         };
         if let Some(stored) = part.checked.take() {
@@ -130,12 +131,10 @@ pub(crate) fn instances<'a>(
         }
         // What the unit read of other bodies and of other instances.
         let read = links[of].reads_of(n);
-        if let (Some(keys), Some(key)) = (keys, part.key)
-            && let Some(unit) = to_store(facts, keys, own, &unit, read)
-        {
-            keys.store.put(key, &unit, known(part.id));
-        }
-        part.unit = Some(unit);
+        part.unit = Some(match (keys, part.key) {
+            (Some(keys), Some(key)) => store(facts, keys, (own, key), unit, read, known(part.id)),
+            _ => unit,
+        });
     });
     (parts.into_iter())
         .map(|part| {
@@ -188,10 +187,9 @@ pub fn batches(weights: impl Iterator<Item = usize>, threads: usize) -> Vec<Rang
 pub(crate) fn shim_sym(
     input: &Input<'_>,
     &(t, kind, portion, _, key): &ShimRequest,
-    width: usize,
+    width: u32,
 ) -> Sym {
     use hd_layout::shims::{Portion, Shim};
-    let width = u32::try_from(width).unwrap_or(u32::MAX);
     let hooked = kind == Shim::Release
         && portion != Portion::Thin
         && hd_layout::holds_drop(input.pool, input.env, t);
@@ -235,14 +233,14 @@ pub(crate) fn shim_units(
             let key = keys.shim_key(ask.4, ask.0)?;
             stored(facts, keys, key, &known(&ask))
         });
-        let Some((unit, stored)) = found else {
+        let Some((unit, again)) = found else {
             missing.push(ask);
             continue;
         };
         queue.extend(unit.shims());
         made.insert(ask.4, unit);
-        if keys.is_some_and(|keys| keys.store.verify()) {
-            checked.insert(ask.4, stored);
+        if let Some(again) = again {
+            checked.insert(ask.4, again);
             missing.push(ask);
         }
     }
@@ -258,8 +256,8 @@ pub(crate) fn shim_units(
     for (at, answer) in input.ported.emit(&link)?.into_iter().enumerate() {
         order.extend(next.drain(..).filter(|ask| asked.insert(ask.4)));
         let ask = *(order.get(at)).ok_or_else(another_form)?;
-        let (bytes, tys) = answer.map_err(|why| stage_bug("a count shim", &why))?;
-        let unit = wire::decode(&bytes, &tys).ok_or_else(another_form)?;
+        let unit = answer.map_err(|why| stage_bug("a count shim", &why))?;
+        let mut unit = Emitted::read(unit).ok_or_else(another_form)?;
         next.extend(unit.shims());
         if let Some(stored) = checked.remove(&ask.4) {
             assert_same(&unit, &stored, || "a count shim".to_owned());
@@ -272,10 +270,9 @@ pub(crate) fn shim_units(
         crate::work::shim_emitted();
         if let Some(keys) = keys
             && let Some(key) = keys.shim_key(ask.4, ask.0)
-            && let read = link.shim_reads(input, &ask)
-            && let Some(unit) = to_store(facts, keys, ask.4, &unit, &read)
         {
-            keys.store.put(key, &unit, &known(&ask));
+            let read = link.shim_reads(input, &ask);
+            unit = store(facts, keys, (ask.4, key), unit, &read, &known(&ask));
         }
         made.insert(ask.4, unit);
     }
@@ -285,43 +282,57 @@ pub(crate) fn shim_units(
     Ok(made)
 }
 
-/// The unit stored under `key`, while what its emission read is unchanged.
+/// The unit stored under `key`, while what its emission read is unchanged, and
+/// the entry when the store's units are checked.
 fn stored(
     facts: &Facts,
     keys: &Keys<'_, '_>,
     key: Hash128,
     known: &[Ty],
-) -> Option<(Emitted, StoredUnit)> {
+) -> Option<(Emitted, Option<Unit>)> {
     let stored = keys.store.get(key, known)?;
     if !keys.fresh(facts, &stored.reads) || !keys.store.unchanged(&stored.summaries) {
         return None;
     }
-    Some((wire::decode(&stored.bytes, &stored.tys)?, stored))
+    let unit = (stored.bytes, stored.tys);
+    let checked = keys.store.verify().then(|| unit.clone());
+    Some((Emitted::read(unit)?, checked))
 }
 
-/// The form in which `unit`, of the instance or shim keyed `own`, is stored
-/// with what it `read`; `None` where it may not be.
-fn to_store(
+/// Stores `unit`, of the instance or shim keyed `own`, under `key` with what it
+/// `read`, unless it may not be stored; gives it back.
+fn store(
     facts: &Facts,
     keys: &Keys<'_, '_>,
-    own: Hash128,
-    unit: &Emitted,
+    (own, key): (Hash128, Hash128),
+    mut unit: Emitted,
     read: &Reads,
-) -> Option<StoredUnit> {
-    let summaries = read.summaries.as_ref()?.to_vec();
-    let (bytes, tys) = wire::encode(unit)?;
-    Some(StoredUnit {
-        reads: keys.reads(facts, own, read.insts.clone())?,
-        tys,
-        bytes,
-        summaries,
-    })
+    known: &[Ty],
+) -> Emitted {
+    let entry = || {
+        Some((
+            read.summaries.as_ref()?,
+            keys.reads(facts, own, read.insts.clone())?,
+        ))
+    };
+    if let Some((summaries, reads)) = entry() {
+        let (bytes, tys) = unit.stored;
+        let entry = StoredUnit {
+            reads,
+            tys,
+            bytes,
+            summaries: summaries.to_vec(),
+        };
+        keys.store.put(key, &entry, known);
+        unit.stored = (entry.bytes, entry.tys);
+    }
+    unit
 }
 
 /// Panics unless `unit`, emitted again, is what the store holds of it.
-fn assert_same(unit: &Emitted, stored: &StoredUnit, path: impl Fn() -> String) {
+fn assert_same(unit: &Emitted, stored: &Unit, path: impl Fn() -> String) {
     assert!(
-        wire::encode(unit).is_some_and(|(b, t)| b == stored.bytes && t == stored.tys),
+        unit.stored == *stored,
         "a stored unit of {} differs from its emission again",
         path()
     );

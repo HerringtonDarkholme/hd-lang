@@ -42,79 +42,98 @@ pub fn structure(f: &Func) -> Structure:
 
 pub fn scan(body: &List[Ins], labels: &List[List[u32]]) -> Structure:
     n := body.len()
-    let mut s = Structure {
-        end: List::filled(n, NOWHERE),
-        depth: List::filled(n, 0),
-        nested: List::filled(n, false),
-        arm: List::filled(n, FUNC),
-        opener: List::filled(n, FUNC),
-        inner: List::filled(n, FUNC),
-        other: List::filled(n, FUNC),
-        of: List::filled(n, NONE),
-        tables: [],
-        targeted: List::filled(n, false),
-        valid: true,
-    }
-    let mut open: List[u32] = []
+    let mut end: List[usize] = List::filled(n, NOWHERE)
+    let mut depth: List[u32] = List::filled(n, 0)
+    let mut nested: List[bool] = List::filled(n, false)
+    let mut arms: List[u32] = List::filled(n, FUNC)
+    let mut opener: List[u32] = List::filled(n, FUNC)
+    let mut loops: List[u32] = List::filled(n, FUNC)
+    let mut other: List[u32] = List::filled(n, FUNC)
+    let mut of: List[u32] = List::filled(n, NONE)
+    let mut tables: List[(List[u32], u32)] = []
+    let mut open = Open { targeted: List::filled(n, false) }
+    let height: u32 = 0
     let arm = FUNC
     let inner = FUNC
     for at in 0..n:
+        depth[at] = height
+        arms[at] = arm
+        loops[at] = inner
         c := code(&body[at])
+        # The codes are in the order of their names: most end the test here.
+        if c > op.END && c != op.IF && c != op.LOOP:
+            continue
         k := u32(at)
-        s.depth[at] = u32(open.len())
-        s.arm[at] = arm
-        s.inner[at] = inner
         if c == op.BLOCK || c == op.LOOP || c == op.IF:
             if c == op.LOOP:
                 if inner != FUNC:
-                    s.nested[inner] = true
+                    nested[inner] = true
                 inner = k
-            open.push(k)
-            s.opener[at] = k
-            s.of[at] = k
+            open.names.push(k)
+            height += 1
+            opener[at] = k
+            of[at] = k
             arm = k
         else if c == op.ELSE || c == op.END:
-            let .Some(o) = open.last() else:
-                s.valid = false
+            let .Some(o) = open.names.last() else:
+                open.valid = false
                 continue
-            s.opener[at] = o
-            s.arm[at] = s.arm[o]
+            opener[at] = o
+            arms[at] = arms[o]
             if c == op.ELSE:
                 if code(&body[o]) != op.IF || arm != o:
-                    s.valid = false
-                s.other[o] = k
+                    open.valid = false
+                other[o] = k
                 arm = k
             else:
-                _ := open.pop()
-                s.end[o] = at
-                s.end[arm] = at
-                arm = s.arm[o]
-                inner = s.inner[o]
+                _ := open.names.pop()
+                height -= 1
+                end[o] = at
+                end[arm] = at
+                arm = arms[o]
+                inner = loops[o]
         else if c == op.BR || c == op.BR_IF:
-            s.of[at] = s.target(&open, arg(&body[at]))
+            of[at] = open.target(arg(&body[at]))
         else if c == op.BR_TABLE:
-            let mut list: List[u32] = []
-            for depth in &labels[arg(&body[at])]:
-                list.push(s.target(&open, *depth))
-            default := s.target(&open, u32(word2(&body[at])))
-            s.of[at] = u32(s.tables.len())
-            s.tables.push((list, default))
-    if !open.is_empty():
-        s.valid = false
-    s
+            list := [for name in &labels[arg(&body[at])] => open.target(*name)]
+            default := open.target(u32(word2(&body[at])))
+            of[at] = u32(tables.len())
+            tables.push((list, default))
+    valid := open.valid && open.names.is_empty()
+    Structure {
+        end,
+        depth,
+        nested,
+        arm: arms,
+        opener,
+        inner: loops,
+        other,
+        of,
+        tables,
+        targeted: open.targeted,
+        valid,
+    }
 
-impl Structure:
+# The constructs open at an instruction, innermost last, and which of all a
+# branch names.
+struct Open:
+    names: List[u32] = []
+    targeted: List[bool]
+    valid: bool = true
+
+impl Open:
     # The construct that label `depth` names, marked as a target.
-    fn target(&mut self, open: &List[u32], depth: u32) -> u32:
-        n := open.len()
+    fn target(&mut self, depth: u32) -> u32:
+        n := self.names.len()
         if usize(depth) >= n:
             if usize(depth) != n:
                 self.valid = false
             return FUNC
-        o := open[n - 1 - usize(depth)]
+        o := self.names[n - 1 - usize(depth)]
         self.targeted[o] = true
         o
 
+impl Structure:
     ## The `else` of the `if` at `at`.
     pub fn otherwise(&self, at: usize) -> usize?:
         e := self.other[at]

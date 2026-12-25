@@ -1403,7 +1403,7 @@ tests:
         let mut em = new_em(Link::empty(new_cx(new_pool(), new_env(), false), Paths::new()))
         let mut b = b
         b.sub_root = [root]
-        em.facts = box(facts(&b))
+        em.facts = box(facts(&b, &[]))
         em.b = box(b)
         plan(&mut em, root)
 

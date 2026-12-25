@@ -1,15 +1,15 @@
 ## What a link asks of the emitter: a port of the reading side of
 ## `crates/hd_wasm/src/ported.rs`. One blob holds the link's options, the
-## program's answers about its types, its instances' bodies and their
-## ownership boundaries, its callees and its instances; types and
+## program's answers about its types, its instances' bodies and what their
+## calls do, its callees and its instances; types and
 ## declarations are named by position in two lists at its front.
 ##
 ## Cost: linear in the blob, plus one intern per type row. A body is read
 ## when an instance first asks for it.
-use pkg.emit.codec.{In, read}
+use pkg.emit.codec.{In, new_in, read}
 use pkg.emit.layout.{Cx, new_cx, new_env}
-use pkg.emit.sym.Reason
-use pkg.emit.unit.{Address, ShimRequest, Unit, decode}
+use pkg.emit.sym.Sym
+use pkg.emit.unit.{Address, ShimRequest}
 use pkg.hash.xxh3.Hash128
 use pkg.tir.body.{Body, PlaceRoot}
 use pkg.tir.wire.read_body_in
@@ -18,7 +18,7 @@ use pkg.types.pool.new_pool
 use pkg.types.wire.{Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 10
+pub let VERSION: u32 = 11
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -51,33 +51,18 @@ pub let COLD: u32 = 512
 ## Its held poll flags the frame active.
 pub let HELD_ACTIVE: u32 = 1024
 
-## What a parameter's entry does with its count.
-pub enum Entry:
-    Lent
-    Retain(reason: Reason)
-    Transfer(reason: Reason)
-
-## The ownership boundary of one sub-body (`hd_tir::own::boundary`).
-pub struct SubBoundary:
-    pub borrowed: List[u64]
-    pub loans: List[u32]
-    ## Each promoted argument with the type it is read as.
-    pub promoted: List[(u32, u32)]
-    pub short: List[Short]
-    pub entry: List[(u64, Entry)]
-
-## A short loan (`own::short::Mark`): the values and locals that use their
-## collection's count until it ends.
-pub struct Short:
-    pub origin: u32
-    pub values: List[u32]
-    pub locals: List[u64]
-
-## The ownership boundary of one body: the instruction that consumes each
-## value, and each sub-body's part.
-pub struct Boundary:
-    pub consumers: List[u32]
-    pub subs: List[SubBoundary]
+## What a body's calls do with counts and memory (`hd_wasm::ported::BodyCalls`),
+## each list in instruction order.
+pub struct BodyCalls:
+    ## Each argument a call takes with its count, by the call and the
+    ## argument's position.
+    pub owned: List[(u32, u32)]
+    ## In a build that names its counts: those of them whose thin counts stay
+    ## with the caller.
+    pub kept: List[(u32, u32)]
+    ## The calls that write no memory their caller can reach, of a body that
+    ## refers to a pointer's target or of a build that names its counts.
+    pub quiet: List[u32]
 
 ## The keys of a function type's row in key order, but its open row, and
 ## whether it lists the open row, whose keys only the context names.
@@ -199,7 +184,6 @@ pub struct Inst:
     pub sub: u32
     pub flags: u32
     pub lends: u64
-    pub boundary: u32?
     pub ret: u32
     pub args: List[u32]
     ## With [`ORIGINS`], each argument's printed name.
@@ -218,9 +202,8 @@ pub struct Inst:
     ## each one's bits; and those of several values.
     pub consts: List[(Hash128, u32, u64)]
     pub aggregates: List[Aggregate]
-    ## The host leaf each `task_step_frame` call makes, as a unit that
-    ## names it.
-    pub leaves: Map[u32, Unit]
+    ## The host leaf each `task_step_frame` call makes.
+    pub leaves: Map[u32, Sym]
 
 ## What development tools call the counts of a type, and each of its values
 ## by its path in the value (`hd_layout::value_paths`).
@@ -245,7 +228,8 @@ pub struct Link:
     tables: Tables
     ## The vtable walks of each body's coercions.
     pub body_paths: List[Walks]
-    pub boundaries: List[*Boundary]
+    ## What each body's calls do.
+    pub body_calls: List[BodyCalls]
     pub callees: List[Callee]
     ## The top-level bindings that live in memory.
     pub addressed: Map[Hash128, Address]
@@ -268,9 +252,7 @@ pub struct Link:
     ## The name of each type a type test or a `TypeId` names, and the name
     ## it shows.
     pub type_ids: Map[u32, (string, string)]
-    ## In a build that names its counts, by body, why each value read as a
-    ## copy is copied; and with [`ORIGINS`], by type, how tools show it.
-    pub copy_reasons: List[*Map[u32, Reason]]
+    ## With [`ORIGINS`], by type, how tools show it.
     pub shown: Map[u32, *Shown]
     ## The runtime's test for a collection that traces a frame.
     pub marking: Hash128
@@ -296,7 +278,6 @@ impl Inst:
             sub: 0,
             flags: 0,
             lends: 0,
-            boundary: .None,
             ret,
             args: [],
             shown_args: [],
@@ -324,7 +305,7 @@ impl Link:
             bodies: [],
             tables: Tables { paths: [], syms: [], rows: [], tags: [] },
             body_paths: [],
-            boundaries: [],
+            body_calls: [],
             callees: [],
             addressed: {},
             loan_share: Hash128 { lo: 0, hi: 0 },
@@ -336,7 +317,6 @@ impl Link:
             fn_rows: {},
             key_ids: {},
             type_ids: {},
-            copy_reasons: [],
             shown: {},
             marking: Hash128 { lo: 0, hi: 0 },
             insts: [],
@@ -376,31 +356,6 @@ impl Asked:
 
     fn def(&mut self) -> u32?:
         self.defs.get(usize(self.i.r.u32()))
-
-    fn boundary(&mut self) -> Boundary?:
-        let consumers: List[u32] = read(&mut self.i)?
-        let mut subs: List[SubBoundary] = []
-        for _ in 0..self.i.r.count():
-            let borrowed: List[u64] = read(&mut self.i)?
-            let loans: List[u32] = read(&mut self.i)?
-            let mut promoted: List[(u32, u32)] = []
-            for _ in 0..self.i.r.count():
-                at := self.i.r.u32()
-                promoted.push((at, self.i.ty()?))
-            let mut short: List[Short] = []
-            for _ in 0..self.i.r.count():
-                origin := self.i.r.u32()
-                short.push(Short { origin, values: read(&mut self.i)?, locals: read(&mut self.i)? })
-            let mut entry: List[(u64, Entry)] = []
-            for _ in 0..self.i.r.count():
-                l := self.i.r.u64()
-                match self.i.r.u8():
-                    0 => entry.push((l, .Lent))
-                    1 => entry.push((l, .Retain(read(&mut self.i)?)))
-                    2 => entry.push((l, .Transfer(read(&mut self.i)?)))
-                    _ => return .None
-            subs.push(SubBoundary { borrowed, loans, promoted, short, entry })
-        .Some(Boundary { consumers, subs })
 
     fn callee(&mut self) -> Callee?:
         let key: Hash128 = read(&mut self.i)?
@@ -511,7 +466,6 @@ impl Asked:
         sub := self.i.r.u32()
         flags := self.i.r.u32()
         lends := self.i.r.u64()
-        let boundary: u32? = read(&mut self.i)?
         ret := self.i.ty()?
         args := self.tys()?
         let shown_args: List[string] = read(&mut self.i)?
@@ -540,12 +494,12 @@ impl Asked:
             let words: List[u32] = read(&mut self.i)?
             written := self.i.r.u8() != 0
             aggregates.push(Aggregate { binding, ty, words, written, reruns: self.i.r.u8() != 0 })
-        let mut leaves: Map[u32, Unit] = {}
+        let mut leaves: Map[u32, Sym] = {}
         for _ in 0..self.i.r.count():
             at := self.i.r.u32()
             if self.i.r.u8() != 0:
                 tys := self.tys()?
-                leaves[at] = decode(self.i.r.blob(), tys)?
+                leaves[at] = read(&mut new_in(self.i.r.blob(), tys))?
         .Some(
             Inst {
                 key,
@@ -554,7 +508,6 @@ impl Asked:
                 sub,
                 flags,
                 lends,
-                boundary,
                 ret,
                 args,
                 shown_args,
@@ -624,9 +577,11 @@ pub fn read_link(bytes: List[u8]) -> Link?:
     let mut body_paths: List[Walks] = []
     for _ in 0..bodies.len():
         body_paths.push(a.paths()?)
-    let mut boundaries: List[*Boundary] = []
-    for _ in 0..a.i.r.count():
-        boundaries.push(box(a.boundary()?))
+    let mut body_calls: List[BodyCalls] = []
+    for _ in 0..bodies.len():
+        let owned: List[(u32, u32)] = read(&mut a.i)?
+        let kept: List[(u32, u32)] = read(&mut a.i)?
+        body_calls.push(BodyCalls { owned, kept, quiet: read(&mut a.i)? })
     let mut callees: List[Callee] = []
     for _ in 0..a.i.r.count():
         callees.push(a.callee()?)
@@ -661,13 +616,6 @@ pub fn read_link(bytes: List[u8]) -> Link?:
         t := a.i.ty()?
         name := a.i.r.str()
         type_ids[t] = (name, a.i.r.str())
-    let mut copy_reasons: List[*Map[u32, Reason]] = []
-    for _ in 0..a.i.r.count():
-        let mut reasons: Map[u32, Reason] = {}
-        for _ in 0..a.i.r.count():
-            value := a.i.r.u32()
-            reasons[value] = read(&mut a.i)?
-        copy_reasons.push(box(reasons))
     let mut shown: Map[u32, *Shown] = {}
     for _ in 0..a.i.r.count():
         t := a.i.ty()?
@@ -708,7 +656,7 @@ pub fn read_link(bytes: List[u8]) -> Link?:
             bodies,
             tables: t,
             body_paths,
-            boundaries,
+            body_calls,
             callees,
             addressed,
             loan_share,
@@ -720,7 +668,6 @@ pub fn read_link(bytes: List[u8]) -> Link?:
             fn_rows,
             key_ids,
             type_ids,
-            copy_reasons,
             shown,
             marking,
             insts,

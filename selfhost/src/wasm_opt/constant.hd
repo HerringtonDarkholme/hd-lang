@@ -150,8 +150,9 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
     n := f.body.len()
     np := f.params.len()
     let mut frames: List[Frame] = [Frame { end: n }]
-    let mut writes: List[List[usize]] = []
-    writes.resize(np + f.locals.len(), [])
+    # Each local's writes in walk order: those of `l` are
+    # `writes[first[l]..first[l + 1]]`.
+    let mut first: List[usize] = List::filled(np + f.locals.len() + 2, 0)
     for at in 0..n:
         c := code(&f.body[at])
         if opens(c):
@@ -166,7 +167,15 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
                 },
             )
         else if writes_local(c):
-            writes[arg(&f.body[at])].push(at)
+            first[usize(arg(&f.body[at])) + 2] += 1
+    for l in 2..first.len():
+        first[l] += first[l - 1]
+    let mut writes: List[usize] = List::filled(first[first.len() - 1], 0)
+    for at in 0..n:
+        if writes_local(code(&f.body[at])):
+            l := usize(arg(&f.body[at])) + 1
+            writes[first[l]] = at
+            first[l] += 1
     let mut facts: List[Fact?] = List::filled(np, .None)
     # A declared local's zero, written at entry in the body's own frame.
     for v in &f.locals:
@@ -226,7 +235,14 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
             match facts[l]:
                 .Some(fact) if (
                     arm[fact.frame] == fact.arm
-                    && holds(frames[fact.frame].end, &loops, &writes[l], fact.at, at)
+                    && holds(
+                        frames[fact.frame].end,
+                        &loops,
+                        &writes,
+                        (first[l], first[usize(l) + 1]),
+                        fact.at,
+                        at,
+                    )
                 ) =>
                     w.exposed.push((w.out.len(), l))
                     w.out.push(fact.value)
@@ -379,12 +395,13 @@ fn stored(vtables: &List[VTable], k: u64, offset: u64) -> Ins?:
 # Whether the literal that a local's write at `wrote` gave holds at a read at
 # `at`: the write's frame, which ends at `end`, is open, and no loop opened
 # after the write writes the local after the read (`writes`, its writes in walk
-# order). Of the open `loops`, the outermost one opened after the write covers
+# order, those of the local in rows `rows`). Of the open `loops`, the outermost one opened after the write covers
 # the others.
 fn holds(
     end: usize,
     loops: &List[(usize, usize)],
     writes: &List[usize],
+    rows: (usize, usize),
     wrote: usize,
     at: usize,
 ) -> bool:
@@ -393,30 +410,37 @@ fn holds(
     around := loops.partition_point(fn(l): l._0 < wrote)
     if around >= loops.len():
         return true
-    after := writes.partition_point(fn(w): *w <= at)
-    after >= writes.len() || writes[after] > loops[around]._1
+    let (after, until) = rows
+    while after < until:
+        middle := after + (until - after) / 2
+        if writes[middle] <= at:
+            after = middle + 1
+        else:
+            until = middle
+    after >= rows._1 || writes[after] > loops[around]._1
 
 ## Restores exposed tee results and surviving local-to-local copies: a copy's
 ## source keeps its local, while arithmetic users still receive the literal,
 ## so a dead constant local disappears.
 fn compact_tees(f: &mut Func, exposed: &List[(usize, u32)]) -> void:
-    let mut out: List[Ins] = List::with_capacity(f.body.len())
     let mut origins = remap(f)
+    b := &mut f.body
+    # The body is written over itself: it only gets shorter.
+    let n: usize = 0
     let top: Ins? = .None
     let stored: Ins? = .None
     let x: usize = 0
-    for at in 0..f.body.len():
-        i := f.body[at]
+    for at in 0..b.len():
+        i := b[at]
         c := code(&i)
         let made = i
         if x < exposed.len() && exposed[x]._0 == at:
-            if writes_local(code_at(&f.body, at + 1)):
+            if writes_local(code_at(b, at + 1)):
                 made = get(exposed[x]._1)
             x += 1
         if literal(&i):
-            if stored == .Some(i) && code(&out[out.len() - 1]) == op.LOCAL_SET:
-                last := out.len() - 1
-                out[last] = tee(arg(&out[last]))
+            if stored == .Some(i) && code(&b[n - 1]) == op.LOCAL_SET:
+                b[n - 1] = tee(arg(&b[n - 1]))
                 top = .Some(i)
                 stored = .None
                 continue
@@ -430,9 +454,10 @@ fn compact_tees(f: &mut Func, exposed: &List[(usize, u32)]) -> void:
         else:
             top = .None
             stored = .None
-        out.push(made)
+        b[n] = made
+        n += 1
         origins.copy(at, at + 1)
-    f.body = out
+    b.truncate(n)
     origins.finish(f)
 
 let NUMBER_ZERO: DataAddr = DataAddr { data: NONE, offset: 0 }

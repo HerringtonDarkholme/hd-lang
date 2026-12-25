@@ -5,7 +5,7 @@
 # `lookup_viewed` is emitted only as a cold function value, with no
 # collected instance of its own: the emitter's fallback boundary. That
 # boundary runs the same short-loan marking as `settled`
-# (`promote::short_loans`), so both show the same counts.
+# (`pkg.emit.short`), so both show the same counts.
 use std.meta.cold
 
 @cold

@@ -25,11 +25,13 @@ use pkg.own.elaborate.elaborate
 use pkg.own.promote.returned_param
 use pkg.own.return_loan.prepare
 use pkg.own.run.{Owned, run as own_body}
+use pkg.program.memory.{read_writes, solved}
 use pkg.program.owning.{Job, OwnTypes, own_types, owning}
 use pkg.tir.owned.verify.verify_owned
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
 use pkg.program.cleaning.Cleaning
+use pkg.program.effects.{Effects, effects}
 use pkg.program.env.Env
 use pkg.program.passes.{Copies, Factories, Layouts, declared_facts}
 use pkg.program.cost.Lowered
@@ -69,6 +71,9 @@ let OWN: u8 = 1
 let KEPT: u8 = 2
 let VERIFY: u8 = 3
 let PRICE: u8 = 4
+let EFFECTS: u8 = 6
+let MEMORY: u8 = 7
+let CALLS: u8 = 8
 
 # Whether a body becomes an instance body before it is owned: never, as a
 # generic item's own; always; or if it is a facts body whose types name no
@@ -119,12 +124,17 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
     build := new_build(asker, whole, wasm64)
     ready := build.learn(&mut r)
     steps := box(gates(&pipeline, release, checked, verify))
-    env := Env { build: build.clone(), gates: steps }
+    effects := effects(build.clone())
+    env := Env { build: build.clone(), effects: effects.clone(), gates: steps }
     copies := Copies { build: build.clone(), cleaner: box(.None) }
     let folder: Folder = box(.None)
     cleaner := Cleaner {
         cx: Cx { env: box(env.clone()), passes: box(copies.clone()), items: box(env.clone()) },
-        ask: box(Cleaning { build: build.clone(), inliner: folder }),
+        ask: box(Cleaning {
+            build: build.clone(),
+            effects: effects.clone(),
+            inliner: folder,
+        }),
         gates: steps,
     }
     let mut cleanup = copies.cleaner
@@ -140,7 +150,7 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
         ),
     )
     folds := box(Folds { cleaner, facts: declared_facts(&build), clone: build.known.clone_trait })
-    Stage { copies, folds, inliner: folder, build, types: own_types(), ready, holds }
+    Stage { copies, folds, inliner: folder, build, types: own_types(effects), ready, holds }
 
 # The ownership passes over `b`, the proofs and the conditional moves; the
 # verifier over what they made, whose first finding is a compiler bug; and
@@ -170,6 +180,9 @@ fn owned_by(
 struct Settling:
     instance: u8
     lent: bool
+    # Whether the walk before found that it writes nothing a caller reaches,
+    # which the passes must keep so.
+    silent: bool
 
 # What an ownership job says of its body, a byte each.
 fn owned_job(r: &mut Reader) -> (Job, Settling):
@@ -178,7 +191,9 @@ fn owned_job(r: &mut Reader) -> (Job, Settling):
     entry := r.u8() != 0
     rechecks := r.u8() != 0
     instance := r.u8()
-    (Job { summarizes, checked, entry, rechecks }, Settling { instance, lent: r.u8() != 0 })
+    lent := r.u8() != 0
+    settling := Settling { instance, lent, silent: r.u8() != 0 }
+    (Job { summarizes, checked, entry, rechecks }, settling)
 
 # Whether a type `b` records names a type parameter.
 fn names_param(pool: &Pool, b: &Body) -> bool:
@@ -211,10 +226,19 @@ impl Stage:
             self.own(&mut r)
         else if kind == KEPT:
             self.kept(&mut r)
+        else if kind == EFFECTS:
+            self.digest(&mut r)
+        else if kind == MEMORY:
+            let mut out = writer()
+            out.u8(MADE)
+            solved(&mut r, &mut out)
+            if r.ok(): out.bytes else: flagged(FAILED, "the job does not read")
         else if verifies() && kind == VERIFY:
             self.verify(&mut r)
         else if verifies() && kind == PRICE:
             self.price(&mut r)
+        else if verifies() && kind == CALLS:
+            self.calls(&mut r)
         else:
             flagged(FAILED, "no such job")
         notes := self.build.take_notes()
@@ -228,12 +252,13 @@ impl Stage:
     # An instance's body before its ownership passes: its hash, which shared
     # traversal it is, whether it was instantiated, its wire form, then tables
     # and the row of its arguments. After the result's body comes the work the
-    # inliner did (`pkg.inline.driver.Work`).
+    # inliner did (`pkg.inline.driver.Work`), and in a whole build what the
+    # body writes (`Effects.tell_equation`).
     fn instance(&self, r: &mut Reader) -> List[u8]:
         hash := r.hash()
         shared := r.u8()
         generic := r.u8() != 0
-        let .Some(taken) = self.build.read_body(r) else:
+        let .Some(taken) = self.build.read_checked(r) else:
             return flagged(FAILED, "the job's body does not read")
         let (.Some(args), true) = (self.build.named_list(r), r.ok()) else:
             return flagged(FAILED, "the job does not read")
@@ -261,9 +286,30 @@ impl Stage:
                 let mut told = writer()
                 for n in [work.preparations, work.simplified, work.rows, work.depth]:
                     told.u64(u64(n))
+                if self.build.whole:
+                    self.types.effects.tell_equation(&body, &mut told)
+                unknown := self.build.take_declined()
+                if !unknown.is_empty():
+                    return flagged(DECLINED, unknown)
                 out.append(&mut told.bytes)
             _ => pass
         out
+
+    # What all that an instance calls does, as one digest: tables, then the
+    # rows of its item and arguments.
+    fn digest(&self, r: &mut Reader) -> List[u8]:
+        let .Some(t) = self.build.read(r) else:
+            return flagged(FAILED, "the job does not read")
+        let (.Some(def), .Some(args)) = (t.def(r.u32()), t.list(r.u32())) else:
+            return flagged(FAILED, "the job does not read")
+        found := self.types.effects.digest(def, args)
+        unknown := self.build.take_declined()
+        if !unknown.is_empty():
+            return flagged(DECLINED, unknown)
+        let mut out = writer()
+        out.u8(MADE)
+        out.hash(found)
+        out.bytes
 
     # The folds and the inlining of `b`, the instance at `args`, in the order
     # `pkg.opt.stage` gives.
@@ -297,11 +343,13 @@ impl Stage:
         let owned = match owned_by(&mut body, cx, cx, self.build.pool, &*self.folds.cleaner.gates):
             .Ok(owned) => owned
             .Err(why) => return self.refused(why)
+        if verifies() && settling.silent && self.folds.cleaner.gates.runs(VERIFY_OWNED):
+            if self.types.effects.writes_in(&body, fn(c: &Callee): OwnCx::call_writes(&*cx, c)):
+                return self.refused("writes after the passes")
         let mut stopped = Refused { what: "" }
         # A copy that should not be is reported by its row, so none moves.
         if owned.uncopied.is_empty():
-            known := &self.build.known
-            vectors := Vectors { simd: known.simd, mask: known.mask }
+            vectors := self.build.known.types.vectors
             match lowering(&mut body, cx, self.build.pool, vectors, &*self.folds.cleaner.gates):
                 .Ok(_) => pass
                 .Err(.Broken(why)) => return self.refused(why)
@@ -384,6 +432,26 @@ impl Stage:
         out.u8(MADE)
         out.u64(u64(price))
         out.bytes
+
+    # What each call of a body does, for a test: `own`'s job, and for each
+    # row that is one, a byte of whether it may write by its declaration, as
+    # the ownership passes read it, as the inliner does, and may go.
+    fn calls(&self, r: &mut Reader) -> List[u8]:
+        let (job, _) = owned_job(r)
+        let (.Some(b), true) = (self.build.read_body(r), r.ok()) else:
+            return flagged(FAILED, "the job does not read")
+        cx := box(owning(&self.build, &self.types, job))
+        let mut out = writer()
+        out.u8(MADE)
+        for i in 0..b.len():
+            match b.callee(i):
+                .Some(c) if b.tags[i] == CALL =>
+                    let (declared, inliner, gone) = self.types.effects.observed(&b, i, &c)
+                    for on in [declared, cx.may_write(&c), inliner, gone]:
+                        out.u8(if on: 1 else: 0)
+                _ => pass
+        unknown := self.build.take_declined()
+        if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
     # What the ownership passes alone tell of an instance, whose body they
     # make is dropped: `own`'s job, and `told`'s words after no body.
@@ -492,6 +560,13 @@ impl Talk:
         let mut told = self.told
         read_told_body(r, &mut *pool, &mut *paths, &mut *told).unwrap()
 
+    # Whether tables read.
+    fn reads(&self, r: &mut Reader) -> bool:
+        let mut pool = self.pool
+        let mut paths = self.paths
+        let mut told = self.told
+        read_told(r, &mut *pool, &mut *paths, &mut *told).is_some()
+
     fn body(&self, body: &Body, w: &mut Writer) -> void:
         assert(tell_body(body, &*self.pool, &*self.paths, self.told, w))
 
@@ -525,6 +600,65 @@ impl Asker for Table:
                 w.bytes
             .None => []
 
+# A driver of handle factories: each calls the items it is mapped to. Any
+# other item is a function, which only reads when its name is `read`.
+struct Family:
+    talk: Talk = talk()
+    calls: Map[u32, List[u32]] = {}
+    asked: usize = 0
+    told: usize = 0
+
+impl Family:
+    fn factory(&self, def: u32) -> List[u8]:
+        let .Some(calls) = self.calls.get(&def) else:
+            return [0]
+        let mut b = builder(def, 0)
+        root := b.open_block()
+        for c in calls:
+            _ := b.call(&.Item(*c, EMPTY_LIST), &[], &.None, VOID, 0)
+        end := b.close_block(root, NONE, VOID, 0)
+        coded(&self.talk, &b.finish(end, &[], &[]).unwrap())
+
+impl Asker for Family:
+    fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
+        let mut pool = self.talk.pool
+        let mut paths = self.talk.paths
+        let mut told = self.talk.told
+        let mut r = reader(request.clone())
+        tables := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+        let mut w = writer()
+        w.u32(NONE)
+        match kind:
+            "item" =>
+                self.talk.tell(&table_writer(), &mut w)
+                for _ in 0..r.u32():
+                    def := tables.def(r.u32()).unwrap()
+                    reads := paths.segment(def) == "read"
+                    handle := self.calls.contains_key(&def)
+                    w.u32(if handle: 8 else if reads: 8388608 else: 0)
+                    for _ in 0..2:
+                        w.u8(0)
+                    for _ in 0..3:
+                        w.u32(0)
+                    for _ in 0..2:
+                        w.u32(NONE)
+                    if reads:
+                        w.u64(0)
+                    w.u32(NONE)
+                    w.len(0)
+                    w.u8(0)
+            "body" =>
+                self.asked += 1
+                w.bytes.append(&mut self.factory(tables.def(r.u32()).unwrap()))
+            "member" => w.u8(0)
+            # No other stage has found one.
+            "summaries" =>
+                for _ in 0..r.u32():
+                    w.u8(0)
+            "summarized" => self.told += usize(r.u32())
+            _ => return []
+        w.bytes
+
 # A result past its notes, and the notes.
 fn result(bytes: List[u8]) -> (Reader, List[u32]):
     let mut r = reader(bytes)
@@ -541,45 +675,63 @@ fn plain_settings(talk: &Talk) -> List[u8]:
         w.u32(0)
     # It knows nothing by name.
     talk.tell(&table_writer(), &mut w)
-    for _ in 0..17:
+    for _ in 0..28:
+        w.u32(NONE)
+    w.u64(0)
+    for _ in 0..4:
         w.u32(NONE)
     w.len(0)
     w.bytes
 
+# One item's record: its flags, its hint, and its result, a row.
+fn record(w: &mut Writer, flags: u32, hint: u8, result: u32) -> void:
+    w.u32(flags)
+    w.u8(0)
+    w.u8(hint)
+    for _ in 0..3:
+        w.u32(0)
+    for row in [NONE, NONE, result]:
+        w.u32(row)
+    w.len(0)
+    w.u8(0)
+
 # An item that is an ordinary function, which gives no guard back.
 fn plain_item(talk: &Talk) -> List[u8]:
     let mut w = writer()
-    w.u32(0)
-    for _ in 0..2:
-        w.u8(0)
-    for _ in 0..2:
-        w.u32(0)
     talk.tell(&table_writer(), &mut w)
-    for _ in 0..3:
-        w.u32(NONE)
-    w.len(0)
+    record(&mut w, 0, 0, NONE)
     w.bytes
 
 # A function that gives no guard back.
 fn unguarded(_talk: &Talk) -> List[u8]:
     [0]
 
-# A call that may write, and is no intrinsic's.
-fn ordinary_call(_talk: &Talk) -> List[u8]:
-    List::filled(7, 0u8)
-
-# The effects of one.
+# What another stage found of the one instance asked about: it writes
+# anything.
 fn writing(_talk: &Talk) -> List[u8]:
     let mut w = writer()
     w.u8(1)
-    w.u8(0)
-    w.u64(0)
-    w.u8(0)
+    w.u32(256)
+    for _ in 0..14:
+        w.u32(0)
     w.bytes
+
+# A word or two of no bit.
+fn none(_talk: &Talk) -> List[u8]:
+    List::filled(4, 0u8)
+
+fn no_mask(_talk: &Talk) -> List[u8]:
+    List::filled(8, 0u8)
 
 # What a driver says of a function that nothing copies.
 fn ordinary() -> Map[string, fn(&Talk) -> List[u8]]:
-    { "guards": unguarded, "item": plain_item, "call": ordinary_call, "effects": writing }
+    {
+        "guards": unguarded,
+        "item": plain_item,
+        "lends": no_mask,
+        "retained": none,
+        "summaries": writing
+    }
 
 # `n` calls of one function, each result's loan closed after it.
 fn guarded(talk: &Talk, n: usize) -> List[u8]:
@@ -596,36 +748,14 @@ fn guarded(talk: &Talk, n: usize) -> List[u8]:
     body := b.finish(end, &[], &[]).unwrap()
     instance_job(talk, &body)
 
-# The ownership passes' facts of a type that copies and holds nothing.
-fn copied_type(talk: &Talk) -> List[u8]:
-    let mut w = writer()
-    w.u32(0)
-    for t in [0u8, 1, 0, 0, 0, 0]:
-        w.u8(t)
-    talk.tell(&table_writer(), &mut w)
-    for _ in 0..2:
-        w.u32(NONE)
-    w.u8(0)
-    w.u8(1)
-    w.len(0)
-    w.bytes
-
 # An `@inline(always)` function `() -> i32`.
 fn copied_item(talk: &Talk) -> List[u8]:
     let mut w = writer()
-    # It has a signature.
-    w.u32(4096)
-    w.u8(0)
-    w.u8(2)
-    for _ in 0..2:
-        w.u32(0)
     let mut tables = table_telling(talk.told)
     row := tables.ty(&*talk.pool, &*talk.paths, u32(I32)).unwrap()
     talk.tell(&tables, &mut w)
-    w.u32(NONE)
-    w.u32(NONE)
-    w.u32(row)
-    w.len(0)
+    # It has a signature.
+    record(&mut w, 4096, 2, row)
     w.bytes
 
 # The body `app.main.NAME`, which gives what `value` builds.
@@ -695,25 +825,15 @@ tests:
             &mut *paths,
             fn(b): b.call(&.Item(g, EMPTY_LIST), &[], &.None, u32(I32), 0)
         )
-        let mut ty = writer()
-        ty.u32(4)
-        for _ in 0..2:
-            ty.u8(0)
-        ty.u32(0)
-        ty.u32(1)
-        ty.u8(0)
-        ty.u32(0)
-        ty.u8(0)
-        typed := ty.bytes
         table := box(
             Table {
                 talk: talk.clone(),
                 answers: {
                     "item": copied_item,
                     "body": fn(t): coded(t, &copied),
-                    "call": ordinary_call,
-                    "effects": writing,
-                    "type": fn(_talk): typed.clone()
+                    "lends": no_mask,
+                    "retained": none,
+                    "summaries": writing,
                 },
                 noted: "body",
             }
@@ -762,21 +882,12 @@ tests:
         assert(talk.read_body(&mut r).tags.contains(&READ))
         assert_equal(table.asked.get(&"init").copied(), .Some(1))
 
-    it("owns a body, asking about its item and its types once"):
+    it("owns a body, asking about its item once and its types never"):
         talk := talk()
         let mut pool = talk.pool
         let mut paths = talk.paths
         body := giving("f", &mut *pool, &mut *paths, fn(b): b.const_value(u32(I32), 7))
-        let mut item = writer()
-        item.u32(0)
-        item.u8(0)
-        plain := item.bytes
-        table := box(
-            Table {
-                talk: talk.clone(),
-                answers: { "own_item": fn(_talk): plain.clone(), "own_type": copied_type }
-            }
-        )
+        table := box(Table { talk: talk.clone(), answers: { "item": plain_item } })
         stage := new_stage(table, plain_settings(&talk))
         # A trial (`KEPT`) tells as much, and gives no body.
         for kind in [OWN, OWN, KEPT]:
@@ -787,7 +898,8 @@ tests:
             # No recheck, and a body that is an instance's.
             w.u8(0)
             w.u8(MARKED)
-            w.u8(0)
+            for _ in 0..2:
+                w.u8(0)
             talk.body(&body, &mut w)
             let (mut r, _) = made_by(&stage, w.bytes)
             if kind == OWN:
@@ -795,8 +907,7 @@ tests:
                 assert_equal(talk.read_body(&mut r).phase, ELABORATED)
             # It relies on no parameter.
             assert_equal(r.u64(), 0)
-        for (_, asked) in &table.asked:
-            assert_equal(*asked, 1)
+        assert_equal([for (kind, n) in &table.asked => (*kind, *n)], [("item", 1)])
 
     # A nest told in full by each message that names a level of it would send
     # a square of its depth.
@@ -807,10 +918,9 @@ tests:
             let mut pool = talk.pool
             let mut paths = talk.paths
             list := paths.item("std", "list", "List")
-            table := box(Table { talk: talk.clone(), answers: { "own_type": copied_type } })
+            let open: fn(&Talk) -> List[u8] = fn(_talk): [0]
+            table := box(Table { talk: talk.clone(), answers: { "close": open } })
             stage := new_stage(table, plain_settings(&talk))
-            job := Job { summarizes: false, checked: false, entry: false }
-            cx := owning(&stage.build, &stage.types, job)
             let mut theirs = stage.build.paths
             let mut types = stage.build.pool
             their_list := theirs.item("std", "list", "List")
@@ -818,8 +928,8 @@ tests:
             for _ in 0..depth:
                 args := types.list(&[t])
                 t = types.intern_ty(&.Adt(.Declared(their_list), args))
-                _ := cx.by_address(t)
-            assert_equal(table.asked.get(&"own_type").copied(), .Some(depth))
+                assert_equal(stage.build.closed(t, false), NONE)
+            assert_equal(table.asked.get(&"close").copied(), .Some(depth))
             assert_equal(talk.told.len(), depth + 1)
             sent.push(table.sent)
         assert(sent[1] < 5 * sent[0], "${debug(sent)}")
@@ -834,6 +944,14 @@ tests:
             # The inliner's work.
             for _ in 0..4:
                 _ := r.u64()
+            # It writes what its calls do: each an item, its arguments and a
+            # transfer of no argument.
+            assert(table.talk.reads(&mut r))
+            assert(!read_writes(&mut r).any())
+            assert_equal(r.count(), n)
+            for _ in 0..n:
+                let callee = (r.u32(), r.u32())
+                assert_equal((callee._1, r.count(), r.u32()), (0, 1, 0))
             assert(r.ok() && r.at_end())
             assert_equal(made.len(), n + 1)
         assert(!table.asked.is_empty())
@@ -862,7 +980,7 @@ tests:
         stage := new_stage(table, plain_settings(&table.talk))
         let (mut r, _) = result(stage.run(guarded(&table.talk, 1)))
         assert_equal(r.u8(), DECLINED)
-        assert_equal(r.str(), "effects the driver does not know")
+        assert_equal(r.str(), "an item the driver does not know")
 
     it("refuses a job that does not read, or that a lost message left behind"):
         table := box(Table { answers: ordinary() })
@@ -882,3 +1000,55 @@ tests:
             _ := r.hash()
             _ := table.talk.read_body(&mut r)
             assert_equal(notes, if n > 0: [5] else: [])
+
+    it("a handle's factory only reads when all that it reaches does"):
+        writes := fn(edges: List[(string, List[string])]) -> bool:
+            let mut family = Family {}
+            let mut paths = family.talk.paths
+            for (name, calls) in &edges:
+                def := paths.item("app", "main", name)
+                family.calls[def] = [for c in calls => paths.item("app", "main", *c)]
+            settings := plain_settings(&family.talk)
+            stage := new_stage(box(family), settings)
+            let mut theirs = stage.build.paths
+            root := theirs.item("app", "main", "a")
+            got := effects(stage.build.clone()).declared_write(&.Item(root, EMPTY_LIST))
+            assert_equal(stage.build.take_declined(), "")
+            got
+        assert(!writes([("a", [])]))
+        assert(!writes([("a", ["b", "read"]), ("b", ["a"])]))
+        # `f` may write, whichever factory calls it.
+        assert(writes([("a", ["f"])]))
+        assert(writes([("a", ["b"]), ("b", ["c"]), ("c", ["read", "f"])]))
+
+    it("a group of factories costs its calls"):
+        asked := fn(n: usize) -> usize:
+            let mut family = Family {}
+            let mut paths = family.talk.paths
+            all := [for k in 0..n => paths.item("app", "main", "f$k")]
+            for k in 0..n:
+                family.calls[all[k]] = [all[(k + 1) % n], all[(2 * k) % n]]
+            settings := plain_settings(&family.talk)
+            driver := box(family)
+            stage := new_stage(driver, settings)
+            let mut theirs = stage.build.paths
+            root := theirs.item("app", "main", "f0")
+            assert(!effects(stage.build.clone()).declared_write(&.Item(root, EMPTY_LIST)))
+            driver.asked
+        assert_equal((asked(100), asked(400)), (100, 400))
+
+    it("summarizes all that an instance reaches in one search, and tells it"):
+        let mut family = Family {}
+        let mut paths = family.talk.paths
+        all := [for k in 0..40 => paths.item("app", "main", "f$k")]
+        for k in 0..40:
+            family.calls[all[k]] = [all[if k < 39: k + 1 else: k], all[k / 2]]
+        settings := plain_settings(&family.talk)
+        driver := box(family)
+        stage := new_stage(driver, settings)
+        let mut theirs = stage.build.paths
+        found := effects(stage.build.clone())
+        for k in 0..40:
+            assert(found.digest(theirs.item("app", "main", "f$k"), EMPTY_LIST) != ZERO)
+        assert_equal(stage.build.take_declined(), "")
+        assert_equal((driver.asked, driver.told), (40, 40))

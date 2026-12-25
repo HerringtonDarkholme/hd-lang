@@ -1,31 +1,24 @@
-//! The stored form of an emitted unit (#2423): what one instance's
-//! emission made ([`super::Emitted`]), as bytes a later link merges
-//! instead of emitting the instance again, as wasm-ld merges an object
-//! file. A unit names only its own tables ([`Symbols::unit`]), so the
-//! bytes hold no id of a module or a run. Types go by index into a list
-//! the caller encodes with the program's type tables
-//! (`hd_types::wire`), as a TIR body's do.
+//! The bytes that this crate and the stages written in hd give each other:
+//! a symbol, and what the link's request reads of an emitted unit
+//! ([`Emitted`], #2423). `selfhost/src/emit/unit.hd` writes and reads the
+//! rest of a unit, which is bytes here. Types go by index into a list the
+//! caller encodes with the program's type tables (`hd_types::wire`), as a
+//! TIR body's do.
 //!
 //! Each type's codec is a listing of its variants and fields
-//! ([`wire_enum!`], [`wire_struct!`]; `Op`'s is the instruction listing
-//! of `op.rs`): the encoder's `match` and the decoder's constructors are
-//! exhaustive, so a new variant or field that the listing lacks is a
-//! compile error. A variant's tag is its number in the listing; the
-//! entry's version names the listing.
-//! Cost: linear in the unit's code and tables, one byte per tag.
+//! ([`wire_enum!`], [`wire_struct!`]): the encoder's `match` and the
+//! decoder's constructors are exhaustive, so a new variant or field that
+//! the listing lacks is a compile error. A variant's tag is its number in
+//! the listing; [`VERSION`] names the listing.
+//! Cost: linear in what is written or read, one byte per tag.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_types::Ty;
-use wasm_encoder::{BlockType, Ieee32, Ieee64, MemArg, ValType};
 
-use super::{
-    Edit, Emitted, Func, Global, GlobalId, Import, Ins, Part, SigId, Static, Stored, Sym, SymId,
-    Symbols, Unit,
-};
-use crate::op::LabelListId;
+use super::{Global, Import, Part, ShimRequest, Sym, TraitTable};
 use crate::rt::Helper;
 
 /// The writer of a unit: its bytes, and the types they name by index.
@@ -361,60 +354,6 @@ wire_tuple!(A a, B b, C c);
 wire_tuple!(A a, B b, C c, D d);
 wire_tuple!(A a, B b, C c, D d, E e);
 
-// wasm-encoder's immediates that emission writes.
-impl Wire for ValType {
-    fn put(&self, o: &mut Out) {
-        o.w.u8(match self {
-            ValType::I32 => 0,
-            ValType::I64 => 1,
-            ValType::F32 => 2,
-            ValType::F64 => 3,
-            ValType::V128 => 4,
-            // The listing has the scalars `hd_layout::Val` has: a unit
-            // that names another type is emitted again each link.
-            ValType::Ref(_) => {
-                o.unstorable = true;
-                5
-            }
-        });
-    }
-    fn get(i: &mut In<'_>) -> Option<Self> {
-        Some(match i.r.u8() {
-            0 => ValType::I32,
-            1 => ValType::I64,
-            2 => ValType::F32,
-            3 => ValType::F64,
-            4 => ValType::V128,
-            _ => return None,
-        })
-    }
-}
-wire_enum!(BlockType {
-    0 => Empty,
-    1 => Result(a),
-    2 => FunctionType(a),
-});
-wire_struct!(MemArg {
-    offset,
-    align,
-    memory_index
-});
-impl Wire for Ieee32 {
-    fn put(&self, o: &mut Out) {
-        o.w.u32(self.bits());
-    }
-    fn get(i: &mut In<'_>) -> Option<Self> {
-        Some(Ieee32::new(i.r.u32()))
-    }
-}
-impl Wire for Ieee64 {
-    fn put(&self, o: &mut Out) {
-        o.w.u64(self.bits());
-    }
-    fn get(i: &mut In<'_>) -> Option<Self> {
-        Some(Ieee64::new(i.r.u64()))
-    }
-}
 wire_enum!(hd_layout::Val {
     0 => I32,
     1 => I64,
@@ -436,10 +375,6 @@ macro_rules! wire_newtype {
         }
     };
 }
-wire_newtype!(LabelListId);
-wire_newtype!(SymId);
-wire_newtype!(GlobalId);
-wire_newtype!(SigId);
 wire_newtype!(super::DataId);
 wire_struct!(super::DataAddr { data, offset });
 wire_struct!(crate::rt::RootProvider {
@@ -581,6 +516,10 @@ wire_enum!(Helper {
         143 => StepForeign,
 });
 
+wire_enum!(super::Address {
+    0 => Static(at),
+    1 => Binding(key),
+});
 wire_enum!(Sym {
     0 => Inst(a),
     1 => Shim(a, b, c, d),
@@ -604,19 +543,6 @@ wire_struct!(Import {
     results
 });
 wire_struct!(super::DescriptorKey { kind });
-wire_struct!(super::Count {
-    to,
-    width,
-    retain,
-    of
-});
-wire_enum!(super::Of {
-    0 => Address,
-    1 => Known,
-    2 => Fresh,
-    3 => Value,
-});
-wire_struct!(super::Site { at, tail });
 wire_enum!(Global {
     0 => Forbid,
     1 => HeapTop,
@@ -654,25 +580,6 @@ wire_enum!(Global {
     37 => HeapFloor,
     38 => LoanResult,
 });
-wire_enum!(super::Address {
-    0 => Static(a),
-    1 => Binding(a),
-});
-wire_enum!(Ins {
-    0 => Op(a),
-    1 => Static(a),
-    2 => Call(a, b),
-    3 => GlobalGet(a),
-    4 => GlobalSet(a),
-    5 => TableSlot(a),
-    6 => Glue(a),
-    7 => DrainGlue(a),
-    8 => Descriptor(a, b),
-    9 => CallIndirect(a, b),
-    10 => VTable(a),
-    13 => Static64(a),
-    14 => Count(a, b),
-});
 
 use crate::boundary::{
     CallRes, LBuild, LCodec, LEnum, LFill, LHandle, LHeld, LNamed, LObject, LSeq, LTable, LTy,
@@ -681,8 +588,8 @@ use crate::boundary::{
 use crate::rt::{
     Counted, Elem, HostCounts, RefLayout, RefRead, ShimSyms, Skip, SlotCtx, TestGraph, TypeIdParts,
 };
-use crate::task::{FrameSpill, HostArg, HostRes};
-use crate::views::{CountAction, CountOrigin};
+use crate::task::{HostArg, HostRes};
+use crate::views::CountAction;
 use hd_layout::shims::{Portion, Shim};
 use hd_layout::{Disc, Discr, Enc, Flat, Leaf, Mem, Niche};
 use hd_tir::own::Reason;
@@ -742,32 +649,11 @@ wire_struct!(crate::rt::row::RowEntry {
     supplier,
     projection
 });
-wire_struct!(FrameSpill {
-    start,
-    size,
-    row,
-    reason,
-    origin,
-    names_counts
-});
 wire_struct!(Leaf {
     offset,
     val,
     bytes,
     signed
-});
-wire_struct!(CountOrigin {
-    origin,
-    site,
-    action,
-    subject,
-    reason,
-    inlined
-});
-wire_struct!(Stored {
-    vals,
-    counted,
-    slot
 });
 wire_struct!(Niche {
     offset,
@@ -936,166 +822,6 @@ wire_enum!(Disc {
     0 => One(a),
     1 => Cell(a),
 });
-wire_enum!(Static {
-    0 => Bytes(a, b),
-    1 => Record(a, b, c),
-    2 => Slot(a, b),
-    3 => Literal(a, b),
-    4 => Room(a, b),
-});
-/// A package host interface goes in the module's contract once, by
-/// content: a unit that records one is emitted again each link.
-impl Wire for Edit {
-    fn put(&self, o: &mut Out) {
-        match self {
-            Edit::Stored(a, b) => {
-                o.w.u8(0);
-                a.put(o);
-                b.put(o);
-            }
-            Edit::StorageName(a, b, c) => {
-                o.w.u8(1);
-                a.put(o);
-                b.put(o);
-                c.put(o);
-            }
-            Edit::Frame(a, b) => {
-                o.w.u8(2);
-                a.put(o);
-                b.put(o);
-            }
-            Edit::FrameSpill(a, b) => {
-                o.w.u8(3);
-                a.put(o);
-                b.put(o);
-            }
-            Edit::PackageInterface(_) | Edit::CTable(_) => o.unstorable = true,
-        }
-    }
-    fn get(i: &mut In<'_>) -> Option<Self> {
-        Some(match i.r.u8() {
-            0 => Edit::Stored(Wire::get(i)?, Wire::get(i)?),
-            1 => Edit::StorageName(Wire::get(i)?, Wire::get(i)?, Wire::get(i)?),
-            2 => Edit::Frame(Wire::get(i)?, Wire::get(i)?),
-            3 => Edit::FrameSpill(Wire::get(i)?, Wire::get(i)?),
-            _ => return None,
-        })
-    }
-}
-
-/// A function's stored fields: all but its symbol tables, which are the
-/// unit's, and its callees, which its body gives again.
-pub(super) fn put_func(f: &Func, o: &mut Out) {
-    let Func {
-        symbols: _,
-        target,
-        labels,
-        callees: _,
-        name,
-        params,
-        results,
-        locals,
-        body,
-        origins,
-        origin_at,
-        origin_item,
-        origin_root,
-        origins_before_opt,
-        local_names,
-        origin_args,
-        statics,
-        data_refs,
-        count_origin_base,
-        count_origins,
-        count_sites,
-        reason,
-        names_counts,
-        raw,
-        at,
-        inlined,
-        frame_paths,
-        coalesced,
-    } = f;
-    if body
-        .iter()
-        .any(|ins| matches!(ins, Ins::VTable(k) if *k & super::LOCAL as usize == 0))
-    {
-        // Another vtable's number is the module's; a static object's of the
-        // unit's own ([`super::Object`]) is the unit's.
-        o.unstorable |= !o.linked;
-    }
-    target.memory64().put(o);
-    labels.put(o);
-    name.put(o);
-    params.put(o);
-    results.put(o);
-    locals.put(o);
-    body.put(o);
-    origins.put(o);
-    origin_at.put(o);
-    origin_item.put(o);
-    origin_root.put(o);
-    origins_before_opt.put(o);
-    local_names.put(o);
-    origin_args.put(o);
-    statics.put(o);
-    data_refs.put(o);
-    count_origin_base.put(o);
-    count_origins.put(o);
-    count_sites.put(o);
-    reason.put(o);
-    names_counts.put(o);
-    raw.put(o);
-    at.put(o);
-    inlined.put(o);
-    frame_paths.put(o);
-    coalesced.put(o);
-}
-
-pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
-    let target = if bool::get(i)? {
-        hd_base::WasmTarget::Wasm64
-    } else {
-        hd_base::WasmTarget::Wasm32
-    };
-    let mut f = Func {
-        symbols: symbols.clone(),
-        target,
-        labels: Wire::get(i)?,
-        callees: Vec::new(),
-        name: Wire::get(i)?,
-        params: Wire::get(i)?,
-        results: Wire::get(i)?,
-        locals: Wire::get(i)?,
-        body: Wire::get(i)?,
-        origins: Wire::get(i)?,
-        origin_at: Wire::get(i)?,
-        origin_item: Wire::get(i)?,
-        origin_root: Wire::get(i)?,
-        origins_before_opt: Wire::get(i)?,
-        local_names: Wire::get(i)?,
-        origin_args: Wire::get(i)?,
-        statics: Wire::get(i)?,
-        data_refs: Wire::get(i)?,
-        count_origin_base: Wire::get(i)?,
-        count_origins: Wire::get(i)?,
-        count_sites: Wire::get(i)?,
-        reason: Wire::get(i)?,
-        names_counts: Wire::get(i)?,
-        raw: Wire::get(i)?,
-        at: Wire::get(i)?,
-        inlined: Wire::get(i)?,
-        frame_paths: Wire::get(i)?,
-        coalesced: Wire::get(i)?,
-    };
-    f.rebuild_callees();
-    Some(f)
-}
-
-wire_enum!(super::Object {
-    0 => Code(code),
-    1 => Table(ask),
-});
 
 wire_struct!(super::TraitTable {
     at,
@@ -1104,106 +830,72 @@ wire_struct!(super::TraitTable {
     shims
 });
 
-/// The version of the listings above: a stored unit of another version
-/// is a miss. Bump it with any change to a listing or to what a unit
-/// holds.
-const VERSION: u32 = 32;
+/// The version of the stored form of a unit (`VERSION` of
+/// `selfhost/src/emit/unit.hd`). A stored unit of another version is a miss.
+const VERSION: u32 = 33;
 
-/// Unit `e`'s stored form and the types it names, or `None` for a unit
-/// that names something the module numbers (a handle's vtable, a recursive
-/// boundary codec, a package host interface).
-pub(crate) fn encode(e: &Emitted) -> Option<(Vec<u8>, Vec<Ty>)> {
+/// Bytes, and the types they name by index.
+pub(crate) type Stored = (Vec<u8>, Vec<Ty>);
+
+/// One instance's or count shim's unit, as the emitter gives it and the linker
+/// takes it (`selfhost/src/emit/unit.hd`). The link's request answers what the
+/// unit asks for, which comes first in it, and copies the bytes.
+pub(crate) struct Emitted {
+    /// Its stored form.
+    pub(crate) stored: Stored,
+    /// How many values its function takes.
+    pub(crate) width: u32,
+    /// The count shims it asks for, each with its shape.
+    pub(super) shims: Vec<(Hash128, ShimRequest)>,
+    /// The vtables it asks for, in the order of its static objects.
+    pub(super) tables: Vec<TraitTable>,
+}
+
+impl Emitted {
+    /// The unit stored as `stored`; `None` for bytes of another version.
+    ///
+    /// Cost: linear in what it asks for, not in its code.
+    pub(crate) fn read(stored: Stored) -> Option<Self> {
+        let i = &mut In {
+            r: Reader::new(&stored.0),
+            tys: &stored.1,
+            linked: false,
+        };
+        if i.r.u32() != VERSION {
+            return None;
+        }
+        let width = Wire::get(i)?;
+        let shims = Wire::get(i)?;
+        let mut tables = Vec::new();
+        for _ in 0..i.r.count() {
+            match i.r.u8() {
+                // The closure object of a function of its own.
+                0 => drop(u32::get(i)?),
+                1 => tables.push(Wire::get(i)?),
+                _ => return None,
+            }
+        }
+        i.r.ok().then_some(())?;
+        Some(Emitted {
+            stored,
+            width,
+            shims,
+            tables,
+        })
+    }
+
+    /// The count shims it asks for, in order.
+    pub(crate) fn shims(&self) -> impl Iterator<Item = ShimRequest> {
+        self.shims.iter().map(|&(_, ask)| ask)
+    }
+}
+
+/// The stored form of a symbol for the emitter, and the types it names, or
+/// `None` for one that holds a number of the module.
+pub(crate) fn symbol(s: &Sym) -> Option<Stored> {
     let mut o = Out::default();
-    put(e, &mut o);
+    s.put(&mut o);
     (!o.unstorable).then_some((o.w.bytes, o.tys))
-}
-
-/// Writes unit `e`.
-pub(super) fn put(e: &Emitted, o: &mut Out) {
-    o.w.u32(VERSION);
-    {
-        let data = e.symbols.live();
-        data.names.put(o);
-        data.globals.put(o);
-        data.signatures.put(o);
-    }
-    let Unit {
-        defines,
-        shims: _,
-        shim_queue,
-        edits,
-        statics,
-        labels,
-        objects,
-    } = &e.unit;
-    o.w.len_of(defines);
-    for (id, g) in defines {
-        id.put(o);
-        put_func(g, o);
-    }
-    put_func(&e.f, o);
-    shim_queue.put(o);
-    edits.put(o);
-    statics.put(o);
-    labels.put(o);
-    objects.put(o);
-}
-
-/// The unit stored as `bytes`, whose types are `tys`, ready to merge;
-/// `None` when the bytes are not a unit of this version.
-pub(crate) fn decode(bytes: &[u8], tys: &[Ty]) -> Option<Emitted> {
-    let i = &mut In {
-        r: Reader::new(bytes),
-        tys,
-        linked: false,
-    };
-    if i.r.u32() != VERSION {
-        return None;
-    }
-    let symbols = Symbols::unit();
-    {
-        let names: Vec<Sym> = Wire::get(i)?;
-        let globals: Vec<Global> = Wire::get(i)?;
-        let signatures: Vec<(Vec<hd_layout::Val>, Vec<hd_layout::Val>)> = Wire::get(i)?;
-        let mut data = symbols.live_mut();
-        for s in names {
-            let id = SymId(super::next_index(data.names.len(), super::LOCAL));
-            data.ids.insert(s.clone(), id);
-            data.names.push(s);
-        }
-        for g in globals {
-            let id = GlobalId(super::next_index(data.globals.len(), super::LOCAL));
-            data.global_ids.insert(g, id);
-            data.globals.push(g);
-        }
-        for s in signatures {
-            let id = SigId(super::next_index(data.signatures.len(), super::LOCAL));
-            data.signature_ids.insert(s.clone(), id);
-            data.signatures.push(s);
-        }
-    }
-    let n = i.r.count();
-    let mut defines = Vec::with_capacity(n);
-    for _ in 0..n {
-        let id = SymId::get(i)?;
-        defines.push((id, get_func(i, &symbols)?));
-    }
-    let f = get_func(i, &symbols)?;
-    let shim_queue: Vec<(Hash128, super::ShimRequest)> = Wire::get(i)?;
-    let shims = shim_queue
-        .iter()
-        .map(|(shape, (_, kind, _, by_value, key))| ((*shape, *kind, *by_value), *key))
-        .collect();
-    let unit = Unit {
-        defines,
-        shims,
-        shim_queue,
-        edits: Wire::get(i)?,
-        statics: Wire::get(i)?,
-        labels: Wire::get(i)?,
-        objects: Wire::get(i)?,
-    };
-    (i.r.ok() && i.r.at_end()).then_some(Emitted { symbols, unit, f })
 }
 
 #[cfg(feature = "testing")]

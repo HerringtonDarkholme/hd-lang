@@ -31,7 +31,8 @@
 ## Cost: three steps per edge and block, and one per link compressed, `O(E
 ## log B)` at worst and about `E` in practice (Tarjan and van Leeuwen,
 ## 1984).
-use pkg.wasm_opt.cfg.Cfg
+use pkg.emit.unit.Func
+use pkg.wasm_opt.cfg.{Cfg, cfg}
 use pkg.wasm_opt.ins.NONE
 use pkg.wasm_opt.sets.Slots
 
@@ -253,6 +254,18 @@ impl Links:
             if u >= h:
                 _ := self.lift(u, top)
                 self.out.steps.push(.Edge(from=u32(u), to=u32(h)))
+
+## A body's blocks and the steps for them, for the passes that solve on one
+## body.
+pub struct Solver:
+    pub g: Cfg
+    pub p: Paths
+
+## `f`'s blocks and steps; `.None` as [`cfg`]'s.
+pub fn solver(f: &Func) -> Solver?:
+    g := cfg(f)?
+    p := paths(&g)
+    .Some(Solver { g, p })
 
 ## The steps for the body whose blocks `g` holds.
 pub fn paths(g: &Cfg) -> Paths:

@@ -12,10 +12,11 @@ use pkg.emit.op
 use pkg.emit.rt.object.drop_mask
 use pkg.emit.rt.program.{CYCLIC, MASKED, Masks}
 use pkg.emit.sym.{Helper, Sym}
-use pkg.emit.unit.{Func, Ins, Site}
+use pkg.emit.unit.{Ins, Site}
 use pkg.hash.xxh3.Hash128
 use pkg.link.linker.Linker
-use pkg.wasm_opt.ins.{arg, code_at, drop_rows, edit, i32c}
+use pkg.wasm_opt.ins.{arg, code_at, i32c}
+use pkg.wasm_opt.stored.{Edits, flags}
 
 ## How many recursive release glues the drain calls directly.
 let DRAIN_GLUES: usize = 8
@@ -103,14 +104,6 @@ fn hooks_idle(s: &Sym) -> bool:
         .Helper(.IdleHook) => true
         _ => false
 
-# What the instructions after a descriptor's glue at `k` add to it: one, and
-# the cycle bit when it is set.
-fn flags(body: &List[Ins], k: usize) -> u32?:
-    if code_at(body, k + 1) == op.I32_CONST && code_at(body, k + 2) == op.I32_ADD:
-        .Some(arg(&body[k + 1]))
-    else:
-        .None
-
 fn any_cyclic(l: &Linker, seen: &List[bool]) -> bool:
     for id in 0..seen.len():
         if !seen[id]:
@@ -172,63 +165,37 @@ fn mask_glues(l: &mut Linker, seen: &List[bool]) -> void:
         traced: masks.keys().any(fn(g): cyclic.contains(*g)),
         unrolled,
     }
-    for f in &mut l.m.funcs:
-        match f:
-            .Some(f) => write_masks(f, &masks)
-            .None => pass
+    change(l, Edits { masks })
 
 fn mask_of(s: &Sym) -> u32?:
     match s:
         .Helper(.DropParts(leaves, parts)) => drop_mask(leaves, parts)
         _ => .None
 
-fn write_masks(f: &mut Func, masks: &Map[u32, u32]) -> void:
-    let any = false
-    for i in &f.body:
-        named := match i:
-            .Glue(g) => masks.contains_key(&g)
-            .DrainGlue(g) => masks.contains_key(&g)
-            _ => false
-        any = any || named
-    if !any:
-        return
-    let mut e = edit(f, 0)
-    for k in 0..e.body.len():
-        match e.body[k]:
-            .Glue(g) if masks.contains_key(&g) =>
-                match flags(&e.body, k):
-                    .Some(added) =>
-                        e.upto(k)
-                        # The constant is the glue field's one and the flags.
-                        e.put(&[i32c(masks[&g] + added.wrapping_sub(1))], k, k + 3)
-                        e.skip(k + 3)
-                    .None => pass
-            .DrainGlue(g) if masks.contains_key(&g) =>
-                e.upto(k)
-                e.skip(k + 1)
-            _ => pass
-    e.finish(f)
+# Makes the changes `edits` in every function, and has a stored one's code
+# changed alike when it is read.
+fn change(l: &mut Linker, edits: Edits) -> void:
+    for f in &mut l.m.funcs:
+        match f:
+            .Some(f) => edits.apply(f)
+            .None => pass
+    l.m.bodies.edits.join(edits)
 
 # Lists the recursive release glues, which the drain calls directly, and takes
 # their marks out.
 fn drains(l: &mut Linker, seen: &List[bool]) -> void:
     let mut glues: List[Sym] = []
     for id in 0..seen.len():
-        match &mut l.m.funcs[id]:
+        match &l.m.funcs[id]:
             .Some(f) if seen[id] =>
-                let mut gone: List[bool] = List::filled(f.body.len(), false)
-                let any = false
-                for k in 0..f.body.len():
-                    match f.body[k]:
-                        .DrainGlue(g) =>
-                            any = true
-                            gone[k] = true
-                            if glues.len() < DRAIN_GLUES && !glues.contains(&l.m.names[g]):
+                for i in &f.body:
+                    match i:
+                        .DrainGlue(g) if glues.len() < DRAIN_GLUES =>
+                            if !glues.contains(&l.m.names[g]):
                                 glues.push(l.m.names[g].clone())
                         _ => pass
-                if any:
-                    drop_rows(f, &gone)
             _ => pass
+    change(l, Edits { drained: true })
     l.p.drain_glues = glues
 
 ## Lowers the calls that the program's facts settle: a direct call of a
@@ -254,33 +221,8 @@ pub fn settle(l: &mut Linker, cold: &Set[Hash128]) -> void:
             .Helper(.CancellationRoot) => ways[u32(id)] = []
             _ => pass
     if !ways.is_empty():
-        for f in &mut l.m.funcs:
-            match f:
-                .Some(f) => settle_calls(f, &ways)
-                .None => pass
+        change(l, Edits { ways })
     l.reach()
-
-fn settle_calls(f: &mut Func, ways: &Map[u32, List[Ins]]) -> void:
-    let any = false
-    for i in &f.body:
-        match i:
-            .Call(to, _) => any = any || ways.contains_key(&to)
-            _ => pass
-    if !any:
-        return
-    let mut e = edit(f, 0)
-    for k in 0..e.body.len():
-        match e.body[k]:
-            .Call(to, site) if ways.contains_key(&to) =>
-                e.upto(k)
-                e.skip(k + 1)
-                for i in &ways[&to]:
-                    let way: Ins = match i:
-                        .CallIndirect(sig, _) => .CallIndirect(sig, site)
-                        _ => *i
-                    e.one(way, k)
-            _ => pass
-    e.finish(f)
 
 tests:
     use pkg.emit.layout.Leaf
