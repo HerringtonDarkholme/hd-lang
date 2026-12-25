@@ -370,6 +370,8 @@ tests:
         for body in [
             "get 0; retain 0; get 1; release 1",
             "get 0; retain 0; get 0; set 2; get 1; set 2; get 2; release 1",
+            # Local 2 holds the value on one path only.
+            "Block; get 1; BrIf 0; get 0; set 2; End; get 0; retain 0; get 2; release 1",
         ]:
             assert_equal(paired(body), body)
 

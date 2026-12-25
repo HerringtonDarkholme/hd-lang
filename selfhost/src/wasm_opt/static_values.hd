@@ -396,6 +396,7 @@ pub fn static_counts(f: &mut Func, env: &Env, fixed: &List[bool]) -> bool:
 
 tests:
     use pkg.emit.unit.{Count, Site}
+    use pkg.wasm_opt.case.{case, text}
     use pkg.wasm_opt.ins.{call, get, i32c, set}
 
     fn release(of: u32) -> Ins:
@@ -426,6 +427,17 @@ tests:
         facts.push(.Some(values(&takes(1, [get(0), call(2)]), &env, false)))
         facts.push(.Some(values(&takes(1, [get(0), ins(op.DROP)]), &env, false)))
         assert_equal(solve(&mut facts, &[0]), [[false], [false], [false]])
+
+    it("a computed value is no constant, and an `if` of constants is one"):
+        env := Env { arity: [.Some((1, 0))] }
+        let mut f = takes(0, [i32c(8), ins(op.I32_EQZ), release(0)])
+        assert(!static_counts(&mut f, &env, &[]))
+        arms := "get 1; If result 0; i32 0; Else; i32 8; End; set 0; get 0; release 0"
+        let mut g = case(0, 2, arms)
+        assert(static_counts(&mut g, &env, &[]))
+        assert(text(&g).ends_with("get 0; Drop"))
+        let mut h = case(0, 2, arms.replace("i32 8", "get 1; I32Eqz"))
+        assert(!static_counts(&mut h, &env, &[]))
 
     it("a constant parameter written with another value is not constant"):
         env := Env { arity: [.Some((1, 0)), .Some((0, 1))] }
