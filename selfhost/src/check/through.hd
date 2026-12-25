@@ -1,0 +1,56 @@
+## A method that takes `self` by value, called through a reference
+## (`ref.read.auto`), a port of that part of `Ck::method_call` and of
+## `Ck::own_value_pick` (`crates/hd_check/src/receiver.rs`).
+##
+## Cost: one goal for each trait in scope that declares the name.
+use pkg.check.body.{Ck, Declined}
+use pkg.check.goals.judge
+use pkg.types.canon.TraitRef
+use pkg.types.unify.GENERAL
+
+## Whether the reference type `t` has a method `name` of its own that takes
+## it by value, as `impl Iterator for &mut I` gives `last(self)`: it comes
+## before a method of the value (`ref.read.auto.by-value`).
+pub fn takes_reference(ck: &mut Ck, t: u32, name: u32) -> Result[bool, Declined]:
+    if !ck.m.knows_traits:
+        return .Err("trait in scope that cannot be read")
+    if ck.m.local_traits:
+        return .Err("method beside a local trait or implementation")
+    let .Some(found) = ck.m.by_method.get(&name).map(fn(l): l.clone()) else:
+        return .Ok(false)
+    self_ty := ck.infer.resolve(&mut ck.names.pool, t)
+    for (trait_, method) in &found:
+        match ck.receiver_kind(method):
+            .Ok(.None) => pass
+            _ => continue
+        let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
+            return .Err("trait in scope that cannot be read")
+        vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+        args := ck.names.pool.list(&vars)
+        match judge(ck, TraitRef { trait_, self_ty, args })?:
+            .Fails => pass
+            .Unsure => return .Err("method a reference may have itself")
+            _ => return .Ok(true)
+    .Ok(false)
+
+tests:
+    use pkg.check.alone.judge
+
+    it("reads through a reference for a method that takes the value"):
+        head := "struct P:\n    n: i32\n\nimpl P:\n    fn plus(self, k: i32) -> i32:\n        self.n + k\n\nstruct Q[T]:\n    at: T\n\nimpl[T] Q[T]:\n    fn take_out(self) -> T:\n        self.at\n\n"
+        judge(
+            [
+                ("ref.read.auto", "${head}fn f(p: &P) -> i32:\n    p.plus(1)\n", "taken"),
+                ("ref.read.auto", "${head}fn f(p: *mut P) -> i32:\n    p.plus(1)\n", "taken"),
+                (
+                    "ref.read.auto",
+                    "${head}struct R['a]:\n    p: &'a P\n\nfn f(r: R) -> i32:\n    r.p.plus(1)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.out-of-place",
+                    "${head}fn f[T](q: &Q[T]) -> T:\n    q.take_out()\n",
+                    "move out of a place",
+                ),
+            ],
+        )

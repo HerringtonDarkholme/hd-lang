@@ -80,7 +80,20 @@ pub fn mark_reads(
     let (moved, kept) = used_values(b, u, src, copied, lends, &topo)
     for i in 0..b.len():
         if b.tags[i] == READ:
-            b.b[i] = if copied[i]: READ_COPY else if moved[i]: READ_MOVE else: READ_BORROW
+            # A read through a pointer moves its value out, a copyable one
+            # too (`module.rt.ptr.read`).
+            place := view(b, b.a[i])
+            through := match place.root:
+                .Ptr(_) => place.whole()
+                _ => false
+            b.b[i] = if through:
+                READ_MOVE
+            else if copied[i]:
+                READ_COPY
+            else if moved[i]:
+                READ_MOVE
+            else:
+                READ_BORROW
             if b.b[i] == READ_MOVE && !hidden_read(b, &*u.names, i):
                 out.moves.push(word(i))
             if kept[i]:
@@ -235,6 +248,8 @@ pub fn moves_out_of_place(b: &Body) -> bool:
                     flags := b.local_flags[usize(l)]
                     flags & L_VIEW != 0 || (b.kind == DEFAULT && flags & L_PARAM != 0)
                 .Value(v) => !is_const(v) && kept[usize(v)]
+                # A `Ptr` gives its value up (`module.rt.ptr.read`).
+                .Ptr(_) => false
                 _ => true)
         )
         if kept[i] && b.b[i] == READ_MOVE:
