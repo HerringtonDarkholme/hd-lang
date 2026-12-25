@@ -13,7 +13,8 @@
 //! the key of the build's inputs (its sources, std and this compiler,
 //! `hd_driver::result_key`), the key `hd build --release` keeps its
 //! `.cwasm` under. A warm run reads the sources' stamps and maps the
-//! image; it compiles nothing.
+//! image; it compiles nothing. An `hd` without Wasmtime runs the stages in
+//! a Node process (`engine/node_stage.rs`), and its image is the Wasm.
 //!
 //! A build that leaves the Rust implementation of a stage out
 //! (`Ported::alone`) always runs the ported one, and can build no program
@@ -77,7 +78,7 @@ pub(crate) fn install() -> Result<(), String> {
         keys.push((*stage, key));
     }
     let paths: Vec<_> = images.iter().map(|(p, _, path)| (*p, &**path)).collect();
-    let runner = crate::engine::stage_runner(&paths)?;
+    let runner = crate::engine::stage_runner(&paths, &images_dir())?;
     hd_driver::selfhost::install(runner, &keys)
 }
 
@@ -147,9 +148,10 @@ fn given_image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> 
     let module = built_module(&dir, program);
     let refuse = |why: String| {
         format!(
-            "this hd is built without some Rust stages, so it cannot build its `{name}` stage, and {}: {why}; in {}, run another hd: `hd build --release --engine wasmtime --format wasm src/bin/{name}_stage.hd`",
+            "this hd is built without some Rust stages, so it cannot build its `{name}` stage, and {}: {why}; in {}, run another hd: `hd build --release --engine {} --format wasm src/bin/{name}_stage.hd`",
             module.display(),
-            dir.display()
+            dir.display(),
+            crate::engine::STAGE_ENGINE.name()
         )
     };
     let modified = |path: &Path| {
@@ -177,26 +179,30 @@ fn given_image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> 
     }
     let wasm = std::fs::read(&module).map_err(|e| refuse(e.to_string()))?;
     let mut key = hd_base::StableHasher::new("selfhost-given-stage-v1");
-    key.hash(crate::engine::native_key(false)?);
+    key.hash(crate::engine::stage_image_key()?);
     key.hash(hd_base::hash128(&wasm));
     let key = key.finish();
+    if crate::engine::STAGES_ON_NODE {
+        return Ok((key, module));
+    }
     let path = image_path(program, key);
-    if !hd_run::artifact::Native::open(&path).is_ok_and(|image| image.key == key) {
+    if !crate::engine::has_stage_image(&path, key) {
         publish_image(&wasm, key, &path)?;
     }
     Ok((key, path))
 }
 
-fn image_path(program: Program, key: hd_base::Hash128) -> PathBuf {
-    crate::cache_root()
-        .join("selfhost")
-        .join(format!("{}-{:032x}.cwasm", program.name(), key.0))
+fn images_dir() -> PathBuf {
+    crate::cache_root().join("selfhost")
 }
 
-/// Compiles `wasm` to the native image `path`, of key `key`.
+fn image_path(program: Program, key: hd_base::Hash128) -> PathBuf {
+    images_dir().join(format!("{}-{:032x}.cwasm", program.name(), key.0))
+}
+
+/// Writes the image of `wasm`, of key `key`, to `path`.
 fn publish_image(wasm: &[u8], key: hd_base::Hash128, path: &Path) -> Result<(), String> {
-    let image = crate::engine::precompile(wasm)
-        .and_then(|native| hd_run::artifact::encode(native, wasm, key))?;
+    let image = crate::engine::stage_image(wasm, key)?;
     let parent = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     crate::publish(path, &image)
@@ -234,7 +240,7 @@ fn image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> {
         crate::stage_image_key(&sources).ok_or_else(|| format!("{}: no build key", what()))?;
     let path = image_path(program, key);
     drop(span);
-    if hd_run::artifact::Native::open(&path).is_ok_and(|image| image.key == key) {
+    if crate::engine::has_stage_image(&path, key) {
         return Ok((key, path));
     }
     let wasm =

@@ -32,7 +32,8 @@ use hd_driver::selfhost::{Front, Given};
 use hd_run_wasmtime::native::{Answer, Borrowed, Dispatched, Failure, Handles, HostError, wire};
 use hd_syntax::columns::Column;
 
-use super::{Op, Ops, column_tag, copied};
+use super::{Op, Ops};
+use crate::engine::given::{copied, put};
 
 /// What the caller sends the instance's thread.
 type Job = (Vec<u8>, Given);
@@ -82,35 +83,12 @@ impl FrontCall {
 
     /// Takes column `tag` of the running job.
     fn give(&mut self, d: &mut wire::Decoder<'_>, column: Column<'_>) -> Result<(), HostError> {
-        let Some(Ok(given)) = &mut self.given else {
-            // After a refused column, the rest say nothing.
-            let _: u32 = d.unsigned()?;
-            return Ok(());
-        };
-        let put = match given {
-            Given::Syntax(columns) => {
-                let tag = column_tag(d)?;
-                columns.put(tag, column).map_err(|e| e.0)
-            }
-            Given::Unit(columns) => {
-                let tag: u32 = d.unsigned()?;
-                let slot = (tag as usize)
-                    .checked_sub(1)
-                    .and_then(|k| columns.get_mut(k));
-                match (slot, column) {
-                    (Some(slot), Column::Bytes(bytes)) => {
-                        *slot = Some(bytes.to_vec());
-                        Ok(())
-                    }
-                    _ => Err(format!(
-                        "the stage gave column tag {tag}, which is no column of a unit"
-                    )),
-                }
-            }
-        };
-        match put {
-            Ok(()) => copied(column.bytes()),
-            Err(why) => self.given = Some(Err(why)),
+        let tag: u32 = d.unsigned()?;
+        // After a refused column, the rest say nothing.
+        if let Some(Ok(given)) = &mut self.given
+            && let Err(why) = put(given, tag, column)
+        {
+            self.given = Some(Err(why));
         }
         Ok(())
     }

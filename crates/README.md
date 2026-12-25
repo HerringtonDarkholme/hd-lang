@@ -323,6 +323,10 @@ cargo build -p hd_command --no-default-features --features wasmtime
   from `selfhost/build/` (or below `HD_SELFHOST_PATH`) and caches its native
   image. A missing module, or one older than a source of `selfhost/`, is an
   error that gives the command.
+- **Without `--features wasmtime`** the stages run in one Node process, which
+  starts with the first file to parse (`hd_command/src/engine/node_stage.rs`,
+  `host/stage-node.ts`). Build their modules with `--engine node`: V8 lacks
+  the wide arithmetic that a module for Wasmtime may use.
 - **Nothing stands in for a stage.** What it declines or fails on is an
   internal error that names the stage and the file.
 - **Tools** (`hd fmt`, `hd doc`, `hd lint`, `hd lsp`, the REPL, doc tests)
