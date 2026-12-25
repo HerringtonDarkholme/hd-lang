@@ -386,8 +386,8 @@ impl['a] Walk['a]:
                 match key:
                     .Param(_, index, s) if index == MEMBER_PARAM => self.held(bound, 0, start + s)
                     .Param(_, _, s) => self.held(bound, 0, s)
-                    # The plan does not say what lifetime a step writes.
-                    .Decl(_) => return .None
+                    # A reference that the step itself writes, as in
+                    # `F < Codec[&'static Schema]`, is none of the goal's.
                     _ => []
             )
         .Some((actual, self.set(origins)))
@@ -454,3 +454,19 @@ fn add(into: &mut Origins, k: usize, from: &List[u32]) -> void:
     while into.len() <= k:
         into.push([])
     into[k].extend(from.clone())
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.std_bodies
+
+    it("holds no origin of the goal in a reference that a template's step writes"):
+        # `ref.generic.static.impl`: `Codec[&'static i32]` is one of a step,
+        # and says nothing of the lifetimes in the tuple.
+        head := "use std.meta.{Field, Structure, Variant, Walker}\nuse std.ops.Tuple\n\ntrait Codec[A]:\n    fn code(&self, a: A) -> i32\n\nimpl Codec[&'static i32] for i64:\n    fn code(&self, a: &'static i32) -> i32: 1\n\ntrait Sh:\n    fn sh(&self) -> i32\n\nstruct Out:\n    n: i32\n\nimpl[S] Walker[S] for Out:\n    type Error = never\n    fn variant(&mut self, v: Variant[S]) -> Result[void, never]: .Ok(())\n    fn member[F < Codec[&'static i32]](&mut self, h: Field[S, F], value: &F) -> Result[void, never]: .Ok(())\n\nimpl[T < Tuple] Sh for T by Structure:\n    fn sh(&self) -> i32:\n        let mut w = Out { n: 1 }\n        _ := Structure::walk(self, &mut w)\n        1\n\nfn need[T < Sh](t: T) -> i32: t.sh()\n\n"
+        for (body, says) in [
+            ("fn f(n: i64) -> void: _ := need((n, n))\n", ""),
+            ("fn f(n: i64, s: string) -> void: _ := need((n, s))\n", "unsatisfied-trait-bound"),
+        ]:
+            let (_, bodies) = std_bodies("$head$body")
+            codes := [for c in &bodies for d in &c.refusal.rows => d.code]
+            assert_equal(codes.join(", "), says, reason=body)

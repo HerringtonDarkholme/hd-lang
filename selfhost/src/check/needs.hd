@@ -16,6 +16,7 @@ use pkg.check.body.{
     Checked,
     Ck,
     Declined,
+    ImplUse,
     Member,
     Module,
     Owed,
@@ -25,11 +26,13 @@ use pkg.check.body.{
     move_to,
     withdraw,
 }
-use pkg.check.bounds.CHOICE_TRAIT_VALUE
+use pkg.check.bounds.{CHOICE_IMPL, CHOICE_TRAIT_VALUE, deep_message}
 use pkg.check.apart.apart
 use pkg.check.deps.escape.IN_COUNTED_SELF
 use pkg.check.escapes.{counted as counted_escape, escaping}
 use pkg.check.goals.{choose, judge, unmet}
+use pkg.check.normal.themselves
+use pkg.check.normalize.{normal_in, normal_row}
 use pkg.check.report.{
     Owing,
     REFUSED,
@@ -68,6 +71,7 @@ use pkg.check.rows.solve.{
     Lacking,
     MAX_KEY_DEPTH,
     Uses,
+    assume_callers,
     at_args,
     both,
     key_depth,
@@ -372,6 +376,16 @@ fn open_key(ck: &Ck, k: u32, known: &List[u32]) -> bool:
     pool := &ck.names.pool
     k == POISON || pool.has_infer(k) || known.any(fn(h): *h == POISON || pool.has_infer(*h))
 
+# [`normal_row`] for a row of the body.
+fn normal_row_of(ck: &mut Ck, row: u32) -> u32:
+    t := ck.names.pool.intern_ty(&.Row(row))
+    if !ck.names.pool.has_assoc(t):
+        return row
+    now := ck.normal(ck.infer.resolve(&mut ck.names.pool, t))
+    match ck.names.pool.get(now):
+        .Row(r) => r
+        _ => row
+
 ## The row `row` as solved so far, with that of each local function whose body
 ## has ended.
 pub fn known_row(ck: &mut Ck, row: u32) -> u32:
@@ -388,7 +402,7 @@ pub fn known_row(ck: &mut Ck, row: u32) -> u32:
                 .None => .None
             match (edge, known):
                 (.Some(e), .Some(r)) =>
-                    seen := ck.m.pending.at_args(&mut ck.names.pool, &e, r)
+                    seen := normal_row_of(ck, ck.m.pending.at_args(&mut ck.names.pool, &e, r))
                     d := ck.names.pool.row_data(ck.m.keys.less(&mut *ck.m.u, seen, e.minus))
                     out.keys.extend(d.keys)
                     out.params.extend(d.params)
@@ -547,13 +561,13 @@ fn edge_of(ck: &mut Ck, c: &Member, vars: &List[u32]) -> Edge:
 pub fn row_at(ck: &mut Ck, c: &Member, vars: &List[u32], written: u32) -> u32:
     edge := edge_of(ck, c, vars)
     if !ck.m.open_rows.contains(&c.def):
-        return at_args(&mut ck.names.pool, &edge, written)
+        return normal_row_of(ck, at_args(&mut ck.names.pool, &edge, written))
     open_row(ck, edge)
 
 fn open_row(ck: &mut Ck, edge: Edge) -> u32:
     match row_now(ck, edge.callee):
         .Some(row) =>
-            seen := at_args(&mut ck.names.pool, &edge, row)
+            seen := normal_row_of(ck, at_args(&mut ck.names.pool, &edge, row))
             ck.m.keys.less(&mut *ck.m.u, seen, edge.minus)
         .None => ck.m.pending.stand(&mut ck.names.pool, edge)
 
@@ -577,7 +591,8 @@ pub fn call_needs(
     edge := edge_of(ck, c, vars)
     if ck.m.open_rows.contains(&c.def):
         return open_needs(ck, edge, n)
-    check_row(ck, at_args(&mut ck.names.pool, &edge, written), n)
+    row := normal_row_of(ck, at_args(&mut ck.names.pool, &edge, written))
+    check_row(ck, row, n)
 
 # A call of a function whose row is found with this body's
 # (`Ck::proxy_requirement`).
@@ -603,7 +618,7 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
         if k > 0 || f.default || is_local(e.callee):
             match row_now(ck, e.callee):
                 .Some(row) =>
-                    seen := ck.m.pending.at_args(&mut ck.names.pool, &e, row)
+                    seen := normal_row_of(ck, ck.m.pending.at_args(&mut ck.names.pool, &e, row))
                     less := ck.m.keys.less(&mut *ck.m.u, seen, e.minus)
                     return check_row(ck, less, n)
                 .None => pass
@@ -656,7 +671,10 @@ pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
             .None => complete = false
         k += 1
     let (rows, deep) = if complete:
-        least_rows(&mut *ck.m.u, &mut *ck.m.keys, &*ck.m.pending, &group, &uses, known)
+        if assume_callers(&mut *ck.m.bounds, &group, &[for x in &uses => x]):
+            # The bounds are no more this body's.
+            ck.assumes = false
+        least_rows(&mut *ck.m.bounds, &mut *ck.m.keys, &*ck.m.pending, &group, &uses, known)
     else:
         ([], [])
     if !complete || !deep.is_empty():
@@ -711,7 +729,7 @@ pub fn close_row(ck: &mut Ck, callee: u32, own: u32, frame: &Frame) -> Result[u3
             continue
         row := ck.names.pool.row(&fresh)
         for (e, call) in &calls:
-            seen := ck.m.pending.at_args(&mut ck.names.pool, &e, row)
+            seen := normal_row_of(ck, ck.m.pending.at_args(&mut ck.names.pool, &e, row))
             queue.push((ck.m.keys.less(&mut *ck.m.u, seen, e.minus), .Some(call)))
         out.keys.extend(fresh.keys)
         out.params.extend(fresh.params)
@@ -808,14 +826,16 @@ fn solved_list(ck: &mut Ck, list: u32) -> Result[u32, Declined]:
     .Ok(ck.names.pool.list(&out))
 
 # Those of `bounds`, asked in the body of `def`, that nothing proves with the
-# rows `held`. Cost: one proof for each.
+# rows `held`, and the implementations that the calls take for the others.
+# Cost: one proof for each.
 fn still_lacking(
     m: *Module,
     def: u32,
     bounds: &List[Lacking],
     held: *List[u32],
-) -> Result[List[Lacking], Declined]:
+) -> Result[(List[Lacking], List[ImplUse]), Declined]:
     let mut out: List[Lacking] = []
+    let mut taken: List[ImplUse] = []
     m.bounds.assume(def)
     for x in bounds:
         pool := &mut m.u.names.pool
@@ -827,11 +847,18 @@ fn still_lacking(
         let .Some((trait_, args)) = pool.trait_value(bound) else:
             continue
         move_to(m, usize(x.node))
-        match m.bounds.judge(TraitRef { trait_, self_ty, args }):
+        goal := TraitRef { trait_, self_ty, args }
+        match m.bounds.judge(goal):
             .Fails(_, _) => out.push(x.clone())
-            # Its instructions lack the proof.
-            _ => return .Err("unproved bound")
-    .Ok(out)
+            .Proves(p) =>
+                impl_ := if p.choice._0 == CHOICE_IMPL: p.choice._1 else: NONE
+                taken.extend([for stmt in &x.stmts => ImplUse { stmt: *stmt, trait_, impl_ }])
+            .Deep =>
+                message := deep_message(m.u.names, goal)
+                out.push(Lacking { ...x.clone(), code: "trait-resolution-depth", message })
+            # A declaration with an error may be what gives it.
+            _ => pass
+    .Ok((out, taken))
 
 ## Finds the rows that the module's functions omit, once every body is
 ## checked, and declines each body that needs a key it lacks, or a row of a
@@ -839,7 +866,7 @@ fn still_lacking(
 pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     withdraw(out)
     src := m.src
-    u := &mut *m.u
+    let mut u = m.u
     keys := &mut *m.keys
     let mut group: List[u32] = []
     let mut uses: List[Uses] = []
@@ -857,7 +884,9 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
             group.push(out[i].def)
             uses.push(replace(&mut out[i].uses, Uses {}))
             at.push(i)
-    let (found, deep) = least_rows(u, keys, &*m.pending, &group, &uses, &{})
+    callers := [for c in &*out => c.def]
+    _ := assume_callers(&mut *m.bounds, &callers, &asking(out, &uses))
+    let (found, deep) = least_rows(&mut *m.bounds, keys, &*m.pending, &group, &uses, &{})
     let mut rows: Map[u32, u32] = {}
     for k in 0..group.len():
         rows[group[k]] = found[k]
@@ -866,13 +895,24 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     let mut endless: Map[usize, List[u32]] = {}
     for (k, n) in deep:
         endless.get_or_insert(at[k], []).push(n)
-    held := pending_rows(u, keys, &mut *m.pending, &rows)
+    held := pending_rows(&mut *m.bounds, keys, &mut *m.pending, &rows)
     let mut unproved: Map[usize, Result[List[Lacking], Declined]] = {}
     for i in 0..out.len():
         c := &out[i]
         if c.body.is_ok() && !c.uses.bounds.is_empty():
-            unproved[i] = still_lacking(m, c.def, &c.uses.bounds, held)
+            match still_lacking(m, c.def, &c.uses.bounds, held):
+                .Ok((lacking, impls)) =>
+                    unproved[i] = .Ok(lacking)
+                    out[i].taken.impls.extend(impls)
+                .Err(why) => unproved[i] = .Err(why)
+    _ := assume_callers(&mut *m.bounds, &callers, &asking(out, &[]))
     hold(m, out, held, box(rows), &endless, &unproved, &others)
+
+# What the bodies `out` ask of rows, with `more`, which some of them gave.
+fn asking['a](out: &'a List[Checked], more: &'a List[Uses]) -> List[&'a Uses]:
+    let mut all = [for c in out => &c.uses]
+    all.extend([for x in more => x])
+    all
 
 # Holds each body to the rows `rows`, now known, with those of its pending
 # ones in `held`; `endless` and `unproved` tell the calls whose keys grow and
@@ -887,7 +927,7 @@ fn hold(
     others: &List[usize],
 ) -> void:
     src := m.src
-    u := &mut *m.u
+    let mut u = m.u
     keys := &mut *m.keys
     let failed = false
     # A pair has one signature (`annot.cfg.signature`): the row of its first
@@ -898,7 +938,7 @@ fn hold(
         c.row = row
         let mut needs = [u.names.pool.row(&c.uses.used)]
         for (e, _) in &c.uses.edges:
-            needs.push(through(u, keys, &e, rows.get(&e.callee).copied().unwrap_or(EMPTY_ROW)))
+            needs.push(through(&mut *m.bounds, keys, &e, rows.get(&e.callee).copied().unwrap_or(EMPTY_ROW)))
         if needs.iter().any(fn(r): !keys.entails(u, row, *(*r))):
             c.body = .Err("configured pair whose bodies need different rows")
             failed = true
@@ -943,12 +983,13 @@ fn hold(
             let .Some(callee) = m.pending.local(e.callee).or(rows.get(&e.callee).copied()) else:
                 why = .Some("callee left to Rust")
                 break
-            pool := &mut u.names.pool
-            let .Some(whole) = put_row(pool, m.pending.at_args(pool, &e, callee), held) else:
+            seen := m.pending.at_args(&mut u.names.pool, &e, callee)
+            need := normal_row(&mut *m.bounds, seen)
+            let .Some(whole) = put_row(&mut u.names.pool, need, held) else:
                 why = .Some("callee left to Rust")
                 break
-            need := keys.less(u, whole, e.minus)
-            if !keys.entails(u, EMPTY_ROW, need) && asking.insert(default):
+            left := keys.less(u, whole, e.minus)
+            if !keys.entails(u, EMPTY_ROW, left) && asking.insert(default):
                 said.error("requirement-in-default", src.span(usize(n)), IN_DEFAULT)
         for s in &c.uses.same:
             let equal = true
@@ -972,11 +1013,12 @@ fn hold(
             let .Some(callee) = m.pending.local(e.callee).or(rows.get(&e.callee).copied()) else:
                 why = .Some("callee left to Rust")
                 break
+            seen := normal_row(
+                &mut *m.bounds,
+                m.pending.at_args(&mut u.names.pool, &e, callee),
+            )
             pool := &mut u.names.pool
-            let (.Some(whole), .Some(row)) = (
-                put_row(pool, m.pending.at_args(pool, &e, callee), held),
-                put_row(pool, row, held),
-            ) else:
+            let (.Some(whole), .Some(row)) = (put_row(pool, seen, held), put_row(pool, row, held)) else:
                 why = .Some("callee left to Rust")
                 break
             need := keys.less(u, whole, e.minus)
@@ -1733,17 +1775,20 @@ pub fn dyn_method(
         return .Err("callee")
     if unavailable(ck, sym, sig, n):
         return .Err(REPORTED)
-    pool := &ck.names.pool
     # Only the receiver may name `Self` (`trait.dyn.member.self`).
     let mut parts = [for (_, p) in sig.params.slice(1, sig.params.len()) => p]
     parts.push(sig.ret)
-    match names_self(pool, parts, def):
+    match names_self(&ck.names.pool, parts.clone(), def):
         .Some(true) =>
             says := "names `Self` outside its receiver, which is unavailable on a trait value"
             report(ck, "dyn-member-unavailable", n, "`${ck.names.text(sym)}` $says")
             return .Err(REPORTED)
-        .Some(false) => pass
-        .None => pass
+        .Some(false) if self_bound(ck, (t, def, args), &parts) =>
+            says := "names an associated type that is `Self`, which is unavailable on a trait value"
+            report(ck, "dyn-member-unavailable", n, "`${ck.names.text(sym)}` $says")
+            return .Err(REPORTED)
+        _ => pass
+    pool := &ck.names.pool
     let (.Ref(_, excl, counted), .Ref(_, writable, held)) = (
         pool.get(sig.params[0]._1),
         pool.get(outer),
@@ -1771,6 +1816,18 @@ pub fn dyn_method(
             through: .Some(Through { self_ty: t, choice: CHOICE_TRAIT_VALUE, value: def }),
         },
     )
+
+# Whether one of `parts`, types of a method of the trait `def` with the
+# arguments `args`, has a projection of the trait value `t` that names `Self`
+# (`trait.dyn.binding.self-fixed`).
+fn self_bound(ck: &mut Ck, by: (u32, u32, u32), parts: &List[u32]) -> bool:
+    let (t, def, args) = by
+    known := ck.names.pool.list_items(args)
+    for p in parts:
+        of := ck.names.pool.subst_trait_params(*p, def, .Some(t), &known)
+        if !themselves(ck, normal_in(&mut *ck.m.bounds, of, &mut [])).is_empty():
+            return true
+    false
 
 # Whether one of `tys` names the `Self` of the trait `def`, but for the
 # base of a projection; `false` when only such a base may, which is not
@@ -2052,3 +2109,32 @@ tests:
         # types.generic.instantiation-depth.error
         source := "trait Repo[T]:\n    fn count(&self) -> i32\n\nstruct Box[T]:\n    x: T\n\nfn outer() -> void:\n    fn grow[T](n: i32) -> i32:\n        if n == 0:\n            return \$.use(Repo[T]).count()\n        grow::[Box[T]](n - 1)\n"
         assert_equal(told([], source), "11 instantiation-too-deep")
+
+    it("reads the projections in the keys of rows (req.key.binding.identity)"):
+        head := "trait As:\n    type Out\n\ntrait Kv[K]:\n    fn kv(&self, k: K) -> i32\n\nstruct P:\n    x: i32\n\nimpl As for P:\n    type Out = i32\n\nstruct Kx: pass\n\nimpl[K] Kv[K] for Kx:\n    fn kv(&self, k: K) -> i32: 1\n\nfn says[T < As](t: T) -> i32 \$ Kv[T::Out]: 1\n\n# Its row is found, and is one of a projection.\nfn found[T < As](t: T) -> i32: says(t)\n\n"
+        for call in ["says(p)", "found(p)"]:
+            for (body, says) in [
+                ("fn f(p: P) -> i32 \$ Kv[i32]: $call", "taken"),
+                ("fn f(p: P) -> i32 \$ Kv[bool]: $call", "missing-requirement"),
+                ("fn f(p: P) -> i32 \$ (): $call", "missing-requirement"),
+                (
+                    "fn f(p: P) -> void:\n    \$.with(Kv[i32] = Kx {}):\n        _ := $call",
+                    "taken",
+                ),
+            ]:
+                assert_equal(verdict("$head$body\n"), says, reason=body)
+
+    it("proves a bound on a function whose row a cycle finds"):
+        source := fn(body: string) -> string:
+            "${keys()}trait Tr:\n    fn tr(&self) -> i32\n\nimpl Tr for fn() -> void \$ A:\n    fn tr(&self) -> i32: 1\n\nfn need[T < Tr](t: T) -> i32: t.tr()\n\nfn h(n: i32) -> void:\n    _ := need(g)\n    if n > 0:\n        g()\n\nfn g() -> void:\n    ${body}h(0)\n"
+        assert_equal(told([], source("_ := \$.use(A).a()\n    ")), "")
+        assert_equal(told([], source("")), "27 unsatisfied-trait-bound")
+
+    it("keeps from a trait value what a supertrait list binds to `Self`"):
+        # trait.dyn.binding.self-fixed
+        head := "trait As:\n    type Out\n    fn mk(&self) -> Self::Out\n    fn n(&self) -> i32\n\ntrait Sm < As[Out = Self]:\n    fn z(&self) -> i32\n\n"
+        for (line, says) in [
+            ("_ := d.n()", "taken"),
+            ("_ := d.mk()", "dyn-member-unavailable"),
+        ]:
+            assert_equal(verdict("${head}fn f(d: &dyn Sm) -> void:\n    $line\n"), says, reason=line)

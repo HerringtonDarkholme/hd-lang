@@ -27,7 +27,7 @@ use pkg.check.apart.apart
 use pkg.check.converts.changes_elements
 use pkg.check.body.{Ck, Declined, Literal, Module, SCRIPT, Taken}
 use pkg.check.goals.{judge, refuted, unmet}
-use pkg.check.normal.rigid
+use pkg.check.normal.stood
 use pkg.check.rows.pending.{named, put_type, unnamed, waits_name}
 use pkg.check.rows.solve.Lacking
 use pkg.check.written.{field_note, float_note, marked_fields}
@@ -54,6 +54,7 @@ use pkg.syntax.kind.{
     CALL_EXPR,
     CLOSURE_EXPR,
     DATA_EXPR,
+    DECORATOR,
     DATA_FIELD_INIT,
     DEFAULT_VALUE,
     DERIVATION,
@@ -491,15 +492,14 @@ pub fn is_unknown(ck: &mut Ck, t: u32) -> bool:
     found := ck.infer.resolve(&mut ck.names.pool, t)
     ck.is_open(found) && ck.class(found) == GENERAL
 
-# The type `t` as it is solved, when it says what a value is: one with a
-# projection that an implementation may still give is not known to differ
-# from another, nor is one with an error.
+# The type `t` as it is solved, when it says what a value is: one with an
+# error is not known to differ from another. What a projection of an open type
+# is, is open too.
 fn named_type(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
     let found = ck.infer.resolve(&mut ck.names.pool, t)
     if ck.names.pool.has_assoc(found):
-        found = ck.normal(found)
-        if !rigid(&ck.names.pool, found):
-            return .Err("type-mismatch: projection still open")
+        known := stood(ck, found, ck.at)
+        found = ck.infer.resolve(&mut ck.names.pool, known)
     if ck.names.pool.has_poison(found):
         return .Err("type-mismatch: type with an error")
     .Ok(found)
@@ -1006,15 +1006,12 @@ impl Failed:
         let (n, why) = at
         if why == .Projected:
             return .Ok(())
-        let .TraitValue(trait_, args, bindings) = ck.names.pool.get(bound) else:
+        let .Some((trait_, args)) = ck.names.pool.trait_value(bound) else:
             # A bound that names no trait, which its declaration's check reports.
             meet_declared(ck)
             return .Ok(())
         if trait_ == ck.names.known.static_bound:
             return .Err("local-reference-escapes: bound by `'static`")
-        # Only the arguments or the row of such a bound can differ.
-        if ck.m.bounds.bounded(t, trait_):
-            return .Err("unsatisfied-trait-bound: type with a bound on the trait")
         for part in [t, bound]:
             if ck.names.pool.has_poison(part):
                 meet_declared(ck)
@@ -1032,8 +1029,10 @@ impl Failed:
             if ck.m.reports.rows.iter().any(fn(d): lo <= d.span.lo && d.span.hi <= hi):
                 return .Ok(())
         let .Some(leaf) = refuted(ck, TraitRef { trait_, self_ty: t, args })? else:
-            if !bindings.is_empty():
-                return .Err("unsatisfied-trait-bound: bound with a binding")
+            # A bound or an implementation with an error may be what gives it.
+            if ck.m.bounds.breaks() || ck.m.bounds.excused:
+                meet_declared(ck)
+                return .Ok(())
             return .Err("unproved bound")
         if self.written.contains(&t) || !self.told.insert((n, t)):
             return .Ok(())
@@ -1062,8 +1061,10 @@ impl Failed:
                 message = "`is` compares two references to one type: $message"
                 "incompatible-identity-operands"
         pending := &ck.m.pending
-        if pending.in_type(&mut ck.names.pool, t) || pending.in_type(&mut ck.names.pool, bound):
-            # Its row may still give the proof.
+        open := ck.names.pool.has_infer(t) || ck.names.pool.has_infer(bound)
+        held := pending.in_type(&mut ck.names.pool, t) || pending.in_type(&mut ck.names.pool, bound)
+        if held && !open:
+            # Its row may still give the proof, but no more a type.
             ck.uses.bounds.push(Lacking { t, bound, node: ck.syn(n), code, message })
             return .Ok(())
         report(ck, code, n, message)
@@ -1172,6 +1173,7 @@ let PLACES: List[(u16, string)] = [
     (DERIVATION, "member line list"),
     (INDEX_EXPR, "index"),
     (RANGE_EXPR, "range bound"),
+    (DECORATOR, "fact"),
 ]
 
 # Where the value `n` stands, in the words of a message: the first form above
@@ -1754,3 +1756,22 @@ fn closure(c: bool) -> void:
     it("checks what follows a statement that stops at an error"):
         source := "struct P:\n    n: i32\n\nfn f(p: P, on: bool) -> i32:\n    if on:\n        missing[0] = 1\n        other[0] = 1\n    let a: bool = 3\n    1\n"
         assert_equal(told([], source), "6 unknown-name, 7 unknown-name, 8 type-mismatch")
+
+    it("adds no error to a bound of a declaration that has one"):
+        head := "trait Get[T]:\n    fn get(&self) -> T\n\nfn need[T < Get[i32]](t: T) -> i32: 1\n\n"
+        for (body, says) in [
+            ("fn f[T < Nope](t: T) -> void:\n    _ := need(t)\n", ""),
+            (
+                "fn f[T < Get[bool]](t: T) -> void:\n    _ := need(t)\n",
+                "7 unsatisfied-trait-bound",
+            ),
+        ]:
+            assert_equal(told([], "$head$body"), says, reason=body)
+
+    it("names a spread by what holds it"):
+        for (value, place) in [
+            ("P { ...s, x: 1 }", "in copy-update source"),
+            ("(1, s...)", "in spread"),
+        ]:
+            got := errors("struct P:\n    x: i32\n    y: i32\n\nfn f(s: string) -> void:\n    _ := $value\n")
+            assert(got.contains(place), "$value: $got")

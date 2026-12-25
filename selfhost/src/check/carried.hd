@@ -12,7 +12,7 @@
 ## an answer is kept for the module unless such a clause may change it.
 use std.collections.Set
 use pkg.check.bounds.Bounds
-use pkg.check.normal.{normal_in, rigid}
+use pkg.check.normalize.{normal_in, rigid}
 use pkg.resolve.state.Unit
 use pkg.types.pool.{Pool, TYPE_DEPTH, is_local}
 
@@ -180,6 +180,21 @@ impl Carried:
             parts.reverse()
             work.extend(parts.clone())
         .Ok(.None)
+
+    ## The first type that `t` holds, itself included, with a projection that
+    ## nothing gives. Cost: as [`Carried.blocker`]'s, for a message.
+    pub fn groundless(&mut self, b: &mut Bounds, t: u32) -> u32?:
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [t]
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            if !seen.insert(at):
+                continue
+            match self.step(b, at, &mut work):
+                .Err(why) if why == UNNORMAL => return .Some(at)
+                _ => pass
+        .None
 
     # Whether `t` copies by itself, if it is carried; `work` gets the types
     # it holds by value.

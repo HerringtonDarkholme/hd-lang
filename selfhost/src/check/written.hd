@@ -16,7 +16,7 @@ use pkg.check.projected.HOLDS_ITSELF
 use pkg.check.contain.inline_types
 use pkg.check.deps.outlives.{Written, goal_lifetimes, goal_tuple}
 use pkg.check.header.Heads
-use pkg.check.normal.{normal_in, rigid}
+use pkg.check.normalize.{normal_in, rigid}
 use pkg.resolve.item.{AliasUse, Generic, Item}
 use pkg.resolve.lower.bound_goals
 use pkg.resolve.names.Names

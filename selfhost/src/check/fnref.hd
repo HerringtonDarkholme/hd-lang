@@ -8,7 +8,8 @@
 ##
 ## Cost: a lookup for each name and the parameters of its signature.
 use pkg.check.noted.name_used
-use pkg.check.normal.rigid
+use pkg.check.normal.stood
+use pkg.check.normalize.rigid
 use pkg.check.facts.no_target
 use pkg.check.cases.is_registration_fn
 use pkg.check.body.{Ck, Declined, Member, NO_TYPES, Through, Value, ABSENT}
@@ -364,6 +365,12 @@ struct MemberFn:
     vars: List[u32]
     receiver: bool
 
+# The type `t` where each projection of an open type, which the expected
+# function type may solve, has a type of its own
+# (`types.generic.infer.projection`).
+fn open_projections(ck: &mut Ck, t: u32) -> u32:
+    if ck.names.pool.has_infer(t): stood(ck, t, ck.at) else: t
+
 fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]:
     let .Some(item) = ck.m.u.item(c.def) else:
         return .Err("callee")
@@ -401,8 +408,8 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
             ck.owed[k].bound = ck.at_owner(c, ck.owed[k].bound)
     let mut params: List[u32] = []
     for k in skip..sig.params.len():
-        params.push(ck.instance(c, sig.params[k]._1, &vars))
-    result := ck.instance(c, ret, &vars)
+        params.push(open_projections(ck, ck.instance(c, sig.params[k]._1, &vars)))
+    result := open_projections(ck, ck.instance(c, ret, &vars))
     row := row_at(ck, c, &vars, sig.row)
     deps := if ck.names.pool.ref_slots(ret) == 0:
         NO_DEPS
@@ -725,3 +732,16 @@ tests:
             ("fn f[T < Mix[bool]](v: T) -> i32:\n    Mix::[bool]::mix(v, true)\n", "taken"),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)
+
+    it("reports a function whose projections do not fit the type expected"):
+        # types.generic.infer.projection
+        head := "trait Hold:\n    type Item\n    fn item(&self) -> Self::Item\n\nstruct N:\n    v: i32\n\nimpl Hold for N:\n    type Item = i32\n    fn item(&self) -> i32: self.v\n\nfn first[H < Hold](h: H, x: H::Item) -> i32: 1\n\nfn item[H < Hold](h: &H) -> H::Item: h.item()\n\n"
+        for (body, says) in [
+            ("let h: fn(N, i32) -> i32 = first", "taken"),
+            ("let h: fn(N, bool) -> i32 = first", "type-mismatch"),
+            ("let h: fn(&N) -> i32 = item", "taken"),
+            ("let h: fn(&N) -> bool = item", "type-mismatch"),
+            ("let h: bool = item", "type-mismatch"),
+        ]:
+            source := "${head}fn f() -> void:\n    $body\n    _ := h\n"
+            assert_equal(verdict(source), says, reason=body)

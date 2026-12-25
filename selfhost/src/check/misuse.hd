@@ -8,7 +8,7 @@
 ## Cost: an error costs its message; a missing field also one comparison
 ## with each field of the struct (`suggest.near`).
 use pkg.check.body.{Ck, Declined}
-use pkg.check.normal.rigid
+use pkg.check.normalize.rigid
 use pkg.check.report.{REPORTED, meet_declared, report, shown}
 use pkg.resolve.item.{Field, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.src.Span

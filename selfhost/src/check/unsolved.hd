@@ -10,7 +10,7 @@
 ## Cost: a lookup for each argument that a call leaves open. A body that has
 ## an unsolved one is walked once more, and its errors are sorted.
 use pkg.check.body.Ck
-use pkg.check.binds.unpicked
+use pkg.check.binds.{fills_from, unpicked}
 use pkg.check.instantiate.candidates
 use pkg.check.goals.{PENDING, judge, meet_all, open_parts}
 use pkg.check.normal.unstood
@@ -47,7 +47,7 @@ use pkg.tir.tag.{AWAIT, CALL, POISON as POISON_TAG}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, POISON, VOID}
-use pkg.types.solver.variables
+use pkg.types.solver.{LEVELS, variables}
 use pkg.types.unify.GENERAL
 use std.collections.Set
 use std.mem.replace
@@ -270,9 +270,23 @@ pub fn ambiguous_calls(ck: &mut Ck) -> void:
 # The arguments of `trait_` in each implementation for the known `t` that
 # `args`, some of them open, allow.
 pub fn fitting(ck: &mut Ck, trait_: u32, t: u32, args: &List[u32]) -> List[u32]:
+    [for f in heads_for(ck, trait_, t, args) => f.args]
+
+# An implementation whose head fits a goal.
+struct Fitted:
+    def: u32
+    # Its parameters, as far as only they solve them.
+    vars: List[u32]
+    # The arguments that it gives the trait.
+    args: u32
+    # The parts of its head, each with that of the goal.
+    pairs: List[(u32, u32)]
+
+# The implementations of `trait_` for the known `t` whose heads allow `args`.
+fn heads_for(ck: &mut Ck, trait_: u32, t: u32, args: &List[u32]) -> List[Fitted]:
     ck.assume()
     goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(args) }
-    let mut out: List[u32] = []
+    let mut out: List[Fitted] = []
     for h in ck.m.bounds.heads(goal).unwrap_or([]):
         vars := [for _ in 0..h.params => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
         its := [for a in ck.names.pool.list_items(h.args) => ck.names.pool.subst_owner(
@@ -285,9 +299,46 @@ pub fn fitting(ck: &mut Ck, trait_: u32, t: u32, args: &List[u32]) -> List[u32]:
         mark := ck.infer.snapshot()
         if meet_all(ck, &pairs):
             solved := [for a in &its => ck.infer.resolve(&mut ck.names.pool, *a)]
-            out.push(ck.names.pool.list(&solved))
+            out.push(Fitted { def: h.def, vars, args: ck.names.pool.list(&solved), pairs })
         ck.infer.rollback(mark)
     out
+
+## Lets the one implementation that can give the known type `t` its bound
+## `bound` say what the bound leaves open, and then its own bounds, where only
+## they name a parameter of it (`types.generic.infer.bound.one`,
+## `types.generic.infer.bound.fixed-point`). Nothing is decided where several
+## can.
+##
+## Cost: a lookup of the implementations for each bound of those that are
+## chosen, which nest as deep as a proof may (`trait.bound.depth.limit`).
+pub fn follow(ck: &mut Ck, t: u32, bound: u32) -> void:
+    let mut work = [(t, bound, u32(0))]
+    # Those of a type that no other bound has solved yet.
+    let mut later: List[(u32, u32, u32)] = []
+    while true:
+        let .Some((of, needs, depth)) = work.pop() else:
+            break
+        self_ty := ck.infer.resolve(&mut ck.names.pool, of)
+        if is_unknown(ck, self_ty):
+            later.push((of, needs, depth))
+            continue
+        _ := fills_from(ck, self_ty, needs, &Set::new())
+        at := ck.infer.resolve(&mut ck.names.pool, needs)
+        let .Some((trait_, args)) = ck.names.pool.trait_value(at) else:
+            continue
+        if depth > LEVELS || !ck.names.pool.has_infer(args):
+            continue
+        fit := heads_for(ck, trait_, self_ty, &ck.names.pool.list_items(args))
+        if fit.len() != 1 || !meet_all(ck, &fit[0].pairs):
+            continue
+        one := &fit[0]
+        for item in ck.m.u.item(one.def):
+            for (k, g) in item.generics.iter().enumerate():
+                for b in &g.bounds:
+                    its := ck.names.pool.subst_owner(*b, one.def, &one.vars)
+                    if k < one.vars.len() && ck.names.pool.has_infer(its):
+                        work.push((one.vars[k], its, depth + 1))
+        work.extend(replace(&mut later, []))
 
 # How to write the call `n` of `method` for one of `fit`, the arguments of
 # `trait_` that fit it.
@@ -517,7 +568,11 @@ tests:
                 "2:10 ambiguous-method: Money: Pick[i32], Pick[bool] fit this call: choose `Pick::[bool]::pick(p, 1)` or `Pick::[i32]::pick(p, 1)`",
             ),
             ("let _x: bool = p.pick(1)", ""),
-            ("x := p.pick(1)\n    let _y: i32 = x", ""),
+            # What follows the call does not choose.
+            (
+                "x := p.pick(1)\n    let _y: i32 = x",
+                "2:10 ambiguous-method: Money: Pick[i32], Pick[bool] fit this call: choose `Pick::[bool]::pick(p, 1)` or `Pick::[i32]::pick(p, 1)`",
+            ),
         ]:
             source := "fn f(p: Money) -> void:\n    $body\n"
             assert_equal(placed_errors([], head, source), says, reason=body)

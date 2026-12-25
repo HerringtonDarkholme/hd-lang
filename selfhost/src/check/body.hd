@@ -300,7 +300,8 @@ use pkg.check.init.{
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lending.{lends_kind, lent_parts}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
-use pkg.check.normal.{default_projected, stood, normal, rigid}
+use pkg.check.normal.{default_projected, groundless, stood, normal}
+use pkg.check.normalize.rigid
 use pkg.check.meet.weaker
 use pkg.check.moved.{changed_in_guard, moved_uses, moves_out_of_place, viewed_in_guards}
 use pkg.check.methods.{ambiguous, sole_trait, opaque_method, family_method, too_deep, undecided}
@@ -1803,8 +1804,8 @@ pub struct Ck:
     # an unknown receiver last asked them (`unsolved.learn`).
     pub untaught: List[usize] = []
     pub taught: usize = 0
-    # Whether a type of the body has a projection that nothing gives.
-    pub unnormal: bool = false
+    # A type of the body with a projection that nothing gives.
+    pub unnormal: u32? = .None
     # That capture by the number of the closure's body, which its type names.
     pub changing: Map[u32, u32] = {}
     pub changed: Set[u32] = Set::new()
@@ -2299,7 +2300,8 @@ impl Ck:
             .Err(why) if why == UNNORMAL =>
                 # A bound that does not hold may leave it (`trait.assoc.projection`):
                 # that is the error then.
-                self.unnormal = true
+                if self.unnormal.is_none():
+                    self.unnormal = self.m.carried.groundless(&mut *self.m.bounds, t)
                 return .Ok(true)
             .Err(why) if why == CYCLE => ("recursive-value-type", HOLDS_ITSELF)
             .Err(why) if why == DEEP => ("type-too-large", TOO_DEEP)
@@ -3470,7 +3472,12 @@ impl Ck:
                 impl_ := match found.get(&goals[k]):
                     .Some((.Impl(def), _)) => def
                     .Some((.Bound, _)) => NONE
-                    _ => continue
+                    .Some(_) => continue
+                    .None =>
+                        for x in &mut self.uses.bounds:
+                            if (x.t, x.bound) == goals[k]:
+                                x.stmts.push(word(c.stmt))
+                        continue
                 let .TraitValue(trait_, _, _) = self.names.pool.get(goals[k]._1) else:
                     continue
                 made := ImplUse { stmt: word(c.stmt), trait_, impl_ }
@@ -6207,7 +6214,7 @@ impl Ck:
             open := match pool.get(found):
                 .Ref(_, _, _) => pool.has_infer(found)
                 .Infer(_) => true
-                .Assoc(_, _, _, _) => true
+                .Assoc(_, _, _, _) => !rigid(pool, found)
                 _ => false
             if open:
                 return .Err("cast of a value whose type is open")
@@ -7711,8 +7718,9 @@ impl Ck:
                 return .Err("pattern of a type solved after it")
         taken.impls = ck.prove_owed()?
         uses.bounds = replace(&mut ck.uses.bounds, [])
-        if ck.unnormal && !erring(&ck):
-            return .Err(UNNORMAL)
+        for t in ck.unnormal:
+            if !erring(&ck):
+                groundless(&mut ck, t)
         taken.crossing = crossing_subs(&ck)
         settle_writes(&mut ck)?
         ck.fallback_rows(&open)

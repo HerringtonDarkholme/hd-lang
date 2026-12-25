@@ -12,7 +12,9 @@ use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.conform.mentions
 use pkg.check.goals.{judge, meet_all, one_impl, signature}
+use pkg.check.normalize.rigid
 use pkg.check.report.{Owing, is_unknown, position, report, shown}
+use pkg.check.unsolved.follow
 use pkg.resolve.item.{FnSig, Generic}
 use pkg.types.canon.TraitRef
 use pkg.types.pool.{EMPTY_ROW, NEVER, POISON}
@@ -129,7 +131,18 @@ fn allowed(ck: &mut Ck, def: u32, gs: &List[Generic], vars: &List[u32], i: usize
                 for (v, to) in p.learned:
                     if named.contains(&v):
                         learned.push((ck.names.pool.intern_ty(&.Infer(v)), to))
-            .Ok(.Waits(_)) => several = true
+            .Ok(.Waits(_)) =>
+                # What the one implementation that can give it, and its own
+                # bounds, say.
+                mark := ck.infer.snapshot()
+                follow(ck, t, at)
+                items := ck.names.pool.list_items(wanted)
+                solved := [for a in &items => ck.infer.resolve(&mut ck.names.pool, *a)]
+                ck.infer.rollback(mark)
+                if solved.iter().any(fn(a): ck.names.pool.has_infer(*(*a))):
+                    several = true
+                else:
+                    learned.extend([for (k, a) in items.iter().enumerate() => (*a, solved[k])])
             .Ok(.Fails(_, _)) => nothing = true
             _ => return .Waits
     if nothing: .Nothing else if several: .Several else: .One(learned)
@@ -235,7 +248,9 @@ pub fn fills_from(ck: &mut Ck, t: u32, bound: u32, held: &Set[u32]) -> bool:
     for (assoc, want) in &bindings:
         to := ck.infer.resolve(&mut ck.names.pool, want)
         given := projected(ck, of, (trait_, args), assoc)
-        if given == to || ck.names.pool.has_assoc(given):
+        # One of a parameter is a type of its own (`trait.assoc.projection`).
+        settled := rigid(&ck.names.pool, given) && !ck.names.pool.has_infer(given)
+        if given == to || (ck.names.pool.has_assoc(given) && !settled):
             continue
         mark := ck.infer.snapshot()
         if ck.infer.unify(&mut ck.names.pool, given, to).is_some():
@@ -270,8 +285,9 @@ pub fn misbound(ck: &mut Ck, t: u32, bound: u32, why: Owing, n: usize) -> Result
                     .Param(_, _) => pass
                     _ => continue
             _ => pass
-        if ck.names.pool.has_assoc(given) && ck.names.pool.has_assoc(want):
-            return .Err("projection that a bound binds")
+        # A projection that stands here has its own bound, which fails.
+        if !rigid(&ck.names.pool, given) || !rigid(&ck.names.pool, want):
+            continue
         if why == .Projected:
             # What was inferred for the projection is not what it stands for.
             head := ck.names.pool.intern_ty(&.Assoc(assoc, trait_, t, args))
@@ -389,3 +405,33 @@ tests:
         for name in ["small", "signed"]:
             key := "app/$name 0"
             assert(found[&key].starts_with("reencode identical"), reason=name)
+
+    it("solves a parameter as a projection that stays one"):
+        # `types.generic.infer.bound.one`: no implementation says what
+        # `T::Out` is, so it is the solution itself.
+        head := "trait As:\n    type Out\n    fn mk(&self) -> Self::Out\n\nfn need[T < As[Out = O], O](t: T) -> O: t.mk()\n\nfn both[T < As[Out = O], U < As[Out = O], O](t: T, u: U) -> O: t.mk()\n\n"
+        for (body, says) in [
+            ("fn f[T < As](t: T) -> T::Out: need(t)", ""),
+            ("fn f[T < As](t: T) -> i32: need(t)", "9 unsatisfied-trait-bound"),
+            ("fn f[T < As](t: T, u: T) -> T::Out: both(t, u)", ""),
+            ("fn f[T < As, U < As[Out = T::Out]](t: T, u: U) -> T::Out: both(t, u)", ""),
+            (
+                "fn f[T < As, U < As](t: T, u: U) -> void: _ := both(t, u)",
+                "9 unsatisfied-trait-bound",
+            ),
+        ]:
+            assert_equal(told([], "$head$body\n"), says, reason=body)
+
+    it("solves a parameter by the bounds of the implementation that gives it"):
+        # types.generic.infer.bound.one, types.generic.infer.bound.fixed-point
+        head := "trait Get[T]:\n    fn get(&self) -> T\n\nstruct P:\n    x: i32\n\nimpl Get[i32] for P:\n    fn get(&self) -> i32: 1\n\nstruct Two:\n    x: i32\n\nimpl Get[i32] for Two:\n    fn get(&self) -> i32: 1\n\nimpl Get[bool] for Two:\n    fn get(&self) -> bool: true\n\nstruct In[T]:\n    x: T\n\nimpl[T < Get[U], U] Get[U?] for In[T]:\n    fn get(&self) -> U?: .None\n\nfn need[T < Get[U], U](t: T) -> U: t.get()\n\n"
+        for (body, says) in [
+            ("x := need(In { x: p })\n    let _y: i32? = x", ""),
+            ("x := need(In { x: In { x: p } })\n    let _y: i32?? = x", ""),
+            ("x := In { x: In { x: p } }.get()\n    let _y: i32?? = x", ""),
+            ("let _x: bool? = need(In { x: p })", "28 unsatisfied-trait-bound"),
+            ("let _x: bool? = need(In { x: two })", ""),
+            ("_ := need(In { x: two })", "28 ambiguous-type"),
+        ]:
+            source := "${head}fn f(p: P, two: Two) -> void:\n    $body\n"
+            assert_equal(told([], source), says, reason=body)

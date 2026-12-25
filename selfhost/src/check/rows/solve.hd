@@ -10,6 +10,8 @@
 ## (`req.row.omitted.cycle`), as a dataflow solver does: only a row's new
 ## keys cross its edges. Cost: O((rows + edges) * K) for K distinct keys.
 use std.collections.Set
+use pkg.check.bounds.Bounds
+use pkg.check.normalize.normal_row
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.pending.Pending
 use pkg.resolve.state.Unit
@@ -53,6 +55,9 @@ pub struct Lacking:
     pub node: u32
     pub code: string
     pub message: string
+    ## The top-level statement of each call that takes the bound
+    ## (`check.body.ImplUse`).
+    pub stmts: List[u32] = []
 
 ## What a body asks of rows not known while it was checked.
 @derive(Clone)
@@ -125,10 +130,11 @@ pub fn at_args(pool: &mut Pool, edge: &Edge, row: u32) -> u32:
             .None
     )
 
-## [`at_args`], less what the blocks around the call supply.
-pub fn through(u: &mut Unit, keys: &mut RowKeys, edge: &Edge, row: u32) -> u32:
-    seen := at_args(&mut u.names.pool, edge, row)
-    keys.less(u, seen, edge.minus)
+## [`at_args`], less what the blocks around the call supply. The bounds `b`
+## know the caller's, which may tell a projection in a key.
+pub fn through(b: &mut Bounds, keys: &mut RowKeys, edge: &Edge, row: u32) -> u32:
+    seen := normal_row(b, at_args(&mut b.u.names.pool, edge, row))
+    keys.less(&mut *b.u, seen, edge.minus)
 
 ## The row of the parts of `a` and `b`.
 pub fn both(pool: &mut Pool, a: u32, b: u32) -> u32:
@@ -138,18 +144,43 @@ pub fn both(pool: &mut Pool, a: u32, b: u32) -> u32:
     d.params.extend(more.params)
     pool.row(&d)
 
+## Has `b` assume the bounds of every function of `group`, whose uses are
+## `uses`, when a key that crosses an edge may name a projection: one tells
+## it. The parameters of two functions are never one. Cost: a clause for each
+## bound, where a key or an argument has a projection.
+pub fn assume_callers(b: &mut Bounds, group: &List[u32], uses: &List[&Uses]) -> bool:
+    pool := &b.u.names.pool
+    let some = false
+    for x in uses:
+        let mut edges = [for (e, _) in &x.edges => e]
+        edges.extend([for (e, _, _, _) in &x.waits => e])
+        edges.extend([for (e, _, _) in &x.defaults => e])
+        some = (
+            some
+            || x.used.keys.iter().any(fn(k): pool.has_assoc(*(*k)))
+            || edges.iter().any(fn(e): pool.has_assoc(e.args) || pool.has_assoc(e.owner_args))
+        )
+    if !some:
+        return false
+    b.assume(NONE)
+    for def in group:
+        b.assume_all(*def)
+    true
+
 ## The least rows of the functions `group`, whose uses are `uses` and whose
 ## edges lead into the group or to a row of `known`, and each function and
 ## call that grows a key past the limit, a key that no row holds. An argument
-## may hold a row of `pending`, which then crosses an edge of its own.
+## may hold a row of `pending`, which then crosses an edge of its own. `b`
+## assumes the bounds of the group ([`assume_callers`]).
 pub fn least_rows(
-    u: &mut Unit,
+    b: &mut Bounds,
     keys: &mut RowKeys,
     pending: &Pending,
     group: &List[u32],
     uses: &List[Uses],
     known: &Map[u32, u32],
 ) -> (List[u32], List[(usize, u32)]):
+    let mut u = b.u
     let mut index: Map[u32, usize] = {}
     for i in 0..group.len():
         index[group[i]] = i
@@ -181,7 +212,7 @@ pub fn least_rows(
                     u.names.pool.row(&d)
                 .None => known.get(&e.callee).copied().unwrap_or(EMPTY_ROW)
             if now != EMPTY_ROW:
-                queue.push((i, through(u, keys, &e, now), .Some(n), e.minus))
+                queue.push((i, through(b, keys, &e, now), .Some(n), e.minus))
             joined += 1
         if next == queue.len():
             break
@@ -215,7 +246,7 @@ pub fn least_rows(
         row := u.names.pool.row(&fresh)
         for k in &readers[i]:
             let (from, e, n) = &edges[*k]
-            queue.push((from, through(u, keys, &e, row), .Some(n), e.minus))
+            queue.push((from, through(b, keys, &e, row), .Some(n), e.minus))
     let mut out: List[u32] = []
     for i in 0..group.len():
         let mut d = RowData { keys: [], params: params[i].clone() }

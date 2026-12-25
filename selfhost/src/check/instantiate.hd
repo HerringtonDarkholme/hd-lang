@@ -13,9 +13,9 @@ use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.converts.assignable
 use pkg.check.fnref.CHOICE_OPEN
 use pkg.check.goals.{meet_all, open_parts}
-use pkg.check.normal.rigid
+use pkg.check.normalize.rigid
 use pkg.check.report.{REPORTED, defaulted, report, shown, spoiled}
-use pkg.check.unsolved.{choices, fitting}
+use pkg.check.unsolved.{choices, fitting, follow}
 use pkg.types.pool.VOID
 use pkg.types.unify.GENERAL
 use std.collections.Set
@@ -58,6 +58,10 @@ pub fn contest(ck: &mut Ck, c: &Member) -> Contest?:
     fit := candidates(ck, c.owner, of, &owner)
     if fit.len() == 1:
         take(ck, &owner, fit[0])
+        # What only the bounds of its implementation name.
+        given := ck.names.pool.list(&owner)
+        asked := ck.names.pool.intern_ty(&.TraitValue(c.owner, given, []))
+        follow(ck, of, asked)
     if fit.len() < 2:
         return .None
     vars := [for _ in &owner => ck.infer.fresh(&mut ck.names.pool, GENERAL)]

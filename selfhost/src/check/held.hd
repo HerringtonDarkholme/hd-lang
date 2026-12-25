@@ -32,7 +32,7 @@ use pkg.resolve.checks.is_traitless
 use pkg.resolve.decorators.{fact_lines, named_def, named_variant}
 use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{ENUM, FN, Head, IMPL}
-use pkg.resolve.item.{ImplData, Item}
+use pkg.resolve.item.{Field, ImplData, Item}
 use pkg.resolve.names.Names
 use pkg.resolve.show.show_ty
 use pkg.resolve.src.{Span, Src}
@@ -253,14 +253,14 @@ fn facts_written(
 # block names the member's type by its own parameters.
 fn target_at(m: *Module, place: &Place, of: u32, data: u32) -> FactTarget:
     names := m.u.names
-    match place.target:
-        .Member(t) if of != data =>
+    match &place.target:
+        .Member(t, lifetimes) if of != data =>
             for item in m.u.item(of):
                 match &item.data:
                     .Impl(d) =>
                         for (_, args) in names.pool.adt(d.self_ty):
                             given := names.pool.list_items(args)
-                            return .Member(names.pool.subst_owner(t, data, &given))
+                            return .Member(names.pool.subst_owner(t, data, &given), lifetimes.clone())
                     _ => pass
             .Other
         _ => place.target.clone()
@@ -314,7 +314,7 @@ pub fn fact_errors(m: *Module, built: &UnitOut, k: usize, asks: &Asks) -> Declar
         targets := member_types(m, h, &*it)
         for n in decorated(m.src, h.node):
             let target: FactTarget = match targets.get(&n):
-                .Some(t) => .Member(*t)
+                .Some(f) => .Member(f.ty, f.lifetimes.clone())
                 .None if h.kind == FN && n == h.node => .Function
                 .None => .Other
             sources := [for e in fact_lines(held.lower_at(n), n) => Source.Value(e)]
@@ -360,9 +360,9 @@ fn session_tags(held: &mut Held, heads: &List[Head]) -> void:
                     tags(held, def, .None, &*item)
                 _ => pass
 
-# The type of each member that the struct or enum `h` declares, by its node.
-fn member_types(m: *Module, h: &Head, it: &Item) -> Map[usize, u32]:
-    let mut out: Map[usize, u32] = {}
+# The field of each member that the struct or enum `h` declares, by its node.
+fn member_types(m: *Module, h: &Head, it: &Item) -> Map[usize, Field]:
+    let mut out: Map[usize, Field] = {}
     fields := match &it.data:
         .Struct(fields, _) => [fields]
         .Enum(_, variants, _) => [for v in variants => &v.fields]
@@ -371,7 +371,7 @@ fn member_types(m: *Module, h: &Head, it: &Item) -> Map[usize, u32]:
     for k in 0..sites.len():
         nodes := &sites[k]._1
         for i in 0..nodes.len():
-            out[nodes[i]] = fields[k][i].ty
+            out[nodes[i]] = fields[k][i].clone()
     out
 
 fn encodes(names: &Names, trait_: u32) -> bool:

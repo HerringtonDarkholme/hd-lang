@@ -106,8 +106,9 @@ pub enum FactTarget:
     Other
     ## The function that owns the fact.
     Function
-    ## A field or payload member, whose type is over the owner's parameters.
-    Member(ty: u32)
+    ## A field or payload member, whose type is over the owner's parameters,
+    ## with the lifetimes that the type writes (`Field.lifetimes`).
+    Member(ty: u32, lifetimes: List[u16])
 
 ## What facts are attached to: the declaration whose parameters they may
 ## name, the node to report at, the name a panic in one gives

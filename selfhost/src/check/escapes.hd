@@ -271,8 +271,8 @@ pub fn static_param(ck: &mut Ck, t: u32) -> Result[bool, Declined]:
         TraitRef { trait_: ck.names.known.static_bound, self_ty: t, args: EMPTY_LIST },
     )?:
         .Fails(_, _) => .Ok(false)
-        .Proves(_) => .Ok(true)
-        _ => .Err("unproved bound")
+        # One not known to lack it is an error of its own, or is open yet.
+        _ => .Ok(true)
 
 ## Reports that the type `t` that call `n` gives a parameter bounded by
 ## `'static` may hold a local reference (`ref.generic.static.error`).

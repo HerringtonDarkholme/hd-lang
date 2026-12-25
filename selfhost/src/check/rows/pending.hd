@@ -17,6 +17,8 @@
 use std.collections.Set
 use std.mem.replace
 use std.text.Parse
+use pkg.check.bounds.Bounds
+use pkg.check.normalize.normal_row
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.{Edge, at_args}
 use pkg.resolve.state.Unit
@@ -234,11 +236,12 @@ fn number(owner: u32, index: u16) -> usize:
 ## a function without a row there. The arguments of a pending row, and the row
 ## of a local function, may hold others, which are found first.
 pub fn found(
-    u: &mut Unit,
+    b: &mut Bounds,
     keys: &mut RowKeys,
     pending: &mut Pending,
     rows: &Map[u32, u32],
 ) -> *List[u32]:
+    let mut u = b.u
     # Each callee's row at its arguments first, which may stand for more.
     let mut wholes: List[u32] = []
     let k: usize = 0
@@ -247,7 +250,7 @@ pub fn found(
         pool := &mut u.names.pool
         wholes.push(
             match pending.local(e.callee).or(rows.get(&e.callee).copied()):
-                .Some(row) => pending.at_args(pool, &e, row)
+                .Some(row) => normal_row(b, pending.at_args(pool, &e, row))
                 .None => NONE
         )
         k += 1

@@ -13,7 +13,7 @@ use pkg.check.bounds.CHOICE_BUILTIN
 use pkg.check.comprehend.Builder
 use pkg.check.cover.check_for
 use pkg.check.decide.{Arm, Part, Pattern}
-use pkg.check.goals.{UNPROVED, judge, projected, trait_call}
+use pkg.check.goals.{UNPROVED, judge, trait_call}
 use pkg.syntax.kind.{ELSE_CLAUSE, LITERAL_EXPR, PAREN_EXPR}
 use pkg.syntax.token.{DOT_DOT, DOT_DOT_EQ, KW_TRUE}
 use pkg.tir.body.{Callee, L_ASSIGNED, Providers, READ_COPY, READ_USE}

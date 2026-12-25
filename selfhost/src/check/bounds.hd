@@ -18,7 +18,7 @@
 ## solve for each time a goal needs a unit not read yet.
 use std.collections.Set
 use std.mem.replace
-use pkg.check.normal.rigid
+use pkg.check.normalize.rigid
 use pkg.check.deps.outlives.{Prover, Written, escapes, prover}
 use pkg.check.deps.layout.{Layouts, layouts}
 use pkg.check.contain.{Contained, Holding, contained}
@@ -520,6 +520,17 @@ impl Bounds:
         self.indexed = Set::new()
         self.assume_params(def)
 
+    ## Assumes also what the body of `def` may.
+    pub fn assume_all(&mut self, def: u32) -> void:
+        let owner: u32? = .None
+        for item in self.u.item(def):
+            match &item.data:
+                .Method(of, _, _, _) => owner = .Some(of)
+                _ => pass
+        for of in owner:
+            self.assume_params(of)
+        self.assume_params(def)
+
     ## Assumes what the declaration `def` may of its own parameters, for the
     ## check of its header (`header::environment`). An alias's body names them
     ## by position.
@@ -866,6 +877,10 @@ impl Bounds:
             .Infer(_) => false
             _ => true
         match answer:
+            # A type whose bound names no trait meets every one.
+            .Holds(_, .Poison, _) =>
+                self.excused = true
+                .Unsure
             .Holds(obligations, evidence, learned) =>
                 self.regional = self.regional || self.asks_static(obligations, goal)
                 self.proved(evidence, learned)

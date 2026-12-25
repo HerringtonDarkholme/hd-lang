@@ -260,7 +260,7 @@ fn members(
                     # The declaration names it, not the block.
                     if view.is_some() && view != .Some(f.owner):
                         continue
-                    let .Some(name) = static_name(h, &f) else:
+                    let .Some(name) = static_name(h, f) else:
                         continue
                     name
                 .None if named.is_some() && style.is_none() => continue

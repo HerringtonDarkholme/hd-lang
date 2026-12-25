@@ -11,7 +11,8 @@
 ## Cost: one check of each operand, one lookup and at most four solves for
 ## each step of the place, which the solver remembers.
 use pkg.check.body.{Ck, Declined, PlaceUse, Value, compound_op}
-use pkg.check.goals.{UNPROVED, choose, lacking, projected, trait_call}
+use pkg.check.goals.{UNPROVED, choose, lacking, trait_call}
+use pkg.check.normal.stood
 use pkg.check.index.{key_of, literal_key, place_receiver, writable}
 use pkg.check.operate.untaken
 use pkg.check.peek.keep_link
@@ -143,7 +144,7 @@ fn element_ty(ck: &mut Ck, t: u32, kt: u32) -> Result[u32, Declined]:
     out := ck.names.child(index, MEMBER, "Out")
     args := ck.names.pool.list(&[k])
     proj := ck.names.pool.intern_ty(&.Assoc(out, index, t, args))
-    projected(ck, proj)
+    .Ok(stood(ck, proj, ck.at))
 
 # Checks the key at `key` of a value of type `t`, and keeps it.
 fn key_at(ck: &mut Ck, t: u32, key: usize) -> Result[(u32, u32, usize), Declined]:

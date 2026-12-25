@@ -22,7 +22,8 @@ use pkg.check.report.{
     shown,
 }
 use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, Found, Head, Proved, deep_message}
-use pkg.check.normal.{rigid, stood}
+use pkg.check.normal.stood
+use pkg.check.normalize.rigid
 use pkg.resolve.item.FnSig
 use pkg.resolve.lower.outer_args
 use pkg.tir.body.{Callee, Providers}
@@ -282,8 +283,6 @@ pub fn judge(ck: &mut Ck, goal: TraitRef) -> Result[Found, Declined]:
         self_ty := stood(ck, goal.self_ty, ck.at)
         items := [for a in ck.names.pool.list_items(goal.args) => stood(ck, a, ck.at)]
         of = TraitRef { trait_: goal.trait_, self_ty, args: ck.names.pool.list(&items) }
-        if [self_ty, items...].iter().any(fn(a): !rigid(&ck.names.pool, *(*a))):
-            return .Err("projection in a goal")
     match ck.m.bounds.judge(of):
         .Deep =>
             too_deep(ck, of)
@@ -322,7 +321,8 @@ pub fn unmet(ck: &mut Ck, trait_: u32, t0: u32, args: List[u32]) -> bool:
 ## of the bounds it has (`Ck::bound_keys`).
 pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
     ck.assume()
-    at := ck.infer.resolve(&mut ck.names.pool, t)
+    known := stood(ck, t, ck.at)
+    at := ck.infer.resolve(&mut ck.names.pool, known)
     bounded := match ck.names.pool.get(at):
         .Param(_, _) => true
         .Opaque(_, _, _, _, _) =>
@@ -331,27 +331,19 @@ pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
         # Its one implementation is its own trait's, which the solver knows.
         .TraitValue(_, _, _) => return .Ok([])
         .Infer(_) => return .Ok([])
+        .Assoc(_, _, _, _) =>
+            # What the bounds of its declaration say (`trait.assoc.bound-use`).
+            ck.m.bounds.assume_projections(at)
+            true
         _ => false
     if bounded:
         return .Ok(ck.m.bounds.clause_keys(at, trait_))
-    if ck.names.pool.has_assoc(at) && rigid(&ck.names.pool, at):
-        # What the bounds of its declaration say (`trait.assoc.bound-use`).
-        ck.m.bounds.assume_projections(at)
-        return .Ok(ck.m.bounds.clause_keys(at, trait_))
-    if ck.names.pool.has_assoc(at):
-        return .Err("projection in a goal")
     found := ck.m.bounds.keys(at, trait_).ok_or("implementations of a trait")?
     let mut out: List[u32] = []
     for (def, count, first) in &found:
         vars := [for _ in 0..count => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
         out.push(ck.names.pool.subst_owner(first, def, &vars))
     .Ok(out)
-
-## The type `t` with its projections normalized. One of an open type has a type
-## that stands for it.
-pub fn projected(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
-    of := stood(ck, t, ck.at)
-    if rigid(&ck.names.pool, of): .Ok(of) else: .Err("projection of a bound")
 
 ## Finds the implementation of the call whose callee record starts at `from`
 ## once the body's types are solved, where none was named while they were open
@@ -461,7 +453,7 @@ pub fn trait_call(
     open := ck.names.pool.subst_trait_params(sig.ret, trait_, .Some(self_ty), &targs)
     list := ck.names.pool.list(&targs)
     # `Self::Out` leaves the trait's arguments to the call.
-    ret := projected(ck, ck.names.pool.with_assoc_args(open, trait_, list))?
+    ret := stood(ck, ck.names.pool.with_assoc_args(open, trait_, list), ck.at)
     callee := Callee.TraitMethod(trait_, method, self_ty, list, choice._0, choice._1)
     let none: Providers = .None
     v := ck.b.call(&callee, &refs, &none, ret, ck.syn(n))

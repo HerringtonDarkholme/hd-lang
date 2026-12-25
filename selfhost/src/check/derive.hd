@@ -506,7 +506,7 @@ pub fn line_places(m: *Module, target: u32, block: usize) -> Places?:
             [for f in fields => Place {
                 name: "",
                 label: "",
-                target: .Member(names.pool.subst_owner(f.ty, data, &given)),
+                target: .Member(names.pool.subst_owner(f.ty, data, &given), f.lifetimes.clone()),
             }],
         )
     let mut lines: List[MemberLine] = []
@@ -527,8 +527,8 @@ pub fn at_target(names: *mut Names, places: &Places, data: u32, target: u32) -> 
         return out
     given := names.pool.list_items(args)
     for p in out.each():
-        match p.target:
-            .Member(t) => p.target = .Member(names.pool.subst_owner(t, data, &given))
+        match &p.target:
+            .Member(t, own) => p.target = .Member(names.pool.subst_owner(t, data, &given), own.clone())
             _ => pass
         p.sources = [for s in &p.sources => match s:
             .Earlier(of) => .Earlier(box(Earlier { ...(*of).clone(), args }))
@@ -554,7 +554,7 @@ fn member_places(
                 name: "member facts $variant $i",
                 label: "$parent.${l.names.text(fields[i].name)}",
                 sources: written(l, nodes[i]),
-                target: .Member(fields[i].ty),
+                target: .Member(fields[i].ty, fields[i].lifetimes.clone()),
             },
         )
     out

@@ -13,14 +13,17 @@ use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.facts.{Attached, checker, fact_value}
 use pkg.check.fnref.own_fn_type
 use pkg.check.needs.{fit_row, key_among}
-use pkg.check.goals.too_deep
-use pkg.check.report.{report, shown}
+use pkg.check.deps.outlives.{Written as OnHeader, goal_tuple}
+use pkg.check.escapes.not_static
+use pkg.check.goals.{judge, too_deep}
+use pkg.check.report.{lacks, meet_declared, report, shown}
 use pkg.resolve.decorators.named_def
 use pkg.resolve.item.{Generic, Item}
 use pkg.resolve.state.Lower
+use pkg.types.answer.NO_PROOF
 use pkg.types.canon.TraitRef
 use pkg.types.intern.HIDDEN
-use pkg.types.pool.{VOID, is_float}
+use pkg.types.pool.VOID
 use pkg.types.unify.GENERAL
 use std.collections.Set
 use std.mem.replace
@@ -48,10 +51,10 @@ pub fn typed_fact(
 ) -> Result[Typed, Declined]:
     let .Some(fact) = fact_of(ck, to, generics, e, single)? else:
         return .Ok(.Untyped)
-    target := match to.target:
+    target := match &to.target:
         .Other => return .Ok(.Misplaced)
         .Function => own_fn_type(ck, to.owner)?
-        .Member(t) => t
+        .Member(t, _) => t
     target_ty := ck.normal(target)
     let .Some(vars) = matched(ck, to, generics, fact, target_ty, e, single)? else:
         return .Ok(.Erring)
@@ -65,35 +68,14 @@ pub fn typed_fact(
     if fits:
         return .Ok(.Is((ck.coerce(r, t, want, e)?, want)))
     ck.infer.rollback(mark)
-    # A parameter of a declared variance takes a value of another argument.
+    # A parameter of a declared variance takes a value of another argument
+    # (`annot.typed-fact.check`).
     if varies(ck, fact):
-        return .Err("typed fact of a type with a declared variance")
-    for x in [t, want]:
-        solved := ck.infer.resolve(&mut ck.names.pool, x)
-        pool := &ck.names.pool
-        if pool.has_assoc(solved) || pool.has_opaque(solved):
-            return .Err("typed fact of a projection or an opaque type")
-        if !ck.is_open(solved) && has_literal(ck, solved):
-            return .Err("typed fact with a literal of no type yet")
+        taken := ck.coerce(r, t, want, e)?
+        return .Ok(if ck.m.reports.len() == before: .Is((taken, want)) else: .Erring)
     to_shown := shown(ck, want)
     report(ck, "type-mismatch", e, "in fact: expected $to_shown, found ${shown(ck, t)}")
     .Ok(.Erring)
-
-# Whether `t` holds a literal's variable.
-fn has_literal(ck: &mut Ck, t: u32) -> bool:
-    let mut work = [t]
-    let mut met: Set[u32] = Set::new()
-    while true:
-        let .Some(at) = work.pop() else:
-            break
-        if !ck.names.pool.has_infer(at) || !met.insert(at):
-            continue
-        if ck.is_open(at):
-            if ck.class(at) != GENERAL:
-                return true
-            continue
-        ck.names.pool.children(at, &mut work)
-    false
 
 fn varies(ck: &Ck, def: u32) -> bool:
     match ck.m.u.generics_of(def):
@@ -181,7 +163,7 @@ pub fn handle_fact(
         mark := ck.infer.snapshot()
         before := ck.m.reports.len()
         owed := ck.owed.len()
-        found := infer(ck, fact, inner, n)?
+        found := infer(ck, fact, inner, n, &[])?
         fits := match &found:
             .Some(vars) =>
                 made := of_fact(ck, fact, vars)
@@ -191,9 +173,9 @@ pub fn handle_fact(
         ck.m.reports.rows.truncate(before)
         ck.forgive(owed)
         if fits:
-            vars = infer(ck, fact, inner, n)?
+            vars = infer(ck, fact, inner, n, &[])?
     if vars.is_none():
-        vars = infer(ck, fact, member, n)?
+        vars = infer(ck, fact, member, n, &[])?
     let .Some(found) = &vars else:
         return .Ok(out)
     inferred := of_fact(ck, fact, found)
@@ -234,9 +216,9 @@ fn matched(
     e: usize,
     single: bool,
 ) -> Result[List[u32]?, Declined]:
-    is_member := match to.target:
-        .Member(_) => true
-        _ => false
+    let (is_member, lives) = match &to.target:
+        .Member(_, lifetimes) => (true, lifetimes.clone())
+        _ => (false, [])
     payload := if is_member: ck.option_arg(target) else: .None
     for inner in payload:
         let .Some((_, .Some(written))) = alone(ck, to, generics, e, single) else:
@@ -244,7 +226,7 @@ fn matched(
         mark := ck.infer.snapshot()
         before := ck.m.reports.len()
         owed := ck.owed.len()
-        found := infer(ck, fact, inner, e)?
+        found := infer(ck, fact, inner, e, &lives)?
         let fits = false
         for vars in found.as_ref():
             made := of_fact(ck, fact, vars)
@@ -253,24 +235,30 @@ fn matched(
         ck.m.reports.rows.truncate(before)
         ck.forgive(owed)
         if fits:
-            return infer(ck, fact, inner, e)
-    infer(ck, fact, target, e)
+            return infer(ck, fact, inner, e, &lives)
+    infer(ck, fact, target, e, &lives)
 
 # Matches the pattern of `fact` with `target`: its arguments, a fresh variable
 # for each parameter the pattern does not name, or none once an error is
 # reported at `e` (`annot.typed-fact.infer`).
-fn infer(ck: &mut Ck, fact: u32, target: u32, e: usize) -> Result[List[u32]?, Declined]:
+# The target writes the lifetimes `lives`.
+fn infer(
+    ck: &mut Ck,
+    fact: u32,
+    target: u32,
+    e: usize,
+    lives: &List[u16],
+) -> Result[List[u32]?, Declined]:
     let (.Some(item), .Some(pattern)) = (ck.m.u.item(fact), pattern_of(ck, fact)) else:
         return .Err("typed fact without its pattern")
     vars := [for _ in &item.generics => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
     want := ck.names.pool.subst_owner(pattern, fact, &vars)
     if ck.names.pool.has_poison(want) || ck.names.pool.has_poison(target):
-        return .Err("typed fact of an erroneous type")
+        meet_declared(ck)
+        return .Ok(.None)
     mark := ck.infer.snapshot()
     if ck.infer.unify(&mut ck.names.pool, target, want).is_some():
         ck.infer.rollback(mark)
-        if ck.names.pool.has_assoc(target) || ck.names.pool.has_opaque(target):
-            return .Err("typed fact on a projection or an opaque type")
         name := ck.names.text(item.name)
         why := "the type ${shown(ck, target)} does not fit the pattern of the typed fact type `$name`"
         report(ck, "type-mismatch", e, why)
@@ -281,18 +269,20 @@ fn infer(ck: &mut Ck, fact: u32, target: u32, e: usize) -> Result[List[u32]?, De
             if !fit_row(ck, got, row, e, place=.Some("a typed fact's target"))?:
                 return .Ok(.None)
         _ => pass
-    if bounds_met(ck, &*item, pattern, &vars, e)?: .Ok(.Some(vars)) else: .Ok(.None)
+    if bounds_met(ck, &*item, (pattern, target), &vars, e, lives)?: .Ok(.Some(vars)) else: .Ok(.None)
 
 # Whether the arguments `vars` meet the bounds of the parameters that the
-# pattern names (`annot.typed-fact.check.bounds`). Those that do not are
-# reported.
+# pattern `at._0` of the target `at._1` names
+# (`annot.typed-fact.check.bounds`). Those that do not are reported.
 fn bounds_met(
     ck: &mut Ck,
     item: &Item,
-    pattern: u32,
+    at: (u32, u32),
     vars: &List[u32],
     e: usize,
+    lives: &List[u16],
 ) -> Result[bool, Declined]:
+    let (pattern, target) = at
     let mut named: Set[usize] = Set::new()
     let mut work = [pattern]
     let mut met: Set[u32] = Set::new()
@@ -305,7 +295,7 @@ fn bounds_met(
             .Param(owner, index) if owner == item.def => _ := named.insert(usize(index))
             _ => pass
         ck.names.pool.children(at, &mut work)
-    let good = true
+    before := ck.m.reports.len()
     for k in 0..vars.len():
         if !named.contains(&k):
             continue
@@ -319,26 +309,62 @@ fn bounds_met(
             if ck.names.pool.has_infer(t) || ck.names.pool.has_infer(bound):
                 ck.owe_one(t, bound, .Used, e)
                 continue
-            ck.assume()
-            match ck.m.bounds.judge_declared(TraitRef { trait_, self_ty: t, args }):
-                .Proves(_) => pass
-                .Fails(_, _) =>
-                    float := match ck.names.pool.get(t):
-                        .Prim(p) => is_float(p)
-                        _ => false
-                    if float && trait_ == ck.names.known.ord:
-                        return .Err("typed fact with an unordered float")
-                    good = false
-                    why := "${shown(ck, t)} does not implement ${shown(ck, bound)}"
-                    report(ck, "unsatisfied-trait-bound", e, why)
-                .Deep =>
-                    too_deep(ck, TraitRef { trait_, self_ty: t, args })
-                    good = false
-                _ => return .Err("unproved bound")
-    .Ok(good)
+            goal := TraitRef { trait_, self_ty: t, args }
+            plain := ck.names.pool.without_bindings(bound)
+            static_ := trait_ == ck.names.known.static_bound
+            match judge(ck, goal)?:
+                .Fails(_, _) if static_ => not_static(ck, t, e)
+                .Fails(leaf, _) =>
+                    says := lacks(ck, goal, leaf)
+                    report(ck, "unsatisfied-trait-bound", e, says)
+                .Deep => too_deep(ck, goal)
+                .Proves(_) if escapes_in(ck, (pattern, target), (item.def, k, t), plain, lives) =>
+                    if static_:
+                        not_static(ck, t, e)
+                    else:
+                        says := "${shown(ck, t)} implements ${shown(ck, plain)} only where the lifetimes it names are `'static`"
+                        report(ck, "local-reference-escapes", e, says)
+                # What the bound binds, and what a declaration with an error
+                # leaves unknown, is judged with the bounds of the body.
+                _ => ck.owe_one(t, bound, .Used, e)
+    .Ok(ck.m.reports.len() == before)
+
+# Whether the parameter `of` of a typed fact type, its definition, number and
+# type, has the bound `bound` only where a lifetime is `'static` that the
+# target `at._1` writes and that is not (`ref.generic.static.impl`): `at._0` is
+# the pattern that the target fits, and `lives` its written lifetimes.
+fn escapes_in(
+    ck: &mut Ck,
+    at: (u32, u32),
+    of: (u32, usize, u32),
+    bound: u32,
+    lives: &List[u16],
+) -> bool:
+    if lives.is_empty():
+        return false
+    let (fact, index, t) = of
+    proof := ck.m.bounds.regions(t, bound)
+    let .Some((_, args)) = ck.names.pool.trait_value(bound) else:
+        return false
+    if proof == NO_PROOF:
+        return false
+    ls := &mut ck.m.bounds.slots
+    written := ls.slot_lifetimes(at._1, lives)
+    keys := ls.line_up(at._0, at._1, false).unwrap_or([])
+    let mut own = [for _ in 0..ls.count(t) => u16(0)]
+    for (slot, key) in keys.iter().enumerate():
+        match key:
+            .Param(owner, i, s) if owner == fact && usize(i) == index && s < own.len() =>
+                own[s] = written.get(slot).unwrap_or(0)
+            _ => pass
+    goal := goal_tuple(&mut ck.names.pool, t, args)
+    ck.m.bounds.escapes(proof, goal, goal, &OnHeader { declared: own }).unwrap_or(false)
 
 tests:
-    use pkg.check.alone.{judge_fact_bodies as judge, judge_facts}
+    use std.testing.assert_equal
+    use pkg.check.alone.{judge_fact_bodies as judge, judge_facts, std_bodies}
+    use pkg.check.facts.FACT
+    use pkg.check.report.REFUSED
 
     # `lines`, after typed fact types of each pattern and what makes them.
     fn with_facts(lines: string) -> string:
@@ -402,10 +428,36 @@ tests:
                 (with_facts("struct S[T < Whole]:\n    @bound\n    a: T\n"), []),
                 (
                     with_facts("struct S[T]:\n    @bound\n    a: T\n"),
-                    ["$lacks 45 T does not implement Whole"],
+                    ["$lacks 45 T does not implement Whole; declare that bound on T"],
+                ),
+                (
+                    with_facts("trait Src:\n    type Out\n\nstruct S[T < Src]:\n    @bound\n    a: T::Out\n"),
+                    ["$lacks 48 T::Out does not implement Whole"],
                 ),
             ],
         )
+
+    it("an inferred argument lives as long as its bound asks (annot.typed-fact.check.bounds)"):
+        facts := "@annotate::[F](.Field)\nstruct Kept[F < 'static]: pass\n\nfn kept[F < 'static]() -> Kept[F]: Kept::[F] {}\n\n"
+        for (field, says) in [
+            ("struct S:\n    @kept\n    a: i64\n", ""),
+            ("struct S['a]:\n    @kept\n    a: &'a i64\n", "local-reference-escapes"),
+            ("struct S[T < 'static]:\n    @kept\n    a: T\n", ""),
+            ("struct S[T]:\n    @kept\n    a: T\n", "local-reference-escapes"),
+        ]:
+            assert_equal(fact_codes(with_facts("$facts$field")), says, reason=field)
+
+    # The codes of the errors in the facts of `source`, and why one is left.
+    fn fact_codes(source: string) -> string:
+        let (_, bodies) = std_bodies(source)
+        let mut out: List[string] = []
+        for c in &bodies:
+            if c.kind == FACT:
+                out.extend([for d in &c.refusal.rows => d.code])
+                match c.body:
+                    .Err(why) if why != REFUSED => out.push(why)
+                    _ => pass
+        out.join(", ")
 
     it("the value checks at the type its target gives it (annot.typed-fact.check)"):
         differs := fn(line: i32, want: string, got: string) -> string:
