@@ -758,8 +758,8 @@ impl Asker for Counting:
             w.u8(0)
             for _ in 0..3:
                 w.u32(0)
-            for _ in 0..3:
-                w.u32(NONE)
+            for row in [NONE, NONE, 0, NONE]:
+                w.u32(row)
             w.u32(0)
             w.u8(0)
             return w.bytes
@@ -787,7 +787,7 @@ impl Asker for Counting:
 tests:
     it("asks nothing about the type of a word that names no value"):
         driver := box(Counting {})
-        build := new_build(driver, true, false)
+        build := new_build(driver, true, false, true)
         job := owning(&build, &own_types(effects(build.clone())), Job {})
         assert(!OwnCx.counted(&job, POISON) && !OwnCx.tracked(&job, POISON))
         assert(!Proof.tracked(&job, POISON) && !job.release_effect(POISON))
@@ -803,7 +803,7 @@ tests:
 
     it("asks for each argument again in the next job until its callee is settled"):
         driver := box(Counting {})
-        build := new_build(driver, true, false)
+        build := new_build(driver, true, false, true)
         kept := own_types(effects(build.clone()))
         callee := Callee.Item(build.paths.item("app", "main", "f"), 0)
         first := owning(&build, &kept, Job { summarizes: true })
@@ -819,7 +819,7 @@ tests:
 
     it("asks once in the stage's life about a settled callee and all its arguments"):
         driver := box(Counting { settled: true })
-        build := new_build(driver, true, false)
+        build := new_build(driver, true, false, true)
         kept := own_types(effects(build.clone()))
         callee := Callee.Item(build.paths.item("app", "main", "f"), 0)
         for _ in 0..2:
@@ -836,7 +836,7 @@ tests:
 
     it("reads no settled callee in a recheck"):
         driver := box(Counting { settled: true })
-        build := new_build(driver, true, false)
+        build := new_build(driver, true, false, true)
         kept := own_types(effects(build.clone()))
         callee := Callee.Item(build.paths.item("app", "main", "f"), 0)
         first := owning(&build, &kept, Job { summarizes: true })
@@ -848,7 +848,7 @@ tests:
 
     it("asks once in the stage's life however often a declaration is used"):
         driver := box(Counting {})
-        build := new_build(driver, true, false)
+        build := new_build(driver, true, false, true)
         kept := own_types(effects(build.clone()))
         def := build.paths.item("app", "main", "f")
         global := build.paths.item("app", "main", "g")
@@ -873,7 +873,7 @@ tests:
 
     it("asks nothing of a receiver that no table dispatches"):
         driver := box(Counting {})
-        build := new_build(driver, true, false)
+        build := new_build(driver, true, false, true)
         def := build.paths.item("app", "main", "f")
         let mut pool = build.pool
         shared := pool.reference(u32(U32), false, false)
@@ -885,7 +885,7 @@ tests:
 
     it("asks nothing about types whose layout names no declaration"):
         driver := box(Counting {})
-        build := new_build(driver, true, false)
+        build := new_build(driver, true, false, true)
         kept := own_types(effects(build.clone()))
         let mut pool = build.pool
         shared := pool.reference(u32(BOOL), false, false)

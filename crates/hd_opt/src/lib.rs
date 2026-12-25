@@ -8,6 +8,5 @@
 
 pub mod inline;
 pub mod passes;
-pub mod static_data;
 pub mod steps;
 pub mod whole;

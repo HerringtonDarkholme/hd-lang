@@ -40,7 +40,7 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
-use super::own::{Node, note_reads, reuse, walk};
+use super::own::{Expanded, Node, note_reads, reuse, walk};
 use super::selfhost::{self, Front, Given};
 
 /// What a job asks for (`pkg.program.job`).
@@ -63,6 +63,23 @@ pub(super) enum Shared {
     None = 0,
     Walk = 1,
     Build = 2,
+}
+
+/// What an instance's job starts from.
+pub(super) struct Start<'a> {
+    /// The body as checked or generated, over its item's own parameters, and
+    /// its hash.
+    pub(super) body: &'a Body,
+    pub(super) hash: Hash128,
+    /// Whether the job holds the body. Else the stage asks for its item's
+    /// once, and keeps it for the item's other instances.
+    pub(super) given: bool,
+    /// Whether the generator made the body, so its places are not rooted at
+    /// their locals yet.
+    pub(super) rooted: bool,
+    /// Whether its own calls of `Structure` are the compiler's walk.
+    pub(super) walks: bool,
+    pub(super) shared: Shared,
 }
 
 /// The instances of one run, each kept between jobs with what it was told.
@@ -166,8 +183,8 @@ fn broken(body: &mut Body) -> Option<(u8, String)> {
 impl Env<'_> {
     /// The folds and inlining a body takes before the ownership passes, for
     /// an item's own body and for one instance's (`ProgramEnv::instance_body`)
-    /// alike, in the order `pkg.opt.stage` gives. `args` are the instance's.
-    /// One with arguments takes its own capture modes first.
+    /// alike, in the order `pkg.opt.stage` gives. The stage makes the
+    /// instance too, from `start`.
     /// The result's hash: the fold is a function of the bodies it reads, whose
     /// hashes go into it, and of the pipeline, whose hash every code key
     /// carries. In release, what the result writes too.
@@ -177,20 +194,29 @@ impl Env<'_> {
     /// breaks an invariant its input held: each is a compiler bug.
     pub(super) fn fold_and_inline(
         &self,
-        body: &mut Body,
-        args: TyList,
-        hash: Hash128,
-        shared: Shared,
-    ) -> StageResult<(Hash128, Option<walk::Equation>)> {
+        (def, args): Node,
+        start: &Start<'_>,
+    ) -> StageResult<Expanded> {
         let job = |body: &Body, w: &mut Message<'_>| {
+            let bit = |on: bool, bit: u8| if on { bit } else { 0 };
             w.u8(INSTANCE);
-            w.hash(hash);
-            w.u8(shared as u8);
-            w.u8(u8::from(args != TyList::EMPTY));
-            self.tell_body(body, w)?;
-            (self.write_list(args, w)).ok_or_else(|| "its arguments have no wire form".to_owned())
+            w.u8(bit(args != TyList::EMPTY, 1)
+                | bit(start.given, 2)
+                | bit(start.rooted, 4)
+                | bit(start.walks, 8));
+            w.u8(start.shared as u8);
+            if start.given {
+                w.hash(start.hash);
+                self.tell_body(body, w)?;
+            }
+            (self.write_node((def, args), w))
+                .ok_or_else(|| "its arguments have no wire form".to_owned())
         };
-        let after = |r: &mut Reader<'_>, told: &mut Told| {
+        let read = |r: &mut Reader<'_>, told: &mut Told| {
+            let (pool, paths, syms) = self.tables();
+            let hash = r.hash();
+            let made = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
+            let lifted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
             let mut n = || usize::try_from(r.u64()).ok();
             let work = super::InlineWork {
                 preparations: n()?,
@@ -204,16 +230,29 @@ impl Env<'_> {
             } else {
                 None
             };
-            Some((work, equation))
+            Some((hash, made, lifted, work, equation))
         };
-        let (hash, (work, equation)) = self.stage(body, job, after)?;
+        let (hash, made, lifted, work, equation) = match self.staged(start.body, job, read)? {
+            Made::Done(done) => done,
+            Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
+        };
+        let body =
+            (self.checked_made(start.body, made)).map_err(|e| self.failed(start.body, &e))?;
+        hd_base::stage_log::made();
+        if !lifted.is_empty() && !self.run.host.render_tir.is_empty() {
+            super::lock(&self.run.lifted).insert((def, args), lifted);
+        }
         let mut counters = (self.run.counters.lock()).unwrap_or_else(PoisonError::into_inner);
         let total = &mut counters.inline_work;
         total.preparations += work.preparations;
         total.simplified += work.simplified;
         total.rows += work.rows;
         total.depth = total.depth.max(work.depth);
-        Ok((hash, equation))
+        Ok(Expanded {
+            body,
+            hash,
+            equation,
+        })
     }
 
     /// The digest of what every call below `node` does, which the inliner
