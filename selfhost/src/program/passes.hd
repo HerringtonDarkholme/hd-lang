@@ -35,9 +35,6 @@ impl Sizes for Layouts:
     fn size(&self, t: u32) -> Size:
         self.build.ty(t).size
 
-    fn closure_image(&self, t: u32) -> usize:
-        self.build.ty(t).closure_image
-
 ## The metadata factories' bodies.
 pub struct Factories:
     pub build: Build
@@ -92,7 +89,7 @@ impl Passes for Copies:
     fn reveal(&self, pool: *mut Pool, t: u32) -> u32?:
         if !pool.has_opaque(t):
             return .Some(t)
-        found := self.build.close(t, true)
+        found := self.build.closed(t, true)
         if found == NONE: .None else: .Some(found)
 
     fn prepare_copy(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
@@ -207,7 +204,7 @@ impl Copies:
         b.instance = true
 
     fn closed(&self, t: u32) -> u32:
-        found := self.build.close(t, false)
+        found := self.build.closed(t, false)
         if found == NONE: u32(POISON) else: found
 
     fn cleanup(&self) -> Cleaner:

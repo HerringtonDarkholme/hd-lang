@@ -70,13 +70,6 @@ pub(crate) enum GeneratedHandle {
 pub(super) type PlaceSubstitutions = HashMap<(DefId, TyList), HashMap<Ty, Ty>>;
 
 impl Env<'_> {
-    /// O(1) indexed declaration access; substitute just the selected field.
-    /// Cache each type edge, never copy/scan every field for each reference.
-    /// The type of field `field` of a `ty`, at `variant` of an enum.
-    pub(super) fn field_part(&self, ty: Ty, variant: Option<u32>, field: u32) -> Option<Ty> {
-        self.own_place_part(PlacePart { ty, variant, field })
-    }
-
     fn own_place_part(&self, key: PlacePart) -> Option<Ty> {
         if let Some(hit) = lock(&self.run.own_place_parts).get(&key) {
             return *hit;
@@ -519,7 +512,7 @@ pub(super) struct CopyFacts {
 /// (`module.rt.memory.pages.wasm32`, `module.rt.memory.pages.wasm64`).
 /// On Wasm64 std refuses at most the Wasm32 limit's bytes or the heap's,
 /// both within this bound, so a proof from it holds.
-const fn room_bytes(target: hd_base::WasmTarget) -> u64 {
+pub(super) const fn room_bytes(target: hd_base::WasmTarget) -> u64 {
     match target {
         hd_base::WasmTarget::Wasm32 => hd_wasm::ROOM_BYTES,
         hd_base::WasmTarget::Wasm64 => 0xffff_ffff_fffe_0000,
@@ -538,18 +531,9 @@ impl hd_opt::prove::Cx for Env<'_> {
     fn tracked(&self, t: Ty) -> bool {
         hd_layout::tracked(&self.run.pool, self, t)
     }
-    fn release_effect(&self, t: Ty) -> bool {
-        hd_layout::counted(&self.run.pool, self, t)
-    }
     fn tuple(&self, t: Ty) -> bool {
         let t = hd_mono::layout::strip_newtype(&self.run.pool, self, t);
         matches!(self.run.pool.get(t), TyData::Adt(AdtId::Product { .. }, _))
-    }
-    fn ref_target(&self, t: Ty) -> Option<(Ty, bool)> {
-        match hd_layout::kind(&self.run.pool, self, t) {
-            hd_layout::Kind::Ref { target, fat, .. } => Some((target, fat)),
-            hd_layout::Kind::Value => None,
-        }
     }
     fn field(&self, t: Ty, k: u32) -> Option<Ty> {
         hd_layout::field_ty(&self.run.pool, self, t, k)
@@ -559,16 +543,6 @@ impl hd_opt::prove::Cx for Env<'_> {
             Callee::Item { def, .. } => ProgramEnv::intrinsic(self, *def),
             Callee::TraitMethod { .. } => None,
         }
-    }
-    fn mutable_ref(&self, t: Ty) -> bool {
-        matches!(
-            self.run.pool.get(t),
-            TyData::Ref {
-                mutable: true,
-                counted: false,
-                ..
-            }
-        )
     }
     fn call_writes(&self, callee: &Callee) -> bool {
         OwnCx::call_writes(self, callee).any()
@@ -684,10 +658,6 @@ impl OwnCx for Env<'_> {
         self.run.syms.intern("$temporary_owner")
     }
 
-    fn parameter_count(&self, item: DefId) -> Option<usize> {
-        self.sig(item).map(|sig| self.arity(item, sig))
-    }
-
     fn holds_drop(&self, ty: Ty) -> Tri {
         if self.is_open(ty) {
             Tri::Maybe
@@ -757,14 +727,6 @@ impl OwnCx for Env<'_> {
             pool.get(pool.fn_view(ty)),
             TyData::Fn { suspends: true, .. }
         )
-    }
-
-    fn function_has_requirement_row(&self, ty: Ty) -> bool {
-        let TyData::Fn { row, .. } = self.run.pool.get(self.run.pool.fn_view(ty)) else {
-            return false;
-        };
-        let row = self.run.pool.row_data(row);
-        !row.keys.is_empty() || !row.params.is_empty()
     }
 
     fn dynamic_receiver_may_load(&self, callee: &Callee, receiver: Ty) -> bool {
@@ -884,18 +846,6 @@ impl OwnCx for Env<'_> {
         self.is_open(ty) || self.layout_facts(ty).0
     }
 
-    fn may_frame_referent(&self, ty: Ty) -> bool {
-        self.is_open(ty) || hd_layout::holds_local_ref(&self.run.pool, self, ty)
-    }
-
-    fn single_counted_address(&self, ty: Ty) -> bool {
-        !self.is_open(ty) && hd_layout::facts::single_counted_address_type(&self.run.pool, self, ty)
-    }
-
-    fn thin_counted_reference(&self, ty: Ty) -> bool {
-        !self.is_open(ty) && hd_layout::facts::thin_counted_reference_type(&self.run.pool, self, ty)
-    }
-
     fn room_pointer(&self, b: &Body, word: u32) -> bool {
         use hd_tir::ir::{Proj, Root};
         let p = b.view(word);
@@ -982,10 +932,6 @@ impl OwnCx for Env<'_> {
 
     fn tracked(&self, ty: Ty) -> bool {
         hd_layout::tracked(&self.run.pool, self, ty)
-    }
-
-    fn mutable_ref(&self, ty: Ty) -> bool {
-        hd_layout::ref_mutable(&self.run.pool, self, ty)
     }
 
     fn pass(&self, callee: &Callee, k: usize, n: usize) -> Pass {
@@ -1304,37 +1250,12 @@ impl OwnCx for Env<'_> {
             if self.std_kind(def) == hd_mono::layout::StdKind::Other && self.is_struct(def))
     }
 
-    fn struct_fields(&self, ty: Ty, out: &mut Vec<Ty>) -> bool {
-        out.clear();
-        if !self.in_place_struct(ty) {
-            return false;
-        }
-        let pool = &self.run.pool;
-        let Some((def, args)) = pool.adt(ty) else {
-            return false;
-        };
-        let Some(fields) = self.data_fields(def) else {
-            return false;
-        };
-        out.extend(
-            fields
-                .into_iter()
-                .map(|f| hd_mono::subst(pool, self, def, args, f)),
-        );
-        true
-    }
-
     fn trait_value(&self, ty: Ty) -> bool {
         let pool = &self.run.pool;
         let t = ty;
         matches!(pool.get(t), TyData::TraitValue { .. })
     }
 
-    fn drop_parts(&self, ty: Ty, variant: Option<u32>, out: &mut Vec<Ty>) -> bool {
-        out.clear();
-        !self.is_open(ty)
-            && hd_layout::facts::in_place_parts(&self.run.pool, self, ty, variant, out)
-    }
     fn parts(&self, ty: Ty, variant: Option<u32>, out: &mut Vec<Ty>) -> bool {
         if self.is_open(ty) {
             out.clear();
@@ -1355,22 +1276,6 @@ impl OwnCx for Env<'_> {
         hd_layout::facts::in_place_parts(&self.run.pool, self, ty, variant, out)
     }
 
-    fn empty_variants(&self, ty: Ty, out: &mut Vec<bool>) -> bool {
-        out.clear();
-        if self.is_open(ty)
-            || matches!(
-                self.run.pool.get(hd_layout::strip_newtype(&self.run.pool, self, ty)),
-                TyData::Adt(AdtId::Declared(def), _) if self.has_drop(def)
-            )
-        {
-            return true;
-        }
-        hd_layout::facts::in_place_empty_variants(&self.run.pool, self, ty, out, |field| {
-            self.counted(field)
-        });
-        true
-    }
-
     fn pool(&self) -> Option<&InternPool> {
         Some(&self.run.pool)
     }
@@ -1389,20 +1294,6 @@ impl OwnCx for Env<'_> {
 
     fn holds_ref(&self, ty: Ty) -> bool {
         self.ref_facts(ty).holds
-    }
-
-    fn function_value(&self, ty: Ty) -> bool {
-        matches!(
-            self.run.pool.get(ty),
-            TyData::Fn { .. } | TyData::Closure { .. }
-        )
-    }
-
-    fn closure_object(&self, ty: Ty) -> bool {
-        // A closure's own type is laid out as its tuple once its creator is
-        // owned (`Env::closure_repr`), which these passes run before: only
-        // a `Closure` of a function type is surely an object.
-        matches!(self.run.pool.get(ty), TyData::Fn { .. })
     }
 
     fn lends(&self, from: Ty, to: Ty) -> bool {
@@ -2484,49 +2375,6 @@ impl hd_opt::whole::MutationEnv for Env<'_> {
 }
 
 impl Env<'_> {
-    /// How many Wasm values a value of `t` takes to move, and whether its
-    /// layout keeps it in memory: one value in a local for an open type and
-    /// for one without a layout. The layouts are the run's, never a link's
-    /// ([`hd_layout::cached_apart_for_run`]): a body owned on a thread that
-    /// emits a link's units would otherwise put its answers in that link's
-    /// cache, which the link's emission then reads, and a closure's type
-    /// lays out apart in each (#2641).
-    pub(super) fn moved_shape(&self, t: Ty) -> (usize, bool) {
-        if self.is_open(t) {
-            return (1, false);
-        }
-        hd_layout::cached_apart_for_run(self.run.layout_key, || {
-            hd_layout::layout(&self.run.pool, self, t)
-                .map_or((1, false), |l| (l.scalars as usize, l.by_address()))
-        })
-    }
-
-    /// How many values the image of closure type `t` copies into its
-    /// environment, past the first.
-    pub(super) fn closure_image(&self, t: Ty) -> usize {
-        let pool = &self.run.pool;
-        if self.is_open(t) || !matches!(pool.get(t), TyData::Closure { .. }) {
-            return 0;
-        }
-        let repr = hd_mono::layout::strip_newtype(pool, self, t);
-        if matches!(pool.get(repr), TyData::Adt(..)) {
-            self.moved_shape(repr).0.saturating_sub(1)
-        } else {
-            0
-        }
-    }
-
-    pub(super) fn logical_variants(&self, ty: Ty) -> Option<usize> {
-        match self.run.pool.get(ty) {
-            TyData::Adt(AdtId::Sum, args) => Some(self.run.pool.list_items(args).len()),
-            TyData::Adt(AdtId::Declared(def), _) => match &self.p.items.get(def.get()?)?.data {
-                hd_resolve::ItemData::Enum { variants, .. } => Some(variants.len()),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-
     pub(super) fn pool(&self) -> &hd_types::InternPool {
         &self.run.pool
     }
@@ -2749,16 +2597,6 @@ impl Env<'_> {
         }
     }
 
-    pub(super) fn memory_value(&self, t: Ty) -> (bool, bool) {
-        if self.is_open(t) {
-            return (false, false);
-        }
-        hd_layout::cached_apart_for_run(self.run.layout_key, || {
-            hd_layout::layout(&self.run.pool, self, t)
-                .map_or_default(|l| (l.by_address(), l.contains_memory))
-        })
-    }
-
     pub(super) fn derived_method(&self, def: DefId) -> bool {
         use hd_resolve::ImplKind;
         let items = &self.p.items;
@@ -2853,34 +2691,6 @@ impl Env<'_> {
 
     pub(super) fn checked_body(&self, def: DefId) -> Option<&(Body, Hash128)> {
         self.run.decode(self.run.lazy_body(self.p, def)?)
-    }
-
-    pub(super) fn reference(&self, t: Ty) -> bool {
-        self.layout_facts(t).1.is_some()
-    }
-
-    pub(super) fn lent_referent(&self, t: Ty) -> Option<Ty> {
-        // A layout that fits in locals is not necessarily Copy. A promoted
-        // argument reads that value out of the caller's place, and another
-        // use of the place can make the ownership passes keep that read as
-        // a copy. Keep such a reader's reference instead.
-        hd_layout::facts::lent_referent(&self.run.pool, self, t)
-            .filter(|&referent| self.copies(referent) == Tri::Yes)
-    }
-
-    /// A value no copy may take: one that holds a `std.rt.Drop`, or a type
-    /// that is not `Copy`, whose by-value binding the passes could only
-    /// keep by borrowing, which a later copy in the same body may refuse.
-    pub(super) fn rooted_referent(&self, t: Ty) -> Option<Ty> {
-        hd_layout::facts::rooted_referent(&self.run.pool, self, t).or_else(|| {
-            hd_layout::facts::lent_referent(&self.run.pool, self, t)
-                .filter(|&r| self.copies(r) == Tri::No)
-        })
-    }
-
-    pub(super) fn counted_referent(&self, t: Ty) -> bool {
-        hd_layout::facts::lent_referent(&self.run.pool, self, t).is_some()
-            && hd_layout::facts::promotable_referent(&self.run.pool, self, t).is_none()
     }
 
     /// The item and type arguments a trait call chosen as an impl runs:
@@ -6355,14 +6165,6 @@ impl Env<'_> {
     }
     pub(super) fn declared_write(&self, c: &Callee) -> bool {
         self.declared_may_write(c)
-    }
-    pub(super) fn lane_shape(&self, t: Ty) -> Option<hd_mono::lanes::Shape> {
-        let s = hd_layout::vector_shape(&self.run.pool, self, t)?.ok()?;
-        Some(hd_mono::lanes::Shape {
-            lane: s.lane,
-            lanes: s.lanes,
-            mask: s.mask,
-        })
     }
     pub(super) fn facts_factory(&self, def: DefId) -> bool {
         matches!(

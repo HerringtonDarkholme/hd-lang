@@ -92,7 +92,7 @@ impl Questions for Cleaning:
             else if kind == PROJ_FIELD:
                 field := step & PROJ_INDEX
                 buffer := match data:
-                    .Adt(.Declared(def), _) => def == self.build.buffer_item()
+                    .Adt(.Declared(def), _) => def == self.build.known.buffer
                     _ => false
                 if buffer && field == 0:
                     since = 1

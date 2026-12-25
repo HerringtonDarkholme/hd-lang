@@ -1,1 +1,1 @@
-pub use self.{asker, build, cleaning, cost, facts, env, job, owning, passes, reads}
+pub use self.{asker, build, cleaning, cost, facts, env, job, owning, passes, reads, types}

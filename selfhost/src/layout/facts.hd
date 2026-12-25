@@ -78,8 +78,8 @@ pub fn in_place_parts(cx: &Cx, t: u32, variant: u32?) -> List[u32]?:
 ## Of an enum held in place, whether each variant has no field `counted`
 ## says is counted; empty for any other type, a newtype or a reference
 ## included. The caller excludes open types and `Drop` hooks.
-pub fn in_place_empty_variants[F < FnMut(u32) -> bool](
-    cx: &Cx,
+pub fn in_place_empty_variants[F < FnMut(&mut Cx, u32) -> bool](
+    cx: &mut Cx,
     t: u32,
     mut counted: F,
 ) -> List[bool]:
@@ -91,7 +91,7 @@ pub fn in_place_empty_variants[F < FnMut(u32) -> bool](
     for fields in &*vs:
         let mut empty = true
         for f in fields:
-            if counted(*f):
+            if counted(cx, *f):
                 empty = false
                 break
         out.push(empty)
@@ -256,8 +256,8 @@ tests:
         assert_equal(in_place_parts(&c, n, .None), .Some([t]))
         assert_equal(in_place_parts(&c, d, .None), .Some([t]))
         assert_equal(in_place_parts(&c, s, .None), .None)
-        text := fn(f: u32) -> bool: f == u32(STRING)
-        assert_equal(in_place_empty_variants(&c, e, text), [true, false])
+        text := fn(_c: &mut Cx, f: u32) -> bool: f == u32(STRING)
+        assert_equal(in_place_empty_variants(&mut c, e, text), [true, false])
         outer := newtype(&mut c, 23, n)
         assert_equal(newtype_layers(&c, outer), [outer, n])
 

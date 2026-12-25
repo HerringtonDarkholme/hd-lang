@@ -300,8 +300,7 @@ impl Stage:
         let mut stopped = Refused { what: "" }
         # A copy that should not be is reported by its row, so none moves.
         if owned.uncopied.is_empty():
-            known := &self.build.known
-            vectors := Vectors { simd: known.simd, mask: known.mask }
+            vectors := self.build.known.types.vectors
             match lowering(&mut body, cx, self.build.pool, vectors, &*self.folds.cleaner.gates):
                 .Ok(_) => pass
                 .Err(.Broken(why)) => return self.refused(why)

@@ -159,10 +159,6 @@ pub trait OwnCx {
     /// A resolvable internal name for an owner introduced after checking.
     fn temporary_owner_name(&self) -> hd_base::Symbol;
 
-    /// The declared parameter count, when a source signature is available.
-    fn parameter_count(&self, _item: hd_base::DefId) -> Option<usize> {
-        None
-    }
     /// Whether `ty` holds an inline `Drop` value; open types may be unknown.
     fn holds_drop(&self, _ty: Ty) -> Tri {
         Tri::Maybe
@@ -186,12 +182,6 @@ pub trait OwnCx {
     /// Whether a function type declares a suspending body. This is a type
     /// fact, including for a closure whose item is its creator's item.
     fn function_suspends(&self, _ty: Ty) -> bool {
-        false
-    }
-    /// Whether a function type's row names keys or row parameters. A call
-    /// may construct a temporary context for its concrete row; an empty
-    /// instance or a forwarded open context lowers no copy or release.
-    fn function_has_requirement_row(&self, _ty: Ty) -> bool {
         false
     }
     /// Whether dispatch may load a temporary trait value through a thin
@@ -239,22 +229,6 @@ pub trait OwnCx {
     /// instances, whose types are concrete, and over a generic item's own
     /// body past the instance limit, where a type parameter's value counts.
     fn counted(&self, ty: Ty) -> bool;
-    /// Whether the layout may be exactly one thin local reference, which
-    /// counts nothing. A cold frame keeps that address's object. Open
-    /// instance types may qualify.
-    fn may_frame_referent(&self, _ty: Ty) -> bool {
-        false
-    }
-    /// Whether the concrete value is exactly one counted address, with
-    /// no other representation words. The default supplies no such fact.
-    fn single_counted_address(&self, _ty: Ty) -> bool {
-        false
-    }
-    /// Whether this concrete type is a thin counted reference, `*T`.
-    /// This is a type fact, independent of a reference's storage or uses.
-    fn thin_counted_reference(&self, _ty: Ty) -> bool {
-        false
-    }
     /// Whether place `word` reads a `Buffer`'s room pointer, its `ptr`
     /// field or that field's `address`, through fields and dereferences
     /// only. The room has one owner, the storage holding the buffer
@@ -290,10 +264,6 @@ pub trait OwnCx {
     /// Whether a function value's input of `ty` transfers its native owner
     /// (`FunctionInput::transfer`).
     fn input_transfers(&self, _ty: Ty) -> bool {
-        false
-    }
-    /// Whether `ty` is a mutable reference.
-    fn mutable_ref(&self, _ty: Ty) -> bool {
         false
     }
     /// Whether a call of `callee` adds its two integer arguments and
@@ -401,13 +371,6 @@ pub trait OwnCx {
     fn in_place_struct(&self, _ty: Ty) -> bool {
         false
     }
-    /// An in-place struct declaration's ordered field types, substituted
-    /// at `ty`, including open generic fields. Unlike `parts`, this raw
-    /// declaration fact does not promise that every field can be split.
-    fn struct_fields(&self, _ty: Ty, out: &mut Vec<Ty>) -> bool {
-        out.clear();
-        false
-    }
     /// Whether `ty` is a trait value (`dyn T`, `mut dyn T`): the words of
     /// the counted pointer it is read through, its object held by that
     /// pointer's count. The default answers no.
@@ -423,20 +386,6 @@ pub trait OwnCx {
     /// concrete layout is unavailable to this query. The move pass
     /// splits a base's `Drop` into its other parts' only when this holds.
     fn parts(&self, ty: Ty, variant: Option<u32>, out: &mut Vec<Ty>) -> bool;
-    /// [`OwnCx::parts`], and an enum's variants though it has a Drop
-    /// hook: the parts drop elaboration opens (`pkg.own.elaborate`), of a
-    /// value laid out in place. The default is `parts`.
-    fn drop_parts(&self, ty: Ty, variant: Option<u32>, out: &mut Vec<Ty>) -> bool {
-        self.parts(ty, variant, out)
-    }
-    /// In declaration order, whether each in-place enum variant has no
-    /// counted fields or runtime Drop hook. True means the complete
-    /// answer is available (an empty vector means no splittable enum).
-    /// False leaves explicit cases to `parts`; it proves no default fact.
-    fn empty_variants(&self, _ty: Ty, out: &mut Vec<bool>) -> bool {
-        out.clear();
-        false
-    }
     /// How the body of `item` receives its own parameter `k` of `n`:
     /// `Lent` when its caller keeps the argument alive for the call, so the
     /// body need not own it ([`OwnCx::pass`]'s `Lent`, for a function that
@@ -485,19 +434,6 @@ pub trait OwnCx {
     /// with counted references taken out.
     fn holds_local_ref(&self, ty: Ty) -> bool {
         self.holds_ref(ty) && !self.counted_refs_only(ty)
-    }
-    /// Whether `ty` is a function value's type. Its value stays one value
-    /// whichever local names it. The default answers no.
-    fn function_value(&self, _ty: Ty) -> bool {
-        false
-    }
-    /// Whether a `Closure` of type `ty` makes a closure object, an erased
-    /// function value whose environment a count owns, rather than its own
-    /// type's value laid out in place (`fn.closure.own-type`). Only such an
-    /// object's environment may move to the maker's frame (`frame`, rule
-    /// 8). The default answers no.
-    fn closure_object(&self, _ty: Ty) -> bool {
-        false
     }
     /// Whether a same-value coercion from `from` to `to` lends a counted
     /// reference as a local one (`ref.convert.lend`): the result points

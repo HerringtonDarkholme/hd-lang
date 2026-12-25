@@ -446,8 +446,12 @@ pub struct Members:
     pub parts: List[Part]
 
 pub fn new_cx(pool: Pool, env: Env, wasm64: bool) -> Cx:
+    cx_over(box(pool), env, wasm64)
+
+## Layouts over a pool that others share.
+pub fn cx_over(pool: *mut Pool, env: Env, wasm64: bool) -> Cx:
     Cx {
-        pool: box(pool),
+        pool,
         env,
         wasm64,
         mems: new_dense(),

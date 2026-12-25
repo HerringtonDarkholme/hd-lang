@@ -18,15 +18,8 @@ pub trait Cx {
     fn target(&self) -> hd_base::WasmTarget;
     /// Whether the ownership passes track a value of `t`.
     fn tracked(&self, t: Ty) -> bool;
-    /// Whether releasing a value can run a finalizer or release storage.
-    /// A record holding only local references can be tracked but uncounted.
-    fn release_effect(&self, t: Ty) -> bool {
-        self.tracked(t)
-    }
     /// Whether `t` is a tuple.
     fn tuple(&self, t: Ty) -> bool;
-    /// The type reference type `t` refers to, and whether it is fat.
-    fn ref_target(&self, t: Ty) -> Option<(Ty, bool)>;
     /// The type of struct, tuple or newtype field `k` of `t`; `None`
     /// proves nothing behind a field.
     fn field(&self, _t: Ty, _k: u32) -> Option<Ty> {
@@ -34,11 +27,6 @@ pub trait Cx {
     }
     /// The intrinsic `callee` names, if it names one.
     fn intrinsic(&self, callee: &Callee) -> Option<String>;
-    /// Whether `t` is a mutable local reference, `&mut T`, rather than
-    /// a counted pointer. Distinct borrowed parameters are disjoint.
-    fn mutable_ref(&self, _t: Ty) -> bool {
-        false
-    }
     /// Whether a call of `callee` may write memory its caller reaches
     /// (`hd_tir::own::Summary::writes`).
     fn call_writes(&self, callee: &Callee) -> bool;

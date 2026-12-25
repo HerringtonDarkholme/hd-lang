@@ -324,10 +324,9 @@ pub(crate) fn observe_wire_reasons<'b>(
 }
 
 /// Check, for each instance body the next builds on this thread link,
-/// that pricing it and asking whether
-/// each of its values lives in memory (`Env::memory_value`) leave a
-/// link's layout cache alone: the inliner asks both on threads that also
-/// emit a link's units, whose emission would read what it left there.
+/// that pricing it leaves a link's layout cache alone: the inliner prices
+/// on threads that also emit a link's units, whose emission would read what
+/// it left there.
 pub fn arm_link_layouts() {
     ARMED.with(|a| {
         lock(&a.relaid).clear();
@@ -345,9 +344,8 @@ pub fn take_link_layouts() -> Vec<String> {
     })
 }
 
-/// Asks each of `bodies`' price and its values' memory answers inside a
-/// link's layout cache, and records each whose questions changed that
-/// cache, when [`arm_link_layouts`] armed the run.
+/// Asks each of `bodies`' price inside a link's layout cache, and records
+/// each whose questions changed that cache, when [`arm_link_layouts`] armed the run.
 pub(crate) fn observe_link_layouts<'b>(
     env: &super::Env<'_>,
     bodies: impl FnOnce() -> Vec<(String, &'b Body)>,
@@ -361,9 +359,6 @@ pub(crate) fn observe_link_layouts<'b>(
             .filter(|(_, body)| {
                 let before = hd_layout::cached_answers();
                 let _ = price(env, body);
-                for &t in &body.ty {
-                    let _ = env.memory_value(t);
-                }
                 hd_layout::cached_answers() != before
             })
             .map(|(name, _)| name)

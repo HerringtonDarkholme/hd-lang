@@ -8,18 +8,20 @@
 //! checked body notes that body, by which a later build knows when to build
 //! what used it again.
 
-use super::own::{Traversal, note_reads, reading};
+use super::own::{Traversal, note_reads, reading, room_bytes};
+use super::own_answers::tri;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId};
 use hd_mono::ProgramEnv;
 use hd_mono::facts::SourceEnv;
+use hd_mono::layout::LayoutEnv as _;
 use hd_opt::inline::InlineHint;
 use hd_resolve::ItemData;
 use hd_structure::GeneratedBody;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};
 use hd_tir::own::full_copy::sink::Action;
-use hd_tir::own::{CallMemory, OwnCx, Tri};
+use hd_tir::own::{CallMemory, OwnCx};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
@@ -151,10 +153,22 @@ impl Env<'_> {
             self.walker_trait(),
             self.walker_data_variant(),
             self.walker_data_member(),
+            known.buffer,
+            known.field,
+            known.variant_record,
+            known.ptr,
+            known.suspend,
             known.simd,
             known.mask,
+            known.any,
+            known.inspectable,
+            known.list,
         ];
         let mut words: Vec<u32> = defs.iter().map(|&d| row_of(&mut tables, d)).collect();
+        words.push(self.list_len());
+        let room = room_bytes(self.run.pool.target());
+        // Two words, the low one first, as the wire form writes a `u64`.
+        words.extend([(room & 0xffff_ffff) as u32, (room >> 32) as u32]);
         for ty in [self.fact_items_type(), self.fact_value_type()] {
             words.push(match ty {
                 Some(ty) => tables.ty(ty).ok()?,
@@ -213,8 +227,10 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
-            "type" => self.type_facts(t.ty(r.u32())?, w)?,
-            "item" => self.item_facts(t.def(r.u32())?, w)?,
+            "item" => self.item_facts(r, t, w)?,
+            // Whether a type parameter, a projection or an opaque result
+            // copies, by the bounds written for it.
+            "copies" => w.u8(tri(OwnCx::copies(self, t.ty(r.u32())?))),
             "call" => self.call_facts(&read_callee(r, t)?, w)?,
             "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
             "may_write" => {
@@ -234,8 +250,7 @@ impl Env<'_> {
                     w.u64(through);
                 }
             }
-            "buffer" => self.write_def(self.run.known.buffer, w),
-            "part" | "close" | "reveal" | "choice" | "directory" => {
+            "close" | "reveal" | "choice" | "directory" => {
                 self.type_answer(kind, r, t, w)?;
             }
             "body" | "sole_caller" | "lifted_args" | "lifted" | "once" | "init" | "constant"
@@ -243,69 +258,29 @@ impl Env<'_> {
             "inert_handle" | "supplied" | "counted_build" | "template" => {
                 self.structure_answer(kind, r, t, w)?;
             }
-            "own_type" | "own_parts" | "own_pair" | "own_input" | "laid_field" => {
-                self.own_type_answer(kind, r, t, w)?;
-            }
             _ => self.own_call_answer(kind, r, t, w)?,
         }
         Some(())
     }
 
-    fn type_facts(&self, ty: Ty, w: &mut Message<'_>) -> Option<()> {
-        let open = self.is_open(ty);
-        w.u32(flags(&[
-            self.holds_drop(ty) != Tri::No,
-            OwnCx::counted(self, ty),
-            OwnCx::copies(self, ty) == Tri::Yes,
-            open,
-            OwnCx::tracked(self, ty),
-            !open && self.own_drop(ty) != Tri::No,
-        ]));
-        let variants = Env::logical_variants(self, ty).and_then(|n| u32::try_from(n).ok());
-        if let Some(n) = opt(variants, w) {
-            w.u32(n);
+    /// The records of the items a question names, over one set of tables
+    /// (`pkg.program.facts.read_items`).
+    fn item_facts(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Message<'_>) -> Option<()> {
+        let mut tables = self.blank(w);
+        let mut out = Writer::default();
+        for _ in 0..r.count() {
+            self.declaration(t.def(r.u32())?, &mut tables, &mut out)?;
         }
-        if let Some(s) = opt(self.lane_shape(ty), w) {
-            w.u8(s.lane as u8);
-            w.u32(s.lanes);
-            w.u8(u8::from(s.mask));
-        }
-        // An open type has no layout: one value in a local, no referent.
-        let (by_address, contains_memory) = self.memory_value(ty);
-        w.u32(flags(&[
-            !open && Env::reference(self, ty),
-            by_address,
-            contains_memory,
-            open || self.counted_referent(ty),
-            self.fact_handle_type(ty),
-        ]));
-        let (scalars, in_memory) = self.moved_shape(ty);
-        w.u32(u32::try_from(scalars).ok()?);
-        w.u8(u8::from(in_memory));
-        w.u32(u32::try_from(self.closure_image(ty)).ok()?);
-        let referents = [Self::lent_referent, Self::rooted_referent]
-            .map(|of| if open { None } else { of(self, ty) });
-        if let Some(referents) = opt(
-            referents.iter().any(Option::is_some).then_some(referents),
-            w,
-        ) {
-            let mut tables = self.blank(w);
-            let mut rows = [NONE; 2];
-            for (row, ty) in rows.iter_mut().zip(referents) {
-                if let Some(ty) = ty {
-                    *row = tables.ty(ty).ok()?;
-                }
-            }
-            w.tell(tables.finish());
-            w.u32(rows[0]);
-            w.u32(rows[1]);
-        }
+        w.tell(tables.finish());
+        w.bytes.extend(out.bytes);
         Some(())
     }
 
-    fn item_facts(&self, def: DefId, w: &mut Message<'_>) -> Option<()> {
+    /// One item's record: its declaration, its signature and its data.
+    fn declaration(&self, def: DefId, tables: &mut TableWriter<'_>, w: &mut Writer) -> Option<()> {
+        let item = self.p.items.get(def);
         let data = |d: DefId| self.p.items.get(d).map(|i| &i.data);
-        if data(def).is_none() {
+        if item.is_none() {
             // A default's signature is its checked body's.
             note_reads(&[def]);
         }
@@ -318,6 +293,7 @@ impl Env<'_> {
         let signature = self.signature(def);
         let of_signature =
             |on: fn(&(Vec<Ty>, bool, bool)) -> bool| signature.as_ref().is_some_and(on);
+        let attrs = item.and_then(hd_resolve::Item::fn_attrs);
         w.u32(flags(&[
             self.facts_factory(def),
             self.reads_fact(def),
@@ -336,6 +312,12 @@ impl Env<'_> {
             of_signature(|s| s.2),
             self.generic_rows(owner).contains(&true),
             in_impl,
+            self.sig(def).is_some(),
+            attrs.is_some_and(hd_resolve::FnAttrs::takes_site),
+            OwnCx::has_requirement_row(self, def),
+            item.and_then(|i| i.value_attrs())
+                .is_some_and(|a| a.not_copy),
+            self.has_drop(def),
         ]));
         if let Some(name) = opt(ProgramEnv::intrinsic(self, def), w) {
             w.str(&name);
@@ -349,27 +331,72 @@ impl Env<'_> {
             InlineHint::Shared | InlineHint::Single(_) | InlineHint::Never => 3,
         });
         let arity = |(up, _)| if in_impl { 0 } else { self.trait_arity(up) };
-        w.u32(u32::try_from(up.map_or(0, |(_, count)| count)).ok()?);
-        w.u32(u32::try_from(up.map_or(0, arity)).ok()?);
-        let mut tables = self.blank(w);
-        let owner = tables.def(owner);
-        let up = up.map_or(NONE, |(up, _)| tables.def(up));
-        let result = match Env::result(self, def) {
+        let counts = [
+            self.trait_arity(def),
+            up.map_or(0, |(_, count)| count),
+            up.map_or(0, arity),
+        ];
+        for n in counts {
+            w.u32(u32::try_from(n).ok()?);
+        }
+        w.u32(tables.def(owner));
+        w.u32(up.map_or(NONE, |(up, _)| tables.def(up)));
+        w.u32(match Env::result(self, def) {
             Some(ty) => tables.ty(ty).ok()?,
             None => NONE,
+        });
+        let mut rows = |types: &mut dyn ExactSizeIterator<Item = Ty>, w: &mut Writer| {
+            w.u32(u32::try_from(types.len()).ok()?);
+            for ty in types {
+                w.u32(tables.ty(ty).ok()?);
+            }
+            Some(())
         };
-        let params = (signature.iter().flat_map(|s| &s.0))
-            .map(|&ty| tables.ty(ty).ok())
-            .collect::<Option<Vec<_>>>()?;
-        w.tell(tables.finish());
-        for word in [owner, up, result] {
-            w.u32(word);
-        }
-        w.len_of(&params);
-        for row in params {
-            w.u32(row);
+        let params = signature.map_or_default(|s| s.0);
+        rows(&mut params.into_iter(), w)?;
+        match data(def) {
+            Some(ItemData::Struct(fields, _)) => {
+                w.u8(1);
+                rows(&mut fields.iter().map(|f| f.ty), w)?;
+            }
+            Some(ItemData::Enum {
+                shared, variants, ..
+            }) => {
+                w.u8(2);
+                rows(&mut shared.iter().map(|f| f.ty), w)?;
+                w.len_of(variants);
+                for v in variants {
+                    rows(&mut v.fields.iter().map(|f| f.ty), w)?;
+                }
+            }
+            Some(ItemData::Newtype(base, _)) => {
+                w.u8(3);
+                w.u32(tables.ty(*base).ok()?);
+            }
+            Some(ItemData::Impl {
+                self_ty,
+                trait_args,
+                ..
+            }) => {
+                w.u8(4);
+                w.u32(tables.ty(*self_ty).ok()?);
+                w.u32(tables.list(*trait_args).ok()?);
+            }
+            _ => w.u8(0),
         }
         Some(())
+    }
+
+    /// The place of a list's length among its fields.
+    fn list_len(&self) -> u32 {
+        let names = self.run.names();
+        let fields = match self.p.items.get(self.run.known.list).map(|i| &i.data) {
+            Some(ItemData::Struct(fields, _)) => &fields[..],
+            _ => &[],
+        };
+        (fields.iter())
+            .position(|f| names.text(f.name) == "len")
+            .map_or(NONE, hd_tir::ir::u32_of)
     }
 
     fn call_facts(&self, callee: &Callee, w: &mut Message<'_>) -> Option<()> {
@@ -419,13 +446,6 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
-            "part" => {
-                let ty = t.ty(r.u32())?;
-                let variant = Some(r.u32()).filter(|&v| v != NONE);
-                if let Some(ty) = opt(self.field_part(ty, variant, r.u32()), w) {
-                    self.write_ty(ty, w)?;
-                }
-            }
             "close" => {
                 let ty = hd_mono::close(&self.run.pool, self, t.ty(r.u32())?);
                 if let Some(ty) = opt((ty != Ty::POISON).then_some(ty), w) {
