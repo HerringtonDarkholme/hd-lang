@@ -322,7 +322,9 @@ fn note_template(cx: &BodyCx<'_>, body: &Body) {
         return;
     };
     for x in 0..body.len() {
-        let named = match body.callee(x).filter(|_| body.tags[x].is_call()) {
+        // Another instruction's words are no record of a callee.
+        let callee = body.tags[x].is_call().then(|| body.callee(x)).flatten();
+        let named = match callee {
             Some(Callee::Item { def, .. }) => def,
             Some(Callee::TraitMethod { trait_, method, .. }) => {
                 if trait_ == cx.names.known.structure
