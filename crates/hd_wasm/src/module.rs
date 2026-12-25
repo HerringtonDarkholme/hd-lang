@@ -2783,6 +2783,11 @@ impl Module {
         f
     }
 
+    /// What the link prepared, for a unit of its own ([`Module::emit_unit`]).
+    pub(crate) fn shared(&self) -> &Arc<Facts> {
+        &self.facts
+    }
+
     /// The class of an address on the module's target ([`Val::pointer`]).
     #[must_use]
     pub fn ptr(&self) -> Val {

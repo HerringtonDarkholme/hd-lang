@@ -54,7 +54,7 @@ pub(crate) use ctx::ctx_lookup;
 pub(crate) use ctx::key_id;
 mod drop_flags;
 pub(crate) use ctx::slot_ctx;
-mod dyn_value;
+pub(crate) mod dyn_value;
 pub(crate) use dyn_value::slot_call;
 mod excl;
 pub(crate) use excl::collect_loans;
@@ -294,6 +294,24 @@ fn shim(
     body_func(input, m, &own, 0, &calls, &b)
 }
 
+/// The ownership boundary of body `b` of `item`, which no link pass
+/// settled: a generated body's.
+fn boundary_of(
+    input: &Input<'_>,
+    b: &Body,
+    targets: &HashMap<u32, Target>,
+    item: DefId,
+    cold: bool,
+    lends: u64,
+) -> std::sync::Arc<hd_tir::own::boundary::Boundary> {
+    let inputs = promote::boundary_inputs(input, b, targets, item, cold, lends);
+    let topo = hd_tir::ir::Topology::new(b);
+    let work = &mut crate::work::loan_queries;
+    let mut boundary = hd_tir::own::boundary::plan(b, &topo, input.own_cx, &inputs, work);
+    promote::short_loans(input, b, &topo, &mut boundary);
+    std::sync::Arc::new(boundary)
+}
+
 /// The function of body `b`'s sub-body `sub`, the instance `own`, whose
 /// call targets are `targets`.
 fn body_func<'i>(
@@ -318,15 +336,7 @@ fn body_func<'i>(
         .unwrap_or_default();
     let settled = inst.and_then(|id| (input.boundary)(id));
     let boundary = settled.map_or_else(
-        || {
-            let inputs =
-                promote::boundary_inputs(input, b, targets, item, own.cold.is_some(), own.lends);
-            let topo = hd_tir::ir::Topology::new(b);
-            let work = &mut crate::work::loan_queries;
-            let mut boundary = hd_tir::own::boundary::plan(b, &topo, input.own_cx, &inputs, work);
-            promote::short_loans(input, b, &topo, &mut boundary);
-            std::sync::Arc::new(boundary)
-        },
+        || boundary_of(input, b, targets, item, own.cold.is_some(), own.lends),
         |s| s.boundary(input, b),
     );
     // Sibling sub-bodies share these facts, made by the first that asks.
@@ -1021,29 +1031,22 @@ fn sub_param_locals(b: &Body, sub: u16) -> Vec<hd_base::LocalId> {
 fn adapter(input: &Input<'_>, m: &mut Module, id: InstId) -> StageResult<Func> {
     let item = input.collected.table.item[id.idx()];
     // Collection resolves every adapter's one target (`scan_adapter`).
-    match input.collected.calls[id.idx()][&0].clone() {
-        Target::Call(ct)
-            if ct.kind == TargetKind::Instance && !input.env.transfer_adapter(ct.item, ct.args) =>
-        {
-            forward(
-                input,
-                m,
-                item,
-                (ct.item, ct.args),
-                ct.ret,
-                Sym::Inst(ct.key),
-                (
-                    ct.lends,
-                    input.env.return_loan_parameter(ct.item, ct.args).is_some(),
-                ),
-            )
-        }
-        target => {
-            let (sym, ret) = call_func(input, m, id, target)?;
-            let args = input.collected.table.args[id.idx()];
-            forward(input, m, item, (item, args), ret, sym, (0, false))
-        }
-    }
+    let target = &input.collected.calls[id.idx()][&0];
+    let Some(ct) = forwards(input, target) else {
+        let (sym, ret) = call_func(input, m, id, target.clone())?;
+        let args = input.collected.table.args[id.idx()];
+        return forward(input, m, item, (item, args), ret, sym, (0, false));
+    };
+    let borrowed_result = input.env.return_loan_parameter(ct.item, ct.args).is_some();
+    forward(
+        input,
+        m,
+        item,
+        (ct.item, ct.args),
+        ct.ret,
+        Sym::Inst(ct.key),
+        (ct.lends, borrowed_result),
+    )
 }
 
 /// The function of adapter `id`'s call body, one call of its item through
@@ -1059,40 +1062,95 @@ fn call_func(
     target: Target,
 ) -> StageResult<(Sym, Ty)> {
     let t = &input.collected.table;
-    let (item, args, key) = (t.item[id.idx()], t.args[id.idx()], t.key[id.idx()]);
-    let (pool, env) = (input.pool, input.env);
-    let ret = subst(pool, env, item, args, env.ret(item).unwrap_or(Ty::VOID));
-    // A suspending item's call is its cold constructor, whose frame the
-    // function returns (`fn.ref.suspending`).
-    let cold = env.suspends(item).then(|| {
-        pool.intern_ty(&TyData::Adt(
-            AdtId::Declared(env.suspend_def()),
-            pool.list(&[ret]),
-        ))
-    });
+    let (item, args) = (t.item[id.idx()], t.args[id.idx()]);
     // Collection built this body, one `Call` of `target`.
     let b = (input.body)(id).expect("collection built the adapter's call body");
-    // cost: the same first-match scan, retaining instruction ids.
-    let call = (0u32..=u32::MAX)
-        .zip(&b.tags)
-        .find_map(|(i, &t)| (t == Tag::Call).then_some(i))
-        .expect("one call");
-    let calls = HashMap::from_iter([(call, target)]);
-    let mut k = hd_base::StableHasher::new("linear-adapter-call");
-    k.hash(key);
+    let call = CallBody::of(input, id, b);
+    let calls = HashMap::from_iter([(call.at, target)]);
     let own = Own {
         item,
         args,
         sub: Sub::Body(0),
-        key: k.finish(),
-        cold,
+        key: call.key,
+        cold: call.cold,
         lends: 0,
         indirect: None,
     };
     let f = body_func(input, m, &own, 0, &calls, b)?;
     let sym = Sym::Inst(own.key);
     m.define(sym.clone(), f);
-    Ok((sym, ret))
+    Ok((sym, call.ret))
+}
+
+/// The call body of an adapter ([`call_func`]).
+pub(crate) struct CallBody {
+    /// Its key.
+    pub key: Hash128,
+    /// Its one `Call`.
+    pub at: u32,
+    /// The item's result, and the suspension the function gives instead
+    /// for a suspending item: the item's call is its cold constructor,
+    /// whose frame the function returns (`fn.ref.suspending`).
+    pub ret: Ty,
+    pub cold: Option<Ty>,
+}
+
+impl CallBody {
+    /// Adapter `id`'s, whose body is `b`.
+    pub(crate) fn of(input: &Input<'_>, id: InstId, b: &Body) -> Self {
+        let t = &input.collected.table;
+        let (item, args) = (t.item[id.idx()], t.args[id.idx()]);
+        let (pool, env) = (input.pool, input.env);
+        let ret = subst(pool, env, item, args, env.ret(item).unwrap_or(Ty::VOID));
+        let cold = env.suspends(item).then(|| {
+            pool.intern_ty(&TyData::Adt(
+                AdtId::Declared(env.suspend_def()),
+                pool.list(&[ret]),
+            ))
+        });
+        // cost: the same first-match scan, retaining instruction ids.
+        let at = (0u32..=u32::MAX)
+            .zip(&b.tags)
+            .find_map(|(i, &t)| (t == Tag::Call).then_some(i))
+            .expect("one call");
+        let mut k = hd_base::StableHasher::new("linear-adapter-call");
+        k.hash(t.key[id.idx()]);
+        Self {
+            key: k.finish(),
+            at,
+            ret,
+            cold,
+        }
+    }
+
+    /// Its ownership boundary, whose one call reaches `target`.
+    pub(crate) fn boundary(
+        &self,
+        input: &Input<'_>,
+        id: InstId,
+        b: &Body,
+        target: Target,
+    ) -> std::sync::Arc<hd_tir::own::boundary::Boundary> {
+        let calls = HashMap::from_iter([(self.at, target)]);
+        let item = input.collected.table.item[id.idx()];
+        boundary_of(input, b, &calls, item, self.cold.is_some(), 0)
+    }
+}
+
+/// The call an adapter of `target` forwards to itself; `None` when it needs
+/// a call body ([`adapter`]).
+pub(crate) fn forwards<'t>(
+    input: &Input<'_>,
+    target: &'t Target,
+) -> Option<&'t hd_mono::CallTarget> {
+    match target {
+        Target::Call(ct)
+            if ct.kind == TargetKind::Instance && !input.env.transfer_adapter(ct.item, ct.args) =>
+        {
+            Some(ct)
+        }
+        _ => None,
+    }
 }
 
 /// The closure code of a reference to `item` that forwards its

@@ -6,10 +6,10 @@
 //! Adapters read the receiver through its address using the method's ABI.
 
 use crate::op::Op as I;
-use hd_base::StageResult;
+use hd_base::{DefId, StageResult};
 use hd_mono::dyn_graph::DynPaths;
 use hd_mono::{SlotRecv, Target, TargetKind, VTable, VTableId};
-use hd_types::{Ty, TyData};
+use hd_types::{InternPool, Ty, TyData, TyList};
 
 use super::Em;
 use super::refs::ref_layout;
@@ -18,16 +18,52 @@ use crate::layout::{Leaf, LeafOps as _, Part, kind, mem as mem_of, one_ref_first
 use crate::module::{HEAP, Ins, Val, mem};
 use crate::rt::{Helper, RefRead, TypeIdParts};
 
+pub(crate) fn is_dyn(pool: &InternPool, t: Ty) -> bool {
+    matches!(pool.get(t), TyData::TraitValue { .. })
+}
+
+/// The type `ty` names through any number of references.
+pub(crate) fn referent(pool: &InternPool, mut ty: Ty) -> Ty {
+    while let TyData::Ref { inner, .. } = pool.get(ty) {
+        ty = inner;
+    }
+    ty
+}
+
+/// The trait, at its arguments, whose vtable a value of trait value type
+/// `t` holds: a `dyn Any` is laid out as a `dyn Inspectable` (`hd_mono`'s
+/// vtable of a coercion to `Any`). `None` for a type of another kind.
+pub(crate) fn table_trait(input: &crate::Input<'_>, t: Ty) -> Option<(DefId, TyList)> {
+    let TyData::TraitValue { def, args, .. } = input.pool.get(t) else {
+        return None;
+    };
+    let sealed = input.env.decls().sealed();
+    Some(if def == sealed.any && sealed.inspectable != DefId::NONE {
+        (sealed.inspectable, TyList::EMPTY)
+    } else {
+        (def, args)
+    })
+}
+
+/// Trait `trait_` at the arguments that lead `targs`, those of a call of
+/// one of its methods.
+pub(crate) fn called_trait(
+    input: &crate::Input<'_>,
+    trait_: DefId,
+    targs: TyList,
+) -> (DefId, TyList) {
+    let targs = input.pool.list_items(targs);
+    let n = input.env.trait_arity(trait_).min(targs.len());
+    (trait_, input.pool.list(&targs[..n]))
+}
+
 impl Em<'_, '_, '_> {
     fn is_dyn(&self, t: Ty) -> bool {
-        matches!(self.pool().get(t), TyData::TraitValue { .. })
+        is_dyn(self.pool(), t)
     }
 
-    pub(super) fn dyn_value_ty(&self, mut ty: Ty) -> Ty {
-        while let TyData::Ref { inner, .. } = self.pool().get(ty) {
-            ty = inner;
-        }
-        ty
+    pub(super) fn dyn_value_ty(&self, ty: Ty) -> Ty {
+        referent(self.pool(), ty)
     }
 
     /// The trait value that `value`, perhaps through more references,
@@ -395,18 +431,8 @@ impl Em<'_, '_, '_> {
             self.retained_before_result.insert(i);
         }
         let from = read.as_ref().map_or(source, |v| v.0);
-        let to = self.ty(i);
-        let TyData::TraitValue { def, args, .. } = self.pool().get(to) else {
-            unreachable!("a trait-value coercion is to a trait value");
-        };
-        // A `dyn Any` is laid out as a `dyn Inspectable` (`hd_mono`'s
-        // vtable of a coercion to `Any`).
-        let sealed = self.env().decls().sealed();
-        let to = if def == sealed.any && sealed.inspectable != hd_base::DefId::NONE {
-            (sealed.inspectable, hd_types::TyList::EMPTY)
-        } else {
-            (def, args)
-        };
+        // ruled out: a trait-value coercion is to a trait value.
+        let to = super::required(table_trait(self.input, self.ty(i)), "a trait value");
         // Checking widens only to a supertrait (trait.dyn.widen).
         let path = self.steps(from, to)?;
         if let Some((_, value, _)) = &read {
@@ -442,12 +468,8 @@ impl Em<'_, '_, '_> {
         trait_: hd_base::DefId,
         targs: hd_types::TyList,
     ) -> StageResult<Vec<u32>> {
-        let pool = self.pool();
-        let targs = pool.list_items(targs);
-        let n = self.env().trait_arity(trait_).min(targs.len());
-        let want = pool.list(&targs[..n]);
         // Checking finds a trait value's methods in its trait and supertraits.
-        self.steps(recv, (trait_, want))
+        self.steps(recv, called_trait(self.input, trait_, targs))
     }
 
     /// The loads from the vtable of trait value type `at` to its
