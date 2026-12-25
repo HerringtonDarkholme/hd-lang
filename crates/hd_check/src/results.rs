@@ -265,7 +265,7 @@ impl Results {
     /// A template names `def`: a private callable with an omitted result
     /// type follows the public signature rules, so it is an error, once at
     /// its declaration (`module.package.template-private.result`).
-    fn template_names(&mut self, cx: &BodyCx<'_>, def: DefId) {
+    pub(crate) fn template_names(&mut self, cx: &BodyCx<'_>, def: DefId) {
         let Some(omits) = self.omits.get(&def).copied().filter(|o| o.ret) else {
             return;
         };

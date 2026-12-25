@@ -271,6 +271,10 @@ pub(crate) fn body(
         None => return Ok(None),
         Some(Answer::Checked(body, beside)) => (body, beside),
         Some(Answer::Refused(body)) => {
+            // Its error is reported: what it calls is not known.
+            if let Some(template) = template_of(cx, key.def) {
+                crate::results::note_structure_read(cx, template);
+            }
             let facts = RowFacts {
                 fuel_left: Some(cx.fuel),
                 ..RowFacts::default()
@@ -283,6 +287,7 @@ pub(crate) fn body(
     let ret = body
         .value_ty(body.sub_root[0])
         .ok_or_else(|| bug(cx, def, "its body has no root block"))?;
+    note_template(cx, &body);
     let facts = facts_of(cx, &body, 0..body.len(), &beside.taken);
     cx.init.borrow_mut().facts.insert(def, facts);
     let facts = RowFacts {
@@ -290,6 +295,50 @@ pub(crate) fn body(
         fuel_left: Some(cx.fuel),
     };
     Ok(Some((body, ret, facts)))
+}
+
+/// The template that `def` is a method of.
+fn template_of(cx: &BodyCx<'_>, def: DefId) -> Option<DefId> {
+    let ItemData::Method { owner, .. } = &cx.lookup.item(def)?.data else {
+        return None;
+    };
+    let ItemData::Impl { kind, .. } = &cx.lookup.item(*owner)?.data else {
+        return None;
+    };
+    matches!(
+        kind,
+        ImplKind::Template | ImplKind::TupleTemplate | ImplKind::UnionTemplate
+    )
+    .then_some(*owner)
+}
+
+/// Notes what the module's checks ask of a template's body, as
+/// [`crate::ck::Ck`] does while it checks one: that it calls `Structure`'s
+/// `walk`, `describe` or `build` (`annot.template.body`), and each callable
+/// it names (`module.package.template-private.result`). Cost: one lookup for
+/// a body of no template, one pass over the instructions for a template's.
+fn note_template(cx: &BodyCx<'_>, body: &Body) {
+    let Some(owner) = template_of(cx, body.item) else {
+        return;
+    };
+    for x in 0..body.len() {
+        let named = match body.callee(x).filter(|_| body.tags[x].is_call()) {
+            Some(Callee::Item { def, .. }) => def,
+            Some(Callee::TraitMethod { trait_, method, .. }) => {
+                if trait_ == cx.names.known.structure
+                    && (cx.lookup.item(method)).is_some_and(|m| {
+                        matches!(cx.names.syms.resolve(m.name), "walk" | "describe" | "build")
+                    })
+                {
+                    crate::results::note_structure_read(cx, owner);
+                }
+                method
+            }
+            None if body.tags[x] == Tag::ItemRef => DefId::from_raw(body.data[x][0]),
+            None => continue,
+        };
+        cx.results.borrow_mut().template_names(cx, named);
+    }
 }
 
 /// A stage's stop on `def`: `why`.
