@@ -1,4 +1,5 @@
 ## The passes by name, over the functions of one link, for the test tools.
+use pkg.wasm_opt.bases
 use pkg.wasm_opt.blocks
 use pkg.wasm_opt.buried
 use pkg.wasm_opt.coalesce
@@ -6,11 +7,15 @@ use pkg.wasm_opt.constant
 use pkg.wasm_opt.counts
 use pkg.wasm_opt.counts.Summary
 use pkg.wasm_opt.empty_loops
+use pkg.wasm_opt.fill
 use pkg.wasm_opt.locals
 use pkg.wasm_opt.minmax
+use pkg.wasm_opt.peel
+use pkg.wasm_opt.rotate
 use pkg.wasm_opt.shrink_wrap
 use pkg.wasm_opt.static_values
 use pkg.wasm_opt.static_values.Values
+use pkg.wasm_opt.strides
 use pkg.wasm_opt.subject.Link
 
 ## Runs `name` on each function of `l`.
@@ -38,6 +43,12 @@ pub fn apply(name: string, l: &mut Link) -> void:
             "empty-loops" => _ := empty_loops.run(f)
             "minmax" => _ := minmax.run(f)
             "shrink-frame" => _ := shrink_wrap.run(f, env)
+            "loop-bases" =>
+                _ := bases.run(f, env)
+                _ := strides.run(f)
+            "fill" => _ := fill.run(f)
+            "rotate" => _ := rotate.run(f)
+            "peel" => _ := peel.run(f, env, &[])
             _ => panic("no pass $name")
 
 # Which parameters of each function hold only constants. A symbol that a

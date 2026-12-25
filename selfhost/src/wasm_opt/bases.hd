@@ -1,0 +1,184 @@
+## Rule 22: an innermost loop's element base with the header's offset folded
+## in, in a local of its own (#2863, `crates/hd_wasm/src/opt/bases.rs`).
+##
+## A list's element is at `b + i * size + 16`: the header's bytes are the
+## access's offset. An AArch64 memory operand takes an index register or an
+## immediate, never both, so Cranelift adds an extended add to the path from
+## the index to each such access. Here, in an innermost loop that never writes
+## `b`, where every read of `b` is an operand of an `i32.add` whose sum is the
+## address of a heap access at an offset `k >= c > 0`, `c` the least, `b + c`
+## is computed once before the loop and each offset drops to `k - c`. This is
+## loop-invariant code motion of the address's constant part, as LLVM's
+## `LoopStrengthReduce` folds it into a base register for targets whose
+## addressing modes cannot take both (`isLegalAddressingMode`).
+##
+## The sum is the same address: every emitted access is in bounds, so neither
+## form wraps. A read of `b` the loop kept would keep it live beside the new
+## local, so the rule takes `b` only when it rewrites all of them.
+##
+## Cost: O(instructions + locals): innermost loops share no instruction; each
+## is scanned twice, an access's operands found by one lookup in the body's
+## operand runs; one rebuild.
+use pkg.emit.op
+use pkg.emit.op.Op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.{Env, facts}
+use pkg.wasm_opt.ins.{
+    NONE,
+    NOWHERE,
+    arg,
+    class_of,
+    code,
+    edit,
+    get,
+    i32c,
+    ins,
+    new_local,
+    set,
+    with_offset,
+    writes_local,
+}
+use pkg.wasm_opt.operands.lazy
+use pkg.wasm_opt.structure.structure
+use pkg.wasm_opt.threads.OPERAND_REACH
+
+# What one local does in the loop that stamps it: its reads, those that are a
+# base and their least offset, whether the loop writes it, and its number once
+# it is taken.
+struct Use:
+    at: usize = NOWHERE
+    reads: u32 = 0
+    hits: u32 = 0
+    least: u32 = NONE
+    written: bool = false
+    taken: u32 = NONE
+
+struct Base:
+    at: usize
+    local: u32
+    offset: u32
+
+# The offset of the heap access `i`, when it is a load or store of a number
+# at a positive offset.
+fn offset_of(i: &Ins) -> u32?:
+    match i:
+        .Op(o) if o.a > 0 && o.a <= 0xFFFF_FFFF && o.b >> 32 == 0 && with_offset(i, 0).is_some() =>
+            .Some(u32(o.a))
+        _ => .None
+
+pub fn run(f: &mut Func, env: &Env) -> bool:
+    if f.memory64:
+        return false
+    s := structure(f)
+    let mut uses: List[Use] = [for _ in 0..f.params.len() + f.locals.len() => Use {}]
+    let mut bases: List[Base] = []
+    # The base that a read or an access takes.
+    let mut change: List[u32] = List::filled(f.body.len(), NONE)
+    let mut ops = lazy()
+    b := &f.body
+    for at in s.innermost(b):
+        end := s.end[at]
+        for k in at + 1..end:
+            c := code(&b[k])
+            if c == op.LOCAL_GET || writes_local(c):
+                u := &mut uses[arg(&b[k])]
+                if u.at != at:
+                    *u = Use { at }
+                if c == op.LOCAL_GET:
+                    u.reads += 1
+                else:
+                    u.written = true
+        # Each candidate read, and its access.
+        let mut found: List[(usize, usize)] = []
+        for p in at + 1..end:
+            let .Some(offset) = offset_of(&b[p]) else:
+                continue
+            # The address's last instruction: the one before a load, or
+            # before the run of a store's value.
+            let last = p
+            if !facts(&b[p]).loads():
+                match ops.start(b, env, p, OPERAND_REACH):
+                    .Some(start) => last = start
+                    .None => continue
+            if last < at + 3 || code(&b[last - 1]) != op.I32_ADD:
+                continue
+            sum := last - 1
+            # Either operand of the sum may be the base.
+            under := match ops.start(b, env, sum, OPERAND_REACH):
+                .Some(start) if start > at + 1 => start - 1
+                _ => sum - 1
+            for g in [sum - 1, under]:
+                if code(&b[g]) == op.LOCAL_GET:
+                    x := arg(&b[g])
+                    if !uses[x].written && class_of(f, usize(x)) == 0:
+                        uses[x].hits += 1
+                        if offset < uses[x].least:
+                            uses[x].least = offset
+                        found.push((g, p))
+                        break
+        for (g, p) in &found:
+            x := arg(&b[g])
+            u := &mut uses[x]
+            if u.hits != u.reads:
+                continue
+            if u.taken == NONE:
+                u.taken = u32(bases.len())
+                bases.push(Base { at, local: x, offset: u.least })
+            change[g] = u.taken
+            change[p] = u.taken
+    if bases.is_empty():
+        return false
+    locals := [for _ in &bases => new_local(f, 0)]
+    let mut e = edit(f, 4 * bases.len())
+    let next: usize = 0
+    for k in 0..change.len():
+        while next < bases.len() && bases[next].at == k:
+            base := &bases[next]
+            e.upto(k)
+            e.put(
+                &[get(base.local), i32c(base.offset), ins(op.I32_ADD), set(locals[next])],
+                k,
+                k + 1,
+            )
+            next += 1
+        n := change[k]
+        if n == NONE:
+            continue
+        e.upto(k)
+        match e.body[k]:
+            .Op(o) if o.code != op.LOCAL_GET =>
+                lowered := Op {
+                    code: o.code,
+                    a: o.a - u64(bases[n].offset),
+                    b: o.b,
+                    simd: o.simd,
+                }
+                e.one(.Op(lowered), k)
+            _ => e.one(get(locals[n]), k)
+        e.skip(k + 1)
+    e.finish(f)
+    true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+
+    fn ran(body: string) -> string:
+        let mut f = case(2, 1, body)
+        if run(&mut f, &Env {}): text(&f) else: "stays"
+
+    it("an invariant base takes the least offset before the loop"):
+        assert_equal(
+            ran("Loop; get 0; get 1; I32Add; I32Load8U 16 0 0; Drop; get 1; get 0; I32Add; i32 7; I32Store8 17 0 0; get 1; i32 1; I32Add; tee 1; BrIf 0; End"),
+            "get 0; i32 16; I32Add; set 3; Loop; get 3; get 1; I32Add; I32Load8U 0 0 0; Drop; get 1; get 3; I32Add; i32 7; I32Store8 1 0 0; get 1; i32 1; I32Add; tee 1; BrIf 0; End",
+        )
+
+    it("a base the loop writes or reads elsewhere, or of an outer loop, stays"):
+        one := "get 0; get 1; I32Add; I32Load8U 16 0 0; Drop"
+        for body in [
+            "Loop; $one; get 1; set 0; get 1; BrIf 0; End",
+            "Loop; $one; get 0; Drop; get 1; BrIf 0; End",
+            "Loop; $one; Loop; End; get 1; BrIf 0; End",
+            "Loop; get 0; get 1; I32Add; I32Load8U 0 0 0; Drop; End",
+        ]:
+            assert_equal(ran(body), "stays")

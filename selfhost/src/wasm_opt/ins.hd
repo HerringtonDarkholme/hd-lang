@@ -113,6 +113,13 @@ pub fn i32c(bits: u32) -> Ins:
 pub fn i64c(bits: u64) -> Ins:
     .Op(with(op.I64_CONST, bits))
 
+## Whether the instructions from `at` have the codes `codes`.
+pub fn shaped(b: &List[Ins], at: usize, codes: &List[u8]) -> bool:
+    for k in 0..codes.len():
+        if code_at(b, at + k) != codes[k]:
+            return false
+    true
+
 ## `code`, a block, loop or `if`, of no result.
 pub fn void_of(code: u8) -> Ins:
     ins(code)
@@ -278,6 +285,15 @@ impl Edit:
         for k in from..to:
             self.out.push(self.body[k])
         self.origins.copy(from, to)
+
+    ## Appends `i`, with the origin of `at`.
+    pub fn one(&mut self, i: Ins, at: usize) -> void:
+        self.out.push(i)
+        self.origins.copy(at, at + 1)
+
+    ## How many instructions it has written.
+    pub fn len(&self) -> usize:
+        self.out.len()
 
     ## Leaves out the instructions up to `to`.
     pub fn skip(&mut self, to: usize) -> void:

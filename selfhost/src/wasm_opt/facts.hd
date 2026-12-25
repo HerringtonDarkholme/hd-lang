@@ -422,6 +422,10 @@ impl Facts:
     pub fn writes_memory(self) -> bool:
         self.has(WRITES_MEMORY)
 
+    ## Whether it orders memory between threads.
+    pub fn syncs(self) -> bool:
+        self.has(SYNC) && !self.has(CALLS)
+
     ## Whether it loads one value from one address and does nothing else.
     pub fn loads(self) -> bool:
         (

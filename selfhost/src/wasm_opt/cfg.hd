@@ -22,8 +22,9 @@ pub struct Cfg:
     ## Every edge leads to a later block: the body has no loop.
     pub forward: bool
 
-# Appends where control goes after instruction `at`.
-fn targets(body: &List[Ins], s: &Structure, at: usize, out: &mut List[usize]) -> void:
+## Appends where control goes after instruction `at`; past the body for the
+## function's end.
+pub fn targets(body: &List[Ins], s: &Structure, at: usize, out: &mut List[usize]) -> void:
     c := code(&body[at])
     if c == op.IF:
         out.push(at + 1)

@@ -1,0 +1,167 @@
+## Carries an element's address when an innermost loop uses both the current
+## and the next element (`crates/hd_wasm/src/opt/bases/strides.rs`): `base +
+## i * scale` and `base + (i + step) * scale`, where `i` steps by `step` at the
+## latch, become one local and its sum with `step * scale`. As in LLVM
+## `LoopStrengthReduce`, a new recurrence is charged and taken only when it
+## saves instructions. The arithmetic is modular, so the law holds on a wrap
+## too.
+##
+## Cost: O(instructions + locals): disjoint innermost loops, a constant
+## lookahead per instruction and one rebuild.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.ins.{NOWHERE, arg, code, edit, get, i32c, ins, new_local, set, shaped, writes_local}
+use pkg.wasm_opt.structure.structure
+
+struct Pair:
+    base: u32
+    index: u32
+    step: u32
+    scale: u32
+    # Where each use starts, and whether it is of the next element.
+    uses: List[(usize, bool)]
+
+# What a local does in the loop that stamps it.
+struct Use:
+    at: usize = NOWHERE
+    reads: usize = 0
+    written: bool = false
+
+# The step of `i32.const n; i32.add` or `i32.sub` at `at`.
+fn delta(b: &List[Ins], at: usize) -> u32?:
+    if shaped(b, at, &[op.I32_CONST, op.I32_ADD]):
+        .Some(arg(&b[at]))
+    else if shaped(b, at, &[op.I32_CONST, op.I32_SUB]):
+        .Some((0u32).wrapping_sub(arg(&b[at])))
+    else:
+        .None
+
+fn pair(b: &List[Ins], at: usize, end: usize, uses: &mut List[Use]) -> Pair?:
+    if end < at + 6:
+        return .None
+    latch := end - 5
+    if code(&b[latch]) != op.LOCAL_GET || !shaped(b, latch + 3, &[op.LOCAL_SET, op.BR]):
+        return .None
+    index := arg(&b[latch])
+    step := delta(b, latch + 1)?
+    if arg(&b[latch + 3]) != index || arg(&b[latch + 4]) != 0 || step == 0:
+        return .None
+    for k in at + 1..latch:
+        c := code(&b[k])
+        if c == op.LOCAL_GET || writes_local(c):
+            u := &mut uses[arg(&b[k])]
+            if u.at != at:
+                *u = Use { at }
+            if c == op.LOCAL_GET:
+                u.reads += 1
+            else:
+                u.written = true
+    # The latch is contiguous, so a branch back to the header from anywhere
+    # else skips both updates.
+    if uses[index].at == at && uses[index].written:
+        return .None
+    let mut taken: List[(usize, bool)] = []
+    let next: usize = 0
+    let address: (u32, u32)? = .None
+    let k = at + 1
+    while k < latch:
+        if !shaped(b, k, &[op.LOCAL_GET, op.LOCAL_GET]) || arg(&b[k + 1]) != index:
+            k += 1
+            continue
+        base := arg(&b[k])
+        after := delta(b, k + 2) == .Some(step)
+        tail := if after: k + 4 else: k + 2
+        if (
+            base == index
+            || uses[base].written
+            || tail + 3 > latch
+            || !shaped(b, tail, &[op.I32_CONST, op.I32_MUL, op.I32_ADD])
+        ):
+            k += 1
+            continue
+        # Competing recurrences would need a register pressure model.
+        now := (base, arg(&b[tail]))
+        if address.unwrap_or(now) != now:
+            return .None
+        address = .Some(now)
+        taken.push((k, after))
+        next += if after: 1 else: 0
+        k = tail + 3
+    let (base, scale) = address?
+    # Each use drops four instructions; the start costs six and the latch
+    # four. A static saving, whatever the trip count.
+    if taken.len() > 2 && taken.len() == uses[base].reads && next > 0 && next < taken.len():
+        .Some(Pair { base, index, step, scale, uses: taken })
+    else:
+        .None
+
+pub fn run(f: &mut Func) -> bool:
+    let mut uses: List[Use] = [for _ in 0..f.params.len() + f.locals.len() => Use {}]
+    let mut plans: List[(usize, usize, Pair)] = []
+    s := structure(f)
+    for at in s.innermost(&f.body):
+        match pair(&f.body, at, s.end[at], &mut uses):
+            .Some(p) => plans.push((at, s.end[at], p))
+            .None => pass
+    if plans.is_empty():
+        return false
+    pointers := [for _ in &plans => new_local(f, 0)]
+    let mut e = edit(f, 10 * plans.len())
+    for n in 0..plans.len():
+        let (at, end, p) = &plans[n]
+        pointer := pointers[n]
+        stride := p.step.wrapping_mul(p.scale)
+        e.upto(at)
+        start := [
+            get(p.base),
+            get(p.index),
+            i32c(p.scale),
+            ins(op.I32_MUL),
+            ins(op.I32_ADD),
+            set(pointer),
+        ]
+        e.put(&start, at, at + 1)
+        for (k, after) in &p.uses:
+            e.upto(k)
+            to := k + (if after: 7 else: 5)
+            e.put(&[get(pointer)], k, to)
+            if after:
+                e.put(&[i32c(stride), ins(op.I32_ADD)], k, to)
+            e.skip(to)
+        e.upto(end - 1)
+        e.put(
+            &[get(pointer), i32c(stride), ins(op.I32_ADD), set(pointer)],
+            end - 1,
+            end,
+        )
+    e.finish(f)
+    true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn now() -> string: "get 0; get 1; i32 12; I32Mul; I32Add; call 1"
+
+    fn next() -> string: "get 0; get 1; i32 1; I32Add; i32 12; I32Mul; I32Add; call 1"
+
+    fn ran(body: string) -> string:
+        let mut f = case(2, 0, "Loop; $body; get 1; i32 1; I32Add; set 1; Br 0; End")
+        if run(&mut f): text(&f) else: "stays"
+
+    it("the current and the next address share one stride"):
+        assert_equal(
+            ran("${now()}; ${next()}; ${now()}"),
+            "get 0; get 1; i32 12; I32Mul; I32Add; set 2; Loop; get 2; call 1; get 2; i32 12; I32Add; call 1; get 2; call 1; get 1; i32 1; I32Add; set 1; get 2; i32 12; I32Add; set 2; Br 0; End",
+        )
+
+    it("two uses, a second writer, a live base and another base stay"):
+        three := "${now()}; ${next()}; ${now()}"
+        for body in [
+            "${now()}; ${next()}",
+            "${now()}; ${now()}; ${now()}",
+            "$three; i32 0; set 0",
+            "$three; i32 0; set 1",
+            "$three; get 0; Drop",
+            "$three; get 1; get 1; i32 12; I32Mul; I32Add; get 0; I32Sub; call 1",
+        ]:
+            assert_equal(ran(body), "stays")
