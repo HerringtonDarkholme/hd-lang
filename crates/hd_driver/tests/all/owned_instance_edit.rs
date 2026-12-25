@@ -379,10 +379,16 @@ fn the_engine_and_dev_keep_separate_std_instances() -> Result<(), String> {
     assert!(dev.wasm.is_some(), "{}", dev.render());
     let first = entries(&store, false)?;
     let cold = MemoryStore::default();
-    let engine = hd_driver::engine_wasm(&hd_testkit::serial_host(&src, &cold))?;
+    let engine = hd_driver::engine_wasm(
+        &hd_testkit::serial_host(&src, &cold),
+        hd_driver::OptLevel::Optimized,
+    )?;
     let optimized = entries(&cold, true)?;
     assert!(first.is_disjoint(&optimized));
-    assert_eq!(hd_driver::engine_wasm(&host)?, engine);
+    assert_eq!(
+        hd_driver::engine_wasm(&host, hd_driver::OptLevel::Optimized)?,
+        engine
+    );
     Ok(())
 }
 

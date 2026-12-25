@@ -69,16 +69,6 @@ fn same_entries(got: &Entries, want: &Entries, what: &str) {
             .map(|(k, _)| format!("{:?}:{:x}", k.0, k.1))
             .collect()
     };
-    if got != want {
-        for (k, v) in got {
-            if let Some(w) = want.get(k) && w != v {
-                let i = v.iter().zip(w).position(|(a, b)| a != b);
-                eprintln!("DBG {:x} {} {} {:?}", k.1, v.len(), w.len(), i);
-                std::fs::write(format!("/tmp/ec/{:x}.got", k.1), v).unwrap();
-                std::fs::write(format!("/tmp/ec/{:x}.want", k.1), w).unwrap();
-            }
-        }
-    }
     assert!(
         got == want,
         "{what}: only in this run {:?}, only in the base {:?}",

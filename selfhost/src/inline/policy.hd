@@ -3,6 +3,7 @@
 ## made at a site when its price is at most the site's threshold, both in
 ## Wasm instructions, as LLVM's `InlineCost.cpp` decides for its own units.
 use std.collections.Set
+use pkg.opt.builds.optimizes
 use pkg.inline.args.{arg_mask, has, independent_values, uncounted_lends, Origin}
 use pkg.inline.calls.{copyable, known_call, place_params}
 use pkg.inline.cells.{Cells}
@@ -308,7 +309,7 @@ impl[C < RowCost] Policy[C]:
     # carries a reference must keep its original loan boundary.
     fn item_hint(&self, pool: *mut Pool, def: u32) -> Hint:
         hint := self.env.inline_hint(def)
-        if hint != .Default || !self.env.local_readers() || !self.env.release():
+        if hint != .Default || !(optimizes() && self.env.local_readers() && self.env.release()):
             return hint
         match self.env.result(def):
             .Some(t) if !pool.has_ref(t) => pass
@@ -342,8 +343,7 @@ impl[C < RowCost] Policy[C]:
     ## first. Factories with no argument stay visible to the facts folds.
     pub fn structure_method(&self, def: u32) -> bool:
         if (
-            !self.env.local_readers()
-            || !self.env.release()
+            !(optimizes() && self.env.local_readers() && self.env.release())
             || self.env.inline_hint(def) != .Default
             || !self.env.derived_method(def)
         ):
@@ -419,14 +419,15 @@ impl[C < RowCost] Policy[C]:
                 result := self.declared(key, copy)
                 if !self.takes_reference(pool, result, copy) || self.by_value(pool, copy).is_some():
                     return true
-                if !self.env.release():
+                if !(optimizes() && self.env.release()):
                     return false
                 (
                     self.read_only_refs(pool, copy, self.assumed_lends())
                     || self.reference_extents(pool, copy, true, .None).is_some()
                     || self.borrowed_writer(pool, copy)
                     || (
-                        self.env.local_readers()
+                        optimizes()
+                        && self.env.local_readers()
                         && self.only_local_references(pool, copy)
                         && self.read_only_refs(pool, copy, ALL)
                     )
@@ -625,11 +626,11 @@ impl[C < RowCost] Policy[C]:
     ## The arguments of call `c` whose element a counted result may be read
     ## from: those that lend a local place, where the engine asks.
     pub fn site_lends(&self, pool: *mut Pool, b: &Body, c: usize) -> u64:
-        if self.env.local_readers(): self.uncounted_lends(pool, b, c) else: 0
+        if optimizes() && self.env.local_readers(): self.uncounted_lends(pool, b, c) else: 0
 
     ## The lends a callee's own rule assumes of its calls.
     pub fn assumed_lends(&self) -> u64:
-        if self.env.local_readers(): ALL else: 0
+        if optimizes() && self.env.local_readers(): ALL else: 0
 
     fn uncounted_lends(&self, pool: *mut Pool, b: &Body, c: usize) -> u64:
         uncounted_lends(b, c, fn(t: u32) -> bool: is_local_ref(pool, t))
@@ -704,7 +705,7 @@ impl[C < RowCost] Policy[C]:
         forwarder: bool,
         outer: (u32, u32)?,
     ) -> Extents?:
-        if !self.env.release() || copy.tags.contains(&LOOP):
+        if !(optimizes() && self.env.release()) || copy.tags.contains(&LOOP):
             return .None
         if forwarder && !one_call(copy):
             return .None
@@ -830,7 +831,7 @@ impl[C < RowCost] Policy[C]:
     ## The unchanged reference bindings of a scalar void writer: direct
     ## substitution keeps the writes through them without an owning copy.
     pub fn scalar_writer_refs(&self, pool: *mut Pool, copy: &Body) -> u64?:
-        if !self.env.release() || root_type(copy) != .Some(VOID):
+        if !(optimizes() && self.env.release()) || root_type(copy) != .Some(VOID):
             return .None
         if !self.plain_memory(pool, copy, false):
             return .None
@@ -934,7 +935,7 @@ impl[C < RowCost] Policy[C]:
         copy: &Body,
         sites: &List[bool],
     ) -> u64:
-        if !self.env.release():
+        if !(optimizes() && self.env.release()):
             return 0
         place_params(caller, c, copy, fn(t: u32) -> bool: is_local_ref(pool, t), sites)
 

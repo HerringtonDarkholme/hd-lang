@@ -1,9 +1,8 @@
-## Forward integer stores through checked buffer offsets: a port of
-## `hd_opt::prove::readback`. As LLVM GVN's `AnalyzeLoadAvailability`, a
-## load takes the value of a must-alias store, only of the last memory
-## writer in the same loop. A buffer's header and the room it owns are
-## disjoint, so the store changes neither the pointer nor the bound; any
-## other write ends the whole fact.
+## Forward integer stores through checked buffer offsets. As LLVM GVN's
+## `AnalyzeLoadAvailability`, a load takes the value of a must-alias store,
+## only of the last memory writer in the same loop. A buffer's header and
+## the room it owns are disjoint, so the store changes neither the pointer
+## nor the bound; any other write ends the whole fact.
 ##
 ## Cost: run in the loop-load census; each step reads a bounded place shape,
 ## memoized sources and binary searches in the guards and local stores.

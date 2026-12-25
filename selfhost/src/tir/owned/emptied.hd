@@ -1,5 +1,4 @@
-## No read of a place after a `move` or a `Drop` emptied it, on any path
-## (`Empties` of `hd_tir::ir::owned`).
+## No read of a place after a `move` or a `Drop` emptied it, on any path.
 ##
 ## A forward walk over each sub-body carries a bit for each place that a
 ## move, a `Drop` or a `LoanEnd` empties there, a path and not one a move,
@@ -11,11 +10,11 @@
 ## Cost: a hash of each place; then a read asks for the places that may
 ## share its storage by path (`PathBits`), and for those behind another
 ## root by the words that hold one.
-use std.cmp.min
 use std.collections.Set
 use pkg.own.cx.OwnCx
 use pkg.own.frame.part_loans
 use pkg.own.reach.Reached
+use pkg.tir.bits.{BitArena, EMPTY}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -27,7 +26,7 @@ use pkg.tir.body.{
     REF_TAKES,
     word,
 }
-use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward}
+use pkg.tir.flow.{Forward, Suites, flow, forward}
 use pkg.tir.owned.alias.{Aliases, NOWHERE, Spot}
 use pkg.tir.path_bits.{PathBits, path_bits}
 use pkg.tir.paths.ROOT_PATH
@@ -46,9 +45,9 @@ struct Domain:
     direct: PathBits
     slots: List[List[u32]] = []
     # The places another root may reach, and those that lie behind a
-    # reference, by word.
-    reachable: List[(usize, u64)] = []
-    through: List[(usize, u64)] = []
+    # reference.
+    reachable: List[u32] = []
+    through: List[u32] = []
 
 struct Walk['t]:
     al: &'t Aliases
@@ -56,6 +55,9 @@ struct Walk['t]:
     bit: List[u32]
     domains: List[Domain]
     sub: usize = 0
+    # The walked domain's sets of those names.
+    reachable: u32 = EMPTY
+    through: u32 = EMPTY
     # Each place rooted at an instruction's value, as (value, bit, sub):
     # running it again makes a new value.
     by_value: List[(u32, u32, u32)] = []
@@ -77,15 +79,6 @@ fn empties(b: &Body, i: usize) -> bool:
             .Ptr(_) => false
             _ => true
     tag == DROP || tag == LOAN_END || tag == REF && b.b[i] & REF_TAKES != 0
-
-fn mark(rows: &mut List[(usize, u64)], bit: u32) -> void:
-    at := usize(bit / 64)
-    mask := 1u64 << u64(bit % 64)
-    n := rows.len()
-    if n > 0 && rows[n - 1]._0 == at:
-        rows[n - 1] = (at, rows[n - 1]._1 | mask)
-    else:
-        rows.push((at, mask))
 
 ## Refuses each read of a place that a path emptied before it, and gives
 ## the words and places visited, the counted test's work.
@@ -133,18 +126,22 @@ pub fn emptied(
         if n == 0:
             continue
         w.sub = sub
-        s.arena.words = (n + 63) / 64
+        s.resize(n)
+        w.reachable = s.arena.hold_bits(&w.domains[sub].reachable)
+        w.through = s.arena.hold_bits(&w.domains[sub].through)
         st := s.arena.alloc()
         _ := forward(b, topo, &mut s, &mut w, b.sub_root[sub], st)
         s.arena.free(st)
+        s.arena.let_go(w.reachable)
+        s.arena.let_go(w.through)
     errs.append(&mut w.errs)
     s.arena.work
 
 impl['t] Walk['t]:
     # Finds each use through what may point into a moved part of a local
-    # that a reference reaches, 64 parts at a time, and gives the parts
-    # whose every such use it found: no value into one escapes. A read
-    # through an unknown reference cannot reach those.
+    # that a reference reaches, and gives the parts whose every such use it
+    # found: no value into one escapes. A read through an unknown reference
+    # cannot reach those.
     fn part_uses(
         &mut self,
         b: &Body,
@@ -171,19 +168,15 @@ impl['t] Walk['t]:
                         names.push((sub, bit))
                 .None => pass
         let mut tracked: Set[(u32, u32)] = Set::new()
-        let from: usize = 0
-        while from < targets.len():
-            to := min(from + 64, targets.len())
-            let mut found: List[Reached] = []
-            escaped := part_loans(b, cx, targets.slice(from, to), &mut found)
-            for r in &found:
-                if !r.drop_only:
-                    let (sub, bit) = names[from + r.bit]
-                    self.parts.push((r.inst, sub, bit))
-            for k in from..to:
-                if escaped & (1u64 << u64(k - from)) == 0:
-                    _ := tracked.insert(names[k])
-            from = to
+        let mut found: List[Reached] = []
+        escaped := part_loans(b, cx, &targets, &mut found)
+        for r in &found:
+            if !r.drop_only:
+                let (sub, bit) = names[r.bit]
+                self.parts.push((r.inst, sub, bit))
+        for k in 0..names.len():
+            if !escaped.contains(k):
+                _ := tracked.insert(names[k])
         self.parts.sort()
         self.parts.dedup()
         tracked
@@ -207,15 +200,15 @@ impl['t] Walk['t]:
             # A whole local's move or drop empties that local alone, never
             # the storage its old value owned. A move out of a reference
             # held in a local leaves the storage as it was: only the place
-            # itself is out until it is refilled (`own::place_moves`).
+            # itself is out until it is refilled (`pkg.own.place_moves`).
             local := al.local(s).is_some()
             referent := local && b.tags[i] == READ && al.starts_deref(s)
             if local && s.path == ROOT_PATH || referent || tracked.contains(&(sub, bit)):
                 continue
             if al.reachable(s):
-                mark(&mut d.reachable, bit)
+                d.reachable.push(bit)
                 if al.through(s):
-                    mark(&mut d.through, bit)
+                    d.through.push(bit)
 
     # Whether emptying `p` at `e` empties what a read of `q` reads.
     fn covers(&self, b: &Body, e: usize, q: usize) -> bool:
@@ -231,7 +224,7 @@ impl['t] Walk['t]:
                 return p.root == r.root
             # Reading a reference reads its address, not the referent that
             # a move left out: what a callee given it may touch is
-            # `own::place_moves`' claim, from the callee's summary.
+            # `pkg.own.place_moves`' claim, from the callee's summary.
             if b.tags[e] == READ && al.starts_deref(p) && r.path == ROOT_PATH && p.root == r.root:
                 return false
             # A parameter's referent was there before the call, so a place
@@ -285,19 +278,17 @@ impl['t] Walk['t]:
                 first = .Some(bit)
         if !al.reachable(q):
             return first
-        rows := if al.through(q): &d.reachable else: &d.through
-        if rows.is_empty():
-            return first
-        row := s.row(st)
-        for (at, mask) in rows:
-            let bits = row[at] & mask
-            while bits != 0:
-                bit := word(at * 64) + bits.trailing_zeros()
-                bits &= bits - 1
-                if first.is_some_and(fn(f): f <= bit):
-                    return first
-                if self.covers(b, usize(d.at[usize(bit)]), i):
-                    return .Some(bit)
+        others := if al.through(q): self.reachable else: self.through
+        let at: u32 = 0
+        while true:
+            s.work += 1
+            let .Some(bit) = s.first_common(s.set_of(st), others, at, NONE) else:
+                break
+            if first.is_some_and(fn(f): f <= bit):
+                break
+            if self.covers(b, usize(d.at[usize(bit)]), i):
+                return .Some(bit)
+            at = bit + 1
         first
 
     fn check(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:

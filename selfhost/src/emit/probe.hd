@@ -1,12 +1,12 @@
 ## Bodies of one shape and any size, and what the emitter does with them, for
 ## `bin/emit_steps.hd`. Each shape is one block of `n` instructions, or one
 ## record of `n` words, that the emitter asks about once for each of them.
-use pkg.emit.cost.{Lowered, ONE, Size, Sizes}
 use pkg.emit.decide
 use pkg.emit.drive.{block_on_of, closed_before}
 use pkg.emit.emitter.{Em, em_of_body}
 use pkg.emit.request.{Call, CallKind, Inst, Target}
 use pkg.inline.price.RowCost
+use pkg.program.cost.{Lowered, ONE, Size, Sizes}
 use pkg.tir.body.{Body, Callee, ELABORATED, KIND_FN, Place, READ_MOVE}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag
@@ -89,9 +89,11 @@ fn emitted(em: &mut Em) -> Result[usize, string]:
 # How many cold calls of `em`'s body a `block_on` drives.
 fn driven(em: &mut Em) -> usize:
     calls := [for i in 0..em.b.len() if em.b.tags[i] == tag.CALL => u32(i)]
+    let mut driven: Map[u32, Target] = {}
     for k in 0..calls.len() / 2:
         to := CallKind.Intrinsic("block_on", [])
-        em.calls[calls[2 * k + 1]] = Target.Call(Call { ret: VOID, lends: 0, kind: to })
+        driven[calls[2 * k + 1]] = Target.Call(Call { ret: VOID, lends: 0, kind: to })
+    em.calls = box(driven)
     let found: usize = 0
     for k in 0..calls.len() / 2:
         match block_on_of(em, calls[2 * k]):

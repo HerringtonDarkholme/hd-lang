@@ -1,0 +1,30 @@
+## Room for a list that grows a piece at a time.
+##
+## `List.resize` and `List.append` of the published `hd` that builds the
+## stages (v0.0.14) grow a list to exactly the length they need, so a list
+## extended in a loop was copied whole each time. `List.reserve` doubles
+## since; this goes when the stages build with an `hd` that has it.
+use std.cmp.max
+
+## Makes room for `more` elements, at least doubling a list that must grow,
+## so appending piece by piece costs O(1) amortized an element.
+pub fn make_room[T](xs: &mut List[T], more: usize) -> void:
+    need := xs.len() + more
+    if need > xs.capacity():
+        xs.reserve(max(need, 2 * xs.capacity()) - xs.len())
+
+tests:
+    use std.testing.assert_equal
+
+    it("moves a list extended one element at a time a logarithmic number of times"):
+        let mut xs: List[u32] = []
+        let moves: usize = 0
+        let room = xs.capacity()
+        for k in 0..1000:
+            make_room(&mut xs, 1)
+            xs.resize(k + 1, 7)
+            if xs.capacity() != room:
+                moves += 1
+                room = xs.capacity()
+        assert_equal(xs.len(), 1000)
+        assert(moves <= 11, "the list moved $moves times")

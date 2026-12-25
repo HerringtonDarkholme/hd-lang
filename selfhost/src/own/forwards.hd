@@ -1,9 +1,6 @@
 ## Which value an instruction only forwards, so that both have one
-## reference-count identity: ports of `Body::forwarding_reads` and
-## `index_forwarded_reads`, and of
-## `hd_tir::own::derive`'s `rc_sources` with what it reads, whose docs give
-## each rule. Swift's SIL follows the same identities through a block
-## argument with one incoming value.
+## reference-count identity. Swift's SIL follows the same identities through
+## a block argument with one incoming value.
 ##
 ## Cost: one pass over the instructions for each, one question per
 ## distinct constructed shape, and each local and store once.

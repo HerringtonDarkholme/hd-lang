@@ -1,5 +1,5 @@
-## Each value's uses, in compressed rows by value: `use_rows` of
-## `hd_tir::own`. Cost: the body's operands, twice.
+## Each value's uses, in compressed rows by value. Cost: the body's
+## operands, twice.
 use std.ops.Fn
 use pkg.tir.body.{Body, word}
 use pkg.tir.slots.{Operand, Use, operands}

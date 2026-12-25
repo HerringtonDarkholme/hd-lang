@@ -1,7 +1,7 @@
 ## Part places: the slots of the parts a `move` read or a `Drop` takes of
-## one root, and whether the parts taken leave a counted leaf. A port of
-## `hd_tir::own::parts`. Known-null and the verifier share this type
-## arithmetic; each tracks on its own which slots a path took.
+## one root, and whether the parts taken leave a counted leaf. Known-null
+## and the verifier share this type arithmetic; each tracks on its own which
+## slots a path took.
 use std.cmp.Ordering
 use std.collections.Set
 use std.ops.FnMut

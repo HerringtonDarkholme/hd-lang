@@ -754,7 +754,7 @@ fn grow(b: &Body, f: &Facts) -> Action?:
         if b.tags[i] != IF:
             continue
         test := f.condition(b, i)?
-        first := b.record(b.b[i]).get(0)?
+        first := b.record_get(b.b[i], 0)?
         empty := match f.op(test, P_EQ):
             .Some((c, zero)) => c == cap && f.constant(zero, 0)
             .None => false

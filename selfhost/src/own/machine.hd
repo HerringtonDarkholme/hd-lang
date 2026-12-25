@@ -849,7 +849,7 @@ impl['a] Machine['a]:
             if !end.falls():
                 return .Ok((end, held))
             on := self.known(&held).unwrap_or(self.pick(2) == 1)
-            return self.within(x, b.record(w)[if on: 0usize else: 1])
+            return self.within(x, b.record_at(w, if on: 0usize else: 1))
         if tag == TO_ARM:
             return .Ok((.Arm(a), .Plain))
         if tag == BREAK:
@@ -1325,7 +1325,7 @@ impl['a] Machine['a]:
         out := if b.ty[i] == TRUTH: self.unknown(TRUTH) else: self.fresh(b.ty[i], 1)
         for (row, info) in bundle:
             if a == I_STR_CONCAT && b.tags[usize(row)] == RELEASE && info.part == PART_OPERAND:
-                held := self.value(b.record(b.b[i])[usize(info.index)])
+                held := self.value(b.record_at(b.b[i], usize(info.index)))
                 self.release(&held)?
         .Ok(out)
 

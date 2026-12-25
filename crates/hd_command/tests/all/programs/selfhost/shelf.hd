@@ -1,0 +1,28 @@
+struct Shelf:
+    rows: List[string]
+    seen: usize
+
+# Down and up call each other, so each is owned before the other's
+# summary exists.
+fn down(shelf: &mut Shelf, row: string, n: usize) -> usize:
+    if n == 0:
+        return look(&*shelf, &row)
+    up(shelf, row, n - 1)
+
+fn up(shelf: &mut Shelf, row: string, n: usize) -> usize:
+    if n % 3 == 0:
+        keep(shelf, row.clone())
+    down(shelf, row, n)
+
+fn keep(shelf: &mut Shelf, row: string) -> void:
+    shelf.seen += row.len()
+
+fn look(shelf: &Shelf, row: &string) -> usize:
+    shelf.rows.len() * 100 + shelf.seen + row.len()
+
+pub fn main() -> void $ Console:
+    let mut shelf = Shelf { rows: ["a", "bc"], seen: 0 }
+    first := shelf.rows[0].clone()
+    println(down(&mut shelf, first, 7))
+    println(down(&mut shelf, "row", 4))
+    println(shelf.seen)

@@ -6,10 +6,11 @@
 ## loop forest is `Topology.loop_of`, bucketed by loop.
 ##
 ## Cost: the instructions, once a body, by an explicit stack.
+use std.cmp.min
 use pkg.tir.body.{Body, Slot, word}
 use pkg.tir.facts.{Rows, buckets}
 use pkg.tir.slots.{Operand, slots}
-use pkg.tir.tag.BLOCK
+use pkg.tir.tag.{BLOCK, LOOP}
 use pkg.tir.topo.Topology
 use pkg.types.intern.NONE
 
@@ -23,7 +24,8 @@ pub struct Nest:
     pub entry: List[u32]
     ## The last preorder number in each instruction's subtree.
     pub exit: List[u32]
-    ## The lowest instruction strictly below each one, `NONE` for none.
+    # The lowest instruction strictly below each one, `NONE` for none; empty
+    # in a body with no loop.
     low: List[u32]
     ## The instructions in preorder.
     pub order: List[u32]
@@ -31,11 +33,24 @@ pub struct Nest:
     # statements, a non-block's in index order or, by [`nest_in_order`],
     # in the order of its operands.
     kids: Rows
-    # Each loop's own instructions, those whose innermost loop it is.
+    # Each loop's own instructions, those whose innermost loop it is; no row
+    # in a body with no loop.
     own: Rows
+
+# The block tree: each instruction's parent, its children in order, and the
+# preorder.
+struct Tree:
+    parent: List[u32]
+    kids: Rows
+    entry: List[u32]
+    order: List[u32]
 
 pub fn nest(b: &Body, topo: &Topology) -> Nest:
     build(b, topo, false)
+
+## Each instruction's preorder number alone ([`Nest.entry`]).
+pub fn entries(b: &Body, topo: &Topology) -> List[u32]:
+    tree(b, topo, false).entry
 
 ## The nest with a non-block's blocks in the order its operands name them,
 ## so a `match`'s decision comes before its arms, then the blocks it runs
@@ -46,7 +61,7 @@ pub fn nest_in_order(b: &Body, topo: &Topology) -> Nest:
 fn is_block_slot(s: &Slot) -> bool:
     s.is_block()
 
-fn build(b: &Body, topo: &Topology, operand_order: bool) -> Nest:
+fn tree(b: &Body, topo: &Topology, operand_order: bool) -> Tree:
     n := b.len()
     let mut parent: List[u32] = List::with_capacity(n)
     for i in 0..n:
@@ -59,25 +74,28 @@ fn build(b: &Body, topo: &Topology, operand_order: bool) -> Nest:
     for x in 0..n:
         from := kids.from(x)
         to := kids.to(x)
-        if to - from < 2:
+        if to - from < 2 || (b.tags[x] != BLOCK && !operand_order):
             continue
-        let mut mine = kids.items.slice(from, to)
+        let mut mine: List[u32] = []
         if b.tags[x] == BLOCK:
+            # Most blocks list their statements in index order already.
+            let mut k = from + 1
+            while k < to && topo.pos[usize(kids.items[k - 1])] < topo.pos[usize(kids.items[k])]:
+                k += 1
+            if k == to:
+                continue
+            mine = kids.items.slice(from, to)
             mine.sort_by_key(fn(k: &u32) -> u32: topo.pos[usize(*k)])
-        else if operand_order:
-            let mut ordered: List[u32] = []
+        else:
             slots(b, x, &mut ops)
             for op in &ops:
                 k := usize(op.value)
                 if is_block_slot(&op.slot) && parent.get(k) == .Some(word(x)) && !named[k]:
                     named[k] = true
-                    ordered.push(op.value)
-            for k in &mine:
-                if !named[usize(*k)]:
-                    ordered.push(*k)
-            mine = ordered
-        else:
-            continue
+                    mine.push(op.value)
+            for k in from..to:
+                if !named[usize(kids.items[k])]:
+                    mine.push(kids.items[k])
         for k in from..to:
             kids.items[k] = mine[k - from]
     let mut entry: List[u32] = List::filled(n, NONE)
@@ -96,26 +114,34 @@ fn build(b: &Body, topo: &Topology, operand_order: bool) -> Nest:
             while k > kids.from(usize(x)):
                 k -= 1
                 stack.push(kids.items[k])
-    # Subtree sizes and lowest members, children before parents in reverse
-    # preorder.
-    let mut size: List[u32] = List::filled(n, 1)
-    let mut low: List[u32] = List::filled(n, NONE)
+    Tree { parent, kids, entry, order }
+
+fn build(b: &Body, topo: &Topology, operand_order: bool) -> Nest:
+    n := b.len()
+    let Tree { parent, kids, entry, order } = tree(b, topo, operand_order)
+    # A subtree ends where its last member does; an unnumbered instruction
+    # stays `NONE`. Children come before parents in reverse preorder.
+    let mut exit = entry.clone()
     let at = order.len()
     while at > 0:
         at -= 1
         x := usize(order[at])
         p := usize(parent[x])
-        if p < n:
-            size[p] += size[x]
-            if word(x) < low[p]:
-                low[p] = word(x)
-            if low[x] < low[p]:
-                low[p] = low[x]
-    let mut exit: List[u32] = List::with_capacity(n)
-    for i in 0..n:
-        # An unnumbered instruction stays `NONE`.
-        exit.push(if entry[i] == NONE: NONE else: entry[i] + size[i] - 1)
-    own := buckets(n, &topo.loop_of)
+        if p < n && exit[p] < exit[x]:
+            exit[p] = exit[x]
+    # Most bodies have no loop.
+    let mut low: List[u32] = []
+    let own = Rows {}
+    if b.tags.contains(&LOOP):
+        low = List::filled(n, NONE)
+        at = order.len()
+        while at > 0:
+            at -= 1
+            x := order[at]
+            p := usize(parent[usize(x)])
+            if p < n:
+                low[p] = min(low[p], min(x, low[usize(x)]))
+        own = buckets(n, &topo.loop_of)
     Nest { parent, entry, exit, low, order, kids, own }
 
 impl Nest:
@@ -171,6 +197,8 @@ impl Nest:
 
     ## The instructions whose innermost loop is `l`, in index order.
     pub fn own(&self, l: u32) -> List[u32]:
+        if self.low.is_empty():
+            return []
         self.own.items.slice(self.own.from(usize(l)), self.own.to(usize(l)))
 
     ## Loop `l`'s instructions ([`Nest.in_loop`]) in index order.
@@ -185,6 +213,8 @@ impl Nest:
 
     ## The lowest instruction of loop `l`'s body, `.None` when it has none.
     pub fn loop_first(&self, l: u32) -> u32?:
+        if self.low.is_empty():
+            return .None
         let low = NONE
         for k in self.kids.from(usize(l))..self.kids.to(usize(l)):
             x := self.low[usize(self.kids.items[k])]

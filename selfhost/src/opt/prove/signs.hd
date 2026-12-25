@@ -1,6 +1,4 @@
-## Integer ranges and the two proofs that read them, a port of
-## `hd_opt::prove::signs`, whose module comment gives the soundness of each
-## rule: which signed `/` and `%` divide nonnegative operands ([`NONNEG`],
+## Integer ranges and the two proofs that read them: which signed `/` and `%` divide nonnegative operands ([`NONNEG`],
 ## as Go's `prove` in `simplifyBlock`), and, where arithmetic is checked,
 ## which `+`, `-`, `*` and `-x` have an exact result within their type
 ## ([`EXACT`], LLVM's `nsw`/`nuw` inference from `ConstantRange`).
@@ -10,6 +8,38 @@
 ## are decided callees first; one that reads itself is decided in two
 ## rounds, as an inductive proof: at its type's whole range, then with the
 ## nonnegative part of that round's hull assumed and checked.
+##
+## Each integer value gets a range of exact values, as Go's `flowLimit`
+## and LLVM's `ConstantRange` compute one from their operands' ranges:
+## `+`, `-`, `*` and unary `-` keep the exact interval when it fits the
+## type. Where arithmetic wraps (release, and the runtime modules), one
+## that may not fit is the type's whole range; where it is checked, a
+## value after it is its exact result, so the interval is clamped to the
+## type, as LLVM narrows the range of an `add nsw`. A product of a value
+## with itself is never negative; `x % c` lies within `c`'s magnitude
+## with `x`'s sign; `x / c`, `&`, `|`, `^`, `>>`, conversions, selects
+## and the value a block or an `if` yields follow from their operands.
+## A load of a field a library invariant bounds is at most that bound
+## (`Cx.field_max`): a list's length is below the most elements of
+## its type the heap holds.
+##
+## A loop's canonical test `i < n` (or `i <= n`) bounds the `i + c` an
+## iteration stores first, with no store of `i` between the test and
+## it: `i + 1 <= n` cannot wrap. This is Go's `findIndVar`'s induction
+## fact, which proves `for i := 0; i < n; i++` nonnegative. A unit
+## induction over a local or a field (`BodyFacts.induction_of`, the
+## form a `for` over a range takes) is read in its loop between its
+## initial value's least and the greater of that value's and the
+## bound's largest, as SCEV's range of an `{start,+,1}` recurrence
+## bounded by its exit count; its increment is always exact, since
+## the old value is below a bound of its own type.
+##
+## Where hd differs: the ranges are per local, the hull of its stores,
+## not per SSA value at each use, so a test refines only the guarded
+## increment and the induction's reads, not every read it dominates (Go
+## and LLVM's `LazyValueInfo` keep facts per block). No program in
+## `bench/programs` lost a check to that; a per-use refinement would
+## need the dominator walk this pass does not make.
 ##
 ## Cost: each store's value walked once for the graph, Tarjan over the
 ## locals, and at most three evaluations of each instruction.
@@ -862,7 +892,7 @@ fn struct_field(b: &Body, i: usize) -> u32?:
     let (from, k) = value_field(b, i)?
     if is_const(from) || b.tags[usize(from)] != NEW_STRUCT:
         return .None
-    b.record(b.b[usize(from)]).get(usize(k))
+    b.record_get(b.b[usize(from)], usize(k))
 
 # The bound a library invariant puts on field load `i`: the type of the
 # value holding the last field of its place, from its root's through each

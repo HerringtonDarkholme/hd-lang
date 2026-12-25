@@ -3,7 +3,7 @@
 //! specification says, not that its output equals the Rust stage's.
 //!
 //! ```sh
-//! HD_SELFHOST=opt HD_CONFORMANCE_ONLY=ref. HD_CONFORMANCE_ENGINE=wasmtime-only \
+//! HD_SELFHOST=check HD_CONFORMANCE_ONLY=ref. HD_CONFORMANCE_ENGINE=wasmtime-only \
 //!     cargo test -p hd_command --features stage-conformance --test stage_conformance
 //! ```
 //!

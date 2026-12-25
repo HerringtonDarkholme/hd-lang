@@ -1,5 +1,4 @@
-## A parameter the body only copies from is lent: a port of
-## `hd_tir::own::derive::lend_copied_parameters`. Each copy has a count of
+## A parameter the body only copies from is lent. Each copy has a count of
 ## its own, so the parameter needs no owner here, and its drop goes. It runs
 ## after the moves are settled, so a parameter whose count some consumer
 ## takes keeps it.
@@ -133,16 +132,15 @@ fn ended(b: &Body, moved_from: &List[u32], i: usize) -> u32?:
         .Value(v) if moved_from[usize(v)] != NONE => .Some(moved_from[usize(v)])
         _ => .None
 
+# `lent`: the [`candidates`].
 fn plan(
     b: &mut Body,
     cx: *dyn OwnCx,
     topo: &Topology,
-    fixed: &List[bool],
+    lent: List[bool],
     ed: &mut Edits,
 ) -> List[u32]:
-    let mut lent = match candidates(b, cx, fixed):
-        .Some(found) => found
-        .None => return []
+    let mut lent = lent
     need := needs(b, cx)
     let mut copied: List[bool] = List::filled(b.local_ty.len(), false)
     let mut moved_from: List[u32] = List::filled(b.len(), NONE)
@@ -198,9 +196,11 @@ pub fn run(
     fixed: &List[bool],
     empty: &mut List[u32],
 ) -> Result[List[u32], string]:
+    let .Some(may) = candidates(b, cx, fixed) else:
+        return .Ok([])
     topo := topology(b)
     let mut ed = edits()
-    lent := plan(b, cx, &topo, fixed, &mut ed)
+    lent := plan(b, cx, &topo, may, &mut ed)
     if !ed.is_empty():
         numbers := ed.apply(b, &topo)?
         for i in empty:

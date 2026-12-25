@@ -1,7 +1,6 @@
-## What a write through one pointer leaves true of a load through another.
-## A shared parameter's guarantee covers a scope, not the whole call: a
-## writer the caller could not have aliased keeps it, an unknown one ends
-## it. A port of the tests of `hd_opt::prove`'s parameter aliases.
+## What a write through one pointer leaves true of a load through another. A
+## shared parameter's guarantee covers a scope, not the whole call: a writer
+## the caller could not have aliased keeps it, an unknown one ends it.
 use std.testing.{assert, assert_equal}
 use pkg.opt.prove.cx.Cx
 use pkg.opt.prove.facts.facts
@@ -196,7 +195,7 @@ fn hoist(b: &mut Body) -> usize:
     p.count()
     done := loop_loads.run(&mut p)
     swap(b, &mut p.b)
-    assert_equal(done, .Ok(()))
+    assert(done.is_ok())
     *work
 
 # `for i in 0..*xs .0: if i >= *xs .0: panic(); *xs .1`, with a write

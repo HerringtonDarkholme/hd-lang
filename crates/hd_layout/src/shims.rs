@@ -16,9 +16,9 @@
 //!
 //! [`INDIRECT`]: crate::INDIRECT
 
-use hd_base::{DefId, Hash128, HashMap, StableHasher};
+use hd_base::{Hash128, HashMap, StableHasher};
 use hd_types::AdtId;
-use hd_types::{InternPool, Prim, Ty, TyData, TyList};
+use hd_types::{InternPool, Prim, Ty, TyData};
 
 use crate::{
     Kind, ProgramEnv, StdKind, by_address, fat, kind, strip_newtype, tuple_members, value_parts,
@@ -32,7 +32,7 @@ pub enum Shim {
     Retain,
     Release,
     /// The release of a value in a cell, under the drop slots after it
-    /// (`hd_tir::own::cell_drop`).
+    /// (`selfhost/src/own/elaborate.hd`).
     CellDrop,
 }
 
@@ -460,7 +460,3 @@ fn reference(fat: bool, whole: bool) -> Count {
         (_, false) => Count::None,
     }
 }
-
-/// The `std.rt.Drop.drop` instance of a type that implements it: the impl
-/// method and its type arguments (`Collected::drop_glue`).
-pub type Hooks<'a> = dyn Fn(Ty) -> Option<(DefId, TyList)> + 'a;

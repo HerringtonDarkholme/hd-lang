@@ -1,0 +1,507 @@
+## Bit sets that share their common parts: the states of a dataflow walk.
+##
+## A set is a trie over its words, [`FAN`] children a node, as Okasaki and
+## Gill's Patricia sets are, which Facebook's SPARTA uses for abstract
+## states. Nodes are counted, and a node with one owner changes in place.
+## A subtree with no bit, or with every bit, is one shared node, so two
+## states of a walk that differ in a few facts share all but the paths to
+## them: a copy is one count, and a join, a comparison or a difference
+## skips what both share.
+##
+## Cost: `d` is the trie's depth, `log16` of the words. A copy is O(1), a
+## test or a change of a bit O(d), and a join, an intersection or a
+## difference O(d) for each word where the two differ. Nothing costs the
+## number of facts a walk has: a dense row does at each branch, which is
+## quadratic for a body that is wide.
+use pkg.types.intern.NONE
+use pkg.types.room.make_room
+
+# Children a node.
+let FAN: usize = 16
+# Bits of a word's index that choose a child.
+let STEP: usize = 4
+
+## The set with no bit, at every depth.
+pub let EMPTY: u32 = 0
+# The set with every bit, at every depth.
+let FULL: u32 = 1
+
+enum Op:
+    Or
+    And
+    Minus
+
+fn mask(bit: u32) -> u64:
+    1u64 << u64(bit % 64)
+
+## States of one width, by slot, allocated and freed last in, first out;
+## and sets held apart from the slots, by the number [`BitArena.hold`]
+## gives.
+pub struct BitArena:
+    # Levels of nodes above the words.
+    depth: usize = 0
+    # Each slot's set.
+    slots: List[u32] = []
+    # Per node its children and its owners; nodes 0 and 1 are `EMPTY` and
+    # `FULL`, whose children are themselves, and are never freed.
+    kids: List[u32]
+    owners: List[u32]
+    spare: List[u32] = []
+    # Per word the same, for the lowest level.
+    cells: List[u64]
+    cell_owners: List[u32]
+    spare_cells: List[u32] = []
+    # Children's sets of the nodes being combined, and the path being
+    # changed.
+    made: List[u32] = []
+    path: List[usize] = []
+    ## Nodes and words visited: the counted tests' work.
+    pub work: usize = 0
+
+## An arena whose sets hold `bits` bits.
+pub fn bit_arena(bits: usize) -> BitArena:
+    let mut kids: List[u32] = List::filled(FAN, EMPTY)
+    for _ in 0..FAN:
+        kids.push(FULL)
+    BitArena { depth: depth_of(bits), kids, owners: [0, 0], cells: [0, ~0u64], cell_owners: [0, 0] }
+
+fn depth_of(bits: usize) -> usize:
+    let depth: usize = 0
+    let left = if bits == 0: 0 else: (bits - 1) / 64
+    while left != 0:
+        left = left >> STEP
+        depth += 1
+    depth
+
+# What `op` gives without a look inside `a` and `b`, or `NONE`.
+fn known(op: Op, a: u32, b: u32) -> u32:
+    match op:
+        .Or =>
+            if a == b || b == EMPTY || a == FULL: a else if a == EMPTY || b == FULL: b else: NONE
+        .And =>
+            if a == b || b == FULL || a == EMPTY: a else if a == FULL || b == EMPTY: b else: NONE
+        .Minus =>
+            if a == b || b == FULL || a == EMPTY: EMPTY else if b == EMPTY: a else: NONE
+
+impl BitArena:
+    ## Gives the sets room for `bits` bits, before the first slot is
+    ## allocated. Sets held at another width are void.
+    pub fn resize(&mut self, bits: usize) -> void:
+        self.free(0)
+        self.depth = depth_of(bits)
+
+    fn retain(&mut self, n: u32, level: usize) -> void:
+        if n <= FULL:
+            return
+        if level == 0:
+            self.cell_owners[usize(n)] += 1
+        else:
+            self.owners[usize(n)] += 1
+
+    # Takes one owner from `n`, and frees what has none left. Recursive on
+    # the trie's depth, as are the walks below.
+    fn release(&mut self, n: u32, level: usize) -> void:
+        if n <= FULL:
+            return
+        i := usize(n)
+        if level == 0:
+            self.cell_owners[i] -= 1
+            if self.cell_owners[i] == 0:
+                self.spare_cells.push(n)
+            return
+        self.owners[i] -= 1
+        if self.owners[i] != 0:
+            return
+        for k in i * FAN..(i + 1) * FAN:
+            self.release(self.kids[k], level - 1)
+        self.spare.push(n)
+
+    # A new word, with one owner.
+    fn cell(&mut self, value: u64) -> u32:
+        self.work += 1
+        match self.spare_cells.pop():
+            .Some(n) =>
+                self.cells[usize(n)] = value
+                self.cell_owners[usize(n)] = 1
+                n
+            .None =>
+                self.cells.push(value)
+                self.cell_owners.push(1)
+                u32(self.cells.len() - 1)
+
+    # A new node with one owner, whose children the caller sets.
+    fn node(&mut self) -> u32:
+        self.work += 1
+        match self.spare.pop():
+            .Some(n) =>
+                self.owners[usize(n)] = 1
+                n
+            .None =>
+                self.owners.push(1)
+                at := self.kids.len()
+                make_room(&mut self.kids, FAN)
+                self.kids.resize(at + FAN, EMPTY)
+                u32(self.owners.len() - 1)
+
+    # `n` as a node of one owner, a copy unless it is one: takes the
+    # caller's count of `n` and gives one of the result.
+    fn sole(&mut self, n: u32, level: usize) -> u32:
+        i := usize(n)
+        if level == 0:
+            if n > FULL && self.cell_owners[i] == 1:
+                return n
+            made := self.cell(self.cells[i])
+            self.release(n, 0)
+            return made
+        if n > FULL && self.owners[i] == 1:
+            return n
+        made := self.node()
+        for k in 0..FAN:
+            kid := self.kids[i * FAN + k]
+            self.retain(kid, level - 1)
+            self.kids[usize(made) * FAN + k] = kid
+        self.release(n, level)
+        made
+
+    ## Where the next state goes.
+    pub fn top(&self) -> usize:
+        self.slots.len()
+
+    ## A new empty state.
+    pub fn alloc(&mut self) -> usize:
+        self.slots.push(EMPTY)
+        self.slots.len() - 1
+
+    ## A copy of state `from`.
+    pub fn alloc_copy(&mut self, from: usize) -> usize:
+        n := self.slots[from]
+        self.retain(n, self.depth)
+        self.slots.push(n)
+        self.slots.len() - 1
+
+    ## Frees state `at` and every state allocated after it.
+    pub fn free(&mut self, at: usize) -> void:
+        while self.slots.len() > at:
+            self.release(self.slots.pop().unwrap_or(EMPTY), self.depth)
+
+    # State `at` becomes `n`, whose count this takes.
+    fn place(&mut self, at: usize, n: u32) -> void:
+        old := self.slots[at]
+        self.slots[at] = n
+        self.release(old, self.depth)
+
+    pub fn copy(&mut self, to: usize, from: usize) -> void:
+        self.load(to, self.slots[from])
+
+    ## State `at` becomes the held set `set`.
+    pub fn load(&mut self, at: usize, set: u32) -> void:
+        self.work += 1
+        self.retain(set, self.depth)
+        self.place(at, set)
+
+    ## Every word of state `at` becomes `value`.
+    pub fn fill(&mut self, at: usize, value: u64) -> void:
+        let n = if value == 0: EMPTY else if value == ~0u64: FULL else: self.cell(value)
+        if n > FULL:
+            for level in 1..self.depth + 1:
+                up := self.node()
+                for k in 0..FAN:
+                    self.kids[usize(up) * FAN + k] = n
+                for _ in 1..FAN:
+                    self.retain(n, level - 1)
+                n = up
+        self.place(at, n)
+
+    ## `to |= from`; whether `to` grew.
+    pub fn union(&mut self, to: usize, from: usize) -> bool:
+        self.add(to, self.slots[from])
+
+    ## Adds the held set `set` to state `to`; whether it grew.
+    pub fn add(&mut self, to: usize, set: u32) -> bool:
+        old := self.slots[to]
+        new := self.combine(.Or, old, set, self.depth)
+        self.place(to, new)
+        new != old
+
+    ## Takes the bits of the held set `set` from state `at`.
+    pub fn subtract(&mut self, at: usize, set: u32) -> void:
+        self.place(at, self.combine(.Minus, self.slots[at], set, self.depth))
+
+    ## Keeps the bits of state `at` that the held set `set` has.
+    pub fn intersect(&mut self, at: usize, set: u32) -> void:
+        self.place(at, self.combine(.And, self.slots[at], set, self.depth))
+
+    ## Joins `from` into `to`: a copy when `to` holds no path yet.
+    pub fn join(&mut self, to: usize, any: bool, from: usize) -> void:
+        if any:
+            _ := self.union(to, from)
+        else:
+            self.copy(to, from)
+
+    # `a op b`, with a count for the caller: `a` itself when that is the
+    # result, so an unchanged set keeps its number; else `b` itself when it
+    # is that.
+    fn combine(&mut self, op: Op, a: u32, b: u32, level: usize) -> u32:
+        self.work += 1
+        quick := known(op, a, b)
+        if quick != NONE:
+            self.retain(quick, level)
+            return quick
+        if level == 0:
+            x := self.cells[usize(a)]
+            y := self.cells[usize(b)]
+            value := match op:
+                .Or => x | y
+                .And => x & y
+                .Minus => x & ~y
+            if value == x || value == y:
+                same := if value == x: a else: b
+                self.retain(same, 0)
+                return same
+            if value == 0:
+                return EMPTY
+            if value == ~0u64:
+                return FULL
+            return self.cell(value)
+        base := self.made.len()
+        let (is_a, is_b, is_first) = (true, true, true)
+        for k in 0..FAN:
+            x := self.kids[usize(a) * FAN + k]
+            y := self.kids[usize(b) * FAN + k]
+            kid := self.combine(op, x, y, level - 1)
+            self.made.push(kid)
+            is_a = is_a && kid == x
+            is_b = is_b && kid == y
+            is_first = is_first && kid <= FULL && kid == self.made[base]
+        if is_a || is_b || is_first:
+            same := if is_a: a else if is_b: b else: self.made[base]
+            self.retain(same, level)
+            while self.made.len() > base:
+                self.release(self.made.pop().unwrap_or(EMPTY), level - 1)
+            return same
+        n := self.node()
+        for k in 0..FAN:
+            self.kids[usize(n) * FAN + k] = self.made[base + k]
+        self.made.truncate(base)
+        n
+
+    ## Sets word `k` of state `at`.
+    pub fn put(&mut self, at: usize, k: usize, value: u64) -> void:
+        self.work += 1
+        self.path.clear()
+        let n = self.sole(self.slots[at], self.depth)
+        self.slots[at] = n
+        let level = self.depth
+        while level > 0:
+            level -= 1
+            slot := usize(n) * FAN + ((k >> (STEP * level)) & (FAN - 1))
+            self.path.push(slot)
+            n = self.sole(self.kids[slot], level)
+            self.kids[slot] = n
+        self.cells[usize(n)] = value
+        if value != 0 && value != ~0u64:
+            return
+        # A subtree of one kind is that kind's own node.
+        same := if value == 0: EMPTY else: FULL
+        self.release(n, 0)
+        while true:
+            let .Some(slot) = self.path.pop() else:
+                self.slots[at] = same
+                return
+            self.kids[slot] = same
+            node := slot / FAN
+            for j in node * FAN..(node + 1) * FAN:
+                if self.kids[j] != same:
+                    return
+            level += 1
+            self.release(u32(node), level)
+
+    pub fn set(&mut self, at: usize, bit: u32, on: bool) -> void:
+        k := usize(bit / 64)
+        old := self.word(at, k)
+        if (old & mask(bit) != 0) != on:
+            self.put(at, k, old ^ mask(bit))
+
+    pub fn get(&self, at: usize, bit: u32) -> bool:
+        self.has(self.slots[at], bit)
+
+    pub fn word(&self, at: usize, k: usize) -> u64:
+        self.cell_of(self.slots[at], k)
+
+    fn cell_of(&self, set: u32, k: usize) -> u64:
+        let n = set
+        let level = self.depth
+        while level > 0:
+            level -= 1
+            n = self.kids[usize(n) * FAN + ((k >> (STEP * level)) & (FAN - 1))]
+        self.cells[usize(n)]
+
+    ## The number of state `at`'s set, for a use before the state changes.
+    pub fn set_of(&self, at: usize) -> u32:
+        self.slots[at]
+
+    ## Holds state `at`'s set as it is now, whatever happens to the state,
+    ## until [`BitArena.let_go`].
+    pub fn hold(&mut self, at: usize) -> u32:
+        n := self.slots[at]
+        self.retain(n, self.depth)
+        n
+
+    ## The held set `set` with state `at`'s bits, held in its place.
+    pub fn absorb(&mut self, set: u32, at: usize) -> u32:
+        both := self.combine(.Or, set, self.slots[at], self.depth)
+        self.let_go(set)
+        both
+
+    ## Holds the set of `bits`.
+    pub fn hold_bits(&mut self, bits: &List[u32]) -> u32:
+        at := self.alloc()
+        for bit in bits:
+            self.set(at, *bit, true)
+        set := self.hold(at)
+        self.free(at)
+        set
+
+    pub fn let_go(&mut self, set: u32) -> void:
+        self.release(set, self.depth)
+
+    ## Whether the set `set` has bit `bit`.
+    pub fn has(&self, set: u32, bit: u32) -> bool:
+        self.cell_of(set, usize(bit / 64)) & mask(bit) != 0
+
+    ## The first bit of set `set` at `from` or after it, and before `to`.
+    pub fn first(&self, set: u32, from: u32, to: u32) -> u32?:
+        self.first_common(set, FULL, from, to)
+
+    ## The first bit that both sets have at `from` or after it, and before
+    ## `to`.
+    pub fn first_common(&self, a: u32, b: u32, from: u32, to: u32) -> u32?:
+        if from >= to || usize(from / 64) >> (STEP * self.depth) != 0:
+            return .None
+        self.seek(a, b, self.depth, from).filter(fn(x: &u32): *x < to)
+
+    # [`BitArena.first_common`] in one subtree, from bit `from` of it. A
+    # node that is not `EMPTY` has a bit, so of one set it visits a path.
+    fn seek(&self, a: u32, b: u32, level: usize, from: u32) -> u32?:
+        if a == EMPTY || b == EMPTY:
+            return .None
+        if level == 0:
+            left := self.cells[usize(a)] & self.cells[usize(b)] & (~0u64 << u64(from))
+            return if left == 0: .None else: .Some(u32(left.trailing_zeros()))
+        span := 64u32 << u32(STEP * (level - 1))
+        let start = from % span
+        for k in usize(from / span)..FAN:
+            x := self.kids[usize(a) * FAN + k]
+            y := self.kids[usize(b) * FAN + k]
+            match self.seek(x, y, level - 1, start):
+                .Some(bit) => return .Some(u32(k) * span + bit)
+                .None => start = 0
+        .None
+
+    ## The bits of set `set` from `from` to before `to`, ascending.
+    pub fn bits(&self, set: u32, from: u32, to: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        let at = from
+        while true:
+            let .Some(bit) = self.first(set, at, to) else:
+                return out
+            out.push(bit)
+            at = bit + 1
+
+    ## The bits that the set `a` has and `b` lacks, ascending.
+    pub fn only(&mut self, a: u32, b: u32) -> List[u32]:
+        set := self.combine(.Minus, a, b, self.depth)
+        out := self.bits(set, 0, NONE)
+        self.let_go(set)
+        out
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    # A state of `bits` bits and the same facts in a plain list.
+    fn agree(s: &BitArena, at: usize, want: &List[bool]) -> void:
+        have := s.bits(s.set_of(at), 0, u32(want.len()))
+        let mut bits: List[u32] = []
+        for k in 0..want.len():
+            if want[k]:
+                bits.push(u32(k))
+            assert_equal(s.get(at, u32(k)), want[k])
+        assert_equal(have, bits)
+
+    it("agrees with a plain list at every depth"):
+        for bits in [1usize, 64, 65, 1024, 1025, 17000]:
+            let mut s = bit_arena(bits)
+            a := s.alloc()
+            b := s.alloc()
+            let mut x: List[bool] = List::filled(bits, false)
+            let mut y: List[bool] = List::filled(bits, false)
+            let seed: u64 = 7
+            for round in 0..300:
+                seed = (seed * 1103515245 + 12345) % 2147483648
+                k := usize(seed / 8) % bits
+                on := seed % 3 != 0
+                if round % 2 == 0:
+                    s.set(a, u32(k), on)
+                    x[k] = on
+                else:
+                    s.set(b, u32(k), on)
+                    y[k] = on
+            agree(&s, a, &x)
+            agree(&s, b, &y)
+            c := s.alloc_copy(a)
+            _ := s.union(c, b)
+            agree(&s, c, &[for k in 0..bits => x[k] || y[k]])
+            assert(!s.union(c, a), "a set grew by its own part")
+            held := s.hold(b)
+            s.copy(c, a)
+            s.subtract(c, held)
+            agree(&s, c, &[for k in 0..bits => x[k] && !y[k]])
+            assert_equal(s.only(s.set_of(a), held), s.bits(s.set_of(c), 0, NONE))
+            s.copy(c, a)
+            s.intersect(c, held)
+            agree(&s, c, &[for k in 0..bits => x[k] && y[k]])
+            assert_equal(s.first_common(s.set_of(a), held, 0, NONE), s.first(s.set_of(c), 0, NONE))
+            agree(&s, a, &x)
+            agree(&s, b, &y)
+
+    it("frees every node with its last owner"):
+        let mut s = bit_arena(5000)
+        for _ in 0..3:
+            a := s.alloc()
+            for k in 0..500u32:
+                s.set(a, k * 10, true)
+            b := s.alloc_copy(a)
+            s.set(b, 7, true)
+            s.fill(a, 5)
+            assert_equal(s.word(a, 77), 5)
+            s.free(a)
+            assert_equal(s.spare.len() + 2, s.owners.len())
+            assert_equal(s.spare_cells.len() + 2, s.cells.len())
+
+    it("empties and fills back to the shared nodes"):
+        let mut s = bit_arena(4096)
+        a := s.alloc()
+        s.set(a, 4000, true)
+        s.set(a, 4000, false)
+        assert_equal(s.set_of(a), EMPTY)
+        s.fill(a, ~0u64)
+        s.set(a, 9, false)
+        assert_equal(s.first(s.set_of(a), 9, NONE), .Some(10))
+        s.set(a, 9, true)
+        assert_equal(s.set_of(a), FULL)
+
+    # A copy, a changed bit and a join back, `n` times over `n` facts.
+    fn branches(n: usize) -> usize:
+        let mut s = bit_arena(n)
+        st := s.alloc()
+        for k in 0..n:
+            arm := s.alloc_copy(st)
+            s.set(arm, u32(k), true)
+            _ := s.union(st, arm)
+            s.free(arm)
+        s.work
+
+    it("costs what a branch changes, not the facts there are"):
+        small := branches(4096)
+        large := branches(4 * 4096)
+        assert(large <= 5 * small, "$small, then $large")

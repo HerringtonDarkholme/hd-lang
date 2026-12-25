@@ -1,7 +1,7 @@
 # @dump: wat stdout
 # @build: release
 # In release, a list a fill built holds at least the fill's count
-# (`hd_opt::prove`'s lengths), so an index a test keeps below that count
+# (`pkg.opt.prove`'s lengths), so an index a test keeps below that count
 # reads and writes with no bounds test, as for a list built by pushes. A
 # `0..n` range of an unsigned type counts `n` rounds, so the count is
 # `n` itself, which the test names.

@@ -16,7 +16,7 @@ use pkg.hash.xxh3.Hash128
 
 ## The version of the stored form this reads and writes
 ## (`module::wire::VERSION`).
-pub let VERSION: u32 = 31
+pub let VERSION: u32 = 32
 
 ## The mark of an id that names the unit's own table.
 pub let LOCAL: u32 = 0x8000_0000
@@ -115,7 +115,11 @@ pub struct Func:
     pub names_counts: bool = false
     pub raw: List[u8]? = .None
     pub at: u32? = .None
-    pub inlined: List[(string, u32, u32)] = []
+    ## The inlined frames an anchor `INLINED | k` names: entry `k` is the place
+    ## of its callee's path in `frame_paths`, its instruction and its call's
+    ## anchor. Many frames are of one callee.
+    pub inlined: List[(u32, u32, u32)] = []
+    pub frame_paths: List[string] = []
     ## Whether the function's locals are shared already.
     pub coalesced: bool = false
 
@@ -604,6 +608,7 @@ impl Coded for Func:
         self.raw.put(o)
         self.at.put(o)
         self.inlined.put(o)
+        self.frame_paths.put(o)
         self.coalesced.put(o)
 
     fn get(i: &mut In) -> Func?:
@@ -633,6 +638,7 @@ impl Coded for Func:
                 raw: read(i)?,
                 at: read(i)?,
                 inlined: read(i)?,
+                frame_paths: read(i)?,
                 coalesced: read(i)?,
             },
         )

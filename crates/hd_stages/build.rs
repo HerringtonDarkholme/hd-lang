@@ -86,7 +86,7 @@ fn main() {
 }
 
 /// The stages that the page's compiler holds.
-const PAGE: [&str; 2] = ["code", "page_front"];
+const PAGE: [&str; 3] = ["code", "page_front", "page_opt"];
 
 /// Writes the page's modules, the copies in `out`, as one packed file there,
 /// with Node, and gives the source that names it and where each one is in it.
@@ -157,6 +157,10 @@ fn built(root: &Path, name: &str, made: &str, inputs: [&str; 2]) -> Result<PathB
         now.extend_from_slice(format!("== {file}\n").as_bytes());
         now.extend(std::fs::read(path).map_err(|e| format!("{file}: {e}"))?);
     }
+    // The file each takes is among those above, as its folder is an input.
+    for swap in sources.split_whitespace().filter(|i| i.contains('=')) {
+        now.extend_from_slice(format!("== {swap}\n").as_bytes());
+    }
     match std::fs::read(&recorded) {
         Ok(then) if then == now && made.is_file() => Ok(made),
         Ok(_) => Err("its sources changed since it was built".to_owned()),
@@ -172,7 +176,8 @@ fn listed(
     keep: fn(&Path) -> bool,
 ) -> Result<Vec<(PathBuf, String)>, String> {
     let mut files = BTreeSet::new();
-    let mut pending: Vec<String> = inputs.split_whitespace().map(str::to_owned).collect();
+    let inputs = inputs.split_whitespace().filter(|i| !i.contains('='));
+    let mut pending: Vec<String> = inputs.map(str::to_owned).collect();
     while let Some(input) = pending.pop() {
         let path = from.join(&input);
         watch(&path);

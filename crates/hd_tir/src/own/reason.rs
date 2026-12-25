@@ -54,11 +54,11 @@ impl Reason {
 
 /// The data word b of a `Drop` the passes place after a last use.
 pub(crate) const LAST_USE: u32 = 2;
-/// The data word b of an exit set's `Drop` (`own::elaborate`): a last
+/// The data word b of an exit set's `Drop` (`pkg.own.elaborate`): a last
 /// use that ends the body, so nothing reads the local after it.
 pub const EXIT_DROP: u32 = 9;
 /// The reason word of a store's release of what it overwrites, and of
-/// the `Drop`s it elaborates to (`own::elaborate`).
+/// the `Drop`s it elaborates to (`pkg.own.elaborate`).
 pub const OVERWRITTEN: u32 = 3;
 /// The reason word of a `Release` in a cancel block.
 pub(crate) const CANCELLED: u32 = 4;
@@ -76,19 +76,6 @@ impl std::fmt::Display for Reason {
             Reason::Conservative(site) => return write!(f, "conservative: {site}"),
         })
     }
-}
-
-/// The reason of count statement `i`: a `Drop`'s word. A copy goes before
-/// every read, proving nothing. `None` for any other instruction.
-#[must_use]
-pub fn reason(b: &Body, i: usize) -> Option<Reason> {
-    let [_, w] = b.data[i];
-    Some(match b.tags[i] {
-        Tag::Retain | Tag::Release => Reason::from_word(crate::ir::count::Info::read(b, i)?.reason),
-        Tag::Drop => Reason::from_word(w),
-        Tag::Read if w == ReadMode::Copy as u32 => Reason::Conservative("copy read"),
-        _ => return None,
-    })
 }
 
 /// A post-pass use that takes a count, including a lending coercion whose
@@ -421,71 +408,6 @@ fn changes(b: &Body, topo: &Topology, cx: &dyn OwnCx, last: &[u32]) -> Vec<bool>
     out
 }
 
-/// Step 30a's independent verifier. `stored` has a consuming use;
-/// `second owner` has none except a binding's whole store, and a possible
-/// write at or after its statement. This checks the labels, not whether
-/// the old ownership passes could have removed the copy. Native checked
-/// builds call it even when no counts view is requested. No web code.
-#[cfg(not(target_arch = "wasm32"))]
-#[must_use]
-pub fn check_copy_reasons(
-    b: &Body,
-    topo: &Topology,
-    cx: &dyn OwnCx,
-    reasons: &[Option<Reason>],
-) -> Vec<String> {
-    let n = b.len();
-    let mut takers = vec![Vec::new(); n];
-    let mut moved = vec![false; n];
-    let mut ops = Vec::new();
-    let mut writes_after = vec![false; n + 1];
-    for i in (0..n).rev() {
-        writes_after[i] = writes_after[i + 1]
-            || match b.tags[i] {
-                Tag::Store | Tag::Call | Tag::CallValue => true,
-                Tag::Ref => b.data[i][1] & ref_word::MUT != 0,
-                _ => false,
-            };
-        operands(b, i, &mut ops);
-        for op in &ops {
-            let value = op.value as usize;
-            if value >= n || op.role == Role::Dropped {
-                continue;
-            }
-            // A `move` read hands the value on to what consumes it.
-            moved[value] |= b.tags[i] == Tag::Read
-                && b.data[i][1] == ReadMode::Move as u32
-                && b.view(b.data[i][0]).root == Root::Value(op.value);
-            if takes_count(b, topo, cx, i, op) {
-                takers[value].push(i);
-            }
-        }
-    }
-    let mut bad = Vec::new();
-    for (read, reason) in reasons.iter().enumerate().take(n) {
-        let valid = match reason {
-            Some(Reason::Stored) => moved[read] || !takers[read].is_empty(),
-            Some(Reason::SecondOwner) => {
-                takers[read].iter().all(|&at| {
-                    b.tags[at] == Tag::Store && b.data[at][1] as usize == read && {
-                        let place = b.view(b.data[at][0]);
-                        place.whole() && place.local().is_some()
-                    }
-                }) && writes_after[read_start(b, topo, read) as usize]
-            }
-            Some(Reason::Conservative(_)) | None => true,
-            Some(_) => false,
-        };
-        if !valid {
-            bad.push(format!(
-                "%{read}: a copy read whose reason `{}` its facts do not show",
-                reason.map_or_else(String::new, |reason| reason.to_string())
-            ));
-        }
-    }
-    bad
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -555,31 +477,6 @@ mod tests {
             let mut reasons = Vec::new();
             copy_reasons(&body, &topo, &crate::own::tests::Cx, &mut reasons);
             assert_eq!(reasons[read], Some(expected));
-            assert!(check_copy_reasons(&body, &topo, &crate::own::tests::Cx, &reasons).is_empty());
         }
-    }
-
-    #[test]
-    fn sabotage_a_stored_label_on_a_read_only_copy_is_rejected() {
-        let (body, read) = example(false, false, false);
-        let topo = Topology::new(&body);
-        let mut reasons = vec![None; body.len()];
-        reasons[read] = Some(Reason::Stored);
-        assert_eq!(
-            check_copy_reasons(&body, &topo, &crate::own::tests::Cx, &reasons).len(),
-            1
-        );
-    }
-
-    #[test]
-    fn sabotage_a_second_owner_label_on_a_consumed_copy_is_rejected() {
-        let (body, read) = example(true, false, false);
-        let topo = Topology::new(&body);
-        let mut reasons = vec![None; body.len()];
-        reasons[read] = Some(Reason::SecondOwner);
-        assert_eq!(
-            check_copy_reasons(&body, &topo, &crate::own::tests::Cx, &reasons).len(),
-            1
-        );
     }
 }

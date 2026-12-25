@@ -13,9 +13,9 @@
 ## asked at its instances, so no answer rests on a body.
 use std.collections.Set
 use pkg.check.bounds.Bounds
-use pkg.check.carried.DEEP
+use pkg.check.carried.{DEEP, PART_DEPTH}
 use pkg.check.normal.normal_in
-use pkg.types.pool.{Pool, TYPE_DEPTH}
+use pkg.types.pool.Pool
 
 type Refused = string
 
@@ -96,7 +96,7 @@ impl Projected:
                                 return .Err(CYCLE)
                             continue
                         .None => pass
-                    if b.u.names.pool.depth(at) > TYPE_DEPTH:
+                    if b.u.names.pool.depth(at) > PART_DEPTH:
                         return .Err(DEEP)
                     b.u.work += 1
                     active[at] = path.len()

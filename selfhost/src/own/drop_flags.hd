@@ -1,7 +1,7 @@
-## Drop flags as statements, for a local and an instruction's value: a port
-## of `hd_tir::own::drop_flags`. A value root's flag is a `bool` local; a
-## cell's statement writes the flag slots of the cell's layout instead,
-## which every body that shares the cell reads.
+## Drop flags as statements, for a local and an instruction's value. A value
+## root's flag is a `bool` local; a cell's statement writes the flag slots
+## of the cell's layout instead, which every body that shares the cell
+## reads.
 ##
 ## Follows rustc's `MoveData` and `ElaborateDrops`: one path per place that
 ## a move, a store or a drop names, interned by (parent, step). A path

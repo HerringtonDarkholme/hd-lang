@@ -391,6 +391,8 @@ pub struct Bounds:
     # Whether the units that own an implementation only through a trait's
     # argument, or not at all, are read.
     universe: bool = false
+    # Whether every unit of the closure is read.
+    entire: bool = false
     # The units read, and each definition a goal named, whose unit is read
     # if it can be.
     read: Set[string] = Set::new()
@@ -1445,7 +1447,7 @@ impl Bounds:
     ## the head of `t`. With `all`, every unit of the closure is read first.
     pub fn traits_of(&mut self, t: u32, all: bool) -> List[u32]:
         let grew = self.read_universe()
-        if all:
+        if all && !replace(&mut self.entire, true):
             for unit in self.u.closure():
                 grew = self.read_impls(unit) || grew
         k := head_key(&self.u.names.pool, t)

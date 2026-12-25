@@ -1,8 +1,7 @@
-## Dominated integer comparisons (`hd_opt::known_variant::compare`): a
-## comparison whose operands a dominating comparison already ordered folds
-## to its constant, and a bounds check it decides is cleared.
-## `if start < size: bytes_at(text, start)` reads the byte with no second
-## test, once `size := bytes_len(text)`.
+## Dominated integer comparisons: a comparison whose operands a dominating
+## comparison already ordered folds to its constant, and a bounds check it
+## decides is cleared. `if start < size: bytes_at(text, start)` reads the byte
+## with no second test, once `size := bytes_len(text)`.
 ##
 ## This is LLVM's `ConstraintElimination` restricted to one pair of
 ## operands at a time, and the fact is Go `prove.go`'s `relation`: the set

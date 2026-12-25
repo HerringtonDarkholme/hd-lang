@@ -110,173 +110,69 @@
     i64.and
     i64.or
   )
-  (func $digest (param $value i32) (result i64) (local $state i64) (local $a i64) (local $b i64)
+  (func $digest (param $value i32) (result i64) (local $state i64) (local $bits i64) (local $index i32) (local $b i64)
+    ;; 22 |     let mut state = State { value: 14695981039346656037 }
+    i64.const -3750763034362895579
+    local.set $state
     ;; 23 |     write(&mut state, value)
+    local.get $value
+    i64.extend_i32_u
+    local.set $bits
     block
-      local.get $value
-      i64.extend_i32_u
-      local.tee $state
-      i64.const 255
-      i64.and
-      i32.wrap_i64
-      i32.const 255
-      i32.and
-      local.set $value
-      i64.const -3750763034362895579
-      local.get $value
-      i64.extend_i32_u
-      i64.xor
-      local.tee $a
-      i64.const 4294967295
-      i64.and
-      i64.const 435
-      i64.mul
-      local.set $b
-      local.get $a
-      i64.const 4294967295
-      i64.and
-      i64.const 8
-      i64.shl
-      local.get $a
-      i64.const 32
-      i64.shr_u
-      i64.const 435
-      i64.mul
-      i64.add
-      local.get $b
-      i64.const 32
-      i64.shr_u
-      i64.add
-      i64.const 4294967295
-      i64.and
-      i64.const 32
-      i64.shl
-      local.get $b
-      i64.const 4294967295
-      i64.and
-      i64.or
-      local.get $state
-      i64.const 8
-      i64.shr_u
-      local.tee $state
-      i64.const 255
-      i64.and
-      i32.wrap_i64
-      i32.const 255
-      i32.and
-      i64.extend_i32_u
-      i64.xor
-      local.tee $a
-      i64.const 4294967295
-      i64.and
-      i64.const 435
-      i64.mul
-      local.set $b
-      local.get $a
-      i64.const 4294967295
-      i64.and
-      i64.const 8
-      i64.shl
-      local.get $a
-      i64.const 32
-      i64.shr_u
-      i64.const 435
-      i64.mul
-      i64.add
-      local.get $b
-      i64.const 32
-      i64.shr_u
-      i64.add
-      i64.const 4294967295
-      i64.and
-      i64.const 32
-      i64.shl
-      local.get $b
-      i64.const 4294967295
-      i64.and
-      i64.or
-      local.get $state
-      i64.const 8
-      i64.shr_u
-      local.tee $state
-      i64.const 255
-      i64.and
-      i32.wrap_i64
-      i32.const 255
-      i32.and
-      i64.extend_i32_u
-      i64.xor
-      local.tee $a
-      i64.const 4294967295
-      i64.and
-      i64.const 435
-      i64.mul
-      local.set $b
-      local.get $a
-      i64.const 4294967295
-      i64.and
-      i64.const 8
-      i64.shl
-      local.get $a
-      i64.const 32
-      i64.shr_u
-      i64.const 435
-      i64.mul
-      i64.add
-      local.get $b
-      i64.const 32
-      i64.shr_u
-      i64.add
-      i64.const 4294967295
-      i64.and
-      i64.const 32
-      i64.shl
-      local.get $b
-      i64.const 4294967295
-      i64.and
-      i64.or
-      local.get $state
-      i64.const 8
-      i64.shr_u
-      i64.const 255
-      i64.and
-      i32.wrap_i64
-      i32.const 255
-      i32.and
-      i64.extend_i32_u
-      i64.xor
-      local.tee $a
-      i64.const 4294967295
-      i64.and
-      i64.const 435
-      i64.mul
-      local.set $b
-      local.get $a
-      i64.const 4294967295
-      i64.and
-      i64.const 8
-      i64.shl
-      local.get $a
-      i64.const 32
-      i64.shr_u
-      i64.const 435
-      i64.mul
-      i64.add
-      local.get $b
-      i64.const 32
-      i64.shr_u
-      i64.add
-      i64.const 4294967295
-      i64.and
-      i64.const 32
-      i64.shl
-      local.get $b
-      i64.const 4294967295
-      i64.and
-      i64.or
-      local.set $state
-      block
-        br 1
+      loop
+        local.get $index
+        i32.const 4
+        i32.lt_u
+        i32.eqz
+        br_if 1
+        local.get $state
+        local.get $bits
+        i64.const 255
+        i64.and
+        i32.wrap_i64
+        i32.const 255
+        i32.and
+        i64.extend_i32_u
+        i64.xor
+        local.tee $state
+        i64.const 4294967295
+        i64.and
+        i64.const 435
+        i64.mul
+        local.set $b
+        local.get $state
+        i64.const 4294967295
+        i64.and
+        i64.const 8
+        i64.shl
+        local.get $state
+        i64.const 32
+        i64.shr_u
+        i64.const 435
+        i64.mul
+        i64.add
+        local.get $b
+        i64.const 32
+        i64.shr_u
+        i64.add
+        i64.const 4294967295
+        i64.and
+        i64.const 32
+        i64.shl
+        local.get $b
+        i64.const 4294967295
+        i64.and
+        i64.or
+        local.set $state
+        local.get $bits
+        i64.const 8
+        i64.shr_u
+        local.set $bits
+        local.get $index
+        i32.const 1
+        i32.add
+        local.set $index
+        br 0
       end
     end
     ;; 24 |     state.value

@@ -8,7 +8,7 @@
 use std.collections.Set
 use std.ops.FnMut
 use pkg.emit.layout.{CLASS_REF, Cx, DROP, ENUM, MASK, NEWTYPE, SHALLOW, SIMD, SUSPEND}
-use pkg.layout.simd_legalize.Vectors
+use pkg.opt.simd_legalize.Vectors
 use pkg.mono.keys.is_class_ref
 use pkg.mono.env.{ProgramEnv, StdKind}
 use pkg.mono.subst.{enum_variants, product_fields, strip_newtype}

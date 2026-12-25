@@ -164,9 +164,9 @@ pub fn check_captures(ck: &mut Ck, mark: &SubMark, n: usize) -> Result[void, Dec
         if ck.kept_captures.contains(&l):
             continue
         t := ck.infer.resolve(&mut ck.names.pool, ck.b.body.local_ty[usize(l)])
+        if ck.names.pool.has_poison(t):
+            continue
         if holds_local_ref(&mut ck.names.pool, t, &mut memo):
-            if ck.names.pool.has_poison(t):
-                continue
             _ := ck.kept_captures.insert(l)
             known := !static_param(ck, t)?
             ck.keeps.push(Kept { node: n, local: l, known })

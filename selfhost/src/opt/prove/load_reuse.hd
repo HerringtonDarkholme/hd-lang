@@ -1,10 +1,44 @@
-## Loads read once while nothing between can write them, in release: a port
-## of `hd_opt::prove::load_reuse`, whose module comment gives the rules.
+## Loads read once while nothing between can write them, in release.
 ## Redundant-load elimination over dominator scopes, as LLVM's `EarlyCSE`,
 ## with alias classes a write kills, as Cranelift's alias analysis: a field
 ## of a shared-reference parameter, which only a store scoped to a distinct
 ## mutable parameter leaves alone; or a field of any other parameter's
 ## referent, which a plain store to another field of it leaves alone.
+##
+## A load through a reference a parameter holds, `[*$p .f]`, or that
+## reference read on the way of a longer place, `*$p .state` in
+## `[*$p .state * .next]`, gives the value an earlier load of the same
+## place gave when that load dominates it and nothing on the way may write
+## the place. The group's first load is read once before it, a shared
+## parameter's before inlined bodies with no preceding unknown writer
+## (`anchor`); a longer place
+## restarts at that read's value (`[*%r .next]`, so a write through it
+## keeps the value, invariant 23), and a whole load reads a local the
+## read fills. The parameter is one the body never stores, so every copy
+## of it (an inlined `self` each) names the same reference.
+##
+## - **`SharedParam`**: a field of a shared-reference parameter. Only a
+##   plain store through a distinct mutable-reference parameter is apart
+##   (`ref.excl.params.disjoint`). Global, pointer and captured writes,
+##   calls, and operations that may run finalizers still kill it. This is
+##   scoped disjointness as in LLVM's `ScopedNoAliasAA`, not whole-call
+##   immutability of the referent.
+## - **Apart**: a field of the referent of any other parameter reference,
+##   killed by any write but a store that drops nothing into another
+##   field of the same referent: two fields of one value never share a
+##   byte. LLVM gets the same from struct-path TBAA; here the place says it.
+##
+## A place through a reference read from memory has no class: an earlier
+## read of that reference may have seen another value than a later one.
+## A load joins a group only while no move or drop up to it empties a
+## place of the key's parameter overlapping the key: the group's read
+## names the key's place, not the load's own.
+##
+## Instructions come in evaluation order, a loop after its body, so the
+## instructions between two loads in index order cover every path from
+## the first to the second that stays in the loops around the first; for
+## a second load in a loop the first is outside of, the range runs to that
+## loop's end.
 ##
 ## Cost: one pass for the kill counts and the candidates, then per
 ## candidate a hash lookup, an amortized constant pop of its key's stack of
@@ -80,6 +114,25 @@ fn between(rows: (&List[u32])?, lo: u32, hi: u32) -> u32:
                 - v.partition_point(fn(s: &u32) -> bool: *s < lo)
             )
         .None => 0
+
+## Whether two loads of `b` may be one: each goes through a dereference of
+## a local.
+pub fn may_apply(b: &Body) -> bool:
+    let loads: usize = 0
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag != READ && tag != STORE && tag != REF || b.a[i] & BARE_LOCAL != 0:
+            continue
+        v := view(b, b.a[i])
+        if v.local().is_none():
+            continue
+        for k in v.from..v.to:
+            if b.extra[k] == PROJ_DEREF:
+                loads += 1
+                break
+        if loads == 2:
+            return true
+    false
 
 ## Reads each redundant load from the local its group's first load fills.
 ## An error is a malformed body, whose splice fails.

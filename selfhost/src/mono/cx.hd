@@ -566,7 +566,7 @@ impl['a] Cx['a]:
         for p in 0..operands.len():
             if !omits(b.body, operands[p]):
                 continue
-            default := b.body.record(b.body.a[usize(operands[p])]).get(0).unwrap_or(NONE)
+            default := b.body.record_get(b.body.a[usize(operands[p])], 0).unwrap_or(NONE)
             match self.env.body(default):
                 .Some(body) =>
                     match constant(body, wasm64):

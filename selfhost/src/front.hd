@@ -73,7 +73,6 @@ impl Held:
     fn part(&mut self, asked: UnitIn) -> (UnitIn, UnitOut):
         self.share()
         let mut asked = asked
-        asked.whole = asked.mods.len() == self.unit.mods.len()
         whole := &self.built
         let mut built = UnitOut {
             modules: [],
@@ -186,7 +185,6 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
                 )
             _ =>
                 unit.over = true
-                unit.whole = false
                 built := build_unit(&mut unit, store)
                 compiler.bytes(
                     1,

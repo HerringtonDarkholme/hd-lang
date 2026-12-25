@@ -5,11 +5,7 @@
 use hd_base::DefId;
 use hd_types::Ty;
 
-use super::{Body, NONE, Proj, Ref, Tag, place};
-
-/// The step codes [`PlaceView::push_steps`] writes: a field's index, a
-/// variant's index with `VARIANT` set, and `DEREF`.
-pub const DEREF: u32 = NONE - 2;
+use super::{Body, Proj, Ref, Tag, place};
 pub const VARIANT: u32 = 1 << 30;
 
 /// What a place starts at.
@@ -114,20 +110,6 @@ impl Body {
         }
         roots
     }
-
-    /// The local place word `word` is rooted at, directly or through the
-    /// chain of reads its root value is ([`Body::read_roots`], `roots`).
-    #[must_use]
-    pub fn root_local(&self, roots: &[Root], word: u32) -> Option<u32> {
-        let root = match self.view(word).root {
-            Root::Value(v) => roots[v as usize],
-            root => root,
-        };
-        match root {
-            Root::Local(l) => Some(l),
-            _ => None,
-        }
-    }
 }
 
 impl PlaceView {
@@ -182,22 +164,5 @@ impl PlaceView {
             d += u32::from(p == Proj::Deref);
         }
         d
-    }
-
-    /// Appends the step codes ([`DEREF`], [`VARIANT`]) to `out`; how many
-    /// dereferences there are.
-    pub fn push_steps(self, b: &Body, out: &mut Vec<u32>) -> u32 {
-        let mut derefs = 0;
-        for p in self.steps(b) {
-            out.push(match p {
-                Proj::Field(k) => k,
-                Proj::Variant(k) => VARIANT | k,
-                Proj::Deref => {
-                    derefs += 1;
-                    DEREF
-                }
-            });
-        }
-        derefs
     }
 }

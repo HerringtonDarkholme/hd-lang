@@ -1,7 +1,6 @@
-## The locals a body does not own (`binding_locals` of
-## `hd_tir::ir::owned`; `docs/compiler/tir-v2.md`, "Borrow"). Nothing may
-## store an owned value into one, drop it, move out of it, address it or
-## put it in an exit set:
+## The locals a body does not own (`docs/compiler/tir-v2.md`, "Borrow").
+## Nothing may store an owned value into one, drop it, move out of it,
+## address it or put it in an exit set:
 ##
 ## - a binding local, all of which a `Store` of a borrowed value fills, or
 ##   a local function's view of an earlier parameter (`fn.default`);

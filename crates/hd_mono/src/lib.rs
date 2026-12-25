@@ -44,7 +44,7 @@ mod type_depth;
 /// (`ProgramEnv::local_scopes`).
 type LocalScopes = Arc<Vec<Vec<(u32, u32)>>>;
 
-pub use instance::{close_body, instantiate, settled, substitute_body};
+pub use instance::{instantiate, settled};
 pub use type_depth::type_argument_depth;
 
 pub use crate::layout::Sub;
@@ -376,9 +376,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// Only the optimized pipeline's release summaries set one
     /// (`crates/hd_opt/DESIGN.md` §9).
     fn lends(&self, _item: DefId, _args: TyList) -> u64;
-    /// The checked body forwards only this parameter to its result. A
-    /// structural fact, independent of ownership-summary processing order.
-    fn pass_through_parameter(&self, item: DefId) -> Option<u8>;
     /// That pass-through's concrete layout can support a borrowed result:
     /// count-bearing Copy data with no Drop and a materialized body.
     /// This fact alone does not change a call's result convention.

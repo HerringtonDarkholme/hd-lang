@@ -52,7 +52,7 @@ use crate::module::{Address, InitValue, Module, ShimRequest};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 
 /// The bits of a link's options word.
 pub mod options {
@@ -1047,11 +1047,6 @@ impl<'a> Link<'a> {
         &self.reads_of[k]
     }
 
-    /// The function name of each instance it asks for, in order.
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.insts.iter().map(|i| i.name.as_str())
-    }
-
     /// How many instances it asks for.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -1078,6 +1073,8 @@ impl<'a> Link<'a> {
         syms: &ShardedInterner,
     ) -> StageResult<Request> {
         let mut o = Out::default();
+        // The tables of the whole request, its bodies' included.
+        let mut tw = TableWriter::new(pool, paths, syms);
         let mut defs = Vec::<DefId>::new();
         let mut def_at = HashMap::<DefId, u32>::default();
         let mut def = |o: &mut Out, d: DefId| {
@@ -1102,8 +1099,8 @@ impl<'a> Link<'a> {
         o.w.len_of(&self.bodies);
         // The top-level bindings a body can refer to: every path its form
         // names.
-        let mut named = hd_base::HashSet::default();
-        let refused = put_bodies(&self.bodies, &mut o.w, &mut named, pool, paths, syms);
+        let refused = put_bodies(&self.bodies, &mut o.w, &mut tw);
+        let named: hd_base::HashSet<Hash128> = tw.paths().map(|p| paths.hash(p)).collect();
         for paths in &self.body_paths {
             paths.put(&mut o);
         }
@@ -1209,7 +1206,6 @@ impl<'a> Link<'a> {
         }
         let mut w = Writer::default();
         w.u32(VERSION);
-        let mut tw = TableWriter::new(pool, paths, syms);
         let tys = (o.tys.iter().map(|&t| tw.ty(t))).collect::<StageResult<Vec<u32>>>()?;
         let defs: Vec<u32> = defs.iter().map(|&d| tw.def(d)).collect();
         tw.write(&mut w);
@@ -1813,27 +1809,18 @@ impl Request {
     }
 }
 
-/// Writes each body as a blob, and the paths they name into `named`. A body
-/// with no wire form is an empty blob, which the stage refuses alone, so one
+/// Writes each body as a blob whose rows are in `t`, the request's tables. A
+/// body with no wire form is an empty blob, which the stage refuses alone, so one
 /// such body costs the link its instances and no other. Returns those bodies'
 /// places, each with the writer's reason.
 ///
-/// cost: one encoding of each distinct body.
-fn put_bodies(
-    bodies: &[&Body],
-    w: &mut Writer,
-    named: &mut hd_base::HashSet<Hash128>,
-    pool: &InternPool,
-    paths: &PathTable,
-    syms: &ShardedInterner,
-) -> HashMap<u32, String> {
+/// cost: one encoding of each distinct body's columns, and one row for each
+/// type, path and name of them all.
+fn put_bodies(bodies: &[&Body], w: &mut Writer, t: &mut TableWriter<'_>) -> HashMap<u32, String> {
     let mut refused = HashMap::default();
     for (at, b) in bodies.iter().enumerate() {
-        match hd_tir::wire::write_body_named(b, pool, paths, syms) {
-            Ok((bytes, of)) => {
-                w.blob(&bytes);
-                named.extend(of.into_iter().map(|p| paths.hash(p)));
-            }
+        match hd_tir::wire::write_body_in(b, t) {
+            Ok(bytes) => w.blob(&bytes),
             Err(why) => {
                 w.blob(&[]);
                 refused.insert(hd_tir::ir::u32_of(at), why.what);
@@ -1891,6 +1878,7 @@ mod tests {
     use hd_base::wire::{Reader, Writer};
     use hd_intern::{PathTable, ShardedInterner};
     use hd_tir::ir::{Body, BodyKind, Coercion, NONE, TirBuilder};
+    use hd_types::wire::TableWriter;
     use hd_types::{InternPool, Ty};
 
     /// A body with no wire form costs a link the units made from it, with
@@ -1913,15 +1901,8 @@ mod tests {
         };
         let (first, none, last) = (body("first", NONE), body("none", 1), body("last", NONE));
         let mut w = Writer::default();
-        let mut named = hd_base::HashSet::default();
-        let refused = put_bodies(
-            &[&first, &none, &last],
-            &mut w,
-            &mut named,
-            &pool,
-            &paths,
-            &syms,
-        );
+        let mut t = TableWriter::new(&pool, &paths, &syms);
+        let refused = put_bodies(&[&first, &none, &last], &mut w, &mut t);
         let mut r = Reader::new(&w.bytes);
         let sizes = [(); 3].map(|()| r.blob().len());
         assert!(r.ok() && r.at_end());

@@ -2,7 +2,7 @@
 # @build: std checked release
 # A value whose memory a call views as an address (`string_bytes`) lives
 # until the last raw write through that address (rule 7, "Raw uses", of
-# `own::frame`; Go's `runtime.KeepAlive`, applied by the passes).
+# `pkg.own.frame`; Go's `runtime.KeepAlive`, applied by the passes).
 # - `named!`: an interpolation's writes go through the address of its
 #   result, which dead code removal leaves unread once the unread enum
 #   around it goes. The string was released before the writes (#3138).

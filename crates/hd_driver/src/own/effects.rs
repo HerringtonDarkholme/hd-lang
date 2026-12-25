@@ -2,8 +2,8 @@
 //! No body copy, ownership layout, or separate context engine is needed.
 
 use super::{
-    Body, CallMemory, Callee, ChoiceKind, DefId, Env, HashMap, Node, OptEnv, OwnCx, Pass,
-    ProgramEnv, RefCell, Tri, Ty, TyData, TyList, lock,
+    Body, CallMemory, Callee, ChoiceKind, DefId, Env, HashMap, Node, OwnCx, Pass, ProgramEnv,
+    RefCell, Tri, Ty, TyData, TyList, lock,
 };
 use hd_base::{Hash128, SliceSort as _};
 use hd_tir::ir::Ref;
@@ -87,7 +87,7 @@ impl<'a, 'e> View<'a, 'e> {
                 let self_ty = self.ty(self_ty);
                 let targs = self.list(targs);
                 let choice = if choice.0 == ChoiceKind::Bound {
-                    OptEnv::select_impl(self.env, trait_, self_ty, targs)
+                    Env::select_impl(self.env, trait_, self_ty, targs)
                         .map_or(choice, |def| (ChoiceKind::Impl, def.raw()))
                 } else {
                     choice
@@ -191,7 +191,7 @@ fn requirement(origin: HandleOrigin) -> Writes {
 /// generated handle, a call of it writes nothing. One pass over the body.
 fn quiet_forwarder(env: &Env<'_>, def: DefId) -> bool {
     use hd_tir::ir::{Proj, Root, place};
-    let Some((body, _)) = OptEnv::checked_body(env, def) else {
+    let Some((body, _)) = Env::checked_body(env, def) else {
         return false;
     };
     let Some(&first) = hd_tir::own::params(body).first() else {
@@ -277,7 +277,7 @@ fn equation(
                 .flatten()
                 .map(|callee| view.callee(&callee))
                 .and_then(|callee| env.callee_node(&callee))
-                .and_then(|node| OptEnv::generated_structure_handle(env, node.0))
+                .and_then(|node| Env::generated_structure_handle(env, node.0))
                 .map_or(HandleOrigin::Unknown, |_| HandleOrigin::Trusted),
         };
     }

@@ -12,7 +12,16 @@
 ## match its decision's leaves and its producer's exits; one rebuild of the
 ## touched records and one renumbering.
 use std.testing.{assert, assert_equal}
-use pkg.opt.known_ctor.join.{Producer, Shape, break_rows, evaluation_order, is_inst, producer, push}
+use pkg.opt.known_ctor.join.{
+    Producer,
+    Shape,
+    break_rows,
+    evaluation_order,
+    is_inst,
+    may_join,
+    producer,
+    push,
+}
 use pkg.opt.known_ctor.switch.to_match
 use pkg.opt.types.{Simple, Types}
 use pkg.tir.body.{
@@ -103,7 +112,13 @@ pub fn counted[T < Types](
     turned := to_match(b, types, temp, work)?
     n := b.len()
     *work += 3 * n
-    if !b.tags.contains(&MATCH):
+    if !b.tags.contains(&NEW_VARIANT):
+        return .Ok(turned)
+    let some = false
+    for m in 0..n:
+        if b.tags[m] == MATCH && is_inst(b.a[m], n):
+            some = some || may_join(b, usize(b.a[m]))
+    if !some:
         return .Ok(turned)
     shape := Shape { topo: topology(b), uses: use_counts(b, true), breaks: break_rows(b) }
     let mut plans: List[Plan] = []

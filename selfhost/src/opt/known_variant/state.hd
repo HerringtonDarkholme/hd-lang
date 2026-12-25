@@ -1,6 +1,5 @@
-## What the known-variant walk holds (`hd_opt::known_variant::Walk`): the
-## place tree of the tested values, the facts on its nodes, and the
-## generations they are killed with.
+## What the known-variant walk holds: the place tree of the tested values, the
+## facts on its nodes, and the generations they are killed with.
 ##
 ## A fact is keyed by the place a test read, hash-consed as rustc's move
 ## paths are, so two reads of one local or of one field through one

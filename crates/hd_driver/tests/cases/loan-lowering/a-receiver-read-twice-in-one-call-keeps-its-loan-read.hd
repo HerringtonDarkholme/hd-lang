@@ -1,7 +1,7 @@
 # @dump: stdout
 # @build: dev | release
 # The ownership pass that moves a read to just before its consumer leaves
-# a read a `LoanBegin` names in place (`own/late.rs`): the receiver read
+# a read a `LoanBegin` names in place (`selfhost/src/own/late.hd`): the receiver read
 # twice in one statement still lends, and the program prints its text.
 struct W:
     text: string

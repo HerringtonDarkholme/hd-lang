@@ -1,0 +1,7 @@
+## `pkg.opt.builds` for a stage that makes dev builds alone and verifies
+## none: the playground's.
+
+pub fn optimizes() -> bool:
+    false
+pub fn verifies() -> bool:
+    false

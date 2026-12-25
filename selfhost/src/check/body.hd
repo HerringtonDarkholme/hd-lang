@@ -301,7 +301,7 @@ use pkg.check.init.{
     init_statements,
     shown_value,
 }
-use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
+use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr, unshown_values}
 use pkg.check.lending.{lends_kind, lent_parts}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.normal.{default_projected, stood, normal, rigid}
@@ -685,6 +685,7 @@ use pkg.types.pool.{
     PRIMS,
     PRIM_NAMES,
     STRING,
+    TYPE_DEPTH,
     TyData,
     U16,
     U32,
@@ -2329,7 +2330,11 @@ impl Ck:
             meet_declared(self)
             return .Ok(true)
         self.assume()
-        found := match self.m.projected.check(&mut *self.m.bounds, t):
+        whole := if self.names.pool.depth(t) > TYPE_DEPTH:
+            Result.Err(DEEP)
+        else:
+            self.m.projected.check(&mut *self.m.bounds, t)
+        found := match whole:
             .Ok(_) => self.m.carried.check(&mut *self.m.bounds, t)
             .Err(why) => .Err(why)
         let (code, says) = match &found:
@@ -2438,14 +2443,9 @@ impl Ck:
             return .Ok(())
         mismatch(self, got, want, n)
 
-    # Unifies `got` with `want`. A mismatch is an error that this port leaves
-    # to the Rust checker.
+    # Unifies `got` with `want`, and reports a mismatch where the check is.
     pub fn expect_ty(&mut self, got: u32, want: u32) -> Result[void, Declined]:
-        if got == NEVER:
-            return .Ok(())
-        if self.infer.unify(&mut self.names.pool, got, want).is_some():
-            return .Err("type-mismatch: a place without its node")
-        .Ok(())
+        self.expect_at(got, want, self.at)
 
     # Opens a place where values join: the variable they join.
     pub fn open_join(&mut self) -> u32:
@@ -7662,6 +7662,7 @@ impl Ck:
             t := self.infer.resolve(&mut self.names.pool, t0)
             if t < u32(CHAR) && is_unsigned(u8(t)):
                 _ := no_unary(self, "-", t, n)?
+        wide := self.m.u.r.world.usize_bits
         for x in replace(&mut self.literals, []):
             at := usize(x.value & ~CONST_BIT)
             let (open, bits) = self.b.body.consts[at]
@@ -7679,7 +7680,7 @@ impl Ck:
                     self.b.body.consts[at] = (open, value.to_bits())
                 if !value.is_finite():
                     out_of_range(self, &x, t)
-            else if x.over || (x.negated && is_unsigned(u8(t))) || !fits(t, bits, x.below):
+            else if x.over || (x.negated && is_unsigned(u8(t))) || !fits(t, bits, x.below, wide):
                 out_of_range(self, &x, t)
         .Ok(())
 
@@ -7709,6 +7710,7 @@ impl Ck:
         self.check_ranges()?
         if stops(self):
             self.report_owed()
+            unshown_values(self)?
             return .Err(REFUSED)
         match self.later:
             .Some(why) => return .Err(why)
@@ -7721,6 +7723,7 @@ impl Ck:
             untyped(self)
         if stops(self):
             self.report_owed()
+            unshown_values(self)?
             return .Err(REFUSED)
         .Ok(())
 
@@ -7825,23 +7828,26 @@ impl Ck:
                 .Ok(done)
             .Err(errs) => .Err("verifier: ${errs[0].what}")
 
-# The value bits of the signed primitives, then of the unsigned ones;
-# `usize` has the target's 32 bits, as `Unit.ptr_bits`.
-pub let SIGNED_BITS: List[u32] = [7, 15, 31, 63]
-pub let UNSIGNED_BITS: List[u32] = [8, 16, 32, 64, 32]
+# The value bits of the signed primitives, then of the unsigned ones but
+# `usize`.
+let VALUE_BITS: List[u32] = [7, 15, 31, 63, 8, 16, 32, 64]
 
-# Whether the literal `bits`, one `below` zero or not, fits primitive `t`.
-pub fn fits(t: u32, bits: u64, below: bool) -> bool:
+## The value bits of the integer primitive `prim`, a sign bit left out, where a
+## `usize` has `usize_bits`.
+pub fn value_bits(prim: u8, usize_bits: u32) -> u32:
+    if prim == USIZE: usize_bits else: VALUE_BITS[usize(prim)]
+
+# Whether the literal `bits`, one `below` zero or not, fits primitive `t`,
+# where a `usize` has `usize_bits`.
+fn fits(t: u32, bits: u64, below: bool, usize_bits: u32) -> bool:
     if t >= u32(CHAR) || is_float(u8(t)):
         return false
     prim := u8(t)
+    width := value_bits(prim, usize_bits)
     if is_unsigned(prim):
-        if below:
-            return false
-        width := UNSIGNED_BITS[usize(prim) - 4]
-        return width == 64 || bits >> width == 0
+        return !below && (width == 64 || bits >> width == 0)
     # The largest magnitude: one more below zero than above.
-    limit := 1u64 << SIGNED_BITS[usize(prim)]
+    limit := 1u64 << width
     if below: 0u64.wrapping_sub(bits) <= limit else: bits < limit
 
 tests:

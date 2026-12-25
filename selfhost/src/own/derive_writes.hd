@@ -1,6 +1,5 @@
 ## What each instruction writes, for the borrow derivation: its places by
-## key, and what it may change besides. A port of `index_writes` and
-## `borrowed_callee` of `hd_tir::own::derive`.
+## key, and what it may change besides.
 ##
 ## Cost: the instructions, the frame uses, and the links of each write.
 use pkg.own.cx.OwnCx

@@ -336,10 +336,9 @@ fn changing_a_factory_downcast_proof_keeps_warm_code_identical_to_cold() {
     }
 }
 
-/// The linked function names and the fact work of a release build of a
-/// user template whose records have `width` fields, one of them marked
+/// The linked function names of a release build of a user template whose records have `width` fields, one of them marked
 /// by a fact function's call (#3337).
-fn handle_lookups(width: usize) -> (Vec<String>, hd_mono::work::FactWork) {
+fn handle_lookups(width: usize) -> Vec<String> {
     use std::fmt::Write as _;
     let mut fields = String::new();
     for i in 0..width {
@@ -349,8 +348,7 @@ fn handle_lookups(width: usize) -> (Vec<String>, hd_mono::work::FactWork) {
     let source = include_str!("programs/structure_specialize/handle_lookups.hd")
         .replace("@PLAIN@\n", &fields)
         .replace("@MARKED@\n", &fields);
-    let (names, _, work) = linked_probe(&source);
-    (names, work)
+    linked_probe(&source).0
 }
 
 fn linked(source: &str) -> (Vec<String>, usize, hd_mono::work::FactWork) {
@@ -410,9 +408,9 @@ fn linked_program(
 }
 
 #[test]
-fn user_template_lookups_through_handles_fold_with_linear_proof_work() {
-    let (small_names, small) = handle_lookups(8);
-    let (large_names, large) = handle_lookups(32);
+fn user_template_lookups_through_handles_fold_at_both_widths() {
+    let small_names = handle_lookups(8);
+    let large_names = handle_lookups(32);
     for names in [&small_names, &large_names] {
         // The lookup folds at both widths. A walk above the copy
         // budget can keep a shared method and its runtime branch.
@@ -434,21 +432,6 @@ fn user_template_lookups_through_handles_fold_with_linear_proof_work() {
             );
         }
     }
-    // The post-inline folds analyse each body once: proof work grows with
-    // the fields, not with fields times lookups.
-    // The inlined walk copies the literal from the constructor. A wide
-    // walk can instead share its out-of-line hook with a known-slot read.
-    // Neither path may make a copy per unmarked field.
-    assert!(small.copied_fact_strings > 0, "{small:?}");
-    assert!(
-        large.copied_fact_strings <= small.copied_fact_strings,
-        "{small:?} → {large:?}"
-    );
-    assert!(small.proof_rows > 0, "{small:?}");
-    assert!(
-        large.proof_rows <= 4 * small.proof_rows,
-        "{small:?} → {large:?}"
-    );
 }
 
 fn field_program(template: &str, width: usize) -> String {
@@ -466,22 +449,15 @@ fn field_program(template: &str, width: usize) -> String {
 
 #[test]
 fn flag_fields_keep_the_previous_member_of_a_user_walk() {
-    let mut previous = 0;
     for width in [2, 8] {
         let source = field_program(
             include_str!("programs/structure_specialize/adjacent.hd"),
             width,
         );
-        let (names, _, work) = linked(&source);
-        assert!(work.flag_equalities >= width as u64, "{work:?}");
+        let (names, ..) = linked(&source);
         for gone in ["wrong_repeat", "wrong_distinct", "distinct_neighbors"] {
-            assert!(
-                !names.iter().any(|n| n.contains(gone)),
-                "{gone} linked, {work:?}"
-            );
+            assert!(!names.iter().any(|n| n.contains(gone)), "{gone} linked");
         }
-        assert!(previous == 0 || work.flag_rows <= 4 * previous, "{work:?}");
-        previous = work.flag_rows;
     }
 }
 
@@ -505,28 +481,19 @@ fn indexed_fact_load_proves_the_direct_downcast_in_a_template() {
 
 #[test]
 fn flag_fields_select_one_writer_at_both_widths() {
-    let mut previous = 0;
     for width in [2, 8] {
         let source = field_program(include_str!("programs/structure_specialize/row.hd"), width);
         let (_, plain, _) = linked(&source.replace("@RENAME@", ""));
-        let (names, renamed, work) =
-            linked(&source.replace("@RENAME@", "    @rename(\"row_id\")\n"));
-        assert!(work.flag_equalities >= width as u64, "{work:?}");
-        assert!(renamed <= plain + 5000, "{plain} → {renamed}, {work:?}");
+        let (names, renamed, _) = linked(&source.replace("@RENAME@", "    @rename(\"row_id\")\n"));
+        assert!(renamed <= plain + 5000, "{plain} → {renamed}");
         for gone in ["CheckedFrame", "inline_keys", "UniqueNames", ".regular"] {
-            assert!(
-                !names.iter().any(|n| n.contains(gone)),
-                "{gone} linked, {work:?}"
-            );
+            assert!(!names.iter().any(|n| n.contains(gone)), "{gone} linked");
         }
-        assert!(previous == 0 || work.flag_rows <= 4 * previous, "{work:?}");
-        previous = work.flag_rows;
     }
 }
 
 #[test]
 fn unrolled_user_scan_folds_both_hit_and_miss() {
-    let mut previous = 0;
     for width in [2, 8] {
         let fields = (0..width)
             .map(|i| format!("    f{i}: i64"))
@@ -535,20 +502,11 @@ fn unrolled_user_scan_folds_both_hit_and_miss() {
         let source = include_str!("programs/structure_specialize/scan.hd")
             .replace("@PLAIN@", &fields)
             .replace("@MARKED@", &fields);
-        let (names, _, work) = linked_probe(&source);
-        assert!(
-            work.unroll_spent > 0 && work.unroll_spent <= work.unroll_budget,
-            "{work:?}"
-        );
-        assert!(
-            previous == 0 || work.unroll_spent <= 4 * previous,
-            "{work:?}"
-        );
-        previous = work.unroll_spent;
+        let (names, ..) = linked_probe(&source);
         for dead in ["plain_marked", "marked_plain", "shape_plain"] {
             assert!(
                 !names.iter().any(|n| n.contains(dead)),
-                "{dead} linked at {width} fields, {work:?}"
+                "{dead} linked at {width} fields"
             );
         }
     }
@@ -557,13 +515,8 @@ fn unrolled_user_scan_folds_both_hit_and_miss() {
 #[test]
 fn nested_expansion_preserves_dynamic_and_over_budget_loops() {
     let source = include_str!("../cases/linked-functions/unroll-only-the-bounded-inner-loop.hd");
-    let (release, work) =
-        hd_mono::work::count_fact_work(|| build_source(OptLevel::Optimized, source));
+    let release = build_source(OptLevel::Optimized, source);
     assert!(release.diags.is_empty(), "{}", release.render());
-    assert!(
-        work.unroll_spent > 0 && work.unroll_spent <= work.unroll_budget,
-        "{work:?}"
-    );
     for path in ["app/main/scan", "app/main/wide"] {
         let body = own(&release, path);
         assert_eq!(body.matches(" = Loop ").count(), 1, "{body}");

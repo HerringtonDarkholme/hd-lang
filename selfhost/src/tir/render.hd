@@ -345,11 +345,11 @@ impl['a, 'b] Printer['a, 'b]:
         else if side == 0 && tag == PROVIDER_GET:
             # A provider's key type and a function value's item: ids in a
             # one-word record, never its offset.
-            match self.b.record(w).get(0):
+            match self.b.record_get(w, 0):
                 .Some(t) => out.push(self.ty(t))
                 .None => out.push("?")
         else if side == 0 && tag == ITEM_REF:
-            match self.b.record(w).get(0):
+            match self.b.record_get(w, 0):
                 .Some(d) => out.push(self.path(d))
                 .None => out.push("?item")
         else if (tag == RETURN || tag == LOAN_CLOSE) && w == NONE:

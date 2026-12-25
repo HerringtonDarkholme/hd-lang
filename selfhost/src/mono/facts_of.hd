@@ -2,25 +2,9 @@
 ## of `Cx::fact_proof` of `hd_mono`.
 use pkg.mono.cx.Cx
 use pkg.mono.env.{BodyRef, ProgramEnv}
-use pkg.mono.origins.{
-    Item,
-    Origin,
-    Sources,
-    UNKNOWN,
-    factory_calls,
-    prepare_sources,
-    starts_fact_list,
-}
+use pkg.mono.origins.{Item, Origin, UNKNOWN, factory_calls, source_walk, starts_fact_list}
 use pkg.tir.body.Body
 use pkg.types.pool.Pool
-
-# The metadata factories' bodies, asked of the program.
-struct Factories:
-    env: *dyn ProgramEnv
-
-impl Sources for Factories:
-    fn fact_source(&mut self, pool: &mut Pool, item: Item) -> Body?:
-        self.env.fact_source(pool, item)
 
 ## The facts of each value of `b` when its parameters carry `context`;
 ## empty when collection proves none, or `b` has nothing to start from.
@@ -41,19 +25,21 @@ pub fn fact_proof(
         .None => pass
     body := b.body
     params := cx.fact_origins.fields(context)
-    let mut factories = Factories { env: cx.env }
-    prepare_sources(
-        &mut cx.fact_origins,
-        cx.pool,
-        cx.paths,
-        &mut cx.canons,
-        &cx.factory_shape,
-        &mut cx.fact_sources,
-        &mut factories,
-        body,
-        fn(_b): pass,
-        cx.wasm64,
-    )
+    let mut walk = source_walk(body)
+    while true:
+        next := walk.next(
+            &mut cx.fact_origins,
+            cx.pool,
+            cx.paths,
+            &mut cx.canons,
+            &cx.factory_shape,
+            &mut cx.fact_sources,
+            cx.wasm64,
+        )
+        let .Some(key) = next else:
+            break
+        source := cx.env.fact_source(cx.pool, key)
+        walk.give(&mut cx.fact_sources, key, source)
     let starts = !concrete.is_empty() || params.any(fn(p): *p != UNKNOWN)
     starts = starts || starts_fact_list(body, &cx.shape)
     if !starts:

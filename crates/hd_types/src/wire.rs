@@ -4,6 +4,8 @@
 //! the rows into this run's tables. Rows refer only to earlier rows.
 
 use crate::AdtId;
+use std::borrow::Cow;
+
 use hd_base::HashMap;
 use hd_base::SliceSort as _;
 
@@ -47,9 +49,63 @@ pub struct TableWriter<'a> {
     hashed: Option<&'a dyn Fn(Ty) -> Option<Hash128>>,
     /// The types written as their hash, each once, in first-use order.
     hashed_tys: Vec<Ty>,
-    /// The types the reader supplies ([`TableWriter::knowing`]), each by
-    /// its first position in that list.
-    known: HashMap<u32, u32>,
+    /// The types the reader has, each a row of its position there
+    /// ([`TableWriter::knowing`], [`TableWriter::telling`]).
+    known: Cow<'a, Told>,
+    /// The types written in full, in row order: what a reader of the rows
+    /// has once it read them.
+    made: Vec<Ty>,
+}
+
+/// The types two programs that talk have told each other, in the order they
+/// were told. Each keeps its own copy, so a later table names one by its
+/// position, at any depth of the type; and each table begins with how many
+/// its writer had, so a reader that missed one refuses the table instead of
+/// taking one type for another. rustc's incremental cache names a type it
+/// wrote before by its place in the same way (`encode_with_shorthand`).
+///
+/// Cost: one entry per distinct type told, and a table's rows are the types
+/// it is the first to name.
+#[derive(Clone, Default)]
+pub struct Told {
+    types: Vec<Ty>,
+    at: HashMap<u32, u32>,
+}
+
+impl Told {
+    /// What a reader that supplies `known` has.
+    #[must_use]
+    pub fn of(known: &[Ty]) -> Self {
+        let mut told = Told::default();
+        told.learn(known);
+        told
+    }
+
+    /// The types, by position.
+    #[must_use]
+    pub fn types(&self) -> &[Ty] {
+        &self.types
+    }
+
+    /// Takes in what a table told ([`TableWriter::made`]).
+    pub fn learn(&mut self, types: &[Ty]) {
+        for &t in types {
+            let next = crate::word(self.types.len());
+            self.at.entry(t.0).or_insert(next);
+            self.types.push(t);
+        }
+    }
+
+    /// Forgets all but the first `len`: the tables after them were never
+    /// sent. Cost: what it forgets.
+    pub fn forget(&mut self, len: usize) {
+        for (at, t) in (0u32..).zip(&self.types).skip(len) {
+            if self.at.get(&t.0) == Some(&at) {
+                self.at.remove(&t.0);
+            }
+        }
+        self.types.truncate(len);
+    }
 }
 
 /// `t` and its parts, in the order the writer walks them: the types an
@@ -200,7 +256,8 @@ impl<'a> TableWriter<'a> {
             walk: Vec::new(),
             hashed: None,
             hashed_tys: Vec::new(),
-            known: HashMap::default(),
+            known: Cow::Owned(Told::default()),
+            made: Vec::new(),
         }
     }
 
@@ -214,10 +271,33 @@ impl<'a> TableWriter<'a> {
     /// the key. Cost: one map entry per known type.
     #[must_use]
     pub fn knowing(mut self, known: &[Ty]) -> Self {
-        for (i, t) in (0u32..).zip(known) {
-            self.known.entry(t.0).or_insert(i);
-        }
+        self.known = Cow::Owned(Told::of(known));
         self
+    }
+
+    /// A writer whose tables name each type `told` holds by its position:
+    /// one of a talk's, which [`Self::finish`] ends.
+    #[must_use]
+    pub fn telling(mut self, told: &'a Told) -> Self {
+        self.known = Cow::Borrowed(told);
+        self
+    }
+
+    /// Ends a talk's tables, which [`Tables::read_told`] reads: how many
+    /// types the talk had told, then the tables. With them come the types
+    /// they tell, which the writer's [`Told`] learns as it sends the bytes.
+    #[must_use]
+    pub fn finish(self) -> (Vec<u8>, Vec<Ty>) {
+        let mut w = Writer::default();
+        w.u32(crate::word(self.known.types.len()));
+        self.write(&mut w);
+        (w.bytes, self.made)
+    }
+
+    /// The types written in full, in row order.
+    #[must_use]
+    pub fn made(self) -> Vec<Ty> {
+        self.made
     }
 
     /// A writer for a fingerprint, never a cache entry: each type
@@ -412,7 +492,8 @@ impl<'a> TableWriter<'a> {
             }
             if expanded {
                 last = self.ty_row(u)?;
-            } else if let Some(&i) = self.known.get(&u.0) {
+                self.made.push(u);
+            } else if let Some(&i) = self.known.at.get(&u.0) {
                 last = self.row(tag::KNOWN, &[i]);
                 self.ty_index.insert(u.0, last);
             } else if let Some(h) = self.hashed.and_then(|f| f(u)) {
@@ -741,7 +822,38 @@ impl Tables {
         syms: &ShardedInterner,
         known: &[Ty],
     ) -> Option<Tables> {
-        Self::read_in(r, pool.types(), paths, syms, known, false)
+        Self::read_in(r, pool.types(), paths, syms, known, None, false)
+    }
+
+    /// Reads the tables [`TableWriter::finish`] gave, and learns what they
+    /// tell; `None` when `told` is not what their writer had.
+    pub fn read_told(
+        r: &mut Reader<'_>,
+        pool: &InternPool,
+        paths: &PathTable,
+        syms: &ShardedInterner,
+        told: &mut Told,
+    ) -> Option<Tables> {
+        if r.u32() as usize != told.types.len() {
+            return None;
+        }
+        let mut made = Vec::new();
+        let t = Self::read_making(r, pool, paths, syms, &told.types, &mut made)?;
+        told.learn(&made);
+        Some(t)
+    }
+
+    /// [`Tables::read_knowing`], and into `made` the types whose rows are
+    /// theirs, in row order.
+    pub fn read_making(
+        r: &mut Reader<'_>,
+        pool: &InternPool,
+        paths: &PathTable,
+        syms: &ShardedInterner,
+        known: &[Ty],
+        made: &mut Vec<Ty>,
+    ) -> Option<Tables> {
+        Self::read_in(r, pool.types(), paths, syms, known, Some(made), false)
     }
 
     /// Reads the tables of a replay recording
@@ -753,7 +865,7 @@ impl Tables {
         paths: &PathTable,
         syms: &ShardedInterner,
     ) -> Option<Tables> {
-        Self::read_in(r, types, paths, syms, &[], true)
+        Self::read_in(r, types, paths, syms, &[], None, true)
     }
 
     fn read_in(
@@ -762,6 +874,7 @@ impl Tables {
         paths: &PathTable,
         syms: &ShardedInterner,
         known: &[Ty],
+        mut made: Option<&mut Vec<Ty>>,
         variables: bool,
     ) -> Option<Tables> {
         // Each body carries its own tables. Reserve from the bounded
@@ -956,6 +1069,11 @@ impl Tables {
                 _ => return None,
             };
             t.rows.push(v);
+            if let Some(made) = &mut made
+                && !matches!(tg, tag::LIST | tag::ROW | tag::KNOWN)
+            {
+                made.push(Ty(v));
+            }
             if variables {
                 t.tags.push(tg);
             }
@@ -1180,6 +1298,47 @@ mod tests {
             .expect("thread")
             .join()
             .expect("no stack overflow");
+    }
+
+    /// Two programs that talk tell each level of a nest once, whichever of
+    /// them names it first, and one that missed a table refuses the next.
+    #[test]
+    fn a_talk_tells_each_level_of_a_nest_once() {
+        let (paths, syms) = (PathTable::new(), ShardedInterner::default());
+        for depth in [8u32, 64] {
+            let pools = [InternPool::new(), InternPool::new()];
+            let mut told = [super::Told::default(), super::Told::default()];
+            let mut level = Ty::STRING;
+            let mut rows = 0;
+            for turn in 0..depth as usize {
+                let (from, to) = (turn % 2, 1 - turn % 2);
+                let pair = pools[from].list(&[level, Ty::STRING]);
+                let t = pools[from].intern_ty(&TyData::Adt(AdtId::Product { rest: false }, pair));
+                let mut tables = TableWriter::new(&pools[from], &paths, &syms).telling(&told[from]);
+                let row = tables.ty(t).expect("row");
+                rows += tables.ty_rows();
+                let (bytes, made) = tables.finish();
+                told[from].learn(&made);
+                let mut r = Reader::new(&bytes);
+                let read = Tables::read_told(&mut r, &pools[to], &paths, &syms, &mut told[to]);
+                level = read.and_then(|t| t.ty(row)).expect("the reader's type");
+                let mut late = super::Told::default();
+                let missed = Tables::read_told(
+                    &mut Reader::new(&bytes),
+                    &pools[to],
+                    &paths,
+                    &syms,
+                    &mut late,
+                );
+                assert_eq!(missed.is_none(), turn > 0);
+            }
+            // A level is at most its type, its list, and the two it names.
+            assert!(rows <= 4 * depth as usize, "{rows} rows at depth {depth}");
+            assert_eq!(told[0].types().len(), told[1].types().len());
+            let len = told[0].types().len();
+            told[0].forget(1);
+            assert_eq!((told[0].types().len(), len), (1, depth as usize + 1));
+        }
     }
 
     /// #3342: an entry keyed on a type names that type's parts by

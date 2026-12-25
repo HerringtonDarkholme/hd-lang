@@ -1,0 +1,57 @@
+## The lanes of `std.simd`'s vector types, which the optimizer legalizes and
+## the emitter lays out (`hd_layout::vector_shape`).
+use pkg.types.intern.NONE
+use pkg.types.pool.{F32, F64, I16, I32, I64, I8, Pool, U16, U64, U8, USIZE, is_integer}
+
+## The most lanes a `std.simd` vector has (`types.simd.lane-count`).
+let SIMD_LANES: u64 = 64
+
+## A `std.simd` vector's lanes: `lanes` lanes of primitive `lane`.
+@derive(Eq, Debug)
+pub struct VectorShape:
+    pub lane: u8
+    pub lanes: u32
+    pub mask: bool
+
+impl VectorShape:
+    pub fn lane_bytes(&self) -> u32:
+        l := self.lane
+        if l == I8 || l == U8:
+            1
+        else if l == I16 || l == U16:
+            2
+        else if l == I64 || l == U64 || l == F64:
+            8
+        else:
+            4
+
+    ## The pieces of the register form, and the lanes each holds.
+    pub fn pieces(&self) -> (u32, u32):
+        per := 16 / self.lane_bytes()
+        ((self.lanes + per - 1) / per, per)
+
+## The lanes of `std.simd.Simd` (`Mask`) with type arguments `args`, whose
+## first is `lane` below its newtypes, or why it has none.
+pub fn vector_shape(pool: &Pool, mask: bool, lane: u32, args: u32) -> Result[VectorShape, string]:
+    if pool.list_len(args) < 2 || lane == NONE:
+        return .Err("a vector type without its two arguments")
+    let .Prim(lane) = pool.get(lane) else:
+        return .Err("a vector lane that is no `Lane`")
+    if !(is_integer(lane) && lane != USIZE || lane == F32 || lane == F64):
+        return .Err("a vector lane that is no `Lane`")
+    let .Const(.Int(_, bits)) = pool.get(pool.list_at(args, 1)) else:
+        return .Err("a vector lane count that is no `usize`")
+    if bits == 0 || bits & (bits - 1) != 0 || bits > SIMD_LANES:
+        return .Err("simd-lane-count")
+    kept := if mask: mask_lane(lane) else: lane
+    .Ok(VectorShape { lane: kept, lanes: u32(bits), mask })
+
+# A mask's lane: the signed integer of the lane's width.
+fn mask_lane(lane: u8) -> u8:
+    if lane == I8 || lane == U8:
+        return I8
+    if lane == I16 || lane == U16:
+        return I16
+    if lane == I64 || lane == U64 || lane == F64:
+        return I64
+    I32

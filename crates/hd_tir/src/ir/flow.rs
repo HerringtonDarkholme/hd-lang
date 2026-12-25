@@ -111,21 +111,6 @@ impl BitArena {
     }
 }
 
-/// Bit `bit` of a state's words.
-pub(crate) fn get_bit(row: &[u64], bit: usize) -> bool {
-    charge(1);
-    row[bit / 64] & (1 << (bit % 64)) != 0
-}
-
-pub(crate) fn set_bit(row: &mut [u64], bit: usize, on: bool) {
-    charge(1);
-    if on {
-        row[bit / 64] |= 1 << (bit % 64);
-    } else {
-        row[bit / 64] &= !(1 << (bit % 64));
-    }
-}
-
 /// The states a `Break` and a `Continue` to a label carry.
 type Jumps = [(u32, bool); 2];
 
@@ -332,12 +317,6 @@ pub(crate) mod work {
                 peak.set(Some(before.max(bytes)));
             }
         });
-    }
-    pub(crate) fn storage_peak<T>(run: impl FnOnce() -> T) -> (T, usize) {
-        let outer = STORAGE.with(|peak| peak.replace(Some(0)));
-        let result = run();
-        let peak = STORAGE.with(|peak| peak.replace(outer).unwrap_or(0));
-        (result, peak)
     }
     pub(super) fn add(amount: usize) {
         COUNT.with(|count| {

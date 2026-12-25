@@ -3,7 +3,7 @@
 # A copy out of a list, a field changed, and the copy stored back: the
 # slot is overwritten before it is read again, so the read moves out of
 # it, and `c`, which holds the moved value until the store and is changed
-# only in a field, is the slot itself (`own::place_moves`): one check
+# only in a field, is the slot itself (`pkg.own.place_moves`): one check
 # that the list is unique, then `xs[i].a` read and written, as `xs[i].a
 # += 1` does, with no count and no copy of the other fields.
 struct Big:

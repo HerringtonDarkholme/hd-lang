@@ -73,6 +73,7 @@ mod joint;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
+mod own_answers;
 mod package_result;
 pub use own::copy_report_label;
 mod positions;
@@ -202,7 +203,7 @@ fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
 
 pub use hd_base::Stage;
 pub use positions::{BodyAt, PositionPool, Positions};
-pub use report::{Counters, PipelineReport, Tally};
+pub use report::{Counters, InlineWork, PipelineReport, Tally};
 
 /// The compiler build id: `build.rs` hashes the compiler crates' sources,
 /// the workspace's lockfile and the build's configuration.
@@ -2610,7 +2611,7 @@ pub struct Packages<'a> {
     /// Needs the `checked-report` feature; without it, or with this false,
     /// a build emits what a compiler without the feature emits (#2308).
     pub report: bool,
-    /// Verify the ownership passes' output (`hd_tir::ir::verify_owned`)
+    /// Verify the ownership passes' output (`pkg.tir.owned.verify`)
     /// in a compiler built without debug assertions too, as debug and
     /// checked builds always do, so a release-built conformance run
     /// rejects a body a pass leaves broken. Requires the default-enabled
@@ -2972,22 +2973,23 @@ pub fn build(host: &Host<'_>, package: &str, goal: &Goal) -> Output {
 }
 
 /// The property engine's module (`std.testing.engine`, [`Goal::Engine`]):
-/// std alone, optimized, built once per toolchain and std and kept in
-/// `host.store` under that key, so a later run reads it back. A failed
+/// std alone, built once per toolchain, std and `level` and kept in
+/// `host.store` under that key, so a later run reads it back. `hd` builds it
+/// optimized; the playground's compiler makes dev builds alone. A failed
 /// build is an error that names its diagnostics.
-pub fn engine_wasm(host: &Host<'_>) -> Result<Arc<[u8]>, String> {
+pub fn engine_wasm(host: &Host<'_>, level: OptLevel) -> Result<Arc<[u8]>, String> {
     // The property engine is a module of its own, which talks to the
     // program under test through the host, so it is Wasm32 for programs of
     // either target.
     let key = toolchain(
         WasmTarget::Wasm32,
-        &format!("engine;std={:032x}", host.std.hash.0),
+        &format!("engine;std={:032x};{level:?}", host.std.hash.0),
     );
     if let Some(wasm) = host.store.get(EntryKind::Link, &key) {
         return Ok(wasm);
     }
     let packages = Packages {
-        level: OptLevel::Optimized,
+        level,
         ..Packages::default()
     };
     let none = MemorySources::default();
@@ -6182,7 +6184,11 @@ impl Run<'_> {
         if let Some(steps) = self.body_fuel.filter(|_| unit.package == 0) {
             job.extend(format!("fuel {steps}\n").into_bytes());
         }
+        if self.pool.usize_bits() == 64 {
+            job.extend_from_slice(b"wasm64\n");
+        }
         if goal == unit_stage::UnitGoal::Bodies {
+            job.extend(format!("modules {}\n", unit.modules.len()).into_bytes());
             job.extend(self.bound_rows.of(mods.iter().map(|m| m.0)).into_bytes());
         }
         job.extend_from_slice(b"end\n");
@@ -10522,14 +10528,7 @@ impl Run<'_> {
         }
         {
             let c = &full.collected;
-            let body = |id: hd_base::InstId| {
-                let item = c.table.item[id.idx()];
-                c.instance_bodies
-                    .get(&id)
-                    .map(AsRef::as_ref)
-                    .or_else(|| c.supplied_body(&self.pool, item, c.table.args[id.idx()]))
-                    .or_else(|| self.body_of(p, item).map(|b| &b.0))
-            };
+            let body = |id| self.collected_body(p, c, id);
             let _span = phase("link: own program");
             env.own_program(&hd_opt::whole::Instances {
                 table: &c.table,
@@ -11833,6 +11832,26 @@ impl Run<'_> {
         index.get(&def).cloned().unwrap_or_default()
     }
 
+    /// The TIR of instance `id`: its own body, the one supplied for it, or
+    /// its item's. An adapter forwards to its target and has none, but
+    /// where collection built its call: its item's would be a generic
+    /// function's body with the parameters open, which has no layout.
+    fn collected_body<'a>(
+        &'a self,
+        p: &'a ProgramTables,
+        c: &'a hd_mono::Collected,
+        id: hd_base::InstId,
+    ) -> Option<&'a hd_tir::ir::Body> {
+        let (item, args) = (c.table.item[id.idx()], c.table.args[id.idx()]);
+        let of_item = || match c.table.sub[id.idx()] {
+            hd_mono::Sub::Body(_) => self.body_of(p, item).map(|b| &b.0),
+            hd_mono::Sub::Adapter => None,
+        };
+        (c.instance_bodies.get(&id).map(AsRef::as_ref))
+            .or_else(|| c.supplied_body(&self.pool, item, args))
+            .or_else(of_item)
+    }
+
     /// The whole-program ownership pass over collection's output `out`
     /// (`Env::own_program`), then how each call passes its arguments,
     /// decided once and put on the call
@@ -11840,14 +11859,7 @@ impl Run<'_> {
     fn own_program(&self, p: &ProgramTables, env: &Env<'_>, out: &mut CollectOut) {
         {
             let c = &out.collected;
-            let body = |id: hd_base::InstId| {
-                let item = c.table.item[id.idx()];
-                c.instance_bodies
-                    .get(&id)
-                    .map(AsRef::as_ref)
-                    .or_else(|| c.supplied_body(&self.pool, item, c.table.args[id.idx()]))
-                    .or_else(|| self.body_of(p, item).map(|b| &b.0))
-            };
+            let body = |id| self.collected_body(p, c, id);
             let _span = phase("link: own program");
             env.own_program(&hd_opt::whole::Instances {
                 table: &c.table,
@@ -11945,16 +11957,7 @@ impl Run<'_> {
         self.with_env(p, |env| {
             let names = self.names();
             let path = |d: DefId| names.path(d);
-            let collected = |id: hd_base::InstId| {
-                let item = c.collected.table.item[id.idx()];
-                let args = c.collected.table.args[id.idx()];
-                c.collected
-                    .instance_bodies
-                    .get(&id)
-                    .map(AsRef::as_ref)
-                    .or_else(|| c.collected.supplied_body(&self.pool, item, args))
-                    .or_else(|| self.body_of(p, item).map(|b| &b.0))
-            };
+            let collected = |id| self.collected_body(p, &c.collected, id);
             // Each instance body with its final storage rows, once emission's
             // input exists (`hd_wasm::settled`).
             let settled = OnceLock::<hd_wasm::Settled>::new();
@@ -14482,7 +14485,7 @@ impl ProgramEnv for Env<'_> {
         family
             .bodies
             .iter()
-            .map(|body| self.owned_generated(body.clone()))
+            .map(|body| self.owned_generated(body.clone(), own::Marking::Template))
             .collect::<StageResult<Vec<_>>>()
             .map(Some)
     }
@@ -14541,23 +14544,18 @@ impl ProgramEnv for Env<'_> {
         }?;
         // Written at the exact argument, it is its instance's body;
         // `build_id` has none.
-        let mut body = body;
-        if key == "step_sent" {
-            let open = hd_mono::open_row(&self.run.pool);
-            self.mark_instance(&mut body, self.run.pool.list(&[ty, open]));
-        } else if key != "build_id" {
-            self.mark_instance(&mut body, self.run.pool.list(&[ty]));
-        }
-        self.owned_generated(body)
+        let marking = if key == "build_id" {
+            own::Marking::Template
+        } else {
+            own::Marking::Instance
+        };
+        self.owned_generated(body, marking)
     }
     fn own_generated(&self, body: Body) -> StageResult<Body> {
-        self.owned_generated(body)
+        self.owned_generated(body, own::Marking::Template)
     }
     fn lends(&self, item: DefId, args: TyList) -> u64 {
         self.lent_mask(self.node(item, args))
-    }
-    fn pass_through_parameter(&self, item: DefId) -> Option<u8> {
-        self.return_loan_shape(item)
     }
     fn return_loan_parameter(&self, item: DefId, args: TyList) -> Option<u8> {
         self.return_loan_layout(item, args)
@@ -14586,7 +14584,8 @@ impl ProgramEnv for Env<'_> {
             items: self.p,
             stage: Stage::Collect,
         };
-        self.owned_generated(hd_structure::remote::crossing_run_body(&cx, item, arms)?)
+        let body = hd_structure::remote::crossing_run_body(&cx, item, arms)?;
+        self.owned_generated(body, own::Marking::Template)
     }
     fn step_items(&self) -> Option<(DefId, DefId)> {
         let names = self.run.names();
@@ -14601,7 +14600,8 @@ impl ProgramEnv for Env<'_> {
             items: self.p,
             stage: Stage::Collect,
         };
-        self.owned_generated(hd_structure::remote::step_pick_body(&cx, item, arms)?)
+        let body = hd_structure::remote::step_pick_body(&cx, item, arms)?;
+        self.owned_generated(body, own::Marking::Template)
     }
     fn private_templates(&self) -> (&[(DefId, DefId, DefId)], DefId) {
         let rows = self.p.private_templates.get_or_init(|| {

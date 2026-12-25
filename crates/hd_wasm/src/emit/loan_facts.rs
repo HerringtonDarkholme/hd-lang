@@ -208,14 +208,6 @@ impl Context for Facts<'_, '_, '_> {
         }
     }
 
-    fn param_locals(&self, id: InstId) -> Vec<usize> {
-        self.body(id).map_or_else(Vec::new, |b| {
-            super::param_local_ids(b)
-                .map(hd_base::LocalId::idx)
-                .collect()
-        })
-    }
-
     /// On the link task's threads, each keeping this link's layouts.
     fn map<T: Sync, R: Send>(&self, items: &[T], f: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
         hd_sched::par_map(items, |item| {

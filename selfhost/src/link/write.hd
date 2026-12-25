@@ -745,10 +745,11 @@ fn code_of(
             out.functions.push(origins.of(l, *id, f, name, &placed.places, size, &numbers))
         if !rows.is_empty():
             let mut numbers: List[u32] = List::filled(f.inlined.len(), NONE)
+            let mut paths: List[u32] = List::filled(f.frame_paths.len(), NONE)
             let mut kept: List[(u32, u32, u32)] = []
             let mut lines: List[(u32, u32)] = []
             for (offset, anchor) in rows:
-                lines.push((offset, out.frame(anchor, f, &mut numbers, &mut kept)))
+                lines.push((offset, out.frame(anchor, f, &mut numbers, &mut paths, &mut kept)))
             out.lines.push((at, lines))
             if !kept.is_empty():
                 out.frames.push((at, kept))
@@ -765,12 +766,14 @@ impl Code:
                 k
 
     # Anchor `a` with its inlined frames numbered in `kept`, a caller's before
-    # its callee's.
+    # its callee's. `numbers` and `paths` are the numbers given so far to `f`'s
+    # frames and to their paths.
     fn frame(
         &mut self,
         a: u32,
         f: &Func,
         numbers: &mut List[u32],
+        paths: &mut List[u32],
         kept: &mut List[(u32, u32, u32)],
     ) -> u32:
         let mut chain: List[u32] = []
@@ -782,8 +785,10 @@ impl Code:
         while true:
             let .Some(k) = chain.pop() else:
                 break
-            let (path, inst, _) = f.inlined[k].clone()
-            kept.push((self.path(&path), inst, done))
+            let (path, inst, _) = f.inlined[k]
+            if paths[path] == NONE:
+                paths[path] = self.path(&f.frame_paths[path])
+            kept.push((paths[path], inst, done))
             numbers[k] = u32(kept.len()) - 1
             done = INLINED | numbers[k]
         done

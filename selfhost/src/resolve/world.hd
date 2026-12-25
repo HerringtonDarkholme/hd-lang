@@ -174,6 +174,8 @@ pub struct Answers:
     pub rank: Map[string, usize] = {}
     ## The most steps that the check of an item may take.
     pub fuel: u64 = BODY_FUEL
+    ## The width of `usize` in bits (`types.usize.behavior`).
+    pub usize_bits: u32 = 32
 
 impl Answers:
     fn read(&mut self, module: string) -> void:
@@ -698,6 +700,7 @@ fn read_units(
             return .Err("expected a unit line, found '$line'")
         let mut mods: List[ModIn] = []
         let mut answers = Answers { live }
+        let whole = true
         let mut host: List[(string, string)] = []
         let mut bounds: List[(string, string)] = []
         let mut provided: List[(string, string, string)] = []
@@ -767,6 +770,10 @@ fn read_units(
                 let .Ok(steps) = v[1].parse::[u64]() else:
                     return .Err("bad fuel line '$next'")
                 answers.fuel = steps
+            else if v[0] == "wasm64":
+                answers.usize_bits = 64
+            else if v[0] == "modules" && v.len() == 2:
+                whole = v[1] == mods.len().to_string()
             else if v[0] == "bounds" && v.len() == 3:
                 bounds.push((v[1], v[2]))
             else if v[0] == "provides" && v.len() == 4:
@@ -813,5 +820,5 @@ fn read_units(
                     answers.iface[key] = answer == "1"
             else:
                 return .Err("unit ${w[1]}: unexpected line '$next'")
-        units.push(UnitIn { path: w[1], mods, answers, host, bounds, provided })
+        units.push(UnitIn { path: w[1], mods, answers, whole, host, bounds, provided })
     .Ok(units)

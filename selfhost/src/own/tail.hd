@@ -1,7 +1,7 @@
-## Tail calls: a port of `hd_tir::own::tail`, whose module doc has the
-## reasons. The calls of a release body that a backend may lower as a jump
-## reusing the caller's frame (`Body.tail_calls`), as LLVM's `TailCallElim`
-## marks a call `tail`. An optimization, never a language guarantee.
+## Tail calls: the calls of a release body that a backend may lower as a
+## jump reusing the caller's frame (`Body.tail_calls`), as LLVM's
+## `TailCallElim` marks a call `tail`. An optimization, never a language
+## guarantee.
 ##
 ## A `Call` or `CallValue` is marked when all of these hold:
 ##

@@ -3,13 +3,12 @@
 ## known. The copy is priced as this site's arguments simplify it, as
 ## LLVM's `CallAnalyzer` prices a callee.
 use std.collections.Set
+use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
 use pkg.inline.args.{
     Origin,
-    captured_read_args,
     fresh_writer_args,
     reference_read_args,
-    weakened_read_args,
     writer_arguments,
     writer_origins,
     writer_uses,
@@ -39,6 +38,7 @@ use pkg.own.writes.Writes
 use pkg.tir.body.{Body, KIND_INIT, Callee}
 use pkg.tir.stores.{FieldStores, field_stores_for_lends}
 use pkg.tir.topo.topology
+use pkg.tir.tag.NEW_VARIANT
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, Pool}
 
@@ -62,6 +62,9 @@ pub struct Facts:
     arguments: Arguments? = .None
     # Built-once data the caller reads, for forwarders' loans.
     statics: Statics? = .None
+    ## Each local's one store ([`frame_stores`]), for the closures in the
+    ## caller's frame.
+    pub frame: List[u32]? = .None
 
 pub fn facts() -> Facts:
     Facts {}
@@ -156,7 +159,7 @@ fn bind_references[C < RowCost](
     borrowed_writer: bool,
 ) -> Binding?:
     c := a.call
-    release := p.env.release()
+    release := optimizes() && p.env.release()
     promote := p.by_value(pool, copy)
     let (whole, counted, rooted) = match &promote:
         .Some(v) => (v.mask, v.counted, v.rooted)
@@ -195,17 +198,12 @@ fn bind_references[C < RowCost](
     let references: u64 = 0
     let bindings: u64 = 0
     if reads:
-        args |= captured_read_args(b, c)
         references = reference_read_args(b, c)
         facts.need_effects(p, b)
         match &facts.effects:
             .Some(e) =>
-                weakened := weakened_read_args(
-                    b,
-                    c,
-                    fn(b: &Body, i: usize, user: usize) -> bool: e.census.promotable_ref(b, i, user)
-                )
-                bindings = weakened | e.census.lent_shared_args(b, c)
+                args |= e.census.captured_read_args(b, c)
+                bindings = e.census.weakened_read_args(b, c) | e.census.lent_shared_args(b, c)
             .None => pass
     if promote.is_none():
         if !release:
@@ -282,7 +280,7 @@ pub fn choose[C < RowCost](
         .Single(_) => true
         _ => false
     always := a.hint == .Always
-    release := p.env.release()
+    release := optimizes() && p.env.release()
     borrowed_writer := release && p.borrowed_writer(pool, &copy)
     if !p.bind_call(pool, b, c, &mut copy, true):
         return .None
@@ -303,7 +301,8 @@ pub fn choose[C < RowCost](
     else:
         Binding { by_value: 0, by_ref: 0 }
     if !always && !single:
-        if facts.arguments.is_none():
+        # An argument's variant is known only from a constructor.
+        if facts.arguments.is_none() && b.tags.contains(&NEW_VARIANT):
             facts.arguments = .Some(arguments(b))
         given := match &facts.arguments:
             .Some(known) => known.given(b, c)
@@ -331,7 +330,10 @@ pub fn choose[C < RowCost](
             threshold += 1 + CALL_PENALTY
         small := p.fits_size(pool, &copy, threshold, &SlotArgs { cost: &p.rows, slots })
         # A copy that is one known value costs nothing.
-        if !small && !(p.env.const_fold() && collapse(&copy, p.env.wasm64()).is_some()):
+        if (
+            !small
+            && !(optimizes() && p.env.const_fold() && collapse(&copy, p.env.wasm64()).is_some())
+        ):
             if release && lent != 0:
                 match &facts.lends:
                     .Some(lends) =>

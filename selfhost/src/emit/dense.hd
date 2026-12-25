@@ -1,0 +1,110 @@
+## A map from the small numbers that name a type of a link, or an instruction
+## or a local of a body: one row a number, so a lookup is one read and no
+## hash. The emitter asks such questions several times an instruction.
+##
+## [`Dense.clear`] empties only the rows written since the last one, so that a
+## body's hundred closures don't each pay for the whole body. LLVM's
+## `SparseSet` and `IndexedMap` keep a register's facts so.
+##
+## Cost: O(1) for each operation, a growth amortized; the space is that of the
+## largest number written.
+use std.mem.replace
+use std.meta.inline
+use std.ops.{Index, IndexSet}
+
+pub struct Dense[T]:
+    rows: List[T?]
+    ## The numbers written since the last clear, and how many rows are full.
+    written: List[u32]
+    held: usize
+
+pub fn new_dense[T]() -> Dense[T]:
+    Dense { rows: [], written: [], held: 0 }
+
+impl[T] Dense[T]:
+    @inline(.Always)
+    pub fn get(&self, k: &u32) -> (&T)?:
+        match self.rows.get_ref(usize(*k)):
+            .Some(.Some(v)) => .Some(v)
+            _ => .None
+
+    pub fn get_mut(&mut self, k: &u32) -> (&mut T)?:
+        match self.rows.get_mut(usize(*k)):
+            .Some(.Some(v)) => .Some(v)
+            _ => .None
+
+    @inline(.Always)
+    pub fn contains_key(&self, k: &u32) -> bool:
+        match self.rows.get_ref(usize(*k)):
+            .Some(.Some(_)) => true
+            _ => false
+
+    pub fn is_empty(&self) -> bool:
+        self.held == 0
+
+    pub fn put(&mut self, k: u32, v: T) -> void:
+        at := usize(k)
+        while self.rows.len() <= at:
+            self.rows.push(.None)
+        if replace(&mut self.rows[at], .Some(v)).is_none():
+            self.held += 1
+            self.written.push(k)
+
+    pub fn remove(&mut self, k: &u32) -> T?:
+        if !self.contains_key(k):
+            return .None
+        self.held -= 1
+        replace(&mut self.rows[usize(*k)], .None)
+
+    ## The numbers with a row, each at its first write since the last clear.
+    pub fn numbers(&self) -> List[u32]:
+        [for k in &self.written if self.contains_key(k) => *k].unique()
+
+    pub fn clear(&mut self) -> void:
+        while true:
+            let .Some(k) = self.written.pop() else:
+                break
+            self.rows[usize(k)] = .None
+        self.held = 0
+
+impl[T] Index[&u32] for Dense[T]:
+    type Out = T
+    fn index(&self, k: &u32) -> &T:
+        match self.get(k):
+            .Some(v) => v
+            # ruled out: a caller indexes only what it wrote.
+            .None => panic("a number with no row")
+
+impl[T] IndexSet[u32, T] for Dense[T]:
+    @inline(.Always)
+    fn index_set(&mut self, k: u32, v: T) -> void:
+        self.put(k, v)
+
+tests:
+    use std.testing.assert_equal
+
+    it("holds what was written last, and nothing after a clear"):
+        let mut d: Dense[string] = new_dense()
+        assert_equal(d.is_empty(), true)
+        d[3] = "a"
+        d[3] = "b"
+        d[1] = "c"
+        assert_equal(d[&3], "b")
+        assert_equal(d.numbers(), [3, 1])
+        assert_equal(d.get(&2).is_none(), true)
+        assert_equal(d.get(&9).is_none(), true)
+        assert_equal(d.remove(&3), .Some("b"))
+        assert_equal(d.remove(&3), .None)
+        assert_equal(d.is_empty(), false)
+        d.clear()
+        assert_equal(d.is_empty(), true)
+        assert_equal(d.contains_key(&1), false)
+
+    it("a clear costs what was written, not the largest number"):
+        let mut d: Dense[u32] = new_dense()
+        d[100000] = 1
+        d.clear()
+        for k in 0u32..1000:
+            d[k] = k
+            assert_equal(d.written.len(), 1)
+            d.clear()

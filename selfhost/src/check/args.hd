@@ -358,7 +358,10 @@ fn given_values(
         # What is expected of the result is all that chooses.
         for x in contest(ck, c):
             let mut x = x
-            if x.narrow(ck, f, n)? == 0:
+            left := x.narrow(ck, f, n)?
+            # Nothing is expected of a call whose value is not used, or is of
+            # no type yet (`trait.resolve.many-apply`).
+            if left == 0 || (left > 1 && f.want.unwrap_or(VOID) == VOID):
                 x.decide(ck, f, c, n)?
     if sig.variadic && slots[fixed].is_none():
         slots[fixed] = .Some(vararg(ck, &rest, f.types[fixed], &mut first, n)?)
