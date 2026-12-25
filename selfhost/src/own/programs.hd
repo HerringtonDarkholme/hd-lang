@@ -1,6 +1,7 @@
 ## Generated programs for the ownership passes: function bodies as the
 ## checker leaves them, over the types of [`pkg.own.draft`], through the
 ## whole pipeline and the owned verifier. A body is a function of its seed.
+use std.mem.replace
 use pkg.own.cx.OwnCx
 use pkg.own.draft.{Draft, TEXT, draft}
 use pkg.own.elaborate.elaborate
@@ -41,7 +42,7 @@ let WRITES: u32 = 22
 ## of two strings; one with a `Drop` of its own; a struct that holds one and
 ## a string; and local references to a string and to a pair.
 pub struct World:
-    pub pool: Pool
+    pub pool: *mut Pool
     pub cx: *dyn OwnCx
     pair: u32
     hooked: u32
@@ -75,7 +76,7 @@ pub fn world() -> World:
         writes: [WRITES],
         keeps_args: false,
     }
-    World { pool, cx: box(cx), pair, hooked, holder, text_ref, pair_ref }
+    World { pool: box(pool), cx: box(cx), pair, hooked, holder, text_ref, pair_ref }
 
 struct Program:
     d: Draft
@@ -264,7 +265,7 @@ pub struct Checked:
 ## refused it.
 pub fn finished(world: *World, seed: u32, size: usize) -> Result[Body, string]:
     let mut b = program(world, seed, size)
-    _ := run(&mut b, world.cx, &world.pool)?
+    _ := run(&mut b, world.cx, world.pool)?
     elaborate(&mut b, world.cx)?
     .Ok(b)
 
@@ -275,11 +276,11 @@ pub fn verified(world: *World, b: &Body) -> Checked:
         out.borrows += if is_borrow(b, word(i)): 1 else: 0
         out.counts += if b.tags[i] == RETAIN || b.tags[i] == RELEASE: 1 else: 0
         out.guarded += if b.tags[i] == READ && b.ty[i] == u32(BOOL): 1 else: 0
-    each_rule(b, world.cx, &world.pool, fn(rule, errs):
+    each_rule(b, world.cx, world.pool, fn(rule, errs):
         if !errs.is_empty():
             out.broken.push((rule, "${errs[0].inst}: ${errs[0].what}"))
     )
-    out
+    replace(&mut out, Checked {})
 
 ## Each statement of `b` that counts or drops, as its block and its place
 ## there.

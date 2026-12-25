@@ -196,7 +196,7 @@ pub fn borrows(
     b: &Body,
     topo: &Topology,
     cx: *dyn OwnCx,
-    pool: &Pool,
+    pool: *mut Pool,
     al: &Aliases,
     reference_roots: &List[u32],
     errs: &mut List[VerifyError],
@@ -320,7 +320,7 @@ fn silent_drops(
     b: &Body,
     topo: &Topology,
     cx: *dyn OwnCx,
-    pool: &Pool,
+    pool: *mut Pool,
     rooms: &Rooms,
 ) -> List[bool]:
     if !b.tags.contains(&DROP):
@@ -488,7 +488,7 @@ fn borrow_domains(
 fn reference_copies(
     b: &Body,
     topo: &Topology,
-    pool: &Pool,
+    pool: *mut Pool,
     al: &Aliases,
     kept: &List[bool],
 ) -> List[u32]:
@@ -550,7 +550,7 @@ fn reference_copies(
 fn borrow_at(
     b: &Body,
     cx: *dyn OwnCx,
-    pool: &Pool,
+    pool: *mut Pool,
     al: &Aliases,
     rooms: &Rooms,
     captures: &CaptureDrops,

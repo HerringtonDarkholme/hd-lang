@@ -298,7 +298,7 @@ impl Backward for Crossing:
 
 ## Derives which reads of `b` borrow, and which parameters and bindings the
 ## body owns none of. Forwarded reads are indexed in `b`.
-pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, pool: &Pool) -> Derived:
+pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, pool: *mut Pool) -> Derived:
     constructors := rc_sources(b, cx)
     index_forwarded_reads(b, &constructors)
     frame_uses := frame_reference_uses(b, topo, cx)
@@ -912,7 +912,7 @@ tests:
     fn derived(d: Draft, cx: *dyn OwnCx) -> Done:
         let mut body = d.body()
         topo := topology(&body)
-        found := run(&mut body, &topo, cx, &new_pool())
+        found := run(&mut body, &topo, cx, box(new_pool()))
         let mut ed = edits()
         found.apply(&mut body, &topo, &mut ed)
         match ed.apply(&mut body, &topo):

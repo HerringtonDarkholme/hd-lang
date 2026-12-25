@@ -1,6 +1,7 @@
 ## Verifies a body after the ownership passes, or after elaboration and the
 ## lowerings after it (`hd_tir::ir::verify_owned`): the invariants of every
 ## body, 10 and 23 to 25.
+use std.mem.replace
 use std.ops.FnMut
 use pkg.own.cx.OwnCx
 use pkg.own.forwards.{forwarding_reads, rc_sources}
@@ -25,13 +26,13 @@ use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
 ## Every finding in `b`, with the facts the passes had.
-pub fn verify_owned(b: &Body, cx: *dyn OwnCx, pool: &Pool) -> List[VerifyError]:
+pub fn verify_owned(b: &Body, cx: *dyn OwnCx, pool: *mut Pool) -> List[VerifyError]:
     let mut out: List[VerifyError] = []
     each_rule(b, cx, pool, fn(_rule, errs):
         let mut errs = errs
         out.append(&mut errs)
     )
-    out
+    replace(&mut out, [])
 
 ## Gives `found` each rule's findings, by the rule's name. The walks read a
 ## body as its shape and rows promise, so a finding there ends the check,
@@ -39,7 +40,7 @@ pub fn verify_owned(b: &Body, cx: *dyn OwnCx, pool: &Pool) -> List[VerifyError]:
 pub fn each_rule(
     b: &Body,
     cx: *dyn OwnCx,
-    pool: &Pool,
+    pool: *mut Pool,
     mut found: impl FnMut(string, List[VerifyError]) -> void,
 ) -> void:
     let mut errs = verify_structure(b)
@@ -61,7 +62,7 @@ pub fn each_rule(
     let mut errs: List[VerifyError] = []
     if b.phase == ELABORATED:
         lowered(b, &topo, &mut errs)
-    closed(b, pool, &mut errs)
+    closed(b, &*pool, &mut errs)
     found("lowered", errs)
     let mut errs: List[VerifyError] = []
     wrappers(b, cx, &mut errs)
@@ -100,7 +101,7 @@ tests:
             v := d.make(TEXT)
             if drops:
                 _ := d.drop_value(v)
-            errs := verify_owned(&d.body(), taking(), &new_pool())
+            errs := verify_owned(&d.body(), taking(), box(new_pool()))
             assert_equal([for e in errs => e.invariant], if drops: [] else: [23])
 
     it("a row that names no local ends the check"):
@@ -108,7 +109,7 @@ tests:
         _ := d.make(TEXT)
         let mut b = d.body()
         b.exit_drops = [(0, 9)]
-        errs := verify_owned(&b, taking(), &new_pool())
+        errs := verify_owned(&b, taking(), box(new_pool()))
         assert_equal(
             [for e in errs => e.what],
             ["an exit row names sub-body 0 or local 9, which the body lacks"],
