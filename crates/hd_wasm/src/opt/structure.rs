@@ -1,10 +1,18 @@
 //! A snapshot for one rewrite. Like wasmparser's operator validator,
 //! use the open control stack to resolve a depth at the branch. Keep
 //! instruction indices so later decisions need no stack replay.
-use super::{
-    Func, I, Ins,
-    chains::{FUNC, NONE, word},
-};
+use super::{Func, I, Ins};
+
+/// The function's own label, past every instruction's name.
+pub(super) const FUNC: u32 = u32::MAX;
+/// No label: an instruction that opens none and branches nowhere.
+pub(super) const NONE: u32 = u32::MAX - 1;
+
+/// Index `i` as a word.
+fn word(i: usize) -> u32 {
+    // ruled out: the module encodes a body's length in 32 bits.
+    u32::try_from(i).expect("a body index fits 32 bits")
+}
 
 pub struct Structure {
     pub end: Vec<usize>,
@@ -24,16 +32,6 @@ pub struct Structure {
 }
 
 impl Structure {
-    pub fn of(f: &Func) -> Self {
-        Self::scan(&f.body, Some(&f.labels), &mut || {})
-    }
-
-    /// Range-only clients need no decoded tables.
-    pub fn new(body: &[Ins], visit: &mut impl FnMut()) -> Option<Self> {
-        let s = Self::scan(body, None, visit);
-        s.valid.then_some(s)
-    }
-
     pub fn scan(body: &[Ins], labels: Option<&[Vec<u32>]>, visit: &mut impl FnMut()) -> Self {
         Self::walk(body, labels, visit, |_, _| {})
     }
@@ -162,8 +160,5 @@ impl Structure {
     }
     pub fn close(&self, arm: usize) -> usize {
         self.otherwise(arm).unwrap_or(self.end[arm])
-    }
-    pub fn plain_end(&self, at: usize) -> Option<usize> {
-        (self.otherwise(at).is_none() && self.end[at] != usize::MAX).then_some(self.end[at])
     }
 }

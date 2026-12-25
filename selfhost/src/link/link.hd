@@ -71,7 +71,13 @@ pub fn link(input: Input) -> Result[Linked, string]:
         origins.before(&mut l)
     choices.choose(&mut l, acyclic, input.asked.kinds, input.open)
     choices.settle(&mut l, &cold)
-    settings := Settings { open: input.open, acyclic: l.p.acyclic, skipped }
+    settings := Settings {
+        open: input.open,
+        inline_counts: input.inline_counts,
+        acyclic: l.p.acyclic,
+        skipped,
+        double: input.double,
+    }
     optimize(&mut l, &settings)
     lower(&mut l)?
     anchors := match &input.audit:
@@ -185,6 +191,15 @@ fn entry(l: &mut Linker, input: &Input) -> Result[List[u32], string]:
         match l.find(&.Inst(*key)):
             .Some(id) => l.retained.push(id)
             .None => return .Err("ruled out: the entry keeps an instance that has no code")
+    # A suspending one's polls, cancels and drops are functions of their own.
+    let mut kept: Set[Hash128] = Set::new()
+    for key in &made.retained:
+        _ := kept.insert(*key)
+    for id in 0..l.m.names.len():
+        match &l.m.names[id]:
+            .Part(key, _) if kept.contains(&key) && l.m.funcs[id].is_some() =>
+                l.retained.push(u32(id))
+            _ => pass
     match &input.session:
         .Some(epoch) =>
             for key in &epoch.kept:
@@ -288,7 +303,8 @@ tests:
     use pkg.emit.rt.probe.key
     use pkg.emit.unit.Unit
     use pkg.link.input.{Inst, decode_input}
-    use pkg.link.probe.{function_names, host, request, sections, unit}
+    use pkg.wasm_opt.case.case
+    use pkg.link.probe.{body, function_names, host, request, sections, unit}
     use std.testing.{assert, assert_equal}
 
     # `a` calls `b` and shows a datum's first word; `c` is `b` again, and
@@ -324,6 +340,23 @@ tests:
             module := link(request([sum], 1, optimized)).unwrap().wasm
             code := sections(&module).find(fn(s): s._0 == "10").unwrap()._1
             assert_equal(code.slice(2, code.len()), body)
+
+    it("a count is a call, or its fast path where the engine asks for it"):
+        ran := fn(inline_counts: bool) -> string:
+            let mut input = request(
+                [unit("a", [.Helper(.ReleaseKnown)], [], "i32 8; I32Load 0 2 0; release #0")],
+                1,
+                true,
+            )
+            input.insts.push(Inst { key: key(6), unit: unit("release", [], [], "") })
+            input.inline_counts = inline_counts
+            let mut l = linker(&input)
+            _ := merge(&mut l, &mut input).unwrap()
+            l.exports.push(("a", 0))
+            optimize(&mut l, &Settings { inline_counts: input.inline_counts })
+            body(&l, 0)
+        assert(!ran(false).contains("I32Store"))
+        assert(ran(true).contains("I32Store"))
 
     it("the same input always gives the same bytes"):
         for optimized in [false, true]:
@@ -377,6 +410,14 @@ tests:
         module := link(input).unwrap().wasm
         assert_equal(function_names(&module), ["a", "b"])
         assert(!sections(&module).any(fn(s): s._0 == "name"))
+
+    it("a root that suspends keeps each of its parts"):
+        let mut root = unit("a", [.Part(key(0), .Poll)], [], "")
+        root.defines.push((LOCAL, case(0, 0, "Unreachable")))
+        let mut other = unit("b", [.Part(key(1), .Poll)], [], "")
+        other.defines.push((LOCAL, case(0, 0, "")))
+        module := link(request([root, other], 1, false)).unwrap().wasm
+        assert_equal(function_names(&module).len(), 2)
 
     it("a root without code is an error"):
         let mut input = request(units(), 1, false)

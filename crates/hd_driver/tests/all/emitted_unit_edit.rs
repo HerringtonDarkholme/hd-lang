@@ -203,65 +203,6 @@ fn unit_edits_emit_only_their_readers_at_50_functions() {
     edits_emit_only_their_readers(50);
 }
 
-fn merge_program(n: usize, edited: bool) -> Vec<(String, String)> {
-    let functions = (0..n)
-        .map(|i| {
-            include_str!("programs/emitted_unit_edit/merge_step.hd")
-                .replace("__INDEX__", &i.to_string())
-        })
-        .collect::<String>();
-    let calls = (0..n)
-        .map(|i| {
-            include_str!("programs/emitted_unit_edit/merge_call.hd")
-                .replace("__INDEX__", &i.to_string())
-        })
-        .collect::<String>();
-    let imports = (0..n)
-        .map(|i| format!("step{i}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    vec![
-        (
-            "util.hd".into(),
-            include_str!("programs/emitted_unit_edit/merge_util.hd").into(),
-        ),
-        (
-            "fs.hd".into(),
-            include_str!("programs/emitted_unit_edit/merge_functions.hd")
-                .replace("__FUNCTIONS__", &functions),
-        ),
-        (
-            "main.hd".into(),
-            include_str!("programs/emitted_unit_edit/merge_main.hd")
-                .replace("__IMPORTS__", &imports)
-                .replace("__NOTE__", if edited { "b" } else { "a" })
-                .replace("__CALLS__", &calls),
-        ),
-    ]
-}
-
-/// The merge is linear in the program: each 100 more functions add the
-/// same merge work (each one's unit and `main`'s call of it), where a
-/// term quadratic in the program would make the second step larger; and
-/// a reused unit merges exactly as an emitted one does.
-#[test]
-fn the_merge_of_units_is_linear_in_the_program() {
-    let merge = |n: usize| {
-        let store = MemoryStore::default();
-        let ((), cold) = hd_wasm::work::count_merge(|| {
-            build(&store, &merge_program(n, false));
-        });
-        let ((), warm) = hd_wasm::work::count_merge(|| {
-            build(&store, &merge_program(n, true));
-        });
-        assert_eq!(cold, warm, "n = {n}");
-        cold
-    };
-    let [a, b, c] = [20, 120, 220].map(merge);
-    assert!(a < b, "{a} {b} {c}");
-    assert_eq!(b - a, c - b, "{a} {b} {c}");
-}
-
 /// A function that names a capture-free function value, a named
 /// function's or a closure's, holds its static closure object by the
 /// unit's own number, which the merge makes the module's (#1436): the
@@ -563,93 +504,6 @@ fn a_second_dyn_source_emits_only_the_units_that_receive_through_the_trait() {
     );
 }
 
-/// `n` functions `step0` .. that call `scale(x, 3)`, `note`, whose body
-/// is `note`, none of them inlined, and a `main` that calls each and then
-/// `extra`.
-fn finish_program(n: usize, note: &str, extra: &str) -> Vec<(String, String)> {
-    let mut main = String::from(
-        "use std.meta.inline\n\n@inline(.Never)\nfn scale(x: i64, k: i64) -> i64:\n    x * k\n",
-    );
-    for i in 0..n {
-        let _ = write!(
-            main,
-            "\n@inline(.Never)\nfn step{i}(x: i64) -> i64:\n    scale(x, 3) + {i}\n"
-        );
-    }
-    let _ = write!(
-        main,
-        "\n@inline(.Never)\nfn note() -> string:\n    {note}\n\npub fn main() -> void $ Console:\n    let s: i64 = 0\n"
-    );
-    for i in 0..n {
-        let _ = writeln!(main, "    s = s + step{i}({i})");
-    }
-    let _ = writeln!(main, "    {extra}");
-    main += "    println(\"$s ${note()}\")\n";
-    main_file(&main)
-}
-
-/// The functions of the program whose finish a build ran.
-fn finish_ran(out: &Output) -> Vec<&str> {
-    (out.counters.finish_ran.iter())
-        .map(String::as_str)
-        .filter(|f| f.starts_with("own"))
-        .collect()
-}
-
-/// A release link's finish takes each function's optimization from the
-/// store while its input and the whole-program answers it read are
-/// unchanged (#2826): after an edit, the functions whose finish runs are
-/// the edited ones and those an answer changed for, of every function in
-/// the program. Each warm module is a cold build's of its source.
-#[test]
-fn a_release_finish_runs_only_the_edited_functions_and_those_an_answer_changed_for() {
-    let n = 30;
-    let level = OptLevel::Optimized;
-    let store = MemoryStore::default();
-    let warm = |files: &[(String, String)]| {
-        let out = build_at(&store, files, level);
-        let fresh = build_at(&MemoryStore::default(), files, level);
-        assert_eq!(out.wasm, fresh.wasm);
-        out
-    };
-    let cold = warm(&finish_program(n, "\"a\"", "s = s + 1"));
-    assert!(finish_ran(&cold).len() > n, "{:?}", finish_ran(&cold));
-    assert_eq!(cold.counters.finish_reused, 0);
-    // A longer string: `note` is edited, and `main`'s code is the same.
-    let noted = warm(&finish_program(n, "\"a longer note\"", "s = s + 1"));
-    assert_eq!(finish_ran(&noted), ["own/main/note#0"]);
-    assert!(noted.counters.finish_reused > n);
-    // `main` calls `scale` with a value no constant gives: `scale`'s
-    // second parameter is no longer proved, so `scale` runs again too.
-    let scaled = warm(&finish_program(n, "\"a longer note\"", "s = scale(s, s)"));
-    assert_eq!(finish_ran(&scaled), ["own/main/main#0", "own/main/scale#0"]);
-    // And back: every function's finish is stored.
-    let back = warm(&finish_program(n, "\"a\"", "s = s + 1"));
-    assert_eq!(finish_ran(&back), Vec::<&str>::new());
-}
-
-/// A dev unit shares its functions' locals as it emits them, a
-/// suspending instance's body, poll, cancel and drop too, so the store
-/// keeps them shared (#2826): a dev link shares the locals of only the
-/// helpers and shims it builds, and an edit of `note` shares none of the
-/// program's functions. The warm module is a cold build's.
-#[test]
-fn a_dev_link_shares_the_locals_of_none_of_the_programs_functions() {
-    let source = include_str!("programs/emitted_unit_edit/suspending_parts.hd");
-    let edited = source.replacen("    \"a\"", "    \"b\"", 1);
-    assert_ne!(source, edited, "the edit applies");
-    let store = MemoryStore::default();
-    let cold = build(&store, &main_file(source));
-    assert!(cold.counters.finish_reused > 0);
-    let warm = build(&store, &main_file(&edited));
-    assert_eq!(own_emitted(&warm), ["own/main/main", "own/main/note"]);
-    assert_eq!(finish_ran(&warm), Vec::<&str>::new());
-    assert_eq!(
-        warm.wasm,
-        build(&MemoryStore::default(), &main_file(&edited)).wasm
-    );
-}
-
 /// A package of two programs, `first` and `second`, which both call
 /// `describe`, whose three strings the finish lowers to a lookup table of
 /// their addresses (`tables::lower`), and `note`, whose body is `note`.
@@ -699,49 +553,10 @@ fn build_entry(
     out
 }
 
-/// A reused function's lookup table names the strings it holds by the
-/// entry's own numbers; the link requests the table again with the link's
-/// symbols for them (#2859). An edit of `note` runs only `note`'s finish,
-/// reuses `describe`'s and its table, and the warm module is a cold build's.
-#[test]
-fn a_reused_lookup_table_of_addresses_names_the_links_data() {
-    let store = MemoryStore::default();
-    let cold = build_entry(&store, &table_package("\"a\""), "first", None);
-    assert_eq!(cold.counters.finish_reused, 0);
-    let edited = table_package("\"a longer note\"");
-    let warm = build_entry(&store, &edited, "first", None);
-    assert_eq!(finish_ran(&warm), ["own/notes/note#0"]);
-    assert!(warm.counters.finish_reused > 0);
-    let fresh = build_entry(&MemoryStore::default(), &edited, "first", None);
-    assert_eq!(warm.wasm, fresh.wasm);
-}
-
-/// A fresh store, a parallel build of `first`, then one of `second`,
-/// which takes `describe`'s finish and table from `first`'s, as the
-/// metrics runner builds its tasks (#2859), round after round: no round
-/// stops, each reuses `describe`, and each `second` is the cold build's.
-#[test]
-fn parallel_builds_on_a_fresh_store_reuse_each_others_tables() {
-    let files = table_package("\"a\"");
-    let alone = build_entry(&MemoryStore::default(), &files, "second", Some(8));
-    for round in 0..4 {
-        let store = MemoryStore::default();
-        build_entry(&store, &files, "first", Some(8));
-        let second = build_entry(&store, &files, "second", Some(8));
-        assert!(
-            !finish_ran(&second).contains(&"own/table/describe#0"),
-            "round {round}: {:?}",
-            finish_ran(&second)
-        );
-        assert!(second.counters.finish_reused > 0, "round {round}");
-        assert_eq!(second.wasm, alone.wasm, "round {round}");
-    }
-}
-
 /// The store keys every entry by the compiler build (`toolchain_key`): a
 /// build keyed as another compiler finds none of the first one's entries,
 /// so it hits and misses each kind as often as a build on an empty store,
-/// reuses no unit and no finish, and writes the same module; the first
+/// reuses no unit, and writes the same module; the first
 /// compiler then misses nothing.
 #[test]
 fn another_compiler_build_misses_every_entry_and_writes_the_same_module() {
@@ -757,7 +572,6 @@ fn another_compiler_build_misses_every_entry_and_writes_the_same_module() {
     assert_eq!(other.counters.hits, empty.counters.hits);
     assert_eq!(other.counters.misses, empty.counters.misses);
     assert_eq!(other.counters.units_reused, 0);
-    assert_eq!(other.counters.finish_reused, 0);
     assert_eq!(other.wasm, first.wasm);
     let again = build("hd test-a", &store);
     assert!(

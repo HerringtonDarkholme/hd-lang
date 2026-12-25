@@ -9,7 +9,7 @@
 //!
 //! cost: O(the units' bytes and the vtables' slots).
 
-use hd_base::{Hash128, InstId, NotImplemented, Stage, StageResult};
+use hd_base::{Hash128, InstId, NotImplemented, SliceSort as _, Stage, StageResult};
 
 use super::wire::{self, Out, Wire};
 use super::{
@@ -20,10 +20,11 @@ use crate::views::CountOperation;
 use crate::{
     FunctionOrigins, Input, InstructionOrigin, MappedModule, Reads as _, StaticData, emit,
 };
+use hd_types::Ty;
 use std::collections::BTreeMap;
 
 /// The version of the form, which the linker checks.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// The bits of an instance's flags word.
 mod flags {
@@ -40,6 +41,12 @@ pub(crate) struct Epoch<'a> {
     pub(crate) kept: Vec<Hash128>,
 }
 
+/// A link's request, and the types it names by number.
+pub(crate) struct Request {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) tys: Vec<Ty>,
+}
+
 /// The request for `input`'s link, whose instances' `units` were made against
 /// `m`'s facts. `tools` asks what each function holds. `failed` says where instance's unit that did not emit is.
 pub(crate) fn encode(
@@ -52,11 +59,13 @@ pub(crate) fn encode(
     tools: bool,
     epoch: Option<Epoch<'_>>,
     failed: impl Fn(InstId, NotImplemented) -> NotImplemented,
-) -> StageResult<Vec<u8>> {
+) -> StageResult<Request> {
     let mut o = Out::linked();
     VERSION.put(&mut o);
     m.target.memory64().put(&mut o);
     input.optimized().put(&mut o);
+    input.inline_counts().put(&mut o);
+    input.double_add().put(&mut o);
     input.release().put(&mut o);
     m.threads.put(&mut o);
     (!m.release()).put(&mut o);
@@ -65,11 +74,8 @@ pub(crate) fn encode(
     false.put(&mut o);
     tools.put(&mut o);
 
-    // `address_globals` made the bindings' slots, the module's first data.
-    let slots = (m.data.iter())
-        .map(crate::static_data::Datum::as_slot)
-        .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| bug("static data before its units"))?;
+    // `address_globals` made them.
+    let slots = m.slots.len();
 
     o.w.len_of(&units);
     for (id, unit) in units {
@@ -108,9 +114,9 @@ pub(crate) fn encode(
     let shims = o.w.bytes.split_off(at);
     made.put(&mut o);
     o.w.bytes.extend(shims);
-    slots.put(&mut o);
+    m.slots.put(&mut o);
     let mut ready: Vec<Hash128> = m.ready.iter().copied().collect();
-    ready.sort_unstable();
+    ready.sort_stable();
     ready.put(&mut o);
     let const_inits: Vec<_> = (m.const_inits.iter())
         .map(|(&key, &(val, bits, reset))| (key, val, bits, reset))
@@ -162,8 +168,8 @@ pub(crate) fn encode(
         o.w.str(name);
         o.w.blob(bytes);
     }
-    if m.data.len() != slots.len() {
-        return Err(bug("an entry with static data of its own"));
+    if m.slots.len() != slots {
+        return Err(bug("a slot of no binding"));
     }
     if o.unstorable {
         return Err(bug("a part with no stored form"));
@@ -172,14 +178,20 @@ pub(crate) fn encode(
     let mut out = Out::default();
     out.w.len_of(&o.tys);
     out.w.bytes.extend(o.w.bytes);
-    Ok(out.w.bytes)
+    Ok(Request {
+        bytes: out.w.bytes,
+        tys: o.tys,
+    })
 }
 
 /// Whether the link audits its counts: not one of a session or a fixture.
-fn audits(_m: &Module) -> bool {
-    #[cfg(feature = "checked-report")]
-    return _m.count_audit;
-    #[cfg(not(feature = "checked-report"))]
+#[cfg(feature = "checked-report")]
+fn audits(m: &Module) -> bool {
+    m.count_audit
+}
+
+#[cfg(not(feature = "checked-report"))]
+const fn audits(_: &Module) -> bool {
     false
 }
 
@@ -207,6 +219,7 @@ type Labels = Vec<(DataAddr, String)>;
 /// session's module adds to it.
 pub(crate) fn decode(
     answer: Vec<u8>,
+    tys: &[Ty],
     tools: bool,
     session: Option<&mut Session>,
 ) -> StageResult<MappedModule> {
@@ -220,7 +233,7 @@ pub(crate) fn decode(
         let (len, rest) = answer.split_first_chunk::<4>()?;
         let len = usize::try_from(u32::from_le_bytes(*len)).ok()?;
         let (wasm, rest) = rest.split_at_checked(len)?;
-        let mut i = wire::In::new(rest);
+        let mut i = wire::In::linked(rest, tys);
         let functions = Vec::<FunctionOrigins>::get(&mut i)?;
         let added = Option::<Session>::get(&mut i)?;
         if let Some(session) = session {
@@ -312,12 +325,12 @@ impl Wire for Session {
             .map(|(sym, kind, slot)| ((sym, DescriptorKey { kind }), slot))
             .collect();
         Some(Session {
-            modules,
-            table_len,
             functions,
             globals,
             table_slots,
             descriptor_slots,
+            modules,
+            table_len,
             ..Session::default()
         })
     }
@@ -420,9 +433,7 @@ fn tables(
 /// Writes `unit`, and gives `m` what the module holds once: its shims, and
 /// the package interfaces it names.
 fn put_unit(m: &mut Module, mut unit: Emitted<NotImplemented>, o: &mut Out) -> StageResult<()> {
-    if let Err(e) = unit.f {
-        return Err(e);
-    }
+    unit.f = Ok(unit.f?);
     let edits = std::mem::take(&mut unit.unit.edits);
     for edit in edits {
         match edit {

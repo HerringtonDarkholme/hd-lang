@@ -196,6 +196,7 @@ fn is_static(i: &Ins) -> bool:
 
 tests:
     use pkg.emit.rt.probe.key
+    use pkg.emit.unit.LOCAL
     use pkg.link.input.{Input, Inst}
     use pkg.link.link.link
     use pkg.link.probe.{body, function_names, host, made, request, sections, unit}
@@ -204,14 +205,17 @@ tests:
     # An input whose instance `n` calls instance 0 and points at `bytes`.
     fn program(n: u64, bytes: List[u8], previous: Session?) -> Input:
         shared := unit("shared", [host("seen")], [], "i32 7; call #0")
-        own := unit(
+        let mut own = unit(
             "own",
             [.Inst(key(0)), host("seen")],
-            [.Bytes(bytes, 4)],
+            [.Bytes(bytes, 4), .Literal([9, 9, 9, 9], 0)],
             "call #0; static #0 0; call #1",
         )
+        # What a tool lists, with a literal that no code names any more.
+        own.main.statics = .Some([for k in 0u32..2 => DataAddr { data: LOCAL + k, offset: 0 }])
         let mut input = request([shared], 0, false)
         input.open = true
+        input.tools = true
         input.insts.push(Inst { key: key(n), unit: own })
         input.asked.entry = .Fixture([key(n)])
         # What the first module keeps: std's allocator, for the later ones.

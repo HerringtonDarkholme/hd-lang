@@ -16,7 +16,7 @@ use pkg.link.audit.Hooks
 use pkg.link.session.Epoch
 
 ## The version of the stored form.
-pub let VERSION: u32 = 2
+pub let VERSION: u32 = 3
 
 ## The flags of an instance: a `@cold` function; one whose calls stay
 ## (`@inline(.Never)` or `@cold`); one of the runtime's modules; and one of
@@ -52,6 +52,11 @@ pub struct Table:
 pub struct Input:
     pub memory64: bool = false
     pub optimized: bool = false
+    ## What an optimized build for this engine wants (`Settings` of
+    ## `pkg.wasm_opt.module`): a count's fast path in place, and a sum for a
+    ## float times 2.0.
+    pub inline_counts: bool = false
+    pub double: bool = false
     ## Whether the names of the functions go in the compact section.
     pub release: bool = false
     ## Something reachable starts a thread.
@@ -151,6 +156,8 @@ impl Input:
         flags := [
             self.memory64,
             self.optimized,
+            self.inline_counts,
+            self.double,
             self.release,
             self.threads,
             self.counts_polls,
@@ -186,6 +193,8 @@ pub fn decode_input(bytes: List[u8], tys: List[u32]) -> Input?:
     input := Input {
         memory64: read(&mut i)?,
         optimized: read(&mut i)?,
+        inline_counts: read(&mut i)?,
+        double: read(&mut i)?,
         release: read(&mut i)?,
         threads: read(&mut i)?,
         counts_polls: read(&mut i)?,
@@ -225,6 +234,7 @@ tests:
         b := unit("b", [], [], "")
         let mut input = request([a, b], 1, true)
         input.memory64 = true
+        input.double = true
         input.release = true
         input.lends = true
         input.insts[0].rank = 2
@@ -247,7 +257,13 @@ tests:
         again := decode_input(bytes.clone(), tys.clone()).unwrap()
         assert_equal(again.encode(), (bytes, tys))
         assert(again.memory64 && again.optimized && again.release && again.lends)
-        assert(!again.threads && !again.counts_polls && !again.open)
+        assert(
+            again.double
+            && !again.inline_counts
+            && !again.threads
+            && !again.counts_polls
+            && !again.open,
+        )
         assert_equal(
             [for i in &again.insts => (i.key, i.rank, i.flags)],
             [(key(0), 2, 0), (key(1), 0, COLD | RUNTIME)],

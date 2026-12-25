@@ -146,7 +146,7 @@ mod tests {
             "an edit of earlier data changes no instruction"
         );
         let text = DataAddr {
-            data: DataId(1),
+            data: DataId(1 << 31 | 1),
             offset: 4,
         };
         let expected = [

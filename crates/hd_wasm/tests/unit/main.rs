@@ -3,23 +3,15 @@
 //! test keeps its name.
 
 mod boundary;
-mod bulk;
 mod collection;
-mod count_tests;
 mod cycle_graph;
 mod emit;
 mod module;
 mod opt;
 mod rt;
-mod static_data;
-mod tables;
-mod tail;
 mod task;
 mod tests;
 mod type_names;
-mod verify;
-mod views;
-mod wide;
 
 mod layout_error_location_tests {
     use hd_base::{FileId, NotImplemented, Span, Stage};

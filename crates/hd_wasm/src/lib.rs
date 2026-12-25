@@ -28,7 +28,6 @@ mod bulk;
 pub mod cost;
 #[cfg(feature = "checked-report")]
 mod count_audit;
-mod count_tests;
 mod cycle;
 mod cycle_graph;
 mod drive;
@@ -43,17 +42,11 @@ mod opt;
 mod origins;
 pub mod ported;
 mod rt;
-mod scan;
-mod static_data;
-pub use static_data::DataRank;
 pub mod suspension_work;
-mod tables;
-mod tail;
 mod task;
 #[cfg(feature = "testing")]
 pub mod testing;
 use module::units;
-mod verify;
 pub mod views;
 mod wide;
 pub mod work;
@@ -71,6 +64,18 @@ pub use emit::{Settle, Settled, settled};
 pub use module::{Session, Sym, shared_heap_pages};
 pub use origins::{FunctionOrigins, InstructionOrigin, MappedModule, StaticData};
 pub use rt::{DISPATCH_ARMS, Helper};
+
+/// Where a data symbol's code comes from, which orders the layout
+/// (`selfhost/src/link/data.hd`): data the toolchain's code names (std and the runtime)
+/// first, then dependencies', then the root package's, which edits
+/// change most, so an edit there moves no other package's data.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DataRank {
+    #[default]
+    Toolchain,
+    Dependency,
+    Root,
+}
 
 /// An intrinsic's lowering crosses a runtime boundary instead of being
 /// ordinary local Wasm work. Shared by emission and inline costing.
@@ -276,7 +281,7 @@ pub type ShimFn<'a> = dyn Fn(
     + 'a;
 
 /// What emission and the link read of the build's gates, each by the
-/// step or phase that reads it ([`hd_opt::steps`]).
+/// step that reads it ([`hd_opt::steps`]).
 pub(crate) trait Reads {
     fn gates(&self) -> &Gates;
 
@@ -312,6 +317,24 @@ pub(crate) trait Reads {
         use hd_opt::steps::{Input, Step};
         self.gates()
             .reads(Step::Emit, Input::Flag(hd_opt::passes::flags::MUL_DIVIDE))
+    }
+
+    /// Whether the link's optimizer writes a count's fast path in place
+    /// (`hd_opt::passes::flags::INLINE_COUNTS`).
+    fn inline_counts(&self) -> bool {
+        use hd_opt::steps::{Input, Step};
+        self.gates().reads(
+            Step::Emit,
+            Input::Flag(hd_opt::passes::flags::INLINE_COUNTS),
+        )
+    }
+
+    /// Whether it writes a float times 2.0 as a sum
+    /// (`hd_opt::passes::flags::DOUBLE_ADD`).
+    fn double_add(&self) -> bool {
+        use hd_opt::steps::{Input, Step};
+        self.gates()
+            .reads(Step::Emit, Input::Flag(hd_opt::passes::flags::DOUBLE_ADD))
     }
 }
 
@@ -446,18 +469,6 @@ pub trait UnitStore: Sync {
     /// What the link did: the item paths of the units it emitted, in
     /// emission order, and how many it took from the store.
     fn report(&self, emitted: Vec<String>, reused: usize);
-    /// A function's finish stored under `key` (`module::memo`): its
-    /// segments' summaries and answers, and the finished function.
-    fn finished(&self, key: Hash128) -> Option<Vec<u8>>;
-    fn put_finished(&self, key: Hash128, bytes: &[u8]);
-    /// Replace this program's previous object pack as a unit.
-    fn put_object_pack(&self, key: Hash128, bytes: &[u8]);
-    /// What the finish did: the names of the functions that ran their
-    /// segments, and how many it took from the store.
-    fn report_finished(&self, ran: Vec<String>, reused: usize);
-    /// What a dev link's object cache did: the names of the functions
-    /// whose objects it made, and how many it took from the store.
-    fn report_objects(&self, made: Vec<String>, reused: usize);
     /// The loan facts pack stored under `key` (`emit::loan_facts`): its
     /// bytes, and the types they name by number, which the store keeps as
     /// `hd_types::wire` tables, as a unit's.
@@ -467,7 +478,7 @@ pub trait UnitStore: Sync {
     /// whose facts it derived, and how many it took from the store.
     fn report_loans(&self, derived: Vec<String>, reused: usize);
     /// Which program the link makes, across runs: its root package's
-    /// identity and its entry. A dev link's object pack is kept under it,
+    /// identity and its entry. A link's loan facts pack is kept under it,
     /// so two programs whose exports agree keep packs of their own.
     fn program(&self) -> Hash128;
 }
@@ -481,26 +492,6 @@ pub struct StoredUnit {
     pub bytes: Vec<u8>,
     /// What its emission read of other bodies ([`UnitStore::record`]).
     pub summaries: Vec<u8>,
-}
-
-impl StoredUnit {
-    /// What the emission of the unit stored at `key` read: the key, each
-    /// instance it read and what it read of other bodies. The unit store
-    /// takes a unit while these are unchanged, so they name its body, as
-    /// its key alone does not: an emission again under the same key reads
-    /// other answers. Cost: O(reads + summaries).
-    #[must_use]
-    pub fn emission(&self, key: Hash128) -> Hash128 {
-        let mut h = hd_base::StableHasher::new("unit-emission");
-        h.hash(key);
-        h.len(self.reads.len());
-        for &(inst, content) in &self.reads {
-            h.hash(inst);
-            h.hash(content);
-        }
-        h.bytes(&self.summaries);
-        h.finish()
-    }
 }
 
 /// What a step of the link read of other bodies ([`UnitStore::record`]),
@@ -1053,8 +1044,6 @@ struct Made {
     key: Option<Hash128>,
     unit: Option<module::Emitted<hd_base::NotImplemented>>,
     by: Maker,
-    /// What its emission read ([`StoredUnit::emission`]).
-    emission: Option<Hash128>,
 }
 
 /// Says who made each of a link's `units`: `HD_WORK`, the trace and the
@@ -1214,7 +1203,6 @@ fn link_prepared(
             key: None,
             unit: None,
             by: Maker::Rust,
-            emission: None,
         })
         .collect();
     drop(cells);
@@ -1265,7 +1253,6 @@ fn link_prepared(
             );
         }
         made.by = Maker::Store;
-        made.emission = Some(stored.emission(key));
         made.unit = Some(unit);
     };
     // The ported emitter answers once for the units the store does not
@@ -1339,7 +1326,6 @@ fn link_prepared(
                 bytes,
                 summaries: summaries.to_vec(),
             };
-            made.emission = Some(unit.emission(key));
             keys.store.put(key, &unit, known(made.id));
         }
     });
@@ -1376,12 +1362,12 @@ fn link_prepared(
     )?;
     drop(span);
     let _span = hd_base::trace::span("phase", || "link: finish".to_owned());
-    let answer = input.ported.link(request)?;
+    let answer = input.ported.link(request.bytes)?;
     let Some(session) = session else {
-        return module::request::decode(answer, track_origins, None);
+        return module::request::decode(answer, &request.tys, track_origins, None);
     };
     let mut linked = previous.cloned().unwrap_or_default();
-    let mapped = module::request::decode(answer, track_origins, Some(&mut linked))?;
+    let mapped = module::request::decode(answer, &request.tys, track_origins, Some(&mut linked))?;
     linked.complete(&input.entry);
     *session = linked;
     Ok(mapped)

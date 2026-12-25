@@ -6,21 +6,14 @@
 //! `EffectAnalyzer` and Cranelift's opcode flags answer theirs from one
 //! table; [`ACCESSES_IN_BOUNDS`] and [`VECTORS_OPAQUE`] are the
 //! policies that are no fact of Wasm.
-use super::{Arity, I, Ins};
-use crate::module::{Count, GlobalId, Sym, Symbols};
+use super::{I, Ins};
+use crate::module::GlobalId;
 use crate::op::simd;
 
 /// Emitted code loads and stores only at a place it holds or an index it
 /// checked, whose check is its own `if` and `call`: no access of memory
 /// goes out of bounds, so none traps here (rule 15).
 pub const ACCESSES_IN_BOUNDS: bool = true;
-
-/// The straight-line rules read no stack effect of a SIMD128
-/// instruction ([`stack`]), and so leave vector code and the scalar
-/// code of its function as emission wrote them: their rewrites of it
-/// made `kostya-base64` 10% slower on Wasmtime (#3302). The verifier
-/// reads the whole table.
-pub const VECTORS_OPAQUE: bool = true;
 
 /// One instruction's facts ([`facts`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,11 +115,6 @@ impl Facts {
         Some((usize::from(pops), usize::from(pushes)))
     }
 
-    /// Whether it ends a straight-line run: a branch, or a block's edge.
-    pub fn ends_run(self) -> bool {
-        self.control != Control::Next
-    }
-
     /// Whether it may trap, under [`ACCESSES_IN_BOUNDS`].
     pub const fn traps(self) -> bool {
         self.has(TRAPS) || self.has(ACCESS) && !ACCESSES_IN_BOUNDS
@@ -148,76 +136,6 @@ impl Facts {
             (pops, 1) if self.removable() => Some(pops),
             _ => None,
         }
-    }
-
-    /// Whether it pushes one value and does nothing else, from no operand
-    /// and from no memory: only a write of its local or global, which
-    /// [`clobbers`] names, changes what it pushes.
-    pub fn pure_push(self) -> bool {
-        self.pure() == Some(0) && !self.has(READS_MEMORY | READS_SIZE) && !self.opaque()
-    }
-
-    /// Whether it has no effect outside its frame: it writes no global
-    /// and no memory, calls nothing, cannot trap and does not loop.
-    pub fn frame_only(self) -> bool {
-        self.control != Control::Loop
-            && !self.traps()
-            && !self.has(WRITES_GLOBAL | WRITES_MEMORY | GROWS | CALLS | SYNC)
-    }
-
-    /// Whether a retain and a release of one value pair across it (rule
-    /// 25): it loads, stores, calls and traps not, and falls through.
-    pub fn keeps_counts(self) -> bool {
-        self.control == Control::Next
-            && self.stack.is_some()
-            && !self.traps()
-            && !self.has(READS_MEMORY | WRITES_MEMORY | GROWS | CALLS | SYNC)
-    }
-
-    /// Whether it can write memory: a store, a bulk or atomic write, a
-    /// wait or a wake, or a call.
-    pub const fn writes_memory(self) -> bool {
-        self.has(WRITES_MEMORY)
-    }
-
-    /// Whether it loads one value from one address and does nothing else.
-    pub fn loads(self) -> bool {
-        self.stack == Some((1, 1))
-            && self.has(READS_MEMORY)
-            && !self.has(WRITES_MEMORY | SYNC)
-            && !self.opaque()
-    }
-
-    /// Whether the straight-line rules leave it as written
-    /// ([`VECTORS_OPAQUE`]).
-    const fn opaque(self) -> bool {
-        self.has(VECTOR) && VECTORS_OPAQUE
-    }
-
-    /// Whether it pushes an `i32` that is 0 or 1: a comparison or a zero
-    /// check.
-    pub const fn pushes_bool(self) -> bool {
-        self.has(BOOL)
-    }
-
-    /// Whether, in a panic guard's arm, it touches no local and moves no
-    /// control but to trap: the code around the guard sees nothing of it.
-    pub fn in_guard(self) -> bool {
-        matches!(self.control, Control::Next | Control::Unreachable)
-            && !self.has(READS_LOCAL | WRITES_LOCAL)
-    }
-}
-
-/// Whether `i` may change what `p`, a [`Facts::pure_push`], pushes: a write
-/// of its local or global, or a call when it reads a global.
-#[must_use]
-pub fn clobbers(p: Facts, i: Facts) -> bool {
-    match p.place {
-        Place::Local(a) => i.has(WRITES_LOCAL) && i.place == Place::Local(a),
-        Place::Global(g) => {
-            i.has(WRITES_GLOBAL) && matches!(i.place, Place::Global(h) if h == g) || i.has(CALLS)
-        }
-        Place::None => false,
     }
 }
 
@@ -250,27 +168,6 @@ pub fn facts(ins: &Ins) -> Facts {
             stack: None,
             ..Facts::new(OUTSIDE | READS_LOCAL | WRITES_LOCAL, 0, 0)
         },
-    }
-}
-
-/// What straight-line instruction `ins` pops and pushes, a call's by its
-/// callee; `None` for control, for a callee of no known arity, and for
-/// a SIMD128 instruction ([`VECTORS_OPAQUE`]).
-#[must_use]
-pub fn stack(ins: &Ins, arity: &Arity, symbols: &Symbols) -> Option<(usize, usize)> {
-    match ins {
-        Ins::Call(id, _) | Ins::Count(Count { to: id, .. }, _) => match &*symbols.get(*id) {
-            Sym::Import(im) => Some((im.params.len(), im.results.len())),
-            _ => *arity.get(id.idx())?,
-        },
-        Ins::CallIndirect(id, _) => {
-            let signature = symbols.signature(*id);
-            Some((signature.0.len() + 1, signature.1.len()))
-        }
-        _ => {
-            let f = facts(ins);
-            if f.opaque() { None } else { f.pops_pushes() }
-        }
     }
 }
 

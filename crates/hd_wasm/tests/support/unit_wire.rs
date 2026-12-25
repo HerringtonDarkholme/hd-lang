@@ -131,6 +131,7 @@ fn check<T: Wire + Debug>(value: &T) {
     let mut input = In {
         r: Reader::new(&out.w.bytes),
         tys: &out.tys,
+        linked: false,
     };
     let decoded = T::get(&mut input);
     if out.unstorable {
@@ -149,6 +150,7 @@ fn check<T: Wire + Debug>(value: &T) {
         let mut input = In {
             r: Reader::new(&out.w.bytes[..n]),
             tys: &out.tys,
+            linked: false,
         };
         let decoded = T::get(&mut input);
         assert!(
@@ -633,7 +635,6 @@ impl Sample for SigId {
 }
 pub fn round_trip_records() {
     exact_float_bits();
-    frozen_symbol_base();
     malformed_records();
     emitted_units();
     check(&false);
@@ -1232,6 +1233,7 @@ fn malformed<T: Wire>(bytes: &[u8], tys: &[Ty]) {
     let mut input = In {
         r: Reader::new(bytes),
         tys,
+        linked: false,
     };
     assert!(T::get(&mut input).is_none() || !input.r.ok());
 }
@@ -1329,22 +1331,6 @@ fn emitted_units() {
     }
 }
 
-fn frozen_symbol_base() {
-    let base = Symbols::default();
-    let sym = Sym::Inst(Hash128(73));
-    let name = base.intern(sym.clone());
-    let global = base.intern_global(Global::HeapTop);
-    let signature = base.intern_signature(vec![hd_layout::Val::I32], vec![hd_layout::Val::F64]);
-    base.freeze();
-    let local = Symbols::local(&base);
-    assert_eq!(local.intern(sym), name);
-    assert_eq!(local.intern_global(Global::HeapTop), global);
-    assert_eq!(
-        local.intern_signature(vec![hd_layout::Val::I32], vec![hd_layout::Val::F64]),
-        signature
-    );
-}
-
 fn exact_float_bits() {
     for bits in [0u32, 0x8000_0000, 0x7fc0_1234, 0x7f80_0000] {
         let mut out = Out::default();
@@ -1353,6 +1339,7 @@ fn exact_float_bits() {
         let mut input = In {
             r: Reader::new(&out.w.bytes),
             tys: &[],
+            linked: false,
         };
         assert_eq!(Ieee32::get(&mut input).unwrap().bits(), bits);
     }
@@ -1368,6 +1355,7 @@ fn exact_float_bits() {
         let mut input = In {
             r: Reader::new(&out.w.bytes),
             tys: &[],
+            linked: false,
         };
         assert_eq!(Ieee64::get(&mut input).unwrap().bits(), bits);
     }

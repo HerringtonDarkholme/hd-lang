@@ -50,7 +50,6 @@ pub(crate) mod control;
 mod count;
 pub(crate) mod ctx;
 pub(crate) mod payload;
-pub(crate) use ctx::ctx_lookup;
 pub(crate) use ctx::key_id;
 mod drop_flags;
 pub(crate) use ctx::slot_ctx;
@@ -155,41 +154,6 @@ struct Own {
     /// What this body, an instance's worker, takes or gives by address
     /// (`indirect.rs`): none for every other body.
     indirect: Option<indirect::Params>,
-}
-
-/// Defines each count shim emission asked for (`Module::shim_key`), and
-/// those that they ask for, until none is left: an instance of its lang
-/// item at its type whose one parameter is lent, so the shim's own
-/// statements are its only counts.
-///
-/// With the link's unit `keys`, a shim is a unit too: stored under its
-/// key, which names its shape in every build
-/// (`hd_layout::shims::Counts::shape`), and taken from the store while its
-/// reads are unchanged, as an instance's unit is (#2423). The others are
-/// asked of the `ported` stage at once. A shim's unit does not depend on
-/// where it came from, and they merge in the order the module asks, so the
-/// module's bytes do not either. Cost: each shim emitted or decoded once.
-pub(crate) fn shims(
-    input: &Input<'_>,
-    m: &mut Module,
-    keys: Option<&crate::units::Keys<'_, '_>>,
-    ported: Option<&dyn crate::ported::Emitter>,
-    recorded: Option<Recorded<'_>>,
-) -> StageResult<()> {
-    let mut made = shim_units(input, m, keys, ported, recorded)?;
-    while let Some(request) = m.shim_queue.pop() {
-        // ruled out: `shim_units` follows every request of every unit.
-        let unit = required(made.remove(&request.4), "a requested count shim");
-        let f = m.merge(
-            unit,
-            crate::static_data::DataRank::Toolchain,
-            |m| shim(input, m, &request),
-            // ruled out: a count shim coerces nothing.
-            |_, _| Err(dyn_value::no_table()),
-        )?;
-        m.define(shim_sym(input, &request, f.params.len()), f);
-    }
-    Ok(())
 }
 
 /// The symbol of count shim `request`, whose function takes `width` values.

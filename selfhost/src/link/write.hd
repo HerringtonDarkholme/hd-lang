@@ -18,7 +18,7 @@ use pkg.emit.rt.write.BUF
 use pkg.emit.sym.{DataAddr, Global, Sym}
 use pkg.emit.unit.{Func, Ins}
 use pkg.hash.xxh3.Hash128
-use pkg.link.data.{Layout, STATIC_BASE}
+use pkg.link.data.{Layout, STATIC_BASE, is_pending}
 use pkg.link.fold.folds
 use pkg.link.linker.{Linker, is_instance}
 use pkg.link.object.{Object, Reloc, encode}
@@ -533,7 +533,11 @@ fn own_data(
     let mut out = named_data(l, defined)
     for id in defined:
         match &l.m.funcs[*id]:
-            .Some(f) => out.extend(f.statics.clone().unwrap_or([]))
+            .Some(f) =>
+                for at in f.statics.as_ref().unwrap_or(&[]):
+                    # The literal of a binding that no code names any more.
+                    if !is_pending(at):
+                        out.push(*at)
             .None => pass
     let mut places: Map[Hash128, DataAddr] = {}
     for (key, at) in &epoch.bindings:

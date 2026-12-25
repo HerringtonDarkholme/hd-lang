@@ -44,18 +44,6 @@ fn compile_with(source: &str, goal: &Goal, packages: &Packages<'_>) -> Output {
     compile_in(MemorySources::default(), source, goal, packages)
 }
 
-/// [`compile`] of a source set named `name`: the program keeps its own
-/// object pack in the shared store, which no other test's build replaces
-/// (an unnamed set's is its package's, `app`, which every test shares).
-fn compile_named(name: &str, source: &str, goal: &Goal) -> Output {
-    compile_in(
-        MemorySources::named(name),
-        source,
-        goal,
-        &Packages::default(),
-    )
-}
-
 fn compile_in(
     mut src: MemorySources,
     source: &str,
@@ -3835,59 +3823,6 @@ fn string_temporary_coalescing_work_is_near_linear() {
     });
 }
 
-// Emitter: #1914, rule 11's zero facts were a dense bit row of every
-// local per waiting block, copied at each forward branch, so `n` locals
-// across `n` blocks allocated `n²/64` words. They are persistent sets now,
-// shared between blocks and met by intersection. The rule is the
-// optimized link's, so the programs build optimized.
-#[test]
-fn zero_fact_work_is_linear_in_interpolations() {
-    on_test_stack(|| {
-        let build = |source: String| {
-            let (out, work) = hd_wasm::work::count_zero_facts(|| {
-                build_at(&source, hd_driver::OptLevel::Optimized)
-            });
-            assert!(!out.diags.has_errors(), "{}", out.render());
-            work
-        };
-        // An insert copies a path of about `log2 n` nodes, so 10x the
-        // parts grows the work by 10x times the growth of `log2 n` (12.2x
-        // measured), within 14x; the dense rows grew with the square.
-        let (a, b) = (
-            build(interpolated_local(500)),
-            build(interpolated_local(5_000)),
-        );
-        assert!(
-            a > 0 && b <= a * 14,
-            "zero facts for 500 and 5,000: {a} and {b}"
-        );
-        // The scale check's `let-statements` shape: `n` locals written in
-        // one block. The entry set is made in one pass and a block carries
-        // its writes in a dense row, so no write copies a path, and no set
-        // is hashed: linear, where an insert per local and a removal per
-        // write grew 4.68x in hashes per 4x locals.
-        let (a, b) = (build(let_statements(500)), build(let_statements(5_000)));
-        assert!(
-            a > 0 && b <= a * 10 * 5 / 4,
-            "zero facts for 500 and 5,000 `let`s: {a} and {b}"
-        );
-    });
-}
-
-/// The scale check's `let-statements` shape: `n` locals of one body, each
-/// set from a running total and then added to it.
-fn let_statements(n: usize) -> String {
-    let mut s = String::from("pub fn main() -> void $ Console:\n    let t = +0\n");
-    for i in 0..n {
-        let _ = writeln!(s, "    let v{i} = t + 1");
-    }
-    for i in 0..n {
-        let _ = writeln!(s, "    t = t + v{i}");
-    }
-    s.push_str("    println(\"$t\")\n");
-    s
-}
-
 /// One body of `n` calls, each lending a part of one local to a callee
 /// that only reads it: `n` argument promotion sites.
 fn promoted_calls(n: usize) -> String {
@@ -5831,12 +5766,9 @@ fn generic_nest_checks_walk_each_level_once() {
 
 // Ownership and emitter: #1912, each instance of a generic nest's `wrap`
 // asked whether its types hold a `Drop` value with a memo of the body's
-// own, walking `W^i` to its depth in the instance for level `i`; and the
-// static-value proof went in rounds over every function, one level of
-// the call chain per round. Both cost O(depth^2). Now the run keeps one
-// memo of `Drop` answers, and the proof looks at a function again only
-// when a fact it reads was proved. The proof is the optimized link's, so
-// the programs build optimized, with `wrap` kept a call per level.
+// own, walking `W^i` to its depth in the instance for level `i`: a cost
+// of O(depth^2). Now the run keeps one memo of `Drop` answers. The
+// programs build optimized, with `wrap` kept a call per level.
 #[test]
 fn generic_nest_builds_walk_each_level_once() {
     on_test_stack(|| {
@@ -5846,13 +5778,11 @@ fn generic_nest_builds_walk_each_level_once() {
         ];
         for (name, generate) in shapes {
             let work = |n: usize| {
-                let ((out, looks), nodes) = hd_layout::work::count_member_layouts(|| {
-                    hd_wasm::work::count_static_looks(|| {
-                        build_at(&kept_calls(&generate(n)), hd_driver::OptLevel::Optimized)
-                    })
+                let (out, nodes) = hd_layout::work::count_member_layouts(|| {
+                    build_at(&kept_calls(&generate(n)), hd_driver::OptLevel::Optimized)
                 });
                 assert!(!out.diags.has_errors(), "{name} {n}: {}", out.render());
-                (nodes, looks)
+                nodes
             };
             // Depth 4 is the base: a program with no `wrap` call reaches
             // fewer std bodies. Depth 1 warms what the run's caches keep,
@@ -5862,17 +5792,10 @@ fn generic_nest_builds_walk_each_level_once() {
             work(1);
             let base = work(4);
             let (small, large) = (work(7), work(31));
-            let (nodes, looks) = (
-                (small.0 - base.0, large.0 - base.0),
-                (small.1 - base.1, large.1 - base.1),
-            );
+            let (small, large) = (small - base, large - base);
             assert!(
-                nodes.0 > 0 && nodes.1 <= 11 * nodes.0,
-                "{name}: member layouts and Drop answers at depth 7 and 31 over 4: {nodes:?}"
-            );
-            assert!(
-                looks.0 > 0 && looks.1 <= 11 * looks.0,
-                "{name}: static-value instructions read at depth 7 and 31 over 4: {looks:?}"
+                small > 0 && large <= 11 * small,
+                "{name}: member layouts and Drop answers at depth 7 and 31 over 4: {small} and {large}"
             );
         }
     });
@@ -5919,26 +5842,6 @@ fn generic_nest_fingerprints_visit_each_type_once() {
     });
 }
 
-/// `n` functions kept calls, each called once from `main`, and one `@cold`
-/// function `main` calls.
-fn calls_and_one_cold(n: usize) -> String {
-    let mut s = String::from(
-        "use std.meta.{InlineHint, cold, inline}\n\n@cold\nfn rare(at: i32) -> i32:\n    at * 3\n\n",
-    );
-    for i in 0..n {
-        let _ = write!(
-            s,
-            "@inline(.Never)\nfn f{i}(x: i32) -> i32:\n    x + {i}\n\n"
-        );
-    }
-    s.push_str("pub fn main() -> void $ Console:\n    let mut t: i32 = 0\n");
-    for i in 0..n {
-        let _ = writeln!(s, "    t = f{i}(t)");
-    }
-    s.push_str("    println(\"${rare(t)}\")\n");
-    s
-}
-
 /// `n` functions `bump0` .. that `main` calls, none inlined, each writing
 /// a field through a `*mut` it is given.
 fn pointer_writers(n: usize) -> String {
@@ -5976,50 +5879,6 @@ fn loan_counts_probe_the_source_set_only_for_copied_bodies() {
         work(1);
         let (small, large) = (work(8), work(32));
         assert_eq!(small, large, "source-set probes at 8 and 32 writers");
-    });
-}
-
-// Link: #3342, the link replayed every body for its cold calls and
-// rebuilt every body's callees after taking out drain markers, and it
-// walked every body twice more at its end: once to fold identical code,
-// once to encode it. Now only a body that calls a cold function or holds
-// a marker is rewritten, and each body is encoded once, into an object
-// that folding and the code section read.
-#[test]
-fn link_rewrites_only_bodies_that_change_and_encodes_each_once() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let work = |n: usize| {
-            let ((out, rewrites), encoded) = hd_wasm::work::count_encoded(|| {
-                hd_wasm::work::count_link_rewrites(|| {
-                    compile_named("link-rewrites", &calls_and_one_cold(n), &goal)
-                })
-            });
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            assert_eq!(out.counters.objects_reused, 0, "n = {n}");
-            (rewrites, encoded)
-        };
-        work(1);
-        let base = work(2);
-        let (small, large) = (work(8), work(32));
-        // `main` calls the cold function: the same rewrites at any size
-        // (1 here; every body was replayed before, 73, 79 and 103).
-        assert!(
-            small.0 == base.0 && large.0 == base.0 && base.0 > 0,
-            "bodies rewritten at 2, 8 and 32 functions: {}, {} and {}",
-            base.0,
-            small.0,
-            large.0
-        );
-        // 30 functions over the base against 6: 5x when each instruction
-        // is encoded once.
-        let (small, large) = (small.1 - base.1, large.1 - base.1);
-        assert!(
-            small > 0 && large <= 6 * small,
-            "instructions encoded at 8 and 32 functions over 2: {small} and {large}"
-        );
     });
 }
 
@@ -6196,36 +6055,6 @@ fn suspending_test_entry_roots_use_linear_membership_work() {
             costs.push(work);
         }
         assert!(costs[1] <= costs[0] * 10);
-    });
-}
-
-// Wasm: #2062, the constants pass indexes the init keys the entry
-// helpers name once and probes the set once per function: it scanned
-// every key for each function.
-#[test]
-fn the_constants_pass_probes_init_keys_once_per_function() {
-    on_test_stack(|| {
-        let goal = Goal::Tests {
-            module: None,
-            filter: None,
-        };
-        let run = |n: usize| {
-            let src = test_module_chain(n);
-            // Its own store: both counted tests build test_module_chain at 20 and
-            // 200, and a shared store's cache hit skips the work they count (main
-            // red at 0f73c1cbe, run 43863426728: 0 and 0).
-            let store = hd_cache::MemoryStore::default();
-            let host = hd_testkit::serial_host(&src, &store);
-            let (out, work) = hd_wasm::work::count_init_probes(|| build(&host, "app", &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            assert_eq!(out.tests.len(), n, "{n}: one case per test module");
-            work
-        };
-        let (small, large) = (run(20), run(200));
-        assert!(
-            small > 0 && large <= 10 * small + 100,
-            "init keys read and probed for 20 and 200 test modules: {small} and {large}"
-        );
     });
 }
 

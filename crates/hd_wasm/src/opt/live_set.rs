@@ -200,24 +200,6 @@ impl Sets {
         false
     }
 
-    /// The set of `keys`, which are sorted and distinct, made in one
-    /// pass: each of its `2k - 1` nodes once, where `k` inserts would
-    /// copy a path of about `log2 k` nodes each. The split follows key
-    /// bits, so the recursion is at most 32 deep.
-    pub fn of_sorted(&mut self, keys: &[u32]) -> Set {
-        match keys {
-            [] => Set::EMPTY,
-            [key] => self.leaf(*key),
-            [first, .., last] => {
-                let bit = branch_bit(*first, *last);
-                let split = keys.partition_point(|k| k & bit == 0);
-                let zero = self.of_sorted(&keys[..split]);
-                let one = self.of_sorted(&keys[split..]);
-                self.branch(high(*first, bit), bit, zero, one)
-            }
-        }
-    }
-
     /// `s` with `key`; `s` itself when it holds `key` already.
     pub fn insert(&mut self, s: Set, key: u32) -> Set {
         if s == Set::EMPTY {

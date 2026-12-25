@@ -22,8 +22,8 @@ use hd_types::Ty;
 use wasm_encoder::{BlockType, Ieee32, Ieee64, MemArg, ValType};
 
 use super::{
-    Edge, Edit, Emitted, Func, Global, GlobalId, Import, Ins, Part, SigId, Static, Stored, Sym,
-    SymId, Symbols, Unit,
+    Edit, Emitted, Func, Global, GlobalId, Import, Ins, Part, SigId, Static, Stored, Sym, SymId,
+    Symbols, Unit,
 };
 use crate::op::LabelListId;
 use crate::rt::Helper;
@@ -50,12 +50,6 @@ impl Out {
         }
     }
 
-    /// The bytes put so far: link hashes a function's as its fold key
-    /// (`super::fold`).
-    pub(crate) fn bytes(&self) -> &[u8] {
-        &self.w.bytes
-    }
-
     /// Type `t`'s index among the types named so far.
     pub(crate) fn ty(&mut self, t: Ty) -> u32 {
         let next = u32::try_from(self.tys.len()).unwrap_or(u32::MAX);
@@ -71,14 +65,19 @@ impl Out {
 pub(crate) struct In<'a> {
     pub(super) r: Reader<'a>,
     pub(super) tys: &'a [Ty],
+    /// Whether the link's own linker wrote it, for the module whose numbers
+    /// it holds.
+    linked: bool,
 }
 
 impl<'a> In<'a> {
-    /// The reader of `bytes`, which name no type.
-    pub(crate) fn new(bytes: &'a [u8]) -> Self {
+    /// The reader of what this link's own linker wrote, whose types are
+    /// `tys`.
+    pub(super) fn linked(bytes: &'a [u8], tys: &'a [Ty]) -> Self {
         In {
             r: Reader::new(bytes),
-            tys: &[],
+            tys,
+            linked: true,
         }
     }
 }
@@ -625,20 +624,6 @@ wire_enum!(super::Of {
     3 => Value,
 });
 wire_struct!(super::Site { at, tail });
-wire_struct!(super::object::Pos { at, relocs });
-wire_struct!(super::object::Reloc { at, kind });
-wire_enum!(super::object::Kind {
-    0 => Call { to, count, site },
-    1 => GlobalGet(a),
-    2 => GlobalSet(a),
-    3 => Glue { to, plus },
-    4 => TableSlot { to, plus },
-    5 => Descriptor { to, key, plus },
-    6 => Static(a),
-    7 => Static64(a),
-    8 => Indirect { sig, site },
-    9 => VTable(a),
-});
 wire_enum!(Global {
     0 => Forbid,
     1 => HeapTop,
@@ -869,8 +854,12 @@ macro_rules! numbered {
                 o.unstorable |= !o.linked;
                 $( $f.put(o); )*
             }
-            fn get(_: &mut In<'_>) -> Option<Self> {
-                None
+            fn get(i: &mut In<'_>) -> Option<Self> {
+                if !i.linked {
+                    return None;
+                }
+                $( let $f = Wire::get(i)?; )*
+                Some(Self { $($f),* })
             }
         }
     };
@@ -1005,59 +994,6 @@ impl Wire for Edit {
     }
 }
 
-// A function's finish summaries (`super::memo`).
-impl Wire for std::ops::Range<usize> {
-    fn put(&self, o: &mut Out) {
-        (self.start, self.end).put(o);
-    }
-    fn get(i: &mut In<'_>) -> Option<Self> {
-        let (start, end) = Wire::get(i)?;
-        Some(start..end)
-    }
-}
-wire_enum!(crate::opt::Atom {
-    0 => Never,
-    1 => Always,
-    2 => Local(a),
-    3 => Result(a, b),
-});
-wire_struct!(crate::opt::Produced { atom, proved });
-wire_struct!(crate::opt::Site { callee, args });
-wire_struct!(crate::opt::Writes { writes, sources });
-wire_struct!(crate::opt::Values {
-    params,
-    locals,
-    results,
-    len,
-    sites,
-    ends,
-    writes_read,
-    writes,
-    open
-});
-wire_struct!(crate::opt::Quiet {
-    eligible,
-    params,
-    local_only,
-    calls
-});
-wire_enum!(Edge {
-    0 => Function(a),
-    1 => VTable(a),
-});
-wire_struct!(super::memo::Summary {
-    values,
-    params,
-    quiet,
-    free,
-    inlined,
-    body,
-    any_inlined,
-    callees,
-    records,
-    added
-});
-
 /// A function's stored fields: all but its symbol tables, which are the
 /// unit's, and its callees, which its body gives again.
 pub(super) fn put_func(f: &Func, o: &mut Out) {
@@ -1089,7 +1025,6 @@ pub(super) fn put_func(f: &Func, o: &mut Out) {
         at,
         inlined,
         coalesced,
-        data_rank: _,
     } = f;
     if body
         .iter()
@@ -1161,7 +1096,6 @@ pub(super) fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
         at: Wire::get(i)?,
         inlined: Wire::get(i)?,
         coalesced: Wire::get(i)?,
-        data_rank: crate::static_data::DataRank::Toolchain,
     };
     f.rebuild_callees();
     Some(f)
@@ -1241,6 +1175,7 @@ pub(crate) fn decode<E>(bytes: &[u8], tys: &[Ty]) -> Option<Emitted<E>> {
     let i = &mut In {
         r: Reader::new(bytes),
         tys,
+        linked: false,
     };
     if i.r.u32() != VERSION {
         return None;

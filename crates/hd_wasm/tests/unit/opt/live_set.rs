@@ -9,46 +9,6 @@ mod tests {
     }
 
     #[test]
-    fn a_set_of_sorted_keys_is_the_set_their_inserts_make() {
-        let mut sets = Sets::default();
-        for ks in [
-            &[][..],
-            &[7],
-            &[0, 1, 2, 3, 4],
-            &[3, 9, 10, 64, 65, 1000, u32::MAX - 1],
-        ] {
-            let bulk = sets.of_sorted(ks);
-            let one_by_one = ks.iter().fold(Set::EMPTY, |s, &k| sets.insert(s, k));
-            assert_eq!(bulk, one_by_one, "{ks:?}");
-            let mut got = keys(&sets, bulk);
-            got.sort_stable();
-            assert_eq!(got, ks.to_vec());
-        }
-        let mut fresh = Sets::default();
-        let all: Vec<u32> = (100..1100).collect();
-        fresh.of_sorted(&all);
-        assert_eq!(fresh.made(), 2 * all.len() - 1, "each node once");
-        assert_eq!(fresh.work(), fresh.made(), "each asked for once");
-    }
-
-    #[test]
-    fn an_unconsed_arena_builds_the_same_keys_with_no_table() {
-        let mut sets = Sets::unconsed();
-        let a = sets.of_sorted(&[1, 4, 9, 30]);
-        let b = sets.of_sorted(&[1, 4, 9, 30]);
-        assert_ne!(a, b, "two nodes of one content");
-        let c = sets.insert(a, 12);
-        let d = sets.remove(b, 4);
-        let meet = sets.intersection(c, d);
-        let mut got = keys(&sets, meet);
-        got.sort_stable();
-        assert_eq!(got, [1, 9, 30]);
-        let equal = sets.intersection(a, b);
-        assert_eq!(sets.len(equal), 4, "a meet of equals keeps their size");
-        assert!(sets.made.is_empty(), "no node was hashed");
-    }
-
-    #[test]
     fn sets_insert_remove_and_join_like_sorted_lists() {
         let mut sets = Sets::default();
         // Keys that differ in low, high and middle bits, the top bit too.
