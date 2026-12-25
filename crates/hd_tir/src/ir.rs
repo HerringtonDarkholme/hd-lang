@@ -3899,7 +3899,7 @@ mod tests {
         let root = b.close_block(block, None, Ty::VOID, n);
         let mut body = b.finish(root, &[]).expect("valid generated call");
         let at = body.call_footer(i).expect("a footer");
-        assert_eq!(body.extra[at + 1], Piece::Scalar as u32);
+        assert_eq!(super::generated_piece(body.extra[at + 1]), Piece::Scalar);
         assert!(matches!(body.call_providers(i), Providers::None));
         assert_eq!(body.call_args(i), &[arg.0]);
         assert!(body.set_call_providers(i, Providers::Context(arg)));

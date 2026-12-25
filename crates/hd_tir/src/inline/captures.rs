@@ -451,11 +451,13 @@ pub(crate) mod tests {
         let (mut b, xs) = body(1, CaptureMode::Copy, Before::Nothing);
         assert!(super::capture_exposure(&b)[xs[0].idx()]);
         dead_literal(&mut b, 0);
+        settle_captures(&mut b);
         assert!(!super::capture_exposure(&b)[xs[0].idx()]);
         b.local_flags[xs[0].idx()] |= local_flags::CAPTURED | local_flags::CAPTURED_ASSIGNED;
         assert!(!super::capture_exposure(&b)[xs[0].idx()]);
         let (mut b, xs) = body(1, CaptureMode::Copy, Before::Reference);
         dead_literal(&mut b, 0);
+        settle_captures(&mut b);
         assert!(super::capture_exposure(&b)[xs[0].idx()]);
     }
 }
