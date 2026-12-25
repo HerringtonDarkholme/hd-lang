@@ -1,0 +1,138 @@
+## Which types keep a local reference where none may stand
+## (`local_refs.rs`'s `escape_in`): in a type argument of a trait value or an
+## opaque type, or as a function type's result.
+##
+## Cost: each distinct part of a type, with whether its top may hold a
+## reference, is answered once for a memo's lifetime; the walk keeps its own
+## stack.
+use pkg.types.pool.{Pool, VOID}
+
+## Where a local reference escapes to (`Escape`); 0 is nowhere.
+pub let NOWHERE: u8 = 0
+pub let IN_FIELD: u8 = 1
+pub let IN_ELEMENT: u8 = 2
+pub let IN_TOP_LEVEL: u8 = 3
+pub let IN_RESULT: u8 = 4
+pub let IN_CAPTURE: u8 = 5
+pub let IN_TYPE_ARGUMENT: u8 = 6
+pub let IN_BOUND_ARGUMENT: u8 = 7
+pub let IN_COUNTED: u8 = 8
+pub let IN_COUNTED_SELF: u8 = 9
+
+## The position as the message names it (`ref.local.escape.position-message`).
+pub fn position(at: u8) -> string:
+    match at:
+        1 => "a field"
+        2 => "a collection element"
+        3 => "a top-level binding"
+        4 => "a function value's result, which has no source for it"
+        5 => "a closure capture"
+        6 => "a type argument"
+        7 => "a bound's type argument; name its lifetime, as in `&'a T`"
+        8 => "a counted reference"
+        _ => "a counted reference, as this `*self` call takes one"
+
+pub fn message(at: u8) -> string:
+    "a local reference never escapes to ${position(at)}"
+
+## The message for a local reference that no written `&` declares, as `&e`
+## makes (`ref.expr.kind.no-counted.advice`).
+pub fn box_message(at: u8) -> string:
+    "a local reference never escapes to ${position(at)}; box the value at its declaration, as `x := box(value)`"
+
+## The answers, by type and whether the top may hold a reference.
+pub type Escapes = Map[(u32, bool), u8]
+
+# A part of a type: whether its top may hold a reference, and whether it is
+# the result of a function type with no source.
+type Part = (u32, bool, bool)
+
+## Whether `t` is a local reference, or an opaque type that borrows.
+pub fn is_local_ref(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, _, counted) => !counted
+        .Opaque(_, _, borrows, _, _) => borrows
+        _ => false
+
+# Whether `t` stands for a lifetime in an argument list.
+pub fn is_lifetime_arg(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(inner, mutable, counted) => inner == VOID && !mutable && !counted
+        _ => false
+
+fn list(pool: &Pool, l: u32, top_ok: bool, out: &mut List[Part]) -> void:
+    for a in pool.list_items(l):
+        out.push((a, top_ok, false))
+
+# The answer of `t` at once, or its parts in order.
+fn parts(pool: &mut Pool, t: u32, top_ok: bool, out: &mut List[Part]) -> u8:
+    if !pool.has_ref(t):
+        return NOWHERE
+    match pool.get(t):
+        .Ref(inner, _, counted) =>
+            if !counted && !top_ok:
+                return IN_TYPE_ARGUMENT
+            # A counted reference holds what its referent holds
+            # (`ref.local.holding.counted`).
+            out.push((inner, !counted || top_ok, false))
+        .Adt(_, args) => list(pool, args, top_ok, out)
+        .Opaque(_, _, borrows, args, _) =>
+            if borrows && !top_ok:
+                return IN_TYPE_ARGUMENT
+            list(pool, args, false, out)
+        .Closure(_, _, _, _, captures, _) => list(pool, captures, top_ok, out)
+        .TraitValue(_, args, bindings) =>
+            for a in pool.list_items(args):
+                out.push((a, top_ok && is_lifetime_arg(pool, a), false))
+            for (_, b) in &bindings:
+                out.push((b, false, false))
+        # A projection holds what its base and its trait's arguments hold
+        # (`ref.local.holding`).
+        .Assoc(_, _, self_ty, args) =>
+            out.push((self_ty, top_ok, false))
+            list(pool, args, top_ok, out)
+        # A result with a source may hold a local reference at the top
+        # (`fn.type.lifetime.result`).
+        .Fn(params, result, _, _, _, _) =>
+            sourced := match pool.fn_ty_deps(t):
+                .Some((_, outs)) => !outs.is_empty()
+                .None => false
+            list(pool, params, true, out)
+            out.push((result, sourced, !sourced))
+        _ => pass
+    NOWHERE
+
+## Where a value of type `t` keeps a local reference. One at the top, where
+## `top_ok`, in a tuple, a counted reference or a generic instance at the top
+## is no escape, nor is one that a function type takes.
+pub fn escape_in(pool: &mut Pool, t: u32, top_ok: bool, memo: &mut Escapes) -> u8:
+    if !pool.has_ref(t):
+        return NOWHERE
+    let mut stack: List[(u32, bool, bool)] = [(t, top_ok, false)]
+    let mut held: List[Part] = []
+    while true:
+        let .Some((at, top, entered)) = stack.pop() else:
+            break
+        if memo.contains_key(&(at, top)):
+            continue
+        held.clear()
+        let answer = parts(pool, at, top, &mut held)
+        if answer == NOWHERE && !entered && !held.is_empty():
+            stack.push((at, top, true))
+            for (p, p_top, _) in &held:
+                stack.push((p, p_top, false))
+            continue
+        for (p, p_top, result) in &held:
+            if answer == NOWHERE:
+                e := memo.get(&(p, p_top)).copied().unwrap_or(NOWHERE)
+                answer = if e == IN_TYPE_ARGUMENT && result && is_local_ref(pool, p):
+                    IN_RESULT
+                else:
+                    e
+        memo[(at, top)] = answer
+    memo.get(&(t, top_ok)).copied().unwrap_or(NOWHERE)
+
+## Whether a value of type `t` holds a local reference anywhere, its top
+## included (`ref.local.holding`).
+pub fn holds_local_ref(pool: &mut Pool, t: u32, memo: &mut Escapes) -> bool:
+    escape_in(pool, t, false, memo) != NOWHERE

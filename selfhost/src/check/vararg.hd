@@ -1,0 +1,54 @@
+## The value of a call's vararg: the list of the separate arguments, or the
+## list that one spread passes on. A port of `Ck::pack_vararg` and the
+## vararg part of `Ck::spread_arg` (`crates/hd_check/src/call.rs`), and of
+## `Ck::list_of` (`crates/hd_check/src/literal_builder.rs`).
+##
+## Cost: one check and one call an argument.
+use pkg.check.body.{Ck, Declined, Spot}
+use pkg.check.lends.Lent
+use pkg.syntax.kind.SPREAD_EXPR
+use pkg.tir.body.{L_ASSIGNED, READ_USE}
+use pkg.types.pool.{NEVER, USIZE, VOID}
+
+## The value of the vararg of type `want` that the arguments `args` of the
+## call `n` give.
+pub fn vararg(ck: &mut Ck, args: &List[usize], want: u32, n: usize) -> Result[u32, Declined]:
+    lt := ck.infer.resolve(&mut ck.names.pool, want)
+    let .Some(item) = ck.names.pool.sole_arg(lt, ck.names.known.list) else:
+        return .Err("vararg that is no list")
+    let mut items: List[u32] = []
+    for e in args:
+        spread := ck.src.kind(*e) == SPREAD_EXPR
+        if spread && args.len() != 1:
+            return .Err("vararg of values and a spread")
+        at := if spread: ck.parts(*e)[0] else: *e
+        to := if spread: lt else: item
+        let (r, t) = ck.expr(at, .Some(to))?
+        found := ck.shallow(t)
+        if found == NEVER || found == VOID:
+            return .Err("argument without a value")
+        v := ck.coerce(r, t, to, at)?
+        # The list itself, with no copy (`expr.call.spread.at-vararg`).
+        if spread:
+            return .Ok(v)
+        items.push(v)
+    list_of(ck, &items, lt, n)
+
+# A new list of the type `ty` that holds `items`, for the node `n`.
+fn list_of(ck: &mut Ck, items: &List[u32], ty: u32, n: usize) -> Result[u32, Declined]:
+    syn := ck.syn(n)
+    trait_ := ck.names.known.from_list_literal
+    let .Some((_, args)) = ck.nominal(ty) else:
+        return .Err("vararg that is no list")
+    targs := ck.names.pool.list_items(args)
+    choice := ck.builder_choice(false)?
+    count := ck.b.const_value(u32(USIZE), u64(items.len()))
+    l := ck.b.local(ty, ck.names.sym("\$ref"), L_ASSIGNED, syn)
+    made := ck.builder_call("literal_with_capacity", trait_, ty, &targs, choice, [count], syn)
+    ck.b.set(l, made, syn)
+    for item in items:
+        spot := Spot { root: .Local(l), path: [], ty }
+        recv := ck.make_ref(&spot, true, false, syn)
+        call := ck.builder_call("literal_push", trait_, ty, &targs, choice, [recv, *item], syn)
+        ck.lent.push(Lent { arg: recv, call, excl: true, receiver: true })
+    .Ok(ck.b.get(l, READ_USE, ty, syn))

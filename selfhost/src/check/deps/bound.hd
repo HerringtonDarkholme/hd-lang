@@ -1,0 +1,422 @@
+## The lifetimes that bounds and implementation headers write for the slots
+## of a trait's arguments, a port of the `bound_ids` family of
+## `dep_results.rs` (`ref.lifetime.trait`).
+##
+## Cost: a projection's bases once each, and one visit a supertrait.
+use std.collections.Set
+use pkg.check.deps.layout.{Key, Layouts, param_of, referent}
+use pkg.check.deps.sig.{DepSig, Elided, NO_SOURCE, STATIC, arg_ids, trait_lifetimes}
+use pkg.check.deps.var.{Link, Var}
+use pkg.resolve.item.{Generic, ImplData, Item}
+use pkg.types.pool.VOID
+
+# A trait at its arguments, with the lifetime of each of their slots.
+struct At:
+    def: u32
+    args: List[u32]
+    ids: List[List[u32]]
+
+fn written(ls: &List[u16]) -> List[u32]:
+    [for l in ls => u32(*l)]
+
+fn none_written(ids: &List[List[u32]]) -> bool:
+    ids.all(fn(x):
+        x.all(fn(l): *l == 0)
+    )
+
+## What the bounds of one body's types say, each asked once.
+pub struct Lives:
+    # The lifetimes a type's bound on a trait gives that trait's arguments.
+    ids: Map[(u32, u32), *List[List[u32]]] = {}
+    projs: Map[u32, *List[u32]] = {}
+
+impl Lives:
+    pub fn new() -> Lives:
+        Lives {}
+
+    ## The lifetime of each slot of each argument of `trait_def`, as the
+    ## bound of `self_ty`, a type parameter or a projection, writes them;
+    ## empty when it writes none. A projection's answer comes from its
+    ## base's, so the chain of bases is walked down once and back.
+    pub fn bound_ids(&mut self, ls: &mut Layouts, self_ty: u32, trait_def: u32) -> *List[List[u32]]:
+        let mut chain: List[(u32, u32)] = []
+        let ty = self_ty
+        let tr = trait_def
+        let mut found: *List[List[u32]] = box([])
+        while true:
+            match self.ids.get(&(ty, tr)):
+                .Some(known) =>
+                    found = *known
+                    break
+                .None => pass
+            ls.work += 1
+            match ls.u.names.pool.get(ty):
+                .Param(owner, index) =>
+                    found = box(param_ids(ls, owner, index, tr))
+                    self.ids[(ty, tr)] = found
+                    break
+                .Assoc(_, owner, base, _) =>
+                    chain.push((ty, tr))
+                    ty = base
+                    tr = owner
+                _ => break
+        while true:
+            let .Some((t, target)) = chain.pop() else:
+                break
+            match ls.u.names.pool.get(t):
+                .Assoc(assoc, owner, _, args) =>
+                    items := ls.u.names.pool.list_items(args)
+                    found = box(assoc_ids(ls, assoc, (owner, items), target, &*found))
+                    self.ids[(t, target)] = found
+                _ => pass
+        found
+
+    ## Every lifetime the bounds that reach projection `proj` write, in
+    ## increasing order.
+    pub fn of_proj(&mut self, ls: &mut Layouts, proj: u32) -> *List[u32]:
+        match self.projs.get(&proj):
+            .Some(known) => return *known
+            .None => pass
+        let mut out: List[u32] = []
+        let at = proj
+        while true:
+            let .Assoc(assoc, owner, base, _) = ls.u.names.pool.get(at) else:
+                break
+            for ids in &*self.bound_ids(ls, base, owner):
+                out.extend(ids.clone())
+            match ls.u.item(assoc):
+                .Some(item) =>
+                    match &item.data:
+                        .AssocType(_, bounds, _) =>
+                            for b in bounds:
+                                match ls.u.names.pool.trait_value(*b):
+                                    .Some((tr, _)) =>
+                                        for ids in &*self.bound_ids(ls, at, tr):
+                                            out.extend(ids.clone())
+                                    .None => pass
+                        _ => pass
+                .None => pass
+            at = base
+        found := box([for l in sorted(out) if l != 0 => l])
+        self.projs[proj] = found
+        found
+
+    ## The lifetimes of the projections a value of type `t` holds whole.
+    pub fn of_whole(&mut self, ls: &mut Layouts, t: u32) -> List[u32]:
+        let (projs, _) = ls.wholes(t)
+        let mut out: List[u32] = []
+        for p in &projs:
+            out.extend((*self.of_proj(ls, *p)).clone())
+        sorted(out)
+
+    ## Adds to a signature's map the lifetimes of the projections that a
+    ## whole slot, or a type with no slot, stands for.
+    pub fn with_wholes(&mut self, ls: &mut Layouts, dep: &mut DepSig) -> void:
+        for k in 0..dep.params.len():
+            t := dep.params[k]._0
+            if dep.params[k]._1.is_empty():
+                match self.of_whole(ls, t).first():
+                    .Some(l) => dep.params[k]._1.push(l)
+                    .None => pass
+            slots := &ls.of(t).slots
+            for s in 0..slots.len():
+                if slots[s].whole && s < dep.params[k]._1.len():
+                    match self.of_whole(ls, slots[s].ty).first():
+                        .Some(l) => dep.params[k]._1[s] = l
+                        .None => pass
+        outs := &ls.of(dep.ret).slots
+        for s in 0..outs.len():
+            if outs[s].whole && s < dep.outs.len():
+                dep.outs[s] = self.of_whole(ls, outs[s].ty).get(0).unwrap_or(NO_SOURCE)
+        let (projs, other) = ls.wholes(dep.ret)
+        if !projs.is_empty() && !other:
+            dep.elided = .Missing
+        dep.whole = self.of_whole(ls, dep.ret)
+
+    ## The variables the bounds of a call's type parameters make one
+    ## (`ref.lifetime.trait.bound-argument`): the slots of what each stands
+    ## for and the lifetimes its bounds write, and those and the caller's own
+    ## where it stands for a parameter of the caller's.
+    pub fn links(
+        &mut self,
+        ls: &mut Layouts,
+        owner: u32,
+        generics: &List[Generic],
+        targs: &List[u32],
+        out: &mut List[Link],
+    ) -> void:
+        for k in 0..generics.len():
+            g := &generics[k]
+            if g.bound_lifetimes.is_empty() || k >= targs.len():
+                continue
+            t := targs[k]
+            let mut lts: List[u32] = []
+            for b in &g.bound_lifetimes:
+                for l in b:
+                    if *l != 0:
+                        lts.push(u32(*l))
+            lts = sorted(lts)
+            for s in 0..ls.count(t):
+                for l in &lts:
+                    out.push((.Param(owner, u16(k), s), .Life(*l)))
+            open := match ls.u.names.pool.get(t):
+                .Param(_, _) => true
+                .Assoc(_, _, _, _) => true
+                _ => false
+            if !open:
+                continue
+            for b in 0..g.bounds.len():
+                if b >= g.bound_lifetimes.len():
+                    break
+                let .Some((tr, args)) = ls.u.names.pool.trait_value(g.bounds[b]) else:
+                    continue
+                items := ls.u.names.pool.list_items(args)
+                theirs := arg_ids(ls, &items, &written(&g.bound_lifetimes[b]))
+                mine := self.bound_ids(ls, t, tr)
+                for a in 0..theirs.len():
+                    if a >= mine.len() || theirs[a].len() != mine[a].len():
+                        continue
+                    for s in 0..theirs[a].len():
+                        if theirs[a][s] != 0 && mine[a][s] != 0:
+                            out.push((.Life(theirs[a][s]), .Own(mine[a][s])))
+
+fn sorted(ids: List[u32]) -> List[u32]:
+    let mut out = ids
+    out.sort()
+    out.dedup()
+    out
+
+# The lifetimes the bound of a type parameter on `trait_def` writes, or a
+# trait's own for its `Self`.
+fn param_ids(ls: &mut Layouts, owner: u32, index: u16, trait_def: u32) -> List[List[u32]]:
+    let .Some(item) = ls.u.item(owner) else:
+        return []
+    let k = usize(index)
+    if item.is_trait():
+        if k == 0:
+            return self_ids(ls, item, trait_def)
+        k -= 1
+    generics := item.own_generics()
+    if k >= generics.len() || generics[k].bound_lifetimes.is_empty():
+        return []
+    g := &generics[k]
+    for b in 0..g.bounds.len():
+        if b >= g.bound_lifetimes.len():
+            break
+        let .Some((def, args)) = ls.u.names.pool.trait_value(g.bounds[b]) else:
+            continue
+        items := ls.u.names.pool.list_items(args)
+        ids := arg_ids(ls, &items, &written(&g.bound_lifetimes[b]))
+        match reach(ls, At { def, args: items, ids }, trait_def):
+            .Some(found) => return found
+            .None => pass
+    []
+
+# A trait's `Self` has the trait at its own lifetimes.
+fn self_ids(ls: &mut Layouts, item: &Item, trait_def: u32) -> List[List[u32]]:
+    if !item.generics.any(fn(g): g.lifetime):
+        return []
+    let n: u32 = 0
+    let mut args: List[u32] = []
+    let mut ids: List[List[u32]] = []
+    for k in 0..item.generics.len():
+        # A lifetime's argument has one slot, whatever stands for it.
+        t := ls.u.names.pool.intern_ty(&.Param(item.def, u16(k + 1)))
+        if item.generics[k].lifetime:
+            n += 1
+            args.push(ls.u.names.pool.reference(VOID, false, false))
+            ids.push([n])
+        else:
+            ids.push(List::filled(ls.count(t), 0))
+            args.push(t)
+    reach(ls, At { def: item.def, args, ids }, trait_def).unwrap_or([])
+
+# The lifetimes a projection's own bounds write for `trait_def`, `ids` being
+# those of the trait `of` that declares it.
+fn assoc_ids(
+    ls: &mut Layouts,
+    assoc: u32,
+    of: (u32, List[u32]),
+    trait_def: u32,
+    ids: &List[List[u32]],
+) -> List[List[u32]]:
+    let (owner, args) = of
+    let .Some(item) = ls.u.item(assoc) else:
+        return []
+    let .AssocType(_, bounds, bound_lifetimes) = &item.data else:
+        return []
+    if none_written(ids):
+        return []
+    let .Some(tr) = ls.u.item(owner) else:
+        return []
+    lifetimes := trait_lifetimes(&tr.generics, ids)
+    at := At { def: owner, args, ids: ids.clone() }
+    for k in 0..bounds.len():
+        lts := if k < bound_lifetimes.len(): bound_lifetimes[k].clone() else: []
+        match bound_in(ls, &at, &lifetimes, bounds[k], &lts):
+            .Some(next) =>
+                match reach(ls, next, trait_def):
+                    .Some(found) => return found
+                    .None => pass
+            .None => pass
+    []
+
+# The lifetimes of `target`'s arguments, from the trait `from` or one above
+# it. A trait is entered once.
+fn reach(ls: &mut Layouts, from: At, target: u32) -> List[List[u32]]?:
+    let mut stack = [from]
+    let mut entered: Set[u32] = Set::new()
+    while true:
+        let .Some(at) = stack.pop() else:
+            break
+        if at.def == target:
+            return .Some(at.ids)
+        ls.work += 1
+        let .Some(item) = ls.u.item(at.def) else:
+            continue
+        let .Trait(data) = &item.data else:
+            continue
+        if (data.super_lifetimes.is_empty() && none_written(&at.ids)) || !entered.insert(at.def):
+            continue
+        lifetimes := trait_lifetimes(&item.generics, &at.ids)
+        let k = data.supers.len()
+        while k > 0:
+            k -= 1
+            lts := if k < data.super_lifetimes.len(): data.super_lifetimes[k].clone() else: []
+            match bound_in(ls, &at, &lifetimes, data.supers[k], &lts):
+                .Some(next) => stack.push(next)
+                .None => pass
+    .None
+
+# The bound `bound`, written in trait `of` with the lifetimes `lts`, at what
+# `of`'s own arguments and lifetimes stand for.
+fn bound_in(ls: &mut Layouts, of: &At, lifetimes: &List[u32], bound: u32, lts: &List[u16]) -> At?:
+    let (def, list) = ls.u.names.pool.trait_value(bound)?
+    let at: usize = 0
+    let mut args: List[u32] = []
+    let mut ids: List[List[u32]] = []
+    for a in ls.u.names.pool.list_items(list):
+        n := ls.u.names.pool.ref_slots(a)
+        let mut named: List[u32] = []
+        if at + n <= lts.len():
+            for l in lts.slice(at, at + n):
+                named.push(if l == 0: 0 else: lifetimes.get(usize(l) - 1).unwrap_or(0))
+        at += n
+        decl := arg_ids(ls, &[a], &named).pop().unwrap_or([])
+        t := ls.u.names.pool.subst_trait_params(a, of.def, .None, &of.args)
+        let mut slots: List[u32] = []
+        match ls.line_up(a, t, false):
+            .Some(keys) =>
+                for key in &keys:
+                    slots.push(
+                        match key:
+                            .Decl(j) => decl.get(j).unwrap_or(0)
+                            .Param(owner, index, s) if (
+                                owner == of.def
+                                && index > 0
+                                && usize(index) <= of.ids.len()
+                            ) =>
+                                of.ids[usize(index) - 1].get(s).unwrap_or(0)
+                            _ => 0
+                    )
+            .None => slots = List::filled(ls.count(t), 0)
+        ids.push(slots)
+        args.push(t)
+    .Some(At { def, args, ids })
+
+# What an implementation's header gives a slot: one of its lifetimes, or a
+# slot of what one of its parameters stands for.
+@derive(Eq, Hash)
+enum From:
+    Life(id: u32)
+    Param(owner: u32, index: u16, slot: usize)
+
+fn from_header(ls: &mut Layouts, decl: u32, inst: u32, ids: &List[u16]) -> List[From?]?:
+    keys := ls.line_up(decl, inst, false)?
+    let mut out: List[From?] = []
+    for k in &keys:
+        let x: From? = match k:
+            .Decl(j) => life(ids.get(j).unwrap_or(0))
+            .Param(owner, index, s) => .Some(.Param(owner, index, s))
+            _ => .None
+        out.push(x)
+    .Some(out)
+
+fn life(l: u16) -> From?:
+    if l == 0: .None else: .Some(.Life(u32(l)))
+
+## For each argument of the trait that implementation `data` is of, `Self`
+## first, the lifetime of the trait's that each of its slots has, or 0. Two
+## slots of one lifetime of the implementation's, which the trait does not
+## name, are linked (`ref.lifetime.trait.impl-target`).
+pub fn impl_slots(
+    ls: &mut Layouts,
+    data: &ImplData,
+    inst_self: u32,
+    targs: &List[u32],
+    links: &mut List[Link],
+) -> List[List[u32]]:
+    own := ls.slot_lifetimes(data.self_ty, &data.self_lifetimes)
+    let mut lts: List[List[From?]] = [
+        from_header(ls, data.self_ty, inst_self, &own).unwrap_or([for l in &own => life(*l)]),
+    ]
+    let at: usize = 0
+    for a in ls.u.names.pool.list_items(data.trait_args):
+        n := ls.u.names.pool.ref_slots(a)
+        slots := if at + n <= data.trait_slots.len(): data.trait_slots.slice(at, at + n) else: []
+        ids := ls.slot_lifetimes(a, &slots)
+        at += n
+        inst := targs.get(lts.len() - 1).unwrap_or(a)
+        lts.push(from_header(ls, a, inst, &ids).unwrap_or([]))
+    # The trait's lifetime that each of the implementation's is.
+    let mut of_trait: Map[u32, u32] = { STATIC: STATIC }
+    for k in 0..data.trait_lifetimes.len():
+        l := u32(data.trait_lifetimes[k])
+        if l != 0 && !of_trait.contains_key(&l):
+            of_trait[l] = u32(k + 1)
+    let mut first: Map[From, Var] = {}
+    let mut out: List[List[u32]] = []
+    for g in 0..lts.len():
+        let mut row: List[u32] = []
+        for s in 0..lts[g].len():
+            let found: u32 = 0
+            match &lts[g][s]:
+                .Some(o) =>
+                    found = match &o:
+                        .Life(l) => of_trait.get(&l).copied().unwrap_or(0)
+                        _ => 0
+                    if found == 0:
+                        let v: Var = .Param(data.trait_def, u16(g), s)
+                        match first.get(&o):
+                            .Some(f) => links.push((*f, v))
+                            .None => first[o] = v
+                .None => pass
+            row.push(found)
+        out.push(row)
+    out
+
+## The lifetime of the trait's that each slot of the trait value behind `t`
+## has, or 0.
+pub fn value_slots(ls: &mut Layouts, trait_def: u32, t0: u32) -> List[u32]:
+    let t = t0
+    while true:
+        let .Ref(inner, _, _) = ls.u.names.pool.get(t) else:
+            break
+        t = inner
+    let .Some(item) = ls.u.item(trait_def) else:
+        return []
+    match ls.u.names.pool.get(t):
+        .TraitValue(def, args, _) if def == trait_def =>
+            let n: u32 = 0
+            let mut out: List[u32] = []
+            items := ls.u.names.pool.list_items(args)
+            for k in 0..items.len():
+                if k >= item.generics.len():
+                    break
+                lifetime := item.generics[k].lifetime
+                if lifetime:
+                    n += 1
+                for _ in 0..ls.count(items[k]):
+                    out.push(if lifetime: n else: 0)
+            out
+        _ => []

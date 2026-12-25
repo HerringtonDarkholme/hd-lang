@@ -1,0 +1,80 @@
+## What a destination may keep of a value that holds what a closure captured
+## or what a suspension's call took (`ref.generic.outlives.read`,
+## `ref.dep.suspension.local`): the type half of `Gen::escapes` in
+## `dep_results/constraints.rs`.
+##
+## Cost: a struct literal's fields once, and the slots of their types.
+use pkg.check.deps.layout.Layouts
+use pkg.resolve.item.{Field, Generic}
+use pkg.resolve.names.Names
+
+## A value that an instruction keeps, the category of the check of what a
+## closure in it captured, and whether what a suspension in it holds is
+## checked as well: not where the destination's type carries it.
+pub struct Kept:
+    pub value: u32
+    pub cat: u8
+    pub held: bool
+
+fn static_bounded(names: &Names, g: &Generic) -> bool:
+    for t in &g.bounds:
+        match names.pool.trait_value(*t):
+            .Some((def, _)) if def == names.known.static_bound => return true
+            _ => pass
+    false
+
+# Whether a closure written for a field of type `f` of `def` may capture
+# local references: `f` is a type parameter that `'static` does not bound
+# (`ref.generic.outlives.field`).
+fn capturing(names: &Names, def: u32, generics: &List[Generic], f: u32) -> bool:
+    match names.pool.get(f):
+        .Param(owner, index) if owner == def && usize(index) < generics.len() =>
+            !static_bounded(names, &generics[usize(index)])
+        _ => false
+
+# Whether the type of `f` writes a suspension's lifetime.
+fn writes_held(ls: &mut Layouts, f: &Field) -> bool:
+    written := ls.slot_lifetimes(f.ty, &f.lifetimes)
+    slots := &ls.of(f.ty).slots
+    for k in 0..slots.len():
+        if slots[k].hold && k < written.len() && written[k] != 0:
+            return true
+    false
+
+# The struct that `t` is, with its generics and fields.
+fn struct_of(ls: &Layouts, t: u32) -> (u32, List[Generic], List[Field])?:
+    let .Adt(.Declared(def), _) = ls.u.names.pool.get(t) else:
+        return .None
+    item := ls.u.item(def)?
+    match &item.data:
+        .Struct(fields, _) => .Some((def, item.generics.clone(), fields.clone()))
+        _ => .None
+
+## What the literal of the struct type `t` keeps of its `parts`, by field
+## (`FIELD_CAPTURE` is `cat`): nothing of a field that is a type parameter,
+## which keeps it in the struct's own slot.
+pub fn struct_parts(ls: &mut Layouts, t: u32, parts: &List[u32], cat: u8) -> List[Kept]:
+    let .Some((def, generics, fields)) = struct_of(ls, t) else:
+        return [for v in parts => Kept { value: *v, cat, held: false }]
+    let mut out: List[Kept] = []
+    for k in 0..parts.len():
+        if k >= fields.len():
+            out.push(Kept { value: parts[k], cat, held: false })
+        else if !capturing(ls.u.names, def, &generics, fields[k].ty):
+            out.push(Kept { value: parts[k], cat, held: !writes_held(ls, &fields[k]) })
+    out
+
+## Whether a store into field `j` of a struct of type `t`, or behind a
+## reference to one, drops what a suspension holds.
+pub fn drops_held(ls: &mut Layouts, t: u32, j: u32) -> bool:
+    let of = t
+    while true:
+        match ls.u.names.pool.get(of):
+            .Ref(inner, _, _) => of = inner
+            _ => break
+    let .Some((def, generics, fields)) = struct_of(ls, of) else:
+        return false
+    if usize(j) >= fields.len():
+        return false
+    f := &fields[usize(j)]
+    !capturing(ls.u.names, def, &generics, f.ty) && !writes_held(ls, f)
