@@ -11,7 +11,7 @@
 ## Cost: each form adds a constant number of instructions an argument.
 use std.collections.Set
 use pkg.check.default.DEFAULT
-use pkg.check.report.{report, error_value, settled_type, shown, spoiled}
+use pkg.check.report.{report, error_value, in_error, value_type, shown, spoiled}
 use pkg.check.closures.call_value
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.syntax.kind.{
@@ -163,9 +163,9 @@ pub fn join_tasks(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, De
 
 # The value at `e` of the type `t` is not the task that `join` takes.
 fn no_task(ck: &mut Ck, t: u32, e: usize, says: string) -> Result[void, Declined]:
-    if spoiled(ck, t):
+    if in_error(ck, t):
         return .Ok(())
-    found := settled_type(ck, t)?
+    found := value_type(ck, t, "value", e)?
     report(ck, "type-mismatch", e, "$says, found ${shown(ck, found)}")
     .Ok(())
 
@@ -176,9 +176,10 @@ fn join_list(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Decline
     syn := ck.syn(n)
     let (v, t) = ck.expr(ck.parts(args[0])[0], .None)?
     tasks := ck.infer.resolve(&mut ck.names.pool, t)
-    let .Some(task) = ck.names.pool.sole_arg(tasks, ck.names.known.list) else:
-        return .Err("task list that is no list")
-    let .Some(result) = result_of(ck, task) else:
+    let output: u32? = .None
+    for task in ck.names.pool.sole_arg(tasks, ck.names.known.list):
+        output = result_of(ck, task)
+    let .Some(result) = output else:
         no_task(ck, tasks, args[0], "in spread: expected a list of cold suspensions")?
         return .Ok(error_value(ck, n))
     joined := ck.names.pool.applied(ck.names.known.list, result)
@@ -463,3 +464,14 @@ tests:
         ]:
             source := "use std.task.join\n\nfn one!() -> i32: 1\n\nfn f!() -> void:\n    _ := $line\n"
             assert_equal(told(list_modules(), source), says, reason=line)
+
+    it("reports a spread of a join that is no list of cold suspensions"):
+        for (e, says) in [
+            ("[one()]", ""),
+            ("(1, 2)", "10 type-mismatch"),
+            ("\"a\"", "10 type-mismatch"),
+            ("[1]", "10 type-mismatch"),
+            ("lost", "10 unknown-name"),
+        ]:
+            source := "${head()}fn f!() -> void:\n    _ := join!($e...)\n"
+            assert_equal(told(list_modules(), source), says, reason=e)

@@ -201,10 +201,11 @@ pub fn judge_facts(cases: List[(string, List[string])], alone: bool = false) -> 
 
 ## The errors of the bodies that a module's declarations make of their facts,
 ## each as `CODE LINE MESSAGE`, then why the port leaves one, for each source.
-pub fn judge_fact_bodies(cases: List[(string, List[string])]) -> void:
+## Its declarations have errors of their own only when `broken`.
+pub fn judge_fact_bodies(cases: List[(string, List[string])], broken: bool = false) -> void:
     for (source, want) in cases:
         let (unit, built) = over_std(source, "app")
-        assert_equal([for d in &built.diags.rows => d.message], [])
+        assert_equal(!built.diags.rows.is_empty(), broken, reason=source)
         assert_equal([for d in &built.use_diags.rows => d.message], [])
         src := unit.mods[0].src
         let mut got: List[string] = []

@@ -235,12 +235,15 @@ fn at_top(what: string) -> string:
     "$what, and only a script's top level may have requirements; do it in a function"
 
 # Whether the row written at the function `node` may name what the resolver
-# reported: it has more entries than `row` has parts.
+# reported: it has more entries than `row` has parts, or a key in error.
 fn unresolved_entry(names: *mut Names, src: &Src, node: usize, row: u32) -> bool:
     let .Some(written) = src.child(node, REQUIREMENT_ROW) else:
         return false
     d := names.pool.row_data(row)
-    d.keys.len() + d.params.len() < src.children(written).len()
+    (
+        d.keys.len() + d.params.len() < src.children(written).len()
+        || d.keys.iter().any(fn(k): names.pool.has_poison(*(*k)))
+    )
 
 fn lacks(what: string, note: string) -> string:
     "this needs $what, which the enclosing function's row does not name$note"
@@ -326,8 +329,10 @@ pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
         return .Ok(())
     d := ck.names.pool.row_data(row)
     for key in &d.keys:
-        if ck.names.pool.trait_value(*key).is_none():
-            return .Err("key that names no trait ${shown(ck, *key)}")
+        if ck.names.pool.has_poison(*key):
+            # The declaration that writes it has the error.
+            meet_declared(ck)
+            continue
         require_key(ck, *key, n)?
     for p in &d.params:
         match ck.m.pending.edge(p):
@@ -349,7 +354,8 @@ pub fn key_among(ck: &mut Ck, keys: &List[u32], want: u32) -> Result[bool, Decli
     if supplies(ck, row, want):
         return .Ok(true)
     let .Some((def, _)) = ck.names.pool.trait_value(want) else:
-        return .Err("key that names no trait")
+        meet_declared(ck)
+        return .Err(REPORTED)
     let same: u32? = .None
     for k in keys:
         if ck.names.pool.trait_value(*k).is_some_and(fn(t: (u32, u32)): t._0 == def):
@@ -917,6 +923,7 @@ fn hold(
         for n in endless.get(&i).map(fn(l): l.clone()).unwrap_or([]):
             said.error("instantiation-too-deep", src.span(usize(n)), KEY_TOO_DEEP)
         let why: string? = .None
+        let unnamed = false
         for (got, want, n, place) in &c.uses.fits:
             pool := &mut u.names.pool
             let (.Some(need), .Some(row)) = (
@@ -986,7 +993,8 @@ fn hold(
                 for what in unsupplied(u, keys, row, need):
                     said.error("missing-requirement", src.span(usize(n)), unbound(what))
             else if c.uses.node != NONE && unresolved_entry(u.names, src, usize(c.uses.node), row):
-                why = .Some("missing-requirement: row with an unresolved name")
+                # The name's own error stands for what the row lacks.
+                unnamed = true
             else:
                 lacking(u, keys, src, &mut said, (c.uses.node, usize(n), closure), row, need)
         if said.len() != 0:
@@ -995,6 +1003,11 @@ fn hold(
             match named_rows(u.names, said.rows, held):
                 .Some(rows) => c.refusal = Refusal { rows }
                 .None => c.body = .Err("callee left to Rust")
+            failed = true
+            continue
+        if unnamed && why.is_none():
+            c.body = .Err(REFUSED)
+            c.refusal = Refusal { cause: .Some(c.def) }
             failed = true
             continue
         match why:
@@ -1111,7 +1124,9 @@ pub fn key_node(ck: &mut Ck, n: usize) -> Result[(u32, u32), Declined]:
     if found == NONE:
         return .Err(REPORTED)
     let .Some((def, _)) = ck.names.pool.trait_value(found) else:
-        return .Err("key that names no trait")
+        # A `use` in error binds it.
+        meet_declared(ck)
+        return .Err(REPORTED)
     .Ok((found, def))
 
 ## Whether a trait, or one of its supertraits, has a method that changes
@@ -1268,8 +1283,7 @@ fn provider_get(ck: &mut Ck, kn: usize, n: usize, counted: bool) -> Result[Value
     let (key, def) = key_node(ck, kn)?
     require_key(ck, key, n)?
     supplier := selected(ck, key)
-    let .Some((of, _)) = ck.names.pool.trait_value(supplier) else:
-        return .Err("key that names no trait")
+    let (of, _) = ck.names.pool.trait_value(supplier).unwrap()
     syn := ck.syn(n)
     at := ck.b.record(&[supplier])
     pt := provider_ty(ck, key, def, counted)
@@ -1416,11 +1430,9 @@ fn visible_keys(ck: &Ck) -> List[u32]:
 fn install(ck: &mut Ck, v: Value, key: u32, def: u32, n: usize) -> Result[u32, Declined]:
     let (r, t) = v
     found := ck.shallow(t)
-    if r == NONE || found == NEVER || found == VOID:
-        return .Err("provider without a value")
     syn := ck.syn(n)
     mutable := trait_is_mutable(ck, def)
-    if ck.ref_inner(t).is_none() && !mutable:
+    if ck.ref_inner(t).is_none() && !mutable && found != NEVER:
         inner := ck.zonk(t)?
         if ck.names.pool.ref_slots(inner) != 0:
             return .Err("provider that holds a reference")
@@ -2052,3 +2064,25 @@ tests:
         # types.generic.instantiation-depth.error
         source := "trait Repo[T]:\n    fn count(&self) -> i32\n\nstruct Box[T]:\n    x: T\n\nfn outer() -> void:\n    fn grow[T](n: i32) -> i32:\n        if n == 0:\n            return \$.use(Repo[T]).count()\n        grow::[Box[T]](n - 1)\n"
         assert_equal(told([], source), "11 instantiation-too-deep")
+
+    it("refuses a body for a key that names no trait, once"):
+        source := "fn g() -> void \$ Lost: pass\n\nfn f() -> void:\n    g()\n    \$.use(Lost)\n    let a: bool = 3\n\nfn h() -> void \$ Lost:\n    g()\n    let a: bool = 3\n"
+        assert_equal(told([], source), "5 unknown-trait, 6 type-mismatch, 10 type-mismatch")
+        assert_equal(told([], "fn g() -> void \$ Lost: pass\n\nfn f() -> void: g()\n"), "")
+
+    it("takes a provider that diverges, and `()` as any other value"):
+        # types.never.assignable, types.void
+        head := "trait A:\n    fn a(&self) -> i32\n\ntrait M:\n    fn m(&mut self) -> i32\n\nimpl A for ():\n    fn a(&self) -> i32: 1\n\nstruct S:\n    x: i32\n\n"
+        for (entry, says) in [
+            ("A=panic(\"\")", ""),
+            ("M=panic(\"\")", ""),
+            ("A=pass", ""),
+            ("M=pass", "2:14 type-mismatch: in provider: expected *mut dyn M, found ()"),
+            ("A=S { x: 1 }", "2:14 type-mismatch: in provider: S does not implement A"),
+            (
+                "M=&mut S { x: 1 }",
+                "2:14 local-reference-escapes: a local reference never escapes to a counted reference; box the value at its declaration, as `x := box(value)`",
+            ),
+        ]:
+            source := "fn f() -> void:\n    \$.with($entry):\n        pass\n"
+            assert_equal(placed_errors([], head, source), says, reason=entry)

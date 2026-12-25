@@ -5,7 +5,7 @@
 ##
 ## Cost: that of the call, and one pass over a string's text.
 use pkg.check.body.{Ck, Declined, Member, Value}
-use pkg.check.report.{error_value, report}
+use pkg.check.report.{error_value, in_error, report, shown}
 use pkg.check.unknown.failed_use
 use pkg.check.vararg.list_of
 use pkg.resolve.hints.numeric_type_hint
@@ -16,7 +16,7 @@ use pkg.syntax.kind.INTERPOLATION
 use pkg.syntax.token.{FORMAT_SPEC, STRING, STR_HEAD, STR_MID, STR_TAIL}
 use pkg.tir.tag.NEW_STRUCT
 use pkg.types.intern.NONE
-use pkg.types.pool.{NEVER, STRING as STRING_TY, VOID}
+use pkg.types.pool.{NEVER, POISON, STRING as STRING_TY, VOID}
 
 ## What marks a function for a number's suffix, and for a string's prefix.
 pub let SUFFIX: u8 = 1
@@ -109,11 +109,19 @@ fn split_raw(raw: string) -> List[Raw]:
 # than the values, and the values (`Ck::template_arg`).
 fn template(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     def := ck.names.item("std.ops", "Template")
-    let .Some(w) = want else:
-        return .Err("template without a type")
-    asked := ck.infer.resolve(&mut ck.names.pool, w)
+    let asked = POISON
+    let found = "a value"
+    match want:
+        .Some(w) =>
+            asked = ck.infer.resolve(&mut ck.names.pool, w)
+            found = shown(ck, w)
+        .None => pass
     let .Some(elem) = ck.names.pool.sole_arg(asked, def) else:
-        return .Err("template without a type")
+        # The line that marks the function has an error of its own for one that
+        # takes no `Template` (`expr.literal-fn.fn-only`).
+        if want.is_none() || !in_error(ck, asked):
+            report(ck, "type-mismatch", n, "in argument: expected Template[T], found $found")
+        return .Ok(error_value(ck, n))
     let mut texts: List[u32] = []
     let mut values: List[u32] = []
     let cur = ""
@@ -187,7 +195,7 @@ fn template_value(ck: &mut Ck, v: Value, elem: u32, n: usize) -> Result[u32, Dec
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.told
+    use pkg.check.alone.{told, with_std}
 
     it("keeps a prefixed string's text as written, and splits it at each name"):
         shown := fn(raw: string) -> string:
@@ -222,4 +230,12 @@ tests:
         assert_equal(
             told([("std.ops", ops)], source),
             "7 invalid-string-prefix, declined: `Facts` without its items",
+        )
+
+    it("reports a prefix function that takes no `Template`"):
+        # expr.prefix.fn-call
+        source := "use std.ops.str_prefix\n\n@str_prefix\nfn sql(t: i32) -> i32: 1\n\nfn f() -> void:\n    _ := sql\"a\"\n"
+        assert_equal(
+            with_std(source).get(&"app/f 0").map(fn(t): t.clone()).unwrap_or(""),
+            "type-mismatch",
         )
