@@ -58,7 +58,7 @@ fn measure(source: &str) -> u64 {
             &host,
             "app",
             &Goal::Fixture {
-                module: "main".into(),
+                modules: vec!["main".into()],
             },
         )
     });
@@ -139,7 +139,7 @@ fn checked_cells_share_one_body_census() {
                     ..hd_driver::Packages::default()
                 },
                 &Goal::Fixture {
-                    module: "main".into(),
+                    modules: vec!["main".into()],
                 },
             )
         });

@@ -67,7 +67,7 @@ fn keyed(tag: string, first: Hash128, rest: &List[Hash128]) -> Hash128:
 
 ## Specializes hooks in one shared concrete generated traversal. The caller's
 ## admission budget stays as it is: an overbudget walk stays a call.
-pub fn specialize_shared_walk(cx: &Cx, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
+pub fn specialize_shared_walk(cx: &Cx, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
     if !cx.env.release():
         return hash
     let mut hashes = copy_methods(cx, pool, b, .Shared, .WalkerData)
@@ -79,7 +79,7 @@ pub fn specialize_shared_walk(cx: &Cx, pool: &mut Pool, b: &mut Body, hash: Hash
 
 ## Resolves the shared build's two `Source` bridge layers, only for a counted
 ## source: a keyed reader keeps its shared dispatch.
-pub fn specialize_shared_build(cx: &Cx, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
+pub fn specialize_shared_build(cx: &Cx, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
     if !cx.env.release():
         return hash
     let .Some((_, proof)) = source_cursor(cx, pool, b) else:
@@ -102,12 +102,12 @@ pub fn drop_unread_records(cx: &Cx, b: &mut Body, hash: Hash128) -> Hash128:
 ## Copies closed generated walks, builds and descriptions into `b` after
 ## substituting its concrete instance and choosing trait implementations
 ## again. Open targets and custom `Structure` implementations stay calls.
-pub fn specialize_calls(cx: &Cx, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
+pub fn specialize_calls(cx: &Cx, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
     specialize(cx, pool, b, hash, true)
 
 # A nested copy cannot ask for its own nested expansion, even for recursive
 # derives.
-fn specialize(cx: &Cx, pool: &mut Pool, b: &mut Body, hash: Hash128, nested: bool) -> Hash128:
+fn specialize(cx: &Cx, pool: *mut Pool, b: &mut Body, hash: Hash128, nested: bool) -> Hash128:
     if !cx.env.release():
         return hash
     let mut sites: List[Site] = []
@@ -134,7 +134,7 @@ fn specialize(cx: &Cx, pool: &mut Pool, b: &mut Body, hash: Hash128, nested: boo
 # The specialized traversal call `call` of `b` runs, with its hash.
 fn traversal(
     cx: &Cx,
-    pool: &mut Pool,
+    pool: *mut Pool,
     b: &Body,
     call: usize,
     callee: &Callee,
@@ -277,7 +277,7 @@ struct Template:
 # are adjusted on their own (`fits_call`).
 fn copy_methods(
     cx: &Cx,
-    pool: &mut Pool,
+    pool: *mut Pool,
     b: &mut Body,
     phase: Phase,
     which: Select,
@@ -325,7 +325,7 @@ fn copy_methods(
     copied := inline_all(b, sites)
     [for k in 0..copied.len() if copied[k] => hashes[k]]
 
-fn template(cx: &Cx, pool: &mut Pool, key: (u32, u32), phase: Phase, budget: usize) -> Template?:
+fn template(cx: &Cx, pool: *mut Pool, key: (u32, u32), phase: Phase, budget: usize) -> Template?:
     let (def, args) = key
     if (
         phase.hooks()
@@ -361,7 +361,7 @@ fn template(cx: &Cx, pool: &mut Pool, key: (u32, u32), phase: Phase, budget: usi
 
 # The general inliner's check of a call's shape: this pass bypasses its
 # candidate policy, never its type safety.
-fn fits_call(cx: &Cx, pool: &mut Pool, caller: &Body, call: usize, copy: &mut Body) -> bool:
+fn fits_call(cx: &Cx, pool: *mut Pool, caller: &Body, call: usize, copy: &mut Body) -> bool:
     record := caller.record(caller.b[call])
     count := if record.len() > 3: record.len() - 3 else: 0
     params := [for l in 0..copy.local_ty.len() if copy.local_flags[l] & L_PARAM != 0 => l]
@@ -390,7 +390,7 @@ fn fits_call(cx: &Cx, pool: &mut Pool, caller: &Body, call: usize, copy: &mut Bo
 fn fits(got: u32, want: u32) -> bool:
     got == want || got == NEVER || want == NEVER
 
-fn closed(pool: &Pool, args: u32) -> bool:
+fn closed(pool: *mut Pool, args: u32) -> bool:
     for t in pool.list_items(args):
         if pool.has_param(t) || pool.has_assoc(t) || pool.has_opaque(t):
             return false
@@ -398,13 +398,13 @@ fn closed(pool: &Pool, args: u32) -> bool:
 
 ## The instance of `def` at `args` when its metadata is within `budget`,
 ## which is checked before the body is copied.
-pub fn instance(cx: &Cx, pool: &mut Pool, def: u32, args: u32, budget: usize) -> Instance?:
+pub fn instance(cx: &Cx, pool: *mut Pool, def: u32, args: u32, budget: usize) -> Instance?:
     checked := cx.env.checked_body(def)?
     left := budget.checked_sub(bounded_metadata(&checked.body)?)?
     body := instantiate(cx, pool, checked.body.clone(), def, args)?
     .Some(Instance { body, hash: checked.hash, left })
 
-fn instantiate(cx: &Cx, pool: &mut Pool, copy: Body, def: u32, args: u32) -> Body?:
+fn instantiate(cx: &Cx, pool: *mut Pool, copy: Body, def: u32, args: u32) -> Body?:
     let mut b = copy
     cx.passes.instantiate(pool, def, args, &mut b)
     if settled(pool, &b, false): .Some(b) else: .None
@@ -412,7 +412,7 @@ fn instantiate(cx: &Cx, pool: &mut Pool, copy: Body, def: u32, args: u32) -> Bod
 # The cursor field of the source build `b` reads, with the hash of its
 # `next`. Every arm of a generated build calls the same `next`, so its first
 # call stands for all.
-fn source_cursor(cx: &Cx, pool: &mut Pool, b: &Body) -> (u32, Hash128)?:
+fn source_cursor(cx: &Cx, pool: *mut Pool, b: &Body) -> (u32, Hash128)?:
     for i in 0..b.len():
         let .Some(callee) = known_call(b, i) else:
             continue
@@ -429,7 +429,7 @@ fn source_cursor(cx: &Cx, pool: &mut Pool, b: &Body) -> (u32, Hash128)?:
 # needs no slot per member.
 fn counted_build(
     cx: &Cx,
-    pool: &mut Pool,
+    pool: *mut Pool,
     b: &Body,
     args: u32,
     caller: &Body,

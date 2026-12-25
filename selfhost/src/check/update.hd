@@ -1,0 +1,120 @@
+## Copy-update literals, `S { ...base, x: 1 }`
+## (`crates/hd_check/src/update.rs`): a new value with the fields of `base`
+## that the literal does not name.
+##
+## The kept fields are read when the spread is evaluated: here, where a later
+## field's expression may change the source, else by the `COPY_STRUCT` that
+## ends the literal. A kept field that does not copy is always read here, and
+## moves out of the source (`expr.update.copy-fields`).
+##
+## Cost: one step a field.
+use std.collections.Set
+use pkg.check.body.{Ck, Declined, Value}
+use pkg.resolve.item.Field
+use pkg.syntax.kind.{LITERAL_EXPR, NAME_EXPR, SPREAD_EXPR}
+use pkg.tir.body.READ_USE
+use pkg.tir.tag.COPY_STRUCT
+use pkg.types.intern.NONE
+use pkg.types.pool.NEVER
+
+## The source of the spread `inits[0]` in a literal of the type `target`,
+## whose struct `def` has `fields` of the instance `types`. The kept fields
+## read here go into `values`.
+pub fn update_source(
+    ck: &mut Ck,
+    inits: &List[usize],
+    fields: &List[Field],
+    of: (u32, u32, List[u32]),
+    values: &mut List[u32],
+) -> Result[u32, Declined]:
+    let (def, target, types) = of
+    at := inits[0]
+    let (source, found) = ck.expr(ck.parts(at)[0], .Some(target))?
+    if ck.shallow(found) == NEVER:
+        return .Err("operand that never completes")
+    # `expr.update.exact-type`
+    ck.expect_ty(found, target)?
+    let runs = false
+    let mut named: Set[u32] = Set::new()
+    for a in inits.slice(1, inits.len()):
+        _ := named.insert(ck.sym(ck.first(a)))
+        inner := ck.src.children(a)
+        if !inner.is_empty():
+            kind := ck.src.kind(inner[0])
+            runs = runs || (kind != NAME_EXPR && kind != LITERAL_EXPR)
+    for k in 0..fields.len():
+        # One probe a field, however many the update names.
+        ck.m.u.work += 1
+        if fields[k].embedded || named.contains(&fields[k].name):
+            continue
+        declared := ck.names.pool.subst_owner(fields[k].ty, def, &types)
+        ty := ck.infer.resolve(&mut ck.names.pool, declared)
+        if !runs:
+            if ck.names.pool.has_infer(ty):
+                return .Err("open type")
+            if ck.carry(ty)?:
+                continue
+        values[k] = ck.b.field(source, u32(k), READ_USE, ty, ck.syn(at))
+    .Ok(source)
+
+## The literal's value: `source` with the `values` that are set.
+pub fn updated(ck: &mut Ck, source: u32, values: &List[u32], t: u32, at: usize) -> Value:
+    let mut words: List[u32] = []
+    for k in 0..values.len():
+        if values[k] != NONE:
+            words.push(u32(k))
+            words.push(values[k])
+    record := ck.b.record(&words)
+    (ck.b.emit(COPY_STRUCT, source, record, t, ck.syn(at)), t)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{judge, linear, verdict}
+
+    it("asks once about each field of a wide struct"):
+        source := fn(n: usize) -> string:
+            fields := [for k in 0..n => "    f$k: i32\n"].join("")
+            named := [for k in 1..n => "f$k: 1"].join(", ")
+            "struct Wide:\n${fields}\nfn f(w: Wide) -> Wide:\n    Wide { ...w, $named }\n"
+        linear(source, 1)
+
+    it("builds a struct from another of its type"):
+        judge(
+            [
+                (
+                    "expr.update.form",
+                    "fn f(u: User) -> User:\n    User { ...u, name: 1 }\n",
+                    "taken",
+                ),
+                (
+                    "expr.update.exact-type",
+                    "fn f(p: Pair[i32, i32]) -> User:\n    User { ...p, name: 1 }\n",
+                    "type-mismatch: a place without its node",
+                ),
+                (
+                    "expr.update.copy-fields",
+                    "fn f[T](p: Pair[T, i32]) -> void:\n    take(Pair { ...p, b: 1 })\n    take(p)\n",
+                    "use-of-moved-value: use of a moved value",
+                ),
+                (
+                    "expr.update.copy-fields",
+                    "fn f[T](p: Pair[T, i32], a: T) -> void:\n    take(Pair { ...p, a })\n    take(p.b)\n",
+                    "taken",
+                ),
+                (
+                    "data.update.replace",
+                    "fn f(u: User) -> User:\n    User { ...u, size: 1 }\n",
+                    "unknown or repeated field",
+                ),
+            ],
+        )
+
+    it("reads a variant's name after its own enum only"):
+        head := "enum E:\n    A\n    B(n: i32)\n\nenum G:\n    A\n    B(n: i32)\n\n"
+        check := fn(name: string, want: string) -> void:
+            text := "fn f(e: E) -> i32:\n    match e:\n        $name(n) => n\n        E.A => 0\n"
+            assert_equal(verdict(head + text), want, reason=name)
+        check("E.B", "taken")
+        check(".B", "taken")
+        check("G.B", "variant pattern of another enum")
+        check("B", "bare variant pattern")

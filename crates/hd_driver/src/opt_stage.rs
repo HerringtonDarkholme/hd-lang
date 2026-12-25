@@ -1,6 +1,7 @@
-//! The optimizer's stage (#3384): the ported cleanup of inlined copies and
-//! instances, run in place of `hd_opt::cleanup` when `HD_SELFHOST` names
-//! `opt` (`selfhost/src/program/job.hd` is the other side).
+//! The optimizer's stage (#3384): the ported inliner, and the ported cleanup
+//! of inlined copies and instances, run in place of `hd_opt`'s when
+//! `HD_SELFHOST` names `opt` (`selfhost/src/program/job.hd` is the other
+//! side, and `opt_answers.rs` what it asks).
 //!
 //! A job is one body in the TIR wire form; its result is the body the passes
 //! made of it. The stage asks what only the build knows, once per distinct
@@ -27,16 +28,17 @@ use std::sync::{Mutex, PoisonError};
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
 use hd_base::{Hash128, NotImplemented, Stage, StageResult, WasmTarget};
-use hd_mono::ProgramEnv;
 use hd_opt::cleanup::{Cleanup, CleanupEnv};
 use hd_opt::inline::{CopyReads, OptEnv};
-use hd_tir::ir::{Body, Callee, ChoiceKind};
-use hd_tir::own::{CallMemory, OwnCx, Tri};
-use hd_types::Ty;
-use hd_types::wire::{TableWriter, Tables};
+use hd_tir::ir::Body;
+use hd_types::TyList;
 
 use super::Env;
 use super::selfhost::{self, Front, Given};
+
+/// What a job asks for (`pkg.program.job`).
+const CLEAN: u8 = 0;
+const INLINE_CALLS: u8 = 1;
 
 /// The instances of one run, each kept between jobs with what it was told.
 /// One is taken per running job, so there are as many as threads that
@@ -58,15 +60,12 @@ thread_local! {
 }
 
 /// What the stage made of a body.
-enum Made {
-    Body(Box<Body>, Hash128),
+enum Made<T> {
+    /// The body, its hash, and what the result says after it.
+    Body(Box<Body>, Hash128, T),
     Declined(String),
     /// A pass refused the body, as a Rust pass may.
     Refused(String),
-}
-
-fn flags(bits: &[bool]) -> u32 {
-    (bits.iter().enumerate()).fold(0, |all, (k, &on)| all | (u32::from(on) << k))
 }
 
 /// The first invariant a body between the inliner and the ownership passes
@@ -83,21 +82,6 @@ fn broken(body: &mut Body) -> Option<(u8, String)> {
     first.map(|e| (e.invariant, e.what))
 }
 
-/// The bytes a request's hexadecimal digits spell.
-fn unhex(text: &str) -> Option<Vec<u8>> {
-    let digit = |b: u8| {
-        char::from(b)
-            .to_digit(16)
-            .and_then(|d| u8::try_from(d).ok())
-    };
-    let (pairs, []) = text.as_bytes().as_chunks::<2>() else {
-        return None;
-    };
-    (pairs.iter())
-        .map(|&[high, low]| Some(digit(high)? * 16 + digit(low)?))
-        .collect()
-}
-
 impl Env<'_> {
     /// `simplify_inlined` through the ported stage when it is selected and
     /// takes the body, else through the Rust passes.
@@ -112,31 +96,90 @@ impl Env<'_> {
         cleanup: Cleanup,
         hash: Hash128,
     ) -> StageResult<Hash128> {
-        if let Some(runner) = selfhost::opt() {
-            let made = self.cleaned(runner, body, cleanup, hash).map_err(|why| {
-                let item = self.run.names().path(body.item);
-                let what = format!("the ported `opt` stage failed on {item}: {why}");
-                NotImplemented::bug(Stage::Collect, what)
-            })?;
-            match made {
-                Made::Body(made, hash) => {
-                    *body = *made;
-                    hd_base::stage_log::made();
-                    return Ok(hash);
-                }
-                Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
-                Made::Declined(why) => {
-                    hd_base::work::add(Counter::StageDeclined, 1);
-                    let item = || self.run.names().path(body.item);
-                    hd_base::stage_log::left("opt", item, &why);
-                }
+        let (instance, inlined, decided, clone_read) = match cleanup {
+            Cleanup::Instance {
+                inlined,
+                decided,
+                clone_read,
+            } => (true, inlined, decided, clone_read),
+            Cleanup::Copy { inlined } => (false, inlined, false, false),
+        };
+        let job = |w: &mut Writer, input: &[u8]| {
+            w.u8(CLEAN);
+            for on in [instance, inlined, decided, clone_read] {
+                w.u8(u8::from(on));
             }
+            w.hash(hash);
+            w.blob(input);
+            Some(())
+        };
+        if let Some((hash, ())) = self.stage(body, job, |_| Some(()))? {
+            return Ok(hash);
         }
         self.simplify_inlined(body, cleanup, hash, &self.run.gates)
     }
 
-    /// The settings an instance starts with.
-    fn opt_settings(&self) -> Vec<u8> {
+    /// `hd_opt::inline::inline_calls` through the ported stage when it is
+    /// selected and takes the body, else in Rust: each call of a small
+    /// function in `body`, `args`' instance, copied into it.
+    ///
+    /// # Errors
+    /// [`Self::clean`]'s.
+    pub(super) fn inline(
+        &self,
+        body: &mut Body,
+        args: TyList,
+        hash: Hash128,
+    ) -> StageResult<Hash128> {
+        let job = |w: &mut Writer, input: &[u8]| {
+            w.u8(INLINE_CALLS);
+            w.hash(hash);
+            w.blob(input);
+            self.write_list(args, w)
+        };
+        Ok(match self.stage(body, job, |_| Some(()))? {
+            Some((hash, ())) => hash,
+            None => hd_opt::inline::inline_calls(self, body, args, hash),
+        })
+    }
+
+    /// Runs the job `write` makes of `body`'s wire form when the stage is
+    /// selected, and leaves its result in `body`: the result's hash and what
+    /// `read` makes of the words after it, or `None` where the Rust passes
+    /// run.
+    pub(super) fn stage<T>(
+        &self,
+        body: &mut Body,
+        write: impl FnOnce(&mut Writer, &[u8]) -> Option<()>,
+        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
+    ) -> StageResult<Option<(Hash128, T)>> {
+        let Some(runner) = selfhost::opt() else {
+            return Ok(None);
+        };
+        let made = self.staged(runner, body, write, read).map_err(|why| {
+            let item = self.run.names().path(body.item);
+            let what = format!("the ported `opt` stage failed on {item}: {why}");
+            NotImplemented::bug(Stage::Collect, what)
+        })?;
+        match made {
+            Made::Body(made, hash, told) => {
+                *body = *made;
+                hd_base::stage_log::made();
+                Ok(Some((hash, told)))
+            }
+            Made::Refused(why) => Err(NotImplemented::bug(Stage::Collect, why)),
+            Made::Declined(why) => {
+                hd_base::work::add(Counter::StageDeclined, 1);
+                let item = || self.run.names().path(body.item);
+                hd_base::stage_log::left("opt", item, &why);
+                Ok(None)
+            }
+        }
+    }
+
+    /// The settings an instance starts with; `None` when a type the stage
+    /// must know has no wire form.
+    fn opt_settings(&self) -> Option<Vec<u8>> {
         let gates = &self.run.gates;
         let knobs = self.run.planner.knobs;
         let mut w = Writer::default();
@@ -150,39 +193,28 @@ impl Env<'_> {
         w.u32(knobs.max_insts);
         w.u32(knobs.max_depth);
         w.u32(knobs.cold_spill as u32);
-        w.bytes
+        self.known_names(&mut w)?;
+        Some(w.bytes)
     }
 
     /// Runs one job. Cost: the body's wire form written and read once each
     /// way, the stage's passes, and the answers it has not had yet.
-    fn cleaned(
+    fn staged<T>(
         &self,
         runner: &dyn selfhost::StageRunner,
         body: &Body,
-        cleanup: Cleanup,
-        hash: Hash128,
-    ) -> Result<Made, String> {
+        write: impl FnOnce(&mut Writer, &[u8]) -> Option<()>,
+        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
+    ) -> Result<Made<T>, String> {
         if RUNNING.get() {
             return Err("an answer to the stage started another job".to_owned());
         }
         let (pool, paths, syms) = self.tables();
-        let Ok(input) = hd_tir::wire::write_body(body, pool, paths, syms) else {
-            return Ok(Made::Declined("a body with no wire form".to_owned()));
-        };
-        let (instance, inlined, decided, clone_read) = match cleanup {
-            Cleanup::Instance {
-                inlined,
-                decided,
-                clone_read,
-            } => (true, inlined, decided, clone_read),
-            Cleanup::Copy { inlined } => (false, inlined, false, false),
-        };
         let mut job = Writer::default();
-        for on in [instance, inlined, decided, clone_read] {
-            job.u8(u8::from(on));
+        let input = hd_tir::wire::write_body(body, pool, paths, syms).ok();
+        if input.and_then(|input| write(&mut job, &input)).is_none() {
+            return Ok(Made::Declined("a body with no wire form".to_owned()));
         }
-        job.hash(hash);
-        job.blob(&input);
         let idle = || (self.run.opt.idle.lock()).unwrap_or_else(PoisonError::into_inner);
         let taken = idle().pop();
         let Instance {
@@ -191,7 +223,10 @@ impl Env<'_> {
         } = match taken {
             Some(instance) => instance,
             None => Instance {
-                stage: runner.opt(self.opt_settings())?,
+                stage: runner.opt(
+                    self.opt_settings()
+                        .ok_or("its settings have no wire form")?,
+                )?,
                 notes: Vec::new(),
             },
         };
@@ -221,19 +256,22 @@ impl Env<'_> {
         }
         let hash = r.hash();
         let bytes = r.blob();
+        let told = read(&mut r).ok_or("its result does not read")?;
         if !r.ok() || !r.at_end() {
             return Err("its result does not read".to_owned());
         }
         let mut made =
             hd_tir::wire::read_body(bytes, pool, paths, syms).ok_or("its body does not read")?;
-        if let Some((invariant, what)) = broken(&mut made) {
+        // The ownership passes' output is held to its own rules after them.
+        let checked = made.phase == hd_tir::ir::Phase::Checked;
+        if checked && let Some((invariant, what)) = broken(&mut made) {
             // A body that came in broken is not the stage's doing.
             let before = broken(&mut body.clone()).is_some_and(|(first, _)| first == invariant);
             if !before {
                 return Err(format!("invariant {invariant}: {what}"));
             }
         }
-        Ok(Made::Body(Box::new(made), hash))
+        Ok(Made::Body(Box::new(made), hash, told))
     }
 
     /// [`Self::opt_answer`] after the number of its note, or
@@ -243,7 +281,8 @@ impl Env<'_> {
     /// answer read is what the next body's would.
     fn noted_answer(&self, request: &str, notes: &mut Vec<CopyReads>) -> Vec<u8> {
         self.reads_open();
-        let answer = self.opt_answer(request);
+        // A kept answer is the ownership view's, never a link's.
+        let answer = self.owning(|| self.opt_answer(request));
         let reads = self.reads_close();
         let none = (reads.as_deref()).is_some_and(|r| Reader::new(r).count() == 0);
         let mut w = Writer::default();
@@ -258,139 +297,4 @@ impl Env<'_> {
         w.bytes.extend(answer.unwrap_or_default());
         w.bytes
     }
-
-    /// The answer to a request of the stage, a kind and the hexadecimal of
-    /// its tables and words; `None` for one that does not read, which the
-    /// stage takes as an answer that does not.
-    fn opt_answer(&self, request: &str) -> Option<Vec<u8>> {
-        let (kind, words) = request.split_once(' ')?;
-        let bytes = unhex(words)?;
-        let (pool, paths, syms) = self.tables();
-        let r = &mut Reader::new(&bytes);
-        let t = Tables::read(r, pool, paths, syms)?;
-        let mut w = Writer::default();
-        match kind {
-            "type" => self.type_facts(t.ty(r.u32())?, &mut w),
-            "part" => {
-                let ty = t.ty(r.u32())?;
-                let variant = Some(r.u32()).filter(|&v| v != hd_tir::ir::NONE);
-                let found = self.field_part(ty, variant, r.u32());
-                w.u8(u8::from(found.is_some()));
-                if let Some(ty) = found {
-                    let mut tables = TableWriter::new(pool, paths, syms);
-                    let row = tables.ty(ty).ok()?;
-                    tables.write(&mut w);
-                    w.u32(row);
-                }
-            }
-            "item" => self.item_facts(t.def(r.u32())?, &mut w),
-            "call" => self.call_facts(&read_callee(r, &t)?, &mut w)?,
-            "buffer" => {
-                let mut tables = TableWriter::new(pool, paths, syms);
-                let row = tables.def(self.run.known.buffer);
-                tables.write(&mut w);
-                w.u32(row);
-            }
-            _ => return None,
-        }
-        r.ok().then_some(w.bytes)
-    }
-
-    fn type_facts(&self, ty: Ty, w: &mut Writer) {
-        w.u32(flags(&[
-            self.holds_drop(ty) != Tri::No,
-            OwnCx::counted(self, ty),
-            OwnCx::copies(self, ty) == Tri::Yes,
-            self.is_open(ty),
-            OwnCx::tracked(self, ty),
-            !self.is_open(ty) && self.own_drop(ty) != Tri::No,
-        ]));
-        let variants = OptEnv::logical_variants(self, ty).and_then(|n| u32::try_from(n).ok());
-        w.u8(u8::from(variants.is_some()));
-        if let Some(n) = variants {
-            w.u32(n);
-        }
-        let shape = self.lane_shape(ty);
-        w.u8(u8::from(shape.is_some()));
-        if let Some(s) = shape {
-            w.u8(s.lane as u8);
-            w.u32(s.lanes);
-            w.u8(u8::from(s.mask));
-        }
-    }
-
-    fn item_facts(&self, def: hd_base::DefId, w: &mut Writer) {
-        w.u32(flags(&[
-            self.returns_guard(def),
-            self.facts_factory(def),
-            self.reads_fact(def),
-            self.frees(def),
-            self.generated_structure_handle(def).is_some(),
-        ]));
-        let name = ProgramEnv::intrinsic(self, def);
-        w.u8(u8::from(name.is_some()));
-        if let Some(name) = name {
-            w.str(&name);
-        }
-    }
-
-    fn call_facts(&self, callee: &Callee, w: &mut Writer) -> Option<()> {
-        w.u8(u8::from(self.declared_write(callee)));
-        let (kind, k) = match self.call_memory(callee) {
-            CallMemory::None => (0, 0),
-            CallMemory::Allocate => (1, 0),
-            CallMemory::Derive(k) => (2, k),
-            CallMemory::Write(k) => (3, k),
-            CallMemory::Load(k) => (4, k),
-            CallMemory::Address(k) => (5, k),
-        };
-        w.u8(kind);
-        w.u8(k);
-        let target = OptEnv::impl_target(self, callee);
-        w.u8(u8::from(target.is_some()));
-        if let Some((def, args)) = target {
-            let (pool, paths, syms) = self.tables();
-            let mut tables = TableWriter::new(pool, paths, syms);
-            let row = tables.def(def);
-            let list = tables.list(args).ok()?;
-            tables.write(w);
-            w.u32(row);
-            w.u32(list);
-        }
-        Some(())
-    }
-}
-
-/// A callee, as `Build.callee_words` writes one.
-fn read_callee(r: &mut Reader<'_>, t: &Tables) -> Option<Callee> {
-    if r.u32() == 0 {
-        return Some(Callee::Item {
-            def: t.def(r.u32())?,
-            targs: t.list(r.u32())?,
-        });
-    }
-    let trait_ = t.def(r.u32())?;
-    let method = t.def(r.u32())?;
-    let self_ty = t.ty(r.u32())?;
-    let targs = t.list(r.u32())?;
-    let kind = match r.u32() {
-        0 => ChoiceKind::Impl,
-        1 => ChoiceKind::Bound,
-        2 => ChoiceKind::TraitValue,
-        3 => ChoiceKind::Builtin,
-        _ => return None,
-    };
-    let value = r.u32();
-    let value = if matches!(kind, ChoiceKind::Impl | ChoiceKind::TraitValue) {
-        t.def_or_none(value)?.raw()
-    } else {
-        value
-    };
-    Some(Callee::TraitMethod {
-        trait_,
-        method,
-        self_ty,
-        targs,
-        choice: (kind, value),
-    })
 }

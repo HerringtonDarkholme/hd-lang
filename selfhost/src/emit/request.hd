@@ -1,0 +1,508 @@
+## What a link asks of the emitter: a port of the reading side of
+## `crates/hd_wasm/src/ported.rs`. One blob holds the link's options, the
+## program's answers about its types, its instances' bodies and their
+## ownership boundaries, its callees and its instances; types and
+## declarations are named by position in two lists at its front.
+##
+## Cost: linear in the blob, plus one intern per type row. A body is read
+## when an instance first asks for it.
+use pkg.emit.codec.{In, read}
+use pkg.emit.layout.{Cx, new_cx, new_env}
+use pkg.emit.sym.Reason
+use pkg.emit.unit.Address
+use pkg.hash.xxh3.Hash128
+use pkg.tir.body.{Body, PlaceRoot}
+use pkg.tir.wire.read_body
+use pkg.types.intern.Paths
+use pkg.types.pool.new_pool
+use pkg.types.wire.{Tables, read_tables, reader}
+
+## The version of the request this reads (`hd_wasm::ported::VERSION`).
+pub let VERSION: u32 = 5
+
+## The bits of a link's options word.
+pub let WASM64: u32 = 1
+pub let RELEASE: u32 = 2
+pub let OPTIMIZED: u32 = 4
+pub let CHECKED: u32 = 8
+pub let THREADS: u32 = 16
+pub let PROMOTE_ARGS: u32 = 32
+pub let MUL_DIVIDE: u32 = 64
+pub let OPEN_WORLD: u32 = 128
+pub let WIDE_ARITHMETIC: u32 = 256
+pub let LENDS: u32 = 512
+pub let RETURNED_LOANS: u32 = 1024
+
+## The bits of an instance's or a callee's flags word
+## (`hd_wasm::ported::flags`).
+pub let ADAPTER: u32 = 1
+pub let SUSPENDS: u32 = 2
+pub let ROOT: u32 = 4
+pub let HELD: u32 = 8
+pub let COINDUCTIVE: u32 = 16
+pub let READY: u32 = 32
+pub let ROW_PARAMS: u32 = 64
+pub let INDIRECT: u32 = 128
+pub let INIT: u32 = 256
+pub let COLD: u32 = 512
+
+## What a parameter's entry does with its count.
+pub enum Entry:
+    Lent
+    Retain(reason: Reason)
+    Transfer(reason: Reason)
+
+## The ownership boundary of one sub-body (`hd_tir::own::boundary`).
+pub struct SubBoundary:
+    pub borrowed: List[u64]
+    pub loans: List[u32]
+    ## Each promoted argument with the type it is read as.
+    pub promoted: List[(u32, u32)]
+    pub short: List[Short]
+    pub entry: List[(u64, Entry)]
+
+## A short loan (`own::short::Mark`): the values and locals that use their
+## collection's count until it ends.
+pub struct Short:
+    pub origin: u32
+    pub values: List[u32]
+    pub locals: List[u64]
+
+## The ownership boundary of one body: the instruction that consumes each
+## value, and each sub-body's part.
+pub struct Boundary:
+    pub consumers: List[u32]
+    pub subs: List[SubBoundary]
+
+## The keys of a function type's row in key order, but its open row, and
+## whether it lists the open row, whose keys only the context names.
+pub struct Row:
+    pub keys: List[u32]
+    pub open: bool
+
+impl Row:
+    pub fn copy(&self) -> Row:
+        Row { keys: self.keys.clone(), open: self.open }
+
+    pub fn empty() -> Row:
+        Row { keys: [], open: false }
+
+## An instance some call names, once per link.
+pub struct Callee:
+    pub key: Hash128
+    pub item: u32
+    pub flags: u32
+    pub promoted: u64
+    pub args: List[u32]
+    pub params: List[u32]
+    pub row: List[u32]
+    ## The keys of its row parameters at `args`, whose context it takes.
+    pub param_row: Row
+    ## Whether its worker takes each parameter, then gives its result, by
+    ## address; empty when it has the leaf ABI alone.
+    pub by_address: List[bool]
+
+## What a call reaches: an instance by its position among the link's
+## callees, an intrinsic at its type arguments, or a builtin operation at
+## a type, which takes the operands of `reads` by reference.
+pub enum CallKind:
+    Instance(callee: u32)
+    Intrinsic(key: string, args: List[u32])
+    Builtin(self_ty: u32, op: u8?, reads: u64, item: u32)
+
+pub struct Call:
+    pub ret: u32
+    ## The arguments it passes lent, by bit.
+    pub lends: u64
+    pub kind: CallKind
+
+## What collection recorded for one instruction (`hd_mono::Target`).
+pub enum Target:
+    Call(call: Call)
+    CrossingNumber(call: Call, number: u64)
+    Default(call: Call, bracket: bool, owned: bool)
+    ConstDefault(bits: u64)
+    VTable(id: u64)
+    Dyn
+    Closure(key: Hash128)
+    KnownClosure(key: Hash128)
+    Dead
+
+## The objects an access's place crosses (`own::pointer::Crossed`): each
+## crossed step with the object's type, and the binding whose own object the
+## place starts in.
+pub struct Crossed:
+    pub root: PlaceRoot?
+    pub steps: List[(u32, u32)]
+
+## One instance to emit.
+pub struct Inst:
+    pub key: Hash128
+    pub name: string
+    pub body: u32?
+    pub sub: u32
+    pub flags: u32
+    pub lends: u64
+    pub boundary: u32?
+    pub ret: u32
+    pub args: List[u32]
+    pub row: List[u32]
+    ## As [`Callee.by_address`].
+    pub by_address: List[bool]
+    pub calls: Map[u32, Target]
+    ## The pointer loans elision keeps: the instruction that takes one, and
+    ## the step it lies at.
+    pub kept: List[(u32, u32)]
+    pub crossed: Map[u32, Crossed]
+    ## The constant bindings in memory that an initializer starts, with
+    ## each one's bits; and how many of several values, which this stage
+    ## does not start.
+    pub consts: List[(Hash128, u32, u64)]
+    pub aggregates: u32
+
+## One link's request.
+pub struct Link:
+    pub options: u32
+    ## The instances floating power, remainder and `f32` power call.
+    pub float_ops: List[Hash128?]
+    ## The instance that retains any address.
+    pub retain: Hash128
+    ## The pool, the type answers and the layouts.
+    pub cx: Cx
+    pub paths: Paths
+    bodies: List[List[u8]]
+    pub boundaries: List[*Boundary]
+    pub callees: List[Callee]
+    ## The top-level bindings that live in memory.
+    pub addressed: Map[Hash128, Address]
+    ## The instances of `std.rt.loan` that keep shared loans past the inline
+    ## count: one more, one less, and how many there are.
+    pub loan_share: Hash128
+    pub loan_unshare: Hash128
+    pub loan_shared: Hash128
+    ## The types whose objects a pointer loan may hold, and whether one may
+    ## be exclusive; the same of the trait values a call lends; and the
+    ## name a message gives each.
+    pub lent: Map[u32, bool]
+    pub dyn_lent: Map[u32, bool]
+    pub lent_names: Map[u32, string]
+    ## The row of each function type a body makes or calls a value of, and
+    ## the id a context gives each key.
+    pub fn_rows: Map[u32, Row]
+    pub key_ids: Map[u32, u64]
+    pub insts: List[Inst]
+
+impl Inst:
+    ## An instance of body `body` with nothing to say about it.
+    pub fn of_body(name: string, body: u32, ret: u32) -> Inst:
+        Inst {
+            key: Hash128 { lo: 0, hi: 0 },
+            name,
+            body: .Some(body),
+            sub: 0,
+            flags: 0,
+            lends: 0,
+            boundary: .None,
+            ret,
+            args: [],
+            row: [],
+            by_address: [],
+            calls: {},
+            kept: [],
+            crossed: {},
+            consts: [],
+            aggregates: 0,
+        }
+
+impl Link:
+    ## A link of no instances over `cx`.
+    pub fn empty(cx: Cx, paths: Paths) -> Link:
+        Link {
+            options: 0,
+            float_ops: [.None, .None, .None],
+            retain: Hash128 { lo: 0, hi: 0 },
+            cx,
+            paths,
+            bodies: [],
+            boundaries: [],
+            callees: [],
+            addressed: {},
+            loan_share: Hash128 { lo: 0, hi: 0 },
+            loan_unshare: Hash128 { lo: 0, hi: 0 },
+            loan_shared: Hash128 { lo: 0, hi: 0 },
+            lent: {},
+            dyn_lent: {},
+            lent_names: {},
+            fn_rows: {},
+            key_ids: {},
+            insts: [],
+        }
+
+    pub fn on(&self, option: u32) -> bool:
+        self.options & option != 0
+
+    ## The body of position `at`; `.None` when its bytes are not one.
+    pub fn body(&mut self, at: u32) -> Body?:
+        read_body(self.bodies[usize(at)].clone(), &mut self.cx.pool, &mut self.paths)
+
+## The blob's reader past its tables: its types by position are `In`'s, and
+## its declarations are `defs`.
+struct Asked:
+    i: In
+    defs: List[u32]
+
+impl Asked:
+    fn tys(&mut self) -> List[u32]?:
+        n := self.i.r.count()
+        let mut out: List[u32] = List::with_capacity(n)
+        for _ in 0..n:
+            out.push(self.i.ty()?)
+        .Some(out)
+
+    fn flags(&mut self) -> List[bool]:
+        [for _ in 0..self.i.r.count() => self.i.r.u8() != 0]
+
+    fn def(&mut self) -> u32?:
+        self.defs.get(usize(self.i.r.u32()))
+
+    fn boundary(&mut self) -> Boundary?:
+        let consumers: List[u32] = read(&mut self.i)?
+        let mut subs: List[SubBoundary] = []
+        for _ in 0..self.i.r.count():
+            let borrowed: List[u64] = read(&mut self.i)?
+            let loans: List[u32] = read(&mut self.i)?
+            let mut promoted: List[(u32, u32)] = []
+            for _ in 0..self.i.r.count():
+                at := self.i.r.u32()
+                promoted.push((at, self.i.ty()?))
+            let mut short: List[Short] = []
+            for _ in 0..self.i.r.count():
+                origin := self.i.r.u32()
+                short.push(Short { origin, values: read(&mut self.i)?, locals: read(&mut self.i)? })
+            let mut entry: List[(u64, Entry)] = []
+            for _ in 0..self.i.r.count():
+                l := self.i.r.u64()
+                match self.i.r.u8():
+                    0 => entry.push((l, .Lent))
+                    1 => entry.push((l, .Retain(read(&mut self.i)?)))
+                    2 => entry.push((l, .Transfer(read(&mut self.i)?)))
+                    _ => return .None
+            subs.push(SubBoundary { borrowed, loans, promoted, short, entry })
+        .Some(Boundary { consumers, subs })
+
+    fn callee(&mut self) -> Callee?:
+        let key: Hash128 = read(&mut self.i)?
+        item := self.def()?
+        flags := self.i.r.u32()
+        promoted := self.i.r.u64()
+        args := self.tys()?
+        params := self.tys()?
+        row := self.tys()?
+        param_row := self.row()?
+        by_address := self.flags()
+        .Some(Callee { key, item, flags, promoted, args, params, row, param_row, by_address })
+
+    fn call(&mut self) -> Call?:
+        ret := self.i.ty()?
+        lends := self.i.r.u64()
+        let kind: CallKind = match self.i.r.u8():
+            0 => .Instance(self.i.r.u32())
+            1 =>
+                key := self.i.r.str()
+                .Intrinsic(key, self.tys()?)
+            2 =>
+                self_ty := self.i.ty()?
+                let op: u8? = read(&mut self.i)?
+                reads := self.i.r.u64()
+                .Builtin(self_ty, op, reads, self.def()?)
+            _ => return .None
+        .Some(Call { ret, lends, kind })
+
+    fn target(&mut self) -> Target?:
+        match self.i.r.u8():
+            0 => .Some(.Call(self.call()?))
+            1 =>
+                call := self.call()?
+                .Some(.CrossingNumber(call, self.i.r.u64()))
+            2 =>
+                call := self.call()?
+                bracket := self.i.r.u8() != 0
+                .Some(.Default(call, bracket, self.i.r.u8() != 0))
+            3 => .Some(.ConstDefault(self.i.r.u64()))
+            4 => .Some(.VTable(self.i.r.u64()))
+            5 => .Some(.Dyn)
+            6 => .Some(.Closure(self.i.r.hash()))
+            7 => .Some(.KnownClosure(self.i.r.hash()))
+            8 => .Some(.Dead)
+            _ => .None
+
+    fn row(&mut self) -> Row?:
+        let mut keys: List[u32] = []
+        for _ in 0..self.i.r.count():
+            keys.push(self.i.ty()?)
+        .Some(Row { keys, open: self.i.r.u8() != 0 })
+
+    fn crossed(&mut self) -> Crossed?:
+        let root: PlaceRoot? = match self.i.r.u8():
+            0 => .None
+            1 => .Some(.Local(self.i.r.u32()))
+            2 =>
+                d := self.def()?
+                .Some(.Global(d, self.i.ty()?))
+            _ => return .None
+        let mut steps: List[(u32, u32)] = []
+        for _ in 0..self.i.r.count():
+            at := self.i.r.u32()
+            steps.push((at, self.i.ty()?))
+        .Some(Crossed { root, steps })
+
+    fn inst(&mut self) -> Inst?:
+        let key: Hash128 = read(&mut self.i)?
+        name := self.i.r.str()
+        let body: u32? = read(&mut self.i)?
+        sub := self.i.r.u32()
+        flags := self.i.r.u32()
+        lends := self.i.r.u64()
+        let boundary: u32? = read(&mut self.i)?
+        ret := self.i.ty()?
+        args := self.tys()?
+        row := self.tys()?
+        by_address := self.flags()
+        let mut calls: Map[u32, Target] = {}
+        for _ in 0..self.i.r.count():
+            at := self.i.r.u32()
+            calls[at] = self.target()?
+        let kept: List[(u32, u32)] = read(&mut self.i)?
+        let mut crossed: Map[u32, Crossed] = {}
+        for _ in 0..self.i.r.count():
+            at := self.i.r.u32()
+            crossed[at] = self.crossed()?
+        let mut consts: List[(Hash128, u32, u64)] = []
+        for _ in 0..self.i.r.count():
+            h := self.i.r.hash()
+            t := self.i.ty()?
+            consts.push((h, t, self.i.r.u64()))
+        .Some(
+            Inst {
+                key,
+                name,
+                body,
+                sub,
+                flags,
+                lends,
+                boundary,
+                ret,
+                args,
+                row,
+                by_address,
+                calls,
+                kept,
+                crossed,
+                consts,
+                aggregates: self.i.r.u32(),
+            },
+        )
+
+## The rows of `t` that a list names, a type each.
+fn named(i: &mut In, t: &Tables) -> List[u32]?:
+    n := i.r.count()
+    let mut out: List[u32] = List::with_capacity(n)
+    for _ in 0..n:
+        out.push(t.ty(i.r.u32())?)
+    .Some(out)
+
+## Reads a link's request; `.None` when the bytes are not one of this
+## version.
+pub fn read_link(bytes: List[u8]) -> Link?:
+    let mut r = reader(bytes)
+    if r.u32() != VERSION:
+        return .None
+    let mut pool = new_pool()
+    let mut paths = Paths::new()
+    t := read_tables(&mut r, &mut pool, &mut paths, &[])?
+    let mut i = In { r, tys: [] }
+    tys := named(&mut i, &t)?
+    i.tys = tys
+    n := i.r.count()
+    let mut defs: List[u32] = List::with_capacity(n)
+    for _ in 0..n:
+        defs.push(t.def(i.r.u32())?)
+    let mut a = Asked { i, defs }
+    options := a.i.r.u32()
+    let mut float_ops: List[Hash128?] = []
+    for _ in 0..3:
+        float_ops.push(read(&mut a.i)?)
+    retain := a.i.r.hash()
+    let mut env = new_env()
+    for _ in 0..a.i.r.count():
+        ty := a.i.ty()?
+        strip := a.i.ty()?
+        flags := a.i.r.u32()
+        let mut variants: List[List[u32]] = []
+        for _ in 0..a.i.r.count():
+            variants.push(a.tys()?)
+        fields := a.tys()?
+        env.add(ty, strip, flags, variants, fields)
+    let mut bodies: List[List[u8]] = []
+    for _ in 0..a.i.r.count():
+        bodies.push(a.i.r.blob())
+    let mut boundaries: List[*Boundary] = []
+    for _ in 0..a.i.r.count():
+        boundaries.push(box(a.boundary()?))
+    let mut callees: List[Callee] = []
+    for _ in 0..a.i.r.count():
+        callees.push(a.callee()?)
+    let mut addressed: Map[Hash128, Address] = {}
+    for _ in 0..a.i.r.count():
+        h := a.i.r.hash()
+        addressed[h] = read(&mut a.i)?
+    loan_share := a.i.r.hash()
+    loan_unshare := a.i.r.hash()
+    loan_shared := a.i.r.hash()
+    let mut lent: Map[u32, bool] = {}
+    let mut dyn_lent: Map[u32, bool] = {}
+    let mut lent_names: Map[u32, string] = {}
+    for _ in 0..a.i.r.count():
+        t := a.i.ty()?
+        exclusive := a.i.r.u8() != 0
+        if a.i.r.u8() != 0:
+            dyn_lent[t] = exclusive
+        else:
+            lent[t] = exclusive
+        lent_names[t] = a.i.r.str()
+    let mut fn_rows: Map[u32, Row] = {}
+    for _ in 0..a.i.r.count():
+        t := a.i.ty()?
+        fn_rows[t] = a.row()?
+    let mut key_ids: Map[u32, u64] = {}
+    for _ in 0..a.i.r.count():
+        k := a.i.ty()?
+        key_ids[k] = a.i.r.u64()
+    let mut insts: List[Inst] = []
+    for _ in 0..a.i.r.count():
+        insts.push(a.inst()?)
+    if !a.i.r.ok() || !a.i.r.at_end():
+        return .None
+    cx := new_cx(pool, env, options & WASM64 != 0)
+    .Some(
+        Link {
+            options,
+            float_ops,
+            retain,
+            cx,
+            paths,
+            bodies,
+            boundaries,
+            callees,
+            addressed,
+            loan_share,
+            loan_unshare,
+            loan_shared,
+            lent,
+            dyn_lent,
+            lent_names,
+            fn_rows,
+            key_ids,
+            insts,
+        },
+    )

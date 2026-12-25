@@ -54,6 +54,11 @@ impl Carried:
     pub fn new() -> Carried:
         Carried {}
 
+    ## The type parameter `t` of a local function, which its item does not
+    ## list.
+    pub fn declare(&mut self, t: u32, copies: bool) -> void:
+        self.known[t] = copies
+
     ## Whether a value of the solved type `t` copies, if it is carried. A
     ## walk answers for every type it meets: one that holds a type which does
     ## not copy does not copy either. An answer that met a projection rests on
@@ -127,9 +132,7 @@ impl Carried:
             .Adt(id, args) =>
                 match id:
                     .Declared(def) => self.declared(b, def, args, work)
-                    .Product(rest) =>
-                        if rest:
-                            return .Err("rest tuple type")
+                    .Product(_) =>
                         work.extend(pool.list_items(args))
                         .Ok(true)
                     .Sum => .Err("union type")

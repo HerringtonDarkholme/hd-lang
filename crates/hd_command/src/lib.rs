@@ -88,11 +88,6 @@ fn usage() -> ExitCode {
     ExitCode::from(HD_FAILURE)
 }
 
-/// Runs the command on a thread with a pool worker's stack
-/// (`hd_sched::pool::WORKER_STACK`), so `hd fmt` and a one-thread build,
-/// which run on this thread, take the chains a worker takes
-/// (`grammar.limit.chain`). A main thread gets 8 MiB from the OS, and a
-/// chain of 10,000 calls needs more. Untouched stack pages cost no memory.
 /// Installs the ported stages `HD_SELFHOST` names, as `hd` does before a
 /// command that compiles, for a test that calls the driver itself.
 ///
@@ -103,6 +98,11 @@ pub fn install_stages() -> Result<(), String> {
     selfhost::install()
 }
 
+/// Runs the command on a thread with a pool worker's stack
+/// (`hd_sched::pool::WORKER_STACK`), so `hd fmt` and a one-thread build,
+/// which run on this thread, take the chains a worker takes
+/// (`grammar.limit.chain`). A main thread gets 8 MiB from the OS, and a
+/// chain of 10,000 calls needs more. Untouched stack pages cost no memory.
 pub fn main() -> ExitCode {
     let work = work::start();
     let trace = work::start_trace();

@@ -1,0 +1,146 @@
+## The views of the emit stage, as the equivalence harness renders the
+## Rust backend's for each link recording: its layouts
+## (`hd_layout::replay`), its request (`hd_wasm::ported`) and the units
+## the Rust emitter made of it, each after its length.
+##
+## - `layout`: each type the link laid out, as `pkg.emit.layout` lays it
+##   out from the recorded answers alone, a type by its table row.
+## - `codec`: the hash of each unit's stored bytes, after reading the unit
+##   and writing it again.
+## - `unit`: the hash of each unit's stored bytes, as this stage emits it
+##   from the request; `todo` and why for one it refuses.
+use pkg.emit.emitter.emit_link
+use pkg.emit.layout.{new_cx, new_env, text}
+use pkg.emit.request.read_link
+use pkg.emit.unit.{Unit, decode}
+use pkg.hash.xxh3.xxh3_128
+use pkg.types.intern.Paths
+use pkg.types.pool.new_pool
+use pkg.types.wire.{Reader, Tables, read_tables, reader}
+
+## The names of the views this stage prints, in batch order.
+pub fn names() -> List[string]:
+    ["layout", "codec", "unit"]
+
+## The three parts of one recording.
+struct Parts:
+    layouts: List[u8]
+    request: List[u8]
+    units: List[u8]
+
+fn parts(bytes: List[u8]) -> Parts?:
+    let mut r = reader(bytes)
+    p := Parts { layouts: r.blob(), request: r.blob(), units: r.blob() }
+    # The units' names, which only the harness reads.
+    _ := r.str()
+    if r.ok() && r.at_end(): .Some(p) else: .None
+
+## The text of each view of [`names`] for one recording's bytes.
+pub fn render_all(bytes: List[u8]) -> List[string?]:
+    views := read(bytes).unwrap_or(["malformed\n", "malformed\n", "malformed\n"])
+    [for text in views => .Some(text)]
+
+fn read(bytes: List[u8]) -> List[string]?:
+    p := parts(bytes)?
+    stored := stored_units(p.units)?
+    .Some([layout(p.layouts)?, codec(&stored), unit(p.request, &stored)?])
+
+## The Rust emitter's units, each its stored bytes and its types; `.None`
+## for one that has no stored form.
+fn stored_units(bytes: List[u8]) -> List[(List[u8], List[u32])?]?:
+    let mut r = reader(bytes)
+    let mut pool = new_pool()
+    let mut paths = Paths::new()
+    t := read_tables(&mut r, &mut pool, &mut paths, &[])?
+    let mut out: List[(List[u8], List[u32])?] = []
+    for _ in 0..r.count():
+        if r.u8() == 0:
+            _ := r.str()
+            out.push(.None)
+        else:
+            types := tys(&mut r, &t)?
+            out.push(.Some((r.blob(), types)))
+    if r.ok() && r.at_end(): .Some(out) else: .None
+
+fn codec(units: &List[(List[u8], List[u32])?]) -> string:
+    let mut out: List[string] = []
+    for k in 0..units.len():
+        match &units[k]:
+            .None => out.push("u$k unstored\n")
+            .Some(u) =>
+                match decode(u._0.clone(), u._1.clone()):
+                    .Some(unit) =>
+                        let (bytes, tys) = unit.encode()
+                        same := if tys == u._1: "" else: " types differ"
+                        out.push("u$k ${xxh3_128(&bytes).hex()}$same\n")
+                    .None => out.push("u$k malformed\n")
+    out.join("")
+
+fn unit(request: List[u8], units: &List[(List[u8], List[u32])?]) -> string?:
+    link := read_link(request)?
+    let (made, _) = emit_link(link)
+    let mut out: List[string] = []
+    for k in 0..units.len():
+        match (&units[k], &made[k]):
+            (.None, _) => out.push("u$k unstored\n")
+            (_, .Err(why)) => out.push("u$k todo $why\n")
+            (_, .Ok(unit)) =>
+                let (bytes, _) = unit.encode()
+                out.push("u$k ${xxh3_128(&bytes).hex()}\n")
+    .Some(out.join(""))
+
+## Unit `k` of a recording, as this stage lists it and as the Rust
+## emitter's lists, for a reader looking for a difference.
+pub fn both(bytes: List[u8], k: usize) -> (string, string)?:
+    p := parts(bytes)?
+    link := read_link(p.request)?
+    let (made, _) = emit_link(link)
+    units := stored_units(p.units)?
+    mine := match made.get_ref(k)?:
+        .Ok(unit) => unit.listing()
+        .Err(why) => "todo $why\n"
+    rust := match units.get_ref(k)?:
+        .Some(u) =>
+            match decode(u._0.clone(), u._1.clone()):
+                .Some(unit) => unit.listing()
+                .None => "malformed\n"
+        .None => "unstored\n"
+    .Some((mine, rust))
+
+## A list of recorded type rows, each a type of the tables.
+fn tys(r: &mut Reader, t: &Tables) -> List[u32]?:
+    n := r.count()
+    let mut out: List[u32] = List::with_capacity(n)
+    for _ in 0..n:
+        out.push(t.ty(r.u32())?)
+    .Some(out)
+
+## The `layout` view of one recording: the target, the tables, each
+## type's recorded answers, then each laid-out type with the Rust text,
+## which this stage computes again.
+pub fn layout(bytes: List[u8]) -> string?:
+    let mut r = reader(bytes)
+    wasm64 := r.u8() != 0
+    let mut pool = new_pool()
+    let mut paths = Paths::new()
+    t := read_tables(&mut r, &mut pool, &mut paths, &[])?
+    let mut env = new_env()
+    for _ in 0..r.count():
+        ty := t.ty(r.u32())?
+        strip := t.ty(r.u32())?
+        flags := r.u32()
+        n := r.count()
+        let mut variants: List[List[u32]] = List::with_capacity(n)
+        for _ in 0..n:
+            variants.push(tys(&mut r, &t)?)
+        fields := tys(&mut r, &t)?
+        env.add(ty, strip, flags, variants, fields)
+    let mut cx = new_cx(pool, env, wasm64)
+    let mut out: List[string] = []
+    for _ in 0..r.count():
+        row := r.u32()
+        ty := t.ty(row)?
+        shown := r.u8()
+        _ := r.str()
+        out.push(text(&mut cx, ty, "t$row", shown))
+    if r.ok(): .Some(out.join("")) else: .None

@@ -362,7 +362,7 @@ impl Unit:
         for path in &asked:
             match self.store.units.get_mut(path):
                 .Some(i) =>
-                    for it in i.templates():
+                    for it in i.derive_templates():
                         if templates(it, trait_def):
                             return .Some(it.def)
                 .None => pass

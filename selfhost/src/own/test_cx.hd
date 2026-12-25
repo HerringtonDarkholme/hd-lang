@@ -2,7 +2,8 @@
 ## lists of made-up types and callees, and each question's default is the
 ## cautious answer `OwnCx` documents.
 use pkg.own.cx.{CallMemory, OwnCx, ParameterMode, Pass, Tri, Writes}
-use pkg.tir.body.{Body, Callee}
+use pkg.tir.body.{Body, Callee, PROJ_FIELD}
+use pkg.tir.topo.view
 use pkg.types.intern.NONE
 
 pub struct TestCx:
@@ -19,6 +20,8 @@ pub struct TestCx:
     pub mutable: List[u32] = []
     pub pointers: List[u32] = []
     pub targets: Map[u32, u32] = {}
+    ## Struct types, whose values lie in their places.
+    pub structs: List[u32] = []
     ## Collection types.
     pub lists: List[u32] = []
     ## A type's parts, by variant or `NONE`.
@@ -35,6 +38,12 @@ pub struct TestCx:
     ## through it.
     pub views: List[u32] = []
     pub pokes: List[u32] = []
+    ## The locals whose place ending in field 0 is a buffer's room pointer.
+    pub rooms: List[u32] = []
+    ## Whether a call may keep an argument past its return.
+    pub keeps_args: bool = true
+    ## Callees that add two integers and wrap.
+    pub wrapping_adds: List[u32] = []
     ## Trait values, conversions that load an erased owner, and function
     ## types that suspend.
     pub traits: List[u32] = []
@@ -145,7 +154,7 @@ impl OwnCx for TestCx:
         .None
 
     fn wrapping_add(&self, callee: &Callee) -> bool:
-        false
+        self.wrapping_adds.contains(&def_of(callee))
 
     fn pointer_ref(&self, callee: &Callee) -> bool:
         false
@@ -172,7 +181,7 @@ impl OwnCx for TestCx:
         false
 
     fn keeps(&self, callee: &Callee, k: usize, n: usize) -> bool:
-        true
+        self.keeps_args
 
     fn stores_arg(&self, callee: &Callee, into: usize, from: usize) -> bool:
         true
@@ -190,7 +199,7 @@ impl OwnCx for TestCx:
         self.ref_params
 
     fn in_place_struct(&self, ty: u32) -> bool:
-        false
+        self.structs.contains(&ty)
 
     fn trait_value(&self, ty: u32) -> bool:
         self.traits.contains(&ty)
@@ -253,4 +262,7 @@ impl OwnCx for TestCx:
         false
 
     fn room_pointer(&self, b: &Body, w: u32) -> bool:
-        false
+        p := view(b, w)
+        match p.root:
+            .Local(l) => self.rooms.contains(&l) && !p.whole() && b.extra[p.to - 1] == PROJ_FIELD
+            _ => false

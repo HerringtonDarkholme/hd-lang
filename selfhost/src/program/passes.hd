@@ -1,0 +1,211 @@
+## The passes the inliner runs on its copies, over the build's answers.
+##
+## Cost: each pass's own; no question is asked twice in the stage's life
+## (`pkg.program.build`).
+use pkg.emit.cost.{Size, Sizes}
+use pkg.hash.xxh3.Hash128
+use pkg.inline.flag_fields.{Declared, FactCx, fold, lengths, quiet_address}
+use pkg.inline.program.Passes
+use pkg.mono.instance.instantiate_asking
+use pkg.mono.keys.canons
+use pkg.mono.origins.{Item, Sources}
+use pkg.mono.subst.substitute_in
+use pkg.opt.cleanup.Cleaner
+use pkg.opt.fact_specialize
+use pkg.opt.fact_specialize.Facts
+use pkg.opt.structures.env.Cx
+use pkg.opt.structures.specialize.specialize_calls
+use pkg.own.promote.{promote, promote_inputs, read_only_params, read_through_params, returned_param}
+use pkg.own.writes.{Writes, writes_of}
+use pkg.program.build.Build
+use pkg.tir.body.{Body, Callee}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, POISON, Pool}
+
+## What the emitter's prices ask (`pkg.emit.cost`).
+pub struct Layouts:
+    pub build: Build
+
+impl Sizes for Layouts:
+    fn intrinsic(&self, def: u32) -> string?:
+        self.build.item(def).intrinsic
+
+    fn size(&self, t: u32) -> Size:
+        self.build.ty(t).size
+
+    fn closure_image(&self, t: u32) -> usize:
+        self.build.ty(t).closure_image
+
+# The metadata factories' bodies.
+struct Factories:
+    build: Build
+
+# gap: a factory's body is folded with its own fact calls inlined, which is
+# another job's work: a job that reads one is left to the Rust passes.
+impl Sources for Factories:
+    fn fact_source(&mut self, _pool: &mut Pool, _item: Item) -> Body?:
+        self.build.decline("fact_source")
+        .None
+
+## The passes over one build. The cleanup asks this again for its own
+## copies: it is set once both are made.
+pub struct Copies:
+    pub build: Build
+    pub cleaner: *mut (Cleaner?)
+
+impl Declared for Copies:
+    fn intrinsic(&self, def: u32) -> string?:
+        self.build.item(def).intrinsic
+
+    fn fact_source(&self, _pool: &mut Pool, _item: Item) -> Body?:
+        self.build.decline("fact_source")
+        .None
+
+impl Passes for Copies:
+    fn instantiate(&self, pool: *mut Pool, def: u32, args: u32, b: &mut Body) -> void:
+        build := &self.build
+        instantiate_asking(
+            pool,
+            &build.item(def).scope,
+            args,
+            b,
+            fn(t: u32) -> u32: self.closed(t),
+            fn(trait_: u32, self_ty: u32, targs: u32): build.choice(trait_, self_ty, targs)
+        )
+
+    fn subst(&self, pool: *mut Pool, def: u32, args: u32, t: u32) -> u32:
+        if !pool.has_param(t) && !pool.has_assoc(t) && !pool.has_opaque(t):
+            return t
+        scope := self.build.item(def).scope
+        s := substitute_in(pool, &scope, args, t)
+        if pool.has_opaque(s) || pool.has_assoc(s): self.closed(s) else: s
+
+    fn reveal(&self, pool: *mut Pool, t: u32) -> u32?:
+        if !pool.has_opaque(t):
+            return .Some(t)
+        found := self.build.close(t, true)
+        if found == NONE: .None else: .Some(found)
+
+    fn prepare_copy(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
+        self.lookups(pool, b, specialize_calls(&self.cx(), pool, b, hash))
+
+    fn promote_inputs(&self, pool: *mut Pool, b: &mut Body) -> bool:
+        build := &self.build
+        made := promote_inputs(
+            b,
+            fn(c: &Callee) -> u64?: build.effect(c).reads,
+            # Layout is valid only for a closed input: a method's choice can
+            # name a receiver before its operands are substituted.
+            fn(t: u32) -> u32?:
+                if t == u32(POISON):
+                    return .None
+                facts := build.ty(t)
+                if facts.open() || facts.lent == NONE || build.ty(facts.lent).counted():
+                    return .None
+                .Some(facts.lent)
+        )
+        made.is_ok()
+
+    fn map_tags(&self, _pool: *mut Pool, b: &mut Body) -> bool:
+        self.cleanup().map_tags(b).is_ok()
+
+    fn clean_copy(&self, pool: *mut Pool, b: &mut Body) -> void:
+        self.cleanup().clean_site(pool, b)
+
+    fn thread_copy(&self, pool: *mut Pool, b: &mut Body) -> bool:
+        self.cleanup().thread_site(pool, b).is_ok()
+
+    fn simplify(&self, pool: *mut Pool, b: &mut Body, inlined: bool, hash: Hash128) -> Hash128?:
+        match self.cleanup().simplify_inlined(pool, b, &.Copy(inlined), hash):
+            .Ok(after) => .Some(after)
+            .Err(_) => .None
+
+    # A flag with a requirement row stays a call, whatever its keys.
+    fn is_flag(&self, _pool: *mut Pool, def: u32, _args: u32) -> bool:
+        item := self.build.item(def)
+        if item.scope.up == NONE || item.result != u32(BOOL) || item.row_params():
+            return false
+        match item.signature():
+            .Some(sig) => sig.params.is_empty() && !sig.suspends && !sig.row
+            .None => false
+
+    fn fold_lookups(&self, pool: *mut Pool, b: &mut Body) -> void:
+        _ := self.lookups(pool, b, Hash128 { lo: 0, hi: 0 })
+
+    fn fact_handle(&self, t: u32) -> bool:
+        self.build.ty(t).fact_handle()
+
+    fn fold_lengths(&self, pool: *mut Pool, b: &mut Body) -> void:
+        self.with_facts(pool, b, fn(cx, b): lengths(cx, b))
+
+    fn fold_fields(&self, pool: *mut Pool, b: &mut Body, facts: bool) -> void:
+        self.with_facts(pool, b, fn(cx, b): _ := fold(cx, b, facts))
+
+    fn quiet_address(&self, b: &Body, i: usize) -> bool:
+        build := &self.build
+        quiet_address(fn(def: u32) -> string?: build.item(def).intrinsic, b, i)
+
+    fn writes(&self, b: &Body) -> Writes:
+        writes_of(b)
+
+    fn read_only_params(&self, b: &Body, mask: u64) -> u64:
+        build := &self.build
+        read_only_params(b, mask, fn(c: &Callee) -> u64?: build.effect(c).reads)
+
+    fn read_through_params(&self, b: &Body, mask: u64) -> u64:
+        build := &self.build
+        read_through_params(b, mask, fn(c: &Callee) -> u64?: build.effect(c).reads)
+
+    fn promote(&self, pool: *mut Pool, b: &Body, mask: u64) -> Body:
+        promote(b, mask, fn(t: u32) -> u32:
+            match pool.get(t):
+                .Ref(inner, _, _) => inner
+                _ => t
+        )
+
+    fn returned_param(&self, b: &Body) -> usize?:
+        returned_param(b)
+
+impl Copies:
+    fn closed(&self, t: u32) -> u32:
+        found := self.build.close(t, false)
+        if found == NONE: u32(POISON) else: found
+
+    fn cleanup(&self) -> Cleaner:
+        match &*self.cleaner:
+            .Some(cleaner) => cleaner.clone()
+            .None => panic("the stage has no cleanup yet")
+
+    fn cx(&self) -> Cx:
+        self.cleanup().cx.clone()
+
+    # The declaration-fact folds over `b`.
+    fn lookups(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
+        known := self.build.known
+        let mut facts = Facts {
+            sources: Factories { build: self.build.clone() },
+            paths: self.build.paths,
+            canons: canons(),
+            shape: known.shape.clone(),
+            factory_shape: known.factory_shape.clone(),
+        }
+        fact_specialize.specialize_calls(&self.cx(), pool, &mut facts, b, hash)
+
+    fn with_facts(
+        &self,
+        pool: *mut Pool,
+        b: &mut Body,
+        run: fn(&mut FactCx, &mut Body) -> void,
+    ) -> void:
+        known := self.build.known
+        let mut kept = canons()
+        let mut cx = FactCx {
+            pool,
+            paths: self.build.paths,
+            canons: &mut kept,
+            env: box(self.clone()),
+            shape: &known.shape,
+            factory_shape: &known.factory_shape,
+            wasm64: self.build.wasm64,
+        }
+        run(&mut cx, b)

@@ -210,7 +210,11 @@ tests:
         judge(
             [
                 ("types.opaque.head-only", "${head}fn f() -> i32:\n    make().mark()\n", "taken"),
-                ("types.opaque.no-leakage", "${head}fn f() -> i32:\n    make()\n", "type mismatch"),
+                (
+                    "types.opaque.no-leakage",
+                    "${head}fn f() -> i32:\n    make()\n",
+                    "type-mismatch: projection or opaque type",
+                ),
                 (
                     "types.opaque.distinct",
                     "${head}fn twice[T](a: T, b: T) -> void:\n    pass\n\nfn f() -> void:\n    twice(make(), other())\n",

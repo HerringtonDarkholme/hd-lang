@@ -143,7 +143,7 @@ tests:
                 (
                     "types.generic.const.identity",
                     "${head}fn f() -> Fixed[i32, 5]:\n    make::[i32, 4](1)\n",
-                    "type mismatch",
+                    "type-mismatch: type arguments",
                 ),
             ],
         )

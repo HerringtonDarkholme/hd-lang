@@ -194,18 +194,20 @@ pub fn checked_after(others: List[(string, string)], source: string) -> (List[Ch
     out := check_module(u, unit.mods[k].src, built.scopes[k].scope, "app", &built.heads[k])
     (out, u.work)
 
+let LIST: string = "pub struct List[T]:\n    len: usize\n"
+
+# What builds a list literal, and the list of a variadic call's arguments.
+let BUILDS_LIST: string = "pub trait FromListLiteral[T]:\n    fn literal_with_capacity(capacity: usize) -> Self\n    fn literal_push(&mut self, item: T) -> void\n\n@literal_default\nimpl[T] FromListLiteral[T] for List[T]:\n    fn literal_with_capacity(capacity: usize) -> List[T]:\n        List { len: 0 }\n\n    fn literal_push(&mut self, item: T) -> void:\n        pass\n"
+
 ## The functions of the module `source`, which uses only `Suspend`, `List`,
 ## and the `join` and `race` of `std.task`.
 pub fn checked_with_tasks(source: string) -> List[Checked]:
-    list := "pub struct List[T]:\n    len: usize\n"
-    # What builds the list of a variadic call's arguments.
-    iter := "pub trait FromListLiteral[T]:\n    fn literal_with_capacity(capacity: usize) -> Self\n    fn literal_push(&mut self, item: T) -> void\n\n@literal_default\nimpl[T] FromListLiteral[T] for List[T]:\n    fn literal_with_capacity(capacity: usize) -> List[T]:\n        List { len: 0 }\n\n    fn literal_push(&mut self, item: T) -> void:\n        pass\n"
     # The signatures of `lib/std/task.hd`; `join` has none.
     task := "pub fn race![T](tasks...: List[Suspend[T]]) -> T:\n    race!(tasks...)\n\npub fn all_list![T](tasks: List[Suspend[T]]) -> List[T]:\n    all_list!(tasks)\n"
     let (bodies, _) = checked_after(
         [
-            ("std.collections.list", list),
-            ("std.iter", iter),
+            ("std.collections.list", LIST),
+            ("std.iter", BUILDS_LIST),
             ("std.collections", "pub use std.collections.list.{List}\n"),
             ("std.task", task),
         ],
@@ -256,14 +258,32 @@ pub trait Iterable[T]:
         .Ok(_) => "taken"
         .Err(why) => why
 
-## [`verdict`] for a module that uses `Fn` and `FnMut` of `std.ops`.
-pub fn verdict_with_fns(source: string) -> string:
-    ops := "pub trait Tuple\n\npub trait FnMut[I < Tuple, O, \$ R = \$()]:\n    fn call_mut(&mut self, args: I) -> O \$ R\n\npub trait Fn[I < Tuple, O, \$ R = \$()] < FnMut[I, O, \$ R]:\n    fn call(&self, args: I) -> O \$ R\n"
-    let (all, _) = checked_after([("std.ops", ops)], source)
+## [`verdict`] for a module that uses the modules `others`.
+pub fn verdict_after(others: List[(string, string)], source: string) -> string:
+    let (all, _) = checked_after(others, source)
     bodies := functions(all)
     match &bodies[bodies.len() - 1].body:
         .Ok(_) => "taken"
         .Err(why) => why
+
+## [`verdict`] for a module that uses `Fn` and `FnMut` of `std.ops`.
+pub fn verdict_with_fns(source: string) -> string:
+    ops := "pub trait Tuple\n\npub trait FnMut[I < Tuple, O, \$ R = \$()]:\n    fn call_mut(&mut self, args: I) -> O \$ R\n\npub trait Fn[I < Tuple, O, \$ R = \$()] < FnMut[I, O, \$ R]:\n    fn call(&self, args: I) -> O \$ R\n"
+    task := "pub fn nothing() -> void: pass\n"
+    verdict_after([("std.ops", ops), ("std.task", task)], source)
+
+## [`verdict`] for a module that uses `List` and `Iterator`.
+pub fn verdict_with_lists(source: string) -> string:
+    iterator := "pub trait Iterator[T]:\n    fn next(&mut self) -> T?\n    fn size_hint(&self) -> (usize, usize?)\n\n"
+    verdict_after(
+        [
+            ("std.collections.list", LIST),
+            ("std.iter", "$iterator$BUILDS_LIST"),
+            ("std.core", "pub enum Option[T]:\n    None\n    Some(value: T)\n"),
+            ("std.collections", "pub use std.collections.list.{List}\n"),
+        ],
+        source,
+    )
 
 ## The types and functions that the programs of [`judge`] use.
 pub let HEAD: string = """use std.ops.Fn

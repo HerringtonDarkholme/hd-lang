@@ -259,6 +259,7 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
         return .Err("local-reference-escapes: escaping local reference")
     ls := box(layouts(ck.m.u, ck.names.known.suspend))
     let mut calls = Calls::new()
+    calls.bounds = ck.fn_bounds.clone()
     found := scan(ck, &mut *ls, &mut calls, root)?
     let mut held: List[(u32, u32)] = []
     let mut rows: List[LoanSlot] = []

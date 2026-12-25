@@ -1,0 +1,243 @@
+## What a list or map literal and a comprehension build with
+## (`crates/hd_check/src/literal_builder.rs`), and comprehensions
+## (`Ck::comprehension`).
+##
+## `[for p in e if c => x]` is the loops and tests it reads as, around one
+## push: std's builder trait makes the collection, empty, and takes each
+## element (`expr.comprehension`).
+##
+## Cost: one visit a node, as the loops it stands for.
+use pkg.check.body.{Ck, Declined, Spot, Value}
+use pkg.check.goals.judge
+use pkg.check.iterate.iterate
+use pkg.check.lends.Lent
+use pkg.syntax.kind.{COMPREHENSION_FOR, COMPREHENSION_IF, MAP_ENTRY}
+use pkg.syntax.token.L_BRACE
+use pkg.tir.body.{L_ASSIGNED, READ_USE}
+use pkg.tir.tag.IF
+use pkg.types.canon.TraitRef
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
+use pkg.types.unify.GENERAL
+
+## A collection being built: the local that holds it, its type, and the
+## implementation that builds it.
+@derive(Clone)
+pub struct Builder:
+    pub local: u32
+    pub ty: u32
+    pub targs: List[u32]
+    pub map: bool
+    pub choice: (u32, u32)
+
+impl Builder:
+    fn of(&self, ck: &Ck) -> u32:
+        if self.map: ck.names.known.from_map_literal else: ck.names.known.from_list_literal
+
+    ## Makes the collection, with room for `capacity` items.
+    pub fn start(&self, ck: &mut Ck, capacity: u32, syn: u32) -> void:
+        trait_ := self.of(ck)
+        made := ck.builder_call(
+            "literal_with_capacity",
+            trait_,
+            self.ty,
+            &self.targs,
+            self.choice,
+            [capacity],
+            syn,
+        )
+        ck.b.set(self.local, made, syn)
+
+    ## Adds an item: an element, or a key and its value.
+    pub fn add(&self, ck: &mut Ck, item: List[u32], syn: u32) -> void:
+        name := if self.map: "literal_insert" else: "literal_push"
+        self.call(ck, name, &self.targs, item, syn)
+
+    # Calls the builder's method `name` of the arguments `targs` with `rest`.
+    fn call(&self, ck: &mut Ck, name: string, targs: &List[u32], rest: List[u32], syn: u32) -> void:
+        spot := Spot { root: .Local(self.local), path: [], ty: self.ty }
+        recv := ck.make_ref(&spot, true, false, syn)
+        let mut args = [recv]
+        args.extend(rest)
+        trait_ := self.of(ck)
+        call := ck.builder_call(name, trait_, self.ty, targs, self.choice, args, syn)
+        ck.lent.push(Lent { arg: recv, call, excl: true, receiver: true })
+
+    ## Adds the items of a spread, whose item type is now final, which move
+    ## in with it (`Ck::builder_spread`). Items that each convert are left to
+    ## Rust hd.
+    pub fn extend(&self, ck: &mut Ck, from: &Spread) -> Result[void, Declined]:
+        item := ck.infer.resolve(&mut ck.names.pool, from.item)
+        elem := ck.infer.resolve(&mut ck.names.pool, self.targs[0])
+        if item != elem:
+            return .Err("spread whose items convert")
+        args := ck.names.pool.list(&[elem])
+        ck.owed.push(
+            (from.ty, ck.names.pool.intern_ty(&.TraitValue(ck.names.known.iterable, args, []))),
+        )
+        let mut targs = self.targs.clone()
+        targs.push(from.ty)
+        self.call(ck, "literal_extend", &targs, [from.value], ck.syn(from.at))
+        .Ok(())
+
+## The operand of a spread in a list literal (`Spread`).
+@derive(Clone)
+pub struct Spread:
+    pub value: u32
+    pub ty: u32
+    pub item: u32
+    pub at: usize
+
+## The spread of the operand `e` in a list literal of type `list`, whose
+## items join `elem` (`Ck::spread_operand`).
+pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spread, Declined]:
+    joins := ck.joins.contains_key(&elem)
+    let (value, found) = ck.expr(e, if joins: .None else: .Some(list))?
+    ty := ck.infer.resolve(&mut ck.names.pool, found)
+    if ty == NEVER || ty == VOID || ck.is_open(ty):
+        return .Err("spread of an unknown type")
+    item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+    args := ck.names.pool.list(&[item])
+    goal := TraitRef { trait_: ck.names.known.iterable, self_ty: ty, args }
+    match judge(ck, goal)?:
+        .Proves(p) =>
+            if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
+                return .Err("goal with no one proof")
+        _ => return .Err("spread of no iterable value")
+    if joins:
+        # It contributes its item type (`expr.list.spread.inferred`).
+        if ck.is_open(item) || ck.infer.unify(&mut ck.names.pool, elem, item).is_some():
+            return .Err("no common type")
+    .Ok(Spread { value, ty, item, at: e })
+
+## What the literal or comprehension `n` builds where a `want` is expected
+## (`Ck::literal_target`). A literal of another collection than std's own is
+## left to Rust hd.
+pub fn prepared(ck: &mut Ck, n: usize, map: bool, want: u32?) -> Result[Builder, Declined]:
+    of := if map: ck.names.known.map else: ck.names.known.list
+    arity := if map: 2usize else: 1usize
+    choice := ck.builder_choice(map)?
+    # An optional expects its payload, and another value's join nothing.
+    let target: u32? = .None
+    match want:
+        .Some(w) if !ck.joins.contains_key(&w) =>
+            let at = ck.shallow(w)
+            while true:
+                let .Some(inner) = ck.option_arg(at) else:
+                    break
+                at = ck.shallow(inner)
+            target = .Some(at)
+        _ => pass
+    let mut targs: List[u32] = []
+    match target:
+        .Some(t) if t != NEVER && t != VOID && !ck.is_open(t) =>
+            match ck.nominal(t):
+                .Some((def, args)) if def == of => targs = ck.names.pool.list_items(args)
+                _ => return .Err("literal of another collection")
+        _ => pass
+    if targs.is_empty():
+        while targs.len() < arity:
+            targs.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
+    ty := ck.applied(of, ck.names.pool.list(&targs))
+    if map:
+        # The bounds of the implementation's parameters
+        # (`expr.map.builder`).
+        match ck.m.u.item(choice._1):
+            .Some(block) =>
+                owed := ck.owed.len()
+                ck.owe(&block.generics, block.def, &targs)
+                ck.owed_by_call(owed)
+            .None => return .Err("literal of another collection")
+    local := ck.b.local(ty, ck.names.sym("\$ref"), L_ASSIGNED, ck.syn(n))
+    .Ok(Builder { local, ty, targs, map, choice })
+
+## `[for p in e if c => x]` and `{for p in e => k: v}`.
+pub fn comprehension(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
+    map := ck.src.tkind(ck.first(n)) == .Some(L_BRACE)
+    let mut clauses: List[usize] = []
+    let element: usize? = .None
+    for c in ck.src.children(n):
+        kind := ck.src.kind(c)
+        if kind == COMPREHENSION_FOR || kind == COMPREHENSION_IF:
+            clauses.push(c)
+        else:
+            element = .Some(c)
+    let .Some(last) = element else:
+        return .Err("form of a comprehension")
+    built := prepared(ck, n, map, want)?
+    ck.scopes.push({})
+    if !map && clauses.len() == 1 && ck.src.kind(clauses[0]) == COMPREHENSION_FOR:
+        kids := ck.parts(clauses[0])
+        inner := built.clone()
+        push := fn(ck: &mut Ck) -> Result[void, Declined]: element_of(ck, last, &inner)
+        _ := iterate(ck, (kids[0], kids[1]), clauses[0], .Some(built.clone()), .None, push)?
+    else:
+        zero := ck.b.const_value(u32(USIZE), 0)
+        built.start(ck, zero, ck.syn(n))
+        within(ck, &clauses, 0, last, &built)?
+    _ := ck.scopes.pop()
+    .Ok((ck.b.get(built.local, READ_USE, built.ty, ck.syn(n)), built.ty))
+
+# The clauses from number `at`, around the element `last` (`Ck::clauses`).
+# The parser bounds how deep they nest.
+fn within(
+    ck: &mut Ck,
+    clauses: &List[usize],
+    at: usize,
+    last: usize,
+    built: &Builder,
+) -> Result[void, Declined]:
+    if at == clauses.len():
+        return element_of(ck, last, built)
+    c := clauses[at]
+    kids := ck.parts(c)
+    if ck.src.kind(c) == COMPREHENSION_FOR:
+        inner := built.clone()
+        rest := clauses.clone()
+        run := fn(ck: &mut Ck) -> Result[void, Declined]: within(ck, &rest, at + 1, last, &inner)
+        _ := iterate(ck, (kids[0], kids[1]), c, .None, .None, run)?
+        return .Ok(())
+    let (test, found) = ck.expr(kids[0], .Some(u32(BOOL)))?
+    ck.expect_at(found, u32(BOOL), kids[0])?
+    block := ck.b.open_block()
+    within(ck, clauses, at + 1, last, built)?
+    then := ck.b.close_block(block, NONE, VOID, ck.syn(c))
+    record := ck.b.record(&[then, NONE])
+    _ := ck.b.emit(IF, test, record, VOID, ck.syn(c))
+    .Ok(())
+
+fn element_of(ck: &mut Ck, last: usize, built: &Builder) -> Result[void, Declined]:
+    parts := if ck.src.kind(last) == MAP_ENTRY: ck.parts(last) else: [last]
+    if parts.len() != built.targs.len():
+        return .Err("form of a comprehension")
+    let mut item: List[u32] = []
+    for k in 0..parts.len():
+        item.push(ck.stored(parts[k], built.targs[k])?)
+    built.add(ck, item, ck.syn(last))
+    .Ok(())
+
+let HEAD: string = "use std.iter.Iterator\nuse std.collections.List\n\nstruct Ones:\n    n: i32\n\nimpl Iterator[i32] for Ones:\n    fn next(&mut self) -> i32?:\n        .Some(self.n)\n\n    fn size_hint(&self) -> (usize, usize?):\n        (0, .None)\n\n"
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.verdict_with_lists
+
+    it("builds a list from the clauses of a comprehension"):
+        for (takes, gives, says) in [
+            ("o: Ones", "[for x in o => x]", "taken"),
+            ("o: Ones", "[for x in o if x > 0 => x + 1]", "taken"),
+            ("o: Ones", "[for x in o for y in Ones { n: x } => y]", "taken"),
+            ("o: Ones", "[for x in o if x => x]", "refused"),
+            ("o: Ones", "[for x in o => true]", "refused"),
+            # The name of a clause ends with the comprehension.
+            ("o: Ones, x: bool", "[for x in o => x]", "taken"),
+        ]:
+            source := "${HEAD}fn f($takes) -> List[i32]:\n    $gives\n"
+            assert_equal(verdict_with_lists(source), says, reason=gives)
+
+    it("advances an iterator through a `&mut`, and not through a `&`"):
+        over := fn(takes: string) -> string:
+            verdict_with_lists("${HEAD}fn f(o: $takes) -> void:\n    for _ in o:\n        pass\n")
+        assert_equal(over("Ones"), "taken")
+        assert_equal(over("&mut Ones"), "taken")
+        assert_equal(over("&Ones"), "not-writable: loop over a shared reference to an iterator")
