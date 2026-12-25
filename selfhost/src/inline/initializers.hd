@@ -1,0 +1,437 @@
+## Folds the loads of module initializers and built-once items the copies
+## expose: a port of `hd_opt::inline::initializers`. LLVM's `GlobalOpt`
+## evaluates initializers before `ConstantFoldLoadFromConstPtr` consults
+## them. Here the inliner exposes the constructor, and the static data
+## resolver proves each load. Only an analysis copy changes.
+##
+## Cost: the walk enters each initializer once a run, however many reads
+## share it, and replays only the direct edges of one done before. So it is
+## linear in the initializers reached, their edges and reads, and the
+## inliner's own work on each.
+use pkg.hash.xxh3.Hash128
+use pkg.inline.callee.instance
+use pkg.inline.calls.{Site, copyable, inline_sites, known_call, loan_sites}
+use pkg.inline.cells.{Cells, operation}
+use pkg.inline.data.fold_from
+use pkg.inline.driver.{Inliner, MAX_ROUNDS}
+use pkg.inline.memo.{Answer, Evaluated, Initializers, Need, Use}
+use pkg.inline.policy.{Key, Policy, bounded_metadata}
+use pkg.inline.price.RowCost
+use pkg.inline.program.{Hashed, Program}
+use pkg.inline.readers.{Reader, inline_readers, reader_sites}
+use pkg.mono.folds.fold
+use pkg.mono.stable.{Stable, stable}
+use pkg.opt.known_variant.run.projections
+use pkg.opt.static_data.env.{Constant, Environment, Operation}
+use pkg.opt.static_data.source.{evaluated, stored_globals}
+use pkg.opt.static_data.statics.{Statics, for_loads}
+use pkg.resolve.online.{Online, online}
+use pkg.tir.body.{BARE_LOCAL, Body, Callee, word}
+use pkg.tir.facts.call_lends
+use pkg.tir.rechoose.{Chosen, rechoose}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{BLOCK, CALL, READ, REF, STORE}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, Pool, VOID}
+use std.ops.{FnMut}
+
+## What an initializer's own body gives before it is evaluated.
+pub struct Pending:
+    pub body: Body
+    pub hash: Hash128
+    pub edges: List[Use]
+    pub reads: u32
+
+## How one initializer is made: its edges when the walk enters it, and its
+## answer once every one it reads has one.
+pub trait Evaluator:
+    fn enter(&mut self, need: Need) -> Pending?
+    fn finish(&mut self, need: Need, job: Pending) -> Answer
+    ## Takes in what an answer made before read.
+    fn replay(&mut self, reads: u32) -> void
+
+## Answers every initializer `roots` reach. One on a cycle is refused, and
+## keeps its edges, so a later caller replays the whole cycle without
+## preparing it again.
+pub fn ensure[E < Evaluator](cache: *mut Initializers, roots: &List[Use], work: &mut E) -> void:
+    let mut cache = cache
+    let mut pending: Map[Need, Pending] = {}
+    let mut walk: Online[Need] = online()
+    for root in roots:
+        walk.start(root.need)
+        while true:
+            match walk.next():
+                .Enter(need) =>
+                    match cache.answers.get(&need).copied():
+                        .Some(answer) =>
+                            for r in &answer.reads:
+                                work.replay(*r)
+                            walk.expand(&[for e in &answer.edges => e.need])
+                        .None =>
+                            match work.enter(need):
+                                .Some(job) =>
+                                    walk.expand(&[for e in &job.edges => e.need])
+                                    pending[need] = job
+                                .None => pass
+                .Component(needs, cyclic) =>
+                    for need in &needs:
+                        let .Some(job) = pending.remove(need) else:
+                            continue
+                        answer := if cyclic:
+                            Answer { edges: job.edges, reads: [job.reads], value: .None }
+                        else:
+                            work.finish(*need, job)
+                        cache.answers[*need] = box(answer)
+                .Done => break
+
+# The environment that notes each source a read of a body reaches, and
+# gives none.
+struct Finder['a]:
+    cells: Cells['a]
+    edges: *mut List[Use]
+    originals: *mut Map[u32, (*Body, Hash128)]
+
+impl['a] Environment for Finder['a]:
+    fn wasm64(&self) -> bool:
+        self.cells.wasm64()
+
+    fn read_only(&self, t: u32) -> bool:
+        self.cells.read_only(t)
+
+    fn shared(&self, t: u32) -> bool:
+        self.cells.shared(t)
+
+    fn once_body(&self, def: u32, args: u32) -> (*Body, Hash128)?:
+        let mut edges = self.edges
+        edges.push(Use { need: (def, args), binding: NONE })
+        .None
+
+    fn constant_global(&self, def: u32) -> Constant?:
+        c := self.cells.env.constant_global(def)?
+        init := c.body.item
+        let mut originals = self.originals
+        if !originals.contains_key(&init):
+            originals[init] = (c.body, c.hash)
+        let mut edges = self.edges
+        edges.push(Use { need: (init, NONE), binding: def })
+        .None
+
+    fn operation(&self, def: u32) -> Operation:
+        self.cells.operation(def)
+
+# The initializers the reads of `b` reach, by the rules of the lookup
+# itself. A module's constants share its init, whatever their names.
+fn inputs(
+    env: *dyn Program,
+    pool: &Pool,
+    b: &Body,
+    readers: &List[Reader],
+    originals: *mut Map[u32, (*Body, Hash128)],
+) -> List[Use]:
+    let mut loads: List[usize] = []
+    for i in 0..b.len():
+        if b.tags[i] == READ && b.a[i] & BARE_LOCAL == 0:
+            loads.push(i)
+    if loads.is_empty() && readers.is_empty():
+        return []
+    let edges: *mut List[Use] = box([])
+    finder := Finder { cells: Cells { pool, env, sources: false }, edges, originals }
+    let mut index = for_loads(b)
+    for r in readers:
+        args := b.call_args(r.call)
+        for k in 0..args.len():
+            if k < 64 && (r.refs >> u64(k)) & 1 != 0:
+                _ := index.built_once(&finder, b, .Value(args[k]))
+    for i in &loads:
+        match b.decode_place(b.a[*i]):
+            .Some(place) => _ := index.leaf(&finder, b, &place)
+            .None => pass
+    [for e in &*edges => e.clone()]
+
+fn populate(statics: &mut Statics, edges: &List[Use], cache: &Initializers) -> void:
+    for e in edges:
+        let .Some(answer) = cache.answers.get(&e.need) else:
+            continue
+        let .Some(value) = &answer.value else:
+            continue
+        let (def, args) = e.need
+        if args != NONE:
+            statics.supply(def, args, value.source, .None)
+        else if e.binding != NONE:
+            match value.stores.get(&e.binding).copied():
+                .Some(stored) => statics.supply(e.binding, EMPTY_LIST, value.source, .Some(stored))
+                .None => pass
+
+fn finish[C < RowCost](
+    p: &Policy[C],
+    pool: &mut Pool,
+    b: &mut Body,
+    hash: Hash128,
+    statics: Statics,
+) -> Hash128:
+    used := fold_from(p, pool, b, statics, false)
+    if used.is_empty():
+        return hash
+    let mut h = stable("post-inline-initializers-v1")
+    h.hash(hash)
+    for part in &used:
+        h.hash(*part)
+    h.finish()
+
+fn apply[C < RowCost](
+    p: &Policy[C],
+    pool: &mut Pool,
+    b: &mut Body,
+    hash: Hash128,
+    edges: &List[Use],
+    cache: &Initializers,
+) -> Hash128:
+    let mut statics = for_loads(b)
+    populate(&mut statics, edges, cache)
+    if statics.sources.is_empty(): hash else: finish(p, pool, b, hash, statics)
+
+## The volume one round of an expansion may still copy.
+pub struct Budget:
+    pub left: usize
+
+impl Budget:
+    ## Takes `cost`, or nothing when less is left.
+    pub fn spend(&mut self, cost: usize) -> bool:
+        if cost > self.left:
+            return false
+        self.left -= cost
+        true
+
+## Runs `round`, each with the whole budget, until one changes nothing;
+## whether any changed something, or `.None` when one failed.
+pub fn rounds(budget: usize, mut round: impl FnMut(&mut Budget) -> bool?) -> bool?:
+    let changed = false
+    for _ in 1..MAX_ROUNDS:
+        if !round(&mut Budget { left: budget })?:
+            break
+        changed = true
+    .Some(changed)
+
+# Copies the small definitions an initializer still calls. Keeping a call
+# for its size or its Memory result is a rule of emission, and as LLVM's
+# evaluator does, this looks at the definition in private storage only. Each
+# round may copy the input body's volume, over all its sites.
+fn expand[C < RowCost](p: &Policy[C], pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128?:
+    let mut digest = stable("initializer-definitions-v1")
+    digest.hash(hash)
+    budget := b.len() + b.extra.len() + b.local_ty.len()
+    changed := rounds(budget, fn(left): expand_round(p, pool, b, &mut digest, left))?
+    if !changed:
+        return .Some(hash)
+    p.passes.clean_copy(pool, b)
+    .Some(digest.finish())
+
+fn expand_round[C < RowCost](
+    p: &Policy[C],
+    pool: &mut Pool,
+    b: &mut Body,
+    digest: &mut Stable,
+    left: &mut Budget,
+) -> bool?:
+    let mut sites: List[Site] = []
+    loans := loan_sites(b)
+    for back in 0..b.len():
+        match definition(p, pool, b, b.len() - 1 - back, &loans, left):
+            .Some((site, part)) =>
+                digest.hash(part)
+                sites.push(site)
+            .None => pass
+    if sites.is_empty():
+        return .Some(false)
+    match inline_sites(b, .None, sites):
+        .Ok(done) =>
+            if !done.sites.contains(&true):
+                return .Some(false)
+        .Err(_) => return .None
+    rechoose_closed(p, pool, b)
+    .Some(true)
+
+# The copy call `c` of an initializer takes, with its hash.
+fn definition[C < RowCost](
+    p: &Policy[C],
+    pool: &mut Pool,
+    b: &Body,
+    c: usize,
+    loans: &List[bool],
+    left: &mut Budget,
+) -> (Site, Hash128)?:
+    env := p.env
+    if b.tags[c] != CALL || call_lends(b, c) != 0:
+        return .None
+    callee := b.callee(c)?
+    let (def, args) = match callee:
+        .Item(def, targs) => (def, targs)
+        _ => env.impl_target(&callee)?
+    if (
+        def == b.item
+        || env.suspends(def)
+        || env.frees(def)
+        || env.fresh_allocator(def)
+        || env.intrinsic(def).is_some()
+    ):
+        return .None
+    # Even a hinted definition must fit before it is instantiated; the
+    # instance is priced again.
+    _ := bounded_metadata(&env.checked_body(def)?.body)?
+    let mut made = instance(p, pool, &Key { def, args, form: .Item })?.copy
+    cost := bounded_metadata(&made.body)?
+    if !copyable(&made.body) || !p.bind_call(pool, b, c, &mut made.body, false):
+        return .None
+    if !left.spend(cost):
+        return .None
+    places := p.place_refs(pool, b, c, &made.body, loans)
+    .Some((Site { call: c, copy: made.body, places, by_ref: places }, made.hash))
+
+# Chooses each bound call whose receiver is closed, opaque results opened.
+# An open receiver's stays bound.
+fn rechoose_closed[C < RowCost](p: &Policy[C], pool: &mut Pool, b: &mut Body) -> void:
+    _ := rechoose(b, fn(trait_, self_ty, targs):
+        match p.passes.reveal(pool, self_ty):
+            .Some(t) => p.env.select_choice(trait_, t, targs)
+            .None => .None
+    )
+
+# The real evaluation: the inliner on a private copy.
+struct Evaluation[C, 'a]:
+    work: &'a mut Inliner[C]
+    pool: &'a mut Pool
+    originals: *mut Map[u32, (*Body, Hash128)]
+
+impl[C < RowCost, 'a] Evaluation[C, 'a]:
+    fn prepare(&mut self, need: Need) -> (Body, Hash128, List[Use])?:
+        let (def, args) = need
+        let (raw, hash) = if args != NONE:
+            self.work.policy.env.once_body(def, args)?
+        else:
+            self.originals.get(&def).copied()?
+        let mut copy = raw.clone()
+        rechoose_closed(&self.work.policy, self.pool, &mut copy)
+        own := if args == NONE: EMPTY_LIST else: args
+        first := self.work.copy_calls(self.pool, &mut copy, own, hash)
+        done := expand(&self.work.policy, self.pool, &mut copy, first)?
+        readers := reader_sites(&self.work.memo, &copy)
+        edges := inputs(self.work.policy.env, self.pool, &copy, &readers, self.originals)
+        .Some((copy, done, edges))
+
+impl[C < RowCost, 'a] Evaluator for Evaluation[C, 'a]:
+    fn enter(&mut self, need: Need) -> Pending?:
+        env := self.work.policy.env
+        env.reads_open()
+        made := self.prepare(need)
+        reads := env.reads_close()
+        env.reads_note(reads)
+        let (body, hash, edges) = made?
+        .Some(Pending { body, hash, edges, reads })
+
+    fn finish(&mut self, need: Need, job: Pending) -> Answer:
+        env := self.work.policy.env
+        let mut job = job
+        env.reads_open()
+        cache := self.work.memo.initializers
+        after := apply(&self.work.policy, self.pool, &mut job.body, job.hash, &job.edges, &*cache)
+        done := self.work.policy.passes.simplify(self.pool, &mut job.body, true, after)
+        let value: Evaluated? = .None
+        match done:
+            .Some(hash) =>
+                module := need._1 == NONE
+                let mut steps: usize = 0
+                stores := if module: stored_globals(&job.body, &mut steps) else: Map::new()
+                cells := Cells { pool: &*self.pool, env, sources: false }
+                source := box(evaluated(&cells, job.body, hash, module, &mut steps))
+                value = .Some(Evaluated { source, stores })
+            .None => pass
+        reads := env.reads_close()
+        env.reads_note(reads)
+        Answer { edges: job.edges, reads: [job.reads, reads], value }
+
+    fn replay(&mut self, reads: u32) -> void:
+        self.work.policy.env.reads_note(reads)
+
+## Folds the loads of initializers in `b`, whose calls are copied; its hash
+## with each source used.
+pub fn fold_initializers[C < RowCost](
+    work: &mut Inliner[C],
+    pool: &mut Pool,
+    b: &mut Body,
+    hash: Hash128,
+) -> Hash128:
+    env := work.policy.env
+    if !env.release() || !env.const_fold():
+        return hash
+    let originals: *mut Map[u32, (*Body, Hash128)] = box({})
+    readers := reader_sites(&work.memo, b)
+    roots := inputs(env, pool, b, &readers, originals)
+    if roots.is_empty():
+        return hash
+    cache := work.memo.initializers
+    ensure(cache, &roots, &mut Evaluation { work, pool, originals })
+    p := &work.policy
+    first := apply(p, pool, b, hash, &roots, &*cache)
+    sites := reader_sites(&work.memo, b)
+    if sites.is_empty():
+        return first
+    let mut index = for_loads(b)
+    populate(&mut index, &roots, &*cache)
+    after := inline_readers(p, &work.memo, pool, b, first, index, &sites)
+    if after == first:
+        return first
+    # A copied return may leave an unreachable implicit exit after a break:
+    # sweep it before the constructor values that come in are counted.
+    match fold(b, fn(_t): .None, true, env.wasm64()):
+        .Some(clean) => *b = clean
+        .None => pass
+    # One cleanup of the new calls' results. The operands and loan
+    # boundaries stay; the payload chosen serves static loads alone.
+    let mut index = for_loads(b)
+    populate(&mut index, &roots, &*cache)
+    let .Some((chosen, tree)) = projections(b, fn(c: &Callee) -> bool: env.call_may_write(c)) else:
+        return after
+    bindings := index.shared_bindings(
+        &Cells { pool: &*pool, env, sources: false },
+        b,
+        fn(d: u32, j: u32) -> bool: tree.dominates(b, d, j)
+    )
+    bound := forward_bindings(b, &bindings, after)
+    if chosen.is_empty():
+        return bound
+    index.projections = chosen
+    finish(p, pool, b, bound, index)
+
+# Makes each place of a local bound to one shared value start at that
+# value, and removes the local's stores.
+fn forward_bindings(b: &mut Body, bindings: &List[(u32, Hash128)?], hash: Hash128) -> Hash128:
+    if !bindings.any(fn(x: &((u32, Hash128)?)) -> bool: x.is_some()):
+        return hash
+    let mut digest = stable("shared-binding-v1")
+    digest.hash(hash)
+    empty := push_record(b, &[])
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag != READ && tag != REF && tag != STORE:
+            continue
+        let .Local(l) = view(b, b.a[i]).root else:
+            continue
+        let .Some((value, source)) = bindings[usize(l)] else:
+            continue
+        if tag == STORE:
+            b.tags[i] = BLOCK
+            b.a[i] = empty
+            b.b[i] = NONE
+            b.ty[i] = VOID
+        else:
+            let .Some(place) = b.decode_place(b.a[i]) else:
+                continue
+            let mut place = place
+            place.root = .Value(value)
+            match place.words():
+                .Some(words) => b.a[i] = push_record(b, &words)
+                .None => pass
+        digest.u32(word(i))
+        digest.hash(source)
+    digest.finish()

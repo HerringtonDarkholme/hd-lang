@@ -1,0 +1,44 @@
+## What collection reads of a body's optimization plan: a port of
+## `hd_mono::plan` (`crates/hd_opt/DESIGN.md`, optimization pipelines). The
+## passes that decide a plan belong to the optimizer; collection applies a
+## plan by generic rules that name no pass.
+
+## Where a value comes from in a body: the instruction that makes it, or
+## the item parameter it reads.
+@derive(Eq, Debug)
+pub enum Source:
+    Made(at: u32)
+    Param(k: u32)
+
+## The decisions made for one generic body, each list in instruction
+## order.
+@derive(Eq, Debug)
+pub struct BodyPlan:
+    ## Per `CallValue`: the source of its callee.
+    pub direct: List[(u32, Source)] = []
+    ## Per `Call`: the source of each argument that has one.
+    pub spec_args: List[(u32, List[Source?])] = []
+    ## Per `Closure`: the item parameters its sub-body calls.
+    pub carry: List[(u32, List[u32])] = []
+    ## Per parameter, whether a known value for it is worth an instance
+    ## specialized on it; `.None` when no parameter is.
+    pub spec_params: List[bool]? = .None
+
+impl BodyPlan:
+    ## The source of the callee of the `CallValue` at `ix`.
+    pub fn direct_at(&self, ix: u32) -> Source?:
+        match self.direct.binary_search_by_key(&ix, fn(e): e._0):
+            .Ok(at) => .Some(self.direct[at]._1)
+            .Err(_) => .None
+
+    ## The argument sources of the `Call` at `ix`.
+    pub fn spec_args_at(&self, ix: u32) -> List[Source?]?:
+        match self.spec_args.binary_search_by_key(&ix, fn(e): e._0):
+            .Ok(at) => .Some(self.spec_args[at]._1.clone())
+            .Err(_) => .None
+
+    ## The parameters the `Closure` at `ix` carries.
+    pub fn carry_at(&self, ix: u32) -> List[u32]:
+        match self.carry.binary_search_by_key(&ix, fn(e): e._0):
+            .Ok(at) => self.carry[at]._1.clone()
+            .Err(_) => []

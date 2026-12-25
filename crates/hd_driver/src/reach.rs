@@ -112,7 +112,7 @@ impl Store for Pack<'_> {
         };
         let Some(key) = self.key(input) else {
             self.scanned += 1;
-            return Ok(input.run(guard));
+            return Ok(input.recorded(|| Some(env.tables()), guard));
         };
         self.next.hash(key);
         if let Some(bytes) = self

@@ -1,0 +1,91 @@
+## The builtin `clone` of a `Copy` type as the copy it is
+## (`ref.clone.copy`), before the ownership passes: a port of
+## `hd_opt::clone_copy`. A shared `Ref P` receiver reads `P`, any other
+## reference `[*%r]`, as rustc's `CloneShimBuilder::copy_shim` body once
+## inlined.
+##
+## Cost: one pass over the instructions, and one record for each rewritten
+## call over a reference value.
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{
+    Body,
+    CHOICE_BUILTIN,
+    LoanSlot,
+    Place,
+    READ_COPY,
+    REF_MUT,
+    ROOT_VALUE,
+    PROJ_DEREF,
+    word,
+}
+use pkg.tir.builder.builder
+use pkg.tir.facts.direct_value
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{CALL, READ, REF}
+use pkg.types.intern.NONE
+use pkg.types.pool.I32
+
+# One more than `BuiltinImpl::Clone`, as a callee's choice holds it.
+let BUILTIN_CLONE: u32 = 17
+
+## Rewrites each call of the `Clone` trait `clone` chosen as the builtin
+## candidate into a read of its receiver's referent; whether there was one.
+pub fn run(b: &mut Body, clone: u32) -> bool:
+    if clone == NONE:
+        return false
+    let mut read: List[u32] = []
+    for i in 0..b.len():
+        if b.tags[i] != CALL:
+            continue
+        match b.callee(i):
+            .Some(.TraitMethod(t, _, _, _, choice, selected)) =>
+                if t != clone || choice != CHOICE_BUILTIN || selected != BUILTIN_CLONE:
+                    continue
+            _ => continue
+        args := b.call_args(i)
+        if args.len() != 1:
+            continue
+        # A `&mut` receiver stays a read through the reference, so its loan
+        # is the one in force.
+        let at = NONE
+        match direct_value(b, args[0]):
+            .Some(r) =>
+                if b.tags[r] == REF && b.b[r] & REF_MUT == 0:
+                    at = b.a[r]
+            .None => pass
+        if at == NONE:
+            at = push_record(b, &[ROOT_VALUE, args[0], PROJ_DEREF])
+        b.tags[i] = READ
+        b.a[i] = at
+        b.b[i] = READ_COPY
+        read.push(word(i))
+    # A clone that became a read is a call no more.
+    b.loan_slots.retain(fn(r: &LoanSlot) -> bool: read.binary_search(&r.call).is_err())
+    !read.is_empty()
+
+tests:
+    it("reads the place a shared receiver refers to"):
+        let mut t = builder(1, 0)
+        root := t.open_block()
+        x := t.local(u32(I32), 0, 1, 0)
+        seven := t.const_value(u32(I32), 7)
+        t.set(x, seven, 0)
+        place := t.place(&Place { root: .Local(x), proj: [] })
+        for (mode, choice) in [(0u32, 3u32), (REF_MUT, 3), (0, 0)]:
+            r := t.emit(REF, place, mode, 9001, 0)
+            _ := t.call(
+                &.TraitMethod(50, 51, u32(I32), 16, choice, BUILTIN_CLONE),
+                &[r],
+                &.None,
+                u32(I32),
+                0,
+            )
+        block := t.close_block(root, NONE, 41, 0)
+        let mut b = t.finish(block, &[], &[]).unwrap()
+        assert(!run(&mut b, NONE))
+        assert(run(&mut b, 50))
+        reads := [for i in 0..b.len() if b.tags[i] == READ => b.a[i]]
+        assert_equal(reads.len(), 2)
+        assert_equal(reads[0], place)
+        assert(reads[1] != place)
+        assert(b.tags.contains(&CALL))

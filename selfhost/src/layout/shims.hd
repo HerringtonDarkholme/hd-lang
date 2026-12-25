@@ -1,0 +1,523 @@
+## Per-type count shims: the retain or the release of a value of one type,
+## as a TIR body that a backend lowers as it lowers any body. A port of
+## `hd_layout::shims::shim`; how each type counts is the emitter's
+## (`emit/count.hd`), which gives it here as a function.
+##
+## rustc's `drop_glue::<T>` is the model: one body per type, a switch on the
+## discriminant, one `drop` per counted field, and a field of another
+## aggregate calling that type's glue. Swift's outlined copy and consume
+## flatten a loadable payload's references the same way this flattens a
+## product kept in values.
+##
+## The field rule: a part that is one counted address is a `Retain` or
+## `Release` statement; a product kept in values is counted in place, field
+## by field; a sum or a value kept in memory is a statement on the whole
+## part, which the backend lowers as a call of that type's own shim. So a
+## shim is O(its own fields): a nested enum is called, never copied into its
+## owner.
+##
+## A product nested in products opens on a work list, and a part's path is a
+## link to its owner's, written out only where a statement reads it: a chain
+## of `d` products held by value costs `d`, where the Rust copies a path of
+## up to `d` steps at each level and recurses `d` deep.
+use std.ops.FnMut
+use pkg.emit.layout.Cx
+use pkg.layout.facts.{in_place_parts, newtype_layers}
+use pkg.own.elaborate.{Parts, cell_drop}
+use pkg.tir.body.{
+    Body,
+    L_PARAM,
+    LOWERED,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_VARIANT,
+    READ_BORROW,
+    REF_LOCAL,
+    REF_MUT,
+    ROOT_LOCAL,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{READ, REF, RELEASE, RETAIN, SWITCH_TAG}
+use pkg.types.intern.NONE
+use pkg.types.pool.VOID
+
+## Which of a value's counted parts a shim counts, as a count statement's
+## reason word says it (`shims::Portion`): all, the thin counted references
+## alone, or the rest.
+pub let ALL: u32 = 0
+pub let THIN: u32 = 1
+pub let REST: u32 = 2
+
+## A shim body's `Release` statement whose value is a `&mut` of the part in
+## place, not the part: its reason word's bit beside the portion.
+pub let IN_PLACE: u32 = 4
+
+## What counting a value of a type takes (`shims::Count`).
+@derive(Eq, Debug)
+pub enum Way:
+    ## No counted part.
+    Nothing
+    ## One counted address: a statement, no shim.
+    Address
+    ## A product kept in values: its parts, in place.
+    Parts
+    ## A sum, or a value kept in memory: its own shim.
+    Call
+
+## A shim to build.
+pub struct Request:
+    pub item: u32
+    pub ty: u32
+    pub release: bool
+    pub portion: u32
+    ## A struct or tuple kept by address takes its values, for a value in
+    ## Wasm locals, and counts each of their counted leaves.
+    pub by_value: bool
+    ## The release of a value in a cell, under the drop slots after it that
+    ## say what is whole (`Shim::CellDrop`).
+    pub cell: bool = false
+
+## Whether a shim of `t` for `portion` runs `Drop` hooks.
+pub fn hooked(cx: &mut Cx, t: u32, release: bool, portion: u32) -> bool:
+    release && portion != THIN && cx.holds_drop(t)
+
+## Whether a shim of `t` for `portion` takes the value by address and counts
+## it in place: a release that runs a `Drop` hook, which runs on the object
+## where it lives (Rust's `drop_in_place`), never on a copy; and any count of
+## a struct or tuple kept by address, whose parts are counted where they lie.
+pub fn in_place(cx: &mut Cx, t: u32, release: bool, portion: u32) -> bool:
+    hooked(cx, t, release, portion) || cx.by_address(t)
+
+## A part a shim counts: its value, or, in an in-place shim, its place under
+## the parameter, as the steps a read of it takes. Those step into each
+## newtype layer, while the path beside it, for an in-place `Ref`, takes none
+## (the emitter's places strip newtypes).
+enum Src:
+    Val(v: u32)
+    At(link: u32)
+
+## A part to count: field `field` of `owner` when it is one, not read yet.
+struct Part:
+    ty: u32
+    owner: Src
+    field: u32?
+    path: u32
+
+# The root of a chain of steps: the whole value.
+let WHOLE: u32 = 0
+
+struct Writer['a, F]:
+    cx: &'a mut Cx
+    count: F
+    b: TirBuilder
+    release: bool
+    portion: u32
+    # The in-place shim's parameter is a `&mut` of the value.
+    at: bool
+    param: u32
+    # Steps under the value, each with the step before it; the first is the
+    # value itself.
+    links: List[(u32, u32)]
+
+## The shim of `ask`: a function of one lent parameter whose body states
+## each count. `.None` when the type needs none: it counts nothing, or one
+## address, which the caller states itself. `count` gives each type's
+## [`Way`] for the portion, and `hook` a type's `std.rt.Drop.drop` instance.
+## O(own fields) in place; by value, O(its values).
+pub fn shim[F < FnMut(&mut Cx, u32) -> Way, H < FnMut(u32) -> (u32, u32)?](
+    cx: &mut Cx,
+    ask: &Request,
+    mut count: F,
+    mut hook: H,
+) -> Result[Body?, string]:
+    t := ask.ty
+    own := count(cx, t)
+    if own == .Nothing || own == .Address:
+        return .Ok(.None)
+    if ask.cell:
+        return cell_shim(cx, ask, count)
+    hooks := hooked(cx, t, ask.release, ask.portion)
+    # A struct or tuple kept by address has two forms: in place, for a value
+    # in memory, and by value, for one in Wasm locals, which have no
+    # address. A release that runs a hook is in place in either case.
+    at := hooks || !ask.by_value && cx.by_address(t)
+    let mut b = builder(ask.item, 0)
+    ty := if at: cx.pool.reference(t, true, false) else: t
+    param := b.local(ty, 0, L_PARAM, NONE)
+    let mut w = Writer {
+        cx,
+        count,
+        b,
+        release: ask.release,
+        portion: ask.portion,
+        at,
+        param,
+        links: [(WHOLE, 0)],
+    }
+    root := w.b.open_block()
+    if hooks:
+        # Each newtype layer's hook, outermost first, then its base's, each
+        # on `&mut` of its layer at `*x`: a newtype is its base in place.
+        let mut layers = newtype_layers(w.cx, t)
+        layers.push(w.cx.strip(t))
+        for layer in &layers:
+            let .Some((def, targs)) = hook(*layer) else:
+                continue
+            r := w.reference(*layer, WHOLE)
+            _ := w.b.call(&.Item(def, targs), &[r], &.None, VOID, NONE)
+    # In place, the value is its place: each part is read where it lies when
+    # a count needs its values, never the whole value.
+    v := if at: Src.At(WHOLE) else: Src.Val(w.b.get(param, READ_BORROW, t, NONE))
+    w.whole(t, v)
+    end := w.b.close_block(root, NONE, VOID, NONE)
+    finished(w.b, end)
+
+fn finished(b: TirBuilder, root: u32) -> Result[Body?, string]:
+    let mut made = b
+    made.body.phase = LOWERED
+    match made.finish(root, &[], &[]):
+        .Ok(body) => .Ok(.Some(body))
+        .Err(errs) =>
+            why := match errs.first():
+                .Some(e) => e.what
+                .None => ""
+            .Err("count shim TIR verifier: $why")
+
+# What the open drop of a cell asks of each type in place under it: its
+# parts, by variant, `.None` past the last; a type with no counted part is
+# one slot, so it has no row.
+struct CellParts:
+    products: Map[u32, List[u32]] = {}
+    sums: Map[u32, List[List[u32]]] = {}
+
+impl Parts for CellParts:
+    fn parts(&self, ty: u32, variant: u32?) -> List[u32]?:
+        match variant:
+            .None => .Some(self.products.get(&ty)?.clone())
+            .Some(v) => self.sums.get(&ty)?.get(usize(v))
+
+    fn opens(&self, ty: u32) -> bool:
+        self.products.contains_key(&ty) || self.sums.contains_key(&ty)
+
+# The body of a cell's release: its parameter is the address of a `ty` with
+# its drop slots after it. The types under it are read once each.
+fn cell_shim[F < FnMut(&mut Cx, u32) -> Way](
+    cx: &mut Cx,
+    ask: &Request,
+    mut count: F,
+) -> Result[Body?, string]:
+    let mut types = CellParts {}
+    let mut todo: List[u32] = [ask.ty]
+    while true:
+        let .Some(t) = todo.pop() else:
+            break
+        if types.opens(t) || count(cx, t) == .Nothing:
+            continue
+        match in_place_parts(cx, t, .None):
+            .Some(fields) =>
+                todo.extend(fields.clone())
+                types.products[t] = fields
+                continue
+            .None => pass
+        let mut variants: List[List[u32]] = []
+        while true:
+            let .Some(fields) = in_place_parts(cx, t, .Some(word(variants.len()))) else:
+                break
+            todo.extend(fields.clone())
+            variants.push(fields)
+        types.sums[t] = variants
+    let mut b = builder(ask.item, 0)
+    param := b.local(cx.pool.reference(ask.ty, true, false), 0, L_PARAM, NONE)
+    root := cell_drop(&mut b.body, param, ask.ty, box(types))?
+    finished(b, root)
+
+impl['a, F < FnMut(&mut Cx, u32) -> Way] Writer['a, F]:
+    # The shim's own type: a sum switches on its variants; a newtype counts
+    # its one field; any other type, its parts in place.
+    fn whole(&mut self, t: u32, src: Src) -> void:
+        let u = t
+        let v = src
+        while self.cx.strip(u) != u && self.cx.is_value(u):
+            let .Some(inner) = self.cx.newtype(u) else:
+                break
+            # A place's type is its base already: no step in the path.
+            v = self.field(&v, 0, inner)
+            u = inner
+        # A base that is one address (a newtype's string) is a statement;
+        # this shim's own type, or a product, opens.
+        if self.way(u) == .Address:
+            self.part(Part { ty: u, owner: v, field: .None, path: WHOLE })
+            return
+        match self.cx.variants(u):
+            .Some(vs) =>
+                r := self.val(&v, u)
+                self.switch(r, &vs)
+            .None =>
+                let mut stack: List[Part] = []
+                self.open(u, v, WHOLE, &mut stack)
+                self.drain(stack)
+
+    fn way(&mut self, t: u32) -> Way:
+        (self.count)(self.cx, t)
+
+    # Counts `p`, and what it opens, in evaluation order.
+    fn part(&mut self, p: Part) -> void:
+        self.drain([p])
+
+    fn drain(&mut self, mut stack: List[Part]) -> void:
+        while true:
+            let .Some(p) = stack.pop() else:
+                break
+            v := match p.field:
+                .Some(k) => self.field(&p.owner, k, p.ty)
+                .None => p.owner
+            self.one(p.ty, v, p.path, &mut stack)
+
+    # A product's counted parts, in place, the first on top. A place's type
+    # is its newtype's base already, so `path` takes no step for a layer.
+    fn open(&mut self, t: u32, src: Src, path: u32, stack: &mut List[Part]) -> void:
+        let owner = src
+        match owner:
+            .At(link) =>
+                let at = link
+                for _ in &newtype_layers(self.cx, t):
+                    at = self.step(at, PROJ_FIELD)
+                owner = .At(at)
+            .Val(_) => pass
+        parts := self.cx.parts_of(t)
+        let mut k = parts.len()
+        while k > 0:
+            k -= 1
+            if self.way(parts[k]) != .Nothing:
+                here := self.step(path, PROJ_FIELD | word(k))
+                stack.push(
+                    Part { ty: parts[k], owner: owner.clone(), field: .Some(word(k)), path: here },
+                )
+
+    # One part: a statement, or its own parts when a product in values. In an
+    # in-place shim, a part with a hook is released where it lives: the
+    # statement's value is a `&mut` of it ([`IN_PLACE`]). A shim on values
+    # opens a struct or tuple kept by address too: its by-value shim would
+    # take its values again, so a chain of them would cost O(its depth) per
+    # level.
+    fn one(&mut self, t: u32, v: Src, path: u32, stack: &mut List[Part]) -> void:
+        own := self.way(t)
+        opens := match own:
+            .Nothing => return
+            .Address => false
+            .Parts => !self.at || !in_place(self.cx, t, self.release, self.portion)
+            .Call =>
+                !self.at && !self.cx.is_sum(t) && !hooked(self.cx, t, self.release, self.portion)
+        if opens:
+            self.open(t, v, path, stack)
+            return
+        # Only a part with a shim of its own is counted in place; one address
+        # is one count of its value. The part's own shim counts the same
+        # portion.
+        if self.at && own != .Address && in_place(self.cx, t, self.release, self.portion):
+            r := self.reference(t, path)
+            self.state(r, self.portion | IN_PLACE)
+        else:
+            r := self.val(&v, t)
+            self.state(r, self.portion)
+
+    # A count statement of value `v`: `Info { Value, Result, reason }`.
+    fn state(&mut self, v: u32, reason: u32) -> void:
+        info := self.b.record(&[0, 0, 0, reason])
+        _ := self.b.emit(if self.release: RELEASE else: RETAIN, v, info, VOID, NONE)
+
+    # One test per variant with a counted payload, each the next one's
+    # `else`: as many tests as counted variants, nested once each.
+    fn switch(&mut self, v: u32, variants: &List[List[u32]]) -> void:
+        let mut open: List[(u32, u32, usize)] = []
+        for k in 0..variants.len():
+            fields := &variants[k]
+            let mut counted = false
+            for f in fields:
+                counted = counted || self.way(*f) != .Nothing
+            if !counted:
+                continue
+            case := self.b.open_block()
+            for j in 0..fields.len():
+                f := fields[j]
+                if self.way(f) == .Nothing:
+                    continue
+                # The read takes no count: the shim's statements are its
+                # counts.
+                p := self.b.payload(v, word(k), word(j), READ_BORROW, f, NONE)
+                variant := self.step(WHOLE, PROJ_VARIANT | word(k))
+                path := self.step(variant, PROJ_FIELD | word(j))
+                self.part(Part { ty: f, owner: .Val(p), field: .None, path })
+            arm := self.b.close_block(case, NONE, VOID, NONE)
+            open.push((word(k), arm, self.b.open_block()))
+        while true:
+            let .Some((k, arm, mark)) = open.pop() else:
+                break
+            rest := self.b.close_block(mark, NONE, VOID, NONE)
+            cases := self.b.record(&[k, arm, rest])
+            _ := self.b.emit(SWITCH_TAG, v, cases, VOID, NONE)
+
+    # Field `k` of `v`; of a place, nothing is read yet: the field's place is
+    # one step longer.
+    fn field(&mut self, v: &Src, k: u32, t: u32) -> Src:
+        match v:
+            .Val(r) => .Val(self.b.field(r, k, READ_BORROW, t, NONE))
+            .At(link) => .At(self.step(link, PROJ_FIELD | k))
+
+    # The value `v`, or the borrowed read of its place under the in-place
+    # parameter: only the leaves of that part.
+    fn val(&mut self, v: &Src, t: u32) -> u32:
+        match v:
+            .Val(r) => r
+            .At(link) =>
+                at := self.place(link)
+                self.b.emit(READ, at, READ_BORROW, t, NONE)
+
+    # `&mut` of the part at `path`, of type `t`.
+    fn reference(&mut self, t: u32, path: u32) -> u32:
+        at := self.place(path)
+        to := self.cx.pool.reference(t, true, false)
+        self.b.emit(REF, at, REF_MUT | REF_LOCAL, to, NONE)
+
+    fn step(&mut self, from: u32, proj: u32) -> u32:
+        self.links.push((from, proj))
+        word(self.links.len() - 1)
+
+    # The place at `link` under what the parameter refers to.
+    fn place(&mut self, link: u32) -> u32:
+        let mut words: List[u32] = []
+        let at = link
+        while at != WHOLE:
+            let (before, proj) = self.links[usize(at)]
+            words.push(proj)
+            at = before
+        words.push(PROJ_DEREF)
+        words.push(self.param)
+        words.push(ROOT_LOCAL)
+        words.reverse()
+        self.b.record(&words)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.layout.shim_cases.{cell_release, cx, dropped, enum_of, newtype, release, shown, tuple}
+    use pkg.types.pool.{I32, STRING}
+
+    it("a product in values counts each part, a newtype's base included"):
+        let mut c = cx(false)
+        s := u32(STRING)
+        pair := tuple(&mut c, &[u32(I32), s])
+        both := tuple(&mut c, &[s, pair])
+        named := newtype(&mut c, 21, both)
+        assert(release(&mut c, pair, false).is_none())
+        assert_equal(
+            shown(&release(&mut c, named, false).unwrap()),
+            [
+                "%0 read [\$0]",
+                "%1 read [%0 .0]",
+                "%2 read [%1 .0]",
+                "%3 count %2 for 0",
+                "%4 read [%1 .1]",
+                "%5 count %4 for 0",
+                "%6 block 0, 1, 2, 3, 4, 5",
+            ],
+        )
+
+    it("a sum switches on its counted variants, each the next one's else"):
+        let mut c = cx(false)
+        s := u32(STRING)
+        t := enum_of(&mut c, 20, [[], [s], [u32(I32), s]])
+        assert_equal(
+            shown(&release(&mut c, t, false).unwrap()),
+            [
+                "%0 read [\$0]",
+                "%1 read [%0 as .1 .0]",
+                "%2 count %1 for 0",
+                "%3 block 1, 2",
+                "%4 read [%0 as .2 .1]",
+                "%5 count %4 for 0",
+                "%6 block 4, 5",
+                "%7 block ",
+                "%8 switch %0 2, 6, 7",
+                "%9 block 6, 7, 8",
+                "%10 switch %0 1, 3, 9",
+                "%11 block 0, 3, 9, 10",
+            ],
+        )
+
+    it("a hook runs first, and a part with one is released where it lives"):
+        for wide in &[false, true]:
+            let mut c = cx(*wide)
+            s := u32(STRING)
+            held := dropped(&mut c, 22, [s])
+            holder := tuple(&mut c, &[held, s])
+            assert_equal(
+                shown(&release(&mut c, holder, true).unwrap()),
+                [
+                    "%0 ref [*\$0]",
+                    "%1 hook ${holder + 1000}(%0)",
+                    "%2 ref [*\$0 .0]",
+                    "%3 count %2 for $IN_PLACE",
+                    "%4 read [*\$0 .1]",
+                    "%5 count %4 for 0",
+                    "%6 block 0, 1, 2, 3, 4, 5",
+                ],
+            )
+
+    it("a value kept by address is read where it lies, each part on its own"):
+        let mut c = cx(false)
+        s := u32(STRING)
+        big := tuple(&mut c, &(List::filled(9, s)))
+        there := release(&mut c, big, false).unwrap()
+        assert_equal(there.len(), 19)
+        assert_equal(shown(&there)[2], "%2 read [*\$0 .1]")
+        values := release(&mut c, big, true).unwrap()
+        assert_equal(values.len(), 20)
+        assert_equal(shown(&values)[1], "%1 read [%0 .0]")
+
+    it("a chain of products costs its length, and no native depth"):
+        for depth in &[usize(100), 200, 400]:
+            let mut c = cx(false)
+            s := u32(STRING)
+            let t = tuple(&mut c, &[s, s])
+            for _ in 1..*depth:
+                t = tuple(&mut c, &[s, t])
+            b := release(&mut c, t, true).unwrap()
+            # A read and a count per string, a read per product, the block.
+            assert_equal(b.len(), 3 * *depth + 3)
+
+    it("a cell's release drops what its slots say is whole, else its parts"):
+        for wide in &[false, true]:
+            let mut c = cx(*wide)
+            s := u32(STRING)
+            t := tuple(&mut c, &[s, u32(I32), s])
+            lines := shown(&cell_release(&mut c, t))
+            assert_equal(
+                lines.slice(0, 4),
+                ["%0 whole [*\$0]", "%1 drop [*\$0]", "%2 whole [*\$0 .0]", "%3 drop [*\$0 .0]"],
+            )
+            # Each part is dropped under its own slot, and the whole value,
+            # or else its parts, under the value's.
+            assert_equal(
+                lines.slice(14, 18),
+                [
+                    "%14 block 1",
+                    "%15 block 2, 5, 6, 9, 10, 13",
+                    "%16 if %0 14, 15",
+                    "%17 block 0, 16",
+                ],
+            )
+
+    it("a cell's release opens each variant, and a deep type off the stack"):
+        let mut c = cx(false)
+        s := u32(STRING)
+        sum := enum_of(&mut c, 20, [[], [s], [u32(I32), s]])
+        lines := shown(&cell_release(&mut c, sum))
+        places := [for l in &lines if l.contains(" drop ") => l.split(" drop ").last().unwrap()]
+        assert_equal(places, ["[*\$0]", "[*\$0 as .1 .0]", "[*\$0 as .2 .0]", "[*\$0 as .2 .1]"])
+        let t = tuple(&mut c, &[s, s])
+        for _ in 1..400:
+            t = tuple(&mut c, &[s, t])
+        # A slot's read, drop, block and `if` per node, and an arm per open one.
+        assert_equal(cell_release(&mut c, t).len(), 4 * 801 + 400 + 1)

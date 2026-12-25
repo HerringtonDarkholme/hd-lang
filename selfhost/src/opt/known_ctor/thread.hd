@@ -1,0 +1,593 @@
+## Case of a known constructor after inlining, before the ownership passes:
+## a port of `hd_opt::known_ctor::run`, whose module comment gives the
+## conditions. A match whose scrutinee is a join of known constructors,
+## used by nothing but its decision, becomes nested landing blocks, one per
+## arm some exit reaches, as a Wasm `br_table` lowers to blocks:
+## `Block Lm [Block L1 [Block L0 [producer]; arm 0; Break Lm]; arm 1]`.
+## Each exit stores its constructor's operands into its arm's bindings and
+## breaks to the arm's landing: GHC's case-of-case, or LLVM's threading of
+## a switch on a phi of constants.
+##
+## Cost: linear in the body: one use count and one bucket pass, then per
+## match its decision's leaves and its producer's exits; one rebuild of the
+## touched records and one renumbering.
+use std.testing.{assert, assert_equal}
+use pkg.opt.known_ctor.join.{Producer, Shape, break_rows, evaluation_order, is_inst, producer, push}
+use pkg.opt.known_ctor.switch.to_match
+use pkg.opt.types.{Simple, Types}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_ASSIGNED,
+    L_PARAM,
+    L_READ,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    Place,
+    READ_COPY,
+    is_const,
+    word,
+}
+use pkg.tir.builder.builder
+use pkg.tir.facts.use_counts
+use pkg.tir.labels.compact_labels
+use pkg.tir.splice.{push_record, reorder}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    IF,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    MATCH,
+    NEW_VARIANT,
+    P_EQ,
+    P_GE,
+    READ,
+    REF,
+    SCOPE,
+    STORE,
+    SWITCH_TAG,
+    TO_ARM,
+}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, I32, NEVER, VOID}
+
+# What a leaf stores into a binding: the constructor's payload field, or a
+# word as it is.
+enum Source:
+    Field(k: u32)
+    Word(w: u32)
+
+# A `SwitchTag` case with no test left: its arm, its stores as the binding's
+# place, the source and the node, the fields it reads as a bit set over the
+# first 64, and how many reads.
+struct Leaf:
+    arm: u32
+    stores: List[(u32, Source, u32)] = []
+    fields: u64 = 0
+    reads: u32 = 0
+
+struct Plan:
+    m: usize
+    found: Producer
+    leaves: List[Leaf]
+
+# The block edits of all plans, applied once by instruction identity, so
+# plans in one another's arms or producers compose.
+struct BlockEdits:
+    before: Map[u32, List[u32]] = {}
+    append: Map[u32, List[u32]] = {}
+    removed: List[bool]
+    # New blocks and their members, before the edits apply.
+    fresh: List[(u32, List[u32])] = []
+    # Old blocks whose records change.
+    touched: List[u32] = []
+
+## Runs the pass over `b`; whether it changed anything. A `?` on a join of
+## known constructors first becomes the match it stands for, whose locals
+## are named `temp`.
+pub fn run[T < Types](b: &mut Body, types: &T, temp: u32) -> Result[bool, string]:
+    let mut work: usize = 0
+    counted(b, types, temp, &mut work)
+
+## [`run`], adding what it visits to `work`. An error is a malformed body.
+pub fn counted[T < Types](
+    b: &mut Body,
+    types: &T,
+    temp: u32,
+    work: &mut usize,
+) -> Result[bool, string]:
+    turned := to_match(b, types, temp, work)?
+    n := b.len()
+    *work += 3 * n
+    if !b.tags.contains(&MATCH):
+        return .Ok(turned)
+    shape := Shape { topo: topology(b), uses: use_counts(b, true), breaks: break_rows(b) }
+    let mut plans: List[Plan] = []
+    for m in 0..n:
+        if b.tags[m] == MATCH:
+            match plan(b, &shape, types, m, work):
+                .Some(p) => plans.push(p)
+                .None => pass
+    if plans.is_empty():
+        return .Ok(turned)
+    let mut e = BlockEdits { removed: List::filled(n, false) }
+    empty := push_record(b, &[])
+    for p in &plans:
+        rewrite(b, &shape.topo, &mut e, p, empty)
+    apply(b, &mut e, work)
+    order := evaluation_order(b, work)?
+    _ := reorder(b, &order)?
+    compact_labels(b)
+    .Ok(true)
+
+# The plan for match `m`, or `.None` where it keeps its dispatch.
+fn plan[T < Types](b: &Body, shape: &Shape, types: &T, m: usize, work: &mut usize) -> Plan?:
+    topo := &shape.topo
+    if !is_inst(b.a[m], b.len()):
+        return .None
+    s := usize(b.a[m])
+    blocks := b.record(b.b[m])
+    if blocks.is_empty():
+        return .None
+    # The decision and the arms are listed beside the match, and every
+    # arm's type is the match's, or `never`.
+    for k in 0..blocks.len():
+        if blocks[k] == NONE || topo.blk[usize(blocks[k])] != topo.blk[m]:
+            return .None
+        ty := b.ty[usize(blocks[k])]
+        if k != 0 && ty != b.ty[m] && ty != NEVER:
+            return .None
+    # The decision: its case blocks, then one `SwitchTag` on `s`.
+    members := b.record(b.a[usize(blocks[0])])
+    if members.is_empty():
+        return .None
+    switch := usize(members[members.len() - 1])
+    if b.tags[switch] != SWITCH_TAG || b.a[switch] != word(s):
+        return .None
+    for k in 0..members.len() - 1:
+        if b.tags[usize(members[k])] != BLOCK:
+            return .None
+    rec := b.record(b.b[switch])
+    if rec.is_empty():
+        return .None
+    let mut cases: List[(u32, usize)] = []
+    let mut leaves: List[Leaf] = []
+    let reads: u32 = 0
+    let k: usize = 0
+    while k + 2 < rec.len():
+        *work += 1
+        l := leaf(b, &shape.uses, s, rec[k + 1], blocks.len() - 1, work)?
+        reads += l.reads
+        cases.push((rec[k], leaves.len()))
+        leaves.push(l)
+        k += 2
+    let default = NONE
+    if rec[rec.len() - 1] != NONE:
+        l := leaf(b, &shape.uses, s, rec[rec.len() - 1], blocks.len() - 1, work)?
+        reads += l.reads
+        default = word(leaves.len())
+        leaves.push(l)
+    # `s` is used by the match, its switch and the leaves' reads: no more.
+    if shape.uses[s] != 2 + reads:
+        return .None
+    fields := [for l in &leaves => l.fields]
+    found := producer(b, shape, types, s, m, &cases, default, &fields, work)?
+    .Some(Plan { m, found, leaves })
+
+# Case block `blk` of a switch on `s` as a leaf: payload reads of `s`, each
+# stored once into a bare local, stores of constants, then `ToArm`.
+fn leaf(b: &Body, uses: &List[u32], s: usize, blk: u32, arms: usize, work: &mut usize) -> Leaf?:
+    members := b.record(b.a[usize(blk)])
+    if members.is_empty():
+        return .None
+    last := usize(members[members.len() - 1])
+    if b.tags[last] != TO_ARM || usize(b.a[last]) >= arms:
+        return .None
+    let mut out = Leaf { arm: b.a[last] }
+    # Each read and its field: at most 64.
+    let mut field_of: List[(u32, u32)] = []
+    let fed: usize = 0
+    for j in 0..members.len() - 1:
+        *work += 1
+        x := usize(members[j])
+        if b.tags[x] == READ:
+            p := view(b, b.a[x])
+            if p.value() != .Some(word(s)) || p.to - p.from != 2:
+                return .None
+            f := b.extra[p.from + 1]
+            if b.extra[p.from] & PROJ_KIND != PROJ_VARIANT || f & PROJ_KIND != PROJ_FIELD:
+                return .None
+            if f >= 64 || out.fields >> f & 1 != 0 || uses[x] != 1:
+                return .None
+            out.fields |= 1u64 << f
+            out.reads += 1
+            field_of.push((members[j], f & PROJ_INDEX))
+        else if b.tags[x] == STORE && b.a[x] & BARE_LOCAL != 0:
+            w := b.b[x]
+            match field_of.position(fn(r: &(u32, u32)) -> bool: r._0 == w):
+                .Some(k) =>
+                    fed += 1
+                    out.stores.push((b.a[x], .Field(field_of[k]._1), b.syn[x]))
+                .None =>
+                    if !is_const(w):
+                        return .None
+                    out.stores.push((b.a[x], .Word(w), b.syn[x]))
+        else:
+            return .None
+    # Every read feeds a store: its one use is in this leaf.
+    if fed == field_of.len(): .Some(out) else: .None
+
+fn label(b: &mut Body, blk: u32) -> u32:
+    b.label_inst.push(blk)
+    word(b.label_inst.len() - 1)
+
+fn add_all(rows: &mut Map[u32, List[u32]], key: u32, new: &List[u32]) -> void:
+    list := rows.get_or_insert(key, [])
+    for x in new:
+        list.push(*x)
+
+# Block `blk`'s tail was a value that never comes now.
+fn untail(b: &mut Body, e: &mut BlockEdits, blk: u32) -> void:
+    b.b[usize(blk)] = NONE
+    b.ty[usize(blk)] = NEVER
+    e.touched.push(blk)
+
+fn rewrite(b: &mut Body, topo: &Topology, e: &mut BlockEdits, p: &Plan, empty: u32) -> void:
+    m := p.m
+    syn := b.syn[m]
+    t := b.ty[m]
+    blocks := b.record(b.b[m])
+    s := b.a[m]
+    arms := blocks.len() - 1
+    # The arms some exit reaches: one landing each. A `Break` names a
+    # label, so the landings and their labels come first, their members at
+    # the end.
+    let mut reached: List[bool] = List::filled(arms, false)
+    for x in &p.found.exits:
+        reached[usize(p.leaves[x.leaf].arm)] = true
+    let mut landing: List[u32] = List::filled(arms, NONE)
+    let mut labels: List[u32] = List::filled(arms, NONE)
+    let last = arms
+    for a in 0..arms:
+        if reached[a]:
+            landing[a] = push(b, BLOCK, NONE, NONE, VOID, syn)
+            labels[a] = label(b, landing[a])
+            last = a
+    outer := push(b, BLOCK, NONE, NONE, t, syn)
+    outer_label := label(b, outer)
+    # The closes a join's block ran after it are never reached now; each
+    # exit past them runs its own copies.
+    for (c, _) in &p.found.closes:
+        e.removed[usize(c)] = true
+        e.touched.push(topo.blk[usize(c)])
+    # Each exit: the leaf's stores of the constructor's operands, then a
+    # jump to its arm's landing.
+    let mut inner: List[u32] = []
+    let mut new: List[u32] = []
+    for x in &p.found.exits:
+        l := &p.leaves[x.leaf]
+        v := usize(x.made)
+        fields := b.record(b.b[v])
+        new.clear()
+        let link = x.closes
+        while link != NONE:
+            let (c, next) = p.found.closes[usize(link)]
+            i := usize(c)
+            new.push(push(b, LOAN_CLOSE, b.a[i], b.b[i], VOID, b.syn[i]))
+            link = next
+        for (at, source, node) in &l.stores:
+            w := match source:
+                .Field(j) => fields[usize(j)]
+                .Word(w) => w
+            new.push(push(b, STORE, at, w, VOID, node))
+        to := labels[usize(l.arm)]
+        e.removed[v] = true
+        e.touched.push(topo.blk[v])
+        match x.site:
+            .Break(i) =>
+                add_all(&mut e.before, i, &new)
+                b.a[usize(i)] = to
+                b.b[usize(i)] = NONE
+                e.touched.push(topo.blk[usize(i)])
+            .Tail(blk) =>
+                new.push(push(b, BREAK, to, NONE, NEVER, b.syn[v]))
+                add_all(&mut e.append, blk, &new)
+                untail(b, e, blk)
+            .Root =>
+                new.push(push(b, BREAK, to, NONE, NEVER, syn))
+                inner.extend(new.clone())
+    # The joins never finish now: a `Break` that carried one goes, and a
+    # tail that was one leaves its block with none.
+    for (join, site) in &p.found.joins:
+        j := usize(join)
+        b.ty[j] = NEVER
+        match site:
+            .Break(i) =>
+                e.removed[usize(i)] = true
+                e.touched.push(topo.blk[usize(i)])
+            .Tail(blk) => untail(b, e, blk)
+            # The root join moves out of the match's parent into the
+            # innermost landing, after the blocks it runs, which are listed
+            # beside it.
+            .Root =>
+                let mut runs = if b.tags[j] == SCOPE: [b.a[j]] else: b.record(b.b[j])
+                runs.push(join)
+                for x in &runs:
+                    e.removed[usize(*x)] = true
+                    inner.push(*x)
+    for blk in &p.found.blocks:
+        b.ty[usize(*blk)] = NEVER
+    # The match's parent loses the producer's root, the decision and the
+    # arms, and lists the outer block before the match, which runs it.
+    e.removed[usize(s)] = true
+    for x in &blocks:
+        e.removed[usize(*x)] = true
+    add_all(&mut e.before, word(m), &[outer])
+    e.touched.push(topo.blk[m])
+    for a in 0..arms:
+        if !reached[a]:
+            continue
+        run := push(b, SCOPE, landing[a], empty, VOID, syn)
+        arm := blocks[a + 1]
+        ty := b.ty[usize(arm)]
+        took := push(b, SCOPE, arm, empty, ty, syn)
+        e.fresh.push((landing[a], inner))
+        inner = [landing[a], run, arm, took]
+        # Each arm that finishes leaves the outer block with its value; the
+        # last one of a `void` match falls through.
+        if ty != NEVER && !(a == last && t == VOID):
+            carried := if t == VOID: NONE else: took
+            inner.push(push(b, BREAK, outer_label, carried, NEVER, syn))
+    # No arm is reached only when the producer has no exit at all, whose
+    # joins never finish: nothing runs in its place.
+    if last != arms:
+        e.fresh.push((outer, inner))
+    b.tags[m] = SCOPE
+    b.a[m] = outer
+    b.b[m] = empty
+
+# Block members `list` with the statements before each, less the removed
+# ones: a new block's members, `fresh`, are taken as given.
+fn expand(e: &BlockEdits, list: &List[u32], fresh: bool, work: &mut usize) -> List[u32]:
+    let mut out: List[u32] = []
+    for x in list:
+        *work += 1
+        match e.before.get(x):
+            .Some(new) =>
+                for y in new:
+                    out.push(*y)
+            .None => pass
+        if fresh || usize(*x) >= e.removed.len() || !e.removed[usize(*x)]:
+            out.push(*x)
+    out
+
+# Writes each touched or new block's record.
+fn apply(b: &mut Body, e: &mut BlockEdits, work: &mut usize) -> void:
+    e.touched.sort()
+    e.touched.dedup()
+    let mut lists: List[(u32, List[u32])] = []
+    for blk in &e.touched:
+        let mut out = expand(e, &b.record(b.a[usize(*blk)]), false, work)
+        match e.append.get(blk):
+            .Some(tail) =>
+                for x in tail:
+                    out.push(*x)
+            .None => pass
+        lists.push((*blk, out))
+    for (blk, members) in &e.fresh:
+        lists.push((blk, expand(e, members, true, work)))
+    for (blk, out) in &lists:
+        b.a[usize(blk)] = push_record(b, out)
+
+# What runs after the inlined `next()`'s value and before the match.
+@derive(Eq)
+enum After:
+    Nothing
+    # A loan begins before the inlined body and closes after it, in a block
+    # whose tail is the body's scope.
+    LoanClose
+    # The same block with a store in place of the close.
+    Store
+    # A `?` takes the value apart in place of the match.
+    Question
+
+let ENUM: u32 = 9002
+
+# `k` copies of an inlined `next()` matched at once: a block that breaks
+# with `.None` when `$i >= 10` and else with `.Some($i)`, under a scope,
+# then a match that binds `.Some`'s payload to `$y`.
+fn matches(k: usize, after: After) -> Body:
+    int := u32(I32)
+    let mut b = builder(3, 0)
+    root := b.open_block()
+    for _ in 0..k:
+        i := b.local(int, 0, L_READ | L_ASSIGNED, 1)
+        y := b.local(int, 1, L_READ | L_ASSIGNED, 1)
+        zero := b.const_value(int, 0)
+        b.set(i, zero, 1)
+        let around: (usize, u32)? = .None
+        if after == .LoanClose || after == .Store:
+            mark := b.open_block()
+            at := b.place(&Place { root: .Local(i), proj: [] })
+            r := b.emit(REF, at, 0, 9001, 1)
+            around = .Some((mark, b.emit(LOAN_BEGIN, r, 0, VOID, 1)))
+        to := b.open_loop()
+        block := b.open_block()
+        at := b.get(i, READ_COPY, int, 1)
+        ten := b.const_value(int, 10)
+        done := b.prim(P_GE, &[at, ten], u32(BOOL), 1)
+        tb := b.open_block()
+        nothing := b.record(&[])
+        none := b.emit(NEW_VARIANT, 0, nothing, ENUM, 1)
+        _ := b.emit(BREAK, to, none, NEVER, 1)
+        taken := b.close_block(tb, NONE, NEVER, 1)
+        arms := b.record(&[taken, NONE])
+        _ := b.emit(IF, done, arms, VOID, 1)
+        v := b.get(i, READ_COPY, int, 1)
+        one_field := b.record(&[v])
+        some := b.emit(NEW_VARIANT, 1, one_field, ENUM, 1)
+        _ := b.emit(BREAK, to, some, NEVER, 1)
+        blk := b.close_block(block, NONE, ENUM, 1)
+        b.body.label_inst[usize(to)] = blk
+        sm := b.open_scope()
+        let s = b.close_scope(sm, blk, ENUM, 1)
+        match around:
+            .Some((mark, begin)) =>
+                if after == .LoanClose:
+                    _ := b.emit(LOAN_CLOSE, begin, NONE, VOID, 1)
+                else:
+                    one := b.const_value(int, 1)
+                    b.set(i, one, 1)
+                outer := b.close_block(mark, s, ENUM, 1)
+                om := b.open_scope()
+                s = b.close_scope(om, outer, ENUM, 1)
+            .None => pass
+        payload := Place { root: .Value(s), proj: [.Variant(1), .Field(0)] }
+        if after == .Question:
+            sb := b.open_block()
+            at := b.place(&payload)
+            r := b.emit(READ, at, 0, int, 1)
+            yes := b.close_block(sb, r, int, 1)
+            ob := b.open_block()
+            nought := b.const_value(int, 0)
+            other := b.close_block(ob, nought, int, 1)
+            cases := b.record(&[1, yes, other])
+            v := b.emit(SWITCH_TAG, s, cases, int, 1)
+            b.set(y, v, 1)
+            continue
+        m0 := b.open_block()
+        a0 := b.close_block(m0, NONE, VOID, 1)
+        m1 := b.open_block()
+        a1 := b.close_block(m1, NONE, VOID, 1)
+        dm := b.open_block()
+        l0 := b.open_block()
+        _ := b.emit(TO_ARM, 0, NONE, NEVER, 1)
+        c0 := b.close_block(l0, NONE, NEVER, 1)
+        l1 := b.open_block()
+        at_payload := b.place(&payload)
+        r := b.emit(READ, at_payload, 0, int, 1)
+        b.set(y, r, 1)
+        _ := b.emit(TO_ARM, 1, NONE, NEVER, 1)
+        c1 := b.close_block(l1, NONE, NEVER, 1)
+        cases := b.record(&[0, c0, 1, c1, NONE])
+        _ := b.emit(SWITCH_TAG, s, cases, NEVER, 1)
+        decision := b.close_block(dm, NONE, NEVER, 1)
+        blocks := b.record(&[decision, a0, a1])
+        _ := b.emit(MATCH, s, blocks, VOID, 1)
+    whole := b.close_block(root, NONE, VOID, 1)
+    b.finish(whole, &[], &[]).unwrap()
+
+# One wide decision with independently returning predecessors: both axes
+# grow together, so a scan of all cases per exit would be quadratic.
+fn wide(width: u32) -> Body:
+    int := u32(I32)
+    let mut b = builder(91, 0)
+    root := b.open_block()
+    input := b.local(int, 0, L_PARAM, 1)
+    to := b.open_loop()
+    block := b.open_block()
+    for variant in 0..width:
+        empty := b.record(&[])
+        if variant + 1 == width:
+            value := b.emit(NEW_VARIANT, variant, empty, ENUM, 1)
+            _ := b.emit(BREAK, to, value, NEVER, 1)
+            break
+        read := b.get(input, READ_COPY, int, 1)
+        key := b.const_value(int, u64(variant))
+        cond := b.prim(P_EQ, &[read, key], u32(BOOL), 1)
+        mark := b.open_block()
+        value := b.emit(NEW_VARIANT, variant, empty, ENUM, 1)
+        _ := b.emit(BREAK, to, value, NEVER, 1)
+        branch := b.close_block(mark, NONE, NEVER, 1)
+        arms := b.record(&[branch, NONE])
+        _ := b.emit(IF, cond, arms, VOID, 1)
+    made := b.close_block(block, NONE, ENUM, 1)
+    b.body.label_inst[usize(to)] = made
+    sm := b.open_scope()
+    value := b.close_scope(sm, made, ENUM, 1)
+    let mut blocks: List[u32] = [NONE]
+    for _ in 0..width:
+        arm := b.open_block()
+        blocks.push(b.close_block(arm, NONE, VOID, 1))
+    dm := b.open_block()
+    let mut cases: List[u32] = []
+    for variant in 0..width:
+        l := b.open_block()
+        _ := b.emit(TO_ARM, variant, NONE, NEVER, 1)
+        cases.push(variant)
+        cases.push(b.close_block(l, NONE, NEVER, 1))
+    cases.push(NONE)
+    record := b.record(&cases)
+    _ := b.emit(SWITCH_TAG, value, record, NEVER, 1)
+    blocks[0] = b.close_block(dm, NONE, NEVER, 1)
+    list := b.record(&blocks)
+    _ := b.emit(MATCH, value, list, VOID, 1)
+    whole := b.close_block(root, NONE, VOID, 1)
+    b.finish(whole, &[], &[]).unwrap()
+
+fn count(b: &Body, tag: u8) -> usize:
+    let n: usize = 0
+    for t in &b.tags:
+        if *t == tag:
+            n += 1
+    n
+
+fn threaded(b: &Body) -> bool:
+    for i in 0..b.label_inst.len():
+        if usize(b.label_inst[i]) >= b.len():
+            return false
+    count(b, MATCH) + count(b, SWITCH_TAG) + count(b, NEW_VARIANT) + count(b, TO_ARM) == 0
+
+tests:
+    it("jumps from known constructors to their arms in linear work"):
+        for after in [After.Nothing, After.Question]:
+            let previous: usize = 0
+            for k in [100usize, 1000]:
+                let mut b = matches(k, after)
+                let mut work: usize = 0
+                assert_equal(counted(&mut b, &Simple {}, 2, &mut work), .Ok(true))
+                assert(threaded(&b))
+                assert(previous == 0 || work <= 11 * previous)
+                previous = work
+
+    it("closes a loan on each exit past its close"):
+        let mut b = matches(1, .LoanClose)
+        assert_equal(run(&mut b, &Simple {}, 2), .Ok(true))
+        assert_equal(count(&b, MATCH), 0)
+        assert_equal(count(&b, LOAN_CLOSE), 2)
+        for i in 0..b.len():
+            if b.tags[i] == LOAN_CLOSE:
+                assert_equal(b.tags[usize(b.a[i])], LOAN_BEGIN)
+
+    it("keeps a match past another statement or with another use"):
+        let mut b = matches(1, .Store)
+        assert_equal(run(&mut b, &Simple {}, 2), .Ok(false))
+        assert_equal(count(&b, MATCH), 1)
+        let mut kept = matches(1, .Nothing)
+        s := kept.a[kept.tags.index_of(&MATCH).unwrap()]
+        l := word(kept.local_ty.len())
+        kept.local_ty.push(ENUM)
+        kept.local_name.push(2)
+        kept.local_syn.push(1)
+        kept.local_flags.push(L_READ | L_ASSIGNED)
+        store := push(&mut kept, STORE, l | BARE_LOCAL, s, VOID, 1)
+        root := usize(kept.sub_root[0])
+        let mut members = kept.record(kept.a[root])
+        members.push(store)
+        kept.a[root] = push_record(&mut kept, &members)
+        assert_equal(run(&mut kept, &Simple {}, 2), .Ok(false))
+        assert_equal(count(&kept, MATCH), 1)
+
+    it("takes linear work in wide cases with returning edges"):
+        let previous: usize = 0
+        for width in [100u32, 1000]:
+            let mut b = wide(width)
+            let mut work: usize = 0
+            assert_equal(counted(&mut b, &Simple {}, 0, &mut work), .Ok(true))
+            assert(threaded(&b))
+            assert(previous == 0 || work <= 11 * previous)
+            previous = work

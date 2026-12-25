@@ -14,6 +14,7 @@ use hd_base::{
 use hd_mono::ProgramEnv;
 use hd_mono::plan::{BodyPlan, Planner, Source};
 use hd_tir::ir::{Body, Callee, Tag};
+use hd_tir::replay::observe;
 
 use crate::sroa::ColdSpill;
 use crate::value_flow::ValueFlow;
@@ -143,7 +144,20 @@ impl Pipeline {
 impl Planner for Pipeline {
     fn plan(&self, def: DefId, body: &Body, env: &dyn ProgramEnv) -> Option<Arc<BodyPlan>> {
         self.has(flags::PLAN)
-            .then(|| plan(def, body, env, &self.knobs))?
+            .then(|| {
+                observe(
+                    || env.names(),
+                    "plan",
+                    body,
+                    |body, rec| {
+                        rec.given("def", def);
+                        rec.given("max_insts", self.knobs.max_insts);
+                        rec.given("intrinsic", env.intrinsic(def).is_some());
+                        rec.given("suspends", env.suspends(def));
+                        plan(def, body, env, &self.knobs)
+                    },
+                )
+            })?
             .map(Arc::new)
     }
 

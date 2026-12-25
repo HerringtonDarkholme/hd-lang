@@ -1,0 +1,488 @@
+## No read of a place after a `move` or a `Drop` emptied it, on any path
+## (`Empties` of `hd_tir::ir::owned`).
+##
+## A forward walk over each sub-body carries a bit for each place that a
+## move, a `Drop` or a `LoanEnd` empties there, a path and not one a move,
+## as rustc's `MaybeUninitializedPlaces` has one for each `MovePathIndex`.
+## A `Store` refills every place it covers. A cleanup suite starts from the
+## union of the states at its scope's exits, since it runs at whichever
+## exit the body takes.
+##
+## Cost: a hash of each place; then a read asks for the places that may
+## share its storage by path (`PathBits`), and for those behind another
+## root by the words that hold one.
+use std.cmp.min
+use std.collections.Set
+use pkg.own.cx.OwnCx
+use pkg.own.frame.part_uses
+use pkg.own.reach.Reached
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_ASSIGNED,
+    L_CAPTURED_ASSIGNED,
+    L_PARAM,
+    READ_MOVE,
+    REF_FRAME,
+    REF_TAKES,
+    word,
+}
+use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward}
+use pkg.tir.owned.alias.{Aliases, NOWHERE, Spot}
+use pkg.tir.path_bits.{PathBits, path_bits}
+use pkg.tir.paths.ROOT_PATH
+use pkg.tir.tag.{DROP, LOAN_END, TAG_NAMES, READ, REF, STORE}
+use pkg.tir.topo.{Topology, view}
+use pkg.tir.verify.VerifyError
+use pkg.types.intern.NONE
+
+# The emptied places of one sub-body, by bit.
+struct Domain:
+    # Each place's first emptying instruction, which a finding names.
+    at: List[u32] = []
+    raw: PathBits
+    # The direct place of each place that has another, by slot: the bits
+    # of the places that name it.
+    direct: PathBits
+    slots: List[List[u32]] = []
+    # The places another root may reach, and those that lie behind a
+    # reference, by word.
+    reachable: List[(usize, u64)] = []
+    through: List[(usize, u64)] = []
+
+struct Walk['t]:
+    al: &'t Aliases
+    # Per instruction: the bit of the place it empties, or `NONE`.
+    bit: List[u32]
+    domains: List[Domain]
+    sub: usize = 0
+    # Each place rooted at an instruction's value, as (value, bit, sub):
+    # running it again makes a new value.
+    by_value: List[(u32, u32, u32)] = []
+    # Each use through a reference into a part that a move empties, as
+    # (instruction, sub, bit).
+    parts: List[(u32, u32, u32)] = []
+    reported: Set[u32] = Set::new()
+    errs: List[VerifyError] = []
+
+# Whether instruction `i` empties its place. A read through a pointer moves
+# the value out of the heap, whose holding std's code keeps
+# (`module.rt.ptr.holds`).
+fn empties(b: &Body, i: usize) -> bool:
+    tag := b.tags[i]
+    if tag == READ:
+        if b.b[i] != READ_MOVE:
+            return false
+        return match view(b, b.a[i]).root:
+            .Ptr(_) => false
+            _ => true
+    tag == DROP || tag == LOAN_END || tag == REF && b.b[i] & REF_TAKES != 0
+
+fn mark(rows: &mut List[(usize, u64)], bit: u32) -> void:
+    at := usize(bit / 64)
+    mask := 1u64 << u64(bit % 64)
+    n := rows.len()
+    if n > 0 && rows[n - 1]._0 == at:
+        rows[n - 1] = (at, rows[n - 1]._1 | mask)
+    else:
+        rows.push((at, mask))
+
+## Refuses each read of a place that a path emptied before it, and gives
+## the words and places visited, the counted test's work.
+pub fn emptied(
+    b: &Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    al: &Aliases,
+    errs: &mut List[VerifyError],
+) -> usize:
+    let mut w = Walk {
+        al,
+        bit: List::filled(b.len(), NONE),
+        domains: [for _ in &b.sub_root => Domain { raw: path_bits(), direct: path_bits() }],
+    }
+    # The places a `move` read empties, as (sub, bit, place word).
+    let mut moved: List[(u32, u32, u32)] = []
+    let any = false
+    for i in 0..b.len():
+        if !empties(b, i) || al.spots[i] == NOWHERE:
+            continue
+        any = true
+        s := al.spots[i]
+        sub := topo.sub[i]
+        let mut d = &mut w.domains[usize(sub)]
+        next := word(d.at.len())
+        bit := d.raw.bind(&al.paths, s.root, s.path, next)
+        w.bit[i] = bit
+        if bit == next:
+            d.at.push(word(i))
+            match al.value(s):
+                .Some(v) => w.by_value.push((v, bit, sub))
+                .None => pass
+        if b.tags[i] == READ:
+            moved.push((sub, bit, b.a[i]))
+    if !any:
+        return 0
+    w.by_value.sort()
+    tracked := w.part_uses(b, cx, &mut moved)
+    for sub in 0..w.domains.len():
+        w.index(b, word(sub), &tracked)
+    let mut s = flow(0)
+    for sub in 0..b.sub_root.len():
+        n := w.domains[sub].at.len()
+        if n == 0:
+            continue
+        w.sub = sub
+        s.arena.words = (n + 63) / 64
+        st := s.arena.alloc()
+        _ := forward(b, topo, &mut s, &mut w, b.sub_root[sub], st)
+        s.arena.free(st)
+    errs.append(&mut w.errs)
+    s.arena.work
+
+impl['t] Walk['t]:
+    # Finds each use through what may point into a moved part of a local
+    # that a reference reaches, 64 parts at a time, and gives the parts
+    # whose every such use it found: no value into one escapes. A read
+    # through an unknown reference cannot reach those.
+    fn part_uses(
+        &mut self,
+        b: &Body,
+        cx: *dyn OwnCx,
+        moved: &mut List[(u32, u32, u32)],
+    ) -> Set[(u32, u32)]:
+        let mut framed: Set[u32] = Set::new()
+        for i in 0..b.len():
+            if b.tags[i] == REF && b.b[i] & REF_FRAME != 0:
+                match view(b, b.a[i]).local():
+                    .Some(l) => _ := framed.insert(l)
+                    .None => pass
+        moved.sort()
+        # One place word stands for a bit.
+        moved.dedup_by_key(fn(m: &(u32, u32, u32)) -> (u32, u32): (m._0, m._1))
+        let mut targets: List[(u32, u32)] = []
+        let mut names: List[(u32, u32)] = []
+        for (sub, bit, w) in &*moved:
+            p := view(b, w)
+            match p.local():
+                .Some(l) =>
+                    if !p.whole() && (framed.contains(&l) || self.al.addressed[usize(l)]):
+                        targets.push((l, w))
+                        names.push((sub, bit))
+                .None => pass
+        let mut tracked: Set[(u32, u32)] = Set::new()
+        let from: usize = 0
+        while from < targets.len():
+            to := min(from + 64, targets.len())
+            let mut found: List[Reached] = []
+            escaped := part_uses(b, cx, targets.slice(from, to), &mut found)
+            for r in &found:
+                if !r.drop_only:
+                    let (sub, bit) = names[from + r.bit]
+                    self.parts.push((r.inst, sub, bit))
+            for k in from..to:
+                if escaped & (1u64 << u64(k - from)) == 0:
+                    _ := tracked.insert(names[k])
+            from = to
+        self.parts.sort()
+        self.parts.dedup()
+        tracked
+
+    # Fills domain `sub`'s index of direct places and of the places other
+    # roots reach.
+    fn index(&mut self, b: &Body, sub: u32, tracked: &Set[(u32, u32)]) -> void:
+        al := self.al
+        let mut d = &mut self.domains[usize(sub)]
+        for k in 0..d.at.len():
+            bit := word(k)
+            i := usize(d.at[k])
+            s := al.spots[i]
+            direct := al.direct[i]
+            if direct != NOWHERE && direct != s:
+                next := word(d.slots.len())
+                slot := d.direct.bind(&al.paths, direct.root, direct.path, next)
+                if slot == next:
+                    d.slots.push([])
+                d.slots[usize(slot)].push(bit)
+            # A whole local's move or drop empties that local alone, never
+            # the storage its old value owned. A move out of a reference
+            # held in a local leaves the storage as it was: only the place
+            # itself is out until it is refilled (`own::place_moves`).
+            local := al.local(s).is_some()
+            referent := local && b.tags[i] == READ && al.starts_deref(s)
+            if local && s.path == ROOT_PATH || referent || tracked.contains(&(sub, bit)):
+                continue
+            if al.reachable(s):
+                mark(&mut d.reachable, bit)
+                if al.through(s):
+                    mark(&mut d.through, bit)
+
+    # Whether emptying `p` at `e` empties what a read of `q` reads.
+    fn covers(&self, b: &Body, e: usize, q: usize) -> bool:
+        al := self.al
+        p := al.spots[e]
+        r := al.spots[q]
+        if al.local(p).is_some():
+            # A move of a whole local empties its slot, not the storage its
+            # value owns, and a drop ends the local's own hold: one that a
+            # reference or a closure reaches lives in a cell whose holders
+            # keep it. So only a read of the local itself sees it empty.
+            if p.path == ROOT_PATH:
+                return p.root == r.root
+            # Reading a reference reads its address, not the referent that
+            # a move left out: what a callee given it may touch is
+            # `own::place_moves`' claim, from the callee's summary.
+            if b.tags[e] == READ && al.starts_deref(p) && r.path == ROOT_PATH && p.root == r.root:
+                return false
+            # A parameter's referent was there before the call, so a place
+            # behind a parameter no store replaces lies outside every local
+            # the body's own storage holds.
+            l := usize(al.local(p).unwrap_or(0))
+            if !al.has_deref(p) && b.local_flags[l] & L_PARAM == 0:
+                k := al.param(b, r)
+                changed := L_ASSIGNED | L_CAPTURED_ASSIGNED
+                if k != NONE && b.local_flags[usize(k)] & changed == 0:
+                    return false
+        if al.direct[e] != NOWHERE && al.direct[q] != NOWHERE:
+            return al.overlap(al.direct[e], al.direct[q])
+        al.overlap(p, r)
+
+    # The live places that may share `q`'s storage by path, onto `out`.
+    fn same_root(&self, s: Spot, out: &mut List[u32]) -> void:
+        d := &self.domains[self.sub]
+        for (bit, _) in &d.raw.aliases(&self.al.paths, s.root, s.path):
+            out.push(bit)
+
+    # The first emptied place in state `st` that the read `x` meets.
+    fn met(&self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> u32?:
+        al := self.al
+        d := &self.domains[self.sub]
+        i := usize(x)
+        q := al.spots[i]
+        let mut near: List[u32] = []
+        self.same_root(q, &mut near)
+        direct := al.direct[i]
+        if direct != NOWHERE:
+            if direct != q:
+                self.same_root(direct, &mut near)
+            for (slot, _) in &d.direct.aliases(&al.paths, direct.root, direct.path):
+                near.extend(d.slots[usize(slot)].clone())
+        s.work += near.len()
+        let first: u32? = .None
+        for bit in &near:
+            if first.is_none_or(fn(f): *bit < f) && s.get(st, *bit):
+                if self.covers(b, usize(d.at[usize(*bit)]), i):
+                    first = .Some(*bit)
+        sub := word(self.sub)
+        let k = self.parts.partition_point(fn(p): p._0 < x)
+        while k < self.parts.len() && self.parts[k]._0 == x:
+            let (_, of, bit) = self.parts[k]
+            k += 1
+            if of != sub || !s.get(st, bit) || first.is_some_and(fn(f): f <= bit):
+                continue
+            # Where both name a local's own storage, the paths are exact.
+            if direct == NOWHERE || al.direct[usize(d.at[usize(bit)])] == NOWHERE:
+                first = .Some(bit)
+        if !al.reachable(q):
+            return first
+        rows := if al.through(q): &d.reachable else: &d.through
+        if rows.is_empty():
+            return first
+        row := s.row(st)
+        for (at, mask) in rows:
+            let bits = row[at] & mask
+            while bits != 0:
+                bit := word(at * 64) + bits.trailing_zeros()
+                bits &= bits - 1
+                if first.is_some_and(fn(f): f <= bit):
+                    return first
+                if self.covers(b, usize(d.at[usize(bit)]), i):
+                    return .Some(bit)
+        first
+
+    fn check(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        if self.reported.contains(&x):
+            return
+        let .Some(bit) = self.met(b, x, s, st) else:
+            return
+        e := self.domains[self.sub].at[usize(bit)]
+        _ := self.reported.insert(x)
+        fn text(b: &Body, i: u32) -> string:
+            match b.decode_place(b.a[usize(i)]):
+                .Some(p) => p.text()
+                .None => "a malformed place"
+        by := TAG_NAMES[usize(b.tags[usize(e)])]
+        what := "a read of ${text(b, x)} after ${text(b, e)} is emptied, first by `$by` at %$e"
+        self.errs.push(VerifyError { invariant: 23, inst: x, what })
+
+impl['t] Forward for Walk['t]:
+    fn suites_from(&self) -> Suites:
+        .FromExits
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        self.enter(b, x, s, st)
+        i := usize(x)
+        if b.tags[i] == READ:
+            self.check(b, x, s, st)
+        else if b.tags[i] == STORE:
+            q := self.al.spots[i]
+            if q != NOWHERE:
+                for (bit, whole) in &self.domains[self.sub].raw.aliases(
+                    &self.al.paths,
+                    q.root,
+                    q.path,
+                ):
+                    if whole:
+                        s.set(st, bit, false)
+        if self.bit[i] != NONE:
+            s.set(st, self.bit[i], true)
+
+    # A new value of `x`, in a loop's next round, is whole.
+    fn enter(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        let k = self.by_value.partition_point(fn(r): r._0 < x)
+        while k < self.by_value.len() && self.by_value[k]._0 == x:
+            let (_, bit, sub) = self.by_value[k]
+            if usize(sub) == self.sub:
+                s.set(st, bit, false)
+            k += 1
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.own.draft.{PAIR, POINTER, TEXT, draft, facts, taking}
+    use pkg.own.frame_lends.reference_uses
+    use pkg.tir.body.{Proj, READ_BORROW, READ_COPY, REF_LOCAL}
+    use pkg.tir.owned.alias.aliases
+    use pkg.tir.owned.rows_cases.{accept, refuse, rejects}
+    use pkg.tir.topo.topology
+
+    fn found(b: &Body) -> List[string]:
+        cx := taking()
+        al := aliases(b, cx, reference_uses(b, cx).escaping)
+        let mut errs: List[VerifyError] = []
+        _ := emptied(b, &topology(b), cx, &al, &mut errs)
+        [for e in errs => e.what]
+
+    it("a move empties a local until a store refills it"):
+        for refills in [true, false]:
+            let mut d = draft()
+            l := d.local(TEXT)
+            d.eat(d.b.get(l, READ_MOVE, TEXT, 1))
+            if refills:
+                d.b.set(l, d.make(TEXT), 1)
+            _ := d.copy(l, TEXT)
+            rejects(found(&d.body()), if refills: "" else: "a read of [\$0] after [\$0] is emptied")
+
+    it("a drop empties what it drops"):
+        for early in [true, false]:
+            let mut d = draft()
+            v := d.make(PAIR)
+            if early:
+                _ := d.drop_value(v)
+            _ := d.of(v, [.Field(1)], READ_COPY, TEXT)
+            if !early:
+                _ := d.drop_value(v)
+            rejects(found(&d.body()), if early: "first by `Drop`" else: "")
+
+    it("a moved field leaves its sibling, and the whole is not whole"):
+        fn after(proj: List[Proj]) -> List[string]:
+            let mut d = draft()
+            l := d.local(PAIR)
+            d.eat(d.part(l, [.Field(0)], READ_MOVE, TEXT))
+            _ := d.part(l, proj, READ_COPY, TEXT)
+            found(&d.body())
+        accept(after([.Field(1)]))
+        refuse(after([.Field(0)]), "is emptied")
+        refuse(after([]), "is emptied")
+
+    it("a store to a field does not refill the whole"):
+        let mut d = draft()
+        l := d.local(PAIR)
+        d.eat(d.copy(l, TEXT))
+        d.eat(d.b.get(l, READ_MOVE, PAIR, 1))
+        d.put(l, [.Field(0)], d.make(TEXT))
+        _ := d.part(l, [.Field(1)], READ_COPY, TEXT)
+        refuse(found(&d.body()), "is emptied")
+
+    it("a move on one of two paths empties what follows them"):
+        let mut d = draft()
+        c := d.param(0)
+        l := d.local(TEXT)
+        d.choose(c, fn(d): d.eat(d.b.get(l, READ_MOVE, TEXT, 1)), fn(d): d.look(d.copy(l, TEXT)))
+        _ := d.copy(l, TEXT)
+        errs := found(&d.body())
+        assert_equal(errs.len(), 1)
+        refuse(errs, "is emptied")
+
+    it("a move in a loop empties the next round, unless its value is new"):
+        for fresh in [true, false]:
+            let mut d = draft()
+            c := d.param(0)
+            outer := d.make(PAIR)
+            d.repeat(c, fn(d):
+                v := if fresh: d.make(PAIR) else: outer
+                d.look(d.of(v, [.Field(0)], READ_COPY, TEXT))
+                d.eat(d.of(v, [], READ_MOVE, PAIR))
+            )
+            rejects(found(&d.body()), if fresh: "" else: "is emptied")
+
+    it("a read through a local reference sees its referent's field move"):
+        for field in [0u32, 1]:
+            let mut d = draft()
+            l := d.local(PAIR)
+            r := d.binding(POINTER)
+            d.b.set(r, d.reference(l, REF_LOCAL), 1)
+            d.eat(d.part(l, [.Field(0)], READ_MOVE, TEXT))
+            _ := d.part(r, [.Deref, .Field(field)], READ_COPY, TEXT)
+            rejects(found(&d.body()), if field == 0: "is emptied" else: "")
+
+    it("an unknown reference may see an addressed local's field move"):
+        for shared in [true, false]:
+            let mut d = draft()
+            p := d.empty(POINTER)
+            d.b.set(p, d.make(POINTER), 1)
+            l := d.local(PAIR)
+            if shared:
+                d.b.set(p, d.reference(l, 0), 1)
+            d.eat(d.part(l, [.Field(0)], READ_MOVE, TEXT))
+            _ := d.part(p, [.Deref, .Field(0)], READ_COPY, TEXT)
+            rejects(found(&d.body()), if shared: "is emptied" else: "")
+
+    it("a parameter's referent is apart from the body's own locals"):
+        let mut d = draft()
+        p := d.param(POINTER)
+        l := d.local(PAIR)
+        held := d.empty(POINTER)
+        d.b.set(held, d.reference(l, 0), 1)
+        d.eat(d.part(l, [.Field(0)], READ_MOVE, TEXT))
+        _ := d.part(p, [.Deref, .Field(0)], READ_COPY, TEXT)
+        accept(found(&d.body()))
+
+    it("a counted reference that takes the local's hold empties the local"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        _ := d.reference(l, REF_TAKES)
+        _ := d.copy(l, TEXT)
+        refuse(found(&d.body()), "first by `Ref`")
+
+    it("fields moved and read one by one take linear work, at any depth"):
+        fn work(width: u32, depth: usize) -> usize:
+            let mut d = draft()
+            l := d.local(PAIR)
+            fn at(depth: usize, k: u32) -> List[Proj]:
+                let mut path: List[Proj] = []
+                for _ in 0..depth:
+                    path.push(.Field(0))
+                path.push(.Field(k))
+                path
+            for k in 0..width:
+                d.look(d.part(l, at(depth, k), READ_COPY, TEXT))
+                d.eat(d.part(l, at(depth, k), READ_MOVE, TEXT))
+            b := d.body()
+            al := aliases(&b, facts(), List::filled(b.local_ty.len(), false))
+            let mut errs: List[VerifyError] = []
+            n := emptied(&b, &topology(&b), facts(), &al, &mut errs)
+            assert_equal(errs.len(), 0)
+            n
+        small := work(100, 1)
+        assert(work(1000, 1) <= small * 11, "100 fields take $small")
+        assert_equal(work(100, 20), small)

@@ -1,0 +1,71 @@
+## The nesting depth of a type, which the instantiation limits read: a
+## port of `hd_mono::type_depth`. Each new type and edge is visited a
+## constant number of times, on an explicit stack.
+use pkg.types.pool.Pool
+
+pub struct Depths:
+    done: Map[u32, u32]
+    ## Types popped and edges read: the counted test's work.
+    pub work: usize
+
+pub fn depths() -> Depths:
+    Depths { done: {}, work: 0 }
+
+impl Depths:
+    ## One more than the deepest part of `root`; a type of no parts is 1.
+    pub fn of(&mut self, pool: &Pool, root: u32) -> u32:
+        let mut stack: List[(u32, bool)] = [(root, false)]
+        let mut kids: List[u32] = []
+        while true:
+            let .Some((ty, ready)) = stack.pop() else:
+                break
+            self.work += 1
+            if self.done.contains_key(&ty):
+                continue
+            kids.clear()
+            pool.children(ty, &mut kids)
+            self.work += kids.len()
+            if !ready && kids.any(fn(k): !self.done.contains_key(k)):
+                # Interned parts form a DAG: declared recursion is no part.
+                stack.push((ty, true))
+                for k in &kids:
+                    stack.push((*k, false))
+                continue
+            let depth: u32 = 0
+            for k in &kids:
+                d := self.done[k]
+                if d > depth:
+                    depth = d
+            self.done[ty] = depth.saturating_add(1)
+        self.done[&root]
+
+tests:
+    use pkg.types.intern.NONE
+    use pkg.types.pool.{I32, STRING, TyData, new_pool}
+
+    it("bounds, arguments and an associated type's self all nest"):
+        let mut pool = new_pool()
+        i32_ty := u32(I32)
+        tuple := pool.product(pool.list(&[i32_ty]), NONE)
+        args := pool.list(&[tuple])
+        opaque := pool.intern_ty(&.Opaque(1, 0, false, args, i32_ty))
+        assoc := pool.intern_ty(&.Assoc(2, 3, opaque, args))
+        let mut memo = depths()
+        assert_equal(memo.of(&pool, opaque), 3)
+        assert_equal(memo.of(&pool, assoc), 4)
+        outer := pool.list(&[assoc])
+        through := pool.intern_ty(&.Assoc(2, 3, i32_ty, outer))
+        assert_equal(memo.of(&pool, through), 5)
+
+    it("a shared part is visited once, whatever its width and depth"):
+        for (width, depth) in [(100usize, 20u32), (1000, 20), (2, 900)]:
+            let mut pool = new_pool()
+            let ty = u32(STRING)
+            for _ in 0..depth:
+                ty = pool.product(pool.list(&List::filled(width, ty)), NONE)
+            let mut memo = depths()
+            assert_equal(memo.of(&pool, ty), depth + 1)
+            assert(memo.work <= 5 * width * usize(depth) + 5)
+            before := memo.work
+            _ := memo.of(&pool, ty)
+            assert_equal(memo.work, before + 1)

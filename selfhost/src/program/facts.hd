@@ -1,0 +1,111 @@
+## What the driver says of a type, an item and a callee: each one answer that
+## holds every fact of it, so the program asks once for each
+## (`crates/hd_driver/src/opt_stage.rs` writes them).
+use pkg.inline.allocations.CallMemory
+use pkg.mono.lanes.Shape
+use pkg.types.wire.Reader
+
+let DROPS: u32 = 1
+let COUNTED: u32 = 2
+let COPIES: u32 = 4
+let OPEN: u32 = 8
+let TRACKED: u32 = 16
+let DROP_HOOK: u32 = 32
+
+pub struct TypeFacts:
+    flags: u32
+    pub variants: usize? = .None
+    pub shape: Shape? = .None
+
+impl TypeFacts:
+    pub fn drops(&self) -> bool:
+        self.flags & DROPS != 0
+
+    pub fn counted(&self) -> bool:
+        self.flags & COUNTED != 0
+
+    pub fn copies(&self) -> bool:
+        self.flags & COPIES != 0
+
+    pub fn open(&self) -> bool:
+        self.flags & OPEN != 0
+
+    pub fn tracked(&self) -> bool:
+        self.flags & TRACKED != 0
+
+    ## Whether the type itself has a `Drop`, its parts aside.
+    pub fn hooked(&self) -> bool:
+        self.flags & DROP_HOOK != 0
+
+## The facts that prove nothing, for a type the driver was not asked about.
+pub fn unknown_type() -> TypeFacts:
+    TypeFacts { flags: DROPS | COUNTED | OPEN | TRACKED | DROP_HOOK }
+
+pub fn read_type(r: &mut Reader) -> TypeFacts:
+    let mut out = TypeFacts { flags: r.u32() }
+    if r.u8() != 0:
+        out.variants = .Some(usize(r.u32()))
+    if r.u8() != 0:
+        lane := r.u8()
+        lanes := r.u32()
+        out.shape = .Some(Shape { lane, lanes, mask: r.u8() != 0 })
+    out
+
+let GUARDS: u32 = 1
+let FACTORY: u32 = 2
+let READS_FACT: u32 = 4
+let FREES: u32 = 8
+let HANDLE: u32 = 16
+
+pub struct ItemFacts:
+    flags: u32
+    pub intrinsic: string? = .None
+
+impl ItemFacts:
+    pub fn guards(&self) -> bool:
+        self.flags & GUARDS != 0
+
+    pub fn factory(&self) -> bool:
+        self.flags & FACTORY != 0
+
+    pub fn reads_fact(&self) -> bool:
+        self.flags & READS_FACT != 0
+
+    pub fn frees(&self) -> bool:
+        self.flags & FREES != 0
+
+    pub fn handle(&self) -> bool:
+        self.flags & HANDLE != 0
+
+pub fn unknown_item() -> ItemFacts:
+    ItemFacts { flags: GUARDS | HANDLE }
+
+pub fn read_item(r: &mut Reader) -> ItemFacts:
+    let mut out = ItemFacts { flags: r.u32() }
+    if r.u8() != 0:
+        out.intrinsic = .Some(r.str())
+    out
+
+pub struct CallFacts:
+    pub writes: bool = true
+    pub memory: CallMemory = .None
+    ## The item and arguments a trait call chosen as an impl runs.
+    pub target: (u32, u32)? = .None
+
+## All but the target, whose ids are rows of the answer's tables.
+pub fn read_call(r: &mut Reader) -> CallFacts:
+    writes := r.u8() != 0
+    kind := r.u8()
+    k := u32(r.u8())
+    let memory: CallMemory = .None
+    if kind == 1:
+        memory = .Allocate
+    else if kind == 2:
+        memory = .Derive(k)
+    else if kind == 3:
+        memory = .Write(k)
+    else if kind == 4:
+        memory = .Load(k)
+    else if kind == 5:
+        memory = .Address(k)
+    CallFacts { writes, memory }

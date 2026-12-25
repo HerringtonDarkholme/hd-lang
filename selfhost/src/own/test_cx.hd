@@ -1,0 +1,256 @@
+## A small environment for the ownership passes' unit tests: the facts are
+## lists of made-up types and callees, and each question's default is the
+## cautious answer `OwnCx` documents.
+use pkg.own.cx.{CallMemory, OwnCx, ParameterMode, Pass, Tri, Writes}
+use pkg.tir.body.{Body, Callee}
+use pkg.types.intern.NONE
+
+pub struct TestCx:
+    ## Types with a counted leaf; no instance copies `unique` ones, and an
+    ## instance decides for `open` ones.
+    pub counted: List[u32] = []
+    pub unique: List[u32] = []
+    pub open: List[u32] = []
+    ## Types that hold a `Drop`, and those with one of their own.
+    pub hooked: List[u32] = []
+    pub own_hook: List[u32] = []
+    ## Local reference types, those that are mutable, and `*T` types.
+    pub local_refs: List[u32] = []
+    pub mutable: List[u32] = []
+    pub pointers: List[u32] = []
+    pub targets: Map[u32, u32] = {}
+    ## Collection types.
+    pub lists: List[u32] = []
+    ## A type's parts, by variant or `NONE`.
+    pub types: Map[(u32, u32), List[u32]] = {}
+    ## Callees that take their arguments' counts, and that write memory.
+    pub takes: List[u32] = []
+    pub writes: List[u32] = []
+    ## Callees that return a loan of an argument, that return a view of one,
+    ## and whose result needs a stated count.
+    pub returns_loan: Map[u32, u32] = {}
+    pub returns_view: Map[u32, u32] = {}
+    pub retained: List[u32] = []
+    ## Callees that view their first argument's memory, and that write
+    ## through it.
+    pub views: List[u32] = []
+    pub pokes: List[u32] = []
+    ## Trait values, conversions that load an erased owner, and function
+    ## types that suspend.
+    pub traits: List[u32] = []
+    pub widens: List[(u32, u32)] = []
+    pub suspending: List[u32] = []
+    ## Parameters the body borrows, and whether they are references.
+    pub lent_params: List[usize] = []
+    pub ref_params: bool = false
+    pub suspends: bool = false
+
+fn def_of(callee: &Callee) -> u32:
+    match callee:
+        .Item(def, _) => def
+        _ => NONE
+
+impl OwnCx for TestCx:
+    fn parameter_mode(&self, ty: u32, function: bool) -> ParameterMode:
+        if self.counted.contains(&ty): .Owned else: .Uncounted
+
+    fn copies_collection(&self, ty: u32) -> bool:
+        self.lists.contains(&ty)
+
+    fn cold_parameter_transfers(&self, item: u32, ty: u32) -> bool:
+        false
+
+    fn declares_binding(&self, init: u32, global: u32) -> bool:
+        false
+
+    fn temporary_owner_name(&self) -> u32:
+        NONE
+
+    fn parameter_count(&self, item: u32) -> usize?:
+        .None
+
+    fn holds_drop(&self, ty: u32) -> Tri:
+        if self.hooked.contains(&ty): .Yes else: .No
+
+    fn by_address(&self, ty: u32) -> Tri:
+        .No
+
+    fn own_drop(&self, ty: u32) -> Tri:
+        if self.own_hook.contains(&ty): .Yes else: .No
+
+    fn function_suspends(&self, ty: u32) -> bool:
+        self.suspending.contains(&ty)
+
+    fn function_has_requirement_row(&self, ty: u32) -> bool:
+        false
+
+    fn dynamic_receiver_may_load(&self, callee: &Callee, receiver: u32) -> bool:
+        false
+
+    fn call_has_requirement_context(&self, callee: &Callee) -> bool:
+        false
+
+    fn has_requirement_row(&self, item: u32) -> bool:
+        false
+
+    fn returned_loan(&self, callee: &Callee) -> u32?:
+        self.returns_loan.get(&def_of(callee)).copied()
+
+    fn retains_result(&self, callee: &Callee) -> bool:
+        self.retained.contains(&def_of(callee))
+
+    fn shared_argument(&self, callee: &Callee) -> u32?:
+        self.returned_loan(callee).or_else(fn(): self.returns_view.get(&def_of(callee)).copied())
+
+    fn call_reads_storage_only(&self, callee: &Callee) -> bool:
+        false
+
+    fn counted(&self, ty: u32) -> bool:
+        self.counted.contains(&ty)
+
+    fn may_frame_referent(&self, ty: u32) -> bool:
+        false
+
+    fn single_counted_address(&self, ty: u32) -> bool:
+        self.pointers.contains(&ty)
+
+    fn thin_counted_reference(&self, ty: u32) -> bool:
+        self.pointers.contains(&ty)
+
+    fn reference_target(&self, ty: u32) -> u32?:
+        self.targets.get(&ty).copied()
+
+    fn trait_value_widens(&self, from: u32, to: u32) -> bool:
+        self.widens.contains(&(from, to))
+
+    fn plain_reference(&self, ty: u32) -> bool:
+        self.local_refs.contains(&ty)
+
+    fn tracked(&self, ty: u32) -> bool:
+        self.counted.contains(&ty)
+
+    fn reference(&self, ty: u32) -> (u32, bool)?:
+        .Some((self.targets.get(&ty).copied()?, false))
+
+    fn input_transfers(&self, ty: u32) -> bool:
+        false
+
+    fn mutable_ref(&self, ty: u32) -> bool:
+        self.mutable.contains(&ty)
+
+    fn is_map(&self, ty: u32) -> bool:
+        false
+
+    fn list_element(&self, ty: u32) -> u32?:
+        .None
+
+    fn wrapping_add(&self, callee: &Callee) -> bool:
+        false
+
+    fn pointer_ref(&self, callee: &Callee) -> bool:
+        false
+
+    fn plain_result(&self, callee: &Callee) -> bool:
+        false
+
+    fn raw_addresses(&self, callee: &Callee) -> u32:
+        if self.pokes.contains(&def_of(callee)): 1 else: 0
+
+    fn passes(&self, callee: &Callee, k: usize, n: usize) -> Pass:
+        if self.takes.contains(&def_of(callee)): .Owned else: .Lent
+
+    fn cold_argument_transfers(&self, callee: &Callee, k: usize, n: usize) -> bool:
+        false
+
+    fn call_argument_may_own(&self, callee: &Callee, k: usize, n: usize) -> bool:
+        false
+
+    fn pass_value(&self, fn_ty: u32, k: usize, n: usize) -> Pass:
+        .Owned
+
+    fn function_lends_counts(&self, fn_ty: u32, k: usize, n: usize) -> bool:
+        false
+
+    fn keeps(&self, callee: &Callee, k: usize, n: usize) -> bool:
+        true
+
+    fn stores_arg(&self, callee: &Callee, into: usize, from: usize) -> bool:
+        true
+
+    fn may_write(&self, callee: &Callee) -> bool:
+        self.writes.contains(&def_of(callee))
+
+    fn call_writes(&self, callee: &Callee) -> Writes:
+        Writes { external: self.may_write(callee) }
+
+    fn call_memory(&self, callee: &Callee) -> CallMemory:
+        if self.views.contains(&def_of(callee)): .Derive(0) else: .Nothing
+
+    fn local_ref_param(&self, item: u32, k: usize, n: usize) -> bool:
+        self.ref_params
+
+    fn in_place_struct(&self, ty: u32) -> bool:
+        false
+
+    fn trait_value(&self, ty: u32) -> bool:
+        self.traits.contains(&ty)
+
+    fn received(&self, item: u32, k: usize, n: usize) -> Pass:
+        if self.lent_params.contains(&k): .Lent else: .Owned
+
+    fn suspending(&self, item: u32) -> bool:
+        self.suspends
+
+    fn entry_root(&self, item: u32) -> bool:
+        true
+
+    fn holds_coll(&self, ty: u32) -> bool:
+        self.lists.contains(&ty)
+
+    fn holds_ref(&self, ty: u32) -> bool:
+        self.local_refs.contains(&ty) || self.pointers.contains(&ty)
+
+    fn holds_suspension(&self, ty: u32) -> bool:
+        false
+
+    fn holds_local_ref(&self, ty: u32) -> bool:
+        self.local_refs.contains(&ty)
+
+    fn function_value(&self, ty: u32) -> bool:
+        false
+
+    fn closure_object(&self, ty: u32) -> bool:
+        false
+
+    fn lends(&self, from: u32, to: u32) -> bool:
+        false
+
+    fn counted_refs_only(&self, ty: u32) -> bool:
+        self.pointers.contains(&ty)
+
+    fn copies(&self, ty: u32) -> Tri:
+        if self.unique.contains(&ty): .No else if self.open.contains(&ty): .Maybe else: .Yes
+
+    fn summarizes(&self) -> bool:
+        false
+
+    fn param_fields(&self, callee: &Callee, k: usize) -> List[u32]?:
+        .None
+
+    fn struct_fields(&self, ty: u32) -> List[u32]?:
+        self.parts(ty, .None)
+
+    fn parts(&self, ty: u32, variant: u32?) -> List[u32]?:
+        .Some(self.types.get(&(ty, variant.unwrap_or(NONE)))?.clone())
+
+    fn drop_parts(&self, ty: u32, variant: u32?) -> List[u32]?:
+        self.parts(ty, variant)
+
+    fn empty_variants(&self, ty: u32) -> List[bool]?:
+        .None
+
+    fn shared_place(&self, b: &Body, w: u32) -> bool:
+        false
+
+    fn room_pointer(&self, b: &Body, w: u32) -> bool:
+        false

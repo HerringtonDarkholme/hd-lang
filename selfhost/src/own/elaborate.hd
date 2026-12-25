@@ -1,0 +1,951 @@
+## The exit set and drop elaboration as statements, after the passes'
+## verifier, as rustc elaborates drops after borrow checking: a port of
+## `hd_tir::own::elaborate`.
+##
+## Each release of a place goes under the drop flags
+## ([`pkg.own.drop_flags`]) its drops read: the place's own flag guards it
+## all; with flags under it, it drops whole when they all hold, else each
+## part the same way (rustc's open drop), so the hook of a partly moved
+## value never runs. A parameter with no flag releases under whether the
+## instance owns it. The releases: a `Drop`, a cancel block's `Release` of
+## a value, what a `Store` overwrites, and the exit set at a root's end,
+## inline, and for each `return` and cancel exit in the sub-body's exit
+## chain ([`Body.exit_tree`]). A value that a `return` does not consume
+## takes the caller's count first, a stated `Retain`.
+##
+## The exit chain is rustc's `DropTree`: nodes of (drop, next), each made
+## once, and ways out that branch in. The members run youngest first, by
+## where the body first names each in emission order. A way out enters at
+## the youngest member named before it and falls through the older ones: a
+## member named only after it holds nothing there. A member that known-null
+## finds empty at a way out is not on its path at all. A sub-body with one
+## way out that releases anything writes the exit set where it stands. A
+## cell keeps its flags in its layout. A flag no release reads goes with
+## the statements that write it.
+##
+## Cost: one walk and a consumer census, then per release the flags at and
+## under its place and the fields on their paths, which is the output's
+## size; the chains O(ways in + known-empty rows + nodes); one scan for
+## unread flags; one renumbering.
+use std.cmp.Ordering
+use std.collections.Set
+use std.mem.replace
+use std.testing.{assert, assert_equal}
+use pkg.own.cold
+use pkg.own.cx.OwnCx
+use pkg.own.drop_flags.{
+    cells,
+    is_local,
+    key_of,
+    key_ty,
+    leaves_no_place,
+    local_of,
+    part_read_only,
+    reads_flags,
+    step_words,
+    word_of,
+}
+use pkg.own.scopes.{Span, place}
+use pkg.own.shape.{consumers, tracked}
+use pkg.own.storage.declarations
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    ELABORATED,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    READ_COPY,
+    READ_MOVE,
+    RETURN_BORROWED,
+    RETURN_CANCELLED,
+    is_const,
+    word,
+}
+use pkg.tir.count.{
+    AT_EXIT,
+    AT_VALUE,
+    Info,
+    OLD_VALUE,
+    PART_LOCAL,
+    PART_RESULT,
+    R_CANCELLED,
+    R_EXIT_DROP,
+    R_LAST_USE,
+    R_OVERWRITTEN,
+    after,
+    has_info,
+    member,
+    read_info,
+}
+use pkg.tir.exits.{cancel_block, param_owned}
+use pkg.tir.slots.{Operand, for_blocks}
+use pkg.tir.splice.{Insert, edits, push_record}
+use pkg.tir.tag.{
+    BLOCK,
+    BOX,
+    DROP,
+    FLAG_CLEAR,
+    FLAG_SET,
+    IF,
+    INTRINSIC,
+    I_CELL_FLAG,
+    I_EMPTY,
+    I_PARAM_OWNED,
+    OPS_A,
+    OPS_B,
+    OP_PLACE,
+    PRIM,
+    P_AND,
+    READ,
+    RELEASE,
+    RETAIN,
+    RETURN,
+    STORE,
+}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, I32, VOID}
+
+# A flagged path of a root: its step words and its flag local. A root's
+# are sorted, so the paths under a path follow it. A flag of `NONE` is
+# whether the instance owns the parameter that is the root.
+struct Path:
+    steps: List[u32]
+    flag: u32
+
+# The order of two paths' steps.
+fn compare(a: &List[u32], b: &List[u32]) -> Ordering:
+    let k: usize = 0
+    while k < a.len() && k < b.len():
+        if a[k] != b[k]:
+            return a[k].cmp(&b[k])
+        k += 1
+    a.len().cmp(&b.len())
+
+fn starts_with(a: &List[u32], prefix: &List[u32]) -> bool:
+    if a.len() < prefix.len():
+        return false
+    for k in 0..prefix.len():
+        if a[k] != prefix[k]:
+            return false
+    true
+
+## What the open drop asks of types: the parts it descends into
+## ([`OwnCx.drop_parts`]), and whether a cell's node of a type has drop
+## slots under it ([`OwnCx.counted`]): one with no counted reference and no
+## hook is one slot.
+pub trait Parts:
+    fn parts(&self, ty: u32, variant: u32?) -> List[u32]?
+    fn opens(&self, ty: u32) -> bool
+
+struct Asked:
+    cx: *dyn OwnCx
+
+impl Parts for Asked:
+    fn parts(&self, ty: u32, variant: u32?) -> List[u32]?:
+        self.cx.drop_parts(ty, variant)
+
+    fn opens(&self, ty: u32) -> bool:
+        self.cx.counted(ty)
+
+# A place the open drop is at: how deep it stands, its own flag's value,
+# the value that says all flags under it hold, its whole `Drop`, the rows
+# written so far, and its parts, with the rows of those already done.
+struct Opening:
+    depth: usize
+    own: u32
+    all: u32
+    leaf: u32
+    list: List[u32]
+    children: List[(List[u32], u32)]
+    next: usize = 0
+    parts: List[u32] = []
+
+# The rows being written, and the release being written: its root, its
+# flags, its `Drop`s' reason and source position.
+struct Elab:
+    types: *dyn Parts
+    flags: Map[u32, List[Path]] = {}
+    # Per local, whether it lives in a cell whose slots say what is whole.
+    cells: List[bool] = []
+    out: List[u32] = []
+    key: u32
+    paths: List[Path] = []
+    reason: u32 = 0
+    syn: u32 = NONE
+    # Per local, the sub-body it is a parameter of whose ownership the link
+    # decides, or `NONE`, and the sub-body of the release being written.
+    param_of: List[u32] = []
+    sub: u32 = 0
+
+impl Elab:
+    fn row(&self, b: &mut Body, tag: u8, a: u32, w: u32, ty: u32) -> u32:
+        b.tags.push(tag)
+        b.a.push(a)
+        b.b.push(w)
+        b.ty.push(ty)
+        b.syn.push(self.syn)
+        if !b.anchors.is_empty():
+            b.anchors.push(NONE)
+        word(b.len() - 1)
+
+    # `Intrinsic op` of the constant `k`, a `bool`.
+    fn intrinsic(&self, b: &mut Body, op: u32, k: u32) -> u32:
+        c := CONST_BIT | word(b.consts.len())
+        b.consts.push((u32(I32), u64(k)))
+        args := push_record(b, &[c])
+        self.row(b, INTRINSIC, op, args, u32(BOOL))
+
+    # Reads flag local `flag`; `NONE`: whether the instance owns the root.
+    fn read(&self, b: &mut Body, flag: u32) -> u32:
+        if flag == NONE && is_local(self.key):
+            return self.intrinsic(b, I_PARAM_OWNED, self.key & ~BARE_LOCAL)
+        self.row(b, READ, BARE_LOCAL | flag, READ_COPY, u32(BOOL))
+
+    fn arm(&self, b: &mut Body, list: &List[u32]) -> u32:
+        r := push_record(b, list)
+        self.row(b, BLOCK, r, NONE, u32(VOID))
+
+    # `If cond [yes, no]`, with no `no` arm when it is empty.
+    fn when(&self, b: &mut Body, cond: u32, yes: &List[u32], no: &List[u32]) -> u32:
+        first := self.arm(b, yes)
+        second := if no.is_empty(): NONE else: self.arm(b, no)
+        arms := push_record(b, &[first, second])
+        self.row(b, IF, cond, arms, u32(VOID))
+
+    # The parts the open drop descends into, as their steps and type: a
+    # struct's or tuple's fields, or each variant's payload fields.
+    fn children(&self, ty: u32) -> List[(List[u32], u32)]:
+        match self.types.parts(ty, .None):
+            .Some(fields) =>
+                return [for f in 0..fields.len() => ([PROJ_FIELD | word(f)], fields[f])]
+            .None => pass
+        let mut out: List[(List[u32], u32)] = []
+        let v: u32 = 0
+        while true:
+            let .Some(fields) = self.types.parts(ty, .Some(v)) else:
+                return out
+            for f in 0..fields.len():
+                out.push(([PROJ_VARIANT | v, PROJ_FIELD | word(f)], fields[f]))
+            v += 1
+
+    # Starts the open drop of the place at `steps`, of type `ty`, under its
+    # flags: each read stands before what it guards.
+    fn enter(&self, b: &mut Body, steps: &List[u32], ty: u32) -> Opening:
+        # The paths at and under `steps` are one sorted range: one search.
+        let at = self.paths.partition_point(fn(p: &Path): compare(&p.steps, steps) == .Less)
+        let own = NONE
+        if at < self.paths.len() && compare(&self.paths[at].steps, steps) == .Equal:
+            own = self.read(b, self.paths[at].flag)
+            at += 1
+        w := word_of(b, self.key, steps)
+        leaf := self.row(b, DROP, w, self.reason, u32(VOID))
+        let all = NONE
+        let mut list: List[u32] = [leaf]
+        while at < self.paths.len() && starts_with(&self.paths[at].steps, steps):
+            r := self.read(b, self.paths[at].flag)
+            if all == NONE:
+                all = r
+                list = [r]
+            else:
+                args := push_record(b, &[all, r])
+                all = self.row(b, PRIM, P_AND, args, u32(BOOL))
+                list.push(r)
+                list.push(all)
+            at += 1
+        let mut children: List[(List[u32], u32)] = []
+        if all != NONE:
+            children = self.children(ty)
+        Opening { depth: steps.len(), own, all, leaf, list, children }
+
+    # The same in a cell, or in the memory a `Deref` at the start reaches,
+    # whose drop slots say, per node, whether it and all under it are whole.
+    fn enter_cell(&self, b: &mut Body, steps: &List[u32], ty: u32) -> Opening:
+        w := word_of(b, self.key, steps)
+        all := self.intrinsic(b, I_CELL_FLAG, w)
+        leaf := self.row(b, DROP, w, self.reason, u32(VOID))
+        let mut children: List[(List[u32], u32)] = []
+        if self.types.opens(ty):
+            children = self.children(ty)
+        Opening { depth: steps.len(), own: NONE, all, leaf, list: [all], children }
+
+    # The rows of the open drop of the place at `from`, in evaluation
+    # order. The parts not done yet stand on a list, not the stack: a type
+    # nests as deep as the program writes it.
+    fn open(&self, b: &mut Body, from: List[u32], ty: u32, cell: bool) -> Result[List[u32], string]:
+        let mut steps = from
+        first := if cell: self.enter_cell(b, &steps, ty) else: self.enter(b, &steps, ty)
+        let mut stack: List[Opening] = [first]
+        while true:
+            top := stack.len() - 1
+            next := stack[top].next
+            if next < stack[top].children.len():
+                stack[top].next = next + 1
+                steps.truncate(stack[top].depth)
+                part := &stack[top].children[next]
+                for s in &part._0:
+                    steps.push(*s)
+                t := part._1
+                stack.push(if cell: self.enter_cell(b, &steps, t) else: self.enter(b, &steps, t))
+                continue
+            let .Some(done) = stack.pop() else:
+                return .Ok([])
+            let mut list = done.list
+            if cell:
+                list.push(self.when(b, done.all, &[done.leaf], &done.parts))
+            else if done.all != NONE:
+                # ruled out: the checker moves a part only out of a value
+                # laid out in place, whose parts `Parts` names.
+                if done.parts.is_empty():
+                    return .Err("a drop flag under a type that does not open")
+                list.push(self.when(b, done.all, &[done.leaf], &done.parts))
+            if done.own != NONE:
+                list = [done.own, self.when(b, done.own, &list, &[])]
+            if stack.is_empty():
+                return .Ok(list)
+            stack[top - 1].parts.extend(list)
+        .Ok([])
+
+    # Releases place `w` under its flags: a parameter's (`param`), with
+    # none, under whether the instance owns it.
+    fn release(&mut self, b: &mut Body, w: u32, reason: u32, param: bool) -> Result[void, string]:
+        let .Some(key) = key_of(b, w) else:
+            return .Err("a release of a place in no local or value")
+        self.key = key
+        self.reason = reason
+        self.paths = match self.flags.get(&key):
+            .Some(paths) => paths.clone()
+            .None =>
+                if param: [Path { steps: [], flag: NONE }] else: []
+        steps := step_words(b, w)
+        let ty = key_ty(b, key)
+        let variant: u32? = .None
+        for s in &steps:
+            if *s & PROJ_KIND == PROJ_VARIANT:
+                variant = .Some(*s & PROJ_INDEX)
+                continue
+            match self.types.parts(ty, variant):
+                .Some(parts) => ty = parts[usize(*s & PROJ_INDEX)]
+                .None => pass
+            variant = .None
+        # A parameter's release runs only where the instance owns it: a lent
+        # one's flags are never read (its own flag starts false).
+        let guard = is_local(key) && self.param_of[local_of(key)] == self.sub
+        for p in &self.paths:
+            guard = guard && p.flag != NONE
+        owned := if guard: self.read(b, NONE) else: NONE
+        let mut rows: List[u32] = []
+        if is_local(key) && reason == R_OVERWRITTEN && self.cells[local_of(key)]:
+            # What a store overwrites in a cell with drop slots: its slots
+            # say what is whole, under a slot's whole flag.
+            own := if self.paths.is_empty(): NONE else: self.read(b, self.paths[0].flag)
+            rows = self.open(b, steps, ty, true)?
+            if own != NONE:
+                rows = [own, self.when(b, own, &rows, &[])]
+        else:
+            rows = self.open(b, steps, ty, false)?
+        if owned != NONE:
+            rows = [owned, self.when(b, owned, &rows, &[])]
+        self.out.extend(rows)
+        .Ok(())
+
+    # The release of an exit-set member: the place under its flags, then a
+    # parameter's exit count.
+    fn member(&mut self, b: &mut Body, w: u32, count: u32) -> Result[void, string]:
+        self.release(b, w, R_EXIT_DROP, count != NONE)?
+        if count != NONE:
+            self.out.push(self.row(b, RELEASE, b.a[usize(count)], b.b[usize(count)], u32(VOID)))
+        .Ok(())
+
+    # Whether place `w` lies in a cell with drop slots.
+    fn slotted(&self, b: &Body, w: u32) -> bool:
+        match key_of(b, w):
+            .Some(k) => is_local(k) && self.cells[local_of(k)]
+            .None => false
+
+    # Whether a flag stands at or under place `w`.
+    fn flagged(&self, b: &Body, w: u32) -> bool:
+        let .Some(key) = key_of(b, w) else:
+            return false
+        let .Some(paths) = self.flags.get(&key) else:
+            return false
+        steps := step_words(b, w)
+        for p in paths:
+            if starts_with(&p.steps, &steps):
+                return true
+        false
+
+    fn take_out(&mut self) -> List[u32]:
+        replace(&mut self.out, [])
+
+# One node of a sub-body's exit chain: its block, and the node it runs
+# next, an earlier one, or `NONE` for the way out.
+struct Node:
+    blk: u32
+    next: u32
+
+# Each sub-body's exit chain, made as its ways out ask.
+struct Chains:
+    # Per row, its place in the order a backend emits it, from 1; `NONE` for
+    # a row no root reaches.
+    ord: List[u32]
+    # Per sub-body, its exit-set members the body names, as (where it first
+    # names one, its index in the exit set), sorted: oldest first.
+    members: List[List[(u32, u32)]]
+    # Per local, its member's place in its sub-body's `members`: the release
+    # of its place, not a parameter's exit count.
+    slot: List[u32]
+    nodes: List[List[Node]]
+    # Each run made so far, by (sub-body, the node it runs after its oldest
+    # member, that member): the nodes of consecutive members from it up.
+    runs: Map[(u32, u32, u32), List[u32]] = {}
+    # Per sub-body, whether two of its ways out release a member, so share a
+    # node; a lone one writes the exit set in place.
+    shared: List[bool]
+    # Each way out that enters a chain: (`Return`, sub-body, node).
+    exits: List[(u32, u32, u32)] = []
+
+# What one walk of the sub-bodies in emission order finds: each row's place
+# in it, where each local is first named, and the `Return`s, each with its
+# sub-body. A parameter or a capture is named from the start.
+struct Emission:
+    ord: List[u32]
+    first: List[u32]
+    returns: List[(u32, u32)] = []
+
+# One walk of each sub-body: a block's statements in order, then each one's
+# blocks and, after a point, its cancel block. O(rows).
+fn emission(b: &Body) -> Emission:
+    let mut out = Emission {
+        ord: List::filled(b.len(), NONE),
+        first: List::filled(b.local_ty.len(), NONE),
+    }
+    for l in &b.cap_local:
+        out.first[usize(*l)] = 0
+    for l in 0..b.local_ty.len():
+        if b.local_flags[l] & L_PARAM != 0:
+            out.first[l] = 0
+    let at: u32 = 0
+    let mut stack: List[u32] = []
+    let mut scratch: List[Operand] = []
+    let mut blocks: List[u32] = []
+    for s in 0..b.sub_root.len():
+        if usize(b.sub_root[s]) >= b.len():
+            continue
+        stack.push(b.sub_root[s])
+        while true:
+            let .Some(x) = stack.pop() else:
+                break
+            i := usize(x)
+            tag := b.tags[i]
+            if tag == BLOCK:
+                from := usize(b.a[i]) + 1
+                n := b.record_len(b.a[i])
+                for k in 0..n:
+                    m := b.extra[from + n - 1 - k]
+                    if b.tags[usize(m)] != BLOCK:
+                        stack.push(m)
+                continue
+            at += 1
+            out.ord[i] = at
+            if tag == RETURN:
+                out.returns.push((word(s), x))
+            # What may put a count in a local names it: a place rooted at it
+            # (a store, or a reference a call writes through), or the box of
+            # its cell.
+            if OPS_A[usize(tag)] == OP_PLACE:
+                name(&mut out.first, view(b, b.a[i]).local(), at)
+            if OPS_B[usize(tag)] == OP_PLACE:
+                name(&mut out.first, view(b, b.b[i]).local(), at)
+            if tag == BOX:
+                name(&mut out.first, .Some(b.a[i]), at)
+            match cancel_block(b, x):
+                .Some(blk) => stack.push(blk)
+                .None => pass
+            blocks.clear()
+            for_blocks(b, i, &mut scratch, &mut blocks)
+            blocks.reverse()
+            for blk in &blocks:
+                stack.push(*blk)
+    out
+
+fn name(first: &mut List[u32], local: u32?, at: u32) -> void:
+    let .Some(l) = local else:
+        return
+    if usize(l) < first.len() && first[usize(l)] == NONE:
+        first[usize(l)] = at
+
+# A sub-body's exit set: its exit `Drop`s, then its parameters', each a
+# place word and the count statement it moves, or `NONE`.
+type ExitSet = List[(u32, u32)]
+
+fn chains(b: &Body, exit: &List[ExitSet]) -> Chains:
+    walk := emission(b)
+    let mut members: List[List[(u32, u32)]] = []
+    let mut slot: List[u32] = List::filled(b.local_ty.len(), NONE)
+    for set in exit:
+        let mut named: List[(u32, u32)] = []
+        for k in 0..set.len():
+            at := walk.first[local_of(set[k]._0)]
+            if at != NONE:
+                named.push((at, word(k)))
+        named.sort()
+        for pos in 0..named.len():
+            let (w, count) = set[usize(named[pos]._1)]
+            if count == NONE:
+                slot[local_of(w)] = word(pos)
+        members.push(named)
+    let mut out = Chains {
+        ord: walk.ord,
+        members,
+        slot,
+        nodes: [for _ in 0..exit.len() => []],
+        shared: List::filled(exit.len(), false),
+    }
+    # Its ways out that release a member: two of them share.
+    let mut used: List[bool] = List::filled(exit.len(), false)
+    let mut skip: List[u32] = []
+    for (s, x) in &walk.returns:
+        k := out.prefix(b, usize(s), x, &mut skip)
+        if usize(k) > skip.len():
+            if used[usize(s)]:
+                out.shared[usize(s)] = true
+            used[usize(s)] = true
+    out
+
+# The rows of [`Body.exit_empty`] for way out `x`, as a range: a binary
+# search.
+fn empty_at(b: &Body, x: u32) -> (usize, usize):
+    rows := &b.exit_empty
+    (
+        rows.partition_point(fn(r: &(u32, u32)): r._0 < x),
+        rows.partition_point(fn(r: &(u32, u32)): r._0 <= x)
+    )
+
+impl Chains:
+    # How many of sub-body `s`'s members way out `x` may hold: those named
+    # before it. `skip` gets those known-null finds empty there, ascending.
+    fn prefix(&self, b: &Body, s: usize, x: u32, skip: &mut List[u32]) -> u32:
+        at := self.ord[usize(x)]
+        k := word(self.members[s].partition_point(fn(m: &(u32, u32)): m._0 < at))
+        skip.clear()
+        let (from, to) = empty_at(b, x)
+        for r in from..to:
+            m := self.slot[usize(b.exit_empty[r]._1)]
+            if m < k:
+                skip.push(m)
+        skip.sort()
+        skip.dedup()
+        k
+
+    # Enters way out `x` of sub-body `s`: past the members named after it,
+    # and past each one known empty there. The members it releases are runs
+    # of consecutive ones between those it skips; each run, keyed by the node
+    # under it and its oldest member, is made once and grows as a younger way
+    # in asks, so every way in that holds the same members under it shares
+    # its nodes. False for a sub-body with no shared node, whose way out
+    # writes the exit set itself. Cost: the members it skips and the nodes it
+    # makes.
+    fn enter(
+        &mut self,
+        e: &mut Elab,
+        b: &mut Body,
+        exit: &List[ExitSet],
+        spans: &mut List[Span],
+        s: usize,
+        x: u32,
+    ) -> Result[bool, string]:
+        if !self.shared[s]:
+            return .Ok(false)
+        let mut stops: List[u32] = []
+        k := self.prefix(b, s, x, &mut stops)
+        stops.push(k)
+        e.syn = b.syn.get(usize(b.sub_root[s])).unwrap_or(NONE)
+        e.sub = word(s)
+        let under = NONE
+        let from: u32 = 0
+        for to in &stops:
+            if *to > from:
+                key := (word(s), under, from)
+                let mut run: List[u32] = self.runs.remove(&key).unwrap_or([])
+                while word(run.len()) < *to - from:
+                    let (_, m) = self.members[s][usize(from) + run.len()]
+                    let (w, count) = exit[s][usize(m)]
+                    first := word(b.len())
+                    e.member(b, w, count)?
+                    rows := e.take_out()
+                    blk := e.arm(b, &rows)
+                    spans.push(Span { anchor: NONE, first, end: word(b.len()) })
+                    next := if run.is_empty(): under else: run[run.len() - 1]
+                    run.push(word(self.nodes[s].len()))
+                    self.nodes[s].push(Node { blk, next })
+                under = run[usize(*to - from) - 1]
+                self.runs[key] = run
+            from = *to + 1
+        if under != NONE:
+            self.exits.push((x, word(s), under))
+        .Ok(true)
+
+    # Writes the chains to [`Body.exit_tree`] and [`Body.exits`], grouped by
+    # sub-body.
+    fn finish(self, b: &mut Body) -> void:
+        let mut base: List[u32] = []
+        b.exit_tree.clear()
+        for s in 0..self.nodes.len():
+            start := word(b.exit_tree.len())
+            base.push(start)
+            for node in &self.nodes[s]:
+                next := if node.next == NONE: NONE else: start + node.next
+                b.exit_tree.push((word(s), node.blk, next))
+        b.exits = [for (x, s, k) in &self.exits => (x, base[usize(s)] + k)]
+
+# Marks `gone` each old row that sets or clears a flag no row of `b` reads,
+# with the ownership value a parameter's flag starts from, and their blocks
+# for rebuilding. The flags are made before known-null leaves a member off
+# every way out, so a moved root may keep a flag no release reads. A cell's
+# rows write its slots, which the backend reads. O(rows).
+fn unread_flags(b: &Body, topo: &Topology, gone: &mut List[bool], blocks: &mut List[u32]) -> void:
+    let mut read: List[bool] = List::filled(b.local_ty.len(), false)
+    for i in 0..b.len():
+        if b.tags[i] == READ && b.a[i] & BARE_LOCAL != 0:
+            read[local_of(b.a[i])] = true
+    let (in_cell, _) = cells(b)
+    for i in 0..gone.len():
+        tag := b.tags[i]
+        let flag: usize = 0
+        let value = NONE
+        if tag == FLAG_SET || tag == FLAG_CLEAR:
+            match view(b, b.a[i]).local():
+                .Some(l) =>
+                    if in_cell[usize(l)]:
+                        continue
+                .None => pass
+            flag = usize(b.b[i])
+        else if tag == STORE && param_owned(b, b.b[i]).is_some():
+            flag = local_of(b.a[i])
+            value = b.b[i]
+        else:
+            continue
+        if read[flag]:
+            continue
+        leave(topo, i, gone, blocks)
+        if value != NONE:
+            leave(topo, usize(value), gone, blocks)
+
+# Deletes old row `x`; a row in no list has nothing to leave.
+fn leave(topo: &Topology, x: usize, gone: &mut List[bool], blocks: &mut List[u32]) -> void:
+    if x < gone.len() && topo.blk[x] != NONE:
+        gone[x] = true
+        blocks.push(topo.blk[x])
+
+# Each move leaves its place empty, a statement after its counts, but a
+# move out of a value read only by parts, which nothing reads again.
+fn empty_moved(b: &mut Body) -> Result[void, string]:
+    topo := topology(b)
+    let mut ed = edits()
+    by_parts := part_read_only(b)
+    for i in 0..b.len():
+        if b.tags[i] != READ || topo.blk[i] == NONE || b.b[i] != READ_MOVE:
+            continue
+        if key_of(b, b.a[i]).is_none() || leaves_no_place(b, &by_parts, i):
+            continue
+        let (blk, pos) = after(b, &topo, i)
+        args := push_record(b, &[])
+        _ := ed.insert(
+            Insert {
+                block: blk,
+                pos,
+                tag: INTRINSIC,
+                a: I_EMPTY,
+                b: args,
+                ty: u32(VOID),
+                syn: b.syn[i],
+            },
+        )
+    _ := ed.apply(b, &topo)?
+    .Ok(())
+
+# The flags of each root whose releases read them. A cell's are its slots,
+# which are the backend's, but a slot's whole flag, which says whether it
+# holds a value. The rows of an instance whose type holds no hook go with
+# the unread ones.
+fn flag_paths(
+    b: &Body,
+    cx: *dyn OwnCx,
+    in_cell: &List[bool],
+    in_slot: &List[bool],
+) -> Map[u32, List[Path]]:
+    let mut found: Map[u32, List[Path]] = {}
+    for i in 0..b.len():
+        tag := b.tags[i]
+        let w = b.a[i]
+        let flag = b.b[i]
+        if tag == STORE:
+            # A parameter's whole flag starts as whether it is owned.
+            let .Some(l) = param_owned(b, flag) else:
+                continue
+            flag = w & ~BARE_LOCAL
+            w = BARE_LOCAL | l
+        else if tag != FLAG_SET && tag != FLAG_CLEAR:
+            continue
+        let .Some(key) = key_of(b, w) else:
+            continue
+        steps := step_words(b, w)
+        cell := is_local(key) && in_cell[local_of(key)]
+        if cell && !(in_slot[local_of(key)] && steps.is_empty()):
+            continue
+        if !reads_flags(b, cx, key) && !cell:
+            continue
+        paths := found.get_or_insert(key, [])
+        paths.push(Path { steps, flag })
+    let mut out: Map[u32, List[Path]] = {}
+    for (key, paths) in &found:
+        let mut sorted = paths.clone()
+        sorted.sort_by(fn(p, q): compare(&p.steps, &q.steps).then(p.flag.cmp(&q.flag)))
+        let mut kept: List[Path] = []
+        for p in &sorted:
+            if kept.is_empty() || compare(&kept[kept.len() - 1].steps, &p.steps) != .Equal:
+                kept.push(p.clone())
+        out[*key] = kept
+    out
+
+# The rows written for the statements of the old body: what goes before a
+# statement, or at a block's end.
+struct Rows:
+    before: Map[u32, List[u32]] = {}
+    end: Map[u32, List[u32]] = {}
+    spans: List[Span] = []
+    gone: List[bool]
+    blocks: List[u32] = []
+
+# What stands at a row that writes releases.
+enum Site:
+    ## A release of a place, for a reason, in place of the row given.
+    Release(w: u32, reason: u32, instead: u32)
+    ## A `Return`.
+    Out
+    ## A root's end.
+    End
+
+# Which release row `x` writes, if any. `cancel` holds the cancel blocks,
+# and `boxed` the stores that declare a local in a cell.
+fn site(
+    e: &Elab,
+    b: &mut Body,
+    topo: &Topology,
+    cancel: &Set[u32],
+    boxed: &Set[u32],
+    x: usize,
+) -> Site?:
+    tag := b.tags[x]
+    a := b.a[x]
+    blk := topo.blk[x]
+    if tag == DROP:
+        return if e.flagged(b, a): .Some(.Release(a, b.b[x], word(x))) else: .None
+    if tag == RELEASE:
+        if !cancel.contains(&blk) || !e.flags.contains_key(&a):
+            return .None
+        return .Some(.Release(word_of(b, a, &[]), R_CANCELLED, word(x)))
+    if tag == STORE:
+        if blk == NONE:
+            return .None
+        next := member(b, blk, topo.pos[x] + 1)?
+        # A cell's declaration fills the cell its `Box` made, which releases
+        # the round before's.
+        if (
+            !has_info(b, usize(next), &OLD_VALUE)
+            || !(e.flagged(b, a) || e.slotted(b, a))
+            || boxed.contains(&word(x))
+        ):
+            return .None
+        return .Some(.Release(a, R_OVERWRITTEN, next))
+    if tag == RETURN:
+        return if blk != NONE: .Some(.Out) else: .None
+    if tag == BLOCK && topo.is_root[x]:
+        # A root's end, unless it leaves by a `return`.
+        n := b.record_len(b.a[x])
+        if n == 0 || b.tags[usize(b.extra[usize(b.a[x]) + n])] != RETURN:
+            return .Some(.End)
+    .None
+
+## Writes `b`'s exit set and elaborates its releases. An error is a flag
+## under a part that does not open, or a refused renumbering.
+pub fn elaborate(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    empty_moved(b)?
+    let (in_cell, in_slot) = cells(b)
+    n := b.len()
+    topo := topology(b)
+    let mut boxed: Set[u32] = Set::new()
+    declared := declarations(b, &topo.sub)
+    for l in 0..declared.len():
+        if in_cell[l] && declared[l] != NONE:
+            _ := boxed.insert(declared[l])
+    let mut out = Rows { gone: List::filled(n, false) }
+    # A parameter with an exit count, whose ownership is a link-time fact.
+    let mut param_of: List[u32] = List::filled(b.local_ty.len(), NONE)
+    let mut exit: List[ExitSet] = [for _ in 0..b.sub_root.len() => []]
+    for (s, l) in &b.exit_drops:
+        exit[usize(s)].push((BARE_LOCAL | l, NONE))
+    for i in 0..n:
+        if b.tags[i] != RELEASE:
+            continue
+        match read_info(b, i):
+            .Some(c) =>
+                if (
+                    c.at == AT_EXIT
+                    && c.part == PART_LOCAL
+                    && b.local_flags[usize(c.index)] & L_PARAM != 0
+                ):
+                    # Its count moves to each way out.
+                    exit[usize(topo.sub[i])].push((BARE_LOCAL | c.index, word(i)))
+                    param_of[usize(c.index)] = topo.sub[i]
+                    out.gone[i] = true
+                    out.blocks.push(topo.blk[i])
+            .None => pass
+    flags := flag_paths(b, cx, &in_cell, &in_slot)
+    # A cancel block stands in no list: its point's sub-body is its own.
+    let mut sub = topo.sub.clone()
+    let mut cancel: Set[u32] = Set::new()
+    for (p, blk) in &b.cancel:
+        _ := cancel.insert(blk)
+        for r in &b.record(b.a[usize(blk)]):
+            sub[usize(*r)] = sub[usize(p)]
+    taken := consumers(b, &topo, cx)
+    # A cell whose value's drop slots say what is whole.
+    let mut slotted = in_cell
+    for l in 0..slotted.len():
+        if slotted[l]:
+            key := BARE_LOCAL | word(l)
+            slotted[l] = cx.holds_drop(b.local_ty[l]) != .No && reads_flags(b, cx, key)
+    let mut e = Elab { types: box(Asked { cx }), flags, cells: slotted, key: 0, param_of }
+    let mut chains = chains(b, &exit)
+    for x in 0..n:
+        let .Some(at) = site(&e, b, &topo, &cancel, &boxed, x) else:
+            continue
+        s := usize(sub[x])
+        let first = word(b.len())
+        let ends = false
+        match at:
+            .Release(w, reason, instead) =>
+                e.syn = b.syn[x]
+                e.sub = sub[x]
+                # A store stays; the count it released what it overwrote by
+                # goes.
+                out.gone[usize(instead)] = true
+                e.release(b, w, reason, false)?
+            .Out =>
+                # A way out's chain nodes first: they stand in no list.
+                alone := !chains.enter(&mut e, b, &exit, &mut out.spans, s, word(x))?
+                first = word(b.len())
+                e.syn = b.syn[x]
+                e.sub = sub[x]
+                return_count(&mut e, b, cx, &taken, x)
+                if alone:
+                    exit_in_place(&mut e, b, &exit[s], x)?
+            .End =>
+                ends = true
+                e.syn = b.syn[x]
+                e.sub = sub[x]
+                exit_in_place(&mut e, b, &exit[s], x)?
+        out.spans.push(Span { anchor: word(x), first, end: word(b.len()) })
+        if ends:
+            out.end[word(x)] = e.take_out()
+            out.blocks.push(word(x))
+        else:
+            out.before[word(x)] = e.take_out()
+            out.blocks.push(topo.blk[x])
+    cold_roots := frame_drops(&mut e, b, cx, &exit, &mut out.spans)?
+    chains.finish(b)
+    unread_flags(b, &topo, &mut out.gone, &mut out.blocks)
+    b.exit_empty.clear()
+    b.cancel.extend(cold_roots)
+    relist(b, &mut out)
+    place(b, n, &out.spans, &out.gone)?
+    b.cancel.sort()
+    # The last lowering: what is left is the backend's.
+    b.phase = ELABORATED
+    .Ok(())
+
+# The caller's count of `Return` `x`'s value, when the return consumes none.
+fn return_count(e: &mut Elab, b: &mut Body, cx: *dyn OwnCx, taken: &List[u32], x: usize) -> void:
+    v := b.a[x]
+    how := b.b[x]
+    if is_const(v) || taken.get(usize(v)) == .Some(word(x)):
+        return
+    if how != RETURN_BORROWED && how != RETURN_CANCELLED && tracked(b, cx, usize(v)):
+        info := Info { at: AT_VALUE, part: PART_RESULT, reason: 0 }.write(b)
+        e.out.push(e.row(b, RETAIN, v, info, u32(VOID)))
+
+# Releases the exit set in place at `x`, less what known-null finds empty
+# there. The rows of `x` are sorted by local.
+fn exit_in_place(e: &mut Elab, b: &mut Body, set: &ExitSet, x: usize) -> Result[void, string]:
+    let (from, to) = empty_at(b, word(x))
+    for (w, count) in set:
+        let empty = false
+        if count == NONE:
+            l := w & ~BARE_LOCAL
+            at := b.exit_empty.partition_point(fn(r: &(u32, u32)): *r < (word(x), l))
+            empty = from <= at && at < to && b.exit_empty[at]._1 == l
+        if !empty:
+            e.member(b, w, count)?
+    .Ok(())
+
+# A suspending sub-body's frame, dropped before its first poll, releases
+# what it holds of the exit set, its parameters and captures: the cancel
+# block of its root (rustc's `coroutine_drop`). Gives each as (root, block).
+fn frame_drops(
+    e: &mut Elab,
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    exit: &List[ExitSet],
+    spans: &mut List[Span],
+) -> Result[List[(u32, u32)], string]:
+    let mut captured: List[bool] = List::filled(b.local_ty.len(), false)
+    for l in &b.cap_local:
+        captured[usize(*l)] = true
+    let mut out: List[(u32, u32)] = []
+    for s in &cold.sub_bodies(b, cx):
+        root := b.sub_root[usize(*s)]
+        e.syn = b.syn.get(usize(root)).unwrap_or(NONE)
+        # A frame holds a count of every parameter.
+        e.sub = NONE
+        first := word(b.len())
+        for (w, count) in &exit[usize(*s)]:
+            l := local_of(w)
+            if count == NONE && (b.local_flags[l] & L_PARAM != 0 || captured[l]):
+                e.release(b, w, R_CANCELLED, false)?
+        if !e.out.is_empty():
+            rows := e.take_out()
+            out.push((root, e.arm(b, &rows)))
+            spans.push(Span { anchor: NONE, first, end: word(b.len()) })
+    .Ok(out)
+
+# Rebuilds the list of each block a row was added to or deleted from.
+fn relist(b: &mut Body, rows: &mut Rows) -> void:
+    rows.blocks.sort()
+    rows.blocks.dedup()
+    for blk in &rows.blocks:
+        let mut list: List[u32] = []
+        for x in &b.record(b.a[usize(*blk)]):
+            match rows.before.get(x):
+                .Some(new) => list.extend(new.clone())
+                .None => pass
+            if !rows.gone[usize(*x)]:
+                list.push(*x)
+        match rows.end.get(blk):
+            .Some(new) => list.extend(new.clone())
+            .None => pass
+        b.a[usize(*blk)] = push_record(b, &list)
+
+## The root block of a cell's release, in `b`, whose parameter local `x` is
+## the address of a `ty` with its drop slots after it: the open drop of `*x`
+## over them (`hd_layout::shims`).
+pub fn cell_drop(b: &mut Body, x: u32, ty: u32, types: *dyn Parts) -> Result[u32, string]:
+    e := Elab { types, key: BARE_LOCAL | x, reason: R_LAST_USE, sub: NONE }
+    list := e.open(b, [PROJ_DEREF], ty, true)?
+    .Ok(e.arm(b, &list))
