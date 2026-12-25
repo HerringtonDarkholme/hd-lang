@@ -89,6 +89,7 @@ use pkg.tir.tag.{
     READ,
 }
 use pkg.tir.topo.view
+use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
 use pkg.types.pool.{
     Pool,
@@ -307,12 +308,7 @@ pub fn closure_value(
         .Poison if trailing => pass
         _ if trailing => return .Err("trailing block for a parameter that takes none")
         _ => pass
-    # Whether what is expected is not known, or an error's.
-    unsure := match want:
-        .Some(w) =>
-            at := ck.shallow(w)
-            ck.is_open(at) || at == POISON
-        .None => false
+    spoilt := want.is_some_and(fn(w): ck.shallow(w) == POISON)
     base := u32(ck.b.body.local_ty.len())
     let mut locals: List[u32] = []
     let mut types: List[u32] = []
@@ -340,7 +336,7 @@ pub fn closure_value(
                     ck,
                     c,
                     (seen, records),
-                    (&formals, unsure),
+                    (&formals, spoilt),
                     &mut locals,
                     &mut types,
                 )?
@@ -595,7 +591,7 @@ fn parameter(
     types: &mut List[u32],
 ) -> Result[List[u16], Declined]:
     let (seen, records) = how
-    let (formals, unsure) = expected
+    let (formals, spoilt) = expected
     let t = NONE
     let mut written: List[u16] = []
     for c in ck.src.children(p):
@@ -620,18 +616,13 @@ fn parameter(
         _ := ck.carry(t)?
     if t == NONE:
         if locals.len() >= formals.len():
-            # An open expected type may be solved by a later argument.
-            if unsure:
-                return .Err("closure-parameter-needs-annotation: open type")
-            # `fn.closure.needs-annotation`
-            says := "a closure parameter needs a type annotation here"
-            report(ck, "closure-parameter-needs-annotation", p, says)
+            # `fn.closure.needs-annotation`, unless an error took the type.
+            if !spoilt:
+                says := "a closure parameter needs a type annotation here"
+                report(ck, "closure-parameter-needs-annotation", p, says)
             t = POISON
         else:
             t = formals[locals.len()]
-            # An argument after the closure may solve it.
-            if ck.infer.resolve(&mut ck.names.pool, t) == t || ck.is_open(ck.shallow(t)):
-                ck.vague.push(t)
     let .Some(at) = ck.src.name(p) else:
         return .Err("closure parameter form")
     name := ck.sym(at)
@@ -770,12 +761,15 @@ pub fn takes_closure(ck: &Ck, c: &Member, sig: &FnSig) -> bool:
 
 ## The function type that the bound of the bare parameter `t` of the callee
 ## `c` gives its argument (`fn_bound_want`); `.None` for any other parameter.
+## `literal` is whether the argument is a closure expression or a block, which
+## also takes the function type of a trait's one blanket implementation.
 pub fn wanted(
     ck: &mut Ck,
     c: &Member,
     sig: &FnSig,
     t: u32,
     vars: &List[u32],
+    literal: bool,
 ) -> Result[FnWant?, Declined]:
     let .Param(owner, index) = ck.names.pool.get(t) else:
         return .Ok(.None)
@@ -786,7 +780,7 @@ pub fn wanted(
         &sig.generics[usize(index)].bounds,
         &sig.generics[usize(index)].bound_lifetimes,
     )? else:
-        return .Ok(.None)
+        return if literal: blanket_fn(ck, &sig.generics[usize(index)].bounds) else: .Ok(.None)
     scoped := scoped_generic(&*ck.names, sig, owner, index)
     .Ok(.Some(FnWant { ty: ck.instance(c, f.ty, vars), read_only: f.read_only, scoped }))
 
@@ -802,6 +796,38 @@ pub fn held(ck: &mut Ck, of: &Built, t: u32) -> Result[FnWant?, Declined]:
         return .Ok(.None)
     ty := ck.normal(ck.names.pool.subst_owner(f.ty, of.def, &of.args))
     .Ok(.Some(FnWant { ty, read_only: f.read_only, scoped: false }))
+
+# The function type of the bound of the one implementation that takes a
+# function for one of the traits `bounds`, a callable sealed blanket: `impl[F <
+# FnMut(I) -> O] Tr for F` (`trait.target.sealed-blanket.closure`). `.None`
+# when another implementation may take a function, or when that type names a
+# parameter of the implementation. Cost: one lookup for each trait.
+fn blanket_fn(ck: &mut Ck, bounds: &List[u32]) -> Result[FnWant?, Declined]:
+    nothing := ck.names.pool.list(&[])
+    probe := ck.names.pool.intern_ty(&.Fn(nothing, VOID, EMPTY_ROW, false, FIXED, NO_DEPS))
+    for b in bounds:
+        let .Some((trait_, args)) = ck.names.pool.trait_value(*b) else:
+            continue
+        if trait_ == ck.names.known.copy:
+            continue
+        ck.assume()
+        heads := ck.m.bounds.heads(TraitRef { trait_, self_ty: probe, args }).unwrap_or([])
+        let found: FnWant? = .None
+        let mut several = false
+        for h in heads:
+            match ck.names.pool.get(h.self_ty):
+                .Param(owner, index) if owner == h.def =>
+                    let .Some(item) = ck.m.u.item(owner) else:
+                        return .Err("implementation of a trait")
+                    g := &item.generics[usize(index)]
+                    for w in bound_fn(ck, &g.bounds, &g.bound_lifetimes)?:
+                        several = several || found.is_some()
+                        found = .Some(w)
+                _ => several = true
+        match found:
+            .Some(w) if !several && !ck.names.pool.has_param(w.ty) => return .Ok(.Some(w))
+            _ => pass
+    .Ok(.None)
 
 # The bounds that the parameter `index` of the declaration `owner` writes.
 fn bounds_of(ck: &Ck, owner: u32, index: usize) -> List[u32]:
@@ -1450,3 +1476,15 @@ tests:
             ("*(fn() -> void)", "*(fn() -> void \$ Db)", "type-mismatch"),
         ]:
             assert_equal(verdict("${head}fn f(m: $got) -> $want:\n    m\n"), says, reason=got)
+
+    it("takes the parameters' types from a trait's one implementation for functions"):
+        # `trait.target.sealed-blanket.closure`
+        head := "struct Caps:\n    n: i32\n\ntrait Swap:\n    fn swap(&self, c: &Caps) -> i32\n\nimpl Swap for i32:\n    fn swap(&self, c: &Caps) -> i32: *self\n\nimpl[F < Fn(&Caps) -> i32] Swap for F:\n    fn swap(&self, c: &Caps) -> i32: (*self)(c)\n\ntrait Bare\n\nimpl Bare for fn(i32) -> i32\n\nfn go[T < Swap](t: T) -> void: pass\n\nfn bare[T < Bare](t: T) -> void: pass\n\n"
+        for (call, says) in [
+            ("go(+1)", "taken"),
+            ("go(fn(c): c.n)", "taken"),
+            ("go(fn(c): true)", "type-mismatch"),
+            ("bare(fn(c): c + 1)", "closure-parameter-needs-annotation"),
+        ]:
+            source := "use std.ops.{Fn, FnMut}\n\n${head}fn f() -> void:\n    $call\n"
+            assert_equal(verdict_with_fns(source), says, reason=call)

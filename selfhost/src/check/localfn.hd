@@ -24,6 +24,7 @@ use pkg.check.needs.solve_pending
 use pkg.check.report.report
 use pkg.check.unsolved.open_name
 use pkg.check.naming.{check_bindable, check_unbound}
+use pkg.check.soft.{finish, hint_of, hints_of}
 use pkg.resolve.fresh.fresh_default
 use pkg.resolve.generic_scope.Scoped
 use pkg.resolve.item.{FnSig, Generic}
@@ -101,6 +102,12 @@ impl Form:
                             params[k] = (params[k]._0, list[k])
                     _ => pass
             .None => pass
+        # What the type that the call's result goes into hints for each
+        # argument (`expr.expected.hint`).
+        hint := hint_of(ck, self.want)
+        soft := match hint:
+            .Some(h) => hints_of(ck, ret, types, h)
+            .None => []
         f := Formals {
             sig: FnSig {
                 generics,
@@ -114,11 +121,14 @@ impl Form:
             open: [for t in types => ck.is_open(*t)],
             hidden: self.defaults.clone(),
             name: ck.names.text(self.called),
+            soft,
         }
         match &self.over:
             .Some((made, given)) =>
                 ck.result_hint(ret, self.want, given)
                 refs := arguments(ck, &Member { def: ck.b.body.item }, &f, .None, args, n)?._0
+                for h in hint:
+                    finish(ck, ret, h)
                 whole := numbered(ck, made, given)
                 fill_defaults(ck, &made.gs, given, ck.b.body.item, &whole)
                 .Ok(refs)
@@ -930,3 +940,14 @@ tests:
             ("fn g() -> i32:\n        return\n    _ := g()", "14 type-mismatch"),
         ]:
             assert_equal(told([], "${head}fn f() -> void:\n    $body\n"), says, reason=body)
+
+    it("gives a generic call's argument what a newtype needs of the result"):
+        # `expr.expected.hint`
+        head := "type Job(fn(u8) -> u8)\n\nfn f() -> void:\n    fn local[T](value: T) -> T: value\n    _ := "
+        for (value, says) in [
+            ("Job(local(fn(x): x + 1))", ""),
+            ("Job(local(local(fn(x): x + 1)))", ""),
+            ("Job(local(1))", "5 type-mismatch"),
+            ("local(fn(x): x + 1)", "5 closure-parameter-needs-annotation"),
+        ]:
+            assert_equal(told([], "$head$value\n"), says, reason=value)
