@@ -37,12 +37,31 @@ struct Growth:
     limit: f64
     bad: bool
 
+# What one run counted, and the package's bytes before it.
+struct Run:
+    counters: Map[string, f64]
+    bytes: usize
+    # The package's bytes once `hd fmt` wrote it; 0 for another command.
+    formatted: usize
+
+# How much more `bytes` counts of the third run than of the second, each
+# over the first.
+fn growth(runs: &List[Run], bytes: fn(&Run) -> usize) -> f64:
+    base := f64(bytes(&runs[0]))
+    (f64(bytes(&runs[2])) - base) / (f64(bytes(&runs[1])) - base)
+
+# `bytes` is the growth of the program's bytes from `small` to `large`,
+# which every counter is judged against. `copied`, for `hd fmt`, is the
+# growth of the source and the formatted text together, for
+# `stage_copied_bytes` alone: the formatter must copy both, and a nest's
+# text is quadratic in its depth, since each level is indented once more.
 pub fn judge_shape(
     label: string,
     zero: &Map[string, f64],
     small: &Map[string, f64],
     large: &Map[string, f64],
     bytes: f64 = 4.0,
+    copied: f64? = .None,
     known: string? = .None,
     bounded: string? = .None,
 ) -> Target:
@@ -55,7 +74,8 @@ pub fn judge_shape(
         from := if d1 > 0.0: d1 else: 0.0
         to := if d4 > 0.0: d4 else: 0.0
         ratio := if from == 0.0: (if to == 0.0: 0.0 else: 1.0 / 0.0) else: to / from
-        limit := (if counter == "alloc_bytes": 10.0 else: 5.0) * bytes / 4.0
+        grown := if counter == "stage_copied_bytes": copied.unwrap_or(bytes) else: bytes
+        limit := (if counter == "alloc_bytes": 10.0 else: 5.0) * grown / 4.0
         floor := if counter == "alloc_bytes": 1000000.0 else: 1000.0
         all.push(
             Growth {
@@ -138,7 +158,7 @@ fn measure!(
     command: string,
     k: usize,
     keep: bool,
-) -> Result[(Map[string, f64], usize), ToolError] $ FsRead + FsWrite + Process + Clock:
+) -> Result[Run, ToolError] $ FsRead + FsWrite + Process + Clock:
     using! dirs = Directories::new(keep)
     dir := dirs.create!("scale")?
     let mut catalog = Catalog::new(root)?
@@ -170,7 +190,24 @@ fn measure!(
         read_text!(work).map_err(fn(error): ToolError.Host("$error"))?
     )
         .map_err(fn(error): ToolError.Host("$error"))?
-    .Ok((counters, bytes))
+    let formatted: usize = 0
+    if command == "fmt":
+        # The size is that of the files on disk, not one the stage reports.
+        # cost: one more `hd fmt` per size, whose work is not counted.
+        written := capture!(
+            hd,
+            &["fmt"],
+            dir,
+            &[("HD_JOBS", .Some("1")), ("HD_CACHE", .Some(string(run_cache)))],
+            seconds=120,
+        )?
+        if written.status != .Some(0):
+            return .Err(.Host("hd fmt: ${first_lines(written.stdout, written.stderr)}"))
+        for path in files.keys():
+            formatted += read_text!(dir.join(*path))
+                .map_err(fn(error): ToolError.Host("$error"))?
+                .len()
+    .Ok(Run { counters, bytes, formatted })
 
 fn shape!(
     root: Path,
@@ -182,7 +219,7 @@ fn shape!(
     let mut rows: List[Target] = []
     commands := if shape.builds: ["check", "fmt", "build"] else: ["check", "fmt"]
     for command in commands:
-        let mut runs: List[(Map[string, f64], usize)] = []
+        let mut runs: List[Run] = []
         let issue: string? = .None
         for k in [0, shape.n, 4 * shape.n]:
             match measure!(root, hd, cache, &shape, command, k, keep):
@@ -196,10 +233,14 @@ fn shape!(
                 .None =>
                     judge_shape(
                         "${shape.name} $command",
-                        &runs[0]._0,
-                        &runs[1]._0,
-                        &runs[2]._0,
-                        (f64(runs[2]._1) - f64(runs[0]._1)) / (f64(runs[1]._1) - f64(runs[0]._1)),
+                        &runs[0].counters,
+                        &runs[1].counters,
+                        &runs[2].counters,
+                        growth(&runs, fn(run): run.bytes),
+                        copied=(if command == "fmt":
+                            .Some(growth(&runs, fn(run): run.bytes + run.formatted))
+                        else:
+                            .None)
                     )
         )
     .Ok(rows)
@@ -357,3 +398,35 @@ tests:
             tree_kinds(" Root 0..1\n  Name 0..1\n").expect("tree").sorted(),
             ["Name", "Root"],
         )
+
+    it("a formatter's copies are judged against its source and its text"):
+        # A nest of `depth` calls: its source, and its text, each level a
+        # line that opens it and one that closes it, indented once more.
+        run := fn(depth: usize, copies: usize) -> Run:
+            source := 4 * depth
+            text := depth * (4 + 2) + 4 * depth * depth
+            copied := f64(copies * (source + text))
+            Run {
+                counters: { "stage_copied_bytes": copied, "work": copied },
+                bytes: source,
+                formatted: text,
+            }
+        judge := fn(runs: List[Run], counter: string) -> string:
+            of := fn(run: &Run): { counter: run.counters[&counter] }
+            judge_shape(
+                "nest fmt",
+                &of(&runs[0]),
+                &of(&runs[1]),
+                &of(&runs[2]),
+                growth(&runs, fn(run): run.bytes),
+                copied=.Some(growth(&runs, fn(run): run.bytes + run.formatted))
+            )
+                .status
+        # Each text copied once, or a fixed number of times.
+        once := fn() -> List[Run]: [run(0, 1), run(16, 1), run(64, 1)]
+        assert_equal(judge(once(), "stage_copied_bytes"), "pass")
+        assert_equal(judge([run(0, 3), run(16, 3), run(64, 3)], "stage_copied_bytes"), "pass")
+        # Copied once more per level.
+        assert_equal(judge([run(0, 1), run(16, 16), run(64, 64)], "stage_copied_bytes"), "fail")
+        # Another counter that grows as the text does keeps the source's limit.
+        assert_equal(judge(once(), "work"), "fail")

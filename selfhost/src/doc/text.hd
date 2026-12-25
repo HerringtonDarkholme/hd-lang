@@ -1,0 +1,244 @@
+## The text rules of `hd doc` that need no resolution (`crates/hd_doc/src/lib.rs`):
+## page stems, summaries (`cli.doc.summary`), the compile-fail labels of
+## examples (`cli.doc.example.compile-fail`) and the module documentation
+## text (`hd_syntax::module_doc_text`).
+use pkg.syntax.lexer.{MODULE_DOC, TokenBuf}
+
+## The file name of a module's pages without the extension
+## (`cli.doc.files`): `pkg` for the root module (`cli.doc.root-page`),
+## `index/index` for a top-level `index` (`cli.doc.index-module`), else the
+## path with each `.` a `/`.
+pub fn page_stem(module: string) -> string:
+    if module == "":
+        return "pkg"
+    if module == "index":
+        return "index/index"
+    module.replace(".", "/")
+
+## The module's name on its page: `pkg` for the root module.
+pub fn shown_name(module: string) -> string:
+    if module == "": "pkg" else: module
+
+## Whether the character starting at byte `at` is white space, as
+## `char::is_whitespace`.
+pub fn space_at(bytes: &List[u8], at: usize) -> bool:
+    b := bytes[at]
+    if b < 0x80:
+        return b == 0x20 || (b >= 0x09 && b <= 0x0D)
+    # The multi-byte white space: U+0085, U+00A0, U+1680, U+2000..U+200A,
+    # U+2028, U+2029, U+202F, U+205F and U+3000.
+    if b == 0xC2:
+        return at + 1 < bytes.len() && (bytes[at + 1] == 0x85 || bytes[at + 1] == 0xA0)
+    if b == 0xE1:
+        return at + 2 < bytes.len() && bytes[at + 1] == 0x9A && bytes[at + 2] == 0x80
+    if b == 0xE2 && at + 2 < bytes.len():
+        m := bytes[at + 1]
+        l := bytes[at + 2]
+        if m == 0x80:
+            return (l >= 0x80 && l <= 0x8A) || l == 0xA8 || l == 0xA9 || l == 0xAF
+        if m == 0x81:
+            return l == 0x9F
+        return false
+    if b == 0xE3:
+        return at + 2 < bytes.len() && bytes[at + 1] == 0x80 && bytes[at + 2] == 0x80
+    false
+
+## The code spans of `bytes` as `[start, end)` byte ranges, by CommonMark
+## 0.31's rule (6.1): a backtick run opens a span only when a later run of
+## the same length closes it, and is literal text otherwise. Each run's next
+## same-length run comes from one backward pass, so the whole is linear, as
+## cmark's per-length memo of scanned runs keeps it.
+pub fn code_spans(bytes: &List[u8]) -> List[(usize, usize)]:
+    let mut runs: List[(usize, usize)] = []
+    let i: usize = 0
+    while i < bytes.len():
+        start := i
+        while i < bytes.len() && bytes[i] == 0x60:
+            i += 1
+        if i > start:
+            runs.push((start, i))
+        else:
+            i += 1
+    let mut closer: List[usize?] = [for _ in 0..runs.len() => .None]
+    let mut later: Map[usize, usize] = {}
+    let k = runs.len()
+    while k > 0:
+        k -= 1
+        width := runs[k]._1 - runs[k]._0
+        closer[k] = later.get(&width).copied()
+        later[width] = k
+    let mut spans: List[(usize, usize)] = []
+    let at: usize = 0
+    while at < runs.len():
+        match closer[at]:
+            .Some(c) =>
+                spans.push((runs[at]._0, runs[c]._1))
+                at = c + 1
+            .None => at += 1
+    spans
+
+## The first sentence of a documentation text (`cli.doc.summary`): its first
+## paragraph up to the first `.`, `!` or `?` that ends a sentence outside a
+## code span.
+pub fn summary(doc: string) -> string:
+    let mut parts: List[string] = []
+    for line in doc.lines():
+        t := line.trim()
+        if t == "" || t.starts_with("```"):
+            break
+        parts.push(t)
+    text := parts.join(" ")
+    bytes := text.to_utf8()
+    spans := code_spans(&bytes)
+    let at: usize = 0
+    for i in 0..bytes.len():
+        while at < spans.len() && spans[at]._1 <= i:
+            at += 1
+        if at < spans.len() && spans[at]._0 <= i:
+            continue
+        b := bytes[i]
+        if b == 0x2E || b == 0x21 || b == 0x3F:
+            if i + 1 == bytes.len() || space_at(&bytes, i + 1):
+                return text.slice(0, i + 1)
+    text
+
+## A documentation text with each compile-fail doc test labelled in place
+## (`cli.doc.example.compile-fail`): `Does not compile (CODE):` before its
+## fenced `hd` block. Every block is copied as written (`cli.doc.example`).
+pub fn with_examples(doc: string) -> string:
+    let mut lines: List[string] = []
+    for l in doc.lines():
+        lines.push(l)
+    let mut out: List[string] = []
+    let i: usize = 0
+    while i < lines.len():
+        t := lines[i].trim()
+        let .Some(info) = t.strip_prefix("```") else:
+            out.push(lines[i])
+            i += 1
+            continue
+        let close = i + 1
+        while close < lines.len() && !lines[close].trim().starts_with("```"):
+            close += 1
+        let code: string? = .None
+        if info.trim() == "hd":
+            for k in i + 1..close:
+                match lines[k].split_once("# error:"):
+                    .Some((_, rest)) =>
+                        code = rest.split_whitespace().next()
+                        break
+                    .None => pass
+        match code:
+            .Some(c) =>
+                if out.len() > 0 && out[out.len() - 1].trim() != "":
+                    out.push("")
+                out.push("Does not compile ($c):")
+            .None => pass
+        end := if close < lines.len() - 1: close else: lines.len() - 1
+        for k in i..end + 1:
+            out.push(lines[k])
+        i = end + 1
+    out.join("\n")
+
+## The module documentation (`lex.doc.module.v2`): the file's first `##`
+## block, before every token and followed by a blank line; empty when the
+## file has none. One line per comment, without `##` and one space.
+pub fn module_doc_text(text: string, toks: &TokenBuf) -> string:
+    let mut lines: List[string] = []
+    for c in 0..toks.com_kind.len():
+        if toks.com_kind[c] != MODULE_DOC:
+            continue
+        let line = text.slice(usize(toks.com_start[c]), usize(toks.com_end[c]))
+        if line.starts_with("##"):
+            line = line.slice(2, line.len())
+        if line.starts_with(" "):
+            line = line.slice(1, line.len())
+        while line.ends_with("\r"):
+            line = line.slice(0, line.len() - 1)
+        lines.push(line)
+    lines.join("\n")
+
+# The path of a line that holds only `@include("PATH")`.
+fn included(line: string) -> string?:
+    line.trim().strip_prefix("@include(\"")?.strip_suffix("\")")
+
+## The documentation text with each line holding only `@include("PATH")`
+## replaced by the included file's contents (`cli.doc.include`). `files` holds
+## the readable files by path, relative to the package root or std's root. An
+## included file's own `@include` lines stay text
+## (`cli.doc.include.nested`). A path with no file leaves its line as
+## written. Cost: one pass over the lines.
+pub fn expand_includes(doc: string, files: &Map[string, string]) -> string:
+    if !doc.contains("@include(") || files.len() == 0:
+        return doc
+    let mut out: List[string] = []
+    for line in doc.lines():
+        match included(line):
+            .Some(path) =>
+                match files.get(&path):
+                    .Some(contents) =>
+                        out.push(contents.trim_end_matches("\n"))
+                        continue
+                    .None => pass
+            .None => pass
+        out.push(line)
+    out.join("\n")
+
+tests:
+    it("names a module's page stem"):
+        assert_equal(page_stem(""), "pkg")
+        assert_equal(page_stem("index"), "index/index")
+        assert_equal(page_stem("index.list"), "index/list")
+        assert_equal(page_stem("shop.cart"), "shop/cart")
+
+    it("takes the first sentence of a documentation"):
+        assert_equal(summary("Adds the prices\nof a cart. Then."), "Adds the prices of a cart.")
+        assert_equal(summary("Version 1.2 is out"), "Version 1.2 is out")
+        assert_equal(summary(""), "")
+
+    it("never ends a summary inside a code span"):
+        cases := [
+            ("Opens `open! $ FsRead` here. More.", "Opens `open! $ FsRead` here."),
+            ("Calls `f. g` and `h? i`. More.", "Calls `f. g` and `h? i`."),
+            ("Shows ``a ` b. c`` well. More.", "Shows ``a ` b. c`` well."),
+            ("An unclosed ` tick. More.", "An unclosed ` tick."),
+            ("Ends after `code`. More.", "Ends after `code`."),
+            ("Mixed `` open. Then `x`. More.", "Mixed `` open."),
+            ("No end inside `code. ` at all", "No end inside `code. ` at all"),
+        ]
+        for (doc, first) in &cases:
+            assert_equal(summary(doc), first, reason=doc)
+
+    it("ends a sentence before any Unicode white space"):
+        assert_equal(summary("One.\u{00A0}Two."), "One.")
+        assert_equal(summary("One.\u{3000}Two."), "One.")
+        assert_equal(summary("One.é Two."), "One.é Two.")
+
+    it("finds code spans in one pass"):
+        spans := code_spans(&"a `b` ``c ` d`` `e".to_utf8())
+        assert_equal(spans, [(2usize, 5usize), (6, 15)])
+
+    it("labels a compile-fail example"):
+        doc := "Text.\n```hd\nx := 1  # error: type-mismatch\n```\nTail."
+        assert_equal(
+            with_examples(doc),
+            "Text.\n\nDoes not compile (type-mismatch):\n```hd\nx := 1  # error: type-mismatch\n```\nTail.",
+        )
+        plain := "```hd\nx := 1\n```"
+        assert_equal(with_examples(plain), plain)
+
+    it("expands an include line once, leaving nested includes as text"):
+        let mut files: Map[string, string] = {}
+        files["a.md"] = "Included.\n@include(\"b.md\")\n"
+        assert_equal(
+            expand_includes("Top.\n@include(\"a.md\")\nTail.", &files),
+            "Top.\nIncluded.\n@include(\"b.md\")\nTail.",
+        )
+        assert_equal(
+            expand_includes("@include(\"missing.md\")", &files),
+            "@include(\"missing.md\")",
+        )
+
+    it("keeps an include line that is cut short"):
+        let files: Map[string, string] = { "a.md": "A\n" }
+        assert_equal(expand_includes("@include(\")\n@include(\"a.md\")", &files), "@include(\")\nA")

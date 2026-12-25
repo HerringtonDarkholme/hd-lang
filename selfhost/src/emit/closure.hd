@@ -19,7 +19,7 @@ use pkg.emit.own
 use pkg.emit.own.{count_locals, operation, retain_copy}
 use pkg.emit.place.{Src, store_src}
 use pkg.emit.provider
-use pkg.emit.sym.{Counted, Helper, Sym}
+use pkg.emit.sym.{Counted, Helper, RowAdapter, RowEntry, Sym}
 use pkg.emit.value.HEADER
 use pkg.tir.body.{S_FRAME_ENV, S_ONCE}
 use pkg.tir.tag
@@ -28,7 +28,6 @@ use pkg.types.intern.NONE
 
 ## The parts of a count statement (`ir::count::Part`).
 let PART_CAPTURES: u32 = 7
-let PART_ARGUMENTS: u32 = 8
 
 ## A `CaptureMode` that moves the local in, and the first that shares it.
 let MOVES: u8 = 1
@@ -36,7 +35,7 @@ let SHARES: u8 = 2
 
 ## The bits of a descriptor that name its release glue
 ## (`crate::module::GLUE`).
-let GLUE: u32 = 0xFFFF
+pub let GLUE: u32 = 0xFFFF
 
 ## A captured local: whether the closure shares its cell, and whether the
 ## environment takes its count.
@@ -76,6 +75,16 @@ fn image(em: &Em, t: u32) -> u32?:
         .Adt(_, _) => .Some(repr)
         _ => .None
 
+## Whether value `v` is an object in the frame: a closure's environment,
+## or a coercion of a closure kept as its own type's value
+## (`Em::frame_object_made`).
+pub fn in_frame(em: &Em, v: u32) -> bool:
+    b := em.b
+    at := usize(v)
+    if b.tags[at] == tag.CLOSURE:
+        return b.sub_flags[usize(b.a[at])] & S_FRAME_ENV != 0
+    b.closure_in_frame(at) && image(em, em.ty_of(b.a[at])).is_some()
+
 ## The layout of an environment of `fields`, each a type or a cell's
 ## address, after its code's table slot, and each one's place in it.
 fn environment(em: &mut Em, fields: &List[u32?]) -> Result[(Mem, List[Part]), string]:
@@ -90,7 +99,7 @@ fn image_environment(em: &mut Em, repr: u32) -> Result[(Mem, List[Part]), string
 
 ## The environment closure `ci` reads its `caps` from (`Em::env_layout`).
 fn own_environment(em: &mut Em, ci: u32, caps: &List[Capture]) -> Result[(Mem, List[Part]), string]:
-    match image(em, em.b.ty[usize(ci)]):
+    match image(em, em.ty_of(ci)):
         .Some(repr) => return image_environment(em, repr)
         .None => pass
     environment(em, &fields_of(em, caps))
@@ -129,9 +138,9 @@ fn counted_parts(
 fn store_part(em: &mut Em, at: u32, m: &Mem, p: &Part, src: &List[u32]) -> Result[void, string]:
     store_src(em, at, 0, &m.leaves.slice(p.first, p.first + p.count), &.Locals(src.clone()))
 
-fn store_slot(em: &mut Em, at: u32, key: Hash128) -> void:
+fn store_slot(em: &mut Em, at: u32, to: Sym) -> void:
     em.code.get(at)
-    em.code.table_slot(.Inst(key))
+    em.code.table_slot(to)
     em.code.put(mem(op.I32_STORE, 0, 2, HEAP))
 
 ## `Closure` `i` (`Em::closure`): its object with a count more on each
@@ -145,7 +154,7 @@ pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
         # A lent parameter has no count to move.
         if em.borrowed.contains_key(&caps[k].local):
             caps[k].moved = false
-    match image(em, em.b.ty[usize(i)]):
+    match image(em, em.ty_of(i)):
         .Some(repr) => return value(em, i, key, repr, &caps)
         .None => pass
     if caps.is_empty():
@@ -157,7 +166,7 @@ pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
         # The ownership passes keep each captured local alive over every
         # use of the value, so the frame's object takes no count.
         at := frame_area(em, m.size)?
-        store_slot(em, at, key)
+        store_slot(em, at, .Inst(key))
         for k in 0..caps.len():
             store_part(em, at, &m, &parts[k], &srcs[k])?
         em.code.get(at)
@@ -170,7 +179,7 @@ pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
             .None => cyclic = true
     counted := counted_parts(em, &fields, &parts)?
     at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
-    store_slot(em, at, key)
+    store_slot(em, at, .Inst(key))
     for k in 0..caps.len():
         store_part(em, at, &m, &parts[k], &srcs[k])?
     if operation(em, i, tag.RETAIN, PART_CAPTURES, 0):
@@ -252,6 +261,58 @@ pub fn to_fn(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
     own.consume(em, a, i)?
     store_src(em, at, 0, &m.leaves, &.Ref(a))?
+    em.code.get(at)
+    em.store(i)
+
+## `RowAdapt` `i` of function value `a` (`Em::row_adapt`): an object of the
+## adapter's code and `a`, whose count it takes. The code looks each key
+## `a` wants up in the context it is called with, by the walk that the
+## conversion's evidence gives it, and captures no provider.
+pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
+    let .Some(evidence) = em.b.row_adaptation(usize(i)) else:
+        return .Err("a row adapter of no evidence")
+    let .Some(walks) = em.link.body_paths[usize(em.body_at)].get(&i).map(fn(w): w.clone()) else:
+        return .Err("a row adapter of no walks")
+    from := em.ty_of(a)
+    let (list, result, suspends) = provider.function(em, from)?
+    ptr := em.code.ptr()
+    let mut params = [ptr]
+    for p in &em.link.cx.pool.list_items(list):
+        params.extend(em.classes_of(*p)?)
+    params.push(ptr)
+    results := if suspends: [ptr] else: em.classes_of(result)?
+    row := provider.row_of(em, from)?
+    # Two keys can be one at these type arguments: the first pair counts.
+    let mut seen: Map[u32, bool] = {}
+    let mut entries: List[RowEntry] = []
+    pairs := em.link.cx.pool.list_items(evidence)
+    for k in 0..pairs.len() / 2:
+        if seen.contains_key(&pairs[2 * k]):
+            continue
+        seen[pairs[2 * k]] = true
+        entries.push(
+            RowEntry {
+                required: em.link.key_ids[&pairs[2 * k]],
+                supplier: em.link.key_ids[&pairs[2 * k + 1]],
+                projection: walks[entries.len()].clone(),
+            },
+        )
+    # A key that inlining made concrete is still one of the open row's.
+    let open = row.open
+    for k in &row.keys:
+        open = open || !seen.contains_key(k)
+    let code: Hash128? = match em.calls.get(&a):
+        .Some(.Closure(key)) => .Some(key)
+        _ => .None
+    own.consume(em, a, i)?
+    let fields: List[u32?] = [.Some(from)]
+    let (m, parts) = environment(em, &fields)?
+    cyclic := cell.cyclic_holding(em, from)
+    counted := counted_parts(em, &fields, &parts)?
+    at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
+    store_slot(em, at, .Helper(.RowAdapter(RowAdapter { params, results, entries, open, code })))
+    p := parts[0]
+    store_src(em, at, 0, &m.leaves.slice(p.first, p.first + p.count), &.Ref(a))?
     em.code.get(at)
     em.store(i)
 
@@ -340,8 +401,6 @@ fn give_up(em: &mut Em) -> void:
 ## collection knows it, else through the object's table slot.
 pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
     args := em.b.call_args(usize(i))
-    if operation(em, i, tag.RELEASE, PART_ARGUMENTS, 0):
-        return .Err("a call that ends its arguments")
     t := em.ty_of(callee)
     let (list, result, suspends) = provider.function(em, t)?
     tys := em.link.cx.pool.list_items(list)
@@ -382,11 +441,12 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
     match em.calls.get(&i):
         .Some(.KnownClosure(key)) => em.code.call(.Inst(key))
         _ =>
-            results := em.classes_of(em.b.ty[usize(i)])?
+            results := em.classes_of(em.ty_of(i))?
             em.comp(callee, 0)?
             em.code.put(mem(op.I32_LOAD, 0, 2, HEAP))
             em.code.call_indirect(params, results)
     em.results(i, if suspends: em.ty_of(i) else: result)?
+    own.arguments_ended(em, i, &args)
     provider.release(em, made)
     .Ok(())
 

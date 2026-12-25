@@ -109,6 +109,31 @@ pub(crate) fn fn_row(input: &crate::Input<'_>, t: Ty) -> (Vec<Ty>, bool) {
     (hd_mono::key_order(pool, &|d| env.path_hash(d), keys), open)
 }
 
+/// The keys of a context type's row, whole and in key order: the order of
+/// a `$.Context` value's entries. `None` for another type.
+pub(crate) fn context_keys(input: &crate::Input<'_>, t: Ty) -> Option<Vec<Ty>> {
+    let (pool, env) = (input.pool, input.env);
+    let TyData::Context(row) = pool.get(strip_newtype(pool, env, t)) else {
+        return None;
+    };
+    let keys = pool.row_data(row).keys;
+    Some(hd_mono::key_order(pool, &|d| env.path_hash(d), keys))
+}
+
+/// The keys a dynamic call of trait method `method` passes its slot, whose
+/// trait value has arguments `targs`, and whether a row argument is the
+/// open row.
+pub(crate) fn dyn_row(
+    input: &crate::Input<'_>,
+    method: hd_base::DefId,
+    targs: hd_types::TyList,
+) -> (Vec<Ty>, bool) {
+    let pool = input.pool;
+    let keys = input.env.row_keys(method, with_self(pool, targs));
+    let open = (pool.list_items(targs).iter()).any(|t| hd_mono::arg_is_open(pool, *t));
+    (keys, open)
+}
+
 impl Em<'_, '_, '_> {
     /// Consume the checker's selected provider operands. Never rediscover a
     /// supplier by trait: the key is whole and an explicit coercion operand
@@ -179,20 +204,10 @@ impl Em<'_, '_, '_> {
         fn_row(self.input, t)
     }
 
-    /// The keys of a context type's row, whole and in key order: the
-    /// order of a `$.Context` value's entries.
+    /// [`context_keys`], of this link.
     fn context_keys(&self, t: Ty) -> Vec<Ty> {
-        // A `ContextNew`'s type, or a spread key, is a context.
-        let TyData::Context(row) = self.pool().get(strip_newtype(self.pool(), self.env(), t))
-        else {
-            unreachable!("a context type");
-        };
-        let env = self.env();
-        hd_mono::key_order(
-            self.pool(),
-            &|d| env.path_hash(d),
-            self.pool().row_data(row).keys,
-        )
+        // ruled out: a `ContextNew`'s type, or a spread key, is a context.
+        super::required(context_keys(self.input, t), "a context type")
     }
 
     /// Adds the keys of the `$.with` scopes open in a body with an open
@@ -374,9 +389,7 @@ impl Em<'_, '_, '_> {
         method: hd_base::DefId,
         targs: hd_types::TyList,
     ) -> StageResult<Option<u32>> {
-        let mut keys = self.env().row_keys(method, with_self(self.pool(), targs));
-        let pool = self.pool();
-        let open = (pool.list_items(targs).iter()).any(|t| hd_mono::arg_is_open(pool, *t));
+        let (mut keys, open) = dyn_row(self.input, method, targs);
         if open {
             self.scope_keys(&mut keys);
         }

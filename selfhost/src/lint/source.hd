@@ -1,0 +1,362 @@
+## Source-site allows: a `# lint-allow: NAME` comment line allows one lint
+## on the statement that starts on the next line, but not in the
+## statements nested inside it (`SourcePolicy` of `hd_lint`).
+##
+## Cost per file: one pass over the comments, one pass over the tree to
+## find the statement starting at each token, a pass over the owning
+## statement's subtree per allow, then O(log A + depth) per finding to
+## find the allows that cover it. The allows of one lint are laid out in
+## the tree's own nesting, so a lookup never scans them all.
+use pkg.lint.rules.index_of
+use pkg.resolve.src.Src
+use pkg.syntax.kind.{
+    ASSIGNMENT_STMT,
+    BREAK_STMT,
+    CONTINUE_STMT,
+    DISCARD_STMT,
+    EXPR_STMT,
+    LET_STMT,
+    RETURN_STMT,
+    USING_STMT,
+}
+use pkg.syntax.lexer.{NONE, PLAIN}
+
+## Whether a node of this kind is a statement a site allow may own.
+pub fn statement_kind(kind: u16) -> bool:
+    (
+        kind == LET_STMT
+        || kind == DISCARD_STMT
+        || kind == ASSIGNMENT_STMT
+        || kind == RETURN_STMT
+        || kind == BREAK_STMT
+        || kind == CONTINUE_STMT
+        || kind == USING_STMT
+        || kind == EXPR_STMT
+    )
+
+## The lints a site allow can reach: those a checked finding of one
+## statement belongs to.
+pub fn site_reachable(code: string) -> bool:
+    (
+        code == "deprecated"
+        || code == "unbound-disposable"
+        || code == "unsigned-comparison-always"
+        || code == "unused-debug-text"
+    )
+
+## A located invalid source suppression.
+pub struct SourcePolicyError:
+    pub file: usize
+    pub line: usize
+    pub message: string
+
+## One valid allow: its lint, the statement that owns it, the outermost
+## statements nested inside the owner (which the allow does not cover),
+## and the allow around it, if any.
+pub struct SiteAllow:
+    pub file: usize
+    pub code: string
+    pub lo: u32
+    pub hi: u32
+    ## Disjoint, in order.
+    pub nested: List[(u32, u32)]
+    ## The index of the innermost allow of the same file and lint that
+    ## contains this one's owner, or `NONE`.
+    pub parent: usize
+
+## Valid source-site allows for one selected build.
+pub struct SourcePolicy:
+    ## Sorted by (file, code, owner start, owner end descending).
+    pub allows: List[SiteAllow] = []
+
+let NONE_AT: usize = 0xFFFFFFFF
+
+fn contains(range: (u32, u32), lo: u32, hi: u32) -> bool:
+    range._0 <= lo && hi <= range._1
+
+# The outermost statements below `owner`, in order: a walk that jumps over
+# each statement it finds.
+fn outer_statements(src: &Src, owner: usize) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    end := src.end(owner)
+    let node = owner + 1
+    while node < end:
+        if statement_kind(src.kind(node)):
+            s := src.span(node)
+            out.push((s.lo, s.hi))
+            node = src.end(node)
+        else:
+            node += 1
+    out
+
+# For each token, the smallest statement that starts there (the outermost
+# of equals), in one pass over the tree.
+fn statements_by_start(src: &Src) -> Map[u32, usize]:
+    let mut best: Map[u32, usize] = {}
+    let mut size: Map[u32, u32] = {}
+    for node in 1..src.parse.tree.len():
+        if !statement_kind(src.kind(node)):
+            continue
+        let (first, last) = src.span_tokens(node)
+        if first == NONE || last == NONE:
+            continue
+        width := last - first
+        match size.get(&first):
+            .Some(held) =>
+                if width >= *held:
+                    continue
+            .None => pass
+        size[first] = width
+        best[first] = node
+    best
+
+impl SourcePolicy:
+    ## Reads and validates the directives of the selected files. `files`
+    ## lists each file's `Src`, whose `file` is its index in the build;
+    ## `selected` says which of them to read, by that index. The errors
+    ## are in file and line order.
+    pub fn from_files(
+        files: &List[Src],
+        selected: &List[bool],
+    ) -> Result[SourcePolicy, List[SourcePolicyError]]:
+        let mut policy = SourcePolicy {}
+        let mut errors: List[SourcePolicyError] = []
+        for src in files:
+            if src.file >= selected.len() || !selected[src.file]:
+                continue
+            read_file(src, &mut policy.allows, &mut errors)
+        if errors.len() > 0:
+            return .Err(errors)
+        policy.allows = policy.allows.sorted_by_key(
+            fn(a): (a.file, a.code.clone(), a.lo, 0xFFFFFFFF - a.hi)
+        )
+        link(&mut policy.allows)
+        .Ok(policy)
+
+    ## Whether an allow covers a finding of `code` at `lo..hi` in `file`:
+    ## the statement that owns the allow holds it, and no statement
+    ## nested in that one does.
+    pub fn suppresses(&self, code: string, file: usize, lo: u32, hi: u32) -> bool:
+        # The last allow of this file and lint that starts at or before
+        # `lo`; the ones that hold the finding are it and its enclosing
+        # allows, because owners nest.
+        let low: usize = 0
+        let high = self.allows.len()
+        while low < high:
+            middle := low + (high - low) / 2
+            a := &self.allows[middle]
+            before := (
+                a.file < file
+                || (a.file == file && (a.code < code || (a.code == code && a.lo <= lo)))
+            )
+            if before:
+                low = middle + 1
+            else:
+                high = middle
+        if low == 0:
+            return false
+        let at = low - 1
+        while at != NONE_AT:
+            a := &self.allows[at]
+            if a.file != file || a.code != code:
+                return false
+            if contains((a.lo, a.hi), lo, hi) && !inside_any(&a.nested, lo, hi):
+                return true
+            at = a.parent
+        false
+
+# Whether one of the disjoint, ordered ranges holds `lo..hi`.
+fn inside_any(nested: &List[(u32, u32)], lo: u32, hi: u32) -> bool:
+    let low: usize = 0
+    let high = nested.len()
+    while low < high:
+        middle := low + (high - low) / 2
+        if nested[middle]._0 <= lo:
+            low = middle + 1
+        else:
+            high = middle
+    low > 0 && contains(nested[low - 1], lo, hi)
+
+# Gives each allow the innermost allow around it: one pass with a stack,
+# since the sorted owners nest or are apart.
+fn link(allows: &mut List[SiteAllow]) -> void:
+    let mut stack: List[usize] = []
+    for k in 0..allows.len():
+        while stack.len() > 0:
+            top := stack[stack.len() - 1]
+            same := allows[top].file == allows[k].file && allows[top].code == allows[k].code
+            if same && contains((allows[top].lo, allows[top].hi), allows[k].lo, allows[k].hi):
+                break
+            _ := stack.pop()
+        allows[k].parent = if stack.len() > 0: stack[stack.len() - 1] else: NONE_AT
+        stack.push(k)
+
+# One file's comments.
+fn read_file(src: &Src, allows: &mut List[SiteAllow], errors: &mut List[SourcePolicyError]) -> void:
+    t := &src.parse.tokens
+    let mut starts: Map[u32, usize] = {}
+    let built = false
+    for comment in 0..t.com_start.len():
+        if t.com_kind[comment] != PLAIN:
+            continue
+        start := usize(t.com_start[comment])
+        end_offset := t.com_end[comment]
+        # Only a comment alone on its line.
+        let line_start = start
+        while line_start > 0 && src.parse.source[line_start - 1] != 10:
+            line_start -= 1
+        let alone = true
+        for at in line_start..start:
+            b := src.parse.source[at]
+            if b != 32 && b != 9:
+                alone = false
+                break
+        if !alone:
+            continue
+        let .Some(written) = (
+            src.text.slice(start, usize(end_offset))
+                .strip_prefix("# lint-allow:")
+        ) else:
+            continue
+        name := written.trim()
+        line := t.line_of(t.com_start[comment]) + 1
+        if index_of(name).is_none():
+            errors.push(SourcePolicyError { file: src.file, line, message: "unknown lint `$name`" })
+            continue
+        if !site_reachable(name):
+            errors.push(
+                SourcePolicyError {
+                    file: src.file,
+                    line,
+                    message: "site allow cannot reach `$name`; allow it in `[lint]`",
+                },
+            )
+            continue
+        boundary := t.start.partition_point(fn(at): *at < end_offset)
+        if boundary >= t.start.len():
+            continue
+        if t.line_of(t.start[boundary]) != line:
+            continue
+        if !built:
+            starts = statements_by_start(src)
+            built = true
+        let .Some(owner) = starts.get(&u32(boundary)) else:
+            continue
+        s := src.span(*owner)
+        allows.push(
+            SiteAllow {
+                file: src.file,
+                code: name,
+                lo: s.lo,
+                hi: s.hi,
+                nested: outer_statements(src, *owner),
+                parent: NONE_AT,
+            },
+        )
+
+tests:
+    use pkg.lint.kit.show
+    use std.testing.it_each
+
+    fn files(sources: List[string]) -> List[Src]:
+        [for k in 0..sources.len() => Src::new(k, sources[k].to_utf8())]
+
+    fn at(source: string, needle: string) -> (u32, u32):
+        k := u32(source.find(needle).expect("the needle is in the source"))
+        (k, k + u32(needle.len()))
+
+    fn policy_of(source: string) -> SourcePolicy:
+        found := files([source.clone()])
+        match SourcePolicy::from_files(&found, &[true]):
+            .Ok(policy) => policy
+            .Err(_) => panic("the directives are valid")
+
+    it("covers the next statement and nothing nested in it"):
+        source := "fn f(a: u32, b: u32) -> bool:\n    # lint-allow: unsigned-comparison-always\n    if a >= 0:\n        b >= 0\n    else:\n        true\n"
+        policy := policy_of(source)
+        condition := at(source, "a >= 0")
+        inner := at(source, "b >= 0")
+        assert(policy.suppresses("unsigned-comparison-always", 0, condition._0, condition._1))
+        assert(!policy.suppresses("unsigned-comparison-always", 0, inner._0, inner._1))
+        assert(!policy.suppresses("unused-debug-text", 0, condition._0, condition._1))
+        assert(!policy.suppresses("unsigned-comparison-always", 1, condition._0, condition._1))
+
+    it("covers each lint a site can reach, on a one-line statement"):
+        for code in [
+            "deprecated",
+            "unbound-disposable",
+            "unsigned-comparison-always",
+            "unused-debug-text",
+        ]:
+            source := "fn f():\n    # lint-allow: $code\n    debug(+1)\n    pass\n"
+            policy := policy_of(source)
+            call := at(source, "debug(+1)")
+            assert(policy.suppresses(code, 0, call._0, call._1), reason=code)
+            pass_ := at(source, "pass")
+            assert(!policy.suppresses(code, 0, pass_._0, pass_._1), reason=code)
+
+    it("reads allows in nested statements separately"):
+        source := "fn f(a: u32):\n    # lint-allow: unused-debug-text\n    if a == 1:\n        # lint-allow: unused-debug-text\n        debug(+1)\n    debug(+2)\n"
+        policy := policy_of(source)
+        inner := at(source, "debug(+1)")
+        outer := at(source, "debug(+2)")
+        head := at(source, "a == 1")
+        assert(policy.suppresses("unused-debug-text", 0, inner._0, inner._1))
+        assert(policy.suppresses("unused-debug-text", 0, head._0, head._1))
+        assert(!policy.suppresses("unused-debug-text", 0, outer._0, outer._1))
+
+    it("names an unknown lint at its line"):
+        found := files(
+            [
+                "# A site allow that names no lint is an error at its line.\nfn condition(a: u32) -> bool:\n    # lint-allow: not-a-lint\n    a == 0\n",
+            ],
+        )
+        match SourcePolicy::from_files(&found, &[true]):
+            .Err(errors) =>
+                assert_equal(errors.len(), 1)
+                assert_equal(errors[0].line, 3)
+                assert_equal(errors[0].file, 0)
+                assert_equal(errors[0].message, "unknown lint `not-a-lint`")
+            .Ok(_) => panic("expected an error")
+
+    it("refuses a lint no site can reach"):
+        found := files(["fn f():\n    # lint-allow: unused-local-binding\n    x := +1\n"])
+        match SourcePolicy::from_files(&found, &[true]):
+            .Err(errors) =>
+                assert_equal(
+                    errors[0].message,
+                    "site allow cannot reach `unused-local-binding`; allow it in `[lint]`",
+                )
+            .Ok(_) => panic("expected an error")
+
+    it_each(
+        "ignores a comment that is not an allow for the next line",
+        [
+            "fn f():\n    x := 1 # lint-allow: unused-debug-text\n    debug(+1)\n",
+            "fn f():\n    # lint-allow: unused-debug-text\n\n    debug(+1)\n",
+            "fn f():\n    ## lint-allow: unused-debug-text\n    debug(+1)\n",
+            "fn f():\n    # lint-allow: unused-debug-text\n",
+        ],
+        body=fn!(source: string): ignored(source)
+    )
+
+    fn ignored(source: string) -> void:
+        policy := policy_of(source)
+        assert_equal(policy.allows.len(), 0)
+
+    it("reads only the selected files"):
+        source := "fn f():\n    # lint-allow: not-a-lint\n    debug(+1)\n"
+        found := files([source.clone(), source.clone()])
+        assert(SourcePolicy::from_files(&found, &[false, false]).is_ok())
+        match SourcePolicy::from_files(&found, &[false, true]):
+            .Err(errors) => assert_equal(errors[0].file, 1)
+            .Ok(_) => panic("expected an error")
+
+    it("keeps the allows of each file apart"):
+        source := "fn f():\n    # lint-allow: unused-debug-text\n    debug(+1)\n"
+        found := files([source.clone(), "fn g():\n    debug(+1)\n"])
+        let .Ok(policy) = SourcePolicy::from_files(&found, &[true, true]) else:
+            panic("the directives are valid")
+        call := at(source, "debug(+1)")
+        assert(policy.suppresses("unused-debug-text", 0, call._0, call._1))
+        assert(!policy.suppresses("unused-debug-text", 1, call._0, call._1))

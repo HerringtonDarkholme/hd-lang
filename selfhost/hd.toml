@@ -102,3 +102,9 @@ FsWrite = true
 
 [dev-capabilities]
 FsRead = true
+
+# `hd doc NAME` over the standard library's source (#3384): prints what the
+# Rust `hd_doc::browse` prints, for the comparison in `selfhost/tests`.
+[[executable]]
+name = "doc"
+module = "bin.doc_cmd"

@@ -1,0 +1,93 @@
+## The events of a module walk and what a rule reads while it handles
+## one (`hd_lint::walk`). A rule is a function of an event, the module's
+## context and the findings; it ignores every event but its own.
+use pkg.lint.facts.{Decls, MainSite, Mark, SourceFacts}
+use pkg.resolve.src.Src
+
+## The module an event belongs to: its syntax, its checked facts and its
+## resolved declarations.
+pub struct Cx:
+    pub src: *Src
+    pub facts: *SourceFacts
+    pub decls: *dyn Decls?
+
+impl Cx:
+    ## The module's text at `lo..hi`, or `""` outside it.
+    pub fn text_at(&self, lo: u32, hi: u32) -> string:
+        if lo > hi || usize(hi) > self.src.text.len():
+            return ""
+        self.src.text.slice(usize(lo), usize(hi))
+
+## A checked binding with its written name and span.
+pub struct BindingEvent:
+    ## Its index in `SourceFacts.bindings`.
+    pub at: usize
+    pub name: string
+    pub lo: u32
+    pub hi: u32
+    ## No unread binding before it in its body starts on its line.
+    pub first_unread_on_line: bool
+
+## The first change of a copy in one direct statement of the block that
+## sees it: a `mut` parameter in its function body, or a pattern binding
+## below a reference (`ref.match.copy`) in its arm or block.
+pub struct ParameterWriteEvent:
+    ## The copy's name; `self` for a `mut self` receiver.
+    pub name: string
+    ## Whether the copy is a pattern binding rather than a parameter.
+    pub binding: bool
+    ## The block's direct statement that contains the change.
+    pub statement: usize
+    ## The syntax recorded as the change itself.
+    pub write: usize
+    ## A closure anywhere in the block, or a later statement, names the
+    ## copy.
+    pub named_later: bool
+    ## A loop around the change names the copy elsewhere too, so an earlier
+    ## iteration's write may be read.
+    pub loop_observes: bool
+
+## A written name of a `@deprecated` item or member, outside the item.
+pub struct DeprecatedUse:
+    pub lo: u32
+    pub hi: u32
+    ## The item.
+    pub def: u32
+    ## The member's names below it.
+    pub member: List[string]
+    pub mark: Mark
+
+## One event of a module walk.
+pub enum Event:
+    Ident(lo: u32, hi: u32)
+    Module
+    ## An index in `SourceFacts.comparisons`.
+    Comparison(at: usize)
+    Binding(event: BindingEvent)
+    Unreachable(node: usize)
+    ParameterWrite(event: ParameterWriteEvent)
+    ## An index in `SourceFacts.patterns`.
+    Pattern(at: usize)
+    ## An index in `SourceFacts.discarded`.
+    Discard(at: usize)
+    ## A call that starts a step, written in a step's own body.
+    NestedStep(node: usize)
+    DeprecatedUse(used: DeprecatedUse)
+    Derivations
+    MainSite(site: MainSite)
+    ## The first cached `dbg` reference found in one fetched package.
+    FetchedDebug(package: string, lo: u32, hi: u32)
+
+tests:
+    use pkg.lint.facts.SourceFacts
+
+    it("reads module text by byte range and refuses a range outside it"):
+        cx := Cx {
+            src: box(Src::new(0, "fn f(): pass\n".to_utf8())),
+            facts: box(SourceFacts {}),
+            decls: .None,
+        }
+        assert_equal(cx.text_at(3, 4), "f")
+        assert_equal(cx.text_at(0, 13), "fn f(): pass\n")
+        assert_equal(cx.text_at(5, 99), "")
+        assert_equal(cx.text_at(4, 3), "")

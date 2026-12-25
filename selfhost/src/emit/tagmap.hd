@@ -343,7 +343,7 @@ pub fn match_value(em: &mut Em, i: u32) -> Result[bool, string]:
     .Ok(true)
 
 fn lower(em: &mut Em, i: u32, s: u32, plan: &Plan) -> Result[void, string]:
-    wide := em.classes_of(em.b.ty[usize(i)])?.first() == .Some(I64)
+    wide := em.classes_of(em.ty_of(i))?.first() == .Some(I64)
     match plan:
         .One(v) => em.code.int(wide, v)
         .Two(test, yes, no) =>
@@ -407,7 +407,8 @@ fn table(em: &mut Em, values: &List[u64], wide: bool) -> void:
     em.code.op(op.I32_SHL)
     if memory64:
         em.code.op(op.I64_EXTEND_I32_U)
-    em.code.record(bytes, u32(size), [])
+    at := em.code.record(bytes, u32(size), [])
+    em.code.static_addr(at)
     em.code.op(if memory64: op.I64_ADD else: op.I32_ADD)
     em.code.put(if wide: mem(op.I64_LOAD, 0, 3, HEAP) else: mem(op.I32_LOAD, 0, 2, HEAP))
 
