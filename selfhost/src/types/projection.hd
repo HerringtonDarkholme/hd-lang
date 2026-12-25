@@ -485,16 +485,17 @@ pub fn plan_goals(
             _ => pass
     out
 
-## The member goals of a positional template's plan at `target`, each with
-## its step index, numbered from `first` in the order the steps and the
-## members come (§3.9). Other target shapes ask none.
-pub fn positional_goals(
-    pool: &mut Pool,
-    template: u32,
-    steps: &List[MemberStep],
-    target: u32,
-    first: u16,
-) -> List[(u16, TraitRef)]:
+## A member that a step of a positional template's plan asks about: the
+## step, the member's place in the shape, one past the elements for the rest,
+## and its type.
+pub struct Positional:
+    pub step: MemberStep
+    pub at: usize
+    pub member: u32
+
+## The members that the plan `steps` asks about at `target`, in the order the
+## steps and the members come (§3.9). Other target shapes ask about none.
+pub fn positional_members(pool: &Pool, steps: &List[MemberStep], target: u32) -> List[Positional]:
     let elems: List[u32] = []
     let rest: u32? = .None
     match pool.get(target):
@@ -505,30 +506,42 @@ pub fn positional_goals(
             elems = es
             if r != NONE:
                 rest = .Some(r)
-    let mut out: List[(u16, TraitRef)] = []
+    let mut out: List[Positional] = []
     for step in steps:
-        let members: List[u32] = []
         match step.on:
-            .Elements => members = elems.clone()
+            .Elements =>
+                for at in 0..elems.len():
+                    out.push(Positional { step: *step, at, member: elems[at] })
             # The item type of a rest element `List[I]`.
             .RestItem =>
-                match rest:
-                    .Some(r) =>
-                        match pool.adt(r):
-                            .Some((_, args)) if pool.list_len(args) == 1 =>
-                                members = [pool.list_at(args, 0)]
-                            _ => pass
-                    .None => pass
+                for r in rest:
+                    match pool.adt(r):
+                        .Some((_, args)) if pool.list_len(args) == 1 =>
+                            member := pool.list_at(args, 0)
+                            out.push(Positional { step: *step, at: elems.len(), member })
+                        _ => pass
             .RestList =>
-                match rest:
-                    .Some(r) => members = [r]
-                    .None => pass
-        for m in members:
-            at := u16(min(usize(first) + out.len(), 0xFFFF))
-            out.push((at, member_goal(pool, template, *step, target, m)))
+                for member in rest:
+                    out.push(Positional { step: *step, at: elems.len(), member })
     out
 
-fn member_goal(
+## The member goals of a positional template's plan at `target`, each with
+## its step index, numbered from `first`.
+pub fn positional_goals(
+    pool: &mut Pool,
+    template: u32,
+    steps: &List[MemberStep],
+    target: u32,
+    first: u16,
+) -> List[(u16, TraitRef)]:
+    let mut out: List[(u16, TraitRef)] = []
+    for m in positional_members(pool, steps, target):
+        at := u16(min(usize(first) + out.len(), 0xFFFF))
+        out.push((at, member_goal(pool, template, m.step, target, m.member)))
+    out
+
+## The goal that `step` of the plan of `template` has at `member` of `target`.
+pub fn member_goal(
     pool: &mut Pool,
     template: u32,
     step: MemberStep,
