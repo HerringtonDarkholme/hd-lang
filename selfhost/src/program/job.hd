@@ -540,23 +540,31 @@ fn plain_settings(talk: &Talk) -> List[u8]:
         w.u32(0)
     # It knows nothing by name.
     talk.tell(&table_writer(), &mut w)
-    for _ in 0..17:
+    for _ in 0..22:
+        w.u32(NONE)
+    w.u64(0)
+    for _ in 0..4:
         w.u32(NONE)
     w.len(0)
     w.bytes
 
+# One item's record: its flags, its hint, and its result, a row.
+fn record(w: &mut Writer, flags: u32, hint: u8, result: u32) -> void:
+    w.u32(flags)
+    w.u8(0)
+    w.u8(hint)
+    for _ in 0..3:
+        w.u32(0)
+    for row in [NONE, NONE, result]:
+        w.u32(row)
+    w.len(0)
+    w.u8(0)
+
 # An item that is an ordinary function, which gives no guard back.
 fn plain_item(talk: &Talk) -> List[u8]:
     let mut w = writer()
-    w.u32(0)
-    for _ in 0..2:
-        w.u8(0)
-    for _ in 0..2:
-        w.u32(0)
     talk.tell(&table_writer(), &mut w)
-    for _ in 0..3:
-        w.u32(NONE)
-    w.len(0)
+    record(&mut w, 0, 0, NONE)
     w.bytes
 
 # A function that gives no guard back.
@@ -595,36 +603,14 @@ fn guarded(talk: &Talk, n: usize) -> List[u8]:
     body := b.finish(end, &[], &[]).unwrap()
     instance_job(talk, &body)
 
-# The ownership passes' facts of a type that copies and holds nothing.
-fn copied_type(talk: &Talk) -> List[u8]:
-    let mut w = writer()
-    w.u32(0)
-    for t in [0u8, 1, 0, 0, 0, 0]:
-        w.u8(t)
-    talk.tell(&table_writer(), &mut w)
-    for _ in 0..2:
-        w.u32(NONE)
-    w.u8(0)
-    w.u8(1)
-    w.len(0)
-    w.bytes
-
 # An `@inline(always)` function `() -> i32`.
 fn copied_item(talk: &Talk) -> List[u8]:
     let mut w = writer()
-    # It has a signature.
-    w.u32(4096)
-    w.u8(0)
-    w.u8(2)
-    for _ in 0..2:
-        w.u32(0)
     let mut tables = table_telling(talk.told)
     row := tables.ty(&*talk.pool, &*talk.paths, u32(I32)).unwrap()
     talk.tell(&tables, &mut w)
-    w.u32(NONE)
-    w.u32(NONE)
-    w.u32(row)
-    w.len(0)
+    # It has a signature.
+    record(&mut w, 4096, 2, row)
     w.bytes
 
 # The body `app.main.NAME`, which gives what `value` builds.
@@ -694,16 +680,6 @@ tests:
             &mut *paths,
             fn(b): b.call(&.Item(g, EMPTY_LIST), &[], &.None, u32(I32), 0)
         )
-        let mut ty = writer()
-        ty.u32(4)
-        for _ in 0..2:
-            ty.u8(0)
-        ty.u32(0)
-        ty.u32(1)
-        ty.u8(0)
-        ty.u32(0)
-        ty.u8(0)
-        typed := ty.bytes
         table := box(
             Table {
                 talk: talk.clone(),
@@ -712,7 +688,6 @@ tests:
                     "body": fn(t): coded(t, &copied),
                     "call": ordinary_call,
                     "effects": writing,
-                    "type": fn(_talk): typed.clone()
                 },
                 noted: "body",
             }
@@ -761,21 +736,12 @@ tests:
         assert(talk.read_body(&mut r).tags.contains(&READ))
         assert_equal(table.asked.get(&"init").copied(), .Some(1))
 
-    it("owns a body, asking about its item and its types once"):
+    it("owns a body, asking about its item once and its types never"):
         talk := talk()
         let mut pool = talk.pool
         let mut paths = talk.paths
         body := giving("f", &mut *pool, &mut *paths, fn(b): b.const_value(u32(I32), 7))
-        let mut item = writer()
-        item.u32(0)
-        item.u8(0)
-        plain := item.bytes
-        table := box(
-            Table {
-                talk: talk.clone(),
-                answers: { "own_item": fn(_talk): plain.clone(), "own_type": copied_type }
-            }
-        )
+        table := box(Table { talk: talk.clone(), answers: { "item": plain_item } })
         stage := new_stage(table, plain_settings(&talk))
         # A trial (`KEPT`) tells as much, and gives no body.
         for kind in [OWN, OWN, KEPT]:
@@ -794,8 +760,7 @@ tests:
                 assert_equal(talk.read_body(&mut r).phase, ELABORATED)
             # It relies on no parameter.
             assert_equal(r.u64(), 0)
-        for (_, asked) in &table.asked:
-            assert_equal(*asked, 1)
+        assert_equal([for (kind, n) in &table.asked => (*kind, *n)], [("item", 1)])
 
     # A nest told in full by each message that names a level of it would send
     # a square of its depth.
@@ -806,10 +771,9 @@ tests:
             let mut pool = talk.pool
             let mut paths = talk.paths
             list := paths.item("std", "list", "List")
-            table := box(Table { talk: talk.clone(), answers: { "own_type": copied_type } })
+            let open: fn(&Talk) -> List[u8] = fn(_talk): [0]
+            table := box(Table { talk: talk.clone(), answers: { "close": open } })
             stage := new_stage(table, plain_settings(&talk))
-            job := Job { summarizes: false, checked: false, entry: false }
-            cx := owning(&stage.build, &stage.types, job)
             let mut theirs = stage.build.paths
             let mut types = stage.build.pool
             their_list := theirs.item("std", "list", "List")
@@ -817,8 +781,8 @@ tests:
             for _ in 0..depth:
                 args := types.list(&[t])
                 t = types.intern_ty(&.Adt(.Declared(their_list), args))
-                _ := cx.by_address(t)
-            assert_equal(table.asked.get(&"own_type").copied(), .Some(depth))
+                assert_equal(stage.build.closed(t, false), NONE)
+            assert_equal(table.asked.get(&"close").copied(), .Some(depth))
             assert_equal(talk.told.len(), depth + 1)
             sent.push(table.sent)
         assert(sent[1] < 5 * sent[0], "${debug(sent)}")
