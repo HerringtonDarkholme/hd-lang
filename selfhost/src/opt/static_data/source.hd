@@ -9,9 +9,8 @@ use pkg.hash.xxh3.Hash128
 use pkg.inline.args.value_sets
 use pkg.opt.static_data.env.{Environment, MAX_LINKS}
 use pkg.opt.static_data.values.{Frozen, evaluate}
-use pkg.opt.unroll.scope_forwarders
 use pkg.tir.body.{Body, CONST_BIT, L_PARAM, READ_MOVE, REF_MUT, is_const, word}
-use pkg.tir.facts.{local_in_place, local_read}
+use pkg.tir.facts.{local_in_place, local_read, scope_forwarders}
 use pkg.tir.stores.{LocalStores, local_stores}
 use pkg.tir.tag.{BLOCK, NEW_STRUCT, READ, REF, SCOPE, STORE}
 use pkg.types.intern.NONE

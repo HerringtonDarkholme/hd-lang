@@ -192,9 +192,6 @@ impl Passes for Fake:
     fn is_flag(&self, _pool: &mut Pool, _def: u32, _args: u32) -> bool:
         false
 
-    fn fold_initializers(&self, _pool: &mut Pool, _b: &mut Body, hash: Hash128) -> Hash128:
-        hash
-
     fn fold_lookups(&self, _pool: &mut Pool, _b: &mut Body) -> void:
         pass
 

@@ -10,10 +10,9 @@
 ## An unknown use invalidates its allocation, one after a copy included.
 use std.ops.Fn
 
-use pkg.opt.unroll.scope_forwarders
 use pkg.tir.body.{Body, Callee, L_CAPTURED, L_PARAM, READ_COPY, is_const}
 use pkg.tir.copy.local_words
-use pkg.tir.facts.local_read
+use pkg.tir.facts.{local_read, scope_forwarders}
 use pkg.tir.slots.{Operand, Use, for_blocks, operands}
 use pkg.tir.stores.{LocalStores, local_stores}
 use pkg.tir.tag.{

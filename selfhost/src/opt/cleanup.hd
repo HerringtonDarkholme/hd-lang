@@ -107,6 +107,9 @@ pub trait Questions:
     fn declared_write(&self, callee: &Callee) -> bool
     fn call_memory(&self, callee: &Callee) -> CallMemory
     fn facts_factory(&self, def: u32) -> bool
+    ## Folds the loads of module initializers `b` reads, as the inliner does
+    ## (`pkg.inline.initializers`); its hash after.
+    fn fold_initializers(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128
     ## The name of the local that holds a constructor's payload.
     fn ctor_payload(&self) -> u32
 
@@ -444,7 +447,7 @@ impl Cleaner:
         if gates.runs_on(DISCARD_DEAD, facts):
             self.discard_dead(pool, b)
             if gates.runs_on(FOLD_INITIALIZERS, facts):
-                next := self.cx.passes.fold_initializers(pool, b, hash)
+                next := self.ask.fold_initializers(pool, b, hash)
                 if next != hash:
                     hash = next
                     _ := self.fold(b, true)
@@ -530,6 +533,9 @@ impl Questions for Given:
 
     fn facts_factory(&self, _def: u32) -> bool:
         false
+
+    fn fold_initializers(&self, _pool: &mut Pool, _b: &mut Body, hash: Hash128) -> Hash128:
+        hash
 
     fn ctor_payload(&self) -> u32:
         0

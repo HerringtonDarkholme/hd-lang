@@ -405,6 +405,13 @@ impl Answers:
     pub fn given(&mut self, name: string) -> Answer:
         self.ask(&question(name))
 
+    ## Whether the pass asked anything, beyond the rows `written` names.
+    pub fn asks_beyond(&self, written: &List[string]) -> bool:
+        for (name, _) in &self.names:
+            if !written.contains(name):
+                return true
+        false
+
     ## Whether the recording holds a row of `name` with no arguments.
     pub fn holds(&self, name: string) -> bool:
         self.find(&question(name)).is_some()

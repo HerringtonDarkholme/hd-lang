@@ -24,9 +24,8 @@ use pkg.inline.args.value_sets
 use pkg.hash.xxh3.Hash128
 use pkg.opt.static_data.env.{Environment, MAX_LINKS}
 use pkg.opt.static_data.source.{Source, init_source, item_source, repeated_sets}
-use pkg.opt.unroll.scope_forwarders
 use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_COPY, READ_MOVE, is_const, word}
-use pkg.tir.facts.local_read
+use pkg.tir.facts.{local_read, scope_forwarders}
 use pkg.tir.tag.{
     AWAIT,
     AWAIT_ALL,

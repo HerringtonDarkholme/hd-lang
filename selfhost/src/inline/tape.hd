@@ -54,91 +54,92 @@ use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{Pool, ConstValue}
 use pkg.types.sealed.{SealedTraits}
 
-struct Tape:
-    a: *mut Answers
-    paths: *mut Paths
-    wasm64: bool
-    release: bool
+## A recorded run's answers, for the passes that ask the whole program.
+pub struct Tape:
+    pub a: *mut Answers
+    pub paths: *mut Paths
+    pub wasm64: bool
+    pub release: bool
     copy: u32
     # The recorded program, with the recording's bodies read once.
-    known: *Recorded
+    pub known: *Recorded
     # `checked_body`'s answers, one object each.
     checked: *mut Map[u32, (*Hashed)?]
     # Why the port cannot answer, the first time it could not.
-    declined: *mut List[string]
+    pub declined: *mut List[string]
 
-fn hash_of(got: &mut Answer) -> Hash128:
+pub fn hash_of(got: &mut Answer) -> Hash128:
     lo := got.wide()
     Hash128 { lo, hi: got.wide() }
 
 impl Tape:
-    fn decline(&self, why: string) -> void:
+    pub fn decline(&self, why: string) -> void:
         let mut declined = self.declined
         declined.push(why)
 
-    fn plain(&self, name: string) -> Answer:
+    pub fn plain(&self, name: string) -> Answer:
         let mut a = self.a
         a.ask(&question(name))
 
-    fn of_def(&self, name: string, def: u32) -> Answer:
+    pub fn of_def(&self, name: string, def: u32) -> Answer:
         let mut a = self.a
         let mut q = question(name)
         q.def(&*a, def)
         a.ask(&q)
 
-    fn of_item(&self, name: string, def: u32, args: u32) -> Answer:
+    pub fn of_item(&self, name: string, def: u32, args: u32) -> Answer:
         let mut a = self.a
         let mut q = question(name)
         q.def(&*a, def)
         q.list(&*a, args)
         a.ask(&q)
 
-    fn of_type(&self, name: string, t: u32) -> Answer:
+    pub fn of_type(&self, name: string, t: u32) -> Answer:
         let mut a = self.a
         let mut q = question(name)
         q.ty(&*a, t)
         a.ask(&q)
 
-    fn of_callee(&self, name: string, c: &Callee) -> Answer:
+    pub fn of_callee(&self, name: string, c: &Callee) -> Answer:
         let mut a = self.a
         let mut q = question(name)
         q.callee(&*a, c)
         a.ask(&q)
 
     # A question about row `i` of the body at hand.
-    fn of_row(&self, name: string, i: usize) -> Answer:
+    pub fn of_row(&self, name: string, i: usize) -> Answer:
         let mut a = self.a
         let mut q = question(name)
         q.len(i)
         a.follow(&q)
 
-    fn maybe_type(&self, got: Answer) -> u32?:
+    pub fn maybe_type(&self, got: Answer) -> u32?:
         let mut got = got
         if got.some(): .Some(got.ty(&*self.a)) else: .None
 
-    fn types_of(&self, got: &mut Answer) -> List[u32]:
+    pub fn types_of(&self, got: &mut Answer) -> List[u32]:
         n := usize(got.word())
         [for _ in 0..n => got.ty(&*self.a)]
 
-    fn maybe_item(&self, got: Answer) -> (u32, u32)?:
+    pub fn maybe_item(&self, got: Answer) -> (u32, u32)?:
         let mut got = got
         if !got.some():
             return .None
         def := got.def(&*self.a)
         .Some((def, got.list(&*self.a)))
 
-    fn name_of(&self, def: u32) -> string?:
+    pub fn name_of(&self, def: u32) -> string?:
         let mut got = self.of_def("intrinsic", def)
         if got.some(): .Some(got.text(&*self.a)) else: .None
 
-    fn parent_of(&self, def: u32) -> (u32, usize)?:
+    pub fn parent_of(&self, def: u32) -> (u32, usize)?:
         let mut got = self.of_def("parent", def)
         if !got.some():
             return .None
         owner := got.def(&*self.a)
         .Some((owner, usize(got.word())))
 
-    fn head_of(&self, impl_: u32) -> (u32, u32, usize)?:
+    pub fn head_of(&self, impl_: u32) -> (u32, u32, usize)?:
         let mut got = self.of_def("impl_head", impl_)
         if !got.some():
             return .None
@@ -147,7 +148,7 @@ impl Tape:
         .Some((self_ty, args, usize(got.word())))
 
     # The recorded body an answer names next.
-    fn body_of(&self, got: &mut Answer) -> (*Body)?:
+    pub fn body_of(&self, got: &mut Answer) -> (*Body)?:
         found := self.known.bodies.get(usize(got.word())).unwrap_or(.None)
         if found.is_none():
             self.decline("a recorded body has no wire form")
@@ -155,7 +156,7 @@ impl Tape:
 
     # Runs pass `name` as recorded on `b`, whose further arguments `rest`
     # are: `b` as the pass left it, and the pass's answer.
-    fn pass_over(&self, pool: &Pool, name: string, b: &mut Body, rest: &List[u32]) -> Answer:
+    pub fn pass_over(&self, pool: &Pool, name: string, b: &mut Body, rest: &List[u32]) -> Answer:
         let mut a = self.a
         let mut q = question(name)
         match write_body(b, pool, &*self.paths):
@@ -170,7 +171,7 @@ impl Tape:
                 .None => pass
         got
 
-fn hash_words(h: Hash128) -> List[u32]:
+pub fn hash_words(h: Hash128) -> List[u32]:
     [u32(h.lo & 0xFFFFFFFF), u32(h.lo >> 32), u32(h.hi & 0xFFFFFFFF), u32(h.hi >> 32)]
 
 # The backend's row costs.
@@ -403,9 +404,9 @@ impl Declared for Tape:
         .Some(self.body_of(&mut got)?.clone())
 
 impl Tape:
-    # The fact types a body's proof reads, or a factory's. One no proof
-    # asked for is empty.
-    fn shape(&self, factory: bool) -> Shape:
+    ## The fact types a body's proof reads, or a factory's. One no proof
+    ## asked for is empty.
+    pub fn shape(&self, factory: bool) -> Shape:
         a := self.a
         let mut q = question("fact_shapes")
         q.flag(factory)
@@ -427,9 +428,9 @@ impl Tape:
         out
 
 # The passes, over the same recording.
-struct Passing:
-    t: *Tape
-    program: *dyn ProgramEnv
+pub struct Passing:
+    pub t: *Tape
+    pub program: *dyn ProgramEnv
 
 impl Passes for Passing:
     fn instantiate(&self, pool: &mut Pool, def: u32, args: u32, b: &mut Body) -> void:
@@ -475,10 +476,6 @@ impl Passes for Passing:
 
     fn is_flag(&self, pool: &mut Pool, def: u32, args: u32) -> bool:
         is_flag_method(pool, self.program, def, args)
-
-    fn fold_initializers(&self, _pool: &mut Pool, _b: &mut Body, hash: Hash128) -> Hash128:
-        self.t.decline("folds initializers outside the inliner")
-        hash
 
     fn fold_lookups(&self, pool: &mut Pool, b: &mut Body) -> void:
         _ := self.lookups(pool, b, Hash128 { lo: 0, hi: 0 })
@@ -649,7 +646,7 @@ impl Passing:
         run(&mut cx, b)
 
 # A recorded run's tape.
-fn tape_of(r: &mut Recording, release: bool) -> *Tape:
+pub fn tape_of(r: &mut Recording, release: bool) -> *Tape:
     a := r.answers
     # Only a run with the whole environment holds the `Copy` trait.
     copy := if a.holds("sealed_copy"): r.answers.given("sealed_copy").def(&*a) else: NONE

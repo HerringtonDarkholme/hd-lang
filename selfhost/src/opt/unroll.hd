@@ -13,7 +13,7 @@ use pkg.opt.prove.facts.facts
 use pkg.opt.prove.trips.{Trip, exact}
 use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, READ_COPY, is_call, is_const, word}
 use pkg.tir.builder.builder
-use pkg.tir.facts.anchor
+use pkg.tir.facts.{anchor, scope_forwarders}
 use pkg.tir.labels.compact_labels
 use pkg.tir.nest.{Nest, nest}
 use pkg.tir.repeat.{Regions, regions}
@@ -300,27 +300,6 @@ fn price(b: &Body, i: usize) -> usize:
             .Pairs(_, n) => words += usize(n)
             _ => pass
     words
-
-## The value of each scope with exactly one producing exit, or `NONE`:
-## instructions after that exit need not define its result.
-pub fn scope_forwarders(b: &Body) -> List[u32]:
-    n := b.len()
-    let mut counts: List[u32] = List::filled(n, 0)
-    let mut values: List[u32] = List::filled(n, NONE)
-    for i in 0..n:
-        if b.tags[i] == BREAK:
-            blk := usize(b.label_inst.get(usize(b.a[i])).unwrap_or(NONE))
-            if blk < n:
-                counts[blk] += 1
-                values[blk] = b.b[i]
-    let mut out: List[u32] = List::filled(n, NONE)
-    for i in 0..n:
-        if b.tags[i] != SCOPE || b.record_len(b.b[i]) != 0:
-            continue
-        blk := usize(b.a[i])
-        if counts.get(blk) == .Some(1) && b.tags[blk] == BLOCK && b.b[blk] == NONE:
-            out[i] = values[blk]
-    out
 
 struct Plan:
     at: usize
