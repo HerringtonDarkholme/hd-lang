@@ -6,9 +6,9 @@
 ## (`pkg.check.part`) in a byte, its node or `NONE`, and how it ended, in a
 ## byte:
 ##
-## - `CHECKED`: the wire forms of its TIR (`pkg.tir.wire`), of what it has
-##   beside it (`write_beside`) and of its diagnostics (`encode_rows`), each a
-##   length and its bytes;
+## - `CHECKED`: the wire forms of its TIR (`pkg.tir.wire`) and of what it has
+##   beside it (`write_beside`), each a length and its bytes. It has no
+##   diagnostic: the checker gives no warnings;
 ## - `REFUSED`: its errors, why the rest of it was not checked or an empty
 ##   string, and the row of the definition whose error it is refused for, or
 ##   `NONE` when it has its own (`pkg.check.report`);
@@ -72,8 +72,6 @@ pub fn checked_bodies(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List
                     rows.u8(CHECKED)
                     rows.blob(&tir)
                     rows.blob(&beside)
-                    # hd's checker gives no warnings yet.
-                    rows.blob(&encode_rows(&[]))
                 .Err(why) =>
                     rows.u8(DECLINED)
                     rows.str(why)

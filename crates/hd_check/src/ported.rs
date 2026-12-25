@@ -94,13 +94,9 @@ pub struct Ported {
 /// How the stage's check of one body ended.
 #[derive(Debug)]
 pub enum Given {
-    /// Its TIR's wire form, that of what it has beside it ([`Beside`]), and
-    /// its warnings.
-    Checked {
-        tir: Vec<u8>,
-        beside: Vec<u8>,
-        rows: Vec<Row>,
-    },
+    /// Its TIR's wire form, and that of what it has beside it
+    /// ([`Beside`]). It has no diagnostic: hd's checker gives no warnings.
+    Checked { tir: Vec<u8>, beside: Vec<u8> },
     /// The body has an error. The refusal is final: the Rust checker does
     /// not check it again.
     Refused(Refusal),
@@ -120,7 +116,7 @@ pub struct Refusal {
     pub cause: Option<DefId>,
 }
 
-/// One diagnostic of a body, its spans in the body's file.
+/// One error of a body, its spans in the body's file.
 #[derive(Debug)]
 pub struct Row {
     code: Code,
@@ -235,7 +231,7 @@ impl Ported {
     }
 }
 
-/// Reports `rows` in the file of `cx`.
+/// Reports `rows`, each an error, in the file of `cx`.
 fn report(cx: &BodyCx<'_>, rows: &[Row], diags: &mut DiagBuf) {
     let file = cx.src.span(cx.src.root()).file;
     let span = |(lo, hi): (u32, u32)| Span { file, lo, hi };
@@ -540,10 +536,7 @@ fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<An
             hd_base::stage_log::made();
             return Ok(Some(Answer::Refused(body)));
         }
-        Given::Checked { tir, beside, rows } => {
-            report(cx, rows, diags);
-            (tir, beside)
-        }
+        Given::Checked { tir, beside } => (tir, beside),
     };
     let names = &cx.names;
     let body = hd_tir::wire::read_body(tir, names.pool, names.paths, names.syms)

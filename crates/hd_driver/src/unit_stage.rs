@@ -319,7 +319,6 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: usize) -> Option<
             0 => Given::Checked {
                 tir: r.blob().to_vec(),
                 beside: r.blob().to_vec(),
-                rows: read_rows(r.blob())?,
             },
             1 => {
                 let rows = read_rows(r.blob())?;
