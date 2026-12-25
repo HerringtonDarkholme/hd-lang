@@ -5595,6 +5595,8 @@ impl Ck:
                 no_field(self, t, name, n)
                 .Ok((0, POISON))
             _ if spoiled(self, t) => .Ok((0, POISON))
+            # The body ends before the field.
+            .Prim(_) if t == NEVER => .Ok((0, NEVER))
             # A number literal has no type yet.
             .Infer(_) => .Err(unknown_receiver(self, t, name, n, false))
             .Param(_, _) if self.m.bounds.is_broken(t) =>

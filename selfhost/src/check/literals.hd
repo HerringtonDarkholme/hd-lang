@@ -172,14 +172,11 @@ fn template(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
 # itself goes into an object of its own.
 fn template_value(ck: &mut Ck, v: Value, elem: u32, n: usize) -> Result[u32, Declined]:
     let (r, t0) = v
-    found := ck.shallow(t0)
-    if found == NEVER || found == VOID:
-        return .Err("ruled out: interpolated value (checked before)")
     let erased = false
     match ck.ref_inner(elem):
         .Some(inner) => erased = ck.names.pool.trait_value(inner).is_some()
         .None => pass
-    if !erased || ck.ref_inner(t0).is_some():
+    if !erased || ck.shallow(t0) == NEVER || ck.ref_inner(t0).is_some():
         return ck.coerce(r, t0, elem, n)
     t := ck.zonk(t0)?
     spot := ck.hold(r, t, ck.syn(n))
