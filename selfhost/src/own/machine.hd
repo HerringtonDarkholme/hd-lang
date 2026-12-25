@@ -20,6 +20,7 @@
 ## runs more than [`LONGEST`]. Blocks nest on the native stack, so this
 ## serves tests, not a build.
 use std.mem.replace
+use pkg.own.shape.provider_ref
 use pkg.own.cx.OwnCx
 use pkg.own.shape.moves_value
 use pkg.own.storage.IN_CELL
@@ -914,7 +915,8 @@ impl['a] Machine['a]:
         if tag == COERCE:
             held := self.value(a)
             if b.coercion(i) != C_WRAP_SOME:
-                return self.viewed(held, b.value_ty(a).unwrap_or(VOID), ty)
+                from := b.value_ty(a).unwrap_or(VOID)
+                return self.viewed(held, from, ty, provider_ref(b, i))
             for v in 0..2u32:
                 match self.cx.parts(ty, .Some(v)):
                     .Some(parts) =>
@@ -950,14 +952,14 @@ impl['a] Machine['a]:
 
     # `held` of type `from` as a `ty`. A counted value lent as one that
     # counts nothing is a view, which lives while the value does.
-    fn viewed(&mut self, held: Held, from: u32, ty: u32) -> Result[Held, Stop]:
+    fn viewed(&mut self, held: Held, from: u32, ty: u32, provider: bool) -> Result[Held, Stop]:
         let .Object(o) = held else:
             return .Ok(held)
         if self.objects[usize(o)].plain:
             return .Ok(held)
         # One lent as a local reference that has no count to give, a
         # provider's: the reference's drop has nothing to release.
-        lent := self.cx.plain_reference(ty) && self.objects[usize(o)].count == 0
+        lent := (provider || self.cx.plain_reference(ty)) && self.objects[usize(o)].count == 0
         if self.cx.counted(ty) && !lent:
             return .Ok(held)
         if self.objects[usize(o)].room == NONE && self.cx.reference_target(from).is_some():
@@ -1282,12 +1284,18 @@ impl['a] Machine['a]:
         if ty == TRUTH:
             return .Ok(self.unknown(ty))
         borrows := match &callee:
-            .Some(c) => self.cx.retains_result(&c) || self.cx.plain_result(&c)
+            .Some(c) => self.cx.retains_result(&c)
             .None => false
-        let out = self.fresh(ty, if borrows: 0 else: 1)
+        # A pointer's `as_ref` is an address, which owns nothing.
+        address := match &callee:
+            .Some(c) => self.cx.plain_result(&c)
+            .None => false
+        let out = self.fresh(ty, if borrows || address: 0 else: 1)
         match &out:
             .Object(o) =>
                 k := usize(o)
+                if address:
+                    self.objects[k].plain = true
                 if borrows || self.objects[k].plain:
                     self.objects[k].held = lenders.is_empty()
                     self.objects[k].lenders = lenders
