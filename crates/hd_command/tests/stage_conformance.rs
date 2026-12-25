@@ -9,8 +9,8 @@
 //!
 //! The selection, engine, pipeline and checked-mode variables are the
 //! suite's own (`hd_driver/tests/conformance.rs`). It prints how many jobs
-//! the stage took and why it declined others: a pass says nothing of a body
-//! that the Rust passes took. Without `HD_SELFHOST` it does nothing.
+//! the stage took and declined: a pass says nothing of a body that the Rust
+//! passes took. Without `HD_SELFHOST` it does nothing.
 use hd_base::work::{Counter, start, totals};
 
 #[allow(dead_code, unused_imports)]
@@ -41,9 +41,6 @@ fn main() {
         of(Counter::StageCalls),
         of(Counter::StageDeclined)
     );
-    for (why, n) in hd_driver::opt_stage::declined() {
-        println!("  {n} declined: {why}");
-    }
     if let Err(why) = judged {
         std::panic::resume_unwind(why);
     }
