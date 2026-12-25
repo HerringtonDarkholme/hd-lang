@@ -1,0 +1,282 @@
+## References that count nothing: a port of `hd_tir::own::plain`. A
+## reference owns something only when it is a new object it made, so a
+## `Drop` of a value that holds only references owning nothing has nothing
+## to release. All it still does is end its holder's loans: it becomes a
+## `LoanEnd`.
+##
+## A value qualifies by where its references come from, since its type
+## cannot say (`OwnCx.plain_reference` only rules out the rest):
+##
+## - a `Ref` of a local or a top-level binding, an address in storage that
+##   exists. One that takes a new object stays out, and so does one of a
+##   capture's copy, which may own the object that holds the copy;
+## - a pointer's `as_ref` or `as_mut` (`OwnCx.plain_result`);
+## - a variant, tuple or struct of such values and uncounted ones, a
+##   same-value coercion or a part of one, a block's value, and a local that
+##   only such values are stored into.
+##
+## This is the greatest solution over the values each value comes from, as
+## in sparse conditional constant propagation: a value is plain until
+## something it comes from isn't, so a local that a loop stores back into
+## itself still qualifies. Rust gives up at such a cycle, and past 64 steps.
+## Only what a `Drop` reaches is asked about. Cost: the body, and one visit
+## of each edge there.
+use std.testing.{assert, assert_equal}
+use pkg.own.cx.OwnCx
+use pkg.own.draft.{Draft, TEXT, draft, table}
+use pkg.tir.body.{
+    Body,
+    L_PARAM,
+    PROJ_FIELD,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    Place,
+    READ_BORROW,
+    REF_LOCAL,
+    REF_TAKES,
+    is_const,
+    word,
+}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    COERCE,
+    DROP,
+    IF,
+    LOAN_END,
+    MATCH,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    READ,
+    REF,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.topo.{csr, view}
+use pkg.own.shape.provider_ref
+use pkg.types.intern.NONE
+
+# A node is an instruction, or the body's length plus a local.
+struct Origins:
+    # The values that flow into each node other than through its own
+    # instruction, by row: a block's breaks, a local's whole stores.
+    row: List[u32]
+    from: List[u32]
+    # Per local, whether it may hold a reference that owns something.
+    owning: List[bool]
+    captured: List[bool]
+
+fn origins(b: &Body) -> Origins:
+    n := b.len()
+    let mut owning: List[bool] = [for flags in &b.local_flags => *flags & L_PARAM != 0]
+    let mut captured: List[bool] = List::filled(owning.len(), false)
+    for c in &b.cap_local:
+        captured[usize(*c)] = true
+        owning[usize(*c)] = true
+    let mut flows: List[(u32, u32)] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag == BREAK && b.b[i] != NONE:
+            match b.label_inst.get(usize(b.a[i])):
+                .Some(target) if usize(target) < n => flows.push((target, b.b[i]))
+                _ => pass
+        else if tag == STORE || tag == REF:
+            p := view(b, b.a[i])
+            match p.local():
+                .Some(l) =>
+                    if tag == STORE && p.whole():
+                        flows.push((word(n) + l, b.b[i]))
+                    # Stored in part, or a reference reaches it.
+                    else if !p.first_is_deref(b):
+                        owning[usize(l)] = true
+                .None => pass
+    let (row, from) = csr(n + owning.len(), &flows)
+    Origins { row, from, owning, captured }
+
+# Onto `out`, the nodes whose references node `k` holds, of those its own
+# instruction names; false when it may own something whatever they are.
+fn sources(b: &Body, cx: *dyn OwnCx, o: &Origins, k: usize, out: &mut List[u32]) -> bool:
+    n := b.len()
+    if k >= n:
+        # No store means a parameter or a capture's copy.
+        l := k - n
+        return !o.owning[l] && o.row[k] != o.row[k + 1] && cx.plain_reference(b.local_ty[l])
+    if !cx.plain_reference(b.ty[k]):
+        return false
+    tag := b.tags[k]
+    if tag == REF:
+        if b.b[k] & REF_TAKES != 0:
+            return false
+        return match view(b, b.a[k]).root:
+            .Local(l) => !o.captured[usize(l)]
+            .Global(_, _) => true
+            _ => false
+    if tag == CALL:
+        return b.callee(k).is_some_and(fn(c): cx.plain_result(&c))
+    if tag == NEW_VARIANT || tag == NEW_TUPLE || tag == NEW_STRUCT:
+        for part in b.record(b.b[k]):
+            if b.value_ty(part).is_some_and(fn(t): cx.counted(t)):
+                out.push(part)
+        return true
+    if tag == COERCE:
+        out.push(b.a[k])
+        return b.same_value_coercion(k) && !provider_ref(b, k)
+    if tag == READ:
+        p := view(b, b.a[k])
+        for at in p.from..p.to:
+            kind := b.extra[at] & PROJ_KIND
+            if kind != PROJ_FIELD && kind != PROJ_VARIANT:
+                return false
+        match p.root:
+            .Value(v) => out.push(v)
+            .Local(l) => out.push(word(n) + l)
+            _ => return false
+        return true
+    if tag == SCOPE:
+        out.push(b.a[k])
+        return true
+    if tag == BLOCK:
+        if b.b[k] != NONE:
+            out.push(b.b[k])
+        return true
+    if tag == IF || tag == MATCH:
+        for arm in b.record(b.b[k]):
+            out.push(arm)
+        return true
+    false
+
+# The node of the whole value or local `Drop` `i` ends.
+fn dropped(b: &Body, i: usize) -> usize?:
+    if b.tags[i] != DROP:
+        return .None
+    p := view(b, b.a[i])
+    if !p.whole():
+        return .None
+    match p.root:
+        .Local(l) => .Some(b.len() + usize(l))
+        .Value(v) => .Some(usize(v))
+        _ => .None
+
+## Turns each `Drop` of a whole value or local that holds only references
+## owning nothing into a `LoanEnd`. Gives the edges visited, which the
+## counted test reads.
+pub fn loan_ends(b: &mut Body, cx: *dyn OwnCx) -> usize:
+    n := b.len()
+    let mut drops: List[(usize, usize)] = []
+    for i in 0..n:
+        match dropped(b, i):
+            .Some(k) =>
+                ty := if k < n: b.ty[k] else: b.local_ty[k - n]
+                if cx.plain_reference(ty):
+                    drops.push((i, k))
+            .None => pass
+    if drops.is_empty():
+        return 0
+    o := origins(b)
+    nodes := n + b.local_ty.len()
+    let mut seen: List[bool] = List::filled(nodes, false)
+    let mut owns: List[bool] = List::filled(nodes, false)
+    let mut work: List[u32] = []
+    for (_, k) in &drops:
+        if !seen[k]:
+            seen[k] = true
+            work.push(word(k))
+    # What the drops reach, as (source, holder) edges, and the nodes that
+    # may own something whatever they come from.
+    let mut edges: List[(u32, u32)] = []
+    let mut lost: List[u32] = []
+    let mut found: List[u32] = []
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        k := usize(at)
+        found.clear()
+        let plain = sources(b, cx, &o, k, &mut found)
+        if plain:
+            for j in usize(o.row[k])..usize(o.row[k + 1]):
+                found.push(o.from[j])
+            plain = !found.any(fn(v: &u32) -> bool: usize(*v) >= nodes)
+        if !plain:
+            owns[k] = true
+            lost.push(at)
+            continue
+        for v in &found:
+            edges.push((*v, at))
+            if !seen[usize(*v)]:
+                seen[usize(*v)] = true
+                work.push(*v)
+    if !lost.is_empty():
+        let (row, holders) = csr(nodes, &edges)
+        while true:
+            let .Some(at) = lost.pop() else:
+                break
+            for j in usize(row[usize(at)])..usize(row[usize(at) + 1]):
+                holder := holders[j]
+                if !owns[usize(holder)]:
+                    owns[usize(holder)] = true
+                    lost.push(holder)
+    for (i, k) in &drops:
+        if !owns[k]:
+            b.tags[i] = LOAN_END
+    edges.len()
+
+let REFERENCE: u32 = 1_000_100
+
+fn plain() -> *dyn OwnCx:
+    let mut cx = table()
+    cx.counted.push(REFERENCE)
+    cx.local_refs = [REFERENCE]
+    box(cx)
+
+# A reference to a new local, or a value of a call, which may own what it
+# returns.
+fn made(d: &mut Draft, owned: bool) -> u32:
+    if owned:
+        return d.make(REFERENCE)
+    l := d.local(TEXT)
+    at := d.b.place(&Place { root: .Local(l), proj: [] })
+    d.b.emit(REF, at, REF_LOCAL, REFERENCE, 1)
+
+tests:
+    it("ends the loans of a reference to a local, and drops one a call made"):
+        for owned in [false, true]:
+            let mut d = draft()
+            v := made(&mut d, owned)
+            d.look(v)
+            at := d.drop_value(v)
+            let mut b = d.body()
+            _ := loan_ends(&mut b, plain())
+            assert_equal(b.tags[usize(at)], if owned: DROP else: LOAN_END)
+
+    it("follows a local a loop stores back into itself, from each of its stores"):
+        for owned in [false, true]:
+            let mut d = draft()
+            l := d.empty(REFERENCE)
+            v := made(&mut d, false)
+            d.b.set(l, v, 1)
+            again := d.part(l, [], READ_BORROW, REFERENCE)
+            d.b.set(l, again, 1)
+            if owned:
+                v := made(&mut d, true)
+                d.b.set(l, v, 1)
+            at := d.drop_local(l)
+            let mut b = d.body()
+            _ := loan_ends(&mut b, plain())
+            assert_equal(b.tags[usize(at)], if owned: DROP else: LOAN_END)
+
+    it("follows a chain of any length, one visit an edge"):
+        for n in [1usize, 100, 10_000]:
+            let mut d = draft()
+            let v = made(&mut d, false)
+            let mut drops: List[u32] = []
+            for _ in 0..n:
+                l := d.empty(REFERENCE)
+                d.b.set(l, v, 1)
+                v = d.part(l, [], READ_BORROW, REFERENCE)
+                drops.push(d.drop_local(l))
+            let mut b = d.body()
+            work := loan_ends(&mut b, plain())
+            assert(drops.all(fn(i: &u32) -> bool: b.tags[usize(*i)] == LOAN_END))
+            assert(work <= 2 * n, reason="$n: $work")

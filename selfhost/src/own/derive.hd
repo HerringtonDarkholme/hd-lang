@@ -24,7 +24,7 @@
 ##
 ## Cost: the backward walk over a bit a candidate; the links that meet each
 ## write; and a sweep a round over the candidates.
-use pkg.own.cx.OwnCx
+use pkg.own.cx.{OwnCx, Pass}
 use pkg.own.derive_facts.{Facts, facts_of}
 use pkg.own.derive_source.{Source, Sources, Through, Walker, sources, walker}
 use pkg.own.derive_writes.{Writes, index_writes}
@@ -363,8 +363,9 @@ pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, pool: &Pool) -> Derive
         backward(b, &mut states, &mut walk)
     solve(b, topo, cx, walk)
 
-# How the caller holds a parameter: the body owns it, or none of it while
-# no read keeps a count, or none of it.
+# How the caller holds a parameter: the body owns it, or none of it, or none
+# of it while no read keeps a count. Then its signature decides, which is
+# asked only once one does.
 let OWNED: u8 = 0
 let UNKEPT: u8 = 1
 let LENT: u8 = 2
@@ -372,9 +373,11 @@ let LENT: u8 = 2
 struct Solve:
     w: Crossing
     cx: *dyn OwnCx
-    # Per local, for a parameter; and whether its caller gives its count.
+    # Per local, for a parameter; and its position, or `NONE`.
     holds: List[u8]
-    given: List[bool]
+    position: List[u32]
+    params: usize = 0
+    suspends: bool
     # Per read, whether it may keep a count; per value, whether a read that
     # does reads from it.
     taker: List[bool]
@@ -388,7 +391,8 @@ fn solve(b: &Body, topo: &Topology, cx: *dyn OwnCx, walk: Crossing) -> Derived:
     let mut t = Solve {
         cx,
         holds: List::filled(b.local_ty.len(), OWNED),
-        given: List::filled(b.local_ty.len(), false),
+        position: List::filled(b.local_ty.len(), NONE),
+        suspends: b.kind != KIND_DEFAULT && cx.suspending(b.item),
         taker: [for i in 0..b.len() => may_take(b, cx, &walk.f, i)],
         taken: List::filled(b.len(), false),
         crossed: buckets(0, &[]),
@@ -442,7 +446,7 @@ impl Solve:
                 if self.w.f.bits[k].seen && !self.changed(word(k)):
                     self.w.f.v[usize(self.w.f.bits[k].read)].borrows = true
         list := params(b)
-        suspends := b.kind != KIND_DEFAULT && self.cx.suspending(b.item)
+        self.params = list.len()
         lends := b.kind == KIND_FN || b.kind == KIND_DERIVE_INSTANCE || b.kind == KIND_DEFAULT
         # A copy into an addressed parameter's place would lose its snapshot
         # while another alias can change it.
@@ -451,17 +455,16 @@ impl Solve:
             l := usize(list[at])
             x := self.w.f.l[l]
             ty := b.local_ty[l]
-            received := self.cx.received(b.item, at, list.len())
-            self.given[l] = !suspends && received == .Owned
+            self.position[l] = word(at)
             plain := x.stores == 0 && !x.captured && self.cx.counted(ty)
             if b.kind == KIND_DEFAULT && self.cx.copies(ty) != .Yes:
                 # A default body borrows the arguments that do not copy.
                 self.holds[l] = LENT
             else if lends && plain && (!x.reached || x.shared_lends_only && quiet):
-                if received == .Lent:
-                    self.holds[l] = LENT
-                else if !suspends:
+                if !self.suspends:
                     self.holds[l] = UNKEPT
+                else if self.received(b, l) == .Lent:
+                    self.holds[l] = LENT
             self.w.f.l[l].unowned = self.holds[l] != OWNED
         for l in 0..b.local_ty.len():
             bit := self.w.f.l[l].bit
@@ -482,7 +485,9 @@ impl Solve:
             .Local(l) =>
                 self.w.f.l[usize(l)].kept += 1
                 if self.holds[usize(l)] == UNKEPT:
-                    self.w.f.l[usize(l)].unowned = false
+                    lent := self.received(b, usize(l)) == .Lent
+                    self.holds[usize(l)] = if lent: LENT else: OWNED
+                    self.w.f.l[usize(l)].unowned = lent
             .Value(v) => self.taken[usize(v)] = true
             _ => pass
 
@@ -511,8 +516,14 @@ impl Solve:
                 more = true
         more
 
-    fn owns_local(&self, l: u32) -> bool:
-        !self.w.f.l[usize(l)].unowned || self.given[usize(l)]
+    # How the signature of `b` passes its parameter `l`.
+    fn received(&self, b: &Body, l: usize) -> Pass:
+        self.cx.received(b.item, usize(self.position[l]), self.params)
+
+    fn owns_local(&self, b: &Body, l: usize) -> bool:
+        if !self.w.f.l[l].unowned:
+            return true
+        !self.suspends && self.position[l] != NONE && self.received(b, l) == .Owned
 
     # The read a place's root is, when the place lies in it and that read
     # borrows: itself, or what a borrowing binding holds.
@@ -543,7 +554,7 @@ impl Solve:
             return false
         match p.root:
             .Value(v) => !self.w.f.v[usize(v)].borrows
-            .Local(l) => self.owns_local(l)
+            .Local(l) => self.owns_local(b, usize(l))
             _ => false
 
     # Whether every `Drop` bit `k` crossed empties what owns nothing.
@@ -586,7 +597,7 @@ impl Solve:
             p := view(b, b.a[r])
             # It could move only out of what can own, by a place a move takes.
             owned := match p.root:
-                .Local(l) => self.owns_local(l)
+                .Local(l) => self.owns_local(b, usize(l))
                 .Value(v) => !self.w.f.v[usize(v)].borrows
                 _ => true
             moves = owned && in_place(b, &p)
