@@ -27,6 +27,7 @@ use pkg.check.through.{by_value, last_reference, own_method}
 use pkg.check.args.{Formals, arguments, payload, wrapped}
 use pkg.check.declared.check_declarations
 use pkg.check.derive.check_derivations
+use pkg.check.instance.Derivations
 use pkg.check.callable.{call_place, call_indexed}
 use pkg.check.comprehend.{Spread, comprehension, prepared, spread_operand}
 use pkg.check.default.{DEFAULT, check_defaults}
@@ -753,6 +754,8 @@ pub struct Module:
     pub roots: *mut Map[u32, u32]
     # The node above each node, once an error's message asks for one.
     pub parents: *mut List[usize]
+    # What the checks find of the module's derivations.
+    pub derivations: *mut Derivations
 
 ## An implementation that a call of top-level statement `stmt`, 0 in a
 ## function, takes for a bound of what it calls: `impl_` of `trait_`, or
@@ -1076,6 +1079,7 @@ fn opened(
             met,
             roots: box({}),
             parents: box([]),
+            derivations: box(Derivations {}),
         }
     )
     (m, bodies, first)
@@ -3528,7 +3532,7 @@ impl Ck:
             return match self.module_named(self.parts(at)[0]):
                 .Some(module) =>
                     let .Some(def) = self.exported(module, self.src.span_tokens(at)._1, at)? else:
-                        return .Err("member of a module")
+                        return .Err(REPORTED)
                     .Ok(.Some((def, written)))
                 .None => .Ok(.None)
         if self.src.kind(at) != NAME_EXPR:

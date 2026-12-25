@@ -5,7 +5,7 @@ use pkg.check.entry.Entries
 use pkg.check.facts.FACT
 use pkg.check.header.unit_errors
 use pkg.check.held.fact_errors
-use pkg.check.members.no_asks
+use pkg.check.members.{Asks, no_asks}
 use pkg.check.plans.plans_of
 use pkg.check.report.REFUSED
 use pkg.check.view.from_store
@@ -295,6 +295,16 @@ pub fn checked_after(
     source: string,
     runs: bool = false,
 ) -> (List[Checked], usize):
+    k := others.len()
+    let (unit, built) = unit_after(others, source, runs)
+    u := built.unit
+    u.work = 0
+    out := check_module(u, &unit.mods[k], built.scopes[k].scope, &built.heads[k])
+    (out, u.work)
+
+# The unit of the modules `others`, each a path and a source, and the module
+# `app` with the text `source`, which is the last.
+fn unit_after(others: List[(string, string)], source: string, runs: bool) -> (UnitIn, UnitOut):
     store := new_store()
     k := others.len()
     let mut mods: List[ModIn] = []
@@ -311,10 +321,29 @@ pub fn checked_after(
     # What the source itself breaks is its test's concern.
     for d in &built.diags.rows:
         assert(usize(d.span.file) == k, reason=d.message)
-    u := built.unit
-    u.work = 0
-    out := check_module(u, &unit.mods[k], built.scopes[k].scope, &built.heads[k])
-    (out, u.work)
+    (unit, built)
+
+## The module `source` beside the modules `others`, checked with its facts and
+## what its derivations owe, its unit, and the bodies of the templates that it
+## derives by.
+pub fn deriving(others: List[(string, string)], source: string) -> (*Module, UnitOut, Asks):
+    k := others.len()
+    let (unit, built) = unit_after(others, source, false)
+    assert_equal([for d in &built.diags.rows => d.message], [])
+    let (m, bodies) = checked_in(&unit, &built, k)
+    for c in &bodies:
+        assert_equal([for d in &c.refusal.rows => d.message], [], reason=source)
+    let mut asks = no_asks()
+    asks.read(m, &bodies)
+    for path in asks.missing(m):
+        for i in 0..k:
+            if unit.mods[i].path == path:
+                let (over, heads) = (built.scopes[i].scope, &built.heads[i])
+                let (of, read) = checked_templates(built.unit, unit.mods[i].src, over, path, heads)
+                asks.read(of, &read)
+    found := fact_errors(m, &built, k, &asks)
+    assert_equal([for d in &found.rows => d.message], [], reason=source)
+    (m, built, asks)
 
 let LIST: string = "pub struct List[T]:\n    len: usize\n"
 

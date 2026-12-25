@@ -4,7 +4,8 @@
 ## Rust checker, then `differs NAME` with both text forms for each body
 ## that is not the same, `accepts NAME` for each the Rust checker reported
 ## something of and this port did not decline, `invalid NAME RULE WHAT` for
-## each rule of the TIR verifier that a body breaks, `unvisited NAME` for each
+## each rule of the TIR verifier that a body breaks, one that a derivation
+## adds included, `unvisited NAME` for each
 ## function body no head of the unit led to, and `unreached NAME` for each
 ## of a module that is not in the bundle.
 ##
@@ -16,7 +17,8 @@ use pkg.check.bounds.BY_BOUND
 use pkg.check.entry.entries_of
 use pkg.check.header.unit_errors
 use pkg.check.held.fact_errors
-use pkg.check.members.no_asks
+use pkg.check.instance.derived_bodies
+use pkg.check.members.Asks
 use pkg.check.plans.{Plans, plans_of}
 use pkg.check.report.{REFUSED, Refusal}
 use pkg.resolve.item.{TUPLE_TEMPLATE, UNION_TEMPLATE}
@@ -139,7 +141,9 @@ fn declared(u: &UnitIn, built: &UnitOut, out: &mut List[string]) -> void:
 fn count(declined: &mut Map[string, usize], why: string) -> void:
     declined[why] = declined.get(&why).copied().unwrap_or(0) + 1
 
-pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
+## The view of the bundle `input`, whose units join `store`; `asks` keeps what
+## the templates of the run's units ask, whichever bundle has them.
+pub fn view(input: List[u8], store: *mut Store, asks: *mut Asks) -> Result[string, string]:
     let mut r = reader(input)
     units := read_bundle(store.names, r.blob())?
     let mut wanted: Map[string, List[List[u8]]] = {}
@@ -176,8 +180,6 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
             declared(&u, &built, &mut out)
         resolved.push((u, built))
     world := from_store(store)
-    # What the templates checked so far ask, whichever unit has them.
-    let mut asks = no_asks()
     for (_, built) in &resolved:
         built.unit.r.world.live = .Some(world)
     # A later input's bodies go through the templates of this one.
@@ -211,13 +213,24 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
             out.push("left ${u.path} $why\n")
         for (k, (m, bodies)) in checked.into_iter().enumerate():
             src := u.mods[k].src
-            held := fact_errors(m, built, k, &asks)
+            held := fact_errors(m, built, k, asks)
             for own in [&errors[k], &held]:
                 for d in &own.rows:
                     at := place(src, d.span.lo)
                     out.push("report ${d.code} ${u.mods[k].path}:$at ${d.message}\n")
                 for why in &own.left:
                     out.push("left ${u.mods[k].path} $why\n")
+            # What the module's derivations add. Rust hd makes them after the
+            # recorder has read the bodies, so only the verifier judges them.
+            added := derived_bodies(m, &built.heads[k], asks)
+            for why in added.left:
+                out.push("left ${u.mods[k].path} $why\n")
+            for body in &added.bodies:
+                path := names.path(body.item)
+                for e in &verify_checked(body):
+                    out.push("invalid $path ${e.invariant} ${e.what}\n")
+                if write_body(body, &names.pool, &names.paths).is_none():
+                    out.push("unwritten $path\n")
             for c in bodies:
                 path := names.path(c.def)
                 name := "$path ${KINDS[usize(c.kind)]}"
@@ -274,8 +287,13 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
             continue
         if !name.ends_with(" Fn") && !name.ends_with(" Default"):
             continue
-        # `@error`, `@derive` and `impl T for S by field` write bodies.
-        written := !name.contains("/error ") && !name.contains("/derive ") && !name.contains(" by ")
+        # Rust hd writes the methods of a derived newtype only to find a `Self`
+        # that they cannot convert, which `check.fulfil` reads off the types;
+        # a program calls the base type's (`crates/hd_mono/DESIGN.md` §13.2).
+        if name.contains("/derive "):
+            continue
+        # `@error` and `impl T for S by field` write bodies.
+        written := !name.contains("/error ") && !name.contains(" by ")
         if !written:
             count(&mut declined, "generated with no source")
         else if in_modules(&modules, *name):
