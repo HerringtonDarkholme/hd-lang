@@ -365,15 +365,25 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
     let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
     let build = ["build"];
     let mut images = Vec::new();
-    for package in [None, Some(package.as_path())] {
-        let out = run_stage(&dir, &work, "check", package, &build);
+    let mut taken = Vec::new();
+    // Without a stage, through the check stage alone, and through the front
+    // stage, which checks the units it resolved.
+    for (stages, package) in [
+        ("check", None),
+        ("check", Some(package.as_path())),
+        ("syntax,resolve,check", Some(package.as_path())),
+    ] {
+        let out = run_stage(&dir, &work, stages, package, &build);
         assert!(out.status.success(), "{out:?}");
         images.push(std::fs::read(built(&dir)).unwrap());
+        let report = std::fs::read_to_string(&work).unwrap();
+        taken.push(counter(&report, "stage_bodies"));
     }
-    assert!(images[0] == images[1], "the two builds differ");
-    let report = std::fs::read_to_string(&work).unwrap();
+    assert!(images[0] == images[1], "the check stage's build differs");
+    assert!(images[0] == images[2], "the front stage's build differs");
     // `numbers.hd`'s eighteen, and what std's modules give.
-    assert!(counter(&report, "stage_bodies") >= 18, "{report}");
+    assert!(taken[1] >= 18, "{taken:?}");
+    assert_eq!(taken[1], taken[2], "{taken:?}");
 
     std::fs::write(
         dir.join("src/early.hd"),
@@ -385,12 +395,14 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
     for code in ["top-level-read-before-initialization", "type-mismatch"] {
         assert!(stderr.contains(code), "{stderr}");
     }
-    let ported = check_stage(&dir, &work, "check", Some(&package));
-    assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
-    assert_eq!(ported.status.code(), rust.status.code());
-    let report = std::fs::read_to_string(&work).unwrap();
-    // `through` and `limit`: `wrong` reports an error.
-    assert_eq!(counter(&report, "stage_bodies"), 2, "{report}");
+    for stages in ["check", "syntax,resolve,check"] {
+        let ported = check_stage(&dir, &work, stages, Some(&package));
+        assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
+        assert_eq!(ported.status.code(), rust.status.code());
+        let report = std::fs::read_to_string(&work).unwrap();
+        // `through` and `limit`: `wrong` reports an error.
+        assert_eq!(counter(&report, "stage_bodies"), 2, "{report}");
+    }
 }
 
 /// A match just under `MATCH_WORK` is the port's and builds to the same

@@ -300,6 +300,55 @@ impl Session {
         hd_base::work::add(Counter::StageDeclined, u64::from(given.is_none()));
         given.map_or_else(|| rust(DECLINED), |given| Ok(Some(given)))
     }
+
+    /// The bodies the ported check stage gives of the unit at `path`, one
+    /// table for each of its `modules` modules, or `None` when no such stage
+    /// is selected. The front stage gives them when it runs, from the build
+    /// it holds of the unit; else an instance of the check stage does. The
+    /// Rust checker takes every body a table leaves out; `HD_WORK`'s
+    /// `stage_bodies` counts those the stage gave.
+    ///
+    /// # Errors
+    /// As [`Self::syntax`]'s.
+    pub(crate) fn check(
+        &self,
+        path: &str,
+        modules: usize,
+        bundle: impl FnOnce() -> Vec<u8>,
+        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+    ) -> Result<Option<Vec<hd_check::ported::Ported>>, NotImplemented> {
+        let Some(installed) = INSTALLED.get().filter(|i| i.check) else {
+            return Ok(None);
+        };
+        let columns = Given::Unit(Box::default());
+        let ran = if installed.resolve {
+            self.run(installed, bundle(), columns, serve)
+        } else {
+            let stage = installed.runner.check();
+            let ran = stage.and_then(|mut stage| stage.run(bundle(), columns, serve));
+            hd_base::work::add(Counter::StageCalls, u64::from(ran.is_ok()));
+            ran
+        };
+        let given = ran
+            .and_then(|given| match given {
+                Given::Unit(columns) => {
+                    let [bodies, ..] = *columns;
+                    bodies.ok_or_else(|| "the stage gave no column 1".to_owned())
+                }
+                // ruled out: a job's columns stay the kind it was given.
+                Given::Syntax(_) => Err("a unit's job gave a file".to_owned()),
+            })
+            .and_then(|bytes| {
+                crate::unit_stage::bodies(&bytes, modules)
+                    .ok_or_else(|| "its bodies do not read".into())
+            });
+        given.map(Some).map_err(|why| {
+            NotImplemented::bug(
+                Stage::Body,
+                format!("the ported `check` stage failed on unit {path}: {why}"),
+            )
+        })
+    }
 }
 
 const NOT_INSTALLED: &str = "it is not installed";
@@ -332,47 +381,6 @@ fn parse(text: &str) -> Result<hd_syntax::Parse, String> {
 pub(crate) fn source(text: &str) -> Vec<u8> {
     hd_base::work::add(Counter::StageParses, 1);
     text.as_bytes().to_vec()
-}
-
-/// The bodies the ported check stage gives of the unit at `path`, one
-/// table for each of its `modules` modules, or `None` when no such stage
-/// is selected. The Rust checker takes every body a table leaves out;
-/// `HD_WORK`'s `stage_bodies` counts those the stage gave.
-///
-/// # Errors
-/// As [`Session::syntax`]'s.
-pub(crate) fn check(
-    path: &str,
-    modules: usize,
-    bundle: impl FnOnce() -> Vec<u8>,
-    serve: &mut dyn FnMut(&str) -> Vec<u8>,
-) -> Result<Option<Vec<hd_check::ported::Ported>>, NotImplemented> {
-    let Some(installed) = INSTALLED.get().filter(|i| i.check) else {
-        return Ok(None);
-    };
-    let given = installed
-        .runner
-        .check()
-        .and_then(|mut stage| stage.run(bundle(), Given::Unit(Box::default()), serve))
-        .and_then(|given| match given {
-            Given::Unit(columns) => {
-                let [bodies, ..] = *columns;
-                bodies.ok_or_else(|| "the stage gave no column 1".to_owned())
-            }
-            // ruled out: a job's columns stay the kind it was given.
-            Given::Syntax(_) => Err("a unit's job gave a file".to_owned()),
-        })
-        .and_then(|bytes| {
-            crate::unit_stage::bodies(&bytes, modules)
-                .ok_or_else(|| "its bodies do not read".into())
-        });
-    hd_base::work::add(Counter::StageCalls, u64::from(given.is_ok()));
-    given.map(Some).map_err(|why| {
-        NotImplemented::bug(
-            Stage::Body,
-            format!("the ported `check` stage failed on unit {path}: {why}"),
-        )
-    })
 }
 
 /// The stop of a resolve stage that failed on the unit at `path`.

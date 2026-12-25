@@ -1,21 +1,15 @@
-# The check stage that `hd` runs in place of `hd_check::check_fn` when
-# `HD_SELFHOST=check` names it (#3384). The driver gives a unit as a job
-# and answers what its resolution asks, as it does for the front stage; it
-# runs an instance per unit. The stage gives column 1: for each body it checked, the
-# index of its module in the unit, its node, and the length and bytes of
-# its TIR's wire form (`pkg.tir.wire`). The Rust checker takes every body that
-# is not there.
+# The check stage alone, which `hd` runs in place of `hd_check::check_fn`
+# when `HD_SELFHOST` names `check` and not `resolve` (#3384); with both, the
+# front stage does its job. The driver gives a unit as a job and answers
+# what its resolution asks; it runs an instance per unit. Column 1 is the
+# unit's bodies (`pkg.check.give`).
 #
-# Cost: the unit's resolution, one check of each function body, and one
-# write of each body the port accepts.
-use pkg.check.body.check_module
+# Cost: the unit's resolution, and `checked_bodies`.
+use pkg.check.give.checked_bodies
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
 use pkg.resolve.unit.build_unit
 use pkg.resolve.world.{new_store, read_job}
-use pkg.tir.body.word
-use pkg.tir.wire.write_body
-use pkg.types.wire.writer
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
@@ -32,17 +26,4 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
     let (_, taken) = read_job(store.names, driver, job)
     let mut unit = taken
     built := build_unit(&mut unit, store)
-    names := store.names
-    let mut out = writer()
-    for k in 0..unit.mods.len():
-        m := &unit.mods[k]
-        for c in check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k]):
-            let .Ok(body) = c.body else:
-                continue
-            # A type with no wire form: the Rust checker takes the body.
-            let .Some(bytes) = write_body(&body, &names.pool, &names.paths) else:
-                continue
-            out.u32(word(k))
-            out.u32(word(c.node))
-            out.blob(&bytes)
-    compiler.bytes(1, &out.bytes)
+    compiler.bytes(1, &checked_bodies(&unit, &built, store))

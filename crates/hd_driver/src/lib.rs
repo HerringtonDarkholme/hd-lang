@@ -9065,7 +9065,7 @@ impl Run<'_> {
         let fi = self.table.modules[m].unit.idx();
         let unit = &self.table.units[fi];
         let given = self.ported[fi].get_or_init(|| {
-            selfhost::check(
+            self.files.stages.check(
                 &unit.path,
                 unit.modules.len(),
                 || self.unit_job(fi, unit_stage::UnitGoal::Bodies),

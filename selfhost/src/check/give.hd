@@ -1,0 +1,33 @@
+## A unit's checked bodies as the driver takes them (`goal bodies`,
+## `crates/hd_resolve/DESIGN.md` §4.13): for each body the port accepts,
+## the index of its module in the unit, its node, 0 for the module's
+## initialization (`hd_check::ported::init`), and the length and bytes of
+## its TIR's wire form (`pkg.tir.wire`). The Rust checker takes every body
+## that is not there.
+use pkg.check.body.check_module
+use pkg.resolve.unit.UnitOut
+use pkg.resolve.world.{Store, UnitIn}
+use pkg.tir.body.word
+use pkg.tir.wire.write_body
+use pkg.types.pool.EMPTY_ROW
+use pkg.types.wire.writer
+
+## The bodies of `unit`, whose build is `built`, made with `store`.
+##
+## Cost: one check of each function body, and one write of each body the
+## port accepts.
+pub fn checked_bodies(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List[u8]:
+    names := store.names
+    let mut out = writer()
+    for k in 0..unit.mods.len():
+        m := &unit.mods[k]
+        for c in check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k]):
+            let .Ok(body) = c.body else:
+                continue
+            # A type with no wire form: the Rust checker takes the body.
+            let .Some(bytes) = write_body(&body, &names.pool, &names.paths) else:
+                continue
+            out.u32(word(k))
+            out.u32(word(c.node))
+            out.blob(&bytes)
+    out.bytes
