@@ -6,12 +6,16 @@ pub fn declarations() -> string:
     """struct Packet[T]:
     value: T
 
-fn packet_value[T](packet: &Packet[T]) -> T:
+fn packet_value[T](packet: Packet[T]) -> T:
     packet.value
+
+fn packet_part[T](packet: &Packet[T]) -> &T:
+    &packet.value
 
 trait Measure:
     fn measure(&self, salt: i64) -> i64
 
+@derive(Clone)
 struct Meter:
     number: i64
     values: List[i64]
@@ -26,6 +30,7 @@ fn dynamic_meter(meter: *dyn Measure, salt: i64) -> i64:
 fn generic_meter[T < Measure](meter: &T, salt: i64) -> i64:
     meter.measure(salt)
 
+@derive(Clone)
 struct Callback:
     run: fn(i64) -> i64
 
@@ -151,8 +156,8 @@ impl Tally for Purse:
         self.coins.push(amount)
     fn total(*mut self) -> i64:
         let sum = i64(self.name.len())
-        for coin in self.coins:
-            sum = sum.wrapping_add(coin)
+        for coin in &self.coins:
+            sum = sum.wrapping_add(*coin)
         sum
     fn holder(*mut self) -> *mut TallyHolder:
         box(TallyHolder { tally: self })
@@ -190,8 +195,8 @@ impl Scaler:
         (first, second, self.factor.wrapping_add(i64(self.names.len())))
     fn through[F < Fn[(i64,), i64]](&self, body: F) -> i64:
         body(self.factor)
-    fn keep[T](&self, item: T, count: usize) -> List[T]:
-        [for _ in 0..count => item]
+    fn keep[T < Clone](&self, item: T, count: usize) -> List[T]:
+        [for _ in 0..count => item.clone()]
 
 """
 
@@ -225,24 +230,24 @@ pub fn block(kind: usize, serial: usize, a: string, b: string, c: string, rng: *
             match rng.int(0usize..3usize):
                 0 =>
                     """    ${name} := Packet { value: Packet { value: (${a}, [${b}, ${c}], "nested") } }
-    ${saved} := packet_value(&${name})
-    inner_${serial} := packet_value(&${saved})
+    ${saved} := packet_value(${name})
+    inner_${serial} := packet_value(${saved})
     ${value} := inner_${serial}._0.wrapping_add(inner_${serial}._1[1]).wrapping_add(i64(inner_${serial}._2.len()))
 """
                 1 =>
                     """    let ${name}: Packet[(i64, List[string])?] = Packet { value: .Some((${a}, ["one", "second"])) }
-    let .Some(${saved}) = packet_value(&${name}) else: panic("present optional")
+    let .Some(${saved}) = packet_value(${name}) else: panic("present optional")
     ${value} := ${saved}._0.wrapping_add(i64(${saved}._1.len())).wrapping_add(${b})
 """
                 _ =>
                     """    ${name} := Packet { value: {"key": Packet { value: (${a}, ${b}) }} }
-    ${saved} := packet_value(&${name})
-    inner_${serial} := packet_value(&${saved}["key"])
+    ${saved} := packet_value(${name})
+    inner_${serial} := *packet_part(&${saved}[&"key"])
     ${value} := inner_${serial}._0.wrapping_add(inner_${serial}._1).wrapping_add(${c})
 """
         12 =>
             """    ${saved} := Meter { number: ${a}, values: [${b}, ${c}] }
-    let ${name}: *dyn Measure = box(${saved})
+    let ${name}: *dyn Measure = box(${saved}.clone())
     ${value} := dynamic_meter(${name}, ${b}).wrapping_add(generic_meter(&${saved}, ${c}))
 """
         13 =>
@@ -254,7 +259,7 @@ pub fn block(kind: usize, serial: usize, a: string, b: string, c: string, rng: *
             ticks_${serial} = ticks_${serial}.wrapping_add(1i64)
             number.wrapping_add(captured_${serial})
         })
-    ${saved} := ${name}
+    ${saved} := ${name}.clone()
     let ${value} = ${b}
     for callback_${serial} in ${saved}:
         ${value} = ${value}.wrapping_add(invoke_callback(&callback_${serial}, ${c}))
@@ -270,7 +275,7 @@ pub fn block(kind: usize, serial: usize, a: string, b: string, c: string, rng: *
 """
         16 =>
             """    let mut ${name} = [${a}, ${b}, ${c}]
-    ${saved} := ${name}
+    ${saved} := ${name}.clone()
     bump_list(&mut ${name}, ${b})
     ${value} := repeated(&${name}, ${rng.int(2usize..8usize)}).wrapping_add(repeated(&${saved}, ${rng.int(2usize..8usize)}))
 """
