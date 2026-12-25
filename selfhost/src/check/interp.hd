@@ -8,7 +8,7 @@
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.lends.Lent
 use pkg.resolve.literal.{decode_piece, strip_piece}
-use pkg.syntax.kind.{INTERPOLATION, STRING_EXPR}
+use pkg.syntax.kind.{FIELD_EXPR, INTERPOLATION, PAREN_EXPR, STRING_EXPR}
 use pkg.syntax.token.{FORMAT_SPEC, STRING, STR_HEAD, STR_MID, STR_TAIL}
 use pkg.tir.body.{Callee, GENERATED_PIECE, L_ASSIGNED, Providers, is_const}
 use pkg.tir.tag.{NEW_STRUCT, P_ADD, P_CONV, P_DIV, P_MUL, P_SUB}
@@ -266,11 +266,37 @@ fn shown(ck: &mut Ck, e: usize) -> Result[Shown, Declined]:
         .Some(t) if by_address(ck, t) =>
             let .Place(p) = ck.place_of(e, .None)? else:
                 return .Err("interpolated place")
+            if read_whole(ck, p.ty) && p.path.len() > fields_of(ck, e):
+                # An embedded part gives the field: it is read where it is,
+                # so its local keeps no address.
+                let (r, t) = ck.read_spot(&p, ck.syn(e))
+                return .Ok(Shown { value: r, ty: t, held: false })
             r := ck.make_ref(&p, false, false, ck.syn(e))
             return .Ok(Shown { value: r, ty: p.ty, held: true })
         _ => pass
     let (r, t) = ck.expr(e, .None)?
     .Ok(Shown { value: r, ty: t, held: false })
+
+# Whether the literal reads a value of type `t` itself, an integer or a
+# character, and passes no address to `Display` ([`prepare`]).
+fn read_whole(ck: &mut Ck, t: u32) -> bool:
+    v := ck.infer.resolve(&mut ck.names.pool, t)
+    v == u32(CHAR) || (v < u32(CHAR) && is_integer(u8(v)))
+
+# How many fields the place `e` writes after its last reference: a longer
+# path has a step that no field names (`names.promoted.path`). Cost: one
+# visit a step.
+fn fields_of(ck: &Ck, e: usize) -> usize:
+    let mut n: usize = 0
+    let mut at = e
+    while true:
+        kind := ck.src.kind(at)
+        if kind == FIELD_EXPR:
+            n += 1
+        else if kind != PAREN_EXPR:
+            break
+        at = ck.parts(at)[0]
+    n
 
 # Whether a place of type `t` is lent to `Display.write`: it holds no
 # reference and no string, and its type is known (`Ck::displayed_by_ref`).
@@ -713,6 +739,65 @@ fn scalars(ck: &mut Ck, padded: u32?, p: &Piece, n: usize) -> Result[u32, Declin
 
 tests:
     use std.testing.assert_equal
+    use pkg.check.alone.{checked_after, functions}
+    use pkg.tir.body.L_CAPTURED
+    use pkg.tir.tag.REF
+
+    # What an integer or a character in a literal calls, as `lib/std/text.hd`
+    # declares it.
+    fn text_module() -> string:
+        let mut out = "pub struct StringBuilder:\n    n: usize\n\nimpl StringBuilder:\n"
+        for head in [
+            "unsigned_width(value: u64) -> usize: 0",
+            "signed_width(value: i64) -> usize: 0",
+            "char_width(value: char) -> usize: 0",
+            "text_width(value: string) -> usize: 0",
+            "value_new(size: usize) -> string: \"\"",
+            "value_at(value: string) -> usize: 0",
+            "room_text(room: usize, at: usize, value: string) -> void: pass",
+            "room_char(room: usize, at: usize, value: char) -> void: pass",
+            "room_unsigned(room: usize, at: usize, value: u64, width: usize) -> void: pass",
+            "room_signed(room: usize, at: usize, value: i64, width: usize) -> void: pass",
+        ]:
+            out += "    pub fn $head\n"
+        out
+
+    # The references that the function whose body is `lines` makes, and its
+    # locals that one is made to, or why it is declined.
+    fn lent(lines: string) -> string:
+        head := "struct Clock:\n    pub at: i32\n    pub mark: char\n\nstruct Stamps:\n    Clock\n    pub who: string\n\nstruct Post:\n    Stamps\n    pub own: i32\n\nfn stamps(n: i32) -> Stamps:\n    Stamps { Clock: Clock { at: n, mark: 'c' }, who: \"a\" }\n\n"
+        format := "pub trait Display:\n    fn to_string(&self) -> string\n"
+        let (all, _) = checked_after(
+            [("std.format", format), ("std.text", text_module())],
+            "${head}fn f(s: *Stamps) -> string:\n    $lines\n",
+        )
+        bodies := functions(all)
+        match &bodies[bodies.len() - 1].body:
+            .Ok(b) =>
+                refs := [for t in &b.tags if *t == REF => *t].len()
+                held := [for f in &b.local_flags if *f & L_CAPTURED != 0 => *f].len()
+                "$refs references, $held locals"
+            .Err(why) => why
+
+    it("reads an embedded part's integer or character without its address"):
+        for lines in [
+            "p := stamps(1)\n    \"\${p.at}\"",
+            "p := stamps(1)\n    \"\${p.mark}\"",
+            # A copy assignment, then a store through a promoted part.
+            "let mut p = Post { Stamps: stamps(1), own: 2 }\n    p.Stamps = stamps(5)\n    \"\${p.at}\"",
+            "let mut p = Post { Stamps: stamps(1), own: 2 }\n    p.Clock = Clock { at: 4, mark: 'd' }\n    \"\${(p.at)}\"",
+            # Through a tuple, and through a reference.
+            "p := (1, (2, stamps(1)))\n    \"\${p._1._1.at}\"",
+            "\"\${s.at}\"",
+        ]:
+            assert_equal(lent(lines), "0 references, 0 locals", reason=lines)
+
+    it("lends a place that its fields name whole (`expr.interp.display.ref`)"):
+        for lines in [
+            "p := Post { Stamps: stamps(1), own: 2 }\n    \"\${p.own}\"",
+            "p := stamps(1)\n    \"\${p.Clock.at}\"",
+        ]:
+            assert_equal(lent(lines), "1 references, 1 locals", reason=lines)
 
     # The fields of a spec, those absent left out.
     fn fields(text: string) -> string:
