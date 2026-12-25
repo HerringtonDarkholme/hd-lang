@@ -94,8 +94,11 @@ fn same(stages: &NodeStages, text: &str) -> Result<(bool, bool), String> {
 #[test]
 fn one_process_serves_every_file() {
     let stages = runner(module(), &folder("serves"));
-    let long = "fn f() -> i32:\n    1\n".repeat(20_000);
-    let texts = ["", "pub fn main() -> void:\n    (\n", "x := 'é\n", &long];
+    // Longer than a pipe holds, and cut inside a declaration.
+    let source = include_str!("../../../../selfhost/src/syntax/token.hd");
+    let long = source.repeat(500_000 / source.len() + 1);
+    let cut = source.rfind('(').expect("a call") + 1;
+    let texts = ["", &source[..cut], "x := 'é\n", &long];
     for text in texts {
         assert!(same(&stages, text).unwrap().0, "{} bytes", text.len());
     }
@@ -103,6 +106,7 @@ fn one_process_serves_every_file() {
     // thread that started it.
     std::thread::scope(|s| {
         for _ in 0..4 {
+            // cost: four threads.
             s.spawn(|| assert!(same(&stages, "let a = 1\n").unwrap().0));
         }
     });
@@ -260,6 +264,7 @@ fn a_stage_that_never_ends_dies_with_its_runner() {
 fn the_host_is_written_whole_once() {
     let dir = folder("host").join("h");
     write_host(&dir).unwrap();
+    // cost: one folder of four files.
     let mut names: Vec<_> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -298,6 +303,7 @@ fn no_file_of_the_repository_is_declined() {
     while let Some(path) = pending.pop() {
         if path.is_dir() {
             if !path.ends_with("node_modules") && !path.ends_with("build") {
+                // cost: the whole repository; an ignored test, run by hand.
                 pending.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
             }
             continue;

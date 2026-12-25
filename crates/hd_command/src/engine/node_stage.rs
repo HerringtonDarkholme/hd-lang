@@ -313,6 +313,7 @@ impl Process {
             .stdout(Stdio::piped())
             // What Node says when it dies is for the user to see.
             .stderr(Stdio::inherit());
+        // cost: one per instance alive at once; an idle one is taken first.
         let mut child = spawn(command).map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => {
                 let why = crate::node::no_node(&e);
@@ -435,6 +436,7 @@ const ENDS_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 /// Starts `command` on a thread that lives as long as this process: Linux
 /// ends a child with the thread that started it (`node_job`), and a job's
 /// thread may end long before the process it started has no more jobs.
+// cost: one message each way per process.
 fn spawn(command: Command) -> io::Result<NodeChild> {
     type Start = (Command, Sender<io::Result<NodeChild>>);
     static STARTER: OnceLock<Mutex<Sender<Start>>> = OnceLock::new();
