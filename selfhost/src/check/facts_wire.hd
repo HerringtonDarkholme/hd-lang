@@ -22,7 +22,9 @@
 ##   `standard_dbg`;
 ## - `nested_steps`: the node;
 ## - `uses`: the definitions `owner` and `def`, the names of the member with
-##   their count, and the bytes `lo` and `hi`.
+##   their count, and the bytes `lo` and `hi`;
+## - `members`: the name, the detail, the flags `method` and `deprecated`, and
+##   the definition.
 use pkg.lint.facts.SourceFacts
 use pkg.tir.body.word
 use pkg.types.intern.{NONE, Paths}
@@ -107,6 +109,16 @@ pub fn write_facts(facts: &SourceFacts, tables: &mut TableWriter, paths: &Paths)
             w.str(*name)
         w.u32(x.lo)
         w.u32(x.hi)
+    w.len(facts.members.len())
+    for x in &facts.members:
+        w.str(x.name)
+        w.str(x.detail)
+        w.u8(flags([x.method, x.deprecated]))
+        w.u32(
+            match x.def:
+                .Some(def) => tables.def(paths, def)
+                .None => NONE
+        )
     w.bytes
 
 tests:
@@ -115,6 +127,7 @@ tests:
         Binding,
         Comparison,
         Discarded,
+        Member,
         Mutability,
         ParameterWrite,
         VariantPattern,
@@ -190,6 +203,17 @@ tests:
             let (owner, def) = (r.u32(), r.u32())
             member := [for _ in 0..r.count() => r.str()]
             f.uses.push(WrittenUse { owner, def, member, lo: r.u32(), hi: r.u32() })
+        for _ in 0..r.count():
+            let (name, detail, of, def) = (r.str(), r.str(), r.u8(), r.u32())
+            f.members.push(
+                Member {
+                    name,
+                    method: bit(of, 0),
+                    deprecated: bit(of, 1),
+                    detail,
+                    def: if def == NONE: .None else: .Some(def)
+                }
+            )
         assert(r.ok())
         assert(r.at_end(), reason="every byte is read")
         f

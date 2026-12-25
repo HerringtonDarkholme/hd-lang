@@ -215,19 +215,21 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
         if !file.is_empty() {
             let _ = writeln!(head, "at {file}");
         }
-        match m.check {
-            Some(check) => {
-                if check.noted {
-                    head.push_str("facts 0\n");
-                }
-                if check.left_out {
-                    head.push_str("skip\n");
-                }
-                for (module, name) in &check.binds {
-                    let _ = writeln!(head, "binds {module} {name}");
+        if let Some(check) = m.check {
+            match check.noted {
+                None => {}
+                Some(Noted::Lint) => head.push_str("facts 0\n"),
+                Some(Noted::Editor { probe: None }) => head.push_str("facts 1\n"),
+                Some(Noted::Editor { probe: Some(at) }) => {
+                    let _ = writeln!(head, "facts 1 {}", at.raw());
                 }
             }
-            None => {}
+            if check.left_out {
+                head.push_str("skip\n");
+            }
+            for (module, name) in &check.binds {
+                let _ = writeln!(head, "binds {module} {name}");
+            }
         }
         roots(m.roots, &mut head);
         match m.session {
@@ -369,12 +371,26 @@ pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str])
     w.bytes
 }
 
+/// Which facts of a module a [`UnitGoal::Bodies`] job asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Noted {
+    /// What the linter reads: nothing of a body with an error, and of the
+    /// written names those of a declaration with a lifecycle mark.
+    Lint,
+    /// What an editor's query reads: those of a body with an error too, every
+    /// written name, and the TIR of a refused body as far as it was checked.
+    Editor {
+        /// The expression whose members a completion offers.
+        probe: Option<NodeIdx>,
+    },
+}
+
 /// A module of a [`UnitGoal::Bodies`] job.
 #[derive(Clone, Debug)]
 pub(crate) struct Checking {
     pub file: FileId,
-    /// Whether the job asks for the linter's facts of it.
-    pub noted: bool,
+    /// The facts of it that the job asks for, if any.
+    pub noted: Option<Noted>,
     /// The capabilities that the test runner binds for its test cases, each
     /// a module and a name; none when the job does not ask for them.
     pub binds: Vec<(String, String)>,
@@ -408,7 +424,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
         } else {
             Some(Cases::read(&mut r)?)
         };
-        let noted = if m.noted {
+        let noted = if m.noted.is_some() {
             Some(SourceFacts::read(r.blob(), &tables, names.syms, m.file)?)
         } else {
             None
@@ -439,6 +455,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
                     rows,
                     partial,
                     cause,
+                    tir: r.blob().to_vec(),
                 })
             }
             2 => Given::Declined(r.str().to_owned()),
@@ -535,7 +552,6 @@ mod tests {
             w.u8(0);
             w.blob(b"tir");
             w.blob(b"beside");
-            w.blob(&0u32.to_le_bytes());
         };
         let frame = |parts: &[u8]| {
             let ends: Vec<_> = parts.iter().map(|&part| (0, part, checked)).collect();
@@ -543,13 +559,13 @@ mod tests {
         };
         let module = |raw| Checking {
             file: FileId::from_raw(raw),
-            noted: false,
+            noted: None,
             binds: Vec::new(),
             left_out: false,
         };
         let both = [module(0), module(1)];
         let one = frame(&[0]);
-        assert_eq!(bodies(&names, &one, &both).unwrap().len(), &both);
+        assert_eq!(bodies(&names, &one, &both).unwrap().len(), both.len());
         assert!(bodies(&names, &one, &both[..1]).is_none());
         assert!(bodies(&names, &one[..one.len() - 1], &both).is_none());
         // A definition has a body of each part, and one of each.
@@ -599,6 +615,7 @@ mod tests {
             w.blob(&rows.bytes);
             w.str("");
             w.u32(u32::MAX);
+            w.blob(b"");
         };
         // Refused for the error of the first definition.
         let tainted: End = |w, rows| {
@@ -606,6 +623,7 @@ mod tests {
             w.blob(&0u32.to_le_bytes());
             w.str("");
             w.u32(rows[0]);
+            w.blob(b"what was checked");
         };
         let shown = frame_of(&[(0, 0, erring), (1, 0, tainted)]);
         assert!(bodies(&names, &shown, &both).is_some());
@@ -618,6 +636,91 @@ mod tests {
                 &both
             )
             .is_none()
+        );
+    }
+
+    #[test]
+    fn a_job_asks_for_the_facts_of_a_linter_or_an_editor() {
+        let lines = |noted| {
+            let check = Checking {
+                file: FileId::from_raw(0),
+                noted,
+                binds: Vec::new(),
+                left_out: false,
+            };
+            let module = ModLines {
+                path: "app",
+                tests: false,
+                roots: &UseRoots::default(),
+                session: None,
+                source: Source::Text("x"),
+                entering: &Entering::default(),
+                check: Some(&check),
+            };
+            let bundle = String::from_utf8(bundle("app", [module])).unwrap();
+            let asks: Vec<_> = (bundle.lines())
+                .filter(|l| l.starts_with("facts"))
+                .map(str::to_owned)
+                .collect();
+            asks.join("\n")
+        };
+        let probe = Some(NodeIdx::from_raw(12));
+        assert_eq!(lines(None), "");
+        assert_eq!(lines(Some(Noted::Lint)), "facts 0");
+        assert_eq!(lines(Some(Noted::Editor { probe: None })), "facts 1");
+        assert_eq!(lines(Some(Noted::Editor { probe })), "facts 1 12");
+    }
+
+    #[test]
+    fn an_editor_gets_the_members_of_the_probed_value() {
+        let pool = hd_types::InternPool::new();
+        let paths = hd_intern::PathTable::new();
+        let syms = hd_intern::ShardedInterner::default();
+        let known = hd_resolve::KnownItems::new(&paths);
+        let names = Names {
+            pool: &pool,
+            paths: &paths,
+            syms: &syms,
+            known: &known,
+        };
+        let def = names.item("app", "f");
+        let mut t = hd_types::wire::TableWriter::new(&pool, &paths, &syms);
+        let row = t.def(def);
+        let mut facts = Writer::default();
+        // The eight families before them are empty.
+        for _ in 0..8 {
+            facts.u32(0);
+        }
+        facts.u32(2);
+        for (name, detail, of, at) in [("n", "i32", 0, u32::MAX), ("go", "", 3, row)] {
+            facts.str(name);
+            facts.str(detail);
+            facts.u8(of);
+            facts.u32(at);
+        }
+        let mut w = Writer::default();
+        t.write(&mut w);
+        w.blob(&0u32.to_le_bytes());
+        w.str("");
+        w.str("no derivations");
+        w.blob(&facts.bytes);
+        let module = Checking {
+            file: FileId::from_raw(0),
+            noted: Some(Noted::Editor { probe: None }),
+            binds: Vec::new(),
+            left_out: false,
+        };
+        let given = bodies(&names, &w.bytes, &[module]).unwrap();
+        let member = |name: &str, detail: &str, known: bool| hd_check::comparison::Member {
+            name: name.to_owned(),
+            method: known,
+            deprecated: known,
+            detail: detail.to_owned(),
+            def: known.then_some(def),
+        };
+        assert_eq!(
+            given[0].noted().unwrap().members,
+            [member("n", "i32", false), member("go", "", true)]
         );
     }
 

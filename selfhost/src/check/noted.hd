@@ -4,14 +4,18 @@
 ##
 ## A build asks for none ([`ModIn.facts`]), and each recorder then returns at
 ## its first line. The facts of a body are its own until it ends: one with an
-## error keeps none, unless the run asks for those too, as a completion reads
-## code being written. What only a finished body tells, a type, a read or an
+## error keeps none. What only a finished body tells, a type, a read or an
 ## effect, [`settle_notes`] fills in; until then each fact says what no lint
 ## reports.
 ##
 ## A name counts as used where it is written, so it is recorded where the
-## check reads that name, whatever the name is then used for. Only a name of a
-## declaration with a lifecycle line is kept.
+## check reads that name, whatever the name is then used for. The linter reads
+## only those of a declaration with a lifecycle line, and only these are kept.
+##
+## An editor asks for more (`.Some(true)`), for the module it shows: also the
+## facts of a body with an error, as code being written is, with the body as
+## far as it was checked (`check.kept`); every written name; and the members of
+## the value at [`ModIn.probe`] (`check.probe`).
 ##
 ## No code is checked twice: what the checker tries and undoes is types, and
 ## the instructions of a constant's initializer. So no fact is taken back.
@@ -36,7 +40,7 @@ use pkg.resolve.item.Field
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.Unit
 use pkg.resolve.unit.UnitOut
-use pkg.resolve.world.UnitIn
+use pkg.resolve.world.{ModIn, UnitIn}
 use pkg.syntax.kind.{
     BINDING_PATTERN,
     BLOCK,
@@ -64,7 +68,7 @@ use pkg.syntax.kind.{
     WHILE_EXPR,
 }
 use pkg.syntax.token.{KW_MUT, KW_SELF_VALUE, KW_TRUE}
-use pkg.tir.body.{L_READ, REF_MUT, is_const, word}
+use pkg.tir.body.{Body, L_READ, REF_MUT, is_const, word}
 use pkg.tir.tag.{
     AWAIT,
     BLOCK as BLOCK_TAG,
@@ -106,9 +110,13 @@ struct Dropped:
 ## The facts of the body being checked.
 pub struct Notes:
     pub on: bool = false
-    # Whether a body with an error keeps them.
-    always: bool = false
-    draft: SourceFacts = SourceFacts {}
+    ## Whether an editor asks for them, which reads more than the linter.
+    pub always: bool = false
+    ## The node of the value whose members are asked for.
+    pub probe: usize? = .None
+    ## The body being checked, as far as it was before an error stopped it.
+    pub kept: Body? = .None
+    pub draft: SourceFacts = SourceFacts {}
     # The operands' types of each comparison, and what each discarded
     # expression drops.
     operands: List[(u32, u32)] = []
@@ -124,22 +132,25 @@ pub struct Notes:
 pub fn no_notes() -> Notes:
     Notes {}
 
-## Asks for the facts of the module's bodies, as [`ModIn.facts`] says.
-pub fn ask_notes(m: *Module, facts: bool?) -> void:
-    *m.notes = Notes { on: facts.is_some(), always: facts == .Some(true) }
+## Asks for the facts of the module's bodies, as [`ModIn.facts`] and
+## [`ModIn.probe`] say.
+pub fn ask_notes(m: *Module, at: &ModIn) -> void:
+    *m.notes = Notes { on: at.facts.is_some(), always: at.facts == .Some(true), probe: at.probe }
 
-## The end of a body that is `ok`: what is recorded of it, and none of it is
-## the next one's.
-pub fn end_notes(m: *Module, ok: bool) -> SourceFacts:
+## The end of a body that is `ok`: what is recorded of it, and the body where
+## one with an error is kept. None of it is the next one's.
+pub fn end_notes(m: *Module, ok: bool) -> (SourceFacts, Body?):
     if !m.notes.on:
-        return SourceFacts {}
+        return (SourceFacts {}, .None)
     done := begin_again(m)
-    if ok || done.always: done.draft else: SourceFacts {}
+    if ok:
+        return (done.draft, .None)
+    if done.always: (done.draft, done.kept) else: (SourceFacts {}, .None)
 
 ## The facts recorded so far, and none after.
 pub fn begin_again(m: *Module) -> Notes:
-    let (on, always) = (m.notes.on, m.notes.always)
-    replace(&mut *m.notes, Notes { on, always })
+    let (on, always, probe) = (m.notes.on, m.notes.always, m.notes.probe)
+    replace(&mut *m.notes, Notes { on, always, probe })
 
 ## The names that the headers of each module of `unit` write, which the
 ## resolver records before the bodies are checked. Cost: one step a name.
@@ -149,7 +160,8 @@ pub fn header_facts(unit: &UnitIn, built: &UnitOut) -> List[SourceFacts]:
     for w in u.written.clone():
         k := usize(w.span.file)
         if k < out.len() && unit.mods[k].facts.is_some():
-            for use_ in marked(u, w.owner, w.def, [], (w.span.lo, w.span.hi)):
+            every := unit.mods[k].facts == .Some(true)
+            for use_ in written(u, every, w.owner, w.def, [], (w.span.lo, w.span.hi)):
                 out[k].uses.push(use_)
     out
 
@@ -176,13 +188,20 @@ fn token_used(ck: &Ck, def: u32, member: List[u32], token: u32) -> void:
     used(ck, def, member, (s.lo, s.hi))
 
 fn used(ck: &Ck, def: u32, member: List[u32], at: (u32, u32)) -> void:
-    for use_ in marked(ck.m.u, ck.b.body.item, def, member, at):
+    for use_ in written(ck.m.u, ck.m.notes.always, ck.b.body.item, def, member, at):
         ck.m.notes.draft.uses.push(use_)
 
 # The use at `at` of `def`, or of its member `member`, in the declaration
-# `owner`, when a lifecycle line marks it.
-fn marked(u: *mut Unit, owner: u32, def: u32, member: List[u32], at: (u32, u32)) -> WrittenUse?:
-    if !u.is_marked(def, &member):
+# `owner`, when a lifecycle line marks it or `every` one is asked for.
+fn written(
+    u: *mut Unit,
+    every: bool,
+    owner: u32,
+    def: u32,
+    member: List[u32],
+    at: (u32, u32),
+) -> WrittenUse?:
+    if !every && !u.is_marked(def, &member):
         return .None
     member := [for name in &member => u.names.text(*name)]
     .Some(WrittenUse { owner, def, member, lo: at._0, hi: at._1 })

@@ -15,6 +15,7 @@ use pkg.lint.facts.SourceFacts
 use pkg.resolve.iface.{IfaceOut, encode_dependency, write_iface}
 use pkg.resolve.names.Names
 use pkg.resolve.src.Src
+use pkg.syntax.kind.FIELD_EXPR
 use pkg.resolve.state.Unit
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.uses.UseRoots
@@ -329,6 +330,26 @@ pub fn noted_after(
         out.extend(&c.taken.facts)
     u := built.unit
     (out, unit.mods[k].src, u.work)
+
+## What an editor asks of the module `source` (`check.noted`) in a unit with
+## the modules `others`: its facts, with the members of the value before the
+## `~` that `source` may have before a `.`, and each of its bodies.
+pub fn edited(others: List[(string, string)], source: string) -> (SourceFacts, List[Checked]):
+    let (unit, built) = unit_after(others, source.replace("~", ""), false, .Some(true))
+    k := unit.mods.len() - 1
+    let mut at = unit.mods[k].clone()
+    src := at.src
+    for cursor in source.find("~"):
+        for n in 0..src.parse.tree.kind.len():
+            let .Some(value) = src.first_child(n) else:
+                continue
+            if src.kind(n) == FIELD_EXPR && usize(src.span(value).hi) == cursor:
+                at.probe = .Some(value)
+    let mut out = header_facts(&unit, &built)[k].clone()
+    bodies := checked_module(built.unit, &at, &built.scopes[k], &built.heads[k])._1
+    for c in &bodies:
+        out.extend(&c.taken.facts)
+    (out, bodies)
 
 # What test cases read of std.
 let TESTING: string = "use std.process.Termination\nuse std.time.Duration\n\npub trait TestRunner:\n    fn row(&mut self, count: usize) -> usize\n    fn report_timeout(&mut self, millis: i64) -> void\n\npub fn assert(condition: bool, reason: string = \"\") -> void: pass\n\npub fn it_each[A, T < Termination, \$ R](\n    name: string,\n    rows: A,\n    ignore: string? = .None,\n    timeout: Duration? = .None,\n    body: fn!(A) -> T \$ R,\n) -> void \$ R:\n    panic(\"\")\n\nfn each_case![A, T, \$ R](\n    _name: string,\n    rows: A,\n    _ignore: string?,\n    _timeout: Duration?,\n    body: fn!(A) -> T \$ R,\n) -> T \$ R + TestRunner:\n    body!(rows)\n\nfn case_timeout(limit: Duration) -> void \$ TestRunner:\n    \$.use(TestRunner).report_timeout(limit.millis)\n"

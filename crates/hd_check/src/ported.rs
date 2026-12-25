@@ -110,8 +110,8 @@ pub struct Heading {
     pub derived: Derivations,
     /// The test cases of its registrations, when the job asked for them.
     pub cases: Option<Cases>,
-    /// What the linter reads of its headers and of the bodies that the stage
-    /// checked, when the job asked for it.
+    /// What the linter or an editor reads of its headers and of the bodies
+    /// that the stage took, when the job asked for it.
     pub noted: Option<SourceFacts>,
 }
 
@@ -201,6 +201,10 @@ pub struct Refusal {
     /// The definition whose error the body is refused for, when it has none
     /// of its own: the body's own when it met a declaration that has one.
     pub cause: Option<DefId>,
+    /// The wire form of its TIR as far as it was checked, for an editor,
+    /// whose job asks for it; empty when there is none. No verifier takes
+    /// it, and what is not known in it has the type `POISON`.
+    pub tir: Vec<u8>,
 }
 
 /// One error of a body, its spans in the body's file.
@@ -268,8 +272,8 @@ impl Ported {
         }
     }
 
-    /// The linter's facts of the module, but for those of the bodies left to
-    /// this checker, which notes them itself.
+    /// The facts that the module's job asked for, but for those of the
+    /// bodies left to this checker, which notes them itself.
     #[must_use]
     pub fn noted(&self) -> Option<&SourceFacts> {
         self.head.noted.as_ref()
@@ -362,12 +366,12 @@ fn report(cx: &BodyCx<'_>, rows: &[Row], diags: &mut DiagBuf) {
 
 /// The body the stage gave for `key`, with what a check of it gives: its
 /// result type, the inferred one if its declaration omits it, and its row
-/// facts. `None` when the stage declined it, or when a tool collects the
-/// check's source facts and the stage gave none.
+/// facts. `None` when the stage declined it.
 ///
 /// A refused body has reported its errors to `diags` and is one poison
 /// value, its result too, as one that ran out of fuel is
-/// ([`crate::body::too_complex`]). A body that does not read back as its
+/// ([`crate::body::too_complex`]), or for an editor what the stage checked
+/// of it. A body that does not read back as its
 /// definition's is a bug of the stage. Cost: one decode of the body and one
 /// pass over it.
 pub(crate) fn body(
@@ -647,10 +651,7 @@ pub fn derived(cx: &BodyCx<'_>) -> StageResult<Option<Derived>> {
         return Err(torn("a method has no body"));
     }
     for (item, tir) in out.items.iter().zip(bodies) {
-        let body = hd_tir::wire::read_body(tir, names.pool, names.paths, names.syms)
-            .filter(|b| b.item == item.def)
-            .ok_or_else(|| bug(cx, item.def, "its body does not read"))?;
-        out.bodies.push(body);
+        out.bodies.push(decoded(cx, item.def, tir)?);
     }
     hd_base::work::add(Counter::StageBodies, bodies.len() as u64);
     Ok(Some(out))
@@ -659,11 +660,7 @@ pub fn derived(cx: &BodyCx<'_>) -> StageResult<Option<Derived>> {
 /// The test cases of `module`, as [`crate::tests::check_tests`] gives them,
 /// or `None` when the stage left one of them to this checker, which then
 /// takes them all. Cost: one decode of each body.
-pub fn cases(
-    cx: &BodyCx<'_>,
-    module: &str,
-    diags: &mut DiagBuf,
-) -> StageResult<Option<TestsOut>> {
+pub fn cases(cx: &BodyCx<'_>, module: &str, diags: &mut DiagBuf) -> StageResult<Option<TestsOut>> {
     let Some((ported, cases)) = cx.ported.and_then(|p| Some((p, p.head.cases.as_ref()?))) else {
         return Ok(None);
     };
@@ -705,7 +702,9 @@ pub fn cases(
 /// What the stage answers for a body.
 enum Answer {
     Checked(Body, Beside),
-    /// One poison value: its errors are reported.
+    /// Its errors are reported. One poison value, or for an editor's job the
+    /// body as far as the stage checked it ([`Refusal::tir`]). A module with
+    /// an error is not compiled, so only a query reads it.
     Refused(Body),
 }
 
@@ -720,10 +719,6 @@ fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<An
         hd_base::stage_log::left("check", item, "the frame has no body");
         return Ok(None);
     };
-    // A tool wants facts of the body that the stage did not note.
-    if cx.source_facts.is_some() && ported.head.noted.is_none() {
-        return Ok(None);
-    }
     let (tir, beside) = match given {
         Given::Declined(why) => {
             hd_base::stage_log::left("check", item, why);
@@ -731,6 +726,12 @@ fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<An
         }
         Given::Refused(refusal) => {
             report(cx, &refusal.rows, diags);
+            hd_base::work::add(Counter::StageBodies, 1);
+            hd_base::stage_log::made();
+            if !refusal.tir.is_empty() {
+                let body = decoded(cx, def, &refusal.tir)?;
+                return Ok(Some(Answer::Refused(body)));
+            }
             let kind = match key.part {
                 Part::Default
                 | Part::Facts
@@ -744,16 +745,12 @@ fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<An
                 }
             };
             let body = crate::body::poison_body((def, kind), key.node, cx.verify_tir)?;
-            hd_base::work::add(Counter::StageBodies, 1);
-            hd_base::stage_log::made();
             return Ok(Some(Answer::Refused(body)));
         }
         Given::Checked { tir, beside } => (tir, beside),
     };
     let names = &cx.names;
-    let body = hd_tir::wire::read_body(tir, names.pool, names.paths, names.syms)
-        .filter(|b| b.item == def)
-        .ok_or_else(|| bug(cx, def, "its body does not read"))?;
+    let body = decoded(cx, def, tir)?;
     if cx.verify_tir {
         let errs = hd_tir::ir::verify_checked(&body);
         if !errs.is_empty() {
@@ -779,6 +776,14 @@ fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<An
     hd_base::work::add(Counter::StageBodies, 1);
     hd_base::stage_log::made();
     Ok(Some(Answer::Checked(body, beside)))
+}
+
+/// The body of `def` whose wire form is `tir`.
+fn decoded(cx: &BodyCx<'_>, def: DefId, tir: &[u8]) -> StageResult<Body> {
+    let names = &cx.names;
+    hd_tir::wire::read_body(tir, names.pool, names.paths, names.syms)
+        .filter(|b| b.item == def)
+        .ok_or_else(|| bug(cx, def, "its body does not read"))
 }
 
 /// Notes each reference to `dbg` that `body` holds, which a release build
@@ -814,8 +819,8 @@ fn note_dbg(cx: &BodyCx<'_>, body: &Body) {
 /// - a binding's type is the one its store or its constant value has, and
 ///   its form is its pattern's.
 ///
-/// Statements with an error have reported it to `diags`; their body is a
-/// poison value, and each binding whose type is not known is poison too
+/// Statements with an error have reported it to `diags`; their body is what
+/// [`body`] gives of a refused one, and each binding whose type is not known is poison too
 /// (`crate::init::check_init`).
 ///
 /// `None` when the stage declined the module, or when `stmts` leaves out a

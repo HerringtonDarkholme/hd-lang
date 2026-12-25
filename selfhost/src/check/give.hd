@@ -7,7 +7,7 @@
 ## ([`ModIn.binds`]) those ([`write_cases`]), and only when the job
 ## asks for its facts ([`ModIn.facts`]) a length and their bytes
 ## (`check.facts_wire`): those of its headers and of its bodies that ended as
-## `CHECKED`, or as `REFUSED` when it asks for these too. Then for each body the index
+## `CHECKED`, or as `REFUSED` when an editor asks. Then for each body the index
 ## of its module in the unit, the row of its definition, what it is of that
 ## (`pkg.check.part`) in a byte, its node or `NONE`, and how it ended, in a
 ## byte:
@@ -16,8 +16,10 @@
 ##   beside it (`write_beside`), each a length and its bytes. It has no
 ##   diagnostic: the checker gives no warnings;
 ## - `REFUSED`: its errors, why the rest of it was not checked or an empty
-##   string, and the row of the definition whose error it is refused for, or
-##   `NONE` when it has its own (`pkg.check.report`);
+##   string, the row of the definition whose error it is refused for, or
+##   `NONE` when it has its own (`pkg.check.report`), and a length and the TIR
+##   as far as it was checked (`pkg.check.kept`): no bytes unless an editor
+##   asks for the module's facts;
 ## - `DECLINED`: why. The Rust checker takes the body.
 ##
 ## [`write_derived`] gives what the driver makes the module's `Derived { items,
@@ -129,6 +131,9 @@ pub fn checked_bodies(
                     .Some(def) => tables.def(&names.paths, def)
                     .None => NONE
                 rows.u32(cause)
+                kept := c.refusal.kept.as_ref()
+                    .and_then(fn(b): write_body(b, &names.pool, &names.paths))
+                rows.blob(&kept.unwrap_or([]))
                 facts[k].extend(&c.taken.facts)
                 continue
             match wire_forms(names, c):
@@ -318,14 +323,16 @@ tests:
         source := "fn f(a: u8) -> u8:\n    let mut b = a\n    b\n"
         plain := frame(source, "")
         asked := frame(source, "facts 0\n")
-        # A length, and the eight counts and the one binding of 21 bytes.
-        assert_equal(asked.len() - plain.len(), 4 + 8 * 4 + 21)
-        assert_equal(frame(source, "facts 1\n"), asked)
-        # A body with an error gives them only when asked for too.
+        # A length, and the nine counts and the one binding of 21 bytes.
+        assert_equal(asked.len() - plain.len(), 4 + 9 * 4 + 21)
+        # An editor also reads each name that is written.
+        assert(frame(source, "facts 1\n").len() > asked.len())
+        # A body with an error gives them only when asked for too, with what was
+        # made of it.
         broken := "fn f(a: u8) -> u8:\n    let mut b = a\n    c\n"
         gone := frame(broken, "")
-        assert_equal(frame(broken, "facts 0\n").len() - gone.len(), 4 + 8 * 4)
-        assert_equal(frame(broken, "facts 1\n").len() - gone.len(), 4 + 8 * 4 + 21)
+        assert_equal(frame(broken, "facts 0\n").len() - gone.len(), 4 + 9 * 4)
+        assert(frame(broken, "facts 1\n").len() > gone.len() + 4 + 9 * 4 + 21)
 
     it("gives nothing of a module that another job checks"):
         source := "fn f(a: u8) -> u8:\n    let mut b = a\n    c\n"

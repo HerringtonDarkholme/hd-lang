@@ -1,0 +1,64 @@
+## The body of a function with an error, as far as it was checked: hover,
+## references and annotations read what its names mean
+## (`crates/hd_driver/src/ide.rs`), and code being written is seldom without
+## an error. Only a run that asks for it keeps one (`check.noted`).
+##
+## It is no body to run. An error may have stopped its check in the middle, so
+## no verifier passes it, and a type that nothing decided is `POISON`.
+##
+## Cost: two passes over the body, and one solve for each distinct type.
+use pkg.check.body.Ck
+use pkg.tir.body.Body
+use pkg.tir.builder.builder
+use pkg.tir.tag.{BLOCK, HOLE}
+use pkg.tir.wire.map_ids
+use pkg.types.intern.NONE
+use pkg.types.pool.{POISON, Pool}
+use pkg.types.solver.variables
+use pkg.types.unify.literal_default
+use std.collections.Set
+use std.mem.replace
+
+## Keeps the body that `ck` has made so far, whose check stops here, where the
+## run asks for those and it is not kept already. Nothing is reported.
+pub fn keep(ck: &mut Ck) -> void:
+    if !ck.m.notes.always || ck.m.notes.kept.is_some():
+        return
+    let (item, kind) = (ck.b.body.item, ck.b.body.kind)
+    let mut body = replace(&mut ck.b, builder(item, kind)).body
+    # What was to stand in a place that the check did not reach.
+    for i in 0..body.len():
+        if body.tags[i] == HOLE:
+            at := body.extra.len()
+            body.extra.push(0)
+            body.tags[i] = BLOCK
+            body.a[i] = u32(at)
+            body.b[i] = NONE
+    let (said, met) = (ck.m.reports.len(), *ck.m.met)
+    let types: *mut Set[u32] = box(Set::new())
+    seen := fn(_pool: &mut Pool, t: u32) -> u32:
+        _ := types.insert(t)
+        t
+    same := fn(d: u32) -> u32: d
+    if map_ids(&mut body, &mut ck.names.pool, same, seen):
+        let solved: *mut Map[u32, u32] = box({})
+        for t in &*types:
+            solved[*t] = closed(ck, *t)
+        put := fn(_pool: &mut Pool, t: u32) -> u32: solved.get(&t).copied().unwrap_or(t)
+        _ := map_ids(&mut body, &mut ck.names.pool, same, put)
+        ck.m.notes.kept = .Some(body)
+    ck.m.reports.truncate(said)
+    *ck.m.met = met
+
+# `t` as far as it is solved: a literal's type takes its default, and what is
+# open still is an error's.
+fn closed(ck: &mut Ck, t: u32) -> u32:
+    let found = ck.normal(ck.infer.resolve(&mut ck.names.pool, t))
+    if !ck.names.pool.has_infer(found):
+        return found
+    for v in variables(&ck.names.pool, &[found]):
+        var := ck.names.pool.intern_ty(&.Infer(v))
+        to := literal_default(ck.class(var)).unwrap_or(u32(POISON))
+        _ := ck.infer.unify(&mut ck.names.pool, var, to)
+    found = ck.normal(ck.infer.resolve(&mut ck.names.pool, found))
+    if ck.names.pool.has_infer(found): u32(POISON) else: found

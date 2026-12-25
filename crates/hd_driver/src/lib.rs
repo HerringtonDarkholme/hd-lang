@@ -9447,10 +9447,15 @@ impl Run<'_> {
         })
     }
 
-    /// Whether a check stage notes the linter's facts of module `m`: it gives
-    /// neither a completion's members nor every written name.
-    fn stage_notes(&self, m: usize) -> bool {
-        self.collect_checked_facts(m) && !self.probing(m) && !self.records_uses(m)
+    /// The facts of module `m` that a check stage notes: an editor's hold the
+    /// linter's too.
+    fn stage_notes(&self, m: usize) -> Option<unit_stage::Noted> {
+        if self.probing(m) || self.records_uses(m) || self.rechecks_queried(m) {
+            let probe = self.probe_node(m);
+            return Some(unit_stage::Noted::Editor { probe });
+        }
+        self.collect_checked_facts(m)
+            .then_some(unit_stage::Noted::Lint)
     }
 
     /// Whether the check stage judges the declarations of the module of
@@ -10202,6 +10207,9 @@ impl Run<'_> {
         if !ported.is_some_and(Ported::judged) {
             diags.append(&declared);
         }
+        if let (Some(facts), Some(noted)) = (&cx.source_facts, ported.and_then(Ported::noted)) {
+            facts.borrow_mut().extend(noted.clone());
+        }
         if self.probing(m)
             && let Some(facts) = &cx.source_facts
         {
@@ -10215,9 +10223,6 @@ impl Run<'_> {
             self.stage::<()>(Stage::Body, Err(e));
             let _ = self.body[m].set(None);
             return;
-        }
-        if let (Some(facts), Some(noted)) = (&cx.source_facts, ported.and_then(Ported::noted)) {
-            facts.borrow_mut().extend(noted.clone());
         }
         if !diags.has_errors() {
             self.lint_module(m, &cx, &lowered.blocks, &lowered.uses);

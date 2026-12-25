@@ -878,6 +878,7 @@ fn hold(
 ) -> void:
     src := m.src
     u := &mut *m.u
+    keeps := m.notes.always
     keys := &mut *m.keys
     let failed = false
     # A pair has one signature (`annot.cfg.signature`): the row of its first
@@ -981,9 +982,8 @@ fn hold(
                 lacking(u, keys, src, &mut said, (c.uses.node, usize(n), closure), row, need)
         if said.len() != 0:
             in_order(&mut said.rows)
-            c.body = .Err(REFUSED)
             match named_rows(u.names, said.rows, held):
-                .Some(rows) => c.refusal = Refusal { rows }
+                .Some(rows) => c.refuse(rows, keeps)
                 .None => c.body = .Err("callee left to Rust")
             failed = true
             continue
@@ -1037,6 +1037,8 @@ fn fill(m: *Module, out: &mut List[Checked], found: *List[u32]) -> void:
             .Err(_) => pass
         if *left:
             c.body = .Err("callee left to Rust")
+        for b in c.refusal.kept.as_mut():
+            map_types(b, pool, put)
     for c in &mut *out:
         adapted := match &mut c.body:
             .Ok(b) => adapt_body(&mut *m.u, &mut *m.keys, b)
@@ -1675,10 +1677,10 @@ pub fn unavailable(ck: &mut Ck, sym: u32, sig: &FnSig, n: usize) -> bool:
     report(ck, "dyn-member-unavailable", n, "`${ck.names.text(sym)}` $says")
     true
 
-# Each trait that the trait value `t` reaches and that declares the method
-# `sym`, with its arguments and the method.
-fn members(ck: &mut Ck, t: u32, sym: u32) -> Result[List[(u32, u32, u32)], Declined]:
-    let mut found: List[(u32, u32, u32)] = []
+## The methods that the trait value `t` has, its trait's and those of the
+## supertraits: each with its trait, that one's arguments, and its name.
+pub fn members_of(ck: &mut Ck, t: u32) -> Result[List[(u32, u32, u32, u32)], Declined]:
+    let mut found: List[(u32, u32, u32, u32)] = []
     supers := ck.m.keys.supers_of(&mut *ck.m.u, t)
     for k in 0..=supers.len():
         of := if k == 0: t else: supers[k - 1]
@@ -1689,9 +1691,14 @@ fn members(ck: &mut Ck, t: u32, sym: u32) -> Result[List[(u32, u32, u32)], Decli
         let .Trait(data) = &item.data else:
             continue
         for (name, method) in &data.methods:
-            if name == sym:
-                found.push((def, args, method))
+            found.push((def, args, name, method))
     .Ok(found)
+
+# Each trait that the trait value `t` reaches and that declares the method
+# `sym`, with its arguments and the method.
+fn members(ck: &mut Ck, t: u32, sym: u32) -> Result[List[(u32, u32, u32)], Declined]:
+    all := members_of(ck, t)?
+    .Ok([for (def, args, name, method) in all if name == sym => (def, args, method)])
 
 ## The method `sym` of the trait value `t`, its trait's or a supertrait's
 ## (`trait.dyn.value-methods`), called through a reference of type `outer`:

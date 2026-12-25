@@ -42,9 +42,11 @@ pub struct ModIn:
     ## Its file, as the record of a call site names it
     ## (`fn.caller.record`).
     pub file: string = ""
-    ## Whether the check records what the linter reads (`check.noted`), and
-    ## then whether it keeps that of a body with an error too.
+    ## Whether the check records what the linter reads of the source, and
+    ## then whether also what an editor does (`check.noted`).
     pub facts: bool? = .None
+    ## The node of the value whose members an editor asks for.
+    pub probe: usize? = .None
     ## The capabilities that the test runner binds for its test cases, each a
     ## module and a name (`module.testing.runner-provider`): none when the
     ## check leaves the cases out.
@@ -716,9 +718,13 @@ fn read_units(
             else if v[0] == "at" && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].file = rest(next, 1)
-            else if v[0] == "facts" && v.len() == 2 && !mods.is_empty():
+            else if v[0] == "facts" && (v.len() == 2 || v.len() == 3) && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].facts = .Some(v[1] == "1")
+                if v.len() == 3:
+                    let .Ok(node) = v[2].parse::[usize]() else:
+                        return .Err("bad facts line '$next'")
+                    mods[k].probe = .Some(node)
             else if v[0] == "binds" && v.len() == 3 && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].binds.push((v[1], v[2]))

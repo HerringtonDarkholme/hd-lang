@@ -84,7 +84,7 @@ use pkg.syntax.kind.{
 }
 use pkg.syntax.lexer.{Edit, Fix}
 use pkg.syntax.token.NOT_EQ
-use pkg.tir.body.{is_const, word, CONST_BIT}
+use pkg.tir.body.{Body, is_const, word, CONST_BIT}
 use pkg.tir.tag.{CALL, C_IDENTITY, POISON as ERROR_TAG, UNREACHABLE}
 use pkg.types.canon.TraitRef
 use pkg.types.solver.variables
@@ -133,6 +133,9 @@ pub struct Refusal:
     ## own: that function has one. The body's own when it met a declaration
     ## that has one.
     pub cause: u32? = .None
+    ## The body as far as it was checked, for a run that asks
+    ## (`check.kept`).
+    pub kept: Body? = .None
 
 impl Refusal:
     pub fn is_none(&self) -> bool:
@@ -264,8 +267,9 @@ pub fn outcome[T](
     taken: &mut Taken,
 ) -> (Result[T, Declined], Refusal):
     let (ended, refusal) = ended(m, def, body)
-    taken.facts = end_notes(m, ended.is_ok())
-    (ended, refusal)
+    let (facts, kept) = end_notes(m, ended.is_ok())
+    taken.facts = facts
+    (ended, Refusal { ...refusal, kept })
 
 fn ended[T](m: *Module, def: u32, body: Result[T, Declined]) -> (Result[T, Declined], Refusal):
     let mut rows = replace(&mut m.reports.rows, [])

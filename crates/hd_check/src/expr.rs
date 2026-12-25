@@ -327,7 +327,15 @@ impl Ck<'_, '_> {
         // The names are those of every impl and trait the receiver's head
         // may reach; a call keeps only those its lookup resolves here.
         for name in methods {
-            if let Some(def) = self.applicable_method(t, &name) {
+            // The candidates of a call are written impls; a call also finds
+            // the method of an automatic one, as `clone` (`ref.clone.auto`).
+            let found = self.applicable_method(t, &name).or_else(|| {
+                self.advice_probe(|ck| match ck.resolve_method(t, &name) {
+                    Ok(Some(crate::call::Hit::Trait { method, .. })) => Some(method),
+                    _ => None,
+                })
+            });
+            if let Some(def) = found {
                 members.push(crate::comparison::Member {
                     name,
                     deprecated: def.get().is_some()

@@ -93,6 +93,18 @@ pub struct WrittenUse:
     pub lo: u32
     pub hi: u32
 
+## A member that a completion after a `.` offers (`check.probe`).
+@derive(Debug, Eq)
+pub struct Member:
+    pub name: string
+    pub method: bool
+    ## Whether its declaration has a `@deprecated` line.
+    pub deprecated: bool
+    ## A field's type, as errors print it; empty for a method.
+    pub detail: string
+    ## What it names; `.None` for a method that two traits give.
+    pub def: u32?
+
 ## The completed checker facts of one module, each family in the order
 ## the checker records it.
 @derive(Debug, Eq)
@@ -106,8 +118,11 @@ pub struct SourceFacts:
     pub discarded: List[Discarded] = []
     ## The calls of a step function written in a step's own body.
     pub nested_steps: List[usize] = []
-    ## Written targets that carry a lifecycle mark.
+    ## Written targets: those that carry a lifecycle mark, or for an editor
+    ## all of them.
     pub uses: List[WrittenUse] = []
+    ## For an editor, the members of the value that it asks about.
+    pub members: List[Member] = []
 
 impl SourceFacts:
     ## Adds the facts `more` after these.
@@ -120,6 +135,7 @@ impl SourceFacts:
         self.discarded.extend(more.discarded.clone())
         self.nested_steps.extend(more.nested_steps.clone())
         self.uses.extend(more.uses.clone())
+        self.members.extend(more.members.clone())
 
 ## What kind of item a name binds to.
 @derive(Eq, Debug)

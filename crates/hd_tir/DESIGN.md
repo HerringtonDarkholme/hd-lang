@@ -139,19 +139,21 @@ own, with an instance for each unit.
   declarations; with one, the module is refused, whatever its bodies are),
   what its derivations add, a method and its finished TIR each
   (`hd_check::ported::Derivations`), or why the Rust checker makes them, and
-  for a module whose job line is `facts 0` what the linter reads of it
+  for a module with a `facts` line the source facts of it
   (`SourceFacts::read`), then for each body its
   module's index in the unit, the row of its definition, a byte that says
   what it is of that, its node or `NONE`, and a byte that says how it ended:
   - *Checked* (0): the lengths and bytes of its finished TIR
-    (`hd_tir::wire`), of what it has beside it (`hd_types::wire::Beside`:
-    the row it solved where the declaration omits it, and the
-    implementations its calls take for the bounds of what they call), and
-    of its warnings, of which there are none yet.
+    (`hd_tir::wire`) and of what it has beside it
+    (`hd_types::wire::Beside`: the row it solved where the declaration
+    omits it, and the implementations its calls take for the bounds of what
+    they call). It has no warnings.
   - *Refused* (1): its errors, each with its code, span, message and
     fix-its; the reason why the rest of the body was not checked, or an
-    empty string; and the definition whose error the body is refused for,
-    or `NONE`.
+    empty string; the definition whose error the body is refused for, or
+    `NONE`; and, for an editor, the length and bytes of its TIR as far as
+    it was checked, else no bytes. No verifier takes that TIR, and a type
+    that nothing solved is `POISON` in it.
   - *Declined* (2): the reason.
 
   An error's spans are bytes of the body's file. They are right only in the
@@ -159,6 +161,14 @@ own, with an instance for each unit.
   the frame to the cache. A frame that is ever kept, so that an edit above a
   function reuses its errors, needs the resolver's anchors
   (`hd_resolve::anchor`) in their place.
+- **Source facts.** The line `facts 0` of a module asks for what the linter
+  reads (`hd_driver::unit_stage::Noted`): nothing of a body with an error,
+  and of the names that the source writes those of a declaration with a
+  lifecycle mark. `facts 1` asks for what a query of an editor reads
+  (`hd_driver::ide`): the facts of a body with an error too, every written
+  name, and the TIR of a refused body. `facts 1 NODE` asks besides for the
+  members of the value at that syntax node, which a completion after `.`
+  offers.
 - **Keys.** A definition, a part and a node name a body
   (`hd_check::ported::Key`). The part tells apart what no node does: a
   function's own body or a forwarding method's, a default's value, each
@@ -170,7 +180,9 @@ own, with an instance for each unit.
   make the frame unreadable, which is a bug of the stage.
 - **Refused bodies.** A refusal is final: the Rust checker does not check
   the body again. `hd_check::ported` reports the errors and gives one poison
-  value, as for a body that ran out of fuel. The stage reports only an
+  value, as for a body that ran out of fuel, or for an editor the TIR that
+  came with the refusal, which only the query reads: a module with an error
+  is not compiled, and its cache entry holds no body. The stage reports only an
   error it is certain of. An error it only suspects declines the body, with
   a reason that names the code (`CODE: words`). One mistake gives one error
   (rustc's `ErrorGuaranteed`): a value that does not fit counts as one of

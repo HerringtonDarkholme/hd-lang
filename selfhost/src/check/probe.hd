@@ -1,0 +1,192 @@
+## The members of one value, for a completion after its `.`
+## (`Ck::probe_members`): the fields that the module sees, through references,
+## then the methods that a call on it may name, sorted by name.
+##
+## A name is offered when the lookup of a call finds it, which is tried and
+## undone. So no rule of the lookup is written twice.
+##
+## Cost: once a run, one lookup for each method name that a bound of the type,
+## its own implementations or a trait in scope declares.
+use std.collections.Set
+use pkg.check.body.{ABSENT, Ck, Declined, Member}
+use pkg.check.needs.{dyn_method, members_of}
+use pkg.check.report.{REPORTED, shown}
+use pkg.check.unsolved.still_unknown
+use pkg.lint.facts.Member as Offered
+use pkg.resolve.item.Item
+use pkg.types.impls.{HeadKey, head_key}
+use pkg.types.intern.MEMBER
+use pkg.types.pool.{F64, I32, U32}
+
+## The value at the node `n` has the type `t`. Notes its members where the run
+## asks for those of this node.
+pub fn probe(ck: &mut Ck, n: usize, t: u32) -> void:
+    if ck.m.notes.probe == .Some(n):
+        found := undone(ck, fn(ck: &mut Ck): members(ck, t, n))
+        ck.m.notes.draft.members = found
+
+# What `f` finds, with what it solves, owes and reports undone.
+fn undone[T](ck: &mut Ck, f: fn(&mut Ck) -> T) -> T:
+    mark := ck.infer.snapshot()
+    let (owed, called) = (ck.owed.len(), ck.called.len())
+    let (said, met) = (ck.m.reports.len(), *ck.m.met)
+    out := f(ck)
+    ck.infer.rollback(mark)
+    ck.forgive(owed)
+    ck.called.truncate(called)
+    ck.m.reports.truncate(said)
+    *ck.m.met = met
+    out
+
+fn members(ck: &mut Ck, t0: u32, n: usize) -> List[Offered]:
+    # What a call would see: a bound that waits may fix the type, else a
+    # literal takes its default (`types.literal.local.method`).
+    let t = ck.infer.resolve(&mut ck.names.pool, t0)
+    while true:
+        let .Some(inner) = ck.ref_inner(t) else:
+            break
+        t = ck.infer.resolve(&mut ck.names.pool, inner)
+    _ := still_unknown(ck, t)
+    t = ck.numbered(t)
+    let mut out = fields(ck, t)
+    let mut names = [for sym in called(ck, t) => (ck.names.text(sym), sym)]
+    names.sort_by_key(fn(x): x._0)
+    for (name, sym) in names:
+        let def: u32? = match undone(ck, fn(ck: &mut Ck): found(ck, t, sym, n)):
+            .Ok(m) => .Some(m.def)
+            # Two traits give it: a call names one of them.
+            .Err(why) if why == REPORTED => .None
+            .Err(_) => continue
+        deprecated := def.is_some_and(fn(d): marked(ck, d, []))
+        out.push(Offered { name, method: true, deprecated, detail: "", def })
+    out
+
+# The fields of the struct type `t`, or those that the variants of the enum
+# `t` share, that this module may name.
+fn fields(ck: &mut Ck, t: u32) -> List[Offered]:
+    let .Some((def, _)) = ck.names.pool.adt(t) else:
+        return []
+    let .Some(item) = ck.m.u.item(def) else:
+        return []
+    declared := match &item.data:
+        .Struct(fields, _) => fields.clone()
+        .Enum(shared, _, _) => shared.clone()
+        _ => []
+    let mut out: List[Offered] = []
+    for f in &declared:
+        if ck.visible(def, f):
+            name := ck.names.text(f.name)
+            out.push(
+                Offered {
+                    name,
+                    method: false,
+                    deprecated: marked(ck, def, [f.name]),
+                    detail: shown(ck, f.ty),
+                    def: .Some(ck.names.child(def, MEMBER, name)),
+                },
+            )
+    out
+
+# Whether a `@deprecated` line is on `def`, or on its member `member`.
+fn marked(ck: &Ck, def: u32, member: List[u32]) -> bool:
+    match ck.m.u.item(def):
+        .Some(item) =>
+            item.marks.iter().any(fn(m): !m.experimental && m.member == member)
+        .None => false
+
+# The names of the methods that something may give the type `t`, each once.
+fn called(ck: &mut Ck, t: u32) -> Set[u32]:
+    let mut out: Set[u32] = Set::new()
+    if ck.names.pool.trait_value(t).is_some():
+        for (_, _, name, _) in members_of(ck, t).unwrap_or([]):
+            _ := out.insert(name)
+    for name in ck.m.bounds.bound_names(t):
+        _ := out.insert(name)
+    # Every family of numbers has one of these (`methods.family_method`).
+    heads := match head_key(&ck.names.pool, t):
+        .Param => [HeadKey.Prim(I32), .Prim(U32), .Prim(F64)]
+        .Any => []
+        head => [head]
+    for head in heads:
+        for block in ck.m.u.inherent_of(head):
+            for name in given(&*block):
+                _ := out.insert(name)
+    for (name, _) in &ck.m.local_methods:
+        _ := out.insert(*name)
+    for (name, _) in &ck.m.by_method:
+        _ := out.insert(*name)
+    out
+
+# The names of the methods of the implementation `block`.
+fn given(block: &Item) -> List[u32]:
+    match &block.data:
+        .Impl(data) => [for (name, _) in &data.methods => name]
+        _ => []
+
+# The method `sym` that a call on a value of the type `t` would take.
+fn found(ck: &mut Ck, t: u32, sym: u32, n: usize) -> Result[Member, Declined]:
+    if ck.names.pool.trait_value(t).is_some() && ck.inherent(t, sym)?.is_none():
+        return dyn_method(ck, t, ck.names.pool.reference(t, true, false), sym, n)
+    looked := ck.method_named(t, sym, n)?
+    # A function of the type itself is no method of its value.
+    if ck.receiver_kind(looked.def).is_err(): .Err(ABSENT) else: .Ok(looked)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.edited
+
+    # The members of the value before the `~` in `line`, the last of a function
+    # of `params` after the declarations `head`, each field with its declared type.
+    fn after(head: string, params: string, line: string) -> List[string]:
+        others := [
+            ("std.ops", "pub trait Fn[A, R, \$ E]\n"),
+            ("std.num", "impl usize:\n    pub fn half(self) -> usize: self\n"),
+        ]
+        let (found, _) = edited(others, "$head\nfn f($params) -> void:\n    $line\n")
+        let mut out: List[string] = []
+        for m in &found.members:
+            kind := if m.method: "()" else: ": ${m.detail}"
+            old := if m.deprecated: " old" else: ""
+            out.push("${m.name}$kind$old")
+        out
+
+    fn shop() -> string:
+        "trait Show:\n    fn show(&self) -> i32\n\ntrait Named < Show:\n    fn name(&self) -> i32\n\ntrait Other:\n    fn other(&self) -> i32\n\nstruct Item[T]:\n    @deprecated\n    pub price: T\n    pub label: string\n\nimpl[T] Item[T]:\n    pub fn sell(&mut self) -> T: self.price\n    @deprecated(\"sell it\")\n    pub fn drop_it(&self) -> void: pass\n    pub fn new(price: T) -> Item[T]: Item { price, label: \"\" }\n\nimpl Item[bool]:\n    pub fn flip(&self) -> void: pass\n\nimpl[T < Show] Show for Item[T]:\n    fn show(&self) -> i32: 1\n\nimpl Show for i32:\n    fn show(&self) -> i32: 1\n\nimpl Show for usize:\n    fn show(&self) -> i32: 1\n\nenum Plan(seats: i32):\n    Team -> Plan(5)\n    Solo -> Plan(1)\n"
+
+    it("lists the fields and the methods that a call may name"):
+        for (params, line, want) in [
+            (
+                "x: Item[i32]",
+                "x~.price",
+                ["price: T old", "label: string", "drop_it() old", "sell()", "show()"],
+            ),
+            # `string` lacks `Show`, so its item does too.
+            (
+                "x: &mut Item[string]",
+                "x~.sell()",
+                ["price: T old", "label: string", "drop_it() old", "sell()"],
+            ),
+            (
+                "x: *Item[bool]",
+                "(x)~.nothing",
+                ["price: T old", "label: string", "drop_it() old", "flip()", "sell()"],
+            ),
+            ("x: Plan", "x~.seats", ["seats: i32"]),
+            (
+                "x: Item[Item[i32]]",
+                "x.price~.label",
+                ["price: T old", "label: string", "drop_it() old", "sell()", "show()"],
+            ),
+            ("x: &dyn Named", "x~.name()", ["name()", "show()"]),
+            # A literal takes its default.
+            ("", "(1)~.show()", ["half()", "show()"]),
+            ("", "_ := 1~.show()", ["half()", "show()"]),
+            ("x: string", "x~.none", []),
+        ]:
+            assert_equal(after(shop(), params, line), want, reason=line)
+
+    it("lists the methods of a parameter's bounds"):
+        source := "fn g[T < Named](x: T) -> void:\n    x~.name()\n"
+        others := [("std.ops", "")]
+        let (found, _) = edited(others, "${shop()}\n$source")
+        assert_equal([for m in &found.members => m.name], ["name", "show"])

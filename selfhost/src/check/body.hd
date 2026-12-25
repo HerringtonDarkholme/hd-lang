@@ -65,6 +65,8 @@ use pkg.check.chain.{
     release,
 }
 use pkg.check.peek.{Link, peek, receiver_place_ty}
+use pkg.check.probe.probe
+use pkg.check.kept.keep
 use pkg.check.through.{by_value, last_reference}
 use pkg.check.args.{Formals, arguments, payload, wrapped}
 use pkg.check.declared.check_declarations
@@ -245,7 +247,7 @@ use pkg.check.goals.{
     settle_choice,
     trait_vars,
 }
-use pkg.resolve.diag.Diags
+use pkg.resolve.diag.{Diag, Diags}
 use pkg.check.pipe.{pipe, suspending_step}
 use pkg.check.index.through_index
 use pkg.check.intrinsic.{has_form, lowered as form_call}
@@ -971,7 +973,7 @@ pub fn checked_module(
         (start, at.prints.unwrap_or(at.path), at.file),
         before,
     )
-    ask_notes(m, at.facts)
+    ask_notes(m, at)
     let mut out: List[Checked] = []
     # The top-level statements come before each body that reads what they
     # bind (`module.init`), and find the results that they read as they go
@@ -1426,6 +1428,14 @@ pub fn call_groups(
     out
 
 impl Checked:
+    ## Refuses the finished body for the errors `rows`, found once its
+    ## module's bodies are checked.
+    ## The body stays where `keeps` (`check.kept`).
+    pub fn refuse(&mut self, rows: List[Diag], keeps: bool) -> void:
+        finished := replace(&mut self.body, .Err(REFUSED))
+        kept := if keeps: finished.ok() else: .None
+        self.refusal = Refusal { rows, kept }
+
     ## Whether the port left the body to Rust hd: it has no error.
     pub fn is_left(&self) -> bool:
         self.body.is_err() && self.refusal.is_none()
@@ -2073,11 +2083,6 @@ pub fn fn_body(
     let (def, node) = at
     let .Some(body) = src.child(node, BLOCK) else:
         return .Err("no body")
-    omitted := src.type_child(node).is_none()
-    # A public function that writes no result, which is an error of its
-    # declaration (`fn.decl.result-required-pub`). `resolve.sig` reports a
-    # trait's method.
-    public := omitted && m.reads.unstated.contains(&def)
     if !one_solution(&m.u.names.pool, sig):
         # The declaration's check reports it.
         meet_in(m)
@@ -2101,11 +2106,37 @@ pub fn fn_body(
         suspends: [sig.suspends],
         in_template: is_template(m, outer.def),
     }
-    scope_generics(&mut ck, outer, outer_generics, def, &sig.generics)
+    checked := checked_body(&mut ck, at, body, sig, attrs, outer, outer_generics, uses, taken)
+    # Its check may have stopped before the body's end.
+    if checked.is_err():
+        keep(&mut ck)
+    checked
+
+# [`fn_body`] with the state `ck` of its check, whose suite is `body`.
+fn checked_body(
+    ck: &mut Ck,
+    at: (u32, usize),
+    body: usize,
+    sig: &FnSig,
+    attrs: &FnAttrs,
+    outer: &Owner,
+    outer_generics: &List[Generic],
+    uses: &mut Uses,
+    taken: &mut Taken,
+) -> Result[Body, Declined]:
+    m := ck.m
+    src := m.src
+    let (def, node) = at
+    omitted := src.type_child(node).is_none()
+    # A public function that writes no result, which is an error of its
+    # declaration (`fn.decl.result-required-pub`). `resolve.sig` reports a
+    # trait's method.
+    public := omitted && m.reads.unstated.contains(&def)
+    scope_generics(ck, outer, outer_generics, def, &sig.generics)
     base := if m.open_rows.contains(&def): INFERRED else: DECLARED
     ck.rows.push(Frame { kind: base, row: sig.row })
     ret := ck.normal(sig.ret)
-    ck.ret = open_result(&mut ck, ret)?
+    ck.ret = open_result(ck, ret)?
     match m.u.item(outer.def):
         .Some(block) =>
             ck.public_ret = public_result(m.u, block, ret).map(fn(public: u32): (ret, public))
@@ -2135,7 +2166,7 @@ pub fn fn_body(
         .None => pass
     crossing := crossings_of(m.u, sig)
     if crossing.len() < sig.crossing.len():
-        meet_declared(&mut ck)
+        meet_declared(ck)
     for k in 0..sig.params.len():
         let (name, declared) = sig.params[k]
         # `trait.binding.interchangeable`
@@ -2148,18 +2179,18 @@ pub fn fn_body(
             .None => pass
         if changeable.contains(&name):
             _ := ck.writable.insert(l)
-    note_params(&ck, node)
+    note_params(ck, node)
     if takes_site(attrs):
-        site_param(&mut ck, word(node))
+        site_param(ck, word(node))
     if omitted:
         ck.ret = ck.open_join()
     let tail: u32? = if attrs.call.step:
-        .Some(step_body(&mut ck, (def, outer.def), sig, body, !omitted)?)
+        .Some(step_body(ck, (def, outer.def), sig, body, !omitted)?)
     else:
         ck.block_value(body, .Some(ck.ret))?._0
     if omitted:
         ck.finish_tries(ck.ret)?
-    close_result(&mut ck, 0, node)?
+    close_result(ck, 0, node)?
     ck.settle_bounds()
     if omitted:
         ck.close_join(ck.ret)
@@ -2167,7 +2198,7 @@ pub fn fn_body(
             ck.expect_at(ck.ret, t, call)?
     let gives = ck.ret
     last := match tail:
-        .Some(r) => public_exit(&mut ck, r, gives, word(body))
+        .Some(r) => public_exit(ck, r, gives, word(body))
         .None => NONE
     match ck.public_ret:
         .Some((_, public)) => gives = public
@@ -2182,11 +2213,11 @@ pub fn fn_body(
         .Ok(t) => t
         .Err(_) => return .Err(done.err().unwrap_or("result type"))
     if sig.receiver:
-        result_variance(&mut ck, node, outer, outer_generics, result)
+        result_variance(ck, node, outer, outer_generics, result)
     if public:
         unstated(m, node, .Some(result))
     done?
-    if erring(&ck):
+    if erring(ck):
         return .Err(REFUSED)
     _ := ck.carry(result)?
     checked := ck.close(end, uses, taken)?
@@ -3708,7 +3739,9 @@ impl Ck:
             other => other?
         found := self.infer.shallow_or_closed(&mut self.names.pool, t)
         # A projection whose base is known by now is read as what it is.
-        .Ok((r, if self.names.pool.has_assoc(found): self.normal(found) else: found))
+        whole := if self.names.pool.has_assoc(found): self.normal(found) else: found
+        probe(self, n, whole)
+        .Ok((r, whole))
 
     pub fn expr_node(&mut self, n: usize, expected: u32?) -> Result[Value, Declined]:
         kind := self.src.kind(n)
@@ -4042,10 +4075,11 @@ impl Ck:
         name_used(self, found, token)
         .Some(found)
 
-    # The written type argument list of the call `n`, for an error of it.
+    # The written type argument list of the call `n`, for an error of it. The
+    # callee may be in parentheses (`expr.paren.group`).
     pub fn type_list(&self, n: usize) -> usize:
         # A pipe's step without an argument list is the callee itself.
-        callee := if self.src.kind(n) == CALL_EXPR: self.parts(n)[0] else: n
+        callee := if self.src.kind(n) == CALL_EXPR: self.unwrapped(self.parts(n)[0]) else: n
         if self.src.kind(callee) == TYPE_ARGS_EXPR: self.parts(callee)[1] else: n
 
     # Whether the type that `head` names writes `'static`, itself or in the
@@ -4748,7 +4782,10 @@ impl Ck:
         let vt = self.ref_inner(outer).unwrap_or(outer)
         self.settle_literal(vt)?
         vt = self.infer.resolve(&mut self.names.pool, vt)
-        if self.names.pool.trait_value(vt).is_some() && self.inherent(vt, name)?.is_none():
+        if (
+            self.names.pool.trait_value(vt).is_some()
+            && self.inherent(vt, self.sym(name))?.is_none()
+        ):
             # The reference is read through, and the trait value passes what
             # it holds to the method itself (`trait.dyn.ref.member`).
             # A method of the trait value itself has it by value
@@ -4874,7 +4911,11 @@ impl Ck:
 
     # The type of the receiver `n` when it is a place.
     pub fn receiver_place_ty(&mut self, n: usize) -> Result[u32?, Declined]:
-        receiver_place_ty(self, n)
+        found := receiver_place_ty(self, n)?
+        match found:
+            .Some(t) => probe(self, n, t)
+            .None => pass
+        .Ok(found)
 
     # `v` at the type `to`, which differs from its own at most in a
     # reference's permission (`Ck::retype`). As there, a value whose type
@@ -4936,8 +4977,11 @@ impl Ck:
         if still_unknown(self, t):
             of := self.shallow(t)
             return .Err(unknown_receiver(self, of, name, n, true))
+        self.method_named(t, self.sym(name), n)
+
+    ## [`method`] by the name's symbol, for a type `t` that is known.
+    pub fn method_named(&mut self, t: u32, sym: u32, n: usize) -> Result[Member, Declined]:
         solved := self.shallow(t)
-        sym := self.sym(name)
         # So does a projection's that no implementation gives
         # (`trait.assoc.bound-use`).
         bounded := match self.names.pool.get(solved):
@@ -4947,7 +4991,7 @@ impl Ck:
             _ => false
         if !bounded:
             owed := (self.owed.len(), self.called.len())
-            let .Some(own) = self.inherent(solved, name)? else:
+            let .Some(own) = self.inherent(solved, sym)? else:
                 return self.trait_method(solved, sym, n)
             if !self.bounds_fail(&own, sym)?:
                 return .Ok(own)
@@ -4963,7 +5007,7 @@ impl Ck:
         # `names.method-lookup.inherent`: a projection has the methods of its
         # bounds alone.
         if !self.names.pool.has_assoc(solved):
-            match self.inherent(solved, name)?:
+            match self.inherent(solved, sym)?:
                 .Some(own) => return .Ok(own)
                 .None => pass
         self.assume()
@@ -4979,7 +5023,7 @@ impl Ck:
         own := self.names.pool.get(solved) == .Param(trait_, 0)
         if !own && is_member_hook(self, trait_, def) && hooks_member(self, trait_, def):
             # `annot.walker.generic-member-hook-call`
-            says := "`${self.src.text(name)}` through a generic `${self.names.display_name(trait_)}` may only be called by generated code"
+            says := "`${self.names.text(sym)}` through a generic `${self.names.display_name(trait_)}` may only be called by generated code"
             report(self, "generic-member-call", n, says)
             return .Err(REPORTED)
         if trait_ == self.names.known.structure && template_self(self, trait_).is_none():
@@ -5083,11 +5127,10 @@ impl Ck:
         self.assume()
         self.m.bounds.choice(t, trait_)
 
-    # The own method or function `name` of the type `t` that this module may
+    # The own method or function `sym` of the type `t` that this module may
     # call, if it has one (`Ck::find_inherent`): a trait may give a name that
     # is private there. More than one candidate leaves the choice to Rust.
-    pub fn inherent(&mut self, t: u32, name: u32) -> Result[Member?, Declined]:
-        sym := self.sym(name)
+    pub fn inherent(&mut self, t: u32, sym: u32) -> Result[Member?, Declined]:
         let .Some(own) = self.own_method(t, sym)? else:
             return .Ok(.None)
         if !self.may_call(own.def):
@@ -7510,10 +7553,17 @@ impl Ck:
 
     ## The end of a body whose root closed as `root`: what it needs from its
     ## callers goes to `uses`.
-    pub fn finish(self, root: u32, uses: &mut Uses, taken: &mut Taken) -> Result[Body, Declined]:
-        let mut ck = self
-        ck.settle()?
-        ck.close(root, uses, taken)
+    pub fn finish(
+        &mut self,
+        root: u32,
+        uses: &mut Uses,
+        taken: &mut Taken,
+    ) -> Result[Body, Declined]:
+        match self.settle():
+            .Ok(_) => self.close(root, uses, taken)
+            .Err(why) =>
+                keep(self)
+                .Err(why)
 
     ## Decides the types that the body leaves open, with the errors of the
     ## ones that nothing decides.
@@ -7551,101 +7601,111 @@ impl Ck:
 
     ## The rest of [`finish`], for a body whose types are settled
     ## (`Ck::finish_with`).
-    pub fn close(self, root: u32, uses: &mut Uses, taken: &mut Taken) -> Result[Body, Declined]:
-        let mut ck = self
-        capture_late(&mut ck)?
-        *uses = taken_uses(&mut ck)?
-        open := ck.b.body.ty.clone()
-        let mut copied: List[bool] = List::with_capacity(ck.b.body.len())
-        for i in 0..ck.b.body.len():
-            t := ck.b.body.ty[i]
-            z := ck.zonk(t)?
-            ck.b.body.ty[i] = z
-            tag := ck.b.body.tags[i]
-            if ck.b.body.syn[i] != NONE:
-                ck.at = usize(ck.b.body.syn[i])
-                ck.move_to(ck.at)
-            if ck.closers.contains(&word(i)):
-                copied.push(false)
-            else:
-                copied.push(ck.names.pool.trait_value(z).is_some() || ck.carry(z)?)
-            if tag == DEFAULT_CALL || tag == CALL || tag == AWAIT:
-                # The callee's record (`Callee.words`), then its arguments.
-                from := usize(ck.b.body.a[i]) + (if tag == DEFAULT_CALL: 0usize else: 1usize)
-                through := ck.b.body.extra[from] == 1
-                if through:
-                    ck.b.body.extra[from + 3] = ck.zonk(ck.b.body.extra[from + 3])?
-                at := from + (if through: 4usize else: 2usize)
-                args := ck.names.pool.list_items(ck.b.body.extra[at])
-                let mut closed: List[u32] = []
-                for a in args:
-                    closed.push(ck.zonk(a)?)
-                ck.b.body.extra[at] = ck.names.pool.list(&closed)
-                if through && ck.b.body.extra[from + 5] == CHOICE_BUILTIN:
-                    node := usize(ck.b.body.syn[i])
-                    settle_choice(&mut ck, from, node)?
-            if tag == ITEM_REF:
-                at := usize(ck.b.body.b[i]) + 1
-                let mut closed: List[u32] = []
-                for a in ck.names.pool.list_items(ck.b.body.extra[at]):
-                    closed.push(ck.zonk(a)?)
-                ck.b.body.extra[at] = ck.names.pool.list(&closed)
-        settle_instances(&mut ck)?
-        for l in 0..ck.b.body.local_ty.len():
-            t := ck.b.body.local_ty[l]
-            z := ck.zonk(t)?
-            if !ck.closer_locals.contains(&word(l)):
-                _ := ck.carry(z)?
-            ck.b.body.local_ty[l] = z
-        finish_crossings(&mut ck)?
-        for (t, moves) in replace(&mut ck.guessed, []):
-            z := ck.zonk(t)?
-            if ck.carry(z)? == moves:
-                return .Err("pattern of a type solved after it")
-        taken.impls = ck.prove_owed()?
-        uses.bounds = replace(&mut ck.uses.bounds, [])
-        if ck.unnormal && !erring(&ck):
-            return .Err(UNNORMAL)
-        taken.crossing = crossing_subs(&ck)
-        settle_writes(&mut ck)?
-        ck.fallback_rows(&open)
-        adapt_rows(&mut ck)?
-        ck.b.body.sub_root[0] = root
-        let mut lends: Map[(u32, u32), bool] = {}
-        for x in &ck.lent:
-            if x.excl:
-                lends[(x.call, x.arg)] = true
-        moved := mark_reads(&mut ck.b.body, ck.m.u, ck.src, &copied, &lends)
-        # A crossing closure moves what it captures where it is made.
-        crossing := crossing_modes(&mut ck)?
-        ck.b.body.cap_mode = [for m in &crossing => m.unwrap_or(CAP_SHARED)]
-        # Each pass from here on reports all it finds and lets the next one
-        # run; the body is refused after the last.
-        life := capture_life(&mut ck)
-        moves_out_of_place(&mut ck, &life)?
-        once := mark_once(&mut ck)
-        moved_uses(&mut ck, life)?
-        unmark(&mut ck, &once)
-        matched := guard_changes(&ck.b.body, &ck.names.pool, &ck.guards)
-        for i in &matched:
-            changed_in_guard(&mut ck, *i)
-        viewed_in_guards(&mut ck, &matched)
-        _ := unread_suspension(&mut ck)
-        ret := ck.zonk(ck.ret)?
-        markers := unregistered(&mut ck, root)
-        loans := dependent(&mut ck, root, ret, moved, markers)?
-        settle_notes(&mut ck)
-        if erring(&ck):
-            return .Err(REFUSED)
-        finish_places(&mut ck.b.body, &loans)?
-        end := ck.b.body.sub_root[0]
-        modes := capture_modes(&mut ck, &crossing)?
-        match ck.b.finish(end, &modes, &[]):
-            .Ok(body) =>
-                let mut done = body
-                erase_deps(&mut done, &mut ck.names.pool)
-                .Ok(done)
-            .Err(errs) => .Err("verifier: ${errs[0].what}")
+    pub fn close(
+        &mut self,
+        root: u32,
+        uses: &mut Uses,
+        taken: &mut Taken,
+    ) -> Result[Body, Declined]:
+        closed := closed(self, root, uses, taken)
+        if closed.is_err():
+            keep(self)
+        closed
+
+fn closed(ck: &mut Ck, root: u32, uses: &mut Uses, taken: &mut Taken) -> Result[Body, Declined]:
+    capture_late(ck)?
+    *uses = taken_uses(ck)?
+    open := ck.b.body.ty.clone()
+    let mut copied: List[bool] = List::with_capacity(ck.b.body.len())
+    for i in 0..ck.b.body.len():
+        t := ck.b.body.ty[i]
+        z := ck.zonk(t)?
+        ck.b.body.ty[i] = z
+        tag := ck.b.body.tags[i]
+        if ck.b.body.syn[i] != NONE:
+            ck.at = usize(ck.b.body.syn[i])
+            ck.move_to(ck.at)
+        if ck.closers.contains(&word(i)):
+            copied.push(false)
+        else:
+            copied.push(ck.names.pool.trait_value(z).is_some() || ck.carry(z)?)
+        if tag == DEFAULT_CALL || tag == CALL || tag == AWAIT:
+            # The callee's record (`Callee.words`), then its arguments.
+            from := usize(ck.b.body.a[i]) + (if tag == DEFAULT_CALL: 0usize else: 1usize)
+            through := ck.b.body.extra[from] == 1
+            if through:
+                ck.b.body.extra[from + 3] = ck.zonk(ck.b.body.extra[from + 3])?
+            at := from + (if through: 4usize else: 2usize)
+            args := ck.names.pool.list_items(ck.b.body.extra[at])
+            let mut closed: List[u32] = []
+            for a in args:
+                closed.push(ck.zonk(a)?)
+            ck.b.body.extra[at] = ck.names.pool.list(&closed)
+            if through && ck.b.body.extra[from + 5] == CHOICE_BUILTIN:
+                node := usize(ck.b.body.syn[i])
+                settle_choice(ck, from, node)?
+        if tag == ITEM_REF:
+            at := usize(ck.b.body.b[i]) + 1
+            let mut closed: List[u32] = []
+            for a in ck.names.pool.list_items(ck.b.body.extra[at]):
+                closed.push(ck.zonk(a)?)
+            ck.b.body.extra[at] = ck.names.pool.list(&closed)
+    settle_instances(ck)?
+    for l in 0..ck.b.body.local_ty.len():
+        t := ck.b.body.local_ty[l]
+        z := ck.zonk(t)?
+        if !ck.closer_locals.contains(&word(l)):
+            _ := ck.carry(z)?
+        ck.b.body.local_ty[l] = z
+    finish_crossings(ck)?
+    for (t, moves) in replace(&mut ck.guessed, []):
+        z := ck.zonk(t)?
+        if ck.carry(z)? == moves:
+            return .Err("pattern of a type solved after it")
+    taken.impls = ck.prove_owed()?
+    uses.bounds = replace(&mut ck.uses.bounds, [])
+    if ck.unnormal && !erring(ck):
+        return .Err(UNNORMAL)
+    taken.crossing = crossing_subs(ck)
+    settle_writes(ck)?
+    ck.fallback_rows(&open)
+    adapt_rows(ck)?
+    ck.b.body.sub_root[0] = root
+    let mut lends: Map[(u32, u32), bool] = {}
+    for x in &ck.lent:
+        if x.excl:
+            lends[(x.call, x.arg)] = true
+    moved := mark_reads(&mut ck.b.body, ck.m.u, ck.src, &copied, &lends)
+    # A crossing closure moves what it captures where it is made.
+    crossing := crossing_modes(ck)?
+    ck.b.body.cap_mode = [for m in &crossing => m.unwrap_or(CAP_SHARED)]
+    # Each pass from here on reports all it finds and lets the next one
+    # run; the body is refused after the last.
+    life := capture_life(ck)
+    moves_out_of_place(ck, &life)?
+    once := mark_once(ck)
+    moved_uses(ck, life)?
+    unmark(ck, &once)
+    matched := guard_changes(&ck.b.body, &ck.names.pool, &ck.guards)
+    for i in &matched:
+        changed_in_guard(ck, *i)
+    viewed_in_guards(ck, &matched)
+    _ := unread_suspension(ck)
+    ret := ck.zonk(ck.ret)?
+    markers := unregistered(ck, root)
+    loans := dependent(ck, root, ret, moved, markers)?
+    settle_notes(ck)
+    if erring(ck):
+        return .Err(REFUSED)
+    finish_places(&mut ck.b.body, &loans)?
+    end := ck.b.body.sub_root[0]
+    modes := capture_modes(ck, &crossing)?
+    match replace(&mut ck.b, builder(NONE, 0)).finish(end, &modes, &[]):
+        .Ok(body) =>
+            let mut done = body
+            erase_deps(&mut done, &mut ck.names.pool)
+            .Ok(done)
+        .Err(errs) => .Err("verifier: ${errs[0].what}")
 
 # The value bits of the signed primitives, then of the unsigned ones;
 # `usize` has the target's 32 bits, as `Unit.ptr_bits`.
