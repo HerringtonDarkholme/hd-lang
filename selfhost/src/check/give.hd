@@ -57,6 +57,7 @@ use pkg.check.body.{Checked, Declined, Module, checked_module}
 use pkg.check.cases.Cases
 use pkg.check.entry.entries_of
 use pkg.check.facts_wire.write_facts
+use std.mem.replace
 use pkg.check.header.{Declared, unit_errors}
 use pkg.check.held.fact_errors
 use pkg.check.instance.{Derived, derived_bodies}
@@ -134,7 +135,7 @@ pub fn checked_bodies(
             rows.u32(word(c.node))
             if !c.refusal.is_none():
                 rows.u8(REFUSED)
-                rows.blob(&encode_rows(&c.refusal.rows))
+                rows.take_blob(encode_rows(&c.refusal.rows))
                 rows.str(c.refusal.partial.unwrap_or(""))
                 cause := match c.refusal.cause:
                     .Some(def) => tables.def(&names.paths, def)
@@ -145,13 +146,13 @@ pub fn checked_bodies(
             match wire_forms(names, c):
                 .Ok((tir, beside)) =>
                     rows.u8(CHECKED)
-                    rows.blob(&tir)
-                    rows.blob(&beside)
+                    rows.take_blob(tir)
+                    rows.take_blob(beside)
                     facts[k].extend(&c.taken.facts)
                 .Err(why) =>
                     rows.u8(DECLINED)
                     rows.str(why)
-    noted := [for f in &facts => write_facts(f, &mut tables, &names.paths)]
+    let mut noted = [for f in &facts => write_facts(f, &mut tables, &names.paths)]
     hosts := [for e in &errors => write_hosts(e, &mut tables, names)]
     let mut summaries: List[List[u8]] = []
     for (m, bodies) in &modules:
@@ -164,21 +165,21 @@ pub fn checked_bodies(
         # The two files have one name for each declaration of both.
         twice := files[&unit.mods[k].path] > 1
         if twice:
-            out.blob(&encode_rows(&[]))
+            out.take_blob(encode_rows(&[]))
             out.str("two files of one module")
             write_derived(names, &Derived { left: .Some("two files of one module") }, &mut out)
         else:
-            out.blob(&encode_rows(&errors[k].rows))
+            out.take_blob(encode_rows(&errors[k].rows))
             out.str(errors[k].left.iter().next().map(fn(why): *why).unwrap_or(""))
             write_derived(names, &derived[k], &mut out)
         if !unit.mods[k].binds.is_empty():
             cases := &*modules[k]._0.cases
             write_cases(names, cases, &mut out)
         if unit.mods[k].facts.is_some():
-            out.blob(&noted[k])
+            out.take_blob(replace(&mut noted[k], []))
         out.bytes.extend(hosts[k].clone())
         write_joint(names, &joints[k], &mut out)
-        out.blob(&summaries[k])
+        out.take_blob(replace(&mut summaries[k], []))
     out.bytes.append(&mut rows.bytes)
     out.bytes
 
@@ -240,10 +241,10 @@ fn write_derived(names: *mut Names, derived: &Derived, out: &mut Writer) -> void
         .Some(why) => out.str(why)
         .None if whole =>
             out.str("")
-            out.blob(&items)
+            out.take_blob(items)
             out.len(bodies.len())
-            for bytes in &bodies:
-                out.blob(bytes)
+            for bytes in bodies:
+                out.take_blob(bytes)
         _ => out.str("type with no wire form")
 
 # Writes the errors that the check of the module's declarations has at another
@@ -293,7 +294,7 @@ fn write_span(span: Span?, out: &mut Writer) -> void:
 fn write_cases(names: *mut Names, cases: &Cases, out: &mut Writer) -> void:
     let mut errors = [for d in &cases.errors.rows => d.clone()]
     in_order(&mut errors)
-    out.blob(&encode_rows(&errors))
+    out.take_blob(encode_rows(&errors))
     out.len(cases.found.len())
     for case in &cases.found:
         out.str(case.name)
@@ -305,7 +306,7 @@ fn write_cases(names: *mut Names, cases: &Cases, out: &mut Writer) -> void:
             out.u8(if option.is_some(): 1 else: 0)
             for text in option:
                 out.str(text)
-    out.blob(&encode_items(names, &[for it in &cases.items => box(it.clone())], &[], &[]))
+    out.take_blob(encode_items(names, &[for it in &cases.items => box(it.clone())], &[], &[]))
 
 # Reads the templates of other units that the module `m` of `unit` derives
 # with, each checked once a run over its unit's finished interface.

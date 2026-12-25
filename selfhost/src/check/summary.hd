@@ -159,7 +159,7 @@ pub fn write_summary(
     flow.names = paths.list
     let mut bytes = writer()
     write_flow(&flow, &mut bytes)
-    w.blob(&bytes.bytes)
+    w.take_blob(bytes.bytes)
     uses := dbg_uses(m, bodies)
     w.len(uses.len())
     for (at, called) in &uses:

@@ -34,7 +34,6 @@ use pkg.types.pool.{
     F64,
     is_integer,
     is_float,
-    is_local,
 }
 use pkg.types.walk_memo.{WalkMemo, walk_memo}
 
@@ -440,8 +439,8 @@ impl InferTable:
     pub fn shallow(&self, pool: &mut Pool, t0: u32) -> u32:
         let t = t0
         # A global type holds no inference variable.
-        while is_local(t):
-            let .Infer(v) = pool.get(t) else:
+        while true:
+            let .Some(v) = pool.infer_var(t) else:
                 return t
             root := self.root(v)
             b := self.binding[usize(root)]
@@ -455,9 +454,7 @@ impl InferTable:
 
     ## The class of the variable `t` itself names, bound or not.
     pub fn class_of(&self, pool: &Pool, t: u32) -> u32?:
-        match pool.get(t):
-            .Infer(v) => .Some(self.root(v))
-            _ => .None
+        pool.infer_var(t).map(fn(v: u32) -> u32: self.root(v))
 
     ## Marks the class of the variable `v`, and each class it joins.
     pub fn mark(&mut self, v: u32) -> void:
@@ -491,9 +488,7 @@ impl InferTable:
     ## The kind of an unbound variable, if `t` is one.
     pub fn kind_of(&self, pool: &mut Pool, t: u32) -> u8?:
         s := self.shallow(pool, t)
-        match pool.get(s):
-            .Infer(v) => .Some(self.kind[usize(self.root(v))])
-            _ => .None
+        pool.infer_var(s).map(fn(v: u32) -> u8: self.kind[usize(self.root(v))])
 
     ## The number of variables made so far.
     pub fn var_count(&self) -> usize:
