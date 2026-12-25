@@ -255,7 +255,7 @@ pub struct Link<'a> {
     boundaries: Vec<std::sync::Arc<Boundary>>,
     /// Each with what making its row read, which every caller's part reads.
     callees: Vec<(Callee, crate::SummaryReads)>,
-    callee_at: HashMap<Hash128, u32>,
+    callee_at: HashMap<(Hash128, TyList), u32>,
     /// The operands each builtin declaration takes by reference, by bit.
     reads: HashMap<DefId, u64>,
     /// The top-level bindings a reference refers to, by path hash, and
@@ -775,11 +775,13 @@ impl<'a> Link<'a> {
             .flat_map(|i| std::iter::once(i).chain(i.adapts.iter().flat_map(|a| &a.call)))
     }
 
-    /// Adds `ct`'s callee to the link's table, once; the part being made
-    /// reads what the row was made from.
+    /// Adds `ct`'s callee to the link's table, once for each of its type
+    /// arguments: a row-polymorphic function is one instance for every row
+    /// (`req.poly.one-body`), and what a call passes it depends on the row.
+    /// The part being made reads what the entry was made from.
     fn callee(&mut self, input: &Input<'_>, m: &Module, ct: &hd_mono::CallTarget) {
         let next = hd_tir::ir::u32_of(self.callees.len());
-        let at = *self.callee_at.entry(ct.key).or_insert(next);
+        let at = *self.callee_at.entry((ct.key, ct.args)).or_insert(next);
         if at == next {
             let t = &input.collected.table;
             self.callees.push(crate::recorded(input, || {
@@ -1152,7 +1154,7 @@ impl<'a> Link<'a> {
         match &ct.kind {
             TargetKind::Instance => {
                 o.w.u8(0);
-                o.w.u32(self.callee_at[&ct.key]);
+                o.w.u32(self.callee_at[&(ct.key, ct.args)]);
             }
             TargetKind::Intrinsic(key) => {
                 o.w.u8(1);

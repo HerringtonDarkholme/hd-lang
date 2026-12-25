@@ -31,12 +31,13 @@ use pkg.emit.dyn_value
 use pkg.emit.layout.{COUNTED, TRACKED}
 use pkg.emit.loan
 use pkg.emit.closure
+use pkg.emit.constant
 use pkg.emit.loan.{Borrows, Shared}
 use pkg.emit.provider
 use pkg.emit.provider.Providers
 use pkg.emit.ordering
 use pkg.emit.own
-use pkg.emit.own.Taken
+use pkg.emit.own.{Ended, Taken}
 use pkg.emit.facts.{Facts, facts}
 use pkg.emit.frame.reserve
 use pkg.emit.place
@@ -166,6 +167,9 @@ pub struct Em:
     ## release profile, and in `std.rt`'s runtime modules
     ## (`types.arith.release`, `module.rt.std-only`).
     pub wraps: bool
+    ## The references read as what they name: the promoted arguments
+    ## (`own::boundary`), and a builtin's operands while it runs.
+    pub retyped: Map[u32, u32]
     ## Each value's Wasm locals, and each TIR local's, once made.
     pub vals: Map[u32, List[u32]]
     pub locals: Map[u32, List[u32]]
@@ -199,6 +203,8 @@ pub struct Em:
     pub moved: Map[u32, bool]
     pub loans: Map[u32, bool]
     pub loan_locals: Map[u32, u32]
+    ## The arguments that a call through a value ends.
+    pub ended: Map[u32, Ended]
     ## The short loans' own instructions, and the values that hold one: a
     ## copy of such a value takes no count either.
     pub short_origins: Map[u32, bool]
@@ -303,6 +309,7 @@ pub fn new_em(link: Link) -> Em:
         calls: {},
         paths: {},
         wraps: false,
+        retyped: {},
         vals: {},
         locals: {},
         facts_of: {},
@@ -323,6 +330,7 @@ pub fn new_em(link: Link) -> Em:
         moved: {},
         loans: {},
         loan_locals: {},
+        ended: {},
         short_origins: {},
         short_holders: {},
         owned_refs: {},
@@ -431,8 +439,6 @@ impl Em:
         self.body_at = at
         self.facts = self.facts_of[&at]
         self.key = inst.key
-        if !inst.aggregates.is_empty():
-            return .Err("an aggregate constant")
         self.sub = inst.sub
         self.scan(&inst)?
         # A closure's code takes its environment first, and one context
@@ -443,7 +449,7 @@ impl Em:
         address := if self.link.on(WASM64): I64 else: I32
         let mut params: List[u8] = []
         if self.sub != 0:
-            let (result, suspends) = provider.signature(self, self.b.ty[usize(made_by)])?
+            let (result, suspends) = provider.signature(self, self.ty_of(made_by))?
             if suspends:
                 return .Err("suspends")
             ret = result
@@ -508,6 +514,7 @@ impl Em:
         self.moved = {}
         self.loans = {}
         self.loan_locals = {}
+        self.ended = {}
         self.short_origins = {}
         self.short_holders = {}
         self.owned_refs = {}
@@ -544,6 +551,7 @@ impl Em:
             own.enter(self)?
             cell.box_params(self, root)?
         if self.sub == 0 && self.b.kind == KIND_INIT:
+            constant.aggregates(self, &inst.aggregates)?
             place.constants(self, &inst.consts)?
         match context:
             .Some(c) => provider.enter(self, c, &row)
@@ -658,10 +666,11 @@ impl Em:
         self.boundary = match inst.boundary:
             .Some(at) => self.link.boundaries[usize(at)]
             .None => box(Boundary { consumers: [], subs: [] })
+        self.retyped = {}
         match self.boundary.subs.get_ref(usize(self.sub)):
             .Some(rows) =>
-                if !rows.promoted.is_empty():
-                    return .Err("a promoted argument")
+                for (r, t) in &rows.promoted:
+                    self.retyped[r] = t
             .None => pass
         for i in &self.facts.rows[usize(self.sub)].clone():
             t := b.tags[usize(*i)]
@@ -702,7 +711,12 @@ impl Em:
         .Ok(vs)
 
     ## The type of value `r`; `never` for none, which no caller asks.
+    ## A value read as its referent has that type.
     pub fn ty_of(&self, r: u32) -> u32:
+        if !self.retyped.is_empty():
+            match self.retyped.get(&r):
+                .Some(t) => return *t
+                .None => pass
         self.b.value_ty(r).unwrap_or(NEVER)
 
     ## Whether a label names block `blk`.
@@ -837,7 +851,7 @@ impl Em:
         match self.vals.get(&i):
             .Some(ls) => return .Ok(ls.clone())
             .None => pass
-        vs := self.classes_of(self.b.ty[usize(i)])?
+        vs := self.classes_of(self.ty_of(i))?
         ls := [for v in vs => self.code.local(v)]
         self.vals[i] = ls.clone()
         .Ok(ls)
@@ -872,6 +886,9 @@ impl Em:
     pub fn store(&mut self, i: u32) -> Result[void, string]:
         ls := self.slot(i)?
         self.set_all(&ls)
+        match self.ended.get(&i).map(fn(e): e.flag):
+            .Some(flag) => self.code.zero(flag)
+            .None => pass
         .Ok(())
 
     pub fn set_all(&mut self, ls: &List[u32]) -> void:
@@ -1012,7 +1029,7 @@ impl Em:
     ## Stores value `r`, which `user` reads, as `dest`'s, count and all, or
     ## ends the path when `r` diverges.
     fn tail_into(&mut self, r: u32, dest: u32, user: u32) -> Result[void, string]:
-        if self.classes_of(self.b.ty[usize(dest)])?.is_empty():
+        if self.classes_of(self.ty_of(dest))?.is_empty():
             _ := self.slot(dest)?
             return .Ok(())
         if self.diverges(r):
@@ -1364,14 +1381,14 @@ impl Em:
                 h := self.link.paths.hash(def)
                 match self.link.addressed.get(&h).map(fn(at): at.clone()):
                     .Some(slot) =>
-                        let .Some(m) = self.link.cx.mem(self.b.ty[usize(i)]) else:
+                        let .Some(m) = self.link.cx.mem(self.ty_of(i)) else:
                             return .Err("a type with no layout")
                         for l in &m.leaves:
                             self.code.address(&slot)
                             self.code.load(l, 0)
                         return self.store(i)
                     .None => pass
-                vs := self.classes_of(self.b.ty[usize(i)])?
+                vs := self.classes_of(self.ty_of(i))?
                 for k in 0..vs.len():
                     self.code.global_get(.Storage(h, u32(k), vs[k]))
                 self.store(i)
@@ -1388,6 +1405,7 @@ impl Em:
             && !self.is_cell(l)
             && !self.facts.whole[usize(i)]
             && !self.vals.contains_key(&i)
+            && !self.ended.contains_key(&i)
         ):
             self.vals[i] = ls
             return .Ok(())
@@ -1428,6 +1446,9 @@ impl Em:
             _ => pass
         start := self.code.f.body.len()
         let (callee, ret, lends) = self.target(i)?
+        let first: u64? = match self.calls.get(&i):
+            .Some(.CrossingNumber(_, number)) => .Some(number)
+            _ => .None
         suspends := self.link.callees[usize(callee)].flags & SUSPENDS != 0
         if suspends:
             return .Err("a call that suspends")
@@ -1441,7 +1462,7 @@ impl Em:
             .None => pass
         c := &self.link.callees[usize(callee)]
         key := c.key
-        made := self.arguments(i, callee, lends | c.promoted)?
+        made := self.arguments(i, callee, lends | c.promoted, first)?
         self.code.call(Sym.Inst(key))
         self.results(i, ret)?
         provider.release(self, made)
@@ -1453,7 +1474,7 @@ impl Em:
     fn default_call(&mut self, i: u32) -> Result[void, string]:
         match self.calls.get(&i):
             .Some(.ConstDefault(bits)) =>
-                match self.classes_of(self.b.ty[usize(i)])?.first():
+                match self.classes_of(self.ty_of(i))?.first():
                     .Some(v) => self.code.scalar(v, bits)
                     .None => pass
                 return self.store(i)
@@ -1462,7 +1483,7 @@ impl Em:
                     return .Err("a default of no function")
                 ret := c.ret
                 lends := c.lends
-                let made = self.arguments(i, at, lends)?
+                let made = self.arguments(i, at, lends, .None)?
                 if bracket:
                     self.forbid_by(1)
                 self.code.call(.Inst(self.link.callees[usize(at)].key))
@@ -1477,42 +1498,49 @@ impl Em:
 
     ## Pushes what call `i` gives callee `at` in the leaf ABI: its arguments
     ## and its providers. Gives the context it built (`Em::push_args`).
-    fn arguments(&mut self, i: u32, at: u32, lends: u64) -> Result[u32?, string]:
+    ## `first` is the leading `u64` that a crossing helper takes.
+    fn arguments(&mut self, i: u32, at: u32, lends: u64, first: u64?) -> Result[u32?, string]:
         args := self.b.call_args(usize(i))
         c := &self.link.callees[usize(at)]
         params := c.params.clone()
+        let from: usize = 0
+        match first:
+            .Some(bits) =>
+                self.code.i64(bits)
+                from = 1
+            .None => pass
         if params.len() == args.len():
-            for k in 0..args.len():
+            for k in from..args.len():
                 own.push_arg(self, i, k, args[k], params[k], lends)?
         else:
             # An argument spread from a tuple gives several parameters, and
             # moves in whole.
-            for r in &args:
-                self.push(*r)?
+            for k in from..args.len():
+                self.push(args[k])?
         provider.pass_to(self, i, at)
 
     ## Stores the `ret` that call `i` gave, or ends the path when it gives
     ## none (`Em::call_results`).
     pub fn results(&mut self, i: u32, ret: u32) -> Result[void, string]:
-        if self.b.ty[usize(i)] == NEVER:
+        if self.ty_of(i) == NEVER:
             self.code.op(op.UNREACHABLE)
             return .Ok(())
-        if self.classes_of(ret)? != self.classes_of(self.b.ty[usize(i)])?:
+        if self.classes_of(ret)? != self.classes_of(self.ty_of(i))?:
             return .Err("a call of another layout")
         own.returned(self, i, ret)?
         self.store(i)
 
     ## The callee and result type of call `i`, or why it is refused.
     fn target(&self, i: u32) -> Result[(u32, u32, u64), string]:
-        match self.calls.get(&i):
-            .Some(.Call(c)) =>
-                match &c.kind:
-                    .Instance(at) => .Ok((at, c.ret, c.lends))
-                    # [`Em.call`] lowers the others.
-                    _ => .Err("a call of no function")
-            .Some(.Dyn(_)) => .Err("a dynamic call")
-            .Some(_) => .Err("a special call")
-            .None => .Err("a call of no target")
+        call := match self.calls.get(&i):
+            .Some(.Call(c)) => c
+            .Some(.CrossingNumber(c, _)) => c
+            .Some(_) => return .Err("a special call")
+            .None => return .Err("a call of no target")
+        match &call.kind:
+            .Instance(at) => .Ok((at, call.ret, call.lends))
+            # [`Em.call`] lowers the others.
+            _ => .Err("a call of no function")
 
     ## Marks the last call written since `start` a tail call when `i` is
     ## one. A count after the call, as of a context it passed, leaves it an

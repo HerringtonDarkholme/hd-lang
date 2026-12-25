@@ -4,6 +4,7 @@ pub use self.{
     closure,
     code,
     codec,
+    constant,
     cost,
     count,
     discr,

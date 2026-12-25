@@ -690,8 +690,8 @@ fn shift(em: &mut Em, ops: &List[u32], bits: u32, wide: bool) -> Result[void, st
 ## A numeric cast of `x` to instruction `i`'s type; no cast panics.
 fn convert(em: &mut Em, i: u32, x: u32, n: &Num) -> Result[void, string]:
     let from = em.classes_of(em.ty_of(x))?[0]
-    let to = em.classes_of(em.b.ty[usize(i)])?[0]
-    m := num(em, em.b.ty[usize(i)])
+    let to = em.classes_of(em.ty_of(i))?[0]
+    m := num(em, em.ty_of(i))
     em.comp(x, 0)?
     if n.float && !m.float:
         float_to_int(em, from == F32, &m)

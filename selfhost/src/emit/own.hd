@@ -11,6 +11,7 @@
 ## facts (`facts.hd`) are one pass over it, shared by its instances.
 use pkg.emit.cell
 use pkg.emit.closure
+use pkg.emit.code.I32
 use pkg.emit.count
 use pkg.emit.count.{ALL, Count, Lies, THIN}
 use pkg.emit.decide.holds
@@ -20,6 +21,7 @@ use pkg.emit.layout.{COUNTED, INPUT_THIN, INPUT_TRANSFER, Leaf}
 use pkg.emit.op
 use pkg.emit.op.with
 use pkg.emit.place.flat_of
+use pkg.emit.provider
 use pkg.emit.request.Entry
 use pkg.emit.sym.{Counted, Reason}
 use pkg.emit.unit.Ins
@@ -39,6 +41,7 @@ let AT_VALUE: u32 = 0
 let AT_OPERATION: u32 = 1
 pub let AT_ENTRY: u32 = 2
 let PART_RESULT: u32 = 0
+let PART_ARGUMENTS: u32 = 8
 pub let PART_OPERAND: u32 = 3
 
 # Counts of values in locals.
@@ -259,14 +262,30 @@ fn enter_transfer(em: &mut Em, ls: &List[u32], t: u32) -> Result[void, string]:
     else:
         .Ok(())
 
-## The locals a `Store` binds to a loan, which hold no count
-## (`Em::prepare_own_loans`).
+## A part of a function value's argument whose count stays with the caller:
+## where its values start, its type and the portion of its counts
+## (`Carried`).
+@derive(Clone)
+struct Lent:
+    at: u32
+    ty: u32
+    portion: u8
+
+## An argument whose `Drop` ownership goes to the callee: the flag local
+## that says it has, and what the caller still counts then.
+@derive(Clone)
+pub struct Ended:
+    pub flag: u32
+    lent: List[Lent]
+
+## The locals a `Store` binds to a loan, which hold no count, and the
+## arguments that a call through a value ends (`Em::prepare_own_loans`).
 pub fn bind_loans(em: &mut Em) -> Result[void, string]:
-    if em.loans.is_empty():
-        return .Ok(())
     b := em.b
     for row in &em.facts.rows[usize(em.sub)].clone():
         i := usize(*row)
+        if b.tags[i] == tag.CALL_VALUE && operation(em, *row, tag.RELEASE, PART_ARGUMENTS, 0):
+            end_arguments(em, b.a[i], &b.call_args(i))?
         if b.tags[i] != tag.STORE || !em.loans.contains_key(&b.b[i]):
             continue
         let .Some(p) = b.decode_place(b.a[i]) else:
@@ -291,6 +310,78 @@ pub fn bind_loans(em: &mut Em) -> Result[void, string]:
             .None
         em.loan_locals[l] = held.unwrap_or(w)
     .Ok(())
+
+## Gives each of `args` that a call of function value `callee` ends a flag.
+fn end_arguments(em: &mut Em, callee: u32, args: &List[u32]) -> Result[void, string]:
+    lent := input_carriers(em, callee, args)?
+    for k in 0..args.len():
+        r := args[k]
+        if is_const(r) || r == NONE || em.ended.contains_key(&r):
+            continue
+        if em.link.cx.flag(em.ty_of(r), INPUT_TRANSFER):
+            em.ended[r] = Ended { flag: em.code.local(I32), lent: lent[k].clone() }
+    .Ok(())
+
+## The portion of a function value's input of type `t` that its caller
+## keeps counting (`shims::input_portions`).
+fn lent_portion(em: &Em, t: u32) -> u8?:
+    if !em.link.cx.flag(t, INPUT_TRANSFER):
+        .Some(ALL)
+    else if em.link.cx.flag(t, INPUT_THIN):
+        .Some(THIN)
+    else:
+        .None
+
+## What the caller keeps counting of each of `args`, passed to function
+## value `callee` (`Em::input_carriers`). A spread tuple follows the
+## parameters it fills, so its lent fields stay with the caller while the
+## unique ones beside them move. O(arguments + parameters).
+fn input_carriers(em: &mut Em, callee: u32, args: &List[u32]) -> Result[List[List[Lent]], string]:
+    let (list, _, _) = provider.function(em, em.ty_of(callee))?
+    params := em.link.cx.pool.list_items(list)
+    let mut out: List[List[Lent]] = []
+    if params.len() == args.len():
+        for r in args:
+            ty := em.ty_of(*r)
+            out.push(
+                match lent_portion(em, ty):
+                    .Some(portion) => [Lent { at: 0, ty, portion }]
+                    .None => []
+            )
+        return .Ok(out)
+    let next: usize = 0
+    for r in args:
+        width := em.classes_of(em.ty_of(*r))?.len()
+        let at: usize = 0
+        let mut lent: List[Lent] = []
+        while next < params.len():
+            ty := params[next]
+            len := em.classes_of(ty)?.len()
+            if len > width - at:
+                break
+            match lent_portion(em, ty):
+                .Some(portion) => lent.push(Lent { at: u32(at), ty, portion })
+                .None => pass
+            at += len
+            next += 1
+        if at != width:
+            return .Err("a spread argument that fills no whole parameters")
+        out.push(lent)
+    if next != params.len():
+        return .Err("a spread argument that leaves parameters unfilled")
+    .Ok(out)
+
+## After call `i` through a value: what it ended of `args` is the callee's
+## (`Em::call_value`).
+pub fn arguments_ended(em: &mut Em, i: u32, args: &List[u32]) -> void:
+    if !operation(em, i, tag.RELEASE, PART_ARGUMENTS, 0):
+        return
+    for r in args:
+        match em.ended.get(r).map(fn(e): e.flag):
+            .Some(flag) =>
+                em.code.i32(1)
+                em.code.set(flag)
+            .None => pass
 
 ## The link's short loans (`Em::prepare_short_loans`).
 pub fn bind_short(em: &mut Em) -> void:
@@ -445,9 +536,9 @@ pub fn drop(em: &mut Em, i: u32, w: u32, reason: u32) -> Result[void, string]:
         return drop_part(em, &p)
     let .Value(v) = p.root else:
         return .Err("a drop of no local or value")
-    made := em.b.tags[usize(v)]
-    if made == tag.CLOSURE || made == tag.COERCE && !em.b.same_value_coercion(usize(v)):
-        return .Err("a drop of a closure's value")
+    # What a closure keeps in the frame counts nothing.
+    if closure.in_frame(em, v):
+        return .Ok(())
     if em.counting && em.facts.parted.contains_key(&v) && drop_rest(em, i, v)?:
         return .Ok(())
     release_value(em, v)
@@ -688,10 +779,26 @@ pub fn release_value(em: &mut Em, v: u32) -> Result[void, string]:
     t := em.ty_of(v)
     if !em.needs_drop(t):
         return .Ok(())
+    ended := em.ended.get(&v).map(fn(e): e.clone())
+    match &ended:
+        .Some(e) =>
+            em.code.get(e.flag)
+            em.code.block(op.IF)
+            for part in &e.lent:
+                n := em.classes_of(part.ty)?.len()
+                of := ls.slice(usize(part.at), usize(part.at) + n)
+                count_portion(em, &Lies.Locals(of), part.ty, part.portion, false)?
+            em.code.op(op.ELSE)
+        .None => pass
     if em.owned_refs.contains_key(&v):
         release_owned(em, &ls, t)?
     else if !em.loans.contains_key(&v):
         count_locals(em, &ls, t, false)?
+    match &ended:
+        .Some(e) =>
+            em.code.op(op.END)
+            em.code.zero(e.flag)
+        .None => pass
     for x in &ls:
         em.code.zero(*x)
     .Ok(())

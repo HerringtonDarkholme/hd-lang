@@ -112,6 +112,8 @@ fn root_locals(em: &mut Em, p: &Place) -> Result[(u32, List[u32])?, string]:
 ## locals (`Em::names_part`): a borrow outlives no part of its value, and
 ## one that counts nothing is never released.
 fn names_part(em: &mut Em, i: u32, whole: u32) -> bool:
+    if em.ended.contains_key(&i):
+        return false
     em.b.b[usize(i)] == READ_BORROW || !em.needs_drop(em.ty_of(whole))
 
 ## `Read` `i` of a part, `p`, of a local or a value.
@@ -155,7 +157,7 @@ pub fn read_part(em: &mut Em, i: u32, p: &Place, mode: u32) -> Result[void, stri
             for s in &part.slots:
                 em.code.get(ls[usize(*s)])
             em.store(i)
-        _ => .Err("a part of a binding")
+        _ => place.read(em, i, p)
 
 fn fields_only(proj: &List[Proj]) -> bool:
     for s in proj:
@@ -304,7 +306,7 @@ pub fn new_struct(em: &mut Em, i: u32, fields: &List[u32]) -> Result[void, strin
 ## written, so a nest of literals copies each value once.
 pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
     borrowed := borrowed_alias(&*(em.b), i).is_some()
-    fresh := !borrowed && !em.vals.contains_key(&i)
+    fresh := !borrowed && !em.vals.contains_key(&i) && !em.ended.contains_key(&i)
     m := em.link.cx.members(em.ty_of(i))
     let mut kept: List[bool] = []
     let any = false
