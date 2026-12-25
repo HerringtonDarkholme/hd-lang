@@ -38,6 +38,7 @@ use pkg.own.writes.Writes
 use pkg.tir.body.{Body, KIND_INIT, Callee}
 use pkg.tir.stores.{FieldStores, field_stores_for_lends}
 use pkg.tir.topo.topology
+use pkg.tir.tag.NEW_VARIANT
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, Pool}
 
@@ -300,7 +301,8 @@ pub fn choose[C < RowCost](
     else:
         Binding { by_value: 0, by_ref: 0 }
     if !always && !single:
-        if facts.arguments.is_none():
+        # An argument's variant is known only from a constructor.
+        if facts.arguments.is_none() && b.tags.contains(&NEW_VARIANT):
             facts.arguments = .Some(arguments(b))
         given := match &facts.arguments:
             .Some(known) => known.given(b, c)

@@ -277,11 +277,11 @@ fn reaches(b: &Body, t: &mut Census) -> void:
             found = t.reach[usize(b.a[i])]
         t.reach[i] = found
 
-# Per value: whether a use takes its count to another owner, which the
+# Per value of `wanted`: whether a use takes its count to another owner, which the
 # overwrite then needs no release for. A value with a `Drop` of its own
 # stays a copy: moved, it would free the place's old value there, before
 # the store, under an address std may still hold.
-fn kept_values(b: &Body, cx: *dyn OwnCx) -> List[bool]:
+fn kept_values(b: &Body, cx: *dyn OwnCx, wanted: &List[bool]) -> List[bool]:
     # Per local: whether it changes, by a second store or a `&mut`.
     let mut stores: List[u32] = List::filled(b.local_ty.len(), 0)
     for i in 0..b.len():
@@ -305,6 +305,8 @@ fn kept_values(b: &Body, cx: *dyn OwnCx) -> List[bool]:
         operands(b, i, &mut scratch, &mut ops)
         for op in &ops:
             v := usize(op.value)
+            if !wanted[v] || kept[v]:
+                continue
             value := match op.at:
                 .Data(k) => k == 1
                 .Extra(_) => false
@@ -325,10 +327,22 @@ fn kept_values(b: &Body, cx: *dyn OwnCx) -> List[bool]:
 # root. A read with no count is one only to become the place of the local
 # it binds (`uncounted`).
 fn candidates(b: &Body, topo: &Topology, cx: *dyn OwnCx, t: &mut Census) -> void:
-    kept := kept_values(b, cx)
     # A suspension's cancellation leaves with the place moved out.
     if b.tags.any(fn(tag) -> bool: is_await(*tag)):
         return
+    # Few reads name such a place, and only theirs are the uses to ask about.
+    let mut wanted: List[bool] = List::filled(b.len(), false)
+    let some = false
+    for i in 0..b.len():
+        if b.tags[i] == READ && b.b[i] == READ_COPY && topo.sub[i] == 0:
+            match t.resolve(b, b.a[i]):
+                .Some(at) if at.direct && t.roots[usize(at.root)].mutable =>
+                    wanted[i] = true
+                    some = true
+                _ => pass
+    if !some:
+        return
+    kept := kept_values(b, cx, &wanted)
     let mut binds: List[bool] = List::filled(b.len(), false)
     for i in 0..b.len():
         match stored_local(b, i):
@@ -337,13 +351,11 @@ fn candidates(b: &Body, topo: &Topology, cx: *dyn OwnCx, t: &mut Census) -> void
                     binds[usize(b.b[i])] = true
             .None => pass
     for i in 0..b.len():
-        if !kept[i] || b.tags[i] != READ || b.b[i] != READ_COPY || topo.sub[i] != 0:
+        if !kept[i]:
             continue
         if !binds[i] && !cx.counted(b.ty[i]):
             continue
         let .Some(at) = t.resolve(b, b.a[i]) else:
-            continue
-        if !t.roots[usize(at.root)].mutable || !at.direct:
             continue
         next := word(t.bit_root.len())
         bit := t.bits.bind(&t.paths, at.root, at.path, next)

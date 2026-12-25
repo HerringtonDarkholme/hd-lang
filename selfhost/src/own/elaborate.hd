@@ -644,13 +644,20 @@ fn leave(topo: &Topology, x: usize, gone: &mut List[bool], blocks: &mut List[u32
 # Each move leaves its place empty, a statement after its counts, but a
 # move out of a value read only by parts, which nothing reads again.
 fn empty_moved(b: &mut Body) -> Result[void, string]:
+    let mut moves: List[usize] = []
+    let of_value = false
+    for i in 0..b.len():
+        if b.tags[i] == READ && b.b[i] == READ_MOVE && key_of(b, b.a[i]).is_some():
+            moves.push(i)
+            of_value = of_value || b.a[i] & BARE_LOCAL == 0
+    if moves.is_empty():
+        return .Ok(())
     topo := topology(b)
     let mut ed = edits()
-    by_parts := part_read_only(b)
-    for i in 0..b.len():
-        if b.tags[i] != READ || topo.blk[i] == NONE || b.b[i] != READ_MOVE:
-            continue
-        if key_of(b, b.a[i]).is_none() || leaves_no_place(b, &by_parts, i):
+    # Only a move out of a value's part asks how the value is read.
+    by_parts := if of_value: part_read_only(b) else: []
+    for i in moves:
+        if topo.blk[i] == NONE || leaves_no_place(b, &by_parts, i):
             continue
         let (blk, pos) = after(b, &topo, i)
         args := push_record(b, &[])

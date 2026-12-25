@@ -84,7 +84,7 @@ pub fn address_read(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
 ## Whether a value of `ty` may carry origins: a reference, or a
 ## suspension, whose type does not show the references it holds.
 pub fn holds(cx: *dyn OwnCx, ty: u32) -> bool:
-    cx.holds_ref(ty) || cx.holds_suspension(ty)
+    cx.holds(ty)
 
 # A scalar other than `usize` is a count or a value, never an address.
 fn numeric(ty: u32) -> bool:

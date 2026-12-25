@@ -182,7 +182,10 @@ let W_TAIL: u8 = 4
 let W_DROPPED: u8 = 5
 let W_RETURNED: u8 = 6
 let W_COERCED: u8 = 7
-let W_OTHER: u8 = 8
+let W_EACH_LEND: u8 = 8
+let W_EACH_CONSUME: u8 = 9
+let W_CALL: u8 = 10
+let W_OTHER: u8 = 11
 
 fn value_word(layout: &Layout) -> u8:
     match layout:
@@ -194,6 +197,9 @@ fn value_word(layout: &Layout) -> u8:
         .PlaceDropped => W_DROPPED
         .Returned => W_RETURNED
         .Coerced => W_COERCED
+        .EachLend => W_EACH_LEND
+        .EachConsume => W_EACH_CONSUME
+        .CallArgs => W_CALL
         .OneBlock => W_NONE
         .OneInst => W_NONE
         .EachBlock => W_NONE
@@ -285,15 +291,46 @@ fn walk[S < Sink](b: &Body, i: usize, k: u8, w: u32, layout: Layout, s: &mut S) 
         .Coerced =>
             s.take(b, .Data(k), w, if coercion_takes(b, i): .Consume else: .Lend)
 
+## What a data word holds that a renumbering maps: nothing, one operand by
+## itself, a place, or a record that only [`slots`] reads.
+pub let HOLDS_NONE: u8 = 0
+pub let HOLDS_ONE: u8 = 1
+pub let HOLDS_PLACE: u8 = 2
+pub let HOLDS_RECORD: u8 = 3
+
+fn holds(layout: &Layout) -> u8:
+    match layout:
+        .Opaque => HOLDS_NONE
+        .OneLend => HOLDS_ONE
+        .OneConsume => HOLDS_ONE
+        .OneTail => HOLDS_ONE
+        .OneBlock => HOLDS_ONE
+        .OneInst => HOLDS_ONE
+        .Returned => HOLDS_ONE
+        .Coerced => HOLDS_ONE
+        .PlaceLend => HOLDS_PLACE
+        .PlaceDropped => HOLDS_PLACE
+        _ => HOLDS_RECORD
+
+## What each tag's data words hold.
+pub let HOLDS_A: List[u8] = [for layout in &LAYOUT_A => holds(layout)]
+pub let HOLDS_B: List[u8] = [for layout in &LAYOUT_B => holds(layout)]
+
+# Whether data word `w`, of kind `holds`, is a local's place, which names no
+# operand.
+fn bare(holds: u8, w: u32) -> bool:
+    holds == HOLDS_PLACE && w & BARE_LOCAL != 0
+
 # Gives `s` the operands of instruction `i` in emission order: data word
 # `a`'s before `b`'s, but a tuple's elements before its first operand.
 fn visit[S < Sink](b: &Body, i: usize, s: &mut S) -> void:
     tag := usize(b.tags[i])
     first := b.a[i]
     second := b.b[i]
-    # Most data words name nothing, and take no call to say so.
-    has_first := first != NONE && NAMES_A[tag]
-    if second != NONE && NAMES_B[tag]:
+    # Most data words name nothing or a bare local, and take no call to say
+    # so.
+    has_first := first != NONE && NAMES_A[tag] && !bare(HOLDS_A[tag], first)
+    if second != NONE && NAMES_B[tag] && !bare(HOLDS_B[tag], second):
         if has_first && tag != usize(NEW_TUPLE):
             walk(b, i, 0, first, LAYOUT_A[tag], s)
         walk(b, i, 1, second, LAYOUT_B[tag], s)
@@ -350,31 +387,6 @@ fn ran(b: &Body, blk: u32, out: &mut List[u32]) -> void:
     if usize(blk) < b.len() && b.tags[usize(blk)] == BLOCK:
         out.push(blk)
 
-## What a data word holds that a renumbering maps: nothing, one operand by
-## itself, a place, or a record that only [`slots`] reads.
-pub let HOLDS_NONE: u8 = 0
-pub let HOLDS_ONE: u8 = 1
-pub let HOLDS_PLACE: u8 = 2
-pub let HOLDS_RECORD: u8 = 3
-
-fn holds(layout: &Layout) -> u8:
-    match layout:
-        .Opaque => HOLDS_NONE
-        .OneLend => HOLDS_ONE
-        .OneConsume => HOLDS_ONE
-        .OneTail => HOLDS_ONE
-        .OneBlock => HOLDS_ONE
-        .OneInst => HOLDS_ONE
-        .Returned => HOLDS_ONE
-        .Coerced => HOLDS_ONE
-        .PlaceLend => HOLDS_PLACE
-        .PlaceDropped => HOLDS_PLACE
-        _ => HOLDS_RECORD
-
-## What each tag's data words hold.
-pub let HOLDS_A: List[u8] = [for layout in &LAYOUT_A => holds(layout)]
-pub let HOLDS_B: List[u8] = [for layout in &LAYOUT_B => holds(layout)]
-
 ## How an instruction uses one of its value operands (`Role`).
 @derive(Eq)
 pub enum Role:
@@ -413,11 +425,16 @@ pub fn operands(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List[
     first := WORD_A[tag]
     second := WORD_B[tag]
     # Most instructions name at most two values, each by a data word.
-    if first != W_OTHER && second != W_OTHER:
-        if first != W_NONE:
+    if first < W_EACH_LEND && second != W_OTHER:
+        # A tuple's elements come before its first operand.
+        if first != W_NONE && tag != usize(NEW_TUPLE):
             value_of(b, i, b.a[i], 0, first, out)
-        if second != W_NONE:
+        if second >= W_EACH_LEND:
+            values_of(b, i, b.b[i], second, out)
+        else if second != W_NONE:
             value_of(b, i, b.b[i], 1, second, out)
+        if first != W_NONE && tag == usize(NEW_TUPLE):
+            value_of(b, i, b.a[i], 0, first, out)
         return
     let mut found = Uses { out: replace(out, []), context: b.tags[i] == CONTEXT_NEW }
     visit(b, i, &mut found)
@@ -448,6 +465,70 @@ fn value_of(b: &Body, i: usize, w: u32, k: u8, kind: u8, out: &mut List[Use]) ->
         if v & CONST_BIT == 0 && usize(v) < b.len():
             let role: Role = if kind == W_DROPPED: .Dropped else: .Lend
             out.push(Use { value: v, role, at: .Extra(rec + 1) })
+
+# The values that record `w`, data word `b` of `i`, lists.
+fn values_of(b: &Body, i: usize, w: u32, kind: u8, out: &mut List[Use]) -> void:
+    if w == NONE:
+        return
+    from := usize(w) + 1
+    if kind != W_CALL:
+        let role: Role = if kind == W_EACH_CONSUME: .Consume else: .Lend
+        to := min(from + usize(b.at(usize(w)).unwrap_or(0)), b.extra.len())
+        for x in from..to:
+            value_at(b, x, role, out)
+        return
+    let .Some(footer) = b.call_footer(i) else:
+        return
+    for x in from..footer:
+        value_at(b, x, .Arg(word(x - from)), out)
+    # A call lends its providers: `(key, provider)` pairs, or a context.
+    kind := b.extra[footer]
+    if kind == 1:
+        start := usize(b.extra[footer + 1])
+        let x = start + 1
+        while x < min(start + usize(b.extra[footer + 2]), b.extra.len()):
+            value_at(b, x, .Lend, out)
+            x += 2
+    else if kind == 2:
+        value_at(b, footer + 1, .Lend, out)
+
+fn value_at(b: &Body, x: usize, role: Role, out: &mut List[Use]) -> void:
+    v := b.extra[x]
+    if v & CONST_BIT == 0 && usize(v) < b.len():
+        out.push(Use { value: v, role, at: .Extra(x) })
+
+## The words of `extra` that the records of instruction `i` give operands
+## by, as ranges `(from, to, step)` onto `out`: with the data words that
+## hold one operand or a place, all of [`slots`].
+pub fn record_words(b: &Body, i: usize, out: &mut List[(usize, usize, usize)]) -> void:
+    tag := usize(b.tags[i])
+    for (w, layout) in [(b.a[i], &LAYOUT_A[tag]), (b.b[i], &LAYOUT_B[tag])]:
+        if w == NONE:
+            continue
+        from := usize(w) + 1
+        n := usize(b.at(usize(w)).unwrap_or(0))
+        match layout:
+            .EachLend => out.push((from, from + n, 1))
+            .EachConsume => out.push((from, from + n, 1))
+            .EachBlock => out.push((from, from + n, 1))
+            .EachInst => out.push((from, from + n, 1))
+            .PairsConsume => out.push((from + 1, from + n, 2))
+            .PairsProvider => out.push((from + 1, from + n, 2))
+            .Cases =>
+                out.push((from + 1, from + n, 2))
+                if n % 2 == 1:
+                    out.push((from + n - 1, from + n, 1))
+            .CallArgs =>
+                match b.call_footer(i):
+                    .Some(footer) =>
+                        out.push((from, footer, 1))
+                        match b.call_providers(i):
+                            .Pairs(start, len) =>
+                                out.push((usize(start) + 1, usize(start) + usize(len), 2))
+                            .Context(_) => out.push((footer + 1, footer + 2, 1))
+                            .None => pass
+                    .None => pass
+            _ => pass
 
 # The uses found of one instruction.
 struct Uses:
@@ -496,6 +577,7 @@ fn shaped(tag: u8, a: u32, b: u32) -> Body:
 
 tests:
     use std.testing.{assert, assert_equal}
+    use pkg.tir.tag.CALL
 
     fn use_text(u: &Use) -> string:
         role := match u.role:
@@ -541,17 +623,54 @@ tests:
                         && b.tags.get(usize(s.value)) == .Some(BLOCK) => s.value],
                     )
                     # What a renumbering maps without the walk.
-                    if HOLDS_A[tag] != HOLDS_RECORD && HOLDS_B[tag] != HOLDS_RECORD:
-                        let mut own: List[string] = []
-                        for (k, kind, w) in [(0u8, HOLDS_A[tag], *x), (1, HOLDS_B[tag], *y)]:
-                            if w == NONE:
-                                continue
-                            root := usize(w) + 1
-                            if kind == HOLDS_ONE:
-                                own.push("data $k")
-                            else if kind == HOLDS_PLACE && w & BARE_LOCAL == 0:
-                                if b.at(root) == .Some(ROOT_VALUE):
-                                    own.push("extra ${root + 1}")
-                        assert_equal(own, all.map(fn(s: &Operand) -> string: loc_text(&s.at)))
+                    let mut own: List[string] = []
+                    for (k, kind, w) in [(0u8, HOLDS_A[tag], *x), (1, HOLDS_B[tag], *y)]:
+                        if w == NONE:
+                            continue
+                        root := usize(w) + 1
+                        if kind == HOLDS_ONE:
+                            own.push("data $k")
+                        else if kind == HOLDS_PLACE && w & BARE_LOCAL == 0:
+                            if b.at(root) == .Some(ROOT_VALUE):
+                                own.push("extra ${root + 1}")
+                    let mut spans: List[(usize, usize, usize)] = []
+                    record_words(&b, 3, &mut spans)
+                    for (from, to, step) in &spans:
+                        let x = from
+                        while x < min(to, b.extra.len()):
+                            own.push("extra $x")
+                            x += step
+                    let mut whole = all.map(fn(s: &Operand) -> string: loc_text(&s.at))
+                    own.sort()
+                    whole.sort()
+                    assert_equal(own, whole)
                     compared += 1
         assert(compared > 3000)
+
+    it("a call's arguments and providers read the same both ways"):
+        # Arguments 1, a constant and 2, then the footer.
+        for footer in [[0u32, 0, 0], [1, 8, 4], [2, 0, 0]]:
+            let mut b = shaped(CALL, NONE, 1)
+            b.extra = [0, 6, 1, CONST_BIT, 2]
+            b.extra.extend(footer)
+            # The pairs a footer names: a key, then its provider.
+            b.extra.extend([4u32, 77, 2, 78, 1])
+            let mut scratch: List[Operand] = []
+            let mut fast: List[Use] = []
+            operands(&b, 3, &mut scratch, &mut fast)
+            let mut whole = Uses { out: [], context: false }
+            visit(&b, 3, &mut whole)
+            assert_equal(fast.map(use_text), whole.out.map(use_text))
+            assert(fast.len() >= 2)
+
+            let mut all: List[Operand] = []
+            slots(&b, 3, &mut all)
+            let mut spans: List[(usize, usize, usize)] = []
+            record_words(&b, 3, &mut spans)
+            let mut own: List[string] = []
+            for (from, to, step) in &spans:
+                let x = from
+                while x < to:
+                    own.push("extra $x")
+                    x += step
+            assert_equal(own, all.map(fn(s: &Operand) -> string: loc_text(&s.at)))

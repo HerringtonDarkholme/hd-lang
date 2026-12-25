@@ -227,6 +227,13 @@ impl Owning:
         build.keep_type(self.kept.types, t, box(out), &r, note, "a type the driver does not know")
 
     fn has(&self, t: u32, flag: u32) -> bool:
+        # The commonest question: a known type's flags are read in place.
+        types := self.kept.types
+        match types.known(t):
+            .Some(kept) =>
+                self.build.used(kept.note)
+                return kept.value.flags & flag != 0
+            .None => pass
         self.ty(t).flags & flag != 0
 
     # The parts of a value of `t` at `variant`, and those of its drop.
@@ -615,6 +622,9 @@ impl OwnCx for Owning:
 
     fn holds_suspension(&self, ty: u32) -> bool:
         self.has(ty, HOLDS_SUSPENSION)
+
+    fn holds(&self, ty: u32) -> bool:
+        self.has(ty, HOLDS_REF | HOLDS_SUSPENSION)
 
     fn holds_local_ref(&self, ty: u32) -> bool:
         self.has(ty, HOLDS_LOCAL)
