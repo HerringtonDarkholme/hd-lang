@@ -1,0 +1,171 @@
+## The counters of loans through captured pointers: `share_counters` of
+## `hd_tir::own::loans`. Each pointer local that a closure captures and a
+## loan site goes through gets an `i64` local that counts the function's own
+## loans through it. The `LoanBegin`s name it above their flags, and each
+## closure that captures the pointer captures the counter too, shared.
+## Cost: one pass over the body, its captures and its `LoanBegin`s.
+use std.collections.Set
+use pkg.own.cx.OwnCx
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    CAP_SHARED,
+    LOAN_ACTIVATE,
+    LOAN_RESULT,
+    L_ASSIGNED,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    L_READ,
+    word,
+}
+use pkg.tir.splice.{Insert, edits, push_record}
+use pkg.tir.tag.{CLOSURE, LOAN_BEGIN, LOAN_CLOSE, OWN_LOANS, READ, REF, STORE}
+use pkg.tir.topo.{PlaceView, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{I64, VOID}
+
+# The first bit of the counter local, plus one, in a loan word.
+let COUNTER_SHIFT: u32 = 8
+
+fn through(b: &Body, p: &PlaceView) -> u32?:
+    if p.first_is_deref(b): p.local() else: .None
+
+## The pointer local an access's place goes through: its root local, or the
+## root local of the read its root value is, where the step after that local
+## dereferences it; or, for a loan site (`lent`), the local a whole read
+## lends.
+pub fn site_pointer(b: &Body, site: u32, lent: bool) -> u32?:
+    tag := b.tags.get(usize(site))?
+    if tag != REF && tag != READ && tag != STORE:
+        return .None
+    p := view(b, b.a[usize(site)])
+    match p.root:
+        .Local(l) =>
+            if lent && tag == READ && p.whole(): .Some(l) else: through(b, &p)
+        .Value(v) =>
+            if b.tags[usize(v)] == READ: through(b, &view(b, b.a[usize(v)])) else: .None
+        _ => .None
+
+pub fn share_counters(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    let mut captured: List[bool] = List::filled(b.local_ty.len(), false)
+    # The captures of each closure's sub-body.
+    let mut captured_in: Set[(u32, u32)] = Set::new()
+    let mut closures: List[usize] = []
+    for i in 0..b.len():
+        if b.tags[i] != CLOSURE:
+            continue
+        at := usize(b.b[i]) + 1
+        from := usize(b.extra[at])
+        for c in from..from + usize(b.extra[at + 1]):
+            l := b.cap_local[c]
+            captured[usize(l)] = true
+            _ := captured_in.insert((b.a[i], l))
+        closures.push(i)
+    if closures.is_empty():
+        return .Ok(())
+    # A snapshot's creator, through chains of inlined closures.
+    let mut creator: List[u32] = [for l in 0..b.local_ty.len() => word(l)]
+    for (_, snapshot, made) in &b.inlined.captures:
+        creator[usize(snapshot)] = creator[usize(made)]
+    # A pointer's loans that its closures must see: one taken in a sub-body
+    # that does not capture the pointer, its creator's.
+    topo := topology(b)
+    let mut shared: List[bool] = List::filled(b.local_ty.len(), false)
+    let mut begins: List[(usize, usize)] = []
+    for i in 0..b.len():
+        if b.tags[i] != LOAN_BEGIN || b.b[i] & (LOAN_ACTIVATE | LOAN_RESULT) != 0:
+            continue
+        let .Some(local) = site_pointer(b, b.a[i], true) else:
+            continue
+        p := usize(creator[usize(local)])
+        if captured[p]:
+            begins.push((i, p))
+            if !captured_in.contains(&(topo.sub[i], local)):
+                shared[p] = true
+    begins.retain(fn(row: &(usize, usize)) -> bool: shared[row._1])
+    if begins.is_empty():
+        return .Ok(())
+    let mut counter: List[u32] = List::filled(b.local_ty.len(), NONE)
+    for (_, p) in &begins:
+        if counter[p] == NONE:
+            counter[p] = word(b.local_ty.len())
+            b.local_ty.push(u32(I64))
+            b.local_name.push(cx.temporary_owner_name())
+            b.local_syn.push(b.local_syn[p])
+            b.local_flags.push(L_ASSIGNED | L_READ | L_CAPTURED | L_CAPTURED_ASSIGNED)
+    for (i, p) in &begins:
+        # ruled out: V8 caps a Wasm function at 50,000 locals.
+        if counter[p] + 1 >= 1 << (32 - COUNTER_SHIFT):
+            return .Err("an own-loan counter local past 2^24 - 1")
+        b.b[i] |= (counter[p] + 1) << COUNTER_SHIFT
+    # The captures of a closure that gains a counter move to the list's end.
+    for i in &closures:
+        r := b.record(b.b[*i])
+        from := usize(r[0])
+        until := from + usize(r[1])
+        let mut add: List[u32] = []
+        for c in from..until:
+            n := counter[usize(creator[usize(b.cap_local[c])])]
+            if n != NONE:
+                add.push(n)
+        add.sort()
+        add.dedup()
+        if add.is_empty():
+            continue
+        start := word(b.cap_local.len())
+        for c in from..until:
+            b.cap_local.push(b.cap_local[c])
+            b.cap_mode.push(b.cap_mode[c])
+        for c in &add:
+            b.cap_local.push(*c)
+            b.cap_mode.push(CAP_SHARED)
+        let mut words = r
+        words[0] = start
+        words[1] = word(b.cap_local.len()) - start
+        b.b[*i] = push_record(b, &words)
+    # Each counter starts at 0 where the body starts, and is used, so the
+    # passes keep it, right after each access through its pointer, whose
+    # check reads it, and each loan statement through it.
+    zero := CONST_BIT | word(b.consts.len())
+    b.consts.push((u32(I64), 0))
+    let mut ed = edits()
+    for p in 0..counter.len():
+        if counter[p] != NONE:
+            _ := ed.insert(
+                Insert {
+                    block: b.sub_root[0],
+                    pos: 0,
+                    tag: STORE,
+                    a: BARE_LOCAL | counter[p],
+                    b: zero,
+                    ty: VOID,
+                    syn: b.local_syn[p],
+                },
+            )
+    for i in 0..b.len():
+        tag := b.tags[i]
+        let c = NONE
+        if tag == LOAN_BEGIN || tag == LOAN_CLOSE:
+            begin := if tag == LOAN_BEGIN: i else: usize(b.a[i])
+            named := if begin < b.len(): b.b[begin] >> COUNTER_SHIFT else: 0
+            if named != 0:
+                c = named - 1
+        else:
+            match site_pointer(b, word(i), false):
+                .Some(p) => c = counter[usize(creator[usize(p)])]
+                .None => pass
+        if c != NONE:
+            _ := ed.insert(
+                Insert {
+                    block: topo.blk[i],
+                    pos: topo.pos[i] + 1,
+                    tag: OWN_LOANS,
+                    a: BARE_LOCAL | c,
+                    b: NONE,
+                    ty: VOID,
+                    syn: b.syn[i],
+                },
+            )
+    _ := ed.apply(b, &topo)?
+    .Ok(())

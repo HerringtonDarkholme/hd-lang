@@ -1,0 +1,281 @@
+## Evaluates the straight-line path of an immutable initializer after scalar
+## replacement: a port of `hd_opt::static_data::values`. Like LLVM
+## `GlobalOpt`, it follows only decided control flow. A local's address or
+## capture ends the proof for that storage. An unknown call cannot change
+## storage whose address it never receives. Only scalar overrides at a whole
+## move are recorded, and every original effect stays.
+##
+## Cost: the explicit stack visits each selected row once, and the projection
+## budget is shared with static loads. Field tables are consumed on a move or
+## replaced on a whole store, so table work is linear in the writes.
+use std.collections.{Map, Set}
+
+use pkg.mono.scalar.{arithmetic, comparison, primitive}
+use pkg.opt.prove.facts.prim_op
+use pkg.opt.static_data.env.{Environment, MAX_LINKS, Operation}
+use pkg.tir.body.{BARE_LOCAL, Body, KIND_HANDLE, READ_MOVE, is_const}
+use pkg.tir.facts.local_in_place
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    IF,
+    ITEM_REF,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    PRIM,
+    READ,
+    REF,
+    SCOPE,
+    STORE,
+}
+use pkg.types.intern.NONE
+
+# What is known of a value.
+enum Fact:
+    Unknown
+    Bits(bits: u64)
+    # The row that builds a record.
+    Record(row: u32)
+    # The row whose result is an allocation nothing else names.
+    Fresh(row: u32)
+    # A cell of the array a record's fresh pointer names.
+    Address(base: u32, index: u64)
+
+impl Fact:
+    fn bits(&self) -> u64?:
+        match self:
+            .Bits(n) => .Some(n)
+            _ => .None
+
+struct Slot:
+    base: Fact = .Unknown
+    fields: Map[u32, (u32, Fact)] = Map::new()
+    exposed: bool = false
+
+## The records an initializer moved out of a local, and the cells of the
+## arrays it filled. Only the constructor that wraps a fresh address can name
+## its cells; a second wrapper of the same allocation can't establish
+## disjointness. Any unresolved write or escape discards every cell.
+pub struct Frozen:
+    ## The record a move took, by the move's row.
+    pub bases: Map[u32, u32] = Map::new()
+    ## A move's fields that differ from the record's.
+    pub changed: Set[(u32, u32)] = Set::new()
+    pub cells: Map[u32, List[u32]] = Map::new()
+
+## What an initializer's selected path leaves.
+pub struct Evaluated:
+    ## A move's row and field, with the type and bits it holds there.
+    pub fields: List[(u32, u32, u32, u64)] = []
+    pub frozen: Frozen = Frozen {}
+
+fn value(b: &Body, values: &List[Fact], w: u32) -> Fact:
+    if w == NONE:
+        return .Unknown
+    if !is_const(w):
+        return values[usize(w)]
+    match b.const_of(w):
+        .Some((t, v)) =>
+            if primitive(t).is_some(): .Bits(v) else: .Unknown
+        .None => .Unknown
+
+fn prim(b: &Body, values: &List[Fact], i: usize, wasm64: bool) -> u64?:
+    args := b.record(b.b[i])
+    if args.len() != 2:
+        return .None
+    p := primitive(b.value_ty(args[0])?)?
+    x := value(b, values, args[0]).bits()?
+    y := value(b, values, args[1]).bits()?
+    op := prim_op(b, i)
+    match comparison(op, p, x, y, wasm64):
+        .Some(v) => .Some(v)
+        .None => arithmetic(op, p, x, y, wasm64)
+
+## The effects of `b`'s root block when each branch on the way is decided;
+## none when the path meets a form it can't follow.
+pub fn evaluate[E < Environment](b: &Body, env: &E, work: &mut usize) -> Evaluated?:
+    wasm64 := env.wasm64()
+    let sealed = b.kind == KIND_HANDLE && b.cap_local.is_empty()
+    # The outer scope of an inlined allocator keeps the original call's
+    # anchor. Each frame is charged once, even when the copy holds many
+    # other scopes.
+    let mut fresh: Set[u32] = Set::new()
+    for (_, _, def, call) in &b.inlined.frames:
+        *work += 1
+        if call != NONE && env.operation(def) == .Allocate:
+            _ := fresh.insert(call)
+    let mut wrappers: Map[u32, u32] = Map::new()
+    let mut locals: List[Slot] = [for _ in 0..b.local_ty.len() => Slot {}]
+    for l in &b.cap_local:
+        locals[usize(*l)].exposed = true
+    let mut values: List[Fact] = [for _ in 0..b.len() => Fact.Unknown]
+    let mut out = Evaluated {}
+    # A block, the next member's position and the row the block's value goes to.
+    let mut stack: List[(u32, usize, u32)] = [(b.sub_root.get(0)?, 0, NONE)]
+    let mut seen: List[bool] = List::filled(b.len(), false)
+    while true:
+        let .Some((block, pos, owner)) = stack.pop() else:
+            break
+        *work += 1
+        members := b.a[usize(block)]
+        if pos >= b.record_len(members):
+            if owner != NONE:
+                values[usize(owner)] = value(b, &values, b.b[usize(block)])
+            continue
+        row := b.extra[usize(members) + 1 + pos]
+        i := usize(row)
+        if seen[i]:
+            return .None
+        seen[i] = true
+        tag := b.tags[i]
+        a := b.a[i]
+        z := b.b[i]
+        if (
+            (tag == REF || tag == READ || tag == STORE)
+            && a & BARE_LOCAL == 0
+            && b.record_len(a) > MAX_LINKS + 2
+        ):
+            return .None
+        if tag == BREAK:
+            if owner == NONE || b.label_inst[usize(a)] != block:
+                return .None
+            values[usize(owner)] = value(b, &values, z)
+            continue
+        stack.push((block, pos + 1, owner))
+        if (
+            tag == BLOCK
+            || tag == CLOSURE
+            || tag == NEW_VARIANT
+            || tag == ITEM_REF
+            || tag == LOAN_BEGIN
+            || tag == LOAN_CLOSE
+        ):
+            continue
+        if tag == CALL || tag == CALL_VALUE:
+            let effect: Operation = .Unknown
+            if tag == CALL:
+                match b.callee(i)?:
+                    .Item(def, _) => effect = env.operation(def)
+                    _ => pass
+            match effect:
+                .Allocate => values[i] = .Fresh(row)
+                .Layout => pass
+                .Offset =>
+                    args := b.call_args(i)
+                    if args.len() != 2:
+                        return .None
+                    let .Record(base) = value(b, &values, args[0]) else:
+                        continue
+                    parts := b.record(b.b[usize(base)])
+                    if parts.len() != 1:
+                        continue
+                    let .Fresh(id) = value(b, &values, parts[0]) else:
+                        continue
+                    match wrappers.get(&id):
+                        .Some(first) =>
+                            if *first != base:
+                                sealed = false
+                        .None => _ := wrappers.insert(id, base)
+                    values[i] = .Address(base, value(b, &values, args[1]).bits()?)
+                _ => sealed = false
+        else if tag == SCOPE:
+            if fresh.contains(&b.anchors.get(i).unwrap_or(NONE)):
+                values[i] = .Fresh(row)
+            else if b.record_len(z) == 0:
+                stack.push((a, 0, row))
+            else:
+                return .None
+        else if tag == IF:
+            cond := value(b, &values, a).bits()?
+            arm := b.extra[usize(z) + (if cond == 0: 2 else: 1)]
+            if arm != NONE:
+                stack.push((arm, 0, row))
+        else if tag == NEW_STRUCT || tag == NEW_TUPLE:
+            values[i] = .Record(row)
+        else if tag == PRIM:
+            match prim(b, &values, i, wasm64):
+                .Some(bits) => values[i] = .Bits(bits)
+                .None => pass
+        else if tag == COERCE:
+            if b.same_value_coercion(i):
+                values[i] = value(b, &values, a)
+        else if tag == REF:
+            match local_in_place(b, a):
+                .Some(l) => locals[usize(l)].exposed = true
+                .None => pass
+        else if tag == READ || tag == STORE:
+            p := b.decode_place(a)?
+            let .Local(l) = p.root else:
+                let filled = false
+                match p.root:
+                    .Ptr(pointer) if tag == STORE && p.proj.is_empty() =>
+                        match value(b, &values, pointer):
+                            .Address(base, index) =>
+                                let mut cells = out.frozen.cells.remove(&base).unwrap_or([])
+                                filled = index == u64(cells.len())
+                                cells.push(z)
+                                _ := out.frozen.cells.insert(base, cells)
+                            _ => pass
+                    _ => pass
+                if !filled:
+                    sealed = false
+                continue
+            slot := &mut locals[usize(l)]
+            if tag == STORE:
+                if p.proj.contains(&.Deref):
+                    sealed = false
+                if slot.exposed:
+                    continue
+                if p.proj.is_empty():
+                    slot.base = value(b, &values, z)
+                    slot.fields = Map::new()
+                    continue
+                match p.proj[0]:
+                    .Field(k) if p.proj.len() == 1 =>
+                        _ := slot.fields.insert(k, (b.value_ty(z)?, value(b, &values, z)))
+                    _ => slot.exposed = true
+                continue
+            if slot.exposed:
+                continue
+            if p.proj.is_empty() && !slot.fields.is_empty():
+                if z == READ_MOVE:
+                    match slot.base:
+                        .Record(base) => _ := out.frozen.bases.insert(row, base)
+                        _ => pass
+                    for (k, held) in &slot.fields:
+                        *work += 1
+                        _ := out.frozen.changed.insert((row, *k))
+                        match held._1.bits():
+                            .Some(bits) => out.fields.push((row, *k, held._0, bits))
+                            .None => pass
+                    slot.fields = Map::new()
+                    slot.base = .Unknown
+                continue
+            let x = slot.base
+            for j in 0..p.proj.len():
+                let .Field(k) = p.proj[j] else:
+                    x = .Unknown
+                    break
+                if j == 0:
+                    match slot.fields.get(&k):
+                        .Some(held) =>
+                            x = held._1
+                            continue
+                        .None => pass
+                let .Record(r) = x else:
+                    x = .Unknown
+                    break
+                x = value(b, &values, b.record(b.b[usize(r)]).get(usize(k))?)
+            values[i] = x
+        else:
+            return .None
+    if !sealed:
+        out.frozen.cells = Map::new()
+    .Some(out)

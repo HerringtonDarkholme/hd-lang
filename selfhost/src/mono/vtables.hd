@@ -1,0 +1,326 @@
+## Trait tables: one per concrete type and instantiated trait, its parents
+## first, each slot resolved once some call reads it. A port of the table
+## part of `hd_mono`'s `Cx` (#1987, #2948).
+##
+## This is rapid type analysis (Bacon and Sweeney, 1996; Go's linker keeps
+## an interface method of a converted type only once some call names it).
+## Cost: each table, slot and parent edge once; every walk is an explicit
+## stack.
+use std.cmp.Ordering
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.mono.cx.{Cx, PendingSlot, SlotAt, is_ref}
+use pkg.mono.dyn_graph.direct_supers
+use pkg.mono.env.{Outcome, bug}
+use pkg.mono.program.{CallTarget, SlotRecv, VTable}
+use pkg.mono.rows.slot_methods
+use pkg.mono.stable.{Stable, ZERO, hash_order, stable}
+use pkg.mono.subst.strip_newtype
+use pkg.mono.value.exclusive
+use pkg.tir.body.word
+use pkg.types.intern.NONE
+
+# A table being built: its supertraits and the tables of those done.
+struct Frame:
+    trait_: u32
+    args: u32
+    supers: List[u32]
+    parents: List[u32]
+
+## The table of `trait_` at `args` for the concrete type `from`, which a
+## coercion of instance `parent` builds.
+pub fn vtable(cx: &mut Cx, trait_: u32, args: u32, from: u32, parent: u32) -> Outcome[u32]:
+    let mut stack: List[Frame] = []
+    if !cx.tables.contains_key(&(from, trait_, args)):
+        supers := direct_supers(cx.pool, cx.env, trait_, args, from)
+        stack.push(Frame { trait_, args, supers, parents: [] })
+    while true:
+        let .Some(top) = stack.pop() else:
+            break
+        let mut top = top
+        match top.supers.get(top.parents.len()):
+            .Some(sup) =>
+                let .TraitValue(def, targs, _) = cx.pool.get(sup) else:
+                    return bug("a supertrait that is not a trait")
+                match cx.tables.get(&(from, def, targs)):
+                    .Some(id) =>
+                        top.parents.push(*id)
+                        stack.push(top)
+                    .None =>
+                        # ruled out: a cycle, by `trait.super.acyclic`.
+                        supers := direct_supers(cx.pool, cx.env, def, targs, from)
+                        stack.push(top)
+                        stack.push(Frame { trait_: def, args: targs, supers, parents: [] })
+                continue
+            .None => pass
+        id := word(cx.out.vtables.len())
+        let (node, pending) = vtable_node(cx, id, top.trait_, top.args, from, parent, top.parents)?
+        cx.out.vtables.push(node)
+        cx.tables[(from, top.trait_, top.args)] = id
+        for (m, slot) in pending:
+            cx.pending.get_or_insert(m, []).push(slot)
+    root := cx.tables[&(from, trait_, args)]
+    cx.table_users.push((parent, root))
+    .Ok(root)
+
+# Table `id` without its parents' own work, and its slots whose methods no
+# call through a trait value has named yet, left for `note_dyn`.
+fn vtable_node(
+    cx: &mut Cx,
+    id: u32,
+    trait_: u32,
+    trait_args: u32,
+    from: u32,
+    parent: u32,
+    parents: List[u32],
+) -> Outcome[(VTable, List[(u32, PendingSlot)])]:
+    let mut reps = stable("dyn-vtable-node")
+    # A payload that is a reference to `S` dispatches to `S`'s own
+    # implementation, except for a sealed trait, which the compiler answers
+    # at the reference type itself.
+    let inner: u32? = .None
+    match cx.pool.get(from):
+        .Ref(to, _, _) =>
+            if !cx.env.sealed().supplies(trait_):
+                inner = .Some(to)
+        _ => pass
+    reps.u8(if inner.is_some(): 1 else: 0)
+    let mut slots: List[CallTarget?] = []
+    let mut recv: List[SlotRecv] = []
+    let mut pending: List[(u32, PendingSlot)] = []
+    methods := slot_methods(cx.env, trait_)
+    reps.u64(u64(methods.len()))
+    for slot in 0..methods.len():
+        m := methods[slot]
+        let self_ty = from
+        let how: SlotRecv = .Payload
+        match inner:
+            .Some(to) =>
+                self_ty = to
+                # The slot ABI follows the trait declaration: an impl for a
+                # reference can lower a value receiver to that reference
+                # without making the slot a reference receiver.
+                takes := match cx.env.params(m).unwrap_or([]).get(0):
+                    .Some(p) => is_ref(cx.pool, p)
+                    .None => false
+                if !takes:
+                    how = .ReadThrough
+            # A slot whose body the compiler supplies reads no payload, so
+            # a reference receiver needs none.
+            .None => pass
+        at := PendingSlot { table: id, slot, trait_, trait_args, self_ty, parent }
+        reps.u8(if how == .Payload: 0 else: 1)
+        recv.push(how)
+        if !cx.out.keeps(cx.env, trait_, m):
+            # Its target, and the instance that fills it, wait for a call.
+            reps.hash(cx.env.path_hash(m))
+            slots.push(.None)
+            pending.push((m, at))
+            continue
+        target := slot_target(cx, m, &at)?
+        reps.hash(target.key)
+        reps.u8(cx.env.return_loan_parameter(target.item, target.args).unwrap_or(0xFF))
+        slots.push(.Some(target))
+    reps.u64(u64(parents.len()))
+    for p in &parents:
+        reps.hash(cx.out.vtables[usize(*p)].digest)
+    .Ok((VTable { trait_, slots, recv, parents, digest: reps.finish() }, pending))
+
+# The target of method `m`'s slot `at`: its implementation at the slot's
+# type, which this pushes.
+fn slot_target(cx: &mut Cx, m: u32, at: &PendingSlot) -> Outcome[CallTarget]:
+    # ruled out: a user reference receiver without a reference payload, by
+    # trait.dyn.ref.written. Sealed compiler-supplied methods need none.
+    targs := cx.pool.list_items(at.trait_args)
+    cx.method_target(at.trait_, m, at.self_ty, &targs, NONE, at.parent)
+
+## Records that scanned code calls trait method `m` through a trait value,
+## and fills every slot of `m` built before this first call. A table built
+## later resolves `m` at once, so each slot is resolved once.
+pub fn note_dyn(cx: &mut Cx, m: u32) -> Outcome[void]:
+    if !cx.out.dyn_methods.insert(m):
+        return .Ok(())
+    for at in cx.pending.remove(&m).unwrap_or([]):
+        target := slot_target(cx, m, &at)?
+        cx.out.vtables[usize(at.table)].slots[at.slot] = .Some(target)
+        cx.late_slots.push(SlotAt { table: at.table, slot: at.slot, method: m })
+    for args in cx.host_pending.remove(&m).unwrap_or([]):
+        target := cx.target(m, args, NONE)?
+        cx.out.host_defaults[(m, cx.pool.list_at(args, 0))] = target
+    .Ok(())
+
+## Records that instance `id`'s code may read the table layout of the trait
+## a value of type `t` carries: `t` itself, through references, or each key
+## of a function value's row. A dynamic call's slot, a parent pointer's
+## offset, a row adapter's or a downcast's path all start at such a value.
+pub fn note_slot_user(cx: &mut Cx, id: u32, t: u32) -> void:
+    let at = strip_newtype(cx.pool, cx.env, t)
+    while true:
+        match cx.pool.get(at):
+            .Ref(inner, _, _) => at = inner
+            .Closure(_, _, _, sig, _, _) => at = strip_newtype(cx.pool, cx.env, sig)
+            .TraitValue(def, _, _) =>
+                cx.slot_users.push((id, def))
+                break
+            .Fn(_, _, row, _, _, _) =>
+                for k in cx.pool.row_data(row).keys:
+                    match cx.pool.get(k):
+                        .TraitValue(def, _, _) => cx.slot_users.push((id, def))
+                        _ => pass
+                break
+            _ => break
+
+## Folds the program's final slot facts into each instance's
+## `callee_reps`, which every code key holds: which slots a trait keeps
+## depends on calls in other instances, so no instance's own scan can hash
+## it. An instance takes, per trait it recorded, the kept slots of that
+## trait and of every supertrait, and per table it built, the table's final
+## digest. Cost: one visit per table, per trait and per record, and a sort
+## of each instance's own records.
+pub fn fold_slot_facts(cx: &mut Cx) -> void:
+    let mut finals: List[Hash128] = []
+    for node in &mut cx.out.vtables:
+        let mut h = stable("dyn-vtable-final")
+        h.hash(node.digest)
+        for slot in &node.slots:
+            match *slot:
+                .Some(t) =>
+                    h.u8(1)
+                    h.hash(t.key)
+                    h.u8(cx.env.return_loan_parameter(t.item, t.args).unwrap_or(0xFF))
+                .None => h.u8(0)
+        # Parents precede their children.
+        for p in &node.parents:
+            h.hash(finals[usize(*p)])
+        node.digest = h.finish()
+        finals.push(node.digest)
+    n := cx.out.callee_reps.len()
+    # Each instance's facts are a set, hashed sorted, as rustc hashes an
+    # unordered collection: the scan records a row's keys in type number
+    # order, which a build that decodes the row's module numbers
+    # differently (#2826).
+    let mut layouts: Map[u32, Hash128] = {}
+    let mut traits: List[(u32, Hash128)] = []
+    for (id, def) in &cx.slot_users:
+        traits.push((id, slot_layout(cx, def, &mut layouts)))
+    tables := [for (id, table) in &cx.table_users => (id, finals[usize(table)])]
+    cx.slot_users.clear()
+    cx.table_users.clear()
+    of_traits := sets(n, &traits)
+    of_tables := sets(n, &tables)
+    cx.out.slot_facts = List::filled(n, ZERO)
+    for i in 0..n:
+        if of_traits[i].is_empty() && of_tables[i].is_empty():
+            continue
+        let mut fold = stable("slot-facts-v2")
+        hash_set(&mut fold, &of_traits[i])
+        hash_set(&mut fold, &of_tables[i])
+        facts := fold.finish()
+        cx.out.slot_facts[i] = facts
+        let mut h = stable("callee-reps-folded")
+        h.hash(cx.out.callee_reps[i])
+        h.hash(facts)
+        cx.out.callee_reps[i] = h.finish()
+
+fn sets(n: usize, rows: &List[(u32, Hash128)]) -> List[List[Hash128]]:
+    let mut out: List[List[Hash128]] = [for _ in 0..n => []]
+    for (id, h) in rows:
+        out[usize(id)].push(h)
+    out
+
+fn hash_set(h: &mut Stable, set: &List[Hash128]) -> void:
+    let mut sorted = set.clone()
+    sorted.sort_by(fn(a, b): hash_order(a, b))
+    let mut distinct: List[Hash128] = []
+    for x in &sorted:
+        if distinct.last() != .Some(*x):
+            distinct.push(*x)
+    h.len(distinct.len())
+    for x in &distinct:
+        h.hash(*x)
+
+# The hash of the slots trait `root` and each of its supertraits keep,
+# which fix every table offset of its values: a Merkle hash over the
+# supertrait graph, in post-order, kept per trait.
+fn slot_layout(cx: &Cx, root: u32, memo: &mut Map[u32, Hash128]) -> Hash128:
+    let mut stack: List[(u32, List[u32], bool)] = [(root, [], false)]
+    while true:
+        let .Some((d, parents, ready)) = stack.pop() else:
+            break
+        if memo.contains_key(&d):
+            continue
+        if !ready:
+            # ruled out: a cycle, by `trait.super.acyclic`, and a non-trait
+            # supertype, by `trait.super.bound`.
+            let mut supers: List[u32] = []
+            for s in cx.env.supertraits(d):
+                match cx.pool.get(s):
+                    .TraitValue(def, _, _) => supers.push(def)
+                    _ => pass
+            stack.push((d, supers.clone(), true))
+            for s in supers:
+                stack.push((s, [], false))
+            continue
+        let mut h = stable("slot-layout")
+        kept := cx.out.slots(cx.env, d)
+        h.len(kept.len())
+        for m in kept:
+            h.hash(cx.env.path_hash(m))
+        h.len(parents.len())
+        for p in parents:
+            h.hash(memo[&p])
+        memo[d] = h.finish()
+    memo[&root]
+
+## A slot of a `&mut self` method runs its target's exclusive copy when
+## that copy relies on its receiver alone and every dynamic call of the
+## method passes a receiver its caller loans exclusively for the call: a
+## trait value behind a `*mut`. Any other path that writes the object then
+## fails its loan check.
+##
+## A target has its exclusive copy only once its instance is scanned, and
+## the dynamic calls are all known only then, so this runs once the work
+## list is empty, over the tables and late slots it has not seen. A slot it
+## gave a copy goes back to its plain target if a call found later passes
+## another receiver. Says whether it pushed a copy. Cost: each slot is
+## looked at once and changed at most twice.
+pub fn exclusive_slots(cx: &mut Cx) -> Outcome[bool]:
+    before := cx.work.len()
+    let mut slots = cx.late_slots.clone()
+    cx.late_slots.clear()
+    while cx.slots_seen < cx.out.vtables.len():
+        table := word(cx.slots_seen)
+        cx.slots_seen += 1
+        methods := slot_methods(cx.env, cx.out.vtables[usize(table)].trait_)
+        for slot in 0..methods.len():
+            if cx.out.vtables[usize(table)].slots[slot].is_some():
+                slots.push(SlotAt { table, slot, method: methods[slot] })
+    let mut kept: List[(SlotAt, CallTarget)] = []
+    for (at, plain) in cx.exclusive_slotted.clone():
+        if cx.dyn_shared.contains(&at.method):
+            cx.out.vtables[usize(at.table)].slots[at.slot] = .Some(plain)
+        else:
+            kept.push((at, plain))
+    cx.exclusive_slotted = kept
+    for at in slots:
+        let .Some(target) = cx.out.vtables[usize(at.table)].slots[at.slot] else:
+            continue
+        exclusively := match cx.env.params(at.method).unwrap_or([]).get(0):
+            .Some(p) =>
+                match cx.pool.get(p):
+                    .Ref(_, true, _) => true
+                    _ => false
+            .None => false
+        if !exclusively || cx.dyn_shared.contains(&at.method) || !cx.plain_instance(&target):
+            continue
+        match cx.env.exclusive_body(cx.pool, target.item, target.args):
+            .Some((relies, copy)) if relies <= 1 =>
+                parent := cx.out.table.find(target.item, .Body(0), target.args, &[], &[])
+                    .unwrap_or(NONE)
+                key := cx.push_copy(target.item, target.args, &[exclusive()], copy, parent)?
+                let mut to = target
+                to.key = key
+                cx.out.vtables[usize(at.table)].slots[at.slot] = .Some(to)
+                cx.exclusive_slotted.push((at, target))
+            _ => pass
+    .Ok(cx.work.len() > before)

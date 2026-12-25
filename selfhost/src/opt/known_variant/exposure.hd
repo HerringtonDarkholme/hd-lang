@@ -1,0 +1,200 @@
+## Whether a local may change behind a name other than its own
+## (`hd_opt::known_variant::exposure`): a closure captures it, a `&mut` of
+## it is taken, or a `&` of it escapes. A `&` lets the program write
+## nothing (`types.mut.no-upgrade.v2`), but std writes a `std.sync`
+## atomic's or lock's state through one, so a reference that reaches a
+## call, a return, a capture or a store into memory exposes its local. One
+## that only local copies and the tuples and structs holding it carry to
+## loads does not.
+##
+## This is LLVM's `CaptureTracking`, with the copies of a reference as one
+## class of a union-find over the values and the locals, since TIR locals
+## are not SSA: a copy, a reborrow `&*r`, a constructor's operand and a
+## whole store join two classes, and an escape of any member exposes every
+## local a member lends.
+##
+## Cost: one pass over the rows and operand words, then near-constant work
+## per union and per find.
+use pkg.tir.body.{Body, REF_MUT, is_const, word}
+use pkg.tir.facts.is_value
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    COERCE,
+    IF,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOOP,
+    MATCH,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    READ,
+    REF,
+    SCOPE,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+
+pub struct Exposure:
+    ## Per local: a closure captures it or a `&mut` of it is taken.
+    pub written: List[bool]
+    ## Per local: where a `&` of it escapes. `NONE` nowhere, the row when
+    ## one row receives every escape, `MANY` otherwise.
+    pub escape: List[u32]
+
+## Several rows (`Exposure.escape`).
+pub let MANY: u32 = 0xFFFFFFFE
+
+## One escape row from two: `NONE` gives the other; two rows give `MANY`.
+pub fn merge_escape(a: u32, c: u32) -> u32:
+    if a == NONE || a == c:
+        return c
+    if c == NONE: a else: MANY
+
+# Root of `x`'s class, halving the path.
+fn find(p: &mut List[u32], x: u32) -> u32:
+    let x = usize(x)
+    while usize(p[x]) != x:
+        up := p[usize(p[x])]
+        p[x] = up
+        x = usize(up)
+    word(x)
+
+# Joins the classes of `a` and `c` under the lower root. A constant's word
+# has no class.
+fn union(p: &mut List[u32], a: u32, c: u32) -> void:
+    if usize(a) >= p.len() || usize(c) >= p.len():
+        return
+    x := find(p, a)
+    y := find(p, c)
+    if x < y:
+        p[usize(y)] = x
+    else:
+        p[usize(x)] = y
+
+## The locals of [`exposure`] with any route.
+pub fn exposed(b: &Body, work: &mut usize) -> List[bool]:
+    e := exposure(b, work)
+    let mut out = e.written
+    for l in 0..out.len():
+        if e.escape[l] != NONE:
+            out[l] = true
+    out
+
+## Each local's exposure.
+pub fn exposure(b: &Body, work: &mut usize) -> Exposure:
+    n := b.len()
+    locals := b.local_ty.len()
+    let mut written: List[bool] = List::filled(locals, false)
+    # Values `0..n`, then locals.
+    let mut parent: List[u32] = List::with_capacity(n + locals)
+    for k in 0..n + locals:
+        parent.push(word(k))
+    # Each `&` of a local: the reference's value, and the local.
+    let mut lends: List[(u32, u32)] = []
+    # Each escape: the node, and the row it escapes at.
+    let mut escapes: List[(u32, u32)] = []
+    for l in &b.cap_local:
+        escapes.push((word(n) + *l, MANY))
+        written[usize(*l)] = true
+    let mut ops: List[Operand] = []
+    for i in 0..n:
+        *work += 1
+        tag := b.tags[i]
+        at := word(i)
+        # A loan guards the reference; it passes it nowhere.
+        if tag == LOAN_BEGIN || tag == LOAN_CLOSE:
+            continue
+        if tag == COERCE && b.same_value_coercion(i):
+            union(&mut parent, at, b.a[i])
+            continue
+        # A block's value is its tail's; a `Break` gives its target its
+        # value; a test reads its operand, and its value is its arms'.
+        if tag == BLOCK:
+            union(&mut parent, at, b.b[i])
+            continue
+        if tag == BREAK:
+            if !is_const(b.b[i]):
+                match b.label_inst.get(usize(b.a[i])):
+                    .Some(to) if usize(to) < n => union(&mut parent, to, b.b[i])
+                    _ => pass
+            continue
+        if tag == SCOPE || tag == LOOP:
+            if usize(b.a[i]) < n:
+                union(&mut parent, at, b.a[i])
+            continue
+        if tag == IF || tag == MATCH || tag == SWITCH_TAG || tag == SWITCH_INT:
+            slots(b, i, &mut ops)
+            for op in &ops:
+                if op.slot.is_block() && usize(op.value) < n:
+                    union(&mut parent, at, op.value)
+            continue
+        # A tuple, struct or variant holds its operands: they join it.
+        if tag == NEW_TUPLE || tag == NEW_STRUCT || tag == NEW_VARIANT:
+            slots(b, i, &mut ops)
+            for op in &ops:
+                if is_value(&op.slot) && !is_const(op.value):
+                    union(&mut parent, at, op.value)
+            continue
+        # The operand word this row's own rule handles.
+        let handled = NONE
+        if tag == READ || tag == REF || tag == STORE:
+            p := view(b, b.a[i])
+            let root = NONE
+            match p.root:
+                .Local(l) => root = word(n) + l
+                .Value(v) =>
+                    handled = v
+                    root = v
+                .Const(v) => handled = v
+                _ => pass
+            if root != NONE:
+                # Through a reference the root or a part of it holds.
+                through := p.has_deref(b)
+                if tag == REF:
+                    shared := b.b[i] & REF_MUT == 0
+                    if shared && through:
+                        # A reborrow `&*r` is a copy of `r`.
+                        union(&mut parent, at, root)
+                    else:
+                        match p.root:
+                            .Local(l) =>
+                                if shared: lends.push((at, l)) else: written[usize(l)] = true
+                            _ => pass
+                        # A reference to a holder of one.
+                        escapes.push((root, at))
+                else if tag == READ:
+                    # A load gives the referent's value, not a reference
+                    # into the lent local (a reference the referent holds
+                    # was stored there whole, and a `&` of its holder
+                    # escapes it). Any other read copies the root or a part.
+                    if !through:
+                        union(&mut parent, at, root)
+                else if p.whole() && p.local().is_some():
+                    handled = b.b[i]
+                    if !is_const(handled):
+                        union(&mut parent, handled, root)
+                else:
+                    escapes.push((root, at))
+        slots(b, i, &mut ops)
+        for op in &ops:
+            if op.value != handled && op.slot.uses_value() && !is_const(op.value):
+                escapes.push((op.value, at))
+    # Per class root: the row its escapes reach.
+    let mut gone: List[u32] = List::filled(n + locals, NONE)
+    for (e, row) in &escapes:
+        *work += 1
+        if usize(e) < gone.len():
+            r := usize(find(&mut parent, e))
+            gone[r] = merge_escape(gone[r], row)
+    let mut escape: List[u32] = List::filled(locals, NONE)
+    for (v, l) in &lends:
+        *work += 1
+        at := gone[usize(find(&mut parent, v))]
+        escape[usize(l)] = merge_escape(escape[usize(l)], at)
+    Exposure { written, escape }

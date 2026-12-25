@@ -197,6 +197,58 @@ impl Refs:
             self.id(.Def, at + 6)
         true
 
+impl Refs:
+    # The reached runs of `extra`, spans that overlap merged, by start:
+    # start, end and first reach. Cost: a sort of the spans.
+    fn runs(&self) -> List[(usize, usize, usize)]:
+        let mut by_start: List[usize] = [for k in 0..self.spans.len() => k]
+        by_start.sort_by_key(fn(k: &usize) -> usize: self.spans[*k].start)
+        let mut runs: List[(usize, usize, usize)] = []
+        for k in &by_start:
+            start := self.spans[*k].start
+            end := self.spans[*k].end
+            match runs.last():
+                .Some((from, to, first)) =>
+                    if start < to:
+                        last := runs.len() - 1
+                        runs[last] = (from, max(to, end), min(first, *k))
+                    else:
+                        runs.push((start, end, *k))
+                .None => runs.push((start, end, *k))
+        runs
+
+## The `extra` words `b`'s references reach, each once; `.None` past
+## `limit`, or for a reference that is not known. A rebuild leaves records
+## nothing reaches, which are no part of the body.
+##
+## Cost: the references until the first record longer than `limit`, and a
+## sort of them; no word is read twice.
+pub fn reached_words(b: &Body, limit: usize) -> usize?:
+    let mut refs = Refs {}
+    let checked: usize = 0
+    for i in 0..b.len():
+        if !refs.inst(b, i):
+            return .None
+        while checked < refs.spans.len():
+            if refs.spans[checked].end - refs.spans[checked].start > limit:
+                return .None
+            checked += 1
+    for s in 0..b.sub_params.len():
+        let (start, len) = b.sub_params[s]
+        if len > 0 && !refs.span(b, .SubParams(s), usize(start), usize(len) + 1):
+            return .None
+    let total: usize = 0
+    for (start, end, _) in &refs.runs():
+        total += end - start
+    if total > limit: .None else: .Some(total)
+
+## `b` with only the `extra` words its references reach; `.None` when it
+## has no others. A finished copy is kept so: each caller takes a copy's
+## records whole, and would carry the unreached ones on.
+pub fn compacted(b: &Body) -> Body?:
+    let mut refs = references(b)?
+    compact(b, &mut refs)
+
 fn holds_record(op: u8) -> bool:
     op == OP_RECORD || op == OP_VALUES || op == OP_BLOCKS
 
@@ -277,21 +329,7 @@ fn compact(b: &Body, refs: &mut Refs) -> Body?:
         prefix = max(prefix, s.end)
     if ordered && prefix == b.extra.len():
         return .None
-    let mut by_start: List[usize] = [for k in 0..refs.spans.len() => k]
-    by_start.sort_by_key(fn(k: &usize) -> usize: refs.spans[*k].start)
-    # The reached runs: start, end and first reach.
-    let mut runs: List[(usize, usize, usize)] = []
-    for k in &by_start:
-        start := refs.spans[*k].start
-        end := refs.spans[*k].end
-        match runs.last():
-            .Some((from, to, first)) =>
-                if start < to:
-                    last := runs.len() - 1
-                    runs[last] = (from, max(to, end), min(first, *k))
-                else:
-                    runs.push((start, end, *k))
-            .None => runs.push((start, end, *k))
+    let mut runs = refs.runs()
     runs.sort_by_key(fn(r: &(usize, usize, usize)) -> usize: r._2)
     let mut offsets: List[u32] = List::filled(b.extra.len(), NONE)
     let mut extra: List[u32] = List::with_capacity(b.extra.len())

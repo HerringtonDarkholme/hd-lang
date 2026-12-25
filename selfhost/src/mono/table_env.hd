@@ -1,0 +1,393 @@
+## A program given by tables: the [`ProgramEnv`] and [`Planner`] of the unit
+## tests. What a table lacks has the answer of a declaration that has none:
+## no fields, no impl, no plan.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.env.{
+    CrossingItems,
+    FactFold,
+    HostBoundary,
+    HostBridge,
+    HostItems,
+    Outcome,
+    Picked,
+    Planner,
+    ProgramEnv,
+    StdKind,
+    StepItems,
+    Template,
+    bug,
+}
+use pkg.mono.instance.instantiate
+use pkg.mono.instances.SourceAt
+use pkg.mono.origins.{Builder, Item, Origin, Origins}
+use pkg.mono.plan.BodyPlan
+use pkg.mono.value.Defaults
+use pkg.tir.body.Body
+use pkg.tir.builder.builder
+use pkg.tir.rechoose.Chosen
+use pkg.tir.tag.CALL_VALUE
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{ConstValue, Pool, VOID}
+use pkg.types.sealed.SealedTraits
+
+## A function: its parameters' and result's types over its own parameters.
+pub struct Sig:
+    pub params: List[u32] = []
+    pub ret: u32
+    pub suspends: bool = false
+
+pub struct Tables:
+    pub hashes: Map[u32, Hash128] = {}
+    pub fields: Map[u32, List[u32]] = {}
+    pub enums: Map[u32, List[List[u32]]] = {}
+    pub newtypes: Map[u32, u32] = {}
+    pub drops: Map[u32, bool] = {}
+    pub sigs: Map[u32, Sig] = {}
+    pub bodies: Map[u32, *Body] = {}
+    ## Per parameter in scope of a declaration, whether it is a row.
+    pub generics: Map[u32, List[bool]] = {}
+    pub parents: Map[u32, (u32, usize)] = {}
+    pub methods: Map[u32, List[u32]] = {}
+    pub supers: Map[u32, List[u32]] = {}
+    ## By trait and self type, what selection picks.
+    pub impls: Map[(u32, u32), (u32, List[u32])] = {}
+    pub heads: Map[u32, (u32, u32, usize)] = {}
+    ## By impl and trait method.
+    pub impl_methods: Map[(u32, u32), u32] = {}
+    pub intrinsics: Map[u32, string] = {}
+    ## `std.rt.Drop` and its `drop`.
+    pub drop_items: (u32, u32)? = .None
+    ## A declaration's row keys, which providers its host rows name.
+    pub rows: Map[u32, List[u32]] = {}
+    ## The std items of the host boundary, a trait's kind of boundary (`Abi`
+    ## when absent), and the declarations with a private field.
+    pub host: HostItems = HostItems {}
+    pub boundaries: Map[u32, HostBoundary] = {}
+    pub private: Map[u32, bool] = {}
+    ## By trait and self type, the arguments its one impl fixes.
+    pub fixed: Map[(u32, u32), List[u32]] = {}
+    pub assocs: Map[u32, List[u32]] = {}
+    pub option: u32 = NONE
+    pub crossing: CrossingItems? = .None
+
+pub struct TableEnv:
+    pub tables: Tables
+
+## `tables` over the declarations `defs` of `paths`.
+pub fn table_env(paths: &Paths, defs: &List[u32], tables: Tables) -> *TableEnv:
+    let mut tables = tables
+    for d in defs:
+        tables.hashes[*d] = paths.hash(*d)
+    box(TableEnv { tables })
+
+# A dispatcher's body with only what collection reads of it: a call of a
+# function value for each arm that has code.
+fn arm_calls(item: u32, arms: &List[u32?]) -> Outcome[Body]:
+    let mut b = builder(item, 0)
+    root := b.open_block()
+    for arm in arms:
+        match arm:
+            .Some(ty) =>
+                code := b.const_value(ty, 0)
+                args := b.call_args_record(&[], &.None)
+                _ := b.emit(CALL_VALUE, code, args, u32(VOID), NONE)
+            .None => pass
+    end := b.close_block(root, NONE, VOID, NONE)
+    match b.finish(end, &[], &[]):
+        .Ok(body) => .Ok(body)
+        .Err(errs) => bug(errs[0].what)
+
+impl ProgramEnv for TableEnv:
+    fn path_hash(&self, def: u32) -> Hash128:
+        match self.tables.hashes.get(&def):
+            .Some(h) => *h
+            .None => panic("a declaration the test's table lacks: $def")
+
+    fn data_fields(&self, def: u32) -> List[u32]?:
+        self.tables.fields.get(&def).map(fn(f): f.clone())
+
+    fn enum_declared(&self, def: u32) -> List[List[u32]]?:
+        self.tables.enums.get(&def).map(fn(v): v.clone())
+
+    fn std_kind(&self, def: u32) -> StdKind:
+        .Other
+
+    fn raw_buffer(&self, def: u32) -> bool:
+        false
+
+    fn is_vector(&self, def: u32) -> bool:
+        false
+
+    fn has_drop(&self, def: u32) -> bool:
+        self.tables.drops.contains_key(&def)
+
+    fn newtype_base(&self, def: u32) -> u32?:
+        self.tables.newtypes.get(&def).copied()
+
+    fn closure_repr(&self, pool: &mut Pool, t: u32) -> u32?:
+        .None
+
+    fn option(&self) -> u32:
+        self.tables.option
+
+    fn suspend_def(&self) -> u32:
+        NONE
+
+    fn generics_owner(&self, def: u32) -> u32:
+        def
+
+    fn parent(&self, def: u32) -> (u32, usize)?:
+        self.tables.parents.get(&def).copied()
+
+    fn generic_rows(&self, def: u32) -> List[bool]:
+        match self.tables.generics.get(&def):
+            .Some(g) => g.clone()
+            .None => []
+
+    fn bounded(&self, def: u32) -> List[bool]?:
+        self.tables.generics.get(&def).map(fn(g): List::filled(g.len(), false))
+
+    fn where_bounded(&self, def: u32) -> bool:
+        false
+
+    fn impl_head(&self, impl_: u32) -> (u32, u32, usize)?:
+        self.tables.heads.get(&impl_).copied()
+
+    fn trait_methods(&self, trait_: u32) -> List[u32]:
+        match self.tables.methods.get(&trait_):
+            .Some(m) => m.clone()
+            .None => []
+
+    fn trait_arity(&self, trait_: u32) -> usize:
+        0
+
+    fn supertraits(&self, trait_: u32) -> List[u32]:
+        match self.tables.supers.get(&trait_):
+            .Some(s) => s.clone()
+            .None => []
+
+    fn supplies(&self, trait_: u32) -> bool:
+        false
+
+    fn params(&self, def: u32) -> List[u32]?:
+        self.tables.sigs.get(&def).map(fn(s): s.params.clone())
+
+    fn ret(&self, def: u32) -> u32?:
+        self.tables.sigs.get(&def).map(fn(s): s.ret)
+
+    fn suspends(&self, def: u32) -> bool:
+        match self.tables.sigs.get(&def):
+            .Some(s) => s.suspends
+            .None => false
+
+    fn row_keys(&self, pool: &mut Pool, def: u32, args: u32) -> List[u32]:
+        match self.tables.rows.get(&def):
+            .Some(keys) => keys.clone()
+            .None => []
+
+    fn select(&self, pool: &mut Pool, trait_: u32, self_ty: u32, args: u32, choice: u32) -> Picked?:
+        match self.tables.impls.get(&(trait_, self_ty)):
+            .Some((def, given)) => .Some(.Impl(def, given.clone()))
+            .None => .None
+
+    fn close(&self, pool: &mut Pool, t: u32) -> u32:
+        t
+
+    fn type_name(&self, def: u32) -> string:
+        "def$def"
+
+    fn printed_name(&self, def: u32) -> string:
+        "def$def"
+
+    fn const_literal(&self, v: &ConstValue) -> string:
+        "const"
+
+    fn describe(&self, def: u32) -> string:
+        "def$def"
+
+    fn sealed(&self) -> SealedTraits:
+        SealedTraits {}
+
+    fn drop_items(&self) -> (u32, u32)?:
+        self.tables.drop_items
+
+    fn copy_clone(&self) -> u32:
+        NONE
+
+    fn debug_trait(&self) -> u32:
+        NONE
+
+    fn host_items(&self) -> HostItems:
+        self.tables.host
+
+    fn crossing_items(&self) -> CrossingItems?:
+        self.tables.crossing
+
+    fn step_items(&self) -> StepItems?:
+        .None
+
+    fn private_templates(&self) -> (List[Template], u32):
+        ([], NONE)
+
+    fn has_body(&self, def: u32) -> bool:
+        self.tables.bodies.contains_key(&def)
+
+    fn intrinsic(&self, def: u32) -> string?:
+        self.tables.intrinsics.get(&def).map(fn(s): s.clone())
+
+    fn host_intrinsic(&self, key: string) -> bool:
+        false
+
+    fn builtin(&self, def: u32) -> u32?:
+        .None
+
+    fn float_operator(&self, op: u32, ty: u32) -> u32?:
+        .None
+
+    fn is_derived_newtype_impl(&self, impl_: u32) -> bool:
+        false
+
+    fn impl_method(&self, impl_: u32, method: u32) -> u32?:
+        self.tables.impl_methods.get(&(impl_, method)).copied()
+
+    fn trait_assocs(&self, trait_: u32) -> List[u32]:
+        match self.tables.assocs.get(&trait_):
+            .Some(a) => a.clone()
+            .None => []
+
+    fn stub_answers(&self, trait_: u32, self_ty: u32) -> bool:
+        false
+
+    fn has_private_field(&self, def: u32) -> bool:
+        self.tables.private.contains_key(&def)
+
+    fn host_bridge(&self, key: u32) -> HostBridge?:
+        .None
+
+    fn host_boundary(&self, def: u32, handle: bool) -> HostBoundary:
+        self.tables.boundaries.get(&def).copied().unwrap_or(.Abi)
+
+    fn self_fixed_args(&self, pool: &mut Pool, trait_: u32, self_ty: u32) -> u32?:
+        .Some(pool.list(self.tables.fixed.get(&(trait_, self_ty))?))
+
+    fn transfer_adapter(&self, def: u32, args: u32) -> bool:
+        false
+
+    fn return_loan_parameter(&self, item: u32, args: u32) -> u8?:
+        .None
+
+    fn source_is_std(&self, at: &SourceAt) -> bool:
+        false
+
+    fn body(&self, def: u32) -> *Body?:
+        self.tables.bodies.get(&def).copied()
+
+    fn shape_body(&self, def: u32) -> *Body?:
+        self.body(def)
+
+    fn instance_body(&self, pool: &mut Pool, def: u32, args: u32) -> Outcome[(*Body)?]:
+        .Ok(.None)
+
+    fn exclusive_body(&self, pool: &mut Pool, def: u32, args: u32) -> (u64, *Body)?:
+        .None
+
+    fn promoted_body(
+        &self,
+        pool: &mut Pool,
+        def: u32,
+        args: u32,
+        exclusive: bool,
+        want: u64,
+        held: u64,
+    ) -> (u64, *Body)?:
+        .None
+
+    fn supplied_body(&self, pool: &mut Pool, method: u32, self_ty: u32) -> Outcome[List[Body]?]:
+        .Ok(.None)
+
+    fn dbg_body(
+        &self,
+        pool: &mut Pool,
+        item: u32,
+        key: string,
+        ty: u32,
+        holds: bool,
+    ) -> Outcome[Body]:
+        bug("no generated body in a table")
+
+    fn own_generated(&self, pool: &mut Pool, b: Body) -> Outcome[Body]:
+        .Ok(b)
+
+    fn crossing_run_body(&self, pool: &mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
+        arm_calls(item, arms)
+
+    fn step_pick_body(&self, pool: &mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
+        bug("no generated body in a table")
+
+    fn local_scopes(&self, def: u32) -> List[List[(u32, u32)]]:
+        match self.tables.bodies.get(&def):
+            .Some(b) => [for _ in &b.sub_root => []]
+            .None => []
+
+    fn exclusive_loans(&self, b: &Body) -> List[u32]:
+        []
+
+    fn exclusive_call(&self, b: &Body, at: u32, relies: u64, own: u64, loaned: &List[u32]) -> bool:
+        false
+
+    fn promotable(&self, b: &Body, at: u32) -> (u64, u64):
+        (0, 0)
+
+    fn proves_facts(&self) -> bool:
+        false
+
+    fn is_fact_find(&self, def: u32) -> bool:
+        false
+
+    fn fact_source(&self, pool: &mut Pool, item: Item) -> Body?:
+        .None
+
+    fn fact_items_type(&self) -> u32?:
+        .None
+
+    fn fact_value_type(&self) -> u32?:
+        .None
+
+    fn fact_builder(&self) -> Builder?:
+        .None
+
+    fn fact_start_forwards(&self) -> List[Item]:
+        []
+
+    fn fact_handle_type(&self, ty: u32) -> bool:
+        false
+
+    fn fact_find_body(
+        &self,
+        pool: &mut Pool,
+        def: u32,
+        args: u32,
+        slot: usize?,
+        promoted: u64,
+    ) -> Outcome[FactFold?]:
+        .Ok(.None)
+
+    fn fact_context_body(
+        &self,
+        pool: &mut Pool,
+        def: u32,
+        args: u32,
+        selected: &Body,
+        defaults: &Defaults,
+        params: &List[Origin],
+        origins: &mut Origins,
+        sources: &mut Map[Item, Origin],
+    ) -> Outcome[FactFold?]:
+        .Ok(.None)
+
+impl Planner for TableEnv:
+    fn plan(&self, def: u32, b: &Body) -> *BodyPlan?:
+        .None
+
+    fn spec_depth(&self) -> u32:
+        0

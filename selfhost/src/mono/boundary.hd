@@ -1,0 +1,396 @@
+## The host boundary: the traits, codecs and handle defaults a program's
+## host rows reach (`module.boundary`). A port of the boundary part of
+## `hd_mono`'s `Cx`. The component model's canonical ABI likewise derives a
+## lift and a lower from the type of each value that crosses.
+##
+## Cost: one visit per distinct key and boundary, and one per distinct type
+## of each value that crosses.
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.mono.cx.{Cx, is_ref}
+use pkg.mono.dyn_graph.direct_supers
+use pkg.mono.env.{BoundaryItems, HostBoundary, Outcome, bug}
+use pkg.mono.keys.{class_ref, is_trait_value}
+use pkg.mono.program.{BoundaryCodecs, SeqCodec, TableCodec}
+use pkg.mono.rows.slot_methods
+use pkg.mono.subst.close
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, VOID}
+
+# Where a boundary key came from.
+enum KeyRoot:
+    ## A host row's provider.
+    Provider
+    ## A supertrait, which uses its table's format.
+    Super(kind: HostBoundary)
+    ## A handle a method returns.
+    Handle(kind: HostBoundary)
+
+type Keys = List[(u32, KeyRoot)]
+
+## Records the codecs of the host rows of `roots`, each an item at its
+## arguments.
+pub fn note_boundary_codecs(cx: &mut Cx, roots: &List[(u32, u32)]) -> Outcome[void]:
+    let mut visited: Set[(u32, u32, HostBoundary)] = Set::new()
+    let mut handles: Set[u32] = Set::new()
+    let mut keys: Keys = []
+    for (def, args) in roots:
+        for key in cx.env.row_keys(cx.pool, def, args):
+            keys.push((key, .Provider))
+    while true:
+        let .Some((key, root)) = keys.pop() else:
+            break
+        match cx.env.host_bridge(key):
+            .Some(bridge) =>
+                keys.push((bridge.wire, root))
+                continue
+            .None => pass
+        # Each returned handle's method tree is collected once, whatever
+        # providers and supertraits visited: only a handle's table links
+        # its tree's default bodies.
+        match root:
+            .Handle(_) =>
+                if handles.insert(key):
+                    note_host_defaults(cx, key)
+            _ => pass
+        let .TraitValue(trait_, targs, _) = cx.pool.get(key) else:
+            continue
+        # A returned handle selects its own ABI row unless it crosses a
+        # package boundary.
+        let boundary: HostBoundary = match root:
+            .Super(kind) => kind
+            .Handle(kind) =>
+                if kind == .Package: kind else: cx.env.host_boundary(trait_, true)
+            .Provider => cx.env.host_boundary(trait_, false)
+        if !visited.insert((trait_, targs, boundary)):
+            continue
+        cx.out.host_traits.insert(trait_)
+        self_ty := class_ref(cx.pool)
+        full := cx.with_self(self_ty, &cx.pool.list_items(targs))
+        for parent in cx.env.supertraits(trait_):
+            keys.push((cx.subst(trait_, full, parent), .Super(boundary)))
+        for m in cx.env.trait_methods(trait_):
+            params := cx.env.params(m).unwrap_or([])
+            for k in 1..(if params.is_empty(): 1 else: params.len()):
+                at := cx.subst(m, full, params[k])
+                let mut none: Keys = []
+                note_value(cx, at, true, boundary, &mut none)?
+            ret := cx.subst(m, full, cx.env.ret(m).unwrap_or(VOID))
+            note_value(cx, ret, false, boundary, &mut keys)?
+    .Ok(())
+
+# Records the default methods of host handle `handle`'s trait and of every
+# supertrait instance it reaches, each an ordinary body at `Self` =
+# `handle` that dispatches through the handle's own table, as rustc's
+# vtable entry for a default method is its instance at the implementing
+# type. It runs before the scan, so no call has named one yet. Cost: one
+# visit per trait instance of the tree.
+fn note_host_defaults(cx: &mut Cx, handle: u32) -> void:
+    let mut seen: Set[u32] = Set::new()
+    let mut todo: List[u32] = [handle]
+    while true:
+        let .Some(at) = todo.pop() else:
+            break
+        let .TraitValue(def, args, _) = cx.pool.get(at) else:
+            continue
+        if !seen.insert(at):
+            continue
+        full := cx.with_self(handle, &cx.pool.list_items(args))
+        for m in slot_methods(cx.env, def):
+            if cx.env.has_body(m):
+                cx.host_pending.get_or_insert(m, []).push(full)
+        todo.extend(direct_supers(cx.pool, cx.env, def, args, handle))
+
+# Records the host codec a private-field type in a boundary value needs:
+# `encode` when the value leaves hd (`out`), `decode` otherwise. A public
+# wrapper still needs the codecs of the private types inside it. The trait
+# values inside it go to `handles`, each a returned handle's key.
+fn note_value(
+    cx: &mut Cx,
+    ty: u32,
+    out: bool,
+    boundary: HostBoundary,
+    handles: &mut Keys,
+) -> Outcome[void]:
+    let mut todo: List[u32] = [ty]
+    let mut seen: Set[u32] = Set::new()
+    while true:
+        let .Some(t) = todo.pop() else:
+            break
+        if !seen.insert(t):
+            continue
+        match cx.pool.get(t):
+            # A trait value reference to a host handle crosses as the
+            # handle, which `host_provider` puts behind a new object.
+            .Ref(inner, _, _) =>
+                if !out && is_trait_value(cx.pool, inner):
+                    # The wrapper builds a handle value; the reference's
+                    # permission stays in the boundary key.
+                    let (provider, value) = match cx.env.host_bridge(inner):
+                        .Some(bridge) => (bridge.adapter, bridge.wire)
+                        .None => (cx.env.host_items().host_provider, inner)
+                    at := cx.pool.list(&[value])
+                    wrap := cx.target(provider, at, NONE)?
+                    entry(cx, t).handle_ref = .Some(wrap.key)
+                todo.push(inner)
+            .Adt(id, args) =>
+                let .Declared(def) = id else:
+                    todo.extend(cx.pool.list_items(args))
+                    continue
+                # A sequence or a map crosses through its traits, before a
+                # private field would send it through its codec.
+                fields := cx.env.data_fields(def)
+                if cx.env.std_kind(def) == .Other && fields.is_some():
+                    match note_collection(cx, t, out)?:
+                        .Some(parts) =>
+                            todo.extend(parts)
+                            continue
+                        .None => pass
+                if boundary != .Abi && cx.env.has_private_field(def):
+                    # The opaque codec defines the entire wire value. Its
+                    # fields need neither codecs nor handles.
+                    note_private(cx, t, out, boundary == .Package)?
+                    continue
+                todo.extend(cx.pool.list_items(args))
+                for field in fields.unwrap_or([]):
+                    todo.push(cx.subst(def, args, field))
+                for variant in cx.env.enum_declared(def).unwrap_or([]):
+                    for field in variant:
+                        todo.push(cx.subst(def, args, field))
+            .TraitValue(_, _, _) => handles.push((t, .Handle(boundary)))
+            _ => pass
+    .Ok(())
+
+fn entry['a, 'b](cx: &'b mut Cx['a], ty: u32) -> &'b mut BoundaryCodecs:
+    cx.out.boundary.get_or_insert(ty, BoundaryCodecs {})
+
+# Records the instances the codec of `ty` calls in direction `out` when it
+# crosses as a sequence or a map, keyed on its traits, and returns the
+# types inside it. `.None` for a type that implements neither `AsSpan` nor
+# `FromMapLiteral`. Cost: one head match per candidate impl, then one
+# selection per method.
+fn note_collection(cx: &mut Cx, ty: u32, out: bool) -> Outcome[List[u32]?]:
+    b := cx.env.host_items().boundary
+    match cx.env.self_fixed_args(cx.pool, b.as_span, ty):
+        .Some(args) if cx.pool.list_len(args) == 1 && cx.implements(b.as_span, ty, args) =>
+            return .Ok(.Some(note_sequence(cx, &b, ty, args, out)?))
+        _ => pass
+    let .Some(args) = cx.env.self_fixed_args(cx.pool, b.from_map, ty) else:
+        return .Ok(.None)
+    if cx.pool.list_len(args) != 2 || !cx.implements(b.from_map, ty, args):
+        return .Ok(.None)
+    .Ok(.Some(note_table(cx, &b, ty, args, out)?))
+
+fn note_sequence(
+    cx: &mut Cx,
+    b: &BoundaryItems,
+    ty: u32,
+    args: u32,
+    out: bool,
+) -> Outcome[List[u32]]:
+    elem := cx.pool.list_at(args, 0)
+    let mut seq = SeqCodec { elem }
+    match cx.out.boundary.get(&ty):
+        .Some(codecs) =>
+            match &codecs.seq:
+                .Some(had) => seq = had.clone()
+                .None => pass
+        .None => pass
+    if out && seq.span.is_empty():
+        seq.span = [
+            cx.method_target(b.as_span, b.span_base, ty, &[elem], NONE, NONE)?,
+            cx.method_target(b.as_span, b.span_len, ty, &[elem], NONE, NONE)?,
+        ]
+    if !out && seq.build.is_empty():
+        seq.build = [
+            cx.target(b.room, EMPTY_LIST, NONE)?,
+            cx.target(b.run_of_room, args, NONE)?,
+            cx.method_target(b.from_list, b.list_with_capacity, ty, &[elem], NONE, NONE)?,
+            cx.method_target(b.from_list, b.extend_run, ty, &[elem], NONE, NONE)?,
+        ]
+    entry(cx, ty).seq = .Some(seq)
+    .Ok([elem])
+
+fn note_table(cx: &mut Cx, b: &BoundaryItems, ty: u32, args: u32, out: bool) -> Outcome[List[u32]]:
+    key := cx.pool.list_at(args, 0)
+    value := cx.pool.list_at(args, 1)
+    let mut table = TableCodec { key, value }
+    match cx.out.boundary.get(&ty):
+        .Some(codecs) =>
+            match &codecs.table:
+                .Some(had) => table = had.clone()
+                .None => pass
+        .None => pass
+    if out && table.walk.is_empty():
+        a := cx.pool.reference(key, false, false)
+        c := cx.pool.reference(value, false, false)
+        pair := cx.pool.list(&[a, c])
+        item := cx.pool.product(pair, NONE)
+        items := cx.pool.list(&[item])
+        map := cx.pool.reference(ty, false, false)
+        let .Some(assoc) = cx.env.trait_assocs(b.iterable).get(0) else:
+            return bug("`Iterable` without its cursor type")
+        open := cx.pool.intern_ty(&.Assoc(assoc, b.iterable, map, items))
+        cursor := close(cx.pool, cx.env, open)
+        option := cx.env.option()
+        if option == NONE:
+            return bug("a boundary map without `Option`")
+        table.cursor = cursor
+        table.next = cx.pool.intern_ty(&.Adt(.Declared(option), items))
+        # The codec drops the cursor once it has walked it.
+        cx.note_drop(cursor, NONE)?
+        table.walk = [
+            cx.method_target(b.iterable, b.into_iter, map, &[item], NONE, NONE)?,
+            cx.method_target(b.exact, b.len, cursor, &[item], NONE, NONE)?,
+            cx.method_target(b.iterator, b.next, cursor, &[item], NONE, NONE)?,
+        ]
+    if !out && table.build.is_empty():
+        both := [key, value]
+        table.build = [
+            cx.method_target(b.from_map, b.map_with_capacity, ty, &both, NONE, NONE)?,
+            cx.method_target(b.from_map, b.insert, ty, &both, NONE, NONE)?,
+        ]
+    entry(cx, ty).table = .Some(table)
+    .Ok([key, value])
+
+## Records the host codecs of an intrinsic lowered as a host operation, at
+## its instance arguments `args`: its parameters leave hd and its result's
+## payload enters it, the directions a host row's method takes
+## (`module.boundary.direction`). Cost: one boundary walk per parameter
+## and the result, once per instance.
+pub fn note_host_intrinsic(cx: &mut Cx, def: u32, args: u32) -> Outcome[void]:
+    let mut handles: Keys = []
+    for p in cx.env.params(def).unwrap_or([]):
+        at := cx.subst(def, args, p)
+        note_value(cx, at, true, .Profile, &mut handles)?
+    let ret = cx.subst(def, args, cx.env.ret(def).unwrap_or(VOID))
+    match cx.pool.get(ret):
+        .Adt(.Declared(s), inner) if s == cx.env.suspend_def() =>
+            if cx.pool.list_len(inner) != 1:
+                return bug("a `Suspend` without one payload type")
+            ret = cx.pool.list_at(inner, 0)
+        _ => pass
+    note_value(cx, ret, false, .Profile, &mut handles)?
+    if handles.is_empty():
+        return .Ok(())
+    bug("a host-operation intrinsic that crosses a trait value")
+
+fn note_private(cx: &mut Cx, ty: u32, out: bool, package: bool) -> Outcome[void]:
+    items := cx.env.host_items()
+    def := if out:
+        if package: items.package_encode else: items.encode
+    else if package:
+        items.package_decode
+    else:
+        items.decode
+    # An outbound codec serializes a borrowed value: one that is not `Copy`
+    # must not gain a second owner while it is encoded.
+    argument := if out: cx.pool.reference(ty, false, false) else: ty
+    args := cx.pool.list(&[argument])
+    target := cx.target(def, args, NONE)?
+    let key: Hash128? = .Some(target.key)
+    let mut at = entry(cx, ty)
+    if out && package:
+        at.package_encode = key
+    else if out:
+        at.encode = key
+    else if package:
+        at.package_decode = key
+    else:
+        at.decode = key
+    .Ok(())
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.boundary_cases.{codecs_of, record, seq_program, table_program}
+    use pkg.mono.collect_cases.{empty, program}
+
+    it("a private type encodes on its way out and decodes on its way in"):
+        for package in [false, true]:
+            let mut p = program()
+            main := p.def("main")
+            hidden := record(&mut p, "Hidden", true, [])
+            # A public wrapper needs the codec of the private type inside.
+            wrapper := record(&mut p, "Wrapper", false, [hidden])
+            send := p.def("Host.send")
+            take := p.def("Host.take")
+            let (host, key) = p.trait_("Host", [send, take])
+            p.method(host, send, &[wrapper], VOID)
+            p.method(host, take, &[], hidden)
+            p.tables.boundaries[host] = if package: .Package else: .Profile
+            p.tables.rows[main] = [key]
+            p.function(main, [], VOID, empty(main))
+            c := codecs_of(p, main)
+            want := if package: ["package_encode", "package_decode"] else: ["encode", "decode"]
+            assert_equal(c.names(hidden), want)
+            assert_equal(c.names(wrapper), [])
+
+    it("a built-in host row lowers its fields and needs no codec"):
+        let mut p = program()
+        main := p.def("main")
+        hidden := record(&mut p, "Hidden", true, [])
+        take := p.def("Host.take")
+        let (host, key) = p.trait_("Host", [take])
+        p.method(host, take, &[hidden], hidden)
+        p.tables.rows[main] = [key]
+        p.function(main, [], VOID, empty(main))
+        c := codecs_of(p, main)
+        assert_equal(c.names(hidden), [])
+        assert_equal(c.collected.table.item, [main])
+        assert(c.collected.host_traits.contains(&host))
+
+    it("a returned handle's methods and a supertrait's cross too"):
+        for package in [false, true]:
+            let mut p = program()
+            main := p.def("main")
+            near := record(&mut p, "Near", true, [])
+            far := record(&mut p, "Far", true, [])
+            send := p.def("Handle.send")
+            let (handle, held) = p.trait_("Handle", [send])
+            p.method(handle, send, &[near], VOID)
+            old := p.def("Base.old")
+            let (base, above) = p.trait_("Base", [old])
+            p.method(base, old, &[far], VOID)
+            open := p.def("Host.open")
+            let (host, key) = p.trait_("Host", [open])
+            p.method(host, open, &[], held)
+            p.tables.supers[host] = [above]
+            p.tables.boundaries[host] = if package: .Package else: .Abi
+            p.tables.boundaries[handle] = .Profile
+            p.tables.rows[main] = [key]
+            p.function(main, [], VOID, empty(main))
+            c := codecs_of(p, main)
+            # A supertrait crosses as its table does. A handle selects its own
+            # row, unless a package boundary covers it.
+            assert_equal(c.names(far), if package: ["package_encode"] else: [])
+            assert_equal(c.names(near), [if package: "package_encode" else: "encode"])
+            for t in [handle, base, host]:
+                assert(c.collected.host_traits.contains(&t))
+
+    it("a sequence crosses by its span on the way out, a new list on the way in"):
+        for (out, back) in [(true, false), (false, true), (true, true)]:
+            let (p, main, list, elem) = seq_program(out, back)
+            c := codecs_of(p, main)
+            let .Some(seq) = &c.collected.boundary[&list].seq else:
+                panic("no sequence codec")
+            assert_equal(seq.elem, elem)
+            assert_equal(seq.span.len(), if out: 2 else: 0)
+            assert_equal(seq.build.len(), if back: 4 else: 0)
+            # The element's own codec follows the list's direction, and the
+            # list, private as it is, has none.
+            let mut want: List[string] = if out: ["encode"] else: []
+            if back:
+                want.push("decode")
+            assert_equal(c.names(elem), want)
+            assert_equal(c.names(list), [])
+
+    it("a map crosses by its cursor on the way out, its inserts on the way in"):
+        for out in [true, false]:
+            let (p, main, map, key, value) = table_program(out)
+            c := codecs_of(p, main)
+            let .Some(table) = &c.collected.boundary[&map].table else:
+                panic("no table codec")
+            assert_equal((table.key, table.value), (key, value))
+            assert_equal(table.walk.len(), if out: 3 else: 0)
+            assert_equal(table.build.len(), if out: 0 else: 2)
+            assert_equal(c.names(value), [if out: "encode" else: "decode"])

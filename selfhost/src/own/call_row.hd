@@ -1,0 +1,196 @@
+## A call's temporary context owns its row's provider data: a port of
+## `hd_tir::own::call_row`. The copy and the context's last use are two
+## statements. The last provider of a scope may instead hand its owner to
+## the call at the scope's end: its conditional `Release` leaves the
+## ordinary `Drop` in place unless lowering picks that exact provider for
+## that call.
+use std.testing.assert_equal
+use pkg.own.cold.sub_bodies
+use pkg.own.cx.OwnCx
+use pkg.tir.body.{Body, Place, is_const, word}
+use pkg.tir.builder.builder
+use pkg.tir.count.{AT_OPERATION, Info, PART_OPERAND, PART_ROW, R_LAST_USE, boundary}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.tag.{
+    AWAIT,
+    BLOCK,
+    CALL,
+    CALL_VALUE,
+    DEFAULT_CALL,
+    DROP,
+    LOAN_END,
+    RELEASE,
+    RETAIN,
+    SCOPE,
+    WITH,
+}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{POISON, STRING, VOID}
+
+## One count statement a body must have: its tag, the instruction it
+## counts for, and its record.
+pub struct Wanted:
+    pub tag: u8
+    pub target: u32
+    pub info: Info
+
+pub fn wanted(tag: u8, target: u32, at: u32, part: u32, index: u32, reason: u32) -> Wanted:
+    Wanted { tag, target, info: Info { at, part, index, reason } }
+
+fn needs_row(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    tag := b.tags[i]
+    if tag == CALL_VALUE:
+        return cx.function_has_requirement_row(b.value_ty(b.a[i]).unwrap_or(u32(POISON)))
+    if tag == CALL || tag == AWAIT:
+        return b.callee(i).is_some_and(fn(c): cx.call_has_requirement_context(&c))
+    if tag == DEFAULT_CALL:
+        row := b.record(b.a[i])
+        return row.len() >= 2 && cx.call_has_requirement_context(&.Item(row[0], row[1]))
+    false
+
+pub fn counts(b: &Body, cx: *dyn OwnCx, topo: &Topology, out: &mut List[Wanted]) -> void:
+    let mut row_calls: List[bool] = List::filled(b.len(), false)
+    for i in 0..b.len():
+        if needs_row(b, cx, i):
+            row_calls[i] = true
+            out.push(wanted(RETAIN, word(i), AT_OPERATION, PART_ROW, 0, 0))
+            out.push(wanted(RELEASE, word(i), AT_OPERATION, PART_ROW, 0, R_LAST_USE))
+    found := transfers(b, topo).rows
+    if found.is_empty():
+        return
+    # A suspended scope keeps its owners for its cancel blocks.
+    let mut cold: List[bool] = List::filled(b.sub_root.len(), false)
+    for sub in &sub_bodies(b, cx):
+        cold[usize(*sub)] = true
+    for (scope, operand, call) in found:
+        if cold[usize(topo.sub[usize(scope)])] || !row_calls[usize(call)]:
+            continue
+        key := b.extra[usize(b.a[usize(scope)]) + 1 + 2 * usize(operand)]
+        if cx.trait_value(key):
+            out.push(wanted(RELEASE, scope, AT_OPERATION, PART_OPERAND, operand, R_LAST_USE))
+
+pub struct Transfers:
+    ## Each scope, the provider's place in it and the call that may take it.
+    pub rows: List[(u32, u32, u32)] = []
+    pub work: usize = 0
+
+## The scoped owners a call at the end of their scope may take.
+##
+## Cost: one census of the operands and one of the blocks' members, both
+## linear in the body. A tail is read off the tails below it, so no path is
+## joined and nothing recurses.
+pub fn transfers(b: &Body, topo: &Topology) -> Transfers:
+    let mut out = Transfers {}
+    if !b.tags.contains(&WITH):
+        return out
+    n := b.len()
+    # The statement before each, past drops, ended loans and boundary
+    # counts; and per block its last one that is no boundary count.
+    let mut preceding: List[u32] = List::filled(n, NONE)
+    let mut closing: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        out.work += 1
+        if b.tags[i] != BLOCK:
+            continue
+        let last = NONE
+        for m in &b.record(b.a[i]):
+            out.work += 1
+            x := usize(*m)
+            preceding[x] = last
+            if !boundary(b, x):
+                closing[i] = *m
+                if b.tags[x] != DROP && b.tags[x] != LOAN_END:
+                    last = *m
+    let mut uses: List[u32] = List::filled(n, 0)
+    let mut drops: List[u32] = List::filled(n, NONE)
+    let mut tails: List[u32] = List::filled(n, NONE)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        out.work += 1
+        tag := b.tags[i]
+        let dropped = NONE
+        if tag == DROP:
+            p := view(b, b.a[i])
+            if p.whole():
+                dropped = p.value().unwrap_or(NONE)
+        if dropped != NONE && !is_const(dropped):
+            v := usize(dropped)
+            # Two cleanup paths can't share a conditional transfer.
+            if drops[v] == NONE:
+                drops[v] = word(i)
+            else:
+                uses[v] += 2
+        else:
+            operands(b, i, &mut scratch, &mut ops)
+            for op in &ops:
+                out.work += 1
+                if !is_const(op.value):
+                    uses[usize(op.value)] += 1
+        tails[i] = if tag == CALL_VALUE:
+            word(i)
+        else if tag == BLOCK:
+            t := b.b[i]
+            if t != NONE && !is_const(t) && closing[i] == t: tails[usize(t)] else: NONE
+        else if tag == SCOPE && b.record_len(b.b[i]) == 0:
+            tails[usize(b.a[i])]
+        else if tag == WITH:
+            tails[usize(b.b[i])]
+        else:
+            NONE
+    for i in 0..n:
+        if b.tags[i] != WITH || tails[i] == NONE:
+            continue
+        pairs := b.record(b.a[i])
+        for k in 0..pairs.len() / 2:
+            out.work += 1
+            v := pairs[2 * k + 1]
+            if v == NONE || is_const(v) || uses[usize(v)] != 1:
+                continue
+            drop := drops[usize(v)]
+            if (
+                drop != NONE
+                && topo.blk[usize(drop)] == topo.blk[i]
+                && topo.pos[usize(drop)] > topo.pos[i]
+                && preceding[usize(drop)] == word(i)
+            ):
+                out.rows.push((word(i), word(k), tails[i]))
+    out
+
+# `n` scopes in a row, each providing a fresh value to a call at its end.
+fn scopes(n: usize, after: bool) -> Body:
+    ty := u32(STRING)
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    for _ in 0..n:
+        v := b.call(&.Item(7, 0), &[], &.None, ty, 1)
+        f := b.call(&.Item(8, 0), &[], &.None, ty, 1)
+        inner := b.open_block()
+        args := b.call_args_record(&[], &.None)
+        c := b.emit(CALL_VALUE, f, args, ty, 1)
+        body := b.close_block(inner, c, ty, 1)
+        pairs := b.record(&[ty, v])
+        _ := b.emit(WITH, pairs, body, ty, 1)
+        if after:
+            _ := b.call(&.Item(9, 0), &[], &.None, u32(VOID), 1)
+        at := b.place(&Place { root: .Value(v), proj: [] })
+        _ := b.emit(DROP, at, NONE, u32(VOID), 1)
+    end := b.close_block(root, NONE, u32(VOID), 1)
+    b.body.sub_root[0] = end
+    b.body
+
+tests:
+    it("the call at a scope's end may take its provider, unless something runs before the drop"):
+        for (after, n) in [(false, 1usize), (true, 0)]:
+            b := scopes(1, after)
+            assert_equal(transfers(&b, &topology(&b)).rows.len(), n)
+
+    it("reads a body of many scopes in linear work"):
+        let mut each: List[usize] = []
+        for n in [50usize, 500]:
+            b := scopes(n, false)
+            found := transfers(&b, &topology(&b))
+            assert_equal(found.rows.len(), n)
+            each.push((found.work - 2) / n)
+        assert_equal(each[0], each[1])

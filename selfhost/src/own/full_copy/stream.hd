@@ -1,0 +1,848 @@
+## Splits a closed generated concatenation before ordinary inlining: a port
+## of `hd_tir::own::full_copy::stream`. The caller proves what the helpers
+## mean; no name or declaration is read here. Release builds only, as
+## arithmetic on the total width may go.
+##
+## Cost: rows, operand words and new rows once each. Plans cover disjoint
+## straight-line intervals, uses are indexed once, and every change is
+## spliced at once.
+use std.collections.Set
+use std.testing.{assert, assert_equal}
+
+use pkg.tir.body.{
+    Body,
+    CONST_BIT,
+    GENERATED_PIECE,
+    L_ASSIGNED,
+    L_CAPTURED,
+    L_PARAM,
+    L_READ,
+    Place,
+    Proj,
+    READ_BORROW,
+    REF_LOCAL,
+    REF_MUT,
+    is_const,
+    local_place,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.copy.local_words
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.{Edits, Insert, edits, push_record}
+use pkg.tir.stores.{LocalStores, local_stores}
+use pkg.tir.tag.{CALL, IF, NEW_STRUCT, PRIM, P_ADD, P_CONV, P_MUL, P_SUB, READ, REF, STORE}
+use pkg.tir.topo.{Topology, step, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, EMPTY_LIST, STRING, U64, USIZE, VOID}
+
+## The role of a generated text helper's call, as `mark_piece` numbers it.
+pub let OTHER: u8 = 0
+pub let EMPTY: u8 = 1
+pub let FINISH: u8 = 2
+pub let TEXT_WIDTH: u8 = 3
+pub let ALLOCATE: u8 = 4
+pub let ADDRESS: u8 = 5
+pub let TEXT: u8 = 6
+pub let SCALAR: u8 = 7
+pub let WIDTH: u8 = 8
+
+## The role row `i` was marked with.
+pub fn piece(b: &Body, i: usize) -> u8:
+    if b.tags[i] != CALL:
+        return OTHER
+    let .Some(at) = b.call_footer(i) else:
+        return OTHER
+    if b.extra[at] != 0 || b.extra[at + 2] != 0:
+        return OTHER
+    role := b.extra[at + 1] ^ GENERATED_PIECE
+    if role <= u32(WIDTH): u8(role) else: OTHER
+
+# A builder a custom writer fills: its writer calls with the argument that
+# lends it, its local, and the rows that go with it.
+struct Builder:
+    calls: List[(usize, usize)]
+    local: usize
+    cleanup: List[usize]
+
+struct Plan:
+    consumer: usize
+    allocation: usize
+    address: usize
+    writes: List[usize]
+    widths: List[u32]
+    # Per write, the builder whose text it writes, by number.
+    forwarding: List[usize?]
+    anchors: List[usize]
+    cleanup: List[usize]
+
+fn row(w: u32, n: usize) -> usize?:
+    if usize(w) < n: .Some(usize(w)) else: .None
+
+fn number(b: &Body, w: u32) -> u64?:
+    match b.const_of(w):
+        .Some((ty, bits)) if is_const(w) && ty == u32(USIZE) => .Some(bits)
+        _ => .None
+
+fn no_providers(b: &Body, i: usize) -> bool:
+    match b.call_providers(i):
+        .None => true
+        _ => false
+
+# The operand `sum` adds to `offset`.
+fn increment(b: &Body, sum: u32, offset: u32) -> u32?:
+    i := row(sum, b.len())?
+    if b.tags[i] != PRIM || b.a[i] != P_ADD:
+        return .None
+    args := b.record(b.b[i])
+    if args.len() != 2:
+        return .None
+    if args[0] == offset: .Some(args[1]) else if args[1] == offset: .Some(args[0]) else: .None
+
+# Distinct parameters' loans exclude aliases only of their inline storage: a
+# further dereference could follow an owner both records share.
+fn inline_path(b: &Body, from: usize, to: usize) -> bool:
+    for k in from..to:
+        if step(b.extra[k]) == .Deref && k != from:
+            return false
+    true
+
+struct Stream:
+    n: usize
+    kinds: List[u8]
+    writers: List[u64]
+    topo: Topology
+    uses: List[List[usize]]
+    local_uses: List[List[usize]]
+    stores: LocalStores
+    # The parameter whose inline storage each read or reference reaches.
+    source: List[usize?]
+
+# What `b` reaches through locals and values, indexed once.
+fn indexed(
+    b: &Body,
+    kinds: &List[u8],
+    writers: &List[u64],
+    captured: &List[bool],
+    local_loan: fn(u32) -> bool,
+) -> Stream:
+    n := b.len()
+    let mut uses: List[List[usize]] = [for _ in 0..n => []]
+    let mut raw: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        operands(b, i, &mut raw, &mut ops)
+        for op in &ops:
+            uses[usize(op.value)].push(i)
+    stores := local_stores(b)
+    let mut local_uses: List[List[usize]] = [for _ in 0..b.local_ty.len() => []]
+    let mut source: List[usize?] = List::filled(n, .None)
+    let mut named: List[u32] = []
+    for i in 0..n:
+        named.clear()
+        local_words(b, i, fn(l: u32): named.push(l))
+        for l in &named:
+            local_uses[usize(*l)].push(i)
+        if b.tags[i] != READ && b.tags[i] != REF:
+            continue
+        p := view(b, b.a[i])
+        if !inline_path(b, p.from, p.to):
+            continue
+        let reached: usize? = .None
+        match p.root:
+            .Local(w) =>
+                l := usize(w)
+                if (
+                    b.local_flags[l] & L_PARAM != 0
+                    && !captured[l]
+                    && stores.of(l).is_empty()
+                    && local_loan(b.local_ty[l])
+                ):
+                    reached = .Some(l)
+            .Value(v) =>
+                if b.tags[usize(v)] == REF:
+                    reached = source[usize(v)]
+            _ => pass
+        source[i] = reached
+    Stream {
+        n,
+        kinds: kinds.clone(),
+        writers: writers.clone(),
+        topo: topology(b),
+        uses,
+        local_uses,
+        stores,
+        source,
+    }
+
+impl Stream:
+    # Whether call `i` only appends through argument `k`.
+    fn writer(&self, i: usize, k: usize) -> bool:
+        k < 64 && self.writers[i] >> u32(k) & 1 != 0
+
+    fn text_width(&self, b: &Body, text: u32, width: u32) -> bool:
+        match row(width, self.n):
+            .Some(i) => return self.kinds[i] == TEXT_WIDTH && b.call_args(i) == [text]
+            .None => pass
+        if !is_const(text):
+            return false
+        match b.const_of(text):
+            .Some((ty, bits)) if ty == u32(STRING) =>
+                match b.strings.get(usize(bits)):
+                    .Some(s) => number(b, width) == .Some(u64(s.len()))
+                    .None => false
+            _ => false
+
+    # The builder in `local` that call `finish` ends, when only proved
+    # writers touch it.
+    fn certify(&self, b: &Body, finish: usize, local: usize) -> Builder?:
+        if b.local_flags[local] & L_PARAM != 0:
+            return .None
+        stored := self.stores.of(local)
+        if stored.len() != 1:
+            return .None
+        let (at, value) = stored[0]
+        store := usize(at)
+        made := row(value, self.n)?
+        if b.tags[made] != NEW_STRUCT || self.uses[made] != [store]:
+            return .None
+        # The generated `Empty` covers exactly this wrapper of one field: an
+        # aggregate that merely holds an empty buffer proves no empty builder.
+        fields := b.record(b.b[made])
+        if fields.len() != 1:
+            return .None
+        empty := row(fields[0], self.n)?
+        if self.kinds[empty] != EMPTY || self.uses[empty] != [made]:
+            return .None
+        topo := &self.topo
+        block := topo.blk[finish]
+        if block == NONE || topo.blk[store] != block:
+            return .None
+        let mut calls: List[(usize, usize)] = []
+        let mut cleanup = [empty, made, store, finish]
+        for user in &self.local_uses[local]:
+            i := *user
+            if i == store:
+                continue
+            if b.tags[i] != REF || topo.blk[i] != block || !view(b, b.a[i]).whole():
+                return .None
+            cleanup.push(i)
+            if self.uses[i].len() != 1:
+                return .None
+            call := self.uses[i][0]
+            if call == finish:
+                continue
+            if (
+                b.tags[call] != CALL
+                || b.ty[call] != u32(VOID)
+                || !self.uses[call].is_empty()
+                || topo.blk[call] != block
+                || topo.pos[call] <= topo.pos[store]
+                || topo.pos[call] >= topo.pos[finish]
+            ):
+                return .None
+            let lent: usize? = .None
+            args := b.call_args(call)
+            for k in 0..args.len():
+                if args[k] == word(i):
+                    if lent.is_some():
+                        return .None
+                    lent = .Some(k)
+            argument := lent?
+            if !self.writer(call, argument):
+                return .None
+            calls.push((call, argument))
+        # Rows are in evaluation order; the block must agree, rather than be
+        # sorted or assumed.
+        if calls.is_empty():
+            return .None
+        for k in 1..calls.len():
+            if topo.pos[calls[k - 1]._0] >= topo.pos[calls[k]._0]:
+                return .None
+        .Some(Builder { calls, local, cleanup })
+
+    # The rows that go when the custom writers write straight into the
+    # consumer's receiver, or nothing where one could see the difference.
+    fn safe(
+        &self,
+        b: &Body,
+        plan: &Plan,
+        builders: &List[Builder],
+        plain_input: fn(u32) -> bool,
+    ) -> List[usize]?:
+        topo := &self.topo
+        target := b.call_args(plan.consumer)[0]
+        receiver := row(target, self.n)?
+        destination := self.source[receiver]?
+        block := topo.blk[plan.consumer]
+        let mut is_writer: Set[usize] = Set::new()
+        let mut local: Set[usize] = Set::new()
+        let mut changed: Set[usize] = Set::new()
+        let mut found: List[usize] = []
+        let previous: u32? = .None
+        let first: u32? = .None
+        for at in 0..plan.writes.len():
+            let .Some(k) = plan.forwarding[at] else:
+                continue
+            custom := &builders[k]
+            _ := local.insert(custom.local)
+            for (call, argument) in &custom.calls:
+                pos := topo.pos[call]
+                match previous:
+                    .Some(before) if pos <= before => return .None
+                    _ => pass
+                args := b.call_args(call)
+                if is_writer.contains(&call) || b.value_ty(args[argument]) != b.value_ty(target):
+                    return .None
+                _ := is_writer.insert(call)
+                previous = .Some(pos)
+                if first.is_none() || pos < first.unwrap_or(0):
+                    first = .Some(pos)
+                for j in 0..args.len():
+                    if j != argument && !self.disjoint(b, args[j], destination, plain_input):
+                        return .None
+            text := row(b.call_args(plan.writes[at])[2], self.n)?
+            if changed.insert(text):
+                found.push(text)
+        let mut removed_write: Set[usize] = Set::new()
+        for w in &plan.writes:
+            _ := removed_write.insert(*w)
+        # A changed, now empty finish may feed only dead offsets and widths:
+        # no return, observation, other allocation or second append.
+        let next: usize = 0
+        while next < found.len():
+            i := found[next]
+            next += 1
+            for u in &self.uses[i]:
+                user := *u
+                if removed_write.contains(&user) || user == plan.allocation:
+                    continue
+                if (
+                    topo.blk[user] != block
+                    || topo.pos[user] >= topo.pos[plan.consumer]
+                    || !(
+                        self.kinds[user] == TEXT_WIDTH
+                        || (b.tags[user] == PRIM && b.a[user] == P_ADD)
+                    )
+                ):
+                    return .None
+                if changed.insert(user):
+                    found.push(user)
+        start := first?
+        if topo.blk[receiver] != block || topo.pos[receiver] >= start:
+            return .None
+        for at in 0..plan.writes.len():
+            anchor := plan.anchors[at]
+            if topo.blk[anchor] != block:
+                return .None
+            if plan.forwarding[at].is_some():
+                continue
+            # Values and scalar widths must already exist where they go.
+            args := b.call_args(plan.writes[at])
+            for k in 2..args.len():
+                let .Some(i) = row(args[k], self.n) else:
+                    continue
+                if topo.blk[i] != block || topo.pos[i] >= topo.pos[anchor] || changed.contains(&i):
+                    return .None
+        statements := b.record(b.a[usize(block)])
+        for p in usize(start)..usize(topo.pos[plan.consumer]):
+            i := usize(statements[p])
+            tag := b.tags[i]
+            if tag == CALL:
+                if !is_writer.contains(&i) && self.kinds[i] == OTHER:
+                    return .None
+            else if tag == PRIM:
+                op := b.a[i]
+                if op != P_ADD && op != P_SUB && op != P_MUL && op != P_CONV:
+                    return .None
+            else if tag == STORE || tag == READ || tag == REF:
+                place := view(b, b.a[i])
+                scratch := match place.local():
+                    .Some(l) => place.whole() && local.contains(&usize(l))
+                    .None => false
+                if !scratch && (tag == STORE || !self.apart(i, destination)):
+                    return .None
+            else if tag != NEW_STRUCT:
+                return .None
+        for at in &plan.forwarding:
+            match at:
+                .Some(k) =>
+                    for x in &builders[k].cleanup:
+                        found.push(*x)
+                .None => pass
+        .Some(found)
+
+    # Whether row `i` reaches a parameter other than `destination`.
+    fn apart(&self, i: usize, destination: usize) -> bool:
+        match self.source[i]:
+            .Some(l) => l != destination
+            .None => false
+
+    # Whether a writer that takes `arg` cannot reach the destination by it.
+    fn disjoint(
+        &self,
+        b: &Body,
+        arg: u32,
+        destination: usize,
+        plain_input: fn(u32) -> bool,
+    ) -> bool:
+        let .Some(ty) = b.value_ty(arg) else:
+            return false
+        if ty < u32(STRING):
+            return true
+        match row(arg, self.n):
+            .Some(i) => self.apart(i, destination) && plain_input(ty)
+            .None => false
+
+    # The allocation, its address, and the writes between the address and
+    # `consumer`, with each write's width.
+    fn producer(&self, b: &Body, consumer: usize, allocation: usize) -> Plan?:
+        topo := &self.topo
+        text := word(allocation)
+        let address: usize? = .None
+        for u in &self.uses[allocation]:
+            user := *u
+            if user == consumer:
+                continue
+            if self.kinds[user] != ADDRESS || b.call_args(user) != [text] || address.is_some():
+                return .None
+            address = .Some(user)
+        base := address?
+        if topo.blk[base] != topo.blk[consumer] || !no_providers(b, base):
+            return .None
+        statements := b.record(b.a[usize(topo.blk[consumer])])
+        let mut writes: List[usize] = []
+        for p in usize(topo.pos[base]) + 1..usize(topo.pos[consumer]):
+            i := usize(statements[p])
+            args := b.call_args(i)
+            if !(
+                (self.kinds[i] == TEXT && args.len() == 3)
+                || (self.kinds[i] == SCALAR && args.len() == 4)
+            ):
+                return .None
+            if args[0] != word(base) || !no_providers(b, i):
+                return .None
+            writes.push(i)
+        if writes.is_empty() || self.uses[base].len() != writes.len():
+            return .None
+        sizes := b.call_args(allocation)
+        if sizes.len() != 1 || number(b, b.call_args(writes[0])[1]) != .Some(0):
+            return .None
+        let mut widths: List[u32] = List::with_capacity(writes.len())
+        for at in 0..writes.len():
+            args := b.call_args(writes[at])
+            sum := if at + 1 < writes.len(): b.call_args(writes[at + 1])[1] else: sizes[0]
+            width := increment(b, sum, args[1])?
+            known := if self.kinds[writes[at]] == TEXT:
+                self.text_width(b, args[2], width)
+            else:
+                args[3] == width
+            if !known:
+                return .None
+            widths.push(width)
+        .Some(
+            Plan {
+                consumer,
+                allocation,
+                address: base,
+                writes,
+                widths,
+                forwarding: [],
+                anchors: [],
+                cleanup: [],
+            },
+        )
+
+# A copy of call `original` with arguments `args`, before `at`: the value it
+# will have.
+fn insert_call(
+    b: &mut Body,
+    out: &mut Edits,
+    topo: &Topology,
+    at: usize,
+    original: usize,
+    args: &List[u32],
+    n: usize,
+) -> u32:
+    record := b.record(b.b[original])
+    let mut words = args.clone()
+    for k in record.len() - 3..record.len():
+        words.push(record[k])
+    list := push_record(b, &words)
+    k := out.insert(
+        Insert {
+            block: topo.blk[at],
+            pos: topo.pos[at],
+            tag: CALL,
+            a: b.a[original],
+            b: list,
+            ty: b.ty[original],
+            syn: b.syn[original],
+        },
+    )
+    word(n) + k
+
+## Streams each closed concatenation that feeds one append straight into the
+## append's receiver, where that removes a custom writer's own builder.
+## `kinds` gives each row's role (`piece`); `consumers` the calls proved to
+## append a text; `writers` the arguments, by bit, each call only appends
+## through; `local_loan` whether a type is a local reference; and
+## `plain_input` whether a type's payload holds no loan, owner or
+## destructor. Whether anything changed.
+pub fn stream(
+    b: &mut Body,
+    kinds: &List[u8],
+    consumers: &List[bool],
+    writers: &List[u64],
+    local_loan: fn(u32) -> bool,
+    plain_input: fn(u32) -> bool,
+) -> Result[bool, string]:
+    n := b.len()
+    let mut captured: List[bool] = List::filled(b.local_ty.len(), false)
+    for l in &b.cap_local:
+        captured[usize(*l)] = true
+    s := indexed(b, kinds, writers, &captured, local_loan)
+    topo := &s.topo
+    let mut builders: List[Builder] = []
+    let mut builder_of: List[usize?] = List::filled(n, .None)
+    # The reads pass marks even a plain mutable loan `CAPTURED`; the actual
+    # closure captures are in `cap_local`. Those are out from the start, and
+    # each explicit reference is proved through its one consumer.
+    let mut inspected = captured
+    for finish in 0..n:
+        if kinds[finish] != FINISH:
+            continue
+        args := b.call_args(finish)
+        if args.len() != 1 || usize(args[0]) >= n || b.tags[usize(args[0])] != REF:
+            continue
+        place := view(b, b.a[usize(args[0])])
+        let .Some(l) = place.local() else:
+            continue
+        if !place.whole() || inspected[usize(l)]:
+            continue
+        inspected[usize(l)] = true
+        match s.certify(b, finish, usize(l)):
+            .Some(made) =>
+                builder_of[finish] = .Some(builders.len())
+                builders.push(made)
+            .None => pass
+    let mut plans: List[Plan] = []
+    let mut claimed: List[bool] = List::filled(n, false)
+    let mut examined: List[bool] = List::filled(n, false)
+    for consumer in 0..n:
+        if (
+            b.tags[consumer] != CALL
+            || b.ty[consumer] != u32(VOID)
+            || !s.uses[consumer].is_empty()
+            || !consumers[consumer]
+            || !no_providers(b, consumer)
+        ):
+            continue
+        args := b.call_args(consumer)
+        if args.len() != 2 || usize(args[1]) >= n:
+            continue
+        allocation := usize(args[1])
+        if (
+            kinds[allocation] != ALLOCATE
+            || !no_providers(b, allocation)
+            || claimed[allocation]
+            || topo.blk[consumer] == NONE
+            || topo.blk[allocation] != topo.blk[consumer]
+        ):
+            continue
+        # Even a rejected allocation is inspected once when many consumers
+        # observe it, or its use list could be rescanned quadratically.
+        claimed[allocation] = true
+        let .Some(found) = s.producer(b, consumer, allocation) else:
+            continue
+        let mut plan = found
+        for w in &plan.writes:
+            let made: usize? = .None
+            if kinds[*w] == TEXT:
+                text := usize(b.call_args(*w)[2])
+                if text < n:
+                    made = builder_of[text]
+            plan.forwarding.push(made)
+        # Each prefix is flushed right before the custom writer that follows
+        # it; that writer never moves across an argument or another call.
+        plan.anchors = List::filled(plan.writes.len(), consumer)
+        let anchor = consumer
+        let first: usize? = .None
+        let same_block = true
+        let at = plan.writes.len()
+        while at > 0:
+            at -= 1
+            match plan.forwarding[at]:
+                .Some(k) =>
+                    anchor = builders[k].calls[0]._0
+                    pos := usize(topo.pos[anchor])
+                    # Positions index one block's list: a conditional consumer
+                    # cannot redirect a writer of an enclosing block.
+                    if topo.blk[anchor] != topo.blk[consumer] || pos >= usize(topo.pos[consumer]):
+                        same_block = false
+                    else if first.is_none() || pos < first.unwrap_or(0):
+                        first = .Some(pos)
+                .None => pass
+            plan.anchors[at] = anchor
+        if !same_block:
+            continue
+        # Ordinary full-copy motion after inlining handles a closed producer
+        # of scalars and texts: no reservation is added unless a custom
+        # builder goes.
+        let .Some(start) = first else:
+            continue
+        # Forwarding intervals are examined at most once, even when rejected
+        # candidates share a producer or a width.
+        statements := b.record(b.a[usize(topo.blk[consumer])])
+        let fresh = true
+        for p in start..usize(topo.pos[consumer]):
+            i := usize(statements[p])
+            if examined[i]:
+                fresh = false
+                break
+            examined[i] = true
+        if !fresh:
+            continue
+        match s.safe(b, &plan, &builders, plain_input):
+            .Some(cleanup) =>
+                plan.cleanup = cleanup
+                plans.push(plan)
+            .None => pass
+    if plans.is_empty():
+        return .Ok(false)
+    let zero = NONE
+    for k in 0..b.consts.len():
+        if b.consts[k] == (u32(USIZE), 0u64):
+            zero = word(k) | CONST_BIT
+            break
+    if zero == NONE:
+        return .Ok(false)
+    let mut out = edits()
+    let mut gone: List[bool] = List::filled(n, false)
+    for plan in &plans:
+        for i in &plan.cleanup:
+            gone[*i] = true
+        for i in [plan.consumer, plan.allocation, plan.address]:
+            gone[i] = true
+        for i in &plan.writes:
+            gone[*i] = true
+        rewrite(b, &s, plan, &builders, zero, &mut out, &mut gone)
+    for i in 0..n:
+        if gone[i]:
+            out.remove(word(i))
+    _ := out.apply(b, topo)?
+    .Ok(true)
+
+fn rewrite(
+    b: &mut Body,
+    s: &Stream,
+    plan: &Plan,
+    builders: &List[Builder],
+    zero: u32,
+    out: &mut Edits,
+    gone: &mut List[bool],
+) -> void:
+    topo := &s.topo
+    receiver := b.call_args(plan.consumer)[0]
+    let at: usize = 0
+    while at < plan.writes.len():
+        match plan.forwarding[at]:
+            .Some(k) =>
+                for (call, argument) in &builders[k].calls:
+                    let mut args = b.call_args(call)
+                    args[argument] = receiver
+                    _ := insert_call(b, out, topo, call, call, &args, s.n)
+                    gone[call] = true
+                at += 1
+                continue
+            .None => pass
+        start := at
+        # Dynamic text is made already and appends directly; neighbouring
+        # scalars and literals share one sized producer.
+        while at < plan.writes.len() && plan.forwarding[at].is_none():
+            w := plan.writes[at]
+            if s.kinds[w] != SCALAR && !is_const(b.call_args(w)[2]):
+                break
+            at += 1
+        if at == start:
+            at += 1
+        anchor := plan.anchors[start]
+        if at == start + 1 && s.kinds[plan.writes[start]] == TEXT:
+            text := b.call_args(plan.writes[start])[2]
+            _ := insert_call(b, out, topo, anchor, plan.consumer, &[receiver, text], s.n)
+            continue
+        let mut offsets: List[u32] = []
+        let total = zero
+        for k in start..at:
+            offsets.push(total)
+            if k == start:
+                total = plan.widths[k]
+                continue
+            args := push_record(b, &[total, plan.widths[k]])
+            total = (
+                word(s.n)
+                + out.insert(
+                    Insert {
+                        block: topo.blk[anchor],
+                        pos: topo.pos[anchor],
+                        tag: PRIM,
+                        a: P_ADD,
+                        b: args,
+                        ty: u32(USIZE),
+                        syn: b.syn[plan.allocation],
+                    },
+                )
+            )
+        value := insert_call(b, out, topo, anchor, plan.allocation, &[total], s.n)
+        address := insert_call(b, out, topo, anchor, plan.address, &[value], s.n)
+        for k in start..at:
+            w := plan.writes[k]
+            let mut args = b.call_args(w)
+            args[0] = address
+            args[1] = offsets[k - start]
+            _ := insert_call(b, out, topo, anchor, w, &args, s.n)
+        _ := insert_call(b, out, topo, anchor, plan.consumer, &[receiver, value], s.n)
+
+let BUILDER: u32 = 9010
+let BUILDER_REF: u32 = 9011
+let OTHER_REF: u32 = 9012
+
+fn helper(b: &mut TirBuilder, role: u8, args: &List[u32], ty: u8) -> u32:
+    b.call(&.Item(u32(role), EMPTY_LIST), args, &.None, u32(ty), 0)
+
+struct Sample:
+    body: Body
+    kinds: List[u8]
+    writer: usize
+    consumer: usize
+
+impl Sample:
+    fn run(&mut self) -> bool:
+        n := self.body.len()
+        consumers := [for i in 0..n => i == self.consumer]
+        writers := [for i in 0..n => if i == self.writer: 2u64 else: 0]
+        stream(
+            &mut self.body,
+            &self.kinds,
+            &consumers,
+            &writers,
+            fn(_t: u32): true,
+            fn(_t: u32): false
+        )
+            .unwrap()
+
+# `123:123<text>.` appended to a destination, where a custom writer makes the
+# text in its own builder.
+fn sample(observe: bool, wrong_receiver: bool, conditional: bool) -> Sample:
+    us := u32(USIZE)
+    let mut b = builder(99, 0)
+    root := b.open_block()
+    into := if wrong_receiver: OTHER_REF else: BUILDER_REF
+    destination := b.local(into, 0, L_PARAM | L_READ, 0)
+    receiver := b.get(destination, READ_BORROW, into, 0)
+    zero := b.const_value(us, 0)
+    width := b.const_value(us, 3)
+    value := b.const_value(u32(U64), 123)
+    separator := b.const_str(":")
+    suffix := b.const_str(".")
+    one := b.const_value(us, 1)
+    empty := b.call(&.Item(u32(EMPTY), EMPTY_LIST), &[], &.None, 9013, 0)
+    fields := b.record(&[empty])
+    made := b.emit(NEW_STRUCT, NONE, fields, BUILDER, 0)
+    l := b.local(BUILDER, 0, L_READ | L_ASSIGNED | L_CAPTURED, 0)
+    b.set(l, made, 0)
+    place := b.place(&local_place(l))
+    lend := b.emit(REF, place, REF_LOCAL | REF_MUT, BUILDER_REF, 0)
+    writer := b.call(&.Item(80, EMPTY_LIST), &[value, lend], &.None, u32(VOID), 0)
+    if observe:
+        again := b.emit(REF, place, REF_LOCAL | REF_MUT, BUILDER_REF, 0)
+        _ := b.call(&.Item(81, EMPTY_LIST), &[again], &.None, us, 0)
+    last := b.emit(REF, place, REF_LOCAL | REF_MUT, BUILDER_REF, 0)
+    text := helper(&mut b, FINISH, &[last], STRING)
+    let branch: usize? = .None
+    if conditional:
+        branch = .Some(b.open_block())
+    length := helper(&mut b, TEXT_WIDTH, &[text], USIZE)
+    let mut offsets = [zero]
+    for w in [width, one, width, length, one]:
+        offsets.push(b.prim(P_ADD, &[offsets[offsets.len() - 1], w], us, 0))
+    allocation := helper(&mut b, ALLOCATE, &[offsets[5]], STRING)
+    address := helper(&mut b, ADDRESS, &[allocation], USIZE)
+    _ := helper(&mut b, SCALAR, &[address, zero, value, width], u8(VOID))
+    _ := helper(&mut b, TEXT, &[address, offsets[1], separator], u8(VOID))
+    _ := helper(&mut b, SCALAR, &[address, offsets[2], value, width], u8(VOID))
+    _ := helper(&mut b, TEXT, &[address, offsets[3], text], u8(VOID))
+    _ := helper(&mut b, TEXT, &[address, offsets[4], suffix], u8(VOID))
+    consumer := helper(&mut b, OTHER, &[receiver, allocation], u8(VOID))
+    match branch:
+        .Some(mark) =>
+            yes := b.close_block(mark, NONE, u32(VOID), 0)
+            arms := b.record(&[yes, NONE])
+            condition := b.const_value(u32(BOOL), 1)
+            _ := b.emit(IF, condition, arms, u32(VOID), 0)
+        .None => pass
+    end := b.close_block(root, NONE, u32(VOID), 0)
+    body := b.finish(end, &[], &[]).unwrap()
+    kinds := [for i in 0..body.len() => role_of(&body, i)]
+    Sample { body, kinds, writer: usize(writer), consumer: usize(consumer) }
+
+fn role_of(b: &Body, i: usize) -> u8:
+    def := called(b, i)
+    if def <= u32(WIDTH): u8(def) else: OTHER
+
+# The item call `i` calls, `NONE` for another row.
+fn called(b: &Body, i: usize) -> u32:
+    if b.tags[i] != CALL:
+        return NONE
+    match b.callee(i):
+        .Some(.Item(def, _)) => def
+        _ => NONE
+
+tests:
+    it("retargets a custom writer in place after its prefix"):
+        let mut s = sample(false, false, false)
+        assert(s.run())
+        b := &s.body
+        topo := topology(b)
+        let writer: usize = 0
+        let mut appends: List[usize] = []
+        let mut allocated: usize = 0
+        let mut scalars: usize = 0
+        for i in 0..b.len():
+            def := called(b, i)
+            assert(def != u32(EMPTY) && def != u32(FINISH))
+            if def == 80:
+                writer = i
+            else if def == u32(OTHER):
+                appends.push(i)
+            else if def == u32(ALLOCATE):
+                allocated += 1
+            else if def == u32(SCALAR):
+                scalars += 1
+        assert_equal(b.tags[usize(b.call_args(writer)[1])], READ)
+        # Three neighbours share one reservation; the last literal appends
+        # directly after the writer.
+        assert_equal((allocated, scalars, appends.len()), (1, 2, 2))
+        assert(topo.pos[appends[0]] < topo.pos[writer])
+        assert(topo.pos[writer] < topo.pos[appends[1]])
+
+    it("keeps an observed builder, another receiver or a conditional consumer"):
+        for (observe, wrong, conditional) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ]:
+            let mut s = sample(observe, wrong, conditional)
+            before := s.body.clone()
+            assert(!s.run())
+            assert(s.body.a == before.a && s.body.b == before.b)
+            assert(s.body.extra == before.extra)
+
+    it("a further dereference may reach storage two loans share"):
+        let mut b = builder(1, 0)
+        shared := b.place(&Place { root: .Local(0), proj: [Proj.Deref, .Field(0), .Deref] })
+        inline := b.place(&Place { root: .Local(0), proj: [Proj.Deref, .Variant(2), .Field(0)] })
+        start := usize(shared) + 3
+        assert(!inline_path(&b.body, start, start + 3))
+        next := usize(inline) + 3
+        assert(inline_path(&b.body, next, next + 3))

@@ -1,0 +1,910 @@
+## Integer ranges and the two proofs that read them, a port of
+## `hd_opt::prove::signs`, whose module comment gives the soundness of each
+## rule: which signed `/` and `%` divide nonnegative operands ([`NONNEG`],
+## as Go's `prove` in `simplifyBlock`), and, where arithmetic is checked,
+## which `+`, `-`, `*` and `-x` have an exact result within their type
+## ([`EXACT`], LLVM's `nsw`/`nuw` inference from `ConstantRange`).
+##
+## A local's range is the hull of every value stored to it. The locals a
+## store reads form a graph, whose strongly connected components (Tarjan)
+## are decided callees first; one that reads itself is decided in two
+## rounds, as an inductive proof: at its type's whole range, then with the
+## nonnegative part of that round's hull assumed and checked.
+##
+## Cost: each store's value walked once for the graph, Tarjan over the
+## locals, and at most three evaluations of each instruction.
+use pkg.opt.prove.facts.{
+    Counter,
+    EXACT,
+    Facts,
+    NONNEG,
+    entry_test,
+    prim_op,
+    read_local,
+    value_field,
+}
+use pkg.opt.wide.{Wide, ZERO, wide, wide_signed}
+use pkg.tir.body.{
+    Body,
+    L_CAPTURED_ASSIGNED,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    is_const,
+    word,
+}
+use pkg.tir.facts.local_read
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    BREAK,
+    COERCE,
+    C_IDENTITY,
+    IF,
+    LOOP,
+    NEW_STRUCT,
+    PRIM,
+    P_ADD,
+    P_BIT_AND,
+    P_BIT_OR,
+    P_BIT_XOR,
+    P_CONV,
+    P_DIV,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_MUL,
+    P_NEG,
+    P_REM,
+    P_SELECT,
+    P_SHR,
+    P_SUB,
+    READ,
+    SCOPE,
+}
+use pkg.tir.topo.{csr, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{I16, I32, I64, I8, U16, U32, U8, USIZE}
+
+# A closed interval of exact integer values.
+@derive(Eq)
+struct Span:
+    lo: Wide
+    hi: Wide
+
+impl Span:
+    fn hull(&self, o: &Span) -> Span:
+        Span { lo: self.lo.min(&o.lo), hi: self.hi.max(&o.hi) }
+
+    fn within(&self, o: &Span) -> bool:
+        !self.lo.less(&o.lo) && !o.hi.less(&self.hi)
+
+    fn nonneg(&self) -> bool:
+        !self.lo.is_negative()
+
+    fn is_empty(&self) -> bool:
+        self.hi.less(&self.lo)
+
+fn point(c: Wide) -> Span:
+    Span { lo: c, hi: c }
+
+# Every value.
+let ANY: Span = Span {
+    lo: Wide { hi: -0x7FFF_FFFF_FFFF_FFFF, lo: 0 },
+    hi: Wide { hi: 0x7FFF_FFFF_FFFF_FFFF, lo: 0 },
+}
+
+let U64_MAX: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+# An integer type.
+struct Int:
+    bits: u32
+    signed: bool
+
+fn is_signed(t: u32) -> bool:
+    t <= u32(I64)
+
+fn is_integer(t: u32) -> bool:
+    t <= u32(USIZE)
+
+fn int(t: u32, usize_bits: u32) -> Int?:
+    if !is_integer(t):
+        return .None
+    let bits: u32 = (if t == u32(I8) || t == u32(U8):
+        8
+    else if t == u32(I16) || t == u32(U16):
+        16
+    else if t == u32(I32) || t == u32(U32):
+        32
+    else if t == u32(USIZE):
+        usize_bits
+    else:
+        64)
+    .Some(Int { bits, signed: is_signed(t) })
+
+impl Int:
+    fn full(&self) -> Span:
+        let top: u64 = if self.bits == 64: U64_MAX else: (1u64 << self.bits) - 1
+        if !self.signed:
+            return Span { lo: ZERO, hi: wide(top) }
+        half := wide(top / 2)
+        Span { lo: half.neg().sub(&wide(1)), hi: half }
+
+    # The interval where it fits, else the whole type: the arithmetic
+    # wraps.
+    fn fit(&self, s: &Span) -> Span:
+        full := self.full()
+        if s.within(&full): *s else: full
+
+    # The interval within the type, for an operation that traps rather
+    # than leave it.
+    fn clamp(&self, s: &Span) -> Span:
+        full := self.full()
+        cut := Span { lo: s.lo.max(&full.lo), hi: s.hi.min(&full.hi) }
+        if cut.is_empty(): full else: cut
+
+# One instruction's evaluation: its span, the round that computed it, and
+# whether it read a member of the component that round decided.
+struct Entry:
+    span: Span
+    round: u32
+    dep: bool
+
+# A loop's first store of `i + c` after its test `i < n` (`strict`) or
+# `i <= n`.
+struct Guard:
+    local: usize
+    test: u32
+    store: u32
+    value: u32
+    bound: u32
+    strict: bool
+
+# A unit induction: its loop, its initial value and its bound.
+struct Rise:
+    l: u32
+    initial: u32
+    len: u32
+
+struct Signs:
+    bits: u32
+    checked: bool
+    # Each candidate local's component, `NONE` for any other local.
+    comp: List[u32]
+    fact: List[Span?]
+    # A member's assumption in the second round.
+    assumed: List[Span?]
+    memo: List[Entry?]
+    # The values each block's `Break`s carry out of it.
+    exit_at: List[u32]
+    exits: List[u32]
+    guards: List[Guard] = []
+    # Each instruction's guard as the store of one, or `NONE`.
+    guard_at: List[u32]
+    # The induction each place counts in, with its loop: a fact never
+    # leaks to another use of the storage.
+    rising: Map[Counter, Rise] = {}
+    # Each unit induction's increment.
+    increments: List[u32] = []
+    # The component being decided, its first round and this round.
+    scc: u32 = NONE
+    first: u32 = NONE
+    round: u32 = 0
+    # The rounds whose assumption failed.
+    refused: List[bool] = [false]
+    # Instructions on the evaluation stack.
+    open: List[bool]
+
+fn division(b: &Body, i: usize) -> bool:
+    op := prim_op(b, i)
+    (op == P_DIV || op == P_REM) && is_signed(b.ty[i])
+
+fn sum(b: &Body, i: usize) -> bool:
+    op := prim_op(b, i)
+    (op == P_ADD || op == P_SUB || op == P_MUL || op == P_NEG) && is_integer(b.ty[i])
+
+## Whether `b` has a signed `/` or `%`, and whether it has an integer `+`,
+## `-`, `*` or unary `-`.
+pub fn census(b: &Body) -> (bool, bool):
+    let divides = false
+    let sums = false
+    for i in 0..b.len():
+        divides = divides || division(b, i)
+        sums = sums || sum(b, i)
+        if divides && sums:
+            break
+    (divides, sums)
+
+## Marks each signed `/` and `%` whose operands are nonnegative when
+## `divisions`, and where arithmetic is `checked`, each `+`, `-`, `*` and
+## unary `-` whose exact result is within its type.
+pub fn run(p: &mut Facts, divisions: bool, checked: bool) -> void:
+    let mut s = signs(p, checked)
+    s.decide(p)
+    s.scc = NONE
+    s.first = NONE
+    let mut guard_of: Map[u32, usize] = {}
+    if checked:
+        for k in 0..s.guards.len():
+            guard_of[s.guards[k].value] = k
+    let mut marks: List[(usize, u32)] = []
+    for i in 0..p.b.len():
+        if divisions && division(&p.b, i):
+            ops := p.b.record(p.b.b[i])
+            if ops.len() != 2:
+                continue
+            if s.is_nonneg(p, ops[0]) && s.is_nonneg(p, ops[1]):
+                marks.push((i, NONNEG))
+        else if checked && sum(&p.b, i):
+            if s.exact(p, i, guard_of.get(&word(i)).copied()):
+                marks.push((i, EXACT))
+    for (i, bit) in &marks:
+        p.b.a[i] = p.b.a[i] | bit
+
+fn signs(p: &Facts, checked: bool) -> Signs:
+    b := &p.b
+    locals := b.local_ty.len()
+    n := b.len()
+    stores := &p.sets.stores
+    let mut comp: List[u32] = List::filled(locals, NONE)
+    for l in 0..locals:
+        if (
+            !is_integer(b.local_ty[l])
+            || b.local_flags[l] & (L_PARAM | L_CAPTURED_ASSIGNED) != 0
+            || p.sets.referenced[l]
+            || stores.count(l) == 0
+        ):
+            continue
+        let whole = true
+        for k in 0..stores.count(l):
+            if stores.get(l, k)._1 == NONE:
+                whole = false
+                break
+        if whole:
+            comp[l] = 0
+    for (_, l, _) in &b.storage:
+        comp[usize(l)] = NONE
+    let mut pairs: List[(u32, u32)] = []
+    for x in 0..n:
+        if b.tags[x] == BREAK && b.b[x] != NONE:
+            blk := b.label_inst.get(usize(b.a[x])).unwrap_or(NONE)
+            if usize(blk) < n:
+                pairs.push((blk, b.b[x]))
+    let (exit_at, exits) = csr(n, &pairs)
+    let mut s = Signs {
+        bits: p.cx.usize_bits(),
+        checked,
+        comp,
+        fact: List::filled(locals, .None),
+        assumed: List::filled(locals, .None),
+        memo: List::filled(n, .None),
+        exit_at,
+        exits,
+        guard_at: List::filled(n, NONE),
+        open: List::filled(n, false),
+    }
+    s.loop_guards(p)
+    s
+
+impl Signs:
+    fn int(&self, t: u32) -> Int?:
+        int(t, self.bits)
+
+    # The canonical loops' guarded increments: a loop's entry test `i < n`
+    # or `i <= n`, a conjunct of it where the iteration runs on true, or its
+    # negation where it runs on false; every store of `i` in the loop
+    # listed in the iteration, the first of them `i = i + c`.
+    fn loop_guards(&mut self, p: &Facts) -> void:
+        b := &p.b
+        topo := &p.topo
+        for x in 0..b.len():
+            if b.tags[x] != LOOP || p.awaits[usize(topo.sub[x])]:
+                continue
+            l := word(x)
+            match p.induction_of(l):
+                .Some(ind) =>
+                    self.rising[ind.current] = Rise { l, initial: ind.initial, len: ind.len }
+                    self.increments.push(ind.increment)
+                .None => pass
+            let .Some((test, iteration, leaves)) = entry_test(b, topo, l) else:
+                continue
+            let cond = b.a[usize(test)]
+            while !leaves && !is_const(cond) && b.tags[usize(cond)] == AND:
+                cond = b.a[usize(cond)]
+            let .Some((local, bound, strict)) = self.test_bound(p, cond, leaves) else:
+                continue
+            body := b.a[x]
+            after := topo.pos[usize(test)]
+            # Where each store of the local runs in an iteration: the
+            # iteration block's statements, then the body's after the test.
+            let first: (u32, u32, u32, u32) = (NONE, NONE, NONE, NONE)
+            let listed = true
+            for k in 0..p.sets.stores.count(local):
+                let (st, v) = p.sets.stores.get(local, k)
+                if !p.nest.in_loop(st, l):
+                    continue
+                blk := topo.blk[usize(st)]
+                pos := topo.pos[usize(st)]
+                let part: u32 = 0
+                if blk != iteration:
+                    if blk != body || pos <= after:
+                        listed = false
+                        break
+                    part = 1
+                if part < first._0 || (part == first._0 && pos < first._1):
+                    first = (part, pos, st, v)
+            if listed && first._0 != NONE && self.increment(b, first._3, local).is_some():
+                self.guard_at[usize(first._2)] = word(self.guards.len())
+                self.guards.push(
+                    Guard { local, test, store: first._2, value: first._3, bound, strict },
+                )
+        self.increments.sort()
+
+    # The candidate local `i`, the bound `n` and whether it is strict, of a
+    # comparison that holds `i < n` or `i <= n`: `cond` itself, or its
+    # negation.
+    fn test_bound(&self, p: &Facts, cond: u32, negated: bool) -> (usize, u32, bool)?:
+        b := &p.b
+        if is_const(cond):
+            return .None
+        i := usize(cond)
+        op := prim_op(b, i)
+        if op != P_LT && op != P_LE && op != P_GT && op != P_GE || b.record_len(b.b[i]) != 2:
+            return .None
+        x := b.extra[usize(b.b[i]) + 1]
+        y := b.extra[usize(b.b[i]) + 2]
+        # `x < y`, `x <= y` and the negations of `>=` and `>` keep the order.
+        forward := (op == P_LT || op == P_LE) != negated
+        strict := (op == P_LT || op == P_GT) != negated
+        low := if forward: x else: y
+        high := if forward: y else: x
+        local := self.candidate_read(b, low)?
+        # Rust compares widths and signs, which tell `u32` from no other
+        # type but a 32-bit `usize`.
+        a := self.int(b.value_ty(high)?)?
+        c := self.int(b.local_ty[local])?
+        if a.bits == c.bits && a.signed == c.signed: .Some((local, high, strict)) else: .None
+
+    fn candidate_read(&self, b: &Body, r: u32) -> usize?:
+        l := read_local(b, r)?
+        if self.comp[l] != NONE: .Some(l) else: .None
+
+    # The positive constant `c` of `v = i + c` or `c + i`.
+    fn increment(&self, b: &Body, v: u32, local: usize) -> Wide?:
+        if is_const(v) || prim_op(b, usize(v)) != P_ADD || b.record_len(b.b[usize(v)]) != 2:
+            return .None
+        x := b.extra[usize(b.b[usize(v)]) + 1]
+        y := b.extra[usize(b.b[usize(v)]) + 2]
+        c := self.konst(b, if is_const(x): x else: y)?
+        read := read_local(b, if is_const(x): y else: x)
+        if read == .Some(local) && ZERO.less(&c): .Some(c) else: .None
+
+    # The value of integer constant `r`.
+    fn konst(&self, b: &Body, r: u32) -> Wide?:
+        let (ty, bits) = b.const_of(r)?
+        t := self.int(ty)?
+        low := if t.bits == 64: bits else: bits & ((1u64 << t.bits) - 1)
+        if t.signed && low >> (t.bits - 1) == 1:
+            full := if t.bits == 64: Wide { hi: 1, lo: 0 } else: wide(1u64 << t.bits)
+            return .Some(wide(low).sub(&full))
+        .Some(wide(low))
+
+    # The values instruction `i`'s span follows from, by its kind; `false`
+    # for a leaf, whose span is its own.
+    fn operands(&self, p: &Facts, i: usize, out: &mut List[u32]) -> bool:
+        b := &p.b
+        out.clear()
+        tag := b.tags[i]
+        if tag == PRIM:
+            let skip = prim_op(b, i) == P_SELECT
+            for r in b.record(b.b[i]):
+                # A select's condition decides nothing of its span.
+                if !skip:
+                    out.push(r)
+                skip = false
+        else if tag == READ:
+            match struct_field(b, i):
+                .Some(v) => out.push(v)
+                .None =>
+                    # An induction's read follows from its initial value and
+                    # bound.
+                    match self.rise_of(p, i):
+                        .Some((initial, len)) =>
+                            out.push(initial)
+                            out.push(len)
+                        .None => return false
+        else if tag == COERCE:
+            if b.coercion(i) != C_IDENTITY:
+                return false
+            out.push(b.a[i])
+        else if tag == BLOCK:
+            if b.b[i] != NONE:
+                out.push(b.b[i])
+            for k in usize(self.exit_at[i])..usize(self.exit_at[i + 1]):
+                out.push(self.exits[k])
+        else if tag == SCOPE:
+            out.push(b.a[i])
+        else if tag == IF:
+            for r in b.record(b.b[i]):
+                out.push(r)
+        else:
+            return false
+        true
+
+    # The initial value and the bound of the induction that read `i` reads
+    # in its loop.
+    fn rise_of(&self, p: &Facts, i: usize) -> (u32, u32)?:
+        b := &p.b
+        if self.rising.is_empty() || b.tags[i] != READ || struct_field(b, i).is_some():
+            return .None
+        place := p.counters.place(b, word(i))?
+        match self.rising.get(&place):
+            .Some(r) if p.nest.in_loop(word(i), r.l) => .Some((r.initial, r.len))
+            _ => .None
+
+    # Each component in callee-first order (Tarjan's), the locals the
+    # stores of each local read as its edges; then each decided.
+    fn decide(&mut self, p: &Facts) -> void:
+        b := &p.b
+        locals := self.comp.len()
+        let mut seen: List[u32] = List::filled(b.len(), NONE)
+        let mut pairs: List[(u32, u32)] = []
+        let mut stack: List[u32] = []
+        let mut ops: List[u32] = []
+        for l in 0..locals:
+            if self.comp[l] == NONE:
+                continue
+            for k in 0..p.sets.stores.count(l):
+                let (x, v) = p.sets.stores.get(l, k)
+                stack.push(v)
+                if self.guard_at[usize(x)] != NONE:
+                    stack.push(self.guards[usize(self.guard_at[usize(x)])].bound)
+                while true:
+                    let .Some(r) = stack.pop() else:
+                        break
+                    if is_const(r) || seen[usize(r)] == word(l):
+                        continue
+                    seen[usize(r)] = word(l)
+                    p.scan(1)
+                    match self.candidate_read(b, r):
+                        .Some(m) =>
+                            pairs.push((word(l), word(m)))
+                            # An induction's read also reads its initial
+                            # value and bound.
+                            if !self.operands(p, usize(r), &mut ops):
+                                continue
+                        .None => _ := self.operands(p, usize(r), &mut ops)
+                    for o in &ops:
+                        stack.push(*o)
+        let (at, to) = csr(locals, &pairs)
+        # Tarjan, iterative: a local and its next edge.
+        let mut index: List[u32] = List::filled(locals, NONE)
+        let mut low: List[u32] = List::filled(locals, 0)
+        let mut on: List[bool] = List::filled(locals, false)
+        let mut members: List[usize] = []
+        let mut work: List[(usize, usize)] = []
+        let next: u32 = 0
+        let comps: u32 = 0
+        for root in 0..locals:
+            if self.comp[root] == NONE || index[root] != NONE:
+                continue
+            work.push((root, usize(at[root])))
+            while !work.is_empty():
+                top := work.len() - 1
+                let (v, k) = work[top]
+                if index[v] == NONE:
+                    index[v] = next
+                    low[v] = next
+                    next += 1
+                    members.push(v)
+                    on[v] = true
+                if k < usize(at[v + 1]):
+                    work[top] = (v, k + 1)
+                    w := usize(to[k])
+                    if index[w] == NONE:
+                        work.push((w, usize(at[w])))
+                    else if on[w] && index[w] < low[v]:
+                        low[v] = index[w]
+                    continue
+                _ := work.pop()
+                if !work.is_empty():
+                    u := work[work.len() - 1]._0
+                    if low[v] < low[u]:
+                        low[u] = low[v]
+                if low[v] != index[v]:
+                    continue
+                comps += 1
+                let mut mine: List[usize] = []
+                while true:
+                    let .Some(w) = members.pop() else:
+                        break
+                    on[w] = false
+                    self.comp[w] = comps
+                    mine.push(w)
+                    if w == v:
+                        break
+                let cyclic = mine.len() > 1
+                for e in usize(at[v])..usize(at[v + 1]):
+                    cyclic = cyclic || usize(to[e]) == v
+                self.decide_component(p, comps, &mine, cyclic)
+
+    fn decide_component(&mut self, p: &Facts, id: u32, members: &List[usize], cyclic: bool) -> void:
+        self.scc = id
+        self.next_round()
+        self.first = self.round
+        first := self.hulls(p, members)
+        let below = false
+        let assumable = true
+        let mut assume: List[Span] = []
+        for s in &first:
+            match s:
+                .Some(s) =>
+                    below = below || !s.nonneg()
+                    assumable = assumable && !s.hi.is_negative()
+                    assume.push(Span { lo: s.lo.max(&ZERO), hi: s.hi })
+                .None => assumable = false
+        if !cyclic || !below || !assumable:
+            self.settle(&p.b, members, &first)
+            return
+        for k in 0..members.len():
+            self.assumed[members[k]] = .Some(assume[k])
+        self.next_round()
+        second := self.hulls(p, members)
+        let held = true
+        for k in 0..second.len():
+            match second[k]:
+                .Some(s) => held = held && s.within(&assume[k])
+                .None => pass
+        if held:
+            self.settle(&p.b, members, &second)
+        else:
+            self.refused[usize(self.round)] = true
+            self.settle(&p.b, members, &first)
+            # What is evaluated from here on is not the refused round's.
+            self.next_round()
+
+    fn settle(&mut self, b: &Body, members: &List[usize], spans: &List[Span?]) -> void:
+        for k in 0..members.len():
+            m := members[k]
+            self.fact[m] = .Some(spans[k].unwrap_or(self.whole(b, m)))
+            self.assumed[m] = .None
+
+    fn next_round(&mut self) -> void:
+        self.round += 1
+        self.refused.push(false)
+
+    # Each member's hull of its stored values in this round; `.None` for one
+    # no store reaches with a value.
+    fn hulls(&mut self, p: &Facts, members: &List[usize]) -> List[Span?]:
+        let mut out: List[Span?] = []
+        for m in members:
+            let hull: Span? = .None
+            for k in 0..p.sets.stores.count(*m):
+                let (x, v) = p.sets.stores.get(*m, k)
+                g := self.guard_at[usize(x)]
+                span := if g == NONE: self.eval(p, v) else: self.guarded(p, *m, v, usize(g))
+                match span:
+                    .None =>
+                        hull = .Some(self.whole(&p.b, *m))
+                        break
+                    .Some(s) =>
+                        if !s.is_empty():
+                            hull = match hull:
+                                .Some(h) => .Some(h.hull(&s))
+                                .None => .Some(s)
+            out.push(hull)
+        out
+
+    # The span of `i + c` stored where the loop's test held: `i` at most
+    # `n - 1` (or `n`), so the sum fits whenever `n`'s largest value plus
+    # `c` does. An empty span when the test never holds.
+    fn guarded(&mut self, p: &Facts, local: usize, v: u32, g: usize) -> Span?:
+        t := self.int(p.b.local_ty[local])?
+        s := self.guarded_sum(p, local, v, g)?
+        if s.is_empty() || s.within(&t.full()): .Some(s) else: self.eval(p, v)
+
+    # The exact interval of the guarded `i + c`, or `.None` when `v` is not
+    # that sum.
+    fn guarded_sum(&mut self, p: &Facts, local: usize, v: u32, g: usize) -> Span?:
+        c := self.increment(&p.b, v, local)?
+        n := self.eval(p, self.guards[g].bound)?
+        i := self.local(&p.b, local)
+        last := if self.guards[g].strict: n.hi.sub(&wide(1)) else: n.hi
+        .Some(Span { lo: i.lo.add(&c), hi: i.hi.min(&last).add(&c) })
+
+    fn is_nonneg(&mut self, p: &Facts, r: u32) -> bool:
+        match self.eval(p, r):
+            .Some(s) => s.nonneg()
+            .None => false
+
+    # Whether the exact result of sum `i` is within its type, once every
+    # local is decided: a unit induction's increment; the sum that a loop's
+    # test guards, where the test dominates it; or one whose operands'
+    # ranges keep it in range.
+    fn exact(&mut self, p: &Facts, i: usize, g: usize?) -> bool:
+        b := &p.b
+        let .Some(t) = self.int(b.ty[i]) else:
+            return false
+        at := word(i)
+        k := self.increments.partition_point(fn(x: &u32) -> bool: *x < at)
+        if self.increments.get(k) == .Some(at):
+            return true
+        match g:
+            .Some(g) =>
+                if p.dominates(self.guards[g].test, at):
+                    match self.guarded_sum(p, self.guards[g].local, at, g):
+                        .Some(s) if s.is_empty() || s.within(&t.full()) => return true
+                        _ => pass
+            .None => pass
+        ops := b.record(b.b[i])
+        if ops.is_empty() || ops.len() > 2:
+            return false
+        # Both operands are evaluated before either is judged: the second
+        # may settle what the first read.
+        x := self.eval(p, ops[0])
+        y := if ops.len() == 2: self.eval(p, ops[1]) else: x
+        match (x, y):
+            (.Some(x), .Some(y)) =>
+                match self.sum_range(p, prim_op(b, i), &ops, &x, &y):
+                    .Some(s) => s.within(&t.full())
+                    .None => false
+            _ => false
+
+    # The exact interval of `+`, `-`, `*` or unary `-` on operands in `x`
+    # and `y` (`x` twice for unary `-`).
+    fn sum_range(&self, p: &Facts, op: u32, ops: &List[u32], x: &Span, y: &Span) -> Span?:
+        if op == P_ADD:
+            return .Some(Span { lo: x.lo.add(&y.lo), hi: x.hi.add(&y.hi) })
+        if op == P_SUB:
+            return .Some(Span { lo: x.lo.sub(&y.hi), hi: x.hi.sub(&y.lo) })
+        if op == P_NEG:
+            return .Some(Span { lo: x.hi.neg(), hi: x.lo.neg() })
+        if op != P_MUL:
+            return .None
+        if same(p, ops):
+            # A value times itself is never negative.
+            low := x.lo.mul(&x.lo)
+            high := x.hi.mul(&x.hi)
+            across := !ZERO.less(&x.lo) && !x.hi.is_negative()
+            return .Some(Span { lo: if across: ZERO else: low.min(&high), hi: low.max(&high) })
+        .Some(hull4(x.lo.mul(&y.lo), x.lo.mul(&y.hi), x.hi.mul(&y.lo), x.hi.mul(&y.hi)))
+
+    # Local `l`'s span where it is read.
+    fn local(&self, b: &Body, l: usize) -> Span:
+        match self.assumed[l]:
+            .Some(s) => s
+            .None => self.fact[l].unwrap_or(self.whole(b, l))
+
+    fn whole(&self, b: &Body, l: usize) -> Span:
+        match self.int(b.local_ty[l]):
+            .Some(t) => t.full()
+            .None => ANY
+
+    fn valid(&self, e: &Entry) -> bool:
+        !self.refused[usize(e.round)] && (!e.dep || e.round < self.first || e.round == self.round)
+
+    fn decided(&self, i: usize) -> bool:
+        match &self.memo[i]:
+            .Some(e) => self.valid(&e)
+            .None => false
+
+    # The span of integer value `r`; `.None` for a value of no integer type.
+    fn eval(&mut self, p: &Facts, r: u32) -> Span?:
+        b := &p.b
+        if is_const(r):
+            match self.konst(b, r):
+                .Some(c) => return .Some(point(c))
+                .None => return .None
+        root := usize(r)
+        t := self.int(b.ty.get(root)?)?
+        let mut stack: List[(usize, bool)] = [(root, false)]
+        let mut ops: List[u32] = []
+        while true:
+            let .Some((i, ready)) = stack.pop() else:
+                break
+            if ready:
+                self.open[i] = false
+                match self.int(b.ty[i]):
+                    .Some(t) => self.memo[i] = .Some(self.compute(p, i, &t))
+                    .None => pass
+                continue
+            if self.open[i] || self.decided(i):
+                continue
+            self.open[i] = true
+            stack.push((i, true))
+            _ := self.operands(p, i, &mut ops)
+            for o in &ops:
+                if !is_const(*o) && is_integer(b.ty[usize(*o)]) && !self.open[usize(*o)]:
+                    stack.push((usize(*o), false))
+        match &self.memo[root]:
+            .Some(e) if self.valid(&e) => .Some(e.span)
+            _ => .Some(t.full())
+
+    # The span of operand `r`, read from its evaluation, and whether it read
+    # a member being decided.
+    fn get(&self, b: &Body, r: u32) -> (Span?, bool):
+        if is_const(r):
+            match self.konst(b, r):
+                .Some(c) => return (.Some(point(c)), false)
+                .None => return (.None, false)
+        i := usize(r)
+        let .Some(t) = self.int(b.ty.get(i).unwrap_or(NONE)) else:
+            return (.None, false)
+        match &self.memo[i]:
+            .Some(e) if self.valid(&e) => (.Some(e.span), e.dep)
+            # An operand still open: a malformed cycle.
+            _ => (.Some(t.full()), false)
+
+    fn compute(&self, p: &Facts, i: usize, t: &Int) -> Entry:
+        p.scan(1)
+        b := &p.b
+        let mut ops: List[u32] = []
+        derived := self.operands(p, i, &mut ops)
+        let dep = false
+        let mut spans: List[Span?] = []
+        for o in &ops:
+            let (s, d) = self.get(b, *o)
+            dep = dep || d
+            spans.push(s)
+        rise := self.rise_of(p, i).is_some()
+        let span = t.full()
+        match local_read(b, i):
+            .Some(l) =>
+                c := self.comp[usize(l)]
+                dep = dep || (self.scc != NONE && c == self.scc)
+                if c != NONE:
+                    span = self.local(b, usize(l))
+            .None =>
+                if !derived || spans.is_empty() || rise:
+                    # A load: its type's range, or a field's invariant
+                    # bound.
+                    if b.tags[i] == READ:
+                        match field_max(p, i):
+                            .Some(m) => span = t.clamp(&Span { lo: ZERO, hi: wide(m) })
+                            .None => pass
+                else if b.tags[i] == PRIM:
+                    span = self.prim(p, i, t, &ops, &spans)
+                else:
+                    # The hull of what it yields.
+                    let hull = spans[0]
+                    for s in &spans:
+                        hull = match (hull, *s):
+                            (.Some(h), .Some(s)) => .Some(h.hull(&s))
+                            _ => .None
+                    match hull:
+                        .Some(h) => span = t.clamp(&h)
+                        .None => pass
+        # An induction is read between its initial value's least and the
+        # greater of that value's largest and the bound's: each step adds
+        # one to a value below the bound.
+        if rise && spans.len() == 2:
+            match (spans[0], spans[1]):
+                (.Some(init), .Some(len)) =>
+                    cut := Span {
+                        lo: span.lo.max(&init.lo),
+                        hi: span.hi.min(&init.hi.max(&len.hi)),
+                    }
+                    if !cut.is_empty():
+                        span = cut
+                _ => pass
+        Entry { span, round: self.round, dep }
+
+    fn prim(&self, p: &Facts, i: usize, t: &Int, ops: &List[u32], spans: &List[Span?]) -> Span:
+        full := t.full()
+        op := prim_op(&p.b, i)
+        let x = full
+        let y = full
+        n := spans.len()
+        if n == 1:
+            match spans[0]:
+                .Some(s) => x = s
+                .None =>
+                    # A conversion from `bool`.
+                    if op != P_CONV:
+                        return full
+                    x = Span { lo: ZERO, hi: wide(1) }
+            y = x
+        else if n == 2 || op == P_SELECT:
+            match (spans[0], spans[1]):
+                (.Some(a), .Some(c)) =>
+                    x = a
+                    y = c
+                _ => return full
+        else:
+            return full
+        if op == P_ADD || op == P_SUB || op == P_NEG || op == P_MUL:
+            return match self.sum_range(p, op, ops, &x, &y):
+                .Some(s) =>
+                    if self.checked: t.clamp(&s) else: t.fit(&s)
+                .None => full
+        if op == P_REM:
+            # Below the divisor's magnitude, with the dividend's sign.
+            m := y.lo.abs().max(&y.hi.abs()).sub(&wide(1))
+            if m.is_negative():
+                return full
+            return Span {
+                lo: if x.nonneg(): ZERO else: x.lo.max(&m.neg()),
+                hi: if !ZERO.less(&x.hi): ZERO else: x.hi.min(&m)
+            }
+        if op == P_DIV:
+            if ZERO.less(&y.lo) || y.hi.is_negative():
+                return t.clamp(
+                    &hull4(x.lo.div(&y.lo), x.lo.div(&y.hi), x.hi.div(&y.lo), x.hi.div(&y.hi)),
+                )
+            return if x.nonneg() && y.nonneg(): Span { lo: ZERO, hi: x.hi } else: full
+        if op == P_BIT_AND:
+            if x.nonneg() && y.nonneg():
+                return Span { lo: ZERO, hi: x.hi.min(&y.hi) }
+            if x.nonneg() || y.nonneg():
+                return Span { lo: ZERO, hi: if x.nonneg(): x.hi else: y.hi }
+            return full
+        if op == P_BIT_OR || op == P_BIT_XOR:
+            if !x.nonneg() || !y.nonneg():
+                return full
+            zeros := x.hi.max(&y.hi).lo.leading_zeros()
+            return t.clamp(
+                &Span { lo: ZERO, hi: if zeros == 64: ZERO else: wide(U64_MAX >> zeros) }
+            )
+        if op == P_SHR:
+            return Span { lo: x.lo.min(&ZERO), hi: x.hi.max(&ZERO) }
+        if op == P_CONV:
+            return if x.within(&full): x else: full
+        if op == P_SELECT: x.hull(&y) else: full
+
+fn hull4(a: Wide, b: Wide, c: Wide, d: Wide) -> Span:
+    Span { lo: a.min(&b).min(&c.min(&d)), hi: a.max(&b).max(&c.max(&d)) }
+
+# The value a read of a field of a just-built struct reads.
+fn struct_field(b: &Body, i: usize) -> u32?:
+    let (from, k) = value_field(b, i)?
+    if is_const(from) || b.tags[usize(from)] != NEW_STRUCT:
+        return .None
+    b.record(b.b[usize(from)]).get(usize(k))
+
+# The bound a library invariant puts on field load `i`: the type of the
+# value holding the last field of its place, from its root's through each
+# step.
+fn field_max(p: &Facts, i: usize) -> u64?:
+    b := &p.b
+    v := view(b, b.a[i])
+    let t = match v.root:
+        .Local(l) => b.local_ty.get(usize(l))?
+        .Value(x) => b.ty.get(usize(x))?
+        _ => return .None
+    let last: (u32, u32)? = .None
+    for k in v.from..v.to:
+        p.scan(1)
+        w := b.extra[k]
+        if w & PROJ_KIND == PROJ_FIELD:
+            last = .Some((t, w & PROJ_INDEX))
+            t = p.cx.field(t, w & PROJ_INDEX)?
+        else if w & PROJ_KIND == PROJ_DEREF:
+            last = .None
+            t = p.cx.ref_target(t)?._0
+        else:
+            return .None
+    let (holder, k) = last?
+    p.cx.field_max(holder, k)
+
+# Whether a product's two operands are one value: the same value, or two
+# reads of one local next to each other in a block.
+fn same(p: &Facts, ops: &List[u32]) -> bool:
+    if ops.len() != 2:
+        return false
+    x := ops[0]
+    y := ops[1]
+    if x == y:
+        return !is_const(x)
+    match (read_local(&p.b, x), read_local(&p.b, y)):
+        (.Some(a), .Some(c)) =>
+            blk := p.topo.blk[usize(x)]
+            (
+                a == c
+                && blk != NONE
+                && blk == p.topo.blk[usize(y)]
+                && p.topo.pos[usize(y)] == p.topo.pos[usize(x)] + 1
+            )
+        _ => false

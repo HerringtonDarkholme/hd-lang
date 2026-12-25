@@ -37,12 +37,15 @@ use crate::ir::{
     Body, Callee, CaptureMode, Coercion, IntrinsicOp, NONE, ReadMode, Ref, Root, Tag, Topology,
     flow, u32_of,
 };
+use crate::replay;
 
 pub use loop_entry::{EntryTest, entry_test, loop_statements, loop_test};
 
 pub(crate) mod abi;
 pub(crate) mod append_copy;
 pub(crate) mod arguments;
+mod asked;
+pub use asked::Asked;
 pub mod boundary;
 pub(crate) mod cache;
 pub(crate) mod call_args;
@@ -612,6 +615,11 @@ pub trait OwnCx {
     /// so that callers may lend it.
     fn summarizes(&self) -> bool {
         false
+    }
+    /// The run's tables, by which a recording names its ids
+    /// ([`crate::replay`]); `None` records nothing.
+    fn names(&self) -> Option<crate::replay::Names<'_>> {
+        None
     }
     /// The type pool, for the verifier's instance check (invariant 24);
     /// `None` skips it.
@@ -1353,45 +1361,158 @@ pub fn copy_captures(b: &mut Body, cx: &dyn OwnCx) {
 /// The copy verifier ([`uncopied`]) leaves its findings in `scratch`.
 /// Malformed insertion or splice inputs return their structural error.
 pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(), String> {
-    copy_borrows(b, cx)?;
-    scratch.paths.clear();
-    lent_moves::run(b, cx, &mut scratch.lent_moves, &mut scratch.paths);
-    lend_places(b);
-    copy_captures(b, cx);
-    scopes::lower(b)?;
-    return_loan::forward_places(b, cx);
-    local_refs::run(b, cx, &mut scratch.topo, &mut scratch.splice)?;
-    copy_struct::expand(b, cx, &mut scratch.topo, &mut scratch.splice)?;
-    temporaries::run(
+    recorded("own", b, cx, |b, cx, rec| {
+        let done = stages(b, cx, rec, scratch);
+        if rec.on() && done.is_ok() {
+            rec.given("relies", scratch.relies());
+            rec.given("param_fields", scratch.param_fields());
+            rec.given("uncopied", scratch.uncopied());
+            rec.given("kept", derive::kept(b, cx, &scratch.derive));
+        }
+        done
+    })
+}
+
+/// Runs pass `name`, which reads the program through `cx`, recorded when
+/// recording is on.
+fn recorded<R: replay::Put>(
+    name: &'static str,
+    b: &mut Body,
+    cx: &dyn OwnCx,
+    run: impl FnOnce(&mut Body, &dyn OwnCx, &replay::Rec<'_>) -> R,
+) -> R {
+    replay::pass(
+        || cx.names(),
+        name,
         b,
-        cx,
-        &mut scratch.topo,
-        &mut scratch.temporaries,
-        &mut scratch.splice,
-    )?;
-    values::aliases(
-        b,
-        cx,
-        &mut scratch.topo,
-        &mut scratch.values,
-        &mut scratch.splice,
-    )?;
-    values::forward(
-        b,
-        cx,
-        &mut scratch.topo,
-        &mut scratch.values,
-        &mut scratch.splice,
-    )?;
-    late::run(
-        b,
-        &mut scratch.topo,
-        cx,
-        &mut scratch.late,
-        &mut scratch.splice,
-    )?;
-    loans::share_counters(b, cx.temporary_owner_name())?;
-    insert::run(b, cx, scratch)?;
+        |b, rec| {
+            if rec.on() {
+                run(b, &Asked { cx, rec }, rec)
+            } else {
+                run(b, cx, rec)
+            }
+        },
+    )
+}
+
+/// The stages of [`run`], each recorded as a pass of its own.
+fn stages(
+    b: &mut Body,
+    cx: &dyn OwnCx,
+    rec: &replay::Rec<'_>,
+    scratch: &mut OwnScratch,
+) -> Result<(), String> {
+    rec.stage("own.copy_borrows", b, |b| copy_borrows(b, cx))?;
+    rec.stage("own.lent_moves", b, |b| {
+        scratch.paths.clear();
+        lent_moves::run(b, cx, &mut scratch.lent_moves, &mut scratch.paths);
+    });
+    rec.stage("own.lend_places", b, lend_places);
+    rec.stage("own.copy_captures", b, |b| copy_captures(b, cx));
+    rec.stage("own.scopes", b, scopes::lower)?;
+    rec.stage("own.return_loan", b, |b| return_loan::forward_places(b, cx));
+    rec.stage("own.local_refs", b, |b| {
+        local_refs::run(b, cx, &mut scratch.topo, &mut scratch.splice)
+    })?;
+    rec.stage("own.copy_struct", b, |b| {
+        copy_struct::expand(b, cx, &mut scratch.topo, &mut scratch.splice)
+    })?;
+    rec.stage("own.temporaries", b, |b| {
+        temporaries::run(
+            b,
+            cx,
+            &mut scratch.topo,
+            &mut scratch.temporaries,
+            &mut scratch.splice,
+        )
+    })?;
+    rec.stage("own.aliases", b, |b| {
+        values::aliases(
+            b,
+            cx,
+            &mut scratch.topo,
+            &mut scratch.values,
+            &mut scratch.splice,
+        )
+    })?;
+    rec.stage("own.forward", b, |b| {
+        values::forward(
+            b,
+            cx,
+            &mut scratch.topo,
+            &mut scratch.values,
+            &mut scratch.splice,
+        )
+    })?;
+    rec.stage("own.late", b, |b| {
+        late::run(
+            b,
+            &mut scratch.topo,
+            cx,
+            &mut scratch.late,
+            &mut scratch.splice,
+        )
+    })?;
+    rec.stage("own.share_counters", b, |b| {
+        loans::share_counters(b, cx.temporary_owner_name())
+    })?;
+    rec.stage("own.insert", b, |b| insert::run(b, cx, scratch))?;
+    rec.stage("own.place_moves", b, |b| {
+        let done = move_places(b, cx, scratch);
+        rec.given(
+            "empty_stores_out",
+            scratch.place_moves.empty_stores.as_slice(),
+        );
+        done
+    })?;
+    rec.stage("own.derive", b, |b| {
+        rec.given("empty_stores", scratch.place_moves.empty_stores.as_slice());
+        let done = derive_modes(b, cx, scratch);
+        rec.given("empty_stores_out", scratch.known.empty_stores.as_slice());
+        rec.given("relies", scratch.relies());
+        done
+    })?;
+    if self_store::applies(b) {
+        rec.stage("own.self_store", b, |b| {
+            rec.given("empty_stores", scratch.known.empty_stores.as_slice());
+            scratch.topo.build(b);
+            scratch.splice.clear();
+            self_store::run(b, cx, &scratch.topo, &mut scratch.splice);
+            splice::apply(b, &scratch.topo, &mut scratch.splice)?;
+            scratch.splice.remap(&mut scratch.known.empty_stores);
+            rec.given("empty_stores_out", scratch.known.empty_stores.as_slice());
+            Ok::<(), String>(())
+        })?;
+    }
+    rec.stage("own.lend_parameters", b, |b| {
+        rec.given("empty_stores", scratch.known.empty_stores.as_slice());
+        if rec.on() {
+            rec.given("unlendable", derive::unlendable(&scratch.derive));
+        }
+        let done = lend_parameters(b, cx, scratch);
+        rec.given("empty_stores_out", scratch.known.empty_stores.as_slice());
+        done
+    })?;
+    rec.stage("own.loan_ends", b, |b| plain::loan_ends(b, cx));
+    rec.stage("own.counts", b, |b| {
+        rec.given("empty_stores", scratch.known.empty_stores.as_slice());
+        state_counts(b, cx, scratch)
+    })?;
+    rec.stage("own.drop_flags", b, |b| {
+        scratch.topo.build(b);
+        scratch.splice.clear();
+        drop_flags::run(b, cx, &scratch.topo, &mut scratch.splice);
+        splice::apply(b, &scratch.topo, &mut scratch.splice)
+    })?;
+    // Resident backend slots no longer require per-point serialized rows.
+    // Keep the wire column readable for older artifacts and diagnostics.
+    uncopied(b, cx, &mut scratch.uncopied);
+    Ok(())
+}
+
+/// Moves out of places, applied before the derivation reads the body.
+/// Leaves its block structure in `scratch.topo`.
+fn move_places(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(), String> {
     scratch.topo.build(b);
     scratch.splice.clear();
     if place_moves::run(
@@ -1406,6 +1527,12 @@ pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(),
         scratch.splice.remap(&mut scratch.place_moves.empty_stores);
         scratch.topo.build(b);
     }
+    Ok(())
+}
+
+/// The borrow derivation, the moves, the known-null values and the arm
+/// drops, whose edits are one batch, over [`move_places`]' block structure.
+fn derive_modes(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(), String> {
     let (topo, edits) = (&scratch.topo, &mut scratch.splice);
     derive::run(b, topo, cx, &mut scratch.derive);
     derive::apply(b, topo, &scratch.derive, edits);
@@ -1415,13 +1542,11 @@ pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(),
     known::place_arm_drops(b, &scratch.known, edits);
     splice::apply(b, topo, edits)?;
     edits.remap(&mut scratch.known.empty_stores);
-    if self_store::applies(b) {
-        scratch.topo.build(b);
-        scratch.splice.clear();
-        self_store::run(b, cx, &scratch.topo, &mut scratch.splice);
-        splice::apply(b, &scratch.topo, &mut scratch.splice)?;
-        scratch.splice.remap(&mut scratch.known.empty_stores);
-    }
+    Ok(())
+}
+
+/// Copied parameters lent. Leaves the block structure in `scratch.topo`.
+fn lend_parameters(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(), String> {
     scratch.topo.build(b);
     scratch.splice.clear();
     if derive::lend_copied_parameters(
@@ -1435,7 +1560,12 @@ pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(),
         scratch.splice.remap(&mut scratch.known.empty_stores);
         scratch.topo.build(b);
     }
-    plain::loan_ends(b, cx);
+    Ok(())
+}
+
+/// The overwritten values' releases, the borrowed results' retains and the
+/// operations' counts, one batch over the block structure in `scratch`.
+fn state_counts(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(), String> {
     scratch.splice.clear();
     overwrites::plan(
         b,
@@ -1447,13 +1577,6 @@ pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(),
     retains::plan(b, cx, &scratch.topo, &mut scratch.splice)?;
     counts::run(b, cx, &scratch.topo, &mut scratch.splice)?;
     overwrites::anchor(b);
-    scratch.topo.build(b);
-    scratch.splice.clear();
-    drop_flags::run(b, cx, &scratch.topo, &mut scratch.splice);
-    splice::apply(b, &scratch.topo, &mut scratch.splice)?;
-    // Resident backend slots no longer require per-point serialized rows.
-    // Keep the wire column readable for older artifacts and diagnostics.
-    uncopied(b, cx, &mut scratch.uncopied);
     Ok(())
 }
 

@@ -1,0 +1,245 @@
+## A `?` on an inlined body's result as the match it stands for
+## (`hd_opt::known_ctor::switch`): a statement `SwitchTag %s` whose cases
+## read `[%s as #V .k]`, over a join of known constructors. Each case's
+## payload reads move into a new leaf that stores them into new locals; the
+## decision is those leaves; the cases become the arms. A default may read
+## the payload of the one variant it stands for, and a `void` payload read
+## leaves its case for the unit constant. Only a switch the threading that
+## follows takes is turned.
+##
+## Cost: one pass that marks each match's decision; per switch its cases'
+## members and its producer's exits, each instruction visited by one switch
+## at most; then one relisting.
+use pkg.opt.known_ctor.join.{Shape, break_rows, evaluation_order, is_inst, producer, push}
+use pkg.opt.types.Types
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    L_ASSIGNED,
+    L_READ,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    word,
+}
+use pkg.tir.facts.{is_value, use_counts}
+use pkg.tir.slots.{Loc, Operand, slots}
+use pkg.tir.splice.{push_record, reorder}
+use pkg.tir.tag.{BLOCK, IF, MATCH, NEW_VARIANT, READ, SCOPE, STORE, SWITCH_TAG, TO_ARM}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, VOID}
+
+# One switch to turn: each case's variant and block, the default's or
+# `NONE`, each arm's payload reads with their field, the default's last,
+# and the reads of a `void` payload.
+struct Turn:
+    at: usize
+    cases: List[(u32, u32)]
+    default: u32
+    reads: List[List[(u32, u32)]]
+    units: List[u32]
+
+## Turns each `?` switch on a join of known constructors into a match;
+## whether there was one. Its new locals are named `temp`.
+pub fn to_match[T < Types](
+    b: &mut Body,
+    types: &T,
+    temp: u32,
+    work: &mut usize,
+) -> Result[bool, string]:
+    n := b.len()
+    if !b.tags.contains(&SWITCH_TAG) || !b.tags.contains(&NEW_VARIANT):
+        return .Ok(false)
+    # A match's own decision switch is not a `?`.
+    let mut decision: List[bool] = List::filled(n, false)
+    for m in 0..n:
+        if b.tags[m] == MATCH && b.record_len(b.b[m]) != 0:
+            list := b.a[usize(b.extra[usize(b.b[m]) + 1])]
+            k := b.record_len(list)
+            if k != 0:
+                decision[usize(b.extra[usize(list) + k])] = true
+    *work += 3 * n
+    shape := Shape { topo: topology(b), uses: use_counts(b, true), breaks: break_rows(b) }
+    let mut turns: List[Turn] = []
+    for i in 0..n:
+        if b.tags[i] == SWITCH_TAG && !decision[i] && b.ty[i] != NEVER:
+            match turn(b, &shape, types, i, work):
+                .Some(t) => turns.push(t)
+                .None => pass
+    if turns.is_empty():
+        return .Ok(false)
+    # Each block lists its turned switches' decisions once.
+    let mut before: Map[u32, u32] = {}
+    let mut parents: List[u32] = []
+    let mut unit: List[bool] = List::filled(n, false)
+    let mut cases: List[u32] = []
+    for t in &turns:
+        before[word(t.at)] = rewrite(b, t, temp)
+        parents.push(shape.topo.blk[t.at])
+        for x in &t.units:
+            unit[usize(*x)] = true
+            cases.push(shape.topo.blk[usize(*x)])
+    parents.sort()
+    parents.dedup()
+    for parent in &parents:
+        let mut listed: List[u32] = []
+        for x in b.record(b.a[usize(*parent)]):
+            match before.get(&x):
+                .Some(d) => listed.push(*d)
+                .None => pass
+            listed.push(x)
+        b.a[usize(*parent)] = push_record(b, &listed)
+    # A `void` payload read leaves its case, and its uses take the unit
+    # constant.
+    cases.sort()
+    cases.dedup()
+    for c in &cases:
+        let mut kept = b.record(b.a[usize(*c)])
+        kept.retain(fn(y: &u32) -> bool: usize(*y) >= n || !unit[usize(*y)])
+        b.a[usize(*c)] = push_record(b, &kept)
+    if !cases.is_empty():
+        constant := word(b.consts.len()) | CONST_BIT
+        b.consts.push((VOID, 0))
+        let mut ops: List[Operand] = []
+        for i in 0..b.len():
+            slots(b, i, &mut ops)
+            *work += ops.len()
+            for op in &ops:
+                if is_value(&op.slot) && is_inst(op.value, n) && unit[usize(op.value)]:
+                    match op.at:
+                        .Data(0) => b.a[i] = constant
+                        .Data(_) => b.b[i] = constant
+                        .Extra(e) => b.extra[e] = constant
+    order := evaluation_order(b, work)?
+    _ := reorder(b, &order)?
+    .Ok(true)
+
+# Whether `c` is a block listed beside switch `i`, of its type or `never`,
+# as a match's arms are.
+fn listed_beside(b: &Body, topo: &Topology, i: usize, c: u32) -> bool:
+    if c == NONE:
+        return false
+    x := usize(c)
+    b.tags[x] == BLOCK && topo.blk[x] == topo.blk[i] && (b.ty[x] == b.ty[i] || b.ty[x] == NEVER)
+
+# Switch `i` as a [`Turn`]: `%s` is used by it and its cases' direct
+# payload reads alone, and its producer threads.
+fn turn[T < Types](b: &Body, shape: &Shape, types: &T, i: usize, work: &mut usize) -> Turn?:
+    if !is_inst(b.a[i], b.len()):
+        return .None
+    s := usize(b.a[i])
+    if b.tags[s] != NEW_VARIANT && b.tags[s] != SCOPE && b.tags[s] != IF:
+        return .None
+    rec := b.record(b.b[i])
+    if rec.is_empty():
+        return .None
+    default := rec[rec.len() - 1]
+    let mut cases: List[(u32, u32)] = []
+    let k: usize = 0
+    while k + 2 < rec.len():
+        if !listed_beside(b, &shape.topo, i, rec[k + 1]):
+            return .None
+        cases.push((rec[k], rec[k + 1]))
+        k += 2
+    if default != NONE && !listed_beside(b, &shape.topo, i, default):
+        return .None
+    # A default may read one variant's payload: every constructor that
+    # reaches it must then be that one.
+    let mut reads: List[List[(u32, u32)]] = []
+    let mut fields: List[u64] = []
+    let count: u32 = 0
+    let default_variant = NONE
+    let mut units: List[u32] = []
+    arms := cases.len() + (if default == NONE: 0 else: 1)
+    for j in 0..arms:
+        let (variant, blk) = if j < cases.len(): cases[j] else: (NONE, default)
+        let mut mine: List[(u32, u32)] = []
+        let bits: u64 = 0
+        let named = variant
+        for x in b.record(b.a[usize(blk)]):
+            *work += 1
+            if b.tags[usize(x)] != READ:
+                continue
+            p := view(b, b.a[usize(x)])
+            if p.value() != .Some(word(s)):
+                continue
+            if p.to - p.from != 2:
+                return .None
+            v := b.extra[p.from]
+            f := b.extra[p.from + 1]
+            if v & PROJ_KIND != PROJ_VARIANT || f & PROJ_KIND != PROJ_FIELD || f >= 64:
+                return .None
+            if named == NONE:
+                named = v & PROJ_INDEX
+            if named != v & PROJ_INDEX || bits >> f & 1 != 0:
+                return .None
+            count += 1
+            if b.ty[usize(x)] == VOID:
+                units.push(x)
+            else:
+                mine.push((x, f))
+                bits |= 1u64 << f
+        if j == cases.len():
+            default_variant = named
+        reads.push(mine)
+        fields.push(bits)
+    # A read of `%s` elsewhere would see it built.
+    if shape.uses[s] != 1 + count:
+        return .None
+    let mut case_of: List[(u32, usize)] = [for j in 0..cases.len() => (cases[j]._0, j)]
+    let leaf = if default == NONE: NONE else: word(cases.len())
+    if default_variant != NONE:
+        for (v, _) in &cases:
+            if v == default_variant:
+                return .None
+        case_of.push((default_variant, cases.len()))
+        leaf = NONE
+    _ := producer(b, shape, types, s, i, &case_of, leaf, &fields, work)?
+    .Some(Turn { at: i, cases, default, reads, units })
+
+# Writes turn `t`: the leaves, the decision, and the switch as the match;
+# the decision, which its block lists before the match.
+fn rewrite(b: &mut Body, t: &Turn, temp: u32) -> u32:
+    syn := b.syn[t.at]
+    s := b.a[t.at]
+    let mut members: List[u32] = []
+    let mut pairs: List[u32] = []
+    let mut leaves: List[u32] = []
+    for k in 0..t.reads.len():
+        members.clear()
+        for (x, _) in &t.reads[k]:
+            i := usize(x)
+            local := word(b.local_ty.len()) | BARE_LOCAL
+            b.local_ty.push(b.ty[i])
+            b.local_name.push(temp)
+            b.local_syn.push(b.syn[i])
+            b.local_flags.push(L_ASSIGNED | L_READ)
+            # The payload read moves into the leaf; the case reads the
+            # local in its place.
+            read := push(b, READ, b.a[i], b.b[i], b.ty[i], b.syn[i])
+            members.push(read)
+            members.push(push(b, STORE, local, read, VOID, b.syn[i]))
+            b.a[i] = local
+        members.push(push(b, TO_ARM, word(k), NONE, NEVER, syn))
+        list := push_record(b, &members)
+        leaves.push(push(b, BLOCK, list, NONE, NEVER, syn))
+    for k in 0..t.cases.len():
+        pairs.push(t.cases[k]._0)
+        pairs.push(leaves[k])
+    pairs.push(if t.default == NONE: NONE else: leaves[t.cases.len()])
+    table := push_record(b, &pairs)
+    leaves.push(push(b, SWITCH_TAG, s, table, NEVER, syn))
+    list := push_record(b, &leaves)
+    decision := push(b, BLOCK, list, NONE, NEVER, syn)
+    let mut blocks: List[u32] = [decision]
+    for (_, c) in &t.cases:
+        blocks.push(c)
+    if t.default != NONE:
+        blocks.push(t.default)
+    record := push_record(b, &blocks)
+    b.tags[t.at] = MATCH
+    b.b[t.at] = record
+    decision

@@ -38,6 +38,7 @@ use hd_resolve::AllocKind;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, Tag};
 use hd_tir::own::{CallMemory, OwnCx, OwnScratch, Pass, Summary, Tri, Uncopied};
+use hd_tir::replay::pass;
 use hd_types::solver::{
     BodyMemo, ConcreteTraitRef, ParamEnv, Selection, SolveCx, Solver, TableSolver, TraitRef,
 };
@@ -59,6 +60,11 @@ pub(super) type PlaceSubstitutions = HashMap<(DefId, TyList), HashMap<Ty, Ty>>;
 impl Env<'_> {
     /// O(1) indexed declaration access; substitute just the selected field.
     /// Cache each type edge, never copy/scan every field for each reference.
+    /// The type of field `field` of a `ty`, at `variant` of an enum.
+    pub(super) fn field_part(&self, ty: Ty, variant: Option<u32>, field: u32) -> Option<Ty> {
+        self.own_place_part(PlacePart { ty, variant, field })
+    }
+
     fn own_place_part(&self, key: PlacePart) -> Option<Ty> {
         if let Some(hit) = lock(&self.run.own_place_parts).get(&key) {
             return *hit;
@@ -536,6 +542,9 @@ const fn room_bytes(target: hd_base::WasmTarget) -> u64 {
 /// The check proofs' type and call facts (`hd_opt::prove`), from the
 /// backend's layout and the call record.
 impl hd_opt::prove::Cx for Env<'_> {
+    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
+        Some(self.tables())
+    }
     fn target(&self) -> hd_base::WasmTarget {
         self.run.pool.target()
     }
@@ -615,6 +624,26 @@ impl hd_opt::prove::Cx for Env<'_> {
 }
 
 impl Env<'_> {
+    /// `hd_opt::clone_copy` of `body`, recorded.
+    fn clone_copy(&self, body: &mut Body) -> bool {
+        let clone = self.run.known.clone;
+        hd_tir::replay::pass(
+            || Some(self.tables()),
+            "clone_copy",
+            body,
+            |body, rec| {
+                rec.given("clone", clone);
+                hd_opt::clone_copy::run(body, clone)
+            },
+        )
+    }
+
+    /// The run's tables, by which a recording of a pass names its ids
+    /// (`hd_tir::replay`).
+    pub(super) fn tables(&self) -> hd_tir::replay::Names<'_> {
+        (&self.run.pool, &self.run.paths, &self.run.syms)
+    }
+
     /// Whether argument `k` of a call of `callee` leaves the call with
     /// nothing keeping it (#1449): its parameter is a bare type parameter
     /// of the callee's own that no lifetime bounds and no other parameter
@@ -672,6 +701,9 @@ impl Env<'_> {
 }
 
 impl OwnCx for Env<'_> {
+    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
+        Some(self.tables())
+    }
     fn declares_binding(&self, init: DefId, global: DefId) -> bool {
         let names = self.run.names();
         names.module_node(init) == names.module_node(global)
@@ -2415,10 +2447,15 @@ impl Env<'_> {
             // After the proofs, which read a conditional step as written.
             let refused = refused.and_then(|()| {
                 if gates.runs(Step::Select) {
-                    hd_opt::select::run(
+                    let wraps = gates.reads(Step::Select, Release);
+                    pass(
+                        || Some(self.tables()),
+                        "select",
                         &mut body,
-                        gates.reads(Step::Select, Release),
-                        self.run.pool.target(),
+                        |body, rec| {
+                            rec.given("wraps", wraps);
+                            hd_opt::select::run(body, wraps, self.run.pool.target())
+                        },
                     )?;
                 }
                 Ok(())
@@ -3018,20 +3055,28 @@ impl OptEnv for Env<'_> {
         // No `decided`: only a derived copy takes the structure and facts
         // folds (`OptEnv::prepare_copy`), and only in a pipeline with
         // `const_fold`, whose fold runs whether or not they decided.
-        self.simplify_inlined(copy, Cleanup::Copy { inlined }, hash, &self.run.gates)
-            .ok()
+        self.clean(copy, Cleanup::Copy { inlined }, hash).ok()
     }
 
     fn clean_copy(&self, copy: &mut Body) {
         // A copy the pass refuses stays as it was: it is only priced.
         if self.run.gates.runs(Step::SiteSroa) {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
-            let _ = hd_opt::sroa::run(
+            let spill = hd_opt::sroa::ColdSpill::Off;
+            let _ = pass(
+                || Some(self.tables()),
+                "sroa",
                 copy,
-                &self.run.pool,
-                &copies,
-                hd_opt::sroa::ColdSpill::Off,
-                &|_| false,
+                |copy, rec| {
+                    rec.given("spill", spill);
+                    hd_opt::sroa::run(
+                        copy,
+                        &self.run.pool,
+                        &|t| rec.ask("copies", t, || copies(t)),
+                        spill,
+                        &|def| rec.ask("intrinsic", def, || false),
+                    )
+                },
             );
         }
     }
@@ -3040,13 +3085,32 @@ impl OptEnv for Env<'_> {
         if self.run.gates.runs(Step::SiteKnownCtor) {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             let payload = self.run.syms.intern("$payload");
-            let mapped = hd_opt::known_ctor::map_returns(
+            let mapped = pass(
+                || Some(self.tables()),
+                "map_returns",
                 copy,
-                &copies,
-                &|t| !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No,
-                self.run.pool.target(),
+                |copy, rec| {
+                    let plain = |t| !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No;
+                    hd_opt::known_ctor::map_returns(
+                        copy,
+                        &|t| rec.ask("copies", t, || copies(t)),
+                        &|t| rec.ask("plain", t, || plain(t)),
+                        self.run.pool.target(),
+                    )
+                },
             );
-            let threaded = hd_opt::known_ctor::run(copy, &copies, payload).ok()? || mapped;
+            let threaded = pass(
+                || Some(self.tables()),
+                "known_ctor",
+                copy,
+                |copy, rec| {
+                    rec.given("temp", payload);
+                    let copies = |t| rec.ask("copies", t, || copies(t));
+                    hd_opt::known_ctor::run(copy, &copies, payload)
+                },
+            )
+            .ok()?
+                || mapped;
             if self
                 .run
                 .gates
@@ -3061,7 +3125,13 @@ impl OptEnv for Env<'_> {
                 }
                 self.discard_dead(copy);
             }
-            hd_opt::control::run(copy, self.run.pool.target()).ok()?;
+            pass(
+                || Some(self.tables()),
+                "control",
+                copy,
+                |copy, _| hd_opt::control::run(copy, self.run.pool.target()),
+            )
+            .ok()?;
         }
         Some(())
     }
@@ -4161,7 +4231,7 @@ impl Env<'_> {
         // ownership passes count as they count `let x = y`, never a call
         // (`ref.clone.copy`). Before the inliner, so a copied callee has
         // its reads too.
-        let clone_read = hd_opt::clone_copy::run(body, self.run.known.clone);
+        let clone_read = self.clone_copy(body);
         let streamed_hash = if self.run.gates.runs(Step::StreamPieces) {
             self.stream_pieces(body, hash)
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
@@ -4182,7 +4252,7 @@ impl Env<'_> {
         let clone_read = (self.run.gates.runs_on(
             Step::CloneCopyWalk,
             fact::of(&[(walk_copied, fact::WALK_COPIED)]),
-        ) && hd_opt::clone_copy::run(body, self.run.known.clone))
+        ) && self.clone_copy(body))
             || clone_read;
         let inlined_hash = hd_opt::inline::inline_calls(self, body, args, facts);
         let inlined = streamed || walk_copied || inlined_hash != facts;
@@ -4199,7 +4269,7 @@ impl Env<'_> {
             decided,
             clone_read,
         };
-        self.simplify_inlined(body, cleanup, hash, &self.run.gates)
+        self.clean(body, cleanup, hash)
     }
 
     /// Instance `(def, args)` as collection keys it ([`Node`]).

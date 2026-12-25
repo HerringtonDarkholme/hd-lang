@@ -1,0 +1,578 @@
+## Dead code elimination over a checked body: a port of `hd_opt::dead` and
+## its `results`. Deletes each value with no effect that nothing uses,
+## what only it used, the stores of locals nothing reads, a scope that
+## runs nothing with an effect, a closure's code with its last closure,
+## and the unused result of a join whose control flow stays, as LLVM's
+## `Local.cpp` releases a dead PHI's operands and keeps its predecessors.
+##
+## Cost: one pass over the instructions and operand words for the use
+## counts, then each instruction, operand and store edge released once,
+## by worklists: no native recursion.
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{
+    Body,
+    CHECKED,
+    READ_MOVE,
+    is_const,
+    word,
+    KIND_FN,
+    L_ASSIGNED,
+    Place,
+    Proj,
+    Providers,
+}
+use pkg.tir.builder.builder
+use pkg.tir.facts.{Rows, buckets, clear_sub_params, shares, sub_is_generic}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    CLOSURE,
+    COERCE,
+    CONTINUE,
+    COPY_STRUCT,
+    IF,
+    ITEM_REF,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    MATCH,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    OPS_A,
+    OP_PLACE,
+    READ,
+    REF,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.topo.{Root, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{I32, NEVER, POISON as POISON_TY, VOID}
+
+## What the pass asks about a body that only the driver knows.
+pub trait Effects:
+    ## Whether call `i` has no effect its caller sees.
+    fn quiet(&self, b: &Body, i: usize) -> bool
+    ## Whether a value of type `ty` may hold a `Drop` value.
+    fn drops(&self, ty: u32) -> bool
+    ## Whether `Read` or `Ref` `i`'s run-time check is observable even when
+    ## its result is unused, or the counted value of join `i` must stay
+    ## materialized.
+    fn access(&self, b: &Body, i: usize) -> bool
+
+# The rows of `cap_local` and `cap_mode` that `Closure` `i` holds.
+fn captures(b: &Body, i: usize) -> (usize, usize):
+    rec := b.b[i]
+    if b.record_len(rec) < 2:
+        return (0, 0)
+    start := usize(b.extra[usize(rec) + 1])
+    (start, start + usize(b.extra[usize(rec) + 2]))
+
+# Whether instruction `i` computes a value with no effect, whatever uses
+# it, and ends no `Drop` value's life by going: a read or reference, a
+# same-value coercion, a constructor, a closure whose captured locals hold
+# no `Drop` value and are not shared, or an item's function value.
+fn inert_value[E < Effects](b: &Body, i: usize, e: &E) -> bool:
+    tag := b.tags[i]
+    if tag == READ || tag == REF:
+        if e.access(b, i) || (tag == READ && b.b[i] == READ_MOVE):
+            return false
+        ty := match view(b, b.a[i]).root:
+            .Local(l) => b.local_ty.get(usize(l))
+            .Value(v) => b.ty.get(usize(v))
+            _ => .None
+        return match ty:
+            .Some(t) => !e.drops(t)
+            .None => false
+    if tag == COERCE:
+        return b.same_value_coercion(i) && !e.drops(b.ty[i])
+    if tag == NEW_STRUCT || tag == NEW_VARIANT || tag == NEW_TUPLE || tag == COPY_STRUCT:
+        return !e.drops(b.ty[i])
+    # A closure that shares a variable makes it an object whose every
+    # access is checked, a check a copy of the closure's code still runs.
+    if tag == CLOSURE:
+        if b.is_instantiation(i) || sub_is_generic(b, usize(b.a[i])):
+            return false
+        let (from, to) = captures(b, i)
+        for c in from..to:
+            if shares(b.cap_mode[c]) || e.drops(b.local_ty[usize(b.cap_local[c])]):
+                return false
+        return true
+    tag == ITEM_REF
+
+# What [`Sweep.delete`] updates as instructions go.
+struct Sweep:
+    gone: List[bool]
+    uses: List[u32]
+    # How many operands run each block. A discarded join never changes a
+    # block another control operation runs too.
+    block_users: List[u32]
+    continued: List[bool]
+    # Per local the places that read it, any but a store into it.
+    reads: List[u32]
+    # Per sub-body the remaining `Closure`s that make it.
+    makers: List[u32]
+    # Per value the loans begun on it, and per loan its closes.
+    loans: Rows
+    closes: Rows
+    work: List[u32] = []
+    unread: List[u32] = []
+    ops: List[Operand] = []
+
+let CAPTURED: u32 = 0xFFFFFFFF
+
+fn bump(counts: &mut List[u32], k: u32) -> void:
+    if usize(k) < counts.len():
+        counts[usize(k)] += 1
+
+# The local a place word of `b` is rooted at, and whether a dereference is
+# on its way.
+fn local_root(b: &Body, w: u32) -> (u32, bool)?:
+    v := view(b, w)
+    .Some((v.local()?, v.has_deref(b)))
+
+# Whether instruction `i` joins values of its blocks into one.
+fn is_join(b: &Body, i: usize) -> bool:
+    tag := b.tags[i]
+    ty := b.ty[i]
+    (tag == SCOPE || tag == IF || tag == MATCH) && ty != VOID && ty != NEVER && ty != POISON_TY
+
+# The blocks whose values join `i` gives: an `extra` range, or `.None` for
+# a scope, whose one block is its first word.
+fn arms(b: &Body, i: usize) -> (usize, usize)?:
+    if b.tags[i] == SCOPE:
+        return .None
+    at := usize(b.b[i]) + 1
+    to := at + b.record_len(b.b[i])
+    .Some((if b.tags[i] == MATCH: at + 1 else: at, to))
+
+fn arm_blocks(b: &Body, i: usize) -> List[u32]:
+    match arms(b, i):
+        .Some((from, to)) => b.extra.slice(from, to)
+        .None => [b.a[i]]
+
+# Whether a checked body has none of the columns the later passes add.
+fn plain(b: &Body) -> bool:
+    (
+        b.phase == CHECKED
+        && b.exit_drops.is_empty()
+        && b.storage.is_empty()
+        && b.cancel.is_empty()
+        && b.exit_tree.is_empty()
+        && b.exits.is_empty()
+        && b.exit_empty.is_empty()
+    )
+
+# The facts the sweep decides by, none of which it changes.
+struct Facts:
+    # Whether an instruction runs nothing with an effect.
+    inert: List[bool]
+    # The outermost block, the highest number, a `Break` in it leaves to.
+    reach: List[u32]
+    root: List[bool]
+    # The locals a closure captures.
+    shared: List[bool]
+    # The `Break`s to each block, when some join's result may go.
+    breaks: Rows?
+
+impl Facts:
+    # A `Scope` whose block leaves only to blocks inside it.
+    fn sealed(&self, b: &Body, i: usize) -> bool:
+        b.tags[i] == SCOPE && self.inert[i] && self.reach[usize(b.a[i])] <= b.a[i]
+
+    # A loan is a run-time check of the accesses its span makes to its
+    # place; it goes with its value only when no other name reaches the
+    # place: a local no closure captures, with no dereference on its path.
+    fn checked(&self, b: &Body, d: &Sweep, i: usize) -> bool:
+        if d.loans.from(i) == d.loans.to(i):
+            return false
+        if b.tags[i] != REF:
+            return true
+        match local_root(b, b.a[i]):
+            .Some((l, deref)) => deref || self.shared[usize(l)]
+            .None => true
+
+    fn deletable[E < Effects](&self, b: &Body, d: &Sweep, i: usize, e: &E) -> bool:
+        if self.root[i] || self.checked(b, d, i):
+            return false
+        tag := b.tags[i]
+        (
+            (tag != BLOCK && tag != SCOPE && tag != BREAK && self.inert[i])
+            || self.sealed(b, i)
+            || (tag == CALL && e.quiet(b, i))
+        )
+
+    # Whether join `i`'s unused result may go and its control flow stay.
+    # Each of its blocks has just this owner and no use of its own, and no
+    # loop continues to it.
+    fn discardable[E < Effects](&self, b: &Body, d: &Sweep, i: usize, e: &E) -> bool:
+        if (
+            self.root[i]
+            || self.checked(b, d, i)
+            || self.breaks.is_none()
+            || !is_join(b, i)
+            || e.access(b, i)
+            || e.drops(b.ty[i])
+        ):
+            return false
+        for block in arm_blocks(b, i):
+            if block == NONE:
+                continue
+            k := usize(block)
+            if (
+                self.root[k]
+                || d.gone[k]
+                || d.block_users[k] != 1
+                || d.uses[k] != 0
+                || d.loans.from(k) != d.loans.to(k)
+                || d.continued[k]
+            ):
+                return false
+        true
+
+# The use counts and each local's stores, by store edge. A loan's operands
+# are no uses: it goes with its value.
+fn count(b: &Body) -> (Sweep, Rows, List[u32]):
+    n := b.len()
+    let mut loan_of: List[u32] = List::filled(n, NONE)
+    let mut close_of: List[u32] = List::filled(n, NONE)
+    let mut d = Sweep {
+        gone: List::filled(n, false),
+        uses: List::filled(n, 0),
+        block_users: List::filled(n, 0),
+        continued: List::filled(n, false),
+        reads: List::filled(b.local_ty.len(), 0),
+        makers: List::filled(b.sub_root.len(), 0),
+        loans: Rows {},
+        closes: Rows {},
+    }
+    let mut store: List[u32] = []
+    let mut stored: List[u32] = []
+    for l in &b.cap_local:
+        d.reads[usize(*l)] = CAPTURED
+    let mut ops: List[Operand] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag == CONTINUE:
+            block := usize(b.label_inst[usize(b.a[i])])
+            if block < n:
+                d.continued[block] = true
+        if tag == LOAN_BEGIN && !is_const(b.a[i]):
+            loan_of[i] = b.a[i]
+            continue
+        if tag == LOAN_CLOSE:
+            close_of[i] = b.a[i]
+            continue
+        if tag == CLOSURE:
+            bump(&mut d.makers, b.a[i])
+        slots(b, i, &mut ops)
+        for op in &ops:
+            if op.slot.is_block():
+                bump(&mut d.block_users, op.value)
+            else if op.slot.uses_value():
+                bump(&mut d.uses, op.value)
+        if OPS_A[usize(tag)] != OP_PLACE:
+            continue
+        match local_root(b, b.a[i]):
+            .Some((l, deref)) =>
+                if tag == STORE && !deref:
+                    store.push(word(i))
+                    stored.push(l)
+                else if d.reads[usize(l)] != CAPTURED:
+                    d.reads[usize(l)] += 1
+            .None => pass
+    d.loans = buckets(n, &loan_of)
+    d.closes = buckets(n, &close_of)
+    (d, buckets(b.local_ty.len(), &stored), store)
+
+fn facts[E < Effects](b: &Body, d: &Sweep, e: &E) -> Facts:
+    n := b.len()
+    let mut inert: List[bool] = List::filled(n, false)
+    let mut reach: List[u32] = List::filled(n, 0)
+    let any_join = false
+    for i in 0..n:
+        any_join = any_join || is_join(b, i)
+        tag := b.tags[i]
+        if tag == BLOCK:
+            let ok = true
+            let far: u32 = 0
+            at := usize(b.a[i]) + 1
+            for k in at..at + b.record_len(b.a[i]):
+                m := usize(b.extra[k])
+                ok = ok && m < n && inert[m]
+                r := reach.get(m).unwrap_or(NONE)
+                if r > far:
+                    far = r
+            inert[i] = ok
+            reach[i] = far
+        else if tag == SCOPE:
+            blk := usize(b.a[i])
+            inert[i] = b.record_len(b.b[i]) == 0 && inert.get(blk) == .Some(true)
+            reach[i] = reach.get(blk).unwrap_or(NONE)
+        else if tag == BREAK:
+            inert[i] = true
+            reach[i] = b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
+        else if tag == CLOSURE:
+            # A `Closure` no instruction uses is a statement: a local
+            # function's definition, from which the backend reads the type
+            # and captures of the function it emits. It stays.
+            inert[i] = d.uses[i] > 0 && inert_value(b, i, e)
+        else if tag == CALL:
+            inert[i] = e.quiet(b, i) && !e.drops(b.ty[i])
+        else:
+            inert[i] = inert_value(b, i, e)
+    let mut root: List[bool] = List::filled(n, false)
+    for r in &b.sub_root:
+        if usize(*r) < n:
+            root[usize(*r)] = true
+    let mut shared: List[bool] = List::filled(b.local_ty.len(), false)
+    for l in &b.cap_local:
+        shared[usize(*l)] = true
+    let breaks: Rows? = .None
+    if any_join && plain(b):
+        let mut target: List[u32] = List::filled(n, NONE)
+        for i in 0..n:
+            if b.tags[i] == BREAK:
+                target[i] = b.label_inst[usize(b.a[i])]
+        breaks = .Some(buckets(n, &target))
+    Facts { inert, reach, root, shared, breaks }
+
+impl Sweep:
+    # Releases one counted value operand; each edge is released once.
+    fn release(&mut self, v: u32) -> void:
+        if is_const(v) || usize(v) >= self.uses.len():
+            return
+        self.uses[usize(v)] -= 1
+        if self.uses[usize(v)] == 0:
+            self.work.push(v)
+
+    # Deletes instruction `i`, with a `Scope` everything its block runs,
+    # and with the last `Closure` making a sub-body all of that sub-body,
+    # releasing each operand and each local place it read. A deleted
+    # value's loans guard nothing, and go with it.
+    fn delete(&mut self, b: &Body, start: usize) -> void:
+        n := self.gone.len()
+        let mut stack: List[u32] = [word(start)]
+        while !stack.is_empty():
+            i := usize(stack.pop().unwrap_or(0))
+            if self.gone[i]:
+                continue
+            self.gone[i] = true
+            for k in self.loans.from(i)..self.loans.to(i):
+                loan := usize(self.loans.items[k])
+                self.gone[loan] = true
+                for c in self.closes.from(loan)..self.closes.to(loan):
+                    self.gone[usize(self.closes.items[c])] = true
+            tag := b.tags[i]
+            if tag == CLOSURE && usize(b.a[i]) < self.makers.len():
+                sub := usize(b.a[i])
+                self.makers[sub] -= 1
+                if self.makers[sub] == 0 && usize(b.sub_root[sub]) < n:
+                    stack.push(b.sub_root[sub])
+            let mut ops: List[Operand] = []
+            slots(b, i, &mut ops)
+            for op in &ops:
+                if op.slot.uses_value():
+                    self.release(op.value)
+                else if usize(op.value) < n:
+                    stack.push(op.value)
+            if OPS_A[usize(tag)] != OP_PLACE || tag == STORE:
+                continue
+            match local_root(b, b.a[i]):
+                .Some((l, _)) if self.reads[usize(l)] != CAPTURED =>
+                    self.reads[usize(l)] -= 1
+                    if self.reads[usize(l)] == 0:
+                        self.unread.push(l)
+                _ => pass
+
+    # Takes join `i`'s unused value off its blocks: their tails and the
+    # values their `Break`s carry are uses no more.
+    fn discard(&mut self, b: &mut Body, breaks: &Rows, i: usize) -> void:
+        for block in arm_blocks(b, i):
+            if block == NONE || b.ty[usize(block)] == NEVER:
+                continue
+            k := usize(block)
+            tail := b.b[k]
+            b.b[k] = NONE
+            self.release(tail)
+            for at in breaks.from(k)..breaks.to(k):
+                exit := usize(breaks.items[at])
+                # A whole scope's deletion already released its words.
+                if self.gone[exit]:
+                    continue
+                old := b.b[exit]
+                b.b[exit] = NONE
+                self.release(old)
+            b.ty[k] = VOID
+        b.ty[i] = VOID
+
+## Deletes the dead code of `b`: whether there was any.
+pub fn remove_dead[E < Effects](b: &mut Body, e: &E) -> bool:
+    n := b.len()
+    let (mut d, stores, store) = count(b)
+    f := facts(b, &d, e)
+    for i in 0..n:
+        if d.uses[i] == 0 && b.tags[i] != BLOCK:
+            if f.deletable(b, &d, i, e) || f.discardable(b, &d, i, e):
+                d.work.push(word(i))
+    # Locals no place reads: each store goes with its value.
+    for l in 0..b.local_ty.len():
+        if d.reads[l] == 0 && stores.from(l) < stores.to(l):
+            d.unread.push(word(l))
+    let changed = false
+    while true:
+        if !d.unread.is_empty():
+            l := usize(d.unread.pop().unwrap_or(0))
+            for k in stores.from(l)..stores.to(l):
+                s := usize(store[usize(stores.items[k])])
+                v := b.b[s]
+                goes := (
+                    is_const(v)
+                    || (
+                        d.uses[usize(v)] == 1
+                        && !d.gone[usize(v)]
+                        && f.deletable(b, &d, usize(v), e)
+                    )
+                )
+                if goes && !d.gone[s]:
+                    d.delete(b, s)
+                    changed = true
+        else if !d.work.is_empty():
+            i := usize(d.work.pop().unwrap_or(0))
+            if d.gone[i] || d.uses[i] != 0:
+                continue
+            if f.deletable(b, &d, i, e):
+                d.delete(b, i)
+                changed = true
+            else if f.discardable(b, &d, i, e):
+                match &f.breaks:
+                    .Some(breaks) =>
+                        d.discard(b, breaks, i)
+                        changed = true
+                    .None => pass
+        else:
+            break
+    if changed:
+        sweep(b, &d.gone)
+    changed
+
+# Leaves an empty block in place of each instruction that is gone, and
+# drops the rows that name one. A deleted closure's sub-body keeps its
+# number as an empty block with no parameters.
+fn sweep(b: &mut Body, gone: &List[bool]) -> void:
+    clear_rows(b, gone)
+    for s in 1..b.sub_root.len():
+        if gone.get(usize(b.sub_root[s])) == .Some(true):
+            clear_sub_params(b, s)
+
+## Turns each instruction of `gone` into an empty block, and drops the
+## side rows that name one.
+pub fn clear_rows(b: &mut Body, gone: &List[bool]) -> void:
+    empty := push_record(b, &[])
+    for i in 0..gone.len():
+        if gone[i]:
+            b.tags[i] = BLOCK
+            b.a[i] = empty
+            b.b[i] = NONE
+            b.ty[i] = VOID
+    b.fallback = [for r in &b.fallback if !is_gone(gone, r._0) => *r]
+    b.held_args = [for r in &b.held_args if !is_gone(gone, r._0) && !is_gone(gone, r._1) => *r]
+    let mut kept: List[bool] = [for r in &b.loan_slots => !is_gone(gone, r.call)]
+    let next: usize = 0
+    b.loan_slots.retain(fn(_r) -> bool:
+        next += 1
+        kept[next - 1]
+    )
+
+fn is_gone(gone: &List[bool], i: u32) -> bool:
+    gone.get(usize(i)).unwrap_or(false)
+
+let INT: u32 = u32(I32)
+
+struct Fixed:
+    quiet: bool
+    drops: bool
+
+impl Effects for Fixed:
+    fn quiet(&self, _b: &Body, _i: usize) -> bool:
+        self.quiet
+
+    fn drops(&self, ty: u32) -> bool:
+        self.drops && ty == INT
+
+    fn access(&self, _b: &Body, _i: usize) -> bool:
+        false
+
+# `width` times `$a := f(); $b := &$a; *$b`, the read unused, then `$c :=
+# 5` with `$c` never read.
+fn chains(width: usize) -> Body:
+    let mut t = builder(3, KIND_FN)
+    block := t.open_block()
+    for _ in 0..width:
+        a := t.local(INT, 0, L_ASSIGNED, 1)
+        r := t.local(INT, 0, L_ASSIGNED, 1)
+        c := t.local(INT, 0, L_ASSIGNED, 1)
+        made := t.call(&.Item(7, 0), &[], &Providers.None, INT, 1)
+        t.set(a, made, 1)
+        lent := t.emit(REF, t.place(&Place { root: .Local(a), proj: [] }), 0, INT, 1)
+        t.set(r, lent, 1)
+        _ := t.get(r, 0, INT, 1)
+        five := t.const_value(INT, 5)
+        t.set(c, five, 1)
+    root := t.close_block(block, NONE, VOID, 1)
+    let mut b = t.body.clone()
+    b.sub_root[0] = root
+    b
+
+fn count_of(b: &Body, tag: u8) -> usize:
+    let n: usize = 0
+    for t in &b.tags:
+        if *t == tag:
+            n += 1
+    n
+
+# `$a := 1; &<place>` with a loan begun and closed on it, the reference
+# unused: whether the reference and its loan stay.
+fn loan_stays(captured: bool, deref: bool) -> bool:
+    let mut t = builder(3, KIND_FN)
+    block := t.open_block()
+    a := t.local(INT, 0, L_ASSIGNED, 1)
+    one := t.const_value(INT, 1)
+    t.set(a, one, 1)
+    let proj: List[Proj] = if deref: [.Deref] else: []
+    r := t.emit(REF, t.place(&Place { root: .Local(a), proj }), 0, INT, 1)
+    begin := t.emit(LOAN_BEGIN, r, 0, VOID, 1)
+    _ := t.emit(LOAN_CLOSE, begin, NONE, VOID, 1)
+    root := t.close_block(block, NONE, VOID, 1)
+    let mut b = t.body.clone()
+    b.sub_root[0] = root
+    if captured:
+        b.cap_local.push(a)
+    _ := remove_dead(&mut b, &Fixed { quiet: false, drops: false })
+    refs := count_of(&b, REF)
+    assert_equal(count_of(&b, LOAN_BEGIN) + count_of(&b, LOAN_CLOSE), 2 * refs)
+    refs == 1
+
+tests:
+    it("deletes a reference nothing reads with its local"):
+        let mut b = chains(3)
+        assert(remove_dead(&mut b, &Fixed { quiet: false, drops: false }))
+        assert_equal((count_of(&b, CALL), count_of(&b, STORE), count_of(&b, REF)), (3, 3, 0))
+
+    it("keeps the uses of a value that holds a Drop"):
+        let mut b = chains(3)
+        assert(remove_dead(&mut b, &Fixed { quiet: true, drops: true }))
+        assert_equal((count_of(&b, CALL), count_of(&b, STORE), count_of(&b, REF)), (3, 6, 3))
+
+    it("deletes a quiet call with its unread local, at any width"):
+        let mut b = chains(5000)
+        assert(remove_dead(&mut b, &Fixed { quiet: true, drops: false }))
+        assert_equal((count_of(&b, CALL), count_of(&b, STORE), count_of(&b, READ)), (0, 0, 0))
+
+    it("keeps a loan another name may meet"):
+        assert(!loan_stays(false, false))
+        assert(loan_stays(true, false))
+        assert(loan_stays(false, true))

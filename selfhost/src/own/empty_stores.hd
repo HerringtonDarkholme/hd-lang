@@ -1,0 +1,228 @@
+## Whether a store into a whole local finds it empty on every path, though
+## a loop runs the store again: a port of `hd_tir::own::frame`'s
+## `store_finds_empty`. The local has no other whole store, and either no
+## loop of its sub-body holds this one, or a block inside the loop, around
+## the store, drops or moves the local after it, and each jump that leaves
+## that block drops the local right before it goes, or lands outside every
+## loop and never comes back.
+##
+## Rust scans the body once for each store. Here the block tree's preorder
+## makes "under" an interval test, as in Go's `SparseTree`, and one prefix
+## sum counts the jumps that leave a block, so all of a body's stores cost
+## its instructions once: a local that asks has one store, and reads its
+## own drops and jumps.
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{BARE_LOCAL, Body, READ_MOVE, word}
+use pkg.tir.builder.builder
+use pkg.tir.nest.{Nest, nest}
+use pkg.tir.tag.{BREAK, CONTINUE, DROP, IF, READ, STORE, TO_ARM}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, STRING, VOID}
+
+pub struct EmptyStores:
+    tree: Nest
+    # Per local: its whole stores, the statements that empty it, and the
+    # jumps that drop it first.
+    stores: List[u32]
+    empties: List[List[u32]] = []
+    dropped: List[List[u32]] = []
+    # Per preorder number, the jumps that leave what is numbered below it:
+    # a jump counts one, and its target's parent takes it back.
+    leaving: List[i64] = []
+    ## The steps taken, for the tests of its cost.
+    pub work: usize = 0
+
+# The local whose whole place instruction `i`'s first word names.
+fn whole_local(b: &Body, i: usize) -> u32?:
+    p := view(b, b.a[i])
+    if p.whole(): p.local() else: .None
+
+# The instruction a jump lands at, `NONE` for one to an arm.
+fn target(b: &Body, j: usize) -> u32:
+    if b.tags[j] == TO_ARM: NONE else: b.label_inst.get(usize(b.a[j])).unwrap_or(NONE)
+
+# Whether jump `j` may come back to a loop it leaves: a `Break` that lands
+# outside every loop of the sub-body does not.
+fn comes_back(b: &Body, topo: &Topology, j: usize) -> bool:
+    to := target(b, j)
+    if b.tags[j] != BREAK || to == NONE:
+        return true
+    lp := topo.loop_of[usize(to)]
+    lp != NONE && topo.sub[usize(lp)] == topo.sub[j]
+
+pub fn empty_stores(b: &Body, topo: &Topology) -> EmptyStores:
+    tree := nest(b, topo)
+    locals := b.local_ty.len()
+    let mut out = EmptyStores { tree, stores: List::filled(locals, 0) }
+    for _ in 0..locals:
+        out.empties.push([])
+        out.dropped.push([])
+    let mut delta: List[i64] = List::filled(b.len() + 1, 0)
+    for i in 0..b.len():
+        out.work += 1
+        tag := b.tags[i]
+        if tag == STORE || tag == DROP || (tag == READ && b.b[i] == READ_MOVE):
+            match whole_local(b, i):
+                .Some(l) =>
+                    if tag == STORE:
+                        out.stores[usize(l)] += 1
+                    else:
+                        out.empties[usize(l)].push(word(i))
+                .None => pass
+            continue
+        if !(tag == BREAK || tag == CONTINUE || tag == TO_ARM):
+            continue
+        if topo.blk[i] == NONE || out.tree.entry[i] == NONE || !comes_back(b, topo, i):
+            continue
+        delta[usize(out.tree.entry[i])] += 1
+        to := target(b, i)
+        if to != NONE && under(&out.tree, word(i), to):
+            above := out.tree.parent[usize(to)]
+            if above != NONE:
+                delta[usize(out.tree.entry[usize(above)])] -= 1
+        # The drops right before it.
+        list := usize(b.a[usize(topo.blk[i])])
+        let at = usize(topo.pos[i])
+        while at > 0:
+            at -= 1
+            x := usize(b.extra[list + 1 + at])
+            if b.tags[x] != DROP:
+                break
+            out.work += 1
+            match whole_local(b, x):
+                .Some(l) =>
+                    row := &mut out.dropped[usize(l)]
+                    if row.last() != .Some(word(i)):
+                        row.push(word(i))
+                .None => pass
+    let sum: i64 = 0
+    out.leaving.push(0)
+    for d in &delta:
+        sum += *d
+        out.leaving.push(sum)
+    out
+
+# Whether `x` is strictly under `top` in the block tree.
+fn under(tree: &Nest, x: u32, top: u32) -> bool:
+    e := tree.entry[usize(x)]
+    e != NONE && tree.entry[usize(top)] < e && e <= tree.exit[usize(top)]
+
+impl EmptyStores:
+    ## Whether `Store` `i` writes a whole local that holds nothing on any
+    ## path to it.
+    pub fn finds_empty(&mut self, b: &Body, topo: &Topology, i: usize) -> bool:
+        if b.tags[i] != STORE:
+            return false
+        l := match whole_local(b, i):
+            .Some(l) => usize(l)
+            .None => return false
+        if self.stores[l] != 1:
+            return false
+        lp := topo.loop_of[i]
+        if lp == NONE || topo.sub[usize(lp)] != topo.sub[i]:
+            return true
+        tree := &self.tree
+        # The innermost block that empties `l` after the statement around
+        # the store, inside the loop's body.
+        let h = NONE
+        for x in &self.empties[l]:
+            self.work += 1
+            blk := topo.blk[usize(*x)]
+            if (
+                blk != NONE
+                && tree.entry[usize(*x)] > tree.entry[i]
+                && under(tree, word(i), blk)
+                && under(tree, blk, lp)
+                && (h == NONE || under(tree, blk, h))
+            ):
+                h = blk
+        if h == NONE:
+            return false
+        let dropped: i64 = 0
+        for j in &self.dropped[l]:
+            self.work += 1
+            to := target(b, usize(*j))
+            if under(tree, *j, h) && !(to != NONE && under(tree, to, h)):
+                dropped += 1
+        from := usize(tree.entry[usize(h)])
+        to := usize(tree.exit[usize(h)]) + 1
+        self.leaving[to] - self.leaving[from] == dropped
+
+# How a round of the loop below leaves early, if it does.
+enum Early:
+    Never
+    Jump(tag: u8, drops: bool)
+
+# A loop whose rounds store into each of `n` locals, may leave early `n`
+# times, and then drop the locals when `ends` says so; and the stores.
+fn rounds(n: usize, early: &Early, ends: bool) -> (Body, List[usize]):
+    ty := u32(STRING)
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    locals := [for _ in 0..n => b.local(ty, NONE, 0, 1)]
+    label := b.open_loop()
+    body := b.open_block()
+    let mut stores: List[usize] = []
+    for l in &locals:
+        v := b.call(&.Item(7, 0), &[], &.None, ty, 1)
+        stores.push(b.body.len())
+        b.set(*l, v, 1)
+    match early:
+        .Never => pass
+        .Jump(tag, drops) =>
+            for l in &locals:
+                c := b.call(&.Item(8, 0), &[], &.None, u32(BOOL), 1)
+                arm := b.open_block()
+                if drops:
+                    for k in &locals:
+                        _ := b.emit(DROP, BARE_LOCAL | *k, NONE, u32(VOID), 1)
+                _ := b.emit(tag, label, NONE, u32(NEVER), 1)
+                yes := b.close_block(arm, NONE, u32(NEVER), 1)
+                arms := b.record(&[yes, NONE])
+                _ := b.emit(IF, c, arms, u32(VOID), 1)
+                if !drops:
+                    break
+    if ends:
+        for l in &locals:
+            _ := b.emit(DROP, BARE_LOCAL | *l, NONE, u32(VOID), 1)
+    inner := b.close_block(body, NONE, u32(VOID), 1)
+    _ := b.close_loop(label, inner, u32(VOID), 1)
+    end := b.close_block(root, NONE, u32(VOID), 1)
+    # Its drops are the passes', so no checked-body verifier runs.
+    b.body.sub_root[0] = end
+    (b.body, stores)
+
+fn empty(early: &Early, ends: bool) -> bool:
+    let (b, stores) = rounds(1, early, ends)
+    topo := topology(&b)
+    let mut all = empty_stores(&b, &topo)
+    all.finds_empty(&b, &topo, stores[0])
+
+tests:
+    it("a round that drops the local on every way back leaves it empty"):
+        assert(empty(&.Never, true))
+        assert(empty(&.Jump(CONTINUE, true), true))
+
+    it("a round that ends or continues with the value does not"):
+        assert(!empty(&.Never, false))
+        assert(!empty(&.Jump(CONTINUE, false), true))
+
+    it("a break out of every loop never comes back to the store"):
+        assert(empty(&.Jump(BREAK, false), true))
+
+    it("reads a body of many looped stores once"):
+        for n in [50usize, 500]:
+            let (b, stores) = rounds(n, &.Never, true)
+            topo := topology(&b)
+            let mut all = empty_stores(&b, &topo)
+            for i in &stores:
+                assert(all.finds_empty(&b, &topo, *i))
+            assert_equal(all.work, b.len() + n)
+        # Each of 40 jumps drops all 40 locals: the drops are the body.
+        let (b, stores) = rounds(40, &.Jump(CONTINUE, true), true)
+        topo := topology(&b)
+        let mut all = empty_stores(&b, &topo)
+        for i in &stores:
+            assert(all.finds_empty(&b, &topo, *i))
+        assert(all.work <= 4 * b.len())

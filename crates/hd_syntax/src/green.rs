@@ -287,6 +287,12 @@ pub struct GreenTree {
 }
 
 impl GreenTree {
+    /// The tree of an empty file: its root alone, over no token.
+    pub(crate) fn empty() -> GreenTree {
+        let none = || vec![TokenIdx::NONE];
+        GreenTree::from_columns(vec![SyntaxKind::Root], none(), none(), vec![1])
+    }
+
     /// A tree of the four columns a ported stage gives (`columns::Columns`,
     /// which checks them). cost: O(1), the columns are moved in.
     pub(crate) fn from_columns(
@@ -736,6 +742,7 @@ impl<'t> ImplDecl<'t> {
     }
 }
 
+#[cfg(feature = "rust-syntax")]
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Event {
     Start {
@@ -748,6 +755,7 @@ pub(crate) enum Event {
     Tombstone,
 }
 
+#[cfg(feature = "rust-syntax")]
 pub(crate) fn build(events: &mut [Event]) -> GreenTree {
     let mut tree = GreenTree::default();
     let mut stack = Vec::<usize>::new();

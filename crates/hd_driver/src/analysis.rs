@@ -133,6 +133,7 @@ impl Run<'_> {
 
     /// Whether root module `m`'s lowering records the names its headers
     /// write, for the lint that reads them with the module's declarations.
+    #[cfg(feature = "rust-resolve")]
     pub(crate) fn lint_reads_uses(&self, m: usize) -> bool {
         self.lint_on(m, Requests::DERIVATIONS.union(Requests::CHECKED))
             .is_some()

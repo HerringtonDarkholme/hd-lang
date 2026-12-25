@@ -1,0 +1,1154 @@
+## What the loop proofs read of one body: its blocks and loop forest, its
+## stores, the unit inductions over scalar places, and the shape queries
+## over them. A port of `hd_opt::prove`'s `BodyFacts`, `Sets`,
+## `Conditions` and `Lists`, and of `hd_opt::prove::induction`.
+##
+## As LLVM's `IndVarSimplify` over `ScalarEvolution`, a proof reads the
+## actual recurrence: one initializer, one unit step on the strict
+## continuing edge, so the increment cannot wrap. No loop is executed.
+##
+## Cost: one pass for the stores and one for the scalar sources; every
+## query is constant time, a binary search, or a walk that each statement
+## joins once.
+use std.mem.replace
+use pkg.opt.prove.cx.Cx
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    LOAN_ACTIVATE,
+    LOAN_EXCL,
+    L_ASSIGNED,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    L_PARAM,
+    L_READ,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    READ_MOVE,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{Rows, buckets, local_read, only_fields, stored_local}
+use pkg.tir.nest.{Nest, nest}
+use pkg.tir.spans.loop_members
+use pkg.tir.stores.{FieldStores, field_stores, field_stores_with}
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    BREAK,
+    CALL,
+    COERCE,
+    CONTINUE,
+    C_IDENTITY,
+    DROP,
+    IF,
+    LOAN_BEGIN,
+    LOOP,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    OR,
+    PRIM,
+    P_ADD,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_NE,
+    P_NOT,
+    P_SUB,
+    READ,
+    REF,
+    SCOPE,
+    STORE,
+    VECTOR,
+}
+use pkg.tir.topo.{Topology, is_await, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, POISON, USIZE, VOID}
+
+## A `Prim` word's bits past the operator (`PrimOp`): both operands of the
+## division are nonnegative, or the exact result is within its type.
+pub let NONNEG: u32 = 0x8000_0000
+pub let EXACT: u32 = 0x4000_0000
+
+## `Prim` `i`'s operator, `NONE` for any other instruction.
+pub fn prim_op(b: &Body, i: usize) -> u32:
+    if b.tags[i] == PRIM: b.a[i] & ~(NONNEG | EXACT) else: NONE
+
+## Each local's stores in instruction order, with the value of a store
+## into all of it (`NONE` for a part's).
+pub struct Stores:
+    at: List[u32]
+    row: List[u32]
+    value: List[u32]
+
+impl Stores:
+    pub fn count(&self, l: usize) -> usize:
+        usize(self.at[l + 1] - self.at[l])
+
+    ## Store `k` of local `l`.
+    pub fn get(&self, l: usize, k: usize) -> (u32, u32):
+        i := usize(self.at[l]) + k
+        (self.row[i], self.value[i])
+
+    ## How many of `l`'s stores stand before instruction `at`.
+    pub fn before(&self, l: usize, at: u32) -> usize:
+        let lo = usize(self.at[l])
+        let hi = usize(self.at[l + 1])
+        while lo < hi:
+            mid := lo + (hi - lo) / 2
+            if self.row[mid] < at:
+                lo = mid + 1
+            else:
+                hi = mid
+        lo - usize(self.at[l])
+
+    ## The value of `l`'s only store, and the store.
+    pub fn only(&self, l: usize) -> (u32, u32)?:
+        if self.count(l) == 1: .Some(self.get(l, 0)) else: .None
+
+fn stores(b: &Body) -> Stores:
+    let mut locals: List[u32] = []
+    let mut row: List[u32] = []
+    let mut value: List[u32] = []
+    for i in 0..b.len():
+        match stored_local(b, i):
+            .Some((l, whole)) =>
+                locals.push(l)
+                row.push(word(i))
+                value.push(if whole: b.b[i] else: NONE)
+            .None => pass
+    rows := buckets(b.local_ty.len(), &locals)
+    Stores {
+        row: [for k in &rows.items => row[usize(*k)]],
+        value: [for k in &rows.items => value[usize(*k)]],
+        at: rows.at.clone(),
+    }
+
+## The local that loan site `site` goes through, when it is a pointer
+## local (`hd_tir::own::loans::site_pointer`, with a whole read counted).
+fn site_pointer(b: &Body, site: u32) -> u32?:
+    tag := b.tags.get(usize(site))?
+    if tag != REF && tag != READ && tag != STORE:
+        return .None
+    p := view(b, b.a[usize(site)])
+    match p.root:
+        .Local(l) =>
+            if (tag == READ && p.whole()) || p.first_is_deref(b): .Some(l) else: .None
+        .Value(v) if b.tags[usize(v)] == READ =>
+            q := view(b, b.a[usize(v)])
+            match q.local():
+                .Some(l) if q.first_is_deref(b) => .Some(l)
+                _ => .None
+        _ => .None
+
+pub struct Sets:
+    pub stores: Stores
+    # Each local's `move` reads and `Drop`s of a place rooted at it.
+    empties: Rows
+    empty_row: List[u32]
+    ## The locals a `Ref` addresses.
+    pub referenced: List[bool]
+    ## The pointer locals an exclusive loan goes through. A key must not
+    ## take the local its one store copied for one of these: a run-time
+    ## loan would reject the equal pointer.
+    pub loan_roots: List[bool]
+    ## Each block's number of `Break`s to its label.
+    pub breaks: List[u32]
+
+fn sets(b: &Body, work: *mut usize) -> Sets:
+    locals := b.local_ty.len()
+    let mut emptied: List[u32] = []
+    let mut empty_row: List[u32] = []
+    let mut referenced: List[bool] = List::filled(locals, false)
+    let mut loan_roots: List[bool] = List::filled(locals, false)
+    let mut breaks: List[u32] = List::filled(b.len(), 0)
+    # Each distinct place record a `Ref` names is walked once.
+    let mut shapes: Map[u32, u32] = {}
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == BREAK:
+            blk := b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
+            if usize(blk) < breaks.len():
+                breaks[usize(blk)] += 1
+        else if tag == DROP || (tag == READ && b.b[i] == READ_MOVE):
+            match view(b, b.a[i]).local():
+                .Some(l) =>
+                    emptied.push(l)
+                    empty_row.push(word(i))
+                .None => pass
+        else if tag == LOAN_BEGIN:
+            if b.b[i] & (LOAN_EXCL | LOAN_ACTIVATE) != 0:
+                match site_pointer(b, b.a[i]):
+                    .Some(l) => loan_roots[usize(l)] = true
+                    .None => pass
+        else if tag == REF:
+            *work += 1
+            w := b.a[i]
+            v := view(b, w)
+            let local = NONE
+            if v.whole():
+                local = v.local().unwrap_or(NONE)
+            else:
+                match shapes.get(&w):
+                    .Some(l) => local = *l
+                    .None =>
+                        *work += v.to - v.from
+                        if only_fields(b, &v):
+                            local = v.local().unwrap_or(NONE)
+                        shapes[w] = local
+            if local != NONE:
+                referenced[usize(local)] = true
+    Sets {
+        stores: stores(b),
+        empties: buckets(locals, &emptied),
+        empty_row,
+        referenced,
+        loan_roots,
+        breaks,
+    }
+
+impl Sets:
+    ## The first move or drop of a place rooted at local `l`, or `NONE`.
+    pub fn first_empty(&self, l: usize) -> u32:
+        if self.empties.from(l) == self.empties.to(l):
+            return NONE
+        self.empty_row[usize(self.empties.items[self.empties.from(l)])]
+
+    ## How many moves and drops of places rooted at `l` there are.
+    pub fn empty_count(&self, l: usize) -> usize:
+        self.empties.to(l) - self.empties.from(l)
+
+    ## Whether a move or drop at an instruction from `lo` to `hi` empties a
+    ## place of local `r` that overlaps the place the projection words
+    ## `key` step to from `r`: one is a prefix of the other, or they part
+    ## anywhere but at two fields. Cost: a binary search, then per empty in
+    ## the range one walk of the two places' common steps.
+    pub fn emptied(&self, b: &Body, r: usize, lo: u32, hi: u32, key: &List[u32]) -> bool:
+        let from = self.empties.from(r)
+        let to = self.empties.to(r)
+        end := to
+        while from < to:
+            mid := from + (to - from) / 2
+            if self.empty_row[usize(self.empties.items[mid])] < lo:
+                from = mid + 1
+            else:
+                to = mid
+        while from < end:
+            e := self.empty_row[usize(self.empties.items[from])]
+            if e > hi:
+                break
+            if overlaps(b, e, key):
+                return true
+            from += 1
+        false
+
+fn overlaps(b: &Body, e: u32, key: &List[u32]) -> bool:
+    v := view(b, b.a[usize(e)])
+    for k in 0..v.to - v.from:
+        if k >= key.len():
+            return true
+        step := b.extra[v.from + k]
+        if step != key[k]:
+            return step & PROJ_KIND != PROJ_FIELD || key[k] & PROJ_KIND != PROJ_FIELD
+    true
+
+## A scalar place an induction counts in: a whole local, or one field of a
+## local's own storage.
+@derive(Eq, Hash)
+pub enum Counter:
+    Local(local: usize)
+    Field(local: u32, member: u32)
+
+## A unit recurrence guarded by a strict same-width integer comparison.
+pub struct Induction:
+    ## The block a failing prefix test leaves, or `NONE` when it leaves the
+    ## loop.
+    pub exit_block: u32
+    pub initial: u32
+    pub test: u32
+    pub outcome: bool
+    pub current: Counter
+    ## The loop test's condition.
+    pub cond: u32
+    ## The store of `i + 1`.
+    pub step: u32
+    ## The `i + 1` it stores, which cannot overflow.
+    pub increment: u32
+    ## The bound's source.
+    pub len: u32
+
+## Each value's scalar source, the fields local storage holds, and each
+## block's nearest block that is not a scope's.
+pub struct Counters:
+    storage: FieldStores
+    sources: List[u32]
+    pub scope_block: List[u32]
+
+pub struct Facts:
+    pub b: Body
+    pub cx: *dyn Cx
+    pub topo: Topology
+    pub nest: Nest
+    pub sets: Sets
+    ## The sub-bodies with an await: a resume enters one in the middle,
+    ## where dominance does not hold.
+    pub awaits: List[bool]
+    pub counters: Counters
+    # The vector accesses, each with its preorder number, sorted by it.
+    accesses: List[(u32, u32)] = []
+    # The comparison each boolean outcome implies, by the edges walked.
+    conditions: *mut Map[(u32, bool), (u32, bool)]
+    ## Instructions and place words looked at: the counted tests' work.
+    pub work: *mut usize
+
+## The facts of `b`, which is taken: [`Facts.b`] is it until the caller
+## puts it back. A splice makes them stale.
+pub fn facts(b: &mut Body, cx: *dyn Cx, work: *mut usize) -> Facts:
+    body := replace(b, Body { item: 0, kind: 0 })
+    topo := topology(&body)
+    nst := nest(&body, &topo)
+    s := sets(&body, work)
+    *work += 2 * body.len()
+    let mut awaits: List[bool] = List::filled(body.sub_root.len(), false)
+    for i in 0..body.len():
+        if is_await(body.tags[i]):
+            awaits[usize(topo.sub[i])] = true
+    let mut accesses: List[(u32, u32)] = []
+    if body.tags.contains(&VECTOR):
+        for i in 0..body.len():
+            if body.tags[i] == VECTOR && nst.entry[i] != NONE:
+                accesses.push((nst.entry[i], word(i)))
+        accesses.sort_by_key(fn(m: &(u32, u32)) -> u32: m._0)
+        *work += body.len()
+    Facts {
+        b: body,
+        cx,
+        topo,
+        nest: nst,
+        sets: s,
+        awaits,
+        counters: Counters {
+            storage: field_stores(&Body { item: 0, kind: 0 }),
+            sources: [],
+            scope_block: [],
+        },
+        accesses,
+        conditions: box({}),
+        work,
+    }
+
+## The operands `(a, z)` with `a + gap <= z` that a comparison's outcome
+## proves, and the gap, 0 or 1. The caller requires integer operands.
+fn ordered_bound(b: &Body, edge: (u32, bool)) -> (u32, u32, u64)?:
+    let (condition, outcome) = edge
+    if is_const(condition):
+        return .None
+    at := usize(condition)
+    op := prim_op(b, at)
+    if op != P_LT && op != P_LE && op != P_GT && op != P_GE || b.record_len(b.b[at]) != 2:
+        return .None
+    x := b.extra[usize(b.b[at]) + 1]
+    y := b.extra[usize(b.b[at]) + 2]
+    # `x < y` and `!(x >= y)`; then `x > y` and `!(x <= y)`, and so on.
+    if (op == P_LT && outcome) || (op == P_GE && !outcome):
+        return .Some((x, y, 1))
+    if (op == P_GT && outcome) || (op == P_LE && !outcome):
+        return .Some((y, x, 1))
+    if (op == P_LE && outcome) || (op == P_GT && !outcome): .Some((x, y, 0)) else: .Some((y, x, 0))
+
+## The arm a constant `If` runs, which a scope would run just the same, or
+## `NONE`.
+pub fn selected_arm(b: &Body, i: usize) -> u32:
+    if b.tags[i] != IF || !is_const(b.a[i]):
+        return NONE
+    match b.const_of(b.a[i]):
+        .Some((ty, bit)) if ty == u32(BOOL) && bit <= 1 =>
+            b.record(b.b[i]).get(if bit == 0: 1usize else: 0usize).unwrap_or(NONE)
+        _ => NONE
+
+## A loop's test: the first `If` among its statements, how many statements
+## stand before it, and whether each of its arms only breaks out of the
+## loop. With `suites`, an arm may do work before that break, when no edge
+## in it resumes the loop or enters its iteration.
+fn test_of(b: &Body, topo: &Topology, l: u32, suites: bool) -> (u32, usize, bool, bool)?:
+    if b.tags.get(usize(l)) != .Some(LOOP):
+        return .None
+    body := usize(b.a[usize(l)])
+    at := usize(b.a[body]) + 1
+    let prefix: usize = 0
+    for k in 0..b.record_len(b.a[body]):
+        x := b.extra[at + k]
+        if b.tags[usize(x)] == IF:
+            arms := b.record(b.b[usize(x)])
+            return .Some(
+                (
+                    x,
+                    prefix,
+                    leaves(b, topo, l, arms.get(0).unwrap_or(NONE), suites),
+                    leaves(b, topo, l, arms.get(1).unwrap_or(NONE), suites),
+                ),
+            )
+        if b.tags[usize(x)] != BLOCK:
+            prefix += 1
+    .None
+
+fn leaves(b: &Body, topo: &Topology, l: u32, blk: u32, suites: bool) -> bool:
+    if blk == NONE || b.tags.get(usize(blk)) != .Some(BLOCK):
+        return false
+    let last = NONE
+    let count: usize = 0
+    for m in b.record(b.a[usize(blk)]):
+        if b.tags[usize(m)] != BLOCK:
+            last = m
+            count += 1
+    if last == NONE || b.tags[usize(last)] != BREAK:
+        return false
+    if b.label_inst.get(usize(b.a[usize(last)])) != .Some(l):
+        return false
+    count == 1 || (suites && closed(b, topo, l, blk))
+
+fn closed(b: &Body, topo: &Topology, l: u32, exit: u32) -> bool:
+    start := topo.first[usize(exit)]
+    for i in start..exit:
+        tag := b.tags[usize(i)]
+        if tag != BREAK && tag != CONTINUE:
+            continue
+        let .Some(target) = b.label_inst.get(usize(b.a[usize(i)])) else:
+            return false
+        if target == l && tag != BREAK:
+            return false
+        outside := target < topo.first[usize(l)] || target >= l
+        if !outside && (target < start || target > exit):
+            return false
+    true
+
+## The test of `Loop` `l`: the `If`, the statements before it, and whether
+## each arm only breaks out of the loop.
+pub fn loop_test(b: &Body, l: u32) -> (u32, usize, bool, bool)?:
+    test_of(b, &Topology {}, l, false)
+
+## A loop's entry test: the `If`, the arm that goes on, and whether the
+## loop leaves when the condition holds.
+pub fn entry_test(b: &Body, topo: &Topology, l: u32) -> (u32, u32, bool)?:
+    let (test, _, first, second) = test_of(b, topo, l, true)?
+    iteration := b.record(b.b[usize(test)]).get(if first: 1usize else: 0usize).unwrap_or(NONE)
+    if first == second || iteration == NONE: .None else: .Some((test, iteration, first))
+
+## The statement whose only effect is a break to a label, in `If` arm
+## `blk`: the block it leaves, or `NONE`.
+fn sole_exit(b: &Body, blk: u32) -> u32:
+    if blk == NONE || b.record_len(b.a[usize(blk)]) != 1:
+        return NONE
+    x := usize(b.extra[usize(b.a[usize(blk)]) + 1])
+    if b.tags[x] == BREAK: b.label_inst[usize(b.a[x])] else: NONE
+
+fn is_one(b: &Body, v: u32, ty: u32) -> bool:
+    b.const_of(v) == .Some((ty, 1))
+
+# The integer types.
+fn integer(ty: u32) -> bool:
+    ty <= u32(USIZE)
+
+## The field read `i` projects from a value, `[%v .k]`: the value and the
+## field.
+pub fn value_field(b: &Body, i: usize) -> (u32, u32)?:
+    if b.tags[i] != READ:
+        return .None
+    v := view(b, b.a[i])
+    if v.to - v.from != 1 || b.extra[v.from] & PROJ_KIND != PROJ_FIELD:
+        return .None
+    k := b.extra[v.from] & PROJ_INDEX
+    match v.root:
+        .Value(x) => .Some((x, k))
+        .Const(x) => .Some((x, k))
+        _ => .None
+
+## A new local a pass stores and reads.
+pub fn new_local(b: &mut Body, ty: u32, name: u32, syn: u32) -> u32:
+    b.local_ty.push(ty)
+    b.local_name.push(name)
+    b.local_syn.push(syn)
+    b.local_flags.push(L_ASSIGNED | L_READ)
+    word(b.local_ty.len() - 1)
+
+## The local value `r` reads whole.
+pub fn read_local(b: &Body, r: u32) -> usize?:
+    if is_const(r) || usize(r) >= b.len():
+        return .None
+    match local_read(b, usize(r)):
+        .Some(l) => .Some(usize(l))
+        .None => .None
+
+fn lookup(table: &List[u32], v: u32) -> u32:
+    table.get(usize(v)).unwrap_or(v)
+
+fn aggregate_field(b: &Body, table: &List[u32], v: u32, field: u32) -> u32?:
+    made := lookup(table, v)
+    if is_const(made) || usize(made) >= b.len():
+        return .None
+    tag := b.tags[usize(made)]
+    if tag != NEW_STRUCT && tag != NEW_TUPLE:
+        return .None
+    .Some(lookup(table, b.record(b.b[usize(made)]).get(usize(field))?))
+
+impl Counters:
+    ## The scalar value `v` is a copy of; a mutable place's own read stays.
+    pub fn source(&self, v: u32) -> u32:
+        lookup(&self.sources, v)
+
+    ## The place read `v` reads. A later copy leads back to that read by
+    ## [`Counters.source`].
+    pub fn place(&self, b: &Body, v: u32) -> Counter?:
+        if is_const(v) || usize(v) >= b.len():
+            return .None
+        match local_read(b, usize(v)):
+            .Some(l) =>
+                if self.storage.whole_unchanged(usize(l)): .Some(.Local(usize(l))) else: .None
+            .None =>
+                let (l, member) = self.storage.field(usize(v))?
+                .Some(.Field(l, member))
+
+fn scope_value(b: &Body, breaks: &List[u32], i: usize) -> u32?:
+    blk := usize(b.a[i])
+    match b.wrapper_value(i):
+        .Some(v) =>
+            return if breaks.get(blk) == .Some(1): .Some(v) else: .None
+        .None => pass
+    if (
+        b.record_len(b.b[i]) == 0
+        && breaks.get(blk) == .Some(0)
+        && b.tags.get(blk) == .Some(BLOCK)
+        && b.b[blk] != NONE
+    ):
+        return .Some(b.b[blk])
+    .None
+
+impl Facts:
+    pub fn scan(&self, n: usize) -> void:
+        *self.work += n
+
+    ## Builds the scalar places' census, which [`Facts.recurrence`] and
+    ## every read of [`Facts.counters`] need.
+    pub fn count(&mut self) -> void:
+        b := &self.b
+        n := b.len()
+        storage := field_stores_with(b, &self.topo, &self.nest)
+        let mut table: List[u32] = List::with_capacity(n)
+        for i in 0..n:
+            tag := b.tags[i]
+            let at: u32? = .None
+            if tag == COERCE:
+                if b.same_value_coercion(i):
+                    at = .Some(b.a[i])
+            else if tag == SCOPE:
+                at = scope_value(b, &self.sets.breaks, i)
+            else if tag == READ:
+                match local_read(b, i):
+                    .Some(l) =>
+                        # Where a value came from, not permission to use it
+                        # at a read its definition does not dominate.
+                        if storage.whole_unchanged(usize(l)):
+                            match storage.initializer(usize(l)):
+                                .Some((_, v)) => at = .Some(v)
+                                .None => pass
+                    .None =>
+                        at = storage.reaching(i)
+                        if at.is_none():
+                            match value_field(b, i):
+                                .Some((base, k)) => at = aggregate_field(b, &table, base, k)
+                                .None => pass
+            source := match at:
+                .Some(v) => lookup(&table, v)
+                .None => word(i)
+            table.push(source)
+        *self.work += 2 * n
+        let mut scope_block: List[u32] = List::filled(n, NONE)
+        let mut done: List[bool] = List::filled(n, false)
+        let mut path: List[usize] = []
+        for start in 0..n:
+            if b.tags[start] != BLOCK || done[start]:
+                continue
+            path.clear()
+            let at = start
+            let result = NONE
+            while true:
+                *self.work += 1
+                if done[at]:
+                    result = scope_block[at]
+                    break
+                done[at] = true
+                path.push(at)
+                owner := usize(self.topo.owner[at])
+                if owner >= n || (b.tags[owner] != SCOPE && selected_arm(b, owner) != word(at)):
+                    result = word(at)
+                    break
+                up := self.topo.blk[owner]
+                if up == NONE:
+                    break
+                at = usize(up)
+            for blk in &path:
+                scope_block[*blk] = result
+        self.counters = Counters { storage, sources: table, scope_block }
+
+    ## The leading comparison an outcome implies: a true `a && b` implies
+    ## `a`, a false `a || b` implies `!a`. Each edge is walked once a body.
+    fn implied(&self, from: (u32, bool)) -> (u32, bool):
+        b := &self.b
+        let edge = from
+        let mut path: List[(u32, bool)] = []
+        while !is_const(edge._0):
+            i := usize(edge._0)
+            self.scan(1)
+            tag := b.tags[i]
+            let next = edge
+            if tag == AND && edge._1:
+                next = (b.a[i], true)
+            else if tag == OR && !edge._1:
+                next = (b.a[i], false)
+            else if prim_op(b, i) == P_NOT && b.record_len(b.b[i]) == 1:
+                next = (b.extra[usize(b.b[i]) + 1], !edge._1)
+            else:
+                break
+            match self.conditions.get(&edge):
+                .Some(known) =>
+                    edge = *known
+                    break
+                .None => pass
+            path.push(edge)
+            edge = next
+        for e in &path:
+            self.conditions[*e] = edge
+        edge
+
+    ## The operands `(a, z)` with `a + gap <= z` where condition `c` comes
+    ## out `outcome`, and the gap.
+    pub fn bound_of(&self, c: u32, outcome: bool) -> (u32, u32, u64)?:
+        ordered_bound(&self.b, self.implied((c, outcome)))
+
+    ## The first conditional exit on the way into loop `l`, through the
+    ## leading scopes and constant arms: the `If`, whether its first arm
+    ## leaves, and the block it leaves. Every statement before it falls
+    ## through or traps.
+    pub fn prefix_guard(&self, l: u32) -> (u32, bool, u32)?:
+        b := &self.b
+        match loop_test(b, l):
+            .Some((test, _, first, second)) =>
+                if first != second && selected_arm(b, usize(test)) == NONE:
+                    return .Some((test, first, l))
+            .None => pass
+        let blk = b.a[usize(l)]
+        while blk != NONE:
+            at := usize(b.a[usize(blk)]) + 1
+            n := b.record_len(b.a[usize(blk)])
+            blk = NONE
+            for k in 0..n:
+                self.scan(1)
+                x := usize(b.extra[at + k])
+                tag := b.tags[x]
+                if tag == STORE || tag == BLOCK || tag == READ || tag == COERCE || tag == PRIM:
+                    continue
+                if tag == SCOPE && b.record_len(b.b[x]) == 0:
+                    blk = b.a[x]
+                    break
+                if tag != IF:
+                    return .None
+                arm := selected_arm(b, x)
+                if arm != NONE:
+                    blk = arm
+                    break
+                arms := b.record(b.b[x])
+                yes := sole_exit(b, arms.get(0).unwrap_or(NONE))
+                no := sole_exit(b, arms.get(1).unwrap_or(NONE))
+                if (yes == NONE) == (no == NONE):
+                    return .None
+                return .Some((word(x), yes != NONE, if yes != NONE: yes else: no))
+        .None
+
+    ## Loop `l`'s unit induction: its increment runs only on the strict
+    ## continuing edge, where the old value is below a bound of its type.
+    pub fn induction_of(&self, l: u32) -> Induction?:
+        if self.awaits[usize(self.topo.sub[usize(l)])]:
+            return .None
+        guard := self.prefix_guard(l)?
+        let (a, z, gap) = self.bound_of(self.b.a[usize(guard._0)], !guard._1)?
+        if gap != 1: .None else: self.recurrence(l, &guard, a, z, P_ADD)
+
+    # The initializing and the updating store of `place`, each with the
+    # scalar it stores.
+    fn definitions(&self, l: u32, place: &Counter) -> ((u32, u32), (u32, u32))?:
+        self.scan(1)
+        match place:
+            .Local(k) =>
+                if self.sets.stores.count(k) != 2:
+                    return .None
+                first := self.sets.stores.get(k, 0)
+                second := self.sets.stores.get(k, 1)
+                if self.nest.in_loop(first._0, l):
+                    .Some((second, first))
+                else:
+                    .Some((first, second))
+            .Field(local, member) =>
+                storage := &self.counters.storage
+                let (init, value) = storage.initializer(usize(local))?
+                start := aggregate_field(&self.b, &self.counters.sources, value, member)?
+                .Some(((init, start), storage.single_update(local, member)?))
+
+    ## The unit recurrence of loop `l` whose test compares `cur` with
+    ## `end`, stepping by `operation`, `P_ADD` or `P_SUB`.
+    pub fn recurrence(
+        &self,
+        l: u32,
+        guard: &(u32, bool, u32),
+        cur: u32,
+        end: u32,
+        operation: u32,
+    ) -> Induction?:
+        b := &self.b
+        topo := &self.topo
+        let (test, exits, target) = *guard
+        if is_const(cur) || usize(cur) >= b.len():
+            return .None
+        ty := b.ty[usize(cur)]
+        if (
+            !integer(ty)
+            || b.value_ty(end) != .Some(ty)
+            || topo.loop_of[usize(cur)] != l
+            || !self.dominates(cur, test)
+        ):
+            return .None
+        counters := &self.counters
+        current := counters.place(b, cur)?
+        let ((initialize, start), (step, value)) = self.definitions(l, &current)?
+        initial := counters.source(start)
+        increment := counters.source(value)
+        if is_const(increment) || usize(increment) >= b.len():
+            return .None
+        add := usize(increment)
+        if (
+            self.nest.in_loop(initialize, l)
+            || !self.dominates(initialize, l)
+            || topo.loop_of[usize(step)] != l
+            || b.value_ty(initial) != .Some(ty)
+            || prim_op(b, add) != operation
+            || b.ty[add] != ty
+            || b.record_len(b.b[add]) != 2
+        ):
+            return .None
+        self.scan(2)
+        x := counters.source(b.extra[usize(b.b[add]) + 1])
+        y := counters.source(b.extra[usize(b.b[add]) + 2])
+        let before = NONE
+        if is_one(b, y, ty):
+            before = x
+        else if operation == P_ADD && is_one(b, x, ty):
+            before = y
+        else:
+            return .None
+        if (
+            counters.place(b, before) != .Some(current)
+            || topo.loop_of[usize(before)] != l
+            || !self.dominates(before, increment)
+            || !self.dominates(increment, step)
+        ):
+            return .None
+        # A failed comparison may break to an enclosing scope: its exit
+        # must bypass the update, even when that scope rejoins the loop.
+        if (
+            target != l
+            && (
+                b.tags.get(usize(target)) != .Some(BLOCK)
+                || self.nest.child_above(target, test).is_none()
+                || self.nest.child_above(target, step).is_none()
+            )
+        ):
+            return .None
+        arm := b.record(b.b[usize(test)]).get(if exits: 1usize else: 0usize).unwrap_or(NONE)
+        up := counters.scope_block.get(usize(topo.blk[usize(step)]))?
+        if up != b.a[usize(l)] && (arm == NONE || up != arm):
+            return .None
+        if (
+            !self.dominates(test, step)
+            && (arm == NONE || self.nest.child_above(arm, step).is_none())
+        ):
+            return .None
+        .Some(
+            Induction {
+                exit_block: if target != l: target else: NONE,
+                current,
+                initial,
+                step,
+                increment,
+                test,
+                cond: b.a[usize(test)],
+                outcome: !exits,
+                len: counters.source(end),
+            }
+        )
+
+    pub fn dominates(&self, d: u32, j: u32) -> bool:
+        self.nest.dominates(&self.topo, d, j)
+
+    ## Whether local `l` lives in a cell or slot of the sub-body that holds
+    ## instruction `at`, where a call may reach it.
+    pub fn cell(&self, at: u32, l: usize) -> bool:
+        self.stored(self.topo.sub[usize(at)], l)
+
+    ## Whether local `l` of sub-body `sub` lives in a cell or slot.
+    pub fn stored(&self, sub: u32, l: usize) -> bool:
+        rows := &self.b.storage
+        k := rows.partition_point(
+            fn(r: &(u32, u32, u8)) -> bool: r._0 < sub || (r._0 == sub && usize(r._1) < l)
+        )
+        k < rows.len() && rows[k]._0 == sub && usize(rows[k]._1) == l
+
+    ## The instructions of `marked` in loop `l`'s body, in index order.
+    pub fn members(&self, l: u32, marked: &List[(u32, u32)]) -> List[u32]:
+        out := loop_members(&self.nest, l, marked)
+        self.scan(out.len())
+        out
+
+    ## Loop `l`'s vector accesses in index order.
+    pub fn loop_accesses(&self, l: u32) -> List[u32]:
+        self.members(l, &self.accesses)
+
+    pub fn ty_of(&self, r: u32) -> u32:
+        if r == NONE: VOID else: self.b.value_ty(r).unwrap_or(POISON)
+
+    ## The value of `usize` constant `r`, its low 32 bits.
+    pub fn const_usize(&self, r: u32) -> u64?:
+        # gap: a 64-bit target's constant keeps only its low half too, as in
+        # `Lists::const_usize`; the port gives Rust's body.
+        match self.b.const_of(r):
+            .Some((ty, bits)) if ty == u32(USIZE) => .Some(bits & 0xFFFF_FFFF)
+            _ => .None
+
+    ## Whether value `r` is a `Prim` of operator `op`.
+    pub fn is_prim(&self, r: u32, op: u32) -> bool:
+        !is_const(r) && prim_op(&self.b, usize(r)) == op
+
+    ## The struct or newtype field that read `i` projects from a value.
+    pub fn field_read(&self, i: usize) -> (u32, u32)?:
+        let (base, k) = value_field(&self.b, i)?
+        if self.cx.tuple(self.ty_of(base)): .None else: .Some((base, k))
+
+    # Whether every instruction the value of `start` evaluates is a scalar
+    # read or operation, within `budget` instructions in all.
+    fn scalar(&self, start: u32, budget: &mut usize) -> bool:
+        b := &self.b
+        let mut stack: List[u32] = [start]
+        while true:
+            let .Some(x) = stack.pop() else:
+                break
+            if *budget == 0:
+                return false
+            *budget -= 1
+            i := usize(x)
+            tag := b.tags[i]
+            if self.cx.tracked(b.ty[i]):
+                return false
+            if tag == READ:
+                ok := match local_read(b, i):
+                    .Some(l) => !self.cell(x, usize(l))
+                    .None => self.field_read(i).is_some()
+                if !ok:
+                    return false
+            else if tag == PRIM || tag == COERCE:
+                continue
+            else if tag == CALL:
+                # A string's byte length, as an inlined `text.len()`.
+                if self.intrinsic(x) != "bytes_len":
+                    return false
+            else if tag == SCOPE:
+                if b.wrapper_value(i).is_none():
+                    return false
+            else if tag == BREAK:
+                if b.label_inst.get(usize(b.a[i])) != .Some(self.topo.blk[i]):
+                    return false
+            else if tag == AND || tag == OR:
+                stack.push(b.b[i])
+            else if tag == BLOCK:
+                # The first member on top, so that a member past a failing
+                # one asks nothing.
+                at := usize(b.a[i]) + 1
+                let k = at + b.record_len(b.a[i])
+                while k > at:
+                    k -= 1
+                    if b.tags[usize(b.extra[k])] != BLOCK:
+                        stack.push(b.extra[k])
+            else:
+                return false
+        true
+
+    ## A canonical loop test, before the loop's body: the `If` after a
+    ## scalar prefix one of whose branches only breaks out of the loop, and
+    ## whether that branch is the first.
+    pub fn loop_guard(&self, l: u32) -> (u32, bool)?:
+        b := &self.b
+        let (test, prefix, first, second) = loop_test(b, l)?
+        if first == second:
+            return .None
+        let mut budget = b.len()
+        let left = prefix
+        for x in b.record(b.a[usize(b.a[usize(l)])]):
+            if left == 0:
+                break
+            if b.tags[usize(x)] == BLOCK:
+                continue
+            left -= 1
+            if !self.scalar(x, &mut budget):
+                return .None
+        .Some((test, first))
+
+    ## Follows immutable scalar aliases and fields of a just-built struct:
+    ## at most 32 steps for each value asked. A changed or addressable
+    ## binding never supplies a fact.
+    pub fn source(&self, from: u32) -> u32:
+        b := &self.b
+        # The reads whose base is being followed: the read, the field, and
+        # the steps it has left.
+        let mut bases: List[(u32, u32, u32)] = []
+        let r = from
+        let left: u32 = 32
+        while true:
+            let next: u32? = .None
+            if left != 0 && !is_const(r):
+                left -= 1
+                i := usize(r)
+                tag := b.tags[i]
+                if tag == READ:
+                    match read_local(b, r):
+                        .Some(l) =>
+                            if (
+                                b.local_flags[l] & (L_CAPTURED | L_CAPTURED_ASSIGNED) == 0
+                                && !self.cell(r, l)
+                            ):
+                                match self.sets.stores.only(l):
+                                    .Some((set, value)) if self.dominates(set, r) =>
+                                        next = .Some(value)
+                                    _ => pass
+                        .None =>
+                            match self.field_read(i):
+                                .Some((base, k)) =>
+                                    bases.push((r, k, left))
+                                    r = base
+                                    left = 32
+                                    continue
+                                .None => pass
+                else if tag == COERCE:
+                    if b.coercion(i) == C_IDENTITY:
+                        next = .Some(b.a[i])
+                else if tag == SCOPE:
+                    # An inlined call's value: its scope's one way out.
+                    if self.sets.breaks.get(usize(b.a[i])) == .Some(1):
+                        next = b.wrapper_value(i)
+            match next:
+                .Some(v) =>
+                    r = v
+                    continue
+                .None => pass
+            # `r` is the source; give it to the read that asked.
+            while true:
+                let .Some((read, k, rest)) = bases.pop() else:
+                    return r
+                if !is_const(r) && b.tags[usize(r)] == NEW_STRUCT:
+                    match b.record(b.b[usize(r)]).get(usize(k)):
+                        .Some(value) =>
+                            r = value
+                            left = rest
+                            break
+                        .None => pass
+                r = read
+
+    ## Loop `l`'s induction over a `usize`, whose bound is computed before
+    ## the loop or its test: what an index proof needs.
+    pub fn induction(&self, l: u32) -> Induction?:
+        ind := self.induction_of(l)?
+        if self.ty_of(ind.len) != u32(USIZE):
+            return .None
+        match ind.current:
+            .Local(k) if self.cell(l, k) => return .None
+            _ => pass
+        len := ind.len
+        if is_const(len) || self.computed_before(len, l) || self.computed_before(len, ind.test):
+            return .Some(ind)
+        .None
+
+    ## Whether value `v` is computed on every path to `j` before it: it
+    ## dominates `j`, or is the one way out of an inlined call's scope that
+    ## does, as `n` in `for i in 0..xs.len()`.
+    pub fn computed_before(&self, from: u32, j: u32) -> bool:
+        b := &self.b
+        let v = from
+        for _ in 0..8:
+            if self.dominates(v, j):
+                return true
+            blk := self.topo.blk[usize(v)]
+            if blk == NONE:
+                return false
+            s := usize(blk) + 1
+            if (
+                b.tags.get(s) != .Some(SCOPE)
+                || b.a[s] != blk
+                || b.wrapper_value(s) != .Some(v)
+                || self.sets.breaks.get(usize(blk)) != .Some(1)
+            ):
+                return false
+            v = word(s)
+        false
+
+    ## Whether `at` runs only where induction `ind`'s comparison held. A
+    ## strict entry comparison can leave an enclosing scope: its passing
+    ## edge still dominates later siblings inside that scope, and nothing
+    ## past the join.
+    pub fn guarded_by(&self, ind: &Induction, at: u32) -> bool:
+        if ind.exit_block == NONE:
+            return self.after_test(ind.test, ind.outcome, at)
+        exit := usize(ind.exit_block)
+        pos := self.nest.entry[usize(at)]
+        (
+            self.nest.entry[exit] < pos
+            && pos <= self.nest.exit[exit]
+            && (self.nest.exit[usize(ind.test)] < pos || self.after_test(ind.test, ind.outcome, at))
+        )
+
+    ## Whether `index` is induction `ind`'s value as the test read it:
+    ## read after the test and before the step.
+    pub fn induction_index(&self, ind: &Induction, index: u32) -> bool:
+        read := self.counters.source(index)
+        (
+            self.counters.place(&self.b, read) == .Some(ind.current)
+            && self.dominates(ind.cond, read)
+            && self.dominates(read, ind.step)
+        )
+
+    ## Whether local `l`, of the sub-body that holds `at`, changes only by
+    ## its own stores.
+    pub fn plain_index_local(&self, at: u32, l: usize) -> bool:
+        (
+            self.b.local_flags[l] & (L_CAPTURED | L_CAPTURED_ASSIGNED) == 0
+            && !self.sets.referenced[l]
+            && !self.cell(at, l)
+        )
+
+    ## Whether instruction `x` runs only on the continuing edge of the loop
+    ## test.
+    pub fn after_test(&self, test: u32, outcome: bool, x: u32) -> bool:
+        if self.dominates(test, x):
+            return true
+        arm := self.b.record(self.b.b[usize(test)]).get(if outcome: 0usize else: 1usize)
+        match arm:
+            .Some(a) => a != NONE && self.nest.child_above(a, x).is_some()
+            .None => false
+
+    ## The operand that condition `c` shows above zero when it comes out
+    ## `outcome`, on `usize`: `a < n` puts `n` above `a`, so above zero, and
+    ## `n != 0` and `n >= 1` do directly; a failed comparison is its
+    ## negation.
+    pub fn positive_operand(&self, c: u32, outcome: bool) -> u32?:
+        b := &self.b
+        let (at, holds) = self.implied((c, outcome))
+        if is_const(at) || b.tags[usize(at)] != PRIM || b.record_len(b.b[usize(at)]) != 2:
+            return .None
+        x := b.extra[usize(b.b[usize(at)]) + 1]
+        y := b.extra[usize(b.b[usize(at)]) + 2]
+        if self.ty_of(x) != u32(USIZE):
+            return .None
+        let op = prim_op(b, usize(at))
+        if !holds:
+            op = negated(op)
+        one_x := self.const_usize(x).unwrap_or(0) >= 1
+        one_y := self.const_usize(y).unwrap_or(0) >= 1
+        if op == P_LT || (op == P_LE && one_x):
+            return .Some(y)
+        if op == P_GT || (op == P_GE && one_y):
+            return .Some(x)
+        if op == P_NE:
+            if self.const_usize(y) == .Some(0):
+                return .Some(x)
+            if self.const_usize(x) == .Some(0):
+                return .Some(y)
+        if op == P_EQ:
+            if one_y:
+                return .Some(x)
+            if one_x:
+                return .Some(y)
+        .None
+
+    ## The intrinsic instruction `s` calls, or "".
+    pub fn intrinsic(&self, s: u32) -> string:
+        if self.b.tags[usize(s)] != CALL:
+            return ""
+        match self.b.callee(usize(s)):
+            .Some(c) => self.cx.intrinsic(&c)
+            .None => ""
+
+    pub fn calls_panic(&self, s: u32) -> bool:
+        self.intrinsic(s) == "panic"
+
+    ## The `x` of value `v` when it is `x - 1` or `x.wrapping_sub(1)`,
+    ## which a release build computes alike.
+    pub fn minus_one_of(&self, v: u32) -> u32?:
+        b := &self.b
+        if is_const(v):
+            return .None
+        i := usize(v)
+        if prim_op(b, i) != P_SUB && self.intrinsic(v) != "int_wrapping_sub":
+            return .None
+        # A call's record ends with three words past its arguments.
+        if b.record_len(b.b[i]) < 2:
+            return .None
+        if self.const_usize(b.extra[usize(b.b[i]) + 2]) == .Some(1):
+            return .Some(b.extra[usize(b.b[i]) + 1])
+        .None
+
+    ## Whether local `k` holds one value through the whole body: a
+    ## parameter the body never stores, in no cell of `at`'s sub-body and
+    ## never addressed.
+    pub fn fixed(&self, at: u32, k: usize) -> bool:
+        flags := self.b.local_flags[k]
+        (
+            flags & L_PARAM != 0
+            && flags & L_CAPTURED_ASSIGNED == 0
+            && self.sets.stores.count(k) == 0
+            && !self.sets.referenced[k]
+            && !self.cell(at, k)
+        )
+
+    ## The operands `(i, n)` of `If` `x` when it is `if i >= n: panic(..)`.
+    pub fn guard_shape(&self, x: u32) -> (u32, u32)?:
+        b := &self.b
+        i := usize(x)
+        if b.tags[i] != IF || b.record_len(b.b[i]) != 2:
+            return .None
+        then := b.extra[usize(b.b[i]) + 1]
+        if b.extra[usize(b.b[i]) + 2] != NONE || !self.is_prim(b.a[i], P_GE):
+            return .None
+        args := b.b[usize(b.a[i])]
+        if b.record_len(args) != 2:
+            return .None
+        for s in b.record(b.a[usize(then)]):
+            if self.calls_panic(s):
+                return .Some((b.extra[usize(args) + 1], b.extra[usize(args) + 2]))
+        .None
+
+    ## Whether `t` is a counted pointer, `*T`: the one kind whose loans the
+    ## run time checks at each access through another pointer.
+    pub fn counted_pointer(&self, t: u32) -> bool:
+        self.cx.ref_target(t).is_some() && !self.cx.shared_ref(t) && !self.cx.mutable_ref(t)
+
+fn negated(op: u32) -> u32:
+    if op == P_LT:
+        return P_GE
+    if op == P_LE:
+        return P_GT
+    if op == P_GT:
+        return P_LE
+    if op == P_GE:
+        return P_LT
+    if op == P_EQ:
+        return P_NE
+    if op == P_NE: P_EQ else: NONE

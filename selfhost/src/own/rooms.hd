@@ -1,0 +1,442 @@
+## Which instructions may change a buffer room a local owns: a port of
+## `hd_tir::own::derive::rooms`, whose module doc gives the rules. A room's
+## memory is reached only through an address made from a read of its
+## buffer's room pointer, so the walk follows such addresses forward.
+##
+## A value's taint only grows (clean, an address, a holder of one; its
+## owner, or many), as in sparse conditional constant propagation. A local
+## holds one record per field path, and past `PATHS` one record of all of
+## it. Cost: the instructions and operand uses, each value revisited at
+## most four times, and each local's reads at most `4 * (PATHS + 1)` times.
+use pkg.own.cx.{CallMemory, OwnCx}
+use pkg.tir.body.{Body, PROJ_DEREF, is_const, word}
+use pkg.tir.facts.{Rows, buckets}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    BOX,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    CONTINUE,
+    COPY_STRUCT,
+    DEFAULT_CALL,
+    DROP,
+    FLAG_CLEAR,
+    FLAG_SET,
+    GUARD,
+    IF,
+    INTRINSIC,
+    IS,
+    I_ITEM,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    LOOP,
+    MATCH,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    OR,
+    OWN_LOANS,
+    PRIM,
+    READ,
+    REF,
+    REF_IDENTITY,
+    RELEASE,
+    RETAIN,
+    RETURN,
+    SCOPE,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    TO_ARM,
+    UNREACHABLE,
+    VECTOR,
+}
+use pkg.tir.topo.{PlaceView, Root, view}
+use pkg.types.intern.NONE
+
+## The owner of a value made from the room pointers of several locals.
+pub let MANY: u32 = NONE - 1
+## The owner of a room behind a reference that no local here holds.
+pub let OTHER: u32 = NONE - 2
+
+# What a value may carry: nothing, an address into a room, or a holder of
+# one.
+let CLEAN: u8 = 0
+let ADDRESS: u8 = 1
+let HOLDER: u8 = 2
+
+struct Taint:
+    kind: u8 = CLEAN
+    owner: u32 = NONE
+
+impl Taint:
+    fn clean(&self) -> bool:
+        self.kind == CLEAN
+
+    # The least taint above both.
+    fn join(&self, other: Taint) -> Taint:
+        if other.kind == CLEAN:
+            return *self
+        if self.kind == CLEAN:
+            return other
+        kind := if self.kind > other.kind: self.kind else: other.kind
+        Taint { kind, owner: if self.owner == other.owner: self.owner else: MANY }
+
+    fn same(&self, other: &Taint) -> bool:
+        self.kind == other.kind && self.owner == other.owner
+
+## The facts of a body's rooms.
+pub struct Rooms:
+    ## Per instruction: it may change the room of a local.
+    pub at: List[bool] = []
+    ## Per local: its room's address went where the walk cannot follow.
+    pub exposed: List[bool] = []
+    ## Per value and per local: whose room an address it may be is into, a
+    ## local, `MANY` or `OTHER`; else `NONE`.
+    pub owner: List[u32] = []
+    pub local_owner: List[u32] = []
+
+impl Rooms:
+    ## The owner of the room a place through `root` dereferences first.
+    pub fn room_of(&self, root: &Root) -> u32:
+        match root:
+            .Value(v) => self.owner.get(usize(v)).unwrap_or(NONE)
+            .Local(l) => self.local_owner.get(usize(l)).unwrap_or(NONE)
+            _ => NONE
+
+# The most field paths a local keeps apart.
+let PATHS: usize = 8
+
+# One local's tainted field path, up to its first dereference.
+struct Record:
+    path: List[u32]
+    taint: Taint
+
+struct Walk:
+    out: Rooms
+    # Per local: a closure shares it, so a store into it exposes.
+    shared: List[bool]
+    taint: List[Taint]
+    records: List[List[Record]]
+    users: Rows
+    # Each user of a value, by its row in `users`.
+    user: List[u32]
+    # The reads and references of each local.
+    local_uses: Rows
+    queue: List[u32]
+    queued: List[bool]
+    exposed_all: bool = false
+
+fn steps_of(b: &Body, p: &PlaceView) -> List[u32]:
+    b.extra.slice(p.from, p.to)
+
+fn starts_with_same(x: &List[u32], y: &List[u32], n: usize) -> bool:
+    for k in 0..n:
+        if x[k] != y[k]:
+            return false
+    true
+
+impl Walk:
+    fn value(&self, v: u32) -> Taint:
+        if is_const(v): Taint {} else: self.taint.get(usize(v)).unwrap_or(Taint {})
+
+    fn expose(&mut self, owner: u32) -> void:
+        if owner == MANY:
+            self.exposed_all = true
+        else if owner != OTHER && usize(owner) < self.out.exposed.len():
+            self.out.exposed[usize(owner)] = true
+
+    fn push(&mut self, u: u32) -> void:
+        if !self.queued[usize(u)]:
+            self.queued[usize(u)] = true
+            self.queue.push(u)
+
+    fn push_users(&mut self, v: usize) -> void:
+        for k in self.users.from(v)..self.users.to(v):
+            self.push(self.user[usize(self.users.items[k])])
+
+    # Joins `t` into value `v`'s taint.
+    fn grow(&mut self, v: usize, t: Taint) -> void:
+        joined := self.taint[v].join(t)
+        if !joined.same(&self.taint[v]):
+            self.taint[v] = joined
+            self.push_users(v)
+
+    # The taint at the place of `p`, and whether a dereference lies on the
+    # way.
+    fn place(&self, b: &Body, p: &PlaceView) -> (Taint, bool):
+        let own = p.to
+        for k in p.from..p.to:
+            if b.extra[k] == PROJ_DEREF:
+                own = k
+                break
+        held := match p.root:
+            .Value(v) => self.value(v)
+            .Local(l) =>
+                path := b.extra.slice(p.from, own)
+                let t = Taint {}
+                for r in &self.records[usize(l)]:
+                    n := if r.path.len() < path.len(): r.path.len() else: path.len()
+                    if starts_with_same(&r.path, &path, n):
+                        # A part of the local that holds the path holds the
+                        # address; a part of the address is it.
+                        t = t.join(
+                            if path.len() < r.path.len():
+                                Taint { kind: HOLDER, owner: r.taint.owner }
+                            else:
+                                r.taint
+                        )
+                t
+            _ => Taint {}
+        (held, own < p.to)
+
+    # Local `l` holds `t` at `path`: whether a record grew.
+    fn record(&mut self, l: usize, path: List[u32], t: Taint) -> bool:
+        rows := &mut self.records[l]
+        # A record of the whole local takes every store.
+        for k in 0..rows.len():
+            let exact = rows[k].path == path
+            if exact || rows[k].path.is_empty():
+                more := if exact: t else: Taint { kind: HOLDER, owner: t.owner }
+                joined := rows[k].taint.join(more)
+                grew := !joined.same(&rows[k].taint)
+                rows[k].taint = joined
+                return grew
+        if rows.len() >= PATHS:
+            let all = t
+            for r in &*rows:
+                all = all.join(r.taint)
+            rows.clear()
+            rows.push(Record { path: [], taint: Taint { kind: HOLDER, owner: all.owner } })
+        else:
+            rows.push(Record { path, taint: t })
+        true
+
+    fn store(&mut self, b: &Body, i: usize) -> void:
+        t := self.value(b.b[i])
+        if t.clean():
+            return
+        p := view(b, b.a[i])
+        path := steps_of(b, &p)
+        match p.root:
+            .Local(local) =>
+                l := usize(local)
+                if !path.contains(&PROJ_DEREF) && !self.shared[l]:
+                    if self.record(l, path, t):
+                        for k in self.local_uses.from(l)..self.local_uses.to(l):
+                            self.push(self.local_uses.items[k])
+                    return
+            _ => pass
+        # Through a reference, into a global or raw memory, or into a local
+        # something else reaches.
+        self.expose(t.owner)
+
+    # What instruction `i`, no read, store or break, makes of the taint
+    # `held` of its operands.
+    fn passed(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, held: Taint) -> Taint:
+        tag := b.tags[i]
+        if tag == CALL || tag == CALL_VALUE || tag == DEFAULT_CALL || tag == INTRINSIC:
+            callee := if tag == CALL: b.callee(i) else: .None
+            let may = tag != INTRINSIC || b.a[i] == I_ITEM
+            let derives = false
+            match &callee:
+                .Some(c) =>
+                    may = cx.may_write(&c)
+                    derives = match cx.call_memory(&c):
+                        .Derive(_) => true
+                        _ => cx.plain_result(&c)
+                .None => pass
+            # A pure call keeps nothing; one that writes may write the
+            # room, and may keep the address.
+            if may:
+                self.out.at[i] = true
+                match &callee:
+                    .Some(c) =>
+                        args := b.call_args(i)
+                        for k in 0..args.len():
+                            t := self.value(args[k])
+                            if !t.clean() && cx.keeps(&c, k, args.len()):
+                                self.expose(t.owner)
+                    # Nothing says what it keeps.
+                    .None => self.expose(held.owner)
+            return Taint { kind: if derives: ADDRESS else: HOLDER, owner: held.owner }
+        carries := (
+            tag == PRIM
+            || tag == AND
+            || tag == OR
+            || tag == IS
+            || tag == COERCE
+            || tag == NEW_STRUCT
+            || tag == COPY_STRUCT
+            || tag == NEW_VARIANT
+            || tag == NEW_TUPLE
+            || tag == REF_IDENTITY
+            || tag == VECTOR
+            || tag == BLOCK
+            || tag == SCOPE
+            || tag == IF
+            || tag == LOOP
+            || tag == MATCH
+        )
+        if carries:
+            return held
+        # Uses that end, test or count a value carry nothing.
+        ends := (
+            tag == DROP
+            || tag == LOAN_END
+            || tag == LOAN_BEGIN
+            || tag == LOAN_CLOSE
+            || tag == OWN_LOANS
+            || tag == RETAIN
+            || tag == RELEASE
+            || tag == SWITCH_TAG
+            || tag == SWITCH_INT
+            || tag == GUARD
+            || tag == TO_ARM
+            || tag == FLAG_SET
+            || tag == FLAG_CLEAR
+            || tag == RETURN
+            || tag == CONTINUE
+            || tag == UNREACHABLE
+            || tag == BOX
+        )
+        if ends:
+            return Taint {}
+        # A capture, a context or a suspension may carry it past this walk.
+        self.expose(held.owner)
+        Taint { kind: HOLDER, owner: held.owner }
+
+    fn step(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &mut List[Operand]) -> void:
+        tag := b.tags[i]
+        if tag == READ:
+            p := view(b, b.a[i])
+            let (held, deref) = self.place(b, &p)
+            let made = held
+            if cx.room_pointer(b, b.a[i]):
+                let owner = if held.clean(): OTHER else: held.owner
+                match p.root:
+                    .Local(l) =>
+                        if !deref:
+                            owner = l
+                    _ => pass
+                made = Taint { kind: ADDRESS, owner }
+            else if held.kind == ADDRESS && deref:
+                # A room's elements hold no address into their own room.
+                made = Taint {}
+            self.grow(i, made)
+        else if tag == REF:
+            let (held, deref) = self.place(b, &view(b, b.a[i]))
+            if !held.clean():
+                kind := if deref && held.kind == ADDRESS: ADDRESS else: HOLDER
+                self.grow(i, Taint { kind, owner: held.owner })
+        else if tag == STORE:
+            self.store(b, i)
+        else if tag == BREAK:
+            match b.label_inst.get(usize(b.a[i])):
+                .Some(to) =>
+                    if usize(to) < b.len():
+                        self.grow(usize(to), self.value(b.b[i]))
+                .None => pass
+        else:
+            slots(b, i, ops)
+            let held = Taint {}
+            for op in &*ops:
+                if op.slot.uses_value():
+                    held = held.join(self.value(op.value))
+            if !held.clean():
+                made := self.passed(b, cx, i, held)
+                self.grow(i, made)
+
+fn address(t: &Taint) -> u32:
+    if t.kind == ADDRESS: t.owner else: NONE
+
+## The [`Rooms`] of `b`.
+pub fn reach(b: &Body, cx: *dyn OwnCx) -> Rooms:
+    n := b.len()
+    locals := b.local_ty.len()
+    let mut shared: List[bool] = List::filled(locals, false)
+    for (_, c) in &b.inlined.shared:
+        shared[usize(b.cap_local[usize(c)])] = true
+    let mut out = Rooms {
+        at: List::filled(n, false),
+        exposed: List::filled(locals, false),
+        owner: List::filled(n, NONE),
+        local_owner: List::filled(locals, NONE),
+    }
+    # A raw memory write changes any room, whatever its address.
+    let mut pointers: List[usize] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag == CALL:
+            match b.callee(i):
+                .Some(c) =>
+                    if cx.raw_addresses(&c) != 0 && cx.may_write(&c):
+                        out.at[i] = true
+                .None => pass
+        else if tag == READ:
+            if cx.room_pointer(b, b.a[i]):
+                pointers.push(i)
+        else if tag == CLOSURE:
+            at := usize(b.b[i]) + 1
+            from := usize(b.extra[at])
+            for c in from..from + usize(b.extra[at + 1]):
+                shared[usize(b.cap_local[c])] = true
+    if pointers.is_empty():
+        return out
+    # A closure may change a room its owner's capture reaches, with no
+    # instruction of this body naming it.
+    out.exposed = shared.clone()
+    let mut ops: List[Operand] = []
+    let mut used: List[u32] = []
+    let mut user: List[u32] = []
+    let mut read: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        slots(b, i, &mut ops)
+        for op in &ops:
+            if op.slot.uses_value() && !is_const(op.value) && usize(op.value) < n:
+                used.push(op.value)
+                user.push(word(i))
+        if b.tags[i] == READ || b.tags[i] == REF:
+            read[i] = view(b, b.a[i]).local().unwrap_or(NONE)
+    let mut w = Walk {
+        out,
+        shared,
+        taint: List::filled(n, Taint {}),
+        records: [for _ in 0..locals => []],
+        users: buckets(n, &used),
+        user,
+        local_uses: buckets(locals, &read),
+        queue: [for k in 0..n => word(n - 1 - k)],
+        queued: List::filled(n, true),
+    }
+    # Each local holds an address into its own room at each path its room
+    # pointer is read from.
+    for i in &pointers:
+        p := view(b, b.a[*i])
+        match p.root:
+            .Local(l) =>
+                path := steps_of(b, &p)
+                rows := &mut w.records[usize(l)]
+                if !path.contains(&PROJ_DEREF) && !rows.any(fn(r: &Record) -> bool: r.path == path):
+                    rows.push(Record { path, taint: Taint { kind: ADDRESS, owner: l } })
+            _ => pass
+    while true:
+        let .Some(x) = w.queue.pop() else:
+            break
+        w.queued[usize(x)] = false
+        w.step(b, cx, usize(x), &mut ops)
+    if w.exposed_all:
+        w.out.exposed = List::filled(locals, true)
+    w.out.owner = [for t in &w.taint => address(t)]
+    for l in 0..locals:
+        let all = Taint {}
+        for r in &w.records[l]:
+            all = all.join(r.taint)
+        w.out.local_owner[l] = address(&all)
+    w.out

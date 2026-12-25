@@ -110,6 +110,14 @@ impl BitArena:
     pub fn get(&self, at: usize, bit: u32) -> bool:
         self.cells[at + usize(bit / 64)] & mask(bit) != 0
 
+    ## Sets word `k` of state `at`.
+    pub fn put(&mut self, at: usize, k: usize, value: u64) -> void:
+        self.work += 1
+        self.cells[at + k] = value
+
+    pub fn word(&self, at: usize, k: usize) -> u64:
+        self.cells[at + k]
+
     ## State `at`'s words.
     pub fn row(&self, at: usize) -> List[u64]:
         self.cells.slice(at, at + self.words)

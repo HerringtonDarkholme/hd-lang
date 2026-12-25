@@ -10,6 +10,7 @@
 use std.num.Integer
 
 ## A 128-bit hash: `lo` and `hi`, as the Rust `u128`'s halves.
+@derive(Eq, Hash, Debug)
 pub struct Hash128:
     pub lo: u64
     pub hi: u64

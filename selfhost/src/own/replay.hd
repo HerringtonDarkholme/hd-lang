@@ -1,0 +1,128 @@
+## The ownership passes over their recordings (`pkg.tir.recording`), by the
+## recorder's name for each.
+use pkg.own.copy_modes.{copy_borrows, copy_captures, lend_places}
+use pkg.own.cx.{OwnCx, Recorded}
+use pkg.own.lent_moves
+use pkg.own.copy_struct.expand
+use pkg.own.drop_flags
+use pkg.own.elaborate.elaborate
+use pkg.own.insert
+use pkg.own.late
+use pkg.own.local_refs
+use pkg.own.place_moves.move_places
+use pkg.own.return_loan.forward_places
+use pkg.own.scopes.lower
+use pkg.own.share_counters.share_counters
+use pkg.own.temporaries
+use pkg.own.values.{aliases, forward}
+use pkg.tir.body.Body
+use pkg.tir.recording.{Port, Recording}
+use pkg.tir.splice.edits
+use pkg.tir.topo.topology
+use pkg.types.intern.NONE
+
+# The recording's answers as the passes' environment.
+fn asked(r: &Recording) -> *dyn OwnCx:
+    box(Recorded { answers: r.answers })
+
+# The pass's value, when `list` is the output the recording holds as
+# `name`; no value a recording has otherwise.
+fn with_list(r: &Recording, value: List[u32], name: string, list: &List[u32]) -> List[u32]:
+    let mut want = r.answers.given(name)
+    let same = usize(want.word()) == list.len()
+    for x in list:
+        same = same && want.word() == *x
+    if same: value else: [NONE]
+
+pub fn ported(name: string) -> Port?:
+    match name:
+        "own.copy_borrows" =>
+            .Some(fn(r, b):
+                done := copy_borrows(b, asked(r))
+                .Ok(r.answers.done(&done))
+            )
+        "own.lent_moves" =>
+            .Some(fn(r, b):
+                lent_moves.run(b, asked(r))
+                .Ok([])
+            )
+        "own.lend_places" =>
+            .Some(fn(r, b):
+                lend_places(b)
+                .Ok([])
+            )
+        "own.copy_captures" =>
+            .Some(fn(r, b):
+                copy_captures(b, asked(r))
+                .Ok([])
+            )
+        "own.scopes" =>
+            .Some(fn(r, b):
+                done := lower(b)
+                .Ok(r.answers.done(&done))
+            )
+        "own.return_loan" =>
+            .Some(fn(r, b):
+                forward_places(b, asked(r))
+                .Ok([])
+            )
+        "own.local_refs" =>
+            .Some(fn(r, b):
+                done := local_refs.run(b, asked(r))
+                .Ok(r.answers.done(&done))
+            )
+        "own.copy_struct" =>
+            .Some(fn(r, b):
+                done := expand(b, asked(r))
+                .Ok(r.answers.done(&done))
+            )
+        "own.temporaries" =>
+            .Some(fn(r, b):
+                done := temporaries.run(b, asked(r))
+                .Ok(r.answers.done(&done))
+            )
+        "own.aliases" =>
+            .Some(fn(r, b):
+                done := aliases(b, asked(r))
+                .Ok(r.answers.done(&done))
+            )
+        "own.forward" =>
+            .Some(fn(r, b):
+                done := forward(b, asked(r))
+                .Ok(r.answers.done(&done))
+            )
+        "own.late" =>
+            .Some(fn(r, b):
+                done := late.run(b, asked(r))
+                .Ok(r.answers.done(&done))
+            )
+        "own.share_counters" =>
+            .Some(fn(r, b):
+                done := share_counters(b, asked(r))
+                .Ok(r.answers.done(&done))
+            )
+        "own.insert" =>
+            .Some(fn(r, b):
+                done := insert.run(b, asked(r))
+                .Ok(r.answers.done(&done))
+            )
+        "own.place_moves" =>
+            .Some(fn(r, b):
+                match move_places(b, asked(r)):
+                    .Ok(moves) => .Ok(with_list(r, [1], "empty_stores_out", &moves.empty_stores))
+                    .Err(why) => .Err(why)
+            )
+        "own.drop_flags" =>
+            .Some(fn(r, b):
+                topo := topology(b)
+                let mut ed = edits()
+                drop_flags.run(b, asked(r), &topo, &mut ed)
+                done := ed.apply(b, &topo).map(fn(_rows) -> void: pass)
+                .Ok(r.answers.done(&done))
+            )
+        "own.elaborate" =>
+            .Some(fn(r, b):
+                done := elaborate(b, asked(r))
+                .Ok(r.answers.done(&done))
+            )
+        _ => .None

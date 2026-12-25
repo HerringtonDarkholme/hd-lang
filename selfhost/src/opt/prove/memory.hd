@@ -1,0 +1,161 @@
+## Which instructions may write memory a reference reaches
+## (`Lists::writes_memory`).
+use pkg.opt.prove.facts.Facts
+use pkg.tir.body.L_CAPTURED_ASSIGNED
+use pkg.tir.facts.stored_local
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    BREAK,
+    CALL,
+    COERCE,
+    CONTINUE,
+    COPY_STRUCT,
+    FLAG_CLEAR,
+    FLAG_SET,
+    GUARD,
+    IF,
+    INTRINSIC,
+    IS,
+    ITEM_REF,
+    I_CELL_FLAG,
+    I_PARAM_OWNED,
+    I_STR_EQ,
+    I_STR_INDEX,
+    I_TAG_MAP,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    LOOP,
+    MATCH,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    OR,
+    OWN_LOANS,
+    PRIM,
+    READ,
+    REF,
+    REF_IDENTITY,
+    RETURN,
+    SCOPE,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    TO_ARM,
+    UNREACHABLE,
+}
+
+# The instructions that write no memory whatever their operands.
+let QUIET: List[u8] = [
+    READ,
+    REF,
+    PRIM,
+    AND,
+    OR,
+    COERCE,
+    IS,
+    BLOCK,
+    SCOPE,
+    IF,
+    LOOP,
+    BREAK,
+    CONTINUE,
+    RETURN,
+    UNREACHABLE,
+    MATCH,
+    SWITCH_TAG,
+    SWITCH_INT,
+    GUARD,
+    TO_ARM,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    COPY_STRUCT,
+    REF_IDENTITY,
+    ITEM_REF,
+    FLAG_SET,
+    FLAG_CLEAR,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    OWN_LOANS,
+]
+
+fn quiet_table() -> List[bool]:
+    let mut out: List[bool] = List::filled(256, false)
+    for t in &QUIET:
+        out[usize(*t)] = true
+    out
+
+let QUIET_TAG: List[bool] = quiet_table()
+
+## The intrinsic calls that write no memory and always return.
+pub fn is_pure(name: string) -> bool:
+    match name:
+        "ptr_offset" => true
+        "ptr_ref" => true
+        "ptr_mut" => true
+        "ptr_size_of" => true
+        "ptr_align_of" => true
+        "ptr_needs_drop" => true
+        "int_count_ones" => true
+        "int_leading_zeros" => true
+        "int_trailing_zeros" => true
+        "int_rotate_left" => true
+        "int_rotate_right" => true
+        "int_max" => true
+        "int_min" => true
+        "int_wrapping_add" => true
+        "int_wrapping_sub" => true
+        "int_wrapping_mul" => true
+        "int_widening_mul" => true
+        "bytes_len" => true
+        "char_scalar" => true
+        "f32_to_bits" => true
+        "f32_from_bits" => true
+        "f64_to_bits" => true
+        "f64_from_bits" => true
+        "mem_load_u8" => true
+        "mem_load_u16" => true
+        "mem_load_u32" => true
+        "mem_load_u64" => true
+        _ => false
+
+## Whether instruction `x` may write memory a reference reaches, or run
+## code that does: anything but a value, a control instruction, a loan
+## marker, a store to an unaddressed local, a pure intrinsic, a panic, or a
+## call whose callee writes nothing its caller reaches.
+pub fn writes_memory(p: &Facts, x: u32) -> bool:
+    b := &p.b
+    i := usize(x)
+    tag := b.tags[i]
+    if QUIET_TAG[usize(tag)]:
+        return false
+    if tag == STORE:
+        return match stored_local(b, i):
+            .Some((l, _)) =>
+                (
+                    p.sets.referenced[usize(l)]
+                    || b.local_flags[usize(l)] & L_CAPTURED_ASSIGNED != 0
+                    || p.cell(x, usize(l))
+                )
+            .None => true
+    if tag == CALL:
+        name := p.intrinsic(x)
+        if name == "panic" || is_pure(name):
+            return false
+        return match b.callee(i):
+            .Some(c) => p.cx.call_writes(&c)
+            .None => true
+    if tag == INTRINSIC:
+        # Past the bit of a string index whose check a proof cleared.
+        op := b.a[i] & 0x7FFF_FFFF
+        return (
+            op != I_STR_INDEX
+            && op != I_STR_EQ
+            && op != I_PARAM_OWNED
+            && op != I_CELL_FLAG
+            && op != I_TAG_MAP
+        )
+    true

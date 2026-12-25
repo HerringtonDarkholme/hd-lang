@@ -1,0 +1,45 @@
+## The environment and the entry of the result counts' tests.
+use pkg.own.draft.{Draft, PAIR, POINTER, TEXT}
+use pkg.own.retains.plan
+use pkg.own.test_cx.TestCx
+use pkg.tir.body.word
+use pkg.tir.splice.edits
+use pkg.tir.tag.LOAN_END
+use pkg.tir.topo.topology
+
+## A `&dyn`-like trait value, a reference to one, and a local reference.
+pub let DYN: u32 = 1_000_010
+pub let TO_DYN: u32 = 1_000_011
+pub let LOOK: u32 = 1_000_012
+## Callees: 20 copies borrowed bits, 21 returns a loan of its argument,
+## 22 a view of it.
+pub let SLICE: u32 = 20
+pub let LOAN: u32 = 21
+pub let VIEW: u32 = 22
+
+pub fn facts(suspends: bool) -> TestCx:
+    TestCx {
+        counted: [TEXT, PAIR, POINTER, DYN],
+        pointers: [POINTER],
+        local_refs: [LOOK],
+        targets: { TO_DYN: DYN },
+        traits: [DYN],
+        widens: [(TO_DYN, DYN)],
+        retained: [SLICE, LOAN, VIEW],
+        returns_loan: { LOAN: 0 },
+        returns_view: { VIEW: 0 },
+        suspends,
+    }
+
+## The body after the plan: how many retains each value has after it,
+## and the drops that became loan ends, by the draft's numbers.
+pub fn planned(d: Draft, cx: TestCx) -> (List[u32], List[u32]):
+    let mut b = d.body()
+    topo := topology(&b)
+    let mut ed = edits()
+    match plan(&mut b, box(cx), &topo, &mut ed):
+        .Ok(_) => pass
+        .Err(why) => panic(why)
+    let mut retained = [for e in &ed.inserts => e.a]
+    retained.sort()
+    (retained, [for i in 0..b.len() if b.tags[i] == LOAN_END => word(i)])

@@ -1,0 +1,179 @@
+## Strongly connected components of a graph found as it is walked: a port
+## of `hd_base::scc::Online`. Like LLVM's `SCCIterator`, it gives a
+## component before it resumes the nodes that reach it, and only reached
+## nodes are indexed, so nodes done stay done across starts.
+##
+## Cost: linear in nodes entered and edges followed, with no native
+## recursion.
+
+## Where the walk stands.
+pub enum Event[N]:
+    ## A node seen first: its edges are what [`Online.expand`] gives next.
+    Enter(node: N)
+    ## A component, each after every one it reaches, and whether it holds a
+    ## cycle.
+    Component(nodes: List[N], cyclic: bool)
+    ## Nothing is left of the start's nodes.
+    Done
+
+struct Frame:
+    node: usize
+    # The rest of its edges, as a range of `edges`.
+    at: usize
+    end: usize
+
+pub struct Online[N < Eq & Hash]:
+    index: Map[N, usize]
+    names: List[N] = []
+    # Per node: the least index its walk found, and whether its component is
+    # still open.
+    low: List[usize] = []
+    on_stack: List[bool] = []
+    open: List[usize] = []
+    path: List[Frame] = []
+    edges: List[N] = []
+    looped: List[bool] = []
+    entering: N? = .None
+    ## Nodes entered and edges followed, for the counted tests.
+    pub work: usize = 0
+
+pub fn online[N < Copy & Eq & Hash]() -> Online[N]:
+    Online { index: Map::new() }
+
+impl[N < Copy & Eq & Hash] Online[N]:
+    ## Starts at `root`, which may be done already.
+    pub fn start(&mut self, root: N) -> void:
+        if !self.index.contains_key(&root):
+            self.entering = .Some(root)
+
+    ## The edges of the node [`Event.Enter`] named.
+    pub fn expand(&mut self, edges: &List[N]) -> void:
+        let .Some(top) = self.path.last_mut() else:
+            return
+        for e in edges:
+            self.edges.push(*e)
+        top.end = self.edges.len()
+
+    pub fn next(&mut self) -> Event[N]:
+        match self.entering:
+            .Some(node) =>
+                self.entering = .None
+                k := self.names.len()
+                _ := self.index.insert(node, k)
+                self.names.push(node)
+                self.low.push(k)
+                self.on_stack.push(true)
+                self.looped.push(false)
+                self.open.push(k)
+                self.work += 1
+                at := self.edges.len()
+                self.path.push(Frame { node: k, at, end: at })
+                return .Enter(node)
+            .None => pass
+        while !self.path.is_empty():
+            top := self.path.len() - 1
+            v := self.path[top].node
+            at := self.path[top].at
+            if at < self.path[top].end:
+                self.path[top].at = at + 1
+                self.work += 1
+                next := self.edges[at]
+                match self.index.get(&next).copied():
+                    .Some(w) =>
+                        if w == v:
+                            self.looped[v] = true
+                        if self.on_stack[w] && w < self.low[v]:
+                            self.low[v] = w
+                    .None =>
+                        self.entering = .Some(next)
+                        return self.next()
+                continue
+            _ := self.path.pop()
+            # The edges of a finished node are the last ones held.
+            while self.edges.len() > (if top == 0: 0 else: self.path[top - 1].end):
+                _ := self.edges.pop()
+            if top > 0:
+                parent := self.path[top - 1].node
+                if self.low[v] < self.low[parent]:
+                    self.low[parent] = self.low[v]
+            if self.low[v] != v:
+                continue
+            let mut nodes: List[N] = []
+            while true:
+                let .Some(w) = self.open.pop() else:
+                    break
+                self.on_stack[w] = false
+                nodes.push(self.names[w])
+                if w == v:
+                    break
+            cyclic := nodes.len() > 1 || self.looped[v]
+            return .Component(nodes, cyclic)
+        .Done
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    # The components from `roots` of a graph, and the walk's work.
+    fn walked(roots: &List[u32], edges: fn(u32) -> List[u32]) -> (List[(List[u32], bool)], usize):
+        let mut walk: Online[u32] = online()
+        let mut out: List[(List[u32], bool)] = []
+        for root in roots:
+            walk.start(*root)
+            while true:
+                match walk.next():
+                    .Enter(n) => walk.expand(&edges(n))
+                    .Component(nodes, cyclic) =>
+                        let mut nodes = nodes
+                        nodes.sort()
+                        out.push((nodes, cyclic))
+                    .Done => break
+        (out, walk.work)
+
+    it("gives each component once, after what it reaches"):
+        edges := fn(n: u32) -> List[u32]:
+            match n:
+                0 => [1, 2]
+                1 => [1]
+                2 => [1, 0, 4]
+                3 => [0]
+                _ => []
+        let (found, work) = walked(&[0, 3, 0], edges)
+        assert_equal(found, [([1], true), ([4], false), ([0, 2], true), ([3], false)])
+        assert_equal(work, 5 + 7)
+
+    it("walks a long chain in steps linear in it"):
+        n := 50_000u32
+        let (found, work) = walked(
+            &[0],
+            fn(k: u32) -> List[u32]: [for j in k..k + 1 if j < n => j + 1]
+        )
+        assert_equal(found.len(), 50_001)
+        assert_equal(work, 100_001)
+
+    it("closes nested groups while their ancestors stay open"):
+        edges := fn(n: u32) -> List[u32]:
+            match n:
+                0 => [1, 4, 6]
+                1 => [2]
+                2 => [1, 3]
+                3 => [3]
+                4 => [5, 1]
+                5 => [0]
+                _ => []
+        let (found, _) = walked(&[0], edges)
+        assert_equal(found, [([3], true), ([1, 2], true), ([6], false), ([0, 4, 5], true)])
+
+    it("walks wide groups nested deep in steps linear in their edges"):
+        for (width, depth) in [(1u32, 1u32), (1000, 1), (1, 20), (1000, 20)]:
+            size := width * depth
+            edges := fn(n: u32) -> List[u32]:
+                level := n / width
+                next := level * width + (n + 1) % width
+                let mut out = [next, next]
+                if level + 1 < depth:
+                    out.push(n + width)
+                out
+            let (found, work) = walked(&[0], edges)
+            assert_equal(found.len(), usize(depth))
+            assert(found.all(fn(c): c._1 && c._0.len() == usize(width)))
+            assert_equal(work, usize(3 * size + width * (depth - 1)))
