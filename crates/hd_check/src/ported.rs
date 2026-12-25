@@ -125,12 +125,27 @@ pub struct Heading {
     pub summary: Summary,
 }
 
+/// An error at a slot of a definition, which may be another module's.
+#[derive(Debug)]
+pub struct Elsewhere {
+    pub item: DefId,
+    pub slot: u32,
+    /// Where the slot is, when it is in the module's own source.
+    pub at: Option<(u32, u32)>,
+    pub code: Code,
+    pub message: String,
+    /// The implementation that `item` conflicts with, and where it is when
+    /// it is in the module's own source.
+    pub beside: Option<(DefId, Option<(u32, u32)>)>,
+}
+
 /// What the check of a module's host capability traits gives beside the
 /// module's own errors (`selfhost/src/check/give.hd`, `write_hosts`).
 #[derive(Debug, Default)]
 pub struct Hosts {
-    /// The errors at another module's traits, each at a slot of a definition.
-    pub elsewhere: Vec<(DefId, u32, Code, String)>,
+    /// The errors at another module's traits, and those of two
+    /// implementations that conflict.
+    pub elsewhere: Vec<Elsewhere>,
     /// The sequences that the methods' parameters lend, by method
     /// ([`Inferred::spans`]).
     pub lent: Vec<Inferred>,
@@ -142,9 +157,17 @@ impl Hosts {
     pub fn read(r: &mut Reader<'_>, tables: &Tables) -> Option<Hosts> {
         let mut out = Hosts::default();
         for _ in 0..r.count() {
-            let (def, slot) = (tables.def(r.u32())?, r.u32());
-            let code = Code::from_name(r.str())?;
-            out.elsewhere.push((def, slot, code, r.str().to_owned()));
+            out.elsewhere.push(Elsewhere {
+                item: tables.def(r.u32())?,
+                slot: r.u32(),
+                at: read_span(r),
+                code: Code::from_name(r.str())?,
+                message: r.str().to_owned(),
+                beside: match r.u32() {
+                    u32::MAX => None,
+                    def => Some((tables.def(def)?, read_span(r))),
+                },
+            });
         }
         for _ in 0..r.count() {
             let def = tables.def(r.u32())?;
@@ -162,6 +185,11 @@ impl Hosts {
         }
         r.ok().then_some(out)
     }
+}
+
+/// Reads what `write_span` of `give.hd` wrote.
+fn read_span(r: &mut Reader<'_>) -> Option<(u32, u32)> {
+    (r.u32() == 1).then(|| (r.u32(), r.u32()))
 }
 
 /// A module's part of the checks of its unit's modules together

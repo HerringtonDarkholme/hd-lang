@@ -66,6 +66,7 @@ use pkg.check.chain.{
 }
 use pkg.check.peek.{Link, peek, receiver_place_ty}
 use pkg.check.through.{by_value, last_reference}
+use pkg.check.advice.into_form
 use pkg.check.args.{Formals, arguments, payload, wrapped}
 use pkg.check.declared.check_declarations
 use pkg.check.derive.check_derivations
@@ -326,6 +327,7 @@ use pkg.check.needs.{
     context_expr,
     converted,
     dyn_method,
+    dyn_receiver,
     kept_provider,
     has_main,
     settle,
@@ -410,6 +412,7 @@ use pkg.resolve.resolver.ModScopes
 use pkg.resolve.scope.{Binding, FROM_PRELUDE, ITEM, ModuleScope, NO_ROW}
 use pkg.resolve.src.{Span, Src, is_type}
 use pkg.resolve.generic_scope.Scoped
+use pkg.resolve.hints.ImportHint
 use pkg.resolve.state.{
     MemberPlans,
     HOLES,
@@ -1650,7 +1653,7 @@ pub struct Through:
 
 # How many of each are open: names, loops, cleanup scopes, rows, functions
 # and blocks.
-struct Nesting:
+pub struct Nesting:
     scopes: usize
     loops: usize
     cleanups: usize
@@ -3586,6 +3589,9 @@ impl Ck:
         if refused:
             report_constant(self, l, flags & L_PARAM != 0, lhs)
         lt := self.b.body.local_ty[usize(l)]
+        if misused(self, l, lhs):
+            _ := self.expr(rhs, .Some(lt))?
+            return .Ok(VOID)
         v := if self.assign_op(lhs) == EQ:
             let (r, t) = self.expr(rhs, .Some(lt))?
             # The value of a refused assignment has no second error.
@@ -3744,12 +3750,10 @@ impl Ck:
         self.open -= 1
         self.at = around
         self.scopes.truncate(opened.scopes)
-        if v == .Err(REPORTED) && !self.leave(&opened):
-            return v
-        self.settled(n, v)
+        self.settled(n, v, &opened)
 
     # What is open around the node to check next.
-    fn nesting(&self) -> Nesting:
+    pub fn nesting(&self) -> Nesting:
         Nesting {
             scopes: self.scopes.len(),
             loops: self.loops.len(),
@@ -3772,10 +3776,19 @@ impl Ck:
         self.b.leave(opened.blocks)
         true
 
-    # The value `v` that the check of the expression `n` gave.
-    pub fn settled(&mut self, n: usize, v: Result[Value, Declined]) -> Result[Value, Declined]:
+    # The value `v` that the check of the expression `n` gave, begun when
+    # `opened` was open.
+    pub fn settled(
+        &mut self,
+        n: usize,
+        v: Result[Value, Declined],
+        opened: &Nesting,
+    ) -> Result[Value, Declined]:
         let (r, t) = match v:
-            .Err(why) if why == REPORTED => error_value(self, n)
+            .Err(why) if why == REPORTED =>
+                if !self.leave(opened):
+                    return v
+                error_value(self, n)
             other => other?
         found := self.infer.shallow_or_closed(&mut self.names.pool, t)
         # A projection whose base is known by now is read as what it is.
@@ -4015,6 +4028,7 @@ impl Ck:
     pub fn field_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         # The fields before the last, which nest in the tree.
         let mut links: List[usize] = []
+        opened := self.nesting()
         let at = n
         let v: Value = (0, 0)
         while true:
@@ -4023,10 +4037,10 @@ impl Ck:
             match self.named_member(at, base, if at == n: want else: .None):
                 .Ok(.None) => pass
                 .Ok(.Some(named)) =>
-                    v = self.settled(at, .Ok(named))?
+                    v = self.settled(at, .Ok(named), &opened)?
                     break
                 .Err(why) =>
-                    v = self.settled(at, .Err(why))?
+                    v = self.settled(at, .Err(why), &opened)?
                     break
             links.push(at)
             at = base
@@ -4039,7 +4053,7 @@ impl Ck:
             self.at = link
             name := self.src.span_tokens(link)._1
             found := self.field_of(v._0, v._1, name, (at, link))
-            v = self.settled(link, found)?
+            v = self.settled(link, found, &opened)?
             at = link
         .Ok(v)
 
@@ -4758,7 +4772,10 @@ impl Ck:
                 return .Ok(v)
             .None => pass
         # `v::name(..)` is the call `v.name(..)` (`fn.ref.call`).
-        let (c, recv, of) = self.receiver(base, name, written, n, false)?
+        found := self.receiver(base, name, written, n, false)
+        if found.is_err() && args.is_empty() && self.src.text(name) == "into":
+            into_form(self, base, want, n)
+        let (c, recv, of) = found?
         if c.def == NONE:
             return call_value(self, (recv, of), args, n)
         self.call_member(&c, .Some(recv), args, n, want)
@@ -4817,10 +4834,20 @@ impl Ck:
         known := self.infer.resolve(&mut self.names.pool, found)
         reached := last_reference(self, base, self.sym(name), op, known)?
         let (op, outer) = (reached.value, reached.ty)
+        let own_first = reached.own.clone()
         let vt = self.ref_inner(outer).unwrap_or(outer)
         self.settle_literal(vt)?
         vt = self.infer.resolve(&mut self.names.pool, vt)
-        if self.names.pool.trait_value(vt).is_some() && self.inherent(vt, name)?.is_none():
+        dyn_ := self.names.pool.trait_value(vt).is_some() && self.inherent(vt, name)?.is_none()
+        if dyn_ && vt != outer && own_first.is_none():
+            # `ref.read.auto.by-value`
+            own_first = by_value(
+                self,
+                outer,
+                self.sym(name),
+                dyn_receiver(self, vt, self.sym(name))?,
+            )?
+        if dyn_ && own_first.is_none():
             # The reference is read through, and the trait value passes what
             # it holds to the method itself (`trait.dyn.ref.member`).
             # A method of the trait value itself has it by value
@@ -4846,9 +4873,9 @@ impl Ck:
             return .Ok((c, held, outer))
         # Whether the method takes the reference as any other value: it is one
         # that the type `outer` has itself.
-        let whole = reached.own.is_some() && !reached.behind
+        let whole = own_first.is_some() && !reached.behind
         owed := (self.owed.len(), self.called.len())
-        looked := match reached.own.clone():
+        looked := match own_first:
             .Some(own) => own
             .None =>
                 match self.method(vt, name, n):
@@ -5144,6 +5171,11 @@ impl Ck:
                     out.push((trait_, method))
             .None => pass
         out
+
+    ## Where std offers the item `name`, unless this module is std's own.
+    pub fn import_hint(&self, name: string) -> ImportHint:
+        m := self.m
+        Lower::new(m.u, m.src, m.path, m.scope, m.locals).import_hint(name)
 
     ## [`move_to`] for this body.
     pub fn move_to(&mut self, n: usize) -> void:
@@ -5447,8 +5479,12 @@ impl Ck:
         # An element past the fixed ones is an item of the rest
         # (`expr.tuple.rest.collect`).
         if tail != NONE && !spread:
-            let .Some(item) = self.names.pool.sole_arg(tail, self.names.known.list) else:
-                return .Err("rest that is no list")
+            # A rest that is no list is an error of the type that writes it.
+            item := self.names.pool.sole_arg(tail, self.names.known.list)
+                .unwrap_or_else(fn() -> u32:
+                    meet_declared(self)
+                    POISON
+                )
             for _ in wants.len()..plain.len():
                 wants.push(item)
         let mut refs: List[u32] = []

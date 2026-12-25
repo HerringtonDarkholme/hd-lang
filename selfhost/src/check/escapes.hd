@@ -174,14 +174,15 @@ pub fn check_captures(ck: &mut Ck, mark: &SubMark, n: usize) -> Result[void, Dec
             if meets_static(ck, t)?:
                 continue
             _ := ck.kept_captures.insert(l)
-            report(
-                ck,
-                ESCAPES,
-                n,
-                "${message(IN_CAPTURE)}, and `${shown(ck, t)}` may hold one; its type parameter needs the bound `'static`",
-            )
-            soften(ck)
+            may_hold(ck, t, n)
     .Ok(())
+
+# Reports that what `n` captures, of type `t`, may hold a local reference
+# (`ref.generic.static.capture`).
+fn may_hold(ck: &mut Ck, t: u32, n: usize) -> void:
+    says := "${message(IN_CAPTURE)}, and `${shown(ck, t)}` may hold one; its type parameter needs the bound `'static`"
+    report(ck, ESCAPES, n, says)
+    soften(ck)
 
 ## Reports that what each of `found` keeps is not static.
 pub fn not_kept(ck: &mut Ck, found: &List[Kept]) -> void:
@@ -246,7 +247,8 @@ pub fn receiver_kept(ck: &mut Ck, base: usize, l: u32, n: usize) -> Result[void,
         _ := ck.kept_captures.insert(l)
         ck.keeps.push(Kept { node: base, local: l, known, receiver: .Some(says) })
     else if ck.names.pool.has_param(t) && !meets_static(ck, t)?:
-        return .Err("local-reference-escapes: receiver of a type parameter's value")
+        _ := ck.kept_captures.insert(l)
+        may_hold(ck, t, base)
     .Ok(())
 
 # Whether `t`, which names a type parameter, is `'static`.

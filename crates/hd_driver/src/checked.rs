@@ -3,7 +3,7 @@
 //! driver keeps of a module is read from the stage's frame, and nothing is
 //! checked beside it.
 
-use hd_base::{Span, Stage, StageResult};
+use hd_base::{FileId, Span, Stage, StageResult};
 use hd_check::init::{InitSummary, InputBinding};
 use hd_check::ported::{Hosts, Ported};
 use hd_check::results::Inferred;
@@ -40,7 +40,7 @@ impl Run<'_> {
         let whole = given.module(&names, (&module.path, &src), self.verify_tir, &mut diags)?;
         let mut inferred = given.summary().inferred.clone();
         if let Some(hosts) = given.hosts() {
-            inferred.extend(self.host_findings(hosts, &mut diags));
+            inferred.extend(self.host_findings(src.file, hosts, &mut diags));
         }
         let mut bodies = whole.bodies;
         bodies.extend(whole.derived.bodies);
@@ -123,9 +123,21 @@ impl Run<'_> {
     /// What the stage's check of the module's host capability traits found
     /// beside the module's own errors: reports what is wrong with another
     /// module's traits, and gives what the methods lend.
-    pub(crate) fn host_findings(&self, hosts: &Hosts, diags: &mut DiagBuf) -> Vec<Inferred> {
-        for (def, slot, code, message) in &hosts.elsewhere {
-            diags.error(*code, self.item_span(*def, *slot), message);
+    pub(crate) fn host_findings(
+        &self,
+        file: FileId,
+        hosts: &Hosts,
+        diags: &mut DiagBuf,
+    ) -> Vec<Inferred> {
+        let span = |at: Option<(u32, u32)>, item, slot| match at {
+            Some((lo, hi)) => Span { file, lo, hi },
+            None => self.item_span(item, slot),
+        };
+        for e in &hosts.elsewhere {
+            diags.error(e.code, span(e.at, e.item, e.slot), &e.message);
+            if let Some((other, at)) = e.beside {
+                diags.add_label(span(at, other, 0), "conflicting implementation");
+            }
         }
         hosts.lent.clone()
     }

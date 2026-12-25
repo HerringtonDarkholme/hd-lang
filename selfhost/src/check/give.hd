@@ -73,6 +73,7 @@ use pkg.resolve.unit.UnitOut
 use pkg.resolve.world.{Store, UnitIn}
 use pkg.tir.body.word
 use pkg.tir.wire.write_body
+use pkg.resolve.src.Span
 use pkg.types.intern.NONE
 use pkg.types.wire.{TableWriter, Writer, table_writer, write_beside, writer}
 
@@ -239,17 +240,26 @@ fn write_derived(names: *mut Names, derived: &Derived, out: &mut Writer) -> void
         _ => out.str("type with no wire form")
 
 # Writes the errors that the check of the module's declarations has at another
-# module's, each its definition, its slot, its code and its message; and what
+# module's, or beside another implementation, each its definition, its slot,
+# its span, its code, its message, that implementation or `NONE`, and its
+# span; and what
 # the methods of its host capability traits lend a provider (`FnSig.spans`),
 # each the method, the parameter's place and the type of an item.
 fn write_hosts(found: &Declared, tables: &mut TableWriter, names: *mut Names) -> List[u8]:
     let mut out = writer()
     out.len(found.elsewhere.len())
-    for f in &found.elsewhere:
+    for e in &found.elsewhere:
+        f := &e.fault
         out.u32(tables.def(&names.paths, f.item))
         out.u32(f.slot)
+        write_span(e.at, &mut out)
         out.str(f.code)
         out.str(f.message)
+        if f.beside == NONE:
+            out.u32(NONE)
+        else:
+            out.u32(tables.def(&names.paths, f.beside))
+            write_span(e.beside, &mut out)
     let mut lent = writer()
     let count = 0usize
     for l in &found.lent:
@@ -262,6 +272,15 @@ fn write_hosts(found: &Declared, tables: &mut TableWriter, names: *mut Names) ->
     out.len(count)
     out.bytes.append(&mut lent.bytes)
     out.bytes
+
+# Writes a span of the module's source, with 1 before it, or 0 for none.
+fn write_span(span: Span?, out: &mut Writer) -> void:
+    match span:
+        .Some(at) =>
+            out.u32(1)
+            out.u32(at.lo)
+            out.u32(at.hi)
+        .None => out.u32(0)
 
 # Writes the test cases of a module.
 fn write_cases(names: *mut Names, cases: &Cases, out: &mut Writer) -> void:

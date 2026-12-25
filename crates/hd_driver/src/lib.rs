@@ -9891,7 +9891,7 @@ impl Run<'_> {
         diags.append(&hd_check::results::module_diags(&cx));
         self.private_headers(&cx, &lowered.anchors, &mut declared);
         let c_spans = if let Some(hosts) = ported.and_then(Ported::hosts) {
-            self.host_findings(hosts, &mut diags)
+            self.host_findings(src.file, hosts, &mut diags)
         } else {
             self.host_boundaries(&cx, &heads, &mut diags)
         };

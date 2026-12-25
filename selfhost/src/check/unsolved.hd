@@ -22,6 +22,7 @@ use pkg.syntax.kind.{
     BITWISE_OR_EXPR,
     BITWISE_XOR_EXPR,
     BLOCK,
+    CALL_EXPR,
     COMPARISON_EXPR,
     ELSE_CLAUSE,
     ELSE_IF_CLAUSE,
@@ -260,11 +261,23 @@ pub fn ambiguous_calls(ck: &mut Ck) -> void:
             continue
         shows := [for f in &fit => ck.names.pool.intern_ty(&.TraitValue(trait_, *f, []))]
         named := [for v in shows => shown(ck, v)].join(", ")
-        advice := choices(ck, trait_, method, &fit, n)
-        report(ck, "ambiguous-method", n, "${shown(ck, t)}: $named fit this call: $advice")
+        if trait_ == ck.names.known.iterable && !calls_by_name(ck, n):
+            says := "nothing says which items this loop takes from ${shown(ck, t)}, which implements $named; use an item where its type is known"
+            report(ck, "cannot-infer-type", n, says)
+        else:
+            advice := choices(ck, trait_, method, &fit, n)
+            report(ck, "ambiguous-method", n, "${shown(ck, t)}: $named fit this call: $advice")
         for a in args:
             for v in open_parts(ck, &[a]):
                 _ := ck.infer.unify(&mut ck.names.pool, v, POISON)
+
+# Whether the node `n` is a call written with `into_iter`, and not the source
+# of a loop that calls it.
+fn calls_by_name(ck: &mut Ck, n: usize) -> bool:
+    if ck.src.kind(n) != CALL_EXPR:
+        return false
+    callee := ck.parts(n)[0]
+    ck.src.idents(callee).any(fn(t): ck.src.text(*t) == "into_iter")
 
 # The arguments of `trait_` in each implementation for the known `t` that
 # `args`, some of them open, allow.

@@ -566,6 +566,11 @@ fn plain(code: fn() -> i32) -> i32:
                 ),
                 (
                     "fn.crossing.parameter.uses",
+                    "fn f(mut code: fn() -> i32 + Send) -> void:\n    code = fn(): 1\n",
+                    stored,
+                ),
+                (
+                    "fn.crossing.parameter.uses",
                     "fn f(code: fn() -> i32 + Send) -> fn() -> i32:\n    code\n",
                     stored,
                 ),
@@ -602,6 +607,13 @@ fn plain(code: fn() -> i32) -> i32:
                 ("fn.crossing.no-value", "fn f() -> i32:\n    g := send::[i32]\n    1\n", stored),
             ],
         )
+
+    it("refuses a recursive local function's crossing, whatever it captures"):
+        # fn.crossing.fn-value
+        for (head, more) in [("a(k: i32)", ""), ("a[T](k: i32, t: T)", ", 1i32")]:
+            source := "fn f(n: i32) -> i32:\n    fn $head -> i32:\n        if k == 0: return 1\n        wire(fn(): a(k - 1$more)) + n\n    a(3$more)\n"
+            says := "unsatisfied-trait-bound"
+            all_say([("fn.crossing.fn-value", source, says)])
 
     it("looks a crossing parameter up once a use, however many there are"):
         # `n` crossing parameters, at most 32, each called once, and a call that gives

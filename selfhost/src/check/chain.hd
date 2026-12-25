@@ -91,6 +91,7 @@ fn past_first(links: usize) -> usize:
 ## expected.
 pub fn operators(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     let mut links: List[(usize, Waits)] = []
+    opened := ck.nesting()
     let at = n
     let wants = want
     let v: Value = (0, 0)
@@ -124,7 +125,7 @@ pub fn operators(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
                 made := match ck.place_for(operand, wants, use_):
                     .Ok(spot) => ck.reference_to(at, spot, mutable)
                     .Err(why) => .Err(why)
-                v = ck.settled(at, made)?
+                v = ck.settled(at, made, &opened)?
                 break
             links.push((at, .Ref(mutable)))
         else:
@@ -135,7 +136,7 @@ pub fn operators(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
                 wants = .None
             else:
                 let .Some(takes) = exponent_of(ck, t) else:
-                    v = ck.settled(at, power_base(ck, t, at))?
+                    v = ck.settled(at, power_base(ck, t, at), &opened)?
                     break
                 wants = match takes:
                     .Count => .Some(u32(U32))
@@ -150,7 +151,7 @@ pub fn operators(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
         let .Some((link, waits)) = links.pop() else:
             break
         ck.at = link
-        v = ck.settled(link, finish(ck, link, waits, v))?
+        v = ck.settled(link, finish(ck, link, waits, v), &opened)?
     .Ok(v)
 
 # The value of the link `n`, whose operand is `v`.
@@ -272,6 +273,7 @@ fn chained(
     read: bool,
 ) -> Result[Operand, Declined]:
     let mut links: List[(usize, Goes)] = []
+    opened := ck.nesting()
     let at = n
     let wants = want
     let for_ = use_
@@ -326,7 +328,7 @@ fn chained(
                 name := ck.src.span_tokens(link)._1
                 let (v, t) = ck.operand_value(b, base)
                 found := ck.field_of(v, t, name, (base, link))
-                let (v, t) = ck.settled(link, found)?
+                let (v, t) = ck.settled(link, found, &opened)?
                 .Value(v, t)
             .Referent =>
                 v := ck.operand_value(b, ck.parts(link)[0])
@@ -342,7 +344,7 @@ pub fn release(ck: &mut Ck, n: usize?) -> void:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{deepest, linear, told, verdict}
+    use pkg.check.alone.{deepest, library, linear, told, verdict}
 
     # `std.ops` with the traits of an element.
     fn ops() -> List[(string, string)]:
@@ -363,6 +365,11 @@ tests:
         chain := open.repeat(n) + "x" + link.repeat(n)
         line := form.replace("@", chain)
         "$head${indexed("Node")}${indexed("Row")}fn f(x: &mut Node) -> Option[void]:\n    $line\n    .None\n"
+
+    # The error is inside the block that `?` opened for the failure.
+    it("ends what a link that has an error left open"):
+        text := "fn f[A, B < Missing[A]](x: Result[i32, A]) -> Result[i32, B]:\n    .Ok(x?)\n"
+        assert_equal(told(library(), text), "")
 
     it("checks places, elements, calls and `*` in any order at one depth"):
         # The links before each, and the brackets each needs.

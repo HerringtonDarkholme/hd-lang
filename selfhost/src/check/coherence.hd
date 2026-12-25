@@ -31,6 +31,7 @@ use pkg.resolve.names.Names
 use pkg.resolve.show.show_ty
 use pkg.resolve.state.Unit
 use pkg.resolve.unify.{Head, HeadKey, common, head_key}
+use pkg.types.intern.NONE
 use pkg.types.pool.{NO_DEPS, TUPLE, TyData}
 
 # An implementation of the unit: the module that holds it, and its place in
@@ -192,15 +193,15 @@ fn one_trait(read: &mut Read, trait_: u32, own: &List[Own], out: &mut List[(usiz
                         continue
                     let .Some(shared) = common(names, a, b, arity) else:
                         continue
-                    out.push((k, conflict(names, trait_, b.def, shared)))
+                    out.push((k, conflict(names, trait_, b.def, shared, a.def)))
                     _ := reported.insert(b.def)
                     break
             _ => pass
         index.add(key, j)
 
-fn conflict(names: *mut Names, trait_: u32, item: u32, shared: u32) -> Fault:
+fn conflict(names: *mut Names, trait_: u32, item: u32, shared: u32, beside: u32) -> Fault:
     message := "conflicting `${names.display_name(trait_)}` implementations for ${show_ty(names, shared)}; remove one implementation"
-    Fault { item, slot: 0, code: "overlapping-impl", message }
+    Fault { item, slot: 0, code: "overlapping-impl", message, beside }
 
 # The implementations for one tuple, or union, beside the template of `kind`
 # for all of them.
@@ -212,12 +213,12 @@ fn templated(
     reported: &mut Set[u32],
     out: &mut List[(usize, Fault)],
 ) -> void:
-    let there = false
+    let template = NONE
     for (it, _) in all:
         match &it.data:
-            .Impl(data) if data.kind == kind => there = true
+            .Impl(data) if data.kind == kind => template = it.def
             _ => pass
-    if !there:
+    if template == NONE:
         return
     for (it, module) in all:
         let .Impl(data) = &it.data else:
@@ -229,7 +230,7 @@ fn templated(
         match module:
             .Some(k) if covered && data.kind != kind =>
                 _ := reported.insert(it.def)
-                out.push((k, conflict(names, trait_, it.def, data.self_ty)))
+                out.push((k, conflict(names, trait_, it.def, data.self_ty, template)))
             _ => pass
 
 # The list `args` with `m` for the parameter `index` of the implementation.
