@@ -20,6 +20,7 @@ use pkg.check.consts.settle as settle_constants
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.closures.{Parts, call_with, closure_value, reads_own}
 use pkg.check.report.report
+use pkg.check.unsolved.open_name
 use pkg.check.naming.{check_bindable, check_unbound}
 use pkg.resolve.generic_scope.Scoped
 use pkg.resolve.item.{FnSig, Generic}
@@ -314,7 +315,12 @@ fn leave(ck: &mut Ck, scope: Mark) -> void:
 
 ## The arguments of a use of the generic local function `l`: `written`, and
 ## a new variable for each other parameter (`Ck::local_generic_vars`).
-fn instance_vars(ck: &mut Ck, made: &Template, written: List[u32]) -> Result[List[u32], Declined]:
+fn instance_vars(
+    ck: &mut Ck,
+    made: &Template,
+    written: List[u32],
+    n: usize,
+) -> Result[List[u32], Declined]:
     # `types.impl-parameter.explicit`: only a written parameter takes one.
     if written.len() > made.gs.iter().filter(fn(g): !g.anonymous).count():
         return .Err("too many type arguments")
@@ -325,8 +331,8 @@ fn instance_vars(ck: &mut Ck, made: &Template, written: List[u32]) -> Result[Lis
         vars.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
     whole := numbered(ck, made, &vars)
     for k in from_written..vars.len():
-        for d in default_of(ck, &made.gs[k], ck.b.body.item, &whole):
-            ck.defaulting.push((vars[k], d))
+        default := default_of(ck, &made.gs[k], ck.b.body.item, &whole)
+        open_name(ck, vars[k], default, n)
     from := ck.owed.len()
     for k in 0..vars.len():
         for b in &made.gs[k].bounds:
@@ -372,7 +378,7 @@ fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, De
 pub fn instance_value(ck: &mut Ck, l: u32, n: usize) -> Result[Value, Declined]:
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
         return .Err("local function form")
-    vars := instance_vars(ck, &made, [])?
+    vars := instance_vars(ck, &made, [], n)?
     instance(ck, l, &vars, n)
 
 ## A call of the generic local function `of._0`, named at `of._1`, with the
@@ -395,7 +401,7 @@ pub fn call_instance(
         says := "${given.len()} type arguments are written, but the function takes ${made.gs.len()}"
         report(ck, "argument-count", n, says)
         given.truncate(made.gs.len())
-    vars := instance_vars(ck, &made, given)?
+    vars := instance_vars(ck, &made, given, n)?
     f := instance(ck, l, &vars, path)?
     match &mut form:
         .Some(known) =>

@@ -1,6 +1,6 @@
 ## Module initialization: a port of `hd_check`'s `init.rs`. A module's
 ## top-level statements are one `Init` body, checked before the functions
-## that read its bindings. [`late_reads`] then says whether a statement
+## that read its bindings. `check.late` then says whether a statement
 ## reaches a binding that a later one initializes
 ## (`module.init.definite`).
 ##
@@ -18,10 +18,11 @@ use std.collections.Set
 use pkg.check.args.spread
 use pkg.check.body.{Checked, Ck, Declined, Module, NODE_FUEL, PAST_FUEL, SCRIPT, move_to, Taken}
 use pkg.check.binding.let_pattern
+use pkg.check.deps.escape.{IN_TOP_LEVEL, holds_local_ref, message}
 use pkg.check.misuse.takes
 use pkg.check.naming.{check_bindable, is_unseen, report_short, report_unseen}
 use pkg.check.needs.{ANY, DECLARED, Frame, taken_uses}
-use pkg.check.report.{error_value, report}
+use pkg.check.report.{error_value, meet_declared, report}
 use pkg.check.rows.solve.Uses
 use pkg.check.unknown.{Role, unknown_name}
 use pkg.resolve.const_eval.{ConstName, ConstScope, const_initializer}
@@ -55,6 +56,7 @@ use pkg.syntax.kind.{
     LIST_EXPR,
     NAME_EXPR,
     PAREN_EXPR,
+    REF_TYPE,
     RETURN_STMT,
     SPREAD_EXPR,
     TRY_EXPR,
@@ -62,7 +64,7 @@ use pkg.syntax.kind.{
     USING_STMT,
     VARIANT_SHARED_DATA,
 }
-use pkg.syntax.token.{EQ, IDENT, KW_MUT, RAW_IDENT}
+use pkg.syntax.token.{AMP, EQ, LIFETIME, IDENT, KW_MUT, RAW_IDENT}
 use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, Place, READ_USE, ROOT_GLOBAL, word}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{
@@ -153,10 +155,29 @@ pub fn global_read(ck: &Ck, top: &TopLevel, name: string) -> Result[(u32, u32)?,
         .None if ck.m.tops.contains_key(&name) => .Err("binding further down")
         .None => .Ok(.None)
 
+# Reports the type `t` of a top-level binding, written at `n`, that holds a
+# local reference (`ref.local.escape.top-level`). The check of the written
+# types reports one that writes its `&` (`check.stored`).
+fn check_annotation(ck: &mut Ck, t: u32, n: usize) -> void:
+    if ck.names.pool.has_poison(t) || !holds_local_ref(&mut ck.names.pool, t, &mut {}):
+        return
+    let written = false
+    for c in n..ck.src.end(n):
+        if ck.src.kind(c) != REF_TYPE || ck.src.direct_token(c, AMP).is_none():
+            continue
+        written = true
+        # One that is `'static` escapes nowhere (`ref.static.not-local`).
+        match ck.src.direct_token(c, LIFETIME):
+            .Some(l) if ck.src.text(l) == "'static" => pass
+            _ => meet_declared(ck)
+    if !written:
+        report(ck, "local-reference-escapes", n, message(IN_TOP_LEVEL))
+
 # `inferred` when no written type says what the binding may hold
 # (`ref.static.top-level`).
 fn store_global(ck: &mut Ck, def: u32, ty: u32, v: u32, at: usize, inferred: bool) -> void:
-    ck.global_values.push((v, inferred))
+    if inferred:
+        ck.global_values.push(v)
     place := ck.b.place(&Place { root: .Global(def, ty), proj: [] })
     _ := ck.b.emit(STORE, place, v, VOID, word(at))
 
@@ -270,6 +291,7 @@ fn init_steps(
     # `module.init.requirement-free.operations`.
     if !script && ck.b.body.tags.contains(&WITH):
         return .Err("provider scope at the top level")
+    ck.settle()?
     # An init stores its bindings before their types are settled
     # (`global_place_types`).
     let mut seen: Set[u32] = Set::new()
@@ -288,8 +310,7 @@ fn init_steps(
         last.push((*name, g.def, g.ty))
     for (name, def, ty) in last:
         m.globals[name] = .Some((def, ck.zonk(ty)?))
-    *uses = taken_uses(&mut ck)?
-    .Ok((ck.finish(end, taken)?, first))
+    .Ok((ck.close(end, uses, taken)?, first))
 
 # Whether `n` holds a `?` outside a closure and a function of its own.
 fn has_try(src: &Src, n: usize) -> bool:
@@ -350,6 +371,8 @@ fn top_level(ck: &mut Ck, s: usize, start: usize) -> Result[void, Declined]:
         annotated := kids.len() > 1 && is_type(ck.src.kind(kids[1]))
         rest := if annotated: 2usize else: 1usize
         let ty: u32? = if annotated: .Some(ck.written_ty(kids[1])?) else: .None
+        for t in ty:
+            check_annotation(ck, t, kids[1])
         let els: usize? = if kids.len() > rest + 1: .Some(kids[rest + 1]) else: .None
         if ck.src.kind(kids[0]) == BINDING_PATTERN && els.is_none():
             return top_binding(ck, s, kids[0], ty, kids[rest], start)
@@ -535,8 +558,6 @@ fn shared_args(
 
 fn shared_value(ck: &mut Ck, e: usize, want: u32) -> Result[u32, Declined]:
     let (v, t) = ck.expr(e, .Some(want))?
-    if ck.shallow(t) == NEVER:
-        return .Err("operand that never completes")
     ck.coerce(v, t, want, e)
 
 # The name a top-level pattern binds, when it is one plain name.
@@ -580,9 +601,6 @@ fn top_chain(ck: &mut Ck, s: usize, outer: usize, start: usize) -> Result[void, 
         let (v, t) = match from:
             .Some((def, ty)) => (ck.b.read_global(def, READ_USE, ty, word(rhs)), ty)
             .None => ck.expr(rhs, .None)?
-        shown := ck.shallow(t)
-        if shown == NEVER || shown == VOID:
-            return .Err("binding of no value")
         def := declare(ck, name, t)
         store_global(ck, def, t, v, s, true)
         from = .Some((def, t))
@@ -603,9 +621,6 @@ fn top_binding(
     literals := ck.literals.len()
     lent := ck.lent.len()
     let (v, found) = ck.expr(rhs, annot)?
-    shown := ck.shallow(found)
-    if shown == NEVER || shown == VOID:
-        return .Err("binding of no value")
     let (r, t) = match annot:
         .Some(a) => (ck.coerce(v, found, a, rhs)?, a)
         .None => (v, found)
@@ -795,184 +810,6 @@ fn names_only(m: &Module, node: usize, names: &Map[string, usize]) -> bool:
             return false
     true
 
-# What a body reads and calls, as far as the module's bindings go.
-struct Facts:
-    # The latest statement that initializes a binding it reads, plus one.
-    reads: usize = 0
-    # The same of the bindings that write no type.
-    open: usize = 0
-    # Whether it calls a default of this module's, which may read any.
-    default: bool = false
-    calls: List[usize] = []
-
-impl Facts:
-    fn read(&mut self, binding: (usize, bool)?) -> void:
-        match binding:
-            .Some((stmt, open)) =>
-                self.reads = max(self.reads, stmt)
-                if open:
-                    self.open = max(self.open, stmt)
-            .None => pass
-
-# Where the module's bindings and bodies are.
-struct Index:
-    module: u32
-    # The number of statements.
-    stmts: usize
-    # Each binding's statement, plus one, and whether it writes no type, by
-    # definition and by name.
-    at: Map[u32, (usize, bool)] = {}
-    named: Map[string, (usize, bool)] = {}
-    # Each body's number by its definition, and those of a name.
-    number: Map[u32, usize] = {}
-    by_name: Map[string, List[usize]] = {}
-    # The number that stands for each method of the module's
-    # implementations of traits.
-    through: usize
-
-## The bodies that keep the rule of `module.init.definite` from holding: a
-## body that a statement reaches before the statement of a binding it reads
-## has run, when the binding writes no type and so has none yet, and the
-## `Init` body itself, number `init`, when it
-## has such a statement (`definite_init`). `first` is each statement's first
-## instruction, empty when the port left the `Init` body to Rust hd.
-##
-## What was left to Rust hd reads each binding and calls each function that
-## its tokens name. A call through a trait reaches every method of the
-## module's implementations of traits, where Rust hd looks at the trait:
-## both only name more bodies. Cost: one pass over the bodies, and one visit
-## of each call.
-pub fn late_reads(
-    m: &Module,
-    heads: &List[Head],
-    bodies: &List[Checked],
-    init: usize,
-    first: &List[usize],
-    stmts: &List[usize],
-) -> List[usize]:
-    let mut order: Map[usize, usize] = {}
-    for i in 0..stmts.len():
-        order[stmts[i]] = i + 1
-    names := m.u.names
-    let mut x = Index { module: names.module(m.path), stmts: stmts.len(), through: bodies.len() }
-    for (name, node) in &m.tops:
-        k := order.get(node).copied().unwrap_or(stmts.len())
-        open := !m.src.children(*node).iter().any(fn(n): is_type(m.src.kind(*(*n))))
-        x.at[names.item(m.path, *name)] = (k, open)
-        x.named[*name] = (k, open)
-    for k in 0..bodies.len():
-        if k == init:
-            continue
-        x.number[bodies[k].def] = k
-        match m.src.name(bodies[k].node):
-            .Some(t) => x.by_name.get_or_insert(m.src.text(t), []).push(k)
-            .None => pass
-    let mut facts: List[Facts] = []
-    for k in 0..bodies.len():
-        match &bodies[k].body:
-            _ if k == init => facts.push(Facts {})
-            .Ok(b) => facts.push(facts_of(m, &x, b, 0, b.len()))
-            .Err(_) => facts.push(named_in(m, &x, bodies[k].node))
-    let mut methods = Facts {}
-    for h in heads:
-        if h.kind != IMPL_HEAD:
-            continue
-        for (def, _) in body_nodes(names, m.src, h):
-            match (m.u.item(h.def), x.number.get(&def)):
-                (.Some(item), .Some(k)) if item.of_trait() => methods.calls.push(*k)
-                _ => pass
-    facts.push(methods)
-    # The first statement to reach a body is the one with the most bindings
-    # still to come, so each body is visited once.
-    let mut met: List[bool] = [for _ in 0..facts.len() => false]
-    let mut out: List[usize] = []
-    let late = false
-    for i in 0..stmts.len():
-        f := match &bodies[init].body:
-            .Ok(body) =>
-                end := if i + 1 < first.len(): first[i + 1] else: body.len()
-                facts_of(m, &x, body, first[i], end)
-            .Err(_) => named_in(m, &x, stmts[i])
-        # The one binding of its own that a statement reads directly is a
-        # chain's inner one, already stored.
-        late = late || (bodies[init].body.is_ok() && (f.default || f.reads > i + 1))
-        for k in reach(&facts, f.calls, &mut met):
-            late = late || facts[k].reads > i
-            if facts[k].open > i:
-                out.push(k)
-    if late:
-        out.push(init)
-    out
-
-# The bodies that calls of `from` lead to and that were not `met` yet.
-fn reach(facts: &List[Facts], from: List[usize], met: &mut List[bool]) -> List[usize]:
-    let mut work = from
-    let mut out: List[usize] = []
-    while true:
-        let .Some(k) = work.pop() else:
-            break
-        if met[k]:
-            continue
-        met[k] = true
-        out.push(k)
-        work.extend(facts[k].calls.clone())
-    out
-
-# The bindings and functions the tokens of `n` name.
-fn named_in(m: &Module, x: &Index, n: usize) -> Facts:
-    let mut f = Facts { calls: [x.through] }
-    for t in m.src.tokens(n):
-        if m.src.tkind(t) != .Some(IDENT):
-            continue
-        text := m.src.text(t)
-        f.read(x.named.get(&text).copied())
-        match x.by_name.get(&text):
-            .Some(ks) => f.calls.extend(ks.clone())
-            .None => pass
-    f
-
-# What the instructions `from..to` of `b` read and call.
-fn facts_of(m: &Module, x: &Index, b: &Body, from: usize, to: usize) -> Facts:
-    let mut f = Facts {}
-    for i in from..to:
-        tag := b.tags[i]
-        if tag == READ || tag == REF || tag == STORE:
-            # A bare local has no place record.
-            if b.a[i] & BARE_LOCAL != 0:
-                continue
-            w := usize(b.a[i])
-            # A store of the whole binding reads nothing of it.
-            whole := tag == STORE && b.extra[w] == 3
-            if b.extra[w + 1] == ROOT_GLOBAL && !whole:
-                f.read(x.at.get(&b.extra[w + 2]).copied())
-        else if tag == DEFAULT_CALL:
-            # A default of this module's, which no body here stands for, may
-            # read any binding.
-            if m.u.names.module_node(b.record(b.a[i])[0]) == x.module:
-                f.default = true
-                f.read(.Some((x.stmts, true)))
-            f.calls.push(x.through)
-        else if tag == CALL:
-            let .Some(callee) = b.callee(i) else:
-                continue
-            def := match callee:
-                .Item(def, _) => def
-                .TraitMethod(_, method, _, _, _, _) => method
-            match x.number.get(&def):
-                .Some(k) => f.calls.push(*k)
-                .None => pass
-            f.calls.push(x.through)
-        else if tag == ITEM_REF:
-            # What is named may be called at once.
-            match x.number.get(&b.a[i]):
-                .Some(k) => f.calls.push(*k)
-                .None => pass
-            f.calls.push(x.through)
-        else if tag == REF_DYN:
-            # Another module may call the methods of the trait value.
-            f.calls.push(x.through)
-    f
-
 tests:
     use std.testing.assert_equal
     use pkg.check.alone.library
@@ -1080,19 +917,6 @@ tests:
         v := verdicts("a := g()\n\nfn g() -> u8:\n    1\n\nfn f() -> u8:\n    a\n")
         assert_equal(v[&"f"], "")
 
-    it("declines a statement that reaches a binding made later, and what reads it"):
-        late := "binding read before its initialization"
-        v := verdicts(
-            "a := f()\nb := g()\n\nfn g() -> i32:\n    1\n\nfn f() -> i32:\n    h()\n\nfn h() -> i32:\n    b\n",
-        )
-        assert_equal(v[&"init"], late)
-        assert_equal(v[&"h"], late)
-        assert_equal(v[&"f"], "callee left to Rust")
-        # A binding that writes its type has it from the start.
-        typed := verdicts("let a: i32 = f()\nlet b: i32 = 2\n\nfn f() -> i32:\n    b\n")
-        assert_equal(typed[&"init"], late)
-        assert_equal(typed[&"f"], "")
-
     it("gives the implementation a call takes for a bound, and none for a bound's"):
         source := "trait Tr:\n    fn go(&self) -> i32\nstruct S:\n    a: i32\nimpl Tr for S:\n    fn go(&self) -> i32:\n        1\nfn run[T < Tr](x: T) -> i32:\n    1\nfn f() -> i32:\n    run(S { a: 1 })\nfn g[T < Tr](x: T) -> i32:\n    run(x)\na := 1 + f()\nb := run(S { a: 1 })\n"
         let mut taken: Map[string, List[(u32, bool)]] = {}
@@ -1102,12 +926,6 @@ tests:
         assert_equal(taken[&"g"].clone(), [(0, false)])
         assert_equal(taken[&"init"].clone(), [(1, true)])
         assert_equal(taken[&"run"].clone(), [])
-
-    it("visits each body once, however many statements reach it"):
-        let facts: List[Facts] = [Facts { reads: 9, calls: [1] }, Facts { calls: [0] }]
-        let mut met = [false, false]
-        assert_equal(reach(&facts, [0, 1], &mut met), [1, 0])
-        assert_equal(reach(&facts, [1, 0], &mut met), [])
 
     it("reports the arguments of an enum's shared constructor"):
         for (source, says) in [

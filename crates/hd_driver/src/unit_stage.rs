@@ -130,6 +130,8 @@ pub(crate) struct Entering {
     /// Its path as its declarations print, when that is another
     /// (`Run::printed_module`).
     pub prints: Option<String>,
+    /// Its file, as a call site's record names it (`fn.caller.record`).
+    pub file: String,
 }
 
 /// The session of a REPL input.
@@ -195,12 +197,16 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
             runs,
             module,
             prints,
+            file,
         } = m.entering;
         if *runs || *module {
             let _ = writeln!(head, "entry {} {}", u8::from(*runs), u8::from(*module));
         }
         if let Some(prints) = prints {
             let _ = writeln!(head, "prints {prints}");
+        }
+        if !file.is_empty() {
+            let _ = writeln!(head, "at {file}");
         }
         roots(m.roots, &mut head);
         match m.session {

@@ -11,10 +11,11 @@ use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.report.{REPORTED, report}
 use pkg.resolve.item.{FnSig, Generic}
-use pkg.resolve.lower.{const_arg, lane_count}
+use pkg.resolve.lower.{before, const_arg, lane_count}
 use pkg.resolve.state.Lower
-use pkg.syntax.kind.{CONST_ARGUMENT, NAMED_TYPE, PAREN_TYPE, UNION_TYPE}
+use pkg.syntax.kind.{CONST_ARGUMENT, NAMED_TYPE, PAREN_TYPE, TYPE_ARGS_EXPR, UNION_TYPE}
 use pkg.types.intern.NONE
+use pkg.types.pool.POISON
 use pkg.types.unify.GENERAL
 
 ## Whether the written argument `n` is a constant: an expression, or a name
@@ -47,7 +48,8 @@ pub fn is_constant(ck: &mut Ck, n0: usize) -> bool:
         .Binding(_) => true
         _ => false
 
-## The open type that stands for the constant argument `n`.
+## The open type that stands for the argument `n`, a constant or a trait,
+## until its slot is known.
 pub fn open(ck: &mut Ck, n: usize) -> u32:
     v := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     ck.const_args[v] = n
@@ -65,8 +67,23 @@ pub fn settle(
         if k >= gs.len():
             break
         node := ck.const_args.get(&written[k]).copied()
+        if gs[k].default == .Some(POISON):
+            # Its declaration has the error.
+            _ := ck.const_args.remove(&written[k])
+            _ := ck.infer.unify(&mut ck.names.pool, written[k], POISON)
+            continue
         match (node, gs[k].const_type):
-            (.None, .None) => row_slot(ck, &gs[k], written[k])?
+            (.None, .None) => row_slot(ck, &gs[k], k, written[k])?
+            (.Some(n), .None) if gs[k].row && ck.src.kind(n) == NAMED_TYPE && !is_constant(ck, n) =>
+                # `fn.generic.explicit.row-dollar`
+                name := ck.src.node_text(n)
+                says := "`$name` is one key, but this slot takes a row: write it after `\$`, as in `\$ $name`"
+                report(ck, "generic-kind-mismatch", n, says)
+                at := ck.src.span(n)
+                ck.m.reports.add_fix("insert `\$` before the key", true, before(at), "\$ ")
+                return .Err(REPORTED)
+            (.Some(n), _) if ck.src.kind(n) == NAMED_TYPE && !is_constant(ck, n) =>
+                return .Err("trait as a type argument")
             (.Some(n), .Some(prim)) =>
                 _ := ck.const_args.remove(&written[k])
                 v := ck.lowered(n, fn(l: &mut Lower, at: usize) -> u32:
@@ -90,7 +107,7 @@ pub fn settle(
                     report(
                         ck,
                         "generic-kind-mismatch",
-                        node.unwrap_or(ck.at),
+                        node.unwrap_or(argument_at(ck, k)),
                         "argument ${k + 1} fills a $slot parameter, not $found",
                     )
                     return .Err(REPORTED)
@@ -98,7 +115,7 @@ pub fn settle(
 
 # Reports a type in the slot of a row parameter, and a row in a type's
 # (`fn.generic.explicit.row-dollar`).
-fn row_slot(ck: &mut Ck, g: &Generic, t: u32) -> Result[void, Declined]:
+fn row_slot(ck: &mut Ck, g: &Generic, k: usize, t: u32) -> Result[void, Declined]:
     found := ck.shallow(t)
     let row = false
     match ck.names.pool.get(found):
@@ -113,8 +130,19 @@ fn row_slot(ck: &mut Ck, g: &Generic, t: u32) -> Result[void, Declined]:
         "the slot of row parameter `\$$name` takes a row type argument written after `\$`, as in `::[\$ ...]`"
     else:
         "the slot of type parameter `$name` takes a type, not a row"
-    report(ck, "generic-kind-mismatch", ck.at, says)
+    report(ck, "generic-kind-mismatch", argument_at(ck, k), says)
     .Err(REPORTED)
+
+# The `k`th argument of the list written in the call or the path being
+# checked, or that node itself when the list stands in no expression.
+fn argument_at(ck: &Ck, k: usize) -> usize:
+    let n = ck.at
+    while ck.src.kind(n) != TYPE_ARGS_EXPR:
+        match ck.parts(n).get(0):
+            .Some(first) => n = first
+            .None => return ck.at
+    list := ck.parts(n)[1]
+    ck.src.children(list).get(k).unwrap_or(list)
 
 fn names_type(ck: &mut Ck, t: u32) -> bool:
     solved := ck.infer.resolve(&mut ck.names.pool, t)

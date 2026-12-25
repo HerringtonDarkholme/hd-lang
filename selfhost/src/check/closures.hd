@@ -399,8 +399,6 @@ pub fn closure_value(
         tail = value
     else:
         let (v, t) = ck.expr(p.body, .Some(ret))?
-        if ck.shallow(t) == NEVER:
-            return .Err("operand that never completes")
         tail = .Some(ck.coerce(v, t, ret, p.body)?)
     ck.finish_tries(ret)?
     close_result(ck, opened, n)?

@@ -6,14 +6,14 @@
 ## the solver remembers.
 use pkg.check.body.{Ck, Declined, PlaceUse, Spot, Value}
 use pkg.check.goals.{judge, keys, trait_call}
-use pkg.check.operate.untaken
+use pkg.check.operate.{narrow, untaken}
 use pkg.check.report.{error_value, report, shown, spoiled}
 use pkg.check.store.operands
 use pkg.syntax.kind.{FIELD_EXPR, INDEX_EXPR, PAREN_EXPR, RANGE_EXPR}
 use pkg.tir.tag.{INTRINSIC, I_STR_INDEX, P_CONV}
 use pkg.types.canon.TraitRef
 use pkg.types.pool.{I32, STRING, U64, U8, USIZE, is_unsigned}
-use pkg.types.unify.{FLOAT_LIT, GENERAL, INT_LIT, SIGNED_INT_LIT}
+use pkg.types.unify.{GENERAL, INT_LIT, SIGNED_INT_LIT}
 
 pub fn index_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
     kids := ck.parts(n)
@@ -172,19 +172,17 @@ fn element(
     made := trait_call(ck, of, name, (lent, t), &[k], n)?
     .Ok((made.value, made.ty))
 
-# The type of an integer literal key that nothing else fixes, when the one
-# implementation takes any key its bound allows (`Ck::literal_key_default`).
+# The types of the literals in a key that nothing else fixes
+# (`Ck::open_key_choice`): those of the one implementation that takes it, and
+# for an integer literal, when that one takes any key its bound allows, its
+# default (`Ck::literal_key_default`).
 pub fn literal_key(ck: &mut Ck, index: u32, t: u32, key: u32) -> Result[void, Declined]:
-    class := ck.class(key)
-    if class != INT_LIT && class != SIGNED_INT_LIT:
-        if class == FLOAT_LIT || ck.open_within(key):
-            return .Err("index by an open type")
+    if !ck.open_within(key):
         return .Ok(())
     found := keys(ck, index, t)?
-    if found.len() != 1:
-        return .Err("index several implementations may take")
-    # The implementation names the key's type.
-    if !ck.is_open(found[0]):
+    narrow(ck, &found, key)
+    class := ck.class(key)
+    if (class != INT_LIT && class != SIGNED_INT_LIT) || found.len() != 1 || !ck.is_open(found[0]):
         return .Ok(())
     defaults := if class == INT_LIT: [u32(USIZE)] else: [u32(I32), u32(USIZE)]
     # `IndexSet` has the element's type too, which the key fixes.

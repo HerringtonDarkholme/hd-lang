@@ -1,0 +1,283 @@
+## The providers that each call takes, once the rows are known: a port of
+## `crates/hd_check/src/providers.rs`. A call needs the keys of its callee's
+## row, and the nearest scope that supplies one gives it. When that scope
+## lists another key, of which the needed one is a supertrait's or fixes an
+## associated type less, the call takes a projection of its provider
+## (`req.row.entail.super`).
+##
+## A scope is a root of the body, which has its function's row or its
+## closure's, or the block of a `$.with`. A closure's calls take what its own
+## row lists, so its scopes end at its root.
+##
+## Cost: one pass over a body whose scopes can project, and, for each key
+## that the calls of a scope need, the scopes around it, whose depth the
+## grammar's nesting limits.
+use pkg.check.body.Module
+use pkg.check.needs.changes
+use pkg.check.rows.keys.KeyIndex
+use pkg.tir.body.{BARE_LOCAL, Body, PROJ_DEREF, READ_BORROW, ROOT_LOCAL, word}
+use pkg.tir.splice.{Edits, Insert, edits, push_record}
+use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_VALUE,
+    BLOCK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    C_PROVIDER_AS_REF,
+    C_REF_AS_PROVIDER,
+    C_SUPERTRAIT,
+    PROVIDER_GET,
+    READ,
+    REF_DYN,
+    STORE,
+    WITH,
+}
+use pkg.tir.topo.{Topology, topology}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_ROW, VOID}
+
+# The keys that a scope supplies, and the scope around it in its root.
+struct Scope:
+    keys: *KeyIndex
+    outer: usize?
+
+# The rows of the module's functions that write none.
+struct Rows:
+    m: *Module
+    found: *Map[u32, u32]
+
+impl Rows:
+    fn declared(&self, def: u32) -> u32:
+        match self.found.get(&def):
+            .Some(row) => return *row
+            .None => pass
+        let .Some(item) = self.m.u.item(def) else:
+            return EMPTY_ROW
+        match &item.data:
+            .Fn(sig, _) => sig.row
+            .Method(_, sig, _, _) => sig.row
+            _ => EMPTY_ROW
+
+    # The row of the item `def` at the arguments `targs`, those of what it is
+    # a member of first.
+    fn of_item(&self, def: u32, targs: u32) -> u32:
+        row := self.declared(def)
+        if row == EMPTY_ROW:
+            return row
+        let owner = NONE
+        let skip: usize = 0
+        for item in self.m.u.item(def):
+            match &item.data:
+                .Method(of, _, _, _) =>
+                    for holder in self.m.u.item(of):
+                        owner = of
+                        skip = holder.generics.len()
+                        match &holder.data:
+                            .Trait(_) => skip += 1
+                            _ => pass
+                _ => pass
+        pool := &mut self.m.u.names.pool
+        args := pool.list_items(targs)
+        at := fn(of: u32, index: u16) -> u32?:
+            if of == def:
+                args.get(skip + usize(index))
+            else if of == owner:
+                args.get(usize(index))
+            else:
+                .None
+        pool.subst_row(row, at)
+
+    # The row that the call `i` of `b` needs. A default needs none
+    # (`fn.default.requirement-free.syntax`).
+    fn needed(&self, b: &Body, i: usize) -> u32:
+        tag := b.tags[i]
+        if tag == CALL || tag == AWAIT:
+            match b.callee(i):
+                .Some(.Item(def, targs)) => return self.of_item(def, targs)
+                .Some(.TraitMethod(trait_, method, self_ty, targs, _, _)) =>
+                    # A trait's own arguments follow `Self`.
+                    all := [self_ty, self.m.u.names.pool.list_items(targs)...]
+                    return self.of_item(method, self.m.u.names.pool.list(&all))
+                .None => return EMPTY_ROW
+        if tag == CALL_VALUE || tag == AWAIT_VALUE:
+            let .Some(t) = b.value_ty(b.a[i]) else:
+                return EMPTY_ROW
+            pool := &self.m.u.names.pool
+            match pool.get(pool.fn_view(t)):
+                .Fn(_, _, row, _, _, _) => return row
+                _ => pass
+        EMPTY_ROW
+
+# Whether one of `keys` may supply another key than itself: it fixes an
+# associated type, or its trait has one or a supertrait.
+fn projects(m: *Module, keys: &List[u32]) -> bool:
+    for key in keys:
+        if !m.u.names.pool.trait_value_bindings(*key).unwrap_or([]).is_empty():
+            return true
+        let .Some((def, _)) = m.u.names.pool.trait_value(*key) else:
+            continue
+        for item in m.u.item(def):
+            match &item.data:
+                .Trait(t) if !t.supers.is_empty() || !t.assoc.is_empty() => return true
+                _ => pass
+    false
+
+## Gives each call of `b`, the body of `def`, the providers that it takes a
+## projection of. `found` has the rows of the functions that write none.
+pub fn give_providers(
+    m: *Module,
+    found: *Map[u32, u32],
+    def: u32,
+    b: &mut Body,
+) -> Result[void, string]:
+    rows := Rows { m, found }
+    # The keys of each root, and of each `$.with`.
+    let mut roots: List[List[u32]] = [for _ in &b.sub_root => []]
+    own := rows.declared(def)
+    roots[0] = m.u.names.pool.row_data(own).keys
+    let mut withs: Map[u32, List[u32]] = {}
+    let lists = projects(m, &roots[0])
+    for i in 0..b.len():
+        let mut keys: List[u32] = []
+        if b.tags[i] == CLOSURE && !b.is_instantiation(i):
+            match m.u.names.pool.get(b.ty[i]):
+                .Fn(_, _, row, _, _, _) => keys = m.u.names.pool.row_data(row).keys
+                _ => continue
+            lists = lists || projects(m, &keys)
+            roots[usize(b.a[i])] = keys
+        else if b.tags[i] == WITH:
+            pairs := b.record(b.a[i])
+            keys = [for k in 0..pairs.len() / 2 => pairs[2 * k]]
+            lists = lists || projects(m, &keys)
+            withs[word(i)] = keys
+    if !lists:
+        return .Ok(())
+    let mut scopes: List[Scope] = []
+    for keys in &roots:
+        scopes.push(Scope { keys: m.keys.index_of(&mut *m.u, keys), outer: .None })
+    topo := topology(b)
+    # The scope of each instruction: that of what holds it, which comes after
+    # it.
+    let mut within: List[usize] = List::filled(b.len(), 0)
+    for back in 0..b.len():
+        i := b.len() - 1 - back
+        if topo.is_root[i]:
+            within[i] = usize(topo.sub[i])
+            continue
+        parent := if topo.owner[i] == NONE: topo.blk[i] else: topo.owner[i]
+        if parent == NONE:
+            continue
+        within[i] = within[usize(parent)]
+        match withs.get(&parent):
+            .Some(keys) if b.tags[i] == BLOCK && b.b[usize(parent)] == word(i) =>
+                scopes.push(
+                    Scope { keys: m.keys.index_of(&mut *m.u, keys), outer: .Some(within[i]) },
+                )
+                within[i] = scopes.len() - 1
+            _ => pass
+    let mut chosen: Map[(usize, u32), u32] = {}
+    let mut out = edits()
+    for i in 0..b.len():
+        let .Some(footer) = b.call_footer(i) else:
+            continue
+        if b.extra[footer] != 0:
+            continue
+        let mut pairs: List[u32] = []
+        row := rows.needed(b, i)
+        for key in m.u.names.pool.row_data(row).keys:
+            supplier := match chosen.get(&(within[i], key)):
+                .Some(known) => *known
+                .None =>
+                    made := supplier_of(m, &scopes, within[i], key)
+                    chosen[(within[i], key)] = made
+                    made
+            if supplier != key:
+                pairs.push(key)
+                pairs.push(project(m, b, &topo, i, key, supplier, &mut out))
+        if !pairs.is_empty():
+            start := word(b.extra.len())
+            for w in &pairs:
+                b.extra.push(*w)
+            b.extra[footer] = 1
+            b.extra[footer + 1] = start
+            b.extra[footer + 2] = word(pairs.len())
+    match out.apply(b, &topo):
+        .Ok(_) => .Ok(())
+        .Err(why) => .Err(why)
+
+# The listed key that gives `key` in the scope `from`: that of the nearest
+# scope which lists its trait, or else of the nearest that supplies it
+# through a supertrait.
+fn supplier_of(m: *Module, scopes: &List[Scope], from: usize, key: u32) -> u32:
+    let found: u32? = .None
+    let at: usize? = .Some(from)
+    while true:
+        let .Some(k) = at else:
+            break
+        match scopes[k].keys.direct_supplier(&m.u.names.pool, key):
+            .Some(exact) => return exact
+            .None => pass
+        if found.is_none():
+            found = scopes[k].keys.supplier(&m.u.names.pool, key)
+        at = scopes[k].outer
+    found.unwrap_or(key)
+
+# Where edits go: before a member of a block of a body of `first`
+# instructions, at one node.
+struct Before:
+    first: u32
+    block: u32
+    pos: u32
+    syn: u32
+
+impl Before:
+    # Adds an instruction: its number.
+    fn put(&self, out: &mut Edits, tag: u8, a: u32, b: u32, ty: u32) -> u32:
+        (
+            self.first
+            + out.insert(Insert { block: self.block, pos: self.pos, tag, a, b, ty, syn: self.syn })
+        )
+
+# Projects the provider of `supplier` to `key` before the call `i`: its
+# value's reference widens to the supertrait's (`Ck::project`).
+fn project(
+    m: *Module,
+    b: &mut Body,
+    topo: &Topology,
+    i: usize,
+    key: u32,
+    supplier: u32,
+    out: &mut Edits,
+) -> u32:
+    held_mut := alters(m, supplier)
+    given_mut := alters(m, key)
+    source := m.u.names.pool.reference(supplier, held_mut, false)
+    target := m.u.names.pool.reference(key, given_mut, true)
+    syn := b.syn[i]
+    p := Before { first: word(b.len()), block: topo.blk[i], pos: topo.pos[i], syn }
+    get := push_record(b, &[supplier])
+    provider := p.put(out, PROVIDER_GET, get, NONE, supplier)
+    as_ref := push_record(b, &[C_PROVIDER_AS_REF, NONE])
+    held := p.put(out, COERCE, provider, as_ref, source)
+    local := word(b.local_ty.len())
+    b.local_ty.push(source)
+    b.local_name.push(m.u.names.sym(""))
+    b.local_syn.push(syn)
+    b.local_flags.push(0)
+    _ := p.put(out, STORE, BARE_LOCAL | local, held, u32(VOID))
+    place := push_record(b, &[ROOT_LOCAL, local, PROJ_DEREF])
+    whole := p.put(out, READ, place, READ_BORROW, supplier)
+    widen := push_record(b, &[C_SUPERTRAIT, NONE])
+    value := p.put(out, COERCE, whole, widen, key)
+    none := push_record(b, &[])
+    inner := p.put(out, BLOCK, none, value, key)
+    dyn_ := p.put(out, REF_DYN, inner, NONE, target)
+    back := push_record(b, &[C_REF_AS_PROVIDER, NONE])
+    p.put(out, COERCE, dyn_, back, key)
+
+fn alters(m: *Module, key: u32) -> bool:
+    match m.u.names.pool.trait_value(key):
+        .Some((def, _)) => changes(m, def)
+        .None => false

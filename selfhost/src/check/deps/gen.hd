@@ -117,6 +117,12 @@ enum Start:
     Ends(at: At)
     Read(v: u32)
 
+## A value whose slots `slots` are static, for the reason `cat`.
+pub struct Static:
+    pub value: u32
+    pub slots: List[usize]
+    pub cat: u8
+
 ## What a body gives the generator besides its instructions.
 pub struct Facts['a]:
     pub b: &'a Body
@@ -146,8 +152,9 @@ pub struct Facts['a]:
     pub parts: Map[u32, (u32, Path)] = {}
     ## The `let mut` top-level bindings that the body names.
     pub changing: Set[u32] = Set::new()
-    ## The values stored in top-level bindings of an inferred type.
-    pub globals: List[u32] = []
+    ## The values stored in top-level bindings of an inferred type, and
+    ## those of which a proof asks it.
+    pub statics: List[Static] = []
     ## The lifetimes of the body's own that the annotation of each closure
     ## parameter writes, by its slots, 0 where none
     ## (`fn.type.lifetime.call.written.closure`).
@@ -295,8 +302,8 @@ impl['a] Gen['a]:
             self.at = word(i)
             self.step(i)
             self.escapes(i)
-        for k in 0..self.f.globals.len():
-            self.top_level(self.f.globals[k])
+        for k in 0..self.f.statics.len():
+            self.static_slots(k)
         self.call_loans()
         for x in results:
             into := [for _ in &x.ids => self.t.fresh(1)]
@@ -1119,16 +1126,15 @@ impl['a] Gen['a]:
             .Some(f) => f.statik
             .None => false
 
-    # The reference slots of `v`, stored in a top-level binding, are static.
-    # What a closure there captured has its own check.
-    fn top_level(&mut self, v: u32) -> void:
+    # The slots of the `k`th static value are static.
+    fn static_slots(&mut self, k: usize) -> void:
+        v := self.f.statics[k].value
         let .Some(view) = self.val(v) else:
             return
         self.at = v
-        lay := self.ls.of(view.ty)
-        for k in &lay.tops:
-            if !lay.slots[*k].fun && *k < view.r.len():
-                self.checked(view.r[*k], self.stat, TOP_LEVEL, self.node(v))
+        for s in self.f.statics[k].slots.clone():
+            if s < view.r.len():
+                self.checked(view.r[s], self.stat, self.f.statics[k].cat, self.node(v))
 
     fn static_value(&mut self, v: u32) -> void:
         match self.top(v):

@@ -576,9 +576,12 @@ pub fn const_arg(l: &mut Lower, argument: usize, want: u8?) -> u32:
         segs := segments(l, argument)
         if segs.len() == 1:
             let (name, token) = segs[0]
-            kind := match param_named(l, l.sym(token)):
+            sym := l.sym(token)
+            kind := match param_named(l, sym):
                 .Some(.Type(_)) => "type"
                 .Some(.Row) => "row"
+                # Its declaration has the error.
+                .Some(.Const(_, _, .None)) => return POISON
                 _ => ""
             if !kind.is_empty():
                 l.error(
@@ -2229,7 +2232,7 @@ fn declare(l: &mut Lower, g: usize, def: u32, owner: u32, at: usize) -> Declared
     let mut generic = Generic::plain(name)
     let slot: usize? = .None
     if constant:
-        declared := match l.src.type_child(g):
+        let declared = match l.src.type_child(g):
             .Some(c) => ty(l, c)
             .None => VOID
         match prim_of(l, declared):
@@ -2244,6 +2247,9 @@ fn declare(l: &mut Lower, g: usize, def: u32, owner: u32, at: usize) -> Declared
                 span,
                 "const parameter `$text` has type `$shown`; expected an integer type, `bool`, `char`, or `string`",
             )
+            # What its uses say would follow from this error.
+            declared = POISON
+            generic.default = .Some(POISON)
         _ := l.gn.consts.push(ConstEntry { name, owner, index, ty: declared, span: name_span })
     else if row:
         _ := l.gn.rows.push(RowEntry { name, owner, index })

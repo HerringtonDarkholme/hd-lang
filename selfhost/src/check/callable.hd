@@ -152,8 +152,6 @@ pub fn call_place(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, 
         read := trait_call(ck, ops._0, "apply", (cur, t), &[], lhs)?
         v := ck.compound(read.value, read.ty, lhs, rhs, s)?
         (v, read.ty)
-    if ck.shallow(vt) == NEVER || ck.shallow(vt) == VOID:
-        return .Err("operand that never completes")
     _ := trait_call(ck, ops._1, "update", (at, t), &[(v, vt, rhs)], s)?
     .Ok(VOID)
 

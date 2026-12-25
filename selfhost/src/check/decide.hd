@@ -41,8 +41,7 @@ pub enum What:
     ## A literal of type `ty`; equal keys name one value.
     Literal(key: string, ty: u32)
     ## The integers of type `ty` from `lo` to `hi`, each as a literal's key or
-    ## empty for an open end (`flow.match.range.half-open`). A match with one
-    ## has no tree yet.
+    ## empty for an open end (`flow.match.range.half-open`).
     Range(lo: string, hi: string, inclusive: bool, ty: u32)
 
 ## A part of a tuple, struct or variant pattern: the field, its type, the
@@ -158,10 +157,10 @@ enum Step:
     # A chain whose literal test the caller makes.
     Asked(c: Chain)
 
-## A literal test the caller emits: whether `v` equals the literal of the
-## pattern `pattern`.
+## A test the caller emits: whether the literal or range at the node `at`
+## takes `v`.
 pub struct Ask:
-    pub pattern: u32
+    pub at: u32
     pub v: u32
     pub ty: u32
 
@@ -173,6 +172,9 @@ pub struct Decision:
     # The names that take a reference to their payload, with its type and
     # whether it is a `&mut` (`ref.match.borrow`).
     borrowed: Map[u32, (u32, bool)]
+    # The first and last value of each integer pattern, by its number, in a
+    # match that has a range.
+    spans: Map[u32, (u64, u64)]
     # Where the decision's own reads start, and the matched value when a
     # name binds all of it.
     start: usize
@@ -190,12 +192,14 @@ pub struct Decision:
 ## The decision on value `v` of type `ty`. `whole` is whether a name binds
 ## all of a value that moves, which `v` reads from a local's place. `types`
 ## is whether a value of each type a pattern meets moves, and the names that
-## take references to their payloads.
+## take references to their payloads. `spans` is the first and last value of
+## each integer pattern in a match that has a range, and else empty.
 pub fn decision(
     b: &TirBuilder,
     patterns: List[Pattern],
     arms: List[Arm],
     types: (Map[u32, bool], Map[u32, (u32, bool)]),
+    spans: Map[u32, (u64, u64)],
     subject: (u32, u32, bool),
     limit: u64,
 ) -> Decision:
@@ -212,6 +216,7 @@ pub fn decision(
         arms,
         moving,
         borrowed,
+        spans,
         start: b.body.len(),
         root: if whole: v else: NONE,
         limit,
@@ -353,7 +358,7 @@ impl Decision:
                 m.columns[j] = Column { v, ty: t, moves: self.moves(pool, infer, t) }
                 settled = false
                 continue
-            self.stack.push(.Links(if kind == 1: self.switch(m, j) else: self.literals(m, j)))
+            self.stack.push(.Links(if kind == 1: self.switch(m, j) else: self.value_tests(m, j)))
             return
 
     fn moves(&self, pool: &mut Pool, infer: &mut InferTable, t: u32) -> bool:
@@ -636,6 +641,127 @@ impl Decision:
             .Tree(Matrix { columns: replaced(&m.columns, j, &[]), rows: left })
         Chain { m, j, switch: true, cases, by_tag, wild, rest }
 
+    # The tests of a literal or range column `j`, which starts with the first
+    # row's.
+    fn value_tests(&mut self, m: Matrix, j: usize) -> Chain:
+        p := m.rows[0].cells[j]
+        if self.spans.contains_key(&p):
+            return self.ranges(m, j)
+        match &self.patterns[usize(p)].what:
+            .Range(_, _, _, _) => self.one_test(m, j)
+            _ => self.literals(m, j)
+
+    # The test of the first row's range in column `j` alone, whose bounds are
+    # not known to hold a value of another row.
+    fn one_test(&mut self, m: Matrix, j: usize) -> Chain:
+        self.work += m.rows.len()
+        p := m.rows[0].cells[j]
+        rows := self.passing(&m, j, &[0], &[for i in 1..m.rows.len() => i])
+        left := [for i in 1..m.rows.len() => m.rows[i].clone()]
+        let rest: Rest = .Tree(Matrix { columns: m.columns.clone(), rows: left })
+        cases := [Case { test: p, at: self.patterns[usize(p)].at, rows }]
+        Chain { m, j, switch: false, cases, rest }
+
+    # The tests of integer column `j`, whose literals and ranges are spans of
+    # values (`span_split`): the chain tests each head row's span that is
+    # apart from those tested before it. One inside a tested span is passed
+    # over, and one that overlaps a tested span ends the chain. A test's
+    # passing side keeps the rows whose span it meets, with no test left
+    # where the span holds all of it, up to the first that takes everything.
+    # Cost: the rows, the sort of their bounds, and the sides built.
+    fn ranges(&mut self, m: Matrix, j: usize) -> Chain:
+        self.work += m.rows.len()
+        let mut points: List[u64] = []
+        for r in &m.rows:
+            for (lo, hi) in self.spans.get(&r.cells[j]):
+                points.push(lo)
+                points.push(hi)
+        points.sort()
+        let mut at: Map[u64, usize] = {}
+        for x in points:
+            fresh := at.len()
+            _ := at.get_or_insert(x, fresh)
+        # Each row's first and last bound: two spans meet where they share
+        # one of the bounds.
+        let mut held: List[(usize, usize)?] = []
+        let mut wild: List[usize] = []
+        for i in 0..m.rows.len():
+            match self.spans.get(&m.rows[i].cells[j]):
+                .Some((lo, hi)) => held.push(.Some((at[&lo], at[&hi])))
+                .None =>
+                    held.push(.None)
+                    wild.push(i)
+        # The test that takes each bound, and the bounds and row of each.
+        let mut taken: List[usize?] = List::filled(at.len(), .None)
+        let mut tested: List[(usize, usize, usize)] = []
+        for i in 0..m.rows.len():
+            let .Some((lo, hi)) = held[i] else:
+                break
+            if taken[lo].is_some() && taken[lo] == taken[hi]:
+                continue
+            if (
+                !m.rows[i].tests_nothing_before(j)
+                || taken.slice(lo, hi + 1).any(fn(t): t.is_some())
+            ):
+                break
+            for k in lo..=hi:
+                taken[k] = .Some(tested.len())
+            tested.push((lo, hi, i))
+        met := self.meeting(&m, j, &held, &taken, &tested)
+        let mut cases: List[Case] = []
+        for t in 0..tested.len():
+            p := m.rows[tested[t]._2].cells[j]
+            rows := self.passing(&m, j, &met[t], &wild)
+            cases.push(Case { test: p, at: self.patterns[usize(p)].at, rows })
+        let mut left: List[Row] = []
+        for i in 0..m.rows.len():
+            gone := match held[i]:
+                .Some((lo, hi)) => taken[lo].is_some() && taken[lo] == taken[hi]
+                .None => false
+            if !gone:
+                left.push(m.rows[i].clone())
+        let rest: Rest = .Tree(Matrix { columns: m.columns.clone(), rows: left })
+        Chain { m, j, switch: false, cases, rest }
+
+    # The rows of `m` whose span in column `j`, `held`, meets each test of
+    # `tested`, in order: a row that holds all of the test's span and tests
+    # nothing else is the test's last. Cost: the bounds, and the rows given.
+    fn meeting(
+        &self,
+        m: &Matrix,
+        j: usize,
+        held: &List[(usize, usize)?],
+        taken: &List[usize?],
+        tested: &List[(usize, usize, usize)],
+    ) -> List[List[usize]]:
+        let mut met: List[List[usize]] = [for _ in tested => []]
+        # The tests by their place, the first at or after each bound, and for
+        # each the first at or after it that still takes rows.
+        let mut order: List[usize] = []
+        let mut from: List[usize] = []
+        for k in 0..taken.len():
+            match taken[k]:
+                .Some(t) =>
+                    if tested[t]._0 == k:
+                        order.push(t)
+                    from.push(order.len() - 1)
+                .None => from.push(order.len())
+        let mut open = [for k in 0..=order.len() => k]
+        for i in 0..m.rows.len():
+            let .Some((lo, hi)) = held[i] else:
+                continue
+            let mut bare = m.rows[i].clone()
+            bare.cells[j] = NONE
+            settles := self.done(&bare)
+            let k = first_open(&mut open, from[lo])
+            while k < order.len() && tested[order[k]]._0 <= hi:
+                t := order[k]
+                met[t].push(i)
+                if settles && lo <= tested[t]._0 && tested[t]._1 <= hi:
+                    open[k] = k + 1
+                k = first_open(&mut open, k + 1)
+        met
+
     # The tests of literal column `j`, starting with the first row's: the
     # rows are split by value once (`value_split`), and the chain tests the
     # head rows' values while each row left names one and tests nothing
@@ -699,13 +825,23 @@ impl Decision:
                 i = wild[y]
                 y += 1
             let mut row = m.rows[i].clone()
-            row.cells[j] = NONE
+            # A range that holds only a part of the test's is still tested.
+            if self.implied(m.rows[own[0]].cells[j], row.cells[j]):
+                row.cells[j] = NONE
             settles := self.done(&row)
             out.push(row)
             if settles:
                 break
         self.work += out.len()
         out
+
+    # Whether every value that passes the test of pattern `test` is one that
+    # pattern `p` of the same column takes.
+    fn implied(&self, test: u32, p: u32) -> bool:
+        match (self.spans.get(&test), self.spans.get(&p)):
+            (.Some((lo, hi)), .Some((from, to))) => from <= lo && hi <= to
+            _ =>
+                if test == p: true else: self.key(p).is_some() && self.key(p) == self.key(test)
 
     fn key(&self, p: u32) -> string?:
         if p == NONE:
@@ -740,7 +876,7 @@ impl Decision:
                 # Each test but the first is in the other side of one.
                 if !c.closed.is_empty():
                     self.steps += 1
-                ask := Ask { pattern: test, v: c.m.columns[c.j].v, ty: c.m.columns[c.j].ty }
+                ask := Ask { at, v: c.m.columns[c.j].v, ty: c.m.columns[c.j].ty }
                 self.stack.push(.Asked(c))
                 return .Some(ask)
             covers := match &c.rest:
@@ -831,6 +967,19 @@ fn borrow(b: &mut TirBuilder, given: Place, ty: u32, mutable: bool, at: u32) -> 
     to := b.place(&place)
     .Some(b.emit(REF, to, if mutable: REF_MUT | REF_LOCAL else: REF_LOCAL, ty, at))
 
+# The first number from `k` that is its own in `open`, where each closed one
+# leads to a later one.
+fn first_open(open: &mut List[usize], k: usize) -> usize:
+    let end = k
+    while open[end] != end:
+        end = open[end]
+    let at = k
+    while at != end:
+        next := open[at]
+        open[at] = end
+        at = next
+    end
+
 # Two ascending lists as one.
 fn merged(a: &List[usize], b: &List[usize]) -> List[usize]:
     let mut out: List[usize] = List::with_capacity(a.len() + b.len())
@@ -851,7 +1000,7 @@ fn is_deref(p: &Proj) -> bool:
 
 # The work of deciding `patterns`, whose arms are `roots`, over a value of
 # type `u32`; each literal's test is a constant.
-fn work_of(patterns: List[Pattern], roots: &List[u32]) -> usize:
+fn work_of(patterns: List[Pattern], roots: &List[u32], spans: Map[u32, (u64, u64)] = {}) -> usize:
     let mut b = builder(1, 0)
     let mut pool = new_pool()
     let mut infer = infer_table()
@@ -859,7 +1008,7 @@ fn work_of(patterns: List[Pattern], roots: &List[u32]) -> usize:
     v := b.local(u32(U32), 1, 0, NONE)
     arms := [for p in roots => Arm { pattern: *p, guard: NONE }]
     read := b.get(v, READ_USE, u32(U32), NONE)
-    let mut d = decision(&b, patterns, arms, ({}, {}), (read, u32(U32), false), 1 << 22)
+    let mut d = decision(&b, patterns, arms, ({}, {}), spans, (read, u32(U32), false), 1 << 22)
     while d.run(&mut b, &mut pool, &mut infer).is_some():
         cond := b.const_value(u32(BOOL), 0)
         d.answer(&mut b, cond)
@@ -904,4 +1053,16 @@ tests:
             if n == 500:
                 base = work
             assert(work <= 10 * n, reason="$n fields: $work")
+            assert(work * 500 <= base * n * 11 / 10, reason="$base at 500, $work at $n")
+
+    it("tests a range an arm in work linear in the arms"):
+        let base: usize = 0
+        for n in [500usize, 1000, 2000]:
+            let mut list = [for k in 0..n => leaf_pattern(.Range("$k", "$k", true, u32(U32)))]
+            list.push(leaf_pattern(.Wild))
+            spans := {for k in 0..n => word(k): (3 * u64(k), 3 * u64(k) + 1)}
+            work := work_of(list, &[for k in 0..=n => word(k)], spans)
+            if n == 500:
+                base = work
+            assert(work <= 10 * n, reason="$n arms: $work")
             assert(work * 500 <= base * n * 11 / 10, reason="$base at 500, $work at $n")

@@ -215,7 +215,8 @@ impl Carried:
                 match pool.trait_value(bound):
                     .Some((trait_, _)) => .Ok(u.trait_implies(trait_, names.known.copy))
                     .None => .Err("opaque type of no trait")
-            _ => .Err("type")
+            # A trait value, or a context, which shares its providers.
+            _ => .Ok(true)
 
     fn declared(
         &mut self,

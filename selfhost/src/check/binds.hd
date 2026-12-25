@@ -11,8 +11,8 @@
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.conform.mentions
-use pkg.check.goals.{judge, one_impl}
-use pkg.check.report.{report, shown}
+use pkg.check.goals.{judge, meet_all, one_impl, signature}
+use pkg.check.report.{is_unknown, report, shown}
 use pkg.resolve.item.{FnSig, Generic}
 use pkg.types.canon.TraitRef
 use pkg.types.pool.{EMPTY_ROW, NEVER, POISON}
@@ -34,7 +34,7 @@ enum Pick:
     # One of them allows none, which is that bound's own error.
     Nothing
     Several
-    # What each of them says of what is open.
+    # What each of them says of what is open: types that are one.
     One(learned: List[(u32, u32)])
 
 ## Solves the type parameters of the call `n` of `def`, `sig`, that only
@@ -76,20 +76,16 @@ pub fn solve_named_in_bounds(
                     _ := known.insert(i)
                 .One(learned) =>
                     mark := ck.infer.snapshot()
-                    if ck.infer.unify_batch(&mut ck.names.pool, &learned).is_some():
+                    if !meet_all(ck, &learned):
                         ck.infer.rollback(mark)
                         _ := known.insert(i)
-                    else if !learned.is_empty():
+                    else if !is_unknown(ck, vars[i]):
                         again = true
     for i in only.clone():
         # A declared default comes after the bounds
         # (`types.generic.infer.bound.default`).
         if known.contains(&i) && gs[i].default.is_none() && is_unknown(ck, vars[i]):
             ck.unpicked.push(Unpicked { var: vars[i], at: n, several: several.contains(&i) })
-
-# Whether nothing is known of `t` yet.
-fn is_unknown(ck: &mut Ck, t: u32) -> bool:
-    ck.is_open(t) && ck.class(t) == GENERAL
 
 # The bounds on the parameters `gs` of `def` that name parameter `i` of it,
 # each with the parameter it is of.
@@ -118,10 +114,21 @@ fn allowed(ck: &mut Ck, def: u32, gs: &List[Generic], vars: &List[u32], i: usize
             continue
         if t == NEVER || ck.names.pool.has_poison(t) || ck.is_open(t):
             return .Waits
+        match signature(ck, trait_, t):
+            .Some(given) =>
+                pairs := given.into_iter().zip(ck.names.pool.list_items(wanted)).collect()
+                mark := ck.infer.snapshot()
+                nothing = !meet_all(ck, &pairs) || nothing
+                ck.infer.rollback(mark)
+                learned.extend(pairs)
+                continue
+            .None => pass
         match judge(ck, TraitRef { trait_, self_ty: t, args: wanted }):
             .Ok(.Proves(p)) =>
                 named := variables(&ck.names.pool, &ck.names.pool.list_items(wanted))
-                learned.extend([for x in p.learned if named.contains(&x._0) => x])
+                for (v, to) in p.learned:
+                    if named.contains(&v):
+                        learned.push((ck.names.pool.intern_ty(&.Infer(v)), to))
             .Ok(.Waits(_)) => several = true
             .Ok(.Fails(_, _)) => nothing = true
             _ => return .Waits
@@ -151,13 +158,6 @@ pub fn fill_defaults(
             continue
         for d in default_of(ck, &gs[k], owner, whole):
             _ := ck.infer.unify(&mut ck.names.pool, vars[k], d)
-
-## Gives the parameters of the functions that a body uses as values their
-## defaults, where nothing solved them by its end.
-pub fn settle_defaults(ck: &mut Ck) -> void:
-    for (v, d) in replace(&mut ck.defaulting, []):
-        if is_unknown(ck, v):
-            _ := ck.infer.unify(&mut ck.names.pool, v, d)
 
 ## The variables that are open of the parameters that bounds left so. The
 ## others are forgotten.
@@ -264,7 +264,7 @@ pub fn misbound(ck: &mut Ck, t: u32, bound: u32, n: usize) -> Result[void, Decli
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.verdict
+    use pkg.check.alone.{told, verdict}
 
     # The function `f` whose body is `line`, beside a trait with an associated
     # type, two types that bind it apart, and functions that ask for it.
@@ -310,3 +310,15 @@ tests:
             ("ambiguous", "s := joined($both, $label)", "ambiguous-type"),
         ]:
             assert_equal(verdict(picking(line)), says, reason="$rule: $line")
+
+    it("solves a parameter that only a function's type tells"):
+        ops := "pub trait Tuple\n\npub trait FnMut[I < Tuple, O, \$ R = \$()]:\n    fn call_mut(&mut self, args: I) -> O \$ R\n\npub trait Fn[I < Tuple, O, \$ R = \$()] < FnMut[I, O, \$ R]:\n    fn call(&self, args: I) -> O \$ R\n"
+        head := "use std.ops.Fn\n\nfn held[T, E, F < Fn() -> Result[T, E]](f: F) -> F: f\n\nfn run[T, F < Fn(T) -> T](f: F) -> F: f\n\n"
+        for (line, says) in [
+            ("_ := held(fn() -> Result[i32, string]: .Ok(base))", ""),
+            ("g := fn() -> Result[i32, string]: .Ok(base)\n    _ := held(g)", ""),
+            ("g := fn(n: i32) -> i32: n + base\n    _ := run(g)", ""),
+            ("g := fn(n: i32) -> bool: n == base\n    _ := run(g)", "9 unsatisfied-trait-bound"),
+        ]:
+            source := "${head}pub fn f(base: i32) -> void:\n    $line\n"
+            assert_equal(told([("std.ops", ops)], source), says, reason=line)

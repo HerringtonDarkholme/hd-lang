@@ -157,12 +157,9 @@ fn default_body(
             l := ck.b.local(t, name, if i < k: L_PARAM else: L_NOT_YET, word(e))
             ck.scopes[0][name] = l
     let (v, found) = ck.expr(e, .Some(ty))?
-    if ck.shallow(found) == NEVER:
-        return .Err("operand that never completes")
     r := ck.coerce(v, found, ty, e)?
     end := ck.b.close_block(root, r, ty, word(e))
-    *uses = taken_uses(&mut ck)?
-    ck.finish(end, taken)
+    ck.finish(end, uses, taken)
 
 tests:
     use std.testing.{assert, assert_equal}

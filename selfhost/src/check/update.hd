@@ -30,8 +30,6 @@ pub fn update_source(
     let (def, target, types) = of
     at := inits[0]
     let (source, found) = ck.expr(ck.parts(at)[0], .Some(target))?
-    if ck.shallow(found) == NEVER:
-        return .Err("operand that never completes")
     # `expr.update.exact-type`
     ck.expect_at(found, target, ck.parts(at)[0])?
     let runs = false

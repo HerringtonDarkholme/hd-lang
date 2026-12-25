@@ -9,6 +9,7 @@
 ## Cost: a visit an argument, and for a named one or a spread the
 ## parameters.
 use pkg.check.report.{
+    callable,
     error_value,
     joined,
     report,
@@ -16,7 +17,6 @@ use pkg.check.report.{
     shown,
     spoiled,
     stand_in,
-    valueless,
     is_unknown,
 }
 use pkg.check.body.{Ck, Declined, Member, Value}
@@ -25,6 +25,7 @@ use pkg.check.crossing.{crossing_argument, passed}
 use pkg.check.lends.Lent
 use pkg.check.localfn.local_default
 use pkg.check.misuse.{no_trailing, takes}
+use pkg.check.soft.softly
 use pkg.check.vararg.vararg
 use pkg.resolve.item.{Crossing, Field, FnSig}
 use pkg.resolve.names.HIDDEN
@@ -54,6 +55,9 @@ pub struct Formals:
     pub crossing: Map[usize, Crossing] = {}
     ## A local function's defaults (`localfn.Form`).
     pub hidden: List[(u32, u32)] = []
+    ## What a hint for the call's result hints for each parameter
+    ## (`check.soft`); empty without one.
+    pub soft: List[u32?] = []
     ## What a message calls the callee.
     pub name: string
 
@@ -246,13 +250,13 @@ pub fn arguments(
     args: &List[usize],
     n: usize,
 ) -> Result[(List[u32], bool), Declined]:
-    let mut slots: List[u32] = List::filled(f.types.len(), NONE)
+    # A given value of the type `()` is `NONE`, so a parameter left out is
+    # `.None`.
+    let mut slots: List[u32?] = List::filled(f.types.len(), .None)
     let skip: usize = 0
-    match recv:
-        .Some(r) =>
-            slots[0] = r
-            skip = 1
-        .None => pass
+    if recv.is_some():
+        slots[0] = recv
+        skip = 1
     sig := &f.sig
     last := slots.len()
     fixed := last - (if sig.variadic: 1usize else: 0usize)
@@ -273,32 +277,33 @@ pub fn arguments(
     for i in 0..args.len():
         e := args[i]
         if !rest.is_empty() && !is_positional(ck, e):
-            slots[fixed] = vararg(ck, &rest, f.types[fixed], n)?
+            slots[fixed] = .Some(vararg(ck, &rest, f.types[fixed], n)?)
             rest = []
         given := if ck.src.kind(e) == NAMED_ARGUMENT: ck.src.children(e)[0] else: e
         match &m.gives[i]:
             .One(k) =>
                 let (v, bad) = argument(ck, c, f, &mut met, k, given)?
-                slots[k] = v
+                slots[k] = .Some(v)
                 spoils = spoils || bad
             .Rest => rest.push(e)
             .Each(free) =>
                 types := [for k in free => f.types[*k]]
                 values := spread(ck, e, &types, sig.variadic)?
                 for k in 0..free.len():
-                    slots[free[k]] = values[k]
+                    slots[free[k]] = .Some(values[k])
             .Nothing(.Some(k)) => _ := argument(ck, c, f, &mut met, k, given)?
             .Nothing(.None) => alone(ck, e)?
             .Unread => pass
-    if sig.variadic && slots[fixed] == NONE:
-        slots[fixed] = vararg(ck, &rest, f.types[fixed], n)?
-    for k in skip..last:
-        if slots[k] == NONE:
-            slots[k] = if m.wrong:
-                error_value(ck, n)._0
-            else:
-                default(ck, c, f, &slots.slice(0, k), n)?
-    .Ok((slots, spoils))
+    if sig.variadic && slots[fixed].is_none():
+        slots[fixed] = .Some(vararg(ck, &rest, f.types[fixed], n)?)
+    let mut values: List[u32] = List::with_capacity(last)
+    for slot in &slots:
+        v := match slot:
+            .Some(v) => v
+            .None if m.wrong => error_value(ck, n)._0
+            .None => default(ck, c, f, &values, n)?
+        values.push(v)
+    .Ok((values, spoils))
 
 # Whether the parameter `k` may take a trailing block: a function without
 # parameters. A type that is still open is left to the closure's check.
@@ -322,6 +327,22 @@ fn bound_local(ck: &Ck, e: usize) -> bool:
     match ck.src.first_child(e):
         .Some(x) => ck.src.kind(x) == NAME_EXPR && ck.find_local(ck.sym(ck.first(x))).is_some()
         .None => false
+
+# Whether `a` and `b` can be one type.
+fn fits(ck: &mut Ck, a: u32, b: u32) -> bool:
+    mark := ck.infer.snapshot()
+    can := ck.infer.unify(&mut ck.names.pool, a, b).is_none()
+    ck.infer.rollback(mark)
+    can
+
+# The function value `v` of the argument `e`, whose type is the function type
+# that hints (`fn.closure.type.fixed`), or `v` itself.
+fn contextual(ck: &mut Ck, v: Value, hint: u32, e: usize) -> Result[Value, Declined]:
+    let .Fn(_, _, _, _, _, _) = ck.shape(hint) else:
+        return .Ok(v)
+    if !callable(&ck.shape(v._1)):
+        return .Ok(v)
+    .Ok((ck.coerce(v._0, v._1, hint, e)?, hint))
 
 # The argument `e` for the parameter `k`, and whether it is an error's value.
 # `met` has the type of the first argument for each open parameter type.
@@ -351,15 +372,15 @@ fn argument(
     let crosses: u32? = match f.crossing.get(&k):
         .Some(x) => .Some(crossing_argument(ck, x, e)?)
         .None => .None
-    let (r, t) = ck.expr(e, .Some(hint))?
+    let (r, t) = match f.soft.get(k).flatten().filter(fn(h): fits(ck, *h, hint)):
+        .Some(soft) => contextual(ck, softly(ck, e, soft)?, soft, e)?
+        .None => ck.expr(e, .Some(hint))?
     ck.lending = around
     if spoiled(ck, t):
         return .Ok((stand_in(ck, r, formal, e)?, true))
     match crosses:
         .Some(marker) => r = passed(ck, marker, (r, t), e)?
         .None => pass
-    if valueless(ck, t, .Some(formal)):
-        return .Err("argument without a value")
     match &takes:
         .Some(w) =>
             open := ck.is_open(formal)
@@ -367,8 +388,12 @@ fn argument(
             r = v
             t = own
         .None => pass
+    # A value that never comes leaves the type that it is of to the others.
+    if f.open[k] && ck.shallow(t) == NEVER:
+        ck.opens.nevers.push(formal)
     # A literal takes the solved type (`types.generic.infer.join.literal`).
-    if f.open[k] && written != LITERAL_EXPR && written != STRING_EXPR:
+    # One that never completes is of every type.
+    if f.open[k] && written != LITERAL_EXPR && written != STRING_EXPR && ck.shallow(t) != NEVER:
         of := f.sig.params[k]._1
         if joins && !joined(ck, t, formal, met.get(&of).copied(), e)?:
             return .Ok((stand_in(ck, r, formal, e)?, true))

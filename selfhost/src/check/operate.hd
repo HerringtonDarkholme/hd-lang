@@ -151,10 +151,12 @@ fn operand(ck: &mut Ck, op: u8, n: usize, left: u32?, want: u32?) -> Result[Side
                 if ck.ref_inner(t).is_none() && by_trait(ck, op, t)?:
                     same := match left:
                         .Some(l) =>
+                            # Types that only their literals leave open, the
+                            # comparison decides
+                            # (`types.literal.local.class.open`).
                             to := ck.infer.resolve(&mut ck.names.pool, l)
-                            if to != t && (ck.open_within(to) || ck.open_within(t)):
-                                return .Err("operand whose type is open")
-                            to == t
+                            open := ck.literals_only(to) && ck.literals_only(t)
+                            to == t || (open && !fitting(ck, &[to], t).is_empty())
                         .None => true
                     if same:
                         let .Place(p) = ck.place_of(n, .None)? else:
@@ -261,6 +263,7 @@ fn taken(ck: &mut Ck, op: u8, t: u32) -> Result[List[u32], Declined]:
     match ck.names.pool.get(at):
         .Adt(_, _) => pass
         .Param(_, _) => pass
+        .Opaque(_, _, _, _, _) => pass
         _ => return .Ok([])
     keys(ck, operator_of(ck, op)?._0, at)
 
@@ -287,23 +290,26 @@ fn takes_optional(ck: &Ck, takes: &List[u32]) -> bool:
             _ => pass
     false
 
-# Fixes what the right operand's type `t` leaves open by the one of `takes`
-# that it fits. Where several do, its literals take their default types and
-# choose again (`trait.resolve.literal-arg`). Cost: two trials of each
-# candidate.
-fn narrow(ck: &mut Ck, takes: &List[u32], t: u32) -> void:
+## Fixes what the type `t` of a right operand or a key leaves open by the one
+## of `takes` that it fits. Where several do, its signed literals take their
+## default type and choose again, then the others
+## (`trait.resolve.literal-arg`). Cost: three trials of each candidate.
+pub fn narrow(ck: &mut Ck, takes: &List[u32], t: u32) -> void:
     if takes.is_empty() || !ck.open_within(t):
         return
     let mut fits = fitting(ck, takes, t)
-    if fits.len() > 1:
+    for signed in [true, false]:
+        if fits.len() < 2:
+            break
         found := ck.infer.resolve(&mut ck.names.pool, t)
         for v in variables(&ck.names.pool, &[found]):
             var := ck.names.pool.intern_ty(&.Infer(v))
-            match literal_default(ck.class(var)):
-                .Some(d) =>
+            class := ck.class(var)
+            match literal_default(class):
+                .Some(d) if (class == SIGNED_INT_LIT) == signed =>
                     ck.note_fallback(var)
                     _ := ck.infer.unify(&mut ck.names.pool, var, d)
-                .None => pass
+                _ => pass
         fits = fitting(ck, &fits, t)
     if fits.len() == 1:
         ck.meet(t, fits[0])
@@ -419,7 +425,8 @@ fn same_place(ck: &mut Ck, left: &Side, right: &Side, n: usize) -> Result[Value,
         else:
             r = ck.coerce(right.v, right.t, left.t, right.n)?
         for k in owed..ck.owed.len():
-            ck.owed_at[k] = (n, .Identity)
+            ck.owed[k].at = n
+            ck.owed[k].why = .Identity
     .Ok((ck.b.emit(IS, l, r, u32(BOOL), ck.syn(n)), u32(BOOL)))
 
 # The trait and method of an arithmetic operator.
@@ -458,8 +465,6 @@ fn arithmetic(ck: &mut Ck, op: u8, left: &Side, right: &Side, n: usize) -> Resul
         .None => pass
     if untaken(ck, trait_, left.t, right.t):
         return unanswered(ck, trait_, left.t, " for this operand", n)
-    if ck.open_within(right.t):
-        return .Err("operand whose type is open")
     # Two vectors, or a vector and a shift count, have a lane-wise instruction.
     # One number for every lane is spread by the implementation.
     counts := (op == SHL || op == SHR) && ck.is_number(right.t)
@@ -659,6 +664,19 @@ tests:
             assert_equal(shape(line), want, reason=line)
 
     # trait.resolve.many-apply
+    it("operates on an opaque type by its bound"):
+        ops := "pub trait Add[R]:\n    type Out\n    fn add(self, r: R) -> Self::Out\n\nimpl Add[i32] for i32:\n    type Out = i32\n    fn add(self, r: i32) -> i32: 1\n\nimpl Add[usize] for usize:\n    type Out = usize\n    fn add(self, r: usize) -> usize: 1\n"
+        for (line, says) in [
+            # The literal takes the type that the bound names.
+            ("seven() + 1", ""),
+            ("same(n) + 1", ""),
+            ("same(4) + 1", ""),
+            ("plus(same(2), 3)", ""),
+            ("seven() + \"a\"", "14 type-mismatch"),
+        ]:
+            source := "use std.ops.Add\n\nfn seven() -> impl Add[i32, Out = i32]:\n    let x: i32 = 1\n    x\n\nfn same[T < Add[T, Out = T]](x: T) -> impl Add[T, Out = T]:\n    x\n\nfn plus[R, T < Add[R, Out = R]](x: T, r: R) -> R:\n    x + r\n\nfn f(n: i32) -> void:\n    _ := $line\n"
+            assert_equal(told([("std.ops", ops)], source), says, reason=line)
+
     it("takes no operand that fits a plain and an optional implementation"):
         two := "struct Q:\n    n: i32\n\nimpl Add[P] for Q:\n    type Out = i32\n    fn add(self, rhs: P) -> i32: 1\n\nimpl Add[P?] for Q:\n    type Out = i32\n    fn add(self, rhs: P?) -> i32: 2\n\nstruct P:\n    n: i32\n\n"
         got := shape("${two}fn f(q: Q, p: P) -> i32:\n    q + p\n")

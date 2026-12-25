@@ -243,19 +243,15 @@ pub fn unknown_receiver(ck: &mut Ck, t: u32, name: u32, n: usize, called: bool) 
     _ := ck.infer.unify(&mut ck.names.pool, t, POISON)
     REPORTED
 
-## Why a body that reads a field its enum's variants share is left to Rust.
-pub let SHARED: string = "shared field of an enum"
-
-## Whether the enum whose variants share the fields `shared` has one that
-## `sym`, written `text`, names, or `_k` counts.
-pub fn is_shared(shared: &List[Field], sym: u32, text: string) -> bool:
-    if shared.iter().any(fn(f): f.name == sym):
-        return true
-    if !text.starts_with("_"):
-        return false
-    match usize::parse_radix(text.slice(1, text.len()), 10):
-        .Ok(k) => k < shared.len()
-        .Err(_) => false
+## Reports a store at `n` to a field of a struct or tuple value that is no
+## place (`types.value.write.other-holder`).
+pub fn no_variable(ck: &mut Ck, n: usize) -> void:
+    what := if ck.src.text(ck.src.span_tokens(n)._1).starts_with("_"):
+        ("tuple value", "its elements")
+    else:
+        ("struct value", "its fields")
+    says := "this ${what._0} is not a variable or a field of one, so ${what._1} cannot change; copy it into a `let mut` first"
+    report(ck, "not-writable", n, says)
 
 ## Whether no trait proof of the solved type `t` waits or fails for an error
 ## elsewhere: a trait that it lacks gives it no method.

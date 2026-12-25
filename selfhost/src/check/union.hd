@@ -7,6 +7,7 @@
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.fnref.fit_expected
 use pkg.check.report.report
+use pkg.check.unsolved.open_name
 use pkg.resolve.item.{Field, Item, TypeAttrs, Variant}
 use pkg.syntax.kind.{FIELD_EXPR, NAMED_ARGUMENT, NAME_EXPR}
 use pkg.tir.body.{L_PARAM, READ_USE}
@@ -97,9 +98,10 @@ pub fn constructor_value(
     params := pool.list(&[payload])
     ty := pool.intern_ty(&.Fn(params, t, EMPTY_ROW, false, FIXED, deps))
     fit_expected(ck, ty, want)
-    solved := ck.infer.resolve(&mut ck.names.pool, t)
-    if ck.names.pool.has_infer(solved):
-        return .Err("function value with open type arguments")
+    # The type arguments are decided as a function name's are.
+    for (_, args) in ck.names.pool.adt(t):
+        for a in ck.names.pool.list_items(args):
+            open_name(ck, a, .None, n)
     syn := ck.syn(n)
     given := ck.b.local(payload, ck.names.sym("\$0"), L_PARAM, syn)
     mark := ck.b.open_sub(&[given])

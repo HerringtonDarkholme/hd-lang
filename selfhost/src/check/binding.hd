@@ -10,7 +10,7 @@
 ##
 ## Cost: that of the pattern's `match`, and one move of each name into the
 ## scope around it.
-use pkg.check.report.{valueless, report, spoiled}
+use pkg.check.report.{report, spoiled}
 use pkg.check.body.{Ck, Declined, Patterns}
 use pkg.check.cover.check_let
 use pkg.check.decide.{Arm, Pattern}
@@ -34,9 +34,6 @@ pub fn let_pattern(
     held := ck.shallow(found)
     if v0 == NONE && held != VOID:
         return .Err("binding of no value")
-    # The pattern is checked, and it has no instructions yet.
-    if valueless(ck, found, annot):
-        ck.later = .Some("binding of no value")
     let (v, t) = match annot:
         .Some(a) => (ck.coerce(v0, found, a, rhs)?, a)
         .None => (v0, found)

@@ -60,9 +60,6 @@ pub fn vararg(ck: &mut Ck, args: &List[usize], want: u32, n: usize) -> Result[u3
         else:
             item
         let (r, t) = ck.expr(at, to)?
-        found := ck.shallow(t)
-        if found == NEVER || found == VOID:
-            return .Err("argument without a value")
         v := match to:
             .Some(w) => ck.coerce(r, t, w, at)?
             .None => r

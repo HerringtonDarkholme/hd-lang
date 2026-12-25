@@ -367,6 +367,15 @@ fn span_of(lo: string, hi: string, inclusive: bool, bits: u32, signed: bool) -> 
         return Head { value: SPAN, lo: from, hi: to, most }
     if to == 0: none else: Head { value: SPAN, lo: from, hi: to - 1, most }
 
+## The first and last value of the literal or range `what` among the integers
+## of `bits` bits, counted from the lowest; `.None` where it takes no value.
+pub fn values_of(what: &What, bits: u32, signed: bool) -> (u64, u64)?:
+    head := match what:
+        .Literal(key, _) => span_of(key, key, true, bits, signed)
+        .Range(lo, hi, inclusive, _) => span_of(lo, hi, inclusive, bits, signed)
+        _ => return .None
+    if head.lo > head.hi: .None else: .Some((head.lo, head.hi))
+
 # Each pattern's test. Equal literals get one value. Cost: the patterns, and
 # the sort of each one's parts.
 fn heads_of(patterns: &List[Pattern], values: &Map[u32, Domain]) -> List[Head]:

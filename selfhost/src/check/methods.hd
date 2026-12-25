@@ -82,7 +82,7 @@ pub fn opaque_method(ck: &mut Ck, t: u32, bound: u32, name: u32) -> Result[Decli
 ## by a conversion, as a `T` fits `T` and `T?` (`trait.resolve.many-apply`).
 ## The rest wait for the port of `trial.rs`.
 pub fn one_applies(ck: &mut Ck, trait_: u32, t: u32, choice: u32) -> Result[void, Declined]:
-    if !waits(choice):
+    if !waits(choice) || ck.m.u.item(trait_).is_some_and(fn(it): it.generics.is_empty()):
         return .Ok(())
     let mut seen: Set[u32] = Set::new()
     each := keys(ck, trait_, t)?

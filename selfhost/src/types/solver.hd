@@ -1235,7 +1235,9 @@ pub fn variables(pool: &Pool, ts: &List[u32]) -> List[u32]:
         match pool.get(t):
             .Infer(v) => out.push(v)
             .Adt(_, args) => kids = pool.list_items(args)
-            .TraitValue(_, args, _) => kids = pool.list_items(args)
+            .TraitValue(_, args, bindings) =>
+                kids = pool.list_items(args)
+                kids.extend([for b in &bindings => b._1])
             .Ref(inner, _, _) => kids.push(inner)
             .Fn(params, result, _, _, _, _) =>
                 kids = pool.list_items(params)

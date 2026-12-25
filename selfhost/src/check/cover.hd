@@ -8,7 +8,8 @@
 use pkg.check.body.{Ck, Declined, PAST_FUEL, SIGNED_BITS, UNSIGNED_BITS}
 use pkg.check.decide.Pattern
 use pkg.check.report.report
-use pkg.check.useful.{Domain, Gaps, MATCH_WORK, Verdict, counted, usefulness}
+use pkg.check.useful.{Domain, Gaps, MATCH_WORK, Verdict, counted, usefulness, values_of}
+use pkg.tir.body.word
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, CHAR, POISON, is_integer, is_unsigned}
 use pkg.types.unify.GENERAL
@@ -32,6 +33,23 @@ fn domain(t: u32) -> Domain:
         .Integer(UNSIGNED_BITS[usize(prim) - 4], false)
     else:
         .Integer(SIGNED_BITS[usize(prim)] + 1, true)
+
+## The first and last value of each integer pattern of `patterns`, by its
+## number.
+pub fn spans(ck: &mut Ck, patterns: &List[Pattern]) -> Map[u32, (u64, u64)]:
+    let mut out: Map[u32, (u64, u64)] = {}
+    for k in 0..patterns.len():
+        what := &patterns[k].what
+        t := match what:
+            .Literal(_, t) => t
+            .Range(_, _, _, t) => t
+            _ => continue
+        match domain(ck.infer.resolve(&mut ck.names.pool, t)):
+            .Integer(bits, signed) =>
+                for span in values_of(what, bits, signed):
+                    out[word(k)] = span
+            .Named(_) => pass
+    out
 
 # What the arms `rows`, a pattern of `patterns` and whether it has a guard,
 # leave, within the limit of Rust hd; `.None` past it.

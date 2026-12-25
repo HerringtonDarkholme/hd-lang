@@ -213,7 +213,7 @@ fn one_call(m: *Module, template: u32, protocol: (u32, bool), w: u32) -> Result[
     if trait_ == names.known.walker:
         args.push(names.pool.reference(VOID, false, false))
     goal := TraitRef { trait_, self_ty: w, args: names.pool.list(&args) }
-    let .Proves(p) = m.bounds.judge(goal) else:
+    let .Proves(p) = m.bounds.judge_declared(goal) else:
         return .Err("the implementation of a walker, describer or source")
     if p.choice._0 == CHOICE_BOUND:
         return .Ok(.None)
@@ -515,7 +515,7 @@ fn unmet(
                     continue
                 if !asked.insert((k, bound)):
                     continue
-                match m.bounds.judge(TraitRef { trait_, self_ty: x.ty, args }):
+                match m.bounds.judge_declared(TraitRef { trait_, self_ty: x.ty, args }):
                     .Fails(_, _) =>
                         failed[k] = .Some(
                             "the member `${x.label}` of type ${show_ty(names, x.ty)} does not implement ${show_ty(names, bound)}, so ${d.shown} cannot derive ${d.trait_}",
@@ -563,7 +563,7 @@ fn no_defaults(h: &mut Held, d: &Derives, skipped: &List[bool], by_type: bool) -
         if names.pool.has_poison(x.ty):
             continue
         goal := TraitRef { trait_: names.known.default, self_ty: x.ty, args: EMPTY_LIST }
-        match m.bounds.judge(goal):
+        match m.bounds.judge_declared(goal):
             .Fails(_, _) =>
                 why := "the positional member `${x.label}` is skipped but its type ${show_ty(names, x.ty)} does not implement `Default`, so `build` has no value to use and ${d.shown} cannot derive ${d.trait_}; implement `Default` for that type"
                 h.error_at("omitted-member-without-default", d.span, why)

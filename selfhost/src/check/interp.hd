@@ -356,7 +356,7 @@ fn prepare(ck: &mut Ck, out: &mut Pieces, v: &Shown, n: usize) -> Result[void, D
     ty := ck.infer.resolve(&mut ck.names.pool, v.ty)
     if spoiled(ck, ty):
         return .Ok(())
-    if v.value == NONE || ty == NEVER || ty == VOID:
+    if v.value == NONE:
         return .Err("interpolated value without a value")
     syn := ck.syn(n)
     open := is_open_integer(ck, ty)
@@ -601,7 +601,7 @@ fn spec_value_pieces(
     n: usize,
     literal: usize,
 ) -> Result[void, Declined]:
-    if v.value == NONE || ck.shallow(v.ty) == NEVER || ck.shallow(v.ty) == VOID:
+    if v.value == NONE:
         return .Err("interpolated value without a value")
     column := column_of(ck, v.ty)
     if !applies(s, column):

@@ -16,10 +16,12 @@ use pkg.check.normal.rigid
 use pkg.resolve.item.FnSig
 use pkg.tir.body.{Callee, Providers}
 use pkg.types.canon.TraitRef
+use pkg.types.matching.callable_args
 use pkg.types.intern.{MEMBER, NONE}
 use pkg.types.pool.{CHAR, EMPTY_ROW, NEVER, is_unsigned}
 use pkg.types.solver.variables
 use pkg.types.unify.{GENERAL, SIGNED_INT_LIT}
+use std.collections.Set
 
 ## Proves `goal` and takes what it teaches.
 pub fn prove(ck: &mut Ck, goal: TraitRef) -> Result[Proved, Declined]:
@@ -36,7 +38,8 @@ pub fn prove(ck: &mut Ck, goal: TraitRef) -> Result[Proved, Declined]:
 ## its head gives them, as rustc confirms a lone candidate. Nothing is decided
 ## while several heads fit. No bound of the body can satisfy the goal another
 ## way: one is of a parameter or a projection, which neither a number nor a
-## declared type may be. Whether a type was solved.
+## declared type may be. Whether it decided anything: a goal that its one
+## implementation leaves as open as it was is not asked for again.
 ##
 ## Cost: a trial for each head that may fit, up to the second that does.
 pub fn one_impl(ck: &mut Ck, goal: TraitRef) -> bool:
@@ -49,9 +52,8 @@ pub fn one_impl(ck: &mut Ck, goal: TraitRef) -> bool:
         _ => return false
     if ck.names.pool.has_assoc(self_ty) || args.iter().any(fn(a): ck.names.pool.has_assoc(*(*a))):
         return false
-    literals := [for t in open_parts(ck, &[self_ty, args.clone()...]) if ck.class(
-        t,
-    ) != GENERAL => t]
+    open := open_parts(ck, &[self_ty, args.clone()...])
+    literals := [for t in &open if ck.class(*t) != GENERAL => *t]
     if literals.is_empty() && !ck.names.pool.has_infer(self_ty):
         return false
     if ck.is_open(self_ty) && ck.class(self_ty) == GENERAL:
@@ -81,10 +83,49 @@ pub fn one_impl(ck: &mut Ck, goal: TraitRef) -> bool:
             fit = .Some(pairs)
     let .Some(pairs) = fit else:
         return false
+    classes := [for t in &open => ck.class(*t)]
     _ := meet_all(ck, &pairs)
-    true
+    decided(ck, &open, &classes)
 
-fn meet_all(ck: &mut Ck, pairs: &List[(u32, u32)]) -> bool:
+# Whether one of the open types `parts`, which were apart and of the classes
+# `classes`, is known now, equal to another one or of a narrower class.
+fn decided(ck: &Ck, parts: &List[u32], classes: &List[u8]) -> bool:
+    let mut apart: Set[u32] = Set::new()
+    for k in 0..parts.len():
+        now := ck.shallow(parts[k])
+        if !ck.is_open(now) || ck.class(now) != classes[k] || !apart.insert(now):
+            return true
+    false
+
+## The arguments that the function or closure type `t` gives `trait_`, a trait
+## of functions: those its type says, whatever is open of them.
+pub fn signature(ck: &mut Ck, trait_: u32, t: u32) -> List[u32]?:
+    if trait_ != ck.names.known.fn_trait && trait_ != ck.names.known.fn_mut_trait:
+        return .None
+    sig := match ck.names.pool.get(t):
+        .Closure(_, _, _, sig, _, _) => sig
+        _ => t
+    of := callable_args(&mut ck.names.pool, sig, ck.names.known.suspend)?
+    .Some(ck.names.pool.list_items(of))
+
+## The goal that shows that `goal` holds for nothing that its open types may be,
+## itself or a bound of its one implementation, if it does not.
+pub fn refuted(ck: &mut Ck, goal: TraitRef) -> Result[TraitRef?, Declined]:
+    match judge(ck, goal)?:
+        .Fails(leaf, _) => return .Ok(.Some(leaf))
+        .Proves(_) => return .Ok(.None)
+        _ => pass
+    # The solver compares the parts of a function type one by one.
+    let .Some(given) = signature(ck, goal.trait_, goal.self_ty) else:
+        return .Ok(.None)
+    pairs := given.into_iter().zip(ck.names.pool.list_items(goal.args)).collect()
+    mark := ck.infer.snapshot()
+    fits := meet_all(ck, &pairs)
+    ck.infer.rollback(mark)
+    .Ok(if fits: .None else: Option.Some(goal))
+
+## Unifies each of `pairs`: whether all are one.
+pub fn meet_all(ck: &mut Ck, pairs: &List[(u32, u32)]) -> bool:
     for (a, b) in pairs:
         if ck.infer.unify(&mut ck.names.pool, a, b).is_some():
             return false
@@ -99,8 +140,8 @@ fn takes_unsigned(ck: &Ck, t: u32) -> bool:
     at := ck.shallow(t)
     at < u32(CHAR) && is_unsigned(u8(at))
 
-# The choice of a call whose goal waits (`PENDING_CHOICE`).
-let PENDING: u32 = 0xFFFF_FFFE
+## The choice of a call whose goal waits (`PENDING_CHOICE`).
+pub let PENDING: u32 = 0xFFFF_FFFE
 
 ## Whether a choice that [`choose`] gave waits for the call's arguments.
 pub fn waits(value: u32) -> bool:
@@ -158,16 +199,21 @@ pub fn unmet(ck: &mut Ck, trait_: u32, t0: u32, args: List[u32]) -> bool:
 ## right operand's type (`Ck::candidate_key`). For a parameter they are those
 ## of the bounds it has (`Ck::bound_keys`).
 pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
+    ck.assume()
     at := ck.infer.resolve(&mut ck.names.pool, t)
-    match ck.names.pool.get(at):
-        .Adt(_, _) => pass
-        .Param(_, _) =>
-            ck.assume()
-            return .Ok(ck.m.bounds.clause_keys(at, trait_))
-        _ => return .Err("implementations of a type that declares none")
+    bounded := match ck.names.pool.get(at):
+        .Param(_, _) => true
+        .Opaque(_, _, _, _, _) =>
+            ck.m.bounds.assume_opaque(at)
+            true
+        # Its one implementation is its own trait's, which the solver knows.
+        .TraitValue(_, _, _) => return .Ok([])
+        .Infer(_) => return .Ok([])
+        _ => false
+    if bounded:
+        return .Ok(ck.m.bounds.clause_keys(at, trait_))
     if ck.names.pool.has_assoc(at):
         return .Err("projection in a goal")
-    ck.assume()
     found := ck.m.bounds.keys(at, trait_).ok_or("implementations of a trait")?
     let mut out: List[u32] = []
     for (def, count, first) in &found:
@@ -340,6 +386,24 @@ tests:
             ("$of_u8\n$of_i64", "generic(1)", REFUSED),
         ]:
             assert_equal(verdict(one(impls, body)), says, reason="$impls$body")
+
+    it("asks no more for a bound that its one implementation leaves open"):
+        ops := "use std.num.Num\n\npub trait Like[T]:\n    fn like(&self) -> T\n\nimpl[N < Num] Like[N] for N:\n    fn like(&self) -> N: *self\n"
+        std := [
+            (
+                "std.num",
+                "pub trait Num\n\nimpl Num for usize\n\nimpl Num for i32\n\nimpl Num for f64\n",
+            ),
+            ("std.ops", ops),
+        ]
+        for value in ["1", "1.5", "-1"]:
+            source := "use std.ops.Like\n\nfn generic[L < Like[L]](x: L) -> void:\n    pass\n\nfn f() -> void:\n    generic($value)\n"
+            let (all, _) = checked_after(std.clone(), source)
+            bodies := functions(all)
+            why := match &bodies[bodies.len() - 1].body:
+                .Ok(_) => "taken"
+                .Err(why) => why
+            assert_equal(why, "taken", reason=source)
 
     it("asks a waiting bound again only when another decided a part of it"):
         source := fn(n: usize) -> string:

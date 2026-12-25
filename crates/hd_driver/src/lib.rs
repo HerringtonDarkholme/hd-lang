@@ -5293,6 +5293,7 @@ impl Run<'_> {
             runs: self.runs_entry_behavior(m),
             module: self.entry_module(m) && module.role != Role::Test,
             prints: (prints != module.path).then_some(prints),
+            file: self.table.files[m].clone(),
         }
     }
 

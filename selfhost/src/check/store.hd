@@ -77,8 +77,6 @@ fn value(ck: &mut Ck, lhs: usize, rhs: usize, t: u32) -> Result[void, Declined]:
     op := ck.assign_op(lhs)
     shift := op != EQ && compound_op(op).is_none_or(fn(k): k == SHL || k == SHR)
     v := ck.expr(rhs, if shift: .None else: .Some(t))?
-    if ck.shallow(v._1) == NEVER:
-        return .Err("operand that never completes")
     ck.parked[rhs] = v
     .Ok(())
 

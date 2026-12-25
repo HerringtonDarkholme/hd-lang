@@ -319,7 +319,7 @@ fn bounds_met(
                 ck.owe_one(t, bound, .Used, e)
                 continue
             ck.assume()
-            match ck.m.bounds.judge(TraitRef { trait_, self_ty: t, args }):
+            match ck.m.bounds.judge_declared(TraitRef { trait_, self_ty: t, args }):
                 .Proves(_) => pass
                 .Fails(_, _) =>
                     float := match ck.names.pool.get(t):

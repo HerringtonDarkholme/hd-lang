@@ -1,0 +1,513 @@
+## What a body's inference leaves open is an error where it was asked for
+## (`types.generic.default.unsolved`): a type argument of a call or of a
+## function's name, or else the first value whose type nothing tells. Each
+## stands for all that depends on it, so its type is an error's from then on.
+##
+## As in rustc's fallback, a function's name is decided at the end of its
+## statement (`fn.type.generic.unsolved`), and the rest at the end of the
+## body, once bounds and literals had their say.
+##
+## Cost: a lookup for each argument that a call leaves open. A body that has
+## an unsolved one is walked once more, and its errors are sorted.
+use pkg.check.body.Ck
+use pkg.check.goals.{PENDING, meet_all, open_parts}
+use pkg.check.report.{is_unknown, report, shown}
+use pkg.resolve.src.Src
+use pkg.syntax.kind.{
+    ADDITIVE_EXPR,
+    ARGUMENT_LIST,
+    BITWISE_AND_EXPR,
+    BITWISE_OR_EXPR,
+    BITWISE_XOR_EXPR,
+    BLOCK,
+    COMPARISON_EXPR,
+    ELSE_CLAUSE,
+    ELSE_IF_CLAUSE,
+    EXPR_STMT,
+    FOR_EXPR,
+    IF_EXPR,
+    LIST_EXPR,
+    LOGICAL_AND_EXPR,
+    LOGICAL_OR_EXPR,
+    MAP_EXPR,
+    MATCH_ARM,
+    MATCH_EXPR,
+    MULTIPLICATIVE_EXPR,
+    SHIFT_EXPR,
+    SUSPEND_EXPR,
+    TYPE_ARGS_EXPR,
+    WHILE_EXPR,
+}
+use pkg.syntax.token.DOT
+
+use pkg.tir.tag.{AWAIT, CALL, POISON as POISON_TAG}
+use pkg.types.canon.TraitRef
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, POISON, VOID}
+use pkg.types.solver.variables
+use pkg.types.unify.GENERAL
+use std.collections.Set
+use std.mem.replace
+
+let UNSOLVED: string = "a type argument here has no solution; write it explicitly or give an expected type"
+let NO_SELF: string = "this call leaves `Self` undetermined; write `Type::f(args)` or `T::f(args)` instead"
+let UNTYPED: string = "annotate this value's type"
+
+let BINARY: List[u16] = [
+    ADDITIVE_EXPR,
+    MULTIPLICATIVE_EXPR,
+    COMPARISON_EXPR,
+    LOGICAL_AND_EXPR,
+    LOGICAL_OR_EXPR,
+    BITWISE_AND_EXPR,
+    BITWISE_OR_EXPR,
+    BITWISE_XOR_EXPR,
+    SHIFT_EXPR,
+]
+
+## A type argument that the use at `at` left open, and what it is when
+## nothing solves it.
+pub struct Open:
+    pub var: u32
+    pub at: usize
+    pub default: u32? = .None
+
+## A call of the function of `trait_` whose `Self` the call at `at` left open.
+pub struct OpenSelf:
+    pub var: u32
+    pub at: usize
+    pub trait_: u32
+
+## The type arguments of a body that are still open.
+pub struct Opens:
+    ## Those of function names, until their statement ends.
+    pub names: List[Open] = []
+    pub calls: List[Open] = []
+    ## `Self` of the calls of a trait's own function.
+    pub selves: List[OpenSelf] = []
+    ## The parameters of calls whose argument does not return.
+    pub nevers: List[u32] = []
+
+## Keeps what the call `n` leaves open of `vars` for the end of the body. One
+## with an argument that is an error or does not return asks nothing more:
+## that argument stands for the whole call.
+pub fn open_call(ck: &mut Ck, vars: &List[u32], refs: &List[u32], n: usize) -> void:
+    for r in refs:
+        if r == NONE:
+            return
+        t := ck.b.ty_of(*r)
+        if t == NEVER || ck.names.pool.has_poison(t):
+            return
+    for v in vars:
+        if is_unknown(ck, *v):
+            ck.opens.calls.push(Open { var: *v, at: n })
+
+## Keeps `var`, a type argument of the function's name at `n`, for the end of
+## its statement, where it is `default` when nothing solved it.
+pub fn open_name(ck: &mut Ck, var: u32, default: u32?, n: usize) -> void:
+    if is_unknown(ck, var):
+        ck.opens.names.push(Open { var, at: n, default })
+
+## Decides the function names of the statement that began when `from` of them
+## were open and the body had `before` errors: each takes its default, then
+## one with none is an error (`fn.type.generic.default`).
+pub fn settle_names(ck: &mut Ck, from: usize, before: usize) -> void:
+    if ck.opens.names.len() <= from:
+        return
+    asked := ck.opens.names.split_off(from)
+    for x in &asked:
+        for d in x.default:
+            if is_unknown(ck, x.var):
+                _ := ck.infer.unify(&mut ck.names.pool, x.var, d)
+    # A parameter whose argument does not return is decided with the calls.
+    let mut waits: Set[u32] = Set::new()
+    for v in ck.opens.nevers.clone():
+        _ := waits.insert(ck.shallow(v))
+    left := [for x in asked if !waits.contains(&ck.shallow(x.var)) => x]
+    unsolved(ck, left, before, UNSOLVED)
+
+## Gives each type that is unknown but for the bounds that wait for it, or
+## `only` that one, the target of the `@literal_default` implementation that
+## the bounds' traits have, unless two of them have different ones
+## (`annot.literal-default.fallback`). Whether it gave one.
+##
+## Cost: a pass over the bounds that the body owes.
+pub fn take_literal_defaults(ck: &mut Ck, only: u32?) -> bool:
+    let mut picks: Map[u32, u32?] = {}
+    let mut waiting = [for x in &ck.opens.selves => (x.var, x.trait_)]
+    for x in &ck.owed:
+        for (trait_, _) in ck.names.pool.trait_value(x.bound):
+            waiting.push((x.t, trait_))
+    for (t, trait_) in waiting:
+        var := ck.shallow(t)
+        if only.is_some_and(fn(o): o != var) || !is_unknown(ck, var):
+            continue
+        let .Some(def) = default_impl(ck, trait_, var) else:
+            continue
+        same := match picks.get(&var):
+            .Some(.Some(other)) => other == def
+            .Some(.None) => false
+            .None => true
+        picks[var] = if same: .Some(def) else: .None
+    let gave = false
+    for (var, pick) in picks:
+        for def in pick:
+            let .Some(item) = ck.m.u.item(def) else:
+                continue
+            let .Impl(data) = &item.data else:
+                continue
+            vars := [for _ in &item.generics => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+            target := ck.names.pool.subst_owner(data.self_ty, def, &vars)
+            gave = ck.infer.unify(&mut ck.names.pool, var, target).is_none() || gave
+    gave
+
+## Whether the type `t` of a receiver is unknown, also once it took its
+## `@literal_default`.
+pub fn still_unknown(ck: &mut Ck, t: u32) -> bool:
+    if !is_unknown(ck, t):
+        return false
+    var := ck.shallow(t)
+    !take_literal_defaults(ck, .Some(var)) || is_unknown(ck, t)
+
+# The `@literal_default` implementation of `trait_`, asked for the open `t`.
+fn default_impl(ck: &mut Ck, trait_: u32, t: u32) -> u32?:
+    match ck.m.literal_defaults.get(&trait_):
+        .Some(found) => return *found
+        .None => pass
+    count := ck.m.u.item(trait_).map(fn(i): i.generics.len()).unwrap_or(0)
+    vars := [for _ in 0..count => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+    ck.assume()
+    goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) }
+    let found: u32? = .None
+    for h in ck.m.bounds.heads(goal).unwrap_or([]):
+        for item in ck.m.u.item(h.def):
+            match &item.data:
+                .Impl(data) if data.literal_default => found = .Some(h.def)
+                _ => pass
+    ck.m.literal_defaults[trait_] = found
+    found
+
+## Reports each call whose receiver is known at the end of the body and which
+## several instantiations of its trait still fit (`trait.resolve.many-apply`).
+## Its result is an error's from then on.
+##
+## Cost: one pass over the instructions, and one over the implementations of
+## the trait for each such call.
+pub fn ambiguous_calls(ck: &mut Ck) -> void:
+    for i in 0..ck.b.body.len():
+        tag := ck.b.body.tags[i]
+        if tag != CALL && tag != AWAIT:
+            continue
+        from := usize(ck.b.body.a[i]) + 1
+        if ck.b.body.extra[from] != 1 || ck.b.body.extra[from + 6] != PENDING:
+            continue
+        let (trait_, method) = (ck.b.body.extra[from + 1], ck.b.body.extra[from + 2])
+        t := ck.infer.resolve(&mut ck.names.pool, ck.b.body.extra[from + 3])
+        count := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
+        args := [for a in ck.names.pool.list_items(ck.b.body.extra[from + 4])
+            .slice(0, count) => ck.infer.resolve(&mut ck.names.pool, a)]
+        if ck.names.pool.has_infer(t) || !args.iter().any(fn(a): ck.names.pool.has_infer(*(*a))):
+            continue
+        fit := fitting(ck, trait_, t, &args)
+        if fit.len() < 2:
+            continue
+        n := usize(ck.b.body.syn[i])
+        shows := [for f in &fit => ck.names.pool.intern_ty(&.TraitValue(trait_, *f, []))]
+        named := [for v in shows => shown(ck, v)].join(", ")
+        advice := choices(ck, trait_, method, &fit, n)
+        report(ck, "ambiguous-method", n, "${shown(ck, t)}: $named fit this call: $advice")
+        for a in args:
+            for v in open_parts(ck, &[a]):
+                _ := ck.infer.unify(&mut ck.names.pool, v, POISON)
+
+# The arguments of `trait_` in each implementation for the known `t` that
+# `args`, some of them open, allow.
+fn fitting(ck: &mut Ck, trait_: u32, t: u32, args: &List[u32]) -> List[u32]:
+    ck.assume()
+    goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(args) }
+    let mut out: List[u32] = []
+    for h in ck.m.bounds.heads(goal).unwrap_or([]):
+        vars := [for _ in 0..h.params => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+        its := [for a in ck.names.pool.list_items(h.args) => ck.names.pool.subst_owner(
+            a,
+            h.def,
+            &vars,
+        )]
+        let mut pairs = [(ck.names.pool.subst_owner(h.self_ty, h.def, &vars), t)]
+        pairs.extend([for (k, a) in its.iter().enumerate() if k < args.len() => (*a, args[k])])
+        mark := ck.infer.snapshot()
+        if meet_all(ck, &pairs):
+            solved := [for a in &its => ck.infer.resolve(&mut ck.names.pool, *a)]
+            out.push(ck.names.pool.list(&solved))
+        ck.infer.rollback(mark)
+    out
+
+# How to write the call `n` of `method` for one of `fit`, the arguments of
+# `trait_` that fit it.
+fn choices(ck: &mut Ck, trait_: u32, method: u32, fit: &List[u32], n: usize) -> string:
+    of := ck.names.display_name(trait_)
+    let mut callee = ck.parts(n)[0]
+    while ck.src.kind(callee) == SUSPEND_EXPR || ck.src.kind(callee) == TYPE_ARGS_EXPR:
+        callee = ck.parts(callee)[0]
+    dot := ck.src.direct_token(callee, DOT)
+    let (.Some(dot), .Some(list)) = (dot, ck.src.child(n, ARGUMENT_LIST)) else:
+        return "write `$of::[..]::${ck.names.display_name(method)}(..)` to choose one"
+    source := ck.src.text
+    text := fn(lo: u32, hi: u32) -> string: source.slice(usize(lo), usize(hi))
+    recv := ck.src.span(ck.parts(callee)[0])
+    whole := ck.src.span(ck.parts(n)[0])
+    span := ck.src.span(list)
+    given := text(span.lo + 1, span.hi - 1)
+    values := if given.trim() == "":
+        text(recv.lo, recv.hi)
+    else:
+        "${text(recv.lo, recv.hi)}, $given"
+    member := text(ck.src.token_span(dot).hi, whole.hi)
+    let mut out: List[string] = []
+    for args in fit:
+        types := [for a in ck.names.pool.list_items(*args) => shown(ck, a)].join(", ")
+        out.push("`$of::[$types]::$member($values)`")
+    out.sort()
+    out.dedup()
+    "choose ${out.join(" or ")}"
+
+## Decides what is open at the end of the body: a parameter whose argument
+## does not return is `never` (`types.never.argument`), and any other is an
+## error.
+pub fn settle_calls(ck: &mut Ck) -> void:
+    for v in replace(&mut ck.opens.nevers, []):
+        if ck.is_open(v):
+            _ := ck.infer.unify(&mut ck.names.pool, v, NEVER)
+    asked := replace(&mut ck.opens.calls, [])
+    unsolved(ck, asked, 0, UNSOLVED)
+    selves := [for x in replace(&mut ck.opens.selves, []) => Open { var: x.var, at: x.at }]
+    unsolved(ck, selves, 0, NO_SELF)
+
+# Reports the use of each of `asked` that is still open, unless an error of
+# the body after the first `before` is inside it. The uses inside another
+# come before it.
+fn unsolved(ck: &mut Ck, asked: List[Open], before: usize, says: string) -> void:
+    let errors: List[(u32, u32)]? = .None
+    # The last use that was reported: the only one that the next may hold.
+    let last: usize? = .None
+    for x in asked:
+        ck.m.u.work += 1
+        if !is_unknown(ck, x.var):
+            continue
+        if errors.is_none():
+            let mut found = [for d in ck.m.reports.rows.slice(before, ck.m.reports.len()) => (
+                d.span.lo,
+                d.span.hi,
+            )]
+            found.sort()
+            errors = .Some(found)
+        own := last.is_some_and(fn(at): x.at <= at && at < ck.src.end(x.at))
+        span := ck.src.span(x.at)
+        others := match &errors:
+            .Some(list) => holds_error(list, span.lo, span.hi)
+            .None => false
+        if !own && !others:
+            report(ck, "cannot-infer-type", x.at, says)
+            last = .Some(x.at)
+        var := ck.shallow(x.var)
+        _ := ck.infer.unify(&mut ck.names.pool, var, POISON)
+
+# Whether one of `errors`, the spans of nodes in order, is inside `lo..hi`.
+# Cost: a binary search, as the first that begins there tells unless it holds
+# the whole, and then the first that begins later does.
+fn holds_error(errors: &List[(u32, u32)], lo: u32, hi: u32) -> bool:
+    for from in [lo, lo + 1]:
+        k := errors.partition_point(fn(e): e._0 < from)
+        match errors.get(k):
+            .Some((_, end)) if end <= hi => return true
+            _ => pass
+    false
+
+## Reports the first instruction whose type nothing tells, and every empty
+## literal of that kind (`expr.collection.empty.error`): they are apart from
+## one another, and what comes after the first of the others may be of it.
+pub fn untyped(ck: &mut Ck) -> void:
+    let mut at: List[usize] = []
+    let other = false
+    for i in 0..ck.b.body.len():
+        t := ck.infer.resolve(&mut ck.names.pool, ck.b.body.ty[i])
+        syn := ck.b.body.syn[i]
+        if ck.b.body.tags[i] == POISON_TAG || syn == NONE || ck.names.pool.has_poison(t):
+            continue
+        if !undecided(ck, t):
+            continue
+        n := usize(syn)
+        if empty(ck.src, n):
+            if at.last() != .Some(n):
+                at.push(n)
+        else if !other && at.is_empty():
+            at.push(n)
+            other = true
+    if at.is_empty():
+        return
+    around := holders(ck.src, ck.node)
+    for n in at:
+        above := around.get(&n).copied()
+        dropped := (
+            ck.src.kind(n) == MAP_EXPR
+            && above.is_some_and(
+                fn(p): ck.src.kind(p) == EXPR_STMT && value_dropped(ck, &around, p)
+            )
+        )
+        if dropped && empty(ck.src, n):
+            says := "`{}` is an empty map, not an empty block; write `pass` for a body that does nothing"
+            report(ck, "cannot-infer-type", n, says)
+            ck.m.reports.add_fix("write `pass`", true, ck.src.span(n), "pass")
+            continue
+        right := above.is_some_and(
+            fn(p): BINARY.contains(&ck.src.kind(p)) && ck.src.children(p).last() == .Some(n)
+        )
+        if right:
+            span := ck.src.span(n)
+            text := ck.src.text.slice(usize(span.lo), usize(span.hi))
+            says := "$UNTYPED: `$text` is an operator's right operand, which gets no expected type from it"
+            report(ck, "cannot-infer-type", n, says)
+        else:
+            report(ck, "cannot-infer-type", n, UNTYPED)
+
+# Whether a part of `t` is open that no literal's default decides.
+fn undecided(ck: &mut Ck, t: u32) -> bool:
+    if !ck.names.pool.has_infer(t):
+        return false
+    open := [for v in variables(&ck.names.pool, &[t]) => ck.names.pool.intern_ty(&.Infer(v))]
+    open.iter().any(fn(v): ck.class(*(*v)) == GENERAL)
+
+# Whether `n` is `[]` or `{}`.
+fn empty(src: &Src, n: usize) -> bool:
+    kind := src.kind(n)
+    (kind == LIST_EXPR || kind == MAP_EXPR) && src.children(n).is_empty()
+
+# The node that holds each node under `root`.
+fn holders(src: &Src, root: usize) -> Map[usize, usize]:
+    let mut out: Map[usize, usize] = {}
+    if root == usize(NONE):
+        return out
+    let mut open: List[usize] = []
+    for n in root..src.end(root):
+        while open.last().is_some_and(fn(p): src.end(p) <= n):
+            _ := open.pop()
+        for p in open.last():
+            out[n] = p
+        open.push(n)
+    out
+
+# Whether the value of the statement `n` is no one's: it is not the last of
+# its block, or that block is a loop's or a `void` function's.
+fn value_dropped(ck: &Ck, around: &Map[usize, usize], n: usize) -> bool:
+    let mut stmt = n
+    while true:
+        let .Some(b) = holder(ck.src, around, stmt, [BLOCK]) else:
+            return false
+        if ck.src.children(b).last() != .Some(stmt):
+            return true
+        if b == ck.fn_body:
+            return ck.shallow(ck.ret) == VOID
+        if holder(ck.src, around, b, [WHILE_EXPR, FOR_EXPR]).is_some():
+            return true
+        branch := holder(ck.src, around, b, [ELSE_CLAUSE, ELSE_IF_CLAUSE, MATCH_ARM]).unwrap_or(b)
+        # The `if` or `match` is dropped when it stands as a statement.
+        let .Some(whole) = holder(ck.src, around, branch, [IF_EXPR, MATCH_EXPR]) else:
+            return false
+        stmt = holder(ck.src, around, whole, [EXPR_STMT]).unwrap_or(whole)
+    false
+
+# The node that holds `n`, when it is of one of the kinds `kinds`.
+fn holder(src: &Src, around: &Map[usize, usize], n: usize, kinds: List[u16]) -> usize?:
+    p := around.get(&n).copied()?
+    if kinds.contains(&src.kind(p)): .Some(p) else: .None
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{linear, told}
+    use pkg.check.report.placed_errors
+
+    fn head() -> string:
+        "fn same[T](x: T) -> T: x\n\nfn make[T]() -> T: panic(\"\")\n\nfn two[A, B](a: A) -> A: a\n\nfn pair[A, B = i32](a: A) -> A: a\n\nstruct Box[T]:\n    v: T\n\nimpl[T] Box[T]:\n    fn size(x: i32) -> i32: x\n\ntrait Made:\n    fn made() -> i32\n\n"
+
+    it("reports what a call or a function's name leaves open"):
+        for (body, says) in [
+            # types.generic.default.unsolved
+            ("_ := make()", "19 cannot-infer-type"),
+            ("x := make()\n    pass", "19 cannot-infer-type"),
+            ("x := make()\n    let _y: i32 = x", ""),
+            ("_ := two(1)", "19 cannot-infer-type"),
+            ("_ := pair(1)", ""),
+            ("_ := Box::size(1)", "19 cannot-infer-type"),
+            ("_ := Box::[bool]::size(1)", ""),
+            # One error stands for the calls around it.
+            ("_ := same(same(make()))", "19 cannot-infer-type"),
+            ("_ := make()\n    _ := make()", "19 cannot-infer-type, 20 cannot-infer-type"),
+            # fn.type.generic.unsolved
+            ("g := same\n    pass", "19 cannot-infer-type"),
+            ("let _g: fn(i32) -> i32 = same", ""),
+            # trait.assoc-call.trait.undetermined
+            ("_ := Made::made()", "19 cannot-infer-type"),
+            ("_ := same(panic(\"\"))", ""),
+        ]:
+            source := "${head()}pub fn f() -> void:\n    $body\n"
+            assert_equal(told([], source), says, reason=body)
+
+    it("reports a value whose type nothing tells"):
+        list := "pub struct List[T]: pass\n"
+        for (body, says) in [
+            ("b := Holds.No\n    pass", "6 cannot-infer-type"),
+            ("b := Holds.No\n    let _c: Holds[i32] = b", ""),
+        ]:
+            source := "enum Holds[T]:\n    No\n    Yes(v: T)\n\npub fn f() -> void:\n    $body\n"
+            assert_equal(told([("std.list", list)], source), says, reason=body)
+
+    it("reports a call that several instantiations of its trait fit"):
+        head := "trait Pick[T]:\n    fn pick(self, n: i32) -> T\n\npub struct Money: pass\n\nimpl Pick[i32] for Money:\n    fn pick(self, n: i32) -> i32: n\n\nimpl Pick[bool] for Money:\n    fn pick(self, n: i32) -> bool: true\n\n"
+        for (body, says) in [
+            # trait.resolve.many-apply
+            (
+                "_ := p.pick(1)",
+                "2:10 ambiguous-method: Money: Pick[i32], Pick[bool] fit this call: choose `Pick::[bool]::pick(p, 1)` or `Pick::[i32]::pick(p, 1)`",
+            ),
+            ("let _x: bool = p.pick(1)", ""),
+            ("x := p.pick(1)\n    let _y: i32 = x", ""),
+        ]:
+            source := "fn f(p: Money) -> void:\n    $body\n"
+            assert_equal(placed_errors([], head, source), says, reason=body)
+
+    it("gives a type that only bounds know its literal default"):
+        made := fn(marks: (string, string)) -> string:
+            "pub trait Unit:\n    fn unit() -> Self\n    fn size(&self) -> i32\n\npub trait Other:\n    fn other(&self) -> i32\n\npub struct Meter:\n    v: i32\n\npub struct Foot:\n    v: i32\n\n${marks._0}impl Unit for Meter:\n    fn unit() -> Meter: Meter { v: 1 }\n    fn size(&self) -> i32: self.v\n\nimpl Unit for Foot:\n    fn unit() -> Foot: Foot { v: 1 }\n    fn size(&self) -> i32: self.v\n\nimpl Other for Meter:\n    fn other(&self) -> i32: self.v\n\n${marks._1}impl Other for Foot:\n    fn other(&self) -> i32: self.v\n\nfn size_of[U < Unit](u: U) -> i32: 1\n\nfn both[U < Unit & Other](u: U) -> i32: 1\n\n"
+        mark := "@literal_default\n"
+        for (marks, body, says) in [
+            # annot.literal-default.fallback
+            ((mark, ""), "_ := size_of(Unit.unit())", ""),
+            (("", ""), "_ := size_of(Unit.unit())", "33 cannot-infer-type"),
+            ((mark, ""), "u := Unit.unit()\n    _ := u.size()", ""),
+            ((mark, ""), "u := Unit.unit()\n    _ := u.v", ""),
+            ((mark, ""), "u := Unit.unit()\n    let _f: Foot = u", ""),
+            ((mark, ""), "_ := both(Unit.unit())", ""),
+            ((mark, mark), "_ := both(Unit.unit())", "35 cannot-infer-type"),
+        ]:
+            source := "${made(marks)}pub fn f() -> void:\n    $body\n"
+            assert_equal(told([], source), says, reason=body)
+
+    it("solves what the end of the body tells"):
+        decode := "trait Decode:\n    type Failure\n    fn decode(n: i32) -> Result[Self, Self::Failure]\n\nimpl Decode for u16:\n    type Failure = i32\n    fn decode(n: i32) -> Result[u16, i32]: .Ok(80)\n\nfn read[T < Decode[Failure = F], F](n: i32) -> Result[T?, i32]: .Ok(.None)\n\n"
+        for source in [
+            # types.generic.infer.bound.after
+            "${decode}fn f() -> void:\n    v := read(1)\n    let _w: Result[u16?, i32] = v\n",
+            # expr.try.expected.inferred-kind
+            "fn make[T]() -> T: panic(\"\")\n\nfn f():\n    let a: i32 = make()?\n    let last: Result[i32, bool] = .Ok(a)\n    last\n",
+        ]:
+            assert_equal(told([], source), "", reason=source)
+
+    it("looks at each open call once"):
+        linear(fn(n: usize) -> string:
+            let mut s = "enum Holds[T]:\n    No\n    Yes(v: T)\n\nfn make[T]() -> Holds[T]: Holds.No\n\npub fn f() -> void:\n"
+            for k in 0..n:
+                s += "    x$k := make()\n"
+            for k in 0..n:
+                s += "    let _y$k: Holds[i32] = x$k\n"
+            s
+        , 1)

@@ -207,8 +207,7 @@ fn error_body(
             else:
                 ck.b.emit(NEW_STRUCT, NONE, rec, sig.ret, at)
     end := ck.b.close_block(root, tail, sig.ret, at)
-    *uses = taken_uses(&mut ck)?
-    ck.finish(end, taken)
+    ck.finish(end, uses, taken)
 
 impl Target:
     # Whether the members of variant `k` line up with its declaration.

@@ -11,6 +11,7 @@
 use std.collections.Set
 use std.hash.Hash
 use std.mem.replace
+use pkg.check.deps.asked.{Asked, Stands, asks, slot_origins}
 use pkg.check.deps.bound.{Lives, impl_slots, value_slots}
 use pkg.check.deps.fn_flows.{
     Param,
@@ -38,8 +39,19 @@ use pkg.check.deps.layout.{
     referent,
 }
 use pkg.check.deps.loan_shapes.Shapes
+use pkg.check.deps.outlives.Prover
 use pkg.check.deps.path.call_paths
-use pkg.check.deps.sig.{ANON, ANY, DepSig, Elided, NO_SOURCE, dep_of, dep_of_fn, trait_lifetimes}
+use pkg.check.deps.sig.{
+    ANON,
+    ANY,
+    DepSig,
+    Elided,
+    NO_SOURCE,
+    STATIC,
+    dep_of,
+    dep_of_fn,
+    trait_lifetimes,
+}
 use pkg.check.deps.var.{Link, Var}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.tir.body.{
@@ -125,6 +137,9 @@ pub struct Calls:
     pub bounds: Map[u32, u32] = {}
     ## At which lifetimes the body's function values take their inputs.
     pub values: FnValues
+    ## By call, the bounds it takes whose proofs ask for `'static`.
+    pub asked: Map[u32, List[Asked]] = {}
+    pub prover: Prover
 
 ## The type of argument `a` for a parameter of type `decl`: its own, but the
 ## counted address a `&self` call takes of a temporary is the local reference
@@ -454,8 +469,8 @@ fn extend_new(out: &mut List[Var], seen: &mut Set[Var], more: List[Var]) -> void
             out.push(v)
 
 impl Calls:
-    pub fn new(values: FnValues) -> Calls:
-        Calls { lives: Lives::new(), shapes: Shapes::new(), values }
+    pub fn new(values: FnValues, prover: Prover) -> Calls:
+        Calls { lives: Lives::new(), shapes: Shapes::new(), values, prover }
 
     ## The map of call `i`; `.None` when neither its arguments nor its result
     ## may hold an origin. `ret` is the callee's result where its declaration
@@ -566,6 +581,9 @@ impl Calls:
         let mut took = Took {}
         let mut params: List[(u32, List[Var])] = []
         let mut cats: List[List[u8]] = []
+        # The slots that an argument of the method's trait writes as `'static`,
+        # by parameter: the parameter's type, which no proof has to ask for.
+        let mut stated: Set[(usize, usize)] = Set::new()
         # The first lifetime of each projection.
         let mut firsts: Map[u32, u32] = {}
         for p in 0..dep.params.len():
@@ -627,6 +645,8 @@ impl Calls:
                                     .Some(l) => x = .Life(u32(l))
                                     .None => pass
                         took.add(owner, index, slot, x)
+                        if index > 0 && x == .Life(STATIC):
+                            _ := stated.insert((p, k))
                         x
                     .AllOf(owner, _, proj) =>
                         whole := if s.whole && by.by_bound && owner == by.trait_def:
@@ -642,6 +662,14 @@ impl Calls:
                 kept = [for _ in &slots => FLOW]
             params.push((ty, slots))
             cats.push(kept)
+        proved := self.proved(ls, word(i), &took)?
+        if !proved.is_empty():
+            for p in 0..params.len():
+                for k in 0..cats[p].len():
+                    if stated.contains(&(p, k)):
+                        continue
+                    if cats[p][k] != STATIC_PARAM && proved.contains(&params[p]._1[k]):
+                        cats[p][k] = STATIC_PROOF
         let mut fns = FnFlows {}
         match sig:
             .Some(sig) =>
@@ -705,6 +733,31 @@ impl Calls:
                 scoped: fns.scoped,
             },
         )
+
+    # The variables of call `i` that the proofs of its bounds ask to be
+    # `'static` (`ref.generic.static.impl`). `took` is what its type
+    # parameters stand for.
+    fn proved(&mut self, ls: &mut Layouts, i: u32, took: &Took) -> Result[Set[Var], string]:
+        let mut out: Set[Var] = Set::new()
+        let .Some(bounds) = self.asked.get(&i) else:
+            return .Ok(out)
+        # The variables by number, as the walk of a proof names them.
+        let mut vars: List[Var] = []
+        let mut by = Stands {}
+        for (at, list) in &took.slot:
+            let mut ids: List[u32] = []
+            for v in list:
+                ids.push(u32(vars.len()))
+                vars.push(*v)
+            by.slots[*at] = ids
+        by.lives = u32(vars.len())
+        for x in bounds:
+            held := slot_origins(ls, x, &by)
+            let .Some(found) = asks(ls, &mut self.prover, x, held) else:
+                return .Err("unproved bound: a proof of a template's member")
+            for k in found:
+                _ := out.insert(if k < by.lives: vars[usize(k)] else: .Life(k - by.lives))
+        .Ok(out)
 
     # How the call reaches its method's trait.
     fn through(

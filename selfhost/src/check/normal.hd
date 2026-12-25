@@ -17,6 +17,8 @@
 use std.collections.Set
 use pkg.check.body.Ck
 use pkg.check.bounds.Bounds
+use pkg.check.report.{report, shown}
+use pkg.check.written.unsettled_message
 use pkg.types.pool.{POISON, Pool}
 use pkg.types.projection.{Back, PROJECTION_DEPTH, Parts}
 
@@ -141,6 +143,9 @@ pub fn normal(ck: &mut Ck, t0: u32) -> u32:
     while true:
         let mut learned: List[(u32, u32)] = []
         let out = normal_in(&mut *ck.m.bounds, t, &mut learned)
+        match ck.m.bounds.unsettled:
+            .Some((head, cycle)) => return endless(ck, head, cycle)
+            .None => pass
         if learned.is_empty():
             return out
         if ck.infer.unify_batch(&mut ck.names.pool, &learned).is_some():
@@ -151,9 +156,18 @@ pub fn normal(ck: &mut Ck, t0: u32) -> u32:
         t = out
     t
 
+# Reports the projection `head`, whose bindings do not end, once a body, at the
+# statement being checked (`trait.assoc.projection.cycle`,
+# `trait.assoc.projection.depth`).
+fn endless(ck: &mut Ck, head: u32, cycle: bool) -> u32:
+    if ck.endless.insert(head):
+        says := unsettled_message(shown(ck, head), cycle)
+        report(ck, "trait-resolution-depth", ck.stmt_at, says)
+    POISON
+
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_alone, with_std}
+    use pkg.check.alone.{checked_alone, told, with_std}
 
     it("reads what a projection stands for"):
         head := """use std.core.Copy
@@ -254,3 +268,7 @@ fn read[S < Source](s: &S) -> S::Out:
             costs.push(work)
         # Each level more costs the same.
         assert(costs[3] - costs[2] <= 2 * (costs[2] - costs[1]) + 8)
+
+    it("reports a projection whose bindings do not end (`trait.assoc.projection.cycle`)"):
+        source := "trait Walk:\n    type Out\n\ntrait Back < Walk[Out = Self::Ret]:\n    type Ret\n\ntrait Loop < Back[Ret = Self::Out]\n\nfn none[T]() -> T:\n    none()\n\nfn open[T < Loop](_value: T) -> void:\n    let _a = 1\n    let _b: T::Out = none()\n    let _c: T::Out = none()\n"
+        assert_equal(told([], source), "14 trait-resolution-depth")

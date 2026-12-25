@@ -10,23 +10,28 @@
 ## Cost: a lookup for each name and the parameters of its signature.
 use pkg.check.normal.rigid
 use pkg.check.body.{Ck, Declined, Member, Through, Value, ABSENT, UNCLEAR}
-use pkg.check.bounds.{BY_BOUND, CHOICE_BOUND, CHOICE_TRAIT_VALUE}
+use pkg.check.bounds.{BY_BOUND, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE}
+use pkg.check.binds.default_of
 use pkg.check.consts.solvable
+use pkg.check.unsolved.{OpenSelf, open_name}
 use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
 use pkg.check.escapes.receiver_kept
 use pkg.check.lends.Lent
 use pkg.check.needs.{row_at, unavailable}
 use pkg.check.unknown.item_as_value
-use pkg.check.report.{erring, REPORTED, error_value, report, shown, spoiled}
+use pkg.check.goals.{PENDING, choose, judge}
+use pkg.check.report.{Failed, erring, REPORTED, error_value, is_unknown, report, shown, spoiled}
 use pkg.check.results.result_of
 use pkg.resolve.item.{FnSig, is_template}
 use pkg.check.misuse.no_method
+use pkg.resolve.lower.outer_args
 use pkg.resolve.scope.ITEM
 use pkg.syntax.kind.{CALL_EXPR, FIELD_EXPR, NAME_EXPR, PATH_EXPR, TYPE_ARGS_EXPR}
 use pkg.tir.body.{Callee, L_ASSIGNED, L_CAPTURED, L_PARAM, L_READ, READ_USE, word}
 use pkg.tir.tag.{AWAIT, ITEM_REF, NEW_STRUCT}
 use pkg.types.intern.NONE
+use pkg.types.canon.TraitRef
 use pkg.types.unify.GENERAL
 use pkg.types.pool.{EMPTY_ROW, FIXED, NO_DEPS, REST, TUPLE}
 
@@ -108,8 +113,8 @@ pub fn path_value(ck: &mut Ck, n: usize, written: List[u32], want: u32?) -> Resu
                 return .Ok(error_value(ck, n))
             return declaration(ck, def, written, want, n)
         .None => pass
-    match trait_named(ck, base):
-        .Some(def) => return unbound(ck, member_of_trait(ck, def, name, written, n)?, want, n)
+    match trait_named(ck, base)?:
+        .Some(of) => return unbound(ck, member_of_trait(ck, of, name, written, n)?, want, n)
         .None => pass
     match ck.named_type(base)?:
         .Some(t) =>
@@ -118,17 +123,29 @@ pub fn path_value(ck: &mut Ck, n: usize, written: List[u32], want: u32?) -> Resu
         .None => pass
     bound(ck, base, name, written, want, n)
 
-## The trait that the plain name or a module's `base` names.
-pub fn trait_named(ck: &Ck, base: usize) -> u32?:
-    if ck.src.kind(base) != NAME_EXPR:
-        return .None
-    token := ck.first(base)
-    if ck.find_local(ck.sym(token)).is_some():
-        return .None
-    def := ck.named_item(token)?
-    match &ck.m.u.item(def)?.data:
-        .Trait(_) => .Some(def)
-        _ => .None
+## The trait that `base` names, by its plain name or a module's, and the type
+## arguments written after it (`trait.qualified.trait-arguments`).
+pub fn trait_named(ck: &mut Ck, base: usize) -> Result[(u32, List[u32])?, Declined]:
+    listed := ck.src.kind(base) == TYPE_ARGS_EXPR
+    head := if listed: ck.parts(base)[0] else: base
+    let .Some((def, _)) = ck.item_path(head)? else:
+        return .Ok(.None)
+    let .Some(item) = ck.m.u.item(def) else:
+        return .Ok(.None)
+    match &item.data:
+        .Trait(_) => pass
+        _ => return .Ok(.None)
+    if !listed:
+        return .Ok(.Some((def, [])))
+    list := ck.parts(base)[1]
+    written := ck.written_args(list)?
+    if written.len() > item.generics.len():
+        of := ck.names.display_name(def)
+        most := item.generics.len()
+        says := "`$of` takes $most type arguments, not ${written.len()}"
+        report(ck, "argument-count", list, says)
+        return .Err(REPORTED)
+    .Ok(.Some((def, written)))
 
 ## The `T` of the template whose method the body is, when `trait_` is
 ## `Structure` or the trait it derives: what a call qualified by either has
@@ -171,19 +188,25 @@ pub fn is_member_hook(ck: &Ck, trait_: u32, def: u32) -> bool:
             sig.generics.iter().any(fn(g): !g.lifetime && !g.row)
         _ => true
 
-## The member `name` that the trait `trait_` declares, whose `Self` the
-## arguments or the expected type solve (`Ck::trait_static`).
+## The member `name` that a trait declares, `of` with the type arguments
+## written for it, whose `Self` and other arguments the call's arguments or
+## the expected type solve (`Ck::trait_static`).
 pub fn member_of_trait(
     ck: &mut Ck,
-    trait_: u32,
+    of: (u32, List[u32]),
     name: u32,
     written: List[u32],
     n: usize,
 ) -> Result[Member, Declined]:
+    let (trait_, listed) = of
     let .Some(item) = ck.m.u.item(trait_) else:
         return .Err("trait that cannot be read")
-    if !item.generics.is_empty():
-        return .Err("method of a generic trait")
+    # A trait declared in the body has the parameters around it first.
+    let (outer, _) = outer_args(ck.names, &ck.gn, trait_, &item.generics)
+    let mut args = outer
+    args.extend(listed)
+    while args.len() < item.generics.len():
+        args.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
     let .Trait(data) = &item.data else:
         return .Err("trait that cannot be read")
     known := &ck.names.known
@@ -199,7 +222,9 @@ pub fn member_of_trait(
                 .Some(t) => t
                 .None => ck.infer.fresh(&mut ck.names.pool, GENERAL)
             through := Through { self_ty, choice: CHOICE_OPEN, value: 0 }
-            return .Ok(Member { def, owner: trait_, through: .Some(through), written })
+            return .Ok(
+                Member { def, owner: trait_, owner_args: args, through: .Some(through), written },
+            )
     says := "no method `${ck.src.text(name)}` on trait ${ck.names.display_name(trait_)}"
     report(ck, "unknown-method", n, says)
     .Err(REPORTED)
@@ -232,6 +257,11 @@ pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
     if by.choice != CHOICE_OPEN:
         return .Ok(.Some(by))
     t := ck.infer.resolve(&mut ck.names.pool, by.self_ty)
+    if is_unknown(ck, t):
+        # What the call's own arguments leave open, a later use may tell
+        # (`trait.assoc-call.trait.undetermined`).
+        ck.opens.selves.push(OpenSelf { var: t, at: n, trait_: c.owner })
+        return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BUILTIN, value: PENDING }))
     if ck.names.pool.has_infer(t):
         return .Err("trait member of an open type")
     whole := ck.ref_inner(t).unwrap_or(t)
@@ -244,6 +274,8 @@ pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
             return .Err(REPORTED)
         return .Err("trait member of a trait value")
     ck.assume()
+    if !c.owner_args.is_empty():
+        return one_of(ck, c, t, n)
     bounded := match ck.names.pool.get(t):
         .Param(_, _) => true
         .Opaque(_, _, _, _, _) => true
@@ -257,6 +289,21 @@ pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
         return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BOUND, value: BY_BOUND }))
     let .Some((choice, value)) = ck.m.bounds.choice(t, c.owner) else:
         return .Err("method of an unproved trait")
+    .Ok(.Some(Through { self_ty: t, choice, value }))
+
+# What gives the type `t` the generic trait that declares `c`: the arguments
+# written for the trait, or solved by the call's, choose it.
+fn one_of(ck: &mut Ck, c: &Member, t: u32, n: usize) -> Result[Through?, Declined]:
+    asked := [for a in &c.owner_args => ck.infer.resolve(&mut ck.names.pool, *a)]
+    goal := TraitRef { trait_: c.owner, self_ty: t, args: ck.names.pool.list(&asked) }
+    match judge(ck, goal)?:
+        .Fails(_, _) if !asked.iter().any(fn(a): ck.names.pool.has_infer(*(*a))) =>
+            bound := ck.names.pool.intern_ty(&.TraitValue(c.owner, goal.args, []))
+            let mut failed = Failed::new()
+            failed.unmet(ck, (t, bound), (n, .Used))?
+            return .Err(REPORTED)
+        _ => pass
+    let (choice, value) = choose(ck, goal)?
     .Ok(.Some(Through { self_ty: t, choice, value }))
 
 # A member's function type without its receiver, for a bound reference, and
@@ -299,16 +346,12 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     ck.owed_by_call(owed, .None)
     if c.owner != NONE:
         for k in owed..ck.owed.len():
-            let (t, of) = ck.owed[k]
-            ck.owed[k] = (t, ck.at_owner(c, of))
+            ck.owed[k].bound = ck.at_owner(c, ck.owed[k].bound)
     let mut params: List[u32] = []
     for k in skip..sig.params.len():
         params.push(ck.instance(c, sig.params[k]._1, &vars))
     result := ck.instance(c, ret, &vars)
-    # A refused body has no type that needs the row.
-    let unread: u32? = if erring(ck): .Some(EMPTY_ROW) else: .None
-    let .Some(row) = row_at(ck, c, &vars, sig.row).or(unread) else:
-        return .Err("value of a function whose row is not known yet")
+    row := row_at(ck, c, &vars, sig.row)
     deps := if ck.names.pool.ref_slots(ret) == 0:
         NO_DEPS
     else:
@@ -356,28 +399,30 @@ pub fn fit_expected(ck: &mut Ck, ft: u32, want: u32?) -> void:
         ck.hint(found[k], .Some(wanted[k]))
         ck.hint(wanted[k], .Some(found[k]))
 
-# Whether the expected type solved every variable of the reference
-# (`Ck::open_ref_params`). Rust hd gives the others their defaults, or
-# reports them, at the end of the statement.
-fn all_solved(ck: &mut Ck, c: &Member, vars: &List[u32]) -> Result[void, Declined]:
-    for list in [&c.owner_args, vars]:
-        for t in list:
-            solved := ck.infer.resolve(&mut ck.names.pool, *t)
-            if ck.names.pool.has_infer(solved):
-                return .Err("function value with open type arguments")
-    .Ok(())
+# Leaves what the expected type did not solve of the reference `n` to the end
+# of its statement (`Ck::open_ref_params`).
+fn open_member(ck: &mut Ck, c: &Member, vars: &List[u32], n: usize) -> void:
+    for t in &c.owner_args:
+        open_name(ck, *t, .None, n)
+    for item in ck.m.u.item(c.def):
+        gs := item.own_generics()
+        for k in 0..vars.len():
+            default := default_of(ck, &gs[k], c.def, vars)
+            open_name(ck, vars[k], default, n)
 
 # The function or member `c` as a value of its own (`Ck::unbound`).
 fn unbound(ck: &mut Ck, c: Member, want: u32?, n: usize) -> Result[Value, Declined]:
     f := member_fn(ck, &c, 0)?
     fit_expected(ck, f.ty, want)
-    all_solved(ck, &c, &f.vars)?
+    open_member(ck, &c, &f.vars, n)
     let mut targs: List[u32] = []
     match chosen(ck, &c, n)?:
         .Some(by) => targs.push(by.self_ty)
         .None => pass
     targs.extend(c.owner_args.clone())
     targs.extend(f.vars)
+    # A call site's record names the function (`module.dbg.value.function`).
+    ck.named[n] = c.def
     a := ck.b.record(&[c.def])
     solved := [for t in &targs => ck.infer.resolve(&mut ck.names.pool, *t)]
     list := ck.names.pool.list(&solved)
@@ -402,7 +447,7 @@ fn bound(
     kind := ck.receiver_kind(c.def)?
     f := member_fn(ck, &c, 1)?
     fit_expected(ck, f.ty, want)
-    all_solved(ck, &c, &f.vars)?
+    open_member(ck, &c, &f.vars, n)
     syn := ck.syn(n)
     held := if kind.is_some(): ck.b.ty_of(recv) else: rt
     l := ck.b.local(held, ck.names.sym("\$receiver"), L_ASSIGNED, syn)
@@ -454,10 +499,8 @@ tests:
             ("fn f() -> fn(i32) -> i32:\n    one\n", "taken"),
             ("fn f() -> fn(i32) -> i32:\n    same\n", "taken"),
             ("fn f() -> i32:\n    g := same::[i32]\n    g(1)\n", "taken"),
-            (
-                "fn f() -> i32:\n    g := same\n    g(1)\n",
-                "function value with open type arguments",
-            ),
+            # fn.type.generic.unsolved
+            ("fn f() -> i32:\n    g := same\n    g(1)\n", "cannot-infer-type"),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)
 
@@ -488,5 +531,17 @@ tests:
             ("fn f[T < Make](x: T) -> i32:\n    Make.read(x)\n", "taken"),
             ("fn f[T < Make]() -> fn(T) -> i32:\n    T::read\n", "taken"),
             ("fn f[T < Make & Other]() -> T:\n    T.make()\n", "ambiguous-method"),
+        ]:
+            assert_equal(verdict("$head$body"), says, reason=body)
+
+    it("takes the implementation that a path's trait arguments name"):
+        head := "trait Mix[T]:\n    fn mix(self, x: T) -> i32\n\nstruct Num:\n    n: i32\n\nimpl Mix[i32] for Num:\n    fn mix(self, x: i32) -> i32: x\n\nimpl Mix[bool] for Num:\n    fn mix(self, x: bool) -> i32: self.n\n\n"
+        for (body, says) in [
+            ("fn f(v: Num) -> i32:\n    Mix::[bool]::mix(v, true)\n", "taken"),
+            ("fn f(v: Num) -> i32:\n    Mix::[bool]::mix(v, 1)\n", "type-mismatch"),
+            ("fn f(v: Num) -> i32:\n    Mix::mix(v, true)\n", "taken"),
+            ("fn f(v: Num) -> i32:\n    Mix::[string]::mix(v, \"\")\n", "unsatisfied-trait-bound"),
+            ("fn f(v: Num) -> i32:\n    Mix::[i32, i32]::mix(v, 1)\n", "argument-count"),
+            ("fn f[T < Mix[bool]](v: T) -> i32:\n    Mix::[bool]::mix(v, true)\n", "taken"),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)

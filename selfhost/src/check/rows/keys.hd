@@ -187,23 +187,28 @@ impl RowKeys:
         match self.rows.get(&row):
             .Some(known) => return *known
             .None => pass
+        made := self.index_of(u, &u.names.pool.row_data(row).keys)
+        if !is_local(row):
+            self.rows[row] = made
+        made
+
+    ## The index of the listed keys `keys`, in their order.
+    pub fn index_of(&mut self, u: &mut Unit, keys: &List[u32]) -> *KeyIndex:
         let mut out = KeyIndex {}
-        for have in u.names.pool.row_data(row).keys:
+        for k in 0..keys.len():
+            have := keys[k]
             out.poisoned = out.poisoned || have == POISON
             _ := out.all.insert(have)
             supers := self.supers_of(u, have)
-            for k in 0..=supers.len():
+            for at in 0..=supers.len():
                 u.work += 1
-                inst := if k == 0: have else: supers[k - 1]
+                inst := if at == 0: have else: supers[at - 1]
                 match u.names.pool.trait_value(inst):
                     .Some(of) =>
                         out.by_trait.get_or_insert(of, Candidates {})
                             .push(&u.names.pool, have, inst)
                     .None => pass
-        made := box(out)
-        if !is_local(row):
-            self.rows[row] = made
-        made
+        box(out)
 
     ## Whether the row `have` entails the row `need` (`req.row.entail`):
     ## it supplies each key, and lists each parameter.

@@ -8,11 +8,44 @@
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.report.{error_value, report}
 use pkg.resolve.item.FnAttrs
+use pkg.syntax.kind.{BLOCK, NAMED_ARGUMENT, SPREAD_EXPR}
 use pkg.tir.body.{L_PARAM, Providers}
 use pkg.types.pool.{EMPTY_LIST, STRING}
 
 # The hidden parameter's name, which no source identifier can spell.
 let SITE: string = "\$site"
+
+# What separates a record's fields.
+let SEPARATOR: string = "\u{1f}"
+
+## Where a text's lines start, and its bytes that continue a character.
+pub struct Lines:
+    starts: List[u32]
+    continued: List[u32]
+
+# The lines of `text`, in one pass.
+fn lines_of(text: string) -> Lines:
+    let mut out = Lines { starts: [0], continued: [] }
+    let at: u32 = 0
+    for b in text.bytes():
+        if b == 10:
+            out.starts.push(at + 1)
+        else if b & 192 == 128:
+            out.continued.push(at)
+        at += 1
+    out
+
+impl Lines:
+    # The line and the column, in characters, of the byte `at`, both from 1.
+    # Cost: a binary search.
+    fn place(&self, at: u32) -> (usize, usize):
+        line := self.starts.partition_point(fn(s): *s <= at)
+        start := self.starts[line - 1]
+        # The characters of the line up to `at` are its bytes less those that
+        # continue one.
+        before := self.continued.partition_point(fn(c): *c < at)
+        first := self.continued.partition_point(fn(c): *c < start)
+        (line, usize(at - start) - (before - first) + 1)
 
 ## Whether a function with these attributes takes its call site's record
 ## (`FnAttrs::takes_site`). One that reads no record takes none.
@@ -32,10 +65,54 @@ fn own_site(ck: &mut Ck, n: usize) -> u32?:
         return .None
     .Some(ck.read_local(l, n)._0)
 
-## The hidden argument of the call `n`.
-pub fn site_arg(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
-    # gap: a job names no file, which the record of a call site holds.
-    own_site(ck, n).ok_or("call that passes its call site")
+## The hidden argument of the call `n`: the enclosing function's own
+## (`fn.caller.chain`), or this site's record, which holds the texts of the
+## arguments `args` when `texts`.
+pub fn site_arg(ck: &mut Ck, n: usize, args: &List[usize], texts: bool) -> u32:
+    match own_site(ck, n):
+        .Some(r) => return r
+        .None => pass
+    # A spread's elements and a trailing block have no texts
+    # (`fn.caller.accessor.args.complete`).
+    bare := !texts || args.any(fn(e): is_whole(ck.src.kind(*e)))
+    record := site_record(ck, n, if bare: [] else: args.clone())
+    ck.b.const_str(record)
+
+fn is_whole(kind: u16) -> bool:
+    kind == SPREAD_EXPR || kind == BLOCK
+
+# The record of the call site `n` (`fn.caller.record`): the root-package bit,
+# which the driver clears elsewhere, its line, column and file, and seven
+# fields for each of `args`: the lines and columns of its start and its end,
+# the name of a named one, its text, and the function that a positional one
+# names.
+fn site_record(ck: &mut Ck, n: usize, args: List[usize]) -> string:
+    let (line, column) = place(ck, ck.src.span(n).lo)
+    let mut fields = ["1", "$line", "$column", ck.m.file]
+    for arg in args:
+        named := ck.src.kind(arg) == NAMED_ARGUMENT
+        e := if named: ck.src.children(arg)[0] else: arg
+        span := ck.src.span(e)
+        for at in [span.lo, span.hi]:
+            let (line, column) = place(ck, at)
+            fields.push("$line")
+            fields.push("$column")
+        fields.push(if named: ck.src.text(ck.first(arg)) else: "")
+        fields.push(ck.src.text.slice(usize(span.lo), usize(span.hi)).replace(SEPARATOR, ""))
+        match ck.named.get(&ck.unwrapped(e)):
+            .Some(def) if !named => fields.push(ck.names.display_name(*def))
+            _ => fields.push("")
+    fields.join(SEPARATOR)
+
+# The line and column of the byte `at` of the module's text.
+fn place(ck: &mut Ck, at: u32) -> (usize, usize):
+    lines := match *ck.m.lines:
+        .Some(found) => found
+        .None =>
+            made := box(lines_of(ck.src.text))
+            *ck.m.lines = .Some(made)
+            made
+    lines.place(at)
 
 ## `Location::caller()` or `Location::caller_args()`, the intrinsic `key`:
 ## its decoder applied to `$site` (`fn.caller.accessor.inside`).

@@ -187,8 +187,7 @@ pub fn facts_body(
     list := listed(&mut ck, &made, items, at)?
     value := facts_value(&mut ck, list, items, ty, at)
     end := ck.b.close_block(root, value, ty, at)
-    *uses = taken_uses(&mut ck)?
-    let mut body = ck.finish(end, taken)?
+    let mut body = ck.finish(end, uses, taken)?
     body.label = to.label.clone()
     .Ok(body)
 
@@ -373,8 +372,8 @@ fn missing_target(ck: &mut Ck, e: usize, n: usize) -> Result[Value, Declined]:
         let (_, t) = ck.expr(e, .None)?
         missing = spoiled(ck, t)
     else:
-        found := match trait_named(ck, base):
-            .Some(def) => member_of_trait(ck, def, name, [], e)
+        found := match trait_named(ck, base)?:
+            .Some(of) => member_of_trait(ck, of, name, [], e)
             .None =>
                 match ck.named_type(base)?:
                     .Some(t) => member_of_type(ck, t, name, e)

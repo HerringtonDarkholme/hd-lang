@@ -7,17 +7,18 @@
 ## body that keeps or lends a reference the constraints' solve (`deps/`).
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
+use pkg.check.deps.asked.{Asked, Stands, asks, of_bound, of_method, of_value, slot_origins}
 use pkg.check.deps.bound.Lives
 use pkg.check.deps.call.{CallSig, Calls}
 use pkg.check.deps.escape.{Escapes, NOWHERE, escape_in, message}
 use pkg.check.deps.exclusive.conflicts
 use pkg.check.deps.fn_flows.Spot
 use pkg.check.deps.fn_inputs.{FnValues, misfit_message}
-use pkg.check.deps.gen.{Facts, Gen, Results, direct}
+use pkg.check.deps.gen.{Facts, Gen, Results, Static, direct}
 use pkg.check.deps.layout.{SlotCounts, Layouts, layouts, referent}
 use pkg.check.deps.path.{Named, own_paths}
 use pkg.check.deps.place.{Path, Places, is_mut}
-use pkg.check.deps.regions.{STATIC_PARAM, STATIC_PROOF}
+use pkg.check.deps.regions.{STATIC_PARAM, STATIC_PROOF, TOP_LEVEL}
 use pkg.check.deps.run_loans.{no_loans, run_loans, runtime_sites}
 use pkg.check.deps.sig.{DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig}
 use pkg.check.deps.words.{Row, Words, lifetime_names}
@@ -25,11 +26,21 @@ use pkg.check.deps.var.Var
 use pkg.check.default.DEFAULT
 use pkg.check.deps.verdict.{misplaced, unscoped}
 use pkg.check.moves.Moved
-use pkg.check.report.report
+use pkg.check.report.{meet_declared, report}
 use pkg.resolve.item.FnSig
 use pkg.syntax.kind.DECORATOR
 use pkg.syntax.token.{IDENT, KW_MUT}
-use pkg.tir.body.{Body, KIND_FN, L_NOT_YET, L_PARAM, LoanSlot, is_const, calls_signature, word}
+use pkg.tir.body.{
+    Body,
+    CHOICE_IMPL,
+    KIND_FN,
+    L_NOT_YET,
+    L_PARAM,
+    LoanSlot,
+    is_const,
+    calls_signature,
+    word,
+}
 use pkg.tir.loans.Loans
 use pkg.tir.slots.taken
 use pkg.tir.tag.{
@@ -45,6 +56,8 @@ use pkg.tir.tag.{
     RETURN,
     STORE,
 }
+use pkg.types.answer.NO_PROOF
+use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
 use pkg.tir.topo.{topology, view}
 use pkg.types.pool.{Pool, VOID}
@@ -294,6 +307,80 @@ fn annotated(ck: &Ck, ls: &mut Layouts) -> Map[u32, List[u32]]:
             out[p] = ids
     out
 
+# What the proofs of the body's bounds ask to be `'static`
+# (`ref.generic.static.impl`): the bounds of each call go to `calls`, and the
+# slots of each value made or converted by one come back.
+#
+# Cost: one visit of the instructions of a body whose proofs ask something.
+fn proved(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls) -> Result[List[Static], Declined]:
+    let mut out: List[Static] = []
+    if !ck.m.bounds.regional && ck.regions.is_empty() && ck.value_regions.is_empty():
+        return .Ok(out)
+    # The header of a delegating block answers for the lifetimes of the field
+    # that its methods forward to (`trait.by.part-impl`).
+    if ck.forwards:
+        return .Ok(out)
+    why := "unproved bound: a proof of a template's member"
+    for (v, goal, proof) in &ck.value_regions:
+        if is_const(v):
+            continue
+        let (x, held) = of_value(ls, goal, proof)
+        found := asks(ls, &mut calls.prover, &x, held).ok_or(why)?
+        # A local reference to the value has a slot of its own before them.
+        before := ls.count(ck.b.body.ty[usize(v)]) - ls.count(goal.self_ty)
+        slots := [for k in 0..ls.count(goal.self_ty) if found.contains(&u32(k)) => k + before]
+        if !slots.is_empty():
+            out.push(Static { value: v, slots, cat: STATIC_PROOF })
+    for i in 0..ck.b.body.len():
+        tag := ck.b.body.tags[i]
+        let mut mine: List[Asked] = []
+        if calls_signature(tag) || tag == NEW_STRUCT || tag == NEW_VARIANT:
+            for x in ck.regions.get(&ck.b.body.syn[i]).map(fn(l): l.clone()).unwrap_or([]):
+                for item in ck.m.u.item(x.from._0):
+                    mine.extend(of_bound(ls, item.own_generics(), &x))
+        if tag == NEW_STRUCT || tag == NEW_VARIANT:
+            made := ck.b.body.ty[i]
+            let .Some((def, args)) = ck.names.pool.adt(made) else:
+                continue
+            mine.retain(fn(x): x.owner == def)
+            if mine.is_empty():
+                continue
+            count := ck.names.pool.list_len(args)
+            params := [for k in 0..count => ck.names.pool.intern_ty(&.Param(def, u16(k)))]
+            whole := ck.applied(def, ck.names.pool.list(&params))
+            let mut by = Stands {}
+            for keys in ls.line_up(whole, made, false):
+                for k in 0..keys.len():
+                    match keys[k]:
+                        .Param(o, p, s) => by.slots.get_or_insert((o, p, s), []).push(u32(k))
+                        _ => pass
+            by.lives = u32(ls.count(made))
+            let mut slots: Set[usize] = Set::new()
+            for x in &mine:
+                held := slot_origins(ls, x, &by)
+                for k in asks(ls, &mut calls.prover, x, held).ok_or(why)?:
+                    if k < by.lives:
+                        _ := slots.insert(usize(k))
+            if !slots.is_empty():
+                out.push(Static { value: word(i), slots: [for k in slots => k], cat: STATIC_PROOF })
+        else if calls_signature(tag) && tag != CALL_VALUE:
+            match ck.b.body.callee(i):
+                .Some(.TraitMethod(trait_, _, self_ty, targs, choice, _)) if (
+                    choice
+                    == CHOICE_IMPL
+                ) =>
+                    arity := ck.m.u.generics_of(trait_).map(fn(g): g.len()).unwrap_or(0)
+                    given := ck.names.pool.list_items(targs).slice(0, arity)
+                    goal := TraitRef { trait_, self_ty, args: ck.names.pool.list(&given) }
+                    bound := ck.names.pool.intern_ty(&.TraitValue(trait_, goal.args, []))
+                    proof := ck.m.bounds.regions(self_ty, bound)
+                    if proof != NO_PROOF:
+                        mine.push(of_method(ls, goal, proof))
+                _ => pass
+            if !mine.is_empty():
+                calls.asked[word(i)] = mine
+    .Ok(out)
+
 ## The run-time loans of the finished body whose root block is `root` and
 ## whose result has type `ret`.
 pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans, Declined]:
@@ -301,15 +388,16 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     for t in &ck.b.body.ty:
         if ck.names.pool.has_ref(*t) && slots.over(&ck.names.pool, *t):
             return .Err("type with too many references")
+    # The check of the written types has the error (`check.stored`).
+    if escaping_types(ck):
+        meet_declared(ck)
     # What this check leaves to the Rust checker, once it has reported the
     # rest.
-    let undone: Declined? = if escaping_types(ck):
-        .Some("local-reference-escapes: written type that keeps a local reference")
-    else:
-        .None
+    let undone: Declined? = .None
     ls := box(layouts(ck.m.u, ck.names.known.suspend))
-    let mut calls = Calls::new(fn_values(ck, &mut *ls, root)?)
+    let mut calls = Calls::new(fn_values(ck, &mut *ls, root)?, ck.m.bounds.prover())
     calls.bounds = ck.fn_bounds.clone()
+    let mut statics = proved(ck, &mut *ls, &mut calls)?
     found := scan(ck, &mut *ls, &mut calls, root)?
     ls.u.work += calls.values.work
     let mut held: List[(u32, u32)] = []
@@ -340,14 +428,13 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     returns := !default && ls.holds(ret)
     # What a top-level binding takes is static: a binding holds only static
     # references (`ref.static.top-level`).
-    let mut globals: List[u32] = []
-    for (v, inferred) in &ck.global_values:
-        if is_const(v) || !ls.holds(b.ty[usize(v)]):
-            continue
-        if !inferred:
-            return .Err("reference in a top-level binding")
-        globals.push(v)
-    if !returns && !found.keeps && !lends && found.closures.is_empty() && globals.is_empty():
+    for v in ck.global_values.clone():
+        if !is_const(v) && ls.holds(b.ty[usize(v)]):
+            # What a closure there captured has its own check.
+            lay := ls.of(b.ty[usize(v)])
+            slots := [for k in &lay.tops if !lay.slots[*k].fun => *k]
+            statics.push(Static { value: v, slots, cat: TOP_LEVEL })
+    if !returns && !found.keeps && !lends && found.closures.is_empty() && statics.is_empty():
         return ended(undone, no_loans())
     let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
     let base = ck.node
@@ -434,7 +521,7 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
         parts,
         changing: changing(ck),
         kept_captures: ck.kept_captures.clone(),
-        globals,
+        statics,
         annotated: annotated(ck, &mut *ls),
     }
     let mut results: List[Results] = []
@@ -567,7 +654,8 @@ fn give['s, R, F < Fn(&'s i32) -> R](s: &'s i32, g: F) -> R:
 """
 
 tests:
-    use pkg.check.alone.{judge, judge_with_fns}
+    use std.testing.assert_equal
+    use pkg.check.alone.{judge, judge_with_fns, linear, told}
 
     it("returns only what its source lends"):
         judge(
@@ -849,6 +937,68 @@ tests:
                     "taken",
                 ),
             ],
+        )
+
+    it("asks what a proof does of the values that a bound takes (`ref.generic.static.impl`)"):
+        let mut wrong: List[string] = []
+        escapes := "local-reference-escapes"
+        whole := "impl[T < 'static] Saved for Wrapped[T]"
+        head := "impl Saved for Wrapped[&'static i32]"
+        for (block, line, says) in [
+            # Its argument, by a bound of the implementation and by its head.
+            (whole, "need(v)", escapes),
+            (whole, "need(s)", ""),
+            (head, "need(v)", escapes),
+            (head, "need(s)", ""),
+            ("impl[A] Saved for (A, &'static i32)", "need((r, k))", ""),
+            ("impl[A] Saved for (A, &'static i32)", "need((k, r))", escapes),
+            ("impl Saved for Wrapped[&'static i32]", "need(Wrapped { value: k })", ""),
+            (whole, "need(Wrapped { value: fn() -> i32: 1 })", ""),
+            (whole, "need(Wrapped { value: fn() -> i32: *r })", escapes),
+            # A receiver.
+            (whole, "_ := v.number()", escapes),
+            (whole, "_ := s.number()", ""),
+            (head, "_ := v.number()", escapes),
+            # A conversion to a trait value.
+            (whole, "let _x: &dyn Saved = &v", escapes),
+            (whole, "let _x: &dyn Saved = &s", ""),
+            # The value of a type whose parameter the bound is of.
+            (whole, "_ := Kept { value: v }", escapes),
+            (whole, "_ := Kept { value: s }", ""),
+            # A method of a block with the bound.
+            (whole, "Bare { value: v }.go()", escapes),
+            (whole, "Bare { value: s }.go()", ""),
+        ]:
+            source := "trait Saved:\n    fn number(&self) -> i32: 7\n\nstruct Wrapped[T]:\n    value: T\n\nstruct Kept[T < Saved]:\n    value: T\n\nstruct Bare[T]:\n    value: T\n\nimpl[T < Saved] Bare[T]:\n    fn go(&self) -> void: pass\n\n$block\n\nfn need[T < Saved](_value: T) -> void: pass\n\nfn f['a](v: Wrapped[&'a i32], s: Wrapped[&'static i32], r: &'a i32, k: &'static i32) -> void:\n    $line\n"
+            found := codes(told([], source))
+            if found != says:
+                wrong.push("$block: $line: $found")
+        assert_equal(wrong, [])
+
+    it("expects a static reference where the implementation's argument is one"):
+        source := "trait Saved[A]:\n    fn take(&self, m: A) -> void\n\nstruct Held:\n    x: i32\n\nimpl Saved[&'static i32] for Held:\n    fn take(&self, m: &'static i32) -> void: pass\n\nfn f['c](v: Held, m: &'c i32) -> void:\n    v.take(m)\n"
+        assert_equal(codes(told([], source)), "static-reference-source")
+
+    it("asks it of the trait's arguments (`ref.lifetime.trait.bound-argument`)"):
+        for (block, mark, says) in [
+            ("impl[U < 'static] Saved[U] for i32", "'static", ""),
+            ("impl[U < 'static] Saved[U] for i32", "'c", "local-reference-escapes"),
+            ("impl Saved[&'static i32] for i32", "'static", ""),
+            ("impl Saved[&'static i32] for i32", "'c", "local-reference-escapes"),
+            ("impl['s] Saved[&'s i32] for i32", "'c", ""),
+        ]:
+            source := "trait Saved[A]\n\n$block\n\nfn look['a, T < Saved[&'a i32]](_v: T, _m: &'a i32) -> void: pass\n\nfn more[U, T < Saved[U]](_v: T, _m: U) -> void: pass\n\nfn f['c](v: i32, m: &$mark i32) -> void:\n"
+            for line in ["look(v, m)", "more(v, m)"]:
+                assert_equal(
+                    codes(told([], "$source    $line\n")),
+                    says,
+                    reason="$block: $mark: $line",
+                )
+
+    it("walks the proof of each bound once"):
+        linear(
+            fn(n: usize) -> string: "trait Saved\n\nstruct Wrapped[T]:\n    value: T\n\nimpl[T < 'static] Saved for Wrapped[T]\n\nfn need[T < Saved](_v: &T) -> void: pass\n\nfn f(v: Wrapped[&'static i32]) -> void:\n${"    need(&v)\n".repeat(n)}",
+            1,
         )
 
     it("lends a pointer from the place it was read from"):
@@ -1274,3 +1424,13 @@ tests:
                 ),
             ],
         )
+
+    # The codes of `told`'s lines.
+    fn codes(rows: string) -> string:
+        [for r in rows.split(", ") => if r.starts_with("declined"): r else: code(r)].join(" ")
+
+    # The code of `line code`.
+    fn code(row: string) -> string:
+        match row.split_once(" "):
+            .Some((_, c)) => c
+            .None => row

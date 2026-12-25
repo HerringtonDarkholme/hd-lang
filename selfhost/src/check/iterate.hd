@@ -54,8 +54,6 @@ pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     let mut values: List[u32] = []
     for k in &kids:
         let (r, t) = ck.expr(*k, .Some(element))?
-        if ck.shallow(t) == NEVER:
-            return .Err("operand that never completes")
         values.push(ck.coerce(r, t, element, *k)?)
     match hint:
         .Some(h) if ck.is_open(element) && ck.class(element) != GENERAL => ck.expect_ty(element, h)?

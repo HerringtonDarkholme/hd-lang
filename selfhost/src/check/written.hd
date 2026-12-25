@@ -171,14 +171,16 @@ pub fn settled(h: &mut Heads, t: u32) -> u32:
     let .Some((head, cycle)) = h.bounds.unsettled else:
         return of
     shown := h.show(head)
-    h.report_depth(
-        0,
-        if cycle:
-            "`$shown` cannot normalize: its associated-type bindings form a cycle that needs `$shown` again"
-        else:
-            too_deep(shown)
-    )
+    h.report_depth(0, unsettled_message(shown, cycle))
     POISON
+
+## What an error says of the projection `shown`, whose bindings need it again
+## or go on past the depth limit.
+pub fn unsettled_message(shown: string, cycle: bool) -> string:
+    if cycle:
+        "`$shown` cannot normalize: its associated-type bindings form a cycle that needs `$shown` again"
+    else:
+        too_deep(shown)
 
 fn too_deep(shown: string) -> string:
     "normalizing `$shown` needs more than 64 nested associated-type bindings"

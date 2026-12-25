@@ -135,6 +135,7 @@ fn forwarder(
         ret: sig.ret,
         # It has no block of its own.
         fn_body: usize(NONE),
+        forwards: true,
         node: part.node,
         self_ty: outer.self_ty,
         gn: generic_scope(m, outer, generics, def, &sig.generics),
@@ -190,8 +191,7 @@ fn forwarder(
             _ => pass
     r := ck.coerce(v, ret, sig.ret, part.node)?
     end := ck.b.close_block(root, r, sig.ret, at)
-    *uses = taken_uses(&mut ck)?
-    ck.finish(end, taken)
+    ck.finish(end, uses, taken)
 
 tests:
     use std.testing.assert_equal

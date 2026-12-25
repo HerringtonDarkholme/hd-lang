@@ -224,8 +224,7 @@ fn annotate_body(
         callee := Member { def: annotate, written: written.clone() }
         _ := ck.call_member(&callee, .None, &args, *e, .None)?
     end := ck.b.close_block(root, NONE, u32(VOID), word(at.node))
-    *uses = taken_uses(&mut ck)?
-    ck.finish(end, taken)
+    ck.finish(end, uses, taken)
 
 tests:
     use std.testing.{assert, assert_equal}

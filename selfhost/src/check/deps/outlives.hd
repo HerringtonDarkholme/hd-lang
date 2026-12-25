@@ -21,8 +21,9 @@ use pkg.types.impls.{ImplTable, ImplView}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, Pool, VOID}
 
-## The lifetimes at each slot of a goal: what each may hold.
-pub type Origins = List[List[u16]]
+## What each slot of a goal may hold, by the caller's own numbers: a header's
+## lifetimes, a call's variables or a value's slots.
+pub type Origins = List[List[u32]]
 
 ## A goal as one type: its subject, then the arguments of its trait.
 pub fn goal_tuple(pool: &mut Pool, subject: u32, args: u32) -> u32:
@@ -116,7 +117,7 @@ pub fn escapes(
             .Param(owner, index, s) if owner == w.owner && usize(index) < w.params.len() =>
                 w.params[usize(index)].get(s).unwrap_or(0)
             _ => 0
-        origins.push(if l == 0 || l == STATIC_LIFETIME: [] else: [l])
+        origins.push(if l == 0 || l == STATIC_LIFETIME: [] else: [u32(l)])
     .Some(!statics(ls, view, proofs, proof, goal, origins)?.is_empty())
 
 # What the head of an implementation binds at one goal: the origins of each
@@ -124,7 +125,7 @@ pub fn escapes(
 # and those at each slot the head writes itself.
 struct Bindings:
     types: Map[u16, u32] = {}
-    lives: Map[u16, List[u16]] = {}
+    lives: Map[u16, List[u32]] = {}
     declared: Origins = []
 
 struct Walk['a]:
@@ -137,7 +138,35 @@ struct Walk['a]:
     # The parameter that each head is, below any wrappers.
     wrapped: Map[u32, u16?] = {}
 
-## The lifetimes that the static requirements of the proof `proof` reach, from
+## The proofs of the goals that a body asks, and the implementations that
+## they name.
+pub struct Prover:
+    view: *ImplView
+    proofs: *Proofs
+    # What each proof asked of a goal with each set of origins.
+    asked: Map[(u32, u32, Origins), Set[u32]?] = {}
+
+pub fn prover(view: *ImplView, proofs: *Proofs) -> Prover:
+    Prover { view, proofs }
+
+impl Prover:
+    ## [`statics`] of the proof `proof`, walked once for calls that are alike.
+    pub fn statics(
+        &mut self,
+        ls: &mut Layouts,
+        proof: u32,
+        goal: u32,
+        origins: Origins,
+    ) -> Set[u32]?:
+        key := (proof, goal, origins)
+        match self.asked.get(&key):
+            .Some(known) => return known.clone()
+            .None => pass
+        found := statics(ls, &*self.view, &*self.proofs, proof, goal, key._2.clone())
+        self.asked[key] = found.clone()
+        found
+
+## The origins that the static requirements of the proof `proof` reach, from
 ## those at each slot of its goal `goal`. `.None` when the proof names what
 ## the units read do not hold.
 pub fn statics(
@@ -147,9 +176,9 @@ pub fn statics(
     proof: u32,
     goal: u32,
     origins: Origins,
-) -> Set[u16]?:
+) -> Set[u32]?:
     let mut w = Walk { ls, view }
-    let mut out: Set[u16] = Set::new()
+    let mut out: Set[u32] = Set::new()
     let mut met: Set[(u32, u32, u32)] = Set::new()
     let mut work = [(proof, goal, w.set(origins))]
     while true:
@@ -186,9 +215,10 @@ impl['a] Walk['a]:
         node: &Proof,
         actual: u32,
         held: u32,
-        out: &mut Set[u16],
+        out: &mut Set[u32],
         work: &mut List[(u32, u32, u32)],
     ) -> void?:
+        self.ls.u.work += 1
         origins := self.sets[usize(held)]
         let .Some(row) = &node.row else:
             for k in &self.ls.of(actual).tops:
@@ -258,7 +288,7 @@ impl['a] Walk['a]:
                 keys := line_up_goal(self.ls, head, actual)
                 let mut types: Map[u16, Origins] = {}
                 for k in 0..keys.len():
-                    let from: List[u16] = origins.get(k).map(fn(o): o.clone()).unwrap_or([])
+                    let from: List[u32] = origins.get(k).map(fn(o): o.clone()).unwrap_or([])
                     match keys[k]:
                         .Decl(d) =>
                             add(&mut out.declared, d, &from)
@@ -354,19 +384,19 @@ impl['a] Walk['a]:
         .Some((actual, self.set(origins)))
 
     # What slot `s` of the type parameter `index` holds.
-    fn held(&self, bound: *Bindings, index: u16, s: usize) -> List[u16]:
+    fn held(&self, bound: *Bindings, index: u16, s: usize) -> List[u32]:
         match bound.types.get(&index):
             .Some(k) =>
                 self.sets[usize(*k)].get(s).map(fn(o): o.clone()).unwrap_or([])
             .None => []
 
 # Adds what slot `k` holds to `out`.
-fn reach(origins: &Origins, k: usize, out: &mut Set[u16]) -> void:
+fn reach(origins: &Origins, k: usize, out: &mut Set[u32]) -> void:
     if k < origins.len():
         for l in &origins[k]:
             _ := out.insert(*l)
 
-fn add(into: &mut Origins, k: usize, from: &List[u16]) -> void:
+fn add(into: &mut Origins, k: usize, from: &List[u32]) -> void:
     while into.len() <= k:
         into.push([])
     into[k].extend(from.clone())

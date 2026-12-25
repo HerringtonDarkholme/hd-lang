@@ -28,7 +28,7 @@ let STD: List[(string, string)] = [
     ),
     (
         "std.num",
-        "pub trait Num\n\npub trait Integer < Num\n\npub trait Signed < Integer\n\nimpl[N < Integer] N:\n    pub fn twice(self) -> bool: true\n    fn hidden(self) -> bool: true\n\nimpl[N < Signed] N:\n    pub fn negative(self) -> bool: true\n",
+        "pub trait Num\n\npub trait Integer < Num\n\npub trait Float < Num\n\npub trait Signed < Integer\n\nimpl[N < Integer] N:\n    pub fn twice(self) -> bool: true\n    fn hidden(self) -> bool: true\n\nimpl[N < Signed] N:\n    pub fn negative(self) -> bool: true\n",
     ),
     ("std.option", "pub struct Home: pass\n"),
     ("std.text", "pub struct Home: pass\n"),

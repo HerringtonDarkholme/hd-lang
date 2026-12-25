@@ -1,0 +1,148 @@
+## The rows that a type holds before they are known. The value of a function
+## that writes no row has its row in its type, and a closure's row holds those
+## of what it calls, but a function's least row is found once each function of
+## its cycle is checked (`req.row.omitted.cycle`). Until then such a row stands
+## as a row parameter of an owner that no declaration has, one for each call
+## or value ([`stand`]), as Rust hd's proxy rows do. Once the rows are found
+## ([`found`]), each type of each body takes them (`needs.fill`).
+##
+## Cost: one entry for each function, arguments and providers that such a row
+## has, and at the end one visit of the types of the module's bodies, if any
+## row was pending.
+use std.collections.Set
+use std.mem.replace
+use pkg.check.rows.keys.RowKeys
+use pkg.check.rows.solve.{Edge, at_args}
+use pkg.resolve.state.Unit
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, Pool, RowData, RowParam}
+
+# The first of the owners of pending rows, past every definition.
+let FIRST: u32 = 0xF0000000
+
+## The rows of one module that are not known yet.
+pub struct Pending:
+    pub edges: List[Edge] = []
+    # The number of each edge without a type still open.
+    pub ids: Map[Edge, u32] = {}
+    ## The edges with a type that the body being checked has not solved.
+    pub open: List[usize] = []
+    ## Whether a message names such a row. Its body is then left out.
+    pub named: bool = false
+
+impl Pending:
+    ## The edge that the row parameter `p` stands for, if it is one.
+    pub fn edge(&self, p: &RowParam) -> Edge?:
+        self.at(p.owner, p.index)
+
+    fn at(&self, owner: u32, index: u16) -> Edge?:
+        if self.holds(owner, index): .Some(self.edges[number(owner, index)].clone()) else: .None
+
+    fn holds(&self, owner: u32, index: u16) -> bool:
+        owner >= FIRST && number(owner, index) < self.edges.len()
+
+    ## The row that stands for `edge`.
+    pub fn stand(&mut self, pool: &mut Pool, edge: Edge) -> u32:
+        open := [edge.args, edge.owner_args].any(fn(l: &u32): pool.has_infer(*l))
+        k := match self.ids.get(&edge):
+            .Some(k) if !open => *k
+            _ => u32(self.edges.len())
+        if usize(k) == self.edges.len():
+            if open:
+                self.open.push(usize(k))
+            else:
+                self.ids[edge.clone()] = k
+            self.edges.push(edge)
+        param := RowParam { owner: FIRST + (k >> 16), index: u16(k & 0xFFFF) }
+        pool.row(&RowData { keys: [], params: [param] })
+
+    ## Ends the check of a body: what it left open is no row's.
+    pub fn end_body(&mut self) -> void:
+        for k in replace(&mut self.open, []):
+            self.edges[k] = Edge { callee: NONE, args: EMPTY_LIST }
+
+    ## Whether the type `t` holds a pending row.
+    pub fn in_type(&self, pool: &mut Pool, t: u32) -> bool:
+        if self.edges.is_empty():
+            return false
+        found := box(false)
+        _ := pool.subst(t, fn(owner: u32, _index: u16) -> u32?:
+            *found = *found || owner >= FIRST
+            .None
+        )
+        *found
+
+fn number(owner: u32, index: u16) -> usize:
+    usize(owner - FIRST) << 16 | usize(index)
+
+## The rows that `pending` stands for, by number and each as the argument of a
+## row parameter, where `rows` holds those of the functions; `NONE` for one of
+## a function without a row there. The
+## arguments of a pending row may hold others, which are found first.
+pub fn found(
+    u: &mut Unit,
+    keys: &mut RowKeys,
+    pending: &Pending,
+    rows: &Map[u32, u32],
+) -> *List[u32]:
+    let out: *mut List[u32] = box([for _ in &pending.edges => NONE])
+    let mut state = [for _ in &pending.edges => 0u8]
+    for first in 0..out.len():
+        let mut work = [first]
+        while true:
+            let .Some(k) = work.last() else:
+                break
+            if state[k] == 2:
+                _ := work.pop()
+                continue
+            e := pending.edges[k].clone()
+            parts := held(u, pending, &e)
+            if state[k] == 0:
+                state[k] = 1
+                work.extend([for p in &parts if state[*p] == 0 => *p])
+                continue
+            state[k] = 2
+            _ := work.pop()
+            let .Some(row) = rows.get(&e.callee).copied() else:
+                continue
+            pool := &mut u.names.pool
+            whole := at_args(pool, &e, row)
+            match put_row(pool, whole, out):
+                .Some(need) =>
+                    less := keys.less(u, need, e.minus)
+                    out[k] = u.names.pool.intern_ty(&.Row(less))
+                .None => pass
+    out
+
+# The numbers of the pending rows among the arguments of `e`.
+fn held(u: &mut Unit, pending: &Pending, e: &Edge) -> List[usize]:
+    let met: *mut Set[usize] = box(Set::new())
+    for list in [e.args, e.owner_args]:
+        for t in u.names.pool.list_items(list):
+            _ := u.names.pool.subst(t, fn(owner: u32, index: u16) -> u32?:
+                if owner >= FIRST:
+                    _ := met.insert(number(owner, index))
+                .None
+            )
+    [for k in &*met if *k < pending.edges.len() => *k]
+
+## What the parameter `index` of `owner` becomes, with `lacks` set for a row
+## that was not found.
+pub fn argument(rows: *List[u32], owner: u32, index: u16, lacks: *mut bool) -> u32?:
+    if owner < FIRST:
+        return .None
+    match rows.get(number(owner, index)):
+        .Some(t) if t != NONE => .Some(t)
+        _ =>
+            *lacks = true
+            .None
+
+## `row` with the rows `found` in place of the pending ones; `.None` when one
+## of them was not found.
+pub fn put_row(pool: &mut Pool, row: u32, found: *List[u32]) -> u32?:
+    lacks := box(false)
+    made := pool.subst_row(
+        row,
+        fn(owner: u32, index: u16) -> u32?: argument(found, owner, index, lacks)
+    )
+    if *lacks: .None else: .Some(made)
