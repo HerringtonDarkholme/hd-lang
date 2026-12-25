@@ -364,20 +364,6 @@ pub struct Input<'a> {
     /// their read modes, `Drop`s and exit sets and decides no count itself
     /// (`docs/compiler/tir-v2.md`, "The ownership passes").
     pub own_cx: &'a (dyn hd_tir::own::OwnCx + Sync),
-    /// The whole-program scan (`hd_opt::whole::mutation_targets`): concrete
-    /// types whose existing heap objects can be written, or `None` when any
-    /// may. Called only for closed-world optimized release links.
-    pub mutation_targets: &'a (dyn Fn() -> Option<hd_base::HashSet<Ty>> + Sync),
-    /// The flag methods on a call cycle (`hd_opt::whole::coinductive_flags`,
-    /// `annot.bound.recursive.flag`): each one's code answers a call made
-    /// while the same instance is evaluating with `true`.
-    pub coinductive_flags: &'a hd_base::HashSet<Hash128>,
-    /// The bang instances that complete at once
-    /// (`hd_opt::whole::completes_at_once`, #2419): a bang call of one is
-    /// a plain call of its body, not a suspension point.
-    pub ready: &'a hd_base::HashSet<Hash128>,
-    /// Closed-world drive methods for which every possible target completes at once.
-    pub ready_slots: &'a hd_base::HashSet<DefId>,
     /// The store of emitted units a dev link reads and fills (#2423),
     /// `None` where a link may not share one.
     pub units: Option<&'a dyn UnitStore>,
@@ -969,10 +955,6 @@ fn link_hooked(
         features: input.features,
         host_refs: input.host_refs,
         own_cx: input.own_cx,
-        mutation_targets: input.mutation_targets,
-        coinductive_flags: input.coinductive_flags,
-        ready: input.ready,
-        ready_slots: input.ready_slots,
         // The store's body hashes are of the bodies before the hook.
         units: None,
         ported: input.ported,
@@ -1042,7 +1024,6 @@ fn link_prepared(
         facts.track_origins = track_origins;
     }
     facts.open_world = session.is_some() || matches!(input.entry, Entry::Inputs(_));
-    facts.ready.clone_from(input.ready);
     // ruled out: hd_driver collects every REPL input, the only open-world
     // link, with all slots (`pkg.mono.collect`'s `open_world`), so a later
     // input's call finds every slot it numbers.
@@ -1070,10 +1051,7 @@ fn link_prepared(
             facts.never_insts.insert(key);
         }
     }
-    let targets = (input.release() && input.optimized() && !m.open_world)
-        .then(|| (input.mutation_targets)())
-        .flatten()
-        .map(std::sync::Arc::new);
+    let targets = input.collected.whole.written.clone();
     let _acyclic = cycle::mutation_targets(targets.clone());
     // A pool thread keeps one layout cache for this link's maps, as the
     // link's own thread has its own (`hd_layout::cached_for_run`).
@@ -1084,7 +1062,6 @@ fn link_prepared(
     let span = hd_base::trace::span("phase", || "link: emit prepare".to_owned());
     let written = address_globals(input, &mut m, session.is_some(), previous, layouts)?;
     const_globals(input, &mut m, session.is_some(), previous, &written)?;
-    drive::collect(input, &mut m);
     let groups = emit::BodyGroups::new(input.collected.table.item.len(), input.order, input.body);
     // A dev or release link takes each unit whose key and reads are
     // unchanged from the store, and stores each unit it emits (#2423,

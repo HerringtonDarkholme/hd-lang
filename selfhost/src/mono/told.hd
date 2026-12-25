@@ -11,6 +11,7 @@ use pkg.mono.instances.SourceAt
 use pkg.mono.keys.Sub
 use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected, SlotRecv, Target}
 use pkg.mono.value.Value
+use pkg.mono.whole.Whole
 use pkg.tir.wire.tell_body
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
@@ -250,10 +251,29 @@ impl Teller:
                 .None => pass
         self.flag(out.threads)
 
-## Writes `out` after `w`; whether every type and body it names has a wire
-## form.
+    # The lists of `Whole` in order, an instance by its row.
+    fn whole(&mut self, f: &Whole) -> void:
+        self.flag(f.written.is_some())
+        match &f.written:
+            .Some(types) =>
+                self.out.len(types.len())
+                for t in types:
+                    self.ty_of(*t)
+            .None => pass
+        for rows in [&f.cyclic, &f.ready]:
+            self.out.len(rows.len())
+            for k in rows:
+                self.out.u32(*k)
+        for methods in [&f.ready_slots, &f.driven, &f.blocking, &f.drive_only]:
+            self.out.len(methods.len())
+            for m in methods:
+                self.def_of(*m)
+
+## Writes `out` and what its scans `found` after `w`; whether every type and
+## body it names has a wire form.
 pub fn tell(
     out: &Collected,
+    found: &Whole,
     pool: *mut Pool,
     paths: *mut Paths,
     told: *mut Told,
@@ -265,6 +285,7 @@ pub fn tell(
     for k in 0..out.table.len():
         t.instance(out, k)
     t.rest(out)
+    t.whole(found)
     t.tables.tell(paths, told, w)
     w.len(t.targets.len())
     w.append(t.calls.bytes)

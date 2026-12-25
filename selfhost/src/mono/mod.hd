@@ -42,4 +42,5 @@ pub use self.{
     useful_cases,
     value,
     vtables,
+    whole,
 }

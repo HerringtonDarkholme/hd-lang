@@ -12,6 +12,7 @@ use pkg.mono.asked.asked
 use pkg.mono.collect.{Roots, Stopped, collect}
 use pkg.mono.stable.ZERO
 use pkg.mono.told.tell
+use pkg.mono.whole.whole
 use pkg.opt.cleanup.Cleaner
 use pkg.opt.pipeline.{Knobs, Pipeline}
 use pkg.opt.sroa.ColdSpill
@@ -373,14 +374,16 @@ impl Stage:
         out.u32(row)
         out.bytes
 
-    # Every instance a program reaches (`pkg.mono.collect`). The job is
+    # Every instance a program reaches (`pkg.mono.collect`), then what its
+    # link reads of the whole (`pkg.mono.whole`). The job is
     # tables, the entry's row or `NONE`, the rows of the inits, the further
-    # roots, each an item's row and its arguments', and two bytes: whether
+    # roots, each an item's row and its arguments', two bytes: whether
     # each init is a root of the host boundary, and whether later inputs
-    # extend the program. The result is what `pkg.mono.told` writes; or why
+    # extend the program; the row of the item whose polls a test holds, or
+    # `NONE`; and whether the link asks which types the program writes. The result is what `pkg.mono.told` writes; or why
     # collection stopped and where.
     fn collected(&self, r: &mut Reader) -> List[u8]:
-        let .Some(roots) = self.roots(r) else:
+        let .Some((roots, held, closed)) = self.roots(r) else:
             return flagged(FAILED, "the job does not read")
         let .Some(program) = asked(
             &self.build,
@@ -398,13 +401,23 @@ impl Stage:
         out.u8(MADE)
         match made:
             .Ok(program) =>
+                program := box(program)
+                found := match whole(build.pool, env, program, closed, held):
+                    .Ok(found) => found
+                    .Err(stop) =>
+                        self.stopped(&Stopped { stop }, &mut out)
+                        return out.bytes
+                unknown := build.take_declined()
+                if !unknown.is_empty():
+                    return flagged(DECLINED, unknown)
                 out.u8(COLLECTED)
-                if !tell(&program, build.pool, build.paths, build.told, build.tables(), &mut out):
+                tables := build.tables()
+                if !tell(&*program, &found, build.pool, build.paths, build.told, tables, &mut out):
                     return flagged(DECLINED, "a program with no wire form")
             .Err(why) => self.stopped(&why, &mut out)
         out.bytes
 
-    fn roots(&self, r: &mut Reader) -> Roots?:
+    fn roots(&self, r: &mut Reader) -> (Roots, u32, bool)?:
         t := self.build.read(r)?
         let mut roots = Roots { entry: t.def(r.u32()) }
         for _ in 0..r.count():
@@ -413,7 +426,9 @@ impl Stage:
             roots.extra.push((t.def(r.u32())?, t.list(r.u32())?))
         roots.joined_inputs = r.u8() != 0
         roots.open_world = r.u8() != 0
-        if r.ok(): .Some(roots) else: .None
+        held := t.def(r.u32()).unwrap_or(NONE)
+        closed := r.u8() != 0
+        if r.ok(): .Some((roots, held, closed)) else: .None
 
     # Why collection stopped, a byte, its words, and the instruction it was
     # at: tables, its item's row or `NONE`, whether its node is a derive

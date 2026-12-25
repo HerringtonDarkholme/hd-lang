@@ -20,15 +20,13 @@ impl Env<'_> {
     /// name the instance it calls: no instance of a method lends a
     /// parameter such a call passes with a count, and a caller that read it
     /// as lent gives it a count of its own.
-    pub(crate) fn own_program(&self, instances: &hd_opt::whole::Instances<'_>) {
+    pub(crate) fn own_program<'b>(&self, bodies: impl Iterator<Item = &'b Body>) {
         let Some(all) = &self.run.summaries else {
             return;
         };
         let mut unnamed = hd_base::HashSet::default();
-        for &id in instances.order {
-            if let Some(b) = (instances.body)(id).filter(|b| b.kind == BodyKind::DeriveInstance) {
-                self.unnamed_calls(b, &mut unnamed);
-            }
+        for b in bodies.filter(|b| b.kind == BodyKind::DeriveInstance) {
+            self.unnamed_calls(b, &mut unnamed);
         }
         all.recorded.lent_after_collection(|&(item, _), lent| {
             let owner = hd_base::DefId::from_raw(

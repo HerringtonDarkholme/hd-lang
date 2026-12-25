@@ -12210,6 +12210,7 @@ impl Run<'_> {
             // A REPL input's tables serve later inputs' calls too, as
             // the link's open world does (`hd_wasm` `Facts::open_world`).
             open_world: self.session.is_some() || matches!(self.goal, Goal::ReplInput { .. }),
+            held: self.scenario_hold(p).map(|(item, _)| item),
         });
         drop(reach);
         // Bodies decode as collection reaches them: a body whose bytes did
@@ -12405,13 +12406,12 @@ impl Run<'_> {
         }
         {
             let c = &full.collected;
-            let body = |id| self.collected_body(p, c, id);
             let _span = phase("link: own program");
-            env.own_program(&hd_opt::whole::Instances {
-                table: &c.table,
-                order: &full.order,
-                body: &body,
-            });
+            env.own_program(
+                full.order
+                    .iter()
+                    .filter_map(|&id| self.collected_body(p, c, id)),
+            );
         }
         let bounds: Vec<(usize, usize)> = std::iter::once(0)
             .chain(cuts.iter().copied())
@@ -12560,6 +12560,7 @@ impl Run<'_> {
                 extra: &roots,
                 joined_inputs: false,
                 open_world: false,
+                held: None,
             });
             let result = if p.bodies.bad.load(std::sync::atomic::Ordering::Relaxed) {
                 Err(NotImplemented::bug(
@@ -13761,13 +13762,12 @@ impl Run<'_> {
     fn own_program(&self, p: &ProgramTables, env: &Env<'_>, out: &mut CollectOut) {
         {
             let c = &out.collected;
-            let body = |id| self.collected_body(p, c, id);
             let _span = phase("link: own program");
-            env.own_program(&hd_opt::whole::Instances {
-                table: &c.table,
-                order: &out.order,
-                body: &body,
-            });
+            env.own_program(
+                out.order
+                    .iter()
+                    .filter_map(|&id| self.collected_body(p, c, id)),
+            );
         }
         out.collected
             .decide_lending(&|item, args| env.decided_lent_mask(env.node(item, args)));
@@ -14102,18 +14102,6 @@ impl Run<'_> {
                 self.features.default
             };
             let link_units = self.link_units(p, env, &body);
-            let instances = hd_opt::whole::Instances {
-                table: &c.collected.table,
-                order: &c.order,
-                body: &body,
-            };
-            let mutation_targets = || hd_opt::whole::mutation_targets(&self.pool, env, &instances);
-            let coinductive_flags =
-                hd_opt::whole::coinductive_flags(env, &instances, &c.collected.calls);
-            let ready = hd_opt::whole::completes_at_once(env, &instances, &c.collected, &|item| {
-                entry.held(item).is_some()
-            });
-            let ready = self.stage(Stage::Collect, ready)?;
             // How each type counts and its shape, once per run
             // (`hd_layout::shims`). The answers are read under a shared
             // lock; a miss computes under the memo's lock.
@@ -14180,10 +14168,6 @@ impl Run<'_> {
                 features,
                 host_refs: &c.host_refs,
                 own_cx: env,
-                mutation_targets: &mutation_targets,
-                coinductive_flags: &coinductive_flags,
-                ready: &ready.instances,
-                ready_slots: &ready.slots,
                 units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
                 ported: &ported,
             };

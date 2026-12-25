@@ -596,6 +596,31 @@ pub struct Collected {
     /// A program that starts threads (`thread_spawn`): its heap is shared
     /// (`module.rt.thread.heap`).
     pub threads: bool,
+    pub whole: Whole,
+}
+
+/// What the link reads of a whole program, found once it is collected
+/// (`selfhost/src/mono/whole.hd`).
+#[derive(Debug, Default)]
+pub struct Whole {
+    /// The concrete types whose existing heap objects the program can write
+    /// (`crates/hd_wasm/DESIGN.md` §23.28); `None` when any may be, as in a
+    /// link that is not an optimized release of a closed program.
+    pub written: Option<Arc<HashSet<Ty>>>,
+    /// The flag methods on a call cycle (`annot.bound.recursive.flag`): each
+    /// one's code answers a call made while the same instance is evaluating
+    /// with `true`.
+    pub cyclic: HashSet<Hash128>,
+    /// The bang instances that complete at once (#2419): a bang call of one
+    /// is a plain call of its body, not a suspension point.
+    pub ready: HashSet<Hash128>,
+    /// The trait methods whose every implementation is one.
+    pub ready_slots: HashSet<DefId>,
+    /// The trait methods awaited through a trait value, those a `block_on`
+    /// drives there, and those with no other use there (§23.39).
+    pub driven: HashSet<DefId>,
+    pub blocking_driven: HashSet<DefId>,
+    pub drive_only: HashSet<DefId>,
 }
 
 impl Collected {

@@ -140,7 +140,8 @@ fn compute(input: &Input<'_>, id: InstId) -> Option<Params> {
 /// its flag early: those keep the leaf result.
 fn compute_ret(input: &Input<'_>, b: &hd_tir::ir::Body, id: InstId) -> Option<Mem> {
     let t = &input.collected.table;
-    if b.kind != hd_tir::ir::BodyKind::Fn || input.coinductive_flags.contains(&t.key[id.idx()]) {
+    if b.kind != hd_tir::ir::BodyKind::Fn || input.collected.whole.cyclic.contains(&t.key[id.idx()])
+    {
         return None;
     }
     let (item, args) = (t.item[id.idx()], t.args[id.idx()]);

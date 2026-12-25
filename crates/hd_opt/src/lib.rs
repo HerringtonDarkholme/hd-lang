@@ -2,13 +2,11 @@
 //! flags, knobs and content key, and the table that picks one per (engine
 //! target, level); the optimizations that rewrite
 //! TIR before the ownership passes (`inline`), and after them (`prove`,
-//! `select`); and the whole-program
-//! analyses whose result a backend consumes (`whole`). It depends on `hd_mono`, never the
-//! reverse, and never on `hd_wasm`.
+//! `select`). It depends on `hd_mono`, never the reverse, and never on
+//! `hd_wasm`.
 
 pub mod inline;
 pub mod passes;
 pub mod prove;
 pub mod static_data;
 pub mod steps;
-pub mod whole;

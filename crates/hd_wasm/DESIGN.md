@@ -1373,8 +1373,8 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   may end before the frame does.
 - **Completed at once**. A bang instance whose points
   are all bang calls of instances that complete at once completes at
-  once itself (`hd_opt::whole::completes_at_once`, the greatest fixed
-  point over the bang-call edges; `Input::ready`). A bang call of one is
+  once itself (`selfhost/src/mono/whole.hd`, the greatest fixed point over
+  the bang-call edges; `hd_mono::Whole::ready`). A bang call of one is
   no suspension point: the caller calls its body's fresh path with frame
   0 and drops the 0 it hands back (`Em::await_ready`), so a caller whose
   points are all such calls has no state and no frame either. Its other
@@ -2039,8 +2039,7 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   walk does not know). A reference to a type nothing writes is followed
   into its referent's contents instead. Which types may be written is a
   whole-program fact: a closed-world release build reads it from
-  `hd_opt::whole::mutation_targets` (`cycle::mutation_targets`,
-  `hd_wasm/src/lib.rs`), and every other build treats every reference
+  collection (`selfhost/src/mono/whole.hd`, `hd_mono::Whole::written`), and every other build treats every reference
   as writable. A path through values alone is acyclic, even
   when it revisits its own type. Construction holds older values; a write
   first copies a shared collection buffer or value cell. That copy keeps

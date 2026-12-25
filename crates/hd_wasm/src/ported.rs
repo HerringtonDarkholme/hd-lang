@@ -480,9 +480,11 @@ impl Making<'_, '_> {
         let to = dyn_value::called_trait(input, trait_, targs);
         Some(DynCall {
             slot: hd_tir::ir::u32_of(slot),
-            drive: (drivable && m.driven.contains(&method)).then(|| index(false)),
-            blocking: (drivable && m.blocking_driven.contains(&method)).then(|| index(true)),
-            ready: input.ready_slots.contains(&method),
+            drive: (drivable && input.collected.whole.driven.contains(&method))
+                .then(|| index(false)),
+            blocking: (drivable && input.collected.whole.blocking_driven.contains(&method))
+                .then(|| index(true)),
+            ready: input.collected.whole.ready_slots.contains(&method),
             suspends,
             owned,
             transfers,
@@ -1765,8 +1767,11 @@ fn item_flags(input: &Input<'_>, m: &Module, id: InstId, key: Hash128, item: Def
         (input.entry.root(item), flags::ROOT),
         (input.entry.held(item).is_some(), flags::HELD),
         (input.entry.held(item) == Some(true), flags::HELD_ACTIVE),
-        (input.coinductive_flags.contains(&key), flags::COINDUCTIVE),
-        (input.ready.contains(&key), flags::READY),
+        (
+            input.collected.whole.cyclic.contains(&key),
+            flags::COINDUCTIVE,
+        ),
+        (input.collected.whole.ready.contains(&key), flags::READY),
         (hd_mono::has_row_params(input.env, item), flags::ROW_PARAMS),
         (m.indirect_params[id.idx()].is_some(), flags::INDIRECT),
         (m.init_insts.contains(&key), flags::INIT),

@@ -259,11 +259,6 @@ impl<'i, 'a> Keys<'i, 'a> {
             slot_consts,
             init_values,
             open_world,
-            driven,
-            blocking_driven,
-            drive_only,
-            // ruled out: the identical Input::ready set is hashed below.
-            ready: _,
             runtime,
             // ruled out: Module::inst records keyed reads; numeric indices belong to this link.
             inst_of: _,
@@ -311,7 +306,8 @@ impl<'i, 'a> Keys<'i, 'a> {
         h.hash(gates.key());
         h.u8(input.features.bits());
         h.str(&format!("{:?} {:?}", runtime, input.float_ops));
-        for set in [driven, blocking_driven, drive_only] {
+        let whole = &input.collected.whole;
+        for set in [&whole.driven, &whole.blocking_driven, &whole.drive_only] {
             sorted(&mut h, set.iter().map(|&d| env.path_hash(d)));
         }
         let mut addressed: Vec<_> = addressed.iter().collect();
@@ -362,9 +358,9 @@ impl<'i, 'a> Keys<'i, 'a> {
         if let Some(targets) = targets {
             sorted(&mut h, targets.iter().map(|&t| canon(&mut memo, t)));
         }
-        sorted(&mut h, input.coinductive_flags.iter().copied());
-        sorted(&mut h, input.ready.iter().copied());
-        sorted(&mut h, input.ready_slots.iter().map(|&d| env.path_hash(d)));
+        sorted(&mut h, whole.cyclic.iter().copied());
+        sorted(&mut h, whole.ready.iter().copied());
+        sorted(&mut h, whole.ready_slots.iter().map(|&d| env.path_hash(d)));
         let link = h.finish();
 
         // Each trait's convertible types, hashed once.
