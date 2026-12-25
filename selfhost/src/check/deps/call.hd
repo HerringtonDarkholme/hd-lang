@@ -145,6 +145,9 @@ pub struct Calls:
     ## By call, the bounds it takes whose proofs ask for `'static`.
     pub asked: Map[u32, List[Asked]] = {}
     pub prover: Prover
+    ## By call, the reference slots that its written type arguments write
+    ## `'static`, each by its position (`ref.static.form`).
+    pub written: Map[u32, List[(usize, List[usize])]] = {}
     # The structs whose fields were read, and the bodies of the defaults
     # among them that make what they refer to.
     owners: Set[u32] = Set::new()
@@ -730,6 +733,7 @@ impl Calls:
                 kept = [for _ in &slots => FLOW]
             params.push((ty, slots))
             cats.push(kept)
+        self.fix_written(ls, b, i, callee, &took, &mut links)
         proved := self.proved(ls, word(i), &took)?
         if !proved.is_empty():
             for p in 0..params.len():
@@ -801,6 +805,38 @@ impl Calls:
                 scoped: fns.scoped,
             },
         )
+
+    # Links what call `i` of `callee` passes where a type argument writes
+    # `'static` with it.
+    fn fix_written(
+        &self,
+        ls: &mut Layouts,
+        b: &Body,
+        i: usize,
+        callee: (u32, (&FnSig)?),
+        took: &Took,
+        links: &mut List[Link],
+    ) -> void:
+        let (.Some(written), (def, .Some(sig))) = (self.written.get(&word(i)), callee) else:
+            return
+        targs := match b.callee(i):
+            .Some(.Item(_, targs)) => ls.u.names.pool.list_items(targs)
+            .Some(.TraitMethod(_, _, _, targs, _, _)) => ls.u.names.pool.list_items(targs)
+            .None => return
+        # An argument stands for a parameter that has a name.
+        named := [for k in 0..sig.generics.len() if !sig.generics[k].anonymous => k]
+        before := targs.len().saturating_sub(sig.generics.len())
+        for (position, slots) in written:
+            let .Some(k) = named.get(position) else:
+                continue
+            let .Some(t) = targs.get(before + k) else:
+                continue
+            at := ls.of(t).written_slots()
+            for s in slots:
+                let .Some(slot) = at.get(*s) else:
+                    continue
+                for v in took.at(def, u16(k), slot):
+                    links.push((v, .Life(STATIC)))
 
     # The variables of call `i` that the proofs of its bounds ask to be
     # `'static` (`ref.generic.static.impl`). `took` is what its type
