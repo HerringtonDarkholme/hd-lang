@@ -59,6 +59,9 @@ pub fn let_pattern(
             seen.list.push(Pattern { at: word(clause), what: .Wild })
             arms.push(Arm { pattern: word(seen.list.len() - 1), guard: NONE })
         .None => pass
+    if seen.broken:
+        ck.scopes[ck.scopes.len() - 1].extend(names)
+        return .Ok(())
     # Alone, a pattern takes every value (`flow.let.refutable.else`); before
     # an `else`, it does not (`flow.let.else.unreachable`).
     ck.covered(&seen.list, &arms)?

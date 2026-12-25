@@ -20,7 +20,6 @@
 # write of each body the port accepts.
 use pkg.check.body.{Checked, Declined, check_module}
 use pkg.check.header.module_errors
-use pkg.check.part.{ANNOTATE_CHECK, DECLARATION_FACTS, DERIVED}
 use pkg.check.report.encode_rows
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
@@ -73,9 +72,6 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
         errors.blob(&encode_rows(&own))
         checked := check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k])
         for c in &checked:
-            # The Rust checker does not ask for these yet.
-            if [DERIVED, DECLARATION_FACTS, ANNOTATE_CHECK].contains(&c.part):
-                continue
             rows.u32(word(k))
             rows.u32(tables.def(&names.paths, c.def))
             rows.u8(c.part)

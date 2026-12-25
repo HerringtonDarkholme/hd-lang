@@ -12,7 +12,7 @@
 use std.collections.Set
 use pkg.check.closures.call_value
 use pkg.check.body.{Ck, Declined, Value}
-use pkg.check.report.report
+use pkg.check.report.{error_value, report, settled_type, shown, spoiled}
 use pkg.syntax.kind.{CALL_EXPR, SPREAD_EXPR, SUSPEND_EXPR, TRAILING_CALL_EXPR, TYPE_ARGS_EXPR}
 use pkg.tir.body.{L_PARAM, L_READ, Providers, READ_USE, is_const, takes_call_loans}
 use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, CALL_VALUE, ITEM_REF}
@@ -97,6 +97,11 @@ pub fn await_cold(ck: &mut Ck, v: u32, result: u32, n: usize) -> Result[Value, D
 ## the tuple of their results. `join(..)` is that as a suspension itself.
 pub fn join_tasks(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Declined]:
     if args.iter().any(fn(e): ck.src.kind(*(*e)) == SPREAD_EXPR):
+        if args.len() != 1:
+            # `req.combinator.join-list.only`.
+            says := "`join` takes either its tasks as direct arguments or one spread of a list of tasks"
+            report(ck, "type-mismatch", n, says)
+            return .Ok(error_value(ck, n))
         return join_list(ck, args, n)
     if args.len() > JOIN_CHILDREN:
         return .Err("join of too many tasks")
@@ -106,13 +111,19 @@ pub fn join_tasks(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, De
     let mut refs: List[u32] = []
     let mut inputs: List[u32] = []
     let mut results: List[u32] = []
+    let broken = false
     for e in args:
         let (v, t) = ck.expr(*e, .None)?
         let .Some(result) = result_of(ck, t) else:
-            return .Err("task that is no suspension")
+            # `req.combinator.all-argument`.
+            no_task(ck, t, *e, "in argument: expected a cold suspension")?
+            broken = true
+            continue
         refs.push(v)
         inputs.push(ck.infer.resolve(&mut ck.names.pool, t))
         results.push(result)
+    if broken:
+        return .Ok(error_value(ck, n))
     elems := ck.names.pool.list(&results)
     joined := ck.names.pool.product(elems, NONE)
     if !bang:
@@ -120,19 +131,26 @@ pub fn join_tasks(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, De
     tasks := ck.b.record(&refs)
     .Ok((ck.b.emit(AWAIT_ALL, NONE, tasks, joined, ck.syn(n)), joined))
 
+# The value at `e` of the type `t` is not the task that `join` takes.
+fn no_task(ck: &mut Ck, t: u32, e: usize, says: string) -> Result[void, Declined]:
+    if spoiled(ck, t):
+        return .Ok(())
+    found := settled_type(ck, t)?
+    report(ck, "type-mismatch", e, "$says, found ${shown(ck, found)}")
+    .Ok(())
+
 # `join!(tasks...)`: a call of std's `all_list!` engine, which the task
 # list goes to. Without a bang its frame is kept
 # (`Ck::await_join_list`).
 fn join_list(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Declined]:
-    if args.len() != 1:
-        return .Err("join of tasks and a spread")
     syn := ck.syn(n)
     let (v, t) = ck.expr(ck.parts(args[0])[0], .None)?
     tasks := ck.infer.resolve(&mut ck.names.pool, t)
     let .Some(task) = ck.names.pool.sole_arg(tasks, ck.names.known.list) else:
         return .Err("task list that is no list")
     let .Some(result) = result_of(ck, task) else:
-        return .Err("task that is no suspension")
+        no_task(ck, tasks, args[0], "in spread: expected a list of cold suspensions")?
+        return .Ok(error_value(ck, n))
     if ck.names.pool.has_infer(result) || ck.names.pool.ref_slots(result) != 0:
         return .Err("join of an open type")
     joined := ck.names.pool.applied(ck.names.known.list, result)

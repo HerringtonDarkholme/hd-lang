@@ -9,7 +9,7 @@
 ## Cost: a visit an argument, and for a named one or a spread the
 ## parameters.
 use pkg.check.body.{Ck, Declined, Member}
-use pkg.check.report.{joined, stand_in}
+use pkg.check.report.{error_value, joined, report, settled_type, shown, spoiled, stand_in}
 use pkg.check.closures.{bounded, wanted}
 use pkg.check.lends.Lent
 use pkg.check.localfn.local_default
@@ -150,8 +150,8 @@ fn argument(ck: &mut Ck, c: &Member, f: &Formals, k: usize, e: usize) -> Result[
         .None => pass
     if joins && ck.shallow(t) != ck.shallow(formal):
         if written != LITERAL_EXPR && written != STRING_EXPR:
-            joined(ck, t, formal, e)?
-            return stand_in(ck, r, formal, e)
+            if !joined(ck, t, formal, e)?:
+                return stand_in(ck, r, formal, e)
     ck.coerce(r, t, formal, e)
 
 # The call of the default of the parameter after `earlier`.
@@ -199,12 +199,24 @@ pub fn spread(ck: &mut Ck, whole: usize, types: &List[u32]) -> Result[List[u32],
     t := ck.infer.resolve(&mut ck.names.pool, t0)
     if ck.shallow(t) == NEVER || ck.is_open(t):
         return .Err("spread of an unknown type")
-    let .Some((elems, rest)) = ck.names.pool.product_parts(t) else:
-        return .Err("spread of no tuple")
-    if rest != NONE:
-        return .Err("spread of a rest tuple")
-    if elems.len() != types.len():
-        return .Err("spread of another length")
+    if ck.names.pool.sole_arg(t, ck.names.known.list).is_some():
+        return .Err("positional-spread-needs-vararg: a list before no vararg")
+    parts := ck.names.pool.product_parts(t)
+    let elems: List[u32] = match &parts:
+        .Some((elems, rest)) if rest == NONE && elems.len() == types.len() => elems.clone()
+        _ =>
+            if !spoiled(ck, t):
+                found := shown(ck, settled_type(ck, t)?)
+                says := if parts.is_some():
+                    "in spread: the remaining inputs are ${types.len()} values, found $found"
+                else:
+                    "in spread: expected a tuple, found $found"
+                report(ck, "type-mismatch", whole, says)
+            v := error_value(ck, whole)._0
+            let mut out: List[u32] = []
+            for want in types:
+                out.push(stand_in(ck, v, *want, whole)?)
+            return .Ok(out)
     let mut out: List[u32] = []
     for k in 0..elems.len():
         v := ck.b.field(r, u32(k), READ_USE, elems[k], ck.syn(e))
@@ -232,7 +244,7 @@ tests:
             ("add(1, y=2, y=3)", "parameter given twice"),
             ("add(1, 2, w=3)", "named argument of no parameter"),
             ("add(1, 2, 3, 4)", "argument count"),
-            ("add((1, 2, 3, 4)...)", "spread of another length"),
-            ("add(1, 2, true...)", "spread of no tuple"),
+            ("add((1, 2, 3, 4)...)", "refused"),
+            ("add(1, 2, true...)", "refused"),
         ]:
             assert_equal(verdict("${head}fn f() -> i32:\n    $call\n"), says, reason=call)

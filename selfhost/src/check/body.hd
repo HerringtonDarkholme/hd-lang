@@ -136,6 +136,7 @@ use pkg.check.suspend.{
 }
 use pkg.check.using.{direct_call, register, using_stmt}
 use pkg.check.vararg.vararg
+use pkg.check.unmatched.{bind_poisoned, tuple_fits}
 use pkg.check.useful.{MATCH_WORK, usefulness}
 use pkg.resolve.locals.Locals
 use pkg.resolve.lower.{fill_type_args, ty as lower_ty}
@@ -845,6 +846,8 @@ pub struct Patterns:
     # that moves.
     pub names: Set[u32] = Set::new()
     pub moves: bool = false
+    # Whether an error of a pattern is reported: the match is not judged.
+    pub broken: bool = false
     # The type of each name that takes a reference to its payload, and
     # whether that is a `&mut` (`ref.match.borrow`).
     pub borrowed: Map[u32, (u32, bool)] = {}
@@ -1266,7 +1269,7 @@ impl Ck:
 
     # Whether a value of the solved type `t`, which the port checks, copies.
     pub fn carry(&mut self, t: u32) -> Result[bool, Declined]:
-        if t == VOID || t == NEVER:
+        if t == VOID || t == NEVER || spoiled(self, t):
             return .Ok(true)
         self.assume()
         self.m.contained.check(&mut *self.m.bounds, t)?
@@ -1710,7 +1713,7 @@ impl Ck:
             if self.discards(t):
                 return .Err("discarded must-use value")
             if void_tail && t != VOID && t != NEVER:
-                void_final(self, t, kids[0])?
+                void_final(self, v, t, kids[0])?
             return .Ok(if t == NEVER: NEVER else: VOID)
         if kind == FN_DECL:
             local_fn(self, s)?
@@ -4197,6 +4200,12 @@ impl Ck:
         count := arms.len()
         if !spans.is_empty():
             self.guards.push(Guards { matched: sr, spans })
+        if seen.broken:
+            ty := if all_never && count > 0: NEVER else: site
+            v := error_value(self, n)._0
+            if closes:
+                self.close_join(site)
+            return .Ok((stand_in(self, v, ty, n)?, ty))
         self.covered(&seen.list, &arms)?
         let mut record = [self.decided(seen, arms, (sr, subject, whole), n)?]
         record.extend(suites)
@@ -4313,6 +4322,10 @@ impl Ck:
     ) -> Result[u32, Declined]:
         kind := self.src.kind(p)
         let mut t = self.infer.resolve(&mut self.names.pool, t0)
+        if spoiled(self, t):
+            bind_poisoned(self, p, seen)?
+            seen.list.push(Pattern { at: word(p), what: .Wild })
+            return .Ok(word(seen.list.len() - 1))
         seen.moving[t] = self.moves(t)?
         let below = lent
         if kind != WILDCARD_PATTERN && kind != BINDING_PATTERN:
@@ -4432,11 +4445,9 @@ impl Ck:
         seen: &mut Patterns,
     ) -> Result[What, Declined]:
         subs := self.src.children(p)
-        if subs.is_empty():
-            return .Err("empty tuple pattern")
-        let .Some((elems, rest)) = self.names.pool.product_parts(t) else:
-            return .Err("tuple pattern of another type")
-        if rest != NONE || elems.len() != subs.len():
+        if !tuple_fits(self, p, t, seen)?:
+            return .Ok(.Wild)
+        let .Some((elems, _)) = self.names.pool.product_parts(t) else:
             return .Err("tuple pattern of another type")
         let mut parts: List[Part] = []
         for k in 0..subs.len():

@@ -6,6 +6,7 @@
 ## its own and advances it through a `&mut` to it.
 ##
 ## Cost: two solves of the loop's goals, and the pattern's match.
+use pkg.check.report.error_value
 use pkg.check.body.{Ck, Declined, Patterns, Value}
 use pkg.check.bounds.CHOICE_BUILTIN
 use pkg.check.decide.{Arm, Part, Pattern}
@@ -171,7 +172,8 @@ pub fn for_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
     let mut seen = Patterns {}
     bound := ck.pattern(pattern, item, .None, &mut seen)?
     # `flow.for.pattern.irrefutable`: it matches every item.
-    ck.covered(&seen.list, &[Arm { pattern: bound, guard: NONE }])?
+    if !seen.broken:
+        ck.covered(&seen.list, &[Arm { pattern: bound, guard: NONE }])?
     block := ck.b.open_block()
     entry := ck.paths.here()
     _ := ck.block_value(body, .Some(VOID))?
@@ -195,7 +197,10 @@ pub fn for_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
     arms := [Arm { pattern: top - 2, guard: NONE }, Arm { pattern: top - 1, guard: NONE }]
     seen.moving[option] = ck.moves(option)?
     seen.moving[next.ty] = ck.moves(next.ty)?
-    choose := ck.decided(seen, arms, (next.value, next.ty, false), n)?
+    choose := if seen.broken:
+        error_value(ck, n)._0
+    else:
+        ck.decided(seen, arms, (next.value, next.ty, false), n)?
     record := ck.b.record(&[choose, first, last])
     _ := ck.b.emit(MATCH, next.value, record, VOID, at)
     whole := ck.b.close_block(round, NONE, VOID, at)
