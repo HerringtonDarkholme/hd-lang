@@ -3,7 +3,9 @@
 ## each item in full, with no anchors, navigation or layout markup
 ## (`cli.doc.markdown.agents`).
 use pkg.doc.items.{ImplHead, Item, Lifecycle, Section, Signature, fact_note}
+use pkg.doc.markdown.{Spanned, events}
 use pkg.doc.text.with_examples
+use std.text.StringBuilder
 
 ## The lines of `text`, each with its newline (`split_inclusive('\n')`).
 pub fn lines_inclusive(text: string) -> List[string]:
@@ -88,121 +90,64 @@ pub fn nest_headings(md: string, by: usize) -> string:
         out += line
     out
 
-## Keeps the author's Markdown, dropping link destinations and replacing
-## documentation shortcuts `` [`NAME`] `` with the name `resolve` gives
-## (`markup::plain`). Fenced code is copied as written. A scan over the
-## lines and, within each, over its characters; an opening bracket or
-## backtick run with no end is looked for once more to the line's end.
+## Keeps the author's Markdown, dropping the destinations of links and
+## naming what each shortcut `` [`NAME`] `` means, as `resolve` gives it.
+## Code and other text stay as written. Cost: one parse and one copy.
 pub fn plain(text: string, resolve: fn(string) -> string?) -> string:
     if !text.contains("["):
         return text
-    let mut out = ""
-    let fence: string? = .None
-    for line in lines_inclusive(text):
-        t := line.trim_start()
-        let marker: string? = .None
-        if t.starts_with("```"):
-            marker = .Some("```")
-        else if t.starts_with("~~~"):
-            marker = .Some("~~~")
-        match fence:
-            .Some(open) =>
-                if marker == .Some(open):
-                    fence = .None
-                out += line
-                continue
-            .None => pass
-        if marker.is_some():
-            fence = marker
-            out += line
-            continue
-        out += plain_line(line, resolve)
-    out
-
-# One line of prose: links reduced to their labels, shortcuts resolved.
-fn plain_line(line: string, resolve: fn(string) -> string?) -> string:
-    bytes := line.to_utf8()
+    found := events(text, false)
+    # The links and images that say in place where they go. `[a][b]` and
+    # `<a>` say nothing a reader has not in front of them.
+    let mut drops: List[bool] = [for _ in &found => false]
+    let mut open: List[usize] = []
+    for (n, e) in found.iter().enumerate():
+        match &e.event:
+            .Start(.Link(_, _)) => open.push(n)
+            .Start(.Image(_, _)) => open.push(n)
+            .End(tag) =>
+                match tag:
+                    .Link(_, _) => close(text, &found, n, &mut open, &mut drops)
+                    .Image(_, _) => close(text, &found, n, &mut open, &mut drops)
+                    _ => pass
+            _ => pass
     let mut out = ""
     let at: usize = 0
-    let i: usize = 0
-    while i < bytes.len():
-        b := bytes[i]
-        if b == 0x60:
-            # A code span: a run of backticks closed by an equal run.
-            let run = i
-            while run < bytes.len() && bytes[run] == 0x60:
-                run += 1
-            width := run - i
-            let close = run
-            let found = false
-            while close < bytes.len():
-                if bytes[close] == 0x60:
-                    let end = close
-                    while end < bytes.len() && bytes[end] == 0x60:
-                        end += 1
-                    if end - close == width:
-                        found = true
-                        close = end
-                        break
-                    close = end
-                else:
-                    close += 1
-            if !found:
-                i = run
-                continue
-            # `[` + code span + `]` is a shortcut.
-            name := line.slice(run, close - width)
-            if (
-                i > at
-                && bytes[i - 1] == 0x5B
-                && close < bytes.len()
-                && bytes[close] == 0x5D
-                && width == 1
-            ):
-                if (
-                    !name.contains(" ")
-                    && !name.contains("[")
-                    && !name.contains("]")
-                    && !name.contains("`")
-                ):
-                    out += line.slice(at, i - 1)
-                    shown := resolve(name).unwrap_or(name)
-                    out += "`$shown`"
-                    at = close + 1
-                    i = close + 1
-                    continue
-            i = close
-            continue
-        if b == 0x5B:
-            # `[label](destination)` or `![label](destination)`.
-            let depth: usize = 0
-            let k = i
-            let label_end: usize? = .None
-            while k < bytes.len():
-                if bytes[k] == 0x5B:
-                    depth += 1
-                else if bytes[k] == 0x5D:
-                    depth -= 1
-                    if depth == 0:
-                        label_end = .Some(k)
-                        break
-                k += 1
-            match label_end:
-                .Some(e) =>
-                    if e + 1 < bytes.len() && bytes[e + 1] == 0x28:
-                        let p = e + 2
-                        while p < bytes.len() && bytes[p] != 0x29:
-                            p += 1
-                        if p < bytes.len():
-                            start := if i > at && bytes[i - 1] == 0x21: i - 1 else: i
-                            out += line.slice(at, start)
-                            out += line.slice(i + 1, e)
-                            at = p + 1
-                            i = p + 1
-                            continue
-                .None => pass
-        i += 1
-    out + line.slice(at, line.len())
+    for (n, e) in found.iter().enumerate():
+        match &e.event:
+            .Start(_) if drops[n] =>
+                out += text.slice(at, e.lo)
+                at = e.lo + (if text.slice(e.lo, e.hi).starts_with("!"): 2 else: 1)
+            .End(_) if drops[n] =>
+                out += text.slice(at, e.lo)
+                at = e.hi
+            .Code(name) if e.lo > at && is_shortcut(text, e, name.clone()) =>
+                out += text.slice(at, e.lo - 1)
+                out += "`${resolve(name.clone()).unwrap_or(name.clone())}`"
+                at = e.hi + 1
+            _ => pass
+    out + text.slice(at, text.len())
+
+# Marks the link that ends at event `n` when a `(` is after its text.
+fn close(
+    text: string,
+    found: &List[Spanned],
+    n: usize,
+    open: &mut List[usize],
+    drops: &mut List[bool],
+) -> void:
+    let .Some(start) = open.pop() else:
+        return
+    if text.slice(found[n].lo, found[n].hi).starts_with("]("):
+        drops[start] = true
+        drops[n] = true
+
+# Whether the code span `e` is all that a pair of brackets holds, and may
+# be a name.
+fn is_shortcut(text: string, e: &Spanned, name: string) -> bool:
+    if !text.slice(0, e.lo).ends_with("[") || !text.slice(e.hi, text.len()).starts_with("]"):
+        return false
+    !(name.contains(" ") || name.contains("[") || name.contains("]") || name.contains("`"))
 
 ## Writes one line for each lifecycle mark, with its message
 ## (`cli.doc.lifecycle.markdown`). `render` resolves the message's links.
@@ -298,7 +243,9 @@ pub struct Cx:
 ## One module's Markdown page, and the byte ranges of its sections for a
 ## named lookup.
 pub struct Page:
+    ## The page's text, once `done` is called.
     pub md: string = ""
+    out: *mut StringBuilder = StringBuilder.new()
     ## The anchor of each section and its range in `md`. A type's range
     ## is recorded after its methods and each method's before impls.
     pub sections: List[(string, (usize, usize))] = []
@@ -310,19 +257,36 @@ pub struct Page:
     pub hidden: Map[string, string] = {}
 
 impl Page:
+    pub fn new() -> Page:
+        Page {}
+
+    ## Adds text as it stands.
+    pub fn add(&mut self, text: string) -> void:
+        self.out.push(text)
+
+    ## Whether nothing is written yet.
+    pub fn is_empty(&self) -> bool:
+        self.out.len() == 0
+
+    ## Ends the page's text.
+    pub fn done(&mut self) -> void:
+        self.md = self.out.build()
+
     pub fn heading(&mut self, level: usize, anchor: string) -> usize:
-        start := self.md.len()
+        start := self.out.len()
         self.level = level
-        self.md += "${"#".repeat(level)} `$anchor`\n\n"
+        self.add("${"#".repeat(level)} `$anchor`\n\n")
         start
 
     pub fn text(&mut self, md: string) -> void:
         if md.trim() != "":
             at := if self.level > 1: self.level else: 1
-            self.md += nest_headings(unmark(md), at) + "\n\n"
+            self.add(nest_headings(unmark(md), at) + "\n\n")
 
     fn marks(&mut self, marks: &List[Lifecycle], cx: &Cx) -> void:
-        write_marks(&mut self.md, marks, cx.render)
+        let mut lines = ""
+        write_marks(&mut lines, marks, cx.render)
+        self.add(lines)
 
     ## The head of an inherent `impl` block of `it`, before its first
     ## method (`cli.doc.impls.blocks`): with the block's documentation, or
@@ -332,7 +296,7 @@ impl Page:
         decl := &it.section.signature.text
         if head.text == *decl || (head.doc.trim() == "" && !adds_bounds(head.text, *decl)):
             return
-        self.md += "`${head.text}`\n\n"
+        self.add("`${head.text}`\n\n")
         self.level = 2
         self.text((cx.render)(with_examples(head.doc)))
 
@@ -340,17 +304,17 @@ impl Page:
     ## and fact type; its start offset.
     pub fn section(&mut self, level: usize, s: &Section, cx: &Cx) -> usize:
         start := self.heading(level, s.anchor)
-        self.md += "```hd\n"
+        self.add("```hd\n")
         for note in &s.annotations:
-            self.md += note.text + "\n"
-        self.md += s.signature.text + "\n```\n\n"
+            self.add(note.text + "\n")
+        self.add(s.signature.text + "\n```\n\n")
         self.marks(&s.marks, cx)
         self.text((cx.render)(with_examples(s.doc)))
         # A fact type's `@annotate` line follows its text, under its own
         # label, not above the declaration (`cli.doc.annotations.fact`).
         match &s.fact:
             .Some(fact) =>
-                self.md += "**Fact type.**\n\n```hd\n${fact.text}\n```\n\n"
+                self.add("**Fact type.**\n\n```hd\n${fact.text}\n```\n\n")
                 self.text((cx.render)(fact_note(fact, &s.signature)))
             .None => pass
         start
@@ -359,6 +323,7 @@ impl Page:
 ## each item in `entries`, with their members and implementation lines
 ## (`cli.doc.page.exports`, `cli.doc.item.headings`). `argument` is the
 ## module's `hd doc` name, `impls` the trait implementations of each item.
+## The caller adds the index and calls `done`.
 pub fn module_page(
     argument: string,
     module_doc: string,
@@ -369,7 +334,7 @@ pub fn module_page(
     cxs: &List[Cx],
 ) -> Page:
     let mut page = Page {}
-    page.md += "# Module `$argument`\n\n"
+    page.add("# Module `$argument`\n\n")
     page.marks(module_marks, top)
     page.text((top.render)(with_examples(module_doc)))
     for n in 0..entries.len():
@@ -381,6 +346,7 @@ pub fn module_page(
             if shown_in_declaration(member):
                 let mut alone = Page {}
                 _ := alone.section(3, member, cx)
+                alone.done()
                 page.hidden[member.anchor.clone()] = alone.md
                 continue
             if member.block != block:
@@ -391,13 +357,13 @@ pub fn module_page(
                             page.block_head(&it.blocks[b], it, cx)
                     .None => pass
             at := page.section(3, member, cx)
-            page.sections.push((member.anchor.clone(), (at, page.md.len())))
+            page.sections.push((member.anchor.clone(), (at, page.out.len())))
         heads := &impls[n]
         for head in heads:
-            page.md += "- ${head.line()}\n"
+            page.add("- ${head.line()}\n")
         if heads.len() > 0:
-            page.md += "\n"
-        page.sections.push((it.section.anchor.clone(), (start, page.md.len())))
+            page.add("\n")
+        page.sections.push((it.section.anchor.clone(), (start, page.out.len())))
     page
 
 tests:
@@ -439,6 +405,10 @@ tests:
             "See `pkg.total` and the guide and `nope`.",
         )
         assert_equal(plain("```hd\n[`total`](x)\n```\n", names), "```hd\n[`total`](x)\n```\n")
+        assert_equal(
+            plain("[a `b](c)` ![d [e](f)\n  *g*](<h i> \"j\") [k][l] <m:n>\n\n    [o](p)", names),
+            "[a `b](c)` d e\n  *g* [k][l] <m:n>\n\n    [o](p)",
+        )
         assert_equal(plain("not `[`plain`]` here", names), "not `[`plain`]` here")
 
     it("adds an impl head only for a bound the declaration lacks"):
@@ -468,7 +438,7 @@ tests:
                 derived: true,
             },
         )
-        page := module_page(
+        let mut page = module_page(
             "pkg",
             "Tools for the shop.",
             &[],
@@ -485,6 +455,7 @@ tests:
             "- `impl Eq for Line` (derived)\n\n",
             "## `total`\n\n```hd\npub fn total(\n    prices: List[i32],\n) -> i32\n```\n\nAdds the prices.\n\nDoes not compile (type-mismatch):\n```hd\nx := total(1)  # error: type-mismatch\n```\n\n",
         ]
+        page.done()
         let at: usize = 0
         for w in &want:
             let .Some(found_at) = page.md.slice(at, page.md.len()).find(*w) else:

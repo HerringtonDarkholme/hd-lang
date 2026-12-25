@@ -124,7 +124,7 @@ fn detail(
     all: bool,
 ) -> string?:
     anchor := it.section.anchor
-    let mut page = Page {}
+    let mut page = Page.new()
     cx := Cx { render: fn(t): render_in(ex, source.clone(), t) }
     let section = fn(page: &mut Page, level: usize, s: &Section) -> void:
         let mut s = s.clone()
@@ -136,7 +136,7 @@ fn detail(
             for s in &it.members:
                 if s.anchor == wanted:
                     section(&mut page, 3, s)
-            if page.md == "":
+            if page.is_empty():
                 let mut at: (usize, usize)? = .None
                 for entry in &it.section.signature.inline:
                     if entry._1 == key:
@@ -144,7 +144,7 @@ fn detail(
                         break
                 let (lo, hi) = at?
                 _ := page.heading(3, wanted)
-                page.md += "```hd\n${it.section.signature.text.slice(lo, hi).trim()}\n```\n"
+                page.add("```hd\n${it.section.signature.text.slice(lo, hi).trim()}\n```\n")
         .None =>
             section(&mut page, 2, &it.section)
             let block: usize? = .None
@@ -163,12 +163,15 @@ fn detail(
                 if all:
                     section(&mut page, 3, s)
                 else:
-                    page.md += entry(
-                        ex,
-                        source.clone(),
-                        "$path${s.anchor.slice(anchor.len(), s.anchor.len())}",
-                        s,
+                    page.add(
+                        entry(
+                            ex,
+                            source.clone(),
+                            "$path${s.anchor.slice(anchor.len(), s.anchor.len())}",
+                            s,
+                        ),
                     )
+    page.done()
     .Some(page.md.trim_end() + "\n")
 
 # The detail of `item` (`name` or `Type.name`) of `module`.

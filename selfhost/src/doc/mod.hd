@@ -1,1 +1,1 @@
-pub use self.{build, directory, entry, exports, html, items, lookup, md, site, text}
+pub use self.{build, directory, entry, exports, html, items, lookup, markdown, md, site, text}

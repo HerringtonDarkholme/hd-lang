@@ -40,7 +40,7 @@ pub struct Built:
 ## marks a std module, whose path is already its full path.
 pub fn module_markdown(ex: *mut Exports, p: &Package, full: string, foreign: bool) -> Built:
     let .Some(r) = ex.reader_of(full.clone()) else:
-        return Built { page: Page {}, summary: "" }
+        return Built { page: Page.new(), summary: "" }
     let std = foreign || p.root == "std"
     let mut listed: List[(string, Item)] = [for it in items(&*r, p.private, std) => (
         full.clone(),
@@ -104,7 +104,8 @@ pub fn module_markdown(ex: *mut Exports, p: &Package, full: string, foreign: boo
         &top,
         &cxs,
     )
-    page.md += index_md(ex, p, full.clone(), &top)
+    page.add(index_md(ex, p, full.clone(), &top))
+    page.done()
     Built { page, summary: summary(module_doc) }
 
 ## The Markdown index of a page: the re-exports whose declarations are on
