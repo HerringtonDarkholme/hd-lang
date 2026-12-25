@@ -4042,10 +4042,11 @@ impl Ck:
         name_used(self, found, token)
         .Some(found)
 
-    # The written type argument list of the call `n`, for an error of it.
+    # The written type argument list of the call `n`, for an error of it. The
+    # callee may be in parentheses (`expr.paren.group`).
     pub fn type_list(&self, n: usize) -> usize:
         # A pipe's step without an argument list is the callee itself.
-        callee := if self.src.kind(n) == CALL_EXPR: self.parts(n)[0] else: n
+        callee := if self.src.kind(n) == CALL_EXPR: self.unwrapped(self.parts(n)[0]) else: n
         if self.src.kind(callee) == TYPE_ARGS_EXPR: self.parts(callee)[1] else: n
 
     # Whether the type that `head` names writes `'static`, itself or in the
