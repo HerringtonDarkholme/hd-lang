@@ -388,10 +388,10 @@ mod call_proof_cache_tests {
             generic.bound_lifetimes.push(vec![7]);
             let signature = FnSig::simple(vec![generic], Vec::new(), Ty::VOID);
             assert_eq!(checker.bound_inputs(&signature, 0), &[7]);
-            assert_eq!(checker.bound_inputs(&signature, 1), &[]);
-            assert_eq!(checker.bound_inputs(&signature, u16::MAX), &[]);
+            assert!(checker.bound_inputs(&signature, 1).is_empty());
+            assert!(checker.bound_inputs(&signature, u16::MAX).is_empty());
             let empty = FnSig::simple(Vec::new(), Vec::new(), Ty::VOID);
-            assert_eq!(checker.bound_inputs(&empty, 0), &[]);
+            assert!(checker.bound_inputs(&empty, 0).is_empty());
         });
     }
 }

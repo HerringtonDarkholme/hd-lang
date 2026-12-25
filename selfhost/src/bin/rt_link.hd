@@ -5,7 +5,7 @@
 #
 # prints the line `rt HEX`. Its static data starts at the address STATICS and
 # its table slots at SLOT; each export has the name that the function has in a
-# program. The test `tests/std.test.mjs` puts them in place of the ones that
+# program. The test `tests/std.test.ts` puts them in place of the ones that
 # the compiler wrote, and runs the program with the real std.
 use std.cli.{Args, args}
 use std.collections.Set

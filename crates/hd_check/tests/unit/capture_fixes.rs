@@ -35,7 +35,7 @@ fn capture_fix_index_and_fresh_names_are_linear_and_warm_queries_scan_nothing() 
                     width + i,
                 ).unwrap();
             }
-            let parsed = hd_syntax::parse(text.as_bytes());
+            let parsed = hd_testkit::parse(text.as_bytes());
             assert!(parsed.diagnostics.is_empty());
             let source = Src {
                 parse: &parsed,
@@ -80,7 +80,7 @@ fn non_declarations_and_missing_parameters_do_not_direct_an_edit() {
     with_checker(|checker| {
         let names = checker.cx().names;
         let text = include_str!("programs/capture_fixes/non-declarations.hd");
-        let parsed = hd_syntax::parse(text.as_bytes());
+        let parsed = hd_testkit::parse(text.as_bytes());
         assert!(parsed.diagnostics.is_empty());
         let source = Src {
             parse: &parsed,
@@ -119,7 +119,7 @@ fn copy_names_skip_body_identifiers_with_linear_width_and_collision_depth() {
                         writeln!(text, "{word} := +0").unwrap();
                     }
                 }
-                let parsed = hd_syntax::parse(text.as_bytes());
+                let parsed = hd_testkit::parse(text.as_bytes());
                 assert!(parsed.diagnostics.is_empty());
                 let source = Src {
                     parse: &parsed,

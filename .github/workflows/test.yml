@@ -240,7 +240,10 @@ jobs:
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2.9.3
-        # Only main saves; a branch restores main's entry. Branch copies
+        # Only main and lane/batch save; another branch restores main's entry.
+        # Every landing is tested on lane/batch, and main then skips the same
+        # tree, so with main alone nothing was saved: 41 of 51 compiles missed
+        # in run 51724817289, whose diff held no Rust. Branch copies
         # pushed the repository past its 10 GB cache limit (10.37 GB,
         # 4.8 GB of it branch and tag copies, 2026-11-28), which evicted
         # main's sccache objects: Windows hit 8 of 30 (#2437).
@@ -248,7 +251,7 @@ jobs:
         # differ between images, and 12 of 62 host jobs found no cache for
         # that alone (2026-12-02, #2559).
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch' }}
           add-rust-environment-hash-key: false
           key: ${{ steps.deps.outputs.key }}
 
@@ -276,11 +279,12 @@ jobs:
       # starting, and then every compile failed (run 45182764260).
       - name: Use sccache
         shell: bash
-        # Only main writes objects: a branch's objects serve that branch alone
+        # Only main and lane/batch write objects (as in Cache Rust build): any
+        # other branch's objects serve that branch alone
         # and pushed the cache past 10 GB (4.4 GB of 10.7 GB, 2026-11-29),
         # evicting main's, so a branch build compiled twice as long.
         env:
-          SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
+          SCCACHE_GHA_RW_MODE: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch') && 'READ_WRITE' || 'READ_ONLY' }}
         run: |
           export SCCACHE_GHA_ENABLED=true
           if sccache --start-server; then
@@ -512,9 +516,9 @@ jobs:
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2.9.3
-        # Only main saves, as in Build.
+        # Only main and lane/batch save, as in Build.
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch' }}
           add-rust-environment-hash-key: false
           key: ${{ steps.deps.outputs.key }}
 
@@ -534,11 +538,12 @@ jobs:
       # starting, and then every compile failed (run 45182764260).
       - name: Use sccache
         shell: bash
-        # Only main writes objects: a branch's objects serve that branch alone
+        # Only main and lane/batch write objects (as in Cache Rust build): any
+        # other branch's objects serve that branch alone
         # and pushed the cache past 10 GB (4.4 GB of 10.7 GB, 2026-11-29),
         # evicting main's, so a branch build compiled twice as long.
         env:
-          SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
+          SCCACHE_GHA_RW_MODE: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch') && 'READ_WRITE' || 'READ_ONLY' }}
         run: |
           export SCCACHE_GHA_ENABLED=true
           if sccache --start-server; then
@@ -667,9 +672,9 @@ jobs:
           timeout 30 hd fmt --check
           # One cold release build of the whole port, about 100 s and growing.
           timeout 280 hd test --release --engine wasmtime
-          timeout 150 node --test tests/rt.test.mjs tests/tasks.test.mjs
+          timeout 150 node --test tests/rt.test.ts tests/tasks.test.ts
           # Its own compiler run may take 120 s.
-          timeout 150 node --test tests/std.test.mjs
+          timeout 150 node --test tests/std.test.ts
 
       # The last release builds the compiler's stages (selfhost/STAGE0): a
       # source that needs a newer `hd` could start no new checkout. It is
@@ -1014,11 +1019,12 @@ jobs:
       # starting, and then every compile failed (run 45182764260).
       - name: Use sccache
         shell: bash
-        # Only main writes objects: a branch's objects serve that branch alone
+        # Only main and lane/batch write objects (as in Cache Rust build): any
+        # other branch's objects serve that branch alone
         # and pushed the cache past 10 GB (4.4 GB of 10.7 GB, 2026-11-29),
         # evicting main's, so a branch build compiled twice as long.
         env:
-          SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
+          SCCACHE_GHA_RW_MODE: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch') && 'READ_WRITE' || 'READ_ONLY' }}
         run: |
           export SCCACHE_GHA_ENABLED=true
           if sccache --start-server; then
@@ -1097,9 +1103,9 @@ jobs:
       - name: Cache Rust build
         id: rust-cache
         uses: Swatinem/rust-cache@v2.9.3
-        # Only main saves, as in Build.
+        # Only main and lane/batch save, as in Build.
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch' }}
           add-rust-environment-hash-key: false
           key: ${{ needs.dedupe.outputs.deps }}
 
@@ -1173,11 +1179,12 @@ jobs:
       # starting, and then every compile failed (run 45182764260).
       - name: Use sccache
         shell: bash
-        # Only main writes objects: a branch's objects serve that branch alone
+        # Only main and lane/batch write objects (as in Cache Rust build): any
+        # other branch's objects serve that branch alone
         # and pushed the cache past 10 GB (4.4 GB of 10.7 GB, 2026-11-29),
         # evicting main's, so a branch build compiled twice as long.
         env:
-          SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
+          SCCACHE_GHA_RW_MODE: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch') && 'READ_WRITE' || 'READ_ONLY' }}
         run: |
           export SCCACHE_GHA_ENABLED=true
           if sccache --start-server; then

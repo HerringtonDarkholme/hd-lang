@@ -9,7 +9,7 @@ use hd_types::InternPool;
 #[test]
 fn error_shapes_align_with_resolved_fields_and_ignore_other_declarations() {
     let text = include_str!("inputs/error_queries.hd");
-    let parsed = hd_syntax::parse(text.as_bytes());
+    let parsed = hd_testkit::parse(text.as_bytes());
     assert!(parsed.is_ok(), "{:?}", parsed.diagnostics);
     let src = Src {
         parse: &parsed,

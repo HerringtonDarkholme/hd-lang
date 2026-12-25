@@ -541,7 +541,7 @@ reported as `trait-resolution-depth`.
 
 ### 4.13 The Stage Frame
 
-The front stage (#3389, `hd_driver::selfhost`) is one hd program that
+The front stage (#3384, `hd_driver::selfhost`) is one hd program that
 holds the ported parser and resolver: the `selfhost` package's executable
 `front-stage`. It stands in for `build_unit` and the encoding after it
 (`Run::unit_iface`) when `HD_SELFHOST` names `resolve`, and for the lexer
