@@ -1656,6 +1656,10 @@ impl Ck:
                     return as_dyn(self, (v, g), tv, w, n)
                 if self.infer.unify(pool, from, to).is_some():
                     return .Err("reference conversion")
+                # Types that meet and still differ hold function types of
+                # other rows or lifetimes, which are not compared yet.
+                if self.infer.resolve(pool, from) != self.infer.resolve(pool, to):
+                    return .Err("function type behind a reference")
                 if counted == other:
                     # A shared reference to a type still open here is a
                     # conversion, though none may be left once it is solved

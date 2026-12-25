@@ -833,6 +833,8 @@ pub fn fitted(ck: &mut Ck, v: u32, got: u32, want: u32, n: usize) -> Result[u32,
         return .Ok(v)
     if ck.names.pool.has_infer(g) || ck.names.pool.has_infer(w):
         return .Err("function type still open")
+    if !varies(ck, g, w)?:
+        return .Err("function type of another variance")
     .Ok(ck.b.coerce(C_ROW_SUBSUME, NONE, v, want, ck.syn(n)))
 
 ## Whether a value of the function type `got` goes where one of `want` is
@@ -1174,3 +1176,17 @@ tests:
                 ),
             ],
         )
+
+    it("leaves function types whose inner rows differ to Rust hd"):
+        # `types.variance.function`: only the outer row widens.
+        head := "trait Db\n\ntrait Clock\n\n"
+        other := "function type of another variance"
+        for (got, want, says) in [
+            ("fn() -> void", "fn() -> void \$ Db", "taken"),
+            ("fn() -> (fn() -> void \$ Db)", "fn() -> (fn() -> void \$ Db) \$ Clock", "taken"),
+            ("fn() -> (fn() -> void \$ Db)", "fn() -> (fn() -> void \$ Db + Clock)", other),
+            ("fn(fn() -> void \$ Db) -> void", "fn(fn() -> void) -> void", other),
+            ("fn(fn() -> void) -> void", "fn(fn() -> void \$ Db) -> void", other),
+            ("*(fn() -> void)", "*(fn() -> void \$ Db)", "function type behind a reference"),
+        ]:
+            assert_equal(verdict("${head}fn f(m: $got) -> $want:\n    m\n"), says, reason=got)

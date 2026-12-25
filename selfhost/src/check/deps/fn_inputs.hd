@@ -40,7 +40,7 @@ use pkg.tir.body.{
     is_const,
     word,
 }
-use pkg.tir.loans.local_read
+use pkg.tir.facts.local_read
 use pkg.tir.tag.{
     CALL_VALUE,
     CLOSURE,
@@ -330,8 +330,10 @@ pub struct FnValues:
     needs: Map[(u32, usize), List[u32]] = {}
     # By part, one past the last input that has a variable.
     ends_at: Map[u32, usize] = {}
-    # Whether a value holds a part of its own type, which has no end.
-    pub endless: bool = false
+    ## Why the body is left to Rust hd: a value holds a part of its own type,
+    ## which has no end, or a called function value has no type declared where
+    ## this looks, as one in a tuple or a list.
+    pub left: string? = .None
     ## The parts, needs and limits that were looked at, for the cost tests.
     pub work: usize = 0
     fields: Map[u32, *List[List[u32]]] = {}
@@ -756,7 +758,7 @@ impl FnValues:
             else if self.ends(ls, b.local_ty[usize(id)], path):
                 self.local(ls, b, id, path, &mut made.own, &mut next)
             else:
-                self.endless = true
+                self.left = .Some("function value within a recursive type")
             for p in &next:
                 made.next.push(self.node(*p))
             for (_, var) in &made.own:
@@ -1364,6 +1366,8 @@ impl FnValues:
                 self.local_source(b, id, &mut next)
             else:
                 self.source(ls, b, id, &mut next)
+            if source.is_none() && next.is_empty():
+                self.left = .Some("call of a function value of no known declaration")
             for x in next:
                 m := of.node(x)
                 of.above[usize(m)].push(n)
@@ -1499,7 +1503,7 @@ impl FnValues:
                     leaves.push((n, x))
                 continue
             if !self.ends(ls, b.local_ty[usize(l)], path):
-                self.endless = true
+                self.left = .Some("function value within a recursive type")
                 continue
             for s in self.stores.get(&l).map(fn(x: &List[u32]): x.clone()).unwrap_or([]):
                 v := b.b[usize(s)]
@@ -1688,7 +1692,9 @@ fn read_field(ls: &mut Layouts, b: &Body, i: usize) -> Field?:
         if steps[k] & PROJ_KIND == PROJ_VARIANT:
             return .None
         t = part_ty(ls, t, steps[k], &mut variant)?
-    t = referent(&ls.u.names.pool, t)
+    t = match ls.u.names.pool.get(t):
+        .Ref(inner, _, _) => inner
+        _ => t
     let (_, _, f) = field_of(ls, t, NONE, usize(steps[steps.len() - 1] & PROJ_INDEX))?
     .Some(f)
 
@@ -1757,6 +1763,16 @@ fn fixed(u: &'static User) -> i32:
 
 fn loose(u: &User) -> i32:
     u.name
+
+struct Runner:
+    apply: fn(fn(&User) -> i32) -> i32
+
+struct Two:
+    n: i32
+    r: Runner
+
+fn go(g: fn(&User) -> i32) -> i32:
+    1
 
 """
 
@@ -2007,6 +2023,77 @@ tests:
                     "fn.type.lifetime.input",
                     "${WRITTEN}fn f['a](p: &'a User) -> (fn(&'a User) -> i32, i32):\n    (fixed, 1)\n",
                     "type-mismatch",
+                ),
+            ],
+        )
+
+    it("holds an argument to the declared type of the function value it is passed to"):
+        judge(
+            [
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(r: Runner) -> i32:\n    (r.apply)(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(r: &Runner) -> i32:\n    (r.apply)(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(r: *Runner) -> i32:\n    (r.apply)(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(t: &Two) -> i32:\n    (t.r.apply)(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(t: (Runner, i32)) -> i32:\n    (t._0.apply)(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(r: Runner) -> i32:\n    k := r.apply\n    g := fixed\n    k(g)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(n: i32) -> i32:\n    r := Runner { apply: go }\n    (r.apply)(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(n: i32) -> i32:\n    k := go\n    k(fixed)\n",
+                    "type-mismatch",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(r: Runner) -> i32:\n    (r.apply)(loose)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(t: &Two) -> i32:\n    (t.r.apply)(loose)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(r: Runner) -> i32:\n    (r.apply)(fn(u): u.name)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(t: (fn(fn(&User) -> i32) -> i32, i32)) -> i32:\n    (t._0)(fixed)\n",
+                    "call of a function value of no known declaration",
+                ),
+                (
+                    "fn.type.lifetime.input",
+                    "${WRITTEN}fn f(t: (fn(fn(&User) -> i32) -> i32, i32)) -> i32:\n    g := t._0\n    g(fixed)\n",
+                    "call of a function value of no known declaration",
                 ),
             ],
         )

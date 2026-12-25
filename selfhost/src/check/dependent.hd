@@ -253,8 +253,9 @@ fn fn_values(ck: &mut Ck, ls: &mut Layouts, root: u32) -> Result[FnValues, Decli
         .None => .None
     let mut out = FnValues::new(b, sig, mine, ck.closure_lifetimes.clone())
     out.read(ls, b, fn(): returned(b, &topology(b).sub, root)[0].clone())
-    if out.endless:
-        return .Err("function value within a recursive type")
+    match &out.left:
+        .Some(why) => return .Err(why.clone())
+        .None => pass
     misfits := out.misfits()
     names := if misfits.is_empty(): [] else: lifetime_names(ck.src, ck.node)
     let mut seen: Set[u32] = Set::new()
