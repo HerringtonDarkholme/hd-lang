@@ -1,0 +1,398 @@
+## Which references to a frame local die inside the uses that read through
+## them: ports of `ReadThroughUses`, `local_lending_calls`,
+## `reference_uses`, `frame_reference_origins`, `frame_lending_roots`,
+## `count_neutral_stores` and `frame_reference_uses` of `hd_tir::own`,
+## whose docs give each rule.
+##
+## Cost: the instructions, operands and distinct place words, with one
+## question per distinct type.
+use pkg.own.cx.OwnCx
+use pkg.own.frame.{FrameUse, Query, run}
+use pkg.tir.body.{
+    Body,
+    CONST_BIT,
+    L_PARAM,
+    PROJ_DEREF,
+    READ_MOVE,
+    REF_FRAME,
+    REF_LOCAL,
+    REF_MUT,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{local_in_place, shares}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.tag.{BREAK, CALL, COERCE, DROP, LOAN_END, MATCH, READ, REF, SCOPE, STORE}
+use pkg.tir.topo.{Topology, view}
+use pkg.types.intern.NONE
+
+# Whether place `w` begins with its one dereference.
+fn one_deref_first(b: &Body, w: u32) -> bool:
+    p := view(b, w)
+    if !p.first_is_deref(b):
+        return false
+    for k in p.from + 1..p.to:
+        if b.extra[k] == PROJ_DEREF:
+            return false
+    true
+
+## The uses that only read through a value, each distinct projection
+## record scanned once.
+pub struct ReadThrough:
+    places: Map[u32, bool] = {}
+
+impl ReadThrough:
+    pub fn permits(&mut self, b: &Body, at: usize, value: u32) -> bool:
+        tag := b.tags[at]
+        if tag == READ || tag == STORE || tag == REF || tag == DROP || tag == LOAN_END:
+            w := b.a[at]
+            p := view(b, w)
+            if p.root == .Value(value):
+                if tag == READ:
+                    match self.places.get(&w):
+                        .Some(known) => return *known
+                        .None => pass
+                    found := one_deref_first(b, w)
+                    self.places[w] = found
+                    return found
+                return (tag == DROP || tag == LOAN_END) && p.whole()
+        tag == MATCH && b.a[at] == value
+
+## For each local reference, the one direct call it reaches through
+## same-value coercions and dies with, else `NONE`. `counts` and `last` are
+## each value's uses and the last of them.
+pub fn local_lending_calls(
+    b: &Body,
+    cx: *dyn OwnCx,
+    counts: &List[u32],
+    last: &List[u32],
+) -> List[u32]:
+    let mut calls: List[u32] = List::filled(b.len(), NONE)
+    let mut work: List[usize] = []
+    for v in 0..b.len():
+        if counts[v] != 1:
+            continue
+        u := usize(last[v])
+        if b.tags[u] == CALL && (!cx.holds_ref(b.ty[u]) || cx.counted_refs_only(b.ty[u])):
+            calls[v] = last[v]
+            work.push(v)
+    while true:
+        let .Some(v) = work.pop() else:
+            break
+        if !b.same_value_coercion(v) || is_const(b.a[v]):
+            continue
+        source := usize(b.a[v])
+        if counts[source] == 1 && usize(last[source]) == v && calls[source] == NONE:
+            calls[source] = calls[v]
+            work.push(source)
+    for v in 0..b.len():
+        if b.tags[v] != REF || b.b[v] & REF_LOCAL == 0:
+            calls[v] = NONE
+    calls
+
+# Each value's uses but its drops, and the last of them.
+fn use_ends(b: &Body) -> (List[u32], List[u32]):
+    let mut counts: List[u32] = List::filled(b.len(), 0)
+    let mut last: List[u32] = List::filled(b.len(), NONE)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            if op.role != .Dropped:
+                counts[usize(op.value)] += 1
+                last[usize(op.value)] = word(i)
+    (counts, last)
+
+## Per local: whether a reference to it outlives the one call it lends to,
+## or a closure shares it; and [`local_lending_calls`].
+pub struct ReferenceUses:
+    pub escaping: List[bool]
+    pub calls: List[u32]
+
+pub fn reference_uses(b: &Body, cx: *dyn OwnCx) -> ReferenceUses:
+    let (counts, last) = use_ends(b)
+    let mut read_through: List[bool] = List::filled(b.len(), true)
+    let mut through = ReadThrough {}
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            if !through.permits(b, i, op.value):
+                read_through[usize(op.value)] = false
+    calls := local_lending_calls(b, cx, &counts, &last)
+    let mut escaping: List[bool] = List::filled(b.local_ty.len(), false)
+    for i in 0..b.len():
+        if b.tags[i] == REF && b.b[i] & REF_FRAME == 0 && calls[i] == NONE && !read_through[i]:
+            match local_in_place(b, b.a[i]):
+                .Some(l) => escaping[usize(l)] = true
+                .None => pass
+    for c in 0..b.cap_local.len():
+        if shares(b.cap_mode[c]):
+            escaping[usize(b.cap_local[c])] = true
+    ReferenceUses { escaping, calls }
+
+## The frame local each value refers into, else `NONE`, and whether the
+## reference it came from is mutable.
+pub struct FrameOrigins:
+    pub roots: List[u32]
+    pub mutable: List[bool]
+
+pub fn frame_reference_origins(b: &Body, forwarding: &List[u32]) -> FrameOrigins:
+    n := b.len()
+    locals := b.local_ty.len()
+    let mut parents: List[u32] = List::filled(n + locals, NONE)
+    let mut roots: List[u32] = List::filled(n + locals, NONE)
+    let mut mutable: List[bool] = List::filled(n + locals, false)
+    # 0 unvisited, 1 on the path, 2 settled.
+    let mut state: List[u8] = List::filled(n + locals, 0)
+    let mut stores: List[u32] = List::filled(locals, 0)
+    let mut value: List[u32] = List::filled(locals, NONE)
+    let mut addressed: List[bool] = [for f in &b.local_flags => *f & L_PARAM != 0]
+    let mut scopes: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag == STORE || tag == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(local) =>
+                    l := usize(local)
+                    if tag == REF:
+                        addressed[l] = true
+                    else:
+                        stores[l] += 1
+                        if view(b, b.a[i]).whole():
+                            value[l] = b.b[i]
+                .None => pass
+        else if tag == SCOPE && forwarding[i] != NONE:
+            scopes[usize(b.a[i])] = word(i)
+    for l in &b.cap_local:
+        addressed[usize(*l)] = true
+    for l in 0..locals:
+        v := value[l]
+        if stores[l] == 1 && !addressed[l] && !is_const(v) && usize(v) < n:
+            parents[n + l] = v
+    framed := REF_LOCAL | REF_FRAME
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag == REF && b.b[i] & framed == framed:
+            match local_in_place(b, b.a[i]):
+                .Some(l) =>
+                    roots[i] = l
+                    mutable[i] = b.b[i] & REF_MUT != 0
+                    state[i] = 2
+                    continue
+                .None => pass
+        let source = NONE
+        if b.same_value_coercion(i):
+            source = b.a[i]
+        else if tag == SCOPE:
+            source = forwarding[i]
+        if !is_const(source) && usize(source) < n:
+            parents[i] = source
+        else if tag == REF || tag == READ:
+            match view(b, b.a[i]).root:
+                .Local(l) =>
+                    if parents[n + usize(l)] != NONE:
+                        parents[i] = word(n + usize(l))
+                .Value(v) => parents[i] = v
+                _ => pass
+        else if tag == STORE:
+            match view(b, b.a[i]).local():
+                .Some(l) => parents[i] = parents[n + usize(l)]
+                .None => pass
+        else if tag == BREAK && !is_const(b.b[i]):
+            match b.label_inst.get(usize(b.a[i])):
+                .Some(block) =>
+                    if scopes[usize(block)] != NONE:
+                        parents[i] = b.b[i]
+                .None => pass
+    let mut path: List[usize] = []
+    for start in 0..parents.len():
+        let at = start
+        let root = NONE
+        while true:
+            if state[at] == 2:
+                root = roots[at]
+                break
+            if state[at] == 1 || parents[at] == NONE:
+                break
+            state[at] = 1
+            path.push(at)
+            at = usize(parents[at])
+        if state[at] == 0:
+            state[at] = 2
+        is_mutable := root != NONE && mutable[at]
+        for k in &path:
+            roots[*k] = root
+            mutable[*k] = is_mutable
+            state[*k] = 2
+        path.clear()
+    roots.truncate(n)
+    mutable.truncate(n)
+    FrameOrigins { roots, mutable }
+
+## Which stores change no count, reference or `Drop`: neither the stored
+## type nor that of the place's root holds a hook, since the root's hook
+## reads the part a store writes. Each pair of stored and root type is
+## asked for once.
+pub struct NeutralStores:
+    known: Map[(u32, u32), bool] = {}
+
+pub fn neutral_stores() -> NeutralStores:
+    NeutralStores {}
+
+impl NeutralStores:
+    ## Whether instruction `i` is such a store.
+    pub fn has(&mut self, b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+        if b.tags[i] != STORE:
+            return false
+        let .Some(ty) = b.value_ty(b.b[i]) else:
+            return false
+        root := match view(b, b.a[i]).root:
+            .Local(l) => b.local_ty[usize(l)]
+            .Value(v) => b.ty[usize(v)]
+            _ => NONE
+        match self.known.get(&(ty, root)).copied():
+            .Some(neutral) => return neutral
+            .None => pass
+        neutral := (
+            !cx.counted(ty)
+            && !cx.holds_ref(ty)
+            && cx.holds_drop(ty) == .No
+            && cx.copies(ty) == .Yes
+            && (root == NONE || cx.holds_drop(root) == .No)
+        )
+        self.known[(ty, root)] = neutral
+        neutral
+
+## The same, per instruction.
+pub fn count_neutral_stores(b: &Body, cx: *dyn OwnCx) -> List[bool]:
+    let mut stores = neutral_stores()
+    [for i in 0..b.len() => stores.has(b, cx, i)]
+
+# What one type's values may refer to: whether they hold a reference, and
+# whether each they hold is counted.
+struct Lending:
+    cx: *dyn OwnCx
+    types: Map[u32, (bool, bool)] = {}
+    paths: Map[u32, bool] = {}
+
+impl Lending:
+    fn references(&mut self, ty: u32) -> (bool, bool):
+        match self.types.get(&ty):
+            .Some(known) => return *known
+            .None => pass
+        holds := self.cx.holds_ref(ty)
+        found := (holds, !holds || self.cx.counted_refs_only(ty))
+        self.types[ty] = found
+        found
+
+    fn frame_path(&mut self, b: &Body, w: u32) -> bool:
+        match self.paths.get(&w):
+            .Some(known) => return *known
+            .None => pass
+        found := one_deref_first(b, w)
+        self.paths[w] = found
+        found
+
+## Per local: every use of what refers into it is another alias, a
+## projection, a count-neutral field write or a nonescaping direct call.
+## `reads` gives each value the `Read` it forwards.
+pub fn frame_lending_roots(
+    b: &Body,
+    cx: *dyn OwnCx,
+    roots: &List[u32],
+    reads: &List[u32],
+    neutral: &List[bool],
+) -> List[bool]:
+    let mut lends: List[bool] = List::filled(b.local_ty.len(), true)
+    let mut mutable: List[bool] = List::filled(b.local_ty.len(), false)
+    for i in 0..b.len():
+        if b.tags[i] == REF && b.b[i] & REF_MUT != 0 && roots[i] != NONE:
+            mutable[usize(roots[i])] = true
+    let mut q = Lending { cx }
+    let mut through = ReadThrough {}
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        w := b.a[i]
+        if tag == READ || tag == STORE || tag == REF:
+            p := view(b, w)
+            let root = NONE
+            match p.root:
+                .Local(_) =>
+                    if p.first_is_deref(b):
+                        root = roots[i]
+                .Value(v) =>
+                    if b.tags[usize(v)] != READ || q.references(b.ty[usize(v)])._0:
+                        root = roots[usize(v)]
+                _ => pass
+            if root != NONE && mutable[usize(root)]:
+                let allowed = b.b[i] != READ_MOVE
+                if tag != READ:
+                    allowed = (tag == REF || neutral[i]) && q.frame_path(b, w)
+                if !allowed:
+                    lends[usize(root)] = false
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            v := usize(op.value)
+            root := roots[v]
+            if op.role == .Dropped || root == NONE:
+                continue
+            # A value read out through the address ends its use there.
+            read := if b.tags[v] == READ: op.value else: reads.get(v).unwrap_or(NONE)
+            if read != NONE && b.tags[usize(read)] == READ:
+                if !q.references(b.ty[usize(read)])._0:
+                    continue
+            aliases := roots[i] == root
+            let allowed = aliases
+            if tag == STORE:
+                if !aliases:
+                    allowed = neutral[i] && view(b, w).value() == .Some(op.value)
+                    allowed = allowed && q.frame_path(b, w)
+            else if tag == COERCE:
+                allowed = aliases && b.same_value_coercion(i)
+            else if tag == CALL:
+                allowed = !mutable[usize(root)] && q.references(b.ty[i])._1
+            else if tag != BREAK && tag != READ && tag != REF:
+                allowed = through.permits(b, i, op.value)
+            if !allowed:
+                lends[usize(root)] = false
+    lends
+
+## Each use, as an instruction and a local, of what may point into a frame
+## local that a mutable reference can write.
+pub fn frame_reference_uses(b: &mut Body, topo: &Topology, cx: *dyn OwnCx) -> List[(u32, u32)]:
+    framed := REF_MUT | REF_FRAME
+    let any = false
+    for i in 0..b.len():
+        if b.tags[i] == REF && b.b[i] & framed == framed:
+            any = true
+    if !any:
+        return []
+    let (counts, last) = use_ends(b)
+    calls := local_lending_calls(b, cx, &counts, &last)
+    let mut wanted: List[bool] = List::filled(b.local_ty.len(), false)
+    let some = false
+    for i in 0..b.len():
+        if b.tags[i] == REF && b.b[i] & framed == framed && calls[i] == NONE:
+            match local_in_place(b, b.a[i]):
+                .Some(l) =>
+                    wanted[usize(l)] = true
+                    some = true
+                .None => pass
+    if !some:
+        return []
+    let mut uses: List[FrameUse] = []
+    _ := run(b, topo, cx, .Frames, &mut uses)
+    let mut out: List[(u32, u32)] = []
+    for u in &uses:
+        tag := b.tags[usize(u.inst)]
+        # Ending a reference reads nothing through it.
+        if u.framed && !u.drop_only && wanted[usize(u.local)] && tag != DROP && tag != LOAN_END:
+            out.push((u.inst, u.local))
+    out.sort()
+    out.dedup()
+    out

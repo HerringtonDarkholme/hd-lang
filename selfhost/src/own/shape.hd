@@ -1,0 +1,422 @@
+## What an instruction's shape says of its value's counts: ports of the
+## helpers of `hd_tir::own` and the borrow queries of `hd_tir::ir::Body`.
+## Each reads a bounded number of rows but where its doc says.
+use pkg.own.cx.{OwnCx, Pass, Tri}
+use pkg.tir.body.{Body, L_PARAM, READ_BORROW, S_BORROWED_RESULT, is_call, is_const, word}
+use pkg.tir.facts.call_lends
+use pkg.tir.slots.{Operand, Role, Use, for_blocks, operands}
+use pkg.tir.tag.{
+    AND,
+    AWAIT,
+    BLOCK,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    COERCE,
+    CONTEXT_NEW,
+    CONTINUE,
+    C_PROVIDER_AS_REF,
+    C_REF_TO_TRAIT_VALUE,
+    C_SUPERTRAIT,
+    DEFAULT_CALL,
+    DEFER,
+    DROP,
+    FLAG_CLEAR,
+    FLAG_SET,
+    GUARD,
+    HOLE,
+    IF,
+    LOAN_END,
+    MATCH,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    OR,
+    POISON as POISON_TAG,
+    PROVIDER_GET,
+    READ,
+    REF_DYN,
+    RELEASE,
+    RETAIN,
+    RETURN,
+    SCOPE,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    TO_ARM,
+    UNREACHABLE,
+    WITH,
+}
+use pkg.tir.topo.{Root, Topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, POISON, VOID}
+
+## Whether value `v` is a `borrow` read's value.
+pub fn is_borrow(b: &Body, v: u32) -> bool:
+    !is_const(v) && b.tags.get(usize(v)) == .Some(READ) && b.b[usize(v)] == READ_BORROW
+
+# The canonical source read of forwarding value `v` (`forwarded_read`).
+fn forwarded_read(b: &Body, v: u32) -> u32?:
+    k := b.forwarded_reads.binary_search_by_key(&v, fn(r: &(u32, u32)) -> u32: r._0).ok()?
+    .Some(b.forwarded_reads[k]._1)
+
+## The one `borrow` read whose reference this forwarding value keeps.
+pub fn borrowed_alias(b: &Body, v: u32) -> u32?:
+    if is_const(v) || usize(v) >= b.len():
+        return .None
+    i := usize(v)
+    let source = b.wrapper_value(i)
+    if b.same_value_coercion(i):
+        source = .Some(b.a[i])
+    match source:
+        .Some(x) =>
+            if is_borrow(b, x):
+                return .Some(x)
+        .None =>
+            tag := b.tags[i]
+            if tag != NEW_STRUCT && tag != NEW_TUPLE && tag != NEW_VARIANT && tag != COERCE:
+                if tag != SCOPE:
+                    return .None
+    root := forwarded_read(b, v)?
+    if is_borrow(b, root): .Some(root) else: .None
+
+# How many values a join of parameter loans may visit.
+let JOIN_BUDGET: usize = 16
+
+fn is_join(tag: u8) -> bool:
+    tag == IF || tag == MATCH || tag == SWITCH_TAG || tag == SWITCH_INT
+
+## The reads behind a selection of whole parameter loans
+## (`Body::parameter_join_reads`); `.None` for any other value. Cost: at
+## most `JOIN_BUDGET` values.
+pub fn parameter_join_reads(b: &Body, value: u32) -> List[u32]?:
+    # Ordinary values and scalar coercions take the cheap path.
+    let head = value
+    let found = false
+    for _ in 0..JOIN_BUDGET:
+        if is_const(head):
+            return .None
+        i := usize(head)
+        if is_join(b.tags.get(i)?):
+            found = true
+            break
+        if !b.same_value_coercion(i):
+            return .None
+        head = b.a[i]
+    if !found:
+        return .None
+    let mut todo = [value]
+    let mut reads: List[u32] = []
+    let mut scratch: List[Operand] = []
+    let mut blocks: List[u32] = []
+    let joined = false
+    let work: usize = 0
+    while true:
+        let .Some(v) = todo.pop() else:
+            break
+        work += 1
+        if work + todo.len() > JOIN_BUDGET || is_const(v):
+            return .None
+        i := usize(v)
+        tag := b.tags.get(i)?
+        if tag == READ:
+            p := view(b, b.a[i])
+            l := p.local()?
+            if !p.whole() || b.local_flags[usize(l)] & L_PARAM == 0:
+                return .None
+            reads.push(v)
+        else if b.same_value_coercion(i):
+            todo.push(b.a[i])
+        else if tag == BLOCK:
+            if b.b[i] != NONE:
+                todo.push(b.b[i])
+            else if b.ty[i] != NEVER:
+                return .None
+        else if is_join(tag):
+            if b.record_len(b.b[i]) > JOIN_BUDGET:
+                return .None
+            joined = true
+            blocks.clear()
+            for_blocks(b, i, &mut scratch, &mut blocks)
+            for blk in &blocks:
+                if owner_takes_tail(b, v, *blk):
+                    todo.push(*blk)
+        else:
+            return .None
+    if joined && !reads.is_empty(): .Some(reads) else: .None
+
+## Whether `v` forwards borrowed bits through a same-value coercion, a
+## wrapper, or a selection of whole parameter loans. It owns no count.
+pub fn is_borrowed_coercion(b: &Body, v: u32) -> bool:
+    if borrowed_alias(b, v).is_some():
+        return true
+    match parameter_join_reads(b, v):
+        .Some(reads) =>
+            reads.all(fn(r) -> bool: is_borrow(b, *r))
+        .None => false
+
+## Whether value `v` carries only loans (`Body::loan_value`).
+pub fn is_loan_value(b: &Body, v: u32) -> bool:
+    is_borrow(b, v) || is_borrowed_coercion(b, v)
+
+## The `borrow` read whose value `v` is, itself or forwarded.
+pub fn loan_read(b: &Body, v: u32) -> u32?:
+    if is_borrow(b, v): .Some(v) else: borrowed_alias(b, v)
+
+## Whether `i` makes a closure's object in the frame, lending the value.
+pub fn closure_to_frame_fn(b: &Body, i: usize) -> bool:
+    b.closure_to_fn(i) && b.at(usize(b.b[i]) + 2) == .Some(1)
+
+## Whether `v` is `$.use(K)`: a reference to a provider the body's row
+## holds.
+pub fn provider_ref(b: &Body, v: usize) -> bool:
+    (
+        b.coercion(v) == C_PROVIDER_AS_REF
+        && !is_const(b.a[v])
+        && b.tags.get(usize(b.a[v])) == .Some(PROVIDER_GET)
+    )
+
+## Whether `CallValue` `i` lends argument `k`.
+pub fn lends_arg(b: &Body, i: usize, k: u32) -> bool:
+    k < 32 && (call_lends(b, i) >> k) & 1 != 0
+
+## Whether block `blk`'s owner takes its tail as a value
+## (`own::owner_takes_tail`).
+pub fn owner_takes_tail(b: &Body, owner: u32, blk: u32) -> bool:
+    if usize(owner) >= b.len():
+        return false
+    i := usize(owner)
+    tag := b.tags[i]
+    if tag == MATCH:
+        return b.record_len(b.b[i]) == 0 || b.extra[usize(b.b[i]) + 1] != blk
+    if tag == SCOPE || tag == GUARD:
+        return b.a[i] == blk
+    (
+        tag == IF
+        || tag == WITH
+        || tag == REF_DYN
+        || tag == AND
+        || tag == OR
+        || tag == SWITCH_TAG
+        || tag == SWITCH_INT
+    )
+
+fn valueless(tag: u8) -> bool:
+    (
+        tag == BLOCK
+        || tag == STORE
+        || tag == DROP
+        || tag == LOAN_END
+        || tag == RETAIN
+        || tag == RELEASE
+        || tag == FLAG_SET
+        || tag == FLAG_CLEAR
+        || tag == DEFER
+        || tag == BREAK
+        || tag == CONTINUE
+        || tag == RETURN
+        || tag == UNREACHABLE
+        || tag == TO_ARM
+        || tag == GUARD
+        || tag == HOLE
+        || tag == POISON_TAG
+    )
+
+## Whether instruction `i` makes an owned value, including one with no
+## runtime count or drop.
+pub fn owned_value(b: &Body, i: usize) -> bool:
+    t := b.ty[i]
+    if t == VOID || t == NEVER || t == POISON:
+        return false
+    if is_loan_value(b, word(i)):
+        return false
+    !valueless(b.tags[i])
+
+## Whether the passes track instruction `i`'s value: an owned one that may
+## hold a counted leaf.
+pub fn tracked(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    owned_value(b, i) && cx.counted(b.ty[i])
+
+## Whether instruction `i` is a coercion that lends a counted reference as
+## a local one, or a closure's value as an object made in the frame.
+pub fn lending_coercion(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    if is_const(b.a[i]):
+        return false
+    if b.same_value_coercion(i) && cx.lends(b.ty[usize(b.a[i])], b.ty[i]):
+        return true
+    closure_to_frame_fn(b, i) || dyn_view(b, cx, i).is_some()
+
+## The `RefDyn` of a `&dyn` whose trait value coercion `i` makes: `i` is
+## the tail of the `RefDyn`'s block, a few statements on at most.
+pub fn dyn_view(b: &Body, cx: *dyn OwnCx, i: usize) -> usize?:
+    k := b.coercion(i)
+    if k != C_SUPERTRAIT && k != C_REF_TO_TRAIT_VALUE:
+        return .None
+    end := if b.len() < i + 6: b.len() else: i + 6
+    for x in i + 1..end:
+        if b.tags[x] == BLOCK && b.b[x] == word(i):
+            owner := x + 1
+            if b.tags.get(owner) != .Some(REF_DYN) || b.a[owner] != word(x):
+                return .None
+            return if cx.plain_reference(b.ty[owner]): .Some(owner) else: .None
+    .None
+
+## Whether `Read` `i` reads all of a local holding a counted reference as a
+## local one, which lends the local.
+pub fn lending_read(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    if b.tags[i] != READ:
+        return false
+    p := view(b, b.a[i])
+    match p.root:
+        .Local(l) => p.whole() && cx.lends(b.local_ty[usize(l)], b.ty[i])
+        _ => false
+
+# `v`, then each value under it that same-value coercions read.
+fn lend_through(b: &Body, v: u32, out: &mut List[u32]) -> void:
+    out.push(v)
+    let c = v
+    while b.same_value_coercion(usize(c)) && !is_const(b.a[usize(c)]):
+        c = b.a[usize(c)]
+        out.push(c)
+
+## The values instruction `i` lends as local references that its own value
+## may point through (`own::lent_values`).
+pub fn lent_values(b: &Body, cx: *dyn OwnCx, i: usize) -> List[u32]:
+    let mut out: List[u32] = []
+    if lending_coercion(b, cx, i):
+        lend_through(b, b.a[i], &mut out)
+        return out
+    tag := b.tags[i]
+    if tag != CALL && tag != CALL_VALUE:
+        return out
+    if !cx.holds_ref(b.ty[i]) || cx.counted_refs_only(b.ty[i]):
+        return out
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    operands(b, i, &mut scratch, &mut ops)
+    for op in &ops:
+        if arg_of(op).is_some() && cx.counted_refs_only(b.ty[usize(op.value)]):
+            if !takes_counts(b, cx, i, op, NONE):
+                lend_through(b, op.value, &mut out)
+    out
+
+## The argument position of `op`, for an argument.
+pub fn arg_of(op: &Use) -> u32?:
+    match op.role:
+        .Arg(k) => .Some(k)
+        _ => .None
+
+## Whether call `i` (a `Call` or `CallValue`) may keep its argument `k`.
+pub fn keeps_arg(b: &Body, cx: *dyn OwnCx, i: usize, k: u32) -> bool:
+    if b.tags[i] != CALL:
+        return true
+    match b.callee(i):
+        .Some(c) => cx.keeps(&c, usize(k), arg_count(b, i))
+        .None => true
+
+## Each argument a call may keep past it, as (call, argument value).
+pub fn kept_args(b: &Body, cx: *dyn OwnCx) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        if b.tags[i] != CALL && b.tags[i] != CALL_VALUE:
+            continue
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            match arg_of(op):
+                .Some(k) =>
+                    if keeps_arg(b, cx, i, k):
+                        out.push((word(i), op.value))
+                .None => pass
+    out
+
+## How many arguments call `i` has.
+pub fn arg_count(b: &Body, i: usize) -> usize:
+    match b.call_footer(i):
+        .Some(footer) => footer - usize(b.b[i]) - 1
+        .None => 0
+
+pub fn argument_lends_counts(b: &Body, cx: *dyn OwnCx, i: usize, op: &Use) -> bool:
+    let .Some(k) = arg_of(op) else:
+        return false
+    if b.tags[i] != CALL_VALUE:
+        return false
+    ty := b.value_ty(b.a[i]).unwrap_or(POISON)
+    cx.function_lends_counts(ty, usize(k), arg_count(b, i))
+
+## Whether use `op` of instruction `i` takes the value's counts, so that
+## nothing after `i` releases them (`own::takes_counts`).
+pub fn takes_counts(b: &Body, cx: *dyn OwnCx, i: usize, op: &Use, owner: u32) -> bool:
+    moves_value(b, cx, i, op, owner) && !argument_lends_counts(b, cx, i, op)
+
+## Whether use `op` of instruction `i` moves the value to another owner.
+## For a block's tail, `owner` is the block's owner, `NONE` for a
+## sub-body's root.
+pub fn moves_value(b: &Body, cx: *dyn OwnCx, i: usize, op: &Use, owner: u32) -> bool:
+    match op.role:
+        .Consume => !lending_coercion(b, cx, i)
+        .Lend => false
+        .Dropped => false
+        .Tail =>
+            borrowed := b.sub_flags.get(0).unwrap_or(0) & S_BORROWED_RESULT != 0
+            if borrowed && b.sub_root.get(0) == .Some(word(i)):
+                return false
+            owner == NONE || owner_takes_tail(b, owner, word(i))
+        .Arg(k) =>
+            tag := b.tags[i]
+            # A default argument's body borrows the earlier arguments, so
+            # the call consumes them as any call does.
+            if is_call(tag):
+                let .Some(callee) = b.callee(i) else:
+                    return false
+                return cx.passes(&callee, usize(k), arg_count(b, i)) == .Owned
+            if tag == CONTEXT_NEW:
+                at := usize(b.a[i]) + 1 + 2 * usize(k)
+                if 2 * usize(k) >= b.record_len(b.a[i]):
+                    return false
+                return cx.trait_value(b.extra[at])
+            if tag == CALL_VALUE:
+                ty := b.value_ty(b.a[i]).unwrap_or(POISON)
+                owned := cx.pass_value(ty, usize(k), arg_count(b, i)) == .Owned
+                return owned && !lent_arg(b, i, op)
+            false
+
+## Whether `op` is an argument a local function's default call lends.
+pub fn lent_arg(b: &Body, i: usize, op: &Use) -> bool:
+    match arg_of(op):
+        .Some(k) => lends_arg(b, i, k)
+        .None => false
+
+## Each value's consumer in a body after the passes, or `NONE`: the one use
+## of a tracked value that takes it, as a statement of its own block or as
+## that block's tail (`own::consumers`). Cost: the operands, twice.
+pub fn consumers(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> List[u32]:
+    n := b.len()
+    let mut count: List[u32] = List::filled(n, 0)
+    let mut last: List[(u32, usize)] = List::filled(n, (NONE, 0))
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        if b.tags[i] == DEFAULT_CALL:
+            continue
+        operands(b, i, &mut scratch, &mut ops)
+        for k in 0..ops.len():
+            if ops[k].role == .Dropped || lent_arg(b, i, &ops[k]):
+                continue
+            v := usize(ops[k].value)
+            count[v] += 1
+            last[v] = (word(i), k)
+    let mut out: List[u32] = List::filled(n, NONE)
+    for v in 0..n:
+        let (u, k) = last[v]
+        if count[v] != 1 || topo.blk[v] == NONE || !tracked(b, cx, v):
+            continue
+        operands(b, usize(u), &mut scratch, &mut ops)
+        op := &ops[k]
+        tail := op.role == .Tail
+        direct := if tail: u == topo.blk[v] else: topo.blk[usize(u)] == topo.blk[v]
+        owner := if tail && !topo.is_root[usize(u)]: topo.owner[usize(u)] else: NONE
+        if direct && moves_value(b, cx, usize(u), op, owner):
+            out[v] = u
+    out

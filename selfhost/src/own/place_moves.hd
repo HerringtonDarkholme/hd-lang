@@ -1,0 +1,711 @@
+## Moves out of a place: a `copy` read of a place behind a `&mut T`
+## parameter that every path overwrites whole before anything can see it
+## again becomes a `move`, and the store that refills it finds it empty. A
+## port of `hd_tir::own::place_moves`, whose module doc says why no flag is
+## needed and what may see the place.
+##
+## A place is the parameter's referent with fields and variant payloads
+## under it, one bit each. A backward liveness walk finds the last reads,
+## and a forward one checks that each store finds its place moved on every
+## path or on none. A local that holds the moved value for the whole
+## window, stored only in parts, becomes the place itself.
+##
+## Cost: one hashed path per place word, then the two walks of
+## `pkg.tir.flow` over the bits.
+use pkg.own.cx.OwnCx
+use pkg.own.shape.{arg_of, moves_value}
+use pkg.tir.body.{
+    Body,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_KIND,
+    READ_BORROW,
+    READ_COPY,
+    READ_MOVE,
+    REF_MUT,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{Rows, buckets, local_in_place, params, stored_local}
+use pkg.tir.flow.{Backward, BitArena, Forward, Suites, backward, flow, forward}
+use pkg.tir.nest.nest
+use pkg.tir.path_bits.{PathBits, path_bits}
+use pkg.tir.paths.{Paths, ROOT_PATH, paths}
+use pkg.tir.slots.{Loc, Operand, Use, operands}
+use pkg.tir.splice.{Edits, edits, push_record}
+use pkg.tir.tag.{
+    CALL,
+    CALL_VALUE,
+    COERCE,
+    DEFAULT_CALL,
+    DROP,
+    FLAG_CLEAR,
+    FLAG_SET,
+    INTRINSIC,
+    LOAN_END,
+    OWN_LOANS,
+    READ,
+    REF,
+    RETURN,
+    STORE,
+}
+use pkg.tir.topo.{Topology, is_await, topology, view}
+use pkg.types.intern.NONE
+
+## What the pass tells the later ones.
+pub struct PlaceMoves:
+    ## The stores that find their place moved out.
+    pub empty_stores: List[u32] = []
+    ## Each reference parameter's position, with the referent's fields the
+    ## body and its callees may touch, sorted, or `.None` for any part.
+    pub param_fields: List[(u32, List[u32]?)] = []
+
+# What a value reaches: a place under root `root`, or with `address` that
+# place's address.
+struct Reach:
+    root: u32
+    path: u32
+    # Exactly one dereference, at the start.
+    direct: bool
+    # The first field of the referent, or `NONE`.
+    field: u32
+    address: bool
+
+# A reference parameter.
+struct Root:
+    # Stored, captured, or lent where its uses are not followed.
+    out: bool
+    mutable: bool
+    position: u32
+    fields: List[u32]?
+
+struct Census:
+    paths: Paths
+    # The path of just the parameter's dereference.
+    referent: u32
+    # Per local: its root's number, or `NONE`.
+    root: List[u32]
+    roots: List[Root]
+    # Per instruction, what its value reaches.
+    reach: List[Reach?]
+    bits: PathBits
+    # Per bit, its root.
+    bit_root: List[u32] = []
+    # Per instruction: the bit of a candidate read or of a store, or
+    # `NONE`.
+    exact: List[u32]
+    # Whether it ends every move, and the bits of what it touches.
+    all: List[bool]
+    touch: List[(u32, u32)] = []
+
+impl Census:
+    # What the place at `w` reaches, through values that address or hold a
+    # place under a root.
+    fn resolve(&mut self, b: &Body, w: u32) -> Reach?:
+        p := view(b, w)
+        let from = p.from
+        let mut at = Reach {
+            root: NONE,
+            path: ROOT_PATH,
+            direct: false,
+            field: NONE,
+            address: false,
+        }
+        match p.root:
+            .Local(l) => at.root = self.root[usize(l)]
+            .Value(v) =>
+                at = self.reach[usize(v)]?
+                # The first dereference of its address reaches the place.
+                if at.address:
+                    if from == p.to || b.extra[from] & PROJ_KIND != PROJ_DEREF:
+                        return .None
+                    from += 1
+                    at.address = false
+            _ => return .None
+        if at.root == NONE:
+            return .None
+        for k in from..p.to:
+            step := b.extra[k]
+            kind := step & PROJ_KIND
+            if at.path == self.referent && kind == PROJ_FIELD:
+                at.field = step & ~PROJ_KIND
+            if kind == PROJ_DEREF:
+                at.direct = at.path == ROOT_PATH
+            at.path = self.paths.push(at.path, step)
+        .Some(at)
+
+    # The body touches the referent of root `r`: its field `field`, or for
+    # `NONE` all of it.
+    fn touched(&mut self, r: u32, field: u32) -> void:
+        at := &mut self.roots[usize(r)]
+        if field == NONE:
+            at.fields = .None
+            return
+        match &mut at.fields:
+            .Some(fields) =>
+                k := fields.partition_point(fn(f: &u32) -> bool: *f < field)
+                if fields.get(k) != .Some(field):
+                    fields.insert(k, field)
+            .None => pass
+
+    fn aliases(&self, r: u32, path: u32, hit: &mut List[u32]) -> void:
+        for (bit, _) in &self.bits.aliases(&self.paths, r, path):
+            hit.push(bit)
+
+# The reference parameters, and which of them the body takes out by naming
+# the parameter itself; `.None` when there is none.
+fn parameters(b: &Body, cx: *dyn OwnCx) -> Census?:
+    all := params(b)
+    let mut root: List[u32] = List::filled(b.local_ty.len(), NONE)
+    let mut roots: List[Root] = []
+    for k in 0..all.len():
+        l := usize(all[k])
+        if cx.local_ref_param(b.item, k, all.len()):
+            root[l] = word(roots.len())
+            roots.push(
+                Root {
+                    out: false,
+                    mutable: cx.mutable_ref(b.local_ty[l]),
+                    position: word(k),
+                    fields: .Some([]),
+                },
+            )
+    if roots.is_empty():
+        return .None
+    for i in 0..b.len():
+        # A reference to the parameter itself could repoint it.
+        let named: u32? = .None
+        if b.tags[i] == REF:
+            p := view(b, b.a[i])
+            if p.whole():
+                named = p.local()
+        else:
+            match stored_local(b, i):
+                .Some((l, _)) => named = .Some(l)
+                .None => pass
+        match named:
+            .Some(l) =>
+                if root[usize(l)] != NONE:
+                    roots[usize(root[usize(l)])].out = true
+            .None => pass
+    for c in &b.cap_local:
+        if root[usize(*c)] != NONE:
+            roots[usize(root[usize(*c)])].out = true
+    let mut names = paths()
+    referent := names.push(ROOT_PATH, PROJ_DEREF)
+    .Some(
+        Census {
+            paths: names,
+            referent,
+            root,
+            roots,
+            reach: List::filled(b.len(), .None),
+            bits: path_bits(),
+            exact: List::filled(b.len(), NONE),
+            all: List::filled(b.len(), false),
+        },
+    )
+
+# What each value reaches: a `Ref` its place's address, a borrow its
+# place's value, a read of a root the referent's, a coercion what its
+# operand does.
+fn reaches(b: &Body, t: &mut Census) -> void:
+    for i in 0..b.len():
+        tag := b.tags[i]
+        let found: Reach? = .None
+        if tag == REF:
+            found = t.resolve(b, b.a[i])
+            match found:
+                .Some(r) =>
+                    let mut at = r
+                    at.address = true
+                    found = .Some(at)
+                .None => pass
+        else if tag == READ:
+            p := view(b, b.a[i])
+            let r = NONE
+            match p.local():
+                .Some(l) =>
+                    if p.whole():
+                        r = t.root[usize(l)]
+                .None => pass
+            if r != NONE:
+                found = .Some(
+                    Reach { root: r, path: ROOT_PATH, direct: false, field: NONE, address: false },
+                )
+            else if b.b[i] == READ_BORROW:
+                found = t.resolve(b, b.a[i])
+        else if tag == COERCE && !is_const(b.a[i]):
+            found = t.reach[usize(b.a[i])]
+        t.reach[i] = found
+
+# Per value: whether a use takes its count to another owner, which the
+# overwrite then needs no release for. A value with a `Drop` of its own
+# stays a copy: moved, it would free the place's old value there, before
+# the store, under an address std may still hold.
+fn kept_values(b: &Body, cx: *dyn OwnCx) -> List[bool]:
+    # Per local: whether it changes, by a second store or a `&mut`.
+    let mut stores: List[u32] = List::filled(b.local_ty.len(), 0)
+    for i in 0..b.len():
+        if b.tags[i] == STORE:
+            match stored_local(b, i):
+                .Some((l, _)) => stores[usize(l)] += 1
+                .None => pass
+        else if b.tags[i] == REF && b.b[i] & REF_MUT != 0:
+            match local_in_place(b, b.a[i]):
+                .Some(l) => stores[usize(l)] += 2
+                .None => pass
+    let mut kept: List[bool] = List::filled(b.len(), false)
+    let mut dropped: List[bool] = List::filled(b.len(), false)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        if b.tags[i] == DROP:
+            match view(b, b.a[i]).root:
+                .Value(v) => dropped[usize(v)] = true
+                _ => pass
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            v := usize(op.value)
+            value := match op.at:
+                .Data(k) => k == 1
+                .Extra(_) => false
+            if b.tags[i] == STORE && value:
+                match stored_local(b, i):
+                    .Some((l, whole)) =>
+                        if !whole || stores[usize(l)] > 1:
+                            kept[v] = true
+                    .None => kept[v] = true
+            else if moves_value(b, cx, i, op, NONE):
+                kept[v] = true
+    for v in 0..b.len():
+        if dropped[v]:
+            kept[v] = false
+    kept
+
+# Numbers the counted `copy` reads of a place under one dereference of a
+# root. A read with no count is one only to become the place of the local
+# it binds (`uncounted`).
+fn candidates(b: &Body, topo: &Topology, cx: *dyn OwnCx, t: &mut Census) -> void:
+    kept := kept_values(b, cx)
+    # A suspension's cancellation leaves with the place moved out.
+    if b.tags.any(fn(tag) -> bool: is_await(*tag)):
+        return
+    let mut binds: List[bool] = List::filled(b.len(), false)
+    for i in 0..b.len():
+        match stored_local(b, i):
+            .Some((_, whole)) =>
+                if whole && !is_const(b.b[i]):
+                    binds[usize(b.b[i])] = true
+            .None => pass
+    for i in 0..b.len():
+        if !kept[i] || b.tags[i] != READ || b.b[i] != READ_COPY || topo.sub[i] != 0:
+            continue
+        if !binds[i] && !cx.counted(b.ty[i]):
+            continue
+        let .Some(at) = t.resolve(b, b.a[i]) else:
+            continue
+        if !t.roots[usize(at.root)].mutable || !at.direct:
+            continue
+        next := word(t.bit_root.len())
+        bit := t.bits.bind(&t.paths, at.root, at.path, next)
+        if bit == next:
+            t.bit_root.push(at.root)
+        t.exact[i] = bit
+
+fn places(tag: u8) -> bool:
+    (
+        tag == READ
+        || tag == STORE
+        || tag == REF
+        || tag == DROP
+        || tag == FLAG_SET
+        || tag == FLAG_CLEAR
+        || tag == LOAN_END
+        || tag == OWN_LOANS
+    )
+
+# What each instruction touches, and the roots a use takes out.
+fn touches(b: &Body, cx: *dyn OwnCx, t: &mut Census) -> void:
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    let mut hit: List[u32] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        w := b.a[i]
+        placed := places(tag)
+        hit.clear()
+        if placed:
+            match t.resolve(b, w):
+                .Some(at) =>
+                    if at.path != ROOT_PATH:
+                        t.touched(at.root, at.field)
+                        t.aliases(at.root, at.path, &mut hit)
+                        if tag == STORE:
+                            own := t.bits.get(at.root, at.path).unwrap_or(NONE)
+                            t.exact[i] = own
+                            hit.retain(fn(bit: &u32) -> bool: *bit != own)
+                .None => pass
+        # A value that reaches a place, given to a call or an intrinsic,
+        # touches that place there; used any other way but by a coercion,
+        # which passes it on, it takes its root out.
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            let .Some(at) = t.reach[usize(op.value)] else:
+                continue
+            # A use by the instruction's own place.
+            inside := match op.at:
+                .Data(_) => false
+                .Extra(x) => placed && x >= usize(w) && x <= usize(w) + b.record_len(w)
+            if inside || op.role == .Dropped || tag == COERCE:
+                continue
+            calls := tag == CALL || tag == CALL_VALUE || tag == DEFAULT_CALL || tag == INTRINSIC
+            if calls:
+                match summary(b, cx, t, i, op, &at):
+                    .Some(fields) =>
+                        for f in &fields:
+                            field := t.paths.push(t.referent, PROJ_FIELD | *f)
+                            t.aliases(at.root, field, &mut hit)
+                            t.touched(at.root, *f)
+                    .None =>
+                        t.aliases(at.root, at.path, &mut hit)
+                        t.touched(at.root, at.field)
+            if !calls || cx.holds_ref(b.ty[i]):
+                t.roots[usize(at.root)].out = true
+        t.all[i] = is_await(tag) || tag == RETURN
+        hit.sort()
+        hit.dedup()
+        for bit in &hit:
+            t.touch.push((word(i), *bit))
+
+# The fields a callee given all of the referent touches, by its summary.
+fn summary(b: &Body, cx: *dyn OwnCx, t: &Census, i: usize, op: &Use, at: &Reach) -> List[u32]?:
+    if b.tags[i] != CALL || at.path != ROOT_PATH && at.path != t.referent:
+        return .None
+    k := arg_of(op)?
+    cx.param_fields(&b.callee(i)?, usize(k))
+
+# The backward walk: a bit is live where its place may be seen before a
+# store refills it.
+struct LastReads:
+    exact: List[u32]
+    all: List[bool]
+    touch: List[(u32, u32)]
+    rows: Rows
+    record: bool = false
+    # Per instruction: whether it is the last read of its place.
+    last: List[bool]
+
+impl Backward for LastReads:
+    fn recording(&mut self, record: bool) -> void:
+        self.record = record
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        i := usize(x)
+        bit := self.exact[i]
+        if bit != NONE:
+            if b.tags[i] == READ && self.record:
+                self.last[i] = !s.get(live, bit)
+            if b.tags[i] == STORE:
+                s.set(live, bit, false)
+        if self.all[i]:
+            s.fill(live, ~0u64)
+        for k in self.rows.from(i)..self.rows.to(i):
+            s.set(live, self.touch[usize(self.rows.items[k])]._1, true)
+
+    fn uses(&mut self, b: &Body, v: u32, s: &mut BitArena, live: usize) -> void:
+        pass
+
+    # The caller reads every place behind its references.
+    fn end(&mut self, b: &Body, blk: u32, s: &mut BitArena, live: usize) -> void:
+        s.fill(live, ~0u64)
+
+# The moves found, and what the forward walk learns of them.
+struct Moves:
+    exact: List[u32]
+    # Per instruction: whether it is a move.
+    moved: List[bool]
+    # The number of places.
+    count: u32
+    # Per bit: a store reached it both moved and not, so it needs a flag.
+    mixed: List[bool]
+    # Per instruction: the store found its place moved, or holding a value.
+    empty: List[bool]
+    full: List[bool]
+    # Per local: the bit of the move its one whole store takes, or `NONE`;
+    # that store; and whether something uses it outside the window.
+    holder: List[u32]
+    init: List[u32]
+    outside: List[bool]
+
+# In state `st`, bit `k` says place `k` may be moved out, and bit
+# `count + k` that it may hold its value.
+impl Forward for Moves:
+    fn suites_from(&self) -> Suites:
+        .FromEnd(true)
+
+    fn all_rounds(&self) -> bool:
+        true
+
+    fn enter(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        pass
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        i := usize(x)
+        tag := b.tags[i]
+        if tag == READ || tag == STORE || tag == REF:
+            match view(b, b.a[i]).local():
+                .Some(l) =>
+                    held := self.holder[usize(l)]
+                    if held != NONE && self.init[usize(l)] != x:
+                        if !s.get(st, held) || s.get(st, self.count + held):
+                            self.outside[usize(l)] = true
+                .None => pass
+        bit := self.exact[i]
+        store := tag == STORE
+        if bit == NONE || !store && !self.moved[i]:
+            return
+        if store:
+            empty := s.get(st, bit)
+            full := s.get(st, self.count + bit)
+            if empty:
+                self.empty[i] = true
+            if full:
+                self.full[i] = true
+            if empty && full:
+                self.mixed[usize(bit)] = true
+        s.set(st, bit, !store)
+        s.set(st, self.count + bit, store)
+
+# The holders: a local whose one whole store is of a move's value, the
+# value's one use, that no `Ref` or capture reaches and that only part
+# stores change otherwise.
+fn holders(b: &Body, t: &mut Moves, root: &List[u32]) -> void:
+    let mut count: List[u32] = List::filled(b.len(), 0)
+    let mut taker: List[u32] = List::filled(b.len(), NONE)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            count[usize(op.value)] += 1
+            taker[usize(op.value)] = word(i)
+        if b.tags[i] == REF:
+            match view(b, b.a[i]).local():
+                .Some(l) => t.outside[usize(l)] = true
+                .None => pass
+    for c in &b.cap_local:
+        t.outside[usize(*c)] = true
+    for r in 0..b.len():
+        if !t.moved[r] || count[r] != 1:
+            continue
+        match stored_local(b, usize(taker[r])):
+            .Some((local, whole)) =>
+                l := usize(local)
+                if whole:
+                    fresh := t.holder[l] == NONE && root[l] == NONE
+                    if !fresh || b.local_flags[l] & L_PARAM != 0:
+                        t.outside[l] = true
+                    t.holder[l] = t.exact[r]
+                    t.init[l] = taker[r]
+            .None => pass
+    for i in 0..b.len():
+        match stored_local(b, i):
+            .Some((local, whole)) =>
+                l := usize(local)
+                if whole && t.holder[l] != NONE && t.init[l] != word(i):
+                    t.outside[l] = true
+            .None => pass
+
+# A read with no count moves nothing, so its place moves only into a
+# holder that becomes the place; any other move of it stays a copy.
+fn uncounted(b: &Body, cx: *dyn OwnCx, t: &mut Moves) -> void:
+    let mut held: List[bool] = List::filled(b.len(), false)
+    for l in 0..t.init.len():
+        if t.init[l] != NONE && !t.outside[l]:
+            v := b.b[usize(t.init[l])]
+            if !is_const(v):
+                held[usize(v)] = true
+    for r in 0..b.len():
+        if t.moved[r] && !held[r] && !cx.counted(b.ty[r]):
+            t.mixed[usize(t.exact[r])] = true
+
+# A store refills its mover's place only with the mover's own index values:
+# the one move that dominates it gives it its place word, or, if none does,
+# the place's moves stay copies.
+fn refills(b: &mut Body, topo: &Topology, t: &mut Moves) -> void:
+    movers := buckets(
+        usize(t.count),
+        &[for r in 0..b.len() => if t.moved[r]: t.exact[r] else: NONE]
+    )
+    # Per bit: the one place word all its moves read, or `NONE`.
+    let mut one: List[u32] = List::filled(usize(t.count), NONE)
+    for k in 0..usize(t.count):
+        for x in movers.from(k)..movers.to(k):
+            w := b.a[usize(movers.items[x])]
+            if x == movers.from(k):
+                one[k] = w
+            else if one[k] != w:
+                one[k] = NONE
+    let mut asked: List[usize] = []
+    for i in 0..b.len():
+        bit := t.exact[i]
+        if b.tags[i] == STORE && bit != NONE && t.empty[i] && !t.full[i]:
+            if one[usize(bit)] != b.a[i]:
+                asked.push(i)
+    if asked.is_empty():
+        return
+    around := nest(b, topo)
+    let mut refill: List[(usize, u32)] = []
+    for i in &asked:
+        bit := usize(t.exact[*i])
+        let found = NONE
+        for x in movers.from(bit)..movers.to(bit):
+            r := movers.items[x]
+            if around.dominates(topo, r, word(*i)):
+                found = r
+                break
+        if found == NONE:
+            t.mixed[bit] = true
+        else:
+            refill.push((*i, b.a[usize(found)]))
+    for (i, w) in &refill:
+        if !t.mixed[usize(t.exact[i])]:
+            b.a[i] = w
+
+# Each holder whose every use lies in its move's window becomes the place
+# itself, as Swift's `modify` lends its storage: its reads and part stores
+# are the place's, and the move, the holder's store, its drops and the
+# stores of it back go. Per instruction: whether it went.
+fn in_place(b: &mut Body, t: &Moves, ed: &mut Edits) -> List[bool]:
+    let mut gone: List[bool] = List::filled(b.len(), false)
+    let mut place: List[u32] = List::filled(b.local_ty.len(), NONE)
+    let some = false
+    for l in 0..place.len():
+        bit := t.holder[l]
+        if bit == NONE || t.outside[l] || t.mixed[usize(bit)]:
+            continue
+        init := usize(t.init[l])
+        if is_const(b.b[init]):
+            continue
+        read := usize(b.b[init])
+        place[l] = b.a[read]
+        gone[init] = true
+        gone[read] = true
+        some = true
+    if !some:
+        return gone
+    # A store of the holder back into its place.
+    for i in 0..b.len():
+        if b.tags[i] != STORE || is_const(b.b[i]):
+            continue
+        v := usize(b.b[i])
+        if b.tags[v] != READ:
+            continue
+        p := view(b, b.a[v])
+        match p.local():
+            .Some(l) =>
+                if p.whole() && place[usize(l)] != NONE && t.exact[i] == t.holder[usize(l)]:
+                    gone[i] = true
+                    gone[v] = true
+            .None => pass
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if gone[i] || tag != READ && tag != STORE && tag != DROP:
+            continue
+        p := view(b, b.a[i])
+        let .Some(l) = p.local() else:
+            continue
+        at := place[usize(l)]
+        if at == NONE:
+            continue
+        if tag == DROP:
+            gone[i] = true
+            continue
+        # The holder's place word, then its own steps.
+        if p.from == p.to:
+            b.a[i] = at
+            continue
+        let mut words = b.extra.slice(usize(at) + 1, usize(at) + 1 + b.record_len(at))
+        for k in p.from..p.to:
+            words.push(b.extra[k])
+        b.a[i] = push_record(b, &words)
+    for i in 0..gone.len():
+        if gone[i]:
+            ed.remove(word(i))
+    b.exit_drops.retain(fn(r: &(u32, u32)) -> bool: place[usize(r._1)] == NONE)
+    gone
+
+# The places numbered, or `.None` when no read may move.
+fn census(b: &Body, topo: &Topology, cx: *dyn OwnCx, out: &mut PlaceMoves) -> Census?:
+    let mut t = parameters(b, cx)?
+    reaches(b, &mut t)
+    candidates(b, topo, cx, &mut t)
+    touches(b, cx, &mut t)
+    out.param_fields = [for r in &t.roots => (r.position, if r.out: .None else: r.fields.clone())]
+    let any = false
+    for i in 0..b.len():
+        bit := t.exact[i]
+        if bit == NONE:
+            continue
+        if t.roots[usize(t.bit_root[usize(bit)])].out:
+            t.exact[i] = NONE
+        else if b.tags[i] == READ:
+            any = true
+    if any: .Some(t) else: .None
+
+## Moves values out of the places `b` overwrites.
+pub fn move_places(b: &mut Body, cx: *dyn OwnCx) -> Result[PlaceMoves, string]:
+    let mut out = PlaceMoves {}
+    if b.sub_root.is_empty():
+        return .Ok(out)
+    topo := topology(b)
+    let .Some(t) = census(b, &topo, cx, &mut out) else:
+        return .Ok(out)
+    count := t.bit_root.len()
+    let mut last = LastReads {
+        exact: t.exact.clone(),
+        all: t.all,
+        rows: buckets(b.len(), &t.touch.map(fn(x: &(u32, u32)) -> u32: x._0)),
+        touch: t.touch,
+        last: List::filled(b.len(), false),
+    }
+    let mut s = flow(count)
+    backward(b, &mut s, &mut last)
+    if !last.last.any(fn(x) -> bool: *x):
+        return .Ok(out)
+    locals := b.local_ty.len()
+    let mut m = Moves {
+        exact: t.exact,
+        moved: last.last,
+        count: word(count),
+        mixed: List::filled(count, false),
+        empty: List::filled(b.len(), false),
+        full: List::filled(b.len(), false),
+        holder: List::filled(locals, NONE),
+        init: List::filled(locals, NONE),
+        outside: List::filled(locals, false),
+    }
+    holders(b, &mut m, &t.root)
+    let mut s = flow(2 * count)
+    st := s.arena.alloc()
+    for k in 0..count:
+        s.arena.set(st, word(count + k), true)
+    _ := forward(b, &topo, &mut s, &mut m, b.sub_root[0], st)
+    uncounted(b, cx, &mut m)
+    refills(b, &topo, &mut m)
+    let mut ed = edits()
+    gone := in_place(b, &m, &mut ed)
+    for i in 0..gone.len():
+        bit := m.exact[i]
+        if bit == NONE || gone[i] || m.mixed[usize(bit)]:
+            continue
+        if m.moved[i]:
+            b.b[i] = READ_MOVE
+        else if b.tags[i] == STORE && m.empty[i] && !m.full[i]:
+            out.empty_stores.push(word(i))
+    if !ed.is_empty():
+        numbers := ed.apply(b, &topo)?
+        out.empty_stores = [for i in &out.empty_stores => numbers[usize(*i)]]
+    .Ok(out)

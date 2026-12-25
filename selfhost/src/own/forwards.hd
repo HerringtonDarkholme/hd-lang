@@ -1,0 +1,225 @@
+## Which value an instruction only forwards, so that both have one
+## reference-count identity: ports of `Body::forwarding_reads` and
+## `index_forwarded_reads`, and of
+## `hd_tir::own::derive`'s `rc_sources` with what it reads, whose docs give
+## each rule. Swift's SIL follows the same identities through a block
+## argument with one incoming value.
+##
+## Cost: one pass over the instructions for each, one question per
+## distinct constructed shape, and each local and store once.
+use pkg.own.cx.OwnCx
+use pkg.own.room_origins.derefs
+use pkg.tir.body.{Body, READ_MOVE, is_const, word}
+use pkg.tir.facts.{buckets, local_in_place, scope_forwarders}
+use pkg.tir.tag.{BLOCK, BREAK, IF, MATCH, NEW_STRUCT, NEW_TUPLE, NEW_VARIANT, READ, SCOPE, STORE}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.NEVER
+
+# The value `i` forwards directly.
+fn direct(b: &Body, i: usize) -> u32:
+    if b.same_value_coercion(i): b.a[i] else: b.wrapper_value(i).unwrap_or(NONE)
+
+## The `Read` each forwarding instruction forwards, a read itself, else
+## `NONE`. An operand comes before its users.
+pub fn forwarding_reads(b: &Body, constructors: &List[u32]) -> List[u32]:
+    let mut roots: List[u32] = List::filled(b.len(), NONE)
+    for i in 0..b.len():
+        if b.tags[i] == READ:
+            roots[i] = word(i)
+            continue
+        made := constructors.get(i).unwrap_or(NONE)
+        source := if made != NONE: made else: direct(b, i)
+        if !is_const(source) && usize(source) < i:
+            roots[i] = roots[usize(source)]
+    roots
+
+## Fills `b.forwarded_reads`: each value that forwards a read other than by
+## one direct step.
+pub fn index_forwarded_reads(b: &mut Body, constructors: &List[u32]) -> void:
+    roots := forwarding_reads(b, constructors)
+    let mut rows: List[(u32, u32)] = []
+    for i in 0..b.len():
+        root := roots[i]
+        if root == NONE || usize(root) == i:
+            continue
+        if constructors[i] != NONE || direct(b, i) != root:
+            rows.push((word(i), root))
+    b.forwarded_reads = rows
+
+# Where a walk from a place ends, back through the values it reads.
+enum ReadRoot:
+    # At a dereference.
+    Deref
+    # At a root that no read fills.
+    Owned
+    # At all of a local.
+    Local(local: u32)
+
+# The [`ReadRoot`] of each `Read` that does not move.
+fn read_roots(b: &Body) -> List[ReadRoot]:
+    let mut roots: List[ReadRoot] = List::filled(b.len(), ReadRoot.Owned)
+    for i in 0..b.len():
+        if b.tags[i] == READ && b.b[i] != READ_MOVE:
+            p := view(b, b.a[i])
+            if derefs(b, &p) > 0:
+                roots[i] = .Deref
+                continue
+            match p.root:
+                .Value(v) => roots[i] = roots[usize(v)]
+                .Local(l) =>
+                    if p.whole():
+                        roots[i] = .Local(l)
+                _ => pass
+    roots
+
+# Per local: some store fills all of it, and every such store fills it with
+# a read of a place behind a dereference, here or through the values and
+# locals it reads. A cycle of locals reads nothing behind one. An explicit
+# stack visits each local and store once.
+fn behind_reads(b: &Body, roots: &List[ReadRoot]) -> List[bool]:
+    locals := b.local_ty.len()
+    let mut into: List[u32] = List::filled(b.len(), NONE)
+    for i in 0..b.len():
+        if b.tags[i] == STORE && view(b, b.a[i]).whole():
+            into[i] = local_in_place(b, b.a[i]).unwrap_or(NONE)
+    stores := buckets(locals, &into)
+    # 0 unseen, 1 open, 2 yes, 3 no.
+    let mut state: List[u8] = List::filled(locals, 0)
+    let mut stack: List[(usize, usize)] = []
+    for start in 0..locals:
+        if state[start] != 0:
+            continue
+        state[start] = 1
+        stack.push((start, stores.from(start)))
+        while true:
+            let .Some((l, from)) = stack.pop() else:
+                break
+            end := stores.to(l)
+            let k = from
+            let result: u8 = if stores.from(l) < end: 2 else: 3
+            let down = NONE
+            while result == 2 && k < end:
+                v := b.b[usize(stores.items[k])]
+                let root: ReadRoot = .Owned
+                if !is_const(v) && usize(v) < b.len() && b.tags[usize(v)] == READ:
+                    root = roots[usize(v)]
+                match root:
+                    .Deref => k += 1
+                    .Owned => result = 3
+                    .Local(m) =>
+                        if state[usize(m)] == 2:
+                            k += 1
+                        else if state[usize(m)] == 0:
+                            down = m
+                        else:
+                            result = 3
+                if down != NONE:
+                    break
+            if down != NONE:
+                stack.push((l, k))
+                state[usize(down)] = 1
+                stack.push((usize(down), stores.from(usize(down))))
+            else:
+                state[l] = result
+    [for s in &state => *s == 2]
+
+## Per instruction, the `If` or `Match` whose one producing arm it is, with
+## a tail that reads a place nothing owns; else `NONE`.
+pub fn single_arm_joins(b: &Body) -> List[u32]:
+    n := b.len()
+    let mut targeted: List[bool] = List::filled(n, false)
+    for i in 0..n:
+        if b.tags[i] == BREAK && b.b[i] != NONE:
+            match b.label_inst.get(usize(b.a[i])):
+                .Some(blk) =>
+                    if usize(blk) < n:
+                        targeted[usize(blk)] = true
+                .None => pass
+    roots := read_roots(b)
+    behind := behind_reads(b, &roots)
+    let mut joins: List[u32] = List::filled(n, NONE)
+    for m in 0..n:
+        if b.tags[m] != IF && b.tags[m] != MATCH:
+            continue
+        # A match's record begins with its decision block.
+        let skip: usize = if b.tags[m] == MATCH: 1 else: 0
+        let one = NONE
+        let producing: usize = 0
+        let absent = false
+        at := usize(b.b[m]) + 1
+        for k in skip..b.record_len(b.b[m]):
+            arm := b.extra[at + k]
+            if arm == NONE:
+                absent = true
+            else if b.ty[usize(arm)] != NEVER:
+                one = arm
+                producing += 1
+        if absent || producing != 1:
+            continue
+        a := usize(one)
+        tail := b.b[a]
+        if b.tags[a] != BLOCK || tail == NONE || targeted[a] || b.ty[a] != b.ty[m]:
+            continue
+        if is_const(tail) || usize(tail) >= n || b.tags[usize(tail)] != READ:
+            continue
+        lends := match roots[usize(tail)]:
+            .Deref => true
+            .Owned => false
+            .Local(l) => behind[usize(l)]
+        if lends:
+            joins[a] = word(m)
+    joins
+
+# The one counted field of a constructed shape, and its width.
+fn counted_field(b: &Body, cx: *dyn OwnCx, ty: u32, variant: u32) -> (usize, usize)?:
+    if cx.copies(ty) != .Yes || cx.holds_drop(ty) != .No || cx.holds_ref(ty):
+        return .None
+    fields := cx.parts(ty, if variant == NONE: .None else: .Some(variant))?
+    let one: usize? = .None
+    for k in 0..fields.len():
+        if cx.counted(fields[k]):
+            if one.is_some():
+                return .None
+            one = .Some(k)
+    .Some((one?, fields.len()))
+
+## The value each forwarding scope, single-armed join and constructor with
+## one counted operand has its count from, else `NONE` (`rc_sources`).
+pub fn rc_sources(b: &Body, cx: *dyn OwnCx) -> List[u32]:
+    let mut sources = scope_forwarders(b)
+    joins := single_arm_joins(b)
+    for a in 0..joins.len():
+        if joins[a] != NONE:
+            sources[a] = b.b[a]
+            sources[usize(joins[a])] = word(a)
+    let mut shapes: Map[(u32, u32), (usize, usize)?] = {}
+    for i in 0..b.len():
+        tag := b.tags[i]
+        some := b.wraps_some(i)
+        let variant = NONE
+        if tag == NEW_VARIANT:
+            variant = b.a[i]
+        else if some:
+            variant = 1
+        else if tag != NEW_STRUCT && tag != NEW_TUPLE:
+            continue
+        key := (b.ty[i], variant)
+        let shape: (usize, usize)? = .None
+        match shapes.get(&key):
+            .Some(known) => shape = *known
+            .None =>
+                shape = counted_field(b, cx, b.ty[i], variant)
+                shapes[key] = shape
+        let .Some((field, width)) = shape else:
+            continue
+        if some:
+            if field == 0 && width == 1:
+                sources[i] = b.a[i]
+            continue
+        n := b.record_len(b.b[i])
+        rest := tag == NEW_TUPLE && b.a[i] != NONE
+        if n + (if rest: 1 else: 0) != width:
+            continue
+        sources[i] = if field < n: b.extra[usize(b.b[i]) + 1 + field] else: b.a[i]
+    sources

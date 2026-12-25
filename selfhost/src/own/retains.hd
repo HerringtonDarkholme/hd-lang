@@ -1,0 +1,1111 @@
+## The counts of results that copy borrowed bits, as statements: each
+## result that owns a count its bits don't carry gets a `Retain` right after
+## it, as Swift's `OwnershipModelEliminator` splits `load [copy]` into a
+## load and a `strong_retain`. A port of `hd_tir::own::retains` and
+## `ref_copy`.
+##
+## A count that a statement would take back at once is not written: the
+## `Drop` that ends it becomes a `LoanEnd`. Two forms, as Perceus cancels a
+## `dup` against a `drop`:
+## - **The source hands on its own.** The source's drop comes right after
+##   the copy, and the source certainly holds a count ([`Owners`]).
+## - **The result only borrows.** A call's result that shares a borrowed
+##   argument's storage is dropped, once, while the argument still holds
+##   it ([`shared_ends`]), as Swift's OSSA keeps a borrowed projection
+##   within its base's scope.
+##
+## Cost: a pass for the results and one for the consumers; with a result to
+## count, one more over the instructions and their operands, a preorder
+## numbering, and per shared result a binary search among its source's
+## drops. What a value owns is settled once for each value, by an explicit
+## stack: the Rust pass asks again at each use and stops at depth 8 and 16.
+use std.collections.Set
+use std.testing.{assert, assert_equal}
+use pkg.own.cold.sub_bodies
+use pkg.own.cx.OwnCx
+use pkg.own.shape.{
+    arg_of,
+    consumers,
+    dyn_view,
+    is_borrow,
+    is_borrowed_coercion,
+    provider_ref,
+    tracked,
+}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_PARAM,
+    READ_COPY,
+    READ_MOVE,
+    REF_FRAME,
+    REF_MUT,
+    REF_TAKES,
+    is_const,
+    word,
+}
+use pkg.tir.count.{AT_VALUE, Info, PART_RESULT, boundary, member, read_info}
+use pkg.tir.facts.{recursive_bindings, shares, starts_deref, stored_local}
+use pkg.tir.nest.nest
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.{Edits, Insert}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    CONTEXT_NEW,
+    C_REF_AS_PROVIDER,
+    C_REF_TO_TRAIT_VALUE,
+    C_SUPERTRAIT,
+    DEFAULT_CALL,
+    DROP,
+    INTRINSIC,
+    I_ITEM,
+    LOAN_END,
+    OPS_A,
+    OP_PLACE,
+    PROVIDER_GET,
+    READ,
+    REF,
+    REF_DYN,
+    RETAIN,
+    SCOPE,
+    STORE,
+    WITH,
+}
+use pkg.tir.topo.{Topology, csr, is_await, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{POISON, VOID}
+
+# What [`Owners`] knows of a value.
+let UNKNOWN: u8 = 0
+let OPEN: u8 = 1
+let OWNS: u8 = 2
+let LACKS: u8 = 3
+
+## Plans the body's result counts into `ed`; the drops they make needless
+## become `LoanEnd`s at once. An error is a compiler bug.
+pub fn plan(b: &mut Body, cx: *dyn OwnCx, topo: &Topology, ed: &mut Edits) -> Result[void, string]:
+    counted := results(b, cx, topo)
+    taken_by := consumers(b, topo, cx)
+    let ended: List[u32] = List::filled(b.len(), NONE)
+    let mut owners: Owners? = .None
+    if counted.any(fn(c) -> bool: *c):
+        found := uses(b)
+        ended = shared_ends(b, cx, topo, &counted, &found)
+        owners = .Some(Owners { state: List::filled(b.len(), UNKNOWN), uses: found })
+    let record = NONE
+    for i in 0..b.len():
+        let (blk, at, v) = (topo.blk[i], topo.pos[i] + 1, word(i))
+        if !counted[i] && !copied(b, cx, &taken_by, i):
+            match tail_copy(b, cx, topo, &taken_by, i):
+                .Some(tail) => (blk, at, v) = tail
+                .None => continue
+        else if blk == NONE:
+            return .Err("a retained borrowed result outside a block")
+        else:
+            if counted[i]:
+                let drop = ended[i]
+                if drop == NONE:
+                    match &mut owners:
+                        .Some(o) => drop = handed(b, cx, topo, &counted, o, i).unwrap_or(NONE)
+                        .None => pass
+                if drop != NONE:
+                    b.tags[usize(drop)] = LOAN_END
+                    continue
+            # A count stated before stays.
+            match member(b, blk, at):
+                .Some(next) =>
+                    if b.tags[usize(next)] == RETAIN && b.a[usize(next)] == v:
+                        continue
+                .None => pass
+        if record == NONE:
+            record = Info { at: AT_VALUE, part: PART_RESULT, index: 0, reason: 0 }.write(b)
+        _ := ed.insert(
+            Insert {
+                block: blk,
+                pos: at,
+                tag: RETAIN,
+                a: v,
+                b: record,
+                ty: u32(VOID),
+                syn: b.syn[i],
+            },
+        )
+    .Ok(())
+
+## Gives each result's `Retain`, once spliced in, its value's anchor.
+pub fn anchor(b: &mut Body) -> void:
+    if b.anchors.is_empty():
+        return
+    for i in 0..b.len():
+        if b.tags[i] == RETAIN:
+            match read_info(b, i):
+                .Some(info) =>
+                    if info.at == AT_VALUE:
+                        b.anchors[i] = b.anchors[usize(b.a[i])]
+                .None => pass
+
+# Whether value `i` is a copy whose count is stated after it: a `copy`
+# read, a trait value reference to a place that keeps its own count, or a
+# coercion that keeps its operand's value without taking it.
+fn copied(b: &Body, cx: *dyn OwnCx, taken_by: &List[u32], i: usize) -> bool:
+    tag := b.tags[i]
+    let copy = false
+    if tag == READ:
+        copy = b.b[i] == READ_COPY
+    else if tag == REF:
+        match cx.reference_target(b.ty[i]):
+            .Some(t) => copy = cx.trait_value(t)
+            .None => pass
+    else if tag == COERCE:
+        copy = b.same_value_coercion(i) && taken_by.get(usize(b.a[i])) != .Some(word(i))
+    copy && tracked(b, cx, i)
+
+# The retain of a block's tail, or of a `Break`'s value, that its block
+# does not take (the value has another consumer): at the block's end or
+# right before the `Break`, as (block, position, value).
+fn tail_copy(
+    b: &Body,
+    cx: *dyn OwnCx,
+    topo: &Topology,
+    taken_by: &List[u32],
+    i: usize,
+) -> (u32, u32, u32)?:
+    x := word(i)
+    let (v, blk, pos, target) = (b.b[i], x, 0u32, NONE)
+    if b.tags[i] == BLOCK && !topo.is_root[i]:
+        pos = word(b.record_len(b.a[i]))
+        target = topo.owner[i]
+    else if b.tags[i] == BREAK:
+        blk = topo.blk[i]
+        pos = topo.pos[i]
+        target = b.label_inst.get(usize(b.a[i]))?
+    else:
+        return .None
+    if blk == NONE || is_const(v) || taken_by[usize(v)] == x || !tracked(b, cx, usize(v)):
+        return .None
+    # A block that yields a borrow counts nothing.
+    if is_borrowed_coercion(b, x) || target != NONE && is_borrowed_coercion(b, target):
+        return .None
+    .Some((blk, pos, v))
+
+## Whether each value is one whose own count its bits don't carry, but for
+## the copies.
+pub fn results(b: &Body, cx: *dyn OwnCx, topo: &Topology) -> List[bool]:
+    let mut out = cell_copies(b, cx, topo)
+    for i in 0..b.len():
+        if result(b, cx, i):
+            out[i] = true
+    out
+
+# The references to all of a local that copy its existing cell: thin
+# counted ones in a suspending sub-body. A copied capture is a value in the
+# environment, not the maker's cell, and a reference to it allocates.
+fn cell_copies(b: &Body, cx: *dyn OwnCx, topo: &Topology) -> List[bool]:
+    let mut out: List[bool] = List::filled(b.len(), false)
+    subs := sub_bodies(b, cx)
+    if subs.is_empty():
+        return out
+    let mut suspends: List[bool] = List::filled(b.sub_root.len(), false)
+    for s in &subs:
+        suspends[usize(*s)] = true
+    recursive := recursive_bindings(b)
+    let mut values: Set[(u32, u32)] = Set::new()
+    for i in 0..b.len():
+        if b.tags[i] != CLOSURE || !suspends[usize(b.a[i])]:
+            continue
+        itself := recursive.self_local(i)
+        at := usize(b.b[i])
+        from := b.extra[at + 1]
+        for c in from..from + b.extra[at + 2]:
+            l := b.cap_local[usize(c)]
+            if itself == .Some(l) || !shares(recursive.capture_mode(l, b.cap_mode[usize(c)])):
+                _ := values.insert((b.a[i], l))
+    for i in 0..b.len():
+        if b.tags[i] != REF || b.b[i] & (REF_FRAME | REF_TAKES) != 0 || b.a[i] & BARE_LOCAL == 0:
+            continue
+        l := b.a[i] & ~BARE_LOCAL
+        if suspends[usize(topo.sub[i])] && cx.thin_counted_reference(b.ty[i]):
+            out[i] = !values.contains(&(topo.sub[i], l))
+    out
+
+## Whether `i` is a call, coercion or provider lookup whose result counts
+## what its bits borrow.
+pub fn result(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    tag := b.tags[i]
+    if tag == CALL:
+        return match b.callee(i):
+            .Some(c) => cx.retains_result(&c)
+            .None => false
+    if tag == PROVIDER_GET:
+        # A lookup copies the provider the caller holds, but for the `&dyn`
+        # made of it, a local reference, which counts nothing
+        # (`ref.count.local`).
+        return cx.counted(b.ty[i]) && provider_view(b, cx, i).is_none()
+    if tag != COERCE || !cx.counted(b.ty[i]):
+        return false
+    kind := b.coercion(i)
+    if kind == C_REF_AS_PROVIDER:
+        return true
+    if kind != C_SUPERTRAIT && kind != C_REF_TO_TRAIT_VALUE || dyn_view(b, cx, i).is_some():
+        return false
+    source := b.value_ty(b.a[i]).unwrap_or(u32(POISON))
+    # A trait value has its data words, and widening picks another table.
+    # Else the conversion loads the erased referent's owner or keeps a
+    # counted address; a fresh box arrives with its count.
+    (
+        cx.trait_value(source)
+        || cx.trait_value_widens(source, b.ty[i])
+        || cx.single_counted_address(source)
+    )
+
+# How far past a lookup the checker's `ProviderAsRef` of it lies: the
+# backend looks as far, and the two must agree.
+let VIEW_WINDOW: usize = 5
+
+## The coercion that makes `ProviderGet` `i` a `&dyn`, a local reference.
+pub fn provider_view(b: &Body, cx: *dyn OwnCx, i: usize) -> usize?:
+    end := if i + VIEW_WINDOW < b.len(): i + VIEW_WINDOW else: b.len()
+    for c in i + 1..end:
+        if provider_ref(b, c) && b.a[c] == word(i) && cx.plain_reference(b.ty[c]):
+            return .Some(c)
+    .None
+
+# What the body does with each local and labeled value, from one pass.
+struct Uses:
+    # The instructions whose place is rooted at each local.
+    place_at: List[u32]
+    places: List[u32]
+    # Per value: the values the `Break`s to it carry, by the value.
+    break_at: List[u32]
+    breaks: List[u32]
+    # Per value: whether some `Store` writes it.
+    kept: List[bool]
+    captured: List[bool]
+    exits: List[bool]
+    # Per local: the `Store` of all of it, when no other writes a part or
+    # all of it, or `NONE`.
+    store: List[u32]
+    # Whether the body has a suspension point.
+    awaits: bool
+
+impl Uses:
+    # The value of wrapper scope `s`, when the one `Break` that ends its
+    # block is all that gives it one; else `NONE`.
+    fn only_value(&self, b: &Body, s: usize) -> u32:
+        let .Some(v) = b.wrapper_value(s) else:
+            return NONE
+        blk := usize(b.a[s])
+        if self.break_at[blk + 1] - self.break_at[blk] == 1: v else: NONE
+
+fn uses(b: &Body) -> Uses:
+    locals := b.local_ty.len()
+    let mut places: List[(u32, u32)] = []
+    let mut breaks: List[(u32, u32)] = []
+    let mut kept: List[bool] = List::filled(b.len(), false)
+    let mut stores: List[u32] = List::filled(locals, 0)
+    let mut store: List[u32] = List::filled(locals, NONE)
+    let awaits = false
+    for i in 0..b.len():
+        tag := b.tags[i]
+        awaits = awaits || is_await(tag)
+        if tag == BREAK:
+            match b.label_inst.get(usize(b.a[i])):
+                .Some(target) =>
+                    if usize(target) < b.len():
+                        breaks.push((target, b.b[i]))
+                .None => pass
+        if OPS_A[usize(tag)] == OP_PLACE:
+            match view(b, b.a[i]).local():
+                .Some(l) => places.push((l, word(i)))
+                .None => pass
+        if tag == STORE:
+            if !is_const(b.b[i]):
+                kept[usize(b.b[i])] = true
+            match view(b, b.a[i]).local():
+                .Some(l) =>
+                    stores[usize(l)] += 1
+                    whole := stored_local(b, i) == .Some((l, true))
+                    store[usize(l)] = if stores[usize(l)] == 1 && whole: word(i) else: NONE
+                .None => pass
+    let mut captured: List[bool] = List::filled(locals, false)
+    for l in &b.cap_local:
+        captured[usize(*l)] = true
+    let mut exits: List[bool] = List::filled(locals, false)
+    for (_, l) in &b.exit_drops:
+        exits[usize(l)] = true
+    let (place_at, by_local) = csr(locals, &places)
+    let (break_at, by_label) = csr(b.len(), &breaks)
+    Uses {
+        place_at,
+        places: by_local,
+        break_at,
+        breaks: by_label,
+        kept,
+        captured,
+        exits,
+        store,
+        awaits,
+    }
+
+# Which values certainly hold a count of their own, whatever the backend
+# keeps uncounted: a `Ref` that takes its local's count, a call's result, a
+# read through a reference, a coercion that takes a count or keeps such a
+# value, a `&dyn` or a block whose every value is one, and a move or a
+# stored copy of all of a local whose one store is one.
+struct Owners:
+    uses: Uses
+    # Per value, what is known of it.
+    state: List[u8]
+    # Values settled: the counted test's work.
+    work: usize = 0
+
+# What decides a value: nothing more, or that all of these values own.
+enum Need:
+    Known(owns: bool)
+    All(of: List[u32])
+
+impl Owners:
+    # Settles `v` and what it depends on, each once. A value that would
+    # own only through itself does not.
+    fn owns(&mut self, b: &Body, cx: *dyn OwnCx, counted: &List[bool], v: u32) -> bool:
+        if is_const(v):
+            return false
+        let mut stack: List[(u32, List[u32], usize)] = []
+        self.open(b, cx, counted, v, &mut stack)
+        while !stack.is_empty():
+            top := stack.len() - 1
+            x := usize(stack[top]._0)
+            k := stack[top]._2
+            if k == stack[top]._1.len():
+                self.state[x] = OWNS
+                _ := stack.pop()
+                continue
+            next := stack[top]._1[k]
+            known := if is_const(next): LACKS else: self.state[usize(next)]
+            if known == UNKNOWN:
+                self.open(b, cx, counted, next, &mut stack)
+            else if known == OWNS:
+                stack[top]._2 += 1
+            else:
+                self.state[x] = LACKS
+                _ := stack.pop()
+        self.state[usize(v)] == OWNS
+
+    fn open(
+        &mut self,
+        b: &Body,
+        cx: *dyn OwnCx,
+        counted: &List[bool],
+        v: u32,
+        stack: &mut List[(u32, List[u32], usize)],
+    ) -> void:
+        i := usize(v)
+        if self.state[i] != UNKNOWN:
+            return
+        self.work += 1
+        match self.need(b, cx, counted, i):
+            .Known(owns) =>
+                self.state[i] = if owns: OWNS else: LACKS
+            .All(of) =>
+                self.state[i] = OPEN
+                stack.push((v, of, 0))
+
+    fn need(&self, b: &Body, cx: *dyn OwnCx, counted: &List[bool], i: usize) -> Need:
+        tag := b.tags[i]
+        if tag == REF:
+            return .Known(b.b[i] & REF_TAKES != 0 || counted[i])
+        if tag == CALL:
+            return .Known(
+                match b.callee(i):
+                    .Some(c) => cx.returned_loan(&c).is_none()
+                    .None => true
+            )
+        if tag == CALL_VALUE:
+            return .Known(true)
+        if tag == COERCE:
+            if b.row_adaptation(i).is_some() || result(b, cx, i):
+                return .Known(true)
+            return if b.same_value_coercion(i): .All([b.a[i]]) else: .Known(false)
+        if tag == REF_DYN:
+            return .All([b.a[i]])
+        if tag == BLOCK || tag == SCOPE:
+            # Its tail and each `break` to it.
+            tail := if tag == SCOPE: b.a[i] else: b.b[i]
+            let mut of: List[u32] = if tail == NONE: [] else: [tail]
+            for k in self.uses.break_at[i]..self.uses.break_at[i + 1]:
+                of.push(self.uses.breaks[usize(k)])
+            return if of.is_empty(): .Known(false) else: .All(of)
+        if tag != READ || is_borrow(b, word(i)):
+            return .Known(false)
+        p := view(b, b.a[i])
+        if starts_deref(b, &p):
+            return .Known(true)
+        if b.a[i] & BARE_LOCAL == 0:
+            return .Known(false)
+        l := usize(b.a[i] & ~BARE_LOCAL)
+        copy := b.b[i] == READ_COPY && b.ty[i] == b.local_ty[l]
+        takes := b.b[i] == READ_MOVE || copy && self.uses.kept[i] && cx.counted(b.ty[i])
+        store := self.uses.store[l]
+        if !takes || store == NONE || self.uses.captured[l] || b.local_flags[l] & L_PARAM != 0:
+            return .Known(false)
+        .All([b.b[usize(store)]])
+
+# The first statement after `i` that is no count of an operation; past a
+# `&dyn` made of the block that `i` ends, the first one after that.
+fn next_after(b: &Body, topo: &Topology, i: usize) -> u32?:
+    blk := topo.blk[i]
+    if blk == NONE:
+        return .None
+    match next_from(b, blk, topo.pos[i] + 1):
+        .Some(x) => return .Some(x)
+        .None => pass
+    owner := topo.owner[usize(blk)]
+    if b.b[usize(blk)] != word(i) || owner == NONE || b.tags[usize(owner)] != REF_DYN:
+        return .None
+    if topo.blk[usize(owner)] == NONE:
+        return .None
+    next_from(b, topo.blk[usize(owner)], topo.pos[usize(owner)] + 1)
+
+fn next_from(b: &Body, blk: u32, from: u32) -> u32?:
+    let pos = from
+    while true:
+        x := member(b, blk, pos)?
+        if !boundary(b, usize(x)):
+            return .Some(x)
+        pos += 1
+
+## Whether coercion `i` took its source's count: the next statement ends
+## the source's loan where a retain would stand.
+pub fn took_source(b: &Body, topo: &Topology, i: usize) -> bool:
+    match next_after(b, topo, i):
+        .Some(x) => b.tags[usize(x)] == LOAN_END && names_all(b, x, b.a[i])
+        .None => false
+
+# Whether statement `x`'s place is all of value `v`.
+fn names_all(b: &Body, x: u32, v: u32) -> bool:
+    p := view(b, b.a[usize(x)])
+    p.whole() && p.value() == .Some(v)
+
+fn drops_all(b: &Body, x: u32, v: u32) -> bool:
+    b.tags[usize(x)] == DROP && names_all(b, x, v)
+
+# The `Drop` of the one count that result `i` would take: the source's,
+# right after a coercion that keeps its address, whose count becomes the
+# result's; a call's own result's, dropped at once; or, for a provider, its
+# reference's, read only through, since the caller holds the provider for
+# the whole body.
+fn handed(
+    b: &Body,
+    cx: *dyn OwnCx,
+    topo: &Topology,
+    counted: &List[bool],
+    owners: &mut Owners,
+    i: usize,
+) -> u32?:
+    if b.tags[i] == PROVIDER_GET:
+        return provider_end(b, topo, &owners.uses, i)
+    if b.tags[i] != COERCE && b.tags[i] != CALL:
+        return .None
+    next := next_after(b, topo, i)?
+    if b.tags[i] == CALL:
+        return if drops_all(b, next, word(i)): .Some(next) else: .None
+    source := b.a[i]
+    if is_const(source) || !drops_all(b, next, source):
+        return .None
+    # Loading an erased referent takes its data owner's count, not the
+    # outer reference's.
+    from := b.ty[usize(source)]
+    loads := !cx.trait_value(from) && cx.trait_value_widens(from, b.ty[i])
+    if loads && b.coercion(i) != C_REF_AS_PROVIDER:
+        return .None
+    if owners.owns(b, cx, counted, source): .Some(next) else: .None
+
+fn provider_end(b: &Body, topo: &Topology, uses: &Uses, i: usize) -> u32?:
+    blk := topo.blk[i]
+    let pos = topo.pos[i] + 1
+    view_of := member(b, blk, pos)?
+    if !provider_ref(b, usize(view_of)) || b.a[usize(view_of)] != word(i):
+        return .None
+    while true:
+        pos += 1
+        x := member(b, blk, pos)?
+        if drops_all(b, x, view_of):
+            return .Some(x)
+        if b.tags[usize(x)] == STORE && b.b[usize(x)] == view_of:
+            return read_through_end(b, uses, x)
+        if b.tags[usize(x)] != READ || view(b, b.a[usize(x)]).value() != .Some(view_of):
+            return .None
+
+# The one drop of the local that `store` fills, when every other use reads
+# through the reference it holds: nothing takes a count it does not hold.
+# A frame's way out at a suspension point would release it, and so would
+# the exit set.
+fn read_through_end(b: &Body, uses: &Uses, store: u32) -> u32?:
+    w := b.a[usize(store)]
+    if w & BARE_LOCAL == 0:
+        return .None
+    l := usize(w & ~BARE_LOCAL)
+    if uses.captured[l] || uses.exits[l] || uses.awaits:
+        return .None
+    let found: u32? = .None
+    for k in uses.place_at[l]..uses.place_at[l + 1]:
+        x := uses.places[usize(k)]
+        i := usize(x)
+        if x == store:
+            continue
+        p := view(b, b.a[i])
+        if b.tags[i] == READ && starts_deref(b, &p):
+            continue
+        if b.tags[i] != DROP || !p.whole() || found.is_some():
+            return .None
+        found = .Some(x)
+    found
+
+# What a local's places say of its hold on a block.
+struct Hold:
+    # Something but a borrow, one store and whole ends touches it.
+    unstable: bool = false
+    # The same, but for reads: its count may not be its store's.
+    rewritten: bool = false
+    stores: u32 = 0
+    source: u32 = NONE
+    # Its whole drops, and the last of them.
+    ends: u32 = 0
+    end: u32 = NONE
+    # Whether a whole move ends it, as a drop does.
+    moved: bool = false
+
+# How a value ends, when each of its uses only reads it.
+struct Life:
+    broken: bool = false
+    end: u32 = NONE
+    # The one local that takes it, and the one wrapper scope whose value it
+    # becomes.
+    local: u32 = NONE
+    scope: u32 = NONE
+
+# Each value's life, and the links followed: the counted test's work.
+struct Lives:
+    of: List[Life]
+    work: usize = 0
+
+# Per call whose result shares an argument's storage, the `Drop` that ends
+# the result, when no count is needed until there, or `NONE`.
+#
+# The argument borrows a local that nothing changes: a parameter, held for
+# the whole frame, or a local held from its one store until a drop. Then no
+# drop of it may run between the call and the result's end. Failing that,
+# an owned temporary whose drop comes right after the call hands its count
+# on, when the result certainly holds the argument's block: a view may be
+# the empty value, which holds none.
+fn shared_ends(
+    b: &Body,
+    cx: *dyn OwnCx,
+    topo: &Topology,
+    counted: &List[bool],
+    found: &Uses,
+) -> List[u32]:
+    let mut answer: List[u32] = List::filled(b.len(), NONE)
+    # Each such call, its argument, and whether it returns a loan.
+    let mut shared: List[(usize, usize, bool)] = []
+    for i in 0..b.len():
+        if b.tags[i] == CALL:
+            match b.callee(i):
+                .Some(c) =>
+                    match cx.shared_argument(&c):
+                        .Some(k) => shared.push((i, usize(k), cx.returned_loan(&c).is_some()))
+                        .None => pass
+                .None => pass
+    if shared.is_empty() || found.awaits:
+        return answer
+    let (holds, mut ends) = local_holds(b, cx, found)
+    let mut lives = value_lives(b, cx, found)
+    writes := may_write_behind(b, cx)
+    entry := nest(b, topo).entry
+    for (_, x) in &ends:
+        # An unlisted statement has no place in the order.
+        if topo.blk[usize(x)] == NONE:
+            return answer
+    # Each local's ends, in the order they run.
+    ends.sort_by_key(fn(e: &(u32, u32)) -> (u32, u32): (e._0, entry[usize(e._1)]))
+    for (i, k, _) in &shared:
+        let .Some(arg) = b.call_args(i).get(k) else:
+            continue
+        if !is_borrow(b, arg):
+            continue
+        p := view(b, b.a[usize(arg)])
+        let .Some(l) = p.local() else:
+            continue
+        # A field in place can't change without a use of its local; memory
+        # behind a dereference can.
+        if writes && p.has_deref(b):
+            continue
+        hold := &holds[usize(l)]
+        param := b.local_flags[usize(l)] & L_PARAM != 0
+        held := if param: hold.stores == 0 && hold.ends == 0 else: hold.stores == 1
+        if hold.unstable || !held:
+            continue
+        last := life_end(&mut lives, &holds, found, word(i))
+        if last == NONE:
+            continue
+        if !param:
+            # The first end of the local after the call comes after the
+            # result's, which itself comes later in the same round.
+            at := entry[i]
+            if entry[usize(last)] < at:
+                continue
+            next := ends.partition_point(
+                fn(e: &(u32, u32)) -> bool: e._0 < l || e._0 == l && entry[usize(e._1)] < at
+            )
+            match ends.get(next):
+                .Some((m, x)) =>
+                    if m == l && entry[usize(x)] <= entry[usize(last)]:
+                        continue
+                .None => pass
+        answer[i] = last
+    # A temporary's count becomes the result's. A call is made after its
+    # arguments, so what an earlier shared result holds is settled: its
+    # own retain, a count handed to it, or, for one that only borrows,
+    # nothing.
+    let mut donors = Donors {
+        owned: [for t in &b.tags => *t == CALL || *t == CALL_VALUE],
+        base: List::filled(b.len(), NONE),
+    }
+    for (i, _, _) in &shared:
+        donors.owned[i] = false
+    for (i, k, carries) in &shared:
+        if answer[i] != NONE:
+            continue
+        let .Some(next) = next_after(b, topo, i) else:
+            donors.owned[i] = counted[i]
+            continue
+        if drops_all(b, next, word(i)):
+            answer[i] = next
+            continue
+        donors.owned[i] = counted[i]
+        # Only a returned loan always holds its argument's block.
+        if !carries || b.tags[usize(next)] != DROP:
+            continue
+        let .Some(arg) = b.call_args(i).get(k) else:
+            continue
+        if donors.gives(b, &holds, found, arg, next):
+            answer[i] = next
+    answer
+
+# Each local's hold, and its whole drops and moves as (local, instruction).
+fn local_holds(b: &Body, cx: *dyn OwnCx, found: &Uses) -> (List[Hold], List[(u32, u32)]):
+    let mut holds: List[Hold] = List::filled(b.local_ty.len(), Hold {})
+    let mut ends: List[(u32, u32)] = []
+    for l in 0..holds.len():
+        let mut at = Hold { unstable: found.captured[l], rewritten: found.captured[l] }
+        param := b.local_flags[l] & L_PARAM != 0
+        for k in found.place_at[l]..found.place_at[l + 1]:
+            x := found.places[usize(k)]
+            i := usize(x)
+            tag := b.tags[i]
+            whole := view(b, b.a[i]).whole()
+            if tag == READ && (is_borrow(b, x) || !cx.counted(b.ty[i])):
+                continue
+            if tag == STORE && whole:
+                at.stores += 1
+                at.source = b.b[i]
+            else if tag == DROP && whole:
+                at.ends += 1
+                at.end = x
+                ends.push((word(l), x))
+            else if tag == READ && whole && b.b[i] == READ_MOVE && !param:
+                at.moved = true
+                ends.push((word(l), x))
+            else:
+                at.unstable = true
+                at.rewritten = at.rewritten || tag != READ
+        holds[l] = at
+    (holds, ends)
+
+# Whether a statement may write memory that a dereference reads.
+fn may_write_behind(b: &Body, cx: *dyn OwnCx) -> bool:
+    for i in 0..b.len():
+        tag := b.tags[i]
+        let writes = (
+            tag == CALL_VALUE
+            || tag == DEFAULT_CALL
+            || tag == PROVIDER_GET
+            || tag == WITH
+            || tag == CONTEXT_NEW
+            || tag == INTRINSIC && b.a[i] == I_ITEM
+        )
+        if tag == CALL:
+            writes = match b.callee(i):
+                .Some(c) => cx.may_write(&c)
+                .None => true
+        ends := tag == STORE || tag == DROP || tag == LOAN_END
+        if ends || tag == REF && b.b[i] & REF_MUT != 0 || tag == READ && b.b[i] == READ_MOVE:
+            p := view(b, b.a[i])
+            named := p.local().is_some() || p.value().is_some()
+            writes = p.has_deref(b) || !named && tag != READ
+        if writes:
+            return true
+    false
+
+# How each value ends.
+fn value_lives(b: &Body, cx: *dyn OwnCx, found: &Uses) -> Lives:
+    let mut out: List[Life] = List::filled(b.len(), Life {})
+    # The wrapper scope of each block that is one's.
+    let mut wrapper: Map[u32, u32] = {}
+    for s in 0..b.len():
+        if found.only_value(b, s) != NONE:
+            wrapper[b.a[s]] = word(s)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            at := &mut out[usize(op.value)]
+            if tag == DROP && names_all(b, word(i), op.value):
+                at.broken = at.broken || at.end != NONE
+                at.end = word(i)
+            else if tag == STORE && b.b[i] == op.value:
+                filled := b.a[i] & BARE_LOCAL != 0
+                at.broken = at.broken || !filled || at.local != NONE
+                at.local = b.a[i] & ~BARE_LOCAL
+            else if tag == BREAK && b.b[i] == op.value:
+                target := b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
+                scope := wrapper.get(&target).copied().unwrap_or(NONE)
+                at.broken = at.broken || scope == NONE || at.scope != NONE
+                at.scope = scope
+            else if tag == REF || tag == CLOSURE || tag != RETAIN && !only_reads(b, cx, i, op):
+                at.broken = true
+    Lives { of: out }
+
+# Whether the use lends: a call's argument by the callee's convention.
+fn only_reads(b: &Body, cx: *dyn OwnCx, i: usize, op: &Use) -> bool:
+    match op.role:
+        .Lend => return true
+        .Dropped => return true
+        _ => pass
+    let .Some(k) = arg_of(op) else:
+        return false
+    if b.tags[i] != CALL:
+        return false
+    match b.callee(i):
+        .Some(c) => cx.passes(&c, usize(k), b.call_args(i).len()) == .Lent
+        .None => false
+
+# The one statement that ends value `v`: its drop as a temporary, through
+# the wrapper scopes that pass it on, or the drop of the one local it
+# fills, when no way out releases that too. `NONE` when there is none.
+fn life_end(lives: &mut Lives, holds: &List[Hold], found: &Uses, v: u32) -> u32:
+    let x = usize(v)
+    while lives.of[x].scope != NONE:
+        if lives.of[x].broken || lives.of[x].end != NONE || lives.of[x].local != NONE:
+            return NONE
+        lives.work += 1
+        x = usize(lives.of[x].scope)
+    life := &lives.of[x]
+    if life.broken:
+        return NONE
+    if life.local == NONE:
+        return life.end
+    hold := &holds[usize(life.local)]
+    one := hold.stores == 1 && hold.ends == 1
+    if life.end != NONE || !one || hold.unstable || hold.moved || found.exits[usize(life.local)]:
+        return NONE
+    hold.end
+
+# Which temporaries hold a count that their drop gives up.
+struct Donors:
+    # Per value: whether its instruction makes a count for it.
+    owned: List[bool]
+    # Per value: the value its count comes from through coercions, wrapper
+    # scopes and moves of locals with one store; `NONE` when not asked.
+    base: List[u32]
+    # Links followed: the counted test's work.
+    work: usize = 0
+
+impl Donors:
+    # Whether argument `arg` holds a count that `drop`, the next
+    # statement, releases.
+    fn gives(&mut self, b: &Body, holds: &List[Hold], found: &Uses, arg: u32, drop: u32) -> bool:
+        if is_const(arg):
+            return false
+        p := view(b, b.a[usize(drop)])
+        if !p.whole():
+            return false
+        # The drop is the argument's own, or that of the place it reads.
+        reads := b.tags[usize(arg)] == READ && b.b[usize(arg)] != READ_MOVE
+        let same = p.value() == .Some(arg)
+        if !same && reads:
+            from := view(b, b.a[usize(arg)])
+            same = from.whole() && from.root == p.root
+        if !same:
+            return false
+        let x = self.origin(b, holds, found, arg)
+        # A read of the dropped place reads the count the drop gives up.
+        if b.tags[x] == READ && b.b[x] != READ_MOVE:
+            from := view(b, b.a[x])
+            if !from.whole() || from.root != p.root:
+                return false
+            let source = NONE
+            match from.root:
+                .Value(v) => source = v
+                .Local(l) =>
+                    if gives_store(b, holds, l):
+                        source = holds[usize(l)].source
+                _ => pass
+            if is_const(source):
+                return false
+            x = self.origin(b, holds, found, source)
+        tag := b.tags[x]
+        (
+            self.owned[x]
+            # A closure owns its environment; one with no count to move
+            # hands on nothing, which is what the result then holds.
+            || tag == CLOSURE
+            || tag == REF && b.b[x] & REF_TAKES != 0
+        )
+
+    # Follows the chain once and points every value on it at its end.
+    fn origin(&mut self, b: &Body, holds: &List[Hold], found: &Uses, v: u32) -> usize:
+        let mut chain: List[usize] = []
+        let x = usize(v)
+        while self.base[x] == NONE:
+            chain.push(x)
+            self.work += 1
+            # Itself, so that a cycle ends here.
+            self.base[x] = word(x)
+            next := step_back(b, holds, found, x)
+            if is_const(next):
+                break
+            x = usize(next)
+        end := self.base[x]
+        for y in &chain:
+            self.base[*y] = end
+        usize(end)
+
+# Whether local `l`'s count is the one its only store gave it.
+fn gives_store(b: &Body, holds: &List[Hold], l: u32) -> bool:
+    hold := &holds[usize(l)]
+    b.local_flags[usize(l)] & L_PARAM == 0 && !hold.rewritten && hold.stores == 1
+
+# The value whose count `x` passes on, or `NONE`.
+fn step_back(b: &Body, holds: &List[Hold], found: &Uses, x: usize) -> u32:
+    if b.same_value_coercion(x):
+        return b.a[x]
+    if b.tags[x] == SCOPE:
+        return found.only_value(b, x)
+    if b.tags[x] == READ && b.b[x] == READ_MOVE && b.a[x] & BARE_LOCAL != 0:
+        l := b.a[x] & ~BARE_LOCAL
+        if gives_store(b, holds, l):
+            return holds[usize(l)].source
+    NONE
+
+tests:
+    use pkg.own.draft.{POINTER, TEXT, draft}
+    use pkg.own.retains_cases.{DYN, LOAN, LOOK, SLICE, TO_DYN, VIEW, facts, planned}
+    use pkg.tir.body.{READ_BORROW, REF_LOCAL}
+    use pkg.tir.splice.edits
+    use pkg.tir.tag.{C_IDENTITY, C_PROVIDER_AS_REF}
+    use pkg.tir.topo.topology
+
+    it("a result that copies borrowed bits gets one retain, once"):
+        let mut d = draft()
+        v := d.call(SLICE, [], TEXT)
+        d.eat(v)
+        let mut b = d.body()
+        b.anchors = List::filled(b.len(), 17)
+        for _ in 0..2:
+            topo := topology(&b)
+            let mut ed = edits()
+            assert(plan(&mut b, box(facts(false)), &topo, &mut ed).is_ok())
+            assert(ed.apply(&mut b, &topo).is_ok())
+            anchor(&mut b)
+            assert_equal(b.tags.filter(fn(t): *t == RETAIN).len(), 1)
+        at := usize(member(&b, b.sub_root[0], 1).unwrap())
+        assert_equal((b.tags[at], b.a[at], b.anchors[at]), (RETAIN, v, 17))
+
+    it("a result dropped at once takes no count"):
+        let mut d = draft()
+        v := d.call(SLICE, [], TEXT)
+        end := d.drop_value(v)
+        assert_equal(planned(d, facts(false)), ([], [end]))
+
+    it("a copy counts after it"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        v := d.copy(l, TEXT)
+        d.eat(v)
+        lent := d.part(l, [], READ_BORROW, TEXT)
+        d.look(lent)
+        assert_equal(planned(d, facts(false)), ([v], []))
+
+    it("a loan of a parameter ends with its result while nothing changes it"):
+        for changed in [false, true]:
+            let mut d = draft()
+            p := d.param(TEXT)
+            lent := d.part(p, [], READ_BORROW, TEXT)
+            v := d.call(LOAN, [lent], TEXT)
+            if changed:
+                other := d.make(TEXT)
+                d.b.set(p, other, 1)
+            d.look(v)
+            end := d.drop_value(v)
+            let want: (List[u32], List[u32]) = if changed: ([v], []) else: ([], [end])
+            assert_equal(planned(d, facts(false)), want)
+
+    it("a local lends a shared result until its own drop"):
+        for local_first in [false, true]:
+            let mut d = draft()
+            l := d.local(TEXT)
+            lent := d.part(l, [], READ_BORROW, TEXT)
+            v := d.call(VIEW, [lent], TEXT)
+            d.look(v)
+            let end = NONE
+            if local_first:
+                _ := d.drop_local(l)
+                _ := d.drop_value(v)
+            else:
+                end = d.drop_value(v)
+                _ := d.drop_local(l)
+            let want: (List[u32], List[u32]) = if local_first: ([v], []) else: ([], [end])
+            assert_equal(planned(d, facts(false)), want)
+
+    it("a result that outlives its round of a loop counts"):
+        let mut d = draft()
+        l := d.local(TEXT)
+        kept := d.binding(TEXT)
+        early := d.drop_local(kept)
+        lent := d.part(l, [], READ_BORROW, TEXT)
+        v := d.call(VIEW, [lent], TEXT)
+        d.b.set(kept, v, 1)
+        _ := d.drop_local(l)
+        let (retained, ended) = planned(d, facts(false))
+        assert_equal(retained, [v])
+        assert(!ended.contains(&early))
+
+    it("only a loan takes over the count of its argument, at any depth"):
+        for (def, takes) in [(LOAN, true), (VIEW, false)]:
+            let mut d = draft()
+            let v = d.make(TEXT)
+            for _ in 0..40:
+                v = d.coerce(C_IDENTITY, v, TEXT)
+            r := d.call(def, [v], TEXT)
+            end := d.drop_value(v)
+            d.look(r)
+            let (retained, ended) = planned(d, facts(false))
+            assert_equal(ended, if takes: [end] else: [])
+            assert_equal(retained.contains(&r), !takes)
+
+    it("a borrowed result hands on no count"):
+        let mut d = draft()
+        p := d.param(TEXT)
+        lent := d.part(p, [], READ_BORROW, TEXT)
+        first := d.call(LOAN, [lent], TEXT)
+        second := d.call(LOAN, [first], TEXT)
+        end := d.drop_value(first)
+        d.look(second)
+        assert_equal(planned(d, facts(false)), ([second], [end]))
+
+    it("a conversion keeps the count of a source dropped right after it"):
+        for (own, kept) in [(true, false), (false, true)]:
+            let mut d = draft()
+            p := d.param(POINTER)
+            v := if own: d.make(POINTER) else: d.part(p, [], READ_BORROW, POINTER)
+            up := d.coerce(C_REF_TO_TRAIT_VALUE, v, DYN)
+            end := d.drop_value(v)
+            d.look(up)
+            let want: (List[u32], List[u32]) = if kept: ([up], []) else: ([], [end])
+            assert_equal(planned(d, facts(false)), want)
+
+    it("loading an erased owner counts it, and a fresh box arrives counted"):
+        for (from, counts) in [(TO_DYN, true), (DYN, true), (POINTER, true), (LOOK, false)]:
+            let mut d = draft()
+            v := d.make(from)
+            up := d.coerce(C_REF_TO_TRAIT_VALUE, v, DYN)
+            d.look(up)
+            assert_equal(planned(d, facts(false))._0, if counts: [up] else: [])
+
+    it("a reference to a cell counts in a suspending body alone"):
+        for (suspends, flags, counts) in [
+            (true, REF_LOCAL, true),
+            (true, REF_LOCAL | REF_MUT, true),
+            (false, REF_LOCAL, false),
+            (true, REF_LOCAL | REF_FRAME, false),
+            (true, REF_TAKES, false),
+        ]:
+            let mut d = draft()
+            l := d.local(TEXT)
+            r := d.reference(l, flags & ~(REF_FRAME | REF_TAKES))
+            d.look(r)
+            let mut b = d.body()
+            b.b[usize(r)] = flags
+            topo := topology(&b)
+            assert_equal(results(&b, box(facts(suspends)), &topo)[usize(r)], counts)
+
+    it("a provider made a local view counts nothing"):
+        for (ty, counts) in [(LOOK, false), (POINTER, true)]:
+            let mut d = draft()
+            got := d.provider(DYN)
+            seen := d.coerce(C_PROVIDER_AS_REF, got, ty)
+            d.look(seen)
+            assert_equal(planned(d, facts(false))._0.contains(&got), counts)
+
+    it("each value is settled once"):
+        let mut d = draft()
+        let v = d.make(POINTER)
+        for _ in 0..200:
+            v = d.coerce(C_IDENTITY, v, POINTER)
+        for _ in 0..100:
+            _ := d.coerce(C_REF_TO_TRAIT_VALUE, v, DYN)
+        let b = d.body()
+        let cx: *dyn OwnCx = box(facts(false))
+        counted := results(&b, cx, &topology(&b))
+        let mut o = Owners { state: List::filled(b.len(), UNKNOWN), uses: uses(&b) }
+        for _ in 0..100:
+            assert(o.owns(&b, cx, &counted, v))
+        assert_equal(o.work, 201)
+
+    it("a donor's chain is followed once for all that share it"):
+        for n in [200usize, 2000]:
+            let mut d = draft()
+            let v = d.make(TEXT)
+            for _ in 0..n:
+                v = d.coerce(C_IDENTITY, v, TEXT)
+            let mut cases: List[(u32, u32)] = []
+            for _ in 0..n:
+                arg := d.coerce(C_IDENTITY, v, TEXT)
+                _ := d.call(LOAN, [arg], TEXT)
+                cases.push((arg, d.drop_value(arg)))
+            b := d.body()
+            let cx: *dyn OwnCx = box(facts(false))
+            found := uses(&b)
+            holds := local_holds(&b, cx, &found)._0
+            let mut donors = Donors {
+                owned: [for t in &b.tags => *t == CALL],
+                base: List::filled(b.len(), NONE),
+            }
+            for (arg, drop) in &cases:
+                assert(donors.gives(&b, &holds, &found, arg, drop))
+            # The call and its chain, then one link for each argument.
+            assert_equal(donors.work, 2 * n + 1)
+
+    it("a result's end is found through any number of wrapper scopes"):
+        for n in [20usize, 2000]:
+            let mut d = draft()
+            p := d.param(TEXT)
+            lent := d.part(p, [], READ_BORROW, TEXT)
+            let (call, out) = d.wrapped(LOAN, lent, n)
+            d.look(out)
+            end := d.drop_value(out)
+            b := d.body()
+            let cx: *dyn OwnCx = box(facts(false))
+            found := uses(&b)
+            holds := local_holds(&b, cx, &found)._0
+            let mut lives = value_lives(&b, cx, &found)
+            assert_equal(life_end(&mut lives, &holds, &found, call), end)
+            assert_equal(lives.work, n)
