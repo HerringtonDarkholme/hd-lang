@@ -95,6 +95,8 @@ impl TestEngine {
         allocator
             .total_core_instances(slots)
             // Exchange and heap, plus the optional wide-value shadow stack.
+            // No case runs on a stack of its own.
+            .total_stacks(0)
             .total_memories(memories)
             // See `crates/hd_wasm/DESIGN.md` §23.2.
             .max_memories_per_module(3)
