@@ -1,9 +1,11 @@
 ## Checks a module on its own, for the checker's tests.
 use std.testing.{assert, assert_equal}
 use pkg.check.body.{Checked, Module, check_module, checked_module}
+use pkg.check.facts.FACT
 use pkg.check.header.unit_errors
 use pkg.check.held.fact_errors
 use pkg.check.members.no_asks
+use pkg.check.report.REFUSED
 use pkg.check.view.from_store
 use pkg.resolve.iface.{IfaceOut, write_iface}
 use pkg.resolve.names.Names
@@ -32,7 +34,7 @@ let STD: List[(string, string)] = [
     ),
     (
         "std.meta",
-        "use std.collections.list.List\n\npub trait Marker\n\npub trait Send < Marker\n\npub trait Sync < Marker\n\npub trait Wire < Marker\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n\npub struct Variant[S]: pass\n\npub struct Field[S, F]: pass\n\npub trait Describer[S]:\n    type Error\n    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]\n    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]\n\npub trait Walker[S, 's]:\n    type Error\n    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]\n    fn data_member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]:\n        self.member(h, value)\n    fn member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]\n\npub struct Key[S]: pass\n\npub struct Members[S]: pass\n\npub trait Source[S]:\n    type Error\n    fn variant(&mut self, choices: i32) -> Result[Variant[S], Self::Error]\n    fn next(&mut self, members: Members[S]) -> Result[Key[S]?, Self::Error]\n    fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]\n    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, Self::Error]\n\npub struct FillsDefaults: pass\n\npub fn fills_defaults() -> FillsDefaults: FillsDefaults {}\n\npub struct Skips[F]: pass\n\npub fn skips[F]() -> Skips[F]: Skips::[F] {}\n",
+        "use std.collections.list.List\n\npub trait Marker\n\npub trait Send < Marker\n\npub trait Sync < Marker\n\npub trait Wire < Marker\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n\npub struct Variant[S]: pass\n\npub struct Field[S, F]: pass\n\npub trait Describer[S]:\n    type Error\n    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]\n    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]\n\npub trait Walker[S, 's]:\n    type Error\n    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]\n    fn data_member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]:\n        self.member(h, value)\n    fn member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]\n\npub struct Key[S]: pass\n\npub struct Members[S]: pass\n\npub trait Source[S]:\n    type Error\n    fn variant(&mut self, choices: i32) -> Result[Variant[S], Self::Error]\n    fn next(&mut self, members: Members[S]) -> Result[Key[S]?, Self::Error]\n    fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]\n    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, Self::Error]\n\npub enum Target:\n    Fn\n    Field\n\npub struct Annotate:\n    pub kinds: List[Target]\n\npub fn annotate[T = &dyn Inspectable](kinds...: List[Target]) -> Annotate:\n    Annotate { kinds }\n\npub struct FillsDefaults: pass\n\npub fn fills_defaults() -> FillsDefaults: FillsDefaults {}\n\npub struct Skips[F]: pass\n\npub fn skips[F]() -> Skips[F]: Skips::[F] {}\n",
     ),
     (
         "std.error",
@@ -166,6 +168,30 @@ pub fn judge_facts(cases: List[(string, List[string])], alone: bool = false) -> 
             line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
             got.push("${d.code} $line ${d.message}")
         got.extend([for why in &found.left => "left $why"])
+        assert_equal(got, want, reason=source)
+
+## The errors of the bodies that a module's declarations make of their facts,
+## each as `CODE LINE MESSAGE`, then why the port leaves one, for each source.
+pub fn judge_fact_bodies(cases: List[(string, List[string])]) -> void:
+    for (source, want) in cases:
+        let (unit, built) = over_std(source, "app")
+        assert_equal([for d in &built.diags.rows => d.message], [])
+        assert_equal([for d in &built.use_diags.rows => d.message], [])
+        src := unit.mods[0].src
+        let mut got: List[string] = []
+        let mut left: List[string] = []
+        for c in checked_in(&unit, &built, 0)._1:
+            if c.kind != FACT:
+                continue
+            for d in &c.refusal.rows:
+                line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
+                got.push("${d.code} $line ${d.message}")
+            match c.body:
+                # A derivation makes a body of the same facts for itself.
+                .Err(why) if why != REFUSED && !left.contains(&"left $why") =>
+                    left.push("left $why")
+                _ => pass
+        got.append(&mut left)
         assert_equal(got, want, reason=source)
 
 # The module `k` of `unit` and its checked bodies.

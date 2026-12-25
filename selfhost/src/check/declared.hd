@@ -11,20 +11,29 @@
 ##
 ## Cost: one scan of each declaration outside its function bodies, and each
 ## expression once.
-use pkg.check.body.{Checked, Declined, ImplUse, Member, Module}
+use pkg.check.body.{Checked, Ck, Declined, ImplUse, Member, Module, given_args}
 use pkg.check.derive.{declared_places, line_places}
-use pkg.check.facts.{Attached, FACT, Source, checker, facts_body}
+use pkg.check.facts.{Attached, FACT, FactTarget, Source, checker, facts_body}
 use pkg.check.default.DEFAULT
 use pkg.check.needs.taken_uses
 use pkg.check.part.{ANNOTATE_CHECK, DECLARATION_FACTS}
-use pkg.check.report.outcome
+use pkg.check.report.{outcome, report}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.decorators.{annotate_lines, fact_lines}
 use pkg.resolve.heads.{FN, Head}
 use pkg.resolve.item.Item
 use pkg.resolve.src.Src
 use pkg.resolve.state.Lower
-use pkg.syntax.kind.{ARGUMENT_LIST, BLOCK, DECORATOR, FN_DECL, TYPE_ARGS_EXPR}
+use pkg.syntax.kind.{
+    ARGUMENT_LIST,
+    BLOCK,
+    CONST_ARGUMENT,
+    DECORATOR,
+    FN_DECL,
+    REQUIREMENT_ROW,
+    TYPE_ARGS_EXPR,
+    TYPE_ARGUMENT_LIST,
+}
 use pkg.tir.body.{Body, word}
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.VOID
@@ -53,27 +62,29 @@ pub fn check_declarations(m: *Module, heads: &List[Head], out: &mut List[Checked
         lines := annotations(m, h, &places)
         if !lines.is_empty():
             emit(m, h, twice, .Annotations(lines), out)
-        for group in groups(m, h, &places):
-            emit(m, h, twice, .Facts(group), out)
+        for (group, target) in groups(m, h, &places):
+            emit(m, h, twice, .Facts(group, target), out)
 
 # What one body checks: the `annotate` lines on a declaration, or a list of
 # facts.
 enum Work:
     Annotations(lines: List[usize])
-    Facts(sources: List[Source])
+    Facts(sources: List[Source], target: FactTarget)
 
 # Adds the body that checks `work` of `h`, which is declared `twice` or not.
 fn emit(m: *Module, h: &Head, twice: bool, work: Work, out: &mut List[Checked]) -> void:
     names := m.u.names
+    let target: FactTarget = .Other
     let (name, node, part) = match &work:
         .Annotations(_) => ("annotate check", h.node, ANNOTATE_CHECK)
-        .Facts(sources) =>
+        .Facts(sources, to) =>
+            target = to.clone()
             first := match &sources[0]:
                 .Value(e) => e
                 .Facts(e) => e
             ("facts", first, DECLARATION_FACTS)
     def := names.child(h.def, HIDDEN, name)
-    at := Attached { owner: h.def, node: h.node, label: "" }
+    at := Attached { owner: h.def, node: h.node, label: "", target }
     let mut uses = Uses {}
     let mut taken: List[ImplUse] = []
     names.pool.begin_body()
@@ -82,7 +93,7 @@ fn emit(m: *Module, h: &Head, twice: bool, work: Work, out: &mut List[Checked]) 
         (.None, _) => .Err("facts of a declaration with no item")
         (.Some(item), .Annotations(lines)) =>
             annotate_body(m, &at, item, def, lines, &mut uses, &mut taken)
-        (.Some(item), .Facts(sources)) =>
+        (.Some(item), .Facts(sources, _)) =>
             facts_body(m, &at, def, item.own_generics(), sources, &mut uses, &mut taken)
     names.pool.end_body()
     let (body, refusal) = outcome(m, def, checked)
@@ -116,7 +127,7 @@ pub fn decorated(src: &Src, decl: usize) -> List[usize]:
 # The facts of `h`, whose decorated nodes are `places`, each list of them
 # checked as one: the type's, each variant's, each member's, then those of no
 # such place. The decorators of a function are its facts body's.
-fn groups(m: *Module, h: &Head, places: &List[usize]) -> List[List[Source]]:
+fn groups(m: *Module, h: &Head, places: &List[usize]) -> List[(List[Source], FactTarget)]:
     slots := match m.u.item(h.def):
         .Some(item) =>
             match &item.data:
@@ -125,7 +136,7 @@ fn groups(m: *Module, h: &Head, places: &List[usize]) -> List[List[Source]]:
                 .Impl(data) if data.by.is_some() => line_places(m, data.self_ty, h.node)
                 _ => .None
         .None => .None
-    let mut out: List[List[Source]] = []
+    let mut out: List[(List[Source], FactTarget)] = []
     let mut held: Set[usize] = Set::new()
     match &slots:
         .Some(all) =>
@@ -139,7 +150,7 @@ fn groups(m: *Module, h: &Head, places: &List[usize]) -> List[List[Source]]:
                         .Value(e) => _ := held.insert(e)
                         .Facts(_) => pass
                 if !p.sources.is_empty():
-                    out.push(p.sources.clone())
+                    out.push((p.sources.clone(), p.target.clone()))
         .None => pass
     let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
     let mut rest: List[Source] = []
@@ -150,7 +161,7 @@ fn groups(m: *Module, h: &Head, places: &List[usize]) -> List[List[Source]]:
             if !held.contains(&e):
                 rest.push(.Value(e))
     if !rest.is_empty():
-        out.push(rest)
+        out.push((rest, .Other))
     out
 
 # The `annotate` lines on `h` itself, which attach nothing.
@@ -159,6 +170,30 @@ fn annotations(m: *Module, h: &Head, places: &List[usize]) -> List[usize]:
         return []
     let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
     annotate_lines(&mut l, h.node)
+
+# Checks the count and the kinds of the type arguments that `callee` writes
+# for `annotate` in the line `e`. Its list is a pattern over the parameters of
+# the fact's type (`annot.typed-fact.pattern.scope`) and instantiates nothing,
+# so the call then takes its default argument.
+fn pattern(ck: &mut Ck, e: usize, callee: usize) -> void:
+    src := ck.src
+    let (.Some(path), .Some(list)) = (
+        src.first_child(callee),
+        src.child(callee, TYPE_ARGUMENT_LIST),
+    ) else:
+        return
+    args := src.children(list)
+    for k in 0..args.len():
+        if src.kind(args[k]) == CONST_ARGUMENT:
+            name := src.node_text(path)
+            why := "argument ${k + 1} of `$name` fills a type parameter, not a const expression"
+            report(ck, "generic-kind-mismatch", args[k], why)
+    if args.len() > 1:
+        why := "${args.len()} type arguments are written, but the function takes 1"
+        report(ck, "argument-count", e, why)
+    if args.first().is_some_and(fn(a): src.kind(a) == REQUIREMENT_ROW):
+        why := "the slot of type parameter `T` takes a type, not a row"
+        report(ck, "generic-kind-mismatch", e, why)
 
 # The body `def` that calls `annotate` as each of `lines` writes it
 # (`check_annotate`, `annot.facts-of.result.compiler-decorators.v2`).
@@ -173,24 +208,35 @@ fn annotate_body(
 ) -> Result[Body, Declined]:
     let mut ck = checker(m, at, def, item.own_generics(), u32(VOID))?
     root := ck.b.open_block()
+    annotate := m.u.names.known.annotate
+    let mut written: List[u32] = []
+    for of in m.u.item(annotate):
+        match &of.data:
+            .Fn(sig, _) =>
+                for g in &sig.generics:
+                    match g.default:
+                        .Some(t) => written.push(t)
+                        .None => pass
+            _ => pass
     for e in lines:
         ck.node = *e
-        callee := ck.src.first_child(*e)
-        if callee.is_some_and(fn(c): ck.src.kind(c) == TYPE_ARGS_EXPR):
-            # Its list is a pattern over the parameters of the fact's type
-            # (`annot.typed-fact.pattern.scope`).
-            return .Err("pattern of `annotate`")
+        for callee in ck.src.first_child(*e):
+            if ck.src.kind(callee) == TYPE_ARGS_EXPR:
+                pattern(&mut ck, *e, callee)
+            else if ck.src.kind(*e) == TYPE_ARGS_EXPR:
+                pattern(&mut ck, *e, *e)
         args := match ck.src.child(*e, ARGUMENT_LIST):
-            .Some(list) => ck.src.children(list)
+            .Some(list) => given_args(ck.src, &ck.src.children(list))?
             .None => []
-        _ := ck.call_member(&Member { def: ck.names.known.annotate }, .None, &args, *e, .None)?
+        callee := Member { def: annotate, written: written.clone() }
+        _ := ck.call_member(&callee, .None, &args, *e, .None)?
     end := ck.b.close_block(root, NONE, u32(VOID), word(at.node))
     *uses = taken_uses(&mut ck)?
     ck.finish(end, taken)
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.check.alone.std_bodies
+    use pkg.check.alone.{judge_fact_bodies, std_bodies}
     use pkg.tir.tag.CALL
 
     # The bodies made for the declarations `source`: the declaration of each
@@ -262,3 +308,23 @@ tests:
         got := checked("@one()\nstruct P:\n    @two(1)\n    x: i32\n    @three()\n    y: i32\n")
         assert_equal((got.len(), got[0], got[2]), (3, "P: one", "P: three"))
         assert(got[1] != "P: two")
+
+    it("`annotate` takes one type and no other argument (annot.typed-fact.declare)"):
+        code := "generic-kind-mismatch"
+        constant := "$code 3 argument 1 of `annotate` fills a type parameter, not a const expression"
+        judge_fact_bodies(
+            [for (line, want) in [
+                ("annotate::[i32](.Field)", []),
+                ("annotate::[i32]", []),
+                ("annotate::[1](.Field)", [constant]),
+                ("annotate::[1]", [constant]),
+                (
+                    "annotate::[\$ Log](.Field)",
+                    ["$code 3 the slot of type parameter `T` takes a type, not a row"],
+                ),
+                (
+                    "annotate::[i32, i32](.Field)",
+                    ["argument-count 3 2 type arguments are written, but the function takes 1"],
+                ),
+            ] => ("use std.meta.annotate\n\n@$line\nstruct F: pass\n\ntrait Log\n", want)],
+        )

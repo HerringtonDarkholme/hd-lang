@@ -281,6 +281,19 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     ty := ck.names.pool.intern_ty(&.Fn(list, result, row, sig.suspends, inputs, deps))
     .Ok(MemberFn { ty, params, result, suspends: sig.suspends, vars, receiver: sig.receiver })
 
+## The type of the function `def` over its own parameters, as a value of it
+## has it (`Ck::own_fn_ty`).
+pub fn own_fn_type(ck: &mut Ck, def: u32) -> Result[u32, Declined]:
+    let .Some(item) = ck.m.u.item(def) else:
+        return .Err("callee")
+    gs := item.own_generics()
+    let mut written: List[u32] = []
+    for k in 0..gs.len():
+        if gs[k].row || gs[k].lifetime:
+            return .Err("function value with a row or lifetime parameter")
+        written.push(ck.names.pool.intern_ty(&.Param(def, u16(k))))
+    .Ok(member_fn(ck, &Member { def, written }, 0)?.ty)
+
 # Solves what the expected function type determines (`Ck::fit_expected`).
 fn fit_expected(ck: &mut Ck, ft: u32, want: u32?) -> void:
     let .Some(w) = want else:

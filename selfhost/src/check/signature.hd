@@ -6,6 +6,8 @@
 ## [`result_paths`] checks the fields that a result's paths name
 ## (`ref.result.path.fields`), a rule of the body in Rust hd.
 ##
+## [`row_patterns`] checks that a call can solve the rows of the parameters.
+##
 ## Cost: a goal for an `@auto_closing` result and for each type of a remote
 ## method, and one read of each crossing parameter's marker.
 use pkg.check.conform.{is_remote, remote_result}
@@ -13,10 +15,11 @@ use pkg.check.deps.layout.layouts
 use pkg.check.deps.path.{Named, steps}
 use pkg.check.deps.sig.path_slots
 use pkg.check.header.Heads
+use pkg.check.needs.ambiguous_patterns
 use pkg.check.written.fails
 use pkg.resolve.item.{FnSig, Item, ItemData}
 use pkg.resolve.src.Src
-use pkg.syntax.kind.REF_TYPE
+use pkg.syntax.kind.{PARAMETER, PARAMETER_LIST, REF_TYPE}
 use pkg.syntax.token.{AMP, DOT, KW_MUT}
 use pkg.types.intern.NONE
 use pkg.types.pool.EMPTY_LIST
@@ -95,6 +98,22 @@ fn broken(h: &mut Heads, sig: &FnSig) -> string?:
         if fails(h, *t, wire, 0):
             return .Some("takes or returns `${h.show(*t)}`, which is not Wire")
     .None
+
+## Checks the row patterns in the parameters of the callable at `node`, whose
+## signature is `sig` (`req.row.least.ambiguous`). The error is on the
+## parameter (`req.row.least.ambiguous.reported`).
+pub fn row_patterns(h: &mut Heads, src: &Src, node: usize, sig: &FnSig) -> void:
+    found := ambiguous_patterns(&h.names.pool, sig, true)
+    # Rust hd reads no part of a type, so it rejects a pattern that such a
+    # part fixes.
+    if ambiguous_patterns(&h.names.pool, sig, false).any(fn(k): !found.contains(k)):
+        h.leave("ambiguous-row-pattern: a parameter fixed inside another's type")
+    let .Some(list) = src.child(node, PARAMETER_LIST) else:
+        return
+    params := src.children_of(list, PARAMETER)
+    for k in found:
+        why := "this row pattern lists two row parameters that no other parameter fixes"
+        h.report_at(src.span(params.get(k).unwrap_or(node)), "ambiguous-row-pattern", why)
 
 ## Checks the paths `&'p.f T` of the result of the function `node`, whose
 ## signature is `sig`: each step a field that this module sees, and that every
@@ -186,3 +205,41 @@ tests:
             ),
         ]:
             judge([("$head$signature\n", if want == "": [] else: [want])])
+
+    it("a row pattern lists one row parameter that no other fixes (req.row.least.ambiguous)"):
+        head := "trait Db\n\nstruct Of[$ R]:\n    f: fn() -> void \$ R\n\nstruct S:\n    a: i32\n\n"
+        code := "ambiguous-row-pattern"
+        why := "this row pattern lists two row parameters that no other parameter fixes"
+        two := "f: fn() -> void \$ A + B"
+        judge(
+            [for (item, line, rest) in [
+                ("fn f[\$ A, \$ B]($two) -> void: pass", 9, ""),
+                ("fn f[\$ A](f: fn() -> void \$ A + Db) -> void: pass", 0, ""),
+                # `req.row.least.ambiguous.reported`: the parameter itself.
+                ("fn f[\$ A, \$ B](\n    n: i32,\n    $two,\n) -> void: pass", 11, ""),
+                # Another parameter fixes one (`req.row.least.fixed`), before
+                # it or after it, or through a third.
+                ("fn f[\$ A, \$ B](a: fn() -> void \$ A, $two) -> void: pass", 0, ""),
+                ("fn f[\$ A, \$ B]($two, b: fn() -> void \$ B) -> void: pass", 0, ""),
+                (
+                    "fn f[\$ A, \$ B, \$ C]($two, g: fn() -> void \$ B + C, h: fn() -> void \$ C) -> void: pass",
+                    0,
+                    "",
+                ),
+                # The pattern of a part of a parameter's type.
+                ("fn f[\$ A, \$ B](f: (i32, fn() -> void \$ A + B)) -> void: pass", 9, ""),
+                ("fn f[\$ A, \$ B](f: Of[\$ A + B]) -> void: pass", 9, ""),
+                # One that such a part fixes is rejected by Rust hd alone.
+                (
+                    "fn f[\$ A, \$ B](a: Of[\$ A], $two) -> void: pass",
+                    0,
+                    "left $code: a parameter fixed inside another's type",
+                ),
+                # A method, and one without a body.
+                ("impl S:\n    fn f[\$ A, \$ B](&self, $two) -> void: pass", 10, ""),
+                ("trait T:\n    fn f[\$ A, \$ B](&self, $two) -> void", 10, ""),
+            ] => (
+                "$head$item\n",
+                if line != 0: ["$code $line $why"] else if rest != "": [rest] else: []
+            )]
+        )

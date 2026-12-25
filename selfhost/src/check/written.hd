@@ -28,8 +28,6 @@ pub type Goals = List[(usize, u32, u32)]
 
 let TOO_DEEP: string = "this type nests deeper than the compiler allows; name a struct to wrap part of it"
 let TOO_MANY: string = "this type holds more references than the compiler allows, counting each use of a part; keep them in a list"
-## The most origin slots of one type (`types.limit.references`).
-let REFERENCES: usize = 1024
 
 ## The goals of the arguments `args` of `def`, whose parameters `generics`
 ## are. `self_ty` is there when `def` is a trait: its parameter 0 is `Self`.
@@ -218,7 +216,7 @@ pub fn normal(h: &mut Heads, t: u32) -> u32?:
 fn too_large(h: &mut Heads, t: u32, slot: u32) -> bool:
     message := if h.names.pool.depth(t) > TYPE_DEPTH:
         TOO_DEEP
-    else if h.names.pool.ref_slots(t) + h.names.pool.fn_written_slots(t) > REFERENCES:
+    else if h.slots.over(&h.names.pool, t):
         TOO_MANY
     else:
         return false
@@ -573,3 +571,26 @@ fn embeds_itself(h: &mut Heads, it: &Item) -> bool:
                         work.push(e)
                 .None => pass
     false
+
+tests:
+    use pkg.check.alone.judge_declarations as judge
+
+    it("a type holds at most 1,024 references (types.limit.references.error)"):
+        many := "type-too-large 12 this type holds more references than the compiler allows, counting each use of a part; keep them in a list"
+        # Ten pairs of pairs: 1,024 uses of the first type.
+        chain := fn(first: string) -> string:
+            let mut out = "type T0 = $first\n"
+            for k in 1..11:
+                out += "type T$k = (T${k - 1}, T${k - 1})\n"
+            out
+        judge(
+            [for (first, last, over) in [
+                ("fn() -> i32", "T10", false),
+                ("fn() -> i32", "(T10, T0)", true),
+                # What a function takes is not the type's own to hold.
+                ("fn(&i32, &i32) -> i32", "T10", false),
+                ("*(fn() -> i32)", "(T10, T0)", true),
+                ("*i32", "(T10, T0)", false),
+                ("i32", "(T10, T10)", false),
+            ] => ("${chain(first)}fn f(x: $last) -> void: pass\n", if over: [many] else: [])]
+        )

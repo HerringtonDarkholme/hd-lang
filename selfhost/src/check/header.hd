@@ -29,12 +29,13 @@ use pkg.check.coherence.overlaps
 use pkg.check.conflicts.promotions
 use pkg.check.conform.check_method
 use pkg.check.contain.{Contained, contained}
+use pkg.check.deps.layout.SlotCounts
 use pkg.check.expose.{Private, binding_leaks, exposed, header_leaks, leak}
 use pkg.check.fulfil.{check_impl, missing_members}
 use pkg.check.marked.{check_marked, marked}
 use pkg.check.report.in_order
 use pkg.check.optin.opt_in
-use pkg.check.signature.{check_signature, result_paths}
+use pkg.check.signature.{check_signature, result_paths, row_patterns}
 use pkg.check.stored.stored_references
 use pkg.check.written.{
     alias_uses,
@@ -107,6 +108,8 @@ pub struct Heads:
     pub too_complex: bool = false
     # The slots of the item with a `trait-resolution-depth`.
     deep: Set[u32] = Set::new()
+    ## How many references each type holds.
+    pub slots: SlotCounts
     ## The types walked so far, for cost tests.
     pub work: usize = 0
 
@@ -245,6 +248,7 @@ fn module_errors(
         private: Private::new(twice),
         structured,
         rejected,
+        slots: SlotCounts::new(u.names.known.suspend),
     }
     # Each declaration's node, and whether it is in a `tests:` block.
     let mut nodes: Map[u32, (usize, bool)] = {}
@@ -408,6 +412,7 @@ fn check_item(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
     for at in node:
         let .Some(sig) = it.sig() else:
             break
+        row_patterns(h, src, at, sig)
         if src.child(at, BLOCK).is_some():
             result_paths(h, src, at, sig, it.public)
             for w in &written_types(h, it):

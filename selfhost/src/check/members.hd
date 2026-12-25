@@ -285,8 +285,8 @@ fn covered(
             continue
         let mut member = Member { covered: x }
         for ps in places.as_ref():
-            sources := &ps.members[v][i].sources
-            for s in sources:
+            place := &ps.members[v][i]
+            for s in &place.sources:
                 match s:
                     .Facts(list) =>
                         plain := m.src.kind(list) == LIST_EXPR
@@ -295,7 +295,7 @@ fn covered(
                             .any(fn(e): m.src.kind(*(*e)) == SPREAD_EXPR)
                         member.opaque = member.opaque || !plain || spread
                     .Value(_) => pass
-            for f in h.written(sources, def, &blocks):
+            for f in h.written(place, def, &blocks):
                 match h.type_of(&f):
                     .Some(own) =>
                         t := if f.owner == it.def:

@@ -19,8 +19,8 @@
 use std.collections.Set
 use pkg.check.body.Module
 use pkg.check.declared.decorated
-use pkg.check.derive.{Places, declared_places, edit, member_lines}
-use pkg.check.facts.{Attached, Source, fact_type}
+use pkg.check.derive.{Place, Places, declared_places, edit, member_lines, member_sites}
+use pkg.check.facts.{Attached, FactTarget, Source, fact_type}
 use pkg.check.header.{Declared, derivable}
 use pkg.check.members.{Asks, markers, members_owed}
 use pkg.check.report.in_order
@@ -29,7 +29,7 @@ use pkg.resolve.anchor.places
 use pkg.resolve.checks.is_traitless
 use pkg.resolve.decorators.fact_lines
 use pkg.resolve.diag.Diags
-use pkg.resolve.heads.{ENUM, Head, IMPL}
+use pkg.resolve.heads.{ENUM, FN, Head, IMPL}
 use pkg.resolve.item.{ImplData, Item}
 use pkg.resolve.names.Names
 use pkg.resolve.show.show_ty
@@ -40,12 +40,13 @@ use pkg.syntax.kind.{LIST_EXPR, SPREAD_EXPR}
 use pkg.types.intern.NONE
 
 ## One fact as it is written: its expression, whether that is a decorator's,
-## and the declaration or block whose parameters it may name.
+## the declaration or block whose parameters it may name, and what it is on.
 @derive(Clone)
 pub struct Written:
     pub node: usize
     pub single: bool
     pub owner: u32
+    pub target: FactTarget
 
 ## The facts of the declarations of the module `m`, with their types as they
 ## are asked for.
@@ -80,7 +81,7 @@ impl Held:
         let found: u32? = .None
         for item in self.m.u.item(f.owner):
             node := self.nodes.get(&f.owner).copied().unwrap_or(f.node)
-            to := Attached { owner: f.owner, node, label: "" }
+            to := Attached { owner: f.owner, node, label: "", target: f.target.clone() }
             match fact_type(self.m, &to, item.own_generics(), f.node, f.single):
                 .Ok(t) => found = t
                 .Err(why) =>
@@ -123,9 +124,26 @@ impl Held:
                 return .Err(())
         .Ok(.None)
 
-    ## The facts that `sources` write out, in order. Those outside `blocks`
-    ## are the declaration `data`'s.
-    pub fn written(&self, sources: &List[Source], data: u32, blocks: &List[u32]) -> List[Written]:
+    # What `place`, of the declaration `data`, is for a fact that `of` wrote: a
+    # block names the member's type by its own parameters.
+    fn target_at(&self, place: &Place, of: u32, data: u32) -> FactTarget:
+        names := self.m.u.names
+        match place.target:
+            .Member(t) if of != data =>
+                for item in self.m.u.item(of):
+                    match &item.data:
+                        .Impl(d) =>
+                            for (_, args) in names.pool.adt(d.self_ty):
+                                given := names.pool.list_items(args)
+                                return .Member(names.pool.subst_owner(t, data, &given))
+                        _ => pass
+                .Other
+            _ => place.target.clone()
+
+    ## The facts that the sources of `place` write out, in order. Those
+    ## outside `blocks` are the declaration `data`'s, whose parameters the
+    ## place's target names.
+    pub fn written(&self, place: &Place, data: u32, blocks: &List[u32]) -> List[Written]:
         src := self.m.src
         let mut spans: List[(u32, usize)] = []
         for b in blocks:
@@ -137,14 +155,25 @@ impl Held:
                     return b
             data
         let mut out: List[Written] = []
-        for s in sources:
+        for s in &place.sources:
             match s:
-                .Value(e) => out.push(Written { node: e, single: true, owner: owner(e) })
+                .Value(e) =>
+                    of := owner(e)
+                    target := self.target_at(place, of, data)
+                    out.push(Written { node: e, single: true, owner: of, target })
                 .Facts(list) if src.kind(list) == LIST_EXPR =>
                     from := owner(list)
+                    target := self.target_at(place, from, data)
                     for e in src.children(list):
                         if src.kind(e) != SPREAD_EXPR:
-                            out.push(Written { node: e, single: false, owner: from })
+                            out.push(
+                                Written {
+                                    node: e,
+                                    single: false,
+                                    owner: from,
+                                    target: target.clone(),
+                                },
+                            )
                 .Facts(_) => pass
         out
 
@@ -205,9 +234,15 @@ pub fn fact_errors(m: *Module, built: &UnitOut, k: usize, asks: &Asks) -> Declar
             continue
         let .Some(it) = m.u.item(h.def) else:
             continue
+        targets := member_types(m, h, &*it)
         for n in decorated(m.src, h.node):
+            let target: FactTarget = match targets.get(&n):
+                .Some(t) => .Member(*t)
+                .None if h.kind == FN && n == h.node => .Function
+                .None => .Other
             sources := [for e in fact_lines(&mut held.l, n) => Source.Value(e)]
-            all := held.written(&sources, h.def, &[])
+            place := Place { name: "", label: "", sources, target }
+            all := held.written(&place, h.def, &[])
             held.repeats(&all, h.def, &[])
         match &it.data:
             .Impl(data) if h.kind == IMPL && data.by.is_some() => block_repeats(&mut held, h, data)
@@ -222,6 +257,20 @@ pub fn fact_errors(m: *Module, built: &UnitOut, k: usize, asks: &Asks) -> Declar
     let mut left = [for why in &held.left => *why]
     left.sort()
     Declared { rows, left, work: 0 }
+
+# The type of each member that the struct or enum `h` declares, by its node.
+fn member_types(m: *Module, h: &Head, it: &Item) -> Map[usize, u32]:
+    let mut out: Map[usize, u32] = {}
+    fields := match &it.data:
+        .Struct(fields, _) => [fields]
+        .Enum(_, variants, _) => [for v in variants => &v.fields]
+        _ => return out
+    sites := member_sites(m.src, it, h.node)
+    for k in 0..sites.len():
+        nodes := &sites[k]._1
+        for i in 0..nodes.len():
+            out[nodes[i]] = fields[k][i].ty
+    out
 
 fn encodes(names: &Names, trait_: u32) -> bool:
     trait_ == names.known.serialize || trait_ == names.known.deserialize
@@ -263,7 +312,7 @@ fn block_repeats(held: &mut Held, h: &Head, data: &ImplData) -> void:
     for ps in &places.members:
         each.extend(ps)
     for p in each:
-        all := held.written(&p.sources, def, &blocks)
+        all := held.written(p, def, &blocks)
         held.repeats(&all, h.def, &given)
 
 tests:

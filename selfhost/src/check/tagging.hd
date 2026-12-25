@@ -116,7 +116,7 @@ pub fn tags(h: &mut Held, head: &Head, it: &Item) -> void:
     blocks := match h.traitless.get(&head.def):
         .Some(def) => [*def]
         .None => []
-    facts := h.written(&own.of_type.sources, head.def, &blocks)
+    facts := h.written(&own.of_type, head.def, &blocks)
     enum_tagging := h.m.u.names.known.enum_tagging
     tagged := tagging(h, &facts)
     for t in tagged.as_ref():
@@ -130,7 +130,8 @@ pub fn tags(h: &mut Held, head: &Head, it: &Item) -> void:
             for list in line.list:
                 if line.name != "Self":
                     continue
-                for f in h.written(&[.Facts(list)], view, &[]):
+                own := Place { name: "", label: "", sources: [.Facts(list)] }
+                for f in h.written(&own, view, &[]):
                     if h.is_a(&f, enum_tagging):
                         direct = true
                         why := "enum tagging belongs on the enum declaration or its no-trait metadata block"
@@ -221,7 +222,7 @@ fn members(
     src := h.m.src
     names := h.m.u.names
     data := head.def
-    of_type := h.written(&places.of_type.sources, data, blocks)
+    of_type := h.written(&places.of_type, data, blocks)
     let .Ok(named) = h.first_of(&of_type, names.known.rename_all_type) else:
         return
     let style: string? = .None
@@ -242,7 +243,7 @@ fn members(
             nameless_payload(h, v, node, payloads)
             continue
         for j in 0..v.fields.len():
-            facts := h.written(&places.members[k][j].sources, data, blocks)
+            facts := h.written(&places.members[k][j], data, blocks)
             let .Ok(rename) = h.first_of(&facts, names.known.rename_type) else:
                 continue
             wire := match &rename:
@@ -415,7 +416,7 @@ fn one_name_each(
         .Struct(fields, _) => [fields]
         .Enum(_, variants, _) => [for v in variants => &v.fields]
         _ => return
-    of_type := h.written(&places.of_type.sources, it.def, blocks)
+    of_type := h.written(&places.of_type, it.def, blocks)
     container := naming(h, &of_type, names.known.rename_all_type)
     style_open := open(h, &places.of_type, &of_type)
     sites := member_sites(h.m.src, it, decl)
@@ -427,7 +428,7 @@ fn one_name_each(
             if name != names.text(f.name) || omitted.contains(&name):
                 continue
             p := &places.members[k][j]
-            facts := h.written(&p.sources, it.def, blocks)
+            facts := h.written(p, it.def, blocks)
             if open(h, p, &facts):
                 continue
             if (

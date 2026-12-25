@@ -524,6 +524,26 @@ pub struct Checked:
     ## The implementations its calls take for the bounds of what they call.
     pub taken: List[ImplUse] = []
 
+## What each of the arguments `given` of a call writes. A spread stays the node
+## it is, and only a vararg takes one.
+pub fn given_args(src: &Src, given: &List[usize]) -> Result[List[usize], Declined]:
+    let mut args: List[usize] = []
+    let spread = false
+    for c in given:
+        # Only a call of a function takes a named one, as its own node: as an
+        # expression it is declined.
+        if src.kind(*c) == NAMED_ARGUMENT:
+            args.push(*c)
+            continue
+        if src.kind(*c) != ARGUMENT:
+            return .Err("form of an argument")
+        if spread:
+            return .Err("argument after a spread")
+        e := src.children(*c)[0]
+        spread = src.kind(e) == SPREAD_EXPR
+        args.push(e)
+    .Ok(args)
+
 ## Checks every function and method body of a module, in source order.
 ##
 ## A private function without a row takes the keys its body uses
@@ -3652,22 +3672,7 @@ impl Ck:
         computed := callee == CALL_EXPR || callee == PAREN_EXPR || callee == CLOSURE_EXPR
         if callee != NAME_EXPR && callee != VARIANT_EXPR && !member && !computed:
             return .Err("call of $callee")
-        let mut args: List[usize] = []
-        # A spread stays the node it is, and only a vararg takes one.
-        let spread = false
-        for c in given:
-            # Only a call of a function takes a named one, as its own node:
-            # as an expression it is declined.
-            if self.src.kind(c) == NAMED_ARGUMENT:
-                args.push(c)
-                continue
-            if self.src.kind(c) != ARGUMENT:
-                return .Err("form of an argument")
-            if spread:
-                return .Err("argument after a spread")
-            e := self.src.children(c)[0]
-            spread = self.src.kind(e) == SPREAD_EXPR
-            args.push(e)
+        let mut args = given_args(self.src, &given)?
         # A trailing block supplies the last parameter, a function without
         # parameters (`fn.trailing.arguments`), which `closure` checks.
         match block:
