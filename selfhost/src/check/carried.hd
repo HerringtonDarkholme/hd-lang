@@ -19,6 +19,10 @@ use pkg.types.pool.{Pool, TYPE_DEPTH, is_local}
 ## Why the port leaves a type to the Rust checker.
 pub type Refused = string
 
+## Why a type that holds one in error, which a declaration reports, has no
+## answer.
+pub let IN_ERROR: Refused = "type in error"
+
 pub struct Carried:
     # Whether a value of each carried type copies.
     known: Map[u32, bool] = {}
@@ -43,7 +47,7 @@ fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
     if !rigid(pool, t):
         return .Err("projection type")
     if pool.has_poison(t):
-        return .Err("type in error")
+        return .Err(IN_ERROR)
     if pool.has_infer(t):
         return .Err("open type")
     if pool.depth(t) > TYPE_DEPTH:

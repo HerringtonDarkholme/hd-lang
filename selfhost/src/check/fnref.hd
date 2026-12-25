@@ -24,6 +24,7 @@ use pkg.check.goals.{PENDING, choose, judge}
 use pkg.check.report.{Failed, erring, REPORTED, error_value, is_unknown, report, shown, spoiled}
 use pkg.check.results.result_of
 use pkg.resolve.item.{FnSig, is_template}
+use pkg.check.localfn.instance_value
 use pkg.check.misuse.no_method
 use pkg.resolve.lower.outer_args
 use pkg.resolve.scope.ITEM
@@ -90,12 +91,11 @@ pub fn explicit(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
         return path_value(ck, kids[0], written, want)
     let .Some((def, _)) = ck.item_path(kids[0])? else:
         head := ck.src.kind(kids[0])
-        # A local function with type parameters is no value.
-        valued := match ck.find_local(ck.sym(ck.first(kids[0]))):
-            .Some(l) if head == NAME_EXPR => !ck.templates.contains_key(&l)
-            _ => head == FIELD_EXPR
-        if !valued:
-            return .Err("type arguments of a value")
+        if head == NAME_EXPR:
+            match ck.visible_local(ck.sym(ck.first(kids[0])), kids[0]):
+                .Some(l) if ck.templates.contains_key(&l) =>
+                    return instance_value(ck, l, written, n)
+                _ => pass
         f := ck.expr(kids[0], .None)?
         if !spoiled(ck, f._1):
             # `expr.call.generic.targets`

@@ -33,7 +33,6 @@ use pkg.resolve.src.{Span, Src}
 use pkg.resolve.sig.variance_message
 use pkg.resolve.variance.{Variances, unseen, walk}
 use pkg.syntax.kind.{BLOCK, PARAMETER_LIST}
-use pkg.syntax.token.{IDENT, RAW_IDENT}
 use pkg.types.pool.POISON
 
 let UNKNOWN: Declined = "call of a function with an omitted result"
@@ -175,7 +174,7 @@ fn names_in(src: &Src, node: usize) -> List[string]:
     let mut out: List[string] = []
     for body in src.child(node, BLOCK):
         for t in src.tokens(body):
-            if src.tkind(t) == .Some(IDENT) || src.tkind(t) == .Some(RAW_IDENT):
+            if src.is_ident(t):
                 out.push(src.text(t))
     out
 

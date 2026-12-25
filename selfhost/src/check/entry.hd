@@ -16,7 +16,6 @@ use pkg.resolve.names.Names
 use pkg.resolve.src.{Span, Src, is_type}
 use pkg.resolve.world.UnitIn
 use pkg.syntax.kind.REQUIREMENT_ROW
-use pkg.syntax.token.{IDENT, RAW_IDENT}
 use pkg.types.pool.POISON
 
 ## What makes a `main` an entry point: the paths of the entry modules
@@ -79,7 +78,7 @@ fn key_span(src: &Src, node: usize, name: string) -> Span?:
             continue
         let last: string? = .None
         for t in src.tokens(k):
-            if src.tkind(t) == .Some(IDENT) || src.tkind(t) == .Some(RAW_IDENT):
+            if src.is_ident(t):
                 last = .Some(src.text(t))
         if last == .Some(name):
             return .Some(src.span(k))

@@ -453,6 +453,20 @@ tests:
             "taken",
         )
 
+    it("advances the iterator that a `&mut` to a trait value refers to"):
+        assert_equal(
+            verdict_of_loop(
+                LOOPS
+                + """fn f(d: &mut dyn Iterator[i32]) -> i32:
+    let mut sum: i32 = 0
+    for x in d:
+        sum += x
+    sum
+""",
+            ),
+            "taken",
+        )
+
     it("advances no iterator through a shared reference"):
         assert_equal(
             verdict_of_loop(

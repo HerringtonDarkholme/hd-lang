@@ -25,7 +25,17 @@ use pkg.check.naming.{check_bindable, check_unbound}
 use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, fit_row}
 use pkg.check.opaque.{close_result, leave_result, open_result}
 use pkg.check.pipe.suspending_step
-use pkg.check.report.{REPORTED, error_value, is_unknown, mismatch, report, shown, stand_in, spoiled}
+use pkg.check.report.{
+    REPORTED,
+    error_value,
+    is_unknown,
+    meet_declared,
+    mismatch,
+    report,
+    shown,
+    stand_in,
+    spoiled,
+}
 use pkg.check.suspend.{await_cold, awaits, cold}
 use pkg.check.writable.{no_callee_place, place_writable}
 use pkg.resolve.item.{FnSig, Generic, Item}
@@ -106,9 +116,9 @@ pub struct OpenSub:
     ## The outermost open local function without a result type that its body
     ## calls, by number: its own when it calls none.
     pub low: usize = 0
-    ## Whether one within it that writes its result calls it, which ends the
-    ## cycle (`fn.decl.omitted-cycle.resolve`).
-    pub ended: bool = false
+    ## Whether its own result needs a call of it: one that no written result
+    ## around the call ends (`fn.decl.omitted-cycle.resolve`).
+    pub looped: bool = false
 
 ## What a closure expression, a local function, a trailing block and a
 ## default of a local function's parameter share (`ClosureParts`).
@@ -346,9 +356,9 @@ pub fn closure_value(
     written := row.unwrap_or(EMPTY_ROW)
     let own = NONE
     if p.name != NONE:
-        # The name's type before the body is that of its written parts.
-        given := if p.ret.is_some(): declared else: POISON
-        t := signature(ck, &types, given, written, suspends, &wanted, n)?
+        # The name's type before the body: a result that it does not write
+        # is what the body joins to.
+        t := signature(ck, &types, declared, written, suspends, &wanted, n)?
         own = ck.b.local(t, p.name, if p.fixed: L_ASSIGNED | L_SHORT else: L_ASSIGNED, ck.syn(n))
         ck.scopes[around_params][p.name] = own
     mark := ck.b.open_sub(&locals)
@@ -417,7 +427,7 @@ pub fn closure_value(
     # Its callers have nothing to say of a type that an error left out.
     result := if circular: POISON else: declared
     sig := signature(ck, &types, result, given, suspends, &wanted, n)?
-    if recurs && !circular && ck.b.body.local_ty[usize(own)] != sig:
+    if recurs && !circular && ck.zonk(ck.b.body.local_ty[usize(own)])? != sig:
         return .Err("recursive closure whose row is inferred")
     if captured:
         # The name is a shared cell made before the closure, and set after
@@ -437,20 +447,27 @@ pub fn closure_value(
         ck.close_join(ret)
     .Ok(((r, sig), own))
 
-## Notes that the body being checked reads the local `l`: a local function
-## around it, whose result type this read needs (`Cycles::read`,
-## `result_cycles.rs`).
-pub fn reads_own(ck: &mut Ck, l: u32) -> void:
+## The type `t` of the local `l` where the body being checked reads it. In
+## its own body, a function without a result type has the result that its body
+## joins to, where a written result around the read ends the cycle
+## (`fn.decl.omitted-cycle.resolve`), and else none, which is an error that
+## [`calls_itself`] reports.
+pub fn name_type(ck: &mut Ck, l: u32, t: u32) -> u32:
     let .Some(at) = ck.owns.get(&l).copied() else:
-        return
-    if ck.subs[at].written || !ck.subs[at].fixed:
-        return
-    last := ck.subs.len() - 1
-    if ck.subs[last].bound > at:
-        ck.subs[at].ended = true
-        return
-    if at < ck.subs[last].low:
-        ck.subs[last].low = at
+        return t
+    if ck.subs[at].written:
+        return t
+    if ck.subs[at].fixed:
+        last := ck.subs.len() - 1
+        if ck.subs[last].bound > at:
+            return t
+        ck.subs[at].looped = true
+        if at < ck.subs[last].low:
+            ck.subs[last].low = at
+    meet_declared(ck)
+    let .Fn(params, _, row, suspends, inputs, deps) = ck.names.pool.get(t) else:
+        return t
+    ck.names.pool.intern_ty(&.Fn(params, POISON, row, suspends, inputs, deps))
 
 # Whether the closed `sub` of the node `n`, which writes no result type,
 # needs its own result to find it, itself or through those within it
@@ -467,10 +484,10 @@ fn calls_itself(ck: &mut Ck, sub: &OpenSub, recurs: bool, n: usize) -> Result[bo
         says := "a recursive closure must write its result type"
         report(ck, "recursive-function-needs-result-type", n, says)
         return .Ok(true)
-    if sub.ended:
-        return .Err("recursive local function whose result a call within it needs")
     if sub.low < at:
         return .Ok(true)
+    if !sub.looped:
+        return .Ok(false)
     let .Some(name) = ck.src.name(n) else:
         return .Err("closure form")
     ck.m.reports.error(

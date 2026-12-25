@@ -1030,6 +1030,8 @@ impl Bounds:
                 .Proves(Proved { choice, learned, by: .Some((row, args)) })
             .Bound(_, _, _) =>
                 .Proves(Proved { choice: (CHOICE_BOUND, BY_BOUND), learned, by: .None })
+            .TraitValue(trait_) =>
+                .Proves(Proved { choice: (CHOICE_TRAIT_VALUE, trait_), learned, by: .None })
             .Builtin(b) =>
                 .Proves(Proved { choice: (CHOICE_BUILTIN, 1 + b.number()), learned, by: .None })
             _ => .Unsure
