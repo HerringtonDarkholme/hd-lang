@@ -22,9 +22,11 @@
 use std.mem.replace
 use std.collections.Set
 use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_TRAIT_VALUE, bounds}
+use pkg.check.caller.{caller_access, site_arg, site_param, takes_site}
 use pkg.check.carried.Carried
 use pkg.check.closures.{
     OpenSub,
+    adapt_rows,
     bounded,
     call_value,
     capture_modes,
@@ -67,6 +69,16 @@ use pkg.check.needs.{
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.Uses
 use pkg.check.skipped.Paths
+use pkg.check.suspend.{
+    await_value,
+    awaited,
+    awaits,
+    bang_context,
+    cold,
+    join_tasks,
+    unread_suspension,
+}
+use pkg.check.vararg.vararg
 use pkg.check.useful.{MATCH_WORK, usefulness}
 use pkg.resolve.locals.Locals
 use pkg.resolve.lower.ty as lower_ty
@@ -150,6 +162,7 @@ use pkg.syntax.kind.{
     SHIFT_EXPR,
     SPREAD_EXPR,
     STRING_EXPR,
+    SUSPEND_EXPR,
     TUPLE_EXPR,
     LIST_EXPR,
     MAP_EXPR,
@@ -238,8 +251,10 @@ use pkg.tir.topo.view
 use pkg.tir.wire.erase_deps
 use pkg.tir.tag.{
     AND,
+    AWAIT,
     BREAK,
     CALL,
+    CLOSURE,
     C_IDENTITY,
     C_WEAKEN,
     C_WRAP_SOME,
@@ -248,6 +263,7 @@ use pkg.tir.tag.{
     DEFAULT_CALL,
     IF,
     INTRINSIC,
+    ITEM_REF,
     I_STR_CONCAT,
     I_STR_EQ,
     MATCH,
@@ -761,6 +777,8 @@ pub struct Ck:
     pub parked: (usize, Value)? = .None
     # The references that calls take, in the calls' order.
     pub lent: List[Lent] = []
+    # The references that `box(..)` made.
+    pub boxes: Set[u32] = Set::new()
     # The instructions made for interpolated values of an open type.
     pub writes: List[IntegerWrite] = []
     pub waiting: List[Waiting] = []
@@ -787,6 +805,9 @@ pub struct Ck:
     pub owed: List[(u32, u32)] = []
     # Whether the module's `Bounds` assumes this body's bounds yet.
     pub assumes: bool = false
+    # Whether the function and each closure around the code being checked
+    # suspends, innermost last (`req.bang.driver-forms`).
+    pub suspends: List[bool]
     # The statements checked so far, in the module's `Init` body.
     pub top: (*mut TopLevel)? = .None
 
@@ -919,17 +940,10 @@ pub fn fn_body(
     omitted := src.type_child(node).is_none()
     if omitted && !m.open_results.contains(&def):
         return .Err("omitted result")
-    if (
-        attrs.call.configured
-        || attrs.call.step
-        || attrs.reads_site
-        || attrs.reads_args
-        || attrs.auto_closing
-        || attrs.literal_fn != 0
-    ):
+    if attrs.call.step || attrs.literal_fn != 0:
         return .Err("function attribute")
-    if !sig.crossing.is_empty() || sig.variadic:
-        return .Err("crossing or variadic parameter")
+    if !sig.crossing.is_empty():
+        return .Err("crossing parameter")
     if !one_solution(&m.u.names.pool, sig):
         return .Err("row patterns with two solutions")
     let mut gn = Gen::new()
@@ -961,6 +975,7 @@ pub fn fn_body(
         gn,
         fuel: fuel(BODY_FUEL),
         row_owners,
+        suspends: [sig.suspends],
     }
     base := if m.open_rows.contains(&def): INFERRED else: DECLARED
     ck.rows.push(Frame { kind: base, row: sig.row })
@@ -996,6 +1011,8 @@ pub fn fn_body(
         ck.scopes[0][name] = l
         if changeable.contains(&name):
             _ := ck.writable.insert(l)
+    if takes_site(attrs):
+        site_param(&mut ck, word(node))
     if omitted:
         ck.ret = ck.open_join()
     let (tail, _) = ck.block_value(body, .Some(ck.ret))?
@@ -2266,7 +2283,15 @@ impl Ck:
                 if self.has_variant(t, name):
                     if !written.is_empty():
                         return .Err("type arguments of a variant")
-                    return self.named_variant(t, name, args, n, want)
+                    # A variant with a payload meets the expected type
+                    # before the payload, one that values join included.
+                    match want:
+                        .Some(w) if w != VOID =>
+                            mark := self.infer.snapshot()
+                            if self.infer.unify(&mut self.names.pool, t, w).is_some():
+                                self.infer.rollback(mark)
+                        _ => pass
+                    return self.variant(t, name, args, n)
                 let .Some(own) = self.inherent(t, name)? else:
                     return .Err("function of a trait")
                 c := Member { ...own, written }
@@ -3034,6 +3059,14 @@ impl Ck:
 
     # A call of a function by its name, or a cast.
     pub fn call(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
+        bang := awaits(self, n)
+        out := self.call_form(n, bang, want)?
+        if bang:
+            awaited(self, out._0)?
+        .Ok(out)
+
+    # The call `n`, `bang` when it is a bang call.
+    pub fn call_form(&mut self, n: usize, bang: bool, want: u32?) -> Result[Value, Declined]:
         kids := self.parts(n)
         if kids.len() != 2 || self.src.kind(kids[1]) != ARGUMENT_LIST:
             return .Err("call form")
@@ -3043,18 +3076,29 @@ impl Ck:
             inner := self.parts(path)
             path = inner[0]
             written = self.written_args(inner[1])?
+        if self.src.kind(path) == SUSPEND_EXPR:
+            path = self.parts(path)[0]
         callee := self.src.kind(path)
         member := callee == FIELD_EXPR || callee == PATH_EXPR
+        no_args := self.src.children(kids[1]).is_empty()
+        local := callee == NAME_EXPR && self.find_local(self.sym(self.first(path))).is_some()
+        # `s!()` of a stored suspension; a name a member may have is looked
+        # up first.
+        if bang && no_args && (local || (callee != NAME_EXPR && callee != VARIANT_EXPR && !member)):
+            return await_value(self, path, n)
         computed := callee == CALL_EXPR || callee == PAREN_EXPR || callee == CLOSURE_EXPR
         if callee != NAME_EXPR && callee != VARIANT_EXPR && !member && !computed:
             return .Err("call of $callee")
         let mut args: List[usize] = []
+        # A spread stays the node it is, and only a vararg takes one.
+        let spread = false
         for c in self.src.children(kids[1]):
             if self.src.kind(c) != ARGUMENT:
                 return .Err("named argument")
+            if spread:
+                return .Err("argument after a spread")
             e := self.src.children(c)[0]
-            if self.src.kind(e) == SPREAD_EXPR:
-                return .Err("spread argument")
+            spread = self.src.kind(e) == SPREAD_EXPR
             args.push(e)
         if callee == VARIANT_EXPR:
             let .Some(w) = want else:
@@ -3185,29 +3229,45 @@ impl Ck:
         let .Some(item) = self.m.u.item(c.def) else:
             return .Err("callee")
         let must_use = false
+        let tracked = false
         let (sig, call) = match &item.data:
             .Fn(sig, attrs) =>
-                if attrs.auto_closing || attrs.track_caller || attrs.reads_site || attrs.reads_args:
-                    return .Err("call of an attributed function")
+                if attrs.auto_closing:
+                    return .Err("call of an auto-closing function")
+                tracked = takes_site(&attrs)
                 must_use = attrs.must_use.is_some()
                 (sig, attrs.call.clone())
             .Method(_, sig, _, call) => (sig, call.clone())
             _ => return .Err("call of another item")
         # A handle's calls relate its member's type to what they write
         # (`annot.handle.*`).
-        if self.names.module_of(c.def) == "std.meta":
+        accessor := call.intrinsic.map(fn(k): self.names.text(k))
+            .filter(fn(k: &string): *k == "caller_location" || *k == "caller_args")
+        if self.names.module_of(c.def) == "std.meta" && accessor.is_none():
             return .Err("call of a structure's handle")
-        if call.step || call.configured || call.builtin.is_some():
-            return .Err("call of an attributed function")
+        if args.is_empty() && c.def == self.names.item("std.task", "race"):
+            return .Err("race of no tasks")
+        # Its root implements a remote trait (`module.remote.handle-call.root`).
+        if (
+            self.names.module_of(c.def) == "std.remote"
+            && self.names.text(item.name) == "handle_call"
+        ):
+            return .Err("call that serves a remote root")
+        if call.step:
+            return .Err("call of a step function")
         boxes := match call.intrinsic:
             .Some(k) =>
                 key := self.names.text(k)
-                if key != "box" && !self.plain_intrinsic(c.def, key):
+                if key == "task_all":
+                    if !c.written.is_empty():
+                        return .Err("type arguments of a join")
+                    return join_tasks(self, args, n)
+                if key != "box" && accessor.is_none() && !self.plain_intrinsic(c.def, key):
                     return .Err("call of an intrinsic")
                 key == "box"
             .None => false
-        if sig.suspends || sig.variadic || !sig.crossing.is_empty():
-            return .Err("call of a suspending or variadic function")
+        if !sig.crossing.is_empty():
+            return .Err("call of a crossing function")
         if sig.lifetimes.contains(&STATIC_LIFETIME) || !sig.wheres.is_empty():
             return .Err("call with a static lifetime or a condition")
         let ret = sig.ret
@@ -3222,7 +3282,10 @@ impl Ck:
             .Some(r) => refs.push(r)
             .None => pass
         skip := refs.len()
-        if args.len() + skip != sig.params.len():
+        # A vararg is the last parameter, and collects what follows the others.
+        fixed := sig.params.len() - (if sig.variadic: 1usize else: 0usize)
+        given := args.len() + skip
+        if given < fixed || (!sig.variadic && given > fixed):
             return .Err("default argument")
         owed := self.owed.len()
         vars := self.fresh_vars(&sig.generics, c.def, &c.written)?
@@ -3236,12 +3299,14 @@ impl Ck:
         # The bare type parameters that the expected type or an earlier
         # argument may solve (`types.generic.infer.join`).
         open := [for t in &formals => self.is_open(*t)]
-        if c.owner == NONE:
+        if c.owner == NONE && !sig.suspends:
             self.result_hint(ret, want, &vars)
         else if recv.is_some() && takes_closure(self, c, sig):
             self.result_hint(ret, want, &[])
-        for k in 0..args.len():
+        for k in 0..fixed - skip:
             formal := formals[skip + k]
+            if self.src.kind(args[k]) == SPREAD_EXPR:
+                return .Err("spread argument")
             joins := open[skip + k] && !self.is_open(formal)
             takes := wanted(self, c, &sig.generics, sig.params[skip + k]._1, &vars)?
             literal := self.src.kind(self.unwrapped(args[k])) == CLOSURE_EXPR
@@ -3264,6 +3329,8 @@ impl Ck:
                 if bare != LITERAL_EXPR && bare != STRING_EXPR:
                     return .Err("arguments that join")
             refs.push(self.coerce(r, t, formal, args[k])?)
+        if sig.variadic:
+            refs.push(vararg(self, &args.slice(fixed - skip, args.len()), formals[fixed], n)?)
         if boxes:
             # A parameter's value may hold a local reference.
             held := self.infer.resolve(&mut self.names.pool, vars[0])
@@ -3271,6 +3338,7 @@ impl Ck:
                 return .Err("box of a parameter's value")
             spot := self.hold(refs[0], vars[0], self.syn(n))
             r := self.make_ref(&spot, true, true, self.syn(n))
+            _ := self.boxes.insert(r)
             return .Ok((r, self.b.body.ty[usize(r)]))
         # An argument never solves a parameter to a bare trait value
         # (`types.generic.infer.no-bare-dyn`).
@@ -3289,8 +3357,23 @@ impl Ck:
             .Some(by) => Callee.TraitMethod(c.owner, c.def, by.self_ty, list, by.choice, by.value)
             .None => .Item(c.def, list)
         let none: Providers = .None
+        bang := sig.suspends && awaits(self, n)
+        if bang:
+            bang_context(self)?
+        else if sig.suspends:
+            ret = cold(self, ret)
+        match &accessor:
+            .Some(key) => return caller_access(self, key.clone(), ret, n)
+            .None => pass
+        # The record of the call site follows the written arguments
+        # (`fn.caller.site-argument`).
+        written := refs.len()
+        if tracked:
+            refs.push(site_arg(self, n)?)
         v := self.b.call(&callee, &refs, &none, ret, self.syn(n))
-        for k in 0..refs.len():
+        if bang:
+            self.b.body.tags[usize(v)] = AWAIT
+        for k in 0..written:
             match self.names.pool.get(sig.params[k]._1):
                 .Ref(_, excl, false) =>
                     receiver := sig.receiver && k == 0
@@ -3978,10 +4061,13 @@ impl Ck:
             z := ck.zonk(t)?
             ck.b.body.ty[i] = z
             tag := ck.b.body.tags[i]
-            copied.push(ck.names.pool.trait_value(z).is_some() || ck.carry(z)?)
-            if tag == DEFAULT_CALL || tag == CALL:
+            # A `CLOSURE` or `ITEM_REF` is the function of a cold `join`,
+            # called where it is made.
+            called := tag == CLOSURE || tag == ITEM_REF
+            copied.push(called || ck.names.pool.trait_value(z).is_some() || ck.carry(z)?)
+            if tag == DEFAULT_CALL || tag == CALL || tag == AWAIT:
                 # The callee's record (`Callee.words`), then its arguments.
-                from := usize(ck.b.body.a[i]) + (if tag == CALL: 1usize else: 0usize)
+                from := usize(ck.b.body.a[i]) + (if tag == DEFAULT_CALL: 0usize else: 1usize)
                 through := ck.b.body.extra[from] == 1
                 if through:
                     ck.b.body.extra[from + 3] = ck.zonk(ck.b.body.extra[from + 3])?
@@ -4003,6 +4089,7 @@ impl Ck:
         settle_writes(&mut ck)?
         ck.check_ranges()?
         ck.fallback_rows(&open)
+        adapt_rows(&mut ck)
         ck.b.body.sub_root[0] = root
         let mut lends: Map[(u32, u32), bool] = {}
         for x in &ck.lent:
@@ -4016,6 +4103,8 @@ impl Ck:
             return .Err("use of a moved value")
         if guard_changes(&ck.b.body, &ck.names.pool, &ck.guards):
             return .Err("guard that changes the matched value")
+        if unread_suspension(&ck):
+            return .Err("suspension never read")
         ret := ck.zonk(ck.ret)?
         loans := dependent(&mut ck, root, ret, moved)?
         finish_places(&mut ck.b.body, &loans)?

@@ -55,7 +55,7 @@ pub fn is_local_ref(pool: &Pool, t: u32) -> bool:
         _ => false
 
 # Whether `t` stands for a lifetime in an argument list.
-fn is_lifetime_arg(pool: &Pool, t: u32) -> bool:
+pub fn is_lifetime_arg(pool: &Pool, t: u32) -> bool:
     match pool.get(t):
         .Ref(inner, mutable, counted) => inner == VOID && !mutable && !counted
         _ => false

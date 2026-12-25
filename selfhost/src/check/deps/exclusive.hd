@@ -20,8 +20,8 @@ use pkg.check.deps.order.Order
 use pkg.check.deps.place.{NOWHERE, Path, is_mut}
 use pkg.check.deps.regions.Solution
 use pkg.check.deps.stab.{Stab, stab}
-use pkg.tir.body.{BARE_LOCAL, Body, PROJ_DEREF, PROJ_KIND, is_const, takes_call_loans, word}
-use pkg.tir.slots.{Operand, slots}
+use pkg.tir.body.{BARE_LOCAL, Body, PROJ_DEREF, PROJ_KIND, is_const, calls_signature, word}
+use pkg.tir.slots.{Operand, slots, taken}
 use pkg.tir.tag.{COERCE, LOOP, MATCH, READ, REF, STORE}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
@@ -278,7 +278,7 @@ impl['a] Exclusive['a]:
         for i in 0..b.len():
             tag := b.tags[i]
             user := self.users.first[i]
-            to_call := user != NONE && takes_call_loans(b.tags[usize(user)])
+            to_call := user != NONE && calls_signature(b.tags[usize(user)])
             let at = word(i)
             let place = NOWHERE
             if tag == STORE:
@@ -429,9 +429,9 @@ impl['a] Exclusive['a]:
         let mut by_comp: Map[u32, *List[u32]] = {}
         let mut tables: Tables? = .None
         for c in 0..b.len():
-            if !takes_call_loans(b.tags[c]) || b.syn[c] == NONE:
+            if !calls_signature(b.tags[c]) || b.syn[c] == NONE:
                 continue
-            args := [for a in b.call_args(c) if !is_const(a) && usize(a) < c => a]
+            args := taken(b, c)
             # The loans that the arguments hold, by the binding they are of.
             let mut held: Map[u32, List[(u32, u32)]] = {}
             if args.any(

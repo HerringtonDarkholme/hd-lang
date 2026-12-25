@@ -36,7 +36,7 @@ use pkg.tir.body.{
     is_const,
 }
 use pkg.tir.builder.SubMark
-use pkg.tir.tag.{CALL_VALUE, C_ROW_SUBSUME, CLOSURE, READ}
+use pkg.tir.tag.{CALL_VALUE, CLOSURE, C_ROW_ADAPT, C_ROW_SUBSUME, C_VARIANCE, READ}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, FIXED, NEVER, NO_DEPS, TUPLE, TyData, VOID}
@@ -443,6 +443,51 @@ pub fn fitted(ck: &mut Ck, v: u32, got: u32, want: u32, n: usize) -> Result[u32,
     if ck.names.pool.has_infer(g) || ck.names.pool.has_infer(w):
         return .Err("function type still open")
     .Ok(ck.b.coerce(C_ROW_SUBSUME, NONE, v, want, ck.syn(n)))
+
+## Marks each widened function value whose supplied row gives a key by a
+## subtrait: it is wrapped, with the key that supplies each one it needs
+## (`Ck::finalize_row_adaptations`). Cost: one question a key of each pair of
+## rows that meet.
+pub fn adapt_rows(ck: &mut Ck) -> void:
+    let mut recipes: Map[(u32, u32), u32] = {}
+    for i in 0..ck.b.body.len():
+        kind := ck.b.body.coercion(i)
+        if kind != C_ROW_SUBSUME && kind != C_VARIANCE:
+            continue
+        let .Some(got) = ck.b.body.value_ty(ck.b.body.a[i]) else:
+            continue
+        let (from, to) = match (ck.names.pool.get(got), ck.names.pool.get(ck.b.body.ty[i])):
+            (.Fn(_, _, from, _, _, _), .Fn(_, _, to, _, _, _)) => (from, to)
+            _ => continue
+        if from == to:
+            continue
+        recipe := match recipes.get(&(from, to)):
+            .Some(known) => *known
+            .None =>
+                made := recipe_of(ck, from, to)
+                recipes[(from, to)] = made
+                made
+        if recipe != NONE:
+            at := usize(ck.b.body.b[i])
+            ck.b.body.extra[at + 1] = C_ROW_ADAPT
+            ck.b.body.extra[at + 2] = recipe
+
+# Each key of the row `from` with the key of `to` that supplies it, or `NONE`
+# when each supplies itself.
+fn recipe_of(ck: &mut Ck, from: u32, to: u32) -> u32:
+    index := ck.m.keys.index(&mut *ck.m.u, to)
+    let mut pairs: List[u32] = []
+    let projects = false
+    for key in ck.names.pool.row_data(from).keys:
+        let found: u32? = match index.direct_supplier(&ck.names.pool, key):
+            .Some(k) => .Some(k)
+            .None => index.supplier(&ck.names.pool, key)
+        let .Some(supplier) = found else:
+            return NONE
+        projects = projects || supplier != key
+        pairs.push(key)
+        pairs.push(supplier)
+    if projects: ck.names.pool.list(&pairs) else: NONE
 
 # A closure that changes a capture is called through a place that may change
 # (`Ck::fn_mut_callee`).

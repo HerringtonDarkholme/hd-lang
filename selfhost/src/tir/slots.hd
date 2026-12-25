@@ -222,6 +222,13 @@ pub struct Use:
     pub role: Role
     pub at: Loc
 
+## The values made before call `i` that it takes: its arguments and
+## providers, and a function value it calls.
+pub fn taken(b: &Body, i: usize) -> List[u32]:
+    let mut ops: List[Operand] = []
+    slots(b, i, &mut ops)
+    [for op in &ops if usize(op.value) < i => op.value]
+
 ## The value operands instruction `i` reads, in emission order, onto `out`,
 ## which is emptied first: its value and provider slots, but no constant
 ## and no `NONE`. One definition serves the passes and their verifier, so

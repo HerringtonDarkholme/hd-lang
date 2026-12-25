@@ -1,0 +1,47 @@
+## Call-site locations: the hidden argument of a call of a `@track_caller`
+## function that reads its call site, a port of
+## `crates/hd_check/src/caller.rs`.
+##
+## Such a function has one more parameter, `$site`, the record of the call
+## that ran it. A call of one inside another passes that one's own `$site`
+## on (`fn.caller.chain`), and `Location::caller()` decodes it.
+use pkg.check.body.{Ck, Declined, Value}
+use pkg.resolve.item.FnAttrs
+use pkg.tir.body.{L_PARAM, Providers}
+use pkg.types.pool.{EMPTY_LIST, STRING}
+
+# The hidden parameter's name, which no source identifier can spell.
+let SITE: string = "\$site"
+
+## Whether a function with these attributes takes its call site's record
+## (`FnAttrs::takes_site`). One that reads no record takes none.
+pub fn takes_site(a: &FnAttrs) -> bool:
+    a.track_caller && a.reads_site
+
+## The parameter `$site` of the function whose body is checked, after its
+## written ones.
+pub fn site_param(ck: &mut Ck, syn: u32) -> void:
+    name := ck.names.sym(SITE)
+    ck.scopes[0][name] = ck.b.local(u32(STRING), name, L_PARAM, syn)
+
+# The enclosing `@track_caller` function's `$site`, read at `n`.
+fn own_site(ck: &mut Ck, n: usize) -> u32?:
+    name := ck.names.sym(SITE)
+    let .Some(l) = ck.find_local(name) else:
+        return .None
+    .Some(ck.read_local(l, n)._0)
+
+## The hidden argument of the call `n`.
+pub fn site_arg(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
+    # gap: a job names no file, which the record of a call site holds.
+    own_site(ck, n).ok_or("call that passes its call site")
+
+## `Location::caller()` or `Location::caller_args()`, the intrinsic `key`:
+## its decoder applied to `$site` (`fn.caller.accessor.inside`).
+pub fn caller_access(ck: &mut Ck, key: string, ret: u32, n: usize) -> Result[Value, Declined]:
+    let .Some(site) = own_site(ck, n) else:
+        return .Err("caller outside a tracked function")
+    decoder := if key == "caller_args": "site_args" else: "site_location"
+    def := ck.names.item("std.meta", decoder)
+    let none: Providers = .None
+    .Ok((ck.b.call(&.Item(def, EMPTY_LIST), &[site], &none, ret, ck.syn(n)), ret))

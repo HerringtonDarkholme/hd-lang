@@ -15,15 +15,20 @@
 ## maps, then the solve's.
 use std.collections.Set
 use pkg.check.deps.call.{CallSig, arg_ty}
+use pkg.check.deps.escape.is_lifetime_arg
+use pkg.check.deps.kept.{Kept, drops_held, struct_parts}
 use pkg.check.deps.layout.{Layout, Layouts, is_dyn, local_ref, referent}
 use pkg.check.deps.origin.Origin
 use pkg.check.deps.place.{Places, is_counted, is_mut, is_uncounted}
 use pkg.check.deps.regions.{
     BOUND,
+    BOXED,
     CALLER_PLACE,
     Constraints,
-    Edge,
+    FIELD_CAPTURE,
     FLOW,
+    HELD,
+    PROVIDER,
     RESULT,
     RegionTable,
     STATIC_VALUE,
@@ -32,15 +37,27 @@ use pkg.check.deps.regions.{
 use pkg.check.deps.sig.{ANY, DepSig, STATIC}
 use pkg.check.deps.var.{Link, Var}
 use pkg.resolve.src.Src
-use pkg.tir.body.{Body, L_PARAM, Place, PlaceRoot, Proj, Slot, is_const, takes_call_loans, word}
-use pkg.tir.slots.{Operand, slots}
+use pkg.tir.body.{
+    Body,
+    L_PARAM,
+    L_SHORT,
+    Place,
+    PlaceRoot,
+    Proj,
+    Slot,
+    is_const,
+    calls_signature,
+    word,
+}
+use pkg.tir.slots.{Operand, slots, taken}
 use pkg.tir.tag.{
     BLOCK,
     BREAK,
-    C_PROVIDER_AS_REF,
-    CLOSURE,
+    CALL_VALUE,
     COERCE,
     CONTEXT_NEW,
+    COPY_STRUCT,
+    C_PROVIDER_AS_REF,
     INTRINSIC,
     NEW_STRUCT,
     NEW_TUPLE,
@@ -106,6 +123,8 @@ pub struct Facts['a]:
     pub lent: List[(u32, bool, u32)]
     ## Whether each instruction may take a run-time loan.
     pub runtime: List[bool]
+    ## The references that `box(..)` makes.
+    pub boxes: Set[u32]
 
 impl['a] Facts['a]:
     pub fn ty(&self, v: u32) -> u32?:
@@ -138,6 +157,8 @@ pub struct Gen['a]:
     at: u32 = 0
     ## The region of what must be static.
     pub stat: u32 = 0
+    # The local that each `:=` binding of a whole local's `&mut` refers to.
+    shorts: Set[u32]? = .None
     ## The parts of the values that references hide, by the `Ref`.
     pub hidden: Map[u32, View] = {}
     ## The region of each top result slot that is checked, or `NONE`.
@@ -213,8 +234,9 @@ impl['a] Gen['a]:
         for i in 0..self.f.b.len():
             self.at = word(i)
             self.step(i)
+            self.escapes(i)
         self.call_loans()
-        self.results = [for ids in ret => if ids.is_empty(): NONE else: self.t.fresh(1)]
+        self.results = [for _ in ret => self.t.fresh(1)]
         for v in values:
             self.returned(*v)
         self.c.solve(self.t.len)
@@ -560,11 +582,12 @@ impl['a] Gen['a]:
         !is_const(at) && b.tags[usize(at)] == READ
 
     # The regions of argument `a` at the type `at`: its own, or for an
-    # address of a temporary, its own and those of what it refers to.
-    fn arg(&mut self, a: u32, at: u32) -> View:
+    # address of a temporary, its own and those of what it refers to. Also
+    # whether it is a trait value lent through a counted reference.
+    fn arg(&mut self, a: u32, at: u32) -> (View, bool):
         let mut v = self.val(a).unwrap_or(View { r: [], ty: at })
         if at == v.ty:
-            return v
+            return (v, false)
         pool := self.ls
         if is_dyn(&pool.u.names.pool, v.ty) && referent(&pool.u.names.pool, at) == v.ty:
             return self.dyn_arg(a, &v.r, at)
@@ -572,32 +595,43 @@ impl['a] Gen['a]:
         match self.place_at(self.f.b.a[usize(a)], &READS):
             .Some(p) => r.extend(p.r)
             .None => pass
-        View { r, ty: at }
+        (View { r, ty: at }, false)
 
-    # Trait value argument `a`, whose regions are `held`, lent as the
-    # reference `at` to it (`ref.dep.trait`): the slots of the local
-    # reference it was read through. Otherwise the reference's own slot holds
-    # what `held` holds, and its lifetime arguments nothing.
-    fn dyn_arg(&mut self, a: u32, held: &List[u32], at: u32) -> View:
+    # The trait value `a`, whose regions are `held`, lent as the reference
+    # `at` to it (`ref.dep.trait`): the slots of the local reference it was
+    # read through. Otherwise the reference's own slot holds what `held`
+    # holds, and its lifetime arguments nothing.
+    fn dyn_arg(&mut self, a: u32, held: &List[u32], at: u32) -> (View, bool):
         b := self.f.b
         n := self.width(at)
+        let lent = false
         if b.tags[usize(a)] == READ:
             match b.decode_place(b.a[usize(a)]):
-                .Some(p) if !p.proj.is_empty() && p.proj[p.proj.len() - 1] == .Deref =>
+                .Some(p) if ends_deref(&p) =>
                     match self.place(&p, p.proj.len() - 1, &READS):
-                        .Some(from) if from.r.len() == n =>
-                            if local_ref(&self.ls.u.names.pool, from.ty) == .Some((false, true)):
-                                return View { r: from.r, ty: at }
-                        _ => pass
+                        .Some(v) =>
+                            match local_ref(&self.ls.u.names.pool, v.ty):
+                                .Some((false, true)) if v.r.len() == n =>
+                                    return (View { r: v.r, ty: at }, false)
+                                .Some((counted, _)) => lent = counted
+                                .None => pass
+                        .None =>
+                            match &p.root:
+                                .Value(x) =>
+                                    match self.f.ty(x):
+                                        .Some(t) => lent = is_counted(&self.ls.u.names.pool, t)
+                                        .None => pass
+                                _ => pass
                 _ => pass
         own := self.t.fresh(1)
         for r in held:
             self.flow(*r, own)
-        rest := self.t.fresh(if n == 0: 0 else: n - 1)
         let mut r = [own]
-        for k in 1..n:
-            r.push(rest + word(k) - 1)
-        View { r, ty: at }
+        if n > 1:
+            rest := self.t.fresh(n - 1)
+            for k in 0..n - 1:
+                r.push(rest + word(k))
+        (View { r, ty: at }, lent)
 
     # The local reference that a trait value reference is made from, through
     # its block and the conversion to the trait value.
@@ -688,12 +722,14 @@ impl['a] Gen['a]:
                     else:
                         self.flow_into(h, r, base)
                 continue
-            v := self.arg(a, at)
+            let (v, lent_dyn) = self.arg(a, at)
             lay := self.ls.of(at)
             if any:
                 r := vars.region(&mut self.t, .Life(ANY))
                 self.each_into(&v.r, &[r])
-            if held:
+            # A suspension keeps the counted reference that the call lends
+            # (`ref.dep.suspension.counted`).
+            if held && !lent_dyn:
                 r := vars.region(&mut self.t, .Held)
                 self.each_into(&v.r, &[r])
             for k in 0..vs.len():
@@ -723,8 +759,15 @@ impl['a] Gen['a]:
         if !sig.result:
             return
         lay := self.ls.of(me.ty)
+        # A result slot with no source holds what the called value captured
+        # (`fn.closure.lifetime.return.scoped`).
+        let mut captured: List[u32] = []
+        if self.f.b.tags[i] == CALL_VALUE:
+            match self.val(self.f.b.a[i]):
+                .Some(function) => captured = self.tops(&function)
+                .None => pass
         if lay.tops.is_empty():
-            let mut from: List[u32] = []
+            let mut from = captured
             for v in &sig.bare:
                 from.push(vars.region(&mut self.t, *v))
             self.each_into(&from, &me.r)
@@ -733,6 +776,9 @@ impl['a] Gen['a]:
             if k >= sig.outs.len():
                 break
             lent := under_mut(&*self.ls, &*lay, k)
+            if sig.outs[k].is_empty():
+                for c in &captured:
+                    self.flow(*c, me.r[k])
             let dependent = false
             for v in &sig.outs[k]:
                 match v:
@@ -743,7 +789,7 @@ impl['a] Gen['a]:
                     self.equal(r, me.r[k])
                 else:
                     self.flow(r, me.r[k])
-            if dependent:
+            if dependent && !is_lifetime_arg(&self.ls.u.names.pool, lay.slots[k].ty):
                 self.seed(me.r[k], .Dependent)
         if sig.guard:
             for s in &lay.tops:
@@ -753,10 +799,10 @@ impl['a] Gen['a]:
     # Each argument that is a loan's own site gives its value the loan.
     fn call_loans(&mut self) -> void:
         for c in 0..self.f.b.len():
-            if !takes_call_loans(self.f.b.tags[c]):
+            if !calls_signature(self.f.b.tags[c]):
                 continue
-            for v in self.f.b.call_args(c):
-                if is_const(v) || self.f.places.loan[usize(v)]._0 == NONE:
+            for v in taken(self.f.b, c):
+                if self.f.places.loan[usize(v)]._0 == NONE:
                     continue
                 match self.top(v):
                     .Some(r) => self.seed(r, .Site(v))
@@ -771,11 +817,13 @@ impl['a] Gen['a]:
         match self.place(&p, n, &WRITES):
             .Some(to) => self.relate(value, &to, false, false)
             .None => pass
+        match &p.root:
+            .Global(_, _) =>
+                self.keep(value, CALLER_PLACE, true)
+                return
+            _ => pass
         if !starts_deref(&p):
             return
-        match &p.root:
-            .Global(_, _) => return
-            _ => pass
         let .Some(to) = self.place(&p, n, &LOOKS) else:
             return
         from := self.tops(value)
@@ -827,6 +875,110 @@ impl['a] Gen['a]:
         match self.top(v):
             .Some(r) => self.checked(r, self.stat, STATIC_VALUE)
             .None => pass
+
+    # What a closure in `v` captured, and with `held` what a suspension
+    # there holds, is static: the destination names no lifetime for it
+    # (`Gen::fun_tops`).
+    fn keep(&mut self, v: &View, cat: u8, held: bool) -> void:
+        lay := self.ls.of(v.ty)
+        for k in 0..v.r.len():
+            if k >= lay.slots.len():
+                break
+            s := &lay.slots[k]
+            if s.top && s.fun && (held || !s.hold):
+                self.checked(v.r[k], self.stat, if s.hold: HELD else: cat)
+
+    # Each destination that keeps a function value or a suspension. A call
+    # checks its arguments itself.
+    fn escapes(&mut self, i: usize) -> void:
+        b := self.f.b
+        tag := b.tags[i]
+        let mut kept: List[Kept] = []
+        if tag == REF:
+            if self.f.boxes.contains(&word(i)) && is_counted(&self.ls.u.names.pool, b.ty[i]):
+                match self.place_at(b.a[i], &LOOKS):
+                    .Some(p) => self.keep(&p, BOXED, true)
+                    .None => pass
+        else if tag == STORE:
+            if !is_const(b.b[i]) && !self.local_target(b.a[i]):
+                held := self.field_drops_held(b.a[i])
+                kept.push(Kept { value: b.b[i], cat: FIELD_CAPTURE, held })
+        else if tag == NEW_STRUCT:
+            kept = struct_parts(&mut *self.ls, b.ty[i], &b.record(b.b[i]), FIELD_CAPTURE)
+        else if tag == COPY_STRUCT || tag == NEW_VARIANT || tag == NEW_TUPLE:
+            let mut ops: List[Operand] = []
+            slots(b, i, &mut ops)
+            for op in &ops:
+                match op.slot:
+                    .Consume => kept.push(Kept { value: op.value, cat: FIELD_CAPTURE, held: false })
+                    _ => pass
+        else if tag == WITH || tag == CONTEXT_NEW:
+            let mut ops: List[Operand] = []
+            slots(b, i, &mut ops)
+            for op in &ops:
+                match op.slot:
+                    .Provider => kept.push(Kept { value: op.value, cat: PROVIDER, held: true })
+                    _ => pass
+        for x in &kept:
+            match self.val(x.value):
+                .Some(v) => self.keep(&v, x.cat, x.held)
+                .None => pass
+
+    # Whether the place is the whole of a local: the local itself, or `*r`
+    # for a `:=` binding `r` of a whole local's `&mut`.
+    fn local_target(&mut self, w: u32) -> bool:
+        b := self.f.b
+        p := view(b, w)
+        if p.whole() && p.local().is_some():
+            return true
+        if p.to - p.from != 1 || !p.first_is_deref(b):
+            return false
+        let .Some(root) = p.value() else:
+            return false
+        let v = root
+        while !is_const(v) && b.tags[usize(v)] == COERCE && b.row_adaptation(usize(v)).is_none():
+            v = b.a[usize(v)]
+        if is_const(v) || b.tags[usize(v)] != READ:
+            return false
+        q := view(b, b.a[usize(v)])
+        match q.local():
+            .Some(r) if q.whole() => self.names_local(r)
+            _ => false
+
+    # Whether `r` is a `:=` binding whose value is a whole local's address.
+    fn names_local(&mut self, r: u32) -> bool:
+        match &self.shorts:
+            .Some(known) => return known.contains(&r)
+            .None => pass
+        b := self.f.b
+        let mut found: Set[u32] = Set::new()
+        for i in 0..b.len():
+            if b.tags[i] != STORE || is_const(b.b[i]) || b.tags[usize(b.b[i])] != REF:
+                continue
+            p := view(b, b.a[i])
+            to := view(b, b.a[usize(b.b[i])])
+            match p.local():
+                .Some(l) if p.whole() && b.local_flags[usize(l)] & (L_SHORT | L_PARAM) == L_SHORT =>
+                    if to.whole() && to.local().is_some():
+                        _ := found.insert(l)
+                _ => pass
+        known := found.contains(&r)
+        self.shorts = .Some(found)
+        known
+
+    # Whether a store into the place lands in a struct's field that drops
+    # what a suspension holds.
+    fn field_drops_held(&mut self, w: u32) -> bool:
+        let .Some(p) = self.f.b.decode_place(w) else:
+            return false
+        n := p.proj.len()
+        if n == 0:
+            return false
+        let .Field(j) = &p.proj[n - 1] else:
+            return false
+        match self.place(&p, n - 1, &LOOKS):
+            .Some(v) => drops_held(&mut *self.ls, v.ty, j)
+            .None => false
 
     fn step(&mut self, i: usize) -> void:
         b := self.f.b
@@ -888,8 +1040,13 @@ impl['a] Gen['a]:
                             for r in &me.r:
                                 self.lies_in(&found, *r)
                 .None => pass
-        else if takes_call_loans(tag):
+        else if calls_signature(tag):
             self.call(i, &me)
+        else if tag == COERCE && b.row_adaptation(i).is_some():
+            # The wrapper owns the function value and holds what it captured.
+            match self.val(a):
+                .Some(from) => self.each_into(&self.tops(&from), &me.r)
+                .None => pass
         else if tag == COERCE:
             match self.val(a):
                 .Some(from) => self.relate(&from, &me, false, false)
@@ -906,18 +1063,22 @@ impl['a] Gen['a]:
             for j in 0..parts.len():
                 self.part(&me, variant, word(j), parts[j])
         else:
-            let mut ops: List[Operand] = []
-            slots(b, i, &mut ops)
-            for op in &ops:
-                joins := match op.slot:
-                    .Block => true
-                    .Tail => true
-                    .Consume => true
-                    _ => false
-                if joins:
-                    match self.val(op.value):
-                        .Some(from) => self.relate(&from, &me, false, false)
-                        .None => pass
+            self.parts(i, &me)
+
+    # What the instruction `i` takes or runs flows into its value `me`.
+    fn parts(&mut self, i: usize, me: &View) -> void:
+        let mut ops: List[Operand] = []
+        slots(self.f.b, i, &mut ops)
+        for op in &ops:
+            joins := match op.slot:
+                .Block => true
+                .Tail => true
+                .Consume => true
+                _ => false
+            if joins:
+                match self.val(op.value):
+                    .Some(from) => self.relate(&from, me, false, false)
+                    .None => pass
 
     # Value `v` becomes part `j` of the construction `me`.
     fn part(&mut self, me: &View, variant: u32, j: u32, v: u32) -> void:
@@ -1001,8 +1162,15 @@ impl['a] Gen['a]:
                 self.flow(*r, h)
             from = List::filled(n, h)
         for k in 0..n:
-            if self.results[k] != NONE:
-                self.checked(from[k], self.results[k], RESULT)
+            self.checked(from[k], self.results[k], RESULT)
+
+fn ends_deref(p: &Place) -> bool:
+    n := p.proj.len()
+    if n == 0:
+        return false
+    match &p.proj[n - 1]:
+        .Deref => true
+        _ => false
 
 # Whether value `i` is the reference to a provider that the body received.
 fn provider_ref(b: &Body, i: usize) -> bool:

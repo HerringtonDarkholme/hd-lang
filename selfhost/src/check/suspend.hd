@@ -1,0 +1,175 @@
+## Suspension in a body: bang calls, cold calls, the await of a stored
+## suspension and `join!`. A port of `check_bang`, `await_join`,
+## `cold_join` and the suspending parts of `emit_call` and
+## `call_value_form` in `crates/hd_check/src/call.rs`.
+##
+## A bang call is one `AWAIT`, a stored suspension's `s!()` one
+## `AWAIT_VALUE`, and `join!(..)` one `AWAIT_ALL`; the frames and their
+## polling belong to code generation. A cold call is an ordinary call whose
+## result is a `Suspend[T]`.
+##
+## Cost: each form adds a constant number of instructions an argument.
+use std.collections.Set
+use pkg.check.body.{Ck, Declined, Value}
+use pkg.syntax.kind.{CALL_EXPR, SPREAD_EXPR, SUSPEND_EXPR, TYPE_ARGS_EXPR}
+use pkg.tir.body.{L_PARAM, L_READ, Providers, READ_USE, is_const, takes_call_loans}
+use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, CALL_VALUE, ITEM_REF}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_ROW, FIXED, NO_DEPS, Pool}
+
+# `req.combinator.join-arity`: only the tuple form has a fixed arity.
+let JOIN_CHILDREN: usize = 31
+
+## Whether the call `n` writes a bang after its callee's name: `f!(..)`, or
+## `f!::[T](..)`, whose bang is before the type arguments
+## (`grammar.expr.bang-suffix`).
+pub fn awaits(ck: &Ck, n: usize) -> bool:
+    if ck.src.kind(n) != CALL_EXPR:
+        return false
+    let .Some(callee) = ck.src.first_child(n) else:
+        return false
+    if ck.src.kind(callee) == SUSPEND_EXPR:
+        return true
+    ck.src.kind(callee) == TYPE_ARGS_EXPR && ck.src.kind(ck.parts(callee)[0]) == SUSPEND_EXPR
+
+## A bang call stands in a suspending function or closure
+## (`req.bang.driver-forms`).
+pub fn bang_context(ck: &Ck) -> Result[void, Declined]:
+    if !ck.suspends.last().unwrap_or(false):
+        return .Err("bang call outside a suspending function")
+    .Ok(())
+
+## The value `v` of a bang call is that of a suspension point; the callee
+## of any other does not suspend.
+pub fn awaited(ck: &Ck, v: u32) -> Result[void, Declined]:
+    if v != NONE && !is_const(v):
+        tag := ck.b.body.tags[usize(v)]
+        if tag == AWAIT || tag == AWAIT_VALUE || tag == AWAIT_ALL:
+            return .Ok(())
+    .Err("bang call of a function that does not suspend")
+
+## The type of a call of a suspending function without a bang, whose
+## awaited result is `ret`. What the suspension holds of the arguments
+## (`ref.dep.suspension`) follows from its slots (`check/deps`).
+pub fn cold(ck: &mut Ck, ret: u32) -> u32:
+    ck.names.pool.applied(ck.names.known.suspend, ret)
+
+# The result type of the suspension type `t`.
+fn result_of(ck: &mut Ck, t: u32) -> u32?:
+    solved := ck.infer.resolve(&mut ck.names.pool, t)
+    ck.names.pool.sole_arg(solved, ck.names.known.suspend)
+
+## `s!()`: awaits the suspension that the callee `at` holds.
+pub fn await_value(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]:
+    let (v, t) = ck.expr(at, .None)?
+    let .Some(result) = result_of(ck, t) else:
+        return .Err("call of a value")
+    bang_context(ck)?
+    let none: Providers = .None
+    args := ck.b.call_args_record(&[], &none)
+    .Ok((ck.b.emit(AWAIT_VALUE, v, args, result, ck.syn(n)), result))
+
+## `join!(a(), b())`: the suspensions, then one `AWAIT_ALL` whose value is
+## the tuple of their results. `join(..)` is that as a suspension itself.
+pub fn join_tasks(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Declined]:
+    if args.iter().any(fn(e): ck.src.kind(*(*e)) == SPREAD_EXPR):
+        return join_list(ck, args, n)
+    if args.len() > JOIN_CHILDREN:
+        return .Err("join of too many tasks")
+    bang := awaits(ck, n)
+    if bang:
+        bang_context(ck)?
+    let mut refs: List[u32] = []
+    let mut inputs: List[u32] = []
+    let mut results: List[u32] = []
+    for e in args:
+        let (v, t) = ck.expr(*e, .None)?
+        let .Some(result) = result_of(ck, t) else:
+            return .Err("task that is no suspension")
+        refs.push(v)
+        inputs.push(ck.infer.resolve(&mut ck.names.pool, t))
+        results.push(result)
+    elems := ck.names.pool.list(&results)
+    joined := ck.names.pool.product(elems, NONE)
+    if !bang:
+        return cold_join(ck, &refs, &inputs, joined, n)
+    tasks := ck.b.record(&refs)
+    .Ok((ck.b.emit(AWAIT_ALL, NONE, tasks, joined, ck.syn(n)), joined))
+
+# `join!(tasks...)`: a call of std's `all_list!` engine, which the task
+# list goes to. Without a bang its frame is kept
+# (`Ck::await_join_list`).
+fn join_list(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Declined]:
+    if args.len() != 1:
+        return .Err("join of tasks and a spread")
+    syn := ck.syn(n)
+    let (v, t) = ck.expr(ck.parts(args[0])[0], .None)?
+    tasks := ck.infer.resolve(&mut ck.names.pool, t)
+    let .Some(task) = ck.names.pool.sole_arg(tasks, ck.names.known.list) else:
+        return .Err("task list that is no list")
+    let .Some(result) = result_of(ck, task) else:
+        return .Err("task that is no suspension")
+    if ck.names.pool.has_infer(result) || ck.names.pool.ref_slots(result) != 0:
+        return .Err("join of an open type")
+    joined := ck.names.pool.applied(ck.names.known.list, result)
+    engine := ck.names.item("std.task", "all_list")
+    targs := ck.names.pool.list(&[result])
+    let none: Providers = .None
+    if awaits(ck, n):
+        bang_context(ck)?
+        call := ck.b.call(&.Item(engine, targs), &[v], &none, joined, syn)
+        ck.b.body.tags[usize(call)] = AWAIT
+        return .Ok((call, joined))
+    inputs := ck.names.pool.list(&[tasks])
+    callable := ck.names.pool.intern_ty(&.Fn(inputs, joined, EMPTY_ROW, true, FIXED, NO_DEPS))
+    item := ck.b.record(&[engine])
+    types := ck.b.record(&[targs])
+    function := ck.b.emit(ITEM_REF, item, types, callable, syn)
+    suspension := ck.names.pool.applied(ck.names.known.suspend, joined)
+    list := ck.b.call_args_record(&[v], &none)
+    .Ok((ck.b.emit(CALL_VALUE, function, list, suspension, syn), suspension))
+
+# The tasks `children`, already evaluated, are the arguments of a
+# suspending function of the compiler's that joins its parameters
+# (`Ck::cold_join`).
+fn cold_join(
+    ck: &mut Ck,
+    children: &List[u32],
+    inputs: &List[u32],
+    result: u32,
+    n: usize,
+) -> Result[Value, Declined]:
+    syn := ck.syn(n)
+    if ck.names.pool.has_infer(result) || ck.names.pool.ref_slots(result) != 0:
+        return .Err("join of an open type")
+    let mut params: List[u32] = []
+    for k in 0..inputs.len():
+        name := ck.names.sym("\$join$k")
+        params.push(ck.b.local(inputs[k], name, L_PARAM, syn))
+    sub := ck.b.open_sub(&params)
+    block := ck.b.open_block()
+    let mut values: List[u32] = []
+    for k in 0..params.len():
+        values.push(ck.b.get(params[k], READ_USE, inputs[k], syn))
+    tasks := ck.b.record(&values)
+    joined := ck.b.emit(AWAIT_ALL, NONE, tasks, result, syn)
+    root := ck.b.close_block(block, joined, result, syn)
+    list := ck.names.pool.list(inputs)
+    callable := ck.names.pool.intern_ty(&.Fn(list, result, EMPTY_ROW, true, FIXED, NO_DEPS))
+    function := ck.b.close_sub(&sub, root, callable, syn)
+    suspension := ck.names.pool.applied(ck.names.known.suspend, result)
+    let none: Providers = .None
+    args := ck.b.call_args_record(children, &none)
+    .Ok((ck.b.emit(CALL_VALUE, function, args, suspension, syn), suspension))
+
+## Whether a binding holds a suspension that nothing reads
+## (`flow.unused.must-use`), once the locals' types are solved.
+pub fn unread_suspension(ck: &Ck) -> bool:
+    b := &ck.b.body
+    for l in 0..b.local_ty.len():
+        if (
+            b.local_flags[l] & (L_READ | L_PARAM) == 0
+            && ck.names.pool.sole_arg(b.local_ty[l], ck.names.known.suspend).is_some()
+        ):
+            return true
+    false
