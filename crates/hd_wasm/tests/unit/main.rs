@@ -3,7 +3,6 @@
 //! test keeps its name.
 
 mod boundary;
-mod collection;
 mod cycle_graph;
 mod emission;
 mod module;

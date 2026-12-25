@@ -35,7 +35,7 @@ pub(in crate::own) struct Recorded {
     /// parameter across a call that may write (#1118): the parameters
     /// that relies on, and the body after the passes in exclusive mode
     /// (`sub_flags::EXCLUSIVE`). Collection gives it to the calls whose
-    /// arguments stage 7 keeps exclusive (`hd_tir::own::exclusive_call`).
+    /// arguments stage 7 keeps exclusive (`pkg.mono.exclusive.exclusive_call`).
     exclusive: Mutex<HashMap<Node, Exclusive>>,
     /// Per summarized instance, the value parameters its summary lends
     /// (`Env::lent_mask`), once recorded; a recursive component's
@@ -256,7 +256,6 @@ impl Recorded {
             | Kind::Constants
             | Kind::Caller
             | Kind::Decl
-            | Kind::ThreadGuard
             | Kind::LoanGuard
             | Kind::BodyDecls => Hash128::default(),
         }

@@ -67,6 +67,7 @@ pub mod bench;
 mod checked_rooms;
 mod chunks;
 pub use chunks::ChunkPrice;
+mod collect_stage;
 mod contexts;
 mod dbg;
 mod diag_rows;
@@ -79,7 +80,6 @@ mod own_answers;
 mod package_result;
 pub use own::copy_report_label;
 mod positions;
-mod reach;
 mod remote;
 mod report;
 mod resolve_trace;
@@ -234,7 +234,7 @@ pub trait Clock: Sync {
     fn now_ns(&self) -> u64;
 }
 
-/// The extra roots of one collection, in the order `hd_mono::collect`
+/// The extra roots of one collection, in the order `pkg.mono.collect`
 /// reports their instances (`Collected::extra`), with each root's
 /// position: adding a root and finding its instance are one hash probe
 /// each, so a build with r extra roots spends O(r) here, not O(r^2).
@@ -1061,9 +1061,12 @@ struct ProgramTables {
     /// Each closure type's run-time tuple (`LayoutEnv::closure_repr`),
     /// made once from its item's decoded body.
     closure_reprs: Mutex<HashMap<Ty, Option<Ty>>>,
-    /// The declarations with a `std.rt.Drop` implementation, found once
-    /// on the first layout that asks.
-    drop_defs: OnceLock<hd_base::HashSet<DefId>>,
+    /// The declarations with a `std.rt.Drop` implementation, each with that
+    /// one, or none where there are several, found once on the first layout
+    /// that asks.
+    drop_impls: OnceLock<HashMap<DefId, Option<DefId>>>,
+    /// The template of each trait that has one, the first in item order.
+    templates: OnceLock<HashMap<DefId, DefId>>,
     /// The dev ownership walks' store probes (`own::Run::owned_bottom_up`):
     /// each node probed or walked, and the probes no walk has taken yet.
     probes: Mutex<own::Probes>,
@@ -2195,7 +2198,7 @@ struct RunCaches {
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
     /// Whether each instance argument only names toolchain declarations.
     std_arguments: Mutex<HashMap<Ty, bool>>,
-    /// [`hd_mono::facts::SourceEnv::fact_start_forwards`], once per run.
+    /// The calls a fact list's start forwards to (`own/facts.rs`), once per run.
     fact_forwards: OnceLock<Arc<[(DefId, TyList)]>>,
     language_metadata: OnceLock<Option<contexts::Metadata>>,
     context_universes: Mutex<ContextUniverses>,
@@ -11475,7 +11478,8 @@ impl Run<'_> {
             extra,
             test_impls,
             closure_reprs: Mutex::new(HashMap::default()),
-            drop_defs: OnceLock::new(),
+            drop_impls: OnceLock::new(),
+            templates: OnceLock::new(),
             probes: Mutex::default(),
             wires: hd_base::sharded::Sharded::new(hd_sched::map_width()),
             decls: OnceLock::new(),
@@ -11586,7 +11590,7 @@ impl Run<'_> {
         def: DefId,
         b: &'p LazyBody,
     ) -> Option<&'p (Body, Hash128)> {
-        self.owned_bottom_up(p, (def, TyList::EMPTY));
+        self.owned_bottom_up(p, &[(def, TyList::EMPTY)]);
         if let Some(owned) = b.owned.get() {
             return owned.as_ref();
         }
@@ -12015,7 +12019,7 @@ impl Run<'_> {
     /// The collection of a program whose roots are `roots` (and, for a
     /// script, its init `root`): every init their modules reach, their
     /// report functions, host providers and the runtime's items, collected
-    /// from `root` (`hd_mono::collect`). `None` once a stop is reported.
+    /// from `root` (`pkg.mono.collect`). `None` once a stop is reported.
     fn collect_roots(
         &self,
         p: &ProgramTables,
@@ -12198,19 +12202,15 @@ impl Run<'_> {
             }
         }
         let reach = phase("collect: reach");
-        let collected = hd_mono::collect(
-            &self.pool,
-            env,
-            &TableSolver,
-            root,
-            &all_inits,
-            &extra.roots,
-            self.session.is_some(),
+        let collected = env.collect(collect_stage::Roots {
+            entry: Some(root),
+            inits: &all_inits,
+            extra: &extra.roots,
+            joined_inputs: self.session.is_some(),
             // A REPL input's tables serve later inputs' calls too, as
             // the link's open world does (`hd_wasm` `Facts::open_world`).
-            self.session.is_some() || matches!(self.goal, Goal::ReplInput { .. }),
-            self.planner,
-        );
+            open_world: self.session.is_some() || matches!(self.goal, Goal::ReplInput { .. }),
+        });
         drop(reach);
         // Bodies decode as collection reaches them: a body whose bytes did
         // not decode fails the stage as a whole entry would.
@@ -12554,14 +12554,13 @@ impl Run<'_> {
                         .filter(|d| seen.insert(*d)),
                 );
             }
-            let result = hd_mono::collect_fixtures(
-                &self.pool,
-                env,
-                &TableSolver,
-                &inits,
-                &roots,
-                self.planner,
-            );
+            let result = env.collect(collect_stage::Roots {
+                entry: None,
+                inits: &inits,
+                extra: &roots,
+                joined_inputs: false,
+                open_world: false,
+            });
             let result = if p.bodies.bad.load(std::sync::atomic::Ordering::Relaxed) {
                 Err(NotImplemented::bug(
                     Stage::Collect,
@@ -13894,7 +13893,7 @@ impl Run<'_> {
                     // The inits before the script's root body, then those after
                     // it: the later runs of its module cycle and the cycles
                     // after it. ruled out: the root is the entry's first own
-                    // init body, and `hd_mono::collect` pushes every init's
+                    // init body, and `pkg.mono.collect` pushes every init's
                     // instance into `inits` in order, so `key` is there. A `?`
                     // report ends the script, so no init may follow it; none
                     // does, as no module may use an entry module
@@ -15734,6 +15733,37 @@ impl Env<'_> {
     }
 }
 
+impl Env<'_> {
+    fn drop_impls(&self) -> &HashMap<DefId, Option<DefId>> {
+        self.p.drop_impls.get_or_init(|| {
+            let mut found = HashMap::default();
+            for item in self.p.items.impls(|_, inherent| !inherent) {
+                if let ItemData::Impl {
+                    trait_, self_ty, ..
+                } = item.data
+                    && trait_ == self.run.known.drop_trait
+                    && let TyData::Adt(of, _) = self.run.pool.get(self_ty)
+                    && let Some(of) = of.get()
+                {
+                    (found.entry(of))
+                        .and_modify(|only| *only = None)
+                        .or_insert(Some(item.def));
+                }
+            }
+            found
+        })
+    }
+
+    /// The one `std.rt.Drop` implementation for types of `def`, when its
+    /// head alone says which: it asks no bound of its parameters.
+    pub(crate) fn drop_impl(&self, def: DefId) -> Option<DefId> {
+        let impl_ = (*self.drop_impls().get(&def)?)?;
+        let at = self.impl_row(impl_)?;
+        let table = self.impls.table(at.module)?;
+        table.plan[at.row as usize].is_empty().then_some(impl_)
+    }
+}
+
 impl LayoutEnv for Env<'_> {
     fn std_kind(&self, def: DefId) -> StdKind {
         if def.get().is_none() {
@@ -15762,25 +15792,7 @@ impl LayoutEnv for Env<'_> {
         }
     }
     fn has_drop(&self, def: DefId) -> bool {
-        let drop_trait = self.run.known.drop_trait;
-        self.p
-            .drop_defs
-            .get_or_init(|| {
-                self.p
-                    .items
-                    .impls(|_, inherent| !inherent)
-                    .filter_map(|item| match &item.data {
-                        ItemData::Impl {
-                            trait_, self_ty, ..
-                        } if *trait_ == drop_trait => match self.run.pool.get(*self_ty) {
-                            TyData::Adt(def, _) => def.get(),
-                            _ => None,
-                        },
-                        _ => None,
-                    })
-                    .collect()
-            })
-            .contains(&def)
+        self.drop_impls().contains_key(&def)
     }
     fn enum_variants(&self, def: DefId, args: TyList) -> Option<Vec<Vec<Ty>>> {
         match &self.p.items.get(def.get()?)?.data {
@@ -15907,8 +15919,8 @@ impl Env<'_> {
     /// the one template (`annot.template.unique`) of the trait its
     /// derived implementation implements. `None` for a body that
     /// instantiates no template (a `Structure` method), whose nodes are
-    /// `NodeIdx::NONE`. Cost: one pass over the program's template
-    /// records; only a diagnostic in a derive instance asks it.
+    /// `NodeIdx::NONE`. Cost: one probe, after one pass over the program's
+    /// template records.
     fn template_method(&self, instance: DefId) -> Option<DefId> {
         let items = &self.p.items;
         let item = items.get(instance)?;
@@ -15918,14 +15930,19 @@ impl Env<'_> {
         let ItemData::Impl { trait_, .. } = items.get(owner)?.data else {
             return None;
         };
-        items
-            .impls(|kind, _| kind == hd_iface::ImplKind::Template)
-            .find_map(|template| match &template.data {
-                ItemData::Impl {
-                    trait_: t, methods, ..
-                } if *t == trait_ => Some(methods),
-                _ => None,
-            })?
+        let templates = self.p.templates.get_or_init(|| {
+            let mut found = HashMap::default();
+            for template in items.impls(|kind, _| kind == hd_iface::ImplKind::Template) {
+                if let ItemData::Impl { trait_, .. } = template.data {
+                    found.entry(trait_).or_insert(template.def);
+                }
+            }
+            found
+        });
+        let ItemData::Impl { methods, .. } = &items.get(*templates.get(&trait_)?)?.data else {
+            return None;
+        };
+        methods
             .iter()
             .find(|(name, _)| *name == item.name)
             .map(|&(_, method)| method)
@@ -16096,33 +16113,369 @@ impl Env<'_> {
     }
 }
 
+/// What collection asks of the program's tables (`collect_stage.rs`).
+impl Env<'_> {
+    /// The body whose types and calls collection's analyses read (exact
+    /// parameters, permission sharing): a generic item's body as checked,
+    /// not owned, since each of its instances is owned on its own
+    /// (`ProgramEnv::instance_body`); else [`ProgramEnv::body`]. The passes
+    /// add counts and read modes only.
+    pub(crate) fn shape_body(&self, def: DefId) -> Option<&Body> {
+        let generic = self.parent(def).is_some_and(|(_, n)| n > 0)
+            || self.sig(def).is_some_and(|s| !s.generics.is_empty());
+        if !generic {
+            return self.body(def);
+        }
+        let lazy = self.run.lazy_body(self.p, def)?;
+        self.run.decode(lazy).map(|b| &b.0)
+    }
+
+    pub(crate) fn is_fact_find(&self, def: DefId) -> bool {
+        self.run.gates.runs(Step::FactProofs) && self.run.known.is_fact_lookup(def)
+    }
+
+    /// Per sub-body of `def`'s checked body, the type-parameter ranges of
+    /// the generic local functions it stands in
+    /// (`hd_tir::ir::local_function_scopes`); empty with no body.
+    pub(crate) fn local_scopes(&self, def: DefId) -> Vec<Vec<(u32, u32)>> {
+        let body = self
+            .run
+            .lazy_body(self.p, def)
+            .and_then(|b| self.run.decode(b));
+        body.map_or_else(Vec::new, |(b, _)| {
+            hd_tir::ir::local_function_scopes(b, &self.run.pool)
+        })
+    }
+
+    /// Release (#1118): the exclusive copy of `def`'s instance at `args`,
+    /// which borrows through the parameters in its mask across calls that
+    /// may write, and which a call may run where
+    /// `pkg.mono.exclusive.exclusive_call` holds.
+    pub(crate) fn exclusive_body(&self, def: DefId, args: TyList) -> Option<(u64, Arc<Body>)> {
+        self.run
+            .summaries
+            .as_ref()?
+            .exclusive(self.run, self.node(def, args))
+    }
+
+    /// Release (#1151): `def`'s promoted copy at `args`, which takes the
+    /// `&T` parameters in its nonzero mask by value (`hd_tir::own::promote`).
+    /// With `exclusive`, the promoted copy of `def`'s exclusive copy
+    /// ([`ProgramEnv::exclusive_body`]). Only the parameters in `want.0`
+    /// may be taken by value (`hd_tir::own::promote::promotable_args_in`), and one whose referent
+    /// is counted only in `want.1` (`held_args`).
+    pub(crate) fn promoted_body(
+        &self,
+        def: DefId,
+        args: TyList,
+        exclusive: bool,
+        want: (u64, u64),
+    ) -> Option<(u64, Arc<Body>)> {
+        self.promoted_copy(def, args, exclusive, want)
+    }
+
+    /// Whether a function reference uses an owned call-body adapter for
+    /// its target's selected cold convention.
+    pub(crate) fn cold_transfer_adapter(&self, def: DefId) -> bool {
+        self.suspends(def)
+            && self
+                .params(def)
+                .is_some_and(|ts| ts.into_iter().any(|t| self.cold_transfers(def, t)))
+    }
+
+    /// The compiler-known `std.rt.Drop` trait and its one method. `None`
+    /// lets a partial environment omit std's runtime declaration.
+    pub(crate) fn drop_items(&self) -> Option<(DefId, DefId)> {
+        Some((self.run.known.drop_trait, self.run.known.drop_method))
+    }
+
+    /// Whether `impl_` is a `@derive` implementation on a nominal
+    /// newtype: its methods forward to the base type's implementation,
+    /// so with erased newtypes calls use the base method directly and
+    /// no adapter instance is collected.
+    pub(crate) fn is_derived_newtype_impl(&self, impl_: DefId) -> bool {
+        let Some(it) = self.p.items.get(impl_) else {
+            return false;
+        };
+        let ItemData::Impl { self_ty, kind, .. } = &it.data else {
+            return false;
+        };
+        if *kind != hd_iface::ImplKind::Derived {
+            return false;
+        }
+        matches!(self.run.pool.get(*self_ty), TyData::Adt(AdtId::Declared(def), _) if self.p.items.get(def).is_some_and(|i| matches!(i.data, ItemData::Newtype(..))))
+    }
+
+    /// The associated types a trait itself declares.
+    pub(crate) fn trait_assocs(&self, trait_: DefId) -> Vec<DefId> {
+        match self.p.items.get(trait_).map(|i| &i.data) {
+            Some(ItemData::Trait(t)) => t.assoc.iter().map(|a| a.1).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether intrinsic `key` lowers to a host operation whose arguments
+    /// leave hd and whose result (a `Suspend[T]`'s `T`) enters it through
+    /// their boundary codecs (`hd_iface::intrinsics::crosses_host`).
+    pub(crate) fn host_intrinsic(&self, key: &str) -> bool {
+        hd_iface::intrinsics::crosses_host(key)
+    }
+
+    /// The operation resolved at a compiler-supplied declaration.
+    pub(crate) fn builtin(&self, def: DefId) -> Option<hd_base::BuiltinOp> {
+        self.p.items.get(def)?.builtin()
+    }
+
+    /// The std items a host boundary calls: the host codecs of a
+    /// private-field type and the handle reference wrapper.
+    pub(crate) fn host_items(&self) -> HostItems {
+        self.run.host_items()
+    }
+
+    /// The wire format of a root provider or a returned handle.
+    pub(crate) fn host_boundary(&self, def: DefId, handle: bool) -> hd_mono::HostBoundary {
+        use hd_mono::HostBoundary;
+        // The same ABI lookups as rt::host_vtable and boundary::handle_of.
+        let path = self.run.names().path(def).replace('/', ".");
+        let row = if handle {
+            hd_host_abi::handle_trait(&path)
+        } else {
+            hd_host_abi::host_trait(&path)
+        };
+        if row.is_some() {
+            HostBoundary::Abi
+        } else if self.run.package_host_identity(def).is_some() {
+            HostBoundary::Package
+        } else {
+            HostBoundary::Profile
+        }
+    }
+
+    /// The item's stable path, for diagnostics.
+    pub(crate) fn describe(&self, def: DefId) -> String {
+        self.run.names().path(def)
+    }
+
+    /// Where an impl's row lives.
+    pub(crate) fn impl_row(&self, impl_: DefId) -> Option<ImplRef> {
+        self.p.impl_rows.get(&impl_).copied()
+    }
+
+    /// The body of a compiler-supplied impl's method at a concrete self
+    /// type, when the compiler generates one in TIR (a tuple's
+    /// `Structure`, `crates/hd_mono/DESIGN.md` §13.6): its signature is the trait
+    /// method's with `Self` replaced, so its instance's arguments are the
+    /// self type, then the trait's and the method's own. `None` when
+    /// emission lowers the method itself (`crates/hd_check/DESIGN.md` (trait solver) §3.9).
+    /// The requested body first, followed by the cached helper bodies it calls.
+    pub(crate) fn supplied_body(
+        &self,
+        method: DefId,
+        self_ty: Ty,
+    ) -> StageResult<Option<Vec<Body>>> {
+        let Some(family) = self.raw_supplied_family(method, self_ty)? else {
+            return Ok(None);
+        };
+        if !family.index.contains_key(&method) {
+            return Ok(None);
+        }
+        // The bodies are independent: each is owned as it was generated.
+        let bodies = hd_sched::par_map(&family.bodies, |body| {
+            self.run.with_env(self.p, |env| {
+                env.owned_generated(body.clone(), own::Marking::Template)
+            })
+        });
+        bodies
+            .into_iter()
+            .collect::<StageResult<Vec<_>>>()
+            .map(Some)
+    }
+
+    /// The body of one of the selection functions the compiler supplies per
+    /// concrete argument (`dbg_printer[ty]`, `debug_texts[args]`; spec/lang/10-modules.md
+    /// "Debug Printing"; `wire_put[ty]`, `wire_take[ty]`, `module.remote.codec`;
+    /// `remote[ty]`, `serve[ty]`, `build_id[]`, `module.remote.stub`;
+    /// `unique[ty]`, `fn.crossing.mode.unique`; `is_copy[ty]`,
+    /// `module.rt.ptr.is-copy`).
+    /// `holds`: `ty` meets the trait the key asks about, `Debug` for
+    /// `dbg_printer` and `Copy` for `is_copy`; `false` for any other key.
+    pub(crate) fn dbg_body(
+        &self,
+        item: DefId,
+        key: &str,
+        ty: Ty,
+        holds: bool,
+    ) -> StageResult<Body> {
+        // `dbg`'s printing bodies (spec/lang/10-modules.md "Debug Printing"):
+        // the generator over the type's declaration.
+        let names = self.run.names();
+        let cx = hd_structure::Cx {
+            names: &names,
+            items: self.p,
+            stage: Stage::Collect,
+        };
+        let u64_ = Ty::prim(hd_types::Prim::U64);
+        let body = match key {
+            "dbg_printer" => hd_structure::dbg_printer_body(&cx, item, ty, holds),
+            "wire_put" | "wire_take" => {
+                hd_structure::wire_codec_body(&cx, item, ty, key == "wire_take")
+            }
+            "crossing_unique" => hd_structure::unique_body(&cx, item, ty),
+            "stub_as" => hd_structure::remote::stub_as_body(&cx, item, ty),
+            "interface_of" => {
+                // ruled out: std instantiates `interface_of` only at the
+                // trait value of `remote::[T]` or of a remote reference.
+                let TyData::TraitValue { def, args, .. } = self.run.pool.get(ty) else {
+                    return Err(NotImplemented::bug(
+                        Stage::Collect,
+                        "an interface of no trait",
+                    ));
+                };
+                hd_structure::constant_body(&cx, item, u64_, self.interface(def, args))
+            }
+            "type_number" => hd_structure::constant_body(&cx, item, u64_, self.type_number(ty)),
+            "is_copy" => hd_structure::constant_body(&cx, item, Ty::BOOL, u64::from(holds)),
+            "crossing_sent" | "step_sent" => {
+                // The parameter's code (`fn.crossing.lift`); a step's row
+                // stays open.
+                let sig = self.sig(item).ok_or_else(|| {
+                    NotImplemented::bug(Stage::Collect, "crossing code without a signature")
+                })?;
+                let crossing = self.crossing_param(sig, 0, sig.params[0].1);
+                // `T` is `ty`; a step's `R`, its second parameter, is the
+                // open row, so the code takes the caller's context.
+                let open = hd_mono::open_row(&self.run.pool);
+                let crossing = self.run.pool.subst(crossing, &|p: hd_types::ParamRef| {
+                    (p.owner == item).then_some(if p.index == 0 { ty } else { open })
+                });
+                hd_structure::remote::crossing_sent_body(&cx, item, crossing)
+            }
+            "serve" => hd_structure::remote::serve_body(&cx, item, ty, &self.served(ty)),
+            "build_id" => hd_structure::constant_body(&cx, item, u64_, self.build_id()),
+            _ => hd_structure::debug_texts_body(&cx, item, ty),
+        }?;
+        // Written at the exact argument, it is its instance's body;
+        // `build_id` has none.
+        let marking = if key == "build_id" {
+            own::Marking::Template
+        } else {
+            own::Marking::Instance
+        };
+        self.owned_generated(body, marking)
+    }
+
+    /// `body`, which collection built (a function reference's call body,
+    /// [`adapter_call_body`]), after the ownership passes, as the driver
+    /// runs them over every body it supplies.
+    pub(crate) fn own_generated(&self, body: Body) -> StageResult<Body> {
+        self.owned_generated(body, own::Marking::Template)
+    }
+
+    /// `std.remote`'s `crossing_number`, `crossing_run` and `worker_serve`,
+    /// and `Wire` (`fn.crossing.lift`); `None` without `std.remote`.
+    pub(crate) fn crossing_items(&self) -> Option<(DefId, DefId, DefId, DefId)> {
+        let names = self.run.names();
+        let item = |name| names.item(hd_iface::known::REMOTE_MODULE, name);
+        let items = (
+            item("crossing_number"),
+            item("crossing_run"),
+            item("worker_serve"),
+            self.run.known.wire,
+        );
+        (items.0 != DefId::NONE).then_some(items)
+    }
+
+    /// `crossing_run`'s body over the lifted literals that do not suspend:
+    /// `arms[n]` is the function type of the one numbered `n`, or `None`
+    /// for one no worker runs (`hd_structure::remote`).
+    pub(crate) fn crossing_run_body(&self, item: DefId, arms: &[Option<Ty>]) -> StageResult<Body> {
+        let names = self.run.names();
+        let cx = hd_structure::Cx {
+            names: &names,
+            items: self.p,
+            stage: Stage::Collect,
+        };
+        let body = hd_structure::remote::crossing_run_body(&cx, item, arms)?;
+        self.owned_generated(body, own::Marking::Template)
+    }
+
+    /// `std.remote`'s `step_pick` and `step_serve`: a step instance's
+    /// dispatcher and root (`std-remote.steps.serve`); `None` without them.
+    pub(crate) fn step_items(&self) -> Option<(DefId, DefId)> {
+        let names = self.run.names();
+        let item = |name| names.item(hd_iface::known::REMOTE_MODULE, name);
+        let items = (item("step_pick"), item("step_serve"));
+        (items.0 != DefId::NONE).then_some(items)
+    }
+
+    /// `step_pick`'s body over the lifted literals that suspend, as
+    /// [`ProgramEnv::crossing_run_body`]'s over those that do not.
+    pub(crate) fn step_pick_body(&self, item: DefId, arms: &[Option<Ty>]) -> StageResult<Body> {
+        let names = self.run.names();
+        let cx = hd_structure::Cx {
+            names: &names,
+            items: self.p,
+            stage: Stage::Collect,
+        };
+        let body = hd_structure::remote::step_pick_body(&cx, item, arms)?;
+        self.owned_generated(body, own::Marking::Template)
+    }
+
+    /// The private `by Structure` templates (`DbgStructural`,
+    /// `WireStructural`), one row per method: the template's method, the
+    /// trait's method and the trait; then the `Structure` trait, whose
+    /// calls in those methods are the compiler's walk. No public
+    /// conformance is added.
+    pub(crate) fn private_templates(&self) -> (&[(DefId, DefId, DefId)], DefId) {
+        let rows = self.p.private_templates.get_or_init(|| {
+            let known = &self.run.names().known;
+            let traits = [known.dbg_structural, known.wire_structural, known.clone];
+            let template = |kind, _| kind == hd_iface::ImplKind::Template;
+            let mut rows = Vec::new();
+            for item in self.p.items.impls(template) {
+                let ItemData::Impl {
+                    trait_, methods, ..
+                } = &item.data
+                else {
+                    continue;
+                };
+                let Some(ItemData::Trait(declared)) = traits
+                    .contains(trait_)
+                    .then(|| self.p.items.get(*trait_))
+                    .flatten()
+                    .map(|t| &t.data)
+                else {
+                    continue;
+                };
+                for &(name, own) in methods {
+                    if let Some(&(_, of)) = declared.methods.iter().find(|m| m.0 == name) {
+                        rows.push((own, of, *trait_));
+                    }
+                }
+            }
+            rows
+        });
+        (rows, self.run.known.structure)
+    }
+
+    /// `def`'s body at `args`, with its types substituted, its impls
+    /// rechosen, its facts folded, then, in release, inlined; and owned.
+    /// Collection and emission both use it in place of the ordinary body,
+    /// and in release its summary decides how the instance takes its
+    /// parameters ([`Collected::decide_lending`]). `None` keeps the ordinary body.
+    pub(crate) fn instance_body(&self, def: DefId, args: TyList) -> StageResult<Option<Arc<Body>>> {
+        // A non-generic item's own body is its one instance's.
+        if args == TyList::EMPTY {
+            return Ok(None);
+        }
+        let node = self.node(def, args);
+        self.owned_instance(node)
+    }
+}
+
 impl ProgramEnv for Env<'_> {
     fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
         Some(self.tables())
-    }
-    fn float_operator(&self, op: hd_tir::ir::PrimOp, ty: Ty) -> Option<DefId> {
-        use hd_tir::ir::PrimOp;
-        use hd_types::Prim;
-        // Collection has substituted each generic/closure instance's type.
-        // Remainder widens f32 to exact f64 fmod, then narrows the result.
-        let name = match op {
-            PrimOp::Pow if ty == Ty::prim(Prim::F32) => hd_wasm::FLOAT_POW_F32,
-            PrimOp::Pow if ty == Ty::prim(Prim::F64) => hd_wasm::FLOAT_POW_F64,
-            PrimOp::Rem if ty == Ty::prim(Prim::F32) || ty == Ty::prim(Prim::F64) => {
-                hd_wasm::FLOAT_REM_F64
-            }
-            _ => return None,
-        };
-        Some(self.run.names().item(hd_wasm::FLOAT_MODULE, name))
-    }
-
-    fn source_is_std(&self, at: hd_tir::ir::SourceAt) -> bool {
-        let item = if at.derived {
-            self.template_method(at.item).unwrap_or(at.item)
-        } else {
-            at.item
-        };
-        self.run.is_std_def(item)
     }
 
     fn source_span(&self, at: hd_tir::ir::SourceAt) -> Option<Span> {
@@ -16181,75 +16534,6 @@ impl ProgramEnv for Env<'_> {
         // every owned key holds: no read of the body's content is noted.
         let path = self.run.paths.hash(hd_base::PathId::from_raw(def.raw()));
         self.p.body_entry(path, def).is_some_and(LazyBody::present)
-    }
-    fn shape_body(&self, def: DefId) -> Option<&Body> {
-        let generic = self.parent(def).is_some_and(|(_, n)| n > 0)
-            || self.sig(def).is_some_and(|s| !s.generics.is_empty());
-        if !generic {
-            return self.body(def);
-        }
-        let lazy = self.run.lazy_body(self.p, def)?;
-        self.run.decode(lazy).map(|b| &b.0)
-    }
-    fn exclusive_body(&self, def: DefId, args: TyList) -> Option<(u64, Arc<Body>)> {
-        self.run
-            .summaries
-            .as_ref()?
-            .exclusive(self.run, self.node(def, args))
-    }
-    fn promoted_body(
-        &self,
-        def: DefId,
-        args: TyList,
-        exclusive: bool,
-        want: (u64, u64),
-    ) -> Option<(u64, Arc<Body>)> {
-        self.promoted_copy(def, args, exclusive, want)
-    }
-    fn local_scopes(&self, def: DefId) -> Vec<Vec<(u32, u32)>> {
-        let body = self
-            .run
-            .lazy_body(self.p, def)
-            .and_then(|b| self.run.decode(b));
-        body.map_or_else(Vec::new, |(b, _)| {
-            hd_tir::ir::local_function_scopes(b, &self.run.pool)
-        })
-    }
-    fn effect_store(&self, root: DefId) -> Option<Box<dyn hd_mono::effects::Store + '_>> {
-        Some(Box::new(reach::Pack::new(self, root)))
-    }
-    fn instance_body(&self, def: DefId, args: TyList) -> StageResult<Option<Arc<Body>>> {
-        // A non-generic item's own body is its one instance's.
-        if args == TyList::EMPTY {
-            return Ok(None);
-        }
-        let node = self.node(def, args);
-        self.owned_instance(node)
-    }
-    fn is_fact_find(&self, def: DefId) -> bool {
-        self.run.gates.runs(Step::FactProofs) && self.run.known.is_fact_lookup(def)
-    }
-    fn fact_proof_env(&self) -> Option<&dyn hd_mono::facts::SourceEnv> {
-        self.run.gates.runs(Step::FactProofs).then_some(self)
-    }
-    fn fact_find_body(
-        &self,
-        def: DefId,
-        args: TyList,
-        slot: Option<usize>,
-        promoted: u64,
-    ) -> StageResult<Option<hd_mono::facts::Folded>> {
-        self.folded_fact_find(def, args, slot, promoted & 1 != 0)
-    }
-    fn fact_context_body(
-        &self,
-        def: DefId,
-        args: TyList,
-        selected: &Body,
-        context: &mut hd_mono::facts::Context<'_>,
-    ) -> StageResult<Option<hd_mono::facts::Folded>> {
-        if !(0..selected.len()).any(|i| matches!(hd_tir::inline::plain_call(selected, i), Some(hd_tir::ir::Callee::Item { def, .. }) if self.run.known.is_fact_lookup(def))) { return Ok(None); }
-        self.folded_fact_context(def, args, context)
     }
     fn opaque_result(
         &self,
@@ -16367,7 +16651,7 @@ impl ProgramEnv for Env<'_> {
         // A summary lends no parameter that holds a `Drop` value
         // (`hd_tir::own::Summary::kept`), so only a cold convention needs
         // the owned call body.
-        ProgramEnv::cold_transfer_adapter(self, def)
+        self.cold_transfer_adapter(def)
     }
 
     fn suspends(&self, def: DefId) -> bool {
@@ -16462,24 +16746,6 @@ impl ProgramEnv for Env<'_> {
     fn suspend_def(&self) -> DefId {
         self.run.known.suspend
     }
-    fn drop_items(&self) -> Option<(DefId, DefId)> {
-        Some((self.run.known.drop_trait, self.run.known.drop_method))
-    }
-    fn copy_clone(&self) -> DefId {
-        self.run.known.copy_clone
-    }
-    fn is_derived_newtype_impl(&self, impl_: DefId) -> bool {
-        let Some(it) = self.p.items.get(impl_) else {
-            return false;
-        };
-        let ItemData::Impl { self_ty, kind, .. } = &it.data else {
-            return false;
-        };
-        if *kind != hd_iface::ImplKind::Derived {
-            return false;
-        }
-        matches!(self.run.pool.get(*self_ty), TyData::Adt(AdtId::Declared(def), _) if self.p.items.get(def).is_some_and(|i| matches!(i.data, ItemData::Newtype(..))))
-    }
     fn impl_method(&self, impl_: DefId, method: DefId) -> Option<DefId> {
         let item = self.p.items.get(method)?;
         if !matches!(item.data, ItemData::Method { .. })
@@ -16519,12 +16785,6 @@ impl ProgramEnv for Env<'_> {
     fn trait_arity(&self, trait_: DefId) -> usize {
         self.p.items.get(trait_).map_or(0, |i| i.generics.len())
     }
-    fn trait_assocs(&self, trait_: DefId) -> Vec<DefId> {
-        match self.p.items.get(trait_).map(|i| &i.data) {
-            Some(ItemData::Trait(t)) => t.assoc.iter().map(|a| a.1).collect(),
-            _ => Vec::new(),
-        }
-    }
     fn cold(&self, def: DefId) -> bool {
         self.p
             .items
@@ -16539,9 +16799,6 @@ impl ProgramEnv for Env<'_> {
             )
         })
     }
-    fn builtin(&self, def: DefId) -> Option<hd_base::BuiltinOp> {
-        self.p.items.get(def)?.builtin()
-    }
     fn builtin_reads(&self, def: DefId) -> Option<u64> {
         let reads = self.p.items.get(def)?.builtin_reads(&self.run.pool)?;
         (!self.has_body(def)).then_some(reads)
@@ -16549,29 +16806,6 @@ impl ProgramEnv for Env<'_> {
     fn intrinsic(&self, def: DefId) -> Option<String> {
         let k = self.p.items.get(def)?.intrinsic()?;
         Some(self.run.syms.resolve(k).to_owned())
-    }
-    fn host_intrinsic(&self, key: &str) -> bool {
-        hd_iface::intrinsics::crosses_host(key)
-    }
-    fn host_boundary(&self, def: DefId, handle: bool) -> hd_mono::HostBoundary {
-        use hd_mono::HostBoundary;
-        // The same ABI lookups as rt::host_vtable and boundary::handle_of.
-        let path = self.run.names().path(def).replace('/', ".");
-        let row = if handle {
-            hd_host_abi::handle_trait(&path)
-        } else {
-            hd_host_abi::host_trait(&path)
-        };
-        if row.is_some() {
-            HostBoundary::Abi
-        } else if self.run.package_host_identity(def).is_some() {
-            HostBoundary::Package
-        } else {
-            HostBoundary::Profile
-        }
-    }
-    fn host_items(&self) -> HostItems {
-        self.run.host_items()
     }
     fn c_spans(&self, def: DefId) -> Vec<(u16, Ty)> {
         let Some(item) = def.get().and_then(|d| self.p.items.get(d)) else {
@@ -16666,179 +16900,21 @@ impl ProgramEnv for Env<'_> {
         let (module, name) = (self.run.item_module_text(def), names.display_name(def));
         format!("{}.{name}", self.run.printed_module(&module))
     }
-    fn describe(&self, def: DefId) -> String {
-        self.run.names().path(def)
-    }
     fn impls(&self) -> Impls<'_> {
         self.impls
     }
     fn solving(&self) -> (ImplUniverseId, &GlobalMemo) {
         (self.p.universe, &self.run.memo)
     }
-    fn impl_row(&self, impl_: DefId) -> Option<ImplRef> {
-        self.p.impl_rows.get(&impl_).copied()
-    }
     fn decls(&self) -> &dyn Declarations {
         self
     }
-    fn supplied_body(&self, method: DefId, self_ty: Ty) -> StageResult<Option<Vec<Body>>> {
-        let Some(family) = self.raw_supplied_family(method, self_ty)? else {
-            return Ok(None);
-        };
-        if !family.index.contains_key(&method) {
-            return Ok(None);
-        }
-        family
-            .bodies
-            .iter()
-            .map(|body| self.owned_generated(body.clone(), own::Marking::Template))
-            .collect::<StageResult<Vec<_>>>()
-            .map(Some)
-    }
 
-    fn build_profile(&self) -> BuildProfile {
-        self.run.build_profile
-    }
-    fn dbg_body(&self, item: DefId, key: &str, ty: Ty, holds: bool) -> StageResult<Body> {
-        // `dbg`'s printing bodies (spec/lang/10-modules.md "Debug Printing"):
-        // the generator over the type's declaration.
-        let names = self.run.names();
-        let cx = hd_structure::Cx {
-            names: &names,
-            items: self.p,
-            stage: Stage::Collect,
-        };
-        let u64_ = Ty::prim(hd_types::Prim::U64);
-        let body = match key {
-            "dbg_printer" => hd_structure::dbg_printer_body(&cx, item, ty, holds),
-            "wire_put" | "wire_take" => {
-                hd_structure::wire_codec_body(&cx, item, ty, key == "wire_take")
-            }
-            "crossing_unique" => hd_structure::unique_body(&cx, item, ty),
-            "stub_as" => hd_structure::remote::stub_as_body(&cx, item, ty),
-            "interface_of" => {
-                // ruled out: std instantiates `interface_of` only at the
-                // trait value of `remote::[T]` or of a remote reference.
-                let TyData::TraitValue { def, args, .. } = self.run.pool.get(ty) else {
-                    return Err(NotImplemented::bug(
-                        Stage::Collect,
-                        "an interface of no trait",
-                    ));
-                };
-                hd_structure::constant_body(&cx, item, u64_, self.interface(def, args))
-            }
-            "type_number" => hd_structure::constant_body(&cx, item, u64_, self.type_number(ty)),
-            "is_copy" => hd_structure::constant_body(&cx, item, Ty::BOOL, u64::from(holds)),
-            "crossing_sent" | "step_sent" => {
-                // The parameter's code (`fn.crossing.lift`); a step's row
-                // stays open.
-                let sig = self.sig(item).ok_or_else(|| {
-                    NotImplemented::bug(Stage::Collect, "crossing code without a signature")
-                })?;
-                let crossing = self.crossing_param(sig, 0, sig.params[0].1);
-                // `T` is `ty`; a step's `R`, its second parameter, is the
-                // open row, so the code takes the caller's context.
-                let open = hd_mono::open_row(&self.run.pool);
-                let crossing = self.run.pool.subst(crossing, &|p: hd_types::ParamRef| {
-                    (p.owner == item).then_some(if p.index == 0 { ty } else { open })
-                });
-                hd_structure::remote::crossing_sent_body(&cx, item, crossing)
-            }
-            "serve" => hd_structure::remote::serve_body(&cx, item, ty, &self.served(ty)),
-            "build_id" => hd_structure::constant_body(&cx, item, u64_, self.build_id()),
-            _ => hd_structure::debug_texts_body(&cx, item, ty),
-        }?;
-        // Written at the exact argument, it is its instance's body;
-        // `build_id` has none.
-        let marking = if key == "build_id" {
-            own::Marking::Template
-        } else {
-            own::Marking::Instance
-        };
-        self.owned_generated(body, marking)
-    }
-    fn own_generated(&self, body: Body) -> StageResult<Body> {
-        self.owned_generated(body, own::Marking::Template)
-    }
     fn lends(&self, item: DefId, args: TyList) -> u64 {
         self.lent_mask(self.node(item, args))
     }
     fn return_loan_parameter(&self, item: DefId, args: TyList) -> Option<u8> {
         self.return_loan_layout(item, args)
-    }
-    fn stub_answers(&self, trait_: DefId, self_ty: Ty) -> bool {
-        Env::stub_answers(self, trait_, self_ty)
-    }
-    fn debug_trait(&self) -> DefId {
-        self.run.known.debug
-    }
-    fn crossing_items(&self) -> Option<(DefId, DefId, DefId, DefId)> {
-        let names = self.run.names();
-        let item = |name| names.item(hd_iface::known::REMOTE_MODULE, name);
-        let items = (
-            item("crossing_number"),
-            item("crossing_run"),
-            item("worker_serve"),
-            self.run.known.wire,
-        );
-        (items.0 != DefId::NONE).then_some(items)
-    }
-    fn crossing_run_body(&self, item: DefId, arms: &[Option<Ty>]) -> StageResult<Body> {
-        let names = self.run.names();
-        let cx = hd_structure::Cx {
-            names: &names,
-            items: self.p,
-            stage: Stage::Collect,
-        };
-        let body = hd_structure::remote::crossing_run_body(&cx, item, arms)?;
-        self.owned_generated(body, own::Marking::Template)
-    }
-    fn step_items(&self) -> Option<(DefId, DefId)> {
-        let names = self.run.names();
-        let item = |name| names.item(hd_iface::known::REMOTE_MODULE, name);
-        let items = (item("step_pick"), item("step_serve"));
-        (items.0 != DefId::NONE).then_some(items)
-    }
-    fn step_pick_body(&self, item: DefId, arms: &[Option<Ty>]) -> StageResult<Body> {
-        let names = self.run.names();
-        let cx = hd_structure::Cx {
-            names: &names,
-            items: self.p,
-            stage: Stage::Collect,
-        };
-        let body = hd_structure::remote::step_pick_body(&cx, item, arms)?;
-        self.owned_generated(body, own::Marking::Template)
-    }
-    fn private_templates(&self) -> (&[(DefId, DefId, DefId)], DefId) {
-        let rows = self.p.private_templates.get_or_init(|| {
-            let known = &self.run.names().known;
-            let traits = [known.dbg_structural, known.wire_structural, known.clone];
-            let template = |kind, _| kind == hd_iface::ImplKind::Template;
-            let mut rows = Vec::new();
-            for item in self.p.items.impls(template) {
-                let ItemData::Impl {
-                    trait_, methods, ..
-                } = &item.data
-                else {
-                    continue;
-                };
-                let Some(ItemData::Trait(declared)) = traits
-                    .contains(trait_)
-                    .then(|| self.p.items.get(*trait_))
-                    .flatten()
-                    .map(|t| &t.data)
-                else {
-                    continue;
-                };
-                for &(name, own) in methods {
-                    if let Some(&(_, of)) = declared.methods.iter().find(|m| m.0 == name) {
-                        rows.push((own, of, *trait_));
-                    }
-                }
-            }
-            rows
-        });
-        (rows, self.run.known.structure)
     }
 }
 

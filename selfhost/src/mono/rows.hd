@@ -43,7 +43,7 @@ pub fn has_row_params(env: *dyn ProgramEnv, def: u32) -> bool:
 ## An instance's arguments with polymorphic row arguments made open.
 ## Trait-owner arguments stay concrete because they select an
 ## implementation.
-pub fn rowless(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> u32:
+pub fn rowless(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> u32:
     if !has_row_params(env, def):
         return args
     owner := env.generics_owner(def)
@@ -61,7 +61,7 @@ pub fn rowless(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> u3
 
 ## Whether any own or inherited row argument lists an open row: a call at
 ## it passes the caller's open context on.
-pub fn row_args_open(pool: &Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> bool:
+pub fn row_args_open(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> bool:
     rows := env.generic_rows(env.generics_owner(def))
     for j in 0..rows.len():
         if rows[j] && j < pool.list_len(args) && arg_is_open(pool, pool.list_at(args, j)):
@@ -70,7 +70,7 @@ pub fn row_args_open(pool: &Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> 
 
 # The arguments of an item's own and inherited row parameters, and `args`
 # with each of them the empty row.
-fn split_rows(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> (List[u32], u32):
+fn split_rows(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> (List[u32], u32):
     empty := pool.intern_ty(&.Row(EMPTY_ROW))
     let mut taken: List[u32] = []
     let mut emptied = pool.list_items(args)
@@ -84,7 +84,7 @@ fn split_rows(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> (Li
 ## The keys of an instance's row that come from its row arguments, in key
 ## order: their providers arrive in one context. A key the row also lists
 ## itself is one of them too.
-pub fn row_param_keys(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> List[u32]:
+pub fn row_param_keys(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> List[u32]:
     let (rows, _) = split_rows(pool, env, def, args)
     if rows.is_empty():
         return []
@@ -97,7 +97,7 @@ pub fn row_param_keys(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32
 
 ## The keys an instance's row lists itself, with its row arguments left
 ## out, in key order: the providers it takes one per key.
-pub fn declared_row_keys(pool: &mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> List[u32]:
+pub fn declared_row_keys(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> List[u32]:
     if !has_row_params(env, def):
         return env.row_keys(pool, def, args)
     let (_, emptied) = split_rows(pool, env, def, args)

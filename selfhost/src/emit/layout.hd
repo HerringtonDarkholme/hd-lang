@@ -427,7 +427,7 @@ impl Env:
 
 ## The layouts of one link, over its pool and answers, each type's once.
 pub struct Cx:
-    pub pool: Pool
+    pub pool: *mut Pool
     pub env: Env
     pub wasm64: bool
     mems: Dense[(*Mem)?]
@@ -447,7 +447,7 @@ pub struct Members:
 
 pub fn new_cx(pool: Pool, env: Env, wasm64: bool) -> Cx:
     Cx {
-        pool,
+        pool: box(pool),
         env,
         wasm64,
         mems: new_dense(),
@@ -710,7 +710,7 @@ impl Cx:
     ## The lanes of `std.simd.Simd` (`Mask`) with type arguments `args`.
     pub fn vector_of(&self, mask: bool, args: u32) -> Result[VectorShape, Failed]:
         lane := if self.pool.list_len(args) == 0: NONE else: self.strip(self.pool.list_at(args, 0))
-        match vector_shape(&self.pool, mask, lane, args):
+        match vector_shape(self.pool, mask, lane, args):
             .Ok(shape) => .Ok(shape)
             .Err(what) => .Err(Failed { what })
 

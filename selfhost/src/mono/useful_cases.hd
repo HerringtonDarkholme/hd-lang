@@ -1,4 +1,4 @@
-## The Rust unit tests of `hd_mono::facts::useful`, over built bodies.
+## Tests of [`pkg.mono.useful`], over built bodies.
 use std.testing.{assert, assert_equal}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.env.BodyRef

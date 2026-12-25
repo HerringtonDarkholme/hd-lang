@@ -8,7 +8,10 @@ use std.mem.replace
 use std.testing.{assert, assert_equal}
 
 use pkg.opt.builds.{optimizes, verifies}
+use pkg.mono.asked.asked
+use pkg.mono.collect.{Roots, Stopped, collect}
 use pkg.mono.stable.ZERO
+use pkg.mono.told.tell
 use pkg.opt.cleanup.Cleaner
 use pkg.opt.pipeline.{Knobs, Pipeline}
 use pkg.opt.sroa.ColdSpill
@@ -31,6 +34,7 @@ use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
 use pkg.program.cleaning.Cleaning
 use pkg.program.env.Env
+use pkg.program.fact_folds.{Passes, folding}
 use pkg.program.passes.{Copies, Factories, Layouts, declared_facts}
 use pkg.program.cost.Lowered
 use pkg.hash.xxh3.{Hash128}
@@ -69,6 +73,15 @@ let OWN: u8 = 1
 let KEPT: u8 = 2
 let VERIFY: u8 = 3
 let PRICE: u8 = 4
+let COLLECT: u8 = 5
+
+# What a collection's result says after its status: the program, or why it
+# stopped.
+let COLLECTED: u8 = 0
+let BUG: u8 = 1
+let TOO_DEEP: u8 = 2
+let BITCAST_SIZE: u8 = 3
+let DRIVER: u8 = 4
 
 # Whether a body becomes an instance body before it is owned: never, as a
 # generic item's own; always; or if it is a facts body whose types name no
@@ -82,6 +95,7 @@ let SHARED_BUILD: u8 = 2
 
 ## The stage: its passes, over one build. The inliner keeps its copies from
 ## one body to the next.
+@derive(Clone)
 pub struct Stage:
     build: Build
     copies: Copies
@@ -93,6 +107,8 @@ pub struct Stage:
     # stage holds (`pkg.opt.builds`).
     ready: bool
     holds: bool
+    # What plans the bodies collection reads.
+    pipeline: *Pipeline
 
 fn spill(w: u32) -> ColdSpill:
     if w == 0:
@@ -114,11 +130,13 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
     max_insts := r.u32()
     max_depth := r.u32()
     cold_spill := spill(r.u32())
-    pipeline := Pipeline { name: "stage", flags, knobs: Knobs { max_insts, max_depth, cold_spill } }
+    pipeline := box(
+        Pipeline { name: "stage", flags, knobs: Knobs { max_insts, max_depth, cold_spill } },
+    )
     holds := (optimizes() || !(whole || pipeline.optimizes())) && (verifies() || !verify)
     build := new_build(asker, whole, wasm64)
     ready := build.learn(&mut r)
-    steps := box(gates(&pipeline, release, checked, verify))
+    steps := box(gates(&*pipeline, release, checked, verify))
     env := Env { build: build.clone(), gates: steps }
     copies := Copies { build: build.clone(), cleaner: box(.None) }
     let folder: Folder = box(.None)
@@ -140,7 +158,7 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
         ),
     )
     folds := box(Folds { cleaner, facts: declared_facts(&build), clone: build.known.clone_trait })
-    Stage { copies, folds, inliner: folder, build, types: own_types(), ready, holds }
+    Stage { copies, folds, inliner: folder, build, types: own_types(), ready, holds, pipeline }
 
 # The ownership passes over `b`, the proofs and the conditional moves; the
 # verifier over what they made, whose first finding is a compiler bug; and
@@ -211,6 +229,8 @@ impl Stage:
             self.own(&mut r)
         else if kind == KEPT:
             self.kept(&mut r)
+        else if kind == COLLECT:
+            self.collected(&mut r)
         else if verifies() && kind == VERIFY:
             self.verify(&mut r)
         else if verifies() && kind == PRICE:
@@ -353,6 +373,78 @@ impl Stage:
         out.u32(row)
         out.bytes
 
+    # Every instance a program reaches (`pkg.mono.collect`). The job is
+    # tables, the entry's row or `NONE`, the rows of the inits, the further
+    # roots, each an item's row and its arguments', and two bytes: whether
+    # each init is a root of the host boundary, and whether later inputs
+    # extend the program. The result is what `pkg.mono.told` writes; or why
+    # collection stopped and where.
+    fn collected(&self, r: &mut Reader) -> List[u8]:
+        let .Some(roots) = self.roots(r) else:
+            return flagged(FAILED, "the job does not read")
+        let .Some(program) = asked(
+            &self.build,
+            self.pipeline,
+            box(folding(&self.build, box(self.clone()))),
+        ) else:
+            return self.refused("the build says nothing of itself")
+        env := box(program)
+        build := &self.build
+        made := collect(build.pool, build.paths, env, env, &roots, build.wasm64)
+        unknown := build.take_declined()
+        if !unknown.is_empty():
+            return flagged(DECLINED, unknown)
+        let mut out = writer()
+        out.u8(MADE)
+        match made:
+            .Ok(program) =>
+                out.u8(COLLECTED)
+                if !tell(&program, build.pool, build.paths, build.told, build.tables(), &mut out):
+                    return flagged(DECLINED, "a program with no wire form")
+            .Err(why) => self.stopped(&why, &mut out)
+        out.bytes
+
+    fn roots(&self, r: &mut Reader) -> Roots?:
+        t := self.build.read(r)?
+        let mut roots = Roots { entry: t.def(r.u32()) }
+        for _ in 0..r.count():
+            roots.inits.push(t.def(r.u32())?)
+        for _ in 0..r.count():
+            roots.extra.push((t.def(r.u32())?, t.list(r.u32())?))
+        roots.joined_inputs = r.u8() != 0
+        roots.open_world = r.u8() != 0
+        if r.ok(): .Some(roots) else: .None
+
+    # Why collection stopped, a byte, its words, and the instruction it was
+    # at: tables, its item's row or `NONE`, whether its node is a derive
+    # template's, and its node.
+    fn stopped(&self, why: &Stopped, out: &mut Writer) -> void:
+        let at = why.at
+        match &why.stop:
+            .Bug(what) =>
+                out.u8(BUG)
+                out.str(what)
+            .TooDeep(site, message) =>
+                out.u8(TOO_DEEP)
+                out.str(message)
+                at = site
+            .BitcastSize => out.u8(BITCAST_SIZE)
+            .Driver(error) =>
+                out.u8(DRIVER)
+                out.u32(error)
+        let mut tables = self.build.tables()
+        row := match &at:
+            .Some(site) => tables.def(&*self.build.paths, site.item)
+            .None => NONE
+        let mut told = self.build.told
+        tables.tell(&*self.build.paths, &mut *told, out)
+        out.u32(row)
+        match &at:
+            .Some(site) =>
+                out.u8(if site.derived: 1 else: 0)
+                out.u32(site.node)
+            .None => pass
+
     # The owned verifier alone, on a body read back from the store: `own`'s
     # job, and no words when it holds.
     fn verify(&self, r: &mut Reader) -> List[u8]:
@@ -471,6 +563,40 @@ impl Stage:
                     what := unwritable(body, pool, paths)
                     return flagged(DECLINED, "a body with no wire form: $what")
                 out.bytes
+
+impl Passes for Stage:
+    fn fold(&self, b: &mut Body, args: u32, hash: Hash128) -> Result[void, string]:
+        _ := self.folded(b, args, hash)?
+        # The work is told of an instance's own job alone.
+        let mut inliner = self.inliner
+        match &mut *inliner:
+            .Some(inliner) => inliner.work = Work {}
+            .None => pass
+        .Ok(())
+
+    fn own(&self, b: Body, how: &mut Reader) -> Result[Body, string]:
+        let (job, settling) = owned_job(how)
+        if !how.ok():
+            return .Err("what an ownership job says does not read")
+        let mut body = b
+        cx := box(owning(&self.build, &self.types, job))
+        gates := &*self.folds.cleaner.gates
+        _ := self.settle(&mut body, &settling, cx)?
+        owned := owned_by(&mut body, cx, cx, self.build.pool, gates)?
+        if !owned.uncopied.is_empty():
+            return .Err("a fact lookup copies a value that does not copy")
+        known := &self.build.known
+        vectors := Vectors { simd: known.simd, mask: known.mask }
+        match lowering(&mut body, cx, self.build.pool, vectors, gates):
+            .Ok(_) => .Ok(body)
+            .Err(.Broken(why)) => .Err(why)
+            .Err(.Refused(why)) => .Err(why.what)
+
+    fn cx(&self) -> Cx:
+        self.folds.cleaner.cx.clone()
+
+    fn ctor_payload(&self) -> u32:
+        self.folds.cleaner.ask.ctor_payload()
 
 # The driver's side of a talk: its own types, paths and copy of what was told.
 @derive(Clone)

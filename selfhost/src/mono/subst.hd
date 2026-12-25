@@ -10,13 +10,13 @@ use pkg.types.pool.{AdtId, Pool, TyData}
 ## `t`, a type of `item`'s declaration or body, at the instance arguments
 ## `args`: the owner's (impl or trait) first, then the item's own. A
 ## projection whose base becomes concrete resolves to the impl's binding.
-pub fn subst(pool: &mut Pool, env: *dyn Declarations, item: u32, args: u32, t: u32) -> u32:
+pub fn subst(pool: *mut Pool, env: *dyn Declarations, item: u32, args: u32, t: u32) -> u32:
     s := substitute(pool, env, item, args, t)
     close(pool, env, s)
 
 ## A substituted type with its opaque results opened and its projections
 ## normalized.
-pub fn close(pool: &mut Pool, env: *dyn Declarations, t: u32) -> u32:
+pub fn close(pool: *mut Pool, env: *dyn Declarations, t: u32) -> u32:
     if pool.has_opaque(t) || pool.has_assoc(t): env.close(pool, t) else: t
 
 ## Whose parameters the types of an item's declaration and body use.
@@ -42,10 +42,12 @@ pub fn scope_of(env: *dyn Declarations, item: u32) -> Scope:
 ## `Self::Out` names the trait's own arguments implicitly; they are filled
 ## in from the instance's, so its projection selects the impl of that
 ## instantiation, not the first impl at `Self`.
-pub fn substitute(pool: &mut Pool, env: *dyn Declarations, item: u32, args: u32, t: u32) -> u32:
+pub fn substitute(pool: *mut Pool, env: *dyn Declarations, item: u32, args: u32, t: u32) -> u32:
     if !pool.has_param(t) && !pool.has_assoc(t):
         return t
-    substitute_in(pool, &scope_of(env, item), args, t)
+    # Asking about the item writes the pool, which the walk below holds.
+    scope := scope_of(env, item)
+    substitute_in(pool, &scope, args, t)
 
 ## [`substitute`] in a scope asked for once.
 pub fn substitute_in(pool: &mut Pool, scope: &Scope, args: u32, t: u32) -> u32:
@@ -75,7 +77,7 @@ pub fn substitute_in(pool: &mut Pool, scope: &Scope, args: u32, t: u32) -> u32:
 ## Follows nominal newtypes to their bases: a newtype erases to its base at
 ## run time (`types.newtype.construct-ref`). The checker rejects a newtype
 ## that contains itself, so the walk ends: O(the newtypes stripped).
-pub fn strip_newtype(pool: &mut Pool, env: *dyn Declarations, t: u32) -> u32:
+pub fn strip_newtype(pool: *mut Pool, env: *dyn Declarations, t: u32) -> u32:
     match pool.get(t):
         # A closure's own type is the tuple of its code and its captures.
         .Closure(_, _, _, sig, _, _) => return env.closure_repr(pool, t).unwrap_or(sig)
@@ -93,7 +95,7 @@ pub fn strip_newtype(pool: &mut Pool, env: *dyn Declarations, t: u32) -> u32:
 ## The payload types of a declared or anonymous enum at `args`
 ## (`types.union.representation`); `.None` for a product.
 pub fn enum_variants(
-    pool: &mut Pool,
+    pool: *mut Pool,
     env: *dyn Declarations,
     id: AdtId,
     args: u32,
@@ -110,7 +112,7 @@ pub fn enum_variants(
 
 ## Product fields, substituted for a declaration and already concrete for
 ## an anonymous product. A sum has variants rather than fields.
-pub fn product_fields(pool: &mut Pool, env: *dyn Declarations, id: AdtId, args: u32) -> List[u32]:
+pub fn product_fields(pool: *mut Pool, env: *dyn Declarations, id: AdtId, args: u32) -> List[u32]:
     match id:
         .Product(_) => pool.list_items(args)
         .Sum => []
