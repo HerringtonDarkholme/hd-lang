@@ -8,6 +8,8 @@
 use std.collections.Set
 use pkg.check.report.outcome
 use pkg.check.body.{
+    Member,
+    Through,
     Checked,
     Ck,
     Declined,
@@ -21,15 +23,15 @@ use pkg.check.body.{
     Taken,
 }
 use pkg.check.lends.Lent
-use pkg.check.needs.{DECLARED, Frame, taken_uses}
+use pkg.check.needs.{DECLARED, Frame, call_needs, taken_uses}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.heads.{Head, IMPL, body_nodes}
 use pkg.resolve.item.{DELEGATED, FnSig, Generic}
 use pkg.tir.body.{Body, Callee, L_PARAM, Providers, READ_USE, word}
 use pkg.tir.builder.builder
+use pkg.tir.tag.AWAIT
 use pkg.types.fuel.{BODY_FUEL, fuel}
 use pkg.types.intern.{MEMBER, NONE}
-use pkg.types.pool.EMPTY_ROW
 
 # What the methods of one block forward to: the trait and its arguments, and
 # the index and type of the embedded field.
@@ -87,7 +89,7 @@ pub fn check_forwarders(m: *Module, heads: &List[Head], out: &mut List[Checked])
             let mut taken = Taken {}
             checked := forwarder(m, &part, def, sig, &outer, &item.generics, &mut uses, &mut taken)
             names.pool.end_body()
-            let (body, refusal) = outcome(m, def, checked)
+            let (body, refusal) = outcome(m, def, checked, &mut taken)
             out.push(Checked { def, node: usize(NONE), body, refusal, uses, taken })
 
 # The index and type of the embedded field `by` of the struct type `t`.
@@ -118,8 +120,6 @@ fn forwarder(
         return .Err("no item")
     let .Method(_, wanted, _, _) = &declared.data else:
         return .Err("callee")
-    if wanted.suspends || wanted.row != EMPTY_ROW || sig.row != EMPTY_ROW:
-        return .Err("forwarding method with a row")
     if wanted.params.len() != sig.params.len():
         return .Err("argument count")
     move_to(m, part.node)
@@ -133,6 +133,7 @@ fn forwarder(
         ret: sig.ret,
         # It has no block of its own.
         fn_body: usize(NONE),
+        suspends: [sig.suspends],
         forwards: true,
         node: part.node,
         self_ty: outer.self_ty,
@@ -140,7 +141,8 @@ fn forwarder(
         fuel: fuel(BODY_FUEL),
     }
     scope_generics(&mut ck, outer, generics, def, &sig.generics)
-    ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
+    ck.rows.push(Frame { kind: DECLARED, row: sig.row })
+
     at := word(part.node)
     gives := ck.normal(sig.ret)
     ck.ret = gives
@@ -173,8 +175,17 @@ fn forwarder(
     # `Self::Out` leaves the trait's arguments to the use.
     of := names.pool.with_assoc_args(out, part.trait_def, part.trait_args)
     ret := ck.normal(names.pool.subst_owner(of, method, &vars))
-    let mut targs = given
-    targs.extend(vars)
+    let mut targs = given.clone()
+    targs.extend(vars.clone())
+    by := Through { self_ty: part.ty, choice, value }
+    c := Member {
+        def: method,
+        owner: part.trait_def,
+        owner_args: given,
+        through: .Some(by),
+        written: [],
+    }
+    call_needs(&mut ck, &c, &sig.generics, &vars, wanted.row, part.node)?
     callee := Callee.TraitMethod(
         part.trait_def,
         method,
@@ -185,6 +196,8 @@ fn forwarder(
     )
     let none: Providers = .None
     v := ck.b.call(&callee, &refs, &none, ret, at)
+    if wanted.suspends:
+        ck.b.body.tags[usize(v)] = AWAIT
     for k in 0..refs.len():
         match names.pool.get(wanted.params[k]._1):
             .Ref(_, excl, false) =>

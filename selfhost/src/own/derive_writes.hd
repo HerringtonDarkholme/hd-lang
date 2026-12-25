@@ -18,28 +18,8 @@ use pkg.tir.body.{
     is_const,
     word,
 }
-use pkg.tir.tag.{
-    AND,
-    AWAIT,
-    CALL,
-    CALL_VALUE,
-    DEFAULT_CALL,
-    DROP,
-    IF,
-    INTRINSIC,
-    IS,
-    I_ITEM,
-    MATCH,
-    OR,
-    PRIM,
-    READ,
-    REF,
-    REF_IDENTITY,
-    STORE,
-    SWITCH_INT,
-    SWITCH_TAG,
-}
-use pkg.tir.topo.{PlaceView, view}
+use pkg.tir.tag.{AWAIT, CALL, CALL_VALUE, DEFAULT_CALL, DROP, INTRINSIC, I_ITEM, READ, REF, STORE}
+use pkg.tir.topo.{PlaceView, view, writes_nothing}
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
@@ -124,21 +104,6 @@ pub fn trivial_store(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
 ## counted leaf is copied by either mode.
 pub fn emptying_move(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
     b.tags[i] == READ && b.b[i] == READ_MOVE && cx.counted(b.ty[i])
-
-# An instruction that only computes from its operands or branches on them
-# (SIL's `MemoryBehavior::None`).
-fn writes_nothing(tag: u8) -> bool:
-    (
-        tag == PRIM
-        || tag == AND
-        || tag == OR
-        || tag == IS
-        || tag == IF
-        || tag == MATCH
-        || tag == SWITCH_TAG
-        || tag == SWITCH_INT
-        || tag == REF_IDENTITY
-    )
 
 # The exclusive parameter whose referent the place names by its first step,
 # through the parameter itself or a whole read of it.

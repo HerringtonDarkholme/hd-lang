@@ -15,6 +15,7 @@
 ## of the module's bodies.
 use std.cmp.{max, min}
 use std.collections.Set
+use pkg.check.noted.{bindings_noted, forget_bindings, name_used}
 use pkg.check.args.spread
 use pkg.check.body.{Checked, Ck, Declined, Module, NODE_FUEL, PAST_FUEL, SCRIPT, move_to, Taken}
 use pkg.check.binding.let_pattern
@@ -199,6 +200,7 @@ pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
         return .Ok(VOID)
     let .Some((def, ty)) = ck.global(name)? else:
         return .Err("assignment to a global")
+    name_used(ck, def, ck.first(lhs))
     v := if ck.assign_op(lhs) == EQ:
         ck.stored(rhs, ty)?
     else:
@@ -392,17 +394,17 @@ fn top_pattern(
     els: usize?,
 ) -> Result[void, Declined]:
     ck.scopes.push({})
+    noted := bindings_noted(ck)
     let_pattern(ck, pat, annot, rhs, els, s)?
     let mut made: List[(u32, u32)] = []
     for (name, l) in ck.scopes.pop().unwrap_or({}):
         made.push((l, name))
     # In the order the pattern binds them.
     made.sort()
+    forget_bindings(ck, noted, &made)
     for (l, sym) in made:
         name := ck.names.text(sym)
-        match ck.top:
-            .Some(top) if top.globals.contains_key(&name) => return .Err("name bound twice")
-            _ => pass
+        met_twice(ck, name)
         t := ck.b.body.local_ty[usize(l)]
         v := ck.b.get(l, READ_USE, t, word(s))
         def := declare(ck, name, t)
@@ -423,7 +425,8 @@ fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
     let mut by_name: Map[u32, u32] = {}
     for v in variants:
         if by_name.insert(v.name, v.def).is_some():
-            return .Err("name bound twice")
+            # `data.enum.unique`, which the declaration reports.
+            meet_declared(ck)
     # Each parameter's default.
     let mut defaults: List[usize?] = []
     match ck.src.child(s, PARAMETER_LIST):
@@ -568,9 +571,15 @@ fn bound_name(ck: &mut Ck, pat: usize) -> Result[string, Declined]:
         return .Err("binding pattern")
     check_bindable(ck, ck.sym(t), pat)
     name := ck.src.text(t)
+    met_twice(ck, name)
+    .Ok(name)
+
+# Notes an earlier top-level binding of `name`: one of the two is an error of
+# the module's declarations (`names.module.unique`).
+fn met_twice(ck: &mut Ck, name: string) -> void:
     match ck.top:
-        .Some(top) if top.globals.contains_key(&name) => .Err("name bound twice")
-        _ => .Ok(name)
+        .Some(top) if top.globals.contains_key(&name) => meet_declared(ck)
+        _ => pass
 
 fn declare(ck: &mut Ck, name: string, ty: u32) -> u32:
     def := ck.names.item(ck.m.path, name)
@@ -616,7 +625,8 @@ fn top_binding(
     start: usize,
 ) -> Result[void, Declined]:
     name := bound_name(ck, pat)?
-    # The instructions of a constant's initializer are rolled back.
+    # The instructions of a constant's initializer are rolled back. What is
+    # noted for the linter stays, for its source is checked this once.
     mark := ck.b.checkpoint()
     literals := ck.literals.len()
     lent := ck.lent.len()
@@ -815,7 +825,7 @@ fn names_only(m: &Module, node: usize, names: &Map[string, usize]) -> bool:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.library
+    use pkg.check.alone.{library, told}
     use pkg.check.body.check_module
     use pkg.check.report.placed_errors
     use pkg.resolve.unit.build_unit
@@ -855,6 +865,10 @@ tests:
         v := verdicts("`if` := f()\n\nfn f() -> i32: 1\n\nfn g() -> i32: `if`\n")
         assert_equal(v[&"init"], "c0 s3")
         assert_equal(v[&"g"], "")
+
+    it("owes the read of a name bound twice to the error of its declaration"):
+        assert_equal(told([], "let a: i32 = +1\nlet a: i32 = +2\nlet b: i32 = a\n"), "")
+        assert_equal(told([], "fn a() -> i32: 1\n\nlet a: i32 = +2\nlet b: i32 = +3\n"), "")
 
     it("stores a chain from its last name to its first"):
         v := verdicts("a := b := f()\n\nfn f() -> i32:\n    1\n")

@@ -4,11 +4,12 @@
 ##
 ## A name of a function, `Type::name` or `value::name` has the function type
 ## of its declaration at new variables, which the expected type solves. One
-## that stays open, a member whose call checking lowers itself, and a
-## method of a trait value are left to Rust hd.
+## that stays open is left to Rust hd.
 ##
 ## Cost: a lookup for each name and the parameters of its signature.
+use pkg.check.noted.name_used
 use pkg.check.normal.rigid
+use pkg.check.facts.no_target
 use pkg.check.body.{Ck, Declined, Member, Through, Value, ABSENT, UNCLEAR}
 use pkg.check.bounds.{BY_BOUND, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE}
 use pkg.check.binds.default_of
@@ -21,7 +22,7 @@ use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
 use pkg.check.escapes.receiver_kept
 use pkg.check.lends.Lent
-use pkg.check.needs.{row_at, unavailable}
+use pkg.check.needs.{dyn_method, row_at, unavailable}
 use pkg.check.unknown.item_as_value
 use pkg.check.goals.{PENDING, choose, judge}
 use pkg.check.report.{Failed, erring, REPORTED, error_value, is_unknown, report, shown, spoiled}
@@ -117,7 +118,15 @@ pub fn path_value(ck: &mut Ck, n: usize, written: List[u32], want: u32?) -> Resu
             return declaration(ck, def, written, want, n)
         .None => pass
     match trait_named(ck, base)?:
-        .Some(of) => return unbound(ck, member_of_trait(ck, of, name, written, n)?, want, n)
+        .Some(of) =>
+            c := member_of_trait(ck, of, name, written, n)?
+            for (receiver, tv) in dyn_receiver(ck, want):
+                match dyn_method(ck, tv, receiver, ck.sym(name), n):
+                    .Ok(by) if by.def == c.def =>
+                        return dynamic(ck, &c, by, (receiver, .None), want, n)
+                    .Err(why) if why == REPORTED => return .Err(why)
+                    _ => pass
+            return unbound(ck, c, want, n)
         .None => pass
     match ck.named_type(base)?:
         .Some(t) =>
@@ -221,6 +230,7 @@ pub fn member_of_trait(
     sym := ck.sym(name)
     for (at, def) in &data.methods:
         if at == sym:
+            name_used(ck, def, name)
             self_ty := match target:
                 .Some(t) => t
                 .None => ck.infer.fresh(&mut ck.names.pool, GENERAL)
@@ -250,7 +260,10 @@ pub fn member_of_type(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[Member
             says := "`${shown(ck, solved)}::$called` is ambiguous: the bounds ${traits.join(" and ")} each declare it; write one bound's trait explicitly"
             report(ck, "ambiguous-method", n, says)
             .Err(REPORTED)
-        found => found
+        found =>
+            for c in found.as_ref().ok():
+                name_used(ck, c.def, name)
+            found
 
 ## How the call of `c` reaches a trait's method, once its arguments are
 ## checked (`Ck::call_choice`).
@@ -280,7 +293,6 @@ pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
             return .Err("callee")
         if sig.receiver && unavailable(ck, item.name, sig, n):
             return .Err(REPORTED)
-        return .Err("trait member of a trait value")
     ck.assume()
     if !c.owner_args.is_empty():
         return one_of(ck, c, t, n)
@@ -331,6 +343,9 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
         .Fn(sig, attrs) => (sig, attrs.call.clone())
         .Method(_, sig, _, call) => (sig, call.clone())
         _ => return .Err("name of an item")
+    if call.intrinsic.is_some_and(fn(k): ck.names.text(k) == "facts_of"):
+        no_target(ck, ck.at, "it is called, not used as a value")
+        return .Err(REPORTED)
     if ck.names.module_of(c.def) == "std.meta":
         return .Err("value of a structure's handle")
     if registers(ck, c.def):
@@ -464,6 +479,79 @@ fn own_form(ck: &Ck, c: &Member) -> Form?:
     else:
         .None
 
+# The first parameter of the function type `want`, a reference to a trait
+# value, and that trait value.
+fn dyn_receiver(ck: &mut Ck, want: u32?) -> (u32, u32)?:
+    let .Fn(params, _, _, _, _, _) = ck.shape(want?) else:
+        return .None
+    if ck.names.pool.list_len(params) == 0:
+        return .None
+    of := ck.names.pool.list_at(params, 0)
+    receiver := ck.infer.resolve(&mut ck.names.pool, of)
+    tv := ck.ref_inner(receiver)?
+    _ := ck.names.pool.trait_value(tv)?
+    .Some((receiver, tv))
+
+# The method `by` of a trait value as a function of the receiver `at._0`, or
+# without one when `at._1` is its value: a closure that reads what the
+# reference holds and calls the method through it, as a direct call does
+# (`Ck::dynamic_member_ref`). `c` is the member as the reference names it.
+fn dynamic(
+    ck: &mut Ck,
+    c: &Member,
+    by: Member,
+    at: (u32, u32?),
+    want: u32?,
+    n: usize,
+) -> Result[Value, Declined]:
+    let (receiver, held) = at
+    for k in 0..c.owner_args.len():
+        ck.expect_ty(by.owner_args[k], c.owner_args[k])?
+    m := Member { ...by, written: c.written.clone() }
+    f := member_fn(ck, &m, if held.is_some(): 1 else: 0)?
+    let mut params = f.params.clone()
+    let .Fn(_, result, row, suspends, inputs, deps) = ck.names.pool.get(f.ty) else:
+        return .Err("callee")
+    if held.is_none():
+        params[0] = receiver
+    listed := ck.names.pool.list(&params)
+    ty := ck.names.pool.intern_ty(&.Fn(listed, result, row, suspends, inputs, deps))
+    fit_expected(ck, ty, want)
+    open_member(ck, &m, &f.vars, n)
+    syn := ck.syn(n)
+    captured := held.map(fn(r: u32) -> u32:
+        l := ck.b.local(receiver, ck.names.sym("\$receiver"), L_ASSIGNED, syn)
+        ck.b.set(l, r, syn)
+        l
+    )
+    let mut locals: List[u32] = []
+    for i in 0..params.len():
+        locals.push(ck.b.local(params[i], ck.names.sym("\$$i"), L_PARAM, syn))
+    mark := ck.b.open_sub(&locals)
+    for l in captured:
+        ck.b.capture(&mark, l)
+        ck.add_flags(l, L_READ | L_CAPTURED)
+    open := ck.b.open_block()
+    first := ck.b.get(captured.unwrap_or_else(fn(): locals[0]), READ_USE, receiver, syn)
+    let mut refs = [ck.deref(first, receiver, syn)._0]
+    for i in (if held.is_some(): 0usize else: 1usize)..locals.len():
+        refs.push(ck.b.get(locals[i], READ_USE, params[i], syn))
+    let .Some(way) = m.through else:
+        return .Err("callee")
+    let mut targs = m.owner_args.clone()
+    targs.extend(f.vars)
+    list := ck.names.pool.list(&targs)
+    callee := Callee.TraitMethod(m.owner, m.def, way.self_ty, list, way.choice, way.value)
+    r := ck.b.call(&callee, &refs, &.None, f.result, syn)
+    if f.suspends:
+        ck.b.body.tags[usize(r)] = AWAIT
+    for item in ck.m.u.item(m.def):
+        match &item.data:
+            .Method(_, sig, _, _) => ck.lend(sig, &refs, r)
+            _ => pass
+    root := ck.b.close_block(open, r, f.result, syn)
+    .Ok((ck.b.close_sub(&mark, root, ty, syn), ty))
+
 # The function `c` of the type `f` as a closure whose body is its call `form`
 # with the closure's parameters (`Ck::lowered_ref`).
 fn formed(ck: &mut Ck, c: &Member, f: &MemberFn, form: Form, n: usize) -> Result[u32, Declined]:
@@ -509,7 +597,7 @@ fn bound(
     if c.def == NONE:
         return .Ok((recv, rt))
     if c.through.is_some_and(fn(by): by.choice == CHOICE_TRAIT_VALUE):
-        return .Err("trait value's method as a value")
+        return dynamic(ck, &c, c.clone(), (rt, .Some(recv)), want, n)
     kind := ck.receiver_kind(c.def)?
     f := member_fn(ck, &c, 1)?
     fit_expected(ck, f.ty, want)

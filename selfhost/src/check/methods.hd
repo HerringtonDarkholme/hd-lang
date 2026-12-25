@@ -4,13 +4,14 @@
 ## Cost: one solve for each trait in scope that declares the name.
 use std.collections.Set
 use pkg.check.body.{ABSENT, Ck, Declined, Member}
-use pkg.check.goals.{judge, keys, waits}
-use pkg.check.misuse.lookable
+use pkg.check.goals.{judge, keys, waits as asks}
+use pkg.check.misuse.{lookable, waits}
 use pkg.check.report.{REPORTED, report, shown}
 use pkg.syntax.kind.PATH_EXPR
 use pkg.types.canon.TraitRef
 use pkg.types.impls.HeadKey
-use pkg.types.pool.{F64, I32, U32}
+use pkg.types.pool.{F64, I32, POISON, U32}
+use pkg.types.solver.variables
 use pkg.types.unify.GENERAL
 
 # Why a call of an opaque type's method is left to Rust.
@@ -26,8 +27,11 @@ pub fn sole_trait(
     name: u32,
     n: usize,
 ) -> Result[(u32, u32), Declined]:
-    if ck.names.pool.has_infer(t):
-        return .Err("method of an open type")
+    # What is still open of it may decide between two that may hold; a trait
+    # that fails now holds for no solution.
+    open := variables(&ck.names.pool, &[t])
+    # Whether what is still open decides about one of them.
+    let depends = false
     let one: (u32, u32)? = .None
     for (trait_, def) in found:
         let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
@@ -37,8 +41,11 @@ pub fn sole_trait(
         match judge(ck, TraitRef { trait_, self_ty: t, args })?:
             .Fails(_, _) => continue
             .Unsure => return .Err("method several traits declare")
-            _ => pass
+            .Waits(_) => depends = true
+            .Proves(p) =>
+                depends = depends || p.learned.iter().any(fn(l): open.contains(&l._0))
         match one:
+            .Some(_) if depends => return .Err(undecided(ck, &open, name, n))
             .Some((first, _)) =>
                 a := ck.names.display_name(first)
                 b := ck.names.display_name(trait_)
@@ -55,6 +62,20 @@ pub fn sole_trait(
             .None => pass
         one = .Some((trait_, def))
     one.ok_or(if lookable(ck, t): ABSENT else: "method no trait gives the type")
+
+# Reports the call `n` of the method `name`, whose trait the types `open` of
+# the receiver decide (`trait.resolve.lookup.unknown-argument`). They are an
+# error's from here on, so that this is said once.
+fn undecided(ck: &mut Ck, open: &List[u32], name: u32, n: usize) -> Declined:
+    if waits(ck):
+        return "method of an open type"
+    called := ck.names.text(name)
+    says := "the receiver's type is not known enough here: annotate its binding before selecting `$called`"
+    report(ck, "cannot-infer-type", n, says)
+    for v in open:
+        part := ck.names.pool.intern_ty(&.Infer(*v))
+        _ := ck.infer.unify(&mut ck.names.pool, part, POISON)
+    REPORTED
 
 ## Why the call of the method `name` of the type `t`, an `impl Trait` of the
 ## bound `bound`, has none: [`ABSENT`] when no trait in scope that declares
@@ -82,7 +103,7 @@ pub fn opaque_method(ck: &mut Ck, t: u32, bound: u32, name: u32) -> Result[Decli
 ## by a conversion, as a `T` fits `T` and `T?` (`trait.resolve.many-apply`).
 ## The rest wait for the port of `trial.rs`.
 pub fn one_applies(ck: &mut Ck, trait_: u32, t: u32, choice: u32) -> Result[void, Declined]:
-    if !waits(choice) || ck.m.u.item(trait_).is_some_and(fn(it): it.generics.is_empty()):
+    if !asks(choice) || ck.m.u.item(trait_).is_some_and(fn(it): it.generics.is_empty()):
         return .Ok(())
     let mut seen: Set[u32] = Set::new()
     each := keys(ck, trait_, t)?
@@ -151,6 +172,25 @@ tests:
                 ),
             ],
         )
+
+    it("asks for the type arguments that decide which trait gives a method"):
+        # `trait.resolve.lookup.unknown-argument`
+        head := "trait A:\n    fn go(&self) -> i32\n\ntrait B:\n    fn go(&self) -> i32\n\nstruct H[X]:\n    x: X\n\nfn new[T]() -> H[T]:\n    panic(\"\")\n\n"
+        impl_ := fn(of: string) -> string: "impl$of:\n    fn go(&self) -> i32: 1\n\n"
+        some := impl_(" A for H[i32]") + &impl_(" B for H[string]")
+        one := impl_("[T] A for H[T]") + &impl_(" B for H[string]")
+        both := impl_("[T] A for H[T]") + &impl_("[T] B for H[T]")
+        apart := impl_("[T] A for H[T]") + &impl_(" B for i32")
+        body := "fn f() -> void:\n    v := new()\n    _ := v.go()\n    let _: H[i32] = v\n"
+        named := "fn f(h: H[i32]) -> i32:\n    H::go(&h)\n"
+        for (impls, code) in [
+            (some, "cannot-infer-type"),
+            (one, "cannot-infer-type"),
+            (both, "ambiguous-method"),
+            (apart, "taken"),
+        ]:
+            for f in [body, named]:
+                says([("trait.resolve.lookup.unknown-argument", "$head$impls$f", code)])
 
     it("leaves a call whose argument may fit two instantiations"):
         head := "trait Take[A]:\n    fn take(&self, a: A) -> i32\n\nstruct X: pass\n\nimpl Take[i32] for X:\n    fn take(&self, a: i32) -> i32: a\n\n"

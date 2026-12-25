@@ -12,6 +12,7 @@
 ## Cost: each fact expression once for each `Structure` that edits its
 ## place, and the members of the target once.
 use std.collections.Set
+use pkg.lint.facts.SourceFacts
 use pkg.check.body.{Checked, Declined, Module, Taken}
 use pkg.check.facts.{Attached, FACT, FactTarget, Source, facts_body}
 use pkg.check.part.DERIVED
@@ -155,7 +156,8 @@ fn every_place(
         names.pool.end_body()
         # The check of the declaration reports the errors of its facts
         # (`check.declared`), once whatever derives from it.
-        let (body, _) = outcome(m, at, checked)
+        let (body, _) = outcome(m, at, checked, &mut taken)
+        taken.facts = SourceFacts {}
         let why: Declined? = match &body:
             .Ok(_) => .None
             .Err(w) => .Some(w.clone())
@@ -332,7 +334,7 @@ pub fn check_derivations(m: *Module, heads: &List[Head], out: &mut List[Checked]
             (.Some((def, _)), .Some(node)) if is_traitless(names, data) =>
                 _ := traitless.get_or_insert(def, node)
             _ => pass
-    let mut declared: Map[u32, (Places?, Result[FactBodies, Declined])] = {}
+    let mut declared: Map[u32, Places?] = {}
     for it in &found:
         let .Impl(data) = &it.data else:
             continue
@@ -356,19 +358,24 @@ pub fn check_derivations(m: *Module, heads: &List[Head], out: &mut List[Checked]
             let bodies: Result[FactBodies, Declined] = match &places:
                 .Some(at) => place_bodies(m, (def, node), "", at, .None, out)
                 .None => .Err("derivation of no struct or enum")
-            declared[def] = (places, bodies)
-        let .Some((.Some(places), .Ok(shared))) = declared.get(&def) else:
-            continue
+            declared[def] = places
+            m.derivations.facts[def] = bodies
         lines := match nodes.get(&it.def).copied():
             .Some(block) if data.kind == DERIVATION_BLOCK => member_lines(m.src, block)
             _ => []
         if lines.is_empty():
             continue
-        let mut own = at_target(names, places, def, data.self_ty)
-        edit(m, &*item, &mut own, &lines, true)
-        # gap: what the bodies are for, the target and the template's
-        # methods, waits for the projections in a template's calls.
-        _ := place_bodies(m, (it.def, node), "", &own, .Some(shared.clone()), out)
+        let .Some(.Some(places)) = declared.get(&def) else:
+            continue
+        let .Some(shared) = m.derivations.facts.get(&def).map(fn(b): b.clone()) else:
+            continue
+        let made: Result[FactBodies, Declined] = match shared:
+            .Err(why) => .Err(why)
+            .Ok(base) =>
+                let mut own = at_target(names, places, def, data.self_ty)
+                edit(m, &*item, &mut own, &lines, true)
+                place_bodies(m, (it.def, node), "", &own, .Some(base), out)
+        m.derivations.facts[it.def] = made
 
 # The members of the struct or the variants of the enum that `decl` declares,
 # in the order of its item's.

@@ -404,8 +404,8 @@ pub fn iterate(
     seen.list.push(Pattern { at: NONE, what: .Wild })
     top := word(seen.list.len())
     arms := [Arm { pattern: top - 2, guard: NONE }, Arm { pattern: top - 1, guard: NONE }]
-    seen.moving[option] = ck.moves(option)?
-    seen.moving[next.ty] = ck.moves(next.ty)?
+    _ := seen.met.insert(option)
+    _ := seen.met.insert(next.ty)
     choose := if seen.rejected:
         error_value(ck, n)._0
     else:
