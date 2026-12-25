@@ -32,6 +32,7 @@ pub(crate) fn encode(
     input: &Input<'_>,
     m: &mut Module,
     keys: Option<&crate::units::Keys<'_, '_>>,
+    ported: Option<&dyn crate::ported::Emitter>,
     units: Vec<(InstId, Emitted<NotImplemented>)>,
     failed: impl Fn(InstId, NotImplemented) -> NotImplemented,
 ) -> StageResult<Vec<u8>> {
@@ -75,9 +76,11 @@ pub(crate) fn encode(
     let at = o.w.bytes.len();
     crate::rt::asked::put(input, m, &mut o)?;
     let asked = o.w.bytes.split_off(at);
+    let mut shims = emit::shim_units(input, m, keys, ported, None)?;
     let mut made = 0u32;
     while let Some(request) = m.shim_queue.pop() {
-        let unit = emit::shim_unit(input, m, keys, &request);
+        // ruled out: `shim_units` follows every request of every unit.
+        let unit = emit::required(shims.remove(&request.4), "a requested count shim");
         let unit = in_order(m, unit, |m| emit::shim(input, m, &request));
         let width = unit.f.as_ref().map_or(0, |f| f.params.len());
         emit::shim_sym(input, &request, width).put(&mut o);

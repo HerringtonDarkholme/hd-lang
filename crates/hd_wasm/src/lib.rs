@@ -329,6 +329,9 @@ pub struct Input<'a> {
     /// (`hd_layout::shims`), made once per run: `None` when it counts
     /// nothing or one address.
     pub shim: &'a ShimFn<'a>,
+    /// The lang items whose instances count shims are: the retain of a
+    /// value and the release of one.
+    pub shim_items: (DefId, DefId),
     /// An item's stable path, for function names.
     pub path: &'a (dyn Fn(DefId) -> String + Sync),
     /// The rank of an item's package, which orders the static data its
@@ -1001,6 +1004,7 @@ fn link_hooked(
         pool: input.pool,
         env: input.env,
         shim: input.shim,
+        shim_items: input.shim_items,
         path: input.path,
         data_rank: input.data_rank,
         package_host: input.package_host,
@@ -1333,17 +1337,17 @@ fn link_prepared(
             keys.store.put(key, &unit, known(made.id));
         }
     });
-    if let (Some(ported), Some(request)) = (ported.filter(|_| recording), &request) {
-        let made: Vec<_> = units
+    let recorded = request.filter(|_| recording).map(|request| {
+        let made = units
             .iter()
             .map(|u| u.unit.as_ref().and_then(module::wire::encode))
             .collect();
-        ported.record(request, &made);
-    }
+        (request, made)
+    });
     report_units(input, keys.as_ref(), &units);
     drop(facts);
     let linker = ported::linker(input).filter(|_| session.is_none() && !track_origins);
-    if let Some(linker) = linker.filter(|_| previous.is_none()) {
+    if let Some(linker) = linker.filter(|_| previous.is_none() && recorded.is_none()) {
         drop(span);
         let units = (units.into_iter())
             // ruled out: `par_each_mut` ran every unit.
@@ -1351,7 +1355,7 @@ fn link_prepared(
             .collect();
         let span = hd_base::trace::span("phase", || "link: request".to_owned());
         let failed = |id, error| locate_unit_error(input, id, error);
-        let request = module::request::encode(input, &mut m, keys.as_ref(), units, failed)?;
+        let request = module::request::encode(input, &mut m, keys.as_ref(), ported, units, failed)?;
         drop(span);
         let _span = hd_base::trace::span("phase", || "link: finish".to_owned());
         let wasm = linker.link(request)?;
@@ -1384,7 +1388,7 @@ fn link_prepared(
     drop(span);
     let span = hd_base::trace::span("phase", || "link: entry, shims".to_owned());
     rt::entry(input, &mut m)?;
-    emit::shims(input, &mut m, keys.as_ref())?;
+    emit::shims(input, &mut m, keys.as_ref(), ported, recorded)?;
     #[cfg(feature = "checked-report")]
     if let Some(r) = m.runtime.report()
         && m.count_audit

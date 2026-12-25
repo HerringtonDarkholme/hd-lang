@@ -51,6 +51,8 @@ pub mod flags {
     pub const CYCLE_OBJECT: u32 = 1 << 11;
     pub const CYCLE_VALUE: u32 = 1 << 12;
     pub const RECURSIVE: u32 = 1 << 13;
+    /// A declared struct held by its fields.
+    pub const STRUCT: u32 = 1 << 14;
 }
 
 /// One type's answers, and the types they name that the layout reads
@@ -116,6 +118,9 @@ fn row(pool: &InternPool, env: &dyn ProgramEnv, t: Ty, shallow: bool) -> (Row, V
             } else {
                 row.fields = hd_mono::layout::product_fields(pool, env, id, args);
             }
+        }
+        if plain && id.get().is_some_and(|d| env.is_struct(d)) {
+            row.flags |= flags::STRUCT;
         }
         next.extend(row.variants.iter().flatten().map(|&f| (f, false)));
         next.extend(row.fields.iter().map(|&f| (f, false)));
