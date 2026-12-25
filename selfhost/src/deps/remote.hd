@@ -366,45 +366,17 @@ fn missing_tag(host: &HostPath, version: &Version, tag: string, refs: &Refs) -> 
         ("its versions on line $line are ${near.join(", ")}")
     unknown_version("${host.path} has no tag $tag, so version ${*version} does not exist; $listed")
 
-fn is_file!(path: string) -> bool $ FsRead:
+pub fn is_file!(path: string) -> bool $ FsRead:
     match stat!(Path(path)):
         .Ok(.Some(entry)) => entry.kind == .File
         _ => false
 
-let MANIFEST: string = "[package]\nname = \"json\"\n"
-let HEAD: string = "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3"
-let REFS: string = """a94a8fe5ccb19ba61c4c0873d391e987982fbbd3\tHEAD
-a94a8fe5ccb19ba61c4c0873d391e987982fbbd3\trefs/heads/main
-bbbb\trefs/heads/next
-cccc\trefs/tags/v1.0.0
-dddd\trefs/tags/v1.2.0
-bbbb\trefs/tags/v2.0.0-rc.1
-eeee\trefs/tags/lint/v0.3.0
-"""
-
 tests:
     use pkg.deps.query.parse_query
-    use pkg.deps.testing.{FakeMachine, answered, failed}
+    use pkg.deps.testing.{FakeMachine, HEAD, answered, failed, json_repository}
     use pkg.project.version.host_path
     use std.fs.list_dir
     use std.testing.it_each
-
-    ## A machine whose git has one repository, of the package `json` with a
-    ## library, and answers over HTTPS.
-    fn repository() -> *mut FakeMachine:
-        machine := FakeMachine::new()
-        machine.reply("init --bare", answered(""))
-        machine.reply("ls-remote", answered(REFS))
-        machine.reply(" fetch ", answered(""))
-        machine.reply("cat-file -t", answered("tree\n"))
-        machine.reply("ls-tree", answered("100644 blob m1\thd.toml\0100644 blob l1\tsrc/lib.hd\0"))
-        blobs := "m1 blob ${MANIFEST.len()}\n$MANIFEST\nl1 blob 4\npass\n"
-        machine.reply("cat-file --batch", answered(blobs))
-        machine.reply("rev-parse --verify --quiet $HEAD^{commit}", answered("$HEAD\n"))
-        machine.reply("rev-parse --verify --quiet a94a8fe5ccb1^{commit}", answered("$HEAD\n"))
-        machine.reply("log -1 --format=%ct", answered("1757665500\n"))
-        machine.reply("--merged=$HEAD", answered("refs/tags/v1.0.0\nrefs/tags/lint/v0.3.0\n"))
-        machine
 
     fn json() -> HostPath:
         host_path("github.com/acme/json").unwrap()
@@ -421,7 +393,7 @@ tests:
                 .Err(failure) => "${failure.code.unwrap_or("-")}: ${failure.message}"
 
     it("a version is fetched once, under its lock"):
-        machine := repository()
+        machine := json_repository()
         $.with(Machine=machine, FsRead=machine.files):
             let mut remote = Remote::new("/cache")
             entry := remote.entry!(&json(), &version("1.2.0")).unwrap()
@@ -436,14 +408,14 @@ tests:
         assert_equal(&machine.locks, &["lock $lock", "unlock $lock"])
 
     it("the scratch directory of a tree is removed"):
-        machine := repository()
+        machine := json_repository()
         assert_equal(fetched!(machine, json(), "1.0.0"), "ok")
         $.with(FsRead=machine.files):
             for scratch in list_dir!(Path("/cache/tmp")).unwrap():
                 assert(!is_file!("${scratch.path}/tree/hd.toml"))
 
     it("a failed fetch gives its lock back"):
-        machine := repository()
+        machine := json_repository()
         machine.reply("fetch --quiet --depth", failed(128, "fatal: gone\n"))
         said := fetched!(machine, json(), "1.0.0")
         assert(
@@ -454,7 +426,7 @@ tests:
         assert_equal(machine.locks.len(), 2)
 
     it("ssh is tried when https fails, and first from then on"):
-        machine := repository()
+        machine := json_repository()
         machine.reply("https://", failed(128, "fatal: no credentials\n"))
         $.with(Machine=machine, FsRead=machine.files):
             let mut remote = Remote::new("/cache")
@@ -476,7 +448,7 @@ tests:
         )
 
     it("a repository that no url reaches names both"):
-        machine := repository()
+        machine := json_repository()
         machine.reply("https://", failed(128, "fatal: no credentials\n"))
         machine.reply("ssh://", failed(255, "Permission denied (publickey).\n"))
         assert_equal(
@@ -488,16 +460,16 @@ tests:
 
     it("a version with no tag does not exist"):
         assert_equal(
-            fetched!(repository(), json(), "1.3.0"),
+            fetched!(json_repository(), json(), "1.3.0"),
             "unknown-version: github.com/acme/json has no tag v1.3.0, so version 1.3.0 does not exist; its versions on line 1 are 1.0.0, 1.2.0",
         )
         assert_equal(
-            fetched!(repository(), json(), "3.0.0"),
+            fetched!(json_repository(), json(), "3.0.0"),
             "unknown-version: github.com/acme/json has no tag v3.0.0, so version 3.0.0 does not exist; it has no tag on line 3",
         )
 
     it("a directory with no manifest names the packages below it"):
-        machine := repository()
+        machine := json_repository()
         machine.reply(
             "ls-tree",
             answered("100644 blob l1\tlint/hd.toml\0100644 blob l1\tfmt/hd.toml\0"),
@@ -539,7 +511,7 @@ tests:
             "unknown-version: the commit a94a8fe5ccb1 of github.com/acme/json does not descend from the tag v1.0.0, which the pseudo-version 1.0.1-0.20250912082500-a94a8fe5ccb1 names as its base, so the pseudo-version would order above releases it does not follow",
         ),
     ], body=fn!(row: (string, string, i32, string)):
-        machine := repository()
+        machine := json_repository()
         if row._1 != "":
             machine.reply("--quiet ${row._1}^{commit}", answered("cccc\n"))
         machine.reply("merge-base", failed(row._2, ""))
@@ -547,7 +519,7 @@ tests:
     )
 
     it("a pseudo-version of a tagged commit names the tag"):
-        machine := repository()
+        machine := json_repository()
         machine.reply("--quiet refs/tags/v1.0.0^{commit}", answered("$HEAD\n"))
         said := fetched!(machine, json(), "1.0.1-0.20250912082500-a94a8fe5ccb1")
         assert(said.contains("is the tag v1.0.0 itself, so require 1.0.0 instead"))
@@ -575,21 +547,21 @@ tests:
                 "github.com/acme/json has no branch `abcdef0` and no commit whose hash starts with abcdef0 on a branch or tag",
             ),
         ],
-        body=fn!(row: (string, string)): assert_equal(resolved!(repository(), row._0), row._1)
+        body=fn!(row: (string, string)): assert_equal(resolved!(json_repository(), row._0), row._1)
     )
 
     it("an exact version runs no git"):
-        machine := repository()
+        machine := json_repository()
         assert_equal(resolved!(machine, "1.0.0"), "1.0.0")
         assert(machine.commands.is_empty())
 
     it("a package with no tag takes its default branch"):
-        machine := repository()
+        machine := json_repository()
         machine.reply("ls-remote", answered("$HEAD\tHEAD\n$HEAD\trefs/heads/main\n"))
         assert_equal(resolved!(machine, "latest"), "0.0.0-20250912082500-a94a8fe5ccb1 untagged")
 
     it("a template gets the links of an entry stored without them"):
-        machine := repository()
+        machine := json_repository()
         $.with(Machine=machine, FsRead=machine.files):
             let mut remote = Remote::new("/cache")
             remote.entry!(&json(), &version("1.0.0")).unwrap()

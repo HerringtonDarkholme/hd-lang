@@ -486,7 +486,6 @@ fn outermost(path: string, packages: &Set[string]) -> string?:
         if packages.contains(&directory):
             return .Some(directory)
         at += slash + 1
-    .None
 
 let NEWLINE: u8 = 10
 

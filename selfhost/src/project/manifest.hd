@@ -53,6 +53,14 @@ pub struct Manifest:
     ## in line order (`cli.manifest.unknown-key.error`).
     pub unknown: List[Unknown] = []
 
+impl Manifest:
+    ## The directory of its sources, without the `/` it may end with
+    ## (`module.manifest.source-root`).
+    pub fn source_directory(&self) -> string:
+        match self.source_root:
+            .Some(root) => root.value.unwrap_or("src").trim_end_matches("/")
+            .None => "src"
+
 ## A value that should be a string, and its key's line: `.None` when it is
 ## something else.
 @derive(Serialize, Eq, Debug)

@@ -96,3 +96,32 @@ impl Machine for FakeMachine:
     fn unlock!(&mut self, path: string) -> Result[void, string]:
         self.locks.push("unlock $path")
         .Ok(())
+
+let MANIFEST: string = "[package]\nname = \"json\"\n"
+## The commit of the repository's default branch.
+pub let HEAD: string = "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3"
+let REFS: string = """a94a8fe5ccb19ba61c4c0873d391e987982fbbd3\tHEAD
+a94a8fe5ccb19ba61c4c0873d391e987982fbbd3\trefs/heads/main
+bbbb\trefs/heads/next
+cccc\trefs/tags/v1.0.0
+dddd\trefs/tags/v1.2.0
+bbbb\trefs/tags/v2.0.0-rc.1
+eeee\trefs/tags/lint/v0.3.0
+"""
+
+## A machine whose git has one repository, of the package `json` with a
+## library, and answers over HTTPS.
+pub fn json_repository() -> *mut FakeMachine:
+    machine := FakeMachine::new()
+    machine.reply("init --bare", answered(""))
+    machine.reply("ls-remote", answered(REFS))
+    machine.reply(" fetch ", answered(""))
+    machine.reply("cat-file -t", answered("tree\n"))
+    machine.reply("ls-tree", answered("100644 blob m1\thd.toml\0100644 blob l1\tsrc/lib.hd\0"))
+    blobs := "m1 blob ${MANIFEST.len()}\n$MANIFEST\nl1 blob 4\npass\n"
+    machine.reply("cat-file --batch", answered(blobs))
+    machine.reply("rev-parse --verify --quiet $HEAD^{commit}", answered("$HEAD\n"))
+    machine.reply("rev-parse --verify --quiet a94a8fe5ccb1^{commit}", answered("$HEAD\n"))
+    machine.reply("log -1 --format=%ct", answered("1757665500\n"))
+    machine.reply("--merged=$HEAD", answered("refs/tags/v1.0.0\nrefs/tags/lint/v0.3.0\n"))
+    machine
