@@ -3095,7 +3095,9 @@ REPL input also get each function's map and the session's new tables.
 - **Cost**: a fixed number of walks of the program, each linear in it, and a
   sort of the imports and of the data. Tests count the merge's entries, the
   functions a walk visits, the relocations that the fold reads and the
-  records that a mark follows, at growing sizes.
+  records that a mark follows, at growing sizes. `selfhost/tests/link/steps.test.ts`
+  counts every call, loop turn and 16 bytes of a bulk copy of a whole link,
+  std's included, for five shapes of program at N and 4N in both builds.
 - **Audits and origins** (`audit.hd`, `origins.hd`): a checked module's hooks
   and the map of each function's instructions for the development views are
   made here, since only the link knows the final code.

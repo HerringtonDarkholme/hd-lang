@@ -1,0 +1,115 @@
+# Links a program of one shape and size, for the test that counts what a link
+# does (#3384).
+#
+#     link-steps SHAPE N LEVEL
+#
+# prints the module's length. LEVEL is `debug`, `release`, or `none`, which
+# makes the request and links nothing. `tests/link/steps.test.ts` runs it.
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.process.ExitCode
+use pkg.emit.rt.probe.key
+use pkg.emit.sym.{DataAddr, Sym}
+use pkg.emit.unit.{LOCAL, Static, Unit}
+use pkg.link.input.Input
+use pkg.link.link.link
+use pkg.link.probe.{host, request, unit}
+use pkg.wasm_opt.case
+
+fn inst(k: usize) -> Sym:
+    .Inst(key(u64(k)))
+
+# The four bytes of `k`.
+fn word(k: usize) -> List[u8]:
+    [for shift in 0u32..4 => u8(k >> (8 * shift) & 255)]
+
+# `n` functions, each of which calls the next one, one further on and the
+# host, and reads a datum of its own and one that all share.
+fn functions(n: usize) -> List[Unit]:
+    [for k in 0..n => unit(
+        "f$k",
+        [inst((k + 1) % n), inst(k * 7 % n), host("seen")],
+        [.Bytes(word(k), 4), .Bytes([1, 2, 3, 4], 4)],
+        "static #0 0; I32Load 0 2 0; If; call #0; Else; call #1; End; "
+        + "static #1 0; I32Load 0 2 0; i32 $k; I32Add; call #2",
+    )]
+
+# One function of `n` statements over a few locals.
+fn statements(n: usize) -> List[Unit]:
+    let mut one = unit("main", [host("seen")], [], "")
+    one.main.locals = [0, 0, 0, 0]
+    for k in 0..n:
+        let (a, b) = (k % 4, (k + 1) % 4)
+        text := (
+            "get $a; i32 $k; I32Add; tee $b; If; Loop; get $a; BrIf 1; get $b; "
+            + "BrIf 0; End; Else; get $b; call $LOCAL; End"
+        )
+        one.main.body.extend(case.body(text))
+    [one]
+
+# One function of `n` locals, all live to its end.
+fn locals(n: usize) -> List[Unit]:
+    let mut one = unit("main", [host("seen")], [], "")
+    one.main.locals = List::filled(n, 0)
+    for k in 0..n:
+        one.main.body.extend(case.body("i32 $k; set $k"))
+    for k in 0..n:
+        one.main.body.extend(case.body("get $k; call $LOCAL"))
+    [one]
+
+# One function of `n` blocks in one another, each of which may leave any
+# block around it that is near, or the outermost.
+fn nested(n: usize) -> List[Unit]:
+    let mut one = unit("main", [host("seen")], [], "")
+    one.main.locals = [0]
+    for _ in 0..n:
+        one.main.body.extend(case.body("Block"))
+    for k in 0..n:
+        one.main.body.extend(
+            case.body("get 0; BrIf ${n - k - 1}; get 0; call $LOCAL; get 0; BrIf 0; End"),
+        )
+    [one]
+
+# `n` functions, each with a record that names the record of the one before.
+fn records(n: usize) -> List[Unit]:
+    let mut units: List[Unit] = []
+    for k in 0..n:
+        own := DataAddr { data: LOCAL, offset: 0 }
+        let next: Static = .Record([word(k)..., 0, 0, 0, 0], 4, [(4, own)])
+        text := "static #1 0; I32Load 0 2 0; If; call #0; End"
+        units.push(unit("f$k", [inst((k + 1) % n)], [.Bytes(word(k + n), 4), next], text))
+    units
+
+fn program(shape: string, n: usize, optimized: bool) -> Input?:
+    units := match shape:
+        "functions" => functions(n)
+        "statements" => statements(n)
+        "locals" => locals(n)
+        "nested" => nested(n)
+        "records" => records(n)
+        _ => return .None
+    .Some(request(units, 1, optimized))
+
+pub fn main() -> ExitCode $ Args + Console:
+    given := args()
+    if given.len() != 3:
+        eprintln("usage: link-steps SHAPE N LEVEL")
+        return ExitCode(2)
+    let (shape, level) = (given[0], given[2])
+    let .Some(input) = program(
+        shape,
+        given[1].parse::[usize]().unwrap_or(1),
+        level == "release",
+    ) else:
+        eprintln("no shape $shape")
+        return ExitCode(2)
+    if level == "none":
+        println("${input.insts.len()}")
+        return ExitCode(0)
+    match link(input):
+        .Ok(linked) =>
+            println("${linked.wasm.len()}")
+            ExitCode(0)
+        .Err(why) =>
+            eprintln(why)
+            ExitCode(1)
