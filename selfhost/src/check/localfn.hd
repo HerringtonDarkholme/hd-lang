@@ -1,0 +1,244 @@
+## Local functions: a port of `Ck::local_fn` (`crates/hd_check/src/local.rs`).
+##
+## A local `fn` is a closure bound to its name, which its own body may call
+## (`fn.local.declare`, `fn.local.capture-rules`). A call of the name knows the
+## parameters' names and defaults. A default is a closure of the parameters
+## before it, made where the function is, so that it sees the same locals
+## (`fn.default.eval`).
+##
+## Cost: that of its closures, one visit a node. Each default names every
+## parameter of the list, at most the language's limit of them.
+use pkg.check.args.{Formals, arguments}
+use pkg.check.body.{Ck, Declined, Member}
+use pkg.check.closures.{Parts, closure_value}
+use pkg.resolve.item.FnSig
+use pkg.resolve.src.is_type
+use pkg.syntax.kind.{BLOCK, DEFAULT_VALUE, PARAMETER, PARAMETER_LIST, REQUIREMENT_ROW}
+use pkg.syntax.token.BANG
+use pkg.tir.body.L_VIEW
+use pkg.tir.tag.CALL_VALUE
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_ROW, VOID}
+
+## The parameters of a local function as its calls see them (`LocalForm`).
+@derive(Clone)
+pub struct Form:
+    pub names: List[u32]
+    ## For each default, the local that holds its closure and a bit for each
+    ## earlier parameter it views; `NONE` where there is no default.
+    pub defaults: List[(u32, u32)]
+
+impl Form:
+    ## The value of each parameter of a call with `args`.
+    pub fn placed(
+        &self,
+        ck: &mut Ck,
+        types: &List[u32],
+        args: &List[usize],
+        n: usize,
+    ) -> Result[List[u32], Declined]:
+        let mut params: List[(u32, u32)] = []
+        for k in 0..types.len():
+            params.push((self.names[k], types[k]))
+        f := Formals {
+            sig: FnSig {
+                params,
+                defaults: [for d in &self.defaults => d._0 != NONE],
+                ret: VOID,
+                row: EMPTY_ROW,
+            },
+            vars: [],
+            types: types.clone(),
+            open: [for t in types => ck.is_open(*t)],
+            hidden: self.defaults.clone(),
+        }
+        arguments(ck, &Member { def: NONE }, &f, .None, args, n)
+
+## The statement `fn name(params) -> R: body` at `n`.
+pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
+    let .Some(at) = ck.src.name(n) else:
+        return .Err("local function form")
+    name := ck.sym(at)
+    ck.bindable(name, at)?
+    if ck.scopes[ck.scopes.len() - 1].contains_key(&name):
+        return .Err("duplicate binding")
+    let ret: usize? = .None
+    let mut nodes: List[usize] = []
+    let params: usize? = .None
+    let body: usize? = .None
+    for c in ck.src.children(n):
+        kind := ck.src.kind(c)
+        if kind == PARAMETER_LIST:
+            params = .Some(c)
+            nodes = ck.src.children(c)
+        else if kind == BLOCK:
+            body = .Some(c)
+        else if kind == REQUIREMENT_ROW:
+            pass
+        else if is_type(kind) && ret.is_none():
+            ret = .Some(c)
+        else:
+            return .Err("generic or attributed local function")
+    let .Some(block) = body else:
+        return .Err("local function form")
+    let mut form = Form { names: [], defaults: [] }
+    for p in &nodes:
+        if ck.src.kind(*p) != PARAMETER:
+            return .Err("closure parameter form")
+        let .Some(t) = ck.src.name(*p) else:
+            return .Err("closure parameter form")
+        form.names.push(ck.sym(t))
+        form.defaults.push((NONE, 0))
+    # After a parameter with a default each one has one, but a last one that
+    # is a function (`fn.default.order-final-function`).
+    let defaulted = false
+    for k in 0..nodes.len():
+        match ck.src.child(nodes[k], DEFAULT_VALUE):
+            .Some(d) =>
+                defaulted = true
+                form.defaults[k] = default(ck, params, (name, form.names[k]), nodes[k], k, d)?
+            .None =>
+                if defaulted:
+                    return .Err("parameter without a default after one with it")
+    parts := Parts {
+        name,
+        params,
+        ret,
+        row: ck.src.child(n, REQUIREMENT_ROW),
+        body: block,
+        suspends: ck.src.direct_token(n, BANG).is_some(),
+        fixed: true,
+    }
+    let ((r, sig), l) = closure_value(ck, n, .None, &parts)?
+    ck.b.body.local_ty[usize(l)] = sig
+    ck.b.set(l, r, ck.syn(n))
+    ck.forms[l] = form
+    .Ok(())
+
+# The default `d` of the parameter `k`, whose node is `p`, as a closure of
+# those before it (`Ck::default_closure`): the local that holds it, and what
+# it views.
+fn default(
+    ck: &mut Ck,
+    params: usize?,
+    of: (u32, u32),
+    p: usize,
+    k: usize,
+    d: usize,
+) -> Result[(u32, u32), Declined]:
+    let ret: usize? = .None
+    for c in ck.src.children(p):
+        if is_type(ck.src.kind(c)):
+            ret = .Some(c)
+    kids := ck.src.children(d)
+    if kids.len() != 1 || ret.is_none():
+        return .Err("default form")
+    # No name written in source has a `.`.
+    name := ck.names.sym("_default.${ck.names.text(of._0)}.${ck.names.text(of._1)}")
+    parts := Parts { name, params, ret, body: kids[0], upto: .Some(k) }
+    let ((r, sig), l) = closure_value(ck, p, .None, &parts)?
+    ck.b.body.local_ty[usize(l)] = sig
+    ck.b.set(l, r, ck.syn(p))
+    let lends: u32 = 0
+    seen := ck.b.body.sub_param_locals(usize(ck.b.body.a[usize(r)]))
+    for i in 0..seen.len():
+        if ck.b.body.local_flags[usize(seen[i])] & L_VIEW != 0:
+            lends |= u32(1) << u32(i)
+    .Ok((l, lends))
+
+## The call of the default `held` over the values `earlier` of the
+## parameters before it, which it lends (`fn.default.earlier-borrows`).
+pub fn local_default(ck: &mut Ck, held: (u32, u32), ty: u32, earlier: &List[u32], n: usize) -> u32:
+    let (f, _) = ck.read_local(held._0, n)
+    record := ck.b.lending_call_args_record(earlier, held._1)
+    ck.b.emit(CALL_VALUE, f, record, ty, ck.syn(n))
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.verdict
+
+    it("checks a local function as a closure bound to its name"):
+        for (body, says) in [
+            ("    fn add(x: i32) -> i32:\n        x + k\n    add(1)\n", "taken"),
+            (
+                "    fn add(x: i32, y: i32 = 2) -> i32:\n        x + y\n    add(1) + add(y=3, x=1)\n",
+                "taken",
+            ),
+            ("    fn add(x: i32, y: i32 = x + k) -> i32:\n        x + y\n    add(1)\n", "taken"),
+            (
+                "    fn down(x: i32) -> i32:\n        if x == 0: k else: down(x - 1)\n    down(3)\n",
+                "taken",
+            ),
+            ("    fn one() -> i32:\n        1\n    f := one\n    f()\n", "taken"),
+            ("    add(1)\n    fn add(x: i32) -> i32:\n        x\n    k\n", "callee"),
+            ("    fn add(x: i32) -> i32:\n        x\n    add()\n", "missing argument"),
+            ("    fn add(x: i32) -> i32:\n        x\n    add(true)\n", "type mismatch"),
+            (
+                "    fn add(x: i32) -> i32:\n        x\n    add = add\n    1\n",
+                "assignment to a constant binding",
+            ),
+            (
+                "    fn add(x: i32) -> i32:\n        x\n    fn add(x: i32) -> i32:\n        x\n    1\n",
+                "duplicate binding",
+            ),
+            (
+                "    fn add(x: i32 = y, y: i32 = 2) -> i32:\n        x + y\n    add()\n",
+                "later parameter in a default",
+            ),
+            (
+                "    fn add(x: i32 = 1, y: i32) -> i32:\n        x + y\n    add(1, 2)\n",
+                "parameter without a default after one with it",
+            ),
+            (
+                "    fn down(x: i32):\n        if x == 0: k else: down(x - 1)\n    down(3)\n",
+                "call of a value that is no function",
+            ),
+        ]:
+            assert_equal(verdict("fn f(k: i32) -> i32:\n$body"), says, reason=body)
+
+    it("lets a closure that a statement binds call itself"):
+        for (body, says) in [
+            (
+                "    down := fn(x: i32) -> i32:\n        if x == 0: k else: down(x - 1)\n    down(3)\n",
+                "taken",
+            ),
+            (
+                "    down := fn(x: i32):\n        if x == 0: k else: down(x - 1)\n    down(3)\n",
+                "call of a value that is no function",
+            ),
+        ]:
+            assert_equal(verdict("fn f(k: i32) -> i32:\n$body"), says, reason=body)
+
+    it("holds a closure to the row it writes"):
+        head := "trait Log:\n    fn log(&self) -> i32\n\ntrait Other:\n    fn other(&self) -> i32\n\n"
+        for (body, says) in [
+            (
+                "fn f() -> i32 \$ Log:\n    g := fn() -> i32 \$ Log: \$.use(Log).log()\n    g()\n",
+                "taken",
+            ),
+            (
+                "fn f() -> i32 \$ Log:\n    fn g() -> i32 \$ Log:\n        \$.use(Log).log()\n    g()\n",
+                "taken",
+            ),
+            (
+                "fn f() -> i32 \$ Log:\n    fn g() -> i32:\n        \$.use(Log).log()\n    g()\n",
+                "taken",
+            ),
+            (
+                "fn f() -> i32:\n    fn g() -> i32:\n        \$.use(Log).log()\n    g()\n",
+                "missing requirement",
+            ),
+            (
+                "fn f() -> i32 \$ Log:\n    fn g() -> i32 \$ Other:\n        \$.use(Log).log()\n    1\n",
+                "missing requirement",
+            ),
+            (
+                "fn f() -> i32 \$ Log:\n    fn g(x: i32) -> i32:\n        if x == 0: \$.use(Log).log() else: g(x - 1)\n    g(1)\n",
+                "recursive closure whose row is inferred",
+            ),
+            (
+                "fn f() -> i32 \$ Log:\n    fn g(x: i32) -> i32 \$ Log:\n        if x == 0: \$.use(Log).log() else: g(x - 1)\n    g(1)\n",
+                "taken",
+            ),
+        ]:
+            assert_equal(verdict("$head$body"), says, reason=body)

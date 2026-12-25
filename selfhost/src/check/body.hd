@@ -33,6 +33,7 @@ use pkg.check.closures.{
     adapt_rows,
     bounded,
     call_value,
+    call_with,
     capture_modes,
     closure,
     fitted,
@@ -68,6 +69,7 @@ use pkg.check.init.{
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.moves.{mark_reads, moves_out_of_place}
+use pkg.check.localfn.{Form, local_fn}
 use pkg.check.needs.{
     DECLARED,
     Frame,
@@ -158,6 +160,7 @@ use pkg.syntax.kind.{
     ELSE_IF_CLAUSE,
     EXPR_STMT,
     FIELD_EXPR,
+    FN_DECL,
     FOR_EXPR,
     GENERIC_PARAMETER_LIST,
     IF_EXPR,
@@ -842,6 +845,8 @@ pub struct Ck:
     pub subs: List[OpenSub] = []
     pub writing: Set[u32] = Set::new()
     pub changed: Set[u32] = Set::new()
+    # The parameters of each local function, by the local of its name.
+    pub forms: Map[u32, Form] = {}
     # The expression statement being checked, which may be a binding.
     pub stmt_binding: usize = 0
     # The open places where values join into their least common type, by
@@ -1466,6 +1471,9 @@ impl Ck:
             if void_tail && t != VOID && t != NEVER:
                 return .Err("value in a void function")
             return .Ok(if t == NEVER: NEVER else: VOID)
+        if kind == FN_DECL:
+            local_fn(self, s)?
+            return .Ok(VOID)
         if kind == LET_STMT:
             return self.let_stmt(s, &kids)
         if kind == DISCARD_STMT:
@@ -3252,13 +3260,22 @@ impl Ck:
             .Some(l) =>
                 if !written.is_empty():
                     return .Err("type arguments of a function value")
+                form := self.forms.get(&l).map(fn(f): f.clone())
                 f := self.read_local(l, path)
+                return call_with(self, f, form, &args, n)
+            .None => pass
+        # A top-level binding that holds a function value
+        # (`module.init.binding`).
+        match self.global_value(text, path)?:
+            .Some(f) =>
+                if !written.is_empty():
+                    return .Err("type arguments of a function value")
                 return call_value(self, f, &args, n)
             .None => pass
         match self.scope.lookup(text):
             .Some(b) =>
                 if b.kind != ITEM:
-                    return .Err("call of a binding")
+                    return .Err("call of a name that is no item")
                 c := Member { def: b.value, written }
                 return self.call_item(&c, &args, n, want)
             .None => pass

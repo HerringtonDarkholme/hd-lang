@@ -15,14 +15,15 @@ use std.mem.replace
 use pkg.check.args.spread
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.lends.Lent
-use pkg.check.needs.{Frame, INFERRED, check_row, fit_row}
+use pkg.check.localfn.Form
+use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, fit_row}
 use pkg.check.suspend.{await_cold, awaits, cold}
 use pkg.resolve.item.{FnSig, Generic, Item}
-use pkg.resolve.lower.ty as lower_ty
+use pkg.resolve.lower.{row_of, ty as lower_ty}
 use pkg.resolve.src.is_type
-use pkg.resolve.state.FN_PARAMS
-use pkg.syntax.kind.{BLOCK, PARAMETER, PARAMETER_LIST, REQUIREMENT_ROW, SPREAD_EXPR}
-use pkg.syntax.token.{BANG, KW_MUT, LIFETIME}
+use pkg.resolve.state.{FN_PARAMS, Lower}
+use pkg.syntax.kind.{BLOCK, DEFAULT_VALUE, PARAMETER, PARAMETER_LIST, REQUIREMENT_ROW, SPREAD_EXPR}
+use pkg.syntax.token.{BANG, ELLIPSIS, KW_MUT, LIFETIME}
 use pkg.tir.body.{
     BARE_LOCAL,
     CAP_COPY,
@@ -32,8 +33,11 @@ use pkg.tir.body.{
     L_CAPTURED_ASSIGNED,
     L_COPY_CAPTURE,
     L_MUTATED,
+    L_NOT_YET,
     L_PARAM,
     L_READ,
+    L_SHORT,
+    L_VIEW,
     READ_MOVE,
     READ_USE,
     is_const,
@@ -51,14 +55,38 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, FIXED, NEVER, NO_DEPS, REST, TUPLE, TyData, VOID}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, NEVER, NO_DEPS, REST, TUPLE, TyData, VOID}
 
 ## A sub-body being checked: its mark, the first local of its own, and
 ## whether it changes a capture.
 pub struct OpenSub:
     pub mark: SubMark
     pub base: u32
+    ## The local of the closure's own name, which its body captures.
+    pub own: u32 = NONE
     pub writes: bool = false
+
+## What a closure expression, a local function, a trailing block and a
+## default of a local function's parameter share (`ClosureParts`).
+pub struct Parts:
+    ## The name it is bound to, `NONE` for none.
+    pub name: u32 = NONE
+    pub params: usize? = .None
+    pub ret: usize? = .None
+    pub row: usize? = .None
+    pub body: usize
+    pub suspends: bool = false
+    ## A default sees the parameters before this one.
+    pub upto: usize? = .None
+    ## A local function's name is never assigned.
+    pub fixed: bool = false
+
+# How a closure's body sees a parameter: as its own, or as a default sees
+# the ones before its own, lent unless copied
+# (`fn.default.earlier-borrows`), and those from its own on, not at all.
+let SEEN: u8 = 0
+let SEEN_LENT: u8 = 1
+let NOT_SEEN: u8 = 2
 
 ## The function type that a bare type parameter's `Fn` or `FnMut` bound
 ## gives an argument (`FnWant`), and whether the bound is `Fn`.
@@ -76,7 +104,7 @@ pub fn note_use(ck: &mut Ck, l: u32, flags: u16) -> u16:
     writes := flags & (L_MUTATED | L_CAPTURED_ASSIGNED) != 0
     for k in 0..ck.subs.len():
         s := &mut ck.subs[k]
-        if l < s.base:
+        if l < s.base || l == s.own:
             captured = true
             ck.b.capture(&s.mark, l)
             if writes:
@@ -89,7 +117,7 @@ pub fn note_use(ck: &mut Ck, l: u32, flags: u16) -> u16:
 ## The closure expression at `n` (`Ck::closure`). It has a type of its own
 ## unless a function type is expected (`fn.closure.own-type`).
 pub fn closure(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
-    let (r, sig) = closure_value(ck, n, want, .None)?._0
+    let (r, sig) = closure_value(ck, n, want, &parts_of(ck, n, NONE)?)?._0
     typed(ck, r, sig, want)
 
 # A closure's value with its own type, unless a function type is expected.
@@ -104,31 +132,53 @@ fn typed(ck: &mut Ck, r: u32, sig: u32, want: u32?) -> Result[Value, Declined]:
     .Ok((r, if own: own_type(ck, r, sig) else: sig))
 
 ## The closure at `n` that a statement binds to `name`, and the name's local,
-## declared before the body. One that calls itself is left to Rust hd.
+## declared before the body. One that calls itself keeps its function type,
+## which its capture of the name already has (`fn.closure.type.recursive`).
 pub fn named_closure(
     ck: &mut Ck,
     name: u32,
     n: usize,
     want: u32?,
 ) -> Result[(Value, u32), Declined]:
-    let ((r, sig), l) = closure_value(ck, n, want, .Some(name))?
-    if ck.b.body.local_flags[usize(l)] & L_READ != 0:
-        return .Err("closure that calls itself")
+    let ((r, sig), l) = closure_value(ck, n, want, &parts_of(ck, n, name)?)?
+    if ck.b.body.local_flags[usize(l)] & L_CAPTURED != 0:
+        return .Ok(((r, sig), l))
     .Ok((typed(ck, r, sig, want)?, l))
 
-# The closure with the type of its signature, and the local of the name it is
-# bound to (`Ck::closure_with`).
-fn closure_value(ck: &mut Ck, n: usize, want: u32?, name: u32?) -> Result[(Value, u32), Declined]:
-    # `fn!(..)` is a suspending closure (`req.bang.driver-forms`).
-    let suspends = ck.src.direct_token(n, BANG).is_some()
-    if ck.src.child(n, REQUIREMENT_ROW).is_some():
-        return .Err("closure that writes a row")
+# The parts of the closure expression or trailing block at `n`.
+fn parts_of(ck: &Ck, n: usize, name: u32) -> Result[Parts, Declined]:
     # A trailing block is a closure without parameters
     # (`fn.trailing.closure`).
-    trailing := ck.src.kind(n) == BLOCK
-    let held: usize? = if trailing: .Some(n) else: ck.src.child(n, BLOCK)
-    let .Some(body) = held else:
+    if ck.src.kind(n) == BLOCK:
+        return .Ok(Parts { name, body: n })
+    let .Some(body) = ck.src.child(n, BLOCK) else:
         return .Err("closure form")
+    let ret: usize? = .None
+    for c in ck.src.children(n):
+        if is_type(ck.src.kind(c)) && ck.src.kind(c) != REQUIREMENT_ROW:
+            ret = .Some(c)
+    .Ok(
+        Parts {
+            name,
+            params: ck.src.child(n, PARAMETER_LIST),
+            ret,
+            row: ck.src.child(n, REQUIREMENT_ROW),
+            body,
+            # `fn!(..)` is a suspending closure (`req.bang.driver-forms`).
+            suspends: ck.src.direct_token(n, BANG).is_some(),
+        },
+    )
+
+## The closure with the type of its signature, and the local of the name it is
+## bound to (`Ck::closure_with`).
+pub fn closure_value(
+    ck: &mut Ck,
+    n: usize,
+    want: u32?,
+    p: &Parts,
+) -> Result[(Value, u32), Declined]:
+    let suspends = p.suspends
+    trailing := p.body == n
     let expected: TyData = match want:
         .Some(w) =>
             solved := ck.infer.resolve(&mut ck.names.pool, w)
@@ -151,43 +201,64 @@ fn closure_value(ck: &mut Ck, n: usize, want: u32?, name: u32?) -> Result[(Value
             expected_deps = deps
         _ if trailing => return .Err("trailing block for a parameter that takes none")
         _ => pass
-    let ret_at: usize? = .None
-    header := if trailing: [] else: ck.src.children(n)
-    for c in &header:
-        if is_type(ck.src.kind(*c)) && ck.src.kind(*c) != REQUIREMENT_ROW:
-            ret_at = .Some(*c)
     base := u32(ck.b.body.local_ty.len())
     let mut locals: List[u32] = []
     let mut types: List[u32] = []
     around_params := ck.scopes.len() - 1
     ck.scopes.push({})
-    let listed: usize? = if trailing: .None else: ck.src.child(n, PARAMETER_LIST)
-    match listed:
+    match p.params:
         .Some(list) =>
-            for p in ck.src.children(list):
-                if ck.src.kind(p) != PARAMETER:
+            let at: usize = 0
+            for c in ck.src.children(list):
+                if ck.src.kind(c) != PARAMETER:
                     return .Err("closure parameter form")
-                parameter(ck, p, &formals, &mut locals, &mut types)?
+                seen := match p.upto:
+                    .Some(k) =>
+                        if at < k: SEEN_LENT else: NOT_SEEN
+                    .None => SEEN
+                parameter(ck, c, seen, &formals, &mut locals, &mut types)?
+                at += 1
         .None => pass
     if locals.len() > FN_PARAMS:
         return .Err("closure with too many parameters")
-    let (ret, joins) = match ret_at:
+    let (ret, joins) = match p.ret:
         .Some(at) => (ck.written_ty(at)?, false)
         .None => ck.join_target(expected_ret)
-    let own = NONE
-    match name:
-        .Some(x) =>
-            own = ck.b.local(VOID, x, L_ASSIGNED, ck.syn(n))
-            ck.scopes[around_params][x] = own
+    if ck.names.pool.has_opaque(ret):
+        return .Err("opaque result of a local function")
+    let written = EMPTY_ROW
+    match p.row:
+        .Some(at) =>
+            written = ck.lowered(at, fn(l: &mut Lower, i: usize): row_of(l, .Some(i)))?
         .None => pass
+    let own = NONE
+    if p.name != NONE:
+        # The name's type before the body is that of its written parts.
+        let t = VOID
+        if p.ret.is_some():
+            t = signature(ck, &types, ret, written, suspends, expected_deps)?
+        own = ck.b.local(t, p.name, if p.fixed: L_ASSIGNED | L_SHORT else: L_ASSIGNED, ck.syn(n))
+        ck.scopes[around_params][p.name] = own
     mark := ck.b.open_sub(&locals)
-    ck.subs.push(OpenSub { mark, base })
+    ck.subs.push(OpenSub { mark, base, own })
     outer := replace(&mut ck.ret, ret)
     around := replace(&mut ck.loops, [])
-    ck.rows.push(Frame { kind: INFERRED })
+    let mut decides = Frame { kind: INFERRED }
+    if p.row.is_some() || p.upto.is_some():
+        # A default uses no provider (`fn.default.requirement-free`).
+        decides = Frame { kind: DECLARED, row: written }
+    ck.rows.push(decides)
     ck.suspends.push(suspends)
     open := ck.b.open_block()
-    let (tail, _) = ck.block_value(body, .Some(ret))?
+    let tail: u32? = .None
+    if ck.src.kind(p.body) == BLOCK:
+        let (value, _) = ck.block_value(p.body, .Some(ret))?
+        tail = value
+    else:
+        let (v, t) = ck.expr(p.body, .Some(ret))?
+        if ck.shallow(t) == NEVER:
+            return .Err("operand that never completes")
+        tail = .Some(ck.coerce(v, t, ret, p.body)?)
     root := ck.b.close_block(open, tail.unwrap_or(NONE), ret, ck.syn(n))
     ck.loops = around
     ck.ret = outer
@@ -196,10 +267,19 @@ fn closure_value(ck: &mut Ck, n: usize, want: u32?, name: u32?) -> Result[(Value
         return .Err("closure form")
     let .Some(sub) = ck.subs.pop() else:
         return .Err("closure form")
-    row := ck.names.pool.row(&frame.used)
-    deps := dependency_map(ck, &types, ret, expected_deps)?
-    params := ck.names.pool.list(&types)
-    sig := ck.names.pool.intern_ty(&.Fn(params, ret, row, suspends, FIXED, deps))
+    row := if frame.kind == INFERRED: ck.names.pool.row(&frame.used) else: written
+    sig := signature(ck, &types, ret, row, suspends, expected_deps)?
+    if own != NONE && ck.b.body.local_flags[usize(own)] & L_CAPTURED != 0:
+        # It calls itself, by the type its name had
+        # (`fn.closure.recursive-result`).
+        if p.ret.is_none():
+            return .Err("recursive closure without a result type")
+        if ck.b.body.local_ty[usize(own)] != sig:
+            return .Err("recursive closure whose row is inferred")
+        # The name is a shared cell made before the closure, and set after
+        # it (`fn.local.capture-rules`).
+        ck.b.set(own, NONE, ck.syn(n))
+        ck.add_flags(own, L_CAPTURED_ASSIGNED)
     captures_nothing_lent(ck, &sub.mark)?
     r := ck.b.close_sub(&sub.mark, root, sig, ck.syn(n))
     if sub.writes:
@@ -209,15 +289,30 @@ fn closure_value(ck: &mut Ck, n: usize, want: u32?, name: u32?) -> Result[(Value
         ck.close_join(ret)
     .Ok(((r, sig), own))
 
+fn signature(
+    ck: &mut Ck,
+    types: &List[u32],
+    ret: u32,
+    row: u32,
+    suspends: bool,
+    expected: u32,
+) -> Result[u32, Declined]:
+    deps := dependency_map(ck, types, ret, expected)?
+    params := ck.names.pool.list(types)
+    .Ok(ck.names.pool.intern_ty(&.Fn(params, ret, row, suspends, FIXED, deps)))
+
 fn parameter(
     ck: &mut Ck,
     p: usize,
+    seen: u8,
     formals: &List[u32],
     locals: &mut List[u32],
     types: &mut List[u32],
 ) -> Result[void, Declined]:
     let t = NONE
     for c in ck.src.children(p):
+        if ck.src.kind(c) == DEFAULT_VALUE && t != NONE:
+            continue
         if !is_type(ck.src.kind(c)) || t != NONE:
             return .Err("closure parameter form")
         for x in ck.src.tokens(c):
@@ -233,10 +328,17 @@ fn parameter(
     let .Some(at) = ck.src.name(p) else:
         return .Err("closure parameter form")
     name := ck.sym(at)
+    if ck.src.direct_token(p, ELLIPSIS).is_some():
+        return .Err("vararg of a local function")
+    if seen == NOT_SEEN:
+        hidden := ck.b.local(t, name, L_NOT_YET, ck.syn(p))
+        ck.scopes[ck.scopes.len() - 1][name] = hidden
+        return .Ok(())
     ck.bindable(name, at)?
     if ck.scopes[ck.scopes.len() - 1].contains_key(&name):
         return .Err("duplicate binding")
-    l := ck.b.local(t, name, L_PARAM, ck.syn(p))
+    lent := seen == SEEN_LENT && !ck.carry(t)?
+    l := ck.b.local(t, name, if lent: L_PARAM | L_VIEW else: L_PARAM, ck.syn(p))
     ck.scopes[ck.scopes.len() - 1][name] = l
     if ck.src.direct_token(p, KW_MUT).is_some():
         _ := ck.writable.insert(l)
@@ -446,6 +548,17 @@ fn reads_only(ck: &Ck, r: u32) -> bool:
 
 ## A call of the function value `f` (`Ck::call_value_form`).
 pub fn call_value(ck: &mut Ck, f0: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
+    call_with(ck, f0, .None, args, n)
+
+## [`call_value`], where `form` gives the names and defaults of a local
+## function's parameters.
+pub fn call_with(
+    ck: &mut Ck,
+    f0: Value,
+    form: Form?,
+    args: &List[usize],
+    n: usize,
+) -> Result[Value, Declined]:
     let (f, t) = f0
     match ck.ref_inner(t):
         .Some(inner) =>
@@ -483,7 +596,9 @@ pub fn call_value(ck: &mut Ck, f0: Value, args: &List[usize], n: usize) -> Resul
         return .Err("call of a function value with a vararg")
     let mut refs: List[u32] = []
     whole := args.len() == 1 && ck.src.kind(args[0]) == SPREAD_EXPR
-    if inputs == TUPLE:
+    if form.is_some():
+        refs = form.unwrap().placed(ck, &formals, args, n)?
+    else if inputs == TUPLE:
         if !whole:
             return .Err("inputs of an unknown arity")
         refs = spread_inputs(ck, args[0], formals[0])?

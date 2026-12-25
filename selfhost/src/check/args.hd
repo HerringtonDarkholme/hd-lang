@@ -10,6 +10,8 @@
 ## parameters.
 use pkg.check.body.{Ck, Declined, Member}
 use pkg.check.closures.{bounded, wanted}
+use pkg.check.lends.Lent
+use pkg.check.localfn.local_default
 use pkg.check.vararg.vararg
 use pkg.resolve.item.FnSig
 use pkg.resolve.names.HIDDEN
@@ -26,6 +28,8 @@ pub struct Formals:
     pub vars: List[u32]
     pub types: List[u32]
     pub open: List[bool]
+    ## A local function's defaults (`localfn.Form`).
+    pub hidden: List[(u32, u32)] = []
 
 ## The value of each parameter of `c` in order, with `recv` as the first.
 pub fn arguments(
@@ -95,7 +99,7 @@ pub fn arguments(
         if slots[k] == NONE:
             if !sig.defaults.get(k).unwrap_or(false):
                 return .Err("missing argument")
-            slots[k] = default(ck, c, f, &slots.slice(0, k), n)
+            slots[k] = default(ck, c, f, &slots.slice(0, k), n)?
     .Ok(slots)
 
 # The parameter that the named argument `e` supplies.
@@ -144,7 +148,30 @@ fn argument(ck: &mut Ck, c: &Member, f: &Formals, k: usize, e: usize) -> Result[
     ck.coerce(r, t, formal, e)
 
 # The call of the default of the parameter after `earlier`.
-fn default(ck: &mut Ck, c: &Member, f: &Formals, earlier: &List[u32], n: usize) -> u32:
+fn default(
+    ck: &mut Ck,
+    c: &Member,
+    f: &Formals,
+    earlier: &List[u32],
+    n: usize,
+) -> Result[u32, Declined]:
+    k := earlier.len()
+    # What the result may hold a loan of is not followed.
+    if ck.names.pool.ref_slots(f.types[k]) != 0:
+        return .Err("default argument that is a reference")
+    v := if f.hidden.is_empty():
+        declared_default(ck, c, f, earlier, n)
+    else:
+        local_default(ck, f.hidden[k], f.types[k], earlier, n)
+    for i in 0..k:
+        t := ck.infer.resolve(&mut ck.names.pool, f.types[i])
+        match ck.names.pool.get(t):
+            .Ref(_, excl, false) =>
+                ck.lent.push(Lent { arg: earlier[i], call: v, excl, receiver: false })
+            _ => pass
+    .Ok(v)
+
+fn declared_default(ck: &mut Ck, c: &Member, f: &Formals, earlier: &List[u32], n: usize) -> u32:
     k := earlier.len()
     body := ck.names.child(c.def, HIDDEN, ck.names.text(f.sig.params[k]._0))
     let mut targs: List[u32] = []
