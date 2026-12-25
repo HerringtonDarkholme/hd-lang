@@ -53,6 +53,8 @@ pub struct Tables:
     ## By impl and trait method.
     pub impl_methods: Map[(u32, u32), u32] = {}
     pub intrinsics: Map[u32, string] = {}
+    ## `std.rt.Drop` and its `drop`.
+    pub drop_items: (u32, u32)? = .None
 
 pub struct TableEnv:
     pub tables: Tables
@@ -174,7 +176,7 @@ impl ProgramEnv for TableEnv:
         SealedTraits {}
 
     fn drop_items(&self) -> (u32, u32)?:
-        .None
+        self.tables.drop_items
 
     fn copy_clone(&self) -> u32:
         NONE
