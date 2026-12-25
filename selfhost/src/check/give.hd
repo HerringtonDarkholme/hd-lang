@@ -7,13 +7,15 @@
 ## ([`ModIn.binds`]) those ([`write_cases`]), and only when the job
 ## asks for its facts ([`ModIn.facts`]) a length and their bytes
 ## (`check.facts_wire`): those of its headers and of its bodies that ended as
-## `CHECKED`, or as `REFUSED` when it asks for these too. Last its part of the
-## unit's generic calls ([`write_growth`]): a count, where each call that passes
-## a larger type starts and ends, and a blob that a `cycles` job reads, which is
-## empty when the module is its whole unit: its errors are then among its own.
-## Then for each body the index of its module in the unit, the row of its definition, what it is of that
-## (`pkg.check.part`) in a byte, its node or `NONE`, and how it ended, in a
-## byte:
+## `CHECKED`, or as `REFUSED` when it asks for these too. After them its part of
+## the unit's generic calls ([`write_growth`]): a count, where each call that
+## passes a larger type starts and ends, and a blob that a `cycles` job reads,
+## which is empty when the module is its whole unit: its errors are then among
+## its own. Last a blob, its summary (`check.summary`).
+##
+## Then for each body the index of its module in the unit, the row of its
+## definition, what it is of that (`pkg.check.part`) in a byte, its node or
+## `NONE`, and how it ended, in a byte:
 ##
 ## - `CHECKED`: the wire forms of its TIR (`pkg.tir.wire`) and of what it has
 ##   beside it (`write_beside`), each a length and its bytes. It has no
@@ -63,6 +65,7 @@ use pkg.check.noted.header_facts
 use pkg.check.plans.{plans_of, templates_of}
 use pkg.check.report.{encode_rows, in_order}
 use pkg.resolve.diag.Diag
+use pkg.check.summary.write_summary
 use pkg.resolve.item.encode_items
 use pkg.resolve.names.Names
 use pkg.resolve.unit.UnitOut
@@ -154,6 +157,11 @@ pub fn checked_bodies(
                     rows.u8(DECLINED)
                     rows.str(why)
     noted := [for f in &facts => write_facts(f, &mut tables, &names.paths)]
+    let mut summaries: List[List[u8]] = []
+    for (m, bodies) in &modules:
+        let mut w = writer()
+        write_summary(m, bodies, &mut tables, &mut w)
+        summaries.push(w.bytes)
     let mut out = writer()
     tables.write(&names.paths, &mut out)
     for k in 0..unit.mods.len():
@@ -175,6 +183,7 @@ pub fn checked_bodies(
         if unit.mods[k].facts.is_some():
             out.blob(&noted[k])
         write_growth(&parts[k], &mut out)
+        out.blob(&summaries[k])
     out.bytes.append(&mut rows.bytes)
     out.bytes
 

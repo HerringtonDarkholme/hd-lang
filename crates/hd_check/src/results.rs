@@ -1488,7 +1488,7 @@ pub fn module_diags(cx: &BodyCx<'_>) -> DiagBuf {
 /// One callable's inferred parts: what the module's items carry as its
 /// result type and row (`crates/hd_tir/DESIGN.md` §4.13.1), and for a
 /// C-bound method the sequences its parameters lend (`FnSig::spans`).
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Inferred {
     pub def: DefId,
     pub ret: Option<Ty>,

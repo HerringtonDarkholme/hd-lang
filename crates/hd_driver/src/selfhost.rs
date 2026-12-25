@@ -367,24 +367,8 @@ impl Session {
         let Some(installed) = installed().filter(|i| i.check) else {
             return Ok(None);
         };
-        let columns = Given::Unit(Box::default());
-        let ran = if installed.resolve {
-            self.run(installed, bundle(), columns, serve)
-        } else {
-            let stage = installed.runner.check();
-            let ran = stage.and_then(|mut stage| stage.run(bundle(), columns, &mut words(serve)));
-            hd_base::work::add(Counter::StageCalls, u64::from(ran.is_ok()));
-            ran
-        };
-        let given = ran
-            .and_then(|given| match given {
-                Given::Unit(columns) => {
-                    let [bodies, ..] = *columns;
-                    bodies.ok_or_else(|| "the stage gave no column 1".to_owned())
-                }
-                // ruled out: a job's columns stay the kind it was given.
-                Given::Syntax(_) => Err("a unit's job gave a file".to_owned()),
-            })
+        let given = self
+            .check_job(installed, bundle(), serve)
             .and_then(|bytes| {
                 crate::unit_stage::bodies(names, &bytes, modules)
                     .ok_or_else(|| "its bodies do not read".into())
@@ -395,6 +379,72 @@ impl Session {
                 format!("the ported `check` stage failed on unit {path}: {why}"),
             )
         })
+    }
+}
+
+impl Session {
+    /// The generic calls of a unit that grow without end, where `parts` holds
+    /// what the check stage gave of each of its modules
+    /// (`hd_check::ported::Growth`): the module's index there, the call's in
+    /// that part, and what is wrong.
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn growing_calls(
+        &self,
+        parts: &[&[u8]],
+    ) -> Result<Vec<(usize, usize, String)>, NotImplemented> {
+        let mut job = hd_base::wire::Writer::default();
+        job.bytes.extend_from_slice(b"cycles\n");
+        job.len_of(parts);
+        for part in parts {
+            job.blob(part);
+        }
+        let failed = |why: String| {
+            let what = format!("the ported `check` stage failed on a unit's generic calls: {why}");
+            NotImplemented::bug(Stage::PackageResult, what)
+        };
+        let installed = installed()
+            .filter(|i| i.check)
+            .ok_or_else(|| failed(NOT_INSTALLED.to_owned()))?;
+        let bytes = self
+            .check_job(installed, job.bytes, &mut |_| Vec::new())
+            .map_err(failed)?;
+        let mut r = hd_base::wire::Reader::new(&bytes);
+        let found = (0..r.count())
+            .map(|_| (r.u32() as usize, r.u32() as usize, r.str().to_owned()))
+            .collect();
+        if r.ok() && r.at_end() {
+            Ok(found)
+        } else {
+            Err(failed("its answer does not read".to_owned()))
+        }
+    }
+
+    /// The answer of the stage that checks bodies to `job`.
+    fn check_job(
+        &self,
+        installed: &Installed,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+    ) -> Result<Vec<u8>, String> {
+        let columns = Given::Unit(Box::default());
+        let ran = if installed.resolve {
+            self.run(installed, job, columns, serve)
+        } else {
+            let stage = installed.runner.check();
+            let ran = stage.and_then(|mut stage| stage.run(job, columns, &mut words(serve)));
+            hd_base::work::add(Counter::StageCalls, u64::from(ran.is_ok()));
+            ran
+        };
+        match ran? {
+            Given::Unit(columns) => {
+                let [answer, ..] = *columns;
+                answer.ok_or_else(|| "the stage gave no column 1".to_owned())
+            }
+            // ruled out: a job's columns stay the kind it was given.
+            Given::Syntax(_) => Err("a unit's job gave a file".to_owned()),
+        }
     }
 }
 

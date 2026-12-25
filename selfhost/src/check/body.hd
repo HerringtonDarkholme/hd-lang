@@ -155,7 +155,7 @@ use pkg.check.union.{
     union_named,
 }
 use pkg.check.remote.{public_exit, public_result, served_root}
-use pkg.check.late.refuse_late
+use pkg.check.late.{Gathered, refuse_late}
 use pkg.check.misuse.{
     discarded,
     hidden_field,
@@ -860,6 +860,8 @@ pub struct Module:
     # The module as its `tests:` block sees it, with the block's scope
     # (`names.tests.module-items`), when that is checked.
     pub tested: (*Module)? = .None
+    ## What its statements and bodies read and run, once they are checked.
+    pub gathered: *mut Gathered
     # Its test cases, once they are checked.
     pub cases: *mut Cases
 
@@ -1024,7 +1026,7 @@ pub fn checked_module(
     check_derivations(m, heads, &mut defaults)
     cases := check_cases(m, &registers, binds, &mut defaults)
     out.append(&mut defaults)
-    refuse_late(m, &mut out, &stmts, &starts)
+    *m.gathered = refuse_late(m, &mut out, &stmts, &starts)
     excuse_twice(m, heads, &mut out)
     settle(m, &mut out)
     m.cases.items = case_items(m, &cases, &out, binds)
@@ -1299,6 +1301,7 @@ fn opened(
         derivations: box(Derivations {}),
         layers: box(Layers::new()),
         notes: box(no_notes()),
+        gathered: box(Gathered {}),
         cases: box(Cases {}),
     }
     match within:
@@ -7605,8 +7608,6 @@ impl Ck:
                 for a in ck.names.pool.list_items(ck.b.body.extra[at]):
                     closed.push(ck.zonk(a)?)
                 ck.b.body.extra[at] = ck.names.pool.list(&closed)
-        if erring(&ck):
-            return .Err(REFUSED)
         settle_instances(&mut ck)?
         for l in 0..ck.b.body.local_ty.len():
             t := ck.b.body.local_ty[l]

@@ -302,6 +302,11 @@ pub fn checked_after(
     u := built.unit
     (checked_in(&unit, &built, unit.mods.len() - 1)._1, u.work)
 
+## The module `source` beside the modules `others`, and every body of it.
+pub fn module_after(others: List[(string, string)], source: string) -> (*Module, List[Checked]):
+    let (unit, built) = unit_after(others, source, false, .None)
+    checked_in(&unit, &built, unit.mods.len() - 1)
+
 ## The facts for the linter (`check.noted`) of the module `source` in a unit
 ## with the modules `others`, its tree, and what the check counted. `always`
 ## keeps those of a body with an error.
