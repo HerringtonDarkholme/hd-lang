@@ -867,6 +867,7 @@ impl Em<'_, '_, '_> {
                 return self.release_owned_ref(ls, t);
             }
             self.f.get(ls[0]);
+            self.f.addr_nonzero();
             self.f.op(crate::op::Op::If(wasm_encoder::BlockType::Empty));
             self.f.get(ls[0]);
             self.f.helper(Helper::ReleaseKnown);

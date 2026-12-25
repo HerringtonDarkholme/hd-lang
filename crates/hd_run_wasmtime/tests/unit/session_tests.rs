@@ -76,6 +76,8 @@ fn with_session_input(
 /// and the session they run in.
 struct Repl<'s> {
     session: &'s mut WasmtimeSession,
+    /// The std every build of the session uses.
+    std: &'s hd_driver::StandardLibrary,
     files: hd_project::MemorySources,
     next: u32,
     /// The text of each input the session keeps, and whether it ended
@@ -154,8 +156,12 @@ impl Repl<'_> {
         let n = self.next;
         let file = hd_project::repl_file(n);
         self.files.insert(&file, text);
-        let mut out =
-            build_linked_input(&self.files, &self.store, &self.metadata, &self.failed(), n);
+        let mut out = build_linked_host(
+            &hd_driver::Host::serial(self.std, &self.files, &self.store),
+            &self.metadata,
+            &self.failed(),
+            n,
+        );
         assert!(out.diags.is_empty(), "{file}: {}", out.render());
         Built {
             number: n,
@@ -243,6 +249,7 @@ struct Built {
 fn repl(session: &mut WasmtimeSession) -> Repl<'_> {
     Repl {
         session,
+        std: hd_testkit::std_library(),
         files: hd_project::MemorySources::default(),
         next: 0,
         kept: BTreeMap::new(),
@@ -1250,6 +1257,67 @@ fn a_long_session_rebuild_is_timed() {
     });
 }
 
+/// A module's init runs in the first input that uses the module. A binding
+/// that a later input is the first to read has its value there too, a
+/// constant's as a computed one's (`module.init.constant`), and an input
+/// after that reads what earlier ones wrote.
+#[test]
+fn a_constant_first_read_by_a_later_input_has_its_value() {
+    with_session(|session, io| {
+        let mut repl = repl(session);
+        repl.files.insert(
+            "limits.hd",
+            include_str!("programs/repl/a_constant_first_read_by_a_later_input_module.hd"),
+        );
+        let first = include_str!("programs/repl/a_constant_first_read_by_a_later_input_1.hd");
+        let read = include_str!("programs/repl/a_constant_first_read_by_a_later_input_2.hd");
+        assert_eq!(repl.input(first), Outcome::Exit(0), "{}", text(&io.err));
+        text(&io.out);
+        for calls in [6, 7] {
+            assert_eq!(repl.input(read), Outcome::Exit(0), "{}", text(&io.err));
+            assert_eq!(
+                text(&io.out),
+                format!("70000 true limits 2 4 4294967295 140000 {calls}\n")
+            );
+        }
+    });
+}
+
+/// The runtime's inits run in the session's base alone, so a constant of
+/// theirs that a later input is the first to read is stored by that input.
+/// std has such a constant only while no base code reads it, so this std
+/// gets one, `std.rt.memory`'s `PROBE`, and a module that reads it.
+#[test]
+fn a_later_input_first_reads_a_runtime_constant() {
+    let mut sources = hd_testkit::std_sources();
+    let memory = [
+        &*hd_project::SourceSet::text(&sources, "rt/memory.hd").expect("std.rt.memory"),
+        include_str!("programs/repl/a_later_input_first_reads_a_runtime_constant_memory.hd"),
+    ]
+    .concat();
+    sources.insert("rt/memory.hd", &memory);
+    let root = hd_project::SourceSet::text(&sources, "mod.hd").expect("std's root module");
+    let root = root.replace("    validate,\n", "    validate,\n    session_probe,\n");
+    sources.insert("mod.hd", &root);
+    sources.insert(
+        "session_probe.hd",
+        include_str!("programs/repl/a_later_input_first_reads_a_runtime_constant_std.hd"),
+    );
+    let std = hd_driver::StandardLibrary::new(
+        std::sync::Arc::new(sources),
+        hd_base::hash128(memory.as_bytes()),
+    );
+    with_session(|session, io| {
+        let mut repl = repl(session);
+        repl.std = &std;
+        assert_eq!(repl.input("+0\n"), Outcome::Exit(0), "{}", text(&io.err));
+        text(&io.out);
+        let read = include_str!("programs/repl/a_later_input_first_reads_a_runtime_constant.hd");
+        assert_eq!(repl.input(read), Outcome::Exit(0), "{}", text(&io.err));
+        assert_eq!(text(&io.out), "70000\n");
+    });
+}
+
 /// Old input code is bounded by live execution state, rather than by the
 /// number of inputs. The binding is deliberately outside the base module:
 /// it must survive reclamation of its defining instance as a host global.
@@ -2016,9 +2084,23 @@ fn build_linked_input(
     failed: &[u32],
     number: u32,
 ) -> hd_driver::Output {
-    let host = hd_testkit::serial_host(files, store);
+    build_linked_host(
+        &hd_testkit::serial_host(files, store),
+        metadata,
+        failed,
+        number,
+    )
+}
+
+/// [`build_linked_input`] on `host`, whose std the build uses.
+fn build_linked_host(
+    host: &hd_driver::Host<'_>,
+    metadata: &hd_driver::Session,
+    failed: &[u32],
+    number: u32,
+) -> hd_driver::Output {
     hd_driver::build_packages(
-        &host,
+        host,
         "app",
         &hd_driver::Packages {
             build_profile: hd_driver::BuildProfile::Checked,

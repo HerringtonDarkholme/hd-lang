@@ -1,0 +1,56 @@
+# @dump: stdout
+# @target: wasm64
+# @build: dev | checked | release
+# On Wasm64 each address std's runtime keeps is an 8-byte word, on the
+# heap that threads share (module.rt.thread.heap): the allocator's class
+# lists, page table, span headers and registry; the blocks a thread
+# frees for another heap's owner (module.rt.thread.alloc); a ring a
+# thread drops, which the cycle collector frees from its candidates; and
+# the spill map of more than 31 shared loans on one object. The checked
+# build's audit finds nothing leaked.
+use std.thread.{Scope, scope}
+
+struct Stop:
+    next: *mut Stop?
+
+struct Cell:
+    value: string
+
+# A ring of two boxes, garbage once the thread drops it.
+fn ring(n: u32) -> u32:
+    first := box(Stop { next: .None })
+    second := box(Stop { next: .Some(first) })
+    first.next = .Some(second)
+    n
+
+# Strings this thread's heap allocates; the joiner frees them.
+fn made(n: usize) -> List[string]:
+    [for i in 0..n => "item ${i} " + "x".repeat(i % 40)]
+
+# Thirty-three shared loans at once on each cell, the last ones past the
+# inline count.
+fn hold(ps: &List[*Cell], k: usize, n: usize) -> usize:
+    if k == ps.len():
+        return 0
+    p := ps[k]
+    r := &p.value
+    below := if n == 0: hold(ps, k + 1, 32) else: hold(ps, k, n - 1)
+    r.len() + below
+
+fn loans() -> usize:
+    let mut ps: List[*Cell] = []
+    for i in 0..5:
+        ps.push(box(Cell { value: "cell ${i}" }))
+    hold(&ps, 0, 32)
+
+pub fn main() -> void $ Console:
+    total := scope(fn(s: &mut Scope) -> usize:
+        lists := [for k in 0..4 => s.spawn(fn() -> List[string]: made(200 + k))]
+        rings := s.spawn(fn() -> u32: ring(3) + ring(4))
+        loaned := s.spawn(fn() -> usize: loans())
+        let mut sum: usize = 0
+        for handle in lists:
+            sum += handle.join().len()
+        sum + usize(rings.join()) + loaned.join()
+    )
+    println("total ${total}")

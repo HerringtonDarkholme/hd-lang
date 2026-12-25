@@ -329,10 +329,9 @@ fn fresh() -> List[i32]:
 >   %19 = Block - : never
 >   %20 = Scope %19 [] : never
 >   %21 = Block - : ()
->   %22 = Block - : ()
+>   %23 = Block - : ()
 >   %24 = Block - : ()
 >   %25 = Block - : ()
->   %26 = Block - : ()
 >   %27 = Block - : ()
 >   %28 = Block - : ()
 >   %29 = Block - : ()
@@ -345,22 +344,25 @@ fn fresh() -> List[i32]:
 >   %36 = Block - : ()
 >   %37 = Block - : ()
 >   %38 = Block - : ()
->   %39 = Block - : usize
->   %40 = Scope %39 [] : usize
->   %41 = NewStruct [%40] : Ptr[i32]
->   %42 = Read copy [$1] : usize
->   %43 = NewStruct [%41 %42] : Buffer[i32]
->   %44 = Break L1 %43 : never
->   %45 = Block - : Buffer[i32]
->   %46 = Scope %45 [] : Buffer[i32]
->   %47 = NewStruct [%46 0:usize] : List[i32]
->   %48 = Break L2 %47 : never
->   %49 = Block - : List[i32]
->   %50 = Scope %49 [] : List[i32]
->   %51 = Break L3 %50 : never
+>   %39 = Block - : ()
+>   %40 = Block - : ()
+>   %41 = Block - : ()
+>   %42 = Block - : usize
+>   %43 = Scope %42 [] : usize
+>   %44 = NewStruct [%43] : Ptr[i32]
+>   %45 = Read copy [$1] : usize
+>   %46 = NewStruct [%44 %45] : Buffer[i32]
+>   %47 = Break L1 %46 : never
+>   %48 = Block - : Buffer[i32]
+>   %49 = Scope %48 [] : Buffer[i32]
+>   %50 = NewStruct [%49 0:usize] : List[i32]
+>   %51 = Break L2 %50 : never
 >   %52 = Block - : List[i32]
 >   %53 = Scope %52 [] : List[i32]
->   %54 = Block %53 : List[i32]
+>   %54 = Break L3 %53 : never
+>   %55 = Block - : List[i32]
+>   %56 = Scope %55 [] : List[i32]
+>   %57 = Block %56 : List[i32]
 >   summary kept []
 
 fn declared(c: bool) -> usize:
