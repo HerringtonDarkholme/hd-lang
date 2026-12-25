@@ -7664,7 +7664,7 @@ impl Lower<'_, '_, '_> {
         }
     }
 
-    /// Attached docs use the same normalization and decorator handling as `hd_doc`.
+    /// Attached docs use the same normalization and decorator handling as `hd doc`.
     fn declaration_docs(
         &self,
         node: NodeRef<'_>,

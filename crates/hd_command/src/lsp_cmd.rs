@@ -27,6 +27,7 @@ use hd_lsp::{Location, Project, Projects, ResponseError, Server};
 use tower_lsp_server::jsonrpc::{Error, ErrorCode, Result};
 use tower_lsp_server::{LanguageServer, LspService};
 
+use crate::doc_stage::Documentation;
 use crate::formatter::{Formatter, Refused};
 use crate::{Wall, disk, executor, fail};
 
@@ -58,6 +59,7 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
             Refused::Stage(why) => why,
         })
     }));
+    let core = core.with_documentation(Documentation::default().entries());
     let core = Arc::new(Mutex::new(core));
     let shared = Arc::clone(&core);
     runtime.block_on(async move {
@@ -171,17 +173,14 @@ impl LanguageServer for Backend {
     }
 
     /// `completionItem/resolve`: the item's `data` is its key's words.
-    #[allow(
-        clippy::unused_async_trait_impl,
-        reason = "the trait's methods are async"
-    )]
     async fn completion_resolve(&self, item: CompletionItem) -> Result<CompletionItem> {
         let key = item
             .data
             .as_ref()
             .and_then(|d| serde_json::from_value::<Vec<u32>>(d.clone()).ok())
             .and_then(|words| ItemKey::from_words(&words));
-        Ok(lock(&self.core).completion_resolve(item, key.as_ref()))
+        self.analyze(move |core, _| core.completion_resolve(item, key.as_ref()))
+            .await
     }
 
     async fn goto_definition(

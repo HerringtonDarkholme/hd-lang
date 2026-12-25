@@ -57,7 +57,7 @@ body.repl-open .repl-toggle {
 }
 
 /* The dock slides up from the bottom edge and back down, with the same
-   easing and layout-move duration as the doc page (crates/hd_doc/ui
+   easing and layout-move duration as the doc page (crates/hd_command/doc-ui
    motion.ts); the toggle fades out while it is open. */
 @media (prefers-reduced-motion: no-preference) {
   body {

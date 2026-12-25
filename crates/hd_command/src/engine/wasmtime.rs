@@ -398,7 +398,7 @@ pub(crate) fn stage_runner(
             hd_stages::Program::Opt => {
                 loaded.opt = Some(stage::front::FrontStage::new("opt", image)?);
             }
-            hd_stages::Program::Format | hd_stages::Program::Diag => {
+            hd_stages::Program::Format | hd_stages::Program::Diag | hd_stages::Program::Doc => {
                 let tool = stage::front::FrontStage::new(stage.name(), image)?;
                 loaded.tool = Some((*stage, tool));
             }

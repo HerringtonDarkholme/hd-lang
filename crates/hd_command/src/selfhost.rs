@@ -129,6 +129,11 @@ fn load_tool(
     crate::engine::stage_runner(&[(program, &path)], &images_dir(), unusable)?.tool(program)
 }
 
+/// Starts the documentation's stage.
+pub(crate) fn start_doc() -> Result<Box<dyn Front>, String> {
+    start_tool(Program::Doc, hd_stages::DOC)
+}
+
 /// Where the `selfhost` package is.
 fn package_dir() -> PathBuf {
     std::env::var_os("HD_SELFHOST_PATH")
