@@ -13,6 +13,7 @@ use pkg.check.bounds.{CHOICE_BOUND, CHOICE_TRAIT_VALUE}
 use pkg.check.closures.captures_nothing_lent
 use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
+use pkg.check.lends.Lent
 use pkg.check.needs.row_at
 use pkg.resolve.item.FnSig
 use pkg.resolve.scope.ITEM
@@ -197,6 +198,8 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
         return .Err("value of an attributed function")
     if ck.names.module_of(c.def) == "std.meta":
         return .Err("value of a structure's handle")
+    if registers(ck, c.def):
+        return .Err("value of a test registration")
     match call.intrinsic:
         .Some(k) if !ck.plain_intrinsic(c.def, ck.names.text(k)) =>
             return .Err("value of an intrinsic")
@@ -328,6 +331,16 @@ fn bound(
     r := ck.b.call(&callee, &refs, &.None, f.result, syn)
     if f.suspends:
         ck.b.body.tags[usize(r)] = AWAIT
+    for k in 0..refs.len():
+        let lent = kind
+        if k > 0:
+            lent = match ck.names.pool.get(f.params[k - 1]):
+                .Ref(_, excl, counted) => .Some((excl, counted))
+                _ => .None
+        match lent:
+            .Some((excl, false)) =>
+                ck.lent.push(Lent { arg: refs[k], call: r, excl, receiver: k == 0 })
+            _ => pass
     root := ck.b.close_block(open, r, f.result, syn)
     captures_nothing_lent(ck, &mark)?
     v := ck.b.close_sub(&mark, root, f.ty, syn)

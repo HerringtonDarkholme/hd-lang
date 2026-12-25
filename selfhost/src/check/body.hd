@@ -37,6 +37,7 @@ use pkg.check.closures.{
     capture_modes,
     closure,
     fitted,
+    note_store_through,
     takes_closure,
     union_rows,
     named_closure,
@@ -91,6 +92,7 @@ use pkg.check.needs.{
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.Uses
 use pkg.check.skipped.Paths
+use pkg.check.promote.{Step, promoted_field}
 use pkg.check.suspend.{
     await_value,
     awaited,
@@ -868,6 +870,9 @@ pub struct Ck:
     pub lent: List[Lent] = []
     # The references that `box(..)` made.
     pub boxes: Set[u32] = Set::new()
+    # The closure written for a parameter that lets it capture local
+    # references (`ref.generic.outlives.argument`).
+    pub lending: usize? = .None
     # The functions of cold joins, which capture nothing.
     pub cold_joins: Set[u32] = Set::new()
     # The instructions made for interpolated values of an open type.
@@ -1885,6 +1890,7 @@ impl Ck:
                 proj.push(.Deref)
                 inner := self.infer.resolve(&mut self.names.pool, p.ty)
                 v = self.retype(v, inner, self.syn(s))
+                note_store_through(self, r)
                 .Value(r)
             .Global(def, ty) => .Global(def, ty)
         for (k, _) in &p.path:
@@ -2365,9 +2371,9 @@ impl Ck:
                 break
             let (v, t) = self.read_spot(&spot, self.syn(n))
             spot = Spot { root: .Deref(v, t), path: [], ty }
-        let (k, ft) = self.field_named(spot.ty, name)?
-        spot.path.push((k, ft))
-        spot.ty = ft
+        for (k, ft) in &self.field_path(spot.ty, name)?:
+            spot.path.push((k, ft))
+            spot.ty = ft
         .Ok(.Place(spot))
 
     # Reads a place: its root, then each field (`Ck::read_place`).
@@ -2632,7 +2638,8 @@ impl Ck:
                 let .Some(inner) = self.ref_inner(t) else:
                     break
                 t = inner
-            return .Ok(.Some(self.field_named(t, self.src.span_tokens(n)._1)?._1))
+            path := self.field_path(t, self.src.span_tokens(n)._1)?
+            return .Ok(.Some(path[path.len() - 1]._1))
         if kind == DEREF_EXPR:
             let .Some(t) = self.peek(self.parts(n)[0])? else:
                 return .Ok(.None)
@@ -2848,8 +2855,27 @@ impl Ck:
         let t = self.infer.resolve(&mut self.names.pool, t0)
         while self.ref_inner(t).is_some():
             (r, t) = self.deref(r, t, self.syn(at._0))
-        let (k, ft) = self.field_named(t, name)?
-        .Ok((self.field_read(r, k, ft, self.syn(at._1)), ft))
+        for (k, ft) in &self.field_path(t, name)?:
+            r = self.field_read(r, k, ft, self.syn(at._1))
+            t = ft
+        .Ok((r, t))
+
+    # The steps from the struct or tuple type `t` to its field `name`: more
+    # than one where an embedded part gives it (`names.promoted.path`).
+    pub fn field_path(&mut self, t0: u32, name: u32) -> Result[List[Step], Declined]:
+        t := self.infer.resolve(&mut self.names.pool, t0)
+        sym := self.sym(name)
+        match self.names.pool.get(t):
+            .Adt(.Declared(def), _) =>
+                match self.m.u.item(def):
+                    .Some(item) =>
+                        match &item.data:
+                            .Struct(fields, _) if self.field_index(def, fields, sym).is_none() =>
+                                return promoted_field(self, t, sym).ok_or("unknown field")
+                            _ => pass
+                    .None => pass
+            _ => pass
+        .Ok([self.field_named(t, name)?])
 
     # The index and type of the field `name` of the struct or tuple type
     # `t`.
@@ -2870,7 +2896,7 @@ impl Ck:
                     return .Err("field of no struct")
                 sym := self.sym(name)
                 let .Some(k) = self.field_index(def, fields, sym) else:
-                    return .Err("promoted or unknown field")
+                    return .Err("unknown field")
                 f := &fields[usize(k)]
                 if !self.visible(def, f):
                     return .Err("private field")

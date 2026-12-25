@@ -125,14 +125,19 @@ fn unnamed(ck: &Ck, f: &Formals, skip: usize, at: usize, args: &List[usize]) -> 
 fn argument(ck: &mut Ck, c: &Member, f: &Formals, k: usize, e: usize) -> Result[u32, Declined]:
     formal := f.types[k]
     joins := f.open[k] && !ck.is_open(formal)
-    takes := wanted(ck, c, &f.sig.generics, f.sig.params[k]._1, &f.vars)?
+    takes := wanted(ck, c, &f.sig, f.sig.params[k]._1, &f.vars)?
     written := ck.src.kind(ck.unwrapped(e))
     literal := written == CLOSURE_EXPR || written == BLOCK
     let hint = formal
     match &takes:
         .Some(w) if literal => hint = w.ty
         _ => pass
+    around := ck.lending
+    match &takes:
+        .Some(w) if w.scoped && literal => ck.lending = .Some(e)
+        _ => pass
     let (r, t) = ck.expr(e, .Some(hint))?
+    ck.lending = around
     if ck.shallow(t) == NEVER || ck.shallow(t) == VOID:
         return .Err("argument without a value")
     match &takes:
