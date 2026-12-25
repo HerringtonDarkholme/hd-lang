@@ -107,7 +107,8 @@ pub struct FactBodies:
 ## The bodies of the facts of `places`, hidden methods of `owner`, whose
 ## parameters are its item's, each with a `prefix` before its place's name.
 ## They join `out`. With `base`, a place that no line edits keeps the body it
-## has there. A fact that the port leaves declines them all.
+## has there. A fact that the port leaves declines them all: only its place's
+## body joins `out` then, with the reason.
 pub fn place_bodies(
     m: *Module,
     owner: (u32, usize),
@@ -116,10 +117,27 @@ pub fn place_bodies(
     base: FactBodies?,
     out: &mut List[Checked],
 ) -> Result[FactBodies, Declined]:
+    let made: *mut List[Checked] = box([])
+    all := every_place(m, owner, prefix, places, base, made)
+    if all.is_err():
+        # The place that failed is the last one checked.
+        out.extend(made.pop())
+    else:
+        out.append(&mut *made)
+    all
+
+# The bodies of `places`, which join `made` up to the first that fails.
+fn every_place(
+    m: *Module,
+    owner: (u32, usize),
+    prefix: string,
+    places: &Places,
+    base: FactBodies?,
+    made: *mut List[Checked],
+) -> Result[FactBodies, Declined]:
     let (def, node) = owner
     let .Some(item) = m.u.item(def) else:
         return .Err("derivation without its item")
-    let mut made: List[Checked] = []
     let mut body = fn(place: &Place, known: u32?) -> Result[u32?, Declined]:
         if base.is_some() && !place.edited:
             return .Ok(known)
@@ -136,11 +154,13 @@ pub fn place_bodies(
         # The check of the declaration reports the errors of its facts
         # (`check.declared`), once whatever derives from it.
         let (body, _) = outcome(m, at, checked)
-        given := body?
-        made.push(
-            Checked { def: at, node, body: .Ok(given), kind: FACT, part: DERIVED, uses, taken },
-        )
-        .Ok(.Some(at))
+        let why: Declined? = match &body:
+            .Ok(_) => .None
+            .Err(w) => .Some(w.clone())
+        made.push(Checked { def: at, node, body, kind: FACT, part: DERIVED, uses, taken })
+        match why:
+            .Some(w) => .Err(w)
+            .None => .Ok(.Some(at))
     kept := base.clone().unwrap_or(FactBodies {})
     let mut all = FactBodies { of_type: body(&places.of_type, kept.of_type)? }
     for v in 0..places.variants.len():
@@ -152,7 +172,6 @@ pub fn place_bodies(
             known := if v < kept.members.len(): kept.members[v][i] else: .None
             members.push(body(&places.members[v][i], known)?)
         all.members.push(members)
-    out.append(&mut made)
     .Ok(all)
 
 ## A derivation of the trait `trait_def` for a struct or enum: a derived
@@ -670,3 +689,10 @@ tests:
                 "C 2 self1 0: _0 List[P] positional self1",
             ],
         )
+
+    it("gives the reason of the one place that it leaves, and no body beside it"):
+        got := facts_of(
+            "@derive(Listed)\n@one()\nstruct P:\n    @two(1)\n    x: i32\n    @three()\n    y: i32\n",
+        )
+        assert_equal(got.len(), 1)
+        assert(got[0].starts_with("P.member facts 0 0: "), reason=got[0])

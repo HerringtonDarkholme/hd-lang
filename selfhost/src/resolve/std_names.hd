@@ -1,0 +1,120 @@
+## The import index of the whole of std: its public names and modules, for
+## a hint about a name no `use` brought in (`hd_driver::import_hints`). Like
+## rust-analyzer's `ImportMap`, it reads names and re-exports and no type or
+## body. Std may hold modules the run builds no interface of, so the index
+## reads every module's declarations rather than interfaces.
+use pkg.resolve.hints.{Home, ImportIndex}
+use pkg.resolve.known.{CORE_MODULE, runtime_module}
+use pkg.resolve.resolver.{hidden_prefix, public_exports}
+use pkg.resolve.uses.use_decls
+use pkg.resolve.world.{Answers, Questions, Store, UnitIn, new_store, read_job}
+
+## The index, built from the modules the driver names. The driver keeps
+## its rows for later runs, so this happens once for one std.
+pub fn std_index(live: *mut dyn Questions) -> *ImportIndex:
+    store := new_store()
+    let (_, taken) = read_job(store.names, live, live.ask("std", "names").to_utf8())
+    let mut unit = taken
+    index := box(index_of(&mut unit, store))
+    live.keep_index(index)
+    index
+
+## The index of `unit`, whose modules are all of std's.
+##
+## Cost: one pass over the modules' declarations and uses, each link of a
+## `pub use` chain once, and one probe per segment of an export's module.
+pub fn index_of(unit: &mut UnitIn, store: *mut Store) -> ImportIndex:
+    # Std answers for itself: no other unit is there to ask.
+    let mut world = Answers {}
+    for m in &unit.mods:
+        world.unit[m.path] = unit.path
+        world.usable[m.path] = true
+        world.test[m.path] = false
+        world.published[m.path] = 0
+    # A parent publishes a child by its own grouped `pub use`
+    # (`module.vis.parent`).
+    for m in &unit.mods:
+        for u in use_decls(m.src, &m.roots):
+            if !u.public || u.module() != m.path:
+                continue
+            for group in u.group:
+                for g in group:
+                    child := "${m.path}.${g.name}"
+                    if world.published.contains_key(&child):
+                        world.published[child] = 1
+    unit.answers = world
+    let (exports, resolver) = public_exports(unit, store)
+    let mut r = resolver
+    let mut index = ImportIndex {}
+    let mut modules: Map[string, bool] = {}
+    for e in exports:
+        # Only the path has to be public: a public re-export makes a
+        # runtime declaration available.
+        if !e.module.starts_with("std.") || runtime_module(e.module):
+            continue
+        path := [for s in e.module.split(".") => s]
+        if hidden_prefix(&mut r, "", &path).is_some():
+            continue
+        if !modules.contains_key(&e.module):
+            modules[e.module] = true
+            index.add_module(e.module)
+        declared := store.names.module_of(e.def)
+        reexport := if declared == CORE_MODULE: e.module == CORE_MODULE else: declared != e.module
+        index.add(e.name, Home { module: e.module, declared, reexport })
+    index
+
+tests:
+    use pkg.resolve.world.read_bundle
+
+    fn index(modules: &List[(string, string)]) -> ImportIndex:
+        store := new_store()
+        let mut bundle = "unit std\n"
+        for (path, text) in modules:
+            bundle += "module $path 0 ${text.len()}\n$text\nroots std $path std none 0\n"
+        match read_bundle(store.names, (bundle + "end\n").to_utf8()):
+            .Ok(units) =>
+                let mut unit = units[0].clone()
+                index_of(&mut unit, store)
+            .Err(message) => panic(message)
+
+    it("a hint names public paths only, and a declaration's own module first"):
+        i := index(
+            &[
+                ("std", "pub use self.{text, encoding, cmp, rt}\n"),
+                ("std.text", "pub struct Builder:\n    n: i32\nstruct Hidden:\n    n: i32\n"),
+                ("std.cmp", "pub fn max() -> i32: 1\npub use std.text.{Builder}\n"),
+                ("std.encoding", "pub use self.{json}\npub use std.encoding.inner.{Wire}\n"),
+                ("std.encoding.json", "pub fn max() -> i32: 2\n"),
+                ("std.encoding.inner", "pub struct Wire:\n    n: i32\npub fn deep() -> i32: 3\n"),
+                ("std.rt", "pub fn start() -> i32: 4\n"),
+            ],
+        )
+        # `std.cmp` re-exports it, `std.text` declares it.
+        assert_equal(i.hint("Builder").path, .Some("std.text.Builder"))
+        # Its module is private, so its public path is the re-export.
+        assert_equal(i.hint("Wire").path, .Some("std.encoding.Wire"))
+        # A module by its last segment.
+        assert_equal(i.hint("json").path, .Some("std.encoding.json"))
+        # Two homes: the text names both, and no `use` is offered.
+        assert_equal(i.hint("max").path, .None)
+        assert(i.hint("max").text.contains("`std.cmp`, `std.encoding.json`"))
+        # A private name, one only a private module exports, and one of the
+        # compiler's runtime have no hint.
+        for name in ["Hidden", "deep", "start", "inner"]:
+            assert_equal(i.hint(name).text, "")
+
+    it("the rows of an index make the same index"):
+        i := index(
+            &[
+                ("std", "pub use self.{a, b}\n"),
+                ("std.a", "pub fn one() -> i32: 1\n"),
+                ("std.b", "pub use std.a.{one}\npub fn two() -> i32: 2\n"),
+            ],
+        )
+        let mut back = ImportIndex {}
+        for row in i.rows().split("\n"):
+            back.add_row([for w in row.split(" ") => w])
+        assert_equal(back.rows(), i.rows())
+        for name in ["one", "two", "a", "b"]:
+            assert(i.hint(name).path.is_some())
+            assert_equal(back.hint(name), i.hint(name))

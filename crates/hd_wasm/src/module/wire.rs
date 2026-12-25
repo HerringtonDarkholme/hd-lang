@@ -31,8 +31,8 @@ use crate::rt::Helper;
 /// The writer of a unit: its bytes, and the types they name by index.
 #[derive(Default)]
 pub(crate) struct Out {
-    pub(super) w: Writer,
-    pub(super) tys: Vec<Ty>,
+    pub(crate) w: Writer,
+    pub(crate) tys: Vec<Ty>,
     ty_at: hd_base::HashMap<Ty, u32>,
     /// The unit names something the module numbers: it is not stored.
     pub(super) unstorable: bool,
@@ -43,6 +43,16 @@ impl Out {
     /// (`super::fold`).
     pub(crate) fn bytes(&self) -> &[u8] {
         &self.w.bytes
+    }
+
+    /// Type `t`'s index among the types named so far.
+    pub(crate) fn ty(&mut self, t: Ty) -> u32 {
+        let next = u32::try_from(self.tys.len()).unwrap_or(u32::MAX);
+        let at = *self.ty_at.entry(t).or_insert(next);
+        if at == next {
+            self.tys.push(t);
+        }
+        at
     }
 }
 
@@ -219,11 +229,7 @@ impl Wire for &'static str {
 }
 impl Wire for Ty {
     fn put(&self, o: &mut Out) {
-        let next = u32::try_from(o.tys.len()).unwrap_or(u32::MAX);
-        let at = *o.ty_at.entry(*self).or_insert(next);
-        if at == next {
-            o.tys.push(*self);
-        }
+        let at = o.ty(*self);
         o.w.u32(at);
     }
     fn get(i: &mut In<'_>) -> Option<Self> {

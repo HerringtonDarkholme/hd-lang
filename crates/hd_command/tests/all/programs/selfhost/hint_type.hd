@@ -1,0 +1,5 @@
+pub struct Report:
+    text: StringBuilder
+
+pub fn main() -> void:
+    pass

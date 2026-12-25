@@ -1,0 +1,90 @@
+## Bodies evaluated once: a `@fact`'s and a handle constant's (`OnceCell`
+## in `crates/hd_wasm/src/emit.rs`). The first call stores its result in
+## globals and every later one reads them, as rustc's queries memoize a
+## result behind their key. A fact's flag is 2 while its body runs, so a
+## fact that reads itself panics.
+use pkg.emit.code.I32
+use pkg.emit.emitter.Em
+use pkg.emit.op
+use pkg.emit.own
+use pkg.emit.own.count_locals
+use pkg.emit.request.CHECKED
+use pkg.emit.sym.{Global, Helper, Import, Sym}
+use pkg.emit.unit.StoredBinding
+use pkg.tir.body.{KIND_FACT, KIND_HANDLE}
+
+## Where a count statement stands (`ir::count::At`), and its part.
+let AT_READ: u32 = 5
+let AT_WRITE: u32 = 6
+let PART_RESULT: u32 = 0
+
+let ALL_ONES: u32 = 0xFFFF_FFFF
+
+## Whether the function is a once-evaluated body.
+pub fn applies(em: &Em) -> bool:
+    em.sub == 0 && (em.b.kind == KIND_FACT || em.b.kind == KIND_HANDLE)
+
+fn global(em: &Em, results: &List[u8], k: usize) -> Global:
+    .Storage(em.key, u32(k), results.get(k).unwrap_or(I32))
+
+fn note() -> Sym:
+    .Import(Import { module: "hd:rt", name: "fact", params: [I32], results: [] })
+
+## The way in (`OnceCell::enter`): a value already there returns, with a
+## count of its own.
+pub fn enter(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
+    n := results.len()
+    if em.link.on(CHECKED):
+        # A checked run's teardown releases the result and clears the cell.
+        let mut vals = results.clone()
+        vals.push(I32)
+        counted := own.counted(em, ret)?
+        em.code.unit.edits.push(.Stored(em.key, StoredBinding { vals, counted, slot: .None }))
+    em.code.global_get(global(em, results, n))
+    em.code.i32(1)
+    em.code.op(op.I32_EQ)
+    em.code.block(op.IF)
+    held := [for v in results => em.code.local(*v)]
+    for k in 0..n:
+        em.code.global_get(global(em, results, k))
+        em.code.set(held[k])
+    if own.states(em, AT_READ, PART_RESULT):
+        count_locals(em, &held, ret, true)?
+    for l in &held:
+        em.code.get(*l)
+    em.code.op(op.RETURN)
+    em.code.op(op.END)
+    if em.b.kind != KIND_FACT:
+        return .Ok(())
+    label := em.b.label.bytes().collect::[List[u8]]()
+    len := u32(label.len())
+    em.code.string_address(label, true)
+    em.code.addr(len)
+    em.code.helper(Helper.ToBuf)
+    em.code.call(note())
+    em.code.global_get(global(em, results, n))
+    em.code.trap_if("reentrant-evaluation: the fact reads itself")
+    em.code.i32(2)
+    em.code.global_set(global(em, results, n))
+    em.forbid_by(1)
+    .Ok(())
+
+## The way out, past the one exit (`OnceCell::leave`): the globals take a
+## copy of the result, which has its caller's count.
+pub fn leave(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
+    held := [for v in results => em.code.local(*v)]
+    em.set_all(&held)
+    if own.states(em, AT_WRITE, PART_RESULT):
+        count_locals(em, &held, ret, true)?
+    for k in 0..held.len():
+        em.code.get(held[k])
+        em.code.global_set(global(em, results, k))
+    em.code.i32(1)
+    em.code.global_set(global(em, results, held.len()))
+    if em.b.kind == KIND_FACT:
+        em.code.i32(ALL_ONES)
+        em.code.call(note())
+        em.forbid_by(ALL_ONES)
+    for l in &held:
+        em.code.get(*l)
+    .Ok(())

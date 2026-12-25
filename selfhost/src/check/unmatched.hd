@@ -53,8 +53,6 @@ pub fn tuple_fits(ck: &mut Ck, p: usize, t: u32, seen: &mut Patterns) -> Result[
             else if rest == NONE && spread:
                 "$found has no rest element to spread"
             else if elems.len() == fixed:
-                if spread:
-                    return .Err("rest tuple type")
                 return .Ok(true)
             else if spread:
                 "the tuple takes ${elems.len()} patterns before its spread, found $fixed"

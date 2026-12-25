@@ -256,18 +256,8 @@ pub fn stand_in(ck: &mut Ck, v: u32, want: u32, n: usize) -> Result[u32, Decline
 ## `types.num.narrowing`), or declines what may be another error or a
 ## conversion that this port does not make.
 pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Declined]:
-    g := ck.infer.resolve(&mut ck.names.pool, got)
-    w := ck.infer.resolve(&mut ck.names.pool, want)
-    if (
-        ck.names.pool.has_assoc(g)
-        || ck.names.pool.has_assoc(w)
-        || ck.names.pool.has_opaque(g)
-        || ck.names.pool.has_opaque(w)
-    ):
-        return .Err("type-mismatch: projection or opaque type")
-    for t in [g, w]:
-        if ck.names.pool.has_infer(t) && !(ck.is_open(t) && ck.class(t) != GENERAL):
-            return .Err("type-mismatch: type still open")
+    g := settled_type(ck, got)?
+    w := settled_type(ck, want)?
     what := position(ck, n)
     operand := what == "operand" || what == "range bound"
     # What a value is, by its head alone: two of different heads differ
@@ -877,6 +867,14 @@ tests:
 15 type-mismatch: in pattern: expected (), found i32
 19 type-mismatch: in spread: the remaining inputs are 2 values, found (usize, usize, usize)
 19 type-mismatch: in spread: expected a tuple, found bool""",
+        )
+
+    it("reports values of another number than a vararg's tuple once"):
+        source := "fn pair(xs...: (i32, i32)) -> i32: 1\n\nfn f() -> i32: pair(true) + pair(1, true)\n"
+        assert_equal(
+            errors(source),
+            """3 type-mismatch: in argument: expected (i32, i32), found (bool,)
+3 type-mismatch: in argument: expected i32, found bool""",
         )
 
     it("reports a value where a reference stands"):

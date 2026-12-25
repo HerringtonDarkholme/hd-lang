@@ -48,7 +48,7 @@ mod closure;
 mod const_value;
 pub(crate) mod control;
 mod count;
-mod ctx;
+pub(crate) mod ctx;
 pub(crate) mod payload;
 pub(crate) use ctx::ctx_lookup;
 pub(crate) use ctx::key_id;

@@ -1,0 +1,254 @@
+## Requirement rows and provider contexts: a port of
+## `crates/hd_wasm/src/emit/ctx.rs`. A provider is a trait value, its data
+## and its vtable. A function takes one for each key its row lists itself,
+## then one context of its row parameters' keys; a function value's code
+## takes one context, whatever its row. A context is a counted buffer of
+## entries, each a key's id and a provider, searched by id from the front,
+## as GHC passes a dictionary for each class constraint.
+##
+## Cost: each key of a call's row once, and the providers in scope for each.
+use pkg.emit.code.{HEAP, I64}
+use pkg.emit.count.count_address
+use pkg.emit.emitter.Em
+use pkg.emit.op
+use pkg.emit.op.mem
+use pkg.emit.own.operation
+use pkg.emit.request.{ROW_PARAMS, Row}
+use pkg.emit.sym.Helper
+use pkg.tir.body.Providers as Footer
+use pkg.tir.tag
+use pkg.types.intern.NONE
+
+## The offset of an entry's provider from a context, past its key's id
+## (`rt::CTX_DATA`).
+let DATA: u32 = 24
+
+## The count statement's part that a context's entries are
+## (`ir::count::Part::Row`).
+let PART_ROW: u32 = 2
+
+## The providers in scope, the innermost last, each by the locals of its
+## data and its vtable; the context of the open row; and how many
+## providers the function took itself.
+pub struct Providers:
+    known: List[(u32, (u32, u32))]
+    context: u32?
+    base: usize
+
+impl Providers:
+    pub fn none() -> Providers:
+        Providers { known: [], context: .None, base: 0 }
+
+    pub fn enter(&mut self, key: u32, at: (u32, u32)) -> void:
+        self.known.push((key, at))
+
+## The result type of function value type `t`, and whether it suspends.
+pub fn signature(em: &Em, t: u32) -> Result[(u32, bool), string]:
+    let (_, result, suspends) = function(em, t)?
+    .Ok((result, suspends))
+
+## The parameter list, result and suspension of function value type `t`.
+pub fn function(em: &Em, t: u32) -> Result[(u32, u32, bool), string]:
+    view := match em.link.cx.pool.get(t):
+        .Closure(_, _, _, sig, _, _) => sig
+        _ => t
+    match em.link.cx.pool.get(em.link.cx.strip(view)):
+        .Fn(params, result, _, suspends, _, _) => .Ok((params, result, suspends))
+        _ => .Err("a call of no function type")
+
+fn row_of(em: &Em, t: u32) -> Result[Row, string]:
+    match em.link.fn_rows.get(&t):
+        .Some(r) => .Ok(r.copy())
+        .None => .Err("a function type of no row")
+
+## Learns what the function's context holds: the row of the closure that
+## `made_by` makes, or a function's open row.
+pub fn open(em: &mut Em, made_by: u32, context: u32?) -> Result[Row, string]:
+    em.scope.base = em.scope.known.len()
+    if em.sub == 0:
+        em.scope.context = context
+        return .Ok(Row::empty())
+    row := row_of(em, em.b.ty[usize(made_by)])?
+    if row.open:
+        em.scope.context = context
+    .Ok(row)
+
+## Reads the closure's own row from its context.
+pub fn enter(em: &mut Em, context: u32, row: &Row) -> void:
+    for k in &row.keys:
+        at := look_up(em, context, *k)
+        em.scope.enter(*k, at)
+    em.scope.base = em.scope.known.len()
+
+## The provider of key `k` in the context that local `c` holds
+## (`ctx::ctx_lookup`), lent by it: the locals of its data and its vtable.
+fn look_up(em: &mut Em, c: u32, k: u32) -> (u32, u32):
+    at := em.code.local(em.code.ptr())
+    d := em.code.local(em.code.ptr())
+    v := em.code.local(em.code.ptr())
+    em.code.get(c)
+    em.code.i64(em.link.key_ids[&k])
+    em.code.helper(Helper.CtxFind)
+    em.code.set(at)
+    em.code.get(at)
+    em.code.addr_load(DATA)
+    em.code.set(d)
+    em.code.get(at)
+    em.code.addr_load(DATA + address_bytes(em))
+    em.code.set(v)
+    (d, v)
+
+fn address_bytes(em: &Em) -> u32:
+    if em.link.cx.wasm64: 8 else: 4
+
+## The innermost provider of key `k` (`Em::provider`): one in scope, else
+## the open context's.
+fn provider(em: &mut Em, k: u32) -> Result[(u32, u32), string]:
+    let n = em.scope.known.len()
+    while n > 0:
+        n -= 1
+        let (key, at) = em.scope.known[n]
+        if key == k:
+            return .Ok(at)
+    match em.scope.context:
+        .Some(c) => .Ok(look_up(em, c, k))
+        .None => .Err("a key of no provider")
+
+## The providers call `i` names itself, by key.
+fn named(em: &Em, i: u32) -> Map[u32, u32]:
+    let mut pairs: Map[u32, u32] = {}
+    match em.b.call_providers(usize(i)):
+        .Pairs(start, len) =>
+            for k in 0..usize(len) / 2:
+                at := usize(start) + 2 * k
+                if !pairs.contains_key(&em.b.extra[at]):
+                    pairs[em.b.extra[at]] = em.b.extra[at + 1]
+        _ => pass
+    pairs
+
+## The provider of `k` for call `i`, whose own ones are `pairs`
+## (`Em::call_provider`).
+fn for_call(em: &mut Em, i: u32, k: u32, pairs: &Map[u32, u32]) -> Result[(u32, u32), string]:
+    match em.b.call_providers(usize(i)):
+        .Context(v) =>
+            c := em.code.local(em.code.ptr())
+            em.comp(v, 0)?
+            em.code.set(c)
+            return .Ok(look_up(em, c, k))
+        _ => pass
+    let .Some(v) = pairs.get(&k).copied() else:
+        return provider(em, k)
+    d := em.code.local(em.code.ptr())
+    t := em.code.local(em.code.ptr())
+    em.comp(v, 0)?
+    em.code.set(d)
+    em.comp(v, 1)?
+    em.code.set(t)
+    .Ok((d, t))
+
+## Adds the keys of the providers in scope over an open context: the
+## nearer provider wins (`Em::scope_keys`).
+fn scope_keys(em: &Em, keys: &mut List[u32]) -> void:
+    if em.scope.context.is_none():
+        return
+    let mut seen: Map[u32, bool] = {}
+    for k in keys.iter():
+        seen[*k] = true
+    let n = em.scope.known.len()
+    while n > em.scope.base:
+        n -= 1
+        k := em.scope.known[n]._0
+        if !seen.contains_key(&k):
+            seen[k] = true
+            keys.push(k)
+
+## Pushes the providers a call of callee `at` takes, and its context
+## (`Em::push_call_providers`): the local of one it built, to release after
+## the call.
+pub fn pass_to(em: &mut Em, i: u32, at: u32) -> Result[u32?, string]:
+    c := &em.link.callees[usize(at)]
+    keys := c.row.clone()
+    takes := c.flags & ROW_PARAMS != 0
+    let mut row = c.param_row.copy()
+    if !keys.is_empty():
+        pairs := named(em, i)
+        for k in &keys:
+            let (d, v) = for_call(em, i, *k, &pairs)?
+            em.code.get(d)
+            em.code.get(v)
+    if !takes:
+        return .Ok(.None)
+    if row.open:
+        scope_keys(em, &mut row.keys)
+    context(em, i, &row)
+
+## Pushes the context a call of a function value of type `t` passes
+## (`Em::push_fn_ctx`).
+pub fn pass_to_value(em: &mut Em, i: u32, t: u32) -> Result[u32?, string]:
+    let mut row = row_of(em, t)?
+    if row.open:
+        scope_keys(em, &mut row.keys)
+    context(em, i, &row)
+
+## Pushes a context of `row`'s keys, each with its innermost provider, in
+## front of the open context when the row is open (`Em::push_ctx_of`): the
+## open context itself for no key, and 0 when there is neither.
+fn context(em: &mut Em, i: u32, row: &Row) -> Result[u32?, string]:
+    let base: u32? = .None
+    if row.open:
+        base = em.scope.context
+        match em.b.call_providers(usize(i)):
+            .Context(v) =>
+                c := em.code.local(em.code.ptr())
+                em.comp(v, 0)?
+                em.code.set(c)
+                base = .Some(c)
+            _ => pass
+    if row.keys.is_empty():
+        match base:
+            .Some(c) => em.code.get(c)
+            .None => em.code.addr(0)
+        return .Ok(.None)
+    if !operation(em, i, tag.RETAIN, PART_ROW, 0):
+        return .Err("a context that states no count")
+    pairs := named(em, i)
+    let mut provs: List[(u32, u32)] = []
+    for k in &row.keys:
+        provs.push(for_call(em, i, *k, &pairs)?)
+    c := em.code.local(em.code.ptr())
+    em.code.i32(u32(row.keys.len()))
+    match base:
+        .Some(b) => em.code.get(b)
+        .None => em.code.addr(0)
+    em.code.helper(Helper.CtxNew)
+    em.code.set(c)
+    for j in 0..row.keys.len():
+        fill(em, c, u32(j), row.keys[j], provs[j])
+    em.code.get(c)
+    .Ok(.Some(c))
+
+## Writes entry `j` of the new context in local `c`: key `k` and a copy of
+## the provider `at` (`Em::fill_entry`).
+fn fill(em: &mut Em, c: u32, j: u32, k: u32, at: (u32, u32)) -> void:
+    word := address_bytes(em)
+    off := DATA + (8 + 2 * word) * j
+    let (d, v) = at
+    em.code.get(c)
+    em.code.i64(em.link.key_ids[&k])
+    em.code.put(mem(op.I64_STORE, u64(off - 8), 3, HEAP))
+    em.code.get(c)
+    em.code.get(d)
+    em.code.addr_store(off)
+    em.code.get(c)
+    em.code.get(v)
+    em.code.addr_store(off + word)
+    em.code.get(d)
+    count_address(&mut em.code, em.link.retain, false, true)
+
+## Ends the context a call built, once it returned (`Em::release_call_ctx`).
+pub fn release(em: &mut Em, made: u32?) -> void:
+    match made:
+        .Some(c) =>
+            em.code.get(c)
+            em.code.count(false, .Address, 1, .Helper(Helper.ReleaseRef))
+        .None => pass
