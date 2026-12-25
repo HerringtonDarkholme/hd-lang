@@ -1,0 +1,202 @@
+## The forwarding methods of `impl Tr for C by E`
+## (`crates/hd_check/src/delegate.rs`, `trait.by.generated-receiver`).
+## Header lowering declares one for each method of `Tr` with a receiver that
+## the block does not write. Its body is `Tr::m(self.E, arguments...)`: the
+## part's implementation runs with the part as its receiver.
+##
+## Cost: a visit a method, and its parameters.
+use std.collections.Set
+use pkg.check.body.{
+    Checked,
+    Ck,
+    Declined,
+    Module,
+    Owner,
+    Spot,
+    generic_scope,
+    plain,
+    scope_generics,
+}
+use pkg.check.lends.Lent
+use pkg.check.needs.{DECLARED, Frame, taken_uses}
+use pkg.check.rows.solve.Uses
+use pkg.resolve.heads.{Head, IMPL, body_nodes}
+use pkg.resolve.item.{DELEGATED, FnSig, Generic}
+use pkg.tir.body.{Body, Callee, L_PARAM, Providers, READ_USE, word}
+use pkg.tir.builder.builder
+use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.intern.{MEMBER, NONE}
+use pkg.types.pool.EMPTY_ROW
+
+# What the methods of one block forward to: the trait and its arguments, and
+# the index and type of the embedded field.
+struct Part:
+    trait_def: u32
+    trait_args: u32
+    field: u32
+    ty: u32
+    # The block, whose node every instruction has.
+    node: usize
+
+## Checks the forwarding methods of the module's delegating blocks. None has
+## a node of its own.
+pub fn check_forwarders(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> void:
+    names := m.u.names
+    for h in heads:
+        if h.kind != IMPL:
+            continue
+        let .Some(item) = m.u.item(h.def) else:
+            continue
+        let .Impl(data) = &item.data else:
+            continue
+        if data.kind != DELEGATED:
+            continue
+        # A part that is no embedded field is an error of the header.
+        let .Some((field, ty)) = part_of(m, data.self_ty, data.by) else:
+            continue
+        part := Part {
+            trait_def: data.trait_def,
+            trait_args: data.trait_args,
+            field,
+            ty,
+            node: h.node,
+        }
+        let mut written: Set[u32] = Set::new()
+        for (def, _) in body_nodes(names, m.src, h):
+            _ := written.insert(def)
+        outer := Owner { def: h.def, self_ty: .Some(data.self_ty) }
+        for (_, def) in &data.methods:
+            if written.contains(&def):
+                continue
+            let .Some(method) = m.u.item(def) else:
+                continue
+            let .Method(_, sig, _, _) = &method.data else:
+                continue
+            if sig.params.is_empty():
+                continue
+            # A counted receiver has no forwarding method
+            # (`trait.by.counted-receiver`).
+            match names.pool.get(sig.params[0]._1):
+                .Ref(_, _, true) => continue
+                _ => pass
+            names.pool.begin_body()
+            let mut uses = Uses {}
+            body := forwarder(m, &part, def, sig, &outer, &item.generics, &mut uses)
+            names.pool.end_body()
+            out.push(Checked { def, node: usize(NONE), body, uses })
+
+# The index and type of the embedded field `by` of the struct type `t`.
+fn part_of(m: *Module, t: u32, by: u32?) -> (u32, u32)?:
+    names := m.u.names
+    let (def, args) = names.pool.adt(t)?
+    name := by?
+    item := m.u.item(def)?
+    let .Struct(fields, _) = &item.data else:
+        return .None
+    k := fields.iter().position(fn(f): (*f).embedded && (*f).name == name)?
+    actual := names.pool.list_items(args)
+    .Some((word(k), names.pool.subst_owner(fields[k].ty, def, &actual)))
+
+fn forwarder(
+    m: *Module,
+    part: &Part,
+    def: u32,
+    sig: &FnSig,
+    outer: &Owner,
+    generics: &List[Generic],
+    uses: &mut Uses,
+) -> Result[Body, Declined]:
+    names := m.u.names
+    if !plain(generics) || !plain(&sig.generics):
+        return .Err("lifetime, row or constant parameter")
+    method := names.child(part.trait_def, MEMBER, names.text(m.u.item(def).ok_or("no item")?.name))
+    let .Some(declared) = m.u.item(method) else:
+        return .Err("no item")
+    let .Method(_, wanted, _, _) = &declared.data else:
+        return .Err("callee")
+    if wanted.suspends || wanted.row != EMPTY_ROW || sig.row != EMPTY_ROW:
+        return .Err("forwarding method with a row")
+    if wanted.params.len() != sig.params.len():
+        return .Err("argument count")
+    let mut ck = Ck {
+        m,
+        names,
+        src: m.src,
+        scope: m.scope,
+        b: builder(def, 0),
+        env: def,
+        ret: sig.ret,
+        # It has no block of its own.
+        fn_body: usize(NONE),
+        node: part.node,
+        self_ty: outer.self_ty,
+        gn: generic_scope(m, outer, generics, def, &sig.generics),
+        fuel: fuel(BODY_FUEL),
+    }
+    scope_generics(&mut ck, outer, generics, def, &sig.generics)
+    ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
+    at := word(part.node)
+    _ := ck.carry(sig.ret)?
+    root := ck.b.open_block()
+    let mut locals: List[u32] = []
+    for (name, t) in &sig.params:
+        _ := ck.carry(t)?
+        locals.push(ck.b.local(t, name, L_PARAM, at))
+    # The receiver `self.E`, with the access `self` has.
+    own := sig.params[0]._1
+    me := ck.b.get(locals[0], READ_USE, own, at)
+    let mut refs = match names.pool.get(own):
+        .Ref(_, mutable, _) =>
+            spot := Spot { root: .Deref(me, own), path: [(part.field, part.ty)], ty: part.ty }
+            [ck.make_ref(&spot, mutable, false, at)]
+        _ => [ck.b.field(me, part.field, READ_USE, part.ty, at)]
+    for k in 1..locals.len():
+        refs.push(ck.b.get(locals[k], READ_USE, sig.params[k]._1, at))
+    # `Tr::m` at the part: the trait's arguments, then the method's own
+    # parameters as the forwarder's.
+    given := names.pool.list_items(part.trait_args)
+    vars := [for k in 0..sig.generics.len() => names.pool.intern_ty(&.Param(def, u16(k)))]
+    bound := names.pool.intern_ty(&.TraitValue(part.trait_def, part.trait_args, []))
+    ck.assume()
+    let .Some((choice, value)) = m.bounds.chosen(part.ty, bound) else:
+        return .Err("part of an unproved trait")
+    of := names.pool.subst_trait_params(wanted.ret, part.trait_def, .Some(part.ty), &given)
+    ret := names.pool.subst_owner(of, method, &vars)
+    let mut targs = given
+    targs.extend(vars)
+    callee := Callee.TraitMethod(
+        part.trait_def,
+        method,
+        part.ty,
+        names.pool.list(&targs),
+        choice,
+        value,
+    )
+    let none: Providers = .None
+    v := ck.b.call(&callee, &refs, &none, ret, at)
+    for k in 0..refs.len():
+        match names.pool.get(wanted.params[k]._1):
+            .Ref(_, excl, false) =>
+                ck.lent.push(Lent { arg: refs[k], call: v, excl, receiver: k == 0 })
+            _ => pass
+    r := ck.coerce(v, ret, sig.ret, part.node)?
+    end := ck.b.close_block(root, r, sig.ret, at)
+    *uses = taken_uses(&mut ck)?
+    ck.finish(end)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.all_alone
+
+    it("forwards each method the block does not write"):
+        source := "trait T:\n    fn one(&self, k: i32) -> i32\n    fn two(&self) -> i32\n\nstruct P: pass\n\nimpl T for P:\n    fn one(&self, k: i32) -> i32:\n        k\n    fn two(&self) -> i32:\n        2\n\nstruct C:\n    P\n\nimpl T for C by P:\n    fn two(&self) -> i32:\n        3\n"
+        let (bodies, _) = all_alone(source)
+        let mut found: List[string] = []
+        for c in &bodies:
+            if c.node == usize(NONE):
+                match &c.body:
+                    .Ok(b) => found.push("l${b.local_ty.len()} i${b.tags.len()}")
+                    .Err(why) => found.push(why)
+        # The reference to the part of `*self`, a read of `k`, the call and
+        # the block.
+        assert_equal(found, ["l2 i4"])

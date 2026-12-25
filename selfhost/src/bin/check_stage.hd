@@ -10,6 +10,7 @@
 # Cost: the unit's resolution, one check of each function body, and one
 # write of each body the port accepts.
 use pkg.check.body.check_module
+use pkg.check.facts.FACT
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
 use pkg.resolve.unit.build_unit
@@ -43,8 +44,9 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
             let .Ok(body) = c.body else:
                 continue
             # gap: a generated body has no node, by which the Rust checker
-            # asks for one, so that checker writes its own.
-            if c.node == usize(NONE):
+            # asks for one, and a facts body has its function's: that checker
+            # writes its own.
+            if c.node == usize(NONE) || c.kind == FACT:
                 continue
             # gap: the driver takes the least row of a body in the frame to
             # be empty, so the Rust checker takes one that uses keys.

@@ -18,18 +18,49 @@ pub fn checked_alone(source: string) -> (List[Checked], usize):
 
 ## Every body of the module `source`, and what the lookups looked at.
 pub fn all_alone(source: string) -> (List[Checked], usize):
+    checked_after([], source)
+
+# Every body of the module `source` in a unit with the modules `others`,
+# each a path and a source, and what the lookups looked at.
+fn checked_after(others: List[(string, string)], source: string) -> (List[Checked], usize):
     store := new_store()
-    src := box(Src::new(0, source.bytes().collect()))
-    roots := UseRoots { pkg: "app", base: "app", floor: "app" }
-    mods := [ModIn { path: "app", with_tests: false, src, roots }]
+    k := others.len()
+    let mut mods: List[ModIn] = []
     let mut answers = Answers {}
-    answers.unit["app"] = "app"
+    for (path, text) in [others..., ("app", source)]:
+        src := box(Src::new(mods.len(), text.bytes().collect()))
+        roots := UseRoots { pkg: "app", base: "app", floor: "app" }
+        mods.push(ModIn { path, with_tests: false, src, roots })
+        answers.unit[path] = "app"
+        answers.usable[path] = true
     let mut unit = UnitIn { path: "app", mods, answers }
     built := build_unit(&mut unit, store)
+    # What the source itself breaks is its test's concern.
+    for d in &built.diags.rows:
+        assert(usize(d.span.file) == k, reason=d.message)
     u := built.unit
     u.work = 0
-    out := check_module(u, src, built.scopes[0].scope, "app", &built.heads[0])
+    out := check_module(u, unit.mods[k].src, built.scopes[k].scope, "app", &built.heads[k])
     (out, u.work)
+
+## The functions of the module `source`, which uses only `Suspend`, `List`,
+## and the `join` and `race` of `std.task`.
+pub fn checked_with_tasks(source: string) -> List[Checked]:
+    list := "pub struct List[T]:\n    len: usize\n"
+    # What builds the list of a variadic call's arguments.
+    iter := "pub trait FromListLiteral[T]:\n    fn literal_with_capacity(capacity: usize) -> Self\n    fn literal_push(&mut self, item: T) -> void\n\n@literal_default\nimpl[T] FromListLiteral[T] for List[T]:\n    fn literal_with_capacity(capacity: usize) -> List[T]:\n        List { len: 0 }\n\n    fn literal_push(&mut self, item: T) -> void:\n        pass\n"
+    # The signatures of `lib/std/task.hd`; `join` has none.
+    task := "pub fn race![T](tasks...: List[Suspend[T]]) -> T:\n    race!(tasks...)\n\npub fn all_list![T](tasks: List[Suspend[T]]) -> List[T]:\n    all_list!(tasks)\n"
+    let (bodies, _) = checked_after(
+        [
+            ("std.collections.list", list),
+            ("std.iter", iter),
+            ("std.collections", "pub use std.collections.list.{List}\n"),
+            ("std.task", task),
+        ],
+        source,
+    )
+    functions(bodies)
 
 ## The work of the bodies of `source(n)`, which are all taken. A trait's
 ## methods are listed too, though these have no body.

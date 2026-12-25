@@ -3,7 +3,8 @@
 ## `declined COUNT REASON` line for each reason a body was left to the
 ## Rust checker, then `differs NAME` with both text forms for each body
 ## that is not the same, `accepts NAME` for each the Rust checker reported
-## something of and this port did not decline, `unvisited NAME` for each
+## something of and this port did not decline, `invalid NAME RULE WHAT` for
+## each rule of the TIR verifier that a body breaks, `unvisited NAME` for each
 ## function body no head of the unit led to, and `unreached NAME` for each
 ## of a module that is not in the bundle.
 ##
@@ -14,6 +15,7 @@ use pkg.resolve.iface.{unit_iface, write_iface}
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.world.{Questions, Store, UnitIn, read_bundle}
 use pkg.syntax.file.File
+use pkg.tir.verify.verify_checked
 use pkg.tir.view as tir_view
 use pkg.tir.wire.write_body
 use pkg.types.wire.reader
@@ -57,8 +59,9 @@ impl Questions for Resolved:
     fn interface(&mut self, key: string) -> List[u8]:
         panic("the interface of $key is not resolved")
 
-# The names of the body kinds the port checks, by number.
-let KINDS: List[string] = ["Fn", "Init", "TestCase", "Fact", "Default"]
+# The names of the body kinds the port checks, by number: a facts body is
+# recorded as the default it is checked as.
+let KINDS: List[string] = ["Fn", "Init", "TestCase", "Default", "Default"]
 
 fn count(declined: &mut Map[string, usize], why: string) -> void:
     declined[why] = declined.get(&why).copied().unwrap_or(0) + 1
@@ -69,7 +72,11 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     let mut wanted: Map[string, List[u8]] = {}
     for _ in 0..r.count():
         name := r.str()
-        wanted[name] = r.blob()
+        body := r.blob()
+        # The facts of a function come before those of its parameters, which
+        # are checked under the same name for their diagnostics only.
+        if !name.ends_with(".facts Default") || !wanted.contains_key(&name):
+            wanted[name] = body
     let mut same: usize = 0
     let mut declined: Map[string, usize] = {}
     let mut out: List[string] = []
@@ -106,6 +113,8 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
                 match c.body:
                     .Ok(_) if want.is_empty() => out.push("accepts $path\n")
                     .Ok(body) =>
+                        for e in &verify_checked(&body):
+                            out.push("invalid $path ${e.invariant} ${e.what}\n")
                         match write_body(&body, &names.pool, &names.paths):
                             .Some(bytes) =>
                                 if bytes == want:

@@ -2,8 +2,7 @@
 ## of `Ck::check_impl_method` (`crates/hd_check/src/conform.rs`), which
 ## reports what differs. The port says only that a method conforms, and
 ## leaves any other to Rust hd: one that differs, one of a remote trait
-## (`module.remote.r2.impl`), and a hook of `std.meta`'s walkers with other
-## bounds (`annot.walker.strengthen-member-hook`).
+## (`module.remote.r2.impl`).
 ##
 ## Cost: the two signatures' types, and one walk of the supertraits.
 use std.collections.Set
@@ -110,6 +109,41 @@ fn is_remote(u: &mut Unit, trait_def: u32) -> bool?:
                 _ => return .None
     .Some(false)
 
+# Whether `t` mentions the parameter `index` of `owner`. Cost: each type
+# in `t` once.
+fn mentions(pool: &Pool, t: u32, owner: u32, index: u16) -> bool:
+    let mut work = [t]
+    let mut seen: Set[u32] = Set::new()
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if !seen.insert(at):
+            continue
+        match pool.get(at):
+            .Param(o, i) =>
+                if o == owner && i == index:
+                    return true
+            _ => pool.children(at, &mut work)
+    false
+
+# Whether the method `method`, `sig`, of the trait `trait_def` is a hook
+# that a structure's members are given to: an implementation may ask more of
+# the member's type (`annot.walker.strengthen-member-hook`,
+# `structure_member_role`). A describer's takes the member's handle, and a
+# walker's or a source's its value too.
+fn takes_member(u: &Unit, trait_def: u32, method: u32, sig: &FnSig) -> bool:
+    known := &u.names.known
+    describes := trait_def == known.describer
+    if !describes && trait_def != known.walker && trait_def != known.source:
+        return false
+    if sig.generics.is_empty() || sig.generics[0].row:
+        return false
+    let uses: usize = 0
+    for k in 1..sig.params.len():
+        if mentions(&u.names.pool, sig.params[k]._1, method, 0):
+            uses += 1
+    if describes: uses == 1 else: uses >= 2
+
 ## Why the method `def`, `sig` of the implementation `data`, is left to
 ## Rust hd: `.None` when it is of no trait or conforms to the trait's.
 pub fn nonconforming(u: &mut Unit, data: &ImplData, def: u32, name: u32, sig: &FnSig) -> string?:
@@ -136,6 +170,7 @@ pub fn nonconforming(u: &mut Unit, data: &ImplData, def: u32, name: u32, sig: &F
         .Some(false) => pass
         .Some(true) => return .Some("method of a remote trait")
         .None => return .Some("method of an unread trait")
+    strengthens := takes_member(u, data.trait_def, method, want)
     pool := &mut u.names.pool
     if !borrows_alike(pool, data, want, sig):
         return .Some("method whose result borrows")
@@ -191,7 +226,7 @@ pub fn nonconforming(u: &mut Unit, data: &ImplData, def: u32, name: u32, sig: &F
         at += w.bounds.len()
         wb.sort()
         gb.sort()
-        if wb != gb:
+        if wb != gb && !strengthens:
             return .Some("method with other bounds than the trait's")
         let default: u32? = .None
         if w.default.is_some():
