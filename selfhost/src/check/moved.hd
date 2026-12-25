@@ -35,9 +35,10 @@ use pkg.tir.body.{
     PROJ_KIND,
     PROJ_VARIANT,
     PROJ_INDEX,
+    READ_COPY,
     READ_MOVE,
 }
-use pkg.tir.body.{Body, is_const, word}
+use pkg.tir.body.{Body, CAP_MOVE, is_const, word}
 use pkg.tir.marks.{Part, Reuse, reuses}
 use pkg.tir.tag.{CLOSURE, READ, REF, STORE}
 use pkg.tir.topo.{PlaceView, Topology, view}
@@ -260,8 +261,18 @@ fn out_of_place(ck: &mut Ck, i: usize, from: From) -> Result[void, Declined]:
         _ => copy_bound_fix(ck, t, n)
     .Ok(())
 
+# Whether anything in `b` moves out of a local or borrows from one in place,
+# so that a later use of it may be wrong.
+fn takes(b: &Body) -> bool:
+    for i in 0..b.len():
+        if b.tags[i] == READ && b.b[i] != READ_COPY:
+            return true
+    b.cap_mode.contains(&CAP_MOVE)
+
 ## Reports the first use of each binding after a move of it.
 pub fn moved_uses(ck: &mut Ck, life: CaptureLife) -> Result[void, Declined]:
+    if !takes(&ck.b.body):
+        return .Ok(())
     let .Some(found) = reuses(&ck.b.body, life.uses) else:
         return .Err("use-of-moved-value: a borrowed value whose place changed")
     for r in &found:

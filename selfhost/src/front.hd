@@ -37,6 +37,7 @@ use std.collections.Set
 use pkg.check.give.checked_bodies
 use pkg.check.joint.{answer, question}
 use pkg.check.members.{Asks, no_asks}
+use pkg.check.told.{Told, nothing_told}
 use pkg.check.plans.encode_plans
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
@@ -119,9 +120,17 @@ pub struct Front:
     built: Built = {}
     # What the templates of the run's units ask, of every job.
     asks: *mut Asks
+    # What the declarations that a body names say, of every job.
+    told: *mut Told
 
 pub fn new_front(compiler: *mut dyn Compiler) -> Front:
-    Front { compiler, driver: new_driver(compiler), store: new_store(), asks: box(no_asks()) }
+    Front {
+        compiler,
+        driver: new_driver(compiler),
+        store: new_store(),
+        asks: box(no_asks()),
+        told: box(nothing_told()),
+    }
 
 impl Front:
     ## Does `job`, which is not empty.
@@ -171,14 +180,24 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
             .Some(held) if alone(&unit) =>
                 let (asked, built) = held.part(unit)
                 parts := held.parts.as_ref().expect("the build was shared out")
-                compiler.bytes(1, &checked_bodies(&asked, &built, parts, store, front.asks))
+                compiler.bytes(
+                    1,
+                    &checked_bodies(&asked, &built, parts, store, front.asks, front.told),
+                )
             _ =>
                 unit.over = true
                 unit.whole = false
                 built := build_unit(&mut unit, store)
                 compiler.bytes(
                     1,
-                    &checked_bodies(&unit, &built, &parts_of(&built), store, front.asks),
+                    &checked_bodies(
+                        &unit,
+                        &built,
+                        &parts_of(&built),
+                        store,
+                        front.asks,
+                        front.told,
+                    ),
                 )
         return
     built := build_unit(&mut unit, store)

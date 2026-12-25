@@ -26,5 +26,6 @@ pub use self.{
     misuse,
     pipe,
     report,
+    told,
     view,
 }

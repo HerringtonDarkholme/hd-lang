@@ -11,6 +11,7 @@ use pkg.check.members.{Asks, no_asks}
 use pkg.check.noted.header_facts
 use pkg.check.plans.plans_of
 use pkg.check.report.REFUSED
+use pkg.check.told.{Told, nothing_told}
 use pkg.check.view.from_store
 use pkg.lint.facts.SourceFacts
 use pkg.resolve.iface.{IfaceOut, encode_dependency, write_iface}
@@ -387,6 +388,21 @@ pub fn laid_out(source: string) -> usize:
     let (m, bodies) = checked_in(&unit, &built, 0)
     all_taken(&functions(bodies))
     m.known.ls.work
+
+## [`laid_out`] for the modules `mods` of one unit, checked one after another
+## with what one run was told.
+pub fn laid_out_across(mods: List[(string, string)]) -> List[usize]:
+    let (unit, built) = unit_after(mods, "", false, .None)
+    let told: *mut Told = box(nothing_told())
+    let mut out: List[usize] = []
+    let last: usize = 0
+    for k in 0..unit.mods.len() - 1:
+        at := &unit.mods[k]
+        let (m, bodies) = checked_module(built.unit, at, &built.scopes[k], &built.heads[k], told)
+        all_taken(&functions(bodies))
+        out.push(m.known.ls.work - last)
+        last = m.known.ls.work
+    out
 
 ## The steps of the proofs that the last body of the module `source` asks for.
 pub fn proof_steps(source: string) -> u64:

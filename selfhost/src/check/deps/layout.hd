@@ -7,6 +7,7 @@
 ## once. Every walk keeps its own stack.
 use std.cmp.min
 use std.collections.Set
+use pkg.check.by_type.{ByType, by_type}
 use pkg.check.deps.escape.{Escapes, holds_local_ref}
 use pkg.resolve.item.{Field, Generic}
 use pkg.resolve.state.{STATIC_LIFETIME, Unit}
@@ -152,7 +153,9 @@ pub struct FieldMap:
 pub struct Layouts:
     pub u: *mut Unit
     suspend: u32
-    types: Map[u32, *Layout] = {}
+    # Each layout found, and which of them a type has.
+    all: List[*Layout] = []
+    at: ByType[u32] = by_type(NONE)
     # The types whose walk pushed no slot.
     slotless: Set[u32] = Set::new()
     # Whether each part met holds a projection of a trait with lifetimes.
@@ -299,9 +302,9 @@ type Lined = (usize, usize, usize, usize)
 
 impl Layouts:
     pub fn of(&mut self, t: u32) -> *Layout:
-        match self.types.get(&t):
-            .Some(l) => return *l
-            .None => pass
+        known := self.at.get(t)
+        if known != NONE:
+            return self.all[usize(known)]
         let mut slots: List[Slot] = []
         self.walk(t, &mut slots)
         pool := &mut *self.u.names
@@ -327,7 +330,8 @@ impl Layouts:
             0
         l := box(Layout { slots, tops, width })
         if !is_local(t):
-            self.types[t] = l
+            self.at.set(t, u32(self.all.len()))
+            self.all.push(l)
         l
 
     ## Whether a value of type `t` may have origins.
