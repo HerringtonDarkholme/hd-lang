@@ -456,7 +456,7 @@ fn new_local(b: &mut Body, ty: u32, name: u32, syn: u32) -> u32:
 ## Cost: the instructions and place operands.
 pub fn writes_beyond_cells(
     copy: &Body,
-    writes: impl Fn(usize) -> bool,
+    mut writes: impl FnMut(usize) -> bool,
     cell: impl Fn(u32) -> bool,
 ) -> bool:
     cells := cell_locals(copy, fn(t: u32) -> bool: cell(t))
