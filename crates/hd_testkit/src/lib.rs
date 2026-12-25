@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use hd_base::Hash128;
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
 use hd_driver::Executor;
+use hd_features as _;
 use hd_sched::SerialOrder;
 
 pub mod cdylib;
