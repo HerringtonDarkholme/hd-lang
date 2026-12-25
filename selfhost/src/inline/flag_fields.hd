@@ -61,8 +61,8 @@ pub trait Declared:
 ## What the fold asks of the program to know a type's fact list, with the
 ## types of the body's instance.
 pub struct FactCx['a]:
-    pub pool: &'a mut Pool
-    pub paths: &'a Paths
+    pub pool: *mut Pool
+    pub paths: *mut Paths
     pub canons: &'a mut Canons
     pub env: *dyn Declared
     pub shape: &'a Shape
@@ -84,7 +84,7 @@ fn prove(cx: &mut FactCx, origins: &mut Origins, b: &Body) -> List[Origin]:
     prepare_sources(
         origins,
         cx.pool,
-        cx.paths,
+        &*cx.paths,
         cx.canons,
         cx.factory_shape,
         &mut sources,
@@ -94,7 +94,7 @@ fn prove(cx: &mut FactCx, origins: &mut Origins, b: &Body) -> List[Origin]:
         cx.wasm64,
     )
     let none: (fn(u32) -> string?)? = .None
-    origins.analyze(cx.pool, cx.paths, cx.canons, cx.shape, b, &[], &sources, &none, cx.wasm64)
+    origins.analyze(cx.pool, &*cx.paths, cx.canons, cx.shape, b, &[], &sources, &none, cx.wasm64)
 
 ## Whether `Call` `i` only makes an address: an offset computes one,
 ## `ptr_ref` returns it, and a shared downcast compares descriptors.
@@ -129,7 +129,7 @@ fn answer(b: &mut Body, i: usize, bits: u64) -> void:
     b.b[i] = push_record(b, &[C_IDENTITY, NONE])
 
 # Whether `t` is a shared reference to the fact list type `items`.
-fn shares(pool: &Pool, t: u32?, items: u32?) -> bool:
+fn shares(pool: *mut Pool, t: u32?, items: u32?) -> bool:
     match t:
         .Some(t) =>
             match pool.get(t):
@@ -339,7 +339,12 @@ impl['a, 'b] Walk['a, 'b]:
             "downcast_ref" if slot < len =>
                 actual := self.origins.concrete(self.origins.field(list, slot))?
                 want := self.cx.pool.list_items(targs).get(0)?
-                id := self.origins.type_identity(self.cx.pool, self.cx.paths, self.cx.canons, want)
+                id := self.origins.type_identity(
+                    self.cx.pool,
+                    &*self.cx.paths,
+                    self.cx.canons,
+                    want,
+                )
                 self.tags[i] = .Some(if actual == id: 1 else: 0)
             _ => return .None
         .Some(())

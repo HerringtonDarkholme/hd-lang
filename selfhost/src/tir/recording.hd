@@ -17,6 +17,7 @@
 ##
 ## Cost: one table read per recording, one pass over its question words,
 ## and one map lookup per question.
+use std.mem.{replace, swap}
 use pkg.tir.body.{Body, CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee, word}
 use pkg.tir.topo.{step, view}
 use pkg.tir.wire.{read_body, write_body}
@@ -74,6 +75,15 @@ pub struct Recording:
     ## The recorded output, which is the input when the pass changed nothing.
     pub output: List[u8]
     pub changed: bool
+
+impl Recording:
+    ## The pool, shared for a run as a build's is: passes ask their
+    ## questions while they hold it. [`Recording.give`] puts it back.
+    pub fn lend(&mut self) -> *mut Pool:
+        box(replace(&mut self.pool, new_pool()))
+
+    pub fn give(&mut self, pool: *mut Pool) -> void:
+        swap(&mut self.pool, &mut *pool)
 
 ## What a replay calls: a function that runs the port on the body, asking
 ## the recording's answers, and gives the words of the pass's value, as the
