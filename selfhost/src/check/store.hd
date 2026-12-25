@@ -70,6 +70,11 @@ fn whole(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]
         _ := ck.expr(key, .None)?
         return no_place(ck, rhs)
     t := referent(ck, found)
+    if t == NEVER:
+        # The body ends before the store.
+        _ := ck.expr(key, .None)?
+        _ := ck.expr(rhs, .None)?
+        return .Ok(VOID)
     if spoiled(ck, t):
         _ := ck.expr(key, .None)?
         return no_place(ck, rhs)

@@ -553,6 +553,7 @@ use pkg.syntax.token.{
     GT_EQ,
     KW_FALSE,
     KW_MUT,
+    KW_SELF_TYPE,
     KW_SELF_VALUE,
     KW_PASS,
     KW_TRUE,
@@ -961,6 +962,11 @@ pub fn given_args(src: &Src, given: &List[usize]) -> Result[List[usize], Decline
             return .Err("ruled out: form of an argument (the parser builds no other)")
         args.push(src.children(*c)[0])
     .Ok(args)
+
+# The names that the pattern `p` writes before its fields, `Self` included
+# (`names.self-type.impl`).
+fn type_tokens(src: &Src, p: usize) -> List[u32]:
+    [for t in src.direct_tokens(p) if src.is_ident(t) || src.tkind(t) == .Some(KW_SELF_TYPE) => t]
 
 ## Checks every function and method body of a module, in source order.
 ##
@@ -5614,7 +5620,7 @@ impl Ck:
                 .Ok((0, POISON))
             _ if spoiled(self, t) => .Ok((0, POISON))
             # The body ends before the field.
-            .Prim(_) if t == NEVER => .Ok((0, NEVER))
+            .Never => .Ok((0, NEVER))
             # A number literal has no type yet.
             .Infer(_) => .Err(unknown_receiver(self, t, name, n, false))
             .Param(_, _) if self.m.bounds.is_broken(t) =>
@@ -7622,7 +7628,7 @@ impl Ck:
     # The token of the variant that the pattern `p` of an enum `def` names,
     # alone or after the enum (`flow.match.variant.shorthand`).
     fn variant_name(&mut self, p: usize, def: u32) -> Result[u32, Declined]:
-        names := self.src.idents(p)
+        names := type_tokens(self.src, p)
         if names.is_empty() || self.src.direct_token(p, DOT).is_none():
             return .Err("ruled out: bare variant pattern (the parser builds no other)")
         last := names[names.len() - 1]
@@ -7696,7 +7702,7 @@ impl Ck:
                     .Some(item) =>
                         match &item.data:
                             .Struct(fields, _) =>
-                                written := self.src.idents(p)
+                                written := type_tokens(self.src, p)
                                 self.names_subject(&written, def, p)
                                 .Some(fields.len())
                             .Enum(_, _, _) => .None
@@ -7736,7 +7742,7 @@ impl Ck:
             .None =>
                 seen.rejected = true
                 if named.is_empty():
-                    written := [for i in self.src.idents(p) => self.src.text(i)].join(".")
+                    written := [for i in type_tokens(self.src, p) => self.src.text(i)].join(".")
                     wanted := shown(self, t)
                     report(self, "type-mismatch", p, "in pattern: expected $wanted, found $written")
                 .Ok(.Wild)
