@@ -47,12 +47,12 @@ fifteen-minute Cargo links and bounded optimizer.
 `HD_CACHE` selects a cache; the default is
 `target/tools-cache`. `HD_TOOLS_TIME_LIMIT` changes the command limit.
 
-CI installs `HerringtonDarkholme/setup-hd@v1` once, pinned to v0.0.8,
-and sets `HD=hd` so the tasks use stage0 independently of main's build
-artifacts.
+CI sets `HD=hd` and runs the tasks on the `hd` it built from the commit. The
+release workflow runs them on stage0, the last release
+([`selfhost/STAGE0`](../selfhost/STAGE0)), so they must compile with it.
 
 Inside `tools/`, use `hd check --all`, `hd lint --all`, `hd test --engine
-wasmtime`, and `hd fmt --check`. Tests live in the modules' `tests:` blocks. CI runs them on pinned stage0 in
+wasmtime`, and `hd fmt --check`. Tests live in the modules' `tests:` blocks. CI runs them in
 release mode, matching the task launcher.
 
 `generate-bench` creates the 10,000-line benchmark package:
