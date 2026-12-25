@@ -451,6 +451,13 @@ fn walk_crossings(
     (out, (k == steps.len()).then_some(ty))
 }
 
+/// [`Em::lent_dyn`], of module `m`.
+pub(crate) fn lent_dyn(m: &crate::module::Module, tr: hd_base::DefId) -> Option<bool> {
+    (m.dyn_types.get(&tr).into_iter().flatten())
+        .filter_map(|t| m.lent.get(t).copied())
+        .reduce(|a, b| a || b)
+}
+
 /// The trait of a call's receiver read `v` that reads a trait value
 /// through a `*dyn Tr` or `*mut dyn Tr` (`Read [*$t]`): such a receiver
 /// lends the object at the pointer's data address, of one of the types
@@ -1207,9 +1214,7 @@ impl Em<'_, '_, '_> {
     /// `tr`'s data address, and an exclusive one: of any type the program
     /// converts to `tr` ([`Module::dyn_types`]).
     fn lent_dyn(&self, tr: hd_base::DefId) -> Option<bool> {
-        (self.m.dyn_types.get(&tr).into_iter().flatten())
-            .filter_map(|&t| self.lent_of(t))
-            .reduce(|a, b| a || b)
+        lent_dyn(self.m, tr)
     }
 
     /// The local holding the data address of the trait value reference at

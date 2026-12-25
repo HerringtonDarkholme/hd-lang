@@ -1,0 +1,103 @@
+## The copy verifier (`docs/compiler/ownership.md`, "Raw Buffers"): a port
+## of `hd_tir::own::uncopied`. After the passes nothing copies a value whose
+## type is not `Copy`, since a copy is a retain of what the value owns: no
+## `Read` with mode `copy`, no capture by copy, and no stated `Retain` but
+## of a counted reference, which shares its object. A copy into the frame
+## takes no count, so it is none of these.
+##
+## Cost: two passes over the instructions and one over the captures.
+use std.testing.{assert, assert_equal}
+use pkg.own.cx.{OwnCx, Tri}
+use pkg.own.draft.{ONCE, TEXT, draft, facts}
+use pkg.own.moves.frame_env
+use pkg.own.shape.closure_to_frame_fn
+use pkg.tir.body.{Body, CAP_COPY, READ_COPY, READ_MOVE, is_const, word}
+use pkg.tir.count.{AT_CACHE_READ, AT_CACHE_WRITE, AT_VALUE, PART_RESULT, read_info}
+use pkg.tir.tag.{CLOSURE, READ, RETAIN}
+use pkg.types.pool.{Pool, new_pool}
+
+## One such copy.
+pub struct Uncopied:
+    ## The `Read` or `Retain`, or the `Closure` that makes the capture.
+    pub inst: u32
+    ## For a capture, its row in `Body.cap_local`.
+    pub capture: u32? = .None
+    pub retain: bool = false
+    ## The copied value's type.
+    pub ty: u32
+    ## `Maybe` when only some instances copy a value that does not copy.
+    pub copies: Tri
+
+# The type of the value that `Retain` `i` makes a second owner of; `.None`
+# for a count that a boundary transfers, and for a copy that its `Read`
+# reports.
+fn retained(b: &Body, i: usize) -> u32?:
+    info := read_info(b, i)?
+    if info.part != PART_RESULT:
+        return .None
+    if info.at == AT_CACHE_READ || info.at == AT_CACHE_WRITE:
+        return .Some(b.ty[usize(b.sub_root.get(0)?)])
+    if info.at != AT_VALUE:
+        return .None
+    v := b.a[i]
+    if !is_const(v) && b.tags[usize(v)] == READ && b.b[usize(v)] == READ_COPY:
+        return .None
+    b.value_ty(v)
+
+fn counted_reference(pool: &Pool, ty: u32) -> bool:
+    match pool.get(ty):
+        .Ref(_, _, counted) => counted
+        _ => false
+
+## Every copy of a value that does not copy, in instruction order.
+pub fn uncopied(b: &Body, cx: *dyn OwnCx, pool: &Pool) -> List[Uncopied]:
+    n := b.len()
+    let mut out: List[Uncopied] = []
+    # The reads whose copy a closure's object in the frame holds.
+    let mut framed: List[bool] = []
+    for i in 0..n:
+        if closure_to_frame_fn(b, i) && !is_const(b.a[i]):
+            if framed.is_empty():
+                framed = List::filled(n, false)
+            framed[usize(b.a[i])] = true
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag == READ && b.b[i] == READ_COPY:
+            if !framed.is_empty() && framed[i]:
+                continue
+            copies := cx.copies(b.ty[i])
+            if copies != .Yes:
+                out.push(Uncopied { inst: word(i), ty: b.ty[i], copies })
+        else if tag == CLOSURE && !frame_env(b, i):
+            at := usize(b.b[i])
+            for k in b.extra[at + 1]..b.extra[at + 1] + b.extra[at + 2]:
+                if b.cap_mode.get(usize(k)) != .Some(CAP_COPY):
+                    continue
+                ty := b.local_ty[usize(b.cap_local[usize(k)])]
+                copies := cx.copies(ty)
+                if copies != .Yes:
+                    out.push(Uncopied { inst: word(i), capture: .Some(k), ty, copies })
+        else if tag == RETAIN:
+            match retained(b, i):
+                .Some(ty) =>
+                    copies := cx.copies(ty)
+                    if copies != .Yes && !counted_reference(pool, ty):
+                        out.push(Uncopied { inst: word(i), retain: true, ty, copies })
+                .None => pass
+    out
+
+tests:
+    it("finds a copying read and a copying capture of a value that does not copy"):
+        let mut d = draft()
+        l := d.empty(ONCE)
+        _ := d.part(l, [], READ_MOVE, ONCE)
+        copied := d.copy(l, ONCE)
+        text := d.local(TEXT)
+        _ := d.copy(text, TEXT)
+        d.closure([l])
+        b := d.body()
+        pool := new_pool()
+        found := uncopied(&b, facts(), &pool)
+        assert_equal(found.len(), 2)
+        assert(found[0].inst == copied && found[0].copies == .No)
+        assert(found[1].capture == .Some(0) && found[1].ty == ONCE)

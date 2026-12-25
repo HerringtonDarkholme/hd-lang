@@ -1265,6 +1265,11 @@ impl Em<'_, '_, '_> {
             return Ok((At::Vals(ls), t));
         }
         match ValueRoot::checked(root) {
+            // A local kept in memory is its slot, as `mem_read` reads it: the
+            // loan check of a pointer in one that a call lends.
+            ValueRoot::Local(l) if let Some(&(at, off, _)) = self.mem_locals.get(&l.idx()) => {
+                Ok((At::Mem(at, off), self.at_root_ty(root)))
+            }
             ValueRoot::Local(l) => {
                 Ok((At::Vals(self.local_value(l.raw())?), self.at_root_ty(root)))
             }

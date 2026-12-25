@@ -1,0 +1,99 @@
+## A unit's checked bodies as the driver takes them (`goal bodies`,
+## `crates/hd_resolve/DESIGN.md` §4.13): the wire tables (`pkg.types.wire`)
+## that hold the path of each body's definition, then for each module its
+## errors that belong to no body (`encode_rows`), then for each body the index
+## of its module in the unit, the row of its definition, what it is of that
+## (`pkg.check.part`) in a byte, its node or `NONE`, and how it ended, in a
+## byte:
+##
+## - `CHECKED`: the wire forms of its TIR (`pkg.tir.wire`), of what it has
+##   beside it (`write_beside`) and of its diagnostics (`encode_rows`), each a
+##   length and its bytes;
+## - `REFUSED`: its errors, why the rest of it was not checked or an empty
+##   string, and the row of the definition whose error it is refused for, or
+##   `NONE` when it has its own (`pkg.check.report`);
+## - `DECLINED`: why. The Rust checker takes the body.
+use pkg.check.body.{Checked, Declined, check_module}
+use pkg.check.header.module_errors
+use pkg.check.report.encode_rows
+use pkg.resolve.names.Names
+use pkg.resolve.unit.UnitOut
+use pkg.resolve.world.{Store, UnitIn}
+use pkg.tir.body.word
+use pkg.tir.wire.write_body
+use pkg.types.intern.NONE
+use pkg.types.wire.{table_writer, write_beside, writer}
+
+# How a body ended (`hd_check::ported::Given`): what follows its key.
+let CHECKED: u8 = 0
+let REFUSED: u8 = 1
+let DECLINED: u8 = 2
+
+## The bodies of `unit`, whose build is `built`, made with `store`.
+##
+## Cost: one check of each function body, and one write of each body the
+## port accepts.
+pub fn checked_bodies(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List[u8]:
+    names := store.names
+    let mut tables = table_writer()
+    # Each module's errors that belong to no body.
+    let mut errors = writer()
+    # The bodies, which follow the tables that they add to.
+    let mut rows = writer()
+    # Two files that are one module, an error of the package
+    # (`module.path.no-root-mod`), have one path, by which the driver finds a
+    # source: the Rust checker takes both.
+    let mut files: Map[string, usize] = {}
+    for m in &unit.mods:
+        *files.get_or_insert(m.path, 0) += 1
+    for k in 0..unit.mods.len():
+        m := &unit.mods[k]
+        if files[&m.path] > 1:
+            errors.blob(&encode_rows(&[]))
+            continue
+        own := module_errors(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k])
+        errors.blob(&encode_rows(&own))
+        checked := check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k])
+        for c in &checked:
+            rows.u32(word(k))
+            rows.u32(tables.def(&names.paths, c.def))
+            rows.u8(c.part)
+            rows.u32(word(c.node))
+            if !c.refusal.is_none():
+                rows.u8(REFUSED)
+                rows.blob(&encode_rows(&c.refusal.rows))
+                rows.str(c.refusal.partial.unwrap_or(""))
+                cause := match c.refusal.cause:
+                    .Some(def) => tables.def(&names.paths, def)
+                    .None => NONE
+                rows.u32(cause)
+                continue
+            match wire_forms(names, c):
+                .Ok((tir, beside)) =>
+                    rows.u8(CHECKED)
+                    rows.blob(&tir)
+                    rows.blob(&beside)
+                    # hd's checker gives no warnings yet.
+                    rows.blob(&encode_rows(&[]))
+                .Err(why) =>
+                    rows.u8(DECLINED)
+                    rows.str(why)
+    let mut out = writer()
+    tables.write(&names.paths, &mut out)
+    out.bytes.append(&mut errors.bytes)
+    out.bytes.append(&mut rows.bytes)
+    out.bytes
+
+# The wire forms of the body of `c` and of what it has beside it, or why the
+# Rust checker takes it.
+fn wire_forms(names: *mut Names, c: &Checked) -> Result[(List[u8], List[u8]), Declined]:
+    match &c.body:
+        .Err(why) => .Err(why)
+        .Ok(body) =>
+            taken := [for x in &c.taken => (x.stmt, x.trait_, x.impl_)]
+            match (
+                write_body(body, &names.pool, &names.paths),
+                write_beside(c.row, &taken, &names.pool, &names.paths),
+            ):
+                (.Some(tir), .Some(beside)) => .Ok((tir, beside))
+                _ => .Err("type with no wire form")
