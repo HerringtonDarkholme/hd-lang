@@ -1,0 +1,153 @@
+## Documentation text as HTML (`cli.doc.markdown`): a page's text with its
+## examples and anchored headings, and the one line that a row, a notice or
+## the search index shows.
+use pkg.doc.data.Shown
+use pkg.doc.html.{Templates, code_block, escape, example, highlight}
+use pkg.doc.markdown.{Event, Spanned, Tag, events, write_html}
+use pkg.doc.md.nest_headings
+
+## The words of `text` in lower case with hyphens between, for an anchor.
+pub fn slug(text: string) -> string:
+    let mut out = ""
+    let gap = false
+    for c in text.lower().chars():
+        if !c.is_alphanumeric():
+            gap = out != ""
+            continue
+        if gap:
+            out += "-"
+        out += c.to_string()
+        gap = false
+    out
+
+## A page's text as HTML and the links to its headings, which stand under
+## `level` headings of the page. Each heading gets an id that starts with
+## `prefix`. An `hd` example is kept in `shown`, for the page's data file.
+pub fn prose(
+    md: string,
+    level: usize,
+    prefix: string,
+    templates: &Templates,
+    shown: (*mut Shown)?,
+) -> (string, string):
+    let mut out: List[Spanned] = []
+    let mut outline = ""
+    let mut ids: Map[string, usize] = {}
+    # Where the last heading started, and its text.
+    let start: usize = 0
+    let mut title = ""
+    let mut info: string? = .None
+    let coded = false
+    let mut code = ""
+    for e in events(nest_headings(md, level), true):
+        let (lo, hi) = (e.lo, e.hi)
+        let html = match e.event:
+            .Start(.CodeBlock(words)) =>
+                info = words.and_then(fn(w): w.split_whitespace().next())
+                coded = true
+                code = ""
+                continue
+            .End(.CodeBlock(_)) =>
+                coded = false
+                body := code.strip_suffix("\n").unwrap_or(code)
+                if info == .Some("hd"):
+                    match shown:
+                        .Some(shown) => shown.example(body)
+                        .None => pass
+                    example(body, templates)
+                else:
+                    code_block(body, info.clone())
+            .Text(text) if coded =>
+                code += text
+                continue
+            .Start(.Heading(level)) =>
+                start = out.len()
+                title = ""
+                "<h$level>"
+            .End(.Heading(level)) =>
+                plain_id := "${prefix}doc-${slug(title)}"
+                count := ids.get(&plain_id).copied().unwrap_or(0) + 1
+                ids[plain_id.clone()] = count
+                id := if count > 1: "$plain_id.$count" else: plain_id
+                out[start].event = .Html("<h$level id=\"$id\">")
+                if prefix == "":
+                    outline += "<a href=\"#$id\">${escape(title)}</a>"
+                "<a class=\"ref\" href=\"#$id\" aria-label=\"Link to this section\">#</a></h$level>\n"
+            .Code(text) =>
+                title += text
+                "<code>${highlight(text)}</code>"
+            .Text(text) =>
+                title += text
+                out.push(Spanned { event: .Text(text), lo, hi })
+                continue
+            # Raw HTML shows as the text it is.
+            .Html(text) =>
+                out.push(Spanned { event: .Text(text), lo, hi })
+                continue
+            other =>
+                out.push(Spanned { event: other, lo, hi })
+                continue
+        out.push(Spanned { event: .Html(html), lo, hi })
+    (write_html(&out), outline)
+
+## A summary or a message as HTML in one line: its inline spans, without
+## the blocks they stand in. Without `links`, each link is its text, for a
+## place that is inside a link itself.
+pub fn inline(text: string, links: bool = true) -> string:
+    let mut out: List[Spanned] = []
+    for e in events(text, true):
+        let (lo, hi) = (e.lo, e.hi)
+        let event = match e.event:
+            .Code(text) => Event.Html("<code>${highlight(text)}</code>")
+            .Html(text) => Event.Text(text)
+            .Start(tag) if !is_span(&tag, links) => continue
+            .End(tag) if !is_span(&tag, links) => continue
+            other => other
+        out.push(Spanned { event, lo, hi })
+    write_html(&out)
+
+# Whether `tag` stands within a line. A link counts with `links`.
+fn is_span(tag: &Tag, links: bool) -> bool:
+    match tag:
+        .Emphasis => true
+        .Strong => true
+        .Strikethrough => true
+        .Link(_, _) => links
+        .Image(_, _) => links
+        _ => false
+
+tests:
+    use pkg.doc.html.templates_for_tests
+
+    it("writes code, headings and lists"):
+        t := templates_for_tests()
+        let (html, outline) = prose(
+            "One `x < y`\ntwo.\n\n- a <b>\n\n# Two *words*\n\n# Two words\n\n```hd\nf(1)\n```\n\n```sh\na < b\n```",
+            1,
+            "",
+            &t,
+            .None,
+        )
+        assert_equal(
+            html,
+            "<p>One <code>x &lt; y</code>\ntwo.</p>\n<ul>\n<li>a &lt;b&gt;</li>\n</ul>\n<h2 id=\"doc-two-words\">Two <em>words</em><a class=\"ref\" href=\"#doc-two-words\" aria-label=\"Link to this section\">#</a></h2>\n<h2 id=\"doc-two-words.2\">Two words<a class=\"ref\" href=\"#doc-two-words.2\" aria-label=\"Link to this section\">#</a></h2>\n${example("f(1)", &t)}<pre class=\"code\"><code class=\"language-sh\">a &lt; b</code></pre>\n",
+        )
+        assert_equal(
+            outline,
+            "<a href=\"#doc-two-words\">Two words</a><a href=\"#doc-two-words.2\">Two words</a>",
+        )
+
+    it("writes a summary in one line"):
+        text := "a `x < y` [b *c*](c.md) [`d`] <i>"
+        assert_equal(
+            inline(text),
+            "a <code>x &lt; y</code> <a href=\"c.md\">b <em>c</em></a> [<code>d</code>] &lt;i&gt;",
+        )
+        assert_equal(
+            inline(text, false),
+            "a <code>x &lt; y</code> b <em>c</em> [<code>d</code>] &lt;i&gt;",
+        )
+        assert_equal(
+            inline("`fn px(count: i32)`"),
+            "<code><span class=\"tok kw\">fn</span> <span class=\"tok call\">px</span>(count: <span class=\"tok ty\">i32</span>)</code>",
+        )

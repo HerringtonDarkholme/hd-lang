@@ -776,7 +776,7 @@
     i32.add
     global.set $stack
   )
-  (func $listed (param $part.items i32) (param $part.start i32) (param $part.end i32) (result i32 i32 i32) (local $t0 i32) (local $size i32) (local $at i32) (local $self'1 i32) (local $out i32) (local $t1 i32) (local $t2 i32) (local $self'2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i32) (local $t6 i32)
+  (func $listed (param $part.items i32) (param $part.start i32) (param $part.end i32) (result i32 i32 i32) (local $t0 i32) (local $size i32) (local $at i32) (local $self'1 i32) (local $out i32) (local $t1 i32) (local $self'2 i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i32) (local $t6 i32)
     ;; 19 |     let mut out: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -934,15 +934,11 @@
               i32.add
               local.set $self'1
               local.get $part.end
-              i32.const 12
-              i32.add
+              i32.load $heap offset=12
               local.set $size
-              local.get $size
-              i32.load $heap
-              local.set $t2
-              local.get $size
+              local.get $part.end
               local.get $self'1
-              i32.store $heap
+              i32.store $heap offset=12
               local.get $part.end
               i32.load $heap
               local.get $part.end
@@ -1153,15 +1149,11 @@
                   i32.add
                   local.set $part.end
                   local.get $self'1
-                  i32.const 8
-                  i32.add
-                  local.set $self'1
-                  local.get $self'1
-                  i32.load $heap
+                  i32.load $heap offset=8
                   local.set $at
                   local.get $self'1
                   local.get $part.end
-                  i32.store $heap
+                  i32.store $heap offset=8
                   br 0
                 end
               end
@@ -2097,7 +2089,7 @@
     i32.add
     global.set $stack
   )
-  (func $listed (param $part.items i32) (param $part.start i32) (param $part.end i32) (result i32 i32 i32) (local $t0 i32) (local $size i32) (local $at i32) (local $self'1 i32) (local $out i32) (local $t1 i32) (local $t2 i32) (local $self'2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i32) (local $t6 i32)
+  (func $listed (param $part.items i32) (param $part.start i32) (param $part.end i32) (result i32 i32 i32) (local $t0 i32) (local $size i32) (local $at i32) (local $self'1 i32) (local $out i32) (local $t1 i32) (local $self'2 i32) (local $t2 i32) (local $t3 i64) (local $t4 i64) (local $t5 i32) (local $t6 i32)
     ;; 19 |     let mut out: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -2255,15 +2247,11 @@
               i32.add
               local.set $self'1
               local.get $part.end
-              i32.const 12
-              i32.add
+              i32.load $heap offset=12
               local.set $size
-              local.get $size
-              i32.load $heap
-              local.set $t2
-              local.get $size
+              local.get $part.end
               local.get $self'1
-              i32.store $heap
+              i32.store $heap offset=12
               local.get $part.end
               i32.load $heap
               local.get $part.end
@@ -2474,15 +2462,11 @@
                   i32.add
                   local.set $part.end
                   local.get $self'1
-                  i32.const 8
-                  i32.add
-                  local.set $self'1
-                  local.get $self'1
-                  i32.load $heap
+                  i32.load $heap offset=8
                   local.set $at
                   local.get $self'1
                   local.get $part.end
-                  i32.store $heap
+                  i32.store $heap offset=8
                   br 0
                 end
               end
@@ -2649,14 +2633,14 @@
   (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "debug[&List[string]]" (func $"debug[&List[string]]" (param i32) (result i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
   (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
   (import "fixture" "rt:new/class-6" (func $rt:new/class-6 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T < Debug, E < Debug] Debug for Result[T, E].debug[usize, usize]" (func $"impl[T < Debug, E < Debug] Debug for Result[T, E].debug[usize, usize]" (param i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[string]" (func $"impl[T < Debug] Debug for List[T].debug[string]" (param i32 i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "impl[T] List[T] #2.splice[string, List[string]]" (func $"impl[T] List[T] #2.splice[string, List[string]]" (param i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32)))
@@ -2818,7 +2802,7 @@
     i32.ge_u
     if
       local.get $alignment
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 29 |     println(debug(&saved))
     local.get $t0
@@ -2836,7 +2820,7 @@
     i32.ge_u
     if
       local.get $alignment
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 30 |     println(debug(search(&[1, 3, 5], 4)))
     i32.const 20
@@ -3059,7 +3043,7 @@
       i32.or
       if
         local.get $t1
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     local.get $alignment
@@ -3072,7 +3056,7 @@
     i32.ge_u
     if
       local.get $alignment
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 31 |     println(replace(&mut items))
     local.get $t0
@@ -3090,7 +3074,7 @@
     i32.ge_u
     if
       local.get $alignment
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 32 |     println(debug(items))
     local.get $t0
@@ -3251,7 +3235,7 @@
       i32.or
       if
         local.get $t1
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     local.get $alignment
@@ -3268,7 +3252,7 @@
     i32.ge_u
     if
       local.get $alignment
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 33 |     for chunk in saved.chunks_exact(2):
     local.get $t0
@@ -3499,7 +3483,7 @@
               i32.or
               if
                 local.get $chunk.items
-                call $rt:release_ref'2
+                call $rt:release_known
               end
             end
             local.get $chunk.start
@@ -3517,7 +3501,7 @@
             i32.ge_u
             if
               local.get $chunk.start
-              call $rt:release_ref'1
+              call $rt:release_ref
             end
             br 1
           end
@@ -3712,14 +3696,14 @@
           i32.ge_u
           if
             local.get $block
-            call $rt:release_ref'1
+            call $rt:release_ref
           end
           local.get $block
           global.get $heap_floor
           i32.ge_u
           if
             local.get $block
-            call $rt:release_ref'1
+            call $rt:release_ref
           end
           br 0
         end

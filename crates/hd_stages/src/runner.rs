@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use hd_syntax::columns::{Columns, Syntax};
 
+use crate::Program;
+
 /// How many columns a unit's job gives: those of a unit's entry, and std's
 /// import index (`hd_driver`'s `UnitGoal::Hints`).
 pub const COLUMNS: usize = 14;
@@ -19,9 +21,9 @@ pub trait StageRunner: Send + Sync {
     /// make a syntax. Each call is a fresh instance.
     fn syntax(&self, source: &Arc<str>) -> Result<Option<Syntax>, String>;
 
-    /// The emit stage's answer to a link's `request`, both in the forms
-    /// of `hd_wasm::ported`, or why the stage failed.
-    fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String>;
+    /// The code stage's answer to a link's `request`, both in the forms of
+    /// `selfhost/src/bin/code_stage.hd`, or why the stage failed.
+    fn code(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String>;
 
     /// Starts the front stage for one run of the driver.
     fn front(&self) -> Result<Box<dyn Front>, String>;
@@ -34,8 +36,10 @@ pub trait StageRunner: Send + Sync {
     /// whose build `settings` describe (`hd_driver::opt_stage`).
     fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String>;
 
-    /// Starts an instance of the formatter, whose job is a source.
-    fn format(&self) -> Result<Box<dyn Front>, String>;
+    /// Starts an instance of a tool's `program`, which is no stage of a
+    /// build: the formatter, the linter, the lexer of short texts
+    /// ([`crate::Texts`]) or the program that words a report.
+    fn tool(&self, program: Program) -> Result<Box<dyn Front>, String>;
 }
 
 /// One running front stage: an instance that takes jobs, one at a time,
@@ -53,7 +57,7 @@ pub trait Front: Send {
         &mut self,
         job: Vec<u8>,
         given: Given,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Given, String>;
 }
 

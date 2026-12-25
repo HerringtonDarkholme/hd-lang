@@ -1,0 +1,142 @@
+## The passes by name, over the functions of one link, for the test tools.
+## `optimize` is all of them, as one step ([`pkg.wasm_opt.module`]).
+use pkg.wasm_opt.bases
+use pkg.wasm_opt.blocks
+use pkg.wasm_opt.bounds
+use pkg.wasm_opt.buried
+use pkg.wasm_opt.byte_search
+use pkg.wasm_opt.coalesce
+use pkg.wasm_opt.constant
+use pkg.wasm_opt.count_tests
+use pkg.wasm_opt.count_tests.Counts
+use pkg.wasm_opt.counts
+use pkg.wasm_opt.counts.Summary
+use pkg.wasm_opt.empty_loops
+use pkg.wasm_opt.fill
+use pkg.wasm_opt.inits.Inits
+use pkg.wasm_opt.ins.symbol
+use pkg.wasm_opt.locals
+use pkg.wasm_opt.minmax
+use pkg.wasm_opt.module.{Module, Settings, optimize}
+use pkg.wasm_opt.peel
+use pkg.wasm_opt.rotate
+use pkg.wasm_opt.shrink_wrap
+use pkg.wasm_opt.static_values
+use pkg.wasm_opt.static_values.Values
+use pkg.wasm_opt.strides
+use pkg.wasm_opt.subject.Link
+use pkg.wasm_opt.tables
+use pkg.wasm_opt.tail
+use pkg.wasm_opt.tail.Results
+
+## Runs `name` on each function of `l`.
+pub fn apply(name: string, l: &mut Link) -> void:
+    match name:
+        "static-counts" => l.fixed = fixed(l)
+        "quiet" => l.quiet = quiet(l)
+        "optimize" =>
+            whole(l, Settings {})
+            return
+        "optimize-calls" =>
+            whole(l, Settings { inline_counts: false })
+            return
+        "tail-calls" => l.jumps = true
+        _ => pass
+    let mut results = Results { signatures: l.signatures.clone() }
+    if name == "tail-calls":
+        for t in &l.types():
+            results.calls.push(t.as_ref().map(fn(t): t.results.clone()))
+    env := &l.env
+    for k in 0..l.funcs.len():
+        f := &mut l.funcs[k]
+        match name:
+            "constant" => _ := constant.run(f, &l.vtables, true)
+            "locals" => locals.run(f, env)
+            "blocks" => _ := blocks.run(f, env)
+            "last-blocks" => _ := blocks.last(f, env)
+            "coalesce" => coalesce.run(f)
+            "count-pairs" => _ := counts.pairs(f, env)
+            "static-counts" => _ := static_values.static_counts(f, env, &l.fixed[k])
+            "quiet" => _ := counts.drop_quiet(f, &l.quiet)
+            "inline-counts" => _ := counts.inline(f, env, false)
+            "inline-acyclic-counts" => _ := counts.inline(f, env, true)
+            "buried-drops" => _ := buried.run(f, env)
+            "byte-searches" => _ := byte_search.run(f)
+            "empty-loops" => _ := empty_loops.run(f)
+            "minmax" => _ := minmax.run(f)
+            "shrink-frame" => _ := shrink_wrap.run(f, env)
+            "loop-bases" =>
+                _ := bases.run(f, env)
+                _ := strides.run(f)
+            "fill" => _ := fill.run(f)
+            "count-tests" => _ := count_tests.run(f, env, &Counts {})
+            "tables" => _ := tables.run(f, &mut l.records)
+            "tail-calls" => _ := tail.run(f, l.syms[k], &results, env)
+            "rotate" => _ := rotate.run(f)
+            "peel" => _ := peel.run(f, env, &[])
+            "version-bounds" =>
+                let mut cold: List[usize] = []
+                _ := bounds.run(f, &mut cold)
+                _ := peel.run(f, env, &cold)
+            _ => panic("no pass $name")
+
+# Runs the whole optimizer on the module of `l`. A function that no other one
+# names is a root of it. A function it drops has no second form to run.
+fn whole(l: &mut Link, settings: Settings) -> void:
+    let mut m = Module {
+        names: l.names.clone(),
+        globals: l.globals.clone(),
+        signatures: l.signatures.clone(),
+        vtables: l.vtables.clone(),
+        objects: [for k in 0..l.vtables.len() => u32(k)],
+        records: tables.records(l.records.next),
+        inits: Inits { keys: l.inits.keys.clone(), starts: l.inits.starts.clone() },
+    }
+    for t in &l.types():
+        m.types.push(t.as_ref().map(fn(t): (t.params.clone(), t.results.clone())))
+    m.funcs.resize_with(l.names.len(), fn(): .None)
+    l.dropped = List::filled(l.funcs.len(), false)
+    let mut named: List[bool] = List::filled(l.names.len(), false)
+    for v in &l.vtables:
+        for s in &v.slots:
+            named[*s] = true
+    for k in 0..l.funcs.len():
+        for i in &l.funcs[k].body:
+            match symbol(i):
+                .Some(to) if to != l.syms[k] => named[to] = true
+                _ => pass
+        # Two units may define one symbol, alike.
+        if m.funcs[l.syms[k]].is_some():
+            l.dropped[k] = true
+        else:
+            m.funcs[l.syms[k]] = .Some(l.funcs[k].clone())
+    for k in 0..l.syms.len():
+        if !named[l.syms[k]]:
+            m.roots.push(l.syms[k])
+    m = optimize(m, &settings)
+    for k in 0..l.funcs.len():
+        match &m.funcs[l.syms[k]]:
+            .Some(f) => l.funcs[k] = f.clone()
+            .None => l.dropped[k] = true
+    l.fixed = [for sym in &l.syms => if usize(*sym) < m.fixed.len(): m.fixed[*sym].clone() else: []]
+    l.quiet = m.quiet
+    l.folded = m.folded
+    l.records = m.records
+    l.jumps = true
+
+# Which parameters of each function hold only constants. A symbol that a
+# refused unit may call has unknown callers.
+fn fixed(l: &Link) -> List[List[bool]]:
+    let mut facts: List[Values?] = []
+    facts.resize_with(l.names.len(), fn(): .None)
+    for k in 0..l.funcs.len():
+        facts[l.syms[k]] = .Some(static_values.values(&l.funcs[k], &l.env, false))
+    by_sym := static_values.solve(&mut facts, &[])
+    [for sym in &l.syms => by_sym[*sym].clone()]
+
+fn quiet(l: &Link) -> List[u32?]:
+    let mut facts: List[Summary?] = []
+    facts.resize_with(l.names.len(), fn(): .None)
+    for k in 0..l.funcs.len():
+        facts[l.syms[k]] = .Some(counts.summary(&l.names[l.syms[k]], false, &l.funcs[k]))
+    counts.quiet(&facts)

@@ -202,7 +202,7 @@ pub(crate) fn ondemand(config: &EngineConfig) -> Result<Arc<Shared>, String> {
         max_stack: config.max_wasm_stack,
         compilation_jobs: config.compilation_jobs.max(1),
         epochs: config.epochs,
-        profiler: hd_run::NativeProfiler::from_env(),
+        profiler: config.profiler,
     };
     if let Some(shared) = on_demand_engines()
         .lock()

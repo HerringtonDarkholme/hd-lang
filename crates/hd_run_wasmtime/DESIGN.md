@@ -71,28 +71,40 @@ module `hd:<Key>`, with `Key` as in the grant table (`hd:Console`,
 
 ### 17.1 One ABI Description
 
-`hd_host_abi` holds one table, written in Rust:
+One table describes every host call. It is written in hd, in
+`selfhost/src/host_abi/table.hd`:
 
-```rust
-pub struct HostTrait { pub key: &'static str, pub std_path: &'static str, pub methods: &'static [HostMethod] }
-pub struct HostMethod {
-    pub name: &'static str,             // "read_text"
-    pub params: &'static [Codec],       // Void | Scalar(I32 | I64 | F64) | Buffer(std type name)
-    pub result: Codec,
-    pub wait: Wait,                     // Never | May: start-and-poll
-    pub resource: Option<ResourceArg>,  // which argument the grant checks: Path | Host | Addr | EnvName | Program | SysName
-}
-pub static TABLE: &[HostTrait];         // capability traits
-pub static RUNNERS: &[HostTrait];       // WorkerPort, TestRunner, TestExecution, TestEngine
-pub static HANDLES: &[HostTrait];       // handle traits: Net's sockets, files, child processes,
-                                        // standard input, a served request's Http, Clock and Console
-pub static PROVIDER_BRIDGES: &[ProviderBridge];  // a public capability over a wire trait (std.http)
-pub const PRIMITIVES: &[&str];          // the hd:prim imports
+```text
+pub struct HostTrait:
+    pub key: string
+    pub std_path: string
+    pub methods: List[HostMethod]
+
+pub struct HostMethod:
+    pub name: string                    # "read_text"
+    pub params: List[Codec]             # Void | Scalar(I32 | I64 | F64) | Buffer(std type name)
+    pub result: Codec
+    pub waits: bool                     # start-and-poll
+    pub resource: Resource?             # which argument the grant checks:
+                                        # Path | Host | Addr | EnvName | Program | SysName
+
+pub struct Table:
+    pub traits: List[HostTrait]         # capability traits
+    pub runners: List[HostTrait]        # WorkerPort, TestRunner, TestExecution, TestEngine
+    pub handles: List[HostTrait]        # handle traits: Net's sockets, files, child processes,
+                                        # standard input, a served request's Http, Clock and Console
 ```
+
+Beside the table are the public capabilities that library code provides
+over a wire trait (`BRIDGES`, for `std.http`), the runtime's own imports
+and the `hd:prim` imports. `hd_host_abi::table` is the copy that the Rust
+crates read, generated from it.
 
 `hd_wasm` generates the hd-side provider stubs from the table, and
 `is_known_import` reads the table's import names. Std's capability traits
-remain declared in `lib/std`; tests check the table against them.
+remain declared in `lib/std`, and `selfhost/src/host_abi/agrees.hd` checks
+the table against them: every row is a method of the trait it names, every
+method a host must provide has a row, and no method takes a signed scalar.
 Wasmtime and JS codecs and method descriptors come from the ABI
 model: `host/gen/abi.json` lists every method of the three tables with
 the std types its values cross as, and each struct, enum and newtype
@@ -109,11 +121,15 @@ those types reach, read from `lib/std`'s declarations. From it:
   (`METHODS`: import module and name, wait, resource argument,
   parameters and result), and `Id`, one variant per method (§17.5).
 
-The test `crates/hd_host_abi/tests/abi_model.rs` generates all of them and
-fails when the tables or std change and the checked-in files do not;
-`HD_BLESS=1` rewrites them. No build step generates them: the
-generator is a test. Grant checks and providers stay written by hand on both
-hosts, since each trait refuses in its own way (§17.7).
+`selfhost/src/host_abi/model.hd` writes all of them, with
+`hd_host_abi::table` and the texts both hosts print. It is the program
+`abi_model` of `selfhost/STAGES`, which no build of `hd` runs: the test
+`crates/hd_host_abi/tests/abi_model.rs` runs it on `lib/std` and fails when
+the table or std change and the checked-in files do not. To add a host
+call, add its row, run `bash scripts/build-stages.sh`, then the test with
+`HD_BLESS=1`, which rewrites the files. Grant checks and providers stay
+written by hand on both hosts, since each trait refuses in its own way
+(§17.7).
 
 **A runtime profile's own traits.** An entry row's trait that the table
 does not list is a selected runtime profile's own, as a conformance

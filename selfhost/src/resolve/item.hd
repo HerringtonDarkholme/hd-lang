@@ -734,6 +734,10 @@ impl Records:
         self.blob.seek(self.base + usize(at))
         get_item(&mut self.blob, &self.tables)
 
+    ## The items the unit has records of.
+    pub fn defs(&self) -> List[u32]:
+        self.offsets.keys().copied().collect()
+
     ## Whether a record names the item `other`. Cost: a scan of the table
     ## of the paths the records use.
     pub fn names(&self, other: u32) -> bool:

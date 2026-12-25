@@ -16,9 +16,8 @@
             local.get $t0
             local.get $child.1
             i32.store $heap offset=16
-            local.set $child.1
             local.get $t0
-            local.get $child.1
+            ;; ...
             i32.store $heap offset=12
             i32.const 0
             local.set $child.1

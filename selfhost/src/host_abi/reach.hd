@@ -1,0 +1,196 @@
+## The std types that the host call table's values cross as, and the types
+## that those reach through their fields.
+use std.collections.Set
+use pkg.host_abi.std_decls.{Decl, Shape, Std}
+use pkg.host_abi.table.{Codec, Table}
+use pkg.host_abi.type_text.names_in
+
+# The names a type's text may use that std does not declare.
+let LANGUAGE: Set[string] = [
+    "void", "bool", "char", "string", "u8", "u16", "u32", "u64", "usize", "i8", "i16", "i32", "i64",
+    "isize", "f32", "f64", "List", "Map", "Result",
+].into_iter()
+    .collect()
+
+## The last part of a std path, and the std file of the rest.
+pub fn place_of(path: string) -> (string, string):
+    parts := [for part in path.split(".") => part]
+    file := parts.slice(1, parts.len() - 1).join("/")
+    ("lib/std/$file.hd", parts[parts.len() - 1])
+
+## A type that a value reaches: a std declaration, or a host handle, which
+## has none.
+pub struct Known['a]:
+    pub name: string
+    pub decl: (&'a Decl)?
+
+## Every type the table reaches.
+pub struct Reach['a]:
+    ## In the order of their names.
+    pub types: List[Known['a]]
+    # Each name's place in `types`.
+    places: Map[string, usize]
+
+# The texts of the types that a declaration's own text names.
+fn parts(decl: &Decl) -> List[string]:
+    match &decl.shape:
+        .Data(fields) => [for f in fields => f.of]
+        .Choice(variants) => [for v in variants for f in &v.fields => f.of]
+        .Newtype(of) => [of]
+
+# A text to visit: the generic parameters in scope, and the std file that
+# holds it.
+struct Text:
+    of: string
+    generics: List[string]
+    file: string
+
+# Adds the text of `codec`, when it names a type.
+fn crosses(todo: &mut List[Text], codec: &Codec, file: string) -> void:
+    match codec:
+        .Buffer(of) => todo.push(Text { of, generics: [], file })
+        _ => pass
+
+impl['a] Reach['a]:
+    ## The types that the table reaches in `std`.
+    ##
+    ## Cost: a worklist, which visits each type once.
+    pub fn new(table: &Table, std: &'a Std) -> Result[Reach['a], string]:
+        let handles: Set[string] = [for h in &table.handles => place_of(h.std_path)._1].into_iter()
+            .collect()
+        let mut todo: List[Text] = []
+        for (_, traits) in table.groups():
+            for t in traits:
+                let (file, _) = place_of(t.std_path)
+                for m in &t.methods:
+                    for c in &m.params:
+                        crosses(&mut todo, c, file)
+                    crosses(&mut todo, &m.result, file)
+        let mut found = Map::new()
+        while true:
+            let .Some(text) = todo.pop() else:
+                break
+            for name in names_in(text.of):
+                if (
+                    LANGUAGE.contains(&name)
+                    || text.generics.contains(&name)
+                    || found.contains_key(&name)
+                ):
+                    continue
+                if handles.contains(&name):
+                    _ := found.insert(name, .None)
+                    continue
+                decl := std.data(name, text.file)?
+                for of in parts(decl):
+                    todo.push(Text { of, generics: decl.generics.clone(), file: decl.module })
+                _ := found.insert(name, .Some(decl))
+        let mut types = [for (name, decl) in found => Known { name, decl }]
+        types.sort_by_key(fn(t): t.name)
+        let mut places: Map[string, usize] = {}
+        for (at, t) in types.iter().enumerate():
+            _ := places.insert(t.name, at)
+        .Ok(Reach { types, places })
+
+    ## Whether the table reaches a type named `name`.
+    pub fn knows(&self, name: string) -> bool:
+        self.places.contains_key(&name)
+
+    # The places of the types that the type at `at` names in its fields, in
+    # order.
+    fn below(&self, at: usize) -> List[usize]:
+        let mut out: List[usize] = []
+        match self.types[at].decl:
+            .Some(decl) =>
+                for of in parts(decl):
+                    for name in names_in(of):
+                        match self.places.get(&name):
+                            .Some(place) if !decl.generics.contains(&name) => out.push(*place)
+                            _ => pass
+            .None => pass
+        out
+
+    ## The places of the types, each after the types that its fields name, so
+    ## each can be defined before it is used. Types that name each other come
+    ## in the order they are met.
+    ##
+    ## Cost: a depth-first walk, which visits each type and each name in its
+    ## fields once.
+    pub fn ordered(&self) -> List[usize]:
+        let mut seen = List::filled(self.types.len(), false)
+        let mut out: List[usize] = []
+        # The types being visited: each one's place, what it names, and how
+        # much of that is done.
+        let mut open: List[(usize, List[usize], usize)] = []
+        for root in 0..self.types.len():
+            if seen[root]:
+                continue
+            seen[root] = true
+            open.push((root, self.below(root), 0))
+            while !open.is_empty():
+                top := open.len() - 1
+                let next: usize? = .None
+                while next.is_none() && open[top]._2 < open[top]._1.len():
+                    place := open[top]._1[open[top]._2]
+                    open[top]._2 += 1
+                    if !seen[place]:
+                        next = .Some(place)
+                match next:
+                    .Some(place) =>
+                        seen[place] = true
+                        open.push((place, self.below(place), 0))
+                    .None =>
+                        out.push(open[top]._0)
+                        _ := open.pop()
+        out
+
+    ## The names of the types whose value holds a host handle, itself or in a
+    ## field, in order.
+    ##
+    ## Cost: a worklist over who names each type, which visits each type and
+    ## each name in its fields once.
+    pub fn holding(&self) -> List[string]:
+        let mut above: List[List[usize]] = [for _ in &self.types => []]
+        let mut held = [for t in &self.types => t.decl.is_none()]
+        for at in 0..self.types.len():
+            for place in self.below(at):
+                above[place].push(at)
+        let mut todo = [for (at, is_held) in held.iter().enumerate() if *is_held => at]
+        while true:
+            let .Some(at) = todo.pop() else:
+                break
+            for user in &above[at]:
+                if !held[*user]:
+                    held[*user] = true
+                    todo.push(*user)
+        [for (at, t) in self.types.iter().enumerate() if held[at] => t.name]
+
+tests:
+    use pkg.host_abi.table.{HostMethod, HostTrait}
+
+    it("reaches fields, picks a module's own name, and finds the handles"):
+        let mut std = Std {}
+        std.add(
+            "lib/std/net.hd",
+            "struct Reply:\n    page: Page[Socket]\n    method: Method\ntype Method = u32\nstruct Page[T]:\n    items: List[T]\nstruct Unused:\n    x: i32\n",
+        )
+        std.add("lib/std/zip.hd", "enum Method:\n    Store\n")
+        method := HostMethod {
+            name: "ask",
+            params: [.Scalar(.I32)],
+            result: .Buffer("Result[Reply, u32]"),
+            waits: false,
+            resource: .None,
+        }
+        table := Table {
+            traits: [HostTrait { key: "Net", std_path: "std.net.Net", methods: [method] }],
+            runners: [],
+            handles: [HostTrait { key: "Net", std_path: "std.net.Socket", methods: [] }],
+        }
+        reach := Reach::new(&table, &std).unwrap()
+        assert_equal([for t in &reach.types => t.name], ["Method", "Page", "Reply", "Socket"])
+        assert_equal(
+            [for at in reach.ordered() => reach.types[at].name],
+            ["Method", "Page", "Socket", "Reply"],
+        )
+        assert_equal(reach.holding(), ["Reply", "Socket"])
+        assert(!reach.knows("Unused"))

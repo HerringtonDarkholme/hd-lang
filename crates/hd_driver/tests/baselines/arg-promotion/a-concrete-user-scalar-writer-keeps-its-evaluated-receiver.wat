@@ -35,8 +35,8 @@
         local.get $a
         i64.const 4294967295
         i64.and
-        i64.const 256
-        i64.mul
+        i64.const 8
+        i64.shl
         local.get $a
         i64.const 32
         i64.shr_u
@@ -88,8 +88,8 @@
     local.get $value
     i64.const 4294967295
     i64.and
-    i64.const 256
-    i64.mul
+    i64.const 8
+    i64.shl
     local.get $value
     i64.const 32
     i64.shr_u
@@ -113,7 +113,6 @@
   (func $digest (param $value i32) (result i64) (local $state i64) (local $a i64) (local $b i64)
     ;; 23 |     write(&mut state, value)
     block
-      i64.const -3750763034362895579
       local.get $value
       i64.extend_i32_u
       local.tee $state
@@ -122,6 +121,9 @@
       i32.wrap_i64
       i32.const 255
       i32.and
+      local.set $value
+      i64.const -3750763034362895579
+      local.get $value
       i64.extend_i32_u
       i64.xor
       local.tee $a
@@ -133,8 +135,8 @@
       local.get $a
       i64.const 4294967295
       i64.and
-      i64.const 256
-      i64.mul
+      i64.const 8
+      i64.shl
       local.get $a
       i64.const 32
       i64.shr_u
@@ -173,8 +175,8 @@
       local.get $a
       i64.const 4294967295
       i64.and
-      i64.const 256
-      i64.mul
+      i64.const 8
+      i64.shl
       local.get $a
       i64.const 32
       i64.shr_u
@@ -213,8 +215,8 @@
       local.get $a
       i64.const 4294967295
       i64.and
-      i64.const 256
-      i64.mul
+      i64.const 8
+      i64.shl
       local.get $a
       i64.const 32
       i64.shr_u
@@ -252,8 +254,8 @@
       local.get $a
       i64.const 4294967295
       i64.and
-      i64.const 256
-      i64.mul
+      i64.const 8
+      i64.shl
       local.get $a
       i64.const 32
       i64.shr_u

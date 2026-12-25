@@ -1,4 +1,0 @@
-x := box(0)
-
-read(x)
-fn read(n: *mut i32) -> i32: *n

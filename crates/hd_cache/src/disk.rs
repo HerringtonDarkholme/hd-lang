@@ -994,7 +994,7 @@ mod packed {
     /// | `depfiles` | a package result and a caller's result are keyed by content stamps; a source record holds each file's stamp, and a skim whose stamp differs is skimmed again |
     /// | `owned` | its reader checks the bodies and declarations it recorded (`own::owned_from`, the release ask log) |
     /// | `unit` | its reader checks the reads and summaries it recorded |
-    /// | `finish` | its reader checks its symbols' arities and its segments' answers |
+    /// | `loans` | its reader checks every answer an entry read |
     ///
     /// `iface` has no reader or writer, and `clpack` is a loose file.
     const RECORDED: [EntryKind; 10] = [
@@ -1007,7 +1007,7 @@ mod packed {
         EntryKind::Depfiles,
         EntryKind::Owned,
         EntryKind::Unit,
-        EntryKind::Finish,
+        EntryKind::Loans,
     ];
 
     fn recorded(kind: u16) -> bool {
@@ -4219,7 +4219,7 @@ mod packed {
             // ordinary frames keep their existing batch and claim order.
             let mut start = 0;
             for (i, (kind, _, bytes)) in batch.iter().enumerate() {
-                if *kind == EntryKind::Finish
+                if *kind == EntryKind::Loans
                     && crate::store::decode_header(bytes)
                         .is_ok_and(|h| h.flags & crate::store::PROGRAM_PACK != 0)
                 {
@@ -10062,7 +10062,7 @@ mod packed {
         #[test]
         fn replaceable_packs_leave_only_the_latest_frame_and_age_independently() -> io::Result<()> {
             let store = DiskStore::new(scratch("program-age"));
-            let kind = EntryKind::Finish;
+            let kind = EntryKind::Loans;
             let (objects, loans, other) = (Hash128(1), Hash128(2), Hash128(3));
             let frame = |k, byte, flags| {
                 (

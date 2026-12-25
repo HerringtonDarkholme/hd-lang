@@ -1,0 +1,611 @@
+## The linter's jobs (`src/bin/lint_stage.hd`): what the compiler sends and
+## what it gets back, little-endian (`pkg.types.wire`). The compiler's half
+## is `crates/hd_command/src/linter.rs`. A job starts with its number; each
+## job is complete in itself, so nothing stays between two.
+##
+## | job | holds | answer |
+## | --- | --- | --- |
+## | [`POLICY`] | the `[lint]` table, the command's levels | the levels, or an error |
+## | [`MODULE`] | a module, its facts and declarations | its findings, policy-free |
+## | [`FETCHED`] | a fetched package's `dbg` | its finding, policy-free |
+## | [`SELECT`] | levels, the files' texts and findings | a verdict for each finding, or errors |
+## | [`LINKS`] | levels, the broken documentation links | a severity and message for each |
+##
+## An index that is absent is [`ABSENT`], and so is a primitive type's
+## number as a byte.
+use pkg.lint.facts.{
+    Binding,
+    Comparison,
+    DeclItem,
+    Decls,
+    Derived,
+    Discarded,
+    ItemKind,
+    MainSite,
+    Mark,
+    Module,
+    Mutability,
+    ParameterWrite,
+    Role,
+    SourceFacts,
+    VariantPattern,
+    WrittenUse,
+}
+use pkg.lint.finding.{Finding, Severity}
+use pkg.lint.policy.{LintNames, LintTable, ManifestPolicyError, Policy, broken_doc_link}
+use pkg.lint.rules.Level
+use pkg.lint.run.{analyze, fetched_debug}
+use pkg.lint.source.{SourcePolicy, SourcePolicyError}
+use pkg.resolve.src.Src
+use pkg.syntax.columns.encode
+use pkg.syntax.lexer.Diagnostic
+use pkg.types.wire.{Reader, reader, writer}
+
+pub let POLICY: u8 = 0
+pub let MODULE: u8 = 1
+pub let FETCHED: u8 = 2
+pub let SELECT: u8 = 3
+pub let LINKS: u8 = 4
+
+let ABSENT: u32 = 0xFFFFFFFF
+let ABSENT_BYTE: u8 = 0xFF
+
+## What a job gives: its answer, or its errors.
+pub enum Answer:
+    Done(bytes: List[u8])
+    Refused(bytes: List[u8])
+
+## Runs `job`. One the compiler never sends stops the stage.
+pub fn run(job: List[u8]) -> Answer:
+    let mut r = reader(job)
+    kind := r.u8()
+    answer := if kind == MODULE:
+        module := read_module(&mut r)
+        whole(&r)
+        Answer.Done(encode_findings(&analyze(&module)))
+    else if kind == FETCHED:
+        package := r.str()
+        lo := r.u32()
+        hi := r.u32()
+        Answer.Done(encode_findings(&fetched_debug(package, lo, hi)))
+    else if kind == POLICY:
+        policy(&mut r)
+    else if kind == SELECT:
+        select(&mut r)
+    else if kind == LINKS:
+        links(&mut r)
+    else:
+        panic("no lint job $kind")
+    whole(&r)
+    answer
+
+# Stops the stage at a job that was read past its end, or not to it.
+fn whole(r: &Reader) -> void:
+    if !r.ok() || !r.at_end():
+        panic("a malformed lint job")
+
+# The findings as the diagnostics column gives them. Its severity says
+# nothing here: the policy sets one.
+fn encode_findings(findings: &List[Finding]) -> List[u8]:
+    encode(
+        &[for f in findings => Diagnostic {
+            code: f.code,
+            lo: f.lo,
+            hi: f.hi,
+            message: f.message,
+            fixes: f.fixes.clone(),
+        }],
+    )
+
+fn read_node(r: &mut Reader) -> usize:
+    usize(r.u32())
+
+fn read_nodes(r: &mut Reader) -> List[usize]:
+    [for _ in 0..r.count() => read_node(r)]
+
+fn read_strings(r: &mut Reader) -> List[string]:
+    [for _ in 0..r.count() => r.str()]
+
+fn read_prim(r: &mut Reader) -> u8?:
+    prim := r.u8()
+    if prim == ABSENT_BYTE: .None else: .Some(prim)
+
+fn has(flags: u8, bit: u8) -> bool:
+    flags & bit != 0
+
+fn read_binding(r: &mut Reader) -> Binding:
+    body := r.u32()
+    local := r.u32()
+    node := read_node(r)
+    name := read_node(r)
+    flags := r.u8()
+    let mutability: Mutability? = if has(flags, 4):
+        .Some(
+            Mutability {
+                primitive: has(flags, 8),
+                address_taken: has(flags, 16),
+                pattern: read_node(r),
+            },
+        )
+    else:
+        .None
+    Binding {
+        body,
+        local,
+        node,
+        name,
+        read: has(flags, 1),
+        unbound_disposable: has(flags, 2),
+        mutability,
+    }
+
+fn read_pattern(r: &mut Reader) -> VariantPattern:
+    node := read_node(r)
+    variant := r.str()
+    fields := read_strings(r)
+    let mut subs: List[usize?] = []
+    for _ in 0..r.count():
+        at := r.u32()
+        subs.push(if at == ABSENT: .None else: .Some(usize(at)))
+    VariantPattern { node, variant, fields, subs }
+
+fn read_discarded(r: &mut Reader) -> Discarded:
+    node := read_node(r)
+    selected := r.u32()
+    flags := r.u8()
+    Discarded {
+        node,
+        effect_free: has(flags, 1),
+        selected: if selected == ABSENT: .None else: .Some(selected),
+        prelude_debug: has(flags, 2),
+        unbound_disposable: has(flags, 4),
+        standard_debug: has(flags, 8),
+        standard_dbg: has(flags, 16),
+    }
+
+fn read_facts(r: &mut Reader) -> SourceFacts:
+    comparisons := [for _ in 0..r.count() => Comparison {
+        node: read_node(r),
+        left: read_prim(r),
+        right: read_prim(r),
+    }]
+    bindings := [for _ in 0..r.count() => read_binding(r)]
+    patterns := [for _ in 0..r.count() => read_pattern(r)]
+    unreachable := read_nodes(r)
+    parameter_writes := [for _ in 0..r.count() => ParameterWrite {
+        body: read_node(r),
+        parameter: read_node(r),
+        write: read_node(r),
+    }]
+    discarded := [for _ in 0..r.count() => read_discarded(r)]
+    nested_steps := read_nodes(r)
+    SourceFacts {
+        comparisons,
+        bindings,
+        patterns,
+        unreachable,
+        parameter_writes,
+        discarded,
+        nested_steps,
+    }
+
+# A definition a deprecated use names.
+struct Named:
+    name: string
+    module: bool
+
+# What a job says of the declarations: the answers the module's own syntax
+# and uses ask for, and no others.
+struct Tables:
+    # The mark of each use sent, all of them uses of a deprecated item.
+    marks: Map[(u32, u32, List[string]), Mark]
+    named: Map[u32, Named]
+    blocks: Map[usize, bool]
+    items: Map[string, DeclItem]
+    clones: Map[string, bool]
+    derives: List[Derived]
+
+impl Decls for Tables:
+    fn names_clone(&self, name: string) -> bool:
+        self.clones.contains_key(&name)
+
+    fn derivation_block(&self, node: usize) -> bool:
+        self.blocks.contains_key(&node)
+
+    fn item_named(&self, name: string) -> DeclItem?:
+        self.items.get(&name).copied()
+
+    fn derived(&self) -> List[Derived]:
+        self.derives.clone()
+
+    fn deprecation(&self, used: &WrittenUse) -> Mark?:
+        self.marks.get(&(used.owner, used.def, used.member.clone())).map(fn(m): m.clone())
+
+    fn used_name(&self, def: u32) -> string:
+        self.named.get(&def).expect("a use of an unsent item").name
+
+    fn is_module(&self, def: u32) -> bool:
+        self.named.get(&def).expect("a use of an unsent item").module
+
+fn item_kind(kind: u8) -> ItemKind:
+    match kind:
+        0 => .Struct
+        1 => .Enum
+        2 => .Trait
+        _ => .Other
+
+# The declarations, and the uses, which go into the facts.
+fn read_tables(r: &mut Reader, uses: &mut List[WrittenUse]) -> Tables:
+    let mut marks: Map[(u32, u32, List[string]), Mark] = {}
+    for _ in 0..r.count():
+        used := WrittenUse {
+            owner: r.u32(),
+            def: r.u32(),
+            lo: r.u32(),
+            hi: r.u32(),
+            member: read_strings(r),
+        }
+        let message: string? = if r.u8() == 1: .Some(r.str()) else: .None
+        marks[(used.owner, used.def, used.member.clone())] = Mark { message }
+        uses.push(used)
+    let mut named: Map[u32, Named] = {}
+    for _ in 0..r.count():
+        def := r.u32()
+        named[def] = Named { name: r.str(), module: r.u8() == 1 }
+    let mut blocks: Map[usize, bool] = {}
+    for _ in 0..r.count():
+        blocks[read_node(r)] = true
+    let mut items: Map[string, DeclItem] = {}
+    let mut clones: Map[string, bool] = {}
+    for _ in 0..r.count():
+        name := r.str()
+        items[name] = DeclItem { def: r.u32(), package: r.u32(), kind: item_kind(r.u8()) }
+        if r.u8() == 1:
+            clones[name] = true
+    derives := [for _ in 0..r.count() => Derived {
+        target: r.u32(),
+        trait_: r.u32(),
+        package: r.u32(),
+        name: r.str(),
+    }]
+    Tables { marks, named, blocks, items, clones, derives }
+
+fn read_site(r: &mut Reader) -> MainSite:
+    lo := r.u32()
+    hi := r.u32()
+    flags := r.u8()
+    role := match r.u8():
+        0 => Role.Lib
+        1 => Role.Exe
+        2 => Role.Test
+        _ => Role.Task
+    MainSite {
+        lo,
+        hi,
+        public: has(flags, 1),
+        entry_module: has(flags, 2),
+        make_public_exact: has(flags, 4),
+        entry: has(flags, 8),
+        source_root: has(flags, 16),
+        role,
+    }
+
+## Reads a [`MODULE`] job after its number. Cost: the job's bytes, and the
+## parse of the module's text.
+pub fn read_module(r: &mut Reader) -> Module:
+    src := box(Src::new(0, r.blob()))
+    let mut facts = read_facts(r)
+    decls := read_tables(r, &mut facts.uses)
+    let main_site: MainSite? = if r.u8() == 1: .Some(read_site(r)) else: .None
+    Module { src, facts: .Some(box(facts)), decls: .Some(box(decls)), main_site }
+
+fn level_of(level: u8) -> Level:
+    match level:
+        1 => .Allow
+        2 => .Warn
+        _ => .Deny
+
+fn level_number(level: Level?) -> u8:
+    match level:
+        .None => 0
+        .Some(.Allow) => 1
+        .Some(.Warn) => 2
+        .Some(.Deny) => 3
+
+fn read_levels(r: &mut Reader) -> Policy:
+    Policy { levels: [for b in r.blob() => if b == 0: .None else: .Some(level_of(b))] }
+
+fn read_names(r: &mut Reader) -> LintNames?:
+    if r.u8() == 0:
+        return .None
+    line := r.u32()
+    let names: List[string]? = if r.u8() == 1: .Some(read_strings(r)) else: .None
+    .Some(LintNames { names, line })
+
+fn read_manifest(r: &mut Reader) -> LintTable?:
+    if r.u8() == 0:
+        return .None
+    table := r.u8() == 1
+    line := r.u32()
+    allow := read_names(r)
+    warn := read_names(r)
+    deny := read_names(r)
+    .Some(LintTable { table, line, allow, warn, deny })
+
+# A policy error: the manifest's line, 0 for a level of the command line.
+fn refused(line: u32, message: string) -> Answer:
+    let mut w = writer()
+    w.u32(line)
+    w.str(message)
+    .Refused(w.bytes)
+
+# The levels of the manifest with the command line's over them, whether
+# they allow every lint, and whether they allow `broken-doc-link`.
+fn policy(r: &mut Reader) -> Answer:
+    manifest := read_manifest(r)
+    levels := [for _ in 0..r.count() => (r.str(), level_of(r.u8()))]
+    let mut explicit = Policy::new()
+    for (name, level) in &levels:
+        match explicit.set(name, level):
+            .Ok(_) => pass
+            .Err(message) => return refused(0, message)
+    match Policy::from_manifest(manifest):
+        .Err(e) => refused(e.line, e.message)
+        .Ok(held) =>
+            whole := held.overlay(&explicit)
+            let mut w = writer()
+            w.blob(&[for level in &whole.levels => level_number(*level)])
+            w.u8(if whole.all_allow(): 1 else: 0)
+            w.u8(if whole.allows("broken-doc-link"): 1 else: 0)
+            .Done(w.bytes)
+
+# What each finding becomes under the levels and the files' own allows, a
+# byte each in order: 0 drops it, 1 is a warning and 2 an error. An invalid
+# `# lint-allow:` comment refuses the job.
+#
+# Cost: one search of each text for an allow, and the parse of a text that
+# has one; then `SourcePolicy`'s lookup per finding.
+fn select(r: &mut Reader) -> Answer:
+    levels := read_levels(r)
+    let mut files: List[Src] = []
+    let mut out: List[u8] = []
+    let mut findings: List[(string, usize, u32, u32)] = []
+    for _ in 0..r.count():
+        file := usize(r.u32())
+        text := r.blob()
+        if string::from_utf8_lossy(text.clone()).contains("lint-allow:"):
+            files.push(Src::new(file, text))
+    for _ in 0..r.count():
+        findings.push((r.str(), usize(r.u32()), r.u32(), r.u32()))
+    match SourcePolicy::from_files(&files):
+        .Err(errors) =>
+            let mut w = writer()
+            w.len(errors.len())
+            for e in &errors:
+                w.len(e.file)
+                w.len(e.line)
+                w.str(e.message)
+            .Refused(w.bytes)
+        .Ok(source) =>
+            for (code, file, lo, hi) in &findings:
+                verdict := levels.verdict(&source, code, file, lo, hi)
+                out.push(
+                    match verdict:
+                        .None => 0
+                        .Some(.Warning) => 1
+                        .Some(.Error) => 2
+                )
+            .Done(out)
+
+# The severity (1 a warning, 2 an error) and the message of each broken
+# documentation link, 0 for one the levels allow.
+fn links(r: &mut Reader) -> Answer:
+    levels := read_levels(r)
+    let mut w = writer()
+    for _ in 0..r.count():
+        name := r.str()
+        private := r.u8() == 1
+        match broken_doc_link(&levels, name, private):
+            .None => w.u8(0)
+            .Some(f) =>
+                w.u8(if f.severity == Severity.Error: 2 else: 1)
+                w.str(f.message)
+    .Done(w.bytes)
+
+tests:
+    use pkg.types.wire.{Writer}
+
+    fn job(kind: u8) -> Writer:
+        let mut w = writer()
+        w.u8(kind)
+        w
+
+    fn done(w: Writer) -> Reader:
+        match run(w.bytes):
+            .Done(bytes) => reader(bytes)
+            .Refused(_) => panic("the job is refused")
+
+    fn error(w: Writer) -> Reader:
+        match run(w.bytes):
+            .Done(_) => panic("the job is not refused")
+            .Refused(bytes) => reader(bytes)
+
+    # Each finding of a list the stage gives: its code, bytes and message.
+    fn findings(r: &mut Reader) -> List[string]:
+        let mut out: List[string] = []
+        for _ in 0..r.count():
+            code := r.str()
+            _ := r.u8()
+            lo := r.u32()
+            hi := r.u32()
+            out.push("$code $lo..$hi ${r.str()}")
+            for _ in 0..r.count():
+                _ := r.str()
+                _ := r.u8()
+                for _ in 0..r.count():
+                    _ := r.u64()
+                    _ := r.str()
+        out
+
+    # A policy job of the levels `rows` of the command line and a manifest
+    # whose `deny` names are `deny`.
+    fn levels(deny: string, rows: List[(string, u8)]) -> Writer:
+        let mut w = job(POLICY)
+        w.u8(1)
+        w.u8(1)
+        w.u32(4)
+        w.u8(0)
+        w.u8(0)
+        w.u8(1)
+        w.u32(5)
+        w.u8(1)
+        w.len(1)
+        w.str(deny)
+        w.len(rows.len())
+        for (name, level) in &rows:
+            w.str(name)
+            w.u8(level)
+        w
+
+    it("gives the levels, the command line's over the manifest's"):
+        let mut r = done(levels("deprecated", [("deprecated", 1), ("lost-write", 3)]))
+        held := r.blob()
+        assert_equal([for k in 0..held.len() if held[k] != 0 => (k, held[k])], [(2, 1), (6, 3)])
+        assert_equal((r.u8(), r.u8(), r.at_end()), (0, 0, true))
+
+    it("refuses a level of no lint at its place"):
+        let mut r = error(levels("no-lint", []))
+        assert_equal((r.u32(), r.str()), (5, "unknown lint `no-lint`"))
+        let mut r = error(levels("deprecated", [("other", 1)]))
+        assert_equal((r.u32(), r.str()), (0, "unknown lint `other`"))
+
+    it("judges a finding by the levels and the allow before its statement"):
+        text := "fn f() -> void:\n    # lint-allow: deprecated\n    old()\n    old()\n"
+        let mut w = job(SELECT)
+        w.blob(&[for k in 0..20 => if k == 6: 3 else: 0])
+        w.len(1)
+        w.u32(7)
+        w.str(text)
+        w.len(3)
+        for (code, lo) in [("deprecated", 49), ("deprecated", 59), ("lost-write", 59)]:
+            w.str(code)
+            w.u32(7)
+            w.u32(lo)
+            w.u32(lo + 3)
+        let mut r = done(w)
+        assert_equal((r.u8(), r.u8(), r.u8(), r.at_end()), (0, 1, 2, true))
+
+    it("refuses an allow of no lint, by file and line"):
+        let mut w = job(SELECT)
+        w.blob(&[for _ in 0..20 => 0])
+        w.len(2)
+        for (file, text) in [(2, ""), (5, "# lint-allow: nothing\nfn f() -> void: pass\n")]:
+            w.u32(file)
+            w.str(text)
+        w.len(0)
+        let mut r = error(w)
+        assert_equal((r.count(), r.u32(), r.u32(), r.str()), (1, 5, 1, "unknown lint `nothing`"))
+
+    it("words a broken link at its level"):
+        let mut w = job(LINKS)
+        w.blob(&[for k in 0..20 => if k == 0: 3 else: 0])
+        w.len(1)
+        w.str("Gone")
+        w.u8(0)
+        let mut r = done(w)
+        assert_equal((r.u8(), r.str()), (2, "the link `[`Gone`]` names no item"))
+
+    it("reports a fetched package's dbg"):
+        let mut w = job(FETCHED)
+        w.str("remote")
+        w.u32(3)
+        w.u32(6)
+        assert_equal(
+            findings(&mut done(w)),
+            [
+                "dbg-in-dependency 3..6 fetched package `remote` contains `dbg`; its debug output is suppressed",
+            ],
+        )
+
+    it("reads every fact and declaration of a module"):
+        # Nodes are not looked at here but for their spans, so 1 serves.
+        text := "@derive(Clone)\npub struct S:\n    pub x: i32\n\nfn main() -> void:\n    old()\n"
+        let mut w = job(MODULE)
+        w.str(text)
+        # Comparisons, bindings, patterns, unreachable, writes, discards,
+        # nested steps.
+        w.len(1)
+        w.u32(1)
+        w.u8(6)
+        w.u8(255)
+        w.len(1)
+        for v in [7, 0, 1, 1]:
+            w.u32(v)
+        w.u8(1 | 4 | 8)
+        w.u32(1)
+        w.len(1)
+        w.u32(1)
+        w.str("V")
+        w.len(1)
+        w.str("a")
+        w.len(1)
+        w.u32(0xFFFFFFFF)
+        w.len(0)
+        w.len(1)
+        for v in [1, 1, 1]:
+            w.u32(v)
+        w.len(1)
+        w.u32(1)
+        w.u32(0xFFFFFFFF)
+        w.u8(4)
+        w.len(0)
+        # Uses, names, blocks, items, derives.
+        w.len(1)
+        for v in [7, 9, 71, 74]:
+            w.u32(v)
+        w.len(0)
+        w.u8(1)
+        w.str("use `new`")
+        w.len(1)
+        w.u32(9)
+        w.str("old")
+        w.u8(0)
+        w.len(1)
+        w.u32(1)
+        w.len(1)
+        w.str("Clone")
+        w.u32(3)
+        w.u32(0)
+        w.u8(2)
+        w.u8(1)
+        w.len(1)
+        w.u32(5)
+        w.u32(3)
+        w.u32(0)
+        w.str("Clone")
+        # The main site.
+        w.u8(1)
+        w.u32(45)
+        w.u32(63)
+        w.u8(2 | 4 | 8 | 16)
+        w.u8(1)
+        let mut r = reader(w.bytes.slice(1, w.bytes.len()))
+        m := read_module(&mut r)
+        assert(r.ok() && r.at_end())
+        let .Some(facts) = &m.facts else:
+            panic("no facts")
+        assert_equal((facts.comparisons[0].left, facts.comparisons[0].right), (.Some(6), .None))
+        b := &facts.bindings[0]
+        assert_equal((b.body, b.read, b.unbound_disposable), (7, true, false))
+        let .Some(mutability) = &b.mutability else:
+            panic("no mutability")
+        assert_equal((mutability.primitive, mutability.address_taken), (true, false))
+        assert(facts.patterns[0].subs[0].is_none())
+        assert_equal(facts.discarded[0].selected, .None)
+        assert(facts.discarded[0].unbound_disposable)
+        let .Some(site) = &m.main_site else:
+            panic("no main")
+        assert_equal((site.public, site.entry_module, site.role), (false, true, Role.Exe))
+        found := [for f in analyze(&m) => f.code]
+        for code in ["deprecated", "deprecated-derive-clone", "private-main"]:
+            assert(found.contains(&code), reason=code)

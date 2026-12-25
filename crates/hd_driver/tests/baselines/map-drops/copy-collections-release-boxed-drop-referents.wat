@@ -2,7 +2,7 @@
 == @build: std checked
 (module
   (import "fixture" "impl[T] Buffer[T].at[*std.rt_tests.stage_case.Item]" (func $"impl[T] Buffer[T].at[*std.rt_tests.stage_case.Item]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] Buffer[T].at[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (func $"impl[T] Buffer[T].at[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (func $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (param i32 i32 i32 i32 i32)))
@@ -35,7 +35,7 @@
             i32.load $heap
             local.set $t2
             local.get $t2
-            call $rt:release_ref
+            call $rt:release_known
             i32.const 0
             local.set $t2
             local.get $t0
@@ -134,7 +134,7 @@
 )
 == @build: std release checked
 (module
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (func $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
@@ -166,7 +166,7 @@
           i32.or
           if
             local.get $t2
-            call $rt:release_ref
+            call $rt:release_known
           else
             call $skipped_test
           end

@@ -228,36 +228,6 @@ pub(crate) fn helper_count_action(s: &crate::module::Sym) -> Option<CountAction>
     }
 }
 
-pub(crate) fn count_action(
-    s: &crate::module::Sym,
-    runtime: &crate::Runtime,
-) -> Option<CountAction> {
-    use crate::module::Sym;
-    use CountAction::{Free, Release, Retain};
-    match s {
-        Sym::Inst(k) => {
-            let r = runtime;
-            if [r.retain, r.retain_known].contains(k) {
-                Some(Retain)
-            } else if [
-                r.release,
-                r.release_known,
-                r.acyclic.release,
-                r.acyclic.release_known,
-            ]
-            .contains(k)
-            {
-                Some(Release)
-            } else if [r.free, r.acyclic.free].contains(k) {
-                Some(Free)
-            } else {
-                None
-            }
-        }
-        _ => helper_count_action(s),
-    }
-}
-
 /// Extra source-map tokens live after the body's real TIR instruction range.
 /// Rewriters already copy these opaque origins; final maps resolve the token
 /// back to the original TIR instruction. Count labels never enter Wasm.
@@ -269,7 +239,7 @@ pub struct CountOrigin {
     pub subject: String,
     pub reason: hd_tir::own::Reason,
     /// The instruction is the count, inlined: the store of its fast path
-    /// (`opt::inline_counts`).
+    /// (`selfhost/src/wasm_opt/counts.hd`).
     pub inlined: bool,
 }
 

@@ -1,0 +1,14 @@
+# @dump: wat
+# @build: release
+# `10 if !lines` sends 10 on to the next row when `lines` is true, so that
+# row's guard still compares `b` with 10: two paths run it, and only one of
+# them has found `b` to be something else.
+
+pub fn byte(b: u8, lines: bool) -> i32:
+    match b:
+        10 if !lines => 1
+        _ if b < 32 && b != 10 => 2
+        _ => 3
+
+pub fn main() -> void:
+    pass

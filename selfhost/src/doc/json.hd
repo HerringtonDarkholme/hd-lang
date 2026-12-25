@@ -1,0 +1,79 @@
+## Writes the JSON of the data files (`cli.doc.files`). An object's keys
+## are sorted, so equal pages give equal files.
+use std.text.StringBuilder
+
+## A JSON value.
+pub enum Json:
+    Null
+    Number(u32)
+    Text(string)
+    Array(List[Json])
+    Object(Map[string, Json])
+
+impl Json:
+    ## The value as compact JSON. A value nests only as deep as the data
+    ## files' format, so this recursion is bounded.
+    pub fn write(&self, out: *mut StringBuilder) -> void:
+        match self:
+            .Null => out.push("null")
+            .Number(n) => out.push("$n")
+            .Text(text) => out.push(quote(text.clone()))
+            .Array(items) =>
+                out.push("[")
+                for (i, item) in items.iter().enumerate():
+                    if i > 0:
+                        out.push(",")
+                    item.write(out)
+                out.push("]")
+            .Object(fields) =>
+                let mut keys: List[string] = fields.keys().cloned().collect()
+                keys.sort()
+                out.push("{")
+                for (i, key) in keys.iter().enumerate():
+                    if i > 0:
+                        out.push(",")
+                    out.push(quote(key.clone()))
+                    out.push(":")
+                    fields[key].write(out)
+                out.push("}")
+
+    pub fn text(&self) -> string:
+        out := StringBuilder.new()
+        self.write(out)
+        out.build()
+
+    ## An optional text, null for none.
+    pub fn of(text: string?) -> Json:
+        match text:
+            .Some(text) => .Text(text)
+            .None => .Null
+
+# A string as JSON (RFC 8259, 7).
+fn quote(text: string) -> string:
+    let mut out = "\""
+    let from: usize = 0
+    bytes := text.to_utf8()
+    for (i, b) in bytes.iter().enumerate():
+        shown := match *b:
+            0x22 => "\\\""
+            0x5C => "\\\\"
+            0x08 => "\\b"
+            0x09 => "\\t"
+            0x0A => "\\n"
+            0x0C => "\\f"
+            0x0D => "\\r"
+            b =>
+                if b >= 0x20:
+                    continue
+                "\\u${b:04x}"
+        out += text.slice(from, i)
+        out += shown
+        from = i + 1
+    out + text.slice(from, text.len()) + "\""
+
+tests:
+    it("writes compact JSON with sorted keys"):
+        value := Json.Object(
+            { "b": .Array([.Null, .Number(7), .Text("a\"\\\n\u{1}é")]), "a": .Object({}) },
+        )
+        assert_equal(value.text(), "{\"a\":{},\"b\":[null,7,\"a\\\"\\\\\\n\\u0001é\"]}")

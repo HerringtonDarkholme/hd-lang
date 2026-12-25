@@ -1,0 +1,367 @@
+## The `` [`NAME`] `` links of documentation text (`cli.doc.link.*`). NAME
+## is resolved in the scope the resolver built for the documented item's
+## module (`Package.scopes`): its own declarations and the names its `use`
+## declarations bind. A dotted NAME walks modules and members from there. A
+## name the scope does not bind is broken, and so is a private item of a run
+## without `--private`.
+use std.collections.Set
+use pkg.doc.exports.{Exports, Named, Package, exports, in_std, get_of, module_path, published_spec}
+use pkg.doc.html.{Site, href}
+use pkg.doc.impls.Index
+use pkg.doc.items.{declared, items, written}
+use pkg.doc.markdown.events
+use pkg.doc.md.{is_shortcut, kind_of, plain}
+use pkg.doc.text.page_stem
+
+## A link that names no documented item (`cli.doc.link.broken.lint`).
+@derive(Eq, Hash, Debug)
+pub struct BrokenLink:
+    ## The module whose documentation holds the link: `shop.cart`.
+    pub module: string
+    ## The NAME as written.
+    pub name: string
+    ## Whether NAME is a private item that this run does not document,
+    ## rather than nothing.
+    pub private: bool
+
+## What a NAME leads to.
+@derive(Eq, Debug)
+pub enum Outcome:
+    ## An item or a module of this package, on its page. The kind of the
+    ## item gives its HTML page (`cli.doc.item-page`); a module has none.
+    Page(stem: string, anchor: string?, kind: string?)
+    ## A page of the standard library's reference.
+    Std(url: string)
+    ## Known, but shown as code: a dependency's item, or a std module.
+    Plain
+    Broken(private: bool)
+
+## Where a walk stands.
+@derive(Eq, Debug)
+pub enum At:
+    Module(path: string)
+    Item(module: string, name: string, member: string?)
+
+pub struct Links:
+    ## The implementations as written, and those of each trait.
+    pub implementations: Index
+    ## The re-exports of the package and of std.
+    pub ex: *mut Exports
+    root: string
+    private: bool
+    deps: Map[string, string]
+    scopes: Map[string, Map[string, Named]]
+    # The package's declarations, by module and name.
+    decls: Map[string, Map[string, Known]]
+    # The names each page has an anchor for, and those a declaration shows
+    # with no row of their own, by module.
+    anchors: Map[string, Set[string]]
+    inline: Map[string, Set[string]]
+    # The kind of each documented item, by its module and name.
+    kinds: Map[(string, string), string]
+    modules: Set[string]
+    std_modules: Set[string]
+    dep_items: Set[string]
+    dep_exports: Map[(string, string), (string, string)]
+    broken: List[BrokenLink] = []
+    reported: Set[BrokenLink] = Set.new()
+
+# A declaration: whether it is `pub`, and whether each member is.
+struct Known:
+    public: bool
+    members: Map[string, bool]
+
+## The links of `p`. Cost: one parse of each module and one visit to each
+## declaration.
+pub fn links(p: &Package) -> *mut Links:
+    ex := exports(p, false)
+    let mut out = Links {
+        implementations: Index.new(),
+        ex,
+        root: p.root.clone(),
+        private: p.private,
+        deps: p.deps.clone().into_iter().collect(),
+        scopes: {},
+        decls: {},
+        anchors: {},
+        inline: {},
+        kinds: {},
+        modules: p.outside.modules.clone(),
+        std_modules: [for m in &p.std => "std.${m.path}"].into_iter().collect(),
+        dep_items: p.outside.items.clone(),
+        dep_exports: p.outside.exports.clone(),
+    }
+    out.std_modules.insert("std")
+    for (module, names) in &p.scopes:
+        out.scopes[module.clone()] = names.clone().into_iter().collect()
+    std := p.root == "std"
+    for m in &p.modules:
+        path := module_path(p, m.path)
+        let .Some(r) = ex.reader_of(path.clone()) else:
+            continue
+        for (tr, ty, w) in written(&*r, path.clone()):
+            let mut w = w
+            w.head.doc = ex.expand_doc(path.clone(), w.head.doc)
+            out.implementations.add(tr, ty, w)
+        let mut anchors: Set[string] = Set.new()
+        let mut inline: Set[string] = Set.new()
+        for it in items(&*r, p.private, std):
+            name := it.section.anchor
+            for s in &it.members:
+                anchors.insert(s.anchor.clone())
+            for (_, member) in &it.section.signature.inline:
+                inline.insert("$name.$member")
+            out.kinds[(path.clone(), name.clone())] = kind_of(it.section.signature.text)
+            anchors.insert(name)
+        out.anchors[path.clone()] = anchors
+        out.inline[path.clone()] = inline
+        let mut known: Map[string, Known] = {}
+        for d in declared(&*r):
+            let mut members: Map[string, bool] = {}
+            for (member, public) in d.members:
+                _ := members.get_or_insert(member, public)
+            known[d.name] = Known { public: d.public, members }
+        out.decls[path.clone()] = known
+        out.modules.insert(path)
+    out.implementations.reverse(&p.impls, &*ex)
+    box(out)
+
+impl Links:
+    ## The links that led to nothing so far, once each.
+    pub fn broken(&self) -> List[BrokenLink]:
+        self.broken.clone()
+
+    ## `text` with each shortcut named in full, for a Markdown page.
+    pub fn named(*mut self, text: string, module: string) -> string:
+        plain(text, fn(name): self.full_name(module, name))
+
+    # What `hd doc` calls the target of NAME, none when it leads nowhere.
+    fn full_name(&mut self, module: string, name: string) -> string?:
+        target := self.locate(module, name)?
+        match self.outcome(&target):
+            .Broken(_) => return .None
+            _ => pass
+        match target:
+            .Module(path) => .Some(self.ex.argument(path))
+            .Item(module, name, member) =>
+                let (home, public) = self.ex.home(module, name).unwrap_or((module, name))
+                path := "${self.ex.argument(home)}.$public"
+                match member:
+                    .Some(m) => .Some("$path.$m")
+                    .None => .Some(path)
+
+    ## `text` with each shortcut that leads to a page made a link to it, and
+    ## with std's links into the specification made absolute.
+    pub fn resolve(&mut self, text: string, at: &Site) -> string:
+        let mut out = ""
+        let from: usize = 0
+        let depth: usize = 0
+        for e in &events(text, true):
+            match &e.event:
+                .Start(.Link(_, _)) => depth += 1
+                .End(.Link(_, _)) =>
+                    depth -= 1
+                    if self.root == "std":
+                        match text.slice(e.lo, e.hi).strip_prefix("]("):
+                            .Some(goal) if goal.trim_start_matches("../").starts_with("spec/") =>
+                                out += text.slice(from, e.lo)
+                                out += "](${published_spec(goal.trim_start_matches("../"))}"
+                                from = e.hi
+                            _ => pass
+                .Code(name) if depth == 0 && is_shortcut(text, e, name.clone()) =>
+                    out += text.slice(from, e.lo - 1)
+                    out += match self.goal(name.clone(), at):
+                        .Some(url) => "[`$name`]($url)"
+                        .None => "`$name`"
+                    from = e.hi + 1
+                _ => pass
+        out + text.slice(from, text.len())
+
+    # The address of NAME from the page `at`; none when it is shown as code,
+    # which for one that leads to nothing is noted.
+    fn goal(&mut self, name: string, at: &Site) -> string?:
+        match self.walk(at.module, name, at.ext == "html"):
+            .Page(stem, anchor, kind) => .Some(href(stem, anchor, kind, at))
+            .Std(url) => .Some(url)
+            .Plain => .None
+            .Broken(private) =>
+                b := BrokenLink { module: at.module.clone(), name, private }
+                if self.reported.insert(b.clone()):
+                    self.broken.push(b)
+                .None
+
+    ## The address of a type that a signature names. A type parameter or a
+    ## private type with no page has none, and is no broken link.
+    pub fn signature(&mut self, name: string, at: &Site) -> string?:
+        match self.walk(at.module, name, false):
+            .Page(stem, .Some(anchor), kind) => .Some(href(stem, .Some(anchor), kind, at))
+            .Std(url) => .Some(url)
+            _ => .None
+
+    ## The address of item `name` that `module` declares.
+    pub fn local_item(&mut self, module: string, name: string, at: &Site) -> string?:
+        match self.package(module, name, .None):
+            .Page(stem, anchor, kind) => .Some(href(stem, anchor, kind, at))
+            _ => .None
+
+    ## The symbol of NAME from the scope of `module`, when it has a page
+    ## here or in std's reference: the module that documents it and its
+    ## public name there, `std.collections.List.push`; a module's own path.
+    pub fn symbol(&mut self, module: string, name: string) -> string?:
+        at := self.locate(module, name)?
+        match self.outcome(&at):
+            .Plain => return .None
+            .Broken(_) => return .None
+            _ => pass
+        match at:
+            .Module(path) => .Some(path)
+            .Item(module, name, member) =>
+                let (home, public) = self.ex.home(module, name).unwrap_or((module, name))
+                match member:
+                    .Some(m) => .Some("$home.$public.$m")
+                    .None => .Some("$home.$public")
+
+    # What NAME leads to from the scope of `module`. On an HTML page a
+    # member that its item's declaration shows has an anchor there.
+    fn walk(&mut self, module: string, name: string, html: bool) -> Outcome:
+        let .Some(at) = self.locate(module, name) else:
+            return .Broken(false)
+        match &at:
+            .Item(home, item, .Some(member)) if html =>
+                key := "$item.$member"
+                shown := match self.inline.get(&home):
+                    .Some(names) => names.contains(&key)
+                    .None => false
+                if shown:
+                    match self.outcome(&.Item(home.clone(), item.clone(), .None)):
+                        .Page(stem, .Some(anchor), kind) =>
+                            return .Page(stem, .Some("$anchor.$member"), kind)
+                        _ => pass
+            _ => pass
+        self.outcome(&at)
+
+    # Where NAME stands from the scope of `module`, before the pages are
+    # asked; none when it names nothing.
+    fn locate(&mut self, module: string, name: string) -> At?:
+        let segments: List[string] = name.split(".").collect()
+        empty := ""
+        if segments.contains(&empty):
+            return .None
+        let from: usize = 1
+        let at = match segments[0]:
+            "std" => At.Module("std")
+            "pkg" => At.Module(self.root.clone())
+            first =>
+                if first == "dep" && segments.len() > 1 && self.deps.contains_key(&segments[1]):
+                    from = 2
+                    At.Module(self.deps[&segments[1]].clone())
+                else:
+                    match get_of(self.scopes.get(&module)?, &first)?:
+                        .Module(path) => At.Module(path)
+                        .Item(m, n) => self.target(m, n)
+        for k in from..segments.len():
+            segment := segments[k]
+            at = match at:
+                .Module(m) =>
+                    child := "$m.$segment"
+                    if self.modules.contains(&child) || self.std_modules.contains(&child):
+                        At.Module(child)
+                    else:
+                        match get_of(&self.dep_exports, &(m.clone(), segment.clone())):
+                            .Some((module, name)) => At.Item(module, name, .None)
+                            .None => self.target(m, segment)
+                .Item(m, n, .None) => At.Item(m, n, .Some(segment))
+                .Item(_, _, .Some(_)) => return .None
+        # A built-in type's method is documented under the std module whose
+        # `impl` block declares it: `string.split` is `std.text.string.split`.
+        match &at:
+            .Item(m, n, .Some(member)) if in_std(m.clone()) =>
+                if !self.ex.documents(m.clone(), "$n.$member"):
+                    match self.ex.builtin_home(n.clone(), member.clone()):
+                        .Some(home) => return .Some(.Item(home, n.clone(), .Some(member.clone())))
+                        .None => pass
+            _ => pass
+        .Some(at)
+
+    # Where `name` of `module` stands: the item its `pub use` chain reaches
+    # (`module.pub-use.identity`), or the name as written. A std name stays
+    # as written: `Exports.reference` follows it, and falls back to the
+    # module it is named through.
+    fn target(&mut self, module: string, name: string) -> At:
+        if self.root != "std" && in_std(module):
+            return .Item(module, name, .None)
+        let (m, n) = self.ex.resolve(module, name).unwrap_or((module, name))
+        .Item(m, n, .None)
+
+    fn outcome(&mut self, at: &At) -> Outcome:
+        module := match at:
+            .Module(m) => m.clone()
+            .Item(m, _, _) => m.clone()
+        item := match at:
+            .Module(_) => ""
+            .Item(_, name, .Some(member)) => "$name.$member"
+            .Item(_, name, .None) => name.clone()
+        if self.root != "std" && in_std(module):
+            if item == "":
+                return if self.std_modules.contains(&module): .Plain else: .Broken(false)
+            return match self.ex.reference(module, item):
+                .Some(url) => Outcome.Std(url)
+                .None => Outcome.Broken(false)
+        if module != self.root && !module.starts_with("${self.root}."):
+            known := if item == "":
+                self.modules.contains(&module)
+            else:
+                self.dep_items.contains(&"$module.$item")
+            return if known: .Plain else: .Broken(false)
+        match at:
+            .Module(_) => self.module_page(module)
+            .Item(_, name, member) => self.package(module, name.clone(), member.clone())
+
+    # The page stem of a module of this package.
+    fn stem(&self, module: string) -> string:
+        if module == self.root:
+            return page_stem("")
+        page_stem(module.slice(self.root.len() + 1, module.len()))
+
+    fn module_page(&self, module: string) -> Outcome:
+        if self.ex.published(module) && self.decls.contains_key(&module):
+            .Page(self.stem(module), .None, .None)
+        else:
+            .Broken(self.modules.contains(&module))
+
+    # An item of this package, or a member of one: documented on a page, or
+    # not.
+    fn package(&mut self, module: string, name: string, member: string?) -> Outcome:
+        let mut page = module
+        let mut anchor = name
+        match self.ex.home(module, name):
+            .Some((home, public)) => (page, anchor) = (home, public)
+            .None if self.ex.published(module) => pass
+            .None => return .Broken(true)
+        kind := get_of(&self.kinds, &(module.clone(), name.clone()))
+        key := match &member:
+            .Some(m) => "$name.$m"
+            .None => name
+        stem := self.stem(page)
+        # Methods of a built-in type stand on a page of no declaration.
+        # What has an anchor is shown, whatever its declaration says.
+        let shown = match self.anchors.get(&module):
+            .Some(names) => names.contains(&key)
+            .None => false
+        if shown:
+            match &member:
+                .Some(m) => anchor = "$anchor.$m"
+                .None => pass
+            return .Page(stem, .Some(anchor), kind)
+        let .Some(d) = self.decls.get(&module).and_then(fn(ds): ds.get(&name)) else:
+            return .Broken(false)
+        let public = d.public
+        match &member:
+            .Some(m) =>
+                let .Some(shown) = d.members.get(&m).copied() else:
+                    return .Broken(false)
+                public = public && shown
+            .None => pass
+        if !(public || self.private):
+            return .Broken(true)
+        .Page(stem, .Some(anchor), kind)

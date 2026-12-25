@@ -2,5 +2,5 @@
 app/main/main#0
 app/main/identity#0
 rt:entry_init
-rt:entry_poll
 rt:collect_poll
+rt:entry_poll

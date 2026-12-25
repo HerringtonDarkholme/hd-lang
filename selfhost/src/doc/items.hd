@@ -1,8 +1,8 @@
-## The documented items of one module, read from its source
-## (`crates/hd_doc/src/items.rs`): each declaration's documentation
+## The documented items of one module, read from its source: each declaration's documentation
 ## through `pkg.syntax.docs.doc_text`, and its signature sliced from the
 ## source as written (`cli.doc.signature.format`), with no body
 ## (`cli.doc.concise`) and the members the items table lists.
+use std.text.StringBuilder
 use std.collections.Set
 use pkg.resolve.literal.literal_text
 use pkg.resolve.src.Src
@@ -69,7 +69,7 @@ pub enum TraitMember:
     Provided
 
 ## A declaration's text as written, with the spans a renderer links and
-## wraps (`items::Signature`). Every range is a pair of byte offsets into
+## wraps. Every range is a pair of byte offsets into
 ## `text`.
 pub struct Signature:
     pub text: string = ""
@@ -89,25 +89,43 @@ pub struct Signature:
     ## The start of each trait member, before its leading newline.
     pub members: List[(usize, TraitMember)] = []
 
-impl Signature:
-    ## Appends `member` on lines of its own, indented one level.
-    pub fn member(&mut self, member: &Signature) -> void:
+# A declaration being written member by member.
+struct Draft:
+    sig: Signature
+    text: *mut StringBuilder
+
+impl Draft:
+    # Starts from a declaration's head.
+    fn new(head: Signature) -> Draft:
+        text := StringBuilder.new()
+        text.push(head.text)
+        Draft { sig: head, text }
+
+    fn done(self) -> Signature:
+        # Not `self.text.build()`: hd 0.0.14 panics where a large value lends
+        # the pointer in its field.
+        text := self.text
+        let mut sig = self.sig
+        sig.text = text.build()
+        sig
+
+    # Appends `member` on lines of its own, indented one level.
+    fn member(&mut self, member: &Signature) -> void:
         let mut next = 0
         let mut start: usize = 0
         for line in member.text.split("\n"):
-            self.text += "\n"
+            self.text.push("\n")
             if line != "":
-                self.text += "    "
+                self.text.push("    ")
             shift := self.text.len() - start
             start += line.len() + 1
             while next < member.types.len() && member.types[next]._0 < start:
                 let (lo, hi) = member.types[next]
-                self.types.push((lo + shift, hi + shift))
+                self.sig.types.push((lo + shift, hi + shift))
                 next += 1
-            self.text += line
+            self.text.push(line)
 
-## One implementation of a trait by a type: `impl Write for Md5`
-## (`impls::ImplHead`).
+## One implementation of a trait by a type: `impl Write for Md5`.
 @derive(Eq, Hash, Debug)
 pub struct ImplHead:
     pub module: string
@@ -443,24 +461,26 @@ impl Reader:
             line_start -= 1
         indent := lo - line_start
         let mut out = Signature {}
+        let mut text = ""
         let mut start = lo
         let mut next = lower_bound(&self.types, lo)
         body := self.src.text.slice(lo, if hi > lo: hi else: lo).trim_end()
         for line in body.split("\n"):
             end := start + line.len()
             if start != lo:
-                out.text += "\n"
+                text += "\n"
                 let spaces: usize = 0
                 while spaces < line.len() && self.bytes[start + spaces] == 0x20:
                     spaces += 1
                 start += if indent < spaces: indent else: spaces
-            shift := start - out.text.len()
+            shift := start - text.len()
             while next < self.types.len() && self.types[next]._0 < end:
                 let (tlo, thi) = self.types[next]
                 out.types.push((tlo - shift, thi - shift))
                 next += 1
-            out.text += self.src.text.slice(start, end)
+            text += self.src.text.slice(start, end)
             start = end + 1
+        out.text = text
         out
 
     ## The documentation above the node, and above its head when
@@ -525,12 +545,6 @@ fn sole_arg(src: &Src, args: usize) -> usize?:
         return .None
     inner := src.children(kids[0])
     if inner.len() == 1: .Some(inner[0]) else: .None
-
-# The type and head of an inherent `impl T:` block, or none: a trait
-# implementation, or an `impl` without a written type.
-fn inherent_target(r: &Reader, node: usize) -> usize?:
-    let types = r.src.type_children(node)
-    if types.len() == 1: .Some(types[0]) else: .None
 
 # The trait and the target type of an `impl` header (`ImplDecl::header_types`).
 fn header_types(r: &Reader, node: usize) -> (usize?, usize?):
@@ -645,8 +659,7 @@ pub fn items(r: &Reader, private: bool, foreign: bool) -> List[Item]:
 
 fn item(r: &Reader, node: usize, name: string, private: bool) -> Item:
     let mut member_sections: List[Section] = []
-    let mut header = Signature {}
-    let mut has_header = false
+    let mut draft: Draft? = .None
     let mut omitted = false
     kind := r.src.kind(node)
     for m in r.members(node):
@@ -665,9 +678,7 @@ fn item(r: &Reader, node: usize, name: string, private: bool) -> Item:
             omitted = omitted || mk == DATA_FIELD
             continue
         text := if mk == FN_DECL: r.signature(m, false) else: r.whole(m)
-        if !has_header:
-            header = r.signature(node, true)
-            has_header = true
+        header := draft.get_or_insert_with(fn(): Draft.new(r.signature(node, true)))
         if kind == TRAIT_DECL:
             member_kind := if mk == ASSOCIATED_TYPE_DECL:
                 TraitMember.Type
@@ -675,7 +686,7 @@ fn item(r: &Reader, node: usize, name: string, private: bool) -> Item:
                 TraitMember.Provided
             else:
                 TraitMember.Required
-            header.members.push((header.text.len(), member_kind))
+            header.sig.members.push((header.text.len(), member_kind))
         annotations := r.annotations(m)
         for note in &annotations:
             header.member(note)
@@ -701,25 +712,19 @@ fn item(r: &Reader, node: usize, name: string, private: bool) -> Item:
                 },
             )
         else:
-            header.inline.push(((start, header.text.len()), member))
+            header.sig.inline.push(((start, header.text.len()), member))
     if omitted:
-        if !has_header:
-            header = r.signature(node, true)
-            has_header = true
-        header.text += "\n    # private fields omitted"
-    signature := if kind == FN_DECL:
-        r.signature(node, false)
-    else if kind == LET_STMT:
-        # A binding through its type, as a function without its body.
-        match r.src.direct_token(node, EQ):
-            .Some(eq) => r.slice(r.start(r.head(node)), r.start(eq))
-            .None => r.whole(node)
-    else if kind == TYPE_DECL:
-        r.whole(node)
-    else if has_header:
-        header
-    else:
-        r.signature(node, false)
+        header := draft.get_or_insert_with(fn(): Draft.new(r.signature(node, true)))
+        header.text.push("\n    # private fields omitted")
+    signature := match draft:
+        .Some(header) => header.done()
+        .None if kind == LET_STMT =>
+            # A binding through its type, as a function without its body.
+            match r.src.direct_token(node, EQ):
+                .Some(eq) => r.slice(r.start(r.head(node)), r.start(eq))
+                .None => r.whole(node)
+        .None if kind == TYPE_DECL => r.whole(node)
+        .None => r.signature(node, false)
     is_type := kind == STRUCT_DECL || kind == ENUM_DECL || kind == TYPE_DECL
     Item {
         section: Section {
@@ -774,6 +779,46 @@ pub fn declared(r: &Reader) -> List[Declared]:
         match at.get(&owner).copied():
             .Some(i) => out[i].members.push((name, public))
             .None => pass
+    out
+
+## What a written trait implementation has that the interfaces leave out:
+## its head with its documentation, the names of its methods, and its
+## associated types and constants.
+pub struct Written:
+    pub module: string
+    pub head: Signature
+    pub methods: Set[string]
+    pub bindings: List[Signature]
+
+## The trait implementations a module writes, each with its trait and its
+## target as written. Cost: one visit to each top-level declaration and to
+## each member of an implementation.
+pub fn written(r: &Reader, module: string) -> List[(string, string, Written)]:
+    let mut out: List[(string, string, Written)] = []
+    for node in r.src.children(0):
+        if r.src.kind(node) != IMPL_DECL:
+            continue
+        let (.Some(tr), .Some(ty)) = header_types(r, node) else:
+            continue
+        let mut head = r.signature(node, false)
+        head.doc = r.doc(node)
+        let mut methods: Set[string] = Set.new()
+        let mut bindings: List[Signature] = []
+        for m in r.members(node):
+            kind := r.src.kind(m)
+            if kind == FN_DECL:
+                match r.name(m):
+                    .Some(name) => _ := methods.insert(name)
+                    .None => pass
+            else if kind == ASSOCIATED_TYPE_DECL || kind == TYPE_DECL || kind == LET_STMT:
+                bindings.push(r.whole(m))
+        out.push(
+            (
+                r.whole(tr).text,
+                r.whole(ty).text,
+                Written { module: module.clone(), head, methods, bindings },
+            ),
+        )
     out
 
 ## What a fact type's `@annotate` line says, as Markdown: the kinds of
@@ -946,6 +991,16 @@ fn helper() -> i32: 1
 
 fn read(text: string, linked: bool) -> Reader:
     reader(Src::new(0, text.to_utf8()), linked)
+
+## Writes one line for each lifecycle mark, with its message
+## (`cli.doc.lifecycle.markdown`). `render` resolves the message's links.
+pub fn write_marks(out: &mut string, marks: &List[Lifecycle], render: fn(string) -> string) -> void:
+    for m in marks:
+        match &m.message:
+            .Some(message) =>
+                shown := render(message.clone())
+                *out += "**${m.title()}:** $shown\n\n"
+            .None => *out += "**${m.title()}.**\n\n"
 
 tests:
     it("reads the public items, their members and their methods"):

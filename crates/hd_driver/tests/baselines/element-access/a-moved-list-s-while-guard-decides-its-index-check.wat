@@ -813,15 +813,11 @@
                   i32.add
                   local.set $self.0
                   local.get $self
-                  i32.const 8
-                  i32.add
-                  local.set $self
-                  local.get $self
-                  i32.load $heap
+                  i32.load $heap offset=8
                   local.set $size
                   local.get $self
                   local.get $self.0
-                  i32.store $heap
+                  i32.store $heap offset=8
                   br 0
                 end
               end
@@ -893,15 +889,11 @@
                   i32.add
                   local.set $self.0
                   local.get $self
-                  i32.const 8
-                  i32.add
-                  local.set $self
-                  local.get $self
-                  i32.load $heap
+                  i32.load $heap offset=8
                   local.set $size
                   local.get $self
                   local.get $self.0
-                  i32.store $heap
+                  i32.store $heap offset=8
                   br 0
                 end
               end
@@ -1770,15 +1762,11 @@
                   i32.add
                   local.set $self.0
                   local.get $self
-                  i32.const 8
-                  i32.add
-                  local.set $self
-                  local.get $self
-                  i32.load $heap
+                  i32.load $heap offset=8
                   local.set $size
                   local.get $self
                   local.get $self.0
-                  i32.store $heap
+                  i32.store $heap offset=8
                   br 0
                 end
               end
@@ -1850,15 +1838,11 @@
                   i32.add
                   local.set $self.0
                   local.get $self
-                  i32.const 8
-                  i32.add
-                  local.set $self
-                  local.get $self
-                  i32.load $heap
+                  i32.load $heap offset=8
                   local.set $size
                   local.get $self
                   local.get $self.0
-                  i32.store $heap
+                  i32.store $heap offset=8
                   br 0
                 end
               end
@@ -1919,7 +1903,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
@@ -2002,8 +1986,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -2038,8 +2021,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -2054,7 +2036,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_known
     end
     ;; 38 |     println("${decode(&short)[1]}")
     i32.const 506 ;; &"x%"
@@ -2115,8 +2097,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -2132,7 +2113,7 @@
     i32.ge_u
     if
       local.get $decoded.buffer.ptr
-      call $rt:release_ref
+      call $rt:release_known
     end
     i32.const 508 ;; &"abc"
     i32.const 3
@@ -2209,8 +2190,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -2226,7 +2206,7 @@
     i32.ge_u
     if
       local.get $decoded.buffer.capacity
-      call $rt:release_ref
+      call $rt:release_known
     end
   )
   (func $past (param $text i32) (result i32) (local $bytes.buffer.ptr i32) (local $bytes.buffer.capacity i32) (local $at i32)
@@ -2433,8 +2413,9 @@
               i32.const 3
               i32.add
               local.set $at
-    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
+    ;; (no span)
               br 2
+    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
             end
           end
     ;; 21 |             out.push(byte)
@@ -2671,8 +2652,9 @@
               i32.const 3
               i32.add
               local.set $at
-    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
+    ;; (no span)
               br 2
+    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
             end
           end
     ;; 21 |             out.push(byte)
@@ -2760,7 +2742,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
@@ -2845,8 +2827,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -2881,8 +2862,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -2897,7 +2877,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_known
     else
       call $skipped_test
     end
@@ -2960,8 +2940,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -2977,7 +2956,7 @@
     i32.ge_u
     if
       local.get $decoded.buffer.ptr
-      call $rt:release_ref
+      call $rt:release_known
     else
       call $skipped_test
     end
@@ -3056,8 +3035,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -3073,7 +3051,7 @@
     i32.ge_u
     if
       local.get $decoded.buffer.capacity
-      call $rt:release_ref
+      call $rt:release_known
     else
       call $skipped_test
     end
@@ -3280,8 +3258,9 @@
               i32.const 3
               i32.add
               local.set $at
-    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
+    ;; (no span)
               br 2
+    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
             end
           end
     ;; 21 |             out.push(byte)
@@ -3516,8 +3495,9 @@
               i32.const 3
               i32.add
               local.set $at
-    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
+    ;; (no span)
               br 2
+    ;; 17 |         if byte == 37 && at + 2 < bytes.len():
             end
           end
     ;; 21 |             out.push(byte)

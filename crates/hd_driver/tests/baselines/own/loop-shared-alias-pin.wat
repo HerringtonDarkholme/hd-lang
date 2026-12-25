@@ -17,7 +17,7 @@
   (import "fixture" "impl[T] Buffer[T].at[i32]" (func $"impl[T] Buffer[T].at[i32]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -340,15 +340,11 @@
                     unreachable
                   end
                   local.get $a
-                  i32.const 8
-                  i32.add
+                  i32.load $heap offset=8
                   local.set $size
-                  local.get $size
-                  i32.load $heap
-                  local.set $t7
-                  local.get $size
+                  local.get $a
                   local.get $t3
-                  i32.store $heap
+                  i32.store $heap offset=8
                   br 0
                 end
               end
@@ -435,7 +431,7 @@
       i32.const 0
       local.set $t2
       local.get $a
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $a
     end

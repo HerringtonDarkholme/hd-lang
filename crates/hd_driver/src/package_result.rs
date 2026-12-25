@@ -79,9 +79,8 @@ pub(crate) fn key(
     if let Goal::Program { entry } = goal {
         k.str(entry);
     }
-    // The consumer is compiled into the toolchain; what it asks for
-    // decides which findings a run collects.
-    k.u8(crate::analysis::result_tag(analysis));
+    // What a consumer asks for and which one it is decide the findings.
+    crate::analysis::tag_result(&mut k, analysis);
     inputs.hash_into(&mut k)?;
     wants.hash_into(&mut k);
     k.u32(u32::try_from(ins.len()).ok()?);

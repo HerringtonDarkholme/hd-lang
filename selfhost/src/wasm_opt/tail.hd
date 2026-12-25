@@ -1,0 +1,566 @@
+## Tail calls (#2422): the last step that edits code. A call that the IR marked
+## ([`Site.tail`]) becomes a `return_call` where its function returns its
+## results and runs nothing after it; every other mark is cleared, so a mark
+## left after [`run`] is a jump. This is LLVM's split: `TailCallElim` marks a
+## call `tail` when it reads no frame of its caller, and instruction selection
+## emits the jump only in tail position (`isInTailCallPosition`), with matching
+## return types. Running last, it leaves every earlier pass a plain call.
+##
+## First, a marked call of the function itself whose result only wrapping adds
+## take on the way out becomes a jump back to the body's start, with an
+## accumulator for the adds' other operands ([`loop_back`], #2915): LLVM's
+## `TailRecursionElimination`.
+##
+## **Tail position** is read on the final code: after the call come only
+## `end`s that fall through, an `else` that jumps to its `end`, `br` to a
+## `block` or `if` whose end leads on or to the function's label, a result kept
+## in locals and read back, a `return`, and the end of the body. **The
+## frame:** a restore of the local stack's pointer on that way moves before
+## the call, after the arguments are on the stack, since no argument points
+## into the frame. **Types:** the callee's results are the caller's.
+##
+## Cost: O(instructions): one forward pass to match blocks and one backward
+## pass for the answer at every position, then one rebuild of a body that
+## keeps a mark. Each jump also copies its way out's restores, one per frame.
+use pkg.emit.op
+use pkg.emit.op.{BLOCK_RESULT, Op}
+use pkg.emit.unit.{Func, Ins, Site}
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.ins.{
+    CALL,
+    CALL_INDIRECT,
+    NONE,
+    NOWHERE,
+    arg,
+    class_of,
+    code,
+    code_at,
+    edit,
+    get,
+    index_of,
+    ins,
+    ins1,
+    new_local,
+    opens,
+    relabel,
+    remap,
+    set,
+    shaped,
+    take_body,
+    void_of,
+    writes_local,
+    zero,
+}
+use pkg.wasm_opt.structure.{FUNC, structure}
+use pkg.wasm_opt.wide.{form, sized_ins}
+
+## The result classes of each symbol, `.None` where they are not known, and of
+## each signature.
+pub struct Results:
+    pub calls: List[List[u8]?] = []
+    pub signatures: List[(List[u8], List[u8])] = []
+
+impl Results:
+    # Whether call `i` gives the results `of`.
+    fn are(&self, i: &Ins, of: &List[u8]) -> bool:
+        match i:
+            .Call(to, _) =>
+                at := index_of(to)
+                if at >= self.calls.len():
+                    return false
+                match &self.calls[at]:
+                    .Some(results) => results == of
+                    .None => false
+            .CallIndirect(sig, _) => &self.signatures[index_of(sig)]._1 == of
+            _ => false
+
+fn marked(i: &Ins) -> bool:
+    match i:
+        .Call(_, site) => site.tail
+        .CallIndirect(_, site) => site.tail
+        _ => false
+
+fn any_marked(f: &Func) -> bool:
+    for i in &f.body:
+        if marked(i):
+            return true
+    false
+
+fn marked_as(i: &Ins, tail: bool) -> Ins:
+    match i:
+        .Call(to, site) => .Call(to, Site { at: site.at, tail })
+        .CallIndirect(sig, site) => .CallIndirect(sig, Site { at: site.at, tail })
+        _ => *i
+
+## Lowers the marked calls of `f`, which is function `me`; gives whether it
+## changed one.
+pub fn run(f: &mut Func, me: u32, results: &Results, env: &Env) -> bool:
+    if !any_marked(f):
+        return false
+    looped := loop_back(f, me, env)
+    if looped && !any_marked(f):
+        return true
+    x := exits(f, env)
+    n := f.body.len()
+    let mut e = edit(f, 0)
+    let k: usize = 0
+    while k < n:
+        i := e.body[k]
+        k += 1
+        if !marked(&i):
+            continue
+        jumps := x.exit[k] && results.are(&i, &f.results)
+        e.upto(k - 1)
+        if jumps:
+            e.put(&x.restores(&e.body, k), k - 1, k)
+        e.one(marked_as(&i, jumps), k - 1)
+        if jumps:
+            # Nothing reaches the rest of its block.
+            let nest: usize = 0
+            while k < n:
+                c := code(&e.body[k])
+                if nest == 0 && (c == op.END || c == op.ELSE):
+                    break
+                if opens(c):
+                    nest += 1
+                else if c == op.END:
+                    nest -= 1
+                k += 1
+        e.skip(k)
+    e.finish(f)
+    true
+
+# Per position of a body: whether control there reaches the function's return
+# running nothing but restores of the local stack, the first such restore on
+# that way, each restore's length at its start, and the length of a run there
+# that hands the values on top of the stack on ([`carries`]).
+struct Exits:
+    exit: List[bool]
+    restore: List[u32]
+    len: List[u8]
+    carry: List[u32]
+
+fn exits(f: &Func, env: &Env) -> Exits:
+    b := &f.body
+    n := b.len()
+    s := structure(f)
+    let mut x = Exits {
+        exit: List::filled(n + 1, false),
+        restore: List::filled(n + 1, NONE),
+        len: List::filled(n + 1, 0),
+        carry: carries(f),
+    }
+    # Per position, the first one from there that control reaches through
+    # `end`s, `else`s, `br`s to a block and restores alone.
+    let mut real: List[usize] = [for k in 0..=n => k]
+    x.exit[n] = true
+    let k = n
+    while k > 0:
+        k -= 1
+        c := code(&b[k])
+        # Where control goes on, if the instruction does nothing.
+        let on = NOWHERE
+        if c == op.RETURN:
+            x.exit[k] = true
+        else if c == op.END:
+            on = k + 1
+        else if c == op.ELSE:
+            on = s.end[k] + 1
+        else if c == op.BR:
+            to := s.of[k]
+            if to == FUNC:
+                x.exit[k] = true
+            else if code(&b[to]) != op.LOOP:
+                on = s.end[to] + 1
+        else if restore(b, k, env) != 0:
+            x.len[k] = u8(restore(b, k, env))
+            on = k + usize(x.len[k])
+        else if x.carry[k] != 0:
+            to := k + usize(x.carry[k])
+            x.exit[k] = x.exit[to]
+            x.restore[k] = x.restore[to]
+        else if c == op.LOCAL_SET:
+            # A result kept in a local until a branch's target reads it back;
+            # a read passes the restores before it on to those after it.
+            q := real[k + 1]
+            if code_at(b, q) == op.LOCAL_GET && arg(&b[q]) == arg(&b[k]):
+                x.exit[k] = x.exit[q + 1]
+                x.restore[k] = x.restore[k + 1]
+        else if c == op.LOCAL_GET:
+            x.restore[k] = x.restore[k + 1]
+        if on != NOWHERE:
+            real[k] = real[on]
+            x.exit[k] = x.exit[on]
+            x.restore[k] = if x.len[k] != 0: u32(k) else: x.restore[on]
+    x
+
+impl Exits:
+    # The restores, in order, on the way out from `from`.
+    fn restores(&self, b: &List[Ins], from: usize) -> List[Ins]:
+        let mut out: List[Ins] = []
+        let at = self.restore[from]
+        while at != NONE:
+            k := usize(at)
+            end := k + usize(self.len[k])
+            for j in k..end:
+                out.push(b[j])
+            at = self.restore[end]
+        out
+
+# Per position, the length of the run there that hands the values on top of
+# the stack on as they are, or 0: `local.set`s of distinct locals, then
+# `local.get`s of the same locals in reverse order. Only locals it writes
+# change, which nothing reads on a way out.
+#
+# A run from `k` is the suffix of the longest `local.set` run that holds `k`,
+# so one pass per such run answers all its positions: the suffix of `s` sets
+# qualifies when the `local.get`s after the run mirror at least `s` sets, and
+# the last `s` sets name distinct locals.
+fn carries(f: &Func) -> List[u32]:
+    b := &f.body
+    n := b.len()
+    let mut out: List[u32] = List::filled(n, 0)
+    # The run that last set each local, by its end.
+    let mut seen: List[u32] = List::filled(f.params.len() + f.locals.len(), 0)
+    let k: usize = 0
+    while k < n:
+        if code(&b[k]) != op.LOCAL_SET:
+            k += 1
+            continue
+        start := k
+        while code_at(b, k) == op.LOCAL_SET:
+            k += 1
+        let fits: usize = 0
+        while fits < k - start:
+            l := arg(&b[k - 1 - fits])
+            if seen[l] == u32(k) || code_at(b, k + fits) != op.LOCAL_GET || arg(&b[k + fits]) != l:
+                break
+            seen[l] = u32(k)
+            fits += 1
+        for count in 1..=fits:
+            out[k - count] = u32(2 * count)
+    out
+
+# The length of the restore of the local stack's pointer that starts at `k`:
+# `local.get; [const; add;] global.set`, in either address class, which reads
+# a local and changes no value on the stack; 0 when there is none.
+fn restore(b: &List[Ins], k: usize, env: &Env) -> usize:
+    if code(&b[k]) != op.LOCAL_GET:
+        return 0
+    long := (
+        shaped(b, k + 1, &[op.I32_CONST, op.I32_ADD])
+        || shaped(b, k + 1, &[op.I64_CONST, op.I64_ADD])
+    )
+    at := k + (if long: 3 else: 1)
+    if at >= b.len():
+        return 0
+    match b[at]:
+        .GlobalSet(g) if g == env.stack =>
+            if long: 4 else: 2
+        _ => 0
+
+# What a marked call of the function itself computes on its way out, when that
+# only adds to its result.
+struct Way:
+    # The code that computes, at the call, the sum of what its way out adds to
+    # the call's result, and whether it leaves one; else nothing is added.
+    sum: List[Ins] = []
+    sums: bool = false
+    # The locals `sum` reads.
+    reads: List[u32] = []
+    # The restores of the local stack on the way out, in order.
+    restores: List[Ins] = []
+
+# A value on the stack after the call, in [`way`]'s walk: the call's result,
+# which the jump never computes; that plus the sum so far, which is the sum;
+# or a settled value, or one computed before the call.
+@derive(Eq)
+enum Held:
+    Call
+    Sum
+    Other
+
+# The way out of the marked call at `k`, if it only adds to the call's result:
+# the run right after the call of adds and settled values (`local.get`,
+# constants, arithmetic that cannot trap), where an add of the result and
+# another value is the result's only use, and from its end with the result
+# alone on the stack a way out. The run is the call's own code, which the jump
+# copies; a value it takes from below the call's result was computed before
+# the call.
+fn way(b: &List[Ins], x: &Exits, k: usize) -> Way?:
+    let mut stack: List[Held] = [.Call]
+    let mut w = Way {}
+    let j = k + 1
+    while j < b.len():
+        i := &b[j]
+        c := code(i)
+        let (n, _) = form(c)
+        if c == op.LOCAL_GET && x.len[j] == 0:
+            stack.push(.Other)
+            w.reads.push(arg(i))
+            w.sum.push(*i)
+        else if n == op.I32_CONST:
+            stack.push(.Other)
+            w.sum.push(*i)
+        else if n == op.I32_ADD:
+            p := stack.pop().unwrap_or(.Other)
+            q := stack.pop().unwrap_or(.Other)
+            if p != .Other && q != .Other:
+                return .None
+            stack.push(if p == .Other && q == .Other: .Other else: .Sum)
+            # The add of the bare result passes the other operand on.
+            if p != .Call && q != .Call:
+                w.sum.push(*i)
+        else if settled(n) != 0 || casts(c):
+            for _ in 0..(if casts(c): 1 else: settled(n)):
+                if stack.pop().unwrap_or(.Other) != .Other:
+                    return .None
+            stack.push(.Other)
+            w.sum.push(*i)
+        else:
+            break
+        j += 1
+    if stack.len() != 1 || stack[0usize] == .Other || !x.exit[j]:
+        return .None
+    w.sums = stack[0usize] == .Sum
+    w.restores = x.restores(b, j)
+    .Some(w)
+
+# How many operands `c`, in its `i32` form, takes when it is integer
+# arithmetic that cannot trap, else 0.
+fn settled(c: u8) -> usize:
+    if c == op.I32_EQZ:
+        1
+    else if (
+        c == op.I32_SUB
+        || c == op.I32_MUL
+        || c == op.I32_AND
+        || c == op.I32_OR
+        || c == op.I32_XOR
+        || c == op.I32_SHL
+        || c == op.I32_SHR_S
+        || c == op.I32_SHR_U
+    ):
+        2
+    else:
+        0
+
+fn casts(c: u8) -> bool:
+    c == op.I32_WRAP_I64 || c == op.I64_EXTEND_I32_S || c == op.I64_EXTEND_I32_U
+
+# Turns `f`'s marked calls of itself (`me`) whose way out only adds to their
+# result ([`way`]) into jumps back to its start; gives whether it did. The
+# body becomes `loop .. return end unreachable`, or with a sum to keep `block
+# (result T) loop (result T) .. end end local.get acc T.add`, so every way out
+# adds the accumulator: a `return` adds it first, and a branch to the
+# function's label goes to the outer block.
+#
+# A call becomes, with its arguments on the stack: each argument set to its
+# parameter (through a spare local when the sum reads the parameter), the sum
+# added to the accumulator, the local stack's restores of its way out, then
+# `br` to the loop. The frame is given back and taken again, as a
+# `return_call` would. The loop starts with a zero for each local the body may
+# read before it sets it, the value the function's entry gave it. Wrapping
+# addition is associative and commutative, so `acc + (d + f(x))` is `(acc + d)
+# + f(x)`; the adds cannot trap, and the settled values the jump computes
+# early cannot either.
+fn loop_back(f: &mut Func, me: u32, env: &Env) -> bool:
+    let own = false
+    for i in &f.body:
+        own = own || calls(i, me)
+    if !own:
+        return false
+    x := exits(f, env)
+    n := f.body.len()
+    # The ways out, and the one of each call that has one.
+    let mut ways: List[Way] = []
+    let mut found: List[u32] = List::filled(n, NONE)
+    let sums = false
+    for k in 0..n:
+        if calls(&f.body[k], me):
+            match way(&f.body, &x, k):
+                .Some(w) =>
+                    found[k] = u32(ways.len())
+                    sums = sums || w.sums
+                    ways.push(w)
+                .None => pass
+    # Only an integer add takes the result, so a sum's class is an integer's.
+    if ways.is_empty() || (sums && f.results.len() != 1):
+        return false
+    fresh := unset_reads(f)
+    result := if sums: f.results[0usize] else: 0
+    acc := if sums: new_local(f, result) else: NONE
+    add := sized_ins(op.I32_ADD, result == 1)
+    np := f.params.len()
+    # One fresh local per parameter a sum reads, shared by the jumps.
+    let mut spare: List[u32] = List::filled(np, NONE)
+    let mut origins = remap(f)
+    body := take_body(f)
+    let mut out: List[Ins] = List::with_capacity(n + 16 * ways.len() + 2 * fresh.len() + 8)
+    if sums:
+        typed := fn(c: u8) -> Ins: .Op(Op { code: c, a: BLOCK_RESULT, b: u64(result), simd: 0 })
+        out.extend([typed(op.BLOCK), typed(op.LOOP)])
+    else:
+        out.push(void_of(op.LOOP))
+    for l in &fresh:
+        out.extend([zero(class_of(f, usize(*l))), set(*l)])
+    origins.merged(0, 1, out.len())
+    let open: u32 = 0
+    # After a jump, the blocks opened in the code up to its block's `end` or
+    # `else`, which nothing reaches, or [`NONE`].
+    let dead = NONE
+    for at in 0..n:
+        i := body[at]
+        c := code(&i)
+        start := out.len()
+        if dead != NONE:
+            if opens(c):
+                dead += 1
+                continue
+            if dead > 0:
+                if c == op.END:
+                    dead -= 1
+                continue
+            if c != op.END && c != op.ELSE:
+                continue
+            dead = NONE
+        if opens(c):
+            open += 1
+            out.push(i)
+        else if c == op.END:
+            open -= 1
+            out.push(i)
+        else if c == op.BR || c == op.BR_IF || c == op.BR_TABLE:
+            out.push(
+                relabel(f, i, fn(d):
+                    d + (if d >= open: 1 else: 0)
+                )
+            )
+        else if c == op.RETURN && sums:
+            out.extend([get(acc), add, i])
+        else if found[at] != NONE:
+            w := &ways[found[at]]
+            let mut read: List[bool] = List::filled(np, false)
+            for l in &w.reads:
+                if usize(*l) < np:
+                    read[*l] = true
+            let mut copies: List[Ins] = []
+            let p = np
+            while p > 0:
+                p -= 1
+                let to = u32(p)
+                if read[p]:
+                    if spare[p] == NONE:
+                        spare[p] = new_local(f, f.params[p])
+                    to = spare[p]
+                    copies.extend([get(to), set(u32(p))])
+                out.push(set(to))
+            out.extend(w.sum.clone())
+            if w.sums:
+                out.extend([get(acc), add, set(acc)])
+            out.extend(copies)
+            out.extend(w.restores.clone())
+            out.push(ins1(op.BR, open))
+            dead = 0
+        else:
+            out.push(i)
+        origins.merged(at, at + 1, out.len() - start)
+    let mut tail = [ins(op.RETURN), ins(op.END), ins(op.UNREACHABLE)]
+    if sums:
+        tail = [ins(op.END), ins(op.END), get(acc), add]
+    origins.repeat(.None, tail.len())
+    out.extend(tail)
+    f.body = out
+    origins.finish(f)
+    true
+
+fn calls(i: &Ins, me: u32) -> bool:
+    match i:
+        .Call(to, site) => site.tail && to == me
+        _ => false
+
+# The locals after the parameters that `f` may read before it sets them on
+# some path, and so reads as the zero the function's entry gave them: a set
+# counts until the end of its block, or its arm (the definite assignment of
+# Wasm's non-defaultable locals). One pass, each set undone once.
+fn unset_reads(f: &Func) -> List[u32]:
+    np := f.params.len()
+    total := np + f.locals.len()
+    let mut is_set: List[bool] = List::filled(total, false)
+    let mut read: List[bool] = List::filled(total, false)
+    let mut log: List[u32] = []
+    let mut marks: List[usize] = []
+    for i in &f.body:
+        c := code(i)
+        if opens(c):
+            marks.push(log.len())
+        else if c == op.ELSE || c == op.END:
+            to := if c == op.END: marks.pop() else: marks.last()
+            for k in to.unwrap_or(log.len())..log.len():
+                is_set[log[k]] = false
+            log.truncate(to.unwrap_or(log.len()))
+        else if c == op.LOCAL_GET:
+            if !is_set[arg(i)]:
+                read[arg(i)] = true
+        else if writes_local(c) && !is_set[arg(i)]:
+            is_set[arg(i)] = true
+            log.push(arg(i))
+    [for l in np..total if read[l] => u32(l)]
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    # `body` with each `call` marked, run as function 9 of one result.
+    fn ran(params: usize, locals: usize, body: string) -> (string, List[bool]):
+        let mut f = case(params, locals, body)
+        f.results = [0]
+        for at in 0..f.body.len():
+            f.body[at] = marked_as(&f.body[at], true)
+        results := Results { calls: List::filled(10, .Some([0])) }
+        _ := run(&mut f, 9, &results, &Env { stack: 0 })
+        let marks: List[bool] = [for i in &f.body if code(i) == CALL => marked(i)]
+        (text(&f).replace(" tail", ""), marks)
+
+    it("a call before nothing but ends and a return is a jump"):
+        assert_equal(ran(1, 0, "get 0; call 3"), ("get 0; call 3", [true]))
+        assert_equal(
+            ran(1, 0, "get 0; If result 0; get 0; call 3; Else; i32 1; End; Return"),
+            ("get 0; If result 0; get 0; call 3; Else; i32 1; End; Return", [true]),
+        )
+        assert_equal(ran(1, 0, "get 0; call 3; Return"), ("get 0; call 3", [true]))
+
+    it("a call whose result is used, or in a loop, is none"):
+        assert_equal(ran(1, 0, "get 0; call 3; I32Eqz")._1, [false])
+        assert_equal(ran(1, 1, "Loop; get 0; call 3; set 1; Br 0; End; get 1")._1, [false])
+
+    it("a frame is given back before the jump, not after"):
+        assert_equal(
+            ran(1, 2, "get 0; call 3; set 2; get 1; i32 16; I32Add; global.set 0; get 2"),
+            ("get 0; get 1; i32 16; I32Add; global.set 0; call 3", [true]),
+        )
+
+    it("a call of itself is a loop, a sum on its way out an accumulator"):
+        assert_equal(
+            ran(1, 0, "get 0; If result 0; get 0; i32 1; I32Sub; call 9; Else; i32 7; End")._0,
+            "Loop; get 0; If result 0; get 0; i32 1; I32Sub; set 0; Br 1; Else; i32 7; End; Return; End; Unreachable",
+        )
+        assert_equal(
+            ran(
+                1,
+                0,
+                "get 0; If result 0; get 0; i32 1; I32Sub; call 9; get 0; I32Add; Else; i32 7; End",
+            )
+                ._0,
+            "Block result 0; Loop result 0; get 0; If result 0; get 0; i32 1; I32Sub; set 2; get 0; get 1; I32Add; set 1; get 2; set 0; Br 1; Else; i32 7; End; End; End; get 1; I32Add",
+        )
+
+    it("a local read before it is set starts each turn at zero"):
+        let (code, _) = ran(
+            1,
+            2,
+            "get 1; If; Unreachable; End; get 0; If; i32 3; set 1; get 0; call 9; Return; End; i32 5; set 2; get 2",
+        )
+        assert(code.starts_with("Loop; i32 0; set 1; get 1; If; Unreachable; End"))
+
+    it("a product on the way out keeps the call"):
+        assert_equal(ran(1, 0, "get 0; call 9; get 0; I32Mul")._1, [false])

@@ -3,9 +3,9 @@
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 6 funcref))
@@ -26,7 +26,7 @@
       local.get $t0
       call $retain_known
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_known
       i32.const 0
       local.set $t1
       local.get $t0
@@ -60,7 +60,7 @@
     ;; 22 |     $.with(Read=box(Ready { value: 7 })):
       end
       local.get $t3
-      call $rt:release_ref'2
+      call $rt:release_ref
       i32.const 0
       local.set $t3
       i32.const 0
@@ -75,7 +75,7 @@
       local.set $self
     end
     i32.const 0
-    call $rt:release_ref'2
+    call $rt:release_ref
     local.get $self
   )
   (func $read (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t0 i32)
@@ -104,7 +104,7 @@
       local.set $t0
       drop
       local.get $provider0.vtable
-      call $rt:release_ref'2
+      call $rt:release_ref
       i32.const 0
       local.tee $provider0.vtable
       local.set $provider0

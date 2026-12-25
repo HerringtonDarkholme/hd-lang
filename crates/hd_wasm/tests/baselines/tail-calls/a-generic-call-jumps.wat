@@ -4,8 +4,7 @@
     ;; 6 |     if n == 0:
     loop
       local.get $n
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
     ;; 7 |         return 0
         i64.const 0
@@ -20,7 +19,7 @@
       local.set $n
       local.set $x
       br 0
-    ;; 6 |     if n == 0:
+    ;; (no span)
       return
     end
     unreachable

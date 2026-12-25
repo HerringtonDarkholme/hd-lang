@@ -604,29 +604,24 @@ pub struct FixtureLayout {
     pub layout: hd_wasm::views::TypeLayout,
 }
 
-/// Generated host artifacts derived solely from the checked contract data.
+/// What a program's package host traits need of its host: the checked
+/// contract, and the C tables of its C-bound traits. The client asks the
+/// host bindings' stage for the text of either (`hd_stages::host_abi`).
 #[derive(Clone, Debug)]
 pub struct HostArtifacts {
     pub contract: hd_host_abi::schema::Contract,
-    pub javascript: String,
+    pub c_tables: Vec<hd_host_abi::c::Table>,
 }
 
-/// Read validated package host metadata and generate trusted glue. This
-/// also serves cached/prebuilt Wasm without executing artifact-supplied JS.
+/// Reads the validated package host metadata of a module, which may come
+/// from a cache or an artifact; `None` when it has no package host trait.
 pub fn host_artifacts(wasm: &[u8]) -> Result<Option<HostArtifacts>, &'static str> {
     let metadata = hd_host_abi::schema::module_metadata(wasm)?;
     let c_tables = metadata.c_tables;
-    metadata
+    let contract = metadata
         .contract
-        .filter(|contract| !contract.interfaces.is_empty())
-        .map(|contract| {
-            let javascript = hd_host_abi::javascript::generate(&contract, &c_tables)?;
-            Ok(HostArtifacts {
-                contract,
-                javascript,
-            })
-        })
-        .transpose()
+        .filter(|contract| !contract.interfaces.is_empty());
+    Ok(contract.map(|contract| HostArtifacts { contract, c_tables }))
 }
 
 /// The root entry whose checked requirement row needs a capability.
@@ -665,7 +660,8 @@ pub struct Output {
     /// program, which [`TestCase::chunk`] numbers, and `wasm` is `None`.
     /// Empty when the cases are one program.
     pub chunks: Vec<Vec<u8>>,
-    /// Generated glue when the default-enabled `host-artifacts` feature is on.
+    /// What the package host traits need when the default-enabled
+    /// `host-artifacts` feature is on.
     pub host_artifacts: Option<HostArtifacts>,
     /// Off-band instruction origins, when `Packages::instruction_origins` is enabled.
     pub instruction_origins: Vec<FunctionOrigins>,
@@ -1741,9 +1737,10 @@ impl ReplInputs {
 /// its name alone (`names.member.trait-available`). From its tokens, so
 /// a library that does not parse or check still has them.
 fn lib_names(text: &str) -> HashSet<String> {
-    hd_syntax::top_level_names(text)
+    let tokens = hd_syntax::lex(text.as_bytes()).tokens;
+    hd_syntax::top_level_names_from_tokens(text, &tokens)
         .into_iter()
-        .chain(hd_syntax::function_names(text))
+        .chain(hd_syntax::function_names(text, &tokens))
         .collect()
 }
 
@@ -1884,14 +1881,10 @@ impl Drop for Owed<'_> {
 
 /// A lifted generic local function's template, or `None` where its copy
 /// failed (`hd_tir::ir::function_template`).
-/// Each count shim's body made this run, by type, kind and portion.
-/// A count shim's answer ([`hd_wasm::Input::shim`]) by type, kind, portion
-/// and whether it takes its value by value.
-type ShimAnswers = HashMap<
-    (Ty, hd_layout::shims::Shim, hd_layout::shims::Portion, bool),
-    (hd_layout::shims::Count, Hash128, Option<Arc<Body>>),
->;
 type LiftedTemplate = Option<Arc<Body>>;
+/// How each type counts and its shape ([`hd_wasm::Input::shim`]), by the
+/// portion counted.
+type ShimAnswers = HashMap<(Ty, hd_layout::shims::Portion), (hd_layout::shims::Count, Hash128)>;
 
 type ContextUniverse = (contexts::UnitSet, ImplUniverseId, Arc<UniverseImpls>);
 type ContextUniverses = HashMap<Option<usize>, ContextUniverse>;
@@ -4376,9 +4369,10 @@ fn module_graph(
     let mut known = known;
     let skims: Vec<SkimOut> = {
         let t = &*table;
+        let empty = std::sync::OnceLock::new();
         let skim = |m: usize| {
             let file = if reached.is_some_and(|r| !r[m]) {
-                Arc::new(skims::FileSkim::of(&texts[m]))
+                Arc::clone(empty.get_or_init(|| Arc::new(skims::FileSkim::empty())))
             } else {
                 files.get(t, m, || Arc::clone(&texts[m]))
             };
@@ -5205,7 +5199,7 @@ impl Run<'_> {
                     return Parse::stopped();
                 }
             };
-            let mut p = syntax.into_parse(text.as_bytes());
+            let mut p = syntax.into_parse();
             p.tokens.intern_symbols(&self.texts[m], &self.syms);
             // A query reads the queried module as written, a line half
             // typed included: an item whose parse errors left its tree
@@ -5468,63 +5462,26 @@ impl Run<'_> {
         // calls, whatever the program uses.
         let mut starts: Vec<UnitId> = Vec::new();
         let program = matches!(self.goal, Goal::Program { .. } | Goal::Scenario { .. });
+        let mut broken_paths: BTreeSet<usize> = BTreeSet::new();
         for (m, module) in self.table.modules.iter().enumerate() {
             // Declarations are skimmed even outside body reach. Retain
             // structural root and missing-module errors without parsing interfaces.
             // A built unit's HeaderCheck reports these itself.
             if program && module.package == 0 && !self.builds(module.unit) {
                 let skim = self.skim_of(m);
-                for &(line, error) in &skim.root_errors {
-                    let path: Vec<_> = skim.file.use_paths[line as usize].split('.').collect();
-                    let (code, message) = hd_resolve::lower::use_root_diagnostic(error, &path);
-                    let (lo, hi) = skim.file.use_lines[line as usize];
-                    lock(&self.diags).error(
-                        code,
-                        Span {
-                            file: FileId::from_raw(u32_of(m)),
-                            lo,
-                            hi,
-                        },
-                        &message,
-                    );
-                }
-                for use_ref in &skim.refs {
-                    let Some(line) = use_ref.line else { continue };
-                    if self.table.module(&use_ref.path).is_some() {
-                        continue;
-                    }
-                    let missing = if use_ref.grouped {
-                        use_ref.path.as_str()
-                    } else if let Some((parent, _)) = use_ref.path.rsplit_once('.') {
-                        if self.table.module(parent).is_some() {
-                            continue;
-                        }
-                        parent
-                    } else {
-                        continue;
-                    };
-                    let written = &skim.file.use_paths[line as usize];
-                    let message = hd_resolve::lower::missing_module_diagnostic(
-                        missing,
-                        written,
-                        false,
-                        "",
-                        self.table.outside_source(missing),
-                    );
-                    let (lo, hi) = skim.file.use_lines[line as usize];
-                    lock(&self.diags).error(
-                        Code::UnknownModule,
-                        Span {
-                            file: FileId::from_raw(u32_of(m)),
-                            lo,
-                            hi,
-                        },
-                        &message,
-                    );
+                let missing = |r: &hd_project::UseRef| self.missing_module(r).is_some();
+                if !skim.root_errors.is_empty() || skim.refs.iter().any(missing) {
+                    broken_paths.insert(module.unit.idx());
                 }
             }
             if module.package == 0 && self.builds_module(m) {
                 starts.extend(self.module_units(m));
+            }
+        }
+        for unit in broken_paths {
+            let found = self.unit_use_diags(unit, unit_stage::UnitGoal::Paths);
+            if let Some(found) = self.stage(Stage::HeaderCheck, found) {
+                lock(&self.diags).append(&found);
             }
         }
         for rt in rt_roots(&self.table, self.checked(), self.report()) {
@@ -6383,6 +6340,7 @@ impl Run<'_> {
                 hd_base::work::add(hd_base::work::Counter::StageModules, 1);
             }
             unit_stage::UnitGoal::Uses
+            | unit_stage::UnitGoal::Paths
             | unit_stage::UnitGoal::Bodies
             | unit_stage::UnitGoal::Hints => {}
         }
@@ -6408,6 +6366,7 @@ impl Run<'_> {
                     asked: self.queried(m.idx()),
                 },
                 entering,
+                noted: goal == unit_stage::UnitGoal::Bodies && self.stage_notes(m.idx()),
             });
         let mut job = format!("goal {}\n", goal.word()).into_bytes();
         job.extend(unit_stage::bundle(&unit.path, lines));
@@ -6539,6 +6498,7 @@ impl Run<'_> {
                 session: None,
                 source: unit_stage::Source::Key { key, asked: false },
                 entering: &entering,
+                noted: false,
             });
         let mut job = format!("goal {}\n", unit_stage::UnitGoal::Hints.word()).into_bytes();
         job.extend(unit_stage::bundle("std", lines));
@@ -6611,17 +6571,82 @@ impl Run<'_> {
         })
     }
 
+    /// The module a use names that does not exist. `None` for a single use
+    /// of a name with no parent, which only its interface can judge.
+    fn missing_module<'a>(&self, r: &'a hd_project::UseRef) -> Option<&'a str> {
+        let gone = |path: &str| self.table.module(path).is_none();
+        r.line?;
+        if !gone(&r.path) {
+            return None;
+        }
+        let missing = if r.grouped {
+            r.path.as_str()
+        } else {
+            r.path.rsplit_once('.')?.0
+        };
+        gone(missing).then_some(missing)
+    }
+
+    /// The uses of module `m` whose root is wrong or whose module does not
+    /// exist, from its skim.
+    #[cfg(feature = "rust-resolve")]
+    fn rust_use_paths(&self, m: usize, found: &mut DiagBuf) {
+        let skim = self.skim_of(m);
+        for &(line, error) in &skim.root_errors {
+            let path: Vec<_> = skim.file.use_paths[line as usize].split('.').collect();
+            let (code, message) = hd_resolve::lower::use_root_diagnostic(error, &path);
+            let (lo, hi) = skim.file.use_lines[line as usize];
+            found.error(
+                code,
+                Span {
+                    file: FileId::from_raw(u32_of(m)),
+                    lo,
+                    hi,
+                },
+                &message,
+            );
+        }
+        for use_ref in &skim.refs {
+            let Some(line) = use_ref.line else { continue };
+            let Some(missing) = self.missing_module(use_ref) else {
+                continue;
+            };
+            let written = &skim.file.use_paths[line as usize];
+            let message = hd_resolve::lower::missing_module_diagnostic(
+                missing,
+                written,
+                false,
+                "",
+                self.table.outside_source(missing),
+            );
+            let (lo, hi) = skim.file.use_lines[line as usize];
+            found.error(
+                Code::UnknownModule,
+                Span {
+                    file: FileId::from_raw(u32_of(m)),
+                    lo,
+                    hi,
+                },
+                &message,
+            );
+        }
+    }
+
     /// What the uses of unit `fi` report when they name nothing
     /// (`hd_resolve::use_diags`), for an interface this run reused: from
     /// the ported resolve stage, when it runs.
-    fn unit_use_diags(&self, fi: usize) -> Result<DiagBuf, NotImplemented> {
+    /// Or which of its paths name no module, for a unit it does not build
+    /// ([`unit_stage::UnitGoal::Paths`]).
+    fn unit_use_diags(
+        &self,
+        fi: usize,
+        goal: unit_stage::UnitGoal,
+    ) -> Result<DiagBuf, NotImplemented> {
         let unit = &self.table.units[fi];
         let mut found = DiagBuf::default();
-        let ported = self.front(
-            &unit.path,
-            || self.unit_job(fi, unit_stage::UnitGoal::Uses),
-            &mut |request| self.unit_answer(fi, request),
-        )?;
+        let ported = self.front(&unit.path, || self.unit_job(fi, goal), &mut |request| {
+            self.unit_answer(fi, request)
+        })?;
         if let Some([.., uses, _]) = ported {
             let uses = uses
                 .and_then(|bytes| decode_iface_diags(&bytes))
@@ -6632,7 +6657,13 @@ impl Run<'_> {
             return Ok(found);
         }
         #[cfg(feature = "rust-resolve")]
-        self.rust_use_diags(fi, &mut found);
+        if matches!(goal, unit_stage::UnitGoal::Paths) {
+            for m in &unit.modules {
+                self.rust_use_paths(m.idx(), &mut found);
+            }
+        } else {
+            self.rust_use_diags(fi, &mut found);
+        }
         Ok(found)
     }
 
@@ -7887,13 +7918,14 @@ impl Run<'_> {
         // The uses' diagnostics (#248), reported whatever stage B finds:
         // the interface build's when it ran this run, else built here.
         let found = lock(&self.use_found[fi]).take();
-        let found_uses = match found.map_or_else(|| self.unit_use_diags(fi), Ok) {
-            Ok(found) => found,
-            Err(e) => {
-                self.stage::<()>(Stage::HeaderCheck, Err(e));
-                return;
-            }
-        };
+        let found_uses =
+            match found.map_or_else(|| self.unit_use_diags(fi, unit_stage::UnitGoal::Uses), Ok) {
+                Ok(found) => found,
+                Err(e) => {
+                    self.stage::<()>(Stage::HeaderCheck, Err(e));
+                    return;
+                }
+            };
         let uses = encode_iface_diags(&self.anchored_diags(fi, &found_uses));
         lock(&self.diags).append(&found_uses);
         let lookup = Lookup::new(
@@ -9326,10 +9358,16 @@ impl Run<'_> {
         let fi = self.table.modules[m].unit.idx();
         let unit = &self.table.units[fi];
         let given = self.ported[fi].get_or_init(|| {
+            let modules: Vec<_> = (unit.modules.iter())
+                .map(|m| unit_stage::Checking {
+                    file: FileId::from_raw(m.raw()),
+                    noted: self.stage_notes(m.idx()),
+                })
+                .collect();
             self.files.stages.check(
                 &self.names(),
                 &unit.path,
-                unit.modules.len(),
+                &modules,
                 || self.unit_job(fi, unit_stage::UnitGoal::Bodies),
                 &mut |request| self.unit_answer(fi, request),
             )
@@ -9342,6 +9380,12 @@ impl Run<'_> {
             }
             Err(e) => Err(e.clone()),
         }
+    }
+
+    /// Whether a check stage notes the linter's facts of module `m`: it gives
+    /// neither a completion's members nor every written name.
+    fn stage_notes(&self, m: usize) -> bool {
+        self.collect_checked_facts(m) && !self.probing(m) && !self.records_uses(m)
     }
 
     /// Whether the check stage judges the declarations of the module of
@@ -9871,7 +9915,11 @@ impl Run<'_> {
             }
             let derived = derived_of.get(&h.def).into_iter().flatten().copied();
             match hd_check::newtype::derived_newtype_findings(
-                &cx, h.def, derived, h.node, &mut declared,
+                &cx,
+                h.def,
+                derived,
+                h.node,
+                &mut declared,
             ) {
                 Ok(findings) => {
                     for f in findings {
@@ -10069,7 +10117,19 @@ impl Run<'_> {
             return;
         }
         if failed.is_none() {
-            derived = self.derive_in_scopes(m, &cx, &heads, &impls, &mut declared);
+            // The stage reads no `tests:` block, whose types may derive too.
+            let stage = if tests && !blocks.is_empty() {
+                Ok(None)
+            } else {
+                hd_check::ported::derived(&cx)
+            };
+            match stage {
+                Ok(Some(made)) => derived = made,
+                Ok(None) => {
+                    derived = self.derive_in_scopes(m, &cx, &heads, &impls, &mut declared);
+                }
+                Err(e) => failed = Some(e),
+            }
         }
         // What the check stage judges is not said twice. It reads no
         // `tests:` block.
@@ -10090,6 +10150,9 @@ impl Run<'_> {
             self.stage::<()>(Stage::Body, Err(e));
             let _ = self.body[m].set(None);
             return;
+        }
+        if let (Some(facts), Some(noted)) = (&cx.source_facts, ported.and_then(Ported::noted)) {
+            facts.borrow_mut().extend(noted.clone());
         }
         if !diags.has_errors() {
             self.lint_module(m, &cx, &lowered.blocks, &lowered.uses);
@@ -13872,9 +13935,7 @@ impl Run<'_> {
                     .find(|t| {
                         hd_host_abi::public_provider_path(t)
                             == format!("std.{}", identity.trait_path)
-                            && hd_project::CAPABILITY_KEYS
-                                .iter()
-                                .any(|(key, _)| *key == t.key)
+                            && hd_project::CAPABILITY_KEYS.contains(&t.key)
                     })
                     .map_or_else(Vec::new, |t| vec![t.key.to_owned()])
             } else if self.package_host_identity(def).is_some() {
@@ -14528,71 +14589,43 @@ impl Run<'_> {
                 entry.held(item).is_some()
             });
             let ready = self.stage(Stage::Collect, ready)?;
-            // Each `Drop` implementation's instance, by its type, for the
-            // release shims: one pass over the instances. Types may share
-            // one instance (its key), so each type keeps its own entry.
-            let table = &c.collected.table;
-            let at: hd_base::HashMap<Hash128, usize> =
-                (0..table.key.len()).map(|k| (table.key[k], k)).collect();
-            let hook_of: hd_base::HashMap<Ty, (DefId, TyList)> = c
-                .collected
-                .drop_glue
-                .iter()
-                .filter_map(|(&t, key)| {
-                    let &k = at.get(key)?;
-                    Some((t, (table.item[k], table.args[k])))
-                })
-                .collect();
-            let hooks = |t: Ty| hook_of.get(&t).copied();
-            // Each type's count shims, made once per run (`hd_layout::shims`).
-            // The answers are read under a shared lock, as the instances
-            // emit at once; a miss computes under the memo's lock.
+            // How each type counts and its shape, once per run
+            // (`hd_layout::shims`). The answers are read under a shared
+            // lock; a miss computes under the memo's lock.
             let counts = Mutex::new(
                 HashMap::<hd_layout::shims::Portion, hd_layout::shims::Counts>::default(),
             );
             let answers = std::sync::RwLock::new(ShimAnswers::default());
-            let answer = |key| {
-                answers
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .get(&key)
-                    .cloned()
-            };
-            let shim = |t: Ty,
-                        kind: hd_layout::shims::Shim,
-                        portion: hd_layout::shims::Portion,
-                        by_value: bool| {
-                let key = (t, kind, portion, by_value);
-                if let Some(got) = answer(key) {
+            let shim = |t: Ty, portion: hd_layout::shims::Portion| {
+                let answer = || {
+                    answers
+                        .read()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .get(&(t, portion))
+                        .copied()
+                };
+                if let Some(got) = answer() {
                     return Ok(got);
                 }
                 let mut all = counts
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                // Another unit may have made it while this one waited.
-                if let Some(got) = answer(key) {
+                // Another thread may have made it while this one waited.
+                if let Some(got) = answer() {
                     return Ok(got);
                 }
                 let counts = all
                     .entry(portion)
                     .or_insert_with(|| hd_layout::shims::Counts::new(portion));
-                let count = counts.of(&self.pool, env, t)?;
-                let shape = counts.shape(&self.pool, env, t)?;
-                let item = match kind {
-                    hd_layout::shims::Shim::Retain => self.known.retain_value,
-                    hd_layout::shims::Shim::Release | hd_layout::shims::Shim::CellDrop => {
-                        self.known.release_value
-                    }
-                };
-                let b = hd_layout::shims::shim(
-                    &self.pool, env, counts, &hooks, item, t, kind, by_value,
-                )?
-                .map(Arc::new);
+                let made = (
+                    counts.of(&self.pool, env, t)?,
+                    counts.shape(&self.pool, env, t)?,
+                );
                 answers
                     .write()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(key, (count, shape, b.clone()));
-                Ok((count, shape, b))
+                    .insert((t, portion), made);
+                Ok(made)
             };
             let link_syms = self.paths.symbols();
             let ported = selfhost::Emit {
@@ -14604,6 +14637,7 @@ impl Run<'_> {
                 pool: &self.pool,
                 env,
                 shim: &shim,
+                shim_items: (self.known.retain_value, self.known.release_value),
                 path: &path,
                 data_rank: &data_rank,
                 package_host: &package_host,
@@ -14627,7 +14661,7 @@ impl Run<'_> {
                 ready: &ready.instances,
                 ready_slots: &ready.slots,
                 units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
-                ported: Some(&ported),
+                ported: &ported,
             };
             // The `own` view shows an item's plain instance's final rows.
             let t = &c.collected.table;
@@ -14700,10 +14734,7 @@ impl Run<'_> {
             for link in hd_layout::replay::take_pending() {
                 let syms = self.paths.symbols();
                 let tw = hd_types::wire::TableWriter::new(&self.pool, &self.paths, &syms);
-                if let Some(bytes) = link
-                    .encode(tw)
-                    .and_then(|layouts| selfhost::recorded::join(&layouts))
-                {
+                if let Some(bytes) = link.encode(tw) {
                     hd_layout::replay::submit(bytes);
                 }
             }
@@ -14885,9 +14916,8 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
         let sections: [&[u8]; 4] = [&reads, &tys, &unit.bytes, &unit.summaries];
         self.run.put(EntryKind::Unit, key, &sections);
     }
-    /// Kept beside the object pack, under a key of its own.
     fn loan_pack(&self, key: Hash128) -> Option<(Vec<u8>, Vec<Ty>)> {
-        let sections = self.run.lookup(EntryKind::Finish, key)?;
+        let sections = self.run.lookup(EntryKind::Loans, key)?;
         let [tys, bytes] = &sections[..] else {
             return None;
         };
@@ -14898,7 +14928,7 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
             return;
         };
         self.run.put_flagged(
-            EntryKind::Finish,
+            EntryKind::Loans,
             key,
             &[&tys, bytes],
             hd_cache::store::PROGRAM_PACK,
@@ -14921,36 +14951,8 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     fn verify(&self) -> bool {
         self.run.verifies_cache_hits()
     }
-    fn finished(&self, key: Hash128) -> Option<Vec<u8>> {
-        let sections = self.run.lookup(EntryKind::Finish, key)?;
-        let [bytes] = &sections[..] else {
-            return None;
-        };
-        Some(bytes.to_vec())
-    }
-    fn put_finished(&self, key: Hash128, bytes: &[u8]) {
-        self.run.put(EntryKind::Finish, key, &[bytes]);
-    }
-    fn put_object_pack(&self, key: Hash128, bytes: &[u8]) {
-        self.run.put_flagged(
-            EntryKind::Finish,
-            key,
-            &[bytes],
-            hd_cache::store::PROGRAM_PACK,
-        );
-    }
-    fn report_finished(&self, ran: Vec<String>, reused: usize) {
-        let mut c = lock(&self.run.counters);
-        c.finish_ran.extend(ran);
-        c.finish_reused += reused;
-    }
     fn program(&self) -> Hash128 {
         self.run.program_identity
-    }
-    fn report_objects(&self, made: Vec<String>, reused: usize) {
-        let mut c = lock(&self.run.counters);
-        c.objects_made.extend(made);
-        c.objects_reused += reused;
     }
     fn report(&self, emitted: Vec<String>, reused: usize) {
         // A split test program's chunks each report theirs.

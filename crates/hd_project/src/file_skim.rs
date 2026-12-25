@@ -2,7 +2,7 @@
 //! native std manifest generation and the driver's module graph/cache.
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use hd_syntax::{HeaderKind, Lexed, lex, skim_lexed};
+use hd_syntax::{HeaderKind, HeaderSkeleton, Lexed, TokenBuf};
 use std::sync::OnceLock;
 
 /// A byte range of a text: start and end.
@@ -30,10 +30,17 @@ pub struct UseShape {
     pub names: Vec<(String, String)>,
 }
 
+/// The tokens of `toks` that start in the bytes `lo..hi`.
+fn tokens_in(toks: &TokenBuf, (lo, hi): (usize, usize)) -> std::ops::Range<usize> {
+    let before = |at: usize| toks.start.partition_point(|&start| (start as usize) < at);
+    before(lo)..before(hi)
+}
+
 impl UseShape {
-    /// The shape of the `use` line at `lo..hi` of `text` (its range starts
-    /// at `use`, after any `pub`). Cost: one lex of the line.
-    fn of(text: &str, (lo, hi): Range) -> UseShape {
+    /// The shape of the `use` line at `lo..hi` of `text`, whose tokens are
+    /// `toks` (its range starts at `use`, after any `pub`). Cost: a binary
+    /// search, and the line's tokens.
+    fn of(text: &str, toks: &TokenBuf, (lo, hi): Range) -> UseShape {
         let (lo, hi) = (lo as usize, (hi as usize).min(text.len()));
         let line_start = text[..lo].rfind('\n').map_or(0, |i| i + 1);
         let public = text[line_start..lo].trim() == "pub";
@@ -44,9 +51,6 @@ impl UseShape {
                 ..UseShape::default()
             };
         };
-        let group = &line[open + 1..];
-        let lexed = hd_syntax::lex(group.as_bytes());
-        let toks = &lexed.tokens;
         let mut names = Vec::new();
         // Each item is `name` or `name as local`, items split by commas.
         let mut item: Vec<&str> = Vec::new();
@@ -64,8 +68,8 @@ impl UseShape {
             item.clear();
             *malformed = false;
         };
-        for i in 0..toks.kind.len() {
-            let t = &group[toks.start[i] as usize..toks.end[i] as usize];
+        for i in tokens_in(toks, (lo + open + 1, hi)) {
+            let t = &text[toks.start[i] as usize..toks.end[i] as usize];
             match toks.kind[i] {
                 hd_syntax::TokenKind::Ident => item.push(t),
                 hd_syntax::TokenKind::RawIdent => item.push(t.trim_matches('`')),
@@ -107,7 +111,7 @@ impl UseShape {
     }
 }
 
-/// What `hd_syntax::skim` gives a file's text, before its module's uses
+/// What a file's skeleton and tokens say of it, before its module's uses
 /// are resolved against the module table: a function of the text alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileSkim {
@@ -189,17 +193,18 @@ fn only_uses(lines: &[u32], use_lines: &[(u32, u32)]) -> bool {
 }
 
 impl FileSkim {
+    /// The skim of a text that nothing reads, for a module whose own is not
+    /// known: an empty file's, lexed by nothing.
     #[must_use]
-    pub fn of(text: &str) -> FileSkim {
-        Self::of_lexed(text, &lex(text.as_bytes()))
+    pub fn empty() -> FileSkim {
+        Self::of_syntax("", &Lexed::default(), HeaderSkeleton::empty())
     }
 
-    /// [`Self::of`] over `lexed`, `text`'s tokens, which a caller that
-    /// parses the text next keeps: one lexing for the skim, its
-    /// documentation hash and the parse (#2625).
+    /// The skim of `text` from its tokens and its skeleton: those the syntax
+    /// stage gave, whose tokens the parse takes next (#2625), or for std
+    /// those its build read (`hd_syntax::columns::read_files`).
     #[must_use]
-    pub fn of_lexed(text: &str, lexed: &Lexed) -> FileSkim {
-        let sk = skim_lexed(text.as_bytes(), lexed);
+    pub fn of_syntax(text: &str, lexed: &Lexed, sk: HeaderSkeleton) -> FileSkim {
         let path_of = |&(lo, hi): &(u32, u32)| {
             written_path(text.get(lo as usize..hi as usize).unwrap_or("")).to_owned()
         };
@@ -209,15 +214,15 @@ impl FileSkim {
                 .iter()
                 .filter(|b| b.kind == HeaderKind::Function && b.header_indent == 0)
                 .find(|b| {
-                    let header = text
-                        .get(b.header_start as usize..b.body_start as usize)
-                        .unwrap_or("");
-                    main_visibility(header) == Some(public)
+                    let header = (b.header_start as usize, b.body_start as usize);
+                    main_visibility(text, &lexed.tokens, header) == Some(public)
                 })
                 .map(|b| (b.header_start, b.body_start))
         };
         let use_paths = sk.uses.iter().map(path_of).collect();
-        let use_shapes = sk.uses.iter().map(|&r| UseShape::of(text, r)).collect();
+        let use_shapes = (sk.uses.iter())
+            .map(|&r| UseShape::of(text, &lexed.tokens, r))
+            .collect();
         let docs = doc_key(text, lexed);
         let tokens = &lexed.tokens;
         let token_lines: Vec<u32> = (tokens.line_start.iter().zip(&tokens.line_tok))
@@ -439,18 +444,20 @@ fn doc_key(text: &str, lexed: &Lexed) -> (Hash128, usize, bool) {
     (key.finish(), bytes, includes)
 }
 
-/// Whether a top-level function header declares `main` or `main!`, and if
-/// so whether it is `pub`. The header is read as tokens, so spacing and
-/// comments between `pub`, `fn` and the name do not matter.
-fn main_visibility(header: &str) -> Option<bool> {
-    let lexed = hd_syntax::lex(header.as_bytes());
-    let t = &lexed.tokens;
-    let kinds = &t.kind;
+/// Whether the top-level function header at the bytes `header` of `text`,
+/// whose tokens are `t`, declares `main` or `main!`, and if so whether it
+/// is `pub`. The header is read as tokens, so spacing and comments between
+/// `pub`, `fn` and the name do not matter.
+fn main_visibility(text: &str, t: &TokenBuf, header: (usize, usize)) -> Option<bool> {
+    let range = tokens_in(t, header);
+    let first = range.start;
+    let kinds = &t.kind[range];
     let public = kinds.first() == Some(&hd_syntax::TokenKind::KwPub);
     let at = usize::from(public);
     let named_main = kinds.get(at) == Some(&hd_syntax::TokenKind::KwFn)
         && kinds.get(at + 1) == Some(&hd_syntax::TokenKind::Ident)
-        && header.get(t.start[at + 1] as usize..t.end[at + 1] as usize) == Some("main");
+        && text.get(t.start[first + at + 1] as usize..t.end[first + at + 1] as usize)
+            == Some("main");
     let after = at + 2 + usize::from(kinds.get(at + 2) == Some(&hd_syntax::TokenKind::Bang));
     (named_main
         && matches!(
@@ -462,22 +469,27 @@ fn main_visibility(header: &str) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
-    use super::UseShape;
+    use super::{FileSkim, UseShape};
+
+    fn skim(text: &str) -> FileSkim {
+        let syntax = hd_stages::testing::syntax(text);
+        FileSkim::of_syntax(text, &syntax.lexed, syntax.skeleton)
+    }
 
     #[test]
     fn include_discovery_uses_doc_comments_and_survives_the_skim_wire() {
         let source = include_str!("file_skim_doc_include.hd");
-        let skim = super::FileSkim::of(source);
-        assert!(skim.doc_includes);
-        assert!(!skim.fences);
+        let found = skim(source);
+        assert!(found.doc_includes);
+        assert!(!found.fences);
         let mut w = hd_base::wire::Writer::default();
-        skim.write(&mut w);
+        found.write(&mut w);
         let mut r = hd_base::wire::Reader::new(&w.bytes);
-        let restored = super::FileSkim::read(&mut r);
+        let restored = FileSkim::read(&mut r);
         assert!(r.ok() && r.at_end());
         assert!(restored.doc_includes);
         assert!(!restored.fences);
-        assert!(!super::FileSkim::of(include_str!("file_skim_doc_include_string.hd")).doc_includes);
+        assert!(!skim(include_str!("file_skim_doc_include_string.hd")).doc_includes);
     }
 
     /// Each attached documentation block is hashed once: the bytes hashed
@@ -487,7 +499,7 @@ mod tests {
     fn documentation_is_hashed_once_per_block() {
         let hashed = |n: usize| {
             let text = "## x\n".repeat(n) + include_str!("file_skim_documented.hd");
-            super::doc_key(&text, &hd_syntax::lex(text.as_bytes())).1
+            super::doc_key(&text, &crate::lex(text.as_bytes())).1
         };
         let (small, large) = (hashed(100), hashed(1_000));
         // `x` joined by newlines: 2n - 1 bytes.
@@ -501,24 +513,29 @@ mod tests {
     #[test]
     fn documentation_declares_nothing() {
         let only_uses = |text: &str| {
-            let skim = super::FileSkim::of(text);
+            let found = skim(text);
             let mut w = hd_base::wire::Writer::default();
-            skim.write(&mut w);
+            found.write(&mut w);
             let mut r = hd_base::wire::Reader::new(&w.bytes);
-            let restored = super::FileSkim::read(&mut r);
+            let restored = FileSkim::read(&mut r);
             assert!(r.ok() && r.at_end());
-            assert_eq!(restored.only_uses, skim.only_uses, "{text}");
-            skim.only_uses
+            assert_eq!(restored.only_uses, found.only_uses, "{text}");
+            found.only_uses
         };
         assert!(only_uses(include_str!("file_skim_facade.hd")));
         assert!(only_uses(include_str!("file_skim_documented_facade.hd")));
         assert!(!only_uses(include_str!("file_skim_facade_with_item.hd")));
     }
 
+    #[test]
+    fn the_empty_skim_is_an_empty_files() {
+        assert_eq!(FileSkim::empty(), skim(""));
+    }
+
     fn names(line: &str) -> Vec<(String, String)> {
         let at = u32::try_from(line.find("use").expect("a use line")).expect("short");
         let end = u32::try_from(line.len()).expect("short");
-        UseShape::of(line, (at, end)).names
+        UseShape::of(line, &crate::lex(line.as_bytes()).tokens, (at, end)).names
     }
 
     /// A grouped use's names with the local names they bind; an item

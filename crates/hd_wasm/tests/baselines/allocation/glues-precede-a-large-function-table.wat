@@ -4,7 +4,7 @@
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
   (import "fixture" "apply" (func $apply (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -80,7 +80,7 @@
         i64.extend_i32_s
         local.set $t5
         local.get $t1
-        call $rt:release_ref
+        call $rt:release_known
         i32.const 0
         local.set $t1
         local.get $t5

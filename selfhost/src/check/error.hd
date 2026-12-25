@@ -171,6 +171,8 @@ fn error_body(
         # No block of a message is the body's own.
         fn_body: usize(NONE),
         node: t.line,
+        at: t.line,
+        stmt_at: t.line,
         self_ty: outer.self_ty,
         gn: generic_scope(m, outer, generics, method, &[]),
         fuel: fuel(BODY_FUEL),

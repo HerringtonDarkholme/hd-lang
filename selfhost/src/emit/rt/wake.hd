@@ -1,6 +1,6 @@
-## Wakes (`crates/hd_wasm/src/task.rs`): the table of the host operations a
-## task waits on, the wakers that carry a completion to the branches above
-## it, and the registry that lets a waker be named after it is gone.
+## Wakes: the table of the host operations a task waits on, the wakers that
+## carry a completion to the branches above it, and the registry that lets a
+## waker be named after it is gone.
 ##
 ## A completion marks the child bit of each waker above it and nothing else,
 ## as `FuturesUnordered` and Tokio's `JoinSet` poll only the tasks that woke.

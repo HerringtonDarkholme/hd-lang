@@ -42,6 +42,8 @@ pub fn step_body(
         ck.owe_one(t, wire, .Declared, at[k])
     if written:
         ck.owe_one(ck.ret, wire, .Declared, line)
+    # What the call below owes is owed at its line, as the result is.
+    ck.at = line
     name := step_name(ck, def, outer)
     ck.parked[line] = (ck.b.const_str(name), u32(STRING))
     ck.step_block = .Some(body)
@@ -96,6 +98,8 @@ tests:
                 "fn f!(mut x: i32) -> i32:\n    x += 1\n    x\n",
                 "crossing-capture-written",
             ),
+            # The declaration's own check reports it.
+            ("annot.step.wire", "fn f!(x: *mut i32) -> *mut i32:\n    x\n", "refused"),
         ]:
             text := with_std("${head}@step\n$source").get(&"app/f 0").copied().unwrap_or("no f")
             found := if text.starts_with("reencode"):

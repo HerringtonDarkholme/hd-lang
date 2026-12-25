@@ -1,0 +1,243 @@
+## What becomes of the compiler's diagnostics ([`Diags`]) once a stage has
+## reported them (`hd_diag::DiagBuf`): their order, one of each, and the
+## report of each, which names its place by file, line and column.
+##
+## Order is by content, never by who finished first: file, first byte, code,
+## and then as reported. rustc's borrow checker sorts its buffered errors by
+## span for the same end.
+##
+## The Rust buffer keeps columns and one text, and drops a second diagnostic
+## of the same `RootKey`. No stage gives a root any more, so there is none
+## here: a type error poisons its value instead ([`pkg.check.report`] on the
+## checker's side), and what two tasks both report is equal, which
+## [`dedup_exact`] sees.
+use pkg.diag.lines.{LineIndex, line_index}
+use pkg.diag.record
+use pkg.diag.record.{Place, Report}
+use pkg.resolve.diag.{Diag, Diags, Severity}
+use pkg.resolve.src.Span
+use pkg.syntax.lexer.{Edit, Fix}
+use std.collections.Set
+use std.text.StringBuilder
+
+## What the message of an error in the compiler itself starts with, whose
+## code is `unsupported`. The specification has no code for a compiler's
+## bug, so none is shown ([`shown_code`]).
+pub let INTERNAL_ERROR: string = "internal-error: "
+
+## Reports a failed check of the compiler's own work.
+pub fn internal_error(diags: &mut Diags, span: Span, message: string) -> void:
+    diags.error("unsupported", span, INTERNAL_ERROR + message)
+
+## The code `d` shows: its own, or none for an internal error.
+pub fn shown_code(d: &Diag) -> string?:
+    if d.code == "unsupported" && d.message.starts_with(INTERNAL_ERROR): .None else: .Some(d.code)
+
+## The message `d` shows: without its code, when it starts with that.
+fn shown_message(d: &Diag) -> string:
+    match shown_code(d):
+        .Some(code) =>
+            rest := d.message.strip_prefix(code).and_then(fn(rest): rest.strip_prefix(": "))
+            rest.unwrap_or(d.message)
+        .None => d.message
+
+## Puts the diagnostics in content order: by file, first byte, then code.
+## Equal ones stay as reported. Cost: one sort.
+pub fn in_order(diags: &mut Diags) -> void:
+    diags.rows.sort_by_key(fn(d: &Diag): (d.span.file, d.span.lo, d.code))
+
+# Every part of `d`, each text after its length, so two diagnostics have one
+# key only when they are equal.
+fn key(d: &Diag) -> string:
+    out := StringBuilder::new()
+    push_part(out, d.code)
+    push_span(out, &d.span)
+    push_part(out, if d.severity == .Error: "error" else: "warning")
+    push_part(out, d.message)
+    for f in &d.fixes:
+        out.push(if f.exact: "exact" else: "guess")
+        push_part(out, f.message)
+        for e in &f.edits:
+            out.push("${e.lo} ${e.hi} ")
+            push_part(out, e.text)
+    for label in &d.labels:
+        out.push("label")
+        push_span(out, &label.span)
+        push_part(out, label.message)
+    out.build()
+
+fn push_part(out: *mut StringBuilder, text: string) -> void:
+    out.push("${text.len()} ")
+    out.push(text)
+
+fn push_span(out: *mut StringBuilder, span: &Span) -> void:
+    out.push("${span.file} ${span.lo} ${span.hi} ")
+
+## Drops each diagnostic equal to an earlier one: two tasks that each report
+## one fact of an item, such as the check of its header and of its body,
+## report it once. Cost: O(the diagnostics' text), one probe each.
+pub fn dedup_exact(diags: &mut Diags) -> void:
+    if diags.rows.len() < 2:
+        return
+    let mut seen: Set[string] = Set::new()
+    diags.rows.retain(fn(d: &Diag) -> bool: seen.insert(key(d)))
+
+## The files a unit's spans point into, by module index: the name a report
+## gives each, and its text. The lines of a text are found when the first
+## place in it is.
+pub struct Files:
+    names: List[string]
+    texts: List[string]
+    lines: List[LineIndex?]
+
+impl Files:
+    pub fn new(names: List[string], texts: List[string]) -> Files:
+        let mut lines: List[LineIndex?] = []
+        lines.resize_with(texts.len(), fn(): .None)
+        Files { names, texts, lines }
+
+    ## The place of `span`, or none for a span of no file. An offset past the
+    ## text counts as its end.
+    pub fn place(&mut self, span: &Span) -> Place:
+        if span.file >= self.names.len():
+            return Place {}
+        let (line, column) = self.locate(span.file, span.lo)
+        let (end_line, end_column) = self.locate(span.file, span.hi)
+        Place {
+            file: .Some(self.names[span.file]),
+            line: .Some(line),
+            column: .Some(column),
+            end_line: .Some(end_line),
+            end_column: .Some(end_column),
+        }
+
+    fn locate(&mut self, file: usize, offset: u32) -> (u64, u64):
+        text := self.texts[file]
+        if self.lines[file].is_none():
+            self.lines[file] = .Some(line_index(text))
+        let at = usize(offset)
+        if at > text.len():
+            at = text.len()
+        match &self.lines[file]:
+            .Some(lines) =>
+                let (line, column) = lines.line_column(at)
+                (u64(line), u64(column))
+            .None => (1, 1)
+
+    fn name(&self, file: usize) -> string:
+        self.names.get(file).unwrap_or("")
+
+## The report of each diagnostic, in their order
+## (`hd_driver::diagnostics::from_output`). Cost: one pass over each file
+## that a place is in, and O(log n) for each place.
+pub fn reports(diags: &Diags, files: &mut Files) -> List[Report]:
+    [for d in &diags.rows => report(d, files)]
+
+fn report(d: &Diag, files: &mut Files) -> Report:
+    file := files.name(d.span.file)
+    Report {
+        code: shown_code(d),
+        severity: d.severity,
+        message: shown_message(d),
+        place: files.place(&d.span),
+        fixes: [for f in &d.fixes => fix(f, file)],
+        labels: [for label in &d.labels => record.Label {
+            message: label.message,
+            place: files.place(&label.span),
+        }],
+    }
+
+fn fix(f: &Fix, file: string) -> record.Fix:
+    record.Fix {
+        message: f.message,
+        exact: f.exact,
+        edits: [for e in &f.edits => record.Edit { file, start: e.lo, end: e.hi, text: e.text }],
+    }
+
+## One line for each diagnostic and each of its labels, whose place `at`
+## words (`DiagBuf::render_compact`): the form the stages' views compare.
+pub fn compact(diags: &Diags, at: fn(&Span) -> string) -> string:
+    out := StringBuilder::new()
+    for d in &diags.rows:
+        out.push(if d.severity == .Error: "error: " else: "warning: ")
+        out.push(at(&d.span))
+        match shown_code(d):
+            .Some(code) => out.push(": $code: ")
+            .None => out.push(": ")
+        out.push(shown_message(d))
+        out.push("\n")
+        for label in &d.labels:
+            out.push("  note: ${at(&label.span)}: ${label.message}\n")
+    out.build()
+
+fn at(lo: u32) -> Span:
+    Span { file: 0, lo, hi: lo + 1 }
+
+tests:
+    it("orders by file, byte and code, and keeps equal ones as reported"):
+        let mut diags = Diags::new()
+        diags.error("syntax-error", at(9), "late")
+        diags.error("unknown-type", at(2), "second code")
+        diags.error("syntax-error", at(2), "one")
+        diags.error("syntax-error", at(2), "two")
+        diags.rows.push(
+            Diag {
+                code: "alias-cycle",
+                span: Span { file: 1, lo: 0, hi: 0 },
+                message: "other file",
+            },
+        )
+        in_order(&mut diags)
+        messages := [for d in &diags.rows => d.message]
+        assert_equal(messages, ["one", "two", "second code", "late", "other file"])
+
+    it("drops only an equal diagnostic, labels and fixes included"):
+        let mut diags = Diags::new()
+        for note in ["other implementation", "other implementation", "different implementation"]:
+            diags.error("overlapping-impl", at(5), "overlap")
+            diags.add_label(at(5), note)
+        for text in ["a", "a", "b"]:
+            diags.error("overlapping-impl", at(5), "overlap")
+            diags.add_fix("write", true, at(5), text)
+        diags.rows.push(
+            Diag { code: "overlapping-impl", span: at(5), message: "overlap", severity: .Warning },
+        )
+        dedup_exact(&mut diags)
+        assert_equal(diags.len(), 5)
+        dedup_exact(&mut diags)
+        assert_equal(diags.len(), 5)
+
+    it("gives a report its file, line and column, and its message without the code"):
+        let mut diags = Diags::new()
+        diags.error("syntax-error", Span { file: 0, lo: 7, hi: 9 }, "syntax-error: expected `)`")
+        diags.add_label(Span { file: 1, lo: 0, hi: 1 }, "opened here")
+        diags.add_fix("write `)`", true, Span { file: 0, lo: 7, hi: 7 }, ")")
+        internal_error(&mut diags, Span { file: 9, lo: 0, hi: 0 }, "a bug")
+        let mut files = Files::new(["a.hd", "b.hd"], ["é = 1\nxy\n", "z\n"])
+        found := reports(&diags, &mut files)
+        assert_equal(found[0].message, "expected `)`")
+        assert_equal(
+            found[0].place,
+            Place {
+                file: .Some("a.hd"),
+                line: .Some(2),
+                column: .Some(1),
+                end_line: .Some(2),
+                end_column: .Some(3),
+            },
+        )
+        assert_equal(found[0].labels[0].place.file, .Some("b.hd"))
+        assert_equal(found[0].fixes[0].edits[0].file, "a.hd")
+        assert_equal(found[1].code, .None)
+        assert_equal(found[1].place, Place {})
+        assert_equal(found[1].message, "internal-error: a bug")
+
+    it("words a view's lines"):
+        let mut diags = Diags::new()
+        diags.error("overlapping-impl", at(5), "overlap")
+        diags.add_label(at(7), "other implementation")
+        internal_error(&mut diags, at(1), "a bug")
+        assert_equal(
+            compact(&diags, fn(s: &Span): "a.hd:${s.lo}"),
+            "error: a.hd:5: overlapping-impl: overlap\n  note: a.hd:7: other implementation\nerror: a.hd:1: internal-error: a bug\n",
+        )

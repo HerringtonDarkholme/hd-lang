@@ -49,8 +49,9 @@ fn declarations() -> string:
     """use std.ops.{Fn, FnMut}
 use std.meta.inline
 use std.task.{block_on, join}
-use std.time.{Clock, ManualClock, Timestamp, sleep}
+use std.time.{Clock, ManualClock, Timestamp, ms, sleep}
 
+@derive(Clone)
 struct Record:
     number: i64
     text: string
@@ -106,7 +107,7 @@ fn block(state: *mut State, out: *mut StringBuilder, kind: usize, serial: usize)
         0 =>
             out.push(
                 """    ${name} := ${record}
-    ${saved} := ${name}
+    ${saved} := ${name}.clone()
 """,
             )
             out.push(
@@ -142,7 +143,7 @@ fn block(state: *mut State, out: *mut StringBuilder, kind: usize, serial: usize)
         4 =>
             out.push(
                 """    let mut ${name} = [${a}, ${b}, ${c}]
-    ${saved} := ${name}
+    ${saved} := ${name}.clone()
 """,
             )
             out.push(
@@ -159,18 +160,18 @@ fn block(state: *mut State, out: *mut StringBuilder, kind: usize, serial: usize)
         5 =>
             out.push(
                 """    let mut ${name}: Map[string, i64] = {"a": ${a}, "b": ${b}}
-    ${saved} := ${name}
+    ${saved} := ${name}.clone()
 """,
             )
             out.push(
                 """    ${name}["a"] = ${b}
     ${name}["c"] = ${c}
-    let ${value} = ${saved}["a"]
+    let ${value} = ${saved}[&"a"]
 """,
             )
             out.push(
                 """    for (key_${serial}, item_${serial}) in ${name}:
-        ${value} = ${value}.wrapping_add(*item_${serial}).wrapping_add(i64(key_${serial}.len()))
+        ${value} = ${value}.wrapping_add(item_${serial}).wrapping_add(i64(key_${serial}.len()))
 """,
             )
         6 =>
@@ -218,7 +219,7 @@ fn block(state: *mut State, out: *mut StringBuilder, kind: usize, serial: usize)
         9 =>
             out.push(
                 """    let mut ${name} = ${record}
-    ${saved} := ${name}
+    ${saved} := ${name}.clone()
     change_record(&mut ${name}, ${b})
 """,
             )

@@ -36,7 +36,7 @@ use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
 use pkg.resolve.anchor.encode_diags
 use pkg.resolve.iface.{encode_names, unit_iface, write_iface}
-use pkg.resolve.resolver.bind_scopes
+use pkg.resolve.resolver.{bind_scopes, use_paths}
 use pkg.resolve.src.Src
 use pkg.resolve.std_names.index_of
 use pkg.resolve.module.{ModuleOut, Parts, module_out, parts_of}
@@ -79,7 +79,7 @@ pub fn main() -> void $ Compiler:
         match file_key(&job):
             .Some(key) =>
                 file := driver.file(key, "-")
-                give(compiler, file.parse, &file.diagnostics)
+                give(compiler, file.parse, &file.diagnostics, &file.skeleton)
             .None => resolve(compiler, driver, store, &mut built, job, asks)
 
 # The key of a file's job, `.None` for a unit's.
@@ -102,6 +102,9 @@ fn resolve(
     let sources: List[*Src] = [for m in &unit.mods => m.src]
     if goal == .Uses:
         compiler.bytes(13, &encode_diags(&sources, &bind_scopes(&mut unit, store, true).use_diags))
+        return
+    if goal == .Paths:
+        compiler.bytes(13, &encode_diags(&sources, &use_paths(&mut unit, store)))
         return
     if goal == .Hints:
         driver.keep_index(box(index_of(&mut unit, new_store())))

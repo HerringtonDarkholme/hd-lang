@@ -33,18 +33,22 @@ Shared base:
 - `hd_base`: IDs, spans, stable hashes, fuel, wire helpers, and the build
   profile, engine target and level. Leaf crate.
 - `hd_intern`: interned strings and stable paths.
-- `hd_diag`: diagnostic codes and records.
+- `hd_diag`: diagnostic codes and records, for the stages still in Rust.
 - `hd_types`: the type pool, unification, rows, the trait solver and the
   entry-local tables that carry types into cache entries.
 - `hd_host_abi`: the one host ABI table: capability traits, methods,
-  codecs, wait flags and import names.
+  codecs, wait flags and import names. It is written in hd
+  (`selfhost/src/host_abi/table.hd`), and this crate holds the copy the
+  Rust crates read.
 
 Front half:
 
-- `hd_syntax`: lexer, layout, skim, parser and green tree.
+- `hd_syntax`: the tokens, skeletons and green tree that the lexer, the skim
+  and the parser give, which are written in hd (`selfhost/src/syntax/`).
   [DESIGN.md](../../crates/hd_syntax/DESIGN.md)
-- `hd_project`: manifests, source discovery, modules, units and the
-  package graph.
+- `hd_project`: a manifest's data, source discovery, modules, units and
+  the package graph. `selfhost/src/project` reads and edits the `hd.toml`
+  text, in the package stage that `hd_deps` runs.
 - `hd_resolve`: name resolution, unit interfaces, interface blobs and
   their hashes, visibility. [DESIGN.md](../../crates/hd_resolve/DESIGN.md)
 - `hd_structure`: the compiler-supplied `Structure` generator that writes
@@ -91,11 +95,23 @@ Tools and front ends:
   over `hd_command` with the `dist` feature, and a build script that puts
   std's sources in `~/.hd/std/<hash>/`. Release binaries are built directly
   from `hd_command` with `dist`.
-- `hd_lint`: read-only advice over checked source facts, behind `hd lint`.
-- `hd_deps`: version selection, fetching with `git`, tree hashes, `hd.sum`,
-  and lazy native std source loading from its generated manifest.
-- `selfhost/src/fmt`: the formatter, an hd program that `hd_stages` holds.
-- `hd_doc`: documentation pages for `hd doc`.
+- `selfhost/src/deps`: version selection, fetching with `git`, tree
+  hashes, `hd.sum` and the version cache, an hd program that `hd_stages`
+  holds. `hd_deps` runs it, does the file and process work it asks for,
+  and keeps its answers in the compiled cache beside the reads that prove
+  them; it also loads native std sources lazily from their generated
+  manifest.
+- `selfhost/src/fmt` and `selfhost/src/lint`: the formatter and the linter,
+  hd programs that `hd_stages` holds. `hd_driver` gives the linter each
+  checked module with its facts.
+- `selfhost/src/diag`: the words of what `hd` reports and the rounds of
+  `--fix`, another such program.
+- `selfhost/src/doc`: the pages of `hd doc` and the editor's hover text, an
+  hd program that `hd_stages` holds.
+- `selfhost/src/host_abi`: the host call table, the program that writes the
+  files of the ABI model from it, and the generators of a package's
+  JavaScript glue, Rust companion and C header, an hd program that
+  `hd_stages` holds.
 - `hd_lsp`: the language server's core, with no I/O, behind `hd lsp`.
   [DESIGN.md](../../crates/hd_lsp/DESIGN.md)
 - `hd_web`: the playground's compile session for `wasm32`, over an

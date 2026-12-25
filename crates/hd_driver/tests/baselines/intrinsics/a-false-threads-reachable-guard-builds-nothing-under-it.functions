@@ -12,19 +12,19 @@ std/rt.alloc/span_pages#0
 std/rt.alloc/free_block#0
 std/rt.alloc/lower_hint#0
 std/rt.alloc/set_head#0
-rt:memory_copy/0/1
-rt:memory_fill/0/0
-rt:entry_init
-rt:entry_poll
-rt:collect_poll
 rt:panic#0
-rt:panic#1
 rt:panic_with
-rt:to_buf
 rt:release_ref
+rt:entry_init
+rt:collect_poll
+rt:entry_poll
 rt:release_drain
+rt:to_buf
+rt:panic#1
+rt:memory_fill/0/0
+rt:memory_copy/0/1
 == @build: std release program
 std/rt.entry/host_provider#0 [Console]
 rt:entry_init
-rt:entry_poll
 rt:collect_poll
+rt:entry_poll

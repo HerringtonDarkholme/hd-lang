@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl Cell.outer" (param $self i32) (param $alias i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 18 |         self.value += 1
@@ -59,7 +59,7 @@
       i32.const 0
       local.set $self
       local.get $alias
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t2
   )
@@ -68,7 +68,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $"impl Cell.outer" (param $self i32) (param $alias i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 18 |         self.value += 1
@@ -124,7 +124,7 @@
       i32.const 0
       local.set $self
       local.get $alias
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t2
   )

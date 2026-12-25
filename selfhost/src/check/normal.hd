@@ -18,9 +18,10 @@ use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.bounds.Bounds
 use pkg.check.goals.{one_impl, open_parts}
-use pkg.check.report.{report, shown}
+use pkg.check.report.{meet_declared, report, shown}
 use pkg.check.written.unsettled_message
 use pkg.types.canon.TraitRef
+use pkg.types.intern.NONE
 use pkg.types.pool.{POISON, Pool}
 use pkg.types.projection.{Back, PROJECTION_DEPTH, Parts}
 use pkg.types.unify.GENERAL
@@ -273,6 +274,10 @@ pub fn default_projected(ck: &mut Ck) -> Result[bool, Declined]:
 # `trait.assoc.projection.depth`).
 fn endless(ck: &mut Ck, head: u32, cycle: bool) -> u32:
     if ck.endless.insert(head):
+        # No statement: the signature's, which its declaration's check reports.
+        if ck.stmt_at == usize(NONE):
+            meet_declared(ck)
+            return POISON
         says := unsettled_message(shown(ck, head), cycle)
         report(ck, "trait-resolution-depth", ck.stmt_at, says)
     POISON
@@ -454,3 +459,7 @@ fn read[S < Source](s: &S) -> S::Out:
     it("reports a projection whose bindings do not end (`trait.assoc.projection.cycle`)"):
         source := "trait Walk:\n    type Out\n\ntrait Back < Walk[Out = Self::Ret]:\n    type Ret\n\ntrait Loop < Back[Ret = Self::Out]\n\nfn none[T]() -> T:\n    none()\n\nfn open[T < Loop](_value: T) -> void:\n    let _a = 1\n    let _b: T::Out = none()\n    let _c: T::Out = none()\n"
         assert_equal(told([], source), "14 trait-resolution-depth")
+        # A signature's is its declaration's, and no body says it again.
+        signature := source.replace("(_value: T) -> void", "(_value: T, _b: T::Out) -> void")
+            .replace("    let _b: T::Out = none()\n    let _c: T::Out = none()\n", "")
+        assert_equal(told([], signature), "")

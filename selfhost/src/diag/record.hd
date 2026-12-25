@@ -1,0 +1,144 @@
+## A diagnostic as `hd` reports it (`hd_driver::diagnostics::Diag`): whatever
+## found it, a manifest rule, the command line or the compiler, it names its
+## place by file, line and column. [`pkg.diag.buf.reports`] makes one of a
+## diagnostic whose place is bytes of a module.
+##
+## The compiler sends them in the bytes of `hd_driver::diagnostics::encode`,
+## little-endian ([`pkg.types.wire`]): a list is its length and its elements,
+## and an optional field a byte that says whether it follows.
+use pkg.resolve.diag.Severity
+use pkg.types.wire.{Reader, Writer}
+
+## One edit of a fix-it: bytes `start..end` of `file` become `text`.
+@derive(Eq, Debug)
+pub struct Edit:
+    pub file: string
+    pub start: u32
+    pub end: u32
+    pub text: string
+
+## One fix-it. The compiler offers an `exact` one as the whole fix, so
+## `hd check --fix` tries it (`cli.check.fix.safe`); any other is only shown.
+@derive(Eq, Debug)
+pub struct Fix:
+    pub message: string
+    pub exact: bool
+    pub edits: List[Edit]
+
+## Where a diagnostic points. One that no source text causes has no file
+## (`cli.json.diagnostic.no-position`). Lines and columns start at 1; a
+## column counts characters.
+@derive(Eq, Debug)
+pub struct Place:
+    pub file: string? = .None
+    pub line: u64? = .None
+    pub column: u64? = .None
+    pub end_line: u64? = .None
+    pub end_column: u64? = .None
+
+## A second place, and what it is there.
+@derive(Eq, Debug)
+pub struct Label:
+    pub message: string
+    pub place: Place
+
+## One diagnostic. A command-line error has no code, and neither has a bug
+## of the compiler.
+@derive(Eq, Debug)
+pub struct Report:
+    pub code: string? = .None
+    pub severity: Severity = .Error
+    pub message: string
+    pub place: Place = Place {}
+    pub fixes: List[Fix] = []
+    pub labels: List[Label] = []
+
+impl Report:
+    pub fn is_error(&self) -> bool:
+        self.severity == .Error
+
+## An error with no code and no place.
+pub fn error(message: string) -> Report:
+    Report { message }
+
+## Reads a list of reports. Damaged bytes leave `r` bad, which the caller
+## checks once.
+pub fn read_reports(r: &mut Reader) -> List[Report]:
+    [for _ in 0..r.count() => read_report(r)]
+
+fn read_report(r: &mut Reader) -> Report:
+    code := name(r.str())
+    severity := if r.u8() == 0: Severity.Error else: Severity.Warning
+    message := r.str()
+    place := read_place(r)
+    fixes := [for _ in 0..r.count() => read_fix(r)]
+    labels := [for _ in 0..r.count() => read_label(r)]
+    Report { code, severity, message, place, fixes, labels }
+
+# An absent code is the empty text.
+fn name(code: string) -> string?:
+    if code == "": .None else: .Some(code)
+
+fn read_fix(r: &mut Reader) -> Fix:
+    message := r.str()
+    exact := r.u8() != 0
+    Fix { message, exact, edits: [for _ in 0..r.count() => read_edit(r)] }
+
+fn read_edit(r: &mut Reader) -> Edit:
+    file := r.str()
+    start := r.u32()
+    end := r.u32()
+    Edit { file, start, end, text: r.str() }
+
+fn read_label(r: &mut Reader) -> Label:
+    message := r.str()
+    Label { message, place: read_place(r) }
+
+fn read_place(r: &mut Reader) -> Place:
+    let file: string? = if r.u8() == 0: .None else: .Some(r.str())
+    line := read_number(r)
+    column := read_number(r)
+    end_line := read_number(r)
+    Place { file, line, column, end_line, end_column: read_number(r) }
+
+pub fn read_number(r: &mut Reader) -> u64?:
+    if r.u8() == 0: .None else: .Some(r.u64())
+
+## Writes what [`read_reports`] reads.
+pub fn write_reports(w: &mut Writer, reports: &List[Report]) -> void:
+    w.len(reports.len())
+    for d in reports:
+        w.str(d.code.unwrap_or(""))
+        w.u8(if d.is_error(): 0 else: 1)
+        w.str(d.message)
+        write_place(w, &d.place)
+        w.len(d.fixes.len())
+        for f in &d.fixes:
+            w.str(f.message)
+            w.u8(if f.exact: 1 else: 0)
+            w.len(f.edits.len())
+            for e in &f.edits:
+                w.str(e.file)
+                w.u32(e.start)
+                w.u32(e.end)
+                w.str(e.text)
+        w.len(d.labels.len())
+        for label in &d.labels:
+            w.str(label.message)
+            write_place(w, &label.place)
+
+fn write_place(w: &mut Writer, place: &Place) -> void:
+    match place.file:
+        .Some(file) =>
+            w.u8(1)
+            w.str(file)
+        .None => w.u8(0)
+    for value in [place.line, place.column, place.end_line, place.end_column]:
+        write_number(w, value)
+
+pub fn write_number(w: &mut Writer, value: u64?) -> void:
+    match value:
+        .Some(n) =>
+            w.u8(1)
+            w.u64(n)
+        .None => w.u8(0)

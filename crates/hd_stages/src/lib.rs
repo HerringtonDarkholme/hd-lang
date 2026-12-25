@@ -10,13 +10,17 @@
 //! themselves; hd does so for the stages only, since Rust builds the rest.
 
 pub mod columns;
+pub mod fields;
+pub mod host_abi;
 #[cfg(feature = "node")]
 pub mod node;
 mod runner;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod texts;
 
 pub use runner::{COLUMNS, Front, Given, StageRunner, UnitColumns};
+pub use texts::Texts;
 
 /// A program of the package that runs selected stages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,11 +33,30 @@ pub enum Program {
     Check,
     /// The optimizer's stage, an instance per thread that cleans bodies.
     Opt,
-    /// The emit stage, an instance per link.
-    Emit,
+    /// The emitter and the linker, an instance per request of a link.
+    Code,
     /// The formatter, an instance per command. No
     /// stage of a build, so `HD_SELFHOST` does not name it.
     Format,
+    /// What `hd` does with `hd.toml`, `hd.sum` and the version cache, an
+    /// instance per command that needs one. No stage of a build either.
+    Packages,
+    /// The lexer for texts outside a file's parse, an instance per process
+    /// ([`Texts`]). No stage of a build either.
+    Lex,
+    /// The linter, an instance per command, as the formatter.
+    Lint,
+    /// The words of a command's report, and its fixes, an instance per
+    /// command, as the formatter.
+    Diag,
+    /// The documentation, an instance per command. No stage of a build.
+    Doc,
+    /// The host bindings' generators, an instance per command that writes
+    /// one. No stage of a build either.
+    HostAbi,
+    /// The program that writes the ABI model's files, which only
+    /// `hd_host_abi`'s test runs.
+    AbiModel,
 }
 
 impl Program {
@@ -45,27 +68,45 @@ impl Program {
             Program::Front => "front",
             Program::Check => "check",
             Program::Opt => "opt",
-            Program::Emit => "emit",
+            Program::Code => "code",
             Program::Format => "fmt",
+            Program::Packages => "packages",
+            Program::Lex => "lex",
+            Program::Lint => "lint",
+            Program::Diag => "diag",
+            Program::Doc => "doc",
+            Program::HostAbi => "host_abi",
+            Program::AbiModel => "abi_model",
+        }
+    }
+
+    /// The program's module where every build of `hd` holds it
+    /// (`selfhost/STAGES`).
+    #[must_use]
+    pub fn embedded(self) -> Option<&'static [u8]> {
+        match self {
+            Program::Syntax => Some(SYNTAX),
+            Program::Code => Some(CODE),
+            Program::Format => Some(FMT),
+            Program::Packages => Some(PACKAGES),
+            Program::Lex => Some(LEX),
+            Program::Lint => Some(LINT),
+            Program::Diag => Some(DIAG),
+            Program::Doc => Some(DOC),
+            Program::HostAbi => Some(HOST_ABI),
+            Program::Front | Program::Check | Program::Opt | Program::AbiModel => None,
         }
     }
 }
-
-/// A stage's module, or how to get it when this build has none.
-pub type Stage = Result<&'static [u8], &'static str>;
 
 include!(concat!(env!("OUT_DIR"), "/stages.rs"));
 
 #[cfg(test)]
 mod tests {
-    /// CI builds every stage; elsewhere a build may have none yet.
     #[test]
-    fn a_stage_is_a_module_or_says_how_to_get_one() {
+    fn every_stage_is_a_module() {
         for (name, stage) in super::ALL {
-            match stage {
-                Ok(module) => assert!(module.starts_with(b"\0asm"), "{name}"),
-                Err(why) => assert!(why.contains("scripts/build-stages.sh"), "{name}: {why}"),
-            }
+            assert!(stage.starts_with(b"\0asm"), "{name}");
         }
     }
 }

@@ -6,9 +6,9 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
@@ -105,7 +105,7 @@
     i32.ge_u
     if
       local.get $items.buffer.ptr
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 40 |     println(same(+7))
     i32.const 7
@@ -143,7 +143,7 @@
       i32.or
       if
         local.get $t1
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     local.get $items.buffer.ptr
@@ -155,7 +155,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 42 |     call := make()
     i32.const 13
@@ -180,7 +180,7 @@
       i32.or
       if
         local.get $t1
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     local.get $items.buffer.ptr
@@ -192,7 +192,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 44 |     println(read(&original))
     local.get $original.0
@@ -249,7 +249,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 47 |     println(keep(shared)().text)
     local.get $t1
@@ -282,7 +282,7 @@
       i32.or
       if
         local.get $items.buffer.ptr
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     local.tee $items.buffer.ptr
@@ -307,7 +307,7 @@
       i32.or
       if
         local.get $t2
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     local.get $t3
@@ -320,7 +320,7 @@
     i32.ge_u
     if
       local.get $t3
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 48 |     println(keep(+7)())
     i32.const 7
@@ -341,7 +341,7 @@
       i32.or
       if
         local.get $items.buffer.ptr
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     local.get $provider0
@@ -371,7 +371,7 @@
     i32.ge_u
     if
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t1
     if
@@ -383,7 +383,7 @@
       i32.or
       if
         local.get $t1
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     i32.const 4
@@ -442,7 +442,7 @@
     i32.ge_u
     if
       local.get $original.0
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t0
     i32.const 24
@@ -475,7 +475,7 @@
   )
   (func $make (result i32)
     ;; 27 |     fn(value: string) -> string: value
-    i32.const 548 ;; &vtable[make#1]
+    i32.const 552 ;; &vtable[make#1]
   )
   (func $read (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 31 |     value.len()

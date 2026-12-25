@@ -5,12 +5,25 @@
 use hd_base::HashMap;
 #[cfg(any(windows, test))]
 use hd_base::HashSet;
-use hd_deps::links::TemplateLinks;
 use std::path::Path;
 #[cfg(any(windows, test))]
 use std::path::PathBuf;
 
 type Files = [(String, Vec<u8>)];
+
+pub(super) struct TemplateLink {
+    pub(super) path: String,
+    /// Git stores a symlink's target as the blob bytes, not file contents.
+    pub(super) target: Vec<u8>,
+}
+
+/// What a template's tree holds beside its files.
+#[derive(Default)]
+pub(super) struct TemplateLinks {
+    pub(super) links: Vec<TemplateLink>,
+    /// Package roots omitted from the regular-file tree.
+    pub(super) nested_packages: Vec<String>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -208,10 +221,11 @@ impl Plan {
     }
 
     fn insert(&mut self, path: &str, kind: Kind) -> Result<usize, String> {
-        if !hd_deps::git::safe_path(path)
-            || !Path::new(path)
-                .components()
-                .all(|part| matches!(part, std::path::Component::Normal(_)))
+        // The stage refused every other unsafe path (`safe_path`,
+        // `selfhost/src/deps/git.hd`).
+        if !Path::new(path)
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
         {
             return Err(format!(
                 "template path `{path}` is not a relative tree path"
@@ -439,7 +453,7 @@ fn create_link(_target: &Path, _destination: &Path, _directory: bool) -> std::io
 #[cfg(test)]
 mod tests {
     use super::Plan;
-    use hd_deps::links::{TemplateLink, TemplateLinks};
+    use super::{TemplateLink, TemplateLinks};
 
     fn links(values: &[(&str, &str)]) -> TemplateLinks {
         TemplateLinks {
@@ -571,7 +585,7 @@ mod tests {
 #[cfg(test)]
 mod resolution_tests {
     use super::{Plan, create_link};
-    use hd_deps::links::{TemplateLink, TemplateLinks};
+    use super::{TemplateLink, TemplateLinks};
     use std::path::Path;
 
     #[test]

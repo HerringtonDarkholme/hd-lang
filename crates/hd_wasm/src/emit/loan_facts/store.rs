@@ -16,7 +16,7 @@
 //! whose answers changed, not their callers.
 //!
 //! The entries of one program's link lie in one store entry, a pack, as
-//! the object cache's do (`module::objects`) and as rustc's on-disk query
+//! rustc's on-disk query
 //! cache keeps a session's results in one file indexed by key: a lookup
 //! is a probe of that index. The pack's types are one `hd_types::wire`
 //! table, written by the store; an entry names its own types by local

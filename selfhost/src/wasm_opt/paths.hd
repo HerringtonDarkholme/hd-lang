@@ -1,0 +1,478 @@
+## What reaches each basic block of a body along its paths, by a sequence of
+## steps that is near-linear in the body however its loops nest: a set of
+## locals flows from block to block, and each block adds some and takes the
+## ones it writes out.
+##
+## A worklist, even one in reverse post-order, walks an inner loop again for
+## each fact that an outer loop's backedge brings, so `n` nested loops cost
+## `n²` visits (Kam and Ullman, "Global Data Flow Analysis and Iterative
+## Algorithms", 1976). Wasm's control is reducible, so elimination applies:
+## Tarjan, "Fast Algorithms for Solving Path Problems", 1981. From the
+## innermost loop out,
+##
+## 1. each block of the loop takes what its forward predecessors in the loop
+##    hold, and the header takes what the backedges bring. What a path around
+##    the loop takes out, the way past it took out too, so once is enough;
+## 2. the loop then stands for one node of the loop around it. Its blocks
+##    hang below it, each with the locals that every path from the header to
+##    the block's end writes, and get what reaches the header later, when an
+##    edge out of them asks: a union-find forest whose links carry those
+##    sets, composed as a path to the root is compressed (`EVAL` and `LINK`
+##    of the paper).
+##
+## One forward pass over all blocks ends it, since each header then holds all
+## that its loop brings.
+##
+## The steps do not depend on the facts, and each is linear in the sets, so
+## the same steps last to first solve the transposed problem, what each block
+## reaches: live locals. That needs no second forest for the reversed graph,
+## whose loops have many entries.
+##
+## Cost: three steps per edge and block, and one per link compressed, `O(E
+## log B)` at worst and about `E` in practice (Tarjan and van Leeuwen,
+## 1984).
+use pkg.wasm_opt.cfg.Cfg
+use pkg.wasm_opt.ins.NONE
+use pkg.wasm_opt.sets.Slots
+
+# No loop.
+let NO_LOOP: u32 = NONE
+
+## What the blocks of a body do to the sets.
+pub trait Effects:
+    ## Adds to slot `to` the locals that block `b` takes out.
+    fn writes[S < Slots](&self, s: &mut S, to: usize, b: usize) -> void
+    ## Makes slot `to` what comes out of block `b` when slot `from` comes in:
+    ## at its end for [`Paths.forward`], at its entry for
+    ## [`Paths.backward`].
+    fn through[S < Slots](&self, s: &mut S, to: usize, from: usize, b: usize) -> void
+
+# A step on the facts. A slot of facts is a block's entry, the block's
+# number, or its end, that plus the number of blocks.
+@derive(Eq, Debug)
+enum Step:
+    # Through a block, from its entry to its end.
+    Through(u32)
+    # Through a loop's header, before its backedges bring anything. Backward
+    # it has nothing to add: what the header reaches in its loop it reaches
+    # by forward edges, and what it reaches past the loop comes by `Down`.
+    Enter(u32)
+    # From the end of a block to the entry of another.
+    Edge(from: u32, to: u32)
+    # From slot `from` to slot `to`, on paths that all take out the set in
+    # slot `by`.
+    Down(from: u32, to: u32, by: u32)
+
+# A step on the sets of locals that paths take out.
+@derive(Eq, Debug)
+enum Taken:
+    Copy(to: u32, from: u32)
+    Meet(to: u32, from: u32)
+    Both(to: u32, one: u32, other: u32)
+    Block(to: u32, b: u32)
+
+## The steps for one body. Slot `b` holds the facts at block `b`'s entry,
+## and slot `blocks + b` those at its end.
+pub struct Paths:
+    blocks: usize
+    # The slots of the sets after those of the facts.
+    taken: usize = 0
+    sets: List[Taken] = []
+    steps: List[Step] = []
+
+# The loops of a body's blocks: each a header and its natural loop, the
+# blocks that reach one of its backedges without passing the header.
+struct Forest:
+    # Each loop's header block, ascending, so a loop comes after the loops
+    # around it.
+    headers: List[usize]
+    # The innermost loop that holds each block.
+    loop_of: List[u32]
+    # The loop around each loop.
+    parent: List[u32]
+
+# Each block's predecessors: those of block `p` are
+# `list[first[p]..first[p + 1]]`.
+struct Predecessors:
+    first: List[usize]
+    list: List[usize]
+
+fn predecessors(g: &Cfg) -> Predecessors:
+    blocks := g.blocks()
+    let mut first: List[usize] = List::filled(blocks + 1, 0)
+    for q in &g.succs:
+        first[usize(*q) + 1] += 1
+    for p in 0..blocks:
+        first[p + 1] += first[p]
+    let mut list: List[usize] = List::filled(first[blocks], 0)
+    let mut next = first.clone()
+    for p in 0..blocks:
+        for e in g.first[p]..g.first[p + 1]:
+            q := g.succs[e]
+            list[next[q]] = p
+            next[q] += 1
+    Predecessors { first, list }
+
+# The outermost loop found so far that holds `x`, halving the path to it.
+fn loop_root(rep: &mut List[usize], x: usize) -> usize:
+    let at = x
+    while rep[at] != at:
+        rep[at] = rep[rep[at]]
+        at = rep[at]
+    at
+
+# The body's loops, found as Tarjan's reducibility test finds them ("Testing
+# Flow Graph Reducibility", 1974; Havlak, "Nesting of Reducible and
+# Irreducible Loops", 1997): headers innermost first, a backward search from
+# each one's backedges that stops at its header and steps over each loop
+# found already through a union-find of loops: `O(E α(B))` for `E` edges and
+# `B` blocks.
+fn forest(blocks: usize, before: &Predecessors) -> Forest:
+    let (first, list) = (&before.first, &before.list)
+    let mut loop_of: List[u32] = List::filled(blocks, NO_LOOP)
+    let mut headers: List[usize] = []
+    for p in 0..blocks:
+        for e in first[p]..first[p + 1]:
+            if list[e] >= p:
+                headers.push(p)
+                break
+    let mut parent: List[u32] = List::filled(headers.len(), NO_LOOP)
+    let mut rep: List[usize] = [for p in 0..blocks => p]
+    let mut stack: List[usize] = []
+    let k = headers.len()
+    while k > 0:
+        k -= 1
+        h := headers[k]
+        loop_of[h] = u32(k)
+        for e in first[h]..first[h + 1]:
+            if list[e] >= h:
+                stack.push(list[e])
+        while true:
+            let .Some(found) = stack.pop() else:
+                break
+            x := loop_root(&mut rep, found)
+            if x == h:
+                continue
+            rep[x] = h
+            if loop_of[x] == NO_LOOP:
+                loop_of[x] = u32(k)
+            else:
+                parent[loop_of[x]] = u32(k)
+            # A block's predecessors, or a loop's entries: its header's
+            # predecessors but its backedges.
+            for e in first[x]..first[x + 1]:
+                if list[e] < x:
+                    stack.push(list[e])
+    Forest { headers, loop_of, parent }
+
+# The union-find forest of step 2. A node is a block, by number, or a loop,
+# by number after the blocks.
+struct Links:
+    out: Paths
+    # The node each one hangs below, or [`NONE`].
+    above: List[u32]
+    # What every path from the header above to the node takes out, by slot.
+    by: List[u32]
+    # The slot of each node's facts: at a block's end, at a loop's entry.
+    facts: List[u32]
+    path: List[u32] = []
+
+impl Links:
+    fn slot(&mut self) -> u32:
+        self.out.taken += 1
+        u32(2 * self.out.blocks + self.out.taken - 1)
+
+    fn hang(&mut self, node: usize, above: u32, by: u32) -> void:
+        self.above[node] = above
+        self.by[node] = by
+
+    # Brings block `u`'s end what reaches the loops around it inside loop
+    # node `top`; gives whether a path leads there from `top`'s header, and
+    # then hangs `u` below `top`.
+    fn lift(&mut self, u: usize, top: u32) -> bool:
+        self.path.clear()
+        let x = u32(u)
+        while self.above[x] != NONE && self.above[x] != top:
+            self.path.push(x)
+            x = self.above[x]
+        # A loop that no path enters is a root of its own.
+        root := self.above[x] == NONE
+        while true:
+            let .Some(y) = self.path.pop() else:
+                break
+            z := self.above[y]
+            self.out.steps.push(.Down(from=self.facts[z], to=self.facts[y], by=self.by[y]))
+            if root && z == x:
+                continue
+            both := self.slot()
+            self.out.sets.push(.Both(to=both, one=self.by[y], other=self.by[z]))
+            self.hang(usize(y), self.above[z], both)
+        !root
+
+    # Solves loop `k`, whose blocks and inner loops' headers are `members`,
+    # ascending, after its header.
+    fn solve(
+        &mut self,
+        k: usize,
+        forest: &Forest,
+        before: &Predecessors,
+        members: &List[usize],
+    ) -> void:
+        top := u32(self.out.blocks + k)
+        h := forest.headers[k]
+        own := self.slot()
+        self.out.sets.push(.Block(to=own, b=u32(h)))
+        self.hang(h, top, own)
+        self.out.steps.push(.Enter(u32(h)))
+        for v in members:
+            let by = NONE
+            for e in before.first[*v]..before.first[v + 1]:
+                u := before.list[e]
+                if u >= *v:
+                    continue
+                reached := self.lift(u, top)
+                self.out.steps.push(.Edge(from=u32(u), to=u32(*v)))
+                if !reached:
+                    continue
+                if by == NONE:
+                    by = self.slot()
+                    self.out.sets.push(.Copy(to=by, from=self.by[u]))
+                else:
+                    self.out.sets.push(.Meet(to=by, from=self.by[u]))
+            inner := usize(forest.loop_of[*v])
+            if inner != k:
+                if by != NONE:
+                    self.hang(self.out.blocks + inner, top, by)
+                continue
+            if by != NONE:
+                self.out.sets.push(.Block(to=by, b=u32(*v)))
+                self.hang(*v, top, by)
+            self.out.steps.push(.Through(u32(*v)))
+        for e in before.first[h]..before.first[h + 1]:
+            u := before.list[e]
+            if u >= h:
+                _ := self.lift(u, top)
+                self.out.steps.push(.Edge(from=u32(u), to=u32(h)))
+
+## The steps for the body whose blocks `g` holds.
+pub fn paths(g: &Cfg) -> Paths:
+    blocks := g.blocks()
+    let mut p = Paths { blocks }
+    before := predecessors(g)
+    if !g.forward:
+        forest := forest(blocks, &before)
+        loops := forest.headers.len()
+        let mut members: List[List[usize]] = [for _ in 0..loops => []]
+        for v in 0..blocks:
+            k := forest.loop_of[v]
+            if k == NO_LOOP:
+                continue
+            around := if forest.headers[k] == v: forest.parent[k] else: k
+            if around != NO_LOOP:
+                members[around].push(v)
+        let mut links = Links {
+            out: p,
+            above: List::filled(blocks + loops, NONE),
+            by: List::filled(blocks + loops, NONE),
+            facts: [for x in 0..blocks + loops => u32(
+                if x < blocks: blocks + x else: forest.headers[x - blocks]
+            )]
+        }
+        let k = loops
+        while k > 0:
+            k -= 1
+            links.solve(k, &forest, &before, &members[k])
+        p = links.out
+    for v in 0..blocks:
+        for e in before.first[v]..before.first[v + 1]:
+            if before.list[e] < v:
+                p.steps.push(.Edge(from=u32(before.list[e]), to=u32(v)))
+        p.steps.push(.Through(u32(v)))
+    p
+
+impl Paths:
+    ## How many slots a run takes.
+    pub fn slots(&self) -> usize:
+        2 * self.blocks + self.taken
+
+    fn take[S < Slots, E < Effects](&self, s: &mut S, effects: &E) -> void:
+        for step in &self.sets:
+            match step:
+                .Copy(to, from) => s.assign(usize(to), usize(from))
+                .Meet(to, from) => _ := s.intersect(usize(to), usize(from))
+                .Both(to, one, other) =>
+                    s.assign(usize(to), usize(one))
+                    s.union(usize(to), usize(other))
+                .Block(to, b) => effects.writes(s, usize(to), usize(b))
+
+    ## Makes the facts at each entry and end what reaches it from the entry,
+    ## whose facts slot 0 holds, and from what each block adds.
+    pub fn forward[S < Slots, E < Effects](&self, s: &mut S, effects: &E) -> void:
+        self.take(s, effects)
+        n := self.blocks
+        for step in &self.steps:
+            match step:
+                .Through(b) => effects.through(s, n + usize(b), usize(b), usize(b))
+                .Enter(b) => effects.through(s, n + usize(b), usize(b), usize(b))
+                .Edge(from, to) => s.union(usize(to), n + usize(from))
+                .Down(from, to, by) => s.union_minus(usize(to), usize(from), usize(by))
+
+    ## Makes the facts at each entry and end what it reaches of what each
+    ## block adds.
+    pub fn backward[S < Slots, E < Effects](&self, s: &mut S, effects: &E) -> void:
+        self.take(s, effects)
+        n := self.blocks
+        let k = self.steps.len()
+        while k > 0:
+            k -= 1
+            match self.steps[k]:
+                .Through(b) => effects.through(s, usize(b), n + usize(b), usize(b))
+                .Enter(_) => pass
+                .Edge(from, to) => s.union(n + usize(from), usize(to))
+                .Down(from, to, by) => s.union_minus(usize(from), usize(to), usize(by))
+
+tests:
+    use std.testing.{it_prop, with}
+    use pkg.wasm_opt.case.case
+    use pkg.wasm_opt.cfg.cfg
+    use pkg.wasm_opt.sets.{persistent, rows}
+
+    # What each block adds and takes out, one word of locals each.
+    struct Words:
+        adds: List[u32]
+        takes: List[u32]
+
+    impl Effects for Words:
+        fn writes[S < Slots](&self, s: &mut S, to: usize, b: usize) -> void:
+            for l in 0u32..32:
+                if self.takes[b] >> l & 1 != 0:
+                    s.insert(to, l)
+
+        fn through[S < Slots](&self, s: &mut S, to: usize, from: usize, b: usize) -> void:
+            s.assign(to, from)
+            for l in 0u32..32:
+                if self.adds[b] >> l & 1 != 0:
+                    s.insert(to, l)
+                else if self.takes[b] >> l & 1 != 0:
+                    s.remove(to, l)
+
+    fn word[S < Slots](s: &S, slot: usize) -> u32:
+        let w: u32 = 0
+        for l in 0u32..32:
+            if s.has(slot, l):
+                w |= 1 << l
+        w
+
+    # The least fixed point by rounds over every edge.
+    fn rounds(g: &Cfg, w: &Words, back: bool) -> List[u32]:
+        n := g.blocks()
+        let mut now: List[u32] = List::filled(2 * n, 0)
+        let changed = true
+        while changed:
+            changed = false
+            for b in 0..n:
+                let (to, from) = if back: (b, n + b) else: (n + b, b)
+                out := w.adds[b] | now[from] & ~w.takes[b]
+                changed = changed || out != now[to]
+                now[to] = out
+                for e in g.first[b]..g.first[b + 1]:
+                    q := usize(g.succs[e])
+                    let (to, from) = if back: (n + b, q) else: (q, n + b)
+                    joined := now[to] | now[from]
+                    changed = changed || joined != now[to]
+                    now[to] = joined
+        now
+
+    # A body of blocks, loops, `if`s and branches from the numbers `picks`.
+    fn body(picks: &List[u32]) -> string:
+        let mut out: List[string] = []
+        let mut open: List[bool] = []
+        for pick in picks:
+            match pick % 10:
+                0 =>
+                    out.push("Block")
+                    open.push(false)
+                k if k == 1 || k == 2 =>
+                    out.push("Loop")
+                    open.push(false)
+                3 =>
+                    out.push("get 0; If")
+                    open.push(true)
+                k if k >= 4 && k <= 6 =>
+                    if !open.is_empty():
+                        out.push("get 0; BrIf ${pick / 16 % u32(open.len())}")
+                7 =>
+                    if !open.is_empty():
+                        out.push("Br ${pick / 16 % u32(open.len())}")
+                _ =>
+                    match open.pop():
+                        .Some(arm) =>
+                            if arm && pick / 16 % 2 == 0:
+                                out.push("Else")
+                                open.push(false)
+                            else:
+                                out.push("End")
+                        .None => pass
+        for _ in &open:
+            out.push("End")
+        out.push("get 0; Drop")
+        out.join("; ")
+
+    fn next(state: &mut u32) -> u32:
+        # Marsaglia, "Xorshift RNGs", 2003.
+        *state ^= *state << 13
+        *state ^= *state >> 17
+        *state ^= *state << 5
+        *state
+
+    fn agree(state: &mut u32) -> void:
+        picks := [for _ in 0..8 + next(state) % 100 => next(state) >> 4]
+        f := case(1, 0, body(&picks))
+        let .Some(g) = cfg(&f) else:
+            return
+        n := g.blocks()
+        words := Words {
+            adds: [for _ in 0..n => next(state) & next(state) & next(state) & next(state)],
+            takes: [for _ in 0..n => next(state) & next(state)],
+        }
+        p := paths(&g)
+        for back in [false, true]:
+            let mut dense = rows(p.slots(), 1)
+            let mut shared = persistent(p.slots())
+            if back:
+                p.backward(&mut dense, &words)
+                p.backward(&mut shared, &words)
+            else:
+                p.forward(&mut dense, &words)
+                p.forward(&mut shared, &words)
+            expected := rounds(&g, &words, back)
+            assert_equal([for k in 0..2 * n => word(&dense, k)], expected.clone())
+            assert_equal([for k in 0..2 * n => word(&shared, k)], expected)
+
+    it_prop("both directions give the least fixed point", prop=fn!(seed: u32):
+        let mut state = seed | 1
+        for _ in 0..20:
+            agree(&mut state)
+    )
+
+    # `n` nested loops, each left from the innermost one.
+    fn nest(n: u32) -> string:
+        let mut out: List[string] = []
+        for _ in 0..n:
+            out.push("Block; Loop")
+        for k in 0..n:
+            out.push("get 0; BrIf ${2 * k + 1}")
+        for _ in 0..n:
+            out.push("get 0; BrIf 1; Br 0; End; End")
+        out.push("get 0; Drop")
+        out.join("; ")
+
+    it("steps grow with the body, not with the loops around each block"):
+        work := fn(n: u32) -> usize:
+            let .Some(g) = cfg(&case(1, 0, nest(n))) else:
+                return 0
+            p := paths(&g)
+            p.steps.len() + p.sets.len()
+        few := work(100)
+        assert(few > 0)
+        assert(work(400) <= 4 * few + few / 2, "steps grow faster than the body")

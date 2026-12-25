@@ -22,19 +22,19 @@ case "$(uname -s)" in
   Darwin) os="apple-darwin" ;;
   Linux) os="unknown-linux-gnu" ;;
   MINGW* | MSYS* | CYGWIN*) fail "on Windows, run install.ps1 in PowerShell instead" ;;
-  *) fail "no prebuilt hd for $(uname -s); build from source with: cargo install --locked --git https://github.com/$repo hd-lang" ;;
+  *) fail "no prebuilt hd for $(uname -s); build it from crates.io with: cargo install --locked hd-lang" ;;
 esac
 
 case "$(uname -m)" in
   arm64 | aarch64) arch="aarch64" ;;
   x86_64 | amd64) arch="x86_64" ;;
-  *) fail "no prebuilt hd for $(uname -m); build from source with: cargo install --locked --git https://github.com/$repo hd-lang" ;;
+  *) fail "no prebuilt hd for $(uname -m); build it from crates.io with: cargo install --locked hd-lang" ;;
 esac
 # An x86_64 shell under Rosetta on Apple silicon still gets the native
 # build; an Intel Mac has none.
 if [ "$os" = "apple-darwin" ] && [ "$arch" = "x86_64" ]; then
   [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = "1" ] ||
-    fail "no prebuilt hd for Intel macOS; build from source with: cargo install --locked --git https://github.com/$repo hd-lang"
+    fail "no prebuilt hd for Intel macOS; build it from crates.io with: cargo install --locked hd-lang"
   arch="aarch64"
 fi
 

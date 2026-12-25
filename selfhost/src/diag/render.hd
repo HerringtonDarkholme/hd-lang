@@ -1,0 +1,312 @@
+## The words of a report: its text, its JSON line, the JSON summary and the
+## report of `hd check`, byte for byte what `cli.text.*` and `cli.json.*`
+## say. rustc keeps the same split between a diagnostic and its emitters
+## (`HumanEmitter`, `JsonEmitter`), which know no source and no stage.
+##
+## Cost: O(the text written). The report of `hd check --summary` also sorts
+## its lines, one for each severity, file and code.
+use pkg.diag.record.{Edit, Fix, Label, Place, Report, error}
+use std.text.StringBuilder
+
+let HEX: string = "0123456789abcdef"
+let QUOTE: u8 = 0x22
+let BACKSLASH: u8 = 0x5C
+
+## Adds `text` as a JSON string literal. Only a quote, a backslash and the
+## control characters are escaped, so the text between them goes in whole.
+pub fn push_quoted(out: *mut StringBuilder, text: string) -> void:
+    out.push("\"")
+    let from: usize = 0
+    let at: usize = 0
+    for b in text.bytes():
+        if b < 0x20 || b == QUOTE || b == BACKSLASH:
+            out.push(text.slice(from, at))
+            from = at + 1
+            push_escaped(out, b)
+        at += 1
+    out.push(text.slice(from, at))
+    out.push("\"")
+
+fn push_escaped(out: *mut StringBuilder, b: u8) -> void:
+    match b:
+        0x22 => out.push("\\\"")
+        0x5C => out.push("\\\\")
+        0x0A => out.push("\\n")
+        0x0D => out.push("\\r")
+        0x09 => out.push("\\t")
+        _ =>
+            out.push("\\u00")
+            out.push(HEX.slice(usize(b >> 4), usize(b >> 4) + 1))
+            out.push(HEX.slice(usize(b & 15), usize(b & 15) + 1))
+
+fn severity_word(d: &Report) -> string:
+    if d.is_error(): "error" else: "warning"
+
+# `file:line:column: `, or as much of it as the place has.
+fn push_place(out: *mut StringBuilder, place: &Place) -> void:
+    let .Some(file) = place.file else:
+        return
+    out.push(file)
+    match place.line:
+        .Some(line) => out.push(":$line:${place.column.unwrap_or(1)}")
+        .None => pass
+    out.push(": ")
+
+## Adds the text lines of `d`: `severity: file:line:column: code: message`,
+## without each part it lacks, then a `note` line for each label and a `fix`
+## line for each fix-it (`cli.text.fix-line`).
+pub fn push_text(out: *mut StringBuilder, d: &Report) -> void:
+    out.push(severity_word(d))
+    out.push(": ")
+    push_place(out, &d.place)
+    match d.code:
+        .Some(code) =>
+            out.push(code)
+            out.push(": ")
+        .None => pass
+    out.push(d.message)
+    for label in &d.labels:
+        out.push("\n    note: ")
+        push_place(out, &label.place)
+        out.push(label.message)
+    for f in &d.fixes:
+        out.push("\n    fix: ")
+        out.push(f.message)
+    out.push("\n")
+
+fn push_name(out: *mut StringBuilder, name: string?) -> void:
+    match name:
+        .Some(name) => push_quoted(out, name)
+        .None => out.push("null")
+
+fn push_number(out: *mut StringBuilder, value: u64?) -> void:
+    match value:
+        .Some(n) => out.push("$n")
+        .None => out.push("null")
+
+## Adds the JSON line of `d` (`cli.json.diagnostic.fields`). A fix-it is a
+## `guess` when it is not exact, or not the only one
+## (`cli.json.diagnostic.nonempty-fixes`).
+pub fn push_json(out: *mut StringBuilder, d: &Report) -> void:
+    out.push("{\"kind\":\"diagnostic\",\"code\":")
+    push_name(out, d.code)
+    out.push(",\"severity\":\"${severity_word(d)}\",\"message\":")
+    push_quoted(out, d.message)
+    out.push(",\"file\":")
+    push_name(out, d.place.file)
+    out.push(",\"line\":")
+    push_number(out, d.place.line)
+    out.push(",\"column\":")
+    push_number(out, d.place.column)
+    if !d.fixes.is_empty():
+        let before = ",\"fixes\":["
+        for f in &d.fixes:
+            out.push(before)
+            before = ","
+            out.push("{\"message\":")
+            push_quoted(out, f.message)
+            out.push(",\"guess\":${!f.exact || d.fixes.len() > 1},\"edits\":")
+            push_edits(out, &f.edits)
+            out.push("}")
+        out.push("]")
+    if !d.labels.is_empty():
+        let before = ",\"labels\":["
+        for label in &d.labels:
+            out.push(before)
+            before = ","
+            push_label(out, label)
+        out.push("]")
+    out.push("}\n")
+
+fn push_edits(out: *mut StringBuilder, edits: &List[Edit]) -> void:
+    out.push("[")
+    let before = ""
+    for e in edits:
+        out.push("$before{\"file\":")
+        before = ","
+        push_quoted(out, e.file)
+        out.push(",\"start\":${e.start},\"end\":${e.end},\"text\":")
+        push_quoted(out, e.text)
+        out.push("}")
+    out.push("]")
+
+fn push_label(out: *mut StringBuilder, label: &Label) -> void:
+    out.push("{\"message\":")
+    push_quoted(out, label.message)
+    out.push(",\"file\":")
+    push_name(out, label.place.file)
+    for (name, value) in [
+        ("line", label.place.line),
+        ("column", label.place.column),
+        ("end_line", label.place.end_line),
+        ("end_column", label.place.end_column),
+    ]:
+        out.push(",\"$name\":")
+        push_number(out, value)
+    out.push("}")
+
+## Every report's line, or its text lines.
+pub fn lines(reports: &List[Report], json: bool) -> string:
+    out := StringBuilder::new()
+    for d in reports:
+        if json:
+            push_json(out, d)
+        else:
+            push_text(out, d)
+    out.build()
+
+## The counts of a JSON summary (`cli.json.summary.common-fields`).
+@derive(Eq, Debug)
+pub struct Tests:
+    pub passed: u64
+    pub failed: u64
+    pub ignored: u64
+
+## The end of a command's JSON (`cli.json.summary.*`). `hd check` and
+## `hd lint` count modules, and every other command tests.
+pub struct Summary:
+    pub errors: u64
+    pub warnings: u64
+    pub counts: Tests? = .None
+    pub status: u8
+    pub modules_checked: u64? = .None
+
+pub fn summary_line(s: &Summary) -> string:
+    out := StringBuilder::new()
+    out.push("{\"kind\":\"summary\",\"errors\":${s.errors},\"warnings\":${s.warnings}")
+    match &s.counts:
+        .Some(t) =>
+            out.push(",\"passed\":${t.passed},\"failed\":${t.failed},\"ignored\":${t.ignored}")
+        .None => pass
+    out.push(",\"status\":${s.status}")
+    match s.modules_checked:
+        .Some(n) => out.push(",\"modules_checked\":$n")
+        .None => pass
+    out.push("}\n")
+    out.build()
+
+## The text report of `hd check` and `hd lint` (`cli.check.*`): each
+## diagnostic, or with `by_file` one line for each severity, file and code.
+## Printing stops after `max_errors` errors, and the counts do not. A command
+## with nothing to report says so itself, and does not ask for this.
+pub fn check_report(reports: &List[Report], by_file: bool, max_errors: u64?) -> string:
+    out := StringBuilder::new()
+    let errors: u64 = 0
+    let stopped = false
+    let mut counts: Map[(string, string, string), usize] = {}
+    for d in reports:
+        if d.is_error():
+            errors += 1
+        if by_file:
+            file := d.place.file.unwrap_or("")
+            *counts.get_or_insert((file, d.code.unwrap_or(""), severity_word(d)), 0) += 1
+        else if !stopped:
+            push_text(out, d)
+            stopped = d.is_error() && max_errors.is_some_and(fn(n): errors >= n)
+    let mut rows = counts.entries()
+    rows.sort_by_key(fn(row): row._0)
+    for ((file, code, severity), n) in rows:
+        out.push("$severity: $file: $code: $n\n")
+    if by_file || max_errors.is_some():
+        result := if errors > 0: "FAILED" else: "ok"
+        warnings := u64(reports.len()) - errors
+        out.push("check result: $result. errors: $errors; warnings: $warnings\n")
+    out.build()
+
+fn place(file: string, line: u64, column: u64) -> Place:
+    Place {
+        file: .Some(file),
+        line: .Some(line),
+        column: .Some(column),
+        end_line: .Some(line),
+        end_column: .Some(column + 5),
+    }
+
+fn repair(message: string, exact: bool = true) -> Fix:
+    Fix { message, exact, edits: [Edit { file: "main.hd", start: 0, end: 4, text: "i64(\"" }] }
+
+fn unknown(message: string, fixes: List[Fix] = []) -> Report:
+    Report { code: .Some("unknown-name"), message, place: place("src/a.hd", 3, 2), fixes }
+
+tests:
+    it("leaves out of the text each part a report lacks"):
+        file := Place { file: .Some("hd.toml") }
+        let mut labelled = unknown("`x` is not defined", [repair("write `y`"), repair("write `z`")])
+        labelled.labels.push(Label { message: "declared here", place: place("src/b.hd", 2, 3) })
+        labelled.labels.push(Label { message: "nowhere", place: Place {} })
+        reports := [
+            error("no code"),
+            Report { message: "a file", severity: .Warning, place: file },
+            Report { message: "no column", place: Place { file: .Some("a.hd"), line: .Some(4) } },
+            labelled,
+        ]
+        assert_equal(
+            lines(&reports, false),
+            """error: no code
+warning: hd.toml: a file
+error: a.hd:4:1: no column
+error: src/a.hd:3:2: unknown-name: `x` is not defined
+    note: src/b.hd:2:3: declared here
+    note: nowhere
+    fix: write `y`
+    fix: write `z`
+""",
+        )
+
+    it("writes a JSON line for each report"):
+        let mut labelled = unknown("é \"q\" \\ \n\r\t\u{1f}", [repair("write `y`")])
+        labelled.labels.push(Label { message: "here", place: place("src/b.hd", 2, 3) })
+        labelled.labels.push(Label { message: "", place: Place {} })
+        assert_equal(
+            lines(&[error("no code"), labelled], true),
+            """{"kind":"diagnostic","code":null,"severity":"error","message":"no code","file":null,"line":null,"column":null}
+{"kind":"diagnostic","code":"unknown-name","severity":"error","message":"é \\"q\\" \\\\ \\n\\r\\t\\u001f","file":"src/a.hd","line":3,"column":2,"fixes":[{"message":"write `y`","guess":false,"edits":[{"file":"main.hd","start":0,"end":4,"text":"i64(\\""}]}],"labels":[{"message":"here","file":"src/b.hd","line":2,"column":3,"end_line":2,"end_column":8},{"message":"","file":null,"line":null,"column":null,"end_line":null,"end_column":null}]}
+""",
+        )
+
+    # `cli.json.diagnostic.nonempty-fixes`
+    it("calls a fix-it a guess unless it is exact and alone"):
+        guesses := fn(fixes: List[Fix]) -> string:
+            line := lines(&[unknown("m", fixes)], true)
+            "${line.count("\"guess\":true")} ${line.count("\"guess\":false")}"
+        assert_equal(guesses([repair("a")]), "0 1")
+        assert_equal(guesses([repair("a", exact=false)]), "1 0")
+        assert_equal(guesses([repair("a"), repair("b")]), "2 0")
+
+    it("counts tests or modules in a summary"):
+        let mut s = Summary { errors: 1, warnings: 2, status: 101, modules_checked: .Some(7) }
+        assert_equal(
+            summary_line(&s),
+            "{\"kind\":\"summary\",\"errors\":1,\"warnings\":2,\"status\":101,\"modules_checked\":7}\n",
+        )
+        s.modules_checked = .None
+        s.counts = .Some(Tests { passed: 3, failed: 4, ignored: 5 })
+        assert_equal(
+            summary_line(&s),
+            "{\"kind\":\"summary\",\"errors\":1,\"warnings\":2,\"passed\":3,\"failed\":4,\"ignored\":5,\"status\":101}\n",
+        )
+
+    it("ends the report of hd check with its counts when they were asked for"):
+        warning := Report { message: "w", severity: .Warning }
+        reports := [unknown("a"), warning, unknown("b"), error("c")]
+        assert_equal(check_report(&reports, false, .None), lines(&reports, false))
+        assert_equal(
+            check_report(&reports, false, .Some(2)),
+            """error: src/a.hd:3:2: unknown-name: a
+warning: w
+error: src/a.hd:3:2: unknown-name: b
+check result: FAILED. errors: 3; warnings: 1
+""",
+        )
+        assert_equal(
+            check_report(&reports, true, .None),
+            """error: : : 1
+warning: : : 1
+error: src/a.hd: unknown-name: 2
+check result: FAILED. errors: 3; warnings: 1
+""",
+        )
+        assert_equal(
+            check_report(&reports.slice(1, 2), true, .None),
+            "warning: : : 1\ncheck result: ok. errors: 0; warnings: 1\n",
+        )

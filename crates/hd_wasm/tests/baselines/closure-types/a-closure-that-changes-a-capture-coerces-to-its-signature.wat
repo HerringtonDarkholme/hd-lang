@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -55,7 +55,7 @@
       i32.load $heap
       local.set $bump.0
       local.get $n
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $n
       local.get $bump.0
@@ -90,7 +90,7 @@
       call $"println[string]"
     ;; 9 |     let mut n = 0
       local.get $n
-      call $rt:release_ref
+      call $rt:release_known
     end
   )
   (func $run (param $step i32)
@@ -102,7 +102,7 @@
       i32.load $heap
       call_indirect $table0 (param i32 i32)
       local.get $step
-      call $rt:release_ref
+      call $rt:release_known
     end
   )
   (func $main#1 (param $env i32) (param $ctx i32)

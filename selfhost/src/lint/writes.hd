@@ -1,5 +1,5 @@
 ## The writes to a copy that nothing reads afterwards, as events for
-## `lost-write` (`parameter_writes` of `hd_lint`): the checker's changes
+## `lost-write`: the checker's changes
 ## of parameter and pattern-binding copies, grouped by the statement of
 ## their block that holds them.
 ##

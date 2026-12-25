@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Linking, parse, write } from "./link.ts";
+import type { Module } from "./link.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PAGE = 65536;
@@ -11,24 +12,26 @@ const PAGE = 65536;
 const ROOM = 2;
 
 /** The modules of `rt-link` made so far, by its arguments. */
-const made = new Map();
+const made = new Map<string, Buffer>();
 
-function runtime(args) {
+function runtime(args: string[]): Buffer {
   const key = args.join(" ");
-  if (!made.has(key)) {
+  let bytes = made.get(key);
+  if (!bytes) {
     const line = execFileSync(process.env.HD ?? "hd", ["run", "rt-link", "--", ...args], {
       cwd: root,
       encoding: "utf8",
       maxBuffer: 1 << 28,
       timeout: 300_000,
     });
-    made.set(key, Buffer.from(line.trim().split(" ")[1], "hex"));
+    bytes = Buffer.from(line.trim().split(" ")[1], "hex");
+    made.set(key, bytes);
   }
-  return made.get(key);
+  return bytes;
 }
 
 /** std's function behind each import of `rt-link`'s, with the collector. */
-const STD = {
+const STD: Record<string, string> = {
   raw_free: "rt.alloc/free_block",
   collect: "rt.cycle/collect",
   adopt_deferred: "rt.cycle/adopt_deferred",
@@ -40,14 +43,22 @@ const STD = {
   small_alloc: "rt.alloc/alloc_class",
 };
 /** And in a program without it. */
-const ACYCLIC = {
+const ACYCLIC: Record<string, string> = {
   free: "rt.alloc/free_block",
   release: "rt.alloc/release_acyclic",
   release_known: "rt.alloc/release_known_acyclic",
 };
 
+interface Grafted {
+  wasm: Buffer<ArrayBuffer>;
+  /** The names of the program's functions that hd's took the place of. */
+  taken: Module["names"];
+  /** And of its `rt:` ones that stay. */
+  left: Module["names"];
+}
+
 /** A name as `rt-link` exports it, without the number of an equal one. */
-const plain = (name) => name.replace(/#\d+$/, "");
+const plain = (name: string | undefined): string => (name ?? "").replace(/#\d+$/, "");
 
 /**
  * `bytes`, a program that `hd build` wrote, on hd's functions, with the
@@ -55,21 +66,22 @@ const plain = (name) => name.replace(/#\d+$/, "");
  * the room that the functions would take, so that its heap is where the
  * other's is.
  */
-export function graft(bytes, { same = false } = {}) {
+export function graft(bytes: Uint8Array, { same = false } = {}): Grafted {
   const into = parse(bytes);
   // The sections that say where code lies are of the bytes before.
   into.custom = into.custom.filter((item) => item.name === "hd.build");
   const { names, imports, functions, memories, table } = into;
-  const statics = memories[0].min * PAGE;
+  const memory = memories[0];
+  const statics = memory.min * PAGE;
   const slot = table.min;
-  memories[0].min += ROOM;
+  memory.min += ROOM;
   if (same) {
     return { wasm: write(into), taken: [], left: [] };
   }
   const own = [...functions.keys()].map((at) => at + imports.length);
-  const has = (test) => own.some((at) => test.test(names[at] ?? ""));
+  const has = (test: RegExp): boolean => own.some((at) => test.test(names[at] ?? ""));
   const acyclic = !has(/^rt:collect$/);
-  const flags = [
+  const flags: [string, boolean][] = [
     ["acyclic", acyclic],
     ["fixed", has(/^rt:(alloc_class|free_class)/)],
     ["wakers", has(/^rt:waker_new$/)],
@@ -79,7 +91,7 @@ export function graft(bytes, { same = false } = {}) {
   const on = flags.filter(([, set]) => set).map(([flag]) => flag);
   const from = parse(runtime([String(statics), String(slot), ...on]));
   const linking = new Linking(into, from);
-  const std = (module, name) => {
+  const std = (module: string, name: string): number | undefined => {
     const path = (acyclic && ACYCLIC[name]) || STD[name] || `rt.alloc/${name}`;
     const at = names.indexOf(`std/${path}#0`);
     return module === "std" && at >= 0 ? at : undefined;
@@ -89,7 +101,7 @@ export function graft(bytes, { same = false } = {}) {
   // one of std's that tells them apart in its caller.
   const known = new Set([std("std", "release_known")]);
   const any = new Set([std("std", "release")]);
-  const exported = (at) => {
+  const exported = (at: number): string | undefined => {
     const name = plain(names[at]);
     if (name !== "rt:release_ref") {
       return name;
@@ -99,7 +111,7 @@ export function graft(bytes, { same = false } = {}) {
     }
     return linking.calls(at, any) ? name : undefined;
   };
-  const pairs = [];
+  const pairs: [number, number][] = [];
   for (const at of own.filter((index) => (names[index] ?? "").startsWith("rt:"))) {
     const name = exported(at);
     const mine = from.exports.find((item) => item.kind === 0 && item.name === name);

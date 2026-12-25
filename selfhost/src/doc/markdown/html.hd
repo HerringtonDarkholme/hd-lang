@@ -1,0 +1,166 @@
+## Writes Markdown events as HTML, laid out as `pulldown-cmark` does: each
+## block on lines of its own. Text is escaped and raw HTML is copied, so a
+## caller that shows a reader's text replaces its `Html` events first.
+use pkg.doc.html.escape
+use pkg.doc.markdown.event.{Align, Event, Spanned, Tag}
+use pkg.doc.markdown.scan.text_of
+use std.text.StringBuilder
+
+struct Writer:
+    out: *mut StringBuilder
+    # Whether the output is at the start of a line.
+    fresh: bool = true
+    columns: List[Align] = []
+    column: usize = 0
+    head: bool = false
+
+## The events as HTML.
+pub fn write_html(events: &List[Spanned]) -> string:
+    let mut w = Writer { out: StringBuilder.new() }
+    let i: usize = 0
+    while i < events.len():
+        match &events[i].event:
+            .Start(.Image(target, title)) =>
+                w.write("<img src=\"${escape_href(target.clone())}\" alt=\"")
+                i = w.alt(events, i + 1)
+                if title.len() > 0:
+                    w.write("\" title=\"${escape(title.clone())}")
+                w.write("\" />")
+            .Start(tag) => w.start(tag)
+            .End(tag) => w.end(tag)
+            .Text(text) => w.write(escape_text(text.clone()))
+            .Code(text) => w.write("<code>${escape_text(text.clone())}</code>")
+            .Html(text) => w.write(text.clone())
+            .SoftBreak => w.write("\n")
+            .HardBreak => w.write("<br />\n")
+            .Rule => w.block("<hr />\n")
+        i += 1
+    w.out.build()
+
+impl Writer:
+    fn write(&mut self, text: string) -> void:
+        if text != "":
+            self.fresh = text.ends_with("\n")
+            self.out.push(text)
+
+    # Writes `text` at the start of a line.
+    fn block(&mut self, text: string) -> void:
+        if !self.fresh:
+            self.write("\n")
+        self.write(text)
+
+    # Writes the text of an image's events as an attribute's; where they end.
+    fn alt(&mut self, events: &List[Spanned], from: usize) -> usize:
+        let depth: usize = 0
+        let i = from
+        while i < events.len():
+            match &events[i].event:
+                .Start(_) => depth += 1
+                .End(_) =>
+                    if depth == 0:
+                        return i
+                    depth -= 1
+                .Text(text) => self.write(escape(text.clone()))
+                .Code(text) => self.write(escape(text.clone()))
+                .Html(_) => pass
+                _ => self.write(" ")
+            i += 1
+        i
+
+    fn start(&mut self, tag: &Tag) -> void:
+        match tag:
+            .Paragraph => self.block("<p>")
+            .Heading(level) => self.block("<h$level>")
+            .Quote => self.block("<blockquote>\n")
+            .CodeBlock(info) =>
+                word := info.clone().unwrap_or("").split_whitespace().next().unwrap_or("")
+                if word == "":
+                    self.block("<pre><code>")
+                else:
+                    self.block("<pre><code class=\"language-${escape(word)}\">")
+            .HtmlBlock => pass
+            .List(.None) => self.block("<ul>\n")
+            .List(.Some(1)) => self.block("<ol>\n")
+            .List(.Some(n)) => self.block("<ol start=\"$n\">\n")
+            .Item => self.block("<li>")
+            .Table(columns) =>
+                self.columns = columns.clone()
+                self.write("<table>")
+            .TableHead =>
+                self.head = true
+                self.column = 0
+                self.write("<thead><tr>")
+            .TableRow =>
+                self.column = 0
+                self.write("<tr>")
+            .TableCell =>
+                side := match self.columns.get(self.column):
+                    .Some(.Left) => " style=\"text-align: left\""
+                    .Some(.Center) => " style=\"text-align: center\""
+                    .Some(.Right) => " style=\"text-align: right\""
+                    _ => ""
+                self.write("<${(if self.head: "th" else: "td")}$side>")
+            .Emphasis => self.write("<em>")
+            .Strong => self.write("<strong>")
+            .Strikethrough => self.write("<del>")
+            .Link(target, title) =>
+                self.write("<a href=\"${escape_href(target.clone())}")
+                if title.len() > 0:
+                    self.write("\" title=\"${escape(title.clone())}")
+                self.write("\">")
+            .Image(_, _) => pass
+
+    fn end(&mut self, tag: &Tag) -> void:
+        match tag:
+            .Paragraph => self.write("</p>\n")
+            .Heading(level) => self.write("</h$level>\n")
+            .Quote => self.write("</blockquote>\n")
+            .CodeBlock(_) => self.write("</code></pre>\n")
+            .HtmlBlock => pass
+            .List(.None) => self.write("</ul>\n")
+            .List(.Some(_)) => self.write("</ol>\n")
+            .Item => self.write("</li>\n")
+            .Table(_) => self.write("</tbody></table>\n")
+            .TableHead =>
+                self.head = false
+                self.write("</tr></thead><tbody>\n")
+            .TableRow => self.write("</tr>\n")
+            .TableCell =>
+                self.column += 1
+                self.write(if self.head: "</th>" else: "</td>")
+            .Emphasis => self.write("</em>")
+            .Strong => self.write("</strong>")
+            .Strikethrough => self.write("</del>")
+            .Link(_, _) => self.write("</a>")
+            .Image(_, _) => pass
+
+# Escapes text that stands outside a tag, where a quote is itself.
+fn escape_text(text: string) -> string:
+    if !text.contains("&") && !text.contains("<") && !text.contains(">"):
+        return text
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+## A destination as a `href`: the bytes a URL cannot hold as `%XX`.
+pub fn escape_href(target: string) -> string:
+    bytes := target.to_utf8()
+    let mut out = ""
+    let from: usize = 0
+    for (i, b) in bytes.iter().enumerate():
+        if is_href(*b):
+            continue
+        out += text_of(&bytes, from, i)
+        from = i + 1
+        out += match *b:
+            0x26 => "&amp;"
+            0x27 => "&#x27;"
+            _ => "%${b:02X}"
+    out + text_of(&bytes, from, bytes.len())
+
+# Whether a `href` holds `b` as it is.
+fn is_href(b: u8) -> bool:
+    if (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A):
+        return true
+    for ok in "!#$%()*+,-./:;=?@_~".bytes():
+        if ok == b:
+            return true
+    false

@@ -4,8 +4,8 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -101,14 +101,14 @@
           i32.ge_u
           if
             local.get $t.0
-            call $rt:release_ref'1
+            call $rt:release_known
           end
           local.get $xs.buffer.capacity
           global.get $heap_floor
           i32.ge_u
           if
             local.get $xs.buffer.capacity
-            call $rt:release_ref'2
+            call $rt:release_ref
           end
           br 1
     ;; 11 |         if t.len() < 3:
@@ -124,14 +124,14 @@
           i32.ge_u
           if
             local.get $t.0
-            call $rt:release_ref'1
+            call $rt:release_known
           end
           local.get $xs.buffer.capacity
           global.get $heap_floor
           i32.ge_u
           if
             local.get $xs.buffer.capacity
-            call $rt:release_ref'2
+            call $rt:release_ref
           end
           br 2
     ;; 13 |         if t.len() > 9:
@@ -142,7 +142,7 @@
         i32.ge_u
         if
           local.get $t.0
-          call $rt:release_ref'1
+          call $rt:release_known
         end
         local.get $n
         local.get $xs.len
@@ -154,7 +154,7 @@
         i32.ge_u
         if
           local.get $xs.buffer.capacity
-          call $rt:release_ref'2
+          call $rt:release_ref
         end
         br 0
       end

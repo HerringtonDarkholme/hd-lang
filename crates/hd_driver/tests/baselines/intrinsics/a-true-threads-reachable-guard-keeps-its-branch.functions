@@ -106,39 +106,39 @@ std/rt.alloc/take#0
 std/rt.alloc/set_head#0
 std/rt.thread/free#0
 std/rt_tests.stage_case/main#2
+std/rt.alloc/release_value#0 [std.thread.Handle[u32]]
+std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[usize]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[usize]]
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[usize]]
-std/rt.alloc/release_value#0 [std.thread.Handle[u32]]
-rt:memory_copy/0/0
-rt:memory_copy/0/1
-rt:memory_fill/0/0
-rt:entry_init
-rt:entry_poll
-rt:collect_poll
+rt:hd:Console/write_sync
+rt:release_ref
 rt:panic#0
+rt:panic_str
 rt:panic#1
 rt:panic#2
-rt:panic#3
-rt:panic#4
-rt:panic#5
-rt:panic#6
-rt:panic_str
+rt:release_known
 rt:panic_with
-rt:to_buf
-rt:new
-rt:str
-rt:release_ref#0
-rt:release_drain
-rt:release_ref#1
 rt:release_spilled
-rt:hd:Console/write_sync
-rt:leb_get
+rt:str
+rt:thread_start
+rt:entry_init
+rt:collect_poll
+rt:to_buf
 rt:dec#0
+rt:leb_get
+rt:panic#3
 rt:dec#1
 rt:dec#2
 rt:dec#3
-rt:thread_start
+rt:panic#4
+rt:panic#5
+rt:entry_poll
+rt:release_drain
+rt:new
+rt:panic#6
+rt:memory_copy/0/0
+rt:memory_fill/0/0
+rt:memory_copy/0/1
 == @build: std release program
 std/console/println#0 [string]
 std/rt.alloc/retire#0
@@ -185,31 +185,31 @@ std/rt.alloc/take#0
 std/rt_tests.stage_case/main#2
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]
 std/rt.alloc/release_value#0 [std.thread.Handle[u32]]
-rt:memory_copy/0/0
-rt:memory_copy/0/1
-rt:memory_fill/0/0
-rt:entry_init
-rt:entry_poll
-rt:collect_poll
-rt:panic#0
-rt:panic#1
-rt:panic#2
-rt:panic#3
-rt:panic#4
-rt:panic#5
-rt:panic_str
-rt:panic_with
-rt:to_buf
-rt:new
+rt:hd:Console/write_sync
 rt:str
-rt:release_drain
-rt:release_ref
+rt:panic_str
+rt:release_known
+rt:panic#0
+rt:panic_with
 rt:release_spilled#0
 rt:release_spilled#1
-rt:hd:Console/write_sync
-rt:leb_get
+rt:panic#1
+rt:thread_start
+rt:entry_init
+rt:collect_poll
+rt:to_buf
 rt:dec#0
+rt:leb_get
+rt:panic#2
 rt:dec#1
 rt:dec#2
 rt:dec#3
-rt:thread_start
+rt:panic#3
+rt:panic#4
+rt:entry_poll
+rt:release_drain
+rt:new
+rt:panic#5
+rt:memory_copy/0/0
+rt:memory_fill/0/0
+rt:memory_copy/0/1

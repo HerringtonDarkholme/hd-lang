@@ -1,6 +1,5 @@
-## The lints that read the checker's completed facts
-## (`crates/hd_lint/src/lib.rs`, "checked" rules), one function each over
-## one event: `deprecated`, `unbound-disposable`,
+## The lints that read the checker's completed facts, one function
+## each over one event: `deprecated`, `unbound-disposable`,
 ## `unsigned-comparison-always`, `unused-local-binding`,
 ## `redundant-let-mut`, `variant-binding-name-mismatch`,
 ## `unreachable-code`, `nested-step`, `unused-debug-text`,

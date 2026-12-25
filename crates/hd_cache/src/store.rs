@@ -23,8 +23,9 @@ pub enum EntryKind {
     Owned,
     /// One instance's emitted unit, before the link's finish (#2423).
     Unit,
-    /// One function's optimization in a release link's finish (#2826).
-    Finish,
+    /// The loan facts of one program's instances, as its last link derived
+    /// them (#3342).
+    Loans,
     /// A module's uses index, beside its `check` entry under the same key:
     /// what each name it spells refers to, which references read.
     Uses,
@@ -42,7 +43,7 @@ impl EntryKind {
         EntryKind::Lint,
         EntryKind::Owned,
         EntryKind::Unit,
-        EntryKind::Finish,
+        EntryKind::Loans,
         EntryKind::Uses,
     ];
     #[must_use]
@@ -58,7 +59,7 @@ impl EntryKind {
             EntryKind::Lint => "lint",
             EntryKind::Owned => "owned",
             EntryKind::Unit => "unit",
-            EntryKind::Finish => "finish",
+            EntryKind::Loans => "loans",
             EntryKind::Uses => "uses",
         }
     }

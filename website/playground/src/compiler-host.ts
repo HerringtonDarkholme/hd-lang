@@ -1,9 +1,13 @@
+import { decompress } from "fzstd";
 import { runStage } from "../../../host/stage.ts";
 
 /** What a stage gave: a status byte, 0, and each column as its tag, its
  * element width and its length in bytes, `u32`s, and its bytes; or 1 and why
  * the stage failed. `hd_web`'s `stage.rs` reads it. */
-export function stageAnswer(module: WebAssembly.Module, source: Uint8Array): Uint8Array {
+export function stageAnswer(
+  module: WebAssembly.Module,
+  source: Uint8Array,
+): Uint8Array<ArrayBuffer> {
   const parts: Uint8Array[] = [Uint8Array.of(0)];
   try {
     runStage(module, {
@@ -37,13 +41,16 @@ export function stageAnswer(module: WebAssembly.Module, source: Uint8Array): Uin
 // buffer. A zero-capacity call queries the required UTF-8 length; a later
 // call fills that buffer.
 //
-// The syntax stage, which is written in hd: Rust lends the stage's module,
-// which its own data holds, and a text. The first call compiles the module.
-// The answer waits here until Rust takes it into a buffer of its length.
+// The stages, which are written in hd: Rust lends a stage's module, which its
+// own data holds packed (`scripts/pack-stage.ts`), and the stage's input. The
+// first call with a module unpacks and compiles it, about 0.1 s for the
+// largest. The answer waits here until Rust takes it into a buffer of its
+// length.
 export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembly.Imports {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const encoder = new TextEncoder();
-  let stage: WebAssembly.Module | undefined;
+  // By address: a module never moves in the compiler's data.
+  const stages = new Map<number, WebAssembly.Module>();
   let answer = new Uint8Array(0);
   return {
     hd_web: {
@@ -55,12 +62,18 @@ export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembl
         }
         return bytes.length;
       },
-      syntax(module: number, moduleLength: number, source: number, length: number): number {
+      stage(module: number, moduleLength: number, input: number, length: number): number {
         // A copy each: the stage runs while the compiler's memory waits.
         const lent = (at: number, bytes: number) =>
           new Uint8Array(getMemory().buffer, at >>> 0, bytes >>> 0).slice();
-        stage ??= new WebAssembly.Module(lent(module, moduleLength));
-        answer = stageAnswer(stage, lent(source, length));
+        let compiled = stages.get(module);
+        if (compiled === undefined) {
+          // It allocates what it returns, which its type does not say.
+          const unpacked = decompress(lent(module, moduleLength)) as Uint8Array<ArrayBuffer>;
+          compiled = new WebAssembly.Module(unpacked);
+          stages.set(module, compiled);
+        }
+        answer = stageAnswer(compiled, lent(input, length));
         return answer.length;
       },
       take_answer(output: number): void {

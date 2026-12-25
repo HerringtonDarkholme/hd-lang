@@ -1,0 +1,132 @@
+## A type of the host call table as its std source text: `Result[T, E]`,
+## `T?`, `List[T]`, tuples and the primitives are the language's, and every
+## other name is a std declaration's or a host handle's (`reach.hd`).
+
+## What a type is, apart from the types it holds.
+@derive(Eq, Debug)
+pub enum Form:
+    ## A name, with its type arguments.
+    Named(name: string)
+    Tuple
+    ## `T?`, of one type.
+    Optional
+
+## A parsed type.
+@derive(Eq, Debug)
+pub struct Ty:
+    pub form: Form
+    pub args: List[Ty] = []
+
+impl Ty:
+    ## Whether it is `name`, with no type arguments.
+    pub fn names(&self, name: string) -> bool:
+        self.args.is_empty() && self.form == .Named(name)
+
+# The rest of a type text.
+struct Rest:
+    whole: string
+    # The byte the next part begins at.
+    at: usize = 0
+
+fn is_word(c: char) -> bool:
+    c.is_ascii_alphanumeric() || c == '_'
+
+impl Rest:
+    fn left(&self) -> string:
+        self.whole.slice(self.at, self.whole.len())
+
+    fn skip_spaces(&mut self) -> void:
+        while self.takes(" "):
+            pass
+
+    # Whether `text` is next, which it then steps over.
+    fn takes(&mut self, text: string) -> bool:
+        end := self.at + text.len()
+        if end > self.whole.len() || self.whole.slice(self.at, end) != text:
+            return false
+        self.at = end
+        true
+
+    # The types up to `close`, with a comma between two.
+    fn list(&mut self, close: string) -> Result[List[Ty], string]:
+        let mut out = [self.one()?]
+        while true:
+            self.skip_spaces()
+            if self.takes(","):
+                out.push(self.one()?)
+            else if self.takes(close):
+                break
+            else:
+                return .Err(
+                    "the type `${self.whole}` has `${self.left()}` where `,` or `$close` belongs",
+                )
+        .Ok(out)
+
+    fn one(&mut self) -> Result[Ty, string]:
+        self.skip_spaces()
+        let mut ty = if self.takes("("):
+            Ty { form: .Tuple, args: self.list(")")? }
+        else:
+            start := self.at
+            for c in self.left().chars():
+                if !is_word(c):
+                    break
+                self.at += 1
+            if self.at == start:
+                return .Err("the type `${self.whole}` has `${self.left()}` where a name belongs")
+            name := self.whole.slice(start, self.at)
+            Ty { form: .Named(name), args: if self.takes("["): self.list("]")? else: [] }
+        while self.takes("?"):
+            ty = Ty { form: .Optional, args: [ty] }
+        .Ok(ty)
+
+## The type that `text` writes. Cost: linear in the text.
+pub fn parse_type(text: string) -> Result[Ty, string]:
+    let mut rest = Rest { whole: text }
+    ty := rest.one()?
+    if rest.left().trim() != "":
+        return .Err("the type `$text` has `${rest.left()}` after its end")
+    .Ok(ty)
+
+## The names that `text` writes, in order.
+pub fn names_in(text: string) -> List[string]:
+    let mut out: List[string] = []
+    # Where the word being read begins.
+    let from: usize = 0
+    let at: usize = 0
+    for c in text.chars():
+        next := at + c.len_utf8()
+        # A name does not begin with a digit.
+        if !is_word(c) || from == at && c.is_ascii_digit():
+            if from < at:
+                out.push(text.slice(from, at))
+            from = next
+        at = next
+    if from < at:
+        out.push(text.slice(from, at))
+    out
+
+tests:
+    use std.testing.it_each
+
+    it("reads names, arguments, tuples and options"):
+        fn named(name: string, args: List[Ty] = []) -> Ty:
+            Ty { form: .Named(name), args }
+        ty := parse_type("Result[(string, u16)?, List[E]]").unwrap()
+        pair := Ty { form: .Tuple, args: [named("string"), named("u16")] }
+        assert_equal(
+            ty,
+            named("Result", [Ty { form: .Optional, args: [pair] }, named("List", [named("E")])]),
+        )
+        assert(parse_type("bool").unwrap().names("bool"))
+        assert_equal(names_in("Result[(string, u16)?, E_2]"), ["Result", "string", "u16", "E_2"])
+
+    it_each(
+        "says what is wrong with a text",
+        [
+            ("List[u8", "the type `List[u8` has `` where `,` or `]` belongs"),
+            ("&T", "the type `&T` has `&T` where a name belongs"),
+            ("T U", "the type `T U` has ` U` after its end"),
+        ],
+        body=fn!(row: (string, string)): assert_equal(parse_type(row._0), .Err(row._1))
+    )
