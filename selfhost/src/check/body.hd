@@ -4634,9 +4634,10 @@ tests:
             source := "fn g($params) -> void:\n    pass\n\nfn f() -> void:\n$lets    g($args)\n"
             work := work_of(source)
             # The windows between each argument and the call, whose accesses
-            # are the arguments after it, the types `i32` and `&mut i32`, and
-            # each function's row.
-            assert_equal(work, n + n * (n - 1) / 2 + 4)
+            # are the arguments after it, the types `i32` and `&mut i32`, once
+            # for whether each copies and once for what it holds, and each
+            # function's row.
+            assert_equal(work, n + n * (n - 1) / 2 + 6)
 
     it("compares an access only with the loans live there"):
         linear(fn(n: usize) -> string:
