@@ -1,0 +1,86 @@
+## One item's entry for an editor's hover (`crates/hd_doc/src/entry.rs`,
+## `items::declared_at`): the signature and doc comment `hd doc NAME` prints
+## for it, from the module's text alone.
+use pkg.doc.items.{Item, Lifecycle, Reader, items, reader}
+use pkg.doc.md.write_marks
+use pkg.resolve.src.Src
+use pkg.syntax.kind.FN_DECL
+
+## An item's signature and its doc comment's Markdown.
+@derive(Eq, Debug)
+pub struct ItemEntry:
+    pub signature: string
+    pub doc: string
+
+fn holds(r: &Reader, n: usize, offset: usize) -> bool:
+    let (first, last) = r.src.span_tokens(n)
+    r.start(first) <= offset && offset < r.end(last)
+
+# The signature, documentation and marks of the declaration at byte
+# `offset`: the member whose source holds it, else the top-level item, which
+# shows as its page does, members included. Private declarations count.
+# Cost: a walk of the top level and of one item's members, and for a
+# top-level item [`items`] once.
+fn declared_at(r: &Reader, offset: usize) -> (string, string, List[Lifecycle])?:
+    # A completion anchor can start at the declaration's first decorator.
+    let mut node: usize? = .None
+    for n in r.src.children(0):
+        if holds(r, n, offset):
+            node = .Some(n)
+            break
+    n := node?
+    for m in r.members(n):
+        if holds(r, m, offset):
+            let signature = if r.src.kind(m) == FN_DECL: r.signature(m, false) else: r.whole(m)
+            return .Some((signature.text, r.doc(m), r.marks(m)))
+    match r.item_name(n):
+        .Some(name) =>
+            for it in items(r, true, false):
+                if it.section.anchor == name:
+                    return .Some(
+                        (
+                            it.section.signature.text.clone(),
+                            it.section.doc.clone(),
+                            it.section.marks.clone(),
+                        ),
+                    )
+        .None => pass
+    .Some((r.signature(n, false).text, r.doc(n), r.marks(n)))
+
+## The entry of the declaration at byte `offset` of a module's `text`, as
+## `hd doc` shows it: a member's own line and doc comment, or a top-level
+## item's page entry, its members included; private declarations count.
+## `.None` when no declaration holds the offset. Cost: one parse of the text
+## and a walk of its top level.
+pub fn entry_at(text: string, offset: usize) -> ItemEntry?:
+    r := reader(Src::new(0, text.to_utf8()), false)
+    let (signature, body, marks) = declared_at(&r, offset)?
+    let mut doc = ""
+    write_marks(&mut doc, &marks, fn(m): m)
+    doc += body
+    .Some(ItemEntry { signature, doc })
+
+## The module's own marks in hover Markdown. One parse of its source.
+pub fn module_notices(text: string) -> string:
+    r := reader(Src::new(0, text.to_utf8()), false)
+    let mut out = ""
+    write_marks(&mut out, &r.marks(0), fn(m): m)
+    out
+
+SAMPLE := "## Module doc.\n\n## A point.\nstruct Point:\n    ## Across.\n    x: i32\n\nimpl Point:\n    ## The x.\n    fn get(self) -> i32: self.x\n\n## Adds one.\npub fn bump(n: i32) -> i32: n + 1\n"
+
+fn at(needle: string) -> ItemEntry?:
+    entry_at(SAMPLE, SAMPLE.find(needle).unwrap())
+
+tests:
+    it("gives an item, a method and a field their entries"):
+        bump := at("bump").unwrap()
+        assert_equal(bump.signature, "pub fn bump(n: i32) -> i32")
+        assert_equal(bump.doc.trim(), "Adds one.")
+        assert(at("Point:").unwrap().signature.starts_with("struct Point"))
+        assert_equal(at("x: i32").unwrap().signature, "x: i32")
+        assert_equal(at("x: i32").unwrap().doc.trim(), "Across.")
+        get := at("get").unwrap()
+        assert_equal(get.signature, "fn get(self) -> i32")
+        assert_equal(get.doc.trim(), "The x.")
+        assert_equal(entry_at(SAMPLE, 0), .None)
