@@ -73,7 +73,7 @@ pub const FILE_SIZE: u32 = 16 << 20;
 /// named constant it reads. A named constant is read wherever it is
 /// used, so `A1 := A0 + A0`, `A2 := A1 + A1`, ... doubles the value per
 /// line, and 26 lines made a 512 MiB string. Const evaluation
-/// (`hd_resolve::const_eval`) checks the length before it builds a
+/// (`hd_iface::const_eval`) checks the length before it builds a
 /// concatenation and reports a longer value as `const-evaluation-failed`
 /// (`types.limit.const-string.error`), so no const string it builds is
 /// longer than this. Owner decision 2026-12-04 (#2681).
@@ -83,11 +83,11 @@ pub const CONST_STRING: usize = 64 << 10;
 /// (`types.limit.generic-params`): its own list's and those it takes
 /// from around it, a local item's enclosing lists and a trait's `Self`
 /// among them. Lifetime parameters are counted apart from type, const
-/// and row parameters, and each count has this limit. `hd_resolve`
+/// and row parameters, and each count has this limit. `hd_iface`
 /// reports the first parameter past it as `too-many-generic-parameters`.
 /// A parameter past the limit is left out of the declaration (a type,
 /// const or row parameter's name binds the poison type), so every
-/// parameter number, a `u16` from `hd_resolve` on, stays far below
+/// parameter number, a `u16` from `hd_iface` on, stays far below
 /// `u16::MAX`: without the limit the 65,535th lifetime and every later
 /// one silently shared a number, and a trait's 65,535th type parameter
 /// overflowed its index. Each use of a parameter looks it up by name
@@ -97,7 +97,7 @@ pub const GENERIC_PARAMS: u32 = 1_024;
 
 /// Value parameters a function, method, local function or closure
 /// declares, and inputs a function type has (`fn.limit.parameters`), a
-/// receiver and a vararg among them. `hd_resolve` reports an item's 33rd
+/// receiver and a vararg among them. `hd_iface` reports an item's 33rd
 /// parameter and a function type's 33rd input, and `hd_check` a local
 /// function's or a closure's 33rd parameter, as `too-many-parameters`
 /// (`fn.limit.parameters.error`). A local function's default lends the

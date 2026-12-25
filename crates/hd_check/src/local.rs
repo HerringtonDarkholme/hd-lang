@@ -15,7 +15,7 @@
 use crate::body::Deferred;
 use hd_base::{DefId, LocalId, NotImplemented, Stage, StageResult};
 use hd_diag::Code;
-use hd_resolve::{Generic, HeadKind, ItemData, Src};
+use hd_iface::{Generic, HeadKind, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::{NONE, Ref, Tag, local_flags, sub_flags};
 use hd_types::AdtId;
@@ -480,13 +480,13 @@ impl Ck<'_, '_> {
                     }
                     // `trait.binding.once.error`: two bounds fix one
                     // associated type.
-                    let view = hd_resolve::assoc::LookupView {
+                    let view = hd_iface::assoc::LookupView {
                         lookup: self.cx.lookup,
                         names: &self.cx.names,
                     };
-                    let clashes = hd_resolve::assoc::bound_clashes(pool, &view, p, &bs);
+                    let clashes = hd_iface::assoc::bound_clashes(pool, &view, p, &bs);
                     for c in clashes {
-                        let msg = hd_resolve::assoc::clash_message(&self.cx.names, &c);
+                        let msg = hd_iface::assoc::clash_message(&self.cx.names, &c);
                         self.err(Code::DuplicateAssociatedBinding, bl, &msg);
                     }
                     // `T < 'static` (ref.generic.static). A local function

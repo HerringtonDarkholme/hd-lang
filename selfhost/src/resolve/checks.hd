@@ -1,6 +1,4 @@
-## The rules one module's lowered items follow together, as
-## `crates/hd_resolve/src/lower.rs`'s `configured_pairs`, `placement` and
-## `related_derives`: `@cfg` pairs become one item, derivation blocks stand
+## The rules one module's lowered items follow together: `@cfg` pairs become one item, derivation blocks stand
 ## where they may, and a derived trait comes with the traits it needs.
 ##
 ## Each reads the items through one index by definition and by target, as

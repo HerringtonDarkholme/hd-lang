@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use hd_base::{DefId, HashMap};
-use hd_resolve::{Locals, Lookup, ModuleScope, Names, Src};
+use hd_iface::{Locals, Lookup, ModuleScope, Names, Src};
 use hd_types::solver::{GlobalMemo, ImplView, Solver};
 
 use crate::MethodIndex;

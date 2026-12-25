@@ -9,8 +9,8 @@ use hd_driver::analysis::{AnalysisSink, Module, Requests};
 use hd_driver::{
     Dependency, Executor, Goal, Host, Packages, build_packages, build_packages_with_analysis,
 };
+use hd_iface::Src;
 use hd_project::MemorySources;
-use hd_resolve::Src;
 use hd_sched::SerialOrder;
 use hd_syntax::Decl;
 

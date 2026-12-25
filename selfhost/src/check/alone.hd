@@ -21,7 +21,7 @@ use pkg.resolve.state.Unit
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.uses.UseRoots
 use pkg.resolve.world.{Answers, Iface, ModIn, Store, UnitIn, decode_iface, new_store}
-use pkg.tir.view as tir_view
+use pkg.tir.view.read as read_tir
 use pkg.tir.wire.write_body
 use pkg.types.intern.NONE
 
@@ -100,10 +100,8 @@ let STD: List[(string, string)] = [
 
 # The interface `out` of std as the compiler's other units have it: read
 # from its bytes, not from the items that this process holds.
-fn read_back(names: *mut Names, out: IfaceOut?) -> Iface:
-    let .Some(iface) = out else:
-        panic("std has no interface")
-    bytes := encode_dependency(&iface, &[], &[for (at, _) in &STD => at])
+fn read_back(names: *mut Names, out: &IfaceOut) -> Iface:
+    bytes := encode_dependency(out, &[], &[for (at, _) in &STD => at])
     decode_iface(names, bytes).expect("the interface of std is malformed")
 
 # A declaration that does not parse is left out of its module, so a test's
@@ -147,7 +145,8 @@ pub fn beside_std(
             assert_equal([for d in &built.diags.rows => d.code], [])
             r := built.unit.r
             iface := write_iface(&unit, &built, &mut r.world, store)
-            store.add(path, read_back(store.names, iface))
+            store.add(path, read_back(store.names, &iface))
+            continue
         built.unit.r.world.live = .Some(from_store(store))
         match std.pop():
             .Some(first) => return (first, (unit, built))
@@ -321,7 +320,7 @@ pub fn with_std_counted(source: string, home: string) -> (Map[string, string], u
     names := unit.names
     for c in &bodies:
         text := match &c.body:
-            .Ok(b) => tir_view.read(write_body(b, &names.pool, &names.paths).unwrap_or([]))
+            .Ok(b) => read_tir(write_body(b, &names.pool, &names.paths).unwrap_or([]))
             .Err(_) => end_of(c)
         out["${names.path(c.def)} ${c.kind}"] = text
     (out, work)

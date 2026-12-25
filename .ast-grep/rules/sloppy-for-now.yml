@@ -8,7 +8,7 @@ severity: error
 message: "a comment admits a shortcut; fix it or ticket it"
 files:
   - crates/hd_syntax/src/**/*.rs
-  - crates/hd_resolve/src/**/*.rs
+  - crates/hd_iface/src/**/*.rs
   - crates/hd_types/src/**/*.rs
   - crates/hd_check/src/**/*.rs
   - crates/hd_tir/src/**/*.rs

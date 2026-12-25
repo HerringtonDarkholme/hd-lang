@@ -1,12 +1,15 @@
-//! The compiler's side of a ported syntax stage (#3389): the native
-//! provider of the stage's package host trait, and the call that runs
-//! the stage through it (`hd_driver::selfhost::StageRunner`).
+//! The compiler's side of a ported stage (#3389): the native provider of
+//! the stage's package host trait, and the call that runs the stage through
+//! it (`hd_driver::selfhost::StageRunner`). The emit stage reads one request
+//! and gives one answer; the others take jobs ([`front`]).
 //!
 //! The stage declares one root `@host` trait whose methods are, by name:
 //!
 //! ```text
 //! source_len(&mut self) -> usize
 //! source(&mut self, into: &mut List[u8]) -> void
+//! ask(&mut self, request: &List[u8]) -> usize
+//! answer(&mut self, into: &mut List[u8]) -> void
 //! bytes(&mut self, tag: u32, column: &List[u8]) -> void
 //! halves(&mut self, tag: u32, column: &List[u16]) -> void
 //! words(&mut self, tag: u32, column: &List[u32]) -> void
@@ -18,8 +21,7 @@
 //! (`module.host.package.native-references`): `source` writes the text
 //! into the guest's list with one copy, and each column call copies its
 //! column once, from the guest heap into the Rust stage's own vector
-//! (`hd_syntax::columns::Columns::put`). A stage that gives no column
-//! declines the file.
+//! (`hd_syntax::columns::Columns::put`).
 //!
 //! Prior art: the component model's canonical ABI passes a `list<u8>` as
 //! its address and length, and the callee's side copies it once; a lent
@@ -33,9 +35,7 @@ use hd_host_abi::schema::{Contract, Interface, Value};
 use hd_run_wasmtime::native::{
     Answer, Bindings, Borrowed, Dispatch, Dispatched, Failure, Handles, HostError, wire,
 };
-use hd_syntax::columns::{Column, ColumnError, Columns, Syntax};
-
-use hd_stages::columns::{column_tag, copied};
+use hd_stages::columns::copied;
 
 /// What one of the stage trait's methods does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,16 +80,15 @@ pub(crate) struct Ops {
     contract: &'static [u8],
     identity: &'static str,
     module: &'static str,
-    /// Each method's op, by index; `None` for a method `also` named,
-    /// which the caller serves.
-    methods: Vec<Option<Op>>,
+    /// Each method's op, by index.
+    methods: Vec<Op>,
 }
 
 impl Ops {
     /// The ops of `contract`'s one root trait, or why the stage cannot be
     /// served: no root trait or more than one, a handle trait, or a
-    /// method this provider does not know and `also` does not name.
-    fn of(name: &str, contract: Option<&Contract>, also: &[&str]) -> Result<Ops, String> {
+    /// method this provider does not know.
+    fn of(name: &str, contract: Option<&Contract>) -> Result<Ops, String> {
         let interfaces = contract.map_or(&[][..], |c| &c.interfaces[..]);
         let [root]: &[Interface] = interfaces else {
             return Err(format!(
@@ -104,10 +103,6 @@ impl Ops {
         }
         let mut methods = Vec::with_capacity(root.methods.len());
         for m in &root.methods {
-            if also.contains(&m.member.as_str()) {
-                methods.push(None);
-                continue;
-            }
             let Some((op, params)) = Op::named(&m.member) else {
                 return Err(format!(
                     "the `{name}` stage's host trait has method `{}`, which the compiler does not provide",
@@ -124,7 +119,7 @@ impl Ops {
                     m.member
                 ));
             }
-            methods.push(Some(op));
+            methods.push(op);
         }
         let encoded = contract.map_or_else(Vec::new, Contract::encode);
         Ok(Ops {
@@ -135,9 +130,9 @@ impl Ops {
         })
     }
 
-    /// The op of method `method`, unless the caller serves it.
+    /// The op of method `method`.
     fn op(&self, method: usize) -> Option<Op> {
-        self.methods.get(method).copied().flatten()
+        self.methods.get(method).copied()
     }
 
     /// One call's registrations: `provider` serves the stage's trait
@@ -146,68 +141,6 @@ impl Ops {
         let mut bindings = Bindings::new(self.contract);
         bindings.register_dispatch(self.identity, self.module, provider, dispatch);
         bindings
-    }
-}
-
-/// What a call gave back: its columns, and the copies it made.
-struct Taken {
-    columns: Result<Columns, ColumnError>,
-    /// The copies the call made, the source's included, and their bytes.
-    copies: u64,
-    bytes: u64,
-}
-
-impl Taken {
-    fn copied(&mut self, bytes: usize) {
-        self.copies += 1;
-        self.bytes += bytes as u64;
-        copied(bytes);
-    }
-}
-
-/// One call of the syntax stage: the source it reads, and what it gives
-/// back, which the caller takes when the call ends.
-struct SyntaxCall {
-    ops: Arc<Ops>,
-    source: Arc<str>,
-    taken: Arc<Mutex<Taken>>,
-}
-
-impl SyntaxCall {
-    /// Serves method `method` of the stage trait. cost: O(1), but for one
-    /// copy of the source or of the column the call lends.
-    fn serve(&mut self, method: usize, args: &[u8], borrowed: &mut Borrowed<'_>) -> Dispatched {
-        let Some(op) = self.ops.op(method) else {
-            return Err(wire::unknown_method(method).into());
-        };
-        let threw = Failure::Threw;
-        let d = &mut wire::Decoder::new(args);
-        let mut taken = self.taken.lock().unwrap_or_else(PoisonError::into_inner);
-        let column = match op {
-            Op::SourceLen => return Ok(source_len(self.source.len())),
-            Op::Source => {
-                taken.copied(give_source(self.source.as_bytes(), borrowed)?);
-                None
-            }
-            Op::Bytes => Some(Column::Bytes(borrowed.slice::<u8>(0).map_err(threw)?)),
-            Op::Halves => Some(Column::Halves(borrowed.slice::<u16>(0).map_err(threw)?)),
-            Op::Words => Some(Column::Words(borrowed.slice::<u32>(0).map_err(threw)?)),
-            Op::Ask | Op::Answer => return Err(wire::unknown_method(method).into()),
-        };
-        if let Some(column) = column {
-            let n = d.unsigned().map_err(threw)?;
-            let tag = column_tag(n).map_err(|why| threw(HostError(why)))?;
-            let put = match &mut taken.columns {
-                Ok(columns) => columns.put(tag, column),
-                Err(_) => Ok(()),
-            };
-            match put {
-                Ok(()) => taken.copied(column.bytes()),
-                Err(e) => taken.columns = Err(e),
-            }
-        }
-        d.finish().map_err(threw)?;
-        Ok(Answer::Ready(Vec::new()))
     }
 }
 
@@ -234,89 +167,6 @@ fn give_source(source: &[u8], borrowed: &mut Borrowed<'_>) -> Result<usize, Fail
     Ok(source.len())
 }
 
-/// The dispatch of the stage trait: [`SyntaxCall::serve`].
-fn dispatch(
-    provider: &mut dyn std::any::Any,
-    method: usize,
-    args: &[u8],
-    borrowed: &mut Borrowed<'_>,
-    _: &mut Handles,
-) -> Dispatched {
-    wire::provider::<SyntaxCall>(provider)?.serve(method, args, borrowed)
-}
-
-/// What one call cost, and the copies it made, which `HD_WORK` counts
-/// too (`stage_copies`, `stage_copied_bytes`).
-#[derive(Clone, Copy, Debug, Default)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the copy-count test and the measurement read it")
-)]
-pub(crate) struct CallCost {
-    pub(crate) times: hd_run_wasmtime::StageTimes,
-    pub(crate) copies: u64,
-    pub(crate) bytes: u64,
-}
-
-/// A loaded syntax stage and the ops of its trait.
-pub(crate) struct SyntaxStage {
-    stage: hd_run_wasmtime::Stage,
-    ops: Arc<Ops>,
-}
-
-impl SyntaxStage {
-    pub(crate) fn new(stage: hd_run_wasmtime::Stage) -> Result<SyntaxStage, String> {
-        Self::serving(stage, &[])
-    }
-
-    /// A stage whose methods named in `also` the caller serves.
-    fn serving(stage: hd_run_wasmtime::Stage, also: &[&str]) -> Result<SyntaxStage, String> {
-        let ops = Arc::new(Ops::of("syntax", stage.contract(), also)?);
-        Ok(SyntaxStage { stage, ops })
-    }
-
-    /// One call on `source`: the stage's syntax, or `None` when it gave no
-    /// column. cost: the stage's run, one copy of the source in and one of
-    /// each column out.
-    pub(crate) fn syntax(&self, source: &Arc<str>) -> Result<Option<Syntax>, String> {
-        self.call(source, |call| (Box::new(call), dispatch))
-            .map(|(syntax, _)| syntax)
-    }
-
-    /// One call on `source`, whose provider `wrap` makes from the
-    /// compiler's, and what it cost.
-    fn call(
-        &self,
-        source: &Arc<str>,
-        wrap: impl FnOnce(SyntaxCall) -> (Box<dyn std::any::Any>, Dispatch) + Send + 'static,
-    ) -> Result<(Option<Syntax>, CallCost), String> {
-        let taken = Arc::new(Mutex::new(Taken {
-            columns: Ok(Columns::new(source.as_bytes())),
-            copies: 0,
-            bytes: 0,
-        }));
-        let call = SyntaxCall {
-            ops: Arc::clone(&self.ops),
-            source: Arc::clone(source),
-            taken: Arc::clone(&taken),
-        };
-        let ops = Arc::clone(&self.ops);
-        let times = self.stage.call(Box::new(move || {
-            let (provider, dispatch) = wrap(call);
-            ops.bindings(provider, dispatch)
-        }))?;
-        let mut taken = taken.lock().unwrap_or_else(PoisonError::into_inner);
-        let cost = CallCost {
-            times,
-            copies: taken.copies,
-            bytes: taken.bytes,
-        };
-        let columns = std::mem::replace(&mut taken.columns, Err(ColumnError(String::new())));
-        let syntax = columns.and_then(Columns::finish).map_err(|e| e.0)?;
-        Ok((syntax, cost))
-    }
-}
-
 pub(crate) mod front;
 
 /// One call of a stage that answers a link's request, which it reads as its
@@ -337,7 +187,7 @@ impl AnswerCall {
     fn serve(&mut self, method: usize, args: &[u8], borrowed: &mut Borrowed<'_>) -> Dispatched {
         let threw = Failure::Threw;
         let d = &mut wire::Decoder::new(args);
-        match self.ops.methods.get(method).copied().flatten() {
+        match self.ops.op(method) {
             Some(Op::SourceLen) => return Ok(source_len(self.request.len())),
             Some(Op::Source) => copied(give_source(&self.request, borrowed)?),
             Some(Op::Bytes) => {
@@ -382,7 +232,7 @@ impl AnswerStage {
         name: &'static str,
         stage: hd_run_wasmtime::Stage,
     ) -> Result<AnswerStage, String> {
-        let ops = Arc::new(Ops::of(name, stage.contract(), &[])?);
+        let ops = Arc::new(Ops::of(name, stage.contract())?);
         Ok(AnswerStage { name, stage, ops })
     }
 
@@ -406,7 +256,3 @@ impl AnswerStage {
             .ok_or_else(|| format!("the `{}` stage gave no answer", self.name))
     }
 }
-
-#[cfg(test)]
-#[path = "stage_tests.rs"]
-mod tests;

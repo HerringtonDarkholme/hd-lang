@@ -59,7 +59,7 @@ fi
 # writes the host bindings, as cargo embeds them: their lines of
 # selfhost/STAGES name each input, a file or a folder.
 stages=$(git show "$head:selfhost/STAGES" | awk '
-  $1 == "syntax:" || $1 == "code:" || $1 == "lex:" || $1 == "std:" || $1 == "packages:" || $1 == "host_abi:" {
+  $1 == "front:" || $1 == "syntax:" || $1 == "code:" || $1 == "lex:" || $1 == "std:" || $1 == "packages:" || $1 == "host_abi:" {
     for (i = 2; i <= NF && $i != "of"; i++) print "selfhost/" $i, "selfhost/" $i "/"
   }
 ' | tr '\n' ' ')

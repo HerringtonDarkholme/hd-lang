@@ -393,7 +393,7 @@ pub trait OwnCx {
     /// Whether `callee`'s reference result is a plain address, made from
     /// the one raw address argument [`OwnCx::raw_addresses`] marks: an
     /// intrinsic whose declared shapes say so (`Ptr.as_ref`, `Ptr.as_mut`,
-    /// `hd_resolve::intrinsics::address_reference`), never a name. The
+    /// `hd_iface::intrinsics::address_reference`), never a name. The
     /// default answers no.
     fn plain_result(&self, _callee: &Callee) -> bool {
         false

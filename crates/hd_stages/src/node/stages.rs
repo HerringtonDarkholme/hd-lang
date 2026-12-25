@@ -5,8 +5,8 @@
 //! The process starts when the first job does, so a run with nothing to
 //! parse starts none. It takes one instance at a time and stays for the
 //! next: the syntax stage's calls wait for each other on one process,
-//! since V8 parses a file faster than a process starts, and each front or
-//! check instance that lives beside another has a process of its own.
+//! since V8 parses a file faster than a process starts, and each front
+//! instance that lives beside another has a process of its own.
 //!
 //! No process outlives this one: it ends when its standard input does,
 //! and `node_job` ends it while a stage computes. Only one side writes at
@@ -125,6 +125,21 @@ impl NodeStages {
         ended.and(given)
     }
 
+    /// The columns of the syntax stage alone for `source`, or `None` when
+    /// it gives none, or why it failed or they do not make a syntax. Each
+    /// call is a fresh instance.
+    ///
+    /// # Errors
+    /// The stage failed, or its columns do not make a syntax.
+    pub fn syntax(&self, source: &str) -> Result<Option<Syntax>, String> {
+        let _one = lock(&self.parsing);
+        let columns = Given::Syntax(Box::new(Columns::new(source.as_bytes())));
+        match self.once(Program::Syntax, source.as_bytes(), columns)? {
+            Given::Syntax(columns) => columns.finish().map_err(|e| e.0),
+            Given::Unit(_) => unreachable!("ruled out: the call began with a file's columns"),
+        }
+    }
+
     /// `program`'s answer to `request`: its one column, the first.
     fn answer(&self, program: Program, request: &[u8]) -> Result<Vec<u8>, String> {
         let none = Given::Unit(Box::default());
@@ -162,25 +177,12 @@ impl NodeStages {
 }
 
 impl StageRunner for NodeStages {
-    fn syntax(&self, source: &Arc<str>) -> Result<Option<Syntax>, String> {
-        let _one = lock(&self.parsing);
-        let columns = Given::Syntax(Box::new(Columns::new(source.as_bytes())));
-        match self.once(Program::Syntax, source.as_bytes(), columns)? {
-            Given::Syntax(columns) => columns.finish().map_err(|e| e.0),
-            Given::Unit(_) => unreachable!("ruled out: the call began with a file's columns"),
-        }
-    }
-
     fn code(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
         self.answer(Program::Code, request)
     }
 
     fn front(&self) -> Result<Box<dyn Front>, String> {
         self.jobs(Program::Front)
-    }
-
-    fn check(&self) -> Result<Box<dyn Front>, String> {
-        self.jobs(Program::Check)
     }
 
     fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {

@@ -47,6 +47,12 @@ export interface CompilerExports {
   hd_engine(): number;
   hd_output(kind: number): number;
   hd_output_len(kind: number): number;
+  /** The buffer of a stage's request of `len` bytes; the page's host calls
+   * these three inside a stage's job (compiler-host.ts). */
+  hd_ask_input(len: number): number;
+  /** Answers the request, and gives the answer's length. */
+  hd_ask(): number;
+  hd_ask_output(): number;
 }
 
 /** One diagnostic of the response; a field the compiler cannot place is null. */

@@ -1,6 +1,7 @@
 //! The embedded stages in a test process, each in a Node process, `node` on
-//! PATH, which its first job starts: the syntax and code stages, for
-//! `hd_syntax::parse` and for the driver (`hd_driver::selfhost`), the host
+//! PATH, which its first job starts: the syntax stage, for
+//! `hd_syntax::parse`, the front and code stages, for the driver
+//! (`hd_driver::selfhost`), the host
 //! bindings' generators, and the ABI model's program.
 //!
 //! cost: one start of Node in a test process that parses or links, and one
@@ -20,10 +21,10 @@ use crate::host_abi::{HostAbi, answer, block, number};
 use crate::node::{NodeStages, publish};
 use crate::{Front, Given, Program, StageRunner as _, Texts};
 
-/// The runner of the embedded stages, and each stage's key.
+/// The runner of the driver's embedded stages, and each one's key.
 pub struct Embedded {
     pub runner: Arc<NodeStages>,
-    pub syntax: Hash128,
+    pub front: Hash128,
     pub code: Hash128,
 }
 
@@ -38,20 +39,34 @@ pub fn embedded() -> &'static Embedded {
 }
 
 fn start() -> Result<Embedded, String> {
-    let (syntax, parser, _) = written(Program::Syntax, crate::SYNTAX)?;
-    let (code, coder, _) = written(Program::Code, crate::CODE)?;
-    let (_, lexer, dir) = written(Program::Lex, crate::LEX)?;
+    let (front, resolver, _) = written(Program::Front, crate::FRONT)?;
+    let (code, coder, dir) = written(Program::Code, crate::CODE)?;
     let modules = [
-        (Program::Syntax, parser.as_path()),
+        (Program::Front, resolver.as_path()),
         (Program::Code, coder.as_path()),
-        (Program::Lex, lexer.as_path()),
     ];
     let runner = Arc::new(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()));
     Ok(Embedded {
         runner,
-        syntax,
+        front,
         code,
     })
+}
+
+/// The runner of the embedded parser and of the lexer of short texts.
+fn texts() -> &'static NodeStages {
+    static STAGE: OnceLock<NodeStages> = OnceLock::new();
+    STAGE.get_or_init(|| start_texts().unwrap_or_else(|why| panic!("{why}")))
+}
+
+fn start_texts() -> Result<NodeStages, String> {
+    let (_, parser, _) = written(Program::Syntax, crate::SYNTAX)?;
+    let (_, lexer, dir) = written(Program::Lex, crate::LEX)?;
+    let modules = [
+        (Program::Syntax, parser.as_path()),
+        (Program::Lex, lexer.as_path()),
+    ];
+    Ok(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()))
 }
 
 /// A runner of the embedded `module` of `program`.
@@ -158,21 +173,6 @@ pub fn documentation(job: Vec<u8>) -> Result<Vec<u8>, String> {
     }
 }
 
-/// The documentation's answer to `job` as a page gives it
-/// (`stageAnswer` of `compiler-host.ts`), for the web compiler's native
-/// tests. The stage is `doc`, which answers all that `page_doc` does.
-#[must_use]
-pub fn page_documentation(_page_doc: &[u8], job: &[u8]) -> Vec<u8> {
-    match documentation(job.to_vec()) {
-        Ok(bytes) => {
-            let len = u32::try_from(bytes.len()).expect("a page's memory holds it");
-            let head = [1, 1, len].map(u32::to_le_bytes);
-            [&[0], head.as_flattened(), &bytes].concat()
-        }
-        Err(why) => [&[1], why.as_bytes()].concat(),
-    }
-}
-
 /// Writes the module of `program` where every test process finds it, and
 /// gives its key, its file and its folder.
 fn written(program: Program, wasm: &[u8]) -> Result<(Hash128, PathBuf, PathBuf), String> {
@@ -187,7 +187,7 @@ fn written(program: Program, wasm: &[u8]) -> Result<(Hash128, PathBuf, PathBuf),
     Ok((key, module, dir))
 }
 
-static TEXTS: Texts = Texts::new(|| embedded().runner.tool(Program::Lex));
+static TEXTS: Texts = Texts::new(|| texts().tool(Program::Lex));
 
 /// Gives `hd_syntax::parse`, `lex` and `highlight` the embedded stages, in
 /// a test whose subject calls them.
@@ -197,7 +197,7 @@ pub fn install_parser() {
         highlight: |line| TEXTS.highlight(line),
     });
     hd_syntax::install_parser(|text| {
-        let syntax = embedded().runner.syntax(&Arc::from(text))?;
+        let syntax = texts().syntax(text)?;
         let syntax = syntax.ok_or("the syntax stage declined the text")?;
         Ok(syntax.into_parse())
     });
@@ -209,7 +209,7 @@ pub fn install_parser() {
 /// The stage fails or declines it.
 #[must_use]
 pub fn syntax(text: &str) -> Syntax {
-    let given = embedded().runner.syntax(&Arc::from(text));
+    let given = texts().syntax(text);
     given.expect("the syntax stage").expect("its columns")
 }
 

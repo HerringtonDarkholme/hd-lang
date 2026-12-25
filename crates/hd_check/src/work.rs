@@ -215,7 +215,7 @@ thread_local! {
 }
 
 /// Count the bounded alias uses the header check asks the bounds of on
-/// this thread ([`hd_resolve::AliasUse`]), one per distinct use of an
+/// this thread ([`hd_iface::AliasUse`]), one per distinct use of an
 /// item. Use the driver's serial executor to measure a whole build.
 pub fn count_alias_uses<R>(run: impl FnOnce() -> R) -> (R, u64) {
     hd_base::work::count(&ALIAS_USES, run)

@@ -2,7 +2,7 @@
 //! literal while its type is made avoids searching another checked body.
 
 use hd_base::{DefId, FileId, NodeIdx, Span};
-use hd_resolve::Src;
+use hd_iface::Src;
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 
 pub struct ClosureSource {

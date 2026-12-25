@@ -9,7 +9,7 @@ use hd_check::ported::{Hosts, Ported};
 use hd_check::results::Inferred;
 use hd_diag::{Code, DiagBuf};
 use hd_project::{Role, Root};
-use hd_resolve::{Lookup, ModOut, Src};
+use hd_iface::{Lookup, ModOut, Src};
 
 use crate::{BodyOut, Run, lock};
 
@@ -189,7 +189,7 @@ impl Run<'_> {
             &own,
             &context,
             &self.iface_index,
-            hd_resolve::iface::ImportHints::Lazy(self),
+            hd_iface::iface::ImportHints::Lazy(self),
         ));
     }
 
@@ -198,7 +198,7 @@ impl Run<'_> {
         let names = self.names();
         let field_names = |t: hd_types::Ty, k: u32| -> Option<(String, hd_types::Ty)> {
             let (def, types) = names.pool.adt(t)?;
-            let hd_resolve::ItemData::Struct(fields, _) = &lookup.item(def)?.data else {
+            let hd_iface::ItemData::Struct(fields, _) = &lookup.item(def)?.data else {
                 return None;
             };
             let field = fields.get(k as usize)?;

@@ -4,7 +4,7 @@
 use hd_base::{DefId, Span};
 use hd_diag::Code;
 use hd_diag::FixSafety;
-use hd_resolve::BindingKind;
+use hd_iface::BindingKind;
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_types::AdtId;
 use hd_types::solver::{Answer, Evidence, TraitRef};

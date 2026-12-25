@@ -1,4 +1,4 @@
-## A type as a diagnostic writes it, as `crates/hd_resolve/src/iface.rs`'s
+## A type as a diagnostic writes it, as `crates/hd_iface/src/iface.rs`'s
 ## `Shower`: items by name, parameters by the names their declarations
 ## give them. rustc cuts a long type the same way (`type_length_limit`
 ## printing). Cost: the shown text plus one step per constructor still

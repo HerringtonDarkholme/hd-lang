@@ -1,6 +1,5 @@
-## Use declarations with their roots rewritten to absolute module paths,
-## as `crates/hd_resolve/src/lower.rs`'s `use_decls` and
-## `hd_project::UseRoots::absolute`.
+## Use declarations with their roots rewritten to absolute module paths, as
+## `hd_project::UseRoots::absolute` rewrites them for the Rust checker.
 use pkg.resolve.src.{Span, Src}
 use pkg.syntax.kind.{BLOCK, TESTS_BLOCK, USE_DECL, USE_GROUP, USE_ITEM}
 use pkg.syntax.token.{IDENT, KW_PUB, KW_SELF_VALUE, RAW_IDENT}

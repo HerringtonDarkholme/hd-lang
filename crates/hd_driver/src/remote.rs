@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use hd_base::{DefId, HashSet, SliceSort as _, StageResult};
-use hd_resolve::{ImplKind, ItemData};
+use hd_iface::{ImplKind, ItemData};
 use hd_structure::remote::Served;
 use hd_types::sealed::Declarations;
 use hd_types::{ParamRef, Ty, TyData, TyList};
@@ -179,7 +179,7 @@ impl Env<'_> {
 
     /// Parameter `k` of `sig`, of type `ty`, as its body holds it: a `Wire`
     /// crossing parameter is its literal's code (`fn.crossing.lift`).
-    pub(super) fn crossing_param(&self, sig: &hd_resolve::FnSig, k: usize, ty: Ty) -> Ty {
+    pub(super) fn crossing_param(&self, sig: &hd_iface::FnSig, k: usize, ty: Ty) -> Ty {
         let wire = self.run.known.wire;
         if !(sig.crossing.iter()).any(|c| usize::from(c.param) == k && c.marker == wire) {
             return ty;

@@ -10,9 +10,9 @@ use std::sync::Arc;
 use hd_base::Stage;
 use hd_cache::MemoryStore;
 use hd_driver::{Executor, Goal, Host, Output, Packages, build, build_packages};
+use hd_iface::{ItemData, Names, decode_items, encode_items};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_project::MemorySources;
-use hd_resolve::{ItemData, Names, decode_items, encode_items};
 use hd_sched::SerialOrder;
 use hd_types::InternPool;
 
@@ -46,7 +46,7 @@ fn fresh<T>(f: impl FnOnce(&Names<'_>) -> T) -> T {
         PathTable::new(),
         ShardedInterner::default(),
     );
-    let known = hd_resolve::KnownItems::new(&paths);
+    let known = hd_iface::KnownItems::new(&paths);
     f(&Names {
         pool: &pool,
         paths: &paths,
@@ -72,7 +72,7 @@ fn std_interfaces_build_with_no_diagnostic() {
 }
 
 #[test]
-fn the_prelude_module_reexports_the_prelude_table() {
+fn the_prelude_modules_reexport_the_prelude_tables() {
     let sources = hd_testkit::std_sources();
     let store = MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
@@ -80,7 +80,10 @@ fn the_prelude_module_reexports_the_prelude_table() {
         &host,
         "std",
         &Packages {
-            check_roots: Some(vec!["prelude.hd".to_owned()]),
+            check_roots: Some(vec![
+                "prelude.hd".to_owned(),
+                "prelude/testing.hd".to_owned(),
+            ]),
             ..Packages::default()
         },
         &Goal::Analyze,
@@ -99,24 +102,29 @@ fn the_prelude_module_reexports_the_prelude_table() {
             .iter()
             .map(|e| ((e.module.as_str(), n.text(e.name)), e.def))
             .collect();
-        let mut got: Vec<_> = exports
-            .iter()
-            .filter(|e| e.module == "std.prelude")
-            .map(|e| (e.def, n.text(e.name).to_owned()))
-            .collect();
-        got.sort_stable_by(|left, right| left.1.cmp(&right.1));
-        let mut want: Vec<_> = hd_resolve::PRELUDE
-            .iter()
-            .flat_map(|(module, names)| names.iter().map(|name| (*module, *name)))
-            .map(|(module, name)| {
-                let def = canonical
-                    .get(&(module, name))
-                    .unwrap_or_else(|| panic!("missing public prelude export {module}.{name}"));
-                (*def, name.to_owned())
-            })
-            .collect();
-        want.sort_stable_by(|left, right| left.1.cmp(&right.1));
-        assert_eq!(got, want);
+        for (facade, table) in [
+            ("std.prelude", hd_iface::PRELUDE),
+            ("std.prelude.testing", hd_iface::known::TEST_PRELUDE),
+        ] {
+            let mut got: Vec<_> = exports
+                .iter()
+                .filter(|e| e.module == facade)
+                .map(|e| (e.def, n.text(e.name).to_owned()))
+                .collect();
+            got.sort_stable_by(|left, right| left.1.cmp(&right.1));
+            let mut want: Vec<_> = table
+                .iter()
+                .flat_map(|(module, names)| names.iter().map(|name| (*module, *name)))
+                .map(|(module, name)| {
+                    let def = canonical
+                        .get(&(module, name))
+                        .unwrap_or_else(|| panic!("missing public prelude export {module}.{name}"));
+                    (*def, name.to_owned())
+                })
+                .collect();
+            want.sort_stable_by(|left, right| left.1.cmp(&right.1));
+            assert_eq!(got, want);
+        }
     });
 }
 
@@ -434,7 +442,7 @@ fn unreachable_std_growth_does_not_expand_parsing_or_checking() {
             executor: Executor::Serial(SerialOrder::Shuffled(7)),
             ..hd_testkit::serial_host(&sources, &store)
         };
-        let (out, hint_work) = hd_resolve::work::count_hint_work(|| {
+        let (out, hint_work) = hd_iface::work::count_hint_work(|| {
             build_packages(
                 &host,
                 "std",

@@ -1,6 +1,6 @@
 ## Implementations of one trait that overlap (`trait.overlap.*`):
 ## `overlapping-impl`, as `Universe::trait_overlaps` of
-## `crates/hd_resolve/src/header.rs`. As in rustc's `coherent_trait`, two
+## `crates/hd_iface/src/header.rs`. As in rustc's `coherent_trait`, two
 ## heads overlap when they unify, and no bound tells them apart
 ## (`trait.overlap.no-bounds`).
 ##
