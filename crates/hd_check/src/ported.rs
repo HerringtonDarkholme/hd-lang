@@ -11,7 +11,7 @@ use hd_base::wire::Reader;
 use hd_base::work::Counter;
 use hd_base::{DefId, HashMap, HashSet, NodeIdx, NotImplemented, Span, Stage, StageResult, Symbol};
 use hd_diag::{Code, DiagBuf, FixSafety};
-use hd_resolve::{ImplKind, ItemData};
+use hd_iface::{ImplKind, ItemData};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::Body;
 use hd_tir::ir::{BodyKind, Callee, ChoiceKind, PlaceRoot, Tag, VerifyError};
@@ -121,7 +121,7 @@ pub struct Heading {
 pub enum Derivations {
     /// Why this checker makes it all instead.
     Left(String),
-    /// The methods, in the bytes of `hd_resolve::encode_items`, and the wire
+    /// The methods, in the bytes of `hd_iface::encode_items`, and the wire
     /// form of the body of each. The bodies of the facts that they read are
     /// the module's of [`Part::Derived`].
     Made {
@@ -145,7 +145,7 @@ pub struct Cases {
     /// Each case, with the node of its registration.
     found: Vec<(TestReg, NodeIdx)>,
     /// The function of each case, in the bytes of
-    /// `hd_resolve::encode_items`.
+    /// `hd_iface::encode_items`.
     items: Vec<u8>,
 }
 
@@ -642,7 +642,7 @@ pub fn derived(cx: &BodyCx<'_>) -> StageResult<Option<Derived>> {
     }
     let names = &cx.names;
     (out.items, _) =
-        hd_resolve::decode_items(names, items).ok_or_else(|| torn("its methods do not read"))?;
+        hd_iface::decode_items(names, items).ok_or_else(|| torn("its methods do not read"))?;
     if out.items.len() != bodies.len() {
         return Err(torn("a method has no body"));
     }
@@ -692,7 +692,7 @@ pub fn cases(
         out.bodies.push(b);
         out.regs.push(case.clone());
     }
-    (out.items, _) = hd_resolve::decode_items(names, &cases.items).ok_or_else(|| {
+    (out.items, _) = hd_iface::decode_items(names, &cases.items).ok_or_else(|| {
         let what = format!(
             "the ported `check` stage failed on the test cases of {}: their functions do not read",
             cx.file_name

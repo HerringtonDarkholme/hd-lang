@@ -16,7 +16,7 @@ use super::{
     ItemData, Layouts, NodeIdx, NodeRef, Part, PlaceRoot, Proj, STATIC, STATIC_SLOT, Spot, Tag, Ty,
     TyData, Var, fn_spot, own_inputs, returned, source_arg, w,
 };
-use hd_resolve::FnSig;
+use hd_iface::FnSig;
 
 /// What a declared function type lets a caller pass at one input.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -343,7 +343,7 @@ impl Ck<'_, '_> {
 
     /// The struct field value `v` reads, through dereferences and fields
     /// of its place.
-    fn read_field<'s>(&self, b: &Body, v: u32) -> Option<&'s hd_resolve::Field>
+    fn read_field<'s>(&self, b: &Body, v: u32) -> Option<&'s hd_iface::Field>
     where
         Self: 's,
     {
@@ -460,7 +460,7 @@ impl Ck<'_, '_> {
     }
 
     /// What the declared type `t`, whose function types write `rec`
-    /// ([`hd_resolve::FnSig::fn_lifetimes`]), lets a caller pass at each
+    /// ([`hd_iface::FnSig::fn_lifetimes`]), lets a caller pass at each
     /// input of the function type at `path`, by input, and at the inputs
     /// it does not list. `outs`, a result's slot lifetimes, makes a
     /// written lifetime the body's own; without it a parameter's is the

@@ -1617,7 +1617,7 @@ impl HandleTree<'_, '_> {
     /// reaches, each building its slots once; a diamond's shared ancestor
     /// is built once and its vtable shared. The walk is post-order over an
     /// explicit stack, as deep as the supertrait chain, so a deep chain
-    /// does not deepen the native stack. `trait.super.acyclic` (`hd_resolve`)
+    /// does not deepen the native stack. `trait.super.acyclic` (`hd_iface`)
     /// makes the walk finite.
     fn build(
         &self,
@@ -1680,7 +1680,7 @@ impl HandleTree<'_, '_> {
         let full = arguments.unwrap_or_else(|| pool.list(&[hd_mono::class_ref(pool)]));
         let supers = (input.env.decls().supertraits(owner).iter())
             .map(|&sup| {
-                // ruled out: hd_resolve's supertrait lowering
+                // ruled out: hd_iface's supertrait lowering
                 // (`Lower::supers`, through `Lower::trait_value`) makes
                 // each supertrait a trait value over `Self`, and `subst`
                 // keeps the constructor.

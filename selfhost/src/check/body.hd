@@ -7952,13 +7952,7 @@ tests:
             built.unit.r.world.iface[world.withheld] = false
         scope := built.scopes[0].scope
         out := functions(check_module(built.unit, &unit.mods[0], scope, &built.heads[0]))
-        let .Some(iface) = write_iface(
-            &unit,
-            &built,
-            &mut Answers { live: .Some(world) },
-            store,
-        ) else:
-            panic("no interface")
+        iface := write_iface(&unit, &built, &mut Answers { live: .Some(world) }, store)
         world.built[name] = encode_dependency(&iface, &[], &[name])
         (out, before)
 

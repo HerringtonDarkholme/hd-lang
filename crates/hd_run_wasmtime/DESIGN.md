@@ -22,7 +22,7 @@ build.
 | the default profile's providers of std's capability traits (`Console`, `Args`, ...) | provider stubs `hd_wasm` generates from the ABI table (§17.1) | each method is a host import; the trait is plain hd in `lib/std` |
 | frames, `join!` and `race!` frames, vtables, closure environments, entry wrappers, init sequencing, panic stubs, check sequences | generated | §12 to §15 |
 | boundary encoders and decoders | generated per boundary type | like a derive, from the type's structure (§17.4) |
-| `std.rt.memory` operations, string byte access, `dbg`, panics | intrinsics (`hd_resolve::intrinsics::INTRINSICS`) | a few Wasm instructions each |
+| `std.rt.memory` operations, string byte access, `dbg`, panics | intrinsics (`hd_iface::intrinsics::INTRINSICS`) | a few Wasm instructions each |
 | float text, float parsing, case mapping | host primitives (`hd:prim`, §17.2) | the spec makes them host work |
 | capability methods, `hd:rt` (block, abort, stderr, stdout, panic), `TestRunner`, `TestExecution`, `TestEngine` | host | §17 |
 

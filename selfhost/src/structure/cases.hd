@@ -19,7 +19,7 @@ use pkg.structure.methods.{
     supplied_root,
 }
 use pkg.structure.target.{Mem, Shared, Target, Var, tuple_target, union_target}
-use pkg.tir.view as tir_view
+use pkg.tir.view.read as read_tir
 use pkg.tir.wire.write_body
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, I32, STRING}
@@ -313,7 +313,7 @@ fn texts(
     for b in &made.bodies:
         let .Some(bytes) = write_body(b, &names.pool, &names.paths) else:
             panic("a generated body has no wire form")
-        out.push((names.paths.segment(b.item), tir_view.read(bytes)))
+        out.push((names.paths.segment(b.item), read_tir(bytes)))
     out
 
 # What the text of one body does, in order: the protocol methods and the
@@ -546,7 +546,7 @@ tests:
                 Counted { cursor: 2, sequential, subject: .Some(1) },
             )
             write_body(&body.expect("counted"), &names.pool, &names.paths)
-                .map(tir_view.read)
+                .map(read_tir)
                 .unwrap_or("")
         loops := shown(false)
         assert(loops.contains("Loop"), reason=loops)
@@ -602,7 +602,7 @@ tests:
         owner := names.item("app", "User")
         made := derivation(&cx, &t, owner, &asked)
         items := [for i in &made.items => box(i.clone())]
-        blob := encode_items(names, &items, &[], &[]).expect("a wire form")
+        blob := encode_items(names, &items, &[], &[])
         let mut records = decode_items(names, blob).expect("items").records
         # A handle or a directory is among them.
         assert(made.items.len() > asked.len())

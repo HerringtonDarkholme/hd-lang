@@ -12,7 +12,7 @@
 //! buffer unique as it is passed (`fn.crossing.mode.unique`).
 
 use hd_base::{DefId, LocalId, NodeIdx};
-use hd_resolve::known::REMOTE_MODULE;
+use hd_iface::known::REMOTE_MODULE;
 use hd_syntax::NodeRef;
 use hd_tir::ir::{
     Callee, NONE, Place, Providers, ReadMode, Ref, SubMark, Tag, local_flags, place, ref_word,
@@ -102,7 +102,7 @@ impl Ck<'_, '_> {
             let unique = self
                 .cx
                 .names
-                .item(hd_resolve::known::RUNTIME_MODULE, "unique");
+                .item(hd_iface::known::RUNTIME_MODULE, "unique");
             let callee = Callee::Item {
                 def: unique,
                 targs: pool.list(&[t]),

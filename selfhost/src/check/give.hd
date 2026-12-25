@@ -24,7 +24,7 @@
 ## bodies }` of with no check of its own: why the Rust checker makes it all
 ## instead (`derive_in_scopes`), or an empty string and then
 ##
-## - a blob of the methods, in the bytes of `hd_resolve::encode_items` with no
+## - a blob of the methods, in the bytes of `hd_iface::encode_items` with no
 ##   export and no module mark, which `decode_items` reads: the instances of
 ##   the templates' methods, derivation by derivation in source order, each
 ##   owned by its derived implementation or derivation block; then for each
@@ -203,11 +203,11 @@ fn write_derived(names: *mut Names, derived: &Derived, out: &mut Writer) -> void
         bodies.extend(write_body(body, &names.pool, &names.paths))
     items := encode_items(names, &[for it in &derived.items => box(it.clone())], &[], &[])
     whole := bodies.len() == derived.bodies.len()
-    match (derived.left, items):
-        (.Some(why), _) => out.str(why)
-        (.None, .Some(records)) if whole =>
+    match derived.left:
+        .Some(why) => out.str(why)
+        .None if whole =>
             out.str("")
-            out.blob(&records)
+            out.blob(&items)
             out.len(bodies.len())
             for bytes in &bodies:
                 out.blob(bytes)
@@ -229,8 +229,7 @@ fn write_cases(names: *mut Names, cases: &Cases, out: &mut Writer) -> void:
             out.u8(if option.is_some(): 1 else: 0)
             for text in option:
                 out.str(text)
-    records := encode_items(names, &[for it in &cases.items => box(it.clone())], &[], &[])
-    out.blob(&records.unwrap_or([]))
+    out.blob(&encode_items(names, &[for it in &cases.items => box(it.clone())], &[], &[]))
 
 # Reads the templates of other units that the module `m` of `unit` derives
 # with, each checked once a run over its unit's finished interface.
@@ -333,6 +332,5 @@ tests:
         plain := frame(source, "")
         asked := frame(source, "binds std.testing TestRunner\n")
         # Two lengths and a count, and the records of no item.
-        let .Some(none) = encode_items(new_store().names, &[], &[], &[]) else:
-            panic("no items have no form")
+        none := encode_items(new_store().names, &[], &[], &[])
         assert_equal(asked.len() - plain.len(), 4 + 4 + 4 + 4 + none.len())

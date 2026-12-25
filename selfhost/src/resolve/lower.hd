@@ -1,14 +1,11 @@
 ## Written types lowered to pool types: names, arguments, aliases, rows,
-## lifetimes and generic parameter lists, as
-## `crates/hd_resolve/src/written.rs` and the type half of
-## `crates/hd_resolve/src/lower.rs`.
+## lifetimes and generic parameter lists, as `crates/hd_iface/src/written.rs`
+## lowers those a body writes.
 ##
 ## rustc splits this between late resolution and `HirTyLowerer`; as in Go's
 ## types2 `typexpr.go`, one walk here resolves a name, lowers its
-## arguments by the kind of each slot and applies the constructor. Where
-## the Rust code takes a `Scope` trait shared with body lowering, these
-## functions take the header's [`Lower`]; the walk recurses per written
-## type nesting, which the parser bounds (`grammar.limit.nesting`).
+## arguments by the kind of each slot and applies the constructor. The walk
+## recurses per written type nesting, which the parser bounds (`grammar.limit.nesting`).
 ##
 ## Cost: each function is linear in its written names and arguments, plus
 ## one probe per name; a walk over a lowered type visits each distinct
@@ -1288,6 +1285,7 @@ fn slot_items(
     while true:
         let .Some((n, entered)) = stack.pop() else:
             break
+        names.work += 1
         if done.contains_key(&n):
             continue
         if !holds_slots(names, n):
@@ -1328,6 +1326,7 @@ pub fn borrowing_opaques(names: *mut Names, t: u32) -> usize:
     while true:
         let .Some((n, entered)) = stack.pop() else:
             break
+        names.work += 1
         if done.contains_key(&n):
             continue
         if !holds_slots(names, n):

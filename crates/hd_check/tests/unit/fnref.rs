@@ -1,6 +1,6 @@
 use hd_base::{DefId, Stage};
 use hd_check::testing::{Member, Owner, with_checker};
-use hd_resolve::FnSig;
+use hd_iface::FnSig;
 use hd_tir::ir::ChoiceKind;
 use hd_types::{Inputs, RowId, Ty, TyData};
 

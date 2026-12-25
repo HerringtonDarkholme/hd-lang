@@ -3,12 +3,12 @@
 //! entry, so a call of one is never priced by a default.
 
 /// The keys the compiler gives a seeded std item's intrinsic body
-/// (`hd_resolve::seed`), which have no row in the intrinsic table.
+/// (`selfhost/src/resolve/seed.hd`), which have no row in the intrinsic table.
 const SEEDED: &[&str] = &["box", "fn_call", "panic_message", "task_all", "test_case"];
 
 #[test]
 fn every_intrinsic_has_a_lowering_cost() {
-    let missing: Vec<_> = hd_resolve::intrinsics::INTRINSICS
+    let missing: Vec<_> = hd_iface::intrinsics::INTRINSICS
         .iter()
         .map(|(key, _)| *key)
         .chain(SEEDED.iter().copied())
@@ -19,7 +19,7 @@ fn every_intrinsic_has_a_lowering_cost() {
     let stale: Vec<_> = hd_wasm::cost::INTRINSICS
         .iter()
         .map(|(key, _)| *key)
-        .filter(|key| hd_resolve::intrinsics::shapes(key).is_none() && !SEEDED.contains(key))
+        .filter(|key| hd_iface::intrinsics::lowering(key).is_none() && !SEEDED.contains(key))
         .collect();
     assert!(stale.is_empty(), "no such intrinsic: {stale:?}");
 }

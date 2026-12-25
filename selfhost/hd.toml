@@ -12,17 +12,12 @@ module = "bin.syntax"
 name = "resolve"
 module = "bin.resolve"
 
-# The syntax stage, `hd`'s parser (`crates/hd_command/src/selfhost.rs`).
-# It reaches the compiler only through `host.Compiler`, which `hd`
+# The parser alone, which the tests of the Rust crates run on a text
+# (`crates/hd_stages/src/testing.rs`). It reaches the compiler only through `host.Compiler`, which `hd`
 # provides natively; `provider.ts` stands in for it elsewhere.
 [[executable]]
 name = "syntax-stage"
 module = "bin.syntax_stage"
-
-# The same for the playground, whose limits are a browser's.
-[[executable]]
-name = "page-syntax-stage"
-module = "bin.page_syntax_stage"
 
 # The emitter and the linker in one program, which makes the functions and
 # the module of every link (#3384), through the same trait, and the linker on
@@ -45,12 +40,17 @@ module = "bin.link_steps"
 name = "emit-steps"
 module = "bin.emit_steps"
 
-# The parser and the resolver in one program, which `hd` runs in place of
-# `hd_resolve::build_unit` when `HD_SELFHOST` names `resolve`, and of the
-# lexer and parser when it names `syntax` too.
+# The parser, the resolver and the checker in one program, which every `hd`
+# runs; the checker when `HD_SELFHOST` names `check`.
 [[executable]]
 name = "front-stage"
 module = "bin.front_stage"
+
+# The same for the playground, without the checker and with a browser's
+# limits. It answers the editor's hover too.
+[[executable]]
+name = "page-front-stage"
+module = "bin.page_front_stage"
 
 # The formatter, which `hd fmt` and the language server run.
 [[executable]]
@@ -104,12 +104,6 @@ module = "bin.check"
 name = "bodies"
 module = "bin.bodies"
 
-# The check stage `hd` runs in place of `hd_check::check_fn` when
-# `HD_SELFHOST=check` names it.
-[[executable]]
-name = "check-stage"
-module = "bin.check_stage"
-
 [[executable]]
 name = "layout"
 module = "bin.layout"
@@ -125,14 +119,10 @@ module = "bin.passes"
 name = "opt-stage"
 module = "bin.opt_stage"
 
-# The documentation's stage, and the page's, which answers a hover only.
+# The documentation's stage.
 [[executable]]
 name = "doc-stage"
 module = "bin.doc_stage"
-
-[[executable]]
-name = "page-doc-stage"
-module = "bin.page_doc_stage"
 
 # Writes modules of the runtime's functions, which `tests/rt.test.ts` runs.
 [[executable]]
@@ -158,6 +148,7 @@ module = "bin.format"
 
 [host]
 "host.Compiler" = "provider.ts"
+"host.Page" = "provider.ts"
 
 [capabilities]
 Args = true
@@ -166,6 +157,7 @@ Console = true
 FsRead = true
 FsWrite = true
 "pkg.host.Compiler" = true
+"pkg.host.Page" = true
 
 [dev-capabilities]
 FsRead = true

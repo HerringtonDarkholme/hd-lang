@@ -21,12 +21,6 @@ required-features = ["stage-conformance"]
 
 [features]
 stage-conformance = ["testing", "wasmtime"]
-default = ["rust-stages"]
-# The Rust implementation of every ported stage. `--no-default-features
-# --features wasmtime` leaves them out of the build
-# (crates/README.md, "Builds Without The Ported Rust").
-rust-stages = ["rust-resolve"]
-rust-resolve = ["hd_driver/rust-resolve"]
 # Local release-server hook; enabled by this crate's test-only self dependency.
 testing = []
 # The in-process wasmtime engine (`--engine wasmtime`). Off by default:
@@ -55,7 +49,7 @@ hd_project = { workspace = true }
 hd_run = { workspace = true }
 hd_run_wasmtime = { workspace = true, optional = true }
 hd_sched = { workspace = true, features = ["threads"] }
-hd_resolve = { workspace = true }
+hd_iface = { workspace = true }
 hd_stages = { workspace = true, features = ["node"] }
 hd_syntax = { workspace = true }
 # The global allocator under `work::Counting` (#1802 draft 07). Its `v2`

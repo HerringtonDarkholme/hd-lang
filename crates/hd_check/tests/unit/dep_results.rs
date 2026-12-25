@@ -140,7 +140,7 @@ mod line_up_tests {
 mod projection_lifetime_tests {
     use hd_base::{DefId, HashMap};
     use hd_check::testing::{Layouts, with_checker_items};
-    use hd_resolve::{Generic, Item, ItemData, TraitData};
+    use hd_iface::{Generic, Item, ItemData, TraitData};
     use hd_types::{ParamRef, TyData, TyList};
 
     #[test]
@@ -158,7 +158,7 @@ mod projection_lifetime_tests {
                             let holder = names.item("app.main", "Holder");
                             let bound = p.intern_ty(&TyData::TraitValue {
                                 def: shelf,
-                                args: p.list(&[hd_resolve::lifetime_arg(p)]),
+                                args: p.list(&[hd_iface::lifetime_arg(p)]),
                                 bindings: Vec::new(),
                             });
                             let mut life = Generic::plain(names.syms.intern("a"));
@@ -187,7 +187,7 @@ mod projection_lifetime_tests {
                                 holder,
                                 names.syms.intern("Holder"),
                                 true,
-                                ItemData::Builtin(hd_resolve::TypeAttrs::default()),
+                                ItemData::Builtin(hd_iface::TypeAttrs::default()),
                             );
                             root.generics.push(t);
                             vec![tr, associated, root]
@@ -211,7 +211,7 @@ mod projection_lifetime_tests {
                                         assoc,
                                         trait_: shelf,
                                         self_ty: root,
-                                        args: p.list(&[hd_resolve::lifetime_arg(p)]),
+                                        args: p.list(&[hd_iface::lifetime_arg(p)]),
                                     });
                                 }
                                 let wanted = if lifetime == 0 {
@@ -265,7 +265,7 @@ mod projection_lifetime_tests {
 mod implementation_slot_tests {
     use hd_base::DefId;
     use hd_check::testing::{Checker, Layouts, with_checker_items};
-    use hd_resolve::{ImplKind, Item, ItemData};
+    use hd_iface::{ImplKind, Item, ItemData};
     use hd_types::{Ty, TyData};
 
     #[test]
@@ -371,7 +371,7 @@ mod call_proof_cache_tests {
 
     #[test]
     fn missing_generic_metadata_has_no_written_callable_inputs() {
-        use hd_resolve::{FnSig, Generic};
+        use hd_iface::{FnSig, Generic};
         use hd_types::{RowId, Ty, TyData};
         with_checker(|checker| {
             let pool = checker.pool();

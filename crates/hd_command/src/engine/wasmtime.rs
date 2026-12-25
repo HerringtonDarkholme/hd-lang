@@ -309,10 +309,8 @@ struct Stages {
     unusable: fn(&str),
     /// Held while a program loads, so two threads do not both make its image.
     loading: std::sync::Mutex<()>,
-    syntax: OnceLock<stage::SyntaxStage>,
     code: OnceLock<stage::AnswerStage>,
     front: OnceLock<stage::front::FrontStage>,
-    check: OnceLock<stage::front::FrontStage>,
     opt: OnceLock<stage::front::FrontStage>,
     /// The one program of a tool, when it runs one.
     tool: OnceLock<stage::front::FrontStage>,
@@ -359,15 +357,6 @@ fn load(name: &str, path: &std::path::Path) -> Result<hd_run_wasmtime::Stage, St
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
-    fn syntax(
-        &self,
-        source: &std::sync::Arc<str>,
-    ) -> Result<Option<hd_syntax::columns::Syntax>, String> {
-        let make = |_: &str, image| stage::SyntaxStage::new(image);
-        self.loaded(&self.syntax, hd_stages::Program::Syntax, make)?
-            .syntax(source)
-    }
-
     fn code(&self, request: &std::sync::Arc<[u8]>) -> Result<Vec<u8>, String> {
         let make = stage::AnswerStage::new;
         self.loaded(&self.code, hd_stages::Program::Code, make)?
@@ -377,12 +366,6 @@ impl hd_driver::selfhost::StageRunner for Stages {
     fn front(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
         let make = stage::front::FrontStage::new;
         let loaded = self.loaded(&self.front, hd_stages::Program::Front, make)?;
-        Ok(Box::new(loaded.start()?))
-    }
-
-    fn check(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
-        let make = stage::front::FrontStage::new;
-        let loaded = self.loaded(&self.check, hd_stages::Program::Check, make)?;
         Ok(Box::new(loaded.start()?))
     }
 
@@ -410,10 +393,8 @@ pub(crate) fn stage_runner(
         images,
         unusable,
         loading: std::sync::Mutex::new(()),
-        syntax: OnceLock::new(),
         code: OnceLock::new(),
         front: OnceLock::new(),
-        check: OnceLock::new(),
         opt: OnceLock::new(),
         tool: OnceLock::new(),
     })

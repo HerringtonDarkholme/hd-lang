@@ -2,10 +2,10 @@
 //! Members", "Promoted Member Access"). A promoted member is its explicit
 //! path through the embedded fields, so lookup only finds the path; the
 //! callers then walk it like written field reads. Conflicts are
-//! declaration errors (`hd_resolve`), so the first hit at the smallest
+//! declaration errors (`hd_iface`), so the first hit at the smallest
 //! depth is the one member.
 
-use hd_resolve::ItemData;
+use hd_iface::ItemData;
 use hd_syntax::NodeRef;
 use hd_tir::ir::Ref;
 use hd_types::Ty;

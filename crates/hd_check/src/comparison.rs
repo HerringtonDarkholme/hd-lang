@@ -129,7 +129,7 @@ pub struct SourceFacts {
     /// step's own body (`cli.lint.nested-step`).
     pub nested_steps: Vec<NodeIdx>,
     /// Written targets carrying a lifecycle mark, or all targets for references.
-    pub uses: Vec<hd_resolve::facts::WrittenUse>,
+    pub uses: Vec<hd_iface::facts::WrittenUse>,
     /// Only a references index needs unmarked names too.
     pub all_uses: bool,
 }
@@ -262,7 +262,7 @@ impl SourceFacts {
             let (owner, def) = (tables.def(r.u32())?, tables.def(r.u32())?);
             let member = (0..r.count()).map(|_| syms.intern(r.str())).collect();
             let (lo, hi) = (r.u32(), r.u32());
-            out.uses.push(hd_resolve::facts::WrittenUse {
+            out.uses.push(hd_iface::facts::WrittenUse {
                 owner,
                 def,
                 member,
@@ -344,7 +344,7 @@ impl crate::body::Ck<'_, '_> {
             self.spec
                 .tool_facts_mut()
                 .uses
-                .push(hd_resolve::facts::WrittenUse {
+                .push(hd_iface::facts::WrittenUse {
                     owner,
                     def,
                     member,

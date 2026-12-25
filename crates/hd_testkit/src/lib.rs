@@ -393,8 +393,8 @@ mod tests {
 
 mod stdlib;
 pub use stdlib::{
-    copy_std_fixture, demote_module_doc, engine_file, engine_wasm, serial_host, std_library,
-    std_sources,
+    copy_std_fixture, demote_module_doc, engine_file, engine_wasm, fresh_std_library, serial_host,
+    std_library, std_sources,
 };
 
 #[derive(serde::Deserialize)]

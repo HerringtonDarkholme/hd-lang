@@ -1095,7 +1095,7 @@ pub trait Arbitrary:
 # with its `arbitrary.with` generator, or else with its type's `Arbitrary`.
 # Each derivation instantiates it with the `Source` implementation below,
 # which, like the template, names `std.meta`, a std module whose
-# compiler-supplied items resolution seeds (crates/hd_resolve/src/seed.rs).
+# compiler-supplied items resolution seeds (selfhost/src/resolve/seed.hd).
 impl[T] Arbitrary for T by Structure:
     fn arbitrary(c: &mut Choices) -> T:
         let mut s = ArbitrarySource::[T] { c: c, at: 0 }

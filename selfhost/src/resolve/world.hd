@@ -1,7 +1,6 @@
 ## What one unit's resolution reads from outside it: its modules, and the
-## world's answers about other modules and units (`hd_resolve::World`),
-## as the Rust driver writes them in a unit bundle
-## (`crates/hd_driver/src/resolve_trace.rs`). A question the bundle does
+## world's answers about other modules and units, as the Rust driver writes
+## them in a unit bundle (`crates/hd_driver/src/unit_stage.rs`). A question the bundle does
 ## not answer is noted, and the view prints it, so it never passes as an
 ## answer. A run inside the compiler asks the driver instead
 ## ([`Questions`]).
@@ -71,35 +70,6 @@ pub struct Session:
     ## Those modules once `scope` has their names: what declares them, and the
     ## module.
     pub nested: List[(string, string)] = []
-
-impl Session:
-    # Reads a `bind NAME ORIGIN BY TARGET...` row, whose target is `module
-    # PATH`, `item MODULE NAME KIND` or `prelude MODULE NAME KIND` (a kind
-    # of `-` is unknown), `ambiguous` or `poison`. The driver nested the scopes, so
-    # each name has one row.
-    fn bind(&mut self, names: *mut Names, v: &List[string]) -> bool:
-        if v.len() < 5:
-            return false
-        let .Ok(origin) = v[2].parse::[u8]() else:
-            return false
-        let b = poison()
-        if v[4] == "module" && v.len() == 6:
-            b = Binding { kind: MODULE, value: u32(self.scope.modules.len()) }
-            self.scope.modules.push(v[5])
-        else if (v[4] == "item" || v[4] == "prelude") && v.len() == 8:
-            def := names.item(v[5], v[6])
-            b = Binding { kind: if v[4] == "item": ITEM else: PRELUDE, value: def }
-            match v[7].parse::[u8]():
-                .Ok(kind) => self.kinds[def] = kind
-                .Err(_) => pass
-        else if v[4] == "ambiguous":
-            b = Binding { kind: AMBIGUOUS, value: u32(self.scope.name.len()) }
-        else if v[4] != "poison":
-            return false
-        self.scope.bind(v[1], b, origin, NO_ROW)
-        if v[3] != "-":
-            self.declared_by[v[1]] = v[3]
-        true
 
 ## What the driver wants of a unit, the first line of the job it gives
 ## (`UnitGoal`).
@@ -742,11 +712,6 @@ fn read_units(
                 let .Some(s) = mods[mods.len() - 1].session else:
                     return .Err("unit ${w[1]}: '$next' is in no session")
                 s.outer.push((v[1], v[2], v[3]))
-            else if v[0] == "bind" && !mods.is_empty():
-                let .Some(s) = mods[mods.len() - 1].session else:
-                    return .Err("unit ${w[1]}: '$next' is in no session")
-                if !s.bind(names, &v):
-                    return .Err("bad bind line '$next'")
             else if v[0] == "ask" && v.len() >= 4:
                 key := v[2]
                 answer := rest(next, 3)

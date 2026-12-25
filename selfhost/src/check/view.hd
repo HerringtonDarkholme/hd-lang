@@ -31,7 +31,7 @@ use pkg.resolve.world.{Questions, Store, UnitIn, read_bundle}
 use pkg.syntax.file.File
 use pkg.tir.body.{Body, CHOICE_BOUND, CHOICE_IMPL, CHOICE_NAMES, CHOICE_TRAIT_VALUE, is_call}
 use pkg.tir.verify.verify_checked
-use pkg.tir.view as tir_view
+use pkg.tir.view.read as read_tir
 use pkg.tir.wire.{read_body, write_body}
 use pkg.types.wire.reader
 
@@ -257,9 +257,9 @@ pub fn view(input: List[u8], store: *mut Store, asks: *mut Asks) -> Result[strin
                                     same += 1
                                 else:
                                     out.push("differs $path\n")
-                                    out.push(tir_view.read(bytes.clone()))
+                                    out.push(read_tir(bytes.clone()))
                                     out.push("rust\n")
-                                    out.push(tir_view.read(theirs.clone()))
+                                    out.push(read_tir(theirs.clone()))
                                     out.push(columns(names, bytes, theirs))
                             .None => out.push("unwritten $path\n")
                     # Both checkers refuse it: Rust hd reports, the port declines.

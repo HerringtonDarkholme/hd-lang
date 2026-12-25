@@ -1,6 +1,4 @@
-## What header lowering of one unit knows and records, as
-## `crates/hd_resolve/src/lower.rs`'s `Resolver`, `Gen` and `Lower`: the
-## declarations it can look up ([`Unit`]), the generic parameters in scope
+## What header lowering of one unit knows and records: the declarations it can look up ([`Unit`]), the generic parameters in scope
 ## ([`Gen`]) and the header being lowered ([`Lower`]).
 ##
 ## rust-analyzer splits the same facts between `DefMap` and its lowering
@@ -208,7 +206,9 @@ impl Unit:
                 found
         if unit == self.r.unit:
             return .None
-        if !self.store.units.contains_key(&unit) && !self.store.open(&mut self.r.world, unit):
+        # Asked even for an interface held here: whether the instance built it
+        # does not decide whether this unit may read it.
+        if !self.store.open(&mut self.r.world, unit):
             return .None
         .Some(unit)
 

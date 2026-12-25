@@ -15,7 +15,7 @@ use hd_base::{HashMap, HashSet};
 
 use hd_base::{LocalId, NodeIdx, NotImplemented, Stage, StageResult};
 use hd_diag::Code;
-use hd_resolve::{ItemData, Src};
+use hd_iface::{ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::{
     BlockMark, IntrinsicOp, NONE, Place as TirPlace, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Slot,

@@ -18,9 +18,9 @@
 
 use hd_base::SliceSort as _;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, FileId, Hash128, Range32, Span, StableHasher};
+use hd_base::{FileId, Hash128, Range32, Span, StableHasher};
 use hd_cache::{CacheStore, EntryKind};
-use hd_diag::buf::{CauseKind, FixEdit, FixSafety, RootKey};
+use hd_diag::buf::{FixEdit, FixSafety};
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_project::{ModuleTable, PackageIn, Scope};
 
@@ -616,9 +616,12 @@ fn read_range(r: &mut Reader<'_>) -> Range32 {
     }
 }
 
-/// A buffer's columns as they are, so the replay renders, orders and
-/// deduplicates exactly as the run that stored it.
+/// A finished run's diagnostics, whose replay renders as the run did. They
+/// are in content order, since the run's threads reported them in any. No
+/// later one joins them, so which root each reported is left out: its item
+/// is the run's own number.
 pub fn write_diags(w: &mut Writer, d: &DiagBuf) {
+    let d = &d.in_content_order();
     w.str(&d.text);
     w.len_of(&d.code);
     for i in 0..d.code.len() {
@@ -631,14 +634,6 @@ pub fn write_diags(w: &mut Writer, d: &DiagBuf) {
         for (span, message) in d.labels(i) {
             write_span(w, *span);
             w.str(message);
-        }
-        match d.root[i] {
-            None => w.u8(u8::MAX),
-            Some(root) => {
-                w.u8(root.cause as u8);
-                w.u32(root.item.raw());
-                w.u32(root.value);
-            }
         }
     }
     w.len_of(&d.fix_title);
@@ -671,21 +666,7 @@ pub fn read_diags(r: &mut Reader<'_>, code: &dyn Fn(&str) -> Option<Code>) -> Op
             let span = read_span(r);
             d.add_label(span, r.str());
         }
-        let cause = match r.u8() {
-            u8::MAX => None,
-            0 => Some(CauseKind::Type),
-            1 => Some(CauseKind::Name),
-            2 => Some(CauseKind::Bound),
-            3 => Some(CauseKind::Row),
-            4 => Some(CauseKind::Init),
-            5 => Some(CauseKind::Syntax),
-            _ => return None,
-        };
-        d.root.push(cause.map(|cause| RootKey {
-            item: DefId::from_raw(r.u32()),
-            cause,
-            value: r.u32(),
-        }));
+        d.root.push(None);
     }
     for _ in 0..r.count() {
         d.fix_title.push(read_range(r));

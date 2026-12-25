@@ -5,8 +5,8 @@ mod tests {
 
     use hd_base::wire::Writer;
     use hd_base::{DefId, FileId, HashMap, NodeIdx, PathId};
+    use hd_iface::Src;
     use hd_intern::{PathKind, PathTable};
-    use hd_resolve::Src;
     use hd_testkit::parse;
 
     use super::*;

@@ -155,8 +155,8 @@ impl Ck<'_, '_> {
                 if n != other && can_coincide(pool, &mut Vec::new(), n, other) {
                     let msg = format!(
                         "the keys `{}` and `{}` can become the same key for some type arguments",
-                        hd_resolve::show_ty_in(&self.cx.names, pool, n),
-                        hd_resolve::show_ty_in(&self.cx.names, pool, other)
+                        hd_iface::show_ty_in(&self.cx.names, pool, n),
+                        hd_iface::show_ty_in(&self.cx.names, pool, other)
                     );
                     self.err(Code::GenericRequirementKeyCollision, entry, &msg);
                     return;

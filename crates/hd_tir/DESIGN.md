@@ -126,10 +126,10 @@ records checked supertrait suppliers without changing row inference.
 
 **The Check Stage Frame.** A ported check stage (#3384,
 `hd_driver::selfhost`) stands in for `check_fn_body` one body at a time.
-It is the `selfhost` package's executable `check-stage`. The first module
+It is a job of the front stage (`selfhost/src/front.hd`). The first module
 of a unit that reaches its body stage calls it once for the whole unit,
 through the frame of
-[crates/hd_resolve/DESIGN.md §4.13](../hd_resolve/DESIGN.md#413-the-stage-frame),
+[crates/hd_iface/DESIGN.md §4.13](../hd_iface/DESIGN.md#413-the-stage-frame),
 as the job `goal bodies`, and gives it no other input. The program is its
 own, with an instance for each unit.
 
@@ -158,7 +158,7 @@ own, with an instance for each unit.
   run that made them: the driver places them at once, and nothing writes
   the frame to the cache. A frame that is ever kept, so that an edit above a
   function reuses its errors, needs the resolver's anchors
-  (`hd_resolve::anchor`) in their place.
+  (`hd_iface::anchor`) in their place.
 - **Keys.** A definition, a part and a node name a body
   (`hd_check::ported::Key`). The part tells apart what no node does: a
   function's own body or a forwarding method's, a default's value, each
@@ -422,7 +422,7 @@ ranges, `Option` and tuples (`crates/hd_check/src/pat.rs`).
   module whose text names neither `derive` nor `Structure` takes none.
   The hash covers the module's API text, the template's method bodies,
   and every body whose signature a caller infers
-  ([crates/hd_resolve/DESIGN.md §4.10](../hd_resolve/DESIGN.md#410-unit-interface-construction)).
+  ([crates/hd_iface/DESIGN.md §4.10](../hd_iface/DESIGN.md#410-unit-interface-construction)).
   This is worse: a header edit in a template's module rechecks every
   module that derives one of its templates.
 - **The instantiated-template check at each opt-in.** Every `@derive(X)`
@@ -469,7 +469,7 @@ ranges, `Option` and tuples (`crates/hd_check/src/pat.rs`).
 - **Header goals are not body work.** Supertraits of each impl,
   supertrait bindings, a derived newtype's base impl and a delegation
   target's impl are checked by the unit's `HeaderCheck(F)` task
-  ([crates/hd_resolve/DESIGN.md §4.10.1](../hd_resolve/DESIGN.md#4101-header-validation-stages),
+  ([crates/hd_iface/DESIGN.md §4.10.1](../hd_iface/DESIGN.md#4101-header-validation-stages),
   stage B; [crates/hd_sched/DESIGN.md §6.1](../hd_sched/DESIGN.md#61-tasks)), never by a
   body task.
 - **Facts and defaults.** A fact or default expression is checked once, in

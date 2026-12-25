@@ -1,5 +1,5 @@
 //! The overlap check is near-linear in a trait's impl count
-//! (`crates/hd_resolve/DESIGN.md` §4.12.3): a head is unified only with
+//! (`crates/hd_iface/DESIGN.md` §4.12.3): a head is unified only with
 //! the earlier heads whose outer constructors can match its own, so many
 //! impls of one trait for distinct types add a few pairs each, not one
 //! per earlier impl.

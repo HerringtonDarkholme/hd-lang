@@ -6,7 +6,7 @@
 //! decodes and refuses; only what names a trait's methods is generated.
 
 use hd_base::{DefId, LocalId, StageResult};
-use hd_resolve::known::REMOTE_MODULE as REMOTE;
+use hd_iface::known::REMOTE_MODULE as REMOTE;
 use hd_tir::Body;
 use hd_tir::ir::{
     Callee, ChoiceKind, Coercion, NONE, Place, PlaceRoot, PrimOp, Proj, Providers, ReadMode, Ref,

@@ -431,7 +431,7 @@ fn pointer_read(b: &Body, u: u32) -> u32 {
 /// pointer passed there reaches nothing (`ref.excl.args.pointer.opaque`).
 /// A lifetime or a marker trait such as `Copy` is no such bound.
 fn opaque_param(s: &Inputs<'_>, c: usize, u: u32) -> bool {
-    use hd_resolve::ItemData;
+    use hd_iface::ItemData;
     let b = s.b;
     let mut at = None;
     slots(b, c, |_, v, word| {
@@ -466,7 +466,7 @@ fn opaque_param(s: &Inputs<'_>, c: usize, u: u32) -> bool {
     let is_trait = matches!(item.data, ItemData::Trait(_));
     // A trait's `Self` is bounded by the trait itself.
     if is_trait && p.index == 0 {
-        return !hd_resolve::iface::trait_declares_methods(s.pool, &find, p.owner);
+        return !hd_iface::iface::trait_declares_methods(s.pool, &find, p.owner);
     }
     let generics = item.sig().map_or(&item.generics[..], |g| &g.generics[..]);
     let Some(g) = generics.get(usize::from(p.index) - usize::from(is_trait)) else {
@@ -476,7 +476,7 @@ fn opaque_param(s: &Inputs<'_>, c: usize, u: u32) -> bool {
         && g.bounds.iter().all(|&bound| {
             s.pool
                 .trait_value(bound)
-                .is_some_and(|(d, _)| !hd_resolve::iface::trait_declares_methods(s.pool, &find, d))
+                .is_some_and(|(d, _)| !hd_iface::iface::trait_declares_methods(s.pool, &find, d))
         })
 }
 

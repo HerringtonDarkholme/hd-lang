@@ -123,7 +123,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   stored, so a warm run reports what a clean one does. A comment or
   blank-line edit rechecks nothing.
 - **Dependency closures.** `closure(m)` is m's own unit (a strongly
-  connected group of modules, `crates/hd_resolve/DESIGN.md` §4.8) plus every
+  connected group of modules, `crates/hd_iface/DESIGN.md` §4.8) plus every
   unit reachable from it through the module graph's dependency edges, a
   memoized fold over the unit graph (`Run::module_units`). A
   role-`test` `check_key` folds the test role's closure, which adds every
@@ -141,10 +141,10 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   (`names.member.known-impl`). So the key folds `named` for the own unit
   and each direct use, and `visible` for the closure. `visible_hash` is
   the interface without its free functions and public bindings, plus
-  its re-exports (`hd_resolve::transitive_hash`). `named` is the
+  its re-exports (`transitive_hash` in `selfhost/src/resolve/iface.hd`). `named` is the
   interface's `api_hash` with the `deep_hash` of each unit whose free
   function or binding it names: a re-export, or a closure type's owner
-  (`hd_resolve::named_values`). A free function is read only by name, so
+  (`named_values`, the same file). A free function is read only by name, so
   a signature edit in `a` rechecks `a` and its direct users. A user two
   uses away is reused while the unit between keeps its `api_hash`, even
   when that unit names `a`'s types. A namespace root (`use pkg as space`,
@@ -163,9 +163,9 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   interface mentions (§4.11.3). That set is known only after the build,
   and it misses what F's lowering read without naming: a `pub use`
   chain's middle unit, a row alias's unit, a lookup that failed. So
-  `iface_key(F)` holds the lowering's recorded reads. `hd_resolve::Recorded` wraps the
-  run's `World` and notes each module path asked about and each unit
-  whose interface was opened. Binding F's uses reads quietly: a use's
+  `iface_key(F)` holds the lowering's recorded reads. The resolver's `World`
+  (`selfhost/src/resolve/world.hd`) notes each module path asked about and
+  each unit whose interface was opened. Binding F's uses reads quietly: a use's
   reads count only when a lookup during the lowering consults a name it
   binds, and are then read again, recorded. That read list is in F's
   unit row (§5.5), beside the interface, under `reads_key(F)`. On a run,
@@ -197,7 +197,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   unit in the asking context's closure
   ([crates/hd_check/DESIGN.md (trait solver) §3.2](../hd_check/DESIGN.md#32-owner-units)).
   Such an impl's head is in its unit's `api_hash` and deep hash
-  ([crates/hd_resolve/DESIGN.md §4.10](../hd_resolve/DESIGN.md#410-unit-interface-construction)),
+  ([crates/hd_iface/DESIGN.md §4.10](../hd_iface/DESIGN.md#410-unit-interface-construction)),
   which the closure lists hold. So adding one rechecks exactly the
   contexts whose closure holds its unit.
 - **What the closure list costs.** Any public API edit in a unit misses
@@ -224,7 +224,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
     stable path. Each trait and unit keeps its newest row and one
     older one, so undoing an edit checks nothing.
   - **Head hashes per unit.** A head hash is
-    `hd_resolve::Universe::head_hash`: the interface encoding of the
+    `hd_iface::Universe::head_hash`: the interface encoding of the
     impl records and the rank the check sorts them by, whose anchor
     stands in for the item index. The rows keep each unit's head
     hashes, one per trait it implements, under a key over its
@@ -250,7 +250,8 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   report when they name nothing: `unknown-import`, `private-import`,
   `unknown-module`, `ambiguous-import`, `test-only-use` and
   `cyclic-test-dependency`: the interface build's when it ran this run
-  (`UnitOut::use_diags`), else `hd_resolve::use_diags`. They read every
+  (`UnitEntry::use_diags`), else a job that asks for them alone
+  (`UnitGoal::Uses`). They read every
   unit F's uses reach, which `iface_key` does not list, and F's own
   uses, which a body-only use edit changes without changing F's
   interface. So `hdr_key`'s own part adds `reads_key(F)` and the names
@@ -260,7 +261,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   `Body` and `ModuleFinish` ask. `re-export-loop` stays in the interface entry: it reads only F's
   own source, and is reported once per loop.
 - **Template text hashes.** No interface carries a template body
-  ([crates/hd_resolve/DESIGN.md §4.10](../hd_resolve/DESIGN.md#410-unit-interface-construction)),
+  ([crates/hd_iface/DESIGN.md §4.10](../hd_iface/DESIGN.md#410-unit-interface-construction)),
   so a `check` key takes the template text hash of each user template
   module whose template the module may instantiate: every tuple
   template, and a derivation template when the module's text names
