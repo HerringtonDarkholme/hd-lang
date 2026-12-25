@@ -1,9 +1,17 @@
 ## Judges the ownership passes by what their output means, not by whether
 ## it is Rust's: the owned verifier over each recorded body, before and
 ## after a pass.
+##
+## A question that the recording does not hold leaves a rule without a
+## verdict, but for four that the borrow rule asks ([`Answers.guess`]). Each
+## has an answer under which that rule refuses no less: a type may hold a
+## local reference, and no exemption applies. A body that meets the rule
+## under it meets the rule, and a finding under it is no verdict. No other
+## rule is known to be strict under them, so there they are missing.
 use pkg.own.cx.{OwnCx, Recorded}
 use pkg.own.replay.ported
-use pkg.tir.body.Body
+use pkg.own.shape.is_borrow
+use pkg.tir.body.{Body, word}
 use pkg.tir.owned.verify.each_rule
 use pkg.tir.recording.Recording
 
@@ -17,8 +25,10 @@ pub enum Word:
     Open(why: string)
 
 pub enum Judged:
-    ## Whether the pass changed the body, and each rule's word.
-    Rules(changed: bool, words: List[(string, Word)])
+    ## Whether the pass changed the body, whether its output has a borrow,
+    ## without which the borrow rule has nothing to judge, and each rule's
+    ## word.
+    Rules(changed: bool, lends: bool, words: List[(string, Word)])
     ## The pass did not run: why.
     Declined(why: string)
 
@@ -29,19 +39,28 @@ struct Found:
     whats: List[string]
     shapes: List[string]
     asks: string?
+    # A question it was given the strict answer to.
+    guess: string?
 
 fn findings(r: &Recording, b: &Body) -> List[Found]:
     let mut out: List[Found] = []
     answers := r.answers
     answers.missing.clear()
+    answers.guesses.clear()
+    answers.strict = true
     let cx: *dyn OwnCx = box(Recorded { answers })
     each_rule(b, cx, &r.pool, fn(rule, errs):
-        asks := answers.missing.get(0).map(fn(q) -> string: q.clone())
+        let asks: string? = answers.missing.get(0).map(fn(q) -> string: q.clone())
+        guess := answers.guesses.get(0).map(fn(q) -> string: q.clone())
+        if asks.is_none() && rule != "borrows":
+            asks = guess.clone()
         shapes := [for e in &errs => shape(e.what)]
         whats := [for e in errs => e.what]
-        out.push(Found { rule, whats, shapes, asks })
+        out.push(Found { rule, whats, shapes, asks, guess })
         answers.missing.clear()
+        answers.guesses.clear()
     )
+    answers.strict = false
     out
 
 fn word_of(now: &Found, before: &List[Found]) -> Word:
@@ -62,6 +81,9 @@ fn word_of(now: &Found, before: &List[Found]) -> Word:
             continue
         match &asks:
             .Some(q) => return .Open("asks $q of the input, not recorded")
+            .None => pass
+        match &now.guess:
+            .Some(q) => return .Open("a finding if $q, not recorded, is as strict as can be")
             .None => pass
         if !reached:
             return .Open("the input breaks an earlier rule")
@@ -92,7 +114,12 @@ pub fn judge(r: &mut Recording, b: &mut Body, rust: Body?) -> Judged:
             let .Some(out) = rust else:
                 return .Declined("the output does not read")
             after = findings(r, &out)
-    .Rules(changed, [for f in &after => (f.rule.clone(), word_of(f, &before))])
+            *b = out
+    let lends = false
+    for i in 0..b.len():
+        if is_borrow(b, word(i)):
+            lends = true
+    .Rules(changed, lends, [for f in &after => (f.rule.clone(), word_of(f, &before))])
 
 # A finding without its numbers, to count by kind.
 fn shape(what: string) -> string:

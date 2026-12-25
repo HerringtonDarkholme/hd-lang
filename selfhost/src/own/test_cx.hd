@@ -2,7 +2,8 @@
 ## lists of made-up types and callees, and each question's default is the
 ## cautious answer `OwnCx` documents.
 use pkg.own.cx.{CallMemory, OwnCx, ParameterMode, Pass, Tri, Writes}
-use pkg.tir.body.{Body, Callee}
+use pkg.tir.body.{Body, Callee, PROJ_FIELD}
+use pkg.tir.topo.view
 use pkg.types.intern.NONE
 
 pub struct TestCx:
@@ -37,6 +38,10 @@ pub struct TestCx:
     ## through it.
     pub views: List[u32] = []
     pub pokes: List[u32] = []
+    ## The locals whose place ending in field 0 is a buffer's room pointer.
+    pub rooms: List[u32] = []
+    ## Whether a call may keep an argument past its return.
+    pub keeps_args: bool = true
     ## Callees that add two integers and wrap.
     pub wrapping_adds: List[u32] = []
     ## Trait values, conversions that load an erased owner, and function
@@ -176,7 +181,7 @@ impl OwnCx for TestCx:
         false
 
     fn keeps(&self, callee: &Callee, k: usize, n: usize) -> bool:
-        true
+        self.keeps_args
 
     fn stores_arg(&self, callee: &Callee, into: usize, from: usize) -> bool:
         true
@@ -257,4 +262,7 @@ impl OwnCx for TestCx:
         false
 
     fn room_pointer(&self, b: &Body, w: u32) -> bool:
-        false
+        p := view(b, w)
+        match p.root:
+            .Local(l) => self.rooms.contains(&l) && !p.whole() && b.extra[p.to - 1] == PROJ_FIELD
+            _ => false

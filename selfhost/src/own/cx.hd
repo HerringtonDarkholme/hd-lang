@@ -346,7 +346,7 @@ impl OwnCx for Recorded:
         a := self.answers
         let mut q = question("single_counted_address")
         q.ty(&*a, ty)
-        let mut r = a.ask(&q)
+        let mut r = a.guess(&q, 0)
         r.flag()
 
     fn thin_counted_reference(&self, ty: u32) -> bool:
@@ -544,7 +544,7 @@ impl OwnCx for Recorded:
         q.def(&*a, item)
         q.len(k)
         q.len(n)
-        let mut r = a.ask(&q)
+        let mut r = a.guess(&q, 0)
         r.flag()
 
     fn in_place_struct(&self, ty: u32) -> bool:
@@ -558,7 +558,7 @@ impl OwnCx for Recorded:
         a := self.answers
         let mut q = question("trait_value")
         q.ty(&*a, ty)
-        let mut r = a.ask(&q)
+        let mut r = a.guess(&q, 0)
         r.flag()
 
     fn received(&self, item: u32, k: usize, n: usize) -> Pass:
@@ -609,7 +609,7 @@ impl OwnCx for Recorded:
         a := self.answers
         let mut q = question("holds_local_ref")
         q.ty(&*a, ty)
-        let mut r = a.ask(&q)
+        let mut r = a.guess(&q, 1)
         r.flag()
 
     fn function_value(&self, ty: u32) -> bool:

@@ -1,0 +1,1054 @@
+## No write to a place while a `borrow` value of it is live (`borrow_spans`
+## of `hd_tir::ir::owned`): no `Store`, `Drop`, emptying move or mutable
+## `Ref` of storage a live borrow reads, no call that may write behind a
+## reference parameter it was read through, and no suspension point while
+## other code may change what it reads.
+##
+## A borrow is live where a path goes on to a use of it, as in rustc's NLL:
+## a backward walk with a bit a borrow. A use of a value uses every borrow
+## it lives on: the borrow it copies, the one its place starts at, and
+## those stored into the binding local it reads. A type that can hold no
+## local reference carries none. A write reaches a borrow unless one of the
+## exemptions of [`Live.written`] holds, each a rule of the spec the passes
+## derive borrows from.
+##
+## Before an instruction runs its blocks none of the borrows they make is
+## made, so the walk clears those there: a path that skips the block reads
+## the binding local that holds one only where nothing was stored, which
+## definite initialization rules out.
+##
+## A binding local lives on every borrow that one of its stores puts into
+## it. Rust keeps the last store alone, so a borrow stored in the first
+## arm of an or-pattern has no reader there.
+##
+## Cost: a sub-body's walk has the borrows it can reach as its bits. A use
+## costs the borrows it lives on, a write the live borrows, each asked in
+## constant time but for a path comparison. A control boundary and a write
+## also read a row of those bits, 64 a word, as in rustc's dataflow.
+use std.collections.Set
+use pkg.own.capture_env.{CaptureDrop, CaptureDrops, capture_drops}
+use pkg.own.cx.OwnCx
+use pkg.own.frame.{FrameUse, roots}
+use pkg.own.frame_lends.frame_reference_uses
+use pkg.own.return_loan.{borrowed_result, forwarded_parameter, lent_drop}
+use pkg.own.room_origins.{element_room_reads, lent_ends, reference_origins, silent_ends}
+use pkg.own.rooms.{Rooms, reach}
+use pkg.own.shape.{
+    borrowed_alias,
+    is_borrow,
+    is_borrowed_coercion,
+    is_loan_value,
+    parameter_join_reads,
+    provider_ref,
+}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    KIND_DERIVE_INSTANCE,
+    KIND_FN,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    READ_MOVE,
+    REF_MUT,
+    S_EXCLUSIVE,
+    is_const,
+    word,
+}
+use pkg.tir.exits.param_flag_starts
+use pkg.tir.facts.{is_value, local_in_place, only_fields, params, stored_local}
+use pkg.tir.flow.{Backward, BitArena, backward, flow}
+use pkg.tir.owned.alias.{Aliases, NOWHERE, Spot}
+use pkg.tir.path_bits.{PathBits, path_bits}
+use pkg.tir.paths.ROOT_PATH
+use pkg.tir.slots.{Operand, Use, operands, slots}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    DEFAULT_CALL,
+    DROP,
+    INTRINSIC,
+    I_ITEM,
+    LOAN_END,
+    READ,
+    REF,
+    STORE,
+    TAG_NAMES,
+}
+use pkg.tir.topo.{Topology, csr, is_await, view}
+use pkg.tir.verify.VerifyError
+use pkg.types.intern.NONE
+use pkg.types.pool.{Pool, TyData}
+
+# Copies of more than one parameter's reference meet here.
+let MANY: u32 = NONE - 1
+
+# One borrow, and what a write asks of it.
+struct Borrow:
+    at: u32
+    spot: Spot
+    # The storage it reads: its place, or for a trait value read through a
+    # reference that reference's own words. The object is held by the
+    # reference's count, so no call can change it.
+    reads: Spot
+    words: bool
+    # It reads one counted address.
+    single: bool
+    # The parameter behind whose reference its place is written, and the
+    # one it lies behind through at least one more borrow, or `NONE`.
+    param: u32
+    chained: u32
+    # The local whose own room it lies in, or `NONE`.
+    room: u32
+    # It lies in a shared cell whose payload nothing replaces.
+    fixed: bool
+    # It may not live across a suspension point.
+    ends_at_wait: bool
+
+# What a write or call may change, for [`Live.hits`].
+enum Reach:
+    # A write at instruction `i` through place `q`; `through` is the
+    # parameter whose reference `q`'s root copies, and `apart` the one
+    # whose referent it writes, apart from every other parameter's.
+    Write(i: usize, q: Spot, through: u32, apart: u32, capture: CaptureDrop)
+    # A use of what may point into a frame local.
+    Frame(local: u32)
+    # A change to the rooms of `owner`, or of every local (`any`).
+    Room(any: bool, owner: u32)
+    # A call that may write, given the locals `received` whole.
+    Call(received: List[u32])
+    Wait
+
+# Rows by key, from [`csr`].
+struct Table:
+    from: List[u32]
+    items: List[u32]
+
+fn table(n: usize, pairs: &List[(u32, u32)]) -> Table:
+    let (from, items) = csr(n, pairs)
+    Table { from, items }
+
+impl Table:
+    fn row(&self, k: u32) -> List[u32]:
+        self.items.slice(usize(self.from[usize(k)]), usize(self.from[usize(k) + 1]))
+
+    fn has(&self, k: u32) -> bool:
+        self.from[usize(k)] < self.from[usize(k) + 1]
+
+struct Live['t]:
+    b: &'t Body
+    al: &'t Aliases
+    borrows: List[Borrow]
+    # Per instruction: its borrow's number, or `NONE`.
+    bit: List[u32]
+    # The values each value lives on, and the borrows that the stores of
+    # each local put into it.
+    needs: Table
+    holds: Table
+    # Sorted (instruction, local) uses through what may point into a frame
+    # local, and into what a binding local holds.
+    frame_uses: List[(u32, u32)]
+    root_uses: List[(u32, u32)]
+    captures: CaptureDrops
+    # Per instruction: a `Drop` that writes nothing, a store that changes
+    # no read of one counted address, a call that may write, and a move
+    # that empties its place.
+    silent: List[bool]
+    trivial: List[bool]
+    may: List[bool]
+    emptying: List[bool]
+    # Per value, then per local: the `&T` parameter, stored nowhere, whose
+    # reference it may copy, `MANY` or `NONE`.
+    copies: List[u32]
+    # Per local: a reference parameter whose referent overlaps no other's
+    # (`ref.excl.params.disjoint`), and one whose referent exclusive mode
+    # lets a borrow live across a call that may write.
+    disjoint: List[bool]
+    excl: List[bool]
+    rooms: Rooms
+    # The places in locals that room pointers are read from.
+    room_places: PathBits
+    # The borrows in the blocks each instruction runs.
+    inside: Table
+    # Per sub-body its borrows, and in the open one each borrow's bit.
+    domains: List[List[u32]]
+    sub: usize = 0
+    number: List[u32]
+    record: bool = false
+    # The use each value was last visited by.
+    seen: List[u32]
+    visit: u32 = 0
+    # Borrows marked and asked: the counted test's work.
+    work: usize = 0
+    scratch: List[Operand] = []
+    ops: List[Use] = []
+    reported: Set[u32] = Set::new()
+    errs: List[VerifyError] = []
+
+## Refuses each write to a place that a live borrow reads.
+## `reference_roots` gives each value the frame local it refers into.
+## Gives the borrows it marked and asked, for the counted test.
+pub fn borrows(
+    b: &Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    pool: &Pool,
+    al: &Aliases,
+    reference_roots: &List[u32],
+    errs: &mut List[VerifyError],
+) -> usize:
+    n := b.len()
+    locals := b.local_ty.len()
+    let mut bit: List[u32] = List::filled(n, NONE)
+    let mut at: List[u32] = []
+    for i in 0..n:
+        if is_borrow(b, word(i)):
+            bit[i] = word(at.len())
+            at.push(word(i))
+    if at.is_empty():
+        return 0
+    let mut held: List[(u32, u32)] = []
+    # A parameter the body never stores into keeps its value, held by the
+    # frame. A store through its reference writes what it refers to.
+    let mut kept: List[bool] = [for f in &b.local_flags => *f & L_PARAM != 0]
+    for i in 0..n:
+        if b.tags[i] != STORE:
+            continue
+        match local_in_place(b, b.a[i]):
+            .Some(l) => kept[usize(l)] = false
+            .None => pass
+        if b.a[i] & BARE_LOCAL != 0 && is_loan_value(b, b.b[i]):
+            held.push((b.a[i] & ~BARE_LOCAL, b.b[i]))
+    holds := table(locals, &held)
+    copies := reference_copies(b, topo, pool, al, &kept)
+    rooms := reach(b, cx)
+    captures := capture_drops(b, cx, topo)
+    carries := loan_carriers(b, cx, &bit)
+    root_uses := binding_uses(b, cx, al, &holds, &carries)
+    needs := table(n, &needs_of(b, reference_roots, &carries, &holds, &bit))
+    domains := borrow_domains(b, topo, al, &bit, &needs, &holds, &root_uses)
+    let mut room_places = path_bits()
+    for i in 0..n:
+        s := al.spots[i]
+        if b.tags[i] == READ && al.local(s).is_some() && !al.has_deref(s):
+            if cx.room_pointer(b, b.a[i]):
+                _ := room_places.bind(&al.paths, s.root, s.path, 0)
+    let mut inside: List[(u32, u32)] = []
+    for k in 0..at.len():
+        let blk = topo.blk[usize(at[k])]
+        while blk != NONE:
+            owner := topo.owner[usize(blk)]
+            if owner == NONE:
+                break
+            inside.push((owner, word(k)))
+            blk = topo.blk[usize(owner)]
+    own := params(b)
+    let mut disjoint: List[bool] = List::filled(locals, false)
+    let mut excl: List[bool] = List::filled(locals, false)
+    lone := b.kind == KIND_FN || b.kind == KIND_DERIVE_INSTANCE
+    apart := lone && !b.tags.any(fn(t: &u8) -> bool: is_await(*t))
+    exclusive := !b.sub_flags.is_empty() && b.sub_flags[0] & S_EXCLUSIVE != 0
+    for k in 0..own.len():
+        l := usize(own[k])
+        if apart && kept[l] || exclusive:
+            reference := cx.local_ref_param(b.item, k, own.len())
+            disjoint[l] = reference && apart && kept[l]
+            excl[l] = reference && exclusive
+    let mut live = Live {
+        b,
+        al,
+        borrows: [for r in &at => borrow_at(b, cx, pool, al, &rooms, &captures, &kept, usize(*r))],
+        bit,
+        needs,
+        holds,
+        frame_uses: frame_reference_uses(b, topo, cx),
+        root_uses,
+        captures,
+        silent: silent_drops(b, topo, cx, pool, &rooms),
+        trivial: [for i in 0..n => trivial_store(b, cx, i)],
+        may: [for i in 0..n => may_write(b, cx, i)],
+        emptying: [for i in 0..n => b.tags[i] == READ
+        && b.b[i] == READ_MOVE
+        && cx.counted(b.ty[i])],
+        copies,
+        disjoint,
+        excl,
+        rooms,
+        room_places,
+        inside: table(n, &inside),
+        domains,
+        number: List::filled(at.len(), NONE),
+        seen: List::filled(n, 0),
+    }
+    let mut s = flow(0)
+    backward(b, &mut s, &mut live)
+    errs.append(&mut live.errs)
+    live.work
+
+fn may_write(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    tag := b.tags[i]
+    if tag == CALL:
+        return match b.callee(i):
+            .Some(c) => cx.may_write(&c)
+            .None => true
+    tag == CALL_VALUE || tag == DEFAULT_CALL || tag == INTRINSIC && b.a[i] == I_ITEM
+
+# Whether `i` stores a value with no counted leaf to a field, through no
+# variant: typed storage then keeps every counted word, and nothing is
+# released.
+fn trivial_store(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    if b.tags[i] != STORE:
+        return false
+    p := view(b, b.a[i])
+    if p.whole() || b.extra[p.to - 1] & PROJ_KIND != PROJ_FIELD:
+        return false
+    for k in p.from..p.to:
+        if b.extra[k] & PROJ_KIND == PROJ_VARIANT:
+            return false
+    match b.value_ty(b.b[i]):
+        .Some(ty) => !cx.counted(ty)
+        .None => false
+
+# Per instruction: a `Drop` that writes nothing a borrow reads. The end of
+# a local reference counts nothing, and callers lend the parameter that a
+# borrowed result forwards.
+fn silent_drops(
+    b: &Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    pool: &Pool,
+    rooms: &Rooms,
+) -> List[bool]:
+    if !b.tags.contains(&DROP):
+        return List::filled(b.len(), false)
+    origins := reference_origins(b, &element_room_reads(b, cx, &[]))
+    let mut silent = silent_ends(b, cx, pool, &origins, rooms)
+    ends := lent_ends(b, pool, &origins)
+    let lent = NONE
+    let mut starts: Set[(u32, u32)] = Set::new()
+    if borrowed_result(b):
+        lent = forwarded_parameter(b, topo).unwrap_or(NONE)
+        starts = param_flag_starts(b)
+    for i in 0..b.len():
+        if b.tags[i] != DROP:
+            continue
+        p := view(b, b.a[i])
+        # A provider outlives the body, so the end of a reference to it
+        # releases nothing.
+        let provider = false
+        match p.value():
+            .Some(v) => provider = p.whole() && provider_ref(b, usize(v))
+            .None => pass
+        forwarded := lent != NONE && lent_drop(b, topo, &starts, lent, i)
+        if ends[i] || provider || forwarded:
+            silent[i] = true
+    silent
+
+# Per value: whether a use of it keeps borrows live: a borrow, a borrowed
+# coercion of one, or a value whose type may hold a local reference. A
+# scalar read through a borrow lives on nothing.
+fn loan_carriers(b: &Body, cx: *dyn OwnCx, bit: &List[u32]) -> List[bool]:
+    let mut types: Map[u32, bool] = {}
+    let mut out: List[bool] = []
+    for i in 0..b.len():
+        if bit[i] != NONE || is_borrowed_coercion(b, word(i)):
+            out.push(true)
+            continue
+        match types.get(&b.ty[i]).copied():
+            .Some(known) => out.push(known)
+            .None =>
+                holds := cx.holds_local_ref(b.ty[i])
+                types[b.ty[i]] = holds
+                out.push(holds)
+    out
+
+# The uses through what may point into what a binding local holds: a
+# reference made there holds no count, so each is a use of the borrows in
+# it. One that names no place uses the local through an operand, which must
+# carry a loan.
+fn binding_uses(
+    b: &Body,
+    cx: *dyn OwnCx,
+    al: &Aliases,
+    holds: &Table,
+    carries: &List[bool],
+) -> List[(u32, u32)]:
+    if holds.items.is_empty():
+        return []
+    let mut found: List[FrameUse] = []
+    roots(b, cx, &mut found)
+    let mut out: List[(u32, u32)] = []
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for u in &found:
+        i := usize(u.inst)
+        if !holds.has(u.local) || u.drop_only || b.tags[i] == DROP || b.tags[i] == LOAN_END:
+            continue
+        let any = al.spots[i] != NOWHERE
+        if !any:
+            operands(b, i, &mut scratch, &mut ops)
+            for op in &ops:
+                if !is_const(op.value) && carries[usize(op.value)]:
+                    any = true
+        if any:
+            out.push((u.inst, u.local))
+    out.sort()
+    out.dedup()
+    out
+
+# The edges from each value that carries a loan to the values it lives on.
+fn needs_of(
+    b: &Body,
+    reference_roots: &List[u32],
+    carries: &List[bool],
+    holds: &Table,
+    bit: &List[u32],
+) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    for i in 0..b.len():
+        if !carries[i]:
+            continue
+        root := reference_roots.get(i).unwrap_or(NONE)
+        if root != NONE && holds.has(root):
+            for v in &holds.row(root):
+                out.push((word(i), *v))
+            continue
+        match borrowed_alias(b, word(i)):
+            .Some(alias) =>
+                out.push((word(i), alias))
+                continue
+            .None => pass
+        if bit[i] == NONE:
+            match parameter_join_reads(b, word(i)):
+                .Some(reads) =>
+                    if reads.all(fn(r) -> bool: is_borrow(b, *r)):
+                        for r in &reads:
+                            out.push((word(i), *r))
+                .None => pass
+            continue
+        match view(b, b.a[i]).root:
+            .Value(v) => out.push((word(i), v))
+            .Local(l) =>
+                for v in &holds.row(l):
+                    out.push((word(i), *v))
+            _ => pass
+    out
+
+# Per sub-body: its own borrows and those its uses reach through captured
+# bindings, in order.
+fn borrow_domains(
+    b: &Body,
+    topo: &Topology,
+    al: &Aliases,
+    bit: &List[u32],
+    needs: &Table,
+    holds: &Table,
+    root_uses: &List[(u32, u32)],
+) -> List[List[u32]]:
+    let mut seeds: List[List[u32]] = [for _ in &b.sub_root => []]
+    let mut ops: List[Operand] = []
+    for i in 0..b.len():
+        let mut row = &mut seeds[usize(topo.sub[i])]
+        row.push(word(i))
+        slots(b, i, &mut ops)
+        for op in &ops:
+            if is_value(&op.slot) && !is_const(op.value):
+                row.push(op.value)
+        match al.local(al.spots[i]):
+            .Some(l) => row.extend(holds.row(l))
+            .None => pass
+    for (i, l) in root_uses:
+        seeds[usize(topo.sub[usize(i)])].extend(holds.row(l))
+    let mut seen: List[u32] = List::filled(b.len(), NONE)
+    let mut out: List[List[u32]] = []
+    for sub in 0..seeds.len():
+        let mut found: List[u32] = []
+        while true:
+            let .Some(v) = seeds[sub].pop() else:
+                break
+            if seen[usize(v)] == word(sub):
+                continue
+            seen[usize(v)] = word(sub)
+            if bit[usize(v)] != NONE:
+                found.push(bit[usize(v)])
+            if needs.has(v):
+                seeds[sub].extend(needs.row(v))
+        found.sort()
+        out.push(found)
+    out
+
+# Per value, then per local: the `&T` parameter that nothing stores whose
+# reference it may copy or point into. Only such a copy writes a live `&T`
+# referent (`ref.excl.shared`, `ref.excl.alias.conflict`,
+# `module.rt.memory.store.shared`). Cost: the edges, each at most twice.
+fn reference_copies(
+    b: &Body,
+    topo: &Topology,
+    pool: &Pool,
+    al: &Aliases,
+    kept: &List[bool],
+) -> List[u32]:
+    n := b.len()
+    let mut copies: List[u32] = List::filled(n + b.local_ty.len(), NONE)
+    let mut grown: List[usize] = []
+    for l in 0..b.local_ty.len():
+        if kept[l]:
+            match pool.get(b.local_ty[l]):
+                .Ref(_, mutable, counted) =>
+                    if !mutable && !counted:
+                        copies[n + l] = word(l)
+                        grown.push(n + l)
+                _ => pass
+    if grown.is_empty():
+        return copies
+    let mut edges: List[(u32, u32)] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        s := al.spots[i]
+        if tag == READ && s.path == ROOT_PATH || tag == REF:
+            match al.local(s):
+                .Some(l) => edges.push((word(n) + l, word(i)))
+                .None => pass
+            match al.value(s):
+                .Some(v) => edges.push((v, word(i)))
+                .None => pass
+        else if tag == STORE:
+            match stored_local(b, i):
+                .Some((l, whole)) =>
+                    if whole && !is_const(b.b[i]):
+                        edges.push((b.b[i], word(n) + l))
+                .None => pass
+        else if tag == BREAK && b.b[i] != NONE && !is_const(b.b[i]):
+            # A scope's or loop's value, and through it a block's.
+            blk := usize(b.label_inst[usize(b.a[i])])
+            edges.push((b.b[i], word(blk)))
+            if b.tags[blk] == BLOCK && topo.owner[blk] != NONE:
+                edges.push((b.b[i], topo.owner[blk]))
+        else if tag == BLOCK && b.b[i] != NONE && !is_const(b.b[i]):
+            if topo.owner[i] != NONE:
+                edges.push((b.b[i], topo.owner[i]))
+        else if b.same_value_coercion(i) && !is_const(b.a[i]):
+            edges.push((b.a[i], word(i)))
+    by_source := table(copies.len(), &edges)
+    while true:
+        let .Some(at) = grown.pop() else:
+            break
+        for k in &by_source.row(word(at)):
+            next := usize(*k)
+            old := copies[next]
+            if old == copies[at] || old == MANY || next >= n && kept[next - n]:
+                continue
+            copies[next] = if old == NONE: copies[at] else: MANY
+            grown.push(next)
+    copies
+
+# What the walk asks of the borrow at read `r`.
+fn borrow_at(
+    b: &Body,
+    cx: *dyn OwnCx,
+    pool: &Pool,
+    al: &Aliases,
+    rooms: &Rooms,
+    captures: &CaptureDrops,
+    kept: &List[bool],
+    r: usize,
+) -> Borrow:
+    spot := al.spots[r]
+    p := view(b, b.a[r])
+    # `[$l .f .. *]`: the words are those of the reference place before the
+    # last step.
+    let words = !p.whole() && b.extra[p.to - 1] == PROJ_DEREF && cx.trait_value(b.ty[r])
+    for k in p.from..p.to:
+        if k + 1 < p.to && b.extra[k] & PROJ_KIND != PROJ_FIELD:
+            words = false
+    let reads = spot
+    if words:
+        let (parent, _) = al.paths.link(spot.path)
+        reads = Spot { root: spot.root, path: parent }
+    let chained = al.behind[r]
+    let fixed = false
+    let ends_at_wait = true
+    match p.root:
+        .Local(local) =>
+            l := usize(local)
+            if b.local_flags[l] & L_PARAM != 0:
+                chained = NONE
+            fixed = !al.has_deref(spot) && captures.immutable_cell(l)
+            reference := match pool.get(b.local_ty[l]):
+                .Ref(_, _, _) => true
+                _ => false
+            # Through a reference, or the reference a binding holds.
+            referent := reference && (p.whole() || p.first_is_deref(b))
+            ends_at_wait = !(referent || kept[l] && (words || only_fields(b, &p)))
+        .Value(v) =>
+            # An owned value is the body's alone, and the frame keeps it to
+            # its consumer, so a borrow of its own words waits with the
+            # body, as a guard's view of a scrutinee does
+            # (`flow.match.guard.borrow`). Other code may change an object
+            # behind it.
+            ends_at_wait = al.has_deref(spot) || is_borrow(b, v) || is_borrowed_coercion(b, v)
+        _ => pass
+    let room = NONE
+    if al.has_deref(spot):
+        owner := rooms.room_of(&p.root)
+        if rooms.exposed.get(usize(owner)) == .Some(false):
+            room = owner
+    Borrow {
+        at: word(r),
+        spot,
+        reads,
+        words,
+        single: cx.single_counted_address(b.ty[r]),
+        param: al.param(b, spot),
+        chained,
+        room,
+        fixed,
+        ends_at_wait,
+    }
+
+impl['t] Live['t]:
+    # A borrow of another sub-body that this one never reaches has no bit.
+    fn mark(&self, s: &mut BitArena, live: usize, k: u32, on: bool) -> void:
+        if self.number[usize(k)] != NONE:
+            s.set(live, self.number[usize(k)], on)
+
+    # A use of value `v`: it, and every borrow it lives on.
+    fn mark_uses(&mut self, v: u32, s: &mut BitArena, live: usize) -> void:
+        if is_const(v):
+            return
+        self.visit += 1
+        let mut pending = [v]
+        while true:
+            let .Some(x) = pending.pop() else:
+                break
+            i := usize(x)
+            if self.seen[i] == self.visit:
+                continue
+            self.seen[i] = self.visit
+            self.work += 1
+            if self.bit[i] != NONE:
+                self.mark(s, live, self.bit[i], true)
+            if self.needs.has(x):
+                pending.extend(self.needs.row(x))
+
+    fn mark_held(&mut self, l: u32, s: &mut BitArena, live: usize) -> void:
+        for v in &self.holds.row(l):
+            self.mark_uses(*v, s, live)
+
+    # Reports `x` for the first live borrow that `how` reaches.
+    fn check(&mut self, x: u32, s: &mut BitArena, live: usize, how: Reach) -> void:
+        if !self.record || self.reported.contains(&x):
+            return
+        row := s.row(live)
+        for at in 0..row.len():
+            let bits = row[at]
+            while bits != 0:
+                k := self.domains[self.sub][at * 64 + usize(bits.trailing_zeros())]
+                bits &= bits - 1
+                self.work += 1
+                r := self.borrows[usize(k)].at
+                if r == x || !self.hits(&self.borrows[usize(k)], &how):
+                    continue
+                _ := self.reported.insert(x)
+                place := match self.b.decode_place(self.b.a[usize(r)]):
+                    .Some(p) => p.text()
+                    .None => "a malformed place"
+                name := TAG_NAMES[usize(self.b.tags[usize(x)])]
+                what := "a borrow of $place lives across `$name` at %$x"
+                self.errs.push(VerifyError { invariant: 23, inst: r, what })
+                return
+
+    fn hits(&self, r: &Borrow, how: &Reach) -> bool:
+        match how:
+            .Write(i, q, through, apart, capture) => self.written(r, i, q, through, apart, &capture)
+            .Frame(l) => self.al.local(r.spot) == .Some(l)
+            .Room(any, owner) => r.room != NONE && (any || r.room == owner)
+            .Call(received) =>
+                if r.words || r.param == NONE || self.frozen(r.param):
+                    return false
+                !self.excl[usize(r.param)] || received.contains(&r.param)
+            .Wait => r.ends_at_wait
+
+    # Whether nothing but a copy of `&T` parameter `l`'s own reference
+    # writes its live referent.
+    fn frozen(&self, l: u32) -> bool:
+        self.copies[self.b.len() + usize(l)] == l
+
+    fn copy_of(&self, s: Spot) -> u32:
+        match self.al.local(s):
+            .Some(l) => return self.copies[self.b.len() + usize(l)]
+            .None => pass
+        match self.al.value(s):
+            .Some(v) => self.copies[usize(v)]
+            .None => NONE
+
+    # Whether the write at `i` through `q` changes what borrow `r` reads.
+    fn written(
+        &self,
+        r: &Borrow,
+        i: usize,
+        q: Spot,
+        through: u32,
+        apart: u32,
+        capture: &CaptureDrop,
+    ) -> bool:
+        al := self.al
+        p := r.spot
+        if self.trivial[i] && r.single:
+            return false
+        # A write through the borrow's own value, into the buffer its list
+        # header names or the referent its reference names, keeps that
+        # value as it is.
+        if al.value(q) == .Some(r.at):
+            return false
+        # A shared cell that nothing replaces holds its payload whatever a
+        # write through another root does.
+        if r.fixed && p.root != q.root:
+            return false
+        if self.in_other_frame(p, q):
+            return false
+        if r.chained != NONE && self.frozen(r.chained):
+            if through != r.chained && through != MANY:
+                return false
+        if apart != NONE && r.param != NONE && r.param != apart && self.disjoint[usize(r.param)]:
+            return false
+        if r.param != NONE && self.frozen(r.param):
+            if through != r.param && through != MANY:
+                return false
+            # On through the borrowed place's own value, which it keeps.
+            if q.root == p.root && al.paths.after(p.path, q.path) == .Some(PROJ_DEREF):
+                return false
+        if p.root == q.root && capture.preserves(al.starts_deref(p)):
+            return false
+        al.overlap(r.reads, q)
+
+    # A buffer's room is heap memory, and the storage that holds the buffer
+    # is its one owner (`module.rt.buffer.not-copyable`): a write to the
+    # frame storage of a local leaves an element of a room as it was, unless
+    # the local holds that room's buffer. `Reach.Room` ends a borrow of an
+    # element at each write that may reach its room.
+    fn in_other_frame(&self, p: Spot, q: Spot) -> bool:
+        al := self.al
+        let .Some(v) = al.value(p) else:
+            return false
+        if al.local(q).is_none() || al.has_deref(q) || !al.starts_deref(p):
+            return false
+        read := al.rooms[usize(v)]
+        read != NONE && al.spots[usize(read)].root != q.root
+
+    fn writes(&self, i: usize) -> bool:
+        tag := self.b.tags[i]
+        (
+            tag == STORE
+            || tag == DROP && !self.silent[i]
+            || tag == READ && self.emptying[i]
+            || tag == REF && self.b.b[i] & REF_MUT != 0
+        )
+
+    fn write(&mut self, x: u32, s: &mut BitArena, live: usize) -> void:
+        i := usize(x)
+        al := self.al
+        q := al.spots[i]
+        # One dereference behind a reference parameter reaches no other such
+        # parameter's referent (`ref.excl.params.disjoint`).
+        let apart = al.param(self.b, q)
+        if apart != NONE && !(self.disjoint[usize(apart)] && al.one_deref(q)):
+            apart = NONE
+        through := self.copy_of(q)
+        capture := self.captures.at(i)
+        self.check(x, s, live, .Write(i, q, through, apart, capture))
+
+impl['t] Backward for Live['t]:
+    fn open(&mut self, sub: usize, s: &mut BitArena) -> void:
+        for k in &self.domains[self.sub]:
+            self.number[usize(*k)] = NONE
+        self.sub = sub
+        let bit: u32 = 0
+        for k in &self.domains[sub]:
+            self.number[usize(*k)] = bit
+            bit += 1
+        s.words = (usize(bit) + 63) / 64
+
+    fn recording(&mut self, record: bool) -> void:
+        self.record = record
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        i := usize(x)
+        if self.bit[i] != NONE:
+            self.mark(s, live, self.bit[i], false)
+        if !self.record:
+            return
+        q := self.al.spots[i]
+        writes := q != NOWHERE && self.writes(i)
+        if writes:
+            self.write(x, s, live)
+        let k = self.frame_uses.partition_point(fn(u): u._0 < x)
+        while k < self.frame_uses.len() && self.frame_uses[k]._0 == x:
+            local := self.frame_uses[k]._1
+            self.check(x, s, live, .Frame(local))
+            k += 1
+        # A room a local owns is part of its storage: a write at a place
+        # its pointer is read from, and what `reach` marks, changes it.
+        let owner = NONE
+        if writes && !self.room_places.aliases(&self.al.paths, q.root, q.path).is_empty():
+            owner = self.al.local(q).unwrap_or(NONE)
+        any := self.rooms.at[i]
+        if any || owner != NONE:
+            self.check(x, s, live, .Room(any, owner))
+        if self.may[i]:
+            let mut received: List[u32] = []
+            operands(b, i, &mut self.scratch, &mut self.ops)
+            for op in &self.ops:
+                v := usize(op.value)
+                if !is_const(op.value) && b.tags[v] == READ && b.a[v] & BARE_LOCAL != 0:
+                    received.push(b.a[v] & ~BARE_LOCAL)
+            self.check(x, s, live, .Call(received))
+
+    fn ran(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        for k in &self.inside.row(x):
+            self.mark(s, live, *k, false)
+
+    fn uses(&mut self, b: &Body, v: u32, s: &mut BitArena, live: usize) -> void:
+        self.mark_uses(v, s, live)
+
+    # Besides its operands, `x` uses the borrows in the binding local it
+    # reads through. A whole store into one reads nothing of it.
+    fn reads(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        i := usize(x)
+        match self.al.local(self.al.spots[i]):
+            .Some(l) =>
+                if b.tags[i] != STORE || b.a[i] & BARE_LOCAL == 0:
+                    self.mark_held(l, s, live)
+            .None => pass
+        let k = self.root_uses.partition_point(fn(u): u._0 < x)
+        while k < self.root_uses.len() && self.root_uses[k]._0 == x:
+            local := self.root_uses[k]._1
+            self.mark_held(local, s, live)
+            k += 1
+        if is_await(b.tags[i]):
+            self.check(x, s, live, .Wait)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.own.draft.{TEXT, draft}
+    use pkg.tir.body.{Proj, READ_BORROW}
+    use pkg.tir.owned.borrows_cases.{RAW, Types, WRITER, lend, types}
+    use pkg.tir.owned.rows_cases.{accept, refuse, rejects}
+
+    it("a write to what a live borrow reads is refused"):
+        t := types()
+        refuse(t.crossing(fn(d, l): d.put(l, [.Field(0)], d.make(TEXT))), "lives across `Store`")
+        refuse(t.crossing(fn(d, l): d.b.set(l, d.make(TEXT), 1)), "lives across `Store`")
+        refuse(t.crossing(fn(d, l): _ := d.drop_local(l)), "lives across `Drop`")
+        refuse(t.crossing(fn(d, l): d.eat(d.b.get(l, READ_MOVE, TEXT, 1))), "lives across `Read`")
+        refuse(t.crossing(fn(d, l): _ := lend(d, l, [], REF_MUT, t.unique)), "lives across `Ref`")
+
+    it("a write elsewhere, a read and a shared reference are not"):
+        t := types()
+        accept(t.crossing(fn(d, l): d.put(l, [.Field(1)], d.make(TEXT))))
+        accept(t.crossing(fn(d, l): d.eat(d.copy(l, TEXT))))
+        accept(t.crossing(fn(d, l): _ := lend(d, l, [], 0, t.shared)))
+        accept(t.crossing(fn(d, _l): _ := d.call(WRITER, [], 0)))
+
+    it("a borrow ends at its last use on each path"):
+        t := types()
+        for arm in [true, false]:
+            let mut d = draft()
+            c := d.param(0)
+            l := d.local(TEXT)
+            r := d.part(l, [.Field(0)], READ_BORROW, TEXT)
+            d.choose(
+                c,
+                fn(d):
+                    d.put(l, [.Field(0)], d.make(TEXT))
+                    if arm:
+                        d.look(r)
+                , fn(d): d.look(r)
+            )
+            d.put(l, [.Field(0)], d.make(TEXT))
+            found := t.found(&d.body(), box(t.facts()))._0
+            rejects(found, if arm: "lives across `Store`" else: "")
+
+    it("a write late in a loop meets the next round's use"):
+        t := types()
+        for inside in [true, false]:
+            let mut d = draft()
+            c := d.param(0)
+            l := d.local(TEXT)
+            outer := d.part(l, [.Field(0)], READ_BORROW, TEXT)
+            d.repeat(c, fn(d):
+                r := if inside: d.part(l, [.Field(0)], READ_BORROW, TEXT) else: outer
+                d.look(r)
+                d.put(l, [.Field(0)], d.make(TEXT))
+            )
+            found := t.found(&d.body(), box(t.facts()))._0
+            rejects(found, if inside: "" else: "lives across `Store`")
+
+    it("a use of a borrow's own part keeps the whole live"):
+        t := types()
+        let mut d = draft()
+        l := d.local(TEXT)
+        r := d.part(l, [.Field(0)], READ_BORROW, TEXT)
+        part := d.of(r, [.Field(1)], READ_BORROW, TEXT)
+        d.b.set(l, d.make(TEXT), 1)
+        d.look(part)
+        refuse(t.found(&d.body(), box(t.facts()))._0, "lives across `Store`")
+
+    it("a binding local keeps the borrow of each of its stores"):
+        t := types()
+        for first in [true, false]:
+            let mut d = draft()
+            c := d.param(0)
+            a := d.local(TEXT)
+            b := d.local(TEXT)
+            view := d.binding(TEXT)
+            d.choose(
+                c,
+                fn(d): d.b.set(view, d.part(a, [.Field(0)], READ_BORROW, TEXT), 1),
+                fn(d): d.b.set(view, d.part(b, [.Field(0)], READ_BORROW, TEXT), 1)
+            )
+            d.b.set(if first: a else: b, d.make(TEXT), 1)
+            d.look(d.b.get(view, READ_BORROW, TEXT, 1))
+            refuse(t.found(&d.body(), box(t.facts()))._0, "lives across `Store`")
+
+    it("a call that may write ends a borrow behind a mutable reference"):
+        t := types()
+        for ty in [t.unique, t.shared]:
+            found := t.behind(ty, t.unique, fn(d, _p, _q): _ := d.call(WRITER, [], 0))
+            rejects(found, if ty == t.unique: "lives across `Call`" else: "")
+
+    it("exclusive mode keeps a borrow across a call not given the reference"):
+        t := types()
+        for given in [true, false]:
+            let mut d = draft()
+            p := d.param(t.unique)
+            r := d.part(p, [.Deref, .Field(0)], READ_BORROW, TEXT)
+            _ := d.call(WRITER, if given: [d.copy(p, t.unique)] else: [], 0)
+            d.look(r)
+            let mut b = d.body()
+            b.sub_flags[0] |= S_EXCLUSIVE
+            let mut cx = t.facts()
+            cx.ref_params = true
+            rejects(t.found(&b, box(cx))._0, if given: "lives across `Call`" else: "")
+
+    it("only the parameter or a copy writes behind a shared reference"):
+        t := types()
+        f := [Proj.Deref, Proj.Field(0)]
+        accept(t.behind(t.shared, t.unique, fn(d, _p, q): d.put(q, f.clone(), d.make(TEXT))))
+        refuse(
+            t.behind(t.shared, t.unique, fn(d, p, _q): d.put(p, f.clone(), d.make(TEXT))),
+            "lives across `Store`",
+        )
+        refuse(
+            t.behind(
+                t.shared,
+                t.unique,
+                fn(d, p, _q): d.put_at(d.copy(p, TEXT), f.clone(), d.make(TEXT))
+            ),
+            "lives across `Store`",
+        )
+        # On through what the borrow itself holds.
+        accept(
+            t.behind(
+                t.shared,
+                t.unique,
+                fn(d, p, _q): d.put(p, [.Deref, .Field(0), .Deref], d.make(TEXT))
+            )
+        )
+
+    it("a copy that may be either parameter's writes behind both"):
+        t := types()
+        found := t.behind(t.shared, t.shared, fn(d, p, q):
+            c := d.param(0)
+            either := d.binding(t.shared)
+            d.choose(
+                c,
+                fn(d): d.b.set(either, d.copy(p, t.shared), 1),
+                fn(d): d.b.set(either, d.copy(q, t.shared), 1)
+            )
+            d.put(either, [.Deref, .Field(0)], d.make(TEXT))
+        )
+        refuse(found, "lives across `Store`")
+
+    it("a suspension ends a borrow of what other code may change"):
+        t := types()
+        for (proj, ends) in [
+            ([Proj.Field(0)], false),
+            ([Proj.Variant(0), Proj.Field(0)], false),
+            ([Proj.Deref, Proj.Field(0)], true),
+        ]:
+            let mut d = draft()
+            v := d.make(TEXT)
+            r := d.of(v, proj, READ_BORROW, TEXT)
+            d.wait()
+            d.look(r)
+            _ := d.drop_value(v)
+            found := t.found(&d.body(), box(t.facts()))._0
+            rejects(found, if ends: "lives across `Await`" else: "")
+        refuse(t.crossing(fn(d, _l): d.wait()), "lives across `Await`")
+        # A parameter the body never stores is the frame's own.
+        for stored in [true, false]:
+            let mut d = draft()
+            p := d.param(TEXT)
+            if stored:
+                d.b.set(p, d.make(TEXT), 1)
+            r := d.part(p, [.Field(0)], READ_BORROW, TEXT)
+            d.wait()
+            d.look(r)
+            found := t.found(&d.body(), box(t.facts()))._0
+            rejects(found, if stored: "lives across `Await`" else: "")
+
+    it("a room borrow crosses what is given no address into the room"):
+        t := types()
+        accept(t.in_room(fn(d, _o, _a): _ := d.call(WRITER, [], 0)))
+        accept(
+            t.in_room(fn(d, _o, _a):
+                l := d.local(TEXT)
+                _ := d.call(WRITER, [lend(d, l, [], REF_MUT, t.unique)], 0)
+            )
+        )
+
+    it("a room borrow ends at each change of its room"):
+        t := types()
+        refuse(t.in_room(fn(d, _o, a): _ := d.call(WRITER, [a], 0)), "lives across `Call`")
+        refuse(
+            t.in_room(fn(d, _o, _a): _ := d.call(RAW, [d.b.const_value(0, 1)], 0)),
+            "lives across `Call`",
+        )
+        refuse(t.in_room(fn(d, o, _a): d.put(o, [.Field(0)], d.make(TEXT))), "lives across `Store`")
+        refuse(
+            t.in_room(fn(d, o, _a): _ := lend(d, o, [], REF_MUT, t.unique)),
+            "lives across `Ref`",
+        )
+
+    it("the end of a reference into what a parameter lends writes nothing"):
+        t := types()
+        for (ty, stores, ends) in [(t.shared, 1, false), (t.counted, 1, true), (t.shared, 2, true)]:
+            let mut d = draft()
+            p := d.param(ty)
+            r := d.binding(t.shared)
+            for _ in 0..stores:
+                d.b.set(r, lend(&mut d, p, [.Deref, .Field(0)], 0, t.shared), 1)
+            held := d.b.get(r, READ_BORROW, t.shared, 1)
+            _ := d.drop_local(r)
+            d.look(held)
+            found := t.found(&d.body(), box(t.facts()))._0
+            rejects(found, if ends: "lives across `Drop`" else: "")
+
+    it("borrows used one by one take linear work"):
+        t := types()
+        fn work(t: &Types, n: usize) -> usize:
+            let mut d = draft()
+            l := d.local(TEXT)
+            for _ in 0..n:
+                d.look(d.part(l, [.Field(0)], READ_BORROW, TEXT))
+                d.put(l, [.Field(0)], d.make(TEXT))
+            let (errs, work) = t.found(&d.body(), box(t.facts()))
+            assert_equal(errs.len(), 0)
+            work
+        small := work(&t, 50)
+        assert(work(&t, 500) <= small * 11, "50 borrows take $small")

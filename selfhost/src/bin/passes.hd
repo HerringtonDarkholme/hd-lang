@@ -16,7 +16,8 @@
 #
 # With `--judge` the owned verifier (`pkg.tir.owned`) judges what the pass
 # gives, whether or not it is Rust's: for each of its rules, the outputs
-# that meet it, how many of those the pass changed, and those it refuses.
+# that meet it, how many of those the pass changed and how many have a
+# borrow, and those it refuses.
 #
 # To add a pass, name it in a `ported` function: one that runs it on `b`,
 # asking `r.answers`, and gives its value's words.
@@ -131,6 +132,8 @@ fn replay(r: &mut Recording) -> Outcome:
 struct RuleTally:
     holds: usize = 0
     changed: usize = 0
+    # Those whose output has a borrow.
+    lends: usize = 0
     refused: usize = 0
     first: string = ""
     reasons: Map[string, usize] = {}
@@ -142,9 +145,11 @@ fn judge_one(rules: &mut Map[string, RuleTally], r: &mut Recording) -> void:
     rust := read_body(r.output.clone(), &mut r.pool, &mut r.paths)
     let words: List[(string, Word)] = []
     let changed = false
+    let lends = false
     match judge(r, &mut b, rust):
-        .Rules(did, found) =>
+        .Rules(did, has, found) =>
             changed = did
+            lends = has
             words = found
         .Declined(why) => words = [("the pass", .Open(why))]
     for (rule, said) in words:
@@ -157,6 +162,8 @@ fn judge_one(rules: &mut Map[string, RuleTally], r: &mut Recording) -> void:
                 t.holds += 1
                 if changed:
                     t.changed += 1
+                if lends:
+                    t.lends += 1
             .Broken(what) =>
                 if t.refused == 0:
                     t.first = "${r.item}, wasm${r.width}, $what"
@@ -164,7 +171,9 @@ fn judge_one(rules: &mut Map[string, RuleTally], r: &mut Recording) -> void:
             .Open(why) => *t.reasons.get_or_insert(why, 0) += 1
 
 fn report_rule(name: string, t: &RuleTally) -> void $ Console:
-    println("$name: ${t.holds} hold, ${t.changed} of them changed, ${t.refused} refused")
+    println(
+        "$name: ${t.holds} hold, ${t.changed} of them changed, ${t.lends} with a borrow, ${t.refused} refused",
+    )
     if t.refused > 0:
         println("    first: ${t.first}")
     for (why, n) in &t.reasons:
