@@ -20,3 +20,9 @@ pub let INITIALIZATION: u8 = 6
 ## The facts of a function, at the function's node. The bytes say a default's
 ## kind, as the body is checked as one.
 pub let FACTS: u8 = 7
+## The facts of one place of a declaration, or of none, that only their
+## errors are checked for, at the node of the first (`check.declared`). The
+## kind is as for `FACTS`. No program calls the body.
+pub let DECLARATION_FACTS: u8 = 8
+## The calls of `annotate` on a declaration, at its node, checked likewise.
+pub let ANNOTATE_CHECK: u8 = 9

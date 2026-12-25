@@ -18,7 +18,15 @@
 ## solve for each time a goal needs a unit not read yet.
 use std.collections.Set
 use pkg.check.normal.rigid
-use pkg.resolve.item.{DELEGATED, DERIVATION, DERIVED, Item, TUPLE_TEMPLATE, UNION_TEMPLATE}
+use pkg.resolve.item.{
+    DELEGATED,
+    DERIVATION,
+    DERIVED,
+    is_template,
+    Item,
+    TUPLE_TEMPLATE,
+    UNION_TEMPLATE,
+}
 use pkg.resolve.state.{STATIC_LIFETIME, Unit}
 use pkg.types.answer.{Answer, Evidence, NO_PROOF, Proofs, proofs}
 use pkg.types.canon.{IMPLEMENTS, INSTANTIATIONS, TraitRef}
@@ -403,6 +411,14 @@ impl Bounds:
                 bound := pool.intern_ty(&.TraitValue(owner, args, []))
                 self_ty := pool.intern_ty(&.Param(owner, 0))
                 self.add_bound(self_ty, bound)
+            # A template's `T` has the structure protocol, and the derived
+            # trait through the instance (`annot.template.qualified-self`).
+            .Impl(data) if is_template(data.kind) =>
+                pool := &mut self.u.names.pool
+                structure := pool.bare_trait(self.u.names.known.structure)
+                derived := pool.intern_ty(&.TraitValue(data.trait_def, data.trait_args, []))
+                self.add_bound(data.self_ty, structure)
+                self.add_bound(data.self_ty, derived)
             _ => pass
         for k in 0..gs.len():
             if gs[k].row || gs[k].lifetime || gs[k].const_type.is_some():
@@ -410,6 +426,22 @@ impl Bounds:
             t := self.u.names.pool.intern_ty(&.Param(owner, u16(first + k)))
             for b in &gs[k].bounds:
                 self.add_bound(t, *b)
+
+    ## Whether an assumed bound gives `t` the trait `trait_`: one probe.
+    pub fn bounded(&self, t: u32, trait_: u32) -> bool:
+        self.env.first_clause(t, trait_).is_some()
+
+    ## The first argument that each assumed bound of `t` on `trait_` gives the
+    ## trait. Cost: one visit of each bound of `t`.
+    pub fn clause_keys(&mut self, t: u32, trait_: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        match self.env.clauses_of(t):
+            .Some(all) =>
+                for i in all:
+                    if self.env.clause_trait[*i] == trait_:
+                        out.push(self.u.names.pool.list_at(self.env.clause_args[*i], 0))
+            .None => pass
+        out
 
     ## The method `name` that the assumed bounds of `t` give it: the first
     ## clause whose trait declares it, that trait with its arguments, and
@@ -438,6 +470,15 @@ impl Bounds:
             return .None
         let (i, method) = self.methods.get(&(t, name)).copied()?
         .Some((i, self.env.clause_trait[i], self.env.clause_args[i], method))
+
+    ## The assumed bound of `t` by the trait `trait_`: `.None` without one,
+    ## and with two, whose arguments differ. Cost: the bounds of `t`.
+    pub fn clause_of(&mut self, t: u32, trait_: u32) -> usize?:
+        clauses := self.env.clauses_of(t)?
+        found := [for i in clauses if self.env.clause_trait[*i] == trait_ => *i]
+        if found.len() != 1:
+            return .None
+        .Some(found[0])
 
     # The clause of a declared bound, then those of its supertraits, depth
     # first in declared order (`add_bound`). A header's bounds carry their
@@ -573,9 +614,15 @@ impl Bounds:
                 .Proves(Proved { choice: (CHOICE_BUILTIN, 1 + BUILTIN_COPY), learned, by: .None })
             _ => .Unsure
 
-    ## The type that the implementation of the proof `p` binds `assoc` to.
+    ## The type that the implementation, or the bound, of the proof `p` binds `assoc` to.
     pub fn binding(&mut self, p: &Proved, assoc: u32) -> u32?:
-        let (row, args) = p.by?
+        let .Some((row, args)) = p.by else:
+            if p.choice._0 != CHOICE_BOUND:
+                return .None
+            for (k, t) in &self.env.clause_bindings[usize(p.choice._1)]:
+                if k == assoc:
+                    return .Some(t)
+            return .None
         table := self.view.units.get(&row.module)?.table
         at := usize(row.row)
         for (k, t) in &table.assoc[at]:

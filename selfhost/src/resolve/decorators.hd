@@ -501,6 +501,18 @@ pub fn fact_lines(l: &mut Lower, n: usize) -> List[usize]:
             .None => pass
     out
 
+## The expressions of the `annotate` lines before `n`, which the compiler
+## reads and which attach nothing.
+pub fn annotate_lines(l: &mut Lower, n: usize) -> List[usize]:
+    let mut out: List[usize] = []
+    for d in decorators(l, n):
+        if decorator_def(l, d) != .Some(l.names.known.annotate):
+            continue
+        match l.src.first_child(d):
+            .Some(e) => out.push(e)
+            .None => pass
+    out
+
 ## Whether a function has a line that attaches a value.
 pub fn has_facts(l: &mut Lower, n: usize) -> bool:
     !fact_lines(l, n).is_empty()
@@ -937,7 +949,7 @@ fn check_cfg(l: &mut Lower, f: usize, k: u16) -> void:
 
 # Whether an expression of this form can never have a list type
 # (`annot.line.right.not-list`).
-fn never_a_list(k: u16) -> bool:
+pub fn never_a_list(k: u16) -> bool:
     (
         k == LITERAL_EXPR
         || k == STRING_EXPR

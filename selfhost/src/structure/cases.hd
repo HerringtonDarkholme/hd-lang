@@ -1,0 +1,561 @@
+## Tests of the generated `Structure` bodies, over the declarations of
+## `std.meta` and a target of each shape.
+use std.collections.Set
+use std.testing.{assert, assert_equal}
+use pkg.resolve.item.{decode_items, encode_items}
+use pkg.resolve.names.{HIDDEN, MEMBER, Names, VARIANT}
+use pkg.resolve.src.Src
+use pkg.resolve.unit.{UnitOut, build_unit}
+use pkg.resolve.uses.UseRoots
+use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
+use pkg.structure.gen.{Counted, context, hidden_method}
+use pkg.structure.methods.{
+    Generated,
+    GeneratedBody,
+    counted_build,
+    derivation,
+    generated_body,
+    supplied,
+    supplied_root,
+}
+use pkg.structure.target.{Mem, Shared, Target, Var, tuple_target, union_target}
+use pkg.tir.view as tir_view
+use pkg.tir.wire.write_body
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, I32, STRING}
+
+let META: string = """use std.collections.list.List
+use std.core.Result
+
+pub trait Inspectable:
+    fn runtime_type(&self) -> i32
+
+pub struct Facts:
+    pub items: *List[*dyn Inspectable]
+
+pub enum SelfRef:
+    Absent
+    Optional
+    Required
+
+pub struct Member:
+    pub name: string
+    pub position: usize
+    pub facts: Facts
+    pub doc: string?
+    pub embedded: bool
+    pub positional: bool
+    pub self_ref: SelfRef
+
+pub struct VariantInfo:
+    pub name: string
+    pub index: usize
+    pub facts: Facts
+    pub doc: string?
+    pub type_doc: string?
+    pub of_data: bool
+    pub positional: usize
+    pub named: usize
+    pub included_positional: usize
+    pub shared: List[(string, *dyn Inspectable)]
+    pub self_ref: SelfRef
+
+pub type Field[S, F] = *FieldRecord[S, F]
+
+pub struct FieldRecord[S, F]:
+    pub info: Member
+    hd_get: fn(&S) -> &F
+    hd_has_default: bool
+    hd_default: fn() -> F?
+
+pub type Variant[S] = *VariantRecord[S]
+
+pub struct VariantRecord[S]:
+    pub info: VariantInfo
+    hd_holds: fn(&S) -> bool
+
+pub type Key[S] = *KeyRecord[S]
+
+pub struct KeyRecord[S]:
+    pub info: Member
+    hd_type: fn(S) -> bool
+
+pub type Members[S] = *MembersRecord[S]
+
+pub struct MembersRecord[S]:
+    pub infos: List[Member]
+    hd_keys: List[Key[S]]
+
+pub trait Walker[S, 's]:
+    type Error
+    fn data_variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
+    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
+    fn data_member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]
+    fn member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]
+    fn rest[T](&mut self, h: Field[S, List[T]], items: &'s List[T]) -> Result[void, Self::Error]
+
+pub trait Describer[S]:
+    type Error
+    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]
+    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]
+
+pub trait Source[S]:
+    type Error
+    fn data_variant(&mut self, choice: Variant[S]) -> Result[Variant[S], Self::Error]
+    fn variant(&mut self, choices: &List[Variant[S]]) -> Result[Variant[S], Self::Error]
+    fn next(&mut self, members: Members[S]) -> Result[Key[S]?, Self::Error]
+    fn data_member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
+    fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]
+    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, Self::Error]
+"""
+
+# The targets of the tests: a struct, a generic struct, enums and a newtype.
+let APP: string = """## The user.
+struct User:
+    ## The name.
+    name: string
+    age: i32 = 3
+
+struct Pair[A, B]:
+    a: A
+    b: B
+
+## A shape.
+enum Shape(sides: i32):
+    ## Round.
+    Circle(r: i32) -> Shape(0)
+    Box(w: i32, h: i32) -> Shape(4)
+    Empty -> Shape(0)
+
+enum Never:
+    pass
+
+type Meters(i32)
+"""
+
+# The unit of the module `app`, over `std.meta`, and its declarations.
+fn built() -> UnitOut:
+    let mut mods: List[ModIn] = []
+    let mut answers = Answers {}
+    for (path, text) in [
+        ("std.collections.list", "pub struct List[T]:\n    len: usize\n"),
+        ("std.core", ""),
+        ("std.meta", META),
+        ("app", APP),
+    ]:
+        src := box(Src::new(mods.len(), text.bytes().collect()))
+        mods.push(
+            ModIn {
+                path,
+                with_tests: false,
+                src,
+                roots: UseRoots { pkg: "app", base: "app", floor: "app" },
+            },
+        )
+        answers.unit[path] = "app"
+        answers.usable[path] = true
+    let mut unit = UnitIn { path: "app", mods, answers }
+    out := build_unit(&mut unit, new_store())
+    # A declaration that does not parse is no item.
+    assert_equal(out.modules[out.modules.len() - 1].len(), 5)
+    assert_equal([for d in &out.diags.rows => d.message], [])
+    assert_equal([for d in &out.use_diags.rows => d.message], [])
+    out
+
+# The type `name` of `app` with `args`.
+fn app(names: *mut Names, name: string, args: List[u32]) -> u32:
+    list := names.pool.list(&args)
+    names.pool.intern_ty(&.Adt(.Declared(names.item("app", name)), list))
+
+fn mem(name: string, position: usize, ty: u32) -> Mem:
+    Mem { name, declared: name, position, ty }
+
+# The struct `User`, whose `age` has a default.
+fn user(names: *mut Names) -> Target:
+    let mut age = mem("age", 1, u32(I32))
+    age.has_default = true
+    members := [mem("name", 0, u32(STRING)), age]
+    var := Var { name: "User", index: 0, def: names.item("app", "User"), shape: .Data, members }
+    Target { ty: app(names, "User", []), name: "User", vars: [var] }
+
+# The enum `Shape`, with three variants and a shared field.
+fn shape(names: *mut Names) -> Target:
+    owner := names.item("app", "Shape")
+    let mut vars: List[Var] = []
+    for (name, members) in [
+        ("Circle", [mem("r", 0, u32(I32))]),
+        ("Box", [mem("w", 0, u32(I32)), mem("h", 1, u32(I32))]),
+        ("Empty", []),
+    ]:
+        def := names.child(owner, VARIANT, name)
+        global := names.child(def, HIDDEN, "sides")
+        shared := [Shared { name: "sides", global, ty: u32(I32) }]
+        vars.push(Var { name, index: vars.len(), def, shape: .Enum, members, shared })
+    Target { ty: app(names, "Shape", []), name: "Shape", vars }
+
+fn plain(t: Target) -> Target:
+    t
+
+# What the bodies of the method `kind` of the target that `make` gives, as
+# `edit` leaves it, say: each body's name and text.
+fn texts(
+    kind: string,
+    make: fn(*mut Names) -> Target,
+    edit: fn(Target) -> Target,
+) -> List[(string, string)]:
+    u := built()
+    names := u.unit.names
+    t := edit(make(names))
+    cx := context(names, fn(d: u32): u.unit.item(d), &t)
+    method := names.child(names.known.structure, MEMBER, kind)
+    let mut made: Generated = Generated {}
+    match names.pool.adt(t.ty):
+        .Some((owner, _)) if names.module_of(owner) == "app" =>
+            let mut asked: Set[u32] = Set::new()
+            _ := asked.insert(method)
+            made = derivation(&cx, &t, owner, &asked)
+        _ =>
+            let .Some((body, helpers)) = supplied(&cx, &t, method) else:
+                panic("`$kind` is not generated")
+            made.bodies = [body]
+            made.bodies.extend(helpers.bodies)
+            made.items = helpers.items
+    let mut out: List[(string, string)] = []
+    for b in &made.bodies:
+        let .Some(bytes) = write_body(b, &names.pool, &names.paths) else:
+            panic("a generated body has no wire form")
+        out.push((names.paths.segment(b.item), tir_view.read(bytes)))
+    out
+
+# What the text of one body does, in order: the protocol methods and the
+# generated methods it calls, the declared defaults it runs, the variants and
+# structs it makes for the target, and its panics.
+fn steps(text: string) -> List[string]:
+    let mut out: List[string] = []
+    for line in text.split("\n"):
+        let .Some(at) = line.find(" = ") else:
+            continue
+        step := line.slice(at + 3, line.len())
+        for (mark, end) in [
+            ("Call std/meta/", " for"),
+            ("Call app/", "[]"),
+            ("Call std/meta/Structure.structure tuple.", "["),
+            ("Call std/rt.bytes/panic_with[] (", ")"),
+            ("DefaultCall [app/", " "),
+            ("Call std/ops/", " for"),
+        ]:
+            if step.starts_with(mark):
+                rest := step.slice(mark.len(), step.len())
+                shown := rest.slice(0, rest.find(end).unwrap_or(rest.len()))
+                if !shown.starts_with("Structure.structure tuple"):
+                    out.push(shown)
+    out
+
+# The steps of the method `kind` itself.
+fn body_steps(
+    kind: string,
+    make: fn(*mut Names) -> Target,
+    edit: fn(Target) -> Target,
+) -> List[string]:
+    all := texts(kind, make, edit)
+    steps(all[0]._1)
+
+tests:
+    it("walks a struct's members in order, each lent with its handle"):
+        # `annot.walk.enum-members`, `annot.structure.protocol-ref`.
+        assert_equal(
+            body_steps("walk", user, plain),
+            [
+                "User.structure handle 0",
+                "Walker.data_variant",
+                "User.structure handle 0 0",
+                "Walker.data_member",
+                "User.structure handle 0 1",
+                "Walker.data_member",
+            ],
+        )
+        text := texts("walk", user, plain)[0]._1
+        assert(text.contains("Ref local [*%0 .0] : &string"), reason=text)
+        assert(text.contains("Ref local [*%0 .1] : &i32"), reason=text)
+
+    it("walks only the members of the variant that the value holds"):
+        # `annot.walk.enum-match`.
+        text := texts("walk", shape, plain)[0]._1
+        assert_equal(
+            steps(text),
+            [
+                "Shape.structure handle 0",
+                "Walker.variant",
+                "Shape.structure handle 0 0",
+                "Walker.member",
+                "Shape.structure handle 1",
+                "Walker.variant",
+                "Shape.structure handle 1 0",
+                "Walker.member",
+                "Shape.structure handle 1 1",
+                "Walker.member",
+                "Shape.structure handle 2",
+                "Walker.variant",
+            ],
+        )
+        assert_equal(text.split("Read borrow [*%0]").count(), 2, reason=text)
+        assert(text.contains("Ref local [*%0 as #1 .1] : &i32"), reason=text)
+
+    it("describes every variant in order, without a value"):
+        # `annot.describe.order`.
+        found := body_steps("describe", shape, plain)
+        assert_equal(
+            [for s in &found if s.starts_with("Describer") => *s],
+            [
+                "Describer.variant",
+                "Describer.member",
+                "Describer.variant",
+                "Describer.member",
+                "Describer.member",
+                "Describer.variant",
+            ],
+        )
+
+    it("builds a struct from the keys its source gives"):
+        # `annot.build.next-option` to `annot.build.construct`.
+        assert_equal(
+            body_steps("build", user, plain),
+            [
+                "User.structure handle 0",
+                "Source.data_variant",
+                "User.structure members 0",
+                "Source.next",
+                "User.structure handle 0 0",
+                "Source.data_member",
+                "User.structure handle 0 1",
+                "Source.data_member",
+                "\"structure-variant-mismatch\", \"the key names no member of the variant `User`\"",
+                "User.structure handle 0 0",
+                "Source.missing",
+                "User.structure handle 0 1",
+                "Source.missing",
+            ],
+        )
+
+    it("builds the variant that the source chooses from the directory"):
+        # `annot.build.enum-variant`.
+        found := body_steps("build", shape, plain)
+        assert_equal(found[0], "Shape.structure choices")
+        assert_equal(found[1], "Source.variant")
+        assert_equal(
+            [for s in &found if s.contains("members") => *s],
+            ["Shape.structure members 0", "Shape.structure members 1", "Shape.structure members 2"],
+        )
+        assert(
+            found.contains(
+                &"\"structure-variant-mismatch\", \"the source chose no variant of the type\"",
+            ),
+        )
+
+    it("leaves out an omitted member, and builds it from its default"):
+        # `annot.omit.skip`, `annot.omit.default`.
+        omit := fn(t: Target) -> Target:
+            let mut out = t
+            out.vars[0].members[1].omitted = true
+            out
+        assert_equal(
+            [for s in body_steps("walk", user, omit) if s.contains("handle 0 ") => s],
+            ["User.structure handle 0 0"],
+        )
+        built_ := body_steps("build", user, omit)
+        assert_equal(built_[built_.len() - 1], "User.age")
+        # A skipped positional member takes its type's `Default`.
+        typed := fn(t: Target) -> Target:
+            let mut out = t
+            out.vars[0].members[1].omitted = true
+            out.vars[0].members[1].type_default = .Some((0, 0))
+            out
+        given := body_steps("build", user, typed)
+        assert_equal(given[given.len() - 1], "Default.default")
+
+    it("gives a tuple's rest to `rest`"):
+        # `annot.walk.rest`, `annot.tuple.variant`.
+        make := fn(names: *mut Names) -> Target:
+            list := names.pool.applied(names.known.list, u32(BOOL))
+            elems := names.pool.list(&[u32(I32), u32(STRING)])
+            ty := names.pool.product(elems, list)
+            tuple_target(&names.pool, ty).expect("a tuple")
+        found := body_steps("walk", make, plain)
+        assert_equal(
+            [for s in &found if s.starts_with("Walker") => *s],
+            ["Walker.variant", "Walker.member", "Walker.member", "Walker.rest"],
+        )
+
+    it("tests a union's tag for its one payload"):
+        make := fn(names: *mut Names) -> Target:
+            list := names.pool.list(&[u32(I32), u32(STRING)])
+            ty := names.pool.intern_ty(&.Adt(.Sum, list))
+            union_target(&names.pool, ty).expect("a union")
+        text := texts("walk", make, plain)[0]._1
+        assert(text.contains("Ref local [*%0 as #1 .0] : &string"), reason=text)
+
+    it("ends a walk of an enum without variants"):
+        none := fn(names: *mut Names) -> Target:
+            Target { ty: app(names, "Never", []), name: "Never", vars: [] }
+        text := texts("walk", none, plain)[0]._1
+        assert(text.contains("Unreachable"), reason=text)
+        found := body_steps("build", none, plain)
+        assert_equal(found.len(), 3, reason=found.join("\n"))
+
+    it("lends a newtype's value as its base type's"):
+        make := fn(names: *mut Names) -> Target:
+            def := names.item("app", "Meters")
+            members := [mem("0", 0, u32(I32))]
+            var := Var { name: "Meters", index: 0, def, shape: .Data, members }
+            Target { ty: app(names, "Meters", []), name: "Meters", vars: [var] }
+        text := texts("walk", make, plain)[0]._1
+        assert(text.contains("Coerce %0 [Weaken -] : &i32"), reason=text)
+
+    it("writes each factory once, with what the declaration says"):
+        # `annot.handle.constants`, `annot.handle.default`.
+        let mut all: Map[string, string] = {}
+        for (name, text) in texts("build", shape, plain):
+            assert(all.insert(name, text).is_none(), reason=name)
+        assert_equal(all.len(), 11)
+        circle := all[&"structure handle 0"]
+        assert(circle.contains("\"Round.\""), reason=circle)
+        assert(circle.contains("\"A shape.\""), reason=circle)
+        assert(circle.contains("\"sides\""), reason=circle)
+        # `get` on another variant is a panic.
+        get := all[&"structure handle 1 1"]
+        assert(get.contains("the value does not hold the variant `Box`"), reason=get)
+        user_ := texts("walk", user, plain)
+        assert(user_[3]._1.contains("DefaultCall [app/User.age"), reason=user_[3]._1)
+
+    it("reads the facts that the derivation sees"):
+        # `annot.fact.read`.
+        with_facts := fn(t: Target) -> Target:
+            let mut out = t
+            out.facts = .Some(out.vars[0].def)
+            out.vars[0].members[0].facts = .Some(out.vars[0].def)
+            out
+        text := texts("facts", user, with_facts)[0]._1
+        assert(text.contains("DefaultCall"), reason=text)
+        none := texts("facts", user, plain)[0]._1
+        assert(!none.contains("DefaultCall"), reason=none)
+        handle := texts("walk", user, with_facts)[2]._1
+        assert(handle.contains("DefaultCall"), reason=handle)
+
+    it("counts through a source that visits the members in order"):
+        u := built()
+        names := u.unit.names
+        elems := names.pool.list(&[u32(I32), u32(STRING)])
+        ty := names.pool.product(elems, NONE)
+        let mut t = tuple_target(&names.pool, ty).expect("a tuple")
+        cx := context(names, fn(d: u32): u.unit.item(d), &t)
+        build := names.child(names.known.structure, MEMBER, "build")
+        shown := fn(sequential: bool) -> string:
+            body := counted_build(
+                &cx,
+                &t,
+                build,
+                Counted { cursor: 2, sequential, subject: .Some(1) },
+            )
+            write_body(&body.expect("counted"), &names.pool, &names.paths)
+                .map(tir_view.read)
+                .unwrap_or("")
+        loops := shown(false)
+        assert(loops.contains("Loop"), reason=loops)
+        assert(loops.contains("Prim Ge"), reason=loops)
+        assert(!loops.contains("Source.next"), reason=loops)
+        line := shown(true)
+        assert(!line.contains("Loop"), reason=line)
+        assert(!line.contains("Source.missing"), reason=line)
+        t.vars[0].members[0].omitted = true
+        assert(counted_build(&cx, &t, build, Counted { cursor: 2, sequential: true }).is_none())
+
+    it("knows a generated method by its hidden path"):
+        u := built()
+        names := u.unit.names
+        owner := names.item("app", "User")
+        let rows: List[(string, GeneratedBody?)] = [
+            ("walk", .Some(GeneratedBody.Walk)),
+            ("build", .Some(.Build)),
+            ("choices", .Some(.Choices)),
+            ("members 2", .Some(.Members(2))),
+            ("handle 4", .Some(.Variant(4))),
+            ("handle 4 11", .Some(.Field(4, 11))),
+            ("handle x", .None),
+            ("handle 1 2 3", .None),
+            ("", .None),
+        ]
+        for (name, says) in &rows:
+            def := hidden_method(names, owner, name)
+            assert_equal(generated_body(names, def), says)
+        written := names.child(owner, MEMBER, "walk")
+        assert_equal(generated_body(names, written), .None)
+        t := user(names)
+        cx := context(names, fn(d: u32): u.unit.item(d), &t)
+        st := names.known.structure
+        shared := hidden_method(names, st, "tuple")
+        walk := names.child(st, MEMBER, "walk")
+        build := names.child(st, MEMBER, "build")
+        assert_equal(supplied_root(&cx, walk), .Some(walk))
+        assert_equal(supplied_root(&cx, hidden_method(names, shared, "handle 0 1")), .Some(walk))
+        assert_equal(supplied_root(&cx, hidden_method(names, shared, "members 0")), .Some(build))
+        assert_equal(supplied_root(&cx, hidden_method(names, owner, "walk")), .None)
+
+    # The check stage sends them to the Rust checker, which has no
+    # declaration of them.
+    it("writes the hidden methods as items, whose paths are those of the bodies"):
+        unit := built()
+        names := unit.unit.names
+        t := user(names)
+        cx := context(names, fn(d: u32): unit.unit.item(d), &t)
+        let mut asked: Set[u32] = Set::new()
+        for (_, method) in &cx.trait_data(names.known.structure).methods:
+            _ := asked.insert(method)
+        owner := names.item("app", "User")
+        made := derivation(&cx, &t, owner, &asked)
+        items := [for i in &made.items => box(i.clone())]
+        blob := encode_items(names, &items, &[], &[]).expect("a wire form")
+        let (mut records, _) = decode_items(names, blob).expect("items")
+        # A handle or a directory is among them.
+        assert(made.items.len() > asked.len())
+        assert_equal([for b in &made.bodies => b.item], [for i in &made.items => i.def])
+        for given in &made.items:
+            back := records.item(given.def).expect(names.path(given.def))
+            assert_equal((back.def, back.name, back.public), (given.def, given.name, false))
+            match (&back.data, &given.data):
+                (.Method(at, sig, has_body, _), .Method(own, written, _, _)) =>
+                    assert_equal((at, has_body), (own, true))
+                    assert_equal((sig.ret, sig.row), (written.ret, written.row))
+                    assert_equal([for q in &sig.params => q._1], [for q in &written.params => q._1])
+                    assert_equal(
+                        [for g in &sig.generics => g.bounds.clone()],
+                        [for g in &written.generics => g.bounds.clone()],
+                    )
+                _ => panic("a method came back as something else")
+
+    it("writes in proportion to the members and the variants, without recursion"):
+        u := built()
+        names := u.unit.names
+        sizes := fn(wide: bool, n: usize) -> usize:
+            let mut t = if wide: user(names) else: shape(names)
+            if wide:
+                t.vars[0].members = [for k in 0..n => mem("m$k", k, u32(I32))]
+            else:
+                t.vars = [for k in 0..n => Var {
+                    name: "V$k",
+                    index: k,
+                    def: t.vars[0].def,
+                    shape: .Enum,
+                    members: [mem("a", 0, u32(I32))],
+                }]
+            cx := context(names, fn(d: u32): u.unit.item(d), &t)
+            let mut asked: Set[u32] = Set::new()
+            for name in ["walk", "describe", "build"]:
+                _ := asked.insert(names.child(names.known.structure, MEMBER, name))
+            made := derivation(&cx, &t, names.item("app", "User"), &asked)
+            let total: usize = 0
+            for b in &made.bodies:
+                total += b.len() + b.extra.len()
+            total
+        for wide in [true, false]:
+            let (a, b, c) = (sizes(wide, 200), sizes(wide, 400), sizes(wide, 800))
+            assert_equal(c - b, 2 * (b - a))

@@ -16,7 +16,7 @@ use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
 use pkg.check.lends.Lent
 use pkg.check.needs.row_at
-use pkg.resolve.item.FnSig
+use pkg.resolve.item.{FnSig, is_template}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.STATIC_LIFETIME
 use pkg.syntax.kind.{NAME_EXPR, PATH_EXPR}
@@ -114,6 +114,35 @@ pub fn trait_named(ck: &Ck, base: usize) -> u32?:
         .Trait(_) => .Some(b.value)
         _ => .None
 
+## The `T` of the template whose method the body is, when `trait_` is
+## `Structure` or the trait it derives: what a call qualified by either has
+## as its `Self` (`annot.template.qualified-self`).
+pub fn template_self(ck: &Ck, trait_: u32) -> u32?:
+    let .Method(owner, _, _, _) = &ck.m.u.item(ck.env)?.data else:
+        return .None
+    let .Impl(data) = &ck.m.u.item(owner)?.data else:
+        return .None
+    if !is_template(data.kind):
+        return .None
+    if trait_ != data.trait_def && trait_ != ck.names.known.structure:
+        return .None
+    .Some(data.self_ty)
+
+## Whether `def` is a hook of a walker, describer or source that is generic
+## over the member it takes, which only generated code calls through a type
+## parameter (`annot.walker.generic-member-hook-call`). A source's `missing`
+## takes no value, but the port leaves it with the others.
+pub fn is_member_hook(ck: &Ck, trait_: u32, def: u32) -> bool:
+    known := &ck.names.known
+    if trait_ != known.walker && trait_ != known.describer && trait_ != known.source:
+        return false
+    let .Some(item) = ck.m.u.item(def) else:
+        return true
+    match &item.data:
+        .Method(_, sig, _, _) =>
+            sig.generics.iter().any(fn(g): !g.lifetime && !g.row)
+        _ => true
+
 ## The member `name` that the trait `trait_` declares, whose `Self` the
 ## arguments or the expected type solve (`Ck::trait_static`).
 pub fn member_of_trait(
@@ -128,14 +157,18 @@ pub fn member_of_trait(
         return .Err("method of a generic trait")
     let .Trait(data) = &item.data else:
         return .Err("trait that cannot be read")
-    # Inside a template, the trait's `Self` is the template's type.
     known := &ck.names.known
-    if trait_ == known.structure || trait_ == known.walker || trait_ == known.describer:
+    if trait_ == known.walker || trait_ == known.describer || trait_ == known.source:
         return .Err("method of a structure protocol")
+    target := template_self(ck, trait_)
+    if target.is_none() && trait_ == known.structure:
+        return .Err("structure-outside-template")
     sym := ck.sym(name)
     for (at, def) in &data.methods:
         if at == sym:
-            self_ty := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+            self_ty := match target:
+                .Some(t) => t
+                .None => ck.infer.fresh(&mut ck.names.pool, GENERAL)
             through := Through { self_ty, choice: CHOICE_OPEN, value: 0 }
             return .Ok(Member { def, owner: trait_, through: .Some(through), written })
     .Err("method the trait lacks")
@@ -167,12 +200,10 @@ pub fn chosen(ck: &mut Ck, c: &Member) -> Result[Through?, Declined]:
         _ => false
     match bounded:
         true =>
-            let .Some(item) = ck.m.u.item(c.def) else:
-                return .Err("callee")
-            let .Some((clause, trait_, _, def)) = ck.m.bounds.bound_method(t, item.name) else:
+            # The call names the trait, so another bound of `t` may declare
+            # the same method.
+            let .Some(clause) = ck.m.bounds.clause_of(t, c.owner) else:
                 return .Err("method of a parameter no bound declares")
-            if trait_ != c.owner || def != c.def:
-                return .Err("method several traits declare")
             return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BOUND, value: word(clause) }))
         _ => pass
     let .Some((choice, value)) = ck.m.bounds.choice(t, c.owner) else:

@@ -9,6 +9,7 @@
 ## Cost: a visit an argument, and for a named one or a spread the
 ## parameters.
 use pkg.check.body.{Ck, Declined, Member}
+use pkg.check.report.{joined, stand_in}
 use pkg.check.closures.{bounded, wanted}
 use pkg.check.lends.Lent
 use pkg.check.localfn.local_default
@@ -149,7 +150,8 @@ fn argument(ck: &mut Ck, c: &Member, f: &Formals, k: usize, e: usize) -> Result[
         .None => pass
     if joins && ck.shallow(t) != ck.shallow(formal):
         if written != LITERAL_EXPR && written != STRING_EXPR:
-            return .Err("arguments that join")
+            joined(ck, t, formal, e)?
+            return stand_in(ck, r, formal, e)
     ck.coerce(r, t, formal, e)
 
 # The call of the default of the parameter after `earlier`.

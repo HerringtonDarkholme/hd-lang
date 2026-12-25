@@ -126,8 +126,8 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
     let .Method(_, sig, _, _) = &item.data else:
         return .Err("callee")
     if sig.suspends:
-        bang_context(ck)?
-    call_needs(ck, &m, &sig.generics, &[], sig.row)?
+        bang_context(ck, s)?
+    call_needs(ck, &m, &sig.generics, &[], sig.row, s)?
     let .Some(by) = &m.through else:
         return .Err("callee")
     callee := Callee.TraitMethod(
@@ -243,10 +243,7 @@ tests:
                     "disposal through a shared reference",
                 ),
                 # `flow.using.async.driver`.
-                (
-                    "fn f() -> void:\n    using! a = Conn { n: 1 }\n",
-                    "bang call outside a suspending function",
-                ),
+                ("fn f() -> void:\n    using! a = Conn { n: 1 }\n", "refused"),
             ],
         )
 
@@ -290,6 +287,6 @@ tests:
                 ("fn f() -> void:\n    _ := guard(1)\n", "call of an auto-closing function"),
                 ("fn f() -> void:\n    using a = guard(1)\n", "call of an auto-closing function"),
                 ("fn f() -> i32:\n    guard(1).n\n", "call of an auto-closing function"),
-                ("fn f() -> void:\n    slow(1)\n", "bang call outside a suspending function"),
+                ("fn f() -> void:\n    slow(1)\n", "refused"),
             ],
         )

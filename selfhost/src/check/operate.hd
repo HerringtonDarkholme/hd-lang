@@ -7,12 +7,14 @@
 ## Cost: one check of each operand, one lookup of the left type's
 ## implementations and one solve, which the solver remembers.
 use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.report.{error_value, report, shown, spoiled}
 use pkg.check.goals.{judge, keys, prove, trait_call}
 use pkg.syntax.kind.{CALL_EXPR, VARIANT_EXPR}
 use pkg.syntax.token.{
     AMP,
     NOT_EQ,
     CARET,
+    KW_IS,
     EQ_EQ,
     GT,
     GT_EQ,
@@ -28,10 +30,12 @@ use pkg.syntax.token.{
     STAR,
 }
 use pkg.tir.body.{PROJ_DEREF, READ_USE, ROOT_VALUE}
-use pkg.tir.tag.{MATCH, NEW_VARIANT, P_NOT, READ, SWITCH_TAG, TO_ARM}
+use pkg.tir.tag.{IS, MATCH, NEW_VARIANT, P_NOT, READ, SWITCH_TAG, TO_ARM}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.{ITEM, NONE}
 use pkg.types.pool.{BOOL, EMPTY_LIST, NEVER, STRING}
+use pkg.types.solver.variables
+use pkg.types.unify.{GENERAL, literal_default}
 
 ## An operand: its value or, when `held`, the address of the place that has
 ## it, its type, and its node.
@@ -56,18 +60,12 @@ fn by_trait(ck: &mut Ck, op: u8, t0: u32) -> Result[bool, Declined]:
     t := ck.infer.resolve(&mut ck.names.pool, t0)
     let built_in = (
         t == NEVER
-        || ck.numeric(t)
+        || ck.number(t)
         || t == u32(BOOL)
         || (is_equality(op) && t == u32(STRING))
     )
     match ck.names.pool.get(t):
         .Infer(_) => built_in = true
-        # A parameter that a number family bounds compares as a number.
-        .Param(_, _) =>
-            for family in [ck.names.known.num, ck.names.known.integer, ck.names.known.float]:
-                match judge(ck, TraitRef { trait_: family, self_ty: t, args: EMPTY_LIST })?:
-                    .Fails => pass
-                    _ => return .Err("operator on a number parameter")
         _ => pass
     .Ok(!built_in)
 
@@ -75,6 +73,9 @@ fn by_trait(ck: &mut Ck, op: u8, t0: u32) -> Result[bool, Declined]:
 # (`expr.op.ref-read`); a comparison's trait takes the reference itself.
 fn read_ref(ck: &mut Ck, op: u8, s: Side) -> Result[Side, Declined]:
     let .Ref(inner, mutable, false) = ck.shape(s.t) else:
+        return .Ok(s)
+    # `is` compares the references themselves.
+    if op == KW_IS:
         return .Ok(s)
     syn := ck.syn(s.n)
     if by_trait(ck, op, inner)?:
@@ -86,6 +87,45 @@ fn read_ref(ck: &mut Ck, op: u8, s: Side) -> Result[Side, Declined]:
         return .Ok(Side { v, t, held: true, n: s.n })
     let (v, t) = ck.deref(s.v, s.t, syn)
     .Ok(Side { v, t, held: false, n: s.n })
+
+## The operand `(v, t)`, written at `n`, of the unary operator `op`.
+pub fn read_operand(ck: &mut Ck, op: u8, x: Value, n: usize) -> Result[Value, Declined]:
+    s := read_ref(ck, op, Side { v: x._0, t: x._1, held: false, n })?
+    .Ok((s.v, s.t))
+
+## `-v` or `~v` at `n` of a type `t` that is no number: `Neg` or `Not`.
+pub fn sign(ck: &mut Ck, op: u8, v: u32, t: u32, n: usize) -> Result[Value, Declined]:
+    if ck.is_open(t) || t == NEVER:
+        return .Err("operand type")
+    if vector(ck, t):
+        return .Err("operator on a vector")
+    let (name, method) = if op == MINUS: ("Neg", "neg") else: ("Not", "not")
+    trait_ := ck.names.child(ck.names.known.ops_module, ITEM, name)
+    made := trait_call(ck, trait_, method, (v, t), &[], n)?
+    .Ok((made.value, made.ty))
+
+## Whether the arithmetic operator `op`, with one operand when `alone`, is
+## built in for the parameter `t`: a number family bounds it, and one of its
+## bounds has the operator's trait, as `Num` has neither `BitAnd` nor `Neg`
+## (`expr.op.generic`).
+pub fn built_in(ck: &mut Ck, op: u8, alone: bool, t: u32) -> bool:
+    let .Param(_, _) = ck.names.pool.get(t) else:
+        return false
+    if !ck.number(t):
+        return false
+    trait_ := if alone:
+        ck.names.child(ck.names.known.ops_module, ITEM, if op == MINUS: "Neg" else: "Not")
+    else:
+        match operator_of(ck, op):
+            .Ok((d, _)) => d
+            .Err(_) => return false
+    ck.m.bounds.bounded(t, trait_)
+
+# Whether `t` is a vector of `std.simd`, whose operators are instructions.
+fn vector(ck: &Ck, t: u32) -> bool:
+    match ck.nominal(t):
+        .Some((def, _)) => def == ck.names.known.simd || def == ck.names.known.mask
+        .None => false
 
 # The operand written at `n`, checked against `want`: its address when `op`
 # calls a trait that takes one and `n` is a place, whose type is that of the
@@ -133,24 +173,30 @@ pub fn operation(
             if is_equality(op) && contextual(ck, l):
                 return .Err("contextual left operand")
             operand(ck, op, l, .None, .None)?
-    shift := op == SHL || op == SHR
-    declared := ck.nominal(left.t).is_some()
+    if spoiled(ck, left.t):
+        _ := ck.expr(r, .None)?
+        return .Ok(error_value(ck, n))
+    if op == KW_IS:
+        right := operand(ck, op, r, .Some(left.t), .Some(left.t))?
+        return same_place(ck, &left, &right, n)
     # A comparison's trait takes the left type. A right operand of any other
-    # is checked against what the one implementation takes.
+    # is checked against what the candidates of the left type take
+    # (`expr.op.left-dispatch`), and a shift count has its own type.
+    takes := if by_ref(op): [] else: taken(ck, op, left.t)?
     let want: u32? = .Some(left.t)
-    if declared && !by_ref(op):
-        takes := keys(ck, operator_of(ck, op)?._0, left.t)?
-        if takes.len() != 1:
-            return .Err("operator that several implementations may give")
+    if takes.len() == 1:
         want = .Some(takes[0])
-    else if shift:
-        # A shift count has its own type.
+    else if op == SHL || op == SHR:
         want = .None
     right := operand(ck, op, r, .Some(left.t), want)?
-    if declared && !by_ref(op):
-        match want:
-            .Some(w) => ck.meet(right.t, w)
-            .None => pass
+    if spoiled(ck, right.t):
+        return .Ok(error_value(ck, n))
+    if !by_ref(op) && by_method(ck, op, left.t, right.t):
+        # A plain operand also fits an optional one: two implementations then
+        # apply (`trait.resolve.many-apply`).
+        if takes.len() > 1 && takes_optional(ck, &takes):
+            return .Err("operator that takes an optional and another type")
+        narrow(ck, &takes, right.t)
         return arithmetic(ck, op, &left, &right, n)
     if by_trait(ck, op, left.t)?:
         if ck.ref_inner(left.t).is_some():
@@ -163,7 +209,117 @@ pub fn operation(
             ordered(ck, op, &left, &right, n)
     if left.held || right.held:
         return .Err("operands of two kinds")
-    ck.operate(op, (left.v, left.t), (right.v, right.t), n)
+    ck.operate(op, (left.v, left.t), (right.v, right.t), right.n, n)
+
+## The error of `op` on two operands of the types `at` and `ct`, which no
+## built-in rule covers and for which its trait has no implementation
+## (`expr.op.no-impl`).
+pub fn no_operator(ck: &mut Ck, op: u8, at: u32, ct: u32, n: usize) -> Result[Value, Declined]:
+    left := ck.infer.resolve(&mut ck.names.pool, at)
+    right := ck.infer.resolve(&mut ck.names.pool, ct)
+    if by_ref(op):
+        return .Err("operator trait")
+    let (trait_, _) = operator_of(ck, op)?
+    if !refuted(ck, trait_, left, right)?:
+        return .Err("operator trait")
+    name := ck.names.display_name(trait_)
+    report(ck, "type-mismatch", n, "${shown(ck, left)} does not implement `$name` for this operand")
+    .Ok(error_value(ck, n))
+
+# Whether no implementation gives the operator of `trait_` on two primitives.
+# A failure of any other type may be one of the bounds that an implementation
+# asks for: an error of its own.
+fn refuted(ck: &mut Ck, trait_: u32, at: u32, ct: u32) -> Result[bool, Declined]:
+    left := ck.infer.resolve(&mut ck.names.pool, at)
+    right := ck.infer.resolve(&mut ck.names.pool, ct)
+    let (.Prim(_), .Prim(_)) = (ck.names.pool.get(left), ck.names.pool.get(right)) else:
+        return .Ok(false)
+    asked := TraitRef { trait_, self_ty: left, args: ck.names.pool.list(&[right]) }
+    match judge(ck, asked)?:
+        .Fails => .Ok(true)
+        _ => .Ok(false)
+
+# The right operand's type for each candidate of the arithmetic operator
+# `op` on the left type `t`: none for a type whose operators are built in.
+fn taken(ck: &mut Ck, op: u8, t: u32) -> Result[List[u32], Declined]:
+    at := ck.infer.resolve(&mut ck.names.pool, t)
+    match ck.names.pool.get(at):
+        .Adt(_, _) => pass
+        .Param(_, _) => pass
+        _ => return .Ok([])
+    keys(ck, operator_of(ck, op)?._0, at)
+
+# Whether the arithmetic operator `op` on these types calls its trait: a
+# number on the left does only for a declared type, or another parameter, on
+# the right (`expr.op.primitive.types`, `expr.op.generic`).
+fn by_method(ck: &mut Ck, op: u8, left: u32, right: u32) -> bool:
+    l := ck.infer.resolve(&mut ck.names.pool, left)
+    r := ck.infer.resolve(&mut ck.names.pool, right)
+    if l == NEVER || r == NEVER || (ck.is_open(l) && ck.class(l) == GENERAL):
+        return false
+    if ck.number(l):
+        two := match (ck.names.pool.get(l), ck.names.pool.get(r)):
+            (.Param(_, _), .Param(_, _)) => l != r
+            _ => false
+        return two || ck.nominal(r).is_some()
+    l != u32(STRING) || op != PLUS
+
+# Whether one of `takes` is an optional.
+fn takes_optional(ck: &Ck, takes: &List[u32]) -> bool:
+    for t in takes:
+        match ck.nominal(*t):
+            .Some((def, _)) if def == ck.names.known.option => return true
+            _ => pass
+    false
+
+# Fixes what the right operand's type `t` leaves open by the one of `takes`
+# that it fits. Where several do, its literals take their default types and
+# choose again (`trait.resolve.literal-arg`). Cost: two trials of each
+# candidate.
+fn narrow(ck: &mut Ck, takes: &List[u32], t: u32) -> void:
+    if takes.is_empty() || !ck.open_within(t):
+        return
+    let mut fits = fitting(ck, takes, t)
+    if fits.len() > 1:
+        found := ck.infer.resolve(&mut ck.names.pool, t)
+        for v in variables(&ck.names.pool, &[found]):
+            var := ck.names.pool.intern_ty(&.Infer(v))
+            match literal_default(ck.class(var)):
+                .Some(d) =>
+                    ck.note_fallback(var)
+                    _ := ck.infer.unify(&mut ck.names.pool, var, d)
+                .None => pass
+        fits = fitting(ck, &fits, t)
+    if fits.len() == 1:
+        ck.meet(t, fits[0])
+
+# Those of `takes` that the type `t` unifies with, each tried without a
+# trace.
+fn fitting(ck: &mut Ck, takes: &List[u32], t: u32) -> List[u32]:
+    let mut fits: List[u32] = []
+    for k in takes:
+        mark := ck.infer.snapshot()
+        if ck.infer.unify(&mut ck.names.pool, *k, t).is_none():
+            fits.push(*k)
+        ck.infer.rollback(mark)
+    fits
+
+# `left is right`: whether two references refer to one place (`Ck::ref_is`).
+# A reference converts to a trait value's of a trait that its referent
+# implements, and keeps its place (`expr.is.compatible.trait-value`).
+fn same_place(ck: &mut Ck, left: &Side, right: &Side, n: usize) -> Result[Value, Declined]:
+    let (.Some(a), .Some(c)) = (ck.ref_inner(left.t), ck.ref_inner(right.t)) else:
+        return .Err("identity of a value")
+    let (l, r) = (left.v, right.v)
+    mark := ck.infer.snapshot()
+    if ck.infer.unify(&mut ck.names.pool, a, c).is_some():
+        ck.infer.rollback(mark)
+        to := ck.infer.resolve(&mut ck.names.pool, c)
+        if ck.names.pool.trait_value(to).is_some():
+            l = ck.coerce(left.v, left.t, right.t, left.n)?
+        else:
+            r = ck.coerce(right.v, right.t, left.t, right.n)?
+    .Ok((ck.b.emit(IS, l, r, u32(BOOL), ck.syn(n)), u32(BOOL)))
 
 # The trait and method of an arithmetic operator.
 fn operator_of(ck: &mut Ck, op: u8) -> Result[(u32, string), Declined]:
@@ -194,13 +350,13 @@ fn operator_of(ck: &mut Ck, op: u8) -> Result[(u32, string), Declined]:
 # `left op right` of a declared left type.
 fn arithmetic(ck: &mut Ck, op: u8, left: &Side, right: &Side, n: usize) -> Result[Value, Declined]:
     # Two vectors have a lane-wise instruction.
-    match ck.nominal(left.t):
-        .Some((def, _)) if def == ck.names.known.simd || def == ck.names.known.mask =>
-            return .Err("operator on a vector")
-        _ => pass
+    if vector(ck, left.t):
+        return .Err("operator on a vector")
     if ck.open_within(right.t):
         return .Err("operand whose type is open")
     let (trait_, method) = operator_of(ck, op)?
+    if refuted(ck, trait_, left.t, right.t)?:
+        return no_operator(ck, op, left.t, right.t, n)
     made := trait_call(ck, trait_, method, (left.v, left.t), &[(right.v, right.t, right.n)], n)?
     .Ok((made.value, made.ty))
 
@@ -327,3 +483,79 @@ fn ordered(ck: &mut Ck, op: u8, left: &Side, right0: &Side, n: usize) -> Result[
     without := bool_block(ck, false, syn)
     cases := ck.b.record(&[1, with, without])
     .Ok((ck.b.emit(SWITCH_TAG, v, cases, u32(BOOL), syn), u32(BOOL)))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.{checked_after, functions}
+    use pkg.tir.tag.{CALL, IS, PRIM}
+    use pkg.tir.verify.verify_checked
+
+    # The operator traits, and a type that adds an `i32` and a `bool`.
+    fn shape(source: string) -> string:
+        ops := "pub trait Add[Rhs = Self]:\n    type Out\n    fn add(self, rhs: Rhs) -> Self::Out\n\npub trait BitAnd[Rhs = Self]:\n    type Out\n    fn bit_and(self, rhs: Rhs) -> Self::Out\n\npub trait Neg:\n    type Out\n    fn neg(self) -> Self::Out\n\npub trait Not:\n    type Out\n    fn not(self) -> Self::Out\n"
+        head := "use std.num.{Float, Integer, Num}\nuse std.ops.{Add, Neg, Not}\n\npub struct Sum:\n    n: i32\n\nimpl Add[i32] for Sum:\n    type Out = Sum\n    fn add(self, rhs: i32) -> Sum: Sum { n: self.n + rhs }\n\nimpl Add[bool] for Sum:\n    type Out = bool\n    fn add(self, rhs: bool) -> bool: rhs\n\nimpl Neg for Sum:\n    type Out = Sum\n    fn neg(self) -> Sum: self\n\nimpl Add[Sum] for i32:\n    type Out = Sum\n    fn add(self, rhs: Sum) -> Sum: rhs\n\n"
+        num := "use std.ops.{Add, BitAnd, Neg, Not}\n\npub trait Num < Add[Out = Self]\n\npub trait Integer < Num & BitAnd[Out = Self] & Not[Out = Self]\n\npub trait Float < Num & Neg[Out = Self]\n"
+        let (all, _) = checked_after([("std.ops", ops), ("std.num", num)], "$head$source")
+        bodies := functions(all)
+        match &bodies[bodies.len() - 1].body:
+            .Ok(b) =>
+                broken := [for e in &verify_checked(b) => (*e).what]
+                assert_equal(broken, [], reason=source)
+                let mut out: List[string] = []
+                for t in &b.tags:
+                    if *t == CALL:
+                        out.push("call")
+                    else if *t == PRIM:
+                        out.push("prim")
+                    else if *t == IS:
+                        out.push("is")
+                out.join(" ")
+            .Err(why) => "declined: $why"
+
+    it("chooses an operator's implementation by the right operand"):
+        for (line, want) in [
+            ("fn f(a: Sum, b: i32) -> Sum:\n    a + b\n", "call"),
+            ("fn f(a: Sum, b: bool) -> bool:\n    a + b\n", "call"),
+            ("fn f(a: Sum) -> Sum:\n    a + 1\n", "call"),
+            ("fn f(a: Sum) -> Sum:\n    -a\n", "call"),
+            ("fn f(a: i32, b: Sum) -> Sum:\n    a + b\n", "call"),
+        ]:
+            assert_equal(shape(line), want, reason=line)
+
+    it("operates on a parameter by its bounds"):
+        for (line, want) in [
+            ("fn f[T < Num](a: T, b: T) -> T:\n    a + b\n", "prim"),
+            ("fn f[T < Num](a: T, b: T) -> bool:\n    a < b\n", "prim"),
+            ("fn f[T < Float](a: T) -> T:\n    -a\n", "prim"),
+            ("fn f[T < Integer](a: T, b: T) -> T:\n    a & ~b\n", "prim prim"),
+            ("fn f[T < Add[Out = T]](a: T, b: T) -> T:\n    a + b\n", "call"),
+        ]:
+            assert_equal(shape(line), want, reason=line)
+
+    # trait.resolve.many-apply
+    it("takes no operand that fits a plain and an optional implementation"):
+        two := "struct Q:\n    n: i32\n\nimpl Add[P] for Q:\n    type Out = i32\n    fn add(self, rhs: P) -> i32: 1\n\nimpl Add[P?] for Q:\n    type Out = i32\n    fn add(self, rhs: P?) -> i32: 2\n\nstruct P:\n    n: i32\n\n"
+        got := shape("${two}fn f(q: Q, p: P) -> i32:\n    q + p\n")
+        assert_equal(got, "declined: operator that takes an optional and another type")
+
+    it("compares the places of references"):
+        assert_equal(shape("fn f(a: &Sum, b: &Sum) -> bool:\n    a is b\n"), "is")
+        assert_equal(shape("fn f(a: &Sum, b: &mut Sum) -> bool:\n    a is b\n"), "is")
+
+    it("leaves operators that the types do not have"):
+        for line in [
+            "fn f(a: Sum, b: string) -> Sum:\n    a + b\n",
+            "fn f(a: Sum, b: Sum) -> Sum:\n    a + b\n",
+            "fn f(a: Sum) -> Sum:\n    ~a\n",
+            "fn f[T](a: T, b: T) -> T:\n    a + b\n",
+            "fn f[T < Num, U < Num](a: T, b: U) -> T:\n    a + b\n",
+            "fn f[T < Num](a: T, b: T) -> T:\n    a & b\n",
+            "fn f[T < Float](a: T, b: T) -> T:\n    a & b\n",
+            "fn f[T < Num](a: T) -> T:\n    -a\n",
+            "fn f[T < Num](a: T) -> T:\n    ~a\n",
+            "fn f[T < Integer](a: T) -> T:\n    -a\n",
+            "fn f(a: &Sum, b: &i32) -> bool:\n    a is b\n",
+            "fn f(a: i32, b: i32) -> bool:\n    a is b\n",
+            "fn f(a: u32) -> u32:\n    -a\n",
+        ]:
+            assert(shape(line).starts_with("declined"), reason=line)

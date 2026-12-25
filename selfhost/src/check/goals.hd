@@ -64,11 +64,15 @@ pub fn judge(ck: &mut Ck, goal: TraitRef) -> Result[Found, Declined]:
 
 ## The first trait argument of each implementation that a declared type `t`
 ## may have of `trait_`, open where `t` fixes no part of it: a key's or a
-## right operand's type (`Ck::candidate_key`).
+## right operand's type (`Ck::candidate_key`). For a parameter they are those
+## of the bounds it has (`Ck::bound_keys`).
 pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
     at := ck.infer.resolve(&mut ck.names.pool, t)
     match ck.names.pool.get(at):
         .Adt(_, _) => pass
+        .Param(_, _) =>
+            ck.assume()
+            return .Ok(ck.m.bounds.clause_keys(at, trait_))
         _ => return .Err("implementations of a type that declares none")
     if ck.names.pool.has_assoc(at):
         return .Err("projection in a goal")
@@ -186,6 +190,7 @@ pub fn trait_call(
 tests:
     use std.testing.assert_equal
     use pkg.check.alone.{checked_after, functions}
+    use pkg.check.report.REFUSED
     use pkg.tir.verify.verify_checked
 
     # The verdict of the last function of `source`, after a type that has an
@@ -212,4 +217,4 @@ tests:
             "fn f(a: &Two, k: bool) -> i32:\n    a[k]\n",
             "fn f(a: &Two, k: i32) -> bool:\n    a[k]\n",
         ]:
-            assert_equal(verdict(source), "type mismatch", reason=source)
+            assert_equal(verdict(source), REFUSED, reason=source)

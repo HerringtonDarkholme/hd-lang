@@ -11,13 +11,17 @@
 ## Cost: the units' resolution, one check and one write of each body.
 use std.collections.Set
 use pkg.check.body.check_module
+use pkg.check.report.{REFUSED, Refusal}
+use pkg.resolve.names.Names
+use pkg.resolve.src.Src
 use pkg.resolve.iface.{unit_iface, write_iface}
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.world.{Questions, Store, UnitIn, read_bundle}
 use pkg.syntax.file.File
 use pkg.tir.verify.verify_checked
 use pkg.tir.view as tir_view
-use pkg.tir.wire.write_body
+use pkg.resolve.names.Names
+use pkg.tir.wire.{read_body, write_body}
 use pkg.types.wire.reader
 
 ## Whether a unit path names a unit of std, which stays for the inputs
@@ -75,23 +79,53 @@ pub fn from_store(store: *mut Store) -> *mut dyn Questions:
 # recorded as the default it is checked as.
 let KINDS: List[string] = ["Fn", "Init", "TestCase", "Default", "Default"]
 
+# The errors of the body `path`, each with its code, its module, its line and
+# its message; `refuses` first when the Rust checker accepts the body.
+fn refusal(
+    names: *mut Names,
+    module: string,
+    src: *Src,
+    path: string,
+    found: Refusal,
+    agreed: bool,
+    out: &mut List[string],
+) -> void:
+    if found.is_none():
+        return
+    if !agreed:
+        out.push("refuses $path\n")
+    for d in &found.rows:
+        line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
+        out.push("report ${d.code} $module:$line ${d.message}\n")
+    match found.partial:
+        .Some(why) => out.push("partial $path $why\n")
+        .None => pass
+    match found.cause:
+        .Some(def) => out.push("caused $path ${names.path(def)}\n")
+        .None => pass
+
 fn count(declined: &mut Map[string, usize], why: string) -> void:
     declined[why] = declined.get(&why).copied().unwrap_or(0) + 1
 
 pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     let mut r = reader(input)
     units := read_bundle(store.names, r.blob())?
-    let mut wanted: Map[string, List[u8]] = {}
+    let mut wanted: Map[string, List[List[u8]]] = {}
     for _ in 0..r.count():
         name := r.str()
         body := r.blob()
-        # The facts of a function come before those of its parameters, which
-        # are checked under the same name for their diagnostics only.
-        if !name.ends_with(".facts Default") || !wanted.contains_key(&name):
-            wanted[name] = body
+        # A declaration has a body of one name for the facts of each of its
+        # places, which both checkers make in one order; another body of a
+        # name is recorded in place of the one before it.
+        if !name.ends_with(".facts Default"):
+            wanted[name] = [body]
+        else:
+            wanted.get_or_insert(name, []).push(body)
     let mut same: usize = 0
     let mut refused: usize = 0
     let mut declined: Map[string, usize] = {}
+    # Why the port declined the bodies that the Rust checker refuses.
+    let mut open: Map[string, usize] = {}
     let mut out: List[string] = []
     let mut added: List[string] = []
     names := store.names
@@ -118,34 +152,48 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
             _ := modules.insert(names.path(module))
             for c in check_module(built.unit, src, scope, u.mods[k].path, &built.heads[k]):
                 path := names.path(c.def)
-                let .Some(want) = wanted.remove(&"$path ${KINDS[usize(c.kind)]}") else:
-                    continue
+                name := "$path ${KINDS[usize(c.kind)]}"
+                want := match wanted.get_mut(&name):
+                    .Some(left) if !left.is_empty() => left.remove(0)
+                    _ => continue
+                refusal(names, u.mods[k].path, src, path, c.refusal, want.is_empty(), &mut out)
                 match c.body:
                     .Ok(_) if want.is_empty() => out.push("accepts $path\n")
                     .Ok(body) =>
                         for e in &verify_checked(&body):
                             out.push("invalid $path ${e.invariant} ${e.what}\n")
-                        match write_body(&body, &names.pool, &names.paths):
+                        # Rust hd names what a fact is attached to after
+                        # the recorder has read the body.
+                        let mut recorded = body
+                        recorded.label = ""
+                        match write_body(&recorded, &names.pool, &names.paths):
                             .Some(bytes) =>
                                 if bytes == want:
                                     same += 1
                                 else:
                                     out.push("differs $path\n")
-                                    out.push(tir_view.read(bytes))
+                                    out.push(tir_view.read(bytes.clone()))
                                     out.push("rust\n")
-                                    out.push(tir_view.read(want))
+                                    out.push(tir_view.read(want.clone()))
+                                    out.push(columns(names, bytes, want))
                             .None => out.push("unwritten $path\n")
                     # Both checkers refuse it: Rust hd reports, the port declines.
-                    .Err(_) if want.is_empty() => refused += 1
+                    .Err(why) if want.is_empty() =>
+                        refused += 1
+                        if why != REFUSED:
+                            count(&mut open, why)
                     .Err(why) => count(&mut declined, why)
     for path in &added:
         store.drop(*path)
-    for (name, _) in &wanted:
+    for (name, left) in &wanted:
+        if left.is_empty():
+            continue
         if name.ends_with(" Init"):
             count(&mut declined, "initialization with no statement")
             continue
         if name.ends_with(" Default") && (name.contains("facts") || name.contains(" check ")):
-            count(&mut declined, "facts of a declaration")
+            for _ in left:
+                count(&mut declined, "facts of a declaration")
             continue
         if !name.ends_with(" Fn") && !name.ends_with(" Default"):
             continue
@@ -160,4 +208,42 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     let mut counts = "same $same\nrefused $refused\n"
     for (why, n) in &declined:
         counts += "declined $n $why\n"
+    for (why, n) in &open:
+        counts += "open $n $why\n"
     .Ok(counts + out.join(""))
+
+# The columns in which two encoded bodies differ, each with its first
+# differing row: what the text of a body leaves out, such as the value of a
+# call's choice, a loan's slot or a node.
+fn columns(names: *mut Names, one: List[u8], two: List[u8]) -> string:
+    let .Some(a) = read_body(one, &mut names.pool, &mut names.paths) else:
+        return "column unread\n"
+    let .Some(b) = read_body(two, &mut names.pool, &mut names.paths) else:
+        return "column unread\n"
+    let mut out = ""
+    for (name, x, y) in [
+        ("a", &a.a, &b.a),
+        ("b", &a.b, &b.b),
+        ("ty", &a.ty, &b.ty),
+        ("syn", &a.syn, &b.syn),
+        ("extra", &a.extra, &b.extra),
+        ("local_ty", &a.local_ty, &b.local_ty),
+        ("local_syn", &a.local_syn, &b.local_syn),
+        ("sub_root", &a.sub_root, &b.sub_root),
+        ("label_inst", &a.label_inst, &b.label_inst),
+        ("cap_local", &a.cap_local, &b.cap_local),
+    ]:
+        out += column(name, x, y)
+    if a.fallback != b.fallback:
+        out += "column fallback ${a.fallback.len()} ${b.fallback.len()}\n"
+    if a.held_args != b.held_args:
+        out += "column held_args ${a.held_args.len()} ${b.held_args.len()}\n"
+    if a.loan_slots.len() != b.loan_slots.len():
+        out += "column loan_slots ${a.loan_slots.len()} ${b.loan_slots.len()}\n"
+    out
+
+fn column(name: string, x: &List[u32], y: &List[u32]) -> string:
+    for k in 0..x.len():
+        if k < y.len() && x[k] != y[k]:
+            return "column $name row $k: ${x[k]} ${y[k]}\n"
+    if x.len() == y.len(): "" else: "column $name rows ${x.len()} ${y.len()}\n"

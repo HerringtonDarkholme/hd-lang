@@ -107,7 +107,7 @@ pub fn error_bodies(
             Generated::Error => Part::ErrorCause,
             Generated::From { .. } => Part::ErrorFrom,
         };
-        out.push(match crate::ported::generated(cx, method, part)? {
+        out.push(match crate::ported::generated(cx, method, part, diags)? {
             Some(body) => body,
             None => target.body(cx, g, def, method, &sig, diags)?,
         });

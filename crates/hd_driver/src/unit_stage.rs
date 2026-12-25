@@ -15,7 +15,7 @@ use std::fmt::Write as _;
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, NodeIdx};
-use hd_check::ported::{Key, Part, Ported};
+use hd_check::ported::{Given, Key, Part, Ported, Refusal, read_rows};
 use hd_project::UseRoots;
 use hd_resolve::iface::Names;
 use hd_resolve::{BindingKind, SessionScope, UnitIface, World};
@@ -265,21 +265,43 @@ pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str])
     w.bytes
 }
 
-/// The bodies a check stage gave of a unit of `modules` modules: the tables
-/// of their definitions' paths, then for each its module's index in the
-/// unit, its key ([`Key`]), and the wire forms of its TIR and of what it has
-/// beside it (`hd_types::wire::read_beside`)
-/// (`selfhost/src/bin/check_stage.hd`). `None` when they do not read, or
-/// when two have one key.
+/// What a check stage gave of a unit of `modules` modules: the tables of its
+/// bodies' definitions' paths, the errors of each module that belong to no
+/// body (`read_rows`), then for each body its module's index in the
+/// unit, its key ([`Key`]) and how it ended ([`Given`])
+/// (`selfhost/src/bin/check_stage.hd`). `None` when they do not read, when
+/// two have one key, or when a body is refused and no error says why.
 pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: usize) -> Option<Vec<Ported>> {
-    let mut out: Vec<Ported> = std::iter::repeat_with(Ported::default)
-        .take(modules)
-        .collect();
     let mut r = Reader::new(bytes);
     let tables = Tables::read(&mut r, names.pool, names.paths, names.syms)?;
+    let mut out = Vec::with_capacity(modules);
+    for _ in 0..modules {
+        out.push(Ported::new(read_rows(r.blob())?));
+    }
     while !r.at_end() {
         let (module, def, part, node) = (r.u32(), r.u32(), r.u8(), r.u32());
-        let (tir, beside) = (r.blob().to_vec(), r.blob().to_vec());
+        let given = match r.u8() {
+            0 => Given::Checked {
+                tir: r.blob().to_vec(),
+                beside: r.blob().to_vec(),
+                rows: read_rows(r.blob())?,
+            },
+            1 => {
+                let rows = read_rows(r.blob())?;
+                let partial = Some(r.str().to_owned()).filter(|why| !why.is_empty());
+                let cause = match r.u32() {
+                    u32::MAX => None,
+                    row => Some(tables.def(row)?),
+                };
+                Given::Refused(Refusal {
+                    rows,
+                    partial,
+                    cause,
+                })
+            }
+            2 => Given::Declined(r.str().to_owned()),
+            _ => return None,
+        };
         if !r.ok() {
             return None;
         }
@@ -288,11 +310,11 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: usize) -> Option<
             part: Part::from_u8(part)?,
             node: NodeIdx::from_raw(node),
         };
-        if !out.get_mut(module as usize)?.add(key, tir, beside) {
+        if !out.get_mut(module as usize)?.add(key, given) {
             return None;
         }
     }
-    Some(out)
+    out.iter().all(Ported::refusals_shown).then_some(out)
 }
 
 /// The columns a job gave, or `None` when it gave none: the stage
@@ -304,6 +326,9 @@ pub(crate) fn given(columns: Columns) -> Option<Columns> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Writes how a body ended, given the rows of the two definitions.
+    type End = fn(&mut Writer, [u32; 2]);
 
     #[test]
     fn a_unit_has_a_table_per_module_and_a_torn_one_does_not_read() {
@@ -318,21 +343,45 @@ mod tests {
             known: &known,
         };
         let def = names.item("app", "f");
-        // The bodies of `parts`, each at one node of the second module.
-        let frame = |parts: &[u8]| {
+        let no_rows = 0u32.to_le_bytes().to_vec();
+        let error = {
+            let mut rows = Writer::default();
+            rows.u32(1);
+            rows.str("private-type-leak");
+            rows.u32(3);
+            rows.u32(4);
+            rows.str("`f` shows the private type `T`");
+            rows.u32(0);
+            rows.bytes
+        };
+        // Each module's errors, then the bodies `ends`, each of a definition, of a part of it and ended
+        // as the function writes, at one node of the second module.
+        let frame_of = |ends: &[(usize, u8, End)]| {
             let mut t = hd_types::wire::TableWriter::new(&pool, &paths, &syms);
-            let row = t.def(def);
+            let rows = [t.def(def), t.def(names.item("app", "g"))];
             let mut w = Writer::default();
             t.write(&mut w);
-            for &part in parts {
+            for errors in [&no_rows, &error] {
+                w.blob(errors);
+            }
+            for &(of, part, end) in ends {
                 w.u32(1);
-                w.u32(row);
+                w.u32(rows[of]);
                 w.u8(part);
                 w.u32(7);
-                w.blob(b"tir");
-                w.blob(b"beside");
+                end(&mut w, rows);
             }
             w.bytes
+        };
+        let checked: End = |w, _| {
+            w.u8(0);
+            w.blob(b"tir");
+            w.blob(b"beside");
+            w.blob(&0u32.to_le_bytes());
+        };
+        let frame = |parts: &[u8]| {
+            let ends: Vec<_> = parts.iter().map(|&part| (0, part, checked)).collect();
+            frame_of(&ends)
         };
         let one = frame(&[0]);
         assert_eq!(bodies(&names, &one, 2).unwrap().len(), 2);
@@ -342,6 +391,49 @@ mod tests {
         assert!(bodies(&names, &frame(&[0, 7]), 2).is_some());
         assert!(bodies(&names, &frame(&[0, 0]), 2).is_none());
         assert!(bodies(&names, &frame(&[8]), 2).is_none());
+
+        let declined: End = |w, _| {
+            w.u8(2);
+            w.str("type-mismatch: two references");
+        };
+        // A name declared twice is declined twice.
+        let twice = bodies(&names, &frame_of(&[(0, 0, declined), (0, 0, declined)]), 2).unwrap();
+        let key = Key {
+            def,
+            part: Part::Function,
+            node: NodeIdx::from_raw(7),
+        };
+        assert_eq!(
+            twice[1].declined(key),
+            Some("type-mismatch: two references")
+        );
+        assert!(bodies(&names, &frame_of(&[(0, 0, declined), (0, 0, checked)]), 2).is_none());
+
+        let erring: End = |w, _| {
+            w.u8(1);
+            let mut rows = Writer::default();
+            rows.u32(1);
+            rows.str("type-mismatch");
+            rows.u32(3);
+            rows.u32(4);
+            rows.str("in result: expected i32, found string");
+            rows.u32(0);
+            w.blob(&rows.bytes);
+            w.str("");
+            w.u32(u32::MAX);
+        };
+        // Refused for the error of the first definition.
+        let tainted: End = |w, rows| {
+            w.u8(1);
+            w.blob(&0u32.to_le_bytes());
+            w.str("");
+            w.u32(rows[0]);
+        };
+        let shown = frame_of(&[(0, 0, erring), (1, 0, tainted)]);
+        assert!(bodies(&names, &shown, 2).is_some());
+        assert!(bodies(&names, &shown[..shown.len() - 1], 2).is_none());
+        // A refusal that no error explains is a bug of the stage.
+        assert!(bodies(&names, &frame_of(&[(0, 0, checked), (1, 0, tainted)]), 2).is_none());
     }
 
     #[test]

@@ -387,10 +387,15 @@ pub fn is_lifetime_arg(names: &Names, t: u32) -> bool:
 
 ## The type `t` as source text, cut to fit a message.
 pub fn show_ty(names: *mut Names, t: u32) -> string:
+    show_as(names, t, false, false)
+
+## The same with the rows of its function types, and with each item's path when
+## `qualified`: two types that differ may have one short form.
+pub fn show_as(names: *mut Names, t: u32, rows: bool, qualified: bool) -> string:
     let mut s = Shower {
         names,
-        rows: false,
-        qualified: false,
+        rows,
+        qualified,
         limit: SHOWN_TYPE_BYTES,
         max_depth: SHOWN_TYPE_DEPTH,
     }
