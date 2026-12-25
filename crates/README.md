@@ -44,6 +44,7 @@ in each crate's `Cargo.toml`.
 | `hd_features` | No code: the one set of features every test build asks for | [One Feature Set](#one-feature-set) |
 | `hd_testkit` | Determinism and incremental-test support, and the `KNOWN_FAILURES.tsv` reader | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_node` | Finds the pinned Node (`.node-version`) that tests run; dev only | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
+| `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built | [Stage0](#stage0) |
 | `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
 | `hd-lang` | The crate users install: the `hd` binary over `hd_command` with the shipped features, and std's sources in `~/.hd` | [Publishing](#publishing) |
 
@@ -308,13 +309,27 @@ own.
 
 ## Stage0
 
-[`selfhost/STAGE0`](../selfhost/STAGE0) pins the last release by the SHA-256
-of its archives, and `scripts/stage0.sh` prints the path of its `hd`: it
-downloads the archive once and keeps it in `target/stage0/`. The code in
-`selfhost/` and `tools/` must compile with that `hd`, so it uses a new
-feature only after a release has it and the pin has moved. CI builds the
-stages with it on each push. With no network, set `HD_STAGE0_ARCHIVE` to the
-archive's path; the script's header has the rest.
+The last release builds the parts of this compiler that are written in hd.
+Before the first cargo command in a checkout, and after an edit of a listed
+source, run:
+
+```sh
+bash scripts/build-stages.sh   # 4 s the first time, else 0.3 s
+```
+
+- [`selfhost/STAGES`](../selfhost/STAGES) lists the stages and their sources.
+  To add one, add its line; `hd_stages` then has a constant of its name.
+- [`selfhost/STAGE0`](../selfhost/STAGE0) pins the release by the SHA-256 of
+  its archives. `scripts/stage0.sh` downloads it once, keeps it in
+  `target/stage0/` and prints the path of its `hd`. With no network, set
+  `HD_STAGE0_ARCHIVE` to the archive's path; the script's header has the rest.
+- `hd_stages` embeds the modules, so a test binary, `cargo install --path`
+  and a shipped `hd` need no other file; a published crate holds them. Its
+  build script warns when one is missing or older than its sources, and
+  fails in CI.
+- The code in `selfhost/` and `tools/` must compile with that `hd`: it uses a
+  new feature only after a release has it and the pin has moved. CI builds
+  every stage with it on each push.
 
 ## Builds Without The Ported Rust
 
@@ -333,6 +348,10 @@ cargo build -p hd_command --no-default-features --features wasmtime
   from `selfhost/build/` (or below `HD_SELFHOST_PATH`) and caches its native
   image. A missing module, or one older than a source of `selfhost/`, is an
   error that gives the command.
+- **Without `--features wasmtime`** the stages run in one Node process, which
+  starts with the first file to parse (`hd_command/src/engine/node_stage.rs`,
+  `host/stage-node.ts`). Build their modules with `--engine node`: V8 lacks
+  the wide arithmetic that a module for Wasmtime may use.
 - **Nothing stands in for a stage.** What it declines or fails on is an
   internal error that names the stage and the file.
 - **Tools** (`hd fmt`, `hd doc`, `hd lint`, `hd lsp`, the REPL, doc tests)

@@ -2139,13 +2139,11 @@ fn build_artifact(
     Ok(built)
 }
 
-/// The build a ported stage's image is (`selfhost.rs`): release, tuned
-/// for Wasmtime, which runs it in process.
-fn stage_settings() -> (BuildProfile, Pipeline) {
-    (
-        BuildProfile::Release,
-        Pipeline::of(engine::EngineKind::Wasmtime, true),
-    )
+/// The build a ported stage's image is (`selfhost.rs`): release, for the
+/// engine that runs it. A module for Wasmtime may hold instructions V8 has
+/// not, as those of wide arithmetic.
+fn stage_settings(engine: engine::EngineKind) -> (BuildProfile, Pipeline) {
+    (BuildProfile::Release, Pipeline::of(engine, true))
 }
 
 /// The key of a ported stage's image: its build's inputs
@@ -2155,10 +2153,10 @@ pub(crate) fn stage_image_key(program: &disk::Program) -> Option<hd_base::Hash12
     let native = hd_base::trace::span("phase", || "selfhost native key".to_owned());
     let tag = format!(
         "selfhost-stage-v1:{:032x}",
-        engine::native_key(false).ok()?.0
+        engine::stage_image_key().ok()?.0
     );
     drop(native);
-    stored_artifact(program, stage_settings(), &store, &tag)
+    stored_artifact(program, stage_settings(engine::STAGE_ENGINE), &store, &tag)
         .map(|(key, client)| key.entry(client))
         .filter(|key| key.0 != 0)
 }
@@ -2169,7 +2167,8 @@ pub(crate) fn build_stage(
     rep: &mut Reporter,
 ) -> Result<Vec<u8>, ExitCode> {
     let store = hd_cache::DeferredStore::new(disk_store());
-    compile_standalone_in(program, stage_settings(), rep, &store).map(|(wasm, _)| wasm)
+    compile_standalone_in(program, stage_settings(engine::STAGE_ENGINE), rep, &store)
+        .map(|(wasm, _)| wasm)
 }
 
 /// Publish a new file: running native images keep their existing mapping.
