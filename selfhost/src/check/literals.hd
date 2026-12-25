@@ -22,6 +22,16 @@ use pkg.types.pool.{NEVER, STRING as STRING_TY, VOID}
 pub let SUFFIX: u8 = 1
 pub let PREFIX: u8 = 2
 
+## Reports the suffix or the prefix `name` of the literal `n`, which names no
+## function marked for it.
+pub fn unmarked(ck: &mut Ck, n: usize, name: string, kind: u8) -> Result[Value, Declined]:
+    let (code, what) = if kind == SUFFIX:
+        ("invalid-literal-suffix", "suffix")
+    else:
+        ("invalid-string-prefix", "prefix")
+    report(ck, code, n, "$code: `$name` is not a function marked for a literal $what")
+    .Ok(error_value(ck, n))
+
 ## The call of the literal function `name` with the literal at `n`
 ## (`Ck::literal_fn_call`).
 pub fn literal_call(
@@ -48,12 +58,7 @@ pub fn literal_call(
                 _ => false
         .None => false
     if !marked:
-        let (code, what) = if kind == SUFFIX:
-            ("invalid-literal-suffix", "suffix")
-        else:
-            ("invalid-string-prefix", "prefix")
-        report(ck, code, n, "$code: `$name` is not a function marked for a literal $what")
-        return .Ok(error_value(ck, n))
+        return unmarked(ck, n, name, kind)
     # The argument is the literal itself, which is then read as one.
     ck.lit_arg = .Some(n)
     v := ck.call_member(&Member { def: b.value }, .None, &[n], n, want)?
@@ -209,6 +214,7 @@ tests:
             ("1plain", "7 invalid-literal-suffix"),
             ("1Held", "7 invalid-literal-suffix"),
             ("plain\"a\"", "7 invalid-string-prefix"),
+            ("1char", "7 invalid-literal-suffix"),
             ("1nope", "7 unknown-name"),
             ("nope\"a \$n\"", "7 unknown-name"),
             ("plain(1nope + true)", "7 unknown-name"),

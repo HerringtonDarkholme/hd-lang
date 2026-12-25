@@ -373,6 +373,7 @@ pub struct Iface:
     ## that has some.
     pub items: Map[u32, *Item] = {}
     pub generics: Map[u32, *List[Generic]] = {}
+    pub no_generics: *List[Generic] = box([])
     ## The records of an interface the driver gave, which `items` and
     ## `generics` are filled from.
     pub records: Records? = .None
@@ -470,15 +471,14 @@ impl Iface:
                 index.get(&head).map(fn(l: &List[*Item]) -> List[*Item]: l.clone()).unwrap_or([])
             .None => []
 
-    ## The declared parameters of `def`, when it has some.
+    ## The declared parameters of `def`, an empty list for a declaration
+    ## without one. `.None` for what the unit does not declare.
     pub fn generics_of(&mut self, def: u32) -> (*List[Generic])?:
         match self.generics.get(&def).copied():
             .Some(g) => return .Some(g)
             .None => pass
-        if self.records.is_none():
-            return .None
         _ := self.item(def)?
-        self.generics.get(&def).copied()
+        .Some(self.generics.get(&def).copied().unwrap_or(self.no_generics))
 
     ## Adds `it`, the first item of its definition.
     pub fn keep(&mut self, it: *Item) -> void:
