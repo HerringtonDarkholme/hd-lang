@@ -1,0 +1,450 @@
+## Values that are always constants: the operands of counts that do nothing
+## (`static_counts`, `values` and `solve_values` of
+## `crates/hd_wasm/src/opt.rs`). A constant address is null or static data,
+## which has no count, so a count of one is a `drop`.
+##
+## A value is constant when it comes from a constant push, possibly through
+## tees and the arms of a scalar `if`, or from a local whose every write
+## stores such a value: such a local holds only constants and its initial 0.
+## A local proven from itself never qualifies, so a loop counter stays
+## unproven. Across functions, a parameter is constant when every direct call
+## passes a constant, and a result when the body's end gives one.
+##
+## Every fact only turns from unproved to proved, and each is a counter of
+## what still holds it back, as in Dowling and Gallier's linear Horn solver
+## (1984): a local waits for its unproved writes, a write for its unproved
+## sources, a parameter for its unproved call sites. So proving a chain of
+## `n` locals or `n` calls reads each once, not `n` rounds of all of them.
+## Cost: linear in the bodies, then in the facts' uses.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.ins.{
+    COUNT,
+    GLUE,
+    NOWHERE,
+    TABLE_SLOT,
+    VTABLE,
+    arg,
+    callee,
+    code,
+    index_of,
+    ins,
+    is_void,
+    number_const,
+    opens,
+    remap,
+    static_const,
+    take_body,
+    writes_local,
+}
+use pkg.wasm_opt.operands.{Producers, Source, producers}
+
+# How far back a value's producer may stand from its taker.
+let PRODUCER_REACH: usize = 128
+
+## What a value's producer is constant on: never, always, a local's being
+## fixed, or a callee's result's being proved.
+@derive(Eq, Debug)
+pub enum Atom:
+    Never
+    Always
+    Local(u32)
+    Result(sym: u32, at: u32)
+
+fn atom(i: &Ins, result: usize) -> Atom:
+    c := code(i)
+    match i:
+        .Call(id, _) => .Result(u32(index_of(id)), u32(result))
+        _ =>
+            if result != 0:
+                .Never
+            else if (
+                number_const(c)
+                || static_const(c)
+                || c == TABLE_SLOT
+                || c == GLUE
+                || c == VTABLE
+            ):
+                .Always
+            else if c == op.LOCAL_GET:
+                .Local(arg(i))
+            else:
+                .Never
+
+# The `else` of each scalar `if` whose arms no branch leaves, at its `end`:
+# it yields one of those arms' values. Loops and arbitrary block exits remain
+# unproved. Empty when no block gives a value.
+fn joins(body: &List[Ins]) -> List[usize]:
+    let any = false
+    for i in body:
+        any = any || (code(i) == op.IF && !is_void(i))
+    if !any:
+        return []
+    let mut out: List[usize] = List::filled(body.len(), NOWHERE)
+    # Each open block: whether it is an `if` with results, its `else`, and
+    # the branches before it.
+    let mut open: List[(bool, usize, usize)] = []
+    let exits: usize = 0
+    for at in 0..body.len():
+        c := code(&body[at])
+        if opens(c):
+            open.push((c == op.IF && !is_void(&body[at]), NOWHERE, exits))
+        else if c == op.ELSE && !open.is_empty():
+            open[open.len() - 1]._1 = at
+        else if c == op.END:
+            match open.pop():
+                .Some((scalar, other, before)) =>
+                    if scalar && other != NOWHERE && before == exits:
+                        out[at] = other
+                .None => pass
+        else if c >= op.BR && c <= op.BR_TABLE || c == op.RETURN || c == op.UNREACHABLE:
+            exits += 1
+    out
+
+# Appends to `out` what the value `depth` places below the stack top before
+# `at` is constant on, its one producer or every arm's of the `if`s it joins;
+# [`Atom.Never`] where the walk cannot tell.
+fn sources(
+    body: &List[Ins],
+    from: &Producers,
+    joined: &List[usize],
+    at: usize,
+    depth: usize,
+    out: &mut List[Atom],
+) -> void:
+    let mut work = [(at, depth)]
+    while true:
+        let .Some((at, depth)) = work.pop() else:
+            break
+        match from.producer(at, depth, PRODUCER_REACH):
+            .Some(.At(p, result)) => out.push(atom(&body[p], result))
+            .Some(.Join(end)) =>
+                if end < joined.len() && joined[end] != NOWHERE:
+                    work.push((joined[end], 0))
+                    work.push((end, 0))
+                else:
+                    out.push(.Never)
+            .None => out.push(.Never)
+
+## A fact of one function: a local is fixed, or a value it passes on is
+## constant. It holds once nothing holds it back.
+@derive(Eq, Debug)
+enum Goal:
+    Local(u32)
+    # Result `at` of the function itself.
+    End(u32)
+    # Argument `at` of a call of `sym`.
+    Argument(sym: u32, at: u32)
+    # The operands of the count at an instruction.
+    Count(usize)
+
+struct Rule:
+    goal: Goal
+    waits: u32
+
+## What the solver reads of one function, without its body, as `ThinLTO`'s
+## thin link reads a module's summary: one rule per local write, call
+## argument, result and count.
+pub struct Values:
+    params: usize
+    results: usize
+    # Each local's unproved writes, and whether nothing outside holds it back
+    # (a declared local, or a proved parameter).
+    writes: List[u32]
+    free: List[bool]
+    rules: List[Rule]
+    # The rules that wait on each local, and on each callee's result.
+    on_local: List[List[u32]]
+    on_result: Map[(u32, u32), List[u32]]
+    # The functions whose slot or glue it takes: an unknown caller.
+    open: List[u32]
+    # The rules nothing holds back that the solver has not told of.
+    ready: List[u32]
+
+impl Values:
+    fn rule(&mut self, goal: Goal, atoms: &List[Atom]) -> void:
+        id := u32(self.rules.len())
+        let waits: u32 = 0
+        for a in atoms:
+            match a:
+                .Always => pass
+                .Never => waits += 1
+                .Local(l) =>
+                    self.on_local[l].push(id)
+                    waits += 1
+                .Result(sym, at) =>
+                    waits += 1
+                    let mut list = self.on_result.remove(&(sym, at)).unwrap_or([])
+                    list.push(id)
+                    self.on_result[(sym, at)] = list
+        self.rules.push(Rule { goal, waits })
+        if waits == 0:
+            self.ready.push(id)
+
+    # One thing that held each rule of `list` back holds no more.
+    fn satisfy(&mut self, list: &List[u32]) -> void:
+        for id in list:
+            self.rules[*id].waits -= 1
+            if self.rules[*id].waits == 0:
+                self.ready.push(*id)
+
+    fn fix(&mut self, l: u32) -> void:
+        if self.free[l] && self.writes[l] == 0:
+            # Fixed once: nothing it holds back asks again.
+            self.free[l] = false
+            waiting := self.on_local[l].clone()
+            self.satisfy(&waiting)
+
+    # Runs the rules that are ready to the function's own fixed point; gives
+    # what they prove outside its locals.
+    fn settle(&mut self, out: &mut List[Goal]) -> void:
+        while true:
+            let .Some(id) = self.ready.pop() else:
+                break
+            goal := self.rules[id].goal
+            match goal:
+                .Local(l) =>
+                    self.writes[l] -= 1
+                    self.fix(l)
+                _ => out.push(goal)
+
+## The summary of `f`, whose own parameters nothing proves yet. With
+## `counts`, it also asks of each count whether its operands are constant.
+pub fn values(f: &Func, env: &Env, counts: bool) -> Values:
+    body := &f.body
+    np := f.params.len()
+    n := np + f.locals.len()
+    let mut v = Values {
+        params: np,
+        results: f.results.len(),
+        writes: List::filled(n, 0),
+        free: [for l in 0..n => l >= np],
+        rules: [],
+        on_local: [],
+        on_result: {},
+        open: [],
+        ready: [],
+    }
+    v.on_local.resize(n, [])
+    joined := joins(body)
+    from := producers(body, env)
+    let mut atoms: List[Atom] = []
+    let straight = true
+    for at in 0..body.len():
+        i := &body[at]
+        c := code(i)
+        if writes_local(c):
+            atoms.clear()
+            sources(body, &from, &joined, at, 0, &mut atoms)
+            v.writes[arg(i)] += 1
+            v.rule(.Local(arg(i)), &atoms)
+        else if c == TABLE_SLOT || c == GLUE:
+            v.open.push(u32(index_of(arg(i))))
+        else if c == op.LOOP || c == op.IF || c == op.ELSE || c == op.RETURN || c == op.UNREACHABLE:
+            straight = false
+        else if c >= op.BR && c <= op.BR_TABLE:
+            straight = false
+        if counts && c == COUNT:
+            match i:
+                .CallCount(count, _) =>
+                    atoms.clear()
+                    for depth in 0..usize(count.width):
+                        sources(body, &from, &joined, at, depth, &mut atoms)
+                    v.rule(.Count(at), &atoms)
+                _ => pass
+        else if !counts:
+            match callee(i):
+                .Some(id) =>
+                    match env.arity[index_of(id)]:
+                        .Some((pops, _)) =>
+                            for k in 0..usize(pops):
+                                atoms.clear()
+                                sources(body, &from, &joined, at, usize(pops) - 1 - k, &mut atoms)
+                                v.rule(.Argument(u32(index_of(id)), u32(k)), &atoms)
+                        .None => pass
+                .None => pass
+    # A branch, loop, `if` or early return may answer a different value than
+    # the body's end, so those results stay unproved.
+    if straight && !counts:
+        for k in 0..f.results.len():
+            atoms.clear()
+            sources(body, &from, &joined, body.len(), f.results.len() - 1 - k, &mut atoms)
+            v.rule(.End(u32(k)), &atoms)
+    for l in np..n:
+        v.fix(u32(l))
+    v
+
+## Which parameters of each function hold only constants, by function, from
+## each one's [`Values`]. A function with an open-world entry, in `open` or
+## through its slot or glue, or called nowhere, has no parameter facts: an
+## unknown caller may supply any value. Evidence from recursion alone proves
+## nothing.
+pub fn solve(facts: &mut List[Values?], open: &List[u32]) -> List[List[bool]]:
+    n := facts.len()
+    let mut unknown: List[bool] = List::filled(n, false)
+    for id in open:
+        unknown[*id] = true
+    let mut proved: List[List[bool]] = []
+    # Each parameter's call sites that have not proved it.
+    let mut waiting: List[List[u32]] = []
+    let mut callers: List[List[u32]] = []
+    let mut called: List[bool] = List::filled(n, false)
+    callers.resize(n, [])
+    for g in 0..n:
+        match &facts[g]:
+            .Some(v) =>
+                proved.push(List::filled(v.params, false))
+                waiting.push(List::filled(v.params, 0))
+                for id in &v.open:
+                    unknown[*id] = true
+            .None =>
+                proved.push([])
+                waiting.push([])
+    for c in 0..n:
+        match &facts[c]:
+            .Some(v) =>
+                for rule in &v.rules:
+                    match rule.goal:
+                        .Argument(sym, at) =>
+                            called[sym] = true
+                            if usize(at) < waiting[sym].len():
+                                waiting[sym][at] += 1
+                        _ => pass
+                for (key, _) in &v.on_result:
+                    if callers[key._0].last() != .Some(u32(c)):
+                        callers[key._0].push(u32(c))
+            .None => pass
+    let mut queue: List[u32] = [for c in 0..n => u32(c)]
+    let mut goals: List[Goal] = []
+    while true:
+        let .Some(c) = queue.pop() else:
+            break
+        goals.clear()
+        match &mut facts[c]:
+            .Some(v) => v.settle(&mut goals)
+            .None => continue
+        for goal in &goals:
+            match goal:
+                .End(at) =>
+                    for k in &callers[c]:
+                        match &mut facts[*k]:
+                            .Some(v) =>
+                                match v.on_result.remove(&(c, at)):
+                                    .Some(list) =>
+                                        v.satisfy(&list)
+                                        queue.push(*k)
+                                    .None => pass
+                            .None => pass
+                .Argument(g, at) =>
+                    if usize(at) >= waiting[g].len():
+                        continue
+                    waiting[g][at] -= 1
+                    if waiting[g][at] != 0 || unknown[g]:
+                        continue
+                    proved[g][at] = true
+                    match &mut facts[g]:
+                        .Some(v) =>
+                            v.free[at] = true
+                            v.fix(at)
+                            queue.push(g)
+                        .None => pass
+                _ => pass
+    proved
+
+## Turns each count of a constant address, or of constant values, into
+## `drop`s, where the parameters `fixed` marks hold only constants. Gives
+## whether one went.
+pub fn static_counts(f: &mut Func, env: &Env, fixed: &List[bool]) -> bool:
+    let any = false
+    for i in &f.body:
+        any = any || code(i) == COUNT
+    if !any:
+        return false
+    let mut v = values(f, env, true)
+    for l in 0..fixed.len():
+        if fixed[l]:
+            v.free[l] = true
+            v.fix(u32(l))
+    let mut goals: List[Goal] = []
+    v.settle(&mut goals)
+    let mut gone: List[bool] = List::filled(f.body.len(), false)
+    let changed = false
+    for goal in &goals:
+        match goal:
+            .Count(at) =>
+                gone[at] = true
+                changed = true
+            _ => pass
+    if !changed:
+        return false
+    let mut origins = remap(f)
+    body := take_body(f)
+    let mut out: List[Ins] = List::with_capacity(body.len())
+    for at in 0..body.len():
+        match &body[at]:
+            .CallCount(count, _) if gone[at] =>
+                for _ in 0..usize(count.width):
+                    out.push(ins(op.DROP))
+                origins.merged(at, at + 1, usize(count.width))
+            _ =>
+                out.push(body[at])
+                origins.copy(at, at + 1)
+    f.body = out
+    origins.finish(f)
+    true
+
+tests:
+    use pkg.emit.unit.{Count, Site}
+    use pkg.wasm_opt.case.{case, text}
+    use pkg.wasm_opt.ins.{call, get, i32c, set}
+
+    fn release(of: u32) -> Ins:
+        .CallCount(
+            Count { to: 0, width: 1, retain: false, of: .Known },
+            Site { at: .None, tail: false },
+        )
+
+    fn takes(params: usize, body: List[Ins]) -> Func:
+        Func { params: List::filled(params, 0), locals: [0, 0], body }
+
+    it("a chain of calls proves its parameters from the literal at its head"):
+        env := Env { arity: List::filled(4, .Some((1, 0))) }
+        let mut facts: List[Values?] = []
+        facts.push(.Some(values(&takes(0, [i32c(8), call(1)]), &env, false)))
+        for k in 1..4:
+            next := if k == 3:
+                [get(0), ins(op.DROP)]
+            else:
+                [get(0), set(1), get(1), call(u32(k + 1))]
+            facts.push(.Some(values(&takes(1, next), &env, false)))
+        assert_equal(solve(&mut facts, &[0]), [[], [true], [true], [true]])
+
+    it("one call that passes no constant proves nothing past it"):
+        env := Env { arity: List::filled(3, .Some((1, 0))) }
+        let mut facts: List[Values?] = []
+        facts.push(.Some(values(&takes(1, [i32c(8), call(1), get(0), call(1)]), &env, false)))
+        facts.push(.Some(values(&takes(1, [get(0), call(2)]), &env, false)))
+        facts.push(.Some(values(&takes(1, [get(0), ins(op.DROP)]), &env, false)))
+        assert_equal(solve(&mut facts, &[0]), [[false], [false], [false]])
+
+    it("a computed value is no constant, and an `if` of constants is one"):
+        env := Env { arity: [.Some((1, 0))] }
+        let mut f = takes(0, [i32c(8), ins(op.I32_EQZ), release(0)])
+        assert(!static_counts(&mut f, &env, &[]))
+        arms := "get 1; If result 0; i32 0; Else; i32 8; End; set 0; get 0; release 0"
+        let mut g = case(0, 2, arms)
+        assert(static_counts(&mut g, &env, &[]))
+        assert(text(&g).ends_with("get 0; Drop"))
+        let mut h = case(0, 2, arms.replace("i32 8", "get 1; I32Eqz"))
+        assert(!static_counts(&mut h, &env, &[]))
+
+    it("a constant parameter written with another value is not constant"):
+        env := Env { arity: [.Some((1, 0)), .Some((0, 1))] }
+        let mut f = takes(1, [call(1), set(0), get(0), set(1), get(1), release(0)])
+        before := f.body.clone()
+        assert_equal(static_counts(&mut f, &env, &[true]), false)
+        assert_equal(f.body.len(), before.len())
+        let mut g = takes(1, [i32c(0), set(0), get(0), set(1), get(1), release(0)])
+        assert(static_counts(&mut g, &env, &[true]))
+        assert_equal(code(&g.body[5]), op.DROP)

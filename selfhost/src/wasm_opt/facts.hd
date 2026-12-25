@@ -1,0 +1,552 @@
+## What one instruction does, in one table (#3302): what it pops and
+## pushes, the local or global it reads or writes, whether it reads or
+## writes memory or its size, traps, calls, orders memory between threads,
+## or moves control: `crates/hd_wasm/src/opt/facts.rs`. Each question a
+## rule asks of an instruction is a query on these facts, as Binaryen's
+## `EffectAnalyzer` and Cranelift's opcode flags answer theirs from one
+## table.
+##
+## Two policies are no fact of Wasm. Emitted code loads and stores only at a
+## place it holds or an index it checked, so no access traps
+## (`ACCESSES_IN_BOUNDS`). The straight-line rules read no stack effect of a
+## SIMD128 instruction (`VECTORS_OPAQUE`), whose rewrites made vector code
+## slower.
+##
+## Cost: a query is one table row.
+use pkg.emit.op
+use pkg.emit.unit.Ins
+use pkg.wasm_opt.ins
+use pkg.wasm_opt.ins.{NONE, arg, code, index_of}
+
+# One instruction's facts, as bits of a word.
+let READS_LOCAL: u32 = 1
+let WRITES_LOCAL: u32 = 1 << 1
+let READS_GLOBAL: u32 = 1 << 2
+let WRITES_GLOBAL: u32 = 1 << 3
+let READS_MEMORY: u32 = 1 << 4
+let WRITES_MEMORY: u32 = 1 << 5
+let READS_SIZE: u32 = 1 << 6
+let GROWS: u32 = 1 << 7
+# Accesses memory: traps out of bounds, but for the policy above.
+let ACCESS: u32 = 1 << 8
+# May trap whatever its operands' place: a division by zero, a misaligned
+# atomic access, `unreachable`, a call.
+let TRAPS: u32 = 1 << 9
+let CALLS: u32 = 1 << 10
+# Orders memory between threads, or waits on or wakes one.
+let SYNC: u32 = 1 << 11
+# Pushes an `i32` that is 0 or 1.
+let BOOL: u32 = 1 << 12
+let VECTOR: u32 = 1 << 13
+# What it pops and pushes is known without a callee, when it falls through.
+let STACK: u32 = 1 << 14
+# It names a local, or a global.
+let LOCAL: u32 = 1 << 15
+let GLOBAL: u32 = 1 << 16
+let POP: u32 = 1 << 20
+let PUSH: u32 = 1 << 22
+let CONTROL: u32 = 1 << 24
+
+# Where an instruction sends control: 0 is to the next one.
+pub let C_NEXT: u32 = 0
+pub let C_BLOCK: u32 = 1
+pub let C_LOOP: u32 = 2
+pub let C_IF: u32 = 3
+pub let C_ELSE: u32 = 4
+pub let C_END: u32 = 5
+pub let C_BR: u32 = 6
+pub let C_BR_IF: u32 = 7
+pub let C_BR_TABLE: u32 = 8
+pub let C_RETURN: u32 = 9
+pub let C_UNREACHABLE: u32 = 10
+
+# Everything a call may do outside its frame.
+let OUTSIDE: u32 = (
+    READS_GLOBAL
+    | WRITES_GLOBAL
+    | READS_MEMORY
+    | WRITES_MEMORY
+    | READS_SIZE
+    | GROWS
+    | TRAPS
+    | CALLS
+    | SYNC
+)
+let ATOMIC: u32 = ACCESS | TRAPS | SYNC
+let EFFECTS: u32 = WRITES_LOCAL | WRITES_GLOBAL | WRITES_MEMORY | GROWS | CALLS | SYNC
+
+# The facts of each Wasm instruction by its number; a SIMD instruction's
+# are [`simd_facts`] and [`simd_memory`].
+let OPS: List[u32] = [
+    SYNC | STACK, # ATOMIC_FENCE
+    C_BLOCK * CONTROL, # BLOCK
+    C_BR * CONTROL, # BR
+    C_BR_IF * CONTROL, # BR_IF
+    C_BR_TABLE * CONTROL, # BR_TABLE
+    STACK | POP, # DROP
+    C_ELSE * CONTROL, # ELSE
+    C_END * CONTROL, # END
+    STACK | POP | PUSH, # F32_ABS
+    STACK | 2 * POP | PUSH, # F32_ADD
+    STACK | POP | PUSH, # F32_CEIL
+    STACK | 2 * POP | PUSH, # F32_COPYSIGN
+    STACK | PUSH, # F32_CONST
+    STACK | POP | PUSH, # F32_CONVERT_I32_S
+    STACK | POP | PUSH, # F32_CONVERT_I32_U
+    STACK | POP | PUSH, # F32_CONVERT_I64_S
+    STACK | POP | PUSH, # F32_CONVERT_I64_U
+    STACK | POP | PUSH, # F32_DEMOTE_F64
+    STACK | 2 * POP | PUSH, # F32_DIV
+    BOOL | STACK | 2 * POP | PUSH, # F32_EQ
+    STACK | POP | PUSH, # F32_FLOOR
+    BOOL | STACK | 2 * POP | PUSH, # F32_GE
+    BOOL | STACK | 2 * POP | PUSH, # F32_GT
+    BOOL | STACK | 2 * POP | PUSH, # F32_LE
+    READS_MEMORY | ACCESS | STACK | POP | PUSH, # F32_LOAD
+    BOOL | STACK | 2 * POP | PUSH, # F32_LT
+    STACK | 2 * POP | PUSH, # F32_MUL
+    BOOL | STACK | 2 * POP | PUSH, # F32_NE
+    STACK | POP | PUSH, # F32_NEAREST
+    STACK | POP | PUSH, # F32_NEG
+    STACK | POP | PUSH, # F32_REINTERPRET_I32
+    STACK | POP | PUSH, # F32_SQRT
+    WRITES_MEMORY | ACCESS | STACK | 2 * POP, # F32_STORE
+    STACK | 2 * POP | PUSH, # F32_SUB
+    STACK | POP | PUSH, # F32_TRUNC
+    STACK | POP | PUSH, # F64_ABS
+    STACK | 2 * POP | PUSH, # F64_ADD
+    STACK | POP | PUSH, # F64_CEIL
+    STACK | 2 * POP | PUSH, # F64_COPYSIGN
+    STACK | PUSH, # F64_CONST
+    STACK | POP | PUSH, # F64_CONVERT_I32_S
+    STACK | POP | PUSH, # F64_CONVERT_I32_U
+    STACK | POP | PUSH, # F64_CONVERT_I64_S
+    STACK | POP | PUSH, # F64_CONVERT_I64_U
+    STACK | 2 * POP | PUSH, # F64_DIV
+    BOOL | STACK | 2 * POP | PUSH, # F64_EQ
+    STACK | POP | PUSH, # F64_FLOOR
+    BOOL | STACK | 2 * POP | PUSH, # F64_GE
+    BOOL | STACK | 2 * POP | PUSH, # F64_GT
+    BOOL | STACK | 2 * POP | PUSH, # F64_LE
+    READS_MEMORY | ACCESS | STACK | POP | PUSH, # F64_LOAD
+    BOOL | STACK | 2 * POP | PUSH, # F64_LT
+    STACK | 2 * POP | PUSH, # F64_MUL
+    BOOL | STACK | 2 * POP | PUSH, # F64_NE
+    STACK | POP | PUSH, # F64_NEAREST
+    STACK | POP | PUSH, # F64_NEG
+    STACK | POP | PUSH, # F64_PROMOTE_F32
+    STACK | POP | PUSH, # F64_REINTERPRET_I64
+    STACK | POP | PUSH, # F64_SQRT
+    WRITES_MEMORY | ACCESS | STACK | 2 * POP, # F64_STORE
+    STACK | 2 * POP | PUSH, # F64_SUB
+    STACK | POP | PUSH, # F64_TRUNC
+    STACK | 2 * POP | PUSH, # I32_ADD
+    STACK | 2 * POP | PUSH, # I32_AND
+    STACK | POP | PUSH, # I32_CLZ
+    STACK | PUSH, # I32_CONST
+    STACK | POP | PUSH, # I32_CTZ
+    TRAPS | STACK | 2 * POP | PUSH, # I32_DIV_S
+    TRAPS | STACK | 2 * POP | PUSH, # I32_DIV_U
+    BOOL | STACK | 2 * POP | PUSH, # I32_EQ
+    BOOL | STACK | POP | PUSH, # I32_EQZ
+    STACK | POP | PUSH, # I32_EXTEND16_S
+    STACK | POP | PUSH, # I32_EXTEND8_S
+    BOOL | STACK | 2 * POP | PUSH, # I32_GE_S
+    BOOL | STACK | 2 * POP | PUSH, # I32_GE_U
+    BOOL | STACK | 2 * POP | PUSH, # I32_GT_S
+    BOOL | STACK | 2 * POP | PUSH, # I32_GT_U
+    BOOL | STACK | 2 * POP | PUSH, # I32_LE_S
+    BOOL | STACK | 2 * POP | PUSH, # I32_LE_U
+    READS_MEMORY | ATOMIC | STACK | POP | PUSH, # I32_ATOMIC_LOAD
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 2 * POP | PUSH, # I32_ATOMIC_RMW_ADD
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 3 * POP | PUSH, # I32_ATOMIC_RMW_CMPXCHG
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 2 * POP | PUSH, # I32_ATOMIC_RMW_SUB
+    WRITES_MEMORY | ATOMIC | STACK | 2 * POP, # I32_ATOMIC_STORE
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 2 * POP | PUSH, # I32_ATOMIC_RMW_AND
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 2 * POP | PUSH, # I32_ATOMIC_RMW_OR
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 2 * POP | PUSH, # I32_ATOMIC_RMW_XCHG
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 2 * POP | PUSH, # I32_ATOMIC_RMW_XOR
+    READS_MEMORY | ATOMIC | STACK | POP | PUSH, # I64_ATOMIC_LOAD
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 2 * POP | PUSH, # I64_ATOMIC_RMW_ADD
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 2 * POP | PUSH, # I64_ATOMIC_RMW_AND
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 3 * POP | PUSH, # I64_ATOMIC_RMW_CMPXCHG
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 2 * POP | PUSH, # I64_ATOMIC_RMW_OR
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 2 * POP | PUSH, # I64_ATOMIC_RMW_SUB
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 2 * POP | PUSH, # I64_ATOMIC_RMW_XCHG
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 2 * POP | PUSH, # I64_ATOMIC_RMW_XOR
+    WRITES_MEMORY | ATOMIC | STACK | 2 * POP, # I64_ATOMIC_STORE
+    READS_MEMORY | ACCESS | STACK | POP | PUSH, # I32_LOAD
+    READS_MEMORY | ACCESS | STACK | POP | PUSH, # I32_LOAD16_S
+    READS_MEMORY | ACCESS | STACK | POP | PUSH, # I32_LOAD16_U
+    READS_MEMORY | ACCESS | STACK | POP | PUSH, # I32_LOAD8_S
+    READS_MEMORY | ACCESS | STACK | POP | PUSH, # I32_LOAD8_U
+    BOOL | STACK | 2 * POP | PUSH, # I32_LT_S
+    BOOL | STACK | 2 * POP | PUSH, # I32_LT_U
+    STACK | 2 * POP | PUSH, # I32_MUL
+    BOOL | STACK | 2 * POP | PUSH, # I32_NE
+    STACK | 2 * POP | PUSH, # I32_OR
+    STACK | POP | PUSH, # I32_POPCNT
+    STACK | POP | PUSH, # I32_REINTERPRET_F32
+    TRAPS | STACK | 2 * POP | PUSH, # I32_REM_S
+    TRAPS | STACK | 2 * POP | PUSH, # I32_REM_U
+    STACK | 2 * POP | PUSH, # I32_SHL
+    STACK | 2 * POP | PUSH, # I32_SHR_S
+    STACK | 2 * POP | PUSH, # I32_SHR_U
+    WRITES_MEMORY | ACCESS | STACK | 2 * POP, # I32_STORE
+    WRITES_MEMORY | ACCESS | STACK | 2 * POP, # I32_STORE16
+    WRITES_MEMORY | ACCESS | STACK | 2 * POP, # I32_STORE8
+    STACK | 2 * POP | PUSH, # I32_SUB
+    STACK | POP | PUSH, # I32_TRUNC_SAT_F32_S
+    STACK | POP | PUSH, # I32_TRUNC_SAT_F32_U
+    STACK | POP | PUSH, # I32_TRUNC_SAT_F64_S
+    STACK | POP | PUSH, # I32_TRUNC_SAT_F64_U
+    STACK | POP | PUSH, # I32_WRAP_I64
+    STACK | 2 * POP | PUSH, # I32_XOR
+    STACK | 2 * POP | PUSH, # I64_ADD
+    STACK | 2 * POP | PUSH, # I64_AND
+    STACK | POP | PUSH, # I64_CLZ
+    STACK | PUSH, # I64_CONST
+    STACK | POP | PUSH, # I64_CTZ
+    TRAPS | STACK | 2 * POP | PUSH, # I64_DIV_S
+    TRAPS | STACK | 2 * POP | PUSH, # I64_DIV_U
+    BOOL | STACK | 2 * POP | PUSH, # I64_EQ
+    BOOL | STACK | POP | PUSH, # I64_EQZ
+    STACK | POP | PUSH, # I64_EXTEND_I32_S
+    STACK | POP | PUSH, # I64_EXTEND_I32_U
+    BOOL | STACK | 2 * POP | PUSH, # I64_GE_S
+    BOOL | STACK | 2 * POP | PUSH, # I64_GE_U
+    BOOL | STACK | 2 * POP | PUSH, # I64_GT_S
+    BOOL | STACK | 2 * POP | PUSH, # I64_GT_U
+    BOOL | STACK | 2 * POP | PUSH, # I64_LE_S
+    BOOL | STACK | 2 * POP | PUSH, # I64_LE_U
+    READS_MEMORY | ACCESS | STACK | POP | PUSH, # I64_LOAD
+    BOOL | STACK | 2 * POP | PUSH, # I64_LT_S
+    BOOL | STACK | 2 * POP | PUSH, # I64_LT_U
+    STACK | 2 * POP | PUSH, # I64_MUL
+    BOOL | STACK | 2 * POP | PUSH, # I64_NE
+    STACK | 2 * POP | PUSH, # I64_OR
+    STACK | POP | PUSH, # I64_POPCNT
+    STACK | POP | PUSH, # I64_REINTERPRET_F64
+    TRAPS | STACK | 2 * POP | PUSH, # I64_REM_S
+    TRAPS | STACK | 2 * POP | PUSH, # I64_REM_U
+    STACK | 2 * POP | PUSH, # I64_SHL
+    STACK | 2 * POP | PUSH, # I64_SHR_S
+    STACK | 2 * POP | PUSH, # I64_SHR_U
+    WRITES_MEMORY | ACCESS | STACK | 2 * POP, # I64_STORE
+    STACK | 2 * POP | PUSH, # I64_SUB
+    STACK | POP | PUSH, # I64_TRUNC_SAT_F32_S
+    STACK | POP | PUSH, # I64_TRUNC_SAT_F32_U
+    STACK | POP | PUSH, # I64_TRUNC_SAT_F64_S
+    STACK | POP | PUSH, # I64_TRUNC_SAT_F64_U
+    STACK | 2 * POP | PUSH, # I64_XOR
+    C_IF * CONTROL, # IF
+    LOCAL | READS_LOCAL | STACK | PUSH, # LOCAL_GET
+    LOCAL | WRITES_LOCAL | STACK | POP, # LOCAL_SET
+    LOCAL | WRITES_LOCAL | STACK | POP | PUSH, # LOCAL_TEE
+    C_LOOP * CONTROL, # LOOP
+    READS_MEMORY | WRITES_MEMORY | ACCESS | STACK | 3 * POP, # MEMORY_COPY
+    WRITES_MEMORY | ACCESS | STACK | 3 * POP, # MEMORY_FILL
+    READS_SIZE | GROWS | STACK | POP | PUSH, # MEMORY_GROW
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 2 * POP | PUSH, # MEMORY_ATOMIC_NOTIFY
+    READS_MEMORY | WRITES_MEMORY | ATOMIC | STACK | 3 * POP | PUSH, # MEMORY_ATOMIC_WAIT32
+    READS_SIZE | STACK | PUSH, # MEMORY_SIZE
+    C_RETURN * CONTROL, # RETURN
+    STACK | 3 * POP | PUSH, # SELECT
+    C_UNREACHABLE * CONTROL | TRAPS, # UNREACHABLE
+    VECTOR, # SIMD
+    VECTOR, # SIMD_MEM
+    VECTOR | STACK | PUSH, # V128_CONST
+    VECTOR | STACK | 2 * POP | PUSH, # I8X16_SHUFFLE
+    STACK | 2 * POP | PUSH, # I32_ROTL
+    STACK | 2 * POP | PUSH, # I32_ROTR
+    STACK | 2 * POP | PUSH, # I64_ROTL
+    STACK | 2 * POP | PUSH, # I64_ROTR
+    STACK | 2 * POP | 2 * PUSH, # I64_MUL_WIDE_U
+]
+
+# `(first, last)`: the SIMD opcodes of one operand (after `0xfd`).
+let UNARY: List[(u32, u32)] = [
+    (0x0F, 0x16),
+    (0x18, 0x19),
+    (0x1B, 0x1B),
+    (0x1D, 0x1D),
+    (0x1F, 0x1F),
+    (0x21, 0x21),
+    (0x4D, 0x4D),
+    (0x53, 0x53),
+    (0x5E, 0x64),
+    (0x67, 0x6A),
+    (0x74, 0x75),
+    (0x7A, 0x7A),
+    (0x7C, 0x81),
+    (0x83, 0x84),
+    (0x87, 0x8A),
+    (0x94, 0x94),
+    (0xA0, 0xA1),
+    (0xA3, 0xA4),
+    (0xA7, 0xAA),
+    (0xC0, 0xC1),
+    (0xC3, 0xC4),
+    (0xC7, 0xCA),
+    (0xE0, 0xE1),
+    (0xE3, 0xE3),
+    (0xEC, 0xED),
+    (0xEF, 0xEF),
+    (0xF8, 0xFF),
+]
+
+let BITSELECT: u32 = 0x52
+let SIMD_STORE: u32 = 0x0B
+let SIMD_STORE8_LANE: u32 = 0x58
+let SIMD_STORE64_LANE: u32 = 0x5B
+
+## One instruction's facts, and the local or global it names.
+pub struct Facts:
+    bits: u32
+    place: u32
+
+# What SIMD instruction `code` pops and pushes; an opcode the map leaves
+# out has nothing known.
+fn simd_facts(code: u32) -> u32:
+    if code == BITSELECT:
+        return VECTOR | STACK | 3 * POP | PUSH
+    for (first, last) in &UNARY:
+        if first <= code && code <= last:
+            return VECTOR | STACK | POP | PUSH
+    binary := (
+        code == 0x0E
+        || code == 0x17
+        || code == 0x1A
+        || code == 0x1C
+        || code == 0x1E
+        || code == 0x20
+        || (code >= 0x22 && code <= 0x4C)
+        || (code >= 0x4E && code <= 0x51)
+        || (code >= 0x65 && code <= 0xF7)
+    )
+    if binary: VECTOR | STACK | 2 * POP | PUSH else: VECTOR | OUTSIDE
+
+fn simd_memory(code: u32) -> u32:
+    if code == SIMD_STORE || (code >= SIMD_STORE8_LANE && code <= SIMD_STORE64_LANE):
+        VECTOR | WRITES_MEMORY | ACCESS | STACK | 2 * POP
+    # `v128.load*_lane`: an address and the vector it replaces a lane of.
+    else if code >= 0x54 && code <= 0x57:
+        VECTOR | READS_MEMORY | ACCESS | STACK | 2 * POP | PUSH
+    else:
+        VECTOR | READS_MEMORY | ACCESS | STACK | POP | PUSH
+
+## What instruction `i` does.
+pub fn facts(i: &Ins) -> Facts:
+    match i:
+        .Op(o) =>
+            if o.code == op.SIMD:
+                Facts { bits: simd_facts(u32(o.a)), place: 0 }
+            else if o.code == op.SIMD_MEM:
+                Facts { bits: simd_memory(o.simd), place: 0 }
+            else:
+                Facts { bits: OPS[o.code], place: u32(o.a) }
+        .GlobalGet(g) => Facts { bits: GLOBAL | READS_GLOBAL | STACK | PUSH, place: g }
+        .GlobalSet(g) => Facts { bits: GLOBAL | WRITES_GLOBAL | STACK | POP, place: g }
+        .DrainGlue(_) => Facts { bits: STACK, place: 0 }
+        .Call(_, _) => Facts { bits: OUTSIDE, place: 0 }
+        .CallCount(_, _) => Facts { bits: OUTSIDE, place: 0 }
+        .CallIndirect(_, _) => Facts { bits: OUTSIDE, place: 0 }
+        _ => Facts { bits: STACK | PUSH, place: 0 }
+
+impl Facts:
+    fn has(self, bits: u32) -> bool:
+        self.bits & bits != 0
+
+    pub fn control(self) -> u32:
+        self.bits >> 24
+
+    ## What it pops and pushes, when it falls through and the table knows
+    ## without a callee.
+    pub fn pops_pushes(self) -> (usize, usize)?:
+        if self.has(STACK):
+            .Some((usize(self.bits >> 20 & 3), usize(self.bits >> 22 & 3)))
+        else:
+            .None
+
+    ## Whether it ends a straight-line run: a branch, or a block's edge.
+    pub fn ends_run(self) -> bool:
+        self.bits >> 24 != 0
+
+    ## Whether it may trap; an access in bounds does not.
+    pub fn traps(self) -> bool:
+        self.has(TRAPS)
+
+    ## Whether it has no effect but its stack values. A `drop` of its value
+    ## may take it back (rule 15).
+    pub fn removable(self) -> bool:
+        !self.ends_run() && !self.has(TRAPS | EFFECTS)
+
+    ## How many operands it takes when it pushes one value and is
+    ## [`removable`](Self::removable).
+    pub fn pure(self) -> usize?:
+        if self.has(STACK) && self.bits >> 22 & 3 == 1 && self.removable():
+            .Some(usize(self.bits >> 20 & 3))
+        else:
+            .None
+
+    ## Whether it pushes one value and does nothing else, from no operand
+    ## and from no memory: only a write of its local or global, which
+    ## [`clobbers`] names, changes what it pushes.
+    pub fn pure_push(self) -> bool:
+        (
+            self.has(STACK)
+            && self.bits >> 20 & 15 == 4
+            && self.removable()
+            && !self.has(READS_MEMORY | READS_SIZE | VECTOR)
+        )
+
+    ## Whether it has no effect outside its frame: it writes no global and
+    ## no memory, calls nothing, cannot trap and does not loop.
+    pub fn frame_only(self) -> bool:
+        (
+            self.control() != C_LOOP
+            && !self.has(TRAPS | WRITES_GLOBAL | WRITES_MEMORY | GROWS | CALLS | SYNC)
+        )
+
+    ## Whether a retain and a release of one value pair across it (rule
+    ## 25): it loads, stores, calls and traps not, and falls through.
+    pub fn keeps_counts(self) -> bool:
+        (
+            !self.ends_run()
+            && self.has(STACK)
+            && !self.has(TRAPS | READS_MEMORY | WRITES_MEMORY | GROWS | CALLS | SYNC)
+        )
+
+    ## Whether it can write memory: a store, a bulk or atomic write, a wait
+    ## or a wake, or a call.
+    pub fn writes_memory(self) -> bool:
+        self.has(WRITES_MEMORY)
+
+    ## Whether it orders memory between threads.
+    pub fn syncs(self) -> bool:
+        self.has(SYNC) && !self.has(CALLS)
+
+    ## Whether it loads one value from one address and does nothing else.
+    pub fn loads(self) -> bool:
+        (
+            self.has(STACK)
+            && self.bits >> 20 & 15 == 5
+            && self.has(READS_MEMORY)
+            && !self.has(WRITES_MEMORY | SYNC | VECTOR)
+        )
+
+    ## Whether it is a SIMD128 instruction, which the straight-line rules
+    ## leave as written.
+    pub fn opaque(self) -> bool:
+        self.has(VECTOR)
+
+    ## Whether it pushes an `i32` that is 0 or 1: a comparison or a zero
+    ## check.
+    pub fn pushes_bool(self) -> bool:
+        self.has(BOOL)
+
+    ## Whether, in a panic guard's arm, it touches no local and moves no
+    ## control but to trap: the code around the guard sees nothing of it.
+    pub fn in_guard(self) -> bool:
+        control := self.control()
+        (control == C_NEXT || control == C_UNREACHABLE) && !self.has(READS_LOCAL | WRITES_LOCAL)
+
+## Whether `i` may change what `p`, a [`Facts.pure_push`], pushes: a write
+## of its local or global, or a call when it reads a global.
+pub fn clobbers(p: Facts, i: Facts) -> bool:
+    if p.has(LOCAL):
+        i.has(WRITES_LOCAL) && i.place == p.place
+    else if p.has(GLOBAL):
+        (i.has(WRITES_GLOBAL) && i.has(GLOBAL) && i.place == p.place) || i.has(CALLS)
+    else:
+        false
+
+## What the passes ask beyond the body: each callee's parameter and result
+## counts by its symbol, an import's by its own type; each signature's; and
+## which globals are the local stack's pointer and limit, and the collector's
+## tracing flag.
+pub struct Env:
+    pub arity: List[(u32, u32)?] = []
+    pub signatures: List[(u32, u32)] = []
+    pub stack: u32 = NONE
+    pub limit: u32 = NONE
+    pub tracing: u32 = NONE
+
+## What straight-line instruction `i` pops and pushes, a call's by its
+## callee; `.None` for control, for a callee of no known arity, and for a
+## SIMD128 instruction.
+pub fn stack(i: &Ins, env: &Env) -> (usize, usize)?:
+    c := code(i)
+    if c == ins.CALL || c == ins.COUNT:
+        at := index_of(arg(i))
+        if at >= env.arity.len():
+            return .None
+        return match env.arity[at]:
+            .Some((pops, pushes)) => .Some((usize(pops), usize(pushes)))
+            .None => .None
+    if c == ins.CALL_INDIRECT:
+        let (pops, pushes) = env.signatures[index_of(arg(i))]
+        return .Some((usize(pops) + 1, usize(pushes)))
+    f := facts(i)
+    if f.opaque(): .None else: f.pops_pushes()
+
+tests:
+    use pkg.emit.op.{Op, mem}
+    use pkg.wasm_opt.ins.{TABLE_SLOT, call, get, ins as plain, ins1, set, tee}
+
+    fn access(c: u8, align: u32) -> Facts:
+        facts(&Ins.Op(mem(c, 0, align, 0)))
+
+    # A load is rule 15's to take back, under the named policy, but no
+    # retain and release pair across it (rule 25): it reads what a count
+    # writes. A division may trap, so neither takes it.
+    it("a load is removable but holds its counts"):
+        load := access(op.I32_LOAD, 2)
+        assert_equal(load.pure(), .Some(1))
+        assert(!load.keeps_counts())
+        div := facts(&plain(op.I32_DIV_U))
+        assert(div.traps())
+        assert_equal(div.pure(), .None)
+        assert(!div.keeps_counts())
+        add := facts(&plain(op.I32_ADD))
+        assert_equal(add.pure(), .Some(2))
+        assert(add.keeps_counts())
+        assert(add.frame_only())
+        assert(facts(&plain(op.MEMORY_SIZE)).keeps_counts())
+        assert(!facts(&plain(op.MEMORY_GROW)).keeps_counts())
+        assert_equal(facts(&plain(op.MEMORY_GROW)).pure(), .None)
+
+    it("a push is clobbered by a write of its place"):
+        read := facts(&get(3))
+        assert(clobbers(read, facts(&set(3))))
+        assert(clobbers(read, facts(&tee(3))))
+        assert(!clobbers(read, facts(&set(4))))
+        called := facts(&call(0))
+        assert(!clobbers(read, called))
+        assert(called.writes_memory() && called.traps() && !called.frame_only())
+
+    it("control has no straight-line effect"):
+        for c in [op.BLOCK, op.BR, op.END, op.UNREACHABLE]:
+            f := facts(&plain(c))
+            assert(f.ends_run())
+            assert_equal(f.pops_pushes(), .None)
+        assert(facts(&plain(op.UNREACHABLE)).traps())
+        assert(!facts(&plain(op.LOOP)).frame_only())
+        assert(facts(&plain(op.BR)).frame_only())
+        assert(facts(&plain(op.I32_LT_U)).pushes_bool())
+        assert_equal(facts(&plain(op.I64_MUL_WIDE_U)).pops_pushes(), .Some((2, 2)))
+
+    it("a guard calls through the table and vectors stay opaque"):
+        let slot: Ins = .TableSlot(0)
+        assert(facts(&slot).in_guard() && facts(&slot).pure_push())
+        assert(!facts(&get(0)).in_guard())
+        assert(!facts(&plain(op.BR)).in_guard())
+        assert(facts(&plain(op.UNREACHABLE)).in_guard())
+        env := Env {}
+        let rmw: Ins = .Op(mem(op.I32_ATOMIC_RMW_ADD, 0, 2, 0))
+        assert_equal(stack(&rmw, &env), .Some((2, 1)))
+        vector := ins1(op.SIMD, 0x6E)
+        assert_equal(facts(&vector).pops_pushes(), .Some((2, 1)))
+        assert_equal(stack(&vector, &env), .None)
+        assert(!facts(&plain(op.SIMD_MEM)).loads())
+        assert(access(op.I64_LOAD, 3).loads())

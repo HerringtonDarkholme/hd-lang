@@ -1,0 +1,303 @@
+## Rotates a counted innermost loop when its first trip is proven, or when
+## that moves a leading invariant bounds panic out of it
+## (`crates/hd_wasm/src/opt/rotate.rs`). Like LLVM `GuardWidening`, the
+## condition must be available before the loop; unlike a deopt guard, a panic
+## cannot be speculated, so the zero-trip test stays, then the check runs once
+## before the body. As in LLVM `LoopRotationUtils`, the next test goes on the
+## backedge.
+##
+## Cost: O(instructions): one header scan, one block index, constant passes
+## over disjoint innermost loops and one rebuild.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.ins.{
+    CALL,
+    CALL_INDIRECT,
+    COUNT,
+    STATIC,
+    TABLE_SLOT,
+    arg,
+    code,
+    code_at,
+    edit,
+    ins,
+    ins1,
+    is_void,
+    number_const,
+    shaped,
+    void_block,
+    word,
+    writes_local,
+}
+use pkg.wasm_opt.structure.{Structure, structure}
+
+struct Plan:
+    head: usize
+    # The `br 0` that closes the loop.
+    latch: usize
+    test: usize
+    # The bounds panic that moves before the loop.
+    guard: (usize, usize)?
+    # Whether the body has `continue`s, which must reach the new latch.
+    continues: bool
+    # Later copies of the check.
+    redundant: List[(usize, usize)]
+
+fn at_least(c: u8) -> bool:
+    c == op.I32_GE_U || c == op.I64_GE_U
+
+# The index and length of the check `index >= len: panic` at `at`.
+fn condition(b: &List[Ins], at: usize) -> (u32, u32)?:
+    fits := (
+        shaped(b, at, &[op.LOCAL_GET, op.LOCAL_GET])
+        && at_least(code_at(b, at + 2))
+        && code_at(b, at + 3) == op.IF
+        && is_void(&b[at + 3])
+    )
+    if fits: .Some((arg(&b[at]), arg(&b[at + 1]))) else: .None
+
+# Whether local `index` is 0 at `from`, reading back over straight-line setup
+# only. Each run ends at its loop's opening block, so the reads are disjoint.
+fn starts_at_zero(b: &List[Ins], from: usize, index: u32) -> bool:
+    let k = from
+    while k > 0:
+        k -= 1
+        c := code(&b[k])
+        if c == op.LOCAL_SET && arg(&b[k]) == index:
+            return k > 0 && number_const(code(&b[k - 1])) && word(&b[k - 1]) == 0
+        setup := (
+            c == op.LOCAL_GET
+            || c == op.LOCAL_SET
+            || c == op.I32_CONST
+            || c == op.I64_CONST
+            || c == op.I32_LOAD
+            || c == op.I64_LOAD
+        )
+        if !setup:
+            return false
+    false
+
+# How many labels a branch at `k` must cross to reach the loop at `head`.
+fn back(s: &Structure, k: usize, head: usize) -> u32:
+    s.depth[k] - s.depth[head] - 1
+
+# A loop from 0 to a positive constant: its first trip is proven.
+fn nonempty(b: &List[Ins], s: &Structure, head: usize, test: usize) -> Plan?:
+    if !number_const(code(&b[test + 1])) || word(&b[test + 1]) == 0:
+        return .None
+    if !starts_at_zero(b, head - 1, arg(&b[test])):
+        return .None
+    latch := s.end[head] - 1
+    # A new block around the body makes old continues reach the latch. It
+    # goes in only when no outward edge needs its depth adjusted.
+    let continues = false
+    let exits = false
+    for k in test + 4..latch:
+        c := code(&b[k])
+        if c == op.BR || c == op.BR_IF:
+            depth := arg(&b[k])
+            continues = continues || depth == back(s, k, head)
+            exits = exits || depth > back(s, k, head)
+        else if c == op.BR_TABLE:
+            return .None
+    if continues && exits:
+        return .None
+    .Some(Plan { head, latch, test, guard: .None, continues, redundant: [] })
+
+fn setup(c: u8) -> bool:
+    (
+        c == op.LOCAL_GET
+        || writes_local(c)
+        || c == op.I32_CONST
+        || c == op.I32_ADD
+        || c == op.I32_SUB
+        || c == op.I32_MUL
+        || c == op.I32_SHL
+        || c == op.I64_CONST
+        || c == op.I64_ADD
+        || c == op.I64_SUB
+        || c == op.I64_MUL
+        || c == op.I64_SHL
+        || c == op.I64_EXTEND_I32_U
+    )
+
+# A loop whose first check of its body reads two locals it never writes.
+fn guarded(b: &List[Ins], s: &Structure, head: usize) -> Plan?:
+    latch := s.end[head] - 1
+    # Only non-trapping local setup may precede the check, and the arm that
+    # panics must not see it or branch to the loop.
+    let at = head + 5
+    while at < latch && setup(code(&b[at])):
+        at += 1
+    start := at - 2
+    if start < head + 5:
+        return .None
+    cond := condition(b, start)?
+    test := start + 3
+    stop := s.end[test]
+    if stop > latch || code(&b[stop - 1]) != op.UNREACHABLE:
+        return .None
+    for k in test + 1..stop - 1:
+        c := code(&b[k])
+        fixed := number_const(c) || c == STATIC || c == TABLE_SLOT
+        if !fixed && c != CALL && c != COUNT && c != CALL_INDIRECT:
+            return .None
+    # A continue would jump past the moved header. A branch table is refused
+    # rather than its shared target list read for each loop.
+    for k in head + 5..latch:
+        c := code(&b[k])
+        if writes_local(c) && (arg(&b[k]) == cond._0 || arg(&b[k]) == cond._1):
+            return .None
+        if (c == op.BR || c == op.BR_IF) && arg(&b[k]) == back(s, k, head):
+            return .None
+        if c == op.BR_TABLE:
+            return .None
+    # Passing the first check proves all later copies false, even across
+    # stores: both operands are unchanged locals.
+    let mut redundant: List[(usize, usize)] = []
+    at = stop + 1
+    while at < latch:
+        same := condition(b, at) == .Some(cond) && code(&b[at + 2]) == code(&b[start + 2])
+        if same && s.otherwise(at + 3).is_none():
+            next := s.end[at + 3] + 1
+            redundant.push((at, next))
+            at = next
+        else:
+            at += 1
+    .Some(
+        Plan {
+            head,
+            latch,
+            test: head + 1,
+            guard: .Some((start, stop + 1)),
+            continues: false,
+            redundant,
+        },
+    )
+
+# Where the test of the loop at `head` starts: `i >= n` that leaves to the
+# block straight outside the loop, past blocks that open around the body.
+fn entry_test(b: &List[Ins], head: usize) -> usize?:
+    let test = head + 1
+    while void_block(b, test):
+        test += 1
+    bound := code_at(b, test + 1)
+    fits := (
+        code_at(b, test) == op.LOCAL_GET
+        && (bound == op.LOCAL_GET || bound == op.I32_CONST || bound == op.I64_CONST)
+        && at_least(code_at(b, test + 2))
+        && code_at(b, test + 3) == op.BR_IF
+        && usize(arg(&b[test + 3])) == test - head
+    )
+    if fits: .Some(test) else: .None
+
+fn plan(b: &List[Ins], s: &Structure, head: usize, test: usize) -> Plan?:
+    end := s.end[head]
+    if (
+        s.end[head - 1] != end + 1
+        || s.nested[head]
+        || code(&b[end - 1]) != op.BR
+        || arg(&b[end - 1]) != 0
+    ):
+        return .None
+    if test == head + 1:
+        moved := guarded(b, s, head)
+        if moved.is_some():
+            return moved
+    nonempty(b, s, head, test)
+
+pub fn run(f: &mut Func) -> bool:
+    b := &f.body
+    let mut plans: List[Plan] = []
+    let mut index: Structure? = .None
+    for k in 1..b.len():
+        if !(void_block(b, k - 1) && code(&b[k]) == op.LOOP && is_void(&b[k])):
+            continue
+        let .Some(test) = entry_test(b, k) else:
+            continue
+        if index.is_none():
+            index = .Some(structure(f))
+        match &index:
+            .Some(s) =>
+                if !s.valid:
+                    return false
+                match plan(b, s, k, test):
+                    .Some(p) => plans.push(p)
+                    .None => pass
+            .None => pass
+    if plans.is_empty():
+        return false
+    let mut e = edit(f, 8 * plans.len())
+    for p in &plans:
+        test := p.test
+        less := if code(&e.body[test + 2]) == op.I32_GE_U: op.I32_LT_U else: op.I64_LT_U
+        e.upto(p.head)
+        match p.guard:
+            .Some((from, to)) =>
+                e.range(test, test + 3)
+                e.one(ins1(op.BR_IF, 0), test + 3)
+                e.range(from, to)
+                e.range(p.head, test)
+                e.range(test + 4, from)
+                e.skip(to)
+            .None =>
+                e.range(p.head, p.head + 1)
+                if p.continues:
+                    e.one(ins(op.BLOCK), p.head)
+                e.range(p.head + 1, test)
+                e.skip(test + 4)
+        for (from, to) in &p.redundant:
+            e.upto(from)
+            e.skip(to)
+        e.upto(p.latch)
+        # The branches discard any operands the old `br 0` discarded.
+        if p.continues:
+            e.put(&[ins1(op.BR, 0), ins(op.END)], p.latch, p.latch + 1)
+        e.range(test, test + 2)
+        e.put(&[ins(less), ins1(op.BR_IF, 0), ins1(op.BR, 1)], test + 2, test + 4)
+        e.skip(p.latch + 1)
+    e.finish(f)
+    true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(body: string) -> string:
+        let mut f = case(2, 2, body)
+        if run(&mut f): text(&f) else: "stays"
+
+    # Local 2 counts to 5 from `start`, inside a block the test leaves.
+    fn counted(start: string, body: string) -> string:
+        "$start; set 2; Block; Loop; Block; get 2; i32 5; I32GeU; BrIf 2; get 2; i32 1; I32Add; set 2; $body; End; Br 0; End; End"
+
+    it("a loop that starts at zero tests on its backedge"):
+        assert_equal(
+            ran(counted("i32 0", "get 2; call 1")),
+            "i32 0; set 2; Block; Loop; Block; get 2; i32 1; I32Add; set 2; get 2; call 1; End; get 2; i32 5; I32LtU; BrIf 0; Br 1; End; End",
+        )
+
+    it("a continue reaches the new test"):
+        assert_equal(
+            ran(counted("i32 0", "get 0; BrIf 1; get 2; call 1")),
+            "i32 0; set 2; Block; Loop; Block; Block; get 2; i32 1; I32Add; set 2; get 0; BrIf 1; get 2; call 1; End; Br 0; End; get 2; i32 5; I32LtU; BrIf 0; Br 1; End; End",
+        )
+
+    it("an invariant bounds panic runs once, after the zero-trip test"):
+        check := "get 0; get 1; I32GeU; If; Unreachable; End"
+        assert_equal(
+            ran(
+                "Block; Loop; get 2; get 3; I32GeU; BrIf 1; get 2; i32 1; I32Add; set 2; $check; get 2; call 1; $check; Br 0; End; End",
+            ),
+            "Block; get 2; get 3; I32GeU; BrIf 0; $check; Loop; get 2; i32 1; I32Add; set 2; get 2; call 1; get 2; get 3; I32LtU; BrIf 0; Br 1; End; End",
+        )
+
+    it("an unproven first trip, mixed exits and a check on a moving index stay"):
+        for body in [
+            counted("i32 1", "get 2; call 1"),
+            counted("get 0", "get 2; call 1"),
+            counted("i32 0", "get 0; BrIf 1; get 1; BrIf 2"),
+            counted("i32 0", "Loop; End"),
+            "Block; Loop; get 2; get 3; I32GeU; BrIf 1; get 2; get 1; I32GeU; If; Unreachable; End; get 2; i32 1; I32Add; set 2; Br 0; End; End",
+            "Block; Loop; get 2; get 3; I32GeU; BrIf 1; get 2; call 1; get 0; get 1; I32GeU; If; Unreachable; End; Br 0; End; End",
+        ]:
+            assert_equal(ran(body), "stays")

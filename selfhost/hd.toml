@@ -75,6 +75,10 @@ module = "bin.rt_tasks"
 name = "rt-link"
 module = "bin.rt_link"
 
+[[executable]]
+name = "wasm-opt"
+module = "bin.wasm_opt"
+
 [host]
 "host.Compiler" = "provider.ts"
 

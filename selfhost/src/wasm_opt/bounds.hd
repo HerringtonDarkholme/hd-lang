@@ -1,0 +1,756 @@
+## Takes range checks out of innermost counted loops
+## (`crates/hd_wasm/src/opt/bounds.rs`).
+##
+## A loop whose header passes only `v < limit`, or the unrolled `v + width <=
+## limit`, bounds `v` along the passing edge. A forward walk of the body gives
+## each local an affine value `a * v + b` where it can prove one. A check
+## `a * v + b >= len` against a length the loop never writes then holds on
+## every trip once `a * (limit - 1) + b < len`: one term per scale and length,
+## computed in i64 at the loop's entry so that neither side wraps.
+##
+## As in LLVM's `LoopVersioning`, the guard selects a copy without the proven
+## checks and keeps the original loop otherwise, so a failing check panics at
+## the same trip after the same effects. The terms follow LLVM's
+## `LoopPredication`, which widens a check to a loop-invariant test; hd reads
+## the bound from the header test and not the latch, so the step needs no
+## proof, and it takes a scale. A term the header implies already needs no
+## guard, and that loop keeps one copy. A limit loaded from the length word
+## just before the loop is that length. A flag's test rides along with a range
+## term but versions no loop alone.
+##
+## Cost: O(instructions + branch-table entries): only innermost loops are
+## planned, so their bodies are disjoint, and each is written at most twice.
+use pkg.emit.op
+use pkg.emit.op.{BLOCK_RESULT, Op}
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.facts
+use pkg.wasm_opt.ins.{
+    ABSENT,
+    Edit,
+    NOWHERE,
+    STATIC,
+    arg,
+    code,
+    code_at,
+    edit,
+    get,
+    i32c,
+    i64c,
+    ins,
+    is_void,
+    leaves,
+    opens,
+    relabel,
+    set,
+    shaped,
+    void_block,
+    void_if,
+    word,
+    writes_local,
+}
+use pkg.wasm_opt.structure.{FUNC, Structure, structure}
+
+# What precedes a removed check's length: the instruction that pushed the
+# index, removed with the check when it is a `local.get` and kept as a
+# `local.set` when it is a `local.tee`; any other index is dropped.
+@derive(Eq)
+enum Index:
+    Get
+    Tee
+    Other
+
+# A check that the fast copy leaves out: from its index, or its length, to
+# past its `end`.
+struct Check:
+    index: Index
+    start: usize
+    end: usize
+    flag: bool
+
+@derive(Eq)
+enum Limit:
+    Local(u32)
+    Const(u32)
+
+# The length a check compares with: a local the loop never writes, or the
+# word at a fixed offset from one, in a loop that writes no memory.
+@derive(Eq, Hash)
+struct Len:
+    local: u32
+    load: Op?
+
+impl Len:
+    fn push(self, out: &mut List[Ins]) -> void:
+        out.push(get(self.local))
+        match self.load:
+            .Some(load) => out.push(.Op(load))
+            .None => pass
+
+# `a * limit + k < len`.
+struct Term:
+    a: i64
+    k: i64
+    len: Len
+
+struct Plan:
+    start: usize
+    end: usize
+    current: u32
+    limit: Limit
+    # The unrolled header's width, whose sum needs entry guards not to wrap.
+    unrolled: u32?
+    terms: List[Term]
+    # Locals the loop never writes whose zero a removed check panics on.
+    flags: List[u32]
+    checks: List[Check]
+
+# The loop's controlling test. A structured branch gives the exact region its
+# fallthrough dominates: up to the target block's end, even if the loop goes
+# on there.
+struct Header:
+    current: u32
+    limit: Limit
+    unrolled: u32?
+    first: usize
+    until: usize
+
+fn header(b: &List[Ins], s: &Structure, at: usize) -> Header?:
+    # The first split of the single-entry path, so no earlier branch can go
+    # around the test. The setup before it takes part in the census of writes.
+    let branch = at + 1
+    while true:
+        if branch >= s.end[at]:
+            return .None
+        c := code(&b[branch])
+        if c == op.BR_IF:
+            break
+        if c >= STATIC || leaves(c) || (opens(c) && !void_block(b, branch)):
+            return .None
+        branch += 1
+    # An unrolled test relies on the entry value of the counter too, so it
+    # must come before every update.
+    wide := [op.LOCAL_GET, op.I32_CONST, op.I32_ADD, op.LOCAL_GET, op.I32_LE_U, op.I32_EQZ]
+    if branch == at + 1 + wide.len() && shaped(b, at + 1, &wide) && arg(&b[branch]) == 1:
+        width := arg(&b[at + 2])
+        if width > 0 && width < 0x8000_0000:
+            return .Some(
+                Header {
+                    current: arg(&b[at + 1]),
+                    limit: .Local(arg(&b[at + 4])),
+                    unrolled: .Some(width),
+                    first: branch + 1,
+                    until: s.end[at],
+                },
+            )
+    let test = branch - 1
+    if code(&b[test]) == op.I32_EQZ:
+        test -= 1
+        if code(&b[test]) != op.I32_LT_U:
+            return .None
+    else if code(&b[test]) != op.I32_GE_U:
+        return .None
+    if test < at + 3 || code(&b[test - 2]) != op.LOCAL_GET:
+        return .None
+    bound := code(&b[test - 1])
+    if bound != op.LOCAL_GET && bound != op.I32_CONST:
+        return .None
+    n := arg(&b[test - 1])
+    # A backedge or an exit guards the whole rest of the body.
+    target := s.of[branch]
+    let until = s.end[at]
+    if target != FUNC && usize(target) > at:
+        if !void_block(b, usize(target)):
+            return .None
+        until = s.end[target]
+    .Some(
+        Header {
+            current: arg(&b[test - 2]),
+            limit: if bound == op.LOCAL_GET: .Local(n) else: .Const(n),
+            unrolled: .None,
+            first: branch + 1,
+            until,
+        }
+    )
+
+# `a * v + b`, where `v` is the counter at the header's test: exact integers,
+# so the i32 value is this modulo 2^32.
+@derive(Eq)
+struct Affine:
+    a: i64
+    b: i64
+
+# Coefficients stay below this, so a guard's `a * limit + k` stays far inside
+# i64 for any 32-bit limit.
+let COEFFICIENT: i64 = 0x4000_0000
+
+fn affine(a: i64, b: i64) -> Affine?:
+    small := a > -COEFFICIENT && a < COEFFICIENT && b > -COEFFICIENT && b < COEFFICIENT
+    if small: .Some(Affine { a, b }) else: .None
+
+fn times(l: Affine, r: Affine) -> Affine?:
+    if l.a == 0:
+        affine(r.a * l.b, r.b * l.b)
+    else if r.a == 0:
+        affine(l.a * r.b, l.b * r.b)
+    else:
+        .None
+
+# A value written at nesting `depth` holds while the construct `id` that
+# wrote it is open: a join after an `if`, an `else` or a block forgets it.
+struct Known:
+    value: Affine
+    depth: usize
+    id: u32
+
+struct Walk:
+    stack: List[Affine?] = []
+    values: Map[u32, Known]
+    open: List[u32] = [0]
+    next: u32 = 1
+
+impl Walk:
+    fn get(&self, local: u32) -> Affine?:
+        known := self.values.get(&local)?
+        if known.depth < self.open.len() && self.open[known.depth] == known.id:
+            .Some(known.value)
+        else:
+            .None
+
+    fn set(&mut self, local: u32, value: Affine?) -> void:
+        match value:
+            .Some(value) =>
+                depth := self.open.len() - 1
+                self.values[local] = Known { value, depth, id: self.open[depth] }
+            .None => _ := self.values.remove(&local)
+
+    fn pop(&mut self) -> Affine?:
+        self.stack.pop().unwrap_or(.None)
+
+    fn binary(&mut self, c: u8) -> void:
+        right := self.pop()
+        left := self.pop()
+        self.stack.push(combined(c, left, right))
+
+    fn enter(&mut self) -> u32:
+        self.stack.clear()
+        self.next += 1
+        self.next
+
+    # Steps over `i`. Anything it does not model forgets the whole operand
+    # stack: what lies below is then unknown, never wrong. A write that
+    # `leaves` the trip, as a branch to the loop or out of it follows, reaches
+    # no later instruction of it.
+    fn step(&mut self, i: &Ins, leaves: bool) -> void:
+        c := code(i)
+        if c == op.LOCAL_GET:
+            self.stack.push(self.get(arg(i)))
+        else if writes_local(c):
+            value := self.pop()
+            if !leaves:
+                self.set(arg(i), value)
+            if c == op.LOCAL_TEE:
+                self.stack.push(value)
+        else if c == op.I32_CONST:
+            self.stack.push(affine(0, i64(signed(arg(i)))))
+        else if c == op.I32_ADD || c == op.I32_SUB || c == op.I32_MUL || c == op.I32_SHL:
+            self.binary(c)
+        else if opens(c):
+            self.open.push(self.enter())
+        else if c == op.ELSE:
+            top := self.open.len() - 1
+            self.open[top] = self.enter()
+        else if c == op.END:
+            self.stack.clear()
+            _ := self.open.pop()
+        else:
+            self.stack.clear()
+
+fn signed(bits: u32) -> i64:
+    if bits < 0x8000_0000: i64(bits) else: i64(bits) - 0x1_0000_0000
+
+fn combined(c: u8, left: Affine?, right: Affine?) -> Affine?:
+    l := left?
+    r := right?
+    if c == op.I32_ADD:
+        affine(l.a + r.a, l.b + r.b)
+    else if c == op.I32_SUB:
+        affine(l.a - r.a, l.b - r.b)
+    else if c == op.I32_MUL:
+        times(l, r)
+    else if r.a == 0 && r.b >= 0 && r.b < 16:
+        times(l, Affine { a: 0, b: 1 << u32(r.b) })
+    else:
+        .None
+
+# The loop that last wrote each local, and the run before a loop that did.
+struct Census:
+    loops: List[usize]
+    runs: List[usize]
+
+# Whether the write of the unrolled counter at `at` keeps `current <= limit`
+# for the next test: it leaves the loop, or adds at most `width` just before
+# the backedge.
+fn step_fits(b: &List[Ins], s: &Structure, at: usize, head: usize, width: u32) -> bool:
+    if code(&b[at]) == op.LOCAL_TEE || code(&b[at + 1]) != op.BR:
+        return false
+    to_loop := s.depth[at + 1] - s.depth[head] - 1
+    target := arg(&b[at + 1])
+    if target < to_loop:
+        return false
+    (
+        target != to_loop
+        || (
+            at >= head + 4
+            && shaped(b, at - 3, &[op.LOCAL_GET, op.I32_CONST, op.I32_ADD])
+            && arg(&b[at - 3]) == arg(&b[at])
+            && arg(&b[at - 2]) <= width
+        )
+    )
+
+# The word loaded into `limit` in the straight-line run just before the loop's
+# block at `start`, when nothing between writes memory, its base or `limit`.
+# Each loop reads only its own run, so the scans are disjoint.
+fn loaded_limit(b: &List[Ins], start: usize, limit: u32, runs: &mut List[usize]) -> Len?:
+    let at = start
+    while at > 0:
+        at -= 1
+        c := code(&b[at])
+        if c >= STATIC || facts(&b[at]).ends_run() || facts(&b[at]).writes_memory():
+            return .None
+        if writes_local(c):
+            if arg(&b[at]) == limit:
+                if at < 2 || !shaped(b, at - 2, &[op.LOCAL_GET, op.I32_LOAD]):
+                    return .None
+                base := arg(&b[at - 2])
+                return if runs[base] == start: .None else: length(base, &b[at - 1])
+            runs[arg(&b[at])] = start
+    .None
+
+fn length(local: u32, load: &Ins) -> Len?:
+    match load:
+        .Op(load) => .Some(Len { local, load: .Some(load) })
+        _ => .None
+
+impl Term:
+    # `a * limit + k >= limit = len` for every `limit >= 1` when the length is
+    # the limit, or a constant bound past every length.
+    fn fails(&self, limit: Limit) -> bool:
+        match limit:
+            .Local(l) =>
+                self.len == Len { local: l, load: .None } && self.a >= 1 && self.k >= 1 - self.a
+            .Const(n) => self.a * i64(n) + self.k > 0xFFFF_FFFF
+
+    # `a * limit + k <= limit - 1 < len` when the length is the limit.
+    fn holds(&self, limit: Limit) -> bool:
+        match limit:
+            .Local(l) => self.len == Len { local: l, load: .None } && self.a == 1 && self.k < 0
+            .Const(_) => false
+
+# The range check whose length starts at `at`: the length and its `if`.
+fn check_at(
+    b: &List[Ins],
+    s: &Structure,
+    at: usize,
+    quiet: bool,
+    census: &Census,
+    head: usize,
+) -> (Len, usize)?:
+    if code(&b[at]) != op.LOCAL_GET:
+        return .None
+    base := arg(&b[at])
+    let len = Len { local: base, load: .None }
+    let test = at + 1
+    if quiet && code_at(b, at + 1) == op.I32_LOAD:
+        len = length(base, &b[at + 1])?
+        test = at + 2
+    if code_at(b, test) != op.I32_GE_U || !void_if(b, test + 1) || census.loops[base] == head:
+        return .None
+    _ := s.plain_end(test + 1)?
+    .Some((len, test + 1))
+
+fn plan(b: &List[Ins], s: &Structure, head: usize, census: &mut Census) -> Plan?:
+    if head == 0 || !void_block(b, head - 1) || !is_void(&b[head]) || s.nested[head]:
+        return .None
+    start := head - 1
+    end := s.end[head]
+    if s.end[start] != end + 1:
+        return .None
+    h := header(b, s, head)?
+    gap := h.unrolled.unwrap_or(1)
+    # No store, and no call that returns: a load from a local the loop never
+    # writes reads the same word on every trip.
+    let quiet = true
+    for at in head + 1..end:
+        if facts(&b[at]).writes_memory() && code(&b[at + 1]) != op.UNREACHABLE:
+            quiet = false
+        if writes_local(code(&b[at])):
+            l := arg(&b[at])
+            census.loops[l] = head
+            if h.unrolled.is_some() && l == h.current && !step_fits(b, s, at, head, gap):
+                return .None
+    let source: Len? = .None
+    match h.limit:
+        .Local(l) =>
+            if census.loops[l] == head:
+                return .None
+            if quiet:
+                match loaded_limit(b, start, l, &mut census.runs):
+                    .Some(len) if census.loops[len.local] != head => source = .Some(len)
+                    _ => pass
+        .Const(_) => pass
+    # The header passes `v <= limit - gap`, so the check of `a * v + b` holds
+    # on every trip once `a * (limit - gap) + b < len`.
+    let mut checks: List[Check] = []
+    let mut terms: List[Term] = []
+    let mut by_scale: Map[(i64, Len), usize] = {}
+    let mut flags: List[u32] = []
+    let mut flagged: Map[u32, bool] = {}
+    let mut walk = Walk {
+        values: { h.current: Known { value: Affine { a: 1, b: 0 }, depth: 0, id: 0 } },
+    }
+    let at = h.first
+    let straight = true
+    while at < h.until:
+        c := code(&b[at])
+        # A copied value outlives a leading block only while everything since
+        # the test ran on the same edge. A jump across consecutive `end`s falls
+        # through for locals, but clears the operand stack.
+        if walk.open.len() == 1 && c == op.END:
+            if !straight:
+                break
+            walk.stack.clear()
+            at += 1
+            continue
+        if walk.open.len() == 1 && c == op.BR && straight:
+            next := at + 2 + usize(arg(&b[at]))
+            if next > h.until || !all_ends(b, at + 1, next):
+                break
+            walk.stack.clear()
+            at = next
+            continue
+        if c == op.BR || c == op.BR_IF || c == op.BR_TABLE || c == op.IF:
+            straight = false
+        # `if !flag: panic` on a flag the loop never writes fails on the first
+        # trip that reaches it or never.
+        flag := (
+            c == op.LOCAL_GET
+            && code_at(b, at + 1) == op.I32_EQZ
+            && void_if(b, at + 2)
+            && census.loops[arg(&b[at])] != head
+        )
+        if flag:
+            match s.plain_end(at + 2):
+                .Some(stop) if code(&b[stop - 1]) == op.UNREACHABLE =>
+                    if flagged.insert(arg(&b[at]), true).is_none():
+                        flags.push(arg(&b[at]))
+                    checks.push(Check { index: .Get, start: at, end: stop + 1, flag: true })
+                    at = stop + 1
+                    continue
+                _ => pass
+        index := walk.stack.last().unwrap_or(.None)
+        match (check_at(b, s, at, quiet, census, head), index):
+            (.Some((len, test)), .Some(index)) if index.a >= 0 && index.b >= 0 =>
+                let len = len
+                match h.limit:
+                    .Local(l) if source == .Some(len) => len = Len { local: l, load: .None }
+                    _ => pass
+                term := Term { a: index.a, k: index.b - index.a * i64(gap), len }
+                # The check can fail whenever the loop runs, so a fast copy
+                # would be dead.
+                if term.fails(h.limit):
+                    return .None
+                # Of two terms over one scale and length the larger offset
+                # implies the other.
+                if !term.holds(h.limit):
+                    match by_scale.get(&(term.a, len)):
+                        .Some(n) =>
+                            if terms[*n].k < term.k:
+                                terms[*n].k = term.k
+                        .None =>
+                            by_scale[(term.a, len)] = terms.len()
+                            terms.push(term)
+                before := code(&b[at - 1])
+                let kind: Index = if before == op.LOCAL_GET:
+                    .Get
+                else if before == op.LOCAL_TEE:
+                    .Tee
+                else:
+                    .Other
+                stop := s.end[test] + 1
+                checks.push(
+                    Check {
+                        index: kind,
+                        start: if kind == .Other: at else: at - 1,
+                        end: stop,
+                        flag: false,
+                    }
+                )
+                # The fast copy never enters the check's `if`.
+                _ := walk.stack.pop()
+                at = stop
+                continue
+            _ => pass
+        next := code_at(b, at + 1)
+        leaves := (
+            next == op.RETURN
+            || (next == op.BR && arg(&b[at + 1]) >= s.depth[at + 1] - s.depth[head] - 1)
+        )
+        walk.step(&b[at], leaves)
+        at += 1
+    # A flag's test is one predictable branch per trip: it does not pay for a
+    # copy of the loop alone.
+    if terms.is_empty() && h.unrolled.is_none() && !flags.is_empty():
+        flags.clear()
+        checks.retain(fn(c): !c.flag)
+    if checks.is_empty():
+        return .None
+    .Some(
+        Plan {
+            start,
+            end: end + 2,
+            current: h.current,
+            limit: h.limit,
+            unrolled: h.unrolled,
+            terms,
+            flags,
+            checks,
+        },
+    )
+
+fn all_ends(b: &List[Ins], from: usize, to: usize) -> bool:
+    for k in from..to:
+        if code_at(b, k) != op.END:
+            return false
+    true
+
+fn choice() -> Ins:
+    .Op(Op { code: op.IF, a: BLOCK_RESULT, b: 0, simd: 0 })
+
+# Pushes `a * limit + k < len`, in i64 so that neither side wraps: `a < 2^30`
+# and `limit < 2^32` keep the product below 2^62. A unit scale with `k` of -1
+# or 0 is the same test in i32. A loaded length is read only when its word
+# lies inside memory, and the term is false otherwise, so the guard never
+# traps where the loop would not.
+fn push_term(out: &mut List[Ins], limit: Limit, t: &Term) -> void:
+    match t.len.load:
+        .Some(load) =>
+            size := Ins.Op(Op { code: op.MEMORY_SIZE, a: load.b >> 32, b: 0, simd: 0 })
+            # With `p` the base's page, `p + 1 < memory.size` puts every byte
+            # below `base + 2^16` inside memory: seven i32 operations, against
+            # nine in i64 for the exact test a larger offset takes. Near the
+            # top page it fails early, and the checked loop runs.
+            if load.a + 4 <= 0x1_0000:
+                out.extend(
+                    [
+                        get(t.len.local),
+                        i32c(16),
+                        ins(op.I32_SHR_U),
+                        i32c(1),
+                        ins(op.I32_ADD),
+                        size,
+                        ins(op.I32_LT_U),
+                        choice(),
+                    ],
+                )
+            else:
+                out.extend(
+                    [
+                        get(t.len.local),
+                        ins(op.I64_EXTEND_I32_U),
+                        i64c(load.a + 4),
+                        ins(op.I64_ADD),
+                        size,
+                        ins(op.I64_EXTEND_I32_U),
+                        i64c(16),
+                        ins(op.I64_SHL),
+                        ins(op.I64_LE_U),
+                        choice(),
+                    ],
+                )
+        .None => pass
+    match limit:
+        .Const(n) =>
+            bound := t.a * i64(n) + t.k
+            if bound < 0 || bound > 0xFFFF_FFFF:
+                out.push(i32c(if bound < 0: 1 else: 0))
+            else:
+                out.push(i32c(u32(bound)))
+                t.len.push(out)
+                out.push(ins(op.I32_LT_U))
+        .Local(l) =>
+            out.push(get(l))
+            if t.a == 1 && (t.k == -1 || t.k == 0):
+                t.len.push(out)
+                out.push(ins(if t.k == 0: op.I32_LT_U else: op.I32_LE_U))
+            else:
+                out.push(ins(op.I64_EXTEND_I32_U))
+                if t.a != 1:
+                    out.extend([i64c(u64(t.a)), ins(op.I64_MUL)])
+                if t.k != 0:
+                    out.extend([i64c(bits(t.k)), ins(op.I64_ADD)])
+                t.len.push(out)
+                out.extend([ins(op.I64_EXTEND_I32_U), ins(op.I64_LT_S)])
+    if t.len.load.is_some():
+        out.extend([ins(op.ELSE), i32c(0), ins(op.END)])
+
+fn bits(k: i64) -> u64:
+    if k >= 0: u64(k) else: (0u64).wrapping_sub(u64(-k))
+
+# The test at the loop's entry that every check of the fast copy holds.
+fn guard(p: &Plan) -> List[Ins]:
+    let mut out: List[Ins] = []
+    let any = false
+    match (p.unrolled, p.limit):
+        (.Some(width), .Local(limit)) =>
+            out.extend(
+                [
+                    get(p.current),
+                    get(limit),
+                    ins(op.I32_LE_U),
+                    get(limit),
+                    i32c(0xFFFF_FFFF - width),
+                    ins(op.I32_LE_U),
+                    ins(op.I32_AND),
+                ],
+            )
+            any = true
+        _ => pass
+    for flag in &p.flags:
+        out.extend([get(*flag), i32c(0), ins(op.I32_NE)])
+        if any:
+            out.push(ins(op.I32_AND))
+        any = true
+    for t in &p.terms:
+        push_term(&mut out, p.limit, t)
+        if any:
+            out.push(ins(op.I32_AND))
+        any = true
+    out
+
+fn moved(depth: u32, inner: u32, shift: u32) -> u32:
+    if depth >= inner: depth + shift else: depth
+
+# Writes the loop of `p`, without its checks when `fast`, inside `shift` more
+# labels than it stood in.
+fn copy(e: &mut Edit, f: &mut Func, s: &Structure, p: &Plan, fast: bool, shift: u32) -> void:
+    let next: usize = 0
+    let at = p.start
+    while at < p.end:
+        if fast && next < p.checks.len() && at == p.checks[next].start:
+            c := &p.checks[next]
+            match c.index:
+                .Tee => e.one(set(arg(&e.body[at])), at)
+                .Other => e.one(ins(op.DROP), at)
+                .Get => pass
+            at = c.end
+            next += 1
+            continue
+        inner := s.depth[at] - s.depth[p.start]
+        i := e.body[at]
+        e.one(if shift == 0: i else: relabel(f, i, fn(d): moved(d, inner, shift)), at)
+        at += 1
+
+## Versions each loop of `f` with checks to take out. Appends the position of
+## each checked copy's loop to `fallbacks`, in order, and gives whether
+## anything changed.
+pub fn run(f: &mut Func, fallbacks: &mut List[usize]) -> bool:
+    let mut heads: List[usize] = []
+    for at in 0..f.body.len():
+        if code(&f.body[at]) == op.LOOP:
+            heads.push(at)
+    if heads.is_empty():
+        return false
+    s := structure(f)
+    if !s.valid:
+        return false
+    n := f.params.len() + f.locals.len()
+    let mut census = Census { loops: List::filled(n, NOWHERE), runs: List::filled(n, NOWHERE) }
+    let mut plans: List[Plan] = []
+    for at in &heads:
+        match plan(&f.body, &s, *at, &mut census):
+            .Some(p) => plans.push(p)
+            .None => pass
+    if plans.is_empty():
+        return false
+    let mut e = edit(f, f.body.len())
+    for p in &plans:
+        e.upto(p.start)
+        select := guard(p)
+        if select.is_empty():
+            # Every check holds on every trip: one copy, no selection.
+            copy(&mut e, f, &s, p, true, 0)
+        else:
+            e.put(&select, p.start, p.start + 2)
+            e.put(&[ins(op.IF)], p.start, p.start + 2)
+            copy(&mut e, f, &s, p, true, 1)
+            e.put(&[ins(op.ELSE)], p.start, p.start + 2)
+            # Each copy starts with the exit block, then its loop.
+            fallbacks.push(e.len() + 1)
+            copy(&mut e, f, &s, p, false, 1)
+            e.put(&[ins(op.END)], p.start, p.start + 2)
+        e.skip(p.end)
+    e.finish(f)
+    true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn head() -> string:
+        "Block; Loop; get 2; get 0; I32GeU; BrIf 1; "
+
+    fn step() -> string:
+        "; get 2; i32 1; I32Add; set 2; Br 0; End; End"
+
+    fn check(index: string) -> string:
+        "$index; get 1; I32GeU; If; Unreachable; End"
+
+    # A loop of local 2 up to local 0 whose body is `body`.
+    fn ran(body: string) -> string:
+        let mut f = case(2, 3, "${head()}$body${step()}")
+        if run(&mut f, &mut []): text(&f) else: "stays"
+
+    it("a check of the counter against another length selects a copy without it"):
+        one := "${check("get 2")}; get 2; call 1"
+        slow := "${head()}$one${step()}"
+        assert_equal(
+            ran(one),
+            "get 0; get 1; I32LeU; If; ${head()}get 2; call 1${step()}; Else; $slow; End",
+        )
+
+    it("a scaled index guards in 64 bits"):
+        out := ran("get 2; i32 2; I32Mul; i32 1; I32Add; ${check("tee 3")}; get 3; call 1")
+        assert(
+            out.starts_with(
+                "get 0; I64ExtendI32U; i64 2; I64Mul; i64 18446744073709551615; I64Add; get 1; I64ExtendI32U; I64LtS; If",
+            ),
+        )
+        assert(out.contains("I32Add; set 3; get 3; call 1"))
+
+    it("a check the header implies goes with no copy"):
+        assert_equal(
+            ran("get 2; get 0; I32GeU; If; Unreachable; End; get 2; call 1"),
+            "${head()}get 2; call 1${step()}",
+        )
+
+    it("a length or index no trip fixes, and one that must fail, keep the loop"):
+        for body in [
+            "${check("get 2")}; get 0; set 1",
+            "${check("get 2")}; get 1; set 0",
+            check("get 3"),
+            "get 3; If; get 2; set 4; End; ${check("get 4")}",
+            "get 2; i32 1; I32Sub; ${check("tee 3")}",
+            "get 2; i32 1; I32Add; get 0; I32GeU; If; Unreachable; End",
+            "get 2; get 1; I32Load 0 2 0; I32GeU; If; Unreachable; End; get 2; get 2; I32Store 0 2 0",
+            "get 3; I32Eqz; If; Unreachable; End",
+        ]:
+            assert_equal(ran(body), "stays")
+
+    it("a loaded length guards its own read"):
+        out := ran("get 2; get 1; I32Load 8 2 0; I32GeU; If; Unreachable; End; get 2; call 1")
+        assert_equal(out, "stays")
+        quiet := ran("get 2; get 1; I32Load 8 2 0; I32GeU; If; Unreachable; End; get 2; set 4")
+        assert(
+            quiet.starts_with(
+                "get 1; i32 16; I32ShrU; i32 1; I32Add; MemorySize 0; I32LtU; If result 0; get 0; get 1; I32Load 8 2 0; I32LeU; Else; i32 0; End; If",
+            ),
+        )

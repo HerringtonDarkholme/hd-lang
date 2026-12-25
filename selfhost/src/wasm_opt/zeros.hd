@@ -1,0 +1,198 @@
+## Rule 11: a release of zero, a store of zero into a local that holds zero,
+## and an `if` with no `else` on such a local go, where forward facts prove
+## the local zero on every path, loops included (`zero_releases` of
+## `crates/hd_wasm/src/opt.rs`).
+##
+## Cost: a worklist over the basic blocks, lowest first, as clang's
+## `ForwardDataflowWorklist` hands out blocks in reverse post-order, so a
+## body that only branches forward visits each block once. A visit walks its
+## instructions once; a meet costs one row, or the paths where two
+## persistent sets differ ([`row_words`]).
+use std.collections.Heap
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.cfg.{Cfg, cfg}
+use pkg.wasm_opt.ins.{arg, code, code_at, drop_rows, void_if, word, writes_local}
+use pkg.wasm_opt.sets.{Slots, persistent, row_words, rows}
+
+# A constant push of zero bits.
+fn zero_constant(i: &Ins) -> bool:
+    c := code(i)
+    (
+        (c == op.I32_CONST || c == op.I64_CONST || c == op.F32_CONST || c == op.F64_CONST)
+        && word(i) == 0
+    )
+
+# How many values a release takes.
+fn release_width(i: &Ins) -> usize?:
+    match i:
+        .CallCount(c, _) =>
+            if c.retain: .None else: .Some(usize(c.width))
+        _ => .None
+
+## Deletes what the facts prove redundant; gives whether something went. It
+## reads the body's blocks from `blocks`, or makes them there, and empties it
+## when it edits the body.
+pub fn run(f: &mut Func, blocks: &mut (Cfg?)) -> bool:
+    n := f.body.len()
+    let candidate = false
+    for at in 0..n:
+        if (
+            release_width(&f.body[at]).is_some()
+            || (writes_local(code(&f.body[at])) && at > 0 && zero_constant(&f.body[at - 1]))
+        ):
+            candidate = true
+            break
+    if !candidate:
+        return false
+    if blocks.is_none():
+        *blocks = cfg(f)
+    gone := match &*blocks:
+        .Some(g) =>
+            locals := f.params.len() + f.locals.len()
+            match row_words(g.blocks() + 1, locals, n):
+                .Some(words) =>
+                    let mut s = rows(g.blocks() + 1, words)
+                    decide(f, g, &mut s)
+                .None =>
+                    let mut s = persistent(g.blocks() + 1)
+                    decide(f, g, &mut s)
+        .None => return false
+    if !gone.contains(&true):
+        return false
+    *blocks = .None
+    drop_rows(f, &gone)
+    true
+
+# Whether `i` is a push without effect of a value that is zero, where slot
+# `now` holds the locals known zero.
+fn pushes_zero[S < Slots](s: &S, now: usize, i: &Ins) -> bool:
+    if code(i) == op.LOCAL_GET: s.has(now, arg(i)) else: zero_constant(i)
+
+# Carries the facts over instruction `at`. What a write stores is what the
+# instruction just before it pushes, also where a branch may land between.
+fn after[S < Slots](s: &mut S, now: usize, body: &List[Ins], at: usize) -> void:
+    if !writes_local(code(&body[at])):
+        return
+    l := arg(&body[at])
+    let zero = false
+    if at > 0:
+        before := &body[at - 1]
+        zero = (
+            pushes_zero(s, now, before)
+            || (code(before) == op.LOCAL_TEE && s.has(now, arg(before)))
+        )
+    if zero:
+        s.insert(now, l)
+    else:
+        s.remove(now, l)
+
+# What goes, by instruction: the facts at each block's entry to a fixed
+# point, one slot per block and one for the block being walked, then one
+# walk of each block that is reached.
+fn decide[S < Slots](f: &Func, g: &Cfg, s: &mut S) -> List[bool]:
+    body := &f.body
+    count := g.blocks()
+    now := count
+    # Every local but a parameter starts zero.
+    for l in f.params.len()..f.params.len() + f.locals.len():
+        s.insert(0, u32(l))
+    let mut reached: List[bool] = List::filled(count, false)
+    let mut queued: List[bool] = List::filled(count, false)
+    reached[0] = true
+    # The heap gives its greatest first, so it holds each block's distance
+    # from the end.
+    let mut pending: Heap[usize] = Heap::new()
+    pending.push(count)
+    while true:
+        let .Some(key) = pending.pop() else:
+            break
+        p := count - key
+        queued[p] = false
+        s.assign(now, p)
+        for at in g.starts[p]..g.end(p):
+            after(s, now, body, at)
+        for e in g.first[p]..g.first[p + 1]:
+            q := usize(g.succs[e])
+            let changed = true
+            if reached[q]:
+                changed = s.intersect(q, now)
+            else:
+                reached[q] = true
+                s.assign(q, now)
+            if changed && !queued[q]:
+                queued[q] = true
+                pending.push(count - q)
+    let mut gone: List[bool] = List::filled(body.len(), false)
+    for p in 0..count:
+        if !reached[p]:
+            continue
+        s.assign(now, p)
+        for at in g.starts[p]..g.end(p):
+            settle(f, g, s, now, at, &mut gone)
+            # Later decisions read the body as it was: a removal changes no
+            # value.
+            after(s, now, body, at)
+    gone
+
+# Marks what goes at instruction `at`, by the facts before it.
+fn settle[S < Slots](
+    f: &Func,
+    g: &Cfg,
+    s: &S,
+    now: usize,
+    at: usize,
+    gone: &mut List[bool],
+) -> void:
+    body := &f.body
+    match release_width(&body[at]):
+        .Some(width) =>
+            let taken: usize = 0
+            while taken < width && at > taken && pushes_zero(s, now, &body[at - 1 - taken]):
+                taken += 1
+            if taken == width:
+                for k in at - width..=at:
+                    gone[k] = true
+            return
+        .None => pass
+    if at == 0 || !pushes_zero(s, now, &body[at - 1]):
+        return
+    if void_if(body, at):
+        # A guard on a local proved zero never runs its arm: a frame slot's
+        # release where the slot holds nothing.
+        if code(&body[at - 1]) == op.LOCAL_GET:
+            match g.s.plain_end(at):
+                .Some(end) =>
+                    for k in at - 1..=end:
+                        gone[k] = true
+                .None => pass
+    else if writes_local(code(&body[at])) && s.has(now, arg(&body[at])):
+        gone[at] = true
+        if code_at(body, at) == op.LOCAL_SET:
+            gone[at - 1] = true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        let mut blocks: Cfg? = .None
+        _ := run(&mut f, &mut blocks)
+        text(&f)
+
+    it("a release of a local that is zero on every path goes"):
+        assert_equal(ran(1, 1, "get 1; release 0"), "")
+        assert_equal(
+            ran(1, 1, "get 0; If; i32 0; set 1; Else; End; get 1; release 0"),
+            "get 0; If; Else; End",
+        )
+
+    it("one that one path writes stays"):
+        assert_equal(
+            ran(1, 1, "get 0; If; get 0; set 1; End; get 1; release 0"),
+            "get 0; If; get 0; set 1; End; get 1; release 0",
+        )
+        assert_equal(
+            ran(1, 1, "Loop; get 1; release 0; get 0; set 1; get 0; BrIf 0; End"),
+            "Loop; get 1; release 0; get 0; set 1; get 0; BrIf 0; End",
+        )

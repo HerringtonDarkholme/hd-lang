@@ -1,0 +1,474 @@
+## Reading and building the instructions of a function's body, and the
+## rewrites every pass shares: what `matches!` on `Ins` and `Op` does in
+## `crates/hd_wasm/src/opt.rs`, with `origins::Remap` and `Func::rewrite`.
+##
+## A rule asks an instruction its [`code`] first: a Wasm instruction's own
+## number (`pkg.emit.op`), or one past them for what the link numbers. A
+## code is one byte, so a window of instructions is a few byte compares.
+use std.mem.replace
+use std.num.Integer
+use std.ops.FnMut
+use pkg.emit.op
+use pkg.emit.op.{BLOCK_EMPTY, BLOCK_FUNCTION, BLOCK_RESULT, Op, plain, with}
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{Func, Ins, LOCAL, Site}
+
+pub let STATIC: u8 = 200
+pub let STATIC64: u8 = 201
+pub let CALL: u8 = 202
+pub let COUNT: u8 = 203
+pub let GLOBAL_GET: u8 = 204
+pub let GLOBAL_SET: u8 = 205
+pub let TABLE_SLOT: u8 = 206
+pub let GLUE: u8 = 207
+pub let DRAIN_GLUE: u8 = 208
+pub let DESCRIPTOR: u8 = 209
+pub let CALL_INDIRECT: u8 = 210
+pub let VTABLE: u8 = 211
+## No instruction: what a window reads past either end of a body.
+pub let ABSENT: u8 = 255
+
+## No position, local or row, in a table of `usize` or `u32`.
+pub let NOWHERE: usize = usize::max_value()
+pub let NONE: u32 = 0xFFFF_FFFF
+
+## The bit of a top-level binding literal's address until the link places
+## it, and the data symbol of absolute addresses (`module::PENDING`,
+## `DataId::ABS`).
+pub let PENDING: u32 = 0x4000_0000
+pub let ABSOLUTE: u32 = 0x3FFF_FFFF
+
+## What an instruction is, as one number.
+pub fn code(i: &Ins) -> u8:
+    match i:
+        .Op(o) => o.code
+        .Static(_) => STATIC
+        .Static64(_) => STATIC64
+        .Call(_, _) => CALL
+        .CallCount(_, _) => COUNT
+        .GlobalGet(_) => GLOBAL_GET
+        .GlobalSet(_) => GLOBAL_SET
+        .TableSlot(_) => TABLE_SLOT
+        .Glue(_) => GLUE
+        .DrainGlue(_) => DRAIN_GLUE
+        .Descriptor(_, _) => DESCRIPTOR
+        .CallIndirect(_, _) => CALL_INDIRECT
+        .VTable(_) => VTABLE
+
+## The code of instruction `at` of `b`, [`ABSENT`] past its end.
+pub fn code_at(b: &List[Ins], at: usize) -> u8:
+    if at < b.len(): code(&b[at]) else: ABSENT
+
+## The code of the last instruction of `b`.
+pub fn last_code(b: &List[Ins]) -> u8:
+    n := b.len()
+    if n == 0: ABSENT else: code(&b[n - 1])
+
+## A Wasm instruction's first operand word, 0 of any other.
+pub fn word(i: &Ins) -> u64:
+    match i:
+        .Op(o) => o.a
+        _ => 0
+
+## A Wasm instruction's second operand word, 0 of any other.
+pub fn word2(i: &Ins) -> u64:
+    match i:
+        .Op(o) => o.b
+        _ => 0
+
+## The local, depth, constant bits or id that `i` names.
+pub fn arg(i: &Ins) -> u32:
+    match i:
+        .Op(o) => u32(o.a)
+        .Call(to, _) => to
+        .CallCount(c, _) => c.to
+        .GlobalGet(id) => id
+        .GlobalSet(id) => id
+        .TableSlot(to) => to
+        .Glue(to) => to
+        .DrainGlue(to) => to
+        .Descriptor(to, _) => to
+        .CallIndirect(sig, _) => sig
+        _ => 0
+
+pub fn ins(code: u8) -> Ins:
+    .Op(plain(code))
+
+pub fn ins1(code: u8, a: u32) -> Ins:
+    .Op(with(code, u64(a)))
+
+pub fn get(l: u32) -> Ins:
+    ins1(op.LOCAL_GET, l)
+
+pub fn set(l: u32) -> Ins:
+    ins1(op.LOCAL_SET, l)
+
+pub fn tee(l: u32) -> Ins:
+    ins1(op.LOCAL_TEE, l)
+
+## An `i32` constant, by its bits.
+pub fn i32c(bits: u32) -> Ins:
+    ins1(op.I32_CONST, bits)
+
+pub fn i64c(bits: u64) -> Ins:
+    .Op(with(op.I64_CONST, bits))
+
+## Whether the instructions from `at` have the codes `codes`.
+pub fn shaped(b: &List[Ins], at: usize, codes: &List[u8]) -> bool:
+    for k in 0..codes.len():
+        if code_at(b, at + k) != codes[k]:
+            return false
+    true
+
+## `code`, a block, loop or `if`, of no result.
+pub fn void_of(code: u8) -> Ins:
+    ins(code)
+
+## The zero of value class `v` (`Op::zero`).
+pub fn zero(v: u8) -> Ins:
+    if v == 0:
+        ins(op.I32_CONST)
+    else if v == 1:
+        ins(op.I64_CONST)
+    else if v == 2:
+        ins(op.F32_CONST)
+    else if v == 3:
+        ins(op.F64_CONST)
+    else:
+        ins(op.V128_CONST)
+
+pub fn opens(c: u8) -> bool:
+    c == op.BLOCK || c == op.LOOP || c == op.IF
+
+## Whether code `c` writes a local.
+pub fn writes_local(c: u8) -> bool:
+    c == op.LOCAL_SET || c == op.LOCAL_TEE
+
+## Whether code `c` reads or writes a local: the three codes are in a row.
+pub fn names_local(c: u8) -> bool:
+    c >= op.LOCAL_GET && c <= op.LOCAL_TEE
+
+pub fn number_const(c: u8) -> bool:
+    c == op.I32_CONST || c == op.I64_CONST || c == op.F32_CONST || c == op.F64_CONST
+
+## A static address of one word or two.
+pub fn static_const(c: u8) -> bool:
+    c == STATIC || c == STATIC64
+
+pub fn is_call(c: u8) -> bool:
+    c == CALL || c == COUNT || c == CALL_INDIRECT
+
+## Whether code `c` is `br`, `br_table`, `return` or `unreachable`: what
+## follows in its block never runs.
+pub fn leaves(c: u8) -> bool:
+    c == op.BR || c == op.BR_TABLE || c == op.RETURN || c == op.UNREACHABLE
+
+## Whether `i` is a block, loop or `if` with neither result nor operand.
+pub fn is_void(i: &Ins) -> bool:
+    word(i) == BLOCK_EMPTY
+
+pub fn void_block(b: &List[Ins], at: usize) -> bool:
+    code_at(b, at) == op.BLOCK && is_void(&b[at])
+
+pub fn void_if(b: &List[Ins], at: usize) -> bool:
+    code_at(b, at) == op.IF && is_void(&b[at])
+
+## How many values block instruction `i` leaves; `.None` of a type index.
+pub fn block_results(i: &Ins) -> usize?:
+    kind := word(i)
+    if kind == BLOCK_EMPTY: .Some(0) else if kind == BLOCK_RESULT: .Some(1) else: .None
+
+## Whether `i` is of one result, of value class `v`.
+pub fn gives(i: &Ins, v: u8) -> bool:
+    word(i) == BLOCK_RESULT && word2(i) == u64(v)
+
+## The function a direct call or count names.
+pub fn callee(i: &Ins) -> u32?:
+    match i:
+        .Call(to, _) => .Some(to)
+        .CallCount(c, _) => .Some(c.to)
+        _ => .None
+
+## A panic's source position travels with its call.
+pub fn call_anchor(i: &Ins) -> u32?:
+    match i:
+        .Call(_, site) => site.at
+        .CallCount(_, site) => site.at
+        .CallIndirect(_, site) => site.at
+        _ => .None
+
+## An id's index in its table, with or without the unit's mark.
+pub fn index_of(id: u32) -> usize:
+    usize(id & ~LOCAL)
+
+## Whether a static address is not 0 wherever the layout puts its symbol
+## (`DataAddr::nonzero`).
+pub fn nonzero_address(at: &DataAddr) -> bool:
+    if at.data == ABSOLUTE: at.offset != 0 else: at.offset < PENDING
+
+## A rewrite's source origins and the ones it writes (`origins::Remap`):
+## unchanged ranges are copied, and what an instruction becomes takes the
+## first origin of its inputs. Both are empty when no tool asked.
+pub struct Remap:
+    on: bool
+    source: List[u32?]
+    output: List[u32?]
+
+pub fn remap(f: &Func) -> Remap:
+    match &f.origins:
+        .Some(source) =>
+            Remap { on: true, source: source.clone(), output: List::with_capacity(source.len()) }
+        .None => Remap { on: false, source: [], output: [] }
+
+impl Remap:
+    ## The first origin of source rows `from..to`.
+    pub fn first(&self, from: usize, to: usize) -> u32?:
+        if self.on && to <= self.source.len():
+            for k in from..to:
+                if self.source[k].is_some():
+                    return self.source[k]
+        .None
+
+    pub fn copy(&mut self, from: usize, to: usize) -> void:
+        if self.on:
+            for k in from..to:
+                self.output.push(self.source[k])
+
+    ## `count` rows that rows `from..to` became.
+    pub fn merged(&mut self, from: usize, to: usize, count: usize) -> void:
+        if self.on:
+            self.repeat(self.first(from, to), count)
+
+    pub fn repeat(&mut self, origin: u32?, count: usize) -> void:
+        if self.on:
+            for _ in 0..count:
+                self.output.push(origin)
+
+    ## Removes the last output row and gives its origin.
+    pub fn pop(&mut self) -> u32?:
+        match self.output.pop():
+            .Some(origin) => origin
+            .None => .None
+
+    pub fn finish(&mut self, f: &mut Func) -> void:
+        if self.on:
+            if self.output.len() != f.body.len():
+                panic("instruction origin alignment")
+            f.origins = .Some(replace(&mut self.output, []))
+
+## Takes `f`'s body out, to write it again.
+pub fn take_body(f: &mut Func) -> List[Ins]:
+    replace(&mut f.body, [])
+
+## A body written again from ranges of itself and new instructions, in order.
+pub struct Edit:
+    pub body: List[Ins]
+    out: List[Ins]
+    origins: Remap
+    # The first instruction not yet copied or skipped.
+    at: usize = 0
+
+## Takes `f`'s body out to edit it, with room for `extra` more instructions.
+pub fn edit(f: &mut Func, extra: usize) -> Edit:
+    origins := remap(f)
+    body := take_body(f)
+    Edit { out: List::with_capacity(body.len() + extra), body, origins }
+
+impl Edit:
+    ## Copies the instructions up to `to`.
+    pub fn upto(&mut self, to: usize) -> void:
+        self.range(self.at, to)
+        self.at = to
+
+    ## Copies `from..to`, wherever the edit stands.
+    pub fn range(&mut self, from: usize, to: usize) -> void:
+        for k in from..to:
+            self.out.push(self.body[k])
+        self.origins.copy(from, to)
+
+    ## Appends `i`, with the origin of `at`.
+    pub fn one(&mut self, i: Ins, at: usize) -> void:
+        self.out.push(i)
+        self.origins.copy(at, at + 1)
+
+    ## How many instructions it has written.
+    pub fn len(&self) -> usize:
+        self.out.len()
+
+    ## Leaves out the instructions up to `to`.
+    pub fn skip(&mut self, to: usize) -> void:
+        self.at = to
+
+    ## Appends `code`, with the origin of `from..to`.
+    pub fn put(&mut self, code: &List[Ins], from: usize, to: usize) -> void:
+        for i in code:
+            self.out.push(*i)
+        self.origins.merged(from, to, code.len())
+
+    ## Appends `code` with origin `origin`.
+    pub fn place(&mut self, code: &List[Ins], origin: u32?) -> void:
+        for i in code:
+            self.out.push(*i)
+        self.origins.repeat(origin, code.len())
+
+    ## Copies the rest and gives the body back to `f`.
+    pub fn finish(mut self, f: &mut Func) -> void:
+        self.upto(self.body.len())
+        f.body = self.out
+        self.origins.finish(f)
+
+## Leaves out of `f` each instruction that `gone` marks.
+pub fn drop_rows(f: &mut Func, gone: &List[bool]) -> void:
+    body := take_body(f)
+    let mut origins = remap(f)
+    let mut out: List[Ins] = List::with_capacity(body.len())
+    for at in 0..body.len():
+        if !gone[at]:
+            out.push(body[at])
+            origins.copy(at, at + 1)
+    f.body = out
+    origins.finish(f)
+
+## Each local's reads and writes; a `local.tee` is a write.
+pub fn counts(f: &Func) -> (List[u32], List[u32]):
+    n := f.params.len() + f.locals.len()
+    let mut reads: List[u32] = List::filled(n, 0)
+    let mut writes: List[u32] = List::filled(n, 0)
+    for i in &f.body:
+        c := code(i)
+        if c == op.LOCAL_GET:
+            reads[arg(i)] += 1
+        else if writes_local(c):
+            writes[arg(i)] += 1
+    (reads, writes)
+
+## The value class of local `l`.
+pub fn class_of(f: &Func, l: usize) -> u8:
+    np := f.params.len()
+    if l < np: f.params[l] else: f.locals[l - np]
+
+## A new local of class `v`.
+pub fn new_local(f: &mut Func, v: u8) -> u32:
+    f.locals.push(v)
+    u32(f.params.len() + f.locals.len() - 1)
+
+## Appends branch targets `labels`, and gives their index.
+pub fn intern_labels(f: &mut Func, labels: List[u32]) -> u32:
+    f.labels.push(labels)
+    u32(f.labels.len() - 1)
+
+## A call of `to` with no source position.
+pub fn call(to: u32) -> Ins:
+    .Call(to, Site { at: .None, tail: false })
+
+## `i` with each branch depth `d` it names replaced by `depth(d)`; a branch
+## table keeps its list when no depth in it moves.
+pub fn relabel(f: &mut Func, i: Ins, mut depth: impl FnMut(u32) -> u32) -> Ins:
+    c := code(&i)
+    if c == op.BR || c == op.BR_IF:
+        ins1(c, depth(arg(&i)))
+    else if c == op.BR_TABLE:
+        let mut list: List[u32] = []
+        let moved = false
+        for d in &f.labels[arg(&i)]:
+            to := depth(*d)
+            moved = moved || to != *d
+            list.push(to)
+        default := depth(u32(word2(&i)))
+        table := if moved: intern_labels(f, list) else: arg(&i)
+        .Op(Op { code: c, a: u64(table), b: u64(default), simd: 0 })
+    else:
+        i
+
+## The block, loop or `if` of code `c` and of `like`'s type.
+pub fn typed(c: u8, like: &Ins) -> Ins:
+    .Op(Op { code: c, a: word(like), b: word2(like), simd: 0 })
+
+## A constant of one word: a number, or an address inside a symbol.
+pub fn is_word(i: &Ins) -> bool:
+    c := code(i)
+    c == op.I32_CONST || c == STATIC
+
+## `a + b` of two constant words, `a - b` with `negate`, as LLVM folds a
+## `GlobalValue` plus an offset: an address and a number are an address, two
+## numbers a number, and two addresses of one symbol subtract to a number.
+pub fn sum(a: &Ins, b: &Ins, negate: bool) -> Ins?:
+    match a:
+        .Static(at) =>
+            match b:
+                .Static(other) =>
+                    if negate && at.data == other.data:
+                        .Some(i32c(at.offset.wrapping_sub(other.offset)))
+                    else:
+                        .None
+                _ =>
+                    if code(b) != op.I32_CONST:
+                        return .None
+                    n := arg(b)
+                    offset := if negate: at.offset.wrapping_sub(n) else: at.offset.wrapping_add(n)
+                    .Some(.Static(DataAddr { data: at.data, offset }))
+        _ =>
+            if code(a) != op.I32_CONST:
+                return .None
+            n := arg(a)
+            match b:
+                .Static(at) =>
+                    if negate:
+                        .None
+                    else:
+                        .Some(
+                            .Static(DataAddr { data: at.data, offset: at.offset.wrapping_add(n) }),
+                        )
+                _ =>
+                    if code(b) != op.I32_CONST:
+                        return .None
+                    m := arg(b)
+                    .Some(i32c(if negate: n.wrapping_sub(m) else: n.wrapping_add(m)))
+
+## Load or store `i` with `by` more on its offset; `.None` for any other
+## instruction, or an offset past 32 bits.
+pub fn with_offset(i: &Ins, by: u32) -> Ins?:
+    match i:
+        .Op(o) =>
+            if !moves_word(o.code):
+                return .None
+            offset := o.a.checked_add(u64(by))?
+            if offset > 0xFFFF_FFFF:
+                return .None
+            .Some(.Op(Op { code: o.code, a: offset, b: o.b, simd: o.simd }))
+        _ => .None
+
+# Whether code `c` is a load or store of one number.
+fn moves_word(c: u8) -> bool:
+    (
+        (c >= op.I32_LOAD && c <= op.I32_LOAD8_U)
+        || (c >= op.I32_STORE && c <= op.I32_STORE8)
+        || c == op.I64_LOAD
+        || c == op.I64_STORE
+        || c == op.F32_LOAD
+        || c == op.F32_STORE
+        || c == op.F64_LOAD
+        || c == op.F64_STORE
+    )
+
+let INVERSE: List[(u8, u8)] = [
+    (op.I32_EQ, op.I32_NE),
+    (op.I32_LT_S, op.I32_GE_S),
+    (op.I32_LT_U, op.I32_GE_U),
+    (op.I32_GT_S, op.I32_LE_S),
+    (op.I32_GT_U, op.I32_LE_U),
+    (op.I64_EQ, op.I64_NE),
+    (op.I64_LT_S, op.I64_GE_S),
+    (op.I64_LT_U, op.I64_GE_U),
+    (op.I64_GT_S, op.I64_LE_S),
+    (op.I64_GT_U, op.I64_LE_U),
+]
+
+## The integer comparison that holds exactly where `c` does not.
+pub fn inverse_compare(c: u8) -> u8?:
+    for (a, b) in &INVERSE:
+        if c == a:
+            return .Some(b)
+        if c == b:
+            return .Some(a)
+    .None

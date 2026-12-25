@@ -1,0 +1,295 @@
+## Rule 27: peels an innermost loop's first trip for loads whose address is
+## stable but may be invalid on entry (`crates/hd_wasm/src/opt/peel.rs`). Like
+## LLVM `LoopPeel`'s `peelToTurnInvariantLoadsDereferenceable`, the load must
+## dominate the backedge and nothing in the loop may write memory. The first
+## copy keeps every guard, their order and the zero-trip exit, and keeps each
+## load's value; later trips read that. No load moves past an exit.
+##
+## A loop with a second normal exit stays, as in `canPeel`
+## (`IsBlockFollowedByDeoptOrUnreachable`): cloning an early successful exit
+## grows the common path without saving a load. Exits that lead to a trap
+## only do not count.
+##
+## Cost: O(instructions + branch targets + locals): innermost loops are
+## disjoint, each scanned three times; one backwards scan of the body marks
+## its trap chains; one rebuild.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.cfg.targets
+use pkg.wasm_opt.facts.{Env, facts}
+use pkg.wasm_opt.ins.{NOWHERE, arg, code, edit, get, ins, is_void, new_local, tee, writes_local}
+use pkg.wasm_opt.operands.{Lazy, lazy}
+use pkg.wasm_opt.structure.{Structure, structure}
+use pkg.wasm_opt.threads.OPERAND_REACH
+
+struct Load:
+    start: usize
+    at: usize
+    class: u8
+
+struct Peel:
+    start: usize
+    end: usize
+    loads: List[Load]
+
+# A local's writes in the loop that stamps it, and whether its one write is of
+# a value no trip changes and comes before the point of the walk.
+struct Write:
+    at: usize = NOWHERE
+    count: u32 = 0
+    stable: bool = false
+
+struct Scan:
+    s: Structure
+    # Whether every path from an instruction goes forward to a trap.
+    traps: List[bool]
+    writes: List[Write]
+    ops: Lazy
+    to: List[usize] = []
+
+impl Scan:
+    # Fills `to` with where control goes after instruction `at`.
+    fn edges(&mut self, b: &List[Ins], at: usize) -> void:
+        self.to.clear()
+        targets(b, &self.s, at, &mut self.to)
+
+    fn trap(&self, at: usize) -> bool:
+        at < self.traps.len() && self.traps[at]
+
+    # Whether local `x` holds one value on every trip where the walk is.
+    fn fixed(&self, x: u32, start: usize) -> bool:
+        self.writes[x].at != start || self.writes[x].stable
+
+fn scan_of(f: &Func) -> Scan:
+    b := &f.body
+    let mut w = Scan {
+        s: structure(f),
+        traps: List::filled(b.len(), false),
+        writes: [for _ in 0..f.params.len() + f.locals.len() => Write {}],
+        ops: lazy(),
+    }
+    if !w.s.valid:
+        return w
+    for k in 0..b.len():
+        at := b.len() - 1 - k
+        c := code(&b[at])
+        w.traps[at] = if c == op.UNREACHABLE:
+            true
+        else if c == op.IF || c == op.BR_IF || c == op.BR_TABLE || c == op.RETURN:
+            false
+        else:
+            w.edges(b, at)
+            w.to[0usize] > at && w.trap(w.to[0usize])
+    w
+
+fn address(c: u8) -> bool:
+    (
+        c == op.I32_CONST
+        || c == op.I32_MUL
+        || c == op.I32_ADD
+        || c == op.I32_SUB
+        || c == op.I32_SHL
+        || c == op.I64_CONST
+        || c == op.I64_MUL
+        || c == op.I64_ADD
+        || c == op.I64_SUB
+        || c == op.I64_SHL
+        || c == op.I64_EXTEND_I32_U
+    )
+
+# The class a load of the heap gives, for the loads that are worth a local.
+fn loaded(i: &Ins) -> u8?:
+    let .Op(o) = i else:
+        return .None
+    if o.b >> 32 != 0:
+        return .None
+    c := o.code
+    narrow := (
+        c == op.I32_LOAD8_U
+        || c == op.I32_LOAD8_S
+        || c == op.I32_LOAD16_U
+        || c == op.I32_LOAD16_S
+    )
+    if c == op.I32_LOAD || narrow:
+        .Some(0)
+    else if c == op.I64_LOAD:
+        .Some(1)
+    else if c == op.F32_LOAD:
+        .Some(2)
+    else if c == op.F64_LOAD:
+        .Some(3)
+    else:
+        .None
+
+fn plan(f: &Func, env: &Env, w: &mut Scan, start: usize) -> Peel?:
+    b := &f.body
+    end := w.s.end[start]
+    if end <= start + 1 || w.s.nested[start] || code(&b[end - 1]) != op.BR || arg(&b[end - 1]) != 0:
+        return .None
+    depth := w.s.depth[start] + 1
+    let normal: usize? = .None
+    for k in start + 1..end - 1:
+        c := code(&b[k])
+        # A return is an ordinary exit.
+        let exits = c == op.RETURN
+        if c == op.BR || c == op.BR_IF:
+            if arg(&b[k]) == w.s.depth[k] - depth:
+                return .None
+            w.edges(b, k)
+            for to in &w.to:
+                exits = exits || ((*to <= start || *to >= end) && !w.trap(*to))
+        if exits:
+            if normal.is_some():
+                return .None
+            normal = .Some(k)
+        if c == op.BR_TABLE || c == op.ATOMIC_FENCE:
+            return .None
+        if writes_local(c):
+            x := &mut w.writes[arg(&b[k])]
+            if x.at != start:
+                *x = Write { at: start }
+            x.count += 1
+        else if facts(&b[k]).syncs():
+            return .None
+        else if facts(&b[k]).writes_memory() && code(&b[k + 1]) != op.UNREACHABLE:
+            return .None
+    # Cutting the only backedge leaves a graph that goes forward. A row
+    # dominates the latch when it reaches it and no edge on a path to the
+    # latch skips over it. A branch to an exit cannot skip a write and then
+    # start another trip.
+    let mut reaches: List[bool] = List::filled(end - start, false)
+    reaches[end - 1 - start] = true
+    let k = end - 1
+    while k > start + 1:
+        k -= 1
+        w.edges(b, k)
+        let live = false
+        for to in &w.to:
+            live = live || (*to > k && *to < end && reaches[*to - start])
+        reaches[k - start] = live
+    # Only an exit test on the path to the latch is the loop's own.
+    test := normal?
+    if !reaches[1usize] || !reaches[test - start]:
+        return .None
+    let bypass: usize = 0
+    let mut loads: List[Load] = []
+    for i in start + 1..end - 1:
+        if !reaches[i - start]:
+            continue
+        skipped := i < bypass
+        w.edges(b, i)
+        for to in &w.to:
+            if *to > i && *to < end && reaches[*to - start] && *to > bypass:
+                bypass = *to
+        if skipped:
+            if i == test:
+                return .None
+            continue
+        c := code(&b[i])
+        writes := writes_local(c) && w.writes[arg(&b[i])].count == 1
+        class := loaded(&b[i])
+        if !writes && class.is_none():
+            continue
+        let .Some(first) = w.ops.start(b, env, i, OPERAND_REACH) else:
+            continue
+        if first <= start || !fixed_run(b, w, start, first, i):
+            continue
+        match class:
+            .Some(class) => loads.push(Load { start: first, at: i, class })
+            .None => w.writes[arg(&b[i])].stable = true
+    if loads.is_empty(): .None else: .Some(Peel { start, end, loads })
+
+# Whether `from..to` computes one address on every trip of the loop at `start`.
+fn fixed_run(b: &List[Ins], w: &Scan, start: usize, from: usize, to: usize) -> bool:
+    for k in from..to:
+        c := code(&b[k])
+        if !(if c == op.LOCAL_GET: w.fixed(arg(&b[k]), start) else: address(c)):
+            return false
+    true
+
+## Peels each loop of `f` that gains from it but those whose `loop` is in
+## `cold`, in order: the checked copies of loops already versioned.
+pub fn run(f: &mut Func, env: &Env, cold: &List[usize]) -> bool:
+    let mut loops: List[usize] = []
+    let next: usize = 0
+    for at in 0..f.body.len():
+        if next < cold.len() && cold[next] == at:
+            next += 1
+        else if code(&f.body[at]) == op.LOOP && is_void(&f.body[at]):
+            loops.push(at)
+    if loops.is_empty():
+        return false
+    let mut w = scan_of(f)
+    if !w.s.valid:
+        return false
+    let mut plans: List[Peel] = []
+    for at in &loops:
+        match plan(f, env, &mut w, *at):
+            .Some(p) => plans.push(p)
+            .None => pass
+    if plans.is_empty():
+        return false
+    let mut locals: List[List[u32]] = []
+    for p in &plans:
+        locals.push([for l in &p.loads => new_local(f, l.class)])
+    let mut e = edit(f, f.body.len())
+    for n in 0..plans.len():
+        p := &plans[n]
+        e.upto(p.start)
+        # The first trip, whose backedge leaves this block to the loop.
+        e.one(ins(op.BLOCK), p.start)
+        let at = p.start + 1
+        for k in 0..p.loads.len():
+            e.range(at, p.loads[k].at + 1)
+            e.one(tee(locals[n][k]), p.loads[k].at)
+            at = p.loads[k].at + 1
+        # The branch stays: it may discard stack operands.
+        e.range(at, p.end + 1)
+        for k in 0..p.loads.len():
+            l := &p.loads[k]
+            e.upto(l.start)
+            e.put(&[get(locals[n][k])], l.start, l.at + 1)
+            e.skip(l.at + 1)
+    e.finish(f)
+    true
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    # Counts local 0 down to 0 and loads twice at an address the loop does
+    # not change, after `effect`.
+    fn repeated(effect: string) -> string:
+        "Block; Loop; get 0; I32Eqz; BrIf 1; get 1; get 2; i32 8; I32Mul; I32Add; set 3; $effect get 3; I32Load 0 2 0; call 1; get 0; i32 1; I32Sub; set 0; Br 0; End; End"
+
+    fn ran(body: string) -> string:
+        let mut f = case(3, 1, body)
+        env := Env { arity: [.Some((0, 0)), .Some((1, 0))] }
+        if run(&mut f, &env, &[]): text(&f) else: "stays"
+
+    fn loads(effect: string) -> string:
+        repeated(effect).replace("call 1", "set 2").replace("get 2; i32 8; I32Mul", "i32 8")
+
+    it("only the first trip reads an address no trip changes"):
+        first := "get 0; I32Eqz; BrIf 1; get 1; i32 8; I32Add; set 3; get 3; "
+        rest := "set 2; get 0; i32 1; I32Sub; set 0; Br 0; End"
+        assert_equal(
+            ran(loads("")),
+            "Block; Block; ${first}I32Load 0 2 0; tee 4; $rest; Loop; ${first.replace("get 3; ", "")}get 4; $rest; End",
+        )
+
+    it("a guard that traps keeps the loop eligible"):
+        assert(ran(loads("get 0; get 1; I32GeU; If; Unreachable; End;")) != "stays")
+
+    it("a write, a second exit, a bypass or a moving address keeps the loop"):
+        assert_equal(ran(repeated("")), "stays")
+        for effect in [
+            "get 1; get 0; I32Store 0 2 0;",
+            "get 0; BrIf 0;",
+            "get 0; set 1;",
+            "get 1; BrIf 1;",
+            "get 1; If; Return; End;",
+            "get 0; If; get 0; set 3; End;",
+        ]:
+            assert_equal(ran(loads(effect)), "stays")
+        skips := "Block; get 1; BrIf 0; get 3; I32Load 0 2 0; Drop; End; i32 0;"
+        assert_equal(ran(loads(skips).replace("get 3; I32Load 0 2 0; set 2", "set 2")), "stays")

@@ -1,0 +1,150 @@
+## An ordered map from a `u64` key: the ranges and definitions of a class of
+## locals, which merge and are asked for the entry nearest a position, where
+## Rust has a `BTreeMap`.
+##
+## A B-tree of two levels: runs of at most [`FULL`] entries, and the list of
+## the runs. Cost: a lookup is two binary searches; an insertion or a removal
+## moves at most `FULL` entries, and the list of runs once per `FULL / 2` of
+## them.
+use std.mem.replace
+
+let FULL: usize = 64
+
+pub struct Ordered[V]:
+    keys: List[List[u64]] = []
+    values: List[List[V]] = []
+    count: usize = 0
+
+pub fn ordered[V]() -> Ordered[V]:
+    Ordered {}
+
+impl[V] Ordered[V]:
+    pub fn len(&self) -> usize:
+        self.count
+
+    pub fn is_empty(&self) -> bool:
+        self.count == 0
+
+    # The run that holds the greatest key at most `key`, else the first.
+    fn run_of(&self, key: u64) -> usize:
+        n := self.keys.partition_point(fn(run): run[0usize] <= key)
+        if n == 0: 0 else: n - 1
+
+impl[V < Copy] Ordered[V]:
+    ## Sets the value of `key`.
+    pub fn insert(&mut self, key: u64, value: V) -> void:
+        if self.keys.is_empty():
+            self.keys.push([key])
+            self.values.push([value])
+            self.count = 1
+            return
+        r := self.run_of(key)
+        at := match self.keys[r].binary_search(&key):
+            .Ok(at) =>
+                self.values[r][at] = value
+                return
+            .Err(at) => at
+        self.keys[r].insert(at, key)
+        self.values[r].insert(at, value)
+        self.count += 1
+        if self.keys[r].len() > FULL:
+            upper := self.keys[r].split_off(FULL / 2)
+            self.keys.insert(r + 1, upper)
+            rest := self.values[r].split_off(FULL / 2)
+            self.values.insert(r + 1, rest)
+
+    pub fn remove(&mut self, key: u64) -> void:
+        if self.keys.is_empty():
+            return
+        r := self.run_of(key)
+        match self.keys[r].binary_search(&key):
+            .Ok(at) =>
+                _ := self.keys[r].remove(at)
+                _ := self.values[r].remove(at)
+                self.count -= 1
+                if self.keys[r].is_empty():
+                    _ := self.keys.remove(r)
+                    _ := self.values.remove(r)
+            .Err(_) => pass
+
+    ## The entry of the greatest key at most `key`.
+    pub fn at_most(&self, key: u64) -> (u64, V)?:
+        if self.keys.is_empty():
+            return .None
+        r := self.run_of(key)
+        n := self.keys[r].partition_point(fn(k): *k <= key)
+        if n == 0: .None else: .Some((self.keys[r][n - 1], self.values[r][n - 1]))
+
+    ## The entry of the least key at least `key`.
+    pub fn at_least(&self, key: u64) -> (u64, V)?:
+        if self.keys.is_empty():
+            return .None
+        r := self.run_of(key)
+        n := self.keys[r].partition_point(fn(k): *k < key)
+        if n < self.keys[r].len():
+            .Some((self.keys[r][n], self.values[r][n]))
+        else if r + 1 < self.keys.len():
+            .Some((self.keys[r + 1][0usize], self.values[r + 1][0usize]))
+        else:
+            .None
+
+    pub fn first(&self) -> (u64, V)?:
+        if self.keys.is_empty():
+            .None
+        else:
+            .Some((self.keys[0usize][0usize], self.values[0usize][0usize]))
+
+    pub fn last(&self) -> (u64, V)?:
+        if self.keys.is_empty():
+            return .None
+        r := self.keys.len() - 1
+        n := self.keys[r].len() - 1
+        .Some((self.keys[r][n], self.values[r][n]))
+
+    ## Every entry in order, which leaves the map empty.
+    pub fn take(&mut self) -> List[(u64, V)]:
+        let mut out: List[(u64, V)] = List::with_capacity(self.count)
+        for r in 0..self.keys.len():
+            for k in 0..self.keys[r].len():
+                out.push((self.keys[r][k], self.values[r][k]))
+        self.keys = []
+        self.values = []
+        self.count = 0
+        out
+
+    ## Every entry in order.
+    pub fn entries(&self) -> List[(u64, V)]:
+        let mut out: List[(u64, V)] = List::with_capacity(self.count)
+        for r in 0..self.keys.len():
+            for k in 0..self.keys[r].len():
+                out.push((self.keys[r][k], self.values[r][k]))
+        out
+
+tests:
+    use std.testing.it_prop
+
+    it_prop("it holds what a sorted list holds", prop=fn!(steps: List[u32]):
+        let mut map: Ordered[u32] = ordered()
+        let mut model: Map[u64, u32] = {}
+        for round in 0..20:
+            for step in &steps:
+                key := u64((*step % 500 + u32(round) * 7919) % 500)
+                if *step % 3 == 0:
+                    map.remove(key)
+                    _ := model.remove(&key)
+                else:
+                    map.insert(key, *step)
+                    model[key] = *step
+        keys := [for (k, _) in &model => *k].sorted()
+        assert_equal(map.len(), keys.len())
+        assert_equal([for (k, _) in map.entries() => k], keys.clone())
+        for key in 0..501:
+            wanted := u64(key)
+            assert_equal(
+                map.at_most(wanted).map(fn(e): e._0),
+                keys.filter(fn(k): *k <= wanted).last()
+            )
+            assert_equal(map.at_least(wanted).map(fn(e): e._0), keys.find(fn(k): *k >= wanted))
+        for (key, value) in map.entries():
+            assert_equal(model.get(&key).copied(), .Some(value))
+    )
