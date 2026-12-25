@@ -47,6 +47,10 @@ pub struct Answers:
     after: Map[u32, usize]
     ## The questions asked that the recording does not hold.
     pub missing: List[string]
+    ## Whether [`Answers.guess`] may answer in the recording's place, and
+    ## the questions it did so for.
+    pub strict: bool = false
+    pub guesses: List[string] = []
 
 ## A question's arguments, as words. An id the recording does not name makes
 ## the question one it does not hold.
@@ -328,6 +332,14 @@ impl Answers:
             .None =>
                 self.missing.push(q.name)
                 Answer { words: [], pos: 0 }
+
+    ## The answer to `q`, or when the recording has none and `strict` is
+    ## set, `word`: the answer under which a verifier refuses no less.
+    pub fn guess(&mut self, q: &Question, word: u32) -> Answer:
+        if self.strict && self.find(q).is_none():
+            self.guesses.push(q.name)
+            return Answer { words: [word], pos: 0 }
+        self.ask(q)
 
     ## The answer to `q`, or `.None`, and nothing noted, when the recording
     ## has none.
