@@ -13,12 +13,16 @@
 
 use std::fmt::Write as _;
 
+#[cfg(feature = "rust-resolve")]
+use hd_base::DefId;
+use hd_base::NodeIdx;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, NodeIdx};
 use hd_check::ported::{Key, Part, Ported};
 use hd_project::UseRoots;
+#[cfg(feature = "rust-resolve")]
+use hd_resolve::BindingKind;
+use hd_resolve::UnitIface;
 use hd_resolve::iface::{ImportIndex, Names};
-use hd_resolve::{BindingKind, SessionScope, UnitIface};
 use hd_types::wire::Tables;
 
 use hd_stages::{COLUMNS, UnitColumns as Columns};
@@ -111,8 +115,25 @@ pub(crate) struct ModLines<'a> {
     pub path: &'a str,
     pub tests: bool,
     pub roots: &'a UseRoots,
-    pub session: Option<&'a SessionScope>,
+    pub session: Option<Session<'a>>,
     pub source: Source<'a>,
+}
+
+/// The session of a REPL input.
+pub(crate) enum Session<'a> {
+    /// Its scope, for a bundle on disk.
+    #[cfg(feature = "rust-resolve")]
+    Bound(&'a Names<'a>, &'a hd_resolve::SessionScope),
+    /// The modules the stage makes it of, in the order they nest.
+    Nest(&'a [Nested]),
+}
+
+/// A module whose top-level names a REPL input sees.
+pub(crate) struct Nested {
+    /// What declares them: `src/lib.hd`, or `repl#N`.
+    pub by: String,
+    pub module: String,
+    pub unit: String,
 }
 
 /// A module's text in a bundle.
@@ -139,11 +160,7 @@ pub(crate) fn file_key(text: &str) -> String {
 /// The modules of the unit at `path` as a bundle's lines: each module's
 /// source or its key, use roots and, for a REPL input, session. The
 /// caller ends the unit with its answers, if any, and `end`.
-pub(crate) fn bundle<'a>(
-    names: &Names<'_>,
-    path: &str,
-    mods: impl IntoIterator<Item = ModLines<'a>>,
-) -> Vec<u8> {
+pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>>) -> Vec<u8> {
     let mut bundle = Vec::new();
     let mut head = format!("unit {path}\n");
     for m in mods {
@@ -162,8 +179,11 @@ pub(crate) fn bundle<'a>(
             }
         }
         roots(m.roots, &mut head);
-        if let Some(session) = m.session {
-            session_rows(names, session, &mut head);
+        match m.session {
+            #[cfg(feature = "rust-resolve")]
+            Some(Session::Bound(names, session)) => session_rows(names, session, &mut head),
+            Some(Session::Nest(outer)) => nest_rows(outer, &mut head),
+            None => {}
         }
     }
     bundle.extend_from_slice(head.as_bytes());
@@ -195,12 +215,26 @@ fn roots(r: &UseRoots, out: &mut String) {
 }
 
 /// The session a REPL input's scope is nested in: `session` and its
+/// modules, then a `nest BY MODULE UNIT` row for each.
+fn nest_rows(outer: &[Nested], out: &mut String) {
+    out.push_str("session");
+    for n in outer {
+        let _ = write!(out, " {}", n.module);
+    }
+    out.push('\n');
+    for Nested { by, module, unit } in outer {
+        let _ = writeln!(out, "nest {by} {module} {unit}");
+    }
+}
+
+/// The session a REPL input's scope is nested in: `session` and its
 /// modules, then a `bind NAME ORIGIN BY TARGET` row per name, where `BY` is
 /// what declared it (`SessionScope::declared_by`) and the target is
 /// `item MODULE NAME KIND`, `prelude MODULE NAME KIND`, `module PATH`,
 /// `ambiguous` or `poison`. A scope binds only top-level items, so a
 /// module and a name give one.
-fn session_rows(names: &Names<'_>, session: &SessionScope, out: &mut String) {
+#[cfg(feature = "rust-resolve")]
+fn session_rows(names: &Names<'_>, session: &hd_resolve::SessionScope, out: &mut String) {
     out.push_str("session");
     for m in &session.modules {
         let _ = write!(out, " {m}");
@@ -258,6 +292,8 @@ pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str])
         w.bytes
             .extend(hd_resolve::encode_private_names(names, &rows));
     }
+    w.bytes
+        .extend(hd_resolve::encode_module_uses(&iface.module_uses));
     w.len_of(modules);
     for m in modules {
         w.str(m);
