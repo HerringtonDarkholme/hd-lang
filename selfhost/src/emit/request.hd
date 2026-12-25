@@ -6,10 +6,10 @@
 ##
 ## Cost: linear in the blob, plus one intern per type row. A body is read
 ## when an instance first asks for it.
-use pkg.emit.codec.{In, read}
+use pkg.emit.codec.{In, new_in, read}
 use pkg.emit.layout.{Cx, new_cx, new_env}
-use pkg.emit.sym.Reason
-use pkg.emit.unit.{Address, ShimRequest, Unit, decode}
+use pkg.emit.sym.{Reason, Sym}
+use pkg.emit.unit.{Address, ShimRequest}
 use pkg.hash.xxh3.Hash128
 use pkg.tir.body.{Body, PlaceRoot}
 use pkg.tir.wire.read_body_in
@@ -218,9 +218,8 @@ pub struct Inst:
     ## each one's bits; and those of several values.
     pub consts: List[(Hash128, u32, u64)]
     pub aggregates: List[Aggregate]
-    ## The host leaf each `task_step_frame` call makes, as a unit that
-    ## names it.
-    pub leaves: Map[u32, Unit]
+    ## The host leaf each `task_step_frame` call makes.
+    pub leaves: Map[u32, Sym]
 
 ## What development tools call the counts of a type, and each of its values
 ## by its path in the value (`hd_layout::value_paths`).
@@ -540,12 +539,12 @@ impl Asked:
             let words: List[u32] = read(&mut self.i)?
             written := self.i.r.u8() != 0
             aggregates.push(Aggregate { binding, ty, words, written, reruns: self.i.r.u8() != 0 })
-        let mut leaves: Map[u32, Unit] = {}
+        let mut leaves: Map[u32, Sym] = {}
         for _ in 0..self.i.r.count():
             at := self.i.r.u32()
             if self.i.r.u8() != 0:
                 tys := self.tys()?
-                leaves[at] = decode(self.i.r.blob(), tys)?
+                leaves[at] = read(&mut new_in(self.i.r.blob(), tys))?
         .Some(
             Inst {
                 key,

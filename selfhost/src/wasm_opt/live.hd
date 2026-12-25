@@ -11,13 +11,14 @@
 use std.mem.replace
 use pkg.emit.op
 use pkg.emit.unit.Func
-use pkg.wasm_opt.cfg.{Cfg, cfg}
+use pkg.wasm_opt.cfg.Cfg
 use pkg.wasm_opt.ins.{NONE, NOWHERE, arg, code, names_local}
-use pkg.wasm_opt.paths.{Effects, paths}
+use pkg.wasm_opt.paths.{Effects, Paths, Solver, solver}
 use pkg.wasm_opt.sets.{Slots, persistent, row_words, rows}
 
 pub struct Live:
     pub g: Cfg
+    p: Paths
     locals: usize
     # The locals that some block reads before it writes them, ascending: no
     # other is live between blocks, so only these are in the sets, by their
@@ -33,13 +34,13 @@ pub struct Live:
     at: List[usize]
     firsts: List[(u32, bool)]
 
-## A body's blocks with their first accesses, from `blocks` when it holds
+## A body's blocks with their first accesses, from `known` when it holds
 ## them; `.None` for a body with no local or no instruction.
-pub fn live(f: &Func, blocks: Cfg?) -> Live?:
+pub fn live(f: &Func, known: Solver?) -> Live?:
     n := f.params.len() + f.locals.len()
     if n == 0:
         return .None
-    g := if blocks.is_some(): blocks? else: cfg(f)?
+    let Solver { g, p } = if known.is_some(): known? else: solver(f)?
     let mut at: List[usize] = List::with_capacity(g.blocks() + 1)
     let mut firsts: List[(u32, bool)] = []
     let mut met: List[u32] = List::filled(n, NONE)
@@ -75,7 +76,7 @@ pub fn live(f: &Func, blocks: Cfg?) -> Live?:
         from = to
         at[p + 1] = kept
     firsts.truncate(kept)
-    .Some(Live { g, locals: n, shared, place, at, firsts })
+    .Some(Live { g, p, locals: n, shared, place, at, firsts })
 
 impl Effects for Live:
     fn writes[S < Slots](&self, s: &mut S, to: usize, b: usize) -> void:
@@ -98,7 +99,7 @@ impl Live:
     ## which its local is dead. Walking each block back, a local's next access
     ## in the block answers, and the block's live-out set only for its last.
     pub fn dead_accesses(&self, f: &Func) -> List[bool]:
-        p := paths(&self.g)
+        p := &self.p
         slots := p.slots()
         match row_words(slots, self.shared.len(), f.body.len()):
             .Some(words) =>
@@ -146,7 +147,7 @@ impl Live:
     ## pays for its hole or a write. So `m` values read past the `n` arms of
     ## an else-if chain make holes only where an arm has accesses, not `m n`.
     pub fn ranges(&self, f: &Func) -> List[(u32, u32, u32)]:
-        p := paths(&self.g)
+        p := &self.p
         slots := p.slots()
         match row_words(slots, self.shared.len(), f.body.len()):
             .Some(words) =>
@@ -233,9 +234,8 @@ tests:
         f := case(1, usize(n), body.join("; "))
         let .Some(l) = live(&f, .None) else:
             return 0
-        p := paths(&l.g)
-        let mut s = persistent(p.slots())
-        p.backward(&mut s, &l)
+        let mut s = persistent(l.p.slots())
+        l.p.backward(&mut s, &l)
         s.work()
 
     it("set operations grow with the body, not with the loops around it"):

@@ -2749,21 +2749,25 @@ into a later link while its inputs are unchanged, as rustc reuses
 a codegen unit's work product (`determine_cgu_reuse`) and wasm-ld merges
 object files.
 
-- A unit is one instance's emission on a module of its own
-  (`Module::emit_unit`): the functions it defined, its count shim
+- A unit is one instance's emission on tables of its own
+  (`selfhost/src/emit/unit.hd`): the functions it defined, its count shim
   requests, its table edits and its static data requests. Its symbol,
-  global and signature tables are its own (`Symbols::unit`), every entry
-  it names in first-use order, so nothing in it depends on the module or
-  the run.
+  global and signature tables hold every entry it names in first-use
+  order, so nothing in it depends on the module or the run.
 - The merge (`Linker.merge`, §23.45) runs in content order: it interns the
-  unit's table entries, places its static data, queues its shims,
-  applies its edits and renumbers each function once. An entry the module
+  unit's table entries, places its static data and applies its edits. Each
+  function is renumbered once, where its code is read. An entry the module
   has keeps its id and the others are added in the unit's order, so a
   stored unit and a fresh one leave the module the same. Cost: one intern
   per table entry, one step per static request and per instruction.
-- Stored form (`module/wire.rs`, `selfhost/src/emit/unit.hd`): a listing per type of its variants and
-  fields, exhaustive in both directions, so a variant the listing lacks is
-  a compile error. Types are rows of the program's type tables
+- Stored form (`selfhost/src/emit/unit.hd`): first the few facts that the
+  link's request needs (the count shims and vtables it asks for,
+  `module/wire.rs`), then the tables and what each function is, and last
+  each function's code with its length before it. Rust copies all but the
+  first part as bytes, and the linker reads the tables without the code,
+  as ThinLTO reads a module's summary without its bodies. A type's form is
+  a listing of its variants and fields, exhaustive in both directions, so
+  a variant the listing lacks is a compile error. Types are rows of the program's type tables
   (`hd_types::wire`), as a TIR body's are. A unit that names a recursive
   boundary codec or a package host interface, which the module numbers, is
   not stored; nor is one the merge emits again in order.
@@ -3066,7 +3070,10 @@ module's bytes or an error (`answer.hd`). A tool that reads origins and a
 REPL input also get each function's map and the session's new tables.
 
 1. **Merge** (`linker.hd`). Every unit's table entries get the module's
-   numbers, one a content, and its functions are renumbered in place.
+   numbers, one a content. In an optimized build a function's code stays
+   bytes (`wasm_opt/stored.hd`), with the unit's numbers beside it, until an
+   instance of the optimizer or a reader of that function opens it; other
+   builds read and renumber it here.
    Static data is one symbol a content (`data.hd`), at the largest alignment
    that a unit asks for. The entry's functions, the count shims and the
    runtime's helpers come from `emit/rt`, each written when a walk from the
@@ -3097,8 +3104,8 @@ REPL input also get each function's map and the session's new tables.
   steps, and between them the instance that links does what needs the whole
   program, on a summary that each step gives: what a function passes to its
   callees, what it calls, what it names. The first step sends each other
-  instance of the stage a part of the functions, about equal in length, and
-  the last brings them back. This is ThinLTO's shape: a short serial step on
+  instance of the stage a part of the functions, about equal in length, most
+  as the bytes of their units, and the last brings them back. This is ThinLTO's shape: a short serial step on
   summaries between backends that run at once. The driver starts the
   instances (`hd_driver::selfhost::Crew`), two a thread, so that a slow core
   leaves no thread idle for long. Tables that a rule makes are numbered in
