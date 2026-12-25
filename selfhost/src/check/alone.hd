@@ -284,6 +284,7 @@ tests:
                 skip,
             ),
             ("after while", "    while b:\n        $both\n    x\n", skip),
+            ("after closure", "    g := fn() -> i32:\n        $both\n    x\n", skip),
             ("in closure", "    g := fn() -> i32: x\n    0\n", skip),
             ("other branch", "    if b:\n        $both\n    x\n", skip),
             ("no use", "    match n:\n        1 =>\n            $both\n        _ => 0\n", "taken"),
