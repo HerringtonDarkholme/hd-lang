@@ -96,7 +96,6 @@ impl Rec<'_> {
     }
     #[inline]
     pub fn given<A: Put>(&self, _: &'static str, _: A) {}
-    pub fn in_order(&self) {}
     pub fn refuse(&self, _: &'static str) {}
     #[inline]
     pub fn stage<R: Put>(
@@ -296,21 +295,6 @@ impl Put for crate::inline::Chosen {
 }
 
 /// The relation's index and its argument, 0 where it has none.
-impl Put for crate::own::CallMemory {
-    fn put(&self, s: &mut Sink<'_>) {
-        let (kind, k) = match *self {
-            Self::None => (0, 0),
-            Self::Allocate => (1, 0),
-            Self::Derive(k) => (2, k),
-            Self::Write(k) => (3, k),
-            Self::Load(k) => (4, k),
-            Self::Address(k) => (5, k),
-        };
-        s.word(kind);
-        s.word(u32::from(k));
-    }
-}
-
 /// A row of the recording's bodies, each in the wire form.
 impl Put for Body {
     fn put(&self, s: &mut Sink<'_>) {

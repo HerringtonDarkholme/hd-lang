@@ -9,13 +9,10 @@
 
 use hd_types::AdtId;
 pub mod dyn_graph;
-pub mod instance;
-pub mod lanes;
 pub mod layout;
 pub mod marks;
 pub use hd_tir::opaque;
 pub mod rows;
-pub mod scalar;
 pub mod told;
 pub mod work;
 
@@ -36,7 +33,6 @@ use hd_types::{InternPool, ParamRef, Ty, TyData, TyList};
 
 mod type_depth;
 
-pub use instance::{instantiate, settled};
 pub use type_depth::type_argument_depth;
 
 pub use crate::layout::Sub;
@@ -1106,7 +1102,7 @@ fn name_into(
         TyData::Poison => out.push_str("{poison}"),
         // By its owner's path, not its program-local id: a lifted local
         // function's instance keeps a sibling's parameter
-        // ([`lifted_args`]), and a stored unit names it (#2423).
+        // (`pkg.mono.program.lifted_args`), and a stored unit names it (#2423).
         TyData::Param(p) => {
             let _ = write!(out, "T{}@{}", p.index, def_name(env, printed, p.owner));
         }
@@ -1128,69 +1124,6 @@ pub struct TooDeep {
     /// `None` when the request has no instruction (a root, an adapter).
     pub at: Option<SourceAt>,
     pub message: String,
-}
-
-/// The arguments collection keys a lifted generic local function's
-/// instance by (`hd_tir::ir::lift`): its sub-body at item `item`'s
-/// instance arguments `args` followed by its own, `own` (from parameter
-/// index `first`), by parameter index. It binds the item's parameters and
-/// those of the functions it stands in, `around`
-/// (`hd_tir::ir::Lifting::scope`), which every call site sees bound; any
-/// other stays itself, so the instance owns the function alone. `None`
-/// for a parameter outside the item's owner's.
-pub fn lifted_args<E: ProgramEnv + ?Sized>(
-    pool: &InternPool,
-    env: &E,
-    item: DefId,
-    args: TyList,
-    around: &[(u32, u32)],
-    (first, own, context): (u32, &[Ty], TyList),
-) -> Option<TyList> {
-    let owner = env.generics_owner(item);
-    let skip = env.parent(owner).map_or(0, |p| p.1);
-    let fixed = env.generic_rows(owner).len();
-    let current = pool.list_items(args);
-    let start = skip + first as usize;
-    let len = around
-        .iter()
-        .map(|&(f, n)| skip + (f + n) as usize)
-        .chain([start + own.len(), fixed])
-        .max()
-        .unwrap_or(0);
-    // The context is sorted sparse (argument index, bound type) pairs.
-    // Identity slots are omitted rather than becoming live generic types.
-    let bindings = instance::argument_bindings(pool, context)?;
-    let mut bindings = bindings.into_iter().peekable();
-    let mut kept_slots = vec![false; len];
-    kept_slots[..fixed].fill(true);
-    for &(first, count) in around {
-        let from = skip + first as usize;
-        kept_slots[from..from + count as usize].fill(true);
-    }
-    let all: Option<Vec<Ty>> = (0..len)
-        .map(|p| {
-            let index = p.checked_sub(skip).and_then(|x| u32::try_from(x).ok());
-            while bindings.peek().is_some_and(|&(index, _)| index < p) {
-                bindings.next();
-            }
-            let bound = bindings
-                .peek()
-                .filter(|&&(index, _)| index == p)
-                .map(|&(_, ty)| ty)
-                .or_else(|| current.get(p).copied());
-            if p >= start && p - start < own.len() {
-                Some(own[p - start])
-            } else if kept_slots[p]
-                && let Some(t) = bound
-            {
-                Some(t)
-            } else {
-                let index = u16::try_from(index?).ok()?;
-                Some(pool.intern_ty(&TyData::Param(ParamRef { owner, index })))
-            }
-        })
-        .collect();
-    Some(pool.list(&all?))
 }
 
 #[cfg(test)]

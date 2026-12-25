@@ -160,9 +160,7 @@ pub fn check_facts(
         part: crate::ported::Part::Facts,
         node: node.index(),
     };
-    if let Some((mut body, ..)) = crate::ported::body(cx, key)? {
-        body.kind = BodyKind::Fact;
-        body.label = label.as_str().into();
+    if let Some(body) = crate::ported::facts(cx, key, Some(&label), diags)? {
         return Ok(body);
     }
     check_fact_list(
@@ -1081,6 +1079,14 @@ fn check_annotate(
         return Ok(());
     }
     let def = cx.names.member(owner, PathKind::Hidden, "annotate check");
+    let key = crate::ported::Key {
+        def,
+        part: crate::ported::Part::AnnotateCheck,
+        node: node.index(),
+    };
+    if crate::ported::facts(cx, key, None, diags)?.is_some() {
+        return Ok(());
+    }
     let local = hd_types::LocalPool::new();
     let mut ck = new_ck(
         cx,
@@ -1184,6 +1190,21 @@ pub fn check_decl_facts(cx: &BodyCx<'_>, owner: DefId, node: NodeRef<'_>, diags:
             continue;
         }
         let def = *def;
+        let first = sources.iter().find_map(|source| match *source {
+            FactSource::Value(e) | FactSource::List(e) => Some(e.index()),
+            FactSource::Body(..) => None,
+        });
+        if let Some(node) = first {
+            let key = crate::ported::Key {
+                def,
+                part: crate::ported::Part::DeclarationFacts,
+                node,
+            };
+            // Only its errors are wanted, and it has reported them.
+            if let Ok(Some(_)) = crate::ported::facts(cx, key, None, diags) {
+                continue;
+            }
+        }
         // A fact the checker cannot type yet leaves its list unchecked.
         // The declaration is one item: its first list that runs out of
         // fuel reports it, and the rest are not checked.

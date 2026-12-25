@@ -1,0 +1,348 @@
+## The bodies made from an item's checked one: an instance's, a generic local
+## function's, a closure's code, a factory's and a module's init. The driver
+## gives each checked body once, and each of these is a copy of it, as
+## rustc's `instance_mir` answers an instance by the item's body, which the
+## asker substitutes.
+##
+## Cost: one copy of the body, or of the local function's part of it, for
+## each one asked for; a factory, an init and a template are made once.
+use std.ops.FnMut
+use pkg.hash.xxh3.Hash128
+use pkg.inline.extract.function_body
+use pkg.inline.policy.COPY_METADATA_BUDGET
+use pkg.inline.program.{ClosureCode, Hashed}
+use pkg.mono.instance.instantiate_asking
+use pkg.mono.origins.{Item, forwarded_call}
+use pkg.mono.program.{Slots, lifted_at}
+use pkg.mono.stable.stable
+use pkg.mono.templates.function_template
+use pkg.opt.static_data.source.stored_globals
+use pkg.program.build.{Build, Kept}
+use pkg.tir.body.{Body, CHOICE_BUILTIN, CHOICE_IMPL, KIND_FACT, KIND_HANDLE}
+use pkg.tir.facts.{shares, sub_is_generic}
+use pkg.tir.lift.{Lifting, lifting}
+use pkg.tir.rechoose.Chosen
+use pkg.tir.tag.CLOSURE
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, POISON}
+
+# A module's init at its instance, and the value each top-level binding
+# that it stores once is given.
+struct Init:
+    body: *Body
+    hash: Hash128
+    stored: Map[u32, u32]
+
+## What is made once in a stage's life.
+@derive(Clone)
+pub struct Made:
+    # Per item and arguments, a handle factory's body and its hash, and a
+    # metadata factory's.
+    factories: *mut Map[(u32, u32), Kept[(*Body, Hash128)?]]
+    facts: *mut Map[(u32, u32), Kept[(*Body)?]]
+    inits: *mut Map[u32, Kept[(*Init)?]]
+    shares: *mut Map[u32, Kept[bool]]
+    # Per item, its generic local functions; and per item and the first of
+    # the functions that an instance is the code of, their template.
+    liftings: *mut Map[u32, *Lifting]
+    templates: *mut Map[(u32, u32), (*Body)?]
+
+pub fn made() -> Made:
+    Made {
+        factories: box({}),
+        facts: box({}),
+        inits: box({}),
+        shares: box({}),
+        liftings: box({}),
+        templates: box({}),
+    }
+
+# What `make` works out for `key`, once: kept with the frame of what that
+# read, which every use of it reads again. A job declined on the way keeps
+# nothing.
+fn once[K < Eq & Hash, T < Clone, F < FnMut() -> T](
+    build: &Build,
+    memo: *mut Map[K, Kept[T]],
+    key: K,
+    mut make: F,
+) -> T:
+    let mut reads = build.reads
+    match memo.get(&key):
+        .Some(known) =>
+            reads.take_in(known.note)
+            return known.value.clone()
+        .None => pass
+    reads.begin()
+    value := make()
+    note := reads.end()
+    if !build.declines():
+        let mut memo = memo
+        memo[key] = Kept { value: value.clone(), note }
+    value
+
+## `t` closed, or poison where it cannot be.
+pub fn closed(build: &Build, t: u32) -> u32:
+    found := build.closed(t, false)
+    if found == NONE: u32(POISON) else: found
+
+## Makes `b`, item `def`'s body as checked, its instance's at `args`.
+pub fn instantiate(build: &Build, def: u32, args: u32, b: &mut Body) -> void:
+    chosen(build, def, args, b, false)
+
+## [`instantiate`], where with `walks` each call of `Structure` through a
+## bound runs the compiler's walk of its receiver, as a private template's
+## own do: collection chooses them so for its methods alone.
+pub fn chosen(build: &Build, def: u32, args: u32, b: &mut Body, walks: bool) -> void:
+    walked := if walks: build.known.structure else: NONE
+    instantiate_asking(
+        build.pool,
+        &build.item(def).scope,
+        args,
+        b,
+        fn(t: u32) -> u32: closed(build, t),
+        fn(trait_: u32, self_ty: u32, targs: u32) -> Chosen?:
+            if trait_ == walked: .Some(.Builtin(0)) else: build.choice(trait_, self_ty, targs)
+    )
+
+# The body of `def` at `args`, a copy of its checked one.
+fn instance(build: &Build, def: u32, args: u32) -> Hashed?:
+    checked := build.body(def)?
+    let mut body = checked.body.clone()
+    instantiate(build, def, args, &mut body)
+    .Some(Hashed { body, hash: checked.hash })
+
+# Whether the generator made `def` to give an immutable handle. It names a
+# hidden member by what it makes, with a space that no name in a program has
+# (`pkg.structure.methods`).
+fn gives_handle(build: &Build, def: u32) -> bool:
+    name := build.paths.segment(def)
+    (
+        name == "structure choices"
+        || name.starts_with("structure members ")
+        || name.starts_with("structure handle ")
+    )
+
+## The body of handle factory `def` at `args`, which a program evaluates
+## once; `.None` for any other item. A tuple's or a union's is a member of
+## its generated family, built at its closed target.
+pub fn handle(build: &Build, def: u32, args: u32) -> (*Body, Hash128)?:
+    if !gives_handle(build, def):
+        return .None
+    once(build, build.made.factories, (def, args), fn(): handle_body(build, def, args))
+
+fn handle_body(build: &Build, def: u32, args: u32) -> (*Body, Hash128)?:
+    match build.member(def, args):
+        .Some(own) =>
+            if own.body.kind == KIND_HANDLE:
+                return .Some((box(own.body.clone()), own.hash))
+            return .None
+        .None => pass
+    if build.body(def)?.body.kind != KIND_HANDLE:
+        return .None
+    code := instance(build, def, args)?
+    .Some((box(code.body), code.hash))
+
+## The body of the metadata factory `def` at `args`, or `.None` for an item
+## that is no factory. A caller edits a copy of it.
+pub fn factory(build: &Build, def: u32, args: u32) -> Body?:
+    if !build.proves:
+        return .None
+    item := build.item(def)
+    known := item.factory() || gives_handle(build, def)
+    # A declared item's body is never a facts body, whose owner is the item
+    # it belongs to.
+    if !known && item.scope.own == def:
+        return .None
+    found := once(build, build.made.facts, (def, args), fn() -> (*Body)?:
+        if !known && build.body(def)?.body.kind != KIND_FACT:
+            return .None
+        .Some(box(instance(build, def, args)?.body))
+    )
+    .Some((*found?).clone())
+
+# Module init `init`, once in a stage's life.
+fn init(build: &Build, init: u32) -> (*Init)?:
+    once(build, build.made.inits, init, fn() -> (*Init)?:
+        code := instance(build, init, EMPTY_LIST)?
+        let mut steps: usize = 0
+        stored := stored_globals(&code.body, &mut steps)
+        .Some(box(Init { body: box(code.body), hash: code.hash, stored }))
+    )
+
+## The init body of constant `def`'s module, its hash, and the value the
+## binding's one store there gives.
+pub fn constant(build: &Build, def: u32) -> (*Body, Hash128, u32)?:
+    made := init(build, build.constant(def)?)?
+    .Some((made.body, made.hash, made.stored.get(&def).copied()?))
+
+# The generic local functions of `def`, whose checked body is `b`.
+fn lifting_of(build: &Build, def: u32, b: &Body) -> *Lifting:
+    let mut liftings = build.made.liftings
+    match liftings.get(&def).copied():
+        .Some(known) => return known
+        .None => pass
+    found := box(lifting(b, &*build.pool))
+    liftings[def] = found
+    found
+
+## The arguments of the generic local function `sub` of `def`'s instance at
+## `args`, instantiated from parameter `first` at `own` in `context`
+## ([`pkg.mono.program.lifted_args`]).
+pub fn lifted_args(
+    build: &Build,
+    def: u32,
+    args: u32,
+    sub: u32,
+    first: u32,
+    own: u32,
+    context: u32,
+) -> u32?:
+    checked := build.body(def)?
+    around := lifting_of(build, def, &checked.body).scope(usize(sub))
+    item := build.item(def)
+    slots := Slots {
+        owner: item.scope.own,
+        skip: item.scope.count,
+        fixed: build.item(item.scope.own).arguments,
+    }
+    own := build.pool.list_items(own)
+    lifted_at(build.pool, &slots, args, &around, first, &own, context)
+
+# The generic local functions that `def`'s instance at `args` is the code
+# of: those whose parameters it binds.
+fn lifted_subs(build: &Build, def: u32, args: u32, b: &Body) -> List[usize]:
+    pool := build.pool
+    scope := build.item(def).scope
+    let bound = fn(index: u32) -> bool:
+        at := scope.count + usize(index)
+        (
+            at < pool.list_len(args)
+            && (match pool.get(pool.list_at(args, at)):
+                .Param(own, i) => own != scope.own || u32(i) != index
+                _ => true)
+        )
+    lifting_of(build, def, b).targets(bound)
+
+# `b`, the body of `def`, without all but the generic local functions `subs`,
+# its instance's own.
+fn template(build: &Build, def: u32, b: &Body, subs: &List[usize]) -> (*Body)?:
+    key := (def, u32(subs.first()?))
+    let mut templates = build.made.templates
+    match templates.get(&key).copied():
+        .Some(known) => return known
+        .None => pass
+    let found: (*Body)? = match function_template(b, subs):
+        .Ok(made) => .Some(box(made))
+        .Err(_) => .None
+    templates[key] = found
+    found
+
+## What instance `(def, args)` starts from: a copy of the item's checked body
+## or, for a generic local function's, of that function's own part, so it
+## costs the function, not its item. Then the functions it is the code of.
+pub fn source(build: &Build, def: u32, args: u32) -> (Hashed, List[usize])?:
+    checked := build.body(def)?
+    subs := lifted_subs(build, def, args, &checked.body)
+    body := match template(build, def, &checked.body, &subs):
+        .Some(own) => own.clone()
+        .None => checked.body.clone()
+    .Some((Hashed { body, hash: checked.hash }, subs))
+
+## Per sub-body of `def`'s checked body, the type-parameter ranges of the
+## generic local functions it stands in; empty with no body.
+pub fn local_scopes(build: &Build, def: u32) -> List[List[(u32, u32)]]:
+    let .Some(checked) = build.body(def) else:
+        return []
+    found := lifting_of(build, def, &checked.body)
+    [for s in 0..checked.body.sub_root.len() => found.scope(s)]
+
+## The instance that starts a fact list, at the list's type, then each call
+## it gives its result by (`pkg.mono.origins.Builder`), read from the
+## checked bodies, as the inliner may copy a callee at any step of that
+## chain. Cost: one body per step; a step that repeats a call ends the walk.
+pub fn list_starts(build: &Build) -> List[Item]:
+    let mut out: List[Item] = []
+    let (.Some(items), .Some(builder)) = (build.known.shape.items, &build.known.shape.builder) else:
+        return out
+    let .Adt(_, elems) = build.pool.get(items) else:
+        return out
+    from_list := build.item(builder.start).scope.up
+    let (choice, value) = match build.choice(from_list, items, elems):
+        .Some(.Impl(by)) => (CHOICE_IMPL, by)
+        .Some(.Builtin(word)) => (CHOICE_BUILTIN, word)
+        .None => return out
+    let next = build.call(&.TraitMethod(from_list, builder.start, items, elems, choice, value))
+        .target
+    while true:
+        let .Some(at) = next else:
+            return out
+        if out.contains(&at):
+            return out
+        out.push(at)
+        next = .None
+        if build.item(at._0).intrinsic.is_none():
+            match instance(build, at._0, at._1):
+                .Some(code) => next = forwarded_call(&code.body)
+                .None => pass
+
+## The body of the generic local function `def`'s instance at `args` runs.
+## The inliner keeps the copy it makes of it.
+pub fn lifted(build: &Build, def: u32, args: u32) -> Hashed?:
+    checked := build.body(def)?
+    subs := lifted_subs(build, def, args, &checked.body)
+    let mut body = (*template(build, def, &checked.body, &subs)?).clone()
+    # The function, not the sub-bodies of its parameters' defaults.
+    let sub: usize? = .None
+    for k in &subs:
+        if sub.is_none() && sub_is_generic(&checked.body, *k):
+            sub = .Some(*k)
+    instantiate(build, def, args, &mut body)
+    .Some(Hashed { body: function_body(&body, sub?, COPY_METADATA_BUDGET)?, hash: checked.hash })
+
+# Where `b` makes the closure of its sub-body `sub`.
+fn making(b: &Body, sub: u32) -> usize?:
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE && b.a[i] == sub && !b.is_instantiation(i):
+            return .Some(i)
+    .None
+
+# Whether each capture of the closure that `b` makes at `i` shares its
+# variable through a cell.
+fn shared(b: &Body, i: usize) -> List[bool]:
+    at := usize(b.b[i]) + 1
+    start := usize(b.extra[at])
+    [for k in start..start + usize(b.extra[at + 1]) => shares(b.cap_mode[k])]
+
+## A closure's code, for one of an item with no arguments. Its captures, by
+## value and in the order of its type's, are the code's first locals.
+pub fn closure_code(build: &Build, t: u32) -> ClosureCode?:
+    let .Closure(item, sub, args, _, captures, _) = build.pool.get(t) else:
+        return .None
+    if args != EMPTY_LIST:
+        return .None
+    shares := shared(&build.body(item)?.body, making(&build.body(item)?.body, sub)?)
+    if shares.len() != build.pool.list_len(captures):
+        return .None
+    code := instance(build, item, EMPTY_LIST)?
+    body := function_body(&code.body, usize(sub), COPY_METADATA_BUDGET)?
+    # A generic local function inside would need the item's instance
+    # arguments, which the copy's caller does not have.
+    for i in 0..body.len():
+        if body.tags[i] == CLOSURE && body.is_instantiation(i):
+            return .None
+    let mut h = stable("closure-code")
+    h.hash(code.hash)
+    h.u32(sub)
+    .Some(ClosureCode { code: Hashed { body, hash: h.finish() }, shared: shares })
+
+## Whether closure `t` shares a captured variable through a cell.
+pub fn closure_shares(build: &Build, t: u32) -> bool:
+    let .Closure(item, sub, _, _, _, _) = build.pool.get(t) else:
+        return false
+    once(build, build.made.shares, t, fn() -> bool:
+        let .Some(checked) = build.body(item) else:
+            return false
+        match making(&checked.body, sub):
+            .Some(i) => shared(&checked.body, i).contains(&true)
+            .None => false
+    )

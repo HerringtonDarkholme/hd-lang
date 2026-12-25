@@ -1,3 +1,3 @@
 ## Requirement rows: which keys a row supplies, and the least rows of the
 ## functions that omit theirs.
-pub use self.{keys, solve}
+pub use self.{keys, pending, solve}

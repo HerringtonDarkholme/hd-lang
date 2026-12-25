@@ -159,7 +159,7 @@ pub struct Counters {
     pub decl_rows: usize,
     /// The work of the inliner's callee preparation.
     pub inline_work: InlineWork,
-    /// Generic instance bodies built (`hd_mono::instantiate`): one per
+    /// Generic instance bodies built (`pkg.mono.instance.instantiate`): one per
     /// distinct item and type arguments the run owns.
     pub instances_built: usize,
     /// How many unit interface item records were decoded from blobs:

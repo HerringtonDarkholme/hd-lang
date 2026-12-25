@@ -1,0 +1,148 @@
+## Casts to a type parameter of a family of numbers (`types.cast.family`): a
+## port of `Ck::family_integer_literal` of `crates/hd_check/src/call.rs`.
+##
+## Cost: a cast costs its argument; one of a literal the signs and
+## parentheses around it and its digits.
+use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.report.{error_value, report, shown}
+use pkg.resolve.literal.{decimal_digits, radix_digits, split_suffix}
+use pkg.syntax.kind.{LITERAL_EXPR, PAREN_EXPR, UNARY_EXPR}
+use pkg.syntax.token.{MINUS, NUMBER, PLUS}
+use pkg.tir.tag.P_CONV
+use pkg.types.pool.{F64, U64}
+
+# How many 32-bit parts a number of an `f32`'s range has.
+let PARTS: usize = 4
+
+# How many bits an `f32` keeps of a number.
+let F32_BITS: usize = 24
+
+# The value of the integer literal `digits` in parts of 32 bits, the lowest
+# first, unless it is `2 ** 128` or more. Cost: linear in the digits.
+fn magnitude(digits: string, radix: u32) -> List[u32]?:
+    let mut out: List[u32] = [for _ in 0..PARTS => 0]
+    for c in digits.chars():
+        let carry = u64(c.to_digit(radix)?)
+        for i in 0..PARTS:
+            carry += u64(out[i]) * u64(radix)
+            out[i] = u32(carry)
+            carry = carry >> 32
+        if carry != 0:
+            return .None
+    .Some(out)
+
+# The number `parts` hold, when an `f32` holds it too: its bits from the
+# first that is set to the last are as many as an `f32` keeps.
+fn exactly(parts: &List[u32]) -> f64?:
+    let low: usize? = .None
+    let high: usize = 0
+    let value = 0.0
+    let scale = 1.0
+    for (i, part) in parts.iter().enumerate():
+        if *part != 0:
+            if low.is_none():
+                low = .Some(i * 32 + usize(part.trailing_zeros()))
+            high = i * 32 + 32 - usize(part.leading_zeros())
+        value += f64(*part) * scale
+        scale *= 4294967296.0
+    if high - low.unwrap_or(0) > F32_BITS: .None else: .Some(value)
+
+## The cast to the type parameter `to` of the unsuffixed integer literal at
+## `e`, alone or under signs: it must fit every type that the bound admits.
+## `.None` when `e` is another expression.
+pub fn family_literal(ck: &mut Ck, to: u32, e: usize, n: usize) -> Value?:
+    let core = e
+    let negative = false
+    while true:
+        kind := ck.src.kind(core)
+        if kind == UNARY_EXPR:
+            sign := ck.src.tkind(ck.first(core))?
+            if sign == MINUS:
+                negative = !negative
+            else if sign != PLUS:
+                return .None
+        else if kind != PAREN_EXPR:
+            break
+        core = ck.parts(core)[0]
+    token := ck.first(core)
+    if ck.src.kind(core) != LITERAL_EXPR || ck.src.tkind(token) != .Some(NUMBER):
+        return .None
+    let (written, suffix) = split_suffix(ck.src.text(token))
+    if !suffix.is_empty():
+        return .None
+    text := written.replace("_", "")
+    let (radix, digits) = match radix_digits(text):
+        .Some(found) => found
+        .None =>
+            if !decimal_digits(text):
+                return .None
+            (10, text)
+    # The signed types and the unsigned ones share the range of `i8` from 0;
+    # `Num` admits them besides the floating-point ones.
+    known := &ck.names.known
+    whole := ck.m.bounds.bounded(to, known.integer) || !ck.m.bounds.bounded(to, known.float)
+    parts := magnitude(digits, radix)
+    let value: (u32, u64)? = match &parts:
+        .None => .None
+        .Some(p) if whole =>
+            small := p[0] <= 127 && p.iter().skip(1).all(fn(x): *x == 0)
+            if small && !negative: .Some((u32(U64), u64(p[0]))) else: .None
+        .Some(p) =>
+            exactly(p)
+                .map(fn(x):
+                    (u32(F64), (if negative: -x else: x).to_bits())
+                )
+    let .Some((from, bits)) = value else:
+        reason := if whole:
+            "the signed i8 and unsigned integer types"
+        else:
+            "f32 exactly and finitely"
+        report(
+            ck,
+            "integer-literal-range",
+            e,
+            "integer literal must fit every type admitted by `${shown(ck, to)}`: it must fit $reason",
+        )
+        return .Some(error_value(ck, e))
+    constant := ck.b.const_value(from, bits)
+    .Some((ck.b.prim(P_CONV, &[constant], to, ck.syn(n)), to))
+
+tests:
+    use pkg.check.alone.with_std
+    use std.testing.assert_equal
+
+    # How the cast of `value` to a parameter that `family` bounds ends.
+    fn cast(family: string, value: string) -> string:
+        source := "use std.num.$family\n\npub fn f[T < $family]() -> T:\n    T($value)\n"
+        end := with_std(source).remove(&"app/f 0").unwrap_or("no body")
+        if end.contains(" = Prim Conv ["): "taken" else: end
+
+    it("casts a literal that every type of the family holds"):
+        for (family, value) in [
+            ("Integer", "127"),
+            ("Integer", "+(127)"),
+            ("Integer", "- -1"),
+            ("Integer", "0x7f"),
+            ("Num", "0b0111_1111"),
+            ("Float", "16777216"),
+            ("Float", "-16777216"),
+            ("Float", "18446744073709551616"),
+            ("Float", "0xffff_ff00_0000_0000_0000_0000_0000_0000"),
+            ("Integer", "300i64"),
+            ("Integer", "-1.5"),
+        ]:
+            assert_equal(cast(family, value), "taken", reason="$family $value")
+
+    it("refuses one that some type does not hold"):
+        for (family, value) in [
+            ("Integer", "128"),
+            ("Integer", "-1"),
+            ("Num", "0xff"),
+            ("Float", "16777217"),
+            ("Float", "0x1_0000_0000_0000_0000_0000_0000_0000_0000"),
+        ]:
+            assert_equal(cast(family, value), "integer-literal-range", reason="$family $value")
+
+    it("casts to no type parameter outside the families"):
+        source := "pub trait Shown\n\nfn f[T < Shown](n: i64) -> T:\n    T(n)\n"
+        assert_equal(with_std(source).remove(&"app/f 0"), .Some("unknown-name"))

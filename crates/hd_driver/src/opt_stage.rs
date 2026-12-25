@@ -35,11 +35,12 @@ use hd_base::work::Counter;
 use hd_base::{Hash128, NotImplemented, SliceSort as _, Stage, StageResult, WasmTarget};
 use hd_opt::inline::CopyReads;
 use hd_tir::ir::Body;
+use hd_tir::own::Writes;
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
-use super::own::{note_reads, reuse};
+use super::own::{Expanded, Node, note_reads, reuse, walk};
 use super::selfhost::{self, Front, Given};
 
 /// What a job asks for (`pkg.program.job`).
@@ -50,6 +51,10 @@ pub(super) const VERIFY: u8 = 3;
 #[cfg(feature = "testing")]
 pub(super) const PRICE: u8 = 4;
 pub(super) const COLLECT: u8 = 5;
+const EFFECTS: u8 = 6;
+const MEMORY: u8 = 7;
+#[cfg(feature = "testing")]
+pub(super) const CALLS: u8 = 8;
 
 /// Which traversal every caller of an instance shares, whose hooks the stage
 /// copies into it first.
@@ -58,6 +63,23 @@ pub(super) enum Shared {
     None = 0,
     Walk = 1,
     Build = 2,
+}
+
+/// What an instance's job starts from.
+pub(super) struct Start<'a> {
+    /// The body as checked or generated, over its item's own parameters, and
+    /// its hash.
+    pub(super) body: &'a Body,
+    pub(super) hash: Hash128,
+    /// Whether the job holds the body. Else the stage asks for its item's
+    /// once, and keeps it for the item's other instances.
+    pub(super) given: bool,
+    /// Whether the generator made the body, so its places are not rooted at
+    /// their locals yet.
+    pub(super) rooted: bool,
+    /// Whether its own calls of `Structure` are the compiler's walk.
+    pub(super) walks: bool,
+    pub(super) shared: Shared,
 }
 
 /// The instances of one run, each kept between jobs with what it was told.
@@ -161,47 +183,145 @@ fn broken(body: &mut Body) -> Option<(u8, String)> {
 impl Env<'_> {
     /// The folds and inlining a body takes before the ownership passes, for
     /// an item's own body and for one instance's (`ProgramEnv::instance_body`)
-    /// alike, in the order `pkg.opt.stage` gives. `args` are the instance's.
-    /// One with arguments takes its own capture modes first.
+    /// alike, in the order `pkg.opt.stage` gives. The stage makes the
+    /// instance too, from `start`.
     /// The result's hash: the fold is a function of the bodies it reads, whose
     /// hashes go into it, and of the pipeline, whose hash every code key
-    /// carries.
+    /// carries. In release, what the result writes too.
     ///
     /// # Errors
     /// A pass refused the body, the stage failed, or it gave a body that
     /// breaks an invariant its input held: each is a compiler bug.
     pub(super) fn fold_and_inline(
         &self,
-        body: &mut Body,
-        args: TyList,
-        hash: Hash128,
-        shared: Shared,
-    ) -> StageResult<Hash128> {
+        (def, args): Node,
+        start: &Start<'_>,
+    ) -> StageResult<Expanded> {
         let job = |body: &Body, w: &mut Message<'_>| {
+            let bit = |on: bool, bit: u8| if on { bit } else { 0 };
             w.u8(INSTANCE);
-            w.hash(hash);
-            w.u8(shared as u8);
-            w.u8(u8::from(args != TyList::EMPTY));
-            self.tell_body(body, w)?;
-            (self.write_list(args, w)).ok_or_else(|| "its arguments have no wire form".to_owned())
+            w.u8(bit(args != TyList::EMPTY, 1)
+                | bit(start.given, 2)
+                | bit(start.rooted, 4)
+                | bit(start.walks, 8));
+            w.u8(start.shared as u8);
+            if start.given {
+                w.hash(start.hash);
+                self.tell_body(body, w)?;
+            }
+            (self.write_node((def, args), w))
+                .ok_or_else(|| "its arguments have no wire form".to_owned())
         };
-        let work = |r: &mut Reader<'_>, _: &mut Told| {
+        let read = |r: &mut Reader<'_>, told: &mut Told| {
+            let (pool, paths, syms) = self.tables();
+            let hash = r.hash();
+            let made = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
+            let lifted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
             let mut n = || usize::try_from(r.u64()).ok();
-            Some(super::InlineWork {
+            let work = super::InlineWork {
                 preparations: n()?,
                 simplified: n()?,
                 rows: n()?,
                 depth: n()?,
-            })
+            };
+            let equation = if self.run.summarizes() {
+                let t = self.read_told(r, told)?;
+                Some(walk::Equation::read(r, &t)?)
+            } else {
+                None
+            };
+            Some((hash, made, lifted, work, equation))
         };
-        let (hash, work) = self.stage(body, job, work)?;
+        let (hash, made, lifted, work, equation) = match self.staged(start.body, job, read)? {
+            Made::Done(done) => done,
+            Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
+        };
+        let body =
+            (self.checked_made(start.body, made)).map_err(|e| self.failed(start.body, &e))?;
+        hd_base::stage_log::made();
+        if !lifted.is_empty() && !self.run.host.render_tir.is_empty() {
+            super::lock(&self.run.lifted).insert((def, args), lifted);
+        }
         let mut counters = (self.run.counters.lock()).unwrap_or_else(PoisonError::into_inner);
         let total = &mut counters.inline_work;
         total.preparations += work.preparations;
         total.simplified += work.simplified;
         total.rows += work.rows;
         total.depth = total.depth.max(work.depth);
-        Ok(hash)
+        Ok(Expanded {
+            body,
+            hash,
+            equation,
+        })
+    }
+
+    /// The digest of what every call below `node` does, which the inliner
+    /// reads of its callees (`pkg.program.effects`): a function of the
+    /// program, as a query of rustc's is, never of the walk's timing.
+    /// Cost: a lookup, but for the first instance to reach a callee, whose
+    /// job reads each body below it that none has read yet.
+    pub(super) fn effects_digest(&self, node: Node) -> StageResult<Hash128> {
+        if let Some(found) = (self.run.summaries.as_ref()).and_then(|all| all.effects_of(node)) {
+            return Ok(super::own::effects_digest(&found));
+        }
+        let ask = |w: &mut Message<'_>| {
+            w.u8(EFFECTS);
+            (self.write_node(node, w)).ok_or_else(|| "an instance has no wire form".to_owned())
+        };
+        self.plain_job("the effects", ask, |r| Some(r.hash()))
+    }
+
+    /// What each of the bodies `equations` writes, a callee among them named
+    /// by its place, and any other by what is recorded of it. Cost: linear
+    /// in the calls (`pkg.program.memory`).
+    pub(super) fn solved_writes(
+        &self,
+        equations: &[(Node, &walk::Equation)],
+    ) -> StageResult<Vec<Writes>> {
+        let place: hd_base::HashMap<Node, u32> =
+            (0..).zip(equations).map(|(k, (n, _))| (*n, k)).collect();
+        let ask = |w: &mut Message<'_>| {
+            w.u8(MEMORY);
+            w.len_of(equations);
+            for (_, equation) in equations {
+                walk::put_writes(w, equation.direct);
+                w.len_of(&equation.calls);
+                for (callee, transfer) in &equation.calls {
+                    let known = place.get(callee).copied();
+                    w.u32(known.unwrap_or(hd_tir::ir::NONE));
+                    if known.is_none() {
+                        walk::put_writes(w, self.memory_of(*callee));
+                    }
+                    w.len_of(transfer);
+                    for &word in transfer {
+                        w.u32(word);
+                    }
+                }
+            }
+            Ok(())
+        };
+        let read =
+            |r: &mut Reader<'_>| Some(equations.iter().map(|_| walk::get_writes(r)).collect());
+        self.plain_job("the writes of a walk", ask, read)
+    }
+
+    /// Runs a job that is about no one body.
+    fn plain_job<T>(
+        &self,
+        what: &str,
+        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
+        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
+    ) -> StageResult<T> {
+        let failed = |why: String| {
+            NotImplemented::bug(
+                Stage::Collect,
+                format!("the `opt` stage failed on {what}: {why}"),
+            )
+        };
+        match self.run_job(write, |r, _| read(r)).map_err(failed)? {
+            Made::Done(done) => Ok(done),
+            Made::Refused(why) => Err(failed(why)),
+        }
     }
 
     /// Runs the job `write` makes of `body`, and leaves its result in `body`:
@@ -224,6 +344,7 @@ impl Env<'_> {
         *body = self
             .checked_made(body, made)
             .map_err(|e| self.failed(body, &e))?;
+        hd_base::stage_log::made();
         Ok((hash, after))
     }
 
@@ -287,14 +408,13 @@ impl Env<'_> {
         write: impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String>,
         read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
     ) -> StageResult<Made<T>> {
-        self.run_job(body, write, read)
+        self.run_job(|w| write(body, w), read)
             .map_err(|why| self.failed(body, &why))
     }
 
     fn run_job<T>(
         &self,
-        body: &Body,
-        write: impl FnOnce(&Body, &mut Message<'_>) -> Result<(), String>,
+        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
         read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
     ) -> Result<Made<T>, String> {
         if RUNNING.get() {
@@ -302,12 +422,11 @@ impl Env<'_> {
         }
         RUNNING.set(true);
         let made = self.talk(
-            |w| write(body, w),
+            write,
             &mut |request, notes, told| self.noted_answer(request, notes, told),
             read,
         );
         RUNNING.set(false);
-        hd_base::work::add(Counter::StageJobs, 1);
         made
     }
 

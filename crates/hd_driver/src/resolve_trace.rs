@@ -32,7 +32,7 @@ use std::fmt::Write as _;
 use hd_iface::UnitIface;
 
 use crate::selfhost::{Session, UnitColumns, UnitEntry};
-use crate::unit_stage::{ModLines, Source, UnitGoal, bundle, hint_rows};
+use crate::unit_stage::{ModLines, Source, UnitGoal, bundle, hint_rows, host_rows};
 use crate::{NotImplemented, Reads, Run, lock};
 
 /// One built unit's bundle and the views of what the front stage gave.
@@ -93,7 +93,7 @@ impl Run<'_> {
             let blocks =
                 (self.src(m.idx()).items()).any(|c| c.kind() == hd_syntax::SyntaxKind::TestsBlock);
             let mut columns = |stages: &Session, tests: bool| {
-                let job = self.modules_job(fi, &[m], UnitGoal::Module, tests);
+                let job = self.modules_job(fi, &[m], UnitGoal::Module, tests, &[]);
                 let mut instance = stages.hold(Some(unit.id), None)?;
                 let mut seen = |request: &str, answer: &[u8]| note(&mut asked, request, answer);
                 let columns = self.answering(
@@ -130,16 +130,21 @@ impl Run<'_> {
     fn unit_bundle(&self, fi: usize, asked: &Asked) -> Vec<u8> {
         let unit = &self.table.units[fi];
         let mods: Vec<_> = (unit.modules.iter())
-            .map(|&m| (m, self.table.use_roots(m)))
+            .map(|&m| (m, self.table.use_roots(m), self.entering(m.idx())))
             .collect();
-        let lines = mods.iter().map(|(m, roots)| ModLines {
+        let lines = mods.iter().map(|(m, roots, entering)| ModLines {
             path: &self.table.modules[m.idx()].path,
             tests: false,
             roots,
             session: None,
             source: Source::Text(&self.texts[m.idx()]),
+            entering,
+            check: None,
         });
         let mut out = bundle(&unit.path, lines);
+        if mods.iter().any(|(_, _, entering)| entering.module) {
+            out.extend_from_slice(host_rows(&self.names(), &self.profile).as_bytes());
+        }
         for (request, answer) in asked {
             out.extend_from_slice(format!("ask {request} ").as_bytes());
             out.extend_from_slice(answer);

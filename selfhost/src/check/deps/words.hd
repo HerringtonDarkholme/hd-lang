@@ -1,0 +1,297 @@
+## The messages of the reference checks: a port of `passed_message`,
+## `origin_message`, `static_message`, `closure_message`, `scope_message` and
+## the constants of `dep_results.rs`.
+##
+## Cost: only a body with an error makes these. The names of its lifetimes
+## are read once, by one descent to the function, and a message names each
+## parameter that its result may depend on.
+use pkg.check.deps.gen.provider_ref
+use pkg.check.deps.origin.Origin
+use pkg.check.deps.regions.{
+    BOXED,
+    ERASED,
+    FIELD_CAPTURE,
+    FORWARD,
+    HELD,
+    PROVIDER,
+    SCOPED_STATIC,
+    STATIC_PARAM,
+    STATIC_PROOF,
+    TOP_LEVEL,
+}
+use pkg.check.deps.sig.{ANON, ANY, DepSig}
+use pkg.resolve.names.Names
+use pkg.resolve.src.Src
+use pkg.syntax.kind.{GENERIC_PARAMETER_LIST, IMPL_DECL, LIFETIME_PARAMETER, TRAIT_DECL}
+use pkg.syntax.token.LIFETIME
+use pkg.tir.body.{Body, L_PARAM}
+use pkg.tir.loans.local_read
+use pkg.tir.tag.{AWAIT, CALL, CALL_VALUE, INTRINSIC, STORE}
+
+## An error of a body's references: its node, its code and its message.
+pub type Row = (u32, string, string)
+
+pub let CALLER_PLACE_MESSAGE: string = "a local reference never escapes to a place the caller owns, unless the type of that place names the reference's lifetime"
+
+## The message for a function value or a suspension that keeps a local
+## reference where `cat` puts it, at an instruction of tag `tag`
+## (`constraints.rs`'s `message`).
+pub fn kept_message(cat: u8, tag: u8) -> string:
+    captured := "a local reference captured by this function value"
+    if cat == TOP_LEVEL:
+        "a local reference never escapes to a top-level binding"
+    else if cat == HELD:
+        "a suspension that holds a local reference never escapes to a box, a provider, a host call, a top-level binding, or a field that names no lifetime for it, as `Suspend[R, 'a]` does"
+    else if cat == BOXED:
+        "$captured never escapes to a box"
+    else if cat == PROVIDER:
+        "$captured never escapes to a provider"
+    else if cat == STATIC_PARAM:
+        "$captured never escapes to a type parameter bounded by `'static`"
+    else if cat == SCOPED_STATIC:
+        "the closure's result borrows what it captured, and a type parameter bounded by `'static` holds no local reference"
+    else if cat == STATIC_PROOF:
+        "a reference does not outlive the lifetime required by its trait bound"
+    else if cat == ERASED:
+        "a counted reference to a trait value holds no local reference, as its type names no lifetime for one"
+    else if cat == FIELD_CAPTURE && tag == STORE:
+        "$captured never escapes to a field, a top-level binding, or a place the caller owns"
+    else if cat == FIELD_CAPTURE && tag == INTRINSIC:
+        "$captured never escapes to a collection element"
+    else if cat == FORWARD || tag == CALL || tag == AWAIT || tag == CALL_VALUE:
+        "$captured may be passed only for a bare type parameter, as `f: F` with `F < Fn(...)`"
+    else:
+        "$captured never escapes to a field or collection element"
+
+## The lifetimes in scope at the function `fun`, an enclosing
+## implementation's first, with their `'`.
+pub fn lifetime_names(src: &Src, fun: usize) -> List[string]:
+    let mut owners: List[usize] = []
+    for n in src.above(fun):
+        if src.kind(n) == IMPL_DECL || src.kind(n) == TRAIT_DECL:
+            owners.push(n)
+    owners.push(fun)
+    let mut out: List[string] = []
+    for o in &owners:
+        let .Some(list) = src.child(*o, GENERIC_PARAMETER_LIST) else:
+            continue
+        for p in src.children_of(list, LIFETIME_PARAMETER):
+            match src.direct_token(p, LIFETIME):
+                .Some(t) => out.push(src.text(t))
+                .None => pass
+    out
+
+## `name` in a message; `.None` for one that the compiler made.
+pub fn source_name(name: string) -> string?:
+    if name.starts_with("\$"): .None else: .Some("`$name`")
+
+## How an argument of a call uses a place that the call takes a reference to.
+pub enum InCall:
+    Use
+    Move
+    Write
+
+## What the messages of one body name.
+pub struct Words['a]:
+    b: &'a Body
+    names: *mut Names
+    own: &'a DepSig
+    ## The function in a message, and its node.
+    this: string
+    src: *Src
+    fun: usize?
+    ## The body's result paths as written.
+    paths: List[string]
+
+impl['a] Words['a]:
+    ## `fun` is the body's function, if it is one's.
+    pub fn new(
+        b: &'a Body,
+        names: *mut Names,
+        own: &'a DepSig,
+        src: *Src,
+        fun: usize?,
+        paths: List[string],
+    ) -> Words['a]:
+        name := match fun:
+            .Some(n) => src.name(n)
+            .None => .None
+        this := match name:
+            .Some(t) => "`${src.text(t)}`"
+            .None => "this function"
+        Words { b, names, own, this, src, fun, paths }
+
+    fn local(&self, l: u32) -> string:
+        self.names.text(self.b.local_name[usize(l)])
+
+    # The local's name in a message; `.None` for one the compiler makes.
+    fn named(&self, l: u32) -> string?:
+        source_name(self.local(l))
+
+    fn is_param(&self, l: u32) -> bool:
+        self.b.local_flags[usize(l)] & L_PARAM != 0
+
+    # The written lifetime numbered `l`.
+    fn lifetime(&self, l: u32) -> string?:
+        if l == 0 || l >= ANON:
+            return .None
+        lifetime_names(self.src, self.fun?).get(usize(l) - 1)
+
+    # Whether a slot of parameter `p` has lifetime `id`.
+    fn carries(&self, p: usize, id: u32) -> bool:
+        match self.own.params.get(p):
+            .Some((_, ids)) => ids.contains(&id) || (id == ANY && !ids.is_empty())
+            .None => false
+
+    # What origin `o` is, for a message about lifetime `id`: a local, a
+    # parameter's own storage, a temporary, a top-level binding, or what a
+    # parameter refers to and at which lifetime.
+    fn what(&self, o: &Origin, id: u32) -> string:
+        this := &self.this
+        match o:
+            .Local(l) if self.is_param(l) =>
+                "`${self.local(l)}` is a parameter, whose own storage the call owns"
+            .Local(l) =>
+                match self.named(l):
+                    .Some(n) => "$n is a local of $this"
+                    .None => "the value refers to a temporary of $this"
+            .Param(p, s) =>
+                let other: string? = .None
+                match self.own.params.get(usize(p)):
+                    .Some((_, ids)) if s < ids.len() => other = self.lifetime(ids[s])
+                    _ => pass
+                match other:
+                    .Some(l) => "the value borrows from `${self.local(p)}` with lifetime `$l`"
+                    .None if self.carries(usize(p), id) =>
+                        "the value borrows from another reference in `${self.local(p)}`"
+                    .None => "`${self.local(p)}` is another parameter"
+            .Hidden(h) if provider_ref(self.b, usize(h)) =>
+                "the value refers to a provider from `\$.use`, a local of $this"
+            .Through(_) =>
+                "the value is a reference made through a pointer, a local loan of $this; return the pointer itself"
+            .Global(_) => "the value refers to a top-level binding"
+            .Static(_) => "the value refers to a top-level binding"
+            .Literal => "the value refers to a top-level binding"
+            _ => "the value refers to a temporary of $this"
+
+    ## A call passes, at the body's own lifetime `l` that a bound writes,
+    ## what refers to `o`, which does not outlive it
+    ## (`ref.lifetime.trait.bound-argument`).
+    pub fn passed(&self, o: &Origin, l: u32) -> string:
+        at := match self.lifetime(l):
+            .Some(n) => " `$n`,"
+            .None => ""
+        "${self.what(o, l)}; the call passes it at$at the lifetime the bound writes, which it must outlive"
+
+    ## A returned value refers to `o`, which a result slot of lifetime `id`
+    ## may not depend on (`ref.dep.return.message`).
+    pub fn returned(&self, o: &Origin, id: u32) -> string:
+        match o:
+            .Outside(k) =>
+                return "the value may point outside `${self.paths[k]}`, the only part of it the result may borrow"
+            _ => pass
+        what := self.what(o, id)
+        let mut from: List[string] = []
+        for p in 0..self.own.params.len():
+            if self.carries(p, id):
+                from.push("`${self.local(u32(p))}`")
+        from.dedup()
+        n := from.len()
+        if n == 0:
+            return "$what; the result may depend on no parameter"
+        all := if n == 1: from[0] else: "${from.slice(0, n - 1).join(", ")} and ${from[n - 1]}"
+        match self.lifetime(id):
+            .Some(l) => "$what; a `$l` reference of the result depends only on $all"
+            .None => "$what; the result depends only on $all"
+
+    ## A static reference was made from `o` (`ref.static.source.message`).
+    pub fn not_static(&self, o: &Origin) -> string:
+        what := match o:
+            .Param(p, _) => "the value borrows from `${self.local(p)}`, a plain reference"
+            .Local(l) if self.is_param(l) => "`${self.local(l)}` is a parameter"
+            .Local(l) if self.named(l).is_some() => "`${self.local(l)}` is a local"
+            .Global(_) => "the value refers to a `let mut` top-level binding or through a reference"
+            .Dependent => "the call returns a reference tied to an argument"
+            _ => "the value refers to a temporary"
+        "$what; a static reference is made only from a top-level binding bound without `mut`, a constant literal, or data the compiler places in static memory"
+
+    fn borrowed(&self, p: u32) -> string:
+        "the value borrows from `${self.local(p)}`"
+
+    ## A closure returns what refers to `o`, which its result may not depend
+    ## on (`fn.closure.lifetime`); `scoped` for one that may capture local
+    ## references.
+    pub fn closure(&self, o: &Origin, scoped: bool) -> string:
+        what := match o:
+            .Param(p, _) if self.is_param(p) => self.borrowed(p)
+            .Local(p) if self.is_param(p) => self.borrowed(p)
+            .Local(l) if self.named(l).is_some() => "`${self.local(l)}` is a local"
+            .Global(_) => "the value refers to a top-level binding"
+            .Static(_) => "the value refers to a top-level binding"
+            .Literal => "the value refers to a top-level binding"
+            _ => "the value refers to a temporary"
+        if scoped:
+            "$what; a closure's reference result depends only on its reference parameters of its lifetime and on what its captured references point to"
+        else:
+            "$what; a closure's reference result depends only on the closure's reference parameters of its lifetime"
+
+    ## Instruction `i` reads, from the storage `st` if any, what may point
+    ## into `o` out of its scope (`ref.dep.scope.message`); `earlier` for one
+    ## that an earlier iteration of the loop made.
+    pub fn outlived(&self, o: &Origin, st: &(Origin?), earlier: bool, i: usize) -> string:
+        let from: u32? = match st:
+            .Some(.Local(l)) => .Some(l)
+            _ => local_read(self.b, i)
+        let holder = "this value"
+        match from:
+            .Some(l) => holder = self.named(l).unwrap_or(holder)
+            .None => pass
+        let target = "a temporary"
+        match o:
+            .Local(l) => target = self.named(l).unwrap_or(target)
+            _ => pass
+        if earlier:
+            "$holder may point into $target from an earlier iteration of its loop"
+        else:
+            "$holder may point into $target, whose block has ended"
+
+    ## An access moves `place` while a reference to it, which `holder` or a
+    ## value without a name holds, is used later (`ref.excl.move`).
+    pub fn moved_under(&self, place: string?, holder: string?) -> string:
+        p := place.unwrap_or("a temporary")
+        match holder:
+            .Some(h) =>
+                "this moves $p while $h refers to it and is used later; move it after $h's last use"
+            .None => "this moves $p while a reference to it is used later; move it after that use"
+
+    ## An access changes `place`, or uses it under a `&mut`, while the
+    ## reference is used later (`ref.excl.shared`, `ref.excl.mut`).
+    pub fn changed_under(&self, place: string?, holder: string?, excl: bool) -> string:
+        p := place.unwrap_or("a temporary")
+        match holder:
+            .Some(h) if excl =>
+                "this uses $p while $h refers to it as `&mut` and is used later; use $p after $h's last use, or through $h"
+            .None if excl =>
+                "this uses $p while a `&mut` reference to it is used later; use $p after that use"
+            .Some(h) =>
+                "this changes $p while $h refers to it and is used later; make the change after $h's last use"
+            .None =>
+                "this changes $p while a reference to it is used later; make the change after that use"
+
+    ## An argument uses `place` while its call takes a reference to it
+    ## (`ref.excl.call`).
+    pub fn in_call(&self, place: string?, how: InCall) -> string:
+        p := place.unwrap_or("a temporary")
+        match how:
+            .Use =>
+                "this uses $p while the same call takes `&mut` of it; copy what this argument needs into a local before the call"
+            .Move => "this moves $p while the same call takes `&` of it; move it after the call"
+            .Write =>
+                "this writes $p while the same call takes `&` of it; compute this argument into a local before the call"
+
+tests:
+    it("names where a function value keeps what it captured"):
+        assert(kept_message(BOXED, CALL).ends_with("function value never escapes to a box"))
+        assert(kept_message(FIELD_CAPTURE, STORE).ends_with("a place the caller owns"))
+        assert(kept_message(FIELD_CAPTURE, CALL).contains("only for a bare type parameter"))
+        assert(kept_message(FIELD_CAPTURE, INTRINSIC).ends_with("to a collection element"))

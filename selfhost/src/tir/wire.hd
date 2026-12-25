@@ -277,20 +277,45 @@ pub fn erase_deps(b: &mut Body, pool: &mut Pool) -> void:
         any = any || (pool.has_fn(*t) && pool.has_ref(*t))
     if !any:
         return
+    map_types(b, pool, fn(pool: &mut Pool, t: u32): pool.erase_fn_deps(t))
+
+## Gives each type of `b` as `to` maps it. Cost: one call for each value,
+## local and reference.
+pub fn map_types(b: &mut Body, pool: &mut Pool, to: fn(&mut Pool, u32) -> u32) -> void:
+    _ := map_ids(b, pool, fn(d: u32) -> u32: d, to)
+
+## Rewrites every id of `b`: its item and the definitions that its records
+## name through `def`, and its types through `to` (`hd_tir::wire::map_ids`).
+## A derive instance is its template's checked body with the template's
+## parameters replaced this way (`crates/hd_tir/DESIGN.md` §4.13.9). False
+## for a body with no wire form, whose records stay as they were. Cost: one
+## call for each value, local and reference.
+pub fn map_ids(
+    b: &mut Body,
+    pool: &mut Pool,
+    def: fn(u32) -> u32,
+    to: fn(&mut Pool, u32) -> u32,
+) -> bool:
+    b.item = def(b.item)
     for k in 0..b.ty.len():
-        b.ty[k] = pool.erase_fn_deps(b.ty[k])
+        b.ty[k] = to(pool, b.ty[k])
     for k in 0..b.local_ty.len():
-        b.local_ty[k] = pool.erase_fn_deps(b.local_ty[k])
+        b.local_ty[k] = to(pool, b.local_ty[k])
     for k in 0..b.consts.len():
         let (t, bits) = b.consts[k]
-        b.consts[k] = (pool.erase_fn_deps(t), bits)
+        b.consts[k] = (to(pool, t), bits)
     let .Some(refs) = references(b) else:
-        return
+        return false
     for (id, at) in &refs.ids:
         match id:
-            .Def => pass
-            .Ty => b.extra[at] = pool.erase_fn_deps(b.extra[at])
-            .List => b.extra[at] = pool.erase_fn_deps_list(b.extra[at])
+            .Def => b.extra[at] = def(b.extra[at])
+            .Ty => b.extra[at] = to(pool, b.extra[at])
+            .List =>
+                let mut items = pool.list_items(b.extra[at])
+                for k in 0..items.len():
+                    items[k] = to(pool, items[k])
+                b.extra[at] = pool.list(&items)
+    true
 
 # Every reference of `b`, each id position once: instructions may share a
 # place record, whose ids are remapped once.

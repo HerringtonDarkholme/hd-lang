@@ -35,7 +35,7 @@ use hd_cache::{
 use hd_check::BodyCx;
 use hd_check::init::InputBinding;
 use hd_check::opt_ins::{self, Derived, HeadIndex, declaration_bodies, traitless, traitless_for};
-use hd_check::ported::Ported;
+use hd_check::ported::{Flow, Joint, Ported};
 use hd_check::structure::FactBodies;
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_iface::iface::IfaceIndex;
@@ -64,6 +64,7 @@ pub use hd_wasm::{FunctionOrigins, InstructionOrigin, StaticData};
 #[cfg_attr(not(feature = "analysis"), path = "analysis_off.rs")]
 pub mod analysis;
 pub mod bench;
+mod checked;
 mod checked_rooms;
 mod chunks;
 pub use chunks::ChunkPrice;
@@ -73,6 +74,7 @@ mod dbg;
 mod diag_rows;
 pub mod diagnostics;
 pub mod ide;
+mod joint;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
@@ -968,22 +970,24 @@ struct IfaceFix {
 /// A module's TIR and body diagnostics after `Body(m)`, the hidden
 /// methods its derivations add (`crates/hd_tir/DESIGN.md` §4.13.9), and the
 /// results and rows inferred for its private callables (§4.13.1).
-type BodyOut = (
-    Vec<Body>,
-    Vec<(usize, BuildProfile)>,
-    DiagBuf,
-    Vec<Item>,
-    Vec<hd_check::results::Inferred>,
-    hd_check::init::InitSummary,
-    Vec<hd_check::DbgRef>,
-    Vec<InputBinding>,
-    Vec<hd_check::inst_cycles::Edge>,
-    hd_check::crossing::Reach,
-);
-
-/// A module's init body at its instance, its hash, and the value each
-/// binding it stores once is given (`hd_opt::static_data::stored_globals`).
-type InitSource = (Arc<Body>, Hash128, HashMap<DefId, u32>);
+struct BodyOut {
+    bodies: Vec<Body>,
+    /// Those of `@cfg` functions, by index.
+    configured: Vec<(usize, BuildProfile)>,
+    diags: DiagBuf,
+    derived: Vec<Item>,
+    inferred: Vec<hd_check::results::Inferred>,
+    summary: hd_check::init::InitSummary,
+    dbg: Vec<hd_check::DbgRef>,
+    bindings: Vec<InputBinding>,
+    generic_edges: Vec<hd_check::inst_cycles::Edge>,
+    /// What hd's checks of several modules read of it, in place of
+    /// `generic_edges`, `summary` and `reach`: its part of its unit's, the
+    /// bindings that only their statement stores, and its flow.
+    joint: Joint,
+    flow: Option<(Vec<DefId>, Flow)>,
+    reach: hd_check::crossing::Reach,
+}
 
 /// One cached body's diagnostic-only closure location query.
 struct ClosureLocations {
@@ -1011,6 +1015,7 @@ struct CheckOut {
     content: Hash128,
     has_errors: bool,
     generic_edges: Vec<hd_check::inst_cycles::Edge>,
+    joint: Joint,
     /// The module's part of the package's crossing reach graph
     /// (`fn.crossing.global`), which the package join reads.
     reach: hd_check::crossing::Reach,
@@ -1027,7 +1032,6 @@ struct SuppliedFamily {
     index: HashMap<DefId, usize>,
     hash: Hash128,
     inlineable: bool,
-    factories_read_only: bool,
 }
 type SuppliedFamilyCell = Arc<OnceLock<StageResult<Option<Arc<SuppliedFamily>>>>>;
 
@@ -1955,9 +1959,6 @@ impl Drop for Owed<'_> {
     }
 }
 
-/// A lifted generic local function's template, or `None` where its copy
-/// failed (`hd_tir::ir::function_template`).
-type LiftedTemplate = Option<Arc<Body>>;
 /// How each type counts and its shape ([`hd_wasm::Input::shim`]), by the
 /// portion counted.
 type ShimAnswers = HashMap<(Ty, hd_layout::shims::Portion), (hd_layout::shims::Count, Hash128)>;
@@ -1980,6 +1981,7 @@ struct Run<'a> {
     /// path ([`Packages::profile`]).
     profile: Vec<DefId>,
     boundary_traits: HashSet<DefId>,
+    bound_rows: unit_stage::BoundRows,
     host_packages: Vec<HostPackage>,
     /// Each `[host]` entry that names a C provider, built once from
     /// `host_packages` ([`HostIndex`]).
@@ -2068,9 +2070,11 @@ struct Run<'a> {
     /// run, taken by its `HeaderCheck` (#2626), so a cold build builds
     /// each module scope once.
     use_found: Vec<Mutex<Option<DiagBuf>>>,
-    /// Per unit: what the ported check stage gave of each of its modules
-    /// ([`Run::ported_bodies`]).
+    /// Per module: what the ported check stage gave of it and of those it is
+    /// checked with, whose first it is ([`Run::ported_bodies`]).
     ported: Vec<OnceLock<Result<Vec<Ported>, NotImplemented>>>,
+    /// Per unit: its modules that one job checks ([`Run::checked_together`]).
+    together: Vec<OnceLock<Vec<ModuleId>>>,
     /// The first body found to hold poison when no error was reported yet
     /// ([`Run::settle_poison`]).
     unexplained_poison: Mutex<Option<String>>,
@@ -2127,11 +2131,8 @@ struct Run<'a> {
     input_bindings: Vec<OnceLock<Vec<InputBinding>>>,
     /// Per module: the bindings only their statement stores, read from
     /// its init summary once ([`Run::module_constants`]), with a digest
-    /// of the set that a fold's recorded reads compare across builds;
-    /// and its init body at its instance, made once for the optimizer to
-    /// read their values from (`hd_opt::static_data`).
+    /// of the set that a fold's recorded reads compare across builds.
     constants: Vec<OnceLock<(HashSet<DefId>, Hash128)>>,
-    init_sources: Vec<OnceLock<Option<InitSource>>>,
     report: Mutex<PipelineReport>,
     own_text: Mutex<std::collections::BTreeMap<String, OwnText>>,
     /// The checks a test armed on the thread that started this run,
@@ -2163,9 +2164,6 @@ struct RunCaches {
     /// it is a local reference or a counted owning reference, and what
     /// references it may hold.
     own_types: Mutex<own::TypeTable>,
-    /// Lazily indexed type edges used to find shared reference fields.
-    own_place_parts: Mutex<HashMap<own::PlacePart, Option<Ty>>>,
-    own_place_substs: Mutex<own::PlaceSubstitutions>,
     /// Whether a value of a type may be copied, per run (`own.rs`,
     /// `OwnCx::copies`).
     copy_types: Mutex<own::CopyFacts>,
@@ -2187,19 +2185,14 @@ struct RunCaches {
     /// (`ProgramEnv::instance_body`), owned once by the bottom-up walk
     /// (`own::Run::owned_bottom_up`); `None` where the passes refused it.
     instances: Mutex<HashMap<own::Node, Option<Arc<Body>>>>,
-    /// Each lifted generic local function's own template
-    /// (`hd_tir::ir::function_template`), once per item and function.
-    lifted: Mutex<HashMap<(DefId, usize), LiftedTemplate>>,
-    /// Each template's generic local functions (`hd_tir::ir::Lifting`),
-    /// once per item.
-    liftings: Mutex<HashMap<DefId, Arc<hd_tir::ir::Lifting>>>,
+    /// For the `own` view, the sub-bodies of the generic local functions an
+    /// instance is the code of.
+    lifted: Mutex<HashMap<own::Node, Vec<u32>>>,
     /// The roots only the entry calls (`OwnCx::entry_root`): `main`, or the
     /// test cases. Collection sets them before it asks for a body.
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
     /// Whether each instance argument only names toolchain declarations.
     std_arguments: Mutex<HashMap<Ty, bool>>,
-    /// The calls a fact list's start forwards to (`own/facts.rs`), once per run.
-    fact_forwards: OnceLock<Arc<[(DefId, TyList)]>>,
     language_metadata: OnceLock<Option<contexts::Metadata>>,
     context_universes: Mutex<ContextUniverses>,
     iface_index: IfaceIndex,
@@ -2234,6 +2227,9 @@ struct RunCaches {
     /// Per unit: whether it is an earlier REPL input's, read from the
     /// session ([`Run::read_kept`]), so it has no task.
     kept: OnceLock<Vec<bool>>,
+    /// Per module: whether the run checks its bodies
+    /// ([`TaskKind::ModulePrep`]), set with the run's tasks.
+    prepared: OnceLock<Vec<bool>>,
     /// `src/lib.hd`'s scope, kinds and items, lowered once for the REPL
     /// inputs' session scopes (`cli.repl.package.lib`).
     lib_scope: OnceLock<Option<LibScope>>,
@@ -3701,10 +3697,21 @@ fn run_setup<'r>(
         let (module, name) = path.rsplit_once('.')?;
         Some(names.item(module, name))
     };
-    let boundary_traits = profile
-        .iter()
-        .filter_map(|p| def(hd_host_abi::provider_bridge(p).map_or(p.as_str(), |b| b.wire_path)))
-        .collect();
+    let wire_path = |p: &'_ String| {
+        hd_host_abi::provider_bridge(p).map_or_else(|| p.clone(), |b| b.wire_path.to_owned())
+    };
+    let bound: Vec<String> = profile.iter().map(wire_path).collect();
+    let boundary_traits = bound.iter().filter_map(|p| def(p)).collect();
+    let bound_rows = unit_stage::BoundRows::new(
+        |path| table.module(path),
+        bound.iter().map(String::as_str),
+        packages.host_packages.iter().flat_map(|p| {
+            let root = &table.roots[usize::from(p.package)];
+            (p.declarations.iter())
+                .flat_map(|d| d.providers.iter().flatten())
+                .map(move |e| (format!("{root}.{}", e.trait_path), e.c.as_deref()))
+        }),
+    );
     let profile = profile.iter().filter_map(|p| def(p)).collect();
     let root_settings = root_settings_key(packages.profile.as_deref());
     let check_package = root_package_key(package, packages.profile.as_deref());
@@ -3774,6 +3781,7 @@ fn run_setup<'r>(
         check_package,
         host_reads,
         boundary_traits,
+        bound_rows,
         profile,
         host_packages: packages.host_packages.clone(),
         host_index: HostIndex::new(&packages.host_packages),
@@ -3814,7 +3822,8 @@ fn run_setup<'r>(
         graph,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
         use_found: (0..nf).map(|_| Mutex::default()).collect(),
-        ported: (0..nf).map(|_| OnceLock::new()).collect(),
+        ported: (0..n).map(|_| OnceLock::new()).collect(),
+        together: (0..nf).map(|_| OnceLock::new()).collect(),
         unexplained_poison: Mutex::default(),
         resolve_traces: packages.resolve_trace.then(Default::default),
         template_mods: (0..n).map(|_| OnceLock::new()).collect(),
@@ -3854,7 +3863,6 @@ fn run_setup<'r>(
         },
         input_bindings: (0..n).map(|_| OnceLock::new()).collect(),
         constants: (0..n).map(|_| OnceLock::new()).collect(),
-        init_sources: (0..n).map(|_| OnceLock::new()).collect(),
         report: Mutex::new(PipelineReport {
             package: package.to_owned(),
             ..PipelineReport::default()
@@ -4114,7 +4122,10 @@ fn run_output(
     // locations from the check entry as on a warm hit (#3214).
     if !run.analyze() {
         for (m, slot) in run.body.iter().enumerate() {
-            let Some(Some((bodies, configured, ..))) = slot.get() else {
+            let Some(Some(BodyOut {
+                bodies, configured, ..
+            })) = slot.get()
+            else {
                 continue;
             };
             if run.check[m]
@@ -5309,6 +5320,19 @@ impl Run<'_> {
         module.package == 0 && (module.entry || single_file)
     }
 
+    /// What the check of module `m` reads of the program that this run
+    /// starts.
+    fn entering(&self, m: usize) -> unit_stage::Entering {
+        let module = &self.table.modules[m];
+        let prints = self.printed_module(&module.path);
+        unit_stage::Entering {
+            runs: self.runs_entry_behavior(m),
+            module: self.entry_module(m) && module.role != Role::Test,
+            prints: (prints != module.path).then_some(prints),
+            file: self.table.files[m].clone(),
+        }
+    }
+
     /// The full paths of a fixture's modules, made once per run, as each
     /// module of the package asks for its own; none for another goal.
     fn fixture_modules(&self) -> &HashSet<String> {
@@ -5537,6 +5561,7 @@ impl Run<'_> {
             prep_task[m] = Some(prep);
         }
         let _ = checked;
+        let _ = (self.prepared).set(prep_task.iter().map(Option::is_some).collect());
         // A REPL input's bodies read the earlier inputs' bindings from their
         // `check` entries: its `ModulePrep` waits for theirs to finish
         // checking and publishing. An edge from the input
@@ -6066,17 +6091,19 @@ impl Run<'_> {
     /// (`crates/hd_iface/DESIGN.md` §4.13): its modules, each by the
     /// key of its text. No module is parsed for it.
     fn unit_job(&self, fi: usize, goal: unit_stage::UnitGoal) -> Vec<u8> {
-        self.modules_job(fi, &self.table.units[fi].modules, goal, false)
+        self.modules_job(fi, &self.table.units[fi].modules, goal, false, &[])
     }
 
     /// [`Self::unit_job`] of only the modules `mods` of unit `fi`, their
-    /// `tests:` blocks too with `tests`.
+    /// `tests:` blocks too with `tests`. A job for bodies has what it asks of
+    /// each module.
     fn modules_job(
         &self,
         fi: usize,
         mods: &[ModuleId],
         goal: unit_stage::UnitGoal,
         tests: bool,
+        checks: &[unit_stage::Checking],
     ) -> Vec<u8> {
         // The jobs that build a unit, and those that take one module.
         match goal {
@@ -6097,31 +6124,41 @@ impl Run<'_> {
             .map(|&m| {
                 let roots = self.table.use_roots(m);
                 let session = self.session_outer(m.idx());
-                (
-                    m,
-                    roots,
-                    session,
-                    unit_stage::file_key(&self.texts[m.idx()]),
-                )
+                let key = unit_stage::file_key(&self.texts[m.idx()]);
+                (m, roots, session, key, self.entering(m.idx()))
             })
             .collect();
         let lines = mods
             .iter()
-            .map(|(m, roots, session, key)| unit_stage::ModLines {
-                path: &self.table.modules[m.idx()].path,
-                tests,
-                roots,
-                session: session.as_deref(),
-                source: unit_stage::Source::Key {
-                    key,
-                    asked: self.queried(m.idx()),
+            .enumerate()
+            .map(
+                |(k, (m, roots, session, key, entering))| unit_stage::ModLines {
+                    path: &self.table.modules[m.idx()].path,
+                    tests,
+                    roots,
+                    session: session.as_deref(),
+                    source: unit_stage::Source::Key {
+                        key,
+                        asked: self.queried(m.idx()),
+                    },
+                    entering,
+                    check: checks.get(k),
                 },
-            });
+            );
         let mut job = format!("goal {}\n", goal.word()).into_bytes();
         if self.resolve_traces.is_some() {
             job.extend_from_slice(b"forget\n");
         }
         job.extend(unit_stage::bundle(&unit.path, lines));
+        if mods.iter().any(|m| m.4.module) {
+            job.extend(unit_stage::host_rows(&self.names(), &self.profile).into_bytes());
+        }
+        if let Some(steps) = self.body_fuel.filter(|_| unit.package == 0) {
+            job.extend(format!("fuel {steps}\n").into_bytes());
+        }
+        if goal == unit_stage::UnitGoal::Bodies {
+            job.extend(self.bound_rows.of(mods.iter().map(|m| m.0)).into_bytes());
+        }
         job.extend_from_slice(b"end\n");
         job
     }
@@ -6207,22 +6244,30 @@ impl Run<'_> {
                 self.index_job.wait();
             },
             "std" => return self.std_job(),
+            // The bindings of a module of a REPL input's session, which its
+            // check gave before the input's.
+            "earlier" => {
+                return self
+                    .table
+                    .module(key)
+                    .and_then(|m| self.input_bindings[m.idx()].get())
+                    .and_then(|b| encode_bindings(b, &self.names()).ok())
+                    .unwrap_or_default();
+            }
             // `src/lib.hd`, whose scope a REPL input's is nested in.
             "module" => {
                 return self.table.module(key).map_or_default(|m| {
                     let unit = self.table.modules[m.idx()].unit;
-                    self.modules_job(unit.idx(), &[m], unit_stage::UnitGoal::Uses, false)
+                    self.modules_job(unit.idx(), &[m], unit_stage::UnitGoal::Uses, false, &[])
                 });
             }
             // The units whose implementations neither their trait nor their
             // type leads to, in the closure of a unit under check. A unit
             // whose closure does not read is not checked.
-            "universe" => unit()
-                .and_then(|u| self.check_view([u]))
-                .map_or_default(|c| {
-                    let units: Vec<String> = c.metadata.universe.iter().map(path).collect();
-                    units.join(",")
-                }),
+            //
+            // Or every unit of the closure, for a rule over all the traits a
+            // type implements.
+            "universe" | "closure" => unit().map_or_default(|u| self.closure_answer(question, [u])),
             _ => String::new(),
         };
         answer.into_bytes()
@@ -6326,6 +6371,7 @@ impl Run<'_> {
                 (module, roots, unit_stage::file_key(&self.texts[m]))
             })
             .collect();
+        let entering = unit_stage::Entering::default();
         let lines = mods
             .iter()
             .map(|(module, roots, key)| unit_stage::ModLines {
@@ -6334,6 +6380,8 @@ impl Run<'_> {
                 roots,
                 session: None,
                 source: unit_stage::Source::Key { key, asked: false },
+                entering: &entering,
+                check: None,
             });
         let mut job = format!("goal {}\n", unit_stage::UnitGoal::Hints.word()).into_bytes();
         job.extend(unit_stage::bundle("std", lines));
@@ -7356,7 +7404,7 @@ impl Run<'_> {
         let fi = module.unit.idx();
         let mid = [ModuleId::from_raw(u32_of(m))];
         let tests = self.role(m) == "test";
-        let job = self.modules_job(fi, &mid, unit_stage::UnitGoal::Module, tests);
+        let job = self.modules_job(fi, &mid, unit_stage::UnitGoal::Module, tests, &[]);
         let [items, docs, facts, uses, tested, ..] =
             self.front((fi, Reads::Module(m)), &module.path, job, &mut |_, _| {})?;
         let sections = [&items, &docs, &facts].map(|s| s.as_deref().unwrap_or_default());
@@ -7648,6 +7696,9 @@ impl Run<'_> {
     }
 
     fn emit_findings(&self, findings: &[hd_check::header::Finding]) {
+        let findings: Vec<_> = (findings.iter())
+            .filter(|f| !self.judges_item(f.item))
+            .collect();
         let mut d = lock(&self.diags);
         for f in findings {
             emit_finding(
@@ -7719,6 +7770,14 @@ impl Run<'_> {
         let mut out = Vec::new();
         let mut stuck = false;
         for cycle in &cycles {
+            if selfhost::checks() {
+                match self.cycle_runs(cycle) {
+                    Ok(runs) => out.push(runs),
+                    Err(true) => stuck = true,
+                    Err(false) => return None,
+                }
+                continue;
+            }
             let mut sums = Vec::new();
             for (m, b) in cycle {
                 let Some(sum) = decode_summary(b, &names, &self.lines(*m)) else {
@@ -8089,12 +8148,21 @@ impl Run<'_> {
         } else {
             encode_overlaps(&found, &all)
         };
+        self.say_overlaps(&found);
+        bytes
+    }
+
+    /// Reports the overlaps `found`: the implementation at fault, the one it
+    /// conflicts with, and the message.
+    fn say_overlaps(&self, found: &[(DefId, DefId, String)]) {
+        let found: Vec<_> = (found.iter())
+            .filter(|(item, ..)| !self.judges_item(*item))
+            .collect();
         let mut d = lock(&self.diags);
         for (item, other, msg) in found {
-            d.error(Code::OverlappingImpl, self.item_span(item, 0), &msg);
-            d.add_label(self.item_span(other, 0), "conflicting implementation");
+            d.error(Code::OverlappingImpl, self.item_span(*item, 0), msg);
+            d.add_label(self.item_span(*other, 0), "conflicting implementation");
         }
-        bytes
     }
 
     /// The key of the package's coherence rows: one `graph` entry per
@@ -8221,13 +8289,7 @@ impl Run<'_> {
             return false;
         };
         self.report_lock().ok(Stage::Coherence);
-        {
-            let mut d = lock(&self.diags);
-            for (item, other, msg) in found {
-                d.error(Code::OverlappingImpl, self.item_span(item, 0), &msg);
-                d.add_label(self.item_span(other, 0), "conflicting implementation");
-            }
-        }
+        self.say_overlaps(&found);
         for (&f, r) in units.iter().zip(runs) {
             let _ = self.init_runs[f].set(r);
             self.report_lock().ok(Stage::InitOrder);
@@ -8964,31 +9026,139 @@ impl Run<'_> {
     }
 
     /// The bodies of module `m` that the ported check stage gives, when
-    /// one is selected. The stage checks a unit's modules in one call, on
-    /// the first module that asks: a module that waits here for another's
-    /// call runs nothing meanwhile, and the call waits on no other task.
+    /// one is selected. Each module has its own call, so a unit of many is
+    /// checked by as many threads as are free; those that must be checked
+    /// together ([`Self::checked_together`]) have one, on the first that
+    /// asks: a module that waits here for another's call runs nothing
+    /// meanwhile, and the call waits on no other task.
     fn ported_bodies(&self, m: usize) -> Result<Option<&Ported>, NotImplemented> {
-        // A REPL input's functions see the bindings of the inputs before
-        // it, which a bundle does not hold.
-        if !selfhost::checks() || self.repl_number(m).is_some() {
+        if !selfhost::checks() {
             return Ok(None);
         }
         let fi = self.table.modules[m].unit.idx();
         let unit = &self.table.units[fi];
-        let given = self.ported[fi].get_or_init(|| {
-            let job = self.unit_job(fi, unit_stage::UnitGoal::Bodies);
-            self.serving((fi, Reads::Every), &mut |_, _| {}, |instance, serve| {
-                let unit = (unit.path.as_str(), unit.modules.len());
-                instance.check(&self.names(), unit, job, serve)
+        let alone = [ModuleId::from_raw(u32_of(m))];
+        let with_tests = self.checked_with_tests(m);
+        let mut modules = self.checked_together(fi);
+        // The modules of a unit do not see each other's `tests:` blocks, so
+        // one with a block is checked alone.
+        if with_tests || !modules.contains(&alone[0]) {
+            modules = &alone;
+        }
+        let given = self.ported[modules[0].idx()].get_or_init(|| {
+            let asks: Vec<_> = modules
+                .iter()
+                .map(|m| self.stage_asks(m.idx(), with_tests))
+                .collect();
+            let goal = unit_stage::UnitGoal::Bodies;
+            let job = self.modules_job(fi, modules, goal, with_tests, &asks);
+            let near = self.files.parsed_by(m);
+            let mut instance = self.files.stages.hold(Some(unit.id), near)?;
+            let reads = (fi, Reads::Every);
+            self.answering(reads, &mut instance, &mut |_, _| {}, |instance, serve| {
+                let mut serve = |request: &[u8]| {
+                    // The unit as this module's check sees it, which has what
+                    // its `tests:` block uses.
+                    match str::from_utf8(request).ok().and_then(|r| r.split_once(' ')) {
+                        Some((question @ ("universe" | "closure"), key)) if key == unit.path => {
+                            self.closure_answer(question, self.module_units(m))
+                                .into_bytes()
+                        }
+                        _ => serve(request),
+                    }
+                };
+                instance.check(&self.names(), (unit.path.as_str(), &asks), job, &mut serve)
             })
         });
         match given {
             Ok(given) => {
-                let at = unit.modules.iter().position(|x| x.idx() == m);
+                let at = modules.iter().position(|x| x.idx() == m);
                 Ok(at.and_then(|k| given.get(k)))
             }
             Err(e) => Err(e.clone()),
         }
+    }
+
+    /// The modules of unit `fi` that one job checks: the files of one path,
+    /// which are one module to the stage (`module.path.no-root-mod`).
+    fn checked_together(&self, fi: usize) -> &[ModuleId] {
+        self.together[fi].get_or_init(|| {
+            let modules = &self.table.units[fi].modules;
+            if modules.len() < 2 {
+                return Vec::new();
+            }
+            let path = |m: &ModuleId| self.table.modules[m.idx()].path.as_str();
+            let mut files: HashMap<&str, usize> = HashMap::default();
+            for m in modules {
+                *files.entry(path(m)).or_default() += 1;
+            }
+            (modules.iter().copied())
+                .filter(|m| files[path(m)] > 1 && !self.checked_with_tests(m.idx()))
+                .collect()
+        })
+    }
+
+    /// Whether the check stage checks module `m` alone, with its `tests:`
+    /// block (`names.tests.module-items`).
+    fn checked_with_tests(&self, m: usize) -> bool {
+        self.role(m) == "test" && self.skim_of(m).file.has_tests_block
+    }
+
+    /// What the job for the bodies of module `m` asks of it, with its
+    /// `tests:` block or without.
+    fn stage_asks(&self, m: usize, with_tests: bool) -> unit_stage::Checking {
+        // A test module registers its cases at its top level, in every role.
+        let registers = with_tests || self.table.modules[m].role == Role::Test;
+        let names = self.names();
+        let binds = if registers {
+            self.runner_keys(m)
+                .into_iter()
+                .map(|def| (names.module_of(def), names.display_name(def).to_owned()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        unit_stage::Checking {
+            file: FileId::from_raw(u32_of(m)),
+            noted: self.stage_notes(m),
+            binds,
+        }
+    }
+
+    /// The units of a question about a closure of `units`, `universe` or
+    /// `closure` ([`Self::unit_answer`]).
+    fn closure_answer(&self, question: &str, units: impl IntoIterator<Item = UnitId>) -> String {
+        self.check_view(units).map_or_default(|c| {
+            let found = if question == "universe" {
+                &c.metadata.universe
+            } else {
+                &c.metadata.reach
+            };
+            let paths: Vec<_> = (found.iter())
+                .map(|u| self.table.units[u as usize].path.as_str())
+                .collect();
+            paths.join(",")
+        })
+    }
+
+    /// Whether a check stage notes the linter's facts of module `m`: it gives
+    /// neither a completion's members nor every written name.
+    fn stage_notes(&self, m: usize) -> bool {
+        self.collect_checked_facts(m) && !self.probing(m) && !self.records_uses(m)
+    }
+
+    /// Whether the check stage judges the declarations of the module of
+    /// `item`, so that what the Rust checker finds there is not reported.
+    /// Asked for a finding, so a unit without one costs nothing.
+    ///
+    /// A module without a [`TaskKind::ModulePrep`] reports nothing of its
+    /// stage's: the Rust findings about it stand.
+    fn judges_item(&self, item: DefId) -> bool {
+        self.item_module(item).is_some_and(|m| {
+            let m = m.idx();
+            (self.prepared.get()).is_some_and(|prepared| prepared[m])
+                && matches!(self.ported_bodies(m), Ok(Some(given)) if given.judged())
+        })
     }
 
     /// `Body(m)`: every body of the module, in source order.
@@ -9010,6 +9180,17 @@ impl Run<'_> {
                 return;
             }
         };
+        if let Some(given) = ported.filter(|given| self.takes_whole(m, given)) {
+            let out = match self.body_given(m, given, lowered) {
+                Ok(out) => Some(out),
+                Err(e) => {
+                    self.stage::<()>(Stage::Body, Err(e));
+                    None
+                }
+            };
+            let _ = self.body[m].set(out);
+            return;
+        }
         // A REPL input also sees `src/lib.hd`'s private items
         // (`cli.repl.package.lib`), which no interface carries.
         // Only an input whose session holds the library asks: its closure
@@ -9131,13 +9312,26 @@ impl Run<'_> {
             ported,
         });
         let mut diags = DiagBuf::default();
-        hd_check::init::earlier_binding_clashes(&cx, &heads, &mut diags);
+        if ported.is_none() {
+            hd_check::init::earlier_binding_clashes(&cx, &heads, &mut diags);
+        }
+        // The errors of the module's declarations, which belong to no body.
+        let mut declared = DiagBuf::default();
         // `ref.local.escape.*`: written local references that are kept.
-        hd_check::local_ref_declarations(&cx.src, &mut diags);
+        hd_check::local_ref_declarations(&cx.src, &mut declared);
         // The `tests:` block's use and header diagnostics, which no unit
         // interface reports.
         diags.append(&lowered.test_diags);
-        if tests {
+        if let Some(given) = ported {
+            match given.left() {
+                None => given.report_errors(&cx, &mut diags),
+                Some(why) => {
+                    let of = || format!("{} declarations", module.path);
+                    hd_base::stage_log::left("check", of, why);
+                }
+            }
+        }
+        if tests && !ported.is_some_and(Ported::judged) {
             self.test_overlaps(
                 m,
                 lookup.ifaces,
@@ -9146,32 +9340,7 @@ impl Run<'_> {
                 &mut diags,
             );
         }
-        // `grammar.tests.once`: a file's second and later `tests:` blocks.
-        // `module.test.no-tests-block`: no block of a test module or an
-        // integration test. Each offending block gets one diagnostic.
-        // An integration test module is any module under the test root
-        // (`module.test.integration`), at any depth; a test module is a
-        // `_test` file beside the code it tests.
-        let integration = hd_project::Root::of(&self.table.files[m]).0 == hd_project::Root::Test;
-        for (i, block) in blocks.iter().enumerate() {
-            if module.role == Role::Test {
-                diags.error(
-                    Code::MisplacedTestsBlock,
-                    *block,
-                    if integration {
-                        "an integration test module holds its test cases at top level; it has no `tests:` block"
-                    } else {
-                        "a test module holds its test cases at top level; it has no `tests:` block"
-                    },
-                );
-            } else if i > 0 {
-                diags.error(
-                    Code::DuplicateTestsBlock,
-                    *block,
-                    "a file has at most one `tests:` block",
-                );
-            }
-        }
+        self.tests_blocks(m, &src, &mut diags);
         let mut bodies = Vec::new();
         let mut cfg_bodies = Vec::new();
         let mut failed = None;
@@ -9261,7 +9430,7 @@ impl Run<'_> {
                     "the implementation does not {}",
                     omitted.join(" and does not ")
                 );
-                diags.error(Code::MissingTraitMethod, src.span(h.node), &msg);
+                declared.error(Code::MissingTraitMethod, src.span(h.node), &msg);
             }
             // An associated type the trait does not declare
             // (spec 09 `trait.impl.extra-methods`), at its binding.
@@ -9277,7 +9446,7 @@ impl Run<'_> {
                     });
                 let msg = format!("the trait does not declare an associated type `{name}`");
                 let at = decl.map_or_else(|| src.span(h.node), |d| src.span(d));
-                diags.error(Code::ExtraTraitMember, at, &msg);
+                declared.error(Code::ExtraTraitMember, at, &msg);
             }
         }
         // Member promotion conflicts are declaration errors (spec 03
@@ -9313,7 +9482,7 @@ impl Run<'_> {
                     None => methods.iter().find(|(d, _)| *d == c.item).map(|(_, n)| *n),
                 };
                 if let Some(node) = node {
-                    diags.error(Code::AmbiguousPromotedMember, src.span(node), &c.message);
+                    declared.error(Code::AmbiguousPromotedMember, src.span(node), &c.message);
                 }
             }
         }
@@ -9487,11 +9656,15 @@ impl Run<'_> {
             }
             let derived = derived_of.get(&h.def).into_iter().flatten().copied();
             match hd_check::newtype::derived_newtype_findings(
-                &cx, h.def, derived, h.node, &mut diags,
+                &cx,
+                h.def,
+                derived,
+                h.node,
+                &mut declared,
             ) {
                 Ok(findings) => {
                     for f in findings {
-                        diags.error(
+                        declared.error(
                             Code::NewtypeDerivationSelf,
                             self.item_span(f.impl_, 0),
                             &f.message,
@@ -9513,8 +9686,14 @@ impl Run<'_> {
         }
         if !test_stmts.is_empty() && failed.is_none() {
             let profile = self.test_profile(m);
-            match hd_check::tests::check_tests(&cx, &module.path, &test_stmts, profile, &mut diags)
-            {
+            let given = match hd_check::ported::cases(&cx, &module.path, &mut diags) {
+                Ok(None) => {
+                    let stmts = &test_stmts;
+                    hd_check::tests::check_tests(&cx, &module.path, stmts, profile, &mut diags)
+                }
+                given => given.map(Option::unwrap_or_default),
+            };
+            match given {
                 Ok(t) => {
                     self.report_lock().body_ok += t.bodies.len();
                     bodies.extend(t.bodies);
@@ -9628,12 +9807,12 @@ impl Run<'_> {
         // The fact and metadata expressions of the declarations, their
         // members and their derivation blocks, checked though nothing reads
         // them (spec 14 `annot.metadata.eval-as-fact`).
-        hd_check::check_enum_tagging_decls(&cx, &heads, &mut diags);
+        hd_check::check_enum_tagging_decls(&cx, &heads, &mut declared);
         for h in &heads {
             hd_check::check_decl_facts(&cx, h.def, h.node, &mut diags);
         }
         for h in &heads {
-            hd_check::check_duplicate_facts(&cx, &heads, h, &mut diags);
+            hd_check::check_duplicate_facts(&cx, &heads, h, &mut declared);
             self.foreign_repeats(m, (&cx, &heads, &impls), h, &mut diags);
         }
         if !init_facts.is_empty() {
@@ -9658,7 +9837,7 @@ impl Run<'_> {
                     }
                 ) && !hd_check::results::reads_structure(&cx, h.def)
                 {
-                    diags.error(
+                    declared.error(
                         Code::MarkerTemplate,
                         src.span(h.node),
                         "a template must have a body that calls `walk`, `describe`, or `build`",
@@ -9669,9 +9848,13 @@ impl Run<'_> {
         // The reports that template bodies left for the module: they are
         // checked after the first sweep took the module's reports.
         diags.append(&hd_check::results::module_diags(&cx));
-        self.private_headers(&cx, &lowered.anchors, &mut diags);
-        let c_spans = self.host_boundaries(&cx, &heads, &mut diags);
-        self.entry_points(m, &cx, &heads, &mut diags);
+        self.private_headers(&cx, &lowered.anchors, &mut declared);
+        let c_spans = if let Some(hosts) = ported.and_then(Ported::hosts) {
+            self.host_findings(src.file, hosts, &mut diags)
+        } else {
+            self.host_boundaries(&cx, &heads, &mut diags)
+        };
+        self.entry_points(m, &cx, &heads, &mut declared);
         // Each derivation opt-in checks its template's instance
         // (spec 14 `annot.template.checked`, `crates/hd_tir/DESIGN.md` §4.13.9),
         // whose bodies join the module's.
@@ -9681,7 +9864,17 @@ impl Run<'_> {
             return;
         }
         if failed.is_none() {
-            derived = self.derive_in_scopes(m, &cx, &heads, &impls, &mut diags);
+            match hd_check::ported::derived(&cx) {
+                Ok(Some(made)) => derived = made,
+                Ok(None) => {
+                    derived = self.derive_in_scopes(m, &cx, &heads, &impls, &mut declared);
+                }
+                Err(e) => failed = Some(e),
+            }
+        }
+        // What the check stage judges is not said twice.
+        if !ported.is_some_and(Ported::judged) {
+            diags.append(&declared);
         }
         if self.probing(m)
             && let Some(facts) = &cx.source_facts
@@ -9697,8 +9890,21 @@ impl Run<'_> {
             let _ = self.body[m].set(None);
             return;
         }
+        if let (Some(facts), Some(noted)) = (&cx.source_facts, ported.and_then(Ported::noted)) {
+            facts.borrow_mut().extend(noted.clone());
+        }
         if !diags.has_errors() {
-            self.lint_module(m, &cx, &lowered.blocks, &lowered.uses);
+            let facts = cx.source_facts.as_ref().map(std::cell::RefCell::borrow);
+            let of = analysis::Linted {
+                src,
+                names,
+                scope: &lowered.scope,
+                lookup: &lookup,
+                facts: facts.as_deref(),
+                blocks: &lowered.blocks,
+                uses: &lowered.uses,
+            };
+            self.lint_module(m, &of);
         }
         if self.records_uses(m)
             && let Some(facts) = &cx.source_facts
@@ -9718,25 +9924,30 @@ impl Run<'_> {
         // holds it (`cli.repl.package.lib`): a later input may reassign
         // one, so none of its `let` bindings is constant.
         let shared = input || self.lib_module() == Some(m);
+        let flow = selfhost::checks().then(|| hd_check::flow::of(&cx, &init_facts));
         let summary = hd_check::init::summary(&cx, init_facts, &same_unit, shared);
+        let flow = flow.map(|flow| (summary.constants.clone(), flow));
+        let joint = ported.map_or_default(|g| g.joint().clone());
         let dbg = cx.dbg_refs.take();
         let bindings = if shared {
             hd_check::init::input_bindings(&cx)
         } else {
             Vec::new()
         };
-        let _ = self.body[m].set(Some((
+        let _ = self.body[m].set(Some(BodyOut {
             bodies,
-            cfg_bodies,
+            configured: cfg_bodies,
             diags,
-            derived.items,
+            derived: derived.items,
             inferred,
             summary,
             dbg,
             bindings,
             generic_edges,
+            joint,
+            flow,
             reach,
-        )));
+        }));
     }
 
     /// The function bodies of `Body(m)` that can be checked on the pool,
@@ -10026,7 +10237,7 @@ impl Run<'_> {
         heads: &[hd_iface::Head<'_>],
         diags: &mut DiagBuf,
     ) {
-        if !self.entry_module(m) || self.table.modules[m].role == Role::Test {
+        if !self.entering(m).module {
             return;
         }
         let hcx = hd_check::header::HeaderCx {
@@ -10525,9 +10736,9 @@ impl Run<'_> {
         inline_sites: &HashMap<DefId, Span>,
         use_errors: bool,
     ) {
-        let Some(Some((
+        let Some(Some(BodyOut {
             bodies,
-            cfg_bodies,
+            configured: cfg_bodies,
             diags,
             derived,
             inferred,
@@ -10535,8 +10746,10 @@ impl Run<'_> {
             dbg,
             bindings,
             generic_edges,
+            joint,
+            flow,
             reach,
-        ))) = self.body[m].get()
+        })) = self.body[m].get()
         else {
             self.blocked(Stage::ModuleFinish);
             let _ = self.check[m].set(None);
@@ -10577,11 +10790,14 @@ impl Run<'_> {
         };
         // A module with errors has no TIR, so no statement to order.
         let empty = hd_check::init::InitSummary::default();
-        let summary = encode_summary(
-            if diags.has_errors() { &empty } else { summary },
-            &names,
-            &lines,
-        );
+        let summary = match flow {
+            Some((constants, flow)) => joint::encode_flow(constants, flow, &names, &lines),
+            None => encode_summary(
+                if diags.has_errors() { &empty } else { summary },
+                &names,
+                &lines,
+            ),
+        };
         // The init order of a module cycle reads the summary, and the
         // program runs that order: the summary is part of the content
         // `prog_key` reads.
@@ -10719,7 +10935,7 @@ impl Run<'_> {
                 Some(positions::code_line_of(lines.starts, text, at))
             });
         }
-        let generic_edges = encode_generic_edges(generic_edges, reach, &lines);
+        let generic_edges = encode_generic_edges((generic_edges, joint), reach, &lines);
         let mut sections: Vec<&[u8]> = vec![
             &dw.bytes,
             &meta.bytes,
@@ -10972,7 +11188,7 @@ impl Run<'_> {
             let bindings = decode_bindings(b.as_ref(), &self.names()).unwrap_or_default();
             let _ = self.input_bindings[m].set(bindings);
         }
-        let Some((generic_edges, reach)) = sections
+        let Some((generic_edges, joint, reach)) = sections
             .get(8)
             .and_then(|b| decode_generic_edges(b.as_ref(), &lines, file))
         else {
@@ -11010,6 +11226,7 @@ impl Run<'_> {
             content,
             has_errors,
             generic_edges,
+            joint,
             reach,
             has_opaque,
             has_init,
@@ -11236,13 +11453,9 @@ impl Run<'_> {
         hd_check::package::check_opaque_cycles(&self.pool, &facts, &mut lock(&self.diags));
     }
 
-    #[inline(never)]
-    fn package_result(&self, sp: &dyn Spawn) {
-        self.report_lock().ok(Stage::PackageResult);
-        if self.metadata_only {
-            return;
-        }
-        self.settle_poison();
+    /// The checks of several modules together, of what this checker found of
+    /// each.
+    fn rust_joins(&self) {
         self.inline_inputs();
         self.opaque_inputs();
         // Recompute the unit graph from current module summaries, including
@@ -11270,6 +11483,21 @@ impl Run<'_> {
             .map(|c| &c.reach)
             .collect();
         hd_check::crossing::join(&reach, &mut lock(&self.diags));
+    }
+
+    #[inline(never)]
+    fn package_result(&self, sp: &dyn Spawn) {
+        self.report_lock().ok(Stage::PackageResult);
+        if self.metadata_only {
+            return;
+        }
+        self.settle_poison();
+        if selfhost::checks() {
+            self.unit_errors();
+            self.crossing_errors();
+        } else {
+            self.rust_joins();
+        }
         // `InitOrder(F)` reads the init summaries of the unit's modules,
         // so it runs once they are checked.
         let kept = self.kept.get();
@@ -11607,7 +11835,7 @@ impl Run<'_> {
         let owned = b
             .owned
             .get_or_init(|| {
-                let (owned, reads) = own::reading(|| self.own_body(p, raw.clone(), *hash));
+                let (owned, reads) = own::reading(|| self.own_body(p, raw, *hash));
                 if let (Some(key), Some(owned)) = (key, &owned) {
                     named = self.store_owned(p, (def, TyList::EMPTY), key, owned, reads);
                 }
@@ -11624,7 +11852,7 @@ impl Run<'_> {
     /// names it ([`Output::own_text`]), once: the body as collection reads
     /// it, after the ownership passes.
     /// A lifted generic local function's own body, sub-body `sub`
-    /// (`hd_tir::ir::lift`), renders as `path#sub`.
+    /// (`pkg.tir.lift`), renders as `path#sub`.
     fn render_own(&self, p: &ProgramTables, def: DefId, sub: u16, body: &Body) {
         let item = self.names().path(def);
         if !self.renders_tir(&item) {
@@ -12603,7 +12831,7 @@ impl Run<'_> {
                     ));
                 }
                 // A generic local function nothing instantiates has no
-                // instance (`hd_tir::ir::lift`): its checker's body names it.
+                // instance (`pkg.tir.lift`): its checker's body names it.
                 // Cost: one pass over each definition's checker's body.
                 if let Some((body, _)) = self.lazy_body(p, d).and_then(|b| self.decode(b)) {
                     let mut instantiated = vec![false; body.sub_root.len()];
@@ -12679,7 +12907,7 @@ impl Run<'_> {
     /// case also gets the host capability traits of the default profile
     /// (`module.testing.integration-row`, `module.profile.default`), as the
     /// host ABI table lists them. The kind decides (`module.testing.kind-decides`).
-    fn test_profile(&self, m: usize) -> hd_types::RowId {
+    fn runner_keys(&self, m: usize) -> Vec<DefId> {
         let module = &self.table.modules[m];
         let integration = module.role == Role::Test
             && self
@@ -12696,8 +12924,12 @@ impl Run<'_> {
                 Some(names.item(owner, name))
             }));
         }
-        let keys = defs
-            .into_iter()
+        defs
+    }
+
+    /// The row of [`Self::runner_keys`].
+    fn test_profile(&self, m: usize) -> hd_types::RowId {
+        let keys = (self.runner_keys(m).into_iter())
             .map(|def| self.pool.bare_trait(def))
             .collect();
         self.pool.row(&hd_types::RowData {
@@ -14541,7 +14773,7 @@ impl Lines<'_> {
 
 /// Stable call-edge identities and anchored source positions, without TIR.
 fn encode_generic_edges(
-    edges: &[hd_check::inst_cycles::Edge],
+    (edges, joint): (&[hd_check::inst_cycles::Edge], &Joint),
     reach: &hd_check::crossing::Reach,
     lines: &Lines<'_>,
 ) -> Vec<u8> {
@@ -14560,6 +14792,12 @@ fn encode_generic_edges(
         lines.write(&mut w, edge.span.lo);
         lines.write(&mut w, edge.span.hi);
     }
+    w.len_of(&joint.places);
+    for (lo, hi) in &joint.places {
+        lines.write(&mut w, *lo);
+        lines.write(&mut w, *hi);
+    }
+    w.blob(&joint.part);
     // The module's crossing reach part (`fn.crossing.global`).
     let hashes = |w: &mut Writer, hs: &[Hash128]| {
         w.len_of(hs);
@@ -14593,7 +14831,11 @@ fn decode_generic_edges(
     bytes: &[u8],
     lines: &Lines<'_>,
     file: FileId,
-) -> Option<(Vec<hd_check::inst_cycles::Edge>, hd_check::crossing::Reach)> {
+) -> Option<(
+    Vec<hd_check::inst_cycles::Edge>,
+    Joint,
+    hd_check::crossing::Reach,
+)> {
     let mut r = Reader::new(bytes);
     let mut edges = Vec::new();
     for _ in 0..r.count() {
@@ -14615,6 +14857,12 @@ fn decode_generic_edges(
             span: Span { file, lo, hi },
         });
     }
+    let joint = Joint {
+        places: (0..r.count())
+            .map(|_| (lines.read(&mut r), lines.read(&mut r)))
+            .collect(),
+        part: r.blob().to_vec(),
+    };
     let hashes = |r: &mut Reader<'_>| (0..r.count()).map(|_| r.hash()).collect::<Vec<_>>();
     let mut reach = hd_check::crossing::Reach::default();
     for _ in 0..r.count() {
@@ -14639,7 +14887,7 @@ fn decode_generic_edges(
             span: Span { file, lo, hi },
         });
     }
-    r.ok().then_some((edges, reach))
+    r.ok().then_some((edges, joint, reach))
 }
 
 /// A module's init summary in its `check` entry: the statement count
@@ -14710,6 +14958,10 @@ fn summary_constants(b: &[u8], names: &Names<'_>) -> Option<Vec<DefId>> {
     }
     let mut r = Reader::new(b);
     let _ = r.count();
+    if selfhost::checks() {
+        // The crossing closures of a flow (`joint::encode_flow`).
+        let _ = r.count();
+    }
     let t = hd_types::wire::Tables::read(&mut r, names.pool, names.paths, names.syms)?;
     (0..r.count()).map(|_| t.def(r.u32())).collect()
 }
@@ -16116,19 +16368,6 @@ impl Env<'_> {
 
     pub(crate) fn is_fact_find(&self, def: DefId) -> bool {
         self.run.gates.runs(Step::FactProofs) && self.run.known.is_fact_lookup(def)
-    }
-
-    /// Per sub-body of `def`'s checked body, the type-parameter ranges of
-    /// the generic local functions it stands in
-    /// (`hd_tir::ir::local_function_scopes`); empty with no body.
-    pub(crate) fn local_scopes(&self, def: DefId) -> Vec<Vec<(u32, u32)>> {
-        let body = self
-            .run
-            .lazy_body(self.p, def)
-            .and_then(|b| self.run.decode(b));
-        body.map_or_else(Vec::new, |(b, _)| {
-            hd_tir::ir::local_function_scopes(b, &self.run.pool)
-        })
     }
 
     /// Release (#1118): the exclusive copy of `def`'s instance at `args`,

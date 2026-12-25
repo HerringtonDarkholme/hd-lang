@@ -7,10 +7,21 @@
 ##
 ## Cost: one lookup for each part of the struct, whose depth the language
 ## limits (`data.embed.depth`).
-use pkg.check.body.Ck
+use pkg.check.body.{Ck, Declined, Member, Operand, Spot, Value}
+use pkg.check.goals.judge
+use pkg.check.report.{REPORTED, error_value, report, shown}
+use pkg.check.escapes.counted_self
+use pkg.check.writable.place_writable
+use pkg.types.intern.NONE
+use pkg.types.canon.TraitRef
+use pkg.types.impls.head_key
+use pkg.types.unify.GENERAL
 
 # The deepest chain of embedded parts (`data.embed.depth`).
 let MAX_DEPTH: usize = 3
+
+## The answer for a method that only such a chain gives.
+pub let PROMOTED: string = "method an embedded field promotes"
 
 ## One step of a field path: the field's index and its type.
 pub type Step = (u32, u32)
@@ -36,6 +47,120 @@ pub fn promoted_field(ck: &mut Ck, t: u32, sym: u32) -> List[Step]?:
                 .None => pass
         level = next
     .None
+
+## The method `name` that a part of the struct type `t` promotes, the receiver
+## that the operand `at` gives it, and the part's type: the call is one of the
+## part at its explicit path (`names.promoted.path`). `at` is the operand's
+## node, and its value when it has been checked.
+pub fn part_receiver(
+    ck: &mut Ck,
+    at: (usize, Value?),
+    t: u32,
+    name: u32,
+    written: List[u32],
+    n: usize,
+) -> Result[(Member, u32, u32), Declined]:
+    let (base, checked) = at
+    let .Some((steps, _)) = promoted_part(ck, t, ck.sym(name)) else:
+        return .Err(PROMOTED)
+    let of = t
+    for step in &steps:
+        of = step._1
+    c := Member { ...ck.method(of, name, n)?, written }
+    takes := ck.receiver_kind(c.def)?
+    excl := takes.is_some_and(fn(k): k._0)
+    given := match checked:
+        .Some((v, vt)) => Operand.Value(v, vt)
+        .None =>
+            ck.place_for(base, .None, if excl: .Mut else: .Read)?
+    syn := ck.syn(n)
+    part := match ck.opened(given, n):
+        .Place(p) =>
+            whole := p.path
+            Operand.Place(Spot { root: p.root, path: [whole..., steps...], ty: of })
+        .Value(v, _) =>
+            let r = v
+            for (k, ft) in &steps:
+                r = ck.field_read(r, k, ft, syn)
+            Operand.Value(r, of)
+    let .Some((mutable, counted)) = takes else:
+        v := match part:
+            .Place(p) => ck.read_spot(&p, syn)._0
+            .Value(v, _) => v
+        return .Ok((c, v, of))
+    text := ck.src.text(name)
+    if counted:
+        counted_self(ck, base, text, checked.is_some())
+        return .Ok((c, error_value(ck, base)._0, of))
+    spot := match part:
+        .Place(p) =>
+            if mutable && !place_writable(ck, &p, .Receiver(text), base):
+                let (v, vt) = error_value(ck, base)
+                return .Ok((Member { def: NONE, written: [] }, v, vt))
+            p
+        .Value(v, vt) => ck.hold(v, vt, syn)
+    .Ok((c, ck.make_ref(&spot, mutable, false, syn), of))
+
+## The embedded fields that lead from the struct type `t` to a part with an own
+## public method `sym`, the nearest first, and their names
+## (`Ck::promoted_method_path`).
+pub fn promoted_part(ck: &mut Ck, t: u32, sym: u32) -> (List[Step], List[string])?:
+    let mut level: List[(u32, List[Step], List[string])] = [(t, [], [])]
+    for _ in 0..MAX_DEPTH:
+        let mut next: List[(u32, List[Step], List[string])] = []
+        for (ty, path, names) in &level:
+            for (k, part) in parts(ck, ty):
+                let (mut longer, mut called) = (path.clone(), names.clone())
+                longer.push((k, part))
+                called.push(field_name(ck, ty, k))
+                next.push((part, longer, called))
+        if next.is_empty():
+            return .None
+        for (ty, path, names) in &next:
+            found := ck.m.u.inherent_named(head_key(&ck.names.pool, ty), sym)
+            if (
+                found.iter()
+                    .any(fn(f):
+                        ck.m.u.item(f._1).is_some_and(fn(it): it.public)
+                    )
+            ):
+                return .Some((path.clone(), names.clone()))
+        level = next
+    .None
+
+fn field_name(ck: &Ck, t: u32, k: u32) -> string:
+    let .Some((def, _)) = ck.names.pool.adt(t) else:
+        return ""
+    let .Some(item) = ck.m.u.item(def) else:
+        return ""
+    match &item.data:
+        .Struct(fields, _) => ck.names.text(fields[usize(k)].name)
+        _ => ""
+
+## The answer for the method `name` that the part at `path` of the struct type
+## `t` promotes: [`PROMOTED`], unless a trait gives `t` one too. Then neither
+## is the one meant (`names.method-lookup.ambiguous`).
+pub fn beside_promoted(
+    ck: &mut Ck,
+    t: u32,
+    path: &List[string],
+    name: u32,
+    n: usize,
+) -> Result[Declined, Declined]:
+    if ck.names.pool.has_infer(t):
+        return .Ok(PROMOTED)
+    for (trait_, _) in ck.traits_with(name):
+        let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
+            continue
+        vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+        match judge(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?:
+            .Proves(_) => pass
+            _ => continue
+        called := ck.names.text(name)
+        says := "`$called` on ${shown(ck, t)} is ambiguous: a trait method and the promoted method `${path.join(".")}.$called`; write `Trait::$called(..)` or the explicit path"
+        report(ck, "ambiguous-method", n, says)
+        return .Ok(REPORTED)
+    .Ok(PROMOTED)
 
 # The embedded fields of the struct type `t`.
 fn parts(ck: &mut Ck, t: u32) -> List[Step]:
@@ -69,7 +194,9 @@ fn public_field(ck: &mut Ck, t: u32, sym: u32) -> Step?:
 let PARTS: string = "struct Inner:\n    pub xs: Pair[User, User]\n    hidden: i32\n\nstruct Base:\n    pub inner: Inner\n\nstruct Outer:\n    Base\n    own: i32\n\nstruct Far:\n    Outer\n\n"
 
 tests:
+    use std.testing.assert_equal
     use pkg.check.alone.judge
+    use pkg.check.report.placed_errors
 
     it("reads and changes a promoted field at its explicit path"):
         judge(
@@ -97,22 +224,52 @@ tests:
                 (
                     "names.promoted.readonly",
                     "${PARTS}fn f(o: &Outer) -> void:\n    o.inner.xs.a.age = 2\n",
-                    "place not writable",
+                    "not-writable",
                 ),
                 (
                     "names.promote.member",
                     "struct Base:\n    hidden: i32\n\nstruct Outer:\n    Base\n\nfn f(o: &Outer) -> i32:\n    o.hidden\n",
-                    "unknown field",
+                    "unknown-field",
                 ),
                 (
                     "ref.excl.args",
                     "${PARTS}fn f(o: &mut Outer) -> void:\n    both(&mut o.inner.xs.a, &o.Base.inner.xs.a)\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.move.out-of-place",
                     "struct Base[T]:\n    pub x: T\n\nstruct Outer[T]:\n    Base[T]\n\nfn f[T](o: &mut Outer[T]) -> void:\n    take(o.x)\n",
-                    "move-out-of-place: move out of a place",
+                    "move-out-of-place",
+                ),
+            ],
+        )
+
+    it("reports a method that no part promotes, or that a trait gives too"):
+        head := "trait Tall:\n    fn height(&self) -> i32: 1\n\nstruct Part:\n    size: i32\n\nimpl Part:\n    pub fn grow(&self) -> i32: 1\n    fn shrink(&self) -> i32: 1\n    pub fn height(&self) -> i32: 1\n\nstruct Whole:\n    Part\n\nimpl Tall for Whole\n\nimpl Tall for i32\n\nfn f(w: Whole) -> void:\n"
+        for (source, says) in [
+            ("    _ := w.missing()\n", "1:10 unknown-method: no method `missing` on Whole"),
+            ("    _ := w.size()\n", "1:10 unknown-method: no method `size` on Whole"),
+            ("    _ := w.shrink()\n", "1:10 unknown-method: no method `shrink` on Whole"),
+            (
+                "    _ := w.height()\n",
+                "1:10 ambiguous-method: `height` on Whole is ambiguous: a trait method and the promoted method `Part.height`; write `Trait::height(..)` or the explicit path",
+            ),
+            ("    _ := w.grow()\n", ""),
+        ]:
+            assert_equal(placed_errors([], head, source), says, reason=source)
+
+    it("calls a method of a part at the part"):
+        head := "struct Low:\n    n: i32\n\nimpl Low:\n    pub fn get(self) -> i32: self.n\n    pub fn read(&self) -> i32: self.n\n    pub fn put(&mut self, n: i32) -> void:\n        self.n = n\n\nstruct Mid:\n    Low\n\nstruct Top:\n    Mid\n\nfn made() -> Top: Top { Mid: Mid { Low: Low { n: 1 } } }\n\n"
+        judge(
+            [
+                ("names.promoted.path", "${head}fn f(t: Top) -> i32: t.get()\n", "taken"),
+                ("names.promoted.path", "${head}fn f(t: &Top) -> i32: t.read()\n", "taken"),
+                ("names.promoted.path", "${head}fn f(t: &mut Top) -> void: t.put(2)\n", "taken"),
+                ("names.promoted.path", "${head}fn f() -> i32: made().read()\n", "taken"),
+                (
+                    "names.promoted.readonly",
+                    "${head}fn f(t: &Top) -> void: t.put(2)\n",
+                    "not-writable",
                 ),
             ],
         )

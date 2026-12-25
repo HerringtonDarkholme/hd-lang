@@ -1,0 +1,319 @@
+## Conversions inside a type that leave the value as it is
+## (`types.variance`, `ref.convert.readonly-covariant`): a part of the value's
+## type may be another part of the expected one where the declared variance, or
+## a read-only reference above it, lets it. A port of `Ck::fits` and
+## `Ck::repr_change` of `crates/hd_check/src/refs.rs` and `body.rs`.
+use std.collections.Set
+use pkg.check.apart.variance
+use pkg.check.body.{Ck, Declined}
+use pkg.check.closures.deps_fit
+use pkg.check.goals.judge
+use pkg.check.normal.stood
+use pkg.check.needs.{key_among, known_row, supplies}
+use pkg.check.report.position
+use pkg.check.rows.pending.waits
+use pkg.check.rows.solve.Same
+use pkg.types.canon.TraitRef
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_ROW, NEVER, RowData, TUPLE, TyData}
+
+# How a part may change: as declared variance lets it, as below a read-only
+# reference, or not at all.
+let VARIES: u8 = 0
+let SHARED: u8 = 1
+let SAME: u8 = 2
+
+# Two parts to compare. Only a function value itself, which is at the `top`,
+# may have a narrower row than the expected one (`req.row.subsume`).
+@derive(Eq, Hash)
+struct Pair:
+    from: u32
+    to: u32
+    how: u8
+    top: bool = false
+
+## Whether a value of the type `got` is one of `want` with no step at run time,
+## which may solve what is open in either; what a failed try solved stays open.
+## A row that differs at the top is for [`fit_row`] to judge. Cost: each
+## distinct pair of parts once, by an explicit stack. Two rows of which one is
+## not known yet wait for it, for the value at `n`.
+pub fn converts(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[bool, Declined]:
+    # What stands for a projection stays, whether the types meet or not.
+    let (from, to) = (stood(ck, got, n), stood(ck, want, n))
+    mark := ck.infer.snapshot()
+    let mut later: List[(u32, u32)] = []
+    let mut work = [Pair { from, to, how: VARIES, top: true }]
+    let mut seen: Set[Pair] = Set::new()
+    while true:
+        let .Some(p) = work.pop() else:
+            break
+        from := ck.infer.resolve(&mut ck.names.pool, p.from)
+        to := ck.infer.resolve(&mut ck.names.pool, p.to)
+        if from == to || !seen.insert(Pair { from, to, how: p.how, top: p.top }):
+            continue
+        if !step(ck, Pair { from, to, how: p.how, top: p.top }, &mut work, &mut later)?:
+            ck.infer.rollback(mark)
+            return .Ok(false)
+    if !later.is_empty():
+        place := position(ck, n)
+        ck.uses.same.push(Same { rows: later, got, want, node: ck.syn(n), place })
+    .Ok(true)
+
+# Whether the pair `p`, whose types differ, may fit. Its parts go on `work`,
+# the first on top, so that inference meets them in the order they are written.
+fn step(
+    ck: &mut Ck,
+    p: Pair,
+    work: &mut List[Pair],
+    later: &mut List[(u32, u32)],
+) -> Result[bool, Declined]:
+    let mut parts: List[Pair] = []
+    match (ck.names.pool.get(p.from), ck.names.pool.get(p.to)):
+        (.Ref(x, writes, held), .Ref(y, wants, holds)) =>
+            if p.how == SAME || wants:
+                # A counted reference lends itself (`ref.convert.lend`).
+                lends := p.top && held
+                if writes != wants || (held != holds && !lends):
+                    return .Ok(false)
+                # What a writable reference refers to stays the same type
+                # (`types.variance.mut-invariant`).
+                parts.push(Pair { from: x, to: y, how: SAME })
+            else:
+                # A local reference never becomes a counted one.
+                if holds && !held:
+                    return .Ok(false)
+                parts.push(Pair { from: x, to: y, how: SHARED })
+        (.Fn(ps, r, row, waits, ins, deps), .Fn(qs, t, other, awaits, js, wants)) =>
+            let (xs, ys) = (ck.names.pool.list_items(ps), ck.names.pool.list_items(qs))
+            # An inputs tuple of unknown arity stands for all the inputs of the
+            # other type (`fn.type.ctor.inputs`).
+            whole := ins != js && (ins == TUPLE || js == TUPLE)
+            if waits != awaits || !whole && (ins != js || xs.len() != ys.len()):
+                return .Ok(false)
+            if !deps_fit(&ck.names.pool, deps, wants):
+                return .Ok(false)
+            if p.how == SAME && !deps_fit(&ck.names.pool, wants, deps):
+                return .Ok(false)
+            # `types.variance.function`
+            if !p.top && !one_row(ck, row, other, later)?:
+                return .Ok(false)
+            within := if p.how == SAME: SAME else: VARIES
+            if whole:
+                takes := ck.names.pool.inputs_tuple(ps, ins)
+                gives := ck.names.pool.inputs_tuple(qs, js)
+                parts.push(Pair { from: gives, to: takes, how: within })
+            else:
+                for k in 0..xs.len():
+                    parts.push(Pair { from: ys[k], to: xs[k], how: within })
+            parts.push(Pair { from: r, to: t, how: within })
+        (.Adt(d, xs), .Adt(e, ys)) =>
+            match (ck.names.pool.product_parts(p.from), ck.names.pool.product_parts(p.to)):
+                (.Some((left, more)), .Some((right, rest))) =>
+                    if (more == NONE) != (rest == NONE) || left.len() != right.len():
+                        return .Ok(false)
+                    # `types.tuple.rest.assign`
+                    way := if more == NONE: p.how else: SAME
+                    for k in 0..left.len():
+                        parts.push(Pair { from: left[k], to: right[k], how: way })
+                    if more != NONE:
+                        parts.push(Pair { from: more, to: rest, how: way })
+                _ =>
+                    let (ls, rs) = (ck.names.pool.list_items(xs), ck.names.pool.list_items(ys))
+                    if d != e || ls.len() != rs.len():
+                        return .Ok(false)
+                    let def: u32? = match d:
+                        .Declared(def) => .Some(def)
+                        _ => .None
+                    for k in 0..ls.len():
+                        let (from, to) = (ls[k], rs[k])
+                        varies := match def:
+                            .Some(def) if p.how != SAME => variance(ck, def, k, false)
+                            _ => 0
+                        whole := match def:
+                            .Some(def) if varies == 0 && p.how == SHARED =>
+                                variance(ck, def, k, true) == 1
+                            _ => false
+                        # Below a read-only reference no input is read, so a
+                        # contravariant argument stays (`ref.convert.readonly-covariant`).
+                        part := if varies == 1 || whole:
+                            Pair { from, to, how: p.how }
+                        else if varies == -1 && p.how == VARIES:
+                            Pair { from: to, to: from, how: VARIES }
+                        else:
+                            Pair { from, to, how: SAME }
+                        parts.push(part)
+        (.TraitValue(d, xs, _), .TraitValue(e, ys, _)) if d == e =>
+            # What they bind is compared as they unify.
+            if ck.infer.unify(&mut ck.names.pool, p.from, p.to).is_some():
+                return .Ok(false)
+            let (ls, rs) = (ck.names.pool.list_items(xs), ck.names.pool.list_items(ys))
+            for k in 0..ls.len():
+                parts.push(Pair { from: ls[k], to: rs[k], how: SAME })
+        _ => return .Ok(ck.infer.unify(&mut ck.names.pool, p.from, p.to).is_none())
+    parts.reverse()
+    work.extend(parts)
+    .Ok(true)
+
+## Whether the rows `a` and `b` of function types inside a type are one row
+## (`types.variance.function`): the same row parameters, and each one's keys
+## supplied by the other's. A variable in either takes what makes them so. Two
+## that hold a row not known yet go to `later`.
+fn one_row(ck: &mut Ck, a: u32, b: u32, later: &mut List[(u32, u32)]) -> Result[bool, Declined]:
+    solve_row(ck, a, b)?
+    x := known_row(ck, a)
+    y := known_row(ck, b)
+    if x == y:
+        return .Ok(true)
+    let (left, right) = (ck.names.pool.row_data(x), ck.names.pool.row_data(y))
+    if waits(&left.params) || waits(&right.params):
+        later.push((x, y))
+        return .Ok(true)
+    if left.params != right.params:
+        return .Ok(false)
+    .Ok(
+        left.keys.iter().all(fn(k): supplies(ck, y, *(*k)))
+        && right.keys.iter().all(fn(k): supplies(ck, x, *(*k)))
+    )
+
+# Makes the rows `a0` and `b0` one by solving the variables in them: keys of
+# one trait meet, one row variable takes what the other row has beyond this
+# one, and a second is empty
+# (`Ck::solve_exact_row`).
+fn solve_row(ck: &mut Ck, a0: u32, b0: u32) -> Result[void, Declined]:
+    let mut rows: List[(List[u32], RowData)] = []
+    for r in [a0, b0]:
+        row := ck.infer.resolve_row(&mut ck.names.pool, r)
+        d := ck.names.pool.row_data(row)
+        let mut open: List[u32] = []
+        let mut keys: List[u32] = []
+        for k in &d.keys:
+            match ck.names.pool.get(*k):
+                .Infer(_) => open.push(*k)
+                _ => keys.push(*k)
+        rows.push((open, RowData { keys, params: d.params }))
+    let mut beyond: List[RowData] = []
+    for (have, other) in [(0, 1), (1, 0)]:
+        let mut more = RowData { keys: [], params: [] }
+        for k in rows[have]._1.keys.clone():
+            if !key_among(ck, &rows[other]._1.keys, k)?:
+                more.keys.push(k)
+        for p in &rows[have]._1.params:
+            if !rows[other]._1.params.contains(p):
+                more.params.push(p.clone())
+        beyond.push(more)
+    let (left, right) = (rows[0]._0.clone(), rows[1]._0.clone())
+    if left.is_empty() && right.is_empty():
+        return .Ok(())
+    if !left.is_empty() && !right.is_empty():
+        if beyond.iter().all(fn(m): m.keys.is_empty() && m.params.is_empty()):
+            _ := ck.infer.unify(&mut ck.names.pool, left[0], right[0])
+        return .Ok(())
+    let (open, more) = if left.is_empty(): (right, &beyond[0]) else: (left, &beyond[1])
+    solution := ck.names.pool.row(more)
+    let mut takes = ck.names.pool.intern_ty(&.Row(solution))
+    none := ck.names.pool.intern_ty(&.Row(EMPTY_ROW))
+    for v in open:
+        _ := ck.infer.unify(&mut ck.names.pool, v, takes)
+        takes = none
+    .Ok(())
+
+## Whether `got` would be `want` by variance if only an element did not change
+## its representation: each part that differs, and at least one, would become a
+## trait value or be put in an optional (`types.variance.no-insertion`). Cost:
+## as [`converts`].
+pub fn changes_elements(ck: &mut Ck, got: u32, want: u32) -> Result[bool, Declined]:
+    let mut work: List[Pair] = []
+    if !elements(ck, Pair { from: got, to: want, how: VARIES, top: true }, &mut work):
+        return .Ok(false)
+    let mut seen: Set[Pair] = Set::new()
+    let changed = false
+    while true:
+        let .Some(p) = work.pop() else:
+            break
+        if !seen.insert(p) || meets(ck, p.from, p.to):
+            continue
+        if p.how == SAME:
+            return .Ok(false)
+        if inserts(ck, p.from, p.to)?:
+            changed = true
+        else if !elements(ck, p, &mut work):
+            return .Ok(false)
+    .Ok(changed)
+
+# Puts the parts of the pair `p` on `work`, where a part of its types may vary.
+fn elements(ck: &mut Ck, p: Pair, work: &mut List[Pair]) -> bool:
+    from := ck.infer.resolve(&mut ck.names.pool, p.from)
+    to := ck.infer.resolve(&mut ck.names.pool, p.to)
+    match (ck.names.pool.get(from), ck.names.pool.get(to)):
+        (.Adt(.Declared(d), xs), .Adt(.Declared(e), ys)) if d == e =>
+            let (ls, rs) = (ck.names.pool.list_items(xs), ck.names.pool.list_items(ys))
+            for k in 0..ls.len():
+                part := match variance(ck, d, k, false):
+                    1 => Pair { from: ls[k], to: rs[k], how: VARIES }
+                    -1 => Pair { from: rs[k], to: ls[k], how: VARIES }
+                    _ => Pair { from: ls[k], to: rs[k], how: SAME }
+                work.push(part)
+            true
+        (.Fn(ps, r, _, _, _, _), .Fn(qs, t, _, _, _, _)) =>
+            let (xs, ys) = (ck.names.pool.list_items(ps), ck.names.pool.list_items(qs))
+            if xs.len() != ys.len():
+                return false
+            for k in 0..xs.len():
+                work.push(Pair { from: ys[k], to: xs[k], how: VARIES })
+            work.push(Pair { from: r, to: t, how: VARIES })
+            true
+        _ => false
+
+# Whether the two types may be one, with no lasting effect.
+fn meets(ck: &mut Ck, a: u32, b: u32) -> bool:
+    mark := ck.infer.snapshot()
+    fits := ck.infer.unify(&mut ck.names.pool, a, b).is_none()
+    ck.infer.rollback(mark)
+    fits
+
+## Whether a value of the type `got` goes into a place of the type `want`, by
+## itself or by a conversion. What it solves of them stays, and nothing is
+## noted of the value at `n`. Cost: as [`converts`].
+pub fn assignable(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[bool, Declined]:
+    if ck.shallow(got) == NEVER:
+        return .Ok(true)
+    let (from, to) = (stood(ck, got, n), stood(ck, want, n))
+    waits := ck.uses.same.len()
+    fits := converts(ck, from, to, n)?
+    ck.uses.same.truncate(waits)
+    if fits: .Ok(true) else: inserts(ck, from, to)
+
+# Whether a value of `from0` becomes one of `to0` by a trait value that it
+# implements, or by one optional layer.
+fn inserts(ck: &mut Ck, from0: u32, to0: u32) -> Result[bool, Declined]:
+    from := ck.infer.resolve(&mut ck.names.pool, from0)
+    to := ck.infer.resolve(&mut ck.names.pool, to0)
+    match (ck.names.pool.get(from), ck.names.pool.get(to)):
+        (.Ref(inner, writes, _), .Ref(tv, wants, _)) if ck.names.pool.trait_value(tv).is_some() =>
+            if wants && !writes:
+                return .Ok(false)
+            if ck.names.pool.trait_value(inner).is_some():
+                return .Ok(ck.m.keys.supers_of(&mut *ck.m.u, inner).contains(&tv))
+            let .Some((trait_, args)) = ck.names.pool.trait_value(tv) else:
+                return .Ok(false)
+            return match judge(ck, TraitRef { trait_, self_ty: inner, args })?:
+                .Proves(_) => .Ok(true)
+                _ => .Ok(false)
+        _ => pass
+    let .Some(inner) = ck.option_arg(to) else:
+        return .Ok(false)
+    .Ok(ck.option_layers(from) + 1 == ck.option_layers(to) && meets(ck, from, inner))
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.verdict_with_fns
+
+    it("passes a function where its inputs are one tuple of unknown arity"):
+        # `fn.type.ctor.inputs`
+        head := "use std.ops.{Fn, Tuple}\n\nfn call[Args < Tuple, O](f: Fn[Args, O, \$()], args: Args) -> O:\n    f(args...)\n\n"
+        for (body, says) in [
+            ("fn t(f: fn(string) -> usize) -> usize:\n    call(f, (\"a\",))\n", "taken"),
+            ("fn t(f: fn(i32, bool) -> i32) -> i32:\n    call(f, (1, true))\n", "taken"),
+            ("fn t(f: fn(i32) -> i32) -> i32:\n    call(f, (true,))\n", "type-mismatch"),
+        ]:
+            assert_equal(verdict_with_fns("$head$body"), says, reason=body)

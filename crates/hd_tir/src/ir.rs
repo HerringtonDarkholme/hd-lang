@@ -34,25 +34,21 @@ pub mod const_value {
 }
 pub mod flow;
 pub mod guard;
-mod lift;
 pub mod marks;
 mod nest;
 pub mod paths;
 mod root;
 mod slots;
-mod stores;
 mod tag_map;
 mod topo;
 mod view;
-pub(crate) use copy::{
-    Remap, SideRows, Through, copy_rows, grow, local_words, push_frame, renumber,
-};
-pub use lift::{Lifting, function_template, item_template, scopes as local_function_scopes};
-pub use nest::{Nest, buckets, csr};
+pub(crate) use copy::{Through, renumber};
+pub use nest::Nest;
+pub use nest::{buckets, csr};
 pub use root::{RootTables, root_places};
+pub use slots::Loc;
 pub(crate) use slots::slot_words;
-pub use slots::{Loc, Operand, Role, Word, operands, slots, use_counts};
-pub use stores::{FieldStores, LocalStores};
+pub use slots::{Operand, Role, Word, operands, slots};
 pub use tag_map::TagMap;
 pub use topo::Topology;
 pub(crate) use topo::{for_blocks, inside};
@@ -107,7 +103,7 @@ macro_rules! tags {
                 $(if $code >= end { end = $code + 1; })*
                 end
             };
-            pub(crate) const fn from_u32(code: u32) -> Option<Self> {
+            pub const fn from_u32(code: u32) -> Option<Self> {
                 match code {
                     $($code => Some(Self::$tag),)*
                     _ => None,
@@ -403,7 +399,7 @@ impl VecOp {
     ];
 
     /// The bit of a `Vector` operation word that says a proof cleared
-    /// its bounds check (`hd_opt::prove`): a load's, a store's or a
+    /// its bounds check (`pkg.opt.prove`): a load's, a store's or a
     /// lane index's. [`VecOp::from_u32`] reads the operation past it.
     pub const UNCHECKED: u32 = 1 << 31;
 
@@ -531,7 +527,7 @@ impl PrimOp {
         PrimOp::Select,
     ];
     /// The bit of a `Prim` operator word that says a proof showed both
-    /// operands of a signed `/` or `%` nonnegative (`hd_opt::prove`'s
+    /// operands of a signed `/` or `%` nonnegative (`pkg.opt.prove`'s
     /// `signs`, #2922): the quotient and remainder are then the unsigned
     /// ones, so a backend divides unsigned, with no sign correction and
     /// no `MIN / -1` test. [`PrimOp::from_u32`] reads the operator past
@@ -539,7 +535,7 @@ impl PrimOp {
     pub const NONNEG: u32 = 1 << 31;
     /// The bit of a `Prim` operator word that says a range proof showed
     /// the exact result of an integer `+`, `-`, `*` or unary `-` within
-    /// its type (`hd_opt::prove`'s `signs`, #3370), as LLVM's `nsw` and
+    /// its type (`pkg.opt.prove`'s `signs`, #3370), as LLVM's `nsw` and
     /// `nuw` flags do: a checked build then needs no overflow test
     /// (`types.arith.checked`), and the native operation is exact.
     pub const EXACT: u32 = 1 << 30;
@@ -1555,38 +1551,6 @@ impl Body {
         }
     }
 
-    /// The arguments `CallValue` `i` lends, bit `k` for argument `k`: a
-    /// local function's default call lends the earlier arguments its
-    /// closure's parameters view (`local_flags::VIEW`,
-    /// `fn.default.earlier-borrows`), which the call that follows
-    /// consumes. The footer of a call with no providers carries the bits
-    /// in its second word. One word holds every one: a function declares
-    /// at most `hd_base::limits::FN_PARAMS` (32) parameters
-    /// (`fn.limit.parameters`), so the last parameter's default lends at
-    /// most the 31 before it.
-    #[must_use]
-    pub fn call_lends(&self, i: usize) -> u32 {
-        if self.tags.get(i) != Some(&Tag::CallValue) {
-            return 0;
-        }
-        self.call_footer(i)
-            .and_then(|at| match self.extra.get(at..at + 3) {
-                Some(&[0, lends, 0]) => Some(lends),
-                _ => None,
-            })
-            .unwrap_or(0)
-    }
-
-    /// Whether `CallValue` `i` lends argument `k` ([`Body::call_lends`]).
-    /// A word past the last bit lends nothing: a callee value passed on
-    /// as a copy's last argument (`hd_tir::inline`) follows the 32.
-    #[must_use]
-    pub fn lends_arg(&self, i: usize, k: u32) -> bool {
-        self.call_lends(i)
-            .checked_shr(k)
-            .is_some_and(|m| m & 1 != 0)
-    }
-
     /// Replaces an existing call footer without changing argument records.
     /// Returns false for a noncall or malformed call record.
     pub fn set_call_providers(&mut self, i: usize, providers: Providers) -> bool {
@@ -1664,193 +1628,6 @@ impl Body {
             && Ref(self.data[v][0])
                 .as_inst()
                 .is_some_and(|g| self.tags.get(g.0 as usize) == Some(&Tag::ProviderGet))
-    }
-
-    /// Whether `v` forwards borrowed bits through a same-value coercion,
-    /// a wrapper, or a selection of whole parameter loans. It owns no count.
-    #[must_use]
-    pub fn is_borrowed_coercion(&self, v: u32) -> bool {
-        self.borrowed_alias(v).is_some()
-            || self
-                .parameter_join_reads(v)
-                .is_some_and(|reads| reads.into_iter().all(|r| self.is_borrow(r)))
-    }
-
-    /// The one `borrow` read whose RC identity this forwarding value keeps.
-    #[must_use]
-    pub fn borrowed_alias(&self, v: u32) -> Option<u32> {
-        if Ref(v).as_inst().is_none() || v as usize >= self.len() {
-            return None;
-        }
-        let x = if self.same_value_coercion(v as usize) {
-            Some(self.data[v as usize][0])
-        } else {
-            self.wrapper_value(v as usize)
-        };
-        if let Some(x) = x {
-            if self.is_borrow(x) {
-                return Some(x);
-            }
-        } else if !matches!(
-            self.tags[v as usize],
-            Tag::NewStruct | Tag::NewTuple | Tag::NewVariant | Tag::Coerce | Tag::Scope
-        ) {
-            return None;
-        }
-        let root = self.forwarded_read(v)?;
-        self.is_borrow(root).then_some(root)
-    }
-
-    /// The canonical RC source, before ownership selects its read mode.
-    pub(crate) fn forwarded_read(&self, v: u32) -> Option<u32> {
-        self.forwarded_reads
-            .binary_search_by_key(&v, |&(value, _)| value)
-            .ok()
-            .map(|at| self.forwarded_reads[at].1)
-    }
-
-    /// The value a wrapper `Scope` `s` takes from its block's last
-    /// member, a `Break` to the block, when the block has no tail and the
-    /// `Scope` no cleanup: an inlined call's copy (`crate::inline`). Only
-    /// a block with that one `Break` is a wrapper, which the ownership
-    /// passes check where they rely on it (`own::derive`) and invariant
-    /// 23 checks for each one a borrow goes through.
-    #[must_use]
-    pub fn wrapper_value(&self, s: usize) -> Option<u32> {
-        if self.tags.get(s) != Some(&Tag::Scope) || !self.record(self.data[s][1]).is_empty() {
-            return None;
-        }
-        let blk = self.data[s][0] as usize;
-        if self.tags.get(blk) != Some(&Tag::Block) || self.data[blk][1] != NONE {
-            return None;
-        }
-        let x = *self.record(self.data[blk][0]).last()? as usize;
-        (self.tags.get(x) == Some(&Tag::Break)
-            && self.label_inst.get(self.data[x][0] as usize) == Some(&u32_of(blk))
-            && self.data[x][1] != NONE)
-            .then_some(self.data[x][1])
-    }
-
-    /// The value of each scope with exactly one producing exit. Instructions
-    /// after that exit need not define its result; cleanup remains intact.
-    /// Two instruction censuses visit each exit and scope once.
-    pub fn scope_forwarders(&self, mut visit: impl FnMut()) -> Vec<u32> {
-        let mut counts = vec![0u32; self.len()];
-        let mut values = vec![NONE; self.len()];
-        for (i, &tag) in self.tags.iter().enumerate() {
-            visit();
-            if tag == Tag::Break
-                && let Some(&block) = self.label_inst.get(self.data[i][0] as usize)
-                && let Some(count) = counts.get_mut(block as usize)
-            {
-                *count += 1;
-                values[block as usize] = self.data[i][1];
-            }
-        }
-        let mut sources = vec![NONE; self.len()];
-        for (i, &tag) in self.tags.iter().enumerate() {
-            visit();
-            if tag == Tag::Scope
-                && self.record(self.data[i][1]).is_empty()
-                && let Some(&count) = counts.get(self.data[i][0] as usize)
-                && count == 1
-                && self.tags.get(self.data[i][0] as usize) == Some(&Tag::Block)
-                && self.data[self.data[i][0] as usize][1] == NONE
-            {
-                sources[i] = values[self.data[i][0] as usize];
-            }
-        }
-        sources
-    }
-
-    /// Whole parameter reads forwarded by a conditional value. The fixed
-    /// proof budget bounds both fan-out and depth; exceeding it leaves the
-    /// value owned. No source projection, frame address or native recursion.
-    #[must_use]
-    pub fn parameter_join_reads(&self, value: u32) -> Option<Vec<u32>> {
-        self.parameter_join_with(value, |_| true)
-    }
-
-    pub(crate) fn parameter_join_with(
-        &self,
-        value: u32,
-        mut permits: impl FnMut(u32) -> bool,
-    ) -> Option<Vec<u32>> {
-        const BUDGET: usize = 16;
-        // Ordinary values and scalar coercions take the old cheap path.
-        // Only a coercion chain that reaches a join allocates a worklist.
-        let mut head = value;
-        let mut found = false;
-        for _ in 0..BUDGET {
-            let i = Ref(head).as_inst()?.0 as usize;
-            match *self.tags.get(i)? {
-                Tag::If | Tag::Match | Tag::SwitchTag | Tag::SwitchInt => {
-                    found = true;
-                    break;
-                }
-                Tag::Coerce if self.same_value_coercion(i) && permits(head) => {
-                    head = self.data[i][0];
-                }
-                _ => return None,
-            }
-        }
-        if !found {
-            return None;
-        }
-        let mut todo = vec![value];
-        let mut reads = Vec::new();
-        let mut joined = false;
-        let mut work = 0;
-        while let Some(v) = todo.pop() {
-            work += 1;
-            if work + todo.len() > BUDGET || Ref(v).as_inst().is_none() || !permits(v) {
-                return None;
-            }
-            let i = v as usize;
-            match *self.tags.get(i)? {
-                Tag::Read => {
-                    let p = self.view(self.data[i][0]);
-                    let l = p.local().filter(|_| p.whole())?;
-                    if self.local_flags[l as usize] & local_flags::PARAM == 0 {
-                        return None;
-                    }
-                    reads.push(v);
-                }
-                Tag::Coerce if self.same_value_coercion(i) => todo.push(self.data[i][0]),
-                Tag::Block => {
-                    let tail = self.data[i][1];
-                    if tail != NONE {
-                        todo.push(tail);
-                    } else if self.ty[i] != Ty::NEVER {
-                        return None;
-                    }
-                }
-                Tag::If | Tag::Match | Tag::SwitchTag | Tag::SwitchInt => {
-                    // The schema visits every arm. Bound its record before
-                    // visiting it, so a wide switch cannot multiply scans.
-                    if self.record(self.data[i][1]).len() > BUDGET {
-                        return None;
-                    }
-                    joined = true;
-                    topo::for_blocks(self, i, |blk| {
-                        if crate::own::owner_takes_tail(self, v, blk) {
-                            todo.push(blk);
-                        }
-                    });
-                }
-                _ => return None,
-            }
-        }
-        (joined && !reads.is_empty()).then_some(reads)
-    }
-
-    /// Whether value `v` is a `borrow` read's value.
-    #[must_use]
-    pub fn is_borrow(&self, v: u32) -> bool {
-        Ref(v).as_inst().is_some()
-            && (v as usize) < self.len()
-            && self.tags[v as usize] == Tag::Read
-            && self.data[v as usize][1] == ReadMode::Borrow as u32
     }
 
     /// The callee, its instruction and the call's anchor that an inlined
@@ -1974,36 +1751,6 @@ impl Body {
     #[must_use]
     pub fn inst_subs(&self) -> Vec<u32> {
         Topology::new(self).sub
-    }
-
-    /// The value operands of instruction `i` that compute one result from
-    /// values and own no block, label or local, in the order emission
-    /// reads them ([`slots`]); constants included. `None` for any other
-    /// instruction. A call's providers are not listed, nor a place's local
-    /// or global root.
-    #[must_use]
-    pub fn value_operands(&self, i: usize) -> Option<Vec<u32>> {
-        let outlined = matches!(
-            self.tags[i],
-            Tag::Prim
-                | Tag::Vector
-                | Tag::NewStruct
-                | Tag::NewVariant
-                | Tag::DefaultCall
-                | Tag::Call
-                | Tag::CallValue
-                | Tag::Intrinsic
-                | Tag::Is
-                | Tag::Coerce
-                | Tag::CopyStruct
-                | Tag::NewTuple
-                | Tag::ProviderGet
-                | Tag::ItemRef
-                | Tag::Read
-                | Tag::Ref
-                | Tag::Store
-        );
-        outlined.then(|| slot_words(self, i, |s| matches!(s, Word::Value(_))))
     }
 
     /// A `CellFlag` instruction's constant row and the place word it
@@ -2137,16 +1884,6 @@ impl Body {
             Root::Value(v) | Root::Const(v) => Some((v, p.steps(self))),
             _ => None,
         }
-    }
-
-    /// The value a copy of a whole value reads: a `Read` of a value root
-    /// with no projection, `[%v]`, which the ownership passes write for a
-    /// consumer of a value used more than once. `None` for any other
-    /// instruction or place.
-    #[must_use]
-    pub fn value_read(&self, i: usize) -> Option<u32> {
-        let (v, mut s) = self.value_steps(i, Tag::Read)?;
-        s.next().is_none().then_some(v)
     }
 
     /// The pointer value whose target `Read` or `Store` `i` reads or
@@ -4254,7 +3991,6 @@ mod tests {
         assert_eq!(body.read_step(1), Some((0, Step::DerefField(1))));
         assert_eq!(body.read_step(2), Some((1, Step::Variant(1, 0))));
         assert_eq!(body.read_step(3), None);
-        assert_eq!(body.value_operands(2), Some(vec![1]));
     }
 
     #[test]
@@ -4268,7 +4004,7 @@ mod tests {
                 format!(
                     "{} {p} {:?}",
                     b.tags[i].name(),
-                    b.value_operands(i).expect("values")
+                    super::slot_words(&b, i, |s| matches!(s, super::Word::Value(_)))
                 ) + &if b.tags[i] == Tag::Store {
                     String::new()
                 } else {

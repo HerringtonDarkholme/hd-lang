@@ -1,24 +1,43 @@
 ## Checks a module on its own, for the checker's tests.
 use std.testing.{assert, assert_equal}
-use pkg.check.body.{Checked, check_module}
+use pkg.check.body.{Checked, Module, check_module, checked_module, checked_templates}
+use pkg.check.cases.Cases
+use pkg.check.boundary.Hosts
+use pkg.check.entry.Entries
+use pkg.check.facts.FACT
+use pkg.check.header.unit_errors
+use pkg.check.held.fact_errors
+use pkg.check.members.{Asks, no_asks}
+use pkg.check.noted.header_facts
+use pkg.check.plans.plans_of
+use pkg.check.report.REFUSED
+use pkg.check.told.{Told, nothing_told}
 use pkg.check.view.from_store
+use pkg.lint.facts.SourceFacts
 use pkg.resolve.iface.{IfaceOut, encode_dependency, write_iface}
+use pkg.resolve.module.parts_of
 use pkg.resolve.names.Names
+use pkg.resolve.show.show_ty
 use pkg.resolve.src.Src
-use pkg.resolve.unit.build_unit
+use pkg.resolve.state.Unit
+use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.uses.UseRoots
-use pkg.resolve.world.{Answers, Iface, ModIn, UnitIn, decode_iface, new_store}
-use pkg.tir.view as tir_view
+use pkg.resolve.world.{Answers, Iface, ModIn, Store, UnitIn, decode_iface, new_store}
+use pkg.tir.view.read as read_tir
 use pkg.tir.wire.write_body
+use pkg.types.intern.NONE
 
 # The declarations of std that the bodies a compiler writes call: their
 # signatures alone, as only another module's interface is read.
 let STD: List[(string, string)] = [
     (
         "std.core",
-        "use std.meta.Structure\n\npub trait Copy\n\npub trait Clone:\n    fn clone(&self) -> Self\n\nimpl[T] Clone for T by Structure:\n    fn clone(&self) -> T: panic(\"\")\n\npub trait Eq\n\npub trait Hash\n",
+        "use std.meta.Structure\n\npub trait Copy\n\npub trait Clone:\n    fn clone(&self) -> Self\n\nimpl[T] Clone for T by Structure:\n    fn clone(&self) -> T: panic(\"\")\n\npub trait Eq:\n    fn eq(&self, other: &Self) -> bool\n\nimpl[T] Eq for T by Structure:\n    fn eq(&self, other: &T) -> bool: true\n\npub trait Hash\n\npub trait Listed:\n    fn listed(&self) -> i32\n\nimpl[T] Listed for T by Structure:\n    fn listed(&self) -> i32: 0\n",
     ),
-    ("std.num", "pub trait Num\n"),
+    (
+        "std.num",
+        "pub trait Num\n\npub trait Integer < Num\n\npub trait Float < Num\n\npub trait Signed < Integer\n\nimpl[N < Integer] N:\n    pub fn twice(self) -> bool: true\n    fn hidden(self) -> bool: true\n\nimpl[N < Signed] N:\n    pub fn negative(self) -> bool: true\n",
+    ),
     ("std.option", "pub struct Home: pass\n"),
     ("std.text", "pub struct Home: pass\n"),
     (
@@ -27,21 +46,57 @@ let STD: List[(string, string)] = [
     ),
     (
         "std.meta",
-        "use std.collections.list.List\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n",
+        "pub use std.rt.hint.{InlineHint, inline}\nuse std.collections.list.List\n\npub trait Marker\n\npub trait Send < Marker\n\npub trait Sync < Marker\n\npub trait Wire < Marker\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct TypeId:\n    number: i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n\npub struct Variant[S]: pass\n\npub struct Field[S, F]: pass\n\npub trait Describer[S]:\n    type Error\n    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]\n    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]\n\npub trait Walker[S, 's]:\n    type Error\n    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]\n    fn data_member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]:\n        self.member(h, value)\n    fn member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, Self::Error]\n\npub struct Key[S]: pass\n\npub struct Members[S]: pass\n\npub trait Source[S]:\n    type Error\n    fn variant(&mut self, choices: i32) -> Result[Variant[S], Self::Error]\n    fn next(&mut self, members: Members[S]) -> Result[Key[S]?, Self::Error]\n    fn member[F](&mut self, h: Field[S, F], previous: F?) -> Result[F, Self::Error]\n    fn missing[F](&mut self, h: Field[S, F]) -> Result[F, Self::Error]\n\npub enum Target:\n    Fn\n    Field\n\npub struct Annotate:\n    pub kinds: List[Target]\n\npub fn annotate[T = &dyn Inspectable](kinds...: List[Target]) -> Annotate:\n    Annotate { kinds }\n\npub struct FillsDefaults: pass\n\npub fn fills_defaults() -> FillsDefaults: FillsDefaults {}\n\npub struct Skips[F]: pass\n\npub fn skips[F]() -> Skips[F]: Skips::[F] {}\n",
     ),
     (
         "std.error",
         "use std.format.Display\nuse std.meta.Inspectable\n\npub trait Error < Display & Inspectable:\n    fn source(&self) -> (&dyn Error)?:\n        .None\n",
     ),
+    (
+        "std.encoding.serde",
+        "use std.meta.Structure\n\npub trait Serialize:\n    fn written(&self) -> i32\n\nimpl[T] Serialize for T by Structure:\n    fn written(&self) -> i32: 0\n\npub trait Deserialize:\n    fn read(&self) -> i32\n\nimpl[T] Deserialize for T by Structure:\n    fn read(&self) -> i32: 0\n\npub struct Skip: pass\n\npub fn skip() -> Skip: Skip {}\n\npub struct Flatten: pass\n\npub struct Rest: pass\n\npub struct Rename:\n    pub name: string\n\npub fn rename(name: string) -> Rename: Rename { name }\n\npub enum RenameCase:\n    CamelCase\n    KebabCase\n\npub struct RenameAll:\n    pub style: RenameCase\n\npub fn rename_all(style: RenameCase) -> RenameAll: RenameAll { style }\n\npub enum EnumTagging:\n    Internal(tag: string)\n    Adjacent(tag: string, content: string)\n    Untagged\n\npub fn tag(name: string, content: string = \"\") -> EnumTagging: .Internal(name)\n\npub fn untagged() -> EnumTagging: .Untagged\n",
+    ),
+    # `Suspend` is the compiler's own.
+    ("std.task", "pub struct Home: pass\n"),
+    (
+        "std.process",
+        "use std.error.Error\n\npub type ExitCode(u8)\n\npub trait Host\n\npub trait Process\n\npub trait Termination:\n    fn report(self) -> ExitCode\n\nimpl Termination for void:\n    fn report(self) -> ExitCode: ExitCode(0)\n\nimpl Termination for ExitCode:\n    fn report(self) -> ExitCode: self\n\nimpl[T < Termination, E < Error] Termination for Result[T, E]:\n    fn report(self) -> ExitCode: ExitCode(0)\n",
+    ),
+    (
+        "std.durable",
+        "use std.meta.Wire\n\npub struct Step: pass\n\npub fn step() -> Step: Step {}\n\npub fn step_do![T < Wire, \$ R](name: string, body: fn!() -> T + Wire \$ R) -> T \$ R:\n    body!()\n",
+    ),
+    (
+        "std.ops",
+        "pub struct Suffix: pass\n\npub fn num_suffix() -> Suffix: Suffix {}\n\npub fn str_prefix() -> Suffix: Suffix {}\n\npub struct Template[T]: pass\n\npub trait Tuple\n\npub trait FnMut[I < Tuple, O, \$ R = \$()]:\n    @intrinsic(\"fn_mut_call\")\n    fn call_mut(&mut self, args: I) -> O \$ R\n\npub trait Fn[I < Tuple, O, \$ R = \$()] < FnMut[I, O, \$ R]:\n    @intrinsic(\"fn_call\")\n    fn call(&self, args: I) -> O \$ R\n",
+    ),
+    (
+        "std.rt.memory",
+        "pub struct Ptr[T]:\n    pub address: usize\n\nimpl[T] Ptr[T]:\n    @intrinsic(\"ptr_read\")\n    pub fn read(self) -> T:\n        panic(\"\")\n\n    @intrinsic(\"ptr_write\")\n    pub fn write(self, value: T) -> void:\n        panic(\"\")\n",
+    ),
+    (
+        "std.rt.hint",
+        "pub enum InlineHint:\n    Auto\n    Always\n    Never\n\npub struct Inline:\n    pub hint: InlineHint\n\npub fn inline(hint: InlineHint = .Auto) -> Inline: Inline { hint }\n",
+    ),
+    ("std.rt", "pub fn unique[T](value: &mut T) -> void: pass\n"),
+    (
+        "std.remote",
+        "use std.collections.list.List\n\npub fn crossing_frame[C](number: u64, captures: C) -> List[u8]: panic(\"\")\n\npub fn crossing_number[F](number: u64, code: F) -> u64: number\n",
+    ),
+    ("std.http", "pub trait HttpServer\n"),
     ("std.convert", "pub trait From[T]:\n    fn from(value: T) -> Self\n"),
-    ("std.collections", "pub use std.collections.list.List\n"),
+    ("std.collections", "pub use std.collections.list.{List}\n"),
     (
         "std.collections.list",
-        "use std.core.Copy\n\npub struct List[T]:\n    len: usize\n\nimpl[T] !Copy for List[T]\n",
+        "use std.core.{Clone, Copy}\nuse std.rt.memory.{AsSpan, Buffer}\n\npub struct List[T]:\n    buffer: Buffer[T]\n    len: usize\n\nimpl[T] !Copy for List[T]\n\nimpl[T] AsSpan[T] for List[T]:\n    fn span_len(&self) -> usize: 0\n\nimpl[T < Clone] Clone for List[T]:\n    fn clone(&self) -> List[T]: panic(\"\")\n",
+    ),
+    (
+        "std.rt.memory",
+        "pub struct Buffer[T]:\n    first: T\n\npub trait AsSpan[T]:\n    fn span_len(&self) -> usize\n",
     ),
     (
         "std.iter",
-        "use std.collections.list.List\n\npub trait FromListLiteral[T]:\n    fn literal_with_capacity(capacity: usize) -> Self\n    fn literal_push(&mut self, value: T) -> void\n\nimpl[T] FromListLiteral[T] for List[T]:\n    fn literal_with_capacity(capacity: usize) -> List[T]: panic(\"\")\n    fn literal_push(&mut self, value: T) -> void: pass\n",
+        "use std.collections.list.List\n\npub trait FromListLiteral[T]:\n    fn literal_with_capacity(capacity: usize) -> Self\n    fn literal_push(&mut self, value: T) -> void\n\nimpl[T] FromListLiteral[T] for List[T]:\n    fn literal_with_capacity(capacity: usize) -> List[T]: panic(\"\")\n    fn literal_push(&mut self, value: T) -> void: pass\n\npub trait Iterator[T]:\n    fn next(&mut self) -> T?\n\npub trait Iterable[T]:\n    type IntoIter < Iterator[T]\n    fn into_iter(self) -> Self::IntoIter\n\npub trait ExactSizeIterator[T] < Iterator[T]:\n    fn len(&self) -> usize\n\npub trait FromMapLiteral[K, V]:\n    fn literal_insert(&mut self, key: K, value: V) -> void\n\npub struct ListIter[T]:\n    items: List[T]\n\nimpl[T] Iterator[T] for ListIter[T]:\n    fn next(&mut self) -> T?: .None\n\nimpl[T] Iterable[T] for List[T]:\n    type IntoIter = ListIter[T]\n    fn into_iter(self) -> ListIter[T]: panic(\"\")\n",
     ),
 ]
 
@@ -51,18 +106,33 @@ fn read_back(names: *mut Names, out: &IfaceOut) -> Iface:
     bytes := encode_dependency(out, &[], &[for (at, _) in &STD => at])
     decode_iface(names, bytes).expect("the interface of std is malformed")
 
-## Every body of the module `source` over the few declarations of [`STD`],
-## by its path and kind: its text (`tir.view`), or why it was declined.
-pub fn with_std(source: string) -> Map[string, string]:
-    store := new_store()
-    let mut out: Map[string, string] = {}
-    for path in ["std", "app"]:
+# A declaration that does not parse is left out of its module, so a test's
+# source would silently say less than it reads.
+fn whole(src: &Src) -> void:
+    broken := [for n in &src.broken => src.node_text(*n)]
+    assert_equal(broken, [])
+
+# The module `source`, whose path is `home`, resolved over the few declarations
+# of [`STD`], and what resolving it reports.
+fn over_std(source: string, home: string) -> (UnitIn, UnitOut):
+    beside_std(source, home)._1
+
+## [`over_std`], after std's own unit.
+pub fn beside_std(
+    source: string,
+    home: string,
+    store: *mut Store = new_store(),
+) -> ((UnitIn, UnitOut), (UnitIn, UnitOut)):
+    let mut std: List[(UnitIn, UnitOut)] = []
+    for path in ["std", home]:
         given := if path == "std": STD.clone() else: [(path, source)]
         let mut mods: List[ModIn] = []
         let mut answers = Answers {}
         for (at, text) in &given:
             src := box(Src::new(0, text.bytes().collect()))
-            roots := UseRoots { pkg: path, base: path, floor: path }
+            whole(src)
+            pkg := path.split(".").next().unwrap_or(path)
+            roots := UseRoots { pkg, base: pkg, floor: pkg }
             mods.push(ModIn { path: at, with_tests: false, src, roots })
             answers.unit[at] = path
         for (at, _) in &STD:
@@ -73,29 +143,200 @@ pub fn with_std(source: string) -> Map[string, string]:
         answers.iface["std"] = true
         let mut unit = UnitIn { path, mods, answers }
         built := build_unit(&mut unit, store)
-        assert_equal([for d in &built.diags.rows => d.code], [])
-        assert_equal([for d in &built.use_diags.rows => d.message], [])
         if path == "std":
+            assert_equal([for d in &built.diags.rows => d.code], [])
             r := built.unit.r
             iface := write_iface(&unit, &built, &mut r.world, store)
             store.add(path, read_back(store.names, &iface))
-            continue
-        built.unit.r.world.live = .Some(from_store(store))
-        names := store.names
-        for c in check_module(
-            built.unit,
-            unit.mods[0].src,
-            built.scopes[0].scope,
-            path,
-            &built.heads[0],
-        ):
-            text := match &c.body:
-                .Ok(b) =>
-                    bytes := write_body(b, &names.pool, &names.paths).unwrap_or([])
-                    tir_view.read(bytes)
-                .Err(why) => why
-            out["${names.path(c.def)} ${c.kind}"] = text
+        else:
+            built.unit.r.world.live = .Some(from_store(store))
+        match std.pop():
+            .Some(first) => return (first, (unit, built))
+            .None => std.push((unit, built))
+    panic("no module is checked")
+
+## The errors of the module `source`, whose path is `home`, that belong to no
+## body, over the few declarations of [`STD`]: those of its resolution, then
+## each of the check as `CODE LINE MESSAGE`, then what the port could not tell;
+## and the types walked.
+pub fn declarations(
+    source: string,
+    home: string = "app",
+    entries: *Entries = box(Entries {}),
+) -> (List[string], usize):
+    let (unit, built) = over_std(source, home)
+    declared(&unit, &built, entries)
+
+fn declared(unit: &UnitIn, built: &UnitOut, entries: *Entries) -> (List[string], usize):
+    src := unit.mods[0].src
+    found := unit_errors(built, &unit.mods, entries)
+    let mut out = [for d in &built.diags.rows => "resolver ${d.code} ${d.message}"]
+    line := fn(at: u32): src.text.slice(0, usize(at)).split("\n").count()
+    for d in &found[0].rows:
+        out.push("${d.code} ${line(d.span.lo)} ${d.message}")
+    for e in &found[0].elsewhere:
+        at := e.at.map(fn(s): line(s.lo)).unwrap_or(0)
+        if e.fault.beside == NONE:
+            out.push("${e.fault.code} elsewhere ${e.fault.message}")
+        else:
+            other := e.beside.map(fn(s): line(s.lo)).unwrap_or(0)
+            out.push("${e.fault.code} $at beside $other ${e.fault.message}")
+    for why in &found[0].left:
+        out.push("left $why")
+    (out, found[0].work)
+
+## The errors of the facts that the declarations of the module `source` hold,
+## as [`declarations`] gives them. `alone` leaves the bodies of std's templates
+## unread; else those that the module asks for are read alone.
+pub fn judge_facts(cases: List[(string, List[string])], alone: bool = false) -> void:
+    for (source, want) in cases:
+        let (std, (unit, built)) = beside_std(source, "app")
+        assert_equal([for d in &built.diags.rows => d.message], [])
+        assert_equal([for d in &built.use_diags.rows => d.message], [])
+        let mut asks = no_asks()
+        src := unit.mods[0].src
+        let (m, bodies) = checked_in(&unit, &built, 0)
+        asks.read(m, &bodies)
+        if !alone:
+            for path in asks.missing(m):
+                for k in 0..std._0.mods.len():
+                    at := &std._0.mods[k]
+                    if at.path != path:
+                        continue
+                    let (over, heads) = (std._1.scopes[k].scope, &std._1.heads[k])
+                    let (of, read) = checked_templates(std._1.unit, at.src, over, path, heads)
+                    # A template's methods, and no other body of its module.
+                    assert(read.len() < heads.len())
+                    asks.read(of, &read)
+            assert_equal(asks.missing(m), [])
+        found := fact_errors(m, &built, 0, &asks)
+        let mut got: List[string] = []
+        for d in &found.rows:
+            line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
+            got.push("${d.code} $line ${d.message}")
+        got.extend([for why in &found.left => "left $why"])
+        assert_equal(got, want, reason=source)
+
+## The errors of the bodies that a module's declarations make of their facts,
+## each as `CODE LINE MESSAGE`, then why the port leaves one, for each source.
+pub fn judge_fact_bodies(cases: List[(string, List[string])]) -> void:
+    for (source, want) in cases:
+        let (unit, built) = over_std(source, "app")
+        assert_equal([for d in &built.diags.rows => d.message], [])
+        assert_equal([for d in &built.use_diags.rows => d.message], [])
+        src := unit.mods[0].src
+        let mut got: List[string] = []
+        let mut left: List[string] = []
+        for c in checked_in(&unit, &built, 0)._1:
+            if c.kind != FACT:
+                continue
+            for d in &c.refusal.rows:
+                line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
+                got.push("${d.code} $line ${d.message}")
+            match c.body:
+                # A derivation makes a body of the same facts for itself.
+                .Err(why) if why != REFUSED && !left.contains(&"left $why") =>
+                    left.push("left $why")
+                _ => pass
+        got.append(&mut left)
+        assert_equal(got, want, reason=source)
+
+# The module `k` of `unit` and its checked bodies.
+fn checked_in(unit: &UnitIn, built: &UnitOut, k: usize) -> (*Module, List[Checked]):
+    checked_module(built.unit, &unit.mods[k], &built.scopes[k], &built.heads[k])
+
+## Each case is a source, and the errors of its declarations as [`declarations`]
+## gives them. A fault it does not name is a failure.
+pub fn judge_declarations(cases: List[(string, List[string])]) -> void:
+    for (source, want) in cases:
+        let (got, _) = declarations(source)
+        assert_equal(got, want, reason=source)
+
+## [`judge_declarations`] of an entry module, whose host gives
+## `std.process.Host`.
+pub fn judge_entry(cases: List[(string, List[string])]) -> void:
+    for (source, want) in cases:
+        # Definitions are numbered alike in each unit over the same std.
+        let (_, built) = over_std(source, "app")
+        let mut entries = Entries {}
+        _ := entries.modules.insert("app")
+        _ := entries.host.insert(built.unit.names.item("std.process", "Host"))
+        let (got, _) = declarations(source, "app", box(entries))
+        assert_equal(got, want, reason=source)
+
+## [`judge_declarations`] of a module whose trait `Vault` a host binds, and
+## every trait of it whose name is in `bound`, a package's own with the C
+## library that provides it, or `-`. One of another module has its path.
+pub fn judge_hosts(
+    cases: List[(string, List[string])],
+    bound: List[(string, string)] = [],
+    home: string = "app",
+) -> void:
+    for (source, want) in cases:
+        let (unit, built) = over_std(source, home)
+        entries := bound_in(built.unit.names, &bound, home)
+        let (got, _) = declared(&unit, &built, entries)
+        assert_equal(got, want, reason=source)
+
+## What the methods of `source`'s traits lend, as [`judge_hosts`] binds them:
+## each method, the place of its parameter and the type of an item.
+pub fn lent_by(source: string, bound: List[(string, string)]) -> List[string]:
+    let (unit, built) = over_std(source, "app")
+    names := built.unit.names
+    found := unit_errors(&built, &unit.mods, bound_in(names, &bound, "app"))
+    let mut out: List[string] = []
+    for l in &found[0].lent:
+        out.push("${names.display_name(l.method)} ${l.param} ${show_ty(names, l.item)}")
     out
+
+## The types that the check of what crosses at `Vault` of `source` reads.
+pub fn walked_by(source: string) -> usize:
+    let (unit, built) = over_std(source, "app")
+    entries := bound_in(built.unit.names, &[], "app")
+    let (_, all) = declared(&unit, &built, entries)
+    let (_, others) = declarations(source, "app")
+    all - others
+
+fn bound_in(names: *mut Names, bound: &List[(string, string)], home: string) -> *Entries:
+    let mut hosts = Hosts {}
+    _ := hosts.roots.insert(names.item(home, "Vault"))
+    for (name, library) in bound:
+        let (module, own) = name.rsplit_once(".").unwrap_or((home, name))
+        def := names.item(module, own)
+        if module == home:
+            _ := hosts.roots.insert(def)
+        hosts.provide(&*names, def, if library == "-": .None else: .Some(library))
+    box(Entries { hosts: box(hosts) })
+
+## Every body of the module `source` over the few declarations of [`STD`],
+## by its path and kind: its text (`tir.view`), or why it was declined.
+## `home` is the module's path; one in `std` may use what only std may.
+pub fn with_std(source: string, home: string = "app") -> Map[string, string]:
+    with_std_counted(source, home)._0
+
+## [`with_std`], and what the check of the module counted (`Unit.work`).
+pub fn with_std_counted(source: string, home: string) -> (Map[string, string], usize):
+    let mut out: Map[string, string] = {}
+    let (unit, bodies) = std_bodies(source, home)
+    work := unit.work
+    names := unit.names
+    for c in &bodies:
+        text := match &c.body:
+            .Ok(b) => read_tir(write_body(b, &names.pool, &names.paths).unwrap_or([]))
+            .Err(_) => end_of(c)
+        out["${names.path(c.def)} ${c.kind}"] = text
+    (out, work)
+
+## The unit of the module `source`, whose path is `home`, over the
+## declarations of [`STD`], and every body of it.
+pub fn std_bodies(source: string, home: string = "app") -> (*mut Unit, List[Checked]):
+    store := new_store()
+    let (std, (unit, built)) = beside_std(source, home, store)
+    assert_equal([for d in &built.diags.rows => d.code], [])
+    assert_equal([for d in &built.use_diags.rows => d.message], [])
+    units := [(&std._0, &std._1), (&unit, &built)]
+    built.unit.plans = .Some(box(plans_of(units, .None, store)))
+    (built.unit, check_module(built.unit, &unit.mods[0], built.scopes[0].scope, &built.heads[0]))
 
 ## `bodies` without the module's initialization and default values.
 pub fn functions(bodies: List[Checked]) -> List[Checked]:
@@ -111,61 +352,210 @@ pub fn checked_alone(source: string) -> (List[Checked], usize):
 pub fn all_alone(source: string) -> (List[Checked], usize):
     checked_after([], source)
 
+## The unit of the module `source` with the modules `others`, and the source
+## and every body of each, `source` last.
+pub fn unit_bodies(
+    others: List[(string, string)],
+    source: string,
+) -> (*mut Unit, List[(*Src, List[Checked])]):
+    let (unit, built) = unit_after(others, source, false, .None)
+    let mut out: List[(*Src, List[Checked])] = []
+    for k in 0..unit.mods.len():
+        out.push((unit.mods[k].src, checked_in(&unit, &built, k)._1))
+    (built.unit, out)
+
 # Every body of the module `source` in a unit with the modules `others`,
 # each a path and a source, and what the lookups looked at.
-pub fn checked_after(others: List[(string, string)], source: string) -> (List[Checked], usize):
-    store := new_store()
+# `runs` is [`ModIn.runs`] of the module.
+pub fn checked_after(
+    others: List[(string, string)],
+    source: string,
+    runs: bool = false,
+) -> (List[Checked], usize):
+    let (unit, built) = unit_after(others, source, runs, .None)
+    u := built.unit
+    (checked_in(&unit, &built, unit.mods.len() - 1)._1, u.work)
+
+## The module `source` beside the modules `others`, and every body of it.
+pub fn module_after(others: List[(string, string)], source: string) -> (*Module, List[Checked]):
+    let (unit, built) = unit_after(others, source, false, .None)
+    checked_in(&unit, &built, unit.mods.len() - 1)
+
+## The types that the calls of the module `source` laid out or lined up with
+## those of their callees (`Layouts.work`).
+pub fn laid_out(source: string) -> usize:
+    let (unit, built) = unit_after([], source, false, .None)
+    let (m, bodies) = checked_in(&unit, &built, 0)
+    all_taken(&functions(bodies))
+    m.known.ls.work
+
+## [`laid_out`] for the modules `mods` of one unit, checked one after another
+## with what one run was told.
+pub fn laid_out_across(mods: List[(string, string)]) -> List[usize]:
+    let (unit, built) = unit_after(mods, "", false, .None)
+    let told: *mut Told = box(nothing_told())
+    let mut out: List[usize] = []
+    let last: usize = 0
+    for k in 0..unit.mods.len() - 1:
+        at := &unit.mods[k]
+        let (m, bodies) = checked_module(built.unit, at, &built.scopes[k], &built.heads[k], told)
+        all_taken(&functions(bodies))
+        out.push(m.known.ls.work - last)
+        last = m.known.ls.work
+    out
+
+## The steps of the proofs that the last body of the module `source` asks for.
+pub fn proof_steps(source: string) -> u64:
+    let (unit, built) = unit_after([], source, false, .None)
+    let (m, bodies) = checked_in(&unit, &built, 0)
+    all_taken(&functions(bodies))
+    m.bounds.left.spent()
+
+## The facts for the linter (`check.noted`) of the module `source` in a unit
+## with the modules `others`, its tree, and what the check counted. `always`
+## keeps those of a body with an error.
+pub fn noted_after(
+    others: List[(string, string)],
+    source: string,
+    always: bool = false,
+) -> (SourceFacts, *Src, usize):
+    let (unit, built) = unit_after(others, source, false, .Some(always))
+    k := unit.mods.len() - 1
+    let mut out = header_facts(&unit, &built, &parts_of(&built))[k].clone()
+    for c in checked_in(&unit, &built, k)._1:
+        out.extend(&c.taken.facts)
+    u := built.unit
+    (out, unit.mods[k].src, u.work)
+
+# What test cases read of std.
+let TESTING: string = "use std.process.Termination\nuse std.time.Duration\n\npub trait TestRunner:\n    fn row(&mut self, count: usize) -> usize\n    fn report_timeout(&mut self, millis: i64) -> void\n\npub fn assert(condition: bool, reason: string = \"\") -> void: pass\n\npub fn it_each[A, T < Termination, \$ R](\n    name: string,\n    rows: A,\n    ignore: string? = .None,\n    timeout: Duration? = .None,\n    body: fn!(A) -> T \$ R,\n) -> void \$ R:\n    panic(\"\")\n\nfn each_case![A, T, \$ R](\n    _name: string,\n    rows: A,\n    _ignore: string?,\n    _timeout: Duration?,\n    body: fn!(A) -> T \$ R,\n) -> T \$ R + TestRunner:\n    body!(rows)\n\nfn case_timeout(limit: Duration) -> void \$ TestRunner:\n    \$.use(TestRunner).report_timeout(limit.millis)\n"
+
+let CORE: string = "pub enum Option[T]:\n    None\n    Some(value: T)\n"
+
+let PROCESS: string = "pub trait Termination:\n    fn status(&self) -> i32\n\nimpl Termination for void:\n    fn status(&self) -> i32: 0\n"
+
+let TIME: string = "pub struct Duration:\n    pub millis: i64\n\npub fn milliseconds(count: i64) -> Duration:\n    Duration { millis: count }\n"
+
+## The module `source` as a test run checks it, with its `tests:` block, over
+## the few declarations of [`TESTING`], whose runner binds `TestRunner`: its
+## test cases, and each of its bodies.
+pub fn checked_cases(source: string) -> (*mut Cases, List[Checked]):
+    let (unit, built) = unit_after(
+        [
+            ("std.core", CORE),
+            ("std.testing", TESTING),
+            ("std.process", PROCESS),
+            ("std.time", TIME),
+        ],
+        source,
+        false,
+        .None,
+        tested=true,
+    )
+    assert_equal([for d in &built.diags.rows => d.message], [], reason=source)
+    let (m, bodies) = checked_in(&unit, &built, unit.mods.len() - 1)
+    (m.cases, bodies)
+
+# The module `source` after the modules `others` in one unit, resolved.
+fn unit_after(
+    others: List[(string, string)],
+    source: string,
+    runs: bool,
+    facts: bool?,
+    tested: bool = false,
+) -> (UnitIn, UnitOut):
     k := others.len()
     let mut mods: List[ModIn] = []
     let mut answers = Answers {}
     for (path, text) in [others..., ("app", source)]:
         src := box(Src::new(mods.len(), text.bytes().collect()))
-        # A broken item only poisons its names, without a diagnostic.
-        assert(src.broken.is_empty(), reason="syntax error in `$path`: $text")
+        whole(src)
         roots := UseRoots { pkg: "app", base: "app", floor: "app" }
-        mods.push(ModIn { path, with_tests: false, src, roots })
+        with_tests := tested && path == "app"
+        binds := if with_tests: [("std.testing", "TestRunner")] else: []
+        mods.push(ModIn { path, with_tests, src, roots, runs, facts, binds })
         answers.unit[path] = "app"
         answers.usable[path] = true
     let mut unit = UnitIn { path: "app", mods, answers }
-    built := build_unit(&mut unit, store)
+    built := build_unit(&mut unit, new_store())
     # What the source itself breaks is its test's concern.
     for d in &built.diags.rows:
         assert(usize(d.span.file) == k, reason=d.message)
-    u := built.unit
+    let mut u = built.unit
     u.work = 0
-    out := check_module(u, unit.mods[k].src, built.scopes[k].scope, "app", &built.heads[k])
-    (out, u.work)
+    (unit, built)
+
+## The module `source` beside the modules `others`, checked with its facts and
+## what its derivations owe, its unit, and the bodies of the templates that it
+## derives by.
+pub fn deriving(others: List[(string, string)], source: string) -> (*Module, UnitOut, Asks):
+    k := others.len()
+    let (unit, built) = unit_after(others, source, false, .None)
+    assert_equal([for d in &built.diags.rows => d.message], [])
+    let (m, bodies) = checked_in(&unit, &built, k)
+    for c in &bodies:
+        assert_equal([for d in &c.refusal.rows => d.message], [], reason=source)
+    let mut asks = no_asks()
+    asks.read(m, &bodies)
+    for path in asks.missing(m):
+        for i in 0..k:
+            if unit.mods[i].path == path:
+                let (over, heads) = (built.scopes[i].scope, &built.heads[i])
+                let (of, read) = checked_templates(built.unit, unit.mods[i].src, over, path, heads)
+                asks.read(of, &read)
+    found := fact_errors(m, &built, k, &asks)
+    assert_equal([for d in &found.rows => d.message], [], reason=source)
+    (m, built, asks)
 
 let LIST: string = "pub struct List[T]:\n    len: usize\n"
 
 # What builds a list literal, and the list of a variadic call's arguments.
 let BUILDS_LIST: string = "pub trait FromListLiteral[T]:\n    fn literal_with_capacity(capacity: usize) -> Self\n    fn literal_push(&mut self, item: T) -> void\n\n@literal_default\nimpl[T] FromListLiteral[T] for List[T]:\n    fn literal_with_capacity(capacity: usize) -> List[T]:\n        List { len: 0 }\n\n    fn literal_push(&mut self, item: T) -> void:\n        pass\n"
 
+# What a loop over a list, and a spread of one, read.
+let ITERATES_LIST: string = "pub trait Iterable[T]:\n    type IntoIter < Iterator[T]\n    fn into_iter(self) -> Self::IntoIter\n\npub struct ListIter[T]:\n    items: List[T]\n\nimpl[T] Iterator[T] for ListIter[T]:\n    fn next(&mut self) -> T?: .None\n    fn size_hint(&self) -> (usize, usize?): (0, .None)\n\nimpl[T] Iterable[T] for List[T]:\n    type IntoIter = ListIter[T]\n    fn into_iter(self) -> ListIter[T]: ListIter { items: self }\n\n"
+## The modules of `List` and of `race` and `all_list`, as a body sees them.
+pub fn list_modules() -> List[(string, string)]:
+    # The signatures of `lib/std/task.hd`; `join` has none.
+    task := "pub fn race![T](tasks...: List[Suspend[T]]) -> T:\n    race!(tasks...)\n\npub fn all_list![T](tasks: List[Suspend[T]]) -> List[T]:\n    all_list!(tasks)\n"
+    [
+        ("std.collections.list", LIST),
+        ("std.iter", BUILDS_LIST),
+        ("std.collections", "pub use std.collections.list.{List}\n"),
+        ("std.task", task),
+    ]
+
+## [`list_modules`] and the other modules of std whose items a call asks for.
+pub fn library() -> List[(string, string)]:
+    ops := "pub trait Apply:\n    type Out\n    fn apply(self) -> Self::Out\n\npub trait Update[V]:\n    fn update(&mut self, value: V) -> void\n"
+    meta := "pub struct Facts:\n    items: i32\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: Facts { items: 0 }\n"
+    [
+        list_modules()...,
+        ("std.ops", ops),
+        ("std.num", "pub trait Integer\n"),
+        ("std.text", ""),
+        ("std.meta", meta),
+    ]
+
 ## The functions of the module `source`, which uses only `Suspend`, `List`,
 ## and the `join` and `race` of `std.task`.
 pub fn checked_with_tasks(source: string) -> List[Checked]:
-    # The signatures of `lib/std/task.hd`; `join` has none.
-    task := "pub fn race![T](tasks...: List[Suspend[T]]) -> T:\n    race!(tasks...)\n\npub fn all_list![T](tasks: List[Suspend[T]]) -> List[T]:\n    all_list!(tasks)\n"
-    let (bodies, _) = checked_after(
-        [
-            ("std.collections.list", LIST),
-            ("std.iter", BUILDS_LIST),
-            ("std.collections", "pub use std.collections.list.{List}\n"),
-            ("std.task", task),
-        ],
-        source,
-    )
+    let (bodies, _) = checked_after(list_modules(), source)
     functions(bodies)
 
 ## The work of the bodies of `source(n)`, which are all taken. A trait's
 ## methods are listed too, though these have no body.
 pub fn work_of(source: string) -> usize:
     let (bodies, work) = checked_alone(source)
-    for c in &bodies:
+    all_taken(&bodies)
+    work
+
+# Fails unless each of `bodies` was taken, or is a declaration without a body.
+fn all_taken(bodies: &List[Checked]) -> void:
+    for c in bodies:
         match &c.body:
             .Err(why) if why != "no body" => assert(false, reason=why)
             _ => pass
-    work
 
 ## Each of `n` more lines adds `per_line` of work to `source(n)`.
 pub fn linear(source: fn(usize) -> string, per_line: usize) -> void:
@@ -173,14 +563,47 @@ pub fn linear(source: fn(usize) -> string, per_line: usize) -> void:
     assert_equal(works[1] - works[0], 500 * per_line)
     assert_equal(works[2] - works[1], 1000 * per_line)
 
+## The most expressions whose checks were open at once in the module `source`
+## beside the modules `others`.
+pub fn deepest(others: List[(string, string)], source: string) -> usize:
+    let (unit, built) = unit_after(others, source, false, .None)
+    u := built.unit
+    _ := checked_in(&unit, &built, unit.mods.len() - 1)
+    u.deepest
+
+## How the check of the module `source` beside the modules `others` ended for
+## each body that it did not take: the line and code of each error, or why it
+## was declined.
+pub fn told(others: List[(string, string)], source: string, runs: bool = false) -> string:
+    let mut given = others.clone()
+    for name in ["std.core", "std.ops"]:
+        if !others.iter().any(fn(m): m._0 == name):
+            given.push((name, ""))
+    let (bodies, _) = checked_after(given, source, runs)
+    let mut out: List[string] = []
+    for c in &bodies:
+        for d in &c.refusal.rows:
+            line := source.slice(0, usize(d.span.lo)).split("\n").count()
+            out.push("$line ${d.code}")
+        match &c.body:
+            .Err(why) if c.refusal.is_none() && why != "no body" => out.push("declined: $why")
+            _ => pass
+    out.join(", ")
+
+## How the check of a body ended: `taken`, the codes of its errors, or why it
+## was declined.
+pub fn end_of(c: &Checked) -> string:
+    match &c.body:
+        .Ok(_) => "taken"
+        .Err(_) if !c.refusal.rows.is_empty() => [for d in &c.refusal.rows => d.code].join(", ")
+        .Err(why) => why
+
 ## What the check says of the last body of `source`, which uses only what the
 ## compiler supplies of `std.core` and `std.ops`.
 pub fn verdict(source: string) -> string:
     let (every, _) = checked_after([("std.core", ""), ("std.ops", "")], source)
     bodies := functions(every)
-    match &bodies[bodies.len() - 1].body:
-        .Ok(_) => "taken"
-        .Err(why) => why
+    end_of(&bodies[bodies.len() - 1])
 
 ## [`verdict`] in a unit with the loops' protocols of std (`flow.for.*`).
 pub fn verdict_of_loop(source: string) -> string:
@@ -196,23 +619,21 @@ pub trait Iterable[T]:
         "use std.iter.{Iterable, Iterator}\n\n" + source,
     )
     bodies := functions(every)
-    match &bodies[bodies.len() - 1].body:
-        .Ok(_) => "taken"
-        .Err(why) => why
+    end_of(&bodies[bodies.len() - 1])
 
 ## [`verdict`] for a module that uses the modules `others`.
 pub fn verdict_after(others: List[(string, string)], source: string) -> string:
     let (all, _) = checked_after(others, source)
     bodies := functions(all)
-    match &bodies[bodies.len() - 1].body:
-        .Ok(_) => "taken"
-        .Err(why) => why
+    end_of(&bodies[bodies.len() - 1])
+
+## The function traits of `std.ops`, with the row of what they call.
+pub let FN_TRAITS: string = "pub trait Tuple\n\npub trait Apply:\n    type Out\n    fn apply(self) -> Self::Out\n\npub trait FnMut[I < Tuple, O, \$ R = \$()]:\n    fn call_mut(&mut self, args: I) -> O \$ R\n\npub trait Fn[I < Tuple, O, \$ R = \$()] < FnMut[I, O, \$ R]:\n    fn call(&self, args: I) -> O \$ R\n"
 
 ## [`verdict`] for a module that uses `Fn` and `FnMut` of `std.ops`.
 pub fn verdict_with_fns(source: string) -> string:
-    ops := "pub trait Tuple\n\npub trait FnMut[I < Tuple, O, \$ R = \$()]:\n    fn call_mut(&mut self, args: I) -> O \$ R\n\npub trait Fn[I < Tuple, O, \$ R = \$()] < FnMut[I, O, \$ R]:\n    fn call(&self, args: I) -> O \$ R\n"
     task := "pub fn nothing() -> void: pass\n"
-    verdict_after([("std.ops", ops), ("std.task", task)], source)
+    verdict_after([("std.ops", FN_TRAITS), ("std.task", task)], source)
 
 ## [`verdict`] for a module that uses `List` and `Iterator`.
 pub fn verdict_with_lists(source: string) -> string:
@@ -220,7 +641,7 @@ pub fn verdict_with_lists(source: string) -> string:
     verdict_after(
         [
             ("std.collections.list", LIST),
-            ("std.iter", "$iterator$BUILDS_LIST"),
+            ("std.iter", "$iterator$ITERATES_LIST$BUILDS_LIST"),
             ("std.core", "pub enum Option[T]:\n    None\n    Some(value: T)\n"),
             ("std.collections", "pub use std.collections.list.{List}\n"),
         ],
@@ -228,7 +649,7 @@ pub fn verdict_with_lists(source: string) -> string:
     )
 
 ## The types and functions that the programs of [`judge`] use.
-pub let HEAD: string = """use std.ops.Fn
+pub let HEAD: string = """use std.ops.{Fn, FnMut}
 
 struct User:
     name: i32
@@ -288,9 +709,17 @@ fn take[T](x: T) -> void:
 ## [`HEAD`], and what the check says of its last function: every case it
 ## judges otherwise is listed.
 pub fn judge(cases: List[(string, string, string)]) -> void:
+    judge_by(cases, fn(source: string) -> string: verdict(source))
+
+## [`judge`] in a unit that has `Fn` and `FnMut`, so that their bounds are
+## proved.
+pub fn judge_with_fns(cases: List[(string, string, string)]) -> void:
+    judge_by(cases, fn(source: string) -> string: verdict_with_fns(source))
+
+fn judge_by(cases: List[(string, string, string)], says_of: fn(string) -> string) -> void:
     let mut wrong: List[string] = []
     for (rule, source, says) in cases:
-        found := verdict("$HEAD$source")
+        found := says_of("$HEAD$source")
         if found != says:
             wrong.push("$rule: $found, not $says:\n$source")
     assert_equal(wrong.join("\n"), "")
@@ -322,12 +751,11 @@ tests:
         bodies := with_std(
             "use std.collections.list.List\nuse std.core.Clone\n\nstruct P:\n    l: List[i32]\n\nfn f(p: &P) -> P:\n    p.clone()\n",
         )
-        # gap: the port has no form for that proof yet.
-        assert_equal(bodies[&"app/f 0"], "method of an unproved trait")
+        assert(bodies[&"app/f 0"].contains("Clone.clone for P [] via Builtin"))
 
     it("remembers a skipped binding past a branch that never completes"):
         # `names.definite.skipped`: `x` is bound only where `a` holds.
-        skip := "binding a path may skip"
+        skip := "possibly-uninitialized-binding"
         head := "fn f(a: bool, b: bool, n: i32) -> i32:\n    c := a && (x := n) > 0\n"
         both := "if b: return 1 else: return 2"
         let mut wrong: List[string] = []
@@ -361,7 +789,7 @@ tests:
 
     it("knows which paths skip a binding, whatever leaves the others"):
         # `x` is bound only where `a` holds; each `rest` reads it or not.
-        skip := "binding a path may skip"
+        skip := "possibly-uninitialized-binding"
         head := "fn stop() -> never:\n    while true: pass\n\nfn f(a: bool, b: bool, n: i32) -> i32:\n    c := a && (x := n) > 0\n"
         guard := "fn stop() -> never:\n    while true: pass\n\nfn f(a: bool, b: bool, n: i32) -> i32:\n"
         let mut wrong: List[string] = []

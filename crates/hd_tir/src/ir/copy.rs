@@ -1,27 +1,14 @@
-//! The one body copy-with-remap (#2132). The inliner's copy of a callee,
-//! a closure literal's sparse sub-body copy, and the splice's and the
-//! generic local functions' lifting's (`lift`) renumbering all map a
-//! body's words here, each through the tables its call site passes
-//! ([`Remap`]).
+//! The splice's renumbering of a body in place (#2132): every word that
+//! names an instruction or a constant, found by the operand schema
+//! ([`slots`]), and the side rows that name instructions ([`SideRows`]).
 //!
-//! What a word names decides how it maps: an instruction or constant word
-//! by the operand schema ([`slots`]); a local (a bare place, a place
-//! record's local root, a closure's captures, a fallback row); a label; a
-//! closure's sub-body; a record, copied once per copy; a type or type
-//! list; and the side rows that name instructions ([`SideRows`]).
-//!
-//! Cost: one walk over the copied rows' words, with each record copied
-//! once (a memo by source position) and each `extra` word mapped once (a
-//! mark per word), so linear in the copied words. The tables are the call
-//! site's O(1) lookups.
+//! Cost: one walk over the body's words, with each `extra` word mapped
+//! once (a mark per word). The table is an O(1) lookup.
 
-use hd_base::{HashMap, LocalId, SliceSort as _};
-use hd_types::{Ty, TyList};
+use hd_base::{LocalId, SliceSort as _};
+use hd_types::Ty;
 
-use super::{
-    Body, CaptureMode, LoanSlot, Loc, NONE, Op, Providers, Ref, Tag, TypeWord,
-    inst_record_type_words, place, slots, u32_of,
-};
+use super::{Body, LoanSlot, Loc, NONE, Ref, Tag, place, slots, u32_of};
 
 /// A copy's tables: what each kind of word becomes. The defaults keep a
 /// word, so a renumbering names only its instruction table.
@@ -35,35 +22,6 @@ pub(crate) trait Remap {
     }
     fn local(&self, l: u32) -> Option<u32> {
         Some(l)
-    }
-    /// Label `l`'s copy, which may append its `label_inst` row.
-    fn label(&mut self, _out: &mut Body, l: u32) -> Option<u32> {
-        Some(l)
-    }
-    /// The sub-body source closure `i` names, `s` in the source.
-    fn sub(&self, _i: u32, s: u32) -> Option<u32> {
-        Some(s)
-    }
-    /// Whether [`Remap::ty`] and [`Remap::list`] change anything.
-    fn types(&self) -> bool {
-        false
-    }
-    fn ty(&mut self, t: Ty) -> Ty {
-        t
-    }
-    fn list(&mut self, l: TyList) -> TyList {
-        l
-    }
-    /// Where source record `w` already stands in `out`, when the call site
-    /// placed the source's `extra` there whole (the placed range starts at
-    /// `at(0)`); `None` copies each record once, as first named.
-    fn at(&self, _w: u32) -> Option<u32> {
-        None
-    }
-    /// Pushes block member `m`'s copies; `false` when it has none it
-    /// should have.
-    fn members(&self, m: u32, push: &mut dyn FnMut(u32)) -> bool {
-        self.inst(m).map(push).is_some()
     }
 }
 
@@ -89,34 +47,6 @@ impl Body {
     }
 }
 
-/// Appends an inlined frame of `callee`, called at anchor `call`, whose
-/// rows stand for its body's rows `rows`, with an origin row for each
-/// that is not its own position ([`Body::inlined`]).
-pub(crate) fn push_frame(out: &mut Body, rows: impl Iterator<Item = u32>, callee: u32, call: u32) {
-    let first = out.inlined.frames.last().map_or(0, |e| e[0] + e[1]);
-    let mut len = 0;
-    for source in rows {
-        if source != len {
-            out.inlined.origins.push([first + len, source]);
-        }
-        len += 1;
-    }
-    out.inlined.frames.push([first, len, callee, call]);
-}
-
-/// Grows `out`'s instruction columns to `len` rows, for a copy to fill.
-pub(crate) fn grow(out: &mut Body, len: usize) {
-    out.tags.resize(len, Tag::Poison);
-    out.data.resize(len, [NONE, NONE]);
-    out.ty.resize(len, Ty::VOID);
-    out.syn.resize(len, hd_base::NodeIdx::NONE);
-    out.anchors.resize(len, NONE);
-}
-
-fn bad(what: &str, w: u32) -> String {
-    format!("{what} {w} outside its context")
-}
-
 fn local(map: &dyn Remap, l: u32) -> Result<u32, String> {
     map.local(l)
         .ok_or_else(|| format!("local {l} outside its scope"))
@@ -137,173 +67,6 @@ impl Done {
         }
         !std::mem::replace(&mut self.seen[k], true)
     }
-}
-
-/// Copies source rows `rows` (source, output row) of `src` into `out`,
-/// whose columns hold those rows ([`grow`]), every word mapped by `map`:
-/// first each row's columns and records, then each instruction and
-/// constant word, which the operand schema finds in the copied records.
-///
-/// # Errors
-/// A word `map` has no copy for.
-pub(crate) fn copy_rows(
-    src: &Body,
-    rows: &[(u32, u32)],
-    out: &mut Body,
-    map: &mut dyn Remap,
-) -> Result<(), String> {
-    let mut done = Done {
-        base: map.at(0).map_or(out.extra.len(), |at| at as usize),
-        seen: Vec::new(),
-    };
-    let mut records: HashMap<u32, u32> = HashMap::default();
-    let mut record = |out: &mut Body, map: &dyn Remap, w: u32| {
-        map.at(w).unwrap_or_else(|| {
-            *records
-                .entry(w)
-                .or_insert_with(|| out.push_record(src.record(w)))
-        })
-    };
-    for &(i, n) in rows {
-        let (i, n) = (i as usize, n as usize);
-        let tag = src.tags[i];
-        out.tags[n] = tag;
-        out.ty[n] = map.ty(src.ty[i]);
-        out.syn[n] = src.syn[i];
-        out.anchors[n] = src.anchor(u32_of(i));
-        let (oa, ob) = tag.operands();
-        let mut data = src.data[i];
-        for (slot, op) in [oa, ob].into_iter().enumerate() {
-            let w = data[slot];
-            if w == NONE {
-                continue;
-            }
-            data[slot] = match op {
-                Op::Place if w & place::BARE_LOCAL != 0 => {
-                    place::BARE_LOCAL | local(map, w & !place::BARE_LOCAL)?
-                }
-                Op::Place => {
-                    let at = record(out, map, w) as usize;
-                    // A local root is renumbered and a global root's type
-                    // mapped here; a value, frame or pointer root's word is
-                    // an instruction, which the schema maps below.
-                    let root = out.extra[at + 1];
-                    if root == place::ROOT_LOCAL {
-                        if done.first(at + 2) {
-                            out.extra[at + 2] = local(map, out.extra[at + 2])?;
-                        }
-                    } else if root == place::ROOT_GLOBAL && map.types() && done.first(at + 3) {
-                        out.extra[at + 3] = map.ty(Ty(out.extra[at + 3])).0;
-                    }
-                    u32_of(at)
-                }
-                Op::Label => map.label(out, w).ok_or_else(|| bad("label", w))?,
-                Op::Meta if tag == Tag::Closure => {
-                    map.sub(u32_of(i), w).ok_or_else(|| bad("sub-body", w))?
-                }
-                Op::Record if tag == Tag::Closure => {
-                    let rec = src.record(w);
-                    let (start, count) = (rec[0], rec[1]);
-                    // Each closure its own rows: the passes read a
-                    // capture's row as that closure's use.
-                    let first = u32_of(out.cap_local.len());
-                    for j in start as usize..(start + count) as usize {
-                        let l = local(map, src.cap_local[j].raw())?;
-                        out.cap_local.push(LocalId::from_raw(l));
-                        // The checker's `Move` assumed the one defining
-                        // closure; each instantiation makes an
-                        // environment, so it copies.
-                        let mode = src.cap_mode[j];
-                        out.cap_mode.push(
-                            if src.is_instantiation(i) && mode == CaptureMode::Move {
-                                CaptureMode::Copy
-                            } else {
-                                mode
-                            },
-                        );
-                    }
-                    // An instantiation keeps the function's first
-                    // parameter index and its type arguments.
-                    match rec.get(2..4) {
-                        Some(&[own, targs]) if src.is_instantiation(i) => {
-                            let targs = map.list(TyList(targs)).0;
-                            if let Some(&context) = rec.get(4) {
-                                let context = map.list(TyList(context)).0;
-                                out.push_record(&[first, count, own, targs, context])
-                            } else {
-                                out.push_record(&[first, count, own, targs])
-                            }
-                        }
-                        _ => out.push_record(&[first, count]),
-                    }
-                }
-                Op::Record if tag == Tag::Block => {
-                    let mut members = Vec::new();
-                    for &m in src.record(w) {
-                        if !map.members(m, &mut |x| members.push(x)) {
-                            return Err(bad("block member", m));
-                        }
-                    }
-                    // A placed list keeps its place when its length holds.
-                    let at = match map.at(w) {
-                        Some(at) if src.record(w).len() == members.len() => {
-                            let at = at as usize;
-                            out.extra[at + 1..=at + members.len()].copy_from_slice(&members);
-                            u32_of(at)
-                        }
-                        _ => out.push_record(&members),
-                    };
-                    for p in at as usize..=at as usize + members.len() {
-                        done.first(p);
-                    }
-                    at
-                }
-                Op::Values | Op::Blocks | Op::Record => {
-                    let at = record(out, map, w);
-                    // A call's provider pairs sit in their own range,
-                    // which the record's footer names.
-                    if let Some(footer) = src.call_footer(i)
-                        && slot == 1
-                        && let Providers::Pairs(p) = src.call_providers(i)
-                        && p.len > 0
-                    {
-                        let foot = at as usize + (footer - w as usize);
-                        if done.first(foot + 1) {
-                            let start = out.extra.len();
-                            let range = p.start as usize..(p.start + p.len) as usize;
-                            out.extra.extend_from_slice(&src.extra[range]);
-                            for key in out.extra[start..].iter_mut().step_by(2) {
-                                *key = map.ty(Ty(*key)).0;
-                            }
-                            out.extra[foot + 1] = u32_of(start);
-                        }
-                    }
-                    at
-                }
-                Op::Meta if matches!(tag, Tag::ItemRef | Tag::ProviderGet) => record(out, map, w),
-                _ => w,
-            };
-        }
-        out.data[n] = data;
-        if map.types() {
-            let mut words = Vec::new();
-            inst_record_type_words(out, n, &mut |at, word| words.push((at, word)));
-            for (at, word) in words {
-                if done.first(at) {
-                    let w = out.extra[at];
-                    out.extra[at] = match word {
-                        TypeWord::Ty => map.ty(Ty(w)).0,
-                        TypeWord::List => map.list(TyList(w)).0,
-                    };
-                }
-            }
-        }
-    }
-    let mut locs = Vec::new();
-    for &(_, n) in rows {
-        map_slots(out, n as usize, map, &mut done, &mut locs).map_err(|w| bad("instruction", w))?;
-    }
-    Ok(())
 }
 
 /// Maps every instruction and constant word of row `n` of `b`, each
@@ -426,8 +189,8 @@ pub(crate) fn renumber(b: &mut Body, map: &mut Through<'_>) -> Result<(), String
 
 /// A sub-body whose root a deletion took went with the `Closure` that
 /// made it, as a decided `match` drops its dead arm (#3033). It keeps its
-/// id as an empty block with no parameters, as
-/// [`crate::inline::closures`] leaves a sub-body it does not keep, and
+/// id as an empty block with no parameters, as `pkg.inline.closures`
+/// leaves a sub-body it does not keep, and
 /// its parameter locals stop being parameters, so no pass meets a
 /// rootless sub-body or places the dead closure's parameters. Cost: one pass over the sub-bodies.
 fn empty_rootless_subs(b: &mut Body) {
@@ -452,28 +215,6 @@ fn empty_rootless_subs(b: &mut Body) {
     }
 }
 
-/// Calls `f` with each local instruction `i` names: a place's root, and
-/// a closure's captures.
-pub(crate) fn local_words(b: &Body, i: usize, f: &mut dyn FnMut(u32)) {
-    let (oa, ob) = b.tags[i].operands();
-    for (w, op) in [(b.data[i][0], oa), (b.data[i][1], ob)] {
-        if op != Op::Place || w == NONE {
-            continue;
-        }
-        if w & place::BARE_LOCAL != 0 {
-            f(w & !place::BARE_LOCAL);
-        } else if b.extra.get(w as usize + 1) == Some(&place::ROOT_LOCAL) {
-            f(b.extra[w as usize + 2]);
-        }
-    }
-    if b.tags[i] == Tag::Closure {
-        let rec = b.record(b.data[i][1]);
-        for l in &b.cap_local[rec[0] as usize..(rec[0] + rec[1]) as usize] {
-            f(l.raw());
-        }
-    }
-}
-
 /// Side rows that name instructions: `fallback`, `held_args`,
 /// and `loan_slots`.
 #[derive(Clone, Default)]
@@ -485,32 +226,6 @@ pub(crate) struct SideRows {
 }
 
 impl SideRows {
-    /// `b`'s side rows in `groups` groups, by `group` of the instruction
-    /// each names: one pass over them.
-    pub(crate) fn group(b: &Body, groups: usize, group: impl Fn(u32) -> usize) -> Vec<Self> {
-        let mut out = vec![Self::default(); groups];
-        for &row in &b.inlined.borrowed {
-            // A pending declaration role belongs to the copy's root;
-            // promotion may rebuild that copy before its call binds it.
-            let sub = if row.1 == NONE || Ref(row.1).as_inst().is_none() {
-                0
-            } else {
-                group(row.1)
-            };
-            out[sub].borrowed.push(row);
-        }
-        for &row in &b.fallback {
-            out[group(row[0])].fallback.push(row);
-        }
-        for &row in &b.held_args {
-            out[group(row.0)].held.push(row);
-        }
-        for row in &b.loan_slots {
-            out[group(row.call)].loan_slots.push(row.clone());
-        }
-        out
-    }
-
     /// `b`'s side rows, taken out of it.
     pub(crate) fn take(b: &mut Body) -> Self {
         Self {
@@ -580,8 +295,9 @@ impl SideRows {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, Callee, TirBuilder};
+    use crate::ir::{BodyKind, Callee, Providers, TirBuilder};
     use hd_base::{DefId, NodeIdx};
+    use hd_types::TyList;
 
     /// A root block of three calls, with a fallback and a held-argument
     /// row naming each.
@@ -626,89 +342,5 @@ mod tests {
         assert_eq!(b.fallback, [[0, 0], [1, 0]]);
         assert_eq!(b.held_args, [(0, 0), (1, 1)]);
         assert_eq!(b.inlined.borrowed, [(direct, 0), (direct, 1)]);
-    }
-
-    /// A removed binding loses its witness. Only an explicitly unbound
-    /// row keeps NONE; pending roles and constants are not instruction IDs.
-    #[test]
-    fn copied_borrow_provenance_preserves_roles_and_exact_sources() -> Result<(), String> {
-        struct Copy;
-        impl Remap for Copy {
-            fn inst(&self, source: u32) -> Option<u32> {
-                (source != 1).then_some(source + 7)
-            }
-            fn local(&self, source: u32) -> Option<u32> {
-                (source != 3).then_some(source + 5)
-            }
-            fn konst(&mut self, _: &mut Body, source: u32) -> Option<u32> {
-                Some(source + 10)
-            }
-        }
-        let local = LocalId::from_raw;
-        let direct = local(NONE);
-        let constant = Ref::CONST_BIT | 1;
-        let mut source = calls();
-        source.inlined.borrowed = vec![
-            (local(0), 0),
-            (local(1), NONE),
-            (local(2), constant),
-            (local(3), 0),
-            (direct, 2),
-            (local(4), 1),
-            (local(3), NONE),
-            (local(5), 3),
-        ];
-        let groups = SideRows::group(&source, 2, |argument| {
-            assert!(argument < Ref::CONST_BIT);
-            (argument % 2) as usize
-        });
-        let mut copied = Body::new(source.item, source.kind);
-        for group in groups {
-            group.copy(&mut copied, &mut Copy)?;
-        }
-        assert_eq!(
-            copied.inlined.borrowed,
-            [
-                (local(5), 7),
-                (local(6), NONE),
-                (local(7), Ref::CONST_BIT | 0x0b),
-                (direct, 9),
-                (local(10), 10),
-            ]
-        );
-        Ok(())
-    }
-
-    /// Instructions shifted by one, as a copy into a body that holds one
-    /// row before them.
-    struct Shift;
-
-    impl Remap for Shift {
-        fn inst(&self, w: u32) -> Option<u32> {
-            Some(w + 1)
-        }
-    }
-
-    /// Each copy into a body copies the records its rows name once, and
-    /// maps each of their words once.
-    #[test]
-    fn a_copy_maps_each_word_once_into_its_own_records() {
-        let src = calls();
-        let mut out = Body::new(src.item, src.kind);
-        grow(&mut out, src.len() + 1);
-        let rows: Vec<(u32, u32)> = (0..u32_of(src.len())).map(|i| (i, i + 1)).collect();
-        copy_rows(&src, &rows, &mut out, &mut Shift).unwrap();
-        SideRows::group(&src, 1, |_| 0)[0]
-            .copy(&mut out, &mut Shift)
-            .unwrap();
-        let root = src.len();
-        assert_eq!(out.record(out.data[root][0]), [1, 2, 3]);
-        assert_eq!(out.fallback, [[1, 0], [2, 0], [3, 0]]);
-        assert_eq!(out.held_args, [(1, 1), (2, 2), (3, 3)]);
-        // A second copy has records of its own.
-        let first = out.extra.len();
-        let mut again = out.clone();
-        copy_rows(&src, &rows, &mut again, &mut Shift).unwrap();
-        assert_eq!(again.extra.len(), 2 * first);
     }
 }

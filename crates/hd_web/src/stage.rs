@@ -12,8 +12,6 @@ use hd_stages::{Given, Program, packed};
 /// What answers a stage's requests while its job runs.
 pub type Serve<'a> = dyn FnMut(&[u8]) -> Vec<u8> + 'a;
 
-type Once = fn(module: Range<usize>, job: &[u8]) -> Vec<u8>;
-
 /// What the page does for the compiler's stages.
 #[derive(Clone, Copy)]
 pub struct Page {
@@ -24,8 +22,6 @@ pub struct Page {
     /// `compiler-host.ts`'s `Answers`.
     pub job: fn(instance: u32, job: &[u8], serve: &mut Serve<'_>) -> Vec<u8>,
     pub end: fn(instance: u32),
-    /// The answer of a fresh instance of `module` to one job.
-    pub once: Once,
 }
 
 /// Selects the stages, on `page`, for the rest of the process.
@@ -85,14 +81,16 @@ impl StageRunner for Page {
     }
 
     fn code(&self) -> Result<Box<dyn Front>, String> {
-        Ok(Box::new(Code(self.once)))
+        Ok(Box::new(self.resident(packed::PAGE_CODE)))
     }
 
+    /// The optimizer of the development pipeline alone, which is the only
+    /// one the page builds.
     fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
-        let mut resident = self.resident(packed::PAGE_OPT);
+        let mut stage = self.resident(packed::PAGE_OPT);
         let none = Given::Unit(Box::default());
-        resident.run(settings, none, &mut |_| Vec::new())?;
-        Ok(Box::new(resident))
+        stage.run(settings, none, &mut |_| Vec::new())?;
+        Ok(Box::new(stage))
     }
 
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
@@ -126,23 +124,6 @@ impl Front for Resident {
 impl Drop for Resident {
     fn drop(&mut self) {
         (self.page.end)(self.instance);
-    }
-}
-
-/// The code stage, whose instance the page starts for each job: it keeps
-/// nothing from one that a later one needs, as a page's link has no crew
-/// (`hd_driver::selfhost`), and it waits for its next job inside a call,
-/// which a page's cannot.
-struct Code(Once);
-
-impl Front for Code {
-    fn run(
-        &mut self,
-        job: Vec<u8>,
-        given: Given,
-        _: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Given, String> {
-        taken(given, &(self.0)(packed::CODE, &job))
     }
 }
 

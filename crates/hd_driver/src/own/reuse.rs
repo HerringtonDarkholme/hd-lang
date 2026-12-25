@@ -54,12 +54,12 @@ use std::cell::RefCell;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, HashSet, SliceSort as _, StableHasher, StageResult};
 use hd_tir::ir::Body;
-use hd_tir::own::memory_effects::Writes;
+use hd_tir::own::Writes;
 use hd_tir::own::{ParamFields, Summary};
 use hd_types::TyList;
 
 use super::super::{CacheSection, LazyBody, ProgramTables, Run, lock};
-use super::{Env, Inlined, Node, Summaries, keep_wire, named, walk};
+use super::{Env, Expanded, Inlined, Node, Summaries, keep_wire, named, walk};
 
 mod recorded;
 pub(super) use recorded::Recorded;
@@ -935,19 +935,21 @@ impl Run<'_> {
     /// The store key of release node `n`'s inlined body: its identity,
     /// its key apart from the build's sharing ([`Run::unit_key`]: the
     /// settings, the declarations and its own body), and the digest of
-    /// the resolved effects below it, which the inliner reads
-    /// ([`Env::resolved_effects`]). `None` in dev, or when `n` has no key.
-    pub(super) fn inline_key(&self, env: &Env<'_>, n: Node) -> Option<Hash128> {
-        self.summaries.as_ref()?;
-        let mut k = StableHasher::new("inlined-release-v3");
+    /// the effects of what it calls, which the inliner reads
+    /// ([`Env::effects_digest`]). `None` in dev, or when `n` has no key.
+    pub(super) fn inline_key(&self, env: &Env<'_>, n: Node) -> StageResult<Option<Hash128>> {
+        if self.summaries.is_none() {
+            return Ok(None);
+        }
+        let Some(unit) = self.unit_key(env, n) else {
+            return Ok(None);
+        };
+        let mut k = StableHasher::new("inlined-release-v4");
         k.hash(self.stable_id(n));
-        k.hash(self.unit_key(env, n)?);
+        k.hash(unit);
         // What the inliner reads of every call below `n`.
-        k.hash(
-            env.resolved_effects(n)
-                .map_or(Hash128::default(), |(_, d)| d),
-        );
-        Some(k.finish())
+        k.hash(env.effects_digest(n)?);
+        Ok(Some(k.finish()))
     }
 
     /// Node `n`'s inlined body and hash in a release build: the stored
@@ -961,18 +963,18 @@ impl Run<'_> {
         p: &ProgramTables,
         env: &Env<'_>,
         n: Node,
-        inline: impl FnOnce() -> StageResult<Option<(Body, Hash128)>>,
-        facts_of: impl FnOnce(&Body) -> walk::Facts,
+        inline: impl FnOnce() -> StageResult<Option<Expanded>>,
+        facts_of: impl FnOnce(&Body, Option<walk::Equation>) -> walk::Facts,
     ) -> super::Walked {
-        let walked = |made: StageResult<Option<(Body, Hash128)>>| {
+        let walked = |made: StageResult<Option<Expanded>>| {
             made.map(|made| {
-                made.map(|(body, hash)| {
-                    let facts = facts_of(&body);
-                    (walk::Form::Body(Box::new(body)), hash, facts)
+                made.map(|made| {
+                    let facts = facts_of(&made.body, made.equation);
+                    (walk::Form::Body(Box::new(made.body)), made.hash, facts)
                 })
             })
         };
-        let Some(key) = self.inline_key(env, n) else {
+        let Some(key) = self.inline_key(env, n)? else {
             return walked(inline());
         };
         // The body stays in its stored bytes: the walk reads its facts.
@@ -986,8 +988,8 @@ impl Run<'_> {
             // A build that rechecks its cache hits inlines again and
             // compares, as it owns a component again on a hit.
             if self.verifies_cache_hits()
-                && let Ok(Some((_, again))) = unrecorded(inline)
-                && again != hash
+                && let Ok(Some(again)) = unrecorded(inline)
+                && again.hash != hash
             {
                 self.stale(p, "inlined form", n);
             }
@@ -999,7 +1001,7 @@ impl Run<'_> {
         // copies and its output name (`Kind::Decl`).
         let wire =
             match &made {
-                Ok(Some((body, _))) => {
+                Ok(Some(Expanded { body, .. })) => {
                     let wire =
                         hd_tir::wire::write_body_named(body, &self.pool, &self.paths, &self.syms);
                     let read = super::peek_reads();

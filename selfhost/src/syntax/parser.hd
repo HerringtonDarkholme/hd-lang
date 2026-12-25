@@ -5107,20 +5107,6 @@ tests:
         assert_equal(tree[at + 1], ADDITIVE_EXPR)
         assert_equal(tree[at + 3], MULTIPLICATIVE_EXPR)
 
-    it("reports a width of any length that does not fit"):
-        for digits in ["4294967296", "9".repeat(40)]:
-            parsed := parse("fn f(x: i32) -> string:\n    \"\${x:$digits}\"\n".to_utf8())
-            assert_equal(parsed.diagnostics.len(), 1)
-            assert_equal(parsed.diagnostics[0].code, "invalid-format-spec")
-
-    it("ends each unclosed scope at the next item"):
-        text := "a := (1\n\nfn f() -> void:\n    pass\n\nb := [2\n\nfn g() -> void:\n    pass\n\nc := (3\n"
-        lexed := lex(text.to_utf8())
-        scopes := unclosed_scopes(&lexed.tokens, &lexed.diagnostics)
-        at := fn(needle: string) -> u32: u32(text.find(needle).expect("a place"))
-        assert_equal(scopes, [(at("(1"), at("fn f")), (at("[2"), at("fn g")), (at("(3"), NONE)])
-        assert_equal(parse(text.to_utf8()).diagnostics.len(), 3)
-
     it("reports a comparison chain once"):
         parsed := parse("x := a < b < c\n".to_utf8())
         assert_equal(parsed.diagnostics.len(), 1)

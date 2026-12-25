@@ -38,6 +38,7 @@ use pkg.mono.plan.BodyPlan
 use pkg.mono.subst.subst
 use pkg.mono.value.Defaults
 use pkg.opt.pipeline.{F_PLAN, Pipeline, plan as plan_of}
+use pkg.program.made.{factory, local_scopes}
 use pkg.program.build.Build
 use pkg.tir.body.{Body, CHOICE_IMPL, Callee, is_call}
 use pkg.tir.tag.{DEFAULT_CALL, P_POW, P_REM}
@@ -665,7 +666,7 @@ impl Declarations for Asked:
         self.of(trait_).trait_arity
 
     fn close(&self, pool: *mut Pool, t: u32) -> u32:
-        if pool.has_opaque(t) || pool.has_assoc(t): self.build.close(t, false) else: t
+        if pool.has_opaque(t) || pool.has_assoc(t): self.build.close(pool, t) else: t
 
 impl Planner for Asked:
     fn plan(&self, def: u32, b: &Body) -> *BodyPlan?:
@@ -1070,13 +1071,7 @@ impl ProgramEnv for Asked:
         self.one_body("c_step", &self.arms(item, arms))
 
     fn local_scopes(&self, def: u32) -> List[List[(u32, u32)]]:
-        let mut q = self.question()
-        q.def(def)
-        let mut r = q.ask("c_scopes")
-        found := [for _ in 0..r.count() => [for _ in 0..r.count() => (r.u32(), r.u32())]]
-        if !r.ok():
-            self.failed("a body's local functions")
-        found
+        local_scopes(&self.build, def)
 
     fn proves_facts(&self) -> bool:
         self.start.facts
@@ -1085,7 +1080,7 @@ impl ProgramEnv for Asked:
         self.start.facts && self.of(def).has(FACT_FIND)
 
     fn fact_source(&self, _pool: *mut Pool, item: Item) -> Body?:
-        self.build.factory(item._0, item._1)
+        factory(&self.build, item._0, item._1)
 
     fn fact_items_type(&self) -> u32?:
         self.build.known.shape.items

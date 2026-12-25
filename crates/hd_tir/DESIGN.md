@@ -126,31 +126,66 @@ records checked supertrait suppliers without changing row inference.
 
 **The Check Stage Frame.** A ported check stage (#3384,
 `hd_driver::selfhost`) stands in for `check_fn_body` one body at a time.
-It is a job of the front stage (`selfhost/src/front.hd`). The first module
-of a unit that reaches its body stage calls it once for the whole unit,
-through the frame of
+It is a job of the front stage (`selfhost/src/front.hd`), the job
+`goal bodies` of the frame of
 [crates/hd_iface/DESIGN.md §4.13](../hd_iface/DESIGN.md#413-the-stage-frame),
-as the job `goal bodies`, and gives it no other input. The program is its
-own, with an instance for each unit.
+which gets no other input. Each module that reaches its body stage calls it
+for itself, on its own thread, so the modules of a unit are checked at once
+however long their cycle is. Two kinds of module of a unit share one call
+(`Run::checked_together`): files of one path, which are one module to the
+stage, and those whose text holds `Always`, because a cycle of
+`@inline(.Always)` calls may cross them. The
+program is its own, with an instance for each call that runs, and an instance
+that built the module's unit checks it from what it holds.
 
 - **Output.** Column 1 of `Compiler.bytes`: the wire tables that hold the
-  path of each body's definition, then for each body the stage checked its
-  module's index in the unit, the row of its definition, a byte that says
-  what it is of that, its node or `NONE`, and the length and bytes of its finished TIR (`hd_tir::wire`) and of what it has
-  beside it (`hd_types::wire::Beside`): the row it solved where the
-  declaration omits it, and the implementations its calls take for the
-  bounds of what they call.
+  path of each body's definition, then for each module of the job the
+  length and bytes of its errors that belong to no body (the errors of its
+  declarations; with one, the module is refused, whatever its bodies are),
+  what its derivations add, a method and its finished TIR each
+  (`hd_check::ported::Derivations`), or why the Rust checker makes them, and
+  for a module whose job line is `facts 0` what the linter reads of it
+  (`SourceFacts::read`), then for each body its
+  module's index in the job, the row of its definition, a byte that says
+  what it is of that, its node or `NONE`, and a byte that says how it ended:
+  - *Checked* (0): the lengths and bytes of its finished TIR
+    (`hd_tir::wire`), of what it has beside it (`hd_types::wire::Beside`:
+    the row it solved where the declaration omits it, and the
+    implementations its calls take for the bounds of what they call), and
+    of its warnings, of which there are none yet.
+  - *Refused* (1): its errors, each with its code, span, message and
+    fix-its; the reason why the rest of the body was not checked, or an
+    empty string; and the definition whose error the body is refused for,
+    or `NONE`.
+  - *Declined* (2): the reason.
+
+  An error's spans are bytes of the body's file. They are right only in the
+  run that made them: the driver places them at once, and nothing writes
+  the frame to the cache. A frame that is ever kept, so that an edit above a
+  function reuses its errors, needs the resolver's anchors
+  (`hd_iface::anchor`) in their place.
 - **Keys.** A definition, a part and a node name a body
   (`hd_check::ported::Key`). The part tells apart what no node does: a
   function's own body or a forwarding method's, a default's value, each
-  method that `@error` generates, a derived method, the module's
-  initialization and a function's facts. The byte's values only grow
+  method that `@error` generates, the facts of one place that a derivation
+  sees, the module's initialization, a function's facts, and the facts and
+  the `annotate` lines of a declaration, which are checked only for their
+  errors. The byte's values only grow
   (`selfhost/src/check/part.hd`). Two bodies of one key, or an unknown part,
   make the frame unreadable, which is a bug of the stage.
-- **Declined bodies.** The stage leaves out a body that holds a form it
-  does not port or that reports anything. The Rust
-  checker takes the whole body then, so its diagnostics never depend on
-  the stage. `HD_WORK`'s `stage_bodies` counts the bodies it gave.
+- **Refused bodies.** A refusal is final: the Rust checker does not check
+  the body again. `hd_check::ported` reports the errors and gives one poison
+  value, as for a body that ran out of fuel. The stage reports only an
+  error it is certain of. An error it only suspects declines the body, with
+  a reason that names the code (`CODE: words`). One mistake gives one error
+  (rustc's `ErrorGuaranteed`): a value that does not fit counts as one of
+  the type expected, and a type nobody could find is poison, of which
+  nothing is reported. A body that reads such a type from a refused one has
+  no error of its own and names that one. The driver refuses a frame in
+  which no error stands behind such a body, so none fails in silence.
+- **Declined bodies.** The stage declines a body that holds a form it does
+  not port, and the Rust checker takes the whole body. `HD_WORK`'s
+  `stage_bodies` counts the bodies it checked or refused.
 - **Order.** `hd_check::ported` answers inside `check_fn_body`, which
   result and row inference, summaries and the body stage all go through.
   The body's initialization facts come from its TIR and from the
@@ -1195,7 +1230,7 @@ The verifier checks each of these:
     record's type words, has no generic local function's sub-body, and
     has no trait call chosen through a bound (`Bound`) at a receiver that
     is not a trait value (instance TIR's verifier):
-    `hd_mono::instantiate` chooses each one at a concrete receiver as an
+    `pkg.mono.instance.instantiate` chooses each one at a concrete receiver as an
     `Impl` or `Builtin` call. The driver marks each body it owns for an
     instance before the ownership passes, and `pkg.tir.owned.verify` checks the
     passes' output.

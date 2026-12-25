@@ -1,10 +1,5 @@
-//! What `hd_check` and the driver share with the generated concatenations
-//! that `selfhost/src/own/full_copy` splits: the mark of each row, and the
-//! recognized memory helpers.
-
-mod append;
-pub mod sink;
-pub use append::{Append, Target};
+//! What `hd_check` tells of the generated concatenations that
+//! `selfhost/src/own/full_copy` splits: the mark of each row.
 
 /// What a row of a generated concatenation does. The checker marks the rows
 /// (`hd_check`), and hd splits the concatenation (`selfhost/src/own/full_copy`).

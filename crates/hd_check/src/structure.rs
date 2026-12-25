@@ -497,14 +497,24 @@ pub fn fact_bodies(
             _ => {
                 let def = hidden_method(names, owner, &name);
                 let mut scratch = DiagBuf::default();
-                let body = check_fact_list(
-                    cx,
-                    (owner, def),
-                    sources,
-                    (facts.target(slot), facts.label(slot)),
-                    decl,
-                    &mut scratch,
-                )
+                let label = facts.label(slot);
+                let key = crate::ported::Key {
+                    def,
+                    part: crate::ported::Part::Derived,
+                    node: decl.index(),
+                };
+                let body = match crate::ported::facts(cx, key, Some(label), &mut scratch) {
+                    Ok(Some(body)) => Ok(body),
+                    Ok(None) => check_fact_list(
+                        cx,
+                        (owner, def),
+                        sources,
+                        (facts.target(slot), label),
+                        decl,
+                        &mut scratch,
+                    ),
+                    Err(e) => Err(e),
+                }
                 .ok()
                 .filter(|_| !scratch.has_errors())?;
                 bodies.push(body);

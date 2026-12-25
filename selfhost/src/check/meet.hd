@@ -1,0 +1,100 @@
+## The least type that two types of one shape convert to by weakening
+## permissions, for the values of one join (`types.lct.conversions`): a port
+## of `lct_meet` in `crates/hd_check/src/join.rs`.
+##
+## A writable reference reads as the read-only one of its kind
+## (`ref.convert.weaken`), at the top and in a tuple's elements
+## (`types.lct.tuple-elements`), and nowhere behind another type
+## (`types.lct.no-combine`). A counted reference and a local one have no
+## common type, as lending (`ref.convert.lend`) is no weakening.
+##
+## Cost: each distinct pair of tuple elements once.
+use pkg.types.pool.Pool
+
+# A pair to meet, or a tuple whose elements have met.
+enum Work:
+    Pair(a: u32, b: u32)
+    Tuple(a: u32, b: u32, rest: bool, parts: List[(u32, u32)])
+
+## The type that values of the solved types `a` and `b` both convert to.
+pub fn weaker(pool: &mut Pool, a: u32, b: u32) -> u32?:
+    let mut known: Map[(u32, u32), u32] = {}
+    let mut work: List[Work] = [.Pair(a, b)]
+    while true:
+        let .Some(next) = work.pop() else:
+            break
+        match next:
+            .Pair(x, y) =>
+                if known.contains_key(&(x, y)):
+                    continue
+                if x == y:
+                    known[(x, y)] = x
+                    continue
+                match (pool.get(x), pool.get(y)):
+                    (.Ref(to, one, counted), .Ref(other, two, kind)) =>
+                        if to != other || counted != kind:
+                            return .None
+                        known[(x, y)] = pool.reference(to, one && two, counted)
+                    (.Adt(.Product(rest), ps), .Adt(.Product(more), qs)) =>
+                        let (ps, qs) = (pool.list_items(ps), pool.list_items(qs))
+                        if rest != more || ps.len() != qs.len():
+                            return .None
+                        parts := [for k in 0..ps.len() => (ps[k], qs[k])]
+                        work.push(.Tuple(x, y, rest, parts.clone()))
+                        for p in parts:
+                            work.push(.Pair(p._0, p._1))
+                    _ => return .None
+            .Tuple(x, y, rest, parts) =>
+                met := pool.list(&[for p in parts => known[&p]])
+                known[(x, y)] = pool.intern_ty(&.Adt(.Product(rest), met))
+    .Some(known[&(a, b)])
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{told, verdict}
+
+    it("weakens a permission at the top and in a tuple"):
+        head := "struct Cell:\n    v: i32\n\n"
+        for (rule, source, want) in [
+            (
+                "types.lct.conversions",
+                "fn f(c: bool, a: *mut Cell, b: *Cell) -> i32:\n    x := if c: a else: b\n    let y: *Cell = x\n    y.v\n",
+                "",
+            ),
+            (
+                "types.lct.conversions",
+                "fn f(c: bool, a: *mut Cell, b: *Cell) -> void:\n    x := if c: b else: a\n    x.v = 1\n",
+                "6 not-writable",
+            ),
+            (
+                "types.lct.conversions",
+                "fn f(c: bool, a: *Cell, b: &Cell) -> void:\n    _ := if c: a else: b\n",
+                "5 no-common-type",
+            ),
+            (
+                "types.lct.tuple-elements",
+                "fn f(c: bool, a: &mut Cell, b: &Cell, k: i32) -> i32:\n    x := if c: (a, k) else: (b, k)\n    let y: (&Cell, i32) = x\n    y._0.v\n",
+                "",
+            ),
+            (
+                "types.lct.tuple-elements",
+                "fn f(c: bool, a: *mut Cell, b: *Cell) -> *Cell:\n    x := if c: ((a, b), 1) else: ((b, a), 1)\n    x._0._1\n",
+                "",
+            ),
+            (
+                "types.lct.optional",
+                "fn f(c: bool, a: *mut Cell, b: *Cell?) -> *Cell?:\n    x := if c: a else: b\n    x\n",
+                "",
+            ),
+            (
+                "types.lct.optional",
+                "fn f(c: bool, a: *mut Cell, b: *Cell?) -> *Cell?:\n    x := if c: b else: a\n    x\n",
+                "",
+            ),
+            (
+                "types.lct.no-combine",
+                "fn f(c: bool, a: *Cell, b: *mut Cell?) -> void:\n    _ := if c: a else: b\n",
+                "5 no-common-type",
+            ),
+        ]:
+            assert_equal(told([], "$head$source"), want, reason="$rule: $source")

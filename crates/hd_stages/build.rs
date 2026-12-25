@@ -86,7 +86,7 @@ fn main() {
 }
 
 /// The stages that the page's compiler holds.
-const PAGE: [&str; 3] = ["code", "page_front", "page_opt"];
+const PAGE: [&str; 3] = ["page_code", "page_front", "page_opt"];
 
 /// Writes the page's modules, the copies in `out`, as one packed file there,
 /// with Node, and gives the source that names it and where each one is in it.

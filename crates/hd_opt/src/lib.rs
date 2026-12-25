@@ -6,6 +6,4 @@
 
 pub mod inline;
 pub mod passes;
-pub mod prove;
-pub mod static_data;
 pub mod steps;

@@ -1,0 +1,162 @@
+## What the derive templates of tuples and unions ask of each member: the
+## member steps of a proof that goes through one (`TuplePlans`,
+## `crates/hd_check/DESIGN.md` §3.9).
+use pkg.check.body.{Checked, Module, checked_templates, read_module, template_bodies}
+use pkg.check.members.{no_asks, template_method}
+use pkg.resolve.heads.Head
+use pkg.resolve.scope.ModuleScope
+use pkg.resolve.src.Src
+use pkg.resolve.state.{MemberPlans, Unit}
+use pkg.resolve.unit.UnitOut
+use pkg.resolve.world.{Questions, Store, UnitIn}
+use pkg.types.impls.MemberStep
+
+# What the templates of a module are checked over.
+struct Sources:
+    unit: *mut Unit
+    src: *Src
+    scope: *ModuleScope
+    heads: List[Head]
+
+## The plans of the templates that tuples and unions derive with
+## (`Run::compute_tuple_plan`). A template's methods are checked when a proof
+## first goes through it, alone and with no plan of any template, so that no
+## plan depends on itself.
+##
+## Cost: one check of the templates of each module that such a proof names, a
+## run, and one pass over their bodies.
+pub struct Plans:
+    # Checks the templates of the module that declares one.
+    read: fn(u32) -> (*Module, List[Checked])?
+    store: *mut Store
+
+impl MemberPlans for Plans:
+    fn steps(&mut self, template: u32) -> List[MemberStep]?:
+        match self.store.plans.get(&template):
+            .Some(found) => return found.clone()
+            .None => pass
+        self.store.plans[template] = .None
+        read := (self.read)(template)
+        let (m, bodies) = read?
+        let mut asks = no_asks()
+        asks.read(m, &bodies)
+        for c in &bodies:
+            for owner in template_method(m, c.def):
+                self.store.plans[owner] = asks.plan(m.u, owner)
+        self.store.plans.get(&template)?.clone()
+
+# The plans that the check of a template for its own sees.
+struct NoPlans: pass
+
+impl MemberPlans for NoPlans:
+    fn steps(&mut self, _template: u32) -> List[MemberStep]?:
+        .Some([])
+
+## The plans for the check of `units`, whose own templates are read from
+## their sources, and those of another unit through `live`.
+pub fn plans_of(
+    units: List[(&UnitIn, &UnitOut)],
+    live: (*mut dyn Questions)?,
+    store: *mut Store,
+) -> Plans:
+    let own: *mut Map[string, Sources] = box({})
+    for (unit, built) in units:
+        for k in 0..unit.mods.len():
+            m := &unit.mods[k]
+            let (scope, heads) = (built.scopes[k].scope, built.heads[k].clone())
+            own[m.path] = Sources { unit: built.unit, src: m.src, scope, heads }
+    Plans {
+        store,
+        read: fn(template: u32) -> (*Module, List[Checked])?:
+            path := store.names.module_of(template)
+            match own.get(&path):
+                .Some(s) =>
+                    others := s.unit.plans
+                    s.unit.plans = .Some(box(NoPlans {}))
+                    read := checked_templates(s.unit, s.src, s.scope, path, &s.heads)
+                    s.unit.plans = others
+                    .Some(read)
+                .None => .Some(templates_of(path, live?, store, box(NoPlans {})))
+    }
+
+## The checked bodies of the templates of the module `path` of another unit,
+## over its unit's finished interface.
+pub fn templates_of(
+    path: string,
+    live: *mut dyn Questions,
+    store: *mut Store,
+    plans: *mut dyn MemberPlans,
+) -> (*Module, List[Checked]):
+    let (m, heads, first) = read_module(path, live, store, .Some(plans))
+    (m, template_bodies(m, &heads, first))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.std_bodies
+    use pkg.resolve.world.new_store
+
+    # A trait that `i64` has and that tuples derive, by a walker whose `member`
+    # asks for what `member` states.
+    fn shows(member: string) -> string:
+        "use std.meta.{Field, Structure, Variant, Walker}\nuse std.ops.Tuple\n\ntrait Show:\n    fn show(&self) -> i64\n\nimpl Show for i64:\n    fn show(&self) -> i64: *self\n\nstruct Shower:\n    n: i64\n\nimpl[S, 's] Walker[S, 's] for Shower:\n    type Error = never\n    fn variant(&mut self, v: Variant[S]) -> Result[void, never]: .Ok(())\n    fn member$member(&mut self, h: Field[S, F], value: &'s F) -> Result[void, never]: .Ok(())\n\nimpl[T < Tuple] Show for T by Structure:\n    fn show(&self) -> i64:\n        let mut w = Shower { n: 0 }\n        _ := T::walk(self, &mut w)\n        w.n\n\n"
+
+    # How the check of `f`, which shows an `x` of type `ty`, ended.
+    fn shown(ty: string, member: string = "[F < Show]") -> string:
+        head := shows(member)
+        # The proof asks for the check of the template amid the body of `f`,
+        # which has a type that is not known yet.
+        body := "    k := 1\n    n := x.show()\n    n + k\n"
+        ended("${head}pub fn f(x: $ty) -> i64:\n$body")
+
+    # How the check of the function `f` of `source` ended.
+    fn ended(source: string) -> string:
+        let (unit, bodies) = std_bodies(source)
+        for c in bodies:
+            if unit.names.display_name(c.def) == "f":
+                return match &c.body:
+                    .Ok(_) => "taken"
+                    .Err(why) =>
+                        c.refusal.rows.first().map(fn(d): d.code).unwrap_or(why.clone())
+        "no `f`"
+
+    it("a tuple has a derived trait when its members have what the walker asks"):
+        for (ty, member, says) in [
+            ("(i64, i64)", "[F < Show]", "taken"),
+            ("(i64, (i64, i64))", "[F < Show]", "taken"),
+            ("(i64, string)", "[F < Show]", "unknown-method"),
+            ("(i64, (i64, string))", "[F < Show]", "unknown-method"),
+            ("(i64, string)", "[F]", "taken"),
+        ]:
+            assert_equal(shown(ty, member), says, reason="$ty $member")
+
+    it("asks of each member what its goal does (ref.generic.static.impl)"):
+        held := "struct Held[T]:\n    value: T\n\nimpl[T < 'static] Show for Held[T]:\n    fn show(&self) -> i64: 1\n\nfn need[T < Show](x: T) -> void: pass\n\n"
+        for (of, ty, says) in [
+            ("Tuple", "(Held[&'static i64], i64)", "taken"),
+            ("Tuple", "(Held[&'a i64], i64)", "local-reference-escapes"),
+            ("Tuple", "(i64, Held[&'static i64], Held[&'a i64])", "local-reference-escapes"),
+            ("Tuple", "(i64, (Held[&'static i64], i64))", "taken"),
+            ("Tuple", "(i64, (i64, Held[&'a i64]))", "local-reference-escapes"),
+            ("UnionType", "Held[&'static i64] | i64", "taken"),
+            ("UnionType", "i64 | Held[&'a i64]", "local-reference-escapes"),
+            ("UnionType", "Held[&'a i64] | Held[&'static bool]", "local-reference-escapes"),
+        ]:
+            head := shows("[F < Show]")
+                .replace("use std.ops.Tuple", if of == "Tuple": "use std.ops.Tuple" else: "")
+                .replace("Structure, Variant", "Structure, UnionType, Variant")
+                .replace("T < Tuple", "T < $of")
+            got := ended("$head${held}pub fn f['a](x: $ty) -> void:\n    need(x)\n")
+            assert_equal(got, says, reason="$of $ty")
+
+    it("reads the module of a template once a run"):
+        times := box(0)
+        store := new_store()
+        let mut plans = Plans {
+            store,
+            read: fn(_template: u32) -> (*Module, List[Checked])?:
+                *times += 1
+                .None
+        }
+        for _ in 0..3:
+            assert_equal(plans.steps(7), .None)
+        assert_equal(*times, 1)

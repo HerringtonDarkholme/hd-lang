@@ -368,9 +368,9 @@ impl Env<'_> {
             }
             "c_inlined" => {
                 match self.inlined_instance((t.def(r.u32())?, t.list(r.u32())?)) {
-                    Ok(body) => {
-                        if let Some((body, _)) = opt(body, w) {
-                            self.tell_body(&body, w).ok()?;
+                    Ok(expanded) => {
+                        if let Some(expanded) = opt(expanded, w) {
+                            self.tell_body(&expanded.body, w).ok()?;
                         }
                     }
                     Err(error) => Self::give_error(error, given, w),
@@ -383,6 +383,7 @@ impl Env<'_> {
                 let settling = Settling {
                     marking: self.marking(item, fact, args),
                     lent: declared && self.return_loan_layout(item, args).is_some(),
+                    silent: false,
                 };
                 self.own_words(item, settling, w);
                 Some(())
@@ -462,17 +463,6 @@ impl Env<'_> {
                 let fixed = hd_types::solver::self_fixed_args(types, self.impls, trait_, ty);
                 if let Some(args) = opt(fixed, w) {
                     self.write_list(args, w)?;
-                }
-            }
-            "c_scopes" => {
-                let scopes = self.local_scopes(t.def(r.u32())?);
-                w.len_of(&scopes);
-                for ranges in scopes {
-                    w.len_of(&ranges);
-                    for (first, end) in ranges {
-                        w.u32(first);
-                        w.u32(end);
-                    }
                 }
             }
             _ => return None,

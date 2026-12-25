@@ -39,58 +39,71 @@ impl Answered:
         t: u32,
         mut input: F,
     ) -> void:
-        let mut stack: List[(u32, bool)] = [(t, false)]
+        let mut stack = [t]
         while true:
-            let .Some((u, shallow)) = stack.pop() else:
+            let .Some(u) = stack.pop() else:
                 break
-            if self.deep.contains(&u) || shallow && self.shallow.contains(&u):
-                continue
+            if !self.deep.contains(&u):
+                stack.extend(self.one(cx, env, u, input(u)))
+
+    ## Answers `t` alone, once: gives the types its layout reads next, which
+    ## are what it holds by value and the type its newtypes strip to.
+    ## `input` is its `INPUT_*` bits.
+    pub fn one(&mut self, cx: &mut Cx, env: *dyn Declarations, t: u32, input: u32) -> List[u32]:
+        if !self.deep.insert(t):
+            return []
+        self.work += 1
+        strip := strip_newtype(cx.pool, env, t)
+        let mut flags = input
+        if is_class_ref(cx.pool, t):
+            flags = flags | CLASS_REF
+        let mut variants: List[List[u32]] = []
+        let mut fields: List[u32] = []
+        match cx.pool.get(t):
+            .Ref(inner, _, _) => self.referent(cx, env, inner)
+            .Adt(id, args) =>
+                # A std kind's or a vector's parts are not laid out.
+                let mut plain = true
+                match id:
+                    .Declared(def) =>
+                        if env.std_kind(def) == .Suspend:
+                            flags = flags | SUSPEND
+                            plain = false
+                        if env.is_vector(def):
+                            flags = flags | (if def == self.vectors.mask: MASK else: SIMD)
+                            plain = false
+                        if env.newtype_base(def).is_some():
+                            flags = flags | NEWTYPE
+                        else if env.data_fields(def).is_some():
+                            flags = flags | STRUCT
+                        if env.has_drop(def):
+                            flags = flags | DROP
+                    _ => pass
+                if plain:
+                    match enum_variants(cx.pool, env, id, args):
+                        .Some(vs) =>
+                            flags = flags | ENUM
+                            variants = vs
+                        .None => fields = product_fields(cx.pool, env, id, args)
+            _ => pass
+        let mut next: List[u32] = if strip == t: [] else: [strip]
+        for v in &variants:
+            for f in v:
+                next.push(*f)
+        for f in &fields:
+            next.push(*f)
+        cx.env.add(t, strip, flags, variants, fields)
+        next
+
+    # What a reference's target strips to, which is all a layout reads of it.
+    fn referent(&mut self, cx: &mut Cx, env: *dyn Declarations, t: u32) -> void:
+        let u = t
+        while !self.deep.contains(&u) && self.shallow.insert(u):
             self.work += 1
             strip := strip_newtype(cx.pool, env, u)
             class := if is_class_ref(cx.pool, u): CLASS_REF else: 0
-            if shallow:
-                _ := self.shallow.insert(u)
-                cx.env.add(u, strip, SHALLOW | class, [], [])
-                stack.push((strip, true))
-                continue
-            _ := self.deep.insert(u)
-            let mut flags = class | input(u)
-            let mut variants: List[List[u32]] = []
-            let mut fields: List[u32] = []
-            match cx.pool.get(u):
-                .Ref(inner, _, _) => stack.push((inner, true))
-                .Adt(id, args) =>
-                    # A std kind's or a vector's parts are not laid out.
-                    let mut plain = true
-                    match id:
-                        .Declared(def) =>
-                            if env.std_kind(def) == .Suspend:
-                                flags = flags | SUSPEND
-                                plain = false
-                            if env.is_vector(def):
-                                flags = flags | (if def == self.vectors.mask: MASK else: SIMD)
-                                plain = false
-                            if env.newtype_base(def).is_some():
-                                flags = flags | NEWTYPE
-                            else if env.data_fields(def).is_some():
-                                flags = flags | STRUCT
-                            if env.has_drop(def):
-                                flags = flags | DROP
-                        _ => pass
-                    if plain:
-                        match enum_variants(cx.pool, env, id, args):
-                            .Some(vs) =>
-                                flags = flags | ENUM
-                                variants = vs
-                            .None => fields = product_fields(cx.pool, env, id, args)
-                _ => pass
-            for v in &variants:
-                for f in v:
-                    stack.push((*f, false))
-            for f in &fields:
-                stack.push((*f, false))
-            stack.push((strip, false))
-            cx.env.add(u, strip, flags, variants, fields)
+            cx.env.add(u, strip, SHALLOW | class, [], [])
+            u = strip
 
 tests:
     use std.testing.{assert, assert_equal}

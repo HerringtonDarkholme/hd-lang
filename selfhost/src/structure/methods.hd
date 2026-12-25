@@ -1,0 +1,241 @@
+## The bodies a caller asks for: those of a derivation's `Structure`, those
+## of a tuple's, and what a generated method's name says of it.
+use std.collections.Set
+use pkg.resolve.item.{CallAttrs, FnSig, Item}
+use pkg.resolve.names.{MEMBER, Names}
+use pkg.structure.gen.{Counted, Cx, Gen, Handle, Handles, generator, hidden_method, param}
+use pkg.structure.target.Target
+use pkg.tir.body.{Body, KIND_DERIVE_INSTANCE, KIND_HANDLE}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_ROW, VOID}
+
+## The methods that generated bodies add, with their bodies.
+pub struct Generated:
+    pub items: List[Item] = []
+    pub bodies: List[Body] = []
+
+## The `Structure` bodies of a derivation over `target`: hidden methods of
+## `owner`, one for each method of `Structure` in `requested`, and one for
+## each handle and directory these call. `target` is over the parameters of
+## `owner`.
+pub fn derivation(cx: &Cx, target: &Target, owner: u32, requested: &Set[u32]) -> Generated:
+    names := cx.names
+    st := names.known.structure
+    let mut out = Generated {}
+    let mut wanted: List[Handle] = []
+    # In declaration order, never in the set's.
+    for (sym, method) in &cx.trait_data(st).methods:
+        if !requested.contains(&method):
+            continue
+        name := names.text(sym)
+        def := hidden_method(names, owner, name)
+        ty := target.ty
+        declared := method
+        given := cx.method_sig(declared)
+        # The method's own parameters are those of the hidden one.
+        own := [for i in 0..given.generics.len() => param(names, def, i)]
+        sig := subst_sig(names, &given, fn(o: u32, index: u16) -> u32?:
+            if o == st && index == 0:
+                .Some(ty)
+            else if o == declared:
+                own.get(usize(index))
+            else:
+                .None
+        )
+        g := generator(cx, target.ty, def, KIND_DERIVE_INSTANCE, .Methods(owner))
+        let .Some((body, handles)) = method_body(g, target, name, &sig) else:
+            continue
+        out.items.push(generated_item(def, sym, owner, sig))
+        out.bodies.push(body)
+        wanted.extend(handles)
+    factories(cx, target, .Methods(owner), wanted, &mut out)
+    out
+
+## The body of the method `method` of `Structure` at the tuple or union
+## `target`, and the factories it calls. The body is the trait method's own
+## at that type, so an instance's arguments are the target, then the
+## method's. None for a method that is not generated.
+pub fn supplied(cx: &Cx, target: &Target, method: u32) -> (Body, Generated)?:
+    names := cx.names
+    let .Some(name) = method_name(cx, method) else:
+        return .None
+    g := generator(cx, target.ty, method, KIND_DERIVE_INSTANCE, .Supplied)
+    let .Some((body, wanted)) = method_body(
+        g,
+        target,
+        name,
+        &supplied_sig(cx, target, method),
+    ) else:
+        return .None
+    let mut helpers = Generated {}
+    factories(cx, target, .Supplied, wanted, &mut helpers)
+    .Some((body, helpers))
+
+## The `build` of a supplied target for a source that specialization proved
+## to count through the members. None where a member is omitted or has facts,
+## whose directory the source may read.
+pub fn counted_build(cx: &Cx, target: &Target, method: u32, counted: Counted) -> Body?:
+    for v in &target.vars:
+        for k in 0..v.members.len():
+            m := &v.members[k]
+            if m.omitted || m.facts.is_some() || m.position != k:
+                return .None
+    if method_name(cx, method) != .Some("build"):
+        return .None
+    let mut g = generator(cx, target.ty, method, KIND_DERIVE_INSTANCE, .Supplied)
+    g.counted = .Some(counted)
+    method_body(g, target, "build", &supplied_sig(cx, target, method))
+        .map(fn(made: (Body, List[Handle])): made._0)
+
+fn method_name(cx: &Cx, method: u32) -> string?:
+    for (sym, def) in &cx.trait_data(cx.names.known.structure).methods:
+        if def == method:
+            return .Some(cx.names.text(sym))
+    .None
+
+fn supplied_sig(cx: &Cx, target: &Target, method: u32) -> FnSig:
+    st := cx.names.known.structure
+    ty := target.ty
+    subst_sig(cx.names, &cx.method_sig(method), fn(o: u32, index: u16) -> u32?:
+        if o == st && index == 0: .Some(ty) else: .None
+    )
+
+# The body of the method `name` of `Structure`, with the factories it calls.
+fn method_body(g: Gen, target: &Target, name: string, sig: &FnSig) -> (Body, List[Handle])?:
+    let mut g = g
+    root := match name:
+        "facts" =>
+            block := g.b.open_block()
+            facts := g.facts_value(target.facts)
+            g.b.close_block(block, facts, sig.ret, NONE)
+        "name" =>
+            block := g.b.open_block()
+            text := g.b.const_str(target.name)
+            g.b.close_block(block, text, sig.ret, NONE)
+        "walk" => g.walk(sig, &target.vars)
+        "describe" => g.describe(sig, &target.vars)
+        "build" => g.build(sig, &target.vars)
+        _ => return .None
+    .Some(g.finish(root))
+
+# The factories `wanted`, and those that they call in turn, each once. Each
+# has a body of its own, whose value is built once.
+fn factories(
+    cx: &Cx,
+    target: &Target,
+    mode: Handles,
+    wanted: List[Handle],
+    out: &mut Generated,
+) -> void:
+    names := cx.names
+    owner := mode.owner(names)
+    let mut seen: Set[u32] = Set::new()
+    let mut work: List[Handle] = []
+    for h in wanted:
+        if seen.insert(h.def):
+            work.push(h)
+    let next: usize = 0
+    while next < work.len():
+        made := work[next].made
+        def := work[next].def
+        ty := work[next].ty
+        next += 1
+        let mut g = generator(cx, target.ty, def, KIND_HANDLE, mode)
+        block := g.b.open_block()
+        value := g.factory(made, &target.vars)
+        root := g.b.close_block(block, value, ty, NONE)
+        let (body, more) = g.finish(root)
+        for h in more:
+            if seen.insert(h.def):
+                work.push(h)
+        ret := match mode:
+            .Methods(_) => ty
+            # The signature of a shared factory is over any tuple: its
+            # arguments are the tuple, then a field handle's member type.
+            .Supplied =>
+                shared := generator(cx, param(names, def, 0), def, KIND_HANDLE, mode)
+                match made:
+                    .Variant(_) => shared.variant_ty()
+                    .Field(_, _) => shared.handle_ty(param(names, def, 1))
+                    .Members(_) => shared.members_ty()
+                    .Choices => shared.choices_ty()
+        sig := FnSig { ret, row: EMPTY_ROW }
+        out.items.push(generated_item(def, names.sym("handle"), owner, sig))
+        out.bodies.push(body)
+
+fn generated_item(def: u32, name: u32, owner: u32, sig: FnSig) -> Item:
+    Item { def, name, public: false, data: .Method(owner, sig, true, CallAttrs {}) }
+
+## The signature `sig` with `f` applied to its types and bounds.
+pub fn subst_sig(names: *mut Names, sig: &FnSig, f: fn(u32, u16) -> u32?) -> FnSig:
+    pool := &mut names.pool
+    let mut s = sig.clone()
+    for k in 0..s.params.len():
+        s.params[k]._1 = pool.subst(s.params[k]._1, f)
+    s.ret = pool.subst(s.ret, f)
+    s.row = pool.subst_row(s.row, f)
+    for k in 0..s.generics.len():
+        g := &mut s.generics[k]
+        pool.subst_many(&mut g.bounds, f)
+        match g.default:
+            .Some(d) => g.default = .Some(pool.subst(d, f))
+            .None => pass
+    for k in 0..s.wheres.len():
+        let (p, b) = s.wheres[k]
+        s.wheres[k] = (pool.subst(p, f), pool.subst(b, f))
+    s
+
+## What a generated method holds, which its hidden path alone says: no
+## program writes one, so a `Structure` written by hand is never taken for
+## a generated one.
+@derive(Eq, Debug)
+pub enum GeneratedBody:
+    Build
+    Describe
+    Facts
+    Name
+    Walk
+    ## The handle of a variant.
+    Variant(var: usize)
+    ## The handle of a member of a variant.
+    Field(var: usize, member: usize)
+    ## The member directory of a variant.
+    Members(var: usize)
+    ## The variant directory.
+    Choices
+
+pub fn generated_body(names: &Names, def: u32) -> GeneratedBody?:
+    let .Some(what) = names.paths.segment(def).strip_prefix("structure ") else:
+        return .None
+    words := [for w in what.split(" ") => w]
+    match (words[0], words.len()):
+        ("build", 1) => .Some(.Build)
+        ("describe", 1) => .Some(.Describe)
+        ("facts", 1) => .Some(.Facts)
+        ("name", 1) => .Some(.Name)
+        ("walk", 1) => .Some(.Walk)
+        ("choices", 1) => .Some(.Choices)
+        ("members", 2) => .Some(.Members(index(words[1])?))
+        ("handle", 2) => .Some(.Variant(index(words[1])?))
+        ("handle", 3) => .Some(.Field(index(words[1])?, index(words[2])?))
+        _ => .None
+
+fn index(text: string) -> usize?:
+    text.parse::[usize]().ok()
+
+## The method of `Structure` whose generated family holds the supplied
+## method `method`: itself, or one that calls that factory.
+pub fn supplied_root(cx: &Cx, method: u32) -> u32?:
+    names := cx.names
+    st := names.known.structure
+    parent := names.paths.parent(method)
+    if parent == st:
+        return if method_name(cx, method).is_some(): .Some(method) else: .None
+    if parent != hidden_method(names, st, "tuple"):
+        return .None
+    match generated_body(names, method)?:
+        .Variant(_) => .Some(names.child(st, MEMBER, "walk"))
+        .Field(_, _) => .Some(names.child(st, MEMBER, "walk"))
+        .Members(_) => .Some(names.child(st, MEMBER, "build"))
+        .Choices => .Some(names.child(st, MEMBER, "build"))
+        _ => .None

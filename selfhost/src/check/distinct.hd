@@ -1,0 +1,130 @@
+## A value where a closure of another literal is expected: each literal has a
+## type of its own (`fn.closure.type.distinct`,
+## `crates/hd_check/src/closure_sources.rs`). The error says where both are and
+## what to write, which is the function type that both go to.
+##
+## Cost: one entry of a map for each closure of a module, and for an error the
+## nodes around its two closures.
+use pkg.check.body.Ck
+use pkg.check.caller.place
+use pkg.check.repair.{bare, bound_by, value_of}
+use pkg.check.report.{above, report, shown}
+use pkg.syntax.kind.{ASSIGNMENT_STMT, BINDING_EXPR, BINDING_PATTERN, CLOSURE_EXPR, LET_STMT}
+use pkg.syntax.lexer.Fix
+
+# The literal of this module whose type is `t`.
+fn literal(ck: &mut Ck, t: u32) -> usize?:
+    let .Closure(item, sub, _, _, _, _) = ck.names.pool.get(t) else:
+        return .None
+    ck.m.closures.get(&(item, sub)).copied()
+
+fn location(ck: &mut Ck, n: usize) -> string:
+    let (line, column) = place(ck, ck.src.span(n).lo)
+    "${ck.m.file}:$line:$column"
+
+# The name of the binding with no written type that the literal `n` fills.
+fn named_by(ck: &Ck, n: usize) -> string?:
+    binding := above(ck)[n]
+    kids := ck.src.children(binding)
+    if (
+        ![LET_STMT, BINDING_EXPR].contains(&ck.src.kind(binding))
+        || kids.len() != 2
+        || ck.src.kind(kids[0]) != BINDING_PATTERN
+    ):
+        return .None
+    .Some(ck.src.text(ck.src.name(kids[0])?))
+
+# The name of the local with no written type that the value `n` is assigned to.
+fn assigned(ck: &Ck, n: usize) -> string?:
+    over := above(ck)[n]
+    if ck.src.kind(over) != ASSIGNMENT_STMT:
+        return .None
+    target := ck.parts(over)[0]
+    let (written, _) = bound_by(ck, target)?
+    if target == n || written.is_some():
+        return .None
+    .Some(ck.src.text(ck.first(target)))
+
+## Reports the value at `n`, of the type `got`, where the closure type `want`
+## is expected, both solved. `shared` when both are of one type parameter.
+## False when the first literal is another module's or both are one, which
+## another error says.
+pub fn distinct(ck: &mut Ck, got: u32, want: u32, n: usize, shared: bool) -> bool:
+    let .Closure(_, _, _, sig, _, _) = ck.names.pool.get(want) else:
+        return false
+    let .Some(first) = literal(ck, want) else:
+        return false
+    signature := shown(ck, sig)
+    let second = literal(ck, got)
+    if second.is_none():
+        # One checked as the first one's function type has that type.
+        written := value_of(ck, n).map(fn(v): bare(ck, v))
+        second = written.filter(fn(v): ck.src.kind(*v) == CLOSURE_EXPR)
+    let .Some(other) = second else:
+        name := named_by(ck, first)
+        if shared || name.is_none():
+            return false
+        f := name.unwrap_or("")
+        says := "`$f` holds a closure, whose type is its own, so it cannot take this ${shown(ck, got)} value"
+        report(ck, "type-mismatch", n, says)
+        advise(ck, "annotate `$f` with the function type both values coerce to: `$f: $signature`")
+        return true
+    if other == first:
+        return false
+    cause := if shared:
+        "two different closures for one type parameter; each closure has its own type"
+    else:
+        "two different closures have distinct types"
+    let (one, two) = (location(ck, first), location(ck, other))
+    report(ck, "type-mismatch", n, "$cause (the first at $one, this one at $two)")
+    let name: string? = .None
+    if !shared:
+        name = named_by(ck, first).or(assigned(ck, n))
+    advice := match name:
+        .Some(f) => "annotate `$f` with the function type both closures coerce to: `$f: $signature`"
+        .None =>
+            "declare the parameter as `$signature`, or give the second closure its own type parameter"
+    advise(ck, advice)
+    true
+
+# Adds a repair that is no one edit: a declaration may be another's to change.
+fn advise(ck: &mut Ck, message: string) -> void:
+    match ck.m.reports.rows.last_mut():
+        .Some(row) => row.fixes.push(Fix { message, exact: false, edits: [] })
+        .None => pass
+
+tests:
+    use pkg.check.report.errors
+    use std.testing.assert_equal
+
+    it("says where the two closures are, and what to write"):
+        # fn.closure.type.distinct
+        head := "fn both[F](a: F, b: F) -> void: pass\n\nfn same[F](f: F) -> F: f\n\nfn named(n: i32) -> i32: n\n\n"
+        one := "fn(n: i32) -> i32: n"
+        for (body, says) in [
+            (
+                "let g = $one\n    g = $one",
+                "9 type-mismatch: two different closures have distinct types (the first at :8:13, this one at :9:9)",
+            ),
+            (
+                "let g = $one\n    g = named",
+                "9 type-mismatch: `g` holds a closure, whose type is its own, so it cannot take this fn(i32) -> i32 value",
+            ),
+            (
+                "let g = same($one)\n    g = $one",
+                "9 type-mismatch: two different closures have distinct types (the first at :8:18, this one at :9:9)",
+            ),
+            (
+                "both($one, $one)",
+                "8 type-mismatch: two different closures for one type parameter; each closure has its own type (the first at :8:10, this one at :8:32)",
+            ),
+            (
+                "both(same($one), same($one))",
+                "8 type-mismatch: two different closures for one type parameter; each closure has its own type (the first at :8:15, this one at :8:43)",
+            ),
+        ]:
+            assert_equal(
+                errors("${head}fn f() -> void:\n    $body\n").split("\n").next(),
+                .Some(says),
+                reason=body,
+            )

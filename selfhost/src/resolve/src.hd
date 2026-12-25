@@ -60,6 +60,19 @@ impl Src:
     pub fn end(&self, node: usize) -> usize:
         self.parse.tree.end(node)
 
+    ## The nodes that hold `node`, the root first. Cost: the children on
+    ## the way down.
+    pub fn above(&self, node: usize) -> List[usize]:
+        let mut path: List[usize] = []
+        let at: usize = 0
+        while at != node:
+            path.push(at)
+            # A child holds the nodes up to its end, in preorder.
+            let .Some(next) = self.children(at).find(fn(c): node < self.end(*c)) else:
+                break
+            at = next
+        path
+
     ## The first child of `kind`.
     pub fn child(&self, node: usize, kind: u16) -> usize?:
         let c = node + 1
@@ -112,10 +125,21 @@ impl Src:
     ## The first direct identifier token (`NodeRef::name`).
     pub fn name(&self, node: usize) -> u32?:
         for t in self.direct_tokens(node):
-            k := self.parse.tokens.kind[usize(t)]
-            if k == IDENT || k == RAW_IDENT:
+            if self.is_ident(t):
                 return .Some(t)
         .None
+
+    ## The direct identifier tokens.
+    pub fn idents(&self, node: usize) -> List[u32]:
+        let mut out = self.direct_tokens(node)
+        out.retain(fn(t): self.is_ident(*t))
+        out
+
+    ## Whether the token `t` is an identifier, plain or raw
+    ## (`lex.raw.token`).
+    pub fn is_ident(&self, t: u32) -> bool:
+        kind := self.tkind(t)
+        kind == .Some(IDENT) || kind == .Some(RAW_IDENT)
 
     ## The first identifier token anywhere in the node (`Src::first_ident`).
     pub fn first_ident(&self, node: usize) -> u32?:

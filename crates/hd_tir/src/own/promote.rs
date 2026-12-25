@@ -465,7 +465,7 @@ pub fn promotable_args_in(b: &Body, call: usize, facts: &Promotion) -> u64 {
     if !matches!(b.tags[call], Tag::Call | Tag::DefaultCall) || facts.suspends {
         return 0;
     }
-    let args = crate::inline::arguments(b, call);
+    let args = b.call_args(call);
     arg_mask(args, |_, v| {
         census_work(1);
         Ref(v)
