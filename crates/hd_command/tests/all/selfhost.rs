@@ -194,8 +194,9 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
         assert!(ported.status.success(), "{ported:?}");
         assert_eq!(String::from_utf8_lossy(&ported.stdout), "216 14 -3 17\n");
         let report = std::fs::read_to_string(&work).unwrap();
-        // For each call its request in and its answer out.
-        assert_eq!(past_the_parser(&report), (2, 4), "{report}");
+        // An instance for the units and one for the module. Each asks for its
+        // job and gets it, answers, asks for another and gets none.
+        assert_eq!(past_the_parser(&report), (2, 10), "{report}");
         assert!(counter(&report, "stage_units") > 0, "{report}");
     }
 }
@@ -208,9 +209,10 @@ fn a_link_gives_the_same_module_on_any_number_of_threads() {
     let dir = empty_package("threads");
     let step = include_str!("programs/selfhost/long_step.hd");
     let steps = 600;
-    let mut main: String = (0..steps)
-        .map(|k| step.replace("NUMBER", &k.to_string()))
-        .collect();
+    let mut main = "use std.meta.inline\n\n".to_owned();
+    for k in 0..steps {
+        main.push_str(&step.replace("NUMBER", &k.to_string()));
+    }
     main.push_str("\npub fn main() -> void $ Console:\n    let mut all: List[i64] = [1, 2, 3]\n");
     for k in 0..steps {
         main.push_str(&format!("    step{k}(&mut all)\n"));
