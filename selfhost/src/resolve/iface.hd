@@ -257,7 +257,7 @@ pub fn encode_names(rows: &List[(string, string)]) -> List[u8]:
         w.str(name)
     w.bytes
 
-fn encode_paths(w: &mut Writer, paths: &List[string]) -> void:
+pub fn encode_paths(w: &mut Writer, paths: &List[string]) -> void:
     w.len(paths.len())
     for p in paths:
         w.str(*p)
@@ -469,17 +469,28 @@ fn uses_hash(h: Hash128, uses: &List[u8]) -> Hash128:
     w.bytes.extend(uses.clone())
     finish(&w)
 
-## The interface a dependent unit reads of a resolved one.
+## The interface a dependent unit reads of a resolved one: what
+## [`decode_iface`] makes of the entry `out`, whose items it shares.
 pub fn unit_iface(unit: &UnitIn, built: &UnitOut, out: &(IfaceOut?)) -> Iface:
     let mut i = built.names.iface()
     i.modules = [for m in &unit.mods => m.path]
+    let mut items: List[*Item] = []
     match out:
-        .Some(o) => i.deep = o.deep
-        .None => pass
-    for list in &built.modules:
-        for it in list:
-            if !i.items.contains_key(&it.def):
-                i.keep(*it)
+        .Some(o) =>
+            i.deep = o.deep
+            items = o.items.clone()
+        # An entry with no wire form, which only the views go on without.
+        .None =>
+            for list in &built.modules:
+                items.extend(list.clone())
+    for it in items:
+        if i.items.contains_key(&it.def):
+            continue
+        i.keep(it)
+        if it.of_trait():
+            i.of_traits.push(it.def)
+        else if it.trait_less():
+            i.without_trait.push(it.def)
     i
 
 tests:
