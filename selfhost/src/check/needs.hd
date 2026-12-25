@@ -10,13 +10,17 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.body.{Checked, Ck, Declined, Member, Module, Spot, Through, Value, withdraw}
 use pkg.check.bounds.CHOICE_TRAIT_VALUE
+use pkg.check.report.{REFUSED, Refusal, in_order, report, shown}
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.{Edge, Uses, at_args, least_rows, through}
 use pkg.resolve.assoc.with_super_bindings
+use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{Head, IMPL as IMPL_HEAD, body_nodes}
 use pkg.resolve.item.{FnSig, Generic, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.lower.trait_value
+use pkg.resolve.names.Names
 use pkg.resolve.scope.{ITEM, ModuleScope}
+use pkg.resolve.show.show_ty
 use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
 use pkg.syntax.kind.{
@@ -25,9 +29,10 @@ use pkg.syntax.kind.{
     CONTEXT_EXPR,
     NAME_EXPR,
     PARAMETER,
+    REQUIREMENT_ROW,
     SPREAD_EXPR,
 }
-use pkg.tir.body.{Callee, L_ASSIGNED, L_CAPTURED, L_READ, Providers, READ_USE}
+use pkg.tir.body.{word, Callee, L_ASSIGNED, L_CAPTURED, L_READ, Providers, READ_USE}
 use pkg.tir.tag.{
     C_PROVIDER_AS_REF,
     C_REF_AS_PROVIDER,
@@ -56,6 +61,8 @@ pub struct Frame:
     pub row: u32 = EMPTY_ROW
     ## What an `INFERRED` frame's body uses.
     pub used: RowData = RowData { keys: [], params: [] }
+    ## Whether the body is a default's, which has no caller to name a key.
+    pub default: bool = false
 
 # Whether the row parameters of `owner` are the body's own.
 fn owns(ck: &Ck, owner: u32) -> bool:
@@ -103,9 +110,59 @@ pub fn template_named(u: *mut Unit, src: *Src, scope: *ModuleScope, heads: &List
                     _ => pass
     out
 
-## The key `key` must be available (`req.row.set.call`,
+## Reports that `n` needs `what`, which the body's row does not name.
+## In a default it is an error of its own, once for the default
+## (`data.default.requirement-free`, `fn.default.requirement-free`).
+fn missing(ck: &mut Ck, what: string, n: usize) -> Result[void, Declined]:
+    let k = ck.rows.len() - 1
+    while ck.rows[k].kind == WITH:
+        k -= 1
+    if ck.rows[k].default:
+        report(ck, "requirement-in-default", n, "a default cannot use a provider")
+        ck.rows[k].kind = ANY
+        return .Ok(())
+    if k > 0:
+        report(ck, "missing-requirement", n, lacks(what, ""))
+        return .Ok(())
+    # A script's top level takes its keys from its runner.
+    if ck.top.is_some():
+        return .Err("missing-requirement: top level")
+    if unresolved_entry(ck.names, ck.src, ck.node, ck.rows[0].row):
+        return .Err("missing-requirement: row with an unresolved name")
+    note := row_note(ck.names, ck.src, ck.node, ck.rows[0].row)
+    report(ck, "missing-requirement", n, lacks(what, note))
+    .Ok(())
+
+# Whether the row written at the function `node` may name what the resolver
+# reported: it has more entries than `row` has parts.
+fn unresolved_entry(names: *mut Names, src: &Src, node: usize, row: u32) -> bool:
+    let .Some(written) = src.child(node, REQUIREMENT_ROW) else:
+        return false
+    d := names.pool.row_data(row)
+    d.keys.len() + d.params.len() < src.children(written).len()
+
+fn lacks(what: string, note: string) -> string:
+    "this needs $what, which the enclosing function's row does not name$note"
+
+# What the row written at the function `node` stands for, when it names an
+# alias (`req.row.alias.diagnostics`): an entry that is no key's name.
+fn row_note(names: *mut Names, src: &Src, node: usize, row: u32) -> string:
+    let .Some(written) = src.child(node, REQUIREMENT_ROW) else:
+        return ""
+    d := names.pool.row_data(row)
+    let mut keys = [for k in &d.keys => show_ty(names, *k)]
+    for p in &d.params:
+        keys.push(names.param_name(p.owner, p.index))
+    keys.sort()
+    entries := [for c in src.children(written) => src.node_text(c)]
+    if entries.iter().all(fn(e): keys.contains(*e)):
+        return ""
+    expanded := if keys.is_empty(): "\$()" else: "\$ ${keys.join(" + ")}"
+    "; `${src.node_text(written)}` is `$expanded`"
+
+## The key `key` must be available where `n` uses it (`req.row.set.call`,
 ## `Ck::require_key`).
-pub fn require_key(ck: &mut Ck, key0: u32) -> Result[void, Declined]:
+pub fn require_key(ck: &mut Ck, key0: u32, n: usize) -> Result[void, Declined]:
     # An open literal in a key takes its default type here
     # (`types.literal.local.method`).
     key := ck.zonk(key0)?
@@ -122,9 +179,12 @@ pub fn require_key(ck: &mut Ck, key0: u32) -> Result[void, Declined]:
             return .Ok(())
         if kind == DECLARED:
             break
-    .Err("missing requirement")
+    if ck.names.pool.has_poison(key):
+        return .Err("type of an error")
+    what := "`\$ ${shown(ck, key)}`"
+    missing(ck, what, n)
 
-fn require_param(ck: &mut Ck, p: &RowParam) -> Result[void, Declined]:
+fn require_param(ck: &mut Ck, p: &RowParam, n: usize) -> Result[void, Declined]:
     let k = ck.rows.len()
     while k > 0:
         k -= 1
@@ -138,11 +198,12 @@ fn require_param(ck: &mut Ck, p: &RowParam) -> Result[void, Declined]:
             return .Ok(())
         if kind == DECLARED:
             break
-    .Err("missing requirement")
+    what := "the row `\$ ${ck.names.param_name(p.owner, p.index)}`"
+    missing(ck, what, n)
 
 ## Every key and row parameter of `row`, as this body sees it, must be
-## available (`Ck::check_row`).
-pub fn check_row(ck: &mut Ck, row0: u32) -> Result[void, Declined]:
+## available to the call `n` (`Ck::check_row`).
+pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
     row := ck.infer.resolve_row(&mut ck.names.pool, row0)
     if row == EMPTY_ROW:
         return .Ok(())
@@ -150,7 +211,7 @@ pub fn check_row(ck: &mut Ck, row0: u32) -> Result[void, Declined]:
     for key in &d.keys:
         if ck.names.pool.trait_value(*key).is_none():
             return .Err("key that names no trait")
-        require_key(ck, *key)?
+        require_key(ck, *key, n)?
         # The call would take a projection of the provider
         # (`providers::finalize`).
         solved := ck.zonk(*key)?
@@ -159,7 +220,7 @@ pub fn check_row(ck: &mut Ck, row0: u32) -> Result[void, Declined]:
     for p in &d.params:
         if !owns(ck, p.owner):
             return .Err("row of an uninstantiated callee")
-        require_param(ck, p)?
+        require_param(ck, p, n)?
     .Ok(())
 
 # Whether the key `have` supplies `want`, which may solve a variable in
@@ -265,7 +326,7 @@ pub fn row_at(ck: &mut Ck, c: &Member, vars: &List[u32], written: u32) -> u32?:
     .Some(at_args(&mut ck.names.pool, &edge, row))
 
 ## The needs of a call of `c`, whose row is `written` and whose type
-## arguments are `vars` (`Ck::call_row`, `Ck::callee_row`). A row variable
+## arguments are `vars`, at `n` (`Ck::call_row`, `Ck::callee_row`). A row variable
 ## that no argument fixed is the empty row (`req.row.least.examples`).
 pub fn call_needs(
     ck: &mut Ck,
@@ -273,6 +334,7 @@ pub fn call_needs(
     gs: &List[Generic],
     vars: &List[u32],
     written: u32,
+    n: usize,
 ) -> Result[void, Declined]:
     for k in 0..gs.len():
         if gs[k].row && ck.is_open(vars[k]):
@@ -282,12 +344,12 @@ pub fn call_needs(
         return .Ok(())
     edge := edge_of(ck, c, vars)
     if ck.m.open_rows.contains(&c.def):
-        return open_needs(ck, edge)
-    check_row(ck, at_args(&mut ck.names.pool, &edge, written))
+        return open_needs(ck, edge, n)
+    check_row(ck, at_args(&mut ck.names.pool, &edge, written), n)
 
 # A call of a function whose row is found with this body's
 # (`Ck::proxy_requirement`).
-fn open_needs(ck: &mut Ck, edge: Edge) -> Result[void, Declined]:
+fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
     let mut minus = RowData { keys: [], params: [] }
     let k = ck.rows.len()
     while k > 0:
@@ -301,18 +363,18 @@ fn open_needs(ck: &mut Ck, edge: Edge) -> Result[void, Declined]:
             minus.params.extend(d.params)
             continue
         # A closure's row is part of its type, which is needed now.
-        if k > 0:
+        if k > 0 || f.default:
             let .Some(row) = row_now(ck, edge.callee) else:
                 return .Err("closure that calls a function of its own group")
-            return check_row(ck, at_args(&mut ck.names.pool, &edge, row))
+            return check_row(ck, at_args(&mut ck.names.pool, &edge, row), n)
         let mut e = edge
         e.minus = ck.names.pool.row(&minus)
         if f.kind == INFERRED:
             ck.uses.edges.push(e)
         else:
-            ck.uses.waits.push((e, f.row))
+            ck.uses.waits.push((e, f.row, ck.syn(n)))
         return .Ok(())
-    .Err("missing requirement")
+    .Err("call without a row")
 
 ## The least row of the function `def`, which writes none, when it and each
 ## one its row depends on are checked (`results::row_now`). Cost: the edges
@@ -356,15 +418,18 @@ pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
 ## What the body needs, once its types are solved: each call once.
 pub fn taken_uses(ck: &mut Ck) -> Result[Uses, Declined]:
     base := &mut ck.rows[0]
-    let mut out = Uses { used: replace(&mut base.used, RowData { keys: [], params: [] }) }
+    let mut out = Uses {
+        used: replace(&mut base.used, RowData { keys: [], params: [] }),
+        node: if ck.top.is_some(): NONE else: word(ck.node)
+    }
     let mut edges: Set[Edge] = Set::new()
     for e in replace(&mut ck.uses.edges, []):
         solved := solved_edge(ck, e)?
         if edges.insert(solved.clone()):
             out.edges.push(solved)
-    let mut waits: Set[(Edge, u32)] = Set::new()
-    for (e, row) in replace(&mut ck.uses.waits, []):
-        solved := (solved_edge(ck, e)?, row)
+    let mut waits: Set[(Edge, u32, u32)] = Set::new()
+    for (e, row, n) in replace(&mut ck.uses.waits, []):
+        solved := (solved_edge(ck, e)?, row, n)
         if waits.insert(solved.clone()):
             out.waits.push(solved)
     .Ok(out)
@@ -388,6 +453,7 @@ fn solved_list(ck: &mut Ck, list: u32) -> Result[u32, Declined]:
 ## body the port did not take.
 pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     withdraw(out)
+    src := m.src
     u := &mut *m.u
     keys := &mut *m.keys
     let mut group: List[u32] = []
@@ -414,20 +480,33 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     for c in &mut *out:
         if c.body.is_err():
             continue
+        let mut said = Diags::new()
         let why: string? = .None
         for e in &c.uses.edges:
             callee := rows.get(&e.callee).copied().unwrap_or(EMPTY_ROW)
             if !exact(u, keys, e, callee):
                 why = .Some("provider of a narrower key")
-        for (e, row) in &c.uses.waits:
+        for (e, row, n) in &c.uses.waits:
             let .Some(callee) = rows.get(&e.callee).copied() else:
                 why = .Some("callee left to Rust")
                 break
             need := through(u, keys, &e, callee)
-            if !keys.entails(u, row, need):
-                why = .Some("missing requirement")
-            else if !exact(u, keys, &e, callee) || !lists(u, row, need):
-                why = .Some("provider of a narrower key")
+            if keys.entails(u, row, need):
+                if !exact(u, keys, &e, callee) || !lists(u, row, need):
+                    why = .Some("provider of a narrower key")
+            else if c.uses.node == NONE:
+                # A script's top level takes its keys from its runner.
+                why = .Some("missing-requirement: top level")
+            else if unresolved_entry(u.names, src, usize(c.uses.node), row):
+                why = .Some("missing-requirement: row with an unresolved name")
+            else:
+                lacking(u, keys, src, &mut said, (c.uses.node, usize(n)), row, need)
+        if said.len() != 0:
+            in_order(&mut said.rows)
+            c.body = .Err(REFUSED)
+            c.refusal = Refusal { rows: said.rows }
+            failed = true
+            continue
         match why:
             .Some(w) =>
                 c.body = .Err(w)
@@ -435,6 +514,32 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
             .None => pass
     if failed:
         withdraw(out)
+
+# Reports what the call `n` of a function without a written row needs and
+# `row`, that of the calling function `node`, does not supply.
+fn lacking(
+    u: &mut Unit,
+    keys: &mut RowKeys,
+    src: *Src,
+    said: &mut Diags,
+    at: (u32, usize),
+    row: u32,
+    need: u32,
+) -> void:
+    let (node, n) = at
+    index := keys.index(u, row)
+    have := u.names.pool.row_data(row).params
+    d := u.names.pool.row_data(need)
+    let mut lacked: List[string] = []
+    for k in &d.keys:
+        if index.supplier(&u.names.pool, *k).is_none():
+            lacked.push("`\$ ${show_ty(u.names, *k)}`")
+    for p in &d.params:
+        if !have.contains(p):
+            lacked.push("the row `\$ ${u.names.param_name(p.owner, p.index)}`")
+    note := row_note(u.names, src, usize(node), row)
+    for what in lacked:
+        said.error("missing-requirement", src.span(n), lacks(what, note))
 
 # Whether the blocks around the call `e` list each key they supply of its
 # callee's row, `row`: the call takes no projection of a provider.
@@ -595,7 +700,7 @@ pub fn context_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined
 
 fn provider_get(ck: &mut Ck, kn: usize, n: usize, counted: bool) -> Result[Value, Declined]:
     let (key, def) = key_node(ck, kn)?
-    require_key(ck, key)?
+    require_key(ck, key, kn)?
     supplier := selected(ck, key)
     let .Some((of, _)) = ck.names.pool.trait_value(supplier) else:
         return .Err("key that names no trait")
@@ -864,8 +969,8 @@ tests:
             ("pub fn f() -> i32 $ A:\n    \$.use(A).a()", "taken"),
             ("pub fn f() -> i32 $ B:\n    \$.use(A).a()", "taken"),
             ("pub fn f() -> i32 $ B:\n    \$.use(B).a()", "taken"),
-            ("pub fn f() -> i32:\n    \$.use(A).a()", "missing requirement"),
-            ("pub fn f() -> i32 $ A:\n    \$.use(B).b()", "missing requirement"),
+            ("pub fn f() -> i32:\n    \$.use(A).a()", "refused"),
+            ("pub fn f() -> i32 $ A:\n    \$.use(B).b()", "refused"),
             ("pub fn f() -> i32:\n    \$.with(A = S { x: 1 }):\n        \$.use(A).a()", "taken"),
             ("pub fn f(s: *mut S) -> i32:\n    \$.with(B = s):\n        \$.use(A).a()", "taken"),
         ]:
@@ -877,7 +982,7 @@ tests:
 
     it("finds the least row of a function that writes none"):
         assert_equal(verdict(chain(" \$ A", "a1()")), "taken")
-        assert_equal(verdict(chain("", "a1()")), "missing requirement")
+        assert_equal(verdict(chain("", "a1()")), "refused")
         assert_equal(verdict(chain("", "\$.with(A = S { x: 1 }):\n        a1()")), "taken")
         # The call would take a view of the provider of `B`.
         assert_equal(verdict(chain(" \$ B", "a1()")), "provider of a narrower key")
@@ -885,7 +990,7 @@ tests:
     it("finds the rows of functions that call each other"):
         source := "${keys()}fn even(n: i32) -> i32:\n    if n == 0:\n        return \$.use(A).a()\n    odd(n - 1)\n\nfn odd(n: i32) -> i32:\n    if n == 0:\n        return 1\n    even(n - 1)\n"
         assert_equal(verdict("$source\npub fn f() -> i32 \$ A:\n    odd(3)\n"), "taken")
-        assert_equal(verdict("$source\npub fn f() -> i32:\n    odd(3)\n"), "missing requirement")
+        assert_equal(verdict("$source\npub fn f() -> i32:\n    odd(3)\n"), "refused")
         let (bodies, _) = checked_alone(source)
         assert_equal([for c in &bodies if c.row != EMPTY_ROW => c.body.is_ok()], [true, true])
 

@@ -273,7 +273,7 @@ pub fn closure_value(
     let mut decides = Frame { kind: INFERRED }
     if p.row.is_some() || p.upto.is_some():
         # A default uses no provider (`fn.default.requirement-free`).
-        decides = Frame { kind: DECLARED, row: written }
+        decides = Frame { kind: DECLARED, row: written, default: p.upto.is_some() }
     ck.rows.push(decides)
     entry := ck.paths.here()
     ck.suspends.push(suspends)
@@ -693,7 +693,7 @@ pub fn call_with(
             if ck.shallow(at) == NEVER || ck.shallow(at) == VOID:
                 return .Err("argument without a value")
             refs.push(ck.coerce(r, at, formals[k], args[k])?)
-    check_row(ck, row)?
+    check_row(ck, row, n)?
     let callee = f
     # A value that does not copy is read where it is called
     # (`Ck::late_callee`).

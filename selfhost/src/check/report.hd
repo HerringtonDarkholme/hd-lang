@@ -25,6 +25,15 @@ use pkg.check.body.{Ck, Declined, Module}
 use pkg.resolve.diag.{Diag, Diags}
 use pkg.resolve.show.show_ty
 use pkg.syntax.kind.{
+    UNARY_EXPR,
+    POWER_EXPR,
+    ADDITIVE_EXPR,
+    MULTIPLICATIVE_EXPR,
+    SHIFT_EXPR,
+    BITWISE_AND_EXPR,
+    BITWISE_OR_EXPR,
+    BITWISE_XOR_EXPR,
+    COMPARISON_EXPR,
     ARGUMENT,
     ARGUMENT_LIST,
     ASSIGNMENT_STMT,
@@ -52,7 +61,7 @@ use pkg.syntax.kind.{
     WHILE_EXPR,
 }
 use pkg.syntax.lexer.{Edit, Fix}
-use pkg.tir.tag.C_IDENTITY
+use pkg.tir.tag.{C_IDENTITY, POISON as ERROR_TAG}
 use pkg.tir.body.word
 use pkg.types.intern.NONE
 use pkg.types.pool.{
@@ -60,6 +69,8 @@ use pkg.types.pool.{
     I16,
     I32,
     I8,
+    NEVER,
+    POISON,
     TyData,
     U16,
     U32,
@@ -225,16 +236,37 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
     for t in [g, w]:
         if ck.names.pool.has_infer(t) && !(ck.is_open(t) && ck.class(t) != GENERAL):
             return .Err("type-mismatch: type still open")
-    # A range's bounds have codes of their own.
-    if position(ck, n) == "range bound":
-        return .Err("mixed-signedness: range bound")
+    what := position(ck, n)
+    operand := what == "operand" || what == "range bound"
     # What a value is, by its head alone: two of different heads differ
     # whatever their parts are.
     match (ck.names.pool.get(g), ck.names.pool.get(w)):
+        # Two operands have one type, so neither is converted to the other's
+        # (`types.num.binary.no-mix`, `expr.range.bound.signedness`).
+        (.Prim(a), .Prim(b)) if (
+            operand
+            && is_integer(a)
+            && is_integer(b)
+            && is_unsigned(a) != is_unsigned(b)
+        ) =>
+            to := shown(ck, w)
+            value := ck.src.node_text(n)
+            hint := if a == USIZE || b == USIZE:
+                "use `0` for a `usize` counter, or write `$to($value)` for this operand"
+            else:
+                "convert this operand explicitly with `$to($value)`"
+            report(
+                ck,
+                "mixed-signedness",
+                n,
+                "in $what: expected $to, found ${shown(ck, g)}; $hint",
+            )
+            convert_fix(ck, w, n, false)
+            return .Ok(())
         (.Prim(a), .Prim(b)) =>
             match fit(a, b):
+                .Narrower if operand => pass
                 .Narrower =>
-                    what := position(ck, n)
                     to := shown(ck, w)
                     report(
                         ck,
@@ -243,10 +275,11 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
                         "converting to a narrower type in $what: expected $to, found ${shown(ck, g)}; write the conversion",
                     )
                     return .Ok(())
+                .Unknown if operand => pass
                 .Unknown => return .Err("implicit-narrowing: `usize` and a type of its size")
                 .Wider =>
                     plain_mismatch(ck, g, w, n)
-                    convert_fix(ck, w, n)
+                    convert_fix(ck, w, n, true)
                     return .Ok(())
                 .Unrelated => pass
         (.TraitValue(_, _, _), _) => return .Err("type-mismatch: trait value")
@@ -254,7 +287,13 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
         (.Ref(_, _, _), .Ref(_, _, _)) => return .Err("type-mismatch: two references")
         # What mends these is offered with the error: a borrow or a `push`.
         (_, .Ref(_, _, _)) => return .Err("type-mismatch: a value for a reference")
-        (.Adt(a, _), .Adt(b, _)) if a == b => return .Err("type-mismatch: type arguments")
+        # Arguments that a variance step would convert are an error of their
+        # own (`types.variance.no-insertion`).
+        (.Adt(a, _), .Adt(b, _)) if (
+            a == b
+            && [g, w].iter().any(fn(t): ck.names.pool.has_ref(*(*t)) || ck.names.pool.has_fn(*(*t)))
+        ) =>
+            return .Err("type-mismatch: type arguments")
         (a, b) if callable(&a) && callable(&b) => return .Err("type-mismatch: two functions")
         _ => pass
     # A call without its `!`, and a `Result` without `.ok()`.
@@ -268,6 +307,111 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
     plain_mismatch(ck, g, w, n)
     .Ok(())
 
+## What stands for a value that an error at `n` leaves without a type, once
+## that error is reported.
+pub fn error_value(ck: &mut Ck, n: usize) -> (u32, u32):
+    (ck.b.emit(ERROR_TAG, NONE, NONE, POISON, ck.syn(n)), POISON)
+
+## Whether `t` is the type of a value that a reported error leaves without
+## one: nothing is reported of it.
+pub fn spoiled(ck: &Ck, t: u32) -> bool:
+    erring(ck) && ck.shallow(t) == POISON
+
+# Whether the known type `t` may be named in an error of its own.
+fn settled_type(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
+    found := ck.infer.resolve(&mut ck.names.pool, t)
+    pool := &ck.names.pool
+    if pool.has_poison(found) || pool.has_assoc(found) || pool.has_opaque(found):
+        return .Err("type-mismatch: projection or opaque type")
+    if pool.has_infer(found) && !(ck.is_open(found) && ck.class(found) != GENERAL):
+        return .Err("type-mismatch: type still open")
+    .Ok(found)
+
+## The value at `n`, `what` in the words of the message, has the type `t`,
+## which is not unsigned (`expr.shift.count-unsigned`,
+## `expr.power.int.exponent`).
+pub fn not_unsigned(ck: &mut Ck, t: u32, n: usize, what: string) -> Result[void, Declined]:
+    found := settled_type(ck, t)?
+    if ck.ref_inner(found).is_some():
+        return .Err("type-mismatch: a reference as a count")
+    report(ck, "type-mismatch", n, "$what must be unsigned, found ${shown(ck, found)}")
+    .Ok(())
+
+## The base of the power `n` has the type `t`, which is no number.
+pub fn power_base(ck: &mut Ck, t: u32, n: usize) -> Result[(u32, u32), Declined]:
+    found := settled_type(ck, t)?
+    if found == NEVER || ck.ref_inner(found).is_some():
+        return .Err("power base")
+    # A parameter's bounds may make it a number.
+    match ck.names.pool.get(found):
+        .Param(_, _) => return .Err("power base")
+        _ => pass
+    report(ck, "type-mismatch", n, "`**` takes integers or floats, found ${shown(ck, found)}")
+    .Ok(error_value(ck, n))
+
+## The body ends at `n` without a value of its result type `want`
+## (`fn.body.value-less-fallthrough`).
+pub fn no_result(ck: &mut Ck, want: u32, n: usize) -> Result[void, Declined]:
+    to := settled_type(ck, want)?
+    report(
+        ck,
+        "missing-return-value",
+        n,
+        "this path ends without a ${shown(ck, to)} value; end it with one, with a `return` or with an `else`",
+    )
+    .Ok(())
+
+## `?` at `n` on a value of the type `t` in a function whose result is `ret`,
+## which do not go together (`expr.try`).
+pub fn no_propagation(ck: &mut Ck, t: u32, ret: u32, n: usize) -> Result[(u32, u32), Declined]:
+    if !spoiled(ck, t) && !spoiled(ck, ret):
+        of := settled_type(ck, t)?
+        to := settled_type(ck, ret)?
+        report(
+            ck,
+            "invalid-result-propagation",
+            n,
+            "`?` needs a Result or an optional in a function returning one; this is ${shown(ck, of)} in a function returning ${shown(ck, to)}",
+        )
+    .Ok(error_value(ck, n))
+
+## The value at `n`, of the type `got`, has no common type with those before
+## it, whose place has the type `var` so far (`types.lct.no-common`). Declines
+## types that may meet by a conversion that this port does not make.
+pub fn no_common_type(ck: &mut Ck, got: u32, var: u32, n: usize) -> Result[void, Declined]:
+    here := ck.infer.resolve(&mut ck.names.pool, got)
+    before := ck.infer.resolve(&mut ck.names.pool, var)
+    if ck.names.pool.has_poison(here) || ck.names.pool.has_poison(before):
+        return .Ok(())
+    what := position(ck, n)
+    match (ck.names.pool.get(before), ck.names.pool.get(here)):
+        (.Closure(_, _, _, sig, _, _), .Closure(_, _, _, _, _, _)) =>
+            signature := shown(ck, sig)
+            report(
+                ck,
+                "no-common-type",
+                n,
+                "in $what: two different closures have distinct types, so they have no common type; declare the function type both coerce to, `$signature`, where the value's type is written",
+            )
+            return .Ok(())
+        _ => pass
+    for t in [here, before]:
+        if ck.names.pool.has_ref(t) || ck.names.pool.has_fn(t):
+            return .Err("no-common-type: references or functions")
+        if ck.names.pool.has_assoc(t) || ck.names.pool.has_opaque(t):
+            return .Err("no-common-type: projection or opaque type")
+        if ck.names.pool.has_infer(t) && !(ck.is_open(t) && ck.class(t) != GENERAL):
+            return .Err("no-common-type: type still open")
+    first := shown(ck, before)
+    second := shown(ck, here)
+    report(
+        ck,
+        "no-common-type",
+        n,
+        "in $what: $first and $second have no common type; write the type you mean, as in `let x: T = ...`",
+    )
+    .Ok(())
+
 fn plain_mismatch(ck: &mut Ck, g: u32, w: u32, n: usize) -> void:
     what := position(ck, n)
     to := shown(ck, w)
@@ -275,7 +419,7 @@ fn plain_mismatch(ck: &mut Ck, g: u32, w: u32, n: usize) -> void:
 
 # The fix of a value that a wider type of its family holds
 # (`types.num.no-implicit.fix`): the conversion around it.
-fn convert_fix(ck: &mut Ck, want: u32, n: usize) -> void:
+fn convert_fix(ck: &mut Ck, want: u32, n: usize, exact: bool) -> void:
     ty := shown(ck, want)
     kind := ck.src.kind(n)
     whole := ck.src.span(n)
@@ -292,7 +436,7 @@ fn convert_fix(ck: &mut Ck, want: u32, n: usize) -> void:
         .push(
             Fix {
                 message: "convert the value with `$ty(...)`",
-                exact: true,
+                exact,
                 edits: [
                     Edit { lo: at.lo, hi: at.lo, text: open },
                     Edit { lo: at.hi, hi: at.hi, text: ")" },
@@ -313,6 +457,15 @@ let PLACES: List[(u16, string)] = [
     (WHILE_EXPR, "condition"),
     (MATCH_GUARD, "condition"),
     (LOGICAL_AND_EXPR, "operand"),
+    (UNARY_EXPR, "operand"),
+    (POWER_EXPR, "operand"),
+    (ADDITIVE_EXPR, "operand"),
+    (MULTIPLICATIVE_EXPR, "operand"),
+    (SHIFT_EXPR, "operand"),
+    (BITWISE_AND_EXPR, "operand"),
+    (BITWISE_OR_EXPR, "operand"),
+    (BITWISE_XOR_EXPR, "operand"),
+    (COMPARISON_EXPR, "operand"),
     (LOGICAL_OR_EXPR, "operand"),
     (ARGUMENT, "argument"),
     (NAMED_ARGUMENT, "argument"),
@@ -426,6 +579,102 @@ tests:
             """2 type-mismatch: in condition: expected bool, found i32
 3 type-mismatch: in condition: expected bool, found i32
 4 type-mismatch: in binding: expected bool, found an integer literal""",
+        )
+
+    it("reports what a body needs and its row does not name"):
+        head := "trait A:\n    fn a(&self) -> i32\n\ntrait B:\n    fn b(&self) -> i32\n\ntype Both = \$ A + B\n\n"
+        # The errors without their lines.
+        said := fn(body: string) -> string:
+            let mut out: List[string] = []
+            for l in errors("$head$body\n").split("\n"):
+                out.push(l.split_once(" ").map(fn(p): p._1).unwrap_or(l))
+            out.join("\n")
+        needs := fn(key: string, note: string):
+            "missing-requirement: this needs `\$ $key`, which the enclosing function's row does not name$note"
+        assert_equal(said("pub fn f() -> i32:\n    \$.use(A).a()"), needs("A", ""))
+        # A call reports each key it lacks, and each call its own.
+        assert_equal(
+            said("pub fn g() -> i32 \$ A + B: \$.use(A).a()\n\npub fn f() -> i32:\n    g() + g()"),
+            [needs("A", ""), needs("B", ""), needs("A", ""), needs("B", "")].join("\n"),
+        )
+        # The row of a private function is found after the caller's body is checked.
+        assert_equal(
+            said("fn g() -> i32: \$.use(A).a()\n\npub fn f(x: string) -> i32:\n    g() + x"),
+            "type-mismatch: in operand: expected i32, found string",
+        )
+        assert_equal(
+            said("fn g() -> i32: \$.use(A).a()\n\npub fn f() -> i32 \$ B:\n    g()"),
+            needs("A", ""),
+        )
+        assert_equal(
+            said("pub fn f(x: i32 = \$.use(A).a() + \$.use(A).a()) -> i32: x"),
+            "requirement-in-default: a default cannot use a provider",
+        )
+
+    it("reports what leaves a loop, a function or a body wrongly"):
+        for (body, error) in [
+            ("break", "break-outside-loop: `break` needs a loop around it"),
+            (
+                "while c:\n        break 1\n    1",
+                "break-value-context: only a loop with `else` takes a `break` value",
+            ),
+            (
+                "if c:\n        return 1",
+                "missing-return-value: this path ends without a i32 value; end it with one, with a `return` or with an `else`",
+            ),
+            (
+                "let _x = 1",
+                "missing-return-value: this path ends without a i32 value; end it with one, with a `return` or with an `else`",
+            ),
+            (
+                "c?",
+                "invalid-result-propagation: `?` needs a Result or an optional in a function returning one; this is bool in a function returning i32",
+            ),
+        ]:
+            said := errors("fn f(c: bool) -> i32:\n    $body\n")
+            assert_equal(said.split_once(" ").map(fn(p): p._1).unwrap_or(said), error, reason=body)
+
+    it("reports the operands of an operator"):
+        of := fn(e: string) -> string:
+            errors(
+                "fn f(s: string, b: bool, i: i32, j: i64, u: u32, d: f64) -> void:\n    _x := $e\n",
+            )
+        wrong := [
+            ("!i", "in operand: expected bool, found i32"),
+            ("i && b", "in operand: expected bool, found i32"),
+            ("b || s", "in operand: expected bool, found string"),
+            ("i + s", "in operand: expected i32, found string"),
+            ("s + i", "in operand: expected string, found i32"),
+            ("i == b", "in operand: expected i32, found bool"),
+            ("s - s", "string does not implement `Sub` for this operand"),
+            ("b + b", "bool does not implement `Add` for this operand"),
+            ("i ** -1", "an exponent must be unsigned, found an integer literal"),
+            ("i ** j", "an exponent must be unsigned, found i64"),
+            ("i << j", "a shift count must be unsigned, found i64"),
+            ("s ** 2", "`**` takes integers or floats, found string"),
+            ("i + j", "in operand: expected i32, found i64"),
+            ("d ** u", "in operand: expected f64, found u32"),
+        ]
+        let mut found: List[string] = []
+        for (e, message) in &wrong:
+            said := of(e)
+            if said != "2 type-mismatch: $message":
+                found.push("$e: $said")
+        assert_equal(found.join("\n"), "")
+        assert_equal(
+            of("i == u"),
+            "2 mixed-signedness: in operand: expected i32, found u32; convert this operand explicitly with `i32(u)`\n  fix: _x := i == i32(u)",
+        )
+        # An error of an operand is no error of what it is an operand of.
+        assert_equal(of("(i + s) + b == u").split("\n").count(), 1)
+
+    it("reports values without a common type once a place"):
+        source := "fn f(c: bool, n: i32) -> void:\n    a := if c: n else: \"a\"\n    b := match n:\n        1 => true\n        2 => 1.5\n        3 => \"a\"\n        _ => c\n    d := if c: fn(x: i32): x else: fn(x: i32): x + 1\n"
+        assert_equal(
+            errors(source),
+            """2 no-common-type: in result: i32 and string have no common type; write the type you mean, as in `let x: T = ...`
+5 no-common-type: in result: bool and a floating-point literal have no common type; write the type you mean, as in `let x: T = ...`
+8 no-common-type: in result: two different closures have distinct types, so they have no common type; declare the function type both coerce to, `fn(i32) -> i32`, where the value's type is written""",
         )
 
     it("refuses a body that reads a refused result, for that body"):

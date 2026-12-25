@@ -18,6 +18,7 @@ use std.collections.Set
 use pkg.check.body.{Checked, Ck, Declined, ImplUse, Module, NODE_FUEL, PAST_FUEL}
 use pkg.check.binding.let_pattern
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
+use pkg.check.report.report
 use pkg.check.rows.solve.Uses
 use pkg.resolve.const_eval.{ConstName, ConstScope, const_initializer}
 use pkg.resolve.heads.{FN as FN_HEAD, Head, IMPL as IMPL_HEAD, body_nodes}
@@ -263,8 +264,12 @@ fn top_level(ck: &mut Ck, s: usize, start: usize) -> Result[void, Declined]:
     kind := ck.src.kind(s)
     if kind == ENUM_DECL:
         return shared_init(ck, s)
-    if kind == RETURN_STMT || kind == USING_STMT:
-        return .Err("statement outside a function")
+    if kind == RETURN_STMT:
+        report(ck, "return-outside-function", s, "`return` needs a function or closure")
+        return .Ok(())
+    if kind == USING_STMT:
+        report(ck, "cleanup-outside-scope", s, "`using` needs a function's scope to end in")
+        return .Ok(())
     kids := ck.parts(s)
     if kind == EXPR_STMT && !kids.is_empty() && ck.src.kind(kids[0]) == BINDING_EXPR:
         return top_chain(ck, s, kids[0], start)
@@ -399,7 +404,9 @@ fn shared_args(
             l := ck.b.local(shared[i].ty, shared[i].name, L_ASSIGNED, word(e))
             ck.scopes[ck.scopes.len() - 1][shared[i].name] = l
             ck.b.set(l, out[i], word(e))
+        ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW, default: true })
         v := shared_value(ck, e, shared[k].ty)?
+        _ := ck.rows.pop()
         _ := ck.scopes.pop()
         out.push(v)
     .Ok(out)
