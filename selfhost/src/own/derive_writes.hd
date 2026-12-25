@@ -209,7 +209,7 @@ fn borrowed_callee(b: &Body, cx: *dyn OwnCx, i: usize) -> u32:
 pub fn index_writes(
     b: &Body,
     cx: *dyn OwnCx,
-    pool: &Pool,
+    pool: *mut Pool,
     f: &Facts,
     w: &mut Walker,
     frame_uses: &List[(u32, u32)],
