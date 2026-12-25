@@ -28,7 +28,7 @@
 
 use std::path::{Path, PathBuf};
 
-use hd_driver::selfhost::{Front, Ported};
+use hd_driver::selfhost::{Front, Given, Ported};
 use hd_stages::Program;
 
 use crate::disk;
@@ -105,6 +105,52 @@ pub(crate) fn start_formatter() -> Result<Box<dyn Front>, String> {
     crate::cache_cap()?;
     let (_, path) = module_image(Program::Format, hd_stages::FMT?)?;
     crate::engine::stage_runner(&[(Program::Format, &path)], &images_dir())?.format()
+}
+
+/// Starts the documentation's stage, whose module is in the binary too.
+///
+/// cost: as [`start_formatter`]'s.
+pub(crate) fn start_doc() -> Result<Box<dyn Front>, String> {
+    crate::cache_cap()?;
+    let (_, path) = module_image(Program::Doc, hd_stages::DOC?)?;
+    crate::engine::stage_runner(&[(Program::Doc, &path)], &images_dir())?.doc()
+}
+
+/// One instance of a stage that takes jobs, started by the first job and
+/// kept for the jobs after it. One that fails is dropped, so a job that
+/// breaks it never stops the next one.
+pub(crate) struct Instance {
+    /// What the stage is, for an error.
+    pub(crate) name: &'static str,
+    pub(crate) start: fn() -> Result<Box<dyn Front>, String>,
+    pub(crate) running: Option<Box<dyn Front>>,
+}
+
+impl Instance {
+    /// What the stage gives for `job`, which is not empty: an empty one
+    /// ends it. `serve` answers what it asks for meanwhile.
+    ///
+    /// cost: the job's own work; the first one loads the program's image.
+    pub(crate) fn run(
+        &mut self,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+    ) -> Result<hd_stages::UnitColumns, String> {
+        let failed = |why: String| format!("{} failed: {why}", self.name);
+        let mut running = match self.running.take() {
+            Some(running) => running,
+            None => (self.start)()?,
+        };
+        let given = running
+            .run(job, Given::Unit(Box::default()), serve)
+            .map_err(failed)?;
+        self.running = Some(running);
+        match given {
+            Given::Unit(columns) => Ok(*columns),
+            // ruled out: a job's columns stay the kind it was given.
+            Given::Syntax(_) => Err(failed("it gave a file's columns".to_owned())),
+        }
+    }
 }
 
 /// Where the `selfhost` package is.

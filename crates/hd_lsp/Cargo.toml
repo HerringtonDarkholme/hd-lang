@@ -16,9 +16,10 @@ description = "The language server's core: LSP requests to responses over a sour
 # turns on the ones it uses. See DESIGN.md.
 [dependencies]
 hd_base = { workspace = true }
-hd_doc = { workspace = true }
 hd_driver = { path = "../hd_driver", version = "=0.0.14", default-features = false }
 hd_project = { workspace = true }
+# The form of the documentation stage's jobs; its clients run the stage.
+hd_stages = { workspace = true }
 hd_syntax = { workspace = true }
 # The protocol's types, the ones tower-lsp-server 0.23.0 re-exports as
 # `tower_lsp_server::ls_types`, so the core, `hd lsp` and the playground

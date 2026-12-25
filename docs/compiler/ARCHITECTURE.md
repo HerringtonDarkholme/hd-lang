@@ -95,7 +95,8 @@ Tools and front ends:
 - `hd_deps`: version selection, fetching with `git`, tree hashes, `hd.sum`,
   and lazy native std source loading from its generated manifest.
 - `selfhost/src/fmt`: the formatter, an hd program that `hd_stages` holds.
-- `hd_doc`: documentation pages for `hd doc`.
+- `selfhost/src/doc`: the pages of `hd doc` and the editor's hover text, an
+  hd program that `hd_stages` holds.
 - `hd_lsp`: the language server's core, with no I/O, behind `hd lsp`.
   [DESIGN.md](../../crates/hd_lsp/DESIGN.md)
 - `hd_web`: the playground's compile session for `wasm32`, over an

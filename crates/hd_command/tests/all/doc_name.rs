@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use hd_project::SourceSet as _;
 use hd_testkit::Scratch;
 
 use crate::hd_cached;
@@ -217,6 +218,63 @@ fn std_pages_ignore_the_project_and_reuse_the_versioned_cache()
     assert_eq!(first.stdout, second.stdout);
     assert_eq!(before, std::fs::metadata(index)?.modified()?);
     assert!(!root.join("build").exists());
+    Ok(())
+}
+
+/// `hd doc --std` writes a page for the std modules that a package can
+/// import, as the checker decides, and for no other. Each import has its
+/// own alias, so repeated child names cannot collide.
+#[test]
+fn std_pages_match_external_imports() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Scratch::new(env!("CARGO_TARGET_TMPDIR"), "hd-doc-std-imports");
+    let cache = Scratch::unmade(env!("CARGO_TARGET_TMPDIR"), "hd-doc-std-imports-cache");
+    let made = hd_cached(&root, &cache, &["doc", "--std", "--out", "site"]);
+    assert!(made.status.success(), "{}", text(&made.stderr));
+    let paths: Vec<String> = hd_testkit::std_library()
+        .list()
+        .into_iter()
+        .filter(|entry| entry.path != hd_driver::ENTRY_PATH && entry.path != "mod.hd")
+        .filter_map(|entry| {
+            let path = entry.path.strip_suffix(".hd")?;
+            Some(path.strip_suffix("/mod").unwrap_or(path).to_owned())
+        })
+        .collect();
+    let mut imports = String::new();
+    for (i, path) in paths.iter().enumerate() {
+        use std::fmt::Write as _;
+        writeln!(imports, "use std.{} as module{i}", path.replace('/', "."))?;
+    }
+    write(
+        &root,
+        &[
+            ("hd.toml", "[package]\nname = \"consumer\"\n"),
+            ("src/lib.hd", &imports),
+        ],
+    );
+    let checked = hd_cached(&root, &cache, &["check", "--format", "json"]);
+    let mut hidden = hd_base::HashSet::default();
+    for line in text(&checked.stdout).lines() {
+        let row: serde_json::Value = serde_json::from_str(line)?;
+        let Some(code) = row["code"].as_str() else {
+            continue;
+        };
+        match code {
+            // A runtime module reports std-only-use before its visibility.
+            "private-module" | "std-only-use" => {
+                hidden.insert(row["line"].as_u64().ok_or("no line")?);
+            }
+            "unused-import" => {}
+            other => panic!("{other}: {line}"),
+        }
+    }
+    assert!(!hidden.is_empty(), "{}", text(&checked.stdout));
+    for (line, path) in (1u64..).zip(&paths) {
+        assert_eq!(
+            root.join("site").join(format!("{path}.html")).exists(),
+            !hidden.contains(&line),
+            "std.{path}"
+        );
+    }
     Ok(())
 }
 

@@ -127,7 +127,7 @@ createServer(async (request, response) => {
   const type = TYPES[extname(path)] ?? "application/octet-stream";
   let body: Buffer | string = await readFile(path);
   if (path === join(ROOT, "style.css")) {
-    body = (await readFile(join(ROOT, "../src/assets/theme.css"), "utf8")) + body;
+    body = (await readFile(join(ROOT, "static/theme.css"), "utf8")) + body;
   }
   if (extname(path) === ".html") {
     body = body.toString("utf8").replace("</body>", `${RELOAD}\n</body>`);

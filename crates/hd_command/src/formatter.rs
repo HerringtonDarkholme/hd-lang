@@ -2,24 +2,19 @@
 //! for `hd fmt` and for the language server.
 
 use hd_diag::Diagnostic;
-use hd_driver::selfhost::{Front, Given};
 
-use crate::selfhost::start_formatter;
+use crate::selfhost::{Instance, start_formatter};
 
-/// One instance of the formatter, started by the first text that needs it
-/// and kept for the texts after it. One that fails is dropped, so a text
-/// that breaks it never stops the next one from being formatted.
-pub(crate) struct Formatter {
-    start: fn() -> Result<Box<dyn Front>, String>,
-    running: Option<Box<dyn Front>>,
-}
+/// The formatter, whose instance formats every text it is given.
+pub(crate) struct Formatter(Instance);
 
 impl Default for Formatter {
     fn default() -> Self {
-        Formatter {
+        Formatter(Instance {
+            name: "the formatter",
             start: start_formatter,
             running: None,
-        }
+        })
     }
 }
 
@@ -41,13 +36,11 @@ impl Formatter {
         if text.is_empty() {
             return Ok(String::new());
         }
-        let given = self.run(text).map_err(Refused::Stage)?;
+        let columns = self
+            .0
+            .run(text.as_bytes().to_vec(), &mut |_| Vec::new())
+            .map_err(Refused::Stage)?;
         let wrong = |why: String| Refused::Stage(format!("the formatter failed: {why}"));
-        let columns = match given {
-            Given::Unit(columns) => *columns,
-            // ruled out: a job's columns stay the kind it was given.
-            Given::Syntax(_) => return Err(wrong("it gave a file's columns".to_owned())),
-        };
         let [formatted, diagnostics, ..] = columns;
         if let Some(formatted) = formatted {
             return String::from_utf8(formatted).map_err(|e| wrong(e.to_string()));
@@ -60,22 +53,6 @@ impl Formatter {
             hd_syntax::columns::decode_diagnostics(&list, len).map_err(|e| wrong(e.0))?;
         Err(Refused::Syntax(diagnostics))
     }
-
-    fn run(&mut self, text: &str) -> Result<Given, String> {
-        let mut running = match self.running.take() {
-            Some(running) => running,
-            None => (self.start)()?,
-        };
-        let given = running
-            .run(
-                text.as_bytes().to_vec(),
-                Given::Unit(Box::default()),
-                &mut |_| Vec::new(),
-            )
-            .map_err(|why| format!("the formatter failed: {why}"))?;
-        self.running = Some(running);
-        Ok(given)
-    }
 }
 
 #[cfg(test)]
@@ -85,6 +62,7 @@ mod tests {
     use hd_driver::selfhost::{Front, Given};
 
     use super::{Formatter, Refused};
+    use crate::selfhost::Instance;
 
     static STARTS: AtomicUsize = AtomicUsize::new(0);
 
@@ -113,13 +91,14 @@ mod tests {
 
     #[test]
     fn a_text_after_one_that_ends_the_formatter_starts_another() {
-        let mut formatter = Formatter {
+        let mut formatter = Formatter(Instance {
+            name: "the formatter",
             start: || {
                 STARTS.fetch_add(1, Ordering::Relaxed);
                 Ok(Box::new(Echo { ended: false }))
             },
             running: None,
-        };
+        });
         let mut formats = |text| match formatter.format(text) {
             Ok(text) => text,
             Err(Refused::Stage(why)) => why,

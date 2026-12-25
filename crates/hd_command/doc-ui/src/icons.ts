@@ -1,5 +1,5 @@
 // The kind icons, from the same templates the static pages render
-// (crates/hd_doc/src/pages.rs `icon`); the bundle loads them as text.
+// (selfhost/src/doc/shell.hd `icon`); the bundle loads them as text.
 
 import ENUM from "../templates/enum.html";
 import FN from "../templates/fn.html";

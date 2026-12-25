@@ -1,6 +1,6 @@
 ## One level of the public interface per query, like Go cmd/doc's
-## `packageDoc` and `typeDoc` (`crates/hd_doc/src/directory.rs`): what `hd
-## doc NAME` prints. Keeps names usable as follow-up CLI arguments.
+## `packageDoc` and `typeDoc`: what `hd doc
+## NAME` prints. Keeps names usable as follow-up CLI arguments.
 use std.collections.{Deque, Set}
 use pkg.doc.build.render_in
 use pkg.doc.exports.{Exports, Module, Package, exports, module_path}

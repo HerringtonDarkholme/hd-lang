@@ -26,7 +26,7 @@ them), and there is no document outline and there are no code actions.
 | `hd_lsp/src/text.rs` | position encodings, protocol positions to and from offsets, `apply_change` |
 | `hd_lsp/src/server.rs` | `Server`: documents, sessions, one typed method per message |
 | `hd_lsp/src/capabilities.rs` | the `initialize` result and position encoding choice |
-| `hd_lsp/src/handlers/hover.rs` | hover: the reference, then `hd_doc::entry_at` at its declaration |
+| `hd_lsp/src/handlers/hover.rs` | hover: the reference, then `documentation::entry_at` at its declaration |
 | `hd_lsp/src/handlers/definition.rs` | definition: the reference's declaration |
 | `hd_lsp/src/handlers/completion.rs` | completion: candidates to items with their `ItemKey`s; resolve: a key's declaration through `hover::entry_markdown` |
 | `hd_lsp/src/handlers/references.rs` | references: the uses to locations, `includeDeclaration` applied |
@@ -36,7 +36,8 @@ them), and there is no document outline and there are no code actions.
 | `hd_web/src/lsp.rs` | `Worker`: the playground editor's hover and completion over `WebProjects`, asked through the wire's goals 8 to 10 |
 | `website/playground/src/lsp-host.ts` | the compiler worker's hover and completion requests, for the editor |
 | `hd_driver/src/ide.rs` | the driver's query: `Query`, `Ask`, `Reference`, `Run::reference`, `Candidate`, `Run::completion`, `Run::uses` |
-| `hd_doc/src/entry.rs` | `hd_doc::entry_at`: the signature and doc of the declaration at an offset |
+| `hd_lsp/src/documentation.rs` | `entry_at`: the signature and doc of the declaration at an offset, from the documentation's stage, which the client runs |
+| `selfhost/src/doc/entry.hd` | the stage's side of it |
 
 ## 2. Data Flow
 
@@ -140,7 +141,7 @@ them), and there is no document outline and there are no code actions.
   `Server` keeps the last list's number and its run's texts (an `Arc`
   per file). `completionItem/resolve` finds the declaration in that text
   (`ide::declaration_offset`, one parse) and renders the hover's entry
-  for it (`hd_doc::entry_at`, one parse; `hover::entry_markdown`), with
+  for it (`documentation::entry_at`, one parse; `hover::entry_markdown`), with
   no analysis. A key from an earlier list resolves nothing. The core
   holds the key typed. `hd lsp` writes it as the item's JSON `data`, and
   the wire as seven numbers, so no JSON library enters the compiler
@@ -201,7 +202,9 @@ them), and there is no document outline and there are no code actions.
   traits, which only `hd lsp` (tower-lsp-server) calls: the core and the
   playground pass them as Rust values, so the compiler Wasm links no
   serde code (`docs/compiler/design-overview.md` §2.2 rule 4).
-- `hd_doc` gives hover its entries, and must keep the Wasm check passing.
+- The documentation's stage gives hover its entries. `hd lsp` and the REPL
+  run the `doc` stage of `hd doc`; the page runs `page_doc`, which answers
+  a hover only, so the playground's compiler stays small.
 - `tower-lsp-server =0.23.0`, only in `hd_command`, on unix and windows.
   It runs on `hd_command`'s tokio 1.53.2, the process helper's, with the
   `io-std` feature for stdio. Its

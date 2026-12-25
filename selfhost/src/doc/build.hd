@@ -1,8 +1,7 @@
-## One module's Markdown page, built from its source, the package's
-## re-export index and its trait implementations (`hd_doc::module_page`,
-## the Markdown half): the items by kind group, inlined re-exports under
-## their public names, and the index of re-exports whose declarations are on
-## other pages (`cli.doc.page.exports`, `cli.doc.reexport.inline`).
+## What one module's page shows, read from its source, the package's
+## re-export index and its trait implementations, and its Markdown: the
+## items by kind group, inlined re-exports under their public names, and
+## the index of re-exports whose declarations are on other pages (`cli.doc.page.exports`, `cli.doc.reexport.inline`).
 use std.collections.Set
 use pkg.doc.exports.{Exports, Package, Reexport}
 use pkg.doc.items.{ImplHead, Item, items}
@@ -23,7 +22,7 @@ pub fn groups() -> List[(string, string)]:
     ]
 
 ## A documentation text with its shortcuts named as the command line takes
-## them, resolved in `module` (`Cx::both`, Markdown half).
+## them, resolved in `module` for `hd doc NAME`.
 pub fn render_in(ex: *mut Exports, module: string, text: string) -> string:
     plain(text, fn(name): ex.source_name(module, name))
 

@@ -1,6 +1,5 @@
-## The HTML fragments the pages share (`crates/hd_doc/src/markup.rs`,
-## `template.rs`, `links.rs` helpers) and the syntax classes of hd source
-## (`crates/hd_syntax/src/highlight.rs`): escaping, highlighted code,
+## The HTML fragments the pages share and the syntax classes of hd source
+## (as `crates/hd_syntax/src/highlight.rs` has them): escaping, highlighted code,
 ## examples with hidden lines (`cli.doc.example.hidden`), template slots and
 ## relative page links (`cli.doc.relative`).
 use pkg.syntax.lexer.{TokenBuf, lex}
@@ -27,7 +26,7 @@ pub fn escape(text: string) -> string:
         return text
     text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
-## What a highlighted token is (`highlight::Class`).
+## What a highlighted token is.
 @derive(Eq, Debug)
 pub enum Class:
     Keyword
@@ -268,7 +267,7 @@ fn use_declaration(line: string) -> bool:
     root == "pkg" || root == "std" || root == "dep" || root == "self" || root == "super"
 
 ## `code` as HTML: an `hd` token's class names are the website's `tok`
-## classes, one line at a time (`markup::highlight`).
+## classes, one line at a time.
 pub fn highlight(code: string) -> string:
     let mut out = ""
     let mut first = true

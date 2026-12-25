@@ -1,42 +1,56 @@
 //! `textDocument/hover` (`cli.lsp.hover`): what the name at the position
 //! refers to, as Markdown. An item shows the signature and doc comment
-//! `hd doc` prints for its declaration (`hd_doc::entry_at`), the signature in an `hd`
+//! `hd doc` prints for its declaration (`documentation::entry_at`), the signature in an `hd`
 //! code block, then the doc; a local shows its name and type.
 
 use hd_driver::ide::Kind;
 use ls_types::{Hover, HoverContents, MarkupContent, MarkupKind};
 
 use crate::analysis::Found;
+use crate::documentation::{ItemEntry, Stage, entry_at, module_notices};
 use crate::text::{Encoding, Lines};
 
 /// The hover for what an analysis found at a position of a document whose
 /// text is `text`.
-#[must_use]
-pub fn hover(found: &Found, text: &str, encoding: Encoding) -> Hover {
+///
+/// # Errors
+/// The documentation's stage failed.
+pub fn hover(
+    found: &Found,
+    docs: &mut Option<Stage>,
+    text: &str,
+    encoding: Encoding,
+) -> Result<Hover, String> {
     let r = &found.reference;
     let lines = Lines::new(text);
-    Hover {
+    Ok(Hover {
         contents: HoverContents::Markup(MarkupContent {
             kind: MarkupKind::Markdown,
-            value: markdown(found),
+            value: markdown(found, docs)?,
         }),
         range: Some(ls_types::Range {
             start: lines.at(r.span.0 as usize, encoding),
             end: lines.at(r.span.1 as usize, encoding),
         }),
-    }
+    })
 }
 
 /// The same signature and documentation for editor hover and REPL `:doc`.
-#[must_use]
-pub fn markdown(found: &Found) -> String {
+/// Without the documentation's stage, an item shows its type.
+///
+/// # Errors
+/// The stage failed.
+pub fn markdown(found: &Found, docs: &mut Option<Stage>) -> Result<String, String> {
     let r = &found.reference;
     // A local's binding is a pattern, which `hd doc` does not show.
-    let entry = r
+    let declared = r
         .declaration
         .zip(found.declared_in.as_ref())
-        .filter(|_| !matches!(r.kind, Kind::Local | Kind::Module))
-        .and_then(|((_, lo, _), file)| hd_doc::entry_at(&file.text, lo as usize));
+        .filter(|_| !matches!(r.kind, Kind::Local | Kind::Module));
+    let entry = match (declared, docs.as_mut()) {
+        (Some(((_, lo, _), file)), Some(docs)) => entry_at(docs, &file.text, lo as usize)?,
+        _ => None,
+    };
     let value = match entry {
         Some(entry) => shown(&entry),
         None => code(&match (r.kind, &r.ty, &r.item) {
@@ -52,20 +66,21 @@ pub fn markdown(found: &Found) -> String {
     let mut value = value;
     if r.kind == Kind::Module
         && let Some(file) = &found.declared_in
+        && let Some(docs) = docs
     {
-        let notices = hd_doc::module_notices(&file.text);
+        let notices = module_notices(docs, &file.text)?;
         if !notices.is_empty() {
             value.push_str("\n\n");
             value.push_str(notices.trim_end());
         }
     }
-    value
+    Ok(value)
 }
 
 /// What a hover shows for a declaration's `hd doc` entry, as Markdown:
 /// a resolved completion item shows it too (`handlers::completion`).
 #[must_use]
-pub fn entry_markdown(entry: &hd_doc::ItemEntry) -> MarkupContent {
+pub fn entry_markdown(entry: &ItemEntry) -> MarkupContent {
     MarkupContent {
         kind: MarkupKind::Markdown,
         value: shown(entry),
@@ -73,7 +88,7 @@ pub fn entry_markdown(entry: &hd_doc::ItemEntry) -> MarkupContent {
 }
 
 /// An entry's signature in an `hd` code block, then its doc.
-fn shown(entry: &hd_doc::ItemEntry) -> String {
+fn shown(entry: &ItemEntry) -> String {
     if entry.doc.trim().is_empty() {
         code(&entry.signature)
     } else {

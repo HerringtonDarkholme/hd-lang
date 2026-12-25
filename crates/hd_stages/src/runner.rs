@@ -36,6 +36,10 @@ pub trait StageRunner: Send + Sync {
 
     /// Starts an instance of the formatter, whose job is a source.
     fn format(&self) -> Result<Box<dyn Front>, String>;
+
+    /// Starts an instance of the documentation's stage, whose jobs are
+    /// lists of [`fields`](crate::fields).
+    fn doc(&self) -> Result<Box<dyn Front>, String>;
 }
 
 /// One running front stage: an instance that takes jobs, one at a time,

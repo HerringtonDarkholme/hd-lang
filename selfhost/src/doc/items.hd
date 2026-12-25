@@ -1,5 +1,4 @@
-## The documented items of one module, read from its source
-## (`crates/hd_doc/src/items.rs`): each declaration's documentation
+## The documented items of one module, read from its source: each declaration's documentation
 ## through `pkg.syntax.docs.doc_text`, and its signature sliced from the
 ## source as written (`cli.doc.signature.format`), with no body
 ## (`cli.doc.concise`) and the members the items table lists.
@@ -70,7 +69,7 @@ pub enum TraitMember:
     Provided
 
 ## A declaration's text as written, with the spans a renderer links and
-## wraps (`items::Signature`). Every range is a pair of byte offsets into
+## wraps. Every range is a pair of byte offsets into
 ## `text`.
 pub struct Signature:
     pub text: string = ""
@@ -123,8 +122,7 @@ impl Draft:
                 next += 1
             self.text.push(line)
 
-## One implementation of a trait by a type: `impl Write for Md5`
-## (`impls::ImplHead`).
+## One implementation of a trait by a type: `impl Write for Md5`.
 @derive(Eq, Hash, Debug)
 pub struct ImplHead:
     pub module: string
@@ -990,6 +988,16 @@ fn helper() -> i32: 1
 
 fn read(text: string, linked: bool) -> Reader:
     reader(Src::new(0, text.to_utf8()), linked)
+
+## Writes one line for each lifecycle mark, with its message
+## (`cli.doc.lifecycle.markdown`). `render` resolves the message's links.
+pub fn write_marks(out: &mut string, marks: &List[Lifecycle], render: fn(string) -> string) -> void:
+    for m in marks:
+        match &m.message:
+            .Some(message) =>
+                shown := render(message.clone())
+                *out += "**${m.title()}:** $shown\n\n"
+            .None => *out += "**${m.title()}.**\n\n"
 
 tests:
     it("reads the public items, their members and their methods"):

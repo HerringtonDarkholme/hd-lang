@@ -1,7 +1,7 @@
 //! The data file `hd doc` writes beside each page (#3318): the facts of
 //! the code the page shows, keyed by that code's text. The files for the
 //! approved pages' sources are checked in under
-//! `crates/hd_doc/ui/data/expected`; `HD_BLESS=1` rewrites them. Each is
+//! `crates/hd_command/doc-ui/data/expected`; `HD_BLESS=1` rewrites them. Each is
 //! compared as JSON, so the writer's spacing is free.
 
 use std::path::Path;
@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::hd_cached;
 
-const EXPECTED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../hd_doc/ui/data/expected");
+const EXPECTED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/doc-ui/data/expected");
 
 /// The approved std item pages.
 const STD_PAGES: &[&str] = &[

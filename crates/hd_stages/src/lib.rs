@@ -10,6 +10,7 @@
 //! themselves; hd does so for the stages only, since Rust builds the rest.
 
 pub mod columns;
+pub mod fields;
 #[cfg(feature = "node")]
 pub mod node;
 mod runner;
@@ -34,6 +35,8 @@ pub enum Program {
     /// The formatter, an instance per command. No
     /// stage of a build, so `HD_SELFHOST` does not name it.
     Format,
+    /// The documentation, an instance per command. No stage of a build.
+    Doc,
 }
 
 impl Program {
@@ -47,6 +50,7 @@ impl Program {
             Program::Opt => "opt",
             Program::Emit => "emit",
             Program::Format => "fmt",
+            Program::Doc => "doc",
         }
     }
 }

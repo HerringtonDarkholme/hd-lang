@@ -6,10 +6,11 @@
 //! line the doc test made up (`it(NAME):`), has no fact.
 
 use hd_base::HashMap;
-use hd_doc::{Examples, Fact, Spot};
 use hd_driver::Goal;
 use hd_driver::ide::{Annotated, Ask, Kind, Query, TokenFact};
 use hd_project::{DocTest, MemorySources, SourceSet as _};
+
+use crate::doc_stage::{Examples, Fact, Spot};
 
 /// The test path every annotated doc test sits under.
 const PREFIX: &str = "tests/$doc";
@@ -165,7 +166,7 @@ fn gather(checked: &[Checked<'_>], annotated: Vec<Annotated>) -> Examples {
         let Some(block) = Block::of(c) else {
             continue;
         };
-        let facts = out.blocks.entry(block.code()).or_default();
+        let facts = out.entry(block.code()).or_default();
         if facts.repl.is_none() {
             facts.repl = a.test_requirements.map(|caps| (c.test.repl_input(), caps));
         }
@@ -254,9 +255,9 @@ impl<'a> Block<'a> {
             return None;
         }
         Some(Spot {
-            line: u32::try_from(at).ok()?,
-            lo: u32::try_from(start).ok()?,
-            hi: u32::try_from(end).ok()?,
+            line: at,
+            lo: start,
+            hi: end,
         })
     }
 

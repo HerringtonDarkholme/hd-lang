@@ -295,7 +295,8 @@ impl Writer:
                 intro = prose(text, 1, "", &*self.templates, .None)._0
             _ => pass
         let mut rows: Map[string, List[Row]] = {}
-        rows["module"] = self.rows.clone()
+        if !self.rows.is_empty():
+            rows["module"] = self.rows.clone()
         let (body, _) = directory(&rows, true, &*self.templates)
         self.html(Shell { title: package, package, path: "index", intro, body })
         let mut llms = "# $package\n\n"

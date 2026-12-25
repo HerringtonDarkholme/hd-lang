@@ -1,8 +1,7 @@
-## The Markdown pages of `hd doc` (`crates/hd_doc/src/lib.rs` `Page`, and
-## `markup.rs` `unmark`, `nest_headings` and `plain`): dense text that names
+## The Markdown pages of `hd doc`: dense text that names
 ## each item in full, with no anchors, navigation or layout markup
 ## (`cli.doc.markdown.agents`).
-use pkg.doc.items.{ImplHead, Item, Lifecycle, Section, Signature, fact_note}
+use pkg.doc.items.{ImplHead, Item, Lifecycle, Section, Signature, fact_note, write_marks}
 use pkg.doc.markdown.{Spanned, events}
 use pkg.doc.text.with_examples
 use std.text.StringBuilder
@@ -153,16 +152,6 @@ pub fn is_shortcut(text: string, e: &Spanned, name: string) -> bool:
         return false
     !(name.contains(" ") || name.contains("[") || name.contains("]") || name.contains("`"))
 
-## Writes one line for each lifecycle mark, with its message
-## (`cli.doc.lifecycle.markdown`). `render` resolves the message's links.
-pub fn write_marks(out: &mut string, marks: &List[Lifecycle], render: fn(string) -> string) -> void:
-    for m in marks:
-        match &m.message:
-            .Some(message) =>
-                shown := render(message.clone())
-                *out += "**${m.title()}:** $shown\n\n"
-            .None => *out += "**${m.title()}.**\n\n"
-
 ## Whether member `s` of an item adds nothing to the Markdown beyond the
 ## item's declaration (`cli.doc.markdown.agents`): a field, variant, trait
 ## method or associated type the declaration shows, with no documentation
@@ -240,7 +229,7 @@ pub fn badge_of(signature: string) -> string:
     "item"
 
 ## What a Markdown page is built against: how a documentation text turns
-## into Markdown (links resolved, as `Cx::both`).
+## into Markdown, links resolved.
 pub struct Cx:
     pub render: fn(string) -> string
 

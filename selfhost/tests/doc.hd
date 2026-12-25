@@ -1,0 +1,507 @@
+## The pages of `hd doc` over small packages, with the page templates that
+## `hd` gives the stage.
+use std.fs.{FsRead, list_dir, read_text}
+use std.path.Path
+use pkg.doc.exports.{Module, Named, Package, exports}
+use pkg.doc.html.Templates
+use pkg.doc.items.ImplHead
+use pkg.doc.lookup.{Found, lookup}
+use pkg.doc.shell.Bar
+use pkg.doc.site.{Rendered, render}
+
+LIB := """@@ Tools for the shop.
+
+pub use pkg.{text}
+
+@@ A cart's line.
+@derive(Eq)
+pub struct Line:
+    @@ The product.
+    pub name: string
+    price: i32
+
+@@ Shows a line.
+pub trait Show:
+    @@ The text.
+    fn show(self) -> string
+
+impl Show for Line:
+    fn show(self) -> string:
+        self.name
+
+impl Line:
+    @@ Makes a line.
+    @@
+    @@ ```hd
+    @@ use pkg.{Line}
+    @@
+    @@ l := Line.new("tea")
+    @@ ```
+    pub fn new(name: string) -> Line:
+        Line { name: name, price: 0 }
+
+    fn secret(self) -> i32: self.price
+
+@@ Adds the prices
+@@ of a cart. Then rounds.
+pub fn total(
+    prices: List[i32],
+) -> i32:
+    prices.sum()
+
+pub type Price = i32
+
+fn helper() -> i32: 1
+""".replace("@@", "##")
+
+TEXT := """@@ Text helpers.
+
+@@ Turns a title into a slug.
+pub fn slugify(title: string) -> string:
+    title
+""".replace("@@", "##")
+
+# Two modules of std that the packages name.
+STD := """@@ Text.
+
+@@ Iterates the pieces.
+pub struct Split:
+    n: i32
+
+impl string:
+    @@ Splits.
+    pub fn split(self, separator: string) -> Split: Split { n: 0 }
+""".replace("@@", "##")
+
+STD_ROOT := "pub use std.{text}\n"
+
+fn templates!() -> *Templates $ FsRead:
+    let mut sources: Map[string, string] = {}
+    dir := Path("../crates/hd_command/doc-ui/templates")
+    for entry in list_dir!(dir).expect("the templates"):
+        name := entry.name.strip_suffix(".html").expect("a template")
+        sources[name] = read_text!(entry.path).expect("a template")
+    box(Templates { sources })
+
+fn fixture!(path: string) -> string $ FsRead:
+    read_text!(Path("../crates/hd_command/doc-ui/fixtures/packages/$path")).expect("a fixture")
+
+# A package named `shop` of modules by path. Each declares what `names`
+# says, as "module name module item" or "module name module".
+fn shop(modules: List[(string, string)], names: List[string]) -> Package:
+    let mut scopes: Map[string, List[(string, Named)]] = {}
+    for line in names:
+        let parts: List[string] = line.split(" ").collect()
+        named := if parts.len() == 4: Named.Item(parts[2], parts[3]) else: Named.Module(parts[2])
+        scopes.get_or_insert(parts[0], []).push((parts[1], named))
+    Package {
+        name: "shop",
+        root: "shop",
+        doc_pages: [for (path, _) in &modules => if path == "": "shop" else: "shop.$path"],
+        modules: [for (path, text) in modules => Module { path, text }],
+        std: [Module { path: "text", text: STD }, Module { path: "mod", text: STD_ROOT }],
+        scopes: scopes.into_iter().collect(),
+    }
+
+fn head(tr: string, ty: string, derived: bool) -> ImplHead:
+    ImplHead {
+        module: "shop",
+        trait_module: if derived: "std.cmp" else: "shop",
+        trait_name: tr,
+        trait_path: if derived: "std.cmp.$tr" else: "pkg.$tr",
+        args: "",
+        self_ty: ty,
+        derived,
+    }
+
+fn cart(private: bool) -> Package:
+    let mut p = shop(
+        [("text", TEXT), ("", LIB)],
+        ["shop Line shop Line", "shop Show shop Show", "shop total shop total"],
+    )
+    p.impls = { ("shop", "Line"): [head("Show", "Line", false), head("Eq", "Line", true)] }
+    p.private = private
+    p
+
+fn made!(p: Package, bar: Bar = Bar {}) -> Rendered $ FsRead:
+    render(box(p), box(bar), templates!(), &{})
+
+fn file(out: &Rendered, path: string) -> string:
+    for f in &out.files:
+        if f.path == path:
+            return f.text.clone()
+    panic("no $path")
+
+# Checks that `text` has the parts in order.
+fn in_order(text: string, parts: List[string]) -> void:
+    let mut rest = text
+    for part in parts:
+        let .Some((_, after)) = rest.split_once(part) else:
+            panic("missing $part in $text")
+        rest = after
+
+fn has(text: string, part: string) -> void:
+    assert(text.contains(part), reason="missing $part in $text")
+
+it("writes the page set and its data"):
+    out := made!(cart(false))
+    assert_equal(
+        [for f in &out.files => f.path.clone()],
+        [
+            "pkg.md",
+            "pkg.html",
+            "pkg/struct.Line.html",
+            "pkg/trait.Show.html",
+            "pkg/type.Price.html",
+            "pkg/fn.total.html",
+            "text.md",
+            "text.html",
+            "text/fn.slugify.html",
+            "index.md",
+            "index.html",
+            "llms.txt",
+            "llms-full.txt",
+            "data/pkg.json",
+            "data/pkg/struct.Line.json",
+            "data/pkg/trait.Show.json",
+            "data/pkg/type.Price.json",
+            "data/pkg/fn.total.json",
+            "data/text.json",
+            "data/text/fn.slugify.json",
+            "data/search/index.json",
+            "data/search/shop.json",
+            "data/search/shop.text.json",
+        ],
+    )
+    # `Line`'s page names `Line` in `new` and `Show` in its trait head.
+    line := file(&out, "data/pkg/struct.Line.json")
+    has(line, "\"page\":\"shop.Line\"")
+    has(line, "\"shop.Line\"]")
+    has(line, "\"shop.Show\"]")
+    shard := file(&out, "data/search/shop.json")
+    has(shard, "\"shop.Line.new\":{")
+    has(shard, "\"d\":\"pub fn new(name: string) -> Line\"")
+    has(shard, "\"r\":\"shop.Line\"")
+    has(
+        file(&out, "data/search/index.json"),
+        "[\"shop.Show\",\"impl Show for Line\",\"shop.Line\"]",
+    )
+
+it("shows a module as its text and an index, with the tree and the outline"):
+    out := made!(cart(false))
+    index := file(&out, "pkg.html")
+    has(index, "class=\"symbol struct\" id=\"Line\" data-item href=\"pkg/struct.Line.html\"")
+    has(index, "<div>A cart's line.</div>")
+    assert(!index.contains("Makes a line.") && !index.contains("id=\"Line.new\""))
+    has(index, "<a class=\"module active\" href=\"pkg.html\" aria-current=\"page\">")
+    has(index, "<a class=\"module\" href=\"text.html\">")
+    has(index, "src=\"assets/doc.js\"")
+    assert(!index.contains("<script>") && !index.contains("<style>"))
+    in_order(
+        index,
+        [
+            "id=\"structs\"><h2>Structs",
+            "id=\"traits\"><h2>Traits",
+            "id=\"type-aliases\"><h2>Type Aliases",
+            "id=\"functions\"><h2>Functions",
+            "id=\"modules\"><h2>Modules",
+            "On this page",
+            ">Structs<",
+            "<span>Traits</span><small>1</small></summary><a href=\"pkg/trait.Show.html\">Show</a>",
+            ">Type Aliases<",
+            ">Functions<",
+            ">Modules<",
+        ],
+    )
+    # A page with no items has no outline.
+    assert(!file(&out, "index.html").contains("<aside class=\"rail\""))
+
+it("shows an item with its members and its trait implementations"):
+    out := made!(cart(false))
+    html := file(&out, "pkg/struct.Line.html")
+    has(
+        html,
+        "<h1 id=\"Line\"><span class=\"ns\"><a href=\"../pkg.html\">shop</a>.</span>Line</h1>",
+    )
+    has(html, "<span>Fields</span><small>1</small></summary><a href=\"#Line.name\">name</a>")
+    has(html, "<div class=\"example\"><pre><code><span class=\"omitted\">")
+    has(html, "href=\"../style.css\"")
+    assert_equal(html.split("id=\"Line.new\"").count(), 2)
+    in_order(
+        html,
+        [
+            ">Fields <small>",
+            ">Inherent methods <small>",
+            "<details class=\"implBlock\" id=\"impl-Line.new",
+            "<article id=\"Line.new\" data-name=\"new\"><div class=\"bar signature",
+            "Makes a line.",
+            "id=\"traits\"><h2>Trait methods",
+            "<details class=\"implBlock\" id=\"Line.impl-",
+            "href=\"trait.Show.html\"",
+            "href=\"#Line\"",
+            "The text.</p>",
+            "class=\"read-more\" href=\"trait.Show.html#Show.show\"",
+            "class=\"tag\">derived<",
+            "On this page",
+            ">Fields<",
+            ">Inherent methods<",
+            ">Trait methods<",
+        ],
+    )
+    has(
+        file(&out, "pkg/fn.total.html"),
+        "<span class=\"tok kw\">pub</span> <span class=\"tok kw\">fn</span>",
+    )
+
+it("shows private items and members when asked"):
+    shown := file(&made!(cart(true)), "pkg.md")
+    has(shown, "## `helper`\n\n```hd\nfn helper() -> i32\n```\n")
+    has(shown, "    price: i32\n```")
+    has(shown, "### `Line.secret`\n\n```hd\n")
+    assert(!shown.contains("private fields omitted"))
+
+it("shows the package and its configured links in the top bar"):
+    plain := file(&made!(cart(false)), "pkg.html")
+    has(plain, "<span>shop</span>")
+    has(plain, ">API reference</a></nav>")
+    for part in ["class=\"version\"", "aria-label=\"GitHub\""]:
+        assert(!plain.contains(part), reason=part)
+    links := [("Guide", "https://shop.example/guide?a=1&b=2")]
+    shown := file(
+        &made!(
+            cart(false),
+            Bar {
+                version: .Some("1.4.0"),
+                repository: .Some("https://github.com/acme/shop"),
+                links: links.clone(),
+            },
+        ),
+        "pkg.html",
+    )
+    has(
+        shown,
+        ">API reference</a><a href=\"https://shop.example/guide?a=1&amp;b=2\">Guide</a></nav>",
+    )
+    has(shown, "<span class=\"version\">v1.4.0</span>")
+    has(
+        shown,
+        "<a href=\"https://github.com/acme/shop\" aria-label=\"GitHub\" title=\"GitHub\"><svg",
+    )
+    # Another host has the generic mark. A site's own links replace the
+    # bar's, and the version and the repository stay.
+    site := file(
+        &made!(
+            cart(false),
+            Bar {
+                site_nav: .Some("<nav class=\"site-nav\">S</nav>"),
+                version: .Some("1.4.0"),
+                repository: .Some("https://git.example.org/shop.git"),
+                links,
+            },
+        ),
+        "pkg.html",
+    )
+    assert(!site.contains("id=\"topnav\"") && !site.contains("Guide"))
+    for part in ["<nav class=\"site-nav\">S</nav>", "aria-label=\"Repository\"", "v1.4.0"]:
+        has(site, part)
+
+# The three modules of the link tests.
+fn linked(private: bool) -> Package:
+    lib := "@@ The shop. See [`total`], [`Cart`], [`Cart.add`], [`std.text.split`], [`nothing`].\n\npub use pkg.{cart}\nuse pkg.cart.{Cart}\n\n@@ Sums a [`helper`] result, not `[`plain`]` or `a link`.\npub fn total() -> i32:\n    helper()\n\nfn helper() -> i32: 1\n"
+    cart := "@@ Carts, summed by [`total`].\n\nuse pkg.{total}\n\n@@ A cart.\npub struct Cart:\n    pub n: i32\n\nimpl Cart:\n    @@ Adds one to a [`Cart`] with [`Cart.n`].\n    pub fn add(self) -> Cart: self\n"
+    deep := "@@ Deep. See [`total`], [`Cart.add`], [`cart.Cart`] and [`pkg.cart`].\n\nuse pkg.{total}\nuse pkg.cart\nuse pkg.cart.{Cart}\n\npub fn keep(value: cart.Cart) -> Cart: value\n"
+    let mut p = shop(
+        [
+            ("", lib.replace("@@", "##")),
+            ("cart", cart.replace("@@", "##")),
+            ("shop.deep", deep.replace("@@", "##")),
+        ],
+        [
+            "shop total shop total",
+            "shop helper shop helper",
+            "shop cart shop.cart",
+            "shop Cart shop.cart Cart",
+            "shop.cart Cart shop.cart Cart",
+            "shop.cart total shop total",
+            "shop.shop.deep total shop total",
+            "shop.shop.deep cart shop.cart",
+            "shop.shop.deep Cart shop.cart Cart",
+            "shop.shop.deep keep shop.shop.deep keep",
+        ],
+    )
+    p.private = private
+    p
+
+it("links names to pages, by the scope of their module"):
+    out := made!(linked(false))
+    pkg := file(&out, "pkg.md")
+    has(pkg, "See `pkg.total`, `cart.Cart`, `cart.Cart.add`, `std.text.split`, `nothing`.")
+    # A link with a target and code that is no name stay as written.
+    has(pkg, "Sums a `helper` result, not `[`plain`]` or `a link`.")
+    html := file(&out, "pkg.html")
+    has(html, "<a href=\"pkg/fn.total.html\"><code>total</code></a>")
+    has(
+        html,
+        "<a href=\"cart/struct.Cart.html#Cart.add\"><code><span class=\"tok ty\">Cart</span>.add</code></a>",
+    )
+    has(html, "/hd-lang/std/text/builtin.string.html#string.split\">")
+    has(file(&out, "cart.md"), "Adds one to a `cart.Cart` with `cart.Cart.n`.")
+    has(file(&out, "llms.txt"), "- cart: Carts, summed by `pkg.total`.")
+    assert_equal(
+        [for b in &out.broken => (b.module.clone(), b.name.clone(), b.private)],
+        [("shop", "nothing", false), ("shop", "helper", true)],
+    )
+
+it("climbs out of a nested module and links private items"):
+    out := made!(linked(true))
+    has(file(&out, "shop/deep.md"), "See `pkg.total`, `cart.Cart.add`, `cart.Cart` and `cart`.")
+    has(file(&out, "shop/deep.html"), "<a href=\"../cart/struct.Cart.html#Cart.add\">")
+    # An item page is one folder below its module's page.
+    has(
+        file(&out, "shop/deep/fn.keep.html"),
+        "class=\"tok ty symbol-link\" href=\"../../cart/struct.Cart.html\">",
+    )
+    assert(!file(&out, "llms-full.txt").contains("](../"))
+    assert_equal([for b in &out.broken => b.name.clone()], ["nothing"])
+
+it("shows a hidden item where the package publishes it"):
+    lib := "## See [`Thing`] and [`pkg.Renamed`].\n\npub use pkg.inner.{Thing, Thing as Renamed}\n"
+    inner := "## A thing.\npub struct Thing:\n    pub n: i32\n"
+    let mut p = shop(
+        [("", lib), ("inner", inner)],
+        ["shop Thing shop.inner Thing", "shop Renamed shop.inner Thing"],
+    )
+    p.doc_pages = ["shop"]
+    out := made!(p)
+    pkg := file(&out, "pkg.md")
+    assert_equal(pkg.split("## `Thing`").count(), 2)
+    has(pkg, "`pkg.Thing` and `pkg.Thing`")
+    has(pkg, "- `pkg.Renamed`: A thing.\n")
+    assert(!out.files.any(fn(f): f.path == "inner.html"))
+    assert(out.broken.is_empty() && out.export_errors.is_empty())
+
+it("lists direct children on the entry page and every module in llms.txt"):
+    out := made!(
+        shop(
+            [
+                ("", fixture!("navigation/src/lib.hd")),
+                ("a", fixture!("navigation/src/a/mod.hd")),
+                ("a.b", fixture!("navigation/src/a/b.hd")),
+                ("c", fixture!("navigation/src/c.hd")),
+            ],
+            ["shop.a b shop.a.b"],
+        ),
+    )
+    md := file(&out, "index.md")
+    has(md, "`a`: Tools for `a.b`.")
+    assert(md.contains("`c`") && !md.contains("- `a.b`"))
+    let (_, main) = file(&out, "index.html").split_once("<main ").expect("a page")
+    assert(main.contains("href=\"a.html\"") && main.contains("href=\"c.html\""))
+    assert(!main.contains("href=\"a/b.html\""))
+    has(file(&out, "llms.txt"), "- a.b:")
+    for part in ["href=\"../style.css\"", "src=\"../assets/doc.js\"", "<body id=\"top\">"]:
+        has(file(&out, "a/b.html"), part)
+    has(file(&out, "a.html"), "href=\"a/b.html\"")
+
+it("shows lifecycle marks beside names and in the data"):
+    out := made!(
+        shop(
+            [("", fixture!("lifecycle/lib.hd")), ("old", fixture!("lifecycle/old.hd"))],
+            ["shop join shop join"],
+        ),
+    )
+    mark := "<small class=\"tag deprecated\">deprecated</small>"
+    concat := file(&out, "pkg/fn.concat.html")
+    has(concat, "concat$mark</h1>")
+    has(
+        concat,
+        "<p>Joins two titles.</p><p class=\"notice deprecated\"><b>Deprecated:</b> call <a href=\"fn.join.html\"><code>join</code></a> instead</p>",
+    )
+    index := file(&out, "pkg.html")
+    has(index, "<s>concat</s>$mark")
+    has(index, "<s>old</s>$mark")
+    has(index, "Draft<small class=\"tag experimental\">experimental</small>")
+    assert(!index.contains("<s>join</s>") && !index.contains("<s>Draft</s>"))
+    draft := file(&out, "pkg/struct.Draft.html")
+    # A bare mark has a label and no message.
+    assert(!draft.contains("notice experimental"))
+    assert_equal(draft.split(mark).count(), 3)
+    assert_equal(draft.split("notice deprecated").count(), 2)
+    has(
+        file(&out, "old.html"),
+        "<p>The first shapes.</p><p class=\"notice deprecated\"><b>Deprecated:</b> use the root module</p>",
+    )
+    shard := file(&out, "data/search/shop.json")
+    has(shard, "\"dep\":\"call <code>join</code> instead\"")
+    has(shard, "\"exp\":\"\"")
+    assert_equal(shard.split("\"dep\"").count(), 4)
+    has(
+        file(&out, "data/pkg/struct.Draft.json"),
+        "\"marks\":{\"shop.Draft\":{\"exp\":\"\"},\"shop.Draft.legacy\":{\"dep\":\"read <code>body</code>\"},\"shop.Draft.size\":{\"dep\":\"\"}}",
+    )
+    assert(!file(&out, "data/pkg/fn.join.json").contains("\"marks\""))
+
+it("prints what the page of a module has"):
+    p := cart(false)
+    let .Text(slugify) = lookup(&p, "text.slugify") else:
+        panic("no slugify")
+    assert_equal(
+        slugify,
+        ("## `slugify`\n\n```hd\npub fn slugify(title: string) -> string\n```\n\nTurns a title into a slug.\n"),
+    )
+    let .Missing(near) = lookup(&p, "txt") else:
+        panic("a module named txt")
+    assert_equal(near, ["text"])
+
+it("follows re-exports through groups, aliases and chains, and ends in a loop"):
+    let mut modules: List[(string, string)] = []
+    for path in ["inner", "mid", "deep", "a", "b"]:
+        modules.push((path, fixture!("reexport/$path.hd")))
+    modules.push(("", fixture!("reexport/lib.hd")))
+    let mut p = shop(modules, [])
+    p.deps = [("json", "json")]
+    ex := exports(&p, false)
+    let targets: List[(string, (string, string)?)] = [
+        ("Thing", .Some(("shop.inner", "Thing"))),
+        ("build", .Some(("shop.inner", "make"))),
+        ("Chained", .Some(("shop.deep", "Deep"))),
+        ("make", .None),
+        ("inner", .None),
+        ("Loop", .None),
+    ]
+    for (name, target) in targets:
+        assert_equal(ex.resolve("shop", name), target, reason=name)
+    assert_equal(
+        [for e in ex.items("shop") => "${e.public} ${e.module} ${e.name} ${e.found}"],
+        [
+            "Thing shop.inner Thing true",
+            "build shop.inner make true",
+            "Chained shop.deep Deep true",
+            "parse json parse false",
+        ],
+    )
+
+it("walks a long chain of re-exports without recursion"):
+    n := 2000
+    let mut modules = [for k in 0..n => ("m$k", "pub use pkg.m${k + 1}.{Deep}\n")]
+    modules.push(("m$n", "pub struct Deep:\n    n: i32\n"))
+    ex := exports(&shop(modules, []), false)
+    assert_equal(ex.resolve("shop.m0", "Deep"), .Some(("shop.m$n", "Deep")))
+
+it("names an impl block by its first method, wherever the block stands"):
+    new := "@@ # Construction\nimpl Line:\n    pub fn new() -> Line: Line { n: 0 }\n"
+    price := "@@ # Pricing\nimpl Line:\n    pub fn price(self) -> i32: self.n\n"
+    for body in ["$new\n$price", "$price\n$new"]:
+        lib := "pub struct Line:\n    n: i32\n\n$body".replace("@@", "##")
+        html := file(&made!(shop([("", lib)], [])), "pkg/struct.Line.html")
+        for (method, title) in [("new", "Construction"), ("price", "Pricing")]:
+            id := "impl-Line.$method-impl-20Line"
+            has(html, "href=\"#$id\">$title</a>")
+            let (_, block) = html.split_once("id=\"$id\"").expect("the block")
+            has(block.split("</details>").next().unwrap_or(""), "id=\"Line.$method\"")
+
+it("shows no module list for a package with no public module"):
+    let mut p = shop([("", "fn hidden() -> i32: 1\n")], [])
+    p.doc_pages = []
+    index := file(&made!(p), "index.html")
+    assert(!index.contains("id=\"modules\""), reason=index)

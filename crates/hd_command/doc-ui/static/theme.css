@@ -7,7 +7,7 @@
  * <html>.
  */
 
-/* Site theme shipped inside hd_doc so a packaged compiler can embed it offline. */
+/* Site theme shipped inside hd_command so a packaged compiler can embed it offline. */
 @import url("fonts/fonts.css");
 
 :root {

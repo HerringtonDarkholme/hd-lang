@@ -1,5 +1,5 @@
-## The re-export index (`cli.doc.reexport.link`, `module.pub-use.identity`),
-## as `crates/hd_doc/src/exports.rs`: each module's `pub use` names, read
+## The re-export index (`cli.doc.reexport.link`, `module.pub-use.identity`):
+## each module's `pub use` names, read
 ## once per command through `pkg.resolve.uses.use_decls`, and the
 ## declaration a public name reaches. Item lookup, links and module pages
 ## all follow it, so a module's names are its own declarations and its
@@ -26,8 +26,10 @@ pub struct Module:
     pub path: string
     pub text: string
 
-## What `hd doc` documents (`hd_doc::Package`), without the unit
-## interfaces: the trait implementations a type has come in `impls`.
+fn no_file(_path: string) -> string?:
+    .None
+
+## What `hd doc` documents.
 pub struct Package:
     ## The package's name, as its manifest gives it.
     pub name: string
@@ -44,12 +46,12 @@ pub struct Package:
     ## The standard library's modules, `text` for `std.text`.
     pub std: List[Module] = []
     ## The trait implementations of each type, by (module path, type name),
-    ## as `impls::impl_lines` reads them from the unit interfaces.
+    ## as `pkg.doc.impls` reads them from the unit interfaces.
     pub impls: Map[(string, string), List[ImplHead]] = {}
-    ## The files the package's documentation includes, by path below its
-    ## root (`cli.doc.include`), and the same for std.
-    pub includes: Map[string, string] = {}
-    pub std_includes: Map[string, string] = {}
+    ## Reads a file that the package's documentation includes, by its path
+    ## below the package's root (`cli.doc.include`), and the same for std.
+    pub include: fn(string) -> string? = no_file
+    pub std_include: fn(string) -> string? = no_file
     ## The scope of each module, by its full path: what `` [`NAME`] ``
     ## links resolve in (`cli.doc.link.scope`). Without scopes nothing is
     ## linked, and names are those the sources declare.
@@ -114,7 +116,7 @@ pub struct Reexport:
     pub found: bool
 
 ## The shown items of one module and their index by anchor
-## (`directory::Interface`).
+## (`hd doc NAME`).
 pub struct Interface:
     pub entries: List[Item]
     pub index: Map[string, usize]
@@ -140,12 +142,9 @@ pub struct Exports:
     descriptions: Map[string, *Descriptions]
     public_names: Map[(string, string), string]
     inline: Map[string, *Inlined]
-    ## The documentation of an item with its `@include` lines expanded
-    ## (`cli.doc.include.readers`), for packages and std alike.
-    includes: Map[string, string]
-    ## The same for the standard library's own includes
-    ## (`cli.doc.include.std`).
-    std_includes: Map[string, string]
+    # Reads an included file of the package, and one of std.
+    include: fn(string) -> string?
+    std_include: fn(string) -> string?
     ## Whether this index serves `hd doc NAME`, which reads each module's
     ## shown items instead of its declarations.
     browse: bool
@@ -180,8 +179,8 @@ pub fn exports(p: &Package, browse: bool) -> *mut Exports:
         descriptions: {},
         public_names: {},
         inline: {},
-        includes: p.includes.clone(),
-        std_includes: p.std_includes.clone(),
+        include: p.include,
+        std_include: p.std_include,
         browse,
         interfaces: {},
         linked: !browse && !p.scopes.is_empty(),
@@ -294,9 +293,9 @@ impl Exports:
     ## A documentation text with its `@include` lines expanded.
     pub fn expand_doc(&self, module: string, text: string) -> string:
         if module == "std" || module.starts_with("std."):
-            expand_includes(text, &self.std_includes)
+            expand_includes(text, self.std_include)
         else:
-            expand_includes(text, &self.includes)
+            expand_includes(text, self.include)
 
     ## The `hd doc` name of a module (`cli.doc.name.form`): `pkg` for the
     ## root, `dep.KEY` for a dependency's.
@@ -315,7 +314,7 @@ impl Exports:
         module
 
     ## A documentation name as the command line takes it
-    ## (`markup::plain`'s resolver).
+    ## (`pkg.doc.md.plain`'s resolver).
     pub fn source_name(&mut self, module: string, name: string) -> string?:
         if name.starts_with("std.") || name.starts_with("dep."):
             return .Some(name)
@@ -631,3 +630,47 @@ impl Exports:
                 t
         i := table.index.get(&name).copied()?
         .Some(table.items[i].clone())
+
+tests:
+    fn std(modules: List[(string, string)]) -> *mut Exports:
+        exports(
+            &Package {
+                name: "outside",
+                root: "",
+                modules: [],
+                doc_pages: [],
+                std: [for (path, text) in modules => Module { path, text }],
+            },
+            true,
+        )
+
+    # The modules that `ex` has read declarations from.
+    fn read(ex: *mut Exports) -> List[string]:
+        let mut names = [for (m, _) in &ex.descriptions => m.clone()]
+        names.sort()
+        names
+
+    it("names a built-in type's method through the module whose impl declares it"):
+        ex := std(
+            [
+                ("text", "impl string:\n    pub fn split(self) -> i32: 1\n"),
+                ("text.case", "impl string:\n    pub fn lower(self) -> i32: 1\n"),
+                ("list", "pub fn split() -> i32: 1\n"),
+            ],
+        )
+        assert_equal(ex.builtin_home("string", "split"), .Some("std.text"))
+        assert_equal(ex.builtin_home("string", "lower"), .Some("std.text.case"))
+        assert_equal(ex.builtin_home("string", "upper"), .None)
+        # A module with no block of the type is not read.
+        assert_equal(read(ex), ["std.text", "std.text.case"])
+
+    it("reads each module once, at its first use"):
+        ex := std([("mod", "pub use std.{a}\n"), ("a", "pub fn f() -> i32: 1\n"), ("b", "")])
+        assert(ex.facts.is_empty())
+        assert_equal(ex.resolve("std.a", "f"), .Some(("std.a", "f")))
+        assert_equal(ex.resolve("std.a", "f"), .Some(("std.a", "f")))
+        assert_equal([for (m, _) in &ex.facts => m.clone()], ["std.a"])
+
+    it("publishes a std name at the site's page and anchor"):
+        assert_equal(std_url("std.text", .None, .None), "$SITE/std/text.html")
+        assert_equal(published_spec("spec/lang/types.md#lang.x"), "$SITE/spec/types.html#lang.x")

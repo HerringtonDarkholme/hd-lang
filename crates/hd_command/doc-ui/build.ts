@@ -2,7 +2,7 @@
 // prebuilt script the pages load with `defer`. `hd doc` ships the built
 // file, so it needs no Node.
 //
-//   node --experimental-strip-types crates/hd_doc/ui/build.ts
+//   node --experimental-strip-types crates/hd_command/doc-ui/build.ts
 
 import { build, type BuildOptions } from "esbuild";
 import { dirname, join } from "node:path";

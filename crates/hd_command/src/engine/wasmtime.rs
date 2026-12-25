@@ -300,6 +300,7 @@ struct Stages {
     check: Option<stage::front::FrontStage>,
     opt: Option<stage::front::FrontStage>,
     format: Option<stage::front::FrontStage>,
+    doc: Option<stage::front::FrontStage>,
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
@@ -347,6 +348,13 @@ impl hd_driver::selfhost::StageRunner for Stages {
         };
         Ok(Box::new(loaded.start()?))
     }
+
+    fn doc(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+        let Some(loaded) = &self.doc else {
+            return Err("the documentation's stage is not loaded".to_owned());
+        };
+        Ok(Box::new(loaded.start()?))
+    }
 }
 
 #[allow(unsafe_code)]
@@ -360,6 +368,7 @@ pub(crate) fn stage_runner(
         check: None,
         opt: None,
         format: None,
+        doc: None,
     };
     for (stage, path) in stages {
         let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
@@ -385,6 +394,9 @@ pub(crate) fn stage_runner(
             }
             hd_stages::Program::Format => {
                 loaded.format = Some(stage::front::FrontStage::new("fmt", image)?);
+            }
+            hd_stages::Program::Doc => {
+                loaded.doc = Some(stage::front::FrontStage::new("doc", image)?);
             }
         }
     }
