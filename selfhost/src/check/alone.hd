@@ -82,12 +82,12 @@ let STD: List[(string, string)] = [
     ("std.collections", "pub use std.collections.list.{List}\n"),
     (
         "std.collections.list",
-        "use std.core.Copy\nuse std.rt.memory.Buffer\n\npub struct List[T]:\n    buffer: Buffer[T]\n    len: usize\n\nimpl[T] !Copy for List[T]\n",
+        "use std.core.{Clone, Copy}\nuse std.rt.memory.Buffer\n\npub struct List[T]:\n    buffer: Buffer[T]\n    len: usize\n\nimpl[T] !Copy for List[T]\n\nimpl[T < Clone] Clone for List[T]:\n    fn clone(&self) -> List[T]: panic(\"\")\n",
     ),
     ("std.rt.memory", "pub struct Buffer[T]:\n    first: T\n"),
     (
         "std.iter",
-        "use std.collections.list.List\n\npub trait FromListLiteral[T]:\n    fn literal_with_capacity(capacity: usize) -> Self\n    fn literal_push(&mut self, value: T) -> void\n\nimpl[T] FromListLiteral[T] for List[T]:\n    fn literal_with_capacity(capacity: usize) -> List[T]: panic(\"\")\n    fn literal_push(&mut self, value: T) -> void: pass\n",
+        "use std.collections.list.List\n\npub trait FromListLiteral[T]:\n    fn literal_with_capacity(capacity: usize) -> Self\n    fn literal_push(&mut self, value: T) -> void\n\nimpl[T] FromListLiteral[T] for List[T]:\n    fn literal_with_capacity(capacity: usize) -> List[T]: panic(\"\")\n    fn literal_push(&mut self, value: T) -> void: pass\n\npub trait Iterator[T]:\n    fn next(&mut self) -> T?\n\npub trait Iterable[T]:\n    type IntoIter < Iterator[T]\n    fn into_iter(self) -> Self::IntoIter\n\npub struct ListIter[T]:\n    items: List[T]\n\nimpl[T] Iterator[T] for ListIter[T]:\n    fn next(&mut self) -> T?: .None\n\nimpl[T] Iterable[T] for List[T]:\n    type IntoIter = ListIter[T]\n    fn into_iter(self) -> ListIter[T]: panic(\"\")\n",
     ),
 ]
 
@@ -110,8 +110,8 @@ fn whole(src: &Src) -> void:
 fn over_std(source: string, home: string) -> (UnitIn, UnitOut):
     beside_std(source, home)._1
 
-# [`over_std`], after std's own unit.
-fn beside_std(
+## [`over_std`], after std's own unit.
+pub fn beside_std(
     source: string,
     home: string,
     store: *mut Store = new_store(),
@@ -313,6 +313,11 @@ pub fn checked_after(
     let (unit, built) = unit_after(others, source, runs, .None)
     u := built.unit
     (checked_in(&unit, &built, unit.mods.len() - 1)._1, u.work)
+
+## The module `source` beside the modules `others`, and every body of it.
+pub fn module_after(others: List[(string, string)], source: string) -> (*Module, List[Checked]):
+    let (unit, built) = unit_after(others, source, false, .None)
+    checked_in(&unit, &built, unit.mods.len() - 1)
 
 ## The facts for the linter (`check.noted`) of the module `source` in a unit
 ## with the modules `others`, its tree, and what the check counted. `always`

@@ -13,6 +13,7 @@ pub use self.{
     error,
     facts,
     give,
+    grow,
     header,
     init,
     lends,

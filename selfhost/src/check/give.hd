@@ -7,10 +7,15 @@
 ## ([`ModIn.binds`]) those ([`write_cases`]), and only when the job
 ## asks for its facts ([`ModIn.facts`]) a length and their bytes
 ## (`check.facts_wire`): those of its headers and of its bodies that ended as
-## `CHECKED`, or as `REFUSED` when it asks for these too. Then for each body the index
-## of its module in the unit, the row of its definition, what it is of that
-## (`pkg.check.part`) in a byte, its node or `NONE`, and how it ended, in a
-## byte:
+## `CHECKED`, or as `REFUSED` when it asks for these too. After them its part of
+## the unit's generic calls ([`write_growth`]): a count, where each call that
+## passes a larger type starts and ends, and a blob that a `cycles` job reads,
+## which is empty when the module is its whole unit: its errors are then among
+## its own. Last a blob, its summary (`check.summary`).
+##
+## Then for each body the index of its module in the unit, the row of its
+## definition, what it is of that (`pkg.check.part`) in a byte, its node or
+## `NONE`, and how it ended, in a byte:
 ##
 ## - `CHECKED`: the wire forms of its TIR (`pkg.tir.wire`) and of what it has
 ##   beside it (`write_beside`), each a length and its bytes. It has no
@@ -52,6 +57,7 @@ use pkg.check.cases.Cases
 use pkg.check.circular.circular_results
 use pkg.check.entry.entries_of
 use pkg.check.facts_wire.write_facts
+use pkg.check.grow.{CODE, Part, growing, no_part, part_of, write_part}
 use pkg.check.header.{Declared, unit_errors}
 use pkg.check.held.fact_errors
 use pkg.check.instance.{Derived, derived_bodies}
@@ -59,6 +65,8 @@ use pkg.check.members.Asks
 use pkg.check.noted.header_facts
 use pkg.check.plans.{plans_of, templates_of}
 use pkg.check.report.{encode_rows, in_order}
+use pkg.resolve.diag.Diag
+use pkg.check.summary.write_summary
 use pkg.resolve.item.encode_items
 use pkg.resolve.names.Names
 use pkg.resolve.unit.UnitOut
@@ -105,7 +113,16 @@ pub fn checked_bodies(
         let (module, checked) = checked_module(built.unit, m, &built.scopes[k], &heads)
         asks.read(module, &checked)
         modules.push((module, checked))
-    let (errors, derived) = unit_rows(unit, built, store, asks, &modules)
+    let (found, derived) = unit_rows(unit, built, store, asks, &modules)
+    let mut errors = found
+    let mut parts = [for (m, bodies) in &modules => part_of(built.unit, m.src, bodies)]
+    if parts.len() == 1:
+        for (k, call, message) in growing(&parts):
+            errors[k].rows.push(Diag { code: CODE, span: parts[k].calls[call]._0, message })
+        in_order(&mut errors[0].rows)
+        # Of a module with its `tests:` block, the unit's others are not here.
+        if !unit.over:
+            parts[0] = no_part()
     # It holds the unit.
     built.unit.plans = .None
     let given: u32 = 0
@@ -141,6 +158,11 @@ pub fn checked_bodies(
                     rows.u8(DECLINED)
                     rows.str(why)
     noted := [for f in &facts => write_facts(f, &mut tables, &names.paths)]
+    let mut summaries: List[List[u8]] = []
+    for (m, bodies) in &modules:
+        let mut w = writer()
+        write_summary(m, bodies, &mut tables, &mut w)
+        summaries.push(w.bytes)
     let mut out = writer()
     tables.write(&names.paths, &mut out)
     for k in 0..unit.mods.len():
@@ -161,6 +183,8 @@ pub fn checked_bodies(
             write_cases(names, cases, &mut out)
         if unit.mods[k].facts.is_some():
             out.blob(&noted[k])
+        write_growth(&parts[k], &mut out)
+        out.blob(&summaries[k])
     out.bytes.append(&mut rows.bytes)
     out.bytes
 
@@ -176,7 +200,7 @@ fn unit_rows(
 ) -> (List[Declared], List[Derived]):
     let mut derived: List[Derived] = []
     let mut out = unit_errors(built, &unit.mods, entries_of(store.names, unit))
-    let (always, kept) = always_errors(built.unit, &[for (_, bodies) in modules => bodies])
+    let (always, kept) = always_errors(built.unit, &[for (m, bodies) in modules => (m.src, bodies)])
     circular := circular_results(
         built.unit,
         &[for (k, (_, bodies)) in modules.iter().enumerate() => (unit.mods[k].src, bodies)],
@@ -217,6 +241,17 @@ fn write_derived(names: *mut Names, derived: &Derived, out: &mut Writer) -> void
             for bytes in &bodies:
                 out.blob(bytes)
         _ => out.str("type with no wire form")
+
+# Writes where the calls of `part` are, and then the part itself.
+fn write_growth(part: &Part, out: &mut Writer) -> void:
+    out.len(part.calls.len())
+    for (at, _) in &part.calls:
+        out.u32(at.lo)
+        out.u32(at.hi)
+    let mut bytes = writer()
+    if part.has_edges():
+        write_part(part, &mut bytes)
+    out.blob(&bytes.bytes)
 
 # Writes the test cases of a module.
 fn write_cases(names: *mut Names, cases: &Cases, out: &mut Writer) -> void:

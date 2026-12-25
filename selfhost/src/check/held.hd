@@ -22,32 +22,40 @@ use pkg.check.declared.decorated
 use pkg.check.derive.{Place, Places, declared_places, edit, member_lines, member_sites}
 use pkg.check.facts.{Attached, FactTarget, Source, fact_type}
 use pkg.check.header.{Declared, Derivable, derivable}
+use pkg.check.layers.{Layer, above, earlier_type}
 use pkg.check.members.{Asks, markers, members_owed}
 use pkg.check.report.in_order
 use pkg.check.results.template_results
 use pkg.check.tagging.{tags, wire_names}
 use pkg.resolve.anchor.places
 use pkg.resolve.checks.is_traitless
-use pkg.resolve.decorators.fact_lines
+use pkg.resolve.decorators.{fact_lines, named_def, named_variant}
 use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{ENUM, FN, Head, IMPL}
 use pkg.resolve.item.{ImplData, Item}
 use pkg.resolve.names.Names
 use pkg.resolve.show.show_ty
-use pkg.resolve.src.Span
+use pkg.resolve.src.{Span, Src}
 use pkg.resolve.state.Lower
 use pkg.resolve.unit.UnitOut
 use pkg.syntax.kind.{LIST_EXPR, SPREAD_EXPR}
 use pkg.types.intern.NONE
 
 ## One fact as it is written: its expression, whether that is a decorator's,
-## the declaration or block whose parameters it may name, and what it is on.
+## the declaration or block whose parameters it may name, what it is on, and
+## the layer of a REPL session that wrote it, when that is an earlier one.
 @derive(Clone)
 pub struct Written:
     pub node: usize
     pub single: bool
     pub owner: u32
     pub target: FactTarget
+    pub layer: (*Layer)?
+
+impl Written:
+    ## The tree that its node is of.
+    pub fn src(&self, h: &Held) -> *Src:
+        self.layer.map(fn(l): l.m.src).unwrap_or(h.m.src)
 
 ## The facts of the declarations of the module `m`, with their types as they
 ## are asked for.
@@ -62,9 +70,14 @@ pub struct Held:
     ## node.
     pub views: Map[u32, List[(u32, usize)]]
     pub derives: Derivable
-    types: Map[(usize, bool), u32?] = {}
+    # The node of the derivation block that is judged, for an error of a fact
+    # that an earlier module of the session wrote.
+    pub block: usize = 0
+    # Whether what is asked for reports nothing: it was said before.
+    pub muted: bool = false
+    types: Map[(u32, usize, bool), u32?] = {}
     # The facts whose type the port cannot tell.
-    dark: Set[(usize, bool)] = Set::new()
+    dark: Set[(u32, usize, bool)] = Set::new()
     pub errors: Diags = Diags::new()
     pub left: Set[string] = Set::new()
 
@@ -77,15 +90,19 @@ impl Held:
     ## The type of the fact `f`; none when it has an error of its own, or
     ## when the port cannot tell, which `left` then says.
     pub fn type_of(&mut self, f: &Written) -> u32?:
-        key := (f.node, f.single)
+        key := (f.owner, f.node, f.single)
         match self.types.get(&key).copied():
             .Some(known) => return known
             .None => pass
         let found: u32? = .None
-        for item in self.m.u.item(f.owner):
-            node := self.nodes.get(&f.owner).copied().unwrap_or(f.node)
+        m := f.layer.map(fn(l): l.m).unwrap_or(self.m)
+        for item in m.u.item(f.owner):
+            at := match f.layer:
+                .Some(l) => l.nodes.get(&f.owner).copied()
+                .None => self.nodes.get(&f.owner).copied()
+            node := at.unwrap_or(f.node)
             to := Attached { owner: f.owner, node, label: "", target: f.target.clone() }
-            match fact_type(self.m, &to, item.own_generics(), f.node, f.single):
+            match fact_type(m, &to, item.own_generics(), f.node, f.single):
                 .Ok(t) => found = t
                 .Err(why) =>
                     _ := self.dark.insert(key)
@@ -115,7 +132,7 @@ impl Held:
     ## Whether the port cannot tell the type of `f`.
     pub fn unknown(&mut self, f: &Written) -> bool:
         _ := self.type_of(f)
-        self.dark.contains(&(f.node, f.single))
+        self.dark.contains(&(f.owner, f.node, f.single))
 
     ## The first of `facts` that is a value of `def`, if one is; an error when
     ## the port cannot tell.
@@ -127,64 +144,41 @@ impl Held:
                 return .Err(())
         .Ok(.None)
 
-    # What `place`, of the declaration `data`, is for a fact that `of` wrote: a
-    # block names the member's type by its own parameters.
-    fn target_at(&self, place: &Place, of: u32, data: u32) -> FactTarget:
-        names := self.m.u.names
-        match place.target:
-            .Member(t) if of != data =>
-                for item in self.m.u.item(of):
-                    match &item.data:
-                        .Impl(d) =>
-                            for (_, args) in names.pool.adt(d.self_ty):
-                                given := names.pool.list_items(args)
-                                return .Member(names.pool.subst_owner(t, data, &given))
-                        _ => pass
-                .Other
-            _ => place.target.clone()
+    ## What the name in `e` of the fact `f` names ([`named_def`]).
+    pub fn def_in(&mut self, f: &Written, e: usize) -> u32?:
+        match f.layer:
+            .Some(l) =>
+                let mut lower = lower_of(l.m, e)
+                named_def(&mut lower, e)
+            .None => named_def(self.lower_at(e), e)
+
+    ## The variant that `e` of the fact `f` names ([`named_variant`]).
+    pub fn variant_in(&mut self, f: &Written, e: usize) -> (u32, string)?:
+        match f.layer:
+            .Some(l) =>
+                let mut lower = lower_of(l.m, e)
+                named_variant(&mut lower, e)
+            .None => named_variant(self.lower_at(e), e)
 
     ## The facts that the sources of `place` write out, in order. Those
     ## outside `blocks` are the declaration `data`'s, whose parameters the
     ## place's target names.
     pub fn written(&self, place: &Place, data: u32, blocks: &List[u32]) -> List[Written]:
-        src := self.m.src
-        let mut spans: List[(u32, usize)] = []
-        for b in blocks:
-            for at in self.nodes.get(b).copied():
-                spans.push((*b, at))
-        owner := fn(n: usize) -> u32:
-            for (b, at) in &spans:
-                if n > at && n < src.end(at):
-                    return b
-            data
         let mut out: List[Written] = []
-        for s in &place.sources:
-            match s:
-                .Value(e) =>
-                    of := owner(e)
-                    target := self.target_at(place, of, data)
-                    out.push(Written { node: e, single: true, owner: of, target })
-                .Facts(list) if src.kind(list) == LIST_EXPR =>
-                    from := owner(list)
-                    target := self.target_at(place, from, data)
-                    for e in src.children(list):
-                        if src.kind(e) != SPREAD_EXPR:
-                            out.push(
-                                Written {
-                                    node: e,
-                                    single: false,
-                                    owner: from,
-                                    target: target.clone(),
-                                },
-                            )
-                .Facts(_) => pass
+        facts_written(self.m, &self.nodes, .None, place, data, blocks, &mut out)
         out
+
+    ## Reports an error of the fact `f` at its node `node`, or at the block that
+    ## is judged when an earlier module of the session wrote the fact.
+    pub fn error_of(&mut self, f: &Written, code: string, node: usize, message: string) -> void:
+        self.error(code, if f.layer.is_some(): self.block else: node, message)
 
     pub fn error(&mut self, code: string, node: usize, message: string) -> void:
         self.error_at(code, self.m.src.span(node), message)
 
     pub fn error_at(&mut self, code: string, span: Span, message: string) -> void:
-        self.errors.error(code, span, message)
+        if !self.muted:
+            self.errors.error(code, span, message)
 
     # Reports each type that the facts `all` of one place repeat, at the later
     # one, where `mine` wrote it. The parameters of any other declaration of
@@ -203,6 +197,87 @@ impl Held:
                 shown := show_ty(self.m.u.names, t)
                 message := "this place already holds a fact of the type $shown; a second one is a duplicate"
                 self.error("duplicate-fact", f.node, message)
+
+# The names that the code at the node `n` of another module `m` sees.
+fn lower_of(m: *Module, n: usize) -> Lower:
+    Lower::new(m.u, m.src, m.path, seen_at(m, n).scope, m.locals)
+
+# [`Held.written`] for a place of the module `m`, whose declarations are at
+# `nodes`; it is a layer of the session's when `layer` is one. A call goes one
+# layer down, of which a type has two at most.
+fn facts_written(
+    m: *Module,
+    nodes: &Map[u32, usize],
+    layer: (*Layer)?,
+    place: &Place,
+    data: u32,
+    blocks: &List[u32],
+    out: &mut List[Written],
+) -> void:
+    src := m.src
+    let mut spans: List[(u32, usize)] = []
+    for b in blocks:
+        for at in nodes.get(b).copied():
+            spans.push((*b, at))
+    owner := fn(n: usize) -> u32:
+        for (b, at) in &spans:
+            if n > at && n < src.end(at):
+                return b
+        data
+    for s in &place.sources:
+        match s:
+            .Value(e) =>
+                of := owner(e)
+                target := target_at(m, place, of, data)
+                out.push(Written { node: e, single: true, owner: of, target, layer })
+            .Facts(list) if src.kind(list) == LIST_EXPR =>
+                from := owner(list)
+                target := target_at(m, place, from, data)
+                for e in src.children(list):
+                    if src.kind(e) != SPREAD_EXPR:
+                        out.push(
+                            Written {
+                                node: e,
+                                single: false,
+                                owner: from,
+                                target: target.clone(),
+                                layer,
+                            },
+                        )
+            .Facts(_) => pass
+            .Earlier(of) =>
+                l := of.layer
+                facts_written(l.m, &*l.nodes, .Some(l), &of.place, l.data, &l.blocks, out)
+
+# What `place`, of the declaration `data`, is for a fact that `of` wrote: a
+# block names the member's type by its own parameters.
+fn target_at(m: *Module, place: &Place, of: u32, data: u32) -> FactTarget:
+    names := m.u.names
+    match place.target:
+        .Member(t) if of != data =>
+            for item in m.u.item(of):
+                match &item.data:
+                    .Impl(d) =>
+                        for (_, args) in names.pool.adt(d.self_ty):
+                            given := names.pool.list_items(args)
+                            return .Member(names.pool.subst_owner(t, data, &given))
+                    _ => pass
+            .Other
+        _ => place.target.clone()
+
+## Whether some fact of `place` is known only when the program runs: a list
+## that no list expression writes, or a spread in one.
+pub fn opaque(src: &Src, place: &Place) -> bool:
+    for s in &place.sources:
+        match s:
+            .Value(_) => pass
+            .Facts(list) =>
+                if src.kind(list) != LIST_EXPR || src.child(list, SPREAD_EXPR).is_some():
+                    return true
+            .Earlier(of) =>
+                if opaque(&*of.layer.m.src, &of.place):
+                    return true
+    false
 
 ## The errors of the facts that the declarations of the module `m` hold, and
 ## of what its derivations owe their templates, whose bodies ask `asks`. The
@@ -250,7 +325,8 @@ pub fn fact_errors(m: *Module, built: &UnitOut, k: usize, asks: &Asks) -> Declar
             .Impl(data) if h.kind == IMPL && data.by.is_some() => block_repeats(&mut held, h, data)
             _ => pass
         if h.kind == ENUM:
-            tags(&mut held, h, &*it)
+            tags(&mut held, h.def, .Some(h.node), &*it)
+    session_tags(&mut held, heads)
     template_results(m, heads, &mut held.errors)
     wire_names(&mut held)
     markers(&mut held, heads, asks)
@@ -260,6 +336,29 @@ pub fn fact_errors(m: *Module, built: &UnitOut, k: usize, asks: &Asks) -> Declar
     let mut left = [for why in &held.left => *why]
     left.sort()
     Declared { rows, left, work: 0 }
+
+# Checks the tags of each enum that an earlier module of the session declares
+# and that a block of this one edits.
+fn session_tags(held: &mut Held, heads: &List[Head]) -> void:
+    let mut met: Set[u32] = Set::new()
+    for h in heads:
+        if h.kind != IMPL:
+            continue
+        let .Some(it) = held.m.u.item(h.def) else:
+            continue
+        let .Impl(data) = &it.data else:
+            continue
+        let .Some((def, _)) = held.m.u.names.pool.adt(data.self_ty) else:
+            continue
+        edits := is_traitless(held.m.u.names, data) || held.views.contains_key(&def)
+        if !edits || held.nodes.contains_key(&def) || !met.insert(def):
+            continue
+        for item in held.m.u.item(def):
+            match &item.data:
+                .Enum(_, _, _) =>
+                    held.block = h.node
+                    tags(held, def, .None, &*item)
+                _ => pass
 
 # The type of each member that the struct or enum `h` declares, by its node.
 fn member_types(m: *Module, h: &Head, it: &Item) -> Map[usize, u32]:
@@ -279,12 +378,19 @@ fn encodes(names: &Names, trait_: u32) -> bool:
     trait_ == names.known.serialize || trait_ == names.known.deserialize
 
 ## The facts of the declaration of `data`, whose item is `it`, edited by its
-## block with no trait.
+## block with no trait; `.None` for a type of another module that the session
+## does not hold.
 pub fn declaration(h: &Held, data: u32, it: &Item) -> Places?:
     block := match h.traitless.get(&data):
         .Some(def) => h.nodes.get(def).copied()
         .None => .None
-    declared_places(h.m, it, h.nodes.get(&data).copied()?, block)
+    match h.nodes.get(&data).copied():
+        .Some(node) => declared_places(h.m, it, node, block)
+        .None =>
+            let mut out = above(h.m.u.names, earlier_type(h.m, data)?)
+            for at in block:
+                edit(h.m, it, &mut out, &member_lines(h.m.src, at), false)
+            .Some(out)
 
 # The repeats that the member lines of the block `h` make among the facts of
 # its target's declaration.

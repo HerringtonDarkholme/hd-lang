@@ -21,7 +21,7 @@ use std.collections.Set
 use pkg.check.body.{Checked, Module}
 use pkg.check.bounds.{CHOICE_BOUND, CHOICE_IMPL, deep_message}
 use pkg.check.derive.{Covered, Places, edit, member_lines, members_covered}
-use pkg.check.held.{Held, declaration}
+use pkg.check.held.{Held, declaration, opaque}
 use pkg.check.instance.Settled
 use pkg.check.report.REFUSED
 use pkg.resolve.anchor.Places as Spans
@@ -31,7 +31,6 @@ use pkg.resolve.names.Names
 use pkg.resolve.show.show_ty
 use pkg.resolve.src.Span
 use pkg.resolve.state.Unit
-use pkg.syntax.kind.{LIST_EXPR, SPREAD_EXPR}
 use pkg.tir.body.{Body, Callee, KIND_FN}
 use pkg.tir.tag.{AWAIT, CALL}
 use pkg.types.canon.TraitRef
@@ -382,15 +381,7 @@ fn covered(
         let mut member = Member { covered: x }
         for ps in places.as_ref():
             place := &ps.members[v][i]
-            for s in &place.sources:
-                match s:
-                    .Facts(list) =>
-                        plain := m.src.kind(list) == LIST_EXPR
-                        spread := m.src.children(list)
-                            .iter()
-                            .any(fn(e): m.src.kind(*(*e)) == SPREAD_EXPR)
-                        member.opaque = member.opaque || !plain || spread
-                    .Value(_) => pass
+            member.opaque = opaque(m.src, place)
             for f in h.written(place, def, &blocks):
                 match h.type_of(&f):
                     .Some(own) =>

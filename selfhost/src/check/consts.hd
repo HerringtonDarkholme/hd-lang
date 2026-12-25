@@ -294,6 +294,21 @@ tests:
                 ),
                 (
                     "types.generic.const.infer-unsolved",
+                    "${head}fn sized[N < const usize]() -> Fixed[i32, N]:\n    Fixed { value: 1 }\n\nfn f() -> Fixed[i32, 4]:\n    ((sized))()\n",
+                    "cannot-infer-type",
+                ),
+                (
+                    "types.generic.const.infer-unsolved",
+                    "${head}fn sized[N < const usize]() -> Fixed[i32, N]:\n    Fixed { value: 1 }\n\nfn f() -> Fixed[i32, 4]:\n    fn own[N < const usize]() -> Fixed[i32, N]: Fixed { value: 1 }\n    ((own))()\n",
+                    "cannot-infer-type",
+                ),
+                (
+                    "types.generic.const.infer-unsolved",
+                    "${head}fn sized[N < const usize]() -> Fixed[i32, N]:\n    Fixed { value: 1 }\n\nfn f() -> Fixed[i32, 4]:\n    ((sized::[4]))()\n",
+                    "taken",
+                ),
+                (
+                    "types.generic.const.infer-unsolved",
                     "${head}fn sized[N < const usize]() -> Fixed[i32, N]:\n    Fixed { value: 1 }\n\nfn f() -> fn() -> Fixed[i32, 4]:\n    sized\n",
                     "taken",
                 ),

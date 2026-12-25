@@ -69,6 +69,7 @@ use pkg.check.through.{by_value, last_reference}
 use pkg.check.args.{Formals, arguments, payload, wrapped}
 use pkg.check.declared.check_declarations
 use pkg.check.derive.check_derivations
+use pkg.check.layers.Layers
 use pkg.check.instance.Derivations
 use pkg.check.callable.{alone, call_place, call_indexed}
 use pkg.check.comprehend.{Spread, comprehension, prepared, spread_operand}
@@ -154,7 +155,7 @@ use pkg.check.union.{
     union_named,
 }
 use pkg.check.remote.{public_exit, public_result, served_root}
-use pkg.check.late.refuse_late
+use pkg.check.late.{Gathered, refuse_late}
 use pkg.check.misuse.{
     discarded,
     hidden_field,
@@ -410,6 +411,7 @@ use pkg.resolve.scope.{Binding, FROM_PRELUDE, ITEM, ModuleScope, NO_ROW}
 use pkg.resolve.src.{Span, Src, is_type}
 use pkg.resolve.generic_scope.Scoped
 use pkg.resolve.state.{
+    MemberPlans,
     HOLES,
     Gen,
     Lower,
@@ -422,7 +424,8 @@ use pkg.resolve.state.{
     top_bindings as constant_bindings,
 }
 use pkg.resolve.uses.{tests_block, tests_items}
-use pkg.resolve.world.ModIn
+use pkg.resolve.unit.build_unit
+use pkg.resolve.world.{ModIn, Questions, Store, read_job}
 use pkg.syntax.kind.{
     ERROR_NODE,
     ADDITIVE_EXPR,
@@ -850,11 +853,15 @@ pub struct Module:
     pub parents: *mut List[usize]
     # What the checks find of the module's derivations.
     pub derivations: *mut Derivations
+    # What its derivation blocks read of the rest of its session.
+    pub layers: *mut Layers
     # What the linter reads of the body being checked.
     pub notes: *mut Notes
     # The module as its `tests:` block sees it, with the block's scope
     # (`names.tests.module-items`), when that is checked.
     pub tested: (*Module)? = .None
+    ## What its statements and bodies read and run, once they are checked.
+    pub gathered: *mut Gathered
     # Its test cases, once they are checked.
     pub cases: *mut Cases
 
@@ -950,27 +957,7 @@ pub fn checked_module(
     heads: &List[Head],
 ) -> (*Module, List[Checked]):
     src := at.src
-    let before = Before {}
-    let scope = scopes.scope
-    let start = ORDINARY
-    match at.session:
-        .Some(s) =>
-            let (seen, held) = after(u, scope, &*s)
-            scope = seen
-            before = held
-            start = INPUT
-        .None if at.runs =>
-            start = if has_main(u, at.path): STARTS_MAIN else: SCRIPT
-        .None => pass
-    let (m, bodies, first) = opened(
-        u,
-        src,
-        &ModScopes { scope, test_scope: scopes.test_scope },
-        at.path,
-        heads,
-        (start, at.prints.unwrap_or(at.path), at.file),
-        before,
-    )
+    let (m, bodies, first) = entered(u, at, scopes, heads)
     ask_notes(m, at.facts)
     let mut out: List[Checked] = []
     # The top-level statements come before each body that reads what they
@@ -988,7 +975,10 @@ pub fn checked_module(
             registers = [for s in &stmts if registers_case(m, *s) => *s]
             stmts.retain(fn(s): !registers.contains(&*s))
         if at.with_tests:
-            registers.extend(block_statements(m, tests_items(src)))
+            # A second block is an error of its own (`grammar.tests.once`).
+            for block in tests_block(src):
+                items := [for n in tests_items(src) if src.span(n).lo < block.hi => n]
+                registers.extend(block_statements(m, items))
     m.reads.bodies = Bodies::new(src, &first)
     let mut starts: List[usize] = []
     let mut uses = Uses {}
@@ -1036,13 +1026,62 @@ pub fn checked_module(
     check_derivations(m, heads, &mut defaults)
     cases := check_cases(m, &registers, binds, &mut defaults)
     out.append(&mut defaults)
-    refuse_late(m, &mut out, &stmts, &starts)
+    *m.gathered = refuse_late(m, &mut out, &stmts, &starts)
     excuse_twice(m, heads, &mut out)
     settle(m, &mut out)
     m.cases.items = case_items(m, &cases, &out, binds)
     m.cases.found = cases.found
     m.cases.errors = cases.errors
     (m, out)
+
+# [`opened`] for the module `at`, whose session's names an input sees.
+fn entered(
+    u: *mut Unit,
+    at: &ModIn,
+    scopes: &ModScopes,
+    heads: &List[Head],
+) -> (*Module, List[(u32, usize)], List[List[(u32, usize)]]):
+    let before = Before {}
+    let scope = scopes.scope
+    let start = ORDINARY
+    match at.session:
+        .Some(s) =>
+            let (seen, held) = after(u, scope, &*s)
+            scope = seen
+            before = held
+            start = INPUT
+        .None if at.runs =>
+            start = if has_main(u, at.path): STARTS_MAIN else: SCRIPT
+        .None => pass
+    opened(
+        u,
+        at.src,
+        &ModScopes { scope, test_scope: scopes.test_scope },
+        at.path,
+        heads,
+        (start, at.prints.unwrap_or(at.path), at.file),
+        before,
+    )
+
+## The module `path`, which another job checks, as its own check reads it, over
+## its unit's finished interface: its declarations, and the bodies that are
+## checked when something reads their results, in groups. Cost: one build of
+## the module.
+pub fn read_module(
+    path: string,
+    live: *mut dyn Questions,
+    store: *mut Store,
+    plans: (*mut dyn MemberPlans)?,
+) -> (*Module, List[Head], List[List[(u32, usize)]]):
+    let (_, taken) = read_job(store.names, live, live.ask("module", path).to_utf8())
+    let mut of = taken
+    of.over = true
+    built := build_unit(&mut of, store)
+    built.unit.plans = plans
+    scopes := ModScopes { scope: built.scopes[0].scope, test_scope: .None }
+    let (m, _, first) = entered(built.unit, &of.mods[0], &scopes, &built.heads[0])
+    m.reads.bodies = Bodies::new(m.src, &first)
+    (m, built.heads[0].clone(), first)
 
 # Checks what the declarations `heads` hold besides their written bodies.
 fn check_parts(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> void:
@@ -1129,16 +1168,25 @@ pub fn checked_templates(
 ) -> (*Module, List[Checked]):
     scopes := ModScopes { scope, test_scope: .None }
     let (m, _, first) = opened(u, src, &scopes, path, heads, (ORDINARY, path, ""), Before {})
+    (m, template_bodies(m, heads, first))
+
+## The bodies of the derive templates among the declarations `heads` of `m`,
+## whose functions that write no result are `first`.
+pub fn template_bodies(
+    m: *Module,
+    heads: &List[Head],
+    first: List[List[(u32, usize)]],
+) -> List[Checked]:
     let mut wanted: List[(u32, usize)] = []
     for h in heads:
         if h.kind == IMPL_HEAD && is_template(m, h.def):
-            wanted.append(&mut body_nodes(u.names, src, h))
+            wanted.append(&mut body_nodes(m.u.names, m.src, h))
     let mut groups = first
     groups.push(wanted.clone())
-    m.reads.bodies = Bodies::new(src, &groups)
+    m.reads.bodies = Bodies::new(m.src, &groups)
     for (def, _) in &wanted:
         drive(m, def)
-    (m, replace(&mut m.reads.checked, []))
+    replace(&mut m.reads.checked, [])
 
 # What the bodies of a module are checked against, each body and its node, and
 # those of the functions that write no result, in the order to check them in.
@@ -1251,7 +1299,9 @@ fn opened(
         roots: box({}),
         parents: box([]),
         derivations: box(Derivations {}),
+        layers: box(Layers::new()),
         notes: box(no_notes()),
+        gathered: box(Gathered {}),
         cases: box(Cases {}),
     }
     match within:
@@ -5912,6 +5962,20 @@ impl Ck:
                 path = inner[0]
                 written = self.written_args(inner[1])?
             path = self.parts(path)[0]
+        else if self.src.kind(path) == PAREN_EXPR:
+            # `((f::[T]))()` calls what `f::[T]()` does (`expr.paren.group`). A field in parentheses
+            # is the function that it holds, and no method.
+            let core = self.unwrapped(path)
+            let types: usize? = .None
+            if self.src.kind(core) == TYPE_ARGS_EXPR:
+                inner := self.parts(core)
+                core = inner[0]
+                types = .Some(inner[1])
+            # One list of arguments is the function's; another is an error.
+            if (types.is_none() || written.is_empty()) && self.names_function(core)?:
+                path = core
+                for list in types:
+                    written = self.written_args(list)?
         callee := self.src.kind(path)
         member := callee == FIELD_EXPR || callee == PATH_EXPR
         no_args := given.is_empty() && block.is_none()
@@ -5963,18 +6027,6 @@ impl Ck:
         if callee == INDEX_EXPR:
             return call_indexed(self, path, args, n)
         if callee != NAME_EXPR:
-            let inner = path
-            while self.src.kind(inner) == PAREN_EXPR:
-                inner = self.parts(inner)[0]
-            if inner != path && self.src.kind(inner) == NAME_EXPR:
-                # A generic local function in parentheses is called as itself.
-                match self.visible_local(self.sym(self.first(inner)), inner):
-                    .Some(l) if self.templates.contains_key(&l) =>
-                        return call_instance(self, (l, inner), written, args, n, want)
-                    _ => pass
-            match self.grouped_function(path, &written)?:
-                .Some((of, given)) => return self.call_args(of, given, args, n, want)
-                .None => pass
             if !written.is_empty():
                 report(self, "argument-count", targs, NO_TYPES)
             f := self.expr(path, .None)?
@@ -6013,33 +6065,20 @@ impl Ck:
                     # The arguments of a call of nothing are not checked.
                     .None => unknown_name(self, text, path, .Call)
 
-    # The function that the callee `path` names in parentheses, which change
-    # nothing (`expr.paren.group`): the node of its name, and the type
-    # arguments of its call, `written` or those beside the name.
-    fn grouped_function(
-        &mut self,
-        path: usize,
-        written: &List[u32],
-    ) -> Result[(usize, List[u32])?, Declined]:
-        core := self.unwrapped(path)
-        listed := self.src.kind(core) == TYPE_ARGS_EXPR
-        # One list of arguments is the function's; another is an error.
-        if core == path || (listed && !written.is_empty()):
-            return .Ok(.None)
-        head := if listed: self.parts(core)[0] else: core
-        let names = self.src.kind(head) == PATH_EXPR
-        if !names:
-            for (def, _) in self.item_path(head)?:
-                names = match self.m.u.item(def):
-                    .Some(item) =>
-                        match &item.data:
-                            .Fn(_, _) => true
-                            _ => false
-                    .None => false
-        if !names:
-            return .Ok(.None)
-        given := if listed: self.written_args(self.parts(core)[1])? else: written.clone()
-        .Ok(.Some((head, given)))
+    # Whether the callee `core` is written as the name of a function, and not
+    # as a field that holds one.
+    fn names_function(&mut self, core: usize) -> Result[bool, Declined]:
+        kind := self.src.kind(core)
+        if kind == NAME_EXPR || kind == PATH_EXPR:
+            return .Ok(true)
+        let .Some((def, _)) = self.item_path(core)? else:
+            return .Ok(false)
+        match self.m.u.item(def):
+            .Some(item) =>
+                match &item.data:
+                    .Fn(_, _) => .Ok(true)
+                    _ => .Ok(false)
+            .None => .Ok(false)
 
     # Whether the cast to `name` has the one argument it takes
     # (`types.cast.argument`). Reports it otherwise.

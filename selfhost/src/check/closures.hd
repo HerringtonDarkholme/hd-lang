@@ -457,10 +457,11 @@ pub fn closure_value(
     if frame.kind == INFERRED && callee == NONE:
         given = ck.names.pool.row(&frame.used)
     else if frame.kind == INFERRED:
-        let .Some(least) = close_row(ck, callee, in_scope, &frame.used) else:
-            report(ck, "instantiation-too-deep", n, KEY_TOO_DEEP)
-            return .Err(REPORTED)
-        given = least
+        match close_row(ck, callee, in_scope, &frame):
+            .Ok(least) => given = least
+            .Err(call) =>
+                report(ck, "instantiation-too-deep", call, KEY_TOO_DEEP)
+                return .Err(REPORTED)
     captured := own != NONE && ck.b.body.local_flags[usize(own)] & L_CAPTURED != 0
     recurs := captured || ck.templates.get(&own).is_some_and(fn(made): made.used)
     circular := !wrote && calls_itself(ck, &sub, recurs, n)?

@@ -15,6 +15,7 @@ use std.collections.Set
 use pkg.lint.facts.SourceFacts
 use pkg.check.body.{Checked, Declined, Module, Taken, seen_at}
 use pkg.check.facts.{Attached, FACT, FactTarget, Source, facts_body}
+use pkg.check.layers.{BLOCK_FACTS, Earlier, above, earlier_type, layer_bodies}
 use pkg.check.part.DERIVED
 use pkg.check.report.outcome
 use pkg.check.rows.solve.Uses
@@ -97,6 +98,17 @@ pub struct Places:
     pub of_type: Place
     pub variants: List[Place] = []
     pub members: List[List[Place]] = []
+
+impl Places:
+    ## Every place: the type's, each variant's, then each member's.
+    pub fn each(&mut self) -> List[&mut Place]:
+        let mut out = [&mut self.of_type]
+        for p in self.variants.iter_mut():
+            out.push(p)
+        for members in self.members.iter_mut():
+            for p in members.iter_mut():
+                out.push(p)
+        out
 
 ## The bodies that build the facts a derivation sees, place by place; none
 ## where it sees no fact.
@@ -347,23 +359,27 @@ pub fn check_derivations(m: *Module, heads: &List[Head], out: &mut List[Checked]
         compares := [known.eq, known.partial_ord, known.ord, known.hash]
         if data.kind == DERIVATION_BLOCK && compares.contains(&data.trait_def):
             continue
-        # Only an input of a session derives for a type that another module
-        # declares; Rust hd has those.
-        let (.Some(node), .Some(item)) = (nodes.get(&def).copied(), m.u.item(def)) else:
+        let .Some(item) = m.u.item(def) else:
             continue
         if m.u.template_of(data.trait_def).is_none():
             continue
         if !declared.contains_key(&def):
-            places := declared_places(m, &*item, node, traitless.get(&def).copied())
-            let bodies: Result[FactBodies, Declined] = match &places:
-                .Some(at) => place_bodies(m, (def, node), "", at, .None, out)
-                .None => .Err("derivation of no struct or enum")
+            block := traitless.get(&def).copied()
+            let (places, bodies) = match nodes.get(&def).copied():
+                .Some(node) => declared_facts(m, &*item, node, block, out)
+                .None if earlier_type(m, def).is_some() => session_facts(m, &*item, block, out)
+                # It is misplaced (`annot.block.module`).
+                .None => continue
             declared[def] = places
             m.derivations.facts[def] = bodies
-        lines := match nodes.get(&it.def).copied():
-            .Some(block) if data.kind == DERIVATION_BLOCK => member_lines(m.src, block)
+        block := nodes.get(&it.def).copied()
+        lines := match block:
+            .Some(node) if data.kind == DERIVATION_BLOCK => member_lines(m.src, node)
             _ => []
-        if lines.is_empty():
+        # An input shares no `Structure` with another module's derivations.
+        if lines.is_empty() && nodes.contains_key(&def):
+            continue
+        let .Some(node) = nodes.get(&def).copied().or(block) else:
             continue
         let .Some(.Some(places)) = declared.get(&def) else:
             continue
@@ -376,6 +392,44 @@ pub fn check_derivations(m: *Module, heads: &List[Head], out: &mut List[Checked]
                 edit(m, &*item, &mut own, &lines, true)
                 place_bodies(m, (it.def, node), "", &own, .Some(base), out)
         m.derivations.facts[it.def] = made
+
+# The places of the type `item`, which the module declares at `node`, edited by
+# its block with no trait at `block`, and the bodies of their facts, which
+# join `out`.
+fn declared_facts(
+    m: *Module,
+    item: &Item,
+    node: usize,
+    block: usize?,
+    out: &mut List[Checked],
+) -> (Places?, Result[FactBodies, Declined]):
+    places := declared_places(m, item, node, block)
+    let bodies: Result[FactBodies, Declined] = match &places:
+        .Some(at) => place_bodies(m, (item.def, node), "", at, .None, out)
+        .None => .Err("derivation of no struct or enum")
+    (places, bodies)
+
+# [`declared_facts`] for a type that an earlier module of the session declares.
+fn session_facts(
+    m: *Module,
+    item: &Item,
+    block: usize?,
+    out: &mut List[Checked],
+) -> (Places?, Result[FactBodies, Declined]):
+    let .Some(layer) = earlier_type(m, item.def) else:
+        return (.None, .Err("derivation for a type of another module"))
+    let mut places = above(m.u.names, layer)
+    below := layer_bodies(layer, out)
+    let .Some(node) = block else:
+        return (.Some(places), below)
+    let .Ok(base) = below else:
+        return (.Some(places), below)
+    edit(m, item, &mut places, &member_lines(m.src, node), true)
+    made := place_bodies(m, (item.def, node), BLOCK_FACTS, &places, .Some(base), out)
+    # A derivation's own lines edit what the block left.
+    for p in places.each():
+        p.edited = false
+    (.Some(places), made)
 
 # The members of the struct or the variants of the enum that `decl` declares,
 # in the order of its item's.
@@ -472,11 +526,13 @@ pub fn at_target(names: *mut Names, places: &Places, data: u32, target: u32) -> 
     let .Some((_, args)) = names.pool.adt(target) else:
         return out
     given := names.pool.list_items(args)
-    for members in out.members.iter_mut():
-        for p in members.iter_mut():
-            match p.target:
-                .Member(t) => p.target = .Member(names.pool.subst_owner(t, data, &given))
-                _ => pass
+    for p in out.each():
+        match p.target:
+            .Member(t) => p.target = .Member(names.pool.subst_owner(t, data, &given))
+            _ => pass
+        p.sources = [for s in &p.sources => match s:
+            .Earlier(of) => .Earlier(box(Earlier { ...(*of).clone(), args }))
+            _ => s.clone()]
     out
 
 fn written(l: &mut Lower, node: usize) -> List[Source]:

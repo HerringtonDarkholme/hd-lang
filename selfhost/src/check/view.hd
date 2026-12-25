@@ -205,7 +205,7 @@ pub fn view(input: List[u8], store: *mut Store, asks: *mut Asks) -> Result[strin
             let (m, bodies) = checked_module(built.unit, at, &built.scopes[k], &built.heads[k])
             asks.read(m, &bodies)
             checked.push((m, bodies))
-        let (always, kept) = always_errors(built.unit, &[for (_, b) in &checked => b])
+        let (always, kept) = always_errors(built.unit, &[for (m, b) in &checked => (m.src, b)])
         circular := circular_results(
             built.unit,
             &[for (k, (_, b)) in checked.iter().enumerate() => (u.mods[k].src, b)],
