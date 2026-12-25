@@ -110,15 +110,18 @@ tests:
         # The proof asks for the check of the template amid the body of `f`,
         # which has a type that is not known yet.
         body := "    k := 1\n    n := x.show()\n    n + k\n"
-        let (unit, bodies) = std_bodies("${head}pub fn f(x: $ty) -> i64:\n$body")
-        at := bodies.iter().position(fn(c): unit.names.display_name(c.def) == "f").unwrap_or(0)
-        last := &bodies[at]
-        match &last.body:
-            .Ok(_) => "taken"
-            .Err(why) =>
-                match last.refusal.rows.first():
-                    .Some(d) => d.code
-                    .None => why.clone()
+        ended("${head}pub fn f(x: $ty) -> i64:\n$body")
+
+    # How the check of the function `f` of `source` ended.
+    fn ended(source: string) -> string:
+        let (unit, bodies) = std_bodies(source)
+        for c in bodies:
+            if unit.names.display_name(c.def) == "f":
+                return match &c.body:
+                    .Ok(_) => "taken"
+                    .Err(why) =>
+                        c.refusal.rows.first().map(fn(d): d.code).unwrap_or(why.clone())
+        "no `f`"
 
     it("a tuple has a derived trait when its members have what the walker asks"):
         for (ty, member, says) in [
@@ -129,6 +132,25 @@ tests:
             ("(i64, string)", "[F]", "taken"),
         ]:
             assert_equal(shown(ty, member), says, reason="$ty $member")
+
+    it("asks of each member what its goal does (ref.generic.static.impl)"):
+        held := "struct Held[T]:\n    value: T\n\nimpl[T < 'static] Show for Held[T]:\n    fn show(&self) -> i64: 1\n\nfn need[T < Show](x: T) -> void: pass\n\n"
+        for (of, ty, says) in [
+            ("Tuple", "(Held[&'static i64], i64)", "taken"),
+            ("Tuple", "(Held[&'a i64], i64)", "local-reference-escapes"),
+            ("Tuple", "(i64, Held[&'static i64], Held[&'a i64])", "local-reference-escapes"),
+            ("Tuple", "(i64, (Held[&'static i64], i64))", "taken"),
+            ("Tuple", "(i64, (i64, Held[&'a i64]))", "local-reference-escapes"),
+            ("UnionType", "Held[&'static i64] | i64", "taken"),
+            ("UnionType", "i64 | Held[&'a i64]", "local-reference-escapes"),
+            ("UnionType", "Held[&'a i64] | Held[&'static bool]", "local-reference-escapes"),
+        ]:
+            head := shows("[F < Show]")
+                .replace("use std.ops.Tuple", if of == "Tuple": "use std.ops.Tuple" else: "")
+                .replace("Structure, Variant", "Structure, UnionType, Variant")
+                .replace("T < Tuple", "T < $of")
+            got := ended("$head${held}pub fn f['a](x: $ty) -> void:\n    need(x)\n")
+            assert_equal(got, says, reason="$of $ty")
 
     it("reads the module of a template once a run"):
         times := box(0)

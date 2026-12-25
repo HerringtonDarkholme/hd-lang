@@ -87,7 +87,7 @@ pub struct CallSig:
     pub bare: List[Var] = []
     ## Whether the result takes the variables.
     pub result: bool = false
-    ## Whether the result may hold a guard: a call of hd code.
+    ## Whether the result may hold a guard: a call of hd code, or a default.
     pub guard: bool = false
     ## Whether the call may store through a `&mut` argument
     ## (`ref.generic.store`, `ref.lifetime.store.call`).
@@ -127,6 +127,12 @@ impl CallSig:
             )
         )
 
+    # The call is of a default. Its value may hold a loan of a counted object,
+    # as a function's result may, but for a static reference.
+    fn omitted(&mut self) -> void:
+        self.default = true
+        self.guard = !self.outs.all(fn(o): o.contains(&.Life(STATIC)))
+
     ## Whether the call checks an argument at one of the body's own
     ## lifetimes.
     pub fn passes_own(&self) -> bool:
@@ -136,6 +142,17 @@ impl CallSig:
                 .At(_, _) => true
                 _ => false
         self.params.any(fn(p): p._1.any(own)) || self.links.any(fn(l): own(&l._0) || own(&l._1))
+
+## By call, what its callee's type arguments write `'static`, by their
+## places, and which slots the type before the callee's name does.
+pub struct WrittenCalls:
+    pub args: Map[u32, List[(usize, List[usize])]] = {}
+    pub owners: Map[u32, List[Key]] = {}
+    ## By function value: of a named function, the slots of its type
+    ## parameters that are; of a variant, by its node, `'static` or 0 at each
+    ## input of its closure.
+    pub items: Map[u32, List[Key]] = {}
+    pub variants: Map[u32, List[u16]] = {}
 
 ## What the calls of one body are read with.
 pub struct Calls:
@@ -148,9 +165,9 @@ pub struct Calls:
     ## By call, the bounds it takes whose proofs ask for `'static`.
     pub asked: Map[u32, List[Asked]] = {}
     pub prover: Prover
-    ## By call, the reference slots that its written type arguments write
-    ## `'static`, each by its position (`ref.static.form`).
-    pub written: Map[u32, List[(usize, List[usize])]] = {}
+    ## What the types that name each callee write `'static`
+    ## (`ref.static.form`).
+    pub written: WrittenCalls = WrittenCalls {}
     ## By local, the map of the default of a local function's parameter that
     ## it holds, and whether its value may refer to what it makes.
     pub defaults: Map[u32, (DepSig, bool)] = {}
@@ -308,7 +325,7 @@ fn held_inputs(pool: &Pool, sig: &FnSig) -> Map[(u32, u16), List[Var]]:
     out
 
 # The local whose value call `i` of a function value calls, or `NONE`.
-fn called_local(b: &Body, i: usize) -> u32:
+pub fn called_local(b: &Body, i: usize) -> u32:
     f := usize(b.a[i])
     if is_const(b.a[i]) || b.tags[f] != READ:
         return NONE
@@ -546,7 +563,7 @@ impl Calls:
                     by := Through { trait_def: NONE, target: [], own: [], by_bound: false }
                     let mut out = self.mapped(ls, b, i, &map, &by, (NONE, .None), [])?
                     out.fresh = fresh
-                    out.default = true
+                    out.omitted()
                     return .Ok(.Some(out))
                 .None => pass
             function := b.ty[usize(b.a[i])]
@@ -623,7 +640,7 @@ impl Calls:
         by := Through { trait_def: NONE, target: [], own: [], by_bound: false }
         let mut out = self.mapped(ls, b, i, &dep, &by, (NONE, .None), [])?
         out.fresh = sig.fresh.contains(&u16(count))
-        out.default = true
+        out.omitted()
         .Ok(.Some(out))
 
     # The map of the call `i` of a function value, that of its type `own`
@@ -842,7 +859,14 @@ impl Calls:
         took: &Took,
         links: &mut List[Link],
     ) -> void:
-        let (.Some(written), (def, .Some(sig))) = (self.written.get(&word(i)), callee) else:
+        for list in self.written.owners.get(&word(i)):
+            for key in list:
+                match key:
+                    .Param(owner, index, s) =>
+                        for v in took.at(owner, index, s):
+                            links.push((v, .Life(STATIC)))
+                    _ => pass
+        let (.Some(written), (def, .Some(sig))) = (self.written.args.get(&word(i)), callee) else:
             return
         targs := match b.callee(i):
             .Some(.Item(_, targs)) => ls.u.names.pool.list_items(targs)

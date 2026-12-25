@@ -106,10 +106,10 @@ pub fn default_order(l: &mut Lower, params: &List[usize], final_fn: bool, bare_f
             "`$name` follows a parameter with a default, so it needs one too",
         )
 
-# Whether the final parameter's type is a bare type parameter of `gs`
-# bounded by a zero-argument `Fn` or `FnMut`, which a trailing block fills
-# as it fills a function type (`fn.default.final-function`).
-fn final_bare_fn(l: &Lower, params: &List[usize], gs: &List[Generic]) -> bool:
+## Whether the final parameter's type is a bare type parameter of `gs`
+## bounded by a zero-argument `Fn` or `FnMut`, which a trailing block fills
+## as it fills a function type (`fn.default.final-function`).
+pub fn final_bare_fn(l: &Lower, params: &List[usize], gs: &List[Generic]) -> bool:
     if params.is_empty():
         return false
     let .Some(t) = l.src.type_child(params[params.len() - 1]) else:

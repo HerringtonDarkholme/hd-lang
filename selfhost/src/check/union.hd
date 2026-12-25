@@ -151,3 +151,15 @@ tests:
     it("gives a variant of one field as a function value (data.enum.fn-value)"):
         for (ty, line) in [("fn(i32) -> E", "E.B"), ("(fn(i32) -> i32 | string)", "Union._0")]:
             assert_equal(verdict(source(ty, line)), "taken", reason=line)
+
+    it("builds a variant of an enum with a constant or a row parameter"):
+        head := "struct Fixed[N < const i32]:\n    v: i32\n\nenum Slot[T, N < const i32]:\n    Full(T, Fixed[N])\n    Empty\n\ntrait Con:\n    fn put(&self) -> void\n\nenum Later[\$ R]:\n    Run(fn() -> void \$ R)\n    Nothing\n\nfn announce() -> void \$ Con:\n    \$.use(Con).put()\n\nfn quiet() -> void: pass\n\nfn takes(d: Later[\$ Con], s: Slot[i32, 3]) -> void: pass\n\n"
+        for (line, says) in [
+            ("takes(.Run(announce), .Full(1, x))", "taken"),
+            ("takes(Later.Run(announce), Slot.Full(1, x))", "taken"),
+            ("takes(.Run(quiet), .Empty)", "taken"),
+            ("takes(.Nothing, .Full(1, y))", "type-mismatch"),
+            ("_ := Later.Nothing", "cannot-infer-type"),
+        ]:
+            body := "fn f(x: Fixed[3], y: Fixed[4]) -> void:\n    $line\n"
+            assert_equal(verdict("$head$body"), says, reason=line)

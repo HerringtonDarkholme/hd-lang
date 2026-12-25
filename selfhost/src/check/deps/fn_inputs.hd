@@ -18,11 +18,12 @@
 ## steps to each part, and for each input the lifetimes that it needs. The
 ## declarations of a called function value are read once for each binding
 ## between the call and them.
+use std.cmp.min
 use std.collections.Set
 use std.hash.Hash
 use std.mem.replace
 use std.ops.Fn
-use pkg.check.deps.layout.{Layouts, local_ref, referent}
+use pkg.check.deps.layout.{Key, Layouts, local_ref, referent}
 use pkg.check.deps.sig.{ANON, DepSig, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig, ref_ids_of}
 use pkg.check.deps.var.Var
 use pkg.resolve.item.{Field, FnSig}
@@ -313,6 +314,9 @@ pub struct FnValues:
     # The lifetimes that a closure's written parameter types give its inputs,
     # by its node (`Ck::closure_lifetimes`).
     pub closures: Map[u32, List[u16]] = {}
+    ## By named function, the slots of its type parameters that its type
+    ## arguments write `'static`.
+    pub items: Map[u32, List[Key]] = {}
     # The function's signature and its map, for a function's body.
     sig: FnSig? = .None
     mine: DepSig? = .None
@@ -789,6 +793,29 @@ impl FnValues:
             ty = inner
         true
 
+    # The inputs that the named function `v`, declared with the map `dep`,
+    # takes `'static`: those that its signature writes, and those of a type
+    # argument written so.
+    fn static_inputs(&self, ls: &mut Layouts, b: &Body, v: u32, dep: &DepSig) -> List[usize]:
+        let .Fn(params, _, _, _, _, _) = ls.u.names.pool.get(b.ty[usize(v)]) else:
+            return []
+        tys := ls.u.names.pool.list_items(params)
+        let mut out: List[usize] = []
+        let k: usize = 0
+        for p in 0..min(tys.len(), dep.params.len()):
+            let (d, ids) = &dep.params[p]
+            keys := ls.line_up(d, tys[p], true).unwrap_or([])
+            for s in ls.of(tys[p]).written_slots():
+                statik := match keys.get(s):
+                    .Some(.Decl(j)) => ids.get(j) == .Some(STATIC)
+                    .Some(key) =>
+                        self.items.get(&v).is_some_and(fn(l): l.contains(&key))
+                    .None => false
+                if statik:
+                    out.push(k)
+                k += 1
+        out
+
     # What the part `path` of value `v` writes itself goes to `own`, and the
     # parts it is made of to `next` (`Ck::trace_value`).
     fn trace(
@@ -814,10 +841,8 @@ impl FnValues:
                 return
             let .Some(sig) = sig_of(ls, def) else:
                 return
-            ins := inputs_of(ls, &dep_of(ls, &sig))
-            for k in 0..ins.len():
-                if ins[k] == STATIC:
-                    own.push((k, .Own(STATIC)))
+            for k in self.static_inputs(ls, b, v, &dep_of(ls, &sig)):
+                own.push((k, .Own(STATIC)))
         else if tag == CLOSURE && path == HERE:
             match self.closures.get(&b.syn[i]):
                 .Some(written) =>

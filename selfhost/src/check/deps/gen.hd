@@ -15,7 +15,7 @@
 ## maps, then the solve's.
 use std.cmp.min
 use std.collections.Set
-use pkg.check.deps.call.{CallSig, arg_ty}
+use pkg.check.deps.call.{CallSig, arg_ty, called_local}
 use pkg.check.deps.escape.is_lifetime_arg
 use pkg.check.deps.fn_flows.Spot
 use pkg.check.deps.kept.{Kept, drops_held, struct_parts}
@@ -166,6 +166,9 @@ pub struct Facts['a]:
     pub annotated: Map[u32, List[u32]] = {}
     ## The locals whose capture by a closure is an error already.
     pub kept_captures: Set[u32] = Set::new()
+    ## By the local of a local function's default, its closure and the
+    ## variables that it captures and lends.
+    pub lends: Map[u32, (u32, List[u32])] = {}
 
 impl['a] Facts['a]:
     pub fn ty(&self, v: u32) -> u32?:
@@ -208,6 +211,9 @@ pub struct Results:
     ## Whether those are of every slot, as for a default's value, which a
     ## signature gives a type and no more.
     pub deep: bool = false
+    ## The local of a local function's default. A call of it holds what it
+    ## captured, so its value may refer to that.
+    pub omitted: u32? = .None
     ## Whether they may refer to a temporary, which lives in the caller
     ## (resolve/fresh.hd).
     pub fresh: bool = false
@@ -237,6 +243,9 @@ pub struct Gen['a]:
     ## For each closure's sub-body, what its captures hold that are errors
     ## already: its returned value may hold it too.
     pub reported: Map[u32, u32] = {}
+    ## By the local of a local function's default, the region of the variables
+    ## that its value may refer to.
+    pub lent: Map[u32, u32] = {}
     ## The regions of the body's own lifetimes that a call writes.
     pub owns: Map[u32, u32] = {}
     ## By call, the region of each of its lifetimes that a function value it
@@ -316,6 +325,7 @@ impl['a] Gen['a]:
             rs := self.local(l).r
             for s in slots:
                 _ := self.pinned.insert(rs[s])
+        self.lent_variables()
         for i in 0..self.f.b.len():
             self.at = word(i)
             self.step(i)
@@ -334,6 +344,20 @@ impl['a] Gen['a]:
                 self.returned(*v, &into, x)
             self.results.push(into)
         self.c.solve(self.t.len)
+
+    # What the default of each local function lends of what it captures: its
+    # variables, and what the defaults that it calls lend.
+    fn lent_variables(&mut self) -> void:
+        for (own, (_, vars)) in self.f.lends.clone():
+            r := self.t.fresh(1)
+            self.lent[own] = r
+            for l in vars:
+                self.seed(r, .Local(l))
+        for (own, (literal, _)) in self.f.lends.clone():
+            for l in self.f.b.captures(usize(literal)):
+                match self.lent.get(&l).copied():
+                    .Some(r) => self.flow(r, self.lent[&own])
+                    .None => pass
 
     # Makes the region of each lifetime of a call that another call names.
     fn call_lifetimes(&mut self) -> void:
@@ -1040,16 +1064,24 @@ impl['a] Gen['a]:
                         self.checked(v.r[j], r, BOUND, self.node(a))
                     else:
                         self.flow_into(v.r[j], r, base)
+        lay := self.ls.of(me.ty)
+        if sig.guard:
+            for s in &lay.tops:
+                if !lay.slots[*s].fun:
+                    self.seed(me.r[*s], .Lent(word(i)))
         if !sig.result:
             return
-        lay := self.ls.of(me.ty)
         # A result slot with no source holds what the called value captured
-        # (`fn.closure.lifetime.return.scoped`).
+        # (`fn.closure.lifetime.return.scoped`), and so does each of a local
+        # function's default.
         let mut captured: List[u32] = []
-        if self.f.b.tags[i] == CALL_VALUE:
+        tag := self.f.b.tags[i]
+        if tag == CALL_VALUE:
             match self.val(self.f.b.a[i]):
                 .Some(function) => captured = self.tops(&function)
                 .None => pass
+            if sig.default:
+                captured.extend(self.lent.get(&called_local(self.f.b, i)).copied())
         if lay.tops.is_empty():
             let mut from = captured
             for v in &sig.bare:
@@ -1060,7 +1092,7 @@ impl['a] Gen['a]:
             if k >= sig.outs.len():
                 break
             lent := under_mut(&*self.ls, &*lay, k)
-            if sig.outs[k].is_empty():
+            if sig.outs[k].is_empty() || sig.default:
                 for c in &captured:
                     self.flow(*c, me.r[k])
             let dependent = false
@@ -1075,10 +1107,6 @@ impl['a] Gen['a]:
                     self.flow(r, me.r[k])
             if dependent && !is_lifetime_arg(&self.ls.u.names.pool, lay.slots[k].ty):
                 self.seed(me.r[k], .Dependent)
-        if sig.guard:
-            for s in &lay.tops:
-                if !lay.slots[*s].fun:
-                    self.seed(me.r[*s], .Lent(word(i)))
 
     fn closure_inputs(&mut self, c: usize, lts: &List[u16], vars: &mut Vars) -> void:
         b := self.f.b
@@ -1514,6 +1542,8 @@ impl['a] Gen['a]:
             # A slot without a source has an error of its own.
             if of.ids[k].contains(&NO_SOURCE):
                 continue
+            if of.omitted.is_some():
+                _ := self.opened.insert(into[k])
             match &of.scoped:
                 .Some((literal, spots)) =>
                     self.captures(from[k], into[k], !of.ids[k].is_empty(), literal, spots.get(k))

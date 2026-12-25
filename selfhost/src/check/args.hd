@@ -464,7 +464,7 @@ fn default(
     v := if f.hidden.is_empty():
         declared_default(ck, c, f, earlier, n)
     else:
-        local_default(ck, f.hidden[k], f.types[k], earlier, n)
+        local_default(ck, f.hidden[k], &f.vars, f.types[k], earlier, n)?
     for i in 0..k:
         match ck.names.pool.get(f.sig.params[i]._1):
             .Ref(_, excl, false) =>

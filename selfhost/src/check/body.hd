@@ -231,6 +231,7 @@ use pkg.check.deps.escape.IN_COUNTED_SELF
 use pkg.check.deps.kept.capturing
 use pkg.check.deps.words.lifetime_names
 use pkg.check.escapes.{
+    Kept,
     counted as counted_escape,
     counted_self,
     escaping,
@@ -1357,6 +1358,14 @@ pub struct OpenTry:
     pub slot: u32
     pub node: usize
 
+## A type argument that writes `'static`: its place in its list, which of its
+## reference slots do, and the type.
+@derive(Clone)
+pub struct Written:
+    pub at: usize
+    pub slots: List[usize]
+    pub ty: u32
+
 # Whether no parameter of `gs` is a row or a constant. A lifetime is a
 # parameter that every use gives one argument.
 pub fn plain(gs: &List[Generic]) -> bool:
@@ -1564,6 +1573,8 @@ pub struct Ck:
     pub declared_refs: Set[u32] = Set::new()
     pub kept_captures: Set[u32] = Set::new()
     pub kept_receivers: Set[u32] = Set::new()
+    # What closures and method references keep that must be static.
+    pub keeps: List[Kept] = []
     # How many of the errors leave the body whole (`check.report.soften`).
     pub soft: usize = 0
     # The values stored in the top-level bindings that write no type.
@@ -1580,7 +1591,17 @@ pub struct Ck:
     pub static_locals: List[(u32, List[usize])] = []
     ## By the node of a type argument list, each written argument's
     ## (`ref.static.form`).
-    pub static_args: Map[usize, List[(usize, List[usize])]] = {}
+    pub static_args: Map[usize, List[Written]] = {}
+    ## By the node that names an alias, the alias, where it or its type
+    ## arguments write `'static`.
+    pub static_aliases: Map[usize, u32] = {}
+    ## The values made by a type's name whose type writes `'static`, and the
+    ## calls of such a type's functions, each with the node that names the type.
+    pub static_made: List[(u32, usize)] = []
+    pub static_owners: List[(u32, usize)] = []
+    ## The named functions as values whose type arguments do, each with the
+    ## list of them.
+    pub static_items: List[(u32, usize)] = []
     # The functions of cold joins, which capture nothing.
     pub cold_joins: Set[u32] = Set::new()
     # The instructions made for interpolated values of an open type.
@@ -3746,7 +3767,9 @@ impl Ck:
         if payload_of(self, t, self.sym(name)).is_none() && !is_enum(self, t):
             # A member of a type is read by no name but a variant's.
             return .Ok(.Some(type_as_value(self, base)))
-        .Ok(.Some(self.variant(t, name, &[], n, want)?))
+        v := self.variant(t, name, &[], n, want)?
+        self.named_by(v._0, base, false)
+        .Ok(.Some(v))
 
     # The item that `base` leads to, a name or one of a module's, with the
     # type arguments written after it.
@@ -3791,6 +3814,23 @@ impl Ck:
         callee := if self.src.kind(n) == CALL_EXPR: self.parts(n)[0] else: n
         if self.src.kind(callee) == TYPE_ARGS_EXPR: self.parts(callee)[1] else: n
 
+    # Whether the type that `head` names writes `'static`, itself or in the
+    # alias that it names.
+    fn names_static(&self, head: usize) -> bool:
+        (
+            self.static_aliases.contains_key(&head)
+            || self.static_args.contains_key(&self.type_list(head))
+        )
+
+    # Notes that the value `v` is one of the type that `head` names, or, for
+    # an `owner`, a call of a function of that type.
+    pub fn named_by(&mut self, v: u32, head: usize, owner: bool) -> void:
+        if self.names_static(head):
+            if owner:
+                self.static_owners.push((v, head))
+            else:
+                self.static_made.push((v, head))
+
     # The types written in the type argument list at `n`.
     pub fn written_args(&mut self, n: usize) -> Result[List[u32], Declined]:
         let mut out: List[u32] = []
@@ -3820,7 +3860,8 @@ impl Ck:
                 self.in_type_args = outer
                 statics := self.take_static()
                 if !statics.is_empty():
-                    self.static_args.get_or_insert(n, []).push((out.len(), statics))
+                    arg := Written { at: out.len(), slots: statics, ty: made? }
+                    self.static_args.get_or_insert(n, []).push(arg)
                 out.push(made?)
         .Ok(out)
 
@@ -3861,7 +3902,7 @@ impl Ck:
             .Newtype(_, _) => pass
             .Builtin(_) => pass
             .Binding(_) => return .Ok(.None)
-            .Alias(_, _) => return .Ok(.Some(self.alias(item, &written)?))
+            .Alias(_, _) => return .Ok(.Some(self.alias(item, &written, base)?))
             _ => return .Err("member of a type")
         args := self.type_args(&item.generics, def, &written)?
         .Ok(.Some(self.applied(def, self.names.pool.list(&args))))
@@ -3892,12 +3933,13 @@ impl Ck:
                 .Ok(.None)
             _ => .Err("member of a module")
 
-    # The type the alias `item` stands for, at new variables.
-    pub fn alias(&mut self, item: *Item, written: &List[u32]) -> Result[u32, Declined]:
+    # The type the alias `item`, which `head` names, stands for, at new
+    # variables.
+    pub fn alias(&mut self, item: *Item, written: &List[u32], head: usize) -> Result[u32, Declined]:
         let .Alias(body, lifetimes) = &item.data else:
             return .Err("alias")
-        if !lifetimes.is_empty():
-            return .Err("alias of a lifetime")
+        if lifetimes.contains(&STATIC_LIFETIME) || self.names_static(head):
+            self.static_aliases[head] = item.def
         # Every alias's parameters have one owner.
         owner := self.names.known.alias_params
         vars := self.type_args(&item.generics, owner, written)?
@@ -4394,9 +4436,13 @@ impl Ck:
             .Some(t) =>
                 if self.has_variant(t, name):
                     self.no_variant_types(&written, t, name, n)
-                    return self.named_variant(t, name, args, n, want)
+                    v := self.named_variant(t, name, args, n, want)?
+                    self.named_by(v._0, base, false)
+                    return .Ok(v)
                 c := Member { ...member_of_type(self, t, name, n)?, written }
-                return self.call_member(&c, .None, args, n, want)
+                v := self.call_member(&c, .None, args, n, want)?
+                self.named_by(v._0, base, true)
+                return .Ok(v)
             .None => pass
         # `v::name(..)` is the call `v.name(..)` (`fn.ref.call`).
         let (c, recv, of) = self.receiver(base, name, written, n, false)?
@@ -5124,8 +5170,6 @@ impl Ck:
         let .Enum(_, variants, _) = &item.data else:
             no_variant(self, t, name, n)
             return .Ok(error_value(self, n))
-        if !plain(&item.generics):
-            return .Err("row or constant parameter")
         sym := self.sym(name)
         let .Some(k) = self.variant_index(def, variants, sym) else:
             no_variant(self, t, name, n)
@@ -5242,7 +5286,9 @@ impl Ck:
         match source:
             .Some(from) =>
                 whole := self.applied(def, args)
-                return .Ok(updated(self, from, &values, whole, inits[0]))
+                made := updated(self, from, &values, whole, inits[0])
+                self.named_by(made._0, kids[0], false)
+                return .Ok(made)
             .None => pass
         for k in 0..fields.len():
             if seen[k]:
@@ -5263,7 +5309,9 @@ impl Ck:
             values[k] = self.b.emit(DEFAULT_CALL, callee, rest, ft, self.syn(n))
         t := self.applied(def, args)
         record := self.b.record(&values)
-        .Ok((self.b.emit(NEW_STRUCT, NONE, record, t, self.syn(n)), t))
+        v := self.b.emit(NEW_STRUCT, NONE, record, t, self.syn(n))
+        self.named_by(v, kids[0], false)
+        .Ok((v, t))
 
     # `[items]` or `{entries}` that builds a `List` or a `Map`
     # (`Ck::build_literal`): `literal_with_capacity` of the count, then a
@@ -5653,17 +5701,6 @@ impl Ck:
                 if !written.is_empty():
                     report(self, "argument-count", targs, NO_TYPES)
                 form := self.forms.get(&l).map(fn(f): f.clone())
-                if form.is_none() && self.owns.contains_key(&l):
-                    # Its own body does not know its names and defaults yet.
-                    plain := match self.shape(self.b.body.local_ty[usize(l)]):
-                        .Fn(params, _, _, _, _, _) =>
-                            (
-                                self.names.pool.list_len(params) == args.len()
-                                && args.iter().all(fn(a): is_plain(self.src.kind(*(*a))))
-                            )
-                        _ => true
-                    if !plain:
-                        return .Err("argument-count: call in a local function")
                 note_call(self, l, path, n)
                 f := self.read_local(l, path)
                 return call_with(self, f, form, args, n)
@@ -5812,6 +5849,19 @@ impl Ck:
         n: usize,
         want: u32?,
     ) -> Result[Value, Declined]:
+        v := self.item_call(c, args, n, want)?
+        match self.m.u.kind_of(c.def):
+            .Some(kind) if kind != FN_HEAD => self.named_by(v._0, self.parts(n)[0], false)
+            _ => pass
+        .Ok(v)
+
+    fn item_call(
+        &mut self,
+        c: &Member,
+        args: &List[usize],
+        n: usize,
+        want: u32?,
+    ) -> Result[Value, Declined]:
         let .Some(item) = self.m.u.item(c.def) else:
             return .Err("callee")
         let inner: u32? = match &item.data:
@@ -5820,7 +5870,7 @@ impl Ck:
             .Enum(_, _, _) => .None
             .Builtin(_) => .None
             .Alias(_, _) =>
-                t := self.alias(item, &c.written)?
+                t := self.alias(item, &c.written, self.parts(n)[0])?
                 return self.type_call(t, args, n, want)
             .Trait(_) =>
                 says := "`${self.names.text(item.name)}` is not a function"
