@@ -104,6 +104,12 @@ pub fn run(l: &mut Linker, hooks: &Hooks) -> List[u8]:
         match &f.origin_item:
             .Some(item) => skipped = skipped || is_runtime(&item)
             .None => pass
+        # A copy or a fill of a length known only when it runs, which the hooked
+        # code calls: what the allocator moves is no escape of the program's.
+        match &l.m.names[id]:
+            .Helper(.MemoryCopy(_, _)) => skipped = true
+            .Helper(.MemoryFill(_)) => skipped = true
+            _ => pass
         if !skipped:
             next = instrument(&mut f, l, &calls, next, &mut sites)
         l.m.funcs[id] = .Some(f)
@@ -288,6 +294,12 @@ tests:
             hooked_among(.None, stores, globals(), true),
             "i32 0; global.set 0; i64 0; call 3; global.set 1",
         )
+
+    it("a copy's helper is not hooked: what a list moves as it grows is no escape"):
+        let mut l = made(&[(0, 1, "get 0; i32 5; I32Store 8 2 0")])
+        l.m.names[0] = .Helper(.MemoryCopy(0, 0))
+        _ := run(&mut l, &hooks())
+        assert_equal(body(&l, 0), "get 0; i32 5; I32Store 8 2 0")
 
     it("the exchange buffer and the runtime's own code are not hooked"):
         text := "get 0; I32Load 8 2 1; set 0"
