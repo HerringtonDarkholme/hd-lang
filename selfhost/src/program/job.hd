@@ -34,6 +34,7 @@ use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
 use pkg.program.cleaning.Cleaning
 use pkg.program.env.Env
+use pkg.program.fact_folds.{Passes, folding}
 use pkg.program.passes.{Copies, Factories, Layouts, declared_facts}
 use pkg.program.cost.Lowered
 use pkg.hash.xxh3.{Hash128}
@@ -94,6 +95,7 @@ let SHARED_BUILD: u8 = 2
 
 ## The stage: its passes, over one build. The inliner keeps its copies from
 ## one body to the next.
+@derive(Clone)
 pub struct Stage:
     build: Build
     copies: Copies
@@ -251,7 +253,7 @@ impl Stage:
         hash := r.hash()
         shared := r.u8()
         generic := r.u8() != 0
-        let .Some(taken) = self.build.read_body(r) else:
+        let .Some(taken) = self.build.checked_body(r) else:
             return flagged(FAILED, "the job's body does not read")
         let (.Some(args), true) = (self.build.named_list(r), r.ok()) else:
             return flagged(FAILED, "the job does not read")
@@ -380,7 +382,11 @@ impl Stage:
     fn collected(&self, r: &mut Reader) -> List[u8]:
         let .Some(roots) = self.roots(r) else:
             return flagged(FAILED, "the job does not read")
-        let .Some(program) = asked(&self.build, self.pipeline) else:
+        let .Some(program) = asked(
+            &self.build,
+            self.pipeline,
+            box(folding(&self.build, box(self.clone()))),
+        ) else:
             return self.refused("the build says nothing of itself")
         env := box(program)
         build := &self.build
@@ -558,6 +564,40 @@ impl Stage:
                     return flagged(DECLINED, "a body with no wire form: $what")
                 out.bytes
 
+impl Passes for Stage:
+    fn fold(&self, b: &mut Body, args: u32, hash: Hash128) -> Result[void, string]:
+        _ := self.folded(b, args, hash)?
+        # The work is told of an instance's own job alone.
+        let mut inliner = self.inliner
+        match &mut *inliner:
+            .Some(inliner) => inliner.work = Work {}
+            .None => pass
+        .Ok(())
+
+    fn own(&self, b: Body, how: &mut Reader) -> Result[Body, string]:
+        let (job, settling) = owned_job(how)
+        if !how.ok():
+            return .Err("what an ownership job says does not read")
+        let mut body = b
+        cx := box(owning(&self.build, &self.types, job))
+        gates := &*self.folds.cleaner.gates
+        _ := self.settle(&mut body, &settling, cx)?
+        owned := owned_by(&mut body, cx, cx, self.build.pool, gates)?
+        if !owned.uncopied.is_empty():
+            return .Err("a fact lookup copies a value that does not copy")
+        known := &self.build.known
+        vectors := Vectors { simd: known.simd, mask: known.mask }
+        match lowering(&mut body, cx, self.build.pool, vectors, gates):
+            .Ok(_) => .Ok(body)
+            .Err(.Broken(why)) => .Err(why)
+            .Err(.Refused(why)) => .Err(why.what)
+
+    fn cx(&self) -> Cx:
+        self.folds.cleaner.cx.clone()
+
+    fn ctor_payload(&self) -> u32:
+        self.folds.cleaner.ask.ctor_payload()
+
 # The driver's side of a talk: its own types, paths and copy of what was told.
 @derive(Clone)
 struct Talk:
@@ -627,7 +667,7 @@ fn plain_settings(talk: &Talk) -> List[u8]:
         w.u32(0)
     # It knows nothing by name.
     talk.tell(&table_writer(), &mut w)
-    for _ in 0..17:
+    for _ in 0..21:
         w.u32(NONE)
     w.len(0)
     w.bytes

@@ -21,7 +21,6 @@ use super::{ProgramTables, Run, lock};
 /// The checks armed on one test thread, shared with each build it starts.
 #[derive(Default)]
 pub(crate) struct Armed {
-    hide_guards: AtomicBool,
     verify_stored: AtomicBool,
     call_effects: AtomicBool,
     calls: Mutex<Vec<CallEffect>>,
@@ -119,15 +118,6 @@ pub fn nested_owning_keeps_assumptions() -> bool {
 }
 
 pub use super::reuse::Kind as ReadKind;
-
-/// Simulate removing the guard intrinsic without editing any caller.
-pub fn hide_thread_guards(hide: bool) {
-    ARMED.with(|a| a.hide_guards.store(hide, Ordering::Relaxed));
-}
-
-pub(crate) fn hide_guards(run: &Run<'_>) -> bool {
-    run.armed.hide_guards.load(Ordering::Relaxed)
-}
 
 /// Leaves the read kinds `kinds` out of every record the next builds on
 /// this thread store: as if each read of them went

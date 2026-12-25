@@ -1,5 +1,4 @@
-## The collection requests of one instance, in instruction order: a port of
-## `hd_mono::effects`. Like rustc's `items_of_instance`, the scan has no
+## The collection requests of one instance, in instruction order. Like rustc's `items_of_instance`, the scan has no
 ## worklist. A request names its operands by row in the immutable body;
 ## only the drain assigns instance keys and resolves choices.
 use std.collections.Set

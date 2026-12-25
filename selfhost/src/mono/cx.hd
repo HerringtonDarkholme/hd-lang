@@ -1,5 +1,5 @@
-## Collection's state and the resolution of one call: a port of `Cx` of
-## `hd_mono` (`crates/hd_mono/DESIGN.md` §13). An instance is pushed once
+## Collection's state and the resolution of one call
+## (`crates/hd_mono/DESIGN.md` §13). An instance is pushed once
 ## by its complete normalized key; each question a program repeats, an
 ## applied signature, a resolved method, a type's digest, is answered once
 ## and kept, as rustc's `fn_sig` and `resolve_instance_raw` queries are.
@@ -985,8 +985,16 @@ impl Cx:
                 break
             if !self.drop_checked.insert(t):
                 continue
-            match (self.pool.adt(t), self.env.drop_items()):
-                (.Some(_), .Some((trait_, method))) if self.implements(trait_, t, EMPTY_LIST) =>
+            # Most types have no implementation to select.
+            let def = NONE
+            match self.pool.get(t):
+                .Adt(.Declared(d), _) if self.env.has_drop(d) => def = d
+                _ => pass
+            match self.env.drop_items():
+                .Some((trait_, method)) if (
+                    def != NONE
+                    && self.implements(trait_, t, EMPTY_LIST)
+                ) =>
                     # Drop glue reaches the parts of a type the parent
                     # holds: a step that grows only when a part nests
                     # deeper.

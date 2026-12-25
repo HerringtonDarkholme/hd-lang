@@ -12,8 +12,8 @@ Every build knows its target engine.
 
 | Crate | Owns | Never |
 | --- | --- | --- |
-| `hd_mono` | Collection: the worklist, instance keys (`known_key` included), selection, vtables, witnesses, `Collected`. `hd_mono::plan` holds what collection reads: `BodyPlan`, `Source` and the `Planner` trait (§2.2). Applying a plan is generic | Deciding *whether* to specialize or devirtualize; pass names; size or depth policy beyond its own instantiation limits |
-| `hd_opt` | The pipelines (`passes.rs`: `Pipeline`, its `flags` and `Knobs`, `DEV`, `OPTIMIZED`, `pipeline`, `Pipeline::key`), `plan`, which runs the body passes and which `Pipeline` serves as `Planner`, `ValueFlow` (`value_flow.rs`), the inliner (`inline.rs`), which reads the program through `OptEnv`, and the mutation scan (`whole.rs`), which reads the backend's layout through `OptEnv` | Creating instances, emitting Wasm, choosing layouts |
+| `hd_mono` | Collection: the worklist, instance keys (`known_key` included), selection, vtables, witnesses, `Collected`. `pkg.mono.plan` holds what collection reads: `BodyPlan`, `Source` and the `Planner` trait (§2.2). Applying a plan is generic | Deciding *whether* to specialize or devirtualize; pass names; size or depth policy beyond its own instantiation limits |
+| `hd_opt` | The pipelines (`passes.rs`: `Pipeline`, its `flags` and `Knobs`, `DEV`, `OPTIMIZED`, `pipeline`, `Pipeline::key`). In hd, `pkg.opt.pipeline.plan`, which runs the body passes, and `ValueFlow` (`pkg.opt.value_flow`). The inliner (`inline.rs`), which reads the program through `OptEnv`, and the mutation scan (`whole.rs`), which reads the backend's layout through `OptEnv` | Creating instances, emitting Wasm, choosing layouts |
 | `hd_wasm` | Emission and link with shared scalar lowering (§4). It reads `Collected` targets (`KnownClosure` and the rest) | Reading pass names or the pipeline |
 | `hd_run_wasmtime` | Engine options per level: `EngineConfig::pipeline(level)` gives Cranelift `None` or `Speed` | |
 | `hd_driver` | Wiring: it picks (target, level), puts the pipeline's key into the `pipeline` key part, reads its flags, and passes it to collection as the planner | Policy |
@@ -29,12 +29,12 @@ a target only tunes speed.
 hd_base <- hd_tir <- hd_mono (collection + plan types)
                         ^   ^
                         |   +-- hd_wasm (emission)
-                        +------ hd_opt  (passes, pipelines; implements Planner)
+                        +------ hd_opt  (pipelines; the passes run in hd's stage)
 hd_driver -> hd_opt, hd_wasm, hd_mono
 ```
 
 `hd_opt` depends on `hd_mono`, not the reverse: collection defines the
-interface it consumes, and the driver hands it a `&dyn Planner`. `hd_wasm`
+interface it consumes, and the stage hands it a `*dyn Planner`. `hd_wasm`
 and `hd_opt` never depend on each other. The driver passes the profile's
 `release` bit, the pipeline's `optimized` bit and selected link options
 through `hd_wasm::Input`; module-level rewrites stay in `hd_wasm`.
@@ -64,7 +64,7 @@ ownership passes. It forwards a reference bound once to a local's field
 path to that path, spills such a local around a cold call that keeps its
 address, and deletes the bindings left unused, so the storage pass gives
 the local no slot and its fields are Wasm locals. After it, `known_ctor`
-(`known_ctor.rs`) sends an inlined body's enum constructors
+(`pkg.opt.known_ctor`) sends an inlined body's enum constructors
 straight to the arms of the `match` that reads them (case of known
 constructor), so a `for` over a user iterator keeps no tag; and
 `pkg.opt.prove.loop_loads` (in the optimizer stage, after the ownership passes) hoists a load through
@@ -81,7 +81,7 @@ every pipeline, so no flag names it.
 
 `plan(def, body, env, knobs)` runs three passes over one generic body,
 before and during collection, in order, and writes their decisions
-straight into one `hd_mono::plan::BodyPlan`. A body that calls nothing
+straight into one `pkg.mono.plan.BodyPlan`. A body that calls nothing
 skips them.
 
 | Pass | Runs when | Decides |
@@ -92,7 +92,7 @@ skips them.
 
 ### 2.2 What collection consumes
 
-`hd_mono::plan` defines `Source { Made(u32), Param(u32) }` (an
+`pkg.mono.plan` defines `Source { Made(u32), Param(u32) }` (an
 instruction, or an item parameter), `BodyPlan { direct, spec_args, carry,
 spec_params }`, and `Planner { plan(def, body, env) -> Option<Arc<BodyPlan>>,
 spec_depth() }`. `Pipeline` is the `Planner`: when its `PLAN` flag is
@@ -120,7 +120,7 @@ The dev pipeline does not plan, so it returns `None` and collection does
 no plan work (`only_the_optimized_pipelines_plan` in `passes.rs`). A new
 body pass that decides the same kinds
 of things reuses these rules; a new kind becomes a new generic rule in
-`hd_mono::plan`.
+`pkg.mono.plan`.
 
 ### 2.3 Caching and incremental cost
 

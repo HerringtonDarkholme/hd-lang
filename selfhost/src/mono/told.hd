@@ -172,7 +172,7 @@ impl Teller:
                 .Adapter => NONE
         )
         args := self.list(t.args[k])
-        for w in [args, t.base[k], t.arg_depth[k], t.closed_depth[k], t.parent[k], t.chain[k]]:
+        for w in [args, t.parent[k]]:
             self.out.u32(w)
         self.source(&t.origin[k])
         self.out.len(t.known[k].len())

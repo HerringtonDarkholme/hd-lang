@@ -12,7 +12,6 @@ use super::own::{Traversal, note_reads, reading};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId};
 use hd_mono::ProgramEnv;
-use hd_mono::facts::SourceEnv;
 use hd_opt::inline::InlineHint;
 use hd_resolve::ItemData;
 use hd_structure::GeneratedBody;
@@ -137,12 +136,37 @@ impl Env<'_> {
         Some(())
     }
 
+    /// `Simd::from_fn` and `Simd::from_list`, then the list literal protocol's
+    /// `literal_push` and `literal_with_capacity`: what makes a vector of
+    /// constants, `NONE` each for a program without `std.simd`.
+    fn vector_makers(&self) -> [DefId; 4] {
+        let names = self.run.names();
+        if self.p.items.get(names.known.simd).is_none() {
+            return [DefId::NONE; 4];
+        }
+        let module = DefId::from_raw(names.module(hd_resolve::known::SIMD_MODULE).raw());
+        let owner = names.member(
+            module,
+            hd_intern::PathKind::Impl,
+            "impl[T < Lane, N < const usize] Simd[T, N]",
+        );
+        let member = |name| names.member(owner, hd_intern::PathKind::Member, name);
+        let b = &names.known.boundary;
+        [
+            member("from_fn"),
+            member("from_list"),
+            b.push,
+            b.list_with_capacity,
+        ]
+    }
+
     /// What the stage knows by name (`pkg.program.facts.read_known`).
     /// `None` when a type of it has no wire form.
     pub(super) fn known_names(&self, w: &mut Message<'_>) -> Option<()> {
         let known = &self.run.known;
         let mut tables = self.blank(w);
         let (into_iter, next) = self.list_iteration();
+        let [from_fn, from_list, push, with_capacity] = self.vector_makers();
         let defs = [
             known.copy,
             known.clone,
@@ -157,22 +181,22 @@ impl Env<'_> {
             self.walker_data_member(),
             known.simd,
             known.mask,
+            from_fn,
+            from_list,
+            push,
+            with_capacity,
         ];
         let mut words: Vec<u32> = defs.iter().map(|&d| row_of(&mut tables, d)).collect();
-        for ty in [self.fact_items_type(), self.fact_value_type()] {
+        for ty in [self.fact_items_type(), Some(self.fact_value_type())] {
             words.push(match ty {
                 Some(ty) => tables.ty(ty).ok()?,
                 None => NONE,
             });
         }
-        let forwards = if let Some(b) = self.fact_builder() {
-            words.push(row_of(&mut tables, b.start));
-            words.push(row_of(&mut tables, b.push));
-            self.fact_start_forwards()
-        } else {
-            words.extend([NONE, NONE]);
-            std::sync::Arc::new([])
-        };
+        let (start, push) = self.fact_builder();
+        words.push(row_of(&mut tables, start));
+        words.push(row_of(&mut tables, push));
+        let forwards = self.fact_start_forwards();
         let forwards = (forwards.iter())
             .map(|&(def, args)| Some([tables.def(def), tables.list(args).ok()?]))
             .collect::<Option<Vec<_>>>()?;

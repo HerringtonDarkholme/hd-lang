@@ -1,6 +1,5 @@
 ## The scan of one instance: what each instruction of its body requests,
-## and the hash of what its code reads besides its own TIR. A port of
-## `drain_instance` and `drain_adapter` of `hd_mono`. A closure's code
+## and the hash of what its code reads besides its own TIR. A closure's code
 ## instance scans its own sub-body only, as rustc collects each instance's
 ## mentioned items from its own MIR.
 ##

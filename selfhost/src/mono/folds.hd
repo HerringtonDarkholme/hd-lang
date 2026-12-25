@@ -1,5 +1,5 @@
-## Folding the decisions a body's known values settle: a port of
-## `hd_mono::defaults` over the values of [`pkg.mono.sccp`]. LLVM's
+## Folding the decisions a body's known values settle, over the
+## values of [`pkg.mono.sccp`]. LLVM's
 ## `SimplifyCFG` folds a constant branch and drops what it no longer runs
 ## the same way; IPSCCP's replacement of a call to a function that returns
 ## a constant is [`collapse`].

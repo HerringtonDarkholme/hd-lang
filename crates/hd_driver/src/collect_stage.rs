@@ -17,6 +17,7 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, NotImplemented, Stage, StageResult};
 use hd_mono::layout::LayoutEnv as _;
 use hd_mono::{Collected, ProgramEnv, TooDeep};
+use hd_opt::steps::Step;
 use hd_tir::ir::{Body, NONE, SourceAt, u32_of};
 use hd_types::solver::{
     BodyMemo, ConcreteTraitRef, Declarations as _, ParamEnv, Selection, SolveCx, Solver as _,
@@ -25,9 +26,10 @@ use hd_types::solver::{
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyData, TyList};
 
-use super::Env;
 use super::opt_answers::{flags, opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message};
+use super::own::Settling;
+use super::{Env, lock};
 
 /// What a collection starts from (`pkg.mono.collect.Roots`).
 #[derive(Clone, Copy)]
@@ -131,15 +133,6 @@ impl Rows<'_> {
     }
 }
 
-/// Reads the rest of a question as pairs of an item and its arguments.
-fn nodes(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<(DefId, TyList)>> {
-    let mut out = Vec::new();
-    while !r.at_end() {
-        out.push((t.def(r.u32())?, t.list(r.u32())?));
-    }
-    r.ok().then_some(out)
-}
-
 fn defs(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<DefId>> {
     let mut out = Vec::new();
     while !r.at_end() {
@@ -225,7 +218,15 @@ impl Env<'_> {
         let status = r.u8();
         if status == COLLECTED {
             let stores = hd_mono::told::Stores { pool, paths, syms };
-            let program = hd_mono::told::read_collected(r, stores, told, &given.held, open_world)?;
+            let (program, made) =
+                hd_mono::told::read_collected(r, stores, told, &given.held, open_world)?;
+            // The stage owned and verified these inside its own job.
+            let mut counters = lock(&self.run.counters);
+            counters.uncached_owned += made;
+            if self.run.gates.runs(Step::VerifyElaborated) {
+                counters.elaborated_verified += made;
+            }
+            drop(counters);
             return Some(Ok(Ok(program)));
         }
         let message = match status {
@@ -320,7 +321,19 @@ impl Env<'_> {
                     defs.iter().try_for_each(|&def| self.declared(def, rows))
                 })
             }
-            "c_nodes" => self.give_nodes(&nodes(r, t)?, given, w),
+            "c_nodes" => {
+                let scanned = r.u32() != 0;
+                let bodies = r.count();
+                let mut asked = Vec::new();
+                for _ in 0..r.count() {
+                    asked.push((t.def(r.u32())?, t.list(r.u32())?));
+                }
+                let items = defs(r, t)?;
+                if scanned {
+                    self.give_begun(&asked, &items, w)?;
+                }
+                self.give_nodes(asked.get(..bodies)?, given, w)
+            }
             "c_shape" => {
                 let body = self.shape_body(t.def(r.u32())?);
                 match opt(body, w) {
@@ -329,14 +342,7 @@ impl Env<'_> {
                 }
             }
             "c_closed" => {
-                let types = self
-                    .shape_body(t.def(r.u32())?)
-                    .map_or_else(Vec::new, |body| {
-                        let mut seen = hd_base::HashSet::default();
-                        let all = body.ty.iter().chain(&body.local_ty).copied();
-                        all.filter(|&ty| seen.insert(ty) && !self.run.pool.has_param(ty))
-                            .collect()
-                    });
+                let types = self.closed_types(t.def(r.u32())?);
                 self.rows(w, |rows| rows.types(&types))
             }
             "c_select" => {
@@ -351,6 +357,35 @@ impl Env<'_> {
             "c_supplied" | "c_written" | "c_crossing" | "c_step" => {
                 self.answer_generated(kind, r, t, given, w)
             }
+            "c_inlined" => {
+                match self.inlined_instance((t.def(r.u32())?, t.list(r.u32())?)) {
+                    Ok(body) => {
+                        if let Some((body, _)) = opt(body, w) {
+                            self.tell_body(&body, w).ok()?;
+                        }
+                    }
+                    Err(error) => Self::give_error(error, given, w),
+                }
+                Some(())
+            }
+            "c_settling" => {
+                let (item, args) = (t.def(r.u32())?, t.list(r.u32())?);
+                let (fact, declared) = (r.u32() != 0, r.u32() != 0);
+                let settling = Settling {
+                    marking: self.marking(item, fact, args),
+                    lent: declared && self.return_loan_layout(item, args).is_some(),
+                };
+                self.own_words(item, settling, w);
+                Some(())
+            }
+            "c_fact_names" => self.rows(w, |rows| {
+                let known = &self.run.known;
+                for def in [known.list, known.index, known.option] {
+                    rows.def(def);
+                }
+                rows.defs(&[known.fact_find, known.fact_find_ref]);
+                Some(())
+            }),
             _ => self.answer_declared(kind, r, t, w),
         }
     }
@@ -374,11 +409,18 @@ impl Env<'_> {
                 w.str(&self.printed_name(def));
                 w.str(&self.describe(def));
             }
-            "c_method" => {
-                let method = self.impl_method(t.def(r.u32())?, t.def(r.u32())?);
-                if let Some(method) = opt(method, w) {
-                    self.write_def(method, w);
+            "c_methods" => {
+                let mut asked = Vec::new();
+                while !r.at_end() {
+                    asked.push((t.def(r.u32())?, t.def(r.u32())?));
                 }
+                self.rows(w, |rows| {
+                    for (impl_, method) in asked {
+                        let found = self.impl_method(impl_, method);
+                        rows.def(found.unwrap_or(DefId::NONE));
+                    }
+                    Some(())
+                })?;
             }
             "c_stub" => {
                 w.u8(u8::from(Env::stub_answers(
@@ -553,6 +595,46 @@ impl Env<'_> {
         self.tell_body(body, w).ok()
     }
 
+    /// The distinct types of no parameter that `def`'s source body writes.
+    fn closed_types(&self, def: DefId) -> Vec<Ty> {
+        let Some(body) = self.shape_body(def) else {
+            return Vec::new();
+        };
+        let mut seen = hd_base::HashSet::default();
+        let all = body.ty.iter().chain(&body.local_ty).copied();
+        all.filter(|&ty| seen.insert(ty) && !self.run.pool.has_param(ty))
+            .collect()
+    }
+
+    /// Owns `nodes` all at once, so that independent ones are owned on every
+    /// thread.
+    fn own_together(&self, nodes: &[(DefId, TyList)]) {
+        let roots: Vec<_> = nodes
+            .iter()
+            .map(|&(def, args)| self.node(def, args))
+            .collect();
+        self.run.owned_bottom_up(self.p, &roots);
+    }
+
+    /// What the scans of `nodes` start with: the parameter whose loan each
+    /// one's result carries, 255 for none, and the types that the source
+    /// body of each of `items` writes.
+    fn give_begun(
+        &self,
+        nodes: &[(DefId, TyList)],
+        items: &[DefId],
+        w: &mut Message<'_>,
+    ) -> Option<()> {
+        self.own_together(nodes);
+        self.rows(w, |rows| {
+            for &(def, args) in nodes {
+                let loan = self.return_loan_parameter(def, args);
+                rows.words.u8(loan.unwrap_or(u8::MAX));
+            }
+            (items.iter()).try_for_each(|&def| rows.types(&self.closed_types(def)))
+        })
+    }
+
     /// For each instance, 0 when its item's own body serves it, and that
     /// body when it has no arguments; 1 and its body; or its error.
     fn give_nodes(
@@ -561,12 +643,7 @@ impl Env<'_> {
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        // All at once, so that independent ones are owned on every thread.
-        let roots: Vec<_> = nodes
-            .iter()
-            .map(|&(def, args)| self.node(def, args))
-            .collect();
-        self.run.owned_bottom_up(self.p, &roots);
+        self.own_together(nodes);
         for &(def, args) in nodes {
             if args == TyList::EMPTY {
                 match opt(ProgramEnv::body(self, def), w) {
@@ -722,6 +799,7 @@ impl Env<'_> {
                 rows.def(serve);
             }
             rows.def(structure);
+            rows.def(self.run.known.stub);
             let names = self.run.names();
             for name in [
                 hd_wasm::FLOAT_POW_F32,
@@ -736,7 +814,8 @@ impl Env<'_> {
                     rows.def(def);
                 }
             }
-            rows.words.u8(u8::from(self.fact_proof_env().is_some()));
+            rows.words
+                .u8(u8::from(self.run.gates.runs(Step::FactProofs)));
             rows.words.u8(u8::from(self.run.summaries.is_some()));
             Some(())
         })
@@ -802,6 +881,7 @@ impl Env<'_> {
         }
         rows.words
             .u32(self.builtin(def).map_or(NONE, |op| op as u32));
+        rows.def(self.drop_impl(def).unwrap_or(DefId::NONE));
         Some(())
     }
 }

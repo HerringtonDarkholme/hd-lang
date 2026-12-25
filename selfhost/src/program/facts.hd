@@ -15,6 +15,7 @@ use pkg.inline.program.{Hint, Signature}
 use pkg.mono.lanes.Shape
 use pkg.mono.origins.{Builder, Shape as Shapes}
 use pkg.mono.subst.{Scope}
+use pkg.opt.simd_reference.Constructors
 use pkg.opt.structures.env.{Traversal}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{Pool}
@@ -300,6 +301,14 @@ pub struct Known:
     ## `std.simd.Simd` and `std.simd.Mask`.
     pub simd: u32 = NONE
     pub mask: u32 = NONE
+    ## What makes a vector of constants, `NONE` for a program without
+    ## `std.simd`.
+    pub vectors: Constructors = Constructors {
+        from_fn: NONE,
+        from_list: NONE,
+        push: NONE,
+        with_capacity: NONE,
+    }
     ## The fact types a body's proof reads, and a metadata factory's.
     pub shape: Shapes = Shapes {}
     pub factory_shape: Shapes = Shapes { factory: true }
@@ -321,6 +330,12 @@ pub fn read_known(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut
         data_member: t.def_or_none(r.u32())?,
         simd: t.def_or_none(r.u32())?,
         mask: t.def_or_none(r.u32())?,
+        vectors: Constructors {
+            from_fn: t.def_or_none(r.u32())?,
+            from_list: t.def_or_none(r.u32())?,
+            push: t.def_or_none(r.u32())?,
+            with_capacity: t.def_or_none(r.u32())?,
+        },
     }
     known.shape = read_shape(r, &t)?
     let mut factory = known.shape.clone()

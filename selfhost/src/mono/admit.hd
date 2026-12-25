@@ -1,6 +1,5 @@
-## Instances specialized on the facts one parameter carries: a port of
-## `hd_mono::facts::collect`. Like LLVM's `FunctionSpecialization`, a
-## candidate is a function at one argument's signature; unlike its clone
+## Instances specialized on the facts one parameter carries. Like
+## LLVM's `FunctionSpecialization`, a candidate is a function at one argument's signature; unlike its clone
 ## limit, a candidate is admitted only when a body it reaches really folds.
 ##
 ## Ordinary selection completes first, so usefulness reads the chosen

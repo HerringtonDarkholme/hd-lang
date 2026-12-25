@@ -1,6 +1,5 @@
 ## Trait tables: one per concrete type and instantiated trait, its parents
-## first, each slot resolved once some call reads it. A port of the table
-## part of `hd_mono`'s `Cx` (#1987, #2948).
+## first, each slot resolved once some call reads it. (#1987, #2948)
 ##
 ## This is rapid type analysis (Bacon and Sweeney, 1996; Go's linker keeps
 ## an interface method of a converted type only once some call names it).

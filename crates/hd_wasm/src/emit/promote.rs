@@ -128,7 +128,7 @@ pub(super) fn plain_root(
 pub fn settled(input: &Input<'_>) -> Settled {
     let t = &input.collected.table;
     let masks: HashMap<_, _> = (t.key.iter().zip(&t.defaults))
-        .map(|(&k, d)| (k, hd_mono::defaults::promoted_mask(d)))
+        .map(|(&k, d)| (k, hd_mono::marks::promoted_mask(d)))
         .filter(|&(_, m)| m != 0)
         .collect();
     // A second instance of one sub-body starts a group of its own.
@@ -268,7 +268,7 @@ fn plan_group(
     let none = HashMap::default();
     let calls = root.map_or(&none, |id| &input.collected.calls[id.idx()]);
     let lends = root.map_or(0, |id| {
-        t.lent(id) | hd_mono::defaults::promoted_mask(&t.defaults[id.idx()])
+        t.lent(id) | hd_mono::marks::promoted_mask(&t.defaults[id.idx()])
     });
     let topo = hd_tir::ir::Topology::new(b);
     let inputs = boundary_inputs(input, b, calls, item, false, lends);

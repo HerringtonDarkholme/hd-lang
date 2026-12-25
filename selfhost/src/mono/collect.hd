@@ -1,6 +1,6 @@
 ## Collection: every instance a program reaches from its root, each call's
-## target, the dispatch tables and the boundary codecs. A port of
-## `hd_mono::collect` (`crates/hd_mono/DESIGN.md` §13). Like rustc's
+## target, the dispatch tables and the boundary codecs. See
+## `crates/hd_mono/DESIGN.md` §13. Like rustc's
 ## collector it is a worklist over instances; it runs breadth-first in
 ## push order, so the first instance over a limit is the same on every
 ## run.
@@ -141,21 +141,24 @@ fn drain(cx: &mut Cx) -> Outcome[void]:
         cx.at = .None
     .Ok(())
 
-# Names the instances scanned next to the environment, those whose body it
-# has.
+# Names the instances scanned next to the environment.
 fn prepare(cx: &mut Cx) -> void:
     end := min(cx.next + AHEAD, cx.work.len())
     let mut next: List[Item] = []
+    let mut made: List[Item] = []
     for at in cx.next..end:
         id := cx.work[at]
         k := usize(id)
         item := cx.out.table.item[k]
         args := cx.out.table.args[k]
-        made := cx.out.table.sub[k] == .Adapter || cx.out.bodies.contains_key(&id)
-        if !made && !cx.lowered(item) && cx.out.supplied_body(cx.pool, item, args).is_none():
+        has := cx.out.table.sub[k] == .Adapter || cx.out.bodies.contains_key(&id)
+        supplied := cx.out.supplied_body(cx.pool, item, args).is_some()
+        if has || (cx.lowered(item) && !supplied):
+            made.push((item, args))
+        else:
             next.push((item, args))
     cx.prepared = end
-    cx.env.prepare(cx.pool, &next)
+    cx.env.prepare(cx.pool, &next, &made)
 
 # Generates and scans crossing dispatcher `def`'s instance at `args`:
 # `crossing_run`, whose arms are the lifted literals that do not suspend,
@@ -202,6 +205,7 @@ tests:
     use std.testing.{assert, assert_equal}
     use pkg.mono.collect_cases.{
         calls_of,
+        closure_call,
         code_values,
         crossings,
         default_value,
@@ -341,6 +345,42 @@ tests:
                 assert_equal(c.drop_glue.len(), 1)
                 assert_equal(c.drop_glue.get(&held).copied(), .Some(c.table.key[1]))
             .Err(e) => panic("${debug(&e)}")
+
+    it("a type whose release has no hd body stops collection as a compiler bug"):
+        let mut p = program()
+        main := p.def("main")
+        inner := p.def("Inner")
+        let (trait_, _) = p.trait_("Drop", [])
+        drop_ := p.def("Drop.drop")
+        held := p.pool.intern_ty(&.Adt(.Declared(inner), EMPTY_LIST))
+        p.tables.fields[inner] = []
+        p.tables.drop_items = .Some((trait_, drop_))
+        p.tables.drops[inner] = true
+        p.method(trait_, drop_, &[], VOID)
+        p.tables.parents[drop_] = (trait_, 1)
+        p.implement(trait_, held, [], &[])
+        # The compiler lowers the method itself.
+        p.tables.intrinsics[drop_] = "release"
+        p.function(main, [held], held, identity(main, held))
+        let (out, _, _) = p.run(main)
+        assert_equal(out.err(), .Some(.Bug("a `std.rt.Drop` implementation without an hd body")))
+
+    it("a closure type names a sub-body an instance can hold"):
+        for (sub, stops) in [(1, false), (0x10000, true)]:
+            let mut p = program()
+            main := p.def("main")
+            i := u32(I32)
+            code := p.pool.intern_ty(&.Fn(EMPTY_LIST, i, EMPTY_ROW, false, FIXED, NO_DEPS))
+            own := p.pool.intern_ty(&.Closure(main, sub, EMPTY_LIST, code, EMPTY_LIST, false))
+            p.function(main, [], VOID, closure_call(main, own))
+            let (out, _, _) = p.run(main)
+            match out:
+                .Ok(c) =>
+                    assert(!stops)
+                    assert_equal(c.table.sub, [.Body(0), .Body(1)])
+                .Err(e) =>
+                    assert(stops)
+                    assert_equal(e, .Bug("a closure type's sub-body past the sub-body limit"))
 
     it("a table has its supertraits' tables before it, a shared one once"):
         let mut p = program()

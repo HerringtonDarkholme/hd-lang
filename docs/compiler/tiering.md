@@ -215,14 +215,14 @@ parse large inputs feel the full slowdown; `--release` is their escape.
 | engine | function | the engine | Cranelift level |
 
 A body pass never rewrites TIR: it writes its decisions into one
-`hd_mono::plan::BodyPlan` that collection reads. The rewrites (the folds,
+`pkg.mono.plan.BodyPlan` that collection reads. The rewrites (the folds,
 the inliner and the ownership passes) run per instance in the driver, on
 a copy of the instance's body (§2.2). Suspension lowering does liveness
 in every pipeline.
 
 ### 6.2 The Plan Function
 
-`hd_opt::passes::plan(def, body, env, knobs)` runs `value_flow`, then
+`pkg.opt.pipeline.plan` runs `value_flow`, then
 `devirt_known` where the body calls a value, then `closure_spec`, and
 returns their `BodyPlan`. A body that calls nothing skips them. The
 order is fixed in code, so no pass declares what it reads or writes and

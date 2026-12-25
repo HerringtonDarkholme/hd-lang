@@ -12,6 +12,7 @@
 use std.cmp.max
 use pkg.hash.xxh3.Hash128
 use pkg.inline.program.{ClosureCode, Hashed}
+use pkg.opt.simd_reference.fold as fold_vectors
 use pkg.opt.structures.env.{Supplied, Traversal}
 use pkg.program.asker.Asker
 use pkg.program.reads.{Reads, reads}
@@ -261,6 +262,15 @@ impl Build:
         let mut told = self.told
         read_told_body(r, &mut *pool, &mut *paths, &mut *told)
 
+    ## [`Build.read_body`] of a body no pass has changed: its vectors of
+    ## constants made (`pkg.opt.simd_reference`).
+    pub fn checked_body(&self, r: &mut Reader) -> Body?:
+        let mut body = self.read_body(r)?
+        known := &self.known.vectors
+        if known.from_fn != NONE:
+            _ := fold_vectors(&*self.pool, &mut body, known, self.wasm64)
+        .Some(body)
+
     ## The answer to a `kind` question about what `tables` names, by `words`,
     ## and its note.
     pub fn ask(&self, kind: string, tables: &TableWriter, words: &List[u32]) -> (Reader, u32):
@@ -433,7 +443,7 @@ impl Build:
         if r.u8() == 0:
             return .None
         hash := r.hash()
-        match self.read_body(r):
+        match self.checked_body(r):
             .Some(body) => .Some(Hashed { body, hash })
             .None =>
                 self.decline("a body that does not read")

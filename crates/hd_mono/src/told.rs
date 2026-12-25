@@ -12,8 +12,8 @@ use hd_tir::ir::{Body, NONE, SourceAt};
 use hd_types::wire::{Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
-use crate::defaults::Value;
-use crate::layout::{InstanceTable, Sub};
+use crate::layout::Sub;
+use crate::marks::Value;
 use crate::{
     BoundaryCodecs, CallTarget, Collected, DefIdOrd, SeqCodec, SlotRecv, TableCodec, Target,
     TargetKind, VTable, VTableId,
@@ -190,7 +190,7 @@ impl Words<'_, '_> {
             k => Sub::Body(u16::try_from(k).ok()?),
         };
         let args = self.list()?;
-        let depths = [(); 5].map(|()| self.r.u32());
+        let parent = InstId::from_raw(self.r.u32());
         let origin = SourceAt {
             item: self.t.def_or_none(self.r.u32())?,
             derived: self.flag(),
@@ -205,7 +205,19 @@ impl Words<'_, '_> {
             };
             Some((p, value))
         })?;
-        (out.table).take(key, (item, sub, args), depths, origin, known, defaults);
+        let t = &mut out.table;
+        if known.is_empty() && defaults.is_empty() {
+            let id = InstId::from_raw(hd_tir::ir::u32_of(t.len()));
+            t.plain.insert((item, sub, args), id);
+        }
+        t.key.push(key);
+        t.item.push(item);
+        t.sub.push(sub);
+        t.args.push(args);
+        t.parent.push(parent);
+        t.origin.push(origin);
+        t.known.push(known.into());
+        t.defaults.push(defaults.into());
         out.callee_reps.push(self.r.hash());
         let calls = self.all(|w| Some((w.r.u32(), w.target()?)))?;
         out.calls.push(calls.into_iter().collect());
@@ -245,7 +257,8 @@ impl Words<'_, '_> {
 }
 
 /// The program `r` holds, whose bodies the driver gave are `held`'s by
-/// number; `None` when the words do not read.
+/// number, and how many bodies collection made and owned itself; `None`
+/// when the words do not read.
 #[must_use]
 pub fn read_collected(
     r: &mut Reader<'_>,
@@ -253,7 +266,7 @@ pub fn read_collected(
     told: &mut Told,
     held: &[Arc<Body>],
     all_slots: bool,
-) -> Option<Collected> {
+) -> Option<(Collected, usize)> {
     let Stores { pool, paths, syms } = stores;
     let t = Tables::read_told(r, pool, paths, syms, told)?;
     let mut w = Words {
@@ -301,36 +314,5 @@ pub fn read_collected(
     for (id, body) in bodies {
         out.instance_bodies.insert(id, body.body(&made)?);
     }
-    Some(out)
-}
-
-impl InstanceTable {
-    /// Adds the next instance, whose request the collector has checked:
-    /// `depths` are its base, its arguments' depth, its item's deepest
-    /// closed type, its parent and its chain's length.
-    fn take(
-        &mut self,
-        key: Hash128,
-        (item, sub, args): (DefId, Sub, TyList),
-        [base, arg_depth, closed, parent, chain]: [u32; 5],
-        origin: SourceAt,
-        known: Vec<(u32, Hash128)>,
-        defaults: Vec<(u32, Value)>,
-    ) {
-        let id = InstId::from_raw(hd_tir::ir::u32_of(self.item.len()));
-        let digest = crate::defaults::digest(&known, &defaults);
-        self.index.insert((item, sub, args, digest), id);
-        self.item.push(item);
-        self.sub.push(sub);
-        self.args.push(args);
-        self.known.push(known.into());
-        self.defaults.push(defaults.into());
-        self.base.push(base);
-        self.arg_depth.push(arg_depth);
-        self.closed_depth.push(closed);
-        self.parent.push(InstId::from_raw(parent));
-        self.origin.push(origin);
-        self.chain.push(chain);
-        self.key.push(key);
-    }
+    Some((out, made.len()))
 }
