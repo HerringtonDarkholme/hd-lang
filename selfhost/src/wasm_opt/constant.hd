@@ -16,6 +16,7 @@
 ## of the body and one compaction walk of at most three times it; there is no
 ## retry that depends on nesting.
 use std.ops.Fn
+use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.op
 
 use pkg.emit.sym.DataAddr
@@ -114,6 +115,15 @@ pub struct VTable:
     ## The parents, by number.
     pub parents: List[u32] = []
     pub drives: List[u32] = []
+
+impl Coded for VTable:
+    fn put(&self, o: &mut Out) -> void:
+        self.slots.put(o)
+        self.parents.put(o)
+        self.drives.put(o)
+
+    fn get(i: &mut In) -> VTable?:
+        .Some(VTable { slots: read(i)?, parents: read(i)?, drives: read(i)? })
 
 impl VTable:
     # The word at `offset` as the instruction that pushes it.

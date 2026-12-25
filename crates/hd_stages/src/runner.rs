@@ -21,9 +21,9 @@ pub trait StageRunner: Send + Sync {
     /// make a syntax. Each call is a fresh instance.
     fn syntax(&self, source: &Arc<str>) -> Result<Option<Syntax>, String>;
 
-    /// The code stage's answer to a link's `request`, both in the forms of
-    /// `selfhost/src/bin/code_stage.hd`, or why the stage failed.
-    fn code(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String>;
+    /// Starts an instance of the code stage, whose jobs and answers have the
+    /// forms of `selfhost/src/bin/code_stage.hd`.
+    fn code(&self) -> Result<Box<dyn Front>, String>;
 
     /// Starts the front stage for one run of the driver.
     fn front(&self) -> Result<Box<dyn Front>, String>;

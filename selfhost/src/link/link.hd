@@ -141,6 +141,8 @@ fn linker(input: &Input) -> Linker:
     let mut l = new_linker(p)
     l.p.tools = input.tools
     l.m.check.on = input.verify
+    l.m.crew = input.crew
+    l.m.workers = input.workers
     for i in &input.insts:
         if i.flags & RUNTIME != 0:
             _ := l.p.rt_insts.insert(i.key)

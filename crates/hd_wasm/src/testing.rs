@@ -101,3 +101,8 @@ pub fn locate_instance_layout_error(
 ) -> hd_base::NotImplemented {
     crate::locate_instance_layout_error(error, origin, declaration)
 }
+
+/// How the instances of a link split into requests.
+pub mod emission {
+    pub use crate::emission::{BATCH, batches};
+}

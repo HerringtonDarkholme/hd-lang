@@ -164,17 +164,27 @@ impl Writer:
         for x in b:
             self.bytes.push(*x)
 
+    ## `bytes` as they are, in one copy.
+    pub fn append(&mut self, bytes: List[u8]) -> void:
+        let mut bytes = bytes
+        self.bytes.append(&mut bytes)
+
     ## [`Writer.blob`] of bytes that nothing else reads: one block copy.
     pub fn take_blob(&mut self, b: List[u8]) -> void:
-        let mut b = b
         self.u32(u32(b.len()))
-        self.bytes.append(&mut b)
+        self.append(b)
 
     pub fn str(&mut self, s: string) -> void:
         self.take_blob(s.to_utf8())
 
     pub fn len(&mut self, n: usize) -> void:
         self.u32(u32(n))
+
+    ## Makes a blob of what comes after the length at `at`, which was unknown
+    ## when it was written.
+    pub fn close(&mut self, at: usize) -> void:
+        for (k, b) in u32(self.bytes.len() - at - 4).to_le_bytes().into_iter().enumerate():
+            self.bytes[at + k] = b
 
 ## The type-row tags (`wire::tag`). Retired numbers are never reused: 3
 ## was the declaration-only ADT row, 4 and 11 tuple rows, 5 an optional,

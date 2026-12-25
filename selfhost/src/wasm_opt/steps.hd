@@ -138,5 +138,7 @@ fn quiet(l: &Link) -> List[u32?]:
     let mut facts: List[Summary?] = []
     facts.resize_with(l.names.len(), fn(): .None)
     for k in 0..l.funcs.len():
-        facts[l.syms[k]] = .Some(counts.summary(&l.names[l.syms[k]], false, &l.funcs[k]))
+        facts[l.syms[k]] = .Some(
+            counts.summary(counts.plain(&l.names[l.syms[k]]), false, &l.funcs[k]),
+        )
     counts.quiet(&facts)

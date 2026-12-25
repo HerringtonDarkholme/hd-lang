@@ -9,9 +9,16 @@ export function stageAnswer(
   source: Uint8Array,
 ): Uint8Array<ArrayBuffer> {
   const parts: Uint8Array[] = [Uint8Array.of(0)];
+  // A stage that takes jobs gets one, and then an empty one, which ends it.
+  let job = source;
   try {
     runStage(module, {
       source,
+      ask() {
+        const next = job;
+        job = new Uint8Array(0);
+        return next;
+      },
       column(tag, width, bytes) {
         const head = new DataView(new ArrayBuffer(12));
         head.setUint32(0, tag, true);

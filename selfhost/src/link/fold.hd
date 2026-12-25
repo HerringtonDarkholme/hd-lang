@@ -9,7 +9,11 @@
 ## inside, and any other name, only matches the same one. A function that a
 ## panic's trace would name keeps its name in its key.
 ##
-## Cost: one hash of each object, and one step a relocation.
+## A function that no other has the signature, the code's length and the number
+## of relocations of is the same as none, so its number is its key: the hash is
+## for the others, as lld's first classes are by a section's size and flags.
+##
+## Cost: at most one hash of each object, and one step a relocation.
 use pkg.emit.codec.{Coded, new_out}
 use pkg.emit.unit.Func
 use pkg.hash.xxh3.{Hash128, xxh3_128}
@@ -21,6 +25,8 @@ pub struct Folds:
     pub to: List[u32] = []
     ## The relocations that the walk looked at, for the test of its cost.
     pub looked: usize = 0
+    ## The functions that it hashed.
+    pub hashed: usize = 0
 
 ## For each function of `order` in turn, by symbol, the first one that is the
 ## same: itself when there is none before it.
@@ -30,8 +36,17 @@ pub fn folds(order: &List[u32], funcs: &List[Func?], objects: &List[Object]) -> 
     for id in order:
         mine[*id] = true
     let mut keys: List[Hash128?] = List::filled(n, .None)
+    let mut like: Map[Class, u32] = {}
+    for id in order:
+        match &funcs[*id]:
+            .Some(f) =>
+                class := class_of(f, &objects[*id])
+                before := like.get(&class).copied().unwrap_or(0)
+                like[class] = before + 1
+            .None => pass
     let mut open: List[bool] = List::filled(n, false)
     let looked: usize = 0
+    let hashed: usize = 0
     # A function, and the relocation to go on at.
     let mut work: List[(u32, usize)] = []
     for root in order:
@@ -58,11 +73,16 @@ pub fn folds(order: &List[u32], funcs: &List[Func?], objects: &List[Object]) -> 
                 continue
             open[id] = false
             match &funcs[id]:
-                .Some(f) => keys[id] = .Some(key(id, f, &objects[id], &keys))
+                .Some(f) if like.get(&class_of(f, &objects[id])).copied() == .Some(1) =>
+                    keys[id] = .Some(Hash128 { lo: u64(id), hi: 0 })
+                .Some(f) =>
+                    hashed += 1
+                    keys[id] = .Some(key(id, f, &objects[id], &keys))
                 .None => pass
     let mut first: Map[Hash128, u32] = {}
     let mut out = Folds {}
     out.looked = looked
+    out.hashed = hashed
     for id in order:
         let .Some(key) = keys[*id] else:
             out.to.push(*id)
@@ -73,6 +93,13 @@ pub fn folds(order: &List[u32], funcs: &List[Func?], objects: &List[Object]) -> 
                 first[key] = *id
                 out.to.push(*id)
     out
+
+# What two functions that are the same share, in constant time but for a
+# signature: the parameters and results, and the sizes of the code.
+type Class = (List[u8], List[u8], usize, usize)
+
+fn class_of(f: &Func, o: &Object) -> Class:
+    (f.params.clone(), f.results.clone(), o.bytes.len(), o.relocs.len())
 
 fn key(id: u32, f: &Func, o: &Object, keys: &List[Hash128?]) -> Hash128:
     let mut out = new_out()
@@ -144,6 +171,15 @@ tests:
         # Symbol 9 has no function here.
         given.resize_with(10, fn(): case.case(0, 0, "Unreachable"))
         assert_equal(ran(given).to.slice(0, 4), [0, 1, 0, 3])
+
+    it("hashes only a function that another is as long as"):
+        given := [for text in [
+            "get 0; Drop",
+            "get 0; Drop",
+            "i32 1; get 0; I32Add; Drop",
+        ] => case.case(1, 0, text)]
+        folds := ran(given)
+        assert_equal((folds.to.clone(), folds.hashed), ([0, 0, 2], 2))
 
     it("looks at each relocation once"):
         n := 2000
