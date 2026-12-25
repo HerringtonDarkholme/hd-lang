@@ -1,25 +1,44 @@
 ## The optimizer's ports on recorded passes (`pkg.bin.passes`). Each asks
 ## the recording what the Rust pass asked its environment, under the names
 ## `hd_tir::replay` gives.
+use pkg.hash.xxh3.Hash128
+use pkg.inline.flag_fields.Declared
+use pkg.inline.tape.{Passing, Tape, hash_of, hash_words, tape_of}
 use pkg.mono.folds.known_values
+use pkg.mono.keys.canons
+use pkg.mono.origins.{Item, Sources}
+use pkg.mono.plan.Source
+use pkg.opt.clone_copy
 use pkg.opt.control.forward as control
+use pkg.opt.fact_specialize
+use pkg.opt.fact_specialize.Facts
 use pkg.opt.known_ctor.mapping
 use pkg.opt.known_ctor.thread
 use pkg.opt.known_variant.run as known_variant
 use pkg.opt.known_variant.state.Check
 use pkg.opt.known_variant.walk.Given
-use pkg.opt.prove.cx.Cx
+use pkg.opt.pipeline.{Knobs, plan}
+use pkg.opt.prove.cx.Cx as ProofCx
 use pkg.opt.prove.run as prove
 use pkg.opt.select
+use pkg.opt.simd_reference
+use pkg.opt.simd_reference.Constructors
 use pkg.opt.sroa.{ColdSpill, run as split}
+use pkg.opt.structures.env.{Cx, Structures, Supplied, Traversal}
+use pkg.opt.structures.specialize.{
+    drop_unread_records,
+    specialize_calls,
+    specialize_shared_build,
+    specialize_shared_walk,
+}
 use pkg.opt.tag_map
 use pkg.opt.types.Types
 use pkg.opt.unroll
 use pkg.own.full_copy.motion
 use pkg.own.full_copy.scan.{Memory, memory}
-use pkg.tir.body.{Body, Callee}
+use pkg.tir.body.{Body, Callee, word}
 use pkg.tir.recording.{Answer, Answers, Port, Recording, question}
-use pkg.types.pool.TyData
+use pkg.types.pool.{Pool, TyData}
 
 ## The port of the recorder's pass `name`.
 pub fn ported(name: string) -> Port?:
@@ -35,6 +54,20 @@ pub fn ported(name: string) -> Port?:
         "prove" => .Some(run_prove)
         "control" => .Some(run_control)
         "forward_copies" => .Some(run_forward_copies)
+        "clone_copy" => .Some(run_clone_copy)
+        "simd_reference" => .Some(run_simd_reference)
+        "plan" => .Some(run_plan)
+        "structure_shared_walk" =>
+            .Some(fn(r, b): structured(r, b, specialize_shared_walk))
+        "structure_shared_build" =>
+            .Some(fn(r, b): structured(r, b, specialize_shared_build))
+        "structure_calls" =>
+            .Some(fn(r, b): structured(r, b, specialize_calls))
+        "structure_unread_records" =>
+            .Some(fn(r, b):
+                structured(r, b, fn(cx, _pool, b, h): drop_unread_records(cx, b, h))
+            )
+        "fact_calls" => .Some(run_fact_calls)
         _ => .None
 
 fn flag(yes: bool) -> List[u32]:
@@ -148,7 +181,7 @@ struct Proof:
     a: *mut Answers
     bits: u32
 
-impl Cx for Proof:
+impl ProofCx for Proof:
     fn usize_bits(&self) -> u32:
         self.bits
 
@@ -236,3 +269,220 @@ fn run_forward_copies(r: &mut Recording, b: &mut Body) -> Result[List[u32], stri
         q.place(&*a, x, w)
         asked.ask(&q).flag()
     outcome(motion.forward(b, classify, room))
+
+fn run_clone_copy(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    a := r.answers
+    clone := r.answers.given("clone").def(&*a)
+    .Ok(flag(clone_copy.run(b, clone)))
+
+fn run_simd_reference(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    a := r.answers
+    let mut items = r.answers.given("items")
+    known := Constructors {
+        from_fn: items.def(&*a),
+        from_list: items.def(&*a),
+        push: items.def(&*a),
+        with_capacity: items.def(&*a),
+    }
+    .Ok(flag(simd_reference.fold(&r.pool, b, &known, r.width == 64)))
+
+# A source as its kind and its row or parameter.
+fn put_source(out: &mut List[u32], s: Source) -> void:
+    match s:
+        .Made(at) => out.append(&mut [0, at])
+        .Param(k) => out.append(&mut [1, k])
+
+fn run_plan(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    a := r.answers
+    knobs := Knobs { max_insts: r.answers.given("max_insts").word() }
+    plain := !r.answers.given("intrinsic").flag() && !r.answers.given("suspends").flag()
+    _ := r.answers.given("def").def(&*a)
+    let .Some(p) = plan(b, fn(): plain, &knobs) else:
+        return .Ok([0])
+    let mut out: List[u32] = [1, word(p.direct.len())]
+    for (at, source) in &p.direct:
+        out.push(at)
+        put_source(&mut out, source.clone())
+    out.push(word(p.spec_args.len()))
+    for (at, sources) in &p.spec_args:
+        out.push(at)
+        out.push(word(sources.len()))
+        for source in sources:
+            match source:
+                .Some(s) =>
+                    out.push(1)
+                    put_source(&mut out, s.clone())
+                .None => out.push(0)
+    out.push(word(p.carry.len()))
+    for (at, params) in &p.carry:
+        out.push(at)
+        out.push(word(params.len()))
+        out.append(&mut params.clone())
+    match &p.spec_params:
+        .Some(called) =>
+            out.push(1)
+            out.push(word(called.len()))
+            for yes in called:
+                out.push(if *yes: 1 else: 0)
+        .None => out.push(0)
+    .Ok(out)
+
+# The generator's facts, from a recorded run.
+struct Generated:
+    t: *Tape
+
+impl Structures for Generated:
+    fn generated(&self, def: u32, kind: Traversal) -> bool:
+        name := match kind:
+            .Walk => "generated_structure_walk"
+            .Build => "generated_structure_build"
+            .Describe => "generated_structure_describe"
+        self.t.of_def(name, def).flag()
+
+    fn generated_handle(&self, def: u32) -> bool:
+        self.t.of_def("generated_structure_handle", def).some()
+
+    fn inert_handle(&self, def: u32, args: u32) -> (bool, Hash128)?:
+        let mut got = self.t.of_item("inert_handle", def, args)
+        if !got.some():
+            return .None
+        quiet := got.flag()
+        .Some((quiet, hash_of(&mut got)))
+
+    fn inert_variant(&self, _b: &Body, i: usize) -> bool:
+        self.t.of_row("inert_variant", i).flag()
+
+    fn supplied_traversal(&self, origin: u32, callee: &Callee) -> Supplied?:
+        let mut a = self.t.a
+        let mut q = question("supplied_traversal")
+        q.def(&*a, origin)
+        q.callee(&*a, callee)
+        let mut got = a.ask(&q)
+        if !got.some():
+            return .None
+        b := self.t.body_of(&mut got)?
+        hash := hash_of(&mut got)
+        args := got.list(&*self.t.a)
+        let kind: Traversal = match got.word():
+            0 => .Walk
+            1 => .Build
+            _ => .Describe
+        .Some(Supplied { body: b.clone(), hash, args, kind })
+
+    fn counted_build(
+        &self,
+        method: u32,
+        args: u32,
+        cursor: u32,
+        sequential: bool,
+        subject: u32?,
+    ) -> Body?:
+        let mut a = self.t.a
+        let mut q = question("counted_build")
+        q.def(&*a, method)
+        q.list(&*a, args)
+        q.word(cursor)
+        q.flag(sequential)
+        q.maybe(subject)
+        let mut got = a.ask(&q)
+        if !got.some():
+            return .None
+        .Some(self.t.body_of(&mut got)?.clone())
+
+    fn private_template(&self, callee: &Callee) -> (u32, u32)?:
+        self.t.maybe_item(self.t.of_callee("private_template", callee))
+
+    fn directory_method(&self, def: u32, name: string, receiver: u32) -> bool:
+        let mut a = self.t.a
+        let mut q = question("directory_method")
+        q.def(&*a, def)
+        q.text(&*a, &name)
+        q.ty(&*a, receiver)
+        a.ask(&q).flag()
+
+    fn index_method(&self) -> u32:
+        self.item("index_method")
+
+    fn list_iteration(&self) -> (u32, u32):
+        let mut got = self.t.plain("list_iteration")
+        into_iter := got.def(&*self.t.a)
+        (into_iter, got.def(&*self.t.a))
+
+    fn source_trait(&self) -> u32:
+        self.item("source_trait")
+
+    fn source_method(&self, method: u32, name: string) -> bool:
+        let mut a = self.t.a
+        let mut q = question("source_method")
+        q.def(&*a, method)
+        q.text(&*a, &name)
+        a.ask(&q).flag()
+
+    fn describer_trait(&self) -> u32:
+        self.item("describer_trait")
+
+    fn walker_trait(&self) -> u32:
+        self.item("walker_trait")
+
+    fn walker_data(&self) -> (u32, u32):
+        (self.item("walker_data_variant"), self.item("walker_data_member"))
+
+    fn reads_fact(&self, def: u32) -> bool:
+        self.t.of_def("reads_fact", def).flag()
+
+    fn list_is_empty(&self, def: u32) -> bool:
+        self.t.of_def("list_is_empty", def).flag()
+
+impl Generated:
+    fn item(&self, name: string) -> u32:
+        self.t.plain(name).def(&*self.t.a)
+
+fn context(t: *Tape) -> Cx:
+    Cx { env: t, passes: box(Passing { t, program: t.known }), items: box(Generated { t }) }
+
+fn finished(t: *Tape, hash: Hash128) -> Result[List[u32], string]:
+    match t.declined.get(0):
+        .Some(why) => .Err(why)
+        .None => .Ok(hash_words(hash))
+
+# The tape of a run recorded with the whole program. These passes do nothing
+# in a build that is not a release, and the recording does not say which it
+# is: one that asked nothing is taken as such a build's, so the port may ask
+# nothing there either, and only the hash and the body are compared.
+fn taped(r: &mut Recording) -> *Tape:
+    asked := r.answers.asks_beyond(&["given", "sealed_copy", "extra", "result"])
+    tape_of(r, asked)
+
+# Runs one structure pass on a run recorded with the whole program.
+fn structured(
+    r: &mut Recording,
+    b: &mut Body,
+    pass_: fn(&Cx, &mut Pool, &mut Body, Hash128) -> Hash128,
+) -> Result[List[u32], string]:
+    let mut given = r.answers.given("given")
+    hash := hash_of(&mut given)
+    t := taped(r)
+    after := pass_(&context(t), &mut r.pool, b, hash)
+    finished(t, after)
+
+# The metadata factories' bodies.
+struct Factories:
+    t: *Tape
+
+impl Sources for Factories:
+    fn fact_source(&mut self, pool: &mut Pool, item: Item) -> Body?:
+        self.t.fact_source(pool, item)
+
+fn run_fact_calls(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    let mut given = r.answers.given("given")
+    hash := hash_of(&mut given)
+    t := taped(r)
+    let mut facts = Facts {
+        sources: Factories { t },
+        paths: r.paths.clone(),
+        canons: canons(),
+        shape: t.shape(false),
+        factory_shape: t.shape(true),
+    }
+    after := fact_specialize.specialize_calls(&context(t), &mut r.pool, &mut facts, b, hash)
+    finished(t, after)

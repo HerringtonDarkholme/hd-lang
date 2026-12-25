@@ -297,3 +297,42 @@ pub fn note_data(pool: &Pool, env: *dyn ProgramEnv, t: u32, out: &mut Set[u32]) 
                 if out.insert(def):
                     todo.extend(fields)
             .None => pass
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.keys.canons
+    use pkg.mono.table_env.{Tables, table_env}
+    use pkg.types.pool.{EMPTY_LIST, I32, STRING, new_pool}
+
+    # The hash of the first of `names`, each a struct of the next, the last
+    # of the first and of `leaf`; made in reverse order when `flip`.
+    fn ring(names: &List[string], leaf: u32, flip: bool) -> (Hash128, usize):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        order := if flip: names.reversed() else: names.clone()
+        for name in &order:
+            _ := paths.item("app", "main", *name)
+        defs := [for name in names => paths.item("app", "main", *name)]
+        let mut tables = Tables {}
+        for k in 0..defs.len():
+            last := k + 1 == defs.len()
+            next := pool.intern_ty(&.Adt(.Declared(defs[if last: 0 else: k + 1]), EMPTY_LIST))
+            link := pool.reference(next, false, true)
+            tables.fields[defs[k]] = if last: [link, leaf] else: [link]
+        env := table_env(&paths, &defs, tables)
+        first := pool.intern_ty(&.Adt(.Declared(defs[0]), EMPTY_LIST))
+        let mut l = layouts()
+        h := l.of(&mut pool, &paths, env, &mut canons(), first)
+        (h, l.work)
+
+    it("a layout's hash reads every declaration it reaches, not their ids"):
+        names := ["A", "B", "C"]
+        let (h, _) = ring(&names, u32(I32), false)
+        assert_equal(ring(&names, u32(I32), true)._0, h)
+        assert(ring(&names, u32(STRING), false)._0 != h)
+        assert(ring(&["A", "B"], u32(I32), false)._0 != h)
+
+    it("a ring of declarations is read once each"):
+        for n in [100u32, 1000]:
+            names := [for k in 0..n => "T$k"]
+            assert_equal(ring(&names, u32(I32), false)._1, usize(n) + 1)

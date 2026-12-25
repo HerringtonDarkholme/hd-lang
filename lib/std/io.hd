@@ -32,8 +32,8 @@ use std.mem.take
 use std.sync.AsyncMutex
 use std.ops.AsyncDisposable
 use std.iter.Iterable
-use std.convert.TryFrom
 use std.num.Integer
+use std.rt.{most_values}
 
 # std.io: `Read`, the trait of every byte source read in chunks, `Write`, the
 # trait of every byte sink, their error `IoError`, `Cursor`, the in-memory
@@ -862,11 +862,9 @@ impl Write for Cursor:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
         end := self.at.checked_add(u64(bytes.len()))
             .ok_or(IoError.Other(message="cursor position overflow"))?
-        _ := usize::try_from(end)
-            .map_err(
-                fn(_error): IoError.Other(message="cursor buffer exceeds the target address space")
-            )?
-        # Ruled out: position <= end, and end was checked to fit usize.
+        if end > most_values::[u8]():
+            return .Err(IoError.Other(message="cursor buffer exceeds the target address space"))
+        # Ruled out: position <= end, and end was checked to fit a byte list.
         start := usize(self.at)
         if start > self.bytes.len():
             self.bytes.resize(start, 0)

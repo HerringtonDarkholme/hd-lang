@@ -23,7 +23,7 @@ use pkg.tir.builder.{builder}
 use pkg.tir.facts.{is_value, params, starts_deref}
 use pkg.tir.nest.nest
 use pkg.tir.slots.{Operand, slots}
-use pkg.tir.stores.FieldStores
+use pkg.tir.stores.{FieldStores, field_stores_for_lends}
 use pkg.tir.tag.{
     LOAN_BEGIN,
     LOAN_CLOSE,
@@ -417,3 +417,21 @@ tests:
         assert_equal(substitute_fields(&mut w, &facts, &[true, false, false], plain), 0)
         let mut kept = reader(false)
         assert_equal(substitute_fields(&mut kept, &facts, &[false, false, false], plain), 0)
+
+    it("names the call that filled each lent local, once an argument"):
+        for width in [32usize, 8192]:
+            let mut t = builder(1, KIND_FN)
+            block := t.open_block()
+            let mut calls: List[(u32, u32)] = []
+            for _ in 0..width:
+                l := t.local(REFERENCE + 1, 0, 0, N)
+                made := t.call(&.Item(2, 0), &[], &.None, REFERENCE + 1, N)
+                t.set(l, made, N)
+                lent := t.emit(REF, t.place(&Place { root: .Local(l), proj: [] }), 1, REFERENCE, N)
+                calls.push((t.call(&.Item(3, 0), &[lent], &.None, VOID, N), made))
+            root := t.close_block(block, NONE, VOID, N)
+            let mut b = t.body.clone()
+            b.sub_root[0] = root
+            lends := field_stores_for_lends(&b)
+            for (call, made) in &calls:
+                assert_equal(lent_producers(&b, usize(call), &lends), [made])

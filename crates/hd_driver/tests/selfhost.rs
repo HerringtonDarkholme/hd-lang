@@ -114,7 +114,7 @@ const STAGES: &[Stage] = &[
     Stage {
         name: "resolve",
         entry: "bin.resolve",
-        views: &["scope", "items", "iface", "diags"],
+        views: &["scope", "items", "iface", "diags", "held", "module"],
         input: Input::Programs,
     },
 ];
@@ -1209,7 +1209,7 @@ fn route_bodies(input: impl Fn(&str) -> Option<usize>) -> BTreeMap<usize, Vec<Re
 /// check inputs, d9ea9ec8fb). Then one write of each bundle.
 ///
 /// [`Reuse`]: hd_driver::Reuse
-fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec<[String; 4]>) {
+fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec<[String; 6]>) {
     let dir = scratch(root).join("selfhost-resolve");
     std::fs::create_dir_all(&dir).expect("the resolve input directory");
     let store = hd_cache::MemoryStore::default();
@@ -1231,13 +1231,22 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
     let keep_views = std::env::var_os("HD_SELFHOST_VIEWS").is_some();
     let write = |name: String, file: &str, units: &[hd_driver::ResolveTrace]| {
         let mut bundle = Vec::new();
-        let [mut scope, mut items, mut iface, mut diags] = [const { String::new() }; 4];
+        let [
+            mut scope,
+            mut items,
+            mut iface,
+            mut diags,
+            mut held,
+            mut module,
+        ] = [const { String::new() }; 6];
         for unit in units {
             bundle.extend_from_slice(&unit.bundle);
             scope.push_str(&unit.scope);
             items.push_str(&unit.items);
             iface.push_str(&unit.iface);
             diags.push_str(&unit.diags);
+            held.push_str(&unit.held);
+            module.push_str(&unit.module);
         }
         let path = dir.join(file);
         std::fs::write(&path, &bundle).expect("write a resolve input");
@@ -1248,12 +1257,14 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
                 ("items", &items),
                 ("iface", &iface),
                 ("diags", &diags),
+                ("held", &held),
+                ("module", &module),
             ] {
                 let _ = write!(views, "{view} ok {}\n{text}", text.len());
             }
             std::fs::write(path.with_extension("views"), views).expect("write the Rust views");
         }
-        ((name, path), [scope, items, iface, diags])
+        ((name, path), [scope, items, iface, diags, held, module])
     };
     let own: Vec<(usize, &String)> = files
         .iter()

@@ -1,0 +1,19 @@
+# Input 1 calls `touch`, which runs this module's init. No input reads the
+# bindings until the second.
+pub let LIMIT: u64 = 70000
+pub let READY: bool = true
+pub let NAME: string = "limits"
+pub let SIZES: List[i32] = [3, 4]
+pub let WIDEST: u64 = u64(~usize(0))
+pub let TOTAL: u64 = double(LIMIT)
+let calls: i32 = 5
+
+fn double(n: u64) -> u64:
+    n * 2
+
+pub fn touch() -> i32:
+    1
+
+pub fn count() -> i32:
+    calls += 1
+    calls

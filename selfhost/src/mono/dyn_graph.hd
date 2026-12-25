@@ -140,3 +140,38 @@ impl DynPaths:
             at = up
         path.reverse()
         path
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.table_env.{TableEnv, Tables, table_env}
+    use pkg.types.intern.Paths
+    use pkg.types.pool.{EMPTY_LIST, new_pool}
+
+    # `n` traits, trait `k` extending the two after it.
+    fn ladder(pool: &mut Pool, n: usize) -> (*TableEnv, List[u32]):
+        let mut paths = Paths::new()
+        defs := [for k in 0..n => paths.item("app", "main", "T$k")]
+        values := [for d in &defs => pool.intern_ty(&.TraitValue(*d, EMPTY_LIST, []))]
+        let mut tables = Tables {}
+        for k in 0..n:
+            end := if k + 3 < n: k + 3 else: n
+            tables.supers[defs[k]] = values.slice(k + 1, end)
+        (table_env(&paths, &defs, tables), values)
+
+    it("a shared supertrait has the first path, past its table's slots"):
+        let mut pool = new_pool()
+        let (env, values) = ladder(&mut pool, 3)
+        let mut paths = dyn_paths(&mut pool, env, values[0], fn(_d: u32) -> usize: 2)
+        assert_equal(paths.exact_path(values[0]), .Some([]))
+        assert_equal(paths.exact_path(values[1]), .Some([8]))
+        # Through the first parent, not the direct edge.
+        assert_equal(paths.exact_path(values[2]), .Some([8, 8]))
+        assert_equal(paths.exact_path(1), .None)
+
+    it("a ladder of shared supertraits costs its edges, not its paths"):
+        for n in [100u32, 1000]:
+            let mut pool = new_pool()
+            let (env, values) = ladder(&mut pool, usize(n))
+            paths := dyn_paths(&mut pool, env, values[0], fn(_d: u32) -> usize: 0)
+            # A node each, and two edges from all but the last two.
+            assert_equal(paths.work, usize(3 * n - 3))

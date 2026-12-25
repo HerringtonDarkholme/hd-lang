@@ -1,7 +1,9 @@
 pub use self.{
     admit,
     boundary,
+    close,
     collect,
+    collect_cases,
     cx,
     dyn_graph,
     effects,
@@ -28,6 +30,7 @@ pub use self.{
     shown,
     stable,
     subst,
+    table_env,
     templates,
     type_depth,
     useful,

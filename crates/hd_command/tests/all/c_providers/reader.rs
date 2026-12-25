@@ -35,6 +35,8 @@ pub struct Reader {
     read_abort: Option<unsafe extern "C" fn(*mut c_void, usize, bool)>,
     total: unsafe extern "C" fn(*mut c_void, usize, i32),
     total_abort: unsafe extern "C" fn(*mut c_void, usize, bool),
+    size: unsafe extern "C" fn(*mut c_void, usize, usize),
+    size_abort: unsafe extern "C" fn(*mut c_void, usize, bool),
     aborts: unsafe extern "C" fn(*mut c_void) -> i32,
     discarded: unsafe extern "C" fn(*mut c_void) -> i32,
 }
@@ -96,6 +98,11 @@ unsafe extern "C" fn total(this: *mut c_void, token: usize, n: i32) {
         (table(t).complete_i64)(t, i64::from(n) * 10_000_000_000)
     });
 }
+unsafe extern "C" fn size(this: *mut c_void, token: usize, n: usize) {
+    later(this, token, 1, move |t| unsafe {
+        (table(t).complete_i64)(t, n as i64 + 1)
+    });
+}
 /// Ends the call of `token`: its thread completes nothing after this.
 unsafe extern "C" fn abort(this: *mut c_void, token: usize, completed: bool) {
     let state = unsafe { &*this.cast::<State>() };
@@ -125,6 +132,8 @@ static READER: Reader = Reader {
     read_abort: __READ_ABORT__,
     total,
     total_abort: abort,
+    size,
+    size_abort: abort,
     aborts,
     discarded,
 };

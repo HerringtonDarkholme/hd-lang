@@ -22,7 +22,7 @@ use hd_mono::ProgramEnv;
 use hd_tir::inline::RowCost;
 use hd_tir::inline::Site;
 use hd_tir::ir::{Body, Callee, LocalStores, Proj, Ref, Tag, local_flags, place, ref_word};
-use hd_tir::replay::pass;
+use hd_tir::replay::{Put, pass, remade};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
 // The thresholds are LLVM's InlineCost model in the backend's units, a
@@ -801,15 +801,47 @@ pub fn inline_calls(env: &dyn OptEnv, body: &mut Body, args: TyList, hash: Hash1
         let h = inline_raw(env, body, args, hash);
         initializers::fold(env, body, h)
     };
-    #[cfg(feature = "test-utils")]
-    let hash = tape::run(env, body, args, hash, copy);
-    #[cfg(not(feature = "test-utils"))]
-    let hash = copy(env, body);
-    hash
+    let name = if env.memo().is_some() {
+        "inline_calls"
+    } else {
+        "inline_calls_dev"
+    };
+    recorded(env, name, body, (args, hash), copy)
 }
 
 #[cfg(feature = "test-utils")]
 mod tape;
+
+/// Runs `pass` over `body`, recorded under `name` with all it asks of the
+/// environment when recording is on (`tape`). `given` are its arguments
+/// besides the body.
+pub(crate) fn recorded<A: Put, R: Put + PartialEq>(
+    env: &dyn OptEnv,
+    name: &'static str,
+    body: &mut Body,
+    given: A,
+    pass: impl Fn(&dyn OptEnv, &mut Body) -> R,
+) -> R {
+    #[cfg(feature = "test-utils")]
+    let out = tape::run(env, name, body, given, pass);
+    #[cfg(not(feature = "test-utils"))]
+    let out = {
+        let _ = (name, given);
+        pass(env, body)
+    };
+    out
+}
+
+/// [`hd_mono::defaults::collapse`], recorded.
+fn collapse(env: &dyn OptEnv, body: &Body) -> Option<Body> {
+    let target = env.pool().target();
+    remade(
+        || env.names(),
+        "collapse",
+        body,
+        |body, _| hd_mono::defaults::collapse(body, target),
+    )
+}
 
 mod initializers;
 mod readers;
@@ -1045,6 +1077,44 @@ impl dyn OptEnv + '_ {
         Priced(self)
     }
 
+    /// [`hd_tir::inline::inline_local_closures`] of `body`, recorded.
+    fn local_closures(
+        &self,
+        body: &mut Body,
+        fits: &dyn Fn(&Body, usize, &mut Body) -> bool,
+    ) -> Result<bool, String> {
+        pass(
+            || self.names(),
+            "inline_local_closures",
+            body,
+            |body, rec| {
+                rec.in_order();
+                rec.given("limit", INLINE_THRESHOLD);
+                let fits = |caller: &Body, call: usize, copy: &mut Body| {
+                    if !rec.on() {
+                        return fits(caller, call, copy);
+                    }
+                    let before = copy.clone();
+                    let (yes, _) = rec.ask("fits", (call, &before), || {
+                        let yes = fits(caller, call, copy);
+                        (yes, copy.clone())
+                    });
+                    yes
+                };
+                let rows = self.rows();
+                let cost = hd_tir::inline::AskedCost(&rows, rec);
+                hd_tir::inline::inline_local_closures(body, INLINE_THRESHOLD, &cost, &fits)
+            },
+        )
+    }
+
+    /// [`flag_fields::lengths`] of `body`, recorded.
+    fn flag_lengths(&self, body: &mut Body) {
+        recorded(self, "flag_lengths", body, (), |env, body| {
+            flag_fields::lengths(env, body);
+        });
+    }
+
     /// [`inline_calls`] inside the copies on `stack`, the caller first: a
     /// call of one of them stays a call, so recursion never inlines.
     async fn inline_into(&self, body: &mut Body, hash: Hash128, stack: &Stack) -> Hash128 {
@@ -1090,11 +1160,8 @@ impl dyn OptEnv + '_ {
                 self.direct_item_calls(body);
             }
             let literals = release
-                && hd_tir::inline::inline_local_closures(
-                    body,
-                    INLINE_THRESHOLD,
-                    &self.rows(),
-                    &|caller, call, copy| {
+                && self
+                    .local_closures(body, &|caller, call, copy| {
                         let params = hd_tir::own::params(copy);
                         // A parameter of an open type, in a generic item's
                         // own body, has no layout yet: as an item call's
@@ -1123,9 +1190,8 @@ impl dyn OptEnv + '_ {
                             return false;
                         }
                         self.fits_call(caller, call, copy)
-                    },
-                )
-                .unwrap_or(false);
+                    })
+                    .unwrap_or(false);
             let defaults = body.tags.contains(&Tag::DefaultCall);
             if statics || literals {
                 visit = None;
@@ -1761,8 +1827,7 @@ impl dyn OptEnv + '_ {
                     threshold += 1 + CALL_PENALTY;
                 }
                 if !self.fits_size_by(&copy, threshold, &slots)
-                    && (!self.const_fold()
-                        || hd_mono::defaults::collapse(&copy, self.pool().target()).is_none())
+                    && (!self.const_fold() || collapse(self, &copy).is_none())
                 {
                     if release
                         && lent != 0
@@ -1803,8 +1868,17 @@ impl dyn OptEnv + '_ {
         // All of the body's copies in one rebuild; a lifted function's
         // instantiation that only its copied calls used goes.
         let subs = topo.into_inner().map(|t| t.sub);
-        let (copied, fresh) =
-            hd_tir::inline::inline_bound_calls_fresh(body, subs, sites).unwrap_or_default();
+        let (copied, fresh) = pass(
+            || self.names(),
+            "inline_bound_calls",
+            body,
+            |body, rec| {
+                rec.given("subs", &subs);
+                rec.given("sites", &sites);
+                hd_tir::inline::inline_bound_calls_fresh(body, subs, sites)
+            },
+        )
+        .unwrap_or_default();
         let mut fresh = Some(fresh);
         // A body the removal refuses is malformed: the instance verifier
         // rejects it.
@@ -1972,10 +2046,7 @@ impl dyn OptEnv + '_ {
             }
             // Memory constants keep their ABI boundary unless explicitly Always.
             if self.const_fold()
-                && let Some(c) = hd_mono::defaults::collapse(
-                    nested.as_ref().map_or(&copy, |n| &n.0),
-                    self.pool().target(),
-                )
+                && let Some(c) = collapse(self, nested.as_ref().map_or(&copy, |n| &n.0))
             {
                 return (hint == InlineHint::Always
                     || !self.memory_value(c.ty[c.sub_root[0] as usize]).0)
@@ -2051,8 +2122,15 @@ impl dyn OptEnv + '_ {
         stack.push((def, Some(targs)), self.inline_hint(def));
         let h = self.inline_into(&mut scratch, prepared, stack).await;
         stack.pop();
-        let quiet = |b: &Body, i: usize| self.quiet(b, i);
-        let mut c = hd_mono::defaults::collapse_quiet(&scratch, &quiet, self.pool().target())?;
+        let mut c = remade(
+            || self.names(),
+            "collapse_quiet",
+            &scratch,
+            |scratch, rec| {
+                let quiet = |b: &Body, i: usize| rec.ask("quiet", i, || self.quiet(b, i));
+                hd_mono::defaults::collapse_quiet(scratch, &quiet, self.pool().target())
+            },
+        )?;
         // A derived instance's constant is copied as any function's.
         c.kind = hd_tir::ir::BodyKind::Fn;
         Some((c, h))
@@ -2158,7 +2236,7 @@ impl dyn OptEnv + '_ {
                 if b.tags.contains(&Tag::Loop) && b.ty.iter().any(|&ty| self.fact_handle_type(ty)) {
                     self.clean_copy(&mut b);
                     self.simplify(&mut b, true, hash)?;
-                    flag_fields::lengths(self, &mut b);
+                    self.flag_lengths(&mut b);
                     if crate::unroll::run(&mut b, self.pool().target()).ok()? {
                         self.clean_copy(&mut b);
                         self.simplify(&mut b, true, hash)?;
@@ -2167,7 +2245,7 @@ impl dyn OptEnv + '_ {
                 } else {
                     let candidate = flag_fields::candidate(&b);
                     if candidate {
-                        flag_fields::lengths(self, &mut b);
+                        self.flag_lengths(&mut b);
                     }
                     b = hd_mono::defaults::specialize(&b, &[], self.pool().target()).unwrap_or(b);
                     if candidate && flag_fields::candidate(&b) {
