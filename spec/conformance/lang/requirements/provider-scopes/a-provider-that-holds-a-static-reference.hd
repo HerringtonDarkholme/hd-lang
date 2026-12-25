@@ -1,0 +1,20 @@
+# test: a provider that holds a static reference
+# Spec 11 Providers: a provider may hold a reference that is `'static`.
+# expect-stdout: 9
+use std.console.{Console, println}
+
+trait Db:
+    fn q(&self) -> i32
+
+struct R['a]:
+    x: &'a i32
+
+impl['a] Db for R['a]:
+    fn q(&self) -> i32: *self.x
+
+let top: i32 = 9
+
+fn ask() -> i32 $ Db: $.use(Db).q()
+
+pub fn main() -> void $ Console:
+    $.with(Db = R { x: &top }): println("${ask()}")

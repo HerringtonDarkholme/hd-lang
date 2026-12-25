@@ -1,0 +1,10 @@
+# test: a method of a closure
+# Spec 07 Closure Types: fn.closure.own-type.
+# expect-stdout: 7
+use std.console.{Console, println}
+
+pub fn main() -> void $ Console:
+    n := 2
+    f := fn(q: i32): q + n
+    g := f.clone()
+    println("${f(1) + g(2)}")

@@ -571,7 +571,7 @@ for child polling, cancellation and entry drivers.
 ### Cleanup Suites (`using` And Auto-Closing Values)
 
 `using` and an auto-closing value emit a TIR `Defer`
-(`hd_check/src/using.rs`); there is no `defer` keyword, and the std
+(`selfhost/src/check/using.hd`); there is no `defer` keyword, and the std
 `defer` function is an auto-closing value. A `Defer` registers its suite where it stands. The ownership passes
 lower each cleanup scope in TIR
 ([scopes.hd](../../selfhost/src/own/scopes.hd)): the scope's end

@@ -1,0 +1,26 @@
+# test: a call chooses among a parameters bounds
+# Spec 09 Method Resolution: trait.resolve.instantiation, trait.resolve.applies, trait.resolve.applies.expected.
+# expect-stdout: 1 true 4 7
+use std.console.{Console, println}
+
+trait Conv[A]:
+    fn conv(&self) -> A
+    fn put(&self, a: A) -> i32
+
+struct P: pass
+
+impl Conv[i32] for P:
+    fn conv(&self) -> i32: 1
+    fn put(&self, a: i32) -> i32: 3 + a
+
+impl Conv[bool] for P:
+    fn conv(&self) -> bool: true
+    fn put(&self, a: bool) -> i32: 7
+
+fn f[T < Conv[i32] & Conv[bool]](t: T) -> string:
+    let a: bool = t.conv()
+    let b: i32 = t.conv()
+    "$b $a ${t.put(1)} ${t.put(true)}"
+
+pub fn main() -> void $ Console:
+    println(f(P {}))

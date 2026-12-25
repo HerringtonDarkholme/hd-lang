@@ -1,0 +1,7 @@
+# test: an associated function is no method through a bound
+# Spec 03 Member Resolution: names.method-lookup.unknown.
+trait Make:
+    fn made() -> i32
+
+fn f[T < Make](t: T) -> i32:
+    t.made()  # diagnostic: unknown-method
