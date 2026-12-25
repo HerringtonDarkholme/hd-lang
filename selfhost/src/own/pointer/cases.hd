@@ -1,8 +1,9 @@
 ## Small programs whose pointer loans an access may or may not meet.
 use std.ops.FnMut
 use pkg.own.draft.{Draft, draft}
-use pkg.own.pointer.context.{CallLoans, Conversion, Edges, Instance, PointerCx, Reference}
-use pkg.own.pointer.decide.{Decisions, decide}
+use pkg.own.pointer.context.{CallLoans, Conversion, Enters, PointerCx, ProgramCx, Reference}
+use pkg.own.pointer.decide.{Decisions, Instance, decide}
+use pkg.own.pointer.found.{Found, find}
 use pkg.tir.body.{Body, Place, Proj, READ_COPY, REF_MUT}
 use pkg.tir.tag.{BREAK, LOAN_BEGIN, LOAN_CLOSE, REF}
 use pkg.tir.topo.step
@@ -44,15 +45,14 @@ fn reference(ty: u32) -> Reference?:
         return .Some(Reference { target: NONE, whole: false, fat: true, mutable: ty == UNIQUE_DYN })
     .None
 
-impl PointerCx for Facts:
+# The facts of the instance `row`.
+struct RowCx:
+    facts: *Facts
+    row: u32
+
+impl PointerCx for RowCx:
     fn reference(&self, ty: u32) -> Reference?:
         reference(ty)
-
-    fn strip(&self, ty: u32) -> u32:
-        ty
-
-    fn object(&self, def: u32) -> bool:
-        self.objects.contains(&def)
 
     fn crossings(&self, b: &Body, from: usize, to: usize, root: u32) -> List[(u32, u32)]:
         let mut out: List[(u32, u32)] = []
@@ -70,23 +70,41 @@ impl PointerCx for Facts:
                 .Variant(_) => return out
         out
 
-    fn edges(&self, row: u32, i: u32) -> Edges?:
-        callees := self.calls.get(&(row, i))?
-        .Some(Edges { callees: callees.clone(), unknown: callees.is_empty() })
-
-    fn call_loans(&self, row: u32, i: u32) -> CallLoans:
-        match self.receivers.get(&(row, i)).copied():
+    fn call_loans(&self, _b: &Body, i: u32) -> CallLoans:
+        match self.facts.receivers.get(&(self.row, i)).copied():
             .Some(m) => .Receiver(m)
             .None =>
-                if self.params.contains_key(&(row, i)): .Args else: .Nothing
+                if self.facts.params.contains_key(&(self.row, i)): .Args else: .Nothing
 
-    fn params(&self, row: u32, i: u32) -> List[u32]:
-        match self.params.get(&(row, i)):
+    fn params(&self, _b: &Body, i: u32) -> List[u32]:
+        match self.facts.params.get(&(self.row, i)):
             .Some(list) => list.clone()
             .None => []
 
-    fn dyn_receiver(&self, row: u32, v: u32) -> u32?:
-        self.dyns.get(&(row, v)).copied()
+    fn dyn_receiver(&self, _b: &Body, v: u32) -> u32?:
+        self.facts.dyns.get(&(self.row, v)).copied()
+
+impl ProgramCx for Facts:
+    fn reference(&self, ty: u32) -> Reference?:
+        reference(ty)
+
+    fn strip(&self, ty: u32) -> u32:
+        ty
+
+    fn object(&self, def: u32) -> bool:
+        self.objects.contains(&def)
+
+    fn calls(&self, row: u32) -> List[(u32, Enters)]:
+        let mut out: List[(u32, Enters)] = []
+        for ((of, at), callees) in &self.calls:
+            if of != row:
+                continue
+            if callees.is_empty():
+                out.push((at, .Anything))
+            for callee in callees:
+                out.push((at, .Row(*callee)))
+        out.sort_by(fn(a, b): a._0.cmp(&b._0))
+        out
 
     fn conversions(&self) -> List[Conversion]:
         [for (from, traits) in &self.conversions => Conversion { from, traits: traits.clone() }]
@@ -119,11 +137,26 @@ pub fn function(mut f: impl FnMut(&mut Draft, u32, u32) -> void) -> Body:
     f(&mut d, p, q)
     d.body()
 
+## The facts of each body's own code, each its own row, and the steps they
+## took.
+pub fn found(bodies: &List[Body], facts: &Facts) -> (List[*Found], usize):
+    let mut out: List[*Found] = []
+    let mut work: usize = 0
+    facts := box(facts.clone())
+    for k in 0..bodies.len():
+        cx := box(RowCx { facts, row: u32(k) })
+        let mut subs = find(cx, &bodies[k], &mut work)
+        subs.truncate(1)
+        out.push(box(subs.pop().unwrap()))
+    (out, work)
+
 ## The decisions for a program of one instance a body, each its own source.
 pub fn decided(bodies: &List[Body], facts: Facts) -> Decisions:
-    rows := [for k in 0..bodies.len() => Instance { body: u32(k), sub: 0, source: u32(k) }]
-    let boxed: List[*Body] = [for b in bodies => box(b.clone())]
-    decide(&boxed, &rows, box(facts))
+    let (rows, work) = found(bodies, &facts)
+    instances := [for k in 0..rows.len() => Instance { found: rows[k], source: u32(k) }]
+    let mut out = decide(&instances, box(facts))
+    out.work += work
+    out
 
 ## `f`'s instructions inside `depth` loops, each left when `c` holds.
 pub fn nest(d: &mut Draft, c: u32, depth: usize, mut f: impl FnMut(&mut Draft) -> void) -> void:

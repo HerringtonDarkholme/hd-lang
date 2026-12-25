@@ -8,8 +8,9 @@ use pkg.mono.env.{BodyRef, ProgramEnv}
 use pkg.mono.keys.Sub
 use pkg.mono.program.{CallTarget, Collected, Target}
 use pkg.mono.subst.subst
-use pkg.own.pointer.context.{CallLoans, Conversion, Edges, Instance, PointerCx, Reference}
-use pkg.own.pointer.decide.{Decisions, decide}
+use pkg.own.pointer.context.{CallLoans, Conversion, Enters, PointerCx, ProgramCx, Reference}
+use pkg.own.pointer.decide.{Decisions, Instance, decide}
+use pkg.own.pointer.found.{Found, find}
 use pkg.tir.body.{Body, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, is_const, word}
 use pkg.tir.facts.params
 use pkg.tir.tag.{CALL, CALL_VALUE, COERCE, DEFAULT_CALL, READ, REF}
@@ -29,7 +30,8 @@ pub struct Rows:
     ## Per row its instance in the collected table.
     pub ids: List[u32] = []
     pub instances: List[Instance] = []
-    pub bodies: List[*Body] = []
+    ## The bodies whose facts were found: instances share them.
+    pub bodies: usize = 0
     ## The place steps and vtables visited, for the counted test.
     pub work: usize = 0
 
@@ -40,8 +42,8 @@ struct Program:
     ids: List[u32]
     # Per row, its instance's body.
     bodies: List[*Body]
-    # The row of each instance key.
-    at: Map[Hash128, u32]
+    # The row of each instance key, and whether that is an item's own body.
+    at: Map[Hash128, (u32, bool)]
     # Per row of an item's own body, the types of its parameters; and those
     # of each callee without one, by item and arguments.
     own: List[List[u32]]
@@ -63,10 +65,9 @@ pub fn decide_program(
     declared: Declared,
 ) -> (Rows, Decisions):
     let mut rows = Rows {}
-    # A body's number here, by its own.
-    let mut placed: Map[u32, u32] = {}
     let mut sources: Map[(u32, u32, u32), u32] = {}
-    let mut at: Map[Hash128, u32] = {}
+    let mut placed: List[(u32, u32, u32)] = []
+    let mut at: Map[Hash128, (u32, bool)] = {}
     let mut own: List[List[u32]] = []
     let mut bodies: List[*Body] = []
     table := &collected.table
@@ -76,14 +77,11 @@ pub fn decide_program(
             continue
         let .Some(b) = body.get(id) else:
             continue
-        if !placed.contains_key(&b.id):
-            placed[b.id] = word(rows.bodies.len())
-            rows.bodies.push(b.body)
         key := (table.item[k], table.args[k], u32(sub))
         source := *sources.get_or_insert(key, word(sources.len()))
-        at[table.key[k]] = word(rows.ids.len())
+        at[table.key[k]] = (word(rows.ids.len()), sub == 0)
         rows.ids.push(*id)
-        rows.instances.push(Instance { body: placed[&b.id], sub: u32(sub), source })
+        placed.push((b.id, u32(sub), source))
         own.push(if sub == 0: param_types(&*b.body) else: [])
         bodies.push(b.body)
     let mut given: Map[(u32, u32), List[u32]] = {}
@@ -92,7 +90,7 @@ pub fn decide_program(
             let .Some(call) = direct(target) else:
                 continue
             key := (call.item, call.args)
-            if with_own_body(&at, &rows, &call).is_some() || given.contains_key(&key):
+            if own_body(&at, call.key).is_some() || given.contains_key(&key):
                 continue
             declared_types := env.params(call.item).unwrap_or([])
             let mut types: List[u32] = []
@@ -100,20 +98,35 @@ pub fn decide_program(
                 types.push(subst(cx.pool, env, call.item, call.args, *t))
             given[key] = types
     let work: *mut usize = box(0)
-    program := Program {
-        cx,
-        collected,
-        declared,
-        ids: rows.ids.clone(),
-        bodies,
-        at,
-        own,
-        given,
-        fields: box({}),
-        variants: box({}),
-        work,
-    }
-    decisions := decide(&rows.bodies, &rows.instances, box(program))
+    program := box(
+        Program {
+            cx,
+            collected,
+            declared,
+            ids: rows.ids.clone(),
+            bodies,
+            at,
+            own,
+            given,
+            fields: box({}),
+            variants: box({}),
+            work,
+        },
+    )
+    # Each body's facts, by its number and sub-body.
+    let mut facts: Map[(u32, u32), *Found] = {}
+    let mut searched: Set[u32] = Set::new()
+    let mut steps: usize = 0
+    for row in 0..placed.len():
+        let (id, sub, source) = placed[row]
+        if searched.insert(id):
+            subs := find(box(RowCx { program, row: word(row) }), &*program.bodies[row], &mut steps)
+            for (k, found) in subs.into_iter().enumerate():
+                facts[(id, word(k))] = box(found)
+        rows.instances.push(Instance { found: facts[&(id, sub)], source })
+    rows.bodies = searched.len()
+    let mut decisions = decide(&rows.instances, program)
+    decisions.work += steps
     rows.work = *work
     (rows, decisions)
 
@@ -124,10 +137,10 @@ fn direct(target: &Target) -> CallTarget?:
         .CrossingNumber(call, _) => .Some(call)
         _ => .None
 
-# The row whose own body `call` enters.
-fn with_own_body(at: &Map[Hash128, u32], rows: &Rows, call: &CallTarget) -> u32?:
-    row := at.get(&call.key).copied()?
-    if rows.instances[usize(row)].sub == 0: .Some(row) else: .None
+# The row of the instance `key`, when that is an item's own body.
+fn own_body(at: &Map[Hash128, (u32, bool)], key: Hash128) -> u32?:
+    let (row, whole) = at.get(&key).copied()?
+    if whole: .Some(row) else: .None
 
 # The types of `b`'s own parameters.
 fn param_types(b: &Body) -> List[u32]:
@@ -138,13 +151,19 @@ impl Program:
         self.collected.calls[usize(self.ids[usize(row)])].get(&i)
 
     # What `call` enters: nothing for one the compiler lowers.
-    fn entered(&self, call: &CallTarget) -> Edges:
-        if call.is_instance(): self.enters(call.key) else: Edges { callees: [], unknown: false }
+    fn entered(&self, call: &CallTarget) -> Enters:
+        if call.is_instance(): self.enters(call.key) else: .Nothing
 
-    fn enters(&self, key: Hash128) -> Edges:
+    fn enters(&self, key: Hash128) -> Enters:
         match self.at.get(&key).copied():
-            .Some(row) => Edges { callees: [row], unknown: false }
-            .None => Edges { callees: [], unknown: true }
+            .Some((row, _)) => .Row(row)
+            .None => .Anything
+
+    fn reference(&self, ty: u32) -> Reference?:
+        match self.cx.kind(ty):
+            .Ref(target, fat, whole) =>
+                .Some(Reference { target, whole, fat, mutable: self.cx.ref_mutable(ty) })
+            .Value => .None
 
     # Walks `b.extra[from..to]` from a `root` value: the `*T` dereferences,
     # and the type reached when every step has one.
@@ -190,43 +209,24 @@ impl Program:
             self.variants[ty] = self.cx.variants(ty).unwrap_or(box([]))
         self.variants[&ty].get(usize(variant))?.get(usize(k))
 
-impl PointerCx for Program:
+# What the body of the instance `row` asks.
+struct RowCx:
+    program: *Program
+    row: u32
+
+impl PointerCx for RowCx:
     fn reference(&self, ty: u32) -> Reference?:
-        match self.cx.kind(ty):
-            .Ref(target, fat, whole) =>
-                .Some(Reference { target, whole, fat, mutable: self.cx.ref_mutable(ty) })
-            .Value => .None
-
-    fn strip(&self, ty: u32) -> u32:
-        self.cx.strip(ty)
-
-    fn object(&self, def: u32) -> bool:
-        self.declared.objects.contains(&def)
+        self.program.reference(ty)
 
     fn crossings(&self, b: &Body, from: usize, to: usize, root: u32) -> List[(u32, u32)]:
-        self.walk(b, from, to, root)._0
+        self.program.walk(b, from, to, root)._0
 
-    fn edges(&self, row: u32, i: u32) -> Edges?:
-        let .Some(target) = self.target(row, i) else:
-            return .None
-        tag := self.bodies[usize(row)].tags[usize(i)]
-        calls := tag == CALL || tag == CALL_VALUE || tag == DEFAULT_CALL
-        match target:
-            .Default(call, _, _) => .Some(self.entered(&call))
-            _ if !calls => .None
-            .Call(call) => .Some(self.entered(&call))
-            .CrossingNumber(call, _) => .Some(self.entered(&call))
-            .KnownClosure(key) => .Some(self.enters(key))
-            .Dyn => .Some(Edges { callees: [], unknown: true })
-            _ => .Some(Edges { callees: [], unknown: false })
-
-    fn call_loans(&self, row: u32, i: u32) -> CallLoans:
-        b := &self.bodies[usize(row)]
+    fn call_loans(&self, b: &Body, i: u32) -> CallLoans:
         if b.tags[usize(i)] == CALL_VALUE:
             return .Args
         if b.tags[usize(i)] != CALL:
             return .Nothing
-        let .Some(target) = self.target(row, i) else:
+        let .Some(target) = self.program.target(self.row, i) else:
             return .Nothing
         let method = NONE
         match direct(target):
@@ -239,24 +239,23 @@ impl PointerCx for Program:
                 match b.callee(usize(i)):
                     .Some(.TraitMethod(_, m, _, _, _, _)) => method = m
                     _ => return .Nothing
-        match self.declared.receivers.get(&method).copied():
+        match self.program.declared.receivers.get(&method).copied():
             .Some(mutable) => .Receiver(mutable)
             .None => .Args
 
-    fn params(&self, row: u32, i: u32) -> List[u32]:
-        let .Some(target) = self.target(row, i) else:
+    fn params(&self, _b: &Body, i: u32) -> List[u32]:
+        let .Some(target) = self.program.target(self.row, i) else:
             return []
         let .Some(call) = direct(target) else:
             return []
-        match self.given.get(&(call.item, call.args)):
+        match self.program.given.get(&(call.item, call.args)):
             .Some(types) => types.clone()
             .None =>
-                match self.at.get(&call.key).copied():
-                    .Some(callee) => self.own[usize(callee)].clone()
+                match self.program.at.get(&call.key).copied():
+                    .Some((callee, _)) => self.program.own[usize(callee)].clone()
                     .None => []
 
-    fn dyn_receiver(&self, row: u32, v: u32) -> u32?:
-        b := self.bodies.get(usize(row))?
+    fn dyn_receiver(&self, b: &Body, v: u32) -> u32?:
         i := usize(v)
         if b.tags[i] != READ && b.tags[i] != REF:
             return .None
@@ -268,13 +267,41 @@ impl PointerCx for Program:
             .Global(_, ty) => ty
             .Value(r) => b.ty[usize(r)]
             _ => return .None
-        pointer := self.walk(b, p.from, p.to - 1, root)._1?
-        match self.cx.kind(pointer):
+        pointer := self.program.walk(b, p.from, p.to - 1, root)._1?
+        match self.program.cx.kind(pointer):
             .Ref(target, true, true) =>
-                match self.cx.pool.trait_value(self.cx.strip(target)):
+                match self.program.cx.pool.trait_value(self.program.cx.strip(target)):
                     .Some((def, _)) => .Some(def)
                     .None => .None
             _ => .None
+
+impl ProgramCx for Program:
+    fn reference(&self, ty: u32) -> Reference?:
+        Program::reference(self, ty)
+
+    fn strip(&self, ty: u32) -> u32:
+        self.cx.strip(ty)
+
+    fn object(&self, def: u32) -> bool:
+        self.declared.objects.contains(&def)
+
+    fn calls(&self, row: u32) -> List[(u32, Enters)]:
+        tags := &self.bodies[usize(row)].tags
+        let mut out: List[(u32, Enters)] = []
+        for (i, target) in &self.collected.calls[usize(self.ids[usize(row)])]:
+            tag := tags[usize(*i)]
+            calls := tag == CALL || tag == CALL_VALUE || tag == DEFAULT_CALL
+            let enters: Enters = match target:
+                .Default(call, _, _) => self.entered(&call)
+                _ if !calls => continue
+                .Call(call) => self.entered(&call)
+                .CrossingNumber(call, _) => self.entered(&call)
+                .KnownClosure(key) => self.enters(key)
+                .Dyn => .Anything
+                _ => .Nothing
+            out.push((*i, enters))
+        out.sort_by(fn(a, b): a._0.cmp(&b._0))
+        out
 
     # Each vtable once: what another conversion reaches again adds nothing.
     fn conversions(&self) -> List[Conversion]:
@@ -308,7 +335,8 @@ tests:
     use pkg.mono.table_env.Sig
     use pkg.own.draft.{Draft, draft}
     use pkg.own.pointer.cases.{begin, close}
-    use pkg.own.pointer.loans.WHOLE_STEP
+    use pkg.own.pointer.decide.WHOLE_STEP
+    use pkg.own.pointer.facts.access_at
     use pkg.emit.loan_cases.{
         Case,
         METHOD,
@@ -432,9 +460,10 @@ tests:
             p := d.param(root)
             at := d.part(p, proj, READ_COPY, u32(I32))
             c.add(d.body(), {})
-            let (_, found) = c.decided()
-            got := match found.crossed.get(&(0, at)):
-                .Some(crossed) => crossed.steps.clone()
+            let (rows, _) = c.decided()
+            found := &rows.instances[0].found.accesses
+            got := match access_at(found, at):
+                .Some(k) => found[k].crossed.steps.clone()
                 .None => []
             assert_equal(got, met)
 
@@ -471,8 +500,7 @@ tests:
         c.order = [2, 1, 0]
         let (rows, _) = c.decided()
         assert_equal(rows.ids, [2, 1, 0])
-        assert_equal(rows.bodies.len(), 2)
-        assert_equal(rows.instances[1].body, rows.instances[2].body)
+        assert_equal(rows.bodies, 2)
 
     it("long places and shared vtables take linear work"):
         fn work(n: usize) -> usize:

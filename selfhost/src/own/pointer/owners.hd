@@ -1,7 +1,7 @@
-## Whose borrowed parameter a place in an inlined body is reached through
-## (`hd_tir::own::pointer::owners`). It follows an argument's identity, not
-## the nesting of copies, as LLVM `InlineFunction`'s scoped alias metadata
-## does; another alias, or a second counted dereference, is nobody's.
+## Whose borrowed parameter a place in an inlined body is reached through.
+## It follows an argument's identity, not the nesting of copies, as LLVM
+## `InlineFunction`'s scoped alias metadata does; another alias, or a second
+## counted dereference, is nobody's.
 use pkg.tir.body.{Body, L_CAPTURED, L_CAPTURED_ASSIGNED, PROJ_DEREF, PROJ_KIND, is_const, word}
 use pkg.tir.facts.{local_read, stored_local}
 use pkg.tir.tag.REF
