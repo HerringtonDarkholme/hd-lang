@@ -1,15 +1,13 @@
 ## Rules 5, 6, 19 and 24: rewrites each `if` of those shapes (`shapes` of
-## `crates/hd_wasm/src/opt.rs` and `opt/branch_shapes.rs`). Each round reads
-## the body's `if`s once and rewrites every site of one rule in one rebuild:
-## rule 5's branch-only arms, then rule 24 ([`pkg.wasm_opt.threads`]), before
-## rule 6 joins a tag's two writes into a value, then rule 6, then rule 19
-## ([`pkg.wasm_opt.chains`]). A rewrite can make a new site (the inner `&&` of
-## `a && b && c` feeds the branch once the outer one does), so rounds repeat
-## until none rewrites. Each rewrite removes an `if` or a test, or turns a
-## void `if` into a valued one, so the rounds are bounded.
+## `crates/hd_wasm/src/opt.rs` and `opt/branch_shapes.rs`). Each rule reads
+## the body's `if`s once and rewrites every site in one rebuild: rule 5's
+## branch-only arms, then rule 24 ([`pkg.wasm_opt.threads`]), before rule 6
+## joins a tag's two writes into a value, then rule 6, then rule 19
+## ([`pkg.wasm_opt.chains`]). A site that a rewrite of the same rule makes
+## (the inner `&&` of `a && b && c` feeds the branch once the outer one does)
+## is rewritten in the same rebuild, so no rule runs again for nesting.
 ##
-## Cost: linear in the body per round; a rule's sites go in one rebuild, so
-## the rounds are the nesting of sites and not their number.
+## Cost: linear in the body: at most four rebuilds, one per rule.
 use pkg.emit.op
 use pkg.emit.op.{BLOCK_RESULT, Op}
 use pkg.emit.unit.{Func, Ins}
@@ -67,16 +65,17 @@ pub fn ifs(f: &Func) -> Ifs:
 
 pub fn run(f: &mut Func, env: &Env) -> bool:
     let changed = false
-    while true:
-        sites := ifs(f)
-        if !(
-            branch_arms(f, &sites)
-            || threads.run(f, &sites, env)
-            || value_arms(f, &sites.items)
-            || chains.run(f, &sites, env)
-        ):
-            break
-        changed = true
+    let mut sites = ifs(f)
+    for rule in 0..4:
+        any := match rule:
+            0 => branch_arms(f, &sites)
+            1 => threads.run(f, &sites, env)
+            2 => value_arms(f, &sites.items)
+            _ => chains.run(f, &sites, env)
+        if any:
+            changed = true
+            if rule < 3:
+                sites = ifs(f)
     changed
 
 ## Rule 6 at every site in one rebuild: `if; A; local.set x; else; B;

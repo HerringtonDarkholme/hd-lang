@@ -14,6 +14,7 @@
 ## one for the reads, and one rebuild of each init that loses a store.
 use std.collections.Set
 use pkg.emit.op
+use pkg.emit.op.with
 use pkg.emit.sym.{Global, Sym}
 use pkg.emit.unit.{Func, Ins}
 use pkg.hash.xxh3.Hash128
@@ -33,9 +34,6 @@ use pkg.wasm_opt.ins.{
 use pkg.wasm_opt.locals
 use pkg.wasm_opt.operands.producers
 use pkg.wasm_opt.wide.number
-
-# How far back a store's constant may stand.
-let PRODUCER_REACH: usize = 128
 
 ## The module inits, by their instances' keys, and what each binding of
 ## constant storage starts with: its class and bits, by its key.
@@ -124,9 +122,7 @@ pub fn constants(
             .Some(row) =>
                 # Code before a second write of one reads the start value.
                 if w.count == 0 && at == 0:
-                    value[g] = .Some(
-                        if class == 1: i64c(row._1) else: i32c(u32(row._1 & 0xFFFF_FFFF))
-                    )
+                    value[g] = start_of(class, row._1)
             .None =>
                 match w.last:
                     .Some((_, _, _, constant)) if w.count == 1 => value[g] = .Some(constant)
@@ -170,6 +166,17 @@ pub fn constants(
             .None => pass
     folded
 
+# The constant of value class `class` whose bits are `bits`; `.None` for a
+# vector, whose start does not fit.
+fn start_of(class: u8, bits: u64) -> Ins?:
+    low := bits & 0xFFFF_FFFF
+    match class:
+        0 => .Some(i32c(u32(low)))
+        1 => .Some(i64c(bits))
+        2 => .Some(.Op(with(op.F32_CONST, low)))
+        3 => .Some(.Op(with(op.F64_CONST, bits)))
+        _ => .None
+
 # Whether a read at `at` of function `id` comes before the store of a literal
 # that the link has not placed yet: it sees the global's start, 0, so it
 # keeps no literal.
@@ -200,13 +207,13 @@ fn stored(
         w := &mut writes[g]
         w.count += 1
         w.last = .None
-        match from.at(at, 0, PRODUCER_REACH):
-            .Some((p, result)) =>
+        match from.source(from.top(at)):
+            .Some(.At(p, result)) =>
                 constant := f.body[p]
                 c := code(&constant)
                 if result == 0 && tee <= p && (number_const(c) || static_const(c)):
                     w.last = .Some((id, at, p, constant))
-            .None => pass
+            _ => pass
 
 ## Drops each release of null that a fold left in `f`; gives whether there was
 ## one. A checked build observes even a release of null, so it keeps them.
@@ -276,6 +283,14 @@ tests:
     it("constant storage that nothing writes reads as its start"):
         assert_equal(ran("", "global.get 1; call 1")._0, ["", "i32 41; call 1"])
         assert_equal(ran("i32 3; global.set 1", "global.get 1; call 1")._1, [])
+
+    it("a start is a constant of its own class"):
+        codes := [for class in [0u8, 1, 2, 3] => start_of(class, 0x4000_0000).map(fn(i): code(&i))]
+        assert_equal(
+            codes,
+            [.Some(op.I32_CONST), .Some(op.I64_CONST), .Some(op.F32_CONST), .Some(op.F64_CONST)],
+        )
+        assert(start_of(4, 0).is_none())
 
     it("a release of null goes"):
         let mut f = case(0, 1, "i32 0; release 5; i32 3; set 0")

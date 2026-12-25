@@ -368,6 +368,10 @@ impl Facts:
         else:
             .None
 
+    ## Whether other code runs in it, which may write any global.
+    pub fn calls(self) -> bool:
+        self.has(CALLS)
+
     ## Whether it ends a straight-line run: a branch, or a block's edge.
     pub fn ends_run(self) -> bool:
         self.bits >> 24 != 0
@@ -390,8 +394,8 @@ impl Facts:
             .None
 
     ## Whether it pushes one value and does nothing else, from no operand
-    ## and from no memory: only a write of its local or global, which
-    ## [`clobbers`] names, changes what it pushes.
+    ## and from no memory: only a write of its local or global, or
+    ## a call for a global, changes what it pushes.
     pub fn pure_push(self) -> bool:
         (
             self.has(STACK)
@@ -451,16 +455,6 @@ impl Facts:
         control := self.control()
         (control == C_NEXT || control == C_UNREACHABLE) && !self.has(READS_LOCAL | WRITES_LOCAL)
 
-## Whether `i` may change what `p`, a [`Facts.pure_push`], pushes: a write
-## of its local or global, or a call when it reads a global.
-pub fn clobbers(p: Facts, i: Facts) -> bool:
-    if p.has(LOCAL):
-        i.has(WRITES_LOCAL) && i.place == p.place
-    else if p.has(GLOBAL):
-        (i.has(WRITES_GLOBAL) && i.has(GLOBAL) && i.place == p.place) || i.has(CALLS)
-    else:
-        false
-
 ## What the passes ask beyond the body: each callee's parameter and result
 ## counts by its symbol, an import's by its own type; each signature's; and
 ## which globals are the local stack's pointer and limit, and the collector's
@@ -518,13 +512,11 @@ tests:
         assert(!facts(&plain(op.MEMORY_GROW)).keeps_counts())
         assert_equal(facts(&plain(op.MEMORY_GROW)).pure(), .None)
 
-    it("a push is clobbered by a write of its place"):
-        read := facts(&get(3))
-        assert(clobbers(read, facts(&set(3))))
-        assert(clobbers(read, facts(&tee(3))))
-        assert(!clobbers(read, facts(&set(4))))
+    it("a read is a pure push, and a call runs other code"):
+        assert(facts(&get(3)).pure_push() && !facts(&get(3)).calls())
+        assert(!facts(&tee(3)).pure_push() && !facts(&set(3)).calls())
         called := facts(&call(0))
-        assert(!clobbers(read, called))
+        assert(called.calls() && !called.pure_push())
         assert(called.writes_memory() && called.traps() && !called.frame_only())
 
     it("control has no straight-line effect"):

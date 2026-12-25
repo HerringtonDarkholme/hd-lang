@@ -657,6 +657,17 @@ jobs:
           # One cold release build of the whole port, about 100 s and growing.
           timeout 280 hd test --release --engine wasmtime
 
+      # Each pass of the ported Wasm optimizer on hand-written functions: what
+      # it writes must be valid and do the same when run, on both heaps.
+      - name: Self-host optimizer runs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        working-directory: selfhost
+        env:
+          HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          HD_JOBS: 2
+        run: timeout 200 node tests/wasm_opt/all.ts --engine wasmtime
+
       - name: Check formatting
         if: ${{ !cancelled() }}
         run: cargo fmt --all -- --check

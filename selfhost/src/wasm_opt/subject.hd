@@ -1,6 +1,6 @@
 ## The functions of a recorded link as Wasm modules, before and after some
 ## passes, for the runner that compares what the two do
-## (`tests/wasm_opt/run.mjs`): a test tool. Its input is a recording the emit
+## (`tests/wasm_opt/run.ts`): a test tool. Its input is a recording the emit
 ## stage reads (`pkg.emit.view`), whose units the hd emitter makes. As the
 ## linker does, it gives the units one numbering of their symbols, globals,
 ## signatures and data.

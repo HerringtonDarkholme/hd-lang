@@ -1,49 +1,21 @@
-## The locals live into and out of each basic block, exactly, with each
-## block visited at most three times and not once more per loop around it:
-## `Live` of `crates/hd_wasm/src/opt.rs`.
+## The locals live into and out of each basic block, exactly: `Live` of
+## `crates/hd_wasm/src/opt.rs`.
 ##
 ## A block is summarised once, as the textbook `UEVar` and `VarKill` sets
 ## are (Cooper and Torczon, "Engineering a Compiler", 8.6.1): the first
 ## access of each local it touches, a read putting the local in and a write
-## taking it out.
+## taking it out. Those flow against the paths of the body by the steps of
+## [`pkg.wasm_opt.paths`], last to first, which never walk a loop again for
+## the loops around it as a worklist does (regalloc2's `compute_liveness`).
 ##
-## A worklist fixed point (regalloc2's `compute_liveness`) finds a local
-## read at an outer loop's header live in an inner loop's blocks one level
-## per round, so each level walks the inner body again. The pass here takes
-## each loop's header from the loop's exits, as elimination methods do
-## (Sharir, "Structural Analysis", 1980), and settles outer loops first, as
-## the loop-forest liveness of Brandner et al. does ("Computing Liveness
-## Sets for SSA-Form Programs", INRIA RR-7503, 2011):
-##
-## 1. One backward pass over the forward edges: what is live along paths
-##    that take no backedge.
-## 2. One forward pass over the blocks inside loops: what every forward path
-##    from the header of a block's loop to the block's end writes first, a
-##    must-write set met by intersection, of the locals step 1 found live
-##    into some header. An edge out of loops keeps that set for each loop it
-##    leaves.
-## 3. Each loop, outer first, visits its own blocks last to first, every
-##    edge, and takes each inner loop's header as it passes it: its step 1
-##    set and, for each exit of the inner loop, what the exit's target holds
-##    less the exit's must-write set.
-##
-## It is exact. A shortest path from the header of a loop `L` to a read of a
-## local that writes it nowhere first takes no backedge inside `L`: one would
-## return to a header the path passed. So it stays inside `L`, and step 1
-## finds it, or it leaves `L` along an exit whose target holds the local,
-## after a forward path that writes it nowhere.
-##
-## Cost: three visits per block in a loop and one per other block, a step per
-## edge, and a set per loop an edge leaves.
+## Cost: a few set operations per block and edge, whatever the loops.
 use std.mem.replace
 use pkg.emit.op
 use pkg.emit.unit.Func
 use pkg.wasm_opt.cfg.{Cfg, cfg}
 use pkg.wasm_opt.ins.{NONE, NOWHERE, arg, code, names_local}
+use pkg.wasm_opt.paths.{Effects, paths}
 use pkg.wasm_opt.sets.{Slots, persistent, row_words, rows}
-
-# No loop, in the forest's tables.
-let NO_LOOP: u32 = NONE
 
 pub struct Live:
     pub g: Cfg
@@ -52,22 +24,6 @@ pub struct Live:
     # `firsts[at[p]..at[p + 1]]`: the local, and whether it reads.
     at: List[usize]
     firsts: List[(u32, bool)]
-
-# The loops of a body's blocks: each a header and its natural loop, the
-# blocks that reach one of its backedges without passing the header.
-struct Forest:
-    # Each loop's header block, ascending, so a loop comes after the loops
-    # around it.
-    headers: List[usize]
-    # The innermost loop that holds each block.
-    loop_of: List[u32]
-    # The loop around each loop.
-    parent: List[u32]
-    # The target block of each exit, an edge and a loop it leaves: by source
-    # block, then edge, then loop, innermost first.
-    exits: List[usize]
-    # Each loop's exits.
-    of_loop: List[List[usize]]
 
 ## A body's blocks with their first accesses, from `blocks` when it holds
 ## them; `.None` for a body with no local or no instruction.
@@ -91,263 +47,37 @@ pub fn live(f: &Func, blocks: Cfg?) -> Live?:
     at.push(firsts.len())
     .Some(Live { g, locals: n, at, firsts })
 
-impl Forest:
-    # The slots the solver uses: a live-in and a live-out set per block, one
-    # set per loop and per exit, and what any header holds.
-    fn slots(&self, blocks: usize) -> usize:
-        2 * blocks + self.headers.len() + self.exits.len() + 1
+impl Effects for Live:
+    fn writes[S < Slots](&self, s: &mut S, to: usize, b: usize) -> void:
+        for k in self.at[b]..self.at[b + 1]:
+            let (l, reads) = self.firsts[k]
+            if !reads:
+                s.insert(to, l)
 
-    # The loop whose header step 2 measures block `b`'s paths from: its
-    # innermost loop, or for a header, the loop around the loop it heads.
-    fn frame(&self, b: usize) -> u32:
-        k := self.loop_of[b]
-        if k != NO_LOOP && self.headers[k] == b: self.parent[k] else: k
-
-    # Makes `out` the loops that hold block `q` and not block `b`, innermost
-    # first: those an edge from `q` to `b` leaves. A forward edge to a block
-    # measured from no loop leaves none that matter: step 1 settled that
-    # block along forward edges, and so found what it holds at every header
-    # with a forward path to it. The walk climbs from both blocks' innermost
-    # loops to the loop that holds both, the later loop first, as Cooper,
-    # Harvey and Kennedy's dominator `intersect` climbs.
-    fn left(&self, q: usize, b: usize, out: &mut List[u32]) -> void:
-        out.clear()
-        if b > q && self.frame(b) == NO_LOOP:
-            return
-        let x = self.loop_of[q]
-        let y = self.loop_of[b]
-        while x != y:
-            # No loop holds every loop, so it comes first.
-            if x != NO_LOOP && (y == NO_LOOP || x > y):
-                out.push(x)
-                x = self.parent[x]
-            else:
-                y = self.parent[y]
-
-# The outermost loop found so far that holds `x`, halving the path to it.
-fn loop_root(rep: &mut List[usize], x: usize) -> usize:
-    let at = x
-    while rep[at] != at:
-        rep[at] = rep[rep[at]]
-        at = rep[at]
-    at
-
-impl Live:
-    # The body's loops, found as Tarjan's reducibility test finds them
-    # ("Testing Flow Graph Reducibility", 1974; Havlak, "Nesting of Reducible
-    # and Irreducible Loops", 1997): headers innermost first, a backward
-    # search from each one's backedges that stops at its header and steps
-    # over each loop found already through a union-find of loops:
-    # `O(E α(B))` for `E` edges and `B` blocks.
-    fn forest(&self) -> Forest:
-        blocks := self.g.blocks()
-        let mut loop_of: List[u32] = List::filled(blocks, NO_LOOP)
-        if self.g.forward:
-            return Forest { headers: [], loop_of, parent: [], exits: [], of_loop: [] }
-        let (first, list) = self.predecessors()
-        let mut headers: List[usize] = []
-        for p in 0..blocks:
-            for e in first[p]..first[p + 1]:
-                if list[e] >= p:
-                    headers.push(p)
-                    break
-        let mut parent: List[u32] = List::filled(headers.len(), NO_LOOP)
-        let mut rep: List[usize] = [for p in 0..blocks => p]
-        let mut stack: List[usize] = []
-        let k = headers.len()
-        while k > 0:
-            k -= 1
-            h := headers[k]
-            loop_of[h] = u32(k)
-            for e in first[h]..first[h + 1]:
-                if list[e] >= h:
-                    stack.push(list[e])
-            while true:
-                let .Some(found) = stack.pop() else:
-                    break
-                x := loop_root(&mut rep, found)
-                if x == h:
-                    continue
-                rep[x] = h
-                if loop_of[x] == NO_LOOP:
-                    loop_of[x] = u32(k)
-                else:
-                    parent[loop_of[x]] = u32(k)
-                # A block's predecessors, or a loop's entries: its header's
-                # predecessors but its backedges.
-                for e in first[x]..first[x + 1]:
-                    if list[e] < x:
-                        stack.push(list[e])
-        let mut forest = Forest { headers, loop_of, parent, exits: [], of_loop: [] }
-        forest.of_loop.resize(forest.headers.len(), [])
-        let mut out: List[u32] = []
-        for q in 0..blocks:
-            if forest.loop_of[q] == NO_LOOP:
-                continue
-            for e in self.g.first[q]..self.g.first[q + 1]:
-                b := usize(self.g.succs[e])
-                forest.left(q, b, &mut out)
-                for loop_ in &out:
-                    forest.of_loop[*loop_].push(forest.exits.len())
-                    forest.exits.push(b)
-        forest
-
-    # Each block's predecessors: those of block `p` are
-    # `list[first[p]..first[p + 1]]`.
-    fn predecessors(&self) -> (List[usize], List[usize]):
-        blocks := self.g.blocks()
-        let mut first: List[usize] = List::filled(blocks + 1, 0)
-        for q in &self.g.succs:
-            first[usize(*q) + 1] += 1
-        for p in 0..blocks:
-            first[p + 1] += first[p]
-        let mut list: List[usize] = List::filled(first[blocks], 0)
-        let mut next = first.clone()
-        for p in 0..blocks:
-            for e in self.g.first[p]..self.g.first[p + 1]:
-                q := self.g.succs[e]
-                list[next[q]] = p
-                next[q] += 1
-        (first, list)
-
-    # Block `p`'s live-out set, from its successors' live-in sets (`back`:
-    # and its backedges'), and its live-in set from that.
-    fn settle[S < Slots](&self, s: &mut S, p: usize, back: bool) -> void:
-        out := self.g.blocks() + p
-        s.clear(out)
-        for e in self.g.first[p]..self.g.first[p + 1]:
-            q := usize(self.g.succs[e])
-            if back || q > p:
-                s.union(out, q)
-        s.assign(p, out)
-        for k in self.at[p]..self.at[p + 1]:
+    fn through[S < Slots](&self, s: &mut S, to: usize, from: usize, b: usize) -> void:
+        s.assign(to, from)
+        for k in self.at[b]..self.at[b + 1]:
             let (l, reads) = self.firsts[k]
             if reads:
-                s.insert(p, l)
+                s.insert(to, l)
             else:
-                s.remove(p, l)
+                s.remove(to, l)
 
-    # Solves the module's three steps into `s`: block `p`'s live-in set in
-    # slot `p`, its live-out set in slot `blocks + p`.
-    fn solve[S < Slots](&self, forest: &Forest, s: &mut S) -> void:
-        blocks := self.g.blocks()
-        let p = blocks
-        while p > 0:
-            p -= 1
-            self.settle(s, p, false)
-        if forest.headers.is_empty():
-            return
-        # Step 2's sets: a block's in its live-out slot, until step 3 settles
-        # it; what every path from the loop around a header to the header
-        # writes, in the header's loop slot; and each exit's, in its slot.
-        loops := 2 * blocks
-        exits := loops + forest.headers.len()
-        headed := exits + forest.exits.len()
-        for h in &forest.headers:
-            s.union(headed, *h)
-        # Whether some forward path reaches a block from the header of its
-        # loop, or a header from the header of the loop around it; and
-        # whether one reaches each exit from its loop's header.
-        let mut reached: List[bool] = List::filled(blocks, false)
-        let mut open: List[bool] = List::filled(forest.exits.len(), false)
-        let mut leaves: List[u32] = []
-        let e: usize = 0
-        for q in 0..blocks:
-            k := forest.loop_of[q]
-            if k == NO_LOOP:
-                continue
-            out := blocks + q
-            heads := forest.headers[k] == q
-            from := heads || reached[q]
-            if heads:
-                s.clear(out)
-            if from:
-                for i in self.at[q]..self.at[q + 1]:
-                    let (l, reads) = self.firsts[i]
-                    if !reads && s.has(headed, l):
-                        s.insert(out, l)
-            for i in self.g.first[q]..self.g.first[q + 1]:
-                b := usize(self.g.succs[i])
-                let held = from
-                let outer = NO_LOOP
-                forest.left(q, b, &mut leaves)
-                for left in &leaves:
-                    if outer != NO_LOOP:
-                        held = held && reached[forest.headers[outer]]
-                    if held:
-                        if outer == NO_LOOP:
-                            s.assign(exits + e, out)
-                        else:
-                            s.assign(exits + e, exits + e - 1)
-                            s.union(exits + e, loops + usize(outer))
-                    open[e] = held
-                    e += 1
-                    outer = *left
-                if b <= q || forest.frame(b) == NO_LOOP || !held:
-                    continue
-                inner := forest.loop_of[b]
-                to := if inner != NO_LOOP && forest.headers[inner] == b:
-                    loops + usize(inner)
-                else:
-                    blocks + b
-                # What every path from the frame's header writes: the last
-                # exit's set and what reaching the loop it leaves writes.
-                let last = out
-                let reach = out
-                if outer != NO_LOOP:
-                    if !reached[forest.headers[outer]]:
-                        continue
-                    last = exits + e - 1
-                    reach = loops + usize(outer)
-                if reached[b]:
-                    s.intersect_union(to, last, reach)
-                else:
-                    reached[b] = true
-                    s.assign(to, last)
-                    s.union(to, reach)
-        # Step 3's visits: each loop's own blocks and its inner loops'
-        # headers, last to first.
-        let mut visits: List[List[usize]] = []
-        visits.resize(forest.headers.len(), [])
-        p = blocks
-        while p > 0:
-            p -= 1
-            k := forest.loop_of[p]
-            if k == NO_LOOP:
-                continue
-            visits[k].push(p)
-            if forest.headers[k] == p && forest.parent[k] != NO_LOOP:
-                visits[forest.parent[k]].push(p)
-        for k in 0..visits.len():
-            for b in &visits[k]:
-                inner := forest.loop_of[*b]
-                if usize(inner) == k:
-                    self.settle(s, *b, true)
-                    continue
-                let grew = false
-                for x in &forest.of_loop[inner]:
-                    if open[*x]:
-                        s.union_minus(*b, forest.exits[*x], exits + *x)
-                        grew = true
-                # An exit's set lacks the locals no header holds, which its
-                # target may hold.
-                if grew:
-                    _ := s.intersect(*b, headed)
-
+impl Live:
     ## For each instruction: a write that no read follows, or a read after
     ## which its local is dead. Walking each block back, a local's next access
     ## in the block answers, and the block's live-out set only for its last.
     pub fn dead_accesses(&self, f: &Func) -> List[bool]:
-        forest := self.forest()
-        slots := forest.slots(self.g.blocks())
+        p := paths(&self.g)
+        slots := p.slots()
         match row_words(slots, self.locals, f.body.len()):
             .Some(words) =>
                 let mut s = rows(slots, words)
-                self.solve(&forest, &mut s)
+                p.backward(&mut s, self)
                 self.dead(f, &s)
             .None =>
                 let mut s = persistent(slots)
-                self.solve(&forest, &mut s)
+                p.backward(&mut s, self)
                 self.dead(f, &s)
 
     fn dead[S < Slots](&self, f: &Func, s: &S) -> List[bool]:
@@ -383,16 +113,16 @@ impl Live:
     ## pays for its hole or a write. So `m` values read past the `n` arms of
     ## an else-if chain make holes only where an arm has accesses, not `m n`.
     pub fn ranges(&self, f: &Func) -> List[(u32, u32, u32)]:
-        forest := self.forest()
-        slots := forest.slots(self.g.blocks())
+        p := paths(&self.g)
+        slots := p.slots()
         match row_words(slots, self.locals, f.body.len()):
             .Some(words) =>
                 let mut s = rows(slots, words)
-                self.solve(&forest, &mut s)
+                p.backward(&mut s, self)
                 self.collect(f, &mut s)
             .None =>
                 let mut s = persistent(slots)
-                self.solve(&forest, &mut s)
+                p.backward(&mut s, self)
                 self.collect(f, &mut s)
 
     fn collect[S < Slots](&self, f: &Func, s: &mut S) -> List[(u32, u32, u32)]:

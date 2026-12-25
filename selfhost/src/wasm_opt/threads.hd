@@ -1,4 +1,4 @@
-## Rule 24 at every independent site in one rebuild (#2926,
+## Rule 24 at every site in one rebuild (#2926,
 ## `crates/hd_wasm/src/opt/threads.rs`): a tag that a condition picks and a
 ## branch then tests is the condition's branch. Emission builds an optional
 ## or an enum value as a tag and a payload in locals. A producer that decides
@@ -25,8 +25,8 @@
 ## Cost: one pass over the sites' tails, then, only when one has the shape,
 ## one for the locals' writes. Each arm walks its own top level, skipping a
 ## nested block in one step, so an instruction is walked for one site only.
-## One rebuild: linear in the body per round. A site inside another's waits a
-## round.
+## One rebuild rewrites every site, those inside another's too, from a list of
+## the ranges still to write: linear in the body.
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.facts.{Env, stack}
@@ -48,13 +48,10 @@ use pkg.wasm_opt.ins.{
     void_block,
     writes_local,
 }
-use pkg.wasm_opt.names.{Out, out, takes_values}
+use pkg.wasm_opt.names.{Out, out, regions, takes_values}
 use pkg.wasm_opt.operands.lazy
 use pkg.wasm_opt.shapes.{Ifs, Site}
 use pkg.wasm_opt.structure.Structure
-
-## How far back the start of an operand's run may stand.
-pub let OPERAND_REACH: usize = 128
 
 # Where an arm goes when it ends: nowhere, as it branches, returns or traps
 # first, or to its end with this constant in the tested local.
@@ -220,8 +217,9 @@ fn pick(f: &Func, names: &Structure, tail: &Tail, falls: Falls) -> (Falls, u32?)
                     if takes_values(f, name): .None else: .Some((falls, t))
                 .None => .Some((falls, t))
 
-## Whether it rewrote a site of `group`. Of sites whose instructions overlap,
-## it takes the outermost.
+## Whether it rewrote a site of `group`. Of two sites that share instructions,
+## one lies in the other's condition or arms, as a site's run and openers hold
+## no `if`. The one inside keeps what its arm leaves in the outer one's tag.
 pub fn run(f: &mut Func, group: &Ifs, env: &Env) -> bool:
     b := &f.body
     names := &group.names
@@ -274,64 +272,72 @@ pub fn run(f: &mut Func, group: &Ifs, env: &Env) -> bool:
         # The producer moves into the openers: its condition with it.
         let j = site.open
         if tail.get > tail.openers:
-            let .Some(start) = ops.start(b, env, site.open, OPERAND_REACH) else:
+            let .Some(start) = ops.start(b, env, site.open) else:
                 continue
             j = start
         plans.push(Plan { j, site, other, tail, then, otherwise })
     if plans.is_empty():
         return false
-    plans.sort_by_key(fn(p): (p.j, NOWHERE - p.tail.test))
+    let mut inside = regions([for p in &plans => (p.j, p.tail.test)], f.body.len())
     let mut made = out(f, 2 * plans.len())
     body := take_body(f)
-    let at: usize = 0
-    for p in &plans:
-        if p.j < at:
-            continue
-        rewrite(&mut made, &body, names, p, at)
-        at = p.tail.test + 1
-    made.copy(&body, names, at, body.len())
+    let mut steps: List[Step] = [.Range(0, body.len())]
+    while true:
+        let .Some(step) = steps.pop() else:
+            break
+        match step:
+            .Add(i, name, origin) => made.add(i, name, origin)
+            .Range(from, to) =>
+                match inside.take(from, to):
+                    .Some((at, k)) =>
+                        made.copy(&body, names, from, at)
+                        p := &plans[k]
+                        steps.push(.Range(p.tail.test + 1, to))
+                        rewrite(&mut steps, &made, &body, p)
+                    .None => made.copy(&body, names, from, to)
     made.settle(f, body.len())
     true
 
+# What is still to write: a range of the old body, with the sites in it, or
+# an instruction.
+enum Step:
+    Range(from: usize, to: usize)
+    Add(i: Ins, name: u32, origin: u32?)
+
 # The end of an arm that reaches it: its copy of `R`, then the branch the
 # test took for its constant.
-fn arm_end(
-    o: &mut Out,
-    body: &List[Ins],
-    names: &Structure,
-    tail: &Tail,
-    ends: &(Falls, u32?),
-    origin: u32?,
-) -> void:
+fn arm_end(steps: &mut List[Step], tail: &Tail, ends: &(Falls, u32?), origin: u32?) -> void:
     if ends._0 != .Never:
-        o.copy(body, names, tail.after, tail.openers)
+        steps.push(.Range(tail.after, tail.openers))
     match ends._1:
-        .Some(t) => o.add(ins1(op.BR, 0), t, origin)
+        .Some(t) => steps.push(.Add(ins1(op.BR, 0), t, origin))
         .None => pass
 
-# Copies from `at` to plan `p`'s site, and rewrites that.
-fn rewrite(o: &mut Out, body: &List[Ins], names: &Structure, p: &Plan, at: usize) -> void:
+# Puts plan `p`'s site next in `steps`, the last of which is written first.
+fn rewrite(steps: &mut List[Step], o: &Out, body: &List[Ins], p: &Plan) -> void:
     t := &p.tail
     s := p.site.open
     n := p.site.end
     origin := o.origins.first(t.get, t.test + 1)
-    o.copy(body, names, at, p.j)
-    o.copy(body, names, t.openers, t.get)
-    o.copy(body, names, p.j, s)
+    let mut next: List[Step] = [.Range(t.openers, t.get), .Range(p.j, s)]
     # An `if (result i32)` whose value `R` takes is void once each arm runs
     # its own `R`.
     if t.x.is_some() && !is_void(&body[s]):
-        o.add(ins(op.IF), u32(s), o.origins.first(s, s + 1))
+        next.push(.Add(ins(op.IF), u32(s), o.origins.first(s, s + 1)))
     else:
-        o.copy(body, names, s, s + 1)
-    o.copy(body, names, s + 1, p.other)
-    arm_end(o, body, names, t, &p.then, origin)
-    o.copy(body, names, p.other, n)
-    arm_end(o, body, names, t, &p.otherwise, origin)
-    o.copy(body, names, n, t.after)
+        next.push(.Range(s, s + 1))
+    next.push(.Range(s + 1, p.other))
+    arm_end(&mut next, t, &p.then, origin)
+    next.push(.Range(p.other, n))
+    arm_end(&mut next, t, &p.otherwise, origin)
+    next.push(.Range(n, t.after))
     # The test took the result; no instruction takes it now.
     if t.x.is_none():
-        o.add(ins(op.DROP), NONE, origin)
+        next.push(.Add(ins(op.DROP), NONE, origin))
+    let at = next.len()
+    while at > 0:
+        at -= 1
+        steps.push(next[at])
 
 tests:
     use pkg.wasm_opt.case.{case, text}
@@ -394,3 +400,13 @@ tests:
                 "get 0; If; get 0; BrIf 0; i32 1; set 1; Else; i32 0; set 1; End; ${tested()}",
             ),
         )
+
+    it("sites inside a site's condition and arms go in the same rebuild"):
+        # Site `x` holds one of its own local in its `then` arm and, before
+        # its condition, one more.
+        site := fn(x: usize, condition: string, arm: string) -> string:
+            "$condition; If; $arm; i32 1; set $x; Else; i32 0; set $x; End; Block; get $x; I32Eqz; BrIf 0; get 0; Drop; End"
+        let mut f = case(1, 3, site(1, "get 0", site(2, "get 0", site(3, "get 0", "get 0; Drop"))))
+        group := ifs(&f)
+        assert(run(&mut f, &group, &Env {}))
+        assert(!text(&f).contains("BrIf"))
