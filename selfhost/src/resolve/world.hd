@@ -73,8 +73,7 @@ pub trait Questions:
     fn file(&mut self, key: string, module: string) -> *File
     fn ask(&mut self, question: string, key: string) -> string
     ## What the project says of the module `module`, the same all run.
-    fn place(&mut self, module: string) -> *Place:
-        box(place_of(self.ask("place", module)))
+    fn place(&mut self, module: string) -> *Place
     ## Forgets the places and ranks a job before asked for, so that a
     ## trace of this one holds what it asks.
     fn forget(&mut self) -> void:
