@@ -257,8 +257,8 @@ mod context_graphs;
 pub use context_graphs::unit_contexts;
 
 pub use crate::own::test_hooks::{
-    CallEffect, Price, arm_call_effects, arm_link_layouts, arm_prices, arm_wire_reasons,
-    take_call_effects, take_link_layouts, take_prices, take_wire_reasons,
+    CallEffect, Price, arm_call_effects, arm_link_layouts, arm_prices, take_call_effects,
+    take_link_layouts, take_prices,
 };
 
 /// The actual per-program prelude-name cache, over an export provider.

@@ -14177,7 +14177,7 @@ impl Run<'_> {
                     .and_then(|s| s.bodies.get(&id).map(AsRef::as_ref))
                     .or_else(|| collected(id))
             };
-            let boundary = |id| settled.get().and_then(|s| s.boundaries.get(&id)).cloned();
+            let settling = |id| settled.get().and_then(|s| s.reads.get(&id)).cloned();
             let inits = &c.collected.inits;
             let entry = match &c.roots {
                 #[cfg(feature = "fixtures")]
@@ -14490,7 +14490,7 @@ impl Run<'_> {
                 collected: &c.collected,
                 order: &c.order,
                 body: &body,
-                boundary: &boundary,
+                settling: &settling,
                 float_ops,
                 result: self.known.result,
                 entry,
@@ -14525,7 +14525,6 @@ impl Run<'_> {
                         .collect()
                 };
                 own::test_hooks::observe_prices(env, bodies);
-                own::test_hooks::observe_wire_reasons(env, bodies);
                 own::test_hooks::observe_link_layouts(env, bodies);
             }
             for (id, b) in &settled_now.bodies {

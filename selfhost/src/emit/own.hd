@@ -8,6 +8,8 @@
 ## Cost: O(1) lookups a statement, plus the values it counts. A body's own
 ## facts (`facts.hd`) are one pass over it, shared by its instances.
 use std.mem.replace
+use pkg.emit.boundary
+use pkg.emit.boundary.Entry
 use pkg.emit.cell
 use pkg.emit.closure
 use pkg.emit.code.I32
@@ -22,7 +24,6 @@ use pkg.emit.op.with
 use pkg.emit.place
 use pkg.emit.place.flat_of
 use pkg.emit.provider
-use pkg.emit.request.Entry
 use pkg.emit.susp
 use pkg.emit.sym.{Counted, Reason}
 use pkg.emit.unit.{CountAction, Func, Ins}
@@ -46,17 +47,16 @@ use pkg.types.intern.NONE
 use pkg.wasm_opt.ins.remap
 
 ## The reasons of a `Drop` that an exit or a store runs
-## (`hd_tir::own::reason`).
+## (`pkg.tir.count`'s `R_*`).
 let OVERWRITTEN: u32 = 3
 let EXIT_DROP: u32 = 9
 
 # Why a count is made. A checked build and development tools name each count
-# operation by it, as `hd_tir::own::reason` does: the code of a statement
-# takes the statement's reason, and code that counts for another one says so
+# operation by it (docs/compiler/ownership.md, "The One Place Each Count
+# Is Decided"): the code of a statement takes the statement's reason, and code that counts for another one says so
 # with [`because`].
 
-## The reason that word `w` of a count statement or a `Drop` names
-## (`Reason::from_word`).
+## The reason that word `w` of a count statement or a `Drop` names.
 fn from_word(w: u32) -> Reason:
     match w:
         0 => .Stored
@@ -86,7 +86,7 @@ pub fn reason_at(em: &Em, i: u32) -> Reason?:
     t := b.tags[k]
     # A copy's stated `Retain` gives its read's reason.
     copied := if t == tag.RETAIN: b.a[k] else: i
-    match em.link.copy_reasons.get_ref(usize(em.body_at)):
+    match em.copy_reasons.get(&em.body_at):
         .Some(reasons) =>
             match reasons.get_ref(&copied):
                 .Some(why) => return .Some(why.clone())
@@ -342,27 +342,31 @@ pub fn counted(em: &mut Em, t: u32) -> Result[Counted, string]:
 
 # Entry and exit.
 
-## Takes each parameter's count as its entry says, and learns what lends.
-pub fn enter(em: &mut Em) -> Result[void, string]:
-    boundary := em.boundary
-    let .Some(rows) = boundary.subs.get_ref(usize(em.sub)) else:
-        return .Ok(())
-    for l in &rows.loans:
-        em.loans[*l] = true
+## Takes the count of each parameter in `plocals` as its entry says, and learns
+## what lends ([`boundary.plan`]).
+pub fn enter(
+    em: &mut Em,
+    plocals: &List[u32],
+    lends: u64,
+    suspends: bool,
+    suspending: bool,
+    cold: bool,
+) -> Result[void, string]:
+    rows := boundary.plan(em, plocals, lends, suspends, suspending, cold)?
     let mut entries: Map[u32, (u8, Reason)] = {}
     for (l, entry) in &rows.entry:
-        entries[u32(l)] = match entry:
+        entries[l] = match entry:
             .Lent =>
-                em.borrowed[u32(l)] = true
+                em.borrowed[l] = true
                 continue
             .Retain(why) => (ALL, why.clone())
             .Transfer(why) => (THIN, why.clone())
     if em.sub != 0:
         let mut lent: Map[u32, bool] = {}
         for l in &rows.borrowed:
-            lent[u32(*l)] = true
+            lent[*l] = true
         let mut params: Map[u32, bool] = {}
-        for l in &em.b.sub_param_locals(usize(em.sub)):
+        for l in plocals:
             params[*l] = true
         closure.retain_captures(em, &lent, &params)?
     b := em.b
@@ -505,20 +509,6 @@ pub fn arguments_ended(em: &mut Em, i: u32, args: &List[u32]) -> void:
                 em.code.i32(1)
                 em.code.set(flag)
             .None => pass
-
-## The link's short loans.
-pub fn bind_short(em: &mut Em) -> void:
-    boundary := em.boundary
-    let .Some(rows) = boundary.subs.get_ref(usize(em.sub)) else:
-        return
-    for s in &rows.short:
-        for v in &s.values:
-            em.loans[*v] = true
-            em.short_holders[*v] = true
-        for l in &s.locals:
-            if !em.loan_locals.contains_key(&u32(*l)):
-                em.loan_locals[u32(*l)] = s.origin
-        em.short_origins[s.origin] = true
 
 ## Opens the function's one exit and, inside it, a block for each node of its
 ## exit chains, the oldest outermost.

@@ -454,10 +454,6 @@ pub mod loan_word {
     pub const RESULT: u32 = 4;
     /// A close handing its active guard to the caller, instead of ending it.
     pub const TRANSFER: u32 = 8;
-    /// Above the flags: the local plus one that counts the function's own
-    /// loans through the site's pointer, where a closure shares that
-    /// pointer (`own::loans::share_counters`); 0 for none.
-    pub const COUNTER_SHIFT: u32 = 8;
 }
 
 pub mod count;
@@ -1860,27 +1856,6 @@ impl Body {
         (joined && !reads.is_empty()).then_some(reads)
     }
 
-    /// A value that carries only loans, including a conditional selection
-    /// of whole parameter loans. Unlike `loan_read`, this need not have one
-    /// source read.
-    #[must_use]
-    pub fn loan_value(&self, v: u32) -> Option<u32> {
-        (self.is_borrow(v) || self.is_borrowed_coercion(v)).then_some(v)
-    }
-
-    /// The `borrow` read whose value `v` is, itself or through a
-    /// [`Body::is_borrowed_coercion`]: what a binding local that a `Store`
-    /// of `v` fills holds (`crate::own::borrow`); `None` for any other
-    /// value, including a selection with several source reads.
-    #[must_use]
-    pub fn loan_read(&self, v: u32) -> Option<u32> {
-        if self.is_borrow(v) {
-            Some(v)
-        } else {
-            self.borrowed_alias(v)
-        }
-    }
-
     /// Whether value `v` is a `borrow` read's value.
     #[must_use]
     pub fn is_borrow(&self, v: u32) -> bool {
@@ -1946,46 +1921,6 @@ impl Body {
         std::iter::successors(first, |n| self.exit_tree.get(n[2] as usize))
             .take(self.exit_tree.len())
             .map(|n| n[1])
-    }
-
-    /// What cancelling at each point releases, as (point, value): the
-    /// `Release` statements of each cancel block, in row and list order,
-    /// and the value `Drop`s its elaborated guards hold, once per part
-    /// (`pkg.own.elaborate`).
-    pub fn cancel_releases(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
-        self.cancel.iter().flat_map(move |&(at, blk)| {
-            let mut out = Vec::new();
-            self.released_by(blk, &mut out);
-            out.into_iter().map(move |v| (at, v))
-        })
-    }
-
-    /// The values cancel block `blk` releases, onto `out`.
-    fn released_by(&self, blk: u32, out: &mut Vec<u32>) {
-        if self.tags.get(blk as usize) != Some(&Tag::Block) {
-            return;
-        }
-        let mut stack = vec![(blk, true)];
-        while let Some((blk, top)) = stack.pop() {
-            for &s in self.record(self.data[blk as usize][0]) {
-                let ([a, w], tag) = (self.data[s as usize], self.tags[s as usize]);
-                if tag == Tag::Release && top {
-                    out.push(a);
-                } else if tag == Tag::Drop && !top && w == crate::own::CANCELLED {
-                    out.extend(match self.view(a).root {
-                        Root::Value(v) => Some(v),
-                        _ => None,
-                    });
-                } else if tag == Tag::If {
-                    stack.extend(
-                        self.record(w)
-                            .iter()
-                            .filter(|&&x| x != NONE)
-                            .map(|&x| (x, false)),
-                    );
-                }
-            }
-        }
     }
 
     /// The parameter local whose ownership value `v` is (an

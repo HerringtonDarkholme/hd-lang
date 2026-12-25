@@ -1,0 +1,644 @@
+## Short loans (`crates/hd_wasm/DESIGN.md` §23.20): a reference into a
+## pointer's target whose every holder ends before anything could write or
+## drop what it is reached through lives on that value's own count. It takes
+## none, and a shared one leaves its buffer unchanged.
+##
+## An **origin** is a call of `ptr_ref`. Its **holders** are the values and
+## locals its reference flows into: a variant built around it, a block's tail
+## its owner takes, a `break` value's target, a coercion that keeps its
+## values, a local stored once from it, and a read of a holder's part that is
+## a reference again. Every use of a holder must lend: a match on it, a read
+## through its reference (whose value the read copies, or borrows for no
+## longer than the holder lives), or its `Drop`. Exactly one `Drop` ends the
+## loan, in the same loop as the origin.
+##
+## Between the origin and that `Drop`, every statement that runs leaves the
+## lender alone: no store but into a local that is not on the lender's path,
+## no drop or move of that path, no `&mut`, no call that may write, no
+## intrinsic but a read, no return and no jump out. Anything else keeps the
+## counted reference.
+##
+## A loan that a `match` on a holder only decides with ends with the
+## decision: then only the statements up to the match and the decision must
+## leave the lender alone, and every holder's `Drop` in the origin's loop, one
+## per path, ends the loan.
+##
+## Cost: one census of a body that has an origin, shared by its instances;
+## then for each origin its holders' uses, and the instructions from it to
+## the loan's end or to the first that disturbs the lender.
+use std.collections.Set
+use pkg.emit.emitter.Em
+use pkg.emit.request.{CallKind, Target}
+use pkg.own.shape.{is_borrow, is_loan_value}
+use pkg.own.uses.{UseRows, use_rows}
+use pkg.tir.body.{Body, L_PARAM, READ_MOVE, REF_MUT, REF_TAKES, is_const, word}
+use pkg.tir.tag
+use pkg.tir.topo.{PlaceView, Root, Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.STRING
+
+## What the short loans of a body's instances rest on: its blocks, the uses
+## of each value and of each local, and each local's stores.
+pub struct Uses:
+    topo: Topology
+    values: UseRows
+    # By local, the instructions whose place it roots, but for `Release`s.
+    locals: List[List[u32]]
+    # How many stores each local has, and the last of them.
+    stores: List[u32]
+    store_at: List[u32]
+    captured: List[bool]
+    # The locals some exit releases.
+    exits: List[bool]
+    # By value, the counts taken of it.
+    retains: Map[u32, List[u32]]
+    # The calls that write nothing their caller can reach.
+    quiet: Map[u32, bool]
+
+fn uses(b: &Body, quiet: &List[u32]) -> Uses:
+    n := b.local_ty.len()
+    let mut out = Uses {
+        topo: topology(b),
+        values: use_rows(b, fn(_u): true),
+        locals: [for _ in 0..n => []],
+        stores: List::filled(n, 0),
+        store_at: List::filled(n, NONE),
+        captured: List::filled(n, false),
+        exits: List::filled(n, false),
+        retains: {},
+        quiet: {},
+    }
+    for i in 0..b.len():
+        t := b.tags[i]
+        if t == tag.RETAIN:
+            v := b.a[i]
+            match out.retains.get_mut(&v):
+                .Some(row) => row.push(word(i))
+                .None => out.retains[v] = [word(i)]
+            continue
+        if t != tag.READ && t != tag.STORE && t != tag.REF && t != tag.DROP && t != tag.LOAN_END:
+            continue
+        let .Some(local) = view(b, b.a[i]).local() else:
+            continue
+        l := usize(local)
+        out.locals[l].push(word(i))
+        if t == tag.STORE:
+            out.stores[l] += 1
+            out.store_at[l] = word(i)
+    for l in &b.cap_local:
+        out.captured[usize(*l)] = true
+    for (_, l) in &b.exit_drops:
+        out.exits[usize(l)] = true
+    for i in quiet:
+        out.quiet[*i] = true
+    out
+
+# A loan being followed from its origin.
+struct Loan:
+    values: Set[u32] = Set::new()
+    # The values in the order they were found, the locals that hold the
+    # loan, and the statements that end it.
+    order: List[u32] = []
+    locals: List[u32] = []
+    ends: List[u32] = []
+    # The holders' own instructions, which leave the lender alone.
+    own: Set[u32] = Set::new()
+    # The holders whose uses are still to follow.
+    work: List[u32] = []
+
+# The locals and values the lender is reached through.
+struct Path:
+    locals: Set[u32] = Set::new()
+    values: Set[u32] = Set::new()
+
+impl Path:
+    fn holds(&self, root: &Root) -> bool:
+        match root:
+            .Local(l) => self.locals.contains(&l)
+            .Value(v) => self.values.contains(&v)
+            .Const(_) => false
+            _ => true
+
+## Marks the short loans of the function being emitted: their values and
+## locals hold no count.
+pub fn bind(em: &mut Em) -> void:
+    let mut origins: List[u32] = []
+    for i in &em.facts.rows[usize(em.sub)]:
+        if em.b.tags[usize(*i)] != tag.CALL:
+            continue
+        match em.calls.get(i):
+            .Some(.Call(call)) =>
+                match &call.kind:
+                    .Intrinsic(key, _) if key == "ptr_ref" => origins.push(*i)
+                    _ => pass
+            _ => pass
+    if origins.is_empty():
+        return
+    at := em.body_at
+    let u: *Uses = match em.short_uses.get(&at):
+        .Some(known) => *known
+        .None =>
+            let none: List[u32] = []
+            em.steps += u64(em.b.len())
+            made := box(
+                uses(
+                    &*em.b,
+                    em.link.body_calls.get_ref(usize(at)).map(fn(c): &c.quiet).unwrap_or(&none)
+                )
+            )
+            em.short_uses[at] = made
+            made
+    let mut cells: Set[u32] = Set::new()
+    for (l, _) in &em.facts.storage[usize(em.sub)]:
+        _ := cells.insert(l)
+    for o in &origins:
+        let .Some(loan) = follow(em, &*u, &cells, *o) else:
+            continue
+        for v in &loan.order:
+            em.loans[*v] = true
+            em.short_holders[*v] = true
+        for l in &loan.locals:
+            if !em.loan_locals.contains_key(l):
+                em.loan_locals[*l] = *o
+        em.short_origins[*o] = true
+
+# The loan of origin `o`, when it is short.
+fn follow(em: &mut Em, u: &Uses, cells: &Set[u32], o: u32) -> Loan?:
+    b := em.b
+    let mut loan = Loan {}
+    loan.work.push(o)
+    while true:
+        let .Some(v) = loan.work.pop() else:
+            break
+        if !loan.values.insert(v):
+            continue
+        loan.order.push(v)
+        # A borrow has no count that a call could take.
+        dropped := is_borrow(&*b, v) || u.uses_of(v).any(fn(j): ends(&*b, *j))
+        for j in &u.uses_of(v):
+            em.steps += 1
+            holder_use(em, u, cells, v, *j, dropped, &mut loan)?
+    path := lender(em, u, o)?
+    # The origin and what it counts are the loan's own: they go with it.
+    _ := loan.own.insert(o)
+    match u.retains.get(&o):
+        .Some(row) =>
+            for i in row:
+                _ := loan.own.insert(*i)
+        .None => pass
+    lp := u.topo.loop_of[usize(o)]
+    if loan.ends.len() == 1 && u.topo.loop_of[usize(loan.ends[0])] == lp:
+        if quiet_span(em, u, o, loan.ends[0], &path, &loan.own):
+            return .Some(loan)
+    if decided_in_match(em, u, o, &loan, &path): .Some(loan) else: .None
+
+fn ends(b: &Body, i: u32) -> bool:
+    t := b.tags[usize(i)]
+    t == tag.DROP || t == tag.LOAN_END
+
+impl Uses:
+    # The instructions that use value `v`, each once, in order.
+    fn uses_of(&self, v: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        for k in self.values.from(v)..self.values.to(v):
+            x := self.values.user[k]
+            if out.last() != .Some(x):
+                out.push(x)
+        out
+
+# Follows use `j` of holder `v`: to the holder it makes, into a local that
+# holds the loan, or no further; `.None` when it may keep the reference.
+# `dropped`: `v` itself ends in the body, so a call only borrows it.
+fn holder_use(
+    em: &mut Em,
+    u: &Uses,
+    cells: &Set[u32],
+    v: u32,
+    j: u32,
+    dropped: bool,
+    loan: &mut Loan,
+) -> void?:
+    b := em.b
+    k := usize(j)
+    t := b.tags[k]
+    if t == tag.DROP || t == tag.LOAN_END:
+        p := view(&*b, b.a[k])
+        if p.value() != .Some(v) || !p.whole():
+            return .None
+        loan.ends.push(j)
+    else if t == tag.MATCH || t == tag.SWITCH_TAG:
+        if b.a[k] != v:
+            return .None
+    else if t == tag.NEW_VARIANT:
+        for q in &b.record(b.b[k]):
+            if *q != v && em.tracked(em.ty_of(*q)):
+                return .None
+        loan.work.push(j)
+    else if b.same_value_coercion(k):
+        loan.work.push(j)
+    else if t == tag.BLOCK:
+        loan.work.push(taker(&*b, &u.topo, j)?)
+    # A `break` to a block gives its value to the block's owner.
+    else if t == tag.BREAK && b.b[k] == v:
+        to := b.label_inst.get(usize(b.a[k]))?
+        if b.tags[usize(to)] != tag.BLOCK:
+            return .None
+        loan.work.push(taker(&*b, &u.topo, to)?)
+    else if t == tag.STORE && b.b[k] == v:
+        p := view(&*b, b.a[k])
+        l := p.local()?
+        if !p.whole():
+            return .None
+        if !loan.locals.contains(&l):
+            loan.locals.push(l)
+            local_holder(em, u, cells, l, loan)?
+    else if t == tag.READ:
+        p := view(&*b, b.a[k])
+        if p.value() != .Some(v):
+            return .None
+        return through_holder(em, &p, j, loan)
+    else if t == tag.CALL:
+        return if dropped && !em.tracked(em.ty_of(j)): .Some(()) else: .None
+    else:
+        return .None
+    _ := loan.own.insert(j)
+    .Some(())
+
+# The instruction that takes the tail of block `blk` as its value: an `If`,
+# a `Match` of an arm, or a cleanup scope of its body.
+fn taker(b: &Body, topo: &Topology, blk: u32) -> u32?:
+    by := topo.owner[usize(blk)]
+    if by == NONE:
+        return .None
+    i := usize(by)
+    t := b.tags[i]
+    takes := (
+        t == tag.IF
+        || t == tag.MATCH && b.record_first(b.b[i]) != .Some(blk)
+        || t == tag.SCOPE && b.a[i] == blk
+    )
+    if takes: .Some(by) else: .None
+
+# Follows read `j` of place `p`, rooted at a holder: a copy or a borrow of
+# what its reference names, or a part of the holder, which may be one too.
+fn through_holder(em: &mut Em, p: &PlaceView, j: u32, loan: &mut Loan) -> void?:
+    if p.has_deref(&*em.b):
+        if em.b.b[usize(j)] == READ_MOVE:
+            return .None
+    else if em.tracked(em.ty_of(j)):
+        loan.work.push(j)
+    _ := loan.own.insert(j)
+    .Some(())
+
+# Follows local `l`, stored once from a holder: it must be no parameter,
+# cell or capture, nor released by an exit, and each use of it lend as a
+# holder's would.
+fn local_holder(em: &mut Em, u: &Uses, cells: &Set[u32], l: u32, loan: &mut Loan) -> void?:
+    b := em.b
+    at := usize(l)
+    if u.stores[at] != 1 || u.captured[at] || u.exits[at] || cells.contains(&l):
+        return .None
+    if b.local_flags[at] & L_PARAM != 0:
+        return .None
+    for j in &u.locals[at]:
+        em.steps += 1
+        k := usize(*j)
+        t := b.tags[k]
+        p := view(&*b, b.a[k])
+        if t == tag.READ:
+            through_holder(em, &p, *j, loan)?
+            continue
+        if !p.whole() || t == tag.REF:
+            return .None
+        if t != tag.STORE:
+            loan.ends.push(*j)
+        _ := loan.own.insert(*j)
+    .Some(())
+
+# How far back the search for a lender goes: a longer way keeps the counted
+# reference.
+let REACH: usize = 32
+
+# What the lender of origin `o` is reached through: from the pointer it
+# reads, back through coercions, reads, references and locals stored once.
+# `.None` for a way longer than [`REACH`].
+fn lender(em: &mut Em, u: &Uses, o: u32) -> Path?:
+    b := em.b
+    let mut path = Path {}
+    let .Some(first) = b.record_first(b.b[usize(o)]) else:
+        return .Some(path)
+    let v = first
+    for _ in 0..REACH:
+        em.steps += 1
+        if is_const(v) || !path.values.insert(v):
+            return .Some(path)
+        i := usize(v)
+        t := b.tags[i]
+        if t == tag.COERCE && b.row_adaptation(i).is_none():
+            v = b.a[i]
+            continue
+        if t != tag.READ && t != tag.REF:
+            return .Some(path)
+        match view(&*b, b.a[i]).root:
+            .Value(from) => v = from
+            .Local(l) =>
+                # A local stored once, as an inlined body's `self` is, stands
+                # for what was stored.
+                if !path.locals.insert(l) || u.stores[usize(l)] != 1:
+                    return .Some(path)
+                v = b.b[usize(u.store_at[usize(l)])]
+            _ => return .Some(path)
+    .None
+
+# Whether instructions `from..=to` leave the lender alone, but for the
+# loan's own. A jump must land in `first..=end`.
+fn quiet(
+    em: &mut Em,
+    u: &Uses,
+    from: u32,
+    to: u32,
+    path: &Path,
+    own: &Set[u32],
+    first: u32,
+    end: u32,
+) -> bool:
+    for j in from..to + 1:
+        em.steps += 1
+        if !own.contains(&j) && !leaves_alone(em, u, j, path, first, end):
+            return false
+    true
+
+# Whether every statement from origin `o` to instruction `end` leaves the
+# lender alone, but for the holders' own uses.
+fn quiet_span(em: &mut Em, u: &Uses, o: u32, end: u32, path: &Path, own: &Set[u32]) -> bool:
+    let .Some(rows) = span(&*em.b, &u.topo, o, end) else:
+        return false
+    for (blk, from, to) in &rows:
+        for k in from..to:
+            m := em.b.record_at(em.b.a[usize(blk)], usize(k))
+            first := u.topo.first[usize(m)]
+            if !quiet(em, u, first, m, path, own, first, end):
+                return false
+    true
+
+# The decision of match `at`, instructions `lo..=hi`, and the statements that
+# run from a loan's origin to the match, as ascending ranges.
+struct Decision:
+    at: u32
+    lo: u32
+    hi: u32
+    before: List[(u32, u32)]
+
+impl Decision:
+    fn holds(&self, j: u32) -> bool:
+        self.lo <= j && j <= self.hi
+
+    # Whether `j` runs before the match's arms, or only ends a value.
+    fn runs(&self, b: &Body, j: u32) -> bool:
+        if j == self.at || self.holds(j) || ends(b, j):
+            return true
+        k := self.before.partition_point(fn(r): r._0 <= j)
+        k > 0 && j <= self.before[k - 1]._1
+
+# Whether a `match` on a holder only decides with the loan: every use of a
+# holder but a `Drop` runs before the match or in its decision (the tag
+# tests, guards and bindings, before any arm), and no value the decision
+# makes, nor a borrow a binding holds, reaches an arm. The loan then ends
+# with the decision, and the holders' `Drop`s after it count nothing; each
+# must be in the origin's loop.
+fn decided_in_match(em: &mut Em, u: &Uses, o: u32, loan: &Loan, path: &Path) -> bool:
+    b := em.b
+    lp := u.topo.loop_of[usize(o)]
+    if loan.ends.is_empty() || loan.ends.any(fn(e): u.topo.loop_of[usize(*e)] != lp):
+        return false
+    let m = NONE
+    for v in &loan.order:
+        for j in &u.uses_of(*v):
+            if b.tags[usize(*j)] == tag.MATCH && b.a[usize(*j)] == *v:
+                if m != NONE:
+                    return false
+                m = *j
+    if m == NONE:
+        return false
+    let .Some(decision) = b.record_first(b.b[usize(m)]) else:
+        return false
+    if decision == NONE || b.tags[usize(decision)] != tag.BLOCK:
+        return false
+    lo := u.topo.first[usize(decision)]
+    # The statements before the match, without its own blocks, which its
+    # block lists right before it.
+    let .Some(rows) = span(&*b, &u.topo, o, m) else:
+        return false
+    let mut before: List[(u32, u32)] = []
+    for (blk, from, to) in &rows:
+        for k in from..to:
+            s := b.record_at(b.a[usize(blk)], usize(k))
+            em.steps += 1
+            if u.topo.owner[usize(s)] != m:
+                before.push((u.topo.first[usize(s)], s))
+    # The ranges are apart and each block's ascend, so sorted they answer by
+    # a binary search.
+    let mut ranges = before.clone()
+    ranges.sort()
+    when := Decision { at: m, lo, hi: decision, before: ranges }
+    for v in &loan.order:
+        for j in &u.uses_of(*v):
+            if !when.runs(&*b, *j):
+                return false
+    for l in &loan.locals:
+        for j in &u.locals[usize(*l)]:
+            if !when.runs(&*b, *j):
+                return false
+    # A borrow through a holder lends for as long as it lives: only one that
+    # the decision makes is known to end there.
+    for j in &loan.own:
+        if is_borrow(&*b, *j) && !loan.values.contains(j) && !when.holds(*j):
+            return false
+    # Nothing the decision makes reaches an arm: no value but in a `Drop`,
+    # and no borrow through a binding.
+    for j in lo..decision + 1:
+        em.steps += 1
+        for w in &u.uses_of(j):
+            if !when.holds(*w) && *w != m && !ends(&*b, *w):
+                return false
+        if b.tags[usize(j)] == tag.STORE:
+            w := b.b[usize(j)]
+            if is_loan_value(&*b, w) || !is_const(w) && em.loans.contains_key(&w):
+                return false
+    for (first, s) in &before:
+        if !quiet(em, u, first, s, path, &loan.own, first, m):
+            return false
+    quiet(em, u, lo, decision, path, &loan.own, lo, decision)
+
+# Whether instruction `j`, which runs during a loan of the lender reached
+# through `path`, leaves the lender alone. A jump must land in
+# `first..=end`: in the statement that holds it, or before the loan's end.
+fn leaves_alone(em: &mut Em, u: &Uses, j: u32, path: &Path, first: u32, end: u32) -> bool:
+    b := em.b
+    k := usize(j)
+    t := b.tags[k]
+    if harmless(t):
+        return true
+    if t == tag.CALL:
+        return u.quiet.contains_key(&j)
+    if t == tag.READ:
+        return b.b[k] != READ_MOVE || !path.holds(&view(&*b, b.a[k]).root)
+    if t == tag.REF:
+        # A reference that takes its local's count empties the local.
+        if b.b[k] & REF_MUT != 0:
+            return false
+        return b.b[k] & REF_TAKES == 0 || !path.holds(&view(&*b, b.a[k]).root)
+    if t == tag.STORE:
+        p := view(&*b, b.a[k])
+        return p.local().is_some() && !path.holds(&p.root) && !p.has_deref(&*b)
+    if t == tag.RETAIN:
+        return b.ty[usize(b.a[k])] == u32(STRING)
+    if t == tag.DROP:
+        root := view(&*b, b.a[k]).root
+        if !path.holds(&root):
+            return true
+        return match root:
+            .Value(v) => drops_only_a_ref(&*b, v) || !em.needs_drop(em.ty_of(v))
+            _ => false
+    if t == tag.SCOPE:
+        return b.b[k] == NONE || b.record_len(b.b[k]) == 0
+    if t == tag.BREAK || t == tag.CONTINUE:
+        return match b.label_inst.get(usize(b.a[k])):
+            .Some(to) => first <= to && to <= end
+            .None => false
+    if t == tag.INTRINSIC:
+        what := b.a[k]
+        return (
+            what == tag.I_STR_INDEX
+            || what == tag.I_STR_CONCAT
+            || what == tag.I_STR_EQ
+            || what == tag.I_TAG_MAP
+        )
+    false
+
+# The tags that write nothing and take no count of a place.
+fn harmless(t: u8) -> bool:
+    (
+        t == tag.RELEASE
+        || t == tag.PRIM
+        || t == tag.IS
+        || t == tag.COERCE
+        || t == tag.NEW_STRUCT
+        || t == tag.COPY_STRUCT
+        || t == tag.NEW_VARIANT
+        || t == tag.NEW_TUPLE
+        || t == tag.ITEM_REF
+        || t == tag.REF_IDENTITY
+        || t == tag.BLOCK
+        || t == tag.IF
+        || t == tag.AND
+        || t == tag.OR
+        || t == tag.MATCH
+        || t == tag.SWITCH_TAG
+        || t == tag.SWITCH_INT
+        || t == tag.TO_ARM
+        || t == tag.UNREACHABLE
+        || t == tag.LOAN_END
+    )
+
+# Whether dropping value `v` leaves its referent's local holding it: a `Ref`
+# of a local that takes no count of the local's.
+fn drops_only_a_ref(b: &Body, v: u32) -> bool:
+    let at = v
+    while !is_const(at) && b.same_value_coercion(usize(at)):
+        at = b.a[usize(at)]
+    if is_const(at) || b.tags[usize(at)] != tag.REF || b.b[usize(at)] & REF_TAKES != 0:
+        return false
+    view(b, b.a[usize(at)]).local().is_some()
+
+# The statements that run from origin `o` to `end`, as rows of a block and
+# the positions `from..to` there: those after `o` in each block around it, up
+# to the block that holds `end`, and there those up to `end`. `.None` when
+# `end` is in no block around `o`. Cost: the blocks around `o`.
+fn span(b: &Body, topo: &Topology, o: u32, end: u32) -> List[(u32, u32, u32)]?:
+    last := topo.blk[usize(end)]
+    let mut out: List[(u32, u32, u32)] = []
+    let x = o
+    while true:
+        if b.tags[usize(x)] == tag.BLOCK:
+            x = topo.owner[usize(x)]
+            if x == NONE:
+                return .None
+            continue
+        blk := topo.blk[usize(x)]
+        if blk == NONE || b.tags[usize(blk)] != tag.BLOCK:
+            return .None
+        from := topo.pos[usize(x)] + 1
+        if blk == last:
+            to := topo.pos[usize(end)]
+            if to < from:
+                return .None
+            out.push((blk, from, to))
+            return .Some(out)
+        out.push((blk, from, word(b.record_len(b.a[usize(blk)]))))
+        x = blk
+    .None
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.emitter.em_of_body
+    use pkg.emit.request.{BodyCalls, Call}
+    use pkg.emit.facts.facts
+    use pkg.own.draft.{Draft, draft}
+    use pkg.tir.body.READ_COPY
+    use pkg.types.pool.{BOOL, I32, VOID}
+
+    ## What runs between a reference into a pointer's target and its end.
+    enum Between:
+        Nothing
+        ## A call that writes no memory, and one that may.
+        Quiet
+        Writes
+        ## A call that is given the reference and returns one.
+        Escapes
+
+    ## The origins of the short loans of a body that makes `loans` of them.
+    fn short_origins(between: Between, loans: u32) -> (usize, u64):
+        # The first counted reference that a fresh pool makes.
+        let mut em = em_of_body(Body { item: 0, kind: 0 })
+        reference := em.link.cx.pool.reference(u32(I32), false, true)
+        let mut d = draft()
+        p := d.param(reference)
+        let mut origins: List[u32] = []
+        let mut quiet: List[u32] = []
+        for _ in 0..loans:
+            from := d.copy(p, reference)
+            origin := d.call(7, [from], reference)
+            origins.push(origin)
+            match between:
+                .Nothing => pass
+                .Quiet => quiet.push(d.call(8, [], u32(VOID)))
+                .Writes => _ := d.call(8, [], u32(VOID))
+                .Escapes => _ := d.call(9, [origin], reference)
+            _ := d.of(origin, [.Deref], READ_COPY, u32(I32))
+            _ := d.drop_value(origin)
+        em.b = box(d.body())
+        em.facts = box(facts(&*em.b, &[]))
+        em.link.body_calls = [BodyCalls { owned: [], kept: [], quiet }]
+        let mut calls: Map[u32, Target] = {}
+        for o in &origins:
+            let kind: CallKind = .Intrinsic("ptr_ref", [])
+            calls[*o] = .Call(Call { ret: reference, lends: 0, kind })
+        em.calls = box(calls)
+        before := em.steps
+        bind(&mut em)
+        (em.short_origins.numbers().len(), em.steps - before)
+
+    it("a reference that ends before a write takes no count"):
+        assert_equal(short_origins(.Nothing, 1)._0, 1)
+        assert_equal(short_origins(.Quiet, 1)._0, 1)
+
+    it("a call that may write, or that may keep the reference, needs its count"):
+        assert_equal(short_origins(.Writes, 1)._0, 0)
+        assert_equal(short_origins(.Escapes, 1)._0, 0)
+
+    it("follows many loans of one body in steps linear in them"):
+        let (few, base) = short_origins(.Quiet, 100)
+        let (many, steps) = short_origins(.Quiet, 1000)
+        assert_equal((few, many), (100, 1000))
+        assert(steps <= base * 11)

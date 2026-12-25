@@ -291,7 +291,7 @@ pub fn read(em: &mut Em, i: u32, k: u32) -> Result[void, string]:
     em.store(i)
 
 ## How far past a lookup the `&dyn` a `$.use` makes of it lies, and whether
-## one does (`own::retains::provider_view`): it borrows the provider, which
+## one does (`pkg.own.retains`): it borrows the provider, which
 ## the caller holds.
 let VIEW_WINDOW: usize = 5
 

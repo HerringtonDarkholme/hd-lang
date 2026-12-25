@@ -859,7 +859,7 @@ shims of the parts that have their own. A heap object's release glue
     (`InstanceTable::lent`), as Swift SIL fixes `@owned` and `@guaranteed`
     on each apply operand before IRGen: emission reads only those.
     The boundary rows take back what that costs where they can
-    (`hd_tir::own::boundary::plan`, after collection): a
+    (`selfhost/src/emit/boundary.hd`): a
     function parameter an instance receives borrowed, which the body never
     stores, addresses or captures, and whose every read of all of it lends
     or is an argument a direct callee borrows at this instance too, takes

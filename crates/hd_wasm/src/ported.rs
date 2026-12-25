@@ -40,8 +40,7 @@ use hd_layout::rows::Row;
 use hd_mono::dyn_graph::DynPaths;
 use hd_mono::{Sub, Target, TargetKind};
 use hd_tir::ir::{Body, Callee as IrCallee, Coercion, PlaceRoot, Proj, Tag};
-use hd_tir::own::Reason;
-use hd_tir::own::boundary::{Boundary, Entry};
+use hd_tir::own::Pass;
 use hd_tir::own::pointer::Crossed;
 use hd_types::wire::{TableWriter, Tables};
 use hd_types::{AdtId, InternPool, Ty, TyData, TyList};
@@ -52,7 +51,7 @@ use crate::module::{Address, InitValue, Module, ShimRequest};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 
 /// The bits of a link's options word.
 pub mod options {
@@ -137,6 +136,67 @@ impl ByAddress {
     }
 }
 
+/// What a body's calls do with counts and memory, which their callees'
+/// declarations and summaries say. The emitter decides what each value and
+/// parameter does with its count from these (`selfhost/src/emit/boundary.hd`).
+/// Each list is in instruction order.
+#[derive(Default)]
+struct BodyCalls {
+    /// Each argument a call takes with its count, by the call and the
+    /// argument's position.
+    owned: Vec<(u32, u32)>,
+    /// In a build that names its counts: those of them whose thin counts
+    /// stay with the caller, as a function value's may.
+    kept: Vec<(u32, u32)>,
+    /// The calls that write no memory their caller can reach, of a body that
+    /// refers to a pointer's target or of a build that names its counts: only
+    /// a short loan and the reason of a copy depend on them.
+    quiet: Vec<u32>,
+}
+
+impl BodyCalls {
+    /// The calls of `b`; `named`: the build names its counts. Cost: one pass
+    /// over the tags, and one question for each argument.
+    fn of(input: &Input<'_>, b: &Body, named: bool) -> Self {
+        let cx = input.own_cx;
+        let mut out = Self::default();
+        let mut refers = named;
+        let mut called = Vec::new();
+        for (i, tag) in (0..=u32::MAX).zip(&b.tags) {
+            let at = i as usize;
+            if !matches!(tag, Tag::Call | Tag::Await | Tag::CallValue) {
+                continue;
+            }
+            let n = b.call_args(at).len();
+            if *tag == Tag::CallValue {
+                let value = b.value_ty(b.data[at][0]).unwrap_or(Ty::POISON);
+                for k in (0..n).filter(|&k| cx.pass_value(value, k, n) == Pass::Owned) {
+                    out.owned.push((i, hd_tir::ir::u32_of(k)));
+                    if named && cx.function_lends_counts(value, k, n) {
+                        out.kept.push((i, hd_tir::ir::u32_of(k)));
+                    }
+                }
+                continue;
+            }
+            let Some(callee) = b.callee(at) else { continue };
+            for k in (0..n).filter(|&k| cx.pass(&callee, k, n) == Pass::Owned) {
+                out.owned.push((i, hd_tir::ir::u32_of(k)));
+            }
+            if *tag == Tag::Call {
+                refers |= cx.pointer_ref(&callee);
+                called.push((i, callee));
+            }
+        }
+        if refers {
+            out.quiet = (called.iter())
+                .filter(|(_, callee)| !cx.may_write(callee))
+                .map(|(i, _)| *i)
+                .collect();
+        }
+        out
+    }
+}
+
 /// One instance to emit.
 struct Inst {
     key: Hash128,
@@ -148,8 +208,6 @@ struct Inst {
     flags: u32,
     /// The parameters it receives lent.
     lends: u64,
-    /// Its ownership boundary among [`Link::boundaries`].
-    boundary: Option<u32>,
     ret: Ty,
     args: Vec<Ty>,
     /// With origins: each argument's printed name.
@@ -267,7 +325,9 @@ pub struct Link<'a> {
     /// The vtable walks of each body's coercions: a function of its types
     /// and the slots the program keeps.
     body_paths: Vec<Paths>,
-    boundaries: Vec<std::sync::Arc<Boundary>>,
+    /// What each body's calls do with counts and memory, with what answering
+    /// it read, which every instance of the body reads.
+    body_calls: Vec<(BodyCalls, crate::SummaryReads)>,
     /// Each with what making its row read, which every caller's part reads.
     callees: Vec<(Callee, crate::SummaryReads)>,
     callee_at: HashMap<(Hash128, TyList), u32>,
@@ -287,9 +347,6 @@ pub struct Link<'a> {
     /// The name of each type a type test or `TypeId` names, and the name
     /// it shows.
     type_ids: Vec<(Ty, String, String)>,
-    /// In a build that names its counts, by body, why each value read as a
-    /// copy is copied (`hd_tir::own::copy_reasons`).
-    copy_reasons: Vec<Vec<(u32, Reason)>>,
     /// With origins, what development tools read of each type.
     shown: Vec<Shown>,
     /// The runtime's test for a collection that traces a frame.
@@ -323,8 +380,6 @@ struct Making<'i, 'a> {
     loans: HashMap<InstId, Loans>,
     /// Each body's number, by its group.
     bodies: HashMap<usize, u32>,
-    /// Each boundary's number, by its address.
-    boundaries: HashMap<usize, u32>,
     /// The vtable walks from each trait value type.
     walks: HashMap<Ty, DynPaths>,
 }
@@ -524,7 +579,6 @@ impl<'a> Link<'a> {
             groups,
             loans: loans(m),
             bodies: HashMap::default(),
-            boundaries: HashMap::default(),
             walks: HashMap::default(),
         };
         for &id in ids {
@@ -541,9 +595,6 @@ impl<'a> Link<'a> {
         link.key_ids = link.key_ids(input);
         link.type_ids = link.type_ids(input);
         link.rows = link.layouts(input);
-        if link.options & (options::ORIGINS | options::CHECKED) != 0 {
-            link.copy_reasons = link.bodies.iter().map(|b| copy_reasons(input, b)).collect();
-        }
         link.shown = link.shown(input);
         link
     }
@@ -642,7 +693,7 @@ impl<'a> Link<'a> {
             rows: Vec::new(),
             bodies: Vec::new(),
             body_paths: Vec::new(),
-            boundaries: Vec::new(),
+            body_calls: Vec::new(),
             callees: Vec::new(),
             callee_at: HashMap::default(),
             reads: HashMap::default(),
@@ -652,7 +703,6 @@ impl<'a> Link<'a> {
             fn_rows: Vec::new(),
             key_ids: Vec::new(),
             type_ids: Vec::new(),
-            copy_reasons: Vec::new(),
             shown: Vec::new(),
             marking: input.runtime.cycle.marking,
             insts: Vec::new(),
@@ -737,7 +787,6 @@ impl<'a> Link<'a> {
             sub: sub.map_or(0, u32::from),
             flags: item_flags(input, m, id, key, item),
             lends: t.lent(id) | hd_mono::defaults::promoted_mask(&t.defaults[id.idx()]),
-            boundary: None,
             ret,
             args: input.pool.list_items(args).to_vec(),
             shown_args: self.shown_args(input, args),
@@ -784,8 +833,9 @@ impl<'a> Link<'a> {
         }
         let Some(at) = at else { return inst };
         inst.body = Some(self.body(making, at));
-        inst.boundary = (input.boundary)(id)
-            .map(|plan| self.boundary(making, plan.boundary(input, groups.distinct[at])));
+        if let Some(reads) = (input.settling)(id) {
+            crate::absorb(input, &reads);
+        }
         inst.calls = calls.iter().map(|(&i, c)| (i, c.clone())).collect();
         inst.calls.sort_stable_by_key(|c| c.0);
         self.callees(input, m, &inst.calls, reads);
@@ -808,7 +858,6 @@ impl<'a> Link<'a> {
         let at = crate::emit::required(groups.index(id), "an adapter's call body");
         let b = groups.distinct[at];
         let call = crate::emit::CallBody::of(input, id, b);
-        let plan = call.boundary(input, id, b, target.clone());
         let item = input.collected.table.item[id.idx()];
         let mut inst = Inst {
             key: call.key,
@@ -817,7 +866,6 @@ impl<'a> Link<'a> {
             sub: 0,
             flags: of.flags & (flags::SUSPENDS | flags::ROW_PARAMS),
             lends: 0,
-            boundary: Some(self.boundary(making, plan)),
             ret: call.cold.unwrap_or(call.ret),
             args: of.args.clone(),
             shown_args: of.shown_args.clone(),
@@ -837,26 +885,26 @@ impl<'a> Link<'a> {
         inst
     }
 
-    /// The number of the link's distinct body `at`.
+    /// The number of the link's distinct body `at`. The part being made
+    /// reads what the program answered of the body's calls.
     fn body(&mut self, making: &mut Making<'_, 'a>, at: usize) -> u32 {
-        if let Some(&known) = making.bodies.get(&at) {
-            return known;
-        }
-        let b = making.groups.distinct[at];
-        self.bodies.push(b);
-        self.body_paths.push(making.coercions(b));
-        let number = hd_tir::ir::u32_of(self.bodies.len() - 1);
-        making.bodies.insert(at, number);
+        let number = if let Some(&known) = making.bodies.get(&at) {
+            known
+        } else {
+            let b = making.groups.distinct[at];
+            let named = self.options & (options::ORIGINS | options::CHECKED) != 0;
+            self.bodies.push(b);
+            self.body_paths.push(making.coercions(b));
+            self.body_calls.push(crate::recorded(making.input, || {
+                crate::work::body_calls();
+                BodyCalls::of(making.input, b, named)
+            }));
+            let number = hd_tir::ir::u32_of(self.bodies.len() - 1);
+            making.bodies.insert(at, number);
+            number
+        };
+        crate::absorb(making.input, &self.body_calls[number as usize].1);
         number
-    }
-
-    /// The number of boundary `plan`.
-    fn boundary(&mut self, making: &mut Making<'_, 'a>, plan: std::sync::Arc<Boundary>) -> u32 {
-        let at = std::sync::Arc::as_ptr(&plan) as usize;
-        *making.boundaries.entry(at).or_insert_with(|| {
-            self.boundaries.push(plan);
-            hd_tir::ir::u32_of(self.boundaries.len() - 1)
-        })
     }
 
     /// Adds what `calls` reach to the link's tables.
@@ -1099,9 +1147,10 @@ impl<'a> Link<'a> {
         for paths in &self.body_paths {
             paths.put(&mut o);
         }
-        o.w.len_of(&self.boundaries);
-        for b in &self.boundaries {
-            put_boundary(b, &mut o);
+        for (calls, _) in &self.body_calls {
+            calls.owned.put(&mut o);
+            calls.kept.put(&mut o);
+            calls.quiet.put(&mut o);
         }
         o.w.len_of(&self.callees);
         for (c, _) in &self.callees {
@@ -1154,14 +1203,6 @@ impl<'a> Link<'a> {
             t.put(&mut o);
             o.w.str(name);
             o.w.str(shown);
-        }
-        o.w.len_of(&self.copy_reasons);
-        for reasons in &self.copy_reasons {
-            o.w.len_of(reasons);
-            for (value, reason) in reasons {
-                o.w.u32(*value);
-                reason.put(&mut o);
-            }
         }
         o.w.len_of(&self.shown);
         for shown in &self.shown {
@@ -1234,7 +1275,6 @@ impl<'a> Link<'a> {
         i.sub.put(o);
         i.flags.put(o);
         i.lends.put(o);
-        i.boundary.put(o);
         i.ret.put(o);
         i.args.put(o);
         i.shown_args.put(o);
@@ -1365,17 +1405,6 @@ impl<'a> Link<'a> {
             }
         }
     }
-}
-
-/// Why each value of `b` read as a copy is copied, for the counts a checked
-/// build and development tools name.
-fn copy_reasons(input: &Input<'_>, b: &Body) -> Vec<(u32, Reason)> {
-    let mut found = Vec::new();
-    hd_tir::own::copy_reasons(b, &hd_tir::ir::Topology::new(b), input.own_cx, &mut found);
-    (0u32..)
-        .zip(found)
-        .filter_map(|(i, reason)| Some((i, reason?)))
-        .collect()
 }
 
 /// The link pass's loan tables by instance. Cost: O(their rows), sorted
@@ -1750,40 +1779,6 @@ fn item_flags(input: &Input<'_>, m: &Module, id: InstId, key: Hash128, item: Def
     .into_iter()
     .filter(|f| f.0)
     .fold(0, |all, f| all | f.1)
-}
-
-/// A body's boundary: who consumes each value, then what each sub-body
-/// borrows, lends and does at its entry. The end of a short loan is a
-/// statement of the body, so its record leaves that out.
-fn put_boundary(b: &Boundary, o: &mut Out) {
-    b.consumers.put(o);
-    o.w.len_of(&b.subs);
-    for s in &b.subs {
-        s.borrowed.put(o);
-        s.loans.put(o);
-        s.promoted.put(o);
-        o.w.len_of(&s.short);
-        for m in &s.short {
-            m.origin.put(o);
-            m.values.put(o);
-            m.locals.put(o);
-        }
-        o.w.len_of(&s.entry);
-        for (l, entry) in &s.entry {
-            l.put(o);
-            match entry {
-                Entry::Lent => o.w.u8(0),
-                Entry::Retain(reason) => {
-                    o.w.u8(1);
-                    reason.put(o);
-                }
-                Entry::Transfer(reason) => {
-                    o.w.u8(2);
-                    reason.put(o);
-                }
-            }
-        }
-    }
 }
 
 /// A link's request, and the instances it could not ask for: their bodies

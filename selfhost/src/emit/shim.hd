@@ -10,13 +10,12 @@
 ## Cost: each shim once, and the types under it once per portion.
 use pkg.emit.count.{CELL_DROP, RETAIN}
 use pkg.emit.emitter.Em
-use pkg.emit.facts.facts
-use pkg.emit.request.{Boundary, Call, Entry, Inst, SubBoundary, Target}
+use pkg.emit.request.{Call, Inst, Target}
 use pkg.emit.unit.{ShimRequest, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.layout.shims.{Request, Way, shim}
-use pkg.tir.body.{Body, READ_BORROW}
-use pkg.tir.tag.{CALL, READ}
+use pkg.tir.body.Body
+use pkg.tir.tag.CALL
 use pkg.types.pool.VOID
 
 ## The units of the shims `asked` names, in order, then of each one they
@@ -46,10 +45,7 @@ fn unit(em: &mut Em, ask: &ShimRequest) -> Result[Unit, string]:
         return .Err("a count shim of a type that counts one address or none")
     name := "${em.link.paths.display(b.item)}#0"
     let mut calls: Map[u32, Target] = {}
-    let mut loans: List[u32] = []
     for i in 0..b.len():
-        if b.tags[i] == READ && b.b[i] == READ_BORROW:
-            loans.push(u32(i))
         if b.tags[i] != CALL:
             continue
         # A shim calls only its type's `Drop` hooks.
@@ -61,15 +57,6 @@ fn unit(em: &mut Em, ask: &ShimRequest) -> Result[Unit, string]:
     # Nothing reads a shim's body after its unit, so all of them take the
     # one place past the link's.
     at := em.link.body_count()
-    param := u64(facts(&b).params[0])
-    rows := SubBoundary {
-        borrowed: [],
-        loans,
-        promoted: [],
-        short: [],
-        entry: [(param, Entry.Lent)],
-    }
-    em.link.boundaries.push(box(Boundary { consumers: [], subs: [rows] }))
     em.lend_body(at, b)
     let mut inst = Inst.of_body(name, at, u32(VOID))
     inst.key = ask.key
@@ -78,11 +65,9 @@ fn unit(em: &mut Em, ask: &ShimRequest) -> Result[Unit, string]:
     match em.link.shown.get(&ask.ty):
         .Some(shown) => inst.shown_args = [shown.name]
         .None => pass
-    inst.boundary = .Some(u32(em.link.boundaries.len() - 1))
     inst.calls = calls
     made := em.instance(inst, .None)
     em.drop_body(at)
-    _ := em.link.boundaries.pop()
     made
 
 ## The body of shim `ask`.
@@ -155,7 +140,7 @@ tests:
                         .Err(why) => assert_equal(why.clone(), "")
                 assert_equal(ops / usize(depth) < 200, true)
                 # Nothing of a shim's body outlives its unit.
-                assert_equal(em.link.boundaries.len(), 0)
+                assert_equal(em.held_bodies(), 0)
 
     it("opens a nested tuple in locals in steps linear in its levels"):
         let mut each: List[u64] = []
