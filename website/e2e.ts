@@ -361,7 +361,7 @@ try {
     try {
       run(scratch, "new", "--lib", "--vcs", "none", "shop");
       await cp(
-        join(import.meta.dirname, "../crates/hd_doc/tests/fixtures/navigation/src"),
+        join(import.meta.dirname, "../crates/hd_command/doc-ui/fixtures/packages/navigation/src"),
         join(root, "src"),
         { recursive: true },
       );
@@ -488,7 +488,7 @@ try {
         timeout: 120000,
       });
       await cp(
-        join(import.meta.dirname, "../crates/hd_doc/tests/fixtures/lifecycle"),
+        join(import.meta.dirname, "../crates/hd_command/doc-ui/fixtures/packages/lifecycle"),
         join(root, "src"),
         { recursive: true },
       );

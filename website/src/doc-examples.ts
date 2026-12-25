@@ -8,7 +8,7 @@ import {
   granted,
   runnable,
   type Example,
-} from "../../crates/hd_doc/ui/src/examples.ts";
+} from "../../crates/hd_command/doc-ui/src/examples.ts";
 import { instantiateCompiler } from "../playground/src/compiler-host.ts";
 import {
   compileRequest,

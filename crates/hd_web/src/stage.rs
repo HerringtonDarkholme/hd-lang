@@ -1,8 +1,9 @@
-//! The stages of the page's compiler: the modules that `hd_stages` holds,
-//! which the page runs beside this one (`compiler-host.ts`), since a Wasm
-//! module cannot run another.
+//! The stages of the page's compiler, for a build and for the editor's
+//! documentation: modules that `hd_stages` holds packed, which the page runs
+//! beside this one (`compiler-host.ts`), since a Wasm module cannot run
+//! another.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use hd_driver::selfhost::{self, Front, Ported, StageRunner};
 use hd_stages::Program;
@@ -17,13 +18,17 @@ struct Page {
     run: Run,
 }
 
-/// Selects the stages for the rest of the process.
+/// Selects the stages and the page that runs them for the rest of the
+/// process.
 ///
 /// # Errors
 /// This build lacks one, or some are selected already.
 pub fn install(run: Run) -> Result<(), String> {
     let (syntax, code) = (hd_stages::packed::PAGE_SYNTAX?, hd_stages::packed::CODE?);
     let page = Arc::new(Page { syntax, code, run });
+    if !select(run) {
+        return Err("a page is selected already".to_owned());
+    }
     selfhost::install(
         page,
         &[
@@ -31,6 +36,24 @@ pub fn install(run: Run) -> Result<(), String> {
             (Ported::Code, hd_base::hash128(code)),
         ],
     )
+}
+
+static RUN: OnceLock<Run> = OnceLock::new();
+
+/// Has `run` run the documentation's stage, unless a page is selected
+/// already. Native tests, whose parser is Rust's, select only this.
+pub fn select(run: Run) -> bool {
+    RUN.set(run).is_ok()
+}
+
+/// The answer of the documentation's stage to `job`
+/// (`hd_lsp::documentation`).
+///
+/// # Errors
+/// This build has no stage, or it failed.
+pub fn documentation(job: &[u8]) -> Result<Vec<u8>, String> {
+    let run = RUN.get().ok_or_else(|| absent("doc"))?;
+    answered("doc", &run(hd_stages::packed::PAGE_DOC?, job))
 }
 
 impl StageRunner for Page {

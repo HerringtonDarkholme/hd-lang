@@ -606,7 +606,7 @@ jobs:
             base="$(git merge-base HEAD origin/main)"
           fi
           # Use the whole branch diff, including doc comments removed from std.
-          if ! git diff --quiet "$base" HEAD -- website/ crates/hd_doc/ ||
+          if ! git diff --quiet "$base" HEAD -- website/ crates/hd_command/doc-ui/ selfhost/src/doc/ ||
              ! git diff --quiet -G '^[[:space:]]*##' "$base" HEAD -- lib/std/; then
             echo "site=true" >> "$GITHUB_OUTPUT"
           fi

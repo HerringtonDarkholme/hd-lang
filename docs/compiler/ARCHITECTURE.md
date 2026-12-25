@@ -97,7 +97,8 @@ Tools and front ends:
 - `selfhost/src/fmt`: the formatter, an hd program that `hd_stages` holds.
 - `selfhost/src/diag`: the words of what `hd` reports and the rounds of
   `--fix`, another such program.
-- `hd_doc`: documentation pages for `hd doc`.
+- `selfhost/src/doc`: the pages of `hd doc` and the editor's hover text, an
+  hd program that `hd_stages` holds.
 - `hd_lsp`: the language server's core, with no I/O, behind `hd lsp`.
   [DESIGN.md](../../crates/hd_lsp/DESIGN.md)
 - `hd_web`: the playground's compile session for `wasm32`, over an

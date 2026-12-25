@@ -1,12 +1,11 @@
-## One module's Markdown page, built from its source, the package's
-## re-export index and its trait implementations (`hd_doc::module_page`,
-## the Markdown half): the items by kind group, inlined re-exports under
-## their public names, and the index of re-exports whose declarations are on
-## other pages (`cli.doc.page.exports`, `cli.doc.reexport.inline`).
+## What one module's page shows, read from its source, the package's
+## re-export index and its trait implementations, and its Markdown: the
+## items by kind group, inlined re-exports under their public names, and
+## the index of re-exports whose declarations are on other pages (`cli.doc.page.exports`, `cli.doc.reexport.inline`).
 use std.collections.Set
-use pkg.doc.exports.{Exports, Package, module_path}
+use pkg.doc.exports.{Exports, Package, Reexport}
 use pkg.doc.items.{ImplHead, Item, items}
-use pkg.doc.md.{Cx, Page, badge_of, kind_of, module_page, plain}
+use pkg.doc.md.{Content, Entry, Page, kind_of, module_page, plain}
 use pkg.doc.text.{module_doc_text, shown_name, summary}
 
 ## The page groups in the order every format lists them
@@ -23,12 +22,9 @@ pub fn groups() -> List[(string, string)]:
     ]
 
 ## A documentation text with its shortcuts named as the command line takes
-## them, resolved in `module` (`Cx::both`, Markdown half).
+## them, resolved in `module` for `hd doc NAME`.
 pub fn render_in(ex: *mut Exports, module: string, text: string) -> string:
     plain(text, fn(name): ex.source_name(module, name))
-
-fn cx_of(ex: *mut Exports, module: string) -> Cx:
-    Cx { render: fn(text): render_in(ex, module, text) }
 
 ## What building a module's page gives: the page and the summary of the
 ## module's documentation.
@@ -36,11 +32,32 @@ pub struct Built:
     pub page: Page
     pub summary: string
 
-## The Markdown page of module `full` (`shop.text`, `std.text`). `foreign`
-## marks a std module, whose path is already its full path.
+## The Markdown page of module `full` (`shop.text`, `std.text`) as `hd doc
+## NAME` prints it. `foreign` marks a std module, whose path is already its
+## full path.
 pub fn module_markdown(ex: *mut Exports, p: &Package, full: string, foreign: bool) -> Built:
-    let .Some(r) = ex.reader_of(full.clone()) else:
-        return Built { page: Page {}, summary: "" }
+    let .Some(c) = content(ex, p, full, foreign) else:
+        return Built { page: Page.new(), summary: "" }
+    page := markdown(ex, p, &c, fn(module, text): render_in(ex, module, text))
+    Built { page, summary: summary(c.doc.clone()) }
+
+## The Markdown page of `c`, whose texts `render` turns into Markdown, by
+## the module they are from.
+pub fn markdown(
+    ex: *mut Exports,
+    p: &Package,
+    c: &Content,
+    render: fn(string, string) -> string,
+) -> Page:
+    let mut page = module_page(ex.argument(c.full.clone()), c, render)
+    page.add(index_md(ex, p, c.full.clone(), render))
+    page.done()
+    page
+
+## What the page of module `full` shows, read from its source. None when
+## there is none.
+pub fn content(ex: *mut Exports, p: &Package, full: string, foreign: bool) -> Content?:
+    r := ex.reader_of(full.clone())?
     let std = foreign || p.root == "std"
     let mut listed: List[(string, Item)] = [for it in items(&*r, p.private, std) => (
         full.clone(),
@@ -74,9 +91,7 @@ pub fn module_markdown(ex: *mut Exports, p: &Package, full: string, foreign: boo
             m.doc = ex.expand_doc(entry._0.clone(), m.doc.clone())
     # The kind groups order the page, and a declaration that cfg arms
     # repeat has one entry.
-    let mut ordered: List[Item] = []
-    let mut cxs: List[Cx] = []
-    let mut impls: List[List[ImplHead]] = []
+    let mut entries: List[Entry] = []
     let mut seen: Set[string] = Set::new()
     for (kind, _) in groups():
         for (source, it) in &listed:
@@ -91,50 +106,41 @@ pub fn module_markdown(ex: *mut Exports, p: &Package, full: string, foreign: boo
                         .Some(found) => lines = found.clone()
                         .None => pass
                 .None => pass
-            ordered.push(it.clone())
-            cxs.push(cx_of(ex, source.clone()))
-            impls.push(lines)
-    top := cx_of(ex, full.clone())
-    let mut page = module_page(
-        ex.argument(full.clone()),
-        module_doc.clone(),
-        &r.marks(0),
-        &ordered,
-        &impls,
-        &top,
-        &cxs,
-    )
-    page.md += index_md(ex, p, full.clone(), &top)
-    Built { page, summary: summary(module_doc) }
+            entries.push(Entry { source: source.clone(), kind, item: it.clone(), impls: lines })
+    .Some(Content { full, doc: module_doc, marks: r.marks(0), entries })
+
+## The re-exports of module `full` whose declarations are on other pages.
+pub fn others(ex: *mut Exports, p: &Package, full: string) -> List[Reexport]:
+    let mut out: List[Reexport] = []
+    for e in ex.items(full.clone()):
+        own := e.found && in_package(p, e.module.clone())
+        home := if own: ex.home(e.module.clone(), e.name.clone()) else: .None
+        if home != .Some((full.clone(), e.public.clone())):
+            out.push(e)
+    out
+
+## Whether `module` is one of the package's.
+pub fn in_package(p: &Package, module: string) -> bool:
+    module == p.root || module.starts_with("${p.root}.")
 
 ## The Markdown index of a page: the re-exports whose declarations are on
 ## other pages, under their kind (`cli.doc.page.index`), and the child
 ## modules.
-fn index_md(ex: *mut Exports, p: &Package, full: string, top: &Cx) -> string:
+fn index_md(
+    ex: *mut Exports,
+    p: &Package,
+    full: string,
+    render: fn(string, string) -> string,
+) -> string:
     below := "${p.root}."
     let mut rows: List[(string, string, string)] = []
-    for (code, path, sum, _) in ex.modules(full.clone()):
-        if !ex.published(path.clone()):
-            continue
-        if !path.starts_with(below):
-            continue
-        rows.push(("module", ex.argument(path.clone()), render_in(ex, path.clone(), sum)))
-    for e in ex.items(full.clone()):
-        own := e.found && (e.module == p.root || e.module.starts_with(below))
-        sum := ex.summary_of(e.module.clone(), e.name.clone())
-        if own:
-            match ex.home(e.module.clone(), e.name.clone()):
-                .Some((at, alias)) =>
-                    if at == full && alias == e.public:
-                        continue
-                .None => pass
-        let mut kind = "item"
-        let mut text = "re-export of `${e.module}.${e.name}`"
-        match sum:
-            .Some((badge, s)) =>
-                kind = badge
-                text = render_in(ex, e.module.clone(), s)
-            .None => pass
+    for (_, path, sum, _) in ex.modules(full.clone()):
+        if ex.published(path.clone()) && path.starts_with(below):
+            rows.push(("module", ex.argument(path.clone()), render(path.clone(), sum)))
+    for e in others(ex, p, full.clone()):
+        let (kind, text) = match ex.summary_of(e.module.clone(), e.name.clone()):
+            .Some((badge, s)) => (badge, render(e.module.clone(), s))
+            .None => ("item", "re-export of `${e.module}.${e.name}`")
         rows.push((kind, "${ex.argument(full.clone())}.${e.public}", text))
     let mut out = ""
     let mut titles: List[(string, string)] = [("item", "Re-exports"), ("module", "Modules")]

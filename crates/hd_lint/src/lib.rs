@@ -248,7 +248,7 @@ fn unbound_disposable(event: &Event<'_>, cx: &Cx<'_>, out: &mut DiagBuf) {
 }
 
 /// The policy-selected diagnostic for a documentation link which resolved
-/// to no documented item. Link resolution stays in `hd_doc`; this crate owns
+/// to no documented item. Link resolution stays in the documentation's stage; this crate owns
 /// the lint's stable code, message and level.
 #[must_use]
 pub fn broken_doc_link(policy: Policy, name: &str, private: bool) -> Option<Diag> {

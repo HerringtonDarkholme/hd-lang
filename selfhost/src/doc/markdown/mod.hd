@@ -1,0 +1,165 @@
+## CommonMark with GitHub's tables and strikethrough, for documentation
+## text (`cli.doc.markdown`): a document as events, and events as HTML.
+use pkg.doc.markdown.blocks.{Block, BlockKind, Blocks, blocks_of, cells, content}
+use pkg.doc.markdown.inlines.inlines
+use pkg.doc.markdown.scan.{References, text_of}
+
+pub use self.event.{Align, Event, Spanned, Tag}
+pub use self.html.{escape_href, write_html}
+pub use self.{blocks, entities, event, html, inlines, punctuation, scan}
+
+# What is left to write of a document: a block, or the end of one.
+enum Work:
+    # A block, and whether it stands in a tight list, where a paragraph is
+    # its text alone.
+    Open(id: usize, tight: bool)
+    Close(event: Spanned)
+
+## The events of `text`. With `extended`, GitHub's tables and strikethrough
+## too. Cost: linear in the text and
+## in the empty cells that tables fill; nothing recurses, so blocks may nest as
+## deep as the text has them.
+pub fn events(text: string, extended: bool) -> List[Spanned]:
+    b := box(text.to_utf8())
+    references := box(References.new())
+    let mut parsed = blocks_of(b, references, extended)
+    links := box(parsed.links.clone())
+    let mut out: List[Spanned] = []
+    let mut work: List[Work] = [.Open(0, false)]
+    while true:
+        let .Some(next) = work.pop() else:
+            break
+        match next:
+            .Close(event) => out.push(event)
+            .Open(id, tight) =>
+                block := &parsed.blocks[id]
+                let (lo, hi) = (block.lo, block.hi)
+                text := content(b, block)
+                let tag: Tag? = match block.kind:
+                    .Document => .None
+                    .Quote => .Some(.Quote)
+                    .List => .Some(.List(block.start))
+                    .Item => .Some(.Item)
+                    .Paragraph =>
+                        # Link definitions show nothing.
+                        if tight || block.skip >= text.bytes.len(): .None else: .Some(.Paragraph)
+                    .Heading => .Some(.Heading(block.level))
+                    .Code => .Some(.CodeBlock(block.info.clone()))
+                    .Html => .Some(.HtmlBlock)
+                    .Rule =>
+                        out.push(Spanned { event: .Rule, lo, hi })
+                        .None
+                    .Table => .Some(.Table(block.columns.clone()))
+                match &tag:
+                    .Some(tag) =>
+                        out.push(Spanned { event: .Start(tag.clone()), lo, hi })
+                        work.push(.Close(Spanned { event: .End(tag.clone()), lo: hi, hi }))
+                    .None => pass
+                let within = tight
+                if block.kind == .List:
+                    within = !block.loose
+                else if block.kind != .Item:
+                    within = false
+                for k in 0..block.children.len():
+                    work.push(.Open(block.children[block.children.len() - 1 - k], within))
+                if block.kind == .Paragraph || block.kind == .Heading:
+                    inlines(text, block.skip, references, links, extended, &mut out)
+                else if block.kind == .Code:
+                    code(b, block, &mut out)
+                else if block.kind == .Html:
+                    for line in &block.lines:
+                        shown := " ".repeat(line.pad) + text_of(b, line.lo, line.hi) + "\n"
+                        out.push(Spanned { event: .Html(shown), lo: line.lo, hi: line.hi })
+                else if block.kind == .Table:
+                    table(b, block, references, links, &mut out)
+    out
+
+# The text of a code block. Blank lines at the end of an indented one are
+# not its own.
+fn code(b: *List[u8], block: &Block, out: &mut List[Spanned]) -> void:
+    let count = block.lines.len()
+    if block.info.is_none():
+        while count > 0 && block.lines[count - 1].lo >= block.hi:
+            count -= 1
+    if count == 0:
+        return
+    let mut text = ""
+    for k in 0..count:
+        line := &block.lines[k]
+        text += " ".repeat(line.pad)
+        text += text_of(b, line.lo, line.hi)
+        text += "\n"
+    out.push(Spanned { event: .Text(text), lo: block.lines[0].lo, hi: block.lines[count - 1].hi })
+
+# The rows of a table. A row has as many cells as the head: more are
+# dropped and missing ones are empty (GitHub's 4.10).
+fn table(
+    b: *List[u8],
+    block: &Block,
+    references: *mut References,
+    links: *Map[string, (string, string)],
+    out: &mut List[Spanned],
+) -> void:
+    for (n, line) in block.lines.iter().enumerate():
+        row := if n == 0: Tag.TableHead else: Tag.TableRow
+        out.push(Spanned { event: .Start(row.clone()), lo: line.lo, hi: line.hi })
+        let mut found = cells(b, line)
+        missing := found.len()..block.columns.len()
+        found.truncate(block.columns.len())
+        for cell in found:
+            let (lo, hi) = (cell.source(0), cell.source(cell.bytes.len()))
+            out.push(Spanned { event: .Start(.TableCell), lo, hi })
+            inlines(cell, 0, references, links, true, out)
+            out.push(Spanned { event: .End(.TableCell), lo: hi, hi })
+        for _ in missing:
+            out.push(Spanned { event: .Start(.TableCell), lo: line.hi, hi: line.hi })
+            out.push(Spanned { event: .End(.TableCell), lo: line.hi, hi: line.hi })
+        out.push(Spanned { event: .End(row), lo: line.hi, hi: line.hi })
+
+tests:
+    fn html(text: string) -> string:
+        write_html(&events(text, true))
+
+    it("writes blocks as HTML"):
+        assert_equal(
+            html("# A *b*\n\nOne\ntwo.\n\n- a\n- b\n  1. c\n\n---\n"),
+            "<h1>A <em>b</em></h1>\n<p>One\ntwo.</p>\n<ul>\n<li>a</li>\n<li>b\n<ol>\n<li>c</li>\n</ol>\n</li>\n</ul>\n<hr />\n",
+        )
+        assert_equal(
+            html("3) a\n\n   b\n4) c"),
+            "<ol start=\"3\">\n<li>\n<p>a</p>\n<p>b</p>\n</li>\n<li>\n<p>c</p>\n</li>\n</ol>\n",
+        )
+
+    it("writes code, HTML, links and images"):
+        assert_equal(
+            html("```hd x\na < b\n\n```\n\n    c\n\n    d\n\ne"),
+            "<pre><code class=\"language-hd\">a &lt; b\n\n</code></pre>\n<pre><code>c\n\nd\n</code></pre>\n<p>e</p>\n",
+        )
+        assert_equal(
+            html("<div>\n*a*\n\n[b](/c?d&e \"f\\\"\") ![g *h*](ü)"),
+            "<div>\n*a*\n<p><a href=\"/c?d&amp;e\" title=\"f&quot;\">b</a> <img src=\"%C3%BC\" alt=\"g h\" /></p>\n",
+        )
+
+    it("gives each row the cells of its head"):
+        assert_equal(
+            html("|a|b|\n|:-|-:|\n|c|\n|d|e|f|"),
+            "<table><thead><tr><th style=\"text-align: left\">a</th><th style=\"text-align: right\">b</th></tr></thead><tbody>\n<tr><td style=\"text-align: left\">c</td><td style=\"text-align: right\"></td></tr>\n<tr><td style=\"text-align: left\">d</td><td style=\"text-align: right\">e</td></tr>\n</tbody></table>\n",
+        )
+
+    it("says where each event is in the text"):
+        text := "> a [b\n> *c*](d) `e`\n"
+        for e in events(text, false):
+            shown := text.slice(e.lo, e.hi)
+            match &e.event:
+                .Start(.Link(_, _)) => assert_equal(shown, "[b\n> *c*](d)")
+                .End(.Link(_, _)) => assert_equal(shown, "](d)")
+                .Start(.Emphasis) => assert_equal(shown, "*c*")
+                .Code(_) => assert_equal(shown, "`e`")
+                .Text(t) => assert_equal(shown, t.clone())
+                _ => pass
+
+    it("defines a link anywhere, once"):
+        assert_equal(
+            html("[a] [b]\n\n[a]: x\n[A]: y\n> [b]: <z> 't'"),
+            "<p><a href=\"x\">a</a> <a href=\"z\" title=\"t\">b</a></p>\n<blockquote>\n</blockquote>\n",
+        )

@@ -11,6 +11,7 @@
 use hd_driver::ide::{Candidate, Kind};
 use ls_types::{CompletionItem, CompletionItemKind, CompletionItemTag, Documentation};
 
+use crate::documentation::{Stage, entry_at};
 use crate::handlers::hover;
 
 /// Where an offered item is declared, for its documentation: the
@@ -97,13 +98,20 @@ pub fn items(candidates: &[Candidate], list: u32) -> Vec<Offered> {
 ///
 /// Cost: two parses of `text`, one to find the declaration and one for
 /// its entry.
-#[must_use]
-pub fn resolve(mut item: CompletionItem, key: &ItemKey, text: &str) -> CompletionItem {
+///
+/// # Errors
+/// The documentation's stage failed.
+pub fn resolve(
+    mut item: CompletionItem,
+    key: &ItemKey,
+    docs: &mut Stage,
+    text: &str,
+) -> Result<CompletionItem, String> {
     let field = key.field.then_some(item.label.as_str());
-    let entry = hd_driver::ide::declaration_offset(text, key.anchor, field)
-        .and_then(|at| hd_doc::entry_at(text, at as usize));
-    if let Some(entry) = entry {
+    if let Some(at) = hd_driver::ide::declaration_offset(text, key.anchor, field)
+        && let Some(entry) = entry_at(docs, text, at as usize)?
+    {
         item.documentation = Some(Documentation::MarkupContent(hover::entry_markdown(&entry)));
     }
-    item
+    Ok(item)
 }

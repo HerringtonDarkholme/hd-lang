@@ -17,6 +17,7 @@ mod disk;
 mod doc_cmd;
 mod doc_facts;
 mod doc_include;
+mod doc_stage;
 mod durable_cmd;
 mod engine;
 mod fix;

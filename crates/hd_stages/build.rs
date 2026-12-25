@@ -95,7 +95,7 @@ fn main() {
 }
 
 /// The stages that the page's compiler holds.
-const PAGE: [&str; 2] = ["page_syntax", "code"];
+const PAGE: [&str; 3] = ["page_syntax", "page_doc", "code"];
 
 /// Writes the packed form of `module` beside it, with Node.
 ///
