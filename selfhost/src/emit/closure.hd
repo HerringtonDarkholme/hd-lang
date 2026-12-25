@@ -19,7 +19,7 @@ use pkg.emit.own
 use pkg.emit.own.{count_locals, operation, retain_copy}
 use pkg.emit.place.{Src, store_src}
 use pkg.emit.provider
-use pkg.emit.sym.{Counted, Helper, Sym}
+use pkg.emit.sym.{Counted, Helper, RowAdapter, RowEntry, Sym}
 use pkg.emit.value.HEADER
 use pkg.tir.body.{S_FRAME_ENV, S_ONCE}
 use pkg.tir.tag
@@ -129,9 +129,9 @@ fn counted_parts(
 fn store_part(em: &mut Em, at: u32, m: &Mem, p: &Part, src: &List[u32]) -> Result[void, string]:
     store_src(em, at, 0, &m.leaves.slice(p.first, p.first + p.count), &.Locals(src.clone()))
 
-fn store_slot(em: &mut Em, at: u32, key: Hash128) -> void:
+fn store_slot(em: &mut Em, at: u32, to: Sym) -> void:
     em.code.get(at)
-    em.code.table_slot(.Inst(key))
+    em.code.table_slot(to)
     em.code.put(mem(op.I32_STORE, 0, 2, HEAP))
 
 ## `Closure` `i` (`Em::closure`): its object with a count more on each
@@ -157,7 +157,7 @@ pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
         # The ownership passes keep each captured local alive over every
         # use of the value, so the frame's object takes no count.
         at := frame_area(em, m.size)?
-        store_slot(em, at, key)
+        store_slot(em, at, .Inst(key))
         for k in 0..caps.len():
             store_part(em, at, &m, &parts[k], &srcs[k])?
         em.code.get(at)
@@ -170,7 +170,7 @@ pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
             .None => cyclic = true
     counted := counted_parts(em, &fields, &parts)?
     at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
-    store_slot(em, at, key)
+    store_slot(em, at, .Inst(key))
     for k in 0..caps.len():
         store_part(em, at, &m, &parts[k], &srcs[k])?
     if operation(em, i, tag.RETAIN, PART_CAPTURES, 0):
@@ -252,6 +252,58 @@ pub fn to_fn(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
     own.consume(em, a, i)?
     store_src(em, at, 0, &m.leaves, &.Ref(a))?
+    em.code.get(at)
+    em.store(i)
+
+## `RowAdapt` `i` of function value `a` (`Em::row_adapt`): an object of the
+## adapter's code and `a`, whose count it takes. The code looks each key
+## `a` wants up in the context it is called with, by the walk that the
+## conversion's evidence gives it, and captures no provider.
+pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
+    let .Some(evidence) = em.b.row_adaptation(usize(i)) else:
+        return .Err("a row adapter of no evidence")
+    let .Some(walks) = em.link.body_paths[usize(em.body_at)].get(&i).map(fn(w): w.clone()) else:
+        return .Err("a row adapter of no walks")
+    from := em.ty_of(a)
+    let (list, result, suspends) = provider.function(em, from)?
+    ptr := em.code.ptr()
+    let mut params = [ptr]
+    for p in &em.link.cx.pool.list_items(list):
+        params.extend(em.classes_of(*p)?)
+    params.push(ptr)
+    results := if suspends: [ptr] else: em.classes_of(result)?
+    row := provider.row_of(em, from)?
+    # Two keys can be one at these type arguments: the first pair counts.
+    let mut seen: Map[u32, bool] = {}
+    let mut entries: List[RowEntry] = []
+    pairs := em.link.cx.pool.list_items(evidence)
+    for k in 0..pairs.len() / 2:
+        if seen.contains_key(&pairs[2 * k]):
+            continue
+        seen[pairs[2 * k]] = true
+        entries.push(
+            RowEntry {
+                required: em.link.key_ids[&pairs[2 * k]],
+                supplier: em.link.key_ids[&pairs[2 * k + 1]],
+                projection: walks[entries.len()].clone(),
+            },
+        )
+    # A key that inlining made concrete is still one of the open row's.
+    let open = row.open
+    for k in &row.keys:
+        open = open || !seen.contains_key(k)
+    let code: Hash128? = match em.calls.get(&a):
+        .Some(.Closure(key)) => .Some(key)
+        _ => .None
+    own.consume(em, a, i)?
+    let fields: List[u32?] = [.Some(from)]
+    let (m, parts) = environment(em, &fields)?
+    cyclic := cell.cyclic_holding(em, from)
+    counted := counted_parts(em, &fields, &parts)?
+    at := cell.new_object(em, m.size, cell.drop_parts(&m, &counted), cyclic, false)
+    store_slot(em, at, .Helper(.RowAdapter(RowAdapter { params, results, entries, open, code })))
+    p := parts[0]
+    store_src(em, at, 0, &m.leaves.slice(p.first, p.first + p.count), &.Ref(a))?
     em.code.get(at)
     em.store(i)
 

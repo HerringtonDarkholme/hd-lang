@@ -7,6 +7,7 @@
 use pkg.emit.arith.{Num, extend, mask, native, num, operate, wrap_to}
 use pkg.emit.code.{EMPTY_STRING, F32, HEAP, I32, I64}
 use pkg.emit.discr.making
+use pkg.emit.dyn_value
 use pkg.emit.emitter.Em
 use pkg.emit.layout.TRACKED
 use pkg.emit.op
@@ -112,6 +113,10 @@ pub fn intrinsic(
     if key == "ptr_ref" || key == "ptr_mut":
         em.comp(args[0], 0)?
         return em.store(i)
+    if key == "type_id_of":
+        return dyn_value.type_id_of(em, i, targs[0])
+    if key == "downcast_ref" || key == "downcast_mut" || key == "downcast_ref_proven":
+        return dyn_value.downcast(em, i, targs[0], args[0], key == "downcast_ref_proven")
     if key.starts_with("ptr_"):
         return pointer(em, i, key, targs, args)
     if key.starts_with("int_"):
@@ -454,6 +459,7 @@ let OPERATORS: List[u32] = [
 let B_PARTIAL_CMP: u8 = 14
 let B_ABS: u8 = 15
 let B_COPYSIGN: u8 = 21
+let B_RUNTIME_TYPE: u8 = 22
 ## The instructions of `abs` to `sqrt`, for `f32` and for `f64`.
 let FLOAT_UNARY: List[(u8, u8)] = [
     (op.F32_ABS, op.F64_ABS),
@@ -481,6 +487,8 @@ pub fn builtin(
             match em.link.cx.pool.get(em.ty_of(args[k])):
                 .Ref(_, _, _) => return .Err("a builtin call on a reference")
                 _ => pass
+    if b == B_RUNTIME_TYPE:
+        return dyn_value.runtime_type(em, i, self_ty, args[0])
     t := em.link.cx.strip(self_ty)
     let prim = false
     match em.link.cx.pool.get(t):
@@ -538,7 +546,7 @@ fn compare(
         operate(em, i, tag.P_EQ, &[args[1], args[1]])?
         em.code.op(op.I32_AND)
         em.code.set(ordered)
-    from := From.Local(which)
+    from := From.Locals([which])
     for c in 0..flat.mem.leaves.len():
         push_value(em, &flat, &some, c, &from)?
         if float:
