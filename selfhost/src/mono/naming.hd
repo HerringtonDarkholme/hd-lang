@@ -20,17 +20,17 @@ let NO_LIMIT: usize = 0xFFFFFFFF
 ## name spells exactly what runtime identity compares: each declaration by
 ## its qualified name, applied to its arguments; an inner `mut`, never the
 ## outer one; `T?` for `Option[T]`. Types are concrete here.
-pub fn type_name(pool: &Pool, env: *dyn ProgramEnv, t: u32) -> string:
+pub fn type_name(pool: *mut Pool, env: *dyn ProgramEnv, t: u32) -> string:
     spell(pool, env, false, t, NO_LIMIT)
 
 ## What `Display` for a `TypeId` prints: `t` as [`type_name`] spells it,
 ## but each declaration by its printable name, so two types of different
 ## identity can print alike.
-pub fn printed_type_name(pool: &Pool, env: *dyn ProgramEnv, t: u32) -> string:
+pub fn printed_type_name(pool: *mut Pool, env: *dyn ProgramEnv, t: u32) -> string:
     spell(pool, env, true, t, NO_LIMIT)
 
 ## `t` as [`type_name`] spells it, cut at [`SHOWN_TYPE_MAX`] bytes.
-pub fn shown_type(pool: &Pool, env: *dyn ProgramEnv, t: u32) -> string:
+pub fn shown_type(pool: *mut Pool, env: *dyn ProgramEnv, t: u32) -> string:
     text := spell(pool, env, false, t, SHOWN_TYPE_MAX)
     if text.len() <= SHOWN_TYPE_MAX:
         return text
@@ -57,7 +57,7 @@ struct Speller:
     ## The pieces of the type being written, first first.
     now: List[Piece]
 
-fn spell(pool: &Pool, env: *dyn ProgramEnv, printed: bool, t: u32, limit: usize) -> string:
+fn spell(pool: *mut Pool, env: *dyn ProgramEnv, printed: bool, t: u32, limit: usize) -> string:
     let mut s = Speller { env, printed, todo: [.Type(t)], now: [] }
     let mut out: List[string] = []
     let len: usize = 0
@@ -198,7 +198,7 @@ tests:
     use pkg.types.pool.{BOOL, EMPTY_LIST, I32, STRING, new_pool}
 
     it("a type is spelled as its identity"):
-        let mut pool = new_pool()
+        pool := box(new_pool())
         env := table_env(&Paths::new(), &[], Tables {})
         i := u32(I32)
         text := u32(STRING)
@@ -215,15 +215,15 @@ tests:
             (pool.intern_ty(&.Param(9, 1)), "T1@def9"),
         ]
         for (t, name) in cases:
-            assert_equal(type_name(&pool, env, t), name)
+            assert_equal(type_name(pool, env, t), name)
 
     it("a type of 2^40 leaves is cut at the limit"):
-        let mut pool = new_pool()
+        pool := box(new_pool())
         env := table_env(&Paths::new(), &[], Tables {})
         let mut t = u32(BOOL)
         for _ in 0..40:
             l := pool.list(&[t, t])
             t = pool.product(l, NONE)
-        name := shown_type(&pool, env, t)
+        name := shown_type(pool, env, t)
         assert(name.ends_with("..."))
         assert_equal(name.len(), SHOWN_TYPE_MAX + 3)

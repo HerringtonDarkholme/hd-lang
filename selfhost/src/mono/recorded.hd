@@ -175,7 +175,7 @@ impl ProgramEnv for Recorded:
     fn newtype_base(&self, def: u32) -> u32?:
         self.maybe_type(self.of("newtype_base", def))
 
-    fn closure_repr(&self, pool: &mut Pool, t: u32) -> u32?:
+    fn closure_repr(&self, pool: *mut Pool, t: u32) -> u32?:
         self.maybe_type(self.of_type("closure_repr", t))
 
     fn option(&self) -> u32:
@@ -233,11 +233,11 @@ impl ProgramEnv for Recorded:
     fn suspends(&self, def: u32) -> bool:
         self.of("suspends", def).flag()
 
-    fn row_keys(&self, pool: &mut Pool, def: u32, args: u32) -> List[u32]:
+    fn row_keys(&self, pool: *mut Pool, def: u32, args: u32) -> List[u32]:
         let mut got = self.at("row_keys", def, args)
         self.types(&mut got)
 
-    fn select(&self, pool: &mut Pool, trait_: u32, self_ty: u32, args: u32, choice: u32) -> Picked?:
+    fn select(&self, pool: *mut Pool, trait_: u32, self_ty: u32, args: u32, choice: u32) -> Picked?:
         let mut q = question("select")
         q.def(&*self.a, trait_)
         q.ty(&*self.a, self_ty)
@@ -252,7 +252,7 @@ impl ProgramEnv for Recorded:
             2 => .Some(.StructuralClone)
             _ => .Some(.Builtin)
 
-    fn close(&self, pool: &mut Pool, t: u32) -> u32:
+    fn close(&self, pool: *mut Pool, t: u32) -> u32:
         # A recording asks only of a type that closing can change.
         if !pool.has_opaque(t) && !pool.has_assoc(t):
             return t
@@ -437,7 +437,7 @@ impl ProgramEnv for Recorded:
             1 => .Profile
             _ => .Package
 
-    fn self_fixed_args(&self, pool: &mut Pool, trait_: u32, self_ty: u32) -> u32?:
+    fn self_fixed_args(&self, pool: *mut Pool, trait_: u32, self_ty: u32) -> u32?:
         let mut q = question("self_fixed_args")
         q.def(&*self.a, trait_)
         q.ty(&*self.a, self_ty)
@@ -466,12 +466,12 @@ impl ProgramEnv for Recorded:
         let mut got = self.of("shape_body", def)
         if got.some(): self.shared(&mut got) else: .None
 
-    fn instance_body(&self, pool: &mut Pool, def: u32, args: u32) -> Outcome[(*Body)?]:
+    fn instance_body(&self, pool: *mut Pool, def: u32, args: u32) -> Outcome[(*Body)?]:
         let mut got = self.at("instance_body", def, args)
         self.fails(&mut got)?
         .Ok(if got.some(): self.shared(&mut got) else: .None)
 
-    fn exclusive_body(&self, pool: &mut Pool, def: u32, args: u32) -> (u64, *Body)?:
+    fn exclusive_body(&self, pool: *mut Pool, def: u32, args: u32) -> (u64, *Body)?:
         let mut got = self.at("exclusive_body", def, args)
         if !got.some():
             return .None
@@ -480,7 +480,7 @@ impl ProgramEnv for Recorded:
 
     fn promoted_body(
         &self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         def: u32,
         args: u32,
         exclusive: bool,
@@ -499,7 +499,7 @@ impl ProgramEnv for Recorded:
         taken := got.wide()
         .Some((taken, self.shared(&mut got)?))
 
-    fn supplied_body(&self, pool: &mut Pool, method: u32, self_ty: u32) -> Outcome[List[Body]?]:
+    fn supplied_body(&self, pool: *mut Pool, method: u32, self_ty: u32) -> Outcome[List[Body]?]:
         let mut q = question("supplied_body")
         q.def(&*self.a, method)
         q.ty(&*self.a, self_ty)
@@ -515,7 +515,7 @@ impl ProgramEnv for Recorded:
 
     fn dbg_body(
         &self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         item: u32,
         key: string,
         ty: u32,
@@ -530,17 +530,17 @@ impl ProgramEnv for Recorded:
         self.fails(&mut got)?
         self.owned(&mut got)
 
-    fn own_generated(&self, pool: &mut Pool, b: Body) -> Outcome[Body]:
+    fn own_generated(&self, pool: *mut Pool, b: Body) -> Outcome[Body]:
         let mut q = question("own_generated")
         q.word(self.row_of(&b))
         let mut got = self.ask(q)
         self.fails(&mut got)?
         self.owned(&mut got)
 
-    fn crossing_run_body(&self, pool: &mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
+    fn crossing_run_body(&self, pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
         self.arms_body("crossing_run_body", item, arms)
 
-    fn step_pick_body(&self, pool: &mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
+    fn step_pick_body(&self, pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
         self.arms_body("step_pick_body", item, arms)
 
     fn local_scopes(&self, def: u32) -> List[List[(u32, u32)]]:
@@ -579,7 +579,7 @@ impl ProgramEnv for Recorded:
     fn is_fact_find(&self, def: u32) -> bool:
         self.of("is_fact_find", def).flag()
 
-    fn fact_source(&self, pool: &mut Pool, item: Item) -> Body?:
+    fn fact_source(&self, pool: *mut Pool, item: Item) -> Body?:
         let mut got = self.at("fact_source", item._0, item._1)
         if !got.some():
             return .None
@@ -610,7 +610,7 @@ impl ProgramEnv for Recorded:
 
     fn fact_find_body(
         &self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         def: u32,
         args: u32,
         slot: usize?,
@@ -629,7 +629,7 @@ impl ProgramEnv for Recorded:
 
     fn fact_context_body(
         &self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         def: u32,
         args: u32,
         selected: &Body,

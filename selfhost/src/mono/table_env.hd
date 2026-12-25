@@ -124,7 +124,7 @@ impl ProgramEnv for TableEnv:
     fn newtype_base(&self, def: u32) -> u32?:
         self.tables.newtypes.get(&def).copied()
 
-    fn closure_repr(&self, pool: &mut Pool, t: u32) -> u32?:
+    fn closure_repr(&self, pool: *mut Pool, t: u32) -> u32?:
         .None
 
     fn option(&self) -> u32:
@@ -180,17 +180,17 @@ impl ProgramEnv for TableEnv:
             .Some(s) => s.suspends
             .None => false
 
-    fn row_keys(&self, pool: &mut Pool, def: u32, args: u32) -> List[u32]:
+    fn row_keys(&self, pool: *mut Pool, def: u32, args: u32) -> List[u32]:
         match self.tables.rows.get(&def):
             .Some(keys) => keys.clone()
             .None => []
 
-    fn select(&self, pool: &mut Pool, trait_: u32, self_ty: u32, args: u32, choice: u32) -> Picked?:
+    fn select(&self, pool: *mut Pool, trait_: u32, self_ty: u32, args: u32, choice: u32) -> Picked?:
         match self.tables.impls.get(&(trait_, self_ty)):
             .Some((def, given)) => .Some(.Impl(def, given.clone()))
             .None => .None
 
-    fn close(&self, pool: &mut Pool, t: u32) -> u32:
+    fn close(&self, pool: *mut Pool, t: u32) -> u32:
         t
 
     fn type_name(&self, def: u32) -> string:
@@ -267,7 +267,7 @@ impl ProgramEnv for TableEnv:
     fn host_boundary(&self, def: u32, handle: bool) -> HostBoundary:
         self.tables.boundaries.get(&def).copied().unwrap_or(.Abi)
 
-    fn self_fixed_args(&self, pool: &mut Pool, trait_: u32, self_ty: u32) -> u32?:
+    fn self_fixed_args(&self, pool: *mut Pool, trait_: u32, self_ty: u32) -> u32?:
         .Some(pool.list(self.tables.fixed.get(&(trait_, self_ty))?))
 
     fn transfer_adapter(&self, def: u32, args: u32) -> bool:
@@ -285,15 +285,15 @@ impl ProgramEnv for TableEnv:
     fn shape_body(&self, def: u32) -> *Body?:
         self.body(def)
 
-    fn instance_body(&self, pool: &mut Pool, def: u32, args: u32) -> Outcome[(*Body)?]:
+    fn instance_body(&self, pool: *mut Pool, def: u32, args: u32) -> Outcome[(*Body)?]:
         .Ok(.None)
 
-    fn exclusive_body(&self, pool: &mut Pool, def: u32, args: u32) -> (u64, *Body)?:
+    fn exclusive_body(&self, pool: *mut Pool, def: u32, args: u32) -> (u64, *Body)?:
         .None
 
     fn promoted_body(
         &self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         def: u32,
         args: u32,
         exclusive: bool,
@@ -302,12 +302,12 @@ impl ProgramEnv for TableEnv:
     ) -> (u64, *Body)?:
         .None
 
-    fn supplied_body(&self, pool: &mut Pool, method: u32, self_ty: u32) -> Outcome[List[Body]?]:
+    fn supplied_body(&self, pool: *mut Pool, method: u32, self_ty: u32) -> Outcome[List[Body]?]:
         .Ok(.None)
 
     fn dbg_body(
         &self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         item: u32,
         key: string,
         ty: u32,
@@ -315,13 +315,13 @@ impl ProgramEnv for TableEnv:
     ) -> Outcome[Body]:
         bug("no generated body in a table")
 
-    fn own_generated(&self, pool: &mut Pool, b: Body) -> Outcome[Body]:
+    fn own_generated(&self, pool: *mut Pool, b: Body) -> Outcome[Body]:
         .Ok(b)
 
-    fn crossing_run_body(&self, pool: &mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
+    fn crossing_run_body(&self, pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
         arm_calls(item, arms)
 
-    fn step_pick_body(&self, pool: &mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
+    fn step_pick_body(&self, pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
         bug("no generated body in a table")
 
     fn local_scopes(&self, def: u32) -> List[List[(u32, u32)]]:
@@ -344,7 +344,7 @@ impl ProgramEnv for TableEnv:
     fn is_fact_find(&self, def: u32) -> bool:
         false
 
-    fn fact_source(&self, pool: &mut Pool, item: Item) -> Body?:
+    fn fact_source(&self, pool: *mut Pool, item: Item) -> Body?:
         .None
 
     fn fact_items_type(&self) -> u32?:
@@ -364,7 +364,7 @@ impl ProgramEnv for TableEnv:
 
     fn fact_find_body(
         &self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         def: u32,
         args: u32,
         slot: usize?,
@@ -374,7 +374,7 @@ impl ProgramEnv for TableEnv:
 
     fn fact_context_body(
         &self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         def: u32,
         args: u32,
         selected: &Body,

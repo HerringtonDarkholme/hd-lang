@@ -318,7 +318,7 @@ pub fn answer(request: List[u8]) -> List[u8]?:
     let (link, steps) = emit_each(read_link(request)?, fn(unit):
         units.push(unit.map(fn(made): made.encode()))
     )
-    pool := &link.cx.pool
+    pool := link.cx.pool
     let mut t = table_writer()
     let mut named: List[List[u32]] = List::with_capacity(units.len())
     let size: usize = 0
