@@ -9,7 +9,7 @@ use pkg.emit.code.{EMPTY_STRING, F32, HEAP, I32, I64}
 use pkg.emit.discr.making
 use pkg.emit.dyn_value
 use pkg.emit.emitter.Em
-use pkg.emit.layout.TRACKED
+use pkg.emit.layout.COUNTED
 use pkg.emit.op
 use pkg.emit.op.{Op, mem}
 use pkg.emit.ordering
@@ -17,7 +17,8 @@ use pkg.emit.ordering.B_CMP
 use pkg.emit.own.{count_locals, take}
 use pkg.emit.place
 use pkg.emit.request.{THREADS, WIDE_ARITHMETIC}
-use pkg.emit.sym.{Global, Helper}
+use pkg.emit.closure.GLUE
+use pkg.emit.sym.{Global, Helper, Import, Sym}
 use pkg.emit.text
 use pkg.emit.value.{From, push_value}
 use pkg.tir.body.is_const
@@ -121,7 +122,46 @@ pub fn intrinsic(
         return pointer(em, i, key, targs, args)
     if key.starts_with("int_"):
         return integer(em, i, key, args)
+    if key == "entry_write" || key == "dbg_write" || key == "repl_write":
+        # A line through the runtime, which needs no `Console`.
+        out := host(if key == "repl_write": "stdout" else: "stderr", [I32], [])
+        all(em, args)?
+        em.code.helper(Helper.ToBuf)
+        em.code.call(out.clone())
+        end := em.code.record("\n".to_utf8(), 1, [])
+        em.code.static_addr(end)
+        em.code.addr(1)
+        em.code.helper(Helper.ToBuf)
+        em.code.call(out)
+        return .Ok(())
+    if key == "step_mode":
+        em.code.call(host("step_mode", [], [I32]))
+        return em.store(i)
+    if key == "thread_spawn":
+        # The block's words: the code of `run`, then of `work`
+        # (`rt::ThreadBlock`).
+        let word: u32 = if em.link.cx.wasm64: 8 else: 4
+        for (arg, off) in [(1usize, 2 * word), (2, 5 * word)]:
+            em.push(args[0])?
+            em.comp(args[arg], 0)?
+            em.code.addr_store(off)
+        em.push(args[0])?
+        em.code.call(host("thread_spawn", [em.code.ptr()], [I32]))
+        return em.store(i)
+    if key == "step_foreign":
+        match em.scope.context:
+            .Some(c) => em.code.get(c)
+            .None => em.code.addr(0)
+        em.code.helper(Helper.StepForeign)
+        return em.store(i)
+    if key == "descriptor_glue_mask":
+        em.code.i32(GLUE)
+        return em.store(i)
     text_intrinsic(em, i, key, args)
+
+## A function of the runtime's host module.
+fn host(name: string, params: List[u8], results: List[u8]) -> Sym:
+    .Import(Import { module: "hd:rt", name, params, results })
 
 ## The intrinsics that push some of their operands' values and then run
 ## one helper or nothing: the key, each value as its operand and its place
@@ -232,7 +272,7 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
         em.push(args[0])?
         return em.store(i)
     if key == "string_lower" || key == "string_upper" || key == "snapshot_update":
-        t := em.b.ty[usize(i)]
+        t := em.ty_of(i)
         let mut result: u8? = .None
         if em.link.cx.strip(t) != u32(pool.STRING):
             result = em.classes_of(t)?.first()
@@ -283,7 +323,7 @@ fn pointer(
         return .Err("a pointer to no type")
     wide := em.link.cx.wasm64
     if key == "ptr_needs_drop":
-        counted := em.link.cx.holds(t, TRACKED) || em.link.cx.holds_drop(t)
+        counted := em.link.cx.holds(t, COUNTED)
         em.code.i32(if counted: 1 else: 0)
         return em.store(i)
     let .Some(m) = em.link.cx.mem(t) else:
@@ -305,7 +345,7 @@ fn integer(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[void, s
     if key == "int_widening_mul":
         return widening_mul(em, i, args)
     if key == "int_min" || key == "int_max":
-        n := num(em, em.b.ty[usize(i)])
+        n := num(em, em.ty_of(i))
         let all_ones: u64 = 0xFFFF_FFFF_FFFF_FFFF >> (64 - n.bits)
         least := if n.signed: ~(all_ones >> 1) else: 0
         most := if n.signed: all_ones >> 1 else: all_ones
@@ -482,13 +522,34 @@ pub fn builtin(
 ) -> Result[void, string]:
     let .Some(b) = which else:
         return .Err("a builtin call without an operation")
-    for k in 0..args.len():
-        if reads >> k & 1 == 1:
-            match em.link.cx.pool.get(em.ty_of(args[k])):
-                .Ref(_, _, _) => return .Err("a builtin call on a reference")
-                _ => pass
     if b == B_RUNTIME_TYPE:
         return dyn_value.runtime_type(em, i, self_ty, args[0])
+    # An operand read through its reference is its referent's value while
+    # the operation runs.
+    let mut saved: List[(u32, List[u32], u32)] = []
+    for k in 0..args.len():
+        r := args[k]
+        if reads >> k & 1 == 0 || is_const(r) || saved.iter().any(fn(s): s._0 == r):
+            continue
+        t := em.ty_of(r)
+        let .Some((target, false)) = em.link.cx.reference(t) else:
+            continue
+        at := em.code.local(em.code.ptr())
+        em.comp(r, 0)?
+        em.code.set(at)
+        m := place.memory(em, target)?
+        held := em.code.load_locals(at, &m.leaves)
+        saved.push((r, em.computed(r), t))
+        em.vals[r] = held
+        em.retyped[r] = target
+    operator(em, i, self_ty, b, args)?
+    for (r, ls, t) in saved:
+        em.vals[r] = ls
+        em.retyped[r] = t
+    .Ok(())
+
+## [`builtin`] of operation `b` on operand values (`Em::builtin_values`).
+fn operator(em: &mut Em, i: u32, self_ty: u32, b: u8, args: &List[u32]) -> Result[void, string]:
     t := em.link.cx.strip(self_ty)
     let prim = false
     match em.link.cx.pool.get(t):
@@ -536,7 +597,7 @@ fn compare(
     if !partial:
         em.code.get(which)
         return em.store(i)
-    flat := place.flat_of(em, em.b.ty[usize(i)])?
+    flat := place.flat_of(em, em.ty_of(i))?
     some := making(&flat, 1)
     none := making(&flat, 0)
     let ordered: u32 = 0
