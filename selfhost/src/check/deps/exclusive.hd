@@ -1,7 +1,6 @@
 ## Whether a body writes, moves or uses a place while a reference to it is
-## still used (`ref.excl.shared`, `ref.excl.mut`), or a call takes `&mut` of
-## a place that another argument uses (`ref.excl.call`): a port of
-## `dep_results/constraints/exclusive.rs`.
+## still used (`ref.excl.shared`, `ref.excl.mut`), or a call takes `&mut` of a
+## place that another argument uses (`ref.excl.call`).
 ##
 ## Each loan is a reference's own `Ref`; the solved regions give the locals
 ## and the values that hold it. An access is compared only with the loans

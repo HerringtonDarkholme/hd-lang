@@ -255,8 +255,8 @@ enum Goes:
     # `*`.
     Referent
 
-## The place that `n` names, or its value when it names none
-## (`Ck::operand_expr`). `want` is the type expected of a value.
+## The place that `n` names, or its value when it names none. `want` is the
+## type expected of a value.
 pub fn places(ck: &mut Ck, n: usize, want: u32?, use_: PlaceUse) -> Result[Operand, Declined]:
     chained(ck, n, want, use_, false)
 

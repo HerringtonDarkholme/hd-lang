@@ -1,10 +1,10 @@
 ## The errors that a body's check reports, and what is left of the check
 ## after one (#3384).
 ##
-## A body ends one of three ways. It is checked; it is refused, when it has
-## an error; or it is declined, when it holds a form this port does not
-## check, and the Rust checker takes it. A refusal is final: a body with an
-## error is refused even when a form after the error is declined.
+## A body ends one of three ways. It is checked; it is refused, when it has an
+## error; or it is declined, when it holds what an earlier check rules out,
+## which the compiler then reports as its own fault. A refusal is final: a body
+## with an error is refused even when a form after the error is declined.
 ##
 ## One error causes no other, as with rustc's `ErrorGuaranteed`: after a
 ## mismatch the value counts as one of the expected type, a value of no
@@ -12,9 +12,8 @@
 ## holds it. A refused body gets none of the passes that run on a finished
 ## one, and its instructions are thrown away.
 ##
-## Only a certain error is reported. What the port cannot judge is declined,
-## with a reason that starts with the code (`CODE: words`), so the errors
-## left to port can be counted.
+## Only a certain error is reported. What the checker cannot judge is declined,
+## with a reason that starts with the code (`CODE: words`).
 ##
 ## Cost: nothing for a body without an error but two compared lengths. An
 ## error costs the forms above its node, the text of its types, whose length
@@ -362,9 +361,8 @@ fn ended[T](
         .None => pass
     (.Err(REFUSED), Refusal { rows, partial, cause })
 
-## The wire form of a body's errors in the check stage's frame
-## (`hd_check::ported::read_rows`): each with its code, its span in the
-## body's module, its message and its fix-its.
+## The wire form of a body's errors in the check stage's frame: each with its
+## code, its span in the body's module, its message and its fix-its.
 pub fn encode_rows(rows: &List[Diag]) -> List[u8]:
     let mut w = writer()
     w.u32(word(rows.len()))
@@ -432,7 +430,7 @@ pub fn stand_in(ck: &mut Ck, v: u32, want: u32, n: usize) -> Result[u32, Decline
 ## The value at `n` has the type `got`, where one of `want` stands, and
 ## the two do not meet. Reports it (`types.assign.mismatch`,
 ## `types.num.narrowing`), or declines what may be another error or a
-## conversion that this port does not make.
+## conversion that the checker does not make.
 pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Declined]:
     let (.Ok(g), .Ok(w)) = (settled_type(ck, got), settled_type(ck, want)) else:
         # What is still open of them is no part of what differs.
@@ -1098,7 +1096,7 @@ impl Failed:
     ## The bound `goal`, a solved type and a trait value, which nothing is
     ## known to prove, is owed at the node `at`, in the statement it names.
     ## Reports that the type lacks the trait, or declines what may be another
-    ## error or a bound that this port does not prove. Cost: one solve, which
+    ## error or a bound that the checker does not prove. Cost: one solve, which
     ## the solver remembers.
     pub fn unmet(
         &mut self,

@@ -1,6 +1,5 @@
 ## What a derive template asks of the members of the types that derive with it
-## (`crates/hd_check/src/derive.rs`, annotations, "Walkers, Describers, and
-## Sources").
+## (annotations, "Walkers, Describers, and Sources").
 ##
 ## A template's body is checked once for every `T < Structure`. Only a target
 ## says which types the members have, and generated code calls the `member[F]`
@@ -9,11 +8,10 @@
 ## `member` (`annot.walker.obligation`). The walker's type is the one the body's
 ## check gives the argument, wherever its value came from.
 ##
-## Rust hd checks the body again for each derivation to find these calls. What
-## a call asks is the same for every target, so it is read here once from the
-## checked body, over the template's `T`, and each derivation puts its target
-## in. rustc instead generates a body for each `derive`, whose errors point
-## into code that nobody wrote.
+## What a call asks is the same for every target, so it is read here once from
+## the checked body, over the template's `T`, and each derivation puts its
+## target in. rustc instead generates a body for each `derive`, whose errors
+## point into code that nobody wrote.
 ##
 ## Cost: one pass over each template's checked body, and for each derivation a
 ## goal for each member and each different bound of the calls.
@@ -69,7 +67,7 @@ struct Reads:
     asked: List[Asked]
 
 ## What the bodies of the templates' methods ask, by method: `.Err` for one
-## whose body the port does not check, with the reason. A derivation reads
+## whose body the checker does not check, with the reason. A derivation reads
 ## those of its trait's template, which may be another module's.
 pub struct Asks:
     of: Map[u32, Result[Reads, string]] = {}
@@ -98,8 +96,7 @@ impl Asks:
                 .Err(why) => .Err(why.clone())
 
     ## What the methods of `template`, one that tuples or unions derive with,
-    ## ask of each member, each step once (`Ck::tuple_plan_steps`). `.None`
-    ## when the port cannot tell.
+    ## ask of each member, each step once. `.None` when the checker cannot tell.
     pub fn plan(&self, u: *mut Unit, template: u32) -> List[MemberStep]?:
         it := u.item(template)?
         pool := &mut u.names.pool
@@ -358,7 +355,7 @@ struct Member:
 # The members of the struct or enum `def`, whose item is `target`, that the
 # derivation `it` covers: those that no line of its block omits
 # (`annot.bound.omitted`). With `reads`, also the facts of each; an error when
-# the port cannot tell the type of one.
+# the checker cannot tell the type of one.
 fn covered(
     h: &mut Held,
     it: &Item,
@@ -452,7 +449,7 @@ fn one_derivation(
         &names.pool.list_items(args),
         known || skips,
     ) else:
-        return .Err("ruled out: a fact whose type the port cannot tell (checked before)")
+        return .Err("ruled out: a fact whose type the checker cannot tell (checked before)")
     d := Derives {
         it,
         of: target,

@@ -1,6 +1,5 @@
-## Whether each use of a value that may point into a local lies in that
-## local's scope (`ref.dep.scope`): a port of the scope part of
-## `dep_results.rs`.
+## Whether each use of a value that may point into a local lies in that local's
+## scope (`ref.dep.scope`).
 ##
 ## Cost: one pass over the function's syntax nodes, made when a use first
 ## needs a scope, then the origins of each use.

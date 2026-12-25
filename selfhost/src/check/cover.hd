@@ -1,7 +1,7 @@
-## The errors of the values a pattern leaves (`Ck::check_match`,
-## `Ck::irrefutable_loop_pattern`): an arm that no value reaches and a value
-## that no arm takes, of a `match`, of a `let` with or without an `else`, and
-## of a `for`. `check.useful` finds them, in one pass over the patterns.
+## The errors of the values a pattern leaves: an arm that no value reaches and
+## a value that no arm takes, of a `match`, of a `let` with or without an
+## `else`, and of a `for`. `check.useful` finds them, in one pass over the
+## patterns.
 ##
 ## Cost: that of the pass, within its limit, and one visit of the matched
 ## type's variants for a match that leaves a value.
@@ -52,7 +52,7 @@ pub fn spans(ck: &mut Ck, patterns: &List[Pattern]) -> Map[u32, (u64, u64)]:
     out
 
 # What the arms `rows`, a pattern of `patterns` and whether it has a guard,
-# leave, within the limit of Rust hd; `.None` past it.
+# leave, within the limit of its work; `.None` past it.
 fn verdict(
     ck: &mut Ck,
     patterns: &List[Pattern],
@@ -117,7 +117,7 @@ pub fn check_match(
     .Ok(())
 
 # Whether the pattern `p` is an integer or a range that the matched value's
-# type does not hold (`Ck::bound_outside`).
+# type does not hold.
 fn outside(ck: &mut Ck, p: &Pattern) -> bool:
     let (keys, t) = match &p.what:
         .Literal(key, t) => ([key], t)
@@ -180,8 +180,8 @@ fn refutable(ck: &mut Ck, patterns: &List[Pattern], p: u32) -> Result[bool?, Dec
         return .Ok(.None)
     .Ok(.Some(found.tops.iter().any(fn(top): top._1)))
 
-# The variants of the type `t` that have a value no arm takes, `_` for one of
-# a type whose values have no names (`Ck::missing`).
+# The variants of the type `t` that have a value no arm takes, `_` for one of a
+# type whose values have no names.
 fn missing(ck: &mut Ck, patterns: &List[Pattern], found: &Gaps, t: u32) -> string:
     let .Some(names) = value_names(ck, t) else:
         return "_"

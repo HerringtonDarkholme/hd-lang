@@ -1,19 +1,18 @@
-## The checked bodies of some of a unit's modules as the driver takes them (`goal bodies`,
-## `crates/hd_tir/DESIGN.md` §4.13.1): the wire tables (`pkg.types.wire`)
-## that hold the path of each body's definition, then for each module its
-## errors that belong to no body (`encode_rows`), why the Rust checker
-## judges its declarations instead or an empty string, the methods that its
+## The checked bodies of some of a unit's modules as the driver takes them
+## (`goal bodies`, `crates/hd_tir/DESIGN.md` §4.13.1): the wire tables
+## (`pkg.types.wire`) that hold the path of each body's definition, then for
+## each module its errors that belong to no body (`encode_rows`), why its
+## declarations are not judged or an empty string, the methods that its
 ## derivations add ([`write_derived`]), when the job asks for its test cases
-## ([`ModIn.binds`]) those ([`write_cases`]), and only when the job
-## asks for its facts ([`ModIn.facts`]) a length and their bytes
-## (`check.facts_wire`): those of its headers and of its bodies that ended as
-## `CHECKED`, or as `REFUSED` when it asks for these too. After them what the
-## check of its host capability traits gives beside its own errors
-## ([`write_hosts`]), and its part of the checks of its unit's modules together
-## (`check.joint`): a count, where each place that an error may be at starts and
-## ends, and a blob that a `unit` job reads, which is empty when the module is
-## its whole unit: its errors are then among its own. Last a blob, its summary
-## (`check.summary`).
+## ([`ModIn.binds`]) those ([`write_cases`]), and only when the job asks for
+## its facts ([`ModIn.facts`]) a length and their bytes (`check.facts_wire`):
+## those of its headers and of its bodies that ended as `CHECKED`, or as
+## `REFUSED` when it asks for these too. After them what the check of its host
+## capability traits gives beside its own errors ([`write_hosts`]), and its
+## part of the checks of its unit's modules together (`check.joint`): a count,
+## where each place that an error may be at starts and ends, and a blob that a
+## `unit` job reads, which is empty when the module is its whole unit: its
+## errors are then among its own. Last a blob, its summary (`check.summary`).
 ##
 ## Then for each body the index of its module in the job, the row of its
 ## definition, what it is of that (`pkg.check.part`) in a byte, its node or
@@ -25,11 +24,11 @@
 ## - `REFUSED`: its errors, why the rest of it was not checked or an empty
 ##   string, and the row of the definition whose error it is refused for, or
 ##   `NONE` when it has its own (`pkg.check.report`);
-## - `DECLINED`: why. The Rust checker takes the body.
+## - `DECLINED`: why the body is left.
 ##
 ## [`write_derived`] gives what the driver makes the module's `Derived { items,
-## bodies }` of with no check of its own: why the Rust checker makes it all
-## instead (`derive_in_scopes`), or an empty string and then
+## bodies }` of with no check of its own: why it is not made, or an empty
+## string and then
 ##
 ## - a blob of the methods, in the bytes of `hd_iface::encode_items` with no
 ##   export and no module mark, which `decode_items` reads: the instances of
@@ -81,7 +80,7 @@ use pkg.resolve.src.Span
 use pkg.types.intern.NONE
 use pkg.types.wire.{TableWriter, Writer, table_writer, write_beside, writer}
 
-# How a body ended (`hd_check::ported::Given`): what follows its key.
+# How a body ended: what follows its key.
 let CHECKED: u8 = 0
 let REFUSED: u8 = 1
 let DECLINED: u8 = 2
@@ -110,7 +109,7 @@ pub fn checked_bodies(
     let mut rows = writer()
     # Two files that are one module, an error of the package
     # (`module.path.no-root-mod`), have one path, by which the driver finds a
-    # source: the Rust checker takes both.
+    # source: both are left.
     let mut files: Map[string, usize] = {}
     for m in &unit.mods:
         *files.get_or_insert(m.path, 0) += 1
@@ -221,7 +220,7 @@ fn unit_rows(
         # Which of the marked functions one names is not kept.
         out[k].left.extend(kept.clone())
         in_order(&mut out[k].rows)
-        # The Rust check of a derivation makes its bodies too.
+        # The check of a derivation makes its bodies too.
         derived.push(
             match out[k].left.first():
                 .Some(why) => Derived { left: .Some(why) }
@@ -229,8 +228,7 @@ fn unit_rows(
         )
     (out, derived, joints)
 
-# Writes the methods `derived` with their bodies, or why the Rust checker makes
-# them.
+# Writes the methods `derived` with their bodies, or why there are none.
 fn write_derived(names: *mut Names, derived: &Derived, out: &mut Writer) -> void:
     let mut bodies: List[List[u8]] = []
     for body in &derived.bodies:
@@ -319,8 +317,8 @@ fn read_templates(m: *Module, unit: &UnitIn, store: *mut Store, asks: *mut Asks)
         let (module, bodies) = templates_of(path, live, store, plans)
         asks.read(module, &bodies)
 
-# The wire forms of the body of `c` and of what it has beside it, or why the
-# Rust checker takes it.
+# The wire forms of the body of `c` and of what it has beside it, or why it is
+# left.
 fn wire_forms(names: *mut Names, c: &Checked) -> Result[(List[u8], List[u8]), Declined]:
     match &c.body:
         .Err(why) => .Err(why)
@@ -367,7 +365,7 @@ tests:
             assert_equal(body.kind, if i < 3: KIND_DERIVE_INSTANCE else: KIND_HANDLE)
         assert(r.at_end())
 
-    it("writes only why the Rust checker makes the bodies"):
+    it("writes only why there are no bodies"):
         let mut out = writer()
         let (m, _, _) = deriving(templates(), "")
         write_derived(m.u.names, &Derived { left: .Some("a reason") }, &mut out)

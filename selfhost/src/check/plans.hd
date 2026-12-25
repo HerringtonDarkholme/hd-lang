@@ -1,6 +1,5 @@
 ## What the derive templates of tuples and unions ask of each member: the
-## member steps of a proof that goes through one (`TuplePlans`,
-## `crates/hd_check/DESIGN.md` §3.9).
+## member steps of a proof that goes through one (`TuplePlans`).
 use pkg.check.body.{Checked, Module, checked_templates, read_module, template_bodies}
 use pkg.check.members.{no_asks, template_method}
 use pkg.resolve.heads.Head

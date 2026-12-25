@@ -1,6 +1,6 @@
 ## The ranked repairs of an error whose cause can be mended in more than one
-## way (`crates/hd_check/src/repair.rs`): each is a suggestion, in the order
-## of how likely it is what the program means, and none is applied by itself.
+## way: each is a suggestion, in the order of how likely it is what the program
+## means, and none is applied by itself.
 ##
 ## A repair asks the solver what a type implements and learns nothing from the
 ## answer, so the check goes on as without it.

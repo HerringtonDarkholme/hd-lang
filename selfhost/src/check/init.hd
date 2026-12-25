@@ -1,13 +1,12 @@
-## Module initialization: a port of `hd_check`'s `init.rs`. A module's
-## top-level statements are one `Init` body, checked before the functions
-## that read its bindings. `check.late` then says whether a statement
-## reaches a binding that a later one initializes
+## Module initialization. A module's top-level statements are one `Init` body,
+## checked before the functions that read its bindings. `check.late` then says
+## whether a statement reaches a binding that a later one initializes
 ## (`module.init.definite`).
 ##
 ## A binding of a constant value is given by the body itself and stored by
 ## no statement (`module.init.constant`).
 ##
-## A statement the port does not check declines the body, but not the
+## A statement the checker does not check declines the body, but not the
 ## statements after it: they still say what type their bindings have, for
 ## the functions that read them.
 ##
@@ -162,7 +161,7 @@ fn holds(src: &Src, n: usize, kind: u16) -> bool:
     false
 
 ## The binding `name` read by a statement of the module: `.None` when the
-## module binds no such name (`Ck::global_read`).
+## module binds no such name.
 pub fn global_read(ck: &Ck, top: &TopLevel, name: string) -> Result[(u32, u32)?, Declined]:
     match top.globals.get(&name):
         .Some(g) if g.stmt < top.stmt => .Ok(.Some((g.def, g.ty)))
@@ -199,8 +198,7 @@ fn store_global(ck: &mut Ck, def: u32, ty: u32, v: u32, at: usize, inferred: boo
     place := ck.b.place(&Place { root: .Global(def, ty), proj: [] })
     _ := ck.b.emit(STORE, place, v, VOID, word(at))
 
-## `X = e` and `X op= e` for the module's binding `X`, which a `let` made
-## (`Ck::assign_to`).
+## `X = e` and `X op= e` for the module's binding `X`, which a `let` made.
 pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
     name := ck.src.text(ck.first(lhs))
     earlier := ck.m.before.bindings.get(&name).map(fn(b): b.short)
@@ -452,7 +450,7 @@ pub fn close_literals(ck: &mut Ck, start: usize) -> void:
                 _ := ck.infer.unify(&mut ck.names.pool, t, d)
             .None => pass
 
-# One top-level statement (`Ck::top_level`).
+# One top-level statement.
 fn top_level(ck: &mut Ck, s: usize, start: usize) -> Result[void, Declined]:
     kind := ck.src.kind(s)
     if kind == ENUM_DECL:
@@ -479,9 +477,9 @@ fn top_level(ck: &mut Ck, s: usize, start: usize) -> Result[void, Declined]:
     _ := ck.stmt(s, false)?
     .Ok(())
 
-# `let p = e [else: ..]` for a pattern that is more than a name
-# (`Ck::top_pattern`): each name is a local while the statement runs, which
-# then sets the global of that name. A later statement reads the global.
+# `let p = e [else: ..]` for a pattern that is more than a name: each name is a
+# local while the statement runs, which then sets the global of that name. A
+# later statement reads the global.
 fn top_pattern(
     ck: &mut Ck,
     s: usize,
@@ -508,9 +506,9 @@ fn top_pattern(
         store_global(ck, def, t, v, s, annot.is_none())
     .Ok(())
 
-# The shared constructor data of the enum at `s` (`Ck::shared_init`): each
-# variant's constructor call sets one binding per shared parameter
-# (`data.shared.module-init`). Cost: each argument and default once.
+# The shared constructor data of the enum at `s`: each variant's constructor
+# call sets one binding per shared parameter (`data.shared.module-init`). Cost:
+# each argument and default once.
 fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
     let .Some(t) = ck.src.name(s) else:
         return .Err("ruled out: shared constructor data (the parser builds no other)")
@@ -565,8 +563,8 @@ fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
     .Ok(())
 
 # The value of each shared parameter that the constructor call `call` of the
-# enum `name` gives (`Ck::shared_args`): its arguments in order, then each
-# omitted default, checked in place with the parameters before it in scope
+# enum `name` gives: its arguments in order, then each omitted default, checked
+# in place with the parameters before it in scope
 # (`data.shared.default.eval-order`). None once a parameter is without a value
 # (`data.shared.arguments`).
 fn shared_args(
@@ -716,7 +714,7 @@ fn top_chain(ck: &mut Ck, s: usize, outer: usize, start: usize) -> Result[void, 
         from = .Some((def, t))
     .Ok(())
 
-# One binding of a plain name (`Ck::top_binding`).
+# One binding of a plain name.
 fn top_binding(
     ck: &mut Ck,
     s: usize,
@@ -757,7 +755,7 @@ fn top_binding(
     .Ok(())
 
 # The names of a constant initializer: the module's `:=` bindings, and any
-# other is a value of the run (`Ck::const_scalar`).
+# other is a value of the run.
 struct Constants:
     src: *Src
     tops: *Map[string, usize]
@@ -768,9 +766,8 @@ impl ConstScope for Constants:
             .Some(init) => .Binding(self.src, init)
             .None => .Runtime
 
-# Whether binding `def` of type `t` is constant-initialized by `rhs`
-# (`Ck::const_init`); the body then gives it its value. An evaluation that
-# fails is an error.
+# Whether binding `def` of type `t` is constant-initialized by `rhs`; the body
+# then gives it its value. An evaluation that fails is an error.
 fn const_init(ck: &mut Ck, def: u32, t: u32, rhs: usize, start: usize) -> Result[bool, Declined]:
     close_literals(ck, start)
     ty := ck.infer.resolve(&mut ck.names.pool, t)
@@ -787,11 +784,11 @@ fn const_init(ck: &mut Ck, def: u32, t: u32, rhs: usize, start: usize) -> Result
             body.const_words.extend(words)
     .Ok(true)
 
-# The words of the constant value of `n` of type `t`, or `.None` when `n`
-# is not one (`Ck::const_tree`): a constant expression of an integer type,
-# `bool` or `char`; a list literal of such values; a `box` of a constant
-# value as a `*T`; or a struct literal of constant values that names each
-# field. Cost: one visit of each node of `n`.
+# The words of the constant value of `n` of type `t`, or `.None` when `n` is
+# not one: a constant expression of an integer type, `bool` or `char`; a list
+# literal of such values; a `box` of a constant value as a `*T`; or a struct
+# literal of constant values that names each field. Cost: one visit of each
+# node of `n`.
 fn const_words(ck: &mut Ck, n0: usize, t0: u32) -> Result[List[u32]?, Declined]:
     let mut out: List[u32] = []
     let mut work = [(n0, t0)]

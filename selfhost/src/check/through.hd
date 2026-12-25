@@ -1,6 +1,4 @@
-## The receiver of a method call through a reference (`ref.read.auto`): a port
-## of the receiver half of `Ck::member_call` (`crates/hd_check/src/call.rs`)
-## and of `Ck::own_value_pick` (`receiver.rs`).
+## The receiver of a method call through a reference (`ref.read.auto`).
 ##
 ## Cost: for each reference level, one goal for each trait in scope that
 ## declares a method of the name.

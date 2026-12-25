@@ -1,9 +1,8 @@
-## The providers that each call takes, once the rows are known: a port of
-## `crates/hd_check/src/providers.rs`. A call needs the keys of its callee's
-## row, and the nearest scope that supplies one gives it. When that scope
-## lists another key, of which the needed one is a supertrait's or fixes an
-## associated type less, the call takes a projection of its provider
-## (`req.row.entail.super`).
+## The providers that each call takes, once the rows are known. A call needs
+## the keys of its callee's row, and the nearest scope that supplies one gives
+## it. When that scope lists another key, of which the needed one is a
+## supertrait's or fixes an associated type less, the call takes a projection
+## of its provider (`req.row.entail.super`).
 ##
 ## A scope is a root of the body, which has its function's row or its
 ## closure's, or the block of a `$.with`. A closure's calls take what its own
@@ -240,8 +239,8 @@ impl Before:
             + out.insert(Insert { block: self.block, pos: self.pos, tag, a, b, ty, syn: self.syn })
         )
 
-# Projects the provider of `supplier` to `key` before the call `i`: its
-# value's reference widens to the supertrait's (`Ck::project`).
+# Projects the provider of `supplier` to `key` before the call `i`: its value's
+# reference widens to the supertrait's.
 fn project(
     m: *Module,
     b: &mut Body,

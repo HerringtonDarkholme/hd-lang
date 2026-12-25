@@ -1,5 +1,5 @@
 ## Which trait gives a type a method when several in scope declare its name
-## (`crates/hd_check/src/call.rs` `trait_part`, `trait.resolve.ambiguous`).
+## (`trait.resolve.ambiguous`).
 ##
 ## Cost: one solve for each trait in scope that declares the name.
 use std.collections.Set
@@ -14,9 +14,9 @@ use pkg.types.pool.{F64, I32, POISON, U32}
 use pkg.types.solver.variables
 use pkg.types.unify.GENERAL
 
-## The one of `found`, traits in scope with their methods, that the solved
-## type `t` implements. A trait that the port cannot decide leaves the call to
-## Rust: a second implementation would make it ambiguous.
+## The one of `found`, traits in scope with their methods, that the solved type
+## `t` implements. One that an open type decides is an error, since a second
+## implementation would make the call ambiguous.
 pub fn sole_trait(
     ck: &mut Ck,
     t: u32,
@@ -122,8 +122,8 @@ pub fn opaque_may(ck: &mut Ck, t: u32, bound: u32, name: u32) -> Result[bool, De
     .Ok(false)
 
 ## The method `sym` that an implementation over a family of numbers, such as
-## `impl[N < Integer] N`, gives the type parameter `t`: its bounds hold for
-## the parameter by the parameter's own (`Ck::inherent_where`).
+## `impl[N < Integer] N`, gives the type parameter `t`: its bounds hold for the
+## parameter by the parameter's own.
 ##
 ## Cost: one lookup and one proof for each block that declares the name.
 pub fn family_method(ck: &mut Ck, t: u32, sym: u32) -> Result[Member?, Declined]:

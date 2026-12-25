@@ -158,7 +158,7 @@ pub fn beside_std(
 
 ## The errors of the module `source`, whose path is `home`, that belong to no
 ## body, over the few declarations of [`STD`]: those of its resolution, then
-## each of the check as `CODE LINE MESSAGE`, then what the port could not tell;
+## each of the check as `CODE LINE MESSAGE`, then what the checker could not tell;
 ## and the types walked.
 pub fn declarations(
     source: string,
@@ -219,7 +219,7 @@ pub fn judge_facts(cases: List[(string, List[string])], alone: bool = false) -> 
         assert_equal(got, want, reason=source)
 
 ## The errors of the bodies that a module's declarations make of their facts,
-## each as `CODE LINE MESSAGE`, then why the port leaves one, for each source.
+## each as `CODE LINE MESSAGE`, then why the checker leaves one, for each source.
 pub fn judge_fact_bodies(cases: List[(string, List[string])]) -> void:
     for (source, want) in cases:
         let (unit, built) = over_std(source, "app")

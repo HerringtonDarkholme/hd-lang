@@ -1,7 +1,6 @@
 ## What an `unknown-method` error advises (#3384): the `use` of the trait that
-## has the method (`names.method-lookup.hint.use`), the call that hd writes
-## for a Rust constructor or conversion, or the method that a misspelt name
-## meant (`Ck::method_hint`).
+## has the method (`names.method-lookup.hint.use`), the call that hd writes for
+## a Rust constructor or conversion, or the method that a misspelt name meant.
 ##
 ## Cost: on an error only. One comparison with each method in scope
 ## (`suggest.near`), and a proof for each trait that has the name or a near

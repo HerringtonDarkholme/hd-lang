@@ -1,7 +1,5 @@
-## Constant arguments that an expression writes, a port of
-## `Ck::explicit_slot_arg` and `Ck::unsolvable_consts`
-## (`crates/hd_check/src/ty.rs`, `call.rs`). An argument list is read before
-## its declaration is known, and the declaration says which slot is a
+## Constant arguments that an expression writes. An argument list is read
+## before its declaration is known, and the declaration says which slot is a
 ## constant of which type (`types.generic.const.argument`), so a constant
 ## argument stands as an open type until [`settle`] evaluates it.
 ##

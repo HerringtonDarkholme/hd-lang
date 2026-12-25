@@ -1,4 +1,4 @@
-## Local functions: a port of `Ck::local_fn` (`crates/hd_check/src/local.rs`).
+## Local functions.
 ##
 ## A local `fn` is a closure bound to its name, which its own body may call
 ## (`fn.local.declare`, `fn.local.capture-rules`). A call of the name knows the
@@ -7,9 +7,8 @@
 ## (`fn.default.eval`).
 ##
 ## A generic one is checked once over its own type parameters, which are
-## numbered after the function's (`Ck::generic_local_fn`). Each use of its
-## name is a closure of the same sub-body at the use's type arguments, over
-## the captures of the declaration.
+## numbered after the function's. Each use of its name is a closure of the same
+## sub-body at the use's type arguments, over the captures of the declaration.
 ##
 ## Cost: that of its closures, one visit a node, and for a use of a generic
 ## one a step for each of its captures. Each default names every
@@ -311,8 +310,7 @@ fn ordered(
     .Ok(())
 
 # The default `d` of the parameter `k`, whose node is `p`, as a closure of
-# those before it (`Ck::default_closure`): the local that holds it, what it
-# views, and its sub-body.
+# those before it: the local that holds it, what it views, and its sub-body.
 fn default(
     ck: &mut Ck,
     params: usize?,
@@ -430,8 +428,8 @@ fn leave(ck: &mut Ck, scope: Mark) -> void:
     for k in first..to:
         _ := ck.generics.remove(&ck.added[k - own].name)
 
-## The arguments of a use of the generic local function `l`: `written`, and
-## a new variable for each other parameter (`Ck::local_generic_vars`).
+## The arguments of a use of the generic local function `l`: `written`, and a
+## new variable for each other parameter.
 fn instance_vars(
     ck: &mut Ck,
     made: &Template,
@@ -472,8 +470,7 @@ fn numbered(ck: &mut Ck, made: &Template, vars: &List[u32]) -> List[u32]:
 pub fn own_params(ck: &mut Ck, count: usize) -> List[u32]:
     [for k in 0..count => ck.names.pool.generic_param(ck.env, u16(k), is_row(ck, k))]
 
-# A closure of the generic local function `l` at `vars`
-# (`Ck::local_generic_inst`).
+# A closure of the generic local function `l` at `vars`.
 fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, Declined]:
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
         return .Err("ruled out: local function form (the parser builds no other)")
@@ -511,8 +508,8 @@ fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, De
     record := ck.b.record(&[0, 0, u32(made.first), ck.names.pool.list(vars)])
     .Ok((ck.b.emit(CLOSURE, made.sub, record, ty, ck.syn(n)), ty))
 
-## The name of the generic local function `l` as a value, at the type
-## arguments `written` (`Ck::local_generic_value`).
+## The name of the generic local function `l` as a value, at the type arguments
+## `written`.
 pub fn instance_value(ck: &mut Ck, l: u32, written: List[u32], n: usize) -> Result[Value, Declined]:
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
         return .Err("ruled out: local function form (the parser builds no other)")
@@ -550,10 +547,10 @@ pub fn call_instance(
 
 ## A closure in the body of a generic local function that uses the function
 ## captures what the function does (`fn.local.capture-rules`), which is known
-## once the function's body ends: gives each closure those captures, where
-## they would have stood (`LocalRows::solve_captures`, `Ck::capture_late`). A
-## worklist over the uses, since a function may use one around it. Cost: one
-## step for each capture of a function and each closure around a use of it.
+## once the function's body ends: gives each closure those captures, where they
+## would have stood (`LocalRows::solve_captures`). A worklist over the uses,
+## since a function may use one around it. Cost: one step for each capture of a
+## function and each closure around a use of it.
 pub fn capture_late(ck: &mut Ck) -> Result[void, Declined]:
     if ck.own_uses.is_empty():
         return .Ok(())
@@ -610,9 +607,8 @@ pub fn capture_late(ck: &mut Ck) -> Result[void, Declined]:
     .Ok(())
 
 ## Ends the uses of generic local functions: each has the captures of the
-## declaration's closure and solved type arguments
-## (`crates/hd_check/src/body.rs`, `Ck::finish_with`). Cost: one pass over
-## the instructions.
+## declaration's closure and solved type arguments. Cost: one pass over the
+## instructions.
 pub fn settle_instances(ck: &mut Ck) -> Result[void, Declined]:
     if ck.templates.is_empty():
         return .Ok(())

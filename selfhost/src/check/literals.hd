@@ -1,7 +1,7 @@
 ## Literal functions (spec/lang/05-expressions.md "Literal Suffixes" and
-## "Prefixed Strings"; `crates/hd_check/src/literals.rs`): `250ms` is the
-## call `ms(250)` of a function marked `@num_suffix`, and `sql"..."` the call
-## of one marked `@str_prefix` with the string's raw text and its values.
+## "Prefixed Strings"): `250ms` is the call `ms(250)` of a function marked
+## `@num_suffix`, and `sql"..."` the call of one marked `@str_prefix` with the
+## string's raw text and its values.
 ##
 ## Cost: that of the call, and one pass over a string's text.
 use pkg.check.body.{Ck, Declined, Member, Value}
@@ -32,8 +32,7 @@ pub fn unmarked(ck: &mut Ck, n: usize, name: string, kind: u8) -> Result[Value, 
     report(ck, code, n, "$code: `$name` is not a function marked for a literal $what")
     .Ok(error_value(ck, n))
 
-## The call of the literal function `name` with the literal at `n`
-## (`Ck::literal_fn_call`).
+## The call of the literal function `name` with the literal at `n`.
 pub fn literal_call(
     ck: &mut Ck,
     n: usize,
@@ -65,8 +64,7 @@ pub fn literal_call(
     ck.lit_arg = .None
     .Ok(v)
 
-## The string `n` whose first token starts with a prefix
-## (`Ck::prefixed_string`).
+## The string `n` whose first token starts with a prefix.
 pub fn prefixed(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     if ck.lit_arg == .Some(n):
         ck.lit_arg = .None
@@ -110,8 +108,8 @@ fn split_raw(raw: string) -> List[Raw]:
     out.push(.Text(text))
     out
 
-# The `Template[T]` that a prefix function takes: the raw texts, one more
-# than the values, and the values (`Ck::template_arg`).
+# The `Template[T]` that a prefix function takes: the raw texts, one more than
+# the values, and the values.
 fn template(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     def := ck.names.item("std.ops", "Template")
     let .Some(w) = want else:
@@ -170,8 +168,8 @@ fn template(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     record := ck.b.record(&[raw, held])
     .Ok((ck.b.emit(NEW_STRUCT, NONE, record, ty, ck.syn(n)), ty))
 
-# A value of a template. One for a trait value reference that is no
-# reference itself goes into an object of its own (`Ck::template_value`).
+# A value of a template. One for a trait value reference that is no reference
+# itself goes into an object of its own.
 fn template_value(ck: &mut Ck, v: Value, elem: u32, n: usize) -> Result[u32, Declined]:
     let (r, t0) = v
     found := ck.shallow(t0)

@@ -1,11 +1,11 @@
-## The facts of a function (`crates/hd_check/src/facts.rs`, annotations,
-## "Function Facts"): one hidden body, `Facts { items: [...] }`, that makes
-## the value of each decorator line in source order, as ordinary code of the
-## function's module. `facts_of(f)` calls it.
+## The facts of a function (annotations, "Function Facts"): one hidden body,
+## `Facts { items: [...] }`, that makes the value of each decorator line in
+## source order, as ordinary code of the function's module. `facts_of(f)` calls
+## it.
 ##
-## The other fact expressions of a module, those of a type, its members and
-## its derivation blocks, make no body: Rust hd checks them for their
-## diagnostics only.
+## The other fact expressions of a module, those of a type, its members and its
+## derivation blocks, make no body: they are checked for their diagnostics
+## only.
 ##
 ## Cost: each decorator's expression once, and a call for each.
 use pkg.check.noted.name_used
@@ -69,8 +69,8 @@ use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.unify.GENERAL
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, POISON, USIZE, VOID}
 
-## The kind of a facts body (`BodyKind::Fact`). Rust hd checks it as a
-## default's, whose kind its bytes have, and gives it this one after.
+## The kind of a facts body (`BodyKind::Fact`). It is checked as a default's,
+## whose kind its bytes have, and the driver gives it this one after.
 pub let FACT: u8 = 3
 
 ## Checks the facts body of each function whose decorators attach values.
@@ -258,8 +258,7 @@ fn fact_list(ck: &mut Ck, e: usize, items: u32, code: string) -> Result[u32?, De
     .Ok(if ck.m.reports.len() == before && !spoiled(ck, found): .Some(v) else: .None)
 
 # The list of the facts that the body `body` makes, as a value of its own: a
-# clone of the one that its `Facts`, of the first of `types`, shares
-# (`Ck::shared_facts_list`).
+# clone of the one that its `Facts`, of the first of `types`, shares.
 fn made_facts(
     ck: &mut Ck,
     body: u32,
@@ -336,8 +335,7 @@ fn rest(
 
 ## The type of the fact `e`, written in the scope of a declaration with the
 ## parameters `generics`; none when `e` has an error, which the check of the
-## declaration's facts reports (`Ck::fact_type`). `single` marks a
-## decorator's value.
+## declaration's facts reports. `single` marks a decorator's value.
 pub fn fact_type(
     m: *Module,
     to: &Attached,
@@ -374,17 +372,16 @@ fn typed(
             ck.zonk(t)
         _ => .Ok(POISON)
 
-# The `Facts` of type `ty` that shares the list `list` of type `items`
-# (`Ck::facts_of_list`).
+# The `Facts` of type `ty` that shares the list `list` of type `items`.
 fn facts_value(ck: &mut Ck, list: u32, items: u32, ty: u32, at: u32) -> u32:
     spot := ck.hold(list, items, at)
     shared := ck.make_ref(&spot, false, true, at)
     parts := ck.b.record(&[shared])
     ck.b.emit(NEW_STRUCT, NONE, parts, ty, at)
 
-## `facts_of(f)` for the function `f` of a module (`Ck::facts_of_call`,
-## `annot.facts-of.target`): a call of the body of its facts, or no facts when
-## no decorator attaches one. The argument is a name and no value.
+## `facts_of(f)` for the function `f` of a module (`annot.facts-of.target`): a
+## call of the body of its facts, or no facts when no decorator attaches one.
+## The argument is a name and no value.
 pub fn facts_of_call(ck: &mut Ck, args: &List[usize], n: usize) -> Result[(u32, u32), Declined]:
     if args.len() != 1 || !is_plain(ck.src.kind(args[0])):
         report(ck, "argument-count", n, "`facts_of` takes one argument")
@@ -535,7 +532,7 @@ fn is_function(ck: &Ck, def: u32) -> bool:
         .Fn(_, _) => true
         _ => false
 
-# A list of type `ty` that holds `values` (`Ck::list_of_parts`).
+# A list of type `ty` that holds `values`.
 fn listed(ck: &mut Ck, parts: &List[Made], ty: u32, at: u32) -> Result[u32, Declined]:
     let .Some((_, args)) = ck.nominal(ty) else:
         return .Err("ruled out: `Facts` without its items (std declares it)")

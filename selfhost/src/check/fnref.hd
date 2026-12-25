@@ -1,10 +1,9 @@
 ## Functions and methods as values, and the members that a type or a trait
-## names: a port of `crates/hd_check/src/fnref.rs` and of `trait_static`
-## (`call.rs`).
+## names.
 ##
-## A name of a function, `Type::name` or `value::name` has the function type
-## of its declaration at new variables, which the expected type solves. One
-## that stays open is left to Rust hd.
+## A name of a function, `Type::name` or `value::name` has the function type of
+## its declaration at new variables, which the expected type solves. One that
+## stays open is an error.
 ##
 ## Cost: a lookup for each name and the parameters of its signature.
 use pkg.check.noted.name_used
@@ -43,8 +42,7 @@ use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, NO_DEPS, REST, TUPLE}
 ## A trait's member whose `Self` the arguments still solve.
 pub let CHOICE_OPEN: u32 = NONE
 
-## The value that the declaration `def`, written at `n`, names
-## (`Ck::declaration_value`).
+## The value that the declaration `def`, written at `n`, names.
 pub fn declaration(
     ck: &mut Ck,
     def: u32,
@@ -94,7 +92,7 @@ pub fn misplaced_run(ck: &mut Ck, def: u32, n: usize) -> bool:
     report(ck, "test-only-use", n, says)
     true
 
-## `path::[T]` as a value (`Ck::explicit_item_value`).
+## `path::[T]` as a value.
 pub fn explicit(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     v := given(ck, n, want)?
     list := ck.parts(n)[1]
@@ -121,7 +119,7 @@ fn given(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
         return .Ok(f)
     declaration(ck, def, written, want, n)
 
-## `Owner::name` as a value (`Ck::path_value`).
+## `Owner::name` as a value.
 pub fn path_value(ck: &mut Ck, n: usize, written: List[u32], want: u32?) -> Result[Value, Declined]:
     base := ck.parts(n)[0]
     name := ck.src.span_tokens(n)._1
@@ -204,7 +202,7 @@ pub fn in_template(ck: &Ck) -> bool:
 ## Whether `def` is a hook of a walker, describer or source that is generic
 ## over the member it takes, which only generated code calls through a type
 ## parameter (`annot.walker.generic-member-hook-call`). A source's `missing`
-## takes no value, but the port leaves it with the others.
+## takes no value, but the checker leaves it with the others.
 pub fn is_member_hook(ck: &Ck, trait_: u32, def: u32) -> bool:
     known := &ck.names.known
     if trait_ != known.walker && trait_ != known.describer && trait_ != known.source:
@@ -217,8 +215,8 @@ pub fn is_member_hook(ck: &Ck, trait_: u32, def: u32) -> bool:
         _ => true
 
 ## The member `name` that a trait declares, `of` with the type arguments
-## written for it, whose `Self` and other arguments the call's arguments or
-## the expected type solve (`Ck::trait_static`).
+## written for it, whose `Self` and other arguments the call's arguments or the
+## expected type solve.
 pub fn member_of_trait(
     ck: &mut Ck,
     of: (u32, List[u32]),
@@ -271,8 +269,7 @@ pub fn member_of_trait(
 pub fn only_generated(ck: &Ck, trait_: u32, name: u32) -> string:
     "`${ck.src.text(name)}` through a generic `${ck.names.display_name(trait_)}` may only be called by generated code"
 
-## The member `name` of the type `t`, its own or a trait's
-## (`Ck::member_of`).
+## The member `name` of the type `t`, its own or a trait's.
 pub fn member_of_type(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[Member, Declined]:
     solved := ck.shallow(t)
     if ck.names.pool.trait_value(solved).is_some():
@@ -285,7 +282,7 @@ pub fn member_of_type(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[Member
             found
 
 ## How the call of `c` reaches a trait's method, once its arguments are
-## checked (`Ck::call_choice`).
+## checked.
 pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
     let .Some(by) = c.through else:
         return .Ok(.None)
@@ -436,8 +433,8 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     ty := ck.names.pool.intern_ty(&.Fn(list, result, row, sig.suspends, inputs, deps))
     .Ok(MemberFn { ty, params, result, suspends: sig.suspends, vars, receiver: sig.receiver })
 
-## The type of the function `def` over its own parameters, as a value of it
-## has it (`Ck::own_fn_ty`).
+## The type of the function `def` over its own parameters, as a value of it has
+## it.
 pub fn own_fn_type(ck: &mut Ck, def: u32) -> Result[u32, Declined]:
     let .Some(item) = ck.m.u.item(def) else:
         return .Err("ruled out: callee (name resolution gives each one it names)")
@@ -451,7 +448,7 @@ pub fn own_fn_type(ck: &mut Ck, def: u32) -> Result[u32, Declined]:
         written.push(ck.names.pool.intern_ty(&.Param(def, u16(k))))
     .Ok(member_fn(ck, &Member { def, written }, 0)?.ty)
 
-## Solves what the expected function type determines (`Ck::fit_expected`).
+## Solves what the expected function type determines.
 pub fn fit_expected(ck: &mut Ck, ft: u32, want: u32?) -> void:
     let .Some(w) = want else:
         return
@@ -471,7 +468,7 @@ pub fn fit_expected(ck: &mut Ck, ft: u32, want: u32?) -> void:
         ck.hint(wanted[k], .Some(found[k]))
 
 # Leaves what the expected type did not solve of the reference `n` to the end
-# of its statement (`Ck::open_ref_params`).
+# of its statement.
 fn open_member(ck: &mut Ck, c: &Member, vars: &List[u32], n: usize) -> void:
     for t in &c.owner_args:
         open_name(ck, *t, .None, n)
@@ -481,7 +478,7 @@ fn open_member(ck: &mut Ck, c: &Member, vars: &List[u32], n: usize) -> void:
             default := default_of(ck, &gs[k], c.def, vars)
             open_name(ck, vars[k], default, n)
 
-# The function or member `c` as a value of its own (`Ck::unbound`).
+# The function or member `c` as a value of its own.
 fn unbound(ck: &mut Ck, c: Member, want: u32?, n: usize) -> Result[Value, Declined]:
     f := member_fn(ck, &c, 0)?
     fit_expected(ck, f.ty, want)
@@ -539,8 +536,8 @@ fn dyn_receiver(ck: &mut Ck, want: u32?) -> (u32, u32)?:
 
 # The method `by` of a trait value as a function of the receiver `at._0`, or
 # without one when `at._1` is its value: a closure that reads what the
-# reference holds and calls the method through it, as a direct call does
-# (`Ck::dynamic_member_ref`). `c` is the member as the reference names it.
+# reference holds and calls the method through it, as a direct call does. `c`
+# is the member as the reference names it.
 fn dynamic(
     ck: &mut Ck,
     c: &Member,
@@ -598,7 +595,7 @@ fn dynamic(
     .Ok((ck.b.close_sub(&mark, root, ty, syn), ty))
 
 # The function `c` of the type `f` as a closure whose body is its call `form`
-# with the closure's parameters (`Ck::lowered_ref`).
+# with the closure's parameters.
 fn formed(ck: &mut Ck, c: &Member, f: &MemberFn, form: Form, n: usize) -> Result[u32, Declined]:
     syn := ck.syn(n)
     let mut locals: List[u32] = []
@@ -628,8 +625,7 @@ fn formed(ck: &mut Ck, c: &Member, f: &MemberFn, form: Form, n: usize) -> Result
     root := ck.b.close_block(open, r, f.result, syn)
     .Ok(ck.b.close_sub(&mark, root, f.ty, syn))
 
-# `value::name`: a closure that holds the receiver, evaluated once
-# (`Ck::bound_ref`).
+# `value::name`: a closure that holds the receiver, evaluated once.
 fn bound(
     ck: &mut Ck,
     base: usize,

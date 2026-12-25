@@ -1,8 +1,6 @@
 ## The errors of a body's moves: a value moved out of a place that keeps it
-## (`ref.move.out-of-place`, `Ck::check_moves_out_of_place`), and a use of a
-## value that moved before (`ref.move.use`). A port of the reports of
-## `crates/hd_check/src/moves.rs` and `moves/out_of_place.rs`. The marks'
-## own walk finds the uses (`tir.marks`).
+## (`ref.move.out-of-place`), and a use of a value that moved before
+## (`ref.move.use`). The marks' own walk finds the uses (`tir.marks`).
 ##
 ## Cost: the instructions once, and for each error one walk of a type and of
 ## the nodes above it.

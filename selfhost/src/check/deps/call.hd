@@ -1,6 +1,5 @@
 ## What a call's result depends on, and what its arguments may be stored in
-## (`ref.dep.position`, `ref.generic.call`): a port of `call_sig` in
-## `dep_results.rs`.
+## (`ref.dep.position`, `ref.generic.call`).
 ##
 ## Each slot of each argument takes a variable, by lining the argument's
 ## type up with the parameter's: a lifetime of the callee's, or a slot of
@@ -356,7 +355,7 @@ fn origins(sig: &CallSig) -> Origins:
     for v in order:
         if classes.contains_key(&v):
             continue
-        # A class is named by how many variables came before it, as in Rust hd.
+        # A class is named by how many variables came before it.
         count := u32(classes.len())
         classes[v] = count
         work.push(v)

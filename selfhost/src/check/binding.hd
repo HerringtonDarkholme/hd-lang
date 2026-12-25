@@ -1,6 +1,5 @@
 ## `let p = e`, with or without an `else`, for a pattern that is more than a
-## name: a port of `Ck::let_pattern` and `Ck::top_pattern`
-## (`crates/hd_check/src/pat.rs`, `init.rs`).
+## name.
 ##
 ## It is a `match` with one arm or two (`flow.let.match`), whose decision
 ## `decide.hd` builds: the first arm is empty, and the names it binds stay in

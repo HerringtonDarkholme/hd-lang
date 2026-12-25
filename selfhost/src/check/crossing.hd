@@ -1,6 +1,4 @@
-## Crossing closures: a port of `Ck::crossing_arg` and
-## `Ck::crossing_captures` (`crates/hd_check/src/call.rs`) and of
-## `wire_crossing.rs`.
+## Crossing closures.
 ##
 ## A closure written for a `Send` crossing parameter takes the captures that
 ## may hold a counted buffer unique as it is passed
@@ -177,9 +175,8 @@ pub fn close_literal(
 
 # Reads each capture that may hold a counted buffer into a local, which
 # `std.rt.unique` makes unique in place, and moves it to the one that `m`
-# captures instead (`Ck::send_unique`). The read moves at the capture's last
-# use, so a buffer nothing else holds crosses as it is. Both locals keep the
-# source's name.
+# captures instead. The read moves at the capture's last use, so a buffer
+# nothing else holds crosses as it is. Both locals keep the source's name.
 fn make_unique(ck: &mut Ck, m: &SubMark, from: usize, syn: u32) -> void:
     let mut to: List[(u32, u32)] = []
     for l in ck.b.open_captures(m):
@@ -209,7 +206,7 @@ fn make_unique(ck: &mut Ck, m: &SubMark, from: usize, syn: u32) -> void:
         ck.b.set(own, moved, syn)
 
 # Moves the captures into one tuple and makes that tuple `m`'s leading
-# parameter, so that `m` captures nothing (`Ck::wire_lift`).
+# parameter, so that `m` captures nothing.
 fn lift(ck: &mut Ck, m: &SubMark, from: usize, sig: u32, syn: u32) -> u32:
     caps := ck.b.open_captures(m)
     types := [for l in &caps => ck.b.body.local_ty[usize(*l)]]
@@ -266,10 +263,10 @@ fn captures(ck: &Ck, r: u32) -> List[u32]:
     start := usize(ck.b.body.extra[at + 1])
     ck.b.body.cap_local.slice(start, start + usize(ck.b.body.extra[at + 2]))
 
-# The code that the callee takes for the lifted literal `lifted` of type
-# `sig`, `fn(send: bool, ..)`: for `false` it returns `Ok` of a call of the
-# literal, and for `true` `Err` of its frame (`Ck::wire_pass`). Two scalars
-# and the held captures are all it captures.
+# The code that the callee takes for the lifted literal `lifted` of type `sig`,
+# `fn(send: bool, ..)`: for `false` it returns `Ok` of a call of the literal,
+# and for `true` `Err` of its frame. Two scalars and the held captures are all
+# it captures.
 fn code_of(ck: &mut Ck, lifted: u32, sig: u32, l: &Lifted, syn: u32) -> Result[u32, Declined]:
     known := &ck.names.known
     let (list_def, u64_) = (known.list, u32(U64))
@@ -362,7 +359,7 @@ fn crossing_code(ck: &mut Ck, f: u32) -> u32:
     led(pool, f, u32(BOOL), .Some(ret))
 
 # The function type `f` with `lead` before its parameters and, with `to`,
-# another result and no suspension (`Types::fn_led`).
+# another result and no suspension.
 fn led(pool: &mut Pool, f: u32, lead: u32, to: u32?) -> u32:
     let .Fn(params, result, row, suspends, inputs, deps) = pool.get(f) else:
         return f

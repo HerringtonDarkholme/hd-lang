@@ -2,7 +2,7 @@
 ## of one body's region solve.
 
 ## An error names the least origin of those it is about, so the order of the
-## variants is Rust's.
+## variants matters.
 @derive(Eq, Hash, PartialOrd, Ord, Debug)
 pub enum Origin:
     ## What reference slot `slot` of parameter `param` refers to, which the
@@ -35,13 +35,3 @@ pub enum Origin:
     ## guard that leaves only with a dependent result
     ## (`ref.local.pointer-root`).
     Through(at: u32)
-
-impl Origin:
-    ## Whether the origin only marks a loan, and is no storage.
-    pub fn is_mark(&self) -> bool:
-        match self:
-            .Dependent => true
-            .Site(_) => true
-            .Lent(_) => true
-            .Outside(_) => true
-            _ => false

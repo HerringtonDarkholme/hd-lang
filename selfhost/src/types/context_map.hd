@@ -1,7 +1,7 @@
 ## Persistent maps keyed by 128-bit integers: a port of
-## `hd_types::context_map` (`crates/hd_types/src/context_map.rs`), the
-## big-endian Patricia union of Haskell containers' `IntMap` (Okasaki and
-## Gill, "Fast Mergeable Integer Maps"), with equal subtrees skipped.
+## `hd_types::context_map`, the big-endian Patricia union of Haskell
+## containers' `IntMap` (Okasaki and Gill, "Fast Mergeable Integer Maps"), with
+## equal subtrees skipped.
 ##
 ## Where the Rust maps share `Arc` nodes and tell shared roots apart by
 ## pointer, these live in one arena, [`ContextMaps`], and a map is its
@@ -179,11 +179,6 @@ impl ContextMaps:
     ## The left-biased union of `a` and `b`.
     pub fn left_union(&mut self, a: u32, b: u32) -> u32:
         self.union_by(a, b, &mut LeftWins {})
-
-    ## The union of `a` and `b` keeping the lower-ranked value of a key
-    ## both hold, the left one on a tie.
-    pub fn min_union(&mut self, a: u32, b: u32, ranks: &mut MinRank) -> u32:
-        self.union_by(a, b, ranks)
 
     ## The union of two maps whose values are maps of this arena, each
     ## inner pair joined left-biased; an unchanged inner root is kept.

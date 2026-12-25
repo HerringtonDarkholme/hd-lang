@@ -1,8 +1,7 @@
-## String literals with interpolated values: a port of `string_expr` and its
-## helpers (`crates/hd_check/src/expr.rs`) and of `interp_spec.rs`. Each value
-## is evaluated and measured in source order, then the result is allocated
-## once at the sum of the lengths and each piece is written at its offset.
-## A format spec is constant: its fields become call arguments.
+## String literals with interpolated values. Each value is evaluated and
+## measured in source order, then the result is allocated once at the sum of
+## the lengths and each piece is written at its offset. A format spec is
+## constant: its fields become call arguments.
 ##
 ## Cost: a constant number of calls a piece and value of the literal.
 use pkg.check.repair.optional_text
@@ -207,7 +206,7 @@ fn read_spec(text: string) -> Spec:
     s.letter = r.chars.get(r.at)
     s
 
-## The string literal at `n` (`Ck::string_expr`).
+## The string literal at `n`.
 pub fn string_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     if !ck.src.text(ck.first(n)).starts_with("\""):
         return prefixed(ck, n, want)
@@ -233,7 +232,7 @@ pub fn string_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]
         write_piece(ck, at, offsets[k], &out.list[k].piece, n)?
     .Ok((result, u32(STRING_TY)))
 
-# Writes one piece at its offset (`Ck::write_pieces`, `write_spec_piece`).
+# Writes one piece at its offset (`write_spec_piece`).
 fn write_piece(ck: &mut Ck, at: u32, offset: u32, p: &Piece, n: usize) -> Result[void, Declined]:
     match p:
         .Text(text) =>
@@ -258,7 +257,7 @@ fn write_piece(ck: &mut Ck, at: u32, offset: u32, p: &Piece, n: usize) -> Result
         .Fill(fill, count) => _ := helper(ck, "room_fill", &[at, offset, fill, count], VOID, n)?
     .Ok(())
 
-# The text and values of the literal `n` in source order (`Ck::interpolate`).
+# The text and values of the literal `n` in source order.
 fn interpolate(ck: &mut Ck, n: usize, out: &mut Pieces) -> Result[void, Declined]:
     kids := ck.src.children(n)
     let next: usize = 0
@@ -340,8 +339,8 @@ fn fields_of(ck: &Ck, e: usize) -> usize:
         at = ck.parts(at)[0]
     n
 
-# Whether a place of type `t` is lent to `Display.write`: it holds no
-# reference and no string, and its type is known (`Ck::displayed_by_ref`).
+# Whether a place of type `t` is lent to `Display.write`: it holds no reference
+# and no string, and its type is known.
 fn by_address(ck: &mut Ck, t: u32) -> bool:
     v := ck.infer.resolve(&mut ck.names.pool, t)
     if v == u32(STRING_TY) || ck.ref_inner(v).is_some():
@@ -380,8 +379,7 @@ fn is_open_integer(ck: &Ck, t: u32) -> bool:
     class := ck.class(t)
     class == INT_LIT || class == SIGNED_INT_LIT
 
-# Measures a value at its position in the literal
-# (`Ck::prepare_interpolation_value`).
+# Measures a value at its position in the literal.
 fn prepare(ck: &mut Ck, out: &mut Pieces, v: &Shown, n: usize) -> Result[void, Declined]:
     pending_text(ck, out)
     ty := ck.infer.resolve(&mut ck.names.pool, v.ty)
@@ -437,16 +435,14 @@ fn display_text(ck: &mut Ck, v: &Shown, ty: u32, n: usize) -> Result[u32, Declin
     ck.b.mark_piece(text, FINISH)
     .Ok(text)
 
-# The address of a value, held in a new local when it has none
-# (`Ck::eq_operand_ref`).
+# The address of a value, held in a new local when it has none.
 fn address(ck: &mut Ck, v: &Shown, syn: u32) -> u32:
     if v.held:
         return v.value
     spot := ck.hold(v.value, v.ty, syn)
     ck.make_ref(&spot, false, false, syn)
 
-# A call of `Display`'s method `name` on the value of type `t` at
-# `receiver` (`Ck::trait_call_args`).
+# A call of `Display`'s method `name` on the value of type `t` at `receiver`.
 fn display_call(
     ck: &mut Ck,
     name: string,
@@ -485,7 +481,7 @@ fn display_call(
         .None => pass
     .Ok(call)
 
-# An empty builder in a new local (`Ck::new_interpolation_builder`).
+# An empty builder in a new local.
 fn new_builder(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
     def := ck.names.known.string_builder
     let .Some(item) = ck.m.u.item(def) else:
@@ -514,8 +510,7 @@ fn builder_method(ck: &mut Ck, name: string) -> Result[u32, Declined]:
         .Some(c) => .Ok(c.def)
         .None => .Err("ruled out: StringBuilder without $name (std declares it)")
 
-# A call of the `StringBuilder` method `name`
-# (`Ck::interpolation_internal`).
+# A call of the `StringBuilder` method `name`.
 fn helper(ck: &mut Ck, name: string, args: &List[u32], ret: u32, n: usize) -> Result[u32, Declined]:
     def := builder_method(ck, name)?
     .Ok(ck.b.call(&.Item(def, EMPTY_LIST), args, &.None, ret, ck.syn(n)))
@@ -639,7 +634,7 @@ fn column_of(ck: &mut Ck, t: u32) -> Column:
     .Other
 
 # What of the spec does not apply to a value in the column, and what does, if
-# anything (`expr.interp.spec.types`, `Ck::check_spec`).
+# anything (`expr.interp.spec.types`).
 fn misapplied(s: &Spec, column: Column) -> (string, string)?:
     numeric := column == .Int || column == .Float
     option := if s.plus && !numeric:
@@ -666,7 +661,7 @@ fn misapplied(s: &Spec, column: Column) -> (string, string)?:
         .Other => "a value other than a built-in number or string takes fill, align and width only"
     .Some((option, rule))
 
-# A width or precision, read after the value (`Ck::spec_count`).
+# A width or precision, read after the value.
 fn read_count(ck: &mut Ck, count: &(Count?), n: usize, spec: Span) -> Result[u32?, Declined]:
     match count:
         .None => .Ok(.None)
@@ -696,7 +691,7 @@ fn read_count(ck: &mut Ck, count: &(Count?), n: usize, spec: Span) -> Result[u32
                 ck.expect_ty(solved, u32(USIZE))?
             .Ok(.Some(r))
 
-# A value with a format spec (`Ck::interpolate_spec`, `Ck::spec_pieces`).
+# A value with a format spec.
 fn spec_value_pieces(
     ck: &mut Ck,
     out: &mut Pieces,
@@ -860,7 +855,7 @@ fn spec_float(
     len := helper(ck, "text_width", &[text], u32(USIZE), n)?
     .Ok(Measured { piece: .Text(text), width: len })
 
-# The value behind every reference (`Ck::spec_value`).
+# The value behind every reference.
 fn behind(ck: &mut Ck, v: &Shown, syn: u32) -> Value:
     let r = v.value
     let t = if v.held: ck.b.ty_of(r) else: v.ty
@@ -868,7 +863,7 @@ fn behind(ck: &mut Ck, v: &Shown, syn: u32) -> Value:
         (r, t) = ck.deref(r, t, syn)
     (r, ck.infer.resolve(&mut ck.names.pool, t))
 
-# The scalars of a piece, when a width needs them (`Ck::spec_chars`).
+# The scalars of a piece, when a width needs them.
 fn scalars(ck: &mut Ck, padded: u32?, p: &Piece, n: usize) -> Result[u32, Declined]:
     if padded.is_none():
         return .Ok(ck.b.const_value(u32(USIZE), 0))

@@ -1,6 +1,5 @@
-## A body's or a goal's work budget: a port of `hd_base::Fuel`. Fuel
-## counts steps, never time, so a program that runs out does so on every
-## machine.
+## A body's or a goal's work budget. Fuel counts steps, never time, so a
+## program that runs out does so on every machine.
 @derive(Eq, Debug)
 pub struct Fuel:
     left: u64

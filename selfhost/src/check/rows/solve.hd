@@ -1,7 +1,5 @@
 ## The rows of the functions and methods that write none
-## (`req.row.omitted.inferred-private`): a port of the rows' part of
-## `crates/hd_check/src/results.rs` and of `least_rows`
-## (`crates/hd_check/src/local_rows.rs`).
+## (`req.row.omitted.inferred-private`).
 ##
 ## Bodies are checked callees first, one strongly connected component at a
 ## time, so a call finds its callee's row unless both are in one component.

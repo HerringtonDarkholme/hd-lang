@@ -1,6 +1,5 @@
-## The errors of a module that belong to no body (#3384): what its
-## declarations break among themselves. The walk of `hd_check::header`'s
-## `stage_b` and `private_items`, over every item of the module at once: the
+## The errors of a module that belong to no body (#3384): what its declarations
+## break among themselves. One walk over every item of the module at once: the
 ## written types ([`pkg.check.written`]), private names in public signatures
 ## ([`pkg.check.expose`]), declarations that hold themselves by value
 ## ([`pkg.check.contain`]), what an implementation owes its trait
@@ -11,14 +10,11 @@
 ## rustc's `wfcheck` is the same pass: one item at a time under that item's
 ## own parameter environment, and only what certainly fails is reported.
 ##
-## A goal that the port cannot answer is noted in `left` with the code it
+## A goal that the checker cannot answer is noted in `left` with the code it
 ## may stand for. A module with one is not checked in full, and its reader
 ## must not take the lack of an error for an acceptance.
 ##
-## A module with one is refused even when each of its bodies is fine. The
-## driver reports these next to what the Rust checker finds in the same
-## module and compares neither, so an error that both give shows twice: a
-## check that moves here turns its Rust half off in the same commit.
+## A module with one is refused even when each of its bodies is fine.
 ##
 ## Cost: each item once, and what the modules above say.
 use std.collections.Set
@@ -150,7 +146,7 @@ impl Heads:
         self.too_complex = true
         self.report(0, "item-too-complex", TOO_COMPLEX)
 
-    ## Notes that the port cannot tell whether an error is there.
+    ## Notes that the checker cannot tell whether an error is there.
     pub fn leave(&mut self, why: string) -> void:
         _ := self.left.insert(why)
 

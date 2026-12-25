@@ -1,6 +1,6 @@
 ## Which declared types hold a value of themselves (`data.struct.contains`,
 ## `data.struct.no-recursion`, `data.enum.no-recursion`,
-## `types.newtype.no-recursion`): the decisions of `hd_check::value`.
+## `types.newtype.no-recursion`).
 ##
 ## A value holds the values of its struct fields, enum payloads, tuple
 ## elements, union members, optionals and newtypes, but not through a

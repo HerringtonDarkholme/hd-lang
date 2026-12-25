@@ -1,8 +1,8 @@
 ## The forwarding methods of `impl Tr for C by E`
-## (`crates/hd_check/src/delegate.rs`, `trait.by.generated-receiver`).
-## Header lowering declares one for each method of `Tr` with a receiver that
-## the block does not write. Its body is `Tr::m(self.E, arguments...)`: the
-## part's implementation runs with the part as its receiver.
+## (`trait.by.generated-receiver`). Header lowering declares one for each
+## method of `Tr` with a receiver that the block does not write. Its body is
+## `Tr::m(self.E, arguments...)`: the part's implementation runs with the part
+## as its receiver.
 ##
 ## Cost: a visit a method, and its parameters.
 use std.collections.Set

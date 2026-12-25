@@ -1,6 +1,6 @@
-## Pipes, `value |> step` (`Ck::pipe`, `crates/hd_check/src/expr.rs`): the
-## value first, then its step, a call that takes the value where the step
-## writes `_`, or one of a bare path, which takes it alone.
+## Pipes, `value |> step`: the value first, then its step, a call that takes
+## the value where the step writes `_`, or one of a bare path, which takes it
+## alone.
 ##
 ## Cost: one visit a node of the step to find its `_`, over a list and not
 ## the native stack. A nested pipe searches its own step, which the one

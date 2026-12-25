@@ -4,7 +4,7 @@
 ## a crossing parameter (`fn.crossing.parameter.marker`).
 ##
 ## [`result_paths`] checks the fields that a result's paths name
-## (`ref.result.path.fields`), a rule of the body in Rust hd.
+## (`ref.result.path.fields`).
 ##
 ## [`row_patterns`] checks that a call can solve the rows of the parameters.
 ##

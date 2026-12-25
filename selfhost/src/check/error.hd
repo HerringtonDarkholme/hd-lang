@@ -1,13 +1,12 @@
-## The bodies of the implementations that `@error` generates
-## (`crates/hd_check/src/error.rs`, spec 14 "Error Derivation"): the message
-## of each variant, its cause, and the variant that holds a `@from`
-## payload. Each is checked as ordinary code of the error type's module, so
-## a message is checked in its variant's scope (`annot.error.message.checked`).
+## The bodies of the implementations that `@error` generates (spec 14 "Error
+## Derivation"): the message of each variant, its cause, and the variant that
+## holds a `@from` payload. Each is checked as ordinary code of the error
+## type's module, so a message is checked in its variant's scope
+## (`annot.error.message.checked`).
 ##
-## A body tests one variant after another, each in the last one's `else`.
-## Rust hd recurses to write them and copies the variants left at each step;
-## here they open in one loop and close in another. Cost: a visit a variant,
-## and each message once.
+## A body tests one variant after another, each in the last one's `else`. They
+## open in one loop and close in another. Cost: a visit a variant, and each
+## message once.
 use std.collections.Set
 use pkg.check.report.{REPORTED, meet_declared, outcome}
 use pkg.check.body.{

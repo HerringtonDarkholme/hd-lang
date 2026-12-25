@@ -1,4 +1,4 @@
-## The bodies of a derive template (`crates/hd_check/src/derive.rs`).
+## The bodies of a derive template.
 ##
 ## A template's method is checked with its `T` left a parameter, bound by
 ## `Structure` and by the trait it derives: what a target has beyond those

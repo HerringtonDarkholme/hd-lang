@@ -1,12 +1,11 @@
 ## Derivation opt-ins: what `@derive(X)` and a block `impl X for D by
-## Structure:` owe before their template is read, as
-## `crates/hd_check/src/opt_ins.rs` and `derive.rs`: the trait has a template
+## Structure:` owe before their template is read: the trait has a template
 ## (`annot.derive.other`, `annot.block.template`), an omitted member has a
-## default (`annot.omit.no-default`), and each member that a derived
-## comparison or `Hash` covers implements the trait
-## (`trait.derive.field-missing-trait`). What another template asks of the
-## members is a bound of the walker, describer or source that its body passes,
-## so it waits for the bodies ([`pkg.check.members`]).
+## default (`annot.omit.no-default`), and each member that a derived comparison
+## or `Hash` covers implements the trait (`trait.derive.field-missing-trait`).
+## What another template asks of the members is a bound of the walker,
+## describer or source that its body passes, so it waits for the bodies
+## ([`pkg.check.members`]).
 ##
 ## Cost: a goal for each member of each derived comparison, and one pass over
 ## the lines of a block.

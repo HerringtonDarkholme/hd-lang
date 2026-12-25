@@ -1,6 +1,5 @@
 ## The origin slots of types (`ref.dep.position`), and how the slots of a
-## declared type lie in its instance: a port of `dep_results.rs`'s `Layout`,
-## `Layouts` and `line_up`.
+## declared type lie in its instance.
 ##
 ## Cost: each type is laid out once for a [`Layouts`]' lifetime, a part with
 ## no slots is entered once, and a line-up checks each distinct pair of parts

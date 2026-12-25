@@ -1,12 +1,9 @@
-## Checking one function body into TIR: a port of `hd_check`'s `Ck`
-## (`crates/hd_check/DESIGN.md`, type checking), one part at a time. The
-## names follow the Rust functions. Inference is one table of variables a
+## Checking one function body into TIR. Inference is one table of variables a
 ## body and each expression is walked once with its expected type, as in
 ## rustc's `FnCtxt`.
 ##
-## A form this port does not check yet, and any form that would report a
-## diagnostic, declines the body with the reason (`Declined`): the Rust
-## checker takes the whole body then, so the two never mix in one body.
+## A form that an earlier check rules out declines the body with the reason
+## (`Declined`), which the compiler reports as its own fault.
 ##
 ## Checked so far: functions and methods over the types [`Carried`] takes,
 ## generic ones included; literals, constant strings, locals, typed
@@ -743,7 +740,7 @@ let NO_RECEIVER: string = "unknown-method: associated function as a method"
 
 let NO_TYPES: string = "a function value takes no type arguments"
 
-## Why the port leaves a body to the Rust checker.
+## Why the checker leaves a body: what it met is ruled out before.
 pub type Declined = string
 
 # A checked expression: its value (`NONE` for `void`) and its type.
@@ -918,8 +915,8 @@ pub struct Taken:
     ## whole: the checks of several bodies together read it.
     pub draft: Body? = .None
 
-## One body the module holds: its declaration, its node, and the finished
-## body or why the port leaves it to the Rust checker.
+## One body the module holds: its declaration, its node, and the finished body
+## or why the checker leaves it.
 pub struct Checked:
     pub def: u32
     pub node: usize
@@ -969,11 +966,10 @@ pub fn given_args(src: &Src, given: &List[usize]) -> Result[List[usize], Decline
 ## written one (`needs.settle`).
 ##
 ## A private function without a result type takes the type its body gives
-## (`fn.decl.result-inferred`), so its body is checked before those that
-## call it ([`callees_first`]). A call within a cycle finds no result, and
-## the Rust checker takes the body and those that call it. Cost: one check
-## a body and one visit an assumed call, whatever the length of a call
-## chain.
+## (`fn.decl.result-inferred`), so its body is checked before those that call
+## it ([`callees_first`]). A call within a cycle finds no result, and the body
+## and those that call it are left. Cost: one check a body and one visit an
+## assumed call, whatever the length of a call chain.
 pub fn check_module(
     u: *mut Unit,
     at: &ModIn,
@@ -1532,7 +1528,7 @@ pub fn call_groups(
     out
 
 impl Checked:
-    ## Whether the port left the body to Rust hd: it has no error.
+    ## Whether the checker left the body: it has no error.
     pub fn is_left(&self) -> bool:
         self.body.is_err() && self.refusal.is_none()
 
@@ -1555,9 +1551,7 @@ pub fn withdraw(out: &mut List[Checked]) -> void:
         waiting := callers.remove(&d).unwrap_or([])
         for i in waiting:
             if out[i].body.is_ok():
-                out[i].body = .Err(
-                    "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
-                )
+                out[i].body = .Err("ruled out: callee whose body has an error of its own")
                 failed.push(out[i].def)
 
 # How a type meets those before it: it joins them, has no common type with
@@ -1767,9 +1761,9 @@ pub struct Ck:
     pub fell_back: Set[u32] = Set::new()
     # The literal classes that took any default.
     pub defaults: Set[u32] = Set::new()
-    # The available keys, outermost first (`Ck::rows`), the declarations
-    # whose row parameters are the body's own, and what the body needs of
-    # rows that are found with its own.
+    # The available keys, outermost first, the declarations whose row
+    # parameters are the body's own, and what the body needs of rows that are
+    # found with its own.
     pub rows: List[Frame] = []
     # Whether the next call is that of a statement that registers a test case
     # (`pkg.check.cases`), and the function value that a case calls.
@@ -1886,8 +1880,8 @@ pub struct Ck:
     # and the types of what each closure captures by them.
     pub own_uses: List[OwnUse] = []
     pub late_captures: Map[u32, u32] = {}
-    # The type parameters that local functions add after the item's own,
-    # and the ranges of those in scope (`Ck::generic_sources`).
+    # The type parameters that local functions add after the item's own, and
+    # the ranges of those in scope.
     pub added: List[Generic] = []
     pub ranges: List[(usize, usize)] = []
     # The expression statement being checked, which may be a binding.
@@ -1929,7 +1923,7 @@ pub struct Ck:
     pub paths: Paths = Paths::new()
     # The function that each expression that is one names.
     pub named: Map[usize, u32] = {}
-    # The work Rust hd may still do on the body (`fn.limit.complexity`).
+    # The work that may still be done on the body (`fn.limit.complexity`).
     pub fuel: Fuel
     # The bounds the body's uses of generic items have, each a type and a
     # trait value, proved once its types are solved.
@@ -2041,8 +2035,8 @@ pub fn is_left_binary(kind: u16) -> bool:
     )
 
 # Checks the function `def`, declared at `node`, into its finished body, or
-# says why the port leaves it to the Rust checker. `uses` gets what it needs
-# of rows found with its own.
+# says why the checker leaves it. `uses` gets what it needs of rows found with
+# its own.
 pub fn check_fn(
     of: *Module,
     def: u32,
@@ -2233,8 +2227,7 @@ pub fn fn_body(
     if !omitted:
         _ := ck.carry(ret)?
     root := ck.b.open_block()
-    # The parameters written `mut`, each the function's own changeable copy
-    # (`Ck::mark_mut_params`).
+    # The parameters written `mut`, each the function's own changeable copy.
     let mut changeable: Set[u32] = Set::new()
     match src.child(node, PARAMETER_LIST):
         .Some(list) =>
@@ -2342,8 +2335,7 @@ impl Ck:
             index[def] = names
         index.get(&def)?.get(&name).copied()
 
-    ## The type `t` with its projections normalized as far as inference
-    ## allows (`Ck::norm_ty`).
+    ## The type `t` with its projections normalized as far as inference allows.
     pub fn normal(&mut self, t: u32) -> u32:
         normal(self, t)
     # The index of the variant `name` of the enum `def`, whose variants are
@@ -2361,7 +2353,7 @@ impl Ck:
             index[def] = names
         index.get(&def)?.get(&name).copied()
 
-    # Whether a value of the solved type `t`, which the port checks, copies.
+    # Whether a value of the solved type `t`, which the checker checks, copies.
     # One that holds itself by value (`data.enum.no-recursion`), or is past the
     # depth limit (`types.limit.type-size.error`), is the error of the node at
     # hand, once.
@@ -2553,9 +2545,9 @@ impl Ck:
             kind := self.b.record(&[how, NONE])
             _ := self.b.fill(x.slot, COERCE, x.value, kind, var, x.syn)
 
-    # The variable the values of a branching expression join, and whether it
-    # is this expression's to close (`Ck::join_target`). A `want` that is
-    # another variable is no expected type.
+    # The variable the values of a branching expression join, and whether it is
+    # this expression's to close. A `want` that is another variable is no
+    # expected type.
     pub fn join_target(&mut self, want: u32?) -> (u32, bool):
         match want:
             .Some(w) =>
@@ -2630,7 +2622,7 @@ impl Ck:
         self.infer.rebind(&mut self.names.pool, var, full)
         .Ok(.Some(true))
 
-    # A value of type `got` that joins `var` (`Ck::join_value`).
+    # A value of type `got` that joins `var`.
     pub fn join_value(&mut self, v: u32, got: u32, var: u32, n: usize) -> Result[u32, Declined]:
         match self.join_type(got, var, n)?:
             .Known => return .Ok(v)
@@ -2717,9 +2709,9 @@ impl Ck:
                 return .Ok(.Apart)
         .Ok(.Joins)
 
-    # A value of type `got`, of the node `n`, where `want` is expected
-    # (`Ck::coerce`): one type, a writable reference as a read-only one, or
-    # one optional layer more.
+    # A value of type `got`, of the node `n`, where `want` is expected: one
+    # type, a writable reference as a read-only one, or one optional layer
+    # more.
     pub fn coerce(&mut self, v: u32, given: u32, want: u32, n: usize) -> Result[u32, Declined]:
         let .Some(got) = constrain(self, given, want, n) else:
             return .Ok(v)
@@ -3759,7 +3751,7 @@ impl Ck:
         self.coerce(v, vt, t, s)
 
     # An assignment to what a `&mut` or `*mut` refers to, or to a field of a
-    # writable place (`Ck::deref_assign`, `Ck::field_store`).
+    # writable place.
     pub fn assign_place(&mut self, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
         if through_index(self, lhs):
             return element_store(self, s, lhs, rhs)
@@ -3800,7 +3792,7 @@ impl Ck:
                 says := "`${self.src.text(name)}` of ${shown(self, whole)} cannot be assigned"
                 report(self, "invalid-assignment-target", lhs, says)
                 return .Ok(error_value(self, s)._0)
-            # The base's node reads it (`Ck::field_store`).
+            # The base's node reads it.
             self.field_step(b, name, base, base, .Write)?
         else:
             self.place_for(lhs, .None, .Write)?
@@ -3867,8 +3859,8 @@ impl Ck:
         (self.b.get(l, READ_USE, t, self.syn(n)), t)
 
     # The expression `n` where a value of type `want` is expected. Its type
-    # comes back solved as far as it is known (`Ck::norm_ty`), so what is
-    # made of the value has the solved type.
+    # comes back solved as far as it is known, so what is made of the value has
+    # the solved type.
     pub fn expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         around := replace(&mut self.at, n)
         opened := self.nesting()
@@ -4090,7 +4082,7 @@ impl Ck:
     # type its statement writes and which a function declared before it
     # does not see (`names.exec.not-before`), or another module's public
     # one. The type of a binding with none written comes from its
-    # initializer, which the port does not check.
+    # initializer, which the checker does not check.
     pub fn global(&mut self, name: string) -> Result[(u32, u32)?, Declined]:
         found := self.found_global(name)
         # A template body names none
@@ -4417,8 +4409,8 @@ impl Ck:
         vars := self.type_args(&item.generics, owner, written)?
         .Ok(self.names.pool.subst_owner(body, owner, &vars))
 
-    # An argument for each parameter of a type's `gs`: those written, then
-    # new variables (`Ck::ctor_args`).
+    # An argument for each parameter of a type's `gs`: those written, then new
+    # variables.
     pub fn type_args(
         &mut self,
         gs: &List[Generic],
@@ -4567,8 +4559,8 @@ impl Ck:
     pub fn local_spot(&self, l: u32) -> Spot:
         Spot { root: .Local(l), path: [], ty: self.b.body.local_ty[usize(l)] }
 
-    # The place `n` names, or its value (`Ck::place_of`): a name is not
-    # read, and a field of a place extends it.
+    # The place `n` names, or its value: a name is not read, and a field of a
+    # place extends it.
     pub fn place_of(&mut self, n: usize, want: u32?) -> Result[Operand, Declined]:
         self.place_for(n, want, .Read)
 
@@ -4628,9 +4620,8 @@ impl Ck:
             module_used(self, module, from)
         name_used(self, def, name)
 
-    # The field `name` of an operand (`Ck::field_step`): it extends a place
-    # of a struct or tuple, starts one behind a reference, and is a value
-    # of any other value.
+    # The field `name` of an operand: it extends a place of a struct or tuple,
+    # starts one behind a reference, and is a value of any other value.
     pub fn field_step(
         &mut self,
         base: Operand,
@@ -4691,7 +4682,7 @@ impl Ck:
             .Some(ty) if use_ != .Write => .Ok(.Place(Spot { root: .Deref(r, ft), path: [], ty }))
             _ => .Ok(.Value(r, ft))
 
-    # Reads a place: its root, then each field (`Ck::read_place`).
+    # Reads a place: its root, then each field.
     pub fn read_spot(&mut self, p: &Spot, syn: u32) -> Value:
         let (v, t) = match &p.root:
             .Local(l) =>
@@ -4712,7 +4703,7 @@ impl Ck:
             .Value(v, t) => (v, t)
         (v, self.shallow(t))
 
-    # A reference to the place `p` (`Ck::make_ref`).
+    # A reference to the place `p`.
     pub fn make_ref(&mut self, p: &Spot, mutable: bool, counted: bool, syn: u32) -> u32:
         let mut proj: List[Proj] = []
         let root: PlaceRoot = match &p.root:
@@ -4730,7 +4721,7 @@ impl Ck:
         at := self.b.place(&Place { root, proj })
         inner := self.infer.resolve(&mut self.names.pool, p.ty)
         t := self.names.pool.reference(inner, mutable, counted)
-        # A local reference says so for the backend (`Ck::lower_body_refs`).
+        # A local reference says so for the backend.
         kind := (if mutable: REF_MUT else: 0) | (if counted: 0 else: REF_LOCAL)
         self.b.emit(REF, at, kind, t, syn)
 
@@ -4742,9 +4733,8 @@ impl Ck:
         self.ref_inner(self.shallow(want?))
             .filter(fn(t: &u32): self.names.pool.trait_value(*t).is_none())
 
-    # `&e` and `&mut e` at `n` for what `e` names (`Ck::ref_expr`): a local
-    # reference, which the types that `finish` carries keep to the call that
-    # takes it.
+    # `&e` and `&mut e` at `n` for what `e` names: a local reference, which the
+    # types that `finish` carries keep to the call that takes it.
     pub fn reference_to(&mut self, n: usize, of: Operand, mutable: bool) -> Result[Value, Declined]:
         e := self.parts(n)[0]
         let spot = match of:
@@ -4777,8 +4767,8 @@ impl Ck:
         r := self.make_ref(&spot, mutable, false, self.syn(n))
         .Ok((r, self.b.body.ty[usize(r)]))
 
-    # `e?` at `n` for the value `v` of `e` (`Ck::try_expr`): the payload, or a return of the failure. An
-    # error that `From` converts is left to Rust hd.
+    # `e?` at `n` for the value `v` of `e`: the payload, or a return of the
+    # failure.
     pub fn propagate(
         &mut self,
         n: usize,
@@ -4842,9 +4832,9 @@ impl Ck:
         args[0] = success
         .Some(self.applied(kind, self.names.pool.list(&args)))
 
-    # `?` at `n` on the value `v` in a function whose result is `target`
-    # (`Ck::try_return`, `Ck::lower_try`). An inferred result joins the
-    # failure's own error type (`expr.try.convert.inferred-closure`).
+    # `?` at `n` on the value `v` in a function whose result is `target`. An
+    # inferred result joins the failure's own error type
+    # (`expr.try.convert.inferred-closure`).
     fn lower_try(&mut self, v: Value, target: u32, n: usize) -> Result[Value, Declined]:
         let (r, t) = v
         results := self.names.known.result
@@ -4883,9 +4873,8 @@ impl Ck:
         table := self.b.record(&[good, ok, failed])
         .Ok((self.b.emit(SWITCH_TAG, r, table, inner, syn), inner))
 
-    # Ends each `?` that waits for the inferred result `target` of the
-    # function that ends here, before its root block does
-    # (`Ck::finish_tries`).
+    # Ends each `?` that waits for the inferred result `target` of the function
+    # that ends here, before its root block does.
     pub fn finish_tries(&mut self, target: u32) -> Result[void, Declined]:
         # A nested function has ended its own, so those of `target` are last.
         let from = self.tries.len()
@@ -4909,7 +4898,7 @@ impl Ck:
             _ := self.b.fill(w.slot, SCOPE, root, none, w.success, syn)
         .Ok(())
 
-    # A new object that holds `v`, as a place (`Ck::hold`).
+    # A new object that holds `v`, as a place.
     pub fn hold(&mut self, v: u32, t: u32, syn: u32) -> Spot:
         l := self.b.local(t, self.names.sym("\$ref"), L_ASSIGNED, syn)
         self.b.set(l, v, syn)
@@ -4974,7 +4963,7 @@ impl Ck:
     # that of `base`. `(name := e)` is checked here, as a statement, and stands
     # for its name, a place that holds the value (`expr.bind.one-name`): read
     # as a temporary, it would move the value out. Any other `base` stands for
-    # itself (`Ck::bound_name`).
+    # itself.
     pub fn bound_name(&mut self, base: usize) -> Result[usize, Declined]:
         e := self.unwrapped(base)
         if self.src.kind(e) != BINDING_EXPR:
@@ -5168,15 +5157,15 @@ impl Ck:
     pub fn receiver_place_ty(&mut self, n: usize) -> Result[u32?, Declined]:
         receiver_place_ty(self, n)
 
-    # `v` at the type `to`, which differs from its own at most in a
-    # reference's permission (`Ck::retype`). As there, a value whose type
-    # was open where it was made is converted too.
+    # `v` at the type `to`, which differs from its own at most in a reference's
+    # permission. As there, a value whose type was open where it was made is
+    # converted too.
     pub fn retype(&mut self, v: u32, to: u32, syn: u32) -> u32:
         if self.b.body.value_ty(v) == .Some(to):
             return v
         self.b.coerce(C_WEAKEN, NONE, v, to, syn)
 
-    # Whether a `&mut` may refer to `p` (`Ck::place_writable`).
+    # Whether a `&mut` may refer to `p`.
     pub fn writable(&self, p: &Spot) -> bool:
         match &p.root:
             .Deref(_, t) =>
@@ -5209,8 +5198,8 @@ impl Ck:
             .Ref(_, mutable, counted) => .Ok(.Some((mutable, counted)))
             _ => .Ok(.None)
 
-    # A method call on a number whose type is still open makes it the
-    # class's default type (`Ck::settle_literal_receiver`).
+    # A method call on a number whose type is still open makes it the class's
+    # default type.
     pub fn settle_literal(&mut self, t: u32) -> Result[void, Declined]:
         class := self.class(t)
         self.note_fallback(t)
@@ -5222,8 +5211,8 @@ impl Ck:
             self.expect_ty(t, u32(F64))?
         .Ok(())
 
-    # The method `name` of a value of the type `t` (`Ck::resolve_method`): a
-    # type parameter's comes from its bounds, another type's is its own.
+    # The method `name` of a value of the type `t`: a type parameter's comes
+    # from its bounds, another type's is its own.
     pub fn method(&mut self, t: u32, name: u32, n: usize) -> Result[Member, Declined]:
         if still_unknown(self, t):
             of := self.shallow(t)
@@ -5265,7 +5254,7 @@ impl Ck:
                 return .Err(ambiguous(self, solved, &traits, sym, n)?)
             # A trait in scope whose implementation covers every type that
             # meets its bounds, the parameter included
-            # (`trait.target.sealed-blanket`, `Ck::blanket_method`).
+            # (`trait.target.sealed-blanket`).
             return self.trait_method(solved, sym, n)
         # A hook's default body calls the hooks beside it.
         own := self.names.pool.get(solved) == .Param(trait_, 0)
@@ -5286,10 +5275,9 @@ impl Ck:
             },
         )
 
-    # The method `name` that a trait gives the type `t`, which has none of
-    # its own (`Ck::trait_part`). Only one trait in scope may declare the
-    # name: with more, one the port cannot see an implementation of would
-    # make the call ambiguous.
+    # The method `name` that a trait gives the type `t`, which has none of its
+    # own. Only one trait in scope may declare the name: with more, one the
+    # checker cannot see an implementation of would make the call ambiguous.
     pub fn trait_method(&mut self, t0: u32, name: u32, n: usize) -> Result[Member, Declined]:
         # A written type may be a projection that a bound's binding gives.
         t := self.normal(self.infer.resolve(&mut self.names.pool, t0))
@@ -5396,8 +5384,7 @@ impl Ck:
         self.m.bounds.choice(t, trait_)
 
     # The own method or function `name` of the type `t` that this module may
-    # call, if it has one (`Ck::find_inherent`): a trait may give a name that
-    # is private there. More than one candidate leaves the choice to Rust.
+    # call, if it has one: a trait may give a name that is private there.
     pub fn inherent(&mut self, t: u32, name: u32) -> Result[Member?, Declined]:
         sym := self.sym(name)
         let .Some(own) = self.own_method(t, sym)? else:
@@ -5430,8 +5417,7 @@ impl Ck:
                     _ => pass
         .Ok(false)
 
-    # [`Ck.inherent`] by the name's symbol, whether or not it is visible
-    # here (`Ck::find_inherent_any`).
+    # [`Ck.inherent`] by the name's symbol, whether or not it is visible here.
     pub fn own_method(&mut self, t: u32, sym: u32) -> Result[Member?, Declined]:
         solved := self.shallow(t)
         head := match head_key(&self.names.pool, solved):
@@ -5615,10 +5601,9 @@ impl Ck:
     pub fn visible(&self, def: u32, f: &Field) -> bool:
         f.public || f.embedded || self.declared_here(def)
 
-    # Field `k` of the struct or tuple value `base` (`Ck::field_read`). When
-    # `base` is the last instruction and reads through a reference, the
-    # field extends its place, so `p.x` through a reference is one read
-    # that loads only `x`.
+    # Field `k` of the struct or tuple value `base`. When `base` is the last
+    # instruction and reads through a reference, the field extends its place,
+    # so `p.x` through a reference is one read that loads only `x`.
     pub fn field_read(&mut self, base: u32, k: u32, ty: u32, syn: u32) -> u32:
         i := usize(base)
         if base & CONST_BIT == 0 && i + 1 == self.b.body.len() && self.b.body.tags[i] == READ:
@@ -5658,8 +5643,7 @@ impl Ck:
             .Some((elems, rest)) => elems.is_empty() && rest != NONE
             .None => false
 
-    # `(a, b)`, each element against the expected tuple's
-    # (`Ck::tuple_expr`).
+    # `(a, b)`, each element against the expected tuple's.
     pub fn tuple_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         kids := self.parts(n)
         if kids.is_empty() && !self.wants_rest(want):
@@ -5742,8 +5726,7 @@ impl Ck:
         fields := self.b.record(&refs)
         .Ok((self.b.emit(NEW_TUPLE, NONE, fields, t, self.syn(n)), t))
 
-    # A variant of the enum type `t`, from its payload's expressions
-    # (`Ck::variant_by_name`).
+    # A variant of the enum type `t`, from its payload's expressions.
     pub fn variant(
         &mut self,
         t: u32,
@@ -5796,8 +5779,8 @@ impl Ck:
         let (r, t) = self.expr(e, .Some(want))?
         self.coerce(r, t, want, e)
 
-    # `Name { field: value }` (`Ck::data_expr`). An omitted field takes its
-    # default body's value, after the written ones.
+    # `Name { field: value }`. An omitted field takes its default body's value,
+    # after the written ones.
     pub fn data_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         kids := self.parts(n)
         let .Some((def, given)) = data_head(self, kids[0])? else:
@@ -5912,11 +5895,10 @@ impl Ck:
         self.named_by(v, kids[0], false)
         .Ok((v, t))
 
-    # `[items]` or `{entries}` that builds a `List` or a `Map`
-    # (`Ck::build_literal`): `literal_with_capacity` of the count, then a
-    # call that adds each item, once every item is checked, as each joins
-    # the type of those before it (`types.lct.sites`). Cost: one check and
-    # one call an item.
+    # `[items]` or `{entries}` that builds a `List` or a `Map`:
+    # `literal_with_capacity` of the count, then a call that adds each item,
+    # once every item is checked, as each joins the type of those before it
+    # (`types.lct.sites`). Cost: one check and one call an item.
     pub fn builder_expr(&mut self, n: usize, map: bool, want: u32?) -> Result[Value, Declined]:
         arity := if map: 2usize else: 1usize
         built := prepared(self, n, map, want)?
@@ -5977,8 +5959,8 @@ impl Ck:
         self.m.builders[map] = found
         .Ok(found)
 
-    # A call of the method `name` of a literal's builder trait on `ty`,
-    # `args` its receiver and arguments (`Ck::builder_method`).
+    # A call of the method `name` of a literal's builder trait on `ty`, `args`
+    # its receiver and arguments.
     pub fn builder_call(
         &mut self,
         name: string,
@@ -6126,8 +6108,8 @@ impl Ck:
 
     # Replaces the literal `r`, the operand just checked, by its negation
     # `negated` at the node `n`. Each literal is a constant of its own and an
-    # operand holds no other, so it is the last one, and the order stays that
-    # of Rust hd, which removes the entry and adds the negation at the end.
+    # operand holds no other, so it is the last one, and the order stays as if
+    # the entry were removed and the negation added at the end.
     pub fn negate_literal(&mut self, r: u32, negated: u32, n: usize) -> void:
         self.m.u.work += 1
         let text = ""
@@ -6475,7 +6457,7 @@ impl Ck:
                 return .Err("ruled out: call of a type (checked before)")
         .Ok(type_as_value(self, n))
 
-    # A call of the item `c`, a function or a type (`Ck::call_item`).
+    # A call of the item `c`, a function or a type.
     pub fn call_item(
         &mut self,
         c: &Member,
@@ -6556,8 +6538,7 @@ impl Ck:
         record := self.b.record(&[held])
         .Ok((self.b.emit(NEW_STRUCT, NONE, record, t, self.syn(n)), t))
 
-    # The value a newtype's value `v` wraps, when that is of type `to`
-    # (`Ck::unwrap_newtype`).
+    # The value a newtype's value `v` wraps, when that is of type `to`.
     pub fn unwrapped_newtype(&mut self, v: Value, to: u32, n: usize) -> Result[Value?, Declined]:
         from := self.infer.resolve(&mut self.names.pool, v._1)
         let .Some((def, targs)) = self.names.pool.adt(from) else:
@@ -6574,8 +6555,7 @@ impl Ck:
             return .Ok(.None)
         .Ok(.Some((self.b.field(v._0, 0, READ_USE, to, self.syn(n)), to)))
 
-    # A call of the function or method `c`, `recv` its receiver
-    # (`Ck::call_member`).
+    # A call of the function or method `c`, `recv` its receiver.
     pub fn call_member(
         &mut self,
         c: &Member,
@@ -6747,8 +6727,7 @@ impl Ck:
         if registering:
             for runner in case_runner(self.names, c.def):
                 return registered(self, runner, &inputs, &refs, args, n)
-        # The result has the types its arguments solved
-        # (`Ck::open_projections`).
+        # The result has the types its arguments solved.
         ret = stood(self, ret, n)
         ret = self.infer.resolve(&mut self.names.pool, ret)
         if self.names.pool.has_opaque(ret):
@@ -6810,8 +6789,7 @@ impl Ck:
         fill_defaults(self, &gs, vars, c.def, vars)
 
     # A method's result meets the expected type after its arguments, and only
-    # where they left a type parameter open that has a bound or a default
-    # (`Ck::fill_method_defaults`).
+    # where they left a type parameter open that has a bound or a default.
     fn method_result(
         &mut self,
         gs: &List[Generic],
@@ -6861,9 +6839,8 @@ impl Ck:
             out = self.names.pool.subst_owner(out, c.def, vars)
         self.normal(out)
 
-    # Whether a call of the intrinsic `key` stays a call: neither checking
-    # (`Ck::lowered_call`, `Ck::call_member`) nor emission gives it a form
-    # of its own.
+    # Whether a call of the intrinsic `key` stays a call: neither checking nor
+    # emission gives it a form of its own.
     pub fn plain_intrinsic(&self, def: u32, key: string) -> bool:
         !LOWERED_KEYS.contains(&key) && self.names.module_of(def) != "std.simd"
 
@@ -7039,8 +7016,8 @@ impl Ck:
             self.close_join(site)
         .Ok(if valued: error_value(self, e) else: value)
 
-    # `match e:` (`Ck::match_expr`): its patterns and arms, then the
-    # decision between them (`decide.hd`).
+    # `match e:`: its patterns and arms, then the decision between them
+    # (`decide.hd`).
     pub fn match_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         kids := self.parts(n)
         let (given, st) = self.expr(kids[0], .None)?
@@ -7115,7 +7092,7 @@ impl Ck:
     # The value that a match with the arms `arms` reads, for the value `v` of
     # type `t`. A name that takes all of a value that moves takes it out of a
     # local's place, so any other value is stored in a hidden local first
-    # (`Ck::matched_place`, `ref.move.pattern`).
+    # (`ref.move.pattern`).
     fn matched_place(&mut self, arms: List[usize], v: u32, t: u32) -> Result[u32, Declined]:
         let whole: usize? = .None
         for arm in arms:
@@ -7137,9 +7114,8 @@ impl Ck:
     # The twins that a guard names instead of the bindings `taking`, whose
     # values move: each holds its payload read in place, a value with no count
     # of its own, and the arm's binding takes the value once the guard holds
-    # (`Ck::guard_twins`, `flow.match.guard.borrow`). Their reads and stores
-    # start the guard's block, which is open; the first leaf of the arm fills
-    # them.
+    # (`flow.match.guard.borrow`). Their reads and stores start the guard's
+    # block, which is open; the first leaf of the arm fills them.
     fn guard_twins(&mut self, taking: &List[(u32, u32)]) -> List[Twin]:
         let mut twins: List[Twin] = []
         let mut scope: Map[u32, u32] = {}
@@ -7200,17 +7176,16 @@ impl Ck:
             return .Err(PAST_FUEL)
         .Ok(self.b.close_block(block, NONE, NEVER, self.syn(n)))
 
-    # Whether `v` reads a local or a part of one in place
-    # (`Ck::local_place_read`).
+    # Whether `v` reads a local or a part of one in place.
     pub fn reads_local(&self, v: u32) -> bool:
         if v & CONST_BIT != 0 || self.b.body.tags[usize(v)] != READ:
             return false
         p := view(&self.b.body, self.b.body.a[usize(v)])
         p.local().is_some() && !p.has_deref(&self.b.body)
 
-    # Whether a value of type `t` moves, as far as `t` is solved here: an
-    # open part copies, as Rust hd takes it. The end of the body holds the
-    # answer to the solved type (`Ck.finish`), of the pattern at `n`.
+    # Whether a value of type `t` moves, as far as `t` is solved here: an open
+    # part copies. The end of the body holds the answer to the solved type
+    # (`Ck.finish`), of the pattern at `n`.
     pub fn moves(&mut self, t: u32, n: usize) -> Result[bool, Declined]:
         if self.class(t) != GENERAL:
             return .Ok(false)
@@ -7246,11 +7221,11 @@ impl Ck:
             return .Ok(!self.carry(solved)?)
         .Ok(!self.carries_with(solved, self.names.pool.reference(u32(I32), true, false))?)
 
-    # Declares the pattern at `p` against the type `t0` and binds its names
-    # in the innermost scope (`Ck::declare_pattern`); its number in `seen`.
-    # `lent` is, below a local reference, whether that is a `&mut`: a payload
-    # there that moves is borrowed by a reference of that kind, a shared one
-    # once a `&` is crossed (`ref.match.borrow`).
+    # Declares the pattern at `p` against the type `t0` and binds its names in
+    # the innermost scope; its number in `seen`. `lent` is, below a local
+    # reference, whether that is a `&mut`: a payload there that moves is
+    # borrowed by a reference of that kind, a shared one once a `&` is crossed
+    # (`ref.match.borrow`).
     pub fn pattern(
         &mut self,
         p: usize,
@@ -7355,8 +7330,8 @@ impl Ck:
         self.scopes[self.scopes.len() - 1][sym] = l
         .Ok(l)
 
-    # The value of the literal pattern at `p` as type `t`, its type, and a
-    # key that equal values share (`Ck::pattern_literal`, `Ck::lit_key`).
+    # The value of the literal pattern at `p` as type `t`, its type, and a key
+    # that equal values share.
     pub fn literal_pattern(&mut self, p: usize, t: u32) -> Result[(u32, u32, string), Declined]:
         if !self.src.children(p).is_empty():
             return .Err("ruled out: literal pattern (the parser builds no other)")
@@ -7369,7 +7344,7 @@ impl Ck:
         self.signed_literal(if negative: first + 1 else: first, negative, p, t)
 
     # The literal of the token `token` in the pattern `p`, below zero when
-    # `negative`, as `literal_pattern` gives it (`Ck::pattern_value`).
+    # `negative`, as `literal_pattern` gives it.
     fn signed_literal(
         &mut self,
         token: u32,
@@ -7398,9 +7373,8 @@ impl Ck:
         self.negate_literal(r, v, p)
         .Ok((v, lt, if class == FLOAT_LIT || bits == 0: key else: "-$key"))
 
-    # The key of the float `bits` of the last literal in a pattern of the
-    # type `t`: the bits of its value there, one for the two zeros, which are
-    # equal (`Ck::float_value`).
+    # The key of the float `bits` of the last literal in a pattern of the type
+    # `t`: the bits of its value there, one for the two zeros, which are equal.
     fn float_key(&mut self, t: u32, bits: u64, negative: bool) -> Result[string, Declined]:
         # An open type becomes `f64` unless something else says so.
         subject := self.infer.resolve(&mut self.names.pool, t)
@@ -7417,7 +7391,7 @@ impl Ck:
         .Ok("f${signed.to_bits()}")
 
     # The range pattern at `p` for a value of the type `t`, whose bounds the
-    # tokens write (`Ck::range_bounds`, `flow.match.range`).
+    # tokens write (`flow.match.range`).
     fn range_pattern(&mut self, p: usize, t: u32) -> Result[What, Declined]:
         let mut keys = ["", ""]
         let after = false
@@ -7441,8 +7415,7 @@ impl Ck:
                 fits = self.m.reports.len() == before
         .Ok(.Range(keys[0], keys[1], inclusive, if fits: t else: u32(POISON)))
 
-    # Whether the tested value equals the literal of the pattern at `p`
-    # (`Ck::literal_test`).
+    # Whether the tested value equals the literal of the pattern at `p`.
     pub fn literal_test(&mut self, ask: &Ask, p: usize) -> Result[u32, Declined]:
         if self.src.kind(p) == RANGE_PATTERN:
             return self.range_test(ask, p)
@@ -7456,8 +7429,7 @@ impl Ck:
         .Ok(self.b.prim(P_EQ, &[ask.v, r], u32(BOOL), self.syn(p)))
 
     # Whether the tested value is in the range of the pattern at `p`: a
-    # comparison with each bound written, and no value of a range
-    # (`Ck::range_comparison`).
+    # comparison with each bound written, and no value of a range.
     fn range_test(&mut self, ask: &Ask, p: usize) -> Result[u32, Declined]:
         literals := self.literals.len()
         at := self.syn(p)
@@ -7789,9 +7761,8 @@ impl Ck:
             _ := self.fell_back.insert(class)
 
     # The body's checked `usize` operations whose type came from a literal's
-    # default, each with the local such an operation reads
-    # (`Ck::fallback_rows`). `open` is the instructions' types before they
-    # were solved.
+    # default, each with the local such an operation reads. `open` is the
+    # instructions' types before they were solved.
     pub fn fallback_rows(&mut self, open: &List[u32]) -> void:
         if self.fell_back.is_empty():
             return
@@ -7901,8 +7872,7 @@ impl Ck:
             return .Err(REFUSED)
         .Ok(())
 
-    ## The rest of [`finish`], for a body whose types are settled
-    ## (`Ck::finish_with`).
+    ## The rest of [`finish`], for a body whose types are settled.
     pub fn close(
         &mut self,
         root: u32,

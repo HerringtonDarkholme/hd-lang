@@ -1,7 +1,7 @@
-## Hidden results that contain themselves (`types.opaque.recursive`,
-## `hd_check::package::check_opaque_cycles`). A body fixes the hidden type of
-## each `impl Trait` of its result, which may name the opaque type of another
-## function; a type that would hold itself through them is an error.
+## Hidden results that contain themselves (`types.opaque.recursive`). A body
+## fixes the hidden type of each `impl Trait` of its result, which may name the
+## opaque type of another function; a type that would hold itself through them
+## is an error.
 ##
 ## The checker of a body finds a result that only its own calls give a value
 ## (`check.opaque`), so what is left runs through several functions. A cycle

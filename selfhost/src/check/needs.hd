@@ -1,8 +1,5 @@
 ## What a body needs from outside: the available-keys stack, `$.use` and
-## `$.with`, and the check of a callee's row. A port of the parts of
-## `rows.rs`, `providers.rs`, `dynref.rs` and `collide.rs` of
-## `crates/hd_check/src` that check one body; `rows/` holds what needs no
-## body.
+## `$.with`, and the check of a callee's row.
 ##
 ## Cost: a call asks for each key of its callee's row once a frame up to
 ## the one that decides, each question a probe (`rows/keys.hd`).
@@ -269,8 +266,7 @@ fn row_note(names: *mut Names, src: &Src, node: usize, row: u32) -> string:
     expanded := if keys.is_empty(): "\$()" else: "\$ ${keys.join(" + ")}"
     "; `${src.node_text(written)}` is `$expanded`"
 
-## The key `key` must be available where `n` uses it (`req.row.set.call`,
-## `Ck::require_key`).
+## The key `key` must be available where `n` uses it (`req.row.set.call`).
 pub fn require_key(ck: &mut Ck, key0: u32, n: usize) -> Result[void, Declined]:
     # An open literal in a key takes its default type here
     # (`types.literal.local.method`). What else is open in it is not known
@@ -324,7 +320,7 @@ fn require_param(ck: &mut Ck, p: &RowParam, n: usize) -> Result[void, Declined]:
     missing(ck, what, n)
 
 ## Every key and row parameter of `row`, as this body sees it, must be
-## available to the call `n` (`Ck::check_row`).
+## available to the call `n`.
 pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
     row := ck.infer.resolve_row(&mut ck.names.pool, row0)
     if row == EMPTY_ROW:
@@ -347,9 +343,8 @@ pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
         require_param(ck, p, n)?
     .Ok(())
 
-## Whether one of `keys` supplies `want`, which may solve a variable in
-## either (`Ck::key_fits`). Two keys that may both take it are an
-## error.
+## Whether one of `keys` supplies `want`, which may solve a variable in either.
+## Two keys that may both take it are an error.
 pub fn key_among(ck: &mut Ck, keys: &List[u32], want: u32) -> Result[bool, Declined]:
     pool := &mut ck.names.pool
     row := pool.row(&RowData { keys: keys.clone(), params: [] })
@@ -406,11 +401,11 @@ pub fn known_row(ck: &mut Ck, row: u32) -> u32:
         at = ck.names.pool.row(&out)
     at
 
-## A function value of row `got0` goes where one of row `want0` is expected
-## (`Ck::fit_row`): an open variable of the wanted row takes the least
-## solution, and a row that is not a part of the wanted one does not fit
-## (`req.row.subsume`, `req.row.least`), which is reported at `n`, as in
-## `place` if that is not where `n` stands. Whether it fits.
+## A function value of row `got0` goes where one of row `want0` is expected: an
+## open variable of the wanted row takes the least solution, and a row that is
+## not a part of the wanted one does not fit (`req.row.subsume`,
+## `req.row.least`), which is reported at `n`, as in `place` if that is not
+## where `n` stands. Whether it fits.
 pub fn fit_row(
     ck: &mut Ck,
     got0: u32,
@@ -471,7 +466,7 @@ pub fn fit_row(
     .Ok(true)
 
 ## Whether the row patterns of a function's parameters each have one solution
-## (`req.row.least.ambiguous`, `Ck::check_row_patterns`).
+## (`req.row.least.ambiguous`).
 pub fn one_solution(pool: &Pool, sig: &FnSig) -> bool:
     ambiguous_patterns(pool, sig).is_empty()
 
@@ -563,9 +558,9 @@ fn open_row(ck: &mut Ck, edge: Edge) -> u32:
             ck.m.keys.less(&mut *ck.m.u, seen, edge.minus)
         .None => ck.m.pending.stand(&mut ck.names.pool, edge)
 
-## The needs of a call of `c`, whose row is `written` and whose type
-## arguments are `vars`, at `n` (`Ck::call_row`, `Ck::callee_row`). A row variable
-## that no argument fixed is the empty row (`req.row.least.examples`).
+## The needs of a call of `c`, whose row is `written` and whose type arguments
+## are `vars`, at `n`. A row variable that no argument fixed is the empty row
+## (`req.row.least.examples`).
 pub fn call_needs(
     ck: &mut Ck,
     c: &Member,
@@ -585,8 +580,7 @@ pub fn call_needs(
         return open_needs(ck, edge, n)
     check_row(ck, at_args(&mut ck.names.pool, &edge, written), n)
 
-# A call of a function whose row is found with this body's
-# (`Ck::proxy_requirement`).
+# A call of a function whose row is found with this body's.
 fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
     let mut minus = RowData { keys: [], params: [] }
     let k = ck.rows.len()
@@ -829,9 +823,7 @@ fn still_lacking(
             put_type(pool, x.t, held),
             put_type(pool, x.bound, held),
         ) else:
-            return .Err(
-                "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
-            )
+            return .Err("ruled out: callee whose body has an error of its own")
         let .Some((trait_, args)) = pool.trait_value(bound) else:
             continue
         move_to(m, usize(x.node))
@@ -846,7 +838,7 @@ fn still_lacking(
 
 ## Finds the rows that the module's functions omit, once every body is
 ## checked, and declines each body that needs a key it lacks, or a row of a
-## body the port did not take.
+## body the checker did not take.
 pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     withdraw(out)
     src := m.src
@@ -926,9 +918,7 @@ fn hold(
                     .Some(rows) => c.refusal.rows = rows
                     .None =>
                         c.refusal = Refusal {}
-                        c.body = .Err(
-                            "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
-                        )
+                        c.body = .Err("ruled out: callee whose body has an error of its own")
                         failed = true
             continue
         let mut said = Diags::new()
@@ -942,9 +932,7 @@ fn hold(
                 put_row(pool, got, held),
                 put_row(pool, want, held),
             ) else:
-                why = .Some(
-                    "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
-                )
+                why = .Some("ruled out: callee whose body has an error of its own")
                 break
             for what in unsupplied(u, keys, row, need).get(0):
                 said.error("type-mismatch", src.span(usize(n)), unfit(place, what))
@@ -958,15 +946,11 @@ fn hold(
         let mut asking: Set[u32] = Set::new()
         for (e, default, n) in &c.uses.defaults:
             let .Some(callee) = m.pending.local(e.callee).or(rows.get(&e.callee).copied()) else:
-                why = .Some(
-                    "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
-                )
+                why = .Some("ruled out: callee whose body has an error of its own")
                 break
             pool := &mut u.names.pool
             let .Some(whole) = put_row(pool, m.pending.at_args(pool, &e, callee), held) else:
-                why = .Some(
-                    "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
-                )
+                why = .Some("ruled out: callee whose body has an error of its own")
                 break
             need := keys.less(u, whole, e.minus)
             if !keys.entails(u, EMPTY_ROW, need) && asking.insert(default):
@@ -976,9 +960,7 @@ fn hold(
             for (a, b) in &s.rows:
                 pool := &mut u.names.pool
                 let (.Some(x), .Some(y)) = (put_row(pool, a, held), put_row(pool, b, held)) else:
-                    why = .Some(
-                        "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
-                    )
+                    why = .Some("ruled out: callee whose body has an error of its own")
                     break
                 equal = equal && keys.entails(u, x, y) && keys.entails(u, y, x)
             if equal:
@@ -993,18 +975,14 @@ fn hold(
             )
         for (e, row, n, closure) in &c.uses.waits:
             let .Some(callee) = m.pending.local(e.callee).or(rows.get(&e.callee).copied()) else:
-                why = .Some(
-                    "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
-                )
+                why = .Some("ruled out: callee whose body has an error of its own")
                 break
             pool := &mut u.names.pool
             let (.Some(whole), .Some(row)) = (
                 put_row(pool, m.pending.at_args(pool, &e, callee), held),
                 put_row(pool, row, held),
             ) else:
-                why = .Some(
-                    "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
-                )
+                why = .Some("ruled out: callee whose body has an error of its own")
                 break
             need := keys.less(u, whole, e.minus)
             if keys.entails(u, row, need):
@@ -1022,10 +1000,7 @@ fn hold(
             c.body = .Err(REFUSED)
             match named_rows(u.names, said.rows, held):
                 .Some(rows) => c.refusal = Refusal { rows }
-                .None =>
-                    c.body = .Err(
-                        "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
-                    )
+                .None => c.body = .Err("ruled out: callee whose body has an error of its own")
             failed = true
             continue
         match why:
@@ -1094,9 +1069,7 @@ fn fill(m: *Module, out: &mut List[Checked], found: *List[u32]) -> void:
                     b.const_values[k]._1 = put(pool, b.const_values[k]._1)
             .Err(_) => pass
         if *left:
-            c.body = .Err(
-                "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
-            )
+            c.body = .Err("ruled out: callee whose body has an error of its own")
     for c in &mut *out:
         adapted := match &mut c.body:
             .Ok(b) => adapt_body(&mut *m.u, &mut *m.keys, b)
@@ -1150,8 +1123,7 @@ fn unsupplied(u: &mut Unit, keys: &mut RowKeys, row: u32, need: u32) -> List[str
 
 # --- Keys ---
 
-## The trait value that the requirement key at `n` names, and its trait
-## (`Ck::key_node`).
+## The trait value that the requirement key at `n` names, and its trait.
 pub fn key_node(ck: &mut Ck, n: usize) -> Result[(u32, u32), Declined]:
     found := ck.lowered(n, fn(l, at) -> u32:
         let .Some(t) = key_value(l, at) else:
@@ -1215,8 +1187,8 @@ fn provider_ty(ck: &mut Ck, key: u32, def: u32, counted: bool) -> u32:
     mutable := trait_is_mutable(ck, def)
     ck.names.pool.reference(key, mutable, counted)
 
-# The whole key that the innermost scope which supplies `key` lists, one
-# listed for the very trait first (`Ck::selected_key_supplier`).
+# The whole key that the innermost scope which supplies `key` lists, one listed
+# for the very trait first.
 fn selected(ck: &mut Ck, key: u32) -> u32:
     let found: u32? = .None
     let k = ck.rows.len()
@@ -1237,7 +1209,7 @@ fn selected(ck: &mut Ck, key: u32) -> u32:
 
 # --- Provider expressions ---
 
-## `$.use(K, ...)`, `$.with(...)` (`Ck::context_expr`).
+## `$.use(K, ...)`, `$.with(...)`.
 pub fn context_expr(ck: &mut Ck, n: usize, wanted: u32?) -> Result[Value, Declined]:
     form := ck.src.text(ck.first(n) + 2)
     if form == "with":
@@ -1332,7 +1304,7 @@ fn provider_get(ck: &mut Ck, kn: usize, n: usize, counted: bool) -> Result[Value
         return .Ok((r, pt))
     .Ok((dyn_ref(ck, r, source, key, pt, C_SUPERTRAIT, n), pt))
 
-## `$.with(K = p, ...): block` (`req.with`, `Ck::with_expr`).
+## `$.with(K = p, ...): block` (`req.with`).
 fn with_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     # `module.init.requirement-free.operations`
     if ck.top.is_some() && ck.subs.is_empty() && !ck.m.drives():
@@ -1467,9 +1439,9 @@ fn visible_keys(ck: &mut Ck) -> List[*Listed]:
             break
     out
 
-# The provider of the key `key` of the trait `def` from the value `v`
-# (`Ck::install_provider`): a counted reference to a trait value. A value
-# whose trait changes nothing moves into a new object.
+# The provider of the key `key` of the trait `def` from the value `v`: a
+# counted reference to a trait value. A value whose trait changes nothing moves
+# into a new object.
 fn install(ck: &mut Ck, v: Value, key: u32, def: u32, n: usize) -> Result[u32, Declined]:
     let (r, t) = v
     found := ck.shallow(t)
@@ -1504,9 +1476,8 @@ fn install(ck: &mut Ck, v: Value, key: u32, def: u32, n: usize) -> Result[u32, D
 
 # --- Trait value references ---
 
-## The trait value reference of type `to` to the trait value `tv` that
-## `src`, a reference of type `src_ty`, converts to by `kind`
-## (`Ck::build_dyn_ref_kind`).
+## The trait value reference of type `to` to the trait value `tv` that `src`, a
+## reference of type `src_ty`, converts to by `kind`.
 pub fn dyn_ref(ck: &mut Ck, src: u32, src_ty: u32, tv: u32, to: u32, kind: u32, n: usize) -> u32:
     syn := ck.syn(n)
     l := ck.b.local(src_ty, ck.names.sym("\$ref"), L_ASSIGNED, syn)
@@ -1552,9 +1523,9 @@ fn binds_as(ck: &mut Ck, s: u32, tv: u32, n: usize) -> Result[bool, Declined]:
             return .Ok(false)
     .Ok(true)
 
-## The error `v` that the `?` at `n` returns, as one of the type `into0`,
-## which it does not have (`Ck::lower_try`): behind a reference to a trait
-## value that it fits, the same object, or a new one that holds a plain value
+## The error `v` that the `?` at `n` returns, as one of the type `into0`, which
+## it does not have: behind a reference to a trait value that it fits, the same
+## object, or a new one that holds a plain value
 ## (`expr.try.convert.erased-reference`); else what `From` makes of it
 ## (`expr.try.convert.from`).
 pub fn converted(ck: &mut Ck, v: Value, into0: u32, n: usize) -> Result[u32, Declined]:
@@ -1587,7 +1558,7 @@ pub fn converted(ck: &mut Ck, v: Value, into0: u32, n: usize) -> Result[u32, Dec
     stand_in(ck, r, into, n)
 
 # Whether `into` is a reference to a trait value that a value of the type
-# `from`, or what it refers to, fits (`Ck::dyn_fits`).
+# `from`, or what it refers to, fits.
 fn let_in(ck: &mut Ck, from: u32, into: u32) -> Result[bool, Declined]:
     let .Some(inner) = ck.ref_inner(into) else:
         return .Ok(false)
@@ -1601,10 +1572,10 @@ fn let_in(ck: &mut Ck, from: u32, into: u32) -> Result[bool, Declined]:
         .Fails(_, _) => .Ok(false)
         _ => .Ok(true)
 
-## The reference `v` as one of type `to`, which refers to the trait value
-## `tv` (`Ck::convert_to_dyn_ref`): the value it refers to is shared
-## (`trait.dyn.ref.share`), or a trait value widens to a supertrait's
-## (`trait.dyn.ref.widen`). `v` is writable if `to` is.
+## The reference `v` as one of type `to`, which refers to the trait value `tv`:
+## the value it refers to is shared (`trait.dyn.ref.share`), or a trait value
+## widens to a supertrait's (`trait.dyn.ref.widen`). `v` is writable if `to`
+## is.
 pub fn as_dyn(
     ck: &mut Ck,
     v: Value,

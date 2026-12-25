@@ -1,7 +1,6 @@
-## Callable values (spec/lang/05-expressions.md "Callable Values",
-## `crates/hd_check/src/callable.rs`): `v()` on a value whose type implements
-## `Apply` is the call `Apply::apply(v)`, and `v() = x` the call
-## `Update::update(&mut v, x)`.
+## Callable values (spec/lang/05-expressions.md "Callable Values"): `v()` on a
+## value whose type implements `Apply` is the call `Apply::apply(v)`, and `v()
+## = x` the call `Update::update(&mut v, x)`.
 ##
 ## Cost: that of the one or two calls.
 use pkg.check.body.{Ck, Declined, Spot, Value, is_plain}
@@ -43,7 +42,7 @@ fn callable(ck: &mut Ck, t: u32, name: string) -> Result[bool, Declined]:
         .Waits(_) => .Ok(true)
         _ => .Err(proofless(ck, goal))
 
-## `f()` for a value `f` that is no function (`Ck::apply_call`).
+## `f()` for a value `f` that is no function.
 pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
     if is_unknown(ck, f._1):
         # `expr.call.callee-unknown`
@@ -97,8 +96,8 @@ fn changed(ck: &mut Ck, callee: usize, op: Value?, t: u32) -> Result[u32?, Decli
         _ => no_receiver_place(ck, "update", callee)
     .Ok(.None)
 
-## `v() = x` and `v() op= x`: the callee once, then the value, which a
-## compound one computes from `Apply::apply(v)` (`Ck::call_place`).
+## `v() = x` and `v() op= x`: the callee once, then the value, which a compound
+## one computes from `Apply::apply(v)`.
 pub fn call_place(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
     kids := ck.parts(lhs)
     callee := kids[0]
@@ -165,8 +164,7 @@ pub fn call_place(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, 
     .Ok(VOID)
 
 ## The call `n` of the value that the index `path` gives, or of a name whose
-## type arguments lack their `::`: `f[T](..)` (`Ck::bracket_type_args`) and
-## `Set[T]()`.
+## type arguments lack their `::`: `f[T](..)` and `Set[T]()`.
 pub fn call_indexed(
     ck: &mut Ck,
     path: usize,

@@ -1,5 +1,5 @@
 ## Values that their scope disposes: `using`, `using!` and the calls of
-## `@auto_closing` functions, a port of `crates/hd_check/src/using.rs`.
+## `@auto_closing` functions.
 ##
 ## Each registers a suite, one call of the value's `dispose`, at its
 ## statement. The enclosing block is then a scope (`Ck.block_value`), whose
@@ -50,7 +50,7 @@ pub fn direct_call(ck: &Ck, e0: usize) -> usize?:
 
 ## Keeps the result `v` of the auto-closing call `at` in a local without a
 ## name, and registers its suite: by the synchronous protocol where the type
-## has it, else by the suspending one (`Ck::register_auto_closing`).
+## has it, else by the suspending one.
 pub fn register(ck: &mut Ck, v: u32, t0: u32, at: usize) -> Result[void, Declined]:
     if ck.cleanups.is_empty():
         no_scope(ck, at)
