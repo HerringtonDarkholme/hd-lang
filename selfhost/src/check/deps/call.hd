@@ -38,7 +38,7 @@ use pkg.tir.body.{
     is_const,
     word,
 }
-use pkg.tir.tag.REF
+use pkg.tir.tag.{CALL_VALUE, REF}
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
@@ -271,6 +271,9 @@ impl Calls:
                 held = true
         if !holds:
             return .Ok(.None)
+        # gap: a function value's map is not read yet.
+        if b.tags[i] == CALL_VALUE:
+            return .Err("function value's call that passes a reference")
         let .Some(callee) = b.callee(i) else:
             return .Err("callee")
         let mut links: List[Link] = []

@@ -14,7 +14,7 @@ use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.{Edge, Uses, at_args, least_rows, through}
 use pkg.resolve.assoc.with_super_bindings
 use pkg.resolve.heads.{Head, IMPL as IMPL_HEAD, body_nodes}
-use pkg.resolve.item.{Generic, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
+use pkg.resolve.item.{FnSig, Generic, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.lower.trait_value
 use pkg.resolve.scope.{ITEM, ModuleScope}
 use pkg.resolve.src.Src
@@ -161,6 +161,91 @@ pub fn check_row(ck: &mut Ck, row0: u32) -> Result[void, Declined]:
             return .Err("row of an uninstantiated callee")
         require_param(ck, p)?
     .Ok(())
+
+# Whether the key `have` supplies `want`, which may solve a variable in
+# either (`Ck::key_fits`). Two keys that may both take it are left to Rust hd.
+fn key_among(ck: &mut Ck, keys: &List[u32], want: u32) -> Result[bool, Declined]:
+    pool := &mut ck.names.pool
+    row := pool.row(&RowData { keys: keys.clone(), params: [] })
+    if supplies(ck, row, want):
+        return .Ok(true)
+    let .Some((def, _)) = ck.names.pool.trait_value(want) else:
+        return .Err("key that names no trait")
+    let same: u32? = .None
+    for k in keys:
+        if ck.names.pool.trait_value(*k).is_some_and(fn(t: (u32, u32)): t._0 == def):
+            if ck.names.pool.has_infer(*k) || ck.names.pool.has_infer(want):
+                if same.is_some():
+                    return .Err("keys that fit two ways")
+                same = .Some(*k)
+    let .Some(k) = same else:
+        return .Ok(false)
+    mark := ck.infer.snapshot()
+    if ck.infer.unify(&mut ck.names.pool, k, want).is_some():
+        ck.infer.rollback(mark)
+        return .Ok(false)
+    .Ok(true)
+
+## A function value of row `got0` goes where one of row `want0` is expected
+## (`Ck::fit_row`): an open variable of the wanted row takes the least
+## solution, and a row that is not a part of the wanted one does not fit
+## (`req.row.subsume`, `req.row.least`).
+pub fn fit_row(ck: &mut Ck, got0: u32, want0: u32) -> Result[void, Declined]:
+    got := ck.infer.resolve_row(&mut ck.names.pool, got0)
+    want := ck.infer.resolve_row(&mut ck.names.pool, want0)
+    if got == want:
+        return .Ok(())
+    let (g, w) = (ck.names.pool.row_data(got), ck.names.pool.row_data(want))
+    let mut open: List[u32] = []
+    let mut known: List[u32] = []
+    for k in &w.keys:
+        match ck.names.pool.get(*k):
+            .Infer(_) => open.push(*k)
+            _ => known.push(*k)
+    none := ck.names.pool.intern_ty(&.Row(EMPTY_ROW))
+    let mut beyond: List[u32] = []
+    for k in &g.keys:
+        if ck.names.pool.trait_value(*k).is_none():
+            if !open.is_empty():
+                return .Err("open row of a function value")
+            _ := ck.infer.unify(&mut ck.names.pool, *k, none)
+            continue
+        if !key_among(ck, &known, *k)?:
+            if open.is_empty():
+                return .Err("requirement of a function value")
+            beyond.push(*k)
+    params := [for p in &g.params if !w.params.contains(p) => p.clone()]
+    if open.is_empty():
+        return if params.is_empty(): .Ok(()) else: .Err("requirement of a function value")
+    row := ck.names.pool.row(&RowData { keys: beyond, params })
+    let sol = ck.names.pool.intern_ty(&.Row(row))
+    for v in &open:
+        _ := ck.infer.unify(&mut ck.names.pool, *v, sol)
+        sol = none
+    .Ok(())
+
+## Whether the row patterns of a function's parameters each have one solution
+## (`req.row.least.ambiguous`, `Ck::check_row_patterns`): a pattern lists at
+## most one row parameter that no other pattern fixes. Cost: a pass over the
+## patterns for each parameter they fix.
+pub fn one_solution(pool: &Pool, sig: &FnSig) -> bool:
+    let mut patterns: List[List[RowParam]] = []
+    for (_, t) in &sig.params:
+        match pool.get(t):
+            .Fn(_, _, row, _, _, _) => patterns.push(pool.row_data(row).params)
+            _ => pass
+    let mut fixed: List[RowParam] = []
+    while true:
+        before := fixed.len()
+        for p in &patterns:
+            open := [for r in p if !fixed.contains(r) => r.clone()]
+            if open.len() == 1:
+                fixed.extend(open)
+        if fixed.len() == before:
+            break
+    !patterns.any(fn(p):
+        p.iter().filter(fn(r): !fixed.contains(*r)).count() >= 2
+    )
 
 # The call of `c`, whose type arguments are `vars`.
 fn edge_of(ck: &mut Ck, c: &Member, vars: &List[u32]) -> Edge:

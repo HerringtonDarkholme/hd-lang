@@ -22,7 +22,20 @@ use pkg.check.moves.Moved
 use pkg.resolve.item.FnSig
 use pkg.tir.body.{Body, LoanSlot, is_const, takes_call_loans, word}
 use pkg.tir.loans.Loans
-use pkg.tir.tag.{BLOCK, INTRINSIC, LOOP, NEW_STRUCT, NEW_VARIANT, READ, REF, RETURN, STORE}
+use pkg.tir.tag.{
+    BLOCK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    INTRINSIC,
+    LOOP,
+    NEW_STRUCT,
+    NEW_VARIANT,
+    READ,
+    REF,
+    RETURN,
+    STORE,
+}
 use pkg.types.intern.NONE
 use pkg.tir.topo.view
 use pkg.types.pool.{Pool, VOID}
@@ -57,9 +70,11 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
         tag := b.tags[i]
         at := word(i)
         if takes_call_loans(tag):
-            omitted := match b.callee(i):
-                .Some(.Item(def, _)) => ck.m.results.get(&def).copied()
-                _ => .None
+            let omitted: u32? = .None
+            if tag == CALL:
+                match b.callee(i):
+                    .Some(.Item(def, _)) => omitted = ck.m.results.get(&def).copied()
+                    _ => pass
             match calls.of(ls, b, i, omitted)?:
                 .Some(sig) =>
                     lay := ls.of(b.ty[i])
@@ -161,6 +176,10 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     returns := ls.holds(ret)
     if !returns && !found.keeps && !lends:
         return .Ok(no_loans())
+    # gap: the regions have no constraints of a closure's captures or of a
+    # function value's call yet.
+    if b.tags.contains(&CLOSURE) || b.tags.contains(&CALL_VALUE):
+        return .Err("regions of a body with a closure")
     let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
     let base = ck.node
     match signature(ck):
