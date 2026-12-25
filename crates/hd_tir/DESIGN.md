@@ -147,6 +147,12 @@ own, with an instance for each unit.
     empty string; and the definition whose error the body is refused for,
     or `NONE`.
   - *Declined* (2): the reason.
+
+  An error's spans are bytes of the body's file. They are right only in the
+  run that made them: the driver places them at once, and nothing writes
+  the frame to the cache. A frame that is ever kept, so that an edit above a
+  function reuses its errors, needs the resolver's anchors
+  (`hd_resolve::anchor`) in their place.
 - **Keys.** A definition, a part and a node name a body
   (`hd_check::ported::Key`). The part tells apart what no node does: a
   function's own body or a forwarding method's, a default's value, each
