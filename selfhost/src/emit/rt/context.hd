@@ -393,7 +393,7 @@ pub fn push_providers(
     let mut owned: List[u32] = []
     for one in providers:
         f.addr(0)
-        f.Code.f.body.push(.VTable(one.vtable))
+        f.Code.push(.VTable(one.vtable))
         match one.wrap:
             .Some(key) => f.inst(key)
             .None => pass

@@ -166,6 +166,11 @@ pub fn check_poll(f: &mut Asm, results: &List[u8]) -> void:
 ## so each exit puts the mark back as it was. Cost: one pass over the body.
 pub fn guard(f: &mut Code) -> void:
     body := replace(&mut f.f.body, [])
+    origins := match &mut f.f.origins:
+        .Some(origins) => replace(origins, [])
+        .None => []
+    place := f.f.origin_at
+    f.f.origin_at = f.f.origin_root
     before := f.local(I32)
     now := f.local(I32)
     f.get(0)
@@ -182,12 +187,17 @@ pub fn guard(f: &mut Code) -> void:
     f.op(op.I32_OR)
     f.put(mem(op.I32_STORE, u64(F_FLAGS), 2, HEAP))
     f.op(op.END)
-    for ins in &body:
+    for k in 0..body.len():
+        ins := &body[k]
+        if !origins.is_empty():
+            f.f.origin_at = origins[k]
         match ins:
             .Op(o) if o.code == op.RETURN => unguard(f, before)
             _ => pass
-        f.f.body.push(ins.clone())
+        f.f.push(ins.clone())
+    f.f.origin_at = f.f.origin_root
     unguard(f, before)
+    f.f.origin_at = place
 
 fn unguard(f: &mut Code, before: u32) -> void:
     f.get(0)

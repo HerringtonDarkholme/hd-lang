@@ -17,9 +17,11 @@ use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own.{
     PART_OPERAND,
+    again,
+    because,
     consume,
     count_locals,
-    operation,
+    operation_reason,
     result_retained,
     retain_copy,
     take,
@@ -104,9 +106,11 @@ pub fn through(
     match &found:
         .Some(v) =>
             if v.loaded:
-                if !operation(em, i, tag.RETAIN, PART_RECEIVER, 0):
+                let .Some(why) = operation_reason(em, i, tag.RETAIN, PART_RECEIVER, 0) else:
                     return .Err("a loaded receiver that states no count")
+                was := because(em, why)
                 count_locals(em, &v.ls, v.ty, true)?
+                again(em, was)
             em.code.get(v.ls[0])
         .None => em.comp(receiver, 0)?
     for k in 1..args.len():
@@ -132,13 +136,14 @@ pub fn through(
     match &found:
         .Some(v) =>
             if v.loaded:
-                if !operation(em, i, tag.RELEASE, PART_RECEIVER, 0):
+                let .Some(why) = operation_reason(em, i, tag.RELEASE, PART_RECEIVER, 0) else:
                     return .Err("a loaded receiver that states no release")
+                was := because(em, why)
                 em.code.get(v.ls[0])
                 em.code.count(false, .Address, 1, .Helper(Helper.ReleaseRef))
+                again(em, was)
         .None => pass
-    provider.release(em, made)
-    .Ok(())
+    provider.release(em, i, made)
 
 ## Pushes operand `k`, `r`, of cold call `i`, which `transfers` its count
 ## into the frame (`Em::push_cold_operand`). With `child`, a copy is only
@@ -153,11 +158,16 @@ pub fn cold_operand(
 ) -> Result[void, string]:
     if transfers:
         if !take(em, r, i) && r != NONE && !is_const(r) && em.link.cx.holds(em.ty_of(r), TRACKED):
-            if !operation(em, i, tag.RETAIN, PART_OPERAND, u32(k)):
+            let .Some(why) = operation_reason(em, i, tag.RETAIN, PART_OPERAND, u32(k)) else:
                 return .Err("a cold operand that states no count")
+            was := because(em, why)
             match child:
-                .Some(c) => return copy_once(em, r, c)
+                .Some(c) =>
+                    copy_once(em, r, c)?
+                    again(em, was)
+                    return .Ok(())
                 .None => retain_copy(em, r)?
+            again(em, was)
     else if em.link.cx.holds_drop(em.ty_of(r)):
         consume(em, r, i)?
     em.push(r)
@@ -222,7 +232,9 @@ pub fn widen(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
         .Some(v) =>
             if v.loaded && retained:
                 # A loaded pair takes its count before the vtable's loads.
+                was := because(em, .Stored)
                 count_locals(em, &v.ls, v.ty, true)?
+                again(em, was)
                 em.pre_retained[i] = true
             em.code.get(v.ls[0])
             em.code.get(v.ls[1])

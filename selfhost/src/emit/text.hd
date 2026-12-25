@@ -182,7 +182,12 @@ fn appended_place(em: &mut Em, i: u32, left: u32, right: u32) -> Result[List[u32
         em.comp(right, k)?
         em.code.set(l)
         suffix.push(l)
-    own.release_value(em, left)?
+    match own.operation_reason(em, i, tag.RELEASE, PART_OPERAND, 0):
+        .Some(why) =>
+            was := own.because(em, why)
+            own.release_value(em, left)?
+            own.again(em, was)
+        .None => own.release_value(em, left)?
     let .Some(m) = em.link.cx.mem(u32(STRING)) else:
         return .Err("a type with no layout")
     # The value there, and zeros in its place (`rt::ref_take`).

@@ -56,6 +56,8 @@ pub struct Facts:
     ## The call that may take over each provider a `With` holds, by the
     ## scope and the pair (`own::call_row::transfers`).
     pub transfers: Map[(u32, u32), u32]
+    ## A number past every anchor the body names (`Body::anchor_len`).
+    pub anchor_len: u32
 
 pub fn facts(b: &Body) -> Facts:
     let mut f = Facts {
@@ -79,7 +81,11 @@ pub fn facts(b: &Body) -> Facts:
         recursive: {},
         self_local: {},
         transfers: {},
+        anchor_len: u32(b.len()),
     }
+    for a in &b.anchors:
+        if *a != NONE && *a >= f.anchor_len:
+            f.anchor_len = *a + 1
     if b.tags.contains(&tag.WITH):
         for (scope, pair, call) in &transfers(b, &topology(b)).rows:
             f.transfers[(scope, pair)] = call

@@ -9,6 +9,7 @@
 ##
 ## Cost: O(1) lookups a statement, plus the values it counts. A body's own
 ## facts (`facts.hd`) are one pass over it, shared by its instances.
+use std.mem.replace
 use pkg.emit.cell
 use pkg.emit.closure
 use pkg.emit.code.I32
@@ -26,7 +27,7 @@ use pkg.emit.provider
 use pkg.emit.request.Entry
 use pkg.emit.susp
 use pkg.emit.sym.{Counted, Reason}
-use pkg.emit.unit.Ins
+use pkg.emit.unit.{CountAction, Func, Ins}
 use pkg.emit.value.{PlacePart, overlapped, place_part}
 use pkg.layout.shims.IN_PLACE
 use pkg.own.shape.{is_loan_value, loan_read}
@@ -38,16 +39,82 @@ use pkg.tir.body.{
     PlaceRoot,
     Proj,
     READ_BORROW,
+    READ_COPY,
     READ_MOVE,
     is_const,
 }
 use pkg.tir.tag
 use pkg.types.intern.NONE
+use pkg.wasm_opt.ins.remap
 
 ## The reasons of a `Drop` that an exit or a store runs
 ## (`hd_tir::own::reason`).
 let OVERWRITTEN: u32 = 3
 let EXIT_DROP: u32 = 9
+
+# Why a count is made. A checked build and development tools name each count
+# operation by it, as `hd_tir::own::reason` does: the code of a statement
+# takes the statement's reason, and code that counts for another one says so
+# with [`because`].
+
+## The reason that word `w` of a count statement or a `Drop` names
+## (`Reason::from_word`).
+fn from_word(w: u32) -> Reason:
+    match w:
+        0 => .Stored
+        1 => .SecondOwner
+        2 => .LastUse
+        3 => .Overwritten
+        4 => .Cancelled
+        6 => .PointerLoan
+        8 => .ByDesign
+        9 => .LastUse
+        _ => .Conservative("drop")
+
+## Gives the counts written from here on reason `why`, and answers the one
+## to restore after them ([`again`]).
+pub fn because(em: &mut Em, why: Reason) -> Reason?:
+    replace(&mut em.code.f.reason, .Some(why))
+
+pub fn again(em: &mut Em, was: Reason?) -> void:
+    em.code.f.reason = was
+
+## The reason of the counts that instruction `i` writes: a copy's own, a
+## count statement's, or the instruction itself, whose code counts with no
+## statement for it.
+pub fn reason_at(em: &Em, i: u32) -> Reason?:
+    b := em.b
+    k := usize(i)
+    t := b.tags[k]
+    # A copy's stated `Retain` gives its read's reason.
+    copied := if t == tag.RETAIN: b.a[k] else: i
+    match em.link.copy_reasons.get_ref(usize(em.body_at)):
+        .Some(reasons) =>
+            match reasons.get_ref(&copied):
+                .Some(why) => return .Some(why.clone())
+                .None => pass
+        .None => pass
+    if t == tag.RETAIN || t == tag.RELEASE:
+        return .Some(from_word(b.extra[usize(b.b[k]) + 4]))
+    if t == tag.DROP:
+        return .Some(from_word(b.b[k]))
+    if t == tag.READ && b.b[k] == READ_COPY:
+        return .Some(.Conservative("copy read"))
+    counts := [
+        (tag.CALL, "Call"),
+        (tag.COERCE, "Coerce"),
+        (tag.DEFAULT_CALL, "DefaultCall"),
+        (tag.INTRINSIC, "Intrinsic"),
+        (tag.NEW_STRUCT, "NewStruct"),
+        (tag.READ, "Read"),
+        (tag.REF, "Ref"),
+        (tag.REF_IDENTITY, "RefIdentity"),
+        (tag.STORE, "Store"),
+    ]
+    for (counting, name) in &counts:
+        if t == counting:
+            return .Some(.Conservative(name))
+    .None
 
 ## Where and what a count statement counts, as its record numbers them
 ## (`hd_tir::ir::count`).
@@ -77,12 +144,25 @@ pub fn count_locals(em: &mut Em, ls: &List[u32], t: u32, retain: bool) -> Result
 
 ## [`count_locals`] of the value where it lies (`Em::count_value`).
 pub fn count_value(em: &mut Em, lies: &Lies, t: u32, retain: bool) -> Result[void, string]:
+    from := em.code.f.body.len()
+    # A `*dyn`'s data counts through the page table by design.
+    was := match em.link.cx.reference(t):
+        .Some((_, true)) => because(em, .ByDesign)
+        _ => em.code.f.reason.clone()
     match em.counts.of(&mut em.link.cx, t, ALL):
         .None => pass
         .Address(index, known) =>
             lies.push(&mut em.code, index)
             count.count_address(&mut em.code, em.link.retain, known, retain)
         _ => count_portion(em, lies, t, ALL, retain)?
+    if em.code.f.origins.is_some():
+        subject := match em.link.shown.get(&t):
+            .Some(shown) => shown.subject
+            .None => ""
+        action := if retain: CountAction.Retain else: CountAction.Release
+        why := em.code.f.reason.clone()
+        em.code.f.note_count(from, action, subject, why.unwrap_or(.Conservative("drop")))
+    again(em, was)
     .Ok(())
 
 pub fn count_portion(
@@ -155,36 +235,42 @@ pub fn push_arg(em: &mut Em, i: u32, k: usize, r: u32, t: u32, lends: u64) -> Re
 pub fn count_arg(em: &mut Em, i: u32, k: usize, r: u32, t: u32, lends: u64) -> Result[void, string]:
     lent := k < 64 && (lends >> u64(k)) & 1 == 1
     if !lent && em.link.cx.holds(t, COUNTED):
-        if operation(em, i, tag.RETAIN, PART_OPERAND, u32(k)):
-            # A borrowed read has no count to move: the parameter takes a
-            # copy.
-            retain_copy(em, r)?
-        else:
-            consume(em, r, i)?
+        match operation_reason(em, i, tag.RETAIN, PART_OPERAND, u32(k)):
+            .Some(why) =>
+                # A borrowed read has no count to move: the parameter takes
+                # a copy.
+                was := because(em, why)
+                retain_copy(em, r)?
+                again(em, was)
+            .None => consume(em, r, i)?
     .Ok(())
 
 ## Whether the count statements right after `target` say `t` of its part
 ## (`hd_tir::ir::count::operation`). They end at the first that is of
 ## another target or no operation's.
 pub fn operation(em: &Em, target: u32, t: u8, part: u32, index: u32) -> bool:
+    operation_reason(em, target, t, part, index).is_some()
+
+## Why they say it, when they do.
+pub fn operation_reason(em: &Em, target: u32, t: u8, part: u32, index: u32) -> Reason?:
     b := em.b
     blk := em.facts.blk[usize(target)]
     if blk == NONE:
-        return false
+        return .None
     list := usize(b.a[usize(blk)])
     n := b.record_len(u32(list))
     let k = usize(em.facts.pos[usize(target)]) + 1
     while k < n:
         i := usize(b.extra[list + 1 + k])
         if b.tags[i] != tag.RETAIN && b.tags[i] != tag.RELEASE || b.a[i] != target:
-            return false
+            return .None
         at := usize(b.b[i])
         if b.extra[at + 1] != AT_OPERATION:
-            return false
+            return .None
         if b.tags[i] == t && b.extra[at + 2] == part && b.extra[at + 3] == index:
-            return true
+            return .Some(from_word(b.extra[at + 4]))
         k += 1
-    false
+    .None
 
 ## Whether a `Retain` right after value `v` says it holds a count
 ## (`Em::has_result_retain`).
@@ -208,6 +294,14 @@ pub fn result_retained(em: &Em, v: u32) -> bool:
         k += 1
     false
 
+## One count less on the `t` value that a store overwrites
+## (`Em::release_old`).
+pub fn release_old(em: &mut Em, lies: &Lies, t: u32) -> Result[void, string]:
+    was := because(em, .Overwritten)
+    count_value(em, lies, t, false)?
+    again(em, was)
+    .Ok(())
+
 ## Whether `Store` `i` gives up the count its place holds
 ## (`Em::store_releases`).
 pub fn store_releases(em: &Em, i: u32) -> bool:
@@ -220,30 +314,14 @@ pub fn is_boundary(b: &Body, i: usize) -> bool:
         return false
     b.at(usize(b.b[i]) + 1) != .Some(AT_VALUE)
 
-## Whether the function's boundary states a count more on `part` at `where`
-## (`Em::stated_count`).
-pub fn states(em: &Em, where: u32, part: u32) -> bool:
-    em.stated.contains_key(&(tag.RETAIN, where, part, 0))
-
-## Whether it states `t` of part `part` numbered `index` at `where`.
+## Whether the function's boundary states `t` of part `part` numbered
+## `index` at `where` (`Em::stated_count`).
 pub fn states_part(em: &Em, t: u8, where: u32, part: u32, index: u32) -> bool:
     em.stated.contains_key(&(t, where, part, index))
 
 ## Why it states that count.
 pub fn stated_reason(em: &Em, t: u8, where: u32, part: u32, index: u32) -> Reason?:
-    word := em.stated.get(&(t, where, part, index)).copied()?
-    .Some(
-        match word:
-            0 => .Stored
-            1 => .SecondOwner
-            2 => .LastUse
-            3 => .Overwritten
-            4 => .Cancelled
-            6 => .PointerLoan
-            8 => .ByDesign
-            9 => .LastUse
-            _ => .Conservative("drop")
-    )
+    .Some(from_word(em.stated.get(&(t, where, part, index)).copied()?))
 
 ## The counts that the function's boundary states, the first of each kind,
 ## by its tag, where, part and index, with its reason's word. Cost: one pass
@@ -280,15 +358,14 @@ pub fn enter(em: &mut Em) -> Result[void, string]:
         return .Ok(())
     for l in &rows.loans:
         em.loans[*l] = true
-    let mut entries: Map[u32, u8] = {}
+    let mut entries: Map[u32, (u8, Reason)] = {}
     for (l, entry) in &rows.entry:
-        portion := match entry:
+        entries[u32(l)] = match entry:
             .Lent =>
                 em.borrowed[u32(l)] = true
                 continue
-            .Retain(_) => ALL
-            .Transfer(_) => THIN
-        entries[u32(l)] = portion
+            .Retain(why) => (ALL, why.clone())
+            .Transfer(why) => (THIN, why.clone())
     if em.sub != 0:
         let mut lent: Map[u32, bool] = {}
         for l in &rows.borrowed:
@@ -301,14 +378,16 @@ pub fn enter(em: &mut Em) -> Result[void, string]:
     let mut held = [for l in entries.keys() => *l]
     held.sort()
     for l in held:
-        portion := entries[&l]
+        let (portion, why) = entries[&l].clone()
         let .Some(ls) = em.locals.get(&l).map(fn(x): x.clone()) else:
             continue
         t := b.local_ty[usize(l)]
+        was := because(em, why)
         if portion == ALL:
             count_locals(em, &ls, t, true)?
         else:
             enter_transfer(em, &ls, t)?
+        again(em, was)
     .Ok(())
 
 ## The native owner came with this argument: only the counts its caller
@@ -535,21 +614,29 @@ pub fn close_exit(em: &mut Em) -> Result[void, string]:
                     em.code.f.body[at] = .Op(with(op.BR, to))
                 _ => pass
         if all:
-            let mut kept: List[Ins] = []
-            for at in from..em.code.f.body.len():
-                branch := match &em.code.f.body[at]:
-                    .Op(o) => o.code == op.BR
-                    _ => false
-                if !branch:
-                    kept.push(em.code.f.body[at].clone())
-            em.code.f.body.truncate(from)
-            em.code.f.body.extend(kept)
+            unbranch(&mut em.code.f, from)
     em.close()
     if em.susp.on:
         susp.release_all(em)?
     for l in &em.ret.clone():
         em.code.get(*l)
     .Ok(())
+
+## Takes the branches out of `f`'s code from instruction `from` on.
+fn unbranch(f: &mut Func, from: usize) -> void:
+    let mut origins = remap(f)
+    origins.copy(0, from)
+    let mut kept: List[Ins] = []
+    for at in from..f.body.len():
+        branch := match &f.body[at]:
+            .Op(o) => o.code == op.BR
+            _ => false
+        if !branch:
+            kept.push(f.body[at].clone())
+            origins.copy(at, at + 1)
+    f.body.truncate(from)
+    f.body.extend(kept)
+    origins.finish(f)
 
 # Statements.
 
@@ -812,7 +899,7 @@ fn drop_part(em: &mut Em, p: &Place) -> Result[void, string]:
             _ => pass
     if at_home:
         held := [for s in &part.slots => leaves[usize(*s)].after(0)]
-        count_value(em, &Lies.Mem(base.unwrap(), 0, held), part.ty, false)?
+        count_portion(em, &Lies.Mem(base.unwrap(), 0, held), part.ty, ALL, false)?
     else:
         values := [for s in &part.slots => loaded(em, base, &leaves, &mut ls, usize(*s))]
         count_locals(em, &values, part.ty, false)?

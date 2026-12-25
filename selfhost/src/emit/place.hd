@@ -16,7 +16,17 @@ use pkg.emit.emitter.Em
 use pkg.emit.indirect
 use pkg.emit.layout.{Flat, Leaf, Mem, Part, RECURSIVE}
 use pkg.emit.op
-use pkg.emit.own.{consume, count_locals, count_value, release_local, store_releases, take}
+use pkg.emit.own.{
+    again,
+    because,
+    consume,
+    count_locals,
+    count_value,
+    release_local,
+    release_old,
+    store_releases,
+    take,
+}
 use pkg.emit.request.CHECKED
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Address, StoredBinding}
@@ -170,6 +180,7 @@ fn at_root(em: &mut Em, p: &Place) -> Result[At, string]:
                     em.code.set(a)
                     return .Ok(.Mem(a, 0))
                 .None => pass
+            em.name_binding(h, def)
             vs := em.classes_of(t)?
             let mut ls: List[u32] = []
             for k in 0..vs.len():
@@ -455,7 +466,9 @@ pub fn store(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, string]:
     old := em.code.load_locals(dst, &m.leaves)
     em.code.store_locals(dst, &m.leaves, &ls)
     if store_releases(em, i):
+        was := because(em, .Overwritten)
         count.emit(&mut em.code, em.link.retain, &way, &old, false)
+        again(em, was)
     .Ok(())
 
 ## `Store` `i` of `v` in a top-level binding or fields of it: its static
@@ -470,6 +483,7 @@ pub fn store_binding(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, str
     let .Some(path) = fields(&p.proj) else:
         return .Err("a store to a payload")
     h := em.link.paths.hash(def)
+    em.name_binding(h, def)
     slot := em.link.addressed.get(&h).map(fn(at): at.clone())
     note_stored(em, h, root, &slot)?
     vs := em.classes_of(root)?
@@ -485,7 +499,7 @@ pub fn store_binding(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, str
             for k in 0..to.len():
                 em.code.global_get(.Storage(h, to[k]._0, to[k]._1))
                 em.code.set(old[k])
-            count_locals(em, &old, t, false)?
+            release_old(em, &Lies.Locals(old), t)?
         em.push(v)?
         for k in 0..to.len():
             let (at, class) = to[to.len() - 1 - k]
@@ -505,10 +519,10 @@ pub fn store_binding(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, str
             em.code.load(&leaves[k], 0)
             em.code.set(old[k])
     else if releases:
-        count_value(em, &Lies.Mem(a, part.offset, leaves.clone()), t, false)?
+        release_old(em, &Lies.Mem(a, part.offset, leaves.clone()), t)?
     store_src(em, a, part.offset, &leaves, &.Ref(v))?
     if releases && whole:
-        count_locals(em, &old, t, false)?
+        release_old(em, &Lies.Locals(old), t)?
     .Ok(())
 
 ## Stores the values of `src` as `leaves` of the value `base` bytes past the
@@ -547,7 +561,7 @@ pub fn replace_late(
             em.code.load(&leaves[k], 0)
             em.code.set(old[k])
     store_src(em, at, 0, leaves, src)?
-    if releases: count_locals(em, old, t, false) else: .Ok(())
+    if releases: release_old(em, &Lies.Locals(old.clone()), t) else: .Ok(())
 
 ## In a checked build, notes binding `h` of type `t` as one whose counts
 ## the audit at exit releases (`Em::note_stored`).

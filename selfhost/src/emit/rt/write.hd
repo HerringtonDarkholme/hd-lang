@@ -250,7 +250,7 @@ impl Asm:
 
     pub fn table_slot(&mut self, s: Sym) -> void:
         id := self.symbol(s)
-        self.Code.f.body.push(.TableSlot(id))
+        self.Code.push(.TableSlot(id))
 
     pub fn static_addr(&mut self, at: DataAddr) -> void:
         self.address(&.Static(at))
@@ -277,7 +277,7 @@ impl Asm:
         id := self.symbol(code)
         k := self.Code.unit.objects.len()
         self.Code.unit.objects.push(.Code(id))
-        self.Code.f.body.push(.VTable(u64(LOCAL) | u64(k)))
+        self.Code.push(.VTable(u64(LOCAL) | u64(k)))
 
     ## Zeroes global `g`, of class `v`.
     pub fn clear(&mut self, g: Global, v: u8) -> void:

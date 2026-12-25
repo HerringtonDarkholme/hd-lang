@@ -45,7 +45,7 @@ pub fn dyn_slot(
     match table:
         .Some(k) =>
             vtable := f.local(f.ptr())
-            f.Code.f.body.push(.VTable(k))
+            f.Code.push(.VTable(k))
             f.set(vtable)
             receiver.push(vtable)
         .None => pass
