@@ -103,6 +103,19 @@ pub struct Member {
     pub def: hd_base::DefId,
 }
 
+/// A written name of a local, where a body declares or uses it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mention {
+    /// The syntax whose first identifier is the name.
+    pub node: NodeIdx,
+    /// Its index among the body's locals.
+    pub local: LocalId,
+    /// The syntax that declared it.
+    pub declared: NodeIdx,
+    /// Its type, as diagnostics print it.
+    pub ty: String,
+}
+
 /// Ephemeral observations requested by tooling, never cached with checked bodies.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SourceFacts {
@@ -121,6 +134,8 @@ pub struct SourceFacts {
     pub nested_steps: Vec<NodeIdx>,
     /// Written targets carrying a lifecycle mark, or all targets for references.
     pub uses: Vec<hd_iface::facts::WrittenUse>,
+    /// The names of locals, which only a query asks for.
+    pub mentions: Vec<Mention>,
 }
 
 impl SourceFacts {
@@ -227,11 +242,20 @@ impl SourceFacts {
                 def: tables.def(r.u32())?,
             });
         }
+        for _ in 0..r.count() {
+            out.mentions.push(Mention {
+                node: node(&mut r),
+                local: LocalId::from_raw(r.u32()),
+                declared: node(&mut r),
+                ty: r.str().to_owned(),
+            });
+        }
         (r.ok() && r.at_end()).then_some(out)
     }
 
     pub fn extend(&mut self, other: Self) {
         self.members.extend(other.members);
+        self.mentions.extend(other.mentions);
         self.comparisons.extend(other.comparisons);
         self.bindings.extend(other.bindings);
         self.patterns.extend(other.patterns);

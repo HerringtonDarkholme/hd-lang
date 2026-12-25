@@ -40,6 +40,9 @@ impl Run<'_> {
             let _ = self.probed.set(facts.members.clone());
             let _ = self.bindings.set(facts.bindings.clone());
         }
+        if let Some(facts) = given.noted() {
+            self.keep_written(m, facts, lowered);
+        }
         let whole = match found {
             Ok(whole) => whole,
             Err(e) => {
@@ -74,11 +77,6 @@ impl Run<'_> {
                     self.lint_module(m, &of);
                 }
             });
-        }
-        if self.records_uses(m)
-            && let Some(facts) = given.noted()
-        {
-            self.keep_written(m, &facts.uses, lowered);
         }
         let summary = given.summary();
         // A later REPL input may assign a binding of this one, or of

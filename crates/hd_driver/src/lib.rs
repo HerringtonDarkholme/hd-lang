@@ -2098,6 +2098,9 @@ struct Run<'a> {
     query: Option<ide::Query>,
     /// Only a references query allocates per-module resolution records.
     written: Vec<OnceLock<Vec<ide::ResolvedUse>>>,
+    /// For a query of what names refer to, per module: what the check of
+    /// a queried one told of the names in it.
+    told: Vec<OnceLock<ide::Told>>,
     /// Per REPL input: its input interface's top-level bindings, read from
     /// its `check` entry (`cli.repl.declarations.bindings`).
     input_bindings: Vec<OnceLock<Vec<InputBinding>>>,
@@ -3832,6 +3835,14 @@ fn run_setup<'r>(
         check_roots: packages.check_roots.clone(),
         check_output: packages.check_output,
         query: packages.query.clone(),
+        told: if matches!(
+            &packages.query,
+            Some(q) if matches!(q.ask, ide::Ask::Refers | ide::Ask::Annotate | ide::Ask::Uses)
+        ) {
+            (0..n).map(|_| OnceLock::new()).collect()
+        } else {
+            Vec::new()
+        },
         written: if matches!(&packages.query, Some(q) if q.ask == ide::Ask::Uses) {
             (0..n).map(|_| OnceLock::new()).collect()
         } else {
@@ -8836,7 +8847,7 @@ impl Run<'_> {
         if self.probing(m) {
             let receiver = self.probe_node(m);
             Notes::Completion { receiver }
-        } else if self.records_uses(m) {
+        } else if self.records_uses(m) || self.rechecks_queried(m) {
             Notes::Names
         } else if self.collect_checked_facts(m) {
             Notes::Lints
