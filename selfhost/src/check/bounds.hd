@@ -962,20 +962,32 @@ impl Bounds:
         false
 
     ## Each implementation of `trait_` that a declared type `self_ty` may
-    ## have: its definition, how many parameters it has, and the first
-    ## argument it gives the trait over them (`Ck::instantiations`). `.None`
-    ## when the port cannot tell.
-    pub fn keys(&mut self, self_ty: u32, trait_: u32) -> List[(u32, usize, u32)]?:
+    ## have: its definition, what the type makes of each of its parameters,
+    ## and the first argument it gives the trait over them
+    ## (`Ck::instantiations`). `.None` when the port cannot tell. A parameter
+    ## that the type does not fix is `.None`: the type may name the same
+    ## parameter, in the implementation's own body.
+    pub fn keys(&mut self, self_ty: u32, trait_: u32) -> List[(u32, List[u32?], u32)]?:
         goal := TraitRef { trait_, self_ty, args: EMPTY_LIST }
         found := match self.settle(INSTANTIATIONS, goal)?:
             .Candidates(found) => found
             .Fails(_) => []
             _ => return .None
-        let mut out: List[(u32, usize, u32)] = []
+        pool := &self.u.names.pool
+        let mut out: List[(u32, List[u32?], u32)] = []
         for c in &found:
-            def := self.view.units.get(&c.row.module)?.table.def[usize(c.row.row)]
-            first := self.u.names.pool.list_items(c.args).first()?
-            out.push((def, self.u.names.pool.list_items(c.impl_args).len(), first))
+            table := self.view.units.get(&c.row.module)?.table
+            at := usize(c.row.row)
+            def := table.def[at]
+            let mut fixed: List[u32?] = [for a in pool.list_items(c.impl_args) => .Some(a)]
+            if c.n_fresh != 0:
+                named := params_in(pool, table.head_self[at], def)
+                for k in 0..fixed.len():
+                    if !named.contains(&u16(k)):
+                        fixed[k] = .None
+            # What a template gives has no parameters.
+            args := if fixed.is_empty(): c.args else: table.head_args[at]
+            out.push((def, fixed, pool.list_items(args).first()?))
         .Some(out)
 
     ## The arguments that the implementations of `trait_` for `self_ty` fix from
@@ -1498,6 +1510,24 @@ impl Bounds:
         view.extra.add(&mut *view.maps, id, &rows)
         view.units[id] = rows
         true
+
+# The parameters of the declaration `owner` that the type `t` names. Cost: one
+# step for each distinct part of the type.
+fn params_in(pool: &Pool, t: u32, owner: u32) -> Set[u16]:
+    let mut out: Set[u16] = Set::new()
+    let mut work = [t]
+    let mut seen: Set[u32] = Set::new()
+    while true:
+        let .Some(x) = work.pop() else:
+            break
+        if !pool.has_param(x) || !seen.insert(x):
+            continue
+        match pool.get(x):
+            .Param(of, index) =>
+                if of == owner:
+                    _ := out.insert(index)
+            _ => pool.children(x, &mut work)
+    out
 
 tests:
     use std.testing.{assert, assert_equal}
