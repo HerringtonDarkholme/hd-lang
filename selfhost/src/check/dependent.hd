@@ -298,6 +298,7 @@ fn fn_values(
         _ := closures.insert(*at, written.clone())
     let mut out = FnValues::new(b, sig, mine, closures)
     out.items = names.items.clone()
+    out.bounds = ck.fn_bounds.clone()
     out.read(ls, b, fn(): returned(b, &topology(b).sub, root)[0].clone())
     match &out.left:
         .Some(why) => return .Err(why.clone())
@@ -504,7 +505,6 @@ pub fn dependent(
         named = values
     let mut calls = Calls::new(fn_values(ck, &mut *ls, root, &names)?, ck.m.bounds.prover())
     calls.written = names
-    calls.bounds = ck.fn_bounds.clone()
     # The map of each default of a local function, by its sub-body: that of
     # the function says what a caller may do with the value.
     let mut omitted: Map[u32, (DepSig, bool)] = {}

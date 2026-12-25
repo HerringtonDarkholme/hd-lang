@@ -300,6 +300,14 @@ struct Solve:
     passed: Set[(Life, u32)] = Set::new()
     work: List[(u32, usize, u32)] = []
 
+## What the `Fn` or `FnMut` bound of a type says of a call of its values: the
+## function type that it gives them, and the body's own lifetime that it
+## writes at each reference of the inputs, or 0.
+@derive(Clone)
+pub struct BoundFn:
+    pub ty: u32
+    pub at: List[u16]
+
 # The lifetimes of a call that function values it returned write.
 type Life = (u32, u32)
 
@@ -317,6 +325,9 @@ pub struct FnValues:
     ## By named function, the slots of its type parameters that its type
     ## arguments write `'static`.
     pub items: Map[u32, List[Key]] = {}
+    ## By the type of each called value that is known by its bound alone, a
+    ## type parameter's or an opaque type's, what the bound says.
+    pub bounds: Map[u32, BoundFn] = {}
     # The function's signature and its map, for a function's body.
     sig: FnSig? = .None
     mine: DepSig? = .None
@@ -832,6 +843,15 @@ impl FnValues:
         i := usize(v)
         tag := b.tags[i]
         let (step, rest) = self.steps.cells[usize(path)]
+        # Every value of a type parameter takes what its bound writes, from
+        # wherever it comes (`ref.lifetime.trait.bound-argument`).
+        match self.bounds.get(&b.ty[i]):
+            .Some(bound) if path == HERE =>
+                for k in 0..bound.at.len():
+                    if bound.at[k] != 0:
+                        own.push((k, .Own(u32(bound.at[k]))))
+                return
+            _ => pass
         if tag == COERCE:
             # A row's adaptation changes only the effects.
             next.push((false, b.a[i], path))
@@ -1810,7 +1830,7 @@ fn go(g: fn(&User) -> i32) -> i32:
 """
 
 tests:
-    use pkg.check.alone.{judge, linear}
+    use pkg.check.alone.{judge, judge_with_fns, linear}
 
     it("passes an argument at the lifetime that a function value writes"):
         judge(
@@ -1911,6 +1931,68 @@ tests:
                     "local-reference-escapes",
                 ),
             ],
+        )
+
+    it("passes an argument at the lifetime that a bound writes"):
+        # `ref.lifetime.trait.bound-argument`
+        escapes := "local-reference-escapes"
+        local := "v := User { name: 1, age: 2 }"
+        let mut cases: List[(string, string)] = [
+            ("fn f['a, F < Fn(&'a User) -> i32](g: F, p: &'a User) -> i32:\n    g(p)\n", "taken"),
+            (
+                "fn f['a, F < Fn(&'a User) -> i32](g: F, p: &'a User) -> i32:\n    $local\n    g(&v)\n",
+                escapes,
+            ),
+            (
+                "fn f['a, F < FnMut(&'a User) -> void](mut g: F) -> void:\n    $local\n    g(&v)\n",
+                escapes,
+            ),
+            # A copy of it, a capture and a field have its type.
+            (
+                "fn f['a, F < Fn(&'a User) -> i32](g: F) -> i32:\n    $local\n    h := &g\n    (*h)(&v)\n",
+                escapes,
+            ),
+            (
+                "fn f['a, F < Fn(&'a User) -> i32 & 'static](g: F) -> void:\n    h := fn() -> i32:\n        $local\n        g(&v)\n",
+                escapes,
+            ),
+            (
+                "struct Has[G]:\n    g: G\n\nfn f['a, F < Fn(&'a User) -> i32](h: Has[F]) -> i32:\n    $local\n    (h.g)(&v)\n",
+                escapes,
+            ),
+            # The implementation's own parameter and lifetime.
+            (
+                "struct Has[G]:\n    g: G\n\nimpl['a, G < Fn(&'a User) -> i32] Has[G]:\n    fn on(&self, p: &'a User) -> i32: (self.g)(p)\n    fn off(&self) -> i32:\n        $local\n        (self.g)(&v)\n",
+                escapes,
+            ),
+            # An input that writes no lifetime takes any.
+            (
+                "fn f['a, F < Fn(&'a User, &User) -> i32](g: F, p: &'a User) -> i32:\n    $local\n    g(p, &v)\n",
+                "taken",
+            ),
+            (
+                "fn f['a, F < Fn(&'a User, &User) -> i32](g: F, p: &'a User) -> i32:\n    $local\n    g(&v, p)\n",
+                escapes,
+            ),
+            (
+                "fn f[F < Fn(&'static User) -> i32](g: F, p: &'static User) -> i32:\n    g(p)\n",
+                "taken",
+            ),
+            (
+                "fn f[F < Fn(&'static User) -> i32](g: F, p: &User) -> i32:\n    g(p)\n",
+                "static-reference-source",
+            ),
+        ]
+        # The result is of the inputs at its lifetime.
+        two := "'a, 'b, F < Fn(&'a User, &'b User) -> &'a i32"
+        cases.push(
+            ("fn f[$two](g: F, p: &'a User, q: &'b User) -> &'a i32:\n    g(p, q)\n", "taken"),
+        )
+        cases.push(
+            ("fn f[$two](g: F, p: &'a User, q: &'b User) -> &'a i32:\n    g(q, q)\n", escapes),
+        )
+        judge_with_fns(
+            [for (source, says) in cases => ("ref.lifetime.trait.bound-argument", source, says)],
         )
 
     it("gives a closure's parameter the lifetime its type writes"):
