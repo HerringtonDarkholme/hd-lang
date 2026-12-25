@@ -600,7 +600,7 @@ pub fn const_arg(l: &mut Lower, argument: usize, want: u8?) -> u32:
                 return POISON
     l.const_declared = .None
     read := l.u.const_read(l.module)
-    bits := l.u.ptr_bits
+    bits := l.u.r.world.usize_bits
     names := l.names
     src := l.src
     match const_argument(l, names, src, argument, want, bits, read):

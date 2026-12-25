@@ -16,7 +16,7 @@ use pkg.types.canon.TraitRef
 use pkg.types.pool.{BOOL, I32, NEVER, STRING, U64, U8, USIZE, is_unsigned}
 use pkg.types.unify.{GENERAL, INT_LIT, SIGNED_INT_LIT}
 
-# The largest `usize`.
+# The largest 32-bit `usize`.
 let LAST: u64 = 0xffff_ffff
 
 ## The base of the place `e[k]` at `n`, the type of the place that the base is,
@@ -149,7 +149,7 @@ fn key_value(ck: &mut Ck, key: usize) -> Result[u32, Declined]:
     t := ck.shallow(kt)
     if t < u32(STRING) && is_unsigned(u8(t)) && t != u32(USIZE):
         at := ck.syn(key)
-        if t != u32(U64):
+        if t != u32(U64) || ck.m.u.r.world.usize_bits == 64:
             return .Ok(ck.b.prim(P_CONV, &[k], u32(USIZE), at))
         last := ck.b.const_value(t, LAST)
         over := ck.b.prim(P_GT, &[k, last], u32(BOOL), at)

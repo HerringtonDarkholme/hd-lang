@@ -171,6 +171,8 @@ pub struct Answers:
     pub rank: Map[string, usize] = {}
     ## The most steps that the check of an item may take.
     pub fuel: u64 = BODY_FUEL
+    ## The width of `usize` in bits (`types.usize.behavior`).
+    pub usize_bits: u32 = 32
 
 impl Answers:
     fn read(&mut self, module: string) -> void:
@@ -764,6 +766,8 @@ fn read_units(
                 let .Ok(steps) = v[1].parse::[u64]() else:
                     return .Err("bad fuel line '$next'")
                 answers.fuel = steps
+            else if v[0] == "wasm64":
+                answers.usize_bits = 64
             else if v[0] == "modules" && v.len() == 2:
                 whole = v[1] == mods.len().to_string()
             else if v[0] == "bounds" && v.len() == 3:

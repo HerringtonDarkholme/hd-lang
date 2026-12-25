@@ -881,7 +881,7 @@ fn const_scalar(ck: &mut Ck, n: usize, want: u8) -> Result[u64?, Declined]:
     m := ck.m
     let mut scope = Constants { src: m.src, tops: m.constants }
     read := m.u.const_read(m.path)
-    match const_initializer(&mut scope, m.src, n, want, m.u.ptr_bits, read):
+    match const_initializer(&mut scope, m.src, n, want, m.u.r.world.usize_bits, read):
         .Ok(bits) => .Ok(bits)
         .Err(e) =>
             let at = n

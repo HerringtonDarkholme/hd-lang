@@ -26,6 +26,11 @@ pub let UNNORMAL: string = "projection type"
 ## Why a type is refused that is past the depth limit.
 pub let DEEP: string = "deep type"
 
+## How deep the type of a part of a value may nest, where the value's own type
+## is within the limit (`types.limit.type-size`): its declaration writes a type
+## within it around an argument within it.
+pub let PART_DEPTH: u32 = 2 * TYPE_DEPTH
+
 ## Why a type that holds one in error, which a declaration reports, has no
 ## answer.
 pub let IN_ERROR: Refused = "type in error"
@@ -67,7 +72,7 @@ impl Carried:
         self.here = {}
         self.refused_here = {}
 
-# Whether `t` is solved and no deeper than the language takes.
+# Whether `t` is solved and no deeper than a part may be.
 fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
     if !rigid(pool, t):
         return .Err(UNNORMAL)
@@ -75,7 +80,7 @@ fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
         return .Err(IN_ERROR)
     if pool.has_infer(t):
         return .Err("open type")
-    if pool.depth(t) > TYPE_DEPTH:
+    if pool.depth(t) > PART_DEPTH:
         return .Err(DEEP)
     .Ok(())
 
