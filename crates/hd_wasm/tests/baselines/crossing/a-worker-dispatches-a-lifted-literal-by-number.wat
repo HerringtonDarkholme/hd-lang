@@ -662,7 +662,7 @@
     i32.store $heap offset=44
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $self.2 i32) (local $t4 i32) (local $b.1 i32) (local $self.1 i32) (local $t3 i64) (local $fallback i32) (local $self.0 i32) (local $t5 i32) (local $text.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $text.1'1 i32) (local $t4 i32) (local $b.1 i32) (local $result.0 i32) (local $t3 i64) (local $at i32) (local $text.1'2 i32) (local $t5 i32) (local $text.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
     global.get $stack
     global.get $stack_limit
@@ -717,7 +717,7 @@
         if
           local.get $frame
           i32.load $heap offset=8
-          local.set $self.2
+          local.set $text.1'1
         end
         block
           block
@@ -725,15 +725,15 @@
               block
                 block
                   block
-                    local.get $self.2
+                    local.get $text.1'1
                     i32.const 1
                     i32.ge_u
-                    local.get $self.2
+                    local.get $text.1'1
                     i32.const 2
                     i32.le_u
                     i32.and
                     if (result i32)
-                      local.get $self.2
+                      local.get $text.1'1
                       i32.const 2
                       i32.ge_u
                     else
@@ -817,7 +817,7 @@
     ;; 31 |     a := workers.run!(fn() -> u32: side * 2)
                 block
                   block
-                    local.get $self.2
+                    local.get $text.1'1
                     i32.const 1
                     i32.eq
                     if
@@ -829,7 +829,7 @@
                     end
                     i32.const 0
                     local.set $provider0
-                    local.get $self.2
+                    local.get $text.1'1
                     i32.const 1
                     i32.eq
                     if
@@ -846,9 +846,9 @@
                     i32.load $heap offset=36
                     call $"impl dyn Workers.run[u32]"
                     local.set $b.1
-                    local.set $self.1
-                    local.set $self.0
-                    local.set $fallback
+                    local.set $result.0
+                    local.set $text.1'2
+                    local.set $at
                     local.get $t1
                     i32.const 0
                     i32.store $heap offset=36
@@ -898,7 +898,7 @@
                       end
                     end
                     i32.const 0
-                    local.set $self.2
+                    local.set $text.1'1
                     br 1
                   end
                   local.get $frame
@@ -926,11 +926,11 @@
                   end
                   local.get $t1
                   i32.load $heap offset=24
-                  local.tee $self.0
+                  local.tee $text.1'2
                   global.get $heap_floor
                   i32.ge_u
                   if
-                    local.get $self.0
+                    local.get $text.1'2
                     call $rt:release_ref
                   end
                   local.get $t1
@@ -959,13 +959,13 @@
                 i32.const 0
                 i32.store $heap offset=28
                 local.get $t1
-                local.get $self.1
+                local.get $result.0
                 i32.store $heap offset=48
                 local.get $t1
-                local.get $self.0
+                local.get $text.1'2
                 i32.store $heap offset=44
                 local.get $t1
-                local.get $fallback
+                local.get $at
                 i32.store $heap offset=40
     ;; 32 |     b := workers.run!(fn() -> string: name)
                 local.get $t1
@@ -1052,7 +1052,7 @@
     ;; 32 |     b := workers.run!(fn() -> string: name)
               block
                 block
-                  local.get $self.2
+                  local.get $text.1'1
                   i32.const 2
                   i32.eq
                   if
@@ -1064,7 +1064,7 @@
                   end
                   i32.const 0
                   local.set $provider0
-                  local.get $self.2
+                  local.get $text.1'1
                   i32.const 2
                   i32.eq
                   if
@@ -1081,9 +1081,9 @@
                   i32.load $heap offset=72
                   call $"impl dyn Workers.run[string]"
                   local.set $b.1
-                  local.set $self.1
-                  local.set $self.0
-                  local.set $fallback
+                  local.set $result.0
+                  local.set $text.1'2
+                  local.set $at
                   local.get $t1
                   i32.const 0
                   i32.store $heap offset=72
@@ -1191,9 +1191,9 @@
               local.get $t1
               i32.const 0
               i32.store $heap offset=56
-              local.get $fallback
-              local.get $self.0
-              local.get $self.1
+              local.get $at
+              local.get $text.1'2
+              local.get $result.0
               local.set $provider0.vtable
               local.set $b.1
               local.set $provider0
@@ -1202,24 +1202,24 @@
               i32.load $heap offset=40
               local.get $t1
               i32.load $heap offset=48
-              local.set $self.2
-              local.set $self.0
+              local.set $text.1'1
+              local.set $text.1'2
               block
                 block
-                  local.get $self.0
+                  local.get $text.1'2
                   br_if 0
                   br 1
                 end
                 i32.const 0
-                local.set $self.2
+                local.set $text.1'1
               end
-              local.get $self.2
+              local.get $text.1'1
               i64.extend_i32_u
               local.tee $t3
               call $unsigned_width
-              local.set $self.2
+              local.set $text.1'1
               i32.const 16 ;; &""
-              local.set $self.0
+              local.set $text.1'2
               block
                 block
                   local.get $provider0
@@ -1238,21 +1238,21 @@
                 end
                 i32.const 16 ;; &""
                 i32.const 0
-                local.set $self.0
+                local.set $text.1'2
                 local.set $t5
               end
-              local.get $self.0
+              local.get $text.1'2
               global.get $heap_floor
               i32.ge_u
               if
-                local.get $self.0
+                local.get $text.1'2
                 call $rt:release_ref
               end
               local.get $provider0
               local.get $b.1
               local.get $provider0.vtable
               call $"release_value[Result[string, std.remote.CrossError]]"
-              local.get $self.2
+              local.get $text.1'1
               local.tee $provider0.vtable
               i32.const 1
               i32.add
@@ -1261,23 +1261,23 @@
               i32.add
               local.tee $provider0
               i32.const 16 ;; &""
-              local.set $self.1
+              local.set $result.0
               if
                 local.get $provider0
                 call $rt:str
-                local.set $self.1
+                local.set $result.0
               end
-              local.get $self.1
-              local.tee $fallback
-              local.get $self.2
+              local.get $result.0
+              local.tee $at
+              local.get $text.1'1
               i32.add
-              local.set $self.2
+              local.set $text.1'1
               block
                 loop
-                  local.get $self.2
+                  local.get $text.1'1
                   i32.const 1
                   i32.sub
-                  local.tee $self.2
+                  local.tee $text.1'1
                   local.get $t3
                   i64.const 10
                   i64.rem_u
@@ -1296,7 +1296,7 @@
                   br 0
                 end
               end
-              local.get $fallback
+              local.get $at
               local.get $provider0.vtable
               i32.add
               i32.const 32
@@ -1310,13 +1310,13 @@
               end
               local.get $t5
               local.get $text.0
-              local.set $self.0
+              local.set $text.1'2
               local.set $text.0
-              local.get $fallback
+              local.get $at
               local.get $b.1
               i32.add
               local.get $text.0
-              local.get $self.0
+              local.get $text.1'2
               call $rt:memory_copy/0/0
               local.get $text.0
               global.get $heap_floor
@@ -1325,7 +1325,7 @@
                 local.get $text.0
                 call $rt:release_ref
               end
-              local.get $self.1
+              local.get $result.0
               local.get $provider0
               local.get $t1
               i32.load $heap
@@ -1333,11 +1333,11 @@
               i32.load $heap offset=4
               call $"println[string]"
     ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
-              local.get $self.1
+              local.get $result.0
               global.get $heap_floor
               i32.ge_u
               if
-                local.get $self.1
+                local.get $result.0
                 call $rt:release_ref
               end
               local.get $t1

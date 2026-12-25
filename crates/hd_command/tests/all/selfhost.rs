@@ -209,10 +209,11 @@ fn a_link_gives_the_same_module_on_any_number_of_threads() {
     let dir = empty_package("threads");
     let step = include_str!("programs/selfhost/long_step.hd");
     let steps = 600;
-    let calls: String = (0..steps)
+    let calls: Vec<String> = (0..steps)
         .map(|k| format!("    step{k}(&mut all)\n"))
         .collect();
-    let main = include_str!("programs/selfhost/long_main.hd").replace("    STEPS\n", &calls);
+    let main =
+        include_str!("programs/selfhost/long_main.hd").replace("    STEPS\n", &calls.concat());
     let main: String = std::iter::once(main)
         .chain((0..steps).map(|k| step.replace("NUMBER", &k.to_string())))
         .collect();

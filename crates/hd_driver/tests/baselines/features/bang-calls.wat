@@ -466,7 +466,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $either'1 (param $frame i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $alignment i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $either'1 (param $frame i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $item i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 20 |     race!(label(a), label(b)).len()
     global.get $stack
     global.get $stack_limit
@@ -558,16 +558,16 @@
             local.set $b.0
             i32.const 16 ;; &"heap-exhausted"
             call $alloc
-            local.tee $alignment
+            local.tee $item
             i32.const 1
             i32.store $heap
-            local.get $alignment
+            local.get $item
             i32.const 0
             i32.store $heap offset=4
-            local.get $alignment
+            local.get $item
             i32.const 8
             i32.add
-            local.set $alignment
+            local.set $item
             local.get $frame
             local.get $t1
             i32.const 0
@@ -585,7 +585,7 @@
             i32.const 32
             i32.add
             local.tee $a.0
-            local.get $alignment
+            local.get $item
             i32.store $heap
             local.get $a.0
             i32.const 2
@@ -593,9 +593,9 @@
             local.get $a.0
             i32.const 0
             i32.store $heap offset=8
-            local.set $alignment
+            local.set $item
             local.get $a.0
-            local.get $alignment
+            local.get $item
             call $"impl[T] List[T].push[Suspend[string]]"
             local.get $a.0
             local.get $b.0
@@ -651,7 +651,7 @@
               call $"race[string]"
               local.set $a.1
               local.set $b.1
-              local.set $alignment
+              local.set $item
               local.get $t1
               i32.const 0
               i32.store $heap offset=16
@@ -737,7 +737,7 @@
             local.set $t5
             br 1
           end
-          local.get $alignment
+          local.get $item
           local.tee $t1
           local.get $b.1
           local.set $b.0
