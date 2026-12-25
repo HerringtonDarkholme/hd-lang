@@ -5895,6 +5895,15 @@ impl Ck:
         if callee == INDEX_EXPR:
             return call_indexed(self, path, args, n)
         if callee != NAME_EXPR:
+            let inner = path
+            while self.src.kind(inner) == PAREN_EXPR:
+                inner = self.parts(inner)[0]
+            if inner != path && self.src.kind(inner) == NAME_EXPR:
+                # A generic local function in parentheses is called as itself.
+                match self.visible_local(self.sym(self.first(inner)), inner):
+                    .Some(l) if self.templates.contains_key(&l) =>
+                        return call_instance(self, (l, inner), written, args, n, want)
+                    _ => pass
             if !written.is_empty():
                 report(self, "argument-count", targs, NO_TYPES)
             f := self.expr(path, .None)?
