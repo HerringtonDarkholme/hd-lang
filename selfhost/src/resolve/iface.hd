@@ -474,6 +474,7 @@ fn uses_hash(h: Hash128, uses: &List[u8]) -> Hash128:
 pub fn unit_iface(unit: &UnitIn, built: &UnitOut, out: &(IfaceOut?)) -> Iface:
     let mut i = built.names.iface()
     i.modules = [for m in &unit.mods => m.path]
+    i.module_uses = built.names.module_uses.clone()
     let mut items: List[*Item] = []
     match out:
         .Some(o) =>

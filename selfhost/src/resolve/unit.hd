@@ -466,6 +466,55 @@ tests:
         assert_equal(input_codes("struct Taken:\n    pass\n"), ["duplicate-type"])
         assert_equal(input_codes("fn helper() -> void: pass\n"), ["duplicate-binding"])
 
+    # What each of `inputs` reports, the inputs `repl.n1`, `repl.n2` and so
+    # on of one session, each resolved after those before it.
+    fn session_codes(inputs: &List[string]) -> List[List[string]]:
+        store := new_store()
+        let mut nested: List[string] = []
+        let mut out: List[List[string]] = []
+        for (k, source) in inputs.iter().enumerate():
+            path := "repl.n${k + 1}"
+            let mut bundle = "unit $path\nmodule $path 0 ${source.len()}\n$source\nroots repl $path repl none 0\nsession"
+            for i in 0..k:
+                bundle += " repl.n${i + 1}"
+            bundle += "\n${nested.join("")}ask unit $path $path\n"
+            for i in 0..k:
+                bundle += "ask unit repl.n${i + 1} repl.n${i + 1}\nask iface repl.n${i + 1} 1\n"
+            for m in ["std.a", "std.b"]:
+                bundle += "ask unit $m $m\nask usable $m 1\nask test $m 0\nask published $m 1\nask iface $m 0\n"
+            units := match read_bundle(store.names, (bundle + "end\n").to_utf8()):
+                .Ok(units) => units
+                .Err(message) => panic(message)
+            let mut unit = units[0].clone()
+            built := build_unit(&mut unit, store)
+            r := built.unit.r
+            entry := write_iface(&unit, &built, &mut r.world, store)
+            store.add(path, unit_iface(&unit, &built, &entry))
+            nested.push("nest repl#${k + 1} $path $path\n")
+            let mut found: List[string] = []
+            for d in [built.diags.rows..., built.use_diags.rows...]:
+                found.push("${d.code}: ${d.message}")
+            out.push(found)
+        out
+
+    it("an input sees what each earlier input declared or used, the newest first"):
+        found := session_codes(
+            &[
+                "struct Box:\n    n: i32\nuse std.a\n",
+                "fn size(b: Box) -> i32: 1\n",
+                # A type of the first input and a function of the second.
+                "struct Two:\n    b: Box\nfn both(t: Two) -> Box: t.b\n",
+                "struct size:\n    n: i32\n",
+                "struct Uses:\n    n: Missing\n",
+            ],
+        )
+        assert_equal(found[0].join("; "), "")
+        assert_equal(found[1].join("; "), "")
+        assert_equal(found[2].join("; "), "")
+        assert_equal(found[3].len(), 1)
+        assert(found[3][0].contains("repl#2"))
+        assert(found[4][0].starts_with("unknown-type"))
+
     it("an interface this run built and the same one read from bytes have the same tables"):
         store := new_store()
         names := store.names
@@ -523,6 +572,7 @@ fn private() -> void: pass
         w.bytes.extend(entry.private_names.clone())
         w.bytes.extend(entry.loop_names.clone())
         w.bytes.extend(encode_names(&built.names.broken_names))
+        w.bytes.extend(entry.module_uses.clone())
         encode_paths(&mut w, &[for m in &unit.mods => m.path])
         w.hash(entry.deep)
         let mut held = unit_iface(&unit, &built, &out)
@@ -530,6 +580,7 @@ fn private() -> void: pass
 
         path := fn(d: &u32) -> string: names.path(*d)
         assert_equal(&held.modules, &read.modules)
+        assert_equal(&held.module_uses, &read.module_uses)
         assert_equal(held.deep.hex(), read.deep.hex())
         assert_equal(held.exports.len(), read.exports.len())
         for (key, found) in &held.exports:

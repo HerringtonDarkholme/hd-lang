@@ -187,7 +187,8 @@ fn a_program_checks_through_the_ported_syntax_as_through_the_rust_one() {
 /// unit that does not parse, a warm run, an edit that leaves another
 /// unit's interface as it was, and one that makes it anew. With `syntax`
 /// selected too, the same instance gives each file's columns, and a unit
-/// is resolved from the parse it kept.
+/// is resolved from the parse it kept. A REPL session sees `src/lib.hd`'s
+/// private names and what earlier inputs left, which the stage nests.
 #[test]
 fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
     let dir = empty_package("front");
@@ -254,6 +255,21 @@ fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
     .unwrap();
     let (_, _, parses) = agrees("syntax,resolve");
     assert!(parses > 0 && 4 * parses < files, "{parses} {files}");
+    // The conformance session of a library with a private function. Its last
+    // input uses that name and one an earlier input's `use` brought in.
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/conformance/cli/repl-package-lib");
+    std::fs::remove_file(dir.join("src/main.hd")).unwrap();
+    for file in ["session.in", "src/lib.hd", "src/util.hd"] {
+        std::fs::copy(fixture.join(file), dir.join(file)).unwrap();
+    }
+    let args = ["--repl", "session.in"];
+    let out = run_stage(&dir, &work, "syntax,resolve", Some(&package), &args);
+    let transcript = std::fs::read_to_string(fixture.join("transcript.txt")).unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), transcript, "{out:?}");
+    let report = std::fs::read_to_string(&work).unwrap();
+    assert!(counter(&report, "stage_units") >= 4, "{report}");
+    assert_eq!(counter(&report, "stage_declined"), 0, "{report}");
 }
 
 /// The work of an import cycle grows with its modules, not with their
@@ -336,6 +352,23 @@ fn a_front_stage_that_stops_ends_the_run_with_an_internal_error() {
     );
     assert!(stderr.contains("no job for me"), "{out:?}");
     assert!(!stderr.contains("panicked at"), "{out:?}");
+}
+
+/// An interface that names a unit its own does not reach is an internal
+/// error that names both, and the run ends: that unit may wait for this one.
+#[test]
+fn an_interface_that_names_a_unit_it_does_not_reach_is_an_internal_error() {
+    let dir = empty_package("out-of-order");
+    let work = dir.join("work.json");
+    let stub = stubs("selfhost_front_out_of_order");
+    let out = check_stage(&dir, &work, "resolve", Some(&stub));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(101), "{out:?}");
+    assert!(
+        stderr.contains("its interface names an item of unit std.http, which it does not use"),
+        "{out:?}"
+    );
+    assert!(!stderr.contains("module-cycle"), "{out:?}");
 }
 
 /// A name no `use` brought in: the front stage builds std's import index
