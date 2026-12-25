@@ -1,9 +1,8 @@
 ## Matches that map a tag to a constant: a port of `TagMap`
 ## (`crates/hd_tir/src/ir/tag_map.rs`), of the plan a match left for
-## emission gets (`hd_opt::tag_map::at_emission`) and of its lowering
-## (`crates/hd_wasm/src/emit/match_value.rs`). As in LLVM's `SimplifyCFG`
-## (`SwitchToLookupTable`), the plan is the cheapest of a constant, a
-## `select`, a line, a bitmap and a table, in that order.
+## emission gets (`hd_opt::tag_map::at_emission`), and its lowering. As in
+## LLVM's `SimplifyCFG` (`SwitchToLookupTable`), the plan is the cheapest of
+## a constant, a `select`, a line, a bitmap and a table, in that order.
 ##
 ## Cost: linear in a match's decision and arms, and in a table's entries,
 ## which are at most 64 or twice the cases.
@@ -161,6 +160,7 @@ fn plan_of(em: &mut Em, at: u32) -> (List[u32], u32, Plan)?:
     let rest: u64? = .None
     while true:
         s := b.record(b.b[usize(cur)])
+        em.steps += u64(s.len())
         for k in 0..s.len() / 2:
             if seen.contains_key(&s[2 * k]):
                 return .None
@@ -401,6 +401,7 @@ fn lower(em: &mut Em, i: u32, s: u32, plan: &Plan) -> Result[void, string]:
 fn table(em: &mut Em, values: &List[u64], wide: bool) -> void:
     let size: usize = if wide: 8 else: 4
     let mut bytes: List[u8] = List::with_capacity(size * values.len())
+    em.steps += u64(values.len())
     for v in values:
         bytes.extend(v.to_le_bytes().slice(0, size))
     memory64 := em.link.cx.wasm64

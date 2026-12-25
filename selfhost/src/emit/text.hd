@@ -1,5 +1,4 @@
-## Strings: a port of `crates/hd_wasm/src/emit/text.rs` and of the chains of
-## string tests in `emit/int_switch.rs`. A string is a view, its bytes'
+## Strings, and the chains of string tests. A string is a view, its bytes'
 ## address and length; a slice is a new view of the same bytes, and every
 ## empty string is the one static empty value.
 ##
@@ -73,7 +72,10 @@ pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
                 em.code.helper(Helper.StrAppend)
                 return em.store(i)
             .None => pass
-        let moved: List[u32]? = if take(em, left, i): .Some([]) else: appended_local(em, i, left)?
+        let moved: (*List[u32])? = if take(em, left, i):
+            .Some(box([]))
+        else:
+            appended_local(em, i, left)?
         match &moved:
             .Some(ls) =>
                 for r in [left, right]:
@@ -82,7 +84,7 @@ pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
                 em.code.helper(Helper.StrAppend)
                 # The helper took the old count: the store that follows
                 # must find none.
-                for l in ls:
+                for l in &*ls:
                     em.code.zero(*l)
                 return em.store(i)
             .None => pass
@@ -255,7 +257,7 @@ fn between(em: &Em, read: u32, i: u32, store: u32, root: &PlaceRoot) -> bool:
 
 ## The locals of `x` in `x = x + right`, whose count the append helper
 ## takes (`Em::appended_local`).
-fn appended_local(em: &mut Em, i: u32, left: u32) -> Result[List[u32]?, string]:
+fn appended_local(em: &mut Em, i: u32, left: u32) -> Result[(*List[u32])?, string]:
     b := em.b
     store := em.consumer(i)
     if left == NONE || is_const(left) || store == NONE:
@@ -336,12 +338,12 @@ pub fn char_from_scalar(em: &mut Em, i: u32, point: u32) -> Result[void, string]
     em.code.op(op.I32_AND)
     em.code.set(ok)
     flat := flat_of(em, em.ty_of(i))?
-    some := making(&flat, 1)
-    none := making(&flat, 0)
+    some := making(flat, 1)
+    none := making(flat, 0)
     from := From.Locals([p])
     for c in 0..flat.mem.leaves.len():
-        push_value(em, &flat, &some, c, &from)?
-        push_value(em, &flat, &none, c, &from)?
+        push_value(em, flat, &some, c, &from)?
+        push_value(em, flat, &none, c, &from)?
         em.code.get(ok)
         em.code.op(op.SELECT)
     em.store(i)
@@ -377,6 +379,7 @@ fn constant(em: &mut Em, r: u32) -> u32?:
             .None => pass
         way.push(at)
         em.texts.walked += 1
+        em.steps += 1
         k := usize(at)
         t := b.tags[k]
         if t == tag.COERCE && b.coercion(k) == tag.C_IDENTITY:
@@ -565,6 +568,7 @@ pub fn test_chain(em: &mut Em, items: &List[u32], pos: usize) -> bool:
     let at = pos + 1
     while true:
         em.texts.walked += 1
+        em.steps += 1
         let (then, other) = arms(&*(em.b), cur)
         if other != NONE:
             if !plain(em, other):

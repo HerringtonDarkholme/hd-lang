@@ -1,10 +1,9 @@
-## The constant-initialized bindings of a type made of several values: a
-## port of `crates/hd_wasm/src/emit/const_value.rs`. The first init of a
-## module cycle stores each one's values, which are constants and static
-## addresses, as Rust places a `static` in `.rodata`, or in `.data` when
-## code writes it. A list's values are a room in static data and a boxed
-## value is an object there, both behind a count word of 0, which no count
-## changes and nothing frees.
+## The constant-initialized bindings of a type made of several values. The
+## first init of a module cycle stores each one's values, which are
+## constants and static addresses, as Rust places a `static` in `.rodata`,
+## or in `.data` when code writes it. A list's values are a room in static
+## data and a boxed value is an object there, both behind a count word of 0,
+## which no count changes and nothing frees.
 ##
 ## Cost: each word of a constant once, from a work list, so its nesting
 ## takes no native depth.

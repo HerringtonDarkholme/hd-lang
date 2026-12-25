@@ -31,6 +31,7 @@ pub struct RowAdapter {
 /// Open rows additionally copy and retain n tail entries. Scratch flags live
 /// beyond LEN, inside capacity: ordinary context drop/trace never visits them.
 /// Code size O(q + sum(paths)); constant scratch locals, not q locals.
+#[must_use]
 pub fn build(m: &Module, row: &RowAdapter) -> Func {
     enum Task {
         Range(usize, usize),

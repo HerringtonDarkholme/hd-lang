@@ -1790,3 +1790,14 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-25 | self-host wasm optimizer, `paths.hd` tests (#3384) | test | random numbers that `it_prop` drew as the program under test: most were too short to nest loops, so five of seven planted bugs passed | none | No: only the planted bugs showed it | Draw a seed, and build each program from a generator of the test's own | Opus 5.6 |
 | 2026-12-25 | self-host wasm optimizer, `tables.hd` tests (#3384) | name | `builder.to_string()` on a `StringBuilder`, and then `build()` twice | unknown-method: no method `to_string` on StringBuilder; none for the second, which gives an empty string | Partly: `build` empties the builder, which `hd doc` says | `build()` once, its result kept | Opus 5.6 |
 | 2026-12-25 | self-host wasm optimizer, `tables.hd` tests (#3384) | syntax | `pair(x).1` for a tuple's second part | syntax-error: expected a member name after '.', found '1' | Yes | `pair(x)._1` | Opus 5.6 |
+| 2026-12-25 | self-host emitter (#3384) | type | `.Err(e) => .None` in a `match` whose result nothing typed | missing-contextual-enum-type | Yes | `let r: T? = match ...` | Opus 5.6 |
+| 2026-12-25 | self-host emitter (#3384) | pattern | `.DropParts(a, b)` for a variant of three parts | pattern-arity | Yes | `.DropParts(a, b, _)` | Opus 5.6 |
+| 2026-12-25 | self-host emitter (#3384) | ownership | A struct used after it was pushed to a list | use of a moved value | Yes | Read the fields first, push last | Opus 5.6 |
+| 2026-12-25 | self-host emitter (#3384) | name | `tag.READ` in a child module of one that has `use pkg.tir.tag` | unknown-name | Yes | Each module has its own `use` | Opus 5.6 |
+| 2026-12-25 | self-host emitter (#3384) | type | `*at` on a `Copy` tuple a pattern bound | type-mismatch: cannot dereference | Yes | `at` | Opus 5.6 |
+| 2026-12-25 | self-host emitter (#3384) | syntax | `let .Some(x) = f()` with `else return` on the next line | syntax-error | Partly: it points at `else`, not at the line break | `else` on the line of the `let` | Opus 5.6 |
+| 2026-12-25 | self-host emitter (#3384) | syntax | `fn(x): if a: b` on one line | syntax-error | Yes | A suite of its own | Opus 5.6 |
+| 2026-12-25 | self-host emitter (#3384) | type | `"${rows}"` for a `List[u32]` | unsatisfied-trait-bound | Yes | `rows.map(...).join(", ")` | Opus 5.6 |
+| 2026-12-25 | self-host emitter (#3384) | ownership | `list := em.rows` where `em` is `&mut Em` | move out of a reference | Yes | `em.rows.take()`, or a borrow | Opus 5.6 |
+| 2026-12-25 | self-host web stage frame (#3384) | syntax | `fn run[T: 'static](...)` | syntax-error | No: the message does not name the bound's form | `fn run[T < 'static](...)` | Opus 5.6 |
+| 2026-12-25 | self-host web stage frame (#3384) | lifetime | A closure stored in a struct that captures a `T` with no bound | a borrowed value may not outlive its scope | Yes | `T < 'static` on the function | Opus 5.6 |

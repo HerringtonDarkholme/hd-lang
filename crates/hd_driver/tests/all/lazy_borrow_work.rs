@@ -40,7 +40,7 @@ fn source_work(source: &str) -> u64 {
     let goal = Goal::Program {
         entry: "main".into(),
     };
-    let (out, work) = hd_wasm::work::count_use_facts(|| build(&host, "app", &goal));
+    let (out, work) = hd_wasm::work::count_emission(|| build(&host, "app", &goal));
     assert!(!out.diags.has_errors(), "{}", out.render());
     assert!(out.wasm.is_some(), "no wasm");
     work

@@ -7,8 +7,7 @@
 //! bodies (`hd_tir::wire`), what the program answers about their types
 //! (`hd_layout::rows`), each call's target, and the link's facts. The
 //! answer is one unit per instance, in the form the unit store keeps, or a
-//! refusal; the Rust emitter makes each unit the ported one refused, so
-//! the port can start with one kind of function. Both cross as one blob
+//! refusal, which ends the build. Both cross as one blob
 //! ([`Link::encode`], [`read_units`]), so no call crosses per function.
 //!
 //! Prior art: rustc's codegen units cross to a separate `lto` or Cranelift
@@ -21,15 +20,13 @@
 //! **What a unit read.** The emitter sees the request and nothing else, so
 //! a unit is a function of its instance's part of it, and what making that
 //! part read is all the unit can depend on. [`Link::new`] makes each part
-//! under a recording of its own, as the Rust emitter emits each unit under
-//! one, and lists each instance the part holds a fact of ([`Reads`]); the
+//! under a recording of its own, and lists each instance the part holds a fact of ([`Reads`]); the
 //! unit is stored with both (`crates/hd_wasm/DESIGN.md` §23.44). So the
-//! port reports nothing, and a read it might forget to report cannot
+//! stage reports nothing, and a read it might forget to report cannot
 //! exist. The rows of a type are the one part made for the link and not
 //! recorded: they are a function of the type's declarations and closure
 //! representations and the link's mutation targets, which the unit's key
-//! or a read instance's content holds, as they do for the Rust emitter,
-//! whose layouts are the link's too.
+//! or a read instance's content holds.
 //!
 //! cost: O(the asked instances' distinct bodies, the types they name, and
 //! one row per call), and one pass over the link's loan facts; decoding
@@ -449,13 +446,13 @@ impl Making<'_, '_> {
             return None;
         };
         let answer = *input.pool.list_items(args).first()?;
-        let unit = Module::emit_unit(self.m.shared(), None, false, |m| {
+        let unit = Module::emit_unit(self.m.shared(), |m| {
             let leaf = crate::boundary::step_leaf(input, m, bytes, answer)?;
             let mut f = m.func("", Vec::new(), Vec::new());
             f.helper(leaf);
-            StageResult::Ok(f)
+            Ok(f)
         });
-        crate::module::wire::encode(&unit)
+        crate::module::wire::encode(&unit.ok()?)
     }
 
     /// The vtable walks of `b`'s coercions between trait values. Cost: one
@@ -505,22 +502,12 @@ impl Making<'_, '_> {
 /// One unit's stored bytes and the types they name.
 pub type Unit = (Vec<u8>, Vec<Ty>);
 
-/// An emitter outside this crate: the driver's, which has the program's
-/// tables to write a [`Link`] with.
+/// The emitter, outside this crate: the driver's, which has the program's
+/// tables to write a [`Link`] with and runs the stage.
 pub trait Emitter: Sync {
-    /// The units of `link`'s instances, in order; `None` for one it
-    /// refuses. Not called unless [`Emitter::emits`].
-    fn emit(&self, link: &Link<'_>) -> StageResult<Vec<Option<Unit>>>;
-    /// Whether this link takes its units from [`Emitter::emit`].
-    fn emits(&self) -> bool;
-    /// Whether [`Emitter::record`] keeps this link: the self-host harness
-    /// (`testing` only).
-    fn records(&self) -> bool {
-        false
-    }
-    /// Keeps `link` and the Rust emitter's units, before the dev build's
-    /// local sharing, for a comparison.
-    fn record(&self, _link: &Link<'_>, _units: &[Option<Unit>]) {}
+    /// The units of `link`'s instances and count shims, in order, each or
+    /// why the stage refused it.
+    fn emit(&self, link: &Link<'_>) -> StageResult<Vec<Result<Unit, String>>>;
 }
 
 impl<'a> Link<'a> {
@@ -1024,13 +1011,15 @@ impl<'a> Link<'a> {
 
     /// What development tools call the counts and the values of each type
     /// the link names: with origins, those of each type that counts or has
-    /// several values.
+    /// several values. A const argument and a requirement row are arguments
+    /// of a named type, not types of values.
     fn shown(&self, input: &Input<'_>) -> Vec<Shown> {
         if self.options & options::ORIGINS == 0 {
             return Vec::new();
         }
         let (pool, env) = (input.pool, input.env);
         (self.rows.iter())
+            .filter(|row| !matches!(pool.get(row.ty), TyData::Const(_) | TyData::Row(_)))
             .filter_map(|row| {
                 let paths = crate::layout::value_paths(pool, env, row.ty);
                 let counted = crate::layout::tracked(pool, env, row.ty)
@@ -1665,7 +1654,7 @@ fn put_crossed(c: &Crossed, o: &mut Out, def: &mut dyn FnMut(&mut Out, DefId)) {
 /// only strips a reference's target, so its row says no more; a walk
 /// through the reference reads the target's own parts. Cost: O(steps) a
 /// distinct place.
-fn referents(input: &Input<'_>, b: &Body) -> Vec<Ty> {
+pub(crate) fn referents(input: &Input<'_>, b: &Body) -> Vec<Ty> {
     let (pool, env) = (input.pool, input.env);
     let mut seen = hd_base::HashSet::default();
     let mut found = Vec::new();
@@ -1783,38 +1772,6 @@ fn put_boundary(b: &Boundary, o: &mut Out) {
     }
 }
 
-/// Writes units: the type tables, the types the units name, then each
-/// unit with its types by position, or a refusal and why. Every recording
-/// and every answer has this form. `None` when a type has no wire form.
-#[must_use]
-pub fn write_units(
-    units: &[Option<Unit>],
-    pool: &InternPool,
-    paths: &PathTable,
-    syms: &ShardedInterner,
-) -> Option<Vec<u8>> {
-    let mut tw = TableWriter::new(pool, paths, syms);
-    let mut o = Writer::default();
-    o.len_of(units);
-    for unit in units {
-        let Some((bytes, tys)) = unit else {
-            o.u8(0);
-            o.str("unstored");
-            continue;
-        };
-        o.u8(1);
-        o.len_of(tys);
-        for &t in tys {
-            o.u32(tw.ty(t).ok()?);
-        }
-        o.blob(bytes);
-    }
-    let mut w = Writer::default();
-    tw.write(&mut w);
-    w.bytes.extend_from_slice(&o.bytes);
-    Some(w.bytes)
-}
-
 /// A link's request, and the instances it could not ask for: their bodies
 /// have no wire form.
 pub struct Request {
@@ -1863,8 +1820,8 @@ fn put_bodies(
     refused
 }
 
-/// Reads the units [`write_units`]'s form holds, those `link` asks for,
-/// with each refusal's reason.
+/// Reads the stage's answer: the steps it took, then the units `link` asks
+/// for, with each refusal's reason.
 ///
 /// # Errors
 /// Bytes that are not those units: a bug of the stage that wrote them.
@@ -1877,6 +1834,7 @@ pub fn read_units(
 ) -> StageResult<Vec<Result<Unit, String>>> {
     let read = || {
         let r = &mut Reader::new(bytes);
+        crate::work::emission(r.u64());
         let tables = Tables::read(r, pool, paths, syms)?;
         let n = r.count();
         if !link.answers(n) {

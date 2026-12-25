@@ -49,6 +49,18 @@ impl Program {
             Program::Format => "fmt",
         }
     }
+
+    /// The program's module where every build of `hd` holds it
+    /// (`selfhost/STAGES`).
+    #[must_use]
+    pub fn embedded(self) -> Option<Stage> {
+        match self {
+            Program::Syntax => Some(SYNTAX),
+            Program::Emit => Some(EMIT),
+            Program::Format => Some(FMT),
+            Program::Front | Program::Check | Program::Opt => None,
+        }
+    }
 }
 
 /// A stage's module, or how to get it when this build has none.

@@ -11,13 +11,6 @@ use hd_types::{InternPool, Ty};
 use crate::module::{HEAP, mem as memarg};
 use crate::op::{Op as I, simd};
 
-/// [`hd_layout::cached`] for one link.
-pub fn cached<R>(link: impl FnOnce() -> R) -> R {
-    let out = hd_layout::cached(link);
-    ledger!(flush);
-    out
-}
-
 /// How a plain function's parameter takes its argument
 /// (`crates/hd_wasm/DESIGN.md` §23.25; git history at 7ccbb4ea8, `REFCOUNT_RUNTIME.md` §4.3), fixed
 /// by the parameter's type alone so that every caller and the callee
@@ -449,14 +442,4 @@ pub fn variant_steps(flat: &Flat, v: u32) -> Vec<Option<Vec<Step>>> {
         }
     }
     out
-}
-
-/// The steps that push value `c` of a variant ([`variant_steps`]): its
-/// steps, or a zero.
-#[must_use]
-pub fn value_or_zero(values: &[Leaf], c: usize, steps: Option<&Vec<Step>>) -> Vec<Step> {
-    match steps {
-        Some(s) => s.clone(),
-        None => vec![Step::Op(I::zero(values[c].val))],
-    }
 }

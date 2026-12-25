@@ -1,7 +1,7 @@
-## What emission reads of a body whole: a port of `hd_tir::ir::Topology`
-## and of `BodyFacts` in `crates/hd_wasm/src/emit/body_facts.rs`. As LLVM
-## keeps a function's loop and dominance analyses beside it, the facts are
-## made once per body and shared by its instances.
+## What emission reads of a body whole: a port of `hd_tir::ir::Topology`,
+## with what emission adds to it. As LLVM keeps a function's loop and
+## dominance analyses beside it, the facts are made once per body and shared
+## by its instances.
 ##
 ## Cost: one pass over the body and its operands. Each instruction finds
 ## its sub-body and loop from its parent, which an explicit stack resolves
@@ -42,6 +42,8 @@ pub struct Facts:
     pub rows: List[List[u32]]
     pub made_by: List[u32]
     pub storage: List[List[(u32, u8)]]
+    ## The locals that each sub-body's exits release, ascending.
+    pub exits: List[List[u32]]
     ## The body's own parameters, and the blocks and loops a label names.
     pub params: List[u32]
     pub labelled: Map[u32, bool]
@@ -73,6 +75,7 @@ pub fn facts(b: &Body) -> Facts:
         part_only: List::filled(b.len(), true),
         rows: [for s in &b.sub_root => []],
         made_by: List::filled(b.sub_root.len(), NONE),
+        exits: [for s in &b.sub_root => []],
         storage: [for s in &b.sub_root => []],
         params: own_params(b),
         labelled: {},
@@ -95,6 +98,11 @@ pub fn facts(b: &Body) -> Facts:
         f.captured[*l] = true
     for (s, l, kind) in &b.storage:
         f.storage[usize(s)].push((l, kind))
+    for (s, l) in &b.exit_drops:
+        f.exits[usize(s)].push(l)
+    for ls in &mut f.exits:
+        ls.sort()
+        ls.dedup()
     # The instruction that runs each block.
     let mut owner: List[u32] = List::filled(b.len(), NONE)
     let mut words: List[Operand] = []

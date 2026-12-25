@@ -1,6 +1,5 @@
-## Count shims as units: a port of `shims` and `shim` in
-## `crates/hd_wasm/src/emit.rs`. A shim is an instance of its lang item at
-## its type: a function of one lent parameter whose body states each count
+## Count shims as units. A shim is an instance of its lang item at its type:
+## a function of one lent parameter whose body states each count
 ## (`layout/shims.hd`), lowered as any other body is. A link collects the
 ## shims its units ask for and asks this stage for them once, as rustc's
 ## collector finds the drop glue of a crate before its codegen.

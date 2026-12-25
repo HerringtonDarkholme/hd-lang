@@ -278,7 +278,7 @@ fn build_id(manifest: &str) -> u64 {
 
 /// What decides a compiler's bytes besides its sources, as rustc's
 /// tracked options do: the features this crate is built with, which pick
-/// code the backend emits (`checked-report`, `ledger`) and what tests
+/// code the backend emits (`checked-report`) and what tests
 /// reach; whether debug assertions run, which add verifier passes; the
 /// target the compiler runs on; and the rustc that compiled it. A build
 /// that differs in any of them misses the other's entries.

@@ -311,11 +311,6 @@ pub mod simd {
     /// `i8x16.splat`; `+ 1` to `+ 3` for 16, 32 and 64-bit lanes.
     pub const SPLAT: u32 = 0x0f;
     pub const I8_EXTRACT_U: u32 = 0x16;
-    pub const I8_REPLACE: u32 = 0x17;
-    pub const I16_EXTRACT_U: u32 = 0x19;
-    pub const I16_REPLACE: u32 = 0x1a;
-    pub const I32_EXTRACT: u32 = 0x1b;
-    pub const I32_REPLACE: u32 = 0x1c;
     pub const I64_EXTRACT: u32 = 0x1d;
     pub const I64_REPLACE: u32 = 0x1e;
     /// `i8x16.eq`; the compares of each lane width follow it, ten apart:
@@ -323,54 +318,19 @@ pub mod simd {
     /// bits), `0x2d` (16) and `0x37` (32); 64-bit lanes have `eq ne lt_s
     /// gt_s le_s ge_s` from `0xd6`.
     pub const I8_EQ: u32 = 0x23;
-    pub const I16_EQ: u32 = 0x2d;
-    pub const I32_EQ: u32 = 0x37;
-    pub const I64_EQ: u32 = 0xd6;
-    pub const NOT: u32 = 0x4d;
     pub const AND: u32 = 0x4e;
     pub const OR: u32 = 0x50;
     pub const XOR: u32 = 0x51;
     pub const BITSELECT: u32 = 0x52;
-    pub const ANY_TRUE: u32 = 0x53;
     pub const STORE8_LANE: u32 = 0x58;
     pub const STORE16_LANE: u32 = 0x59;
     pub const STORE32_LANE: u32 = 0x5a;
     pub const STORE64_LANE: u32 = 0x5b;
     pub const LOAD32_ZERO: u32 = 0x5c;
     pub const LOAD64_ZERO: u32 = 0x5d;
-    /// Per lane width, from 8 bits: `neg`, `all_true`, `bitmask`, `shl`,
-    /// `shr_s`, `shr_u`, `add`, `sub`, `mul` (`None` for 8 bits).
-    pub const NEG: [u32; 4] = [0x61, 0x81, 0xa1, 0xc1];
-    pub const ALL_TRUE: [u32; 4] = [0x63, 0x83, 0xa3, 0xc3];
     pub const BITMASK: [u32; 4] = [0x64, 0x84, 0xa4, 0xc4];
-    pub const SHL: [u32; 4] = [0x6b, 0x8b, 0xab, 0xcb];
-    pub const SHR_S: [u32; 4] = [0x6c, 0x8c, 0xac, 0xcc];
     pub const SHR_U: [u32; 4] = [0x6d, 0x8d, 0xad, 0xcd];
-    pub const ADD: [u32; 4] = [0x6e, 0x8e, 0xae, 0xce];
     pub const SUB: [u32; 4] = [0x71, 0x91, 0xb1, 0xd1];
-    pub const MUL: [Option<u32>; 4] = [None, Some(0x95), Some(0xb5), Some(0xd5)];
-    /// `i8x16.narrow_i16x8_s`, `i16x8.narrow_i32x4_s`.
-    pub const NARROW_S: [u32; 2] = [0x65, 0x85];
-    /// `i16x8.extend_low_i8x16_s`, its high and unsigned forms follow:
-    /// `low_s high_s low_u high_u`, for 16, 32 and 64-bit results.
-    pub const EXTEND_LOW_S: [u32; 3] = [0x87, 0xa7, 0xc7];
-    pub const EXTADD_PAIRWISE_U: [u32; 2] = [0x7d, 0x7f];
-    /// Per float lane, `f32` then `f64`: `splat`, `extract_lane`,
-    /// `replace_lane`, `eq` (the compares follow it: `eq ne lt gt le
-    /// ge`), `neg`, and `add` (`sub mul div min max` follow it).
-    pub const F_SPLAT: [u32; 2] = [0x13, 0x14];
-    pub const F_EXTRACT: [u32; 2] = [0x1f, 0x21];
-    pub const F_REPLACE: [u32; 2] = [0x20, 0x22];
-    pub const F_EQ: [u32; 2] = [0x41, 0x47];
-    pub const F_NEG: [u32; 2] = [0xe1, 0xed];
-    pub const F_ADD: [u32; 2] = [0xe4, 0xf0];
-    /// `i32x4.trunc_sat_f32x4_s`; `+ 1` unsigned. `+ 2` and `+ 3`:
-    /// `f32x4.convert_i32x4_s` and `_u`; `+ 4` to `+ 7`, the same from and
-    /// to the low two lanes of an `f64x2` (`_zero`, `convert_low`).
-    pub const TRUNC_SAT_F32_S: u32 = 0xf8;
-    pub const DEMOTE_F64_ZERO: u32 = 0x5e;
-    pub const PROMOTE_LOW_F32: u32 = 0x5f;
-    pub const DOT_I16X8_S: u32 = 0xba;
     /// The load of a vector piece of `bytes` bytes (`types.simd.layout`):
     /// a narrower piece moves only its bytes, the rest of the `v128` zero
     /// or a copy of them.

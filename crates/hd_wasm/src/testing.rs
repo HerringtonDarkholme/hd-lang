@@ -10,7 +10,7 @@
 //! harness's runtime, which `Module::default` links.
 //!
 //! Cost: nothing in a normal build; with the feature, the work counters
-//! the cost tests read (`cycle_graph`, `emit::borrow`, `module`,
+//! the cost tests read (`cycle_graph`, `module`,
 //! `opt::live_set`), one add per unit of work they count.
 
 use hd_base::Hash128;
@@ -103,7 +103,6 @@ pub mod cycle_graph {
     pub use crate::cycle_graph::{Graph, Growth, Ranks, Shape};
 }
 pub mod emit {
-    pub use crate::emit::payload::specialize;
     use hd_tir::ir::Body;
 
     type BodyTransform = fn(&crate::Input<'_>, &str, &Body) -> Option<Body>;
@@ -141,34 +140,7 @@ pub mod emit {
                 .collect(),
         )
     }
-    pub use crate::emit::{
-        Ctl, FrameRefs, OnceCell, emit_tag_table, int_range, integer_const, low_u32, magic31,
-        operand_range, tag_test_relation_for_testing,
-    };
-    pub mod borrow {
-        pub use crate::emit::borrow::{ANY_FRAME, Borrows, CaptureOrigins};
-    }
-    pub mod control {
-        pub use crate::emit::control::Stack;
-    }
-    pub mod value {
-        pub use crate::emit::value::constant_origin;
-    }
-    pub mod refs {
-        pub use crate::emit::refs::{bare_local, part_use, project_reference};
-    }
-    pub mod shape {
-        pub use crate::emit::shape::{local_store, ref_local};
-    }
-    pub mod susp {
-        pub use crate::emit::susp::{FRAME, save_area};
-    }
-    pub mod susp_spill {
-        pub use crate::emit::susp_spill::{Plan, resident};
-    }
-}
-pub mod frame_referents {
-    pub use crate::frame_referents::{Guard, Plan, Referent};
+    pub use crate::emit::low_u32;
 }
 pub mod layout {
     pub use crate::layout::{Disc, Discr, Enc, Leaf, Mem, flat_of, read_discr, variant_steps};
@@ -194,9 +166,9 @@ pub mod opt {
     pub use crate::opt::{
         Arity, Live, OPERAND_REACH, Rule, Settled, ZeroEdges, basic_blocks, blocks, blocks_with,
         buried_drops, coalesce, copy_sources, drops, exits, final_blocks_with, fold, forward,
-        forward_with, ifs, inline_counts, live_after, live_once, live_rules, locals,
-        locals_with_work, loop_bases, schedule, schedule_with, shapes, static_counts,
-        static_values, zero_edges, zero_releases,
+        forward_with, ifs, inline_counts, live_once, live_rules, locals, locals_with_work,
+        loop_bases, schedule, schedule_with, shapes, static_counts, static_values, zero_edges,
+        zero_releases,
     };
     pub mod bounds {
         pub use crate::opt::bounds::{rewrite, run};

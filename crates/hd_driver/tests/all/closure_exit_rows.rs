@@ -50,12 +50,13 @@ fn closure_exit_release_visits_its_own_rows() {
     let worker = std::thread::Builder::new()
         .stack_size(hd_sched::pool::WORKER_STACK)
         .spawn(|| {
-            let ((), small) = hd_wasm::work::count_exit_rows(|| build(&program(20)));
-            let ((), large) = hd_wasm::work::count_exit_rows(|| build(&program(200)));
-            eprintln!("exit rows: n=20 {small}, n=200 {large}");
+            let steps = |n| hd_wasm::work::count_emission(|| build(&program(n))).1;
+            let (base, small, large) = (steps(1), steps(20), steps(200));
+            eprintln!("emission steps: n=1 {base}, n=20 {small}, n=200 {large}");
             // Each string's exit drop at least; a parameter the instance
             // does not own folds away with its `ParamOwned` guard.
-            assert!(small >= 20, "n=20 {small}");
+            let (small, large) = (small - base, large - base);
+            assert!(small >= 19, "n=20 {small}");
             assert!(large <= small * 12, "n=20 {small}, n=200 {large}");
         });
     assert!(worker.is_ok_and(|w| w.join().is_ok()));

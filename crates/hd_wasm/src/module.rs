@@ -261,18 +261,14 @@ struct Shared {
     live: RwLock<SymbolData>,
     /// The tables as they stood when the link froze them.
     frozen: OnceLock<SymbolData>,
-    /// A local view's module table, which it reads through: the module's
-    /// own, for a unit the merge emits again in order. The view's own
-    /// entries take ids with [`LOCAL`] set.
-    base: Option<Symbols>,
     /// A unit's own tables ([`Symbols::unit`]): every entry its emission
-    /// names, with [`LOCAL`] set, and no base.
+    /// names, with [`LOCAL`] set.
     unit: bool,
 }
 
-/// The bit of a local view's own ids ([`Symbols::local`]): one instance's
-/// emission numbers what it adds apart from the module, and the link
-/// renumbers it ([`Symbols::absorb`]).
+/// The bit of a unit's own ids ([`Symbols::unit`]): one instance's emission
+/// numbers what it names apart from the module, and the link renumbers it
+/// ([`Symbols::absorb`]).
 const LOCAL: u32 = 1 << 31;
 
 /// The bit of a top-level binding literal's address until the link places
@@ -375,7 +371,7 @@ impl std::ops::Add<u32> for DataAddr {
     }
 }
 
-/// Entry `len` of a table: its id bits, `LOCAL` added in a local view.
+/// Entry `len` of a table: its id bits, `LOCAL` added in a unit's.
 fn next_index(len: usize, local: u32) -> u32 {
     let index = u32::try_from(len)
         .ok()
@@ -384,7 +380,7 @@ fn next_index(len: usize, local: u32) -> u32 {
     index | local
 }
 
-/// What [`Symbols::absorb`] gave a local view's entries: the module ids
+/// What [`Symbols::absorb`] gave a unit's entries: the module ids
 /// of its symbols, globals and signatures, by local index; and the
 /// module's data symbol of each of the unit's ([`Module::place_statics`]).
 #[derive(Default)]
@@ -497,14 +493,11 @@ impl Symbols {
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-    /// Entry `id` of the table `of` picks: in a local view, the base's or
-    /// the view's own by its [`LOCAL`] bit; else the frozen one's when it
-    /// was made before the freeze, else the live one's under the lock.
+    /// Entry `id` of the table `of` picks: a unit's own, else the frozen
+    /// one's when it was made before the freeze, else the live one's under
+    /// the lock.
     fn entry<T>(&self, id: u32, of: for<'d> fn(&'d SymbolData) -> &'d [T]) -> Entry<'_, T> {
-        if self.0.unit || self.0.base.is_some() {
-            if let Some(base) = self.0.base.as_ref().filter(|_| id & LOCAL == 0) {
-                return base.entry(id, of);
-            }
+        if self.0.unit {
             // ruled out: a unit's tables number every id its emission
             // names, so each has LOCAL set.
             debug_assert!(id & LOCAL != 0, "a unit names a module id");
@@ -521,28 +514,9 @@ impl Symbols {
             },
         }
     }
-    /// [`LOCAL`] in a local view, else nothing.
+    /// [`LOCAL`] in a unit's tables, else nothing.
     fn local_bit(&self) -> u32 {
         if self.is_local() { LOCAL } else { 0 }
-    }
-    /// What `look` finds in the tables: the frozen copy's, when there is
-    /// one, as a local view's base is frozen whole or not at all.
-    fn lookup<R>(&self, look: impl FnOnce(&SymbolData) -> R) -> R {
-        match self.0.frozen.get() {
-            Some(data) => look(data),
-            None => look(&self.live()),
-        }
-    }
-    /// A local view of `base` for one instance's emission against the
-    /// module, in order: it reads `base`, which stays as it is while the
-    /// view lives, and numbers what it adds with [`LOCAL`] set, in
-    /// first-use order. Cost: one empty table.
-    #[must_use]
-    pub(crate) fn local(base: &Self) -> Self {
-        Self(Arc::new(Shared {
-            base: Some(base.clone()),
-            ..Shared::default()
-        }))
     }
     /// A unit's own tables, apart from any module, as wasm-ld's object
     /// file has its own symbol table: every symbol, global and signature
@@ -558,15 +532,15 @@ impl Symbols {
     }
     #[must_use]
     pub(crate) fn is_local(&self) -> bool {
-        self.0.unit || self.0.base.is_some()
+        self.0.unit
     }
-    /// Interns local view `local`'s globals and signatures into this table
+    /// Interns unit tables `local`'s globals and signatures into this table
     /// in their first-use order, as the emission would have interned them
     /// here: an entry the module has keeps its id, and the others are added
     /// in the order the emission first named them. Its names, in that order
     /// too, are the caller's to intern, which builds the unit's vtables
     /// among them ([`Module::merge`]).
-    /// Cost: one intern per entry the view holds.
+    /// Cost: one intern per entry they hold.
     fn absorb(&self, local: &Self) -> (Vec<Sym>, Remap) {
         let added = std::mem::take(&mut *local.live_mut());
         let remap = Remap {
@@ -594,14 +568,6 @@ impl Symbols {
     }
     #[must_use]
     pub fn intern_global(&self, global: Global) -> GlobalId {
-        if let Some(id) = self
-            .0
-            .base
-            .as_ref()
-            .and_then(|b| b.lookup(|d| d.global_ids.get(&global).copied()))
-        {
-            return id;
-        }
         let mut data = self.live_mut();
         if let Some(&id) = data.global_ids.get(&global) {
             return id;
@@ -628,14 +594,6 @@ impl Symbols {
     }
     #[must_use]
     pub fn intern(&self, symbol: Sym) -> SymId {
-        if let Some(id) = self
-            .0
-            .base
-            .as_ref()
-            .and_then(|b| b.lookup(|d| d.ids.get(&symbol).copied()))
-        {
-            return id;
-        }
         let mut data = self.live_mut();
         if let Some(&id) = data.ids.get(&symbol) {
             return id;
@@ -665,14 +623,6 @@ impl Symbols {
     #[must_use]
     pub fn intern_signature(&self, params: Vec<Val>, results: Vec<Val>) -> SigId {
         let signature = (params, results);
-        if let Some(id) = self
-            .0
-            .base
-            .as_ref()
-            .and_then(|b| b.lookup(|d| d.signature_ids.get(&signature).copied()))
-        {
-            return id;
-        }
         let mut data = self.live_mut();
         if let Some(&id) = data.signature_ids.get(&signature) {
             return id;
@@ -1507,24 +1457,6 @@ impl Func {
         self.op(crate::op::Op::zero(v));
     }
 
-    /// Sets local `l`, a parameter or a local, to its type's zero.
-    pub fn zero(&mut self, l: u32) {
-        let at = l as usize;
-        let v = match self.params.get(at) {
-            Some(v) => *v,
-            None => self.locals[at - self.params.len()],
-        };
-        self.op(Instruction::zero(v));
-        self.set(l);
-    }
-
-    /// Names local `l` for development tools, when they are tracked.
-    pub fn name_local(&mut self, l: u32, name: impl Into<String>) {
-        if let Some(names) = &mut self.local_names {
-            names.insert(l, name.into());
-        }
-    }
-
     /// Records a static allocation dependency and its optional source label.
     pub fn mark_static(&mut self, at: DataAddr) {
         self.data_refs.push(at);
@@ -1541,15 +1473,6 @@ impl Func {
         } else {
             self.push(Ins::Static(at));
         }
-    }
-
-    /// Pushes binding literal address `at` ([`Module::binding_literal`]),
-    /// which the link places only if a function still pushes it.
-    pub fn binding_static(&mut self, at: DataAddr) {
-        if let Some(statics) = &mut self.statics {
-            statics.insert(at);
-        }
-        self.push(Ins::Static(at));
     }
 
     pub fn address(&mut self, address: Address) {
@@ -1777,18 +1700,6 @@ impl Func {
             .get(l)
             .copied()
             .unwrap_or_else(|| self.locals[l - self.params.len()])
-    }
-
-    /// `bits` as a constant of class `v`, an integer class: an `i32`'s
-    /// low 32 bits.
-    pub fn int_const(&mut self, v: Val, bits: u64) {
-        if v == Val::I64 {
-            self.op(Instruction::I64Const(bits.cast_signed()));
-        } else {
-            self.op(Instruction::I32Const(
-                crate::emit::low_u32(bits).cast_signed(),
-            ));
-        }
     }
 
     /// The address on the stack as an `i64`, zero-extended on Wasm32.
@@ -2183,17 +2094,12 @@ struct Unit {
     /// With origins: the names it gave static addresses
     /// ([`Module::label_static`]), in order.
     labels: Vec<(DataAddr, String)>,
-    /// Whether the merge emits it again in order ([`Module::in_order`]).
-    serial: bool,
     /// The static objects it named, by local number, which its
     /// `Ins::VTable` holds with [`LOCAL`] set: the merge makes each the
     /// module's.
     objects: Vec<Object>,
     /// Each static closure object's local number in `objects`, by its code.
     fn_object_at: hd_base::HashMap<SymId, usize>,
-    /// The instances its emission looked up by key ([`Module::inst`]),
-    /// whose content a stored unit's reuse checks again.
-    reads: std::cell::RefCell<Vec<Hash128>>,
 }
 
 /// A static object a unit names and the module numbers. A unit holds no
@@ -2222,25 +2128,29 @@ pub(crate) struct TraitTable {
     pub shims: u32,
 }
 
-/// One instance's emission on a module of its own ([`Module::emit_unit`]):
-/// its local symbol view, its unit and its function.
-pub(crate) struct Emitted<E> {
+/// One instance's emission, apart from any module, as the emitter gives it
+/// ([`wire`]): its local symbol view, its unit and its function.
+pub(crate) struct Emitted {
     symbols: Symbols,
     unit: Unit,
-    f: Result<Func, E>,
-    /// A serial unit's body facts cell, which its siblings share, for its
-    /// emission again in the merge: the body's facts are computed once,
-    /// not once per sub-body.
-    cell: Option<(hd_base::InstId, crate::emit::BodyFactCell)>,
+    f: Func,
 }
 
-impl<E> Emitted<E> {
+impl Emitted {
     /// The count shims it asks for, in order.
     pub(crate) fn shims(&self) -> impl Iterator<Item = ShimRequest> {
         self.unit.shim_queue.iter().map(|&(_, ask)| ask)
     }
     /// Shares the locals of each function direct calls reach
-    /// ([`Module::emit_unit`]).
+    /// ([`Func::coalesced`]), in a dev build: on the task's threads, and the
+    /// unit store keeps the result (Cranelift's per-function regalloc, cached
+    /// with rustc's codegen-unit work product). The link's later rewrites
+    /// (statics, cold calls, constant reads) replace instructions, never a
+    /// local's reads or writes. Those functions are a suspending instance's
+    /// parts (its body, poll, cancel, drop and lent constructor), and the
+    /// instance's worker when it has one, as the link drops the leaf-ABI
+    /// wrapper that only tables call, and sharing every wrapper cost
+    /// struct-chain-values quadratic work.
     pub(crate) fn share_locals(&mut self) {
         let mut worker = false;
         for (id, g) in &mut self.unit.defines {
@@ -2250,20 +2160,10 @@ impl<E> Emitted<E> {
                 g.coalesced = true;
             }
         }
-        if let Some(g) = self.f.as_mut().ok().filter(|_| !worker) {
-            crate::opt::coalesce(g);
-            g.coalesced = true;
+        if !worker {
+            crate::opt::coalesce(&mut self.f);
+            self.f.coalesced = true;
         }
-    }
-    /// Whether the merge emits it again on the module ([`Module::merge`]):
-    /// then its body is not its unit's alone.
-    pub(crate) const fn serial(&self) -> bool {
-        self.unit.serial
-    }
-
-    /// The instances its emission looked up by key, in order.
-    pub(crate) fn take_reads(&self) -> Vec<Hash128> {
-        self.unit.reads.take()
     }
 }
 
@@ -2508,8 +2408,6 @@ pub struct Module {
     /// Concrete collected DAG nodes, once per payload adapter representation.
     /// `bool` distinguishes boxed leaves from a payload already an address.
     pub(crate) dyn_vtables: hd_base::HashMap<(hd_mono::VTableId, Ty, bool), usize>,
-    /// First DFS paths per supplier, shared by dispatch and row adapters.
-    pub(crate) dyn_paths: hd_base::HashMap<Ty, hd_mono::dyn_graph::DynPaths>,
     /// The recursive boundary types' codecs (`boundary::Named`, #1550).
     pub named_codecs: crate::boundary::Named,
     exports: Vec<(String, SymId)>,
@@ -2520,9 +2418,6 @@ pub struct Module {
     input_entries: hd_base::HashSet<SymId>,
     /// Development fixture roots, independent of the public export ABI.
     retained: Vec<SymId>,
-    /// All count boundaries of an immutable body, shared by its instances
-    /// and sub-bodies rather than rescanned for each parameter or closure.
-    pub(crate) body_fact: Option<(hd_base::InstId, crate::emit::BodyFactCell)>,
     /// Lazy body loan facts shared by collected sub-bodies through stable IDs.
     /// Each suspending instance's frame payload size.
     pub frames: hd_base::HashMap<Hash128, u32>,
@@ -2665,12 +2560,10 @@ impl Module {
             fn_objects: hd_base::HashSet::default(),
             handle_vtables: hd_base::HashMap::default(),
             dyn_vtables: hd_base::HashMap::default(),
-            dyn_paths: hd_base::HashMap::default(),
             named_codecs: crate::boundary::Named::default(),
             exports: Vec::default(),
             input_entries: hd_base::HashSet::default(),
             retained: Vec::default(),
-            body_fact: None,
             frames: hd_base::HashMap::default(),
             frame_spills: hd_base::HashMap::default(),
             stored: BTreeMap::default(),
@@ -2915,47 +2808,23 @@ impl Module {
             .resize_with(self.funcs.len().max(id.idx() + 1), || None);
         self.funcs[id.idx()] = Some(f);
     }
-    /// Runs `emit`, instance `id`'s emission, on a module of its own: it
-    /// reads `facts`, numbers what it names in tables of its own
-    /// ([`Symbols::unit`]) and keeps what it adds in its [`Unit`] for
-    /// [`Module::merge`]. Units emit at once on the task's threads.
-    /// With `share_locals`, a dev unit's functions' locals are shared here
-    /// ([`Func::coalesced`]).
-    /// Cost: one empty module, and the cell of the instance's body facts,
-    /// kept until the merge for a serial unit.
-    pub(crate) fn emit_unit<E>(
+    /// Runs `emit` on a module of its own: it reads `facts`, numbers what it
+    /// names in tables of its own ([`Symbols::unit`]) and keeps what it adds
+    /// in its [`Unit`].
+    /// Cost: one empty module.
+    pub(crate) fn emit_unit(
         facts: &Arc<Facts>,
-        cell: Option<(hd_base::InstId, crate::emit::BodyFactCell)>,
-        share_locals: bool,
-        emit: impl FnOnce(&mut Self) -> Result<Func, E>,
-    ) -> Emitted<E> {
+        emit: impl FnOnce(&mut Self) -> StageResult<Func>,
+    ) -> StageResult<Emitted> {
         let mut unit = Self::new(&facts.runtime);
         unit.facts = Arc::clone(facts);
         unit.symbols = Symbols::unit();
-        unit.body_fact.clone_from(&cell);
-        let emit_result = emit(&mut unit);
-        // Dev shares each function's locals here, on the task's threads,
-        // and the unit store keeps the result (Cranelift's per-function
-        // regalloc, cached with rustc's codegen-unit work product): the
-        // link's later rewrites (statics, cold calls, constant reads)
-        // replace instructions, never a local's reads or writes. A serial
-        // unit is emitted again at the merge, and the link shares that.
-        // Only the functions direct calls reach are shared here: a
-        // suspending instance's parts (its body, poll, cancel, drop and
-        // lent constructor), and the instance's worker when it has one, as
-        // the link drops the leaf-ABI wrapper that only tables call
-        // (`emit/indirect.rs`), and sharing every wrapper cost
-        // struct-chain-values quadratic work.
-        let mut emitted = Emitted {
+        let f = emit(&mut unit)?;
+        Ok(Emitted {
             symbols: unit.symbols,
-            cell: cell.filter(|_| unit.unit.serial),
             unit: unit.unit,
-            f: emit_result,
-        };
-        if share_locals && !facts.optimized() && !emitted.unit.serial {
-            emitted.share_locals();
-        }
-        emitted
+            f,
+        })
     }
     /// Merges one instance's emission into the module, in emission order:
     /// interns what its view added in first-use order, places its static
@@ -2964,40 +2833,21 @@ impl Module {
     /// order it defined them. `table` builds a vtable the unit asks for
     /// ([`Object::Table`]) when the merge reaches the names and shims that
     /// followed it. The module ends as if the emission had written straight
-    /// into it. A unit that made a named boundary type, whose numbers and
-    /// caches the module holds, is emitted again by `emit` against the
-    /// module, in order.
+    /// into it.
     /// Cost: one intern per added entry, and one pass over each function
-    /// the emission made and over each vtable it added; a unit emitted
-    /// again costs its emission twice.
-    pub(crate) fn merge<E>(
+    /// the emission made and over each vtable it added.
+    pub(crate) fn merge(
         &mut self,
-        emitted: Emitted<E>,
+        emitted: Emitted,
         rank: DataRank,
-        emit: impl FnOnce(&mut Self) -> Result<Func, E>,
-        mut table: impl FnMut(&mut Self, TraitTable) -> Result<usize, E>,
-    ) -> Result<Func, E> {
+        mut table: impl FnMut(&mut Self, TraitTable) -> StageResult<usize>,
+    ) -> StageResult<Func> {
         let vtables = self.vtables.len();
         let Emitted {
-            symbols, unit, f, ..
-        } = if emitted.unit.serial {
-            self.body_fact = emitted.cell;
-            // Its view reads the module as it stands, so a vtable entry
-            // takes the id an earlier unit gave its symbol and the table
-            // deduplicates as it would have.
-            let view = Symbols::local(&self.symbols);
-            let module = std::mem::replace(&mut self.symbols, view);
-            let f = emit(self);
-            Emitted {
-                symbols: std::mem::replace(&mut self.symbols, module),
-                unit: std::mem::take(&mut self.unit),
-                f,
-                cell: None,
-            }
-        } else {
-            emitted
-        };
-        let mut f = f?;
+            symbols,
+            unit,
+            mut f,
+        } = emitted;
         let (names, mut remap) = self.symbols.absorb(&symbols);
         // The unit's names and count shims, with each vtable it asked for
         // built where it asked.
@@ -3075,26 +2925,15 @@ impl Module {
             self.shim_queue.push(request);
         }
     }
-    /// Instance `key`, whose body or facts emission is about to read: a
-    /// unit records the read ([`Unit::reads`]), so a stored unit is reused
-    /// only while that instance's content is unchanged.
+    /// Instance `key`.
     #[must_use]
     pub(crate) fn inst(&self, key: Hash128) -> Option<hd_base::InstId> {
-        if self.symbols.is_local() {
-            self.unit.reads.borrow_mut().push(key);
-        }
         self.facts.inst_of.get(&key).copied()
     }
     /// The facts the units read, shared ([`Module::emit_unit`]).
     #[must_use]
     pub(crate) fn shared_facts(&self) -> Arc<Facts> {
         Arc::clone(&self.facts)
-    }
-    /// Marks the unit being emitted as one the merge emits again in order
-    /// ([`Module::merge`]): it made an entry of a table the module numbers
-    /// and caches by content, as the named boundary types.
-    pub(crate) fn in_order(&mut self) {
-        self.unit.serial |= self.symbols.is_local();
     }
     /// Renumbers vtables `from..` into the module's ids, and their hash
     /// entries with them. A table holding a local id holds a symbol no
@@ -3465,7 +3304,6 @@ impl Module {
     /// so n requests do O(n) work, as an interner does; a scan of every
     /// earlier table made it O(n²) (#1553).
     pub fn vtable_full(&mut self, slots: Vec<Sym>, parents: Vec<usize>, drives: Vec<Sym>) -> usize {
-        self.in_order();
         let v = (
             slots.into_iter().map(|s| self.symbols.intern(s)).collect(),
             parents,
@@ -3515,23 +3353,6 @@ impl Module {
         LOCAL as usize | at
     }
 
-    /// The vtable index of the table that instruction `at` of the unit's
-    /// instance, a coercion of a value of type `from`, takes, as
-    /// [`Module::fn_object`] numbers a closure object: the unit's own, which
-    /// the merge makes the module's. Cost: O(1).
-    pub(crate) fn trait_table(&mut self, at: u32, from: Ty) -> usize {
-        // ruled out: a unit's symbol table numbers fewer than 2^31 names.
-        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-        let ask = TraitTable {
-            at,
-            from,
-            names: count(self.symbols.live().names.len()),
-            shims: count(self.unit.shim_queue.len()),
-        };
-        self.unit.objects.push(Object::Table(ask));
-        LOCAL as usize | (self.unit.objects.len() - 1)
-    }
-
     /// [`Module::fn_object`] of the module's interned `code`.
     fn module_fn_object(&mut self, code: SymId) -> usize {
         let k = self.vtable_of((vec![code], Vec::new(), Vec::new()));
@@ -3562,7 +3383,6 @@ impl Module {
     /// A vtable index whose table [`ReservedVtable::fill`] supplies later,
     /// for a table whose own slots refer to it.
     pub fn vtable_reserve(&mut self) -> ReservedVtable {
-        self.in_order();
         self.vtables.push(Default::default());
         let k = self.vtables.len() - 1;
         self.reserved_vtables.insert(k);

@@ -9,9 +9,7 @@ use hd_mono::{Sub, Target, TargetKind};
 use hd_tir::ir::{Body, Ref, Tag, u32_of};
 use hd_tir::own::promote::{Promotion, changed_in_place};
 
-use super::Em;
 use crate::Input;
-use crate::module::Module;
 
 /// Final instance-TIR records; boundary annotations do not clone a body's
 /// instruction columns. Sibling sub-bodies share their one TIR plan.
@@ -204,10 +202,7 @@ fn settle_group(
         if b.tags[i] == Tag::Await && sub == 0 && instance.is_none() {
             hd_tir::own::operands(b, i, &mut ops);
             counted.resize(b.local_ty.len(), false);
-            for l in ops
-                .iter()
-                .filter_map(|op| super::shape::ref_local(b, op.value as usize))
-            {
+            for l in ops.iter().filter_map(|op| ref_local(b, op.value as usize)) {
                 counted[l] = true;
             }
         } else if b.tags[i] == Tag::Call
@@ -313,21 +308,11 @@ pub(super) fn short_loans(
     }
 }
 
-/// The parameters instance `key`, a promoted copy, takes by value: the
-/// mask of its mark (`defaults::promoted`), 0 for any other instance.
-/// Both sides of a call read them as lent: the caller passes its local's
-/// value with no count, and the copy owns none.
-pub(super) fn promoted_params(input: &Input<'_>, m: &Module, key: hd_base::Hash128) -> u64 {
-    m.inst(key).map_or(0, |id| {
-        hd_mono::defaults::promoted_mask(&input.collected.table.defaults[id.idx()])
-    })
-}
-
-impl Em<'_, '_, '_> {
-    /// Whether `Ref` `i` is a promoted argument (`ref_word::PROMOTED`): a
-    /// read of its place's value, typed as its referent.
-    pub(super) fn promoted(&self, i: u32) -> bool {
-        let i = i as usize;
-        self.b.tags[i] == Tag::Ref && self.b.data[i][1] & hd_tir::ir::ref_word::PROMOTED != 0
+/// The local whose own place reference `i` names, `&x` or `&x.f`: a
+/// `Ref` rooted at a local with field or variant projections and no dereference.
+fn ref_local(b: &Body, i: usize) -> Option<usize> {
+    if b.tags[i] != Tag::Ref {
+        return None;
     }
+    b.local_in_place(b.data[i][0]).map(hd_base::LocalId::idx)
 }

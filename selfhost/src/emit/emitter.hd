@@ -1,17 +1,14 @@
-## The emitter: from a link's request to its units, a port of
-## `crates/hd_wasm/src/emit.rs` and `emit/control.rs`. It keeps the Rust
-## emitter's order of locals and symbols, so that a unit's stored bytes
-## are the same.
+## The emitter: from a link's request to its units
+## (`crates/hd_wasm/DESIGN.md` §23.44).
 ##
 ## Like Cranelift's Wasm frontend read backwards, it walks the structured
 ## body once and writes each value to locals of its own. Nested blocks,
 ## loops and conditionals are entries of one work list: the depth of the
-## source costs heap, never stack, where the Rust emitter recurses for
-## all but its conditionals.
+## source costs heap, never stack.
 ##
-## [`scan`] refuses, before any code is written, a function that needs
-## something this port does not lower yet; the Rust emitter makes that
-## unit.
+## A type with no layout, past a limit of the language, refuses its
+## function: the build stops and names the limit
+## (`crates/hd_wasm/src/emission.rs`).
 ##
 ## Cost: linear in each body for each instance that has it, plus one
 ## layout per type.
@@ -192,7 +189,9 @@ pub struct Em:
     ## The bodies read so far, by their place in the request.
     bodies: Map[u32, *Body]
     ## Each type's value classes, and why a value of it is refused.
-    classes: Map[u32, List[u8]]
+    classes: Map[u32, *List[u8]]
+    ## Which values of a type share a byte with each (`value.meeting`).
+    pub meets: Map[u32, *List[List[u32]]]
     refused: Map[u32, string]
     pub b: *Body
     pub code: Code
@@ -209,8 +208,8 @@ pub struct Em:
     ## (`own::boundary`), and a builtin's operands while it runs.
     pub retyped: Map[u32, u32]
     ## Each value's Wasm locals, and each TIR local's, once made.
-    pub vals: Map[u32, List[u32]]
-    pub locals: Map[u32, List[u32]]
+    pub vals: Map[u32, *List[u32]]
+    pub locals: Map[u32, *List[u32]]
     ## What the body says of itself, by its place in the request.
     facts_of: Map[u32, *Facts]
     pub facts: *Facts
@@ -225,7 +224,7 @@ pub struct Em:
     pub cells: Map[u32, u32]
     pub slots: Map[u32, u32]
     pub static_cells: Map[u32, bool]
-    pub param_vals: Map[u32, List[u32]]
+    pub param_vals: Map[u32, *List[u32]]
     pub frame: (u32, u32)?
     pub cell_slots: Map[u32, (*Slots)?]
     ## Whether the function holds a counted value anywhere, and so leaves
@@ -237,7 +236,7 @@ pub struct Em:
     pub boundary: *Boundary
     ## The operands whose counts moved into the instruction that reads
     ## them, the values and locals that hold a loan and so no count, and
-    ## the local references that own the object they name (`emit/count.rs`).
+    ## the local references that own the object they name (`own.hd`).
     pub moved: Map[u32, bool]
     pub loans: Map[u32, bool]
     pub loan_locals: Map[u32, u32]
@@ -298,12 +297,15 @@ pub struct Em:
     ctl: List[(Ctl, usize?)]
     ctl_at: Map[Ctl, usize]
     pub work: List[Task]
+    ## The link's steps so far: each instruction, table entry, count and loan
+    ## visited, a unit apiece ([`answer`] gives them).
+    pub steps: u64
 
 ## A link's request in, its answer out: the bytes `read_units` of
 ## `crates/hd_wasm/src/ported.rs` reads. `.None` for bytes that are no
 ## request, or a type with no stored form.
 pub fn answer(request: List[u8]) -> List[u8]?:
-    let (units, link) = emit_link(read_link(request)?)
+    let (units, link, steps) = emit_link(read_link(request)?)
     pool := &link.cx.pool
     let mut t = table_writer()
     let mut rows = writer()
@@ -321,13 +323,15 @@ pub fn answer(request: List[u8]) -> List[u8]?:
                     rows.u32(t.ty(pool, &link.paths, *ty)?)
                 rows.blob(&bytes)
     let mut w = writer()
+    w.u64(steps)
     t.write(&link.paths, &mut w)
     w.bytes.append(&mut rows.bytes)
     .Some(replace(&mut w.bytes, []))
 
 ## Each instance's unit, then the count shims' ([`shim.units`]), or why this
-## stage refuses it, and the link, whose tables hold the units' types.
-pub fn emit_link(link: Link) -> (List[Result[Unit, string]], Link):
+## stage refuses it; the link, whose tables hold the units' types; and the
+## steps it took ([`Em`]).
+pub fn emit_link(link: Link) -> (List[Result[Unit, string]], Link, u64):
     let mut link = link
     insts := replace(&mut link.insts, [])
     let mut adapts = replace(&mut link.adapts, {})
@@ -339,7 +343,7 @@ pub fn emit_link(link: Link) -> (List[Result[Unit, string]], Link):
         k += 1
     shims := replace(&mut em.link.shims, [])
     out.extend(shim.units(&mut em, shims))
-    (out, em.link)
+    (out, em.link, em.steps)
 
 pub fn new_em(link: Link) -> Em:
     paths := link.paths.clone()
@@ -347,6 +351,7 @@ pub fn new_em(link: Link) -> Em:
         link,
         bodies: {},
         classes: {},
+        meets: {},
         refused: {},
         b: box(Body { item: 0, kind: 0 }),
         code: new_code("", [], [], false),
@@ -409,9 +414,10 @@ pub fn new_em(link: Link) -> Em:
         ctl: [],
         ctl_at: {},
         work: [],
+        steps: 0,
     }
 
-## The tags this port lowers.
+## The tags the emitter lowers: those of an elaborated body.
 fn lowers(t: u8) -> bool:
     (
         t == tag.READ
@@ -471,6 +477,7 @@ impl Em:
             .Some(gives) => adapter.write(self, inst, gives)?
             .None => self.function(inst, false)?
         done := replace(&mut self.code, new_code("", [], [], false))
+        self.steps += u64(done.f.body.len())
         .Ok(done.finish())
 
     ## Starts a unit whose code is no body's.
@@ -540,8 +547,8 @@ impl Em:
                 continue
             vs := self.classes_of(self.b.local_ty[usize(*l)])?
             first := u32(params.len())
-            self.locals[*l] = [for k in 0..vs.len() => first + u32(k)]
-            for v in &vs:
+            self.locals[*l] = box([for k in 0..vs.len() => first + u32(k)])
+            for v in &*vs:
                 params.push(*v)
         self.scope = Providers::none()
         if self.sub == 0:
@@ -556,7 +563,7 @@ impl Em:
         else:
             .None
         row := provider.open(self, made_by, context)?
-        let mut results = self.classes_of(ret)?
+        let mut results = (*self.classes_of(ret)?).clone()
         if worker && inst.by_address[plocals.len()]:
             self.homes.result = .Some((u32(params.len()), ret))
             params.push(address)
@@ -773,7 +780,8 @@ impl Em:
     ## Names the Wasm locals of each local of the body: one of several
     ## values by the path of each in it (`Em::name_locals`).
     fn name_locals(&mut self) -> void:
-        for (l, ls) in &self.locals:
+        for (l, held) in &self.locals:
+            ls := *held
             if ls.len() == 1:
                 self.code.f.name_local(ls[0], "\$$l")
                 continue
@@ -794,11 +802,13 @@ impl Em:
         let b: *Body = box(read)
         self.bodies[at] = b
         self.facts_of[at] = box(facts(&*b))
+        self.steps += u64(b.len())
         .Ok(b)
 
     ## Makes `b` body `at`, one the stage made and the request does not hold.
     pub fn lend_body(&mut self, at: u32, b: Body) -> void:
         self.facts_of[at] = box(facts(&b))
+        self.steps += u64(b.len())
         self.bodies[at] = box(b)
 
     ## Forgets body `at` and all that is known of it.
@@ -861,8 +871,8 @@ impl Em:
     pub fn consumer(&self, r: u32) -> u32:
         self.boundary.consumers.get(usize(r)).unwrap_or(NONE)
 
-    ## Refuses the function when it holds a tag or a type this port does
-    ## not lower. Cost: one pass over the body, and one layout per type.
+    ## Refuses the function when it holds a tag no elaborated body has or a
+    ## type with no layout. Cost: one pass over the body, and one layout per type.
     fn scan(&mut self, inst: &Inst) -> Result[void, string]:
         b := self.b
         if b.phase != ELABORATED && b.phase != LOWERED:
@@ -876,7 +886,9 @@ impl Em:
                 for (r, t) in &rows.promoted:
                     self.retyped[r] = t
             .None => pass
-        for i in &self.facts.rows[usize(self.sub)].clone():
+        rows := self.facts.rows[usize(self.sub)].clone()
+        self.steps += u64(rows.len())
+        for i in &rows:
             t := b.tags[usize(*i)]
             if !lowers(t):
                 return .Err(TAG_NAMES[usize(t)])
@@ -888,27 +900,27 @@ impl Em:
         .Ok(())
 
     ## The Wasm classes of a value of type `t`.
-    pub fn classes_of(&mut self, t: u32) -> Result[List[u8], string]:
+    pub fn classes_of(&mut self, t: u32) -> Result[*List[u8], string]:
         match self.classes.get(&t):
-            .Some(vs) => return .Ok(vs.clone())
+            .Some(vs) => return .Ok(*vs)
             .None => pass
         match self.refused.get(&t):
             .Some(why) => return .Err(why.clone())
             .None => pass
         got := self.classify(t)
-        match &got:
-            .Ok(vs) => self.classes[t] = vs.clone()
+        match got.clone():
+            .Ok(vs) => self.classes[t] = vs
             .Err(why) => self.refused[t] = why.clone()
         got
 
-    fn classify(&mut self, t: u32) -> Result[List[u8], string]:
+    fn classify(&mut self, t: u32) -> Result[*List[u8], string]:
         cx := &mut self.link.cx
         let .Some(m) = cx.mem(t) else:
             return .Err("a type with no layout")
         let mut vs: List[u8] = List::with_capacity(m.leaves.len())
         for l in &m.leaves:
             vs.push(l.val)
-        .Ok(vs)
+        .Ok(box(vs))
 
     ## The type of value `r`; `never` for none, which no caller asks.
     ## A value read as its referent has that type.
@@ -943,7 +955,7 @@ impl Em:
         match self.b.cell_flag_place(usize(r)):
             .Some((_, word)) => return cell.push_flag(self, word)
             .None => pass
-        for l in &self.computed(r):
+        for l in &*self.computed(r):
             self.code.get(*l)
         .Ok(())
 
@@ -1055,17 +1067,17 @@ impl Em:
         self.code.f.origin_at = was.origin
 
     ## Local `l`'s locals, if it has any yet.
-    pub fn computed_local(&self, l: u32) -> List[u32]:
+    pub fn computed_local(&self, l: u32) -> *List[u32]:
         match self.locals.get(&l):
-            .Some(ls) => ls.clone()
-            .None => []
+            .Some(ls) => *ls
+            .None => box([])
 
     ## The locals of instruction `r`'s values: none for a `void` one that
     ## only acts.
-    pub fn computed(&self, r: u32) -> List[u32]:
+    pub fn computed(&self, r: u32) -> *List[u32]:
         match self.vals.get(&r):
-            .Some(ls) => ls.clone()
-            .None => []
+            .Some(ls) => *ls
+            .None => box([])
 
     fn konst(&mut self, r: u32) -> Result[void, string]:
         let .Some((t, bits)) = self.b.const_of(r) else:
@@ -1097,29 +1109,29 @@ impl Em:
         .Ok(())
 
     ## Instruction `i`'s locals, made on first use.
-    pub fn slot(&mut self, i: u32) -> Result[List[u32], string]:
+    pub fn slot(&mut self, i: u32) -> Result[*List[u32], string]:
         match self.vals.get(&i):
-            .Some(ls) => return .Ok(ls.clone())
+            .Some(ls) => return .Ok(*ls)
             .None => pass
         vs := self.classes_of(self.ty_of(i))?
-        ls := [for v in vs => self.code.local(v)]
-        self.vals[i] = ls.clone()
+        let ls: *List[u32] = box([for v in &*vs => self.code.local(*v)])
+        self.vals[i] = ls
         .Ok(ls)
 
     ## TIR local `l`'s locals, made on first use: a cell's address, or the
     ## local's values.
-    pub fn local(&mut self, l: u32) -> Result[List[u32], string]:
+    pub fn local(&mut self, l: u32) -> Result[*List[u32], string]:
         match self.locals.get(&l):
-            .Some(ls) => return .Ok(ls.clone())
+            .Some(ls) => return .Ok(*ls)
             .None => pass
         if self.homes.locals.contains_key(&l):
             return .Err("a local kept in memory read as locals")
-        vs := if self.is_cell(l):
-            [self.code.ptr()]
+        let ls: *List[u32] = if self.is_cell(l):
+            box([self.code.local(self.code.ptr())])
         else:
-            self.classes_of(self.b.local_ty[usize(l)])?
-        ls := [for v in vs => self.code.local(v)]
-        self.locals[l] = ls.clone()
+            vs := self.classes_of(self.b.local_ty[usize(l)])?
+            box([for v in &*vs => self.code.local(*v)])
+        self.locals[l] = ls
         .Ok(ls)
 
     ## Where branch or wrapper `i`'s value goes: its blocks write it in
@@ -1135,7 +1147,7 @@ impl Em:
     ## Stores the values on the stack as instruction `i`'s.
     pub fn store(&mut self, i: u32) -> Result[void, string]:
         ls := self.slot(i)?
-        self.set_all(&ls)
+        self.set_all(ls)
         match self.ended.get(&i).map(fn(e): e.flag):
             .Some(flag) => self.code.zero(flag)
             .None => pass
@@ -1229,6 +1241,7 @@ impl Em:
         while true:
             let .Some(task) = self.work.pop() else:
                 break
+            self.steps += 1
             match task:
                 .Block(blk, dest) => self.block(blk, dest)
                 .EndBlock(blk, dest, tail, labelled) => self.end_block(blk, dest, tail, labelled)?
@@ -1295,7 +1308,7 @@ impl Em:
         if labelled:
             self.close()
             if dest != NONE && dest != blk && self.vals.contains_key(&blk):
-                for l in &self.slot(blk)?:
+                for l in &*self.slot(blk)?:
                     self.code.get(*l)
                 self.store(dest)?
                 susp.settle_value(self, blk)
@@ -1710,7 +1723,7 @@ impl Em:
         ):
             self.vals[i] = ls
             return .Ok(())
-        for x in &ls:
+        for x in &*ls:
             self.code.get(*x)
         self.store(i)
 
@@ -1851,7 +1864,9 @@ impl Em:
         if self.ty_of(i) == NEVER:
             self.code.op(op.UNREACHABLE)
             return .Ok(())
-        if self.classes_of(ret)? != self.classes_of(self.ty_of(i))?:
+        given := self.classes_of(ret)?
+        kept := self.classes_of(self.ty_of(i))?
+        if *given != *kept:
             return .Err("a call of another layout")
         own.returned(self, i, ret)?
         self.store(i)

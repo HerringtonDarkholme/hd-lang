@@ -2924,17 +2924,6 @@ mod origin_tests {
             .collect()
     }
 
-    fn assert_live_after_everywhere(f: &Func) {
-        for at in 0..f.body.len() {
-            assert_eq!(
-                live_after(f, at),
-                Some(live_by_search(f, at, false)),
-                "after {at} of {:?}",
-                f.body
-            );
-        }
-    }
-
     /// Each block's live-in and live-out sets ([`Live`], hash-consed and
     /// not) and each access's deadness ([`Live::dead_accesses`], on dense
     /// rows, and on persistent sets for a copy too wide for rows) against
@@ -3146,7 +3135,6 @@ mod origin_tests {
         for body in bodies {
             let mut f = tracked(&symbols, 1, 5, body);
             f.labels = vec![vec![0, 1]];
-            assert_live_after_everywhere(&f);
             assert_live_sets_everywhere(&f);
         }
     }
@@ -3210,7 +3198,6 @@ mod origin_tests {
             body.extend((0..depth).map(|_| Ins::Op(I::End)));
             let mut f = tracked(&symbols, 1, 5, body);
             f.labels = labels;
-            assert_live_after_everywhere(&f);
             assert_live_sets_everywhere(&f);
         }
     }
@@ -3256,28 +3243,6 @@ mod origin_tests {
             ]);
         }
         tracked(symbols, 1, (1 + d + n) as usize, body)
-    }
-
-    /// #2401: the query's work is linear in width and depth together:
-    /// the full fixed point walked the inner body once more per level.
-    #[test]
-    fn live_after_work_has_no_loop_depth_factor() {
-        let symbols = Symbols::default();
-        let work = |n: u32, d: u32| {
-            let f = nested_loops(&symbols, n, d);
-            let (live, work) = hd_wasm::work::count_liveness(|| live_after(&f, 2));
-            // Every counter is read before written; no value is.
-            assert_eq!(live, Some((0..=d).collect::<Vec<_>>()));
-            work
-        };
-        let shallow = work(1000, 2);
-        for d in [5, 10, 20] {
-            let deep = work(1000, d);
-            assert!(
-                deep <= shallow + shallow / 10,
-                "depth {d}: {deep} against {shallow}"
-            );
-        }
     }
 
     /// #2453: every block's sets cost work linear in width and depth

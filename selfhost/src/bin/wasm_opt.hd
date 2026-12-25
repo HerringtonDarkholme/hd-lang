@@ -2,7 +2,7 @@
 #
 #     wasm-opt PASS[,PASS..] FILE [K]
 #
-# FILE is a link's recording, as `emit` reads it, or a `.txt` of hand-written
+# FILE is a link's recording, as `layout` reads it, or a `.txt` of hand-written
 # functions (`tests/wasm_opt/cases.txt`), and PASS a `+` list of the
 # names in `pkg.wasm_opt.steps`; what precedes a `=` in it only prepares the
 # functions. For each function, or function K alone, it

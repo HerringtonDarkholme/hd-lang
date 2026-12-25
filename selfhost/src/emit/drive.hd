@@ -1,10 +1,8 @@
-## `block_on`, and the cold calls it drives: ports of `Em::block_on`,
-## `Em::call_drive` and `Em::call_known_drive` of
-## `crates/hd_wasm/src/emit.rs` and of `crates/hd_wasm/src/drive.rs`. A
-## cold call that one `block_on` alone reads starts where it stands, on the
-## body's fresh path, and a frame is made only if it waits. The drive then
-## polls that frame and waits in the host in turn, as a single-threaded
-## executor's loop does.
+## `block_on`, and the cold calls it drives, which
+## `crates/hd_wasm/src/drive.rs` finds. A cold call that one `block_on`
+## alone reads starts where it stands, on the body's fresh path, and a frame
+## is made only if it waits. The drive then polls that frame and waits in
+## the host in turn, as a single-threaded executor's loop does.
 ##
 ## Cost: the statements between the call and its `block_on`, and O(1) code.
 use pkg.emit.code.{HEAP, I32}
@@ -112,7 +110,7 @@ pub fn inner(em: &Em, t: u32) -> Result[u32, string]:
 ## The result locals of driven call `i`.
 fn result_locals(em: &mut Em, i: u32) -> Result[(List[u32], List[u8]), string]:
     vs := em.classes_of(inner(em, em.ty_of(i))?)?
-    .Ok(([for v in &vs => em.code.local(*v)], vs))
+    .Ok(([for v in &*vs => em.code.local(*v)], (*vs).clone()))
 
 ## Cold dynamic call `i` through drive slot `slot`, which `block_on` `on`
 ## drives (`Em::call_drive`): the check `on` would make, then the first
@@ -210,7 +208,7 @@ pub fn block_on(em: &mut Em, i: u32, s: u32) -> Result[void, string]:
     waited := em.code.local(I32)
     values := match first:
         .Some(ls) => ls
-        .None => [for v in &classes => em.code.local(*v)]
+        .None => [for v in &*classes => em.code.local(*v)]
     em.comp(s, 0)?
     em.code.set(frame)
     em.code.i32(0)
@@ -220,7 +218,7 @@ pub fn block_on(em: &mut Em, i: u32, s: u32) -> Result[void, string]:
     em.code.block(op.BLOCK)
     em.code.block(op.LOOP)
     if !fused:
-        susp.poll(em, frame, &values, &classes, ready)
+        susp.poll(em, frame, &values, classes, ready)
     em.code.get(ready)
     em.code.op1(op.BR_IF, 1)
     em.code.helper(Helper.CanCancel)
@@ -255,7 +253,7 @@ pub fn block_on(em: &mut Em, i: u32, s: u32) -> Result[void, string]:
     em.code.i32(1)
     em.code.set(waited)
     if fused:
-        susp.poll(em, frame, &values, &classes, ready)
+        susp.poll(em, frame, &values, classes, ready)
     em.code.op1(op.BR, 0)
     em.code.op(op.END)
     em.code.op(op.END)
@@ -324,7 +322,7 @@ fn leaf_object(em: &mut Em, t: u32) -> bool:
         match em.link.cx.variants(t):
             .Some(vs) =>
                 let mut counting: List[u32] = []
-                for fields in &vs:
+                for fields in &*vs:
                     for p in fields:
                         if em.counts.of(&mut em.link.cx, *p, ALL) != .None:
                             counting.push(*p)
@@ -346,7 +344,7 @@ fn element(em: &mut Em, t: u32) -> Result[Elem, string]:
     .Ok(
         Elem {
             size: m.size,
-            leaves: m.leaves,
+            leaves: m.leaves.clone(),
             counted: way,
             parts: [],
             cyclic: em.link.cx.flag(t, CYCLE_VALUE),
@@ -372,7 +370,7 @@ pub fn task(em: &mut Em, i: u32, key: &string, args: &List[u32]) -> Result[bool,
         em.comp(args[0], 0)?
         em.code.helper(if key == "task_wait_frame": .WaitCold else: .CleanupCold)
     else if key == "task_pending_frame":
-        em.code.helper(.PendingCold(em.classes_of(inner(em, em.ty_of(i))?)?))
+        em.code.helper(.PendingCold((*em.classes_of(inner(em, em.ty_of(i))?)?).clone()))
     else if key == "task_wait_cell":
         em.code.helper(.WaitCell)
     else if key == "task_idle_hook" || key == "task_wait_signal":
@@ -397,7 +395,7 @@ pub fn task(em: &mut Em, i: u32, key: &string, args: &List[u32]) -> Result[bool,
         results := em.classes_of(t)?
         way := counted(em, t)?
         tasks(em, args)?
-        em.code.helper(.Race(0, results, way))
+        em.code.helper(.Race(0, (*results).clone(), way))
     else if key == "task_all_frame":
         elem := element(em, inner(em, inner(em, em.ty_of(args[1]))?)?)?
         tasks(em, args)?

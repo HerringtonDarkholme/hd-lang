@@ -1,10 +1,9 @@
-## `std.simd` vectors in SIMD128: a port of
-## `crates/hd_wasm/src/emit/vector.rs`. Each operation that `simd_legalize`
-## left is one table row, the same instructions on each 16-byte register
-## piece of its vector (its leaves), or a fixed sequence on one piece, as
-## LLVM selects a legal vector operation. The backend decides nothing: a
-## dead lane never shows, because the legalizer made every result that
-## could read one exact.
+## `std.simd` vectors in SIMD128. Each operation that `simd_legalize` left
+## is one table row, the same instructions on each 16-byte register piece of
+## its vector (its leaves), or a fixed sequence on one piece, as LLVM
+## selects a legal vector operation. The backend decides nothing: a dead
+## lane never shows, because the legalizer made every result that could read
+## one exact.
 ##
 ## Cost: the instructions of an operation's pieces, at most 32 pieces.
 use pkg.emit.code

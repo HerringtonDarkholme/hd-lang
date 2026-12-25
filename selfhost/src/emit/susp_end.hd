@@ -1,5 +1,4 @@
-## The functions of a suspending instance beside its body: a port of
-## `susp::finish` of `crates/hd_wasm/src/emit/susp.rs`. Its own symbol is
+## The functions of a suspending instance beside its body. Its own symbol is
 ## the cold constructor, which makes a frame that holds the arguments and
 ## runs nothing. The frame's table slots name its poll and its cancel, which
 ## call the body over it, and its descriptor names the glue that releases
@@ -194,14 +193,15 @@ fn saved(em: &mut Em, made: &Made, n: usize, flags: &List[u32]) -> Result[List[b
     for l in &em.susp.provs:
         out[usize(*l)] = true
     let mut locals = flags.clone()
-    for l in &exit_owners(em):
-        if made.plocals.contains(l) || is_captured(em, *l):
+    # Its parameters, and what its exits release of what a closure captures.
+    for l in &em.facts.exits[usize(em.sub)]:
+        if is_captured(em, *l):
             locals.push(*l)
     locals.extend(made.plocals.clone())
     for l in &locals:
         match em.locals.get(l):
             .Some(ls) =>
-                for x in ls:
+                for x in &*(*ls):
                     out[usize(*x)] = true
             .None => pass
     for r in &em.susp.refs:
@@ -217,20 +217,10 @@ fn saved(em: &mut Em, made: &Made, n: usize, flags: &List[u32]) -> Result[List[b
         .Some((base, _)) if base != NONE => skipped.push(base)
         _ => pass
     for (_, ls) in &em.param_vals:
-        skipped.extend(ls.clone())
+        skipped.extend((*(*ls)).clone())
     for l in &skipped:
         out[usize(*l)] = false
     .Ok(out)
-
-## The locals that this sub-body's exits release.
-fn exit_owners(em: &Em) -> List[u32]:
-    let mut out: List[u32] = []
-    for (sub, l) in &em.b.exit_drops:
-        if sub == em.sub:
-            out.push(l)
-    out.sort()
-    out.dedup()
-    out
 
 fn is_captured(em: &Em, l: u32) -> bool:
     em.facts.captured.contains_key(&l)
@@ -277,6 +267,7 @@ fn over_frame(
     base: u32,
     below: u32,
 ) -> void:
+    em.steps += u64(em.code.f.body.len() + area.len())
     resident(&mut em.code.f, area, start, size, em.susp.spill_base, base, below)
     guard(&mut em.code)
     # Restoring an empty area could overwrite the cursor of a stack segment
@@ -364,17 +355,17 @@ fn release_glue(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
         em.code.op(op.UNREACHABLE)
         em.code.op(op.END)
         em.code.op(op.END)
-    let mut places: List[(u32, List[u32])] = []
+    let mut places: List[(u32, *List[u32])] = []
     let mut owned = f.owned.clone()
     owned.extend(f.flags.clone())
     for l in &owned:
         if em.loan_locals.contains_key(l) || em.borrowed.contains_key(l):
             continue
         match em.locals.get(l):
-            .Some(ls) => places.push((*l, ls.clone()))
+            .Some(ls) => places.push((*l, *ls))
             .None => pass
     for (l, ls) in &places:
-        em.locals[l] = load_saved(em, f, ls)?
+        em.locals[l] = box(load_saved(em, f, ls)?)
     match cancel_block(&*(em.b), em.b.sub_root[usize(em.sub)]):
         .Some(blk) =>
             was := because(em, .Cancelled)
@@ -383,7 +374,7 @@ fn release_glue(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
             again(em, was)
         .None => pass
     for (l, ls) in &places:
-        em.locals[l] = ls.clone()
+        em.locals[l] = ls
     for k in 0..em.susp.refs.len():
         let (local, held, conditional) = referents(em, k)
         ls := load_saved(em, f, &held)?
@@ -400,8 +391,8 @@ fn release_glue(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
         if !em.borrowed.contains_key(l):
             continue
         ls := em.computed_local(*l)
-        if [for x in &ls if f.at(*x).is_none() => *x].is_empty():
-            loaded := load_saved(em, f, &ls)?
+        if [for x in &*ls if f.at(*x).is_none() => *x].is_empty():
+            loaded := load_saved(em, f, ls)?
             was := because(em, .ByDesign)
             release_locals(em, &loaded, em.b.local_ty[usize(*l)])?
             again(em, was)
@@ -500,7 +491,7 @@ fn constructor(em: &mut Em, made: &Made, f: &Frame, lent: bool) -> Result[Func, 
     for l in &f.flags:
         match em.locals.get(l).map(fn(x): x.clone()):
             .Some(ls) =>
-                for x in &ls:
+                for x in &*ls:
                     match f.at(*x):
                         .Some((at, v)) =>
                             em.code.get(fr)
@@ -532,11 +523,11 @@ fn save(em: &mut Em, f: &Frame, fr: u32, l: u32, from: u32) -> void:
 ## The constructor's locals that parameter `l` arrives in: the body's own
 ## arrival locals, past its frame.
 fn arrival(em: &Em, l: u32) -> List[u32]:
-    let mut held: List[u32] = []
+    let held = em.computed_local(l)
     match em.param_vals.get(&l):
-        .Some(ls) => held = ls.clone()
-        .None => held = em.computed_local(l)
-    [for x in &held => *x - 1]
+        .Some(ls) => held = *ls
+        .None => pass
+    [for x in &*held => *x - 1]
 
 ## Whether declared parameter `k` arrives with its count.
 fn transferred(em: &Em, made: &Made, k: usize) -> bool:
@@ -600,7 +591,7 @@ fn keep_captures(em: &mut Em, f: &Frame, fr: u32, ci: u32) -> Result[void, strin
     match em.facts.self_local.get(&ci).copied():
         .Some(l) =>
             # The closure's own value is no field of its environment.
-            for x in &em.computed_local(l):
+            for x in &*em.computed_local(l):
                 save(em, f, fr, *x, 0)
             if copies.is_none():
                 return .Err("a closure's own value that states no count")
@@ -746,8 +737,8 @@ fn ready_poll(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
         moved := transferred(em, made, k) || em.link.cx.holds_drop(t)
         match cells.get(&l).copied():
             .Some(c) =>
-                was := em.locals[&l].clone()
-                em.locals[l] = [c]
+                was := em.locals[&l]
+                em.locals[l] = box([c])
                 if moved:
                     # The body took the value: the old cell keeps no count.
                     cell.empty(em, l)?
@@ -758,7 +749,7 @@ fn ready_poll(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
                 em.locals[l] = was
             .None =>
                 if !moved && own.states_part(em, tag.RETAIN, own.AT_COLD, own.PART_LOCAL, l):
-                    ls := [for x in &em.computed_local(l) => args[usize(*x)]]
+                    ls := [for x in &*em.computed_local(l) => args[usize(*x)]]
                     reason := because(em, .ByDesign)
                     release_locals(em, &ls, t)?
                     again(em, reason)

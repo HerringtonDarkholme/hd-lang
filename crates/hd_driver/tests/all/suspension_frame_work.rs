@@ -124,33 +124,24 @@ fn suspension_module_size_is_linear_even_when_all_results_stay_live() {
 fn resident_spill_work_is_linear_in_width_and_depth_together() {
     on_worker_stack(|| {
         let work = |width, depth| {
-            let ((out, work), optimizer) = hd_wasm::work::count_liveness(|| {
-                hd_wasm::suspension_work::count(|| {
+            let ((out, steps), optimizer) = hd_wasm::work::count_liveness(|| {
+                hd_wasm::work::count_emission(|| {
                     let source = program(width, true, depth, true);
                     compile(&source, EngineTarget::V8, false, OptLevel::Dev)
                 })
             });
             assert!(out.wasm.is_some());
             eprintln!(
-                "resident spill work width={width}, depth={depth}: {work:?}, optimizer={optimizer}"
+                "resident spill work width={width}, depth={depth}: {steps}, optimizer={optimizer}"
             );
-            (work, optimizer)
+            (steps, optimizer)
         };
         let (small, small_optimizer) = work(100, 2);
         let (wide, wide_optimizer) = work(1000, 2);
         for depth in [5, 10, 20] {
             let (nested, nested_optimizer) = work(1000, depth);
             for (phase, a, b, c) in [
-                (
-                    "instructions",
-                    small.instructions,
-                    wide.instructions,
-                    nested.instructions,
-                ),
-                ("accesses", small.accesses, wide.accesses, nested.accesses),
-                ("slots", small.slots, wide.slots, nested.slots),
-                ("points", small.points, wide.points, nested.points),
-                ("dispatch", small.dispatch, wide.dispatch, nested.dispatch),
+                ("emission", small, wide, nested),
                 (
                     "optimizer",
                     small_optimizer,

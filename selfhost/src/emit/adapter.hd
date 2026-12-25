@@ -1,10 +1,9 @@
-## The code of a function reference: a port of `adapter`, `call_func` and
-## `forward` in `crates/hd_wasm/src/emit.rs`. It is a closure's code whose
+## The code of a function reference. It is a closure's code whose
 ## environment it never reads: `(environment, parameters, context) ->
 ## results`, one call of its target. A target that the emitter lowers at
 ## each call, as an intrinsic or a trait method of a trait value, is called
-## from a function of one `Call` whose operands are the parameters, as
-## rustc builds a shim's MIR and compiles it as any other body.
+## from a function of one `Call` whose operands are the parameters, as rustc
+## builds a shim's MIR and compiles it as any other body.
 ##
 ## Cost: each parameter and each key of the target's row once.
 use std.mem.replace
@@ -74,10 +73,10 @@ pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
                     copied.push((at, u32(vs.len()), way))
             else if transfers:
                 lent.push((at, u32(vs.len()), portion(em, t, if thin: REST else: ALL)?))
-        params.extend(vs)
+        params.extend((*vs).clone())
     c := u32(params.len())
     params.push(address)
-    results := if to.flags & SUSPENDS != 0: [address] else: em.classes_of(to.ret)?
+    results := if to.flags & SUSPENDS != 0: [address] else: (*em.classes_of(to.ret)?).clone()
     em.code.f = Func {
         name: inst.name,
         params,

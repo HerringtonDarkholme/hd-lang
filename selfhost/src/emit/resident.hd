@@ -1,9 +1,7 @@
-## Where a suspending body's values stay: a port of
-## `crates/hd_wasm/src/emit/susp_spill.rs` and of `live_after` in
-## `crates/hd_wasm/src/opt.rs`. A local that a resume reads has one slot of
-## the frame, which every read and write of it goes to, as rustc's
-## coroutine lowering maps a saved local to a field; the others stay Wasm
-## locals. Before there is a frame the slots lie on the local stack.
+## Where a suspending body's values stay. A local that a resume reads has
+## one slot of the frame, which every read and write of it goes to, as
+## rustc's coroutine lowering maps a saved local to a field; the others stay
+## Wasm locals. Before there is a frame the slots lie on the local stack.
 ##
 ## Cost: one liveness query, a pass over the blocks past the resume and one
 ## for each loop around it, then one rewrite of the body.

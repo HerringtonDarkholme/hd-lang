@@ -20,7 +20,7 @@ use crate::module::{
 use crate::{Entry, Input};
 
 pub(crate) mod row;
-pub use row::{RowAdapter, RowEntry};
+pub use row::RowAdapter;
 /// A test program's unit graph in static memory ([`test_graph`]), read
 /// by [`Helper::TestInitWalk`]. `at` holds `u32` words: the group offsets
 /// (`groups + 1` words from word 0), each group's root units, the unit
@@ -846,16 +846,13 @@ fn skip_of(
     t: Ty,
     portion: hd_layout::shims::Portion,
 ) -> StageResult<Option<Skip>> {
-    use hd_layout::shims::{Count, Shim};
+    use hd_layout::shims::Count;
     let (pool, env) = (input.pool, input.env);
     if crate::layout::holds_drop(pool, env, t) {
         return Ok(None);
     }
-    let counts = |p: Ty| {
-        Ok::<_, hd_base::NotImplemented>(
-            (input.shim)(p, Shim::Release, portion, false)?.0 != Count::None,
-        )
-    };
+    let counts =
+        |p: Ty| Ok::<_, hd_base::NotImplemented>((input.shim)(p, portion)?.0 != Count::None);
     let Some(flat) = crate::layout::flat(pool, env, t)? else {
         let ms = crate::layout::members(pool, env, t)?;
         let mut counted = Vec::new();
@@ -1100,38 +1097,6 @@ pub(crate) fn counted_of(input: &Input<'_>, m: &mut Module, t: Ty) -> StageResul
     counted_of_portion(input, m, t, hd_layout::shims::Portion::All)
 }
 
-/// Whether a `t` value counts one address whose block holds nothing to
-/// release ([`Elem::leaf`]): a string's bytes, a counted thin reference
-/// to a value that counts nothing and has no `Drop` hook, or an optional
-/// of one. O(the optional's fields), each count memoized.
-pub(crate) fn leaf_object(input: &Input<'_>, t: Ty) -> StageResult<bool> {
-    use hd_layout::shims::{Count, Portion, Shim};
-    let (pool, env) = (input.pool, input.env);
-    let count = |t| (input.shim)(t, Shim::Release, Portion::All, false).map(|c| c.0);
-    let Count::Address { known, .. } = count(t)? else {
-        return Ok(false);
-    };
-    if let Some(vs) = crate::layout::variants(pool, env, t) {
-        let mut counting = Vec::new();
-        for &p in vs.iter().flatten() {
-            if count(p)? != Count::None {
-                counting.push(p);
-            }
-        }
-        return match counting[..] {
-            [p] => leaf_object(input, p),
-            _ => Ok(false),
-        };
-    }
-    Ok(match pool.get(crate::layout::strip_newtype(pool, env, t)) {
-        hd_types::TyData::Prim(hd_types::Prim::String) => true,
-        hd_types::TyData::Ref { inner, .. } => {
-            known && count(inner)? == Count::None && !crate::layout::holds_drop(pool, env, inner)
-        }
-        _ => false,
-    })
-}
-
 /// [`counted_of`] of `portion` of the value's counted parts.
 pub(crate) fn counted_of_portion(
     input: &Input<'_>,
@@ -1139,8 +1104,8 @@ pub(crate) fn counted_of_portion(
     t: Ty,
     portion: hd_layout::shims::Portion,
 ) -> StageResult<Counted> {
-    use hd_layout::shims::{Count, Shim};
-    let (count, shape, _) = (input.shim)(t, Shim::Release, portion, false)?;
+    use hd_layout::shims::Count;
+    let (count, shape) = (input.shim)(t, portion)?;
     Ok(match count {
         Count::None => Counted::None,
         // An optional whose empty variant is its address null
@@ -1201,40 +1166,6 @@ pub(crate) fn counted_of_portion(
     })
 }
 
-/// The symbol of `t`'s in-place retain (`retain`) or release shim, when a
-/// count of a `t` where it lives calls it: queued alone. A shim counting
-/// a part in place (`hd_layout::shims`, `IN_PLACE`) calls only this, so
-/// asking [`counted_of_portion`] there would queue the part type's other
-/// forms too, each O(its values) for a nest of by-address tuples (#2402),
-/// as rustc's `drop_in_place::<(String, (String, ..))>` glue calls the
-/// inner type's glue and nothing else.
-pub(crate) fn in_place_shim(
-    input: &Input<'_>,
-    m: &mut Module,
-    t: Ty,
-    portion: hd_layout::shims::Portion,
-    retain: bool,
-) -> StageResult<Sym> {
-    use hd_layout::shims::{Count, Shim, hooked, in_place};
-    let kind = if retain { Shim::Retain } else { Shim::Release };
-    let (count, shape, _) = (input.shim)(t, Shim::Release, portion, false)?;
-    // ruled out: a shim states an in-place count only of a part whose
-    // count is `Parts` or `Call` and that `in_place` holds of, for the
-    // same kind and portion (`hd_layout::shims`, `IN_PLACE`); a cell
-    // drop's release asks `Release`, which holds of more.
-    if !in_place(input.pool, input.env, t, kind, portion)
-        || !matches!(count, Count::Parts | Count::Call)
-    {
-        return Err(hd_base::NotImplemented::bug(
-            hd_base::Stage::Emit,
-            "an in-place count of a part with no in-place shim",
-        ));
-    }
-    let hooked = !retain && hooked(input.pool, input.env, t, Shim::Release, portion);
-    let key = m.shim_key(t, shape, kind, portion, false);
-    Ok(Sym::Shim(key, retain, 1, hooked))
-}
-
 /// The most counted addresses of a struct or tuple whose counts runtime
 /// glue states inline ([`ShimSyms::small`]), measured on the release
 /// bench: past 5, no module changes.
@@ -1251,10 +1182,10 @@ fn addresses(
     first: u32,
     out: &mut Vec<Counted>,
 ) -> StageResult<bool> {
-    use hd_layout::shims::{Count, Shim};
+    use hd_layout::shims::Count;
     let (pool, env) = (input.pool, input.env);
     let sum = crate::layout::variants(pool, env, t).is_some();
-    match (input.shim)(t, Shim::Release, portion, false)?.0 {
+    match (input.shim)(t, portion)?.0 {
         Count::None => return Ok(true),
         Count::Address { index, known } => {
             let index = first + index;
@@ -1345,18 +1276,6 @@ pub const CTX_DATA: u64 = 24;
 #[must_use]
 pub const fn ctx_vtable(target: hd_base::WasmTarget) -> u64 {
     CTX_DATA + target.ptr_bytes() as u64
-}
-
-/// The address of the one static empty buffer, shared by every empty list
-/// and map literal: its payload's 24 zero bytes are an empty list buffer
-/// and an empty map table. Its count word is 0, a static object's: no
-/// count changes it, and as no count is 1, a change always copies it
-/// first. An empty list's value is this buffer itself.
-pub fn empty_buffer(m: &mut Module) -> DataAddr {
-    let bytes = [0u8; 32];
-    let at = m.static_bytes(&bytes, 8) + HEADER;
-    m.label_static(at, "empty-buffer");
-    at
 }
 
 /// Defines the entry exports of `input.entry` in `m`.
@@ -1582,7 +1501,6 @@ pub(crate) struct ThreadBlock {
     pub run: u64,
     pub exit: u64,
     pub state: u64,
-    pub work: u64,
 }
 
 impl ThreadBlock {
@@ -1595,7 +1513,6 @@ impl ThreadBlock {
             run: 2 * w,
             exit: 3 * w,
             state: 4 * w,
-            work: 5 * w,
         }
     }
 }
@@ -1646,7 +1563,7 @@ fn thread_start(m: &Module) -> Func {
     }
     // A function value's call: its closure object, the block, the context
     // of its empty row, then the code at the object's offset 0
-    // (`emit/closure.rs`): `run`'s, then `exit`'s.
+    // (`selfhost/src/emit/closure.hd`): `run`'s, then `exit`'s.
     // The closure object and the block are addresses, and so is the
     // empty context; the code is a 32-bit table index on every target.
     let call = |f: &mut Func, at: u64| {
@@ -5597,50 +5514,6 @@ pub(crate) fn ref_load(f: &mut Func, m: &Module, at: u32, value: &RefLayout) -> 
 /// so it reads a value that may not copy.
 pub(crate) fn ref_lend(f: &mut Func, at: u32, leaves: &[Leaf]) -> Vec<u32> {
     f.load_locals(at, leaves)
-}
-
-/// Moves the value that the reference in local `at` names out of its
-/// place into new locals, which take its counts, and leaves zeros there.
-/// [`ref_store`] puts a value back, releasing the zeros.
-pub(crate) fn ref_take(f: &mut Func, at: u32, value: &RefLayout) -> Vec<u32> {
-    let ls: Vec<u32> = value.leaves.iter().map(|l| f.local(l.val)).collect();
-    for (leaf, l) in value.leaves.iter().zip(&ls) {
-        f.get(at);
-        f.op(leaf.load(0));
-        f.set(*l);
-        f.get(at);
-        f.op(Instruction::zero(leaf.val));
-        f.op(leaf.store(0));
-    }
-    ls
-}
-
-/// Stores the value in locals `ls` through the reference in local `at`,
-/// releasing the value it held. An `owned` value's counts move into the
-/// place, so its locals keep none; any other keeps its own, and the place
-/// takes a count of its own. Emitted inline, as [`ref_load`] is.
-pub(crate) fn ref_store(
-    f: &mut Func,
-    m: &Module,
-    at: u32,
-    ls: &[u32],
-    value: &RefLayout,
-    owned: bool,
-    release: bool,
-) {
-    if ls.is_empty() {
-        return;
-    }
-    if !owned {
-        ref_count(f, m, ls, value, true);
-    }
-    let old = f.load_locals(at, &value.leaves);
-    f.store_locals(at, &value.leaves, ls.iter().copied());
-    if release {
-        let was = f.reason.replace(hd_tir::own::Reason::Overwritten);
-        ref_count(f, m, &old, value, false);
-        f.reason = was;
-    }
 }
 
 /// Gives this allocation its checked descriptor kind. No instruction is

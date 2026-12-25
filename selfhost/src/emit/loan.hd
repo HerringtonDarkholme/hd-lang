@@ -1,10 +1,9 @@
-## Pointer loans and the checks of an access through a `*T`: a port of
-## `crates/hd_wasm/src/emit/borrow.rs`. Every counted object keeps its loans
-## in its descriptor, as Rust's `RefCell` keeps a borrow count beside its
-## value: a count of shared loans and one bit for an exclusive one. A
-## `LoanBegin` takes a loan on each object its site's place crosses, a
-## `LoanClose` ends them, and an access compares the state with the loans
-## the function took itself through the same pointer.
+## Pointer loans and the checks of an access through a `*T`. Every counted
+## object keeps its loans in its descriptor, as Rust's `RefCell` keeps a
+## borrow count beside its value: a count of shared loans and one bit for an
+## exclusive one. A `LoanBegin` takes a loan on each object its site's place
+## crosses, a `LoanClose` ends them, and an access compares the state with
+## the loans the function took itself through the same pointer.
 ##
 ## Which loans are kept, which objects a place crosses and which types a
 ## loan may hold are answers of the link pass (`hd_tir::own::pointer`), and
@@ -355,6 +354,7 @@ pub fn open(
     facts := shared(em)
     find_origins(em, &*facts)
     rows := em.facts.rows[usize(em.sub)].clone()
+    em.steps += u64(rows.len() + facts.counters.len())
     # A closure's check through a pointer it shares compares with the
     # counter even where the closure takes no loan itself.
     for (l, counter) in &facts.counters:
@@ -401,6 +401,7 @@ pub fn open(
         let .Some(p) = b.decode_place(b.a[usize(*site)]) else:
             continue
         found := crossings(em, *site, &p)
+        em.steps += u64(found.steps.len())
         let mut keys = [for s in &found.steps => s.key]
         if em.borrows.lent.contains_key(site):
             match lend(em, *site):
@@ -430,6 +431,8 @@ fn shared(em: &mut Em) -> *Shared:
         },
     )
     em.loans_of[em.body_at] = made
+    # The scans of the body above, three of them.
+    em.steps += u64(3 * em.b.len())
     made
 
 ## The pointer locals whose own loans a counter counts, each with its

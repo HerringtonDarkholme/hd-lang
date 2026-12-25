@@ -39,9 +39,6 @@ pub const CANCELLED: i32 = 8;
 pub const UNWINDING: i32 = 16;
 /// Its cleanup was cut short by `abandon()`.
 pub const ABANDONED: i32 = 32;
-/// Its body left, by completing or by its cancellation: the save area
-/// holds nothing of its own.
-pub const EXITED: i32 = 64;
 /// Frame slots may differ from the running body's locals. Kept separate
 /// from ACTIVE so direct body calls and helper polls do not change the
 /// suspension protocol's reentrancy checks. std.rt.cycle reads this bit.
@@ -144,11 +141,6 @@ pub const fn borrowed_drop(t: hd_base::WasmTarget) -> u64 {
     }
 }
 const HOST_BORROWED: i32 = 256;
-
-/// Room for a host leaf, whose record of `values` has at most eight bytes per leaf.
-pub fn host_frame_capacity(values: usize) -> u32 {
-    LEAF_ARGS + u32::try_from(values).expect("host arguments") * 8
-}
 
 /// Sets bits `bits` in the flags of the task in local `t`.
 pub fn flags_or(f: &mut Func, t: u32, bits: i32) {
@@ -1354,6 +1346,7 @@ const ADDRESS: crate::rt::Counted = crate::rt::Counted::Address {
 /// that may wait, called cold: a leaf frame holding the arguments, laid
 /// out as `area`, taking transferred counts and copying borrowed
 /// arguments as declared by the slot. No handle exists yet (-1).
+#[must_use]
 pub fn host_cold(m: &Module, leaf: &HostLeaf<'_>) -> Func {
     let HostLeaf {
         module,
@@ -1376,40 +1369,6 @@ pub fn host_cold(m: &Module, leaf: &HostLeaf<'_>) -> Func {
     init_host_leaf(&mut f, m, fr, leaf, false);
     f.get(fr);
     f
-}
-
-/// `std.thread`'s wait for its thread's end (`module.rt.thread.running`):
-/// a leaf of `hd:rt` `thread_watch(address, seen)`, whose host waits off
-/// this thread until the word at `address` no longer holds `seen`, and
-/// whose cancel ends that wait. The address is the target's address
-/// class (`ptr`), as Emscripten's `MEMORY64` widens a pointer argument;
-/// `seen` is a 32-bit word on every target. Cost: one frame and one host
-/// operation.
-pub fn thread_watch(ptr: Val) -> Helper {
-    let word = |offset, val: Val, bytes| Leaf {
-        offset,
-        val,
-        bytes,
-        signed: false,
-    };
-    // An address is 8 bytes as an `i64`, 4 as an `i32`.
-    let wide: u8 = if ptr == Val::I64 { 8 } else { 4 };
-    let seen = u32::from(wide);
-    Helper::HostCold {
-        module: "hd:rt".to_owned(),
-        method: "thread_watch".to_owned(),
-        args: vec![HostArg::Scalar(ptr), HostArg::Scalar(Val::I32)],
-        area: Elem {
-            size: seen + 4,
-            leaves: vec![word(0, ptr, wide), word(seen, Val::I32, 4)],
-            counted: crate::rt::Counted::None,
-            parts: Vec::new(),
-            cyclic: false,
-            leaf: false,
-        },
-        counts: Box::default(),
-        res: HostRes::Void,
-    }
 }
 
 pub struct HostLeaf<'a> {
@@ -1610,6 +1569,7 @@ fn host_result(f: &mut Func, res: &HostRes, n: u32) {
 /// for transferred argument counts. Both register the handle with the
 /// current waker. The blocking caller keeps borrowed arguments live
 /// until its drive ends.
+#[must_use]
 pub fn host_drive(m: &Module, blocking: bool, leaf: &HostLeaf<'_>) -> Func {
     let HostLeaf {
         module,
@@ -2101,6 +2061,7 @@ fn cleanup_cancel(m: &Module) -> Func {
 
 /// [`Helper::PendingCold`]: `() -> frame`, a frame that never completes,
 /// for std's `timeout!`.
+#[must_use]
 pub fn pending_cold(m: &Module, results: &[Val]) -> Func {
     let mut f = m.func("rt:pending_cold", vec![], vec![m.ptr()]);
     let fr = new_zeroed(&mut f, m, F_SAVED, None, false);
@@ -2278,7 +2239,7 @@ fn idle_wake(m: &Module) -> Func {
     f.addr_nonzero();
     f.op(Instruction::If(BlockType::Empty));
     // A function value's call: its closure object, then the context of
-    // its empty row, through the code at its offset 0 (`emit/closure.rs`).
+    // its empty row, through the code at its offset 0 (`selfhost/src/emit/closure.hd`).
     f.global_get(Global::IdleHook);
     f.addr_const(0);
     f.global_get(Global::IdleHook);

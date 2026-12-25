@@ -1,12 +1,10 @@
-## Trait values: a port of `crates/hd_wasm/src/emit/dyn_value.rs` and of
-## the dynamic calls of `crates/hd_wasm/src/emit.rs`. A trait value is the
-## address of its data and of its vtable: a slot for each method some call
-## names, then the vtables of its trait's direct supertraits, as rustc lays
-## a trait object's out. A call loads the slot past the supertraits' tables
-## on its way; the walks come with the request, which knows the slots the
-## program keeps. The tables themselves are the link's, so a coercion that
-## makes one names itself, and the merge builds the table there
-## (`unit.TraitTable`).
+## Trait values and dynamic calls. A trait value is the address of its data
+## and of its vtable: a slot for each method some call names, then the
+## vtables of its trait's direct supertraits, as rustc lays a trait object's
+## out. A call loads the slot past the supertraits' tables on its way; the
+## walks come with the request, which knows the slots the program keeps. The
+## tables themselves are the link's, so a coercion that makes one names
+## itself, and the merge builds the table there (`unit.TraitTable`).
 ##
 ## Cost: O(1) lookups a value, plus the steps of each walk.
 use pkg.emit.cell
@@ -48,7 +46,7 @@ fn is_dyn(em: &Em, t: u32) -> bool:
 ## and its vtable, and whether they were loaded.
 struct Found:
     ty: u32
-    ls: List[u32]
+    ls: *List[u32]
     loaded: bool
 
 ## The trait value that value `r`, perhaps through more references, reaches
@@ -60,7 +58,7 @@ fn reached(em: &mut Em, r: u32) -> Result[Found, string]:
             .Some((next, false)) =>
                 # Each thin reference is the address of the next one.
                 m := memory(em, next)?
-                found.ls = em.code.load_locals(found.ls[0], &m.leaves)
+                found.ls = box(em.code.load_locals(found.ls[0], &m.leaves))
                 found.ty = next
                 found.loaded = true
             .Some((next, true)) =>
@@ -80,7 +78,7 @@ fn walk(code: &mut Code, steps: &List[u32]) -> void:
 pub fn call(em: &mut Em, i: u32, to: &DynCall, args: &List[u32]) -> Result[void, string]:
     t := em.ty_of(i)
     results := em.classes_of(t)?
-    through(em, i, to, args, results, .None, to.slot)?
+    through(em, i, to, args, (*results).clone(), .None, to.slot)?
     em.results(i, t)?
     # A method that gives a counted trait value the checker typed as a
     # local reference gives its count too.
@@ -109,12 +107,12 @@ pub fn through(
                 let .Some(why) = operation_reason(em, i, tag.RETAIN, PART_RECEIVER, 0) else:
                     return .Err("a loaded receiver that states no count")
                 was := because(em, why)
-                count_locals(em, &v.ls, v.ty, true)?
+                count_locals(em, v.ls, v.ty, true)?
                 again(em, was)
             em.code.get(v.ls[0])
         .None => em.comp(receiver, 0)?
     for k in 1..args.len():
-        params.extend(em.classes_of(em.ty_of(args[k]))?)
+        params.extend((*em.classes_of(em.ty_of(args[k]))?).clone())
         cold_operand(em, i, k, args[k], to.transfers.get(k).unwrap_or(false), .None)?
     let made: u32? = .None
     match &to.row:
@@ -175,7 +173,7 @@ pub fn cold_operand(
 ## Pushes a copy of value `r` with a count of its own when local `child` is
 ## 0, else zeros (`Em::push_cold_copy`).
 fn copy_once(em: &mut Em, r: u32, child: u32) -> Result[void, string]:
-    copy := [for v in em.classes_of(em.ty_of(r))? => em.code.local(v)]
+    copy := [for v in &*em.classes_of(em.ty_of(r))? => em.code.local(*v)]
     em.code.get(child)
     em.code.addr_op(op.I32_EQZ, op.I64_EQZ)
     em.code.block(op.IF)
@@ -209,7 +207,7 @@ pub fn trait_value(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     m := memory(em, from)?
     held := cell.typed_parts(em, from)?
     cyclic := cell.cyclic_holding(em, from)
-    object := cell.new_object(em, m.size, cell.drop_parts(&m, &held), cyclic, false)
+    object := cell.new_object(em, m.size, cell.drop_parts(m, &held), cyclic, false)
     store_src(em, object, 0, &m.leaves, &.Ref(a))?
     if !held.is_empty():
         em.code.get(object)
@@ -233,7 +231,7 @@ pub fn widen(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
             if v.loaded && retained:
                 # A loaded pair takes its count before the vtable's loads.
                 was := because(em, .Stored)
-                count_locals(em, &v.ls, v.ty, true)?
+                count_locals(em, v.ls, v.ty, true)?
                 again(em, was)
                 em.pre_retained[i] = true
             em.code.get(v.ls[0])
