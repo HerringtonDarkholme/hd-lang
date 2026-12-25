@@ -1,7 +1,7 @@
 ## The inlining lane's passes over their recordings
 ## (`pkg.tir.recording`), by the recorder's name for each.
 use pkg.inline.allocations.{CallMemory, Memory, remove_allocations}
-use pkg.inline.tape.inline_recorded
+use pkg.inline.tape.{inline_recorded, lengths_recorded, literals_recorded, splice_recorded}
 use pkg.inline.dead.{Effects, remove_dead}
 use pkg.inline.unused.drop_unused
 use pkg.tir.body.{Body, Callee}
@@ -73,6 +73,9 @@ pub fn ported(name: string) -> Port?:
                 settle_captures(b)
                 .Ok([])
             )
+        "flag_lengths" => .Some(lengths_recorded)
+        "inline_bound_calls" => .Some(splice_recorded)
+        "inline_local_closures" => .Some(literals_recorded)
         "inline_calls" =>
             .Some(fn(r, b): inline_recorded(r, b, true))
         "inline_calls_dev" =>

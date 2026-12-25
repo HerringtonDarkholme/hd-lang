@@ -11,7 +11,8 @@
 ## per question, and one write of the body per pass run on it.
 use pkg.hash.xxh3.Hash128
 use pkg.inline.driver.inliner
-use pkg.inline.calls.plain_call
+use pkg.inline.calls.{Site, inline_sites, plain_call}
+use pkg.inline.closures.inline_local_closures
 use pkg.inline.flag_fields.{Declared, FactCx, fold, lengths, quiet_address}
 use pkg.inline.flags.is_flag_method
 use pkg.inline.policy.{Policy, Priced}
@@ -44,7 +45,7 @@ use pkg.opt.tag_map
 use pkg.opt.types.Types
 use pkg.own.promote.{promote, read_only_params, read_through_params, returned_param}
 use pkg.own.writes.{Writes, writes_of}
-use pkg.tir.body.{Body, Callee}
+use pkg.tir.body.{Body, Callee, word}
 use pkg.tir.rechoose.Chosen
 use pkg.tir.recording.{Answer, Answers, Recording, question}
 use pkg.tir.wire.write_body
@@ -545,15 +546,13 @@ impl Passing:
         }
         run(&mut cx, b)
 
-## Runs the inliner on one recorded body.
-pub fn inline_recorded(r: &mut Recording, b: &mut Body, release: bool) -> Result[List[u32], string]:
+# A recorded run's tape.
+fn tape_of(r: &mut Recording, release: bool) -> *Tape:
     a := r.answers
-    args := r.answers.given("args").list(&*a)
-    hash := hash_of(&mut r.answers.given("hash"))
-    copy := r.answers.given("sealed_copy").def(&*a)
+    # Only a run with the whole environment holds the `Copy` trait.
+    copy := if a.holds("sealed_copy"): r.answers.given("sealed_copy").def(&*a) else: NONE
     known := box(recorded(a, &mut r.pool, &mut r.paths))
-    let declined: *mut List[string] = box([])
-    tape := box(
+    box(
         Tape {
             a,
             paths: box(r.paths.clone()),
@@ -562,9 +561,18 @@ pub fn inline_recorded(r: &mut Recording, b: &mut Body, release: bool) -> Result
             copy,
             known,
             checked: box({}),
-            declined,
+            declined: box([]),
         },
     )
+
+## Runs the inliner on one recorded body.
+pub fn inline_recorded(r: &mut Recording, b: &mut Body, release: bool) -> Result[List[u32], string]:
+    a := r.answers
+    let mut given = r.answers.given("given")
+    args := given.list(&*a)
+    hash := hash_of(&mut given)
+    tape := tape_of(r, release)
+    known := tape.known
     policy := Policy {
         env: tape,
         passes: box(Passing { t: tape, program: known }),
@@ -572,6 +580,69 @@ pub fn inline_recorded(r: &mut Recording, b: &mut Body, release: bool) -> Result
     }
     let mut work = inliner(policy)
     after := work.inline_calls(&mut r.pool, b, args, hash)
-    match declined.get(0):
+    match tape.declined.get(0):
         .Some(why) => .Err(why)
         .None => .Ok(hash_words(after))
+
+## Folds the lengths of immutable lists in a flag's recorded body.
+pub fn lengths_recorded(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    tape := tape_of(r, true)
+    Passing { t: tape, program: tape.known }.fold_lengths(&mut r.pool, b)
+    match tape.declined.get(0):
+        .Some(why) => .Err(why)
+        .None => .Ok([])
+
+## Copies the recorded sites into their caller.
+pub fn splice_recorded(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    a := r.answers
+    let mut given = r.answers.given("subs")
+    let subs: List[u32]? = if given.some(): .Some(given.sequence()) else: .None
+    let mut given = r.answers.given("sites")
+    let mut sites: List[Site] = []
+    for _ in 0..given.word():
+        call := usize(given.word())
+        let .Some(copy) = a.body_at(usize(given.word()), &mut r.pool, &mut r.paths) else:
+            return .Err("a recorded copy has no wire form")
+        by_value := given.wide()
+        by_ref := given.wide()
+        places := given.wide()
+        callee := given.flag()
+        environment := [for _ in 0..given.word() => (given.word(), given.word())]
+        sites.push(Site { call, copy, by_value, by_ref, places, callee, environment })
+    match inline_sites(b, subs, sites):
+        .Ok(done) =>
+            let mut out: List[u32] = [1, word(done.sites.len())]
+            for yes in &done.sites:
+                out.push(if *yes: 1 else: 0)
+            out.push(word(done.fresh.len()))
+            for row in &done.fresh:
+                out.push(*row)
+            .Ok(out)
+        .Err(why) => .Err("the port failed: $why")
+
+## Copies a recorded body's literals into their calls, each where the
+## recording says it fits.
+pub fn literals_recorded(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    tape := tape_of(r, true)
+    let mut a = r.answers
+    limit := usize(r.answers.given("limit").word())
+    pool := &r.pool
+    paths := &r.paths
+    done := inline_local_closures(b, limit, &Prices { t: tape }, fn(_caller, call, copy):
+        let mut q = question("fits")
+        q.len(call)
+        match write_body(copy, pool, paths):
+            .Some(bytes) => q.body(&*a, &bytes)
+            .None => tape.decline("a literal's code has no wire form")
+        let mut got = a.follow(&q)
+        yes := got.flag()
+        match tape.body_of(&mut got):
+            .Some(after) => *copy = after.clone()
+            .None => pass
+        yes
+    )
+    match (tape.declined.get(0), done):
+        (.Some(why), _) => .Err(why)
+        (_, .Ok(yes)) =>
+            .Ok([1, if yes: 1 else: 0])
+        (_, .Err(why)) => .Err("the port failed: $why")
