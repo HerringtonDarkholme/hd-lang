@@ -1,0 +1,801 @@
+## Where a body's references may point: the origins of each value and
+## local, a port of the solver of `hd_tir::own::frame` (rules 2, 3 and 7),
+## whose module doc gives the rules. Per value and local, the candidate
+## locals it may point into, as the checker solves them but over this
+## body; the candidates that escape; and each instruction's uses of a
+## candidate through what may point into it. `pkg.own.frame` picks the
+## candidates.
+##
+## Cost: a worklist over the body's transfers. A fact only grows, by at
+## most one bit per candidate, and each growth runs only the transfers
+## that read it. A fact keeps only its nonzero words.
+use pkg.own.addresses.{Addresses, address_read, addresses, holds, no_addresses, raw_address}
+use pkg.own.cx.OwnCx
+use pkg.own.origins.{
+    F_DEPENDENCY,
+    F_HELD,
+    F_LOCAL_DEPENDENCY,
+    F_VALUE,
+    NOWHERE,
+    Origins,
+    Worklist,
+    new_worklist,
+    origin_bit,
+    origins_of,
+}
+use pkg.own.shape.{arg_of, keeps_arg, lending_coercion, lending_read, lent_values}
+use pkg.tir.body.{Body, PROJ_DEREF, PROJ_KIND, READ_COPY, READ_MOVE, REF_MUT, is_const, word}
+use pkg.tir.facts.{in_place, local_in_place}
+use pkg.tir.slots.{Operand, Use, operands, slots}
+use pkg.tir.tag.{
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    DROP,
+    INTRINSIC,
+    READ,
+    REF,
+    RETURN,
+    STORE,
+}
+use pkg.tir.topo.{Root, is_await, view}
+use pkg.types.intern.NONE
+
+## One use of a candidate through what may point into it. `drop_only` is a
+## use through raw addresses alone: only the local's drop waits for it.
+pub struct Reached:
+    pub inst: u32
+    pub bit: usize
+    pub drop_only: bool
+
+# A call-loan row: call, argument, origin.
+type LoanRow = (u32, u32, u32)
+
+## The solver's tables for one set of candidates.
+pub struct Reach:
+    ## Per local: its candidate bits.
+    pub bit: List[Origins] = []
+    ## The candidates' locals by bit; `NONE` for a value.
+    pub cands: List[u32] = []
+    # Per value and per local: the candidates it may point into.
+    val: List[Origins] = []
+    held: List[Origins] = []
+    # Per value and per local: the candidates a value read through a
+    # reference lives on, as a borrow of it does.
+    dep: List[Origins] = []
+    ldep: List[Origins] = []
+    ## Root-owner queries only: the local each read's chain starts at.
+    pub read_roots: List[Root] = []
+    pub at: Addresses
+    # The checker's call-loan rows, sorted.
+    loans: List[LoanRow] = []
+    ## The candidates a use lets escape.
+    pub out: Origins = NOWHERE
+    # The candidates no slot of which holds what a store through a pointer
+    # writes.
+    inert: Origins = NOWHERE
+    ## The candidates found frame locals.
+    pub frame: Origins = NOWHERE
+    ## Projected places for a field-liveness query, as (local, place word).
+    pub targets: List[(u32, u32)] = []
+    work: *mut Worklist
+    ## Rule 5's roots: a value whose references are all counted keeps its
+    ## own count of what it points into, so it carries no origin.
+    pub roots: bool = false
+    ## The targets are whole locals.
+    pub whole: bool = false
+    ## Frame cells: a closure points into the locals it shares.
+    pub cells: bool = false
+    ## Frame cells only: the loop round around each local's first store,
+    ## and that store.
+    pub round: List[(u32, u32)] = []
+    pub decl: List[u32] = []
+    ## Insertion's run: a `copy` may still become a borrow.
+    pub undecided: bool = false
+    ## Frame cells only: the local a closure's coercion reads, or `NONE`.
+    pub coerce_src: List[u32] = []
+
+pub fn new_reach() -> Reach:
+    Reach { at: no_addresses(), work: box(new_worklist()) }
+
+# The place word of value `v` when it reads all of a local.
+fn whole_local_read(b: &Body, v: u32) -> u32?:
+    if is_const(v) || usize(v) >= b.len() || b.tags[usize(v)] != READ:
+        return .None
+    w := b.a[usize(v)]
+    p := view(b, w)
+    if p.whole() && p.local().is_some(): .Some(w) else: .None
+
+fn is_call_tag(tag: u8) -> bool:
+    tag == CALL || tag == CALL_VALUE
+
+impl Reach:
+    ## Empties the facts for `b`, keeping the candidates.
+    pub fn clear_facts(&mut self, b: &Body) -> void:
+        self.val = List::filled(b.len(), NOWHERE)
+        self.held = List::filled(b.local_ty.len(), NOWHERE)
+        self.dep = List::filled(b.len(), NOWHERE)
+        self.ldep = List::filled(b.local_ty.len(), NOWHERE)
+
+    ## Makes local `l` the next candidate.
+    pub fn candidate(&mut self, l: u32) -> void:
+        self.bit[usize(l)] = origin_bit(self.cands.len())
+        self.cands.push(l)
+
+    ## Whether the last run found local `l` a frame local.
+    pub fn is_frame(&self, l: usize) -> bool:
+        match self.bit.get(l):
+            .Some(set) => set.meets(&self.frame)
+            .None => false
+
+    # Reads an origin fact, and subscribes the current transfer to it.
+    fn fact(&self, kind: u32, index: usize) -> Origins:
+        let found = self.val.get(index)
+        if kind == F_HELD:
+            found = self.held.get(index)
+        else if kind == F_DEPENDENCY:
+            found = self.dep.get(index)
+        else if kind == F_LOCAL_DEPENDENCY:
+            found = self.ldep.get(index)
+        let .Some(set) = found else:
+            return NOWHERE
+        if self.work.on:
+            let mut work = self.work
+            work.read(kind, index)
+        set
+
+    fn grow_fact(&mut self, kind: u32, index: usize, more: Origins) -> bool:
+        let mut column = &mut self.val
+        if kind == F_HELD:
+            column = &mut self.held
+        else if kind == F_DEPENDENCY:
+            column = &mut self.dep
+        else if kind == F_LOCAL_DEPENDENCY:
+            column = &mut self.ldep
+        if more.is_subset(&column[index]):
+            return false
+        column[index] = column[index].with(more)
+        if self.work.on:
+            self.work.grew(kind, index)
+        true
+
+    # Lets `more` escape; whether the set grew.
+    fn escapes(&mut self, more: Origins) -> bool:
+        if more.is_subset(&self.out):
+            return false
+        self.out = self.out.with(more)
+        true
+
+    ## The candidates value word `v` may point into.
+    pub fn of(&self, v: u32) -> Origins:
+        if is_const(v): NOWHERE else: self.fact(F_VALUE, usize(v))
+
+    # What value `v` lives on or points into.
+    fn lives_on(&self, v: u32) -> Origins:
+        if is_const(v):
+            return NOWHERE
+        dep := self.fact(F_DEPENDENCY, usize(v))
+        dep.with(self.of(v))
+
+    # The candidates whose memory pointer `v` addresses.
+    fn addressed(&self, v: u32) -> Origins:
+        if is_const(v):
+            return NOWHERE
+        value := self.of(v)
+        value.with(self.fact(F_DEPENDENCY, usize(v)))
+
+    # What the candidates `m` hold.
+    fn holdings(&self, m: &Origins) -> Origins:
+        let mut out = NOWHERE
+        for k in m.bits():
+            c := self.cands.get(k).unwrap_or(NONE)
+            if c != NONE:
+                out = out.with(self.fact(F_HELD, usize(c)))
+        out
+
+    # The candidates whose projected field a direct field path from local
+    # `l` may lie in.
+    fn field_mask(&self, b: &Body, l: u32, from: usize, to: usize) -> Origins:
+        let mut found: List[usize] = []
+        for k in 0..self.targets.len():
+            let (local, w) = self.targets[k]
+            if local != l:
+                continue
+            q := view(b, w)
+            let same = true
+            let i: usize = 0
+            while same && from + i < to && q.from + i < q.to:
+                x := b.extra[from + i]
+                if x & PROJ_KIND == PROJ_DEREF:
+                    break
+                same = x == b.extra[q.from + i]
+                i += 1
+            if same:
+                found.push(k)
+        origins_of(&found)
+
+    # The candidates the place at `w` lies in and those the value there may
+    # point into; `.None` for a place no local of the body holds.
+    fn place(&self, b: &Body, w: u32) -> (Origins, Origins)?:
+        p := view(b, w)
+        let mut lies = NOWHERE
+        let mut held = NOWHERE
+        match p.root:
+            .Local(l) =>
+                lies = self.bit[usize(l)]
+                held = self.fact(F_HELD, usize(l))
+            # A read of all of a local is that local's storage, a borrow's,
+            # or a copy sharing its buffer.
+            .Value(v) =>
+                if self.roots:
+                    match self.read_roots[usize(v)]:
+                        .Local(l) => lies = self.bit[usize(l)]
+                        _ => pass
+                else:
+                    match whole_local_read(b, v):
+                        .Some(from) =>
+                            match self.place(b, from):
+                                .Some(found) => lies = found._0
+                                .None => pass
+                        .None => pass
+                held = self.of(v)
+            .Const(_) => pass
+            # The memory a pointer addresses lies in no local's storage, and
+            # holds what the locals the pointer points into hold.
+            .Ptr(v) =>
+                held = self.holdings(&self.addressed(v))
+                match self.at.owner_of(v):
+                    .Some(l) => held = held.with(self.fact(F_HELD, usize(l)))
+                    .None => pass
+            _ => return .None
+        # A direct field reference lends just that field.
+        if !self.targets.is_empty() && !self.whole:
+            match p.root:
+                .Local(l) => lies = lies.within(&self.field_mask(b, l, p.from, p.to))
+                _ => pass
+        for k in p.from..p.to:
+            if b.extra[k] & PROJ_KIND != PROJ_DEREF:
+                continue
+            # Through a reference: where it points, and what is there.
+            if !held.is_empty():
+                lies = held
+                held = self.holdings(&held)
+            else if !self.targets.is_empty():
+                return .Some((lies, held))
+            else:
+                # Through a reference no candidate holds.
+                lies = NOWHERE
+        .Some((lies, held))
+
+    # The locals whose values hold the slot at `w`, as a store into it
+    # reaches them: the root local when no reference lies on the way, and
+    # the candidates a reference on the way points into.
+    fn slot_holders(&self, b: &Body, w: u32) -> (u32, Origins):
+        p := view(b, w)
+        let direct = NONE
+        let mut lies = NOWHERE
+        let mut held = NOWHERE
+        match p.root:
+            .Local(l) =>
+                direct = l
+                lies = self.bit[usize(l)]
+                held = self.fact(F_HELD, usize(l))
+            .Value(v) =>
+                match whole_local_read(b, v):
+                    .Some(from) =>
+                        direct = view(b, from).local().unwrap_or(NONE)
+                        match self.place(b, from):
+                            .Some(found) => lies = found._0
+                            .None => pass
+                    .None => pass
+                held = self.of(v)
+            .Const(_) => pass
+            # A store through a pointer reaches the locals it points into.
+            .Ptr(v) =>
+                direct = self.at.owner_of(v).unwrap_or(NONE)
+                lies = self.addressed(v)
+                held = self.holdings(&self.addressed(v))
+            _ => return (NONE, NOWHERE)
+        for k in p.from..p.to:
+            if b.extra[k] & PROJ_KIND == PROJ_DEREF:
+                direct = NONE
+                lies = held
+                held = self.holdings(&held)
+        (direct, lies)
+
+    # The slots of `direct` and of `holders` now hold what `m` points
+    # into; if no local of the body holds it, that escapes.
+    fn stored(&mut self, direct: u32, holders: Origins, m: Origins) -> bool:
+        let changed = false
+        if direct != NONE:
+            changed = self.hold(direct, m)
+        for k in holders.bits():
+            l := self.cands.get(k).unwrap_or(NONE)
+            if l != NONE && self.hold(l, m):
+                changed = true
+        if direct == NONE && holders.is_empty() && self.escapes(m):
+            changed = true
+        changed
+
+    # Local `l` holds what `m` points into. What it outlives the round of
+    # escapes.
+    fn hold(&mut self, l: u32, m: Origins) -> bool:
+        let mut out = NOWHERE
+        if !self.round.is_empty():
+            for k in m.bits():
+                c := self.cands.get(k).unwrap_or(NONE)
+                if c == NONE:
+                    continue
+                let (first, end) = self.round[usize(c)]
+                made := self.decl[usize(l)]
+                if first != NONE && (made < first || made > end):
+                    out = out.with(origin_bit(k))
+        grew := self.grow_fact(F_HELD, usize(l), m)
+        self.escapes(out) || grew
+
+    ## Reads the checker's call-loan rows and what each candidate's type
+    ## says. Cost: one sort of the rows and one type query a candidate.
+    pub fn prepare(&mut self, b: &Body, cx: *dyn OwnCx) -> void:
+        self.loans = [for r in &b.loan_slots => (r.call, r.arg, r.origin)]
+        self.loans.sort()
+        self.loans.dedup()
+        let mut inert: List[usize] = []
+        for k in 0..self.cands.len():
+            l := usize(self.cands[k])
+            if l >= b.local_ty.len() || holds(cx, b.local_ty[l]):
+                continue
+            if l >= self.at.places.len() || self.at.places[l].is_empty():
+                inert.push(k)
+        self.inert = origins_of(&inert)
+
+    # Whether argument `k` of call `i` lends its own reference to the
+    # call's result: `.None` when the checker gave the result no rows. A
+    # binary search for the call's rows, then a merge of two sorted runs.
+    fn lends_result(&self, i: usize, k: u32) -> bool?:
+        call := word(i)
+        rows := &self.loans
+        end := rows.partition_point(fn(r: &LoanRow) -> bool: r._0 <= call)
+        result := rows.partition_point(fn(r: &LoanRow) -> bool: (r._0, r._1) < (call, NONE))
+        if result >= end:
+            return .None
+        let x = rows.partition_point(fn(r: &LoanRow) -> bool: (r._0, r._1) < (call, k))
+        let y = result
+        while x < end && rows[x]._1 == k && y < end:
+            a := rows[x]._2
+            c := rows[y]._2
+            # `NONE`, no origin, sorts last in each run.
+            if a == NONE || c == NONE:
+                break
+            if a == c:
+                return .Some(true)
+            if a < c:
+                x += 1
+            else:
+                y += 1
+        .Some(false)
+
+    # A call's result points where an argument `&place` does only when the
+    # checker's rows give the two one origin; else it reaches at most what
+    # the place holds, which this gives. `.None` for any other operand.
+    fn unlent_arg(&self, b: &Body, i: usize, op: &Use) -> Origins?:
+        if !is_call_tag(b.tags[i]) || b.tags[usize(op.value)] != REF:
+            return .None
+        k := arg_of(op)?
+        if self.lends_result(i, k) != .Some(false):
+            return .None
+        match self.place(b, b.a[usize(op.value)]):
+            .Some(found) => .Some(found._1)
+            .None => .Some(NOWHERE)
+
+    # What a coercion or a call that lends counted references as local ones
+    # points into: where each reference it reads lies.
+    fn lent_from(&self, b: &Body, cx: *dyn OwnCx, i: usize) -> Origins:
+        let mut m = NOWHERE
+        for v in lent_values(b, cx, i):
+            if b.tags[usize(v)] == READ:
+                match self.place(b, b.a[usize(v)]):
+                    .Some(found) => m = m.with(found._0)
+                    .None => pass
+        m
+
+    # Whether call `i`'s result keeps its own count of all it points to.
+    fn owns_referents(&self, b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+        (
+            !self.cells
+            && is_call_tag(b.tags[i])
+            && (cx.counted_refs_only(b.ty[i]) || cx.function_value(b.ty[i]))
+        )
+
+    # Whether call `i` keeps its argument `k` in its result alone.
+    fn derives_result(&self, b: &Body, cx: *dyn OwnCx, i: usize, k: u32) -> bool:
+        if b.tags[i] != CALL:
+            return false
+        let .Some(c) = b.callee(i) else:
+            return false
+        let derived = k < 256 && cx.call_memory(&c) == .Derive(k)
+        if !derived && cx.plain_result(&c):
+            derived = cx.raw_addresses(&c) == (if k < 32: 1u32 << usize(k) else: 0)
+        derived && holds(cx, b.ty[i]) && !self.owns_referents(b, cx, i)
+
+    # What the value of `i` lives on.
+    fn depends(
+        &self,
+        b: &Body,
+        cx: *dyn OwnCx,
+        i: usize,
+        scratch: &mut List[Operand],
+        ops: &mut List[Use],
+    ) -> Origins:
+        tag := b.tags[i]
+        if tag == READ || tag == REF:
+            mode := b.b[i]
+            # A read that copies or moves its value lives on nothing it was
+            # read from. Until the elision decides it, a `copy` may still
+            # borrow.
+            decided := mode == READ_MOVE || mode == READ_COPY && !self.undecided
+            if tag == READ && decided && !self.cells && !self.at.addr[i]:
+                return NOWHERE
+            p := view(b, b.a[i])
+            root := match p.root:
+                .Local(l) => self.fact(F_LOCAL_DEPENDENCY, usize(l))
+                .Value(v) => self.lives_on(v)
+                _ => NOWHERE
+            # An address read out of a local's own storage lives on that
+            # storage, as one read through a reference to it does.
+            let through = p.has_deref(b)
+            if !through && tag == READ && self.at.addr[i]:
+                through = address_read(b, cx, i)
+                if !through && self.at.viewed[i]:
+                    through = p.local().is_some()
+            if !through:
+                return root
+            match self.place(b, b.a[i]):
+                .Some(found) => return root.with(found._0)
+                .None => return root
+        if tag == COERCE:
+            value := self.lives_on(b.a[i])
+            return value.with(self.lent_from(b, cx, i))
+        if tag == STORE || tag == BREAK || self.owns_referents(b, cx, i):
+            return NOWHERE
+        if !holds(cx, b.ty[i]) && !self.at.addr[i]:
+            return NOWHERE
+        # A value that may hold a reference, made from others, lives on what
+        # they live on; so does arithmetic on an address.
+        operands(b, i, scratch, ops)
+        let mut m = NOWHERE
+        for k in 0..ops.len():
+            match self.unlent_arg(b, i, &ops[k]):
+                .Some(held) => m = m.with(held)
+                .None => m = m.with(self.lives_on(ops[k].value))
+        m = m.with(self.lent_from(b, cx, i))
+        slots(b, i, scratch)
+        for k in 0..scratch.len():
+            if scratch[k].slot.is_block():
+                m = m.with(self.lives_on(scratch[k].value))
+        m
+
+    ## Runs instruction `i`'s transfer: whether a set grew.
+    pub fn step(
+        &mut self,
+        b: &Body,
+        cx: *dyn OwnCx,
+        i: usize,
+        scratch: &mut List[Operand],
+        ops: &mut List[Use],
+    ) -> bool:
+        tag := b.tags[i]
+        if self.roots:
+            if cx.counted_refs_only(b.ty[i]):
+                return false
+            if is_call_tag(tag) && cx.counted(b.ty[i]) && !holds(cx, b.ty[i]):
+                return false
+        d := self.depends(b, cx, i, scratch, ops)
+        let changed = self.grow_fact(F_DEPENDENCY, i, d)
+        if tag == BREAK:
+            x := b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
+            if x != NONE && usize(x) < self.dep.len():
+                m := self.lives_on(b.b[i])
+                if self.grow_fact(F_DEPENDENCY, usize(x), m):
+                    changed = true
+        # What a local holds never keeps the local itself alive.
+        if tag == STORE:
+            match local_in_place(b, b.a[i]):
+                .Some(l) =>
+                    own := self.bit[usize(l)]
+                    m := self.lives_on(b.b[i]).without(&own)
+                    if self.grow_fact(F_LOCAL_DEPENDENCY, usize(l), m):
+                        changed = true
+                .None => pass
+        self.points(b, cx, i, scratch, ops) || changed
+
+    # The rest of the transfer: what a value or a local may point into.
+    fn points(
+        &mut self,
+        b: &Body,
+        cx: *dyn OwnCx,
+        i: usize,
+        scratch: &mut List[Operand],
+        ops: &mut List[Use],
+    ) -> bool:
+        a := b.a[i]
+        w := b.b[i]
+        tag := b.tags[i]
+        if tag == REF:
+            # A frame cell's reference to an element takes what is there.
+            m := match self.place(b, a):
+                .Some(found) =>
+                    if self.cells: found._0.with(found._1) else: found._0
+                .None => NOWHERE
+            return self.grow_fact(F_VALUE, i, m)
+        if tag == COERCE && (lending_coercion(b, cx, i) || self.cells && b.closure_to_fn(i)):
+            let mut m = self.lent_from(b, cx, i)
+            m = m.with(self.of(a))
+            # A closure's object points into the local whose value it copies.
+            if self.cells:
+                l := self.coerce_src.get(i).unwrap_or(NONE)
+                if l != NONE:
+                    m = m.with(self.bit[usize(l)])
+            return self.grow_fact(F_VALUE, i, m)
+        if tag == READ && holds(cx, b.ty[i]):
+            let .Some(found) = self.place(b, a) else:
+                return false
+            m := if lending_read(b, cx, i): found._0.with(found._1) else: found._1
+            return self.grow_fact(F_VALUE, i, m)
+        if tag == STORE:
+            m := self.of(w)
+            if m.is_empty():
+                return false
+            let (direct, holders) = self.slot_holders(b, a)
+            # Only a candidate whose value may hold a reference can hold
+            # what is stored. When none can, the slot is elsewhere, and the
+            # store keeps its old holders.
+            typed := holders.without(&self.inert)
+            kept := if direct != NONE || !typed.is_empty(): typed else: holders
+            return self.stored(direct, kept, m)
+        if tag == CLOSURE:
+            return self.closure(b, i)
+        if tag == BREAK:
+            m := self.of(w)
+            x := b.label_inst.get(usize(a)).unwrap_or(NONE)
+            if x == NONE || usize(x) >= self.val.len():
+                return false
+            return self.grow_fact(F_VALUE, usize(x), m)
+        operands(b, i, scratch, ops)
+        let mut m = NOWHERE
+        let mut consumed = NOWHERE
+        for k in 0..ops.len():
+            o := self.of(ops[k].value)
+            if ops[k].role == .Consume:
+                consumed = consumed.with(o)
+            match self.unlent_arg(b, i, &ops[k]):
+                .Some(held) => m = m.with(held)
+                .None => m = m.with(o)
+        # A result that depends on a counted reference the call lends points
+        # where that reference lies.
+        if is_call_tag(tag):
+            m = m.with(self.lent_from(b, cx, i))
+        # An awaited call lends its arguments until it returns, but frame
+        # planning keeps a candidate whose reference is awaited in its cell.
+        call := is_call_tag(tag) || is_await(tag) && !self.targets.is_empty()
+        if tag == RETURN || is_await(tag) && !call:
+            return self.escapes(m)
+        let changed = false
+        if self.cells:
+            changed = self.kept_by(b, cx, i, ops)
+        if call && self.passed(b, cx, i, ops):
+            changed = true
+        if !holds(cx, b.ty[i]) || self.owns_referents(b, cx, i):
+            if !is_call_tag(tag) && tag != DROP && self.escapes(consumed):
+                changed = true
+            return changed
+        slots(b, i, scratch)
+        for k in 0..scratch.len():
+            if scratch[k].slot.is_block():
+                m = m.with(self.of(scratch[k].value))
+        # A call's result may point wherever its arguments reach, so it
+        # takes what the locals it points into hold, to a fixed point.
+        if call:
+            for k in 0..ops.len():
+                if self.at.addr[usize(ops[k].value)]:
+                    m = m.with(self.addressed(ops[k].value))
+            while true:
+                more := self.holdings(&m).without(&m)
+                if more.is_empty():
+                    break
+                m = m.with(more)
+        self.grow_fact(F_VALUE, i, m) || changed
+
+    fn closure(&mut self, b: &Body, i: usize) -> bool:
+        rec := usize(b.b[i]) + 1
+        start := usize(b.extra[rec])
+        end := start + usize(b.extra[rec + 1])
+        let mut m = NOWHERE
+        for c in start..end:
+            m = m.with(self.fact(F_HELD, usize(b.cap_local[c])))
+        if !self.cells:
+            # The closure points where the references it captured do.
+            return self.grow_fact(F_VALUE, i, m)
+        # A frame cell's closure captured by another escapes; the closure
+        # points into the cells it shares and the locals it copies.
+        let mut cells = NOWHERE
+        for c in start..end:
+            cells = cells.with(self.bit[usize(b.cap_local[c])])
+        grew := self.escapes(m)
+        self.grow_fact(F_VALUE, i, cells) || grew
+
+    # What a frame cell's closure is passed to may keep it.
+    fn kept_by(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &List[Use]) -> bool:
+        tag := b.tags[i]
+        let changed = false
+        for op in ops:
+            let kept = tag == INTRINSIC
+            if is_call_tag(tag):
+                match arg_of(op):
+                    .Some(k) => kept = keeps_arg(b, cx, i, k) && !self.derives_result(b, cx, i, k)
+                    .None => pass
+            if kept:
+                o := self.of(op.value)
+                if self.escapes(o):
+                    changed = true
+        changed
+
+    # A call may store what its other arguments point into through a
+    # `&mut` of a local whose type holds a reference, so that local holds
+    # them.
+    fn passed(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &List[Use]) -> bool:
+        tag := b.tags[i]
+        let changed = false
+        for op in ops:
+            v := usize(op.value)
+            made := b.tags[v] == REF
+            writes := if made: b.b[v] & REF_MUT != 0 else: cx.mutable_ref(b.ty[v])
+            if !writes:
+                continue
+            let mut others = NOWHERE
+            for o in ops:
+                if o.value == op.value:
+                    continue
+                if !made && !cx.holds_ref(b.ty[usize(o.value)]):
+                    continue
+                if tag == CALL && !may_store(b, cx, i, op, o):
+                    continue
+                others = others.with(self.of(o.value))
+            if others.is_empty():
+                continue
+            for k in self.of(op.value).bits():
+                l := usize(self.cands[k])
+                if holds(cx, b.local_ty[l]) && self.grow_fact(F_HELD, l, others):
+                    changed = true
+            if !made:
+                continue
+            match local_in_place(b, b.a[v]):
+                .Some(local) =>
+                    l := usize(local)
+                    if holds(cx, b.local_ty[l]) && self.grow_fact(F_HELD, l, others):
+                        changed = true
+                .None => pass
+        changed
+
+    ## Solves by worklist, then lets what each sub-body returns escape.
+    pub fn solve(&mut self, b: &Body, cx: *dyn OwnCx) -> void:
+        let mut scratch: List[Operand] = []
+        let mut ops: List[Use] = []
+        self.work.begin(b.len(), b.local_ty.len())
+        while true:
+            let .Some(i) = self.work.next() else:
+                break
+            self.step(b, cx, i, &mut scratch, &mut ops)
+        self.escape_exits(b)
+
+    ## Solves by rounds over the body in order, as `frame::analyze` does.
+    pub fn solve_in_rounds(&mut self, b: &Body, cx: *dyn OwnCx) -> void:
+        let mut scratch: List[Operand] = []
+        let mut ops: List[Use] = []
+        let changed = true
+        while changed:
+            changed = false
+            for i in 0..b.len():
+                if self.step(b, cx, i, &mut scratch, &mut ops):
+                    changed = true
+        self.escape_exits(b)
+
+    # A returned value outlives the body.
+    fn escape_exits(&mut self, b: &Body) -> void:
+        for r in &b.sub_root:
+            m := self.val.get(usize(*r)).unwrap_or(NOWHERE)
+            self.escapes(m)
+
+    ## The candidates instruction `i` uses through what may point into
+    ## them, and those it reaches through raw addresses alone.
+    pub fn used_at(
+        &self,
+        b: &Body,
+        cx: *dyn OwnCx,
+        i: usize,
+        scratch: &mut List[Operand],
+        ops: &mut List[Use],
+    ) -> (Origins, Origins):
+        let mut access = NOWHERE
+        let mut raw = NOWHERE
+        tag := b.tags[i]
+        if tag == READ || tag == STORE || tag == REF:
+            match view(b, b.a[i]).local():
+                .Some(l) =>
+                    access = self.fact(F_HELD, usize(l))
+                    lives := self.fact(F_LOCAL_DEPENDENCY, usize(l))
+                    if !lives.is_empty():
+                        if raw_address(cx, b.local_ty[usize(l)]):
+                            raw = lives
+                        else:
+                            access = access.with(lives)
+                .None => pass
+        operands(b, i, scratch, ops)
+        for k in 0..ops.len():
+            v := usize(ops[k].value)
+            access = access.with(self.of(ops[k].value))
+            lives := self.fact(F_DEPENDENCY, v)
+            if lives.is_empty():
+                continue
+            if b.tags[v] != REF && b.tags[v] != COERCE && raw_address(cx, b.ty[v]):
+                raw = raw.with(lives)
+            else:
+                access = access.with(lives)
+        if raw.is_empty():
+            return (access, raw)
+        (access.with(raw), raw.without(&access))
+
+# Whether call `i` may store what argument `from` points into through
+# argument `into`.
+fn may_store(b: &Body, cx: *dyn OwnCx, i: usize, into: &Use, from: &Use) -> bool:
+    let .Some(x) = arg_of(into) else:
+        return true
+    let .Some(y) = arg_of(from) else:
+        return true
+    match b.callee(i):
+        .Some(c) => cx.stores_arg(&c, usize(x), usize(y))
+        .None => true
+
+## The uses of what may point into each of `targets`, (local, place word),
+## then into each of `values`, by bit in that order, onto `out`. A value
+## target is a root value whose own parts are read in place, so what lives
+## on it starts from the value.
+pub fn origin_uses(
+    b: &Body,
+    cx: *dyn OwnCx,
+    t: &mut Reach,
+    targets: List[(u32, u32)],
+    values: &List[u32],
+    out: &mut List[Reached],
+) -> void:
+    t.out = NOWHERE
+    if targets.is_empty() && values.is_empty():
+        return
+    t.bit = List::filled(b.local_ty.len(), NOWHERE)
+    t.cands = []
+    t.frame = NOWHERE
+    for k in 0..targets.len():
+        l := usize(targets[k]._0)
+        t.bit[l] = t.bit[l].with(origin_bit(k))
+        t.cands.push(targets[k]._0)
+    first := targets.len()
+    t.targets = targets
+    t.clear_facts(b)
+    # A value has no local, so no slot holds it.
+    for j in 0..values.len():
+        t.cands.push(NONE)
+        t.grow_fact(F_DEPENDENCY, usize(values[j]), origin_bit(first + j))
+    # Root selection has already computed the addresses.
+    if !t.roots:
+        t.at = addresses(b, cx)
+    t.prepare(b, cx)
+    t.solve(b, cx)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        if b.tags[i] == DROP:
+            continue
+        let (used, raw) = t.used_at(b, cx, i, &mut scratch, &mut ops)
+        for k in used.bits():
+            out.push(Reached { inst: word(i), bit: k, drop_only: raw.contains(k) })

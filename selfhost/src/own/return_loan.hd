@@ -1,0 +1,242 @@
+## The borrowed result convention: a port of `hd_tir::own::return_loan`.
+use pkg.own.cx.OwnCx
+use std.collections.Set
+use pkg.tir.body.{
+    Body,
+    KIND_DERIVE_INSTANCE,
+    KIND_FN,
+    RETURN_BORROWED,
+    RETURN_CANCELLED,
+    S_BORROWED_RESULT,
+    is_const,
+    word,
+}
+use pkg.tir.exits.{owned_guard, param_flag_starts}
+use pkg.tir.facts.params
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{CALL, DROP, FLAG_CLEAR, FLAG_SET, OPS_A, OP_PLACE, READ, REF, RETURN, STORE}
+use pkg.tir.topo.{Topology, view}
+use pkg.tir.verify.VerifyError
+use pkg.types.intern.NONE
+use pkg.types.pool.NEVER
+
+## Forwards address uses of a returned-argument call to that argument,
+## keeping the call and its effects (LLVM `InstCombine`'s `returned` rule).
+## One pass in SSA order makes call chains canonical; each shared place is
+## copied once. Cleanup still names the call result, whose loan lifetime is
+## independent.
+pub fn forward_places(b: &mut Body, cx: *dyn OwnCx) -> void:
+    if !b.tags.contains(&CALL):
+        return
+    let mut sources: List[u32] = [for i in 0..b.len() => word(i)]
+    let found = false
+    for i in 0..b.len():
+        if b.tags[i] != CALL:
+            continue
+        let .Some(callee) = b.callee(i) else:
+            continue
+        let .Some(k) = cx.returned_loan(&callee) else:
+            continue
+        if usize(k) >= b.record_len(b.b[i]):
+            continue
+        arg := b.extra[usize(b.b[i]) + 1 + usize(k)]
+        # Exact types keep the meaning of every field projection.
+        if !is_const(arg) && usize(arg) < i && b.ty[usize(arg)] == b.ty[i]:
+            sources[i] = sources[usize(arg)]
+            found = true
+    if !found:
+        return
+    let mut places: Map[u32, u32] = {}
+    for i in 0..b.len():
+        if b.tags[i] != READ && b.tags[i] != REF && b.tags[i] != STORE:
+            continue
+        old := b.a[i]
+        let .Some(value) = view(b, old).value() else:
+            continue
+        source := sources[usize(value)]
+        if source == value:
+            continue
+        match places.get(&old).copied():
+            .Some(at) => b.a[i] = at
+            .None =>
+                let mut words = b.record(old)
+                words[1] = source
+                at := push_record(b, &words)
+                places[old] = at
+                b.a[i] = at
+
+## Whether the body's result is borrowed.
+pub fn borrowed_result(b: &Body) -> bool:
+    !b.sub_flags.is_empty() && b.sub_flags[0] & S_BORROWED_RESULT != 0
+
+# The parameter that forwarded values read, as [`forwarded_parameter`]
+# collects it.
+struct Forwarded:
+    source: u32 = NONE
+    # Per value: it is on the way from the parameter to a result, and how
+    # many results and links read it.
+    on: List[bool]
+    reads: List[u32]
+
+impl Forwarded:
+    # Follows a result's `value` to its read of a parameter; false when it
+    # forwards none, or another than an earlier result. Each link settles
+    # once.
+    fn accept(&mut self, b: &Body, value: u32) -> bool:
+        let v = value
+        while !is_const(v):
+            i := usize(v)
+            self.reads[i] += 1
+            if self.on[i]:
+                return true
+            if b.tags[i] == READ:
+                p := view(b, b.a[i])
+                l := p.local().unwrap_or(NONE)
+                if l == NONE || !p.whole() || self.source != NONE && self.source != l:
+                    return false
+                self.source = l
+                self.on[i] = true
+                return true
+            if !b.same_value_coercion(i):
+                return false
+            self.on[i] = true
+            v = b.a[i]
+        false
+
+## The parameter local that every return forwards and nothing else uses,
+## which the borrowed result convention needs (`parameter`). A drop under
+## the parameter's own flag never runs, since each caller lends it.
+pub fn forwarded_parameter(b: &Body, topo: &Topology) -> u32?:
+    if b.kind != KIND_FN && b.kind != KIND_DERIVE_INSTANCE || b.sub_root.is_empty():
+        return .None
+    let mut f = Forwarded { on: List::filled(b.len(), false), reads: List::filled(b.len(), 0) }
+    root := usize(b.sub_root[0])
+    if b.b[root] != NONE:
+        if !f.accept(b, b.b[root]):
+            return .None
+    else if b.ty[root] != u32(NEVER):
+        return .None
+    for i in 0..b.len():
+        if b.tags[i] == RETURN && topo.sub[i] == 0 && !f.accept(b, b.a[i]):
+            return .None
+    source := f.source
+    if source == NONE || b.cap_local.contains(&source) || !params(b).contains(&source):
+        return .None
+    starts := param_flag_starts(b)
+    let mut uses: List[u32] = List::filled(b.len(), 0)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if OPS_A[usize(tag)] == OP_PLACE && view(b, b.a[i]).root == .Local(source):
+            lent := tag == DROP && lent_drop(b, topo, &starts, source, i)
+            if !(tag == READ && f.on[i] || tag == FLAG_SET || tag == FLAG_CLEAR || lent):
+                return .None
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            if op.role != .Dropped && !is_const(op.value):
+                uses[usize(op.value)] += 1
+    for i in 0..b.len():
+        if f.on[i] && uses[i] != f.reads[i]:
+            return .None
+    .Some(source)
+
+## Whether `Drop` `i` of `source`, the parameter a borrowed result
+## forwards, never runs: every caller lends that parameter, so the
+## `ParamOwned` that elaboration writes around the drop is false.
+pub fn lent_drop(
+    b: &Body,
+    topo: &Topology,
+    starts: &Set[(u32, u32)],
+    source: u32,
+    i: usize,
+) -> bool:
+    if !borrowed_result(b) || b.tags[i] != DROP:
+        return false
+    p := view(b, b.a[i])
+    p.whole() && p.local() == .Some(source) && owned_guard(b, topo, i, source, starts)
+
+## Invariant 23: a borrowed result forwards a counted `Copy` parameter
+## with no `Drop`, whose storage and lifetime stay valid for the call, and
+## only the root's returns carry the marker.
+pub fn verify_result(
+    b: &Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    errs: &mut List[VerifyError],
+) -> void:
+    lent := borrowed_result(b)
+    if lent:
+        let valid = false
+        match forwarded_parameter(b, topo):
+            .Some(l) =>
+                ty := b.local_ty[usize(l)]
+                valid = cx.counted(ty) && cx.copies(ty) == .Yes && cx.holds_drop(ty) == .No
+            .None => pass
+        if !valid:
+            what := "a borrowed result does not forward a counted `Copy` parameter without `Drop`"
+            errs.push(VerifyError { invariant: 23, inst: b.sub_root[0], what })
+    for i in 0..b.len():
+        if b.tags[i] != RETURN || b.b[i] == RETURN_CANCELLED:
+            continue
+        expected := if lent && topo.sub[i] == 0: RETURN_BORROWED else: NONE
+        if b.b[i] != expected:
+            what := "a return's ownership mode differs from its function result"
+            errs.push(VerifyError { invariant: 23, inst: word(i), what })
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.own.draft.{ONCE, TEXT, draft, facts}
+    use pkg.tir.body.READ_COPY
+    use pkg.tir.tag.C_IDENTITY
+    use pkg.tir.topo.topology
+
+    # `return p`, through `links` conversions, with another use of `p` or
+    # of its read.
+    fn passes_on(links: usize, ty: u32, reads_again: bool, uses_again: bool) -> Body:
+        let mut d = draft()
+        p := d.param(ty)
+        let v = d.b.get(p, READ_COPY, ty, 1)
+        if uses_again:
+            d.look(v)
+        for _ in 0..links:
+            v = d.coerce(C_IDENTITY, v, ty)
+        if reads_again:
+            d.look(d.copy(p, ty))
+        _ := d.b.emit(RETURN, v, NONE, u32(NEVER), 1)
+        let mut b = d.body()
+        b.b[usize(b.sub_root[0])] = NONE
+        b.ty[usize(b.sub_root[0])] = u32(NEVER)
+        b
+
+    fn marked(b: Body, body: bool, returns: bool) -> List[string]:
+        let mut b = b
+        if body:
+            b.sub_flags[0] |= S_BORROWED_RESULT
+        for i in 0..b.len():
+            if b.tags[i] == RETURN && returns:
+                b.b[i] = RETURN_BORROWED
+        let mut errs: List[VerifyError] = []
+        verify_result(&b, &topology(&b), facts(), &mut errs)
+        [for e in errs => e.what]
+
+    it("a result forwards a parameter that nothing else uses"):
+        for links in [0, 1, 40]:
+            for other in [0, 1, 2]:
+                b := passes_on(links, TEXT, other == 1, other == 2)
+                found := forwarded_parameter(&b, &topology(&b))
+                assert(found.is_some() == (other == 0), "$links links, use $other")
+
+    it("a borrowed result has its marker on the body and its returns"):
+        sound := fn(): passes_on(1, TEXT, false, false)
+        assert_equal(marked(sound(), true, true), [])
+        assert_equal(marked(sound(), false, false), [])
+        differs := ["a return's ownership mode differs from its function result"]
+        assert_equal(marked(sound(), true, false), differs.clone())
+        assert_equal(marked(sound(), false, true), differs)
+
+    it("a borrowed result is a parameter that copies"):
+        why := ["a borrowed result does not forward a counted `Copy` parameter without `Drop`"]
+        assert_equal(marked(passes_on(1, ONCE, false, false), true, true), why.clone())
+        assert_equal(marked(passes_on(1, TEXT, true, false), true, true), why)

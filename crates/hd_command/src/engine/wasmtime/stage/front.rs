@@ -192,6 +192,15 @@ impl FrontStage {
         Ok(FrontStage { stage, ops })
     }
 
+    /// Starts an instance whose first job is `settings`, which gives
+    /// nothing.
+    pub(crate) fn start_with(&self, settings: Vec<u8>) -> Result<Running, String> {
+        let mut running = self.start()?;
+        let none = Given::Unit(Box::default());
+        running.run(settings, none, &mut |_| Vec::new())?;
+        Ok(running)
+    }
+
     /// Starts an instance, which waits for its first job.
     pub(crate) fn start(&self) -> Result<Running, String> {
         let (jobs, next) = channel::<Job>();

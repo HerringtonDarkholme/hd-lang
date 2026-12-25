@@ -1,0 +1,225 @@
+## Late operand reads: a port of `hd_tir::own::late`. A call's or a
+## construction's operand that reads a local's place, or takes a reference
+## to it, moves to just before its consumer when a later operand reads the
+## same local and nothing between can change it, so
+## `m.at(m.infos[i].position)` moves `m` instead of copying it. A shared
+## reference between them is a read, as in Swift's
+## `CanonicalizeOSSALifetime`. A place behind a dereference stays: a call
+## may change it.
+##
+## Cost: one pass, and for each operand that reads a local the instructions
+## between it and its consumer, as in the Rust pass.
+use pkg.own.cx.OwnCx
+use pkg.own.places.{may_alias_storage, read_roots, root_local}
+use pkg.own.shape.tracked
+use pkg.tir.body.{Body, CAP_COPY, READ_COPY, REF_MUT, word}
+use pkg.tir.facts.{only_fields, shares}
+use pkg.tir.slots.{Loc, Operand, Use, operands}
+use pkg.tir.splice.{Insert, edits}
+use pkg.tir.tag.{
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    I_STR_CONCAT,
+    I_STR_EQ,
+    I_STR_INDEX,
+    I_TAG_MAP,
+    INTRINSIC,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    READ,
+    REF,
+    STORE,
+}
+use pkg.tir.topo.{Root, is_await, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.VOID
+
+struct Tables:
+    # The root of each read's chain, once a read is checked.
+    roots: List[Root] = []
+    # Per local, once a candidate needs it: its `&mut`s and shared captures.
+    reach: List[u32] = []
+
+fn takes(tag: u8) -> bool:
+    (
+        tag == CALL
+        || tag == CALL_VALUE
+        || tag == INTRINSIC
+        || tag == NEW_STRUCT
+        || tag == NEW_VARIANT
+        || tag == NEW_TUPLE
+    )
+
+pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    let mut t = Tables {}
+    let mut uses: List[u32] = []
+    # Per instruction, the `LoanBegin` that names it.
+    let mut lent: List[u32] = []
+    let mut found: List[(u32, u32, Loc)] = []
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    n := b.len()
+    for i in 0..n:
+        if !takes(b.tags[i]):
+            continue
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            v := usize(op.value)
+            taken := match op.role:
+                .Arg(_) => true
+                .Consume => true
+                _ => false
+            if !taken || v >= i || !tracked(b, cx, v):
+                continue
+            let .Some(l) = field_path_local(b, v) else:
+                continue
+            if !clear_between(b, l, v, i, &mut t):
+                continue
+            if uses.is_empty():
+                uses = count_uses(b)
+                lent = List::filled(n, NONE)
+                for x in 0..n:
+                    if b.tags[x] == LOAN_BEGIN:
+                        lent[usize(b.a[x])] = word(x)
+            if uses[v] == 1:
+                found.push((word(v), word(i), op.at))
+    if found.is_empty():
+        return .Ok(())
+    topo := topology(b)
+    let mut ed = edits()
+    # A moved read's loan moves with it, and the begin's closes follow.
+    let mut closes: Map[u32, List[u32]] = {}
+    if found.any(fn(f: &(u32, u32, Loc)) -> bool: lent[usize(f._0)] != NONE):
+        for x in 0..n:
+            if b.tags[x] == LOAN_CLOSE:
+                closes.get_or_insert(b.a[x], []).push(word(x))
+    for (v, i, at) in &found:
+        x := usize(v)
+        c := usize(i)
+        if topo.blk[x] == NONE || topo.blk[x] != topo.blk[c]:
+            continue
+        e := ed.insert(
+            Insert {
+                block: topo.blk[c],
+                pos: topo.pos[c],
+                tag: b.tags[x],
+                a: b.a[x],
+                b: b.b[x],
+                ty: b.ty[x],
+                syn: b.syn[x],
+            },
+        )
+        ed.rewrite(i, at, e)
+        ed.remove(v)
+        begin := lent[x]
+        if begin == NONE:
+            continue
+        moved := ed.insert(
+            Insert {
+                block: topo.blk[c],
+                pos: topo.pos[c],
+                tag: LOAN_BEGIN,
+                a: word(n) + e,
+                b: b.b[usize(begin)],
+                ty: VOID,
+                syn: b.syn[usize(begin)],
+            },
+        )
+        ed.remove(begin)
+        match closes.get(&begin):
+            .Some(rows) =>
+                for close in rows:
+                    b.a[usize(*close)] = word(n) + moved
+            .None => pass
+    _ := ed.apply(b, &topo)?
+    .Ok(())
+
+# The local whose place `Read copy` or `Ref` `v` names, when the place is
+# the local or a field path of it.
+fn field_path_local(b: &Body, v: usize) -> u32?:
+    if b.tags[v] != REF && !(b.tags[v] == READ && b.b[v] == READ_COPY):
+        return .None
+    p := view(b, b.a[v])
+    l := p.local()?
+    if only_fields(b, &p): .Some(l) else: .None
+
+fn count_uses(b: &Body) -> List[u32]:
+    let mut uses: List[u32] = List::filled(b.len(), 0)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            uses[usize(op.value)] += 1
+    uses
+
+fn mut_ref(b: &Body, x: usize) -> bool:
+    b.tags[x] == REF && b.b[x] & REF_MUT != 0
+
+# Whether the instructions strictly between `v` and its consumer `i` read
+# local `l` where `v`'s place overlaps, so `v` is not its last access, and
+# none of them can change `l`. When a `&mut` or a shared capture elsewhere
+# in the body may reach `l`, no call or store at all.
+fn clear_between(b: &Body, l: u32, v: usize, i: usize, t: &mut Tables) -> bool:
+    if t.roots.is_empty():
+        t.roots = read_roots(b)
+    source := view(b, b.a[v])
+    let reads = false
+    let writes = false
+    for x in v + 1..i:
+        tag := b.tags[x]
+        if tag == READ || (tag == REF && !mut_ref(b, x)):
+            other := view(b, b.a[x])
+            # A read rooted through another value may reach the whole local.
+            if other.local() == .Some(l):
+                reads = reads || may_alias_storage(b, &source, &other)
+            else:
+                reads = reads || root_local(b, &t.roots, b.a[x]) == .Some(l)
+        else if tag == STORE || tag == REF:
+            if root_local(b, &t.roots, b.a[x]) == .Some(l):
+                return false
+            writes = writes || tag == STORE
+        else if tag == CLOSURE:
+            at := usize(b.b[x]) + 1
+            from := usize(b.extra[at])
+            for c in from..from + usize(b.extra[at + 1]):
+                if b.cap_local[c] == l:
+                    if b.cap_mode.get(c) != .Some(CAP_COPY):
+                        return false
+                    reads = true
+        else if tag == INTRINSIC:
+            op := b.a[x]
+            if op != I_STR_INDEX && op != I_STR_CONCAT && op != I_STR_EQ && op != I_TAG_MAP:
+                return false
+        else if tag == CALL || tag == CALL_VALUE:
+            writes = true
+        else if is_await(tag):
+            return false
+    if !reads:
+        return false
+    if !writes:
+        return true
+    if t.reach.is_empty():
+        t.reach = count_reach(b, &t.roots)
+    t.reach[usize(l)] == (if mut_ref(b, v): 1 else: 0)
+
+# Per local, the `&mut`s rooted at it and its shared captures: whatever may
+# change it through memory.
+fn count_reach(b: &Body, roots: &List[Root]) -> List[u32]:
+    let mut reach: List[u32] = List::filled(b.local_ty.len(), 0)
+    for x in 0..b.len():
+        if mut_ref(b, x):
+            match root_local(b, roots, b.a[x]):
+                .Some(l) => reach[usize(l)] += 1
+                .None => pass
+        else if b.tags[x] == CLOSURE:
+            at := usize(b.b[x]) + 1
+            from := usize(b.extra[at])
+            for c in from..from + usize(b.extra[at + 1]):
+                if c < b.cap_mode.len() && shares(b.cap_mode[c]):
+                    reach[usize(b.cap_local[c])] += 1
+    reach

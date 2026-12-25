@@ -1,0 +1,230 @@
+## Small function bodies for the ownership passes' tests, over the types of
+## [`facts`].
+use std.ops.FnMut
+use pkg.own.cx.OwnCx
+use pkg.own.test_cx.TestCx
+use pkg.tir.body.{BARE_LOCAL, Body, CAP_COPY, L_PARAM, Place, Proj, READ_COPY}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{AWAIT, BREAK, CLOSURE, DROP, IF, PROVIDER_GET, READ, REF, SCOPE, STORE}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, STRING, VOID}
+
+pub let TEXT: u32 = u32(STRING)
+let NOTHING: u32 = u32(VOID)
+## A struct of two strings, an enum with a string payload, and a type no
+## instance copies.
+pub let PAIR: u32 = 1_000_000
+pub let MAYBE: u32 = 1_000_001
+pub let ONCE: u32 = 1_000_002
+## A pair with a `Drop` of its own, and a struct that holds one.
+pub let HOOKED: u32 = 1_000_003
+pub let HOLDER: u32 = 1_000_004
+pub let POINTER: u32 = 1_000_005
+
+pub fn facts() -> *dyn OwnCx:
+    box(table())
+
+## [`facts`], where [`Draft.eat`] takes its argument's count and `MAYBE`'s
+## variant 0 holds its string.
+pub fn taking() -> *dyn OwnCx:
+    let mut cx = table()
+    cx.takes = [9]
+    cx.types[(MAYBE, 0)] = [TEXT]
+    cx.types[(MAYBE, 1)] = []
+    box(cx)
+
+## The facts themselves, to change.
+pub fn table() -> TestCx:
+    TestCx {
+        counted: [TEXT, PAIR, MAYBE, HOOKED, HOLDER, POINTER, ONCE],
+        unique: [ONCE],
+        hooked: [HOOKED, HOLDER],
+        own_hook: [HOOKED],
+        pointers: [POINTER],
+        types: {
+            (PAIR, NONE): [TEXT, TEXT],
+            (HOOKED, NONE): [TEXT, TEXT],
+            (HOLDER, NONE): [HOOKED, TEXT],
+        },
+    }
+
+## An open function body: its builder, its root block and the locals it
+## owns.
+pub struct Draft:
+    pub b: TirBuilder
+    root: usize
+    owned: List[u32] = []
+    closed: u32 = NONE
+
+pub fn draft() -> Draft:
+    let mut b = builder(4, 0)
+    root := b.open_block()
+    Draft { b, root }
+
+impl Draft:
+    ## A local of type `ty` that holds a fresh value.
+    pub fn local(&mut self, ty: u32) -> u32:
+        l := self.empty(ty)
+        v := self.make(ty)
+        self.b.set(l, v, 1)
+        l
+
+    ## A local the body owns and nothing has stored yet.
+    pub fn empty(&mut self, ty: u32) -> u32:
+        l := self.b.local(ty, NONE, 0, 1)
+        self.owned.push(l)
+        l
+
+    ## A local that binds loans.
+    pub fn binding(&mut self, ty: u32) -> u32:
+        self.b.local(ty, NONE, 0, 1)
+
+    ## A parameter the body borrows.
+    pub fn param(&mut self, ty: u32) -> u32:
+        self.b.local(ty, NONE, L_PARAM, 1)
+
+    ## A lookup of the provider of key type `ty`.
+    pub fn provider(&mut self, ty: u32) -> u32:
+        self.b.emit(PROVIDER_GET, ty, NONE, ty, 1)
+
+    ## A call's fresh value.
+    pub fn make(&mut self, ty: u32) -> u32:
+        self.b.call(&.Item(7, 0), &[], &.None, ty, 1)
+
+    pub fn eat(&mut self, v: u32) -> void:
+        _ := self.b.call(&.Item(9, 0), &[v], &.None, NOTHING, 1)
+
+    pub fn copy(&mut self, l: u32, ty: u32) -> u32:
+        self.b.get(l, READ_COPY, ty, 1)
+
+    ## A read of the part of local `l` at `proj`.
+    pub fn part(&mut self, l: u32, proj: List[Proj], mode: u32, ty: u32) -> u32:
+        at := self.b.place(&Place { root: .Local(l), proj })
+        self.b.emit(READ, at, mode, ty, 1)
+
+    ## The same of value `v`.
+    pub fn of(&mut self, v: u32, proj: List[Proj], mode: u32, ty: u32) -> u32:
+        at := self.b.place(&Place { root: .Value(v), proj })
+        self.b.emit(READ, at, mode, ty, 1)
+
+    ## Stores `v` at a part of local `l`.
+    pub fn put(&mut self, l: u32, proj: List[Proj], v: u32) -> void:
+        at := self.b.place(&Place { root: .Local(l), proj })
+        _ := self.b.emit(STORE, at, v, NOTHING, 1)
+
+    ## Stores `v` at a part of what value `at` refers to.
+    pub fn put_at(&mut self, at: u32, proj: List[Proj], v: u32) -> void:
+        w := self.b.place(&Place { root: .Value(at), proj })
+        _ := self.b.emit(STORE, w, v, NOTHING, 1)
+
+    ## Drops the part of local `l`, or of value `v`, at fields `path`.
+    pub fn drop_part(&mut self, l: u32, path: &List[u32]) -> u32:
+        at := self.b.place(&Place { root: .Local(l), proj: [for k in path => .Field(*k)] })
+        self.drop(at)
+
+    pub fn drop_value_part(&mut self, v: u32, path: &List[u32]) -> u32:
+        at := self.b.place(&Place { root: .Value(v), proj: [for k in path => .Field(*k)] })
+        self.drop(at)
+
+    ## An `If` on boolean local `c`, whose arms the closures write.
+    pub fn choose(
+        &mut self,
+        c: u32,
+        mut then: impl FnMut(&mut Draft) -> void,
+        mut other: impl FnMut(&mut Draft) -> void,
+    ) -> void:
+        cond := self.b.get(c, READ_COPY, u32(BOOL), 1)
+        mark := self.b.open_block()
+        then(self)
+        first := self.b.close_block(mark, NONE, NOTHING, 1)
+        mark2 := self.b.open_block()
+        other(self)
+        second := self.b.close_block(mark2, NONE, NOTHING, 1)
+        arms := self.b.record(&[first, second])
+        _ := self.b.emit(IF, cond, arms, NOTHING, 1)
+
+    ## A loop that runs `body`, then leaves when boolean local `c` holds.
+    pub fn repeat(&mut self, c: u32, mut body: impl FnMut(&mut Draft) -> void) -> void:
+        label := self.b.open_loop()
+        mark := self.b.open_block()
+        body(self)
+        self.choose(c, fn(d): _ := d.b.emit(BREAK, label, NONE, u32(NEVER), 1), fn(_d): pass)
+        blk := self.b.close_block(mark, NONE, NOTHING, 1)
+        _ := self.b.close_loop(label, blk, NOTHING, 1)
+
+    pub fn drop_value(&mut self, v: u32) -> u32:
+        at := self.b.place(&Place { root: .Value(v), proj: [] })
+        self.drop(at)
+
+    pub fn drop_local(&mut self, l: u32) -> u32:
+        self.drop(BARE_LOCAL | l)
+
+    fn drop(&mut self, w: u32) -> u32:
+        self.b.emit(DROP, w, NONE, NOTHING, 1)
+
+    ## A counted reference to all of local `l`, or one with `flags`.
+    pub fn reference(&mut self, l: u32, flags: u32) -> u32:
+        self.b.emit(REF, BARE_LOCAL | l, flags, POINTER, 1)
+
+    ## A use of `v` that takes nothing.
+    pub fn look(&mut self, v: u32) -> void:
+        _ := self.b.call(&.Item(8, 0), &[v], &.None, NOTHING, 1)
+
+    pub fn wait(&mut self) -> void:
+        c := self.b.record(&[0, 7, 0])
+        a := self.b.call_args_record(&[], &.None)
+        _ := self.b.emit(AWAIT, c, a, NOTHING, 1)
+
+    ## A closure that copies `locals`.
+    pub fn closure(&mut self, locals: List[u32]) -> void:
+        m := self.b.open_sub(&[])
+        for l in &locals:
+            self.b.capture(&m, *l)
+        inner := self.b.open_block()
+        root := self.b.close_block(inner, NONE, NOTHING, 1)
+        self.closed = self.b.close_sub(&m, root, POINTER, 1)
+
+    ## Another closure over the captures of the last one.
+    pub fn same_closure(&mut self) -> void:
+        i := usize(self.closed)
+        a := self.b.body.a[i]
+        w := self.b.body.b[i]
+        _ := self.b.emit(CLOSURE, a, w, POINTER, 1)
+
+    ## A call of `def`, which the test's facts describe.
+    pub fn call(&mut self, def: u32, args: List[u32], ty: u32) -> u32:
+        self.b.call(&.Item(def, 0), &args, &.None, ty, 1)
+
+    ## A call of `def` with `arg` inside `n` wrapper scopes, each of which
+    ## its value leaves by one `Break`: the call and the outermost scope.
+    pub fn wrapped(&mut self, def: u32, arg: u32, n: usize) -> (u32, u32):
+        let mut open: List[(u32, usize)] = []
+        for _ in 0..n:
+            label := self.b.open_loop()
+            open.push((label, self.b.open_block()))
+        call := self.call(def, [arg], TEXT)
+        let v = call
+        open.reverse()
+        for (label, mark) in &open:
+            _ := self.b.emit(BREAK, label, v, u32(NEVER), 1)
+            blk := self.b.close_block(mark, NONE, TEXT, 1)
+            self.b.body.label_inst[usize(label)] = blk
+            none := self.b.record(&[])
+            v = self.b.emit(SCOPE, blk, none, TEXT, 1)
+        (call, v)
+
+    pub fn coerce(&mut self, kind: u32, v: u32, ty: u32) -> u32:
+        self.b.coerce(kind, NONE, v, ty, 1)
+
+    ## The body, before the passes but for what the draft states of them.
+    pub fn body(self) -> Body:
+        let mut b = self.b
+        root := b.close_block(self.root, NONE, NOTHING, 1)
+        modes := List::filled(b.body.cap_local.len(), CAP_COPY)
+        match b.finish(root, &modes, &[22]):
+            .Ok(body) =>
+                let mut out = body
+                for l in &self.owned:
+                    out.exit_drops.push((0, *l))
+                out
+            .Err(errs) => panic(errs[0].what)

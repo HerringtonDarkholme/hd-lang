@@ -1,0 +1,235 @@
+## The locals a body does not own (`binding_locals` of
+## `hd_tir::ir::owned`; `docs/compiler/tir-v2.md`, "Borrow"). Nothing may
+## store an owned value into one, drop it, move out of it, address it or
+## put it in an exit set:
+##
+## - a binding local, all of which a `Store` of a borrowed value fills, or
+##   a local function's view of an earlier parameter (`fn.default`);
+## - a lent parameter, counted and outside the exit set, which nothing
+##   stores into either.
+##
+## Its own frame slot may still be addressed where the address stays inside
+## the invocation: of a binding local whose every use reads through it or
+## ends at one call, and of a lent parameter, immutably, where no write
+## leaves the body or the one call it goes to.
+##
+## Cost: one pass over the instructions and rows, and for a drop of a lent
+## parameter a step a block around it.
+use pkg.own.cx.OwnCx
+use pkg.own.frame_lends.neutral_stores
+use pkg.own.shape.is_loan_value
+use pkg.own.storage.IN_SLOT
+use pkg.own.writes.writes_of
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    KIND_DEFAULT,
+    L_PARAM,
+    L_VIEW,
+    READ_MOVE,
+    REF_FRAME,
+    REF_LOCAL,
+    REF_MUT,
+    word,
+}
+use pkg.tir.exits.{owned_guard, param_flag_starts}
+use pkg.tir.facts.local_in_place
+use pkg.tir.owned.locals.root_params
+use pkg.tir.tag.{DROP, OPS_A, OP_PLACE, READ, REF, STORE}
+use pkg.tir.topo.{Topology, view}
+use pkg.tir.verify.VerifyError
+use pkg.types.intern.NONE
+
+# Why the body does not own a local.
+let OWNED: u8 = 0
+let LENT: u8 = 1
+let BINDING: u8 = 2
+
+fn bad(errs: &mut List[VerifyError], inst: u32, what: string) -> void:
+    errs.push(VerifyError { invariant: 23, inst, what })
+
+## Refuses each instruction that treats such a local as the body's own.
+## `calls` gives each local reference the one call it lends to, and
+## `lends` the frame locals whose every use through a reference is one.
+pub fn unowned(
+    b: &Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    calls: &List[u32],
+    lends: &List[bool],
+    errs: &mut List[VerifyError],
+) -> void:
+    let mut why: List[u8] = List::filled(b.local_ty.len(), OWNED)
+    let any = false
+    if !b.sub_root.is_empty():
+        let mut exits: List[bool] = List::filled(b.local_ty.len(), false)
+        for (sub, l) in &b.exit_drops:
+            if sub == 0:
+                exits[usize(l)] = true
+        for l in &root_params(b):
+            if !exits[usize(*l)] && cx.counted(b.local_ty[usize(*l)]):
+                why[usize(*l)] = LENT
+                any = true
+    view_param := L_PARAM | L_VIEW
+    for l in 0..why.len():
+        if b.local_flags[l] & view_param == view_param:
+            why[l] = BINDING
+            any = true
+    for i in 0..b.len():
+        if b.tags[i] != STORE || !is_loan_value(b, b.b[i]):
+            continue
+        if b.a[i] & BARE_LOCAL != 0:
+            why[usize(b.a[i] & ~BARE_LOCAL)] = BINDING
+            any = true
+        else:
+            bad(errs, word(i), "a `borrow` value stored into a place that is no whole local")
+    if !any:
+        return
+    private := !writes_of(b).in_range(b, 0, b.len(), fn(c): cx.may_write(c))
+    # The sub-body whose frame holds each such local's slot.
+    let mut home: List[u32] = List::filled(why.len(), NONE)
+    for (sub, local, storage) in &b.storage:
+        l := usize(local)
+        if storage == IN_SLOT && (sub == 0 || b.local_flags[l] & L_VIEW != 0):
+            home[l] = sub
+    starts := param_flag_starts(b)
+    let mut neutral = neutral_stores()
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if OPS_A[usize(tag)] != OP_PLACE:
+            continue
+        let .Some(local) = local_in_place(b, b.a[i]) else:
+            continue
+        l := usize(local)
+        if why[l] == OWNED:
+            continue
+        lent := why[l] == LENT
+        let what = ""
+        if tag == REF:
+            unique := b.b[i] & REF_MUT != 0
+            # A default body's earlier arguments are values its call lends
+            # and nothing else names (invariant 15).
+            let allowed = b.kind == KIND_DEFAULT && lent && !unique
+            framed := REF_LOCAL | REF_FRAME
+            if b.b[i] & framed == framed && home[l] == topo.sub[i]:
+                if !lent:
+                    allowed = lends[l] || b.local_flags[l] & L_VIEW != 0
+                else if !unique:
+                    allowed = allowed || private || quiet_call(b, cx, calls[i])
+            if !allowed:
+                what = "a reference to"
+        else if tag == STORE:
+            if lent:
+                what = "a store into"
+            else if !is_loan_value(b, b.b[i]):
+                if view(b, b.a[i]).whole() || !neutral.has(b, cx, i):
+                    what = "an owned value stored into"
+        else if tag == DROP:
+            # A lent parameter's flag starts false, so a drop under it
+            # never runs.
+            if !lent || !owned_guard(b, topo, i, local, &starts):
+                what = "a `Drop` of"
+        else if tag == READ && b.b[i] == READ_MOVE:
+            what = "a `move` out of"
+        if !what.is_empty():
+            bad(errs, word(i), "$what \$$local, which the body does not own")
+    for (_, l) in &b.exit_drops:
+        if why[usize(l)] == BINDING:
+            bad(errs, NONE, "\$$l holds a borrowed value but is in the exit set")
+
+# Whether `call` is a call of a callee that writes nothing outside.
+fn quiet_call(b: &Body, cx: *dyn OwnCx, call: u32) -> bool:
+    if call == NONE:
+        return false
+    match b.callee(usize(call)):
+        .Some(c) => !cx.may_write(&c)
+        .None => false
+
+tests:
+    use pkg.own.draft.{PAIR, TEXT, draft, table}
+    use pkg.tir.body.READ_BORROW
+    use pkg.tir.owned.rows_cases.{accept, rejects}
+    use pkg.tir.topo.topology
+
+    fn found(b: &Body, lends: bool) -> List[string]:
+        let mut cx = table()
+        cx.writes = [30]
+        # The one call each reference lends to is the last instruction but
+        # the root block.
+        calls := List::filled(b.len(), word(b.len()) - 2)
+        kept := List::filled(b.local_ty.len(), lends)
+        let mut errs: List[VerifyError] = []
+        unowned(b, &topology(b), box(cx), &calls, &kept, &mut errs)
+        [for e in errs => e.what]
+
+    it("a lent parameter is not stored into, dropped, moved or addressed"):
+        for (k, what) in [
+            (0, ""),
+            (1, "a store into \$0"),
+            (2, "a `Drop` of \$0"),
+            (3, "a `move` out of \$0"),
+            (4, "a reference to \$0"),
+        ]:
+            for lent in [true, false]:
+                let mut d = draft()
+                p := d.param(TEXT)
+                if k == 0:
+                    d.look(d.copy(p, TEXT))
+                if k == 1:
+                    d.b.set(p, d.make(TEXT), 1)
+                if k == 2:
+                    _ := d.drop_local(p)
+                if k == 3:
+                    d.eat(d.b.get(p, READ_MOVE, TEXT, 1))
+                if k == 4:
+                    d.look(d.reference(p, 0))
+                let mut b = d.body()
+                b.exit_drops = if lent: [] else: [(0, p)]
+                rejects(found(&b, true), if lent: what else: "")
+
+    it("a binding local takes borrowed values only and is not dropped"):
+        for (k, what) in [
+            (0, ""),
+            (1, "an owned value stored into \$1"),
+            (2, "a `Drop` of \$1"),
+            (3, "a `move` out of \$1"),
+            (4, "\$1 holds a borrowed value but is in the exit set"),
+            (5, "a `borrow` value stored into a place that is no whole local"),
+        ]:
+            let mut d = draft()
+            l := d.local(PAIR)
+            view := d.binding(PAIR)
+            d.b.set(view, d.b.get(l, READ_BORROW, PAIR, 1), 1)
+            if k == 1:
+                d.b.set(view, d.make(PAIR), 1)
+            if k == 2:
+                _ := d.drop_local(view)
+            if k == 3:
+                d.eat(d.b.get(view, READ_MOVE, PAIR, 1))
+            if k == 5:
+                d.put(view, [.Field(0)], d.part(l, [.Field(0)], READ_BORROW, TEXT))
+            let mut b = d.body()
+            if k == 4:
+                b.exit_drops = [(0, view)]
+            rejects(found(&b, true), what)
+
+    it("a slot is addressed only where the address stays in the frame"):
+        framed := REF_LOCAL | REF_FRAME
+        fn of(flags: u32, writes: bool, lends: bool, binding: bool) -> List[string]:
+            let mut d = draft()
+            p := d.param(TEXT)
+            let l = p
+            if binding:
+                l = d.binding(TEXT)
+                d.b.set(l, d.b.get(p, READ_BORROW, TEXT, 1), 1)
+            r := d.reference(l, flags)
+            _ := d.call(if writes: 30 else: 8, [r], 0)
+            let mut b = d.body()
+            b.storage = [(0, l, IN_SLOT)]
+            found(&b, lends)
+        accept(of(framed, false, false, false))
+        rejects(of(framed, true, true, false), "a reference to \$0")
+        rejects(of(framed | REF_MUT, false, true, false), "a reference to \$0")
+        rejects(of(REF_LOCAL, false, true, false), "a reference to \$0")
+        accept(of(framed | REF_MUT, true, true, true))
+        rejects(of(framed, false, false, true), "a reference to \$1")

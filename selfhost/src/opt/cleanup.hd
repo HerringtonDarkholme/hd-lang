@@ -109,7 +109,7 @@ pub trait Questions:
     fn facts_factory(&self, def: u32) -> bool
     ## Folds the loads of module initializers `b` reads, as the inliner does
     ## (`pkg.inline.initializers`); its hash after.
-    fn fold_initializers(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128
+    fn fold_initializers(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128
     ## The name of the local that holds a constructor's payload.
     fn ctor_payload(&self) -> u32
 
@@ -264,11 +264,11 @@ impl Cleaner:
         out
 
     ## Removes what nothing reads.
-    pub fn discard_dead(&self, pool: &Pool, b: &mut Body) -> void:
+    pub fn discard_dead(&self, pool: *mut Pool, b: &mut Body) -> void:
         dead := Dead {
             ask: self.ask,
             cx: self.cx.clone(),
-            lends: self.lends(pool, b),
+            lends: self.lends(&*pool, b),
             places: box({}),
         }
         _ := remove_dead(b, &dead)
@@ -390,11 +390,13 @@ impl Cleaner:
         changed := stream(b, &kinds, &consumers, &writers, loan, plain)?
         .Ok(if changed: .Some(digest.finish()) else: .None)
 
+    ## The build's answers read `pool` too: no pass holds it while it asks.
+    ##
     ## Cleans `b` before its copy is priced or its instance emitted. The hash
     ## keeps step with each pass that reads another body.
     pub fn simplify_inlined(
         &self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         b: &mut Body,
         cleanup: &Cleanup,
         first: Hash128,
@@ -415,7 +417,7 @@ impl Cleaner:
         bits := self.usize_bits()
         let hash = self.prune_result_guards(b, first)?
         if gates.runs_on(SROA, base):
-            types := Known { ask: self.ask, cx: self.cx.clone(), refs: self.refs(pool, b) }
+            types := Known { ask: self.ask, cx: self.cx.clone(), refs: self.refs(&*pool, b) }
             _ := split(b, &types, gates.knobs().cold_spill)?
         types := Known { ask: self.ask, cx: self.cx.clone() }
         # A match on an inlined body's constructors jumps to its arms.
@@ -472,7 +474,7 @@ impl Cleaner:
             _ := control.run(b, fn(x: &Body): known_values(x, bits == 64))?
         .Ok(hash)
 
-    fn copies(&self, pool: &Pool, b: &mut Body) -> Result[void, string]:
+    fn copies(&self, pool: *mut Pool, b: &mut Body) -> Result[void, string]:
         ask := self.ask
         cx := self.cx.clone()
         moved := motion.forward(
@@ -482,7 +484,7 @@ impl Cleaner:
         )?
         if moved:
             self.discard_dead(pool, b)
-        plain := Plain { ask, cx: self.cx.clone(), lends: self.lends(pool, b) }
+        plain := Plain { ask, cx: self.cx.clone(), lends: self.lends(&*pool, b) }
         if remove_allocations(b, &plain):
             self.discard_dead(pool, b)
         .Ok(())
@@ -534,7 +536,7 @@ impl Questions for Given:
     fn facts_factory(&self, _def: u32) -> bool:
         false
 
-    fn fold_initializers(&self, _pool: &mut Pool, _b: &mut Body, hash: Hash128) -> Hash128:
+    fn fold_initializers(&self, _pool: *mut Pool, _b: &mut Body, hash: Hash128) -> Hash128:
         hash
 
     fn ctor_payload(&self) -> u32:
@@ -580,10 +582,10 @@ tests:
     it("leaves a plain body and its hash in every build"):
         for release in [false, true]:
             c := cleaner(release, [9])
-            let mut pool = new_pool()
+            pool := box(new_pool())
             let mut b = guarded(2)
             before := b.clone()
             for kind in [Cleanup.Instance(true, false, false), .Copy(true)]:
-                got := c.simplify_inlined(&mut pool, &mut b, &kind, ZERO)
+                got := c.simplify_inlined(pool, &mut b, &kind, ZERO)
                 assert_equal(got, .Ok(ZERO))
                 assert(b.tags == before.tags && b.a == before.a)
