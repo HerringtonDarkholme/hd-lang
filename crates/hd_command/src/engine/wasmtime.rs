@@ -353,17 +353,6 @@ impl hd_driver::selfhost::StageRunner for Stages {
     }
 }
 
-/// An instance of a tool's `program`, compiled from `wasm` in memory, for an
-/// `hd` that cannot keep an image. cost: one native compile per command.
-pub(crate) fn tool_in_memory(
-    program: hd_stages::Program,
-    wasm: &[u8],
-) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
-    let image = hd_run_wasmtime::Stage::compile(program.name(), wasm)?;
-    let stage = stage::front::FrontStage::new(program.name(), image)?;
-    Ok(Box::new(stage.start()?))
-}
-
 #[allow(unsafe_code)]
 pub(crate) fn stage_runner(
     stages: &[(hd_stages::Program, &std::path::Path)],
@@ -379,7 +368,8 @@ pub(crate) fn stage_runner(
     for (stage, path) in stages {
         let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
         let native = hd_run::artifact::Native::open(path)?;
-        // SAFETY: hd built this image into its own cache directory and
+        // SAFETY: hd built this image into its own cache directory, or into
+        // a folder this process made that only its user can open, and
         // publishes a new file for every build, never rewriting a mapped one.
         let image = unsafe { hd_run_wasmtime::Stage::load(stage.name(), &native) }?;
         match stage {
@@ -399,6 +389,8 @@ pub(crate) fn stage_runner(
                 loaded.opt = Some(stage::front::FrontStage::new("opt", image)?);
             }
             hd_stages::Program::Format
+            | hd_stages::Program::Lint
+            | hd_stages::Program::Lex
             | hd_stages::Program::Diag
             | hd_stages::Program::Doc
             | hd_stages::Program::HostAbi => {

@@ -16,7 +16,7 @@ $dest = if ($env:HD_INSTALL) { $env:HD_INSTALL } else { Join-Path $env:LOCALAPPD
 
 $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
 if ($arch -ne 'X64') {
-    throw "install.ps1: no prebuilt hd for Windows on $arch; build from source with: cargo install --locked --git https://github.com/$repo hd-lang"
+    throw "install.ps1: no prebuilt hd for Windows on $arch; build it from crates.io with: cargo install --locked hd-lang"
 }
 
 $asset = 'hd-x86_64-pc-windows-msvc.zip'

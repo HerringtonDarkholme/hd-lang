@@ -84,6 +84,9 @@ pub enum Goal:
     Entry
     ## What its uses report, for an interface the run reused.
     Uses
+    ## Which of its use paths name no root or no module, for a unit the run
+    ## builds no interface of (`use_paths`).
+    Paths
     ## Its function bodies, for the check stage.
     Bodies
     ## One module of it, private items and all (`ModOut`).
@@ -554,6 +557,7 @@ pub fn read_job(names: *mut Names, live: *mut dyn Questions, bytes: List[u8]) ->
     goal := match line:
         "goal entry" => Goal.Entry
         "goal uses" => Goal.Uses
+        "goal paths" => Goal.Paths
         "goal bodies" => Goal.Bodies
         "goal module" => Goal.Module
         "goal hints" => Goal.Hints

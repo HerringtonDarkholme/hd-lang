@@ -11,10 +11,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use hd_driver::diagnostics::encode;
 use hd_project::SourceSet as _;
 
+use crate::linter::Linter;
 use crate::report::{self, Diag};
 use crate::{HD_FAILURE, check_cmd, disk, fail, package_of_cwd};
 
@@ -25,7 +27,7 @@ struct File {
     path: PathBuf,
 }
 
-pub(crate) fn command(command: &str, lint: Option<hd_lint::Policy>) -> ExitCode {
+pub(crate) fn command(command: &str, lint: Option<&Arc<Linter>>) -> ExitCode {
     let cwd = match std::env::current_dir() {
         Ok(c) => c,
         Err(e) => return fail(&e.to_string()),
@@ -67,7 +69,7 @@ pub(crate) fn command(command: &str, lint: Option<hd_lint::Policy>) -> ExitCode 
             for (file, text) in changed {
                 program.sources.set_text(&files[*file].listed, text);
             }
-            check_cmd::fix_package(program, lint)
+            check_cmd::fix_package(program, lint.cloned())
         }
         Err(e) => vec![Diag::error(None, &e)],
     };

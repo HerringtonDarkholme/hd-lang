@@ -3192,6 +3192,24 @@ struct Source {
     docs: Vec<ItemDocs>,
 }
 
+/// The nominal type and the trait of a `@derive` implementation.
+#[must_use]
+pub fn derived_target(item: &Item, pool: &InternPool) -> Option<(DefId, DefId)> {
+    let ItemData::Impl {
+        trait_,
+        self_ty,
+        kind: ImplKind::Derived,
+        ..
+    } = &item.data
+    else {
+        return None;
+    };
+    match pool.get(*self_ty) {
+        TyData::Adt(AdtId::Declared(def), _) => Some((def, *trait_)),
+        _ => None,
+    }
+}
+
 /// A unit interface's items, by position: each decoded from the blob on
 /// first use (docs/compiler/data-structures.md §3.9.1), or given whole when the
 /// interface was built in this run. `decoded` counts the records read.
@@ -3210,6 +3228,9 @@ pub struct Items {
     slots: Vec<std::sync::OnceLock<Option<Item>>>,
     source: Option<Source>,
     decoded: std::sync::atomic::AtomicUsize,
+    /// The positions of the `@derive` implementations by their target, made
+    /// on the first ask.
+    derived: std::sync::OnceLock<HashMap<DefId, Vec<u32>>>,
 }
 
 impl Items {
@@ -3240,6 +3261,7 @@ impl Items {
             slots,
             source: None,
             decoded: std::sync::atomic::AtomicUsize::new(0),
+            derived: std::sync::OnceLock::new(),
         }
     }
 
@@ -3254,6 +3276,7 @@ impl Items {
             slots,
             source,
             decoded: std::sync::atomic::AtomicUsize::new(0),
+            derived: std::sync::OnceLock::new(),
         }
     }
 
@@ -3355,6 +3378,29 @@ impl Items {
         (0..self.len())
             .filter(|&i| self.impl_kind(i).is_some())
             .filter_map(|i| self.get(i))
+    }
+
+    /// The `@derive` implementations of the type `target`, in order. Cost:
+    /// one lookup; the first ask of a unit's items indexes them, one
+    /// decoded record per derived implementation.
+    pub fn derived_of(&self, target: DefId, pool: &InternPool) -> impl Iterator<Item = &Item> {
+        let index = self.derived.get_or_init(|| {
+            let mut index: HashMap<DefId, Vec<u32>> = HashMap::default();
+            for i in 0..self.len() {
+                if !matches!(self.impl_kind(i), Some((ImplKind::Derived, _))) {
+                    continue;
+                }
+                crate::work::derive_work(1);
+                let target = self.get(i).and_then(|item| derived_target(item, pool));
+                if let (Some((target, _)), Ok(i)) = (target, u32::try_from(i)) {
+                    index.entry(target).or_default().push(i);
+                }
+            }
+            index
+        });
+        crate::work::derive_work(1);
+        let rows = index.get(&target).map_or(&[][..], Vec::as_slice);
+        rows.iter().filter_map(|&i| self.get(i as usize))
     }
 
     /// The `configured` items, in order, decoding only their records.

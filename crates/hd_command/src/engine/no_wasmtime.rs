@@ -82,12 +82,6 @@ pub(crate) fn worker_stack(_level: hd_driver::OptLevel) -> usize {
     0
 }
 
-pub(crate) fn tool_in_memory(
-    _program: hd_stages::Program,
-    _module: &[u8],
-) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
-    missing()
-}
 pub(crate) fn native_key(_epochs: bool) -> Result<hd_base::Hash128, String> {
     missing()
 }

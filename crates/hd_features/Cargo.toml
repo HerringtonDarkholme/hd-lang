@@ -15,7 +15,7 @@ publish = false
 # `scripts/feature-set.sh` checks that the sets are the same.
 [dependencies]
 hd_check = { path = "../hd_check", features = ["testing"] }
-hd_driver = { path = "../hd_driver", features = ["analysis", "checked-report", "rust-resolve", "rust-syntax", "testing"] }
+hd_driver = { path = "../hd_driver", features = ["analysis", "checked-report", "rust-resolve", "testing"] }
 hd_host_abi = { path = "../hd_host_abi", features = ["wire"] }
 hd_resolve = { path = "../hd_resolve", features = ["testing"] }
 hd_tir = { path = "../hd_tir", features = ["test-utils"] }

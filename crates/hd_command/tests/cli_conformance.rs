@@ -1011,7 +1011,7 @@ fn run_case(
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&cache);
     let _ = std::fs::remove_dir_all(&remotes);
-    // Only compiled, content-addressed objects are shared. Fixture files,
+    // Only compiled, content-addressed files are shared. Fixture files,
     // fetched dependencies and execution state remain private to the case.
     // Cache commands and raw engine comparisons retain fresh object stores.
     if observations.is_none()
@@ -1019,20 +1019,24 @@ fn run_case(
             .iter()
             .any(|step| step.words.first().is_some_and(|word| word == "cache"))
     {
-        let objects = root.join("shared-objects");
-        let setup =
-            std::fs::create_dir_all(&objects).and_then(|()| std::fs::create_dir_all(&cache));
-        if let Err(error) = setup {
-            return Verdict::Fail(format!("shared object store: {error}"));
-        }
-        #[cfg(unix)]
-        let linked = std::os::unix::fs::symlink(&objects, cache.join("obj"));
-        // A Windows account without the right to make links keeps a store per case.
-        #[cfg(windows)]
-        let _ = std::os::windows::fs::symlink_dir(&objects, cache.join("obj"));
-        #[cfg(unix)]
-        if let Err(error) = linked {
-            return Verdict::Fail(format!("shared object store: {error}"));
+        // The images are of the programs that `hd` itself runs.
+        for (folder, name) in [("shared-objects", "obj"), ("shared-images", "selfhost")] {
+            let shared = root.join(folder);
+            let link = cache.join(name);
+            let setup =
+                std::fs::create_dir_all(&shared).and_then(|()| std::fs::create_dir_all(&cache));
+            if let Err(error) = setup {
+                return Verdict::Fail(format!("{folder}: {error}"));
+            }
+            #[cfg(unix)]
+            let linked = std::os::unix::fs::symlink(&shared, link);
+            // A Windows account without the right to make links keeps a store per case.
+            #[cfg(windows)]
+            let _ = std::os::windows::fs::symlink_dir(&shared, link);
+            #[cfg(unix)]
+            if let Err(error) = linked {
+                return Verdict::Fail(format!("{folder}: {error}"));
+            }
         }
     }
     if let Err(e) = copy_case(&source, &dir) {

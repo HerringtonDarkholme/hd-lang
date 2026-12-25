@@ -315,7 +315,7 @@ mod tests {
     #[test]
     fn a_std_include_resolves_in_an_installed_std() -> Result<(), Box<dyn std::error::Error>> {
         use hd_project::SourceSet as _;
-        use hd_project::std_bundle::{Kind, decode_manifest, encode_manifest};
+        use hd_project::std_bundle::{decode_manifest, encode_manifest};
 
         let root = hd_testkit::Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
@@ -323,10 +323,11 @@ mod tests {
         );
         let source = include_str!("doc_include_std_time.hd");
         let guide = include_str!("doc_include_std_time.md");
+        let skim = hd_testkit::file_skim(source);
         let manifest = encode_manifest(
             &[
-                ("guides/time.md", guide, Kind::Document),
-                ("time.hd", source, Kind::Source),
+                ("guides/time.md", guide, None),
+                ("time.hd", source, Some(&skim)),
             ],
             "0.0.0",
         )?;

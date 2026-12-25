@@ -4,7 +4,8 @@
 
 use std::sync::OnceLock;
 
-use hd_base::{FileId, Hash128, NodeIdx, Span};
+use hd_base::unsupported::{NotImplemented, Stage};
+use hd_base::{FileId, Hash128, NodeIdx, Span, StableHasher};
 use hd_cache::EntryKind;
 use hd_check::body::BodyCx;
 use hd_check::comparison::SourceFacts;
@@ -71,22 +72,45 @@ pub struct Module<'v> {
 /// A read-only consumer of verified modules.
 pub trait AnalysisSink: Sync {
     fn requests(&self) -> Requests;
+    /// What its findings depend on besides the module and this compiler's
+    /// own code, such as the program that finds them. Cached findings are
+    /// keyed by it.
+    fn identity(&self) -> Hash128;
     /// Resolves a stable diagnostic name from a policy-free cache entry.
     fn diagnostic_code(&self, name: &str) -> Option<Code>;
     /// One verified root module without errors.
-    fn module(&self, module: &Module<'_>, out: &mut DiagBuf);
+    ///
+    /// # Errors
+    /// Why the consumer failed: an internal error of the run, which keeps
+    /// no findings of the module.
+    fn module(&self, module: &Module<'_>, out: &mut DiagBuf) -> Result<(), String>;
     /// The first cached `dbg` reference, at `span` in `src`, of one fetched
     /// package.
-    fn fetched_debug(&self, package: &str, span: Span, src: Src<'_>, out: &mut DiagBuf);
+    ///
+    /// # Errors
+    /// Why the consumer failed, as [`Self::module`].
+    fn fetched_debug(
+        &self,
+        package: &str,
+        span: Span,
+        src: Src<'_>,
+        out: &mut DiagBuf,
+    ) -> Result<(), String>;
 }
 
 /// The consumer a run attaches.
 pub(crate) type Sink<'a> = &'a dyn AnalysisSink;
 
-/// What a run's consumer adds to its package result's key: none is 0,
-/// else its requests. The consumer's code is the toolchain's.
-pub(crate) fn result_tag(sink: Option<&Sink<'_>>) -> u8 {
-    sink.map_or(0, |s| 1 | (s.requests().0 << 1))
+/// Adds a run's consumer to its package result's key: none is 0, else its
+/// requests and its identity.
+pub(crate) fn tag_result(k: &mut StableHasher, sink: Option<&Sink<'_>>) {
+    match sink {
+        None => k.u8(0),
+        Some(sink) => {
+            k.u8(1 | (sink.requests().0 << 1));
+            k.hash(sink.identity());
+        }
+    }
 }
 
 /// A stored finding's code, by the stable name the consumer gave it.
@@ -98,7 +122,8 @@ pub(crate) fn code_of(sink: Option<&Sink<'_>>, name: &str) -> Option<Code> {
 pub(crate) struct Lint<'a> {
     sink: Sink<'a>,
     requests: Requests,
-    findings: Vec<OnceLock<DiagBuf>>,
+    /// `None` for a module on which the consumer failed.
+    findings: Vec<OnceLock<Option<DiagBuf>>>,
 }
 
 impl<'a> Lint<'a> {
@@ -112,6 +137,14 @@ impl<'a> Lint<'a> {
             requests,
             findings: (0..modules).map(|_| OnceLock::new()).collect(),
         })
+    }
+
+    /// The findings' key of a module whose Check entry has key `check`.
+    fn key(&self, check: Hash128) -> Hash128 {
+        let mut k = StableHasher::new("lint-v2");
+        k.hash(check);
+        k.hash(self.sink.identity());
+        k.finish()
     }
 }
 
@@ -150,7 +183,7 @@ impl Run<'_> {
     /// root module's bodies; dependencies keep their Check hits.
     pub(crate) fn lint_cached(&self, m: usize, key: Hash128) -> Option<DiagBuf> {
         let lint = self.lint.as_ref().filter(|_| self.lint_runs(m))?;
-        let sections = self.lookup(EntryKind::Lint, key)?;
+        let sections = self.lookup(EntryKind::Lint, lint.key(key))?;
         let [bytes] = sections.as_slice() else {
             return None;
         };
@@ -165,8 +198,21 @@ impl Run<'_> {
     /// Keeps root module `m`'s findings from its cache entry.
     pub(crate) fn lint_keep(&self, m: usize, findings: DiagBuf) {
         if let Some(lint) = &self.lint {
-            let _ = lint.findings[m].set(findings);
+            let _ = lint.findings[m].set(Some(findings));
         }
+    }
+
+    /// Keeps what the consumer found in module `m`, or reports why it
+    /// failed.
+    fn lint_found(&self, lint: &Lint<'_>, m: usize, found: Result<(), String>, findings: DiagBuf) {
+        let kept = match found {
+            Ok(()) => Some(findings),
+            Err(why) => {
+                self.stage::<()>(Stage::Body, Err(NotImplemented::bug(Stage::Body, why)));
+                None
+            }
+        };
+        let _ = lint.findings[m].set(kept);
     }
 
     /// Runs the module hook on root module `m`, checked without errors.
@@ -183,7 +229,7 @@ impl Run<'_> {
         let mut findings = DiagBuf::default();
         let facts = cx.source_facts.as_ref().map(std::cell::RefCell::borrow);
         let derives = self.lint_on(m, Requests::DERIVATIONS).is_some();
-        lint.sink.module(
+        let found = lint.sink.module(
             &Module {
                 src: cx.src,
                 path: &self.table.modules[m].path,
@@ -197,7 +243,7 @@ impl Run<'_> {
             },
             &mut findings,
         );
-        let _ = lint.findings[m].set(findings);
+        self.lint_found(lint, m, found, findings);
     }
 
     /// Root module `m`'s `main` site, when the consumer asked for it.
@@ -236,10 +282,12 @@ impl Run<'_> {
         let Some(lint) = self.lint_on(m, Requests::NONE) else {
             return;
         };
-        let empty = DiagBuf::default();
-        let findings = lint.findings[m].get().unwrap_or(&empty);
+        let empty = Some(DiagBuf::default());
+        let Some(findings) = lint.findings[m].get().unwrap_or(&empty) else {
+            return;
+        };
         if let Some(bytes) = encode_cache(findings, lines, FileId::from_raw(u32_of(m))) {
-            self.put(EntryKind::Lint, key, &[&bytes]);
+            self.put(EntryKind::Lint, lint.key(key), &[&bytes]);
         }
     }
 
@@ -265,13 +313,13 @@ impl Run<'_> {
             };
             if !std::mem::replace(&mut warned[package], true) {
                 let mut findings = DiagBuf::default();
-                lint.sink.fetched_debug(
+                let found = lint.sink.fetched_debug(
                     &self.table.packages[package],
                     reference.span,
                     self.src(m),
                     &mut findings,
                 );
-                let _ = lint.findings[m].set(findings);
+                self.lint_found(lint, m, found, findings);
             }
         }
     }
@@ -280,7 +328,7 @@ impl Run<'_> {
     pub(crate) fn lint_findings(&self) -> DiagBuf {
         let mut all = DiagBuf::default();
         for findings in self.lint.iter().flat_map(|lint| &lint.findings) {
-            if let Some(findings) = findings.get() {
+            if let Some(Some(findings)) = findings.get() {
                 all.append(findings);
             }
         }

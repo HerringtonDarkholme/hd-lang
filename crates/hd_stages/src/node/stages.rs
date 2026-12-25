@@ -76,7 +76,7 @@ impl NodeStages {
             unusable,
             node,
             modules: modules.iter().map(|(p, m)| (*p, m.to_path_buf())).collect(),
-            host: dir.join(format!("host-{:032x}", host_key().0)),
+            host: host_dir(dir),
             idle: Arc::default(),
             parsing: Mutex::new(()),
         }
@@ -466,6 +466,19 @@ fn host_key() -> hd_base::Hash128 {
         key.hash(hd_base::hash128(module_text(name).as_bytes()));
     }
     key.finish()
+}
+
+fn host_dir(dir: &Path) -> PathBuf {
+    dir.join(format!("host-{:032x}", host_key().0))
+}
+
+/// Writes the host's modules under `dir`, where [`NodeStages::new`] of `dir`
+/// finds them, unless they are there.
+///
+/// # Errors
+/// A module cannot be written.
+pub fn keep_host(dir: &Path) -> Result<(), String> {
+    write_host(&host_dir(dir))
 }
 
 /// Writes the host's modules to `dir`, named by their hash, unless they

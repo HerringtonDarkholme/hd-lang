@@ -1,13 +1,13 @@
-## The header skeleton of a file, as `hd_syntax::skim` computes it: the
+## The header skeleton of a file (`hd_syntax::HeaderSkeleton`): the
 ## suite bodies, the `use` lines, the code lines, and the hashes the
 ## incremental driver keys its caches on (the source, the API text, the
 ## text a template's check reads, and the code lines' contents).
 ##
 ## Every pass is one walk over the tokens, the lines or the bodies, in
-## order: O(tokens + lines) a file. Where the Rust stage finds a body's
-## end by scanning the logical lines after its header, O(lines x depth),
-## this port finds every end in one backward pass with a stack of open
-## indents (the "next smaller element" walk), O(lines).
+## order: O(tokens + lines) a file. Every body's end is found in one
+## backward pass with a stack of open indents (the "next smaller element"
+## walk), O(lines), not by a scan of the lines after each header, O(lines x
+## depth).
 
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.syntax.lexer.{Lexed, NONE, PLAIN, TokenBuf}
@@ -106,9 +106,11 @@ pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
         }
     logical := logical_lines(tokens)
     bodies := body_ranges(source, tokens, &logical)
-    let (uses, test_uses) = split_test_uses(use_ranges(source, tokens), &bodies)
+    # What the two placing passes looked at: the counted test's work.
+    let mut steps: usize = 0
+    let (uses, test_uses) = split_test_uses(use_ranges(source, tokens), &bodies, &mut steps)
     api := api_hash(source, tokens, &bodies, &logical)
-    template := template_text_hash(source, tokens, &bodies, &logical)
+    template := template_text_hash(source, tokens, &bodies, &logical, &mut steps)
     lines := code_lines(tokens)
     let mut content: List[u8] = List::with_capacity(source.len() + lines.len())
     let mut starts: List[u32] = List::with_capacity(lines.len())
@@ -376,6 +378,7 @@ fn use_ranges(source: &List[u8], tokens: &TokenBuf) -> List[(u32, u32)]:
 fn split_test_uses(
     uses: List[(u32, u32)],
     bodies: &List[BodyRange],
+    steps: &mut usize,
 ) -> (List[(u32, u32)], List[(u32, u32)]):
     let mut outside: List[(u32, u32)] = []
     let mut inside: List[(u32, u32)] = []
@@ -390,6 +393,8 @@ fn split_test_uses(
             if bodies[block].kind == TESTS && bodies[block].body_end > reach:
                 reach = bodies[block].body_end
             block += 1
+            *steps += 1
+        *steps += 1
         if lo < reach:
             inside.push(span)
         else:
@@ -492,6 +497,7 @@ fn template_text_hash(
     tokens: &TokenBuf,
     bodies: &List[BodyRange],
     logical: &List[Logical],
+    steps: &mut usize,
 ) -> Hash128:
     decls := decl_line_starts(tokens)
     let mut by_impls: List[usize] = []
@@ -513,6 +519,8 @@ fn template_text_hash(
                     if end > reach:
                         reach = end
                     next += 1
+                    *steps += 1
+                *steps += 1
                 hide = !(body.body_end <= reach) && signature_written(tokens, body)
         else:
             hide = body.kind == TESTS
@@ -662,8 +670,43 @@ tests:
         assert_equal(skeleton.bodies[1].kind, TESTS)
         assert_equal(skeleton.broken, false)
 
+    it("gives nothing to reuse of bytes that are not text"):
+        let bytes: List[u8] = [0x66, 0x6e, 0x0a, 0xff]
+        skeleton := skim_lexed(&lex(bytes))
+        assert(skeleton.broken)
+        assert(skeleton.bodies.is_empty() && skeleton.code_lines.is_empty())
+        zero := Hash128 { lo: 0, hi: 0 }
+        assert_equal(skeleton.source_hash.hex(), zero.hex())
+        assert_equal(skeleton.token_hash.hex(), zero.hex())
+
     it("keeps the api hash over a function body edit"):
         before := skim_lexed(&lex("pub fn f() -> i32:\n    1\n".to_utf8()))
         after := skim_lexed(&lex("pub fn f() -> i32:\n    2\n".to_utf8()))
         assert_equal(before.api_text_hash.hex(), after.api_text_hash.hex())
         assert(before.token_hash.hex() != after.token_hash.hex())
+
+    # n functions, each with a `use` line, a `by` implementation and a
+    # `tests:` block (#1881).
+    it("places uses and bodies in work linear in the file"):
+        fn work(n: usize) -> usize:
+            let mut text = ""
+            for i in 0..n:
+                text += "use std.m$i\nfn g$i() -> i32 $ Console:\n    p := P { x: $i }\n    p.x\n"
+                text += "impl Show for T$i by Structure:\n    fn show(self) -> string $ Console:\n        \"$i\"\n"
+                text += "tests:\n    use pkg.t$i\n"
+            lexed := lex(text.to_utf8())
+            tokens := &lexed.tokens
+            logical := logical_lines(tokens)
+            bodies := body_ranges(&lexed.source, tokens, &logical)
+            let mut steps: usize = 0
+            let (outside, inside) = split_test_uses(
+                use_ranges(&lexed.source, tokens),
+                &bodies,
+                &mut steps,
+            )
+            assert_equal(outside.len(), n)
+            assert_equal(inside.len(), n)
+            _ := template_text_hash(&lexed.source, tokens, &bodies, &logical, &mut steps)
+            steps
+        small := work(200)
+        assert(small > 0 && work(2000) <= 10 * small, "200 of each take $small")

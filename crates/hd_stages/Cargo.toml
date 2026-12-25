@@ -7,6 +7,8 @@ rust-version.workspace = true
 repository.workspace = true
 # `tools/src/publish_crates.hd` stages `stages/` and `host/` into the package.
 include = ["/src/**", "/build.rs", "/stages/**", "/host/**"]
+# Passes std's tokens and skeletons to `hd_driver`'s build script.
+links = "hd_stages"
 description = "The compiler stages written in hd, as WebAssembly modules (hd compiler internals, no stable API; install `hd-lang`)"
 
 [features]

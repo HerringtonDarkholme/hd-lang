@@ -3,7 +3,7 @@
 //! is a stage case under `crates/hd_check/tests/cases/syntax-messages/`,
 //! whose `diagnostics` view prints each one with its code and position.
 
-use hd_syntax::parse;
+use hd_testkit::parse;
 
 use super::corpus::{blocks, stage_case, stage_cases};
 

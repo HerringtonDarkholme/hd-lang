@@ -11,17 +11,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use hd_base::Hash128;
-use hd_syntax::Parse;
+use hd_syntax::columns::Syntax;
+use hd_syntax::{Lexed, Lexer, Parse};
 
 use crate::host_abi::{HostAbi, answer, block, number};
 use crate::node::{NodeStages, publish};
-use crate::{Given, Program, Stage, StageRunner as _};
+use crate::{Given, Program, StageRunner as _, Texts};
 
 /// The runner of the embedded stage, and the stage's key.
 ///
 /// # Panics
-/// The build holds no stage (`scripts/build-stages.sh`), or its file cannot
-/// be written.
+/// The stage's file cannot be written.
 #[must_use]
 pub fn embedded() -> &'static (Arc<NodeStages>, Hash128) {
     static STAGE: OnceLock<(Arc<NodeStages>, Hash128)> = OnceLock::new();
@@ -29,15 +29,22 @@ pub fn embedded() -> &'static (Arc<NodeStages>, Hash128) {
 }
 
 fn start() -> Result<(Arc<NodeStages>, Hash128), String> {
-    let (stages, key) = runner(Program::Syntax, crate::SYNTAX)?;
+    let wasm = crate::SYNTAX;
+    let key = hd_base::hash128(wasm);
+    let (module, dir) = written("syntax", wasm)?;
+    let (lexer, _) = written("lex", crate::LEX)?;
+    let modules = [
+        (Program::Syntax, module.as_path()),
+        (Program::Lex, lexer.as_path()),
+    ];
+    let stages = NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ());
     Ok((Arc::new(stages), key))
 }
 
 /// A runner of the embedded `module` of `program`, and the module's key.
-fn runner(program: Program, module: Stage) -> Result<(NodeStages, Hash128), String> {
-    let wasm = module?;
-    let key = hd_base::hash128(wasm);
-    let (module, dir) = written(program.name(), wasm)?;
+fn runner(program: Program, module: &[u8]) -> Result<(NodeStages, Hash128), String> {
+    let key = hd_base::hash128(module);
+    let (module, dir) = written(program.name(), module)?;
     let modules = [(program, module.as_path())];
     let stages = NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ());
     Ok((stages, key))
@@ -59,7 +66,7 @@ pub fn host_abi() -> HostAbi {
     )
 }
 
-fn start_on(program: Program, module: Stage) -> NodeStages {
+fn start_on(program: Program, module: &[u8]) -> NodeStages {
     runner(program, module).map_or_else(|why| panic!("{why}"), |(stages, _)| stages)
 }
 
@@ -155,14 +162,30 @@ fn written(name: &str, wasm: &[u8]) -> Result<(PathBuf, PathBuf), String> {
     Ok((module, dir))
 }
 
-/// Gives `hd_syntax::parse` the embedded stage, in a test whose subject
-/// parses.
+static TEXTS: Texts = Texts::new(|| embedded().0.tool(Program::Lex));
+
+/// Gives `hd_syntax::parse`, `lex` and `highlight` the embedded stages, in
+/// a test whose subject calls them.
 pub fn install_parser() {
+    hd_syntax::install_lexer(Lexer {
+        lex: |text| TEXTS.lex(text),
+        highlight: |line| TEXTS.highlight(line),
+    });
     hd_syntax::install_parser(|text| {
         let syntax = embedded().0.syntax(&Arc::from(text))?;
         let syntax = syntax.ok_or("the syntax stage declined the text")?;
-        Ok(syntax.into_parse(text.as_bytes()))
+        Ok(syntax.into_parse())
     });
+}
+
+/// What the embedded syntax stage gives of `text`.
+///
+/// # Panics
+/// The stage fails or declines it.
+#[must_use]
+pub fn syntax(text: &str) -> Syntax {
+    let given = embedded().0.syntax(&Arc::from(text));
+    given.expect("the syntax stage").expect("its columns")
 }
 
 /// `hd_syntax::parse`, with the parser installed.
@@ -170,4 +193,11 @@ pub fn install_parser() {
 pub fn parse(source: &[u8]) -> Parse {
     install_parser();
     hd_syntax::parse(source)
+}
+
+/// `hd_syntax::lex`, with the lexer installed.
+#[must_use]
+pub fn lex(source: &[u8]) -> Lexed {
+    install_parser();
+    hd_syntax::lex(source)
 }
