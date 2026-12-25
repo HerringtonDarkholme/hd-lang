@@ -64,6 +64,9 @@ pub struct WasmtimeInstance {
     /// The linker that defined the module's imports: a durable resume
     /// calls one to send a call in flight again.
     pub(crate) linker: Option<wasmtime::Linker<Host>>,
+    /// An instance stays on its thread, as its providers do
+    /// (`cli.host.package.native-thread`).
+    _stays: std::marker::PhantomData<*const ()>,
 }
 
 impl WasmtimeInstance {
@@ -95,6 +98,7 @@ impl WasmtimeInstance {
             last_trapped: false,
             halt: None,
             linker: None,
+            _stays: std::marker::PhantomData,
         }
     }
 
@@ -451,7 +455,7 @@ impl WasmtimeInstance {
     /// Ends the run with status `status`, writing the held output; a
     /// durable resume that ends before its journal does diverged, and
     /// ends with status 1.
-    fn end(&mut self, status: i32) -> RunEnd {
+    pub(crate) fn end(&mut self, status: i32) -> RunEnd {
         if let Some(outcome) = self.ended_early(&format!("ended with status {status}")) {
             return outcome;
         }

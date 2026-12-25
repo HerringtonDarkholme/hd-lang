@@ -91,6 +91,10 @@ impl Default for EngineConfig {
     }
 }
 
+/// The room for the compiler's own work on a stage's stack: what a thread
+/// that compiles has.
+const ANSWER_STACK: usize = 32 << 20;
+
 /// The native stack of the thread a program runs on: its Wasm stack limit
 /// and room for the host and the compiler. A caller runs `run` (or the
 /// `Engine` methods) on a thread with at least this much stack.
@@ -287,7 +291,13 @@ impl WasmtimeEngine {
         }
         let mut store = new_store(&self.engine, host, self.config.epochs)?;
         if entry != Entry::Worker {
-            package::define(&mut linker, &m.0, package, &mut defined)?;
+            package::define(
+                &mut linker,
+                &m.0,
+                package,
+                &mut defined,
+                crate::host::boundary::Parks::Never,
+            )?;
         }
         define(&mut linker, &m.0, self.profile, &mut defined).map_err(StartError::Engine)?;
         link_heap(&mut linker, &mut store, &m.0).map_err(StartError::Engine)?;
@@ -370,9 +380,10 @@ pub fn wasmtime_config(config: EngineConfig) -> wasmtime::Config {
             (config.max_wasm_stack / 16).max(1),
         ))
         .max_wasm_stack(config.max_wasm_stack)
-        // No fiber runs Wasm (no async support); wasmtime still checks
-        // the Wasm stack against this size.
-        .async_stack_size(config.max_wasm_stack)
+        // A stage runs on a stack of its own (`stage.rs`), and what the
+        // compiler answers it runs there too, above the stage's frames.
+        // cost: address space alone, until a page is touched.
+        .async_stack_size(config.max_wasm_stack + ANSWER_STACK)
         // Single-program callers opt in within their job budget; fixture
         // pools already parallelize across modules and stay serial here.
         .parallel_compilation(config.compilation_jobs > 1)
