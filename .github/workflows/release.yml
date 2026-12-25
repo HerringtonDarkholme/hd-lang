@@ -93,6 +93,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p target
+          bash scripts/build-stages.sh
           cargo build -j 2 --locked --profile dist -p hd_command --features dist --target "$TARGET" --message-format=json-render-diagnostics > target/hd-release-build.jsonl
           node scripts/bootstrap-tools-std.ts target/hd-release-build.jsonl
           echo "$PWD/target/$TARGET/dist" >> "$GITHUB_PATH"

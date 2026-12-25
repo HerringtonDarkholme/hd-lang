@@ -307,6 +307,20 @@ pub fn run!(
     if !std_files.any(fn(file): file.ends_with(".hd")):
         return .Err(.Host("lib/std holds no .hd files"))
     copy_files!(root, std_files, stage.join("crates/hd_driver/std"), "lib/std/")?
+    # crates/hd_stages/build.rs checks these against the checkout; a package
+    # has no checkout, so it holds the modules themselves.
+    _ := command!(root, ["bash", "scripts/build-stages.sh"])?
+    stages := stage.join("crates/hd_stages/stages")
+    create_dir_all!(stages).map_err(fn(error): ToolError.Host("$error"))?
+    listed := read_text!(root.join("selfhost/STAGES")).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(stages.join("STAGES"), listed).map_err(fn(error): ToolError.Host("$error"))?
+    # cost: one copy per listed stage.
+    for line in listed.split("\n"):
+        if line.starts_with("#") || !line.contains(":"):
+            continue
+        name := line.split(":").next().unwrap_or("")
+        copy!(root.join("target/stages/$name.wasm"), stages.join("$name.wasm"))
+            .map_err(fn(error): ToolError.Host("$error"))?
     host := stage.join("crates/hd_command/host")
     listing := command!(
         root,

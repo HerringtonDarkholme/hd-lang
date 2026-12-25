@@ -1,0 +1,13 @@
+[package]
+name = "hd_stages"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+# `tools/src/publish_crates.hd` stages `stages/` into the package.
+include = ["/src/**", "/build.rs", "/stages/**"]
+description = "The compiler stages written in hd, as WebAssembly modules (hd compiler internals, no stable API; install `hd-lang`)"
+
+[lints]
+workspace = true

@@ -52,6 +52,7 @@ jobs:
       - name: Build the shipped compiler
         run: |
           # The `dist` profile is the shipped binary (Cargo.toml): stripped, ThinLTO.
+          bash scripts/build-stages.sh
           cargo build --profile dist -p hd_command --features dist --message-format=json-render-diagnostics > target-dist-build.json
           export PATH="$PWD/target/dist:$PATH"
           node scripts/bootstrap-tools-std.ts target-dist-build.json

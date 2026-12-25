@@ -252,6 +252,13 @@ jobs:
           add-rust-environment-hash-key: false
           key: ${{ steps.deps.outputs.key }}
 
+      # crates/hd_stages embeds them and fails without (scripts/stage0.sh).
+      # cost: one download of the last release and one build of each stage,
+      # 4 s together on an M-series Mac (2026-12-24).
+      - name: Build the compiler's stages with stage0
+        shell: bash
+        run: bash scripts/build-stages.sh
+
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
       # rust-cache keeps third-party crates; the workspace's own were left
@@ -510,6 +517,10 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           add-rust-environment-hash-key: false
           key: ${{ steps.deps.outputs.key }}
+
+      - name: Build the compiler's stages with stage0
+        shell: bash
+        run: bash scripts/build-stages.sh
 
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
@@ -984,6 +995,10 @@ jobs:
           node-version-file: package.json
           package-manager-cache: false
 
+      - name: Build the compiler's stages with stage0
+        shell: bash
+        run: bash scripts/build-stages.sh
+
       # No Rust cache: the script builds from nothing in its own cargo home,
       # because cargo would reuse an earlier run's packages of the same
       # version (tools/src/publish_crates.hd, `cargo_home`). sccache is safe
@@ -1140,6 +1155,10 @@ jobs:
         if: steps.cranelift.outputs.cache-hit == 'true'
         shell: bash
         run: find vendor/cranelift-codegen -type f -exec touch -t 200001010000 {} +
+
+      - name: Build the compiler's stages with stage0
+        shell: bash
+        run: bash scripts/build-stages.sh
 
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).

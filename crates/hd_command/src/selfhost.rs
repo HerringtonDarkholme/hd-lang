@@ -20,10 +20,11 @@
 //! A build that leaves the Rust implementation of a stage out
 //! (`Ported::alone`) always runs the ported one, and can build no program
 //! before that one runs, the program of a stage it has in Rust included:
-//! each program's module comes from another `hd`, at [`built_module`], and
-//! only the native image is made here and cached. A path, not bytes in the binary, so an
-//! edit of the stage needs no Rust build, and Wasm, not a native image, so
-//! the `hd` that built it need not have this one's Wasmtime.
+//! each program's module comes from another `hd`, and only the native image
+//! is made here and cached. The syntax stage's module is in the binary
+//! (`hd_stages`, built by the last release); the others' are at
+//! [`built_module`]. Wasm, not a native image, so the `hd` that built it
+//! need not have this one's Wasmtime.
 
 use std::path::{Path, PathBuf};
 
@@ -148,6 +149,9 @@ fn built_module(dir: &Path, program: Program) -> PathBuf {
 /// cost: one stat of each file and folder of the package's `src`, and one
 /// read and hash of the module; the native compile runs once per module.
 fn given_image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> {
+    if program == Program::Syntax {
+        return module_image(program, hd_stages::SYNTAX?);
+    }
     let dir = package_dir();
     let dir = hd_base::path::canonicalize(&dir).unwrap_or(dir);
     let name = program.name();
@@ -184,16 +188,20 @@ fn given_image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> 
         }
     }
     let wasm = std::fs::read(&module).map_err(|e| refuse(e.to_string()))?;
+    module_image(program, &wasm)
+}
+
+/// The key and path of the image of `wasm`, the module of `program`.
+///
+/// cost: one hash of the module; its image is made once per module.
+fn module_image(program: Program, wasm: &[u8]) -> Result<(hd_base::Hash128, PathBuf), String> {
     let mut key = hd_base::StableHasher::new("selfhost-given-stage-v1");
     key.hash(crate::engine::stage_image_key()?);
-    key.hash(hd_base::hash128(&wasm));
+    key.hash(hd_base::hash128(wasm));
     let key = key.finish();
-    if crate::engine::STAGES_ON_NODE {
-        return Ok((key, module));
-    }
     let path = image_path(program, key);
     if !crate::engine::has_stage_image(&path, key) {
-        publish_image(&wasm, key, &path)?;
+        publish_image(wasm, key, &path)?;
     }
     Ok((key, path))
 }
