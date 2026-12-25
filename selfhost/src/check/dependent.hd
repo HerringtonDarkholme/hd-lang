@@ -331,12 +331,13 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
                 .Some(item) => item.public
                 .None => false
             let mut seen: List[Named] = []
-            for (p, steps) in own_paths(&mut *ls, &sig, &mut ids, &mut seen)?:
+            own := own_paths(&mut *ls, &sig, &mut ids, &mut seen).map_err(fn(e): e.why())?
+            for (p, steps) in own:
                 paths.push(places.below((p, 0), &steps))
-            for (def, open) in &seen:
-                if !open && !ck.declared_here(def):
+            for s in &seen:
+                if !s.open && !ck.declared_here(s.def):
                     return .Err("private-member: step of a result path")
-                if public && !open:
+                if public && !s.open:
                     return .Err("private-type-leak: step of a result path")
         _ => pass
     let mut parts: Map[u32, (u32, Path)] = {}

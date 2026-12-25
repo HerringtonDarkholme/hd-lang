@@ -33,7 +33,8 @@ use pkg.check.expose.{Private, binding_leaks, exposed, header_leaks, leak}
 use pkg.check.fulfil.{check_impl, missing_members}
 use pkg.check.report.in_order
 use pkg.check.optin.opt_in
-use pkg.check.signature.check_signature
+use pkg.check.signature.{check_signature, result_paths}
+use pkg.check.stored.stored_references
 use pkg.check.written.{
     alias_uses,
     check_bound,
@@ -216,8 +217,10 @@ fn module_errors(
     rejected: Set[u32],
     twice: *Set[u32],
 ) -> Declared:
+    let mut rows = stored_references(src)
     if items.is_empty():
-        return Declared { rows: [], left: [], work: 0 }
+        in_order(&mut rows)
+        return Declared { rows, left: [], work: 0 }
     let mut h = Heads {
         u,
         names: u.names,
@@ -247,7 +250,6 @@ fn module_errors(
         h.enter(*it)
         check_item(&mut h, src, nodes.get(&it.def).copied(), *it)
     let mut at = places(src, anchors)
-    let mut rows: List[Diag] = []
     for f in &h.found:
         rows.push(placed(&mut at, src, f))
     in_order(&mut rows)
@@ -383,6 +385,7 @@ fn check_item(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
         let .Some(sig) = it.sig() else:
             break
         if src.child(at, BLOCK).is_some():
+            result_paths(h, src, at, sig, it.public)
             for w in &written_types(h, it):
                 if !w.key:
                     _ := settled(h, w.ty)

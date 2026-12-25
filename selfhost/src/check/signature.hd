@@ -3,12 +3,21 @@
 ## and R2, `module.remote.r1.*`, `module.remote.r2.result`), and the marker of
 ## a crossing parameter (`fn.crossing.parameter.marker`).
 ##
+## [`result_paths`] checks the fields that a result's paths name
+## (`ref.result.path.fields`), a rule of the body in Rust hd.
+##
 ## Cost: a goal for an `@auto_closing` result and for each type of a remote
 ## method, and one read of each crossing parameter's marker.
 use pkg.check.conform.{is_remote, remote_result}
+use pkg.check.deps.layout.layouts
+use pkg.check.deps.path.{Named, steps}
+use pkg.check.deps.sig.path_slots
 use pkg.check.header.Heads
 use pkg.check.written.fails
 use pkg.resolve.item.{FnSig, Item, ItemData}
+use pkg.resolve.src.Src
+use pkg.syntax.kind.REF_TYPE
+use pkg.syntax.token.{AMP, DOT, KW_MUT}
 use pkg.types.intern.NONE
 use pkg.types.pool.EMPTY_LIST
 
@@ -62,8 +71,7 @@ fn markers(h: &mut Heads, sig: &FnSig) -> void:
 # parameters, `V` and `E` are `Wire`.
 fn remote_method(h: &mut Heads, sig: &FnSig) -> void:
     match broken(h, sig):
-        .Some(why) =>
-            h.report(0, "invalid-remote-method", "a remote trait's method $why (R1, R2)")
+        .Some(why) => h.report(0, "invalid-remote-method", "a remote trait's method $why (R1, R2)")
         .None => pass
 
 fn broken(h: &mut Heads, sig: &FnSig) -> string?:
@@ -87,3 +95,94 @@ fn broken(h: &mut Heads, sig: &FnSig) -> string?:
         if fails(h, *t, wire, 0):
             return .Some("takes or returns `${h.show(*t)}`, which is not Wire")
     .None
+
+## Checks the paths `&'p.f T` of the result of the function `node`, whose
+## signature is `sig`: each step a field that this module sees, and that every
+## module sees when the function is `public`. A path is on an outer reference
+## of the result. Cost: the function's header nodes, and its paths' steps.
+pub fn result_paths(h: &mut Heads, src: &Src, node: usize, sig: &FnSig, public: bool) -> void:
+    if sig.paths.is_empty():
+        return
+    let mut ls = layouts(h.u, h.names.known.suspend)
+    tops := ls.of(sig.ret).tops.clone()
+    slots := path_slots(&mut ls, sig.ret, &sig.paths)
+    # Each `&` of the header that writes a path, by the path.
+    let mut written: Map[string, usize] = {}
+    for n in node..src.end(node):
+        if src.kind(n) == REF_TYPE && src.direct_token(n, DOT).is_some():
+            let mut text = ""
+            for t in src.direct_tokens(n):
+                if src.tkind(t) != .Some(AMP) && src.tkind(t) != .Some(KW_MUT):
+                    text += src.text(t)
+            _ := written.get_or_insert(text, n)
+    module := h.names.module_of(h.item.def)
+    for k in 0..slots.len():
+        let (slot, p) = slots[k]
+        let .Some((name, t)) = sig.params.get(usize(p)) else:
+            continue
+        fields := &sig.paths[k].fields
+        let mut parts = [h.names.text(name)]
+        parts.extend([for f in fields => h.names.text(*f)])
+        path := parts.join(".")
+        let .Some(at) = written.get(&"'$path").copied() else:
+            continue
+        let mut seen: List[Named] = []
+        found := steps(h.u, t, fields, &mut seen)
+        # The first step that is wrong.
+        let error: (string, string)? = .None
+        for s in &seen:
+            if error.is_some() || s.open:
+                continue
+            what := "the field `${h.names.text(s.name)}` of `${h.show(s.of)}` is private"
+            if h.names.module_of(s.def) != module:
+                error = .Some(("private-member", "$what to its module"))
+            else if public:
+                error = .Some(("private-type-leak", "$what, so a public signature cannot name it"))
+        match found:
+            .Err(e) if error.is_none() =>
+                message := match &e:
+                    .Through(of) =>
+                        "a field path through the reference `${h.show(of)}` is not checked yet"
+                    .Unknown(of, f) => "`${h.show(of)}` has no field `${h.names.text(f)}`"
+                    .Inner => ""
+                error = .Some((e.code(), message))
+            .Ok(_) if error.is_none() && !tops.contains(&slot) =>
+                error = .Some(
+                    (
+                        "references-not-yet-checked",
+                        "a field path is checked only on an outer reference of the result so far",
+                    ),
+                )
+            _ => pass
+        match error:
+            .Some((code, message)) => h.report_at(src.span(at), code, message)
+            .None => pass
+
+tests:
+    use pkg.check.alone.judge_declarations as judge
+
+    it("a result path names fields that its readers see (ref.result.path.fields)"):
+        head := "pub struct User:\n    pub name: string\n    age: i32\n\npub struct Pair[T]:\n    pub a: T\n\n"
+        for (signature, want) in [
+            ("fn f(u: &User) -> &'u.name string: &u.name", ""),
+            ("fn f(u: &User) -> &'u.age i32: &u.age", ""),
+            (
+                "pub fn f(u: &User) -> &'u.age i32: &u.age",
+                "private-type-leak 8 the field `age` of `User` is private, so a public signature cannot name it",
+            ),
+            (
+                "fn f(u: &User) -> &'u.nick i32: &u.age",
+                "unknown-field 8 `User` has no field `nick`",
+            ),
+            ("fn f(u: &(User, i32)) -> &'u._0.age i32: &u._0.age", ""),
+            (
+                "fn f(u: &(User, i32)) -> &'u._2 i32: &u._1",
+                "unknown-field 8 `(User, i32)` has no field `_2`",
+            ),
+            ("fn f(p: &Pair[*User]) -> &'p.a.age i32: &p.a.age", ""),
+            (
+                "fn f(p: &Pair[&User]) -> &'p.a.age i32: &p.a.age",
+                "references-not-yet-checked 8 a field path through the reference `&User` is not checked yet",
+            ),
+        ]:
+            judge([("$head$signature\n", if want == "": [] else: [want])])
