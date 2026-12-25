@@ -34,7 +34,7 @@ let PENDING: u32 = 0xFFFF_FFFE
 # The choice of a call that `goal` proves. A goal whose bound
 # waits on an open type teaches what its head fixes, and its call's choice is
 # made once the body is checked.
-fn choose(ck: &mut Ck, goal: TraitRef) -> Result[(u32, u32), Declined]:
+pub fn choose(ck: &mut Ck, goal: TraitRef) -> Result[(u32, u32), Declined]:
     let learned: List[(u32, u32)] = []
     let choice = (CHOICE_BUILTIN, PENDING)
     match judge(ck, goal)?:
