@@ -39,7 +39,9 @@ use pkg.inline.calls.{
     plain_call,
 }
 use pkg.inline.closures.{inline_local_closures, remove_unused_instantiations}
+use pkg.inline.data.fold_static
 use pkg.inline.flags.solve_flags
+use pkg.inline.initializers.fold_initializers
 use pkg.inline.memo.{Candidate, Forward, Instance, Link, Memo, Solved, Step, memo}
 use pkg.inline.policy.{
     Form,
@@ -68,7 +70,7 @@ use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, NEVER, Pool}
 
 # How many rounds a body takes: a copy may expose calls for the next.
-let MAX_ROUNDS: usize = 4
+pub let MAX_ROUNDS: usize = 4
 
 ## What the runs did, for the cost tests.
 pub struct Work:
@@ -224,10 +226,20 @@ impl[C < RowCost] Inliner[C]:
         args: u32,
         hash: Hash128,
     ) -> Hash128:
+        h := self.copy_calls(pool, b, args, hash)
+        fold_initializers(self, pool, b, h)
+
+    ## [`Inliner.inline_calls`] with module initializers left alone.
+    pub fn copy_calls(
+        &mut self,
+        pool: &mut Pool,
+        b: &mut Body,
+        args: u32,
+        hash: Hash128,
+    ) -> Hash128:
         always := self.policy.env.inline_hint(b.item) == .Always
         let mut active = stack(b.item, .None, false, always, args)
-        h := self.run(pool, b, hash, &mut active)
-        self.policy.passes.fold_initializers(pool, b, h)
+        self.run(pool, b, hash, &mut active)
 
     # Runs the tasks until `b`'s own rounds end. Only the deepest task
     # moves; the one below it takes the copy it made.
@@ -322,7 +334,7 @@ impl[C < RowCost] Inliner[C]:
         t.statics = false
         t.literals = false
         if release:
-            used := p.passes.fold_static(pool, &mut t.body)
+            used := fold_static(p, pool, &mut t.body)
             if !used.is_empty():
                 t.statics = true
                 let mut k = stable("static-data")

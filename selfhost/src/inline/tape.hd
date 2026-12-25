@@ -1,0 +1,847 @@
+## The inliner on its recordings (`hd_opt::inline::tape`): the program, the
+## backend's prices and the passes other modules own, answered from one
+## recorded run.
+##
+## A question about the program is found by its arguments, and a pass that
+## changes a body by the body it was given, so the port may ask them in any
+## order. A question about a row of the body at hand names only the row: its
+## answers are taken in the order recorded.
+##
+## Cost: each recorded body is read once, before the run; then one lookup
+## per question, and one write of the body per pass run on it.
+use pkg.hash.xxh3.Hash128
+use pkg.inline.driver.inliner
+use pkg.inline.flag_fields.quiet_address
+use pkg.inline.flags.is_flag_method
+use pkg.inline.policy.{Policy, Priced}
+use pkg.inline.price.RowCost
+use pkg.inline.program.{ClosureCode, Hashed, Hint, Passes, Program, Signature}
+use pkg.mono.env.{
+    ProgramEnv,
+    CrossingItems,
+    HostBoundary,
+    HostBridge,
+    HostItems,
+    Outcome,
+    Picked,
+    StdKind,
+    StepItems,
+    Template,
+    FactFold,
+}
+use pkg.mono.instance.instantiate
+use pkg.mono.instances.{SourceAt}
+use pkg.mono.origins.{Builder, Item, Origins}
+use pkg.mono.origins.{Builder, Item, Origin, Origins}
+use pkg.mono.subst.subst
+use pkg.mono.value.{Defaults}
+use pkg.opt.static_data.env.Constant
+use pkg.opt.tag_map
+use pkg.opt.types.Types
+use pkg.own.promote.{promote, read_only_params, read_through_params, returned_param}
+use pkg.own.writes.{Writes, writes_of}
+use pkg.tir.body.{Body, Callee}
+use pkg.tir.rechoose.Chosen
+use pkg.tir.recording.{Answer, Answers, Recording, question}
+use pkg.tir.wire.write_body
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{Pool, ConstValue}
+use pkg.types.sealed.{SealedTraits}
+
+struct Tape:
+    a: *mut Answers
+    paths: *mut Paths
+    wasm64: bool
+    release: bool
+    copy: u32
+    # The recording's bodies, read once.
+    bodies: List[(*Body)?]
+    # `checked_body`'s answers, one object each.
+    checked: *mut Map[u32, (*Hashed)?]
+    # Why the port cannot answer, the first time it could not.
+    declined: *mut List[string]
+
+fn hash_of(got: &mut Answer) -> Hash128:
+    lo := got.wide()
+    Hash128 { lo, hi: got.wide() }
+
+impl Tape:
+    fn decline(&self, why: string) -> void:
+        let mut declined = self.declined
+        declined.push(why)
+
+    fn unasked(&self, name: string) -> void:
+        self.decline("asks `$name`, which is not recorded")
+
+    fn plain(&self, name: string) -> Answer:
+        let mut a = self.a
+        a.ask(&question(name))
+
+    fn of_def(&self, name: string, def: u32) -> Answer:
+        let mut a = self.a
+        let mut q = question(name)
+        q.def(&*a, def)
+        a.ask(&q)
+
+    fn of_item(&self, name: string, def: u32, args: u32) -> Answer:
+        let mut a = self.a
+        let mut q = question(name)
+        q.def(&*a, def)
+        q.list(&*a, args)
+        a.ask(&q)
+
+    fn of_type(&self, name: string, t: u32) -> Answer:
+        let mut a = self.a
+        let mut q = question(name)
+        q.ty(&*a, t)
+        a.ask(&q)
+
+    fn of_callee(&self, name: string, c: &Callee) -> Answer:
+        let mut a = self.a
+        let mut q = question(name)
+        q.callee(&*a, c)
+        a.ask(&q)
+
+    # A question about row `i` of the body at hand.
+    fn of_row(&self, name: string, i: usize) -> Answer:
+        let mut a = self.a
+        let mut q = question(name)
+        q.len(i)
+        a.follow(&q)
+
+    fn def_of(&self, got: Answer) -> u32:
+        let mut got = got
+        got.def(&*self.a)
+
+    fn type_of(&self, got: Answer) -> u32:
+        let mut got = got
+        got.ty(&*self.a)
+
+    fn maybe_type(&self, got: Answer) -> u32?:
+        let mut got = got
+        if got.some(): .Some(got.ty(&*self.a)) else: .None
+
+    fn maybe_types(&self, got: Answer) -> List[u32]?:
+        let mut got = got
+        if got.some(): .Some(self.types_of(&mut got)) else: .None
+
+    fn types_of(&self, got: &mut Answer) -> List[u32]:
+        n := usize(got.word())
+        [for _ in 0..n => got.ty(&*self.a)]
+
+    fn maybe_item(&self, got: Answer) -> (u32, u32)?:
+        let mut got = got
+        if !got.some():
+            return .None
+        def := got.def(&*self.a)
+        .Some((def, got.list(&*self.a)))
+
+    fn name_of(&self, def: u32) -> string?:
+        let mut got = self.of_def("intrinsic", def)
+        if got.some(): .Some(got.text(&*self.a)) else: .None
+
+    fn parent_of(&self, def: u32) -> (u32, usize)?:
+        let mut got = self.of_def("parent", def)
+        if !got.some():
+            return .None
+        owner := got.def(&*self.a)
+        .Some((owner, usize(got.word())))
+
+    fn head_of(&self, impl_: u32) -> (u32, u32, usize)?:
+        let mut got = self.of_def("impl_head", impl_)
+        if !got.some():
+            return .None
+        self_ty := got.ty(&*self.a)
+        args := got.list(&*self.a)
+        .Some((self_ty, args, usize(got.word())))
+
+    fn bounds_of(&self, def: u32) -> List[bool]?:
+        let mut got = self.of_def("bounded", def)
+        if got.some(): .Some(got.flags()) else: .None
+
+    fn keys_of(&self, def: u32, args: u32) -> List[u32]:
+        let mut got = self.of_item("row_keys", def, args)
+        self.types_of(&mut got)
+
+    # The recorded body an answer names next.
+    fn body_of(&self, got: &mut Answer) -> (*Body)?:
+        found := self.bodies.get(usize(got.word())).unwrap_or(.None)
+        if found.is_none():
+            self.decline("a recorded body has no wire form")
+        found
+
+    # Runs pass `name` as recorded on `b`, whose further arguments `rest`
+    # are: `b` as the pass left it, and the pass's answer.
+    fn pass_over(&self, pool: &Pool, name: string, b: &mut Body, rest: &List[u32]) -> Answer:
+        let mut a = self.a
+        let mut q = question(name)
+        match write_body(b, pool, &*self.paths):
+            .Some(bytes) => q.body(&*a, &bytes)
+            .None => self.decline("a body has no wire form before `$name`")
+        for w in rest:
+            q.word(*w)
+        let mut got = a.ask(&q)
+        if a.missing.is_empty():
+            match self.body_of(&mut got):
+                .Some(after) => *b = after.clone()
+                .None => pass
+        got
+
+fn hash_words(h: Hash128) -> List[u32]:
+    [u32(h.lo & 0xFFFFFFFF), u32(h.lo >> 32), u32(h.hi & 0xFFFFFFFF), u32(h.hi >> 32)]
+
+# The backend's row costs.
+struct Prices:
+    t: *Tape
+
+impl RowCost for Prices:
+    fn row(&self, _b: &Body, i: usize, labelled: bool) -> usize:
+        let mut a = self.t.a
+        let mut q = question("row")
+        q.len(i)
+        q.flag(labelled)
+        usize(a.follow(&q).word())
+
+    fn slot_access(&self, _b: &Body, i: usize) -> usize:
+        usize(self.t.of_row("slot_access", i).word())
+
+    fn lowers_to_call(&self, _b: &Body, i: usize) -> bool:
+        self.t.of_row("lowers_to_call", i).flag()
+
+impl Program for Tape:
+    fn release(&self) -> bool:
+        self.release
+
+    fn const_fold(&self) -> bool:
+        self.plain("const_fold").flag()
+
+    fn local_readers(&self) -> bool:
+        self.plain("local_readers").flag()
+
+    fn wasm64(&self) -> bool:
+        self.wasm64
+
+    fn inline_hint(&self, def: u32) -> Hint:
+        let mut got = self.of_def("inline_hint", def)
+        match got.word():
+            1 => .Auto
+            2 => .Shared
+            3 => .Single(got.def(&*self.a))
+            4 => .Always
+            5 => .Never
+            _ => .Default
+
+    fn derived_method(&self, def: u32) -> bool:
+        self.of_def("derived_method", def).flag()
+
+    fn signature(&self, def: u32) -> Signature?:
+        let mut got = self.of_def("signature", def)
+        if !got.some():
+            return .None
+        params := self.types_of(&mut got)
+        suspends := got.flag()
+        .Some(Signature { params, suspends, row: got.flag() })
+
+    fn result(&self, def: u32) -> u32?:
+        self.maybe_type(self.of_def("result", def))
+
+    fn suspends(&self, def: u32) -> bool:
+        self.of_def("suspends", def).flag()
+
+    fn intrinsic(&self, def: u32) -> string?:
+        self.name_of(def)
+
+    fn is_trait_method(&self, def: u32) -> bool:
+        match self.parent_of(def):
+            .Some((owner, _)) => self.head_of(owner).is_none()
+            .None => false
+
+    fn frees(&self, def: u32) -> bool:
+        self.of_def("frees", def).flag()
+
+    fn cold_item(&self, def: u32) -> bool:
+        self.of_def("cold_item", def).flag()
+
+    fn sole_caller(&self, def: u32) -> u32?:
+        let mut got = self.of_def("sole_caller", def)
+        if got.some(): .Some(got.def(&*self.a)) else: .None
+
+    fn checked_body(&self, def: u32) -> (*Hashed)?:
+        let mut checked = self.checked
+        match checked.get(&def).copied():
+            .Some(known) => return known
+            .None => pass
+        let mut got = self.of_def("checked_body", def)
+        let found: (*Hashed)? = .None
+        if got.some():
+            match self.body_of(&mut got):
+                .Some(b) => found = .Some(box(Hashed { body: b.clone(), hash: hash_of(&mut got) }))
+                .None => pass
+        checked[def] = found
+        found
+
+    fn once_body(&self, def: u32, args: u32) -> (*Body, Hash128)?:
+        let mut got = self.of_item("once_body", def, args)
+        if !got.some():
+            return .None
+        b := self.body_of(&mut got)?
+        .Some((b, hash_of(&mut got)))
+
+    fn constant_global(&self, def: u32) -> Constant?:
+        let mut got = self.of_def("constant_global", def)
+        if !got.some():
+            return .None
+        body := self.body_of(&mut got)?
+        hash := hash_of(&mut got)
+        .Some(Constant { body, hash, value: got.word() })
+
+    fn fresh_allocator(&self, def: u32) -> bool:
+        self.of_def("fresh_allocator", def).flag()
+
+    fn copy_trait(&self) -> u32:
+        self.copy
+
+    fn reference(&self, t: u32) -> bool:
+        self.of_type("reference", t).flag()
+
+    fn counted_value(&self, t: u32) -> bool:
+        self.of_type("counted_value", t).flag()
+
+    fn memory_value(&self, t: u32) -> (bool, bool):
+        let mut got = self.of_type("memory_value", t)
+        whole := got.flag()
+        (whole, got.flag())
+
+    fn lent_referent(&self, t: u32) -> u32?:
+        self.maybe_type(self.of_type("lent_referent", t))
+
+    fn rooted_referent(&self, t: u32) -> u32?:
+        self.maybe_type(self.of_type("rooted_referent", t))
+
+    fn counted_referent(&self, t: u32) -> bool:
+        self.of_type("counted_referent", t).flag()
+
+    fn impl_target(&self, callee: &Callee) -> (u32, u32)?:
+        self.maybe_item(self.of_callee("impl_target", callee))
+
+    fn select_choice(&self, trait_: u32, self_ty: u32, targs: u32) -> Chosen?:
+        let mut a = self.a
+        let mut q = question("select_choice")
+        q.def(&*a, trait_)
+        q.ty(&*a, self_ty)
+        q.list(&*a, targs)
+        let mut got = a.ask(&q)
+        if !got.some():
+            return .None
+        .Some(if got.word() == 0: .Impl(got.def(&*self.a)) else: .Builtin(got.word()))
+
+    fn call_may_write(&self, callee: &Callee) -> bool:
+        self.of_callee("call_may_write", callee).flag()
+
+    fn call_reads(&self, callee: &Callee) -> u64?:
+        let mut got = self.of_callee("call_reads", callee)
+        if got.some(): .Some(got.wide()) else: .None
+
+    fn lends(&self, def: u32, args: u32) -> u64:
+        self.of_item("lends", def, args).wide()
+
+    fn retained_call_cost(&self, callee: &Callee) -> usize:
+        usize(self.of_callee("retained_call_cost", callee).word())
+
+    fn quiet(&self, _b: &Body, i: usize) -> bool:
+        self.of_row("quiet", i).flag()
+
+    fn lifted_args(
+        &self,
+        def: u32,
+        args: u32,
+        sub: u32,
+        first: u32,
+        own: u32,
+        context: u32,
+    ) -> u32?:
+        let mut a = self.a
+        let mut q = question("lifted_args")
+        q.def(&*a, def)
+        q.list(&*a, args)
+        q.word(4)
+        for w in [sub, first, own, context]:
+            q.word(w)
+        let mut got = a.ask(&q)
+        if got.some(): .Some(got.list(&*self.a)) else: .None
+
+    fn lifted_body(&self, def: u32, at: u32) -> Hashed?:
+        let mut got = self.of_item("lifted_body", def, at)
+        if !got.some():
+            return .None
+        b := self.body_of(&mut got)?
+        .Some(Hashed { body: b.clone(), hash: hash_of(&mut got) })
+
+    fn closure_body(&self, closure: u32) -> ClosureCode?:
+        let mut got = self.of_type("closure_body", closure)
+        if !got.some():
+            return .None
+        b := self.body_of(&mut got)?
+        code := Hashed { body: b.clone(), hash: hash_of(&mut got) }
+        .Some(ClosureCode { code, shared: got.flags() })
+
+    fn closure_shares(&self, closure: u32) -> bool:
+        self.of_type("closure_shares", closure).flag()
+
+impl Types for Tape:
+    fn variants(&self, t: u32) -> usize?:
+        let mut got = self.of_type("logical_variants", t)
+        if got.some(): .Some(usize(got.word())) else: .None
+
+# The passes, over the same recording. The tape is held as the program and
+# as the mono environment too.
+struct Passing:
+    t: *Tape
+    program: *dyn ProgramEnv
+
+impl Passes for Passing:
+    fn instantiate(&self, pool: &mut Pool, def: u32, args: u32, b: &mut Body) -> void:
+        t := self.t
+        instantiate(
+            pool,
+            self.program,
+            def,
+            args,
+            b,
+            fn(_pool: &mut Pool, trait_: u32, self_ty: u32, targs: u32) -> Chosen?:
+                t.select_choice(trait_, self_ty, targs)
+        )
+
+    fn subst(&self, pool: &mut Pool, def: u32, args: u32, t: u32) -> u32:
+        subst(pool, self.program, def, args, t)
+
+    fn reveal(&self, pool: &mut Pool, t: u32) -> u32?:
+        if !pool.has_opaque(t):
+            return .Some(t)
+        self.t.decline("opens an opaque result")
+        .None
+
+    fn prepare_copy(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
+        let mut got = self.t.pass_over(pool, "prepare_copy", b, &hash_words(hash))
+        hash_of(&mut got)
+
+    fn promote_inputs(&self, pool: &mut Pool, b: &mut Body) -> bool:
+        self.t.pass_over(pool, "promote_inputs", b, &[]).flag()
+
+    fn map_tags(&self, _pool: &mut Pool, b: &mut Body) -> bool:
+        tag_map.run(b, &*self.t).is_ok()
+
+    fn clean_copy(&self, pool: &mut Pool, b: &mut Body) -> void:
+        _ := self.t.pass_over(pool, "clean_copy", b, &[])
+
+    fn thread_copy(&self, pool: &mut Pool, b: &mut Body) -> bool:
+        self.t.pass_over(pool, "thread_copy", b, &[]).some()
+
+    fn simplify(&self, pool: &mut Pool, b: &mut Body, inlined: bool, hash: Hash128) -> Hash128?:
+        let mut rest: List[u32] = [if inlined: 1 else: 0]
+        for w in hash_words(hash):
+            rest.push(w)
+        let mut got = self.t.pass_over(pool, "simplify", b, &rest)
+        if got.some(): .Some(hash_of(&mut got)) else: .None
+
+    fn is_flag(&self, pool: &mut Pool, def: u32, args: u32) -> bool:
+        is_flag_method(pool, self.program, def, args)
+
+    fn fold_flag(&self, _pool: &mut Pool, _b: &mut Body, _hash: Hash128) -> bool:
+        self.t.decline("folds a flag method")
+        false
+
+    fn quiet_address(&self, b: &Body, i: usize) -> bool:
+        t := self.t
+        quiet_address(fn(def: u32) -> string?: t.name_of(def), b, i)
+
+    fn writes(&self, b: &Body) -> Writes:
+        writes_of(b)
+
+    fn read_only_params(&self, b: &Body, mask: u64) -> u64:
+        t := self.t
+        read_only_params(b, mask, fn(c: &Callee) -> u64?: t.call_reads(c))
+
+    fn read_through_params(&self, b: &Body, mask: u64) -> u64:
+        t := self.t
+        read_through_params(b, mask, fn(c: &Callee) -> u64?: t.call_reads(c))
+
+    fn promote(&self, pool: &mut Pool, b: &Body, mask: u64) -> Body:
+        promote(b, mask, fn(ty: u32) -> u32:
+            match pool.get(ty):
+                .Ref(inner, _, _) => inner
+                _ => ty
+        )
+
+    fn returned_param(&self, b: &Body) -> usize?:
+        returned_param(b)
+
+## Runs the inliner on one recorded body.
+pub fn inline_recorded(r: &mut Recording, b: &mut Body, release: bool) -> Result[List[u32], string]:
+    a := r.answers
+    args := r.answers.given("args").list(&*a)
+    hash := hash_of(&mut r.answers.given("hash"))
+    copy := r.answers.given("sealed_copy").def(&*a)
+    bodies := r.answers.read_bodies(&mut r.pool, &mut r.paths)
+    let declined: *mut List[string] = box([])
+    tape := box(
+        Tape {
+            a,
+            paths: box(r.paths.clone()),
+            wasm64: r.width == 64,
+            release,
+            copy,
+            bodies,
+            checked: box({}),
+            declined,
+        },
+    )
+    policy := Policy {
+        env: tape,
+        passes: box(Passing { t: tape, program: tape }),
+        rows: Priced { cost: Prices { t: tape } },
+    }
+    let mut work = inliner(policy)
+    after := work.inline_calls(&mut r.pool, b, args, hash)
+    match declined.get(0):
+        .Some(why) => .Err(why)
+        .None => .Ok(hash_words(after))
+
+impl ProgramEnv for Tape:
+    fn path_hash(&self, def: u32) -> Hash128:
+        hash_of(&mut self.of_def("path_hash", def))
+
+    fn data_fields(&self, def: u32) -> List[u32]?:
+        self.maybe_types(self.of_def("data_fields", def))
+
+    fn enum_declared(&self, _def: u32) -> List[List[u32]]?:
+        self.unasked("enum_declared")
+        .None
+
+    fn std_kind(&self, _def: u32) -> StdKind:
+        self.unasked("std_kind")
+        .Other
+
+    fn raw_buffer(&self, def: u32) -> bool:
+        self.of_def("raw_buffer", def).flag()
+
+    fn is_vector(&self, _def: u32) -> bool:
+        self.unasked("is_vector")
+        false
+
+    fn has_drop(&self, def: u32) -> bool:
+        self.of_def("has_drop", def).flag()
+
+    fn newtype_base(&self, def: u32) -> u32?:
+        self.maybe_type(self.of_def("newtype_base", def))
+
+    fn closure_repr(&self, _pool: &mut Pool, t: u32) -> u32?:
+        self.maybe_type(self.of_type("closure_repr", t))
+
+    fn option(&self) -> u32:
+        self.def_of(self.plain("option"))
+
+    fn suspend_def(&self) -> u32:
+        self.def_of(self.plain("suspend_def"))
+
+    fn generics_owner(&self, def: u32) -> u32:
+        self.def_of(self.of_def("generics_owner", def))
+
+    fn parent(&self, def: u32) -> (u32, usize)?:
+        self.parent_of(def)
+
+    fn generic_rows(&self, def: u32) -> List[bool]:
+        self.of_def("generic_rows", def).flags()
+
+    fn bounded(&self, def: u32) -> List[bool]?:
+        self.bounds_of(def)
+
+    fn where_bounded(&self, def: u32) -> bool:
+        self.of_def("where_bounded", def).flag()
+
+    fn impl_head(&self, impl_: u32) -> (u32, u32, usize)?:
+        self.head_of(impl_)
+
+    fn trait_methods(&self, _trait_: u32) -> List[u32]:
+        self.unasked("trait_methods")
+        []
+
+    fn trait_arity(&self, trait_: u32) -> usize:
+        usize(self.of_def("trait_arity", trait_).word())
+
+    fn supertraits(&self, _trait_: u32) -> List[u32]:
+        self.unasked("supertraits")
+        []
+
+    fn supplies(&self, _trait_: u32) -> bool:
+        self.unasked("supplies")
+        false
+
+    fn params(&self, def: u32) -> List[u32]?:
+        self.maybe_types(self.of_def("params", def))
+
+    fn ret(&self, def: u32) -> u32?:
+        self.maybe_type(self.of_def("ret", def))
+
+    fn suspends(&self, def: u32) -> bool:
+        self.of_def("suspends", def).flag()
+
+    fn row_keys(&self, _pool: &mut Pool, def: u32, args: u32) -> List[u32]:
+        self.keys_of(def, args)
+
+    fn select(
+        &self,
+        _pool: &mut Pool,
+        _trait_: u32,
+        _self_ty: u32,
+        _args: u32,
+        _choice: u32,
+    ) -> Picked?:
+        self.unasked("select")
+        .None
+
+    fn close(&self, _pool: &mut Pool, t: u32) -> u32:
+        # Only an opaque result or a projection asks, which the solver
+        # answers.
+        self.unasked("close")
+        t
+
+    fn type_name(&self, _def: u32) -> string:
+        self.unasked("type_name")
+        ""
+
+    fn printed_name(&self, _def: u32) -> string:
+        self.unasked("printed_name")
+        ""
+
+    fn const_literal(&self, _v: &ConstValue) -> string:
+        self.unasked("const_literal")
+        ""
+
+    fn describe(&self, _def: u32) -> string:
+        self.unasked("describe")
+        ""
+
+    fn sealed(&self) -> SealedTraits:
+        self.unasked("sealed")
+        SealedTraits {}
+
+    fn drop_items(&self) -> (u32, u32)?:
+        self.unasked("drop_items")
+        .None
+
+    fn copy_clone(&self) -> u32:
+        self.def_of(self.plain("copy_clone"))
+
+    fn debug_trait(&self) -> u32:
+        self.unasked("debug_trait")
+        NONE
+
+    fn host_items(&self) -> HostItems:
+        self.unasked("host_items")
+        HostItems {}
+
+    fn crossing_items(&self) -> CrossingItems?:
+        self.unasked("crossing_items")
+        .None
+
+    fn step_items(&self) -> StepItems?:
+        self.unasked("step_items")
+        .None
+
+    fn private_templates(&self) -> (List[Template], u32):
+        self.unasked("private_templates")
+        ([], NONE)
+
+    fn has_body(&self, def: u32) -> bool:
+        self.of_def("has_body", def).flag()
+
+    fn intrinsic(&self, def: u32) -> string?:
+        self.name_of(def)
+
+    fn host_intrinsic(&self, _key: string) -> bool:
+        self.unasked("host_intrinsic")
+        false
+
+    fn builtin(&self, _def: u32) -> u32?:
+        self.unasked("builtin")
+        .None
+
+    fn float_operator(&self, _op: u32, _ty: u32) -> u32?:
+        self.unasked("float_operator")
+        .None
+
+    fn is_derived_newtype_impl(&self, _impl_: u32) -> bool:
+        self.unasked("is_derived_newtype_impl")
+        false
+
+    fn impl_method(&self, _impl_: u32, _method: u32) -> u32?:
+        self.unasked("impl_method")
+        .None
+
+    fn trait_assocs(&self, _trait_: u32) -> List[u32]:
+        self.unasked("trait_assocs")
+        []
+
+    fn stub_answers(&self, _trait_: u32, _self_ty: u32) -> bool:
+        self.unasked("stub_answers")
+        false
+
+    fn has_private_field(&self, _def: u32) -> bool:
+        self.unasked("has_private_field")
+        false
+
+    fn host_bridge(&self, _key: u32) -> HostBridge?:
+        self.unasked("host_bridge")
+        .None
+
+    fn host_boundary(&self, _def: u32, _handle: bool) -> HostBoundary:
+        self.unasked("host_boundary")
+        .Abi
+
+    fn self_fixed_args(&self, _pool: &mut Pool, _trait_: u32, _self_ty: u32) -> u32?:
+        self.unasked("self_fixed_args")
+        .None
+
+    fn transfer_adapter(&self, _def: u32, _args: u32) -> bool:
+        self.unasked("transfer_adapter")
+        false
+
+    fn return_loan_parameter(&self, _item: u32, _args: u32) -> u8?:
+        self.unasked("return_loan_parameter")
+        .None
+
+    fn source_is_std(&self, _at: &SourceAt) -> bool:
+        self.unasked("source_is_std")
+        false
+
+    fn body(&self, _def: u32) -> *Body?:
+        self.unasked("body")
+        .None
+
+    fn shape_body(&self, _def: u32) -> *Body?:
+        self.unasked("shape_body")
+        .None
+
+    fn instance_body(&self, _pool: &mut Pool, _def: u32, _args: u32) -> Outcome[(*Body)?]:
+        self.unasked("instance_body")
+        .Err(.Bug("not recorded"))
+
+    fn exclusive_body(&self, _pool: &mut Pool, _def: u32, _args: u32) -> (u64, *Body)?:
+        self.unasked("exclusive_body")
+        .None
+
+    fn promoted_body(
+        &self,
+        _pool: &mut Pool,
+        _def: u32,
+        _args: u32,
+        _exclusive: bool,
+        _want: u64,
+        _held: u64,
+    ) -> (u64, *Body)?:
+        self.unasked("promoted_body")
+        .None
+
+    fn supplied_body(&self, _pool: &mut Pool, _method: u32, _self_ty: u32) -> Outcome[List[Body]?]:
+        self.unasked("supplied_body")
+        .Err(.Bug("not recorded"))
+
+    fn dbg_body(
+        &self,
+        _pool: &mut Pool,
+        _item: u32,
+        _key: string,
+        _ty: u32,
+        _holds: bool,
+    ) -> Outcome[Body]:
+        self.unasked("dbg_body")
+        .Err(.Bug("not recorded"))
+
+    fn own_generated(&self, _pool: &mut Pool, _b: Body) -> Outcome[Body]:
+        self.unasked("own_generated")
+        .Err(.Bug("not recorded"))
+
+    fn crossing_run_body(&self, _pool: &mut Pool, _item: u32, _arms: &List[u32?]) -> Outcome[Body]:
+        self.unasked("crossing_run_body")
+        .Err(.Bug("not recorded"))
+
+    fn step_pick_body(&self, _pool: &mut Pool, _item: u32, _arms: &List[u32?]) -> Outcome[Body]:
+        self.unasked("step_pick_body")
+        .Err(.Bug("not recorded"))
+
+    fn local_scopes(&self, _def: u32) -> List[List[(u32, u32)]]:
+        self.unasked("local_scopes")
+        []
+
+    fn exclusive_loans(&self, _b: &Body) -> List[u32]:
+        self.unasked("exclusive_loans")
+        []
+
+    fn exclusive_call(
+        &self,
+        _b: &Body,
+        _at: u32,
+        _relies: u64,
+        _own: u64,
+        _loaned: &List[u32],
+    ) -> bool:
+        self.unasked("exclusive_call")
+        false
+
+    fn promotable(&self, _b: &Body, _at: u32) -> (u64, u64):
+        self.unasked("promotable")
+        (0, 0)
+
+    fn proves_facts(&self) -> bool:
+        self.unasked("proves_facts")
+        false
+
+    fn is_fact_find(&self, def: u32) -> bool:
+        self.of_def("is_fact_find", def).flag()
+
+    fn fact_source(&self, _pool: &mut Pool, _item: Item) -> Body?:
+        self.unasked("fact_source")
+        .None
+
+    fn fact_items_type(&self) -> u32?:
+        self.maybe_type(self.plain("fact_items_type"))
+
+    fn fact_value_type(&self) -> u32?:
+        self.maybe_type(self.plain("fact_value_type"))
+
+    fn fact_builder(&self) -> Builder?:
+        self.unasked("fact_builder")
+        .None
+
+    fn fact_start_forwards(&self) -> List[Item]:
+        self.unasked("fact_start_forwards")
+        []
+
+    fn fact_handle_type(&self, ty: u32) -> bool:
+        self.of_type("fact_handle_type", ty).flag()
+
+    fn fact_find_body(
+        &self,
+        _pool: &mut Pool,
+        _def: u32,
+        _args: u32,
+        _slot: usize?,
+        _promoted: u64,
+    ) -> Outcome[FactFold?]:
+        self.unasked("fact_find_body")
+        .Err(.Bug("not recorded"))
+
+    fn fact_context_body(
+        &self,
+        _pool: &mut Pool,
+        _def: u32,
+        _args: u32,
+        _selected: &Body,
+        _defaults: &Defaults,
+        _params: &List[Origin],
+        _origins: &mut Origins,
+        _sources: &mut Map[Item, Origin],
+    ) -> Outcome[FactFold?]:
+        self.unasked("fact_context_body")
+        .Err(.Bug("not recorded"))

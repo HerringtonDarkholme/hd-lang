@@ -1,0 +1,311 @@
+## Folds what a body reads of data the program builds once: a port of
+## `fold_static`, `fold_from` and `drop_dead_reads` in `hd_opt::inline`. A
+## constant field becomes the constant; an item's function becomes its
+## reference, which the driver calls directly; and a call through a closure
+## field becomes a copy of the closure's code. The read a copied call no
+## longer needs goes, as LLVM deletes a load with no use
+## (`isInstructionTriviallyDead`).
+##
+## Cost: one pass over the rows; each source's closure code is extracted
+## once a body, and all copies splice in one rebuild. The dead reads take
+## one count of the uses and a worklist each row enters once.
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.inline.calls.{Site, copyable, inline_sites}
+use pkg.inline.cells.Cells
+use pkg.inline.extract.function_body
+use pkg.inline.policy.{COPY_METADATA_BUDGET, INLINE_THRESHOLD, Policy}
+use pkg.inline.price.{RowCost, sized}
+use pkg.inline.unused.drop_unused
+use pkg.mono.stable.stable
+use pkg.opt.static_data.statics.{Leaf, Statics, statics}
+use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, KIND_FN, READ_MOVE, ROOT_GLOBAL, is_const, word}
+use pkg.tir.facts.{is_value, params, use_counts}
+use pkg.tir.rechoose.rechoose
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{
+    BLOCK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    C_IDENTITY,
+    ITEM_REF,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    READ,
+    REF,
+    SWITCH_INT,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, Pool, STRING, VOID}
+
+# Whether read `i` starts at a top-level binding.
+fn global_read(b: &Body, i: usize) -> bool:
+    w := b.a[i]
+    b.tags[i] == READ && w & BARE_LOCAL == 0 && b.extra.get(usize(w) + 1) == .Some(ROOT_GLOBAL)
+
+## Folds what `b` reads of built-once data: a hash per datum used, none when
+## nothing changed.
+pub fn fold_static[C < RowCost](p: &Policy[C], pool: &mut Pool, b: &mut Body) -> List[Hash128]:
+    # Built-once data is a handle call's or a top-level binding's.
+    let any = b.tags.contains(&CALL)
+    for i in 0..b.len():
+        any = any || global_read(b, i)
+    if !any:
+        return []
+    fold_from(p, pool, b, statics(b), true)
+
+# A call through a closure field: the call, the read of its callee, and the
+# closure's source and sub-body.
+struct Through:
+    call: usize
+    read: usize
+    source: usize
+    sub: u32
+
+## [`fold_static`] with an index made for `b`, which fetches more sources
+## only with `sources`.
+pub fn fold_from[C < RowCost](
+    p: &Policy[C],
+    pool: &mut Pool,
+    b: &mut Body,
+    index: Statics,
+    sources: bool,
+) -> List[Hash128]:
+    env := p.env
+    let mut index = index
+    n := b.len()
+    # The call each value is the callee of.
+    let mut callee_of: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        if b.tags[i] != CALL_VALUE || is_const(b.a[i]):
+            continue
+        match b.call_providers(i):
+            .None => callee_of[usize(b.a[i])] = word(i)
+            _ => pass
+    let mut used: List[(usize, u32)] = []
+    let mut strings: Map[(usize, u64), u64] = {}
+    let mut codes: List[Through] = []
+    for i in 0..n:
+        if b.tags[i] == SWITCH_INT && !used.is_empty():
+            narrow(b, &mut index, i)
+        if b.tags[i] != READ || b.b[i] == READ_MOVE || b.a[i] & BARE_LOCAL != 0:
+            continue
+        let .Some(place) = b.decode_place(b.a[i]) else:
+            continue
+        found := index.leaf(&Cells { pool: &*pool, env, sources }, b, &place)
+        match found:
+            .Some(.Const(source, ty, bits)) if ty == b.ty[i] =>
+                let bits = bits
+                if ty == u32(STRING):
+                    # String bits index the producing body's table. The text
+                    # is copied once per distinct source literal.
+                    match strings.get(&(source, bits)).copied():
+                        .Some(at) => bits = at
+                        .None =>
+                            let .Some(text) = index.sources[source].body.strings.get(
+                                usize(bits),
+                            ) else:
+                                continue
+                            at := u64(b.strings.len())
+                            b.strings.push(text)
+                            strings[(source, bits)] = at
+                            bits = at
+                b.consts.push((ty, bits))
+                identity := push_record(b, &[u32(C_IDENTITY), NONE])
+                b.tags[i] = COERCE
+                b.a[i] = word(b.consts.len() - 1) | CONST_BIT
+                b.b[i] = identity
+                used.push((source, word(i)))
+            .Some(.Item(source, row)) =>
+                from := index.sources[source].body
+                r := usize(row)
+                if from.ty[r] != b.ty[i]:
+                    continue
+                a := push_record(b, &from.record(from.a[r]))
+                w := push_record(b, &from.record(from.b[r]))
+                b.tags[i] = ITEM_REF
+                b.a[i] = a
+                b.b[i] = w
+                used.push((source, row))
+            .Some(.Code(source, sub)) if callee_of[i] != NONE =>
+                codes.push(Through { call: usize(callee_of[i]), read: i, source, sub })
+            _ => pass
+    copy_codes(p, pool, b, &mut index, sources, &codes, &mut used)
+    if used.is_empty():
+        return []
+    # A built-once body's call whose record nothing reads any more goes,
+    # where building it runs no code.
+    index.refresh(b)
+    let (inert, asked) = index.inert_calls(&Cells { pool: &*pool, env, sources }, b)
+    if inert.contains(&true) && drop_unused(b, fn(_b, i): inert.get(i) == .Some(true)):
+        for source in &asked:
+            used.push((*source, NONE))
+    used.sort()
+    used.dedup()
+    let mut out: List[Hash128] = []
+    for (source, at) in &used:
+        let mut h = stable("static-datum")
+        h.hash(index.sources[source].hash)
+        h.u32(at)
+        out.push(h.finish())
+    out
+
+# Keeps only the selected edge of switch `i`, whose discriminant became a
+# scalar static load. The operand's evaluation stays.
+fn narrow(b: &mut Body, index: &mut Statics, i: usize) -> void:
+    let .Some((_, bits)) = index.literal(b, b.a[i]) else:
+        return
+    cases := b.record(b.b[i])
+    if cases.len() < 2:
+        return
+    last := cases.len() - 1
+    let arm = cases[last]
+    let k: usize = 0
+    while k + 1 < last:
+        if u64(cases[k]) == bits & 0xFFFFFFFF:
+            arm = cases[k + 1]
+            break
+        k += 2
+    match b.ty.get(usize(arm)):
+        .Some(ty) =>
+            if ty != NEVER || b.ty[i] == VOID || b.ty[i] == NEVER:
+                b.b[i] = push_record(b, &[arm])
+        .None => pass
+
+# Closure code `sub` of `from`, ready to copy: none for a generic one or one
+# past the threshold.
+fn closure_code[C < RowCost](p: &Policy[C], from: &Body, sub: u32) -> Body?:
+    let mut code = function_body(from, usize(sub), COPY_METADATA_BUDGET)?
+    code.kind = KIND_FN
+    # Bound calls are chosen before the copy's reference uses are judged.
+    _ := rechoose(
+        &mut code,
+        fn(trait_, self_ty, targs): p.env.select_choice(trait_, self_ty, targs)
+    )
+    for i in 0..code.len():
+        if code.tags[i] == CLOSURE && code.is_instantiation(i):
+            return .None
+    if sized(&code, INLINE_THRESHOLD, &p.rows) && copyable(&code): .Some(code) else: .None
+
+# Copies each closure of `codes` that fits its call, taking a reference
+# argument itself where the copy only reads through it.
+fn copy_codes[C < RowCost](
+    p: &Policy[C],
+    pool: &mut Pool,
+    b: &mut Body,
+    index: &mut Statics,
+    sources: bool,
+    codes: &List[Through],
+    used: &mut List[(usize, u32)],
+) -> void:
+    let mut made: Map[(usize, u32), Body?] = {}
+    let mut sites: List[Site] = []
+    let mut dead: List[u32] = []
+    for t in codes:
+        key := (t.source, t.sub)
+        if !made.contains_key(&key):
+            made[key] = closure_code(p, &*index.sources[t.source].body, t.sub)
+        let .Some(.Some(code)) = made.get(&key) else:
+            continue
+        let mut copy = code.clone()
+        own := params(&copy)
+        if own.any(fn(l: &u32) -> bool: p.is_open(pool, copy.local_ty[usize(*l)])):
+            continue
+        let mut refs: List[(usize, u32)] = []
+        let mask: u64 = 0
+        for k in 0..own.len():
+            ty := copy.local_ty[usize(own[k])]
+            if p.env.reference(ty):
+                refs.push((k, ty))
+                if k < 64:
+                    mask |= 1u64 << u64(k)
+        # Each reference argument itself, where its loans keep their extent.
+        let taken = refs.is_empty()
+        if !taken:
+            match p.reference_extents(pool, &copy, false, .None):
+                .Some(e) =>
+                    taken = (
+                        e.needs == 0
+                        || e.needs & ~p.loan_free(pool, b, t.call, index, sources) == 0
+                    )
+                .None => pass
+        if !taken:
+            taken = p.read_only_inputs(pool, &refs, &copy, p.site_lends(pool, b, t.call))
+        if !taken || !p.bind_call(pool, b, t.call, &mut copy, true):
+            continue
+        sites.push(Site { call: t.call, copy, by_ref: mask })
+        dead.push(b.a[t.read])
+        used.push((t.source, t.sub))
+    if sites.is_empty():
+        return
+    # The splicer takes the last call first.
+    sites.sort_by(fn(x: &Site, y: &Site) -> Ordering: y.call.cmp(&x.call))
+    match inline_sites(b, .None, sites):
+        .Ok(done) =>
+            if done.sites.contains(&true):
+                drop_dead_reads(b, &dead)
+        .Err(_) => pass
+
+# Removes each read of the places `words` whose value nothing uses, and
+# every pure value only they used: reads that move nothing, references to
+# places and same-value coercions, with the loans those began. Each root
+# resolved to data that lives as long as the program, so no drop moves
+# (#3279).
+fn drop_dead_reads(b: &mut Body, words: &List[u32]) -> void:
+    n := b.len()
+    let mut uses = use_counts(b, true)
+    let mut asked: Set[u32] = Set::new()
+    for w in words:
+        _ := asked.insert(*w)
+    let mut work: List[usize] = []
+    for i in 0..n:
+        if b.tags[i] == READ && uses[i] == 0 && asked.contains(&b.a[i]):
+            work.push(i)
+    let mut gone: List[bool] = List::filled(n, false)
+    let mut ops: List[Operand] = []
+    while true:
+        let .Some(i) = work.pop() else:
+            break
+        if gone[i] || uses[i] != 0 || !pure(b, i):
+            continue
+        gone[i] = true
+        slots(b, i, &mut ops)
+        for op in &ops:
+            v := usize(op.value)
+            if !is_value(&op.slot) || is_const(op.value) || v >= n:
+                continue
+            uses[v] -= 1
+            if uses[v] == 0:
+                work.push(v)
+    for i in 0..n:
+        if b.tags[i] == LOAN_BEGIN || b.tags[i] == LOAN_CLOSE:
+            if gone.get(usize(b.a[i])) == .Some(true):
+                gone[i] = true
+    if !gone.contains(&true):
+        return
+    empty := push_record(b, &[])
+    for i in 0..n:
+        if gone[i]:
+            b.tags[i] = BLOCK
+            b.a[i] = empty
+            b.b[i] = NONE
+            b.ty[i] = VOID
+
+fn pure(b: &Body, i: usize) -> bool:
+    tag := b.tags[i]
+    if tag == REF:
+        return true
+    if tag == COERCE:
+        return b.same_value_coercion(i)
+    if tag != READ || b.b[i] == READ_MOVE:
+        return false
+    match b.decode_place(b.a[i]):
+        .Some(place) =>
+            match place.root:
+                .Value(_) => true
+                .Local(_) => true
+                _ => false
+        .None => false

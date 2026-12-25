@@ -5,6 +5,7 @@
 use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.inline.program.{Hashed, Program}
+use pkg.opt.static_data.source.Source
 use pkg.types.intern.NONE
 
 ## An instance: its function and type arguments.
@@ -43,6 +44,32 @@ pub struct Solved:
     pub value: bool?
     pub copy: (*Hashed)?
 
+## An initializer: a built-once item at its type arguments, or a module's
+## init, whose arguments are `NONE`.
+pub type Need = (u32, u32)
+
+## A read of an initializer, of one of a module's constant bindings, or
+## `NONE`.
+pub struct Use:
+    pub need: Need
+    pub binding: u32
+
+## An evaluated initializer, and the value stored to each binding.
+pub struct Evaluated:
+    pub source: *Source
+    pub stores: Map[u32, u32]
+
+## What asking for an initializer found: the ones it reads itself, the
+## reads its answer rests on, and its data, `.None` where it is refused or
+## on a cycle.
+pub struct Answer:
+    pub edges: List[Use]
+    pub reads: List[u32]
+    pub value: Evaluated?
+
+pub struct Initializers:
+    pub answers: Map[Need, *Answer] = {}
+
 pub struct Memo:
     pub inlined: Map[Instance, Candidate] = {}
     ## The instances found on a cycle of calls: a call of one stays.
@@ -52,11 +79,13 @@ pub struct Memo:
     pub reads: Map[Instance, u32] = {}
     # Per `recursive` entry, the items of the cycle it was found on.
     cycles: Map[Instance, *List[u32]] = {}
+    ## The initializers evaluated for their loads.
+    pub initializers: *mut Initializers
     ## Per instance and whether its call is awaited.
     pub forwards: Map[(u32, u32, bool), Step] = {}
 
 pub fn memo() -> Memo:
-    Memo { recursive: Set::new() }
+    Memo { recursive: Set::new(), initializers: box(Initializers {}) }
 
 impl Memo:
     ## Notes in `env`'s innermost frame what the answers for `key` read.

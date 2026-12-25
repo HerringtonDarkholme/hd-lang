@@ -43,6 +43,8 @@ pub struct Answers:
     body_rows: Map[List[u8], u32]
     # The next row of a recording in order, as a word offset.
     at: usize
+    # Per name, the row [`Answers.follow`] reads next of it.
+    after: Map[u32, usize]
     ## The questions asked that the recording does not hold.
     pub missing: List[string]
 
@@ -154,6 +156,7 @@ fn read_answers(bytes: List[u8], pool: &mut Pool, paths: &mut Paths) -> Answers?
             bodies,
             body_rows,
             at: 0,
+            after: {},
             missing: [],
         },
     )
@@ -358,6 +361,37 @@ impl Answers:
         from := at + 3 + n
         self.at = from + usize(self.words[at + 2])
         Answer { words: self.words.slice(from, self.at), pos: 0 }
+
+    ## The answer to `q`, which must be the next row of its name. For a
+    ## question about the body at hand, whose row alone it names: its
+    ## answers follow the order it is asked in, while a port may ask the
+    ## others in any order.
+    pub fn follow(&mut self, q: &Question) -> Answer:
+        let .Some(name) = self.names.get(&q.name).copied() else:
+            self.missing.push("${q.name} is never asked")
+            return Answer { words: [], pos: 0 }
+        let at = self.after.get(&name).copied().unwrap_or(0)
+        while at < self.words.len() && self.words[at] != name:
+            at += 3 + usize(self.words[at + 1]) + usize(self.words[at + 2])
+        if at >= self.words.len():
+            self.missing.push("${q.name} is asked more often")
+            return Answer { words: [], pos: 0 }
+        args := at + 3
+        from := args + usize(self.words[at + 1])
+        end := from + usize(self.words[at + 2])
+        self.after[name] = end
+        if self.words.slice(args, from) != q.words:
+            if self.missing.is_empty():
+                self.missing.push("${q.name} in another order")
+            return Answer { words: [], pos: 0 }
+        Answer { words: self.words.slice(from, end), pos: 0 }
+
+    ## Every recorded body, by its row, in this run's tables.
+    pub fn read_bodies(&self, pool: &mut Pool, paths: &mut Paths) -> List[(*Body)?]:
+        let mut out: List[(*Body)?] = []
+        for bytes in &self.bodies:
+            out.push(read_body(bytes.clone(), pool, paths).map(fn(b): box(b)))
+        out
 
     ## Whether every question of a recording in order was asked: the row
     ## left is the value's.

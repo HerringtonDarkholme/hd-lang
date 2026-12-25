@@ -183,26 +183,11 @@ impl Passes for Fake:
     fn clean_copy(&self, _pool: &mut Pool, _b: &mut Body) -> void:
         pass
 
-    fn fold_variants(&self, _pool: &mut Pool, _caller: &Body, _c: usize, _b: &mut Body) -> bool:
-        false
-
-    fn passes_variant(&self, _caller: &Body, _c: usize) -> bool:
-        false
-
     fn thread_copy(&self, _pool: &mut Pool, _b: &mut Body) -> bool:
         true
 
     fn simplify(&self, _pool: &mut Pool, _b: &mut Body, _inlined: bool, hash: Hash128) -> Hash128?:
         .Some(hash)
-
-    fn fold_static(&self, _pool: &mut Pool, _b: &mut Body) -> List[Hash128]:
-        []
-
-    fn built_once(&self, _pool: &mut Pool, _b: &Body, _c: usize) -> u64:
-        0
-
-    fn fold_initializers(&self, _pool: &mut Pool, _b: &mut Body, hash: Hash128) -> Hash128:
-        hash
 
     fn is_flag(&self, _pool: &mut Pool, _def: u32, _args: u32) -> bool:
         false

@@ -5,9 +5,11 @@
 use std.collections.Set
 use pkg.inline.args.{arg_mask, has, independent_values, uncounted_lends, Origin}
 use pkg.inline.calls.{copyable, known_call, place_params}
+use pkg.inline.cells.{Cells}
 use pkg.inline.closures.writes_beyond_cells
 use pkg.inline.price.{RowCost, cold_rows, sized}
 use pkg.inline.program.{Hint, Passes, Program}
+use pkg.opt.static_data.statics.{Statics}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -612,8 +614,18 @@ impl[C < RowCost] Policy[C]:
 
     ## The arguments of call `c` that take no loan: a local place no
     ## counted pointer leads to, or data built once that no write reaches.
-    pub fn loan_free(&self, pool: &mut Pool, b: &Body, c: usize) -> u64:
-        self.uncounted_lends(pool, b, c) | self.passes.built_once(pool, b, c)
+    ## `statics` is `b`'s index.
+    pub fn loan_free(
+        &self,
+        pool: &Pool,
+        b: &Body,
+        c: usize,
+        statics: &mut Statics,
+        sources: bool,
+    ) -> u64:
+        cells := Cells { pool, env: self.env, sources }
+        built := arg_mask(&b.call_args(c), fn(_k, v): statics.built_once(&cells, b, .Value(v)))
+        self.uncounted_lends(pool, b, c) | built
 
     fn only_local_references(&self, pool: &mut Pool, copy: &Body) -> bool:
         match self.reference_params(pool, copy, true):

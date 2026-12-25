@@ -14,12 +14,12 @@ use pkg.types.pool.{BOOL, Pool}
 ## Whether `item` at `args` is a flag method: a method with no parameters,
 ## a `bool` result, no requirement row, and no suspension.
 pub fn is_flag_method(pool: &mut Pool, env: *dyn ProgramEnv, item: u32, args: u32) -> bool:
-    if env.parent(item).is_none() || env.ret(item) != .Some(u32(BOOL)):
+    if env.parent(item).is_none():
         return false
     match env.params(item):
         .Some(own) if own.is_empty() => pass
         _ => return false
-    if env.suspends(item) || has_row_params(env, item):
+    if env.ret(item) != .Some(u32(BOOL)) || env.suspends(item) || has_row_params(env, item):
         return false
     env.row_keys(pool, item, args).is_empty()
 

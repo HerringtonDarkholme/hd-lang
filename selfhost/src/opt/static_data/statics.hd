@@ -49,6 +49,7 @@ use pkg.tir.tag.{
 use pkg.tir.topo.{topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.PRIMS
+use std.ops.{Fn}
 
 ## What a read of built-once data always gives.
 @derive(Eq, Debug)
@@ -219,7 +220,7 @@ impl Statics:
         &mut self,
         env: &E,
         b: &Body,
-        dominates: fn(u32, u32) -> bool,
+        dominates: impl Fn(u32, u32) -> bool,
     ) -> List[(u32, Hash128)?]:
         let mut found: List[(u32, Hash128)?] = List::filled(b.local_ty.len(), .None)
         for l in 0..b.local_ty.len():

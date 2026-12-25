@@ -1,0 +1,122 @@
+## Copies of read-only callees that are too costly until the caller's
+## constants are known: a port of `hd_opt::inline::readers`. As LLVM's
+## `InlineCost` does, a site is priced after substitution. A site that fails
+## any proof keeps its call.
+##
+## Cost: each callee is judged once, when it is prepared. A site then proves
+## at most 64 references with the caller's index and its fixed link budget,
+## and all copies splice in one rebuild.
+use pkg.hash.xxh3.Hash128
+use pkg.inline.calls.{Site, inline_sites, loan_sites, plain_call}
+use pkg.inline.cells.Cells
+use pkg.inline.data.fold_from
+use pkg.inline.memo.{Instance, Memo}
+use pkg.inline.policy.Policy
+use pkg.inline.price.{RowCost, cold_rows}
+use pkg.inline.program.Hashed
+use pkg.inline.sites.simplify_given
+use pkg.inline.substitute.ArgConstant
+use pkg.mono.folds.fold
+use pkg.mono.stable.stable
+use pkg.opt.static_data.statics.{Statics, for_loads}
+use pkg.tir.body.{Body, word}
+use pkg.tir.facts.params
+use pkg.tir.tag.CALL
+use pkg.tir.topo.topology
+use pkg.types.pool.Pool
+
+## A call of a deferred reader: its callee's copy, and the parameters the
+## copy only reads through.
+pub struct Reader:
+    pub call: usize
+    pub callee: Instance
+    pub copy: *Hashed
+    pub refs: u64
+
+pub fn reader_sites(memo: &Memo, b: &Body) -> List[Reader]:
+    let mut out: List[Reader] = []
+    for i in 0..b.len():
+        if b.tags[i] != CALL:
+            continue
+        let .Some(.Item(def, targs)) = plain_call(b, i) else:
+            continue
+        if def == b.item:
+            continue
+        match memo.inlined.get(&(def, targs)):
+            .Some(.Reader(copy, refs)) =>
+                out.push(Reader { call: i, callee: (def, targs), copy, refs })
+            _ => pass
+    out
+
+## Copies each of `sites` whose references are all built-once data, where
+## the copy that data simplifies fits the site.
+pub fn inline_readers[C < RowCost](
+    p: &Policy[C],
+    memo: &Memo,
+    pool: &mut Pool,
+    b: &mut Body,
+    hash: Hash128,
+    index: Statics,
+    sites: &List[Reader],
+) -> Hash128:
+    env := p.env
+    let mut index = index
+    let mut copies: List[Site] = []
+    let mut digest = stable("immutable-readers-v1")
+    digest.hash(hash)
+    let mut loop_of: List[u32] = []
+    let mut cold: List[bool] = []
+    let mut loans: List[bool] = []
+    for r in sites:
+        if memo.recursive.contains(&r.callee):
+            continue
+        args := b.call_args(r.call)
+        asked := index.immutable_arguments(
+            &Cells { pool: &*pool, env, sources: false },
+            b,
+            &args,
+            r.refs,
+        )
+        let .Some(values) = asked else:
+            continue
+        let mut copy = r.copy.body.clone()
+        if !p.bind_call(pool, b, r.call, &mut copy, true):
+            continue
+        memo.note(env, r.callee)
+        let mut constants: List[ArgConstant] = []
+        for k in 0..args.len():
+            if k >= 64:
+                break
+            match index.literal(b, args[k]):
+                .Some((ty, bits)) => constants.push(ArgConstant { param: word(k), ty, bits })
+                .None => pass
+        if !constants.is_empty():
+            _ := simplify_given(p, pool, &mut copy, &[], &constants, &[], 0)
+        own := params(&copy)
+        let mut into = for_loads(&copy)
+        for (k, source, value) in &values:
+            into.bind(own[k], source, value)
+        used := fold_from(p, pool, &mut copy, into, false)
+        if !used.is_empty():
+            match fold(&copy, fn(_t): .None, true, env.wasm64()):
+                .Some(clean) => copy = clean
+                .None => pass
+        if loop_of.is_empty():
+            loop_of = topology(b).loop_of
+            cold = cold_rows(b)
+            loans = loan_sites(b)
+        threshold := p.site_threshold(&.Default, b, r.call, &loop_of, &cold)
+        if !p.fits_size(pool, &copy, threshold, &p.rows):
+            continue
+        places := p.place_refs(pool, b, r.call, &copy, &loans)
+        copies.push(Site { call: r.call, copy, by_ref: r.refs | places, places })
+        digest.hash(r.copy.hash)
+        for h in &used:
+            digest.hash(*h)
+    if copies.is_empty():
+        return hash
+    # The sites are in row order; the splicer takes the last call first.
+    copies.reverse()
+    match inline_sites(b, .None, copies):
+        .Ok(done) if done.sites.contains(&true) => digest.finish()
+        _ => hash

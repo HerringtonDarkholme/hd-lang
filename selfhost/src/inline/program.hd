@@ -4,6 +4,7 @@
 ## second is the passes other modules own, which the inliner runs on its
 ## copies.
 use pkg.hash.xxh3.Hash128
+use pkg.opt.static_data.env.Constant
 use pkg.own.writes.Writes
 use pkg.tir.body.{Body, Callee}
 use pkg.tir.rechoose.Chosen
@@ -78,6 +79,16 @@ pub trait Program:
     ## The checker's body of `def`, and its hash: one object however often
     ## it is asked for.
     fn checked_body(&self, def: u32) -> (*Hashed)?
+    ## The built-once body of item `def` at `args`, with its hash.
+    fn once_body(&self, _def: u32, _args: u32) -> (*Body, Hash128)?:
+        .None
+    ## The init body that stores constant binding `def`.
+    fn constant_global(&self, _def: u32) -> Constant?:
+        .None
+    ## Whether `def` makes a fresh allocation, independent of any storage
+    ## that exists.
+    fn fresh_allocator(&self, _def: u32) -> bool:
+        false
     ## The `Copy` trait.
     fn copy_trait(&self) -> u32
 
@@ -170,24 +181,12 @@ pub trait Passes:
     fn map_tags(&self, pool: &mut Pool, b: &mut Body) -> bool
     ## Scalar replacement of one site's copy (`sroa`).
     fn clean_copy(&self, pool: &mut Pool, b: &mut Body) -> void
-    ## The tag tests decided by what variants call `c` of `caller` passes
-    ## (`known_variant`); whether any was.
-    fn fold_variants(&self, pool: &mut Pool, caller: &Body, c: usize, b: &mut Body) -> bool
-    ## Whether call `c` of `caller` passes a value of known variant.
-    fn passes_variant(&self, caller: &Body, c: usize) -> bool
     ## Threads known constructor predecessors; false where the pass
     ## refuses the copy.
     fn thread_copy(&self, pool: &mut Pool, b: &mut Body) -> bool
     ## The cleanup an instance's own body takes after the inliner, with its
     ## hash (#3034); `.None` where a pass refuses the copy.
     fn simplify(&self, pool: &mut Pool, b: &mut Body, inlined: bool, hash: Hash128) -> Hash128?
-    ## Folds what `b` reads of built-once data (`static_data`): a hash per
-    ## datum used.
-    fn fold_static(&self, pool: &mut Pool, b: &mut Body) -> List[Hash128]
-    ## The arguments of call `c` that are data built once.
-    fn built_once(&self, pool: &mut Pool, b: &Body, c: usize) -> u64
-    ## Folds the loads of module initializers the copies expose.
-    fn fold_initializers(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128
     ## Whether `def` at `args` is a flag method (`flags.is_flag_method`).
     fn is_flag(&self, pool: &mut Pool, def: u32, args: u32) -> bool
 

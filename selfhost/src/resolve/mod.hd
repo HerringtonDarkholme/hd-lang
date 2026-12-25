@@ -24,6 +24,7 @@ pub use self.{
     lower,
     names,
     resolver,
+    online,
     scc,
     scope,
     seed,

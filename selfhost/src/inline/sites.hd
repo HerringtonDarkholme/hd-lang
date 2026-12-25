@@ -30,7 +30,10 @@ use pkg.inline.substitute.{
     substitute_fields,
 }
 use pkg.mono.folds.{collapse, fold}
-use pkg.own.promote.{Census}
+use pkg.opt.known_variant.arguments.{Arguments, arguments}
+use pkg.opt.known_variant.run.run_given
+use pkg.opt.known_variant.walk.Given
+use pkg.opt.static_data.statics.{Statics, statics}
 use pkg.own.promote.{Census, census}
 use pkg.own.writes.Writes
 use pkg.tir.body.{Body, KIND_INIT, Callee}
@@ -55,6 +58,10 @@ pub struct Facts:
     origins: List[Origin?]? = .None
     uses: List[u32]? = .None
     lends: FieldStores? = .None
+    # The variants the caller's arguments give.
+    arguments: Arguments? = .None
+    # Built-once data the caller reads, for forwarders' loans.
+    statics: Statics? = .None
 
 pub fn facts() -> Facts:
     Facts {}
@@ -95,7 +102,7 @@ struct Binding:
     by_value: u64
     by_ref: u64
 
-## Simplifies `copy` under what call `c` of `caller` gives its parameters:
+## Simplifies `copy` under what a call gives its parameters:
 ## constants replace their reads, scalar replacement lets the copy's own
 ## bindings reach them, the variants passed decide its tag tests, and the
 ## folder sweeps what that leaves. False where a pass refuses the copy.
@@ -104,23 +111,27 @@ struct Binding:
 pub fn simplify_given[C < RowCost](
     p: &Policy[C],
     pool: &mut Pool,
-    caller: &Body,
-    c: usize,
     copy: &mut Body,
-    variants: bool,
+    given: &List[Given],
     constants: &List[ArgConstant],
     fields: &List[SlotField],
     lent: u64,
 ) -> bool:
     let changed = substitute_constants(copy, constants, fn(t: u32) -> bool: is_scalar(pool, t)) != 0
-    if variants || !fields.is_empty():
+    if !given.is_empty() || !fields.is_empty():
         p.passes.clean_copy(pool, copy)
     if !fields.is_empty():
         slots := slot_params(copy, lent)
         found := substitute_fields(copy, fields, &slots, fn(t: u32) -> bool: is_scalar(pool, t))
         changed = changed || found != 0
-    if variants:
-        decided := p.passes.fold_variants(pool, caller, c, copy)
+    if !given.is_empty():
+        env := p.env
+        decided := run_given(
+            copy,
+            fn(callee: &Callee) -> bool: env.call_may_write(callee),
+            given,
+            if env.wasm64(): 64 else: 32
+        )
         changed = changed || decided
     if changed:
         match fold(copy, fn(_t): .None, true, p.env.wasm64()):
@@ -224,8 +235,14 @@ fn bind_references[C < RowCost](
         if b.kind != KIND_INIT:
             match p.reference_extents(pool, copy, true, .Some((a.key.def, a.key.args))):
                 .Some(e) =>
-                    if e.needs != 0 && e.needs & ~p.loan_free(pool, b, c) != 0:
-                        return .None
+                    if e.needs != 0:
+                        if facts.statics.is_none():
+                            facts.statics = .Some(statics(b))
+                        match &mut facts.statics:
+                            .Some(index) =>
+                                if e.needs & ~p.loan_free(pool, b, c, index, true) != 0:
+                                    return .None
+                            .None => pass
                     return .Some(Binding { by_value: 0, by_ref: e.refs })
                 .None => pass
         return if a.in_loop: .Some(Binding { by_value: 0, by_ref: 0 }) else: .None
@@ -286,7 +303,11 @@ pub fn choose[C < RowCost](
     else:
         Binding { by_value: 0, by_ref: 0 }
     if !always && !single:
-        variants := p.passes.passes_variant(b, c)
+        if facts.arguments.is_none():
+            facts.arguments = .Some(arguments(b))
+        given := match &facts.arguments:
+            .Some(known) => known.given(b, c)
+            .None => []
         constants := site_constants(b, c)
         lent := slot_arguments(b, c)
         let mut fields: List[SlotField] = []
@@ -296,8 +317,8 @@ pub fn choose[C < RowCost](
             match &facts.lends:
                 .Some(lends) => fields = slot_fields(b, c, lends)
                 .None => pass
-        if variants || !constants.is_empty() || !fields.is_empty():
-            if !simplify_given(p, pool, b, c, &mut copy, variants, &constants, &fields, lent):
+        if !given.is_empty() || !constants.is_empty() || !fields.is_empty():
+            if !simplify_given(p, pool, &mut copy, &given, &constants, &fields, lent):
                 return .None
         slots := slot_params(&copy, lent)
         facts.need_loops(b)
