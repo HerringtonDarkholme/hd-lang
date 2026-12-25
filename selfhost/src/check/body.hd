@@ -51,6 +51,7 @@ use pkg.check.suspend.{
     join_tasks,
     unread_suspension,
 }
+use pkg.check.vararg.vararg
 use pkg.check.useful.{MATCH_WORK, usefulness}
 use pkg.resolve.locals.Locals
 use pkg.resolve.lower.ty as lower_ty
@@ -224,6 +225,7 @@ use pkg.tir.tag.{
     DEFAULT_CALL,
     IF,
     INTRINSIC,
+    ITEM_REF,
     I_STR_CONCAT,
     I_STR_EQ,
     MATCH,
@@ -849,8 +851,8 @@ pub fn fn_body(
         || attrs.literal_fn != 0
     ):
         return .Err("function attribute")
-    if !sig.crossing.is_empty() || sig.variadic:
-        return .Err("crossing or variadic parameter")
+    if !sig.crossing.is_empty():
+        return .Err("crossing parameter")
     let mut gn = Gen::new()
     gn.self_ty = self_ty
     m.u.work += params.len()
@@ -2908,12 +2910,15 @@ impl Ck:
         if callee != NAME_EXPR && callee != VARIANT_EXPR && !member:
             return .Err("call of $callee")
         let mut args: List[usize] = []
+        # A spread stays the node it is, and only a vararg takes one.
+        let spread = false
         for c in self.src.children(kids[1]):
             if self.src.kind(c) != ARGUMENT:
                 return .Err("named argument")
+            if spread:
+                return .Err("argument after a spread")
             e := self.src.children(c)[0]
-            if self.src.kind(e) == SPREAD_EXPR:
-                return .Err("spread argument")
+            spread = self.src.kind(e) == SPREAD_EXPR
             args.push(e)
         if callee == VARIANT_EXPR:
             let .Some(w) = want else:
@@ -3046,6 +3051,8 @@ impl Ck:
         # (`annot.handle.*`).
         if self.names.module_of(c.def) == "std.meta":
             return .Err("call of a structure's handle")
+        if args.is_empty() && c.def == self.names.item("std.task", "race"):
+            return .Err("race of no tasks")
         # Its root implements a remote trait (`module.remote.handle-call.root`).
         if (
             self.names.module_of(c.def) == "std.remote"
@@ -3065,8 +3072,8 @@ impl Ck:
                     return .Err("call of an intrinsic")
                 key == "box"
             .None => false
-        if sig.variadic || !sig.crossing.is_empty():
-            return .Err("call of a variadic or crossing function")
+        if !sig.crossing.is_empty():
+            return .Err("call of a crossing function")
         if sig.lifetimes.contains(&STATIC_LIFETIME) || !sig.wheres.is_empty():
             return .Err("call with a static lifetime or a condition")
         let ret = sig.ret
@@ -3081,7 +3088,10 @@ impl Ck:
             .Some(r) => refs.push(r)
             .None => pass
         skip := refs.len()
-        if args.len() + skip != sig.params.len():
+        # A vararg is the last parameter, and collects what follows the others.
+        fixed := sig.params.len() - (if sig.variadic: 1usize else: 0usize)
+        given := args.len() + skip
+        if given < fixed || (!sig.variadic && given > fixed):
             return .Err("default argument")
         owed := self.owed.len()
         vars := self.fresh_vars(&sig.generics, c.def, &c.written)?
@@ -3097,8 +3107,10 @@ impl Ck:
         open := [for t in &formals => self.is_open(*t)]
         if c.owner == NONE && !sig.suspends:
             self.hint(ret, want)
-        for k in 0..args.len():
+        for k in 0..fixed - skip:
             formal := formals[skip + k]
+            if self.src.kind(args[k]) == SPREAD_EXPR:
+                return .Err("spread argument")
             joins := open[skip + k] && !self.is_open(formal)
             let (r, t) = self.expr(args[k], .Some(formal))?
             if self.shallow(t) == NEVER || self.shallow(t) == VOID:
@@ -3108,6 +3120,8 @@ impl Ck:
                 if bare != LITERAL_EXPR && bare != STRING_EXPR:
                     return .Err("arguments that join")
             refs.push(self.coerce(r, t, formal, args[k])?)
+        if sig.variadic:
+            refs.push(vararg(self, &args.slice(fixed - skip, args.len()), formals[fixed], n)?)
         if boxes:
             # A parameter's value may hold a local reference.
             held := self.infer.resolve(&mut self.names.pool, vars[0])
@@ -3835,7 +3849,7 @@ impl Ck:
                 || (tag == READ && ck.b.body.a[i] & BARE_LOCAL != 0)
             ):
                 copied.push(ck.carry_lent(z)?)
-            else if tag == CLOSURE:
+            else if tag == CLOSURE || tag == ITEM_REF:
                 # The function of a cold `join`, called where it is made.
                 copied.push(true)
             else:

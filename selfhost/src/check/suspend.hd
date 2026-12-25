@@ -14,9 +14,9 @@
 ## Cost: each form adds a constant number of instructions an argument.
 use std.collections.Set
 use pkg.check.body.{Ck, Declined, Value}
-use pkg.syntax.kind.{CALL_EXPR, SUSPEND_EXPR, TYPE_ARGS_EXPR}
+use pkg.syntax.kind.{CALL_EXPR, SPREAD_EXPR, SUSPEND_EXPR, TYPE_ARGS_EXPR}
 use pkg.tir.body.{L_PARAM, L_READ, Providers, READ_USE, is_const, takes_call_loans}
-use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, CALL_VALUE}
+use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, CALL_VALUE, ITEM_REF}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_ROW, FIXED, NO_DEPS, Pool}
 
@@ -80,6 +80,8 @@ pub fn await_value(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]:
 ## `join!(a(), b())`: the suspensions, then one `AWAIT_ALL` whose value is
 ## the tuple of their results. `join(..)` is that as a suspension itself.
 pub fn join_tasks(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Declined]:
+    if args.iter().any(fn(e): ck.src.kind(*(*e)) == SPREAD_EXPR):
+        return join_list(ck, args, n)
     if args.len() > JOIN_CHILDREN:
         return .Err("join of too many tasks")
     bang := awaits(ck, n)
@@ -101,6 +103,39 @@ pub fn join_tasks(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, De
         return cold_join(ck, &refs, &inputs, joined, n)
     tasks := ck.b.record(&refs)
     .Ok((ck.b.emit(AWAIT_ALL, NONE, tasks, joined, ck.syn(n)), joined))
+
+# `join!(tasks...)`: a call of std's `all_list!` engine, which the task
+# list goes to. Without a bang its frame is kept
+# (`Ck::await_join_list`).
+fn join_list(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Declined]:
+    if args.len() != 1:
+        return .Err("join of tasks and a spread")
+    syn := ck.syn(n)
+    let (v, t) = ck.expr(ck.parts(args[0])[0], .None)?
+    tasks := ck.infer.resolve(&mut ck.names.pool, t)
+    let .Some(task) = ck.names.pool.sole_arg(tasks, ck.names.known.list) else:
+        return .Err("task list that is no list")
+    let .Some(result) = result_of(ck, task) else:
+        return .Err("task that is no suspension")
+    if ck.names.pool.has_infer(result) || ck.names.pool.ref_slots(result) != 0:
+        return .Err("join of an open type")
+    joined := ck.names.pool.applied(ck.names.known.list, result)
+    engine := ck.names.item("std.task", "all_list")
+    targs := ck.names.pool.list(&[result])
+    let none: Providers = .None
+    if awaits(ck, n):
+        bang_context(ck)?
+        call := ck.b.call(&.Item(engine, targs), &[v], &none, joined, syn)
+        ck.b.body.tags[usize(call)] = AWAIT
+        return .Ok((call, joined))
+    inputs := ck.names.pool.list(&[tasks])
+    callable := ck.names.pool.intern_ty(&.Fn(inputs, joined, EMPTY_ROW, true, FIXED, NO_DEPS))
+    item := ck.b.record(&[engine])
+    types := ck.b.record(&[targs])
+    function := ck.b.emit(ITEM_REF, item, types, callable, syn)
+    suspension := ck.names.pool.applied(ck.names.known.suspend, joined)
+    list := ck.b.call_args_record(&[v], &none)
+    .Ok((ck.b.emit(CALL_VALUE, function, list, suspension, syn), suspension))
 
 # The tasks `children`, already evaluated, are the arguments of a
 # suspending function of the compiler's that joins its parameters
