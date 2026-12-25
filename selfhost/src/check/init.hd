@@ -15,6 +15,7 @@
 ## of the module's bodies.
 use std.cmp.{max, min}
 use std.collections.Set
+use pkg.check.noted.{bindings_noted, forget_bindings, name_used}
 use pkg.check.args.spread
 use pkg.check.body.{Checked, Ck, Declined, Module, NODE_FUEL, PAST_FUEL, SCRIPT, move_to, Taken}
 use pkg.check.binding.let_pattern
@@ -199,6 +200,7 @@ pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
         return .Ok(VOID)
     let .Some((def, ty)) = ck.global(name)? else:
         return .Err("assignment to a global")
+    name_used(ck, def, ck.first(lhs))
     v := if ck.assign_op(lhs) == EQ:
         ck.stored(rhs, ty)?
     else:
@@ -392,12 +394,14 @@ fn top_pattern(
     els: usize?,
 ) -> Result[void, Declined]:
     ck.scopes.push({})
+    noted := bindings_noted(ck)
     let_pattern(ck, pat, annot, rhs, els, s)?
     let mut made: List[(u32, u32)] = []
     for (name, l) in ck.scopes.pop().unwrap_or({}):
         made.push((l, name))
     # In the order the pattern binds them.
     made.sort()
+    forget_bindings(ck, noted, &made)
     for (l, sym) in made:
         name := ck.names.text(sym)
         match ck.top:
@@ -616,7 +620,8 @@ fn top_binding(
     start: usize,
 ) -> Result[void, Declined]:
     name := bound_name(ck, pat)?
-    # The instructions of a constant's initializer are rolled back.
+    # The instructions of a constant's initializer are rolled back. What is
+    # noted for the linter stays, for its source is checked this once.
     mark := ck.b.checkpoint()
     literals := ck.literals.len()
     lent := ck.lent.len()

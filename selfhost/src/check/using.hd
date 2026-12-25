@@ -7,6 +7,7 @@
 ##
 ## Cost: one or two goals and a constant number of instructions a
 ## registration.
+use pkg.check.noted.note_using
 use pkg.check.body.{Ck, Declined, Member, Spot, Through}
 use pkg.check.bounds.Found
 use pkg.check.goals.{judge, prove}
@@ -30,6 +31,7 @@ pub fn using_stmt(ck: &mut Ck, s: usize) -> Result[void, Declined]:
     parts := ck.parts(s)
     l := ck.let_parts(s, &parts)?
     ck.add_flags(l, L_SHORT | L_READ)
+    note_using(ck, l)
     dispose_suite(ck, l, ck.b.body.local_ty[usize(l)], awaits, s)
 
 ## The call that the expression statement `e0` may use as its direct

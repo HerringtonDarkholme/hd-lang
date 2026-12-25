@@ -7,6 +7,7 @@
 ## (`data.shared.no-place`).
 ##
 ## Cost: a read has one test for each variant of the enum but the last.
+use pkg.check.noted.member_used
 use pkg.check.body.{Ck, Value}
 use pkg.check.report.{report, shown}
 use pkg.resolve.item.Field
@@ -23,7 +24,9 @@ pub fn shared_param(ck: &Ck, t: u32, name: u32) -> Field?:
         return .None
     text := ck.src.text(name)
     match shared.iter().find(fn(f): ck.names.text(f.name) == text):
-        .Some(f) => return .Some(f.clone())
+        .Some(f) =>
+            member_used(ck, def, f.name, name)
+            return .Some(f.clone())
         .None => pass
     if !text.starts_with("_"):
         return .None

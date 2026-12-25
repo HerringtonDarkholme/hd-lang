@@ -1,0 +1,1012 @@
+## What the linter reads of a body, recorded while it is checked
+## (`crates/hd_check/src/comparison.rs`): the value [`SourceFacts`], which
+## `pkg.lint.run` takes as it is and `check.give` writes for the driver.
+##
+## A build asks for none ([`ModIn.facts`]), and each recorder then returns at
+## its first line. The facts of a body are its own until it ends: one with an
+## error keeps none, unless the run asks for those too, as a completion reads
+## code being written. What only a finished body tells, a type, a read or an
+## effect, [`settle_notes`] fills in; until then each fact says what no lint
+## reports.
+##
+## A name counts as used where it is written, so it is recorded where the
+## check reads that name, whatever the name is then used for. Only a name of a
+## declaration with a lifecycle line is kept.
+##
+## No code is checked twice: what the checker tries and undoes is types, and
+## the instructions of a constant's initializer. So no fact is taken back.
+##
+## Cost: a constant a fact, one step an instruction, and what
+## `check.registered` costs in a body that binds a disposable value.
+use pkg.check.body.{Ck, Declined, Module, see_from}
+use pkg.check.goals.judge
+use pkg.check.registered.registered
+use pkg.check.report.above
+use pkg.lint.facts.{
+    Binding,
+    Comparison,
+    Discarded,
+    Mutability,
+    ParameterWrite,
+    SourceFacts,
+    VariantPattern,
+    WrittenUse,
+}
+use pkg.resolve.item.Field
+use pkg.resolve.scope.ITEM
+use pkg.resolve.state.Unit
+use pkg.resolve.unit.UnitOut
+use pkg.resolve.world.UnitIn
+use pkg.syntax.kind.{
+    BINDING_PATTERN,
+    BLOCK,
+    BREAK_STMT,
+    CALL_EXPR,
+    CONTINUE_STMT,
+    DATA_PATTERN,
+    DATA_PATTERN_FIELD,
+    EXPR_STMT,
+    LET_STMT,
+    LITERAL_EXPR,
+    MATCH_ARM,
+    NAMED_ARGUMENT,
+    NAMED_PATTERN,
+    NAME_EXPR,
+    PARAMETER,
+    PARAMETER_LIST,
+    PAREN_EXPR,
+    PATTERN_ARGUMENT_LIST,
+    RETURN_STMT,
+    SPREAD_PATTERN,
+    TRAILING_CALL_EXPR,
+    TUPLE_PATTERN,
+    VARIANT_PATTERN,
+    WHILE_EXPR,
+}
+use pkg.syntax.token.{KW_MUT, KW_SELF_VALUE, KW_TRUE}
+use pkg.tir.body.{L_READ, REF_MUT, is_const, word}
+use pkg.tir.tag.{
+    AWAIT,
+    BLOCK as BLOCK_TAG,
+    CALL,
+    COERCE,
+    COPY_STRUCT,
+    ITEM_REF,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    READ,
+    REF,
+    SCOPE,
+}
+use pkg.tir.topo.{view, writes_nothing}
+use pkg.types.canon.TraitRef
+use pkg.types.pool.{PRIMS, VOID}
+use pkg.types.unify.GENERAL
+use std.mem.replace
+
+# A local whose value is a copy that the body changes: a `mut` parameter, or a
+# pattern's name for a value below a reference (`ref.match.copy`).
+struct Copied:
+    local: u32
+    # The block whose statements see it, and what declares it.
+    body: usize
+    declares: usize
+
+# What an expression statement drops: its type, whether that is a value which
+# the statement leaves out, and the instructions of the statement.
+struct Dropped:
+    ty: u32
+    valued: bool
+    from: usize
+    to: usize
+    # Whether a cleanup takes the value instead (`flow.auto-closing.statement`).
+    closes: bool
+
+## The facts of the body being checked.
+pub struct Notes:
+    pub on: bool = false
+    # Whether a body with an error keeps them.
+    always: bool = false
+    draft: SourceFacts = SourceFacts {}
+    # The operands' types of each comparison, and what each discarded
+    # expression drops.
+    operands: List[(u32, u32)] = []
+    dropped: List[Dropped] = []
+    # In the order of the locals.
+    copies: List[Copied] = []
+    # The locals of the `using` statements.
+    using_: List[u32] = []
+    # How many steps the code being checked is the body of.
+    steps: usize = 0
+
+## What is recorded for a module whose facts nobody asks for.
+pub fn no_notes() -> Notes:
+    Notes {}
+
+## Asks for the facts of the module's bodies, as [`ModIn.facts`] says.
+pub fn ask_notes(m: *Module, facts: bool?) -> void:
+    *m.notes = Notes { on: facts.is_some(), always: facts == .Some(true) }
+
+## The end of a body that is `ok`: what is recorded of it, and none of it is
+## the next one's.
+pub fn end_notes(m: *Module, ok: bool) -> SourceFacts:
+    if !m.notes.on:
+        return SourceFacts {}
+    done := begin_again(m)
+    if ok || done.always: done.draft else: SourceFacts {}
+
+# The facts recorded so far, and none after.
+fn begin_again(m: *Module) -> Notes:
+    always := m.notes.always
+    replace(&mut *m.notes, Notes { on: true, always })
+
+## The names that the headers of each module of `unit` write, which the
+## resolver records before the bodies are checked. Cost: one step a name.
+pub fn header_facts(unit: &UnitIn, built: &UnitOut) -> List[SourceFacts]:
+    let mut out: List[SourceFacts] = [for _ in &unit.mods => SourceFacts {}]
+    let mut u: *mut Unit = built.unit
+    for w in u.written.clone():
+        k := usize(w.span.file)
+        if k < out.len() && unit.mods[k].facts.is_some():
+            for use_ in marked(u, w.owner, w.def, [], (w.span.lo, w.span.hi)):
+                out[k].uses.push(use_)
+    out
+
+# --- Names ---
+
+## Notes that the token `token` names the declaration `def`.
+pub fn name_used(ck: &Ck, def: u32, token: u32) -> void:
+    if ck.m.notes.on:
+        token_used(ck, def, [], token)
+
+## Notes that the token `token` names the member `member` of `def`.
+pub fn member_used(ck: &Ck, def: u32, member: u32, token: u32) -> void:
+    if ck.m.notes.on:
+        token_used(ck, def, [member], token)
+
+## Notes that the token `token` names a field of a variant's payload, both by
+## their names, in the enum `def`.
+pub fn payload_used(ck: &Ck, def: u32, member: (u32, u32), token: u32) -> void:
+    if ck.m.notes.on:
+        token_used(ck, def, [member._0, member._1], token)
+
+fn token_used(ck: &Ck, def: u32, member: List[u32], token: u32) -> void:
+    s := ck.src.token_span(token)
+    used(ck, def, member, (s.lo, s.hi))
+
+fn used(ck: &Ck, def: u32, member: List[u32], at: (u32, u32)) -> void:
+    for use_ in marked(ck.m.u, ck.b.body.item, def, member, at):
+        ck.m.notes.draft.uses.push(use_)
+
+# The use at `at` of `def`, or of its member `member`, in the declaration
+# `owner`, when a lifecycle line marks it.
+fn marked(u: *mut Unit, owner: u32, def: u32, member: List[u32], at: (u32, u32)) -> WrittenUse?:
+    if !u.is_marked(def, &member):
+        return .None
+    member := [for name in &member => u.names.text(*name)]
+    .Some(WrittenUse { owner, def, member, lo: at._0, hi: at._1 })
+
+## Notes that the token `token` names the module `path`
+## (`cli.lint.deprecated.module`).
+pub fn module_used(ck: &Ck, path: string, token: u32) -> void:
+    if ck.m.notes.on:
+        name_used(ck, ck.names.module(path), token)
+
+## Notes the labels among the arguments `args` of the variant `variant` of the
+## enum `def`.
+pub fn labels_used(ck: &Ck, def: u32, variant: u32, args: &List[usize]) -> void:
+    if !ck.m.notes.on:
+        return
+    for a in args:
+        if ck.src.kind(*a) == NAMED_ARGUMENT:
+            label := ck.first(*a)
+            payload_used(ck, def, (variant, ck.sym(label)), label)
+
+## Notes the names of the types that the body wrote since `Unit.written` had
+## `from` names, which the lowering of a type records there.
+pub fn types_used(ck: &Ck, from: usize) -> void:
+    if !ck.m.notes.on:
+        return
+    let mut u: *mut Unit = ck.m.u
+    for w in u.written.split_off(from):
+        used(ck, w.def, [], (w.span.lo, w.span.hi))
+
+# --- Values and statements ---
+
+## Notes the ordering comparison `n` of a value of type `l` with one of `r`.
+pub fn note_comparison(ck: &Ck, n: usize, l: u32, r: u32) -> void:
+    x := &mut *ck.m.notes
+    if !x.on:
+        return
+    x.draft.comparisons.push(Comparison { node: n, left: .None, right: .None })
+    x.operands.push((l, r))
+
+## Whether the statement `k` of the suite `stmts` cannot be reached, which is
+## noted; `dead` says so of the one before (`flow.unreachable.def`).
+pub fn unreached(ck: &Ck, stmts: &List[usize], k: usize, dead: bool) -> bool:
+    if !ck.m.notes.on || k == 0 || !(dead || leaves(ck, stmts[k - 1])):
+        return false
+    ck.m.notes.draft.unreachable.push(stmts[k])
+    true
+
+# Whether no path goes on after the statement `s`: it jumps, or is a loop
+# without an end (`flow.unreachable.infinite-loop`).
+fn leaves(ck: &Ck, s: usize) -> bool:
+    kind := ck.src.kind(s)
+    if kind == RETURN_STMT || kind == BREAK_STMT || kind == CONTINUE_STMT:
+        return true
+    w := if kind == EXPR_STMT: ck.src.first_child(s).unwrap_or(s) else: s
+    if ck.src.kind(w) != WHILE_EXPR:
+        return false
+    kids := ck.parts(w)
+    let cond = kids[0]
+    while ck.src.kind(cond) == PAREN_EXPR:
+        cond = ck.parts(cond)[0]
+    (
+        ck.src.kind(cond) == LITERAL_EXPR
+        && ck.src.tkind(ck.first(cond)) == .Some(KW_TRUE)
+        && !ck.has_break(kids[1])
+    )
+
+## Notes the expression `e` of a statement, which gives `v` of type `t` that
+## nothing takes. Its instructions start at `from`, and `last` says whether it
+## ends a function that gives nothing.
+pub fn note_discarded(ck: &Ck, e: usize, last: bool, v: (u32, u32), from: usize) -> void:
+    if !ck.m.notes.on:
+        return
+    let (r, t) = v
+    selected := selected_item(ck, e, r)
+    known := ck.names.item("std.format", "debug")
+    prelude_debug := selected == .Some(known)
+    bare := prelude_debug && ck.src.kind(e) == CALL_EXPR && ck.src.kind(ck.parts(e)[0]) == NAME_EXPR
+    standard_debug := bare && standard_name(ck, "debug", known, e)
+    standard_dbg := bare && standard_name(ck, "dbg", ck.names.item("std.format", "dbg"), e)
+    x := &mut *ck.m.notes
+    x.draft.discarded.push(
+        Discarded {
+            node: e,
+            effect_free: false,
+            selected,
+            prelude_debug,
+            unbound_disposable: false,
+            standard_debug,
+            standard_dbg,
+        },
+    )
+    x.dropped.push(
+        Dropped {
+            ty: t,
+            valued: !last && t != VOID,
+            from,
+            to: ck.b.body.len(),
+            closes: r != 0xFFFFFFFF && r == ck.closing,
+        },
+    )
+
+# The item that the call `e0` selected, whose value is `v`. Not by its
+# spelling: a method may have the name of a function.
+fn selected_item(ck: &Ck, e0: usize, v: u32) -> u32?:
+    let e = e0
+    while ck.src.kind(e) == PAREN_EXPR:
+        e = ck.src.first_child(e)?
+    if ck.src.kind(e) == TRAILING_CALL_EXPR:
+        e = ck.src.child(e, CALL_EXPR).unwrap_or(e)
+    else if ck.src.kind(e) != CALL_EXPR:
+        return .None
+    b := &ck.b.body
+    if is_const(v) || usize(v) >= b.len() || b.syn[usize(v)] != word(e):
+        return .None
+    if b.tags[usize(v)] != CALL && b.tags[usize(v)] != AWAIT:
+        return .None
+    match b.callee(usize(v))?:
+        .Item(def, _) => .Some(def)
+        _ => .None
+
+# Whether the bare name `name` is that of the declaration `def` at the node
+# `n`, with nothing else of that name nearer.
+fn standard_name(ck: &Ck, name: string, def: u32, n: usize) -> bool:
+    sym := ck.names.sym(name)
+    if (
+        ck.find_local(sym).is_some()
+        || ck.m.locals.at(sym, ck.src.span(n).lo).is_some()
+        || ck.m.tops.contains_key(&name)
+    ):
+        return false
+    ck.scope.lookup(name).is_some_and(fn(b): b.kind == ITEM && b.value == def)
+
+# --- Bindings ---
+
+## Notes the local `l`, which the pattern `at` names. `changes` says whether a
+## `let mut` declares it.
+pub fn note_binding(ck: &Ck, l: u32, at: usize, changes: bool) -> void:
+    if !ck.m.notes.on:
+        return
+    let mutability: Mutability? = .None
+    if changes:
+        mutability = .Some(Mutability { primitive: false, address_taken: true, pattern: at })
+    ck.m.notes.draft.bindings.push(
+        Binding {
+            body: ck.b.body.item,
+            local: l,
+            node: usize(ck.b.body.local_syn[usize(l)]),
+            name: at,
+            read: true,
+            unbound_disposable: false,
+            mutability,
+        },
+    )
+
+## How many bindings are noted so far.
+pub fn bindings_noted(ck: &Ck) -> usize:
+    ck.m.notes.draft.bindings.len()
+
+## Forgets the locals `made` among the bindings noted since `from`: they are
+## the parts of a top-level pattern, whose names are the module's.
+pub fn forget_bindings(ck: &Ck, from: usize, made: &List[(u32, u32)]) -> void:
+    x := &mut *ck.m.notes
+    if !x.on:
+        return
+    for b in x.draft.bindings.split_off(from):
+        if made.binary_search_by_key(&b.local, fn(p: &(u32, u32)): p._0).is_err():
+            x.draft.bindings.push(b)
+
+## Notes that a `using` statement disposes the local `l`.
+pub fn note_using(ck: &Ck, l: u32) -> void:
+    if ck.m.notes.on:
+        ck.m.notes.using_.push(l)
+
+## Notes the fields that the pattern `p` gives of the variant `variant`: what
+## it writes for each, by the field's place in `given`.
+pub fn note_variant(
+    ck: &Ck,
+    p: usize,
+    variant: u32,
+    fields: &List[Field],
+    given: &List[(u32, u32)],
+) -> void:
+    if !ck.m.notes.on:
+        return
+    let mut subs: List[usize?] = [for _ in fields => .None]
+    for (k, at) in given:
+        subs[usize(k)] = .Some(usize(at))
+    ck.m.notes.draft.patterns.push(
+        VariantPattern {
+            node: p,
+            variant: ck.names.text(variant),
+            fields: [for f in fields => ck.names.text(f.name)],
+            subs,
+        },
+    )
+
+## Notes that the pattern `p` binds the local `l` to a copy of a value below a
+## reference.
+pub fn note_copy(ck: &Ck, l: u32, p: usize) -> void:
+    if !ck.m.notes.on:
+        return
+    for body in names_scope(ck, p):
+        ck.m.notes.copies.push(Copied { local: l, body, declares: p })
+
+# The block whose statements see the names of the pattern `p`: a match arm's
+# body, or the block of a `let`. Cost: one step a pattern around it.
+fn names_scope(ck: &Ck, p: usize) -> usize?:
+    parents := above(ck)
+    let at = p
+    while true:
+        up := parents[at]
+        kind := ck.src.kind(up)
+        if kind == MATCH_ARM:
+            return ck.src.children_of(up, BLOCK).last()
+        if kind == LET_STMT:
+            block := parents[up]
+            return if ck.src.kind(block) == BLOCK: .Some(block) else: .None
+        if ![
+            BINDING_PATTERN,
+            VARIANT_PATTERN,
+            PATTERN_ARGUMENT_LIST,
+            NAMED_PATTERN,
+            DATA_PATTERN,
+            DATA_PATTERN_FIELD,
+            TUPLE_PATTERN,
+            SPREAD_PATTERN,
+        ].contains(&kind):
+            return .None
+        at = up
+    .None
+
+## Notes the `mut` parameters of the function `node`, each its own copy.
+pub fn note_params(ck: &Ck, node: usize) -> void:
+    if !ck.m.notes.on:
+        return
+    for list in ck.src.child(node, PARAMETER_LIST):
+        for p in ck.src.children_of(list, PARAMETER):
+            if ck.src.direct_token(p, KW_MUT).is_none():
+                continue
+            name := ck.src.name(p).unwrap_or(ck.src.span_tokens(p)._1)
+            named := ck.src.direct_token(p, KW_SELF_VALUE).unwrap_or(name)
+            for l in ck.scopes[0].get(&ck.sym(named)):
+                if ck.writable.contains(l):
+                    note_param(ck, *l, p)
+
+## Notes that the `mut` parameter `p` of a function or a closure is the local
+## `l`.
+pub fn note_param(ck: &Ck, l: u32, p: usize) -> void:
+    if !ck.m.notes.on:
+        return
+    parents := above(ck)
+    for body in ck.src.child(parents[parents[p]], BLOCK):
+        ck.m.notes.copies.push(Copied { local: l, body, declares: p })
+
+## Notes that `at` changes the local `l`, when that is a copy
+## (`cli.lint.lost-write`).
+pub fn note_write(ck: &Ck, l: u32, at: usize) -> void:
+    x := &mut *ck.m.notes
+    if !x.on:
+        return
+    match x.copies.binary_search_by_key(&l, fn(c: &Copied): c.local):
+        .Ok(k) =>
+            c := &x.copies[k]
+            fact := ParameterWrite { body: c.body, parameter: c.declares, write: at }
+            x.draft.parameter_writes.push(fact)
+        .Err(_) => pass
+
+# --- Steps ---
+
+## Notes the call `n` of `def` when it starts a step in the body of another
+## (`cli.lint.nested-step`), and says how many steps are around it. Its
+## arguments are in one more when it is `step_do!`: a step function's body is
+## the argument of such a call (`check.step`).
+pub fn enter_step(ck: &Ck, def: u32, n: usize) -> usize:
+    if !ck.m.notes.on:
+        return 0
+    around := ck.m.notes.steps
+    step_do := def == ck.names.item("std.durable", "step_do")
+    starts := (
+        step_do
+        || ck.m.u.item(def)
+            .is_some_and(fn(it):
+                match &it.data:
+                    .Fn(_, attrs) => attrs.call.step
+                    .Method(_, _, _, call) => call.step
+                    _ => false
+            )
+    )
+    if around > 0 && starts:
+        ck.m.notes.draft.nested_steps.push(n)
+    if step_do:
+        ck.m.notes.steps = around + 1
+    around
+
+## The end of the arguments of a call, around which are `around` steps.
+pub fn leave_step(ck: &Ck, around: usize) -> void:
+    if ck.m.notes.on:
+        ck.m.notes.steps = around
+
+# --- The finished body ---
+
+## Fills in what the body's end tells, once its types are solved and its reads
+## marked.
+pub fn settle_notes(ck: &mut Ck) -> void:
+    if !ck.m.notes.on:
+        return
+    let mut x = begin_again(ck.m)
+    ck.m.u.work += ck.b.body.len()
+    for k in 0..x.operands.len():
+        let (l, r) = x.operands[k]
+        x.draft.comparisons[k].left = primitive(ck, l)
+        x.draft.comparisons[k].right = primitive(ck, r)
+    settle_bindings(ck, &mut x)
+    settle_discarded(ck, &mut x)
+    *ck.m.notes = x
+
+# The primitive type that `t` is by now.
+fn primitive(ck: &mut Ck, t: u32) -> u8?:
+    solved := ck.normal(ck.infer.resolve(&mut ck.names.pool, t))
+    if solved < u32(PRIMS): .Some(u8(solved)) else: .None
+
+fn settle_bindings(ck: &mut Ck, x: &mut Notes) -> void:
+    if x.draft.bindings.is_empty():
+        return
+    let mut lent: List[bool] = List::filled(ck.b.body.local_ty.len(), false)
+    for i in 0..ck.b.body.len():
+        if ck.b.body.tags[i] == REF && ck.b.body.b[i] & REF_MUT != 0:
+            for l in view(&ck.b.body, ck.b.body.a[i]).local():
+                lent[usize(l)] = true
+    let mut known: Map[(u32, usize), bool] = {}
+    let any = false
+    for b in &mut x.draft.bindings:
+        l := usize(b.local)
+        t := ck.b.body.local_ty[l]
+        b.read = ck.b.body.local_flags[l] & L_READ != 0
+        match b.mutability:
+            .Some(m) =>
+                b.mutability = .Some(
+                    Mutability {
+                        ...m,
+                        primitive: primitive(ck, t).is_some(),
+                        address_taken: lent[l],
+                    },
+                )
+            .None => pass
+        # Its registration owns it.
+        if x.using_.binary_search(&b.local).is_err():
+            b.unbound_disposable = disposable(ck, t, b.name, &mut known)
+            any = any || b.unbound_disposable
+    if !any:
+        return
+    owned := registered(ck, &x.using_)
+    for b in &mut x.draft.bindings:
+        if owned[usize(b.local)]:
+            b.unbound_disposable = false
+
+fn settle_discarded(ck: &mut Ck, x: &mut Notes) -> void:
+    if x.dropped.is_empty():
+        return
+    # How many of the instructions before each have an effect, so that nested
+    # statements cost no more than one.
+    let mut effects: List[usize] = [0]
+    let count: usize = 0
+    for tag in &ck.b.body.tags:
+        if !harmless(*tag):
+            count += 1
+        effects.push(count)
+    let mut known: Map[(u32, usize), bool] = {}
+    for k in 0..x.dropped.len():
+        d := &x.dropped[k]
+        fact := &mut x.draft.discarded[k]
+        fact.effect_free = d.valued && effects[d.from] == effects[d.to]
+        t := ck.normal(ck.infer.resolve(&mut ck.names.pool, d.ty))
+        fact.unbound_disposable = !d.closes && disposable(ck, t, fact.node, &mut known)
+
+# Whether an instruction changes nothing and runs no code
+# (`cli.lint.unused-expression.effects`). A place that is only read may be
+# made on the way.
+fn harmless(tag: u8) -> bool:
+    (
+        writes_nothing(tag)
+        || tag == READ
+        || tag == REF
+        || tag == COERCE
+        || tag == ITEM_REF
+        || tag == NEW_STRUCT
+        || tag == COPY_STRUCT
+        || tag == NEW_VARIANT
+        || tag == NEW_TUPLE
+        || tag == BLOCK_TAG
+        || tag == SCOPE
+    )
+
+# Whether a value of type `t` at the node `n` has a disposal protocol
+# (`cli.lint.unbound-disposable`). `known` has the answers by type and by the
+# implementations that are seen at a place.
+fn disposable(ck: &mut Ck, t: u32, n: usize, known: &mut Map[(u32, usize), bool]) -> bool:
+    if t < u32(PRIMS) || t == u32(VOID) || ck.names.pool.has_poison(t):
+        return false
+    at := ck.src.span(n).lo
+    seen := ck.m.locals.stretch(at)
+    match known.get(&(t, seen)):
+        .Some(answer) => return *answer
+        .None => pass
+    before := ck.m.bounds.seen_from()
+    see_from(ck.m, at)
+    let found = false
+    for name in ["Disposable", "AsyncDisposable"]:
+        trait_ := ck.names.item("std.ops", name)
+        if found || ck.m.u.item(trait_).is_none():
+            continue
+        # The implementation fixes the row.
+        row := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+        goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&[row]) }
+        found = match judge(ck, goal):
+            .Ok(.Fails(_, _)) => false
+            # A body without an error has no open type by now, so the rest are
+            # proofs, that of a reference to a trait value included.
+            .Ok(_) => true
+            # A type that the port does not normalize.
+            .Err(_) => false
+    see_from(ck.m, before)
+    known[(t, seen)] = found
+    found
+
+tests:
+    use pkg.check.alone.{checked_after, list_modules, noted_after}
+    use pkg.lint.facts.Module as Linted
+    use pkg.lint.kit.{FakeDecls, checked}
+    use pkg.lint.run.analyze
+    use pkg.resolve.src.Src
+
+    # The two disposal protocols of `std.ops`.
+    fn ops() -> string:
+        "pub trait Disposable[\$ R = \$()]:\n    fn dispose(&mut self) -> void \$ R\n\npub trait AsyncDisposable[\$ R = \$()]:\n    fn dispose!(&mut self) -> void \$ R\n"
+
+    # The line of the byte `at`.
+    fn line(src: &Src, at: u32) -> usize:
+        src.text.slice(0, usize(at)).split("\n").count()
+
+    fn said(yes: bool, word: string) -> string:
+        if yes: " $word" else: ""
+
+    # The facts of one family as text, in their order: what a fact says, after
+    # the line and the text of its node. A dropped value is told when a lint
+    # may name it.
+    fn told(family: string, f: &SourceFacts, src: *Src) -> List[string]:
+        at := fn(n: usize) -> string: "${line(src, src.span(n).lo)} `${src.node_text(n)}`"
+        of := fn(p: u8?) -> string:
+            p.map(fn(k): "$k").unwrap_or("-")
+        match family:
+            "compare" => [for c in &f.comparisons => "${at(c.node)} ${of(c.left)} ${of(c.right)}"]
+            "bind" =>
+                let mut out: List[string] = []
+                for b in &f.bindings:
+                    let changes = ""
+                    for m in b.mutability.as_ref():
+                        lent := said(m.address_taken, "lent")
+                        changes = " mut${said(m.primitive, "primitive")}$lent"
+                    unbound := said(b.unbound_disposable, "unbound")
+                    out.push("${at(b.name)}${said(b.read, "read")}$unbound$changes")
+                out
+            "pattern" =>
+                let mut out: List[string] = []
+                for p in &f.patterns:
+                    subs := [for s in &p.subs => s.map(fn(n): src.node_text(n)).unwrap_or("-")]
+                    out.push("${at(p.node)} ${p.variant} ${p.fields.join(",")} ${subs.join(",")}")
+                out
+            "dead" => [for n in &f.unreachable => at(*n)]
+            "write" =>
+                [for w in &f.parameter_writes => "${at(w.write)} to `${src.node_text(w.parameter)}`"]
+            "drop" =>
+                let mut out: List[string] = []
+                for d in &f.discarded:
+                    if d.effect_free || d.unbound_disposable || d.prelude_debug:
+                        debug_ := said(d.prelude_debug, "debug")
+                        names := "${said(d.standard_debug, "debug")}${said(d.standard_dbg, "dbg")}"
+                        unbound := said(d.unbound_disposable, "unbound")
+                        free := said(d.effect_free, "free")
+                        out.push("${at(d.node)}$free$unbound$debug_$names")
+                out
+            "step" => [for n in &f.nested_steps => at(*n)]
+            "use" =>
+                [for u in &f.uses => "${line(src, u.lo)} ${src.text.slice(usize(u.lo), usize(u.hi))} ${u.member.join(".")}"]
+            _ => panic(family)
+
+    # Each case is a source and the facts of `family` recorded of it, in a unit
+    # with the modules `others`.
+    fn judge_facts(
+        family: string,
+        cases: List[(string, List[string])],
+        others: List[(string, string)] = [],
+    ) -> void:
+        for (source, want) in cases:
+            let (found, src, _) = noted_after(others.clone(), source)
+            assert_equal(told(family, &found, src), want, reason=source)
+
+    it("records a comparison with the types of its operands, solved later or not"):
+        judge_facts(
+            "compare",
+            [
+                ("fn f(a: u8) -> bool: a < 0\n", ["1 `a < 0` 4 4"]),
+                (
+                    "fn f() -> bool:\n    let a = 1\n    g := a >= 0\n    h(a)\n    g\nfn h(a: u32) -> void: pass\n",
+                    ["3 `a >= 0` 6 6"],
+                ),
+                # In a closure, in a generic body, in a method and in a
+                # constant.
+                (
+                    "fn f(a: u16) -> bool:\n    g := fn(b: u16) -> bool: b < 0\n    g(a)\n",
+                    ["2 `b < 0` 5 5"],
+                ),
+                ("fn f[T](a: u64, b: T) -> bool: a < 0\n", ["1 `a < 0` 7 7"]),
+                (
+                    "struct S:\n    a: u32\nimpl S:\n    fn f(&self) -> bool: self.a <= 0\n",
+                    ["4 `self.a <= 0` 6 6"],
+                ),
+                ("let N: u32 = 3\nlet LOW: bool = N < 0\n", ["2 `N < 0` 6 6"]),
+                # Equality and a chain of `&&` are none themselves.
+                (
+                    "fn f(a: u8, b: i8) -> bool: a == 0 && 0 > a && b < 0\n",
+                    ["1 `0 > a` 4 4", "1 `b < 0` 0 0"],
+                ),
+            ],
+        )
+
+    it("records a body with an error only when asked"):
+        source := "fn f(a: u8) -> bool: a < 0\nfn g(a: u8) -> bool: a < 1 && b\n"
+        judge_facts("compare", [(source, ["1 `a < 0` 4 4"])])
+        let (found, src, _) = noted_after([], source, true)
+        assert_equal(told("compare", &found, src), ["1 `a < 0` 4 4", "2 `a < 1` - -"])
+
+    it("records nothing when nobody asks"):
+        let (bodies, _) = checked_after([], "fn f(a: u8) -> bool:\n    let mut b = a\n    b < 0\n")
+        for c in &bodies:
+            assert_equal(c.taken.facts.comparisons.len() + c.taken.facts.bindings.len(), 0)
+
+    it("records once what a constant's initializer writes, though its code is undone"):
+        judge_facts(
+            "compare",
+            [("let LOW = [1 < 2]\nfn f() -> bool: 2 < 3\n", ["2 `2 < 3` 8 8", "1 `1 < 2` 8 8"])],
+            list_modules(),
+        )
+        judge_facts(
+            "use",
+            [
+                (
+                    "let A = Old { n: 1 }\n@deprecated\nstruct Old:\n    n: i32\nfn f() -> i32: 1\n",
+                    ["1 Old "],
+                ),
+            ],
+        )
+
+    it("records each binding, whether it is read, lent and changed"):
+        judge_facts(
+            "bind",
+            [
+                (
+                    "fn f(p: i32) -> i32:\n    a := p\n    let b = a\n    let mut c = 1\n    let mut d = 2\n    r := &mut d\n    *r = 3\n    c\n",
+                    [
+                        "2 `a` read",
+                        "3 `b`",
+                        "4 `mut c` read mut primitive",
+                        "5 `mut d` read mut primitive lent",
+                        "6 `r` read",
+                    ],
+                ),
+                # A capture reads; a binding of a closure is one of its body.
+                (
+                    "fn f() -> i32:\n    a := 1\n    b := 2\n    g := fn() -> i32:\n        c := a\n        1\n    g()\n",
+                    ["2 `a` read", "3 `b`", "5 `c`", "4 `g` read"],
+                ),
+                (
+                    "struct P:\n    a: i32\n    b: i32\nfn f(p: P) -> i32:\n    let P { a, b: q } = p\n    let (x, _) = (1, 2)\n    a\n",
+                    ["5 `a` read", "5 `q`", "6 `x`"],
+                ),
+                (
+                    "enum E:\n    A(n: i32)\n    B\nfn f(e: E) -> i32:\n    match e:\n        .A(n) => 1\n        .B => 2\n",
+                    ["6 `n`"],
+                ),
+            ],
+        )
+
+    it("records the fields of a variant pattern"):
+        enum_ := "enum E:\n    A(n: i32, m: i32)\n    B\n"
+        judge_facts(
+            "pattern",
+            [
+                (
+                    "${enum_}fn f(e: E) -> i32:\n    match e:\n        .A(_, m) => m\n        .B => 2\n",
+                    ["6 `.A(_, m)` A n,m _,m", "7 `.B` B  "],
+                ),
+                (
+                    "${enum_}fn f(e: E) -> i32:\n    match e:\n        .A(m=3, n=_) => 1\n        _ => 2\n",
+                    ["6 `.A(m=3, n=_)` A n,m _,3"],
+                ),
+            ],
+        )
+
+    it("records the statements after one that never ends"):
+        judge_facts(
+            "dead",
+            [
+                ("fn f() -> i32:\n    return 1\n    a := 2\n    a\n", ["3 `a := 2`", "4 `a`"]),
+                (
+                    "fn f() -> void:\n    while true:\n        break\n        g()\n    g()\n    while (true):\n        g()\n    g()\nfn g() -> void: pass\n",
+                    ["4 `g()`", "8 `g()`"],
+                ),
+            ],
+        )
+        # What a dead statement does is checked and recorded as any other.
+        judge_facts(
+            "compare",
+            [("fn f(a: u8) -> bool:\n    return true\n    a < 0\n", ["3 `a < 0` 4 4"])],
+        )
+
+    it("records each change to a copy"):
+        judge_facts(
+            "write",
+            [
+                (
+                    "struct S:\n    n: i32\nimpl S:\n    fn set(&mut self) -> void: self.n = 1\n    fn f(mut self) -> void:\n        self.n = 2\n        self.set()\nfn g(mut s: S, mut n: i32, mut k: i32) -> i32:\n    s.n = 1\n    n += 1\n    let mut m = 1\n    m = 2\n    k + m\n",
+                    [
+                        "6 `self.n = 2` to `mut self`",
+                        "7 `self` to `mut self`",
+                        "9 `s.n = 1` to `mut s: S`",
+                        "10 `n += 1` to `mut n: i32`",
+                    ],
+                ),
+                (
+                    "enum E:\n    A(n: i32)\n    B\nfn f(e: &mut E) -> void:\n    match e:\n        .A(n) => n += 1\n        .B => pass\nfn g(e: E) -> void:\n    match e:\n        .A(n) => n += 1\n        .B => pass\n",
+                    ["6 `n += 1` to `n`"],
+                ),
+                (
+                    "fn f() -> void:\n    g := fn(mut n: i32) -> void: n = 2\n    g(1)\n",
+                    ["2 `n = 2` to `mut n: i32`"],
+                ),
+            ],
+        )
+
+    it("records a value that a statement drops, with no effect or not"):
+        judge_facts(
+            "drop",
+            [
+                (
+                    "fn f(a: i32) -> i32:\n    a + 1\n    -a\n    a / 2\n    g(a)\n    (a, 1)\n    a\nfn g(a: i32) -> i32:\n    pass\n    a\n",
+                    ["2 `a + 1` free", "3 `-a` free", "4 `a / 2` free", "6 `(a, 1)` free"],
+                ),
+                # The last of a function that gives nothing is not dropped.
+                ("fn f(a: i32) -> void:\n    a\n", []),
+                (
+                    "fn f(a: i32) -> i32:\n    g := fn() -> i32:\n        a == 1\n        2\n    g()\n",
+                    ["3 `a == 1` free"],
+                ),
+            ],
+        )
+        format := [
+            ("std.format", "pub fn debug[T](value: T) -> void: pass\npub fn dbg() -> void: pass\n"),
+        ]
+        judge_facts(
+            "drop",
+            [
+                (
+                    "use std.format.{dbg, debug}\nfn f(a: i32) -> i32:\n    debug(a)\n    a\n",
+                    ["3 `debug(a)` debug debug dbg"],
+                ),
+                (
+                    "use std.format.debug\nfn f(dbg: i32) -> i32:\n    debug(dbg)\n    dbg\n",
+                    ["3 `debug(dbg)` debug debug"],
+                ),
+                (
+                    "use std.format\nfn f(a: i32) -> i32:\n    format.debug(a)\n    a\n",
+                    ["3 `format.debug(a)` debug"],
+                ),
+            ],
+            format,
+        )
+
+    it("records a disposable value that nothing owns"):
+        file := "use std.ops.{AsyncDisposable, Disposable}\nstruct File: pass\nimpl Disposable for File:\n    fn dispose(&mut self) -> void: pass\nfn open() -> File: File {}\n"
+        judge_facts(
+            "bind",
+            [
+                (
+                    "${file}fn f() -> void:\n    a := open()\n    using b = open()\n    let n = 1\n",
+                    ["7 `a` unbound", "8 `b` read", "9 `n`"],
+                ),
+                # A reference disposes what it leads to when that is a trait
+                # value and it may change it.
+                (
+                    "${file}trait Kept < Disposable\nfn f(t: *mut dyn Kept, s: *dyn Kept, r: *mut File) -> void:\n    a := t\n    b := s\n    c := r\n",
+                    ["8 `a` unbound", "9 `b`", "10 `c`"],
+                ),
+            ],
+            [("std.ops", ops())],
+        )
+        judge_facts(
+            "drop",
+            [("${file}fn f() -> i32:\n    open()\n    1\n", ["7 `open()` unbound"])],
+            [("std.ops", ops())],
+        )
+
+    it("records a step that is started in a step"):
+        durable := "@step\npub fn step_do![T](name: string, body: fn!() -> T) -> T:\n    body!()\n"
+        judge_facts(
+            "step",
+            [
+                (
+                    "use std.durable.step_do\nfn f!() -> i32:\n    a := step_do!(\"a\", fn!() -> i32: step_do!(\"b\", fn!() -> i32: 1))\n    b := step_do!(\"c\", fn!() -> i32: 2)\n    a + b\n",
+                    ["3 `step_do!(\"b\", fn!() -> i32: 1)`"],
+                ),
+            ],
+            [("std.durable", durable)],
+        )
+
+    it("records the marked declarations that a module writes"):
+        old := "pub fn new() -> i32: 1\n\n@deprecated(\"x\")\npub fn old() -> i32: 1\n\n@deprecated(\"x\")\npub struct Old:\n    pub n: i32\n\npub struct Part:\n    @deprecated\n    pub n: i32\n    pub m: i32\n\nimpl Part:\n    @deprecated\n    pub fn all(&self) -> i32: self.m\n\n    @deprecated\n    pub fn make() -> i32: 1\n\npub enum Kind:\n    A(@deprecated n: i32)\n    @deprecated\n    B\n\n@deprecated\npub let LIMIT: i32 = 1\n\n@deprecated\npub trait Shown:\n    fn shown(&self) -> i32: 1\n\n@deprecated\npub fn wait!() -> i32: 1\n"
+        uses := "use pkg.lib.{Kind, LIMIT, Old, Part, Shown, new, old}\n"
+        judge_facts(
+            "use",
+            [
+                # In a header, as a value, in a type, in a call and a literal.
+                (
+                    "${uses}fn f(a: Old) -> i32:\n    g := old\n    let b: Old = Old { n: new() }\n    new() + old() + g()\n",
+                    ["2 Old ", "3 old ", "4 Old ", "4 Old ", "5 old "],
+                ),
+                (
+                    "${uses}struct S: pass\nimpl Shown for S:\n    fn shown(&self) -> i32: 2\nfn f[T < Shown](a: T) -> i32: LIMIT + a.shown()\n",
+                    ["3 Shown ", "5 Shown ", "5 LIMIT "],
+                ),
+                # The members of a declaration, each by its own mark.
+                (
+                    "${uses}fn f(p: &mut Part) -> i32:\n    p.n = p.m\n    q := Part { n: 1, m: 2 }\n    let Part { n, m: _ } = q\n    p.all() + p.n + Part::make()\n",
+                    ["3 n n", "4 n n", "5 n n", "6 all ", "6 n n", "6 make "],
+                ),
+                (
+                    "${uses}fn f(k: Kind) -> Kind:\n    match k:\n        .A(n) => .A(n)\n        .B => Kind.B\n",
+                    ["5 B B", "5 B B"],
+                ),
+                (
+                    "${uses}fn f(k: Kind) -> Kind:\n    match k:\n        .A(n=m) => .A(n=m)\n        _ => k\n",
+                    ["4 n A.n", "4 n A.n"],
+                ),
+                ("use pkg.lib.wait\nfn f!() -> i32: wait!()\n", ["2 wait "]),
+                # In a closure and in another function's default.
+                (
+                    "${uses}fn f(n: i32 = old()) -> i32:\n    g := fn() -> i32: old()\n    g()\n",
+                    ["3 old ", "2 old "],
+                ),
+                ("use pkg.lib as l\nfn f() -> i32: l.old()\n", ["2 old "]),
+            ],
+            [("app.lib", old)],
+        )
+        # The first line of a file marks the module, not what follows it.
+        judge_facts(
+            "use",
+            [("use pkg.lib\nuse pkg.lib.new\nfn f() -> i32: lib.new() + new()\n", ["3 lib "])],
+            [("app.lib", "@deprecated(\"x\")\npub fn new() -> i32: 1\n")],
+        )
+
+    # What the linter finds in `source` over the facts of its check is what the
+    # comments at the ends of its lines say.
+    fn judge_lints(source: string) -> void:
+        let (found, src, _) = noted_after([], source)
+        let mut want: List[string] = []
+        for (k, text) in source.lines().enumerate():
+            for at in text.find("# "):
+                want.push("${k + 1} ${text.slice(at + 2, text.len())}")
+        got := [for f in &analyze(&checked(source, found)) => "${line(src, f.lo)} ${f.code}"]
+        assert_equal(got, want, reason=source)
+
+    it("records the facts of a body and of its names in linear work"):
+        # Every statement has a fact of each kind that the end settles, and
+        # each names one of as many marked members.
+        source := fn(n: usize) -> string:
+            let mut out = ["enum E:\n"]
+            for k in 0..n:
+                out.push("    @deprecated\n    V$k\n")
+            out.push("fn f(mut a: u32) -> void:\n")
+            for k in 0..n:
+                out.push("    let mut b$k = a\n    a = 1\n    a < b$k\n    c$k := E.V$k\n")
+            out.join("")
+        works := [for n in [200usize, 400, 800] => (noted_after([], source(n))._2)]
+        assert(works[0] > 200)
+        assert_equal(works[2] - works[1], 2 * (works[1] - works[0]))
+
+    it("gives the lints what the conformance cases expect"):
+        # cli/lint-lost-write
+        judge_lints(
+            "enum Shape:\n    Circle(r: i64)\n    Rect(w: i64, h: i64)\n\nstruct Pair:\n    a: i64\n    b: i64\n\nimpl Shape:\n    fn grow(&mut self, by: i64) -> void:\n        match self:\n            .Circle(r) => r += by # lost-write\n            .Rect(w, h) =>\n                w += by # lost-write\n                h += by # lost-write\n\n    fn grown(&mut self, by: i64) -> i64:\n        match self:\n            .Circle(r) =>\n                r += by\n                r\n            .Rect(w, _) =>\n                w += by\n                return w\n\nfn by_let(pair: &mut Pair) -> void:\n    let Pair { mut a, b: _ } = pair\n    a += 1 # lost-write\n\nfn by_value(shape: Shape) -> void:\n    match shape:\n        .Circle(r) => r += 1\n        .Rect(_, _) => pass\n\nfn assign(mut value: i32) -> void:\n    value = 1 # lost-write\n\nfn write_field(mut value: Pair) -> void:\n    value.a = 1 # lost-write\n\nfn closure() -> i32:\n    g := fn(mut n: i32) -> void:\n        n = 2 # lost-write\n    g(1)\n    n := 4\n    n\n",
+        )
+        # cli/lint-fix-redundant-mut and cli/lint-binding-patterns
+        judge_lints(
+            "fn count() -> i32:\n    let mut counter = 0 # redundant-let-mut\n    counter += 1\n    counter\n\nfn borrowed() -> i32:\n    let mut counter = 0\n    r := &mut counter\n    *r += 1\n    counter\n\nfn captured() -> i32:\n    let mut count = 0\n    let mut bump = fn() -> void:\n        pointer := &mut count\n        *pointer += 1\n    bump()\n    count\n\nenum Pair:\n    Values(left: i32, right: i32)\n\nfn swapped(value: Pair) -> i32:\n    match value:\n        .Values(right, _) => right # variant-binding-name-mismatch\n\nfn fresh(value: Pair) -> i32:\n    match value:\n        .Values(left=a, right=b) => a + b\n",
+        )
+        # cli/lint-unused-bindings
+        judge_lints(
+            "fn exercise() -> void:\n    let (first, _) = (1, 2) # unused-local-binding\n    _exempt := 3\n    captured := 4\n    closure := fn() -> i32: captured\n    _ := closure()\n    item := 5 # unused-local-binding\n    if true:\n        item := 6\n        _ := item\n    pass\n",
+        )
+        # cli/lint-unsigned-comparisons and cli/lint-unused-expression-forms
+        judge_lints(
+            "fn comparisons(value: u32) -> void:\n    _ := value >= 0 # unsigned-comparison-always\n    _ := 0 <= value # unsigned-comparison-always\n    _ := value < 0 # unsigned-comparison-always\n    _ := value <= 0\n\nfn countdown() -> void:\n    let t = 10\n    while t >= 0: # unsigned-comparison-always\n        t = t - 1\n        less(t)\n\nfn less(n: usize) -> void: pass\n\nstruct Reading:\n    value: i64\n\nfn ignored(x: i64, reading: Reading) -> void:\n    x # unused-expression\n    reading.value # unused-expression\n    true # unused-expression\n    _ := x\n\nfn pure() -> i64: 4\n\nfn quiet(x: i64) -> i64:\n    pure()\n    if x > 0:\n        x + 1\n    else:\n        x - 1\n",
+        )
+        # cli/lint-flow-advice
+        judge_lints(
+            "fn stopped() -> i32:\n    return 1\n    pure() # unreachable-code\n    3 # unreachable-code\n\nfn pure() -> i32: 1\n\nfn left() -> void:\n    while true:\n        break\n    pass\n\nfn forever() -> void:\n    while true:\n        pass\n    pass # unreachable-code\n",
+        )
+
+    it("gives the deprecation lint the names it reports"):
+        # cli/lint-deprecated
+        old := "pub fn new() -> i32: 1\n\n@deprecated(\"use new\")\npub fn old() -> i32: old()\n\npub struct Tool:\n    pub n: i32\n\nimpl Tool:\n    @deprecated\n    pub fn label(&self) -> i32: self.n\n"
+        source := "use pkg.lib.{Tool, new, old}\nfn f(t: Tool) -> i32:\n    old() + new() + t.label()\n"
+        let (found, src, _) = noted_after([("app.lib", old)], source)
+        let mut decls = FakeDecls {}
+        for u in &found.uses:
+            decls.marks[u.def] = .Some("gone")
+            decls.names[u.def] = src.text.slice(usize(u.lo), usize(u.hi))
+        module := Linted {
+            src: box(Src::new(0, source.to_utf8())),
+            facts: .Some(box(found)),
+            decls: .Some(box(decls)),
+            main_site: .None,
+        }
+        assert_equal(
+            [for f in &analyze(&module) => "${f.code} ${f.message}"],
+            ["deprecated `old` is deprecated: gone", "deprecated `label` is deprecated: gone"],
+        )

@@ -35,6 +35,10 @@ it does until the owner picks items from this list.
 | Rust checker: `join!(tasks...)` of tasks that borrow (`ref.dep.suspension.result`, `#3384`) | `got := join!([pick(&b)]...)`, then `b.n = 2`, then `*got[0]` checks and reads 2. The engine `all_list` is in no interface, so the call has no dependency map. hd reports `conflicting-access`. | The awaited list form carries the map that the cold form has. |
 | Rust checker: a crossing parameter that is captured or lent (`fn.crossing.parameter.uses`, `#3384`) | `plain(fn() -> i32: code())` and `r := &code` check for `code: fn() -> i32 + Send`. hd reports `crossing-closure-not-literal`. | Any use but a call or passing it on is an error. |
 | Rust checker: a module's name as the argument of `facts_of` (`annot.facts-of.target.error`, `#3384`) | `use std.meta` and `facts_of(meta)` stops the compiler: "index out of bounds" in `unresolved_facts_target` (`crates/hd_check/src/facts.rs`), which reads the path's second segment. hd reports `invalid-facts-of-target`. | An argument that names no function of a module is an error. |
+| Rust linter: `old!()` of a deprecated function (`cli.lint.deprecated`, `#3384`) | Two findings: at `old` and at the `!` after it. hd reports the name once. | One finding a written name. |
+| Rust linter: a deprecated payload field in a pattern, `.Sized(limit=n)` (`cli.lint.deprecated.members`, `#3384`) | No finding. hd reports `limit`. | The rule names a pattern. |
+| Rust linter: a changed `mut` parameter of a closure (`cli.lint.lost-write.scope`, `#3384`) | `g := fn(mut n: i32) -> void: n = 2` gives no finding, since the suite of the enclosing function is read for it. hd reports the write. | The function body is the closure's. |
+| Rust linter: a local of type `fn() -> List[I::Item]` whose `I` a later statement fixes (`cli.lint.unbound-disposable`, `#3384`) | `f binds a disposable value`, for the solver's answer over the open projection is not a failure. hd asks once the body is solved and reports nothing. | Conformance has the case, `a-result-projection-waits-for-its-self-type.hd`, and does not lint it. |
 
 ## Deferred diagnostics
 

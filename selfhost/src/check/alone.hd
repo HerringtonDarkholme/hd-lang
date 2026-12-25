@@ -6,9 +6,11 @@ use pkg.check.facts.FACT
 use pkg.check.header.unit_errors
 use pkg.check.held.fact_errors
 use pkg.check.members.{Asks, no_asks}
+use pkg.check.noted.header_facts
 use pkg.check.plans.plans_of
 use pkg.check.report.REFUSED
 use pkg.check.view.from_store
+use pkg.lint.facts.SourceFacts
 use pkg.resolve.iface.{IfaceOut, encode_dependency, write_iface}
 use pkg.resolve.names.Names
 use pkg.resolve.src.Src
@@ -295,17 +297,33 @@ pub fn checked_after(
     source: string,
     runs: bool = false,
 ) -> (List[Checked], usize):
-    k := others.len()
-    let (unit, built) = unit_after(others, source, runs)
+    let (unit, built) = unit_after(others, source, runs, .None)
     u := built.unit
-    u.work = 0
-    out := check_module(u, &unit.mods[k], built.scopes[k].scope, &built.heads[k])
-    (out, u.work)
+    (checked_in(&unit, &built, unit.mods.len() - 1)._1, u.work)
 
-# The unit of the modules `others`, each a path and a source, and the module
-# `app` with the text `source`, which is the last.
-fn unit_after(others: List[(string, string)], source: string, runs: bool) -> (UnitIn, UnitOut):
-    store := new_store()
+## The facts for the linter (`check.noted`) of the module `source` in a unit
+## with the modules `others`, its tree, and what the check counted. `always`
+## keeps those of a body with an error.
+pub fn noted_after(
+    others: List[(string, string)],
+    source: string,
+    always: bool = false,
+) -> (SourceFacts, *Src, usize):
+    let (unit, built) = unit_after(others, source, false, .Some(always))
+    k := unit.mods.len() - 1
+    let mut out = header_facts(&unit, &built)[k].clone()
+    for c in checked_in(&unit, &built, k)._1:
+        out.extend(&c.taken.facts)
+    u := built.unit
+    (out, unit.mods[k].src, u.work)
+
+# The module `source` after the modules `others` in one unit, resolved.
+fn unit_after(
+    others: List[(string, string)],
+    source: string,
+    runs: bool,
+    facts: bool?,
+) -> (UnitIn, UnitOut):
     k := others.len()
     let mut mods: List[ModIn] = []
     let mut answers = Answers {}
@@ -313,14 +331,16 @@ fn unit_after(others: List[(string, string)], source: string, runs: bool) -> (Un
         src := box(Src::new(mods.len(), text.bytes().collect()))
         whole(src)
         roots := UseRoots { pkg: "app", base: "app", floor: "app" }
-        mods.push(ModIn { path, with_tests: false, src, roots, runs })
+        mods.push(ModIn { path, with_tests: false, src, roots, runs, facts })
         answers.unit[path] = "app"
         answers.usable[path] = true
     let mut unit = UnitIn { path: "app", mods, answers }
-    built := build_unit(&mut unit, store)
+    built := build_unit(&mut unit, new_store())
     # What the source itself breaks is its test's concern.
     for d in &built.diags.rows:
         assert(usize(d.span.file) == k, reason=d.message)
+    let mut u = built.unit
+    u.work = 0
     (unit, built)
 
 ## The module `source` beside the modules `others`, checked with its facts and
@@ -328,7 +348,7 @@ fn unit_after(others: List[(string, string)], source: string, runs: bool) -> (Un
 ## derives by.
 pub fn deriving(others: List[(string, string)], source: string) -> (*Module, UnitOut, Asks):
     k := others.len()
-    let (unit, built) = unit_after(others, source, false)
+    let (unit, built) = unit_after(others, source, false, .None)
     assert_equal([for d in &built.diags.rows => d.message], [])
     let (m, bodies) = checked_in(&unit, &built, k)
     for c in &bodies:

@@ -21,10 +21,11 @@
 ## is bounded, and its place in the sort of the body's errors; the first of a
 ## module costs one pass over the module's nodes.
 use std.testing.assert
+use pkg.check.noted.end_notes
 use pkg.check.alone.checked_after
 use pkg.check.apart.apart
 use pkg.check.converts.changes_elements
-use pkg.check.body.{Ck, Declined, Literal, Module, SCRIPT}
+use pkg.check.body.{Ck, Declined, Literal, Module, SCRIPT, Taken}
 use pkg.check.goals.{judge, refuted, unmet}
 use pkg.check.normal.rigid
 use pkg.resolve.diag.{Diag, Diags}
@@ -213,12 +214,18 @@ pub fn in_order(rows: &mut List[Diag]) -> void:
     rows.dedup_by_key(fn(d: &Diag): (d.span.lo, d.span.hi, d.code, d.message))
 
 ## Ends the check of the body of `def`: `body` as it came out, and its
-## refusal when it has an error.
+## refusal when it has an error. `taken` gets what the linter reads of it.
 pub fn outcome[T](
     m: *Module,
     def: u32,
     body: Result[T, Declined],
+    taken: &mut Taken,
 ) -> (Result[T, Declined], Refusal):
+    let (ended, refusal) = ended(m, def, body)
+    taken.facts = end_notes(m, ended.is_ok())
+    (ended, refusal)
+
+fn ended[T](m: *Module, def: u32, body: Result[T, Declined]) -> (Result[T, Declined], Refusal):
     let mut rows = replace(&mut m.reports.rows, [])
     m.pending.end_body()
     if replace(&mut m.pending.named, false):
@@ -1041,9 +1048,7 @@ pub fn position(ck: &Ck, n: usize) -> string:
         return "value"
     if [LITERAL_PATTERN, RANGE_PATTERN, TUPLE_PATTERN].contains(&ck.src.kind(n)):
         return "pattern"
-    let mut parents = ck.m.parents
-    if parents.is_empty():
-        parents.extend(parents_of(ck.src))
+    parents := above(ck)
     let at = n
     while at != 0:
         at = parents[at]
@@ -1053,6 +1058,13 @@ pub fn position(ck: &Ck, n: usize) -> string:
             continue
         return PLACES.find(fn(p): p._0 == kind).map(fn(p): p._1).unwrap_or("result")
     "value"
+
+## The node above each node of the module. Cost: the first ask makes it.
+pub fn above(ck: &Ck) -> *mut List[usize]:
+    let mut parents = ck.m.parents
+    if parents.is_empty():
+        parents.extend(parents_of(ck.src))
+    parents
 
 # The node above each node; the root's is itself. A node's children follow it,
 # each up to its end. Cost: one step a node.

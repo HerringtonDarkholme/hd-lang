@@ -8,6 +8,7 @@
 ## method of a trait value are left to Rust hd.
 ##
 ## Cost: a lookup for each name and the parameters of its signature.
+use pkg.check.noted.name_used
 use pkg.check.normal.rigid
 use pkg.check.facts.no_target
 use pkg.check.body.{Ck, Declined, Member, Through, Value, ABSENT, UNCLEAR}
@@ -222,6 +223,7 @@ pub fn member_of_trait(
     sym := ck.sym(name)
     for (at, def) in &data.methods:
         if at == sym:
+            name_used(ck, def, name)
             self_ty := match target:
                 .Some(t) => t
                 .None => ck.infer.fresh(&mut ck.names.pool, GENERAL)
@@ -251,7 +253,10 @@ pub fn member_of_type(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[Member
             says := "`${shown(ck, solved)}::$called` is ambiguous: the bounds ${traits.join(" and ")} each declare it; write one bound's trait explicitly"
             report(ck, "ambiguous-method", n, says)
             .Err(REPORTED)
-        found => found
+        found =>
+            for c in found.as_ref().ok():
+                name_used(ck, c.def, name)
+            found
 
 ## How the call of `c` reaches a trait's method, once its arguments are
 ## checked (`Ck::call_choice`).

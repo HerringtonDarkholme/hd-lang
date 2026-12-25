@@ -58,7 +58,6 @@ pub struct UnitOut:
     pub names: Exports
     ## Each module's anchors.
     pub anchors: List[List[AnchorRow]]
-    pub module_marks: List[ModuleMark]
     pub diags: Diags
     ## What a use that names nothing reports, which the interface leaves
     ## to the checks (`UnitOut::use_diags`).
@@ -364,7 +363,7 @@ pub fn build_unit(unit: &mut UnitIn, store: *mut Store) -> UnitOut:
     for list in &items:
         for it in list:
             u.own[it.def] = *it
-    module_marks := module_decorators(u, &mut m)
+    u.module_marks = module_decorators(u, &mut m)
     u.own = {}
     for list in &items:
         for it in list:
@@ -391,7 +390,6 @@ pub fn build_unit(unit: &mut UnitIn, store: *mut Store) -> UnitOut:
         heads: m.heads,
         names,
         anchors,
-        module_marks,
         diags: m.diags,
         use_diags: s.use_diags,
         test_diags: m.test_diags,
@@ -549,7 +547,7 @@ pub fn pick[A, B](a: A, b: B) -> A: a
 fn private() -> void: pass
 """,
             ),
-            ("std.meta.away", "pub use std.meta.{Gone}\n"),
+            ("std.meta.away", "@deprecated(\"gone\")\n\npub use std.meta.{Gone}\n"),
             ("std.meta.torn", "pub struct Torn(\n"),
         ]
         let mut bundle = "unit std.meta\n"
@@ -574,6 +572,10 @@ fn private() -> void: pass
         path := fn(d: &u32) -> string: names.path(*d)
         assert_equal(&held.modules, &read.modules)
         assert_equal(&held.module_uses, &read.module_uses)
+        marks := fn(of: &List[ModuleMark]) -> List[string]:
+            [for m in of => "${names.path(m.module)} ${names.text(m.mark.message.unwrap())}"]
+        assert_equal(marks(&held.module_marks), ["std/meta.away gone"])
+        assert_equal(marks(&read.module_marks), marks(&held.module_marks))
         assert_equal(held.deep.hex(), read.deep.hex())
         assert_equal(held.exports.len(), read.exports.len())
         for (key, found) in &held.exports:
