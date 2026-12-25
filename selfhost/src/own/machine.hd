@@ -1185,16 +1185,15 @@ impl['a] Machine['a]:
             return self.fault("has no count record")
         if info.at == AT_OPERATION:
             return .Ok(())
-        if info.part == PART_LOCAL && (info.at == AT_ENTRY || info.at == AT_EXIT):
-            if self.owned.contains(&info.index) == (info.at == AT_ENTRY):
+        if info.part == PART_LOCAL && info.at == AT_EXIT:
+            # It says that the body owns the parameter, no more: the exit
+            # drops are statements of their own (`own.elaborate`).
+            return .Ok(())
+        if info.part == PART_LOCAL && info.at == AT_ENTRY:
+            if self.owned.contains(&info.index):
                 return .Ok(())
-            room := usize(self.locals[usize(info.index)])
-            held := self.rooms[room].held
-            if self.b.tags[i] == RETAIN:
-                return self.retain(&held)
-            self.rooms[room].held = .Empty
-            self.jumped = NONE
-            return self.release(&held)
+            held := self.rooms[usize(self.locals[usize(info.index)])].held
+            return self.retain(&held)
         if info.part != PART_RESULT || info.at != AT_VALUE:
             return .Err(.Skip("a count of part ${info.part} at ${info.at}"))
         held := self.value(self.b.a[i])
