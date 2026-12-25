@@ -1,6 +1,7 @@
 ## The rules on counts: a retain and a release that cancel, calls that do
 ## nothing, and the inlined fast paths of a count.
 use std.ops.Fn
+use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.sym.Sym
@@ -132,6 +133,17 @@ pub fn pairs(f: &mut Func, env: &Env) -> bool:
         f.body[*at] = ins(op.DROP)
     !gone.is_empty()
 
+## Whether a function keeps its counts plain calls and its pairs: glue, a
+## helper, a count shim or a cell's release glue. Under the collector's trace a
+## release there hands its reference on, and a helper walks the fields of an
+## object it holds, whose counts a test would not skip.
+pub fn plain(name: &Sym) -> bool:
+    match name:
+        .Helper(_) => true
+        .Shim(_, _, _, _) => true
+        .CellDrop(_) => true
+        _ => false
+
 ## What [`quiet`] reads of one function, without its body: whether it may be
 ## quiet at all (a runtime helper, a count shim, a cell's drop glue, or a
 ## module init that keeps no store, with no result, whose every instruction but
@@ -142,14 +154,20 @@ pub struct Summary:
     pub params: u32
     pub calls: List[u32]
 
-pub fn summary(name: &Sym, is_init: bool, f: &Func) -> Summary:
+impl Coded for Summary:
+    fn put(&self, o: &mut Out) -> void:
+        self.eligible.put(o)
+        self.params.put(o)
+        self.calls.put(o)
+
+    fn get(i: &mut In) -> Summary?:
+        .Some(Summary { eligible: read(i)?, params: read(i)?, calls: read(i)? })
+
+## The summary of `f`, which is an init if `is_init` says so, or a function whose
+## counts stay plain calls ([`plain`]) if `keeps` does.
+pub fn summary(keeps: bool, is_init: bool, f: &Func) -> Summary:
     let mut calls: List[u32] = []
-    let eligible = f.raw.is_none() && f.results.is_empty()
-    match name:
-        .Helper(_) => pass
-        .Shim(_, _, _, _) => pass
-        .CellDrop(_) => pass
-        _ => eligible = eligible && is_init
+    let eligible = f.raw.is_none() && f.results.is_empty() && (keeps || is_init)
     if eligible:
         for i in &f.body:
             match callee(i):
@@ -337,7 +355,6 @@ fn inlined(f: &mut Func, origin: u32?) -> u32?:
     .Some(base + u32(f.count_origins.len()) - 1)
 
 tests:
-    use pkg.hash.xxh3.Hash128
     use pkg.wasm_opt.case.{case, text}
 
     fn paired(body: string) -> string:
@@ -376,12 +393,12 @@ tests:
 
     it("only a call of a function with no effect goes"):
         facts := [
-            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; Drop")),
-            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; call 0")),
-            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; i32 0; I32Store 0 2 0")),
-            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; call 3")),
-            summary(&.Helper(.ReleaseRef), false, &case(1, 0, "get 0; call 2")),
-            summary(&.Inst(Hash128 { lo: 1, hi: 0 }), false, &case(1, 0, "get 0; Drop")),
+            summary(true, false, &case(1, 0, "get 0; Drop")),
+            summary(true, false, &case(1, 0, "get 0; call 0")),
+            summary(true, false, &case(1, 0, "get 0; i32 0; I32Store 0 2 0")),
+            summary(true, false, &case(1, 0, "get 0; call 3")),
+            summary(true, false, &case(1, 0, "get 0; call 2")),
+            summary(false, false, &case(1, 0, "get 0; Drop")),
         ]
         free := quiet(&[for s in facts => .Some(s)])
         assert_equal(free.clone(), [.Some(1), .Some(1), .None, .None, .None, .None])

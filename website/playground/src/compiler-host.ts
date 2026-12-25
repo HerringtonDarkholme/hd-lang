@@ -56,7 +56,7 @@ class Answers {
 // data holds packed in one frame (`scripts/pack-stage.ts`), and names one by
 // its place in the unpacked frame. The first call unpacks the frame, about
 // 0.15 s, and the first call with a module compiles it. `stage` runs a
-// fresh instance on one input. `start_stage` names an instance that lives
+// fresh instance on one job. `start_stage` names an instance that lives
 // until `end_stage` and does a job in each `run_job`, which starts it if none
 // did, so a stage that cannot start fails its job. What a job asks is answered
 // by the compiler, whose call the job is in: `hd_ask` is called inside it.
@@ -112,13 +112,11 @@ export function compilerImports(
         inputLength: number,
       ): number {
         const code = compiled(packed, packedLength, at, length);
-        const source = lent(input, inputLength);
+        // It asks for its one job, and then for another, which there is not.
+        const jobs = [lent(input, inputLength)];
         const answers = new Answers();
-        // Its input is all it reads.
-        const ask: Ask = () => {
-          throw new Error("the stage asked for something");
-        };
-        answer = answers.of(() => runStage(code, { ...answers.caller(ask), source }));
+        const next: Ask = () => jobs.pop() ?? new Uint8Array(0);
+        answer = answers.of(() => runStage(code, answers.caller(next)));
         return answer.length;
       },
       start_stage(packed: number, packedLength: number, at: number, length: number): number {

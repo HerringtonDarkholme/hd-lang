@@ -269,7 +269,7 @@ impl Held<'_> {
         let ran = match &mut self.front {
             Some(front) => front.run(job, given, serve),
             none => installed()
-                .ok_or_else(|| "it is not installed".to_owned())
+                .ok_or_else(|| NOT_INSTALLED.to_owned())
                 .and_then(|installed| installed.runner.front())
                 .and_then(|front| none.insert(front).run(job, given, serve)),
         };
@@ -470,6 +470,7 @@ pub(crate) fn checks() -> bool {
 }
 
 /// Why a job that gave no column failed.
+const NOT_INSTALLED: &str = "it is not installed";
 const NOTHING: &str = "it gave nothing";
 
 /// Gives `hd_syntax` the parser and the lexer its callers use.
@@ -533,23 +534,128 @@ pub(crate) fn resolve_bug(path: &str, why: &str) -> NotImplemented {
     )
 }
 
-/// What a request asks of the code stage, its last byte
+/// What a job asks of the code stage, its last byte
 /// (`selfhost/src/bin/code_stage.hd`).
 #[derive(Clone, Copy)]
 enum Asked {
     Units = 1,
+    /// The byte before it is how many instances may take part.
     Module = 2,
+    Part = 3,
 }
 
-/// The code stage's answer to `request`, or why it has none.
+/// The answer of `stage`, an instance of the code stage, to `job`; `serve`
+/// answers what it asks meanwhile.
+fn answer(
+    stage: &mut dyn Front,
+    asked: Asked,
+    mut job: Vec<u8>,
+    serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+) -> Result<Vec<u8>, String> {
+    job.push(asked as u8);
+    let Given::Unit(columns) = stage.run(job, Given::Unit(Box::default()), serve)? else {
+        return Err("a unit's job gave a file".to_owned());
+    };
+    let [answer, rest @ ..] = *columns;
+    if rest.iter().any(Option::is_some) {
+        return Err("it gave a column that is not its answer".to_owned());
+    }
+    answer.ok_or_else(|| "it gave no answer".to_owned())
+}
+
+/// The units that `request` asks for, from an instance of the code stage.
 ///
-/// cost: one copy of the request and one move of the answer.
-fn code(asked: Asked, mut request: Vec<u8>) -> Result<Vec<u8>, String> {
-    let installed = installed().ok_or("it is not installed")?;
-    request.push(asked as u8);
-    let answer = installed.runner.code(&request.into())?;
+/// cost: one copy of the request and one of the answer.
+fn units(request: Vec<u8>) -> Result<Vec<u8>, String> {
+    let installed = installed().ok_or(NOT_INSTALLED)?;
+    let mut stage = installed.runner.code()?;
+    let units = answer(&mut *stage, Asked::Units, request, &mut |_| Vec::new())?;
     hd_base::work::add(Counter::StageCalls, 1);
-    Ok(answer)
+    Ok(units)
+}
+
+/// The module that `request` asks for. The instance that links gives parts of
+/// its functions to a [`Crew`] of others.
+///
+/// cost: one copy of the request and one of the answer, besides the crew's.
+fn module(mut request: Vec<u8>) -> Result<Vec<u8>, String> {
+    let installed = installed().ok_or(NOT_INSTALLED)?;
+    let mut stage = installed.runner.code()?;
+    let threads = hd_sched::map_width();
+    // Two members a thread, so that a slow core leaves no thread idle for
+    // long. Alone, the instance that links does the work itself.
+    let members = if threads == 1 { 1 } else { 2 * threads };
+    let mut crew = Crew::new(&*installed.runner, members);
+    request.push(u8::try_from(crew.members.len()).unwrap_or(u8::MAX));
+    let module = answer(&mut *stage, Asked::Module, request, &mut |jobs| {
+        crew.run(jobs).unwrap_or_else(|why| {
+            crew.failed.get_or_insert(why);
+            Vec::new()
+        })
+    });
+    hd_base::work::add(Counter::StageCalls, 1);
+    // A member's failure is why the instance that links has none.
+    crew.failed.map_or(module, Err)
+}
+
+/// The instances of the code stage that take parts of one link's work, each on
+/// a thread of the task's (`selfhost/src/wasm_opt/parts.hd`): rustc's
+/// `CodegenContext` hands modules to its threads the same way, but an
+/// instance's heap is its own, so what crosses is written out.
+struct Crew<'a> {
+    runner: &'a dyn StageRunner,
+    /// Each starts at its first job.
+    members: Vec<Mutex<Option<Box<dyn Front>>>>,
+    failed: Option<String>,
+}
+
+impl<'a> Crew<'a> {
+    fn new(runner: &'a dyn StageRunner, members: usize) -> Self {
+        Crew {
+            runner,
+            members: (0..members).map(|_| Mutex::default()).collect(),
+            failed: None,
+        }
+    }
+
+    /// The members' answers, one after another, to `jobs`, a list of one job
+    /// for each of the first ones.
+    ///
+    /// cost: two copies of each job and each answer.
+    fn run(&self, jobs: &[u8]) -> Result<Vec<u8>, String> {
+        let mut r = hd_base::wire::Reader::new(jobs);
+        let n = r.count();
+        let jobs: Vec<_> = (self.members.iter().take(n))
+            .map(|member| (member, r.blob()))
+            .collect();
+        if !r.ok() || jobs.len() != n {
+            return Err("it asks for a crew in another form".to_owned());
+        }
+        let answers = hd_sched::par_map(&jobs, |(member, job)| {
+            let _span =
+                hd_base::trace::span("phase", || format!("link: a part, {} bytes", job.len()));
+            let mut member = member.lock().unwrap_or_else(PoisonError::into_inner);
+            let stage = match &mut *member {
+                Some(stage) => stage,
+                none => none.insert(self.runner.code()?),
+            };
+            answer(&mut **stage, Asked::Part, job.to_vec(), &mut |_| Vec::new())
+        });
+        Ok(answers.into_iter().collect::<Result<Vec<_>, _>>()?.concat())
+    }
+}
+
+/// The answers of one crew of `members` instances of `runner`'s code stage to
+/// each of `lists`, one list of jobs after another.
+#[cfg(feature = "testing")]
+#[must_use]
+pub fn crew_answers(
+    runner: &dyn StageRunner,
+    members: usize,
+    lists: &[Vec<u8>],
+) -> Vec<Result<Vec<u8>, String>> {
+    let crew = Crew::new(runner, members);
+    lists.iter().map(|jobs| crew.run(jobs)).collect()
 }
 
 /// What a link of this run asks the code stage for its units and its module
@@ -577,7 +683,7 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         let mut request = link.encode(self.pool, self.paths, self.syms)?;
         let bytes = std::mem::take(&mut request.bytes);
         hd_layout::replay::requested(&bytes);
-        let answer = code(Asked::Units, bytes).map_err(bug)?;
+        let answer = self::units(bytes).map_err(bug)?;
         let mut units =
             hd_wasm::ported::read_units(&answer, link, self.pool, self.paths, self.syms)?;
         request.settle(&mut units);
@@ -592,7 +698,7 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
                 format!("the ported `code` stage failed: {why}"),
             )
         };
-        let mut answer = code(Asked::Module, request).map_err(|e| bug(&e))?;
+        let mut answer = module(request).map_err(|e| bug(&e))?;
         // The answer after a 1, or why there is none after a 0.
         match answer.first() {
             Some(1) => Ok(answer.split_off(1)),

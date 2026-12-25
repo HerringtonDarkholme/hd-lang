@@ -5,14 +5,17 @@
 ## the units' own (`pkg.emit.codec`).
 ##
 ## Cost: linear in what it holds.
+use std.mem.replace
+
 use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
 use pkg.emit.rt.program.ConstInit
 use pkg.emit.rt.start.Asked
 use pkg.emit.sym.{DataAddr, LTy, Sym}
-use pkg.emit.unit.{Unit, decode}
+use pkg.emit.unit.{Unit, next_unit}
 use pkg.hash.xxh3.Hash128
 use pkg.link.audit.Hooks
 use pkg.link.session.Epoch
+use pkg.wasm_opt.parts.Crew
 
 ## The version of the stored form.
 pub let VERSION: u32 = 4
@@ -71,6 +74,11 @@ pub struct Input:
     ## Whether each step of the link checks the bodies it leaves
     ## (`pkg.wasm_opt.verify`).
     pub verify: bool = false
+    ## The instances of the compiler that may take part of the work, at most
+    ## `workers` of them. They are no part of the stored form: the module does
+    ## not depend on them.
+    pub crew: (*mut dyn Crew)? = .None
+    pub workers: usize = 1
     ## The instances, in content order.
     pub insts: List[Inst] = []
     ## The module inits, in the order they run.
@@ -120,12 +128,26 @@ fn put_unit(unit: &Unit, o: &mut Out) -> void:
     for t in &tys:
         o.ty(*t)
 
+# Its types are after its bytes, which are read where they are: a program's
+# units are nearly all of its input.
 fn read_unit(i: &mut In) -> Unit?:
-    let bytes: List[u8] = read(i)?
+    n := i.r.count()
+    start := i.r.pos()
+    i.r.skip(n)
     let mut tys: List[u32] = []
     for _ in 0..i.r.count():
         tys.push(i.ty()?)
-    decode(bytes, tys)
+    if !i.r.ok():
+        return .None
+    after := i.r.pos()
+    i.r.seek(start)
+    outer := replace(&mut i.tys, tys)
+    unit := next_unit(i)
+    i.tys = outer
+    if !i.r.ok() || i.r.pos() != start + n:
+        return .None
+    i.r.seek(after)
+    unit
 
 impl Coded for Shim:
     fn put(&self, o: &mut Out) -> void:
@@ -191,35 +213,39 @@ impl Input:
 ## not one of this version.
 pub fn decode_input(bytes: List[u8], tys: List[u32]) -> Input?:
     let mut i = new_in(bytes, tys)
+    rest_of(&mut i)
+
+## The input that is the rest of `i`, or `.None` as [`decode_input`].
+pub fn rest_of(i: &mut In) -> Input?:
     if i.r.u32() != VERSION:
         return .None
     input := Input {
-        memory64: read(&mut i)?,
-        optimized: read(&mut i)?,
-        inline_counts: read(&mut i)?,
-        double: read(&mut i)?,
-        release: read(&mut i)?,
-        threads: read(&mut i)?,
-        counts_polls: read(&mut i)?,
-        open: read(&mut i)?,
-        lends: read(&mut i)?,
-        tools: read(&mut i)?,
-        verify: read(&mut i)?,
-        insts: read(&mut i)?,
-        inits: read(&mut i)?,
-        shims: read(&mut i)?,
-        slots: read(&mut i)?,
-        ready: read(&mut i)?,
-        const_inits: read(&mut i)?,
-        tables: read(&mut i)?,
-        named: read(&mut i)?,
-        asked: read(&mut i)?,
-        labels: read(&mut i)?,
-        storage_names: read(&mut i)?,
-        session: read(&mut i)?,
-        audit: read(&mut i)?,
-        skipped_test: read(&mut i)?,
-        sections: read(&mut i)?,
+        memory64: read(i)?,
+        optimized: read(i)?,
+        inline_counts: read(i)?,
+        double: read(i)?,
+        release: read(i)?,
+        threads: read(i)?,
+        counts_polls: read(i)?,
+        open: read(i)?,
+        lends: read(i)?,
+        tools: read(i)?,
+        verify: read(i)?,
+        insts: read(i)?,
+        inits: read(i)?,
+        shims: read(i)?,
+        slots: read(i)?,
+        ready: read(i)?,
+        const_inits: read(i)?,
+        tables: read(i)?,
+        named: read(i)?,
+        asked: read(i)?,
+        labels: read(i)?,
+        storage_names: read(i)?,
+        session: read(i)?,
+        audit: read(i)?,
+        skipped_test: read(i)?,
+        sections: read(i)?,
     }
     if i.r.ok() && i.r.at_end(): .Some(input) else: .None
 

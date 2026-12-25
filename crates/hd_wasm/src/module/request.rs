@@ -59,6 +59,8 @@ pub(crate) fn encode(
     failed: impl Fn(InstId, NotImplemented) -> NotImplemented,
 ) -> StageResult<Request> {
     let mut o = Out::linked();
+    // How many types the request names, once it is written.
+    0u32.put(&mut o);
     VERSION.put(&mut o);
     m.target.memory64().put(&mut o);
     input.optimized().put(&mut o);
@@ -76,10 +78,17 @@ pub(crate) fn encode(
     // `address_globals` made them.
     let slots = m.slots.len();
 
+    let mut units = units;
+    let mut asked_tables = Vec::with_capacity(units.len());
+    for Made { id, unit, .. } in &mut units {
+        asked_tables.push(tables(input, m, *id, unit).map_err(|e| failed(*id, e))?);
+        settle(m, unit);
+    }
+    // The units are most of the request's bytes, and each names its own types.
+    let forms = hd_sched::par_map(&units, |made| form(&made.unit));
     o.w.len_of(&units);
-    for Made { id, unit, .. } in units {
+    for ((Made { id, .. }, form), tables) in units.into_iter().zip(forms).zip(asked_tables) {
         let key = input.collected.table.key[id.idx()];
-        let tables = tables(input, m, id, &unit).map_err(|e| failed(id, e))?;
         let bit = |on: bool, b: u32| if on { b } else { 0 };
         key.put(&mut o);
         ((input.data_rank)(input.collected.table.item[id.idx()]) as u8).put(&mut o);
@@ -88,7 +97,7 @@ pub(crate) fn encode(
             | bit(m.rt_insts.contains(&key), flags::RUNTIME)
             | bit(m.cycle_insts.contains(&key), flags::COLLECTOR))
         .put(&mut o);
-        put_unit(m, unit, &mut o).map_err(|e| failed(id, e))?;
+        put_unit(form.map_err(|e| failed(id, e))?, &mut o);
         tables.put(&mut o);
     }
     m.init_insts.put(&mut o);
@@ -102,9 +111,10 @@ pub(crate) fn encode(
     let mut made = 0u32;
     while let Some(request) = m.shim_queue.pop() {
         // ruled out: `shim_units` follows every request of every unit.
-        let unit = emit::required(shims.remove(&request.4), "a requested count shim");
+        let mut unit = emit::required(shims.remove(&request.4), "a requested count shim");
         emission::shim_sym(input, &request, unit.f.params.len()).put(&mut o);
-        put_unit(m, unit, &mut o)?;
+        settle(m, &mut unit);
+        put_unit(form(&unit)?, &mut o);
         made += 1;
     }
     let shims = o.w.bytes.split_off(at);
@@ -171,11 +181,11 @@ pub(crate) fn encode(
         return Err(bug("a part with no stored form"));
     }
     // The linker gives a type only its number.
-    let mut out = Out::default();
-    out.w.len_of(&o.tys);
-    out.w.bytes.extend(o.w.bytes);
+    let mut types = Out::default();
+    types.w.len_of(&o.tys);
+    o.w.bytes[..types.w.bytes.len()].copy_from_slice(&types.w.bytes);
     Ok(Request {
-        bytes: out.w.bytes,
+        bytes: o.w.bytes,
         tys: o.tys,
     })
 }
@@ -403,9 +413,9 @@ fn tables(
     Ok(tables)
 }
 
-/// Writes `unit`, and gives `m` what the module holds once: its shims, and
-/// the package interfaces it names.
-fn put_unit(m: &mut Module, mut unit: Emitted, o: &mut Out) -> StageResult<()> {
+/// Gives `m` what the module holds once of `unit`: its shims, and the package
+/// interfaces it names.
+fn settle(m: &mut Module, unit: &mut Emitted) {
     let edits = std::mem::take(&mut unit.unit.edits);
     for edit in edits {
         match edit {
@@ -416,15 +426,22 @@ fn put_unit(m: &mut Module, mut unit: Emitted, o: &mut Out) -> StageResult<()> {
     for request in &unit.unit.shim_queue {
         m.queue_shim(*request);
     }
+}
+
+/// The stored form of `unit`, whose types it numbers itself.
+fn form(unit: &Emitted) -> StageResult<Out> {
     let mut own = Out::linked();
-    wire::put(&unit, &mut own);
+    wire::put(unit, &mut own);
     if own.unstorable {
         return Err(bug("a unit with no stored form"));
     }
+    Ok(own)
+}
+
+fn put_unit(own: Out, o: &mut Out) {
     o.w.blob(&own.w.bytes);
     o.w.len_of(&own.tys);
     for t in own.tys {
         t.put(o);
     }
-    Ok(())
 }

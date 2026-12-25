@@ -2357,7 +2357,9 @@ impl NodeOutput<'_> {
         );
         self.rest = later;
         // cost: one Node process per `ARG_BYTES` of input paths.
-        let mut command = hd_testkit::node::command();
+        // It has the stack that `hd` gives a stage on Node.
+        let node = hd_testkit::node::binary();
+        let mut command = hd_stages::node::command(node.as_os_str());
         if let Some(dir) = self.dir {
             command.current_dir(dir);
         }

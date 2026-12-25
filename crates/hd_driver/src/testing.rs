@@ -21,6 +21,7 @@ pub use crate::own::test_hooks::{
 };
 pub use crate::own::{RefFacts, TypeFacts, TypeTable, read_only_factories, ref_facts};
 pub use crate::package_result::{read_diags, write_diags};
+pub use crate::selfhost::crew_answers;
 pub use crate::skims::FileSkim;
 
 /// The line, frame-name and module tables behind `Positions`.
