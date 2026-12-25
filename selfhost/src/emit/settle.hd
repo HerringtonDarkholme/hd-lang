@@ -1,0 +1,307 @@
+## Where the function being written keeps its locals, once its calls are
+## known (`docs/compiler/ownership.md#ownership-per-instance`): the ownership
+## passes give each local that a reference reaches a frame slot or a cell,
+## and the instance's calls change some of these rows.
+##
+## An argument that a call takes by value (`crates/hd_wasm/DESIGN.md` §23.40)
+## is a read of its place: a parameter of its callee's promoted copy, one
+## that a builtin only reads, or the list that an intrinsic changes in place.
+## A local that only such references reach needs no memory, as rustc's
+## `non_ssa_locals` picks each local's backing before codegen. And an await
+## of no known body counts its arguments, so a local it takes is a cell.
+##
+## Cost: one pass over the function's rows and calls. The first function of a
+## body with such an argument reads that body once for all.
+use std.cmp.min
+use pkg.emit.cell.{CELL, STATIC}
+use pkg.emit.emitter.Em
+use pkg.emit.layout.Cx
+use pkg.emit.request.{Call, PROMOTE_ARGS}
+use pkg.layout.facts.promotable_referent
+use pkg.own.promote.{Census, census}
+use pkg.tir.body.{Body, KIND_HANDLE, KIND_INIT, REF_LOCAL, is_const, word}
+use pkg.tir.facts.{local_in_place, shares}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.tag
+
+## What a body says of its references, shared by its instances.
+pub struct Rooted:
+    # How often each value and local is used (`pkg.own.promote`).
+    uses: Census
+    # Per local, the thin references that take its storage, and whether a
+    # closure shares it.
+    refs: List[u32]
+    shared: List[bool]
+
+# The local whose storage `Ref` `i` takes a thin reference into.
+fn root_of(cx: &Cx, b: &Body, i: usize) -> u32?:
+    if b.tags[i] != tag.REF:
+        return .None
+    match cx.reference(b.ty[i]):
+        .Some((_, true)) => .None
+        _ => local_in_place(b, b.a[i])
+
+fn rooted(em: &Em) -> Rooted:
+    b := &*em.b
+    f := em.facts
+    let mut refs: List[u32] = List::filled(b.local_ty.len(), 0)
+    let mut shared: List[bool] = List::filled(b.local_ty.len(), false)
+    # The captures each closure's sub-body holds by value: a reference there
+    # takes the copy in the closure's environment.
+    let mut copies: Map[(u32, u32), bool] = {}
+    for i in 0..b.len():
+        if b.tags[i] != tag.CLOSURE:
+            continue
+        row := b.record(b.b[i])
+        for c in usize(row[0])..usize(row[0] + row[1]):
+            l := b.cap_local[c]
+            if f.self_local.get(&word(i)) == .Some(&l):
+                continue
+            if shares(b.cap_mode[c]) && !f.recursive.contains_key(&l):
+                shared[usize(l)] = true
+            else:
+                copies[(b.a[i], l)] = true
+    for (_, c) in &b.inlined.shared:
+        shared[usize(b.cap_local[usize(c)])] = true
+    for i in 0..b.len():
+        match root_of(&em.link.cx, b, i):
+            .Some(l) =>
+                if !copies.contains_key(&(f.sub[i], l)):
+                    refs[usize(l)] += 1
+            .None => pass
+    Rooted { uses: census(b), refs, shared }
+
+fn rooted_of(em: &mut Em) -> *Rooted:
+    match em.rooted.get(&em.body_at):
+        .Some(known) => return *known
+        .None => pass
+    em.steps += u64(em.b.len())
+    made := box(rooted(em))
+    em.rooted[em.body_at] = made
+    made
+
+# The call `i` makes, when it is one call.
+fn call_of(em: &Em, i: u32) -> (&Call)?:
+    match em.calls.get_ref(&i)?:
+        .Call(c) => .Some(c)
+        .CrossingNumber(c, _) => .Some(c)
+        _ => .None
+
+# The arguments of call `i` that go by value. `plain`: the function is an
+# item's own and keeps no frame over a wait.
+fn by_value(em: &mut Em, i: u32, plain: bool, out: &mut List[u32]) -> void:
+    let mask: u64 = 0
+    let known = false
+    match call_of(em, i):
+        .None => return
+        .Some(c) =>
+            match &c.kind:
+                .Instance(at) =>
+                    # Collection asks for a promoted copy only when each such
+                    # argument is a `Ref` of a local.
+                    mask = em.link.callees[usize(at)].promoted
+                    known = true
+                .Intrinsic(key, _) =>
+                    # A list change through a local's `&mut`.
+                    if key != "list_truncate" && key != "list_extend" && key != "list_room":
+                        return
+                .Builtin(_, _, reads, _) =>
+                    mask = reads
+                    if mask == 0:
+                        return
+    args := em.b.call_args(usize(i))
+    if known:
+        for k in 0..min(args.len(), 64):
+            if mask >> u64(k) & 1 != 0:
+                out.push(args[k])
+        return
+    if !plain || !em.link.on(PROMOTE_ARGS):
+        return
+    found := rooted_of(em)
+    if mask == 0:
+        match found.uses.changed_in_place(&*em.b, usize(i)):
+            .Some(r) => out.push(word(r))
+            .None => pass
+        return
+    mask &= found.uses.promotable_args(&*em.b, usize(i))
+    for k in 0..min(args.len(), 64):
+        if mask >> u64(k) & 1 != 0:
+            ty := em.b.ty[usize(args[k])]
+            if promotable_referent(&mut em.link.cx, ty).is_some():
+                out.push(args[k])
+
+# Whether the cell of local `l`, one of an item's own function, is static
+# data: each of a handle body, which runs once per instance
+# (`annot.handle.constants`), and in a top-level initializer one that an
+# `&e` takes (`ref.expr.allocate`), which the binding may keep.
+fn static_cells(b: &Body) -> Map[u32, bool]:
+    let mut out: Map[u32, bool] = {}
+    if b.kind == KIND_INIT:
+        for i in 0..b.len():
+            if b.tags[i] == tag.REF && b.b[i] & REF_LOCAL != 0:
+                match local_in_place(b, b.a[i]):
+                    .Some(l) => out[l] = true
+                    .None => pass
+    out
+
+## Finds the arguments that go by value, `em.by_value`, each with the type
+## it is read as, and gives the storage rows of the function, sub-body
+## `em.sub`. `plain`: it keeps no frame over a wait.
+pub fn settle(em: &mut Em, plain: bool) -> List[(u32, u8)]:
+    em.by_value.clear()
+    b := em.b
+    f := em.facts
+    rows := &f.storage[usize(em.sub)]
+    own := em.sub == 0
+    let mut args: List[u32] = []
+    let mut counted: Map[u32, bool] = {}
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in &f.rows[usize(em.sub)]:
+        t := b.tags[usize(*i)]
+        if t == tag.CALL:
+            by_value(em, *i, own && plain, &mut args)
+        else if t == tag.AWAIT && own && !rows.is_empty():
+            instance := match call_of(em, *i):
+                .Some(c) =>
+                    match &c.kind:
+                        .Instance(_) => true
+                        _ => false
+                .None => false
+            if instance:
+                continue
+            operands(&*b, usize(*i), &mut scratch, &mut ops)
+            for op in &ops:
+                v := usize(op.value)
+                if b.tags[v] == tag.REF:
+                    match local_in_place(&*b, b.a[v]):
+                        .Some(l) => counted[l] = true
+                        .None => pass
+    # The references to each local that go by value.
+    let mut promoted: Map[u32, u32] = {}
+    for r in &args:
+        if em.by_value.contains_key(r):
+            continue
+        # A trait value has no value of its own to pass.
+        let .Some((target, false)) = em.link.cx.reference(b.ty[usize(*r)]) else:
+            continue
+        em.by_value[*r] = target
+        em.retyped[*r] = target
+        match root_of(&em.link.cx, &*b, usize(*r)):
+            .Some(l) => promoted[l] = promoted.get(&l).copied().unwrap_or(0) + 1
+            .None => pass
+    if promoted.is_empty() && counted.is_empty():
+        return rows.clone()
+    statics := if counted.is_empty(): {} else: static_cells(&*b)
+    let mut out: List[(u32, u8)] = []
+    for (l, kind) in rows:
+        gone := promoted.get(&l).copied().unwrap_or(0)
+        if gone != 0:
+            found := rooted_of(em)
+            if !found.shared[usize(l)] && found.refs[usize(l)] <= gone:
+                continue
+        let kept = kind
+        if counted.contains_key(&l):
+            fixed := b.kind == KIND_HANDLE || statics.contains_key(&l)
+            kept = u8(if fixed: STATIC else: CELL)
+        out.push((l, kept))
+    out
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.cell.SLOT
+    use pkg.emit.emitter.em_of_body
+    use pkg.emit.facts.facts
+    use pkg.emit.request.{CallKind, Target}
+    use pkg.own.draft.{Draft, draft}
+    use pkg.tir.body.{BARE_LOCAL, REF_MUT}
+    use pkg.types.pool.{I32, VOID}
+
+    # A function with one `i32` local in a slot and what `make` adds, given
+    # that local and the type of a reference to it. `make` gives the calls.
+    fn case(make: fn(&mut Draft, u32, u32) -> Map[u32, CallKind], mutable: bool) -> Em:
+        # The first reference that a fresh pool makes.
+        let mut em = em_of_body(Body { item: 0, kind: 0 })
+        reference := em.link.cx.pool.reference(u32(I32), mutable, false)
+        let mut d = draft()
+        l := d.local(u32(I32))
+        kinds := make(&mut d, l, reference)
+        let mut b = d.body()
+        b.storage = [(0, l, u8(SLOT))]
+        em.b = box(b)
+        em.facts = box(facts(&*em.b, &[]))
+        em.link.options |= PROMOTE_ARGS
+        let mut calls: Map[u32, Target] = {}
+        for (i, kind) in kinds:
+            calls[i] = .Call(Call { ret: u32(VOID), lends: 0, kind })
+        em.calls = box(calls)
+        em
+
+    fn refer(d: &mut Draft, l: u32, ty: u32, flags: u32) -> u32:
+        d.b.emit(tag.REF, BARE_LOCAL | l, REF_LOCAL | flags, ty, 1)
+
+    # The kinds of the rows left, and how many arguments go by value.
+    fn settled(em: &mut Em, plain: bool) -> (List[u8], usize):
+        em.retyped.clear()
+        rows := settle(em, plain)
+        # The value has its referent's type, whose classes a call takes.
+        for (r, target) in &em.by_value:
+            assert_equal(em.ty_of(*r), *target)
+        ([for r in &rows => r._1], em.by_value.len())
+
+    fn reads(d: &mut Draft, l: u32, ty: u32) -> Map[u32, CallKind]:
+        r := refer(d, l, ty, 0)
+        { d.call(7, [r], VOID): CallKind.Builtin(u32(I32), .None, 1, 7) }
+
+    fn reads_and_lends(d: &mut Draft, l: u32, ty: u32) -> Map[u32, CallKind]:
+        kinds := reads(d, l, ty)
+        _ := d.call(8, [refer(d, l, ty, 0)], VOID)
+        kinds
+
+    fn changes(d: &mut Draft, l: u32, ty: u32) -> Map[u32, CallKind]:
+        r := refer(d, l, ty, REF_MUT)
+        { d.call(7, [r], VOID): CallKind.Intrinsic("list_extend", []) }
+
+    fn awaits(d: &mut Draft, l: u32, ty: u32) -> Map[u32, CallKind]:
+        r := refer(d, l, ty, 0)
+        c := d.b.record(&[0, 7, 0])
+        a := d.b.call_args_record(&[r], &.None)
+        _ := d.b.emit(tag.AWAIT, c, a, VOID, 1)
+        {}
+
+    it("a local that a builtin only reads needs no memory"):
+        let mut em = case(reads, false)
+        assert_equal(settled(&mut em, true), ([], 1))
+        # A frame that a wait keeps holds the local.
+        assert_equal(settled(&mut em, false), ([u8(SLOT)], 0))
+
+    it("a second reference keeps the local's memory"):
+        let mut em = case(reads_and_lends, false)
+        assert_equal(settled(&mut em, true), ([u8(SLOT)], 1))
+
+    it("a list that an intrinsic changes in place needs no memory"):
+        let mut em = case(changes, true)
+        assert_equal(settled(&mut em, true), ([], 1))
+
+    it("an await of no known body counts its arguments, so they are cells"):
+        let mut em = case(awaits, false)
+        assert_equal(settled(&mut em, true), ([u8(CELL)], 0))
+        let mut b = (*em.b).clone()
+        b.kind = KIND_INIT
+        em.b = box(b)
+        assert_equal(settled(&mut em, true), ([u8(STATIC)], 0))
+
+    it("reads a body once for all its calls"):
+        fn steps(n: usize) -> u64:
+            many := fn(d: &mut Draft, l: u32, ty: u32) -> Map[u32, CallKind]:
+                let mut kinds: Map[u32, CallKind] = {}
+                for _ in 0..n:
+                    for (i, kind) in reads(d, l, ty):
+                        kinds[i] = kind
+                kinds
+            let mut em = case(many, false)
+            before := em.steps
+            _ := settle(&mut em, true)
+            assert_equal(em.by_value.len(), n)
+            em.steps - before
+        assert(steps(1000) <= steps(100) * 10)

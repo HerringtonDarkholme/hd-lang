@@ -11570,7 +11570,7 @@ impl Run<'_> {
             && let Some((body, _)) = out
             && b.rendered.set(()).is_ok()
         {
-            self.render_own(p, def, 0, body, false);
+            self.render_own(p, def, 0, body);
         }
         out
     }
@@ -11621,7 +11621,7 @@ impl Run<'_> {
     /// it, after the ownership passes.
     /// A lifted generic local function's own body, sub-body `sub`
     /// (`hd_tir::ir::lift`), renders as `path#sub`.
-    fn render_own(&self, p: &ProgramTables, def: DefId, sub: u16, body: &Body, settled: bool) {
+    fn render_own(&self, p: &ProgramTables, def: DefId, sub: u16, body: &Body) {
         let item = self.names().path(def);
         if !self.renders_tir(&item) {
             return;
@@ -11631,7 +11631,7 @@ impl Run<'_> {
         } else {
             format!("{item}#{sub}")
         };
-        if !settled && lock(&self.own_text).contains_key(&path) {
+        if lock(&self.own_text).contains_key(&path) {
             return;
         }
         let mut text = self.render_owned(p, body);
@@ -13860,17 +13860,7 @@ impl Run<'_> {
         self.with_env(p, |env| {
             let names = self.names();
             let path = |d: DefId| names.path(d);
-            let collected = |id| self.collected_body(p, &c.collected, id);
-            // Each instance body with its final storage rows, once emission's
-            // input exists (`hd_wasm::settled`).
-            let settled = OnceLock::<hd_wasm::Settled>::new();
-            let body = |id| {
-                settled
-                    .get()
-                    .and_then(|s| s.bodies.get(&id).map(AsRef::as_ref))
-                    .or_else(|| collected(id))
-            };
-            let settling = |id| settled.get().and_then(|s| s.reads.get(&id)).cloned();
+            let body = |id| self.collected_body(p, &c.collected, id);
             let inits = &c.collected.inits;
             let entry = match &c.roots {
                 #[cfg(feature = "fixtures")]
@@ -14183,7 +14173,6 @@ impl Run<'_> {
                 collected: &c.collected,
                 order: &c.order,
                 body: &body,
-                settling: &settling,
                 float_ops,
                 result: self.known.result,
                 entry,
@@ -14199,13 +14188,9 @@ impl Run<'_> {
                 units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
                 ported: &ported,
             };
-            // The `own` view shows an item's plain instance's final rows.
-            let t = &c.collected.table;
-            let span = phase("link: settle");
-            let settled_now = settled.get_or_init(|| hd_wasm::settled(&input));
-            drop(span);
             #[cfg(feature = "testing")]
             {
+                let t = &c.collected.table;
                 let bodies = || {
                     c.order
                         .iter()
@@ -14219,13 +14204,6 @@ impl Run<'_> {
                 };
                 own::test_hooks::observe_prices(env, bodies);
                 own::test_hooks::observe_link_layouts(env, bodies);
-            }
-            for (id, b) in &settled_now.bodies {
-                if !self.host.render_tir.is_empty()
-                    && t.get(t.item[id.idx()], hd_mono::Sub::Body(0), TyList::EMPTY) == Some(*id)
-                {
-                    self.render_own(p, t.item[id.idx()], 0, b, true);
-                }
             }
             // A session's build always links: a REPL input over earlier
             // modules imports them.

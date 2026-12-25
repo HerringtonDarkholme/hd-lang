@@ -148,11 +148,8 @@ pub fn bind(em: &mut Em) -> void:
             )
             em.short_uses[at] = made
             made
-    let mut cells: Set[u32] = Set::new()
-    for (l, _) in &em.facts.storage[usize(em.sub)]:
-        _ := cells.insert(l)
     for o in &origins:
-        let .Some(loan) = follow(em, &*u, &cells, *o) else:
+        let .Some(loan) = follow(em, &*u, *o) else:
             continue
         for v in &loan.order:
             em.loans[*v] = true
@@ -163,7 +160,7 @@ pub fn bind(em: &mut Em) -> void:
         em.short_origins[*o] = true
 
 # The loan of origin `o`, when it is short.
-fn follow(em: &mut Em, u: &Uses, cells: &Set[u32], o: u32) -> Loan?:
+fn follow(em: &mut Em, u: &Uses, o: u32) -> Loan?:
     b := em.b
     let mut loan = Loan {}
     loan.work.push(o)
@@ -177,7 +174,7 @@ fn follow(em: &mut Em, u: &Uses, cells: &Set[u32], o: u32) -> Loan?:
         dropped := is_borrow(&*b, v) || u.uses_of(v).any(fn(j): ends(&*b, *j))
         for j in &u.uses_of(v):
             em.steps += 1
-            holder_use(em, u, cells, v, *j, dropped, &mut loan)?
+            holder_use(em, u, v, *j, dropped, &mut loan)?
     path := lender(em, u, o)?
     # The origin and what it counts are the loan's own: they go with it.
     _ := loan.own.insert(o)
@@ -209,15 +206,7 @@ impl Uses:
 # Follows use `j` of holder `v`: to the holder it makes, into a local that
 # holds the loan, or no further; `.None` when it may keep the reference.
 # `dropped`: `v` itself ends in the body, so a call only borrows it.
-fn holder_use(
-    em: &mut Em,
-    u: &Uses,
-    cells: &Set[u32],
-    v: u32,
-    j: u32,
-    dropped: bool,
-    loan: &mut Loan,
-) -> void?:
+fn holder_use(em: &mut Em, u: &Uses, v: u32, j: u32, dropped: bool, loan: &mut Loan) -> void?:
     b := em.b
     k := usize(j)
     t := b.tags[k]
@@ -251,7 +240,7 @@ fn holder_use(
             return .None
         if !loan.locals.contains(&l):
             loan.locals.push(l)
-            local_holder(em, u, cells, l, loan)?
+            local_holder(em, u, l, loan)?
     else if t == tag.READ:
         p := view(&*b, b.a[k])
         if p.value() != .Some(v):
@@ -293,10 +282,10 @@ fn through_holder(em: &mut Em, p: &PlaceView, j: u32, loan: &mut Loan) -> void?:
 # Follows local `l`, stored once from a holder: it must be no parameter,
 # cell or capture, nor released by an exit, and each use of it lend as a
 # holder's would.
-fn local_holder(em: &mut Em, u: &Uses, cells: &Set[u32], l: u32, loan: &mut Loan) -> void?:
+fn local_holder(em: &mut Em, u: &Uses, l: u32, loan: &mut Loan) -> void?:
     b := em.b
     at := usize(l)
-    if u.stores[at] != 1 || u.captured[at] || u.exits[at] || cells.contains(&l):
+    if u.stores[at] != 1 || u.captured[at] || u.exits[at] || em.is_cell(l):
         return .None
     if b.local_flags[at] & L_PARAM != 0:
         return .None

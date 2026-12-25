@@ -36,12 +36,11 @@ use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.wire.writer
 
-## The kinds of a storage row (`hd_tir::ir::Storage`), which the low byte
-## of a `Box`'s word names, and its bit for a payload that starts empty.
-let SLOT: u32 = 0
-let CELL: u32 = 1
-let STATIC: u32 = 2
-let KIND: u32 = 0xFF
+## The kinds of a storage row (`hd_tir::ir::Storage`), and the bit of a
+## `Box`'s word for a payload that starts empty.
+pub let SLOT: u32 = 0
+pub let CELL: u32 = 1
+pub let STATIC: u32 = 2
 let ZERO: u32 = 0x100
 
 ## The descriptor bit of an object that takes part in cycle collection
@@ -184,11 +183,11 @@ pub fn cell_mem(em: &mut Em, l: u32) -> Result[Mem, string]:
 fn round(x: u32, align: u32) -> u32:
     (x + align - 1) & ~(align - 1)
 
-## Reads the storage rows of sub-body `sub`: where each cell's local lives,
+## Reads the storage rows of the function: where each cell's local lives,
 ## and the frame's slots, each past its header. They lie in the task's frame
 ## when the function is `framed`, as a body that waits is, else on the local
 ## stack.
-pub fn plan(em: &mut Em, sub: u32, framed: bool) -> Result[void, string]:
+pub fn plan(em: &mut Em, rows: &List[(u32, u8)], framed: bool) -> Result[void, string]:
     em.cells = {}
     em.slots = {}
     em.static_cells = {}
@@ -196,7 +195,7 @@ pub fn plan(em: &mut Em, sub: u32, framed: bool) -> Result[void, string]:
     em.frame = .None
     b := em.b
     let mut slots: List[u32] = []
-    for (l, kind) in &em.facts.storage[usize(sub)]:
+    for (l, kind) in rows:
         em.cells[l] = em.facts.declared[usize(l)]
         if u32(kind) == SLOT:
             slots.push(l)
@@ -234,14 +233,14 @@ pub fn frame_base(em: &mut Em) -> Result[u32, string]:
     .Ok(made)
 
 ## Clears the header of each unread slot outside a loop, once, at entry.
-pub fn slot_headers(em: &mut Em, sub: u32) -> Result[void, string]:
+pub fn slot_headers(em: &mut Em) -> Result[void, string]:
     if em.susp.slots != 0:
         return .Ok(())
-    for (l, kind) in &em.facts.storage[usize(sub)].clone():
-        if u32(kind) != SLOT || !em.unread_slot(l) || em.loop_slot(l):
+    for (l, off) in &em.slots.clone():
+        if !em.unread_slot(*l) || em.loop_slot(*l):
             continue
         base := frame_base(em)?
-        slot_header(&mut em.code, base, em.slots[&l])
+        slot_header(&mut em.code, base, *off)
     .Ok(())
 
 ## A zero count and a zero descriptor before the slot at `off`: a counted
@@ -372,9 +371,9 @@ fn zeros(em: &mut Em, l: u32) -> Result[Src, string]:
 ## `Box` `i` of local `l`: its cell, made where its scope starts. A loop's
 ## last round's ends here when the declaration says that it overwrites it.
 pub fn make_box(em: &mut Em, l: u32, word: u32) -> Result[void, string]:
-    kind := word & KIND
-    if kind > STATIC:
+    if !em.is_cell(l):
         return .Ok(())
+    kind := kind_of(em, l)
     # A parameter's cell is made at entry.
     if em.b.local_flags[usize(l)] & L_PARAM != 0 || em.param_vals.contains_key(&l):
         return .Ok(())
@@ -400,10 +399,10 @@ pub fn make_box(em: &mut Em, l: u32, word: u32) -> Result[void, string]:
 pub fn box_params(em: &mut Em, root: u32) -> Result[void, string]:
     b := em.b
     for x in &b.record(b.a[usize(root)]):
-        if b.tags[usize(*x)] != tag.BOX || b.b[usize(*x)] & KIND > STATIC:
+        if b.tags[usize(*x)] != tag.BOX:
             continue
         l := b.a[usize(*x)]
-        if b.local_flags[usize(l)] & L_PARAM == 0:
+        if !em.is_cell(l) || b.local_flags[usize(l)] & L_PARAM == 0:
             continue
         ls := em.locals[&l]
         param_cell(em, l, ls)?
@@ -414,16 +413,14 @@ pub fn param_cell(em: &mut Em, l: u32, ls: *List[u32]) -> Result[void, string]:
     em.param_vals[l] = ls
     .Ok(())
 
+# Where cell local `l` lives.
+fn kind_of(em: &Em, l: u32) -> u32:
+    if em.slots.contains_key(&l): SLOT else if em.static_cells.contains_key(&l): STATIC else: CELL
+
 ## A new cell of local `l` that holds the value in locals `ls`: the local of
 ## its address.
 pub fn new_cell(em: &mut Em, l: u32, ls: List[u32]) -> Result[u32, string]:
-    kind := if em.slots.contains_key(&l):
-        SLOT
-    else if em.static_cells.contains_key(&l):
-        STATIC
-    else:
-        CELL
-    at := make(em, l, kind)?
+    at := make(em, l, kind_of(em, l))?
     fill(em, l, at, &.Locals(ls), .Some(true))?
     .Ok(at)
 
