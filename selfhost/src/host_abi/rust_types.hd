@@ -1,0 +1,540 @@
+## Each contract type's Rust type and codec (`native-generated`): an encode
+## statement over a borrowed value and a decode expression, in the
+## exchange-buffer encoding of the JS host's codecs, through the scalar
+## steps of `hd_run_wasmtime::native::wire`. A record or an enum carries its
+## codec as two methods of its own type, except one inside a recursive
+## group, which its group's codec reads and writes (`rust_group.hd`); every
+## other form is written inline where it occurs.
+##
+## Cost: one pass over the contract's values. Records and enums are
+## hash-consed bottom-up (a child's Rust type and codec are rendered before
+## its parent's key is built), so each structural type is named once and
+## every lookup is one hash probe; the boundary depth limit of the contract
+## bounds each key's length. The key holds the decoder as well as the type,
+## so two shapes with one Rust type and two encodings (`Vec<u8>` for bytes
+## and for a list of `u8`) stay two types. A generated codec is linear in
+## the value it reads or writes.
+use std.collections.Set
+use std.mem.replace
+use std.text.StringBuilder
+use pkg.host_abi.c.{Num, Param}
+use pkg.host_abi.names.{Names, camel, ident, snake}
+use pkg.host_abi.rust_group.group_codec
+use pkg.host_abi.rust_names.{NATIVE, Ty, V, WIRE}
+use pkg.host_abi.schema.{Contract, Field, Variant}
+
+# A rendered record or enum.
+struct Body:
+    # Its structural key, which holds the decoder, so one Rust shape of two
+    # encodings is two types.
+    key: string
+    text: string
+    # Its own `wire_encode` and `wire_decode`.
+    codec: string
+    # Whether it holds no handle.
+    plain: bool
+    # Whether it reaches a recursive reference.
+    spine: bool
+    # Its `wire_dismantle`, when it holds a recursive group's value.
+    dismantle: string?
+
+## The types of a contract that `decode` gave, whose places are a tree.
+pub struct Types['a]:
+    pub contract: &'a Contract
+    ## Every type and trait name handed out.
+    pub names: Names = Names::new()
+    ## Import module -> trait name and contract index, for handles.
+    pub handles: Map[string, (string, usize)] = {}
+    ## Generated struct and enum definitions, in first-use order.
+    pub text: *mut StringBuilder = StringBuilder::new()
+    # Structural key -> Rust type name: one definition per shape.
+    interned: Map[string, string] = {}
+    # Recursive binder id -> its type name, while its body is rendered.
+    recs: Map[u32, string] = {}
+    # Named types holding a handle, which derive nothing.
+    opaque: Set[string] = Set::new()
+    # Whether the body being rendered holds no handle so far.
+    plain: bool = true
+    # Inside a recursive group: each rendered type's Rust type and codec, by
+    # its place, for the group's codec.
+    group: Map[usize, Ty] = {}
+    # Whether the body being rendered reaches a recursive reference.
+    reached: bool = false
+    ## The types visited so far.
+    pub visits: usize = 0
+
+# A record or an enum defined here: its codec is its own two methods.
+fn named(name: string, drop: string? = .None) -> Ty:
+    Ty { rust: name, enc: "$name::wire_encode($V, e)?;", dec: "$name::wire_decode(d)?", drop }
+
+fn plain(rust: string, enc: string, dec: string) -> Ty:
+    Ty { rust, enc, dec }
+
+impl['a] Types['a]:
+    pub fn new(contract: &'a Contract) -> Types['a]:
+        Types { contract }
+
+    ## The Rust type and codec of the type at `at`; `hint` names a record or
+    ## enum defined here. A recursive reference is boxed unless a list
+    ## already holds it (`in_list`). Inside a recursive group each type's is
+    ## kept for the group's codec.
+    pub fn of(&mut self, at: usize, hint: string, in_list: bool = false) -> Ty:
+        self.visits += 1
+        c := self.contract
+        nominal := match &c.values[at]:
+            .Rec(_, body) => body
+            _ => at
+        let source = hint
+        match &c.values[nominal]:
+            .Record(name, _) if !name.is_empty() => source = name
+            .Enum(name, _) if !name.is_empty() => source = name
+            _ => pass
+        t := self.form(at, ident(source), in_list)
+        if !self.recs.is_empty():
+            self.group[at] = t
+        t
+
+    fn form(&mut self, at: usize, hint: string, in_list: bool) -> Ty:
+        c := self.contract
+        match &c.values[at]:
+            # A lent reference is taken from the call's borrowed spans, not
+            # decoded.
+            .Lent(param) => plain(lent_type(param), "", "")
+            .Void => plain("()", "let _ = $V;", "()")
+            .Bool => plain("bool", "e.bool($V);", "d.bool()?")
+            .Char => plain("char", "e.char($V);", "d.char()?")
+            .Int(bits, true) => plain("i$bits", "e.signed(i64::from($V));", "d.signed::<i$bits>()?")
+            .Int(bits, _) =>
+                plain("u$bits", "e.unsigned(u64::from($V));", "d.unsigned::<u$bits>()?")
+            .F32 => plain("f32", "e.f32($V);", "d.f32()?")
+            .F64 => plain("f64", "e.f64($V);", "d.f64()?")
+            .Str => plain("String", "e.string(&$V);", "d.string()?")
+            .Bytes => plain("Vec<u8>", "e.bytes(&$V);", "d.bytes()?")
+            .Json => plain("$NATIVE::Serde", "e.serde(&$V)?;", "d.serde()?")
+            # ruled out: a contract keeps `never` to a method's whole
+            # result, which a dispatch writes without a codec.
+            .Never => plain("std::convert::Infallible", "match $V {}", "d.absent()?")
+            .Handle(module) =>
+                self.plain = false
+                let (name, index) = self.handles[&module]
+                plain(
+                    "Box<dyn $name>",
+                    "e.handle(Box::new($V), $index, dispatch_$name)?;",
+                    "d.handle()?",
+                )
+            .Items(item) => self.items(item, hint)
+            .Optional(some) =>
+                t := self.of(some, hint)
+                Ty {
+                    rust: "Option<${t.rust}>",
+                    enc: "match $V { None => e.tag(0), Some(x) => { e.tag(1); ${t.encode("x")} } }",
+                    dec: "if d.tag(2)? == 0 { None } else { Some(${t.dec}) }",
+                    drop: if t.deep():
+                        .Some("if let Some(x) = $V { ${t.dismantle("x")} }")
+                    else:
+                        .None
+                }
+            .Outcome(ok, err) => self.outcome(ok, err, hint)
+            .Entries(key, value) => self.entries(key, value, hint)
+            .Tuple(items) => self.tuple(items, hint)
+            .Ref(id) =>
+                self.reached = true
+                name := self.recs[&id]
+                if in_list:
+                    named(name)
+                else:
+                    plain(
+                        "Box<$name>",
+                        "$name::wire_encode(*$V, e)?;",
+                        "Box::new($name::wire_decode(d)?)",
+                    )
+            .Rec(id, body) => self.recursive(at, id, body, hint)
+            .Record(_, _) => self.nominal(at, hint, false)
+            .Enum(_, _) => self.nominal(at, hint, true)
+
+    fn items(&mut self, item: usize, hint: string) -> Ty:
+        t := self.of(item, "${hint}Item", true)
+        rust := "Vec<${t.rust}>"
+        let drop: string? = .None
+        if t.deep():
+            drop = .Some("for x in $V { ${t.dismantle("x")} }")
+        items := guarded(rust, drop, "Vec::with_capacity(d.capacity(n))")
+        Ty {
+            rust,
+            enc: "{ e.count($V.len()); for x in $V { ${t.encode("x")} } }",
+            dec: "{ let n = d.list_len()?; let mut x = $items; for _ in 0..n { x.push(${t.dec}); } ${finished(drop, "x")} }",
+            drop,
+        }
+
+    fn outcome(&mut self, ok: usize, err: usize, hint: string) -> Ty:
+        a := self.of(ok, "${hint}Ok")
+        b := self.of(err, "${hint}Err")
+        let drop: string? = .None
+        if a.deep() || b.deep():
+            # A side holding no group value drops in place.
+            x := if a.deep(): "x" else: "_"
+            y := if b.deep(): "x" else: "_"
+            drop = .Some(
+                "match $V { Ok($x) => { ${a.dismantle("x")} } Err($y) => { ${b.dismantle("x")} } }",
+            )
+        Ty {
+            rust: "Result<${a.rust}, ${b.rust}>",
+            enc: "match $V { Ok(x) => { e.tag(0); ${a.encode("x")} } Err(x) => { e.tag(1); ${b.encode("x")} } }",
+            dec: "if d.tag(2)? == 0 { Ok(${a.dec}) } else { Err(${b.dec}) }",
+            drop,
+        }
+
+    # `Map` has no Native Value Table row yet: its entries in map order, as
+    # the JS host's `Map` iterates them.
+    fn entries(&mut self, key: usize, value: usize, hint: string) -> Ty:
+        k := self.of(key, "${hint}Key")
+        v := self.of(value, "${hint}Value")
+        rust := "Vec<(${k.rust}, ${v.rust})>"
+        let drop: string? = .None
+        let dec = "{ let n = d.map_len()?; let mut x = Vec::with_capacity(d.capacity(n)); for _ in 0..n { let k = ${k.dec}; x.push((k, ${v.dec})); } x }"
+        if k.deep() || v.deep():
+            a := if k.deep(): "k" else: "_"
+            b := if v.deep(): "x" else: "_"
+            drop = .Some("for ($a, $b) in $V { ${k.dismantle("k")} ${v.dismantle("x")} }")
+            entries := guarded(rust, drop, "Vec::with_capacity(d.capacity(n))")
+            # A key holding a group's value is guarded while its value is
+            # read.
+            dec = "{ let n = d.map_len()?; let mut x = $entries; for _ in 0..n { let k = ${guarded(k.rust, k.drop, k.dec)}; let v = ${v.dec}; x.push((${finished(k.drop, "k")}, v)); } x.into_inner() }"
+        Ty {
+            rust,
+            enc: "{ e.count($V.len()); for (k, x) in $V { ${k.encode("k")} ${v.encode("x")} } }",
+            dec,
+            drop,
+        }
+
+    fn tuple(&mut self, items: &List[usize], hint: string) -> Ty:
+        let mut parts: List[Ty] = []
+        for (n, item) in items.iter().enumerate():
+            parts.push(self.of(*item, "$hint$n"))
+        names := [for n in 0..parts.len() => "t$n"]
+        comma := if parts.len() == 1: "," else: ""
+        encs := [for (p, n) in parts.iter().zip(&names) => p.encode(*n)].join(" ")
+        let (prelude, values) = guarded_decs(&parts, &names)
+        value := "(${values.join(", ")}$comma)"
+        let drop: string? = .None
+        if parts.any(fn(p): p.deep()):
+            # A part holding no group value drops in place.
+            held := [for (p, n) in parts.iter().zip(&names) => if p.deep(): *n else: "_"]
+            drops := [for (p, n) in parts.iter().zip(&names) => p.dismantle(*n)].join("")
+            drop = .Some("{ let (${held.join(", ")}$comma) = $V; $drops }")
+        Ty {
+            rust: "(${[for p in &parts => p.rust].join(", ")}$comma)",
+            enc: "{ let (${names.join(", ")}$comma) = $V; $encs }",
+            dec: if prelude.is_empty(): value else: "{ $prelude$value }",
+            drop,
+        }
+
+    fn recursive(&mut self, at: usize, id: u32, body: usize, hint: string) -> Ty:
+        # The name is fixed before the body so its references can use it; a
+        # recursive type is never shared structurally.
+        name := self.names.fresh(hint)
+        outermost := self.recs.is_empty()
+        reached := self.reached
+        self.recs[id] = name
+        self.group[body] = plain(name, "", "")
+        b := self.body(body, name)
+        # Every type of the group is read and written by the outermost
+        # type's codec, which alone has codec methods, and is cloned and
+        # compared by its loops.
+        self.emit(name, b.text, .None, self.is_enum(body), b.plain, "")
+        _ := self.recs.remove(&id)
+        if !outermost:
+            return named(name)
+        self.text.push(group_codec(self.contract, &self.group, at, name, b.plain, &mut self.names))
+        self.group.clear()
+        self.reached = reached
+        # The group's value outside it: taken apart by its loop.
+        named(name, .Some("$name::dismantle($V);"))
+
+    fn is_enum(&self, at: usize) -> bool:
+        match &self.contract.values[at]:
+            .Enum(_, _) => true
+            _ => false
+
+    fn nominal(&mut self, at: usize, hint: string, is_enum: bool) -> Ty:
+        b := self.body(at, hint)
+        let name = hint
+        match self.interned.get(&b.key).copied():
+            .Some(known) => name = known
+            .None =>
+                name = self.names.fresh(hint)
+                self.interned[b.key] = name
+                # A type reaching a reference is read and written by its
+                # group's codec, and cloned, compared and printed by its
+                # loops.
+                let codec: string? = .None
+                let derives = ""
+                if !b.spine:
+                    codec = .Some(b.codec + b.dismantle.unwrap_or(""))
+                    derives = "Clone, Debug, PartialEq"
+                self.emit(name, b.text, codec, is_enum, b.plain, derives)
+        if self.opaque.contains(&name):
+            self.plain = false
+        named(name, b.dismantle.map(fn(_text): "$name::wire_dismantle($V);"))
+
+    # A record or an enum, rendered.
+    fn body(&mut self, at: usize, hint: string) -> Body:
+        outer := replace(&mut self.plain, true)
+        outer_reached := replace(&mut self.reached, false)
+        c := self.contract
+        let (source, shape) = match &c.values[at]:
+            .Record(name, fields) => (name, self.record(fields, hint))
+            .Enum(name, variants) => (name, self.enumeration(variants, hint))
+            # ruled out: a contract's recursive body is a record or an enum,
+            # and only those reach here.
+            _ => panic("only records and enums are named types")
+        plain := self.plain
+        self.plain = outer && plain
+        spine := self.reached
+        self.reached = outer_reached || spine
+        codec := """    fn wire_encode(self, e: &mut $WIRE::Encoder<'_>) -> $NATIVE::HostResult<()> {
+${shape.enc}    }
+
+    fn wire_decode(d: &mut $WIRE::Decoder<'_>) -> $NATIVE::HostResult<Self> {
+${shape.dec}    }
+"""
+        let dismantle: string? = .None
+        if !shape.drops.is_empty():
+            dismantle = .Some("\n    fn wire_dismantle(self) {\n${shape.drops}    }\n")
+        Body {
+            key: "${source.len()}:$source${shape.key}${shape.dec}",
+            text: shape.text,
+            codec,
+            plain,
+            spine,
+            dismantle,
+        }
+
+    fn record(&mut self, fields: &List[Field], hint: string) -> Shape:
+        fs := self.fields(fields, hint)
+        lines := [for (name, t) in &fs => "    pub $name: ${t.rust},\n"].join("")
+        let drops = ""
+        if fs.any(fn(f): f._1.deep()):
+            let (pattern, held) = held(&fs)
+            drops = "        let Self { $pattern } = self;\n$held"
+        # A record without fields reads and writes no bytes.
+        let enc = "        let _ = e;\n        Ok(())\n"
+        let dec = "        let _ = d;\n        Ok(Self {})\n"
+        if !fs.is_empty():
+            codec := codec_fields(&fs)
+            enc = "        let Self { ${codec.pattern} } = self;\n${codec.encs}        Ok(())\n"
+            dec = "        ${codec.prelude}Ok(Self { ${codec.decs} })\n"
+        Shape { key: "struct{$lines}", text: " {\n$lines}\n", enc, dec, drops }
+
+    fn enumeration(&mut self, variants: &List[Variant], hint: string) -> Shape:
+        body := StringBuilder::new()
+        encs := StringBuilder::new()
+        drops := StringBuilder::new()
+        # How many variants hold a group's value outside it.
+        let held_in: usize = 0
+        # Each variant's value, decoded after its tag.
+        let mut ctors: List[string] = []
+        for (n, variant) in variants.iter().enumerate():
+            name := ident(variant.name)
+            if variant.fields.is_empty():
+                body.push("    $name,\n")
+                encs.push("            Self::$name => e.tag($n),\n")
+                ctors.push("Self::$name")
+                continue
+            fs := self.fields(&variant.fields, "$hint${camel(variant.name)}")
+            if fs.any(fn(f): f._1.deep()):
+                held_in += 1
+                let (pattern, lines) = held(&fs)
+                drops.push(
+                    "            Self::$name { $pattern } => {\n${deeper(lines)}            }\n",
+                )
+            body.push("    $name {\n")
+            for (field, t) in &fs:
+                body.push("        $field: ${t.rust},\n")
+            body.push("    },\n")
+            codec := codec_fields(&fs)
+            encs.push(
+                "            Self::$name { ${codec.pattern} } => {\n                e.tag($n);\n${deeper(codec.encs)}            }\n",
+            )
+            value := "Self::$name { ${codec.decs} }"
+            ctors.push(if codec.prelude.is_empty(): value else: "{ ${codec.prelude}$value }")
+        let enc = "        let _ = e;\n        match self {}\n"
+        if !variants.is_empty():
+            enc = "        match self {\n${encs.build()}        }\n        Ok(())\n"
+        let taken = drops.build()
+        if !taken.is_empty():
+            # The variants holding no group value drop in place.
+            rest := if held_in < variants.len(): "            _ => {}\n" else: ""
+            taken = "        match self {\n$taken$rest        }\n"
+        text := body.build()
+        Shape { key: "enum{$text}", text: " {\n$text}\n", enc, dec: chosen(&ctors), drops: taken }
+
+    # Each field's Rust name and type, in contract order.
+    fn fields(&mut self, fields: &List[Field], hint: string) -> List[(string, Ty)]:
+        let mut out: List[(string, Ty)] = List::with_capacity(fields.len())
+        for f in fields:
+            t := self.of(f.value, "$hint${camel(f.name)}")
+            out.push((ident(snake(f.name)), t))
+        out
+
+    # Writes the definition of `name`. `derives` is empty for a type of a
+    # recursive group, whose loops clone and compare it.
+    fn emit(
+        &mut self,
+        name: string,
+        body: string,
+        codec: string?,
+        is_enum: bool,
+        plain: bool,
+        derives: string,
+    ) -> void:
+        # A handle is a trait object: no derives cross it.
+        if !plain:
+            _ := self.opaque.insert(name)
+        else if !derives.is_empty():
+            self.text.push("\n#[derive($derives)]")
+        self.text.push("\npub ${(if is_enum: "enum" else: "struct")} $name$body")
+        # Allow dead code in the companion: argument-only types never encode
+        # and result-only types never decode.
+        match codec:
+            .Some(codec) => self.text.push("\n#[allow(dead_code)]\nimpl $name {\n$codec}\n")
+            .None => pass
+
+# A record's or an enum's text, and the bodies of its codec's methods.
+struct Shape:
+    key: string
+    text: string
+    enc: string
+    dec: string
+    # The body of its `wire_dismantle`: the fields holding a group's value
+    # outside it, taken apart; empty when none does.
+    drops: string
+
+# The body that decodes the variant of a tag. The last variant takes every
+# other tag, which `tag` has already refused.
+fn chosen(ctors: &List[string]) -> string:
+    if ctors.is_empty():
+        return "        d.absent()\n"
+    last := ctors.len() - 1
+    if last == 0:
+        return "        d.tag(1)?;\n        Ok(${ctors[0]})\n"
+    arms := [for n in 0..last => "            $n => ${ctors[n]},\n"].join("")
+    "        Ok(match d.tag(${ctors.len()})? {\n$arms            _ => ${ctors[last]},\n        })\n"
+
+# A record's statements at a variant's depth.
+fn deeper(lines: string) -> string:
+    lines.replace("        ", "                ")
+
+# A pattern binding each field holding a group's value to `f0`, `f1`...,
+# and the statements dismantling them.
+fn held(fields: &List[(string, Ty)]) -> (string, string):
+    let mut pattern: List[string] = []
+    lines := StringBuilder::new()
+    for (n, (name, t)) in fields.iter().enumerate():
+        if t.deep():
+            pattern.push("$name: f$n")
+            lines.push("        ${t.dismantle("f$n")}\n")
+    pattern.push("..")
+    (pattern.join(", "), lines.build())
+
+struct FieldCodec:
+    # Binds each field to `f0`, `f1`...
+    pattern: string
+    # The statements encoding them.
+    encs: string
+    # The statements before the field initializers decoding them in order.
+    prelude: string
+    decs: string
+
+fn codec_fields(fields: &List[(string, Ty)]) -> FieldCodec:
+    parts := [for (_, t) in fields => t.clone()]
+    names := [for n in 0..fields.len() => "f$n"]
+    let (prelude, values) = guarded_decs(&parts, &names)
+    FieldCodec {
+        pattern: [for (n, f) in fields.iter().enumerate() => "${f._0}: f$n"].join(", "),
+        encs: [for (n, t) in parts.iter().enumerate() => "        ${t.encode("f$n")}\n"].join(""),
+        prelude,
+        decs: [for (f, value) in fields.iter().zip(&values) => "${f._0}: $value"].join(", "),
+    }
+
+# The statements binding the parts of a tuple, record or variant in order,
+# each part holding a group's value guarded, and each part's value
+# expression: a later part failing then takes the earlier deep ones apart
+# instead of dropping them. Every part is read before any guard is
+# released, since a literal evaluates its parts in order. When only the
+# last part holds one (or none does), nothing can fail after it, and the
+# parts are read in place.
+fn guarded_decs(parts: &List[Ty], names: &List[string]) -> (string, List[string]):
+    let before_last = false
+    for n in 1..parts.len():
+        if parts[n - 1].deep():
+            before_last = true
+    if !before_last:
+        return ("", [for p in parts => p.dec])
+    prelude := StringBuilder::new()
+    let mut values: List[string] = List::with_capacity(parts.len())
+    for (p, name) in parts.iter().zip(names):
+        prelude.push("let $name = ${guarded(p.rust, p.drop, p.dec)}; ")
+        values.push(finished(p.drop, *name))
+    (prelude.build(), values)
+
+# `dec`, a `rust` value being read, guarded by `wire::Lent` when `drop`
+# takes it apart, so a later part failing never drops it recursively.
+fn guarded(rust: string, drop: string?, dec: string) -> string:
+    match drop:
+        .Some(drop) => "$WIRE::Lent::new($dec, |x: $rust| { ${drop.replace(V, "x")} })"
+        .None => dec
+
+# The value `x` bound by `guarded`, its decode finished.
+fn finished(drop: string?, x: string) -> string:
+    if drop.is_some(): "$x.into_inner()" else: x
+
+# The Rust number of a lent reference's elements (the native value table's
+# scalar of the same width).
+fn lent_num(num: Num) -> string:
+    if num == .Usize: "u32" else: num.name()
+
+# The provider's parameter type of a lent reference
+# (`module.host.package.native-references`): a slice for a list, a
+# reference for one number, `mut` for `&mut`.
+fn lent_type(param: Param) -> string:
+    match param:
+        .List(num, mutable) =>
+            "&${(if mutable: "mut " else: "")}[${lent_num(num)}]"
+        .Ref(num, mutable) =>
+            "&${(if mutable: "mut " else: "")}${lent_num(num)}"
+        # ruled out: a contract lends only references.
+        _ => panic("only a reference is lent")
+
+## The expression taking lent reference `k` of a call from `borrowed`.
+pub fn lent_take(param: Param, k: usize) -> string:
+    let (take, num) = match param:
+        .List(num, true) => ("slice_mut", num)
+        .List(num, _) => ("slice", num)
+        .Ref(num, true) => ("one_mut", num)
+        .Ref(num, _) => ("one", num)
+        # ruled out: a contract lends only references.
+        _ => panic("only a reference is lent")
+    "borrowed.$take::<${lent_num(num)}>($k)?"
+
+tests:
+    use pkg.host_abi.sample.{field, tree}
+
+    it("visits each type of a contract once, however many share a shape"):
+        for shapes in [10usize, 1000]:
+            let mut c = Contract {}
+            for n in 0..shapes:
+                # Each a new shape, twice, with a recursive one in it.
+                for _ in 0..2:
+                    shape := tree(&mut c, .Ref(0))
+                    body := c.add(shape)
+                    fields := [field(&mut c, "f$n", .Rec(0, body)), field(&mut c, "text", .Str)]
+                    _ := c.add(.Record("R", fields))
+            let mut types = Types::new(&c)
+            for (at, value) in c.values.iter().enumerate():
+                match value:
+                    .Record(_, _) => _ := types.of(at, "R")
+                    _ => pass
+            # The five types of each record; a recursive type's body is
+            # visited as the type itself.
+            assert_equal(types.visits, 5 * 2 * shapes)

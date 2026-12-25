@@ -1,0 +1,80 @@
+## `host/gen/abi.json`: the host call table with the std types its values
+## cross as, and each std data type, enum and newtype that those reach.
+use std.text.StringBuilder
+use pkg.host_abi.names.js_literal
+use pkg.host_abi.reach.{Known, Reach}
+use pkg.host_abi.std_decls.Field
+use pkg.host_abi.table.{Codec, HostMethod, HostTrait, Resource, Table}
+
+## A codec's name in the model: its std type's text.
+fn codec(c: &Codec) -> string:
+    match c:
+        .Void => "void"
+        .Scalar(.I32) => "i32"
+        .Scalar(.I64) => "i64"
+        .Scalar(.F64) => "f64"
+        .Buffer(of) => of
+
+## The word both hosts' descriptors have for whether a method waits.
+pub fn wait_word(m: &HostMethod) -> string:
+    if m.waits: "may" else: "never"
+
+## The word both hosts' descriptors have for the argument a grant checks.
+pub fn resource_word(r: Resource) -> string:
+    match r:
+        .Path => "path"
+        .Host => "host"
+        .Addr => "addr"
+        .EnvName => "env-name"
+        .Program => "program"
+        .SysName => "sys-name"
+
+fn list(items: &List[string]) -> string:
+    quoted := [for i in items => js_literal(*i)].join(", ")
+    "[$quoted]"
+
+fn field_list(fields: &List[Field]) -> string:
+    rows := [for f in fields => "{ \"name\": ${js_literal(f.name)}, \"type\": ${js_literal(f.of)} }"].join(
+        ", ",
+    )
+    "[$rows]"
+
+fn known(t: &Known) -> string:
+    let .Some(decl) = t.decl else:
+        return "{ \"kind\": \"handle\" }"
+    module := js_literal(decl.module)
+    generics := list(&decl.generics)
+    match &decl.shape:
+        .Data(fields) =>
+            "{ \"kind\": \"data\", \"module\": $module, \"generics\": $generics, \"fields\": ${field_list(fields)} }"
+        .Choice(variants) =>
+            rows := [for v in variants => "{ \"name\": ${js_literal(v.name)}, \"fields\": ${field_list(&v.fields)} }"].join(
+                ",\n      ",
+            )
+            "{ \"kind\": \"enum\", \"module\": $module, \"generics\": $generics, \"variants\": [\n      $rows\n    ] }"
+        .Newtype(of) => "{ \"kind\": \"newtype\", \"module\": $module, \"of\": ${js_literal(of)} }"
+
+fn method(m: &HostMethod) -> string:
+    resource := match m.resource:
+        .Some(r) => js_literal(resource_word(r))
+        .None => "null"
+    params := list(&[for p in &m.params => codec(p)])
+    "      { \"name\": ${js_literal(m.name)}, \"wait\": ${js_literal(wait_word(m))}, \"resource\": $resource, \"params\": $params, \"result\": ${js_literal(codec(&m.result))} }"
+
+fn host_trait(t: &HostTrait) -> string:
+    methods := [for m in &t.methods => method(m)].join(",\n")
+    "    { \"key\": ${js_literal(t.key)}, \"std\": ${js_literal(t.std_path)}, \"methods\": [\n$methods\n    ]}"
+
+## The model's text. Cost: linear in it.
+pub fn model_json(table: &Table, reach: &Reach) -> string:
+    out := StringBuilder::new()
+    out.push("{\n")
+    for (group, traits) in table.groups():
+        out.push("  ${js_literal(group)}: [\n")
+        out.push([for t in traits => host_trait(t)].join(",\n"))
+        out.push("\n  ],\n")
+    out.push("  \"types\": {\n")
+    rows := [for t in &reach.types => "    ${js_literal(t.name)}: ${known(t)}"]
+    out.push(rows.join(",\n"))
+    out.push("\n  }\n}\n")
+    out.build()

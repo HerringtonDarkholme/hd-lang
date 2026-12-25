@@ -1,0 +1,43 @@
+## What every part of the Rust companion's generator shares.
+
+## Every runtime name is spelled in full, so the companion imports nothing
+## that an unused trait form would leave unused, and no generated type name
+## can shadow one.
+pub let NATIVE: string = "hd_run_wasmtime::native"
+
+## The codec steps a companion calls.
+pub let WIRE: string = "hd_run_wasmtime::native::wire"
+
+## Where a template puts the value it takes: never a character a name can
+## hold.
+pub let V: string = "\u{1}"
+
+## A contract type's Rust type and codec.
+pub struct Ty:
+    pub rust: string
+    ## Statements writing the value at `V`, which they take, to the encoder
+    ## `e`.
+    pub enc: string
+    ## An expression reading a value from the decoder `d`.
+    pub dec: string
+    ## Statements taking apart the value at `V`, which they take, through
+    ## the explicit-stack loop of each recursive group's value it holds;
+    ## `.None` when it holds none, so dropping it in place is bounded by the
+    ## contract's boundary depth limit.
+    pub drop: string? = .None
+
+impl Ty:
+    ## The statements writing the value bound to `value`.
+    pub fn encode(&self, value: string) -> string:
+        self.enc.replace(V, value)
+
+    ## Whether it holds a recursive group's value, which is taken apart.
+    pub fn deep(&self) -> bool:
+        self.drop.is_some()
+
+    ## The statements dismantling the value bound to `value`, or nothing
+    ## when it drops in place.
+    pub fn dismantle(&self, value: string) -> string:
+        match self.drop:
+            .Some(drop) => drop.replace(V, value)
+            .None => ""
