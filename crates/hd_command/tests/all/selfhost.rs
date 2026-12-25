@@ -108,9 +108,13 @@ fn an_empty_program_checks_through_the_stub_syntax_stage() {
     // the 20 columns it gave for the empty file.
     assert_eq!(counter(&report, "stage_copies"), calls + 20, "{report}");
     // The image was built once, under its key, and a second run maps it.
-    let images: Vec<_> = std::fs::read_dir(dir.join("cache/selfhost"))
+    let images: Vec<_> = std::fs::read_dir(dir.join("cache/obj/stages"))
         .unwrap()
         .map(|e| e.unwrap().path())
+        .filter(|path| {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            name.starts_with("syntax-") && name.contains(".cwasm")
+        })
         .collect();
     assert_eq!(images.len(), 1, "{images:?}");
     let built = std::fs::metadata(&images[0]).unwrap().modified().unwrap();
