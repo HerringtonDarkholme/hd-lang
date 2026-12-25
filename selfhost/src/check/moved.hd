@@ -8,7 +8,9 @@
 ## the nodes above it.
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
+use pkg.check.capture_life.CaptureLife
 use pkg.check.default.DEFAULT
+use pkg.check.guards.{captured_twins, is_twin, view_changes}
 use pkg.check.report.{report, shown}
 use pkg.resolve.names.HIDDEN
 use pkg.resolve.src.Span
@@ -30,10 +32,10 @@ use pkg.tir.body.{
     PROJ_INDEX,
     READ_MOVE,
 }
-use pkg.tir.body.{is_const, word}
+use pkg.tir.body.{Body, is_const, word}
 use pkg.tir.marks.{Reuse, reuses}
-use pkg.tir.tag.READ
-use pkg.tir.topo.{PlaceView, view}
+use pkg.tir.tag.{CLOSURE, READ, REF, STORE}
+use pkg.tir.topo.{PlaceView, topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.TyData
 
@@ -47,6 +49,14 @@ enum From:
     # An earlier parameter in a default expression, which its call lends
     # (`fn.default.earlier-borrows`).
     Earlier
+    # A guard's view of its arm's binding (`flow.match.guard.borrow.move`).
+    Guard
+    # A binding that the closure around the read captures, which may run any
+    # number of times (`ref.move.out-of-place.capture`).
+    Capture
+    # A binding that a closure which may still run shares, read in its scope
+    # (`ref.move.out-of-place.cell`).
+    Cell
     # A top-level binding, which every function may read.
     Global(def: u32)
     Other
@@ -60,11 +70,13 @@ enum Base:
 
 ## Reports each move of a value from behind a reference, out of a top-level
 ## binding, or out of a default's parameter: the first of each binding.
-pub fn moves_out_of_place(ck: &mut Ck) -> Result[void, Declined]:
+pub fn moves_out_of_place(ck: &mut Ck, life: &CaptureLife) -> Result[void, Declined]:
     # The reads a place starts from go back to a local or to a computed
     # value. A value is made before its uses, so one pass answers a chain of
     # reads once.
     n := ck.b.body.len()
+    captures := captures_of(&ck.b.body)
+    subs := if captures.is_empty(): [] else: topology(&ck.b.body).sub
     let mut from: List[From] = List::with_capacity(n)
     let mut seen: Set[Base] = Set::new()
     for i in 0..n:
@@ -77,7 +89,16 @@ pub fn moves_out_of_place(ck: &mut Ck) -> Result[void, Declined]:
                 flags := ck.b.body.local_flags[usize(l)]
                 by_default := ck.b.body.kind == DEFAULT && flags & L_PARAM != 0
                 lent := flags & L_VIEW != 0 || by_default
-                if lent: From.Earlier else: .Own
+                if is_twin(flags):
+                    From.Guard
+                else if lent:
+                    From.Earlier
+                else if !captures.is_empty() && captures.contains(&(subs[i], l)):
+                    .Capture
+                else if life.pinned.contains(&l):
+                    .Cell
+                else:
+                    .Own
             .Value(v) =>
                 if is_const(v): From.Own else: from[usize(v)]
             .Global(def, _) => .Global(def)
@@ -97,6 +118,17 @@ pub fn moves_out_of_place(ck: &mut Ck) -> Result[void, Declined]:
             continue
         out_of_place(ck, i, kept)?
     .Ok(())
+
+# Each closure's captures, by its sub-body.
+fn captures_of(b: &Body) -> Set[(u32, u32)]:
+    let mut out: Set[(u32, u32)] = Set::new()
+    if b.cap_local.is_empty():
+        return out
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE && !b.is_instantiation(i):
+            for l in b.captures(i):
+                _ := out.insert((b.a[i], l))
+    out
 
 fn base_of(ck: &Ck, i: usize, p: &PlaceView) -> Base:
     match p.root:
@@ -173,6 +205,9 @@ fn out_of_place(ck: &mut Ck, i: usize, from: From) -> Result[void, Declined]:
             lend := if mutable: "&mut" else: "&"
             other := if counted: "build a copy" else: "pass the reference on"
             "cannot move through `$written`; $why. Borrow with `$lend`, or $other"
+        .Capture => "cannot move a closure capture; $why. Borrow with `&`"
+        .Cell => "cannot move a shared capture that a closure may still read; $why. Borrow with `&`"
+        .Guard => "cannot move a match-guard binding; $why. Borrow with `&`, or move it in the arm"
         .Earlier =>
             "cannot move an earlier argument out in a default expression, which borrows it; $why. Borrow with `&`, or clone it"
         .Global(def) =>
@@ -193,8 +228,8 @@ fn out_of_place(ck: &mut Ck, i: usize, from: From) -> Result[void, Declined]:
     .Ok(())
 
 ## Reports the first use of each binding after a move of it.
-pub fn moved_uses(ck: &mut Ck) -> Result[void, Declined]:
-    let .Some(found) = reuses(&ck.b.body) else:
+pub fn moved_uses(ck: &mut Ck, life: CaptureLife) -> Result[void, Declined]:
+    let .Some(found) = reuses(&ck.b.body, life.uses) else:
         return .Err("use-of-moved-value: a borrowed value whose place changed")
     for r in &found:
         name := ck.names.text(ck.b.body.local_name[usize(r.local)])
@@ -203,6 +238,59 @@ pub fn moved_uses(ck: &mut Ck) -> Result[void, Declined]:
             return .Err("use-of-moved-value: a value with no name in the source")
         reused(ck, r, name, usize(syn))?
     .Ok(())
+
+## Reports that a guard mutably borrows, with instruction `i`, the value that
+## its match reads (`flow.match.guard.borrow.matched`).
+pub fn changed_in_guard(ck: &mut Ck, i: u32) -> void:
+    n := ck.b.body.syn[usize(i)]
+    if n != NONE:
+        report(
+            ck,
+            "conflicting-access",
+            usize(n),
+            "this mutably borrows the value the match reads while its guard runs; when the guard is false, the next arm matches that same value. Change it in the arm, or before the match",
+        )
+
+## Reports what a guard does to a value that a binding of its arm reads in
+## place: the first change of each (`flow.match.guard.borrow.change`), unless
+## it is one of `matched`, which are reported, and the first closure that
+## captures each binding (`flow.match.guard.borrow.capture`).
+pub fn viewed_in_guards(ck: &mut Ck, matched: &List[u32]) -> void:
+    if ck.guard_views.is_empty():
+        return
+    let mut told: Set[u32] = Set::new()
+    for i in matched:
+        _ := told.insert(*i)
+    let mut captures: List[(u32, u32)] = []
+    let mut changes: List[u32] = []
+    for g in &ck.guard_views:
+        captures.extend(captured_twins(&ck.b.body, g))
+        for i in view_changes(&ck.b.body, g):
+            if told.insert(i):
+                changes.push(i)
+    for i in changes:
+        n := ck.b.body.syn[usize(i)]
+        if n == NONE:
+            continue
+        tag := ck.b.body.tags[usize(i)]
+        what := if tag == STORE: "assigns" else if tag == REF: "mutably borrows" else: "moves"
+        report(
+            ck,
+            "conflicting-access",
+            usize(n),
+            "this $what the value the match tests while its guard reads a binding of it in place; the arm takes the binding once the guard holds. Change the value in the arm, or before the match",
+        )
+    for (i, l) in captures:
+        n := ck.b.body.syn[usize(i)]
+        if n == NONE:
+            continue
+        name := ck.names.text(ck.b.body.local_name[usize(l)])
+        report(
+            ck,
+            "move-out-of-place",
+            usize(n),
+            "closure captures guard binding `$name` by value; capture `(r := &$name)`, or create the closure in the arm",
+        )
 
 fn reused(ck: &mut Ck, r: &Reuse, name: string, n: usize) -> Result[void, Declined]:
     t := ck.b.body.local_ty[usize(r.local)]

@@ -145,7 +145,7 @@ tests:
     use pkg.check.alone.{judge, judge_parts}
 
     it("returns only a reference into the path"):
-        escapes := "local-reference-escapes: reference kept where it may not go"
+        escapes := "local-reference-escapes"
         judge_parts(
             [
                 (
@@ -230,7 +230,7 @@ tests:
         )
 
     it("holds only the path's part of the argument after the call"):
-        conflict := "conflicting-access: conflicting use of a borrowed place"
+        conflict := "conflicting-access"
         judge_parts(
             [
                 (

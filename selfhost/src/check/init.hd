@@ -122,7 +122,10 @@ pub fn global_read(ck: &Ck, top: &TopLevel, name: string) -> Result[(u32, u32)?,
         .None if ck.m.tops.contains_key(&name) => .Err("binding further down")
         .None => .Ok(.None)
 
-fn store_global(ck: &mut Ck, def: u32, ty: u32, v: u32, at: usize) -> void:
+# `inferred` when no written type says what the binding may hold
+# (`ref.static.top-level`).
+fn store_global(ck: &mut Ck, def: u32, ty: u32, v: u32, at: usize, inferred: bool) -> void:
+    ck.global_values.push((v, inferred))
     place := ck.b.place(&Place { root: .Global(def, ty), proj: [] })
     _ := ck.b.emit(STORE, place, v, VOID, word(at))
 
@@ -141,7 +144,7 @@ pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
     else:
         let (cur, _) = ck.expr(lhs, .Some(ty))?
         ck.compound(cur, ty, lhs, rhs, s)?
-    store_global(ck, def, ty, v, s)
+    store_global(ck, def, ty, v, s, true)
     .Ok(VOID)
 
 ## Checks the statements `stmts` of the module as its `Init` body, and
@@ -310,7 +313,7 @@ fn top_pattern(
         t := ck.b.body.local_ty[usize(l)]
         v := ck.b.get(l, READ_USE, t, word(s))
         def := declare(ck, name, t)
-        store_global(ck, def, t, v, s)
+        store_global(ck, def, t, v, s, annot.is_none())
     .Ok(())
 
 # The shared constructor data of the enum at `s` (`Ck::shared_init`): each
@@ -356,7 +359,7 @@ fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
         for k in 0..shared.len():
             f := &shared[k]
             def := ck.names.child(variant, HIDDEN, ck.names.text(f.name))
-            store_global(ck, def, f.ty, values[k], call)
+            store_global(ck, def, f.ty, values[k], call, false)
     .Ok(())
 
 # The value of each shared parameter that the constructor call `call` gives
@@ -462,7 +465,7 @@ fn top_chain(ck: &mut Ck, s: usize, outer: usize, start: usize) -> Result[void, 
         if shown == NEVER || shown == VOID:
             return .Err("binding of no value")
         def := declare(ck, name, t)
-        store_global(ck, def, t, v, s)
+        store_global(ck, def, t, v, s, true)
         from = .Some((def, t))
     .Ok(())
 
@@ -500,7 +503,7 @@ fn top_binding(
         ck.literals.truncate(literals)
         ck.lent.truncate(lent)
         return .Ok(())
-    store_global(ck, def, t, r, s)
+    store_global(ck, def, t, r, s, annot.is_none())
     .Ok(())
 
 # The names of a constant initializer: the module's `:=` bindings, and any

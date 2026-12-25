@@ -89,12 +89,12 @@ tests:
                 (
                     "expr.update.exact-type",
                     "fn f(p: Pair[i32, i32]) -> User:\n    User { ...p, name: 1 }\n",
-                    "refused",
+                    "type-mismatch",
                 ),
                 (
                     "expr.update.copy-fields",
                     "fn f[T](p: Pair[T, i32]) -> void:\n    take(Pair { ...p, b: 1 })\n    take(p)\n",
-                    "use-of-moved-value: use of a moved value",
+                    "use-of-moved-value",
                 ),
                 (
                     "expr.update.copy-fields",

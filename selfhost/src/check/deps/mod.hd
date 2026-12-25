@@ -9,6 +9,7 @@ pub use self.{
     fit,
     fn_flows,
     gen,
+    kept,
     layout,
     opaque,
     origin,
@@ -19,4 +20,5 @@ pub use self.{
     sig,
     var,
     verdict,
+    words,
 }

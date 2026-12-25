@@ -121,6 +121,15 @@ pub fn report(ck: &mut Ck, code: string, n: usize, message: string) -> void:
 pub fn erring(ck: &Ck) -> bool:
     ck.m.reports.len() != 0 || ck.m.met.is_some()
 
+## Notes that the last error leaves the body's types and instructions whole,
+## so that the passes over a finished body still find its other errors.
+pub fn soften(ck: &mut Ck) -> void:
+    ck.soft += 1
+
+## Whether the body has an error by now that ends its check.
+pub fn stops(ck: &Ck) -> bool:
+    ck.m.reports.len() != ck.soft || ck.m.met.is_some()
+
 ## Notes that the body reads a type which the refused body `of` could not
 ## find: this one is refused for that body's error.
 pub fn meet_refused(ck: &mut Ck, of: u32) -> void:
@@ -647,9 +656,9 @@ let PLACES: List[(u16, string)] = [
     (RANGE_EXPR, "range bound"),
 ]
 
-# Where the value `n` stands, in the words of a message: one descent from
-# the root to the node, over the children on the way.
-fn position(ck: &Ck, n: usize) -> string:
+## Where the value `n` stands, in the words of a message: one descent from
+## the root to the node, over the children on the way.
+pub fn position(ck: &Ck, n: usize) -> string:
     src := ck.src
     let mut path = src.above(n)
     # A label and its value are one place.

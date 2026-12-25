@@ -81,9 +81,9 @@ tests:
         for (body, says) in [
             # expr.call.apply.read
             ("fn f(c: Cell[i32]) -> i32:\n    c()\n", "taken"),
-            ("fn f(c: Cell[i32]) -> bool:\n    c()\n", "refused"),
+            ("fn f(c: Cell[i32]) -> bool:\n    c()\n", "type-mismatch"),
             ("fn f[T](c: Cell[T]) -> T:\n    c()\n", "taken"),
-            ("fn f[C < Apply](c: C) -> C::Out:\n    c()\n", "projection type"),
+            ("fn f[C < Apply](c: C) -> C::Out:\n    c()\n", "taken"),
             # expr.call.apply.arguments
             ("fn f(c: Cell[i32]) -> i32:\n    c(1)\n", "argument count"),
             # expr.call.apply.write-ref

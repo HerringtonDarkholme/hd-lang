@@ -1,7 +1,7 @@
 ## What the references of a finished body may point into: a port of
 ## `Ck::check_dependent_results`. It gives the body the arguments that its
-## calls' results hold and its run-time loans, and leaves a body that breaks
-## a rule of chapter 13 to the Rust checker, which reports it.
+## calls' results hold and its run-time loans, and reports each reference
+## that breaks a rule of chapter 13.
 ##
 ## Cost: the body's instructions and the slots of their types, then for a
 ## body that keeps or lends a reference the constraints' solve (`deps/`).
@@ -9,7 +9,7 @@ use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.deps.bound.Lives
 use pkg.check.deps.call.{CallSig, Calls}
-use pkg.check.deps.escape.{Escapes, NOWHERE, escape_in}
+use pkg.check.deps.escape.{Escapes, NOWHERE, escape_in, message}
 use pkg.check.deps.exclusive.conflicts
 use pkg.check.deps.fn_flows.Spot
 use pkg.check.deps.gen.{Facts, Gen, Results, direct}
@@ -19,11 +19,15 @@ use pkg.check.deps.place.{Path, Places, is_mut}
 use pkg.check.deps.regions.STATIC_PARAM
 use pkg.check.deps.run_loans.{no_loans, run_loans, runtime_sites}
 use pkg.check.deps.sig.{DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_fn}
+use pkg.check.deps.words.{Row, Words}
 use pkg.check.deps.var.Var
 use pkg.check.default.DEFAULT
 use pkg.check.deps.verdict.{misplaced, unscoped}
 use pkg.check.moves.Moved
+use pkg.check.report.report
 use pkg.resolve.item.FnSig
+use pkg.syntax.kind.DECORATOR
+use pkg.syntax.token.{IDENT, KW_MUT}
 use pkg.tir.body.{Body, L_NOT_YET, L_PARAM, LoanSlot, is_const, calls_signature, word}
 use pkg.tir.loans.Loans
 use pkg.tir.slots.taken
@@ -212,17 +216,69 @@ fn written_values(ls: &mut Layouts, b: &Body) -> bool:
                 .None => pass
     false
 
-# Whether a value or a local has a type that keeps a local reference where
-# none may stand (`Ck::check_local_ref_types`).
-fn escapes(b: &Body, pool: &mut Pool) -> bool:
+# Reports the types that the finished body inferred and that keep a local
+# reference where none may stand (`Ck::check_local_ref_types`,
+# `ref.local.escape.trait-argument`): one error for a type, at the first
+# value or local of it, and one for a place in the source. A type that the
+# body or its signature writes, and each part of one, is reported where it
+# is written, so whether one of those escapes is the result.
+#
+# Cost: each distinct part of a written type that holds a reference, then
+# one lookup for a value or a local.
+fn escaping_types(ck: &mut Ck) -> bool:
+    let mut written: Set[u32] = Set::new()
+    let mut parts = ck.written.clone()
+    match signature(ck, ck.b.body.item):
+        .Some(sig) =>
+            parts.push(sig.ret)
+            parts.extend(ck.b.body.local_ty.slice(0, sig.params.len()))
+        .None => pass
+    while true:
+        let .Some(t) = parts.pop() else:
+            break
+        if ck.names.pool.has_ref(t) && written.insert(t):
+            ck.names.pool.children(t, &mut parts)
     let mut memo: Escapes = {}
+    let mut seen: Set[u32] = Set::new()
+    let mut found: List[(u32, u8)] = []
+    let declared = false
+    b := &ck.b.body
+    pool := &mut ck.names.pool
+    n := b.len()
+    for i in 0..n + b.local_ty.len():
+        if i >= n && b.local_flags[i - n] & L_PARAM != 0:
+            continue
+        t := if i < n: b.ty[i] else: b.local_ty[i - n]
+        at := if i < n: b.syn[i] else: b.local_syn[i - n]
+        if !pool.has_ref(t) || at == NONE || pool.has_poison(t) || !seen.insert(t):
+            continue
+        where_ := escape_in(pool, t, true, &mut memo)
+        if where_ == NOWHERE:
+            continue
+        if written.contains(&t):
+            declared = true
+        else:
+            found.push((at, where_))
+    let mut starts = ck.kept_receivers.clone()
+    for (at, where_) in found:
+        if starts.insert(ck.src.span(usize(at)).lo):
+            report(ck, "local-reference-escapes", usize(at), message(where_))
+    declared
+
+# The `let mut` top-level bindings that the body names: a static reference is
+# made from no other (`ref.static.place`). Another module's is one that only
+# its own module may write.
+fn changing(ck: &Ck) -> Set[u32]:
+    let mut out: Set[u32] = Set::new()
+    let mut seen: Set[u32] = Set::new()
+    b := &ck.b.body
     for i in 0..b.len():
-        if pool.has_ref(b.ty[i]) && escape_in(pool, b.ty[i], true, &mut memo) != NOWHERE:
-            return true
-    for t in &b.local_ty:
-        if pool.has_ref(*t) && escape_in(pool, *t, true, &mut memo) != NOWHERE:
-            return true
-    false
+        if b.tags[i] != READ && b.tags[i] != REF:
+            continue
+        match view(b, b.a[i]).root:
+            .Global(def, _) if seen.insert(def) && ck.mutable_global(def) => _ := out.insert(def)
+            _ => pass
+    out
 
 # The signature of the function `of`: the body's own item, or the declaration
 # whose parameters it names, which a default's body has beside its own.
@@ -255,8 +311,12 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     for t in &ck.b.body.ty:
         if ck.names.pool.has_ref(*t) && slots.over(&ck.names.pool, *t):
             return .Err("type with too many references")
-    if escapes(&ck.b.body, &mut ck.names.pool):
-        return .Err("local-reference-escapes: escaping local reference")
+    # What this check leaves to the Rust checker, once it has reported the
+    # rest.
+    let undone: Declined? = if escaping_types(ck):
+        .Some("local-reference-escapes: written type that keeps a local reference")
+    else:
+        .None
     ls := box(layouts(ck.m.u, ck.names.known.suspend))
     let mut calls = Calls::new()
     calls.bounds = ck.fn_bounds.clone()
@@ -287,12 +347,23 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     if default && ls.holds(ret) && binds(ck):
         return .Err("default that binds a local and holds references")
     returns := !default && ls.holds(ret)
-    if !returns && !found.keeps && !lends && found.closures.is_empty():
-        return .Ok(no_loans())
+    # What a top-level binding takes is static: a binding holds only static
+    # references (`ref.static.top-level`).
+    let mut globals: List[u32] = []
+    for (v, inferred) in &ck.global_values:
+        if is_const(v) || !ls.holds(b.ty[usize(v)]):
+            continue
+        if !inferred:
+            return .Err("reference in a top-level binding")
+        globals.push(v)
+    if !returns && !found.keeps && !lends && found.closures.is_empty() && globals.is_empty():
+        return ended(undone, no_loans())
     let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
     let base = ck.node
+    let fun: usize? = .None
     match signature(ck, ck.b.body.item):
         .Some(declared) =>
+            fun = .Some(ck.node)
             if !declared.crossing.is_empty():
                 return .Err("function with a crossing parameter")
             # gap: the lifetimes that a returned function's type writes are
@@ -305,28 +376,34 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
             own = dep_of(&mut *ls, &sig)
             let mut lives = Lives::new()
             lives.with_wholes(&mut *ls, &mut own)
-        .None =>
-            # A top-level binding holds only static references
-            # (`ref.static.top-level`).
-            base = 0
-            for i in 0..b.len():
-                if b.tags[i] != STORE || is_const(b.b[i]) || !ls.holds(b.ty[usize(b.b[i])]):
-                    continue
-                match view(b, b.a[i]).root:
-                    .Global(_, _) => return .Err("reference in a top-level binding")
-                    _ => pass
+        .None => base = 0
+    let mut errors: List[Row] = []
     let mut ids: List[List[u32]] = []
     if returns:
         ids = own.result_ids(&mut *ls, ret)
         # A function value or a suspension with no source is checked to hold
         # nothing (`ref.local.fn-static`, `ref.dep.suspension.local`).
         lay := ls.of(ret)
+        let sourced = true
         for k in 0..ids.len():
             keeps := k < lay.tops.len() && lay.slots[lay.tops[k]].fun
-            if (ids[k].is_empty() && !keeps) || ids[k].contains(&NO_SOURCE):
-                return .Err(no_source(&own.elided))
+            ids[k].retain(fn(l): *l != NO_SOURCE)
+            if ids[k].is_empty() && !keeps:
+                sourced = false
+                # Nothing is asked of what such a slot holds.
+                ids[k].push(NO_SOURCE)
+        if !sourced:
+            # The resolver reports a written result (`ref.dep.elide.none`,
+            # `ref.dep.elide.ambiguous`).
+            omitted := fun.is_some() && ck.src.type_child(ck.node).is_none()
+            let (code, words) = no_source(&own.elided)
+            if omitted && ck.names.pool.ref_slots(ret) != 0 && !own.elided.is_one():
+                errors.push((word(ck.node), code, words))
+            else:
+                undone = .Some("$code: result with no source for its reference")
     let mut places = Places::new(b, &ck.names.pool)
     let mut paths: List[Path] = []
+    let mut spelled: List[string] = []
     match signature(ck, ck.b.body.item):
         .Some(sig) if !sig.paths.is_empty() =>
             public := match ck.m.u.item(b.item):
@@ -335,6 +412,9 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
             let mut seen: List[Named] = []
             for (p, steps) in own_paths(&mut *ls, &sig, &mut ids, &mut seen)?:
                 paths.push(places.below((p, 0), &steps))
+            for p in &sig.paths:
+                names := [for f in &p.fields => ck.names.text(*f)]
+                spelled.push("${ck.names.text(sig.params[usize(p.param)]._0)}.${names.join(".")}")
             for (def, open) in &seen:
                 if !open && !ck.declared_here(def):
                     return .Err("private-member: step of a result path")
@@ -367,6 +447,9 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
         boxes: ck.boxes.clone(),
         paths,
         parts,
+        changing: changing(ck),
+        kept_captures: ck.kept_captures.clone(),
+        globals,
     }
     let mut results: List[Results] = []
     let mut skip: Set[u32] = Set::new()
@@ -394,21 +477,40 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
         )
     let mut g = Gen::new(facts, ls)
     sol := g.run(&results)
-    match misplaced(&g, &sol, &results):
-        .Some(why) => return .Err(why)
-        .None => pass
-    if unscoped(&g, &sol, &skip, base):
-        return .Err("local-reference-outlives-local: reference used out of scope")
-    if conflicts(&g, &sol):
-        return .Err("conflicting-access: conflicting use of a borrowed place")
-    .Ok(run_loans(&g, &sol))
+    words := Words::new(b, ck.names, &g.f.own, ck.src, fun, spelled)
+    out := misplaced(&g, &sol, &results, &words)
+    errors.extend(out.rows)
+    errors.extend(unscoped(&g, &sol, &skip, base, &out.returned, &words))
+    errors.extend(conflicts(&g, &sol, &words))
+    if errors.is_empty():
+        return ended(undone, run_loans(&g, &sol))
+    for (node, code, text) in errors:
+        # A receiver that may not be kept has its error.
+        kept := ck.kept_receivers.contains(&ck.src.span(usize(node)).lo)
+        if !kept || code != "local-reference-escapes":
+            report(ck, code, usize(node), text)
+    ended(undone, no_loans())
+
+# The end of the check, which may have left something `undone`.
+fn ended(undone: Declined?, loans: Loans) -> Result[Loans, Declined]:
+    match undone:
+        .Some(why) => .Err(why)
+        .None => .Ok(loans)
 
 # The error of a result slot that depends on no parameter
-# (`ref.dep.elide.none`, `ref.dep.elide.ambiguous`).
-fn no_source(elided: &Elided) -> string:
+# (`ref.dep.elide.none`, `ref.dep.elide.ambiguous`): its code and message.
+fn no_source(elided: &Elided) -> (string, string):
     match elided:
-        .Ambiguous => "ambiguous-reference-source: result with no source for its reference"
-        _ => "reference-result-without-source: result with no source for its reference"
+        .Ambiguous =>
+            (
+                "ambiguous-reference-source",
+                "the result may borrow from more than one reference parameter; write the result type with a lifetime",
+            )
+        _ =>
+            (
+                "reference-result-without-source",
+                "a reference result needs a reference parameter to borrow from",
+            )
 
 fn direct_site(b: &Body, v: u32, sites: &List[bool]) -> bool:
     match direct(b, v):
@@ -425,17 +527,17 @@ tests:
                 (
                     "ref.dep.return",
                     "fn f(u: &User) -> &i32:\n    let mut v = User { name: 1, age: 2 }\n    &v.name\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.dep.return",
                     "fn f(u: &User, v: User) -> &i32:\n    &v.name\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.dep.return",
                     "fn f(u: &User, c: bool) -> &i32:\n    let mut v = User { name: 1, age: 2 }\n    if c:\n        return &v.name\n    &u.name\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.dep.elide.none",
@@ -455,24 +557,24 @@ tests:
                 (
                     "ref.lifetime.return",
                     "fn f['a](a: &'a User, b: &User) -> &'a User:\n    b\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 ("ref.dep.call", "fn f(u: &User) -> &i32:\n    name(u)\n", "taken"),
                 (
                     "ref.dep.call.local",
                     "fn f(u: &User) -> &i32:\n    let mut v = User { name: 1, age: 2 }\n    name(&v)\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.lifetime.call",
                     "fn f['a](a: &'a User, b: &User) -> &'a User:\n    pick(a, b, true)\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 ("ref.generic.call", "fn f(u: &User) -> &User:\n    same(u)\n", "taken"),
                 (
                     "ref.generic.call",
                     "fn f(u: &User) -> &User:\n    let mut v = User { name: 1, age: 2 }\n    same(&v)\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
             ],
         )
@@ -488,7 +590,7 @@ tests:
                 (
                     "ref.dep.origin.position.parts",
                     "fn f(u: &User) -> &User:\n    let mut v = User { name: 1, age: 2 }\n    t := Pair { a: u, b: &v }\n    t.b\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.dep.origin.position.parts",
@@ -498,12 +600,12 @@ tests:
                 (
                     "ref.dep.origin.position.parts",
                     "fn f(u: &User) -> &User:\n    let mut v = User { name: 1, age: 2 }\n    m := Maybe.Some(&v)\n    match m:\n        .Some(x) => x\n        .None => u\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.dep.origin.least",
                     "fn f(u: &User) -> &User:\n    let mut v = User { name: 1, age: 2 }\n    let r = &v\n    r = u\n    r\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
             ],
         )
@@ -519,12 +621,12 @@ tests:
                 (
                     "ref.dep.scope",
                     "fn f(u: &User, c: bool) -> i32:\n    let r = u\n    if c:\n        v := User { name: 1, age: 2 }\n        r = pick(u, &v, c)\n    look(r)\n",
-                    "local-reference-outlives-local: reference used out of scope",
+                    "local-reference-outlives-local",
                 ),
                 (
                     "ref.dep.scope.loop",
                     "fn f(u: &User, c: bool) -> void:\n    let r = u\n    while c:\n        v := User { name: 1, age: 2 }\n        look(r)\n        r = &v\n",
-                    "local-reference-outlives-local: reference used out of scope",
+                    "local-reference-outlives-local",
                 ),
                 (
                     "ref.dep.scope.loop",
@@ -545,12 +647,12 @@ tests:
                 (
                     "ref.dep.store",
                     "fn f['a](t: &mut Pair[&'a User, i32], u: &User) -> void:\n    t.a = u\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.dep.store",
                     "fn f['a](t: &mut Pair[&'a User, i32]) -> void:\n    let mut v = User { name: 1, age: 2 }\n    t.a = &v\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.lifetime.store.call",
@@ -560,12 +662,12 @@ tests:
                 (
                     "ref.lifetime.store.call",
                     "fn f['a](t: &mut Pair[&'a User, i32]) -> void:\n    let mut v = User { name: 1, age: 2 }\n    put(t, &v)\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.lifetime.store.field",
                     "fn f(u: &User, c: bool) -> i32:\n    let mut v = User { name: 1, age: 2 }\n    let mut t = Pair { a: u, b: 1 }\n    if c:\n        w := User { name: 3, age: 4 }\n        put(&mut t, &w)\n    look(t.a)\n",
-                    "local-reference-outlives-local: reference used out of scope",
+                    "local-reference-outlives-local",
                 ),
             ],
         )
@@ -576,7 +678,7 @@ tests:
                 (
                     "ref.excl.shared",
                     "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v\n    v.name = 3\n    look(r)\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.live",
@@ -586,7 +688,7 @@ tests:
                 (
                     "ref.excl.mut",
                     "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &mut v\n    n := look(&v)\n    change(r)\n    n\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.mut",
@@ -596,7 +698,7 @@ tests:
                 (
                     "ref.excl.mut",
                     "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    r := &mut v\n    s := &mut v\n    change(r)\n    change(s)\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.place",
@@ -606,12 +708,12 @@ tests:
                 (
                     "ref.excl.place",
                     "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    r := &mut v.name\n    v.name = 3\n    *r = 4\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.write",
                     "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v\n    change(&mut v)\n    look(r)\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.live",
@@ -621,7 +723,7 @@ tests:
                 (
                     "ref.excl.live",
                     "fn f(c: bool) -> void:\n    let mut v = User { name: 1, age: 2 }\n    r := &v\n    while c:\n        look(r)\n        v.name = 3\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.declare",
@@ -636,12 +738,12 @@ tests:
                 (
                     "ref.excl.reassign",
                     "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    let mut w = User { name: 3, age: 4 }\n    let r = &v\n    r = &w\n    w.name = 3\n    look(r)\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.move",
                     "fn f[T](m: Pair[T, i32]) -> i32:\n    r := &m.b\n    take(m)\n    *r\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.move",
@@ -658,7 +760,7 @@ tests:
                 (
                     "ref.static.source.error",
                     "fn f(u: &User) -> &'static i32:\n    &u.name\n",
-                    "static-reference-source: reference that is not static",
+                    "static-reference-source",
                 ),
                 ("ref.static.literal", "fn f() -> &'static i32:\n    &3\n", "taken"),
             ],
@@ -675,12 +777,12 @@ tests:
                 (
                     "ref.lifetime.return",
                     "fn f['a](n: &'a i32, m: &i32) -> View['a]:\n    View { at: m }\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.lifetime.return",
                     "fn f['a](n: &'a i32) -> View['a]:\n    m := 3\n    View { at: &m }\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.lifetime.struct.read",
@@ -690,7 +792,7 @@ tests:
                 (
                     "ref.excl.shared",
                     "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    w := View { at: &v.name }\n    v.name = 3\n    *w.at\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.live",
@@ -711,17 +813,17 @@ tests:
                 (
                     "ref.local.pointer-root",
                     "fn f(u: &User, p: *User) -> &i32:\n    name(p)\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.dep.call.pointer",
                     "fn f(p: *mut User, q: *mut User) -> i32:\n    let at = p\n    r := name(at)\n    at = q\n    *r\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.args.pointer",
                     "fn view(p: *User, n: &mut i32) -> void:\n    pass\n\nfn f(p: *mut User) -> void:\n    view(p, &mut p.name)\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.excl.args.pointer",
@@ -742,7 +844,7 @@ tests:
                 (
                     "ref.dep.temporary",
                     "fn make() -> User:\n    User { name: 1, age: 2 }\n\nfn f(u: &User) -> &i32:\n    name(&make())\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
             ],
         )
@@ -758,12 +860,12 @@ tests:
                 (
                     "fn.closure.lifetime.return",
                     "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    g := fn(u: &User) -> &i32: &v.name\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "fn.closure.lifetime.return",
                     "fn f() -> void:\n    g := fn(u: &User) -> &i32:\n        v := User { name: 1, age: 2 }\n        &v.name\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.dep.call",
@@ -778,7 +880,7 @@ tests:
                 (
                     "ref.excl.call",
                     "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    g := fn(u: &User) -> &i32: &u.name\n    r := g(&v)\n    v.name = 3\n    *r\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
             ],
         )
@@ -810,12 +912,12 @@ tests:
                 (
                     "ref.local.escape.fn-capture",
                     "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v.name\n    g := fn() -> i32: *r\n    g()\n",
-                    "local-reference-escapes: capture of a local reference",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.generic.outlives.argument",
                     "fn keep[F < 'static & Fn() -> i32](g: F) -> i32:\n    g()\n\nfn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v.name\n    keep(fn() -> i32: *r)\n",
-                    "local-reference-escapes: capture of a local reference",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.generic.outlives.argument-result",
@@ -825,22 +927,22 @@ tests:
                 (
                     "ref.generic.outlives.argument-result",
                     "pub fn give[R, F < Fn() -> R](g: F) -> R:\n    g()\n\nfn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v.name\n    p := give(fn() -> &i32: r)\n    v.name = 3\n    *p\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.generic.outlives.argument-result",
                     "pub fn give[R, F < Fn() -> R](g: F) -> R:\n    g()\n\nfn f(u: &User) -> &i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v.name\n    give(fn() -> &i32: r)\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "fn.closure.lifetime.return.scoped.own",
                     "pub fn give[R, F < Fn() -> R](g: F) -> R:\n    g()\n\nfn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v.name\n    p := give(fn() -> &i32: &v.name)\n    *p\n",
-                    "local-reference-escapes: reference kept where it may not go",
+                    "local-reference-escapes",
                 ),
                 (
                     "ref.generic.static.capture",
                     "fn f[T](x: T) -> fn() -> T:\n    fn() -> T: x\n",
-                    "capture of a parameter's value",
+                    "local-reference-escapes, move-out-of-place",
                 ),
                 (
                     "fn.trait.read-only.through",

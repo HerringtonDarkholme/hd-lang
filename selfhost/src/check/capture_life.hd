@@ -1,0 +1,316 @@
+## How long a closure's shared capture lasts (`ref.move.capture.live`): a
+## binding that closures share may move once no closure that captures it can
+## run again. A port of `crates/hd_check/src/moves/captures.rs`.
+##
+## A closure runs only through its value, so a use of a value that may hold
+## the closure uses the binding: the closure itself, a binding it is stored
+## in, a struct or a call's result built from it, or another closure that
+## captures such a binding. Only a closure written for a scoped parameter or
+## field has a value that the body can follow. Any other may be kept anywhere
+## (`fn.capture.fn-static`), and so may one that is stored behind a reference
+## or in a top-level binding, or handed to an intrinsic, a provider or a
+## `&mut` that names no binding of the body: what it captures never moves
+## (`ref.move.out-of-place.cell`).
+##
+## Rust hd visits the instructions again until no set grows. Here what flows
+## where is a graph, whose components are solved once (`deps.regions`).
+##
+## Cost: nothing for a body whose closures share no binding that moves; else
+## the instructions and their operands once, and each component's bindings.
+use std.collections.Set
+use pkg.check.body.Ck
+use pkg.check.deps.escape.{Escapes, holds_local_ref}
+use pkg.check.deps.regions.Constraints
+use pkg.tir.body.{Body, READ_MOVE, is_const, word}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_VALUE,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    CONTEXT_NEW,
+    INTRINSIC,
+    READ,
+    REF,
+    STORE,
+    WITH,
+}
+use pkg.tir.topo.view
+use pkg.types.pool.Pool
+
+## What the closures of a body do with the bindings that they share.
+pub struct CaptureLife:
+    ## By instruction, the shared bindings whose closures it uses, in order.
+    pub uses: Map[u32, List[u32]] = {}
+    ## The bindings that a closure which may run at any time captures.
+    pub pinned: Set[u32] = Set::new()
+
+# Whether a value of type `t` may hold a closure's value. A function value
+# may be one, and what a parameter, a projection or a trait value stands for
+# is not known here.
+fn may_hold(pool: &mut Pool, t: u32, known: &mut Map[u32, bool]) -> bool:
+    match known.get(&t):
+        .Some(answer) => return *answer
+        .None => pass
+    let answer = false
+    let mut seen: Set[u32] = Set::new()
+    let mut work = [t]
+    while !answer:
+        let .Some(at) = work.pop() else:
+            break
+        if !seen.insert(at) || known.get(&at) == .Some(&false):
+            continue
+        match pool.get(at):
+            .Prim(_) => pass
+            .Never => pass
+            .Const(_) => pass
+            .Row(_) => pass
+            .Ref(inner, _, _) => work.push(inner)
+            .Adt(_, args) => work.extend(pool.list_items(args))
+            _ => answer = true
+    # No part of a type that holds none holds one.
+    if !answer:
+        for part in seen:
+            known[part] = false
+    known[t] = answer
+    answer
+
+# The local whose own storage the place `w` lies in, through values that read
+# a place; `.None` for one behind a reference or in a top-level binding.
+fn storage_local(b: &Body, w: u32) -> u32?:
+    let at = w
+    while true:
+        p := view(b, at)
+        if p.has_deref(b):
+            return .None
+        match p.root:
+            .Local(l) => return .Some(l)
+            .Value(v) =>
+                if is_const(v) || (b.tags[usize(v)] != READ && b.tags[usize(v)] != REF):
+                    return .None
+                at = b.a[usize(v)]
+            _ => return .None
+    .None
+
+# The local that the `&mut` argument `v` refers to in its own storage.
+fn lent_local(b: &Body, v: u32) -> u32?:
+    let at = v
+    while !is_const(at):
+        i := usize(at)
+        if b.tags[i] == REF:
+            return storage_local(b, b.a[i])
+        if b.tags[i] != COERCE:
+            break
+        at = b.a[i]
+    .None
+
+# The bindings that a closure shares and that a read moves: those captured
+# whose values are not copied, but for one that holds a local reference,
+# which a closure captures as itself.
+fn shared(ck: &mut Ck) -> List[u32]:
+    let mut captured: Set[u32] = Set::new()
+    for l in &ck.b.body.cap_local:
+        _ := captured.insert(*l)
+    if captured.is_empty():
+        return []
+    let mut moved: Set[u32] = Set::new()
+    let mut from: List[u32?] = List::with_capacity(ck.b.body.len())
+    b := &ck.b.body
+    for i in 0..b.len():
+        if b.tags[i] != READ:
+            from.push(.None)
+            continue
+        p := view(b, b.a[i])
+        let root: u32? = match p.root:
+            .Local(l) => .Some(l)
+            .Value(v) =>
+                if is_const(v): .None else: from[usize(v)]
+            _ => .None
+        from.push(if p.has_deref(b): .None else: root)
+        match root:
+            .Some(l) if b.b[i] == READ_MOVE && captured.contains(&l) => _ := moved.insert(l)
+            _ => pass
+    let mut memo: Escapes = {}
+    let mut out: List[u32] = []
+    for l in moved:
+        if !holds_local_ref(&mut ck.names.pool, b.local_ty[usize(l)], &mut memo):
+            out.push(l)
+    out.sort()
+    out
+
+## The [`CaptureLife`] of the finished body, whose reads are marked.
+pub fn capture_life(ck: &mut Ck) -> CaptureLife:
+    let mut life = CaptureLife {}
+    tracked := shared(ck)
+    if tracked.is_empty():
+        return life
+    let mut number: Map[u32, u32] = {}
+    for k in 0..tracked.len():
+        number[tracked[k]] = word(k)
+    b := &ck.b.body
+    pool := &mut ck.names.pool
+    # The rows: what each value holds, what each local holds, what may run at
+    # any time, and what each instruction takes in.
+    n := word(b.len())
+    escaped := n + word(b.local_ty.len())
+    taken := escaped + 1
+    let mut flows = Constraints::new()
+    let mut known: Map[u32, bool] = {}
+    let mut ops: List[Operand] = []
+    for i in 0..b.len():
+        x := word(i)
+        tag := b.tags[i]
+        slots(b, i, &mut ops)
+        let provides = false
+        for op in &ops:
+            match op.slot:
+                .Inst => continue
+                .Provider => provides = true
+                .ProviderRef => provides = true
+                _ => pass
+            if !is_const(op.value):
+                flows.outlives(op.value, taken + x, x)
+        if tag == READ || tag == REF:
+            match view(b, b.a[i]).root:
+                .Local(l) => flows.outlives(n + l, taken + x, x)
+                _ => pass
+        # What the instruction gives on: a closure also shares its captures.
+        let from = taken + x
+        if tag == CLOSURE && !b.is_instantiation(i):
+            from = taken + n + x
+            flows.outlives(taken + x, from, x)
+            for l in b.captures(i):
+                flows.outlives(n + l, taken + x, x)
+                match number.get(&l):
+                    .Some(k) => flows.seed(from, *k)
+                    .None => pass
+        if tag == STORE:
+            into := storage_local(b, b.a[i]).map(fn(l: u32) -> u32: n + l).unwrap_or(escaped)
+            flows.outlives(from, into, x)
+            continue
+        # A `break` value is its labelled block's.
+        if tag == BREAK:
+            match b.label_inst.get(usize(b.a[i])):
+                .Some(block) => flows.outlives(from, block, x)
+                .None => pass
+            continue
+        if (
+            provides
+            || tag == INTRINSIC
+            || tag == WITH
+            || tag == CONTEXT_NEW
+            || (tag == CLOSURE && !ck.scoped_closures.contains(&x))
+        ):
+            flows.outlives(from, escaped, x)
+        # A callee keeps an argument only in its result or behind a `&mut`
+        # argument (`ref.generic.outlives.argument-origins`).
+        if tag == CALL || tag == CALL_VALUE || tag == AWAIT || tag == AWAIT_VALUE:
+            for op in &ops:
+                match op.slot:
+                    .Inst => continue
+                    _ => pass
+                writes := match b.value_ty(op.value):
+                    .Some(t) =>
+                        match pool.get(t):
+                            .Ref(_, mutable, _) => mutable
+                            _ => false
+                    .None => false
+                if writes:
+                    into := lent_local(b, op.value).map(fn(l: u32) -> u32: n + l).unwrap_or(escaped)
+                    flows.outlives(from, into, x)
+        if may_hold(pool, b.ty[i], &mut known):
+            flows.outlives(from, x, x)
+    solved := flows.solve(taken + 2 * n)
+    for k in solved.loans(escaped):
+        _ := life.pinned.insert(tracked[usize(k)])
+    # A pinned binding's move is the error; its closures' uses are not
+    # reported again.
+    for x in 0..n:
+        found := [for k in solved.loans(taken + x) if !solved.holds(escaped, k) => tracked[
+            usize(k)
+        ]]
+        if !found.is_empty():
+            life.uses[x] = found
+    life
+
+tests:
+    use pkg.check.alone.judge
+
+    # A function whose parameter `x` moves, with `run` and `keep` for
+    # closures that may capture local references and `hold` for one that may
+    # not.
+    fn with_runs(body: string) -> string:
+        "pub fn run[F < Fn() -> i32](g: F) -> i32:\n    g()\n\npub fn keep[F < Fn() -> i32](g: F) -> F:\n    g\n\npub fn hold(g: fn() -> i32) -> i32:\n    g()\n\npub fn swap[F](a: &mut F, b: F) -> void:\n    *a = b\n\nfn sees[T](x: &T) -> i32:\n    1\n\nfn f[T < 'static](x: T, y: T, c: bool) -> i32:\n$body"
+
+    it("moves a binding once no closure that captures it can run"):
+        live := "ref.move.capture.live"
+        cell := "ref.move.out-of-place.cell"
+        judge(
+            [for (rule, body, says) in [
+                # The closure is a call's argument, and the call is over.
+                (live, "    run(fn() -> i32: sees(&x))\n    take(x)\n    1\n", "taken"),
+                # Its last use is before the move.
+                (
+                    live,
+                    "    g := keep(fn() -> i32: sees(&x))\n    n := g()\n    take(x)\n    n\n",
+                    "taken",
+                ),
+                # A later use runs it.
+                (
+                    live,
+                    "    g := keep(fn() -> i32: sees(&x))\n    take(x)\n    g()\n",
+                    "use-of-moved-value",
+                ),
+                # So does one of a copy, of a part that holds it, or of a
+                # closure that captures it.
+                (
+                    live,
+                    "    g := keep(fn() -> i32: sees(&x))\n    h := g\n    take(x)\n    h()\n",
+                    "use-of-moved-value",
+                ),
+                (
+                    live,
+                    "    p := (keep(fn() -> i32: sees(&x)), 1)\n    take(x)\n    (p._0)()\n",
+                    "use-of-moved-value",
+                ),
+                (
+                    live,
+                    "    g := keep(fn() -> i32: sees(&x))\n    h := keep(fn() -> i32: g())\n    take(x)\n    h()\n",
+                    "use-of-moved-value",
+                ),
+                # On one path, and in a later round.
+                (
+                    live,
+                    "    g := keep(fn() -> i32: sees(&x))\n    if c:\n        take(x)\n    g()\n",
+                    "use-of-moved-value",
+                ),
+                (
+                    live,
+                    "    g := keep(fn() -> i32: sees(&x))\n    let n = 0\n    while n < 2:\n        n += g()\n        take(x)\n    n\n",
+                    "use-of-moved-value",
+                ),
+                # What a `&mut` argument may keep.
+                (
+                    live,
+                    "    let mut g = keep(fn() -> i32: sees(&x))\n    take(x)\n    g()\n",
+                    "use-of-moved-value",
+                ),
+                # A closure that is no scoped argument may run at any time.
+                (
+                    cell,
+                    "    n := hold(fn() -> i32: sees(&x))\n    take(x)\n    n\n",
+                    "move-out-of-place",
+                ),
+                (cell, "    g := fn() -> i32: sees(&x)\n    take(x)\n    1\n", "move-out-of-place"),
+                (cell, "    g := fn() -> i32: sees(&x)\n    take(y)\n    g()\n", "taken"),
+                # The closure itself moves none of its captures.
+                (
+                    "ref.move.out-of-place.capture",
+                    "    run(fn() -> i32:\n        take(x)\n        1\n    )\n",
+                    "move-out-of-place",
+                ),
+            ] => (rule, with_runs(body), says)],
+        )

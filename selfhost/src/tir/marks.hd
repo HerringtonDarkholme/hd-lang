@@ -171,6 +171,8 @@ struct Walk:
     moves_of: Map[u32, List[u32]]
     borrows_of: Map[u32, List[u32]]
     closure_moves: Map[u32, List[u32]]
+    # By instruction, the locals that a closure it uses shares.
+    closure_uses: Map[u32, List[u32]]
     scratch: List[Operand]
     ops: List[Use]
     # The first finding of each local, by instruction.
@@ -272,6 +274,11 @@ impl Forward for Walk:
 
     fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
         i := usize(x)
+        match self.closure_uses.get(&x):
+            .Some(locals) =>
+                for l in &locals.clone():
+                    self.use_of(*l, ROOT_PATH, false, x, s, st)
+            .None => pass
         self.operands(b, x, s, st)
         match self.acc[i]:
             .Some(a) =>
@@ -316,10 +323,11 @@ struct Walked:
     walk: Walk? = .None
 
 ## The uses of moved values in `b`, by instruction. Whether a read's value
-## copies is taken from its mark. `.None` when a borrowed value is used
-## after its place changed.
-pub fn reuses(b: &Body) -> List[Reuse]?:
-    seen := walked(b)
+## copies is taken from its mark. `closure_uses` holds, by instruction, the
+## locals that a closure it uses shares, which the closure then uses.
+## `.None` when a borrowed value is used after its place changed.
+pub fn reuses(b: &Body, closure_uses: Map[u32, List[u32]]) -> List[Reuse]?:
+    seen := walked(b, closure_uses)
     let mut out: List[Reuse] = []
     let .Some(walk) = &seen.walk else:
         return .Some(out)
@@ -356,14 +364,14 @@ pub fn verify_marks(b: &Body, copies: fn(u32) -> bool) -> List[VerifyError]:
             if !last._1:
                 what := "a `copy` read of a type that does not copy"
                 errs.push(VerifyError { invariant: INVARIANT, inst: word(i), what })
-    for (l, inst, broken) in &walked(b).found:
+    for (l, inst, broken) in &walked(b, {}).found:
         what := match broken:
             .Moved(_) => "a use of `\$$l` after a `move` of it"
             .Changed(v) => "a use of `borrow` read %$v after its place `\$$l` changed"
         errs.push(VerifyError { invariant: INVARIANT, inst, what })
     errs
 
-fn walked(b: &Body) -> Walked:
+fn walked(b: &Body, closure_uses: Map[u32, List[u32]]) -> Walked:
     n := b.len()
     let mut table = paths()
     acc := accesses(b, &mut table)
@@ -416,6 +424,7 @@ fn walked(b: &Body) -> Walked:
         moves_of,
         borrows_of,
         closure_moves,
+        closure_uses,
         scratch: [],
         ops: [],
         found: {},
@@ -457,7 +466,7 @@ tests:
         assert(verify_marks(&reads(&[READ_MOVE, READ_COPY], 0), yes).is_empty())
 
     it("names the moves that reach a use"):
-        found := reuses(&reads(&[READ_MOVE, READ_MOVE, READ_COPY], 9)).unwrap()
+        found := reuses(&reads(&[READ_MOVE, READ_MOVE, READ_COPY], 9), {}).unwrap()
         assert_equal([for r in &found => (r.inst, r.local)], [(1, 0)])
         assert_equal(&found[0].sites, &[0, 1])
         assert(found[0].part == .Whole && !found[0].by_closure)

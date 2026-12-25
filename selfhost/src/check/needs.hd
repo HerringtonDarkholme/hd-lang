@@ -10,6 +10,7 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.body.{Checked, Ck, Declined, Member, Module, Spot, Through, Value, withdraw}
 use pkg.check.bounds.CHOICE_TRAIT_VALUE
+use pkg.check.escapes.counted as counted_escape
 use pkg.check.report.{REFUSED, Refusal, in_order, report, shown}
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.{Edge, Uses, at_args, least_rows, through}
@@ -861,7 +862,8 @@ pub fn as_dyn(ck: &mut Ck, v: Value, tv: u32, to: u32, n: usize) -> Result[u32, 
     let got = ck.names.pool.reference(inner, from_mut, from_counted)
     if from_counted != counted:
         if !from_counted:
-            return .Err("local-reference-escapes: escaping local reference")
+            counted_escape(ck, n)
+            return .Ok(r)
         # A counted reference lends itself (`ref.convert.lend`).
         r = ck.make_ref(
             &Spot { root: .Deref(r, got), path: [], ty: inner },
@@ -969,8 +971,8 @@ tests:
             ("pub fn f() -> i32 $ A:\n    \$.use(A).a()", "taken"),
             ("pub fn f() -> i32 $ B:\n    \$.use(A).a()", "taken"),
             ("pub fn f() -> i32 $ B:\n    \$.use(B).a()", "taken"),
-            ("pub fn f() -> i32:\n    \$.use(A).a()", "refused"),
-            ("pub fn f() -> i32 $ A:\n    \$.use(B).b()", "refused"),
+            ("pub fn f() -> i32:\n    \$.use(A).a()", "missing-requirement"),
+            ("pub fn f() -> i32 $ A:\n    \$.use(B).b()", "missing-requirement"),
             ("pub fn f() -> i32:\n    \$.with(A = S { x: 1 }):\n        \$.use(A).a()", "taken"),
             ("pub fn f(s: *mut S) -> i32:\n    \$.with(B = s):\n        \$.use(A).a()", "taken"),
         ]:
@@ -982,7 +984,7 @@ tests:
 
     it("finds the least row of a function that writes none"):
         assert_equal(verdict(chain(" \$ A", "a1()")), "taken")
-        assert_equal(verdict(chain("", "a1()")), "refused")
+        assert_equal(verdict(chain("", "a1()")), "missing-requirement")
         assert_equal(verdict(chain("", "\$.with(A = S { x: 1 }):\n        a1()")), "taken")
         # The call would take a view of the provider of `B`.
         assert_equal(verdict(chain(" \$ B", "a1()")), "provider of a narrower key")
@@ -990,7 +992,7 @@ tests:
     it("finds the rows of functions that call each other"):
         source := "${keys()}fn even(n: i32) -> i32:\n    if n == 0:\n        return \$.use(A).a()\n    odd(n - 1)\n\nfn odd(n: i32) -> i32:\n    if n == 0:\n        return 1\n    even(n - 1)\n"
         assert_equal(verdict("$source\npub fn f() -> i32 \$ A:\n    odd(3)\n"), "taken")
-        assert_equal(verdict("$source\npub fn f() -> i32:\n    odd(3)\n"), "refused")
+        assert_equal(verdict("$source\npub fn f() -> i32:\n    odd(3)\n"), "missing-requirement")
         let (bodies, _) = checked_alone(source)
         assert_equal([for c in &bodies if c.row != EMPTY_ROW => c.body.is_ok()], [true, true])
 

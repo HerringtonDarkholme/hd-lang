@@ -11,9 +11,9 @@
 use pkg.check.normal.rigid
 use pkg.check.body.{Ck, Declined, Member, Through, Value}
 use pkg.check.bounds.{CHOICE_BOUND, CHOICE_TRAIT_VALUE}
-use pkg.check.closures.captures_nothing_lent
 use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
+use pkg.check.escapes.receiver_kept
 use pkg.check.lends.Lent
 use pkg.check.needs.row_at
 use pkg.resolve.item.{FnSig, is_template}
@@ -254,7 +254,7 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     sig := FnSig { ...declared.clone(), ret }
     owed := ck.owed.len()
     vars := ck.fresh_vars(&sig.generics, c.def, &c.written)?
-    ck.owed_by_call(owed)
+    ck.owed_by_call(owed, .None)
     if c.owner != NONE:
         for k in owed..ck.owed.len():
             let (t, of) = ck.owed[k]
@@ -378,7 +378,7 @@ fn bound(
                 ck.lent.push(Lent { arg: refs[k], call: r, excl, receiver: k == 0 })
             _ => pass
     root := ck.b.close_block(open, r, f.result, syn)
-    captures_nothing_lent(ck, &mark)?
+    receiver_kept(ck, base, l, n)?
     v := ck.b.close_sub(&mark, root, f.ty, syn)
     # A `&mut self` method changes its receiver (`fn.trait.read-only.bound-ref`).
     if kind == .Some((true, false)):
@@ -387,7 +387,7 @@ fn bound(
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.verdict
+    use pkg.check.alone.{verdict, verdict_with_fns}
 
     it("takes a function's name once its type is known"):
         head := "fn one(x: i32) -> i32:\n    x\n\nfn same[T](x: T) -> T:\n    x\n\n"
@@ -401,6 +401,26 @@ tests:
             ),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)
+
+    it("binds a method to its receiver, which it keeps"):
+        head := "use std.ops.Fn\n\nstruct Num:\n    n: i32\n\nimpl Num:\n    fn get(self) -> i32:\n        self.n\n\n    fn peek(&self) -> i32:\n        self.n\n\n    fn at(&self) -> &i32:\n        &self.n\n\npub fn run[F < Fn() -> i32](g: F) -> i32:\n    g()\n\npub fn hold(g: fn() -> i32) -> i32:\n    g()\n\n"
+        for (body, says) in [
+            # fn.ref.bound.capture
+            (
+                "fn f() -> i32:\n    let mut v = Num { n: 7 }\n    g := v::get\n    v = Num { n: 9 }\n    g()\n",
+                "taken",
+            ),
+            ("fn f(v: *Num) -> fn() -> i32:\n    v::peek\n", "taken"),
+            # ref.local.escape.fn-capture
+            ("fn f(v: &Num) -> fn() -> i32:\n    v::peek\n", "local-reference-escapes"),
+            ("fn f(v: &Num) -> i32:\n    hold(v::peek)\n", "local-reference-escapes"),
+            ("fn f(v: &Num) -> i32:\n    g := v::peek\n    g()\n", "local-reference-escapes"),
+            # ref.generic.outlives.argument
+            ("fn f(v: &Num) -> i32:\n    run(v::peek)\n", "taken"),
+            # fn.ref.call
+            ("fn f(v: &Num) -> i32:\n    v::peek()\n", "taken"),
+        ]:
+            assert_equal(verdict_with_fns("$head$body"), says, reason=body)
 
     it("reaches a member through its trait or a type parameter"):
         head := "trait Make:\n    fn make() -> Self\n    fn read(self) -> i32\n\ntrait Other:\n    fn make() -> Self\n\n"

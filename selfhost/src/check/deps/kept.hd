@@ -24,10 +24,10 @@ pub fn static_bounded(names: &Names, g: &Generic) -> bool:
             _ => pass
     false
 
-# Whether a closure written for a field of type `f` of `def` may capture
-# local references: `f` is a type parameter that `'static` does not bound
-# (`ref.generic.outlives.field`).
-fn capturing(names: &Names, def: u32, generics: &List[Generic], f: u32) -> bool:
+## Whether a closure written for a field of type `f` of `def` may capture
+## local references: `f` is a type parameter that `'static` does not bound
+## (`ref.generic.outlives.field`).
+pub fn capturing(names: &Names, def: u32, generics: &List[Generic], f: u32) -> bool:
     match names.pool.get(f):
         .Param(owner, index) if owner == def && usize(index) < generics.len() =>
             !static_bounded(names, &generics[usize(index)])

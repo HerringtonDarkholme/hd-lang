@@ -1,0 +1,240 @@
+## The local references that a body's expressions put where none may stay:
+## a value converted to a counted reference (`ref.local.escape.counted`), the
+## receiver of a `*self` method (`fn.method.counted-self.*`), and what a
+## closure captures (`ref.local.escape.fn-capture`,
+## `ref.generic.static.capture`). A port of the reports of `local_refs.rs`;
+## what a value holds is followed by `check.dependent`.
+##
+## Cost: nothing for a closure that captures no reference but one look at
+## each capture's type. An error costs one descent to its node.
+use pkg.check.body.{Ck, Declined}
+use pkg.check.capture_fixes.offer
+use pkg.check.deps.escape.{
+    Escapes,
+    IN_CAPTURE,
+    IN_COUNTED,
+    IN_ELEMENT,
+    IN_FIELD,
+    IN_RESULT,
+    box_message,
+    holds_local_ref,
+    message,
+}
+use pkg.check.goals.judge
+use pkg.check.report.{position, report, shown, soften}
+use pkg.syntax.kind.{
+    ARGUMENT,
+    DATA_FIELD_INIT,
+    NAMED_ARGUMENT,
+    NAME_EXPR,
+    PARAMETER,
+    PARAMETER_LIST,
+    REF_EXPR,
+    REF_TYPE,
+}
+use pkg.syntax.token.{AMP, KW_SELF_VALUE}
+use pkg.tir.builder.SubMark
+use pkg.types.canon.TraitRef
+use pkg.types.pool.EMPTY_LIST
+
+let ESCAPES: string = "local-reference-escapes"
+
+# The local that `n` names: a name, or the value of a field initializer or an
+# argument, a shorthand `Name { x }` included (`named_local`).
+fn named_local(ck: &Ck, n: usize) -> u32?:
+    e := ck.unwrapped(n)
+    kind := ck.src.kind(e)
+    if kind == DATA_FIELD_INIT || kind == ARGUMENT:
+        match ck.src.first_child(e):
+            .Some(v) =>
+                inner := ck.unwrapped(v)
+                if ck.src.kind(inner) != NAME_EXPR:
+                    return .None
+                return ck.find_local(ck.sym(ck.first(inner)))
+            .None => pass
+    else if kind != NAME_EXPR:
+        return .None
+    ck.find_local(ck.sym(ck.first(e)))
+
+# Whether `p` is a parameter of a written `&` type, or `&self`.
+fn borrows(ck: &Ck, p: usize) -> bool:
+    if ck.src.direct_token(p, AMP).is_some():
+        return true
+    match ck.src.child(p, REF_TYPE):
+        .Some(t) => ck.src.direct_token(t, AMP).is_some()
+        .None => false
+
+# Whether a written `&` declares the local `l`: a parameter's type, an
+# annotated binding's, or that of the local a binding takes its value from
+# (`local_ref_token`).
+fn declared(ck: &Ck, l: u32) -> bool:
+    if ck.declared_refs.contains(&l):
+        return true
+    n := usize(ck.b.body.local_syn[usize(l)])
+    if n >= ck.src.parse.tree.kind.len():
+        return false
+    if ck.src.kind(n) == PARAMETER:
+        return borrows(ck, n)
+    let .Some(list) = ck.src.child(n, PARAMETER_LIST) else:
+        return false
+    name := ck.names.text(ck.b.body.local_name[usize(l)])
+    for p in ck.src.children(list):
+        match ck.src.direct_token(p, KW_SELF_VALUE).or(ck.src.name(p)):
+            .Some(t) if ck.src.text(t) == name => return borrows(ck, p)
+            _ => pass
+    false
+
+## Notes that the binding `at` gives the local `l` a reference that a written
+## `&` declares, by its annotation or by the local that `rhs` names
+## (`note_ref_origin`).
+pub fn note_origin(ck: &mut Ck, l: u32, at: usize, rhs: usize) -> void:
+    t := ck.shallow(ck.b.body.local_ty[usize(l)])
+    match ck.names.pool.get(t):
+        .Ref(_, _, false) => pass
+        _ => return
+    written := borrows(ck, at)
+    from := match named_local(ck, rhs):
+        .Some(other) => other != l && declared(ck, other)
+        .None => false
+    if written || from:
+        _ := ck.declared_refs.insert(l)
+
+## Reports that the local reference `value` escapes to `at`
+## (`local_ref_escapes`).
+pub fn escaping(ck: &mut Ck, value: usize, at: u8) -> void:
+    let core = ck.unwrapped(value)
+    kind := ck.src.kind(core)
+    if kind == DATA_FIELD_INIT || kind == ARGUMENT || kind == NAMED_ARGUMENT:
+        match ck.src.children(core).last():
+            .Some(c) => core = ck.unwrapped(c)
+            .None => pass
+    boxed := match named_local(ck, value):
+        .Some(l) => !declared(ck, l)
+        .None => ck.src.kind(core) == REF_EXPR
+    report(ck, ESCAPES, value, if boxed: box_message(at) else: message(at))
+
+## Reports that the local reference at `n` is converted to a counted one,
+## and where the value stands (`Escape::of_value`).
+pub fn counted(ck: &mut Ck, n: usize) -> void:
+    at := match position(ck, n):
+        "field" => IN_FIELD
+        "list element" => IN_ELEMENT
+        "map" => IN_ELEMENT
+        "return" => IN_RESULT
+        "result" => IN_RESULT
+        _ => IN_COUNTED
+    escaping(ck, n, at)
+
+## Reports a call of `name`, which takes `*self`, on the place `n`, or on a
+## value that is no place (`counted_self_on_value`).
+pub fn counted_self(ck: &mut Ck, n: usize, name: string, temporary: bool) -> void:
+    takes := "`$name` takes a counted reference to its receiver, but a counted reference never refers to"
+    words := if temporary:
+        "$takes a temporary; box the value first, as `box(value).$name()`"
+    else:
+        "$takes a variable, a field or an element; box the value at its declaration, as `x := box(value)`"
+    report(ck, ESCAPES, n, words)
+
+## Reports the local references that the closure `n`, no scoped argument,
+## captures, and each value of a type parameter that may hold one: a capture
+## each, and a local once in a body (`Ck::local_ref_captures`).
+pub fn check_captures(ck: &mut Ck, mark: &SubMark, n: usize) -> Result[void, Declined]:
+    let mut memo: Escapes = {}
+    for l in ck.b.open_captures(mark):
+        if ck.kept_captures.contains(&l):
+            continue
+        t := ck.infer.resolve(&mut ck.names.pool, ck.b.body.local_ty[usize(l)])
+        if holds_local_ref(&mut ck.names.pool, t, &mut memo):
+            if ck.names.pool.has_poison(t):
+                continue
+            _ := ck.kept_captures.insert(l)
+            report(ck, ESCAPES, n, message(IN_CAPTURE))
+            soften(ck)
+            match ck.names.pool.get(t):
+                .Ref(_, writes, false) => offer(ck, n, l, writes)
+                _ => pass
+        else if ck.names.pool.has_param(t):
+            if meets_static(ck, t)?:
+                continue
+            _ := ck.kept_captures.insert(l)
+            report(
+                ck,
+                ESCAPES,
+                n,
+                "${message(IN_CAPTURE)}, and `${shown(ck, t)}` may hold one; its type parameter needs the bound `'static`",
+            )
+            soften(ck)
+    .Ok(())
+
+## Reports that the reference in the result of the closure `n` borrows from
+## no parameter, or from one of several (`fn.closure.lifetime.return`).
+pub fn sourceless(ck: &mut Ck, n: usize, several: bool) -> void:
+    if several:
+        report(
+            ck,
+            "ambiguous-reference-source",
+            n,
+            "the closure's result may borrow from more than one reference parameter; give it an expected function type that writes a lifetime",
+        )
+    else:
+        report(
+            ck,
+            "reference-result-without-source",
+            n,
+            "a reference result needs a reference parameter to borrow from",
+        )
+    soften(ck)
+
+## A method reference `n` keeps its receiver in the local `l`, as a closure
+## keeps what it captures: the receiver `base` is no local reference unless
+## `n` is a scoped argument (`Ck::bound_receiver_kept`).
+pub fn receiver_kept(ck: &mut Ck, base: usize, l: u32, n: usize) -> Result[void, Declined]:
+    if ck.lending == .Some((n, true)):
+        return .Ok(())
+    t := ck.infer.resolve(&mut ck.names.pool, ck.b.body.local_ty[usize(l)])
+    lent := match ck.names.pool.get(t):
+        .Ref(_, _, counted) => !counted
+        _ => false
+    if lent:
+        _ := ck.kept_receivers.insert(ck.src.span(base).lo)
+        escaping(ck, base, IN_CAPTURE)
+        soften(ck)
+    else if ck.names.pool.has_param(t) && !meets_static(ck, t)?:
+        return .Err("local-reference-escapes: receiver of a type parameter's value")
+    .Ok(())
+
+# Whether `t`, which names a type parameter, is `'static`.
+fn meets_static(ck: &mut Ck, t: u32) -> Result[bool, Declined]:
+    static_ := ck.names.known.static_bound
+    ck.assume()
+    if ck.m.bounds.holds(t, ck.names.pool.bare_trait(static_)):
+        return .Ok(true)
+    match judge(ck, TraitRef { trait_: static_, self_ty: t, args: EMPTY_LIST })?:
+        .Fails => .Ok(false)
+        .Proves(_) => .Ok(true)
+        _ => .Err("capture of a parameter's value")
+
+## Whether the type `t` that a call gives a parameter bounded by `'static`
+## meets it (`ref.generic.static`), as far as a type says: a local reference
+## in it is the region check's.
+pub fn static_param(ck: &mut Ck, t: u32) -> Result[bool, Declined]:
+    if !ck.names.pool.has_param(t):
+        return .Ok(true)
+    match judge(
+        ck,
+        TraitRef { trait_: ck.names.known.static_bound, self_ty: t, args: EMPTY_LIST },
+    )?:
+        .Fails => .Ok(false)
+        .Proves(_) => .Ok(true)
+        _ => .Err("unproved bound")
+
+## Reports that the type `t` that call `n` gives a parameter bounded by
+## `'static` may hold a local reference (`ref.generic.static.error`).
+pub fn not_static(ck: &mut Ck, t: u32, n: usize) -> void:
+    of := shown(ck, t)
+    message := if ck.names.pool.ref_slots(t) != 0:
+        "a local reference never escapes to a type parameter bounded by `'static`, and `$of` holds one"
+    else:
+        "`$of` may hold a local reference, so it does not meet `'static`; its type parameter needs the bound `'static`"
+    report(ck, "local-reference-escapes", n, message)
+    soften(ck)

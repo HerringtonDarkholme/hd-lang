@@ -107,7 +107,7 @@ tests:
                 (
                     "ref.excl.args",
                     "${PARTS}fn f(o: &mut Outer) -> void:\n    both(&mut o.inner.xs.a, &o.Base.inner.xs.a)\n",
-                    "conflicting-access: conflicting use of a borrowed place",
+                    "conflicting-access",
                 ),
                 (
                     "ref.move.out-of-place",

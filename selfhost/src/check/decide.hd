@@ -17,9 +17,9 @@
 use std.mem.replace
 use pkg.tir.body.{Place, PlaceRoot, Proj, READ_USE, REF_LOCAL, REF_MUT, is_const, word}
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.tag.{GUARD, IF, READ, REF, SWITCH_TAG, TO_ARM, UNREACHABLE}
+use pkg.tir.tag.{GUARD, HOLE, IF, READ, REF, STORE, SWITCH_TAG, TO_ARM, UNREACHABLE}
 use pkg.types.intern.NONE
-use pkg.types.pool.{BOOL, NEVER, Pool, U32, new_pool}
+use pkg.types.pool.{BOOL, NEVER, Pool, U32, VOID, new_pool}
 use pkg.types.unify.{InferTable, infer_table}
 
 ## A pattern whose names are resolved, by the node it is written at. Its
@@ -52,10 +52,21 @@ pub struct Part:
     pub pattern: u32
     pub short: bool = false
 
-## An arm: its pattern, its guard's block or `NONE`.
+## What a guard names instead of `bind`, a binding of its arm whose value
+## moves: the local `view`, and the instructions held for the read of the
+## payload in place and its store into `view`.
+@derive(Clone)
+pub struct Twin:
+    pub bind: u32
+    pub view: u32
+    pub read: u32
+    pub store: u32
+
+## An arm: its pattern, its guard's block or `NONE`, and the guard's twins.
 pub struct Arm:
     pub pattern: u32
     pub guard: u32
+    pub twins: List[Twin] = []
 
 # A column of a matrix (`Occ`): the value its tests read or, when no row
 # tests it, the word of the place its bindings read; its type, and whether
@@ -162,6 +173,8 @@ pub struct Decision:
     # name binds all of it.
     start: usize
     root: u32
+    # The twin of each binding that a guard views (`Ck::decision_views`).
+    twins: Map[u32, Twin]
     stack: List[Step] = []
     ## The rows and the pattern parts looked at so far
     ## (`work::decision_rows`), for cost tests.
@@ -185,8 +198,13 @@ pub fn decision(
     let (v, ty, whole) = subject
     let (moving, borrowed) = types
     rows := [for k in 0..arms.len() => Row { cells: [arms[k].pattern], sets: [], arm: k }]
+    let mut twins: Map[u32, Twin] = {}
+    for a in &arms:
+        for t in &a.twins:
+            twins[t.bind] = t.clone()
     let mut d = Decision {
         patterns,
+        twins,
         arms,
         moving,
         borrowed,
@@ -207,6 +225,7 @@ impl Decision:
     pub fn run(&mut self, b: &mut TirBuilder, pool: &mut Pool, infer: &mut InferTable) -> Ask?:
         while !self.over():
             let .Some(step) = self.stack.pop() else:
+                self.close_twins(b)
                 break
             match step:
                 .Tree(m) => self.matrix(b, pool, infer, m)
@@ -370,6 +389,13 @@ impl Decision:
                     b.set(l, v, at)
                     continue
                 .None => pass
+            match self.twins.get(&l):
+                # The binding takes its value once the guard holds.
+                .Some(twin) =>
+                    if b.body.tags[usize(twin.read)] == HOLE:
+                        self.fill_twin(b, twin, &column, at)
+                    continue
+                .None => pass
             v := if column.moves || column.v == NONE: self.reread(b, &column, at) else: column.v
             b.set(l, v, at)
         g := self.arms[first.arm].guard
@@ -378,40 +404,66 @@ impl Decision:
             _ := b.emit(TO_ARM, arm, NONE, NEVER, NONE)
             return .None
         mark := b.open_block()
+        for (l, column, at) in &first.sets:
+            if self.twins.contains_key(&l):
+                b.set(l, self.reread(b, &column, at), at)
         _ := b.emit(TO_ARM, arm, NONE, NEVER, NONE)
         to := b.close_block(mark, NONE, NEVER, NONE)
         .Some(.Guard(g, to, b.open_block()))
 
     # A binding's own read of its place, made at its leaf, as a MIR binding
     # reads its place: a column is shared by rows and paths, so each
-    # binding of a value that moves takes it out of the place itself.
+    # binding of a value that moves takes it out of the place itself. In a
+    # match whose guards view a binding it starts from the matched value, so
+    # no binding's read depends on a column's read that another moves.
     fn reread(&self, b: &mut TirBuilder, column: &Column, at: u32) -> u32:
+        let .Some(place) = self.flat(b, column, self.root != NONE || !self.twins.is_empty()) else:
+            return column.v
+        at_place := b.place(&place)
+        b.emit(READ, at_place, READ_USE, column.ty, at)
+
+    # Fills `twin` at its arm's first leaf: its column reads the same place on
+    # every path to the arm, which share the guard's block (`Ck::fill_twin`).
+    fn fill_twin(&self, b: &mut TirBuilder, twin: &Twin, column: &Column, at: u32) -> void:
+        let .Some(place) = self.flat(b, column, true) else:
+            panic("a guard binding's column reads no place")
+        from := b.place(&place)
+        ty := b.body.local_ty[usize(twin.view)]
+        _ := b.fill(twin.read, READ, from, READ_USE, ty, at)
+        to := b.place(&Place { root: .Local(twin.view), proj: [] })
+        _ := b.fill(twin.store, STORE, to, twin.read, VOID, at)
+
+    # Ends the twins that no leaf filled: no value reaches their arm.
+    fn close_twins(&self, b: &mut TirBuilder) -> void:
+        for (_, twin) in &self.twins:
+            if b.body.tags[usize(twin.read)] == HOLE:
+                _ := b.fill(twin.read, UNREACHABLE, NONE, NONE, NEVER, NONE)
+                _ := b.fill(twin.store, UNREACHABLE, NONE, NONE, NEVER, NONE)
+
+    # The place of `column`, rebuilt through each read of the decision that
+    # goes through a reference, or with `all` through every one (`Ck::flat`).
+    # `.None` for a value that the decision makes without reading it.
+    fn flat(&self, b: &TirBuilder, column: &Column, all: bool) -> Place?:
         let mut place = Place { root: .Value(column.v), proj: [] }
         if column.place != NONE:
-            let .Some(p) = b.body.decode_place(column.place) else:
-                return column.v
-            place = p
+            place = b.body.decode_place(column.place)?
         else if is_const(column.v):
-            return column.v
-        # Rebuilt through each read of the decision that goes through a
-        # reference, or through every one when a name binds all.
+            return .None
         while true:
             let .Value(x) = place.root else:
                 break
             if is_const(x) || (usize(x) < self.start && x != self.root):
                 break
             if b.body.tags[usize(x)] != READ:
-                return column.v
-            let .Some(inner) = b.body.decode_place(b.body.a[usize(x)]) else:
-                return column.v
+                return .None
+            inner := b.body.decode_place(b.body.a[usize(x)])?
             through := inner.proj.iter().any(fn(p): is_deref(*p))
-            if self.root == NONE && !through:
+            if !all && !through:
                 break
             let mut proj = inner.proj.clone()
             proj.extend(place.proj.clone())
             place = Place { root: inner.root, proj }
-        at_place := b.place(&place)
-        b.emit(READ, at_place, READ_USE, column.ty, at)
+        .Some(place)
 
     # The place the parts of column `o` project from, through its
     # references, which no read of the whole value precedes.

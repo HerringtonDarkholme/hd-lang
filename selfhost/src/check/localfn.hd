@@ -315,7 +315,7 @@ fn instance_vars(ck: &mut Ck, made: &Template, written: List[u32]) -> Result[Lis
         for b in &made.gs[k].bounds:
             bound := ck.names.pool.subst_owner(*b, ck.b.body.item, &whole)
             ck.owed.push((vars[k], bound))
-    ck.owed_by_call(from)
+    ck.owed_by_call(from, .None)
     .Ok(vars)
 
 # `vars` by the numbers of the parameters they are for: the function's own
@@ -438,7 +438,7 @@ tests:
             ("    fn one() -> i32:\n        1\n    f := one\n    f()\n", "taken"),
             ("    add(1)\n    fn add(x: i32) -> i32:\n        x\n    k\n", "callee"),
             ("    fn add(x: i32) -> i32:\n        x\n    add()\n", "missing argument"),
-            ("    fn add(x: i32) -> i32:\n        x\n    add(true)\n", "refused"),
+            ("    fn add(x: i32) -> i32:\n        x\n    add(true)\n", "type-mismatch"),
             (
                 "    fn add(x: i32) -> i32:\n        x\n    add = add\n    1\n",
                 "assignment to a constant binding",
@@ -492,11 +492,11 @@ tests:
             ),
             (
                 "pub fn f() -> i32:\n    fn g() -> i32:\n        \$.use(Log).log()\n    g()\n",
-                "refused",
+                "missing-requirement",
             ),
             (
                 "fn f() -> i32 \$ Log:\n    fn g() -> i32 \$ Other:\n        \$.use(Log).log()\n    1\n",
-                "refused",
+                "missing-requirement",
             ),
             (
                 "fn f() -> i32 \$ Log:\n    fn g(x: i32) -> i32:\n        if x == 0: \$.use(Log).log() else: g(x - 1)\n    g(1)\n",
@@ -514,9 +514,12 @@ tests:
             ("    fn id[T](x: T) -> T:\n        x\n    id(k)\n", "taken"),
             ("    fn id[T](x: T) -> T:\n        x\n    id::[i32](1)\n", "taken"),
             ("    fn id[T](x: T) -> T:\n        x\n    if id(true): 1 else: id(2)\n", "taken"),
-            ("    fn id[T](x: T) -> T:\n        x\n    id::[bool](1)\n", "refused"),
-            ("    fn id[T](x: T) -> T:\n        x\n    id(true)\n", "refused"),
-            ("    fn id[T](x: T) -> T:\n        1\n    k\n", "refused"),
+            (
+                "    fn id[T](x: T) -> T:\n        x\n    id::[bool](1)\n",
+                "type-mismatch, type-mismatch",
+            ),
+            ("    fn id[T](x: T) -> T:\n        x\n    id(true)\n", "type-mismatch"),
+            ("    fn id[T](x: T) -> T:\n        1\n    k\n", "type-mismatch"),
             (
                 "    fn id[T](x: T) -> T:\n        x\n    id::[i32, i32](1)\n",
                 "too many type arguments",
@@ -531,7 +534,7 @@ tests:
             # ref.copy.generic.explicit
             (
                 "    fn two[T](x: T) -> (T, T):\n        (x, x)\n    two(k)._0\n",
-                "use-of-moved-value: use of a moved value",
+                "use-of-moved-value",
             ),
             # A bound is proved at each use, and in the header.
             ("    fn of[T < Shown](x: T) -> i32:\n        x.show()\n    of(k)\n", "taken"),
@@ -549,7 +552,7 @@ tests:
             ),
             (
                 "    fn of[T](x: Held[T]) -> i32:\n        (fn(): x.n)()\n    of(Held { v: k, n: 1 })\n",
-                "capture of a parameter's value",
+                "local-reference-escapes",
             ),
             # The parameter's scope ends with the function.
             ("    fn id[T](x: T) -> T:\n        x\n    let y: T = 1\n    y\n", "type error"),

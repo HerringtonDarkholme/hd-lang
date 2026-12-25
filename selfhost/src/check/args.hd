@@ -16,7 +16,16 @@ use pkg.check.localfn.local_default
 use pkg.check.vararg.vararg
 use pkg.resolve.item.FnSig
 use pkg.resolve.names.HIDDEN
-use pkg.syntax.kind.{BLOCK, CLOSURE_EXPR, LITERAL_EXPR, NAMED_ARGUMENT, SPREAD_EXPR, STRING_EXPR}
+use pkg.syntax.kind.{
+    BLOCK,
+    CLOSURE_EXPR,
+    LITERAL_EXPR,
+    NAMED_ARGUMENT,
+    NAME_EXPR,
+    PATH_EXPR,
+    SPREAD_EXPR,
+    STRING_EXPR,
+}
 use pkg.tir.body.READ_USE
 use pkg.tir.tag.DEFAULT_CALL
 use pkg.types.intern.NONE
@@ -120,6 +129,14 @@ fn unnamed(ck: &Ck, f: &Formals, skip: usize, at: usize, args: &List[usize]) -> 
                 .None => pass
     [for k in at..f.types.len() if !given[k] => k]
 
+# Whether `e` is `x::name` for a local `x` (`Ck::bound_local_ref`).
+fn bound_local(ck: &Ck, e: usize) -> bool:
+    if ck.src.kind(e) != PATH_EXPR:
+        return false
+    match ck.src.first_child(e):
+        .Some(x) => ck.src.kind(x) == NAME_EXPR && ck.find_local(ck.sym(ck.first(x))).is_some()
+        .None => false
+
 # The argument `e` for the parameter `k`.
 fn argument(ck: &mut Ck, c: &Member, f: &Formals, k: usize, e: usize) -> Result[u32, Declined]:
     formal := ck.normal(f.types[k])
@@ -133,7 +150,9 @@ fn argument(ck: &mut Ck, c: &Member, f: &Formals, k: usize, e: usize) -> Result[
         _ => pass
     around := ck.lending
     match &takes:
-        .Some(w) if w.scoped && literal => ck.lending = .Some(e)
+        # A bound method reference keeps its receiver, as a closure keeps
+        # what it captures.
+        .Some(w) if w.scoped && (literal || bound_local(ck, e)) => ck.lending = .Some((e, true))
         _ => pass
     let (r, t) = ck.expr(e, .Some(hint))?
     ck.lending = around
@@ -251,7 +270,7 @@ tests:
             ("add(1, y=2, y=3)", "parameter given twice"),
             ("add(1, 2, w=3)", "named argument of no parameter"),
             ("add(1, 2, 3, 4)", "argument count"),
-            ("add((1, 2, 3, 4)...)", "refused"),
-            ("add(1, 2, true...)", "refused"),
+            ("add((1, 2, 3, 4)...)", "type-mismatch"),
+            ("add(1, 2, true...)", "type-mismatch"),
         ]:
             assert_equal(verdict("${head}fn f() -> i32:\n    $call\n"), says, reason=call)

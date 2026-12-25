@@ -1,0 +1,334 @@
+## The fix-its of a closure that captures a local reference and is no scoped
+## argument (`ref.local.escape.fn-capture.fix`): the callee's `fn(...)`
+## parameter as `impl Fn(...)`, and a copy of the referent bound before the
+## closure's statement. A port of `fn_capture_fixes` (`local_refs.rs`) and of
+## `capture_fixes.rs`.
+##
+## Cost: nothing without an error. The names of a module are gathered once,
+## at its first such error, in its tokens, bindings and declared parameters.
+## An error then costs one descent to its closure, the callee's lookup, and
+## the lines of a statement that must be indented.
+use std.collections.Set
+use pkg.check.body.Ck
+use pkg.resolve.hints.use_insertion
+use pkg.resolve.names.Names
+use pkg.resolve.scope.{ITEM, ModuleScope}
+use pkg.resolve.src.{Src, is_type}
+use pkg.syntax.kind.{
+    ARGUMENT,
+    ARGUMENT_LIST,
+    BLOCK,
+    CALL_EXPR,
+    CLOSURE_EXPR,
+    FN_DECL,
+    FUNCTION_TYPE,
+    GENERIC_PARAMETER_LIST,
+    MARKER_BOUND,
+    NAME_EXPR,
+    PARAMETER,
+    PARAMETER_LIST,
+    REQUIREMENT_ROW,
+    TRAILING_CALL_EXPR,
+}
+use pkg.syntax.lexer.{CONTINUES_STRING, Edit, Fix}
+use pkg.syntax.token.{
+    BANG,
+    COLON,
+    COMMA,
+    IDENT,
+    KW_ELSE,
+    KW_FN,
+    KW_MUT,
+    L_PAREN,
+    RAW_IDENT,
+    R_BRACE,
+    R_BRACKET,
+    R_PAREN,
+    keyword,
+}
+
+# How a declaration's parameter may name `Fn` or `FnMut`: the name as it is
+# written, whether the callable sugar takes it, and the import it needs.
+@derive(Clone)
+struct CallableName:
+    word: string
+    sugar: bool
+    import: string? = .None
+
+# A top-level function's parameters, and the names of `Fn` and `FnMut` that
+# its type parameters do not hide.
+struct Callee:
+    params: List[usize]
+    shared: CallableName
+    changing: CallableName
+
+## What the fix-its of one module read.
+pub struct CaptureFixes:
+    functions: Map[string, Callee] = {}
+    # Each identifier that the module writes.
+    words: Set[string] = Set::new()
+
+# `name` as an identifier: in backticks where it is a word of the grammar.
+fn spelled(name: string) -> string:
+    bytes := name.to_utf8()
+    if name == "_" || keyword(&bytes, 0, bytes.len()) != 0: "`$name`" else: name
+
+# The names of one of the two traits in a module.
+struct Choice['a]:
+    scope: &'a ModuleScope
+    word: string
+    def: u32
+    # The names the module binds to the trait.
+    aliases: List[string] = []
+    # The next import's number: a failed one is not tried again.
+    next: usize = 0
+
+impl['a] Choice['a]:
+    fn new(scope: &'a ModuleScope, word: string, def: u32) -> Choice['a]:
+        aliases := [for i in 0..scope.name.len() if (
+            scope.binding[i].kind == ITEM
+            && scope.binding[i].value == def
+        ) => scope.name[i]]
+        Choice { scope, word, def, aliases }
+
+    # The name for a declaration whose type parameters are `generics`: its
+    # own, another that the module gives it, or an import under a new one.
+    fn choose(&mut self, generics: &Set[string]) -> CallableName:
+        bound := self.scope.row(self.word)
+        own := match bound:
+            .Some(row) =>
+                b := &self.scope.binding[usize(row)]
+                b.kind == ITEM && b.value == self.def
+            .None => false
+        if !generics.contains(&self.word) && (bound.is_none() || own):
+            let import: string? = if own: .None else: .Some("use std.ops.${self.word}")
+            return CallableName { word: self.word, sugar: true, import }
+        for alias in &self.aliases:
+            if !generics.contains(alias):
+                return CallableName { word: spelled(*alias), sugar: false }
+        while true:
+            alias := "Capture${self.word}${self.next}"
+            self.next += 1
+            if self.scope.row(alias).is_none() && !generics.contains(&alias):
+                import := "use std.ops.${self.word} as $alias"
+                return CallableName { word: alias, sugar: false, import: .Some(import) }
+
+fn gather(src: &Src, scope: &ModuleScope, names: &Names) -> CaptureFixes:
+    let mut out = CaptureFixes {}
+    let mut shared = Choice.new(scope, "Fn", names.known.fn_trait)
+    let mut changing = Choice.new(scope, "FnMut", names.known.fn_mut_trait)
+    for decl in &src.items:
+        if src.kind(*decl) != FN_DECL:
+            continue
+        let .Some(name) = src.name(*decl) else:
+            continue
+        let mut params: List[usize] = []
+        let mut generics: Set[string] = Set::new()
+        for part in src.children(*decl):
+            if src.kind(part) == PARAMETER_LIST:
+                params.extend([for p in src.children(part) if src.kind(p) == PARAMETER => p])
+            else if src.kind(part) == GENERIC_PARAMETER_LIST:
+                for g in src.children(part):
+                    match src.name(g):
+                        .Some(t) => _ := generics.insert(src.text(t))
+                        .None => pass
+        out.functions[src.text(name)] = Callee {
+            params,
+            shared: shared.choose(&generics),
+            changing: changing.choose(&generics),
+        }
+    for t in 0..src.parse.tokens.len():
+        kind := src.parse.tokens.kind[t]
+        if kind == IDENT || kind == RAW_IDENT:
+            _ := out.words.insert(src.text(u32(t)))
+    out
+
+## Offers the fix-its of the closure `n`, which captures the local reference
+## `l`, with the last error; `writes` for a `&mut`.
+pub fn offer(ck: &mut Ck, n: usize, l: u32, writes: bool) -> void:
+    if ck.m.fixes.is_none():
+        *ck.m.fixes = .Some(gather(&*ck.src, &*ck.m.scope, &*ck.names))
+    path := ck.src.above(n)
+    let .Some(known) = &*ck.m.fixes else:
+        return
+    let mut fixes: List[Fix] = []
+    match callee_edits(ck, known, &path, n, writes):
+        .Some(edits) =>
+            word := if writes: "FnMut" else: "Fn"
+            fixes.push(
+                Fix {
+                    message: "take the callee's parameter as `impl $word(...)`",
+                    exact: false,
+                    edits,
+                },
+            )
+        .None => pass
+    name := ck.names.text(ck.b.body.local_name[usize(l)])
+    if !writes && name != "self":
+        match copy_edits(&*ck.src, known, &path, n, l, name):
+            .Some(edits) =>
+                fixes.push(Fix { message: "capture a copy of `*$name`", exact: false, edits })
+            .None => pass
+    match ck.m.reports.rows.last_mut():
+        .Some(row) => row.fixes.extend(fixes)
+        .None => pass
+
+# The edits that make the parameter that closure `n` is written for take
+# `impl Fn(...)`, or `impl FnMut(...)` when it `writes`: `n` is a positional
+# argument or the trailing block of a call of a function declared at the top
+# of this file, which writes a `fn(...)` type there
+# (`ref.local.escape.fn-capture.fix-callee`).
+fn callee_edits(
+    ck: &Ck,
+    known: &CaptureFixes,
+    path: &List[usize],
+    n: usize,
+    writes: bool,
+) -> List[Edit]?:
+    src := ck.src
+    parent := path.last()?
+    let callee = parent
+    let at: usize = 0
+    if src.kind(parent) == ARGUMENT:
+        if path.len() < 3:
+            return .None
+        call := path[path.len() - 3]
+        if src.kind(call) != CALL_EXPR:
+            return .None
+        callee = src.first_child(call)?
+        for c in src.children(path[path.len() - 2]):
+            if c == parent:
+                break
+            if src.kind(c) == ARGUMENT:
+                at += 1
+    else if src.kind(parent) == TRAILING_CALL_EXPR:
+        callee = src.first_child(parent)?
+        if src.kind(callee) == CALL_EXPR:
+            list := src.child(callee, ARGUMENT_LIST)?
+            at = src.children(list).len()
+            callee = src.first_child(callee)?
+    else:
+        return .None
+    # A local that shadows a function names no declaration here.
+    if src.kind(callee) != NAME_EXPR || ck.find_local(ck.sym(ck.first(callee))).is_some():
+        return .None
+    found := known.functions.get(&src.text(ck.first(callee)))?
+    param := found.params.get(at)?
+    name := if writes: &found.changing else: &found.shared
+    ty := src.child(param, FUNCTION_TYPE)?
+    # A callable bound keeps no suspension and no marker.
+    if src.direct_token(ty, BANG).is_some() || src.child(ty, MARKER_BOUND).is_some():
+        return .None
+    let mut edits: List[Edit] = []
+    if name.sugar:
+        kw := src.token_span(src.direct_token(ty, KW_FN)?)
+        edits.push(Edit { lo: kw.lo, hi: kw.hi, text: "impl ${name.word}" })
+    else:
+        types := [for c in src.children(ty) if (
+            is_type(src.kind(c))
+            && src.kind(c) != REQUIREMENT_ROW
+        ) => c]
+        result := types.last()?
+        open := usize(src.token_span(src.direct_token(ty, L_PAREN)?).lo)
+        close := usize(src.token_span(src.direct_token(ty, R_PAREN)?).hi)
+        # One input needs a tuple's comma, before any comment after it.
+        inputs := if types.len() == 2 && src.direct_token(ty, COMMA).is_none():
+            end := usize(src.span(types[0]).hi)
+            "${src.text.slice(open, end)},${src.text.slice(end, close)}"
+        else:
+            src.text.slice(open, close)
+        row := match src.child(ty, REQUIREMENT_ROW):
+            .Some(r) => src.node_text(r)
+            .None => "\$()"
+        at := src.span(ty)
+        text := "impl ${name.word}[$inputs, ${src.node_text(result)}, $row]"
+        edits.push(Edit { lo: at.lo, hi: at.hi, text })
+    # A call of an `FnMut` value needs a writable binding.
+    if writes && src.direct_token(param, KW_MUT).is_none():
+        lo := src.span(param).lo
+        edits.push(Edit { lo, hi: lo, text: "mut " })
+    match name.import:
+        .Some(import) =>
+            place := use_insertion(&*src)
+            nl := place.newline
+            text := if place.after_use: "$nl$import" else: "$import$nl$nl"
+            edits.push(Edit { lo: u32(place.at), hi: u32(place.at), text })
+        .None => pass
+    .Some(edits)
+
+# A line's first byte and its leading spaces, for the line that holds `at`.
+fn line(src: &Src, at: u32) -> (usize, usize):
+    toks := &src.parse.tokens
+    row := toks.line_of(at)
+    (usize(toks.line_start[row]), usize(toks.line_indent[row]))
+
+# The edits that keep the reference's name and type in the closure `n`, and
+# make it borrow an owned copy captured there
+# (`ref.local.escape.fn-capture.fix-copy`). The binding hides the outer name
+# for every use in the closure.
+fn copy_edits(
+    src: &Src,
+    known: &CaptureFixes,
+    path: &List[usize],
+    n: usize,
+    l: u32,
+    name0: string,
+) -> List[Edit]?:
+    # The statement of a block that holds the closure.
+    let k = path.len()
+    while k > 0 && src.kind(path[k - 1]) != BLOCK:
+        k -= 1
+    if k == 0:
+        return .None
+    statement := if k == path.len(): n else: path[k]
+    let copy = "captured${n}_$l"
+    while known.words.contains(&copy):
+        copy = "${copy}_"
+    name := spelled(name0)
+    body := if src.kind(n) == BLOCK: n else: src.child(n, BLOCK)?
+    first := src.span(src.first_child(body)?)
+    at := src.span(statement)
+    toks := &src.parse.tokens
+    let (from, indented) = line(src, at.lo)
+    inline_ := usize(at.lo) - from > indented
+    let delta: usize = if inline_: 4 else: 0
+    indent := " ".repeat(indented + delta)
+    nl := use_insertion(src).newline
+    let mut edits: List[Edit] = []
+    binding := "$copy := *$name$nl$indent"
+    if inline_:
+        if k < 2:
+            return .None
+        colon := src.token_span(src.direct_token(path[k - 2], COLON)?)
+        edits.push(Edit { lo: colon.hi, hi: at.lo, text: "$nl$indent$binding" })
+        for row in toks.line_of(at.lo) + 1..toks.line_start.len():
+            lo := toks.line_start[row]
+            if lo >= at.hi:
+                break
+            # The bytes of a string are not the code's layout.
+            if toks.line_flags[row] & CONTINUES_STRING == 0:
+                edits.push(Edit { lo, hi: lo, text: "    " })
+    else:
+        edits.push(Edit { lo: at.lo, hi: at.lo, text: binding })
+    let (body_line, body_indent) = line(src, first.lo)
+    if usize(first.lo) - body_line == body_indent:
+        inner := " ".repeat(body_indent + delta)
+        edits.push(Edit { lo: first.lo, hi: first.lo, text: "$name := &$copy$nl$inner" })
+        return .Some(edits)
+    header := if src.kind(n) == BLOCK: path.last()? else: n
+    colon := src.token_span(src.direct_token(header, COLON)?)
+    wide := body_indent + delta + 4
+    least := indented + delta + 4
+    inner := " ".repeat(if wide > least: wide else: least)
+    edits.push(Edit { lo: colon.hi, hi: first.lo, text: "$nl$inner$name := &$copy$nl$inner" })
+    # What follows the body on its line goes to a line of its own.
+    end := src.span(body).hi
+    let (_, last) = src.span_tokens(body)
+    match src.tkind(last + 1):
+        .Some(kind) if [R_PAREN, R_BRACKET, R_BRACE, COMMA, KW_ELSE].contains(&kind) =>
+            lo := src.token_span(last + 1).lo
+            if toks.line_of(end) == toks.line_of(lo):
+                back := if kind == KW_ELSE && inline_: indented else: body_indent + delta
+                edits.push(Edit { lo: end, hi: lo, text: "$nl${" ".repeat(back)}" })
+        _ => pass
+    .Some(edits)

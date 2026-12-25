@@ -384,14 +384,14 @@ tests:
             # flow.loop.else.value
             ("    while stop(k):\n        break 1\n    else:\n        k\n", "taken"),
             ("    while stop(k):\n        pass\n    else:\n        2\n", "taken"),
-            ("    while stop(k):\n        break\n    else:\n        2\n", "refused"),
-            ("    while stop(k):\n        break 1\n    2\n", "refused"),
+            ("    while stop(k):\n        break\n    else:\n        2\n", "break-value-context"),
+            ("    while stop(k):\n        break 1\n    2\n", "break-value-context"),
             # flow.loop.else.type
-            ("    while stop(k):\n        break true\n    else:\n        2\n", "refused"),
+            ("    while stop(k):\n        break true\n    else:\n        2\n", "type-mismatch"),
             ("    v := while stop(k):\n        break 1\n    else:\n        k\n    v\n", "taken"),
             (
                 "    v := while stop(k):\n        break true\n    else:\n        k\n    1\n",
-                "refused",
+                "no-common-type",
             ),
             # The inner loop's `break` is its own.
             (

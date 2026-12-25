@@ -10,6 +10,7 @@
 ## Cost: the instructions and their operands, once.
 use std.collections.Set
 use pkg.check.default.DEFAULT
+use pkg.check.guards.is_twin
 use pkg.resolve.names.Names
 use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
@@ -26,7 +27,18 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.slots.{Operand, Use, operands}
-use pkg.tir.tag.{COERCE, DEFAULT_CALL, IF, MATCH, NEW_STRUCT, NEW_VARIANT, READ, STORE, SWITCH_TAG}
+use pkg.tir.tag.{
+    COERCE,
+    DEFAULT_CALL,
+    IF,
+    MATCH,
+    NEW_STRUCT,
+    NEW_VARIANT,
+    READ,
+    REF,
+    STORE,
+    SWITCH_TAG,
+}
 use pkg.tir.topo.{Topology, topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
@@ -107,15 +119,26 @@ fn used_values(
         moved: List::filled(b.len(), false),
         kept: List::filled(b.len(), false),
     }
+    let mut hidden = Hidden::of(b, &*u.names)
     let mut scratch: List[Operand] = []
     let mut ops: List[Use] = []
     let i = b.len()
     while i > 0:
         i -= 1
+        if b.tags[i] == READ && x.moved[i]:
+            hidden.passes(b, i)
         operands(b, i, &mut scratch, &mut ops)
         for op in &ops:
             v := usize(op.value)
             mutable := is_mut_ref(&u.names.pool, b.ty[v])
+            # A guard's view of a binding takes nothing.
+            if b.tags[i] == STORE && fills_twin(b, i):
+                continue
+            match hidden.stored(b, i):
+                .Some(moves) =>
+                    x.moved[v] = x.moved[v] || moves
+                    continue
+                .None => pass
             if b.tags[i] == COERCE:
                 # A conversion to a type that copies reborrows; another
                 # passes the value on.
@@ -141,6 +164,61 @@ fn used_values(
                         tag == IF || tag == SWITCH_TAG || tag == MATCH || x.moved[usize(owner)]
                 _ => false
     (x.moved, x.kept)
+
+# The locals that the checker made, each of which passes its value on: a store
+# into one moves the value where a read of it does, or where a reference lends
+# it whole, as a new object that holds the value (`hidden_reads_of`).
+struct Hidden:
+    # Whether the checker made each local.
+    made: List[bool]
+    # Those whose value moves, by the uses met so far.
+    moved: Set[u32] = Set::new()
+    # Where each is first read.
+    first: Map[u32, usize] = {}
+
+impl Hidden:
+    fn of(b: &Body, names: &Names) -> Hidden:
+        let mut out = Hidden {
+            made: [for name in &b.local_name => names.text(*name).starts_with("\$")],
+        }
+        if !out.made.contains(&true):
+            return out
+        for i in 0..b.len():
+            if b.tags[i] != READ && b.tags[i] != REF:
+                continue
+            match out.whole(b, i):
+                .Some(l) if b.tags[i] == REF => _ := out.moved.insert(l)
+                .Some(l) if !out.first.contains_key(&l) => out.first[l] = i
+                _ => pass
+        out
+
+    # The local of the checker's that the place of instruction `i` is.
+    fn whole(&self, b: &Body, i: usize) -> u32?:
+        p := view(b, b.a[i])
+        match p.local():
+            .Some(l) if self.made[usize(l)] && p.whole() => .Some(l)
+            _ => .None
+
+    # Notes that read `i` moves its value.
+    fn passes(&mut self, b: &Body, i: usize) -> void:
+        match self.whole(b, i):
+            .Some(l) => _ := self.moved.insert(l)
+            .None => pass
+
+    # Whether the value stored by `i` moves, where it goes into one of these.
+    # The instructions are met from the last, so a store with a read before
+    # it, in a loop, is taken to move.
+    fn stored(&self, b: &Body, i: usize) -> bool?:
+        if b.tags[i] != STORE:
+            return .None
+        l := self.whole(b, i)?
+        early := self.first.get(&l).is_some_and(fn(at: &usize): *at < i)
+        .Some(early || self.moved.contains(&l))
+
+fn fills_twin(b: &Body, i: usize) -> bool:
+    match view(b, b.a[i]).local():
+        .Some(l) => is_twin(b.local_flags[usize(l)])
+        .None => false
 
 impl['a] Uses['a]:
     # Whether instruction `i`, which consumes the `&mut` value `v`, reborrows
@@ -217,6 +295,17 @@ tests:
     it("finds a use after a move on each path"):
         judge(
             [
+                # A reference to a trait value is made of the reborrow.
+                (
+                    "ref.move.reborrow",
+                    "trait Say:\n    fn say(&mut self) -> void\n\nfn told(x: &mut dyn Say) -> void:\n    x.say()\n\nfn f[T < Say](x: &mut T) -> void:\n    told(x)\n    told(x)\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.use",
+                    "trait Say:\n    fn say(&mut self) -> void\n\nfn f[T < Say](x: &mut T, y: &mut T) -> void:\n    z := x\n    x.say()\n",
+                    "use-of-moved-value",
+                ),
                 (
                     "ref.move.use",
                     "fn f[T](x: T, c: bool) -> void:\n    if c:\n        take(x)\n    take(x)\n",
