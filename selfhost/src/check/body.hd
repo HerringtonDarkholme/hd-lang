@@ -541,6 +541,7 @@ pub fn check_module(
     for (def, node) in &bodies:
         if !m.open_results.contains(&def) && !ahead.contains(&def):
             out.push(check_one(m, def, node))
+    out.sort_by_key(fn(c): c.node)
     init := out.len()
     out.push(Checked { def: init_def, node: 0, body: init_body, kind: INIT, uses })
     # A name declared twice is one definition, whose item is one of the two
