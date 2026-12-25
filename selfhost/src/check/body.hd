@@ -293,6 +293,7 @@ use pkg.check.needs.{
 use pkg.check.results.{Bodies, Reads, drive, result_of, result_variance, unstated}
 use pkg.check.rows.pending.Pending
 use pkg.check.rows.keys.RowKeys
+use pkg.check.rounding.narrowed
 use pkg.check.rows.solve.Uses
 use pkg.check.skipped.Paths
 use pkg.check.promote.{
@@ -1238,7 +1239,8 @@ pub fn conclude(
 ) -> Checked:
     let mut taken = taken
     let (body, refusal) = outcome(m, def, checked, &mut taken)
-    if body.is_ok() && m.open_rows.contains(&def) && !m.used_rows.contains_key(&def):
+    told := body.is_ok() || !refusal.is_none()
+    if told && m.open_rows.contains(&def) && !m.used_rows.contains_key(&def):
         m.used_rows[def] = uses.clone()
     # Its callers read a type that none of them is to blame for.
     if !refusal.is_none() && m.open_results.contains(&def):
@@ -1292,12 +1294,17 @@ pub fn call_groups(
             out.push(group)
     out
 
+impl Checked:
+    ## Whether the port left the body to Rust hd: it has no error.
+    pub fn is_left(&self) -> bool:
+        self.body.is_err() && self.refusal.is_none()
+
 # Declines each body that needs the row of one that was declined.
 pub fn withdraw(out: &mut List[Checked]) -> void:
     let mut callers: Map[u32, List[usize]] = {}
     let mut failed: List[u32] = []
     for i in 0..out.len():
-        if out[i].body.is_err():
+        if out[i].is_left():
             failed.push(out[i].def)
         for e in &out[i].uses.edges:
             callers.get_or_insert(e.callee, []).push(i)
@@ -1314,8 +1321,16 @@ pub fn withdraw(out: &mut List[Checked]) -> void:
                 out[i].body = .Err("callee left to Rust")
                 failed.push(out[i].def)
 
+# How a type meets those before it: it joins them, has no common type with
+# them, or is one whose place needs no conversion.
+pub enum Meeting:
+    Joins
+    Apart
+    Known
+
 # A value where values join: its type, the instruction kept for its
-# conversion, the value and its node.
+# conversion, the value and its node. The items of a spread have no value
+# (`NONE`), and convert where the spread does.
 pub struct Joined:
     pub ty: u32
     pub slot: u32
@@ -2154,6 +2169,8 @@ impl Ck:
         layers := self.option_layers(joined)
         functions := callable(&self.names.pool.get(joined))
         for x in self.joins.remove(&var).unwrap_or([]):
+            if x.slot == NONE:
+                continue
             wraps := self.option_layers(x.ty) < layers
             widens := !wraps && self.infer.resolve(&mut self.names.pool, x.ty) != joined
             how := if wraps:
@@ -2238,22 +2255,36 @@ impl Ck:
         self.infer.rebind(&mut self.names.pool, var, full)
         .Ok(.Some(true))
 
-    # A value of type `got` that joins `var` (`Ck::join_value`). An optional
-    # layer is the one conversion between the types here.
+    # A value of type `got` that joins `var` (`Ck::join_value`).
     pub fn join_value(&mut self, v: u32, got: u32, var: u32, n: usize) -> Result[u32, Declined]:
+        match self.join_type(got, var, n)?:
+            .Known => return .Ok(v)
+            .Apart => return stand_in(self, v, var, n)
+            .Joins => pass
+        slot := self.b.reserve()
+        self.b.body.ty[usize(slot)] = got
+        syn := self.syn(n)
+        match self.joins.get_mut(&var):
+            .Some(values) => values.push(Joined { ty: got, slot, value: v, syn })
+            .None => pass
+        .Ok(slot)
+
+    # Joins the type `got` of the value or the spread's items at `n` to
+    # `var`. An optional layer is the one conversion between the types here.
+    pub fn join_type(&mut self, got: u32, var: u32, n: usize) -> Result[Meeting, Declined]:
         # A place reports once: after a value that does not join, the others
         # are not compared.
         if self.unjoined.contains(&var):
-            return stand_in(self, v, var, n)
+            return .Ok(.Apart)
         # What an error left without a type joins any other.
         if spoiled(self, var):
-            return .Ok(v)
+            return .Ok(.Known)
         if spoiled(self, got):
             if self.is_open(var):
                 _ := self.infer.unify(&mut self.names.pool, var, u32(POISON))
-            return .Ok(v)
+            return .Ok(.Known)
         if settles(self, var, got):
-            return .Ok(v)
+            return .Ok(.Known)
         # The first value solves the variable. One still open is aliased
         # rather than bound, so a later widening leaves its own type alone.
         let first: u32? = match self.shape(var):
@@ -2272,7 +2303,7 @@ impl Ck:
         if failed:
             no_common_type(self, got, var, n)?
             _ := self.unjoined.insert(var)
-            return stand_in(self, v, var, n)
+            return .Ok(.Apart)
         # Types that hold references of two kinds may unify to either
         # (`types.lct.conversions`).
         a := self.infer.resolve(&mut self.names.pool, got)
@@ -2286,7 +2317,7 @@ impl Ck:
             if met.is_none() || (!whole && met != .Some(into)):
                 no_common_type(self, a, b, n)?
                 _ := self.unjoined.insert(var)
-                return stand_in(self, v, var, n)
+                return .Ok(.Apart)
             for t in met:
                 if whole && t != b:
                     self.infer.rebind(&mut self.names.pool, var, t)
@@ -2297,17 +2328,11 @@ impl Ck:
                 if !top && self.option_layers(a) == 0:
                     no_common_type(self, a, b, n)?
                     _ := self.unjoined.insert(var)
-                    return stand_in(self, v, var, n)
+                    return .Ok(.Apart)
                 union_rows(self, var, (a, b))?
             else if self.option_arg(a) != .Some(b) && self.option_arg(b) != .Some(a):
                 return .Err("functions without a common type")
-        slot := self.b.reserve()
-        self.b.body.ty[usize(slot)] = got
-        syn := self.syn(n)
-        match self.joins.get_mut(&var):
-            .Some(values) => values.push(Joined { ty: got, slot, value: v, syn })
-            .None => pass
-        .Ok(slot)
+        .Ok(.Joins)
 
     # A value of type `got`, of the node `n`, where `want` is expected
     # (`Ck::coerce`): one type, a writable reference as a read-only one, or
@@ -4442,6 +4467,9 @@ impl Ck:
             let (v, t) = match op:
                 .Some(v) => v
                 .None => self.expr(base, .None)?
+            if bound:
+                # A value of the method holds the reference as it is written.
+                return .Ok((c, v, outer))
             let (held, _) = self.deref(v, t, self.syn(base))
             return .Ok((c, held, outer))
         # Whether the method takes the reference as any other value: it is one
@@ -4458,6 +4486,8 @@ impl Ck:
                             return .Err(no_method(self, vt, name, n, true))
                         whole = true
                         own
+                    .Err(why) if why == PROMOTED =>
+                        return part_receiver(self, (base, op), vt, name, written, n)
                     other => other?
         let c = Member { ...looked, written }
         name_used(self, c.def, name)
@@ -4988,7 +5018,8 @@ impl Ck:
     fn wants_rest(&self, want: u32?) -> bool:
         let .Some(w) = want else:
             return false
-        match self.names.pool.product_parts(self.shallow(w)):
+        t := self.shallow(w)
+        match self.names.pool.product_parts(t):
             .Some((elems, rest)) => elems.is_empty() && rest != NONE
             .None => false
 
@@ -6641,7 +6672,7 @@ impl Ck:
         let value = f64::from_bits(bits)
         if subject == u32(F32):
             text := self.literals.last().map(fn(x): x.text).unwrap_or("")
-            value = f64(narrowed(text, bits)?)
+            value = f64(narrowed(text, bits).ok_or("float literal")?)
         if value == 0.0:
             return .Ok("f0")
         signed := if negative: -value else: value
@@ -7045,7 +7076,7 @@ impl Ck:
                 if t == u32(F32):
                     # The decimal text converts to the final width at once,
                     # so the constant is rounded once.
-                    value = f64(narrowed(x.text, bits)?).copysign(value)
+                    value = f64(narrowed(x.text, bits).ok_or("float literal")?).copysign(value)
                     self.b.body.consts[at] = (open, value.to_bits())
                 if !value.is_finite():
                     out_of_range(self, &x, t)
@@ -7191,20 +7222,6 @@ impl Ck:
 pub let SIGNED_BITS: List[u32] = [7, 15, 31, 63]
 pub let UNSIGNED_BITS: List[u32] = [8, 16, 32, 64, 32]
 
-# The `f32` nearest to the decimal `text`, whose nearest `f64` has the
-# magnitude `bits`. Declines the one that `f32.parse` may round twice: it
-# rounds the nearest `f64`, which is wrong only when that lies halfway between
-# two `f32`s.
-fn narrowed(text: string, bits: u64) -> Result[f32, Declined]:
-    let .Ok(narrow) = text.parse::[f32]() else:
-        return .Err("float literal")
-    read := f64::from_bits(bits).abs()
-    near := f64(narrow)
-    step := if read > near: narrow.to_bits() + 1 else: narrow.to_bits().wrapping_sub(1)
-    if read != near && (read - near).abs() == (f64(f32::from_bits(step)) - read).abs():
-        return .Err("float literal halfway between two")
-    .Ok(narrow)
-
 # Whether the literal `bits`, one `below` zero or not, fits primitive `t`.
 pub fn fits(t: u32, bits: u64, below: bool) -> bool:
     if t >= u32(CHAR) || is_float(u8(t)):
@@ -7336,14 +7353,16 @@ tests:
         assert_equal(at("k", "u64"), "index by a u64")
         assert_equal(at("k", "i32"), "type-mismatch")
 
-    it("reads a reference that is an operand, and leaves a contextual left one"):
+    it("reads a reference that is an operand, and types a contextual left one"):
         of := fn(e: string) -> string:
             verdict("fn f(a: &i32, b: &mut i32, c: i32) -> bool:\n    $e\n")
         assert_equal(of("a == c"), "taken")
         assert_equal(of("a < b"), "taken")
         assert_equal(of("c + a * b > 0"), "taken")
         assert_equal(of("a == true"), "type-mismatch")
-        assert_equal(of(".None == c"), "contextual left operand")
+        # The left one is of the right one's optional type, which this std
+        # has no `Eq` for.
+        assert_equal(of(".None == c"), "unsatisfied-trait-bound")
 
     it("checks a method that differs from the trait's by its own signature"):
         for (method, says) in [

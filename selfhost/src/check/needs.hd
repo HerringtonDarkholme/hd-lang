@@ -767,7 +767,8 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     # The other body of each `@cfg` pair that writes no row.
     let mut others: List[usize] = []
     for i in 0..out.len():
-        if out[i].body.is_ok() && m.open_rows.contains(&out[i].def):
+        # One with an error has the row of what it used before that.
+        if !out[i].is_left() && m.open_rows.contains(&out[i].def):
             if !seen.insert(out[i].def):
                 others.push(i)
                 continue
@@ -781,7 +782,8 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
             .Some(list) =>
                 rows[group[k]] = list[k]
                 out[at[k]].row = list[k]
-            .None => out[at[k]].body = .Err("key that grows without end")
+            .None if out[at[k]].body.is_ok() => out[at[k]].body = .Err("key that grows without end")
+            .None => pass
         out[at[k]].uses = replace(&mut uses[k], Uses {})
     if found.is_none():
         withdraw(out)
