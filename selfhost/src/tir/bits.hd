@@ -336,6 +336,25 @@ impl BitArena:
             n = self.kids[usize(n) * FAN + ((k >> (STEP * level)) & (FAN - 1))]
         self.cells[usize(n)]
 
+    ## Whether two sets have the same bits. Cost: what they do not share,
+    ## up to the first difference.
+    pub fn same(&mut self, a: u32, b: u32) -> bool:
+        self.alike(a, b, self.depth)
+
+    fn alike(&mut self, a: u32, b: u32, level: usize) -> bool:
+        self.work += 1
+        if a == b:
+            return true
+        # A set with no bit or every bit is always its shared node.
+        if a <= FULL || b <= FULL:
+            return false
+        if level == 0:
+            return self.cells[usize(a)] == self.cells[usize(b)]
+        for k in 0..FAN:
+            if !self.alike(self.kids[usize(a) * FAN + k], self.kids[usize(b) * FAN + k], level - 1):
+                return false
+        true
+
     ## The number of state `at`'s set, for a use before the state changes.
     pub fn set_of(&self, at: usize) -> u32:
         self.slots[at]
@@ -452,6 +471,13 @@ tests:
             _ := s.union(c, b)
             agree(&s, c, &[for k in 0..bits => x[k] || y[k]])
             assert(!s.union(c, a), "a set grew by its own part")
+            e := s.alloc()
+            for k in 0..bits:
+                s.set(e, u32(k), x[k])
+            assert(s.same(s.set_of(e), s.set_of(a)), "equal sets built apart")
+            s.set(e, u32(bits / 2), !x[bits / 2])
+            assert(!s.same(s.set_of(e), s.set_of(a)), "sets a bit apart")
+            s.free(e)
             held := s.hold(b)
             s.copy(c, a)
             s.subtract(c, held)
