@@ -209,8 +209,9 @@ pub(crate) struct Session {
 #[derive(Default)]
 struct Instances {
     all: Vec<Instance>,
-    /// The instance each unit belongs to, once one took a job of it.
-    homes: HashMap<UnitId, usize>,
+    /// The instances that took a job of each unit, in order: the first has
+    /// its build, and a later one what it built for its own jobs.
+    homes: HashMap<UnitId, Vec<usize>>,
     /// The run's first failure of an instance, which ends the others'
     /// work too: no job starts after it.
     failed: Option<NotImplemented>,
@@ -408,11 +409,11 @@ impl Session {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// An instance for a job of `unit`, which belongs to it from now on, or
-    /// for a job of no unit. A unit's first job takes the instance `near`
-    /// where that waits for work, else another that does, else a new one,
-    /// and waits only when the run holds as many as it may. cost: a look at
-    /// each instance per job.
+    /// An instance for a job of `unit`, or for a job of no unit: the first
+    /// free one of those that worked on the unit before, the instance
+    /// `near`, any other, else a new one. It waits only when the run holds
+    /// as many as it may and all of them work, so a unit's large job never
+    /// holds up its small ones. cost: a look at each instance per job.
     ///
     /// # Errors
     /// An instance failed, or this thread answers a job's request now.
@@ -432,21 +433,23 @@ impl Session {
                 return Err(NotImplemented::bug(Stage::UnitIface, what.to_owned()));
             }
             let free = |at: &usize| instances.all[*at].serving.is_none();
-            let at = match unit.and_then(|unit| instances.homes.get(&unit)) {
-                Some(home) => Some(*home).filter(free),
-                None => near
-                    .filter(free)
-                    .or_else(|| (0..instances.all.len()).find(free))
-                    .or_else(|| {
-                        (instances.all.len() < self.most).then(|| {
-                            instances.all.push(Instance::default());
-                            instances.all.len() - 1
-                        })
-                    }),
-            };
+            let homes = unit.and_then(|unit| instances.homes.get(&unit));
+            let at = (homes.into_iter().flatten().copied())
+                .chain(near)
+                .chain(0..instances.all.len())
+                .find(free)
+                .or_else(|| {
+                    (instances.all.len() < self.most).then(|| {
+                        instances.all.push(Instance::default());
+                        instances.all.len() - 1
+                    })
+                });
             if let Some(at) = at {
                 if let Some(unit) = unit {
-                    instances.homes.insert(unit, at);
+                    let homes = instances.homes.entry(unit).or_default();
+                    if !homes.contains(&at) {
+                        homes.push(at);
+                    }
                 }
                 let instance = &mut instances.all[at];
                 instance.serving = Some(here);

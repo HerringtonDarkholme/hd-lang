@@ -622,7 +622,7 @@ The driver's jobs, each the answer to `next`:
 | `goal uses`, then a unit | what its uses report (`use_diags`), for an interface the run reused |
 | `goal paths`, then a unit | which of its use paths name no module, for a unit the run does not build |
 | `goal hints`, then a unit of all std's modules | nothing; it tells std's import index (`index`), for the Rust checker's hints |
-| `goal bodies`, then a unit | the check stage only: the unit's function bodies ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
+| `goal bodies`, then modules of a unit | the check stage only: the function bodies of those modules ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
 | `goal module`, then a unit of one module | that module, private items and all, for the Rust checks (`ModOut`) |
 
 A unit is a bundle's lines (`hd_driver`'s `unit_stage.rs`): each module's
@@ -637,6 +637,7 @@ flag `0` or `1`:
 | `source M` | module `M`'s file: byte 0 and its text, to parse; 1 and its text, to parse and tell (`parsed`); or 2 and the parse another instance made (`hd_syntax::columns::write_file`). A `syntax` job's is its only file, asked for as `source -` |
 | `parsed M`, a line, then every column | nothing: the parse `source` wanted told |
 | `index`, a line, then the rows | nothing: std's import index, which the job built |
+| `modules` | a line for each module of the program: its path, its unit, the unit's `rank`, and what the next row's `usable`, `test` and `published` say of it. A stage asks once and then answers these itself. Empty in a run that records what each unit asked |
 | `unit M`, `usable M`, `test M`, `published M`, `outside M` | what the project says of module `M`: its unit, whether a `use` may name it, whether it is test code, whether its parent publishes it, and the file outside the source root that would be it |
 | `iface U` | whether unit `U` has an interface that the job's unit may read: one its uses lead to, or for `goal bodies` one the language's do. Any other may be built by now or not, so the answer is no |
 | `interface U` | its item blob, private, looping and broken names, module uses, modules and deep hash |

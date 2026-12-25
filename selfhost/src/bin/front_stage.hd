@@ -15,7 +15,7 @@ pub fn main() -> void $ Compiler:
     let asks: *mut Asks = box(no_asks())
     let mut front = new_front(
         compiler,
-        fn(unit, built, store): checked_bodies(unit, built, store, asks)
+        fn(unit, built, parts, store): checked_bodies(unit, built, parts, store, asks)
     )
     while true:
         job := front.driver.next()

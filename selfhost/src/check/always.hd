@@ -4,8 +4,9 @@
 ## requirement row, and its body registers no cleanup, makes no closure and
 ## provides nothing. No cycle of calls runs through such functions alone.
 ##
-## A call within a cycle is within one unit, so a unit's bodies decide its
-## functions.
+## A call within a cycle is within one unit, and each call from a module into
+## the next is of a marked function that is public there, so the bodies of the
+## unit's modules with such a function decide them all.
 ##
 ## Cost: one pass over the bodies of the marked functions, and one walk over
 ## the calls between them.
@@ -28,14 +29,17 @@ struct Marked:
     at: Span
     bad: bool
 
-## The errors of the marked functions of the unit `u`, whose modules have
-## the bodies `modules`, in source order, and why the port leaves one.
-pub fn always_errors(u: *mut Unit, modules: &List[&List[Checked]]) -> (Diags, List[string]):
+## The errors of the marked functions `sites` of the unit `u`, each with its
+## decorator, whose modules have the bodies `modules`, in source order, and why
+## the port leaves one. `sites` has every function that a cycle runs through.
+pub fn always_errors(
+    u: *mut Unit,
+    sites: List[(u32, Span)],
+    modules: &List[&List[Checked]],
+) -> (Diags, List[string]):
     let mut errors = Diags::new()
     let mut left: List[string] = []
-    let mut marked: List[Marked] = []
-    for (def, at) in &u.inline_sites:
-        marked.push(Marked { def: *def, at: *at, bad: false })
+    let mut marked: List[Marked] = [for (def, at) in sites => Marked { def, at, bad: false }]
     marked.sort_by_key(fn(x): (x.at.file, x.at.lo))
     let mut index: Map[u32, usize] = {}
     for k in 0..marked.len():
@@ -138,7 +142,8 @@ tests:
         for (source, want) in cases:
             text := "$head$source"
             let (u, bodies) = std_bodies(text)
-            let (errors, left) = always_errors(u, &[&bodies])
+            sites := [for (def, at) in &u.inline_sites => (*def, *at)]
+            let (errors, left) = always_errors(u, sites, &[&bodies])
             let mut got: List[string] = []
             for d in &errors.rows:
                 line := text.slice(0, usize(d.span.lo)).split("\n").count() - 1

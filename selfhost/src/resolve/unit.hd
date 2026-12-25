@@ -413,6 +413,7 @@ pub fn build_unit(unit: &mut UnitIn, store: *mut Store) -> UnitOut:
         reread_uses(u.r, store, &s.uses[k], seen)
         if unit.mods[k].with_tests:
             reread_uses(u.r, store, &test_use_decls(unit.mods[k].src, &unit.mods[k].roots), seen)
+    u.built = true
     UnitOut {
         modules: items,
         scopes: m.scopes,

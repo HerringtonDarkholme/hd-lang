@@ -12,6 +12,14 @@ use pkg.syntax.parser.MAX_CHAIN_LINKS
 let TEXT: u8 = 0
 let WANTED: u8 = 1
 
+# What the driver's table has of a module: the answers to the questions about
+# it, as words.
+struct ModuleRow:
+    unit: string
+    usable: string
+    test: string
+    published: string
+
 ## The driver, asked with a line of words. The answer is read back in a
 ## second call, once the list that takes it has its length.
 pub struct Driver:
@@ -22,6 +30,12 @@ pub struct Driver:
     files: Map[string, *File] = {}
     # Std's import index, once a hint made this run build it.
     index: (*ImportIndex)? = .None
+    # The program's modules, and the place of each unit, once a unit asked
+    # about one: thousands of questions a run are about them, and each that
+    # leaves the stage waits for the driver's thread. A run that records what
+    # its units ask gives no table.
+    modules: Map[string, *ModuleRow]? = .None
+    ranks: Map[string, string] = {}
 
 pub fn new_driver(compiler: *mut dyn Compiler) -> *mut Driver:
     box(Driver { compiler })
@@ -31,6 +45,41 @@ impl Driver:
         let mut into = List::filled(self.compiler.ask(&request.to_utf8()), u8(0))
         self.compiler.answer(&mut into)
         into
+
+    # What the table says to `question` about `key`: `.None` for a question
+    # that it does not answer.
+    fn known(&mut self, question: string, key: string) -> string?:
+        flag := question == "usable" || question == "test"
+        if !flag && question != "unit" && question != "published" && question != "rank":
+            return .None
+        # What the table says of a module that it does not have.
+        gone := if flag: "0" else: "-"
+        if self.modules.is_none():
+            self.modules = .Some(self.table())
+        let .Some(modules) = &self.modules else:
+            return .None
+        if modules.is_empty():
+            return .None
+        if question == "rank":
+            return .Some(self.ranks.get(&key).copied().unwrap_or(gone))
+        let .Some(row) = modules.get(&key) else:
+            return .Some(gone)
+        .Some(
+            match question:
+                "unit" => row.unit
+                "usable" => row.usable
+                "test" => row.test
+                _ => row.published
+        )
+
+    fn table(&mut self) -> Map[string, *ModuleRow]:
+        let mut out: Map[string, *ModuleRow] = {}
+        for line in string::from_utf8_lossy(self.read("modules")).split("\n"):
+            w := [for word in line.split(" ") => word]
+            if w.len() == 6:
+                out[w[0]] = box(ModuleRow { unit: w[1], usable: w[3], test: w[4], published: w[5] })
+                self.ranks[w[1]] = w[2]
+        out
 
     # Tells the compiler `what`, and gives it `body`.
     fn tell(&mut self, what: string, body: &List[u8]) -> void:
@@ -59,7 +108,9 @@ impl Questions for Driver:
         file
 
     fn ask(&mut self, question: string, key: string) -> string:
-        string::from_utf8_lossy(self.read("$question $key"))
+        match self.known(question, key):
+            .Some(answer) => answer
+            .None => string::from_utf8_lossy(self.read("$question $key"))
 
     fn interface(&mut self, key: string) -> List[u8]:
         self.read("interface $key")
