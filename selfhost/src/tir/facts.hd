@@ -20,7 +20,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.slots.{Operand, slots}
-use pkg.tir.tag.{CALL_VALUE, CLOSURE, READ, REF, STORE}
+use pkg.tir.tag.{BLOCK, BREAK, CALL_VALUE, CLOSURE, READ, REF, SCOPE, STORE}
 use pkg.tir.topo.{PlaceView, view}
 use pkg.types.intern.NONE
 
@@ -191,3 +191,23 @@ pub fn recursive_bindings(b: &Body) -> RecursiveBindings:
 impl RecursiveBindings:
     pub fn capture_mode(&self, local: u32, mode: u8) -> u8:
         if shares(mode) && self.recursive[usize(local)]: CAP_COPY else: mode
+## The value of each scope with exactly one producing exit, or `NONE`:
+## instructions after that exit need not define its result.
+pub fn scope_forwarders(b: &Body) -> List[u32]:
+    n := b.len()
+    let mut counts: List[u32] = List::filled(n, 0)
+    let mut values: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        if b.tags[i] == BREAK:
+            blk := usize(b.label_inst.get(usize(b.a[i])).unwrap_or(NONE))
+            if blk < n:
+                counts[blk] += 1
+                values[blk] = b.b[i]
+    let mut out: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        if b.tags[i] != SCOPE || b.record_len(b.b[i]) != 0:
+            continue
+        blk := usize(b.a[i])
+        if counts.get(blk) == .Some(1) && b.tags[blk] == BLOCK && b.b[blk] == NONE:
+            out[i] = values[blk]
+    out
