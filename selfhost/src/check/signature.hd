@@ -211,34 +211,26 @@ tests:
         why := "this row pattern lists two row parameters that no other parameter fixes"
         two := "f: fn() -> void \$ A + B"
         judge(
-            [for (item, line, rest) in [
-                ("fn f[\$ A, \$ B]($two) -> void: pass", 9, ""),
-                ("fn f[\$ A](f: fn() -> void \$ A + Db) -> void: pass", 0, ""),
+            [for (item, line) in [
+                ("fn f[\$ A, \$ B]($two) -> void: pass", 9),
+                ("fn f[\$ A](f: fn() -> void \$ A + Db) -> void: pass", 0),
                 # `req.row.least.ambiguous.reported`: the parameter itself.
-                ("fn f[\$ A, \$ B](\n    n: i32,\n    $two,\n) -> void: pass", 11, ""),
+                ("fn f[\$ A, \$ B](\n    n: i32,\n    $two,\n) -> void: pass", 11),
                 # Another parameter fixes one (`req.row.least.fixed`), before
                 # it or after it, or through a third.
-                ("fn f[\$ A, \$ B](a: fn() -> void \$ A, $two) -> void: pass", 0, ""),
-                ("fn f[\$ A, \$ B]($two, b: fn() -> void \$ B) -> void: pass", 0, ""),
+                ("fn f[\$ A, \$ B](a: fn() -> void \$ A, $two) -> void: pass", 0),
+                ("fn f[\$ A, \$ B]($two, b: fn() -> void \$ B) -> void: pass", 0),
                 (
                     "fn f[\$ A, \$ B, \$ C]($two, g: fn() -> void \$ B + C, h: fn() -> void \$ C) -> void: pass",
                     0,
-                    "",
                 ),
                 # The pattern of a part of a parameter's type.
-                ("fn f[\$ A, \$ B](f: (i32, fn() -> void \$ A + B)) -> void: pass", 9, ""),
-                ("fn f[\$ A, \$ B](f: Of[\$ A + B]) -> void: pass", 9, ""),
-                # One that such a part fixes is rejected by Rust hd alone.
-                (
-                    "fn f[\$ A, \$ B](a: Of[\$ A], $two) -> void: pass",
-                    0,
-                    "left $code: a parameter fixed inside another's type",
-                ),
+                ("fn f[\$ A, \$ B](f: (i32, fn() -> void \$ A + B)) -> void: pass", 9),
+                ("fn f[\$ A, \$ B](f: Of[\$ A + B]) -> void: pass", 9),
+                # One that such a part fixes.
+                ("fn f[\$ A, \$ B](a: Of[\$ A], $two) -> void: pass", 0),
                 # A method, and one without a body.
-                ("impl S:\n    fn f[\$ A, \$ B](&self, $two) -> void: pass", 10, ""),
-                ("trait T:\n    fn f[\$ A, \$ B](&self, $two) -> void", 10, ""),
-            ] => (
-                "$head$item\n",
-                if line != 0: ["$code $line $why"] else if rest != "": [rest] else: []
-            )]
+                ("impl S:\n    fn f[\$ A, \$ B](&self, $two) -> void: pass", 10),
+                ("trait T:\n    fn f[\$ A, \$ B](&self, $two) -> void", 10),
+            ] => ("$head$item\n", if line != 0: ["$code $line $why"] else: [])]
         )
