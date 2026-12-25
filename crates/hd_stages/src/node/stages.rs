@@ -174,8 +174,8 @@ impl StageRunner for NodeStages {
         Ok(running)
     }
 
-    fn format(&self) -> Result<Box<dyn Front>, String> {
-        self.jobs(Program::Format)
+    fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
+        self.jobs(program)
     }
 }
 

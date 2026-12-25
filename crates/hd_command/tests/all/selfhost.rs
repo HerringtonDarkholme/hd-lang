@@ -178,7 +178,11 @@ fn a_program_checks_through_the_ported_syntax_as_through_the_rust_one() {
     assert!(calls > 1, "{report}");
     assert_eq!(counter(&report, "stage_declined"), 0, "{report}");
     // The source in, and the 13 token and 7 tree columns out, for each file.
-    assert_eq!(counter(&report, "stage_copies"), calls * 21, "{report}");
+    // Then the program that words the report asks for its job, takes it,
+    // gives the text, and asks for the next.
+    let report_copies = 4;
+    let copies = calls * 21 + report_copies;
+    assert_eq!(counter(&report, "stage_copies"), copies, "{report}");
 }
 
 /// The emit stage makes a link's units in one call, in a dev and a release

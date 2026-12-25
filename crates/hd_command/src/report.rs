@@ -1,10 +1,16 @@
 //! How `hd` reports: the diagnostic records of `hd_driver::diagnostics`,
 //! which the playground shares, written as text or JSON lines to the
-//! command's stream, and the JSON summary (`cli.json.summary.*`).
+//! command's stream, and the JSON summary (`cli.json.summary.*`). An hd
+//! program words them, `selfhost/src/diag`; this side sends it the records
+//! and picks the stream.
 
-use std::fmt::Write as _;
+use std::sync::{Mutex, PoisonError};
 
+use hd_base::wire::Writer;
+use hd_driver::diagnostics::encode;
 pub(crate) use hd_driver::diagnostics::{Diag, Edit, Fix, from_output, quote};
+
+use crate::stage_jobs::Jobs;
 
 /// Renames the files of diagnostics and their fix-its, as a package with
 /// another source root names them on disk (`DiskSources::display`).
@@ -24,17 +30,148 @@ pub(crate) fn relocate(diags: &mut [Diag], display: impl Fn(&str) -> String) {
     }
 }
 
+/// The jobs of `selfhost/src/diag/jobs.hd`, which says what each holds.
+const LINES: u8 = 0;
+const SUMMARY: u8 = 1;
+const CHECK: u8 = 2;
+const FIX: u8 = 3;
+
+/// The program that words this command's report, `selfhost/src/diag`,
+/// started by the first thing to report.
+static WORDS: Mutex<Jobs> = Mutex::new(reporter());
+
+/// One such program. A fix has its own, since the checks it asks for may
+/// report.
+const fn reporter() -> Jobs {
+    Jobs::new("reporter", crate::selfhost::start_reporter)
+}
+
+/// The text of `job`, and whether it says that an error is left.
+///
+/// cost: the text, and [`Jobs::serve`]'s: the first job loads an image.
+fn words(
+    jobs: &mut Jobs,
+    job: Writer,
+    answer: &mut dyn FnMut(&str) -> Vec<u8>,
+) -> Result<(String, bool), String> {
+    let [text, failed, ..] = jobs.serve(job.bytes, answer)?;
+    let text = text.ok_or_else(|| jobs.failed("it gave no text"))?;
+    let text = String::from_utf8(text).map_err(|e| jobs.failed(&e.to_string()))?;
+    Ok((text, failed.is_some()))
+}
+
+/// The text of a job that asks nothing. `hd` that cannot run the program
+/// still says what is wrong, on standard error and in `plain` words, and why
+/// they are plain.
+fn told(job: Writer, plain: impl FnOnce() -> String) -> String {
+    let mut jobs = WORDS.lock().unwrap_or_else(PoisonError::into_inner);
+    match words(&mut jobs, job, &mut |_| Vec::new()) {
+        Ok((text, _)) => text,
+        Err(why) => {
+            eprintln!("{}error: {why}", plain());
+            String::new()
+        }
+    }
+}
+
+fn job(kind: u8) -> Writer {
+    let mut job = Writer::default();
+    job.u8(kind);
+    job
+}
+
+fn number(job: &mut Writer, value: Option<usize>) {
+    job.u8(value.is_some().into());
+    if let Some(value) = value {
+        job.u64(value as u64);
+    }
+}
+
+/// What the text of `d` says, for telling two texts apart: neither where its
+/// spans end nor what its fix-its write.
+pub(crate) fn said(d: &Diag) -> Vec<u8> {
+    let mut d = d.clone();
+    (d.end_line, d.end_column) = (None, None);
+    for label in &mut d.labels {
+        (label.end_line, label.end_column) = (None, None);
+    }
+    for fix in &mut d.fixes {
+        fix.exact = false;
+        fix.edits.clear();
+    }
+    encode(&[d])
+}
+
+/// The messages of `diags`, for a report that cannot be worded.
+fn messages(diags: &[Diag]) -> String {
+    let mut out = String::new();
+    for d in diags {
+        out.push_str(&d.message);
+        out.push('\n');
+    }
+    out
+}
+
+/// The JSON lines of `diags`, or their text lines, each with its end.
+///
+/// cost: nothing for no diagnostic; else their text, once each way.
+pub(crate) fn lines(diags: &[Diag], json: bool) -> String {
+    if diags.is_empty() {
+        return String::new();
+    }
+    let mut lines = job(LINES);
+    lines.u8(json.into());
+    lines.bytes.extend(encode(diags));
+    told(lines, || messages(diags))
+}
+
+/// The text report of `hd check` and `hd lint` (`cli.check.*`): each
+/// diagnostic, or `by_file` one line for each severity, file and code, and
+/// no more after `max_errors` errors.
+///
+/// cost: nothing for no diagnostic, the common case of a warm check; else
+/// their text, once each way.
+pub(crate) fn check(diags: &[Diag], by_file: bool, max_errors: Option<usize>) -> String {
+    if diags.is_empty() {
+        return "check result: ok.\n".to_owned();
+    }
+    let mut check = job(CHECK);
+    check.u8(by_file.into());
+    number(&mut check, max_errors);
+    check.bytes.extend(encode(diags));
+    told(check, || messages(diags))
+}
+
+/// Fixes the package of `files`, each its shown name and text, for `hd check
+/// --fix`, or with `lint` for `hd lint --fix`: what to print, and whether an
+/// error is left. `package` answers the checks and the writes the fix asks
+/// for.
+///
+/// cost: the texts and the report, once each way, and the checks.
+pub(crate) fn fix(
+    lint: bool,
+    files: &[(String, String)],
+    package: &mut dyn FnMut(&str) -> Vec<u8>,
+) -> Result<(String, bool), String> {
+    let mut fix = job(FIX);
+    fix.u8(lint.into());
+    fix.len_of(files);
+    for (name, text) in files {
+        fix.str(name);
+        fix.str(text);
+    }
+    words(&mut reporter(), fix, package)
+}
+
 /// The counts of a JSON summary (`cli.json.summary.common-fields`).
 #[derive(Default)]
 pub(crate) struct Summary {
     pub(crate) errors: usize,
     pub(crate) warnings: usize,
-    pub(crate) passed: usize,
-    pub(crate) failed: usize,
-    pub(crate) ignored: usize,
+    /// The passed, failed and ignored tests, of every command but a check.
+    pub(crate) tests: Option<[usize; 3]>,
     pub(crate) status: u8,
-    /// Check/lint work count (`cli.json.summary.modules-checked`); its presence
-    /// also identifies summaries without test outcomes.
+    /// Check/lint work count (`cli.json.summary.modules-checked`).
     pub(crate) modules_checked: Option<usize>,
 }
 
@@ -49,24 +186,18 @@ impl Summary {
         }
     }
 
-    pub(crate) fn json(&self) -> String {
-        let mut s = format!(
-            "{{\"kind\":\"summary\",\"errors\":{},\"warnings\":{}",
-            self.errors, self.warnings
-        );
-        if self.modules_checked.is_none() {
-            let _ = write!(
-                s,
-                ",\"passed\":{},\"failed\":{},\"ignored\":{}",
-                self.passed, self.failed, self.ignored
-            );
+    /// Its JSON line.
+    pub(crate) fn line(&self) -> String {
+        let mut summary = job(SUMMARY);
+        summary.u64(self.errors as u64);
+        summary.u64(self.warnings as u64);
+        summary.u8(self.tests.is_some().into());
+        for n in self.tests.iter().flatten() {
+            summary.u64(*n as u64);
         }
-        let _ = write!(s, ",\"status\":{}", self.status);
-        if let Some(n) = self.modules_checked {
-            let _ = write!(s, ",\"modules_checked\":{n}");
-        }
-        s.push('}');
-        s
+        summary.u8(self.status);
+        number(&mut summary, self.modules_checked);
+        told(summary, String::new)
     }
 }
 
@@ -102,38 +233,34 @@ impl Reporter {
         }
     }
 
-    /// Writes one JSON line, or in text mode one text line, to the stream
-    /// of this command's JSON (text always goes to standard error).
-    fn line(&self, json: &str) {
+    /// Writes whole lines to the stream of this command's JSON; text always
+    /// goes to standard error.
+    fn write(&self, lines: &str) {
         if self.to_stderr || !self.json {
-            eprintln!("{json}");
+            eprint!("{lines}");
         } else {
-            println!("{json}");
+            print!("{lines}");
         }
     }
 
     pub(crate) fn diag(&mut self, d: &Diag) {
-        if d.is_error() {
-            self.errors += 1;
-        } else {
-            self.warnings += 1;
-        }
-        self.line(&if self.json { d.json() } else { d.text() });
+        self.diags(std::slice::from_ref(d));
     }
 
     /// Each diagnostic in order; whether any is an error.
     pub(crate) fn diags(&mut self, ds: &[Diag]) -> bool {
-        for d in ds {
-            self.diag(d);
-        }
-        ds.iter().any(Diag::is_error)
+        let errors = ds.iter().filter(|d| d.is_error()).count();
+        self.errors += errors;
+        self.warnings += ds.len() - errors;
+        self.write(&lines(ds, self.json));
+        errors > 0
     }
 
     /// A JSON line that is no diagnostic, such as a test object; nothing in
     /// text mode.
     pub(crate) fn json_line(&self, json: &str) {
         if self.json {
-            self.line(json);
+            self.write(&format!("{json}\n"));
         }
     }
 
@@ -151,7 +278,7 @@ impl Reporter {
             return self.fail(message);
         }
         self.errors += 1;
-        self.line(&format!("hd {command}: {message}"));
+        self.write(&format!("hd {command}: {message}\n"));
         self.finish(crate::HD_FAILURE)
     }
 
@@ -169,16 +296,16 @@ impl Reporter {
         failed: usize,
         ignored: usize,
     ) -> std::process::ExitCode {
-        let s = Summary {
-            errors: self.errors,
-            warnings: self.warnings,
-            passed,
-            failed,
-            ignored,
-            status,
-            modules_checked: None,
-        };
-        self.json_line(&s.json());
+        if self.json {
+            let summary = Summary {
+                errors: self.errors,
+                warnings: self.warnings,
+                tests: Some([passed, failed, ignored]),
+                status,
+                modules_checked: None,
+            };
+            self.write(&summary.line());
+        }
         std::process::ExitCode::from(status)
     }
 }

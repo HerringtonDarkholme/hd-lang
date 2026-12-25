@@ -35,6 +35,7 @@ use hd_driver::selfhost::{Front, Ported, StageRunner};
 use hd_stages::Program;
 
 use crate::disk;
+use crate::node::exit_unusable;
 use crate::report::Reporter;
 
 /// Selects the stages this build has no Rust implementation of, and then
@@ -107,7 +108,7 @@ fn load(
         keys.push((*stage, key));
     }
     let paths: Vec<_> = images.iter().map(|(p, _, path)| (*p, &**path)).collect();
-    let runner = crate::engine::stage_runner(&paths, &images_dir())?;
+    let runner = crate::engine::stage_runner(&paths, &images_dir(), exit_unusable)?;
     Ok((runner, keys))
 }
 
@@ -124,13 +125,34 @@ fn program_of(stage: Ported, selected: &[Ported]) -> Program {
     }
 }
 
-/// Starts the formatter, whose module is in the binary (`hd_stages`).
-///
-/// cost: one hash of the module, and its image, made once per module.
+/// Starts the formatter.
 pub(crate) fn start_formatter() -> Result<Box<dyn Front>, String> {
+    start_tool(Program::Format, hd_stages::FMT)
+}
+
+/// Starts the program that words a command's report. An error of the cache is
+/// one of the errors it words, so without a place to keep its image it runs
+/// from memory, and without a Node to run it on the command goes on.
+pub(crate) fn start_reporter() -> Result<Box<dyn Front>, String> {
+    let module = hd_stages::DIAG?;
+    load_tool(Program::Diag, module, |_| ())
+        .or_else(|why| crate::engine::tool_in_memory(Program::Diag, module).map_err(|_| why))
+}
+
+/// Starts a tool's `program`, whose module is in the binary (`hd_stages`).
+fn start_tool(program: Program, module: hd_stages::Stage) -> Result<Box<dyn Front>, String> {
     crate::cache_cap()?;
-    let (_, path) = module_image(Program::Format, hd_stages::FMT?)?;
-    crate::engine::stage_runner(&[(Program::Format, &path)], &images_dir())?.format()
+    load_tool(program, module?, exit_unusable)
+}
+
+/// cost: one hash of the module, and its image, made once per module.
+fn load_tool(
+    program: Program,
+    module: &[u8],
+    unusable: fn(&str),
+) -> Result<Box<dyn Front>, String> {
+    let (_, path) = module_image(program, module)?;
+    crate::engine::stage_runner(&[(program, &path)], &images_dir(), unusable)?.tool(program)
 }
 
 /// Where the `selfhost` package is.
