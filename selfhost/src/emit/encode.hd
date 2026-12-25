@@ -26,7 +26,7 @@ let OPCODES: List[u32] = [
 ## What the link gave the ids of one unit: by position in the unit's own
 ## tables, the function index of each name and its table slot, the global's
 ## index, the type's index, the static block's address, and the address of
-## each function object.
+## each function object. `vtables` are the whole program's, by number.
 pub struct Placed:
     pub functions: List[u32]
     pub slots: List[u32]
@@ -34,6 +34,7 @@ pub struct Placed:
     pub types: List[u32]
     pub statics: List[u32]
     pub objects: List[u32]
+    pub vtables: List[u32]
 
 ## Appends `x` in unsigned LEB128.
 pub fn leb(out: &mut List[u8], x: u64) -> void:
@@ -192,7 +193,10 @@ pub fn body(f: &Func, p: &Placed) -> List[u8]:
                 high := address(p, d._1.data, d._1.offset)
                 opcode(&mut out, 0x42)
                 sleb(&mut out, high << 32 | low)
-            .VTable(k) => static_const(&mut out, f, u64(p.objects[usize(k & 0x7FFF_FFFF)]))
+            .VTable(k) =>
+                own := k & u64(LOCAL) != 0
+                k := usize(k & ~u64(LOCAL))
+                static_const(&mut out, f, u64(if own: p.objects[k] else: p.vtables[k]))
     opcode(&mut out, 0x0B)
     out
 
@@ -200,3 +204,33 @@ pub fn body(f: &Func, p: &Placed) -> List[u8]:
 ## an absolute one.
 fn address(p: &Placed, data: u32, offset: u32) -> u64:
     if data & LOCAL == 0: u64(offset) else: at(&p.statics, data) + u64(offset)
+
+tests:
+    use std.testing.assert_equal
+
+    fn signed(x: u64) -> List[u8]:
+        let mut out: List[u8] = []
+        sleb(&mut out, x)
+        out
+
+    it("writes integers in LEB128 as the Wasm format does"):
+        let mut out: List[u8] = []
+        for x in &[0u64, 127, 128, 624485, 0xFFFF_FFFF_FFFF_FFFF]:
+            leb(&mut out, *x)
+        assert_equal(
+            out,
+            [
+                0, 0x7F, 0x80, 1, 0xE5, 0x8E, 0x26, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                0xFF, 1,
+            ],
+        )
+        assert_equal(signed(63), [0x3F])
+        assert_equal(signed(64), [0xC0, 0])
+        # -1, -64, -65, and the least value.
+        assert_equal(signed(0xFFFF_FFFF_FFFF_FFFF), [0x7F])
+        assert_equal(signed(0xFFFF_FFFF_FFFF_FFC0), [0x40])
+        assert_equal(signed(0xFFFF_FFFF_FFFF_FFBF), [0xBF, 0x7F])
+        assert_equal(
+            signed(0x8000_0000_0000_0000),
+            [0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x7F],
+        )

@@ -156,12 +156,14 @@ fn name(out: &mut List[u8], text: &string) -> void:
 ## The module of `roots`, each exported by its name, over program `p`. Every
 ## global is exported by its name in a listing, the heap as `heap`, the
 ## exchange buffer as `buffer` and the table as `table`; `slots` get a table
-## slot each, from 0 on.
+## slot each, from 0 on. `vtables` are addresses
+## below the static data, which the test fills.
 pub fn module(
     p: &Program,
     given: &List[Given],
     roots: &List[(string, Helper)],
     slots: &List[Sym],
+    vtables: &List[u32],
 ) -> Result[List[u8], string]:
     let mut l = Link {}
     for (_, h) in roots:
@@ -195,7 +197,15 @@ pub fn module(
             statics.push(block)
         objects := [for id in &unit.fn_objects => l.object(table[usize(*id & ~LOCAL)])]
         kinds.push(l.signature(&unit.main.params, &unit.main.results))
-        placed := Placed { functions, slots: table, globals, types, statics, objects }
+        placed := Placed {
+            functions,
+            slots: table,
+            globals,
+            types,
+            statics,
+            objects,
+            vtables: vtables.clone(),
+        }
         bodies.push(body(&unit.main, &placed))
     let mut out: List[u8] = [0, 0x61, 0x73, 0x6D, 1, 0, 0, 0]
     let mut types: List[u8] = []

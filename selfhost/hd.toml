@@ -34,6 +34,11 @@ module = "bin.check"
 name = "emit"
 module = "bin.emit"
 
+# Writes modules of the runtime's functions, which `tests/rt.test.mjs` runs.
+[[executable]]
+name = "rt"
+module = "bin.rt"
+
 [host]
 "host.Compiler" = "provider.ts"
 
