@@ -1,0 +1,19 @@
+[package]
+name = "std-programs"
+
+[[executable]]
+name = "tasks"
+module = "tasks"
+
+[[executable]]
+name = "data"
+module = "data"
+
+[[executable]]
+name = "fails"
+module = "fails"
+
+[capabilities]
+Args = true
+Clock = true
+Console = true

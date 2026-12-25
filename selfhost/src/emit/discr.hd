@@ -1,0 +1,174 @@
+## An enum's discriminant in code, over the code writer alone, so that a
+## body's instructions and the runtime's codecs share it: the tests and reads
+## of a cell, and how the values of one variant are made
+## (`hd_wasm::layout`: `Is::ops`, `read_discr`, `variant_steps`).
+##
+## Cost: O(1) a test or a read; a variant's values are one pass over its
+## leaves a value they overlap.
+use pkg.emit.code.{Code, F32, F64, I32}
+use pkg.emit.layout.{Discr, Flat, Is, Leaf}
+use pkg.emit.op
+
+## Turns the niche cell on the stack into its index among the `count`
+## values from `start` (`Is::rel`): past them for any other value.
+pub fn relative(code: &mut Code, start: u32, count: u32, bytes: u8) -> void:
+    if bytes == 8:
+        code.i64(0)
+        code.op(op.I64_NE)
+        return
+    max := 0xFFFF_FFFF >> (32 - 8 * u32(bytes))
+    if start != 0:
+        code.i32(start)
+        code.op(op.I32_SUB)
+    if bytes < 4 && u64(start) + u64(count) > u64(max) + 1:
+        code.i32(max)
+        code.op(op.I32_AND)
+
+## Turns the cell on the stack into an `i32` that is nonzero exactly when
+## test `is` holds (`Is::ops`).
+pub fn holds(code: &mut Code, test: &Is) -> void:
+    match test:
+        .Never =>
+            code.op(op.DROP)
+            code.i32(0)
+        .Null => code.op(op.I64_EQZ)
+        .NonNull =>
+            code.i64(0)
+            code.op(op.I64_NE)
+        .Eq(raw) => equals(code, raw)
+        .Outside(start, count, bytes) =>
+            if count > 1:
+                relative(code, start, count, bytes)
+                code.i32(count - 1)
+                code.op(op.I32_GT_U)
+            else if start != 0:
+                code.i32(start)
+                code.op(op.I32_NE)
+
+## Whether the `i32` on the stack is `raw`.
+pub fn equals(code: &mut Code, raw: u32) -> void:
+    if raw == 0:
+        code.op(op.I32_EQZ)
+    else:
+        code.i32(raw)
+        code.op(op.I32_EQ)
+
+## Pushes the variant index of the enum whose cell is `d`, that cell's
+## value in local `raw` (`layout::read_discr`).
+pub fn read_index(code: &mut Code, d: &Discr, raw: u32) -> void:
+    match &d.enc:
+        .Direct => code.get(raw)
+        .Niche(untagged, first, last, start, bytes) =>
+            if first == last:
+                code.i32(first)
+                code.i32(untagged)
+                code.get(raw)
+                holds(code, &d.enc.is_of(first))
+                code.op(op.SELECT)
+                return
+            rel := code.local(I32)
+            code.get(raw)
+            relative(code, start, last - first + 1, bytes)
+            code.op1(op.LOCAL_TEE, rel)
+            code.i32(first)
+            code.op(op.I32_ADD)
+            code.i32(untagged)
+            code.get(rel)
+            code.i32(last - first)
+            code.op(op.I32_LE_U)
+            code.op(op.SELECT)
+
+## A leaf of the payload being built: leaf `k` of field `f`.
+pub struct Piece:
+    pub f: usize
+    pub k: usize
+    pub leaf: Leaf
+
+## How the values of one variant are made (`layout::variant_steps`): the
+## payload's leaves, the leaf that each value is, and the value that says
+## the variant with what it holds.
+pub struct Making:
+    pub own: List[Piece]
+    at: List[usize?]
+    written: (usize, u32)?
+
+pub fn making(flat: &Flat, v: usize) -> Making:
+    let mut own: List[Piece] = []
+    let mut at: List[usize?] = List::filled(flat.mem.leaves.len(), .None)
+    for f in 0..flat.positions[v].len():
+        for k in 0..flat.positions[v][f].len():
+            at[usize(flat.positions[v][f][k])] = .Some(own.len())
+            own.push(Piece { f, k, leaf: flat.leaves[v][f][k].after(0) })
+    # The tag, or the niche value of a tagged variant, in the cell.
+    let written: (usize, u32)? = match &flat.disc:
+        .Cell(d) =>
+            d.enc.raw(u32(v)).map(fn(raw): (usize(d.value), raw))
+        .One(_) => .None
+    Making { own, at, written }
+
+## What value `c` of a variant holds: nothing, the discriminant, a leaf of
+## the payload, or the bytes that several of them put there.
+pub enum Made:
+    Zero
+    Raw(raw: u32)
+    Leaf(piece: usize)
+    Bits(pieces: List[usize])
+
+impl Making:
+    pub fn value(&self, flat: &Flat, c: usize) -> Made:
+        match &self.written:
+            .Some((cell, raw)) =>
+                if cell == c && raw != 0:
+                    return .Raw(raw)
+                # An 8-byte cell is an address, whose niche is null.
+                if cell == c && self.at[c].is_none():
+                    return .Zero
+            .None => pass
+        match self.at[c]:
+            .Some(p) => .Leaf(p)
+            .None =>
+                s := &flat.mem.leaves[c]
+                pieces := [for p in 0..self.own.len() if meets(&self.own[p].leaf, s) => p]
+                if pieces.is_empty(): .Zero else: .Bits(pieces)
+
+pub fn meets(a: &Leaf, b: &Leaf) -> bool:
+    a.offset < b.offset + u32(b.bytes) && b.offset < a.offset + u32(a.bytes)
+
+## Turns the value of payload leaf `l` on the stack into its bits in value
+## `s`, which another variant holds, as an `i64` (`layout::shadow_steps`).
+## Several are or-ed together, and [`from_bits`] ends them.
+pub fn to_bits(code: &mut Code, s: &Leaf, l: &Leaf) -> void:
+    if l.val == I32:
+        if l.signed && l.bytes < 4:
+            code.i32(if l.bytes == 1: 0xFF else: 0xFFFF)
+            code.op(op.I32_AND)
+        code.op(op.I64_EXTEND_I32_U)
+    else if l.val == F32:
+        code.op(op.I32_REINTERPRET_F32)
+        code.op(op.I64_EXTEND_I32_U)
+    else if l.val == F64:
+        code.op(op.I64_REINTERPRET_F64)
+    if l.offset > s.offset:
+        code.i64(8 * u64(l.offset - s.offset))
+        code.op(op.I64_SHL)
+    else if l.offset < s.offset:
+        code.i64(8 * u64(s.offset - l.offset))
+        code.op(op.I64_SHR_U)
+
+## Turns the bits on the stack into value `s`, as a load of it would read
+## them.
+pub fn from_bits(code: &mut Code, s: &Leaf) -> void:
+    if s.bytes < 8:
+        code.i64(0xFFFF_FFFF >> u64(32 - 8 * u32(s.bytes)))
+        code.op(op.I64_AND)
+    if s.val == I32:
+        code.op(op.I32_WRAP_I64)
+        if s.signed && s.bytes == 1:
+            code.op(op.I32_EXTEND8_S)
+        else if s.signed && s.bytes == 2:
+            code.op(op.I32_EXTEND16_S)
+    else if s.val == F32:
+        code.op(op.I32_WRAP_I64)
+        code.op(op.F32_REINTERPRET_I32)
+    else if s.val == F64:
+        code.op(op.F64_REINTERPRET_I64)
