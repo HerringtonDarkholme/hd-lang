@@ -168,9 +168,6 @@ let NOT_SEEN: u8 = 2
 pub struct FnWant:
     pub ty: u32
     pub read_only: bool
-    ## A closure written for the parameter may capture local references for
-    ## the call (`ref.generic.outlives.argument`).
-    pub scoped: bool
 
 ## The type that a constructor builds: its declaration, with its parameters, and
 ## the arguments they have.
@@ -821,8 +818,15 @@ pub fn wanted(
         &sig.generics[usize(index)].bound_lifetimes,
     )? else:
         return if literal: blanket_fn(ck, &sig.generics[usize(index)].bounds) else: .Ok(.None)
-    scoped := scoped_generic(&*ck.names, sig, owner, index)
-    .Ok(.Some(FnWant { ty: ck.instance(c, f.ty, vars), read_only: f.read_only, scoped }))
+    .Ok(.Some(FnWant { ty: ck.instance(c, f.ty, vars), read_only: f.read_only }))
+
+## Whether a closure written for the parameter of the type `t` of the callee
+## `c` may capture local references: one of a bare type parameter, whatever
+## bounds it (`ref.generic.outlives.argument`).
+pub fn may_borrow(ck: &Ck, c: &Member, sig: &FnSig, t: u32) -> bool:
+    match ck.names.pool.get(t):
+        .Param(owner, index) if owner == c.def => scoped_generic(&*ck.names, sig, owner, index)
+        _ => false
 
 ## The function type that the bound of the bare parameter `t` of the type `of`
 ## gives what one of its constructors holds; `.None` for any other type.
@@ -835,7 +839,7 @@ pub fn held(ck: &mut Ck, of: &Built, t: u32) -> Result[FnWant?, Declined]:
     let .Some((f, _)) = bound_fn(ck, &g.bounds, &g.bound_lifetimes)? else:
         return .Ok(.None)
     ty := ck.normal(ck.names.pool.subst_owner(f.ty, of.def, &of.args))
-    .Ok(.Some(FnWant { ty, read_only: f.read_only, scoped: false }))
+    .Ok(.Some(FnWant { ty, read_only: f.read_only }))
 
 ## The value `v` at `e` for a part whose bound is `takes`, or an error's where
 ## the bound is `Fn` and the value may change a capture.
@@ -927,7 +931,7 @@ fn bound_fn(
     ty := ck.names.pool.intern_ty(&.Fn(inputs, parts[1], row, false, TUPLE, deps))
     n := ck.names.pool.ref_slots(parts[0])
     at := if n <= written.len(): written.slice(0, n) else: []
-    .Ok(.Some((FnWant { ty: normal(ck, ty), read_only, scoped: false }, at)))
+    .Ok(.Some((FnWant { ty: normal(ck, ty), read_only }, at)))
 
 # `ty` with the parameters of an input tuple that is known.
 fn normal(ck: &mut Ck, ty: u32) -> u32:
