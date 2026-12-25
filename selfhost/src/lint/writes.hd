@@ -1,0 +1,198 @@
+## The writes to a copy that nothing reads afterwards, as events for
+## `lost-write` (`parameter_writes` of `hd_lint`): the checker's changes
+## of parameter and pattern-binding copies, grouped by the statement of
+## their block that holds them.
+##
+## Cost: one sort of the changes; each block's statement list once per run
+## of its changes; per change, a binary search for its statement and one
+## binary search per name list entry it asks about. Where the Rust linter
+## scans each changed parameter's whole block for its name, this reads the
+## name index the walk built, so a change costs O(log T) plus the
+## occurrences of its name inside its own block (capture check only).
+use pkg.lint.event.ParameterWriteEvent
+use pkg.lint.facts.SourceFacts
+use pkg.lint.scan.Scan
+use pkg.resolve.src.Src
+use pkg.syntax.kind.{FOR_EXPR, PARAMETER, WHILE_EXPR}
+use pkg.syntax.lexer.NONE
+use pkg.syntax.token.KW_SELF_VALUE
+
+# The first index of `list` whose token is at least `at`.
+fn lower_bound(list: &List[u32], at: u32) -> usize:
+    let low: usize = 0
+    let high = list.len()
+    while low < high:
+        middle := low + (high - low) / 2
+        if list[middle] < at:
+            low = middle + 1
+        else:
+            high = middle
+    low
+
+# How many of the sorted tokens `list` lie in `lo..=hi`.
+fn count_in(list: &List[u32], lo: u32, hi: u32) -> usize:
+    if lo == NONE || hi == NONE || hi < lo:
+        return 0
+    lower_bound(list, hi + 1) - lower_bound(list, lo)
+
+# One block's statements, as byte and token ranges.
+struct Statements:
+    nodes: List[usize]
+    lo: List[u32]
+    hi: List[u32]
+    first_token: u32
+    last_token: u32
+
+fn statements_of(src: &Src, body: usize) -> Statements:
+    nodes := src.children(body)
+    let mut lo: List[u32] = []
+    let mut hi: List[u32] = []
+    for n in &nodes:
+        s := src.span(*n)
+        lo.push(s.lo)
+        hi.push(s.hi)
+    let mut first_token = NONE
+    let mut last_token = NONE
+    for n in &nodes:
+        let (first, last) = src.span_tokens(*n)
+        if first == NONE || last == NONE:
+            continue
+        if first_token == NONE:
+            first_token = first
+        last_token = last
+    Statements { nodes, lo, hi, first_token, last_token }
+
+# What a block says of one copy's name.
+struct Named:
+    name: string
+    binding: bool
+    ## A closure written in the block names it.
+    captured: bool
+    ## The last statement that names it.
+    last: usize?
+
+# The statement of `s` that holds bytes `lo..hi`, by binary search.
+fn statement_at(s: &Statements, lo: u32, hi: u32) -> usize?:
+    let low: usize = 0
+    let high = s.lo.len()
+    while low < high:
+        middle := low + (high - low) / 2
+        if s.lo[middle] <= lo:
+            low = middle + 1
+        else:
+            high = middle
+    if low == 0:
+        return .None
+    at := low - 1
+    if s.lo[at] <= lo && hi <= s.hi[at]:
+        return .Some(at)
+    .None
+
+fn named_in(src: &Src, scan: &Scan, s: &Statements, parameter: usize) -> Named:
+    let mut name = ""
+    if src.direct_token(parameter, KW_SELF_VALUE).is_some():
+        name = "self"
+    else:
+        match src.name(parameter):
+            .Some(t) => name = src.text(t)
+            .None => pass
+    let mut named = Named { name, binding: src.kind(parameter) != PARAMETER, captured: false, last: .None }
+    if s.first_token == NONE:
+        return named
+    match scan.occurrences.get(&named.name):
+        .None => return named
+        .Some(list) =>
+            from := lower_bound(list, s.first_token)
+            # Capture: some occurrence sits in a closure that the block holds.
+            let at = from
+            while at < list.len() && list[at] <= s.last_token:
+                t := usize(list[at])
+                if scan.closure_first[t] != NONE:
+                    if scan.closure_first[t] >= s.first_token && scan.closure_last[t] <= s.last_token:
+                        named.captured = true
+                        break
+                at += 1
+            # The last statement that names it: from the last occurrence
+            # back to the first that a statement holds.
+            let back = lower_bound(list, s.last_token + 1)
+            while back > from:
+                back -= 1
+                t := list[back]
+                let found: usize? = .None
+                let low: usize = 0
+                let high = s.nodes.len()
+                while low < high:
+                    middle := low + (high - low) / 2
+                    if src.span_tokens(s.nodes[middle])._0 <= t:
+                        low = middle + 1
+                    else:
+                        high = middle
+                if low > 0:
+                    k := low - 1
+                    last_token := src.span_tokens(s.nodes[k])._1
+                    if last_token != NONE && t <= last_token:
+                        found = .Some(k)
+                if found.is_some():
+                    named.last = found
+                    break
+    named
+
+# Whether a loop around `write`, below its `statement`, names `name` anywhere
+# but in the write itself: an earlier iteration's write may be read there.
+fn loop_observes(src: &Src, scan: &Scan, statement: usize, write: usize, name: string) -> bool:
+    match scan.occurrences.get(&name):
+        .None => return false
+        .Some(list) =>
+            let (wlo, whi) = src.span_tokens(write)
+            inside := count_in(list, wlo, whi)
+            let node = write
+            while node != usize(NONE):
+                kind := src.kind(node)
+                if kind == WHILE_EXPR || kind == FOR_EXPR:
+                    let (llo, lhi) = src.span_tokens(node)
+                    if count_in(list, llo, lhi) > inside:
+                        return true
+                if node == statement:
+                    break
+                node = usize(scan.parent[node])
+    false
+
+## The first change of each copy in each direct statement of its block.
+pub fn parameter_writes(src: &Src, facts: &SourceFacts, scan: &Scan) -> List[ParameterWriteEvent]:
+    let mut out: List[ParameterWriteEvent] = []
+    let mut order = facts.parameter_writes.sorted_by_key(fn(w): (w.parameter, w.write))
+    let mut seen: Map[(usize, string), bool] = {}
+    let mut body = usize(NONE)
+    let mut statements = Statements { nodes: [], lo: [], hi: [], first_token: NONE, last_token: NONE }
+    let mut parameter = usize(NONE)
+    let mut named = Named { name: "", binding: false, captured: false, last: .None }
+    for w in &order:
+        if w.body != body:
+            body = w.body
+            statements = statements_of(src, body)
+            parameter = usize(NONE)
+        s := src.span(w.write)
+        let .Some(index) = statement_at(&statements, s.lo, s.hi) else:
+            continue
+        if parameter != w.parameter:
+            parameter = w.parameter
+            named = named_in(src, scan, &statements, parameter)
+        statement := statements.nodes[index]
+        key := (statement, named.name.clone())
+        if seen.contains_key(&key):
+            continue
+        seen[key] = true
+        later := match named.last:
+            .Some(last) => last > index
+            .None => false
+        out.push(
+            ParameterWriteEvent {
+                name: named.name.clone(),
+                binding: named.binding,
+                statement,
+                write: w.write,
+                named_later: named.captured || later,
+                loop_observes: loop_observes(src, scan, statement, w.write, named.name),
+            },
+        )
+    out

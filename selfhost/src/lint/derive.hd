@@ -1,0 +1,382 @@
+## Derivation advice over nominal, resolved declaration facts
+## (`crates/hd_lint/src/derivation.rs`): `deprecated-derive-clone`,
+## `unused-derivation-fact` and `derivation-line-drift`. The syntax is
+## read from the tree; what a name resolves to is asked of [`Decls`].
+use pkg.lint.event.Cx
+use pkg.lint.facts.{Decls, Derived, ItemKind}
+use pkg.lint.finding.{Out, edit}
+use pkg.resolve.decorators.deco
+use pkg.resolve.src.{Src, is_type}
+use pkg.syntax.kind.{ARGUMENT_LIST, BLOCK, CALL_EXPR, DECORATOR, DERIVATION, IMPL_DECL, LITERAL_EXPR}
+use pkg.syntax.token.{COMMA, IDENT, KW_PASS, KW_SELF_TYPE, PLUS_EQ, RAW_IDENT}
+use pkg.syntax.lexer.Edit
+
+# A byte offset range.
+struct Range:
+    lo: u32
+    hi: u32
+
+fn is_blank(b: u8) -> bool:
+    b == 32 || b == 9
+
+# The first byte of the line that holds byte `at`.
+fn line_start(source: &List[u8], at: usize) -> usize:
+    let k = at
+    while k > 0 && source[k - 1] != 10:
+        k -= 1
+    k
+
+# The byte of the first line break at or after `at`, or the end.
+fn line_end(source: &List[u8], at: usize) -> usize:
+    let k = at
+    while k < source.len() && source[k] != 10:
+        k += 1
+    k
+
+## Inspects each top-level derive list once. Uses the resolved trait
+## identity, including aliases, and retains the original text of every
+## other entry. Cost: the decorators of the top-level items and the
+## entries of their `derive` lists.
+pub fn deprecated_clone(cx: &Cx, decls: &dyn Decls, out: &mut Out) -> void:
+    src := &*cx.src
+    for item in src.children(0):
+        for attr in src.children(item):
+            if src.kind(attr) != DECORATOR:
+                continue
+            let .Some(call) = src.child(attr, CALL_EXPR) else:
+                continue
+            match src.first_ident(call):
+                .Some(id) =>
+                    if src.text(id) != "derive":
+                        continue
+                .None => continue
+            let .Some(args) = src.child(call, ARGUMENT_LIST) else:
+                continue
+            let mut commas: List[Range] = []
+            for t in src.direct_tokens(args):
+                if src.tkind(t) == .Some(COMMA):
+                    s := src.token_span(t)
+                    commas.push(Range { lo: s.lo, hi: s.hi })
+            let mut previous: Range? = .None
+            entries := src.children(args)
+            for k in 0..entries.len():
+                s := src.span(entries[k])
+                let following: Range? = if k < commas.len(): .Some(commas[k]) else: .None
+                name := cx.text_at(s.lo, s.hi).trim_matches("\"")
+                if decls.names_clone(name):
+                    out.push(
+                        "deprecated-derive-clone",
+                        s.lo,
+                        s.hi,
+                        "Clone is automatic when the members implement Clone",
+                    )
+                    # A trailing comma of the sole or last argument is
+                    # ignored: the comma before it goes instead.
+                    separator := if k + 1 < entries.len(): following else: previous
+                    attr_span := src.span(attr)
+                    remove_clone(
+                        out,
+                        &src.parse.source,
+                        Range { lo: attr_span.lo, hi: attr_span.hi },
+                        Range { lo: s.lo, hi: s.hi },
+                        separator,
+                    )
+                previous = following
+
+# Deletes only a parsed separator and horizontal whitespace. Commas in
+# intervening comments stay.
+fn remove_clone(out: &mut Out, source: &List[u8], attr: Range, arg: Range, separator: Range?) -> void:
+    let .Some(comma) = separator else:
+        let mut hi = attr.hi
+        at := usize(attr.hi)
+        if at + 1 < source.len() && source[at] == 13 && source[at + 1] == 10:
+            hi += 2
+        else if at < source.len() && source[at] == 10:
+            hi += 1
+        out.add_fix("remove the Clone decorator", true, [edit(attr.lo, hi, "")])
+        return
+    # The separator and its whitespace are inside the parsed source span.
+    let end = comma.hi
+    while usize(end) < source.len() && is_blank(source[usize(end)]):
+        end += 1
+    let edits: List[Edit] = if comma.lo < arg.lo:
+        [edit(comma.lo, end, ""), edit(arg.lo, arg.hi, "")]
+    else:
+        [edit(arg.lo, arg.hi, ""), edit(comma.lo, end, "")]
+    out.add_fix("remove Clone from the derive list", true, edits)
+
+# Whether a decorator line is one the compiler consumes as a marker of its
+# target rather than a value it attaches (`hd_resolve::facts::is_marker`).
+fn is_marker(src: &Src, d: usize) -> bool:
+    let .Some(line) = deco(src, d) else:
+        return false
+    name := line.name
+    (
+        name == "intrinsic"
+        || name == "from"
+        || name == "source"
+        || name == "auto_closing"
+        || name == "track_caller"
+        || name == "must_use"
+        || name == "literal_default"
+        || name == "deprecated"
+        || name == "experimental"
+    )
+
+## Each decorator before a top-level derivation block attaches a value no
+## derivation reads (`annot.fact.unused-block-decorator.lint`), unless the
+## compiler consumes it as a marker. Cost: one pass over the module's
+## top-level declarations, then the decorators of its blocks.
+pub fn unused(cx: &Cx, decls: &dyn Decls, out: &mut Out) -> void:
+    src := &*cx.src
+    for block in src.children(0):
+        if src.kind(block) != IMPL_DECL || !decls.derivation_block(block):
+            continue
+        let mut first: Range? = .None
+        match src.child(block, BLOCK):
+            .Some(b) =>
+                match src.first_child(b):
+                    .Some(n) =>
+                        s := src.span(n)
+                        first = .Some(Range { lo: s.lo, hi: s.hi })
+                    .None => pass
+            .None => pass
+        for d in src.children(block):
+            if src.kind(d) != DECORATOR || is_marker(src, d):
+                continue
+            s := src.span(d)
+            let mut value: Range? = .None
+            match src.first_child(d):
+                .Some(n) =>
+                    v := src.span(n)
+                    value = .Some(Range { lo: v.lo, hi: v.hi })
+                .None => pass
+            out.push(
+                "unused-derivation-fact",
+                s.lo,
+                s.hi,
+                "no derivation reads this value; write it in the block as `Self += [...]`",
+            )
+            move_fix_text(out, &src.parse.source, &src.text, Range { lo: s.lo, hi: s.hi }, value, first)
+
+# Moves the decorator's value into the block as a `Self += [...]` member
+# line: deletes the decorator's line and inserts the member before the
+# block's first line, keeping the rest of the decorator's line and its line
+# ending.
+fn move_fix_text(out: &mut Out, source: &List[u8], text: &string, span: Range, value: Range?, first: Range?) -> void:
+    let .Some(value) = value else:
+        return
+    let .Some(first) = first else:
+        return
+    start := line_start(source, usize(span.lo))
+    end := usize(value.hi)
+    finish := line_end(source, end)
+    crlf := finish > 0 && source[finish - 1] == 13
+    newline := if crlf: "\r\n" else: "\n"
+    tail_end := if crlf: finish - 1 else: finish
+    tail := text.slice(end, if tail_end < end: end else: tail_end)
+    at := line_start(source, usize(first.lo))
+    indent := text.slice(at, usize(first.lo))
+    for b in indent.bytes():
+        if !is_blank(b):
+            return
+    written := text.slice(usize(value.lo), usize(value.hi))
+    member := "${indent}Self += [$written]$tail$newline"
+    delete_hi := if finish + 1 < source.len(): finish + 1 else: source.len()
+    out.add_fix(
+        "move the fact into the derivation block as `Self += [...]`",
+        true,
+        [edit(u32(start), u32(delete_hi), ""), edit(u32(at), u32(at), member)],
+    )
+
+## The nominal trait and target a `by` derivation block's single written
+## names resolve to; `lo..hi` is the block's `impl` declaration.
+@derive(Eq, Debug)
+pub struct Block:
+    pub target: u32
+    pub package: u32
+    pub trait_: u32
+    pub lo: u32
+    pub hi: u32
+
+## One member line of a derivation block as written: the member it names,
+## whether it extends (`+=`), and the right side's tokens (`pass` for an
+## omit): its drift signature (`annot.line.drift.lint`).
+@derive(Eq, Debug)
+pub struct Line:
+    pub member: string
+    pub extends: bool
+    pub right: List[string]
+
+## A derivation block's names and member lines as written.
+@derive(Eq, Debug)
+pub struct Written:
+    pub trait_name: string
+    pub target_name: string
+    pub lines: List[Line]
+
+fn is_name(kind: u8?) -> bool:
+    match kind:
+        .Some(k) => k == IDENT || k == RAW_IDENT || k == KW_SELF_TYPE
+        .None => false
+
+# The one written name of a type, or `.None` for a path or other form.
+fn single_name(src: &Src, ty: usize) -> string?:
+    let mut found: string? = .None
+    for t in src.direct_tokens(ty):
+        if is_name(src.tkind(t)):
+            if found.is_some():
+                return .None
+            found = .Some(src.text(t))
+    found
+
+# The names and member lines a `by` block writes, or `.None` when it is not
+# the form with one trait and one target name.
+fn written(src: &Src, n: usize) -> Written?:
+    let mut types: List[usize] = []
+    for c in src.children(n):
+        if is_type(src.kind(c)):
+            types.push(c)
+    if types.len() != 2:
+        return .None
+    let mut lines: List[Line] = []
+    match src.child(n, BLOCK):
+        .Some(b) =>
+            for line in src.children(b):
+                if src.kind(line) != DERIVATION:
+                    continue
+                toks := src.tokens(line)
+                if toks.len() < 2 || !is_name(src.tkind(toks[0])):
+                    continue
+                kids := src.children(line)
+                if kids.len() == 0:
+                    continue
+                rhs := kids[kids.len() - 1]
+                let mut omit = false
+                if src.kind(rhs) == LITERAL_EXPR:
+                    for t in src.tokens(rhs):
+                        if src.tkind(t) == .Some(KW_PASS):
+                            omit = true
+                let mut right: List[string] = []
+                if omit:
+                    right.push("pass")
+                else:
+                    for t in src.tokens(rhs):
+                        right.push(src.text(t))
+                lines.push(Line { member: src.text(toks[0]), extends: src.tkind(toks[1]) == .Some(PLUS_EQ), right })
+        .None => pass
+    let .Some(trait_name) = single_name(src, types[0]) else:
+        return .None
+    let .Some(target_name) = single_name(src, types[1]) else:
+        return .None
+    .Some(Written { trait_name, target_name, lines })
+
+## One pass over the top-level declarations: each `by` block whose trait
+## and struct or enum target are single written names, as the module's
+## scope resolves them, then [`collect_drift`] over them.
+pub fn drift(cx: &Cx, decls: &dyn Decls, out: &mut Out) -> void:
+    src := &*cx.src
+    let mut blocks: List[(Block, Written)] = []
+    for n in src.children(0):
+        if src.kind(n) != IMPL_DECL:
+            continue
+        let mut by = false
+        for t in src.direct_tokens(n):
+            if src.text(t) == "by":
+                by = true
+        if !by:
+            continue
+        let .Some(w) = written(src, n) else:
+            continue
+        let .Some(target) = decls.item_named(w.target_name) else:
+            continue
+        if target.kind != ItemKind.Struct && target.kind != ItemKind.Enum:
+            continue
+        let .Some(trait_) = decls.item_named(w.trait_name) else:
+            continue
+        if trait_.kind != ItemKind.Trait:
+            continue
+        s := src.span(n)
+        blocks.push((Block { target: target.def, package: trait_.package, trait_: trait_.def, lo: s.lo, hi: s.hi }, w))
+    if blocks.len() == 0:
+        return
+    collect_drift(blocks, &decls.derived(), out)
+
+# The two derives of a target and package with the smallest names, of
+# different traits: a block takes the first that is not its own trait.
+struct Smallest:
+    first: (u32, string)
+    second: (u32, string)?
+
+# Keeps the two smallest names among the distinct traits seen.
+fn insert_smallest(held: &mut Smallest, entry: (u32, string)) -> void:
+    if entry._0 == held.first._0:
+        return
+    match &held.second:
+        .Some(second) =>
+            if entry._0 == second._0:
+                return
+        .None => pass
+    if entry._1 < held.first._1:
+        held.second = .Some(held.first.clone())
+        held.first = entry
+        return
+    match &held.second:
+        .Some(second) =>
+            if entry._1 >= second._1:
+                return
+        .None => pass
+    held.second = .Some(entry)
+
+## Reports the blocks that drift: sorted by position, each block against
+## the first block of its target, then against the module's `@derive`
+## opt-ins of the same target.
+##
+## Cost: one sort of the blocks, one pass over the derives to find the two
+## smallest names per target, then constant work per block.
+pub fn collect_drift(blocks: List[(Block, Written)], derived: &List[Derived], out: &mut Out) -> void:
+    sorted := blocks.sorted_by_key(fn(b): (b._0.lo, b._0.hi))
+    let mut unique: List[(Block, Written)] = []
+    for b in &sorted:
+        if unique.len() > 0:
+            last := &unique[unique.len() - 1]
+            if last._0 == b._0 && last._1 == b._1:
+                continue
+        unique.push(b.clone())
+    let mut smallest: Map[(u32, u32), Smallest] = {}
+    for d in derived:
+        key := (d.target, d.package)
+        entry := (d.trait_, d.name.clone())
+        match smallest.get(&key):
+            .None => smallest[key] = Smallest { first: entry, second: .None }
+            .Some(held) =>
+                let mut next = held.clone()
+                insert_smallest(&mut next, entry)
+                smallest[key] = next
+    let mut firsts: Map[(u32, u32), usize] = {}
+    for i in 0..unique.len():
+        let (block, w) = &unique[i]
+        key := (block.target, block.package)
+        let mut message: string? = .None
+        match firsts.get(&key):
+            .Some(at) =>
+                first := &unique[*at]._1
+                if first.lines != w.lines:
+                    message = .Some(
+                        "`${w.trait_name}` configures different member lines for `${w.target_name}` than `${first.trait_name}` does",
+                    )
+            .None => firsts[key] = i
+        if message.is_none() && w.lines.len() > 0:
+            match smallest.get(&key):
+                .Some(held) =>
+                    let pick: (u32, string)? = if held.first._0 != block.trait_: .Some(held.first.clone()) else: held.second.clone()
+                    match pick:
+                        .Some(other) =>
+                            message = .Some(
+                                "`${w.trait_name}` configures member lines for `${w.target_name}` that its `@derive(${other._1})` does not",
+                            )
+                        .None => pass
+                .None => pass
+        match message:
+            .Some(m) => out.push("derivation-line-drift", block.lo, block.hi, m)
+            .None => pass

@@ -1,0 +1,20 @@
+## The linter's entry points (`hd_lint::Analyzer`): the findings of one
+## verified module, and of one fetched package's `dbg`. Both are
+## policy-free; [`pkg.lint.policy.Policy.apply`] then selects.
+use pkg.lint.event.Event
+use pkg.lint.facts.Module
+use pkg.lint.finding.{Finding, Out}
+use pkg.lint.modules.dbg_in_dependency
+use pkg.lint.walk.walk
+
+## The findings of every rule for `module`, in source order, then those of
+## the rules that read the whole module. The file is walked once.
+pub fn analyze(module: &Module) -> List[Finding]:
+    walk(module)
+
+## The finding for the first cached `dbg` reference of one fetched
+## package, at `lo..hi` of its file.
+pub fn fetched_debug(package: string, lo: u32, hi: u32) -> List[Finding]:
+    let mut out = Out {}
+    dbg_in_dependency(&Event.FetchedDebug(package, lo, hi), &mut out)
+    out.findings

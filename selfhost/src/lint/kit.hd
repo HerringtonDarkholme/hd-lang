@@ -1,0 +1,107 @@
+## What the tests of the lint modules share: a module built from source
+## text, a fake of the resolver's declarations, and findings as text.
+use pkg.lint.facts.{
+    DeclItem,
+    Decls,
+    Derived,
+    ItemKind,
+    MainSite,
+    Mark,
+    Module,
+    SourceFacts,
+    WrittenUse,
+}
+use pkg.lint.finding.Finding
+use pkg.resolve.src.Src
+use pkg.syntax.lexer.Fix
+
+## The resolver's answers, written out for a test.
+pub struct FakeDecls:
+    ## The written names that name the prelude `Clone`.
+    pub clones: List[string] = []
+    ## The declaration nodes that are derivation blocks.
+    pub blocks: List[usize] = []
+    pub items: Map[string, DeclItem] = {}
+    pub derives: List[Derived] = []
+    ## The marks by the definition used: its message.
+    pub marks: Map[u32, string?] = {}
+    pub names: Map[u32, string] = {}
+    pub modules: List[u32] = []
+
+impl Decls for FakeDecls:
+    fn names_clone(&self, name: string) -> bool:
+        self.clones.contains(&name)
+
+    fn derivation_block(&self, node: usize) -> bool:
+        self.blocks.contains(&node)
+
+    fn item_named(&self, name: string) -> DeclItem?:
+        self.items.get(&name).copied()
+
+    fn derived(&self) -> List[Derived]:
+        self.derives.clone()
+
+    fn deprecation(&self, used: &WrittenUse) -> Mark?:
+        match self.marks.get(&used.def):
+            .Some(message) => .Some(Mark { message: message.clone() })
+            .None => .None
+
+    fn used_name(&self, def: u32) -> string:
+        self.names.get(&def).map(fn(n): n.clone()).unwrap_or("?")
+
+    fn is_module(&self, def: u32) -> bool:
+        self.modules.contains(&def)
+
+## A module of `source` with no checked facts and no declarations.
+pub fn plain(source: string) -> Module:
+    Module { src: box(Src::new(0, source.to_utf8())), facts: .None, decls: .None, main_site: .None }
+
+## A module of `source` with the checker's `facts`.
+pub fn checked(source: string, facts: SourceFacts) -> Module:
+    Module { src: box(Src::new(0, source.to_utf8())), facts: .Some(box(facts)), decls: .None, main_site: .None }
+
+## A module of `source` with resolved declarations.
+pub fn resolved(source: string, decls: FakeDecls) -> Module:
+    Module {
+        src: box(Src::new(0, source.to_utf8())),
+        facts: .None,
+        decls: .Some(box(decls)),
+        main_site: .None,
+    }
+
+## The nodes of `kind`, in order.
+pub fn nodes(src: &Src, kind: u16) -> List[usize]:
+    [for n in 0..src.parse.tree.len() if src.kind(n) == kind => n]
+
+## The first node of `kind` whose text is `text`.
+pub fn node_at(src: &Src, kind: u16, text: string) -> usize:
+    for n in nodes(src, kind):
+        if src.node_text(n) == text:
+            return n
+    panic("no node of that kind with the text `$text`")
+
+## The findings as lines `code lo..hi message`.
+pub fn show(findings: &List[Finding]) -> List[string]:
+    [for f in findings => "${f.code} ${f.lo}..${f.hi} ${f.message}"]
+
+## The codes of the findings.
+pub fn codes(findings: &List[Finding]) -> List[string]:
+    [for f in findings => f.code.clone()]
+
+## `source` with a fix's edits applied, last first.
+pub fn apply(source: string, fix: &Fix) -> string:
+    let mut bytes = source.to_utf8()
+    let edits = fix.edits.sorted_by_key(fn(e): (e.lo, e.hi))
+    let k = edits.len()
+    while k > 0:
+        k -= 1
+        e := &edits[k]
+        let mut next: List[u8] = []
+        for at in 0..usize(e.lo):
+            next.push(bytes[at])
+        for b in e.text.bytes():
+            next.push(b)
+        for at in usize(e.hi)..bytes.len():
+            next.push(bytes[at])
+        bytes = next
+    string::from_utf8_lossy(bytes)

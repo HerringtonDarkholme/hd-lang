@@ -1,0 +1,40 @@
+## What a lint reports: the diagnostics of `hd_diag::DiagBuf`, as the
+## linter (`crates/hd_lint`) fills them. A rule writes a finding without
+## a policy; [`pkg.lint.policy.Policy`] then drops it or sets its severity.
+use pkg.syntax.lexer.{Edit, Fix}
+
+@derive(Eq, Debug)
+pub enum Severity:
+    Warning
+    Error
+
+## One finding: the lint's code, the bytes it points at, its message and
+## its fixes. `lo..hi` are bytes of the module's file.
+pub struct Finding:
+    pub code: string
+    pub severity: Severity = .Warning
+    pub lo: u32
+    pub hi: u32
+    pub message: string
+    pub fixes: List[Fix] = []
+
+## The findings of one run, in the order the rules wrote them.
+pub struct Out:
+    pub findings: List[Finding] = []
+
+impl Out:
+    ## Reports `code` at `lo..hi` as a warning.
+    pub fn push(&mut self, code: string, lo: u32, hi: u32, message: string) -> void:
+        self.findings.push(Finding { code, lo, hi, message })
+
+    ## Adds a fix to the finding written last. A fix with no edits is not
+    ## added; a run with no finding ignores the call.
+    pub fn add_fix(&mut self, message: string, exact: bool, edits: List[Edit]) -> void:
+        if self.findings.len() == 0 || edits.len() == 0:
+            return
+        last := self.findings.len() - 1
+        self.findings[last].fixes.push(Fix { message, exact, edits })
+
+## A one-edit list: replace `lo..hi` with `text`.
+pub fn edit(lo: u32, hi: u32, text: string) -> Edit:
+    Edit { lo, hi, text }

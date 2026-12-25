@@ -1,0 +1,195 @@
+## One verified module's lint walk: every fact a rule asks for as an event,
+## in source order, then the module itself (`hd_lint::walk`).
+##
+## Cost per module: one pass over the tree and one over the tokens
+## ([`pkg.lint.scan`]); one pass over each checked fact family; one pass
+## over the bindings to find the first unread one per body line; and one
+## stable sort of the events, O(n log n) in the events. A rule then reads
+## its event in constant time or in the cost it states.
+use pkg.lint.checked
+use pkg.lint.derive
+use pkg.lint.event.{BindingEvent, Cx, DeprecatedUse, Event}
+use pkg.lint.facts.{Decls, Module, SourceFacts}
+use pkg.lint.finding.{Finding, Out}
+use pkg.lint.modules
+use pkg.lint.scan.{Wants, scan}
+use pkg.lint.syntax_rules
+use pkg.lint.writes.parameter_writes
+use pkg.resolve.src.Src
+use pkg.syntax.kind.DATA_PATTERN_FIELD
+
+# The family numbers that order events at one position, as
+# `hd_lint::walk`'s `Pending::family`.
+let UNREACHABLE: u8 = 0
+let BINDING: u8 = 1
+let PATTERN: u8 = 2
+let COMPARISON: u8 = 3
+let CALL: u8 = 4
+let SITE: u8 = 5
+let IDENT: u8 = 6
+
+# An event and where it sorts.
+struct Pending:
+    at: u32
+    finish: bool
+    family: u8
+    event: Event
+
+# The first unread, not underscore-named binding of each body line, in one
+# pass over the bindings with a map keyed by body and line.
+fn first_unread(src: &Src, facts: &SourceFacts) -> Map[(u32, usize), u32]:
+    let mut first: Map[(u32, usize), u32] = {}
+    for k in 0..facts.bindings.len():
+        b := &facts.bindings[k]
+        if b.read || binding_name(src, b.name).starts_with("_"):
+            continue
+        key := (b.body, line_of(src, src.span(b.node).lo))
+        match first.get(&key):
+            .Some(held) =>
+                if b.local < *held:
+                    first[key] = b.local
+            .None => first[key] = b.local
+    first
+
+# The line of byte `lo`, which names the line a binding sits on.
+fn line_of(src: &Src, lo: u32) -> usize:
+    src.parse.tokens.line_of(lo)
+
+## A binding's name as the checker spells it: its first direct identifier,
+## unquoted, except a data pattern field's, which keeps its quotes.
+pub fn binding_name(src: &Src, node: usize) -> string:
+    match src.name(node):
+        .Some(t) =>
+            s := src.token_span(t)
+            text := src.text.slice(usize(s.lo), usize(s.hi))
+            if src.kind(node) == DATA_PATTERN_FIELD:
+                text
+            else:
+                text.trim_matches("`")
+        .None => ""
+
+# The written names of `@deprecated` targets, once per name: a header may
+# be lowered more than once, and a call names its callee for the call and
+# for the name.
+fn deprecated_uses(facts: &SourceFacts, decls: &dyn Decls) -> List[Pending]:
+    let mut found: List[DeprecatedUse] = []
+    for used in &facts.uses:
+        match decls.deprecation(used):
+            .Some(mark) =>
+                found.push(
+                    DeprecatedUse { lo: used.lo, hi: used.hi, def: used.def, member: used.member.clone(), mark },
+                )
+            .None => pass
+    found = found.sorted_by_key(fn(f): (f.lo, f.hi))
+    found.dedup_by_key(fn(f): (f.lo, f.hi))
+    [for f in &found => Pending { at: f.lo, finish: false, family: CALL, event: .DeprecatedUse(f.clone()) }]
+
+## Sends each requested event of `module`, in source order, then the
+## module event, to the rules, and returns what they found, without a
+## policy. Every rule of the registry reads one of the families below, so
+## all of them are collected.
+pub fn walk(module: &Module) -> List[Finding]:
+    src := &*module.src
+    let shared: *SourceFacts = match module.facts:
+        .Some(f) => f
+        .None => box(SourceFacts {})
+    facts := &*shared
+    let mut wants = Wants { calls: false, writes: facts.parameter_writes.len() > 0 }
+    for d in &facts.discarded:
+        if d.effect_free:
+            wants.calls = true
+    found := scan(src, &wants)
+    cx := Cx { src: module.src, facts: shared, decls: module.decls }
+    let mut pending: List[Pending] = []
+    for span in &found.idents:
+        pending.push(Pending { at: span._0, finish: false, family: IDENT, event: .Ident(span._0, span._1) })
+    match &module.main_site:
+        .Some(site) => pending.push(Pending { at: site.lo, finish: false, family: SITE, event: .MainSite(site.clone()) })
+        .None => pass
+    for node in &facts.unreachable:
+        pending.push(Pending { at: src.span(*node).lo, finish: false, family: UNREACHABLE, event: .Unreachable(*node) })
+    first := first_unread(src, facts)
+    for k in 0..facts.bindings.len():
+        b := &facts.bindings[k]
+        s := src.span(b.node)
+        held := first.get(&(b.body, line_of(src, s.lo)))
+        precedes := match held:
+            .Some(local) => *local < b.local
+            .None => false
+        pending.push(
+            Pending {
+                at: s.lo,
+                finish: false,
+                family: BINDING,
+                event: .Binding(
+                    BindingEvent {
+                        at: k,
+                        name: binding_name(src, b.name),
+                        lo: s.lo,
+                        hi: s.hi,
+                        first_unread_on_line: !precedes,
+                    },
+                ),
+            },
+        )
+    for w in parameter_writes(src, facts, &found):
+        pending.push(Pending { at: src.span(w.statement).lo, finish: false, family: SITE, event: .ParameterWrite(w) })
+    for k in 0..facts.patterns.len():
+        pending.push(Pending { at: src.span(facts.patterns[k].node).lo, finish: false, family: PATTERN, event: .Pattern(k) })
+    for k in 0..facts.comparisons.len():
+        pending.push(
+            Pending { at: src.span(facts.comparisons[k].node).lo, finish: false, family: COMPARISON, event: .Comparison(k) },
+        )
+    for k in 0..facts.discarded.len():
+        pending.push(Pending { at: src.span(facts.discarded[k].node).lo, finish: false, family: CALL, event: .Discard(k) })
+    for node in &facts.nested_steps:
+        pending.push(Pending { at: src.span(*node).lo, finish: false, family: CALL, event: .NestedStep(*node) })
+    match &module.decls:
+        .Some(decls) =>
+            for p in deprecated_uses(facts, &*decls):
+                pending.push(p)
+            pending.push(Pending { at: u32(src.text.len()), finish: true, family: BINDING, event: .Derivations })
+        .None => pass
+    ordered := pending.sorted_by_key(fn(p): (p.at, if p.finish: 1 else: 0, p.family))
+    let mut out = Out {}
+    for p in &ordered:
+        dispatch(&cx, &p.event, &mut out)
+    # The module event: the rules that read the whole tree.
+    for list in &found.generic_lists:
+        syntax_rules.lifetime_order(&cx, *list, &mut out)
+    if wants.calls:
+        checked.unused_expression(&cx, &found.calls, &mut out)
+    out.findings
+
+## Runs each rule that reads `event`'s family.
+fn dispatch(cx: &Cx, event: &Event, out: &mut Out) -> void:
+    match event:
+        .Ident(_, _) => syntax_rules.mixed_script(cx, event, out)
+        .Comparison(_) => checked.unsigned_comparison(cx, event, out)
+        .Binding(_) =>
+            checked.unused_binding(cx, event, out)
+            checked.redundant_mut(cx, event, out)
+            checked.unbound_disposable(cx, event, out)
+        .Unreachable(_) => checked.unreachable(cx, event, out)
+        .ParameterWrite(_) => checked.lost_write(cx, event, out)
+        .Pattern(_) => checked.variant_binding(cx, event, out)
+        .Discard(_) =>
+            checked.unbound_disposable(cx, event, out)
+            checked.unused_debug(cx, event, out)
+        .NestedStep(_) => checked.nested_step(cx, event, out)
+        .DeprecatedUse(_) =>
+            match &cx.decls:
+                .Some(decls) => checked.deprecated(cx, &*decls, event, out)
+                .None => pass
+        .Derivations =>
+            match &cx.decls:
+                .Some(decls) =>
+                    derive.deprecated_clone(cx, &*decls, out)
+                    derive.drift(cx, &*decls, out)
+                    derive.unused(cx, &*decls, out)
+                .None => pass
+        .MainSite(_) =>
+            modules.private_main(cx, event, out)
+            modules.unselected_main(event, out)
+        .FetchedDebug(_, _, _) => modules.dbg_in_dependency(event, out)
+        .Module => pass

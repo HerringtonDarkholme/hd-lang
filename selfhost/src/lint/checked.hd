@@ -1,0 +1,373 @@
+## The lints that read the checker's completed facts
+## (`crates/hd_lint/src/lib.rs`, "checked" rules), one function each over
+## one event: `deprecated`, `unbound-disposable`,
+## `unsigned-comparison-always`, `unused-local-binding`,
+## `redundant-let-mut`, `variant-binding-name-mismatch`,
+## `unreachable-code`, `nested-step`, `unused-debug-text`,
+## `unused-expression`, and `lost-write`.
+use pkg.lint.event.{Cx, Event}
+use pkg.lint.facts.Decls
+use pkg.lint.finding.{Out, edit}
+use pkg.resolve.literal.{decimal_digits, radix_digits, split_suffix}
+use pkg.resolve.src.Src
+use pkg.syntax.kind.{
+    ARGUMENT,
+    ARGUMENT_LIST,
+    BINDING_PATTERN,
+    CALL_EXPR,
+    FIELD_EXPR,
+    LITERAL_EXPR,
+    NAME_EXPR,
+    NAMED_ARGUMENT,
+    SPREAD_EXPR,
+    SUSPEND_EXPR,
+    TRAILING_CALL_EXPR,
+}
+use pkg.syntax.token.{
+    GT,
+    GT_EQ,
+    IDENT,
+    KW_MUT,
+    LT,
+    LT_EQ,
+    NUMBER,
+    RAW_IDENT,
+}
+use pkg.types.pool.{USIZE, is_unsigned}
+
+## A written name of a `@deprecated` item or member, with the mark's
+## message (`cli.lint.deprecated`).
+pub fn deprecated(cx: &Cx, decls: &dyn Decls, event: &Event, out: &mut Out) -> void:
+    let .DeprecatedUse(used) = event else:
+        return
+    # A module is named as the use writes it, as `old` in `old.slug`.
+    written := cx.text_at(used.lo, used.hi)
+    let mut name = if written != "" && decls.is_module(used.def): written else: decls.used_name(used.def)
+    for member in &used.member:
+        name += "."
+        name += *member
+    message := match &used.mark.message:
+        .Some(why) => "`$name` is deprecated: $why"
+        .None => "`$name` is deprecated"
+    out.push("deprecated", used.lo, used.hi, message)
+
+## A binding or a discarded value with a disposal protocol that nothing
+## registers for cleanup.
+pub fn unbound_disposable(cx: &Cx, event: &Event, out: &mut Out) -> void:
+    match event:
+        .Binding(b) =>
+            if !cx.facts.bindings[b.at].unbound_disposable:
+                return
+            out.push(
+                "unbound-disposable",
+                b.lo,
+                b.hi,
+                "`${b.name}` binds a disposable value without registering cleanup; use `using` or `using!`",
+            )
+        .Discard(at) =>
+            d := &cx.facts.discarded[at]
+            if !d.unbound_disposable:
+                return
+            s := cx.src.span(d.node)
+            out.push(
+                "unbound-disposable",
+                s.lo,
+                s.hi,
+                "this disposable value is discarded without registering cleanup; use `using` or `using!`",
+            )
+        _ => pass
+
+## Whether a node is an unsuffixed integer literal with the value zero, in
+## any radix (`expr.ord.unsigned-zero.literal`).
+pub fn zero_literal(src: &Src, n: usize) -> bool:
+    if src.kind(n) != LITERAL_EXPR:
+        return false
+    first := src.span_tokens(n)._0
+    if src.tkind(first) != .Some(NUMBER):
+        return false
+    let (written, suffix) = split_suffix(src.text(first))
+    if suffix != "":
+        return false
+    digits := written.replace("_", "")
+    match radix_digits(digits):
+        .Some(found) => all_zero(found._1)
+        .None => decimal_digits(digits) && all_zero(digits)
+
+# Whether the digits are a nonempty run of zeros, the one text that every
+# radix reads as the value zero.
+fn all_zero(digits: string) -> bool:
+    if digits == "":
+        return false
+    for b in digits.bytes():
+        if b != 48:
+            return false
+    true
+
+## `x >= 0`, `0 <= x`, `x < 0` and `0 > x` on an unsigned operand are
+## always true or always false.
+pub fn unsigned_comparison(cx: &Cx, event: &Event, out: &mut Out) -> void:
+    let .Comparison(at) = event else:
+        return
+    c := &cx.facts.comparisons[at]
+    src := &*cx.src
+    operands := src.children(c.node)
+    if operands.len() < 2:
+        return
+    left := operands[0]
+    right := operands[1]
+    # The parser builds a binary node as left operand, operator, right.
+    operator := src.tkind(src.span_tokens(left)._1 + 1)
+    let on_right = false
+    let always = false
+    let symbol = ""
+    if operator == .Some(GT_EQ) && zero_literal(src, right):
+        always = true
+        symbol = ">="
+    else if operator == .Some(LT_EQ) && zero_literal(src, left):
+        on_right = true
+        always = true
+        symbol = "<="
+    else if operator == .Some(LT) && zero_literal(src, right):
+        symbol = "<"
+    else if operator == .Some(GT) && zero_literal(src, left):
+        on_right = true
+        symbol = ">"
+    else:
+        return
+    wanted := if on_right: c.right else: c.left
+    let .Some(primitive) = wanted else:
+        return
+    if !is_unsigned(primitive):
+        return
+    operand := if on_right: right else: left
+    s := src.span(operand)
+    written := cx.text_at(s.lo, s.hi)
+    name := if written == "": "the value" else: written
+    form := if on_right: "0 $symbol $name" else: "$name $symbol 0"
+    ordering := if always: "always true" else: "always false"
+    let mut message = "`$name` is unsigned, so `$form` is $ordering"
+    if primitive == USIZE:
+        message += "; consider a signed literal such as `+10` or another condition"
+    n := src.span(c.node)
+    out.push("unsigned-comparison-always", n.lo, n.hi, message)
+
+## An unread binding. Of the unread bindings on one line, only the first
+## is reported.
+pub fn unused_binding(cx: &Cx, event: &Event, out: &mut Out) -> void:
+    let .Binding(b) = event else:
+        return
+    if cx.facts.bindings[b.at].read || b.name.starts_with("_") || !b.first_unread_on_line:
+        return
+    out.push("unused-local-binding", b.lo, b.hi, "`${b.name}` is never read; name it `_${b.name}` to keep it")
+
+## `let mut` on a primitive whose address is never taken as `&mut`.
+pub fn redundant_mut(cx: &Cx, event: &Event, out: &mut Out) -> void:
+    let .Binding(b) = event else:
+        return
+    let .Some(fact) = &cx.facts.bindings[b.at].mutability else:
+        return
+    if fact.address_taken || !fact.primitive:
+        return
+    out.push(
+        "redundant-let-mut",
+        b.lo,
+        b.hi,
+        "`let mut` on a primitive is needed only when `&mut` of it is taken; a plain `let` is already reassignable",
+    )
+    src := &*cx.src
+    let .Some(token) = src.direct_token(fact.pattern, KW_MUT) else:
+        return
+    # The keyword and the whitespace after it.
+    lo := src.token_span(token).lo
+    next := src.token_span(token + 1).lo
+    hi := if next > lo: next else: lo
+    out.add_fix("remove `mut`", true, [edit(lo, hi, "")])
+
+## A bare name in a payload position that is also a field of the variant,
+## at another position.
+pub fn variant_binding(cx: &Cx, event: &Event, out: &mut Out) -> void:
+    let .Pattern(at) = event else:
+        return
+    p := &cx.facts.patterns[at]
+    src := &*cx.src
+    for position in 0..p.subs.len():
+        let .Some(sub) = p.subs[position] else:
+            continue
+        # A bare name binding directly in a payload position.
+        if src.kind(sub) != BINDING_PATTERN || src.first_child(sub).is_some():
+            continue
+        let mut token: u32? = .None
+        for t in src.direct_tokens(sub):
+            k := src.tkind(t)
+            if k == .Some(IDENT) || k == .Some(RAW_IDENT):
+                token = .Some(t)
+                break
+        let .Some(t) = token else:
+            continue
+        name := src.text(t)
+        if position >= p.fields.len():
+            continue
+        field := &p.fields[position]
+        if name == *field:
+            continue
+        let mut other = false
+        for i in 0..p.fields.len():
+            if i != position && p.fields[i] == name:
+                other = true
+        if !other:
+            continue
+        s := src.span(sub)
+        out.push(
+            "variant-binding-name-mismatch",
+            s.lo,
+            s.hi,
+            "`$name` is also a field of `${p.variant}`; the field in this position is `$field`",
+        )
+
+## A statement no execution reaches.
+pub fn unreachable(cx: &Cx, event: &Event, out: &mut Out) -> void:
+    let .Unreachable(node) = event else:
+        return
+    s := cx.src.span(node)
+    out.push("unreachable-code", s.lo, s.hi, "this statement is unreachable")
+
+## `cli.lint.nested-step`: a step started inside a step panics in a
+## durable run (`std-durable.step-do`), so a call written in a step's own
+## body is flagged before any run. The span is the callee as written.
+pub fn nested_step(cx: &Cx, event: &Event, out: &mut Out) -> void:
+    let .NestedStep(node) = event else:
+        return
+    src := &*cx.src
+    let mut call = node
+    match src.child(node, CALL_EXPR):
+        .Some(inner) => call = inner
+        .None => pass
+    let mut callee = call
+    if src.kind(call) == CALL_EXPR:
+        match src.first_child(call):
+            .Some(first) => callee = first
+            .None => pass
+    # `name!` is a suspension of `name`.
+    if src.kind(callee) == SUSPEND_EXPR:
+        match src.first_child(callee):
+            .Some(first) => callee = first
+            .None => pass
+    # A method call's span is its name, not its receiver's expression.
+    let mut lo = src.span(callee).lo
+    let mut hi = src.span(callee).hi
+    if src.kind(callee) == FIELD_EXPR:
+        let (first, last) = src.span_tokens(callee)
+        let t = last
+        while t >= first && t != 0xFFFFFFFF:
+            if src.tkind(t) == .Some(IDENT):
+                s := src.token_span(t)
+                lo = s.lo
+                hi = s.hi
+                break
+            if t == 0:
+                break
+            t -= 1
+    out.push(
+        "nested-step",
+        lo,
+        hi,
+        "this call starts a step inside a step, which panics in a durable run; call it from outside the step",
+    )
+
+## The written shape of a direct call by a bare name.
+struct CallShape:
+    name: usize
+    positional: usize
+    named: usize
+    ## A spread argument, with or without arguments after it.
+    spread: bool
+
+fn call_shape(src: &Src, call: usize) -> CallShape?:
+    if src.kind(call) != CALL_EXPR:
+        return .None
+    let .Some(name) = src.first_child(call) else:
+        return .None
+    if src.kind(name) != NAME_EXPR:
+        return .None
+    let mut shape = CallShape { name, positional: 0, named: 0, spread: false }
+    match src.child(call, ARGUMENT_LIST):
+        .Some(list) =>
+            for argument in src.children(list):
+                # Arguments after a spread do not change the shape the fix
+                # needs.
+                if src.kind(argument) == NAMED_ARGUMENT:
+                    shape.named += 1
+                else if src.kind(argument) == ARGUMENT && !shape.spread:
+                    spread := match src.first_child(argument):
+                        .Some(e) => src.kind(e) == SPREAD_EXPR
+                        .None => false
+                    if spread:
+                        shape.spread = true
+                    else:
+                        shape.positional += 1
+        .None => pass
+    .Some(shape)
+
+## A discarded `debug(...)`: its text goes nowhere. Replaces it with `dbg`
+## when the call is the plain one-argument form and both names are the
+## standard ones here.
+pub fn unused_debug(cx: &Cx, event: &Event, out: &mut Out) -> void:
+    let .Discard(at) = event else:
+        return
+    d := &cx.facts.discarded[at]
+    if d.selected.is_none() || !d.prelude_debug:
+        return
+    src := &*cx.src
+    s := src.span(d.node)
+    out.push("unused-debug-text", s.lo, s.hi, "a `debug(...)` statement discards its text; use `dbg(...)` to print it")
+    let .Some(shape) = call_shape(src, d.node) else:
+        return
+    n := src.span(shape.name)
+    if (
+        cx.text_at(n.lo, n.hi) == "debug"
+        && shape.positional == 1
+        && shape.named == 0
+        && !shape.spread
+        && d.standard_debug
+        && d.standard_dbg
+    ):
+        out.add_fix("replace discarded `debug` with `dbg`", true, [edit(n.lo, n.hi, "dbg")])
+
+## A value computed and dropped with no effect: every discarded expression
+## whose checked operations have none and that holds no call written in
+## source. `calls` is the prefix count of call nodes (`calls[k]` counts
+## those before node `k`), which the walk built in its pass over the tree:
+## a subtree's calls are the difference of two entries.
+pub fn unused_expression(cx: &Cx, calls: &List[u32], out: &mut Out) -> void:
+    src := &*cx.src
+    for d in &cx.facts.discarded:
+        if !d.effect_free:
+            continue
+        # A source call still counts when checking folded it to a constant.
+        if calls[d.node] != calls[src.end(d.node)]:
+            continue
+        s := src.span(d.node)
+        out.push(
+            "unused-expression",
+            s.lo,
+            s.hi,
+            "this expression has no effect; wrap a continued expression in parentheses",
+        )
+
+## A write to a copy that nothing reads afterwards.
+pub fn lost_write(cx: &Cx, event: &Event, out: &mut Out) -> void:
+    let .ParameterWrite(w) = event else:
+        return
+    # Conservative: a closure anywhere in the body, a loop around the
+    # write, or any later statement that names the parameter observes it.
+    if w.named_later || w.loop_observes:
+        return
+    name := w.name
+    message := if w.binding:
+        "this write to `$name` is lost: it is a copy of the matched payload; assign the whole value through the reference to change it"
+    else if name == "self":
+        "this write to `self` is lost: the copy is never read afterwards or returned; take `&mut self` to change the caller's value"
+    else:
+        "this write to the parameter `$name` is lost: the copy is never read afterwards or returned; take `&mut T` to change the caller's value"
+    s := cx.src.span(w.statement)
+    out.push("lost-write", s.lo, s.hi, message)

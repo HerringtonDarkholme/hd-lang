@@ -1,0 +1,81 @@
+## The registry of lints, in the stable order of `hd_lint::RULES`: each
+## rule's code and default level. The codes are those of
+## `pkg.syntax.codes`; the checks live in the modules named below.
+##
+## | code | needs | module |
+## | --- | --- | --- |
+## | `broken-doc-link` | doc links | the caller (`hd doc`), through [`broken_doc_link`] |
+## | `dbg-in-dependency` | fetched packages | `pkg.lint.modules` |
+## | `deprecated` | resolved uses | `pkg.lint.checked` |
+## | `deprecated-derive-clone`, `derivation-line-drift`, `unused-derivation-fact` | resolved declarations | `pkg.lint.derive` |
+## | `lifetime-order`, `mixed-script-identifier` | syntax | `pkg.lint.syntax_rules` |
+## | `lost-write`, `nested-step`, `redundant-let-mut`, `unreachable-code`, `unsigned-comparison-always`, `unbound-disposable`, `unused-debug-text`, `unused-expression`, `unused-local-binding`, `variant-binding-name-mismatch` | checked facts | `pkg.lint.checked` |
+## | `private-main`, `unselected-main` | executable graph | `pkg.lint.modules` |
+
+@derive(Eq, Debug)
+pub enum Level:
+    Allow
+    Warn
+    Deny
+
+## One stable entry: the lint's name and its default level.
+pub struct Rule:
+    pub name: string
+    pub default: Level
+
+fn rule(name: string, default: Level) -> Rule:
+    Rule { name, default }
+
+## The complete lint surface, in registry order.
+pub fn rules() -> List[Rule]:
+    [
+        rule("broken-doc-link", .Warn),
+        rule("dbg-in-dependency", .Warn),
+        rule("deprecated", .Warn),
+        rule("deprecated-derive-clone", .Warn),
+        rule("derivation-line-drift", .Warn),
+        rule("lifetime-order", .Warn),
+        rule("lost-write", .Warn),
+        rule("mixed-script-identifier", .Warn),
+        rule("nested-step", .Warn),
+        rule("private-main", .Warn),
+        rule("redundant-let-mut", .Warn),
+        rule("unreachable-code", .Warn),
+        rule("unselected-main", .Warn),
+        rule("unsigned-comparison-always", .Warn),
+        rule("unbound-disposable", .Deny),
+        rule("unused-debug-text", .Warn),
+        rule("unused-derivation-fact", .Warn),
+        rule("unused-expression", .Warn),
+        rule("unused-local-binding", .Warn),
+        rule("variant-binding-name-mismatch", .Warn),
+    ]
+
+## The rule named `name`, by its position in [`rules`].
+pub fn index_of(name: string) -> usize?:
+    all := rules()
+    for k in 0..all.len():
+        if all[k].name == name:
+            return .Some(k)
+    .None
+
+tests:
+    use pkg.syntax.codes.CODES
+
+    it("names each rule once, and each is a diagnostic code"):
+        all := rules()
+        assert_equal(all.len(), 20)
+        for k in 0..all.len():
+            assert(CODES.contains(&all[k].name), reason=all[k].name)
+            for j in 0..k:
+                assert(all[j].name != all[k].name, reason=all[k].name)
+
+    it("denies only an unbound disposable by default"):
+        for r in rules():
+            expected := if r.name == "unbound-disposable": Level.Deny else: Level.Warn
+            assert_equal(r.default, expected, reason=r.name)
+
+    it("finds a rule by name"):
+        assert_equal(index_of("broken-doc-link"), .Some(0))
+        assert_equal(index_of("variant-binding-name-mismatch"), .Some(19))
+        assert_equal(index_of("not-a-lint"), .None)

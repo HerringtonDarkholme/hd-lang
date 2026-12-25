@@ -1,0 +1,169 @@
+## The lints that read only the syntax tree and the tokens
+## (`crates/hd_lint/src/syntax.rs`): `lifetime-order` and
+## `mixed-script-identifier`.
+use pkg.lint.event.{Cx, Event}
+use pkg.lint.finding.Out
+use pkg.syntax.kind.{GENERIC_PARAMETER, LIFETIME_PARAMETER}
+
+## `types.lifetime.convention`: a lifetime parameter written before a type
+## parameter of the same generic list. Handles the walk's visit of one
+## `GenericParameterList` node, which the walk finds in its pass over the
+## tree; cost: the list's children.
+pub fn lifetime_order(cx: &Cx, list: usize, out: &mut Out) -> void:
+    src := &*cx.src
+    kids := src.children(list)
+    let mut last_type: usize? = .None
+    for k in 0..kids.len():
+        if src.kind(kids[k]) == GENERIC_PARAMETER:
+            last_type = .Some(k)
+    let .Some(last) = last_type else:
+        return
+    for k in 0..last:
+        if src.kind(kids[k]) != LIFETIME_PARAMETER:
+            continue
+        s := src.span(kids[k])
+        text := cx.text_at(s.lo, s.hi)
+        shown := if text == "": "lifetime" else: text
+        out.push(
+            "lifetime-order",
+            s.lo,
+            s.hi,
+            "lifetime `$shown` comes before a type parameter; write type parameters first",
+        )
+
+## `lex.ident.mixed-script.lint`: an identifier whose letters come from
+## more than one of the confusable scripts. Quoted identifiers, strings
+## and comments never reach it: only `Ident` tokens do.
+pub fn mixed_script(cx: &Cx, event: &Event, out: &mut Out) -> void:
+    let .Ident(lo, hi) = event else:
+        return
+    text := cx.text_at(lo, hi)
+    if text == "" || text.is_ascii():
+        return
+    scripts := mixed_scripts(text)
+    if scripts.len() > 1:
+        out.push(
+            "mixed-script-identifier",
+            lo,
+            hi,
+            "identifier '$text' mixes ${join_scripts(&scripts)} scripts",
+        )
+
+# Whether `c` is in one of the inclusive ranges.
+fn within(c: u32, ranges: List[(u32, u32)]) -> bool:
+    for r in &ranges:
+        if r._0 <= c && c <= r._1:
+            return true
+    false
+
+## The confusable scripts an identifier's letters use, in fixed order:
+## Latin, Greek, Cyrillic (`lex.ident.mixed-script.lint`). Letters of any
+## other script never count, so Han with Latin stays quiet.
+pub fn mixed_scripts(text: string) -> List[string]:
+    let latin = false
+    let greek = false
+    let cyrillic = false
+    for ch in text.chars():
+        if !ch.is_alphabetic():
+            continue
+        c := ch.to_u32()
+        if (
+            ch.is_ascii_alphabetic()
+            || within(c, [(0x00C0, 0x024F), (0x1E00, 0x1EFF), (0x2C60, 0x2C7F), (0xA720, 0xA7FF), (0xAB30, 0xAB6F)])
+        ):
+            latin = true
+        else if within(c, [(0x0370, 0x03FF), (0x1F00, 0x1FFF)]):
+            greek = true
+        else if within(c, [(0x0400, 0x052F), (0x2DE0, 0x2DFF), (0xA640, 0xA69F), (0x1C80, 0x1C8F)]):
+            cyrillic = true
+    let mut out: List[string] = []
+    if latin:
+        out.push("Latin")
+    if greek:
+        out.push("Greek")
+    if cyrillic:
+        out.push("Cyrillic")
+    out
+
+## `"Latin"`, `"Latin and Cyrillic"`, `"Latin, Greek and Cyrillic"`.
+pub fn join_scripts(scripts: &List[string]) -> string:
+    let mut out = ""
+    for k in 0..scripts.len():
+        if k > 0:
+            out += if k + 1 == scripts.len(): " and " else: ", "
+        out += scripts[k]
+    out
+
+tests:
+    use pkg.lint.kit.{codes, plain, show}
+    use std.testing.it_each
+    use pkg.lint.run.analyze
+
+    # The line `needle` starts the `n`th time in `source`, as bytes.
+    fn nth(source: string, needle: string, n: usize) -> u32:
+        let from: usize = 0
+        let k: usize = 0
+        while true:
+            rest := source.slice(from, source.len())
+            at := from + rest.find(needle).expect("the needle is in the source")
+            if k == n:
+                return u32(at)
+            from = at + needle.len()
+            k += 1
+        0
+
+    it("reports a lifetime before a type parameter, in a function and in a method"):
+        source := "fn first['a, T](x: &'a T) -> &'a T:\n    x\n\nfn second[T, 'a](x: &'a T) -> &'a T:\n    x\n\nimpl S:\n    fn pick['a, T](x: &'a T) -> &'a T:\n        x\n"
+        found := analyze(&plain(source))
+        assert_equal(codes(&found), ["lifetime-order", "lifetime-order"])
+        assert_equal(found[0].lo, nth(source, "'a", 0))
+        assert_equal(found[0].hi, nth(source, "'a", 0) + 2)
+        assert_equal(found[1].lo, nth(source, "'a", 6))
+        assert_equal(
+            found[0].message,
+            "lifetime `'a` comes before a type parameter; write type parameters first",
+        )
+
+    it("keeps quiet for lifetimes after the type parameters and for lifetimes alone"):
+        source := "fn a[T, 'a](x: &'a T) -> &'a T:\n    x\n\nfn b['a, 'b](x: &'a i32, y: &'b i32) -> &'a i32:\n    x\n\nfn c[T, U](x: T, y: U) -> T:\n    x\n"
+        assert_equal(codes(&analyze(&plain(source))), [])
+
+    it("reports every lifetime written before the last type parameter"):
+        source := "fn f['a, 'b, T](x: &'a T, y: &'b T) -> &'a T:\n    x\n"
+        found := analyze(&plain(source))
+        assert_equal(codes(&found), ["lifetime-order", "lifetime-order"])
+        assert_equal(found[1].lo, nth(source, "'b", 0))
+
+    it("reports a mixed-script identifier at each place it is written"):
+        source := "# аbc is a comment\nаbc aαя \"аbc\" `аbc` 日本a"
+        found := analyze(&plain(source))
+        assert_equal(codes(&found), ["mixed-script-identifier", "mixed-script-identifier"])
+        first := nth(source, "аbc", 1)
+        assert_equal(found[0].lo, first)
+        assert_equal(found[0].hi, first + 4)
+        assert_equal(found[0].message, "identifier 'аbc' mixes Latin and Cyrillic scripts")
+        second := nth(source, "aαя", 0)
+        assert_equal(found[1].lo, second)
+        assert_equal(found[1].message, "identifier 'aαя' mixes Latin, Greek and Cyrillic scripts")
+
+    fn names_scripts(row: (string, string)) -> void:
+        found := analyze(&plain(row._0))
+        assert_equal(
+            show(&found),
+            ["mixed-script-identifier 0..${row._0.len()} identifier '${row._0}' mixes ${row._1} scripts"],
+        )
+
+    fn is_quiet(text: string) -> void:
+        assert_equal(codes(&analyze(&plain(text))), [])
+
+    it_each(
+        "names the scripts an identifier mixes, in fixed order",
+        [("éя", "Latin and Cyrillic"), ("ḁα", "Latin and Greek"), ("яα", "Greek and Cyrillic"), ("яαa", "Latin, Greek and Cyrillic")],
+        body=fn!(row: (string, string)): names_scripts(row),
+    )
+
+    it_each(
+        "keeps quiet for one script, other scripts, quoted names, strings and comments",
+        ["abc_1", "язык", "Ελλάδα", "日本a", "`аbc`", "\"аbc\"", "# аbc"],
+        body=fn!(text: string): is_quiet(text),
+    )

@@ -1,0 +1,116 @@
+## Advice over selected source modules and their executable graph
+## membership (`crates/hd_lint/src/modules.rs`), and the one lint of a
+## fetched package's cached source: `private-main`, `unselected-main` and
+## `dbg-in-dependency`.
+use pkg.lint.event.{Cx, Event}
+use pkg.lint.facts.Role
+use pkg.lint.finding.{Out, edit}
+use pkg.syntax.lexer.lex
+use pkg.syntax.token.KW_FN
+
+## `main` written without `pub` in a module an executable names: it is
+## not the entry point. The fix inserts `pub ` before `fn`, exact when the
+## driver found no other `main` it could clash with.
+pub fn private_main(cx: &Cx, event: &Event, out: &mut Out) -> void:
+    let .MainSite(site) = event else:
+        return
+    if site.public || !site.entry_module:
+        return
+    out.push("private-main", site.lo, site.hi, "main is not pub, so it is not the entry point")
+    header := cx.text_at(site.lo, site.hi)
+    if header == "":
+        return
+    lexed := lex(header.to_utf8())
+    let mut at: u32? = .None
+    for k in 0..lexed.tokens.len():
+        if lexed.tokens.kind[k] == KW_FN:
+            at = .Some(lexed.tokens.start[k])
+            break
+    let .Some(offset) = at else:
+        return
+    place := site.lo + offset
+    out.add_fix("make `main` public", site.make_public_exact, [edit(place, place, "pub ")])
+
+## A public `main` in a library module that no executable names is an
+## ordinary function.
+pub fn unselected_main(event: &Event, out: &mut Out) -> void:
+    let .MainSite(site) = event else:
+        return
+    if site.public && site.source_root && site.role == Role.Lib && !site.entry:
+        out.push(
+            "unselected-main",
+            site.lo,
+            site.hi,
+            "this public `main` is an ordinary function, since no executable names its module; name it in an `[[executable]]` table of `hd.toml` to run it",
+        )
+
+## A fetched package that contains `dbg`: its debug output is suppressed.
+pub fn dbg_in_dependency(event: &Event, out: &mut Out) -> void:
+    let .FetchedDebug(package, lo, hi) = event else:
+        return
+    out.push(
+        "dbg-in-dependency",
+        lo,
+        hi,
+        "fetched package `$package` contains `dbg`; its debug output is suppressed",
+    )
+
+tests:
+    use pkg.lint.facts.{MainSite, Module, Role}
+    use pkg.lint.kit.{apply, codes, plain, show}
+    use pkg.lint.run.{analyze, fetched_debug}
+    use std.testing.it_each
+
+    fn unselected() -> string:
+        "this public `main` is an ordinary function, since no executable names its module; name it in an `[[executable]]` table of `hd.toml` to run it"
+
+    # A module whose `main` header is `fn main() -> void:` after a line.
+    fn with_site(site: MainSite) -> List[string]:
+        m := plain("# an app\npub fn main() -> void:\n    pass\n")
+        shown := analyze(&Module { src: m.src, facts: .None, decls: .None, main_site: .Some(site) })
+        show(&shown)
+
+    fn site(public: bool, entry_module: bool, exact: bool, role: Role, entry: bool, source_root: bool) -> MainSite:
+        MainSite { lo: 9, hi: 30, public, entry_module, make_public_exact: exact, role, entry, source_root }
+
+    it("selects an unselected main by role, entry and source root"):
+        for role in [Role.Lib, Role.Exe, Role.Test, Role.Task]:
+            for source_root in [false, true]:
+                for entry in [false, true]:
+                    found := with_site(site(true, false, false, role, entry, source_root))
+                    expected := source_root && role == Role.Lib && !entry
+                    assert_equal(found.len(), if expected: 1 else: 0)
+                    if expected:
+                        assert_equal(found[0], "unselected-main 9..30 ${unselected()}")
+
+    it("flags a private main only in an entry module"):
+        for entry_module in [false, true]:
+            found := with_site(site(false, entry_module, true, Role.Exe, true, true))
+            assert_equal(found.len(), if entry_module: 1 else: 0)
+            if entry_module:
+                assert_equal(found[0], "private-main 9..30 main is not pub, so it is not the entry point")
+
+    it("keeps a public main in an entry module quiet"):
+        assert_equal(with_site(site(true, true, true, Role.Exe, true, true)), [])
+
+    it_each(
+        "makes main public with a fix that is exact only when nothing clashes",
+        [true, false],
+        body=fn!(exact: bool): check_fix(exact),
+    )
+
+    fn check_fix(exact: bool) -> void:
+        source := "# app\nfn main() -> void:\n    pass\n"
+        m := plain(source)
+        header := MainSite { lo: 6, hi: 24, public: false, entry_module: true, make_public_exact: exact, role: Role.Exe, entry: true, source_root: true }
+        found := analyze(&Module { src: m.src, facts: .None, decls: .None, main_site: .Some(header) })
+        assert_equal(codes(&found), ["private-main"])
+        assert_equal(found[0].fixes.len(), 1)
+        fix := &found[0].fixes[0]
+        assert_equal(fix.message, "make `main` public")
+        assert_equal(fix.exact, exact)
+        assert_equal(apply(source, fix), "# app\npub fn main() -> void:\n    pass\n")
+
+    it("reports the debug output of a fetched package"):
+        found := fetched_debug("remote", 40, 43)
+        assert_equal(show(&found), ["dbg-in-dependency 40..43 fetched package `remote` contains `dbg`; its debug output is suppressed"])
