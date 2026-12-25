@@ -5,6 +5,7 @@
 ## A format spec is constant: its fields become call arguments.
 ##
 ## Cost: a constant number of calls a piece and value of the literal.
+use pkg.check.repair.optional_text
 use pkg.check.report.{wrong_value, Failed, Owing, shown as named_type, spoiled}
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.lends.Lent
@@ -59,11 +60,18 @@ pub struct IntegerWrite:
     pub value: u32
     pub unsigned: u32
 
+## Where a literal writes a value, and whether by its name alone, as in
+## `$name`, whose `$` belongs to it.
+pub struct Written:
+    at: Span
+    short: bool
+
 ## A trait call of a value whose type was open, whose implementation is
 ## chosen once it is solved.
 pub struct Waiting:
     pub call: u32
     pub trait_: u32
+    pub written: Written
 
 # How a measured piece is written.
 enum Piece:
@@ -92,6 +100,7 @@ struct Shown:
     value: u32
     ty: u32
     held: bool
+    written: Written
 
 @derive(Eq)
 enum Align:
@@ -261,19 +270,26 @@ fn interpolate(ck: &mut Ck, n: usize, out: &mut Pieces) -> Result[void, Declined
             match p.piece:
                 .Text(s) => out.text += s
                 .Name(name) =>
-                    match named(ck, name, n)?:
+                    # The name follows the `$`.
+                    token := ck.src.token_span(t)
+                    lo := token.lo + u32(prefix + p.lo)
+                    hi := token.lo + u32(prefix + p.hi)
+                    written := Written { at: Span { file: token.file, lo, hi }, short: true }
+                    match named(ck, name, written, n)?:
                         .Some(v) => prepare(ck, out, &v, n)?
                         .None =>
-                            # The name follows the `$`.
-                            token := ck.src.token_span(t)
-                            lo := token.lo + u32(prefix + p.lo + 1)
-                            hi := token.lo + u32(prefix + p.hi)
-                            unknown_in_literal(ck, name, n, Span { file: token.file, lo, hi })?
+                            unknown_in_literal(
+                                ck,
+                                name,
+                                n,
+                                Span { file: token.file, lo: lo + 1, hi },
+                            )?
     .Ok(())
 
 # The interpolated expression `e`: a place passes its address
 # (`expr.interp.display.ref`).
 fn shown(ck: &mut Ck, e: usize) -> Result[Shown, Declined]:
+    written := Written { at: ck.src.span(e), short: false }
     peeked := ck.peek(e)?
     match peeked:
         .Some(t) if by_address(ck, t) =>
@@ -283,12 +299,12 @@ fn shown(ck: &mut Ck, e: usize) -> Result[Shown, Declined]:
                 # An embedded part gives the field: it is read where it is,
                 # so its local keeps no address.
                 let (r, t) = ck.read_spot(&p, ck.syn(e))
-                return .Ok(Shown { value: r, ty: t, held: false })
+                return .Ok(Shown { value: r, ty: t, held: false, written })
             r := ck.make_ref(&p, false, false, ck.syn(e))
-            return .Ok(Shown { value: r, ty: p.ty, held: true })
+            return .Ok(Shown { value: r, ty: p.ty, held: true, written })
         _ => pass
     let (r, t) = ck.expr(e, .None)?
-    .Ok(Shown { value: r, ty: t, held: false })
+    .Ok(Shown { value: r, ty: t, held: false, written })
 
 # Whether the literal reads a value of type `t` itself, an integer or a
 # character, and passes no address to `Display` ([`prepare`]).
@@ -322,7 +338,7 @@ fn by_address(ck: &mut Ck, t: u32) -> bool:
         _ => true
 
 # The binding a `$name` names, if there is one.
-fn named(ck: &mut Ck, name: string, n: usize) -> Result[Shown?, Declined]:
+fn named(ck: &mut Ck, name: string, written: Written, n: usize) -> Result[Shown?, Declined]:
     sym := ck.names.sym(name)
     match ck.bound_local(sym, n)?:
         .Some(l) =>
@@ -330,13 +346,13 @@ fn named(ck: &mut Ck, name: string, n: usize) -> Result[Shown?, Declined]:
             if by_address(ck, t):
                 spot := ck.local_spot(l)
                 r := ck.make_ref(&spot, false, false, ck.syn(n))
-                return .Ok(.Some(Shown { value: r, ty: t, held: true }))
+                return .Ok(.Some(Shown { value: r, ty: t, held: true, written }))
             let (r, at) = ck.read_local(l, n)
-            return .Ok(.Some(Shown { value: r, ty: at, held: false }))
+            return .Ok(.Some(Shown { value: r, ty: at, held: false, written }))
         .None => pass
     let .Some((r, t)) = ck.global_value(name, n)? else:
         return .Ok(.None)
-    .Ok(.Some(Shown { value: r, ty: t, held: false }))
+    .Ok(.Some(Shown { value: r, ty: t, held: false, written }))
 
 fn pending_text(ck: &mut Ck, out: &mut Pieces) -> void:
     if out.text.is_empty():
@@ -395,11 +411,11 @@ fn display_text(ck: &mut Ck, v: &Shown, ty: u32, n: usize) -> Result[u32, Declin
     syn := ck.syn(n)
     receiver := address(ck, v, syn)
     if ty == u32(BOOL) || (ty < u32(CHAR) && is_float(u8(ty))):
-        return display_call(ck, "to_string", receiver, ty, .None, n)
+        return display_call(ck, "to_string", (receiver, ty), .None, v.written, n)
     builder := new_builder(ck, n)?
     spot := ck.local_spot(builder)
     dest := ck.make_ref(&spot, true, false, syn)
-    _ := display_call(ck, "write", receiver, ty, .Some(dest), n)?
+    _ := display_call(ck, "write", (receiver, ty), .Some(dest), v.written, n)?
     again := ck.make_ref(&spot, true, false, syn)
     text := helper(ck, "build", &[again], u32(STRING_TY), n)?
     ck.lent.push(Lent { arg: again, call: text, excl: true, receiver: true })
@@ -419,11 +435,12 @@ fn address(ck: &mut Ck, v: &Shown, syn: u32) -> u32:
 fn display_call(
     ck: &mut Ck,
     name: string,
-    receiver: u32,
-    t: u32,
+    of: (u32, u32),
     dest: u32?,
+    written: Written,
     n: usize,
 ) -> Result[u32, Declined]:
+    let (receiver, t) = of
     trait_ := ck.names.known.display
     sym := ck.names.sym(name)
     let .Some(item) = ck.m.u.item(trait_) else:
@@ -437,7 +454,7 @@ fn display_call(
     if !open:
         ck.assume()
         let .Some(found) = ck.m.bounds.choice(t, trait_) else:
-            return unshown(ck, t, n)
+            return unshown(ck, t, written, n)
         choice = found
     let mut refs = [receiver]
     refs.extend(dest)
@@ -445,7 +462,7 @@ fn display_call(
     ret := if dest.is_some(): VOID else: u32(STRING_TY)
     call := ck.b.call(&callee, &refs, &.None, ret, ck.syn(n))
     if open:
-        ck.waiting.push(Waiting { call, trait_ })
+        ck.waiting.push(Waiting { call, trait_, written })
     ck.lent.push(Lent { arg: receiver, call, excl: false, receiver: true })
     match dest:
         .Some(d) => ck.lent.push(Lent { arg: d, call, excl: true, receiver: false })
@@ -516,17 +533,20 @@ pub fn settle_writes(ck: &mut Ck) -> Result[void, Declined]:
         at := usize(ck.b.body.a[usize(w.call)]) + 1
         let .Some((choice, value)) = ck.m.bounds.choice(ck.b.body.extra[at + 3], w.trait_) else:
             of := ck.b.body.extra[at + 3]
-            return unshown(ck, of, usize(ck.b.body.syn[usize(w.call)]))
+            return unshown(ck, of, w.written, usize(ck.b.body.syn[usize(w.call)]))
         ck.b.body.extra[at + 5] = choice
         ck.b.body.extra[at + 6] = value
     .Ok(())
 
 # The value at `n` is written into a text, and its type `t` is not known to
 # implement `Display`.
-fn unshown[T](ck: &mut Ck, t: u32, n: usize) -> Result[T, Declined]:
+fn unshown[T](ck: &mut Ck, t: u32, written: Written, n: usize) -> Result[T, Declined]:
     bound := ck.names.pool.bare_trait(ck.names.known.display)
     let mut failed = Failed::new()
+    told := ck.m.reports.rows.len()
     failed.unmet(ck, (t, bound), (n, .Used))?
+    if ck.m.reports.rows.len() == told + 1:
+        optional_text(ck, t, written.at, written.short)
     .Err("text of a value without `Display`")
 
 # ---------------------------------------------------------- format specs
@@ -777,7 +797,7 @@ fn spec_float(
         .None =>
             t := ck.infer.resolve(&mut ck.names.pool, v.ty)
             receiver := address(ck, v, syn)
-            display_call(ck, "to_string", receiver, t, .None, n)?
+            display_call(ck, "to_string", (receiver, t), .None, v.written, n)?
     if s.plus || s.group || s.zero:
         len := helper(ck, "float_len", &[text, flags, zeros], u32(USIZE), n)?
         return .Ok(Measured { piece: .Float(text, flags, len), width: len })

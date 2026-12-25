@@ -171,26 +171,29 @@ pub fn report_short(ck: &mut Ck, name: string, lhs: usize) -> void:
         "`$name` is bound with `:=`; use `let` to reassign it",
     )
 
+## The node of the parameter `name`, whose local names `decl`: it or its
+## function.
+pub fn parameter(ck: &mut Ck, name: string, decl: usize) -> usize?:
+    if ck.src.kind(decl) == PARAMETER:
+        return .Some(decl)
+    # The list is read once for all that asks about its names.
+    if !ck.parameters.contains_key(&decl):
+        list := ck.src.child(decl, PARAMETER_LIST)?
+        let mut named: Map[string, usize] = {}
+        for p in ck.src.children(list):
+            ck.m.u.work += 1
+            match ck.src.name(p):
+                .Some(t) => _ := named.get_or_insert(ck.src.text(t), p)
+                .None => pass
+        ck.parameters[decl] = named
+    ck.parameters.get(&decl)?.get(&name).copied()
+
 ## The fix that lets the parameter `name` of the function or the parameter
 ## node `decl` be assigned: a `mut` before it.
 pub fn mut_fix(ck: &mut Ck, name: string, decl: usize) -> void:
-    let mut at = decl
-    if ck.src.kind(decl) != PARAMETER:
-        # The list is read once for all the assignments to its names.
-        if !ck.parameters.contains_key(&decl):
-            let .Some(list) = ck.src.child(decl, PARAMETER_LIST) else:
-                return
-            let mut named: Map[string, usize] = {}
-            for p in ck.src.children(list):
-                ck.m.u.work += 1
-                match ck.src.name(p):
-                    .Some(t) => _ := named.get_or_insert(ck.src.text(t), p)
-                    .None => pass
-            ck.parameters[decl] = named
-        let .Some(p) = ck.parameters.get(&decl).and_then(fn(named): named.get(&name).copied()) else:
-            return
-        at = p
-    let .Some(token) = ck.src.name(at) else:
+    let .Some(p) = parameter(ck, name, decl) else:
+        return
+    let .Some(token) = ck.src.name(p) else:
         return
     span := ck.src.token_span(token)
     before := Span { file: span.file, lo: span.lo, hi: span.lo }

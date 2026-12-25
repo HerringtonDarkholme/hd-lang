@@ -156,6 +156,7 @@ use pkg.check.union.{
     union_named,
 }
 use pkg.check.remote.{public_exit, public_result, served_root}
+use pkg.check.repair.result_optional
 use pkg.check.late.{Gathered, refuse_late}
 use pkg.check.misuse.{
     discarded,
@@ -1561,6 +1562,8 @@ pub struct Patterns:
     pub ranges: bool = false
     # The types of what the patterns meet.
     pub met: Set[u32] = Set::new()
+    # The type of the value matched, for a `match`.
+    pub subject: u32 = NONE
     # The names the arm's pattern binds, and whether one takes a value
     # that moves.
     pub names: Set[u32] = Set::new()
@@ -2697,7 +2700,10 @@ impl Ck:
         open := pool.has_infer(g) && self.class(g) == GENERAL && self.is_open(g)
         if !open && self.option_layers(g) + 1 == self.option_layers(w):
             inner := self.option_arg(w).unwrap_or(w)
+            told := self.m.reports.rows.len()
             r := self.coerce_in(v, got, inner, n, whole)?
+            if self.m.reports.rows.len() == told + 1:
+                result_optional(self, g, inner, n)
             return .Ok(self.b.coerce(C_WRAP_SOME, NONE, r, want, self.syn(n)))
         match lowered(self, g, w):
             .Some(made) =>
@@ -6819,7 +6825,7 @@ impl Ck:
             return .Err("match on no value")
         sr := self.matched_place(kids.slice(1, kids.len()), given, subject)?
         let (site, closes) = self.join_target(want)
-        let mut seen = Patterns {}
+        let mut seen = Patterns { subject }
         let mut arms: List[Arm] = []
         let mut rows: List[Row] = []
         let mut suites: List[u32] = []

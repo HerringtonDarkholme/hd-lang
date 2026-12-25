@@ -13,6 +13,7 @@ use pkg.check.body.{Ck, Declined, Patterns}
 use pkg.check.decide.What
 use pkg.check.misuse.{meant, respell, variants_of}
 use pkg.check.naming.check_bindable
+use pkg.check.repair.result_patterns
 use pkg.check.report.{report, settled_type, shown}
 use pkg.resolve.src.Span
 use pkg.resolve.item.Field
@@ -125,9 +126,8 @@ pub fn unknown_variant(
             .Some(b) => "; did you mean `.$b`?"
             .None => variant_list(&variants)
         report(ck, "unknown-variant", p, "no variant `.$text` of ${shown(ck, t)}$known")
-        # gap: Rust hd also offers to match the value inside a `Result`
-        # (`Ck::result_pattern_fixes`).
         respell(ck, name, best)
+        result_patterns(ck, seen.subject, p)
     reject(ck, p, seen)
 
 # The names of the variants of the enum type `t`.
