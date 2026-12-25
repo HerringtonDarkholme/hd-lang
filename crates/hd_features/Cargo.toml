@@ -1,0 +1,47 @@
+[package]
+name = "hd_features"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+# One set of features for every test build (crates/README.md, "One Feature
+# Set"), as cargo-hakari's workspace-hack crate asks for it. Cargo turns on
+# the features that the packages named by `-p` ask for, and keeps a copy of
+# a crate, and of each crate above it, per set. What any test build needs of
+# a crate that another also builds is asked for here. `hd_testkit` has this
+# crate, so every test build does, and a shipped build never does.
+# `scripts/feature-set.sh` checks that the sets are the same.
+[dependencies]
+hd_check = { path = "../hd_check", features = ["testing"] }
+hd_driver = { path = "../hd_driver", features = ["analysis", "checked-report", "testing"] }
+hd_host_abi = { path = "../hd_host_abi", features = ["native-rust", "wire"] }
+hd_resolve = { path = "../hd_resolve", features = ["testing"] }
+hd_tir = { path = "../hd_tir", features = ["test-utils"] }
+hd_types = { path = "../hd_types", features = ["testing"] }
+hd_wasm = { path = "../hd_wasm", features = ["checked-report", "testing"] }
+
+# The third-party crates below them.
+anyhow = "1"
+bitflags = { version = "2", features = ["std"] }
+either = { version = "1", features = ["use_std"] }
+errno = "0.3"
+hashbrown = { version = "0.17", default-features = false, features = ["default-hasher", "serde"] }
+libc = { version = "0.2", features = ["extra_traits"] }
+memchr = "2"
+serde = { version = "1", features = ["alloc", "derive"] }
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "=0.31.3", default-features = false, features = ["fs", "ioctl", "poll", "signal", "term"] }
+rustix = { version = "=1.1.6", features = ["fs", "mm", "param", "process", "system", "termios", "thread", "time"] }
+
+# What derive macros are built from.
+[build-dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "3", features = ["extra-traits", "full", "visit-mut"] }
+
+# It uses none of them: it only asks for their features.
+[lints.cargo]
+unused_dependencies = "allow"
