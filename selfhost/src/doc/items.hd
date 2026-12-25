@@ -102,8 +102,11 @@ impl Draft:
         Draft { sig: head, text }
 
     fn done(self) -> Signature:
+        # Not `self.text.build()`: hd 0.0.14 panics where a large value lends
+        # the pointer in its field.
+        text := self.text
         let mut sig = self.sig
-        sig.text = self.text.build()
+        sig.text = text.build()
         sig
 
     # Appends `member` on lines of its own, indented one level.
