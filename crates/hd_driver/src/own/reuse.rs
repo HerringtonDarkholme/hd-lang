@@ -85,6 +85,8 @@ pub enum Kind {
     Lends,
     /// `return_loan_layout`'s answer, a function of the declarations and
     /// the callee's checked body, read once per run behind its memos.
+    /// An item's own body is named by its path ([`OWN_BODY`]): a caller is
+    /// inlined before the walk names its callees.
     ReturnLoan,
     /// A non-std checked body a link step read, by path hash, answered by
     /// its TIR hash ([`Run::record_link`]).
@@ -106,11 +108,15 @@ pub enum Kind {
     BodyDecls,
     /// A direct call's `threads_reachable` intrinsic flag (reach pack only).
     ThreadGuard,
+    /// Whether a non-std checked body passes a loan it holds to its caller
+    /// ([`Env::returns_guard`]), by path hash. A body that calls it asks,
+    /// and any other edit to the callee leaves the answer.
+    LoanGuard,
 }
 
 impl Kind {
     /// Every kind, in its wire order.
-    pub const ALL: [Kind; 13] = [
+    pub const ALL: [Kind; 14] = [
         Kind::Memory,
         Kind::Fields,
         Kind::Exclusive,
@@ -124,6 +130,7 @@ impl Kind {
         Kind::Decl,
         Kind::BodyDecls,
         Kind::ThreadGuard,
+        Kind::LoanGuard,
     ];
 
     /// Whether the passes over a component write this entry of a member:
@@ -334,11 +341,17 @@ impl Env<'_> {
     pub(crate) fn return_loan_layout(&self, item: hd_base::DefId, args: TyList) -> Option<u8> {
         let node = self.node(item, args);
         // The memos below read `item`'s checked body once per run, for
-        // whichever body asks first, so a recording reads the answer of a
-        // summarized node, which a later build can ask again
-        // ([`Kind::ReturnLoan`]), and the body of any other.
+        // whichever body asks first, so a recording reads the answer where a
+        // later build can ask again ([`Kind::ReturnLoan`]): of an item's own
+        // body, which its path names, and of an instance the walk has named;
+        // it reads the body of any other instance.
         let (answer, _) = super::reading(|| self.memo_return_loan(node, args));
-        if let Some(all) = &self.run.summaries {
+        if self.run.summaries.is_some() && node.1 == TyList::EMPTY {
+            if !self.run.is_std_def(node.0) {
+                let id = self.run.names().path_hash(node.0);
+                record_in(Kind::ReturnLoan, None, id, OWN_BODY, || loan_answer(answer));
+            }
+        } else if let Some(all) = &self.run.summaries {
             let id = self.run.stable_id(node);
             if lock(&all.nodes).contains_key(&id) {
                 note_answer(Kind::ReturnLoan, node, id, loan_answer(answer));
@@ -351,6 +364,23 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
+    /// Whether item `def`'s body passes a loan it holds to its caller, whose
+    /// call must keep it; true for one with no body here. Noted by its
+    /// answer, not by the body it reads: a caller asks of each callee, and
+    /// an edit there that leaves the answer leaves the caller's form.
+    pub(crate) fn returns_guard(&self, def: hd_base::DefId) -> bool {
+        let (body, _) = super::reading(|| self.run.lazy_body(self.p, def));
+        let Some(body) = body else {
+            super::note_reads(&[def]);
+            return true;
+        };
+        if !self.run.is_std_def(def) {
+            let id = self.run.names().path_hash(def);
+            note_program(Kind::LoanGuard, id, guard_answer(self.run, body));
+        }
+        passes_loan(self.run, body)
+    }
+
     fn caller_answer(&self, id: Hash128) -> (Option<hd_base::DefId>, Hash128) {
         let caller = self.unique_caller(id);
         (
@@ -461,11 +491,15 @@ fn unchanged(
         Kind::Body => p.bodies.all.get(&ask.id).and_then(LazyBody::tir_hash),
         Kind::Caller => Some(env.caller_answer(ask.id).1),
         Kind::Decl => env.run.decls(p).deep_at(ask.id),
+        Kind::LoanGuard => (p.bodies.all.get(&ask.id)).map(|b| guard_answer(env.run, b)),
         Kind::BodyDecls => (p.bodies.all.get(&ask.id)).and_then(|b| env.run.body_decls(p, b)),
         Kind::Constants => (p.bodies.all.get(&ask.id))
             .and_then(|b| b.wire.as_ref())
             .and_then(|(m, ..)| env.run.module_constants(*m))
             .map(|(_, digest)| *digest),
+        Kind::ReturnLoan if ask.k == OWN_BODY => (p.bodies.all.get(&ask.id))
+            .and_then(|b| env.run.decode(b))
+            .map(|(b, _)| loan_answer(env.return_loan_layout(b.item, TyList::EMPTY))),
         // The node is a walked callee, named before its summaries.
         Kind::ReturnLoan => all.and_then(|all| {
             let n = lock(&all.nodes).get(&ask.id).copied()?;
@@ -475,6 +509,25 @@ fn unchanged(
     };
     now == Some(then)
 }
+
+/// Whether checked body `b` passes a loan it holds to its caller.
+fn passes_loan(run: &Run<'_>, b: &LazyBody) -> bool {
+    use hd_tir::ir::{Tag, loan_word};
+    *b.returns_guard.get_or_init(|| {
+        run.decode(b).is_none_or(|(b, _)| {
+            (b.tags.iter().zip(&b.data))
+                .any(|(&t, d)| t == Tag::LoanClose && d[1] == loan_word::TRANSFER)
+        })
+    })
+}
+
+fn guard_answer(run: &Run<'_>, b: &LazyBody) -> Hash128 {
+    optional(Some(u64::from(passes_loan(run, b))))
+}
+
+/// The parameter word of a [`Kind::ReturnLoan`] of an item's own body, whose
+/// id is the item's path.
+const OWN_BODY: u32 = 1;
 
 /// A `return_loan_layout` answer.
 fn loan_answer(p: Option<u8>) -> Hash128 {
@@ -914,7 +967,7 @@ impl Run<'_> {
         n: Node,
         inline: impl FnOnce() -> StageResult<Option<(Body, Hash128)>>,
         facts_of: impl FnOnce(&Body) -> walk::Facts,
-    ) -> StageResult<Option<(walk::Form, Hash128, walk::Facts)>> {
+    ) -> super::Walked {
         let walked = |made: StageResult<Option<(Body, Hash128)>>| {
             made.map(|made| {
                 made.map(|(body, hash)| {

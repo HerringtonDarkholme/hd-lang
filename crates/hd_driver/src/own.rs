@@ -2695,6 +2695,13 @@ impl Env<'_> {
         Some((std::sync::Arc::new(body), *hash))
     }
 
+    /// Whether `def` has a body that is no handle factory's.
+    pub(super) fn has_other_kind(&self, def: DefId) -> bool {
+        reading(|| Env::checked_body(self, def))
+            .0
+            .is_some_and(|(b, _)| b.kind != hd_tir::BodyKind::Handle)
+    }
+
     pub(super) fn closure_shares(&self, closure: Ty) -> bool {
         let TyData::Closure { item, sub, .. } = self.run.pool.get(closure) else {
             return false;
@@ -4569,6 +4576,11 @@ impl Env<'_> {
     /// borrows from its call (`crates/hd_tir/DESIGN.md` invariant 15): the
     /// call passes them lent in every build, and the body moves none.
     fn default_borrows(&self, (def, args): Node) -> u64 {
+        // A default is a body of its owner's, not a declaration: one that is
+        // declared is no default, and its caller reads nothing of its body.
+        if self.p.items.get(def).is_some() {
+            return 0;
+        }
         let Some((body, _)) = self.checked_body(def) else {
             return 0;
         };
@@ -4874,6 +4886,10 @@ fn thread_facts<R>(run: u64, f: impl FnOnce(&mut ThreadFacts) -> R) -> R {
 /// members in path order, whether it is recursive, and their inlined
 /// bodies, taken by the thread that owns it.
 type Component = std::sync::Mutex<Option<(Vec<Node>, bool, Inlined)>>;
+
+/// A node's inlined body with its hash and what a release walk reads of it
+/// ([`Run::inline_recorded`]); `None` for one without a body to inline.
+type Walked = StageResult<Option<(walk::Form, Hash128, walk::Facts)>>;
 
 /// Each walked node's inlined body and its hash, and in dev its store key
 /// and the bodies its inlining read ([`Run::owned_bottom_up`]).
@@ -5628,13 +5644,7 @@ impl Run<'_> {
     /// functions of the node and the unchanged bodies.
     fn probe_owned(&self, env: &Env<'_>, n: Node) -> Option<OwnedProbe> {
         lock(&self.counters).owned_probes += 1;
-        let owned = if n.1 == TyList::EMPTY {
-            self.lazy_body(env.p, n.0)
-                .is_none_or(|b| b.owned.get().is_some())
-        } else {
-            lock(&self.instances).contains_key(&n)
-        };
-        if owned || deep(&self.pool, &mut lock(&env.p.probes).depths, n) {
+        if self.is_owned(env.p, n) || deep(&self.pool, &mut lock(&env.p.probes).depths, n) {
             return None;
         }
         let Some(key) = self.owned_key(env, n) else {
@@ -5769,6 +5779,78 @@ impl Run<'_> {
         }
     }
 
+    /// What the walk reads of inlined body `body` ([`walk::Facts`]).
+    fn facts_of(&self, p: &ProgramTables, env: &Env<'_>, body: &Body, nested: bool) -> walk::Facts {
+        if !nested {
+            self.decode_callees(p, body);
+        }
+        walk::Facts {
+            callees: env.summarized_callees(body),
+            equation: (self.summaries.is_some()).then(|| env.conditional_equation(body)),
+        }
+    }
+
+    /// Node `n`'s inlined body, from the store or made, with its facts.
+    fn inlined_form(&self, p: &ProgramTables, env: &Env<'_>, n: Node, nested: bool) -> Walked {
+        let inline = || env.inlined_instance(n);
+        let facts = |body: &Body| self.facts_of(p, env, body, nested);
+        self.inline_recorded(p, env, n, inline, facts)
+    }
+
+    /// The inlined body of each unowned node a release walk from `root`
+    /// reaches. The inliner reads no summary the walk records
+    /// ([`Env::resolved_effects`]), so a body is inlined as soon as it is
+    /// found, and those found together are inlined at once on the task's
+    /// threads; the walk then finds the components of a graph it has.
+    /// Precedent: rustc's mono-item collection, which maps newly found
+    /// items in parallel (`rustc_monomorphize::collector`).
+    ///
+    /// Cost: each reached node once. A round takes every node the last one
+    /// found, so a chain of calls has as many rounds as nodes, each round
+    /// the work of its own nodes.
+    fn inline_reached(&self, p: &ProgramTables, root: Node) -> HashMap<Node, Walked> {
+        let mut out = HashMap::default();
+        let mut seen = hd_base::HashSet::default();
+        let mut batch = vec![root];
+        seen.insert(root);
+        while !batch.is_empty() {
+            let made = hd_sched::par_map(&batch, |&n| {
+                let _work = OwnWork::enter();
+                if self.is_owned(p, n) || deep(&self.pool, &mut lock(&p.probes).depths, n) {
+                    return None;
+                }
+                self.with_env(p, |env| {
+                    let walked = self.inlined_form(p, env, n, false);
+                    let calls = match &walked {
+                        Ok(Some((_, _, facts))) => facts.callees.clone(),
+                        _ => env.borrowed_effect_callees(n),
+                    };
+                    Some((walked, calls))
+                })
+            });
+            let mut next = Vec::new();
+            for (n, made) in batch.into_iter().zip(made) {
+                let Some((walked, calls)) = made else {
+                    continue;
+                };
+                out.insert(n, walked);
+                next.extend(calls.into_iter().filter(|&c| seen.insert(c)));
+            }
+            batch = next;
+        }
+        out
+    }
+
+    /// Whether node `n` is owned, or has no body to own.
+    fn is_owned(&self, p: &ProgramTables, n: Node) -> bool {
+        if n.1 == TyList::EMPTY {
+            self.lazy_body(p, n.0)
+                .is_none_or(|b| b.owned.get().is_some())
+        } else {
+            lock(&self.instances).contains_key(&n)
+        }
+    }
+
     /// Owns the instances `root` reaches through the callee scan.
     /// Independent dev bodies use a worklist. Other walks process
     /// strongly connected components in callee-first order.
@@ -5794,14 +5876,7 @@ impl Run<'_> {
     /// Cost: one store probe per dev node, and one lock per level's
     /// component.
     pub(super) fn owned_bottom_up(&self, p: &ProgramTables, root: Node) {
-        let owned = |n: Node| {
-            if n.1 == TyList::EMPTY {
-                self.lazy_body(p, n.0)
-                    .is_none_or(|b| b.owned.get().is_some())
-            } else {
-                lock(&self.instances).contains_key(&n)
-            }
-        };
+        let owned = |n: Node| self.is_owned(p, n);
         if owned(root) {
             return;
         }
@@ -5865,34 +5940,29 @@ impl Run<'_> {
             // Each inlined node's memory equation, for its component.
             let equations =
                 RefCell::new(HashMap::<Node, hd_tir::own::memory_effects::BodyEffects>::default());
+            // The bodies of a release walk, inlined before it orders them.
+            let mut made = if nested || self.summaries.is_none() {
+                HashMap::default()
+            } else {
+                self.inline_reached(p, root)
+            };
             let mut callees = |n: Node| {
                 let key = keys.borrow().get(&n).copied();
-                let facts_of = |body: &Body| {
-                    if !nested {
-                        self.decode_callees(p, body);
-                    }
-                    walk::Facts {
-                        callees: env.summarized_callees(body),
-                        equation: (self.summaries.is_some())
-                            .then(|| env.conditional_equation(body)),
-                    }
-                };
                 // A refused body stays unowned: `owned_instance` reports it.
                 let (walked, read) = if key.is_some() {
                     let (made, read) = reading(|| env.inlined_instance(n));
                     let walked = made.map(|made| {
                         made.map(|(body, hash)| {
-                            let facts = facts_of(&body);
+                            let facts = self.facts_of(p, env, &body, nested);
                             (walk::Form::Body(Box::new(body)), hash, facts)
                         })
                     });
                     (walked, read)
                 } else {
-                    let inline = || env.inlined_instance(n);
-                    (
-                        self.inline_recorded(p, env, n, inline, facts_of),
-                        Vec::new(),
-                    )
+                    let walked = made
+                        .remove(&n)
+                        .unwrap_or_else(|| self.inlined_form(p, env, n, nested));
+                    (walked, Vec::new())
                 };
                 let out = if let Ok(Some((form, hash, facts))) = walked {
                     let store = key.map(|key| (key, read));
@@ -6360,21 +6430,6 @@ fn deep(pool: &InternPool, depths: &mut HashMap<Ty, u32>, n: Node) -> bool {
 pub(crate) mod test_hooks;
 
 impl Env<'_> {
-    pub(super) fn returns_guard(&self, def: DefId) -> bool {
-        use hd_tir::ir::loan_word;
-        let Some(lazy) = self.run.lazy_body(self.p, def) else {
-            return true;
-        };
-        let transfers = lazy.returns_guard.get_or_init(|| {
-            self.run.decode(lazy).is_none_or(|(b, _)| {
-                b.tags
-                    .iter()
-                    .zip(&b.data)
-                    .any(|(&t, d)| t == Tag::LoanClose && d[1] == loan_word::TRANSFER)
-            })
-        });
-        *transfers
-    }
     pub(super) fn stream_summary(
         &self,
         c: &Callee,

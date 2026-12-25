@@ -8,7 +8,7 @@
 //! checked body notes that body, by which a later build knows when to build
 //! what used it again.
 
-use super::own::{Traversal, note_reads};
+use super::own::{Traversal, note_reads, reading};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId};
 use hd_mono::ProgramEnv;
@@ -217,7 +217,16 @@ impl Env<'_> {
             "item" => self.item_facts(t.def(r.u32())?, w)?,
             "call" => self.call_facts(&read_callee(r, t)?, w)?,
             "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
-            "may_write" => w.u8(u8::from(self.declared_write(&read_callee(r, t)?))),
+            "may_write" => {
+                let callee = read_callee(r, t)?;
+                let (writes, reads) = reading(|| self.declared_write(&callee));
+                // Its declaration decides. A release build records the
+                // declarations a body names; a dev build, the bodies.
+                if !self.run.summarizes() {
+                    note_reads(&reads);
+                }
+                w.u8(u8::from(writes));
+            }
             "effects" => self.effect_facts(&read_callee(r, t)?, w),
             "stream" => {
                 if let Some((action, through)) = opt(self.stream_summary(&read_callee(r, t)?), w) {
@@ -490,6 +499,16 @@ impl Env<'_> {
             self.write_def(self.sole_caller(def).unwrap_or(DefId::NONE), w);
             return Some(());
         }
+        if kind == "once" {
+            let args = t.list(r.u32())?;
+            let (code, reads) = reading(|| self.once_body(def, args));
+            // A body keeps its kind over every edit, so that it is no
+            // factory reads nothing a build must check again.
+            if code.is_some() || !self.has_other_kind(def) {
+                note_reads(&reads);
+            }
+            return self.write_code(code.as_ref().map(|(b, h)| (&**b, *h)), w);
+        }
         note_reads(&[def]);
         match kind {
             "body" => {
@@ -509,10 +528,6 @@ impl Env<'_> {
             "lifted" => {
                 let code = self.lifted_body(def, t.list(r.u32())?);
                 self.write_code(code.as_ref().map(|(b, h)| (b, *h)), w)
-            }
-            "once" => {
-                let code = self.once_body(def, t.list(r.u32())?);
-                self.write_code(code.as_ref().map(|(b, h)| (&**b, *h)), w)
             }
             "factory" => {
                 let code = self.fact_origin_source(def, t.list(r.u32())?);

@@ -1,0 +1,11 @@
+use std.meta.inline
+
+pub struct Slots:
+    pub first: string
+    pub items: List[string]
+
+impl Slots:
+    @inline(.Never)
+    pub fn at['a](&'a self, index: usize) -> &'a string:
+        found := &self.items[index]
+        found
