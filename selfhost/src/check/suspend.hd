@@ -12,11 +12,12 @@
 use std.collections.Set
 use pkg.check.closures.call_value
 use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.report.report
 use pkg.syntax.kind.{CALL_EXPR, SPREAD_EXPR, SUSPEND_EXPR, TRAILING_CALL_EXPR, TYPE_ARGS_EXPR}
 use pkg.tir.body.{L_PARAM, L_READ, Providers, READ_USE, is_const, takes_call_loans}
 use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, CALL_VALUE, ITEM_REF}
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_ROW, FIXED, NO_DEPS, Pool}
+use pkg.types.pool.{EMPTY_ROW, FIXED, NO_DEPS, POISON, Pool}
 
 # `req.combinator.join-arity`: only the tuple form has a fixed arity.
 let JOIN_CHILDREN: usize = 31
@@ -35,19 +36,32 @@ pub fn awaits(ck: &Ck, n: usize) -> bool:
 
 ## A bang call stands in a suspending function or closure
 ## (`req.bang.driver-forms`).
-pub fn bang_context(ck: &Ck) -> Result[void, Declined]:
-    if !ck.suspends.last().unwrap_or(false):
-        return .Err("bang call outside a suspending function")
+pub fn bang_context(ck: &mut Ck, n: usize) -> Result[void, Declined]:
+    if ck.suspends.last().unwrap_or(false):
+        return .Ok(())
+    if ck.suspends.is_empty() && ck.top.is_none():
+        report(ck, "suspension-forbidden-context", n, "a default or a fact cannot suspend")
+    else:
+        report(
+            ck,
+            "bang-call-outside-suspension",
+            n,
+            "a bang call needs a suspending function or closure",
+        )
     .Ok(())
 
 ## The value `v` of a bang call is that of a suspension point; the callee
 ## of any other does not suspend.
-pub fn awaited(ck: &Ck, v: u32) -> Result[void, Declined]:
+pub fn awaited(ck: &mut Ck, v: u32, n: usize) -> Result[void, Declined]:
     if v != NONE && !is_const(v):
         tag := ck.b.body.tags[usize(v)]
         if tag == AWAIT || tag == AWAIT_VALUE || tag == AWAIT_ALL:
             return .Ok(())
-    .Err("bang call of a function that does not suspend")
+        # An error left it without a value.
+        if ck.b.body.ty[usize(v)] == POISON:
+            return .Ok(())
+    report(ck, "not-suspending", n, "a bang call of a function that does not suspend")
+    .Ok(())
 
 ## The type of a call of a suspending function without a bang, whose
 ## awaited result is `ret`. What the suspension holds of the arguments
@@ -70,7 +84,7 @@ pub fn await_value(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]:
 
 ## Awaits the suspension `v`, whose awaited result is `result`.
 pub fn await_cold(ck: &mut Ck, v: u32, result: u32, n: usize) -> Result[Value, Declined]:
-    bang_context(ck)?
+    bang_context(ck, n)?
     let none: Providers = .None
     args := ck.b.call_args_record(&[], &none)
     .Ok((ck.b.emit(AWAIT_VALUE, v, args, result, ck.syn(n)), result))
@@ -84,7 +98,7 @@ pub fn join_tasks(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, De
         return .Err("join of too many tasks")
     bang := awaits(ck, n)
     if bang:
-        bang_context(ck)?
+        bang_context(ck, n)?
     let mut refs: List[u32] = []
     let mut inputs: List[u32] = []
     let mut results: List[u32] = []
@@ -122,7 +136,7 @@ fn join_list(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Decline
     targs := ck.names.pool.list(&[result])
     let none: Providers = .None
     if awaits(ck, n):
-        bang_context(ck)?
+        bang_context(ck, n)?
         call := ck.b.call(&.Item(engine, targs), &[v], &none, joined, syn)
         ck.b.body.tags[usize(call)] = AWAIT
         return .Ok((call, joined))

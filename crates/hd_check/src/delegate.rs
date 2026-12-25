@@ -96,7 +96,7 @@ pub fn forwarder_bodies(
         {
             continue;
         }
-        if let Some(body) = crate::ported::generated(cx, def, Part::Function)? {
+        if let Some(body) = crate::ported::generated(cx, def, Part::Function, diags)? {
             out.push(body);
             continue;
         }

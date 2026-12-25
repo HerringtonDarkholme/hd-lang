@@ -7,6 +7,7 @@
 ## Cost: one check of each operand, one lookup of the left type's
 ## implementations and one solve, which the solver remembers.
 use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.report.{error_value, report, shown, spoiled}
 use pkg.check.goals.{judge, keys, prove, trait_call}
 use pkg.syntax.kind.{CALL_EXPR, VARIANT_EXPR}
 use pkg.syntax.token.{
@@ -73,7 +74,7 @@ fn by_trait(ck: &mut Ck, op: u8, t0: u32) -> Result[bool, Declined]:
 
 # The operand `s` of `op`, with a local reference read as what it refers to
 # (`expr.op.ref-read`); a comparison's trait takes the reference itself.
-fn read_ref(ck: &mut Ck, op: u8, s: Side) -> Result[Side, Declined]:
+pub fn read_ref(ck: &mut Ck, op: u8, s: Side) -> Result[Side, Declined]:
     let .Ref(inner, mutable, false) = ck.shape(s.t) else:
         return .Ok(s)
     syn := ck.syn(s.n)
@@ -133,6 +134,9 @@ pub fn operation(
             if is_equality(op) && contextual(ck, l):
                 return .Err("contextual left operand")
             operand(ck, op, l, .None, .None)?
+    if spoiled(ck, left.t):
+        _ := ck.expr(r, .None)?
+        return .Ok(error_value(ck, n))
     shift := op == SHL || op == SHR
     declared := ck.nominal(left.t).is_some()
     # A comparison's trait takes the left type. A right operand of any other
@@ -147,6 +151,8 @@ pub fn operation(
         # A shift count has its own type.
         want = .None
     right := operand(ck, op, r, .Some(left.t), want)?
+    if spoiled(ck, right.t):
+        return .Ok(error_value(ck, n))
     if declared && !by_ref(op):
         match want:
             .Some(w) => ck.meet(right.t, w)
@@ -163,7 +169,34 @@ pub fn operation(
             ordered(ck, op, &left, &right, n)
     if left.held || right.held:
         return .Err("operands of two kinds")
-    ck.operate(op, (left.v, left.t), (right.v, right.t), n)
+    # A built-in type on the left of a declared one: only an implementation for
+    # the two can give it, as in `i64(3) * price`.
+    if !by_ref(op) && ck.nominal(right.t).is_some():
+        if ck.is_open(left.t):
+            return .Err("operand whose type is open")
+        return arithmetic(ck, op, &left, &right, n)
+    ck.operate(op, (left.v, left.t), (right.v, right.t), right.n, n)
+
+## The error of `op` on two operands of the types `at` and `ct`, which no
+## built-in rule covers and for which its trait has no implementation
+## (`expr.op.no-impl`).
+pub fn no_operator(ck: &mut Ck, op: u8, at: u32, ct: u32, n: usize) -> Result[Value, Declined]:
+    left := ck.infer.resolve(&mut ck.names.pool, at)
+    right := ck.infer.resolve(&mut ck.names.pool, ct)
+    for t in [left, right]:
+        match ck.names.pool.get(t):
+            .Prim(_) => pass
+            _ => return .Err("operator trait")
+    if by_ref(op):
+        return .Err("operator trait")
+    let (trait_, _) = operator_of(ck, op)?
+    asked := TraitRef { trait_, self_ty: left, args: ck.names.pool.list(&[right]) }
+    match judge(ck, asked)?:
+        .Fails => pass
+        _ => return .Err("operator trait")
+    name := ck.names.display_name(trait_)
+    report(ck, "type-mismatch", n, "${shown(ck, left)} does not implement `$name` for this operand")
+    .Ok(error_value(ck, n))
 
 # The trait and method of an arithmetic operator.
 fn operator_of(ck: &mut Ck, op: u8) -> Result[(u32, string), Declined]:

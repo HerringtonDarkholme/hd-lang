@@ -38,8 +38,11 @@ pub struct Uses:
     ## The keys and parameters the body itself uses, when it writes no row.
     pub used: RowData = RowData { keys: [], params: [] }
     pub edges: List[Edge] = []
-    ## The calls below a written row, which must entail the callee's.
-    pub waits: List[(Edge, u32)] = []
+    ## The calls below a written row, which must entail the callee's: that
+    ## row and the call's node.
+    pub waits: List[(Edge, u32, u32)] = []
+    ## The body's function in the source.
+    pub node: u32 = NONE
 
 ## The nesting depth of `t`, counted to just past the limit
 ## (`results::depth`). Cost: each type once a depth.

@@ -56,6 +56,8 @@ pub fn one_applies(ck: &mut Ck, trait_: u32, t: u32, choice: u32) -> Result[void
 ## Cost: one lookup and one proof for each block that declares the name.
 pub fn family_method(ck: &mut Ck, t: u32, sym: u32) -> Result[Member?, Declined]:
     ck.assume()
+    if !ck.m.bounds.is_numeric(t):
+        return .Ok(.None)
     let one: Member? = .None
     # Every family has one of these: a signed or an unsigned integer, or a
     # float.

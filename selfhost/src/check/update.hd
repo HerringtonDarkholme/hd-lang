@@ -8,6 +8,7 @@
 ## moves out of the source (`expr.update.copy-fields`).
 ##
 ## Cost: one step a field.
+use std.collections.Set
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.resolve.item.Field
 use pkg.syntax.kind.{LITERAL_EXPR, NAME_EXPR, SPREAD_EXPR}
@@ -34,14 +35,16 @@ pub fn update_source(
     # `expr.update.exact-type`
     ck.expect_ty(found, target)?
     let runs = false
-    let mut named: List[u32] = []
+    let mut named: Set[u32] = Set::new()
     for a in inits.slice(1, inits.len()):
-        named.push(ck.sym(ck.first(a)))
+        _ := named.insert(ck.sym(ck.first(a)))
         inner := ck.src.children(a)
         if !inner.is_empty():
             kind := ck.src.kind(inner[0])
             runs = runs || (kind != NAME_EXPR && kind != LITERAL_EXPR)
     for k in 0..fields.len():
+        # One probe a field, however many the update names.
+        ck.m.u.work += 1
         if fields[k].embedded || named.contains(&fields[k].name):
             continue
         declared := ck.names.pool.subst_owner(fields[k].ty, def, &types)
@@ -66,7 +69,14 @@ pub fn updated(ck: &mut Ck, source: u32, values: &List[u32], t: u32, at: usize) 
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{judge, verdict}
+    use pkg.check.alone.{judge, linear, verdict}
+
+    it("asks once about each field of a wide struct"):
+        source := fn(n: usize) -> string:
+            fields := [for k in 0..n => "    f$k: i32\n"].join("")
+            named := [for k in 1..n => "f$k: 1"].join(", ")
+            "struct Wide:\n${fields}\nfn f(w: Wide) -> Wide:\n    Wide { ...w, $named }\n"
+        linear(source, 1)
 
     it("builds a struct from another of its type"):
         judge(
@@ -79,12 +89,12 @@ tests:
                 (
                     "expr.update.exact-type",
                     "fn f(p: Pair[i32, i32]) -> User:\n    User { ...p, name: 1 }\n",
-                    "type mismatch",
+                    "type-mismatch: a place without its node",
                 ),
                 (
                     "expr.update.copy-fields",
                     "fn f[T](p: Pair[T, i32]) -> void:\n    take(Pair { ...p, b: 1 })\n    take(p)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "expr.update.copy-fields",

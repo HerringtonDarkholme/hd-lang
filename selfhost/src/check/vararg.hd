@@ -117,7 +117,7 @@ tests:
         for (body, says) in [
             # expr.tuple.rest.collect
             ("    let t: R = (1, 2, 3)\n    t._0\n", "taken"),
-            ("    let t: R = (1, 2, true)\n    1\n", "type mismatch"),
+            ("    let t: R = (1, 2, true)\n    1\n", "refused"),
             ("    let t: (i32, i32, List[i32]...) = (1,)\n    1\n", "tuple of another length"),
             # expr.tuple.rest.spread
             ("    t := (1, xs...)\n    total(t...)\n", "taken"),
@@ -135,7 +135,7 @@ tests:
             ("    let t: R = (1, 2)\n    match t:\n        (a, _...) => a\n", "taken"),
             # fn.vararg.collect.tuple-expr
             ("    label(\"a\", 1, 2) + label(\"b\") + label(\"c\", xs...)\n", "taken"),
-            ("    label(1)\n", "type mismatch"),
+            ("    label(1)\n", "refused"),
             ("    label()\n", "tuple of another length"),
         ]:
             source := "${head}fn f(k: i32, xs: List[i32]) -> i32:\n$body"

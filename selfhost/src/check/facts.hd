@@ -8,6 +8,7 @@
 ## diagnostics only.
 ##
 ## Cost: each decorator's expression once, and a call for each.
+use pkg.check.report.outcome
 use pkg.check.body.{
     Checked,
     Ck,
@@ -59,9 +60,10 @@ pub fn check_facts(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> v
         names.pool.begin_body()
         let mut uses = Uses {}
         let mut taken: List[ImplUse] = []
-        body := facts_body(m, h, def, &sig.generics, &mut uses, &mut taken)
+        checked := facts_body(m, h, def, &sig.generics, &mut uses, &mut taken)
         names.pool.end_body()
-        out.push(Checked { def, node: h.node, body, kind: FACT, part: FACTS, uses, taken })
+        let (body, refusal) = outcome(m, def, checked)
+        out.push(Checked { def, node: h.node, body, refusal, kind: FACT, part: FACTS, uses, taken })
 
 # The body of the facts of the function that `h` declares
 # (`check_fact_list`).

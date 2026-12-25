@@ -7,12 +7,14 @@
 //! So a caller, the inference of omitted rows and the module's summaries
 //! read a ported body as they read a Rust one.
 
+use hd_base::wire::Reader;
 use hd_base::work::Counter;
-use hd_base::{DefId, HashMap, NodeIdx, NotImplemented, Stage, StageResult, Symbol};
+use hd_base::{DefId, HashMap, HashSet, NodeIdx, NotImplemented, Span, Stage, StageResult, Symbol};
+use hd_diag::{Code, DiagBuf, FixSafety};
 use hd_resolve::{ImplKind, ItemData};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::Body;
-use hd_tir::ir::{Callee, ChoiceKind, PlaceRoot, Tag, VerifyError};
+use hd_tir::ir::{BodyKind, Callee, ChoiceKind, PlaceRoot, Tag, VerifyError};
 use hd_types::wire::{Beside, ImplUse};
 use hd_types::{Ty, TyData};
 
@@ -73,38 +75,200 @@ pub struct Key {
     pub node: NodeIdx,
 }
 
-/// The wire forms of the bodies a stage checked in one module.
+/// What a stage gave of one module: its bodies, and its errors that belong
+/// to no body.
 #[derive(Debug, Default)]
 pub struct Ported {
+    errors: Vec<Row>,
     bodies: HashMap<Key, Given>,
 }
 
-/// One body a stage gave: its TIR's wire form, and that of what it has
-/// beside it ([`Beside`]).
+/// How the stage's check of one body ended.
 #[derive(Debug)]
-struct Given {
-    tir: Vec<u8>,
-    beside: Vec<u8>,
+pub enum Given {
+    /// Its TIR's wire form, that of what it has beside it ([`Beside`]), and
+    /// its warnings.
+    Checked {
+        tir: Vec<u8>,
+        beside: Vec<u8>,
+        rows: Vec<Row>,
+    },
+    /// The body has an error. The refusal is final: the Rust checker does
+    /// not check it again.
+    Refused(Refusal),
+    /// Why the Rust checker takes the body.
+    Declined(String),
+}
+
+/// What a refused body reported (`selfhost/src/check/report.hd`).
+#[derive(Debug, Default)]
+pub struct Refusal {
+    /// Its errors, in source order.
+    pub rows: Vec<Row>,
+    /// Why the rest of the body was not checked, when it was not.
+    pub partial: Option<String>,
+    /// The definition whose error the body is refused for, when it has none
+    /// of its own.
+    pub cause: Option<DefId>,
+}
+
+/// One diagnostic of a body, its spans in the body's file.
+#[derive(Debug)]
+pub struct Row {
+    code: Code,
+    at: (u32, u32),
+    message: String,
+    fixes: Vec<Fix>,
+}
+
+#[derive(Debug)]
+struct Fix {
+    title: String,
+    safety: FixSafety,
+    edits: Vec<(u32, u32, String)>,
+}
+
+/// The diagnostics that `encode_rows` of `selfhost/src/check/report.hd`
+/// wrote. `None` when they do not read or a code is unknown.
+#[must_use]
+pub fn read_rows(bytes: &[u8]) -> Option<Vec<Row>> {
+    let mut r = Reader::new(bytes);
+    let mut rows = Vec::new();
+    for _ in 0..r.count() {
+        let code = Code::from_name(r.str())?;
+        let at = (r.u32(), r.u32());
+        let message = r.str().to_owned();
+        let mut fixes = Vec::new();
+        for _ in 0..r.count() {
+            let title = r.str().to_owned();
+            let safety = if r.u8() == 1 {
+                FixSafety::Exact
+            } else {
+                FixSafety::Suggestion
+            };
+            let mut edits = Vec::new();
+            for _ in 0..r.count() {
+                let (lo, hi) = (r.u32(), r.u32());
+                edits.push((lo, hi, r.str().to_owned()));
+            }
+            fixes.push(Fix {
+                title,
+                safety,
+                edits,
+            });
+        }
+        rows.push(Row {
+            code,
+            at,
+            message,
+            fixes,
+        });
+    }
+    (r.ok() && r.at_end()).then_some(rows)
 }
 
 impl Ported {
-    /// Keeps a body; `false` when the stage gave another for `key`.
+    /// A module with the errors of its declarations and no body yet.
     #[must_use]
-    pub fn add(&mut self, key: Key, tir: Vec<u8>, beside: Vec<u8>) -> bool {
-        self.bodies.insert(key, Given { tir, beside }).is_none()
+    pub fn new(errors: Vec<Row>) -> Ported {
+        Ported {
+            errors,
+            bodies: HashMap::default(),
+        }
+    }
+
+    /// Reports the module's errors that belong to no body. With one, the
+    /// module is refused, whatever its bodies are.
+    /// These are not compared with what this checker finds itself: a check
+    /// that a stage takes over must be off here when a stage gave the module.
+    pub fn report_errors(&self, cx: &BodyCx<'_>, diags: &mut DiagBuf) {
+        report(cx, &self.errors, diags);
+    }
+
+    /// Keeps how a body ended; `false` when the stage gave another for
+    /// `key`. Of the bodies of one key that it declined, as those of a name
+    /// declared twice, the first stays.
+    #[must_use]
+    pub fn add(&mut self, key: Key, given: Given) -> bool {
+        if let Some(first) = self.bodies.get(&key) {
+            return matches!((first, &given), (Given::Declined(_), Given::Declined(_)));
+        }
+        self.bodies.insert(key, given);
+        true
+    }
+
+    /// Whether every body refused without an error of its own names one of
+    /// the module that has an error, so that none is refused in silence.
+    /// Cost: one pass over the refused bodies.
+    #[must_use]
+    pub fn refusals_shown(&self) -> bool {
+        let refused = || {
+            self.bodies.iter().filter_map(|(key, given)| match given {
+                Given::Refused(refusal) => Some((key.def, refusal)),
+                Given::Checked { .. } | Given::Declined(_) => None,
+            })
+        };
+        let erring: HashSet<DefId> = refused()
+            .filter(|(_, refusal)| !refusal.rows.is_empty())
+            .map(|(def, _)| def)
+            .collect();
+        refused().all(|(_, refusal)| {
+            !refusal.rows.is_empty() || refusal.cause.is_some_and(|def| erring.contains(&def))
+        })
+    }
+
+    /// Why the stage left the body of `key` to the Rust checker.
+    #[must_use]
+    pub fn declined(&self, key: Key) -> Option<&str> {
+        match self.bodies.get(&key)? {
+            Given::Declined(why) => Some(why),
+            Given::Checked { .. } | Given::Refused(_) => None,
+        }
     }
 }
 
-/// The body the stage gave for `key`, with what a check of it gives: its result type, the inferred one if its declaration
-/// omits it, and its row facts. `None` when the
-/// stage declined it, or when a tool collects the check's source facts,
-/// which a body's TIR does not hold.
+/// Reports `rows` in the file of `cx`.
+fn report(cx: &BodyCx<'_>, rows: &[Row], diags: &mut DiagBuf) {
+    let file = cx.src.span(cx.src.root()).file;
+    let span = |(lo, hi): (u32, u32)| Span { file, lo, hi };
+    for row in rows {
+        diags.error(row.code, span(row.at), &row.message);
+        for fix in &row.fixes {
+            let edits: Vec<(Span, &str)> = fix
+                .edits
+                .iter()
+                .map(|(lo, hi, text)| (span((*lo, *hi)), text.as_str()))
+                .collect();
+            diags.add_fix(&fix.title, fix.safety, &edits);
+        }
+    }
+}
+
+/// The body the stage gave for `key`, with what a check of it gives: its
+/// result type, the inferred one if its declaration omits it, and its row
+/// facts. `None` when the stage declined it, or when a tool collects the
+/// check's source facts, which a body's TIR does not hold.
 ///
-/// The stage accepts only a body that reports nothing. A body that does not
-/// read back as its definition's is a bug of the stage. Cost: one decode of the body and one pass over it.
-pub(crate) fn body(cx: &BodyCx<'_>, key: Key) -> StageResult<Option<(Body, Ty, RowFacts)>> {
-    let Some((body, beside)) = read(cx, key)? else {
-        return Ok(None);
+/// A refused body has reported its errors to `diags` and is one poison
+/// value, its result too, as one that ran out of fuel is
+/// ([`crate::body::too_complex`]). A body that does not read back as its
+/// definition's is a bug of the stage. Cost: one decode of the body and one
+/// pass over it.
+pub(crate) fn body(
+    cx: &BodyCx<'_>,
+    key: Key,
+    diags: &mut DiagBuf,
+) -> StageResult<Option<(Body, Ty, RowFacts)>> {
+    let (body, beside) = match read(cx, key, diags)? {
+        None => return Ok(None),
+        Some(Answer::Checked(body, beside)) => (body, beside),
+        Some(Answer::Refused(body)) => {
+            let facts = RowFacts {
+                fuel_left: Some(cx.fuel),
+                ..RowFacts::default()
+            };
+            return Ok(Some((body, Ty::POISON, facts)));
+        }
     };
     let def = key.def;
     // An omitted result is the one the body gave.
@@ -243,13 +407,25 @@ fn take_impl(
 
 /// [`body`] of a method `def` that the compiler writes, the part `part` of
 /// what makes it.
-pub(crate) fn generated(cx: &BodyCx<'_>, def: DefId, part: Part) -> StageResult<Option<Body>> {
+pub(crate) fn generated(
+    cx: &BodyCx<'_>,
+    def: DefId,
+    part: Part,
+    diags: &mut DiagBuf,
+) -> StageResult<Option<Body>> {
     let node = NodeIdx::NONE;
-    Ok(body(cx, Key { def, part, node })?.map(|(b, ..)| b))
+    Ok(body(cx, Key { def, part, node }, diags)?.map(|(b, ..)| b))
 }
 
-/// The body the stage gave for `key`.
-fn read(cx: &BodyCx<'_>, key: Key) -> StageResult<Option<(Body, Beside)>> {
+/// What the stage answers for a body.
+enum Answer {
+    Checked(Body, Beside),
+    /// One poison value: its errors are reported.
+    Refused(Body),
+}
+
+/// How the body of `key` ended, or `None` when the stage declined it.
+fn read(cx: &BodyCx<'_>, key: Key, diags: &mut DiagBuf) -> StageResult<Option<Answer>> {
     let Some(given) = cx.ported.and_then(|p| p.bodies.get(&key)) else {
         return Ok(None);
     };
@@ -257,8 +433,30 @@ fn read(cx: &BodyCx<'_>, key: Key) -> StageResult<Option<(Body, Beside)>> {
     if cx.source_facts.is_some() {
         return Ok(None);
     }
+    let (tir, beside) = match given {
+        Given::Declined(_) => return Ok(None),
+        Given::Refused(refusal) => {
+            report(cx, &refusal.rows, diags);
+            let kind = match key.part {
+                Part::Default | Part::Facts => BodyKind::Default,
+                Part::Init => BodyKind::Init,
+                Part::Function
+                | Part::ErrorMessage
+                | Part::ErrorCause
+                | Part::ErrorFrom
+                | Part::Derived => BodyKind::Fn,
+            };
+            let body = crate::body::poison_body((def, kind), key.node, cx.verify_tir)?;
+            hd_base::work::add(Counter::StageBodies, 1);
+            return Ok(Some(Answer::Refused(body)));
+        }
+        Given::Checked { tir, beside, rows } => {
+            report(cx, rows, diags);
+            (tir, beside)
+        }
+    };
     let names = &cx.names;
-    let body = hd_tir::wire::read_body(&given.tir, names.pool, names.paths, names.syms)
+    let body = hd_tir::wire::read_body(tir, names.pool, names.paths, names.syms)
         .filter(|b| b.item == def)
         .ok_or_else(|| bug(cx, def, "its body does not read"))?;
     if cx.verify_tir {
@@ -267,10 +465,10 @@ fn read(cx: &BodyCx<'_>, key: Key) -> StageResult<Option<(Body, Beside)>> {
             return Err(VerifyError::bug(Stage::Body, "ported TIR verifier", &errs));
         }
     }
-    let beside = hd_types::wire::read_beside(&given.beside, names.pool, names.paths, names.syms)
+    let beside = hd_types::wire::read_beside(beside, names.pool, names.paths, names.syms)
         .ok_or_else(|| bug(cx, def, "what it has beside its body does not read"))?;
     hd_base::work::add(Counter::StageBodies, 1);
-    Ok(Some((body, beside)))
+    Ok(Some(Answer::Checked(body, beside)))
 }
 
 /// The `Init` body the stage gave for `item`, the initialization of
@@ -288,6 +486,10 @@ fn read(cx: &BodyCx<'_>, key: Key) -> StageResult<Option<(Body, Beside)>> {
 /// - a binding's type is the one its store or its constant value has, and
 ///   its form is its pattern's.
 ///
+/// Statements with an error have reported it to `diags`; their body is a
+/// poison value, and each binding whose type is not known is poison too
+/// (`crate::init::check_init`).
+///
 /// `None` when the stage declined the module, or when `stmts` leaves out a
 /// statement the stage saw, such as a test's registration. Nothing of the
 /// module's state has changed then. Cost: one pass over the body and one
@@ -297,18 +499,24 @@ pub(crate) fn init(
     item: DefId,
     module: &str,
     stmts: &[NodeRef<'_>],
+    diags: &mut DiagBuf,
 ) -> StageResult<Option<(Body, Vec<StmtSummary>)>> {
     let key = Key {
         def: item,
         part: Part::Init,
         node: ROOT,
     };
-    let given = cx.ported.is_some_and(|p| p.bodies.contains_key(&key));
-    if !given || crate::init::init_statements(&cx.src).len() != stmts.len() {
+    let given = cx.ported.and_then(|p| p.bodies.get(&key));
+    if given.is_none() || crate::init::init_statements(&cx.src).len() != stmts.len() {
         return Ok(None);
     }
-    let Some((body, beside)) = read(cx, key)? else {
-        return Ok(None);
+    let (body, beside) = match read(cx, key, diags)? {
+        None => return Ok(None),
+        Some(Answer::Checked(body, beside)) => (body, beside),
+        Some(Answer::Refused(body)) => {
+            crate::init::poison_bindings(cx, module, stmts);
+            return Ok(Some((body, Vec::new())));
+        }
     };
     let facts = statement_facts(cx, item, module, stmts, (&body, &beside.taken))?;
     let mut state = cx.init.borrow_mut();

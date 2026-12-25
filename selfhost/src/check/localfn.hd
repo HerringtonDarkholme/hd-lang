@@ -438,7 +438,7 @@ tests:
             ("    fn one() -> i32:\n        1\n    f := one\n    f()\n", "taken"),
             ("    add(1)\n    fn add(x: i32) -> i32:\n        x\n    k\n", "callee"),
             ("    fn add(x: i32) -> i32:\n        x\n    add()\n", "missing argument"),
-            ("    fn add(x: i32) -> i32:\n        x\n    add(true)\n", "type mismatch"),
+            ("    fn add(x: i32) -> i32:\n        x\n    add(true)\n", "refused"),
             (
                 "    fn add(x: i32) -> i32:\n        x\n    add = add\n    1\n",
                 "assignment to a constant binding",
@@ -492,11 +492,11 @@ tests:
             ),
             (
                 "pub fn f() -> i32:\n    fn g() -> i32:\n        \$.use(Log).log()\n    g()\n",
-                "missing requirement",
+                "refused",
             ),
             (
                 "fn f() -> i32 \$ Log:\n    fn g() -> i32 \$ Other:\n        \$.use(Log).log()\n    1\n",
-                "missing requirement",
+                "refused",
             ),
             (
                 "fn f() -> i32 \$ Log:\n    fn g(x: i32) -> i32:\n        if x == 0: \$.use(Log).log() else: g(x - 1)\n    g(1)\n",
@@ -514,9 +514,9 @@ tests:
             ("    fn id[T](x: T) -> T:\n        x\n    id(k)\n", "taken"),
             ("    fn id[T](x: T) -> T:\n        x\n    id::[i32](1)\n", "taken"),
             ("    fn id[T](x: T) -> T:\n        x\n    if id(true): 1 else: id(2)\n", "taken"),
-            ("    fn id[T](x: T) -> T:\n        x\n    id::[bool](1)\n", "type mismatch"),
-            ("    fn id[T](x: T) -> T:\n        x\n    id(true)\n", "type mismatch"),
-            ("    fn id[T](x: T) -> T:\n        1\n    k\n", "type mismatch"),
+            ("    fn id[T](x: T) -> T:\n        x\n    id::[bool](1)\n", "refused"),
+            ("    fn id[T](x: T) -> T:\n        x\n    id(true)\n", "refused"),
+            ("    fn id[T](x: T) -> T:\n        1\n    k\n", "refused"),
             (
                 "    fn id[T](x: T) -> T:\n        x\n    id::[i32, i32](1)\n",
                 "too many type arguments",

@@ -5,6 +5,7 @@
 ##
 ## Cost: each default expression once, and a local for each parameter of its
 ## function, as in Rust hd.
+use pkg.check.report.outcome
 use pkg.check.body.{
     Checked,
     Ck,
@@ -88,9 +89,12 @@ fn each(m: *Module, slots: &Slots, nodes: &List[usize], out: &mut List[Checked])
         names.pool.begin_body()
         let mut uses = Uses {}
         let mut taken: List[ImplUse] = []
-        body := default_body(m, def, slots, k, e, &mut uses, &mut taken)
+        checked := default_body(m, def, slots, k, e, &mut uses, &mut taken)
         names.pool.end_body()
-        out.push(Checked { def, node: e, body, kind: DEFAULT, part: DEFAULT_PART, uses, taken })
+        let (body, refusal) = outcome(m, def, checked)
+        out.push(
+            Checked { def, node: e, body, refusal, kind: DEFAULT, part: DEFAULT_PART, uses, taken },
+        )
 
 fn default_body(
     m: *Module,
@@ -137,7 +141,7 @@ fn default_body(
         fuel: fuel(BODY_FUEL),
     }
     scope_generics(&mut ck, &outer, &outer_generics, slots.owner, own)
-    ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
+    ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW, default: true })
     if !ck.fuel.charge(NODE_FUEL * u64(m.src.end(e) - e)):
         return .Err(PAST_FUEL)
     _ := ck.carry(ty)?

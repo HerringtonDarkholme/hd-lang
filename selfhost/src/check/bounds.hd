@@ -437,6 +437,17 @@ impl Bounds:
         let (i, method) = self.methods.get(&(t, name)).copied()?
         .Some((i, self.env.clause_trait[i], self.env.clause_args[i], method))
 
+    ## Whether a bound of the parameter `t` is a family of numbers, a trait
+    ## of `std.num`.
+    pub fn is_numeric(&self, t: u32) -> bool:
+        clauses := match self.env.clauses_of(t):
+            .Some(list) => list.clone()
+            .None => []
+        for i in clauses:
+            if self.u.names.module_of(self.env.clause_trait[i]) == "std.num":
+                return true
+        false
+
     ## Whether several bounds of `t`, which [`Bounds.bound_method`] was asked
     ## about, declare the method `name`.
     pub fn unclear(&self, t: u32, name: u32) -> bool:

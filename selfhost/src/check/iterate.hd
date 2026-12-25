@@ -151,7 +151,7 @@ pub fn while_loop(ck: &mut Ck, e: usize, els: Els?) -> Result[Value, Declined]:
     label := ck.b.open_loop()
     block := ck.b.open_block()
     let (c, ct) = ck.expr(cond, .Some(u32(BOOL)))?
-    ck.expect_ty(ct, u32(BOOL))?
+    ck.expect_at(ct, u32(BOOL), cond)?
     ck.loops.push((label, result_of(els)))
     inner := ck.b.open_block()
     ck.paths.then(cond)
@@ -379,17 +379,14 @@ tests:
             # flow.loop.else.value
             ("    while stop(k):\n        break 1\n    else:\n        k\n", "taken"),
             ("    while stop(k):\n        pass\n    else:\n        2\n", "taken"),
-            (
-                "    while stop(k):\n        break\n    else:\n        2\n",
-                "break value of another loop form",
-            ),
-            ("    while stop(k):\n        break 1\n    2\n", "break value of another loop form"),
+            ("    while stop(k):\n        break\n    else:\n        2\n", "refused"),
+            ("    while stop(k):\n        break 1\n    2\n", "refused"),
             # flow.loop.else.type
-            ("    while stop(k):\n        break true\n    else:\n        2\n", "type mismatch"),
+            ("    while stop(k):\n        break true\n    else:\n        2\n", "refused"),
             ("    v := while stop(k):\n        break 1\n    else:\n        k\n    v\n", "taken"),
             (
                 "    v := while stop(k):\n        break true\n    else:\n        k\n    1\n",
-                "no common type",
+                "refused",
             ),
             # The inner loop's `break` is its own.
             (
