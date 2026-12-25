@@ -255,16 +255,7 @@ use pkg.check.fnref.{
     template_self,
     trait_named,
 }
-use pkg.check.init.{
-    INIT,
-    TopLevel,
-    assign_global,
-    First,
-    ahead,
-    check_init,
-    global_read,
-    init_statements,
-}
+use pkg.check.init.{INIT, TopLevel, assign_global, check_init, global_read, init_statements}
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lending.{lends_kind, lent_parts}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
@@ -913,19 +904,14 @@ pub fn checked_module(
     ask_notes(m, at.facts)
     let mut out: List[Checked] = []
     # The top-level statements come before each body that reads what they
-    # bind (`module.init`).
+    # bind (`module.init`), and find the results that they read as they go
+    # ([`result_of`]).
     stmts := init_statements(src)
-    early := ahead(&*m, &first, &stmts)
-    let mut open = Bodies::new(src, &first)
-    for group in &first:
-        for (def, _) in group:
-            if early.free(def):
-                drive(m, def, &mut open, &mut out)
+    m.reads.bodies = Bodies::new(src, &first)
     let mut starts: List[usize] = []
     let mut uses = Uses {}
     let mut taken = Taken {}
-    let mut waits = First { ahead: &early, open: &mut open, out: &mut out }
-    let (init_def, found) = check_init(m, &stmts, &mut waits, &mut uses, &mut taken)
+    let (init_def, found) = check_init(m, &stmts, &mut uses, &mut taken)
     let (checked, init_refusal) = outcome(m, init_def, found, &mut taken)
     init_body := match checked:
         .Ok((body, first)) =>
@@ -934,8 +920,8 @@ pub fn checked_module(
         .Err(why) => .Err(why)
     for group in &first:
         for (def, _) in group:
-            if !early.free(def):
-                drive(m, def, &mut open, &mut out)
+            drive(m, def)
+    out.append(&mut m.reads.checked)
     # Those that write no row come before the bodies that name them, for the
     # type of a function's value holds its row.
     let mut ahead: Set[u32] = Set::new()
@@ -1034,11 +1020,10 @@ pub fn checked_templates(
             wanted.append(&mut body_nodes(u.names, src, h))
     let mut groups = first
     groups.push(wanted.clone())
-    let mut open = Bodies::new(src, &groups)
-    let mut out: List[Checked] = []
+    m.reads.bodies = Bodies::new(src, &groups)
     for (def, _) in &wanted:
-        drive(m, def, &mut open, &mut out)
-    (m, out)
+        drive(m, def)
+    (m, replace(&mut m.reads.checked, []))
 
 # What the bodies of a module are checked against, each body and its node, and
 # those of the functions that write no result, in the order to check them in.
