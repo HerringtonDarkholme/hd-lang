@@ -85,13 +85,13 @@ pub(crate) fn worker_stack(_level: hd_driver::OptLevel) -> usize {
 pub(crate) fn native_key(_epochs: bool) -> Result<hd_base::Hash128, String> {
     missing()
 }
-pub(crate) fn stage_key() -> Result<hd_base::Hash128, String> {
-    missing()
-}
-pub(crate) fn precompile_stage(_wasm: &[u8]) -> Result<Vec<u8>, String> {
-    missing()
-}
 pub(crate) fn precompile(_wasm: &[u8]) -> Result<Vec<u8>, String> {
+    missing()
+}
+pub(crate) fn precompile_stage(_wasm: &[u8], _metered: bool) -> Result<Vec<u8>, String> {
+    missing()
+}
+pub(crate) fn stage_key(_metered: bool) -> Result<hd_base::Hash128, String> {
     missing()
 }
 pub(crate) fn precompile_reusing(

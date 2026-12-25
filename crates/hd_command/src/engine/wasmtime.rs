@@ -272,16 +272,17 @@ pub(crate) fn run(
 pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
     hd_run_wasmtime::precompile_key(epochs)
 }
-/// The key of a stage's image ([`precompile_stage`]).
-pub(crate) fn stage_key() -> Result<hd_base::Hash128, String> {
-    hd_run_wasmtime::stage_key()
-}
-/// The image of a stage, which [`stage_runner`] loads.
-pub(crate) fn precompile_stage(wasm: &[u8]) -> Result<Vec<u8>, String> {
-    hd_run_wasmtime::precompile_stage(wasm, crate::default_jobs())
-}
 pub(crate) fn precompile(wasm: &[u8]) -> Result<Vec<u8>, String> {
     hd_run_wasmtime::precompile(wasm, crate::default_jobs(), false)
+}
+/// The image of a stage, which [`stage_runner`] loads; its code counts what it
+/// runs when `metered`.
+pub(crate) fn precompile_stage(wasm: &[u8], metered: bool) -> Result<Vec<u8>, String> {
+    hd_run_wasmtime::precompile_stage(wasm, crate::default_jobs(), metered)
+}
+/// The key of a stage's image ([`precompile_stage`]).
+pub(crate) fn stage_key(metered: bool) -> Result<hd_base::Hash128, String> {
+    hd_run_wasmtime::stage_key(metered)
 }
 /// A build's release image (#2826): each function whose CLIF the last
 /// build of `out` compiled too takes that build's machine code from the
