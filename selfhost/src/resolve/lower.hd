@@ -170,7 +170,7 @@ pub fn trait_of(l: &Lower, t: u32) -> u32?:
         .None => .None
 
 # `never`, `void` or the primitive a written name is (`types.prim.set`).
-fn builtin_ty(name: string) -> u32?:
+pub fn builtin_ty(name: string) -> u32?:
     if name == "never":
         return .Some(NEVER)
     if name == "void":

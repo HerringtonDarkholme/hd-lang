@@ -10,8 +10,11 @@ use pkg.check.body.{Ck, Declined}
 use pkg.check.report.{REPORTED, report}
 use pkg.resolve.item.Generic
 use pkg.check.remote.is_remote
-use pkg.resolve.lower.{before, const_arg, lane_count, trait_value}
+use pkg.resolve.heads.FN as FN_HEAD
+use pkg.resolve.lower.{before, builtin_ty, const_arg, lane_count, trait_value}
+use pkg.resolve.scope.ITEM
 use pkg.resolve.state.Lower
+use pkg.syntax.token.IDENT
 use pkg.syntax.kind.{CONST_ARGUMENT, NAMED_TYPE, PAREN_TYPE, TYPE_ARGS_EXPR, UNION_TYPE}
 use pkg.types.intern.NONE
 use pkg.types.pool.POISON
@@ -47,8 +50,38 @@ pub fn is_constant(ck: &mut Ck, n0: usize) -> bool:
         .Binding(_) => true
         _ => false
 
-## The open type that stands for the argument `n`, a constant or a trait,
-## until its slot is known.
+# Whether the written argument `n` is the name of a local.
+fn names_local(ck: &mut Ck, n: usize) -> bool:
+    let (first, last) = ck.src.span_tokens(n)
+    if ck.src.kind(n) != NAMED_TYPE || first != last || first == NONE:
+        return false
+    name := ck.names.sym(ck.src.text(first))
+    ck.find_local(name).is_some()
+
+## Whether the written argument `n` is one name, of no type: a local's, or a
+## name of a declaration that is no type or of none.
+pub fn names_no_type(ck: &mut Ck, n: usize) -> bool:
+    let (first, last) = ck.src.span_tokens(n)
+    if names_local(ck, n):
+        return true
+    if ck.src.kind(n) != NAMED_TYPE || first != last || first == NONE:
+        return false
+    if ck.src.tkind(first) != IDENT:
+        return false
+    text := ck.src.text(first)
+    name := ck.names.sym(text)
+    if ck.gn.ty_named(name).is_some() || builtin_ty(text).is_some():
+        return false
+    match ck.m.locals.at(name, ck.src.token_span(first).lo):
+        .Some(_) => return false
+        .None => pass
+    match ck.scope.lookup(text):
+        .Some(b) if b.kind == ITEM => ck.m.u.kind_of(b.value) == .Some(FN_HEAD)
+        .Some(_) => false
+        .None => true
+
+## The open type that stands for the argument `n`, a constant, a trait or a
+## name of no type, until its slot is known.
 pub fn open(ck: &mut Ck, n: usize) -> u32:
     v := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     ck.const_args[v] = n
@@ -81,7 +114,18 @@ pub fn settle(
                 at := ck.src.span(n)
                 ck.m.reports.add_fix("insert `\$` before the key", true, before(at), "\$ ")
                 return .Err(REPORTED)
-            (.Some(n), _) if ck.src.kind(n) == NAMED_TYPE && !is_constant(ck, n) =>
+            (.Some(n), .Some(_)) if names_local(ck, n) =>
+                _ := ck.const_args.remove(&written[k])
+                name := ck.src.node_text(n)
+                says := "a const generic argument must be a closed const expression: `$name` depends on runtime data"
+                report(ck, "nonconstant-generic-argument", n, says)
+                return .Err(REPORTED)
+            (.Some(n), .None) if names_local(ck, n) =>
+                _ := ck.const_args.remove(&written[k])
+                says := "no type named `${ck.src.node_text(n)}`"
+                report(ck, "unknown-type", n, "$says: a local binding has the name")
+                return .Err(REPORTED)
+            (.Some(n), .None) if ck.src.kind(n) == NAMED_TYPE && !is_constant(ck, n) =>
                 _ := ck.const_args.remove(&written[k])
                 t := trait_argument(ck, def, n)?
                 _ := ck.infer.unify(&mut ck.names.pool, written[k], t)
