@@ -2,7 +2,7 @@
 use std.testing.{assert, assert_equal}
 use pkg.check.body.{Checked, check_module}
 use pkg.check.view.from_store
-use pkg.resolve.iface.{IfaceOut, write_iface}
+use pkg.resolve.iface.{IfaceOut, encode_dependency, write_iface}
 use pkg.resolve.names.Names
 use pkg.types.wire.writer
 use pkg.resolve.src.Src
@@ -51,15 +51,8 @@ let STD: List[(string, string)] = [
 fn read_back(names: *mut Names, out: IfaceOut?) -> Iface:
     let .Some(iface) = out else:
         panic("std has no interface")
-    let mut w = writer()
-    w.blob(&iface.blob)
-    for _ in 0..3:
-        w.len(0)
-    w.len(STD.len())
-    for (at, _) in &STD:
-        w.str(at)
-    w.hash(iface.deep)
-    decode_iface(names, w.bytes).expect("the interface of std is malformed")
+    bytes := encode_dependency(&iface, &[], &[for (at, _) in &STD => at])
+    decode_iface(names, bytes).expect("the interface of std is malformed")
 
 ## Every body of the module `source` over the few declarations of [`STD`],
 ## by its path and kind: its text (`tir.view`), or why it was declined.
