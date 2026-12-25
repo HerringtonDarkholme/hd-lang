@@ -51,7 +51,7 @@ use pkg.tir.rechoose.Chosen
 use pkg.tir.recording.{Answer, Answers, Recording, question}
 use pkg.tir.wire.write_body
 use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{Pool, ConstValue}
+use pkg.types.pool.{Pool, ConstValue, new_pool}
 use pkg.types.sealed.{SealedTraits}
 
 ## A recorded run's answers, for the passes that ask the whole program.
@@ -156,7 +156,13 @@ impl Tape:
 
     # Runs pass `name` as recorded on `b`, whose further arguments `rest`
     # are: `b` as the pass left it, and the pass's answer.
-    pub fn pass_over(&self, pool: &Pool, name: string, b: &mut Body, rest: &List[u32]) -> Answer:
+    pub fn pass_over(
+        &self,
+        pool: *mut Pool,
+        name: string,
+        b: &mut Body,
+        rest: &List[u32],
+    ) -> Answer:
         let mut a = self.a
         let mut q = question(name)
         match write_body(b, pool, &*self.paths):
@@ -433,7 +439,7 @@ pub struct Passing:
     pub program: *dyn ProgramEnv
 
 impl Passes for Passing:
-    fn instantiate(&self, pool: &mut Pool, def: u32, args: u32, b: &mut Body) -> void:
+    fn instantiate(&self, pool: *mut Pool, def: u32, args: u32, b: &mut Body) -> void:
         t := self.t
         instantiate(
             pool,
@@ -445,50 +451,50 @@ impl Passes for Passing:
                 t.select_choice(trait_, self_ty, targs)
         )
 
-    fn subst(&self, pool: &mut Pool, def: u32, args: u32, t: u32) -> u32:
+    fn subst(&self, pool: *mut Pool, def: u32, args: u32, t: u32) -> u32:
         subst(pool, self.program, def, args, t)
 
-    fn reveal(&self, pool: &mut Pool, t: u32) -> u32?:
+    fn reveal(&self, pool: *mut Pool, t: u32) -> u32?:
         reveal_in(pool, self.program, self.t, t)
 
-    fn prepare_copy(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
+    fn prepare_copy(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
         let mut got = self.t.pass_over(pool, "prepare_copy", b, &hash_words(hash))
         hash_of(&mut got)
 
-    fn promote_inputs(&self, pool: &mut Pool, b: &mut Body) -> bool:
+    fn promote_inputs(&self, pool: *mut Pool, b: &mut Body) -> bool:
         self.t.pass_over(pool, "promote_inputs", b, &[]).flag()
 
-    fn map_tags(&self, _pool: &mut Pool, b: &mut Body) -> bool:
+    fn map_tags(&self, _pool: *mut Pool, b: &mut Body) -> bool:
         tag_map.run(b, &*self.t).is_ok()
 
-    fn clean_copy(&self, pool: &mut Pool, b: &mut Body) -> void:
+    fn clean_copy(&self, pool: *mut Pool, b: &mut Body) -> void:
         _ := self.t.pass_over(pool, "clean_copy", b, &[])
 
-    fn thread_copy(&self, pool: &mut Pool, b: &mut Body) -> bool:
+    fn thread_copy(&self, pool: *mut Pool, b: &mut Body) -> bool:
         self.t.pass_over(pool, "thread_copy", b, &[]).some()
 
-    fn simplify(&self, pool: &mut Pool, b: &mut Body, inlined: bool, hash: Hash128) -> Hash128?:
+    fn simplify(&self, pool: *mut Pool, b: &mut Body, inlined: bool, hash: Hash128) -> Hash128?:
         let mut rest: List[u32] = [if inlined: 1 else: 0]
         for w in hash_words(hash):
             rest.push(w)
         let mut got = self.t.pass_over(pool, "simplify", b, &rest)
         if got.some(): .Some(hash_of(&mut got)) else: .None
 
-    fn is_flag(&self, pool: &mut Pool, def: u32, args: u32) -> bool:
+    fn is_flag(&self, pool: *mut Pool, def: u32, args: u32) -> bool:
         is_flag_method(pool, self.program, def, args)
 
-    fn fold_lookups(&self, pool: &mut Pool, b: &mut Body) -> void:
+    fn fold_lookups(&self, pool: *mut Pool, b: &mut Body) -> void:
         _ := self.lookups(pool, b, Hash128 { lo: 0, hi: 0 })
 
     fn fact_handle(&self, t: u32) -> bool:
         self.t.of_type("fact_handle_type", t).flag()
 
-    fn fold_lengths(&self, pool: &mut Pool, b: &mut Body) -> void:
+    fn fold_lengths(&self, pool: *mut Pool, b: &mut Body) -> void:
         if self.t.maybe_type(self.t.plain("fact_items_type")).is_none():
             return
         self.with_facts(pool, b, true, fn(cx, b): lengths(cx, b))
 
-    fn fold_fields(&self, pool: &mut Pool, b: &mut Body, facts: bool) -> void:
+    fn fold_fields(&self, pool: *mut Pool, b: &mut Body, facts: bool) -> void:
         self.with_facts(pool, b, facts, fn(cx, b): _ := fold(cx, b, facts))
 
     fn quiet_address(&self, b: &Body, i: usize) -> bool:
@@ -506,7 +512,7 @@ impl Passes for Passing:
         t := self.t
         read_through_params(b, mask, fn(c: &Callee) -> u64?: t.call_reads(c))
 
-    fn promote(&self, pool: &mut Pool, b: &Body, mask: u64) -> Body:
+    fn promote(&self, pool: *mut Pool, b: &Body, mask: u64) -> Body:
         promote(b, mask, fn(ty: u32) -> u32:
             match pool.get(ty):
                 .Ref(inner, _, _) => inner
@@ -607,7 +613,7 @@ impl Structures for Generator:
 
 impl Passing:
     # `fact_specialize` over `b`.
-    fn lookups(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
+    fn lookups(&self, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
         t := self.t
         cx := Cx {
             env: t,
@@ -626,7 +632,7 @@ impl Passing:
     # Runs `run` with the fact types, which are asked only with `facts`.
     fn with_facts(
         &self,
-        pool: &mut Pool,
+        pool: *mut Pool,
         b: &mut Body,
         facts: bool,
         run: fn(&mut FactCx, &mut Body) -> void,
@@ -678,7 +684,9 @@ pub fn inline_recorded(r: &mut Recording, b: &mut Body, release: bool) -> Result
         rows: Priced { cost: Prices { t: tape } },
     }
     let mut work = inliner(policy)
-    after := work.inline_calls(&mut r.pool, b, args, hash)
+    pool := r.lend()
+    after := work.inline_calls(pool, b, args, hash)
+    r.give(pool)
     match tape.declined.get(0):
         .Some(why) => .Err(why)
         .None => .Ok(hash_words(after))
@@ -686,7 +694,9 @@ pub fn inline_recorded(r: &mut Recording, b: &mut Body, release: bool) -> Result
 ## Folds the lengths of immutable lists in a flag's recorded body.
 pub fn lengths_recorded(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
     tape := tape_of(r, true)
-    Passing { t: tape, program: tape.known }.fold_lengths(&mut r.pool, b)
+    pool := r.lend()
+    Passing { t: tape, program: tape.known }.fold_lengths(pool, b)
+    r.give(pool)
     match tape.declined.get(0):
         .Some(why) => .Err(why)
         .None => .Ok([])
@@ -697,7 +707,9 @@ pub fn lookups_recorded(r: &mut Recording, b: &mut Body) -> Result[List[u32], st
     hash := hash_of(&mut given)
     # A dev run folds nothing, and so asks nothing.
     tape := tape_of(r, r.answers.asks("reads_fact"))
-    after := Passing { t: tape, program: tape.known }.lookups(&mut r.pool, b, hash)
+    pool := r.lend()
+    after := Passing { t: tape, program: tape.known }.lookups(pool, b, hash)
+    r.give(pool)
     match tape.declined.get(0):
         .Some(why) => .Err(why)
         .None => .Ok(hash_words(after))

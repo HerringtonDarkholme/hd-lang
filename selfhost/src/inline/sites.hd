@@ -110,7 +110,7 @@ struct Binding:
 ## Cost: linear in the copy, once per site with a known argument.
 pub fn simplify_given[C < RowCost](
     p: &Policy[C],
-    pool: &mut Pool,
+    pool: *mut Pool,
     copy: &mut Body,
     given: &List[Given],
     constants: &List[ArgConstant],
@@ -147,7 +147,7 @@ pub fn simplify_given[C < RowCost](
 # otherwise keep the reference itself.
 fn bind_references[C < RowCost](
     p: &Policy[C],
-    pool: &mut Pool,
+    pool: *mut Pool,
     b: &Body,
     facts: &mut Facts,
     a: &Asking,
@@ -268,7 +268,7 @@ fn bind_references[C < RowCost](
 ## each analysis of `b` once a round.
 pub fn choose[C < RowCost](
     p: &Policy[C],
-    pool: &mut Pool,
+    pool: *mut Pool,
     b: &Body,
     facts: &mut Facts,
     pending: &mut Set[usize],
