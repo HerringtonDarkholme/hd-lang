@@ -269,3 +269,36 @@ tests:
         )
         # gap: the port has no form for that proof yet.
         assert_equal(bodies[&"app/f 0"], "method of an unproved trait")
+
+    it("remembers a skipped binding past a branch that never completes"):
+        # `names.definite.skipped`: `x` is bound only where `a` holds.
+        skip := "binding a path may skip"
+        head := "fn f(a: bool, b: bool, n: i32) -> i32:\n    c := a && (x := n) > 0\n"
+        both := "if b: return 1 else: return 2"
+        let mut wrong: List[string] = []
+        for (what, rest, says) in [
+            ("next arm", "    match n:\n        1 =>\n            $both\n        _ => x\n", skip),
+            (
+                "after match",
+                "    match n:\n        1 => 0\n        _ =>\n            $both\n    x\n",
+                skip,
+            ),
+            ("after while", "    while b:\n        $both\n    x\n", skip),
+            ("in closure", "    g := fn() -> i32: x\n    0\n", skip),
+            ("other branch", "    if b:\n        $both\n    x\n", skip),
+            ("no use", "    match n:\n        1 =>\n            $both\n        _ => 0\n", "taken"),
+            (
+                "proved",
+                "    if a && (y := n) > 0:\n        match n:\n            1 => y\n            _ => y\n    else: 0\n",
+                "taken",
+            ),
+            (
+                "guard returns",
+                "    if !(a && (y := n) > 0):\n        return 0\n    match n:\n        1 => 1\n        _ => y\n",
+                "taken",
+            ),
+        ]:
+            found := verdict("$HEAD$head$rest")
+            if found != says:
+                wrong.push("$what: $found")
+        assert_equal(wrong, [])

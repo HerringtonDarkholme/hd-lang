@@ -249,6 +249,7 @@ pub fn closure_value(
         # A default uses no provider (`fn.default.requirement-free`).
         decides = Frame { kind: DECLARED, row: written }
     ck.rows.push(decides)
+    entry := ck.paths.here()
     ck.suspends.push(suspends)
     open := ck.b.open_block()
     let tail: u32? = .None
@@ -262,6 +263,7 @@ pub fn closure_value(
         tail = .Some(ck.coerce(v, t, ret, p.body)?)
     root := ck.b.close_block(open, tail.unwrap_or(NONE), ret, ck.syn(n))
     ck.loops = around
+    ck.paths.rejoin(entry)
     ck.ret = outer
     _ := ck.suspends.pop()
     let .Some(frame) = ck.rows.pop() else:

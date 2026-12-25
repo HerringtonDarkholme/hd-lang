@@ -3907,7 +3907,9 @@ impl Ck:
         let mut spans: List[(u32, u32)] = []
         let all_never = true
         let whole = false
+        entry := self.paths.here()
         for arm in kids.slice(1, kids.len()):
+            self.paths.rejoin(entry)
             if self.src.kind(arm) != MATCH_ARM:
                 return .Err("match form")
             parts := self.parts(arm)
@@ -3938,6 +3940,7 @@ impl Ck:
             suites.push(self.b.close_block(block, tail.unwrap_or(NONE), ty, self.syn(body)))
             _ := self.scopes.pop()
             arms.push(Arm { pattern, guard })
+        self.paths.rejoin(entry)
         # A name that takes all of a value that moves takes it from a local's
         # place; Rust hd stores any other value in a local first.
         if whole && !self.reads_local(sr):
