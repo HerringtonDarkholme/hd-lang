@@ -317,6 +317,15 @@ pub fn dispatches_through_table(
     self_ty: u32,
     trait_: u32,
 ) -> bool:
+    dispatches_through(&*pool, self_ty, trait_, fn(t): env.supertraits(t))
+
+## [`dispatches_through_table`], where `supertraits` gives a trait's own.
+pub fn dispatches_through(
+    pool: &Pool,
+    self_ty: u32,
+    trait_: u32,
+    supertraits: fn(u32) -> List[u32],
+) -> bool:
     let mut stack: List[u32] = []
     match pool.get(self_ty):
         .TraitValue(_, _, _) => return true
@@ -332,7 +341,7 @@ pub fn dispatches_through_table(
         if t == trait_:
             return true
         if seen.insert(t):
-            for p in env.supertraits(t):
+            for p in supertraits(t):
                 match pool.get(p):
                     .TraitValue(def, _, _) => stack.push(def)
                     _ => pass

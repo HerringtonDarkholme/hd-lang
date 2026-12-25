@@ -357,6 +357,13 @@ impl Effects:
                 .None => return true
         out.any()
 
+    ## The instance that a call of `c` runs, where it names one, as its
+    ## summary is kept.
+    pub fn instance(&self, c: &Callee) -> (u32, u32)?:
+        let (def, args) = self.reading(NONE, NONE).node(c)?
+        k := self.node(def, args)
+        .Some(self.found.nodes[k])
+
     # Whether a type of `args` names a parameter, or is not known yet.
     fn open(&self, args: u32) -> bool:
         pool := &*self.build.pool

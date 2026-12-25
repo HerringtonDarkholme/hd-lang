@@ -26,6 +26,8 @@ use pkg.own.promote.returned_param
 use pkg.own.return_loan.prepare
 use pkg.own.run.{Owned, run as own_body}
 use pkg.program.memory.{read_writes, solved}
+use pkg.program.calls.item_of
+use pkg.program.sites.answer_sites
 use pkg.program.owning.{Job, OwnTypes, own_types, owning}
 use pkg.tir.owned.verify.verify_owned
 use pkg.program.asker.Asker
@@ -74,6 +76,7 @@ let PRICE: u8 = 4
 let EFFECTS: u8 = 6
 let MEMORY: u8 = 7
 let CALLS: u8 = 8
+let SITES: u8 = 9
 
 # Whether a body becomes an instance body before it is owned: never, as a
 # generic item's own; always; or if it is a facts body whose types name no
@@ -233,6 +236,8 @@ impl Stage:
             out.u8(MADE)
             solved(&mut r, &mut out)
             if r.ok(): out.bytes else: flagged(FAILED, "the job does not read")
+        else if kind == SITES:
+            self.sites(&mut r)
         else if verifies() && kind == VERIFY:
             self.verify(&mut r)
         else if verifies() && kind == PRICE:
@@ -441,16 +446,17 @@ impl Stage:
         out.u64(u64(price))
         out.bytes
 
-    # What each call of a body does, for a test: `own`'s job, and for each
-    # row that is one, a byte of whether it may write by its declaration, as
-    # the ownership passes read it, as the inliner does, and may go.
+    # What each call of a body does, for a test: `own`'s job, and tables; then
+    # for each row that is one, the item it runs or is declared by, and a byte
+    # of whether it may write by its declaration, as the ownership passes read
+    # it, as the inliner does, and may go.
     fn calls(&self, r: &mut Reader) -> List[u8]:
         let (job, _) = owned_job(r)
         let (.Some(b), true) = (self.build.read_body(r), r.ok()) else:
             return flagged(FAILED, "the job does not read")
         cx := box(owning(&self.build, &self.types, job))
-        let mut out = writer()
-        out.u8(MADE)
+        let mut rows = writer()
+        let mut items: List[u32] = []
         for i in 0..b.len():
             # No other row's words name a callee.
             if b.tags[i] != CALL:
@@ -458,9 +464,33 @@ impl Stage:
             match b.callee(i):
                 .Some(c) =>
                     let (declared, inliner, gone) = self.types.effects.observed(&b, i, &c)
+                    items.push(item_of(&self.types.calls.of(&c).chosen))
                     for on in [declared, cx.may_write(&c), inliner, gone]:
-                        out.u8(if on: 1 else: 0)
+                        rows.u8(if on: 1 else: 0)
                 .None => pass
+        unknown := self.build.take_declined()
+        if !unknown.is_empty():
+            return flagged(DECLINED, unknown)
+        paths := &*self.build.paths
+        let mut tables = self.build.tables()
+        named := [for def in &items => tables.def(paths, *def)]
+        let mut out = writer()
+        out.u8(MADE)
+        let mut told = self.build.told
+        tables.tell(paths, &mut *told, &mut out)
+        for row in &named:
+            out.u32(*row)
+        out.bytes.append(&mut rows.bytes)
+        out.bytes
+
+    # What the calls of a finished body do (`pkg.program.sites`).
+    fn sites(&self, r: &mut Reader) -> List[u8]:
+        job := Job { summarizes: self.build.whole }
+        cx := owning(&self.build, &self.types, job)
+        let mut out = writer()
+        out.u8(MADE)
+        if !answer_sites(r, &self.build, &cx, &mut out):
+            return flagged(FAILED, "the job does not read")
         unknown := self.build.take_declined()
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
@@ -656,8 +686,7 @@ impl Asker for Family:
                     if reads:
                         w.u64(0)
                     w.u32(NONE)
-                    w.len(0)
-                    w.u8(0)
+                    no_signature(&mut w)
             "body" =>
                 self.asked += 1
                 w.bytes.append(&mut self.factory(tables.def(r.u32()).unwrap()))
@@ -703,7 +732,14 @@ fn record(w: &mut Writer, flags: u32, hint: u8, result: u32) -> void:
         w.u32(0)
     for row in [NONE, NONE, result]:
         w.u32(row)
+    no_signature(w)
+
+# The rest of a record with no parameter, no row and no data.
+fn no_signature(w: &mut Writer) -> void:
     w.len(0)
+    w.u32(NONE)
+    for _ in 0..3:
+        w.len(0)
     w.u8(0)
 
 # An item that is an ordinary function, which gives no guard back.

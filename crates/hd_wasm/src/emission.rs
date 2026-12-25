@@ -98,7 +98,7 @@ pub(crate) fn instances<'a>(
         let _cycles = crate::cycle::mutation_targets(targets.cloned());
         let link = hd_layout::cached_for_run(layouts, || {
             Link::new(input, m, groups, &ids[ids_of.clone()])
-        });
+        })?;
         let answers = input.ported.emit(&link)?;
         Ok((link, answers))
     });

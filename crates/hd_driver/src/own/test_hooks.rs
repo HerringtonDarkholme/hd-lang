@@ -191,17 +191,9 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) -> hd_base
     }
     // Collect outside the observation lock: effect queries can request bodies.
     let effects = env.call_effects(body)?;
-    let calls: Vec<_> = (0..body.len())
-        .filter(|&i| body.tags[i] == hd_tir::ir::Tag::Call)
-        .zip(effects)
-        .filter_map(|(i, does)| body.callee(i).map(|callee| (does, callee)))
-        .map(|([declared, owned, inliner, discardable], callee)| {
-            let callee = env.chosen(&callee);
-            let def = match callee {
-                hd_tir::ir::Callee::Item { def, .. } => def,
-                hd_tir::ir::Callee::TraitMethod { method, .. } => method,
-            };
-            CallEffect {
+    let calls: Vec<_> = (effects.into_iter())
+        .map(
+            |(def, [declared, owned, inliner, discardable])| CallEffect {
                 caller: origin.clone(),
                 method: env.run.names().path(def),
                 operation: env.builtin(def),
@@ -209,8 +201,8 @@ pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) -> hd_base
                 owned,
                 inliner,
                 discardable,
-            }
-        })
+            },
+        )
         .collect();
     lock(&armed.calls).extend(calls);
     Ok(())

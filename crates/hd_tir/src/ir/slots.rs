@@ -19,7 +19,7 @@ pub enum Role {
     /// value.
     Consume,
     /// Argument `k` of a call or context constructor. A call consumes a
-    /// value parameter ([`crate::own::OwnCx::pass`]); a context consumes
+    /// value parameter (`passes` in selfhost/src/program/calls.hd); a context consumes
     /// a direct provider and borrows a spread context.
     Arg(u32),
     /// A block's tail, which its block's value takes when the block's

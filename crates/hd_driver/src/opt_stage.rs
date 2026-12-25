@@ -51,6 +51,7 @@ pub(super) const VERIFY: u8 = 3;
 pub(super) const PRICE: u8 = 4;
 const EFFECTS: u8 = 6;
 const MEMORY: u8 = 7;
+const SITES: u8 = 9;
 #[cfg(feature = "testing")]
 pub(super) const CALLS: u8 = 8;
 
@@ -257,6 +258,19 @@ impl Env<'_> {
         let read =
             |r: &mut Reader<'_>| Some(equations.iter().map(|_| walk::get_writes(r)).collect());
         self.plain_job("the writes of a walk", ask, read)
+    }
+
+    /// What each of a body's callees does (`super::own::sites`).
+    pub(super) fn sites_job<T>(
+        &self,
+        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
+        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
+    ) -> StageResult<T> {
+        let ask = |w: &mut Message<'_>| {
+            w.u8(SITES);
+            write(w)
+        };
+        self.plain_job("the calls of a body", ask, read)
     }
 
     /// Runs a job that is about no one body.
@@ -488,8 +502,10 @@ impl Env<'_> {
         let kind = request.split_once(' ').map_or(request, |(kind, _)| kind);
         let once = self.run.summarizes()
             && match kind {
-                "own_call" | "own_fields" => answer.as_ref().is_none_or(|a| a.first() != Some(&1)),
-                "own_argument" => true,
+                "own_summary" | "own_fields" => {
+                    answer.as_ref().is_none_or(|a| a.first() != Some(&1))
+                }
+                "own_lends" => true,
                 _ => false,
             };
         let none = once
