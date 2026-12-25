@@ -32,7 +32,6 @@ use pkg.tir.body.{
     REF_LENT,
     REF_LOCAL,
     REF_MUT,
-    REF_PROMOTED,
     REF_TAKES,
     RETURN_BORROWED,
     STORAGE_NAMES,
@@ -132,7 +131,6 @@ let REF_FLAGS: List[(u32, string)] = [
     (REF_LOCAL, "local"),
     (REF_FRAME, "frame"),
     (REF_LENT, "lent"),
-    (REF_PROMOTED, "promoted"),
 ]
 
 struct Printer['a, 'b]:

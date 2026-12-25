@@ -91,7 +91,6 @@ pub let REF_TAKES: u32 = 2
 pub let REF_LOCAL: u32 = 8
 pub let REF_FRAME: u32 = 16
 pub let REF_LENT: u32 = 64
-pub let REF_PROMOTED: u32 = 128
 
 ## A `LoanBegin`'s and a `LoanClose`'s `b` word (`loan_word`).
 pub let LOAN_EXCL: u32 = 1
