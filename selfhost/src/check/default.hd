@@ -143,7 +143,7 @@ fn default_body(
         fuel: fuel(BODY_FUEL),
     }
     scope_generics(&mut ck, &outer, &outer_generics, slots.owner, own)
-    ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW, default: true })
+    ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW, default: true, of: word(e) })
     if !ck.fuel.charge(NODE_FUEL * u64(m.src.end(e) - e)):
         return .Err(PAST_FUEL)
     _ := ck.carry(ty)?

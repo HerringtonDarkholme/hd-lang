@@ -1249,6 +1249,8 @@ pub fn withdraw(out: &mut List[Checked]) -> void:
             callers.get_or_insert(e.callee, []).push(i)
         for (e, _, _) in &out[i].uses.waits:
             callers.get_or_insert(e.callee, []).push(i)
+        for (e, _, _) in &out[i].uses.defaults:
+            callers.get_or_insert(e.callee, []).push(i)
     while !failed.is_empty():
         let .Some(d) = failed.pop() else:
             break
@@ -5745,12 +5747,6 @@ impl Ck:
             r := self.make_ref(&spot, true, true, self.syn(n))
             _ := self.boxes.insert(r)
             return .Ok((r, self.b.body.ty[usize(r)]))
-        # An argument never solves a parameter to a bare trait value
-        # (`types.generic.infer.no-bare-dyn`).
-        for t in &vars:
-            solved := self.shallow(*t)
-            if self.names.pool.trait_value(solved).is_some():
-                return .Err("parameter that is a trait value")
         if serves:
             served_root(self, vars[0], n)?
         through := chosen(self, c, n)?
