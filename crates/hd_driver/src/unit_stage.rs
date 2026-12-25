@@ -43,6 +43,9 @@ pub enum UnitGoal {
     /// documentation, its facts (`hd_resolve::module_wire`), and what its
     /// uses and its `tests:` block report.
     Module,
+    /// Which use paths name no root or no module, for a unit the run
+    /// builds no interface of: the last column of [`UnitEntry`] alone.
+    Paths,
     /// Std's import index (`selfhost/src/resolve/std_names.hd`), of the
     /// unit of all std's modules: the last column alone. Any other job may
     /// give that column too, when a hint made the stage build the index.
@@ -57,6 +60,7 @@ impl UnitGoal {
             UnitGoal::Bodies => "bodies",
             UnitGoal::Module => "module",
             UnitGoal::Hints => "hints",
+            UnitGoal::Paths => "paths",
         }
     }
 }
