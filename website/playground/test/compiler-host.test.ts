@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { compilerImports } from "../src/compiler-host.ts";
 
@@ -34,4 +36,52 @@ test("NFC uses a sized owned output, including expansion and memory growth", () 
     assert.equal(normalize(16, input.length, 1024, size), size);
     assert.equal(decoder.decode(new Uint8Array(memory.buffer, 1024, size)), text.normalize("NFC"));
   }
+});
+
+const stage = join(import.meta.dirname, "../../../target/stages/syntax.wasm");
+
+test("a lent text's syntax is taken whole, and a stage that fails says why", (context) => {
+  if (!existsSync(stage)) {
+    context.skip("run scripts/build-stages.sh");
+    return;
+  }
+  const memory = new WebAssembly.Memory({ initial: 64 });
+  const { syntax, take_answer: take } = compilerImports(() => memory).hd_web as {
+    syntax(module: number, moduleLength: number, source: number, length: number): number;
+    take_answer(output: number): void;
+  };
+  const module = readFileSync(stage);
+  new Uint8Array(memory.buffer).set(module, 0);
+  const source = new TextEncoder().encode("x := 1\n");
+  new Uint8Array(memory.buffer).set(source, module.length);
+  const out = 1 << 20;
+  const length = syntax(0, module.length, module.length, source.length);
+  take(out);
+  const view = new DataView(memory.buffer, out, length);
+  assert.equal(view.getUint8(0), 0);
+  const tags = new Set<number>();
+  let at = 1;
+  while (at < length) {
+    const [tag, width, bytes] = [0, 4, 8].map((k) => view.getUint32(at + k, true)) as [
+      number,
+      number,
+      number,
+    ];
+    assert.ok([1, 2, 4].includes(width) && bytes % width === 0);
+    tags.add(tag);
+    at += 12 + bytes;
+  }
+  assert.equal(at, length);
+  assert.ok(tags.size > 5);
+
+  // Not a stage: an empty module has no `hd.init` to call.
+  const empty = compilerImports(() => memory).hd_web as {
+    syntax: typeof syntax;
+    take_answer: typeof take;
+  };
+  new Uint8Array(memory.buffer).set([0, 97, 115, 109, 1, 0, 0, 0], 0);
+  const failed = empty.syntax(0, 8, module.length, source.length);
+  empty.take_answer(out);
+  assert.equal(new Uint8Array(memory.buffer)[out], 1);
+  assert.ok(failed > 1);
 });

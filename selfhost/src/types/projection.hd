@@ -270,10 +270,10 @@ enum Step:
     ## its parts normalized.
     Follow(t: u32, depth: u32, head: u32)
 
-# The type children of a node, in the order `map_children` visits them;
-# rows are left as they are.
-struct Parts:
-    out: List[u32]
+## The type children of a node, in the order `map_children` visits them;
+## rows are left as they are.
+pub struct Parts:
+    pub out: List[u32]
 
 impl TyMap for Parts:
     fn ty(&mut self, pool: &mut Pool, t: u32) -> u32:
@@ -286,10 +286,10 @@ impl TyMap for Parts:
     fn keeps_deps(&self) -> bool:
         true
 
-# The normalized children, handed back in that order.
-struct Back:
-    items: List[u32]
-    at: usize
+## The normalized children, handed back in that order.
+pub struct Back:
+    pub items: List[u32]
+    pub at: usize
 
 impl TyMap for Back:
     fn ty(&mut self, pool: &mut Pool, t: u32) -> u32:

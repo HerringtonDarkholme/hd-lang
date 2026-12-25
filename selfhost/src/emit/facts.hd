@@ -6,9 +6,11 @@
 ## Cost: one pass over the body and its operands. Each instruction finds
 ## its sub-body and loop from its parent, which an explicit stack resolves
 ## first, so the nesting of the source takes no native depth.
+use pkg.own.call_row.transfers
 use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, L_SHORT, Proj, READ_MOVE, is_const}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag
+use pkg.tir.topo.topology
 use pkg.types.intern.NONE
 
 pub struct Facts:
@@ -51,6 +53,9 @@ pub struct Facts:
     ## (`own::storage::RecursiveBindings`).
     pub recursive: Map[u32, bool]
     pub self_local: Map[u32, u32]
+    ## The call that may take over each provider a `With` holds, by the
+    ## scope and the pair (`own::call_row::transfers`).
+    pub transfers: Map[(u32, u32), u32]
 
 pub fn facts(b: &Body) -> Facts:
     let mut f = Facts {
@@ -73,7 +78,11 @@ pub fn facts(b: &Body) -> Facts:
         captured: {},
         recursive: {},
         self_local: {},
+        transfers: {},
     }
+    if b.tags.contains(&tag.WITH):
+        for (scope, pair, call) in &transfers(b, &topology(b)).rows:
+            f.transfers[(scope, pair)] = call
     for l in &b.label_inst:
         f.labelled[*l] = true
     for l in &b.cap_local:

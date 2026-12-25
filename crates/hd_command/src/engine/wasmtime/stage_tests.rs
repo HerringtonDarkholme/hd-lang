@@ -5,7 +5,7 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use hd_run_wasmtime::native::{Answer, Borrowed, Dispatched, Failure, Handles, wire};
+use hd_run_wasmtime::native::{Answer, Borrowed, Dispatched, Failure, Handles, HostError, wire};
 use hd_syntax::columns::{self, Owned, Tag};
 
 use super::{SyntaxCall, SyntaxStage};
@@ -33,9 +33,9 @@ fn stage_of(dir: &std::path::Path, also: &[&str]) -> SyntaxStage {
     program.only_program(&entry);
     let mut rep = crate::report::Reporter::stderr(false);
     let store = hd_cache::MemoryStore::default();
-    let (wasm, _) =
-        crate::compile_standalone_in(&program, crate::stage_settings(), &mut rep, &store)
-            .unwrap_or_else(|_| panic!("the {name} stage builds"));
+    let settings = crate::stage_settings(crate::engine::EngineKind::Wasmtime);
+    let (wasm, _) = crate::compile_standalone_in(&program, settings, &mut rep, &store)
+        .unwrap_or_else(|_| panic!("the {name} stage builds"));
     let stage = hd_run_wasmtime::Stage::compile("syntax", &wasm).expect("the stage links");
     SyntaxStage::serving(stage, also).expect("the stage's trait is the compiler's")
 }
@@ -93,7 +93,8 @@ fn echo_dispatch(
         return echo.call.serve(method, args, borrowed);
     };
     let d = &mut wire::Decoder::new(args);
-    let tag = super::column_tag(d).map_err(Failure::Threw)?;
+    let n = d.unsigned().map_err(Failure::Threw)?;
+    let tag = super::column_tag(n).map_err(|why| Failure::Threw(HostError(why)))?;
     d.finish().map_err(Failure::Threw)?;
     let Some((_, column)) = echo.columns.iter().find(|(t, _)| *t == tag) else {
         return Err(wire::unknown_method(method).into());

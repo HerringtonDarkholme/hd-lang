@@ -30,7 +30,7 @@ pub fn types() -> Types:
     shared := pool.reference(TEXT, false, false)
     unique := pool.reference(TEXT, true, false)
     counted := pool.reference(TEXT, false, true)
-    Types { pool, shared, unique, counted }
+    Types { pool: box(pool), shared, unique, counted }
 
 impl Types:
     ## The facts for them, to change.

@@ -23,9 +23,10 @@ pub fn encoding(params: &InitializeParams) -> Encoding {
 }
 
 /// The server's capabilities for a session in `encoding`: incremental text
-/// sync, hover, definition, references, completion and formatting.
+/// sync, hover, definition, references, completion, and formatting when it
+/// `formats`.
 #[must_use]
-pub fn server_capabilities(encoding: Encoding) -> ServerCapabilities {
+pub fn server_capabilities(encoding: Encoding, formats: bool) -> ServerCapabilities {
     ServerCapabilities {
         position_encoding: Some(encoding.kind()),
         text_document_sync: Some(TextDocumentSyncCapability::Options(
@@ -35,7 +36,7 @@ pub fn server_capabilities(encoding: Encoding) -> ServerCapabilities {
                 ..TextDocumentSyncOptions::default()
             },
         )),
-        document_formatting_provider: Some(OneOf::Left(true)),
+        document_formatting_provider: Some(OneOf::Left(formats)),
         hover_provider: Some(HoverProviderCapability::Simple(true)),
         definition_provider: Some(OneOf::Left(true)),
         references_provider: Some(OneOf::Left(true)),
@@ -51,9 +52,9 @@ pub fn server_capabilities(encoding: Encoding) -> ServerCapabilities {
 /// The whole `initialize` result, with `serverInfo` naming `hd` and
 /// `version`, the version `hd --version` prints.
 #[must_use]
-pub fn initialize_result(encoding: Encoding, version: &str) -> InitializeResult {
+pub fn initialize_result(encoding: Encoding, formats: bool, version: &str) -> InitializeResult {
     InitializeResult {
-        capabilities: server_capabilities(encoding),
+        capabilities: server_capabilities(encoding, formats),
         server_info: Some(ServerInfo {
             name: "hd".to_owned(),
             version: Some(version.to_owned()),

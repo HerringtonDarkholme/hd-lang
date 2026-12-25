@@ -36,6 +36,7 @@ pub mod wire;
 #[cfg(target_arch = "wasm32")]
 #[allow(unsafe_code)]
 mod exports;
+pub mod stage;
 
 /// The playground package's name, which its declarations print under.
 pub const PACKAGE: &str = "playground";

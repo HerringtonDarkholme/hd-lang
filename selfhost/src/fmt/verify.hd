@@ -1,0 +1,226 @@
+## Whether a formatted text still says what its source said: the check that
+## the formatter's own tests and `bin/format.hd` run over the repository.
+##
+## The formatter may change whitespace, commas and the parentheses around a
+## whole expression. With those left out, both texts must have the same
+## tokens and comments in the same order, each comment still alone on its
+## line or beside code, and the same tree over them. The parentheses are
+## named here a second time on purpose, so that a mistake in the formatter's
+## own list is found.
+use pkg.fmt.format.format_parsed
+use pkg.syntax.kind.{
+    ADDITIVE_EXPR,
+    ARGUMENT,
+    ASSIGNMENT_STMT,
+    BINDING_EXPR,
+    BITWISE_AND_EXPR,
+    BITWISE_OR_EXPR,
+    BITWISE_XOR_EXPR,
+    CALL_EXPR,
+    COMPARISON_EXPR,
+    DISCARD_STMT,
+    ELSE_IF_CLAUSE,
+    EXPR_STMT,
+    FIELD_EXPR,
+    FOR_EXPR,
+    IF_EXPR,
+    INDEX_EXPR,
+    KIND_NAMES,
+    LET_STMT,
+    LOGICAL_AND_EXPR,
+    LOGICAL_OR_EXPR,
+    MATCH_EXPR,
+    MATCH_GUARD,
+    MULTIPLICATIVE_EXPR,
+    NAMED_ARGUMENT,
+    PAREN_EXPR,
+    PIPE_EXPR,
+    POWER_EXPR,
+    RANGE_EXPR,
+    RETURN_STMT,
+    SHIFT_EXPR,
+    TRY_EXPR,
+    TYPE_ARGS_EXPR,
+    WHILE_EXPR,
+}
+use pkg.syntax.lexer.NONE
+use pkg.syntax.parser.{Parse, parse}
+use pkg.syntax.token.COMMA
+
+# What can lose its parentheses, and where.
+let INNER: List[u16] = [
+    RANGE_EXPR,
+    LOGICAL_OR_EXPR,
+    LOGICAL_AND_EXPR,
+    COMPARISON_EXPR,
+    PIPE_EXPR,
+    BITWISE_OR_EXPR,
+    BITWISE_XOR_EXPR,
+    BITWISE_AND_EXPR,
+    SHIFT_EXPR,
+    ADDITIVE_EXPR,
+    MULTIPLICATIVE_EXPR,
+    POWER_EXPR,
+    CALL_EXPR,
+    INDEX_EXPR,
+    FIELD_EXPR,
+    TRY_EXPR,
+    TYPE_ARGS_EXPR,
+]
+let OUTER: List[u16] = [
+    BINDING_EXPR,
+    LET_STMT,
+    DISCARD_STMT,
+    ASSIGNMENT_STMT,
+    RETURN_STMT,
+    EXPR_STMT,
+    ARGUMENT,
+    NAMED_ARGUMENT,
+    IF_EXPR,
+    ELSE_IF_CLAUSE,
+    FOR_EXPR,
+    WHILE_EXPR,
+    MATCH_EXPR,
+    MATCH_GUARD,
+]
+
+# A text without what the formatter may change.
+struct Meaning:
+    # The tokens, and the comments among them.
+    words: List[string] = []
+    # Each node in preorder: its kind and depth, and where its words
+    # start and end.
+    nodes: List[(u16, usize, usize, usize)] = []
+
+# Whether a comment starts in `lo..hi`.
+fn has_comment(p: &Parse, lo: u32, hi: u32) -> bool:
+    let below: usize = 0
+    let above = p.tokens.com_start.len()
+    while below < above:
+        middle := (below + above) / 2
+        if p.tokens.com_start[middle] < lo:
+            below = middle + 1
+        else:
+            above = middle
+    below < p.tokens.com_start.len() && p.tokens.com_start[below] < hi
+
+# Cost: O(nodes + bytes), and a search of the comments for each parenthesized
+# expression.
+fn meaning(p: &Parse) -> Meaning:
+    tree := &p.tree
+    let mut out = Meaning {}
+    # Whether each token is left out.
+    let mut gone = [for kind in &p.tokens.kind => *kind == COMMA]
+    let mut kept: List[(usize, usize)] = []
+    # The nodes above, each with its end and whether it is left out.
+    let mut above: List[(usize, usize, bool)] = []
+    let depth: usize = 0
+    for node in 0..tree.len():
+        while !above.is_empty() && above[above.len() - 1]._1 <= node:
+            if !above.pop().unwrap()._2:
+                depth -= 1
+        first := usize(tree.first_token[node])
+        last := usize(tree.last_token[node])
+        let removed = false
+        if tree.kind[node] == PAREN_EXPR && tree.subtree_len[node] > 1 && !above.is_empty():
+            parent := tree.kind[above[above.len() - 1]._0]
+            removed = (
+                INNER.contains(&tree.kind[node + 1])
+                && OUTER.contains(&parent)
+                && !has_comment(p, p.tokens.end[first], p.tokens.start[last])
+            )
+        if removed:
+            gone[first] = true
+            gone[last] = true
+        else:
+            kept.push((node, depth))
+            depth += 1
+        above.push((node, node + usize(tree.subtree_len[node]), removed))
+    # Where each token's word starts and ends; the same place for no word.
+    let mut places: List[(usize, usize)] = []
+    let comment: usize = 0
+    for token in 0..p.tokens.len():
+        start := p.tokens.start[token]
+        while comment < p.tokens.com_start.len() && p.tokens.com_start[comment] < start:
+            out.words.push(comment_text(p, comment))
+            comment += 1
+        place := out.words.len()
+        if !gone[token] && p.tokens.end[token] > start:
+            out.words.push(text(p, start, p.tokens.end[token]))
+        places.push((place, out.words.len()))
+    while comment < p.tokens.com_start.len():
+        out.words.push(comment_text(p, comment))
+        comment += 1
+    for (node, depth) in kept:
+        first := tree.first_token[node]
+        if first == NONE:
+            out.nodes.push((tree.kind[node], depth, 0, 0))
+        else:
+            last := usize(tree.last_token[node])
+            out.nodes.push((tree.kind[node], depth, places[usize(first)]._0, places[last]._1))
+    out
+
+fn text(p: &Parse, lo: u32, hi: u32) -> string:
+    string::from_utf8_lossy(p.source.slice(usize(lo), usize(hi)))
+
+# A comment after `+` when code is before it on its line, else after `-`.
+fn comment_text(p: &Parse, comment: usize) -> string:
+    start := p.tokens.com_start[comment]
+    let at = usize(start)
+    while at > 0 && p.source[at - 1] == 32:
+        at -= 1
+    alone := at == 0 || p.source[at - 1] == 10
+    mark := if alone: "-" else: "+"
+    mark + text(p, start, p.tokens.com_end[comment])
+
+## Why formatting `source` changes what it says, or a second run changes the
+## text again; `.None` when neither does, or `source` does not parse.
+##
+## Cost: two formats, and one pass over each of the two trees.
+pub fn problem(source: List[u8]) -> string?:
+    parsed := parse(source)
+    if !parsed.diagnostics.is_empty():
+        return .None
+    before := meaning(&parsed)
+    formatted := format_parsed(parsed)
+    again := parse(formatted.to_utf8())
+    if !again.diagnostics.is_empty():
+        return .Some("the formatted text does not parse")
+    after := meaning(&again)
+    for (k, word) in before.words.iter().enumerate():
+        found := if k < after.words.len(): after.words[k] else: ""
+        if found != *word:
+            return .Some("`$word` became `$found`")
+    if before.words.len() != after.words.len():
+        return .Some("`${after.words[before.words.len()]}` was added")
+    for (k, node) in before.nodes.iter().enumerate():
+        if k >= after.nodes.len() || after.nodes[k] != *node:
+            word := if node._2 < before.words.len(): before.words[node._2] else: ""
+            return .Some("the ${KIND_NAMES[usize(node._0)]} at `$word` changed")
+    if before.nodes.len() != after.nodes.len():
+        return .Some("the tree has more nodes")
+    if format_parsed(again) != formatted: .Some("a second run changes it again") else: .None
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    # The texts `a` and `b` say the same.
+    fn same(a: string, b: string) -> bool:
+        x := meaning(&parse(a.to_utf8()))
+        y := meaning(&parse(b.to_utf8()))
+        x.words == y.words && x.nodes == y.nodes
+
+    it("commas, spaces and an expression's own parentheses say nothing"):
+        assert(same("x := (1 + 2)\n", "x := 1+2\n"))
+        assert(same("x := f(1, 2)\n", "x := f(\n    1,\n    2,\n)\n"))
+
+    it("tokens, groups and a comment's place say something"):
+        assert(!same("x := (1 + 2) * 3\n", "x := 1 + 2 * 3\n"))
+        assert(!same("x := (a.b)(1)\n", "x := a.b(1)\n"))
+        assert(!same("x := 1  # c\n", "x := 1\n# c\n"))
+        assert(!same("# c\nx := 1\n", "x := 1\n# c\n"))
+
+    it("the parentheses of a call's target stay"):
+        source := "fn f(h: Handler, e: Event):\n    (h.callback)(e)\n"
+        assert_equal(problem(source.to_utf8()), .None)
+        assert(format_parsed(parse(source.to_utf8())).contains("(h.callback)(e)"))

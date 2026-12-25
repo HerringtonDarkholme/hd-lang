@@ -677,6 +677,14 @@ impl Cx:
             .Some(m) => [for l in &m.leaves => l.val]
             .None => []
 
+    ## Whether a `t` value is one address that a trait value keeps as its
+    ## data, never a box (`Em::trait_value`).
+    pub fn direct(&mut self, t: u32) -> bool:
+        if self.vals(t) != [if self.wasm64: VAL_I64 else: VAL_I32]:
+            return false
+        refs := self.ref_leaves(t)
+        refs.len() == 1 && refs[0].value == 0 && refs[0].guards.is_empty()
+
     ## Whether a `t` value lives by address.
     pub fn by_address(&mut self, t: u32) -> bool:
         match self.layout(t):

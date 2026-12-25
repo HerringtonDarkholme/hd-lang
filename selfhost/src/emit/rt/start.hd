@@ -1,0 +1,930 @@
+## How a program starts: the program's section of a request, and what the
+## host finds in the module because of it: the exports, the vtables of the
+## host's providers and their drive slots.
+##
+## The Rust half (`ported/program.rs`) lists each root, key and host trait
+## once; a host method comes as the helper that makes a cold call.
+##
+## Cost: linear in the section, and for a root in its own row.
+use std.collections.Set
+
+use pkg.emit.code.{I32, I64}
+use pkg.emit.codec.{Coded, In, Out, read}
+use pkg.emit.rt.program.{Checked, Program, Runtime}
+use pkg.emit.sym.{DataAddr, Helper, RootProvider, Sym, TestGraph}
+use pkg.emit.unit.{LOCAL, ShimRequest, Static}
+use pkg.hash.xxh3.Hash128
+
+type Inits = List[(Hash128, bool)]
+
+## A slot's bits: a suspension steps through it, a `block_on` drives it, and
+## every call does one of the two, so nothing calls its plain slot.
+let DRIVEN: u8 = 1
+let BLOCKING: u8 = 2
+let ONLY: u8 = 4
+
+## A test: its instance and what reports its result.
+@derive(Eq, Debug)
+pub struct Case:
+    pub key: Hash128
+    pub report: Hash128?
+
+## An input of a REPL session.
+@derive(Eq, Debug)
+pub struct Input:
+    pub number: u32
+    pub key: Hash128
+    pub before: Inits
+    pub after: Inits
+
+## A test program's units: each one's inits, in run order, and the graph of
+## what each module's tests need.
+@derive(Eq, Debug)
+pub struct Tests:
+    pub cases: List[Case]
+    pub step: Hash128?
+    pub units: List[List[Hash128]]
+    pub graph: List[u32]
+    pub unit_offsets: u32
+    ## The inits that a checked run never runs again after a case.
+    pub runtime_inits: List[Hash128]
+
+@derive(Eq, Debug)
+pub enum Entry:
+    ## Instances to keep, with nothing to run.
+    Fixture(List[Hash128])
+    Main(key: Hash128, inits: Inits, report: Hash128?, worker: Hash128?, step: Hash128?)
+    Scenario(key: Hash128, inits: Inits, report: Hash128?, cleanup: Hash128?)
+    Script(key: Hash128, before: Inits, after: Inits, report: Hash128?)
+    Tests(*Tests)
+    Inputs(List[Input])
+
+## A function that an entry polls: its row's keys, by number, and its
+## result's values.
+@derive(Eq, Debug)
+pub struct Root:
+    pub row: List[u32]
+    pub results: List[u8]
+
+## A key of a row and the host's provider of it.
+@derive(Eq, Debug)
+pub struct Key:
+    pub id: u64
+    pub supers: List[(u64, List[u32])]
+    pub table: u32
+    pub wrap: Hash128?
+    pub owned: bool
+
+## What a driven method's extra slots take past the receiver, whether they
+## take a context, and what the method answers.
+@derive(Eq, Debug)
+pub struct Drive:
+    pub bits: u8
+    pub params: List[u8]
+    pub ctx: bool
+    pub results: List[u8]
+
+@derive(Eq, Debug)
+pub struct Slot:
+    pub cold: Helper
+    pub drive: Drive?
+
+## A host trait: a slot per method, and its supertraits, which come before
+## it.
+@derive(Eq, Debug)
+pub struct Table:
+    pub slots: List[Slot]
+    pub parents: List[u32]
+
+## The functions only a checked build exports: its totals, and its report.
+@derive(Eq, Debug)
+pub struct Audits:
+    pub retained: Hash128
+    pub released: Hash128
+    pub uniques: Hash128
+    pub no_ops: Hash128
+    pub skipped: Hash128
+    ## The cycles' and the pairs' pointer and length.
+    pub report: List[Hash128]?
+
+## The program's section.
+pub struct Asked:
+    pub shims: List[ShimRequest]
+    pub runtime: Runtime
+    ## The runtime's functions without collector hooks: `release` and
+    ## `release_known`.
+    pub acyclic: (Hash128, Hash128)
+    pub audits: Audits?
+    ## Allocations report their kinds.
+    pub kinds: bool
+    pub entry: Entry
+    ## The roots, as the entry lists them: `main`, the worker's and the
+    ## step's; or each case and the step's; or each input.
+    pub roots: List[Root]
+    pub keys: List[Key]
+    pub tables: List[Table]
+    ## In a program that runs steps, each key a context can hold.
+    pub names: List[(u64, string)]?
+
+## A vtable: its slots, then the vtables of its parents, then its drive
+## slots.
+@derive(Eq, Debug)
+pub struct VTable:
+    pub slots: List[Sym]
+    pub parents: List[u64]
+    pub drives: List[Sym]
+
+## What the link adds for the entry.
+pub struct Start:
+    pub exports: List[(string, Sym)] = []
+    ## What only one REPL input runs, which a later input never imports.
+    pub inputs: List[Sym] = []
+    pub retained: List[Hash128] = []
+    pub vtables: List[VTable] = []
+    pub statics: List[Static] = []
+
+impl Coded for Case:
+    fn put(&self, o: &mut Out) -> void:
+        self.key.put(o)
+        self.report.put(o)
+
+    fn get(i: &mut In) -> Case?:
+        let key: Hash128 = read(i)?
+        let report: Hash128? = read(i)?
+        .Some(Case { key, report })
+
+impl Coded for Input:
+    fn put(&self, o: &mut Out) -> void:
+        self.number.put(o)
+        self.key.put(o)
+        self.before.put(o)
+        self.after.put(o)
+
+    fn get(i: &mut In) -> Input?:
+        let number: u32 = read(i)?
+        let key: Hash128 = read(i)?
+        let before: Inits = read(i)?
+        let after: Inits = read(i)?
+        .Some(Input { number, key, before, after })
+
+impl Coded for Tests:
+    fn put(&self, o: &mut Out) -> void:
+        self.cases.put(o)
+        self.step.put(o)
+        self.units.put(o)
+        self.graph.put(o)
+        self.unit_offsets.put(o)
+        self.runtime_inits.put(o)
+
+    fn get(i: &mut In) -> Tests?:
+        let cases: List[Case] = read(i)?
+        let step: Hash128? = read(i)?
+        let units: List[List[Hash128]] = read(i)?
+        let graph: List[u32] = read(i)?
+        let unit_offsets: u32 = read(i)?
+        let runtime_inits: List[Hash128] = read(i)?
+        .Some(Tests { cases, step, units, graph, unit_offsets, runtime_inits })
+
+impl Coded for Entry:
+    fn put(&self, o: &mut Out) -> void:
+        match self:
+            .Fixture(roots) =>
+                o.w.u8(0)
+                roots.put(o)
+            .Main(key, inits, report, worker, step) =>
+                o.w.u8(1)
+                key.put(o)
+                inits.put(o)
+                report.put(o)
+                worker.put(o)
+                step.put(o)
+            .Scenario(key, inits, report, cleanup) =>
+                o.w.u8(2)
+                key.put(o)
+                inits.put(o)
+                report.put(o)
+                cleanup.put(o)
+            .Script(key, before, after, report) =>
+                o.w.u8(3)
+                key.put(o)
+                before.put(o)
+                after.put(o)
+                report.put(o)
+            .Tests(suite) =>
+                o.w.u8(4)
+                suite.put(o)
+            .Inputs(inputs) =>
+                o.w.u8(5)
+                inputs.put(o)
+
+    fn get(i: &mut In) -> Entry?:
+        match i.r.u8():
+            0 => .Some(.Fixture(read(i)?))
+            1 => .Some(.Main(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?))
+            2 => .Some(.Scenario(read(i)?, read(i)?, read(i)?, read(i)?))
+            3 => .Some(.Script(read(i)?, read(i)?, read(i)?, read(i)?))
+            4 => .Some(.Tests(read(i)?))
+            5 => .Some(.Inputs(read(i)?))
+            _ => .None
+
+impl Coded for Root:
+    fn put(&self, o: &mut Out) -> void:
+        self.row.put(o)
+        self.results.put(o)
+
+    fn get(i: &mut In) -> Root?:
+        let row: List[u32] = read(i)?
+        let results: List[u8] = read(i)?
+        .Some(Root { row, results })
+
+impl Coded for Key:
+    fn put(&self, o: &mut Out) -> void:
+        self.id.put(o)
+        self.supers.put(o)
+        self.table.put(o)
+        self.wrap.put(o)
+        self.owned.put(o)
+
+    fn get(i: &mut In) -> Key?:
+        let id: u64 = read(i)?
+        let supers: List[(u64, List[u32])] = read(i)?
+        let table: u32 = read(i)?
+        let wrap: Hash128? = read(i)?
+        let owned: bool = read(i)?
+        .Some(Key { id, supers, table, wrap, owned })
+
+impl Coded for Slot:
+    fn put(&self, o: &mut Out) -> void:
+        self.cold.put(o)
+        match &self.drive:
+            .None => o.w.u8(0)
+            .Some(d) =>
+                d.bits.put(o)
+                d.params.put(o)
+                d.ctx.put(o)
+                d.results.put(o)
+
+    fn get(i: &mut In) -> Slot?:
+        let cold: Helper = read(i)?
+        let bits: u8 = read(i)?
+        if bits == 0:
+            return .Some(Slot { cold, drive: .None })
+        let params: List[u8] = read(i)?
+        let ctx: bool = read(i)?
+        let results: List[u8] = read(i)?
+        .Some(Slot { cold, drive: .Some(Drive { bits, params, ctx, results }) })
+
+impl Coded for Table:
+    fn put(&self, o: &mut Out) -> void:
+        self.slots.put(o)
+        self.parents.put(o)
+
+    fn get(i: &mut In) -> Table?:
+        let slots: List[Slot] = read(i)?
+        let parents: List[u32] = read(i)?
+        .Some(Table { slots, parents })
+
+fn put_keys(keys: &List[Hash128], o: &mut Out) -> void:
+    for key in keys:
+        key.put(o)
+
+fn read_keys(i: &mut In, n: usize) -> List[Hash128]:
+    [for _ in 0..n => i.r.hash()]
+
+fn put_runtime(asked: &Asked, o: &mut Out) -> void:
+    r := &asked.runtime
+    let (release, release_known) = asked.acyclic
+    put_keys(
+        &[
+            r.alloc,
+            r.free,
+            r.retain,
+            r.release,
+            r.retain_known,
+            r.release_known,
+            r.block_of,
+            r.block_bytes,
+            r.collect,
+            r.adopt_deferred,
+            r.due,
+            r.opaque,
+            r.visit,
+            r.cycle_release,
+            r.raw_free,
+            release,
+            release_known,
+            r.small_metadata,
+            r.small_alloc,
+        ],
+        o,
+    )
+    match (&r.checked, &asked.audits):
+        (.Some(c), .Some(a)) =>
+            o.w.u8(1)
+            put_keys(
+                &[
+                    c.audit,
+                    c.observe_unique,
+                    c.drain_quarantine,
+                    a.retained,
+                    a.released,
+                    a.uniques,
+                    a.no_ops,
+                    a.skipped,
+                ],
+                o,
+            )
+            match (&c.collected, &a.report):
+                (.Some(collected), .Some(report)) =>
+                    o.w.u8(1)
+                    collected.put(o)
+                    put_keys(report, o)
+                _ => o.w.u8(0)
+        _ => o.w.u8(0)
+
+type Audited = (Checked, Audits)
+
+fn read_checked(i: &mut In) -> Audited??:
+    let on: bool = read(i)?
+    if !on:
+        return .Some(.None)
+    k := read_keys(i, 8)
+    let mut collected: Hash128? = .None
+    let mut report: List[Hash128]? = .None
+    let reports: bool = read(i)?
+    if reports:
+        collected = .Some(i.r.hash())
+        report = .Some(read_keys(i, 4))
+    checked := Checked { audit: k[0], observe_unique: k[1], drain_quarantine: k[2], collected }
+    audits := Audits {
+        retained: k[3],
+        released: k[4],
+        uniques: k[5],
+        no_ops: k[6],
+        skipped: k[7],
+        report,
+    }
+    .Some(.Some((checked, audits)))
+
+impl Coded for Asked:
+    fn put(&self, o: &mut Out) -> void:
+        self.shims.put(o)
+        put_runtime(self, o)
+        self.kinds.put(o)
+        self.entry.put(o)
+        self.roots.put(o)
+        self.keys.put(o)
+        self.tables.put(o)
+        self.names.put(o)
+
+    fn get(i: &mut In) -> Asked?:
+        let shims: List[ShimRequest] = read(i)?
+        k := read_keys(i, 19)
+        let mut checked: Checked? = .None
+        let mut audits: Audits? = .None
+        match read_checked(i)?:
+            .Some((c, a)) =>
+                checked = .Some(c)
+                audits = .Some(a)
+            .None => pass
+        runtime := Runtime {
+            alloc: k[0],
+            free: k[1],
+            retain: k[2],
+            release: k[3],
+            retain_known: k[4],
+            release_known: k[5],
+            block_of: k[6],
+            block_bytes: k[7],
+            collect: k[8],
+            adopt_deferred: k[9],
+            due: k[10],
+            opaque: k[11],
+            visit: k[12],
+            cycle_release: k[13],
+            raw_free: k[14],
+            small_metadata: k[17],
+            small_alloc: k[18],
+            checked,
+        }
+        let kinds: bool = read(i)?
+        let entry: Entry = read(i)?
+        let roots: List[Root] = read(i)?
+        let keys: List[Key] = read(i)?
+        let tables: List[Table] = read(i)?
+        let names: List[(u64, string)]? = read(i)?
+        if !i.r.ok():
+            return .None
+        asked := Asked {
+            shims,
+            runtime,
+            acyclic: (k[15], k[16]),
+            audits,
+            kinds,
+            entry,
+            roots,
+            keys,
+            tables,
+            names,
+        }
+        if asked.holds(): .Some(asked) else: .None
+
+impl Asked:
+    ## Whether each number names an item of its list, and the roots are the
+    ## entry's.
+    fn holds(&self) -> bool:
+        roots := match &self.entry:
+            .Fixture(_) => 0
+            .Main(_, _, _, worker, step) =>
+                1 + (if worker.is_some(): 1 else: 0) + (if step.is_some(): 1 else: 0)
+            .Tests(t) =>
+                t.cases.len() + (if t.step.is_some(): 1 else: 0)
+            .Inputs(inputs) => inputs.len()
+            _ => 1
+        if self.roots.len() != roots:
+            return false
+        for r in &self.roots:
+            for k in &r.row:
+                if usize(*k) >= self.keys.len():
+                    return false
+        for k in &self.keys:
+            if usize(k.table) >= self.tables.len():
+                return false
+        for n in 0..self.tables.len():
+            for parent in &self.tables[n].parents:
+                if usize(*parent) >= n:
+                    return false
+        true
+
+## The drive slot beside a host method's cold call `cold`.
+fn drive_slot(cold: &Helper, d: &Drive, ptr: u8, blocking: bool) -> Helper:
+    let mut params: List[u8] = [ptr]
+    params.extend(d.params.clone())
+    if d.ctx:
+        params.push(ptr)
+    match cold:
+        .HostCold(module, method, args, area, counts, res) =>
+            .HostDrive(
+                blocking,
+                module.clone(),
+                method.clone(),
+                args.clone(),
+                area.clone(),
+                box((*counts).clone()),
+                res.clone(),
+            )
+        .DynTrap(_, _) =>
+            if blocking:
+                params.push(ptr)
+            let mut results: List[u8] = [ptr]
+            results.extend(d.results.clone())
+            .DynTrap(params, results)
+        _ => .Drive(blocking, box(cold.clone()), params, d.results.clone())
+
+## Table `t`'s vtable, with address class `ptr`. The drive slots are made of
+## the cold calls first: a plain slot that no call uses is a trap, and the
+## drive slot still names the call.
+fn vtable(t: &Table, ptr: u8) -> VTable:
+    let mut drives: List[Sym] = []
+    for (bit, blocking) in &[(DRIVEN, false), (BLOCKING, true)]:
+        for s in &t.slots:
+            match &s.drive:
+                .Some(d) =>
+                    if d.bits & bit != 0:
+                        drives.push(.Helper(drive_slot(&s.cold, d, ptr, blocking)))
+                .None => pass
+    let mut slots: List[Sym] = List::with_capacity(t.slots.len())
+    for s in &t.slots:
+        plain := match &s.drive:
+            .Some(d) =>
+                if d.bits & ONLY != 0:
+                    let mut params: List[u8] = [ptr]
+                    params.extend(d.params.clone())
+                    Helper.DynTrap(params, [ptr])
+                else:
+                    s.cold.clone()
+            .None => s.cold.clone()
+        slots.push(.Helper(plain))
+    VTable { slots, parents: [for p in &t.parents => u64(*p)], drives }
+
+struct Making['a]:
+    asked: &'a Asked
+    p: &'a Program
+    start: Start
+
+impl['a] Making['a]:
+    fn export(&mut self, name: string, s: Sym) -> void:
+        self.start.exports.push((name, s))
+
+    fn run(&mut self, name: string, h: Helper) -> void:
+        self.export(name, .Helper(h))
+
+    ## The providers of root `r`'s row, whose supertraits supply only what no
+    ## provider before does.
+    fn providers(&self, r: usize) -> List[RootProvider]:
+        let mut out: List[RootProvider] = []
+        for k in &self.asked.roots[r].row:
+            key := &self.asked.keys[usize(*k)]
+            out.push(
+                RootProvider {
+                    key: key.id,
+                    supers: key.supers.clone(),
+                    vtable: u64(key.table),
+                    wrap: key.wrap,
+                    owned: key.owned,
+                },
+            )
+        out
+
+    ## The poll of root `r`, instance `main`, then the inits `then`. A step's
+    ## root runs under the providers of root `context`'s row too.
+    fn poll(
+        &self,
+        r: usize,
+        main: Hash128,
+        report: Hash128?,
+        then: Inits,
+        context: usize?,
+    ) -> Helper:
+        let mut providers = self.providers(r)
+        let mut entries: List[RootProvider] = match context:
+            .Some(of) => self.providers(of)
+            .None => []
+        let mut supplied: Set[u64] = Set::new()
+        for p in &providers:
+            supplied.insert(p.key)
+        for p in &entries:
+            supplied.insert(p.key)
+        for p in &mut providers:
+            p.supers.retain(fn(s): supplied.insert(s._0))
+        for p in &mut entries:
+            p.supers.retain(fn(s): supplied.insert(s._0))
+        results := &self.asked.roots[r].results
+        let bang: List[u8]? = if self.suspends(&main): .Some(results.clone()) else: .None
+        let context: List[RootProvider]? = if context.is_some(): .Some(entries) else: .None
+        .EntryPoll(main, providers, u32(results.len()), report, then, bang, context)
+
+    fn suspends(&self, key: &Hash128) -> bool:
+        self.p.frames.contains_key(key)
+
+    ## What a driver calls while a root of a suspending instance waits.
+    fn wakes(&mut self, cancels: bool) -> void:
+        self.run("hd.wake", .WakeMark)
+        if cancels:
+            self.run("hd.cancel", .EntryCancel(false))
+            self.run("hd.abandon", .EntryCancel(true))
+
+    fn reports(&mut self) -> void:
+        report := match &self.asked.audits:
+            .Some(a) => a.report.clone()
+            .None => .None
+        match report:
+            .Some(keys) =>
+                self.export("hd.cycles.pointer", .Inst(keys[0]))
+                self.export("hd.cycles.length", .Inst(keys[1]))
+                self.export("hd.count.pairs.pointer", .Inst(keys[2]))
+                self.export("hd.count.pairs.length", .Inst(keys[3]))
+            .None => pass
+
+    ## `hd.init` and `hd.poll` of the program's one root, with the audit at
+    ## its end where a checked build has one.
+    fn program(
+        &mut self,
+        root: (Hash128, Hash128?),
+        before: Inits,
+        after: Inits,
+        audits: bool,
+    ) -> void:
+        let (key, report) = root
+        self.run("hd.init", .EntryInit(before))
+        poll := self.poll(0, key, report, after, .None)
+        audit := if audits: self.p.runtime.checked.as_ref() else: .None
+        let ended: Helper = match audit:
+            .Some(c) => .CheckedPoll(box(poll), c.audit)
+            .None => collecting(poll)
+        self.run("hd.poll", ended)
+        asked := self.asked
+        match &asked.audits:
+            .Some(a) =>
+                self.export("hd.retained", .Inst(a.retained))
+                self.export("hd.released", .Inst(a.released))
+                self.export("hd.uniques", .Inst(a.uniques))
+                self.export("hd.no_ops", .Inst(a.no_ops))
+                self.export("hd.skipped", .Inst(a.skipped))
+            .None => pass
+        self.reports()
+        if self.suspends(&key):
+            self.wakes(true)
+
+    ## The graph's words in static data, and a mark a unit beside them.
+    fn graph(&mut self, t: &Tests) -> TestGraph:
+        units := match t.graph.get(usize(t.unit_offsets)):
+            .Some(first) => first - t.unit_offsets - 1
+            .None => 0
+        let mut bytes: List[u8] = List::with_capacity(4 * t.graph.len())
+        for w in &t.graph:
+            for k in 0..4:
+                bytes.push(u8(w >> (8 * u32(k)) & 0xFF))
+        n := u32(self.start.statics.len())
+        self.start.statics.push(.Bytes(bytes, 4))
+        self.start.statics.push(.Slot(units, 4))
+        TestGraph {
+            at: DataAddr { data: LOCAL | n, offset: 0 },
+            unit_offsets: t.unit_offsets,
+            units,
+            scratch: DataAddr { data: LOCAL | n + 1, offset: 0 },
+        }
+
+    fn suite(&mut self, t: &Tests) -> void:
+        # No module under test is an entry module, so every init runs as a
+        # forbidden context.
+        inits := [for keys in &t.units => [for k in keys => (*k, true)]]
+        graph := self.graph(t)
+        self.run("hd.test.init", .TestInitWalk(inits, graph))
+        let mut seen: Set[Hash128] = Set::new()
+        for k in &t.runtime_inits:
+            seen.insert(*k)
+        let mut again: List[Hash128] = []
+        for keys in &t.units:
+            for k in keys:
+                if seen.insert(*k):
+                    again.push(*k)
+        n := t.cases.len()
+        let mut waits = false
+        let mut polls: List[Helper] = List::with_capacity(n)
+        for k in 0..n:
+            c := &t.cases[k]
+            polls.push(self.poll(k, c.key, c.report, [], .None))
+            waits = waits || self.suspends(&c.key)
+        match t.step:
+            .Some(step) =>
+                steps := [for k in 0..n => self.poll(n, step, .None, [], .Some(k))]
+                waits = waits || self.suspends(&step)
+                self.run("hd.test.step", .TestPoll(steps, again.clone()))
+            .None => pass
+        self.run("hd.test", .TestPoll(polls, again))
+        if waits:
+            self.wakes(false)
+        self.reports()
+
+    fn repl(&mut self, inputs: &List[Input]) -> void:
+        let mut waits = false
+        for k in 0..inputs.len():
+            i := &inputs[k]
+            self.run("hd.init.${i.number}", .EntryInit(i.before.clone()))
+            poll := self.poll(k, i.key, .None, i.after.clone(), .None)
+            self.start.inputs.push(.Inst(i.key))
+            self.start.inputs.push(.Helper(poll.clone()))
+            self.start.inputs.push(.Helper(collecting(poll.clone())))
+            self.run("hd.poll.${i.number}", collecting(poll))
+            waits = waits || self.suspends(&i.key)
+        self.run("hd.reset", .EntryReset)
+        if waits:
+            self.wakes(true)
+
+    ## A worker's and a step's instance run a root of their own.
+    fn serve(&mut self, worker: Hash128?, step: Hash128?) -> void:
+        let mut r: usize = 1
+        match worker:
+            .Some(key) =>
+                self.run("hd.worker", collecting(self.poll(r, key, .None, [], .None)))
+                r += 1
+            .None => pass
+        match step:
+            .Some(key) => self.run("hd.step", collecting(self.poll(r, key, .None, [], .Some(0))))
+            .None => pass
+
+## `poll`, then a cycle collection.
+fn collecting(poll: Helper) -> Helper:
+    .CollectPoll(box(poll))
+
+## What the link adds for `asked`'s entry. `p` knows which instances have a
+## frame, so every unit is made before.
+pub fn start(p: &Program, asked: &Asked) -> Start:
+    let mut m = Making { asked, p, start: Start {} }
+    ptr := if p.memory64: I64 else: I32
+    m.start.vtables = [for t in &asked.tables => vtable(t, ptr)]
+    if p.threads:
+        m.run("hd.thread", .ThreadStart)
+    match &asked.entry:
+        .Fixture(roots) => m.start.retained = roots.clone()
+        .Main(key, inits, report, worker, step) =>
+            m.serve(worker, step)
+            m.program((key, report), inits.clone(), [], true)
+        .Scenario(key, inits, report, cleanup) =>
+            match cleanup:
+                .Some(func) => m.run("hd.scenario.cleanup", .EntryCall(func))
+                .None => pass
+            # Its host reads its bindings after the root ended.
+            m.program((key, report), inits.clone(), [], false)
+        .Script(key, before, after, report) =>
+            m.program((key, report), before.clone(), after.clone(), true)
+        .Tests(t) => m.suite(&*t)
+        .Inputs(inputs) => m.repl(inputs)
+    m.start
+
+tests:
+    use pkg.emit.codec.{new_in, new_out}
+    use pkg.emit.rt.probe.{key, runtime}
+    use pkg.emit.sym.{Counted, Elem, HostArg, HostCounts, HostRes}
+    use std.testing.{assert, assert_equal}
+
+    fn elem() -> Elem:
+        Elem { size: 0, leaves: [], counted: Counted.None, parts: [], cyclic: false, leaf: false }
+
+    fn cold(method: string) -> Helper:
+        .HostCold(
+            "hd:Net",
+            method,
+            [HostArg.Str],
+            elem(),
+            box(HostCounts { borrowed: [], owned: [] }),
+            HostRes.Void,
+        )
+
+    fn slot(method: string, bits: u8) -> Slot:
+        let drive: Drive? = if bits == 0:
+            .None
+        else:
+            .Some(Drive { bits, params: [I32], ctx: true, results: [I64] })
+        Slot { cold: cold(method), drive }
+
+    # One root a key, over a trait with a parent; key `k` supplies 100 too.
+    fn asked(entry: Entry, roots: usize) -> Asked:
+        Asked {
+            shims: [],
+            runtime: runtime(true),
+            acyclic: (key(30), key(31)),
+            audits: .Some(
+                Audits {
+                    retained: key(32),
+                    released: key(33),
+                    uniques: key(34),
+                    no_ops: key(35),
+                    skipped: key(36),
+                    report: .Some([key(37), key(38), key(39), key(40)]),
+                },
+            ),
+            kinds: true,
+            entry,
+            roots: [for _ in 0..roots => Root { row: [0, 1], results: [I32, I64] }],
+            keys: [for k in 0u64..2 => Key {
+                id: 7 + k,
+                supers: [(100, [1]), (7, [0, 2])],
+                table: u32(k),
+                wrap: .None,
+                owned: false,
+            }],
+            tables: [
+                Table { slots: [slot("a", 0)], parents: [] },
+                Table { slots: [slot("b", BLOCKING), slot("c", DRIVEN | ONLY)], parents: [0] },
+            ],
+            names: .Some([(7, "`A`")]),
+        }
+
+    fn program(waits: bool) -> Program:
+        let mut p = Program { runtime: runtime(true) }
+        if waits:
+            p.frames[key(50)] = 64
+        p
+
+    fn main_entry() -> Entry:
+        .Main(key(50), [(key(51), true)], .Some(key(52)), .Some(key(53)), .Some(key(54)))
+
+    fn suite() -> Entry:
+        .Tests(
+            box(
+                Tests {
+                    cases: [
+                        Case { key: key(50), report: .None },
+                        Case { key: key(55), report: .Some(key(56)) },
+                    ],
+                    step: .Some(key(54)),
+                    units: [[key(60), key(61)], [key(61), key(62)]],
+                    graph: [3, 4, 5, 0, 1, 8, 9, 9, 0],
+                    unit_offsets: 5,
+                    runtime_inits: [key(60)],
+                },
+            ),
+        )
+
+    fn names(s: &Start) -> string:
+        let mut out = ""
+        for (name, _) in &s.exports:
+            out = if out.is_empty(): name.clone() else: "$out, $name"
+        out
+
+    fn bytes_of(a: &Asked) -> List[u8]:
+        let mut o = new_out()
+        a.put(&mut o)
+        o.w.bytes.clone()
+
+    it("reads each entry's section as it was written, and no part of one"):
+        let entries: List[(Entry, usize)] = [
+            (.Fixture([key(1)]), 0),
+            (main_entry(), 3),
+            (.Scenario(key(50), [], .None, .Some(key(57))), 1),
+            (.Script(key(50), [(key(51), false)], [(key(52), true)], .None), 1),
+            (suite(), 3),
+            (.Inputs([Input { number: 4, key: key(50), before: [], after: [] }]), 1),
+        ]
+        for (entry, roots) in &entries:
+            bytes := bytes_of(&asked(entry.clone(), roots))
+            let read_back: Asked? = Asked::get(&mut new_in(bytes.clone(), []))
+            assert_equal(bytes_of(&read_back.unwrap()), bytes.clone())
+            # A root more or less is not this entry's.
+            more := bytes_of(&asked(entry.clone(), roots + 1))
+            let refused: Asked? = Asked::get(&mut new_in(more, []))
+            assert(refused.is_none())
+            for n in 0..bytes.len():
+                let part: Asked? = Asked::get(&mut new_in([for k in 0..n => bytes[k]], []))
+                assert(part.is_none())
+
+    it("exports what the host of a program calls"):
+        a := asked(main_entry(), 3)
+        still := start(&program(false), &a)
+        assert_equal(
+            names(&still),
+            "hd.worker, hd.step, hd.init, hd.poll, hd.retained, hd.released, hd.uniques, "
+            + "hd.no_ops, hd.skipped, hd.cycles.pointer, hd.cycles.length, "
+            + "hd.count.pairs.pointer, hd.count.pairs.length",
+        )
+        waits := start(&program(true), &a)
+        assert_equal(names(&waits), "${names(&still)}, hd.wake, hd.cancel, hd.abandon")
+        match &waits.exports[3]._1:
+            .Helper(.CheckedPoll(poll, audit)) =>
+                assert_equal(audit, key(18))
+                match &*poll:
+                    .EntryPoll(main, _, results, _, _, bang, context) =>
+                        assert_equal(main, key(50))
+                        assert_equal(results, 2)
+                        assert_equal(bang.clone(), .Some([I32, I64]))
+                        assert(context.is_none())
+                    _ => assert(false)
+            _ => assert(false)
+
+    it("gives each key of a root one provider"):
+        a := asked(main_entry(), 3)
+        s := start(&program(false), &a)
+        match &s.exports[1]._1:
+            .Helper(.CollectPoll(poll)) =>
+                match &*poll:
+                    .EntryPoll(_, providers, _, _, _, _, .Some(context)) =>
+                        let mut supers: List[(u64, List[u32])] = []
+                        for p in providers:
+                            supers.extend(p.supers.clone())
+                        for p in context:
+                            supers.extend(p.supers.clone())
+                        assert_equal(supers, [(100, [1])])
+                    _ => assert(false)
+            _ => assert(false)
+
+    it("puts the drive slots past the parents, made of the cold calls"):
+        s := start(&program(false), &asked(main_entry(), 3))
+        assert_equal(
+            &s.vtables[0],
+            &VTable { slots: [.Helper(cold("a"))], parents: [], drives: [] },
+        )
+        driven := fn(method: string, blocking: bool) -> Sym:
+            .Helper(
+                .HostDrive(
+                    blocking,
+                    "hd:Net",
+                    method,
+                    [HostArg.Str],
+                    elem(),
+                    box(HostCounts { borrowed: [], owned: [] }),
+                    HostRes.Void,
+                ),
+            )
+        assert_equal(
+            &s.vtables[1],
+            &VTable {
+                slots: [.Helper(cold("b")), .Helper(.DynTrap([I32, I32], [I32]))],
+                parents: [0],
+                drives: [driven("c", false), driven("b", true)],
+            },
+        )
+
+    it("runs a test program's units by its graph"):
+        s := start(&program(true), &asked(suite(), 3))
+        assert_equal(
+            names(&s),
+            "hd.test.init, hd.test.step, hd.test, hd.wake, hd.cycles.pointer, "
+            + "hd.cycles.length, hd.count.pairs.pointer, hd.count.pairs.length",
+        )
+        match &s.exports[0]._1:
+            .Helper(.TestInitWalk(inits, graph)) =>
+                assert_equal(inits.len(), 2)
+                assert_equal(graph.units, 2)
+                assert_equal(graph.at.data, LOCAL)
+                assert_equal(graph.scratch.data, LOCAL + 1)
+            _ => assert(false)
+        match &s.exports[2]._1:
+            .Helper(.TestPoll(polls, again)) =>
+                assert_equal(polls.len(), 2)
+                assert_equal(again.clone(), [key(61), key(62)])
+            _ => assert(false)
+        match &s.statics[0]:
+            .Bytes(bytes, _) => assert_equal([for k in 0..8 => bytes[k]], [3, 0, 0, 0, 4, 0, 0, 0])
+            _ => assert(false)

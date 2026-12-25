@@ -144,6 +144,7 @@ pub struct Shared:
     frames: List[u32]
     lent_params: List[(u32, Pointer)]
     borrowed: Map[u32, bool]
+    counters: List[(u32, u32)]
 
 impl Borrows:
     ## Those of a function that takes no loan.
@@ -349,17 +350,14 @@ pub fn open(
     if !em.link.on(LENDS):
         return .Ok(())
     b := em.b
-    find_origins(em, &*shared(em))
+    facts := shared(em)
+    find_origins(em, &*facts)
     rows := em.facts.rows[usize(em.sub)].clone()
-    for row in &rows:
-        i := usize(*row)
-        counter := b.b[i] >> COUNTER_SHIFT
-        if b.tags[i] != tag.LOAN_BEGIN || counter == 0:
-            continue
-        l := site_pointer(&*b, b.a[i])
-        if l != NONE:
-            k := key(em, &pointer(.Local(l), &[]), ANY_FRAME)
-            em.borrows.counters[k] = counter - 1
+    # A closure's check through a pointer it shares compares with the
+    # counter even where the closure takes no loan itself.
+    for (l, counter) in &facts.counters:
+        k := key(em, &pointer(.Local(l), &[]), ANY_FRAME)
+        em.borrows.counters[k] = counter
     let mut kept_begin: Map[u32, u32] = {}
     let mut sites: List[u32] = []
     for row in &rows:
@@ -421,9 +419,31 @@ fn shared(em: &mut Em) -> *Shared:
     let mut borrowed: Map[u32, bool] = {}
     for (_, argument) in &em.b.inlined.borrowed:
         borrowed[argument] = true
-    made := box(Shared { frames: frames_of(&*em.b), lent_params: lent_params(em), borrowed })
+    made := box(
+        Shared {
+            frames: frames_of(&*em.b),
+            lent_params: lent_params(em),
+            borrowed,
+            counters: counters_of(&*em.b),
+        },
+    )
     em.loans_of[em.body_at] = made
     made
+
+## The pointer locals whose own loans a counter counts, each with its
+## counter, from the `LoanBegin`s of every sub-body.
+fn counters_of(b: &Body) -> List[(u32, u32)]:
+    let mut seen: Map[u32, bool] = {}
+    let mut out: List[(u32, u32)] = []
+    for i in 0..b.len():
+        counter := b.b[i] >> COUNTER_SHIFT
+        if b.tags[i] != tag.LOAN_BEGIN || counter == 0:
+            continue
+        l := site_pointer(b, b.a[i])
+        if l != NONE && !seen.contains_key(&l):
+            seen[l] = true
+            out.push((l, counter - 1))
+    out
 
 fn make_locals(em: &mut Em) -> Result[void, string]:
     for c in em.borrows.counters.values().copied().collect::[List[u32]]():

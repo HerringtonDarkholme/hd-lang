@@ -119,10 +119,15 @@ assert.equal(await printWat(cold.wasm), printed, "printing errors do not poison 
 let nfcCalls = 0;
 let nfcMemory: WebAssembly.Memory | undefined;
 const imports = compilerImports(() => {
-  nfcCalls += 1;
-  assert.ok(nfcMemory, "normalization runs after instantiation");
+  assert.ok(nfcMemory, "a host operation runs after instantiation");
   return nfcMemory;
 });
+const operations = imports.hd_web as Record<string, (...args: number[]) => number>;
+const normalize = operations.nfc_utf8!;
+operations.nfc_utf8 = (...args) => {
+  nfcCalls += 1;
+  return normalize(...args);
+};
 const nfcInstance = (await WebAssembly.instantiate(readFileSync(COMPILER_WASM), imports)).instance;
 const nfcExports = nfcInstance.exports as unknown as CompilerExports;
 nfcMemory = nfcExports.memory;

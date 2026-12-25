@@ -13,6 +13,7 @@
 use pkg.emit.chain
 use pkg.emit.chain.{Test, arms, own_test, plain, read_words}
 use pkg.emit.code.{EMPTY_STRING, HEAP, I32, I64}
+use pkg.emit.discr.making
 use pkg.emit.emitter.Em
 use pkg.emit.op
 use pkg.emit.op.mem
@@ -22,7 +23,7 @@ use pkg.emit.facts.whole_local
 use pkg.emit.own.{PART_OPERAND, take}
 use pkg.emit.place.flat_of
 use pkg.emit.sym.Helper
-use pkg.emit.value.{From, making, push_value}
+use pkg.emit.value.{From, push_value}
 use pkg.tir.body.{BARE_LOCAL, Body, PlaceRoot, Proj, READ_MOVE, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -328,10 +329,10 @@ pub fn char_from_scalar(em: &mut Em, i: u32, point: u32) -> Result[void, string]
     em.code.op(op.I32_GT_U)
     em.code.op(op.I32_AND)
     em.code.set(ok)
-    flat := flat_of(em, em.b.ty[usize(i)])?
+    flat := flat_of(em, em.ty_of(i))?
     some := making(&flat, 1)
     none := making(&flat, 0)
-    from := From.Local(p)
+    from := From.Locals([p])
     for c in 0..flat.mem.leaves.len():
         push_value(em, &flat, &some, c, &from)?
         push_value(em, &flat, &none, c, &from)?

@@ -1,9 +1,53 @@
-// The compiler's only web host operation: NFC normalization. Rust lends
-// the input for one call and owns the output buffer. A zero-capacity call
-// queries the required UTF-8 length; a later call fills that buffer.
+import { runStage } from "../../../host/stage.ts";
+
+/** What a stage gave: a status byte, 0, and each column as its tag, its
+ * element width and its length in bytes, `u32`s, and its bytes; or 1 and why
+ * the stage failed. `hd_web`'s `stage.rs` reads it. */
+export function stageAnswer(
+  module: WebAssembly.Module,
+  source: Uint8Array,
+): Uint8Array<ArrayBuffer> {
+  const parts: Uint8Array[] = [Uint8Array.of(0)];
+  try {
+    runStage(module, {
+      source,
+      column(tag, width, bytes) {
+        const head = new DataView(new ArrayBuffer(12));
+        head.setUint32(0, tag, true);
+        head.setUint32(4, width, true);
+        head.setUint32(8, bytes.length, true);
+        // The view is the stage's memory, valid during this call only.
+        parts.push(new Uint8Array(head.buffer), bytes.slice());
+      },
+      hashSeed: () => crypto.getRandomValues(new BigInt64Array(1))[0]!,
+    });
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    parts.splice(0, parts.length, Uint8Array.of(1), new TextEncoder().encode(why));
+  }
+  const answer = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    answer.set(part, at);
+    at += part.length;
+  }
+  return answer;
+}
+
+// The compiler's web host operations.
+//
+// NFC normalization: Rust lends the input for one call and owns the output
+// buffer. A zero-capacity call queries the required UTF-8 length; a later
+// call fills that buffer.
+//
+// The syntax stage, which is written in hd: Rust lends the stage's module,
+// which its own data holds, and a text. The first call compiles the module.
+// The answer waits here until Rust takes it into a buffer of its length.
 export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembly.Imports {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const encoder = new TextEncoder();
+  let stage: WebAssembly.Module | undefined;
+  let answer = new Uint8Array(0);
   return {
     hd_web: {
       nfc_utf8(input: number, length: number, output: number, capacity: number): number {
@@ -13,6 +57,18 @@ export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembl
           new Uint8Array(getMemory().buffer, output >>> 0, bytes.length).set(bytes);
         }
         return bytes.length;
+      },
+      syntax(module: number, moduleLength: number, source: number, length: number): number {
+        // A copy each: the stage runs while the compiler's memory waits.
+        const lent = (at: number, bytes: number) =>
+          new Uint8Array(getMemory().buffer, at >>> 0, bytes >>> 0).slice();
+        stage ??= new WebAssembly.Module(lent(module, moduleLength));
+        answer = stageAnswer(stage, lent(source, length));
+        return answer.length;
+      },
+      take_answer(output: number): void {
+        new Uint8Array(getMemory().buffer, output >>> 0, answer.length).set(answer);
+        answer = new Uint8Array(0);
       },
     },
   };

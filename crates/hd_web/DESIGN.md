@@ -256,6 +256,22 @@ The six hand-written exports carry `#[unsafe(no_mangle)]` in one
 `exports` module of `hd_web`, the only module with
 `#[allow(unsafe_code)]`; it has no unsafe blocks. No wasm-bindgen.
 
+## Web Syntax Stage
+
+The parser is an hd program (`selfhost/`), whose module `hd_stages` embeds
+in this one's data, so the page downloads and versions one file. A Wasm
+module cannot run another, so the page does, through two imports:
+
+- `hd_web.syntax(module, module_len, source, len)` runs a fresh instance of
+  the stage on the text and returns the length of its answer. The first call
+  compiles the module, in the worker, and keeps it.
+- `hd_web.take_answer(output)` writes the answer into a buffer of that
+  length: each column as its tag, element width, length and bytes, or why
+  the stage failed, which is an internal error of the compiler.
+
+`host/stage.ts` is the stage's own host, the one an `hd` without Wasmtime
+runs in Node. `src/stage.rs` reads the answer.
+
 ## Web Unicode Normalization
 
 On wasm32, the lexer and module-path checks share `hd_syntax`'s installed
@@ -264,7 +280,7 @@ Native builds keep `unicode-normalization`; web builds contain no Unicode
 normalization tables. Case-fold data remains in `hd_project`, and its NFC
 step uses the same callback as the identifier predicate.
 
-The single `hd_web.nfc_utf8(input, input_len, output, capacity)` import
+The `hd_web.nfc_utf8(input, input_len, output, capacity)` import
 returns the required normalized UTF-8 length. A zero-capacity call queries
 it; the caller allocates an owned Rust buffer, then calls again to fill
 it. JS uses `String.prototype.normalize("NFC")`, writes only when the

@@ -14,19 +14,22 @@
 //! the key of the build's inputs (its sources, std and this compiler,
 //! `hd_driver::result_key`), the key `hd build --release` keeps its
 //! `.cwasm` under. A warm run reads the sources' stamps and maps the
-//! image; it compiles nothing.
+//! image; it compiles nothing. An `hd` without Wasmtime runs the stages in
+//! a Node process (`hd_stages::node`), and its image is the Wasm.
 //!
 //! A build that leaves the Rust implementation of a stage out
 //! (`Ported::alone`) always runs the ported one, and can build no program
 //! before that one runs, the program of a stage it has in Rust included:
-//! each program's module comes from another `hd`, at [`built_module`], and
-//! only the native image is made here and cached. A path, not bytes in the binary, so an
-//! edit of the stage needs no Rust build, and Wasm, not a native image, so
-//! the `hd` that built it need not have this one's Wasmtime.
+//! each program's module comes from another `hd`, and only the native image
+//! is made here and cached. The syntax stage's module is in the binary
+//! (`hd_stages`, built by the last release); the others' are at
+//! [`built_module`]. Wasm, not a native image, so the `hd` that built it
+//! need not have this one's Wasmtime.
 
 use std::path::{Path, PathBuf};
 
-use hd_driver::selfhost::Ported;
+use hd_driver::selfhost::{Front, Ported};
+use hd_stages::Program;
 
 use crate::disk;
 use crate::report::Reporter;
@@ -62,7 +65,7 @@ pub(crate) fn install() -> Result<(), String> {
     let mut images: Vec<(Program, hd_base::Hash128, PathBuf)> = Vec::new();
     let mut keys = Vec::new();
     for stage in &stages {
-        let program = Program::of(*stage, &stages);
+        let program = program_of(*stage, &stages);
         let known = images.iter().find(|(p, ..)| *p == program);
         let key = if let Some((_, key, _)) = known {
             *key
@@ -78,48 +81,30 @@ pub(crate) fn install() -> Result<(), String> {
         keys.push((*stage, key));
     }
     let paths: Vec<_> = images.iter().map(|(p, _, path)| (*p, &**path)).collect();
-    let runner = crate::engine::stage_runner(&paths)?;
+    let runner = crate::engine::stage_runner(&paths, &images_dir())?;
     hd_driver::selfhost::install(runner, &keys)
 }
 
-/// A program of the package that runs selected stages.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Program {
-    /// The syntax stage alone, an instance per file.
-    Syntax,
-    /// The parser, the resolver and the checker, an instance per run.
-    Front,
-    /// The check stage alone, an instance per unit.
-    Check,
-    /// The optimizer's stage, an instance per thread that cleans bodies.
-    Opt,
-    /// The emit stage, an instance per link.
-    Emit,
+/// The program that runs `stage` when `selected` are selected.
+fn program_of(stage: Ported, selected: &[Ported]) -> Program {
+    match stage {
+        Ported::Opt => Program::Opt,
+        Ported::Resolve => Program::Front,
+        // The front stage holds what these two read.
+        Ported::Syntax | Ported::Check if selected.contains(&Ported::Resolve) => Program::Front,
+        Ported::Check => Program::Check,
+        Ported::Syntax => Program::Syntax,
+        Ported::Emit => Program::Emit,
+    }
 }
 
-impl Program {
-    /// The program that runs `stage` when `selected` are selected.
-    fn of(stage: Ported, selected: &[Ported]) -> Program {
-        match stage {
-            Ported::Opt => Program::Opt,
-            Ported::Resolve => Program::Front,
-            // The front stage holds what these two read.
-            Ported::Syntax | Ported::Check if selected.contains(&Ported::Resolve) => Program::Front,
-            Ported::Check => Program::Check,
-            Ported::Syntax => Program::Syntax,
-            Ported::Emit => Program::Emit,
-        }
-    }
-
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Program::Syntax => "syntax",
-            Program::Front => "front",
-            Program::Check => "check",
-            Program::Opt => "opt",
-            Program::Emit => "emit",
-        }
-    }
+/// Starts the formatter, whose module is in the binary (`hd_stages`).
+///
+/// cost: one hash of the module, and its image, made once per module.
+pub(crate) fn start_formatter() -> Result<Box<dyn Front>, String> {
+    crate::cache_cap()?;
+    let (_, path) = module_image(Program::Format, hd_stages::FMT?)?;
+    crate::engine::stage_runner(&[(Program::Format, &path)], &images_dir())?.format()
 }
 
 /// Where the `selfhost` package is.
@@ -147,15 +132,19 @@ fn built_module(dir: &Path, program: Program) -> PathBuf {
 /// cost: one stat of each file and folder of the package's `src`, and one
 /// read and hash of the module; the native compile runs once per module.
 fn given_image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> {
+    if program == Program::Syntax {
+        return module_image(program, hd_stages::SYNTAX?);
+    }
     let dir = package_dir();
     let dir = hd_base::path::canonicalize(&dir).unwrap_or(dir);
     let name = program.name();
     let module = built_module(&dir, program);
     let refuse = |why: String| {
         format!(
-            "this hd is built without some Rust stages, so it cannot build its `{name}` stage, and {}: {why}; in {}, run another hd: `hd build --release --engine wasmtime --format wasm src/bin/{name}_stage.hd`",
+            "this hd is built without some Rust stages, so it cannot build its `{name}` stage, and {}: {why}; in {}, run another hd: `hd build --release --engine {} --format wasm src/bin/{name}_stage.hd`",
             module.display(),
-            dir.display()
+            dir.display(),
+            crate::engine::STAGE_ENGINE.name()
         )
     };
     let modified = |path: &Path| {
@@ -182,27 +171,35 @@ fn given_image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> 
         }
     }
     let wasm = std::fs::read(&module).map_err(|e| refuse(e.to_string()))?;
+    module_image(program, &wasm)
+}
+
+/// The key and path of the image of `wasm`, the module of `program`.
+///
+/// cost: one hash of the module; its image is made once per module.
+fn module_image(program: Program, wasm: &[u8]) -> Result<(hd_base::Hash128, PathBuf), String> {
     let mut key = hd_base::StableHasher::new("selfhost-given-stage-v1");
-    key.hash(crate::engine::native_key(false)?);
-    key.hash(hd_base::hash128(&wasm));
+    key.hash(crate::engine::stage_image_key()?);
+    key.hash(hd_base::hash128(wasm));
     let key = key.finish();
     let path = image_path(program, key);
-    if !hd_run::artifact::Native::open(&path).is_ok_and(|image| image.key == key) {
-        publish_image(&wasm, key, &path)?;
+    if !crate::engine::has_stage_image(&path, key) {
+        publish_image(wasm, key, &path)?;
     }
     Ok((key, path))
 }
 
-fn image_path(program: Program, key: hd_base::Hash128) -> PathBuf {
-    crate::cache_root()
-        .join("selfhost")
-        .join(format!("{}-{:032x}.cwasm", program.name(), key.0))
+fn images_dir() -> PathBuf {
+    crate::cache_root().join("selfhost")
 }
 
-/// Compiles `wasm` to the native image `path`, of key `key`.
+fn image_path(program: Program, key: hd_base::Hash128) -> PathBuf {
+    images_dir().join(format!("{}-{:032x}.cwasm", program.name(), key.0))
+}
+
+/// Writes the image of `wasm`, of key `key`, to `path`.
 fn publish_image(wasm: &[u8], key: hd_base::Hash128, path: &Path) -> Result<(), String> {
-    let image = crate::engine::precompile(wasm)
-        .and_then(|native| hd_run::artifact::encode(native, wasm, key))?;
+    let image = crate::engine::stage_image(wasm, key)?;
     let parent = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     crate::publish(path, &image)
@@ -240,7 +237,7 @@ fn image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> {
         crate::stage_image_key(&sources).ok_or_else(|| format!("{}: no build key", what()))?;
     let path = image_path(program, key);
     drop(span);
-    if hd_run::artifact::Native::open(&path).is_ok_and(|image| image.key == key) {
+    if crate::engine::has_stage_image(&path, key) {
         return Ok((key, path));
     }
     let wasm =

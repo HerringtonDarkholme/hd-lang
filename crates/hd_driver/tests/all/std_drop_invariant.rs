@@ -39,7 +39,7 @@ struct Screen {
 }
 
 fn screen(source: &str) -> Screen {
-    let parsed = hd_syntax::parse(source.as_bytes());
+    let parsed = hd_testkit::parse(source.as_bytes());
     assert!(parsed.is_ok(), "the source screen requires parsed HD");
     let root = parsed.tree.root();
     let mut fields = HashMap::default();
@@ -303,7 +303,7 @@ fn pointer_write_screen_has_linear_width_and_depth_work() {
         }
         let screened = screen(&source);
         assert_eq!(screened.findings.len(), width);
-        let nodes = hd_syntax::parse(source.as_bytes()).tree.len();
+        let nodes = hd_testkit::parse(source.as_bytes()).tree.len();
         assert!(
             screened.work <= 7 * nodes,
             "{} visits for {nodes} nodes",

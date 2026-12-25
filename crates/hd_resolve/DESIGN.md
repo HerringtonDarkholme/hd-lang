@@ -541,7 +541,7 @@ reported as `trait-resolution-depth`.
 
 ### 4.13 The Stage Frame
 
-The front stage (#3389, `hd_driver::selfhost`) is one hd program that
+The front stage (#3384, `hd_driver::selfhost`) is one hd program that
 holds the ported parser and resolver: the `selfhost` package's executable
 `front-stage`. It stands in for `build_unit` and the encoding after it
 (`Run::unit_iface`) when `HD_SELFHOST` names `resolve`, and for the lexer
@@ -578,11 +578,13 @@ The driver's jobs, each the answer to `next`:
 | `syntax KEY` | the file's token and tree columns |
 | `goal entry`, then a unit | the unit's interface entry |
 | `goal uses`, then a unit | what its uses report (`use_diags`), for an interface the run reused |
+| `goal hints`, then a unit of all std's modules | std's import index, column 14, for the Rust checker's hints |
 | `goal bodies`, then a unit | the check stage only: the unit's function bodies ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
 | `goal module`, then a unit of one module | that module, private items and all, for the Rust checks (`ModOut`) |
 
 A unit is a bundle's lines (`hd_driver`'s `unit_stage.rs`): each module's
-path, file key, use roots and session. The stage asks with
+path, file key and use roots, and what a REPL input's session is made of
+(below). The stage asks with
 `Compiler.ask`, a line of words, and takes the answer with
 `Compiler.answer` (`Run::unit_answer`). A path answer is `-` for none, a
 flag `0` or `1`:
@@ -592,9 +594,10 @@ flag `0` or `1`:
 | `source M` | the text of module `M`'s file; a `syntax` job's is its only file, asked for as `source -` |
 | `unit M`, `usable M`, `test M`, `published M`, `outside M` | `World`'s answer for module `M` |
 | `iface U` | whether unit `U` has an interface |
-| `interface U` | its item blob, private, looping and broken names, modules and deep hash |
+| `interface U` | its item blob, private, looping and broken names, module uses, modules and deep hash |
 | `deep U`, `rank U` | its deep hash; its place in the build order |
 | `hints N` | std's exports and modules named `N` |
+| `module M` | the job for `src/lib.hd`, module `M`, whose scope a REPL input's session starts with |
 | `std names` | the job for std's import index, when `hints` answered `?`: the driver holds none |
 | `universe U` | the units in the closure of the unit `U` with an implementation that neither its trait nor its type leads to |
 
@@ -639,6 +642,14 @@ rustc's read the resolver's tables.
   independent units at once, which this gives up.
 - **Failure.** A stage that stops fails its job, and each job after it,
   with an internal error.
-- **Sessions.** A REPL input's bundle also gives the scope its own is
-  nested in (`SessionScope`), which the driver keeps for the session, a
-  row per name. Each input is a run, so an instance.
+- **Sessions.** A REPL input's unit also lists the modules its scope is
+  nested in, in order: `src/lib.hd`, when the session holds it, then each
+  earlier input, a row `nest BY MODULE UNIT` each. The stage nests them
+  (`nest_session`): the library's scope, private names included, bound
+  once a run over its finished interface, then the exports and module uses
+  of each input's interface. Each input is a run, so an instance.
+  So each input nests the whole session again. To nest only the new
+  input's names, once the port is done: the REPL session owns the instance
+  and lends it to each run; the stage holds an interface by its unit and
+  its content's hash; and it keeps the scope after input n under that
+  input's hash, which the next job names instead of the session.

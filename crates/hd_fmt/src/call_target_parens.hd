@@ -1,2 +1,0 @@
-fn f(handler: Handler, event: Event):
-    (handler.callback)(event)

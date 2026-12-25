@@ -18,7 +18,6 @@ in each crate's `Cargo.toml`.
 | `hd_intern` | Interned strings and stable paths | [Interners](../docs/compiler/data-structures.md#33-interners) |
 | `hd_diag` | Diagnostic codes and records | [Diagnostic records](../docs/compiler/data-structures.md#38-diagnostic-records), [diagnostics](hd_tir/DESIGN.md#414-diagnostics) |
 | `hd_syntax` | Lexer, layout, parser, green tree, and skeletons | [Front-half stages](hd_syntax/DESIGN.md#4-front-half-stages) |
-| `hd_fmt` | Green-tree formatter | [`hd fmt` and fixing](hd_command/DESIGN.md) |
 | `hd_project` | Manifests, source discovery, modules, units, package graph | [Discovery and units](hd_resolve/DESIGN.md#47-discovery-module-identity-and-units) |
 | `hd_types` | Type storage, inference primitives, rows, solver data | [Types](../docs/compiler/data-structures.md#34-types), [type checking](hd_check/DESIGN.md) |
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
@@ -44,6 +43,7 @@ in each crate's `Cargo.toml`.
 | `hd_features` | No code: the one set of features every test build asks for | [One Feature Set](#one-feature-set) |
 | `hd_testkit` | Determinism and incremental-test support, and the `KNOWN_FAILURES.tsv` reader | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_node` | Finds the pinned Node (`.node-version`) that tests run; dev only | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
+| `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built, and their runner on Node | [Stage0](#stage0) |
 | `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
 | `hd-lang` | The crate users install: the `hd` binary over `hd_command` with the shipped features, and std's sources in `~/.hd` | [Publishing](#publishing) |
 
@@ -306,6 +306,30 @@ missing.
 A build without tests, clippy and the release profile keep copies of their
 own.
 
+## Stage0
+
+The last release builds the parts of this compiler that are written in hd.
+Before the first cargo command in a checkout, and after an edit of a listed
+source, run:
+
+```sh
+bash scripts/build-stages.sh   # 4 s the first time, else 0.3 s
+```
+
+- [`selfhost/STAGES`](../selfhost/STAGES) lists the stages and their sources.
+  To add one, add its line; `hd_stages` then has a constant of its name.
+- [`selfhost/STAGE0`](../selfhost/STAGE0) pins the release by the SHA-256 of
+  its archives. `scripts/stage0.sh` downloads it once, keeps it in
+  `target/stage0/` and prints the path of its `hd`. With no network, set
+  `HD_STAGE0_ARCHIVE` to the archive's path; the script's header has the rest.
+- `hd_stages` embeds the modules, so a test binary, `cargo install --path`
+  and a shipped `hd` need no other file; a published crate holds them. Its
+  build script warns when one is missing or older than its sources, and
+  fails in CI.
+- The code in `selfhost/` and `tools/` must compile with that `hd`: it uses a
+  new feature only after a release has it and the pin has moved. CI builds
+  every stage with it on each push.
+
 ## Builds Without The Ported Rust
 
 `hd_command`'s default features `rust-syntax` and `rust-resolve` are the
@@ -323,10 +347,18 @@ cargo build -p hd_command --no-default-features --features wasmtime
   from `selfhost/build/` (or below `HD_SELFHOST_PATH`) and caches its native
   image. A missing module, or one older than a source of `selfhost/`, is an
   error that gives the command.
+- **Without `--features wasmtime`** the stages run in one Node process, which
+  starts with the first file to parse (`hd_stages/src/node/stages.rs`,
+  `host/stage-node.ts`). Build their modules with `--engine node`: V8 lacks
+  the wide arithmetic that a module for Wasmtime may use.
 - **Nothing stands in for a stage.** What it declines or fails on is an
   internal error that names the stage and the file.
-- **Tools** (`hd fmt`, `hd doc`, `hd lint`, `hd lsp`, the REPL, doc tests)
+- **Tools** (`hd doc`, `hd lint`, `hd lsp`, the REPL, doc tests)
   call `hd_syntax::parse`, which runs the hd parser there.
+- **Tests** in such a build parse with the embedded syntax stage, in one
+  Node process per test process (`hd_stages/src/testing.rs`). The driver
+  starts it by itself; a test that parses without the driver calls
+  `hd_testkit::parse`, or `install_parser` before what it tests.
 - **Test builds** always have both features (`hd_features`). CI lints the
   reduced build on each push, and `scripts/reduced-build.sh` builds and runs
   it on the schedule.

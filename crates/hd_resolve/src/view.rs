@@ -187,7 +187,8 @@ mod tests {
     use super::Src;
     use hd_base::{FileId, TokenIdx};
     use hd_intern::ShardedInterner;
-    use hd_syntax::{TokenKind, parse};
+    use hd_syntax::TokenKind;
+    use hd_testkit::parse;
 
     #[test]
     fn standalone_and_run_parses_use_the_same_identifier_spelling() {

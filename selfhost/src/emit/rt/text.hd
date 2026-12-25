@@ -1,0 +1,426 @@
+## Text and host leaves: panics, the exchange buffer, digits, string append
+## and comparison, and the run's hash seeds.
+##
+## Cost: each function is O(1) code; at run time each is linear in the bytes
+## it writes, and an append is amortized O(1) a byte, as its buffer doubles.
+use pkg.emit.code.{EMPTY_STRING, HEAP, I32, I64}
+use pkg.emit.op
+use pkg.emit.rt.glue.unique_count
+use pkg.emit.rt.program.Program
+use pkg.emit.rt.write.{Asm, BUF}
+use pkg.emit.sym.{Global, Helper, Import}
+use pkg.emit.unit.Unit
+
+let NO_BUFFER: string = "heap-exhausted: the exchange buffer cannot grow"
+
+## `rt:panic()`: the report `text` alone, through the table, so that no
+## engine copies the code that writes it into a panic's caller.
+pub fn panic_text(p: &Program, text: &string) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:panic", [], [])
+    f.text(text)
+    f.addr(0)
+    f.addr(0)
+    f.cold_helper(.PanicWith, [ptr, ptr, ptr, ptr], [])
+    f.trap()
+    f.finish()
+
+## `rt:panic_str(text)`.
+pub fn panic_str(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:panic_str", [ptr, ptr], [])
+    f.host("panic", [], [])
+    f.text(&"explicit-panic: ")
+    stderr(&mut f)
+    f.get(0)
+    f.get(1)
+    stderr(&mut f)
+    f.text(&"\n")
+    stderr(&mut f)
+    f.trap()
+    f.finish()
+
+## `rt:panic_with(category, message)`: the message only when there is one.
+pub fn panic_with(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:panic_with", [ptr, ptr, ptr, ptr], [])
+    f.host("panic", [], [])
+    f.get(0)
+    f.get(1)
+    stderr(&mut f)
+    f.get(3)
+    f.addr_nonzero()
+    f.then()
+    f.text(&": ")
+    stderr(&mut f)
+    f.get(2)
+    f.get(3)
+    stderr(&mut f)
+    f.end()
+    f.text(&"\n")
+    stderr(&mut f)
+    f.trap()
+    f.finish()
+
+## Writes the string on the stack to standard error.
+fn stderr(f: &mut Asm) -> void:
+    f.run(.ToBuf)
+    f.host("stderr", [I32], [])
+
+## Panics, by a cold call: the panic writes its message through
+## [`to_buf`], and an engine's inliner would unroll a cycle of direct calls.
+pub fn no_buffer(f: &mut Asm) -> void:
+    f.then()
+    f.cold_helper(.Panic(NO_BUFFER), [], [])
+    f.trap()
+    f.end()
+
+## `rt:to_buf(text) -> len`: the string copied to the exchange buffer's
+## start, which grows to hold it.
+pub fn to_buf(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:to_buf", [ptr, ptr], [I32])
+    len := if p.memory64: f.local(I32) else: 1
+    if p.memory64:
+        # The buffer is a 32-bit memory: a longer text cannot fit it.
+        f.get(1)
+        f.i64(0xFFFF_FFFF)
+        f.op(op.I64_GT_U)
+        no_buffer(&mut f)
+        f.get(1)
+        f.narrow()
+        f.set(len)
+    room(&mut f, len)
+    f.i32(0)
+    f.get(0)
+    f.get(len)
+    f.copy(HEAP, BUF)
+    f.get(len)
+    f.finish()
+
+## Grows the exchange buffer to hold the bytes `i32` local `len` counts, by
+## the pages it needs past its size. Sizes are compared in pages: a full
+## buffer's bytes do not fit 32 bits.
+pub fn room(f: &mut Asm, len: u32) -> void:
+    f.get(len)
+    pages(f)
+    f.op1(op.MEMORY_SIZE, BUF)
+    f.op(op.I32_GT_U)
+    f.then()
+    f.get(len)
+    pages(f)
+    f.op1(op.MEMORY_SIZE, BUF)
+    f.op(op.I32_SUB)
+    f.op1(op.MEMORY_GROW, BUF)
+    f.with_i32(op.I32_EQ, 0xFFFF_FFFF)
+    no_buffer(f)
+    f.end()
+
+## The 64-KiB pages that hold the byte count on the stack, whose sum with a
+## page less one may pass 32 bits.
+fn pages(f: &mut Asm) -> void:
+    f.op(op.I64_EXTEND_I32_U)
+    f.i64(0xFFFF)
+    f.op(op.I64_ADD)
+    f.i64(16)
+    f.op(op.I64_SHR_U)
+    f.op(op.I32_WRAP_I64)
+
+## `rt:fmt_i64(value, buffer) -> (offset, len)`, or `rt:fmt_u64`: the
+## decimal digits at the end of a 20-byte buffer, which holds the longest of
+## each; the rest is zeroed. It neither allocates nor copies.
+pub fn fmt_int(p: &Program, signed: bool) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func(if signed: "rt:fmt_i64" else: "rt:fmt_u64", [I64, ptr], [ptr, ptr])
+    at := f.local(ptr)
+    rest := f.local(I64)
+    # Fixed-size stores: an engine may call out for `memory.fill`.
+    let zeroed: List[u32] = [0, 8]
+    for offset in &zeroed:
+        f.get(1)
+        f.i64(0)
+        f.at(op.I64_STORE, u64(*offset), 0)
+    f.get(1)
+    f.i32(0)
+    f.at(op.I32_STORE, 16, 0)
+    f.get(1)
+    f.addr_add(20)
+    f.set(at)
+    f.get(0)
+    f.set(rest)
+    if signed:
+        # The magnitude of a negative value, read unsigned, is `0 - value`,
+        # for `i64`'s least too.
+        negative(&mut f)
+        f.i64(0)
+        f.get(0)
+        f.op(op.I64_SUB)
+        f.set(rest)
+        f.end()
+    f.again()
+    back(&mut f, at)
+    f.get(at)
+    f.get(rest)
+    f.i64(10)
+    f.op(op.I64_REM_U)
+    f.op(op.I32_WRAP_I64)
+    f.with_i32(op.I32_ADD, 48)
+    f.store8(0)
+    f.get(rest)
+    f.i64(10)
+    f.op(op.I64_DIV_U)
+    f.tee(rest)
+    f.i64(0)
+    f.op(op.I64_NE)
+    f.br_if(0)
+    f.end()
+    if signed:
+        negative(&mut f)
+        back(&mut f, at)
+        f.get(at)
+        f.i32(45)
+        f.store8(0)
+        f.end()
+    f.get(at)
+    f.get(1)
+    f.on_addr(op.I32_SUB)
+    f.get(1)
+    f.addr_add(20)
+    f.get(at)
+    f.on_addr(op.I32_SUB)
+    f.finish()
+
+fn negative(f: &mut Asm) -> void:
+    f.get(0)
+    f.i64(0)
+    f.op(op.I64_LT_S)
+    f.then()
+
+fn back(f: &mut Asm, at: u32) -> void:
+    f.get(at)
+    f.with_addr(op.I32_SUB, 1)
+    f.set(at)
+
+## `rt:str_eq(left, right) -> bool`.
+pub fn str_eq(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:str_eq", [ptr, ptr, ptr, ptr], [I32])
+    f.get(0)
+    f.get(2)
+    f.on_addr(op.I32_EQ)
+    f.then()
+    f.get(1)
+    f.get(3)
+    f.on_addr(op.I32_EQ)
+    f.give()
+    f.end()
+    f.get(1)
+    f.get(3)
+    f.on_addr(op.I32_NE)
+    f.then()
+    f.i32(0)
+    f.give()
+    f.end()
+    let params: List[u32] = [0, 1, 2, 3]
+    for l in &params:
+        f.get(*l)
+    f.run(.BytesMismatch)
+    f.get(1)
+    f.on_addr(op.I32_EQ)
+    f.finish()
+
+## `rt:prim/NAME(text) -> result`: a host function of a string. A string
+## result comes back in the exchange buffer after its LEB128 length, whose
+## last byte is the first with no high bit.
+pub fn host_prim(p: &Program, name: &string, result: u8?) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let results: List[u8] = match result:
+        .Some(v) => [v]
+        .None => [ptr, ptr]
+    let mut f = p.func("rt:prim/$name", [ptr, ptr], results)
+    f.get(0)
+    f.get(1)
+    f.run(.ToBuf)
+    given := result.unwrap_or(I32)
+    f.call(
+        .Import(Import { module: "hd:prim", name: name.clone(), params: [I32], results: [given] }),
+    )
+    if result.is_some():
+        return f.finish()
+    len := f.local(I32)
+    at := f.local(I32)
+    out := f.local(ptr)
+    f.set(len)
+    f.again()
+    f.get(at)
+    f.put(op.mem(op.I32_LOAD8_U, 0, 0, BUF))
+    f.bump(at, 1)
+    f.with_i32(op.I32_AND, 0x80)
+    f.br_if(0)
+    f.end()
+    f.get(len)
+    f.get(at)
+    f.op(op.I32_SUB)
+    f.tee(len)
+    f.op(op.I32_EQZ)
+    f.then()
+    f.addr(EMPTY_STRING)
+    f.addr(0)
+    f.give()
+    f.end()
+    f.get(len)
+    f.widen()
+    f.run(.Str)
+    f.tee(out)
+    f.get(at)
+    f.get(len)
+    f.copy(BUF, HEAP)
+    f.get(out)
+    f.get(len)
+    f.widen()
+    f.finish()
+
+## `rt:str(len) -> payload`: a block for a string's bytes.
+pub fn str_new(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:str", [ptr], [ptr])
+    f.get(0)
+    f.i32(0)
+    f.run(.New)
+    f.finish()
+
+## `rt:str_append(left, right) -> string`: `left`'s count moves in. An empty
+## `right` gives it back; a buffer `left` alone holds, with room after it,
+## grows in place; else the bytes move to one with room for twice `left`.
+pub fn str_append(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:str_append", [ptr, ptr, ptr, ptr], [ptr, ptr])
+    let left: u32 = 0
+    let left_len: u32 = 1
+    let right: u32 = 2
+    let right_len: u32 = 3
+    block := f.local(ptr)
+    total := f.local(ptr)
+    room := f.local(ptr)
+    at := f.local(ptr)
+    f.get(left_len)
+    f.get(right_len)
+    f.on_addr(op.I32_ADD)
+    f.set(total)
+    f.get(right_len)
+    f.addr_nonzero()
+    f.then()
+    f.get(left)
+    f.inst(p.runtime.block_of)
+    f.tee(block)
+    f.addr_nonzero()
+    f.then()
+    f.get(block)
+    unique_count(&mut f, p)
+    f.with_i32(op.I32_EQ, 1)
+    f.then()
+    f.get(total)
+    f.get(block)
+    f.inst(p.runtime.block_bytes)
+    f.get(left)
+    f.get(block)
+    f.on_addr(op.I32_SUB)
+    f.on_addr(op.I32_SUB)
+    f.on_addr(op.I32_LE_U)
+    f.then()
+    f.get(left)
+    f.get(left_len)
+    f.on_addr(op.I32_ADD)
+    f.get(right)
+    f.get(right_len)
+    f.copy(HEAP, HEAP)
+    f.get(left)
+    f.get(total)
+    f.give()
+    f.end()
+    f.end()
+    f.end()
+    f.get(left_len)
+    f.with_addr(op.I32_SHL, 1)
+    f.set(room)
+    f.get(total)
+    f.get(room)
+    f.get(total)
+    f.get(room)
+    f.on_addr(op.I32_GT_U)
+    f.op(op.SELECT)
+    f.run(.Str)
+    f.tee(at)
+    f.get(left)
+    f.get(left_len)
+    f.copy(HEAP, HEAP)
+    f.get(at)
+    f.get(left_len)
+    f.on_addr(op.I32_ADD)
+    f.get(right)
+    f.get(right_len)
+    f.copy(HEAP, HEAP)
+    f.get(left)
+    f.run(.ReleaseRef)
+    f.get(at)
+    f.get(total)
+    f.give()
+    f.end()
+    f.get(left)
+    f.get(total)
+    f.finish()
+
+## `rt:map_seed() -> seed`: SplitMix64's finalizer, a bijection, of the
+## run's seed plus a counter with an odd stride, so the seeds of a run
+## differ and a replayed run repeats them (Vigna's public-domain
+## splitmix64.c, <https://prng.di.unimi.it/splitmix.c>).
+pub fn map_seed(p: &Program) -> Unit:
+    let mut f = p.func("rt:map_seed", [], [I64])
+    value := f.local(I64)
+    f.global_get(.HashSeedReady)
+    f.op(op.I32_EQZ)
+    f.then()
+    f.host("hash_seed", [], [I64])
+    f.global_set(.HashSeed)
+    f.i32(1)
+    f.global_set(.HashSeedReady)
+    f.end()
+    f.global_get(.MapSeedCounter)
+    f.i64(0x9E37_79B9_7F4A_7C15)
+    f.op(op.I64_ADD)
+    f.tee(value)
+    f.global_set(.MapSeedCounter)
+    f.get(value)
+    f.global_get(.HashSeed)
+    f.op(op.I64_ADD)
+    f.set(value)
+    let rounds: List[(u64, u64)] = [(30, 0xBF58_476D_1CE4_E5B9), (27, 0x94D0_49BB_1331_11EB)]
+    for (shift, factor) in &rounds:
+        mix(&mut f, value, shift)
+        f.i64(factor)
+        f.op(op.I64_MUL)
+        f.set(value)
+    mix(&mut f, value, 31)
+    f.finish()
+
+fn mix(f: &mut Asm, value: u32, shift: u64) -> void:
+    f.get(value)
+    f.get(value)
+    f.i64(shift)
+    f.op(op.I64_SHR_U)
+    f.op(op.I64_XOR)
+
+## `rt:path_is_windows() -> bool`: the host's answer, asked once: the
+## global is 0 before that, then 1 or 2.
+pub fn path_is_windows(p: &Program) -> Unit:
+    let mut f = p.func("rt:path_is_windows", [], [I32])
+    f.global_get(.PathDialect)
+    f.op(op.I32_EQZ)
+    f.then()
+    f.host("path_is_windows", [], [I32])
+    f.with_i32(op.I32_ADD, 1)
+    f.global_set(.PathDialect)
+    f.end()
+    f.global_get(.PathDialect)
+    f.with_i32(op.I32_EQ, 2)
+    f.finish()

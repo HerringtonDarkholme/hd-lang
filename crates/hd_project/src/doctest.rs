@@ -374,6 +374,8 @@ fn roles(rest: &[(String, u32)]) -> (Vec<Role>, usize) {
         source.push('\n');
     }
     let mut roles = vec![Role::Body; rest.len()];
+    #[cfg(test)]
+    hd_stages::testing::install_parser();
     let parse = hd_syntax::parse(source.as_bytes());
     let toks = &parse.tokens;
     let line = |t: hd_base::TokenIdx| toks.line_of(toks.start[t.idx()]);

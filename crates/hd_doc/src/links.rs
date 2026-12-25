@@ -114,7 +114,7 @@ impl<'a> Links<'a> {
         let mut kinds = HashMap::default();
         let mut modules = HashSet::default();
         for m in p.modules {
-            let parse = hd_syntax::parse(m.text.as_bytes());
+            let parse = crate::parse(m.text.as_bytes());
             let path = module_path(p, m.path);
             for (tr, ty, mut w) in items::written(m.text, &parse, &path) {
                 if let Some(expand) = if p.root == "std" {

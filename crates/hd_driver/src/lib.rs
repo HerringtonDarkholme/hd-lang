@@ -1602,6 +1602,7 @@ type PlanCell = Arc<OnceLock<Option<Arc<[MemberStep]>>>>;
 /// private items, which no interface carries.
 struct LibScope {
     scope: hd_resolve::ModuleScope,
+    #[cfg(feature = "rust-resolve")]
     kinds: hd_resolve::Kinds,
     private: Vec<Item>,
 }
@@ -2040,6 +2041,7 @@ struct Run<'a> {
     /// took them, which its counters leave out.
     reused_records: Mutex<(usize, usize)>,
     /// Per REPL input: the session scope its own scope is nested in.
+    #[cfg(feature = "rust-resolve")]
     session_scopes: Vec<OnceLock<Arc<hd_resolve::SessionScope>>>,
     /// The REPL input modules of the root package.
     repl_inputs: ReplInputs,
@@ -3770,6 +3772,7 @@ fn run_setup<'r>(
             }))
         .then(|| Mutex::new(HashMap::default())),
         reused_records: Mutex::new((0, 0)),
+        #[cfg(feature = "rust-resolve")]
         session_scopes: (0..n).map(|_| OnceLock::new()).collect(),
         repl_inputs,
         reached,
@@ -6364,7 +6367,7 @@ impl Run<'_> {
             .iter()
             .map(|&m| {
                 let roots = self.table.use_roots(m);
-                let session = self.session_scope(m.idx());
+                let session = self.session_outer(m.idx());
                 (
                     m,
                     roots,
@@ -6379,14 +6382,14 @@ impl Run<'_> {
                 path: &self.table.modules[m.idx()].path,
                 tests,
                 roots,
-                session: session.as_deref(),
+                session: session.as_deref().map(unit_stage::Session::Nest),
                 source: unit_stage::Source::Key {
                     key,
                     asked: self.queried(m.idx()),
                 },
             });
         let mut job = format!("goal {}\n", goal.word()).into_bytes();
-        job.extend(unit_stage::bundle(&self.names(), &unit.path, lines));
+        job.extend(unit_stage::bundle(&unit.path, lines));
         job.extend_from_slice(b"end\n");
         job
     }
@@ -6445,6 +6448,13 @@ impl Run<'_> {
                 .held_index()
                 .map_or_else(|| "?".to_owned(), |index| unit_stage::hint_rows(index, key)),
             "std" => return self.std_job(),
+            // `src/lib.hd`, whose scope a REPL input's is nested in.
+            "module" => {
+                return self.table.module(key).map_or_default(|m| {
+                    let unit = self.table.modules[m.idx()].unit;
+                    self.modules_job(unit.idx(), &[m], unit_stage::UnitGoal::Uses, false)
+                });
+            }
             // The units whose implementations neither their trait nor their
             // type leads to, in the closure of a unit under check. A unit
             // whose closure does not read is not checked.
@@ -6497,7 +6507,7 @@ impl Run<'_> {
                 source: unit_stage::Source::Key { key, asked: false },
             });
         let mut job = format!("goal {}\n", unit_stage::UnitGoal::Hints.word()).into_bytes();
-        job.extend(unit_stage::bundle(&self.names(), "std", lines));
+        job.extend(unit_stage::bundle("std", lines));
         job.extend_from_slice(b"end\n");
         job
     }
@@ -7428,6 +7438,29 @@ impl Run<'_> {
             .collect()
     }
 
+    /// What a REPL input's session is made of, in the order its scopes
+    /// nest: `src/lib.hd`, when it holds it, then the earlier inputs, the
+    /// newest last. `None` for any other module.
+    fn session_outer(&self, m: usize) -> Option<Vec<unit_stage::Nested>> {
+        self.repl_number(m)?;
+        let nested = |by: String, k: usize| unit_stage::Nested {
+            by,
+            module: self.table.modules[k].path.clone(),
+            unit: self.table.units[self.table.modules[k].unit.idx()]
+                .path
+                .clone(),
+        };
+        let lib = self
+            .session_lib(m)
+            .map(|l| nested("src/lib.hd".to_owned(), l));
+        let earlier = self.earlier_inputs(m).iter();
+        Some(
+            lib.into_iter()
+                .chain(earlier.map(|&(n, k)| nested(format!("repl#{n}"), k)))
+                .collect(),
+        )
+    }
+
     /// The entries REPL input `m` left in the session, when it is an input
     /// before the one this run builds ([`Session::inputs`]).
     fn kept_input(&self, m: usize) -> Option<&InputEntries> {
@@ -7503,6 +7536,7 @@ impl Run<'_> {
                     .collect();
                 Some(LibScope {
                     scope: o.scope,
+                    #[cfg(feature = "rust-resolve")]
                     kinds: o.kinds,
                     private,
                 })
@@ -7515,6 +7549,7 @@ impl Run<'_> {
     /// nested in it, the newest last. An input exports every top-level
     /// name it declares or uses (`hd_resolve::ModIn::session`), so its
     /// interface's exports are those names.
+    #[cfg(feature = "rust-resolve")]
     fn session_scope(&self, m: usize) -> Option<Arc<hd_resolve::SessionScope>> {
         self.repl_number(m)?;
         let scope = self.session_scopes[m].get_or_init(|| {
@@ -10107,9 +10142,29 @@ impl Run<'_> {
     /// (`cli.repl.redeclare.binding`). Empty for any other module.
     fn declared_by(&self, m: usize) -> HashMap<hd_base::Symbol, String> {
         let names = self.names();
-        let mut out = self
-            .session_scope(m)
-            .map_or_default(|s| s.declared_by.clone());
+        let mut out = HashMap::default();
+        if self.session_lib(m).is_some()
+            && let Some(lib) = self.lib_scope()
+        {
+            for (&name, origin) in lib.scope.name.iter().zip(&lib.scope.origin) {
+                if *origin != hd_resolve::Origin::Prelude {
+                    out.insert(name, "src/lib.hd".to_owned());
+                }
+            }
+        }
+        for &(number, k) in self.earlier_inputs(m) {
+            let module = &self.table.modules[k];
+            let Some(iface) = self.iface_of(module.unit) else {
+                continue;
+            };
+            let by = format!("repl#{number}");
+            for e in iface.exports.iter().filter(|e| e.module == module.path) {
+                out.insert(e.name, by.clone());
+            }
+            for (_, local, _) in &iface.module_uses {
+                out.insert(names.syms.intern(local), by.clone());
+            }
+        }
         for b in self
             .session_lib(m)
             .and_then(|l| self.input_bindings[l].get())

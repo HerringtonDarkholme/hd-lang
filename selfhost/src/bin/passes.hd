@@ -19,10 +19,16 @@
 # that meet it, how many of those the pass changed and how many have a
 # borrow, and those it refuses.
 #
+# `programs=FROM,COUNT,SIZE,WAYS` in place of a PATH runs generated programs
+# (`pkg.own.programs.sweep`) and prints what is wrong, by seed. 8,000
+# programs are `programs=0,8000,22,8`. `damage=FROM,COUNT,SIZE,WAYS` takes one
+# count or drop out of each and says which check finds it.
+#
 # To add a pass, name it in a `ported` function: one that runs it on `b`,
 # asking `r.answers`, and gives its value's words.
 use std.cli.{Args, args}
 use std.console.{eprintln, println}
+use std.text.Parse
 use std.fs.{FsRead, list_dir, read_bytes, stat}
 use std.path.Path
 use std.process.ExitCode
@@ -31,6 +37,7 @@ use pkg.layout.replay as layout
 use pkg.mono.replay as mono
 use pkg.opt.replay as opt
 use pkg.own.judge.{Word, judge}
+use pkg.own.programs.{damage_sweep, sweep}
 use pkg.own.replay as own
 use pkg.tir.body.Body
 use pkg.tir.recording.{Port, Recording, read_recording}
@@ -52,6 +59,14 @@ fn ported(name: string) -> Port?:
         if found.is_some():
             return found
     .None
+
+# The first seed, the count, the size and the ways of a sweep.
+fn numbers(text: string) -> List[u32]:
+    let mut n: List[u32] = [0, 300, 14, 8]
+    for (k, w) in text.split(",").enumerate():
+        if k < n.len():
+            n[k] = u32::parse(w).unwrap_or(n[k])
+    n
 
 # What a replay of one recording found.
 enum Outcome:
@@ -264,6 +279,29 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
     for path in &values:
         if path.starts_with("show="):
             shown = path.slice(5, path.len())
+            continue
+        if path.starts_with("damage="):
+            n := numbers(path.slice(7, path.len()))
+            got := damage_sweep(n[0], n[1], usize(n[2]), n[3])
+            for (name, by) in [("refuses", &got.refused), ("accepts", &got.accepted)]:
+                println("the verifier $name ${by[0] + by[1] + by[2] + by[3] + by[4]}:")
+                println("  ${by[0]} the machine faults")
+                println("  ${by[1]} it misses")
+                println("  ${by[2]} the exit set drops the place again")
+                println("  ${by[3]} the statement has nothing to do on any path")
+                println("  ${by[4]} no path runs the statement")
+            for what in &got.missed:
+                println("  missed ${*what}")
+            continue
+        if path.starts_with("programs="):
+            n := numbers(path.slice(9, path.len()))
+            got := sweep(n[0], n[1], usize(n[2]), n[3])
+            println(
+                "${n[1]} programs: ${got.paths} paths, ${got.whole} to the end, ${got.ended} to a panic, ${got.cut} cut off, ${got.steps} statements, ${got.wrong.len()} wrong",
+            )
+            for what in &got.wrong:
+                println("  ${*what}")
+            malformed += got.wrong.len()
             continue
         files := match files_of!(*path):
             .Ok(files) => files

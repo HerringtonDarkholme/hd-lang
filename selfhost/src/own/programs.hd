@@ -1,0 +1,936 @@
+## Generated programs for the ownership passes: function bodies as the
+## checker leaves them, over the types of [`pkg.own.draft`], through the
+## whole pipeline and the owned verifier. A body is a function of its seed.
+use std.mem.replace
+use pkg.own.cx.OwnCx
+use pkg.own.draft.{Draft, TEXT, draft}
+use pkg.own.elaborate.elaborate
+use pkg.own.machine.run_path
+use pkg.own.run.run
+use pkg.own.shape.is_borrow
+use pkg.own.test_cx.TestCx
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_COPY,
+    CAP_SHARED,
+    Place,
+    Proj,
+    READ_BORROW,
+    READ_COPY,
+    REF_LOCAL,
+    word,
+}
+use pkg.tir.count.R_EXIT_DROP
+use pkg.tir.owned.verify.each_rule
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    DROP,
+    IF,
+    LOOP,
+    MATCH,
+    NEW_VARIANT,
+    OPS_A,
+    OP_PLACE,
+    READ,
+    TAG_NAMES,
+    REF,
+    RELEASE,
+    RETAIN,
+    RETURN,
+    SWITCH_TAG,
+    TO_ARM,
+}
+use pkg.tir.splice.push_record
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, EMPTY_ROW, NO_DEPS, NEVER, Pool, VOID, new_pool}
+
+let NOTHING: u32 = u32(VOID)
+let TAKES: u32 = 9
+let LOAN: u32 = 20
+let VIEW: u32 = 21
+let WRITES: u32 = 22
+
+## The types of the programs, in a pool, and the facts about them: a struct
+## of two strings; one with a `Drop` of its own; a struct that holds one and
+## a string; local references to a string and to a pair; counted ones;
+## an enum that holds a string, a pair or nothing; a function type;
+## and a type that is not copied, with a struct that holds one and a string.
+pub struct World:
+    pub pool: *mut Pool
+    pub cx: *dyn OwnCx
+    pair: u32
+    hooked: u32
+    holder: u32
+    text_ref: u32
+    pair_ref: u32
+    text_ptr: u32
+    pair_ptr: u32
+    choice: u32
+    action: u32
+    taker: u32
+    once: u32
+    once_ref: u32
+    crate: u32
+
+pub fn world() -> World:
+    let mut pool = new_pool()
+    pair := pool.intern_ty(&.Adt(.Declared(1), 0))
+    hooked := pool.intern_ty(&.Adt(.Declared(2), 0))
+    holder := pool.intern_ty(&.Adt(.Declared(3), 0))
+    text_ref := pool.intern_ty(&.Ref(TEXT, false, false))
+    pair_ref := pool.intern_ty(&.Ref(pair, false, false))
+    text_ptr := pool.intern_ty(&.Ref(TEXT, true, true))
+    pair_ptr := pool.intern_ty(&.Ref(pair, true, true))
+    choice := pool.intern_ty(&.Adt(.Declared(4), 0))
+    empty := pool.list(&[])
+    action := pool.intern_ty(&.Fn(empty, NOTHING, EMPTY_ROW, false, 0, NO_DEPS))
+    taking := pool.list(&[TEXT])
+    taker := pool.intern_ty(&.Fn(taking, NOTHING, EMPTY_ROW, false, 0, NO_DEPS))
+    once := pool.intern_ty(&.Adt(.Declared(5), 0))
+    crate := pool.intern_ty(&.Adt(.Declared(6), 0))
+    once_ref := pool.intern_ty(&.Ref(once, false, false))
+    cx := TestCx {
+        unique: [once, crate],
+        enums: [choice],
+        functions: [action, taker],
+        counted: [
+            TEXT,
+            pair,
+            hooked,
+            holder,
+            choice,
+            action,
+            taker,
+            once,
+            crate,
+            text_ptr,
+            pair_ptr,
+        ],
+        pointers: [text_ptr, pair_ptr],
+        mutable: [text_ptr, pair_ptr],
+        hooked: [hooked, holder],
+        own_hook: [hooked],
+        structs: [pair, hooked, crate],
+        local_refs: [text_ref, pair_ref, once_ref],
+        targets: { once_ref: once, text_ref: TEXT, pair_ref: pair, text_ptr: TEXT, pair_ptr: pair },
+        types: {
+            (pair, NONE): [TEXT, TEXT],
+            (hooked, NONE): [TEXT, TEXT],
+            (holder, NONE): [hooked, TEXT],
+            (crate, NONE): [once, TEXT],
+            (choice, 0): [TEXT],
+            (choice, 1): [pair],
+            (choice, 2): [],
+        },
+        takes: [TAKES],
+        returns_loan: { LOAN: 0 },
+        returns_view: { VIEW: 0 },
+        retained: [LOAN, VIEW],
+        writes: [WRITES],
+        keeps_args: false,
+    }
+    World {
+        pool: box(pool),
+        cx: box(cx),
+        pair,
+        hooked,
+        holder,
+        text_ref,
+        pair_ref,
+        text_ptr,
+        pair_ptr,
+        choice,
+        action,
+        taker,
+        once,
+        once_ref,
+        crate,
+    }
+
+struct Program:
+    d: Draft
+    world: *World
+    seed: u32
+    conds: List[u32]
+    # The initialized locals of each type, and the open loops.
+    texts: List[u32] = []
+    pairs: List[u32] = []
+    holders: List[u32] = []
+    text_ptrs: List[u32] = []
+    pair_ptrs: List[u32] = []
+    choices: List[u32] = []
+    actions: List[u32] = []
+    takers: List[u32] = []
+    loops: List[u32] = []
+
+impl Program:
+    # Numerical Recipes' generator, whose high bits are used.
+    fn pick(&mut self, n: usize) -> usize:
+        self.seed = self.seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223)
+        usize(self.seed >> 12) % n
+
+    fn one(&mut self, list: &List[u32]) -> u32:
+        list[self.pick(list.len())]
+
+    fn text(&mut self) -> u32:
+        texts := self.texts.clone()
+        pairs := self.pairs.clone()
+        holders := self.holders.clone()
+        match self.pick(5):
+            0 => self.d.make(TEXT)
+            1 =>
+                l := self.one(&pairs)
+                f := word(self.pick(2))
+                self.d.part(l, [.Field(f)], READ_COPY, TEXT)
+            2 =>
+                l := self.one(&holders)
+                self.d.part(l, [.Field(1)], READ_COPY, TEXT)
+            _ =>
+                l := self.one(&texts)
+                self.d.b.get(l, READ_COPY, TEXT, 1)
+
+    fn pair(&mut self) -> u32:
+        pairs := self.pairs.clone()
+        if self.pick(3) == 0:
+            return self.d.make(self.world.pair)
+        l := self.one(&pairs)
+        self.d.b.get(l, READ_COPY, self.world.pair, 1)
+
+    # A local reference to a string or a pair.
+    fn reference(&mut self) -> u32:
+        texts := self.texts.clone()
+        pairs := self.pairs.clone()
+        if self.pick(2) == 0:
+            l := self.one(&texts)
+            return self.d.b.emit(REF, BARE_LOCAL | l, REF_LOCAL, self.world.text_ref, 1)
+        l := self.one(&pairs)
+        self.d.b.emit(REF, BARE_LOCAL | l, REF_LOCAL, self.world.pair_ref, 1)
+
+    # A counted reference to a string (`text`) or a pair: a copy of one, or
+    # a new object. That is a hidden local with one `Ref`, which nothing
+    # names again: no source makes one to a local (`ref.box.object`).
+    fn pointer(&mut self, text: bool) -> u32:
+        ty := if text: self.world.text_ptr else: self.world.pair_ptr
+        ptrs := if text: self.text_ptrs.clone() else: self.pair_ptrs.clone()
+        if !ptrs.is_empty() && self.pick(3) != 0:
+            p := self.one(&ptrs)
+            return self.d.b.get(p, READ_COPY, ty, 1)
+        l := self.d.binding(if text: TEXT else: self.world.pair)
+        v := if text: self.text() else: self.pair()
+        self.d.b.set(l, v, 1)
+        self.d.b.emit(REF, BARE_LOCAL | l, 0, ty, 1)
+
+    # A statement about counted references.
+    fn shares(&mut self) -> void:
+        text := self.pick(2) == 0
+        ptrs := if text: self.text_ptrs.clone() else: self.pair_ptrs.clone()
+        p := self.one(&ptrs)
+        match self.pick(5):
+            0 =>
+                v := self.pointer(text)
+                self.d.eat(v)
+            1 =>
+                v := self.pointer(text)
+                self.d.b.set(p, v, 1)
+            2 =>
+                v := if text: self.text() else: self.pair()
+                self.d.put(p, [.Deref], v)
+            3 =>
+                if text:
+                    v := self.d.part(p, [.Deref], READ_COPY, TEXT)
+                    self.d.eat(v)
+                else:
+                    f := word(self.pick(2))
+                    v := self.d.part(p, [.Deref, .Field(f)], READ_COPY, TEXT)
+                    self.d.eat(v)
+            _ =>
+                if text:
+                    v := self.d.part(p, [.Deref], READ_COPY, TEXT)
+                    self.d.look(v)
+                else:
+                    f := word(self.pick(2))
+                    v := self.text()
+                    self.d.put(p, [.Deref, .Field(f)], v)
+
+    # A closure over up to two strings and a pair: a named local, which it
+    # may write and so shares, or a hidden one that nothing writes again.
+    fn closure(&mut self) -> u32:
+        texts := self.texts.clone()
+        pairs := self.pairs.clone()
+        let mut caught: List[(u32, u32)] = []
+        for _ in 0..self.pick(3):
+            if self.pick(3) != 0:
+                l := self.one(&texts)
+                if !caught.any(fn(c) -> bool: c._0 == l):
+                    caught.push((l, TEXT))
+            else:
+                l := self.d.binding(TEXT)
+                v := self.text()
+                self.d.b.set(l, v, 1)
+                caught.push((l, NONE))
+        if self.pick(3) == 0:
+            caught.push((self.one(&pairs), self.world.pair))
+        m := self.d.b.open_sub(&[])
+        for (l, _) in &caught:
+            self.d.b.capture(&m, l)
+        inner := self.d.b.open_block()
+        for (l, ty) in &caught:
+            own := if ty == NONE: TEXT else: ty
+            v := self.d.b.get(l, READ_COPY, own, 1)
+            if self.pick(2) == 0:
+                self.d.eat(v)
+            else:
+                self.d.look(v)
+            if ty != NONE && self.pick(2) == 0:
+                new := self.d.make(own)
+                self.d.b.set(l, new, 1)
+        root := self.d.b.close_block(inner, NONE, NOTHING, 1)
+        for (_, ty) in &caught:
+            self.d.modes.push(if ty == NONE: CAP_COPY else: CAP_SHARED)
+        self.d.b.close_sub(&m, root, self.world.action, 1)
+
+    # A closure that takes a string, which is its own: it reads what it
+    # captured, then gives the argument away or only looks at it, and the
+    # body releases what it was given in the second case.
+    fn taker_closure(&mut self) -> u32:
+        texts := self.texts.clone()
+        let mut caught: List[u32] = []
+        if self.pick(2) == 0:
+            caught.push(self.one(&texts))
+        p := self.d.binding(TEXT)
+        m := self.d.b.open_sub(&[p])
+        for l in &caught:
+            self.d.b.capture(&m, *l)
+        inner := self.d.b.open_block()
+        for l in &caught:
+            self.d.look(self.d.b.get(*l, READ_COPY, TEXT, 1))
+        v := self.d.b.get(p, READ_COPY, TEXT, 1)
+        if self.pick(2) == 0:
+            self.d.eat(v)
+        else:
+            self.d.look(v)
+        root := self.d.b.close_block(inner, NONE, NOTHING, 1)
+        for _ in &caught:
+            self.d.modes.push(CAP_COPY)
+        self.d.b.close_sub(&m, root, self.world.taker, 1)
+
+    # Calls closure `l` with a copy of a string.
+    fn call_taker(&mut self, l: u32) -> void:
+        texts := self.texts.clone()
+        v := self.d.b.get(l, READ_COPY, self.world.taker, 1)
+        arg := self.d.b.get(self.one(&texts), READ_COPY, TEXT, 1)
+        args := self.d.b.call_args_record(&[arg], &.None)
+        _ := self.d.b.emit(CALL_VALUE, v, args, NOTHING, 1)
+
+    # A statement about closures: makes, copies, calls or gives one away.
+    fn acts(&mut self) -> void:
+        ty := self.world.action
+        actions := self.actions.clone()
+        l := self.one(&actions)
+        match self.pick(7):
+            5 =>
+                t := self.one(&self.takers.clone())
+                v := self.taker_closure()
+                self.d.b.set(t, v, 1)
+                self.call_taker(t)
+            6 => self.call_taker(self.one(&self.takers.clone()))
+            0 =>
+                v := self.closure()
+                self.d.b.set(l, v, 1)
+                # Most are called, so that the body is run.
+                if self.pick(3) != 0:
+                    self.call_action(l)
+            1 =>
+                v := self.closure()
+                self.d.eat(v)
+            2 =>
+                from := self.one(&actions)
+                v := self.d.b.get(from, READ_COPY, ty, 1)
+                self.d.b.set(l, v, 1)
+            3 =>
+                v := self.d.b.get(l, READ_COPY, ty, 1)
+                self.d.eat(v)
+            _ => self.call_action(l)
+
+    # Calls closure `l`, which runs its body with the captures it holds.
+    fn call_action(&mut self, l: u32) -> void:
+        v := self.d.b.get(l, READ_COPY, self.world.action, 1)
+        args := self.d.b.call_args_record(&[], &.None)
+        _ := self.d.b.emit(CALL_VALUE, v, args, NOTHING, 1)
+
+    # Gives a value that is not copied away: a local, or its part 0.
+    fn give(&mut self, l: u32, part: bool) -> void:
+        v := if part:
+            self.d.part(l, [.Field(0)], READ_COPY, self.world.once)
+        else:
+            self.d.b.get(l, READ_COPY, self.world.once, 1)
+        self.d.eat(v)
+
+    # A local of the block whose value, or whose part 0, is not copied: it is
+    # lent, given away once, in an arm perhaps, and perhaps filled again. The
+    # checker lets nothing read it after that.
+    fn unique(&mut self) -> void:
+        part := self.pick(2) == 0
+        ty := if part: self.world.crate else: self.world.once
+        l := self.d.binding(ty)
+        v := self.d.make(ty)
+        self.d.b.set(l, v, 1)
+        if self.pick(2) == 0:
+            let path: List[Proj] = if part: [.Field(0)] else: []
+            w := self.d.b.place(&Place { root: .Local(l), proj: path })
+            r := self.d.b.emit(REF, w, REF_LOCAL, self.world.once_ref, 1)
+            self.d.look(r)
+        match self.pick(4):
+            0 => self.give(l, part)
+            1 =>
+                conds := self.conds.clone()
+                c := self.one(&conds)
+                cond := self.d.b.get(c, READ_COPY, u32(BOOL), 1)
+                then := self.d.b.open_block()
+                self.give(l, part)
+                first := self.d.b.close_block(then, NONE, NOTHING, 1)
+                other := self.d.b.open_block()
+                self.block(1, 0)
+                second := self.d.b.close_block(other, NONE, NOTHING, 1)
+                arms := self.d.b.record(&[first, second])
+                _ := self.d.b.emit(IF, cond, arms, NOTHING, 1)
+            2 =>
+                self.give(l, part)
+                new := self.d.make(ty)
+                self.d.b.set(l, new, 1)
+            _ => pass
+        if part:
+            left := self.d.part(l, [.Field(1)], READ_COPY, TEXT)
+            if self.pick(2) == 0:
+                self.d.eat(left)
+            else:
+                self.d.look(left)
+
+    # A value of the enum: a call's, a new one, or a copy.
+    fn choice(&mut self) -> u32:
+        ty := self.world.choice
+        match self.pick(5):
+            0 => self.d.make(ty)
+            1 =>
+                v := self.text()
+                self.variant(0, [v])
+            2 =>
+                v := self.pair()
+                self.variant(1, [v])
+            3 => self.variant(2, [])
+            _ =>
+                choices := self.choices.clone()
+                l := self.one(&choices)
+                self.d.b.get(l, READ_COPY, ty, 1)
+
+    fn variant(&mut self, k: u32, parts: List[u32]) -> u32:
+        record := self.d.b.record(&parts)
+        self.d.b.emit(NEW_VARIANT, k, record, self.world.choice, 1)
+
+    # A `match` of the enum as the checker writes one: a tree that binds the
+    # payloads of a value or of a local, and an arm for each variant.
+    fn matches(&mut self, depth: usize) -> void:
+        ty := self.world.choice
+        choices := self.choices.clone()
+        l := self.one(&choices)
+        named := self.pick(2) == 0
+        v := if named: self.d.b.get(l, READ_BORROW, ty, 1) else: self.choice()
+        tree := self.d.b.open_block()
+        let mut cases: List[u32] = []
+        let mut bound: List[u32] = []
+        # The last variant is the default.
+        for k in 0..3u32:
+            leaf := self.d.b.open_block()
+            let bind = NONE
+            if k < 2 && self.pick(4) != 0:
+                part := if k == 0: TEXT else: self.world.pair
+                let path: List[Proj] = [.Variant(k), .Field(0)]
+                read := if named:
+                    self.d.part(l, path, READ_COPY, part)
+                else:
+                    self.d.of(v, path, READ_COPY, part)
+                bind = self.d.binding(part)
+                self.d.b.set(bind, read, 1)
+            bound.push(bind)
+            _ := self.d.b.emit(TO_ARM, k, NONE, u32(NEVER), 1)
+            blk := self.d.b.close_block(leaf, NONE, u32(NEVER), 1)
+            if k < 2:
+                cases.push(k)
+            cases.push(blk)
+        record := self.d.b.record(&cases)
+        _ := self.d.b.emit(SWITCH_TAG, v, record, u32(NEVER), 1)
+        let mut blocks: List[u32] = [self.d.b.close_block(tree, NONE, u32(NEVER), 1)]
+        for k in 0..3usize:
+            arm := self.d.b.open_block()
+            if bound[k] != NONE:
+                part := if k == 0: TEXT else: self.world.pair
+                got := self.d.b.get(bound[k], READ_COPY, part, 1)
+                if self.pick(2) == 0:
+                    self.d.eat(got)
+                else:
+                    self.d.look(got)
+            n := self.pick(3)
+            self.block(n, depth)
+            if self.pick(8) == 0 && !self.loops.is_empty():
+                label := self.loops[self.loops.len() - 1]
+                _ := self.d.b.emit(BREAK, label, NONE, u32(NEVER), 1)
+            blocks.push(self.d.b.close_block(arm, NONE, NOTHING, 1))
+        list := self.d.b.record(&blocks)
+        _ := self.d.b.emit(MATCH, v, list, NOTHING, 1)
+
+    fn block(&mut self, n: usize, depth: usize) -> void:
+        for _ in 0..n:
+            self.statement(depth)
+
+    fn statement(&mut self, depth: usize) -> void:
+        texts := self.texts.clone()
+        pairs := self.pairs.clone()
+        holders := self.holders.clone()
+        k := self.pick(29)
+        if k >= 27:
+            self.unique()
+            return
+        if k >= 24:
+            self.acts()
+            return
+        if k >= 22:
+            if depth > 0:
+                self.matches(depth - 1)
+        else if k >= 20:
+            choices := self.choices.clone()
+            v := self.choice()
+            l := self.one(&choices)
+            if self.pick(3) == 0:
+                self.d.eat(v)
+            else:
+                self.d.b.set(l, v, 1)
+        else if k >= 16:
+            self.shares()
+        else if k <= 1:
+            v := self.text()
+            self.d.eat(v)
+        else if k == 2:
+            v := self.pair()
+            self.d.eat(v)
+        else if k <= 4:
+            v := self.text()
+            l := self.one(&texts)
+            self.d.b.set(l, v, 1)
+        else if k == 5:
+            v := self.pair()
+            l := self.one(&pairs)
+            self.d.b.set(l, v, 1)
+        else if k == 6:
+            v := self.text()
+            l := self.one(&pairs)
+            f := word(self.pick(2))
+            self.d.put(l, [.Field(f)], v)
+        else if k == 7:
+            v := self.d.make(self.world.holder)
+            l := self.one(&holders)
+            self.d.b.set(l, v, 1)
+        else if k == 8:
+            r := self.reference()
+            if self.pick(2) == 0:
+                v := self.text()
+                self.d.eat(v)
+            self.d.look(r)
+        else if k == 9:
+            r := self.reference()
+            v := self.d.call(LOAN, [r], TEXT)
+            self.d.look(v)
+        else if k == 10:
+            r := self.reference()
+            v := self.d.call(VIEW, [r], TEXT)
+            l := self.one(&texts)
+            self.d.b.set(l, v, 1)
+        else if k == 11:
+            v := self.d.make(self.world.hooked)
+            self.d.eat(v)
+        else if k == 12:
+            _ := self.d.call(WRITES, [], NOTHING)
+        else if k == 13:
+            if depth > 0:
+                self.branch(depth - 1)
+        else if k == 14:
+            if depth > 0:
+                self.round(depth - 1)
+        else:
+            # A local of the block.
+            l := self.d.binding(TEXT)
+            v := self.text()
+            self.d.b.set(l, v, 1)
+            seen := self.d.b.get(l, READ_COPY, TEXT, 1)
+            self.d.look(seen)
+
+    # An `If`, whose first arm may leave the function or a loop.
+    fn branch(&mut self, depth: usize) -> void:
+        conds := self.conds.clone()
+        c := self.one(&conds)
+        cond := self.d.b.get(c, READ_COPY, u32(BOOL), 1)
+        let mut arms: List[u32] = []
+        for k in 0..2:
+            mark := self.d.b.open_block()
+            n := self.pick(4)
+            self.block(n, depth)
+            how := self.pick(6)
+            if k == 0 && how == 0:
+                unit := self.d.b.const_value(NOTHING, 0)
+                _ := self.d.b.emit(RETURN, unit, NONE, u32(NEVER), 1)
+            if k == 0 && how == 1 && !self.loops.is_empty():
+                label := self.loops[self.loops.len() - 1]
+                _ := self.d.b.emit(BREAK, label, NONE, u32(NEVER), 1)
+            arms.push(self.d.b.close_block(mark, NONE, NOTHING, 1))
+        record := self.d.b.record(&arms)
+        _ := self.d.b.emit(IF, cond, record, NOTHING, 1)
+
+    fn round(&mut self, depth: usize) -> void:
+        label := self.d.b.open_loop()
+        self.loops.push(label)
+        mark := self.d.b.open_block()
+        n := self.pick(4) + 1
+        self.block(n, depth)
+        conds := self.conds.clone()
+        c := self.one(&conds)
+        self.d.choose(c, fn(d): _ := d.b.emit(BREAK, label, NONE, u32(NEVER), 1), fn(_d): pass)
+        blk := self.d.b.close_block(mark, NONE, NOTHING, 1)
+        _ := self.d.b.close_loop(label, blk, NOTHING, 1)
+        _ := self.loops.pop()
+
+## The body of program `seed`, of `size` statements at its root.
+pub fn program(world: *World, seed: u32, size: usize) -> Body:
+    let mut d = draft()
+    conds := [d.param(u32(BOOL)), d.param(u32(BOOL))]
+    given := d.param(TEXT)
+    let mut p = Program { d, world, seed, conds }
+    p.texts.push(given)
+    for ty in [TEXT, TEXT, world.pair, world.pair, world.holder]:
+        l := p.d.binding(ty)
+        v := p.d.make(ty)
+        p.d.b.set(l, v, 1)
+        if ty == TEXT:
+            p.texts.push(l)
+        else if ty == world.pair:
+            p.pairs.push(l)
+        else:
+            p.holders.push(l)
+    for _ in 0..2:
+        l := p.d.binding(world.choice)
+        v := p.d.make(world.choice)
+        p.d.b.set(l, v, 1)
+        p.choices.push(l)
+    for _ in 0..2:
+        l := p.d.binding(world.action)
+        v := p.closure()
+        p.d.b.set(l, v, 1)
+        p.actions.push(l)
+        p.call_action(l)
+    l := p.d.binding(world.taker)
+    v := p.taker_closure()
+    p.d.b.set(l, v, 1)
+    p.takers.push(l)
+    for text in [true, false]:
+        l := p.d.binding(if text: world.text_ptr else: world.pair_ptr)
+        v := p.pointer(text)
+        p.d.b.set(l, v, 1)
+        if text:
+            p.text_ptrs.push(l)
+        else:
+            p.pair_ptrs.push(l)
+    p.block(size, 3)
+    # What the statements left in each closure's captures is what it sees.
+    for l in p.actions.clone():
+        p.call_action(l)
+    for l in p.takers.clone():
+        p.call_taker(l)
+    p.d.body()
+
+## What the passes and the verifier say of a program.
+pub struct Checked:
+    ## The borrows, the counts and the flag reads of the finished body.
+    pub borrows: usize = 0
+    pub counts: usize = 0
+    pub guarded: usize = 0
+    ## The rules that find something, each with its first finding.
+    pub broken: List[(string, string)] = []
+
+## Runs the pipeline on program `seed`; the finished body, or why a pass
+## refused it.
+pub fn finished(world: *World, seed: u32, size: usize) -> Result[Body, string]:
+    let mut b = program(world, seed, size)
+    owned := run(&mut b, world.cx, world.pool)?
+    if !owned.uncopied.is_empty():
+        return .Err("copies a value that is not copied")
+    elaborate(&mut b, world.cx)?
+    .Ok(b)
+
+## Verifies finished body `b`.
+pub fn verified(world: *World, b: &Body) -> Checked:
+    let mut out = Checked {}
+    for i in 0..b.len():
+        out.borrows += if is_borrow(b, word(i)): 1 else: 0
+        out.counts += if b.tags[i] == RETAIN || b.tags[i] == RELEASE: 1 else: 0
+        out.guarded += if b.tags[i] == READ && b.ty[i] == u32(BOOL): 1 else: 0
+    each_rule(b, world.cx, world.pool, fn(rule, errs):
+        if !errs.is_empty():
+            out.broken.push((rule, "${errs[0].inst}: ${errs[0].what}"))
+    )
+    replace(&mut out, Checked {})
+
+## Each statement of `b` that counts or drops, as its block and its place
+## there.
+pub fn releases(b: &Body) -> List[(u32, usize)]:
+    let mut out: List[(u32, usize)] = []
+    for i in 0..b.len():
+        if b.tags[i] != BLOCK:
+            continue
+        list := b.record(b.a[i])
+        for k in 0..list.len():
+            tag := b.tags[usize(list[k])]
+            if tag == RETAIN || tag == RELEASE || tag == DROP:
+                out.push((word(i), k))
+    out
+
+## Takes statement `at` out of its block, or writes it twice.
+pub fn damage(b: &mut Body, at: (u32, usize), twice: bool) -> void:
+    let (block, k) = at
+    let mut list = b.record(b.a[usize(block)])
+    x := list[k]
+    if twice:
+        list.insert(k, x)
+    else:
+        _ := list.remove(k)
+    b.a[usize(block)] = push_record(b, &list)
+
+## What a sweep of generated programs found.
+pub struct Sweep:
+    pub paths: usize = 0
+    ## The paths that ran to the end, and the statements of them all.
+    pub whole: usize = 0
+    ## The paths that stopped where the program ends, as at a panic, and
+    ## those cut off for their length: neither checks what is left.
+    pub ended: usize = 0
+    pub cut: usize = 0
+    pub steps: usize = 0
+    ## What a pass, the verifier or a path says is wrong, by seed.
+    pub wrong: List[string] = []
+
+## Takes the programs of `count` seeds from `from` through the pipeline and
+## the verifier, and runs `ways` paths of each with its parameters owned and
+## as many with them lent. `passes programs=FROM,COUNT,SIZE,WAYS` runs it.
+pub fn sweep(from: u32, count: u32, size: usize, ways: u32) -> Sweep:
+    world := box(world())
+    let mut out = Sweep {}
+    for seed in from..from + count:
+        b := match finished(world, seed, size):
+            .Ok(b) => b
+            .Err(why) =>
+                out.wrong.push("$seed: $why")
+                continue
+        for (rule, what) in &verified(world, &b).broken:
+            out.wrong.push("$seed breaks $rule: $what")
+        for lent in [false, true]:
+            for way in 0..ways:
+                path := run_path(&b, world.cx, lent, way.wrapping_mul(40_503))
+                out.paths += 1
+                out.steps += path.steps
+                match path.stop:
+                    .None => out.whole += 1
+                    .Some(.Ends) => out.ended += 1
+                    .Some(.Cut) => out.cut += 1
+                    .Some(.Fault(what)) => out.wrong.push("$seed lent $lent way $way: $what")
+                    .Some(.Skip(what)) => out.wrong.push("$seed is not run: $what")
+    out
+
+## What the two checks say of bodies with one count or drop taken out.
+pub struct Damage:
+    ## The bodies the verifier refuses, then those it accepts, each by what
+    ## the machine says: a fault; nothing, though the statement released or
+    ## counted something; nothing, as the exit set drops the same place
+    ## again; nothing, as the statement found nothing to do on any path; and
+    ## nothing, as no path ran it.
+    pub refused: List[usize] = [0, 0, 0, 0, 0]
+    pub accepted: List[usize] = [0, 0, 0, 0, 0]
+    ## The bodies neither check refuses, though a path ran the statement and
+    ## nothing makes up for it, by seed.
+    pub missed: List[string] = []
+
+## Takes one count or drop, which its seed picks, out of each of `count`
+## generated programs, and asks both checks, the machine on `ways` paths
+## with parameters owned and as many with them lent. `passes
+## damage=FROM,COUNT,SIZE,WAYS` runs it.
+pub fn damage_sweep(from: u32, count: u32, size: usize, ways: u32) -> Damage:
+    world := box(world())
+    let mut out = Damage {}
+    for seed in from..from + count:
+        let .Ok(b) = finished(world, seed, size) else:
+            continue
+        at := picked(&b, seed)
+        x := b.record(b.a[usize(at._0)])[at._1]
+        let mut less = b.clone()
+        damage(&mut less, at, false)
+        refused := !verified(world, &less).broken.is_empty()
+        let reached = false
+        let ran = false
+        let caught = false
+        for lent in [false, true]:
+            for way in 0..ways:
+                pick := way.wrapping_mul(40_503)
+                match run_path(&b, world.cx, lent, pick).ran.get(&x):
+                    .Some(acted) =>
+                        reached = true
+                        ran = ran || *acted
+                    .None => pass
+                caught = caught || run_path(&less, world.cx, lent, pick).fault().is_some()
+        let said: usize = 1
+        if caught:
+            said = 0
+        else if !reached:
+            said = 4
+        else if !ran:
+            said = 3
+        else if dropped_again(&b, x):
+            said = 2
+        if refused:
+            out.refused[said] += 1
+        else:
+            out.accepted[said] += 1
+            if said == 1:
+                out.missed.push("$seed: ${stated_as(&b, x)}")
+    out
+
+# Count or drop `x` of `b` as text: a count with the operation it is of.
+fn stated_as(b: &Body, x: u32) -> string:
+    i := usize(x)
+    name := TAG_NAMES[usize(b.tags[i])]
+    if b.tags[i] == DROP || usize(b.a[i]) >= b.len():
+        return "%$x $name"
+    of := TAG_NAMES[usize(b.tags[usize(b.a[i])])]
+    "%$x $name ${debug(b.record(b.b[i]))} of a $of"
+
+# The count or drop of `b` that `seed` picks.
+fn picked(b: &Body, seed: u32) -> (u32, usize):
+    sites := releases(b)
+    sites[usize(seed.wrapping_mul(7_919) >> 3) % sites.len()]
+
+# Whether `x` drops a whole local that the exit set drops too.
+fn dropped_again(b: &Body, x: u32) -> bool:
+    w := b.a[usize(x)]
+    if b.tags[usize(x)] != DROP || w & BARE_LOCAL == 0 || b.b[usize(x)] == R_EXIT_DROP:
+        return false
+    for i in 0..b.len():
+        if b.tags[i] == DROP && b.a[i] == w && b.b[i] == R_EXIT_DROP:
+            return true
+    false
+
+## Its statements, one a line, as rows.
+pub fn dump(b: &Body) -> string:
+    let mut out = ""
+    let mut stack: List[(u32, usize)] = [(b.sub_root[0], 0)]
+    while true:
+        let .Some((x, depth)) = stack.pop() else:
+            return out
+        i := usize(x)
+        for _ in 0..depth:
+            out += "  "
+        out += "%$x ${TAG_NAMES[usize(b.tags[i])]}"
+        if b.tags[i] == BLOCK:
+            list := b.record(b.a[i])
+            # A block in a list is shown where its owner runs it.
+            for k in 0..list.len():
+                x := list[list.len() - 1 - k]
+                if b.tags[usize(x)] != BLOCK:
+                    stack.push((x, depth + 1))
+        else:
+            a := if OPS_A[usize(b.tags[i])] == OP_PLACE: place_text(b, b.a[i]) else: "${b.a[i]}"
+            w := b.b[i]
+            let more = "$w"
+            if b.tags[i] == CALL:
+                more = "${debug(b.record(b.a[i]))} ${debug(b.call_args(i))}"
+            if b.tags[i] == RETAIN || b.tags[i] == RELEASE:
+                more = "${debug(b.record(w))}"
+            out += " $a, $more : ${b.ty[i]}"
+            if b.tags[i] == LOOP:
+                stack.push((b.a[i], depth + 1))
+            if b.tags[i] == IF || b.tags[i] == MATCH:
+                let mut arms = b.record(w)
+                arms.reverse()
+                for arm in &arms:
+                    if *arm != NONE:
+                        stack.push((*arm, depth + 1))
+            if b.tags[i] == SWITCH_TAG:
+                cases := b.record(w)
+                for k in 0..cases.len():
+                    if k % 2 == 1 || k + 1 == cases.len():
+                        stack.push((cases[k], depth + 1))
+        out += "\n"
+    out
+
+fn place_text(b: &Body, w: u32) -> string:
+    if w & BARE_LOCAL != 0:
+        return "\$${w & ~BARE_LOCAL}"
+    "${debug(b.record(w))}"
+
+tests:
+    it("generated programs meet every rule"):
+        world := box(world())
+        let lends: usize = 0
+        let guarded: usize = 0
+        for seed in 0..400u32:
+            match finished(world, seed, 14):
+                .Ok(b) =>
+                    got := verified(world, &b)
+                    lends += if got.borrows > 0: 1 else: 0
+                    guarded += if got.guarded > 0: 1 else: 0
+                    assert(got.broken.is_empty(), "$seed: ${debug(got.broken)}")
+                .Err(why) => assert(false, "$seed: $why")
+        # Enough of them have something to judge.
+        assert(lends > 100 && guarded > 100, "$lends lend, $guarded branch on a flag")
+
+    it("every path of a generated program frees each object once"):
+        got := sweep(0, 300, 14, 8)
+        let shown = ""
+        for k in 0..got.wrong.len():
+            if k < 25:
+                shown += "\n${got.wrong[k]}"
+        assert(got.wrong.is_empty(), "${got.wrong.len()} wrong in ${got.paths} paths:$shown")
+        assert(got.whole * 10 > got.paths * 9, "${got.whole} of ${got.paths} paths ran to the end")
+
+    it("a count or drop too few faults on a path, and one too many is refused"):
+        world := box(world())
+        let tried: usize = 0
+        for seed in 0..300u32:
+            let .Ok(b) = finished(world, seed, 14) else:
+                continue
+            at := picked(&b, seed)
+            x := b.record(b.a[usize(at._0)])[at._1]
+            # A drop run again finds its place empty, so only the verifier
+            # tells; it trusts the exit set, so only a path tells the other.
+            let mut more = b.clone()
+            damage(&mut more, at, true)
+            assert(!verified(world, &more).broken.is_empty(), "$seed: %$x twice")
+            let mut less = b.clone()
+            damage(&mut less, at, false)
+            let ran = false
+            let caught = false
+            for way in 0..8u32:
+                pick := way.wrapping_mul(40_503)
+                ran = ran || run_path(&b, world.cx, true, pick).ran.get(&x) == .Some(&true)
+                caught = caught || run_path(&less, world.cx, true, pick).fault().is_some()
+            tried += if ran: 1 else: 0
+            # The exit set drops the place of an early drop again.
+            assert(caught || !ran || dropped_again(&b, x), "$seed: without %$x")
+        assert(tried > 150, "only $tried statements ran")
+
+    it("a count taken out of a closure body is found, as its calls run it"):
+        got := damage_sweep(0, 400, 14, 8)
+        caught := got.refused[0] + got.accepted[0]
+        # Before closure bodies ran, 120 of 400 were never run and 213 caught.
+        unrun := got.refused[4] + got.accepted[4]
+        assert(got.missed.is_empty(), "missed ${debug(got.missed.clone())}")
+        assert(caught > 250, "$caught of 400 caught")
+        assert(unrun < 60, "$unrun of 400 statements no path runs")

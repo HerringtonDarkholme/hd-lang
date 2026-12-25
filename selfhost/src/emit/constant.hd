@@ -1,0 +1,206 @@
+## The constant-initialized bindings of a type made of several values: a
+## port of `crates/hd_wasm/src/emit/const_value.rs`. The first init of a
+## module cycle stores each one's values, which are constants and static
+## addresses, as Rust places a `static` in `.rodata`, or in `.data` when
+## code writes it. A list's values are a room in static data and a boxed
+## value is an object there, both behind a count word of 0, which no count
+## changes and nothing frees.
+##
+## Cost: each word of a constant once, from a work list, so its nesting
+## takes no native depth.
+use pkg.emit.code.HEAP
+use pkg.emit.emitter.Em
+use pkg.emit.op
+use pkg.emit.place.{memory, note_stored, write_leaf}
+use pkg.emit.request.Aggregate
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.Static
+use pkg.emit.value.HEADER
+
+## The forms of a constant's words (`hd_tir::ir::const_value`).
+let SCALAR: u32 = 0
+let LIST: u32 = 1
+let BOX: u32 = 2
+let FIELDS: u32 = 3
+
+## One value of a constant: bits, a static address, or the address of a
+## literal that the link places only if some function still pushes it.
+enum Piece:
+    Bits(bits: u64)
+    Addr(at: DataAddr)
+    Pending(at: DataAddr)
+
+## Where a list's values go: a literal's data, data the code writes, or
+## data a static object names.
+enum Home:
+    Literal
+    Written
+    Inside
+
+## What is left to read: a value of type `t`, or the object that holds the
+## pieces from `from` on, a `t`'s.
+enum Step:
+    Value(t: u32, home: Home)
+    Boxed(t: u32, home: Home, from: usize)
+
+## A written room, its pristine copy and its length in bytes.
+struct Fresh:
+    room: DataAddr
+    pristine: DataAddr
+    len: u32
+
+## The words being read.
+struct Words:
+    all: List[u32]
+    at: usize = 0
+
+impl Words:
+    fn next(&mut self) -> Result[u32, string]:
+        let .Some(w) = self.all.get(self.at) else:
+            return .Err("a constant value's words end early")
+        self.at += 1
+        .Ok(w)
+
+    ## Two words as one value's bits, the low word first.
+    fn bits(&mut self) -> Result[u64, string]:
+        low := self.next()?
+        .Ok(u64(low) | u64(self.next()?) << 32)
+
+## Stores each of `values` in its binding, its globals or its memory
+## (`Em::init_values`).
+pub fn aggregates(em: &mut Em, values: &List[Aggregate]) -> Result[void, string]:
+    for v in values:
+        let mut fresh: List[Fresh] = []
+        parts := pieces(em, v, &mut fresh)?
+        # Values that code writes in place start again from a copy.
+        for f in &fresh:
+            em.code.static_addr(f.room)
+            em.code.static_addr(f.pristine)
+            em.code.addr(f.len)
+            em.code.op1(op.MEMORY_COPY, HEAP)
+        m := memory(em, v.ty)?
+        if parts.len() != m.leaves.len():
+            return .Err("a constant value of another layout")
+        slot := em.link.addressed.get(&v.binding).map(fn(at): at.clone())
+        match &slot:
+            .Some(at) =>
+                for k in 0..parts.len():
+                    em.code.address(&at)
+                    push(em, &parts[k], m.leaves[k].val)
+                    em.code.store_leaf(&m.leaves[k], 0)
+                if v.written:
+                    note_stored(em, v.binding, v.ty, &slot)?
+            .None =>
+                if v.written:
+                    note_stored(em, v.binding, v.ty, &.None)?
+                for k in 0..parts.len():
+                    val := m.leaves[k].val
+                    push(em, &parts[k], val)
+                    em.code.global_set(.Storage(v.binding, u32(k), val))
+    .Ok(())
+
+fn push(em: &mut Em, p: &Piece, val: u8) -> void:
+    match p:
+        .Bits(bits) => em.code.scalar(val, bits)
+        .Addr(at) => em.code.static_addr(at)
+        .Pending(at) => em.code.f.body.push(.Static(at))
+
+## The values of constant `v` in order (`Em::const_parts`).
+fn pieces(em: &mut Em, v: &Aggregate, fresh: &mut List[Fresh]) -> Result[List[Piece], string]:
+    let mut words = Words { all: v.words.clone() }
+    let mut out: List[Piece] = []
+    let mut left = [Step.Value(v.ty, if v.written: .Written else: .Literal)]
+    while true:
+        let .Some(step) = left.pop() else:
+            break
+        match step:
+            .Boxed(t, home, from) =>
+                inner := out.split_off(from)
+                out.push(object(em, t, home, &inner)?)
+            .Value(t, home) =>
+                tag := words.next()?
+                if tag == SCALAR:
+                    out.push(.Bits(words.bits()?))
+                else if tag == LIST:
+                    list(em, t, home, v.reruns, &mut words, &mut out, fresh)?
+                else if tag == BOX:
+                    let .Ref(inner, _, _) = em.link.cx.pool.get(t) else:
+                        return .Err("a constant box of no reference")
+                    left.push(.Boxed(inner, home, out.len()))
+                    left.push(.Value(inner, .Inside))
+                else if tag == FIELDS:
+                    tys := match em.link.cx.newtype(t):
+                        .Some(base) => [base]
+                        .None => em.link.cx.members(t).tys.clone()
+                    n := usize(words.next()?)
+                    if n > tys.len():
+                        return .Err("a constant struct of fewer fields")
+                    for k in 0..n:
+                        left.push(.Value(tys[n - 1 - k], home))
+                else:
+                    return .Err("a constant value of no known form")
+    .Ok(out)
+
+## A constant list's room, capacity and length.
+fn list(
+    em: &mut Em,
+    t: u32,
+    home: Home,
+    reruns: bool,
+    words: &mut Words,
+    out: &mut List[Piece],
+    fresh: &mut List[Fresh],
+) -> Result[void, string]:
+    n := words.next()?
+    let .Adt(_, args) = em.link.cx.pool.get(em.link.cx.strip(t)) else:
+        return .Err("a constant list of no list")
+    let .Some(item) = em.link.cx.pool.list_items(args).first() else:
+        return .Err("a constant list of no item type")
+    m := memory(em, item)?
+    if n == 0:
+        # As a buffer of no bytes: its alignment.
+        out.push(.Bits(u64(m.align)))
+    else:
+        if m.leaves.len() != 1:
+            return .Err("a constant list of values of several leaves")
+        let mut bytes: List[u8] = List::filled(usize(HEADER + n * m.size), 0)
+        for k in 0..n:
+            write_leaf(&mut bytes, HEADER + k * m.size, &m.leaves[0], words.bits()?)
+        match home:
+            .Literal => out.push(.Pending(placed(em, .Literal(bytes, HEADER))))
+            .Inside => out.push(.Addr(placed(em, .Bytes(bytes, HEADER))))
+            .Written =>
+                values := bytes.slice(usize(HEADER), bytes.len())
+                room := placed(em, .Room(bytes, HEADER))
+                if reruns:
+                    len := u32(values.len())
+                    fresh.push(Fresh { room, pristine: em.code.record(values, m.align, []), len })
+                out.push(.Addr(room))
+    out.push(.Bits(u64(n)))
+    out.push(.Bits(u64(n)))
+    .Ok(())
+
+## The address past the header of static data `s`.
+fn placed(em: &mut Em, s: Static) -> DataAddr:
+    em.code.unit.statics.push(s)
+    em.code.last_static(HEADER)
+
+## The object that holds a `t`, whose values are `parts`.
+fn object(em: &mut Em, t: u32, home: Home, parts: &List[Piece]) -> Result[Piece, string]:
+    m := memory(em, t)?
+    if parts.len() != m.leaves.len():
+        return .Err("a constant value of another layout")
+    let mut bytes: List[u8] = List::filled(usize(HEADER + m.size), 0)
+    let mut relocs: List[(u32, DataAddr)] = []
+    for k in 0..parts.len():
+        match &parts[k]:
+            .Bits(bits) => write_leaf(&mut bytes, HEADER, &m.leaves[k], bits)
+            .Addr(at) => relocs.push((HEADER + m.leaves[k].offset, at))
+            .Pending(_) => return .Err("a literal inside a static object")
+    pending := match home:
+        .Inside => false
+        _ => relocs.is_empty()
+    if pending:
+        return .Ok(.Pending(placed(em, .Literal(bytes, HEADER))))
+    at := em.code.record(bytes, if m.align > HEADER: m.align else: HEADER, relocs)
+    .Ok(.Addr(DataAddr { data: at.data, offset: at.offset + HEADER }))

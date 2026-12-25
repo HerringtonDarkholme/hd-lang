@@ -31,9 +31,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use hd_host_abi::c::{Num, Param};
 use hd_host_abi::schema::{Contract, Interface, Value};
 use hd_run_wasmtime::native::{
-    Answer, Bindings, Borrowed, Dispatch, Dispatched, Failure, Handles, HostError, HostResult, wire,
+    Answer, Bindings, Borrowed, Dispatch, Dispatched, Failure, Handles, HostError, wire,
 };
-use hd_syntax::columns::{Column, ColumnError, Columns, Syntax, Tag};
+use hd_syntax::columns::{Column, ColumnError, Columns, Syntax};
+
+use hd_stages::columns::{column_tag, copied};
 
 /// What one of the stage trait's methods does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,12 +165,6 @@ impl Taken {
     }
 }
 
-/// Counts one copy of `bytes` between a stage and the compiler.
-fn copied(bytes: usize) {
-    hd_base::work::add(hd_base::work::Counter::StageCopies, 1);
-    hd_base::work::add(hd_base::work::Counter::StageCopiedBytes, bytes as u64);
-}
-
 /// One call of the syntax stage: the source it reads, and what it gives
 /// back, which the caller takes when the call ends.
 struct SyntaxCall {
@@ -199,7 +195,8 @@ impl SyntaxCall {
             Op::Ask | Op::Answer => return Err(wire::unknown_method(method).into()),
         };
         if let Some(column) = column {
-            let tag = column_tag(d).map_err(threw)?;
+            let n = d.unsigned().map_err(threw)?;
+            let tag = column_tag(n).map_err(|why| threw(HostError(why)))?;
             let put = match &mut taken.columns {
                 Ok(columns) => columns.put(tag, column),
                 Err(_) => Ok(()),
@@ -235,13 +232,6 @@ fn give_source(source: &[u8], borrowed: &mut Borrowed<'_>) -> Result<usize, Fail
     }
     into.copy_from_slice(source);
     Ok(source.len())
-}
-
-/// A column call's tag argument.
-fn column_tag(d: &mut wire::Decoder<'_>) -> HostResult<Tag> {
-    let n: u32 = d.unsigned()?;
-    Tag::of(n)
-        .ok_or_else(|| HostError(format!("the stage gave column tag {n}, which is no column")))
 }
 
 /// The dispatch of the stage trait: [`SyntaxCall::serve`].
@@ -346,10 +336,6 @@ impl EmitCall {
     /// copy of the request or of the answer.
     fn serve(&mut self, method: usize, args: &[u8], borrowed: &mut Borrowed<'_>) -> Dispatched {
         let threw = Failure::Threw;
-        let copied = |bytes: usize| {
-            hd_base::work::add(hd_base::work::Counter::StageCopies, 1);
-            hd_base::work::add(hd_base::work::Counter::StageCopiedBytes, bytes as u64);
-        };
         let d = &mut wire::Decoder::new(args);
         match self.ops.methods.get(method).copied().flatten() {
             Some(Op::SourceLen) => return Ok(source_len(self.request.len())),

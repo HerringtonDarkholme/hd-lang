@@ -1,0 +1,595 @@
+## Byte scans over a string's bytes in SIMD (`crates/hd_wasm/src/scan.rs`).
+## std keeps an hd body for each that defines its result; the backend links
+## these in their place.
+##
+## Each reads 16 bytes at a time while 16 or more remain, then the last 16
+## once, the lanes already read shifted out. Shorter input takes smaller
+## words or bytes. No load leaves the string's own bytes. One body serves
+## both targets: the Rust backend has a byte loop on Wasm64.
+##
+## Cost: the bytes scanned over 16, and at most 15 steps for a string under
+## 16 bytes.
+use pkg.emit.code.{HEAP, I32, I64, V128}
+use pkg.emit.op
+use pkg.emit.op.Op
+use pkg.emit.rt.program.Program
+use pkg.emit.rt.write.Asm
+use pkg.emit.unit.Unit
+
+## The Wasm opcodes of the lane instructions.
+let V_LOAD: u32 = 0
+let V_SWIZZLE: u32 = 14
+let V_SPLAT8: u32 = 15
+let V_SPLAT64: u32 = 18
+let V_SET64: u32 = 30
+let V_EQ8: u32 = 35
+let V_LT8: u32 = 38
+let V_AND: u32 = 78
+let V_OR: u32 = 80
+let V_XOR: u32 = 81
+let V_BITS8: u32 = 100
+let V_SHR8: u32 = 109
+let V_SUB8: u32 = 113
+
+## A 256-bit byte set: byte `b` is bit `b % 64` of word `b / 64`.
+pub type ByteSet = (u64, u64, u64, u64)
+
+fn word_of(set: &ByteSet, k: usize) -> u64:
+    if k == 0: set._0 else if k == 1: set._1 else if k == 2: set._2 else: set._3
+
+fn lanes(f: &mut Asm, code: u32) -> void:
+    f.put(Op { code: op.SIMD, a: u64(code), b: 0, simd: 0 })
+
+fn constant(f: &mut Asm, low: u64, high: u64) -> void:
+    f.put(Op { code: op.V128_CONST, a: low, b: high, simd: 0 })
+
+fn every(f: &mut Asm, byte: u32) -> void:
+    word := u64(byte) * 0x0101_0101_0101_0101
+    constant(f, word, word)
+
+fn load16(f: &mut Asm) -> void:
+    f.put(Op { code: op.SIMD_MEM, a: 0, b: u64(HEAP) << 32, simd: V_LOAD })
+
+## Pushes the sum of address locals `x` and `y`.
+fn sum(f: &mut Asm, x: u32, y: u32) -> void:
+    f.get(x)
+    f.get(y)
+    f.on_addr(op.I32_ADD)
+
+## A test of one byte, in a lane and in a scalar alike: equal to a value;
+## below a bound with some bits flipped, an aligned block; or in a span.
+@derive(Eq, Debug)
+enum Atom:
+    Eq(u32)
+    Below(flip: u32, bound: u32)
+    Span(low: u32, len: u32)
+
+## At most this many tests cover a set before its bit table is cheaper.
+let MAX_ATOMS: usize = 4
+
+fn has(set: &ByteSet, b: u32) -> bool:
+    word_of(set, usize(b / 64)) >> (b % 64) & 1 == 1
+
+impl Atom:
+    fn cost(&self) -> u32:
+        match self:
+            .Eq(_) => 1
+            .Below(flip, _) =>
+                if flip == 0: 1 else: 2
+            .Span(_, _) => 2
+
+    ## The bytes it holds of, as a set's four words.
+    fn members(&self) -> List[u64]:
+        let mut words: List[u64] = [0, 0, 0, 0]
+        let (low, len, flip) = match self:
+            .Eq(value) => (value, 1u32, 0u32)
+            .Below(flip, bound) => (0u32, bound, flip)
+            .Span(low, len) => (low, len, 0u32)
+        for k in low..low + len:
+            b := k ^ flip
+            words[usize(b / 64)] |= 1u64 << (b % 64)
+        words
+
+## Covers `set` with at most [`MAX_ATOMS`] tests inside it, each time the one
+## that adds most bytes, the cheaper of equals; `.None` when it takes more.
+## Cost: at most 640 candidates, four rounds, four words each.
+fn cover(set: &ByteSet) -> List[Atom]?:
+    let mut candidates: List[Atom] = [for b in 0u32..256 if has(set, b) => Atom.Eq(b)]
+    for flip in 0u32..256:
+        let mut bound: u32 = 0
+        while bound < 255 && has(set, bound ^ flip):
+            bound += 1
+        if bound >= 2:
+            candidates.push(.Below(flip, bound))
+    let mut low: u32 = 1
+    while low < 256:
+        let mut to = low
+        while to < 256 && has(set, to):
+            to += 1
+        if to - low >= 2 && !has(set, low - 1):
+            candidates.push(.Span(low, to - low))
+        low = to + 1
+    members := [for c in &candidates => c.members()]
+    let mut left: List[u64] = [set._0, set._1, set._2, set._3]
+    let mut atoms: List[Atom] = []
+    while left.any(fn(w): *w != 0):
+        if atoms.len() == MAX_ATOMS:
+            return .None
+        let mut best: usize = 0
+        let mut most: u32 = 0
+        for k in 0..candidates.len():
+            let mut gain: u32 = 0
+            for w in 0..4:
+                gain += (members[k][w] & left[w]).count_ones()
+            if gain > most || gain == most && candidates[k].cost() < candidates[best].cost():
+                best = k
+                most = gain
+        for w in 0..4:
+            left[w] &= ~members[best][w]
+        atoms.push(candidates[best].clone())
+    .Some(atoms)
+
+## What a scan looks for, and the locals its tests read.
+enum Seek:
+    ## One of the set's bytes, by tests, or by the bit table in its words:
+    ## constants, or parameters 3 to 6 with the table in two `v128` locals.
+    Tests(atoms: List[Atom])
+    Table(set: ByteSet?, low: u32, high: u32)
+    ## `byte`, whose copies fill `all`.
+    Byte(byte: u32, all: u32)
+    ## `first` with `last` a `gap` further.
+    Pair(first: u32, all_first: u32, last: u32, all_last: u32, gap: u32)
+
+## A forward scan of the string at local `at` from offset local `i`: the
+## candidates end before `limit`, and `len` is a miss's answer.
+struct Scan:
+    at: u32
+    i: u32
+    limit: u32
+    len: u32
+    seek: Seek
+    ## Scratch: a lane mask, a byte, and 16 bytes.
+    mask: u32
+    byte: u32
+    v: u32
+
+## Pushes the lanes of the 16 candidates from offset local `from` that
+## match, as a bit mask.
+fn match_lanes(f: &mut Asm, s: &Scan, from: u32) -> void:
+    sum(f, s.at, from)
+    load16(f)
+    match &s.seek:
+        .Byte(_, all) =>
+            f.get(all)
+            lanes(f, V_EQ8)
+        .Pair(_, all_first, _, all_last, gap) =>
+            f.get(all_first)
+            lanes(f, V_EQ8)
+            sum(f, s.at, from)
+            f.get(gap)
+            f.on_addr(op.I32_ADD)
+            load16(f)
+            f.get(all_last)
+            lanes(f, V_EQ8)
+            lanes(f, V_AND)
+        .Tests(atoms) =>
+            f.set(s.v)
+            for k in 0..atoms.len():
+                f.get(s.v)
+                match atoms[k]:
+                    .Eq(value) =>
+                        every(f, value)
+                        lanes(f, V_EQ8)
+                    .Below(flip, bound) =>
+                        if flip != 0:
+                            every(f, flip)
+                            lanes(f, V_XOR)
+                        every(f, bound)
+                        lanes(f, V_LT8)
+                    .Span(low, len) =>
+                        every(f, low)
+                        lanes(f, V_SUB8)
+                        every(f, len)
+                        lanes(f, V_LT8)
+                if k > 0:
+                    lanes(f, V_OR)
+            if atoms.is_empty():
+                constant(f, 0, 0)
+        .Table(set, low, high) =>
+            # The table's byte `b >> 3`, below 16 from the low half: a
+            # swizzle past 15 gives 0. Then its bit `1 << (b & 7)`.
+            f.set(s.v)
+            half(f, &set, low, 0)
+            f.get(s.v)
+            f.i32(3)
+            lanes(f, V_SHR8)
+            lanes(f, V_SWIZZLE)
+            half(f, &set, high, 2)
+            f.get(s.v)
+            f.i32(3)
+            lanes(f, V_SHR8)
+            every(f, 16)
+            lanes(f, V_XOR)
+            lanes(f, V_SWIZZLE)
+            lanes(f, V_OR)
+            constant(f, 0x8040_2010_0804_0201, 0x8040_2010_0804_0201)
+            f.get(s.v)
+            every(f, 7)
+            lanes(f, V_AND)
+            lanes(f, V_SWIZZLE)
+            f.tee(s.v)
+            lanes(f, V_AND)
+            f.get(s.v)
+            lanes(f, V_EQ8)
+    lanes(f, V_BITS8)
+
+fn half(f: &mut Asm, set: &(ByteSet?), local: u32, k: usize) -> void:
+    match set:
+        .Some(set) => constant(f, word_of(&set, k), word_of(&set, k + 1))
+        .None => f.get(local)
+
+## Pushes whether the one candidate at `i` matches.
+fn match_byte(f: &mut Asm, s: &Scan) -> void:
+    sum(f, s.at, s.i)
+    f.load8(0)
+    match &s.seek:
+        .Byte(byte, _) =>
+            f.get(byte)
+            f.with_i32(op.I32_AND, 255)
+            f.op(op.I32_EQ)
+        .Pair(first, _, last, _, gap) =>
+            f.get(first)
+            f.with_i32(op.I32_AND, 255)
+            f.op(op.I32_EQ)
+            sum(f, s.at, s.i)
+            f.get(gap)
+            f.on_addr(op.I32_ADD)
+            f.load8(0)
+            f.get(last)
+            f.with_i32(op.I32_AND, 255)
+            f.op(op.I32_EQ)
+            f.op(op.I32_AND)
+        .Tests(atoms) =>
+            f.set(s.byte)
+            for k in 0..atoms.len():
+                f.get(s.byte)
+                match atoms[k]:
+                    .Eq(value) => f.with_i32(op.I32_EQ, value)
+                    .Below(flip, bound) =>
+                        if flip != 0:
+                            f.with_i32(op.I32_XOR, flip)
+                        f.with_i32(op.I32_LT_U, bound)
+                    .Span(low, len) =>
+                        f.with_i32(op.I32_SUB, low)
+                        f.with_i32(op.I32_LT_U, len)
+                if k > 0:
+                    f.op(op.I32_OR)
+            if atoms.is_empty():
+                f.i32(0)
+        .Table(set, _, _) =>
+            # Word `b >> 6`, its high pair first, shifted right by `b`.
+            f.set(s.byte)
+            for k in &[3u32, 2, 1, 0]:
+                match set:
+                    .Some(set) => f.i64(word_of(&set, usize(*k)))
+                    .None => f.get(3 + *k)
+                if *k % 2 == 0:
+                    f.get(s.byte)
+                    f.with_i32(op.I32_AND, 64)
+                    f.op(op.SELECT)
+            f.get(s.byte)
+            f.with_i32(op.I32_AND, 128)
+            f.op(op.SELECT)
+            f.get(s.byte)
+            f.op(op.I64_EXTEND_I32_U)
+            f.op(op.I64_SHR_U)
+            f.op(op.I32_WRAP_I64)
+            f.with_i32(op.I32_AND, 1)
+
+## Returns `i` plus the lowest lane of the mask on the stack, if any.
+fn found(f: &mut Asm, i: u32, mask: u32) -> void:
+    f.tee(mask)
+    f.then()
+    f.get(i)
+    f.get(mask)
+    f.op(op.I32_CTZ)
+    f.widen()
+    f.on_addr(op.I32_ADD)
+    f.give()
+    f.end()
+
+## Opens a loop while 16 of the bytes from `i` to `limit` remain;
+## [`next16`] ends it.
+fn while16(f: &mut Asm, i: u32, limit: u32) -> void:
+    f.open()
+    f.again()
+    f.get(limit)
+    f.get(i)
+    f.on_addr(op.I32_SUB)
+    f.with_addr(op.I32_LT_U, 16)
+    f.br_if(1)
+
+fn next16(f: &mut Asm, i: u32) -> void:
+    f.get(i)
+    f.addr_add(16)
+    f.set(i)
+    f.repeat()
+
+## Shifts the lanes before `i` out of the mask of the last 16 before `limit`.
+fn late_lanes(f: &mut Asm, i: u32, limit: u32) -> void:
+    f.get(i)
+    f.addr_add(16)
+    f.get(limit)
+    f.on_addr(op.I32_SUB)
+    f.narrow()
+    f.op(op.I32_SHR_U)
+
+## Returns local `value` when the condition on the stack holds.
+fn answer_if(f: &mut Asm, value: u32) -> void:
+    f.then()
+    f.get(value)
+    f.give()
+    f.end()
+
+## The body of a scan whose `i` is below `limit`.
+fn scan(f: &mut Asm, s: &Scan) -> void:
+    from := f.local(f.ptr())
+    while16(f, s.i, s.limit)
+    match_lanes(f, s, s.i)
+    found(f, s.i, s.mask)
+    next16(f, s.i)
+    f.get(s.i)
+    f.get(s.limit)
+    f.on_addr(op.I32_GE_U)
+    answer_if(f, s.len)
+    f.get(s.limit)
+    f.with_addr(op.I32_GE_U, 16)
+    f.then()
+    f.get(s.limit)
+    f.with_addr(op.I32_SUB, 16)
+    f.set(from)
+    match_lanes(f, s, from)
+    late_lanes(f, s.i, s.limit)
+    found(f, s.i, s.mask)
+    f.get(s.len)
+    f.give()
+    f.end()
+    f.again()
+    match_byte(f, s)
+    answer_if(f, s.i)
+    f.get(s.i)
+    f.addr_add(1)
+    f.tee(s.i)
+    f.get(s.limit)
+    f.on_addr(op.I32_LT_U)
+    f.br_if(0)
+    f.end()
+    f.get(s.len)
+
+fn new_scan(f: &mut Asm, limit: u32, seek: Seek) -> Scan:
+    Scan {
+        at: 0,
+        i: 2,
+        limit,
+        len: 1,
+        seek,
+        mask: f.local(I32),
+        byte: f.local(I32),
+        v: f.local(V128),
+    }
+
+## Fills the lanes of a new local with the byte in local `byte`.
+fn splat(f: &mut Asm, byte: u32) -> u32:
+    all := f.local(V128)
+    f.get(byte)
+    lanes(f, V_SPLAT8)
+    f.set(all)
+    all
+
+## Returns `len` when the scan starts at or past its end.
+fn from_end(f: &mut Asm) -> void:
+    f.get(2)
+    f.get(1)
+    f.on_addr(op.I32_GE_U)
+    answer_if(f, 1)
+
+## `rt:bytes_index_set(at, len, from[, words]) -> index`: the first byte at
+## or after `from` that is in the set, else `len`.
+pub fn index_set(p: &Program, set: ByteSet?) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut params: List[u8] = [ptr, ptr, ptr]
+    if set.is_none():
+        params.extend([I64, I64, I64, I64])
+    let mut f = p.func("rt:bytes_index_set", params, [ptr])
+    from_end(&mut f)
+    atoms := match &set:
+        .Some(words) => cover(&words)
+        .None => .None
+    let seek: Seek = match atoms:
+        .Some(atoms) => .Tests(atoms)
+        .None =>
+            if set.is_some():
+                .Table(set, 0, 0)
+            else:
+                halves := f.new_locals(&[V128, V128])
+                for k in 0u32..2:
+                    f.get(3 + 2 * k)
+                    lanes(&mut f, V_SPLAT64)
+                    f.get(4 + 2 * k)
+                    f.put(Op { code: op.SIMD, a: u64(V_SET64), b: 1, simd: 0 })
+                    f.set(halves[usize(k)])
+                .Table(.None, halves[0], halves[1])
+    s := new_scan(&mut f, 1, seek)
+    scan(&mut f, &s)
+    f.finish()
+
+## `rt:bytes_index(at, len, from, byte) -> index`.
+pub fn index(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:bytes_index", [ptr, ptr, ptr, I32], [ptr])
+    from_end(&mut f)
+    all := splat(&mut f, 3)
+    s := new_scan(&mut f, 1, .Byte(3, all))
+    scan(&mut f, &s)
+    f.finish()
+
+## `rt:bytes_index_pair(at, len, from, first, last, gap) -> index`: the first
+## `i` at or after `from`, with `i + gap` below `len`, whose byte is `first`
+## and the one `gap` further `last`; else `len`.
+pub fn index_pair(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:bytes_index_pair", [ptr, ptr, ptr, I32, I32, ptr], [ptr])
+    limit := f.local(ptr)
+    from_end(&mut f)
+    f.get(5)
+    f.get(1)
+    f.get(2)
+    f.on_addr(op.I32_SUB)
+    f.on_addr(op.I32_GE_U)
+    answer_if(&mut f, 1)
+    f.get(1)
+    f.get(5)
+    f.on_addr(op.I32_SUB)
+    f.set(limit)
+    first := splat(&mut f, 3)
+    last := splat(&mut f, 4)
+    s := new_scan(&mut f, limit, .Pair(3, first, 4, last, 5))
+    scan(&mut f, &s)
+    f.finish()
+
+## `rt:bytes_mismatch(left, left_len, right, right_len) -> index`: the first
+## offset where the two differ, else the shorter length. 8 to 15 bytes are
+## the first and the last 8, which overlap: a difference in both was found
+## by the first. 4 to 7 are two words of 4, and fewer go byte by byte.
+pub fn mismatch(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:bytes_mismatch", [ptr, ptr, ptr, ptr], [ptr])
+    n := f.local(ptr)
+    i := f.local(ptr)
+    from := f.local(ptr)
+    mask := f.local(I32)
+    long := f.local(I64)
+    f.get(1)
+    f.get(3)
+    f.get(1)
+    f.get(3)
+    f.on_addr(op.I32_LT_U)
+    f.op(op.SELECT)
+    f.set(n)
+    while16(&mut f, i, n)
+    unlike16(&mut f, i)
+    found(&mut f, i, mask)
+    next16(&mut f, i)
+    f.get(i)
+    f.get(n)
+    f.on_addr(op.I32_GE_U)
+    answer_if(&mut f, n)
+    f.get(n)
+    f.with_addr(op.I32_GE_U, 16)
+    f.then()
+    f.get(n)
+    f.with_addr(op.I32_SUB, 16)
+    f.set(from)
+    unlike16(&mut f, from)
+    late_lanes(&mut f, i, n)
+    found(&mut f, i, mask)
+    f.get(n)
+    f.give()
+    f.end()
+    # `i` is 0 here: the string has fewer than 16 bytes.
+    for size in &[8u32, 4]:
+        wide := *size == 8
+        held := if wide: long else: mask
+        f.get(n)
+        f.with_addr(op.I32_GE_U, *size)
+        f.then()
+        let parts: List[u32] = [i, from]
+        for k in 0..2:
+            if k == 1:
+                f.get(n)
+                f.with_addr(op.I32_SUB, *size)
+                f.set(from)
+            for side in &[0u32, 2]:
+                sum(&mut f, *side, parts[k])
+                f.at(if wide: op.I64_LOAD else: op.I32_LOAD, 0, 0)
+            f.op(if wide: op.I64_XOR else: op.I32_XOR)
+            f.tee(held)
+            if wide:
+                f.i64(0)
+                f.op(op.I64_NE)
+            f.then()
+            f.get(parts[k])
+            f.get(held)
+            f.op(if wide: op.I64_CTZ else: op.I32_CTZ)
+            if wide:
+                f.op(op.I32_WRAP_I64)
+            f.with_i32(op.I32_SHR_U, 3)
+            f.widen()
+            f.on_addr(op.I32_ADD)
+            f.give()
+            f.end()
+        f.get(n)
+        f.give()
+        f.end()
+    for k in 0u32..3:
+        f.get(n)
+        f.with_addr(op.I32_EQ, k)
+        answer_if(&mut f, n)
+        f.get(0)
+        f.load8(k)
+        f.get(2)
+        f.load8(k)
+        f.op(op.I32_NE)
+        f.then()
+        f.addr(k)
+        f.give()
+        f.end()
+    f.get(n)
+    f.finish()
+
+## Pushes the lanes of the 16 bytes at offset local `at` of parameters 0 and
+## 2 that differ, as a bit mask.
+fn unlike16(f: &mut Asm, at: u32) -> void:
+    sum(f, 0, at)
+    load16(f)
+    sum(f, 2, at)
+    load16(f)
+    lanes(f, V_EQ8)
+    lanes(f, V_BITS8)
+    f.with_i32(op.I32_XOR, 0xFFFF)
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    fn set_of(bytes: &List[u32]) -> ByteSet:
+        let mut w: List[u64] = [0, 0, 0, 0]
+        for b in bytes:
+            w[usize(*b / 64)] |= 1u64 << (*b % 64)
+        (w[0], w[1], w[2], w[3])
+
+    # The bytes the tests hold of are the set's, no more and no fewer.
+    fn exact(bytes: &List[u32]) -> usize:
+        set := set_of(bytes)
+        atoms := cover(&set).unwrap()
+        let mut got: List[u64] = [0, 0, 0, 0]
+        for a in &atoms:
+            m := a.members()
+            for k in 0..4:
+                got[k] |= m[k]
+        assert_equal(got, [set._0, set._1, set._2, set._3])
+        atoms.len()
+
+    it("covers a set with tests that hold of its bytes alone"):
+        assert_equal(exact(&[]), 0)
+        assert_equal(exact(&[44]), 1)
+        assert_equal(exact(&[for b in 48u32..58 => b]), 1)
+        assert_equal(exact(&[for b in 0u32..256 => b]), 2)
+        # The control bytes and the quote are one test with a bit flipped.
+        assert_equal(exact(&[for b in 0u32..35 if b < 32 || b == 34 => b]), 1)
+        assert_equal(exact(&[for b in 0u32..33 => b]), 1)
+        # Spans at each end, across a word.
+        assert_equal(exact(&[for b in 60u32..70 => b]), 1)
+        assert_equal(exact(&[for b in 250u32..256 => b]), 1)
+
+    it("leaves a set of many parts to its bit table"):
+        assert(cover(&set_of(&[for k in 0u32..20 => k * 11 + 3])).is_none())

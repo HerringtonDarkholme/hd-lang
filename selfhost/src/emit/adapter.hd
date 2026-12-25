@@ -1,0 +1,132 @@
+## The code of a function reference: a port of `adapter`, `call_func` and
+## `forward` in `crates/hd_wasm/src/emit.rs`. It is a closure's code whose
+## environment it never reads: `(environment, parameters, context) ->
+## results`, one call of its target. A target that the emitter lowers at
+## each call, as an intrinsic or a trait method of a trait value, is called
+## from a function of one `Call` whose operands are the parameters, as
+## rustc builds a shim's MIR and compiles it as any other body.
+##
+## Cost: each parameter and each key of the target's row once.
+use std.mem.replace
+use pkg.emit.count
+use pkg.emit.count.{ALL, REST, THIN}
+use pkg.emit.emitter.Em
+use pkg.emit.layout.{COUNTED, INPUT_THIN, INPUT_TRANSFER}
+use pkg.emit.provider
+use pkg.emit.request.{Adapts, CallKind, Inst, ROW_PARAMS, SUSPENDS, Target}
+use pkg.emit.sym.{Counted, Sym}
+use pkg.emit.unit.Func
+use pkg.hash.xxh3.Hash128
+
+## What an adapter calls: the function, the parameters it takes lent, by
+## bit, the result type of its item, the keys of its row, and its flags.
+struct Callee:
+    key: Hash128
+    lends: u64
+    ret: u32
+    row: List[u32]
+    flags: u32
+
+fn callee(em: &Em, inst: &Inst, call: (Hash128)?) -> Result[Callee, string]:
+    match call:
+        .Some(key) =>
+            return .Ok(
+                Callee { key, lends: 0, ret: inst.ret, row: inst.row.clone(), flags: inst.flags },
+            )
+        .None => pass
+    let .Some(.Call(c)) = inst.calls.get(&0) else:
+        return .Err("an adapter of no call")
+    let .Instance(at) = c.kind else:
+        return .Err("an adapter of no function")
+    of := &em.link.callees[usize(at)]
+    .Ok(Callee { key: of.key, lends: c.lends, ret: c.ret, row: of.row.clone(), flags: of.flags })
+
+## Writes the code of adapter `inst`, which gives `gives`.
+pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
+    let mut made: (Hash128)? = .None
+    match gives.call:
+        .Some(call) =>
+            key := call.key
+            em.function(call, true)?
+            f := replace(&mut em.code.f, Func {})
+            id := em.code.symbol(.Inst(key))
+            em.code.unit.defines.push((id, f))
+            made = .Some(key)
+        .None => em.start(inst.name)
+    to := callee(em, &inst, made)?
+    cx := &mut em.link.cx
+    address := if cx.wasm64: 1u8 else: 0u8
+    let mut params = [address]
+    let mut lent: List[(u32, u32, Counted)] = []
+    let mut copied: List[(u32, u32, Counted)] = []
+    for k in 0..gives.params.len():
+        t := gives.params[k]
+        vs := em.classes_of(t)?
+        if em.link.cx.holds(t, COUNTED):
+            # What the value's caller lends the adapter, and what it gives
+            # (`shims::input_portions`).
+            transfers := em.link.cx.flag(t, INPUT_TRANSFER)
+            thin := em.link.cx.flag(t, INPUT_THIN)
+            at := u32(params.len())
+            if k >= 64 || (to.lends >> u64(k)) & 1 == 0:
+                if !transfers || thin:
+                    way := portion(em, t, if transfers: THIN else: ALL)?
+                    copied.push((at, u32(vs.len()), way))
+            else if transfers:
+                lent.push((at, u32(vs.len()), portion(em, t, if thin: REST else: ALL)?))
+        params.extend(vs)
+    c := u32(params.len())
+    params.push(address)
+    results := if to.flags & SUSPENDS != 0: [address] else: em.classes_of(to.ret)?
+    em.code.f = Func {
+        name: inst.name,
+        params,
+        results: results.clone(),
+        memory64: em.link.cx.wasm64,
+    }
+    let mut providers: List[(u32, u32)] = []
+    for key in &to.row:
+        providers.push(provider.look_up(em, c, *key))
+    # The common ABI of a function value lends copies and references: the
+    # adapter makes the owner its target consumes.
+    for (at, n, way) in &copied:
+        count_params(em, at, n, &way, true)
+    for k in 1..c:
+        em.code.get(k)
+    for (d, v) in &providers:
+        em.code.get(d)
+        em.code.get(v)
+    # The target's own row parameters read their keys from the same context.
+    if to.flags & ROW_PARAMS != 0:
+        em.code.get(c)
+    em.code.call(.Inst(to.key))
+    if gives.borrowed_result:
+        # A local reference carries no count: only the counts the common
+        # ABI gives are made.
+        way := portion(em, to.ret, ALL)?
+        if way != Counted.None:
+            held := results_held(em, &results)
+            count.emit(&mut em.code, em.link.retain, &way, &held, true)
+            give(em, &held)
+    if !lent.is_empty():
+        held := results_held(em, &results)
+        for (at, n, way) in &lent:
+            count_params(em, at, n, &way, false)
+        give(em, &held)
+    .Ok(())
+
+fn portion(em: &mut Em, t: u32, of: u8) -> Result[Counted, string]:
+    em.counts.way(&mut em.link.cx, &mut em.code, t, of)
+
+fn count_params(em: &mut Em, at: u32, n: u32, way: &Counted, retain: bool) -> void:
+    count.emit(&mut em.code, em.link.retain, way, &[for k in 0..n => at + k], retain)
+
+## New locals holding the results on the stack.
+fn results_held(em: &mut Em, results: &List[u8]) -> List[u32]:
+    held := [for v in results => em.code.local(*v)]
+    em.set_all(&held)
+    held
+
+fn give(em: &mut Em, held: &List[u32]) -> void:
+    for l in held:
+        em.code.get(*l)

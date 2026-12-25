@@ -1,4 +1,4 @@
-## The hd formatter, as `hd_fmt::format`: one opinionated layout over the
+## The hd formatter: one opinionated layout over the
 ## green tree. An analysis pass marks each token boundary's gap (none, a
 ## space, a soft or fill line, a hard or blank line), the indents, suites
 ## and groups; a builder walks the tree once and writes the document that
@@ -6,9 +6,8 @@
 ##
 ## Every pass is a loop over the nodes in preorder, the tokens or the
 ## comments; the tree walk that writes the document keeps its frames on
-## an explicit stack. Where the Rust formatter walks a node's ancestors
-## for an answer that only depends on the path above it, this port keeps
-## that answer per node, computed top-down once: the outermost binary
+## an explicit stack. An answer that only depends on the path above a node
+## is kept per node, computed top-down once: the outermost binary
 ## expression above a binary node, whether a node lies in brackets, the
 ## nearest block. A walk that remains is bounded by the suite and
 ## bracket nesting (`grammar.limit.nesting`), never by a chain's length.
@@ -211,7 +210,7 @@ use pkg.syntax.token.{
 }
 use pkg.syntax.token.{is_close_delimiter, is_keyword, is_open_delimiter}
 
-# A token boundary's gap, ordered as `hd_fmt`'s `Gap`: a later one wins.
+# A token boundary's gap: a later one wins.
 let AUTO: u8 = 0
 let NO_GAP: u8 = 1
 let SPACE: u8 = 2
@@ -1978,8 +1977,7 @@ tests:
         tokens := u64(parsed.tokens.len())
         (format_counted(parsed)._1, tokens)
 
-    # Work at most 4 steps a token at size n and at 4n: linear, where the
-    # Rust formatter's walk grows with the square.
+    # Work at most 4 steps a token at size n and at 4n: linear.
     fn linear(make: fn(usize) -> string) -> void:
         let (small, small_tokens) = work_of(make(500))
         let (large, large_tokens) = work_of(make(2000))
@@ -2002,6 +2000,60 @@ tests:
     it("owns many comments in a long chain in linear work"):
         linear(fn(n): "x := (\n    1\n" + "    # step\n    + 1\n".repeat(n) + ")\n")
 
+    # The same for nests of 8 and 32 levels, where a walk to the top from
+    # each level would take 16 times the steps. The text itself is
+    # quadratic in the depth, as each level's lines are indented once more.
+    fn linear_nest(make: fn(usize) -> string) -> void:
+        let (small, small_tokens) = work_of(make(8))
+        let (large, large_tokens) = work_of(make(32))
+        assert(small <= small_tokens)
+        assert(large <= large_tokens)
+        assert(large <= 5 * small)
+
+    # `depth` lines of `head`, each inside the one before, then `body`.
+    fn suites(head: string, depth: usize, body: string) -> string:
+        let mut text = ""
+        for level in 0..depth:
+            text += "    ".repeat(level) + head + "\n"
+        text + "    ".repeat(depth) + body + "\n"
+
+    it("formats nested brackets in linear work"):
+        linear_nest(fn(n): "x := " + "(".repeat(n) + "t" + " + 1)".repeat(n) + "\n")
+        linear_nest(fn(n): "x := " + "f(".repeat(n) + "1" + ")".repeat(n) + "\n")
+        linear_nest(fn(n): "x := " + "a[".repeat(n) + "0" + "]".repeat(n) + "\n")
+        linear_nest(fn(n): "x := " + "(1, ".repeat(n) + "1" + ")".repeat(n) + "\n")
+        linear_nest(fn(n): "let x: " + "List[".repeat(n) + "i32" + "]".repeat(n) + " = y\n")
+        linear_nest(fn(n): "x := " + "(if a: 1 else: ".repeat(n) + "2" + ")".repeat(n) + "\n")
+
+    it("formats nested suites in linear work"):
+        linear_nest(fn(n): "fn f():\n" + suites("    if a:", n, "    pass"))
+        linear_nest(fn(n): suites("fn f():", n, "pass"))
+        linear_nest(fn(n): suites("for a in b:", n, "pass"))
+        linear_nest(fn(n): suites("while a:", n, "pass"))
+        linear_nest(fn(n): suites("x := fn():", n, "1"))
+
     it("formats a call and a block"):
         parsed := parse("fn  f( a:i32 )->i32 :\n  a+1\n".to_utf8())
         assert_equal(format_parsed(parsed), "fn f(a: i32) -> i32:\n    a + 1\n")
+
+    it("a file of comments alone keeps each of them"):
+        parsed := parse("# first  \n# second\n".to_utf8())
+        assert_equal(format_parsed(parsed), "# first  \n# second\n")
+
+    it("a chain of 10,000 calls takes linear work and no deep stack"):
+        linear(fn(n): "x := a" + ".b()".repeat(5 * n) + "\n")
+
+    it("a bang call is one link of a chain, as a plain call is"):
+        source := (
+            "fn f!(r: Request) -> usize:\n    match r.with_header(\"Host\", \""
+            + "x".repeat(70)
+            + "\").send!():\n        _ => 1\n"
+        )
+        formatted := format_parsed(parse(source.to_utf8()))
+        assert(formatted.contains("    .send!()\n    ):"))
+        plain := format_parsed(parse(source.replace("!(", "(").to_utf8()))
+        assert_equal(formatted.replace("!(", "("), plain)
+
+    it("10,000 prefix or power operators take linear work and no deep stack"):
+        linear(fn(n): "x := " + "- ".repeat(5 * n) + "y\n")
+        linear(fn(n): "x := y" + " ** y".repeat(5 * n) + "\n")

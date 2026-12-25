@@ -10423,7 +10423,7 @@ mod prelude_tests {
     use hd_base::SliceSort as _;
 
     fn assert_exports(text: &str, table: &[(&str, &[&str])]) {
-        let parsed = hd_syntax::parse(text.as_bytes());
+        let parsed = hd_testkit::parse(text.as_bytes());
         assert!(parsed.is_ok(), "{:?}", parsed.diagnostics);
         let src = Src {
             parse: &parsed,
@@ -10499,9 +10499,9 @@ mod prelude_tests {
         }
 
         let text = include_str!("../tests/fixtures/partial-prelude/cmp.hd");
-        let parsed = hd_syntax::parse(text.as_bytes());
+        let parsed = hd_testkit::parse(text.as_bytes());
         assert!(parsed.is_ok(), "{:?}", parsed.diagnostics);
-        let empty = hd_syntax::parse(b"");
+        let empty = hd_testkit::parse(b"");
         let pool = InternPool::new();
         let paths = PathTable::new();
         let syms = ShardedInterner::default();
@@ -10834,7 +10834,7 @@ mod top_binding_tests {
             let _ = writeln!(text, "N{i} := {i}");
         }
         text.push_str("A := B := 7\nN0 := 9\nfn f() -> i32: +1\n");
-        let parsed = hd_syntax::parse(text.as_bytes());
+        let parsed = hd_testkit::parse(text.as_bytes());
         assert!(parsed.is_ok(), "{:?}", parsed.diagnostics);
         let src = Src {
             parse: &parsed,

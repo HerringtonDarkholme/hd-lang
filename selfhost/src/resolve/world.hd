@@ -42,6 +42,10 @@ pub struct Session:
     ## The session's other modules. A session counts as one module
     ## wherever a rule compares modules.
     pub modules: List[string] = []
+    ## The modules whose names `scope` is still to take, in order: what
+    ## declares them (`src/lib.hd` or `repl#N`), the module and its unit.
+    ## `bind_scopes` takes them (`nest_session`).
+    pub outer: List[(string, string, string)] = []
 
 impl Session:
     # Reads a `bind NAME ORIGIN BY TARGET...` row, whose target is `module
@@ -298,6 +302,9 @@ pub struct Iface:
     ## interface or this run built it.
     pub of_traits: List[u32] = []
     pub without_trait: List[u32] = []
+    ## The modules the uses of a REPL input bind (`module_uses`): the
+    ## input's module, the local name and the module it names.
+    pub module_uses: List[(string, string, string)] = []
     ## The unit's modules, in order.
     pub modules: List[string] = []
     ## Its deep hash (`UnitIface::deep_hash`).
@@ -390,8 +397,8 @@ fn read_names(r: &mut Reader, rows: &mut Map[(string, string), bool]) -> void:
         rows[(module, r.str())] = true
 
 ## A unit's interface as the driver gives it (`encode_dependency`): the
-## item blob, the private, looping and broken names, each as its section
-## holds them, the unit's modules and its deep hash.
+## item blob, the private, looping and broken names and the module uses,
+## each as its section holds them, the unit's modules and its deep hash.
 pub fn decode_iface(names: *mut Names, bytes: List[u8]) -> Iface?:
     let mut r = reader(bytes)
     decoded := decode_items(names, r.blob())?
@@ -406,6 +413,10 @@ pub fn decode_iface(names: *mut Names, bytes: List[u8]) -> Iface?:
     read_names(&mut r, &mut i.loops)
     read_names(&mut r, &mut i.broken)
     for _ in 0..r.count():
+        module := r.str()
+        local := r.str()
+        i.module_uses.push((module, local, r.str()))
+    for _ in 0..r.count():
         i.modules.push(r.str())
     i.deep = r.hash()
     if r.ok() && r.at_end(): .Some(i) else: .None
@@ -416,6 +427,14 @@ pub struct Store:
     ## The unit that holds each module of `units`.
     pub module_unit: Map[string, string] = {}
     pub names: *mut Names
+    ## The scope of `src/lib.hd`, once a REPL input's session took it.
+    pub lib: (*Library)? = .None
+
+## `src/lib.hd` as a REPL session sees it: its scope, private names
+## included, and the head kind of each declaration the scope binds.
+pub struct Library:
+    pub scope: *ModuleScope
+    pub kinds: Map[u32, u8]
 
 impl Store:
     ## The implementations with no trait of unit `unit`'s interface, which
@@ -624,6 +643,10 @@ fn read_units(
                 for m in &v.slice(1, v.len()):
                     s.modules.push(*m)
                 mods[k].session = .Some(box(s))
+            else if v[0] == "nest" && v.len() == 4 && !mods.is_empty():
+                let .Some(s) = mods[mods.len() - 1].session else:
+                    return .Err("unit ${w[1]}: '$next' is in no session")
+                s.outer.push((v[1], v[2], v[3]))
             else if v[0] == "bind" && !mods.is_empty():
                 let .Some(s) = mods[mods.len() - 1].session else:
                     return .Err("unit ${w[1]}: '$next' is in no session")
