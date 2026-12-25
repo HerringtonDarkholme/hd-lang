@@ -14,32 +14,26 @@
 ## must end its function.
 ##
 ## Nothing here knows a 32-bit heap: each function says which it has.
+use std.mem.replace
+
+use pkg.emit.op
 use pkg.emit.sym.{Global, Sym}
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.bases
 use pkg.wasm_opt.blocks
-use pkg.wasm_opt.bounds
-use pkg.wasm_opt.buried
-use pkg.wasm_opt.byte_search
 use pkg.wasm_opt.coalesce
-use pkg.wasm_opt.constant
 use pkg.wasm_opt.constant.VTable
-use pkg.wasm_opt.count_tests
 use pkg.wasm_opt.count_tests.Counts
 use pkg.wasm_opt.counts
-use pkg.wasm_opt.counts.Summary
-use pkg.wasm_opt.empty_loops
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.fill
-use pkg.wasm_opt.forward
 use pkg.wasm_opt.inits
 use pkg.wasm_opt.inits.Inits
-use pkg.wasm_opt.ins.{NONE, symbol}
-use pkg.wasm_opt.locals
+use pkg.wasm_opt.ins.{NONE, code, symbol}
 use pkg.wasm_opt.minmax
-use pkg.wasm_opt.peel
+use pkg.wasm_opt.parts
+use pkg.wasm_opt.parts.{Crew, Edges, Item, Shared}
 use pkg.wasm_opt.rotate
-use pkg.wasm_opt.shrink_wrap
 use pkg.wasm_opt.static_values
 use pkg.wasm_opt.static_values.Values
 use pkg.wasm_opt.strides
@@ -93,6 +87,10 @@ pub struct Module:
     pub folded: List[(u32, Ins)] = []
     pub fixed: List[List[bool]] = []
     pub quiet: List[u32?] = []
+    ## The instances of the compiler that may take part of the work, at most
+    ## `workers` of them (`pkg.wasm_opt.parts`).
+    pub crew: (*mut dyn Crew)? = .None
+    pub workers: usize = 1
     ## The check of every body after each step, in builds that verify.
     pub check: Check = Check {}
 
@@ -128,61 +126,60 @@ pub fn fold(m: &mut Module, settings: &Settings) -> void:
 
 ## The passes of [`rules`] after [`fold`].
 pub fn passes(m: &mut Module, settings: &Settings) -> void:
-    env := environment(m)
-    checked := settings.skipped != NONE
+    inline := settings.inline_counts && settings.skipped == NONE
+    shared := Shared {
+        env: environment(m),
+        double: settings.double,
+        inline,
+        kept: Counts {
+            acyclic: settings.acyclic,
+            known_inlined: inline,
+            skipped: settings.skipped,
+        },
+    }
     is_init := if settings.open:
         List::filled(m.names.len(), false)
     else:
         inits.init_symbols(&m.names, &m.inits)
-    for f in &mut m.funcs:
-        match f:
-            .Some(f) if f.raw.is_none() =>
-                _ := constant.run(f, &[], settings.double)
-                m.check.after(&"constants", f, &env)
-                locals.run(f, &env)
-                m.check.after(&"locals", f, &env)
-            _ => pass
-    m.fixed = fixed(m, settings, &env)
-    for k in 0..m.funcs.len():
-        match &mut m.funcs[k]:
-            .Some(f) if f.raw.is_none() =>
-                paired := !plain(&m.names[k]) && counts.pairs(f, &env)
-                if static_values.static_counts(f, &env, &m.fixed[k]) || paired:
-                    locals.run(f, &env)
-                m.check.after(&"counts of static data and pairs", f, &env)
-            _ => pass
-    m.quiet = quiet(m, &is_init)
-    inline := settings.inline_counts && !checked
-    for f in &mut m.funcs:
-        match f:
-            .Some(f) if f.raw.is_none() =>
-                if counts.drop_quiet(f, &m.quiet):
-                    locals.run(f, &env)
-                if inline && counts.inline(f, &env, settings.acyclic):
-                    locals.run(f, &env)
-                m.check.after(&"counts in place", f, &env)
-            _ => pass
+    let mut parts = parts.split(
+        items(m, &is_init),
+        shared,
+        &m.check,
+        m.names.len(),
+        m.crew,
+        m.workers,
+    )
+    let mut facts = parts.constants()
+    m.fixed = fixed(m, settings, &mut facts)
+    m.quiet = counts.quiet(&parts.static_counts(&m.fixed))
     # Without the calls of what does nothing, more may go.
-    reach(m, settings)
-    kept := Counts { acyclic: settings.acyclic, known_inlined: inline, skipped: settings.skipped }
-    for k in 0..m.funcs.len():
-        match &mut m.funcs[k]:
-            .Some(f) if f.raw.is_none() =>
-                if !plain(&m.names[k]) && count_tests.run(f, &env, &kept):
-                    locals.run(f, &env)
-                m.check.after(&"tests around counts", f, &env)
-                function(f, &m.vtables, settings.double, &env, &mut m.check)
-            _ => pass
-    for f in &mut m.funcs:
-        match f:
-            .Some(f) if f.raw.is_none() =>
-                if tables.run(f, &mut m.records):
-                    locals.run(f, &env)
-                    coalesce.run(f)
-                m.check.after(&"tables", f, &env)
-            _ => pass
+    reached := reached(m, settings, &parts.counts(&m.quiet))
+    for (k, f) in (
+        parts.rules(&reached, &m.vtables, &mut m.records, &mut m.check)
+            .into_iter()
+            .enumerate()
+    ):
+        if f.is_some():
+            m.funcs[k] = f
+        else if !reached[k]:
+            m.funcs[k] = .None
     # A folded vtable word leaves its vtable unnamed.
     reach(m, settings)
+
+# The functions of `m` that have a body, taken out of it.
+fn items(m: &mut Module, is_init: &List[bool]) -> List[Item]:
+    let mut items: List[Item] = []
+    for k in 0..m.funcs.len():
+        match &m.funcs[k]:
+            .Some(f) if f.raw.is_none() => pass
+            _ => continue
+        match replace(&mut m.funcs[k], .None):
+            .Some(f) =>
+                items.push(
+                    Item { at: u32(k), plain: counts.plain(&m.names[k]), init: is_init[k], f },
+                )
+            .None => pass
+    items
 
 ## Shares the locals of each function whose emitter has not.
 pub fn share_locals(m: &mut Module) -> void:
@@ -198,12 +195,18 @@ pub fn finish(m: &mut Module) -> void:
     for f in &mut m.funcs:
         match f:
             .Some(f) if f.raw.is_none() =>
-                _ := bases.run(f, &env)
-                m.check.after(&"bases", f, &env)
-                _ := strides.run(f)
-                m.check.after(&"strides", f, &env)
+                # All of them but the last blocks are about loops, which few
+                # functions have.
+                loops := f.body.any(fn(i): code(i) == op.LOOP)
+                if loops:
+                    _ := bases.run(f, &env)
+                    m.check.after(&"bases", f, &env)
+                    _ := strides.run(f)
+                    m.check.after(&"strides", f, &env)
                 _ := blocks.last(f, &env)
                 m.check.after(&"the last blocks", f, &env)
+                if !loops:
+                    continue
                 _ := fill.run(f)
                 m.check.after(&"fills", f, &env)
                 _ := rotate.run(f)
@@ -232,64 +235,6 @@ pub fn jumps(m: &mut Module) -> void:
             _ => pass
     m.check.jumps = true
     m.check.all(&"tail calls", &m.funcs, &env)
-
-# The rules of one function, once its counts are final.
-fn function(
-    f: &mut Func,
-    vtables: &List[VTable],
-    double: bool,
-    env: &Env,
-    check: &mut Check,
-) -> void:
-    if blocks.run(f, env):
-        locals.run(f, env)
-    check.after(&"blocks", f, env)
-    if constant.run(f, vtables, double):
-        clean(f, env)
-    check.after(&"constants of vtables", f, env)
-    if empty_loops.run(f):
-        clean(f, env)
-    check.after(&"empty loops", f, env)
-    if byte_search.run(f):
-        clean(f, env)
-    check.after(&"byte searches", f, env)
-    if shrink_wrap.run(f, env):
-        clean(f, env)
-    check.after(&"shrink wrapping", f, env)
-    coalesce.run(f)
-    check.after(&"shared locals", f, env)
-    let mut cold: List[usize] = []
-    versioned := bounds.run(f, &mut cold)
-    peeled := peel.run(f, env, &cold)
-    if versioned || peeled:
-        locals.run(f, env)
-        if peeled:
-            _ := blocks.run(f, env)
-        coalesce.run(f)
-    check.after(&"loop versions", f, env)
-    # Twice: the local rules after the first turn a leaf's sets whose last
-    # read went into drops, which the second takes back.
-    for _ in 0..2:
-        buried_ := buried.run(f, env)
-        if !forward.drops(f) && !buried_:
-            break
-        locals.run(f, env)
-    check.after(&"buried values", f, env)
-
-fn clean(f: &mut Func, env: &Env) -> void:
-    locals.run(f, env)
-    _ := blocks.run(f, env)
-
-# Whether a function keeps its counts plain calls and its pairs: glue, a
-# helper, a count shim or a cell's release glue. Under the collector's trace a
-# release there hands its reference on, and a helper walks the fields of an
-# object it holds, whose counts a test would not skip.
-fn plain(name: &Sym) -> bool:
-    match name:
-        .Helper(_) => true
-        .Shim(_, _, _, _) => true
-        .CellDrop(_) => true
-        _ => false
 
 # What the passes ask about the symbols, signatures and globals of `m`. It
 # names the globals that a pass reads, so it adds the ones `m` does not have.
@@ -326,37 +271,84 @@ fn environment(m: &mut Module) -> Env:
 fn reach(m: &mut Module, settings: &Settings) -> void:
     if settings.open:
         return
-    let mut seen: List[bool] = List::filled(m.funcs.len(), false)
-    let mut walked: List[bool] = List::filled(m.vtables.len(), true)
-    for k in &m.objects:
-        walked[*k] = false
-    let mut work: List[u32] = m.roots.clone()
-    for k in 0..m.vtables.len():
-        if walked[k]:
-            work.extend(m.vtables[k].slots.clone())
-            work.extend(m.vtables[k].drives.clone())
-    while true:
-        let .Some(s) = work.pop() else:
-            break
-        if seen[s]:
-            continue
-        seen[s] = true
-        let .Some(f) = &m.funcs[s] else:
-            continue
-        for i in &f.body:
-            match symbol(i):
-                .Some(to) => work.push(to)
-                .None => pass
-            match i:
-                .VTable(k) =>
-                    if !walked[k]:
-                        walked[k] = true
-                        work.extend(m.vtables[k].slots.clone())
-                        work.extend(m.vtables[k].drives.clone())
-                _ => pass
+    reached := reached(m, settings, &m.funcs)
     for k in 0..m.funcs.len():
-        if !seen[k]:
+        if !reached[k]:
             m.funcs[k] = .None
+
+# What each function names, by symbol: its body, or a worker's list.
+trait Names:
+    fn name(&self, k: u32, to: &mut Reach) -> void
+
+impl Names for List[Func?]:
+    fn name(&self, k: u32, to: &mut Reach) -> void:
+        let .Some(f) = &self[k] else:
+            return
+        for i in &f.body:
+            match i:
+                .VTable(at) => to.vtable(at)
+                _ =>
+                    match symbol(i):
+                        .Some(callee) => to.symbol(callee)
+                        .None => pass
+
+impl Names for List[Edges?]:
+    fn name(&self, k: u32, to: &mut Reach) -> void:
+        let .Some(edges) = &self[k] else:
+            return
+        for callee in &edges.symbols:
+            to.symbol(*callee)
+        for at in &edges.vtables:
+            to.vtable(*at)
+
+# The functions and the vtables that a walk has reached, and the functions that
+# it has yet to go on from.
+struct Reach:
+    seen: List[bool]
+    vtables: List[bool]
+    work: List[u32] = []
+    reached: List[u64] = []
+
+impl Reach:
+    fn symbol(&mut self, k: u32) -> void:
+        if !self.seen[k]:
+            self.seen[k] = true
+            self.work.push(k)
+
+    fn vtable(&mut self, k: u64) -> void:
+        if !self.vtables[k]:
+            self.vtables[k] = true
+            self.reached.push(k)
+
+# Which functions something reaches, where each names what `names` says; every
+# one in an open module.
+fn reached[N < Names](m: &Module, settings: &Settings, names: &N) -> List[bool]:
+    let mut to = Reach {
+        seen: List::filled(m.funcs.len(), settings.open),
+        vtables: List::filled(m.vtables.len(), false),
+    }
+    if settings.open:
+        return to.seen
+    let mut objects: List[bool] = List::filled(m.vtables.len(), false)
+    for k in &m.objects:
+        objects[*k] = true
+    for k in 0..m.vtables.len():
+        if !objects[k]:
+            to.vtable(u64(k))
+    for k in &m.roots:
+        to.symbol(*k)
+    while true:
+        while true:
+            let .Some(k) = to.reached.pop() else:
+                break
+            for callee in &m.vtables[k].slots:
+                to.symbol(*callee)
+            for callee in &m.vtables[k].drives:
+                to.symbol(*callee)
+        let .Some(k) = to.work.pop() else:
+            break
+        names.name(k, &mut to)
+    to.seen
 
 # Folds what the inits store. An init's release of its binding's old value
 # reads the constant the fold just gave it, so a release of null may go, and
@@ -378,36 +370,24 @@ fn init_constants(m: &mut Module, is_init: &List[bool], checked: bool, env: &Env
 # Which parameters of each function hold only constants. A root, a function in
 # a vtable, and a suspended body, which resumes with what its frame holds, have
 # callers that no body shows.
-fn fixed(m: &Module, settings: &Settings, env: &Env) -> List[List[bool]]:
-    let mut facts: List[Values?] = []
+fn fixed(m: &Module, settings: &Settings, facts: &mut List[Values?]) -> List[List[bool]]:
     let mut open: List[u32] = m.roots.clone()
     for v in &m.vtables:
         open.extend(v.slots.clone())
         open.extend(v.drives.clone())
     for k in 0..m.funcs.len():
-        match &m.funcs[k]:
-            .Some(f) if f.raw.is_none() => facts.push(.Some(static_values.values(f, env, false)))
-            _ => facts.push(.None)
         match &m.names[k]:
             .Part(_, .Body) => open.push(u32(k))
             _ =>
                 if settings.open:
                     open.push(u32(k))
-    static_values.solve(&mut facts, &open)
-
-fn quiet(m: &Module, is_init: &List[bool]) -> List[u32?]:
-    let mut facts: List[Summary?] = []
-    for k in 0..m.funcs.len():
-        facts.push(
-            match &m.funcs[k]:
-                .Some(f) => .Some(counts.summary(&m.names[k], is_init[k], f))
-                .None => .None
-        )
-    counts.quiet(&facts)
+    static_values.solve(facts, &open)
 
 tests:
     use pkg.hash.xxh3.Hash128
+    use pkg.types.wire.reader
     use pkg.wasm_opt.case.{case, text}
+    use pkg.wasm_opt.parts.{Worker, new_worker}
 
     # A module whose function `k` is the instance `k` with body `bodies[k]`.
     fn made(bodies: List[(usize, usize, string)], roots: List[u32]) -> Module:
@@ -433,6 +413,62 @@ tests:
         m.globals.push(.Storage(Hash128 { lo: 1, hi: 0 }, 0, 0))
         m.inits.keys.push(Hash128 { lo: 1, hi: 0 })
         assert_equal(texts(&optimize(m, &Settings {})), ["", "gone", "gone"])
+
+    # A crew inside this program.
+    struct Here:
+        workers: List[Worker]
+
+    impl Crew for Here:
+        fn run(&mut self, jobs: List[u8]) -> List[u8]:
+            let mut r = reader(jobs)
+            let mut answers: List[u8] = []
+            for k in 0..r.count():
+                answers.extend(self.workers[k].run(r.blob()))
+            answers
+
+    # `n` functions that the root calls, which give the passes a table to make,
+    # a count of a constant and a call of what does nothing.
+    fn program(n: usize) -> Module:
+        let bodies: List[string] = [
+            "get 0; I32Eqz; If result 0; i32 5; Else; get 0; i32 1; I32Eq; If result 0; i32 6; Else; i32 7; End; End; global.set 0",
+            "get 0; retain 2; get 0; call 2",
+            "get 0; Drop",
+            "get 0; call 6; i32 1; i32 2; I32Add; global.set 0",
+        ]
+        let mut all: List[(usize, usize, string)] = [
+            (0, 0, [for k in 1..n => "i32 ${k % 9}; call $k"].join("; ")),
+            (1, 0, ""),
+            (1, 0, "get 0; Drop; Unreachable"),
+        ]
+        for k in 3..n:
+            all.push((1, 3, bodies[k % 4]))
+        let mut m = made(all, [0])
+        for k in 0..n:
+            match &mut m.funcs[k]:
+                .Some(f) => f.inlined = [("path $k", 1, 2)]
+                .None => pass
+            # A shim's call may go when it does nothing.
+            if k % 4 == 2 && k > 2:
+                m.names[k] = .Shim(Hash128 { lo: u64(k), hi: 0 }, false, 1, false)
+        m
+
+    it("a crew of any size gives the module that one instance does"):
+        alone := optimize(program(2000), &Settings {})
+        assert(!alone.records.made.is_empty())
+        assert_equal(texts(&alone)[7usize], "i32 3; global.set 0")
+        for size in [1usize, 2, 3]:
+            let mut m = program(2000)
+            m.crew = .Some(box(Here { workers: [for _ in 0..size => new_worker()] }))
+            m.workers = size
+            out := optimize(m, &Settings {})
+            assert(texts(&out) == texts(&alone))
+            assert(out.records.made == alone.records.made)
+            assert(out.fixed == alone.fixed)
+            assert(out.quiet == alone.quiet)
+            for k in 0..2000:
+                match &out.funcs[k]:
+                    .Some(f) => assert(f.inlined == [("path $k", 1, 2)])
+                    .None => pass
 
     it("an open module keeps every function and every write"):
         let mut m = made(

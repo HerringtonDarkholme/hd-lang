@@ -74,7 +74,7 @@ impl StageRunner for Buggy {
         Ok(Box::new(BuggyFront(stage.front()?, at, false)))
     }
 
-    fn code(&self, _: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+    fn code(&self) -> Result<Box<dyn Front>, String> {
         unreachable!("no test links")
     }
 

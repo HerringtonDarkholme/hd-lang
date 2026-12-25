@@ -41,22 +41,29 @@ fn place_literals(l: &mut Linker, all: bool) -> void:
     if !l.data.has_literals():
         return
     let mut live: List[bool] = List::filled(l.data.literal_count(), all)
-    for f in &l.m.funcs:
+    # Where a function pushes one: its symbol and the place.
+    let mut pushed: List[(u32, u32)] = []
+    for (k, f) in l.m.funcs.iter().enumerate():
         match f:
             .Some(f) =>
-                for i in &f.body:
+                for (at, i) in f.body.iter().enumerate():
                     match i:
-                        .Static(at) if is_pending(&at) => live[at.data & 0x3FFF_FFFF] = true
+                        .Static(x) if is_pending(&x) =>
+                            live[x.data & 0x3FFF_FFFF] = true
+                            pushed.push((u32(k), u32(at)))
                         _ => pass
             .None => pass
     l.data_roots.extend(l.data.place_literals(&live))
+    for (k, at) in pushed:
+        match &mut l.m.funcs[k]:
+            .Some(f) =>
+                match f.body[at]:
+                    .Static(x) => f.body[at] = Ins.Static(l.data.settled(x))
+                    _ => pass
+            .None => pass
     for k in 0..l.m.funcs.len():
         match &mut l.m.funcs[k]:
             .Some(f) =>
-                for at in 0..f.body.len():
-                    match f.body[at]:
-                        .Static(x) if is_pending(&x) => f.body[at] = Ins.Static(l.data.settled(x))
-                        _ => pass
                 # One that no function pushes now is dead data.
                 let mut refs: List[DataAddr] = []
                 for at in &f.data_refs:
@@ -98,7 +105,7 @@ fn skip_quiet(l: &mut Linker) -> void:
     for id in 0..l.m.names.len():
         facts.push(
             match &l.m.funcs[id]:
-                .Some(f) => .Some(counts.summary(&l.m.names[id], is_init[id], f))
+                .Some(f) => .Some(counts.summary(counts.plain(&l.m.names[id]), is_init[id], f))
                 .None => .None
         )
     quiet := counts.quiet(&facts)
