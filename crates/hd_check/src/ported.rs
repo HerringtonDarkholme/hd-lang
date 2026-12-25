@@ -95,13 +95,14 @@ impl Ported {
     }
 }
 
-/// The body the stage gave for `key`, with what a check of it gives: its result type, the inferred one if its declaration
-/// omits it, and its row facts. `None` when the
-/// stage declined it, or when a tool collects the check's source facts,
-/// which a body's TIR does not hold.
+/// The body the stage gave for `key`, with what a check of it gives: its
+/// result type, the inferred one if its declaration omits it, and its row
+/// facts. `None` when the stage declined it, or when a tool collects the
+/// check's source facts, which a body's TIR does not hold.
 ///
 /// The stage accepts only a body that reports nothing. A body that does not
-/// read back as its definition's is a bug of the stage. Cost: one decode of the body and one pass over it.
+/// read back as its definition's is a bug of the stage. Cost: one decode of
+/// the body and one pass over it.
 pub(crate) fn body(cx: &BodyCx<'_>, key: Key) -> StageResult<Option<(Body, Ty, RowFacts)>> {
     let Some((body, beside)) = read(cx, key)? else {
         return Ok(None);
