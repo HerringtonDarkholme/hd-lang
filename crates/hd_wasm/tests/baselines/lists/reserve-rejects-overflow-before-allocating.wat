@@ -2,6 +2,7 @@
 (module
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].capacity[usize]" (func $"impl[T] List[T].capacity[usize]" (param i32) (result i32)))
+  (import "fixture" "growth_capacity" (func $growth_capacity (param i32 i32) (result i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
@@ -25,6 +26,13 @@
       local.set $t1
       local.get $t1
       if
+        local.get $t0
+        call $"impl[T] List[T].capacity[usize]"
+        local.set $t1
+        local.get $t1
+        local.get $t2
+        call $growth_capacity
+        local.set $t2
         local.get $t0
         local.get $t2
         call $"impl[T] Buffer[T].grow[usize]"
