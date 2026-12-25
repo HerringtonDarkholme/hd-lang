@@ -5,7 +5,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "read" (func $read (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $construct (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $construct (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
     ;; 30 |     read()
     block
       local.get $provider1
@@ -19,46 +19,46 @@
       local.set $provider1
       i32.const 0
       local.set $provider1.vtable
-      i32.const 0
-      local.set $provider1
-      i32.const 0
-      local.set $provider1.vtable
       local.get $t1
       call $retain
       local.get $t1
       local.get $t0
-      local.set $provider1
-      local.set $provider1.vtable
+      local.set $t2
+      local.set $t3
       local.get $t1
       call $rt:release_ref
       i32.const 0
       local.set $t1
       i32.const 0
       local.set $t0
+      i32.const 0
+      local.set $provider1
+      i32.const 0
+      local.set $provider1.vtable
+      local.get $t3
+      local.get $t2
+      local.set $provider1
+      local.set $provider1.vtable
+      local.get $provider1.vtable
+      call $retain
+      local.get $t3
+      call $rt:release_ref
+      i32.const 0
+      local.set $t3
+      i32.const 0
+      local.set $t2
       local.get $provider1.vtable
       local.get $provider1
-      local.set $t0
-      local.set $t1
-      local.get $t1
-      call $retain
-      local.get $provider1.vtable
-      call $rt:release_ref
-      i32.const 0
-      local.set $provider1.vtable
-      i32.const 0
-      local.set $provider1
-      local.get $t1
-      local.get $t0
       local.get $provider0
       local.get $provider0.vtable
       call $read
       local.set $provider0
-      local.get $t1
+      local.get $provider1.vtable
       call $rt:release_ref
       i32.const 0
-      local.set $t1
+      local.set $provider1.vtable
       i32.const 0
-      local.set $t0
+      local.set $provider1
     end
     local.get $provider0
   )
@@ -69,7 +69,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "read" (func $read (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $construct (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $construct (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
     ;; 30 |     read()
     block
       local.get $provider1
@@ -83,46 +83,46 @@
       local.set $provider1
       i32.const 0
       local.set $provider1.vtable
-      i32.const 0
-      local.set $provider1
-      i32.const 0
-      local.set $provider1.vtable
       local.get $t1
       call $retain
       local.get $t1
       local.get $t0
-      local.set $provider1
-      local.set $provider1.vtable
+      local.set $t2
+      local.set $t3
       local.get $t1
       call $rt:release_ref
       i32.const 0
       local.set $t1
       i32.const 0
       local.set $t0
+      i32.const 0
+      local.set $provider1
+      i32.const 0
+      local.set $provider1.vtable
+      local.get $t3
+      local.get $t2
+      local.set $provider1
+      local.set $provider1.vtable
+      local.get $provider1.vtable
+      call $retain
+      local.get $t3
+      call $rt:release_ref
+      i32.const 0
+      local.set $t3
+      i32.const 0
+      local.set $t2
       local.get $provider1.vtable
       local.get $provider1
-      local.set $t0
-      local.set $t1
-      local.get $t1
-      call $retain
-      local.get $provider1.vtable
-      call $rt:release_ref
-      i32.const 0
-      local.set $provider1.vtable
-      i32.const 0
-      local.set $provider1
-      local.get $t1
-      local.get $t0
       local.get $provider0
       local.get $provider0.vtable
       call $read
       local.set $provider0
-      local.get $t1
+      local.get $provider1.vtable
       call $rt:release_ref
       i32.const 0
-      local.set $t1
+      local.set $provider1.vtable
       i32.const 0
-      local.set $t0
+      local.set $provider1
     end
     local.get $provider0
   )

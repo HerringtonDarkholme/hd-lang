@@ -19,6 +19,7 @@ use hd_resolve::ItemData;
 use hd_structure::GeneratedBody;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};
+use hd_tir::own::full_copy::sink::Action;
 use hd_tir::own::{CallMemory, OwnCx, Tri};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
@@ -141,6 +142,8 @@ impl Env<'_> {
         let (into_iter, next) = self.list_iteration();
         let defs = [
             known.copy,
+            known.clone,
+            known.structure,
             self.index_method(),
             into_iter,
             next,
@@ -217,6 +220,12 @@ impl Env<'_> {
             "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
             "may_write" => w.u8(u8::from(self.declared_write(&read_callee(r, t)?))),
             "effects" => self.effect_facts(&read_callee(r, t)?, w),
+            "stream" => {
+                if let Some((action, through)) = opt(self.stream_summary(&read_callee(r, t)?), w) {
+                    w.u8(u8::from(action == Action::Append));
+                    w.u64(through);
+                }
+            }
             "buffer" => self.write_def(self.run.known.buffer, w),
             "part" | "close" | "reveal" | "choice" | "directory" => {
                 self.type_answer(kind, r, t, w)?;

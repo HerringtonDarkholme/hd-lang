@@ -356,7 +356,7 @@ impl Cleaner:
     ## instruction order. `.None` when nothing changed.
     pub fn stream_pieces(
         &self,
-        pool: &Pool,
+        pool: *mut Pool,
         b: &mut Body,
         hash: Hash128,
     ) -> Result[Hash128?, string]:
@@ -387,7 +387,7 @@ impl Cleaner:
             return .Ok(.None)
         ask := self.ask
         let mut loans: Map[u32, bool] = {}
-        for (t, (inner, mutable)) in self.refs(pool, b):
+        for (t, (inner, mutable)) in self.refs(&*pool, b):
             loans[t] = !mutable && !ask.is_open(inner) && !ask.tracked(inner)
         held := box(loans)
         loan := fn(t: u32) -> bool: held.contains_key(&t)

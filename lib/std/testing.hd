@@ -38,7 +38,7 @@
 # bodies that the compiler gives an `it_each`, `it_prop`, or `it_prop_with`
 # test case and the runner capabilities they use. `std.testing.arbitrary`
 # is `lib/std/testing/arbitrary.hd`.
-use std.meta.{CallArg, Location}
+use std.meta.{CallArg, Location, cold}
 use std.format.debug
 use std.hash.Hash
 use std.num.{Float, Integer}
@@ -1577,9 +1577,17 @@ pub fn assert_equal[T < Eq & Debug](actual: T, expected: T, reason: string = "")
 # (spec/lang/10-modules.md#r-module.testing.assert-equal-debug).
 fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
     if actual != expected:
-        details := "actual ${debug(actual)}, expected ${debug(expected)}"
-        message := if reason == "": details else: "${reason}: ${details}"
-        panic_with("assertion-failed", message)
+        unequal(actual, expected, reason)
+
+# Out of line, as Rust's `core::panicking::assert_failed`: an inlined check
+# copies its comparison and one call, not the text of a failure. As a
+# `@track_caller` function it adds no frame.
+@cold
+@track_caller
+fn unequal[T < Debug](actual: T, expected: T, reason: string) -> never:
+    details := "actual ${debug(actual)}, expected ${debug(expected)}"
+    message := if reason == "": details else: "${reason}: ${details}"
+    panic_with("assertion-failed", message)
 
 # `snapshot(text, expect)` compares `text` with the expectation written in
 # the source, any `string` (module.testing.snapshot.expect); only

@@ -2,7 +2,7 @@
 # @dump: counts
 # @build: release
 # Copies out of a place that something may see before a store refills
-# it (`own::place_moves`): a call given the list or a reference whose
+# it (`pkg.own.place_moves`): a call given the list or a reference whose
 # callee reads the place, a write or a read of the place, another index
 # or a changed one, a store round a loop, a store some path reaches with
 # the place still full, and a `return`, whose caller reads the place.

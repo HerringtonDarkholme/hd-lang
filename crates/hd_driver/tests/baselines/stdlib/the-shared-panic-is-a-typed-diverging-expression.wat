@@ -19,7 +19,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 23 funcref))
   (func $main (local $value i32) (local $t1 i64) (local $t2 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t9 i32) (local $t8 i32) (local $t0 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
@@ -690,7 +690,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 23 funcref))
   (func $main (local $value i32) (local $t1 i64) (local $t2 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t9 i32) (local $t8 i32) (local $t0 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
@@ -1344,10 +1344,11 @@
 == @build: std release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "check_equal[i64]" (func $"check_equal[i64]" (param i64 i64 i32 i32)))
-  (import "fixture" "check_equal[string]" (func $"check_equal[string]" (param i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "check_equal[std.rt_tests.stage_case.Choice]" (func $"check_equal[std.rt_tests.stage_case.Choice]" (param i32 i32 i32 i64 i32 i32 i32 i64 i32 i32)))
-  (import "fixture" "check_equal[(i64, string)]" (func $"check_equal[(i64, string)]" (param i64 i32 i32 i64 i32 i32 i32 i32)))
+  (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "derive Eq for Choice.eq" (func $"derive Eq for Choice.eq" (param i32 i32) (result i32)))
+  (import "fixture" "release_value[std.rt_tests.stage_case.Choice]" (func $"release_value[std.rt_tests.stage_case.Choice]" (param i32 i32 i32 i64)))
+  (import "fixture" "impl[T < Tuple] Eq for T by Structure.eq[(i64, string)]" (func $"impl[T < Tuple] Eq for T by Structure.eq[(i64, string)]" (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "retain_value[std.rt_tests.stage_case.Choice]" (func $"retain_value[std.rt_tests.stage_case.Choice]" (param i32 i32 i32 i64)))
@@ -1355,120 +1356,348 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 8 funcref))
-  (func $main (local $t1 i64) (local $t2 i32) (local $value i32) (local $t3 i32) (local $t0 i32)
+  (import "fixture" "table0" (table $table0 12 funcref))
+  (func $main (local $actual i64) (local $actual.0 i32) (local $actual.1 i32) (local $t1 i32) (local $t0 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16 ;; &""
+    i32.const 112
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 16 ;; &""
+    i32.const 112
     i32.sub
     local.tee $t0
     global.set $stack
     i64.const 7
-    local.set $t1
+    local.set $actual
     block
       block
         br 1
       end
       unreachable
     end
-    local.get $t1
+    local.get $actual
     i64.const 7
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[i64]"
+    i64.eq
+    i32.eqz
+    if
+      local.get $actual
+      i64.const 7
+      i32.const 16 ;; &""
+      i32.const 0
+      i32.const 5
+      call_indirect $table0 (param i64 i64 i32 i32)
+      unreachable
+    end
     ;; 42 |     assert_equal(record(.Some(Packet { text: "kept" })).text, "kept")
     i32.const 501 ;; &"kept"
     i32.const 4
-    local.set $value
-    local.set $t2
+    local.set $actual.1
+    local.set $actual.0
     block
       block
         br 1
       end
       unreachable
     end
-    local.get $t2
-    local.get $value
-    i32.const 501 ;; &"kept"
-    i32.const 4
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[string]"
+    block
+      local.get $actual.1
+      i32.const 4
+      i32.eq
+      if
+        local.get $actual.0
+        local.get $actual.1
+        i32.const 501 ;; &"kept"
+        i32.const 4
+        call $rt:bytes_mismatch
+        local.get $actual.1
+        i32.eq
+        br_if 1
+      end
+      local.get $actual.0
+      local.get $actual.1
+      i32.const 501 ;; &"kept"
+      i32.const 4
+      i32.const 16 ;; &""
+      i32.const 0
+      i32.const 6
+      call_indirect $table0 (param i32 i32 i32 i32 i32 i32)
+      unreachable
+    end
     i32.const 0
     ;; 43 |     assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
     i32.const 505 ;; &"variant"
     i32.const 7
     i64.const 7
+    local.set $actual
+    local.set $actual.1
+    local.set $actual.0
     local.set $t1
-    local.set $value
-    local.set $t2
-    local.set $t3
     block
       block
         br 1
       end
       unreachable
     end
-    local.get $t3
-    local.get $t2
-    local.get $value
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=64
+    local.get $t0
     local.get $t1
+    i32.store $heap offset=72
+    local.get $t0
+    local.get $actual.0
+    i32.store $heap offset=76
+    local.get $t0
+    local.get $actual.1
+    i32.store $heap offset=80
+    local.get $t0
+    local.get $actual
+    i64.store $heap offset=80
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=88
+    local.get $t0
     i32.const 0
+    i32.store $heap offset=96
+    local.get $t0
     i32.const 505 ;; &"variant"
+    i32.store $heap offset=100
+    local.get $t0
     i32.const 7
+    i32.store $heap offset=104
+    local.get $t0
     i64.const 7
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[std.rt_tests.stage_case.Choice]"
+    i64.store $heap offset=104
+    local.get $t0
+    i32.const 72
+    i32.add
+    local.get $t0
+    i32.const 96
+    i32.add
+    call $"derive Eq for Choice.eq"
+    i32.eqz
+    if
+      local.get $t0
+      i32.load $heap offset=72
+      local.get $t0
+      i32.load $heap offset=76
+      local.get $t0
+      i32.load $heap offset=80
+      local.get $t0
+      i64.load $heap offset=80
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=72
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=76
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=80
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=80
+      local.get $t0
+      i32.load $heap offset=96
+      local.get $t0
+      i32.load $heap offset=100
+      local.get $t0
+      i32.load $heap offset=104
+      local.get $t0
+      i64.load $heap offset=104
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=96
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=100
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=104
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=104
+      i32.const 16 ;; &""
+      i32.const 0
+      i32.const 7
+      call_indirect $table0 (param i32 i32 i32 i64 i32 i32 i32 i64 i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap offset=96
+    local.tee $actual.1
+    local.get $t0
+    i32.load $heap offset=100
+    local.set $actual.0
+    local.get $t0
+    i32.load $heap offset=104
+    local.set $t1
+    local.get $t0
+    i64.load $heap offset=104
+    local.set $actual
+    i32.const 1
+    i32.lt_u
+    if
+      local.get $actual.1
+      local.get $actual.0
+      local.get $t1
+      local.get $actual
+      call $"release_value[std.rt_tests.stage_case.Choice]"
+    end
+    local.get $t0
+    i32.load $heap offset=72
+    local.tee $actual.1
+    local.get $t0
+    i32.load $heap offset=76
+    local.set $actual.0
+    local.get $t0
+    i32.load $heap offset=80
+    local.set $t1
+    local.get $t0
+    i64.load $heap offset=80
+    local.set $actual
+    i32.const 1
+    i32.lt_u
+    if
+      local.get $actual.1
+      local.get $actual.0
+      local.get $t1
+      local.get $actual
+      call $"release_value[std.rt_tests.stage_case.Choice]"
+    end
     ;; 44 |     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
     i32.const 512 ;; &"pair"
     i32.const 4
-    local.set $value
-    local.set $t2
+    local.set $actual.1
+    local.set $actual.0
     block
       block
         i64.const 9
-        local.set $t1
+        local.set $actual
         br 1
       end
       unreachable
     end
-    local.get $t1
-    local.get $t2
-    local.get $value
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
+    local.get $t0
+    local.get $actual
+    i64.store $heap offset=32
+    local.get $t0
+    local.get $actual.0
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $actual.1
+    i32.store $heap offset=28
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=40
+    local.get $t0
     i64.const 9
+    i64.store $heap offset=56
+    local.get $t0
     i32.const 512 ;; &"pair"
+    i32.store $heap offset=48
+    local.get $t0
     i32.const 4
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[(i64, string)]"
+    i32.store $heap offset=52
+    local.get $t0
+    i32.const 24
+    i32.add
+    local.get $t0
+    i32.const 48
+    i32.add
+    call $"impl[T < Tuple] Eq for T by Structure.eq[(i64, string)]"
+    i32.eqz
+    if
+      local.get $t0
+      i64.load $heap offset=32
+      local.get $t0
+      i32.load $heap offset=24
+      local.get $t0
+      i32.load $heap offset=28
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=32
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=24
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=28
+      local.get $t0
+      i64.load $heap offset=56
+      local.get $t0
+      i32.load $heap offset=48
+      local.get $t0
+      i32.load $heap offset=52
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=56
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=48
+      local.get $t0
+      i32.const 0
+      i32.store $heap offset=52
+      i32.const 16 ;; &""
+      i32.const 0
+      i32.const 8
+      call_indirect $table0 (param i64 i32 i32 i64 i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap offset=48
+    local.tee $actual.1
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $actual.1
+      call $rt:release_ref
+    end
+    local.get $t0
+    i32.load $heap offset=24
+    local.tee $actual.1
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $actual.1
+      call $rt:release_ref
+    end
     ;; 45 |     assert_equal(callback(.Some(fn() -> i64: 11))(), 11)
     i32.const 368 ;; &vtable[main#1]
-    local.set $value
+    local.set $actual.1
     block
       block
         br 1
       end
       unreachable
     end
-    local.get $value
+    local.get $actual.1
     i32.const 0
-    local.get $value
+    local.get $actual.1
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i64)
+    local.tee $actual
     i64.const 11
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[i64]"
+    i64.eq
+    i32.eqz
+    if
+      local.get $actual
+      i64.const 11
+      i32.const 16 ;; &""
+      i32.const 0
+      i32.const 5
+      call_indirect $table0 (param i64 i64 i32 i32)
+      unreachable
+    end
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     local.get $t0
     i64.const 0
@@ -1491,10 +1720,19 @@
     end
     local.get $t0
     i64.load $heap
+    local.tee $actual
     i64.const 13
-    i32.const 16 ;; &""
-    i32.const 0
-    call $"check_equal[i64]"
+    i64.eq
+    i32.eqz
+    if
+      local.get $actual
+      i64.const 13
+      i32.const 16 ;; &""
+      i32.const 0
+      i32.const 5
+      call_indirect $table0 (param i64 i64 i32 i32)
+      unreachable
+    end
     ;; 48 |     _ := scalar(.None)
     block
       i32.const 516 ;; &"integer-overflow"
@@ -1507,7 +1745,7 @@
     end
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     local.get $t0
-    i32.const 16 ;; &""
+    i32.const 112
     i32.add
     global.set $stack
   )

@@ -287,6 +287,8 @@ pub fn read_effects(r: &mut Reader) -> EffectFacts:
 ## settings.
 pub struct Known:
     pub copy_trait: u32 = NONE
+    pub clone_trait: u32 = NONE
+    pub structure: u32 = NONE
     pub index_method: u32 = NONE
     pub into_iter: u32 = NONE
     pub next: u32 = NONE
@@ -307,6 +309,8 @@ pub fn read_known(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut
     t := read_told(r, pool, paths, told)?
     let mut known = Known {
         copy_trait: t.def_or_none(r.u32())?,
+        clone_trait: t.def_or_none(r.u32())?,
+        structure: t.def_or_none(r.u32())?,
         index_method: t.def_or_none(r.u32())?,
         into_iter: t.def_or_none(r.u32())?,
         next: t.def_or_none(r.u32())?,

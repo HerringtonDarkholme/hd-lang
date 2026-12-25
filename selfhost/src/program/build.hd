@@ -55,6 +55,7 @@ pub struct Build:
     buffer: *mut (u32?)
     bodies: *mut Map[u32, Kept[(*Hashed)?]]
     effects: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[EffectFacts]]
+    streams: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[(bool, u64)?]]
     callers: *mut Map[u32, Kept[u32]]
     guards: *mut Map[u32, Kept[bool]]
     writes: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[bool]]
@@ -88,6 +89,7 @@ pub fn new_build(asker: *mut dyn Asker, whole: bool, wasm64: bool) -> Build:
         buffer: box(.None),
         bodies: box({}),
         effects: box({}),
+        streams: box({}),
         callers: box({}),
         guards: box({}),
         writes: box({}),
@@ -391,6 +393,21 @@ impl Build:
         found := read_effects(&mut r)
         self.keep(self.effects, key, found, &r, note, "effects the driver does not know")
 
+    ## Whether a call of `c` appends its text argument, and the parameters it
+    ## appends through, where the solved summary of its body says.
+    pub fn stream(&self, c: &Callee) -> (bool, u64)?:
+        key := callee_key(c)
+        match self.kept(self.streams, &key):
+            .Some(known) => return known
+            .None => pass
+        let mut tables = self.tables()
+        let .Some(words) = self.callee_words(&mut tables, c) else:
+            self.decline("a callee with no wire form")
+            return .None
+        let (mut r, note) = self.ask("stream", &tables, &words)
+        let found: (bool, u64)? = if r.u8() != 0: .Some((r.u8() != 0, r.u64())) else: .None
+        self.keep(self.streams, key, found, &r, note, "a summary the driver does not know")
+
     ## Whether `def` gives back a guard of its caller's: one byte. It reads
     ## `def`'s body, which no declaration of it does, so an edit there builds
     ## again only the bodies that ask.
@@ -607,6 +624,16 @@ impl Build:
     ## are `origin`'s row, then the callee's. After the body: tables, the
     ## arguments' row, and 0, 1 or 2 for a walk, a build or a description.
     pub fn supplied(&self, origin: u32, c: &Callee) -> Supplied?:
+        # Only the three methods of `Structure` on a closed type have one.
+        let .TraitMethod(trait_, method, self_ty, _, _, _) = c else:
+            return .None
+        pool := &*self.pool
+        open := pool.has_param(self_ty) || pool.has_assoc(self_ty) || pool.has_opaque(self_ty)
+        if trait_ != self.known.structure || open:
+            return .None
+        name := self.paths.segment(method)
+        if name != "walk" && name != "build" && name != "describe":
+            return .None
         let mut tables = self.tables()
         let mut words = [tables.def(&*self.paths, origin)]
         let .Some(callee) = self.callee_words(&mut tables, c) else:

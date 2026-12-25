@@ -29,7 +29,7 @@ use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 use hd_mono::ProgramEnv;
 use hd_mono::layout::LayoutEnv as _;
-use hd_opt::cleanup::{Cleanup, CleanupEnv};
+use hd_opt::cleanup::CleanupEnv;
 use hd_opt::inline::{InlineHint, OptEnv};
 use hd_opt::passes::flags;
 use hd_opt::steps::{Input::Flag, Input::Release, Step, fact};
@@ -44,6 +44,7 @@ use hd_types::solver::{
 };
 use hd_types::{InternPool, Ty, TyData, TyList};
 
+use super::opt_stage::Shared;
 use super::{Env, LazyBody, ProgramTables, Run, lock};
 
 /// One actually visited type projection: field `field` of type `ty`, of
@@ -579,20 +580,6 @@ impl hd_opt::prove::Cx for Env<'_> {
 }
 
 impl Env<'_> {
-    /// `hd_opt::clone_copy` of `body`, recorded.
-    fn clone_copy(&self, body: &mut Body) -> bool {
-        let clone = self.run.known.clone;
-        hd_tir::replay::pass(
-            || Some(self.tables()),
-            "clone_copy",
-            body,
-            |body, rec| {
-                rec.given("clone", clone);
-                hd_opt::clone_copy::run(body, clone)
-            },
-        )
-    }
-
     /// The run's tables, by which a recording of a pass names its ids
     /// (`hd_tir::replay`).
     pub(super) fn tables(&self) -> hd_tir::replay::Names<'_> {
@@ -2838,7 +2825,8 @@ impl OptEnv for Env<'_> {
         // No `decided`: only a derived copy takes the structure and facts
         // folds (`OptEnv::prepare_copy`), and only in a pipeline with
         // `const_fold`, whose fold runs whether or not they decided.
-        self.clean(copy, Cleanup::Copy { inlined }, hash).ok()
+        let _ = (copy, inlined, hash);
+        None
     }
 
     fn clean_copy(&self, copy: &mut Body) {
@@ -3886,15 +3874,15 @@ impl Env<'_> {
             return Ok(None);
         }
         let ids = (k.list, k.index, k.option);
-        let Some((body, hash)) =
+        let Some((mut body, hash)) =
             hd_opt::cleanup::fact_find_tir(self, def, args, slot, by_value, ids).transpose()?
         else {
             return Ok(None);
         };
         // Collection supplies this instance after learning the literal fact
         // slot. It still needs the same passes as any instantiated body.
-        let (body, _) = hd_layout::cached_for_run(self.run.layout_key, || {
-            self.finish_instance(body, args, hash)
+        hd_layout::cached_for_run(self.run.layout_key, || {
+            self.fold_and_inline(&mut body, args, hash, Shared::None)
         })?;
         Ok(Some(body))
     }
@@ -4051,72 +4039,6 @@ impl Env<'_> {
             body: std::sync::Arc::new(body),
             concrete,
         }
-    }
-
-    /// The folds and inlining a body takes before the ownership passes,
-    /// for an item's own body and for one instance's
-    /// (`ProgramEnv::instance_body`) alike: generated structure walks,
-    /// then, in release, declaration facts and the constants they decide,
-    /// then the inliner, then, where generated structure or facts folded or the pipeline holds
-    /// `const_fold`, the decisions the result's own values decide (an
-    /// inlined trait method's constant among them, #1518). The result's
-    /// hash: the fold is a function of the inlined body and the pipeline,
-    /// whose hash every code key carries.
-    ///
-    /// # Errors
-    /// A compiler bug: scalar replacement's splice refused the body.
-    pub(super) fn fold_and_inline(
-        &self,
-        body: &mut Body,
-        args: TyList,
-        hash: Hash128,
-    ) -> StageResult<Hash128> {
-        hd_opt::inline::rechoose_closed(self, body);
-        self.promote_inputs(body)
-            .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-        // A `Copy` type's builtin `clone` is its copy, a read the
-        // ownership passes count as they count `let x = y`, never a call
-        // (`ref.clone.copy`). Before the inliner, so a copied callee has
-        // its reads too.
-        let clone_read = self.clone_copy(body);
-        let streamed_hash = if self.run.gates.runs(Step::StreamPieces) {
-            self.stream_pieces(body, hash)
-                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
-        } else {
-            None
-        };
-        let streamed = streamed_hash.is_some();
-        let hash = streamed_hash.unwrap_or(hash);
-        let structure = hd_opt::structure_specialize::specialize_calls(self, body, hash);
-        let facts = hd_opt::fact_specialize::specialize_calls(self, body, structure);
-        // Generated structure accessors and declaration facts can both
-        // expose constant decisions before the general folding pipeline.
-        let decided = facts != hash;
-        // A copied structure traversal is an inlined body like any other.
-        let walk_copied = structure != hash;
-        // A selected hook can expose new builtin copies. Visit the
-        // resulting body once, before ordinary call inlining.
-        let clone_read = (self.run.gates.runs_on(
-            Step::CloneCopyWalk,
-            fact::of(&[(walk_copied, fact::WALK_COPIED)]),
-        ) && self.clone_copy(body))
-            || clone_read;
-        let inlined_hash = self.inline(body, args, facts)?;
-        let inlined = streamed || walk_copied || inlined_hash != facts;
-        // Inlining substitutes a known handle for a callee's parameter, so
-        // a lookup the callee made is now foldable here (#3337).
-        let hash = if inlined_hash == facts {
-            inlined_hash
-        } else {
-            hd_opt::fact_specialize::specialize_calls(self, body, inlined_hash)
-        };
-        let decided = decided || hash != inlined_hash;
-        let cleanup = Cleanup::Instance {
-            inlined,
-            decided,
-            clone_read,
-        };
-        self.clean(body, cleanup, hash)
     }
 
     /// Instance `(def, args)` as collection keys it ([`Node`]).
@@ -4421,40 +4343,23 @@ impl Env<'_> {
             // checker roots its own (`Env::owned_generated`).
             Self::root(&mut body, None);
         }
-        let hash = if walk || OptEnv::generated_structure_walk(self, def) {
-            hd_opt::structure_specialize::specialize_shared_walk(self, &mut body, hash)
-        } else if supplied.as_ref().is_some_and(|(_, at)| {
-            *at == 0
-                && self
-                    .run
-                    .names()
-                    .paths
-                    .segment(hd_base::PathId::from_raw(def.raw()))
-                    == "build"
-        }) || OptEnv::generated_structure_build(self, def)
-        {
-            hd_opt::structure_specialize::specialize_shared_build(self, &mut body, hash)
-        } else {
-            hash
+        let builds = || {
+            let names = self.run.names();
+            names.paths.segment(hd_base::PathId::from_raw(def.raw())) == "build"
         };
-        self.finish_instance(body, args, hash).map(Some)
-    }
-
-    /// Process one concrete body, whether instantiated from a template or
-    /// synthesized during collection. The caller supplies the layout cache.
-    fn finish_instance(
-        &self,
-        mut body: Body,
-        args: TyList,
-        hash: Hash128,
-    ) -> StageResult<(Body, Hash128)> {
-        // The instance's own capture modes, before the inliner records
-        // the shared ones (`hd_tir::own::copy_captures`).
-        if args != TyList::EMPTY {
-            hd_tir::own::copy_captures(&mut body, self);
-        }
-        let hash = self.fold_and_inline(&mut body, args, hash)?;
-        Ok((body, hash))
+        let shared = if walk || OptEnv::generated_structure_walk(self, def) {
+            Shared::Walk
+        } else if supplied
+            .as_ref()
+            .is_some_and(|(_, at)| *at == 0 && builds())
+            || OptEnv::generated_structure_build(self, def)
+        {
+            Shared::Build
+        } else {
+            Shared::None
+        };
+        let hash = self.fold_and_inline(&mut body, args, hash, shared)?;
+        Ok(Some((body, hash)))
     }
 
     /// Generic instance `node`'s body after the passes
@@ -5315,7 +5220,7 @@ impl Run<'_> {
             // As in `Env::inlined_instance`: each layout once per run.
             let hash = hd_layout::cached_for_run(self.layout_key, || {
                 let _span = super::phase("collect: inline");
-                env.fold_and_inline(&mut body, TyList::EMPTY, hash)
+                env.fold_and_inline(&mut body, TyList::EMPTY, hash, Shared::None)
             })?;
             if self.summaries.is_none() {
                 return env.own_inlined(body, hash, TyList::EMPTY);

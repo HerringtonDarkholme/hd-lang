@@ -32,7 +32,6 @@ use std::sync::{Mutex, PoisonError};
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
 use hd_base::{Hash128, NotImplemented, SliceSort as _, Stage, StageResult, WasmTarget};
-use hd_opt::cleanup::Cleanup;
 use hd_opt::inline::{CopyReads, OptEnv};
 use hd_tir::ir::Body;
 use hd_types::wire::{TableWriter, Tables, Told};
@@ -42,11 +41,19 @@ use super::Env;
 use super::selfhost::{self, Front, Given};
 
 /// What a job asks for (`pkg.program.job`).
-const CLEAN: u8 = 0;
-const INLINE_CALLS: u8 = 1;
-pub(super) const OWN: u8 = 2;
-pub(super) const KEPT: u8 = 3;
-pub(super) const VERIFY: u8 = 4;
+const INSTANCE: u8 = 0;
+pub(super) const OWN: u8 = 1;
+pub(super) const KEPT: u8 = 2;
+pub(super) const VERIFY: u8 = 3;
+
+/// Which traversal every caller of an instance shares, whose hooks the stage
+/// copies into it first.
+#[derive(Clone, Copy)]
+pub(super) enum Shared {
+    None = 0,
+    Walk = 1,
+    Build = 2,
+}
 
 /// The instances of one run, each kept between jobs with what it was told.
 /// One is taken per running job, so there are as many as threads that
@@ -142,50 +149,29 @@ fn broken(body: &mut Body) -> Option<(u8, String)> {
 }
 
 impl Env<'_> {
-    /// Cleans an inlined copy or an instance.
+    /// The folds and inlining a body takes before the ownership passes, for
+    /// an item's own body and for one instance's (`ProgramEnv::instance_body`)
+    /// alike, in the order `pkg.opt.stage` gives. `args` are the instance's.
+    /// One with arguments takes its own capture modes first.
+    /// The result's hash: the fold is a function of the bodies it reads, whose
+    /// hashes go into it, and of the pipeline, whose hash every code key
+    /// carries.
     ///
     /// # Errors
-    /// The cleanup refused the body, the stage failed, or it gave a body
-    /// that breaks an invariant its input held: each is a compiler bug.
-    pub(super) fn clean(
-        &self,
-        body: &mut Body,
-        cleanup: Cleanup,
-        hash: Hash128,
-    ) -> StageResult<Hash128> {
-        let (instance, inlined, decided, clone_read) = match cleanup {
-            Cleanup::Instance {
-                inlined,
-                decided,
-                clone_read,
-            } => (true, inlined, decided, clone_read),
-            Cleanup::Copy { inlined } => (false, inlined, false, false),
-        };
-        let job = |body: &Body, w: &mut Message<'_>| {
-            w.u8(CLEAN);
-            for on in [instance, inlined, decided, clone_read] {
-                w.u8(u8::from(on));
-            }
-            w.hash(hash);
-            self.tell_body(body, w)
-        };
-        Ok(self.stage(body, job, |_, _| Some(()))?.0)
-    }
-
-    /// Copies each call of a small function in `body`, `args`' instance,
-    /// into it.
-    ///
-    /// # Errors
-    /// [`Self::clean`]'s.
-    pub(super) fn inline(
+    /// A pass refused the body, the stage failed, or it gave a body that
+    /// breaks an invariant its input held: each is a compiler bug.
+    pub(super) fn fold_and_inline(
         &self,
         body: &mut Body,
         args: TyList,
         hash: Hash128,
+        shared: Shared,
     ) -> StageResult<Hash128> {
         let job = |body: &Body, w: &mut Message<'_>| {
-            w.u8(INLINE_CALLS);
+            w.u8(INSTANCE);
             w.hash(hash);
+            w.u8(shared as u8);
+            w.u8(u8::from(args != TyList::EMPTY));
             self.tell_body(body, w)?;
             (self.write_list(args, w)).ok_or_else(|| "its arguments have no wire form".to_owned())
         };

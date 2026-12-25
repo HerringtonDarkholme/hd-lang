@@ -358,7 +358,7 @@ fn through_ptr(items: *mut List[string], s: string) -> fn() -> void:
 >   %19 = Scope %18 [] : usize
 >   %20 = Read copy [$4] : usize
 >   %21 = Prim Le [%19 %20] : bool
->   %22 = Read borrow [$2] : *mut List[string]
+>   %22 = Read borrow [$2] : &mut List[string]
 >   %23 = Read copy [$4] : usize
 >   %24 = Store [$7] %23 : ()
 >   %25 = Block - : ()
