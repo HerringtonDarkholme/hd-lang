@@ -255,6 +255,42 @@ tests:
         # `ref.move.out-of-place`.
         assert_equal(defaults("fn f[T](a: T, b: T = a) -> i32:\n    1\n"), ["move-out-of-place"])
 
+    it("holds in what outlives the call only what the parameter's type names"):
+        head := "struct P:\n    n: i32\n\nlet ONE: P = P { n: 1 }\n\nlet mut VAR: P = P { n: 1 }\n\n"
+        for (source, want) in [
+            ("fn f['a](a: &'a P, b: &'a P = a) -> &'a P:\n    b\n", "taken"),
+            ("fn f['a](a: &'a P, b: &'a P = &ONE) -> &'a P:\n    b\n", "taken"),
+            ("fn f['a](a: &'a P, b: &'a P = &VAR) -> &'a P:\n    b\n", "local-reference-escapes"),
+            # The signature says that it makes one.
+            ("fn f['a](a: &'a P, b: &'a P = &P { n: 2 }) -> &'a P:\n    b\n", "taken"),
+            (
+                "fn f['a, 'b](a: &'a P, c: &'b P, b: &'a P = c) -> &'a P:\n    b\n",
+                "local-reference-escapes",
+            ),
+            # Only the call reads it.
+            ("fn f(a: &P, c: &P, b: &P = c) -> i32:\n    b.n\n", "taken"),
+            ("fn f(a: i32, b: &i32 = &a) -> i32:\n    *b\n", "taken"),
+            ("fn f(a: i32, b: &i32 = &a) -> &i32:\n    b\n", "local-reference-escapes"),
+            # `ref.excl.move`, `ref.excl.args`.
+            ("fn f[T](a: T, b: &T = &a) -> i32:\n    1\n", "conflicting-access"),
+            ("fn f(a: &mut P, b: &P = a) -> i32:\n    b.n\n", "conflicting-access"),
+            ("fn f(a: &mut P, b: &i32 = &a.n) -> i32:\n    *b\n", "conflicting-access"),
+            (
+                "struct V['a]:\n    m: &'a mut P\n\nfn f(a: &V, b: &i32 = &a.m.n) -> i32:\n    *b\n",
+                "taken",
+            ),
+            (
+                "fn f(a: i32, b: &i32 = if a > 1:\n    x := a\n    &x\nelse: &3) -> i32:\n    *b\n",
+                "local-reference-outlives-local",
+            ),
+            ("struct S['a]:\n    at: &'a P = &ONE\n", "taken"),
+            ("struct S['a]:\n    at: &'a P = &P { n: 2 }\n", "taken"),
+            ("struct S['a]:\n    at: &'a P = &VAR\n", "local-reference-escapes"),
+        ]:
+            got := defaults("$head$source")
+            said := if got[0].starts_with("l") && !got[0].starts_with("local"): "taken" else: got[0]
+            assert_equal(said, want, reason=source)
+
     it("has the parameters of a method and of its block in scope"):
         assert_equal(
             defaults(

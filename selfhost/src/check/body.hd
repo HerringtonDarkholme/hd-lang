@@ -6798,10 +6798,7 @@ impl Ck:
                 args := ck.names.pool.list_items(ck.b.body.extra[at])
                 let mut closed: List[u32] = []
                 for a in args:
-                    z := ck.zonk(a)?
-                    if tag == DEFAULT_CALL && ck.names.pool.ref_slots(z) != 0:
-                        return .Err("local reference type")
-                    closed.push(z)
+                    closed.push(ck.zonk(a)?)
                 ck.b.body.extra[at] = ck.names.pool.list(&closed)
                 if through && ck.b.body.extra[from + 5] == CHOICE_BUILTIN:
                     node := usize(ck.b.body.syn[i])
