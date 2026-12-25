@@ -194,6 +194,8 @@ impl Owning:
 
     # The parts of a value of `t` at `variant`, and those of its drop.
     fn parts_of(&self, t: u32, variant: u32?) -> (List[u32]?, List[u32]?):
+        if t == POISON:
+            return (.Some([]), .Some([]))
         build := &self.build
         key := (t, variant.unwrap_or(NONE))
         match build.kept(self.kept.parts, &key):
@@ -223,6 +225,8 @@ impl Owning:
     # One word about `a` and `b`: bit 0 for a widening of a trait value, bit
     # 1 for a counted reference lent as a local one.
     fn pair(&self, a: u32, b: u32) -> u32:
+        if a == POISON || b == POISON:
+            return 0
         build := &self.build
         match build.kept(self.kept.pairs, &(a, b)):
             .Some(known) => return known
@@ -240,6 +244,8 @@ impl Owning:
     # Input `k` of `n` of a function value of type `t`: bit 0 for one lent,
     # bit 1 for one whose counts the caller keeps.
     fn input(&self, t: u32, k: usize, n: usize) -> u32:
+        if t == POISON:
+            return 0
         build := &self.build
         key := (t, u32(k), u32(n))
         match build.kept(self.kept.values, &key):
@@ -255,6 +261,8 @@ impl Owning:
 
     # Field `k` of `t` in its layout, and the largest value it can hold.
     fn laid(&self, t: u32, k: u32) -> (u32?, u64?):
+        if t == POISON:
+            return (.None, .None)
         build := &self.build
         key := (t, k)
         match build.kept(self.kept.fields, &key):
@@ -708,6 +716,12 @@ tests:
         assert(!OwnCx.counted(&job, POISON) && !OwnCx.tracked(&job, POISON))
         assert(!Proof.tracked(&job, POISON) && !job.release_effect(POISON))
         assert(job.copies(POISON) == .Yes && !job.trait_value(POISON))
+        assert_equal(job.parts(POISON, .None), .Some([]))
+        assert_equal(job.drop_parts(POISON, .None), .Some([]))
+        assert(!job.trait_value_widens(POISON, u32(U32)) && !job.lends(u32(U32), POISON))
+        assert(!job.function_lends_counts(POISON, 0, 1))
+        assert_equal(job.field(POISON, 0), .None)
+        assert_equal(build.part(POISON, NONE, 0), NONE)
         assert_equal(driver.asked, 0)
         assert_equal(build.take_declined(), "")
 

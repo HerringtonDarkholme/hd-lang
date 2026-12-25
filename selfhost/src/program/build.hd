@@ -201,6 +201,8 @@ impl Build:
 
     ## The type of field `field` of `t`, at `variant` or `NONE`, else `NONE`.
     pub fn part(&self, t: u32, variant: u32, field: u32) -> u32:
+        if t == POISON:
+            return NONE
         key := (t, variant, field)
         let mut parts = self.parts
         match parts.get(&key):
