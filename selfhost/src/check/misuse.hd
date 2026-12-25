@@ -257,3 +257,20 @@ tests:
             first("fn add(a: i32, b: i32) -> i32: a\n\nfn f(v: (i32, i32, i32)) -> i32:\n    add(v...)\n"),
             "4 type-mismatch: in spread: the remaining inputs are 2 values, found (i32, i32, i32)",
         )
+
+    it("reports a field of a type parameter, of a number's literal, of a function"):
+        for (source, says) in [
+            ("fn f[T](t: T) -> void:\n    _ := t.label\n", "2 unknown-field: no field `label` on T"),
+            ("fn f() -> void:\n    let mut n = 5\n    n.y = 1\n", "3 unknown-field: no field `y` on an integer literal"),
+            ("fn f(g: fn() -> i32) -> void:\n    _ := g.inputs\n", "2 unknown-field: no field `inputs` on fn() -> i32"),
+        ]:
+            assert_equal(first(source), says, reason=source)
+
+    it("reports a callee or a spread operand whose type is not known"):
+        make := "fn make[T]() -> T:\n    panic(\"\")\n\nfn add(a: i32, b: i32) -> i32: a\n\n"
+        for (body, says) in [
+            ("f := make()\n    f(1)", "8 cannot-infer-type: the type of the callee is not known where the call stands"),
+            ("add(make()...)", "7 cannot-infer-type: the type of the spread operand is not known where it stands"),
+            ("g := make::[i32]\n    g()", ""),
+        ]:
+            assert_equal(first("${make}fn f() -> void:\n    $body\n"), says, reason=body)

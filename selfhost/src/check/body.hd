@@ -3203,6 +3203,13 @@ impl Ck:
             .Fn(_, _, _, _, _, _) =>
                 no_field(self, t, text, n)
                 .Ok((0, POISON))
+            # A type parameter has no fields, and a number's literal has none.
+            .Param(_, _) if !self.m.bounds.is_broken(t) =>
+                no_field(self, t, text, n)
+                .Ok((0, POISON))
+            .Infer(_) if self.class(t) != GENERAL =>
+                no_field(self, t, text, n)
+                .Ok((0, POISON))
             _ if spoiled(self, t) => .Ok((0, POISON))
             _ => .Err("field")
 

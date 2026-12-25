@@ -9,6 +9,7 @@
 ## Cost: a visit an argument, and for a named one or a spread the
 ## parameters.
 use pkg.check.body.{Ck, Declined, Member}
+use pkg.check.callable.unknown
 use pkg.check.closures.{bounded, wanted}
 use pkg.check.lends.Lent
 use pkg.check.localfn.local_default
@@ -330,7 +331,15 @@ pub fn spread(
     e := ck.parts(whole)[0]
     let (r, t0) = ck.expr(e, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
-    if ck.shallow(t) == NEVER || ck.is_open(t):
+    if ck.shallow(t) == NEVER:
+        return .Err("spread of an unknown type")
+    # `expr.call.spread.unknown`
+    if unknown(ck, t):
+        says := "the type of the spread operand is not known where it stands"
+        report(ck, "cannot-infer-type", e, says)
+        lost := error_value(ck, e)._0
+        return .Ok([for _ in types => lost])
+    if ck.is_open(t):
         return .Err("spread of an unknown type")
     let .Some((fixed, rest)) = ck.names.pool.product_parts(t) else:
         if ck.names.pool.sole_arg(t, ck.names.known.list).is_none():

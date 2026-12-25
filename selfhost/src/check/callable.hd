@@ -18,6 +18,7 @@ use pkg.syntax.kind.{
 use pkg.syntax.token.EQ
 use pkg.types.canon.TraitRef
 use pkg.types.pool.{EMPTY_LIST, NEVER, VOID}
+use pkg.types.unify.GENERAL
 
 ## `f()` for a value `f` that is no function (`Ck::apply_call`).
 pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
@@ -30,7 +31,14 @@ pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result
             break
         t = inner
         through = true
-    if t == NEVER || t == VOID || ck.is_open(t):
+    if t == NEVER || t == VOID:
+        return .Err("call of a value that is no function")
+    # `expr.call.callee-unknown`: a call does not infer its callee's type.
+    if unknown(ck, t):
+        says := "the type of the callee is not known where the call stands"
+        report(ck, "cannot-infer-type", ck.parts(n)[0], says)
+        return .Ok(error_value(ck, n))
+    if ck.is_open(t):
         return .Err("call of a value that is no function")
     apply := ck.names.item("std.ops", "Apply")
     if ck.m.u.item(apply).is_none():
@@ -49,6 +57,14 @@ pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result
         return .Ok(error_value(ck, n))
     made := trait_call(ck, apply, "apply", (f._0, t), &[], n)?
     .Ok((made.value, made.ty))
+
+## Whether the solved type `t` is a variable that nothing has solved or
+## narrowed: a type that is not known.
+pub fn unknown(ck: &mut Ck, t: u32) -> bool:
+    solved := ck.infer.resolve(&mut ck.names.pool, t)
+    match ck.names.pool.get(solved):
+        .Infer(_) => ck.class(solved) == GENERAL
+        _ => false
 
 # Whether the solved type `t` is a function's.
 fn is_function(ck: &mut Ck, t: u32) -> bool:
