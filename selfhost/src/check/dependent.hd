@@ -20,7 +20,7 @@ use pkg.check.deps.gen.{Facts, Gen, Results, Static, direct}
 use pkg.check.deps.layout.{SlotCounts, Layouts, layouts, referent}
 use pkg.check.deps.path.{Named, own_paths}
 use pkg.check.deps.place.{Path, Places, is_mut}
-use pkg.check.deps.regions.{ERASED, MARKED, STATIC_PARAM, STATIC_PROOF, TOP_LEVEL}
+use pkg.check.deps.regions.{ERASED, MARKED, STATIC_PARAM, STATIC_PROOF, STATIC_VALUE, TOP_LEVEL}
 use pkg.check.deps.run_loans.{no_loans, run_loans, runtime_sites}
 use pkg.check.deps.sig.{ANY, DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig}
 use pkg.check.deps.words.{Row, Words, lifetime_names}
@@ -47,7 +47,9 @@ use pkg.tir.body.{
 use pkg.tir.loans.Loans
 use pkg.tir.slots.taken
 use pkg.tir.tag.{
+    AWAIT,
     BLOCK,
+    CALL,
     CALL_VALUE,
     CLOSURE,
     DEFAULT_CALL,
@@ -312,6 +314,26 @@ fn annotated(ck: &Ck, ls: &mut Layouts) -> Map[u32, List[u32]]:
             out[p] = ids
     out
 
+# By call, the type arguments it writes with `'static` in them. Cost: each
+# instruction once.
+fn written_static(ck: &Ck) -> Result[Map[u32, List[(usize, List[usize])]], Declined]:
+    let mut out: Map[u32, List[(usize, List[usize])]] = {}
+    let mut used: Set[usize] = Set::new()
+    b := &ck.b.body
+    for i in 0..b.len():
+        if b.tags[i] != CALL && b.tags[i] != AWAIT:
+            continue
+        if b.syn[i] == NONE:
+            continue
+        list := ck.type_list(usize(b.syn[i]))
+        for places in ck.static_args.get(&list):
+            out[word(i)] = places.clone()
+            _ := used.insert(list)
+    # Any other form does not say which of its values such an argument types.
+    if used.len() != ck.static_args.len():
+        return .Err("lifetime in a type")
+    .Ok(out)
+
 # What the proofs of the body's bounds ask to be `'static`
 # (`ref.generic.static.impl`): the bounds of each call go to `calls`, and the
 # slots of each value made or converted by one come back.
@@ -420,6 +442,9 @@ pub fn dependent(
     ls := box(layouts(ck.m.u, ck.names.known.suspend))
     let mut calls = Calls::new(fn_values(ck, &mut *ls, root)?, ck.m.bounds.prover())
     calls.bounds = ck.fn_bounds.clone()
+    let mut static_locals: List[(u32, List[usize])] = []
+    if !ck.static_args.is_empty():
+        calls.written = written_static(ck)?
     let mut statics = proved(ck, &mut *ls, &mut calls, &markers)?
     let mut waiting: Set[u32] = Set::new()
     for x in &statics:
@@ -466,6 +491,14 @@ pub fn dependent(
         if !is_const(v):
             slots := [for k in 0..ls.count(b.ty[usize(v)]) => k]
             statics.push(Static { value: v, slots, cat: ERASED })
+    for (v, places) in &ck.static_values:
+        if !is_const(v):
+            at := ls.of(b.ty[usize(v)]).written_slots()
+            slots := [for k in places if *k < at.len() => at[*k]]
+            statics.push(Static { value: v, slots, cat: STATIC_VALUE })
+    for (l, places) in &ck.static_locals:
+        at := ls.of(b.local_ty[usize(l)]).written_slots()
+        static_locals.push((l, [for k in places if *k < at.len() => at[*k]]))
     if !returns && !found.keeps && !lends && found.closures.is_empty() && statics.is_empty():
         return .Ok(no_loans())
     let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
@@ -574,6 +607,7 @@ pub fn dependent(
         changing: changing(ck),
         kept_captures: ck.kept_captures.clone(),
         statics,
+        static_locals,
         annotated: annotated(ck, &mut *ls),
     }
     let mut results: List[Results] = []
@@ -719,6 +753,9 @@ struct Own['a]:
     at: &'a User = &User { name: +1, age: 2 }
 
 """
+
+# What the tests of `'static` in a body's types use besides `HEAD`.
+let ORIGIN: string = "let origin = User { name: 1, age: 2 }\n\ntype Fixed = &'static User\n\ntype With[T] = (T, &'static User)\n\nfn set[T](to: &mut T, x: T) -> void: *to = x\n\nfn two[T](x: T, y: T) -> void: pass\n\n"
 
 # A trait of a struct that may hold a reference.
 let SAVED: string = "trait Saved:\n    fn number(&self) -> i32\n\nstruct Held[T]:\n    value: T\n\nimpl[T] Saved for Held[T]:\n    fn number(&self) -> i32: 7\n\n"
@@ -1312,6 +1349,143 @@ tests:
                 (
                     "ref.dep.return",
                     "${SAVED}fn f(u: &User) -> i32:\n    let view: &dyn Saved = &Held { value: u }\n    view.number()\n",
+                    "taken",
+                ),
+            ],
+        )
+
+    it("takes only a static reference where a body's type writes `'static`"):
+        judge(
+            [
+                (
+                    "ref.static.place",
+                    "${ORIGIN}fn f() -> void:\n    let p: &'static User = &origin\n    pass\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.literal",
+                    "${ORIGIN}fn f() -> void:\n    let mut p: &'static i32 = &1\n    p = &2\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${ORIGIN}fn f() -> void:\n    q := User { name: 1, age: 2 }\n    let p: &'static User = &q\n    pass\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    let p: &'static User = u\n    pass\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    let p: (i32, &'static User) = (1, u)\n    pass\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.source.error",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    let (p, _): (&'static User, i32) = (u, 1)\n    pass\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.form",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    let p: (&User, &'static User) = (u, &origin)\n    pass\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.form",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    let p: Fixed = u\n    pass\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.form",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    let p: With[&User] = (u, &origin)\n    pass\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.form",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    let p: With[&User] = (&origin, u)\n    pass\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.value",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    let mut p: &'static User = &origin\n    p = u\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.value",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    let mut p: (&'static User)? = .None\n    p = .Some(u)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.value",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    let mut p: &'static User = &origin\n    r := &mut p\n    *r = u\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.value",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    let mut p: &'static User = &origin\n    set(&mut p, u)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.value",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    let mut p: &'static User = &origin\n    set(&mut p, &origin)\n    two(p, u)\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.form",
+                    "${ORIGIN}fn f() -> void: two::[&'static User](&origin, &origin)\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.form",
+                    "${ORIGIN}fn f(u: &User) -> void: two::[&'static User](&origin, u)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.form",
+                    "${ORIGIN}fn f(u: &User) -> void: two::[(&'static User, &User)]((&origin, u), (&origin, u))\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.form",
+                    "${ORIGIN}fn f(u: &User) -> void: two::[(&'static User, &User)]((&origin, u), (u, u))\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.static.form",
+                    "${ORIGIN}fn f() -> void:\n    k := fn(x: &'static User) -> i32: x.age\n    _ := k(&origin)\n",
+                    "taken",
+                ),
+                (
+                    "ref.static.form",
+                    "${ORIGIN}fn f(u: &User) -> void:\n    k := fn(x: &'static User) -> i32: x.age\n    _ := k(u)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "ref.lifetime.not-yet.body",
+                    "${ORIGIN}fn f() -> void:\n    let k: fn(&'static User) -> i32 = fn(x): x.age\n    pass\n",
+                    "references-not-yet-checked",
+                ),
+            ],
+        )
+
+    it("follows the function value that a newtype wraps"):
+        judge(
+            [
+                (
+                    "fn.type.lifetime.call.written",
+                    "type Plain = fn(&User) -> i32\n\ntype Named(Plain)\n\nfn need(u: &'static User) -> i32: u.age\n\nfn age(u: &User) -> i32: u.age\n\nfn f(u: &User) -> i32:\n    c := Named(age)\n    Plain(c)(u)\n",
+                    "taken",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "type Plain = fn(&User) -> i32\n\ntype Named(Plain)\n\nfn need(u: &'static User) -> i32: u.age\n\nfn age(u: &User) -> i32: u.age\n\nfn f(u: &User) -> i32:\n    c := Named(need)\n    Plain(c)(u)\n",
+                    "static-reference-source",
+                ),
+                (
+                    "fn.type.lifetime.call.written",
+                    "type Plain = fn(&User) -> i32\n\ntype Named(Plain)\n\nfn need(u: &'static User) -> i32: u.age\n\nfn age(u: &User) -> i32: u.age\n\nfn f(c: Named, u: &User) -> i32: Plain(c)(u)\n",
                     "taken",
                 ),
             ],

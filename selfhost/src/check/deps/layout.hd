@@ -103,6 +103,15 @@ pub struct Layout:
     ## value with none; 0 when it may hold no origins.
     pub width: usize
 
+impl Layout:
+    ## The slots that the type's written references take, in their order:
+    ## those of `Pool.ref_slots`.
+    pub fn written_slots(&self) -> List[usize]:
+        [for k in 0..self.slots.len() if !self.slots[k].fun && !self.slots[k].whole && !self.slots[
+            k
+        ]
+            .hold => k]
+
 ## Which slot of a declared type a slot of its instance is ([`Layouts.line_up`]).
 @derive(Eq, Hash, Debug)
 pub enum Key:
