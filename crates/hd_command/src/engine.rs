@@ -1015,23 +1015,27 @@ pub(crate) const STAGE_ENGINE: EngineKind = if STAGES_ON_NODE {
     EngineKind::Wasmtime
 };
 
-/// The runner of the ported stages' programs, each its image's path. `dir`
-/// is where the Node host's modules may be written, and `unusable` hears why
-/// there is no Node to run them on.
+/// The runner of the ported stages' programs. `dir` is where the Node host's
+/// modules may be written, and `unusable` hears why there is no Node to run
+/// them on, or no image of one.
 pub(crate) fn stage_runner(
-    stages: &[(hd_stages::Program, &Path)],
+    images: Vec<(hd_stages::Program, crate::selfhost::Image)>,
     dir: &Path,
     unusable: fn(&str),
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
     if STAGES_ON_NODE {
+        let mut stages = Vec::new();
+        for (program, image) in &images {
+            stages.push((*program, image.file()?));
+        }
         return Ok(std::sync::Arc::new(hd_stages::node::NodeStages::new(
-            stages,
+            &stages,
             dir,
             crate::node::node_program(),
             unusable,
         )));
     }
-    wasmtime::stage_runner(stages)
+    Ok(wasmtime::stage_runner(images, unusable))
 }
 
 /// An instance of a tool's `program` that needs no file, which Node does.

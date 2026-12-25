@@ -81,7 +81,9 @@ pub fn step(em: &mut Em, t: u32, f: u32) -> Result[(u32, Part), string]:
             return .Ok((base, Part { first: 0, count: n, offset: 0 }))
         .None => pass
     m := em.link.cx.members(t)
-    .Ok((m.tys[usize(f)], m.parts[usize(f)]))
+    let .Some(ty) = m.tys.get(usize(f)) else:
+        return .Err("a field of a type with no layout")
+    .Ok((ty, m.parts[usize(f)]))
 
 ## The part of `t` that field path `path` reaches.
 pub fn fold(em: &mut Em, t: u32, path: &List[u32]) -> Result[(u32, Part), string]:

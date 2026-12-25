@@ -55,6 +55,10 @@ GRAPH := [
         manifest("hd_web", "[dependencies]\nhd_driver = { workspace = true }\n"),
     ),
     ("crates/README.md", "not a crate\n"),
+    (
+        "selfhost/STAGES",
+        "# a comment\nsyntax: hd.toml src/lexer\ncode: hd.toml src/emit src/host.hd\ndiag: src/words\n",
+    ),
 ]
 
 struct Scope:
@@ -150,6 +154,10 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
             "website/guide/01-start.md",
             "website/src/page.ts",
             "tools/src/a.hd",
+            "selfhost/src/lexer/scan.hd",
+            "selfhost/src/emit/body.hd",
+            "selfhost/src/host.hd",
+            "selfhost/src/words/say.hd",
         ],
     )
     expected := [
@@ -171,6 +179,12 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
         ("website/guide/01-start.md", ("false", "true")),
         ("website/src/page.ts", ("false", "false")),
         ("tools/src/a.hd", ("false", "false")),
+        # The stages that a link runs feed both; the driver's tests read the
+        # rest of the package.
+        ("selfhost/src/lexer/scan.hd", ("true", "true")),
+        ("selfhost/src/emit/body.hd", ("true", "true")),
+        ("selfhost/src/host.hd", ("true", "true")),
+        ("selfhost/src/words/say.hd", ("false", "true")),
     ]
     for (path, verdict) in &expected:
         assert_equal(verdicts.get(&path).map(fn(v): v.clone()), .Some(verdict), reason=path)

@@ -1655,10 +1655,11 @@ fn put_crossed(c: &Crossed, o: &mut Out, def: &mut dyn FnMut(&mut Out, DefId)) {
     }
 }
 
-/// The types that the places of `b` reach through a reference. A layout
-/// only strips a reference's target, so its row says no more; a walk
-/// through the reference reads the target's own parts. Cost: O(steps) a
-/// distinct place.
+/// The types of the bindings that the places of `b` start at, and those
+/// that they reach through a reference. A body that reads a field of a
+/// binding need hold no value of the binding's type. A layout only strips a
+/// reference's target, so its row says no more; a walk through the reference
+/// reads the target's own parts. Cost: O(steps) a distinct place.
 pub(crate) fn referents(input: &Input<'_>, b: &Body) -> Vec<Ty> {
     let (pool, env) = (input.pool, input.env);
     let mut seen = hd_base::HashSet::default();
@@ -1674,15 +1675,18 @@ pub(crate) fn referents(input: &Input<'_>, b: &Body) -> Vec<Ty> {
         let Some(p) = b.decode_place(word) else {
             continue;
         };
-        if !p.proj.contains(&Proj::Deref) {
-            continue;
-        }
         let root = match p.root {
             PlaceRoot::Local(l) => Some(b.local_ty[l.idx()]),
             PlaceRoot::Value(r) => b.value_ty(r.0),
-            PlaceRoot::Global(_, t) => Some(t),
+            PlaceRoot::Global(_, t) => {
+                found.push(t);
+                Some(t)
+            }
             PlaceRoot::Ptr(_) => None,
         };
+        if !p.proj.contains(&Proj::Deref) {
+            continue;
+        }
         let mut at = root;
         let mut steps = p.proj.iter();
         while let (Some(t), Some(step)) = (at, steps.next()) {

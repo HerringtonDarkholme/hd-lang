@@ -23,9 +23,9 @@
 # check-ci-scope-fixtures fails when a crate in the closure names a
 # repository path this list does not cover.
 #
-# cost: one `git diff`, one `git ls-tree` and one `git cat-file --batch`
-# per run, then one awk pass over the manifests and the changed paths:
-# O(manifest bytes + changed paths).
+# cost: one `git diff`, one `git show`, one `git ls-tree` and one
+# `git cat-file --batch` per run, then one awk pass over the manifests and
+# the changed paths: O(manifest bytes + changed paths).
 set -euo pipefail
 
 each=false
@@ -54,16 +54,23 @@ else
   fi
 fi
 
+# The programs that every link of the driver runs, as cargo embeds them: their
+# lines of selfhost/STAGES name each input, a file or a folder.
+stages=$(git show "$head:selfhost/STAGES" | awk '
+  $1 == "syntax:" || $1 == "code:" { for (i = 2; i <= NF; i++) print "selfhost/" $i, "selfhost/" $i "/" }
+' | tr '\n' ' ')
+[ -n "$stages" ] || { echo "ci-scope: selfhost/STAGES lists no stage of the driver" >&2; exit 2; }
+
 manifests=$(git ls-tree --name-only "$head" crates/ | sed 's|$|/Cargo.toml|')
 {
   printf '%s\n' "$manifests" | sed "s|^|$head:|" | git cat-file --batch
   printf '%s\n' '@@changed'
   printf '%s\n' "$changed"
-} | LC_ALL=C awk -v each="$each" -v files="$(printf '%s\n' "$manifests" | tr '\n' ' ')" '
+} | LC_ALL=C awk -v each="$each" -v stages="$stages" -v files="$(printf '%s\n' "$manifests" | tr '\n' ' ')" '
   # Inputs outside the crates. A prefix ending in "/" names a tree.
   BEGIN {
     nfile = split(files, file, " ")
-    split("lib/ host/ vendor/ .cargo/ .github/ scripts/ci- scripts/build-stages.sh scripts/stage0.sh scripts/ship-host.ts selfhost/STAGES selfhost/STAGE0 selfhost/hd.toml selfhost/provider.ts selfhost/src/host.hd selfhost/src/unicode/ selfhost/src/syntax/ selfhost/src/bin/syntax_stage.hd Cargo.toml Cargo.lock rust-toolchain.toml KNOWN_FAILURES.tsv package.json .node-version", conformance_inputs, " ")
+    split("lib/ host/ vendor/ .cargo/ .github/ scripts/ci- scripts/build-stages.sh scripts/stage0.sh scripts/ship-host.ts selfhost/STAGES selfhost/STAGE0 " stages " Cargo.toml Cargo.lock rust-toolchain.toml KNOWN_FAILURES.tsv package.json .node-version", conformance_inputs, " ")
     split("spec/ bench/ examples/ selfhost/ README.md website/guide/ website/tour/ docs/compiler/ docs/examples.tsv .agents/skills/hd-lang/ crates/hd_command/tests/cases/samples/", test_inputs, " ")
     part = "manifest"; index_ = 0; remaining = -1
   }
