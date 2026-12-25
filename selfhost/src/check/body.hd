@@ -30,6 +30,7 @@ use pkg.check.binding.let_pattern
 use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE, Proof, bounds}
 use pkg.check.caller.{caller_access, site_arg, site_param, takes_site}
 use pkg.check.carried.Carried
+use pkg.check.contain.Contained
 use pkg.check.closures.{
     OpenSub,
     adapt_rows,
@@ -432,6 +433,7 @@ pub struct Module:
     pub results: *mut Map[u32, u32]
     # The types whose values a body may hold.
     pub carried: *mut Carried
+    pub contained: *mut Contained
     # The bounds proved for the module's bodies.
     pub bounds: *mut Bounds
     # The methods of the traits in the module's scope, by name: each trait
@@ -559,6 +561,7 @@ pub fn check_module(
             open_methods,
             results,
             carried: box(Carried::new()),
+            contained: box(Contained::new()),
             bounds: box(bounds(u, local_traits)),
             by_method,
             knows_traits,
@@ -1213,6 +1216,7 @@ impl Ck:
         if t == VOID || t == NEVER:
             return .Ok(true)
         self.assume()
+        self.m.contained.check(&mut *self.m.bounds, t)?
         self.m.carried.check(&mut *self.m.bounds, t)
 
     pub fn shallow(&self, t: u32) -> u32:

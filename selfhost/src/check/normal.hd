@@ -135,7 +135,7 @@ pub fn normal(ck: &mut Ck, t0: u32) -> u32:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.with_std
+    use pkg.check.alone.{checked_alone, with_std}
 
     it("reads what a projection stands for"):
         head := """use std.core.Copy
@@ -204,3 +204,35 @@ fn take[T](x: T) -> void:
             text := with_std("$head$source").get(&"app/f 0").copied().unwrap_or("no body")
             found := if text.contains("app/f (Fn)"): "taken" else: text
             assert_equal(found, says, reason=source)
+
+    it("costs a step for each projection of a nest"):
+        head := """trait Source:
+    type Out
+    fn get(&self) -> Self::Out
+
+struct Num:
+    n: i32
+
+struct Wrap[S]:
+    of: S
+
+impl Source for Num:
+    type Out = i32
+    fn get(&self) -> i32: self.n
+
+impl[S < Source] Source for Wrap[S]:
+    type Out = S::Out
+    fn get(&self) -> S::Out: self.of.get()
+
+fn read[S < Source](s: &S) -> S::Out:
+    s.get()
+
+"""
+        let mut costs: List[usize] = []
+        for k in [0, 8, 16, 32]:
+            of := "${"Wrap[".repeat(k)}Num${"]".repeat(k)}"
+            let (bodies, work) = checked_alone("${head}fn f(w: &$of) -> i32:\n    read(w)\n")
+            assert(bodies[bodies.len() - 1].body.is_ok(), reason="$k deep")
+            costs.push(work)
+        # Each level more costs the same.
+        assert(costs[3] - costs[2] <= 2 * (costs[2] - costs[1]) + 8)
