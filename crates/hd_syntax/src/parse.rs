@@ -178,6 +178,21 @@ impl Parse {
         }
     }
 
+    /// The parse of a text no parser could take, `why` as its internal error.
+    #[cfg(not(feature = "rust-syntax"))]
+    pub(crate) fn failed(why: &str) -> Parse {
+        let start = hd_base::Span {
+            file: hd_base::FileId::from_raw(0),
+            lo: 0,
+            hi: 0,
+        };
+        let message = format!("{}{why}", hd_diag::INTERNAL_ERROR);
+        Parse {
+            diagnostics: vec![Diagnostic::error(Code::Unsupported, start, message)],
+            ..Parse::stopped()
+        }
+    }
+
     /// Whether the parse is clean: no diagnostic, and its stage did not
     /// stop ([`Self::stopped`]).
     #[must_use]
@@ -206,11 +221,8 @@ impl Parse {
 }
 
 /// The parse of `source`: the Rust parser's, or without `rust-syntax` the
-/// one [`install_parser`] gave.
-///
-/// # Panics
-/// Without `rust-syntax`, when no parser is installed or it fails, as a
-/// bug in the Rust parser would.
+/// one [`install_parser`] gave. One that fails gives a parse whose
+/// diagnostic is an internal error saying why.
 #[must_use]
 pub fn parse(source: &[u8]) -> Parse {
     #[cfg(feature = "rust-syntax")]
@@ -220,12 +232,11 @@ pub fn parse(source: &[u8]) -> Parse {
     #[cfg(not(feature = "rust-syntax"))]
     {
         let text = core::str::from_utf8(source).unwrap_or_default();
-        let parsed = PARSER.get().map_or_else(
-            || Err("this build has no Rust parser, and no ported one is installed".to_owned()),
-            |parser| parser(text),
-        );
-        // A parser that stops is a compiler bug, as a panic in the Rust one is.
-        parsed.unwrap_or_else(|why| panic!("{why}"))
+        match PARSER.get().map(|parser| parser(text)) {
+            Some(Ok(parse)) => parse,
+            Some(Err(why)) => Parse::failed(&why),
+            None => Parse::failed("this build has no Rust parser, and no ported one is installed"),
+        }
     }
 }
 

@@ -5991,10 +5991,12 @@ impl Run<'_> {
         match entry {
             #[cfg(feature = "rust-resolve")]
             Ok(None) => self.build_iface(fi, own, (input, broken), key_of),
-            // ruled out: with no Rust resolver, `Session::resolve` gives the
-            // unit's columns or an error.
             #[cfg(not(feature = "rust-resolve"))]
-            Ok(None) => unreachable!("unit {} has no result", unit.path),
+            Ok(None) => {
+                let bug = selfhost::resolve_bug(&unit.path, "it gave no result");
+                self.stage::<()>(Stage::UnitIface, Err(bug));
+                let _ = self.iface[fi].set(None);
+            }
             // As `mentions` for the Rust stage: a named unit has no
             // interface, since its own build stopped.
             Ok(Some(_)) if unbuilt => {

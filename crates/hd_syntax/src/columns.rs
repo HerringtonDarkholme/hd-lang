@@ -228,10 +228,11 @@ impl Syntax {
             }
             #[cfg(feature = "rust-syntax")]
             None => crate::parse_lexed(source, self.lexed),
-            // ruled out: without the Rust parser, a stage that gave no tree
-            // is the driver's error before this (`Session::syntax`).
             #[cfg(not(feature = "rust-syntax"))]
-            None => unreachable!("tokens of {} bytes with no tree", source.len()),
+            None => Parse::failed(&format!(
+                "the ported stage gave the tokens of {} bytes and no tree",
+                source.len()
+            )),
         }
     }
 }
