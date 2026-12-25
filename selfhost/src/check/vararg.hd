@@ -34,8 +34,8 @@ pub fn vararg(ck: &mut Ck, args: &List[usize], want: u32, n: usize) -> Result[u3
         items.push(v)
     list_of(ck, &items, lt, n)
 
-# A new list of the type `ty` that holds `items`, for the node `n`.
-fn list_of(ck: &mut Ck, items: &List[u32], ty: u32, n: usize) -> Result[u32, Declined]:
+## A new list of the type `ty` that holds `items`, for the node `n`.
+pub fn list_of(ck: &mut Ck, items: &List[u32], ty: u32, n: usize) -> Result[u32, Declined]:
     syn := ck.syn(n)
     trait_ := ck.names.known.from_list_literal
     let .Some((_, args)) = ck.nominal(ty) else:

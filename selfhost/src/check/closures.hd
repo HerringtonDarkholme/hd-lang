@@ -608,6 +608,14 @@ pub fn bounded(
         return .Err("closure that changes a capture for an `Fn` bound")
     if f.read_only && !literal && !reads_only(ck, r):
         return .Err("function value for an `Fn` bound")
+    # A suspending closure keeps its type: its lowered constructor meets the
+    # bound (`fn.trait.suspend-weaken`).
+    if literal && open && ck.src.kind(e) != BLOCK:
+        match lowered(ck, t, f.ty):
+            .Some(made) =>
+                ck.expect_ty(made, f.ty)?
+                return .Ok((r, own_type(ck, r, ck.infer.resolve(&mut ck.names.pool, t))))
+            .None => pass
     # A type parameter of the bound's result, as `R` of `F < Fn(T) -> R`,
     # that the closure's borrowing result solves gives the bound's map the
     # result's slots (`fn.closure.lifetime.return.scoped`).
@@ -679,7 +687,8 @@ pub fn call_with(
                     t = u
                 _ => pass
         .None => pass
-    let sig = ck.infer.resolve(&mut ck.names.pool, t)
+    whole_ty := ck.infer.resolve(&mut ck.names.pool, t)
+    let sig = whole_ty
     let own = false
     let held = false
     match ck.names.pool.get(sig):
@@ -697,6 +706,7 @@ pub fn call_with(
                         changed_callee(ck, f)?
                     sig = found.ty
                     held = true
+                    ck.fn_bounds[whole_ty] = sig
                 .None => pass
         _ => pass
     let .Fn(params, result, row, suspends, inputs, _) = ck.names.pool.get(sig) else:
@@ -749,6 +759,16 @@ pub fn call_with(
     if suspends && awaits(ck, n):
         return await_cold(ck, v, result, n)
     .Ok((v, ret))
+
+## The type `fn(A) -> Suspend[T] $ R` of the suspending function type `got`,
+## `fn!(A) -> T $ R`, where `want` is an ordinary function type
+## (`fn.type.suspend.weaken`, `Ck::suspend_ctor`).
+pub fn lowered(ck: &mut Ck, got: u32, want: u32) -> u32?:
+    match (ck.shape(got), ck.shape(want)):
+        (.Fn(params, result, row, true, inputs, deps), .Fn(_, _, _, false, _, _)) =>
+            held := cold(ck, result)
+            .Some(ck.names.pool.intern_ty(&.Fn(params, held, row, false, inputs, deps)))
+        _ => .None
 
 ## The function value `v`, whose type `got` has met `want`, as a value of
 ## `want` (`Ck::coerce`): a row it does not need widens its own
@@ -970,3 +990,14 @@ tests:
             ("fn f[F](g: F) -> i32:\n    g(1)\n", "call of a value that is no function"),
         ]:
             assert_equal(verdict_with_fns("$head$source"), says, reason=source)
+
+    it("lets a suspending function meet a bound whose result is its suspension"):
+        head := "use std.ops.Fn\nfn id[F < Fn(i32) -> Suspend[i32]](f: F) -> F: f\n"
+        check := fn(text: string, want: string) -> void:
+            assert_equal(verdict_with_fns(head + text), want, reason=text)
+        check(
+            "fn f!(k: i32) -> i32:\n    kept := id(fn!(v: i32) -> i32: v + k)\n    kept!(1)\n",
+            "taken",
+        )
+        check("fn f!(g: fn!(i32) -> i32) -> i32:\n    kept := g(5)\n    kept!()\n", "taken")
+        check("fn f() -> void:\n    kept := id(fn!(v: i64) -> i32: 1)\n", "type mismatch")

@@ -115,6 +115,8 @@ impl CallSig:
 pub struct Calls:
     pub lives: Lives
     shapes: Shapes
+    ## The function type by which a type parameter's bound calls its values.
+    pub bounds: Map[u32, u32] = {}
 
 ## The type of argument `a` for a parameter of type `decl`: its own, but the
 ## counted address a `&self` call takes of a temporary is the local reference
@@ -494,7 +496,10 @@ impl Calls:
     # The map of the call `i` of a function value, that of its type
     # (`DepSig::of_fn`). A type that writes a lifetime is left to Rust.
     fn of_value(&mut self, ls: &mut Layouts, b: &Body, i: usize) -> Result[CallSig?, string]:
-        function := ls.u.names.pool.fn_view(b.ty[usize(b.a[i])])
+        own := b.ty[usize(b.a[i])]
+        function := match self.bounds.get(&own):
+            .Some(t) => *t
+            .None => ls.u.names.pool.fn_view(own)
         let .Some(dep) = dep_of_fn(ls, function) else:
             return .Err("call of a value that is no function")
         by := Through { trait_def: NONE, target: [], own: [], by_bound: false }

@@ -22,7 +22,7 @@
 use std.mem.replace
 use std.collections.Set
 use pkg.check.args.{Formals, arguments}
-use pkg.check.comprehend.{comprehension, prepared}
+use pkg.check.comprehend.{Spread, comprehension, prepared, spread_operand}
 use pkg.check.default.{DEFAULT, check_defaults}
 use pkg.check.error.check_errors
 use pkg.check.facts.check_facts
@@ -44,6 +44,7 @@ use pkg.check.closures.{
     named_closure,
     note_use,
     wanted,
+    lowered,
 }
 use pkg.check.conform.nonconforming
 use pkg.check.goals.settle_choice
@@ -76,6 +77,7 @@ use pkg.check.init.{
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.moves.{mark_reads, moves_out_of_place}
+use pkg.check.literals.{SUFFIX, literal_call}
 use pkg.check.localfn.{Form, Template, call_instance, instance_value, local_fn, settle_instances}
 use pkg.check.needs.{
     DECLARED,
@@ -106,6 +108,7 @@ use pkg.check.suspend.{
 use pkg.check.using.{direct_call, register, using_stmt}
 use pkg.check.vararg.vararg
 use pkg.check.useful.{MATCH_WORK, usefulness}
+use pkg.check.update.{update_source, updated}
 use pkg.resolve.locals.Locals
 use pkg.resolve.lower.{fill_type_args, ty as lower_ty}
 use pkg.resolve.heads.{
@@ -290,6 +293,7 @@ use pkg.tir.tag.{
     CLOSURE,
     C_IDENTITY,
     C_ROW_SUBSUME,
+    C_SUSPEND_FN_TO_CTOR,
     C_WEAKEN,
     C_WRAP_SOME,
     COERCE,
@@ -886,6 +890,11 @@ pub struct Ck:
     pub changed: Set[u32] = Set::new()
     # The parameters of each local function, by the local of its name.
     pub forms: Map[u32, Form] = {}
+    # What each type parameter whose value is called takes and gives, by its
+    # `Fn` or `FnMut` bound.
+    pub fn_bounds: Map[u32, u32] = {}
+    # The literal that its literal function is being called with.
+    pub lit_arg: usize? = .None
     # The generic local functions, by the locals of their names.
     pub templates: Map[u32, Template] = {}
     # The type parameters that local functions add after the item's own,
@@ -1434,6 +1443,11 @@ impl Ck:
             inner := self.option_arg(w).unwrap_or(w)
             r := self.coerce(v, got, inner, n)?
             return .Ok(self.b.coerce(C_WRAP_SOME, NONE, r, want, self.syn(n)))
+        match lowered(self, g, w):
+            .Some(made) =>
+                r := self.b.coerce(C_SUSPEND_FN_TO_CTOR, NONE, v, made, self.syn(n))
+                return self.coerce(r, made, want, n)
+            .None => pass
         self.expect_ty(g, w)?
         fitted(self, v, g, w, n)
 
@@ -1943,9 +1957,9 @@ impl Ck:
                 return .Ok(v)
             _ => pass
         if kind == LITERAL_EXPR:
-            return self.literal(n)
+            return self.literal(n, want)
         if kind == STRING_EXPR:
-            return string_expr(self, n)
+            return string_expr(self, n, want)
         if kind == PAREN_EXPR:
             inner := self.parts(n)[0]
             v := self.expr(inner, want)?
@@ -3076,9 +3090,18 @@ impl Ck:
                 .None => pass
         let mut values: List[u32] = [for _ in fields => NONE]
         let mut seen: List[bool] = [for _ in fields => false]
-        for a in kids.slice(1, kids.len()):
+        inits := kids.slice(1, kids.len())
+        let source: u32? = .None
+        if !inits.is_empty() && self.src.kind(inits[0]) == SPREAD_EXPR:
+            target := self.applied(def, self.names.pool.list(&types))
+            of := (def, target, types.clone())
+            source = .Some(update_source(self, &inits, fields, of, &mut values)?)
+        for i in 0..inits.len():
+            a := inits[i]
             if self.src.kind(a) == SPREAD_EXPR:
-                return .Err("copy-update")
+                if i != 0:
+                    return .Err("spread after a field")
+                continue
             label := self.first(a)
             sym := self.sym(label)
             let .Some(at) = self.field_index(def, fields, sym) else:
@@ -3100,6 +3123,11 @@ impl Ck:
                 self.coerce(r, t, ft, a)?
             seen[k] = true
         args := self.names.pool.list(&types)
+        match source:
+            .Some(from) =>
+                whole := self.applied(def, args)
+                return .Ok(updated(self, from, &values, whole, inits[0]))
+            .None => pass
         for k in 0..fields.len():
             if seen[k]:
                 continue
@@ -3126,14 +3154,22 @@ impl Ck:
         built := prepared(self, n, map, want)?
         kids := self.parts(n)
         syn := self.syn(n)
-        count := self.b.const_value(u32(USIZE), u64(kids.len()))
+        spread := [for k in &kids => self.src.kind(*k) == SPREAD_EXPR]
+        written := spread.iter().filter(fn(s): !*(*s)).count()
+        count := self.b.const_value(u32(USIZE), u64(written))
         built.start(self, count, syn)
         sites := [for t in &built.targs => self.join_target(.Some(*t))]
         let mut items: List[List[u32]] = []
-        for k in &kids:
-            kind := self.src.kind(*k)
-            if kind == SPREAD_EXPR || kind == COMPREHENSION_EXPR:
+        let mut lists: Map[usize, Spread] = {}
+        for i in 0..kids.len():
+            k := &kids[i]
+            if self.src.kind(*k) == COMPREHENSION_EXPR || (map && spread[i]):
                 return .Err("spread in a literal")
+            if spread[i]:
+                e := self.parts(*k)[0]
+                lists[i] = spread_operand(self, e, sites[0]._0, built.ty)?
+                items.push([])
+                continue
             parts := if map: self.parts(*k) else: [*k]
             if parts.len() != arity:
                 return .Err("form of a literal")
@@ -3147,7 +3183,9 @@ impl Ck:
                 self.close_join(site)
                 self.expect_ty(built.targs[arity - 1 - i], site)?
         for i in 0..items.len():
-            built.add(self, items[i].clone(), self.syn(kids[i]))
+            match lists.get(&i):
+                .Some(from) => built.extend(self, from)?
+                .None => built.add(self, items[i].clone(), self.syn(kids[i]))
         .Ok((self.b.get(built.local, READ_USE, built.ty, syn), built.ty))
 
     # How std builds a list or a map literal: the `@literal_default`
@@ -3188,8 +3226,16 @@ impl Ck:
         ret := if args.len() == 1: ty else: VOID
         self.b.call(&callee, &args, &none, ret, syn)
 
-    pub fn literal(&mut self, n: usize) -> Result[Value, Declined]:
-        self.literal_at(self.first(n))
+    pub fn literal(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
+        t := self.first(n)
+        if self.src.tkind(t) == .Some(NUMBER):
+            suffix := split_suffix(self.src.text(t))._1
+            if !suffix.is_empty() && self.primitive(suffix).is_none():
+                if self.lit_arg != .Some(n):
+                    return literal_call(self, n, suffix, SUFFIX, want)
+                self.lit_arg = .None
+                return .Ok(self.number(t)?._0)
+        self.literal_at(t)
 
     # The literal of the token `t`.
     pub fn literal_at(&mut self, t: u32) -> Result[Value, Declined]:
@@ -3206,7 +3252,19 @@ impl Ck:
             let .Some(c) = text.chars().next() else:
                 return .Err("character literal")
             return .Ok((self.b.const_value(u32(CHAR), u64(c.to_u32())), u32(CHAR)))
-        if token != NUMBER:
+        let ((r, lt), suffix) = self.number(t)?
+        if suffix.is_empty():
+            return .Ok((r, lt))
+        let .Some(p) = self.primitive(suffix) else:
+            return .Err("literal suffix")
+        if p >= u32(BOOL):
+            return .Err("literal suffix")
+        self.expect_ty(lt, p)?
+        .Ok((r, p))
+
+    # The number of the token `t` without its suffix, and that.
+    fn number(&mut self, t: u32) -> Result[(Value, string), Declined]:
+        if self.src.tkind(t) != .Some(NUMBER):
             return .Err("literal")
         let (digits, suffix) = split_suffix(self.src.text(t))
         text := digits.replace("_", "")
@@ -3225,14 +3283,7 @@ impl Ck:
         lt := self.infer.fresh(&mut self.names.pool, class)
         r := self.b.const_value(lt, bits)
         self.literals.push(Literal { value: r, text, negated: false })
-        if suffix.is_empty():
-            return .Ok((r, lt))
-        let .Some(p) = self.primitive(suffix) else:
-            return .Err("literal suffix")
-        if p >= u32(BOOL):
-            return .Err("literal suffix")
-        self.expect_ty(lt, p)?
-        .Ok((r, p))
+        .Ok(((r, lt), suffix))
 
     # The primitive type named `name`.
     pub fn primitive(&self, name: string) -> u32?:
@@ -4189,16 +4240,14 @@ impl Ck:
         seen: &mut Patterns,
     ) -> Result[What, Declined]:
         list := self.src.child(p, PATTERN_ARGUMENT_LIST)
-        # A qualified name's type is not compared here.
-        if self.src.direct_token(p, DOT) != .Some(self.first(p)):
-            return .Err("qualified variant pattern")
         let .Some((def, targs)) = self.names.pool.adt(t) else:
             return .Err("variant pattern of no enum")
         let .Some(item) = self.m.u.item(def) else:
             return .Err("variant pattern of no enum")
         let .Enum(_, variants, _) = &item.data else:
             return .Err("variant pattern of no enum")
-        sym := self.sym(self.first(p) + 1)
+        token := self.variant_name(p, def)?
+        sym := self.sym(token)
         let k: usize = 0
         while k < variants.len() && variants[k].name != sym:
             k += 1
@@ -4236,6 +4285,32 @@ impl Ck:
             parts[i].ty = ty
             parts[i].pattern = self.pattern(usize(parts[i].at), ty, below, seen)?
         .Ok(.Variant(word(k), variants.len(), word(fields.len()), parts))
+
+    # The token of the variant that the pattern `p` of an enum `def` names,
+    # alone or after the enum (`flow.match.variant.shorthand`).
+    fn variant_name(&mut self, p: usize, def: u32) -> Result[u32, Declined]:
+        names := [for t in self.src.direct_tokens(p) if self.src.tkind(t) == .Some(IDENT) => t]
+        if names.is_empty() || self.src.direct_token(p, DOT).is_none():
+            return .Err("bare variant pattern")
+        last := names[names.len() - 1]
+        if names.len() == 1:
+            return .Ok(last)
+        text := self.src.text(names[0])
+        let of = NONE
+        if names.len() == 2:
+            match self.scope.lookup(text):
+                .Some(b) if b.kind == ITEM => of = b.value
+                _ => pass
+        else if names.len() == 3:
+            match self.scope.row(text):
+                .Some(row) =>
+                    match self.scope.module_at(row):
+                        .Some(module) => of = self.exported(module, names[1])?
+                        .None => pass
+                .None => pass
+        if of != def:
+            return .Err("variant pattern of another enum")
+        .Ok(last)
 
     pub fn data_pattern(
         &mut self,
