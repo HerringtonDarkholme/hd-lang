@@ -1,0 +1,242 @@
+## The build a stage's bodies belong to: its types and paths, and the
+## driver's answers, all kept from one body to the next. Each distinct type,
+## place part, item and callee is asked about once in the instance's life, as
+## a query of rustc's is: a run's jobs cost their bodies and those questions.
+##
+## An answer never depends on a job, so neither does what a job gives.
+##
+## The driver records what an answer read for the body being built, so that
+## a later build knows when to build it again. A kept answer keeps the
+## driver's note of that, and a job names the notes it used, as rustc's
+## queries replay a cached answer's edges.
+use std.collections.Set
+use pkg.program.asker.Asker
+use pkg.program.facts.{
+    CallFacts,
+    ItemFacts,
+    TypeFacts,
+    read_call,
+    read_item,
+    read_type,
+    unknown_item,
+    unknown_type,
+}
+use pkg.tir.body.{CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{Pool, new_pool}
+use pkg.types.wire.{Reader, TableWriter, read_tables, reader, table_writer, writer}
+
+# An answer, and the driver's note of what it read, or `NONE`.
+struct Kept[T]:
+    value: T
+    note: u32
+
+pub struct Build:
+    pub pool: *mut Pool
+    pub paths: *mut Paths
+    asker: *mut dyn Asker
+    types: *mut Map[u32, Kept[TypeFacts]]
+    parts: *mut Map[(u32, u32, u32), Kept[u32]]
+    items: *mut Map[u32, Kept[ItemFacts]]
+    calls: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[CallFacts]]
+    # The item `std`'s `Buffer` is, once asked.
+    buffer: *mut (u32?)
+    # The notes the running job used.
+    notes: *mut Set[u32]
+    # Why the running job is declined: the first question with no answer yet.
+    declined: *mut string
+    pub release: bool
+    pub wasm64: bool
+
+pub fn new_build(asker: *mut dyn Asker, release: bool, wasm64: bool) -> Build:
+    Build {
+        pool: box(new_pool()),
+        paths: box(Paths::new()),
+        asker,
+        types: box({}),
+        parts: box({}),
+        items: box({}),
+        calls: box({}),
+        buffer: box(.None),
+        notes: box(Set::new()),
+        declined: box(""),
+        release,
+        wasm64,
+    }
+
+fn key_of(c: &Callee) -> ((u32, u32, u32), (u32, u32, u32, u32)):
+    match c:
+        .Item(def, targs) => ((0, def, targs), (0, 0, 0, 0))
+        .TraitMethod(trait_, method, self_ty, targs, choice, value) =>
+            ((1, trait_, method), (self_ty, targs, choice, value))
+
+impl Build:
+    ## Leaves the running job to the Rust passes, for `why`.
+    pub fn decline(&self, why: string) -> void:
+        let mut declined = self.declined
+        if declined.is_empty():
+            *declined = why
+
+    ## Why the job is declined, or "", for the job that ends here.
+    pub fn take_declined(&self) -> string:
+        let mut declined = self.declined
+        why := declined.clone()
+        *declined = ""
+        why
+
+    ## The notes of the answers the job that ends here used, in order.
+    pub fn take_notes(&self) -> List[u32]:
+        let mut notes = self.notes
+        let mut out = [for n in &*notes => *n]
+        notes.clear()
+        out.sort()
+        out
+
+    fn used(&self, note: u32) -> void:
+        if note != NONE:
+            let mut notes = self.notes
+            _ := notes.insert(note)
+
+    # The answer to a `kind` question about what `tables` names, by `words`,
+    # and its note.
+    fn ask(&self, kind: string, tables: &TableWriter, words: &List[u32]) -> (Reader, u32):
+        let mut out = writer()
+        tables.write(&*self.paths, &mut out)
+        for w in words:
+            out.u32(*w)
+        let mut asker = self.asker
+        let mut r = reader(asker.ask(kind, &out.bytes))
+        let note = r.u32()
+        if !r.ok():
+            note = NONE
+        self.used(note)
+        (r, note)
+
+    pub fn ty(&self, t: u32) -> TypeFacts:
+        let mut types = self.types
+        match types.get(&t):
+            .Some(known) =>
+                self.used(known.note)
+                return known.value.clone()
+            .None => pass
+        let mut tables = table_writer()
+        let .Some(row) = tables.ty(&*self.pool, &*self.paths, t) else:
+            self.decline("a type with no wire form")
+            return unknown_type()
+        let (mut r, note) = self.ask("type", &tables, &[row])
+        found := read_type(&mut r)
+        if !r.ok():
+            self.decline("a type the driver does not know")
+            return unknown_type()
+        types[t] = Kept { value: found.clone(), note }
+        found
+
+    ## The type of field `field` of `t`, at `variant` or `NONE`, else `NONE`.
+    pub fn part(&self, t: u32, variant: u32, field: u32) -> u32:
+        key := (t, variant, field)
+        let mut parts = self.parts
+        match parts.get(&key):
+            .Some(known) =>
+                self.used(known.note)
+                return known.value
+            .None => pass
+        let mut tables = table_writer()
+        let .Some(row) = tables.ty(&*self.pool, &*self.paths, t) else:
+            self.decline("a type with no wire form")
+            return NONE
+        let (mut r, note) = self.ask("part", &tables, &[row, variant, field])
+        let found = NONE
+        if r.u8() != 0:
+            found = self.named(&mut r)
+        if !r.ok():
+            self.decline("a type the driver does not know")
+        parts[key] = Kept { value: found, note }
+        found
+
+    # The type an answer names: its tables, then the type's row.
+    fn named(&self, r: &mut Reader) -> u32:
+        let mut pool = self.pool
+        let mut paths = self.paths
+        match read_tables(r, &mut *pool, &mut *paths, &[]):
+            .Some(tables) => tables.ty(r.u32()).unwrap_or(NONE)
+            .None => NONE
+
+    pub fn item(&self, def: u32) -> ItemFacts:
+        let mut items = self.items
+        match items.get(&def):
+            .Some(known) =>
+                self.used(known.note)
+                return known.value.clone()
+            .None => pass
+        let mut tables = table_writer()
+        row := tables.def(&*self.paths, def)
+        let (mut r, note) = self.ask("item", &tables, &[row])
+        found := read_item(&mut r)
+        if !r.ok():
+            self.decline("an item the driver does not know")
+            return unknown_item()
+        items[def] = Kept { value: found.clone(), note }
+        found
+
+    pub fn call(&self, c: &Callee) -> CallFacts:
+        key := key_of(c)
+        let mut calls = self.calls
+        match calls.get(&key):
+            .Some(known) =>
+                self.used(known.note)
+                return known.value.clone()
+            .None => pass
+        let mut tables = table_writer()
+        let .Some(words) = self.callee_words(&mut tables, c) else:
+            self.decline("a callee with no wire form")
+            return CallFacts {}
+        let (mut r, note) = self.ask("call", &tables, &words)
+        let mut found = read_call(&mut r)
+        if r.u8() != 0:
+            let mut pool = self.pool
+            let mut paths = self.paths
+            match read_tables(&mut r, &mut *pool, &mut *paths, &[]):
+                .Some(named) =>
+                    def := named.def(r.u32()).unwrap_or(NONE)
+                    found.target = .Some((def, named.list(r.u32()).unwrap_or(NONE)))
+                .None => pass
+        if !r.ok():
+            self.decline("a callee the driver does not know")
+            return CallFacts {}
+        calls[key] = Kept { value: found.clone(), note }
+        found
+
+    # The words of `c`, its ids as rows of `tables`: 0, the item and its
+    # arguments; or 1, the trait, method, self type, arguments and choice.
+    fn callee_words(&self, tables: &mut TableWriter, c: &Callee) -> List[u32]?:
+        pool := &*self.pool
+        paths := &*self.paths
+        match c:
+            .Item(def, targs) =>
+                item := tables.def(paths, def)
+                .Some([0, item, tables.list(pool, paths, targs)?])
+            .TraitMethod(trait_, method, self_ty, targs, choice, value) =>
+                owner := tables.def(paths, trait_)
+                item := tables.def(paths, method)
+                target := tables.ty(pool, paths, self_ty)?
+                args := tables.list(pool, paths, targs)?
+                named := choice == CHOICE_IMPL || choice == CHOICE_TRAIT_VALUE
+                last := if named: tables.def(paths, value) else: value
+                .Some([1, owner, item, target, args, choice, last])
+
+    ## `std`'s `Buffer`.
+    pub fn buffer_item(&self) -> u32:
+        let mut buffer = self.buffer
+        match *buffer:
+            .Some(def) => return def
+            .None => pass
+        let (mut r, _) = self.ask("buffer", &table_writer(), &[])
+        let mut pool = self.pool
+        let mut paths = self.paths
+        found := match read_tables(&mut r, &mut *pool, &mut *paths, &[]):
+            .Some(tables) => tables.def(r.u32()).unwrap_or(NONE)
+            .None => NONE
+        if found == NONE:
+            self.decline("no `Buffer`")
+        *buffer = .Some(found)
+        found

@@ -1,6 +1,7 @@
 ## What an instruction's shape says of its value's counts: ports of the
 ## helpers of `hd_tir::own` and the borrow queries of `hd_tir::ir::Body`.
 ## Each reads a bounded number of rows but where its doc says.
+use std.ops.FnMut
 use pkg.own.cx.{OwnCx, Pass, Tri}
 use pkg.tir.body.{Body, L_PARAM, READ_BORROW, S_BORROWED_RESULT, is_call, is_const, word}
 use pkg.tir.facts.call_lends
@@ -90,6 +91,10 @@ fn is_join(tag: u8) -> bool:
 ## (`Body::parameter_join_reads`); `.None` for any other value. Cost: at
 ## most `JOIN_BUDGET` values.
 pub fn parameter_join_reads(b: &Body, value: u32) -> List[u32]?:
+    parameter_join_with(b, value, fn(_v): true)
+
+## The same, where `admits` answers for each value on the way.
+pub fn parameter_join_with(b: &Body, value: u32, mut admits: impl FnMut(u32) -> bool) -> List[u32]?:
     # Ordinary values and scalar coercions take the cheap path.
     let head = value
     let found = false
@@ -115,7 +120,7 @@ pub fn parameter_join_reads(b: &Body, value: u32) -> List[u32]?:
         let .Some(v) = todo.pop() else:
             break
         work += 1
-        if work + todo.len() > JOIN_BUDGET || is_const(v):
+        if work + todo.len() > JOIN_BUDGET || is_const(v) || !admits(v):
             return .None
         i := usize(v)
         tag := b.tags.get(i)?
