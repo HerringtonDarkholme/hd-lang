@@ -12,7 +12,6 @@
 use std.collections.Set
 use pkg.check.body.check_module
 use pkg.check.report.{REFUSED, Refusal}
-use pkg.resolve.names.Names
 use pkg.resolve.src.Src
 use pkg.resolve.iface.{unit_iface, write_iface}
 use pkg.resolve.unit.{UnitOut, build_unit}

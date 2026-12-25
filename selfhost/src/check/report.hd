@@ -17,14 +17,14 @@
 ## left to port can be counted.
 ##
 ## Cost: nothing for a body without an error but two compared lengths. An
-## error costs one descent from the function to its node, the text of its
-## types, whose length is bounded, and its place in the sort of the body's
-## errors.
-use pkg.check.alone.{checked_after, std_bodies}
+## error costs the forms above its node, the text of its types, whose length
+## is bounded, and its place in the sort of the body's errors; the first of a
+## module costs one pass over the module's nodes.
 use pkg.check.body.{Ck, Declined, Module}
 use pkg.check.goals.judge
 use pkg.resolve.diag.{Diag, Diags}
 use pkg.resolve.show.show_ty
+use pkg.resolve.src.Src
 use pkg.syntax.kind.{
     ARGUMENT,
     ARGUMENT_LIST,
@@ -77,7 +77,6 @@ use pkg.types.wire.writer
 use pkg.types.unify.{FLOAT_LIT, GENERAL}
 use std.collections.Set
 use std.mem.replace
-use std.testing.assert
 
 ## The reason of a body that is refused, where a `Declined` stands.
 pub let REFUSED: string = "refused"
@@ -423,60 +422,70 @@ let PLACES: List[(u16, string)] = [
     (RANGE_EXPR, "range bound"),
 ]
 
-# Where the value `n` stands, in the words of a message: one descent from
-# the root to the node, over the children on the way.
+# Where the value `n` stands, in the words of a message: the first form above
+# it that names a place. Cost: the forms above it, and for the first error of
+# a module one pass over its nodes.
 fn position(ck: &Ck, n: usize) -> string:
-    src := ck.src
-    let mut path: List[usize] = []
-    let at: usize = 0
-    while at != n:
-        path.push(at)
-        # A child holds the nodes up to its end, in preorder.
-        let .Some(next) = src.children(at).find(fn(c): n < src.end(*c)) else:
-            break
-        at = next
-    # A label and its value are one place.
-    while true:
-        let .Some(up) = path.pop() else:
-            break
-        kind := src.kind(up)
+    if n == 0:
+        return "value"
+    let mut parents = ck.m.parents
+    if parents.is_empty():
+        parents.extend(parents_of(ck.src))
+    let at = n
+    while at != 0:
+        at = parents[at]
+        kind := ck.src.kind(at)
+        # A label and its value are one place.
         if kind == PAREN_EXPR || kind == ARGUMENT_LIST:
             continue
-        return match PLACES.find(fn(p): p._0 == kind):
-            .Some((_, word)) => word
-            .None => "result"
+        return PLACES.find(fn(p): p._0 == kind).map(fn(p): p._1).unwrap_or("result")
     "value"
 
-# How each body of the module `source` that has an error ended, a line each:
-# its errors with their lines, what was not checked, and what it is refused
-# for.
-fn errors(source: string) -> string:
-    let (bodies, _) = checked_after([("std.core", ""), ("std.ops", "")], source)
-    let mut out: List[string] = []
-    for c in &bodies:
-        if c.refusal.is_none():
-            continue
-        for d in &c.refusal.rows:
-            line := source.slice(0, usize(d.span.lo)).split("\n").count()
-            out.push("$line ${d.code}: ${d.message}")
-            for f in &d.fixes:
-                let mut at = 0u32
-                let mut text = ""
-                for e in &f.edits:
-                    text += source.slice(usize(at), usize(e.lo)) + e.text
-                    at = e.hi
-                text += source.slice(usize(at), source.len())
-                fixed := text.split("\n").nth(line - 1).unwrap_or("")
-                out.push("  fix: ${fixed.trim()}")
-        match c.refusal.partial:
-            .Some(why) => out.push("  then: $why")
-            .None => pass
-        if c.refusal.cause.is_some():
-            assert(c.refusal.rows.is_empty())
-            out.push("line ${c.node}: refused for another")
-    out.join("\n")
+# The node above each node; the root's is itself. A node's children follow it,
+# each up to its end. Cost: one step a node.
+fn parents_of(src: &Src) -> List[usize]:
+    let mut out: List[usize] = [0]
+    let mut above: List[usize] = [0]
+    for n in 1..src.end(0):
+        while n >= src.end(above[above.len() - 1]):
+            _ := above.pop()
+        out.push(above[above.len() - 1])
+        above.push(n)
+    out
 
 tests:
+    use pkg.check.alone.{checked_after, std_bodies}
+    use std.testing.assert
+
+    # How each body of the module `source` that has an error ended, a line each:
+    # its errors with their lines, what was not checked, and what it is refused
+    # for.
+    fn errors(source: string) -> string:
+        let (bodies, _) = checked_after([("std.core", ""), ("std.ops", "")], source)
+        let mut out: List[string] = []
+        for c in &bodies:
+            if c.refusal.is_none():
+                continue
+            for d in &c.refusal.rows:
+                line := source.slice(0, usize(d.span.lo)).split("\n").count()
+                out.push("$line ${d.code}: ${d.message}")
+                for f in &d.fixes:
+                    let mut at = 0u32
+                    let mut text = ""
+                    for e in &f.edits:
+                        text += source.slice(usize(at), usize(e.lo)) + e.text
+                        at = e.hi
+                    text += source.slice(usize(at), source.len())
+                    fixed := text.split("\n").nth(line - 1).unwrap_or("")
+                    out.push("  fix: ${fixed.trim()}")
+            match c.refusal.partial:
+                .Some(why) => out.push("  then: $why")
+                .None => pass
+            if c.refusal.cause.is_some():
+                assert(c.refusal.rows.is_empty())
+                out.push("line ${c.node}: refused for another")
+        out.join("\n")
+
     it("reports each error of a body, in source order"):
         source := "fn g(a: i32, b: string) -> i32: a\n\nfn f(n: i32) -> string:\n    x := g(\"a\", n)\n    let y: bool = n\n    x\n"
         assert_equal(

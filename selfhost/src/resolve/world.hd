@@ -304,6 +304,8 @@ pub struct Iface:
     pub without_trait: List[u32] = []
     ## The derive templates for declared types, in the unit's order.
     pub templates: List[u32] = []
+    # Those by the trait each is for, once one is asked for.
+    pub by_trait: Map[u32, u32]? = .None
     ## The modules the uses of a REPL input bind (`module_uses`): the
     ## input's module, the local name and the module it names.
     pub module_uses: List[(string, string, string)] = []
@@ -366,10 +368,13 @@ impl Iface:
                 .None => pass
         out
 
-    ## The derive templates for declared types (`annot.template.form`).
-    ## Cost: the first ask reads each once.
-    pub fn derive_templates(&mut self) -> List[*Item]:
-        self.items_of(self.templates.clone())
+    ## The first derive template of `trait_def` for declared types
+    ## (`annot.template.form`). Cost: the first ask reads each template of the
+    ## unit once.
+    pub fn template_of(&mut self, trait_def: u32) -> u32?:
+        if self.by_trait.is_none():
+            self.by_trait = .Some(templates_by_trait(&self.items_of(self.templates.clone())))
+        self.by_trait.as_ref()?.get(&trait_def).copied()
 
     ## The implementations without a trait of the types `head`. Cost: the
     ## first ask reads each such implementation of the unit once.
@@ -397,6 +402,15 @@ impl Iface:
         self.items[it.def] = it
         if !it.generics.is_empty():
             self.generics[it.def] = box(it.generics.clone())
+
+## The first of the derive templates `all` for each trait.
+pub fn templates_by_trait(all: &List[*Item]) -> Map[u32, u32]:
+    let mut out: Map[u32, u32] = {}
+    for it in all:
+        match &it.data:
+            .Impl(data) => _ := out.get_or_insert(data.trait_def, it.def)
+            _ => pass
+    out
 
 fn read_names(r: &mut Reader, rows: &mut Map[(string, string), bool]) -> void:
     for _ in 0..r.count():

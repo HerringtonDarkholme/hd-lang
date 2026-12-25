@@ -23,7 +23,8 @@ use pkg.resolve.resolver.{Res, Resolver, Written}
 use pkg.resolve.scope.{ITEM, ModuleScope, POISON}
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.variance.Variances
-use pkg.resolve.world.Store
+use pkg.resolve.world.{Store, templates_by_trait}
+use pkg.structure.selfref.{Mutual, mutual}
 use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT}
 use pkg.types.impls.HeadKey
 use pkg.types.intern.NONE
@@ -118,8 +119,10 @@ pub struct Unit:
     # The unit's own derivations, `@derive`d implementations and derivation
     # blocks with or without a trait, by the node of their module.
     own_derivations: Map[u32, List[*Item]]? = .None
-    # The answers of [`Unit.template_of`].
-    templates: Map[u32, u32?] = {}
+    # The unit's own derive templates, by the trait each is for.
+    templates: Map[u32, u32]? = .None
+    ## Which declarations of the unit's closure name each other.
+    pub mutual: *mut Mutual
     # The answers of [`Unit.inherent_of`], by the methods' names.
     methods: Map[HeadKey, Map[u32, List[(*Item, u32)]]] = {}
     ## The methods and the literals that name lookups and negations looked
@@ -139,7 +142,7 @@ pub struct Unit:
 
 impl Unit:
     pub fn new(store: *mut Store, r: *mut Resolver) -> Unit:
-        Unit { names: store.names, store, r }
+        Unit { names: store.names, store, r, mutual: box(mutual()) }
 
     # The unit of the module node `module`, asked of the world once.
     fn unit_of(&mut self, module: u32) -> string?:
@@ -326,26 +329,19 @@ impl Unit:
     ## (`annot.template.form`), among the unit's own implementations and
     ## those of the unit that declares the trait. A template in a third unit
     ## of the trait's package, which re-exports the trait
-    ## (`annot.template.module`), is not found. Cost: one pass over the
-    ## templates of both, and the unit's items, once a trait.
+    ## (`annot.template.module`), is not found. Cost: the first ask of a unit
+    ## reads its items once, and the first of a trait's unit its templates.
     pub fn template_of(&mut self, trait_def: u32) -> u32?:
-        match self.templates.get(&trait_def).copied():
-            .Some(known) => return known
+        if self.templates.is_none():
+            own := [for (_, it) in &self.own if it.is_template() => *it]
+            self.templates = .Some(templates_by_trait(&own))
+        match self.templates.as_ref()?.get(&trait_def).copied():
+            .Some(own) => return .Some(own)
             .None => pass
-        let mut all = [for (_, it) in &self.own if it.is_template() => *it]
         match self.unit_of(self.names.module_node(trait_def)):
             .Some(unit) if unit != self.r.unit && self.store.open(&mut self.r.world, unit) =>
-                match self.store.units.get_mut(&unit):
-                    .Some(i) => all.extend(i.derive_templates())
-                    .None => pass
-            _ => pass
-        let found: u32? = .None
-        for it in &all:
-            match &it.data:
-                .Impl(data) if data.trait_def == trait_def => found = found.or(.Some(it.def))
-                _ => pass
-        self.templates[trait_def] = found
-        found
+                self.store.units.get_mut(&unit)?.template_of(trait_def)
+            _ => .None
 
     ## Whether the unit that declares `d` can be read.
     pub fn reads(&mut self, d: u32) -> bool:

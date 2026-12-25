@@ -493,6 +493,8 @@ pub struct Module:
     pub met: *mut (u32?)
     # For each body refused without an error of its own, the body with it.
     pub roots: *mut Map[u32, u32]
+    # The node above each node, once an error's message asks for one.
+    pub parents: *mut List[usize]
 
 ## An implementation that a call of top-level statement `stmt`, 0 in a
 ## function, takes for a bound of what it calls: `impl_` of `trait_`, or
@@ -612,6 +614,7 @@ pub fn check_module(
             reports: box(Diags::new()),
             met,
             roots: box({}),
+            parents: box([]),
         },
     )
     let mut out: List[Checked] = []

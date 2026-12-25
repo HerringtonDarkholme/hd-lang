@@ -220,7 +220,7 @@ pub fn structure_target(u: *mut Unit, opt: &OptIn, facts: &FactBodies) -> Target
         opt.target
     let (_, args) = names.pool.adt(ty)?
     given := names.pool.list_items(args)
-    let mut refs = self_refs(names, fn(d): u.item(d), opt.data)
+    let mut refs = self_refs(names, fn(d): u.item(d), u.mutual, opt.data, &given)
     let mut vars: List[Var] = []
     match &item.data:
         .Struct(fields, _) =>
