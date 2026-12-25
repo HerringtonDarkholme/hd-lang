@@ -1,9 +1,8 @@
-## How a program starts: the program's section of a request, and what the
-## host finds in the module because of it: the exports, the vtables of the
-## host's providers and their drive slots.
+## How a program starts: the program's section of a link's request, and what
+## the host finds in the module because of it, its exports.
 ##
-## The Rust half (`ported/program.rs`) lists each root, key and host trait
-## once; a host method comes as the helper that makes a cold call.
+## The request (`crates/hd_wasm/src/rt/asked.rs`) lists each root and each key
+## of their rows once; a key names its provider's vtable among the program's.
 ##
 ## Cost: linear in the section, and for a root in its own row.
 use std.collections.Set
@@ -16,12 +15,6 @@ use pkg.emit.unit.{LOCAL, ShimRequest, Static}
 use pkg.hash.xxh3.Hash128
 
 type Inits = List[(Hash128, bool)]
-
-## A slot's bits: a suspension steps through it, a `block_on` drives it, and
-## every call does one of the two, so nothing calls its plain slot.
-let DRIVEN: u8 = 1
-let BLOCKING: u8 = 2
-let ONLY: u8 = 4
 
 ## A test: its instance and what reports its result.
 @derive(Eq, Debug)
@@ -66,7 +59,7 @@ pub struct Root:
     pub row: List[u32]
     pub results: List[u8]
 
-## A key of a row and the host's provider of it.
+## A key of a row and the host's provider of it, whose vtable is `table`.
 @derive(Eq, Debug)
 pub struct Key:
     pub id: u64
@@ -74,27 +67,6 @@ pub struct Key:
     pub table: u32
     pub wrap: Hash128?
     pub owned: bool
-
-## What a driven method's extra slots take past the receiver, whether they
-## take a context, and what the method answers.
-@derive(Eq, Debug)
-pub struct Drive:
-    pub bits: u8
-    pub params: List[u8]
-    pub ctx: bool
-    pub results: List[u8]
-
-@derive(Eq, Debug)
-pub struct Slot:
-    pub cold: Helper
-    pub drive: Drive?
-
-## A host trait: a slot per method, and its supertraits, which come before
-## it.
-@derive(Eq, Debug)
-pub struct Table:
-    pub slots: List[Slot]
-    pub parents: List[u32]
 
 ## The functions only a checked build exports: its totals, and its report.
 @derive(Eq, Debug)
@@ -122,17 +94,8 @@ pub struct Asked:
     ## step's; or each case and the step's; or each input.
     pub roots: List[Root]
     pub keys: List[Key]
-    pub tables: List[Table]
     ## In a program that runs steps, each key a context can hold.
     pub names: List[(u64, string)]?
-
-## A vtable: its slots, then the vtables of its parents, then its drive
-## slots.
-@derive(Eq, Debug)
-pub struct VTable:
-    pub slots: List[Sym]
-    pub parents: List[u64]
-    pub drives: List[Sym]
 
 ## What the link adds for the entry.
 pub struct Start:
@@ -140,7 +103,6 @@ pub struct Start:
     ## What only one REPL input runs, which a later input never imports.
     pub inputs: List[Sym] = []
     pub retained: List[Hash128] = []
-    pub vtables: List[VTable] = []
     pub statics: List[Static] = []
 
 impl Coded for Case:
@@ -253,37 +215,6 @@ impl Coded for Key:
         let owned: bool = read(i)?
         .Some(Key { id, supers, table, wrap, owned })
 
-impl Coded for Slot:
-    fn put(&self, o: &mut Out) -> void:
-        self.cold.put(o)
-        match &self.drive:
-            .None => o.w.u8(0)
-            .Some(d) =>
-                d.bits.put(o)
-                d.params.put(o)
-                d.ctx.put(o)
-                d.results.put(o)
-
-    fn get(i: &mut In) -> Slot?:
-        let cold: Helper = read(i)?
-        let bits: u8 = read(i)?
-        if bits == 0:
-            return .Some(Slot { cold, drive: .None })
-        let params: List[u8] = read(i)?
-        let ctx: bool = read(i)?
-        let results: List[u8] = read(i)?
-        .Some(Slot { cold, drive: .Some(Drive { bits, params, ctx, results }) })
-
-impl Coded for Table:
-    fn put(&self, o: &mut Out) -> void:
-        self.slots.put(o)
-        self.parents.put(o)
-
-    fn get(i: &mut In) -> Table?:
-        let slots: List[Slot] = read(i)?
-        let parents: List[u32] = read(i)?
-        .Some(Table { slots, parents })
-
 fn put_keys(keys: &List[Hash128], o: &mut Out) -> void:
     for key in keys:
         key.put(o)
@@ -374,7 +305,6 @@ impl Coded for Asked:
         self.entry.put(o)
         self.roots.put(o)
         self.keys.put(o)
-        self.tables.put(o)
         self.names.put(o)
 
     fn get(i: &mut In) -> Asked?:
@@ -411,7 +341,6 @@ impl Coded for Asked:
         let entry: Entry = read(i)?
         let roots: List[Root] = read(i)?
         let keys: List[Key] = read(i)?
-        let tables: List[Table] = read(i)?
         let names: List[(u64, string)]? = read(i)?
         if !i.r.ok():
             return .None
@@ -424,13 +353,12 @@ impl Coded for Asked:
             entry,
             roots,
             keys,
-            tables,
             names,
         }
         if asked.holds(): .Some(asked) else: .None
 
 impl Asked:
-    ## Whether each number names an item of its list, and the roots are the
+    ## Whether each row names keys, and the roots are the
     ## entry's.
     fn holds(&self) -> bool:
         roots := match &self.entry:
@@ -447,65 +375,7 @@ impl Asked:
             for k in &r.row:
                 if usize(*k) >= self.keys.len():
                     return false
-        for k in &self.keys:
-            if usize(k.table) >= self.tables.len():
-                return false
-        for n in 0..self.tables.len():
-            for parent in &self.tables[n].parents:
-                if usize(*parent) >= n:
-                    return false
         true
-
-## The drive slot beside a host method's cold call `cold`.
-fn drive_slot(cold: &Helper, d: &Drive, ptr: u8, blocking: bool) -> Helper:
-    let mut params: List[u8] = [ptr]
-    params.extend(d.params.clone())
-    if d.ctx:
-        params.push(ptr)
-    match cold:
-        .HostCold(module, method, args, area, counts, res) =>
-            .HostDrive(
-                blocking,
-                module.clone(),
-                method.clone(),
-                args.clone(),
-                area.clone(),
-                box((*counts).clone()),
-                res.clone(),
-            )
-        .DynTrap(_, _) =>
-            if blocking:
-                params.push(ptr)
-            let mut results: List[u8] = [ptr]
-            results.extend(d.results.clone())
-            .DynTrap(params, results)
-        _ => .Drive(blocking, box(cold.clone()), params, d.results.clone())
-
-## Table `t`'s vtable, with address class `ptr`. The drive slots are made of
-## the cold calls first: a plain slot that no call uses is a trap, and the
-## drive slot still names the call.
-fn vtable(t: &Table, ptr: u8) -> VTable:
-    let mut drives: List[Sym] = []
-    for (bit, blocking) in &[(DRIVEN, false), (BLOCKING, true)]:
-        for s in &t.slots:
-            match &s.drive:
-                .Some(d) =>
-                    if d.bits & bit != 0:
-                        drives.push(.Helper(drive_slot(&s.cold, d, ptr, blocking)))
-                .None => pass
-    let mut slots: List[Sym] = List::with_capacity(t.slots.len())
-    for s in &t.slots:
-        plain := match &s.drive:
-            .Some(d) =>
-                if d.bits & ONLY != 0:
-                    let mut params: List[u8] = [ptr]
-                    params.extend(d.params.clone())
-                    Helper.DynTrap(params, [ptr])
-                else:
-                    s.cold.clone()
-            .None => s.cold.clone()
-        slots.push(.Helper(plain))
-    VTable { slots, parents: [for p in &t.parents => u64(*p)], drives }
 
 struct Making['a]:
     asked: &'a Asked
@@ -702,8 +572,6 @@ fn collecting(poll: Helper) -> Helper:
 ## frame, so every unit is made before.
 pub fn start(p: &Program, asked: &Asked) -> Start:
     let mut m = Making { asked, p, start: Start {} }
-    ptr := if p.memory64: I64 else: I32
-    m.start.vtables = [for t in &asked.tables => vtable(t, ptr)]
     if p.threads:
         m.run("hd.thread", .ThreadStart)
     match &asked.entry:
@@ -728,26 +596,6 @@ tests:
     use pkg.emit.rt.probe.{key, runtime}
     use pkg.emit.sym.{Counted, Elem, HostArg, HostCounts, HostRes}
     use std.testing.{assert, assert_equal}
-
-    fn elem() -> Elem:
-        Elem { size: 0, leaves: [], counted: Counted.None, parts: [], cyclic: false, leaf: false }
-
-    fn cold(method: string) -> Helper:
-        .HostCold(
-            "hd:Net",
-            method,
-            [HostArg.Str],
-            elem(),
-            box(HostCounts { borrowed: [], owned: [] }),
-            HostRes.Void,
-        )
-
-    fn slot(method: string, bits: u8) -> Slot:
-        let drive: Drive? = if bits == 0:
-            .None
-        else:
-            .Some(Drive { bits, params: [I32], ctx: true, results: [I64] })
-        Slot { cold: cold(method), drive }
 
     # One root a key, over a trait with a parent; key `k` supplies 100 too.
     fn asked(entry: Entry, roots: usize) -> Asked:
@@ -775,10 +623,6 @@ tests:
                 wrap: .None,
                 owned: false,
             }],
-            tables: [
-                Table { slots: [slot("a", 0)], parents: [] },
-                Table { slots: [slot("b", BLOCKING), slot("c", DRIVEN | ONLY)], parents: [0] },
-            ],
             names: .Some([(7, "`A`")]),
         }
 
@@ -878,33 +722,6 @@ tests:
                         assert_equal(supers, [(100, [1])])
                     _ => assert(false)
             _ => assert(false)
-
-    it("puts the drive slots past the parents, made of the cold calls"):
-        s := start(&program(false), &asked(main_entry(), 3))
-        assert_equal(
-            &s.vtables[0],
-            &VTable { slots: [.Helper(cold("a"))], parents: [], drives: [] },
-        )
-        driven := fn(method: string, blocking: bool) -> Sym:
-            .Helper(
-                .HostDrive(
-                    blocking,
-                    "hd:Net",
-                    method,
-                    [HostArg.Str],
-                    elem(),
-                    box(HostCounts { borrowed: [], owned: [] }),
-                    HostRes.Void,
-                ),
-            )
-        assert_equal(
-            &s.vtables[1],
-            &VTable {
-                slots: [.Helper(cold("b")), .Helper(.DynTrap([I32, I32], [I32]))],
-                parents: [0],
-                drives: [driven("c", false), driven("b", true)],
-            },
-        )
 
     it("runs a test program's units by its graph"):
         s := start(&program(true), &asked(suite(), 3))

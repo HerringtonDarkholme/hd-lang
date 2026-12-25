@@ -84,7 +84,7 @@
       i32.store $heap offset=60
       local.get $t7
       local.set $t2
-      i32.const 616
+      i32.const 616 ;; &bytes[8]
       local.set $t3
       local.get $t2
       local.get $t3

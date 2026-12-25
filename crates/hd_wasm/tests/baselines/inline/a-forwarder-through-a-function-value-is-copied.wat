@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "run" (func $run (param i32 i32) (result i64)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -60,7 +60,7 @@
         i32.load $heap
         local.set $ops
         local.get $ops
-        call $rt:release_ref
+        call $rt:release_known
       end
       i32.const 0
       local.set $ops

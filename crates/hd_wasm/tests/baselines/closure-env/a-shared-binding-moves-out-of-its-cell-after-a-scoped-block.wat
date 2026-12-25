@@ -2,8 +2,8 @@
 (module
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -118,7 +118,7 @@
         i32.load $heap offset=4
         local.set $photo
         local.get $t5
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
       i32.const 0
       local.set $photo
@@ -141,7 +141,7 @@
         i32.load $heap offset=4
         local.set $t6
         local.get $t5
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
     local.get $t3
@@ -174,9 +174,9 @@
     ;; 17 |     if !condition():
       end
       local.get $message.0
-      call $rt:release_ref'1
+      call $rt:release_ref
       local.get $condition
-      call $rt:release_ref'2
+      call $rt:release_known
     end
   )
   (func $scoped#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)

@@ -364,15 +364,11 @@
       i32.const 0
       local.set $t2
       local.get $t13
-      i32.const 24
-      i32.add
+      i32.load $heap offset=24
       local.set $t3
-      local.get $t3
-      i32.load $heap
-      local.set $t4
-      local.get $t3
+      local.get $t13
       local.get $t2
-      i32.store $heap
+      i32.store $heap offset=24
       local.get $t1
       i32.load $heap
       local.set $t2

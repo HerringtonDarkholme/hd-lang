@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $rotate (param $table i32) (local $right i32) (local $held.len i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $rotate (param $table i32) (local $right i32) (local $held.len i32) (local $held.buffer.capacity i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; 19 |     swap(&mut table.rows, &mut table.spare)
     local.get $table
     local.get $table
@@ -23,6 +23,7 @@
     local.get $held.len
     i32.load $heap offset=8
     local.set $held.len
+    local.set $held.buffer.capacity
     local.get $right
     i32.load $heap
     local.get $right
@@ -42,12 +43,11 @@
     local.get $t0
     i32.store $heap offset=8
     local.set $table
-    local.set $t0
-    local.get $right
-    local.get $t0
-    i32.store $heap
     local.get $right
     local.get $table
+    i32.store $heap
+    local.get $right
+    local.get $held.buffer.capacity
     i32.store $heap offset=4
     local.get $right
     local.get $held.len

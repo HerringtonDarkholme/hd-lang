@@ -1275,6 +1275,8 @@ fn prepare(
     // The programs' modules, each kept once for their panic frames.
     let mut positions = hd_driver::PositionPool::default();
     let mut diags: Vec<report::Diag> = Vec::new();
+    // What `diags` say: programs that share a module report it alike.
+    let mut told: hd_base::HashSet<Vec<u8>> = hd_base::HashSet::default();
     for (spec, doc) in &specs {
         let path = &spec.file;
         // Whether its cases include integration test cases or a doc test,
@@ -1444,7 +1446,7 @@ fn prepare(
         }
         report::relocate(&mut found, |f| sources.display(f));
         for x in found {
-            if !diags.iter().any(|y| y.text() == x.text()) {
+            if told.insert(report::said(&x)) {
                 diags.push(x);
             }
         }

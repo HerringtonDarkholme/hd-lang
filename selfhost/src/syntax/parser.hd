@@ -1,4 +1,4 @@
-## The parser, as `crates/hd_syntax/src/parser/` (DESIGN.md §4.4):
+## The parser (`crates/hd_syntax/DESIGN.md` §4.4):
 ## recursive descent over the token stream that the layout cursor
 ## interleaves with `NEWLINE`, `INDENT` and `DEDENT`, writing events that
 ## [`build`] turns into the green tree. Each diagnostic comes from the
@@ -1230,7 +1230,7 @@ impl Parser:
 
     # Whether the lexer already reported at `offset`. Cost: the unclosed
     # scopes, then a binary search; `lexed_reach` holds the greatest end
-    # of each prefix, where the Rust parser scans the prefix.
+    # of each prefix, so no lookup scans the prefix.
     fn lexed_covers(&self, offset: u32) -> bool:
         # grammar.recovery.unclosed: the lines after an unclosed opener are
         # inside it until the item start that ended it.
@@ -4147,7 +4147,7 @@ impl Parser:
             return done
         lhs
 
-    # Binary operators by binding power, as the Rust parser's recursive
+    # Binary operators by binding power: the recursive
     # precedence climb `binary(min)`, with its frames on an explicit stack:
     # an operator whose right operand climbs at `power + 1` pushes a frame
     # and the climb restarts at that minimum; finishing an operand pops it.
@@ -4239,8 +4239,8 @@ impl Parser:
                 [Edit { lo, hi: lo, text: "$target(" }, Edit { lo: end, hi: type_end, text: ")" }],
             )
 
-    # A prefix expression and its `**` tail, without recursion, as the
-    # Rust parser's `unary`: each prefix operator, `*` and `**` is one
+    # A prefix expression and its `**` tail, without
+    # recursion: each prefix operator, `*` and `**` is one
     # link of `grammar.limit.chain`, and the frames a recursive descent
     # would hold are entries of `frames`.
     fn unary(&mut self) -> Done:

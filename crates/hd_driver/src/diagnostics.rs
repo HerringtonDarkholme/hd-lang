@@ -1,11 +1,9 @@
 //! Diagnostics as the CLI and the playground report them: one record per
 //! diagnostic, whatever found it (a manifest rule, the command line, or the
-//! compiler), written as text (`severity: file:line:column: code: message`)
-//! or as a JSON line (`cli.json.diagnostic.*`, `cli.json.fix.*`). Messages
-//! name test and task code by file (`module.test.integration.no-path`,
-//! `cli.task.no-path`).
-
-use std::fmt::Write as _;
+//! compiler). The CLI's words for one, as text or as a JSON line, are
+//! `selfhost/src/diag/render.hd`'s, which reads the bytes of [`encode`].
+//! Messages name test and task code by file
+//! (`module.test.integration.no-path`, `cli.task.no-path`).
 
 use hd_base::{FileId, NotImplemented, Span, Stage};
 use hd_diag::{Code, DiagBuf, Severity};
@@ -104,111 +102,6 @@ impl Diag {
             Severity::Error => "error",
             Severity::Warning => "warning",
         }
-    }
-
-    /// The text line: `severity: file:line:column: code: message`, leaving
-    /// out each part the diagnostic lacks, then one `    fix: message`
-    /// line for each fix-it (`cli.text.fix-line`).
-    #[must_use]
-    pub fn text(&self) -> String {
-        let mut s = format!("{}: ", self.severity_word());
-        if let Some(file) = &self.file {
-            s.push_str(file);
-            if let Some(line) = self.line {
-                let _ = write!(s, ":{line}:{}", self.column.unwrap_or(1));
-            }
-            s.push_str(": ");
-        }
-        if let Some(code) = self.code {
-            let _ = write!(s, "{}: ", code.as_str());
-        }
-        s.push_str(&self.message);
-        for label in &self.labels {
-            let _ = write!(s, "\n    note: ");
-            if let Some(file) = &label.file {
-                s.push_str(file);
-                if let Some(line) = label.line {
-                    let _ = write!(s, ":{line}:{}", label.column.unwrap_or(1));
-                }
-                s.push_str(": ");
-            }
-            s.push_str(&label.message);
-        }
-        for f in &self.fixes {
-            let _ = write!(s, "\n    fix: {}", f.message);
-        }
-        s
-    }
-
-    /// The JSON line (`cli.json.diagnostic.fields`, `cli.json.diagnostic.nonempty-fixes`).
-    #[must_use]
-    pub fn json(&self) -> String {
-        let opt_num = |n: Option<usize>| n.map_or_else(|| "null".to_owned(), |n| n.to_string());
-        let mut s = format!(
-            "{{\"kind\":\"diagnostic\",\"code\":{},\"severity\":\"{}\",\"message\":{},\"file\":{},\"line\":{},\"column\":{}",
-            self.code
-                .map_or_else(|| "null".to_owned(), |c| quote(c.as_str())),
-            self.severity_word(),
-            quote(&self.message),
-            self.file
-                .as_deref()
-                .map_or_else(|| "null".to_owned(), quote),
-            opt_num(self.line),
-            opt_num(self.column),
-        );
-        if !self.fixes.is_empty() {
-            s.push_str(",\"fixes\":[");
-            for (n, f) in self.fixes.iter().enumerate() {
-                if n > 0 {
-                    s.push(',');
-                }
-                let guess = !f.exact || self.fixes.len() > 1;
-                let _ = write!(
-                    s,
-                    "{{\"message\":{},\"guess\":{guess},\"edits\":[",
-                    quote(&f.message)
-                );
-                for (m, e) in f.edits.iter().enumerate() {
-                    if m > 0 {
-                        s.push(',');
-                    }
-                    let _ = write!(
-                        s,
-                        "{{\"file\":{},\"start\":{},\"end\":{},\"text\":{}}}",
-                        quote(&e.file),
-                        e.start,
-                        e.end,
-                        quote(&e.text)
-                    );
-                }
-                s.push_str("]}");
-            }
-            s.push(']');
-        }
-        if !self.labels.is_empty() {
-            s.push_str(",\"labels\":[");
-            for (n, label) in self.labels.iter().enumerate() {
-                if n > 0 {
-                    s.push(',');
-                }
-                let _ = write!(
-                    s,
-                    "{{\"message\":{},\"file\":{},\"line\":{},\"column\":{},\"end_line\":{},\"end_column\":{}}}",
-                    quote(&label.message),
-                    label
-                        .file
-                        .as_deref()
-                        .map_or_else(|| "null".to_owned(), quote),
-                    opt_num(label.line),
-                    opt_num(label.column),
-                    opt_num(label.end_line),
-                    opt_num(label.end_column)
-                );
-            }
-            s.push(']');
-        }
-        s.push('}');
-        s
     }
 }
 

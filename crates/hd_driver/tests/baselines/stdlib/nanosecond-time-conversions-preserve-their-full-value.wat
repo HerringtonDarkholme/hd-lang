@@ -3335,7 +3335,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 8 funcref))
-  (func $main (local $t0 i32) (local $t1 f64) (local $start.seconds i64) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $text.0 i32)
+  (func $main (local $t0 i32) (local $t1 f64) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $value i64) (local $text.0 i32)
     ;; 19 |     value := Duration::from_nanos(3123456789)
     global.get $stack
     global.get $stack_limit
@@ -3449,12 +3449,14 @@
     call $"check_equal[i64]"
     ;; 32 |     start := Timestamp::from_unix_milliseconds(1)
     i64.const 0
-    ;; 33 |     assert_equal(moved(start, Duration::from_nanos(999999)), start)
     i32.const 1000000
+    ;; 33 |     assert_equal(moved(start, Duration::from_nanos(999999)), start)
     i64.const 999999
     call $moved
-    local.get $start.seconds
+    ;; 32 |     start := Timestamp::from_unix_milliseconds(1)
+    i64.const 0
     i32.const 1000000
+    ;; 33 |     assert_equal(moved(start, Duration::from_nanos(999999)), start)
     i32.const 16 ;; &""
     i32.const 0
     call $"check_equal[std.time.Timestamp]"
@@ -3463,7 +3465,7 @@
     i32.const 16 ;; &""
     call $parse_duration_text
     local.set $text.0
-    local.set $start.seconds
+    local.set $value
     local.set $t2
     local.set $t3
     local.set $t4
@@ -3531,7 +3533,7 @@
       call_indirect $table0 (param i32 i32)
       unreachable
     end
-    local.get $start.seconds
+    local.get $value
     i64.const 9
     i32.const 16 ;; &""
     i32.const 0
@@ -3802,8 +3804,7 @@
       unreachable
     end
     local.get $t2
-    i64.const 0
-    i64.eq
+    i64.eqz
     if (result i64)
       local.get $t3
     else
@@ -3813,8 +3814,7 @@
     end
     local.set $t1
     local.get $t2
-    i64.const 0
-    i64.eq
+    i64.eqz
     if (result i64)
       i64.const -1074
     else
@@ -3988,8 +3988,7 @@
       i64.eq
       if
         local.get $t3
-        i64.const 0
-        i64.eq
+        i64.eqz
         local.set $t4
       end
       local.get $t5
@@ -4310,8 +4309,7 @@
         local.get $t3
         i64.const 2
         i64.rem_s
-        i64.const 0
-        i64.eq
+        i64.eqz
         i32.eqz
         br_if 1
         local.get $t3
@@ -4332,8 +4330,7 @@
         local.get $t3
         i64.const 5
         i64.rem_s
-        i64.const 0
-        i64.eq
+        i64.eqz
         i32.eqz
         br_if 1
         local.get $t3

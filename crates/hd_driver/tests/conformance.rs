@@ -786,8 +786,7 @@ fn build_on(
             .enumerate()
             .filter_map(|(i, (name, sources))| {
                 let text = hd_project::SourceSet::read(sources, "hd.toml")?;
-                let manifest = hd_project::parse_manifest(&String::from_utf8_lossy(&text))
-                    .expect("fixture dependency manifest");
+                let manifest = hd_testkit::manifest(&String::from_utf8_lossy(&text));
                 Some(hd_driver::HostPackage {
                     package: u16::try_from(i + 1).expect("packages"),
                     identity: name.clone(),

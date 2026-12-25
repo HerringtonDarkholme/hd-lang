@@ -1,7 +1,9 @@
 //! A recorder of the layouts one link computed, with what it read of the
 //! program to compute them: the self-hosted layout's equivalence check
-//! (#3384, the `layout` view of the `emit` stage in
-//! `crates/hd_driver/tests/selfhost.rs`).
+//! (#3384, the `layout` stage in `crates/hd_driver/tests/selfhost.rs`).
+//! With them goes the link's request to the emit stage, from which the
+//! optimizer's runner (`selfhost/tests/wasm_opt/run.ts`) makes a real
+//! program's functions.
 //!
 //! With [`record_links`] on, a link's end ([`link_done`], which
 //! `hd_wasm` calls inside its layout cache) takes every type the link's
@@ -70,6 +72,18 @@ pub fn link_done(pool: &InternPool, env: &dyn hd_mono::ProgramEnv) {
     let _ = (pool, env);
 }
 
+/// The bytes a link asks the emit stage with: with recording on, the first
+/// of the link that runs goes in its recording. One relaxed load otherwise.
+#[inline]
+pub fn requested(bytes: &[u8]) {
+    #[cfg(feature = "testing")]
+    if recording() {
+        recorder::requested(bytes);
+    }
+    #[cfg(not(feature = "testing"))]
+    let _ = bytes;
+}
+
 #[cfg(feature = "testing")]
 mod recorder {
     use std::fmt::Write as _;
@@ -79,7 +93,7 @@ mod recorder {
     use crate::rows::Row;
     use crate::{Disc, Enc, Leaf, Mem, Niche, Val};
 
-    pub(crate) use on::record;
+    pub(crate) use on::{record, requested};
 
     /// One link's recording: its target, the inputs of every type it holds,
     /// and the view text of each type it laid out.
@@ -89,11 +103,15 @@ mod recorder {
         pub rows: Vec<Row>,
         /// The laid-out types, each with its view text.
         pub laid: Vec<(Ty, u8, String)>,
+        /// What the link asked the emit stage first; empty when the unit
+        /// store held every unit.
+        pub request: Vec<u8>,
     }
 
     impl Link {
-        /// The recording's bytes: the target, the tables of every type it
-        /// names, then the input rows, then each laid-out type with its
+        /// The recording's bytes: the layouts and the request, each after
+        /// its length. The layouts are the target, the tables of every type
+        /// they name, then the input rows, then each laid-out type with its
         /// text. `None` when a type cannot be written. Cost: one visit per
         /// distinct type, one word per row entry.
         #[must_use]
@@ -110,7 +128,10 @@ mod recorder {
             w.u8(u8::from(self.wasm64));
             tw.write(&mut w);
             w.bytes.extend_from_slice(&body.bytes);
-            Some(w.bytes)
+            let mut out = hd_base::wire::Writer::default();
+            out.blob(&w.bytes);
+            out.blob(&self.request);
+            Some(out.bytes)
         }
     }
 
@@ -120,8 +141,9 @@ mod recorder {
     #[must_use]
     pub fn view(bytes: &[u8]) -> Option<String> {
         let mut r = hd_base::wire::Reader::new(bytes);
+        let r = &mut hd_base::wire::Reader::new(r.blob());
         let _target = r.u8();
-        skip_tables(&mut r)?;
+        skip_tables(r)?;
         for _ in 0..r.count() {
             r.u32();
             r.u32();
@@ -149,7 +171,7 @@ mod recorder {
 
     /// Reads past the type tables of `hd_types::wire` without interning
     /// them: paths, symbols and rows.
-    pub fn skip_tables(r: &mut hd_base::wire::Reader<'_>) -> Option<()> {
+    fn skip_tables(r: &mut hd_base::wire::Reader<'_>) -> Option<()> {
         for _ in 0..r.count() {
             r.u32();
             r.u8();
@@ -345,6 +367,8 @@ mod recorder {
 
         pub(crate) static ON: AtomicBool = AtomicBool::new(false);
         pub(crate) static PENDING: Mutex<Vec<Link>> = Mutex::new(Vec::new());
+        /// The running link's first request.
+        static REQUEST: Mutex<Option<Vec<u8>>> = Mutex::new(None);
         pub(crate) static RECORDED: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 
         /// The types the link's cache answered for, by raw id: what it laid
@@ -387,6 +411,14 @@ mod recorder {
             })
         }
 
+        /// Keeps the running link's first request ([`super::super::requested`]).
+        pub(crate) fn requested(bytes: &[u8]) {
+            REQUEST
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get_or_insert_with(|| bytes.to_vec());
+        }
+
         /// Records the link in place on this thread ([`super::link_done`]).
         /// Cost: one row per type the link holds, each type's answers once.
         pub(crate) fn record(pool: &InternPool, env: &dyn ProgramEnv) {
@@ -399,6 +431,11 @@ mod recorder {
                 .into_iter()
                 .map(|(t, shown)| (t, shown, super::text(pool, env, t, shown)))
                 .collect();
+            let request = REQUEST
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+                .unwrap_or_default();
             PENDING
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -406,6 +443,7 @@ mod recorder {
                     wasm64: pool.target() == hd_base::WasmTarget::Wasm64,
                     rows,
                     laid,
+                    request,
                 });
         }
     }

@@ -669,7 +669,11 @@ in `src/ir.rs`, so every encoding goes through it.
   `If`, `Match` or `Loop` child-block operand is owned by that
   instruction. It is also listed in the enclosing block (invariant 2),
   and walks skip it there. The structure passes (`ir::topo`) take the
-  owner as its parent, so a loop's body is inside its `Loop`.
+  owner as its parent, so a loop's body is inside its `Loop`. A guarded
+  `match` row has one condition block, named by the `Guard` of every
+  decision path that reaches the row. Its owner there is the innermost
+  instruction around those `Guard`s (`Topology::shared`), so the block
+  tree stays the dominator tree: what one path tests does not hold in it.
 - **Types** are pool indices. While a body is checked they may be
   inference variables; the checker's final pass resolves them.
 - **Capture modes** depend on statements after the closure, so they are
@@ -1500,7 +1504,7 @@ same way on every run, thread count and cache state.
 
 | Limit | Counts | Default | Diagnostic |
 | --- | --- | --- | --- |
-| nesting depth | brackets, blocks, closures and interpolations open at once | 160 (`crates/hd_syntax/src/parser/mod.rs`) | `nesting-too-deep` |
+| nesting depth | brackets, blocks, closures and interpolations open at once | 160 (`selfhost/src/syntax/parser.hd`) | `nesting-too-deep` |
 | chain length | binary operators and postfix operations on one path, brackets included; `.m(...)` is one; the `?` marks after one type | 10,000; 500 in the browser build (`MAX_CHAIN_LINKS`, same file) | `nesting-too-deep` |
 | trait resolution depth | nested subgoals | 64 | `trait-resolution-depth` |
 | projection depth | associated-type bindings one normalization follows, one after another, in the checker and in `hd_types::solver::normalize_concrete` | 64 (`hd_base::limits::PROJECTION_DEPTH`) | `trait-resolution-depth` |

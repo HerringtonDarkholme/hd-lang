@@ -4,7 +4,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, &User]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, &User]" (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[&User]" (func $"impl[T] List[T].reserve_for[&User]" (param i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
@@ -13,7 +13,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "release_value[List[&User]]" (func $"release_value[List[&User]]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -299,7 +299,7 @@
         i32.ge_u
         if
           local.get $text.0
-          call $rt:release_ref'1
+          call $rt:release_ref
         end
         local.get $t0
         i64.load $heap offset=24
@@ -1025,7 +1025,7 @@
         i32.ge_u
         if
           local.get $text.0
-          call $rt:release_ref'1
+          call $rt:release_ref
         end
         local.get $t0
         i64.load $heap offset=120
@@ -1298,7 +1298,7 @@
     i32.ge_u
     if
       local.get $gmask
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     ;; 22 |     seen[0].name.len() + seen[1].name.len() + by.len()
     i32.const 0
@@ -1348,7 +1348,7 @@
     i32.ge_u
     if
       local.get $hasher.bits
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $gmask
     local.get $base
@@ -1374,7 +1374,7 @@
       i32.load $heap
       if
         local.get $a
-        call $rt:release_ref'2
+        call $rt:release_known
       end
     end
     local.get $gmask

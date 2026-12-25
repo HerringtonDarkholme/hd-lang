@@ -9,12 +9,12 @@
   (import "fixture" "rt:new/class-6" (func $rt:new/class-6 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[usize]" (func $"impl[T < Debug] Debug for List[T].debug[usize]" (param i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[i32]" (func $"impl[T < Debug] Debug for List[T].debug[i32]" (param i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "debug[&List[i64]]" (func $"debug[&List[i64]]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[i64]" (func $"impl[T < Debug] Debug for List[T].debug[i64]" (param i32 i32)))
@@ -61,8 +61,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -87,8 +85,7 @@
       i64.const 4
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end
@@ -593,7 +590,7 @@
         local.get $alignment
         if
           local.get $t1
-          call $rt:release_ref'1
+          call $rt:release_known
         end
       end
     end
@@ -774,7 +771,7 @@
         local.get $alignment
         if
           local.get $t1
-          call $rt:release_ref'1
+          call $rt:release_known
         end
       end
     end
@@ -956,7 +953,7 @@
         local.get $alignment
         if
           local.get $t1
-          call $rt:release_ref'1
+          call $rt:release_known
         end
       end
     end
@@ -994,7 +991,7 @@
     i32.ge_u
     if
       local.get $text.0'1
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $t6
     local.get $t2
@@ -1012,7 +1009,7 @@
     i32.ge_u
     if
       local.get $text.0'2
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $t6
     local.get $block
@@ -1030,7 +1027,7 @@
     i32.ge_u
     if
       local.get $text.0'3
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $text.0'4
     local.get $t5
@@ -1042,7 +1039,7 @@
     i32.ge_u
     if
       local.get $text.0'4
-      call $rt:release_ref'1
+      call $rt:release_known
     end
     ;; 37 |     println("${debug(offset(5, 2))} ${debug(signed(-1))} ${debug(&xs)} ${debug(mapped(&xs))} ${debug(sized(3))}")
     i32.const 5
@@ -1219,7 +1216,7 @@
         local.get $alignment
         if
           local.get $t1
-          call $rt:release_ref'1
+          call $rt:release_known
         end
       end
     end
@@ -1400,7 +1397,7 @@
         local.get $alignment
         if
           local.get $t1
-          call $rt:release_ref'1
+          call $rt:release_known
         end
       end
     end
@@ -1589,7 +1586,7 @@
         local.get $alignment
         if
           local.get $t1
-          call $rt:release_ref'1
+          call $rt:release_known
         end
       end
     end
@@ -1874,7 +1871,7 @@
         local.get $alignment
         if
           local.get $t1
-          call $rt:release_ref'1
+          call $rt:release_known
         end
       end
     end
@@ -1924,7 +1921,7 @@
     i32.ge_u
     if
       local.get $text.0'1
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $t13
     local.get $t2
@@ -1942,7 +1939,7 @@
     i32.ge_u
     if
       local.get $text.0'2
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $t13
     local.get $alignment
@@ -1960,7 +1957,7 @@
     i32.ge_u
     if
       local.get $text.0'3
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $t13
     local.get $t8
@@ -1978,7 +1975,7 @@
     i32.ge_u
     if
       local.get $text.0'4
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $t13
     local.get $value
@@ -1996,7 +1993,7 @@
     i32.ge_u
     if
       local.get $t7
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
     local.get $t0
     i32.const 32
@@ -2013,7 +2010,7 @@
     i32.ge_u
     if
       local.get $t12
-      call $rt:release_ref'1
+      call $rt:release_known
     end
     local.get $t0
     i32.const 360
@@ -2055,8 +2052,7 @@
       i64.const 8
       i64.mul
       local.tee $bytes
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end
@@ -2211,8 +2207,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -2237,8 +2231,7 @@
       i64.const 4
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end
@@ -2384,8 +2377,6 @@
       i64.sub
       i64.const 1
       i64.sub
-      i64.const 1
-      i64.div_u
       local.tee $jumps
       i64.const 4294967295
       i64.ge_u
@@ -2410,8 +2401,7 @@
       i64.const 4
       i64.mul
       local.tee $jumps
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end
@@ -2543,8 +2533,7 @@
       i64.const 4
       i64.mul
       local.tee $bytes
-      i64.const 0
-      i64.eq
+      i64.eqz
       if
         br 1
       end

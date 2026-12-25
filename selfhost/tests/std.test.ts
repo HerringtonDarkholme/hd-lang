@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { graft } from "./graft.ts";
 import { leb, parse, write } from "./link.ts";
+import type { Dynamic } from "./world.ts";
 
 const PROGRAMS = join(dirname(fileURLToPath(import.meta.url)), "std");
 const PAGE = 65536;
@@ -21,12 +22,12 @@ const [SLOTS, GENERATIONS] = [2 ** 20, 2 ** 11];
 const PENDING = -1;
 /** What each program prints in round 4, by its source. */
 const ROUND = 4;
-const EXPECTED = {
+const EXPECTED: Record<string, string> = {
   data: "3 0,1,2,3, n0n1n2n3n4n0n1 32.0 label 4 24",
   tasks: "fast1 4 b.2 190 4 r4",
 };
 
-const build = (flags) =>
+const build = (flags: string[]) =>
   execFileSync(process.env.HD ?? "hd", ["build", ...flags], {
     cwd: PROGRAMS,
     stdio: ["ignore", "ignore", "inherit"],
@@ -34,72 +35,84 @@ const build = (flags) =>
   });
 build([]);
 
-/** A program's bytes on the compiler's functions and on hd's. */
-function load(name) {
+/** A program on the compiler's functions and on hd's. */
+type Program = Record<"theirs" | "ours", ReturnType<typeof graft>>;
+
+function load(name: string): Program {
   const bytes = readFileSync(join(PROGRAMS, "build", "debug", `${name}.wasm`));
   return { theirs: graft(bytes, { same: true }), ours: graft(bytes) };
 }
 
-const wire = (text) => {
+const wire = (text: string): number[] => {
   const bytes = Buffer.from(text);
   return [...leb(bytes.length), ...bytes];
 };
+
+interface Ran {
+  stdout: string;
+  stderr: string;
+  aborted: number;
+  waits: number;
+  /** Why it stopped, when it trapped. */
+  trap?: string;
+}
 
 /**
  * Runs `bytes` with `args` in a host whose clock goes straight to the next
  * timer, and gives what it wrote and its heap at the end.
  */
-function run(bytes, args) {
+function run(bytes: Uint8Array, args: string[]): Ran & { heap: Buffer; pages: number } {
   const module = parse(bytes);
   module.exports.push({ name: "heap", kind: 2, index: 0 });
-  const out = { stdout: "", stderr: "", aborted: 0, waits: 0 };
-  const timers = new Map();
+  const out: Ran = { stdout: "", stderr: "", aborted: 0, waits: 0 };
+  const timers = new Map<number, bigint>();
   let now = 0n;
   // As in hd's hosts, a handle is a slot and, above it, how often that slot
   // was used before, and one more, as none is 0. An operation that has ended
   // frees its slot.
-  const free = [];
+  const free: number[] = [];
   let slotCount = 0;
-  const end = (handle) => {
+  const end = (handle: number): void => {
     const [slot, uses] = [(handle - 1) % SLOTS, Math.floor((handle - 1) / SLOTS) + 1];
     assert(timers.delete(handle), `timer ${handle} is not there`);
     free.push((uses % GENERATIONS) * SLOTS + slot + 1);
   };
-  let program;
+  let program: Dynamic;
   const buffer = () => Buffer.from(program["hd.x"].buffer);
-  const answer = (bytesOut) => {
+  const answer = (bytesOut: number[]): number => {
     buffer().set(bytesOut);
     return bytesOut.length;
   };
-  const text = (length) => buffer().subarray(0, length).toString();
+  const text = (length: number): string => buffer().subarray(0, length).toString();
   const imports = {
     "hd:Args": { list: () => answer([args.length, ...args.flatMap(wire)]) },
     "hd:Console": {
-      write_sync: (length) => {
+      write_sync: (length: number) => {
         out.stdout += text(length);
         return answer([0]);
       },
     },
     "hd:Clock": {
-      "sleep.start": (nanos) => {
+      "sleep.start": (nanos: bigint) => {
         const handle = free.pop() ?? (slotCount += 1);
         timers.set(handle, now + nanos);
         return [1, handle];
       },
-      "sleep.finish": (handle) => {
-        assert(timers.get(handle) <= now, `timer ${handle} is not due`);
+      "sleep.finish": (handle: number) => {
+        const at = timers.get(handle);
+        assert(at !== undefined && at <= now, `timer ${handle} is not due`);
         end(handle);
         return 0;
       },
     },
     "hd:rt": {
-      abort: (handle) => {
+      abort: (handle: number) => {
         end(handle);
         out.aborted += 1;
       },
       hash_seed: () => 7n,
       panic: () => {},
-      stderr: (length) => {
+      stderr: (length: number) => {
         out.stderr += text(length);
       },
     },
@@ -117,7 +130,9 @@ function run(bytes, args) {
       program["hd.wake"](1);
     }
   } catch (error) {
-    assert(error instanceof WebAssembly.RuntimeError, error);
+    if (!(error instanceof WebAssembly.RuntimeError)) {
+      throw error;
+    }
     out.trap = error.message;
   }
   assert(out.trap || timers.size === 0, "a timer is left");
@@ -126,9 +141,9 @@ function run(bytes, args) {
 }
 
 /** The type of the function in each table slot of the program `bytes`. */
-function slots(bytes) {
+function slots(bytes: Uint8Array): number[] {
   const { elements, functions, imports } = parse(bytes);
-  const out = [];
+  const out: number[] = [];
   for (const { first, functions: named } of elements) {
     for (const [at, index] of named.entries()) {
       out[first + at] = (imports[index] ?? functions[index - imports.length]).type;
@@ -137,14 +152,14 @@ function slots(bytes) {
   return out;
 }
 
-const alike = (lhs, rhs) => lhs !== undefined && lhs === rhs;
+const alike = (lhs?: number, rhs?: number): boolean => lhs !== undefined && lhs === rhs;
 
 /**
  * That two heaps hold the same, but that a word may name a function of one
  * type by two table slots: hd's functions have slots of their own, and its
  * own glue. Glue that does something else leaves another heap.
  */
-function assertSameHeap({ theirs, ours }, lhs, rhs) {
+function assertSameHeap({ theirs, ours }: Program, lhs: Buffer, rhs: Buffer): void {
   // hd's static data lies between the program's and the heap.
   const from = parse(ours.wasm).memories[0].min * PAGE;
   if (lhs.subarray(from).equals(rhs.subarray(from))) {
@@ -164,7 +179,7 @@ function assertSameHeap({ theirs, ours }, lhs, rhs) {
 }
 
 /** Runs both forms of a program, and gives what hd's did. */
-function both({ theirs, ours }, args) {
+function both({ theirs, ours }: Program, args: string[]) {
   const [lhs, rhs] = [run(theirs.wasm, args), run(ours.wasm, args)];
   const { heap, ...rest } = lhs;
   const { heap: own, ...seen } = rhs;
@@ -176,7 +191,7 @@ function both({ theirs, ours }, args) {
 for (const [name, settles] of [
   ["data", 3000],
   ["tasks", 500],
-]) {
+] as const) {
   test(`${name}: output, heap and room`, () => {
     const program = load(name);
     const short = both(program, ["70"]);

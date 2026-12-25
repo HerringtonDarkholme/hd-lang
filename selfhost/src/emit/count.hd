@@ -1,17 +1,15 @@
-## How a value of each type counts: a port of `hd_layout::shims::Counts`
-## and of `Counted` in `crates/hd_wasm/src/rt.rs`. A value counts nothing,
-## one address among its values, or through its type's count shims, whose
-## keys are digests of the type's shape, so that types of one shape share
-## a shim across units and builds.
+## How a value of each type counts: the counts of `hd_layout::shims`. A value
+## counts nothing, one address among its values, or through its type's count
+## shims, whose keys are digests of the type's shape, so that types of one
+## shape share a shim across units and builds.
 ##
 ## The model is rustc's drop glue: one body per type, called where a value
 ## has more than one counted part, and a test of the discriminant inlined
 ## at the call for the variants that count nothing ([`Test`]).
 ##
 ## Cost: each type's facts are made once per link and portion, parts first,
-## on an explicit stack, from its own parts' facts. Where the Rust stage
-## asks each part's again by recursion, a chain of types held by value
-## costs its length here, and no native depth.
+## on an explicit stack, from its own parts' facts, so a chain of types
+## held by value costs its length and no native depth.
 use pkg.emit.code.{Code, I32}
 use pkg.emit.digest.{Digests, new_digests}
 use pkg.emit.layout.{Cx, Disc, Flat, Leaf}
@@ -29,12 +27,11 @@ pub let THIN: u8 = 1
 pub let REST: u8 = 2
 
 ## A shim's kinds, as a stored request numbers them (`shims::Shim`).
-let RETAIN: u8 = 0
-let RELEASE: u8 = 1
-let CELL_DROP: u8 = 2
+pub let RETAIN: u8 = 0
+pub let RELEASE: u8 = 1
+pub let CELL_DROP: u8 = 2
 
-## The most addresses a small value counts inline in runtime glue
-## (`rt::GLUE_ADDRESSES`).
+## The most addresses a small value counts inline in runtime glue.
 let GLUE_ADDRESSES: usize = 5
 
 ## The most cell values a [`Test`] reads from its first, and in all.
@@ -144,7 +141,14 @@ impl Counts:
         skip := self.skip(cx, t, portion, &parts, &firsts, &flat)
         Facts { count, shape, small, skip }
 
-    fn count(&self, cx: &mut Cx, s: u32, portion: u8, parts: &List[u32], flat: &(Flat?)) -> Count:
+    fn count(
+        &self,
+        cx: &mut Cx,
+        s: u32,
+        portion: u8,
+        parts: &List[u32],
+        flat: &((*Flat)?),
+    ) -> Count:
         match cx.single_address(s):
             .Some((known, thin)) =>
                 kept := portion == ALL || (portion == THIN) == thin
@@ -182,7 +186,7 @@ impl Counts:
         count: &Count,
         parts: &List[u32],
         firsts: &List[(u32, u32)],
-        flat: &(Flat?),
+        flat: &((*Flat)?),
     ) -> Result[Hash128, string]:
         let mut h = hasher("count-shape")
         h.u32(u32(portion))
@@ -228,7 +232,7 @@ impl Counts:
                             h.hash(of.shape.clone()?)
         .Ok(xxh3_128(&h.bytes))
 
-    ## The few addresses a `t` value counts (`rt::addresses`).
+    ## The few addresses a `t` value counts.
     fn small(
         &self,
         cx: &mut Cx,
@@ -255,7 +259,7 @@ impl Counts:
                 return .None
         .Some(out)
 
-    ## The test at a count of a `t` value (`rt::skip_of`).
+    ## The test at a count of a `t` value.
     fn skip(
         &self,
         cx: &mut Cx,
@@ -263,7 +267,7 @@ impl Counts:
         portion: u8,
         parts: &List[u32],
         firsts: &List[(u32, u32)],
-        flat: &(Flat?),
+        flat: &((*Flat)?),
     ) -> List[Test]:
         if cx.holds_drop(t):
             return []
@@ -379,36 +383,67 @@ impl Counts:
             _ => pass
         out
 
-    ## How `portion` of a `t` value counts, the shims it needs asked for in
-    ## `code`'s unit (`rt::counted_of_portion`).
-    pub fn way(
+    ## How `portion` of a `t` value counts. A caller that counts one asks for
+    ## its shim too ([`Counts.emit_count`]).
+    pub fn way(&mut self, cx: &mut Cx, t: u32, portion: u8) -> Result[Counted, string]:
+        match self.ways.get(&(t, portion)):
+            .Some(got) => return .Ok(got.clone())
+            .None => pass
+        made := self.plan(cx, t, portion)?
+        self.ways[(t, portion)] = made.clone()
+        .Ok(made)
+
+    ## How a `t` value counts, for glue that the link writes: every shim it
+    ## may call is asked for in `code`'s unit.
+    pub fn glue(&mut self, cx: &mut Cx, code: &mut Code, t: u32) -> Result[Counted, string]:
+        way := self.way(cx, t, ALL)?
+        match &way:
+            .Shims(s) =>
+                for retain in [true, false]:
+                    for home in [true, false]:
+                        self.ask(cx, code, t, ALL, s, home, retain)?
+            _ => pass
+        .Ok(way)
+
+    ## Counts `portion` of the `t` value that lies in `lies`, and asks for the
+    ## one shim that takes, in `code`'s unit. The other forms are left alone:
+    ## each is O(the type's values), and nothing here calls them.
+    pub fn emit_count(
+        &mut self,
+        cx: &mut Cx,
+        code: &mut Code,
+        runtime: Hash128,
+        t: u32,
+        portion: u8,
+        lies: &Lies,
+        retain: bool,
+    ) -> Result[void, string]:
+        way := self.way(cx, t, portion)?
+        match &way:
+            .Shims(s) =>
+                self.ask(cx, code, t, portion, s, at_home(s, lies, retain).is_some(), retain)?
+            _ => pass
+        emit_at(code, runtime, &way, lies, retain)
+        .Ok(())
+
+    ## Asks for the shim that a count of a value kept in memory (`home`) or in
+    ## locals calls.
+    fn ask(
         &mut self,
         cx: &mut Cx,
         code: &mut Code,
         t: u32,
         portion: u8,
-    ) -> Result[Counted, string]:
-        way := match self.ways.get(&(t, portion)):
-            .Some(got) => got.clone()
-            .None =>
-                made := self.plan(cx, t, portion)?
-                self.ways[(t, portion)] = made.clone()
-                made
-        match &way:
-            .Shims(s) =>
-                at := self.facts(cx, t, portion).shape.clone()?
-                let mut asks = [(RETAIN, false, s.retain), (RELEASE, false, s.release)]
-                if s.retain_at:
-                    asks.push((RETAIN, true, s.retain_value))
-                if s.release_at && !s.hooked:
-                    asks.push((RELEASE, true, s.release_value))
-                for (kind, by_value, key) in asks:
-                    if self.asked.insert(key, true).is_none():
-                        code.unit.shims.push(
-                            ShimRequest { at, ty: t, kind, portion, by_value, key },
-                        )
-            _ => pass
-        .Ok(way)
+        s: &ShimSyms,
+        home: bool,
+        retain: bool,
+    ) -> Result[void, string]:
+        let (key, by_value) = called(s, home, retain)
+        if self.asked.insert(key, true).is_none():
+            at := self.facts(cx, t, portion).shape.clone()?
+            kind := if retain: RETAIN else: RELEASE
+            code.unit.shims.push(ShimRequest { at, ty: t, kind, portion, by_value, key })
+        .Ok(())
 
     ## The shim that releases a `t` value in a cell under the drop slots
     ## after it, asked for in `code`'s unit.
@@ -420,6 +455,31 @@ impl Counts:
                 ShimRequest { at, ty: t, kind: CELL_DROP, portion: ALL, by_value: false, key },
             )
         .Ok(key)
+
+    ## Counts `portion` of the `t` value at the address in local `at` by the
+    ## type's in-place shim, asked for in `code`'s unit.
+    pub fn in_place(
+        &mut self,
+        cx: &mut Cx,
+        code: &mut Code,
+        at: u32,
+        t: u32,
+        portion: u8,
+        retain: bool,
+    ) -> Result[void, string]:
+        of := self.facts(cx, t, portion)
+        if of.count != .Parts && of.count != .Call:
+            return .Err("an in-place count of a part with no in-place shim")
+        shape := of.shape.clone()?
+        kind := if retain: RETAIN else: RELEASE
+        key := shim_key(shape, kind, false)
+        if self.asked.insert(key, true).is_none():
+            code.unit.shims.push(
+                ShimRequest { at: shape, ty: t, kind, portion, by_value: false, key },
+            )
+        code.get(at)
+        call_shim(code, key, retain, 1, !retain && portion != THIN && cx.holds_drop(t))
+        .Ok(())
 
     fn plan(&mut self, cx: &mut Cx, t: u32, portion: u8) -> Result[Counted, string]:
         of := self.facts(cx, t, portion)
@@ -437,7 +497,7 @@ impl Counts:
         let in_place: (*(u32, List[Leaf]))? = if at || hooked:
             let .Some(m) = cx.mem(t) else:
                 return .Err("a type with no layout")
-            .Some(box((m.size, m.leaves)))
+            .Some(box((m.size, m.leaves.clone())))
         else:
             .None
         .Ok(
@@ -460,7 +520,7 @@ impl Counts:
             ),
         )
 
-## A shim's key (`Module::shim_key`).
+## A shim's key.
 fn shim_key(shape: Hash128, kind: u8, by_value: bool) -> Hash128:
     let mut h = hasher("count-shim")
     h.hash(shape)
@@ -541,9 +601,9 @@ fn address_of(cx: &mut Cx, t: u32, f: &Flat, p: usize, index: u32) -> u32?:
                     if usize(untagged) == v && null: .Some(index) else: .None
                 .Direct => .None
 
-## Where a value being counted lies (`emit::count::Lies`): its locals, or
-## memory `base` bytes past the address in local `at`, laid out there as
-## `leaves`. A count of one in memory loads only what it counts.
+## Where a value being counted lies: its locals, or memory `base` bytes past
+## the address in local `at`, laid out there as `leaves`. A count of one in
+## memory loads only what it counts.
 pub enum Lies:
     Locals(ls: List[u32])
     Mem(at: u32, base: u32, leaves: List[Leaf])
@@ -569,16 +629,17 @@ pub fn emit_at(code: &mut Code, runtime: Hash128, way: &Counted, lies: &Lies, re
         .None => pass
         .Address(index, known) =>
             lies.push(code, index)
-            count_address(code, runtime, known, retain)
+            address_count(code, runtime, known, retain)
         .Optional(index, known) =>
             lies.push(code, index)
             code.addr_nonzero()
             code.block(op.IF)
             lies.push(code, index)
-            count_address(code, runtime, known, retain)
+            address_count(code, runtime, known, retain)
             code.op(op.END)
         .Shims(s) =>
-            home := in_memory(s, lies, if retain: s.retain_at else: s.release_at)
+            home := at_home(s, lies, retain)
+            let (key, _) = called(s, home.is_some(), retain)
             match s.skip.as_ref():
                 .Some(skip) =>
                     guard(code, skip, lies, &home)
@@ -587,26 +648,35 @@ pub fn emit_at(code: &mut Code, runtime: Hash128, way: &Counted, lies: &Lies, re
             match (&home, &s.in_place):
                 (.Some((at, off)), _) =>
                     push_address(code, at, off)
-                    key := if retain: s.retain else: s.release
                     call_shim(code, key, retain, 1, !retain && s.hooked)
                 (.None, .Some(kept)) if s.hooked && !retain =>
                     for k in 0..s.width:
                         lies.push(code, k)
-                    code.helper(.ReleaseSpilled(kept._0, kept._1.clone(), s.release))
+                    code.helper(.ReleaseSpilled(kept._0, kept._1.clone(), key))
                 _ =>
                     for k in 0..s.width:
                         lies.push(code, k)
-                    key := if retain: s.retain_value else: s.release_value
                     call_shim(code, key, retain, s.width, !retain && s.hooked)
             if s.skip.is_some():
                 code.op(op.END)
 
-## The address of the value in memory that an `in_place` shim is given: the
-## local it is in and the bytes past it.
-fn in_memory(s: &ShimSyms, lies: &Lies, in_place: bool) -> (u32, u32)?:
+## The shim a count calls on a value kept in memory (`home`) or in locals,
+## and whether it takes the value's locals although the type is kept by
+## address. A release that runs a hook spills them for the in-place one.
+fn called(s: &ShimSyms, home: bool, retain: bool) -> (Hash128, bool):
+    if retain:
+        if home: (s.retain, false) else: (s.retain_value, s.retain_at)
+    else if home || s.hooked:
+        (s.release, false)
+    else:
+        (s.release_value, s.release_at)
+
+## The address of a value in memory that a shim counts in place: the local
+## it is in and the bytes past it.
+fn at_home(s: &ShimSyms, lies: &Lies, retain: bool) -> (u32, u32)?:
     let .Mem(at, base, leaves) = lies else:
         return .None
-    if !in_place:
+    if !(if retain: s.retain_at else: s.release_at):
         return .None
     first := leaves.first_ref()?
     own := s.in_place.as_ref()?._1.first_ref()?
@@ -625,8 +695,13 @@ fn call_shim(code: &mut Code, key: Hash128, retain: bool, width: u32, hooked: bo
     else:
         code.count(retain, .Value, width, to)
 
-## A count of the address on the stack.
+## A count of the address on the stack, noted as one.
 pub fn count_address(code: &mut Code, runtime: Hash128, known: bool, retain: bool) -> void:
+    address_count(code, runtime, known, retain)
+    if !known && retain:
+        code.note_raw(.Retain)
+
+fn address_count(code: &mut Code, runtime: Hash128, known: bool, retain: bool) -> void:
     if known:
         to := if retain: Helper.RetainKnown else: Helper.ReleaseKnown
         code.count(retain, .Known, 1, .Helper(to))
@@ -695,8 +770,7 @@ tests:
             elems := cx.pool.list(&[t])
             t = cx.pool.product(elems, NONE)
         let mut counts = new_counts(Paths::new())
-        let mut code = new_code("deep", [], [], false)
         for _ in 0..3:
-            assert_equal(counts.way(&mut cx, &mut code, t, ALL).is_ok(), true)
+            assert_equal(counts.way(&mut cx, t, ALL).is_ok(), true)
         # One level a tuple, and the string: asked again, none is made.
         assert_equal(counts.facts[usize(ALL)].len(), 20001)

@@ -4,8 +4,8 @@
 //! manifest's std hash, so versions sit side by side.
 //!
 //! `hd_driver` passes `DEP_HD_STD_*` from a published package's `std/` and
-//! from a checkout's `lib/std` alike, so `cargo install hd-lang`,
-//! `cargo install --git` and `cargo install --path crates/hd-lang` all work.
+//! from a checkout's `lib/std` alike, so `cargo install hd-lang` and `cargo
+//! install --path crates/hd-lang` both work.
 //! Only a release build installs (`cargo install`'s default): the
 //! workspace's debug builds and tests of this crate write nothing.
 //!

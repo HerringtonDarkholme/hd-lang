@@ -172,8 +172,7 @@
           local.get $t16
           i64.const 4
           i64.rem_s
-          i64.const 0
-          i64.eq
+          i64.eqz
           if
             local.get $t16
             i64.const 100
@@ -185,8 +184,7 @@
               local.get $t16
               i64.const 400
               i64.rem_s
-              i64.const 0
-              i64.eq
+              i64.eqz
             else
               i32.const 1
             end
@@ -978,8 +976,7 @@
           local.get $t16
           i64.const 4
           i64.rem_s
-          i64.const 0
-          i64.eq
+          i64.eqz
           if
             local.get $t16
             i64.const 100
@@ -991,8 +988,7 @@
               local.get $t16
               i64.const 400
               i64.rem_s
-              i64.const 0
-              i64.eq
+              i64.eqz
             else
               i32.const 1
             end

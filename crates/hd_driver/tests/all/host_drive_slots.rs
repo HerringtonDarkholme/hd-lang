@@ -274,7 +274,10 @@ fn package_host_routes_with_provider(
         let wasm_path = scratch.join("main.wasm");
         let glue_path = scratch.join("main.host.mjs");
         std::fs::write(&wasm_path, wasm)?;
-        std::fs::write(&glue_path, artifacts.javascript)?;
+        let tables = hd_host_abi::c::encode(&artifacts.c_tables);
+        let glue =
+            hd_stages::testing::host_abi().javascript(&artifacts.contract.encode(), &tables)?;
+        std::fs::write(&glue_path, glue)?;
         let script = format!(
             r"
 import {{ readFileSync }} from 'node:fs';

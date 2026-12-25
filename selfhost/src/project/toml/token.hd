@@ -1,0 +1,174 @@
+## The tokens of a TOML document: each is a kind and the bytes it covers.
+##
+## A string token ends at its closing quotes or, when it has none, at its
+## line's end or the file's: the value's decoder reports it, with the
+## place it stopped. The split into tokens follows `toml_parser`, so that
+## a position in a message is the one readers of `hd.toml` know.
+##
+## Cost: each byte is read once.
+
+@derive(Eq)
+pub enum Kind:
+    Dot
+    Equals
+    Comma
+    Open
+    Close
+    OpenBrace
+    CloseBrace
+    Space
+    Comment
+    Newline
+    ## `'...'`
+    Literal
+    ## `"..."`
+    Basic
+    ## `'''...'''`
+    LiteralLines
+    ## `"""..."""`
+    BasicLines
+    ## Anything else: a bare key, a number, a date or a misspelling.
+    Atom
+    End
+
+## One token: the bytes `start..end`.
+pub struct Token:
+    pub kind: Kind
+    pub start: usize
+    pub end: usize
+
+let TAB: u8 = 9
+let LF: u8 = 10
+let CR: u8 = 13
+let QUOTE: u8 = 34
+let APOSTROPHE: u8 = 39
+let ESCAPE: u8 = 92
+
+## The token that starts at `at`.
+pub fn token(bytes: &List[u8], at: usize) -> Token:
+    if at >= bytes.len():
+        return Token { kind: .End, start: at, end: at }
+    match bytes[at]:
+        46 => Token { kind: .Dot, start: at, end: at + 1 }
+        61 => Token { kind: .Equals, start: at, end: at + 1 }
+        44 => Token { kind: .Comma, start: at, end: at + 1 }
+        91 => Token { kind: .Open, start: at, end: at + 1 }
+        93 => Token { kind: .Close, start: at, end: at + 1 }
+        123 => Token { kind: .OpenBrace, start: at, end: at + 1 }
+        125 => Token { kind: .CloseBrace, start: at, end: at + 1 }
+        10 => Token { kind: .Newline, start: at, end: at + 1 }
+        13 =>
+            let wide: usize = if bytes.get(at + 1) == .Some(LF): 2 else: 1
+            Token { kind: .Newline, start: at, end: at + wide }
+        32 => Token { kind: .Space, start: at, end: spaces(bytes, at) }
+        9 => Token { kind: .Space, start: at, end: spaces(bytes, at) }
+        35 => Token { kind: .Comment, start: at, end: comment(bytes, at) }
+        39 =>
+            if tripled(bytes, at, APOSTROPHE):
+                Token { kind: .LiteralLines, start: at, end: lines(bytes, at, APOSTROPHE) }
+            else:
+                Token { kind: .Literal, start: at, end: line(bytes, at, APOSTROPHE) }
+        34 =>
+            if tripled(bytes, at, QUOTE):
+                Token { kind: .BasicLines, start: at, end: lines(bytes, at, QUOTE) }
+            else:
+                Token { kind: .Basic, start: at, end: line(bytes, at, QUOTE) }
+        _ => Token { kind: .Atom, start: at, end: atom(bytes, at) }
+
+fn spaces(bytes: &List[u8], at: usize) -> usize:
+    let end = at
+    while end < bytes.len() && (bytes[end] == 32 || bytes[end] == TAB):
+        end += 1
+    end
+
+fn comment(bytes: &List[u8], at: usize) -> usize:
+    let end = at
+    while end < bytes.len() && bytes[end] != LF && bytes[end] != CR:
+        end += 1
+    end
+
+## Whether three of `quote` start at `at`.
+fn tripled(bytes: &List[u8], at: usize, quote: u8) -> bool:
+    at + 2 < bytes.len() && bytes[at] == quote && bytes[at + 1] == quote && bytes[at + 2] == quote
+
+## The end of a one-line string: past its closing quote, or at the line's
+## end. A backslash in a basic string hides the quote or backslash after it.
+fn line(bytes: &List[u8], at: usize, quote: u8) -> usize:
+    let end = at + 1
+    while end < bytes.len():
+        b := bytes[end]
+        if b == LF:
+            return end
+        end += 1
+        if b == quote:
+            return end
+        if b == ESCAPE && quote == QUOTE:
+            end = past_escaped(bytes, end)
+    end
+
+## The end of a multi-line string: past its closing three quotes and the
+## one or two before them that belong to the text.
+fn lines(bytes: &List[u8], at: usize, quote: u8) -> usize:
+    let end = at + 3
+    while end < bytes.len():
+        if tripled(bytes, end, quote):
+            end += 3
+            let more: usize = 0
+            while more < 2 && end < bytes.len() && bytes[end] == quote:
+                end += 1
+                more += 1
+            return end
+        b := bytes[end]
+        end += 1
+        if b == ESCAPE && quote == QUOTE:
+            end = past_escaped(bytes, end)
+    end
+
+fn past_escaped(bytes: &List[u8], at: usize) -> usize:
+    if at < bytes.len() && (bytes[at] == ESCAPE || bytes[at] == QUOTE): at + 1 else: at
+
+fn atom(bytes: &List[u8], at: usize) -> usize:
+    let end = at
+    while end < bytes.len() && !starts_token(bytes[end]):
+        end += 1
+    end
+
+fn starts_token(b: u8) -> bool:
+    match b:
+        46 => true
+        61 => true
+        44 => true
+        91 => true
+        93 => true
+        123 => true
+        125 => true
+        32 => true
+        9 => true
+        35 => true
+        13 => true
+        10 => true
+        _ => false
+
+tests:
+    use std.testing.it_each
+
+    it_each(
+        "a token ends where its form does",
+        [
+            ("a.b", 1),
+            ("== ", 1),
+            ("  \t x", 4),
+            ("# to the end\r\n", 12),
+            ("\r\nx", 2),
+            ("\rx", 1),
+            ("'a\\' b", 4),
+            ("'open\nx", 5),
+            ("\"a\\\" b\" c", 7),
+            ("\"open\nx", 5),
+            ("'''a''''' b", 9),
+            ("\"\"\"a\\\"\"\"\"\" b", 10),
+            ("\"\"\"open", 7),
+            ("1979-05-27T07:32 x", 16),
+        ],
+        body=fn!(row: (string, usize)): assert_equal(token(&row._0.to_utf8(), 0).end, row._1)
+    )

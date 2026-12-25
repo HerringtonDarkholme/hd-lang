@@ -19,7 +19,7 @@ use std::ffi::OsStr;
 use std::io::{self, BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use crate::{Front, Given, Program, StageRunner};
@@ -76,7 +76,7 @@ impl NodeStages {
             unusable,
             node,
             modules: modules.iter().map(|(p, m)| (*p, m.to_path_buf())).collect(),
-            host: dir.join(format!("host-{:032x}", host_key().0)),
+            host: host_dir(dir),
             idle: Arc::default(),
             parsing: Mutex::new(()),
         }
@@ -125,6 +125,23 @@ impl NodeStages {
         ended.and(given)
     }
 
+    /// `program`'s answer to `request`: its one column, the first.
+    fn answer(&self, program: Program, request: &[u8]) -> Result<Vec<u8>, String> {
+        let none = Given::Unit(Box::default());
+        let Given::Unit(columns) = self.once(program, request, none)? else {
+            unreachable!("ruled out: the call began with a unit's columns");
+        };
+        let [answer, rest @ ..] = *columns;
+        if rest.iter().any(Option::is_some) {
+            return Err(of(
+                program.name(),
+                "it gave a column that is not its answer",
+            ));
+        }
+        answer.ok_or_else(|| of(program.name(), "it gave no answer"))
+    }
+
+    /// Starts an instance of `program` that takes jobs.
     fn jobs(&self, program: Program) -> Result<Box<dyn Front>, String> {
         Ok(Box::new(Running {
             name: program.name(),
@@ -133,6 +150,14 @@ impl NodeStages {
             failed: String::new(),
             idle: Arc::clone(&self.idle),
         }))
+    }
+
+    /// The same, with `settings` as the first job, which gives nothing.
+    fn jobs_with(&self, program: Program, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
+        let mut running = self.jobs(program)?;
+        let none = Given::Unit(Box::default());
+        running.run(settings, none, &mut |_| Vec::new())?;
+        Ok(running)
     }
 }
 
@@ -146,17 +171,8 @@ impl StageRunner for NodeStages {
         }
     }
 
-    fn emit(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
-        let none = Given::Unit(Box::default());
-        let Given::Unit(columns) = self.once(Program::Emit, request, none)? else {
-            unreachable!("ruled out: the call began with a unit's columns");
-        };
-        // Its one column, the first: the link's units.
-        let [answer, rest @ ..] = *columns;
-        if rest.iter().any(Option::is_some) {
-            return Err(of("emit", "it gave a column that is not its answer"));
-        }
-        answer.ok_or_else(|| of("emit", "it gave no answer"))
+    fn code(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        self.answer(Program::Code, request)
     }
 
     fn front(&self) -> Result<Box<dyn Front>, String> {
@@ -168,14 +184,11 @@ impl StageRunner for NodeStages {
     }
 
     fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
-        let mut running = self.jobs(Program::Opt)?;
-        let none = Given::Unit(Box::default());
-        running.run(settings, none, &mut |_| Vec::new())?;
-        Ok(running)
+        self.jobs_with(Program::Opt, settings)
     }
 
-    fn format(&self) -> Result<Box<dyn Front>, String> {
-        self.jobs(Program::Format)
+    fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
+        self.jobs(program)
     }
 }
 
@@ -198,17 +211,15 @@ impl Running {
         process: &mut Process,
         job: &[u8],
         given: &mut Result<Given, String>,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<(), String> {
         let mut answer = Some(job.to_vec());
         loop {
             match process.receive_unless(self.asked)? {
                 Some(Frame::Column(tag, width, bytes)) => take(given, tag, width, &bytes),
                 Some(Frame::Ask(request)) if request != b"next" => {
-                    let request = std::str::from_utf8(&request)
-                        .map_err(|e| format!("its request is not UTF-8: {e}"))?;
                     copied(request.len());
-                    let answer = serve(request);
+                    let answer = serve(&request);
                     process.send(DATA, &answer)?;
                     copied(answer.len());
                 }
@@ -251,7 +262,7 @@ impl Front for Running {
         &mut self,
         job: Vec<u8>,
         given: Given,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Given, String> {
         let Some(mut process) = self.live.take() else {
             return Err(self.failed.clone());
@@ -430,25 +441,38 @@ const ENDS_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
 /// Starts `command` on a thread that lives as long as this process: Linux
 /// ends a child with the thread that started it (`node_job`), and a job's
 /// thread may end long before the process it started has no more jobs.
+///
+/// The wait for the answer allocates nothing. `Receiver::recv` allocates only
+/// when it has to wait, so `HD_WORK`'s allocations would follow the scheduler.
 // cost: one message each way per process.
 fn spawn(command: Command) -> io::Result<NodeChild> {
-    type Start = (Command, Sender<io::Result<NodeChild>>);
+    type Start = (Command, Sender<io::Result<NodeChild>>, std::thread::Thread);
     static STARTER: OnceLock<Mutex<Sender<Start>>> = OnceLock::new();
     let starter = STARTER.get_or_init(|| {
         let (starter, starts) = channel::<Start>();
         // cost: one thread per `hd` that starts a stage's Node; it sleeps.
         std::thread::spawn(move || {
-            for (command, reply) in starts {
+            for (command, reply, waiting) in starts {
                 // cost: one Node process per instance alive at once.
                 let _ = reply.send(super::spawn(command, false));
+                waiting.unpark();
             }
         });
         Mutex::new(starter)
     });
     let gone = || io::Error::other("the thread that starts Node is gone");
     let (reply, child) = channel();
-    lock(starter).send((command, reply)).map_err(|_| gone())?;
-    child.recv().map_err(|_| gone())?
+    lock(starter)
+        .send((command, reply, std::thread::current()))
+        .map_err(|_| gone())?;
+    loop {
+        match child.try_recv() {
+            Ok(child) => return child,
+            Err(TryRecvError::Disconnected) => return Err(gone()),
+            // The timeout is for a starter that ended with no answer.
+            Err(TryRecvError::Empty) => std::thread::park_timeout(ENDS_WITHIN),
+        }
+    }
 }
 
 /// The text of a host's module.
@@ -465,6 +489,19 @@ fn host_key() -> hd_base::Hash128 {
         key.hash(hd_base::hash128(module_text(name).as_bytes()));
     }
     key.finish()
+}
+
+fn host_dir(dir: &Path) -> PathBuf {
+    dir.join(format!("host-{:032x}", host_key().0))
+}
+
+/// Writes the host's modules under `dir`, where [`NodeStages::new`] of `dir`
+/// finds them, unless they are there.
+///
+/// # Errors
+/// A module cannot be written.
+pub fn keep_host(dir: &Path) -> Result<(), String> {
+    write_host(&host_dir(dir))
 }
 
 /// Writes the host's modules to `dir`, named by their hash, unless they

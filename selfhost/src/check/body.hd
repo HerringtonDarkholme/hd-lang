@@ -1636,7 +1636,7 @@ pub struct Ck:
     pub ranges: List[(usize, usize)] = []
     # The expression statement being checked, which may be a binding.
     pub stmt_binding: usize = 0
-    # The statement being checked, or the body before its first.
+    # The statement being checked, `NONE` before the first of a declared function.
     pub stmt_at: usize = 0
     # The projections whose bindings do not end, each reported once.
     pub endless: Set[u32] = Set::new()
@@ -1939,7 +1939,7 @@ pub fn fn_body(
         fn_body: body,
         node,
         at: node,
-        stmt_at: node,
+        stmt_at: usize(NONE),
         self_ty: outer.self_ty,
         gn: generic_scope(m, outer, outer_generics, def, &sig.generics),
         fuel: fuel(BODY_FUEL),

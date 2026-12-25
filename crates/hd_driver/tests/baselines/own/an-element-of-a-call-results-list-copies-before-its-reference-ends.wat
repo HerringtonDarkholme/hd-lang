@@ -10,7 +10,7 @@
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, List[*mut Item]]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, List[*mut Item]]" (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -217,7 +217,7 @@
     ;; 12 |     m := box({ "a": [box(Item { n: 1 })], "b": [box(Item { n: 42 })] })
     local.get $t7
     ;; 13 |     println(m[&"b"][0].n)
-    i32.const 1188
+    i32.const 1188 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, List[*mut Item]]"
     local.tee $t2
     i32.load $heap offset=8
@@ -259,7 +259,7 @@
       i32.or
       if
         local.get $t7
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end
@@ -278,7 +278,7 @@
       i32.or
       if
         local.get $t2
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end

@@ -891,42 +891,36 @@
     local.get $t13
     i32.store $heap offset=48
     local.get $t0
-    i32.const 60
-    i32.add
-    local.tee $t15
-    i32.load $heap
-    local.get $t15
-    i32.load $heap offset=4
-    local.get $t15
-    i32.load $heap offset=8
-    local.get $t15
+    i32.load $heap offset=60
+    local.get $t0
+    i32.load $heap offset=64
+    local.get $t0
+    i32.load $heap offset=68
+    local.get $t0
     local.get $t5
-    i32.store $heap
-    local.get $t15
+    i32.store $heap offset=60
+    local.get $t0
     local.get $t4
-    i32.store $heap offset=4
-    local.get $t15
+    i32.store $heap offset=64
+    local.get $t0
     local.get $t3
-    i32.store $heap offset=8
+    i32.store $heap offset=68
     call $rt:release_spilled'2
     local.get $t0
-    i32.const 72
-    i32.add
-    local.tee $t15
-    i32.load $heap
-    local.get $t15
-    i32.load $heap offset=4
-    local.get $t15
-    i32.load $heap offset=8
-    local.get $t15
+    i32.load $heap offset=72
+    local.get $t0
+    i32.load $heap offset=76
+    local.get $t0
+    i32.load $heap offset=80
+    local.get $t0
     local.get $t8
-    i32.store $heap
-    local.get $t15
+    i32.store $heap offset=72
+    local.get $t0
     local.get $t7
-    i32.store $heap offset=4
-    local.get $t15
+    i32.store $heap offset=76
+    local.get $t0
     local.get $t6
-    i32.store $heap offset=8
+    i32.store $heap offset=80
     call $rt:release_spilled'2
     local.get $t19
     if

@@ -1,6 +1,5 @@
 ## `hd doc NAME` (`cli.doc.name`): one item, one module, or one standard
-## library entry, as Markdown (`crates/hd_doc/src/lookup.rs`,
-## `stdref.rs`).
+## library entry, as Markdown.
 use pkg.doc.build.{module_markdown, render_in}
 use pkg.doc.exports.{Exports, Module, Package, exports, module_path, std_path}
 use pkg.doc.items.{ImplHead, Item, Section, items, reader}

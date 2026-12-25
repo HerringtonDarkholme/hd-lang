@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,8 +49,10 @@ test(
         new URL("../tools/tasks/build-web-compiler.hd", import.meta.url),
         join(root, "tools/tasks/build-web-compiler.hd"),
       );
-      // The builder's engine step loads the compiler through the playground's host.
+      // The builder's engine step loads the compiler through the playground's
+      // host, which runs the compiler's stages through host/stage.ts.
       for (const path of [
+        "host/stage.ts",
         "website/playground/src/compiler-host.ts",
         "website/playground/src/compiler-wire.ts",
         "website/src/std-assets.ts",
@@ -57,6 +60,13 @@ test(
         mkdirSync(dirname(join(root, path)), { recursive: true });
         copyFileSync(new URL(`../${path}`, import.meta.url), join(root, path));
       }
+      // That host unpacks the stages with a package of this checkout.
+      mkdirSync(join(root, "node_modules"));
+      symlinkSync(
+        realpathSync(new URL("../node_modules/fzstd", import.meta.url)),
+        join(root, "node_modules/fzstd"),
+        "junction",
+      );
       // Dev fixture only: no compiler crates or release build. Both manifests
       // deliberately contain the mixed crate types that silently suppressed LTO.
       writeFileSync(

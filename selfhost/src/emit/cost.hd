@@ -313,14 +313,18 @@ pub fn crosses(key: &string) -> bool:
 fn one_if(on: bool) -> usize:
     if on: 1 else: 0
 
+# The last instruction of block `i`.
+fn last_row(b: &Body, i: usize) -> u32?:
+    n := b.record_len(b.a[i])
+    if n == 0: .None else: .Some(b.record_at(b.a[i], n - 1))
+
 # Whether block `i` ends in a `Break` out of itself.
 fn ends_in_break(b: &Body, i: usize) -> bool:
     if b.tags[i] != BLOCK:
         return false
-    rows := b.record(b.a[i])
-    if rows.is_empty():
+    let .Some(row) = last_row(b, i) else:
         return false
-    last := usize(rows[rows.len() - 1])
+    last := usize(row)
     b.tags[last] == BREAK && b.label_inst.get(usize(b.a[last])) == .Some(word(i))
 
 # The pointer a place through a dereference starts at: `local.get` of a
@@ -369,8 +373,7 @@ fn operator(a: u32) -> usize:
 fn constants(b: &Body, i: usize) -> usize:
     tag := b.tags[i]
     if tag == INTRINSIC && b.a[i] & ~PROVED == I_TAG_MAP:
-        words := b.record(b.b[i])
-        return one_if(!words.is_empty() && constant(words[0]))
+        return one_if(constant(b.record_first(b.b[i]).unwrap_or(NONE)))
     operand(b, OPS_A[usize(tag)], b.a[i]) + operand(b, OPS_B[usize(tag)], b.b[i])
 
 fn constant(w: u32) -> bool:
@@ -478,12 +481,11 @@ impl[S < Sizes] Lowered[S]:
         if tag == BREAK:
             return match b.label_inst.get(usize(a)):
                 .Some(at) if usize(at) < b.len() && ends_in_break(b, usize(at)) =>
-                    rows := b.record(b.a[usize(at)])
-                    if rows[rows.len() - 1] == word(i): 0 else: 3
+                    if last_row(b, usize(at)) == .Some(word(i)): 0 else: 3
                 _ => 1
         # A cleanup suite's scope is a block its exits branch through.
         if tag == SCOPE:
-            return 2 * one_if(!b.record(w).is_empty())
+            return 2 * one_if(b.record_len(w) != 0)
         # A flat value's members are its locals; one in memory stores each.
         if tag == NEW_STRUCT || tag == NEW_TUPLE || tag == COPY_STRUCT:
             return self.built(b.ty[i])
@@ -510,11 +512,11 @@ impl[S < Sizes] Lowered[S]:
             return self.operation(b, i)
         # The tag's load and a `br_table`, then a block per arm.
         if tag == MATCH:
-            return 2 + 2 * b.record(w).len().saturating_sub(1)
+            return 2 + 2 * b.record_len(w).saturating_sub(1)
         # The tag's load or the integer's, a compare chain or a `br_table`,
         # then a block per arm.
         if tag == SWITCH_TAG || tag == SWITCH_INT:
-            return 4 + 2 * b.record(w).len()
+            return 4 + 2 * b.record_len(w)
         if tag == AWAIT || tag == AWAIT_VALUE || tag == AWAIT_ALL:
             return SUSPEND
         FIXED[usize(tag)]

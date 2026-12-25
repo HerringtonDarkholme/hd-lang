@@ -392,14 +392,13 @@ fn new_creates_a_package_and_joins_its_workspace() {
     );
     assert!(dir.join("my-app/tests/my_app.hd").is_file());
     let manifest =
-        hd_project::parse_manifest(&std::fs::read_to_string(dir.join("my-app/hd.toml")).unwrap())
-            .unwrap();
+        hd_testkit::manifest(&std::fs::read_to_string(dir.join("my-app/hd.toml")).unwrap());
     for key in ["Console", "Args", "Clock", "Random"] {
         assert!(
             manifest
                 .capabilities
                 .iter()
-                .any(|(name, value, _)| name == key && *value == Some(hd_project::Grant::All))
+                .any(|e| e.key == key && e.grant == Some(hd_project::Grant::All))
         );
     }
     let r = ran(&dir.join("my-app"), &["run"]);

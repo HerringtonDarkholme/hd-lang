@@ -1,0 +1,516 @@
+## Copies and fills of a length that the code knows, as loads and stores: an
+## engine calls out for the bulk instructions, so a short one is faster in
+## place. A length up to 16 bytes takes its exact widths; one up to 31 takes
+## its first and its last 16, which overlap, as in glibc's `memcpy`. A longer
+## one keeps the instruction, and one known only when it runs calls the helper
+## of `pkg.emit.rt.bulk`.
+##
+## Every load precedes every store, so the ranges may overlap, and the piece
+## that ends last is stored first, so a trap leaves the memory unwritten.
+##
+## Cost: one walk of the body; at most nine pieces an operation, and one set of
+## locals a function.
+use std.cmp.min
+
+use pkg.emit.code.{HEAP, I32, I64}
+use pkg.emit.op
+use pkg.emit.op.mem
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{Func, Ins}
+use pkg.link.data.{Data, Read}
+use pkg.wasm_opt.ins.{
+    ABSOLUTE,
+    arg,
+    call,
+    code,
+    edit,
+    get,
+    i32c,
+    i64c,
+    ins,
+    ins1,
+    new_local,
+    set,
+    tee,
+    word,
+    word2,
+}
+
+## The longest length that becomes loads and stores: the helper's longest
+## class, so a known length is never slower than one that is not.
+let SMALL: u64 = 31
+
+## A piece: its offset, and its width of 1, 2, 4 or 8 bytes.
+type Piece = (u32, u32)
+
+## The helpers that [`run`] calls: a copy between two memories, by their
+## numbers, or a fill of one.
+pub trait Helpers:
+    fn copy(&mut self, from: u32, to: u32) -> u32
+    fn fill(&mut self, memory: u32) -> u32
+
+# Locals that no operation needs after its end, one set a function.
+struct Scratch:
+    words: List[u32] = []
+    longs: List[u32] = []
+    addresses: List[u32] = []
+
+# One operation being written.
+struct Asm['a]:
+    f: &'a mut Func
+    scratch: &'a mut Scratch
+    from: u32
+    to: u32
+    out: List[Ins] = []
+
+fn length_at(f: &Func, at: usize) -> u64?:
+    if at == 0:
+        return .None
+    i := &f.body[at - 1]
+    if code(i) == op.I32_CONST:
+        .Some(word(i) & 0xFFFF_FFFF)
+    else if code(i) == op.I64_CONST:
+        .Some(word(i))
+    else:
+        .None
+
+fn is_bulk(i: &Ins) -> bool:
+    c := code(i)
+    c == op.MEMORY_COPY || c == op.MEMORY_FILL
+
+## Lowers the copies and fills of `f`, whose static data is in `data`; gives
+## whether there was one to lower.
+pub fn run[H < Helpers](f: &mut Func, data: &Data, helpers: &mut H) -> bool:
+    if f.raw.is_some():
+        return false
+    let mut at: List[usize] = []
+    for k in 0..f.body.len():
+        if is_bulk(&f.body[k]) && length_at(f, k).is_none_or(fn(n): n <= SMALL):
+            at.push(k)
+    if at.is_empty():
+        return false
+    # The code of each, by the rows that it replaces.
+    let mut scratch = Scratch {}
+    let mut made: List[(usize, usize, List[Ins])] = []
+    for k in at:
+        i := f.body[k]
+        copying := code(&i) == op.MEMORY_COPY
+        to := if copying: u32(word2(&i)) else: arg(&i)
+        from := if copying: arg(&i) else: to
+        match length_at(f, k):
+            .Some(n) =>
+                bytes := if copying && from == HEAP: constant(f, k, u32(n), data) else: .None
+                let mut byte: u32? = .None
+                if !copying && k >= 2 && code(&f.body[k - 2]) == op.I32_CONST:
+                    byte = .Some(arg(&f.body[k - 2]) & 0xFF)
+                first := if bytes.is_some() || byte.is_some(): k - 2 else: k - 1
+                let mut a = Asm { f, scratch: &mut scratch, from, to }
+                match bytes:
+                    .Some(chunks) => a.constants(&chunks)
+                    .None => a.short(u32(n), copying, byte)
+                made.push((first, k + 1, a.out))
+            .None =>
+                id := if copying: helpers.copy(from, to) else: helpers.fill(to)
+                made.push((k, k + 1, [call(id)]))
+    let mut e = edit(f, 4 * made.len())
+    for (first, end, code) in &made:
+        e.upto(first)
+        e.put(code, first, end)
+        e.skip(end)
+    e.finish(f)
+    true
+
+## The pieces of `n` bytes, `n` from 1 to 31, in order of their offsets.
+fn pieces(n: u32) -> List[Piece]:
+    if n > 16:
+        return [(0, 8), (8, 8), (n - 16, 8), (n - 8, 8)]
+    # The last is as wide as the length's lowest bit allows, so an address
+    # that ends an aligned range is aligned.
+    last := min(1u32 << n.trailing_zeros(), 8)
+    let mut out: List[Piece] = []
+    let at: u32 = 0
+    for width in [8u32, 4, 2, 1]:
+        while n - last - at >= width:
+            out.push((at, width))
+            at += width
+    out.push((at, last))
+    out
+
+# What each piece of a copy of `n` bytes that never change stores, when the
+# copy before row `at` of `f` reads such bytes and each address word among
+# them is whole in one piece.
+fn constant(f: &Func, at: usize, n: u32, data: &Data) -> List[(Piece, Ins)]?:
+    if n == 0 || at < 2:
+        return .None
+    source := match f.body[at - 2]:
+        .Static(source) => source
+        _ => return .None
+    read := data.read(&source, n)?
+    let mut out: List[(Piece, Ins)] = []
+    for (offset, width) in pieces(n):
+        out.push(((offset, width), constant_piece(&read, offset, width, f.memory64)?))
+    .Some(out)
+
+fn constant_piece(read: &Read, offset: u32, width: u32, memory64: bool) -> Ins?:
+    from := i64(offset)
+    to := from + i64(width)
+    if !read.pointers.any(fn(p): p._0 < to && p._0 + 4 > from):
+        bits := number(read, offset, width)
+        return .Some(if width == 8: i64c(bits) else: i32c(u32(bits)))
+    if width == 8:
+        .Some(.Static64((address_word(read, offset)?, address_word(read, offset + 4)?)))
+    else if width == 4 && !memory64:
+        .Some(.Static(address_word(read, offset)?))
+    else:
+        .None
+
+fn number(read: &Read, offset: u32, width: u32) -> u64:
+    let bits: u64 = 0
+    for k in 0..width:
+        bits |= u64(read.bytes[offset + k]) << (8 * k)
+    bits
+
+# The 4 bytes at `offset` as an address, unless one begins or ends inside.
+fn address_word(read: &Read, offset: u32) -> DataAddr?:
+    at := i64(offset)
+    for (p, target) in &read.pointers:
+        if p == at:
+            return .Some(target)
+        if p < at + 4 && p + 4 > at:
+            return .None
+    .Some(DataAddr { data: ABSOLUTE, offset: u32(number(read, offset, 4)) })
+
+impl['a] Asm['a]:
+    # The class of an address in `memory`: only the heap may be 64-bit.
+    fn index(&self, memory: u32) -> u8:
+        if memory == HEAP && self.f.memory64: I64 else: I32
+
+    fn op(&mut self, code: u8) -> void:
+        self.out.push(ins(code))
+
+    fn put(&mut self, i: Ins) -> void:
+        self.out.push(i)
+
+    # The `slot`th scratch local of `width` bytes.
+    fn value(&mut self, width: u32, slot: usize) -> u32:
+        if width == 8:
+            pooled(self.f, &mut self.scratch.longs, I64, slot)
+        else:
+            pooled(self.f, &mut self.scratch.words, I32, slot)
+
+    # The `slot`th scratch local of an address in `memory`; the words of a
+    # 32-bit one are not the values'.
+    fn address(&mut self, memory: u32, slot: usize) -> u32:
+        if self.index(memory) == I64:
+            pooled(self.f, &mut self.scratch.addresses, I64, slot)
+        else:
+            pooled(self.f, &mut self.scratch.words, I32, slot)
+
+    fn load(&mut self, piece: Piece) -> void:
+        let (offset, width) = piece
+        code := match width:
+            8 => op.I64_LOAD
+            4 => op.I32_LOAD
+            2 => op.I32_LOAD16_U
+            _ => op.I32_LOAD8_U
+        self.put(.Op(mem(code, u64(offset), 0, self.from)))
+
+    fn store(&mut self, piece: Piece) -> void:
+        let (offset, width) = piece
+        code := match width:
+            8 => op.I64_STORE
+            4 => op.I32_STORE
+            2 => op.I32_STORE16
+            _ => op.I32_STORE8
+        self.put(.Op(mem(code, u64(offset), 0, self.to)))
+
+    # The stores of `chunks`, the last first, at the address on the stack.
+    fn constants(&mut self, chunks: &List[(Piece, Ins)]) -> void:
+        n := chunks.len()
+        let mut to: u32 = 0
+        if n > 1:
+            to = self.address(self.to, 1)
+            self.put(tee(to))
+        for k in 0..n:
+            let (piece, constant) = chunks[n - 1 - k]
+            if k > 0:
+                self.put(get(to))
+            self.put(constant)
+            self.store(piece)
+
+    # A copy or a fill of `n` bytes, at most 31, whose operands but the length
+    # are on the stack, and without a fill's `byte` when that is known.
+    fn short(&mut self, n: u32, copying: bool, byte: u32?) -> void:
+        if n == 0:
+            if copying:
+                self.checked(self.from)
+            else if byte.is_none():
+                self.op(op.DROP)
+            self.checked(self.to)
+            return
+        parts := pieces(n)
+        if parts.len() == 1:
+            if copying:
+                self.load(parts[0])
+            else:
+                match byte:
+                    .Some(byte) => self.pattern_of(byte, n)
+                    .None => self.pattern(n)
+            self.store(parts[0])
+        else if copying:
+            self.copies(&parts)
+        else:
+            self.fills(&parts, byte)
+
+    fn copies(&mut self, parts: &List[Piece]) -> void:
+        to := self.address(self.to, 1)
+        from := self.address(self.from, 0)
+        last := parts.len() - 1
+        self.put(set(from))
+        self.put(tee(to))
+        # Locals 0 and 1 of the words may hold the addresses.
+        let word: usize = 2
+        let long: usize = 0
+        let mut values: List[u32] = []
+        for k in 0..last:
+            value := self.value(parts[k]._1, if parts[k]._1 == 8: long else: word)
+            if parts[k]._1 == 8:
+                long += 1
+            else:
+                word += 1
+            self.put(get(from))
+            self.load(parts[k])
+            self.put(set(value))
+            values.push(value)
+        self.put(get(from))
+        self.load(parts[last])
+        self.store(parts[last])
+        for k in 0..last:
+            at := last - 1 - k
+            self.put(get(to))
+            self.put(get(values[at]))
+            self.store(parts[at])
+
+    fn fills(&mut self, parts: &List[Piece], byte: u32?) -> void:
+        wide := parts.any(fn(p): p._1 == 8)
+        to := self.address(self.to, 1)
+        let value: u32 = 0
+        if byte.is_none():
+            let width: u32 = if wide: 8 else: 4
+            self.pattern(width)
+            value = self.value(width, 0)
+            self.put(set(value))
+        self.put(tee(to))
+        n := parts.len()
+        for k in 0..n:
+            piece := parts[n - 1 - k]
+            if k > 0:
+                self.put(get(to))
+            match byte:
+                .Some(byte) => self.pattern_of(byte, piece._1)
+                .None =>
+                    self.put(get(value))
+                    if wide && piece._1 != 8:
+                        self.op(op.I32_WRAP_I64)
+            self.store(piece)
+
+    # The byte on the stack in each byte of a value of `width` bytes.
+    fn pattern(&mut self, width: u32) -> void:
+        # A store of one byte takes only the low one.
+        if width == 1:
+            return
+        self.put(i32c(0xFF))
+        self.op(op.I32_AND)
+        if width == 8:
+            self.op(op.I64_EXTEND_I32_U)
+            self.put(i64c(0x0101_0101_0101_0101))
+            self.op(op.I64_MUL)
+        else:
+            self.put(i32c(0x0101_0101))
+            self.op(op.I32_MUL)
+
+    fn pattern_of(&mut self, byte: u32, width: u32) -> void:
+        if width == 8:
+            self.put(i64c(u64(byte) * 0x0101_0101_0101_0101))
+        else:
+            self.put(i32c(byte * 0x0101_0101))
+
+    # A range of no bytes still must begin in its memory, which may be of
+    # exactly 4 GiB.
+    fn checked(&mut self, memory: u32) -> void:
+        wide := self.index(memory) == I64
+        if !wide:
+            self.op(op.I64_EXTEND_I32_U)
+        self.put(ins1(op.MEMORY_SIZE, memory))
+        if !wide:
+            self.op(op.I64_EXTEND_I32_U)
+        self.put(i64c(16))
+        self.op(op.I64_SHL)
+        self.op(op.I64_GT_U)
+        self.op(op.IF)
+        self.op(op.UNREACHABLE)
+        self.op(op.END)
+
+fn pooled(f: &mut Func, pool: &mut List[u32], v: u8, slot: usize) -> u32:
+    while pool.len() <= slot:
+        pool.push(new_local(f, v))
+    pool[slot]
+
+tests:
+    use pkg.link.data.no_data
+    use pkg.wasm_opt.case
+
+    # The helpers by number: 100 copies, 200 fills.
+    struct Numbers:
+        asked: usize = 0
+
+    impl Helpers for Numbers:
+        fn copy(&mut self, from: u32, to: u32) -> u32:
+            self.asked += 1
+            100 + 10 * from + to
+
+        fn fill(&mut self, memory: u32) -> u32:
+            self.asked += 1
+            200 + memory
+
+    fn func(text: string, memory64: bool) -> Func:
+        # The destination, the source and a byte, by their classes.
+        let address: u8 = if memory64: I64 else: I32
+        let mut f = Func { params: [address, address, I32], memory64 }
+        case.fill(&mut f, text)
+        f
+
+    # Runs straight code over one memory of 128 bytes that locals 0 and 1
+    # point into: what `run` writes for a known length has no other.
+    fn eval(f: &Func, given: &List[u64]) -> List[u8]:
+        let mut memory: List[u8] = [for k in 0..128 => u8(k * 7 + 3)]
+        let mut locals = given.clone()
+        locals.resize(f.params.len() + f.locals.len(), 0)
+        let mut stack: List[u64] = []
+        for i in &f.body:
+            c := code(i)
+            let stored: u64 = 0
+            let taken: u64 = 0
+            if c == op.LOCAL_GET:
+                stack.push(locals[arg(i)])
+            else if c == op.LOCAL_SET:
+                locals[arg(i)] = stack.pop().unwrap()
+            else if c == op.LOCAL_TEE:
+                locals[arg(i)] = stack[stack.len() - 1]
+            else if c == op.I32_CONST || c == op.I64_CONST:
+                stack.push(word(i))
+            else if c == op.I64_EXTEND_I32_U || c == op.I32_WRAP_I64:
+                taken = stack.pop().unwrap()
+                stack.push(taken & 0xFFFF_FFFF)
+            else if c == op.I32_AND || c == op.I32_MUL || c == op.I64_MUL:
+                stored = stack.pop().unwrap()
+                taken = stack.pop().unwrap()
+                stack.push(
+                    if c == op.I32_AND:
+                        stored & taken
+                    else if c == op.I32_MUL:
+                        stored.wrapping_mul(taken) & 0xFFFF_FFFF
+                    else:
+                        stored.wrapping_mul(taken)
+                )
+            else if loads(c).is_some():
+                width := loads(c).unwrap()
+                at := stack.pop().unwrap() + word(i)
+                for k in 0..width:
+                    taken |= u64(memory[at + k]) << (8 * u32(k))
+                stack.push(taken)
+            else if stores(c).is_some():
+                width := stores(c).unwrap()
+                stored = stack.pop().unwrap()
+                at := stack.pop().unwrap() + word(i)
+                for k in 0..width:
+                    memory[at + k] = u8(stored >> (8 * u32(k)) & 0xFF)
+            else:
+                panic("no rule for instruction $c")
+        assert(stack.is_empty())
+        memory
+
+    fn loads(c: u8) -> u64?:
+        for (code, width) in [
+            (op.I64_LOAD, 8u64),
+            (op.I32_LOAD, 4),
+            (op.I32_LOAD16_U, 2),
+            (op.I32_LOAD8_U, 1),
+        ]:
+            if c == code:
+                return .Some(width)
+        .None
+
+    fn stores(c: u8) -> u64?:
+        for (code, width) in [
+            (op.I64_STORE, 8u64),
+            (op.I32_STORE, 4),
+            (op.I32_STORE16, 2),
+            (op.I32_STORE8, 1),
+        ]:
+            if c == code:
+                return .Some(width)
+        .None
+
+    it("a copy of each short length moves its bytes, whatever overlaps"):
+        for memory64 in [false, true]:
+            for n in 1u64..32:
+                length := if memory64: "i64 $n" else: "i32 $n"
+                let mut f = func("get 0; get 1; $length; MemoryCopy 0 0", memory64)
+                let mut helpers = Numbers {}
+                assert(run(&mut f, &no_data(), &mut helpers))
+                assert_equal(helpers.asked, 0)
+                for (to, from) in [(0u64, 64u64), (40, 40), (40, 37), (37, 40), (60, 41), (41, 60)]:
+                    before := eval(&func("", memory64), &[to, from, 0])
+                    let mut want = before.clone()
+                    for k in 0..n:
+                        want[to + k] = before[from + k]
+                    assert_equal(eval(&f, &[to, from, 0]), want)
+
+    it("a fill of each short length writes its byte, known or not"):
+        for n in 1u64..32:
+            for byte in ["get 2", "i32 171"]:
+                let mut f = func("get 0; $byte; i32 $n; MemoryFill 0", false)
+                assert(run(&mut f, &no_data(), &mut Numbers {}))
+                let mut want = eval(&func("", false), &[])
+                for k in 0..n:
+                    want[40 + k] = 171
+                # Only the low byte counts.
+                assert_equal(eval(&f, &[40, 0, 0x5AB]), want)
+
+    it("bytes that never change are stored as constants, address words whole"):
+        let mut data = no_data()
+        target := data.bytes([9, 9], 1)
+        a := data.record(
+            [1, 2, 3, 4, 0, 0, 0, 0, 5, 6],
+            4,
+            [(4, DataAddr { data: target, offset: 1 })],
+        )
+        let mut f = func("get 0; static $a 0; i32 10; MemoryCopy 0 0", false)
+        assert(run(&mut f, &data, &mut Numbers {}))
+        t := f.params.len() + 1
+        assert_equal(
+            case.text(&f),
+            "get 0; tee $t; i32 1541; I32Store16 8 0 0; get $t; static64 1073741823+67305985; I64Store 0 0 0",
+        )
+        # The word of the address would be cut in two.
+        let mut f = func("get 0; static $a 2; i32 4; MemoryCopy 0 0", false)
+        assert(run(&mut f, &data, &mut Numbers {}))
+        assert_equal(case.text(&f), "get 0; static 1+2; I32Load 0 0 0; I32Store 0 0 0")
+
+    it("a length of zero still checks its ranges, and a long one keeps the instruction"):
+        let mut f = func("get 0; get 1; i32 0; MemoryCopy 0 0", false)
+        assert(run(&mut f, &no_data(), &mut Numbers {}))
+        assert_equal(f.body.iter().filter(fn(i): code(*i) == op.UNREACHABLE).count(), 2)
+        long := "get 0; get 1; i32 32; MemoryCopy 0 0"
+        let mut f = func(long, false)
+        assert(!run(&mut f, &no_data(), &mut Numbers {}))
+        assert_equal(case.text(&f), case.text(&func(long, false)))
+
+    it("a length known only when it runs calls the helper of its memories"):
+        let mut f = func(
+            "get 0; get 1; get 2; MemoryCopy 1 0; get 0; get 2; get 2; MemoryFill 0",
+            false,
+        )
+        assert(run(&mut f, &no_data(), &mut Numbers {}))
+        assert_equal(case.text(&f), "get 0; get 1; get 2; call 110; get 0; get 2; get 2; call 200")

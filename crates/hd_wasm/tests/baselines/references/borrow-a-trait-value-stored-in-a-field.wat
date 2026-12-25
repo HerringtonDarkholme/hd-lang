@@ -18,10 +18,10 @@
     block
       local.get $holder
       i32.load $heap
-      local.set $borrowed.0
       local.get $holder
       i32.load $heap offset=4
       local.set $holder
+      local.set $borrowed.0
     ;; 20 |     borrowed.read()
       local.get $borrowed.0
       local.get $holder

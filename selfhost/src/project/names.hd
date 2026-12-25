@@ -1,0 +1,42 @@
+## The names a package's files and manifest give to modules.
+use pkg.unicode.{is_nfc, is_xid_continue, is_xid_start, scalars}
+
+## Whether `name` is an NFC identifier under the source identifier rules.
+## A `$` names the compiler's own segments (`$tests`, `$tasks`, doc-test
+## files), which no source spells, so they are exempt.
+pub fn is_module_ident(name: string) -> bool:
+    if name.contains("$"):
+        return true
+    bytes := name.to_utf8()
+    chars := scalars(&bytes, 0, bytes.len())
+    if chars.is_empty() || !is_nfc(&chars):
+        return false
+    let first = true
+    for c in &chars:
+        if *c != 95 && !(if first: is_xid_start(*c) else: is_xid_continue(*c)):
+            return false
+        first = false
+    true
+
+## Whether source can write `name` as one segment of a path of its own.
+pub fn is_source_ident(name: string) -> bool:
+    name != "_" && !name.contains("$") && is_module_ident(name)
+
+tests:
+    use std.testing.it_each
+
+    it_each(
+        "an identifier is NFC and starts with a letter or `_`",
+        [
+            ("main", true),
+            ("_x9", true),
+            ("Σurface", true),
+            ("\$tests", true),
+            ("", false),
+            ("9x", false),
+            ("a-b", false),
+            ("e\u{301}", false),
+            ("é", true),
+        ],
+        body=fn!(row: (string, bool)): assert_equal(is_module_ident(row._0), row._1)
+    )

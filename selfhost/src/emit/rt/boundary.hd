@@ -1,6 +1,5 @@
-## Values at the host boundary (`crates/hd_wasm/src/boundary.rs`): the
-## arguments of a host call, its results, and the encoder and decoder of each
-## type, in the exchange buffer.
+## Values at the host boundary: the arguments of a host call, its results, and
+## the encoder and decoder of each type, in the exchange buffer.
 ##
 ## The format is a tagless binary one, as protobuf's varints without its
 ## field keys: both sides know the type. An integer is LEB128, zigzag when
@@ -25,7 +24,20 @@ use pkg.emit.rt.object.{new_helper, push_desc}
 use pkg.emit.rt.program.{HEADER, Program}
 use pkg.emit.rt.text.{no_buffer, room}
 use pkg.emit.rt.write.{Asm, BUF}
-use pkg.emit.sym.{CallRes, Counted, Elem, Helper, HostArg, LEnum, LHeld, LSeq, LTable, LTy, Sym}
+use pkg.emit.sym.{
+    CallRes,
+    Counted,
+    Elem,
+    Helper,
+    HostArg,
+    LEnum,
+    LHandle,
+    LHeld,
+    LSeq,
+    LTable,
+    LTy,
+    Sym,
+}
 use pkg.emit.unit.Unit
 use pkg.hash.xxh3.Hash128
 
@@ -61,7 +73,9 @@ pub fn classes(t: &LTy) -> List[u8]:
             .Enum(e) =>
                 for l in &e.layout.mem.leaves:
                     out.push(l.val)
+            .Handle(h) => out.extend([h.ptr, h.ptr])
             .Codec(c) => out.extend(c.vals.clone())
+            .Named(_, vals) => out.extend(vals.clone())
             .Seq(q) => out.extend(q.held.vals.clone())
             .Table(m) => out.extend(m.held.vals.clone())
     out
@@ -152,8 +166,11 @@ pub fn release_arguments(
 ) -> void:
     let .Locals(ls) = given else:
         panic("arguments that are no parameters")
+    start := f.Code.f.body.len()
     for (first, way) in parts:
         emit(&mut f.Code, p.runtime.retain, &way, &ls.slice(usize(first), ls.len()), false)
+    if p.tools:
+        f.Code.f.note_runtime_count(start, .Release, "host arguments", .LastUse)
 
 fn result_classes(res: &CallRes) -> List[u8]:
     match res:
@@ -161,6 +178,7 @@ fn result_classes(res: &CallRes) -> List[u8]:
         .Scalar(v) => [v]
         .Usize => [I64]
         .Buf(t) => classes(t)
+        .Handle(h) => [h.ptr, h.ptr]
 
 ## `rt:MODULE/METHOD(data, arguments) -> results`: a host method that never
 ## waits.
@@ -190,6 +208,10 @@ pub fn host_call(
             f.i32(0)
             f.run(.Dec(t.clone()))
             f.op(op.DROP)
+        .Handle(h) =>
+            number := f.local(I32)
+            f.set(number)
+            wrap_handle(&mut f, p, &h, number)
         _ => pass
     match owned:
         .Some(area) => release_arguments(&mut f, p, &area.parts, &given)
@@ -329,9 +351,8 @@ fn read_number(f: &mut Asm) -> void:
     f.run(.LebGet)
     f.set(0)
 
-## Reads a length into a new local, checked against the bytes left: each
-## element takes one at least.
-fn read_length(f: &mut Asm) -> u32:
+## Reads a number of 32 bits into a new local.
+fn read_u32(f: &mut Asm) -> u32:
     wide := f.local(I64)
     n := f.local(I32)
     read_number(f)
@@ -343,6 +364,12 @@ fn read_length(f: &mut Asm) -> u32:
     f.get(wide)
     f.op(op.I32_WRAP_I64)
     f.set(n)
+    n
+
+## Reads a length into a new local, checked against the bytes left: each
+## element takes one at least.
+fn read_length(f: &mut Asm) -> u32:
+    n := read_u32(f)
     check_room(f, n)
     n
 
@@ -455,11 +482,16 @@ pub fn enc(p: &Program, t: &LTy) -> Unit:
     params.extend(own.clone())
     given := [for k in 0..own.len() => u32(k + 1)]
     let mut f = p.func("rt:enc", params, [I32])
-    match t:
+    # A recursive type's encoder is its definition's.
+    match definition(p, t):
         .Void => pass
         # ruled out: module.boundary.not-safe.error rejects `never` anywhere
         # but as a host method's whole result.
         .Never(_) => panic("an encoder of `never`")
+        # ruled out: the same rule rejects a trait value there.
+        .Handle(_) => panic("an encoder of a handle")
+        # ruled out: a definition is a record or an enum.
+        .Named(_, _) => panic("a recursive type that is its own number")
         .Int(bits, signed) =>
             wide := f.local(I64)
             f.get(1)
@@ -664,7 +696,7 @@ pub fn dec(p: &Program, t: &LTy) -> Unit:
     let mut results = classes(t)
     results.push(I32)
     let mut f = p.func("rt:dec", [I32], results)
-    match t:
+    match definition(p, t):
         .Void => pass
         .Never(label) =>
             f.run(.Panic("host-contract: $label answered, but it never returns"))
@@ -713,6 +745,12 @@ pub fn dec(p: &Program, t: &LTy) -> Unit:
                 all.extend(dec_into(&mut f, one))
             push_all(&mut f, &all)
         .Enum(e) => dec_enum(&mut f, &*e)
+        .Handle(h) =>
+            # A host numbers its handles as it likes, past the buffer's size too.
+            number := read_u32(&mut f)
+            wrap_handle(&mut f, p, &*h, number)
+        # ruled out: as in `enc`.
+        .Named(_, _) => panic("a recursive type that is its own number")
         .Codec(c) =>
             # The codec owns the text, and panics when it does not
             # deserialize.
@@ -723,6 +761,37 @@ pub fn dec(p: &Program, t: &LTy) -> Unit:
         .Table(m) => dec_table(&mut f, p, &*m)
     f.get(0)
     f.finish()
+
+## What `t` is: a recursive type by its number, or `t`.
+fn definition['a](p: &'a Program, t: &'a LTy) -> &'a LTy:
+    match t:
+        .Named(id, _) => &p.named[usize(id)]
+        _ => t
+
+## Puts the handle whose number local `number` holds behind its trait value,
+## and pushes the value: a box of the number, whose last count ends the
+## host's binding and no resource, beside the trait's vtable, both through
+## the wrapper of its `host_provider`.
+fn wrap_handle(f: &mut Asm, p: &Program, h: &LHandle, number: u32) -> void:
+    data := f.local(h.ptr)
+    f.addr(4)
+    let glue: Sym? = match &h.release:
+        .Some(module) => .Some(.Helper(.PackageHandleRelease(module.clone())))
+        .None => .None
+    push_desc(f, glue, false, false)
+    f.run(.New)
+    f.set(data)
+    f.get(data)
+    f.get(number)
+    f.store32(0)
+    # The wrapper owns its argument, so the box takes a count for it, and the
+    # value it gives has one of its own.
+    f.get(data)
+    f.Code.f.body.push(.VTable(h.vtable))
+    way := Counted.Address(0, false)
+    emit(&mut f.Code, p.runtime.retain, &way, &[data], true)
+    f.inst(h.wrap)
+    release(f, p, &[data], &way)
 
 fn dec_int(f: &mut Asm, bits: u8, signed: bool) -> void:
     x := f.local(I64)

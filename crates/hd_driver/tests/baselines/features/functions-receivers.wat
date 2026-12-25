@@ -82,7 +82,7 @@
     local.get $v.name.1
     i32.add
   )
-  (func $element_receiver (param $xs i32) (param $i i32) (local $t0 i64)
+  (func $element_receiver (param $xs i32) (param $i i32)
     ;; 34 |     xs[i].shift(1)
     local.get $i
     local.get $xs
@@ -104,12 +104,10 @@
     i32.mul
     i32.add
     local.tee $xs
+    local.get $xs
     i64.load $heap offset=8
     i64.const 1
     i64.add
-    local.set $t0
-    local.get $xs
-    local.get $t0
     i64.store $heap offset=8
   )
   (func $element_read (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $i i32) (result i32)

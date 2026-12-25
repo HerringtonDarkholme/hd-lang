@@ -3,9 +3,9 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
@@ -131,8 +131,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -167,8 +166,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -220,8 +218,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -264,8 +261,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'2
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -302,8 +298,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'1
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -338,8 +333,7 @@
         i64.const 10
         i64.div_u
         local.tee $value'3
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -374,8 +368,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining'3
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -390,7 +383,7 @@
     i32.ge_u
     if
       local.get $t16
-      call $rt:release_ref'1
+      call $rt:release_known
     end
     ;; 56 |     println("${held("a")} ${literal("b")}")
     i32.const 605 ;; &"a"
@@ -432,7 +425,7 @@
     i32.ge_u
     if
       local.get $width
-      call $rt:release_ref'1
+      call $rt:release_known
     end
   )
   (func $main.poll (param $t0 i32) (result i32) (local $t2 i32) (local $t1 i32)
@@ -513,7 +506,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
   )
   (func $main'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)

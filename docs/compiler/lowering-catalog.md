@@ -255,7 +255,7 @@ and the [collection rules](../../crates/hd_mono/DESIGN.md#132-collection).
 `TypeId` contains two static strings: an identity key and a printable
 name. Producing it allocates nothing. See
 [§23.19 Inspection](../../crates/hd_wasm/DESIGN.md#2319-closure-and-trait-values),
-[dyn_value.rs](../../crates/hd_wasm/src/emit/dyn_value.rs) and
+[dyn_value.hd](../../selfhost/src/emit/dyn_value.hd) and
 [inspect.hd](../../lib/std/meta.hd).
 
 ### `Simd[T, N]` And `Mask[T, N]`
@@ -282,8 +282,8 @@ name. Producing it allocates nothing. See
   `v128` and decides nothing.
 - **Target.** Wasm builds assume `simd128`; relaxed SIMD is not used,
   since its results vary by engine. Four byte scans (`bytes_index`,
-  `bytes_index_set`, `bytes_index_pair`, `bytes_mismatch`) stay Rust
-  helpers in [scan.rs](../../crates/hd_wasm/src/scan.rs).
+  `bytes_index_set`, `bytes_index_pair`, `bytes_mismatch`) stay helpers
+  of the emitter, in [scan.hd](../../selfhost/src/emit/rt/scan.hd).
 
 ### Host Handles
 
@@ -305,7 +305,7 @@ for frame materialization, polling, wakes and cancellation.
 Fact getters use a once flag and globals for their result's scalar leaves.
 See [facts, defaults, derives and tests](../../crates/hd_mono/DESIGN.md#123-facts-defaults-derives-and-tests),
 [derived facts](../../crates/hd_mono/DESIGN.md#1313-omitted-arguments-default-bodies-and-derived-facts)
-and [shape.rs](../../crates/hd_wasm/src/emit/shape.rs).
+and [place.hd](../../selfhost/src/emit/place.hd).
 
 ### Literals
 

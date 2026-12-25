@@ -1,0 +1,447 @@
+## The link of one program: units in, one module out ([`link`]), with the
+## optimizer as one step of it.
+##
+## 1. Merge every unit into one module, in order, and write the entry's
+##    functions and the runtime's helpers that the program reaches.
+## 2. Settle what only a whole program says: whether anything is cancelled or
+##    collected, what each descriptor holds, which inits do nothing.
+## 3. Optimize (`pkg.wasm_opt.module`), in an optimized build.
+## 4. Lower counts, bulk operations and wide signatures to plain Wasm; then the
+##    optimizer's last passes, which expect the final code.
+## 5. Encode each function once, make identical ones one, and number and write
+##    the sections.
+##
+## Cost: a fixed number of walks of the program, each linear in it.
+use std.collections.Set
+use std.mem.replace
+
+use pkg.emit.rt.program.Program
+use pkg.emit.rt.start.start
+use pkg.emit.sym.{DataAddr, Global, Sym}
+use pkg.emit.unit.{CountAction, Ins, LOCAL}
+use pkg.hash.xxh3.Hash128
+use pkg.link.audit
+use pkg.link.bulk
+use pkg.link.bulk.Helpers
+use pkg.link.choices
+use pkg.link.data.{TOOLCHAIN, no_data}
+use pkg.link.inits
+use pkg.link.input.{COLD, COLLECTOR, Input, NEVER, RUNTIME, Table}
+use pkg.link.leaves
+use pkg.link.linker.{Linker, new_linker}
+use pkg.link.origins
+use pkg.link.session
+use pkg.link.wide
+use pkg.link.write.{Linked, Options, write}
+use pkg.wasm_opt.constant.VTable
+use pkg.wasm_opt.inits.Inits
+use pkg.wasm_opt.ins.{ABSOLUTE, NONE}
+use pkg.wasm_opt.module
+use pkg.wasm_opt.module.Settings
+use pkg.wasm_opt.tables.records
+
+## The module of the program `input`.
+pub fn link(input: Input) -> Result[Linked, string]:
+    let mut input = input
+    let mut l = linker(&input)
+    acyclic := input.asked.acyclic
+    let cold = merge(&mut l, &mut input)?
+    entries := entry(&mut l, &input)?
+    # The count tests call it, once what the program reaches is known.
+    let skipped = NONE
+    match &input.skipped_test:
+        .Some(key) =>
+            match l.find(&.Inst(key)):
+                .Some(id) if l.m.funcs[id].is_some() =>
+                    skipped = id
+                    l.retained.push(id)
+                _ => pass
+        .None => pass
+    match &input.audit:
+        .Some(hooks) =>
+            for key in hooks.keys():
+                l.retained.push(l.name(&.Inst(key)))
+        .None => pass
+    if l.p.tools:
+        for (at, name) in replace(&mut input.labels, []):
+            l.labels[at] = name
+        for (key, name) in replace(&mut input.storage_names, []):
+            l.storage_names[key] = name
+        origins.before(&mut l)
+    choices.choose(&mut l, acyclic, input.asked.kinds, input.open)
+    choices.settle(&mut l, &cold)
+    module.verify(&mut l.m, &"emission")
+    settings := Settings {
+        open: input.open,
+        inline_counts: input.inline_counts,
+        acyclic: l.p.acyclic,
+        skipped,
+        double: input.double,
+    }
+    optimize(&mut l, &settings)
+    lower(&mut l)?
+    l.m.check.width = .Some(wide.WIDTH)
+    module.verify(&mut l.m, &"the last calls in place")
+    anchors := match &input.audit:
+        .Some(hooks) => audit.run(&mut l, &hooks)
+        .None => []
+    if input.audit.is_some():
+        module.verify(&mut l.m, &"the count audit")
+    match &input.session:
+        .Some(epoch) =>
+            match &epoch.previous:
+                .Some(previous) =>
+                    # The calls and the tables name earlier definitions from
+                    # here on.
+                    l.reach()
+                    session.import(&mut l, previous)?
+                    session.relocate(&mut l)
+                    module.verify(&mut l.m, &"the session's imports")
+                .None => pass
+        .None => pass
+    if l.p.optimized:
+        module.finish(&mut l.m)
+    else:
+        module.jumps(&mut l.m)
+    match replace(&mut l.m.check.failed, .None):
+        .Some(why) => return .Err(why)
+        .None => pass
+    l.reach()
+    if input.session.is_some():
+        for g in [Global.Stack, Global.StackLimit]:
+            _ := l.global(&g)
+    options := Options {
+        release: input.release,
+        lends: input.lends,
+        audited: input.audit.is_some(),
+        anchors,
+        epoch: replace(&mut input.session, .None),
+        entries,
+        sections: replace(&mut input.sections, []),
+    }
+    write(&l, &options)
+
+# An empty module for the program, which knows what `input` says of it.
+fn linker(input: &Input) -> Linker:
+    asked := &input.asked
+    let mut p = Program {
+        runtime: asked.runtime.clone(),
+        memory64: input.memory64,
+        threads: input.threads,
+        optimized: input.optimized,
+        allocation_kinds: asked.kinds,
+        counts_polls: input.counts_polls,
+        inits: input.inits.clone(),
+        const_inits: input.const_inits.clone(),
+        named: input.named.clone(),
+        step_keys: asked.names.clone(),
+    }
+    for key in &input.ready:
+        _ := p.ready.insert(*key)
+    let mut l = new_linker(p)
+    l.p.tools = input.tools
+    l.m.check.on = input.verify
+    for i in &input.insts:
+        if i.flags & RUNTIME != 0:
+            _ := l.p.rt_insts.insert(i.key)
+        if i.flags & COLLECTOR != 0:
+            _ := l.p.cycle_insts.insert(i.key)
+        if i.flags & NEVER != 0:
+            _ := l.never.insert(i.key)
+    r := &asked.runtime
+    for key in [r.retain, r.retain_known]:
+        l.counting[key] = CountAction.Retain
+    for key in [r.release, r.release_known, asked.acyclic._0, asked.acyclic._1]:
+        l.counting[key] = CountAction.Release
+    for key in [r.free, r.raw_free]:
+        l.counting[key] = CountAction.Free
+    let mut known = Inits { keys: input.inits.clone() }
+    for c in &input.const_inits:
+        known.starts[c.key] = (c.val, c.bits)
+    l.m.inits = known
+    # The optimizer names these itself, by the module's numbers.
+    _ := l.global(&.Tracing)
+    _ := l.global(&.HeapFloor)
+    l
+
+# Merges the units; gives the `@cold` instances.
+fn merge(l: &mut Linker, input: &mut Input) -> Result[Set[Hash128], string]:
+    let mut cold: Set[Hash128] = Set::new()
+    # The bindings' slots are the first data, which every unit names.
+    _ := l.place([for (size, align) in &input.slots => .Slot(size, align)], TOOLCHAIN)
+    for t in &input.tables:
+        table := l.table(t)
+        l.m.vtables.push(table)
+    for i in replace(&mut input.insts, []):
+        if i.flags & COLD != 0:
+            _ := cold.insert(i.key)
+        id := l.name(&.Inst(i.key))
+        rank := i.rank
+        f := l.merge(i.unit, &i.tables, rank)
+        l.define(id, f, rank)
+    for s in replace(&mut input.shims, []):
+        id := l.name(&s.sym)
+        f := l.merge(s.unit, &[], TOOLCHAIN)
+        l.define(id, f, TOOLCHAIN)
+    for ask in &input.asked.shims:
+        l.ask(ask)
+    l.store(&{})
+    .Ok(cold)
+
+# Adds what the program's entry needs: the functions its host calls. Gives
+# those that only one input of a session runs, which no later one imports.
+fn entry(l: &mut Linker, input: &Input) -> Result[List[u32], string]:
+    let mut made = start(&l.p, &input.asked)
+    placed := l.place(replace(&mut made.statics, []), TOOLCHAIN)
+    for (name, s) in &made.exports:
+        id := l.name(&settled(s, &placed))
+        l.exports.push((name.clone(), id))
+    for key in &made.retained:
+        match l.find(&.Inst(*key)):
+            .Some(id) => l.retained.push(id)
+            .None => return .Err("ruled out: the entry keeps an instance that has no code")
+    # A suspending one's polls, cancels and drops are functions of their own.
+    let mut kept: Set[Hash128] = Set::new()
+    for key in &made.retained:
+        _ := kept.insert(*key)
+    for id in 0..l.m.names.len():
+        match &l.m.names[id]:
+            .Part(key, _) if kept.contains(&key) && l.m.funcs[id].is_some() =>
+                l.retained.push(u32(id))
+            _ => pass
+    match &input.session:
+        .Some(epoch) =>
+            for key in &epoch.kept:
+                l.retained.push(l.name(&.Inst(*key)))
+            # The static data of a later module, which std's heap does not own.
+            if epoch.previous.is_none():
+                l.exports.push(("hd.session.alloc", l.name(&.Helper(.Alloc))))
+        .None => pass
+    l.m.roots = [for (_, id) in &l.exports => id]
+    .Ok([for s in &made.inputs => l.name(s)])
+
+# `s` with the module's numbers of its data, which only a test program's graph
+# of units has.
+fn settled(s: &Sym, placed: &List[u32]) -> Sym:
+    match s:
+        .Helper(.TestInitWalk(inits, graph)) =>
+            let mut graph = graph.clone()
+            graph.at.data = placed[graph.at.data & ~LOCAL]
+            graph.scratch.data = placed[graph.scratch.data & ~LOCAL]
+            .Helper(.TestInitWalk(inits.clone(), graph))
+        _ => s.clone()
+
+# The optimizer's step. A build that is not optimized folds its inits'
+# constants too, for the bindings that then need no store and no teardown.
+fn optimize(l: &mut Linker, settings: &Settings) -> void:
+    l.m.roots = [for (_, id) in &l.exports => id]
+    l.m.roots.extend(l.retained.clone())
+    inits.settle(l, settings)
+    if l.p.optimized:
+        next := l.data.len()
+        l.m.records = records(next)
+        module.passes(&mut l.m, settings)
+        # A pass's table is data of its function's rank, but one that two
+        # functions share is the first one's.
+        placed := l.place(replace(&mut l.m.records.made, []), TOOLCHAIN)
+        renumber(l, next, &placed)
+    else:
+        module.share_locals(&mut l.m)
+    l.lower()
+    l.reach()
+
+# Gives the data numbered from `next`, which the passes made, its symbols.
+fn renumber(l: &mut Linker, next: u32, placed: &List[u32]) -> void:
+    if placed.is_empty():
+        return
+    for f in &mut l.m.funcs:
+        let .Some(f) = f else:
+            continue
+        for k in 0..f.body.len():
+            match f.body[k]:
+                .Static(a) => f.body[k] = .Static(made_at(a, next, placed))
+                .Static64(a) =>
+                    f.body[k] = .Static64(
+                        (made_at(a._0, next, placed), made_at(a._1, next, placed)),
+                    )
+                _ => pass
+        for k in 0..f.data_refs.len():
+            f.data_refs[k] = made_at(f.data_refs[k], next, placed)
+
+fn made_at(a: DataAddr, next: u32, placed: &List[u32]) -> DataAddr:
+    if a.data >= next && a.data != ABSOLUTE:
+        DataAddr { data: placed[a.data - next], offset: a.offset }
+    else:
+        a
+
+# The helpers of the bulk operations, by the linker's names.
+struct Named['a]:
+    l: &'a mut Linker
+
+impl['a] Helpers for Named['a]:
+    fn copy(&mut self, from: u32, to: u32) -> u32:
+        self.l.name(&.Helper(.MemoryCopy(from, to)))
+
+    fn fill(&mut self, memory: u32) -> u32:
+        self.l.name(&.Helper(.MemoryFill(memory)))
+
+# Makes each bulk operation, each wide signature and each call of a trivial
+# function what the final code has.
+fn lower(l: &mut Linker) -> Result[void, string]:
+    bulk_operations(l)
+    module.verify(&mut l.m, &"bulk operations")
+    wide.run(l)?
+    module.verify(&mut l.m, &"wide signatures")
+    # A frame for many locals is filled with zeros.
+    bulk_operations(l)
+    l.reach()
+    leaves.run(l)
+    .Ok(())
+
+fn bulk_operations(l: &mut Linker) -> void:
+    # A helper that this names is written by the next walk of the program, and
+    # has none itself.
+    for k in 0..l.m.funcs.len():
+        let .Some(f) = l.m.funcs[k].take() else:
+            continue
+        let mut f = f
+        data := replace(&mut l.data, no_data())
+        _ := bulk.run(&mut f, &data, &mut Named { l })
+        l.data = data
+        l.m.funcs[k] = .Some(f)
+
+tests:
+    use pkg.emit.rt.probe.key
+    use pkg.emit.unit.Unit
+    use pkg.link.input.{Inst, decode_input}
+    use pkg.wasm_opt.case.case
+    use pkg.link.probe.{body, function_names, host, request, sections, unit}
+    use std.testing.{assert, assert_equal}
+
+    # `a` calls `b` and shows a datum's first word; `c` is `b` again, and
+    # nothing reaches `d`.
+    fn units() -> List[Unit]:
+        seen := host("seen")
+        [
+            unit(
+                "a",
+                [.Inst(key(1)), .Inst(key(2)), seen.clone()],
+                [.Bytes([1, 2, 3, 4], 4)],
+                "call #0; call #1; static #0 0; I32Load 0 2 0; call #2",
+            ),
+            unit("b", [seen.clone()], [], "i32 7; call #0"),
+            unit("c", [seen.clone()], [], "i32 7; call #0"),
+            unit("d", [seen], [.Bytes(List::filled(64, 9), 1)], "static #0 0; call #0"),
+        ]
+
+    it("a program is one module of what its roots reach"):
+        module := link(request(units(), 1, false)).unwrap().wasm
+        assert_equal(module.slice(0, 8), [0, 0x61, 0x73, 0x6D, 1, 0, 0, 0])
+        assert_equal(function_names(&module), ["test/seen", "a", "b"])
+        data := sections(&module).find(fn(s): s._0 == "11").unwrap()._1
+        assert(data.ends_with(&[1u8, 2, 3, 4]))
+        assert(!data.contains(&9))
+
+    it("an optimized build is folded, and a debug build is as written"):
+        for (optimized, body) in [
+            (false, [0u8, 0x41, 1, 0x41, 2, 0x6A, 0x10, 0, 0x0B]),
+            (true, [0, 0x41, 3, 0x10, 0, 0x0B]),
+        ]:
+            sum := unit("a", [host("seen")], [], "i32 1; i32 2; I32Add; call #0")
+            module := link(request([sum], 1, optimized)).unwrap().wasm
+            code := sections(&module).find(fn(s): s._0 == "10").unwrap()._1
+            assert_equal(code.slice(2, code.len()), body)
+
+    it("a count is a call, or its fast path where the engine asks for it"):
+        ran := fn(inline_counts: bool) -> string:
+            let mut input = request(
+                [unit("a", [.Helper(.ReleaseKnown)], [], "i32 8; I32Load 0 2 0; release #0")],
+                1,
+                true,
+            )
+            input.insts.push(Inst { key: key(6), unit: unit("release", [], [], "") })
+            input.inline_counts = inline_counts
+            let mut l = linker(&input)
+            _ := merge(&mut l, &mut input).unwrap()
+            l.exports.push(("a", 0))
+            optimize(&mut l, &Settings { inline_counts: input.inline_counts })
+            body(&l, 0)
+        assert(!ran(false).contains("I32Store"))
+        assert(ran(true).contains("I32Store"))
+
+    it("the same input always gives the same bytes"):
+        for optimized in [false, true]:
+            first := link(request(units(), 1, optimized)).unwrap().wasm
+            for _ in 0..3:
+                assert(link(request(units(), 1, optimized)).unwrap().wasm == first)
+            # And a stored one gives the bytes that the input itself does.
+            let (bytes, tys) = request(units(), 1, optimized).encode()
+            assert(link(decode_input(bytes, tys).unwrap()).unwrap().wasm == first)
+
+    it("the sections of a module are in the order that an engine asks"):
+        let mut input = request(units(), 1, false)
+        input.sections = [("hd.contract", [1, 2])]
+        module := link(input).unwrap().wasm
+        assert_equal(
+            [for (name, _) in sections(&module) => name],
+            ["hd.build", "hd.contract", "1", "2", "3", "5", "7", "10", "11", "name"],
+        )
+
+    it("a program on a shared heap imports it and copies its own data"):
+        let mut input = request(units(), 1, false)
+        input.threads = true
+        input.memory64 = true
+        # A thread's end frees what others gave back to it.
+        input.insts.push(Inst { key: key(15), unit: unit("raw_free", [], [], "") })
+        module := link(input).unwrap().wasm
+        assert_equal(
+            [for (name, _) in sections(&module) => name],
+            [
+                "hd.build",
+                "hd.memory64",
+                "1",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8",
+                "12",
+                "10",
+                "11",
+                "name",
+            ],
+        )
+        assert(function_names(&module).contains(&"rt:heap_init"))
+
+    it("a release build keeps the names of its functions in its own section"):
+        let mut input = request(units(), 1, true)
+        input.release = true
+        module := link(input).unwrap().wasm
+        assert_equal(function_names(&module), ["a", "b"])
+        assert(!sections(&module).any(fn(s): s._0 == "name"))
+
+    it("a root that suspends keeps each of its parts"):
+        let mut root = unit("a", [.Part(key(0), .Poll)], [], "")
+        root.defines.push((LOCAL, case(0, 0, "Unreachable")))
+        let mut other = unit("b", [.Part(key(1), .Poll)], [], "")
+        other.defines.push((LOCAL, case(0, 0, "")))
+        module := link(request([root, other], 1, false)).unwrap().wasm
+        assert_equal(function_names(&module).len(), 2)
+
+    it("a root without code is an error"):
+        let mut input = request(units(), 1, false)
+        input.asked.entry = .Fixture([key(9)])
+        let .Err(why) = link(input) else:
+            panic("it links")
+        assert(why.contains("keeps an instance that has no code"))
+
+    it("a link that verifies names the function that a step broke"):
+        for optimized in [false, true]:
+            let mut input = request([unit("bad", [], [], "i32 1; Drop; Drop")], 1, optimized)
+            input.verify = true
+            match link(input):
+                .Ok(_) => panic("a body that pops nothing links")
+                .Err(why) =>
+                    assert_equal(why, "after emission, function bad: at 2: it pops 1 of 0 operands")

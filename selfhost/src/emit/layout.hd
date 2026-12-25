@@ -245,7 +245,7 @@ impl VectorShape:
 
     ## The memory form: the lanes packed, aligned to the smaller of the
     ## size and 16, one `v128` leaf per 16 bytes.
-    fn mem(&self) -> Mem:
+    pub fn mem(&self) -> Mem:
         size := self.lane_bytes() * self.lanes
         piece := if size < 16: size else: 16
         let mut leaves: List[Leaf] = []
@@ -254,8 +254,8 @@ impl VectorShape:
         Mem { size, align: piece, leaves, niche: .None, uninhabited: false }
 
 ## Whether `t`'s layout failed: past the value size, or a vector a rule
-## refuses. The Rust stage's error names what failed; the view prints
-## only that it did.
+## refuses. The link's error names what failed; the view prints only that it
+## did.
 pub struct Failed:
     pub what: string
 
@@ -425,7 +425,7 @@ pub struct RefLeaf:
 pub struct Env:
     strip: Map[u32, u32]
     flags: Map[u32, u32]
-    variants: Map[u32, List[List[u32]]]
+    variants: Map[u32, *List[List[u32]]]
     fields: Map[u32, List[u32]]
 
 pub fn new_env() -> Env:
@@ -444,7 +444,7 @@ impl Env:
         _ := self.strip.insert(t, strip)
         _ := self.flags.insert(t, flags)
         if flags & ENUM != 0:
-            _ := self.variants.insert(t, variants)
+            _ := self.variants.insert(t, box(variants))
         else:
             _ := self.variants.remove(&t)
         _ := self.fields.insert(t, fields)
@@ -454,9 +454,9 @@ pub struct Cx:
     pub pool: Pool
     pub env: Env
     pub wasm64: bool
-    mems: Map[u32, Mem?]
-    layouts: Map[u32, Layout?]
-    flats: Map[u32, Flat?]
+    mems: Map[u32, (*Mem)?]
+    layouts: Map[u32, (*Layout)?]
+    flats: Map[u32, (*Flat)?]
     tracks: Map[u32, bool]
     counts: Map[u32, bool]
     local_refs: Map[u32, bool]
@@ -540,10 +540,8 @@ impl Cx:
             _ => []
 
     ## An enum's or a sum's variant payloads, by the recorded answer.
-    pub fn enum_variants(&self, t: u32) -> List[List[u32]]?:
-        match self.env.variants.get(&t):
-            .Some(vs) => .Some(vs.clone())
-            .None => .None
+    pub fn enum_variants(&self, t: u32) -> (*List[List[u32]])?:
+        self.env.variants.get(&t).copied()
 
     pub fn product_fields(&self, t: u32) -> List[u32]:
         match self.env.fields.get(&t):
@@ -559,6 +557,13 @@ impl Cx:
                 self.std_kind_other(t) && !self.is_vector(t) && self.is_value(t)
             _ => false
 
+    ## Whether the program answered what `t` holds, or no answer is needed.
+    fn answered(&self, t: u32) -> bool:
+        match self.pool.get(t):
+            .Adt(.Product(_), _) => true
+            .Adt(_, _) => self.env.flags.contains_key(&t) && !self.flag(t, SHALLOW)
+            _ => true
+
     ## The types `t`'s layout is made of, held by value
     ## (`hd_layout::value_parts`).
     fn value_parts(&self, t: u32) -> List[u32]:
@@ -572,7 +577,7 @@ impl Cx:
                     match self.enum_variants(t):
                         .Some(vs) =>
                             let mut out: List[u32] = []
-                            for v in &vs:
+                            for v in &*vs:
                                 for f in v:
                                     out.push(*f)
                             out
@@ -582,7 +587,7 @@ impl Cx:
             _ => []
 
     ## The variant payloads of stripped `t` when it is an enum or a sum.
-    pub fn variants(&self, t: u32) -> List[List[u32]]?:
+    pub fn variants(&self, t: u32) -> (*List[List[u32]])?:
         u := self.strip(t)
         match self.pool.get(u):
             .Adt(_, _) => self.enum_variants(u)
@@ -678,7 +683,7 @@ impl Cx:
             .None => []
 
     ## Whether a `t` value is one address that a trait value keeps as its
-    ## data, never a box (`Em::trait_value`).
+    ## data, never a box.
     pub fn direct(&mut self, t: u32) -> bool:
         if self.vals(t) != [if self.wasm64: VAL_I64 else: VAL_I32]:
             return false
@@ -719,7 +724,7 @@ impl Cx:
 
     ## Stripped `t`'s lanes when it is a `std.simd` vector: `.None` for
     ## another type, a failure for a lane count a rule refuses.
-    fn vector_shape(&self, t: u32) -> Result[VectorShape, Failed]?:
+    pub fn vector_shape(&self, t: u32) -> Result[VectorShape, Failed]?:
         let .Adt(.Declared(_), args) = self.pool.get(t) else:
             return .None
         if !self.is_vector(t):
@@ -768,30 +773,30 @@ impl Cx:
         order
 
     ## A concrete type's layout (`hd_layout::mem`), `.None` when it fails.
-    pub fn mem(&mut self, t: u32) -> Mem?:
+    pub fn mem(&mut self, t: u32) -> (*Mem)?:
         u := self.strip(t)
         match self.mems.get(&u):
-            .Some(got) => return got.clone()
+            .Some(got) => return *got
             _ => pass
         if self.layout(u).is_none():
             _ := self.mems.insert(u, .None)
             return .None
         for v in &self.parts_order(u, &self.mems):
-            got := self.mem_one(*v, true)
+            got := self.mem_one(*v, true).map(fn(m) -> *Mem: box(m))
             _ := self.mems.insert(*v, got)
-        self.mems.get(&u).unwrap().clone()
+        *self.mems.get(&u).unwrap()
 
     ## A part's layout read during [`Cx.mem`]: its memo entry, or `full`
     ## false, its [`Layout`]'s part.
-    fn part_mem(&mut self, t: u32, full: bool) -> Mem?:
+    fn part_mem(&mut self, t: u32, full: bool) -> (*Mem)?:
         u := self.strip(t)
         if full:
             match self.mems.get(&u):
-                .Some(got) => got.clone()
+                .Some(got) => *got
                 .None => self.mem(u)
         else:
             match self.layout(u):
-                .Some(l) => .Some(l.part())
+                .Some(l) => .Some(box(l.part()))
                 .None => .None
 
     ## `t`'s layout from its parts' (`hd_layout::mem_one`); an enum's
@@ -819,9 +824,11 @@ impl Cx:
                     return .Some(address(w))
                 match self.enum_variants(t):
                     .Some(vs) =>
-                        got := self.enum_by(&vs, full)
+                        got := self.enum_by(vs, full)
                         if full:
-                            _ := self.flats.insert(t, got.clone())
+                            kept := got.map(fn(f) -> *Flat: box(f))
+                            _ := self.flats.insert(t, kept)
+                            return kept.map(fn(f): f.mem.clone())
                         got.map(fn(f): f.mem)
                     .None =>
                         parts := self.value_parts(t)
@@ -868,7 +875,7 @@ impl Cx:
     fn payload_by(&mut self, fields: &List[u32], full: bool) -> (Mem, List[Part])?:
         let mut ms: List[Mem] = List::with_capacity(fields.len())
         for f in fields:
-            ms.push(self.part_mem(*f, full)?)
+            ms.push((*self.part_mem(*f, full)?).clone())
         univariant(&ms, 0)
 
     ## An enum's layout from its variants' payload types, each field read
@@ -878,7 +885,7 @@ impl Cx:
         for v in variants:
             let mut fs: List[Mem] = List::with_capacity(v.len())
             for f in v:
-                fs.push(self.part_mem(*f, full)?)
+                fs.push((*self.part_mem(*f, full)?).clone())
             ms.push(fs)
         flat_of(&ms)
 
@@ -899,7 +906,7 @@ impl Cx:
         let mut ms = [one(VAL_I32, 4, false)]
         for f in fields:
             match f:
-                .Some(t) => ms.push(self.part_mem(t, full)?)
+                .Some(t) => ms.push((*self.part_mem(t, full)?).clone())
                 .None => ms.push(address(self.wasm64))
         order := [for k in 0..ms.len() => k]
         offsets := offsets_in(&ms, &order, 0)?
@@ -907,21 +914,21 @@ impl Cx:
         .Some((m, parts.slice(1, parts.len())))
 
     ## A type's [`Layout`] (`hd_layout::layout`), `.None` when it fails.
-    pub fn layout(&mut self, t: u32) -> Layout?:
+    pub fn layout(&mut self, t: u32) -> (*Layout)?:
         u := self.strip(t)
         match self.layouts.get(&u):
-            .Some(got) => return got.clone()
+            .Some(got) => return *got
             _ => pass
         for v in &self.parts_order(u, &self.layouts):
-            got := self.build_layout(*v)
+            got := self.build_layout(*v).map(fn(l) -> *Layout: box(l))
             _ := self.layouts.insert(*v, got)
-        self.layouts.get(&u).unwrap().clone()
+        *self.layouts.get(&u).unwrap()
 
     ## A part's layout read while building another's.
-    fn part_layout(&mut self, t: u32) -> Layout?:
+    fn part_layout(&mut self, t: u32) -> (*Layout)?:
         u := self.strip(t)
         match self.layouts.get(&u):
-            .Some(got) => got.clone()
+            .Some(got) => *got
             .None => self.layout(u)
 
     ## The scalar count of `tys` together, saturated past [`INDIRECT`].
@@ -942,6 +949,9 @@ impl Cx:
         .Some(any)
 
     fn build_layout(&mut self, t: u32) -> Layout?:
+        # Without its answers a type would look empty, and wrong code follow.
+        if !self.answered(t):
+            return .None
         match self.vector_shape(t):
             .Some(shape) =>
                 let .Ok(s) = shape else:
@@ -958,14 +968,14 @@ impl Cx:
             return .Some(new_layout(m, n, .None))
         match self.variants(t):
             .Some(vs) =>
-                flat := self.enum_by(&vs, false)?
+                flat := self.enum_by(vs, false)?
                 let mut n = u32(flat.mem.leaves.len())
-                for fields in &vs:
+                for fields in &*vs:
                     s := self.scalar_sum(fields)?
                     if s > n:
                         n = s
                 let mut contains = false
-                for fields in &vs:
+                for fields in &*vs:
                     if self.any_by_address(fields)?:
                         contains = true
                 let mut l = new_layout(flat.mem, n, .None)
@@ -983,20 +993,21 @@ impl Cx:
 
     ## The layout of enum or optional type `t` (`hd_layout::flat`); the
     ## outer `.None` when it fails, the inner for another type.
-    pub fn flat(&mut self, t: u32) -> Flat??:
+    pub fn flat(&mut self, t: u32) -> (*Flat)??:
         u := self.strip(t)
         match self.flats.get(&u):
             .Some(got) =>
-                return match got:
-                    .Some(f) => .Some(.Some(f.clone()))
+                return match *got:
+                    .Some(f) => .Some(.Some(f))
                     .None => .None
             _ => pass
         let .Some(vs) = self.variants(u) else:
             return .Some(.None)
-        got := match self.enum_by(&vs, false):
-            .Some(_) => self.enum_by(&vs, true)
+        got := match self.enum_by(vs, false):
+            .Some(_) =>
+                self.enum_by(vs, true).map(fn(f) -> *Flat: box(f))
             .None => .None
-        _ := self.flats.insert(u, got.clone())
+        _ := self.flats.insert(u, got)
         match got:
             .Some(f) => .Some(.Some(f))
             .None => .None
@@ -1075,7 +1086,7 @@ impl Cx:
                         match self.variants(t):
                             .Some(vs) =>
                                 let mut found = false
-                                for v in &vs:
+                                for v in &*vs:
                                     if self.any_part(v, which):
                                         found = true
                                 found
@@ -1606,7 +1617,7 @@ pub fn text(cx: &mut Cx, t: u32, name: string, shown: u8) -> string:
     let mut out: List[string] = []
     if shown & SHOWN_MEM != 0:
         match cx.mem(t):
-            .Some(m) => out.push("$name mem ${mem_text(&m)}\n")
+            .Some(m) => out.push("$name mem ${mem_text(m)}\n")
             .None => out.push("$name mem error\n")
     match cx.layout(t):
         .Some(l) =>

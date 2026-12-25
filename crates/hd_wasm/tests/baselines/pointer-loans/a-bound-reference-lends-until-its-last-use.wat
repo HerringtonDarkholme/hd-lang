@@ -2,10 +2,10 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $own_write (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $r i32) (local $t0 i32) (local $seen.0 i32) (local $seen.1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $own_write (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $r i32) (local $t0 i32) (local $seen.0 i32) (local $seen.1 i32) (local $t2 i32) (local $t3 i32)
     ;; 11 |     r := &mut p.value
     block
       local.get $p
@@ -68,26 +68,22 @@
       i32.const 1
       local.set $seen.0
       local.set $seen.1
-      local.get $p
-      i32.const 8
-      i32.add
-      local.set $t2
       local.get $seen.1
       call $retain
-      local.get $t2
-      i32.load $heap
+      local.get $p
+      i32.load $heap offset=8
+      local.set $t2
+      local.get $p
+      i32.load $heap offset=12
       local.set $t3
-      local.get $t2
-      i32.load $heap offset=4
-      local.set $t4
-      local.get $t2
+      local.get $p
       local.get $seen.1
-      i32.store $heap
-      local.get $t2
+      i32.store $heap offset=8
+      local.get $p
       local.get $seen.0
-      i32.store $heap offset=4
-      local.get $t3
-      call $rt:release_ref'1
+      i32.store $heap offset=12
+      local.get $t2
+      call $rt:release_ref
     ;; 13 |     seen := *r
       local.get $r
       i32.load $heap
@@ -131,26 +127,22 @@
       i32.const 1
       local.set $t1
       local.set $t0
-      local.get $alias
-      i32.const 8
-      i32.add
-      local.set $r
       local.get $t0
       call $retain
-      local.get $r
-      i32.load $heap
+      local.get $alias
+      i32.load $heap offset=8
+      local.set $r
+      local.get $alias
+      i32.load $heap offset=12
       local.set $t2
-      local.get $r
-      i32.load $heap offset=4
-      local.set $t3
-      local.get $r
+      local.get $alias
       local.get $t0
-      i32.store $heap
-      local.get $r
+      i32.store $heap offset=8
+      local.get $alias
       local.get $t1
-      i32.store $heap offset=4
-      local.get $t2
-      call $rt:release_ref'1
+      i32.store $heap offset=12
+      local.get $r
+      call $rt:release_ref
     ;; 15 |     seen
       local.get $seen.0
       local.get $seen.1
@@ -162,9 +154,9 @@
       i32.const 0
       local.set $seen.1
       local.get $p
-      call $rt:release_ref'2
+      call $rt:release_known
       local.get $alias
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t0
     local.get $t1

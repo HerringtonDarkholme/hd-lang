@@ -8,6 +8,8 @@ use pkg.resolve.names.Names
 use pkg.types.intern.NONE
 use pkg.types.pool.{ConstValue, EMPTY_LIST, EMPTY_ROW, PRIM_NAMES, REST, TUPLE, VOID, is_unsigned}
 use std.convert.TryFrom
+use std.num.Integer
+use std.text.StringBuilder
 
 ## Bytes past which a type a message names is cut.
 pub let SHOWN_TYPE_BYTES: usize = 100
@@ -103,7 +105,7 @@ struct Shower:
     names: *mut Names
     rows: bool
     qualified: bool
-    out: string = ""
+    out: *mut StringBuilder = StringBuilder.new()
     limit: usize
     max_depth: u32
     # Set once `out` reached `limit`: what follows is left out, but for the
@@ -120,20 +122,20 @@ impl Shower:
         if self.cut:
             return
         if s.len() <= self.room():
-            self.out += s
+            self.out.push(s)
         else:
-            self.out += ELIDED
+            self.out.push(ELIDED)
             self.cut = true
 
     # Writes a separator before a part, past the limit if need be, so a
     # cut reads `a, ...` and never `a...`, a rest element.
     fn sep(&mut self, s: string) -> void:
         if !self.cut:
-            self.out += s
+            self.out.push(s)
 
     # Writes the closing bracket of a constructor this printer opened.
     fn close(&mut self, s: string) -> void:
-        self.out += s
+        self.out.push(s)
 
     # `t` as another printer with the room left here writes it.
     fn render(&self, t: u32, depth: u32, rows: bool) -> (string, bool):
@@ -145,7 +147,7 @@ impl Shower:
             max_depth: self.max_depth,
         }
         sub.ty(t, depth, .None)
-        (sub.out, sub.cut)
+        (sub.out.build(), sub.cut)
 
     fn put_rendered(&mut self, part: (string, bool)) -> void:
         self.put(part._0)
@@ -400,7 +402,20 @@ pub fn show_as(names: *mut Names, t: u32, rows: bool, qualified: bool) -> string
         max_depth: SHOWN_TYPE_DEPTH,
     }
     s.ty(t, 0, .None)
-    s.out
+    s.out.build()
+
+## The type `t` as source text, whole: for documentation, which shows what
+## a person wrote.
+pub fn show_ty_full(names: *mut Names, t: u32) -> string:
+    let mut s = Shower {
+        names,
+        rows: false,
+        qualified: false,
+        limit: usize::max_value(),
+        max_depth: u32::max_value(),
+    }
+    s.ty(t, 0, .None)
+    s.out.build()
 
 tests:
     use pkg.resolve.names.new_names
@@ -423,6 +438,11 @@ tests:
             "*mut (fn(bool) -> bool?)",
         )
         assert_equal(const_literal(names, .Char(10)), "'\\n'")
+        let deep = option
+        for _ in 0..40:
+            deep = names.pool.product(names.pool.list(&[deep]), NONE)
+        assert(show_ty(names, deep).contains(ELIDED))
+        assert_equal(show_ty_full(names, deep), "(".repeat(40) + "bool?" + ",)".repeat(40))
 
     it("a type of 2^n leaves prints in the message's length"):
         names := new_names()

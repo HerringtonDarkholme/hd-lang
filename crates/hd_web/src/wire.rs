@@ -171,17 +171,20 @@ pub fn respond(session: &mut Session, request: &[u8]) -> Response {
                 Err(reason) => refused(&reason),
             }
         }
-        Action::Resolve { label, key } => Response {
-            status: STATUS_OK,
-            json: format!(
-                "{{\"documentation\":{}}}",
-                hd_lsp::handlers::completion::ItemKey::from_words(&key)
-                    .and_then(|key| session.resolve(&label, &key))
-                    .as_deref()
-                    .map_or_else(|| "null".to_owned(), quote)
-            ),
-            wasm: Vec::new(),
-        },
+        Action::Resolve { label, key } => {
+            let key = hd_lsp::handlers::completion::ItemKey::from_words(&key);
+            match key.map_or(Ok(None), |key| session.resolve(&label, &key)) {
+                Ok(found) => Response {
+                    status: STATUS_OK,
+                    json: format!(
+                        "{{\"documentation\":{}}}",
+                        found.as_deref().map_or_else(|| "null".to_owned(), quote)
+                    ),
+                    wasm: Vec::new(),
+                },
+                Err(reason) => refused(&reason),
+            }
+        }
         Action::ReplOutcome { input, outcome } => match session.repl_outcome(input, outcome) {
             Ok(()) => Response {
                 status: STATUS_OK,
@@ -619,6 +622,7 @@ mod tests {
     #[test]
     fn a_completion_answers_its_items() {
         let main = include_str!("../tests/all/inputs/lsp_hover.hd");
+        crate::stage::select(hd_stages::testing::page_documentation);
         let mut session = Session::new(crate::std_fixture::std().clone());
         // `area` in `println(area(3)...)`, its first two letters written.
         let mut bytes = request(&[("src/main.hd", main)], "src/main.hd", 9);

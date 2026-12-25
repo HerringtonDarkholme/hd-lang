@@ -2,7 +2,7 @@
 == @build: wasmtime dev
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $"spread[(List[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
@@ -58,7 +58,7 @@
       i32.const 0
       local.set $t0
       local.get $callback
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $arguments.0.buffer.ptr
   )
@@ -66,7 +66,7 @@
 == @build: wasmtime checked
 (module
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $"spread[(List[i32], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
@@ -122,7 +122,7 @@
       i32.const 0
       local.set $t0
       local.get $callback
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $arguments.0.buffer.ptr
   )

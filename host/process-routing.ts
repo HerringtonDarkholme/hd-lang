@@ -1,7 +1,7 @@
 // cost: O(1) setup per standard stream; adapters copy each remaining byte once with backpressure.
 // OS descriptors are inherited directly. A host stream that already holds
 // bytes uses one bounded endpoint and a backpressured streaming adapter.
-import { read, write } from "node:fs";
+import { closeSync, read, write } from "node:fs";
 import { promisify } from "node:util";
 import { pipeline } from "node:stream/promises";
 import { Readable, Writable } from "node:stream";
@@ -30,6 +30,21 @@ export function fileRouteConnection(port: MessagePort): void {
 export function closeFileRoutes(): void {
   files?.close();
   files = undefined;
+}
+
+// The positioned files a relay has taken, which it closes when it ends.
+const relayed = new WeakSet<StdioResource>();
+
+// Closes the positioned files of a request that no relay took: its start was
+// cancelled or refused. The worker owns them from the request on, so that no
+// descriptor closes, and is issued again, under a relay that still uses it.
+export function closeUnrelayed(destinations: unknown[]): void {
+  for (const destination of new Set(destinations as (Destination | null | undefined)[])) {
+    if (destination?.tag === "Positioned" && !relayed.has(destination)) {
+      relayed.add(destination);
+      closeSync(destination.fd);
+    }
+  }
 }
 
 interface Relay {
@@ -79,16 +94,26 @@ export class RoutedStdio {
     let dispose = () => {};
     if (source.tag === "Positioned") {
       // cost: one relay per routed positioned file; each byte is copied once.
-      // The claim owns the descriptor and closes it; these only read or write.
+      // An aborted relay's last read or write still runs, so the descriptor
+      // closes after it.
+      relayed.add(source);
       const fd = source.fd;
       let at = source.at;
+      let last: Promise<unknown> = Promise.resolve();
+      const close = (): void => closeSync(fd);
+      dispose = () => {
+        dispose = () => {};
+        void last.then(close, close);
+      };
       stream =
         index === 0
           ? Readable.from(
               (async function* () {
                 for (;;) {
                   const buffer = Buffer.allocUnsafe(65536);
-                  const { bytesRead } = await readAt(fd, buffer, 0, buffer.length, at);
+                  const reading = readAt(fd, buffer, 0, buffer.length, at);
+                  last = reading;
+                  const { bytesRead } = await reading;
                   if (bytesRead === 0) {
                     return;
                   }
@@ -99,7 +124,7 @@ export class RoutedStdio {
             )
           : new Writable({
               write(bytes: Buffer, _encoding, callback) {
-                void (async () => {
+                const writing = (async () => {
                   for (let done = 0; done < bytes.length;) {
                     const { bytesWritten } = await writeAt(
                       fd,
@@ -111,7 +136,9 @@ export class RoutedStdio {
                     done += bytesWritten;
                     at += bytesWritten;
                   }
-                })().then(callback.bind(null, null), callback);
+                })();
+                last = writing;
+                void writing.then(callback.bind(null, null), callback);
               },
             });
     } else if (source.tag === "ChildPipe") {
@@ -169,7 +196,10 @@ export class RoutedStdio {
               },
             });
     }
-    const pipe = await processPipe();
+    const pipe = await processPipe().catch((error: Error) => {
+      dispose();
+      throw error;
+    });
     this.parents.push(pipe.closeWriter);
     const relay: Relay = {
       input: index === 0,
@@ -189,7 +219,7 @@ export class RoutedStdio {
       .catch((error: Error) => {
         relay.error = error;
       })
-      .finally(dispose);
+      .finally(() => dispose());
     this.relays.push(relay);
     return pipe.writer;
   }

@@ -230,6 +230,57 @@
     i32.add
     global.set $stack
   )
+  (func $"release_value[Result[i64, string]]" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i64)
+    ;; (no span)
+    local.get $t0
+    if
+      local.get $t1
+      call $rt:release_ref
+    end
+  )
+  (func $"release_value[Item]" (param $t0 i32) (param $t1 i32) (param $t5 i64) (param $t2 i32) (param $t3 i32) (param $t4 i64) (param $t6 i32)
+    block
+      block
+        block
+    ;; (no span)
+          local.get $t0
+          i32.eqz
+          br_if 0
+          local.get $t0
+          i32.const 1
+          i32.eq
+          br_if 1
+          br 2
+        end
+        local.get $t1
+        i32.const 2
+        i32.sub
+        i32.const 1
+        i32.lt_u
+        if
+          local.get $t1
+          local.get $t2
+          local.get $t3
+          local.get $t4
+          call $"release_value[Value]"
+        end
+        return
+      end
+      local.get $t3
+      call $rt:release_ref
+      return
+    end
+  )
+  (func $"release_value[Value]" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i64)
+    ;; (no span)
+    local.get $t0
+    i32.const 2
+    i32.eq
+    if
+      local.get $t1
+      call $rt:release_ref
+    end
+  )
   (func $"std/rt.alloc/release_value[Both]'1" (param $t0 i32)
     ;; (no span)
     local.get $t0
@@ -313,57 +364,6 @@
       i32.add
       call $"release_value[std.rt.memory.Buffer[i64]]"
       return
-    end
-  )
-  (func $"release_value[Item]" (param $t0 i32) (param $t1 i32) (param $t5 i64) (param $t2 i32) (param $t3 i32) (param $t4 i64) (param $t6 i32)
-    block
-      block
-        block
-    ;; (no span)
-          local.get $t0
-          i32.eqz
-          br_if 0
-          local.get $t0
-          i32.const 1
-          i32.eq
-          br_if 1
-          br 2
-        end
-        local.get $t1
-        i32.const 2
-        i32.sub
-        i32.const 1
-        i32.lt_u
-        if
-          local.get $t1
-          local.get $t2
-          local.get $t3
-          local.get $t4
-          call $"release_value[Value]"
-        end
-        return
-      end
-      local.get $t3
-      call $rt:release_ref
-      return
-    end
-  )
-  (func $"release_value[Value]" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i64)
-    ;; (no span)
-    local.get $t0
-    i32.const 2
-    i32.eq
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
-  )
-  (func $"release_value[Result[i64, string]]" (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i64)
-    ;; (no span)
-    local.get $t0
-    if
-      local.get $t1
-      call $rt:release_ref
     end
   )
 )

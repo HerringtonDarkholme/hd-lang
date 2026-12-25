@@ -389,7 +389,10 @@ impl TableWriter:
     ## the range is kept across them.
     fn reserve_words(&mut self, len: usize) -> usize:
         start := self.ty_words.len()
-        self.ty_words.resize(start + len, 0)
+        # Not `resize`, which would move all rows each time: it makes room for
+        # no more than it adds.
+        for _ in 0..len:
+            self.ty_words.push(0)
         start
 
     ## Gives the row its number after its dependencies, wherever its words

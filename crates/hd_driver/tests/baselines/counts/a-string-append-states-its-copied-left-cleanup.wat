@@ -308,14 +308,8 @@
     local.get $text.1
     i32.store $heap offset=12
     ;; 18 |     let mut append = fn() -> void: current += suffix
-    i32.const 2
-    local.get $t0
-    i32.const 8
-    i32.add
-    ;; 19 |     run(append)
-    local.set $text.0
-    local.set $text.1
     local.get $suffix.0
+    ;; 19 |     run(append)
     global.get $heap_floor
     i32.ge_u
     if
@@ -326,10 +320,16 @@
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    local.get $text.1
+    ;; 18 |     let mut append = fn() -> void: current += suffix
+    i32.const 2
+    ;; 19 |     run(append)
     i32.store $heap offset=24
     local.get $t0
-    local.get $text.0
+    ;; 18 |     let mut append = fn() -> void: current += suffix
+    local.get $t0
+    i32.const 8
+    i32.add
+    ;; 19 |     run(append)
     i32.store $heap offset=28
     local.get $t0
     local.get $suffix.0

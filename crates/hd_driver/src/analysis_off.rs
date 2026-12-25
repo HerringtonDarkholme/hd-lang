@@ -5,7 +5,7 @@
 use std::convert::Infallible;
 use std::marker::PhantomData;
 
-use hd_base::{Hash128, NodeIdx};
+use hd_base::{Hash128, NodeIdx, StableHasher};
 use hd_check::body::BodyCx;
 use hd_diag::DiagBuf;
 
@@ -15,8 +15,11 @@ use crate::{Lines, Run};
 pub(crate) struct Sink<'a>(Infallible, PhantomData<&'a ()>);
 
 /// No consumer adds to a package result's key.
-pub(crate) fn result_tag(sink: Option<&Sink<'_>>) -> u8 {
-    sink.map_or(0, |s| match s.0 {})
+pub(crate) fn tag_result(k: &mut StableHasher, sink: Option<&Sink<'_>>) {
+    match sink {
+        None => k.u8(0),
+        Some(sink) => match sink.0 {},
+    }
 }
 
 /// No consumer names a finding.
@@ -60,6 +63,7 @@ impl Run<'_> {
         self.no_lint();
     }
 
+    #[cfg(feature = "rust-resolve")]
     pub(crate) fn lint_reads_uses(&self, _: usize) -> bool {
         self.no_lint();
         false

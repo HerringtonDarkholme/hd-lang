@@ -18,11 +18,13 @@ pub use self.{
     op,
     own,
     place,
+    probe,
     provider,
     request,
     rt,
     sym,
     unit,
     value,
+    vector,
     view,
 }

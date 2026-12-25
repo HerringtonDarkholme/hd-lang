@@ -1,0 +1,130 @@
+## Versions as git tags (`module.version.*` of `spec/lang/10-modules.md`):
+## a version's tag, the version a tag names, and the commit and base tag
+## of a pseudo-version.
+use pkg.project.version.Version
+
+## The tag of a version of the package in `directory` of its repository:
+## `vVERSION` at the root, or after the directory (`module.version.tag`,
+## `module.version.tag-prefix`).
+pub fn tag_name(directory: string, version: &Version) -> string:
+    if directory == "": "v${*version}" else: "$directory/v${*version}"
+
+## The version a tag names for the package in `directory` of its
+## repository, or `.None` when it names none of its versions.
+pub fn tag_version(directory: string, tag: string) -> Version?:
+    rest := if directory == "": tag else: tag.strip_prefix(directory)?.strip_prefix("/")?
+    Version::parse(rest.strip_prefix("v")?)
+
+## The commit a pseudo-version names (`module.version.pseudo.commit`).
+@derive(Eq, Debug)
+pub struct PseudoCommit:
+    ## The commit's UTC time, `yyyymmddhhmmss`.
+    pub time: string
+    ## The first 12 lowercase hexadecimal digits of the commit's hash.
+    pub hash: string
+
+## The commit of a pseudo-version, or `.None` when `version` has none of
+## Go's three forms (`module.version.pseudo`): `0.0.0-TIME-HASH`,
+## `X.Y.(Z+1)-0.TIME-HASH` and `X.Y.Z-PRE.0.TIME-HASH`.
+pub fn pseudo_commit(version: &Version) -> PseudoCommit?:
+    let (time, hash) = version.pre.last()?.split_once("-")?
+    stamped := time.len() == 14 && time.chars().all(fn(c): c.is_ascii_digit())
+    if !stamped || hash.len() != 12 || !lower_hex(hash):
+        return .None
+    base := version.pre.len() - 1
+    untagged := base == 0 && version.major == 0 && version.minor == 0 && version.patch == 0
+    if !untagged && (base == 0 || version.pre[base - 1] != "0"):
+        return .None
+    # `X.Y.(Z+1)-0.TIME-HASH` follows a release, so its patch is at least 1.
+    if base == 1 && version.patch == 0:
+        return .None
+    .Some(PseudoCommit { time, hash })
+
+## Whether every character is a digit or a letter from `a` to `f`.
+pub fn lower_hex(text: string) -> bool:
+    text.bytes().all(fn(b): (*b >= 48 && *b <= 57) || (*b >= 97 && *b <= 102))
+
+## The version of a pseudo-version's base tag (`cli.dep.pseudo.base`):
+## `X.Y.Z` for `X.Y.(Z+1)-0.TIME-HASH`, `X.Y.Z-PRE` for
+## `X.Y.Z-PRE.0.TIME-HASH`, and `.None` for `0.0.0-TIME-HASH`, which has
+## none. `version` must be a pseudo-version.
+pub fn pseudo_base(version: &Version) -> Version?:
+    if version.pre.len() < 2:
+        return .None
+    pre := version.pre.slice(0, version.pre.len() - 2)
+    let patch = version.patch
+    if pre.is_empty():
+        if patch == 0:
+            return .None
+        patch -= 1
+    .Some(Version { major: version.major, minor: version.minor, patch, pre })
+
+## The pseudo-version of `commit`, made at the UTC time `time`
+## (`yyyymmddhhmmss`), after the base tag's version `base`, by Go's three
+## forms (`module.version.pseudo`, `module.version.pseudo.commit`).
+pub fn pseudo_version(base: Version?, time: string, commit: string) -> Version?:
+    stamp := "$time-${commit.get(0, 12)?.to_ascii_lowercase()}"
+    text := match base:
+        .None => "0.0.0-$stamp"
+        .Some(b) if b.pre.is_empty() =>
+            if b.patch == 0xffffffffffffffff:
+                return .None
+            "${b.major}.${b.minor}.${b.patch + 1}-0.$stamp"
+        .Some(b) => "$b.0.$stamp"
+    Version::parse(text)
+
+fn pseudo(text: string) -> PseudoCommit?:
+    pseudo_commit(&Version::parse(text)?)
+
+fn base_of(text: string) -> string:
+    Version::parse(text).and_then(fn(v): pseudo_base(&v)).map(fn(v): "$v").unwrap_or("none")
+
+tests:
+    use std.testing.it_each
+
+    it("a tag carries the package's directory"):
+        v := Version::parse("2.3.0").unwrap()
+        assert_equal(tag_name("", &v), "v2.3.0")
+        assert_equal(tag_name("lint", &v), "lint/v2.3.0")
+        assert_equal(tag_version("lint", "lint/v2.3.0"), .Some(v))
+
+    it_each(
+        "a tag of something else names no version",
+        [("lint", "v2.3.0"), ("lint", "lint2/v2.3.0"), ("", "lint/v2.3.0"), ("", "release-1")],
+        body=fn!(row: (string, string)): assert(tag_version(row._0, row._1).is_none())
+    )
+
+    it_each("a pseudo-version has one of three forms, and its base", [
+        ("0.0.0-20260912081500-3f2c9e1a7b6d", "none"),
+        ("0.4.1-0.20260912081500-3f2c9e1a7b6d", "0.4.0"),
+        ("1.0.0-rc.1.0.20260912081500-3f2c9e1a7b6d", "1.0.0-rc.1"),
+    ], body=fn!(row: (string, string)):
+        assert_equal(
+            pseudo(row._0),
+            .Some(PseudoCommit { time: "20260912081500", hash: "3f2c9e1a7b6d" }),
+        )
+        assert_equal(base_of(row._0), row._1)
+        made := pseudo_version(
+            Version::parse(row._1),
+            "20260912081500",
+            "3F2C9E1A7B6D60718293a4b5c6d7e8f901234567",
+        )
+        assert_equal(made, Version::parse(row._0))
+    )
+
+    it_each(
+        "text that only looks like a pseudo-version",
+        [
+            "1.0.0",
+            "1.0.0-rc.1",
+            "1.2.3-20260912081500-3f2c9e1a7b6d",
+            "0.4.0-0.20260912081500-3f2c9e1a7b6d",
+            "0.4.1-1.20260912081500-3f2c9e1a7b6d",
+            "0.4.1-0.2026091208150-3f2c9e1a7b6d",
+            "0.4.1-0.20260912081500-3F2C9E1A7B6D",
+        ],
+        body=fn!(text: string): assert_equal(pseudo(text), .None)
+    )
+
+    it("a short hash makes no pseudo-version"):
+        assert(pseudo_version(.None, "20260912081500", "abc").is_none())

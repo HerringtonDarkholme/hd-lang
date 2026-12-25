@@ -35,8 +35,8 @@ selects one. The playground steps are in [`e2e.ts`](e2e.ts). The browser needs W
   also colors the site's code blocks. There is one token classifier, and
   [`test/highlight.test.ts`](test/highlight.test.ts) checks that the
   editor's classes match it and that its keywords are the reserved words of
-  the Rust lexer (`keyword` in
-  [`crates/hd_syntax/src/lexer.rs`](../../crates/hd_syntax/src/lexer.rs)).
+  the compiler (`keyword` in
+  [`crates/hd_syntax/src/tokens.rs`](../../crates/hd_syntax/src/tokens.rs)).
 - **Run** (Ctrl+Enter or Cmd+Enter) compiles the project and runs it:
   - when the entry module declares `main`, Run calls `pub fn main`, as
     `hd run` does. A `main` that returns an `ExitCode` other than 0, or an
@@ -135,7 +135,7 @@ The results are `RunResult` and `WatResult`
 ([`src/runner.ts`](src/runner.ts)), which the output panel, the WAT view,
 and the tour show. The worker bundle holds only this glue and the REPL's
 session and journal code, about 50 KB raw and 19 KB gzip; the compiler is
-the separate `hd_web.wasm`, about 4.6 MB raw and 1.4 MB gzip.
+the separate `hd_web.wasm`, about 7.6 MB raw and 3.9 MB gzip.
 
 ## The REPL
 

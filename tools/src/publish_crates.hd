@@ -314,12 +314,14 @@ pub fn run!(
     create_dir_all!(stages).map_err(fn(error): ToolError.Host("$error"))?
     listed := read_text!(root.join("selfhost/STAGES")).map_err(fn(error): ToolError.Host("$error"))?
     write_text!(stages.join("STAGES"), listed).map_err(fn(error): ToolError.Host("$error"))?
-    # cost: one copy per listed stage.
+    # A line with `of` names columns, not a module (selfhost/STAGES).
+    # cost: one copy per line.
     for line in listed.split("\n"):
         if line.starts_with("#") || !line.contains(":"):
             continue
         name := line.split(":").next().unwrap_or("")
-        copy!(root.join("target/stages/$name.wasm"), stages.join("$name.wasm"))
+        made := if line.contains(" of "): "$name.columns" else: "$name.wasm"
+        copy!(root.join("target/stages/$made"), stages.join(made))
             .map_err(fn(error): ToolError.Host("$error"))?
     host := stage.join("crates/hd_stages/host")
     listing := command!(

@@ -140,7 +140,7 @@ calls a method compile none of its code.
 `HttpServer`, `Workers`, `Net`, `Process`, `Sys`, `Signals`, `Env`,
 `Args`, `WorkerPort`) with every host method; `RUNNERS` holds the test
 runner traits, and `HANDLES` the traits of the handles those capabilities
-give. A test checks the table against std. It is not an intrinsic
+give. The program that generates it checks it against std. It is not an intrinsic
 registry.
 
 ## Annotations And Derivation

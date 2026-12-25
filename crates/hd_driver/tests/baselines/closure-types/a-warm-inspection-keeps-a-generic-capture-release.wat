@@ -4,8 +4,8 @@
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
@@ -115,7 +115,7 @@
       local.get $self.value.0
       call $rt:retain_fields
       local.get $token.0
-      call $rt:release_ref'1
+      call $rt:release_ref
       i32.const 0
       local.set $token.0
       i32.const 0
@@ -125,7 +125,7 @@
       local.set $self.value.0
     ;; 23 |         token := self.value
       local.get $token.0
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $self.value.0
   )
@@ -157,7 +157,7 @@
       local.get $seed.0
       call $rt:retain_fields
       local.get $token.0
-      call $rt:release_ref'1
+      call $rt:release_ref
       i32.const 0
       local.set $token.0
       i32.const 0
@@ -167,7 +167,7 @@
       local.set $seed.0
     ;; 31 |     token := seed
       local.get $token.0
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $seed.0
   )
@@ -197,7 +197,7 @@
       call $"impl[T < Number & 'static] Wrap[T].read#1[i32]"
       local.set $t0
       local.get $callback
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t0
   )
@@ -209,7 +209,7 @@
       call $"impl[T < Number & 'static] Wrap[T].read#1[string]"
       local.set $t0
       local.get $callback
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t0
   )
@@ -221,7 +221,7 @@
       call $"read#1[i32]"
       local.set $t0
       local.get $callback
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t0
   )
@@ -233,7 +233,7 @@
       call $"read#1[string]"
       local.set $t0
       local.get $callback
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $t0
   )
@@ -285,7 +285,7 @@
       i32.const 0
       local.set $token.1
       local.get $ctx
-      call $rt:release_ref'1
+      call $rt:release_ref
       i32.const 0
       local.set $ctx
       i32.const 0
@@ -314,7 +314,7 @@
       i32.const 0
       local.set $token.1
       local.get $ctx
-      call $rt:release_ref'1
+      call $rt:release_ref
       i32.const 0
       local.set $ctx
       i32.const 0
@@ -433,7 +433,7 @@
 (module
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "heap" (memory $heap 1))
   (func $"invoke[read#closure1]'1" (param $callback i32) (result i32)
@@ -500,7 +500,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end
@@ -537,7 +537,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end
@@ -574,7 +574,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end
@@ -647,7 +647,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       else
         call $skipped_test
       end

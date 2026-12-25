@@ -51,16 +51,16 @@
   (func $rt:free_class_loaded (param $t2 i32) (param $t1 i32) (param $t0 i32)
     ;; (no span)
     local.get $t0
-    i32.eqz
-    i32.eqz
+    i32.const 0
+    i32.ne
     local.get $t1
     i32.const 1073741824
     i32.and
     i32.eqz
     i32.and
     global.get $std/rt.alloc/table
-    i32.eqz
-    i32.eqz
+    i32.const 0
+    i32.ne
     i32.and
     if
       global.get $std/rt.alloc/table

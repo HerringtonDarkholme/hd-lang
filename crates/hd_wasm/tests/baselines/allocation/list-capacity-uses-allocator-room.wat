@@ -98,15 +98,11 @@
       local.get $t3
       i32.store $heap
       local.get $t0
-      i32.const 4
-      i32.add
-      local.set $t0
-      local.get $t0
-      i32.load $heap
+      i32.load $heap offset=4
       local.set $t1
       local.get $t0
       local.get $t2
-      i32.store $heap
+      i32.store $heap offset=4
     end
   )
   (func $push_void (param $values i32) (local $size i32) (local $t0 i32) (local $t1 i32)
@@ -158,15 +154,11 @@
           i32.add
           local.set $size
           local.get $values
-          i32.const 8
-          i32.add
-          local.set $values
-          local.get $values
-          i32.load $heap
+          i32.load $heap offset=8
           local.set $t0
           local.get $values
           local.get $size
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
         end
       end
@@ -288,15 +280,11 @@
       local.get $t3
       i32.store $heap
       local.get $t0
-      i32.const 4
-      i32.add
-      local.set $t0
-      local.get $t0
-      i32.load $heap
+      i32.load $heap offset=4
       local.set $t1
       local.get $t0
       local.get $t2
-      i32.store $heap
+      i32.store $heap offset=4
     end
   )
   (func $"impl[T] List[T].reserve_for[()]" (param $t0 i32) (param $t3 i32) (local $t1 i32) (local $t2 i32)
@@ -380,15 +368,11 @@
           i32.add
           local.set $value
           local.get $values
-          i32.const 8
-          i32.add
-          local.set $values
-          local.get $values
-          i32.load $heap
+          i32.load $heap offset=8
           local.set $size
           local.get $values
           local.get $value
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
         end
       end

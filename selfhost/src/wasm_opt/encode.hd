@@ -1,0 +1,850 @@
+## Writes a function as a Wasm module of its own, to validate it and run it:
+## a test tool, which knows no pass.
+##
+## The module imports what the body names: each callee as `f.K`, `K` its
+## index in the unit's names, with an indirect call as `i.S`, `S` its
+## signature, the slot its last argument, and `t.t`, called at each loop's
+## start, for a runner to stop a body that does not end. It exports the
+## function as `main`, its memories as `m0` and `m1`, and each global `K` it
+## is given as `gK`. An address the link would place stands as a number that
+## [`static_address`] gives. A call of the function itself runs it, and a call
+## that the passes left marked as a jump is a `return_call` when the caller
+## says that the tail-call pass ran. A load's or a store's constant offset of
+## at most [`STATIC_BASE`] is added to its address with wrapping: a pass may
+## fold an addition that wraps into such an offset, since the sum is then
+## below every address a program has ([`moved_offset`]), and a drawn input that
+## has one reads the same bytes either way. A larger offset stands as it is.
+##
+## A stored unit has no signature for its callees, so [`signatures`] finds
+## each symbol's types by unification (Robinson, 1965) over the bodies that
+## name it, from the counts its caller gives. Cost: near linear in the
+## instructions, through a union-find of the symbols' types.
+use pkg.emit.op
+use pkg.emit.op.{BLOCK_EMPTY, BLOCK_FUNCTION, BLOCK_RESULT, Op}
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{Func, Ins, LOCAL, Unit}
+use pkg.wasm_opt.ins.{
+    ABSOLUTE,
+    NONE,
+    STATIC_BASE,
+    arg,
+    block_results,
+    callee,
+    code,
+    index_of,
+    leaves,
+    opens,
+    word,
+    word2,
+}
+
+# Each operation of `pkg.emit.op`, by its code: its prefix byte or 0, its
+# opcode, and what it takes and gives, `a` an address of its memory; empty
+# where a rule of [`Solver.step`] types it.
+let CODES: List[(u8, u32, string)] = [
+    (254, 3, ">"),
+    (0, 2, ""),
+    (0, 12, ""),
+    (0, 13, ""),
+    (0, 14, ""),
+    (0, 26, ""),
+    (0, 5, ""),
+    (0, 11, ""),
+    (0, 139, "f>f"),
+    (0, 146, "ff>f"),
+    (0, 141, "f>f"),
+    (0, 152, "ff>f"),
+    (0, 67, ">f"),
+    (0, 178, "i>f"),
+    (0, 179, "i>f"),
+    (0, 180, "I>f"),
+    (0, 181, "I>f"),
+    (0, 182, "F>f"),
+    (0, 149, "ff>f"),
+    (0, 91, "ff>i"),
+    (0, 142, "f>f"),
+    (0, 96, "ff>i"),
+    (0, 94, "ff>i"),
+    (0, 95, "ff>i"),
+    (0, 42, "a>f"),
+    (0, 93, "ff>i"),
+    (0, 148, "ff>f"),
+    (0, 92, "ff>i"),
+    (0, 144, "f>f"),
+    (0, 140, "f>f"),
+    (0, 190, "i>f"),
+    (0, 145, "f>f"),
+    (0, 56, "af>"),
+    (0, 147, "ff>f"),
+    (0, 143, "f>f"),
+    (0, 153, "F>F"),
+    (0, 160, "FF>F"),
+    (0, 155, "F>F"),
+    (0, 166, "FF>F"),
+    (0, 68, ">F"),
+    (0, 183, "i>F"),
+    (0, 184, "i>F"),
+    (0, 185, "I>F"),
+    (0, 186, "I>F"),
+    (0, 163, "FF>F"),
+    (0, 97, "FF>i"),
+    (0, 156, "F>F"),
+    (0, 102, "FF>i"),
+    (0, 100, "FF>i"),
+    (0, 101, "FF>i"),
+    (0, 43, "a>F"),
+    (0, 99, "FF>i"),
+    (0, 162, "FF>F"),
+    (0, 98, "FF>i"),
+    (0, 158, "F>F"),
+    (0, 154, "F>F"),
+    (0, 187, "f>F"),
+    (0, 191, "I>F"),
+    (0, 159, "F>F"),
+    (0, 57, "aF>"),
+    (0, 161, "FF>F"),
+    (0, 157, "F>F"),
+    (0, 106, "ii>i"),
+    (0, 113, "ii>i"),
+    (0, 103, "i>i"),
+    (0, 65, ">i"),
+    (0, 104, "i>i"),
+    (0, 109, "ii>i"),
+    (0, 110, "ii>i"),
+    (0, 70, "ii>i"),
+    (0, 69, "i>i"),
+    (0, 193, "i>i"),
+    (0, 192, "i>i"),
+    (0, 78, "ii>i"),
+    (0, 79, "ii>i"),
+    (0, 74, "ii>i"),
+    (0, 75, "ii>i"),
+    (0, 76, "ii>i"),
+    (0, 77, "ii>i"),
+    (254, 16, "a>i"),
+    (254, 30, "ai>i"),
+    (254, 72, "aii>i"),
+    (254, 37, "ai>i"),
+    (254, 23, "ai>"),
+    (254, 44, "ai>i"),
+    (254, 51, "ai>i"),
+    (254, 65, "ai>i"),
+    (254, 58, "ai>i"),
+    (254, 17, "a>I"),
+    (254, 31, "aI>I"),
+    (254, 45, "aI>I"),
+    (254, 73, "aII>I"),
+    (254, 52, "aI>I"),
+    (254, 38, "aI>I"),
+    (254, 66, "aI>I"),
+    (254, 59, "aI>I"),
+    (254, 24, "aI>"),
+    (0, 40, "a>i"),
+    (0, 46, "a>i"),
+    (0, 47, "a>i"),
+    (0, 44, "a>i"),
+    (0, 45, "a>i"),
+    (0, 72, "ii>i"),
+    (0, 73, "ii>i"),
+    (0, 108, "ii>i"),
+    (0, 71, "ii>i"),
+    (0, 114, "ii>i"),
+    (0, 105, "i>i"),
+    (0, 188, "f>i"),
+    (0, 111, "ii>i"),
+    (0, 112, "ii>i"),
+    (0, 116, "ii>i"),
+    (0, 117, "ii>i"),
+    (0, 118, "ii>i"),
+    (0, 54, "ai>"),
+    (0, 59, "ai>"),
+    (0, 58, "ai>"),
+    (0, 107, "ii>i"),
+    (252, 0, "f>i"),
+    (252, 1, "f>i"),
+    (252, 2, "F>i"),
+    (252, 3, "F>i"),
+    (0, 167, "I>i"),
+    (0, 115, "ii>i"),
+    (0, 124, "II>I"),
+    (0, 131, "II>I"),
+    (0, 121, "I>I"),
+    (0, 66, ">I"),
+    (0, 122, "I>I"),
+    (0, 127, "II>I"),
+    (0, 128, "II>I"),
+    (0, 81, "II>i"),
+    (0, 80, "I>i"),
+    (0, 172, "i>I"),
+    (0, 173, "i>I"),
+    (0, 89, "II>i"),
+    (0, 90, "II>i"),
+    (0, 85, "II>i"),
+    (0, 86, "II>i"),
+    (0, 87, "II>i"),
+    (0, 88, "II>i"),
+    (0, 41, "a>I"),
+    (0, 83, "II>i"),
+    (0, 84, "II>i"),
+    (0, 126, "II>I"),
+    (0, 82, "II>i"),
+    (0, 132, "II>I"),
+    (0, 123, "I>I"),
+    (0, 189, "F>I"),
+    (0, 129, "II>I"),
+    (0, 130, "II>I"),
+    (0, 134, "II>I"),
+    (0, 135, "II>I"),
+    (0, 136, "II>I"),
+    (0, 55, "aI>"),
+    (0, 125, "II>I"),
+    (252, 4, "f>I"),
+    (252, 5, "f>I"),
+    (252, 6, "F>I"),
+    (252, 7, "F>I"),
+    (0, 133, "II>I"),
+    (0, 4, ""),
+    (0, 32, ""),
+    (0, 33, ""),
+    (0, 34, ""),
+    (0, 3, ""),
+    (252, 10, ""),
+    (252, 11, "aia>"),
+    (0, 64, "a>a"),
+    (254, 0, "ai>i"),
+    (254, 1, "aiI>i"),
+    (0, 63, ">a"),
+    (0, 15, ""),
+    (0, 27, ""),
+    (0, 0, ""),
+    (253, 0, ""),
+    (253, 0, ""),
+    (253, 12, ">v"),
+    (253, 13, "vv>v"),
+    (0, 119, "ii>i"),
+    (0, 120, "ii>i"),
+    (0, 137, "II>I"),
+    (0, 138, "II>I"),
+    (252, 22, "II>II"),
+]
+
+## Parameter and result classes.
+pub struct Signature:
+    pub params: List[u8]
+    pub results: List[u8]
+
+## A symbol's types as rows of a [`Solver`].
+pub struct Shape:
+    pub params: List[u32]
+    pub results: List[u32]
+
+## Finds the types of symbols and globals from the bodies that name them.
+pub struct Solver:
+    # A type variable's parent, itself for a root, and its class or 255.
+    up: List[u32] = []
+    class: List[u8] = []
+
+let OPEN: u8 = 255
+
+pub fn solver() -> Solver:
+    # The five classes come first, each its own variable.
+    Solver { up: [0, 1, 2, 3, 4], class: [0, 1, 2, 3, 4] }
+
+struct Block:
+    opener: usize
+    base: usize
+    dead: bool
+
+impl Solver:
+    pub fn fresh(&mut self) -> u32:
+        self.up.push(u32(self.up.len()))
+        self.class.push(OPEN)
+        u32(self.up.len() - 1)
+
+    fn root(&mut self, x: u32) -> u32:
+        let at = x
+        while self.up[at] != at:
+            self.up[at] = self.up[self.up[at]]
+            at = self.up[at]
+        at
+
+    fn same(&mut self, a: u32, b: u32) -> void:
+        x := self.root(a)
+        y := self.root(b)
+        if x == y:
+            return
+        if self.class[x] == OPEN:
+            self.up[x] = y
+        else if self.class[y] == OPEN:
+            self.up[y] = x
+
+    ## A variable's class; one nothing fixed is an `i32`.
+    pub fn of(&mut self, x: u32) -> u8:
+        r := self.root(x)
+        if self.class[r] == OPEN: 0 else: self.class[r]
+
+    ## Reads `f`'s body, whose callees and globals have the types `calls` and
+    ## `globals`; stops at an instruction it cannot type.
+    pub fn read(
+        &mut self,
+        f: &Func,
+        calls: &List[Shape?],
+        globals: &List[u32],
+        signatures: &List[(List[u8], List[u8])],
+    ) -> void:
+        let mut stack: List[u32] = []
+        let mut blocks: List[Block] = [Block { opener: 0, base: 0, dead: false }]
+        np := f.params.len()
+        for at in 0..f.body.len():
+            i := &f.body[at]
+            c := code(i)
+            top := blocks.len() - 1
+            if opens(c):
+                if word(i) == BLOCK_FUNCTION:
+                    return
+                if c == op.IF:
+                    self.take(&mut stack, &blocks, 0)
+                blocks.push(Block { opener: at, base: stack.len(), dead: false })
+            else if c == op.ELSE || c == op.END:
+                if top == 0:
+                    return
+                block := blocks[top]
+                opener := &f.body[block.opener]
+                results := block_results(opener).unwrap_or(0)
+                if results == 1:
+                    self.take(&mut stack, &blocks, u32(word2(opener)))
+                stack.truncate(block.base)
+                blocks[top].dead = false
+                if c == op.END:
+                    _ := blocks.pop()
+                    if results == 1:
+                        stack.push(u32(word2(opener)))
+            else if leaves(c):
+                if c == op.RETURN:
+                    let k = f.results.len()
+                    while k > 0:
+                        k -= 1
+                        self.take(&mut stack, &blocks, u32(f.results[k]))
+                stack.truncate(blocks[top].base)
+                blocks[top].dead = true
+            else if c == op.BR_IF:
+                self.take(&mut stack, &blocks, 0)
+            else if c == op.LOCAL_GET || c == op.LOCAL_SET || c == op.LOCAL_TEE:
+                l := usize(arg(i))
+                v := u32(if l < np: f.params[l] else: f.locals[l - np])
+                if c != op.LOCAL_GET:
+                    self.take(&mut stack, &blocks, v)
+                if c != op.LOCAL_SET:
+                    stack.push(v)
+            else if !self.step(f, i, &mut stack, &blocks, calls, globals, signatures):
+                return
+        let k = f.results.len()
+        while k > 0:
+            k -= 1
+            self.take(&mut stack, &blocks, u32(f.results[k]))
+
+    # Pops one value of type `v`.
+    fn take(&mut self, stack: &mut List[u32], blocks: &List[Block], v: u32) -> void:
+        if stack.len() > blocks[blocks.len() - 1].base:
+            match stack.pop():
+                .Some(x) => self.same(x, v)
+                .None => pass
+
+    # Types an instruction with no control; whether it could.
+    fn step(
+        &mut self,
+        f: &Func,
+        i: &Ins,
+        stack: &mut List[u32],
+        blocks: &List[Block],
+        calls: &List[Shape?],
+        globals: &List[u32],
+        signatures: &List[(List[u8], List[u8])],
+    ) -> bool:
+        match callee(i):
+            .Some(to) =>
+                match &calls[index_of(to)]:
+                    .Some(shape) =>
+                        let k = shape.params.len()
+                        while k > 0:
+                            k -= 1
+                            self.take(stack, blocks, shape.params[k])
+                        for r in &shape.results:
+                            stack.push(*r)
+                        return true
+                    .None => return false
+            .None => pass
+        match i:
+            .GlobalGet(g) =>
+                stack.push(globals[index_of(g)])
+                return true
+            .GlobalSet(g) =>
+                self.take(stack, blocks, globals[index_of(g)])
+                return true
+            .CallIndirect(sig, _) =>
+                self.take(stack, blocks, 0)
+                let (params, results) = &signatures[index_of(sig)]
+                let k = params.len()
+                while k > 0:
+                    k -= 1
+                    self.take(stack, blocks, u32(params[k]))
+                for r in results:
+                    stack.push(u32(*r))
+                return true
+            .Static64(_) =>
+                stack.push(1)
+                return true
+            # An address is of the heap's class.
+            .Static(_) =>
+                stack.push(if f.memory64: 1 else: 0)
+                return true
+            .VTable(_) =>
+                stack.push(if f.memory64: 1 else: 0)
+                return true
+            .DrainGlue(_) => return true
+            .Op(_) => pass
+            _ =>
+                stack.push(0)
+                return true
+        c := code(i)
+        if c == op.DROP:
+            any := self.fresh()
+            self.take(stack, blocks, any)
+            return true
+        if c == op.SELECT:
+            any := self.fresh()
+            self.take(stack, blocks, 0)
+            self.take(stack, blocks, any)
+            self.take(stack, blocks, any)
+            stack.push(any)
+            return true
+        if c == op.MEMORY_COPY:
+            for _ in 0..3:
+                any := self.fresh()
+                self.take(stack, blocks, any)
+            return true
+        let (_, _, typing) = CODES[c]
+        let address: u32 = if f.memory64 && memory_of(i) == 0: 1 else: 0
+        let gives = false
+        let mut takes: List[u32] = []
+        for ch in typing.bytes():
+            let v: u32 = if ch == 62:
+                gives = true
+                continue
+            else if ch == 105:
+                0
+            else if ch == 73:
+                1
+            else if ch == 102:
+                2
+            else if ch == 70:
+                3
+            else if ch == 118:
+                4
+            else:
+                address
+            if gives:
+                while true:
+                    let .Some(t) = takes.pop() else:
+                        break
+                    self.take(stack, blocks, t)
+                stack.push(v)
+            else:
+                takes.push(v)
+        while true:
+            let .Some(t) = takes.pop() else:
+                break
+            self.take(stack, blocks, t)
+        gives
+
+# The memory instruction `i` names.
+fn memory_of(i: &Ins) -> u64:
+    c := code(i)
+    if c == op.MEMORY_SIZE || c == op.MEMORY_GROW || c == op.MEMORY_FILL:
+        word(i)
+    else:
+        word2(i) >> 32
+
+## The number a static address stands for, in the runner's static region.
+pub fn static_address(at: &DataAddr) -> u32:
+    if at.data == ABSOLUTE:
+        at.offset
+    else:
+        (0x400 + (at.data & 0xFF) * 0x200).wrapping_add(at.offset)
+
+## The address of vtable or function object `k`, past the other static data.
+pub fn object_address(k: u64) -> u32:
+    0x2_1000 + u32(k & 0xFFF) * 16
+
+## Where the tables that a pass makes go, up to [`RECORDS_END`].
+pub let RECORDS: u32 = 0x3_1000
+pub let RECORDS_END: u32 = 0x4_0000
+
+## The number that the table slot of symbol `to` stands for.
+pub fn slot_number(to: u32) -> u32:
+    0x100 + u32(index_of(to))
+
+# A growing module.
+struct Out:
+    bytes: List[u8] = []
+
+impl Out:
+    fn u8(&mut self, b: u8) -> void:
+        self.bytes.push(b)
+
+    fn unsigned(&mut self, v: u64) -> void:
+        let rest = v
+        while rest >= 128:
+            self.bytes.push(u8(rest & 127) | 128)
+            rest = rest >> 7
+        self.bytes.push(u8(rest))
+
+    # `v`, a word of `bits` bits, as a signed number.
+    fn signed(&mut self, v: u64, bits: u32) -> void:
+        let sign: u64 = v >> (bits - 1) & 1
+        let rest: u64 = if bits == 32 && sign == 1: v | 0xFFFF_FFFF_0000_0000 else: v
+        fill := if sign == 1: ~(~0 >> 7) else: 0
+        while true:
+            low := u8(rest & 127)
+            rest = rest >> 7 | fill
+            done := (rest == 0 && low < 64) || (~rest == 0 && low >= 64)
+            self.bytes.push(if done: low else: low | 128)
+            if done:
+                break
+
+    # The low `n` bytes of `v`.
+    fn little(&mut self, v: u64, n: u32) -> void:
+        for k in 0..n:
+            self.bytes.push(u8(v >> (8 * k) & 255))
+
+    fn all(&mut self, bytes: &List[u8]) -> void:
+        for b in bytes:
+            self.bytes.push(*b)
+
+    fn section(&mut self, id: u8, body: &Out) -> void:
+        self.u8(id)
+        self.unsigned(u64(body.bytes.len()))
+        self.all(&body.bytes)
+
+    fn name(&mut self, text: string) -> void:
+        self.unsigned(u64(text.len()))
+        for b in text.bytes():
+            self.u8(b)
+
+    fn classes(&mut self, of: &List[u8]) -> void:
+        self.unsigned(u64(of.len()))
+        for v in of:
+            self.u8(val(*v))
+
+    fn signature(&mut self, params: &List[u8], results: &List[u8]) -> void:
+        self.u8(0x60)
+        self.classes(params)
+        self.classes(results)
+
+fn val(class: u8) -> u8:
+    if class < 4: 0x7F - class else: 0x7B
+
+# One function's body, what it imports as it meets it: import `K`'s place in
+# `calls` and `indirect`.
+struct Body:
+    code: Out = Out {}
+    calls: List[u32] = []
+    indirect: List[u32] = []
+
+# The place of `x` in `list`, added when it is new.
+fn place(list: &mut List[u32], x: u32) -> usize:
+    match list.position(fn(y): *y == x):
+        .Some(k) => k
+        .None =>
+            list.push(x)
+            list.len() - 1
+
+## `main` as a module, whose callees have the types `calls`, with the
+## globals `held`, each its id and class; `.None` when it calls a symbol of no known
+## type or holds only finished bytes.
+pub fn module(
+    main: &Func,
+    me: u32,
+    jumps: bool,
+    calls: &List[Signature?],
+    globals: &List[(u32, u8)],
+    signatures: &List[(List[u8], List[u8])],
+) -> List[u8]?:
+    if main.raw.is_some():
+        return .None
+    # The imports are numbered before the calls are written.
+    let mut names: List[u32] = []
+    let mut tables: List[u32] = []
+    let mut blocks: List[u32] = []
+    for i in &main.body:
+        match callee(i):
+            .Some(to) if index_of(to) == usize(me) => pass
+            .Some(to) =>
+                if calls[index_of(to)].is_none():
+                    return .None
+                _ := place(&mut names, u32(index_of(to)))
+            .None => pass
+        match i:
+            .CallIndirect(sig, _) => _ := place(&mut tables, u32(index_of(sig)))
+            _ => pass
+        if opens(code(i)) && word(i) == BLOCK_FUNCTION:
+            _ := place(&mut blocks, u32(word2(i)))
+    let mut types = Out {}
+    types.unsigned(u64(2 + names.len() + tables.len() + blocks.len()))
+    types.signature(&main.params, &main.results)
+    types.signature(&[], &[])
+    let mut imports = Out {}
+    imports.unsigned(u64(1 + names.len() + tables.len()))
+    imports.name("t")
+    imports.name("t")
+    imports.u8(0)
+    imports.unsigned(1)
+    let kind: u64 = 2
+    for k in &names:
+        match &calls[*k]:
+            .Some(s) => types.signature(&s.params, &s.results)
+            .None => pass
+        imports.name("f")
+        imports.name("$k")
+        imports.u8(0)
+        imports.unsigned(kind)
+        kind += 1
+    for k in &tables:
+        let (params, results) = &signatures[*k]
+        let mut with_slot = params.clone()
+        with_slot.push(0)
+        types.signature(&with_slot, results)
+        imports.name("i")
+        imports.name("$k")
+        imports.u8(0)
+        imports.unsigned(kind)
+        kind += 1
+    for k in &blocks:
+        let (params, results) = &signatures[*k & ~LOCAL]
+        types.signature(params, results)
+    let mut memories = Out {}
+    memories.unsigned(2)
+    memories.u8(if main.memory64: 4 else: 0)
+    memories.unsigned(16)
+    memories.u8(0)
+    memories.unsigned(2)
+    let mut held = Out {}
+    held.unsigned(u64(globals.len()))
+    let mut exports = Out {}
+    exports.unsigned(u64(3 + globals.len()))
+    exports.name("main")
+    exports.u8(0)
+    exports.unsigned(u64(1 + names.len() + tables.len()))
+    exports.name("m0")
+    exports.u8(2)
+    exports.unsigned(0)
+    exports.name("m1")
+    exports.u8(2)
+    exports.unsigned(1)
+    for k in 0..globals.len():
+        let (id, class) = globals[k]
+        held.u8(val(class))
+        held.u8(1)
+        zero_of(&mut held, class)
+        held.u8(0x0B)
+        exports.name("g$id")
+        exports.u8(3)
+        exports.unsigned(u64(k))
+    shared := [for (id, _) in globals => id]
+    let mut functions = Out {}
+    functions.unsigned(1)
+    functions.unsigned(0)
+    let mut body = Out {}
+    # A store's offset sets its value aside, in a local of its class.
+    let mut own = main.locals.clone()
+    for v in 0..5:
+        own.push(u8(v))
+    locals(&mut body, &own)
+    for i in &main.body:
+        write(&mut body, main, me, jumps, i, &names, &tables, &blocks, &shared)
+    body.u8(0x0B)
+    let mut code_ = Out {}
+    code_.unsigned(1)
+    code_.unsigned(u64(body.bytes.len()))
+    code_.all(&body.bytes)
+    let mut out = Out {}
+    out.all(&[0, 0x61, 0x73, 0x6D, 1, 0, 0, 0])
+    out.section(1, &types)
+    out.section(2, &imports)
+    out.section(3, &functions)
+    out.section(5, &memories)
+    out.section(6, &held)
+    out.section(7, &exports)
+    out.section(10, &code_)
+    .Some(out.bytes)
+
+fn zero_of(o: &mut Out, class: u8) -> void:
+    if class < 2:
+        o.u8(0x41 + class)
+        o.u8(0)
+    else if class < 4:
+        o.u8(0x41 + class)
+        o.little(0, if class == 2: 4 else: 8)
+    else:
+        o.u8(0xFD)
+        o.u8(12)
+        o.little(0, 8)
+        o.little(0, 8)
+
+fn locals(o: &mut Out, of: &List[u8]) -> void:
+    let mut runs: List[(u64, u8)] = []
+    for v in of:
+        match runs.last():
+            .Some((n, class)) if class == *v => runs[runs.len() - 1] = (n + 1, class)
+            _ => runs.push((1, *v))
+    o.unsigned(u64(runs.len()))
+    for (n, class) in &runs:
+        o.unsigned(n)
+        o.u8(val(class))
+
+fn write(
+    o: &mut Out,
+    f: &Func,
+    me: u32,
+    jumps: bool,
+    i: &Ins,
+    names: &List[u32],
+    tables: &List[u32],
+    blocks: &List[u32],
+    globals: &List[u32],
+) -> void:
+    index := fn(list: &List[u32], x: usize):
+        u64(list.position(fn(y): usize(*y) == x).unwrap_or(0))
+    match callee(i):
+        .Some(to) =>
+            let tail = false
+            match i:
+                .Call(_, site) => tail = jumps && site.tail
+                _ => pass
+            o.u8(if tail: 0x12 else: 0x10)
+            own := 1 + names.len() + tables.len()
+            to_ := index_of(to)
+            o.unsigned(if to_ == usize(me): u64(own) else: 1 + index(names, to_))
+            return
+        .None => pass
+    match i:
+        .Static(at) => address(o, f, static_address(&at))
+        .Static64(at) =>
+            o.u8(0x42)
+            o.signed(u64(static_address(&at._1)) << 32 | u64(static_address(&at._0)), 64)
+        .GlobalGet(g) =>
+            o.u8(0x23)
+            o.unsigned(index(globals, index_of(g)))
+        .GlobalSet(g) =>
+            o.u8(0x24)
+            o.unsigned(index(globals, index_of(g)))
+        .CallIndirect(sig, site) =>
+            o.u8(if jumps && site.tail: 0x12 else: 0x10)
+            o.unsigned(1 + u64(names.len()) + index(tables, index_of(sig)))
+        .TableSlot(to) => constant(o, usize(slot_number(to)))
+        .Glue(to) => constant(o, 0x4000 + index_of(to))
+        .DrainGlue(_) => pass
+        .Descriptor(to, kind) => constant(o, 0x8000 + index_of(to) * 4 + usize(kind))
+        .VTable(at) => address(o, f, object_address(at))
+        .Op(p) => operation(o, f, &p, 2 + names.len() + tables.len(), blocks)
+        _ => pass
+
+fn address(o: &mut Out, f: &Func, at: u32) -> void:
+    o.u8(if f.memory64: 0x42 else: 0x41)
+    o.signed(u64(at), if f.memory64: 64 else: 32)
+
+fn constant(o: &mut Out, v: usize) -> void:
+    o.u8(0x41)
+    o.signed(u64(v), 32)
+
+# Adds memory operation `p`'s offset to its address, below the value a store
+# takes.
+fn offset(o: &mut Out, f: &Func, p: &Op) -> void:
+    wide := f.memory64 && p.b >> 32 == 0
+    let (_, _, typing) = CODES[p.code]
+    let held: u64? = match typing:
+        "ai>" => .Some(0)
+        "aI>" => .Some(1)
+        "af>" => .Some(2)
+        "aF>" => .Some(3)
+        _ => .None
+    at := u64(f.params.len() + f.locals.len()) + held.unwrap_or(0)
+    if held.is_some():
+        o.u8(0x21)
+        o.unsigned(at)
+    o.u8(if wide: 0x42 else: 0x41)
+    o.signed(p.a, if wide: 64 else: 32)
+    o.u8(if wide: 0x7C else: 0x6A)
+    if held.is_some():
+        o.u8(0x20)
+        o.unsigned(at)
+
+fn operation(o: &mut Out, f: &Func, p: &Op, first_block: usize, blocks: &List[u32]) -> void:
+    c := p.code
+    let (prefix, number, typing) = CODES[c]
+    # Atomic and vector accesses keep their offsets, which no pass changes.
+    moved := prefix == 0 && typing.starts_with("a") && c != op.MEMORY_GROW
+    shifted := moved && p.a != 0 && p.a <= STATIC_BASE
+    if shifted:
+        offset(o, f, p)
+    if prefix != 0:
+        o.u8(prefix)
+        n := if c == op.SIMD: u32(p.a) else if c == op.SIMD_MEM: p.simd else: number
+        o.unsigned(u64(n))
+    else:
+        o.u8(u8(number))
+    if opens(c):
+        if p.a == BLOCK_EMPTY:
+            o.u8(0x40)
+        else if p.a == BLOCK_RESULT:
+            o.u8(val(u8(p.b)))
+        else:
+            k := blocks.position(fn(y): u64(*y) == p.b).unwrap_or(0)
+            o.signed(u64(first_block + k), 32)
+        if c == op.LOOP:
+            o.u8(0x10)
+            o.unsigned(0)
+    else if c == op.BR_TABLE:
+        o.unsigned(u64(f.labels[p.a].len()))
+        for d in &f.labels[p.a]:
+            o.unsigned(u64(*d))
+        o.unsigned(p.b)
+    else if c == op.I32_CONST:
+        o.signed(p.a, 32)
+    else if c == op.I64_CONST:
+        o.signed(p.a, 64)
+    else if c == op.F32_CONST:
+        o.little(p.a, 4)
+    else if c == op.F64_CONST:
+        o.little(p.a, 8)
+    else if c == op.V128_CONST || c == op.I8X16_SHUFFLE:
+        o.little(p.a, 8)
+        o.little(p.b, 8)
+    else if c == op.SIMD:
+        # `extract_lane` and `replace_lane` name a lane.
+        if p.a >= 0x15 && p.a <= 0x22:
+            o.u8(u8(p.b))
+    else if c == op.ATOMIC_FENCE:
+        o.u8(0)
+    else if c == op.MEMORY_COPY:
+        # The operation names the source first, the module the destination.
+        o.unsigned(p.b)
+        o.unsigned(p.a)
+    else if (
+        c == op.BR
+        || c == op.BR_IF
+        || (c >= op.LOCAL_GET && c <= op.LOCAL_TEE)
+        || c == op.MEMORY_SIZE
+        || c == op.MEMORY_GROW
+        || c == op.MEMORY_FILL
+    ):
+        o.unsigned(p.a)
+    else if c == op.SIMD_MEM || (typing.starts_with("a")):
+        memory := p.b >> 32
+        align := p.b & 0xFFFF_FFFF
+        o.unsigned(if memory == 0: align else: align | 0x40)
+        if memory != 0:
+            o.unsigned(memory)
+        o.unsigned(if shifted: 0 else: p.a)
+        if c == op.SIMD_MEM && p.simd >= 0x54 && p.simd <= 0x5B:
+            o.u8(0)

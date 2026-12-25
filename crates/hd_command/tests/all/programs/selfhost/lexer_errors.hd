@@ -1,5 +1,5 @@
 # A comment, a tab escape, a tab indent, a bad char literal and an
-# unterminated string: the ported lexer must give what the Rust lexer
+# unterminated string: this checkout's lexer must give what the embedded one
 # gives, diagnostics included (#3389).
 fn main() -> void:
     x := 1

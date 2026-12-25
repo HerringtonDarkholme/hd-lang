@@ -4,7 +4,7 @@
 # Rust"). The stages' modules come from the `hd` on PATH, or `$1`; `$2` is
 # a reduced build made already.
 # cost: one release build of hd_command, whose third-party crates a build
-# with `--features wasmtime` has made already, and three small hd builds.
+# with `--features wasmtime` has made already, and two small hd builds.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,7 +14,6 @@ build_stage() {
 }
 declines=crates/hd_driver/tests/programs/selfhost_front_declines
 build_stage selfhost front
-build_stage selfhost check
 build_stage "$declines" front
 hd="${2:-}"
 if [[ -z "$hd" ]]; then
@@ -61,15 +60,16 @@ expect 101 "unknown-name" "$hd" check "$work/name.hd"
 expect 101 "unclosed-delimiter" "$hd" check "$work/syntax.hd"
 expect 0 "" "$hd" fmt --check "$work/whole.hd"
 (cd "$work/app" && expect 0 "1 passed" "$hd" test)
-# The check stage beside the front stage, both given: `run.hd` is cached by
-# neither, since a stage's key is part of the compiler's.
+# The front stage checks bodies too: `run.hd` is not cached, since a stage's
+# key is part of the compiler's.
 HD_SELFHOST=check expect 0 "ran" "$hd" "$work/run.hd"
 # A file the ported stage declines has no Rust stage to go to.
 export HD_SELFHOST_PATH="$PWD/$declines"
 expect 101 "the ported \`syntax\` stage has no result for" "$hd" check "$work/run.hd"
 expect 101 "it declined it, and this build has no Rust \`syntax\` stage" "$hd" check "$work/run.hd"
-# This one has no check stage, and this `hd` cannot build it.
-HD_SELFHOST=check expect 101 "it cannot build its \`check\` stage" "$hd" check "$work/run.hd"
+# This package has no optimizer, a program of its own, and this `hd` cannot
+# build it.
+HD_SELFHOST=opt expect 101 "it cannot build its \`opt\` stage" "$hd" check "$work/run.hd"
 export HD_SELFHOST_PATH="$work/app"
 expect 101 "so it cannot build its \`front\` stage" "$hd" check "$work/run.hd"
 echo "the reduced build passes"

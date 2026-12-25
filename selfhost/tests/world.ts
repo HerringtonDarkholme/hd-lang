@@ -8,8 +8,27 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
+/** What a module gives and takes, as the module names it. */
+export type Dynamic = ReturnType<typeof JSON.parse>;
+/** An address or a length as a module takes it: a `bigint` on wasm64. */
+export type Pointer = number | bigint;
+/** A counted string: its address and its length. */
+export type Text = [Pointer, Pointer];
+/** The functions that a test gives in place of the model's. */
+export type Given = Record<string, Dynamic>;
+
+/** A module of `modules`, which has one for each kind of program. */
+export function moduleOf(
+  modules: Map<string, WebAssembly.Module>,
+  kind: string,
+): WebAssembly.Module {
+  const module = modules.get(kind);
+  assert(module, `no module is for ${kind}`);
+  return module;
+}
+
 /** The modules that executable `name` of the package writes, by name. */
-export function load(name) {
+export function load(name: string): Map<string, WebAssembly.Module> {
   const lines = execFileSync(process.env.HD ?? "hd", ["run", name], {
     cwd: root,
     encoding: "utf8",
@@ -21,7 +40,7 @@ export function load(name) {
       .trim()
       .split("\n")
       .map((line) => {
-        const [kind, hex] = line.split(" ");
+        const [kind = "", hex = ""] = line.split(" ");
         return [kind, new WebAssembly.Module(Buffer.from(hex, "hex"))];
       }),
   );
@@ -37,86 +56,103 @@ export const decoder = new TextDecoder();
 
 /** An instance over a model of std: blocks by address, each with a count. */
 export class World {
-  constructor(module, kind, given = {}) {
+  wide: boolean;
+  word: 4 | 8;
+  /** The size of each live block. */
+  live = new Map<number, number>();
+  /** The block that each 16 bytes belong to. */
+  granules = new Map<number, number>();
+  top = 65536 * 4;
+  stderr: string[] = [];
+  log: Dynamic[] = [];
+  candidates = new Set<number>();
+  std: Given;
+  /** The module's exports, which differ by module. */
+  wasm: Record<string, Dynamic>;
+
+  constructor(module: WebAssembly.Module, kind: string, given: Given = {}) {
     this.wide = kind === "wasm64";
     this.word = this.wide ? 8 : 4;
-    this.live = new Map();
-    this.granules = new Map();
-    this.top = 65536 * 4;
-    this.stderr = [];
-    this.log = [];
-    this.candidates = new Set();
-    const pointer = (item) => this.ptr(item);
-    const std = {
-      alloc: (count) => pointer(this.alloc(Number(count))),
-      free: (rhs) => this.free(Number(rhs)),
-      raw_free: (rhs) => this.free(Number(rhs)),
-      retain: (lhs) => this.retain(Number(lhs)),
-      retain_known: (lhs) => this.retain(Number(lhs)),
-      release: (lhs) => pointer(this.release(Number(lhs))),
-      release_known: (lhs) => pointer(this.release(Number(lhs))),
-      cycle_release: (lhs) =>
-        pointer(this.x.Tracing.value && this.std.visit(lhs) ? 0 : this.release(Number(lhs))),
-      block_of: (lhs) => pointer(this.blockOf(Number(lhs))),
-      block_bytes: (rhs) => pointer(this.live.get(Number(rhs))),
-      collect: (...hooks) => this.log.push(["collect", ...hooks.map(Number)]),
+    const pointer = (item: number) => this.ptr(item);
+    const std: Given = {
+      alloc: (count: Pointer) => pointer(this.alloc(Number(count))),
+      free: (rhs: Pointer) => this.free(Number(rhs)),
+      raw_free: (rhs: Pointer) => this.free(Number(rhs)),
+      retain: (lhs: Pointer) => this.retain(Number(lhs)),
+      retain_known: (lhs: Pointer) => this.retain(Number(lhs)),
+      release: (lhs: Pointer) => pointer(this.release(Number(lhs))),
+      release_known: (lhs: Pointer) => pointer(this.release(Number(lhs))),
+      cycle_release: (lhs: Pointer) =>
+        pointer(this.wasm.Tracing.value && this.std.visit(lhs) ? 0 : this.release(Number(lhs))),
+      block_of: (lhs: Pointer) => pointer(this.blockOf(Number(lhs))),
+      block_bytes: (rhs: Pointer) => pointer(this.size(Number(rhs))),
+      collect: (...hooks: Pointer[]) => this.log.push(["collect", ...hooks.map(Number)]),
       adopt_deferred: () => pointer(0),
       due: () => 0,
-      opaque: (lhs) => this.log.push(["opaque", Number(lhs)]),
+      opaque: (lhs: Pointer) => this.log.push(["opaque", Number(lhs)]),
       visit: () => 0,
       small_metadata: () => pointer(TABLE),
-      small_alloc: (count) => pointer(this.alloc(Number(count))),
+      small_alloc: (count: Pointer) => pointer(this.alloc(Number(count))),
       audit: () => this.log.push("audit"),
-      observe_unique: (count) => count,
+      observe_unique: (count: number) => count,
       drain_quarantine: () => this.log.push("drain_quarantine"),
       collected: () => {},
       init: () => this.log.push("init"),
     };
     this.std = { ...std, ...given };
-    const names = {
+    const names: Record<string, (name: string) => Dynamic> = {
       std: (name) => this.std[name] ?? (() => this.log.push(name)),
       "hd:rt": (name) =>
-        ({
-          panic: () => {},
-          stderr: (count) => this.stderr.push(this.buffer(count)),
-          hash_seed: () => 77n,
-          path_is_windows: () => (this.log.push("dialect"), 1),
-        })[name],
+        (
+          ({
+            panic: () => {},
+            stderr: (count: number) => this.stderr.push(this.buffer(count)),
+            hash_seed: () => 77n,
+            path_is_windows: () => (this.log.push("dialect"), 1),
+          }) as Given
+        )[name],
       "hd:prim": (name) => given[name] ?? (() => 0),
-      "app/handles": () => (handle) => this.log.push(["handle", handle]),
+      "app/handles": () => (handle: number) => this.log.push(["handle", handle]),
     };
-    const imports = {};
+    const imports: Record<string, Given> = {};
     for (const item of WebAssembly.Module.imports(module)) {
       (imports[item.module] ??= {})[item.name] =
         given.hosts?.[item.module]?.[item.name] ?? names[item.module](item.name);
     }
     const { exports } = new WebAssembly.Instance(module, imports);
     // The probe names a global as its listing does.
-    this.x = Object.fromEntries(
+    this.wasm = Object.fromEntries(
       Object.entries(exports).map(([name, item]) => [name.replace("Global.", ""), item]),
     );
-    this.x.heap.grow(this.ptr(64));
+    this.wasm.heap.grow(this.ptr(64));
   }
 
-  ptr(item) {
+  ptr(item: number): Dynamic {
     return this.wide ? BigInt(item) : item;
   }
 
-  get view() {
-    return new DataView(this.x.heap.buffer);
+  get view(): DataView {
+    return new DataView(this.wasm.heap.buffer);
   }
 
-  get bytes() {
-    return new Uint8Array(this.x.heap.buffer);
+  get bytes(): Uint8Array {
+    return new Uint8Array(this.wasm.heap.buffer);
   }
 
-  alloc(size) {
+  /** The size of the live block at `block`. */
+  size(block: number): number {
+    const size = this.live.get(block);
+    assert(size !== undefined, `${block} is no live block`);
+    return size;
+  }
+
+  alloc(size: number): number {
     const bytes = Math.max(16, (size + 15) & ~15);
     const at = this.top;
     this.top += bytes;
-    const short = this.top - this.x.heap.buffer.byteLength;
+    const short = this.top - this.wasm.heap.buffer.byteLength;
     if (short > 0) {
-      this.x.heap.grow(this.ptr(Math.ceil(short / 65536) + 64));
+      this.wasm.heap.grow(this.ptr(Math.ceil(short / 65536) + 64));
     }
     this.bytes.fill(0xdd, at, at + bytes);
     this.live.set(at, bytes);
@@ -126,14 +162,15 @@ export class World {
     return at;
   }
 
-  free(block) {
-    assert(this.live.has(block), `freed ${block}, which is no live block`);
-    this.bytes.fill(0xee, block, block + this.live.get(block));
+  free(block: number): void {
+    const size = this.live.get(block);
+    assert(size !== undefined, `freed ${block}, which is no live block`);
+    this.bytes.fill(0xee, block, block + size);
     this.live.delete(block);
   }
 
   /** Takes the blocks that wait on std's freed lists as freed. */
-  settle() {
+  settle(): number {
     for (let list = TABLE + FREED; list < TABLE + FREED + 128; list += 4) {
       for (let next, rhs = this.view.getUint32(list, true); rhs; rhs = next) {
         next = this.view.getUint32(rhs, true);
@@ -144,7 +181,7 @@ export class World {
     return this.live.size;
   }
 
-  blockOf(address) {
+  blockOf(address: number): number {
     const block = this.granules.get(Math.floor(address / 16));
     if (block === undefined) {
       return 0;
@@ -153,18 +190,18 @@ export class World {
     return block;
   }
 
-  count(address) {
+  count(address: number): number {
     return this.view.getInt32(this.blockOf(address), true);
   }
 
-  retain(address) {
+  retain(address: number): void {
     const block = this.blockOf(address);
     if (block) {
       this.view.setInt32(block, this.count(block) + 1, true);
     }
   }
 
-  release(address) {
+  release(address: number): number {
     const block = this.blockOf(address);
     if (!block) {
       return 0;
@@ -181,11 +218,11 @@ export class World {
     return 0;
   }
 
-  load(at) {
+  load(at: number): number {
     return this.wide ? Number(this.view.getBigUint64(at, true)) : this.view.getUint32(at, true);
   }
 
-  store(at, item) {
+  store(at: number, item: number): void {
     if (this.wide) {
       this.view.setBigUint64(at, BigInt(item), true);
     } else {
@@ -193,38 +230,38 @@ export class World {
     }
   }
 
-  buffer(count) {
-    return decoder.decode(new Uint8Array(this.x.buffer.buffer, 0, count));
+  buffer(count: number): string {
+    return decoder.decode(new Uint8Array(this.wasm.buffer.buffer, 0, count));
   }
 
   /** A counted string: its address and length as the module takes them. */
-  text(body) {
+  text(body: string): Text {
     const bytes = encoder.encode(body);
-    const at = Number(this.x.str(this.ptr(bytes.length)));
+    const at = Number(this.wasm.str(this.ptr(bytes.length)));
     this.bytes.set(bytes, at);
     return [this.ptr(at), this.ptr(bytes.length)];
   }
 
-  read([at, count]) {
+  read([at, count]: readonly Pointer[]): string {
     return decoder.decode(this.bytes.slice(Number(at), Number(at) + Number(count)));
   }
 
   /** Bytes at a place of the test's own. */
-  put(at, bytes) {
+  put(at: number, bytes: Uint8Array): Pointer {
     this.bytes.set(bytes, at);
     return this.ptr(at);
   }
 
-  drop(value) {
-    this.x.release_ref(Array.isArray(value) ? value[0] : value);
+  drop(value: Pointer | Pointer[]): void {
+    this.wasm.release_ref(Array.isArray(value) ? value[0] : value);
   }
 
-  done() {
+  done(): void {
     this.settle();
     assert.deepEqual([...this.live.keys()], [], "blocks left");
   }
 
-  trap(run) {
+  trap(run: () => unknown): string {
     assert.throws(run, WebAssembly.RuntimeError);
     return this.stderr.join("");
   }

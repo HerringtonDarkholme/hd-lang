@@ -9,9 +9,9 @@ include.workspace = true
 description = "Host import and ABI descriptions (hd compiler internals, no stable API; install `hd-lang`)"
 
 [dev-dependencies]
-# Read std's declarations for the ABI model (`tests/abi_model.rs`).
+# The hd programs that write the ABI model's files and a package's host
+# bindings, for the tests of both.
 hd_stages = { path = "../hd_stages", features = ["testing"] }
-hd_syntax = { path = "../hd_syntax" }
 # The pinned Node for the JavaScript adapter test, without the compiler
 # that hd_testkit brings (#2575).
 hd_node = { path = "../hd_node" }
@@ -20,13 +20,10 @@ hd_node = { path = "../hd_node" }
 workspace = true
 
 [features]
-# The Rust companion generator (`native_rust`): native CLI builds enable
-# it; `hd_web` leaves it off so it never enters the web compiler.
-native-rust = []
 # The exchange-buffer codec and the std types it crosses (`wire`): the
 # Wasmtime host and the durable engine enable it; `hd_web` leaves it off.
 wire = []
 
 [dependencies]
-# Contract integer encoding and the generator's fixed-seed hash maps.
+# A C table's hash.
 hd_base = { workspace = true }

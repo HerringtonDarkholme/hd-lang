@@ -1,0 +1,65 @@
+## The local rules of a function body, in their order, until they settle: at
+## most two sweeps of the ten rule groups, independent of body width and
+## nesting depth. Zero and liveness cleanup run in each sweep, exposing their
+## results to the next one without waiting for a global fixpoint. The rewrites
+## are optional: any remaining pattern is valid input code. A group that has
+## already seen the current body is skipped.
+
+use pkg.emit.unit.Func
+use pkg.wasm_opt.cfg.Cfg
+use pkg.wasm_opt.coalesce.renumber
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.ins.NONE
+use pkg.wasm_opt.fold
+use pkg.wasm_opt.forward
+use pkg.wasm_opt.frame
+use pkg.wasm_opt.live_rules
+use pkg.wasm_opt.schedule
+use pkg.wasm_opt.shapes
+use pkg.wasm_opt.zeros
+
+# Which of the rules have seen the function as it is now: how many times a
+# rule has edited it, and the count at which each rule last found nothing.
+struct Settled:
+    edits: u32 = 0
+    clean: List[u32]
+
+impl Settled:
+    # Whether rule `k` may find something: it has not seen this body.
+    fn open(&self, k: usize) -> bool:
+        self.clean[k] != self.edits
+
+    # Records that rule `k` ran. A pass that repeats itself until it finds
+    # nothing has seen its own result, so it is settled after an edit too.
+    fn ran(&mut self, k: usize, changed: bool, repeats: bool) -> void:
+        if changed:
+            self.edits += 1
+        if !changed || repeats:
+            self.clean[k] = self.edits
+
+pub fn run(f: &mut Func, env: &Env) -> void:
+    let mut settled = Settled { clean: List::filled(10, NONE) }
+    for _ in 0..2:
+        before := settled.edits
+        # Zero's blocks serve Live when Zero leaves the body as it is.
+        let mut blocks: Cfg? = .None
+        for k in 0..10:
+            if !settled.open(k):
+                continue
+            changed := match k:
+                0 => frame.run(f, env)
+                1 => forward.pairs(f)
+                2 => forward.forward(f)
+                3 => shapes.run(f, env)
+                4 => forward.exits(f)
+                5 =>
+                    folds := fold.fold(f, env)
+                    fold.narrow(f) || folds
+                6 => forward.drops(f)
+                7 => schedule.run(f, env)
+                8 => zeros.run(f, &mut blocks)
+                _ => live_rules.run(f, env, blocks.take())
+            settled.ran(k, changed, k == 3)
+        if settled.edits == before:
+            break
+    renumber(f)

@@ -483,7 +483,9 @@ JSON: the allocator's allocations and bytes, the in-run tables' hashes,
 and every opt-in `work::count_*` site of the compiler. A counter's work
 over k = 0 that grows more than 5x per 4x of the program's bytes is
 superlinear (an indentation nest's bytes grow faster than 4x), with one
-doubling more for allocated bytes, whose buffers round up. Counters
+doubling more for allocated bytes, whose buffers round up. For `hd fmt`,
+`stage_copied_bytes` alone is judged against the source and the formatted
+files together, since the formatter copies both. Counters
 under 1,000 units at 4n (1 MB for allocated bytes) are not judged. A
 failing line names the counter and its two counts. The `known` rows in
 `tools/src/metrics_scale.hd` list the lines already filed as issues; such a line

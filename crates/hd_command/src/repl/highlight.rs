@@ -93,9 +93,11 @@ impl Highlighter for Helper {
 /// `line` with each coloured span wrapped in SGR sequences; the text
 /// between them is `line` unchanged.
 pub(crate) fn paint(line: &str) -> String {
+    #[cfg(test)]
+    hd_testkit::install_parser();
     let mut out = String::with_capacity(line.len() + 32);
     let mut at = 0;
-    for (lo, hi, class) in spans(line) {
+    for (lo, hi, class) in spans(line).colored {
         if lo < at || hi <= lo {
             continue;
         }

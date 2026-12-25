@@ -1,6 +1,6 @@
 //! Optional checked facts for tools: only what needs checker state. Names,
-//! spans and written forms are read from syntax by the consumer (`hd_lint`'s
-//! checked view), and no diagnostic or policy lives here.
+//! spans and written forms are read from syntax by the consumer (the linter,
+//! `selfhost/src/lint`), and no diagnostic or policy lives here.
 
 use hd_base::wire::Reader;
 use hd_base::{DefId, LocalId, NodeIdx};

@@ -132,7 +132,7 @@ TIR lives in `hd_tir`; there is no MIR crate.
 | `hd_web` | the compiler in the playground's worker |
 
 The JS host's codecs and method descriptors (`host/gen/abi.ts`) are
-generated from the ABI model by `crates/hd_host_abi/tests/abi_model.rs`;
+generated from the ABI model by `selfhost/src/host_abi/model.hd`;
 its providers and driver (`host/core.ts`) are written by hand.
 
 ## 12. Emitting From TIR
@@ -799,7 +799,7 @@ There are no variadic generics. Tuples are ordinary types:
 
 `Link` folds two functions whose bodies would encode to
 the same bytes, as a linker's safe identical-code folding does
-(`crates/hd_wasm/src/module/fold.rs`). Every reference to the other then
+(`selfhost/src/link/fold.hd`). Every reference to the other then
 names the representative.
 
 **Where equal bodies come from.** Each instance is emitted with exact

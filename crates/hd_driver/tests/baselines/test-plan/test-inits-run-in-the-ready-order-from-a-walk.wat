@@ -254,8 +254,8 @@
         i32.eqz
         br_if 1
         local.get $t3
-        i32.const -1
-        i32.add
+        i32.const 1
+        i32.sub
         local.set $t3
         i32.const 268
         local.get $t3

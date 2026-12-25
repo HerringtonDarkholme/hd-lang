@@ -8,11 +8,9 @@
 
 mod doc_include;
 mod doctest;
-pub mod edit;
 pub mod file_skim;
 mod manifest;
 pub mod std_bundle;
-pub mod work;
 
 use hd_base::SliceSort as _;
 use std::collections::BTreeMap;
@@ -27,11 +25,16 @@ pub use doc_include::{
 };
 pub use doctest::{BODY_INDENT, DocTest, doc_tests, example_lines, hidden_line};
 pub use manifest::{
-    CAPABILITY_KEYS, Executable, Grant, HostDeclarations, HostPath, HostProvider, LintNames,
-    LintTable, Manifest, ManifestError, Problem, Requirement, STD_NAME, Version, Workspace,
-    capability_insertion_for, compatibility_line, grant_problem, host_path, is_capability_selector,
-    key_problem, package_name_problem, parse_manifest, problems,
+    CAPABILITY_KEYS, DocLink, Executable, Grant, GrantEntry, HostDeclarations, HostPath,
+    HostProvider, LintNames, LintTable, Located, Manifest, Requirement, Unknown, Workspace,
 };
+
+/// The tokens of a short text, or of a file no stage has read yet.
+fn lex(source: &[u8]) -> hd_syntax::Lexed {
+    #[cfg(test)]
+    hd_stages::testing::install_parser();
+    hd_syntax::lex(source)
+}
 
 /// One file of a source set: its package-relative path with `/`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1817,7 +1820,7 @@ impl ModuleGraph {
 mod tests {
     use super::{
         MemorySources, ModuleGraph, ModuleId, ModuleTable, PackageIn, Scope, UseRef, UseRootError,
-        hidden_prefix, parse_manifest,
+        hidden_prefix,
     };
 
     fn collisions(files: &[&str]) -> Vec<(String, hd_diag::Code)> {
@@ -2449,41 +2452,6 @@ mod tests {
         let user = t.module("pkg.u7").expect("user").idx();
         assert_eq!(g.deps[user], [first]);
         assert!(g.work < 12 * (n + depth) as u64, "work {}", g.work);
-    }
-
-    #[test]
-    fn manifest_package_section() {
-        let m =
-            parse_manifest("[package]\nname = \"shop\"\nversion = \"1.0\"\n").expect("manifest");
-        assert_eq!(m.name, "shop");
-        assert_eq!(m.unknown, [("package.version".to_owned(), 3)]);
-        let w = parse_manifest("[workspace]\nmembers = [\"app\"]\nx = 1\n").expect("manifest");
-        assert!(!w.declares_package);
-        assert_eq!(w.workspace.map(|w| w.members), Some(vec!["app".to_owned()]));
-        assert_eq!(w.unknown, [("workspace.x".to_owned(), 3)]);
-        let src = parse_manifest("[source]\nroot = \"lib\"\n").expect("manifest");
-        assert_eq!(src.source_root, Some(("lib".to_owned(), 2)));
-    }
-
-    #[test]
-    fn manifest_requirements() {
-        let m = parse_manifest(
-            "[package]\nname = \"shop\"\n[dependencies]\nmy-money = { path = \"money\" }\njson = \"github.com/acme/json@2.1.0\"\n[dev-dependencies]\nfx = \"github.com/acme/fx@1.0.0\"\n",
-        )
-        .expect("manifest");
-        let deps: Vec<(String, Option<&str>)> = m
-            .dependencies
-            .iter()
-            .map(|r| (r.name(), r.path.as_deref()))
-            .collect();
-        assert_eq!(
-            deps,
-            [
-                ("json".to_owned(), None),
-                ("my_money".to_owned(), Some("money"))
-            ]
-        );
-        assert_eq!(m.dev_dependencies[0].key, "fx");
     }
 
     /// Module paths under the source and test roots, and what each root of
