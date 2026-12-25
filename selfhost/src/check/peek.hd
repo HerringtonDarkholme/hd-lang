@@ -45,8 +45,12 @@ fn known(ck: &Ck, n: usize) -> Link?:
 # slice, or what a reference refers to.
 fn before(ck: &Ck, n: usize) -> usize?:
     kind := ck.src.kind(n)
-    if kind == PAREN_EXPR || kind == FIELD_EXPR || kind == DEREF_EXPR:
+    if kind == PAREN_EXPR || kind == DEREF_EXPR:
         return .Some(ck.parts(n)[0])
+    if kind == FIELD_EXPR:
+        # A name after a module's is no part of a value.
+        base := ck.parts(n)[0]
+        return if ck.module_named(base).is_none(): .Some(base) else: .None
     if kind == INDEX_EXPR:
         kids := ck.parts(n)
         if kids.len() == 2 && ck.src.kind(kids[1]) != RANGE_EXPR:
@@ -98,6 +102,8 @@ fn is_name(ck: &Ck, n: usize) -> bool:
 # waits there.
 fn root_ty(ck: &mut Ck, n: usize) -> Result[u32?, Declined]:
     if !is_name(ck, n):
+        for (_, t) in ck.module_binding(n):
+            return .Ok(.Some(t))
         # A value that waits is a place only behind a reference.
         held := waiting(ck, n)
         return .Ok(if held.is_some_and(fn(t): ck.ref_inner(t).is_some()): held else: .None)
@@ -167,7 +173,7 @@ pub fn keep_link(ck: &mut Ck, n: usize, ty: u32, root: usize) -> void:
 ## or what an index of another type than a list or a map gives, whose operands
 ## are checked here and parked (`expr.index.trait.nested`).
 pub fn receiver_place_ty(ck: &mut Ck, n: usize) -> Result[u32?, Declined]:
-    if before(ck, n).is_none() && !is_name(ck, n):
+    if before(ck, n).is_none() && !is_name(ck, n) && ck.module_binding(n).is_none():
         return .Ok(.None)
     found := peek(ck, n)?
     if found.is_some():

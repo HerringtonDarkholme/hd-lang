@@ -289,6 +289,7 @@ use pkg.check.fnref.{
     trait_named,
 }
 use pkg.check.init.{
+    assign_elsewhere,
     INIT,
     TopLevel,
     assign_global,
@@ -3516,6 +3517,8 @@ impl Ck:
     # field of a place.
     pub fn assign(&mut self, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
         if self.src.kind(lhs) != NAME_EXPR:
+            for (def, _) in self.module_binding(lhs):
+                return assign_elsewhere(self, def, lhs, rhs)
             return self.assign_place(s, lhs, rhs)
         let .Some(l) = self.find_local(self.sym(self.first(lhs))) else:
             return assign_global(self, s, lhs, rhs)
@@ -3981,6 +3984,10 @@ impl Ck:
             at = link
         .Ok(v)
 
+    # Whether a `.name` after `base` names an item of a module or of a type.
+    pub fn names_part(&mut self, base: usize) -> Result[bool, Declined]:
+        .Ok(self.module_named(base).is_some() || self.named_type(base)?.is_some())
+
     # Whether a `.name` after `base` names an item of a module or a member of
     # a type, not a field of a value.
     pub fn names_member(&mut self, base: usize) -> Result[bool, Declined]:
@@ -4164,9 +4171,13 @@ impl Ck:
     pub fn exported(&mut self, module: string, name: u32, n: usize) -> Result[u32?, Declined]:
         text := self.src.text(name)
         match self.m.u.export(module, text):
-            .Found(def, kind) if kind != BINDING =>
-                module_used(self, module, self.src.span_tokens(n)._0)
-                name_used(self, def, name)
+            .Found(def, kind) if kind == BINDING && self.declared_here(def) =>
+                # A binding of this module is one of its names, and this one is
+                # not visible here (`names.scope.not-in-initializer`).
+                _ := unknown_name(self, text, n, .Value)?
+                .Ok(.None)
+            .Found(def, _) =>
+                self.read_elsewhere(n, def)
                 .Ok(.Some(def))
             .Failed(code) if code == "unknown-import" =>
                 report(self, code, n, "`$module` declares no `$text`")
@@ -4174,16 +4185,10 @@ impl Ck:
             .Failed(code) if code == "private-import" =>
                 report(self, code, n, "`$module` declares `$text` without `pub`")
                 .Ok(.None)
-            .Found(def, _) if self.declared_here(def) =>
-                # A binding of this module is one of its names, and this one is
-                # not visible here (`names.scope.not-in-initializer`).
-                _ := unknown_name(self, text, n, .Value)?
-                .Ok(.None)
             # The `use` that names the module has the error.
             .Failed(_) =>
                 meet_declared(self)
                 .Ok(.None)
-            _ => .Err("member of a module")
 
     # The type the alias `item`, which `head` names, stands for, at new
     # variables.
@@ -4363,8 +4368,37 @@ impl Ck:
                     _ := self.b.read_global(def, READ_USE, ty, self.syn(n))
                     return .Ok(.Place(Spot { root: .Global(def, ty), path: [], ty }))
                 .None => pass
+        match self.module_binding(n):
+            .Some((def, ty)) =>
+                self.read_elsewhere(n, def)
+                _ := self.b.read_global(def, READ_USE, ty, self.syn(n))
+                return .Ok(.Place(Spot { root: .Global(def, ty), path: [], ty }))
+            .None => pass
         let (v, t) = self.expr(n, want)?
         .Ok(.Value(v, t))
+
+    # The public binding of another module that `n` names through the module,
+    # `codes.EXIT_OK` or `codes::EXIT_OK`, with its type. It is the place that
+    # its name is where a `use` binds that (`module.vis.pub.binding.uses`).
+    pub fn module_binding(&mut self, n: usize) -> (u32, u32)?:
+        kind := self.src.kind(n)
+        if kind != FIELD_EXPR && kind != PATH_EXPR:
+            return .None
+        module := self.module_named(self.parts(n)[0])?
+        match self.m.u.export(module, self.src.text(self.src.span_tokens(n)._1)):
+            .Found(def, kind) if kind == BINDING && !self.declared_here(def) =>
+                match &self.m.u.item(def)?.data:
+                    .Binding(ty) => .Some((def, ty))
+                    _ => .None
+            # The check of the value has the error of another.
+            _ => .None
+
+    # Notes that `n` reads `def` through the name of its module.
+    fn read_elsewhere(&mut self, n: usize, def: u32) -> void:
+        let (from, name) = self.src.span_tokens(n)
+        for module in self.module_named(self.parts(n)[0]):
+            module_used(self, module, from)
+        name_used(self, def, name)
 
     # The field `name` of an operand (`Ck::field_step`): it extends a place
     # of a struct or tuple, starts one behind a reference, and is a value
@@ -4670,6 +4704,11 @@ impl Ck:
             .Some(module) =>
                 let .Some(def) = self.exported(module, name, callee)? else:
                     return .Ok(error_value(self, n))
+                if self.m.u.kind_of(def) == .Some(BINDING):
+                    # A binding that holds a function value
+                    # (`module.vis.pub.binding.uses`).
+                    f := declaration(self, def, written, .None, callee)?
+                    return call_value(self, f, args, n)
                 c := Member { def, written }
                 return self.call_item(&c, args, n, want)
             .None => pass
@@ -7649,7 +7688,15 @@ pub fn fits(t: u32, bits: u64, below: bool) -> bool:
 
 tests:
     use pkg.check.report.errors
-    use pkg.check.alone.{checked_alone, functions, linear, verdict, verdict_with_lists, work_of}
+    use pkg.check.alone.{
+        checked_alone,
+        functions,
+        linear,
+        told,
+        verdict,
+        verdict_with_lists,
+        work_of,
+    }
     use pkg.resolve.unit.build_unit
     use pkg.resolve.uses.UseRoots
     use pkg.resolve.iface.{encode_dependency, write_iface}
@@ -7663,6 +7710,24 @@ tests:
                 s += "    _ := -${k + 1}\n"
             s
         , 1)
+
+    it("takes a binding of another module through the module's name as the place that it is"):
+        codes := "pub struct Pt:\n    pub x: i32\n\npub let OK: i32 = 1\npub let PT: Pt = Pt { x: 1 }\npub let NEXT: fn(i32) -> i32 = fn(x: i32) -> i32: x\nlet HID: i32 = 2\n\npub fn see(p: &Pt) -> void: pass\n"
+        for (body, says) in [
+            ("_ := codes.OK + codes::OK", ""),
+            ("_ := codes.PT.x", ""),
+            ("codes.see(&codes.PT)", ""),
+            ("_ := codes.NEXT(2) + codes::NEXT(2)", ""),
+            ("codes.OK = 2", "4 not-writable"),
+            ("codes.OK += 2", "4 not-writable"),
+            ("codes.PT.x = 2", "4 not-writable"),
+            ("_ := &mut codes.PT", "4 not-writable"),
+            ("_ := codes.OK::[i32]", "4 argument-count"),
+            ("_ := codes.HID", "4 unknown-import"),
+            ("_ := codes", "4 unknown-name"),
+        ]:
+            source := "use std.codes\n\nfn f() -> void:\n    $body\n"
+            assert_equal(told([("std.codes", codes)], source), says, reason=body)
 
     it("finds a method by name without a search of the type's others"):
         linear(fn(n: usize) -> string:
