@@ -84,6 +84,8 @@ impl Held:
         for m in &mut asked.mods:
             k := self.place(m.path)
             m.src = self.unit.mods[k].src
+            # The build took the session's names.
+            m.session = self.unit.mods[k].session
             built.modules.push(whole.modules[k].clone())
             built.scopes.push(whole.scopes[k].clone())
             built.heads.push(whole.heads[k].clone())

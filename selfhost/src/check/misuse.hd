@@ -14,7 +14,7 @@ use pkg.check.report.{REPORTED, meet_declared, report, shown}
 use pkg.resolve.item.{Field, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.src.Span
 use pkg.resolve.suggest.{best_of, did_you_mean, near}
-use pkg.syntax.kind.PATH_EXPR
+use pkg.syntax.kind.{ASSIGNMENT_STMT, PATH_EXPR}
 use pkg.types.impls.head_key
 use pkg.types.intern.NONE
 use pkg.types.pool.{CHAR, EMPTY_LIST, NEVER, POISON, Pool, VOID}
@@ -88,7 +88,14 @@ pub fn no_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
         .Some(def) =>
             says := "no field `$called` on ${shown(ck, t)}; `$called` is a method: call it as `$called(…)`"
             report(ck, "unknown-field", n, says)
-            if needs_none(ck, def):
+            # A write reads nothing.
+            of := ck.stmt_at
+            written := (
+                of != usize(NONE)
+                && ck.src.kind(of) == ASSIGNMENT_STMT
+                && ck.parts(of)[0] == n
+            )
+            if !written && needs_none(ck, def):
                 at := ck.src.token_span(name)
                 ck.m.reports.add_fix("call `$called()`", true, Span { ...at, lo: at.hi }, "()")
             return
