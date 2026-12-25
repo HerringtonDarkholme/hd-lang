@@ -49,6 +49,7 @@ use pkg.tir.body.READ_USE
 use pkg.tir.tag.DEFAULT_CALL
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, POISON, TUPLE, VOID}
+use pkg.types.solver.variables
 
 ## A callee as its arguments see it: its parameters' types at the call, and
 ## which of them were bare open variables before the expected result came in.
@@ -297,6 +298,8 @@ pub fn arguments(
                 if !settled && !m.wrong && names_open(ck, &c.owner_args, f.types[k]):
                     settled = true
                     first = chosen_first(ck, c, f, (&m, args, i), &mut met, n)?
+                if ck.src.kind(given) == CLOSURE_EXPR && !first.done.contains_key(&given):
+                    solving_first(ck, c, f, (&m, args, i), &mut met, &mut first)?
                 let (v, bad) = match first.done.remove(&given):
                     .Some(done) => done
                     .None => argument(ck, c, f, &mut met, k, given, first.early.remove(&given))?
@@ -378,6 +381,48 @@ fn chosen_first(
             look(ck, c, f, &mut x, at, met, &mut out)?
         x.decide(ck, f, c, n)?
     .Ok(out)
+
+# Checks the arguments after the closure number `from._2` that solve the types
+# of the parameters it leaves out, into `out`: the closure is checked against
+# them (`fn.closure.annotations-omitted`). It makes nothing itself, so the
+# values are still made in the order written. Cost: each argument is checked
+# once, and each after a closure is looked at once for it.
+fn solving_first(
+    ck: &mut Ck,
+    c: &Member,
+    f: &Formals,
+    from: (&Matched, &List[usize], usize),
+    met: &mut Map[u32, u32],
+    out: &mut First,
+) -> Result[void, Declined]:
+    let (m, args, at) = from
+    let .One(k) = m.gives[at] else:
+        return .Ok(())
+    formal := match wanted(ck, c, &f.sig, f.sig.params[k]._1, &f.vars)?:
+        .Some(w) => w.ty
+        .None => f.types[k]
+    for i in at + 1..args.len():
+        let .Fn(params, _, _, _, _, _) = ck.shape(formal) else:
+            break
+        open := open_among(ck, &ck.names.pool.list_items(params))
+        if open.is_empty():
+            break
+        let .One(later) = m.gives[i] else:
+            continue
+        e := value_of(ck, args[i])
+        kind := ck.src.kind(ck.unwrapped(e))
+        if kind == CLOSURE_EXPR || kind == BLOCK || out.done.contains_key(&e):
+            continue
+        if variant_at(ck, e).is_some():
+            continue
+        if open_among(ck, &[f.types[later]]).iter().any(fn(v): open.contains(*v)):
+            out.done[e] = argument(ck, c, f, met, later, e, out.early.remove(&e))?
+    .Ok(())
+
+# The variables that are open of the types `of`.
+fn open_among(ck: &mut Ck, of: &List[u32]) -> List[u32]:
+    solved := [for t in of => ck.infer.resolve(&mut ck.names.pool, *t)]
+    variables(&ck.names.pool, &solved)
 
 # The token that names the variant that the value `e` is or builds, when what
 # is expected there says of which enum (`expr.name.contextual`).

@@ -14,6 +14,7 @@ use pkg.check.report.{Failed, Owing, REFUSED, REPORTED, meet_declared, settled_t
 use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, Found, Proved}
 use pkg.check.normal.{rigid, stood}
 use pkg.resolve.item.FnSig
+use pkg.resolve.lower.outer_args
 use pkg.tir.body.{Callee, Providers}
 use pkg.types.canon.TraitRef
 use pkg.types.matching.callable_args
@@ -289,6 +290,16 @@ pub struct Called:
     pub value: u32
     pub ty: u32
     pub args: List[u32]
+
+## The arguments of `trait_` where only its method is named: those it takes
+## from around it, and a variable for each of its own. `.None` for a trait that
+## cannot be read.
+pub fn trait_vars(ck: &mut Ck, trait_: u32) -> List[u32]?:
+    item := ck.m.u.item(trait_)?
+    let mut out = outer_args(ck.names, &ck.gn, trait_, &item.generics)._0
+    while out.len() < item.generics.len():
+        out.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
+    .Some(out)
 
 ## Calls the method `name` of `trait_` on `recv` of type `rt`, with `args`:
 ## each value, its type and its node (`Ck::trait_call_inferred`). `n` is

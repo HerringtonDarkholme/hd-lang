@@ -381,6 +381,19 @@ fn type_params(
     ck.ranges.push((first, first + gs.len()))
     .Ok((gs, first))
 
+# Whether the parameter number `k` of the body's is a row.
+fn is_row(ck: &Ck, k: usize) -> bool:
+    own := own_count(ck)
+    if k >= own:
+        return ck.added[k - own].row
+    ck.m.u.item(ck.b.body.item)
+        .is_some_and(fn(it):
+            match &it.data:
+                .Fn(sig, _) => sig.generics[k].row
+                .Method(_, sig, _, _) => sig.generics[k].row
+                _ => it.generics[k].row
+        )
+
 ## How many type parameters the body's item declares.
 pub fn own_count(ck: &Ck) -> usize:
     let .Some(item) = ck.m.u.item(ck.b.body.item) else:
@@ -415,11 +428,10 @@ fn instance_vars(
         report(ck, "argument-count", n, says)
         vars.truncate(takes)
     settle_constants(ck, &made.gs, NONE, &vars)?
-    from_written := vars.len()
     while vars.len() < made.gs.len():
         vars.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
     whole := numbered(ck, made, &vars)
-    for k in from_written..vars.len():
+    for k in 0..vars.len():
         default := default_of(ck, &made.gs[k], ck.b.body.item, &whole)
         open_name(ck, vars[k], default, n)
     from := ck.owed.len()
@@ -433,11 +445,14 @@ fn instance_vars(
 # `vars` by the numbers of the parameters they are for: the function's own
 # before them stay as they are.
 fn numbered(ck: &mut Ck, made: &Template, vars: &List[u32]) -> List[u32]:
-    let mut out: List[u32] = []
-    for k in 0..made.first:
-        out.push(ck.names.pool.intern_ty(&.Param(ck.b.body.item, u16(k))))
+    let mut out = own_params(ck, made.first)
     out.extend(vars.clone())
     out
+
+## The first `count` type parameters of the body's, and of the generic local
+## functions open around this place.
+pub fn own_params(ck: &mut Ck, count: usize) -> List[u32]:
+    [for k in 0..count => ck.names.pool.generic_param(ck.b.body.item, u16(k), is_row(ck, k))]
 
 # A closure of the generic local function `l` at `vars`
 # (`Ck::local_generic_inst`).

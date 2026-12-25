@@ -21,7 +21,7 @@ use pkg.check.deps.escape.{Escapes, holds_local_ref}
 use pkg.check.deps.fn_flows.scoped_generic
 use pkg.check.escapes.{check_captures, sourceless}
 use pkg.check.lends.Lent
-use pkg.check.localfn.{Form, Template, own_count}
+use pkg.check.localfn.{Form, Template, own_count, own_params}
 use pkg.check.naming.{check_bindable, check_unbound}
 use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, close_row, fit_row}
 use pkg.check.opaque.{close_result, leave_result, open_result}
@@ -384,13 +384,12 @@ pub fn closure_value(
         ck.scopes[around_params][p.name] = own
     # A row that it does not write is found where its body ends.
     let callee = NONE
-    let own_params = EMPTY_LIST
+    let in_scope = EMPTY_LIST
     if own != NONE && row.is_none():
         callee = ck.m.pending.declare()
-        let mut params: List[u32] = []
-        for k in 0..own_count(ck) + ck.added.len():
-            params.push(ck.names.pool.intern_ty(&.Param(ck.b.body.item, u16(k))))
-        own_params = ck.names.pool.list(&params)
+        count := own_count(ck) + ck.added.len()
+        params := own_params(ck, count)
+        in_scope = ck.names.pool.list(&params)
     mark := ck.b.open_sub(&locals)
     first := ck.b.body.len()
     depth := ck.subs.len()
@@ -406,7 +405,7 @@ pub fn closure_value(
             fixed: p.fixed,
             low: depth,
             callee,
-            own_params,
+            own_params: in_scope,
         }
     )
     if own != NONE:
@@ -459,7 +458,7 @@ pub fn closure_value(
     if frame.kind == INFERRED && callee == NONE:
         given = ck.names.pool.row(&frame.used)
     else if frame.kind == INFERRED:
-        let .Some(least) = close_row(ck, callee, own_params, &frame.used) else:
+        let .Some(least) = close_row(ck, callee, in_scope, &frame.used) else:
             report(ck, "instantiation-too-deep", n, KEY_TOO_DEEP)
             return .Err(REPORTED)
         given = least

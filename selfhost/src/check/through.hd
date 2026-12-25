@@ -6,7 +6,7 @@
 ## declares a method of the name.
 use pkg.check.body.{Ck, Declined, Member, Through, Value}
 use pkg.check.bounds.{CHOICE_IMPL, CHOICE_TRAIT_VALUE}
-use pkg.check.goals.judge
+use pkg.check.goals.{choose, judge, trait_vars}
 use pkg.types.canon.TraitRef
 use pkg.types.unify.GENERAL
 
@@ -23,8 +23,8 @@ pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Memb
             continue
         if by_value && ck.receiver_kind(def)?.is_some():
             continue
-        arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
-        vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+        let .Some(vars) = trait_vars(ck, trait_) else:
+            return .Err("trait in scope that cannot be read")
         let written: u32? = .None
         match judge(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?:
             .Fails(_, _) => continue
@@ -38,15 +38,21 @@ pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Memb
             .Proves(_) => pass
             _ if applying(ck, trait_, t)?.is_some_and(fn(all): all.is_empty()) => continue
             _ => return .Err("method of a reference no one proof gives")
-        if arity != 0:
-            return .Err("method of a generic trait")
         if found.is_some():
             return .Err("method several traits declare")
         let (choice, value) = match written:
             .Some(def) => (CHOICE_IMPL, def)
+            .None if !vars.is_empty() =>
+                # The one implementation that fits fixes the trait's arguments.
+                choose(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?
             .None => ck.chosen_for(t, trait_).ok_or("method of an unproved trait")?
         found = .Some(
-            Member { def, owner: trait_, through: .Some(Through { self_ty: t, choice, value }) },
+            Member {
+                def,
+                owner: trait_,
+                owner_args: [for v in vars => ck.infer.resolve(&mut ck.names.pool, v)],
+                through: .Some(Through { self_ty: t, choice, value }),
+            },
         )
     .Ok(found)
 
@@ -55,8 +61,8 @@ pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Memb
 # `.None` when some are not known.
 # Cost: a goal for each bound of each implementation whose head fits.
 fn applying(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32]?, Declined]:
-    arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
-    open := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+    let .Some(open) = trait_vars(ck, trait_) else:
+        return .Ok(.None)
     goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&open) }
     let .Some(heads) = ck.m.bounds.heads(goal) else:
         return .Ok(.None)

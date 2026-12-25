@@ -4,7 +4,7 @@
 ## Cost: one solve for each trait in scope that declares the name.
 use std.collections.Set
 use pkg.check.body.{ABSENT, Ck, Declined, Member}
-use pkg.check.goals.judge
+use pkg.check.goals.{judge, trait_vars}
 use pkg.check.misuse.{lookable, waits}
 use pkg.check.report.{REPORTED, report, shown}
 use pkg.syntax.kind.PATH_EXPR
@@ -34,9 +34,8 @@ pub fn sole_trait(
     let depends = false
     let one: (u32, u32)? = .None
     for (trait_, def) in found:
-        let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
+        let .Some(vars) = trait_vars(ck, trait_) else:
             return .Err("trait in scope that cannot be read")
-        vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
         args := ck.names.pool.list(&vars)
         match judge(ck, TraitRef { trait_, self_ty: t, args })?:
             .Fails(_, _) => continue
@@ -63,10 +62,10 @@ pub fn sole_trait(
         one = .Some((trait_, def))
     one.ok_or(if lookable(ck, t): ABSENT else: "method no trait gives the type")
 
-# Reports the call `n` of the method `name`, whose trait the types `open` of
-# the receiver decide (`trait.resolve.lookup.unknown-argument`). They are an
-# error's from here on, so that this is said once.
-fn undecided(ck: &mut Ck, open: &List[u32], name: u32, n: usize) -> Declined:
+## Reports the call `n` of the method `name`, whose trait the types `open` of
+## the receiver decide (`trait.resolve.lookup.unknown-argument`). They are an
+## error's from here on, so that this is said once.
+pub fn undecided(ck: &mut Ck, open: &List[u32], name: u32, n: usize) -> Declined:
     if waits(ck):
         return "method of an open type"
     called := ck.names.text(name)
@@ -89,9 +88,8 @@ pub fn opaque_method(ck: &mut Ck, t: u32, bound: u32, name: u32) -> Result[Decli
     if ck.m.bounds.breaks():
         return .Ok(OPAQUE)
     for (trait_, _) in ck.traits_with(name):
-        let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
+        let .Some(vars) = trait_vars(ck, trait_) else:
             return .Ok(OPAQUE)
-        vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
         args := ck.names.pool.list(&vars)
         match judge(ck, TraitRef { trait_, self_ty: t, args })?:
             .Fails(_, _) => pass
