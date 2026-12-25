@@ -1059,7 +1059,7 @@
     ;; 24 |     step := fn!() -> void: pass
     call $rt:frame'3
   )
-  (func $all'1 (param $frame i32) (param $keys.buffer.ptr i32) (param $keys.buffer.capacity i32) (param $keys.len i32) (result i32 i32) (local $t3 i32) (local $t8 i32) (local $t7 i32) (local $k.1 i32) (local $t4 i32) (local $k.0 i32) (local $t5 i32) (local $size i32) (local $bytes i64) (local $t6 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $all'1 (param $frame i32) (param $keys.buffer.ptr i32) (param $keys.buffer.capacity i32) (param $keys.len i32) (result i32 i32) (local $t3 i32) (local $t7 i32) (local $t6 i32) (local $count i32) (local $self.buffer.ptr i32) (local $self.buffer.capacity i32) (local $t4 i32) (local $size i32) (local $bytes i64) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
     global.get $stack
     global.get $stack_limit
@@ -1145,16 +1145,16 @@
             i32.const 0
             i32.store $heap offset=12
             local.set $keys.buffer.ptr
-            local.set $k.0
-            local.set $t4
+            local.set $self.buffer.capacity
+            local.set $self.buffer.ptr
             i32.const 40
             i32.const 2
             call $rt:new/class-3
             local.tee $keys.buffer.capacity
-            local.get $t4
+            local.get $self.buffer.ptr
             i32.store $heap
             local.get $keys.buffer.capacity
-            local.get $k.0
+            local.get $self.buffer.capacity
             i32.store $heap offset=4
             local.get $keys.buffer.capacity
             i32.const 0
@@ -1187,11 +1187,11 @@
             local.get $keys.buffer.capacity
             i32.load $heap offset=8
             i32.sub
-            local.set $t4
+            local.set $self.buffer.ptr
             i32.const 4
-            local.set $k.1
+            local.set $count
             block
-              local.get $t4
+              local.get $self.buffer.ptr
               i64.extend_i32_u
               i64.const 4
               i64.mul
@@ -1215,46 +1215,46 @@
               i32.const 8
               i32.add
               call $alloc
-              local.tee $k.1
+              local.tee $count
               i32.const 1
               i32.store $heap
-              local.get $k.1
+              local.get $count
               i32.const 0
               i32.store $heap offset=4
-              local.get $k.1
+              local.get $count
               i32.const 8
               i32.add
-              local.set $k.1
+              local.set $count
             end
-            local.get $k.1
+            local.get $count
             i32.const 0
             local.set $keys.buffer.ptr
-            local.set $t5
+            local.set $t4
             block
               loop
                 local.get $keys.len
                 call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
-                local.set $k.1
-                local.set $k.0
-                local.get $k.0
+                local.set $count
+                local.set $self.buffer.capacity
+                local.get $self.buffer.capacity
                 i32.eqz
                 br_if 1
-                local.get $k.0
-                local.get $k.1
+                local.get $self.buffer.capacity
+                local.get $count
                 call $fetch'2
-                local.set $k.0
+                local.set $self.buffer.capacity
                 local.get $keys.buffer.ptr
                 local.set $size
-                local.get $t4
+                local.get $self.buffer.ptr
                 local.get $size
                 i32.le_u
                 if
                   i32.const -1
                   local.get $size
                   i32.sub
-                  local.set $k.1
+                  local.set $count
                   i32.const 1
-                  local.get $k.1
+                  local.get $count
                   i32.gt_u
                   if
                     i32.const 16 ;; &"heap-exhausted"
@@ -1268,15 +1268,15 @@
                   local.get $size
                   i32.const 1
                   i32.add
-                  local.set $t6
+                  local.set $t5
                   local.get $keys.buffer.ptr
-                  local.set $k.1
+                  local.set $count
                   local.get $frame
                   local.get $t1
-                  local.get $t7
+                  local.get $t6
                   i32.const 0
                   call $rt:frame_ensure'3
-                  local.set $t7
+                  local.set $t6
                   local.tee $frame
                   i32.const 48
                   i32.add
@@ -1288,30 +1288,30 @@
                   i32.const 32
                   i32.add
                   local.tee $keys.buffer.ptr
-                  local.get $t5
+                  local.get $t4
                   i32.store $heap
                   local.get $keys.buffer.ptr
-                  local.get $t4
+                  local.get $self.buffer.ptr
                   i32.store $heap offset=4
                   local.get $keys.buffer.ptr
-                  local.get $k.1
+                  local.get $count
                   i32.store $heap offset=8
                   local.get $keys.buffer.ptr
-                  local.get $t6
+                  local.get $t5
                   call $"impl[T] List[T].reserve_for[Suspend[string]]"
                   local.get $keys.buffer.ptr
                   i32.load $heap
                   local.get $keys.buffer.ptr
                   i32.load $heap offset=4
+                  local.set $self.buffer.ptr
                   local.set $t4
-                  local.set $t5
                 end
-                local.get $t5
+                local.get $t4
                 local.get $size
                 i32.const 4
                 i32.mul
                 i32.add
-                local.get $k.0
+                local.get $self.buffer.capacity
                 i32.store $heap
                 local.get $size
                 i32.const 1
@@ -1339,12 +1339,12 @@
             i32.store $heap offset=24
             local.get $t1
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
-            local.get $t4
+            local.get $self.buffer.ptr
     ;; 16 |     results := join!(tasks...)
             i32.store $heap offset=20
             local.get $t1
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
-            local.get $t5
+            local.get $t4
     ;; 16 |     results := join!(tasks...)
             i32.store $heap offset=16
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
@@ -1381,9 +1381,9 @@
               i32.load $heap offset=24
               call $"all_list[string]"
               local.set $keys.len
-              local.set $k.1
-              local.set $k.0
-              local.set $t4
+              local.set $count
+              local.set $self.buffer.capacity
+              local.set $self.buffer.ptr
               local.get $t1
               i32.const 0
               i32.store $heap offset=16
@@ -1402,10 +1402,10 @@
                 if
                   local.get $frame
                   local.get $t1
-                  local.get $t7
+                  local.get $t6
                   i32.const 1
                   call $rt:frame_ensure'3
-                  local.set $t7
+                  local.set $t6
                   local.tee $frame
                   i32.const 48
                   i32.add
@@ -1466,7 +1466,7 @@
             i32.const 0
             local.set $keys.buffer.ptr
             i32.const 1
-            local.set $t8
+            local.set $t7
             br 1
           end
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
@@ -1475,13 +1475,13 @@
           call $rt:new/class-3
           local.tee $keys.len
     ;; 16 |     results := join!(tasks...)
-          local.get $t4
+          local.get $self.buffer.ptr
           i32.store $heap
           local.get $keys.len
-          local.get $k.0
+          local.get $self.buffer.capacity
           i32.store $heap offset=4
           local.get $keys.len
-          local.get $k.1
+          local.get $count
           i32.store $heap offset=8
           local.get $keys.len
           i32.const 1
@@ -1507,29 +1507,29 @@
           local.get $keys.len
           i32.load $heap offset=8
           local.set $t1
-          local.set $k.0
+          local.set $self.buffer.capacity
           block
             loop
               local.get $t1
               i32.eqz
               br_if 1
-              local.get $k.0
-              local.tee $k.1
+              local.get $self.buffer.capacity
+              local.tee $count
               i32.const 8
               i32.add
-              local.set $k.0
+              local.set $self.buffer.capacity
               local.get $t1
               i32.const 1
               i32.sub
               local.set $t1
-              local.get $k.1
+              local.get $count
               local.set $keys.buffer.capacity
     ;; 19 |         n += r.len()
               local.get $keys.buffer.capacity
               i32.load $heap offset=4
-              local.set $k.1
+              local.set $count
               local.get $keys.buffer.ptr
-              local.get $k.1
+              local.get $count
               i32.add
               local.set $keys.buffer.ptr
     ;; 18 |     for r in &results:
@@ -1561,7 +1561,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t8
+        local.get $t7
         if (result i32)
           local.get $frame
           local.get $frame
@@ -1571,7 +1571,7 @@
           i32.store $heap offset=12
           local.get $frame
         else
-          local.get $t7
+          local.get $t6
           if
             local.get $frame
             call $rt:free_frame
@@ -1630,7 +1630,7 @@
     end
     local.get $frame
     local.get $t1
-    local.get $t7
+    local.get $t6
     i32.const 1
     call $rt:frame_ensure'3
     drop

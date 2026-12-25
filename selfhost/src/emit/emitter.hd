@@ -315,7 +315,7 @@ pub struct Em:
 pub fn answer(request: List[u8]) -> List[u8]?:
     let mut units: List[Result[(List[u8], List[u32]), string]] = []
     # A unit's code is several times its stored form, so each is kept stored.
-    let (link, steps) = emit_each(read_link(request)?, fn(unit: Result[Unit, string]):
+    let (link, steps) = emit_each(read_link(request)?, fn(unit):
         units.push(unit.map(fn(made): made.encode()))
     )
     pool := &link.cx.pool
@@ -325,7 +325,7 @@ pub fn answer(request: List[u8]) -> List[u8]?:
     for unit in &units:
         let mut at: List[u32] = []
         match unit:
-            .Err(why) => size += 8 + why.to_utf8().len()
+            .Err(why) => size += 8 + why.len()
             .Ok((bytes, tys)) =>
                 for ty in tys:
                     at.push(t.ty(pool, &link.paths, *ty)?)
@@ -356,7 +356,7 @@ pub fn answer(request: List[u8]) -> List[u8]?:
 ## steps it took ([`Em`]).
 pub fn emit_link(link: Link) -> (List[Result[Unit, string]], Link, u64):
     let mut out: List[Result[Unit, string]] = List::with_capacity(link.insts.len())
-    let (link, steps) = emit_each(link, fn(unit: Result[Unit, string]): out.push(unit))
+    let (link, steps) = emit_each(link, fn(unit): out.push(unit))
     (out, link, steps)
 
 ## Emits `link`, and gives `take` what [`emit_link`] lists, one at a time. A
@@ -2085,6 +2085,20 @@ tests:
             # A block and an end a node and for the one exit, and a branch
             # a way in: nodes that write nothing keep no branch of theirs.
             assert_equal(made, 3 * usize(n) + 2)
+
+    it("lists the path of a function inlined many times once"):
+        let n: u32 = 1000
+        let mut b = nested(1)
+        # Each copy is one instruction of function 0, at a call of its own.
+        b.inlined.frames = [for k in 0..n => (k, NONE, 0, k)]
+        let mut em = em_of_body(b)
+        em.displayed[0] = "small"
+        for k in 0..n:
+            for _ in 0..2:
+                assert_equal(em.frame_anchor(INLINED | k), (INLINED | k, k))
+        f := &em.code.f
+        assert_equal(&f.frame_paths, &["small"])
+        assert_equal(&f.inlined, &[for k in 0..n => (0u32, 0u32, k)])
 
     it("emits blocks of any depth from its work list"):
         # A loop is a block, a loop, a branch back and two ends.

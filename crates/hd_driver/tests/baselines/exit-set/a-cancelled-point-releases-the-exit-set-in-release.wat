@@ -429,7 +429,7 @@
     end
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $at i32) (local $t4 i32) (local $t3 i32) (local $value i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $at i32) (local $t4 i32) (local $t3 i32) (local $bytes i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 20 |     println("${race!(slow("x"), quick())}")
     global.get $stack
     global.get $stack_limit
@@ -689,7 +689,7 @@
           end
           local.get $provider1.vtable
           i64.extend_i32_u
-          local.tee $value
+          local.tee $bytes
           call $unsigned_width
           local.tee $provider1
           local.tee $provider0.vtable
@@ -710,7 +710,7 @@
               i32.const 1
               i32.sub
               local.tee $provider1
-              local.get $value
+              local.get $bytes
               i64.const 10
               i64.rem_u
               i32.wrap_i64
@@ -719,10 +719,10 @@
               i32.const 48
               i32.add
               i32.store8 $heap
-              local.get $value
+              local.get $bytes
               i64.const 10
               i64.div_u
-              local.tee $value
+              local.tee $bytes
               i64.eqz
               br_if 1
               br 0

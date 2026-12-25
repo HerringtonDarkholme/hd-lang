@@ -2,6 +2,5 @@ use std.meta.inline
 
 pub fn main() -> void $ Console:
     let mut all: List[i64] = [1, 2, 3]
-    STEPS
+    stepNUMBER(&mut all)
     println("${all.len()} ${all[0usize]}")
-

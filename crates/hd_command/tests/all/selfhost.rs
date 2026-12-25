@@ -194,8 +194,8 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
         assert!(ported.status.success(), "{ported:?}");
         assert_eq!(String::from_utf8_lossy(&ported.stdout), "216 14 -3 17\n");
         let report = std::fs::read_to_string(&work).unwrap();
-        // Five for each call: the ask for a job, the job, its answer, the ask
-        // for the next, and the empty job that ends the run.
+        // An instance for the units and one for the module. Each asks for its
+        // job and gets it, answers, asks for another and gets none.
         assert_eq!(past_the_parser(&report), (2, 10), "{report}");
         assert!(counter(&report, "stage_units") > 0, "{report}");
     }
@@ -208,15 +208,15 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
 fn a_link_gives_the_same_module_on_any_number_of_threads() {
     let dir = empty_package("threads");
     let step = include_str!("programs/selfhost/long_step.hd");
-    let steps = 600;
-    let calls: Vec<String> = (0..steps)
-        .map(|k| format!("    step{k}(&mut all)\n"))
-        .collect();
-    let main =
-        include_str!("programs/selfhost/long_main.hd").replace("    STEPS\n", &calls.concat());
-    let main: String = std::iter::once(main)
-        .chain((0..steps).map(|k| step.replace("NUMBER", &k.to_string())))
-        .collect();
+    let call = "    stepNUMBER(&mut all)\n";
+    let numbered = |text: &str| -> String {
+        (0..600)
+            .map(|k| text.replace("NUMBER", &k.to_string()))
+            .collect()
+    };
+    let main = include_str!("programs/selfhost/long_main.hd");
+    assert!(main.contains(call));
+    let main = main.replace(call, &numbered(call)) + "\n" + &numbered(step);
     std::fs::write(dir.join("src/main.hd"), main).unwrap();
     std::fs::write(
         dir.join("hd.toml"),
@@ -303,17 +303,8 @@ fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
             let out = dir.join(format!("build/{output}/steps.wasm"));
             (std::fs::read(out).unwrap(), report)
         };
-        // The build made `units` anew, and asked the stage for no other. A
-        // debug `hd` asks for the units its store holds too, to compare them
-        // (`hd_wasm::UnitStore::verify`), so there only the first is known.
-        let made = |report: &str, units: u64| {
-            assert_eq!(counter(report, "units_emitted"), units, "{report}");
-            if !cfg!(debug_assertions) {
-                assert_eq!(counter(report, "stage_units"), units, "{report}");
-                let calls = 1 + u64::from(units > 0);
-                assert_eq!(past_the_parser(report).0, calls, "{report}");
-            }
-        };
+        let asked =
+            |report: &str| counter(report, "stage_units") + counter(report, "stage_declined");
         write(main, util);
         let (cold, report) = build(true);
         // Its units, and its module.
@@ -330,14 +321,16 @@ fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
         // `note` and `main`, which reads it.
         write(&noted, util);
         let (edited, report) = build(true);
-        made(&report, 2);
+        assert_eq!(asked(&report), 2, "{report}");
         assert_eq!(counter(&report, "units_reused"), all - 2, "{report}");
+        assert_eq!(counter(&report, "units_emitted"), 2, "{report}");
         assert!(edited == build(false).0, "{profile:?}: the edited build");
 
         write(&unused, util);
         let (added, report) = build(true);
         // The link alone: no unit.
-        made(&report, 0);
+        assert_eq!(past_the_parser(&report).0, 1, "{report}");
+        assert_eq!(asked(&report), 0, "{report}");
         assert!(
             edited == added,
             "{profile:?}: the build with an unused function"
@@ -346,7 +339,7 @@ fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
         // `bump` and its callers, each of which read it.
         write(&unused, &bumped);
         let (edited, report) = build(true);
-        made(&report, steps + 1);
+        assert_eq!(asked(&report), steps + 1, "{report}");
         assert_eq!(counter(&report, "units_reused"), all - steps - 1);
         assert!(
             edited == build(false).0,
