@@ -1,0 +1,84 @@
+## Generator questions with no generated item, for the tests: a table names
+## the inert handles.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.stable.ZERO
+use pkg.opt.structures.env.{Structures, Supplied, Traversal}
+use pkg.tir.body.{Body, Callee}
+
+pub struct Nothing:
+    ## Handle factories, and whether building each runs nothing.
+    pub handles: Map[u32, bool] = {}
+    ## Fact lookups and list emptiness tests.
+    pub lookups: List[u32] = []
+    pub empties: List[u32] = []
+    ## Which items are generated walks.
+    pub walks: List[u32] = []
+    ## The member directory's `len` and `at`, and `Index.index`.
+    pub len: u32 = 0xFFFF_FFFF
+    pub at: u32 = 0xFFFF_FFFF
+    pub index: u32 = 0xFFFF_FFFF
+    pub walker: u32 = 0xFFFF_FFFF
+    pub asked: *mut usize = box(0)
+
+impl Structures for Nothing:
+    fn generated(&self, def: u32, kind: Traversal) -> bool:
+        kind == .Walk && self.walks.contains(&def)
+
+    fn generated_handle(&self, def: u32) -> bool:
+        self.handles.contains_key(&def)
+
+    fn inert_handle(&self, def: u32, _args: u32) -> (bool, Hash128)?:
+        let mut asked = self.asked
+        *asked += 1
+        match self.handles.get(&def):
+            .Some(quiet) => .Some((*quiet, ZERO))
+            .None => .None
+
+    fn inert_variant(&self, _b: &Body, _i: usize) -> bool:
+        false
+
+    fn supplied_traversal(&self, _origin: u32, _callee: &Callee) -> Supplied?:
+        .None
+
+    fn counted_build(
+        &self,
+        _method: u32,
+        _args: u32,
+        _cursor: u32,
+        _sequential: bool,
+        _subject: u32?,
+    ) -> Body?:
+        .None
+
+    fn private_template(&self, _callee: &Callee) -> (u32, u32)?:
+        .None
+
+    fn directory_method(&self, def: u32, name: string, _receiver: u32) -> bool:
+        (name == "len" && def == self.len) || (name == "at" && def == self.at)
+
+    fn index_method(&self) -> u32:
+        self.index
+
+    fn list_iteration(&self) -> (u32, u32):
+        (0xFFFF_FFFF, 0xFFFF_FFFF)
+
+    fn source_trait(&self) -> u32:
+        0xFFFF_FFFF
+
+    fn source_method(&self, _method: u32, _name: string) -> bool:
+        false
+
+    fn describer_trait(&self) -> u32:
+        0xFFFF_FFFF
+
+    fn walker_trait(&self) -> u32:
+        self.walker
+
+    fn walker_data(&self) -> (u32, u32):
+        (0xFFFF_FFFF, 0xFFFF_FFFF)
+
+    fn reads_fact(&self, def: u32) -> bool:
+        self.lookups.contains(&def)
+
+    fn list_is_empty(&self, def: u32) -> bool:
+        self.empties.contains(&def)

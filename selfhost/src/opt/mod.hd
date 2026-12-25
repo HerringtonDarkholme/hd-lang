@@ -1,6 +1,8 @@
 pub use self.{
+    cleanup,
     clone_copy,
     control,
+    fact_find,
     fact_specialize,
     known_ctor,
     known_variant,

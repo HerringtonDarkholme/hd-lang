@@ -157,14 +157,16 @@ fn owner_takes_tail(b: &Body, i: usize, blk: u32) -> bool:
         || tag == SWITCH_INT
     )
 
-# The value a read of a whole value reads.
+# The value a read of a whole value reads, a constant included.
 fn value_read(b: &Body, i: usize) -> u32?:
     if b.tags[i] != READ:
         return .None
     p := view(b, b.a[i])
+    if !p.whole():
+        return .None
     match p.root:
-        .Value(v) if p.whole() => .Some(v)
-        .Const(v) if p.whole() => .Some(v)
+        .Value(v) => .Some(v)
+        .Const(v) => .Some(v)
         _ => .None
 
 # The value whose first field `i` reads.

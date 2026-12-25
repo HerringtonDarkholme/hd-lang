@@ -48,6 +48,8 @@ pub struct Facts[S]:
     pub paths: Paths
     pub canons: Canons
     pub shape: Shape
+    ## The shape a metadata factory is read with: its literal records count.
+    pub factory_shape: Shape
 
 # The type and field count of a transparent record constructor: each field is
 # a direct read of the parameter at its place. Stores, calls and control flow
@@ -130,7 +132,7 @@ pub fn specialize_calls[S < Sources](
         pool,
         &facts.paths,
         &mut facts.canons,
-        &facts.shape,
+        &facts.factory_shape,
         &mut sources,
         &mut facts.sources,
         b,

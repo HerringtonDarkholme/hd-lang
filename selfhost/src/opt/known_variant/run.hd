@@ -17,6 +17,7 @@
 ## Cost: linear in the body: the topology, the tree, the keys and the kills
 ## are each one pass, and the walk visits each instruction once.
 use std.collections.Set as Seen
+use pkg.mono.folds.unreachable_arm
 use pkg.opt.known_ctor.mapping.mapped_bits
 use pkg.opt.known_variant.compare.{apply, candidates}
 use pkg.opt.known_variant.state.Access
@@ -189,25 +190,3 @@ fn unreached_arms(b: &mut Body, m: u32, count: &mut usize) -> void:
     for k in 1..blocks.len():
         if !reached[k]:
             unreachable_arm(b, blocks[k])
-
-# Makes arm `dead`, which never runs, hold only an `Unreachable`: the first
-# instruction it lists becomes one (its index comes before the block's, as
-# TIR's order needs), and the others are left for the sweep. An arm that
-# lists no instruction stays. The decision folder's port
-# (`lane/3384-mono`, `mono/folds.hd`) has the same function; one goes when
-# both are in.
-fn unreachable_arm(b: &mut Body, dead: u32) -> void:
-    if b.tags.get(usize(dead)) != .Some(BLOCK):
-        return
-    d := usize(dead)
-    for m in &b.record(b.a[d]):
-        i := usize(*m)
-        if b.tags[i] == BLOCK:
-            continue
-        b.tags[i] = UNREACHABLE
-        b.a[i] = NONE
-        b.b[i] = NONE
-        b.ty[i] = NEVER
-        b.a[d] = push_record(b, &[*m])
-        b.b[d] = NONE
-        return

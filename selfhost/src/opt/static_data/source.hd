@@ -6,6 +6,7 @@
 use std.collections.Map
 
 use pkg.hash.xxh3.Hash128
+use pkg.inline.args.value_sets
 use pkg.opt.static_data.env.{Environment, MAX_LINKS}
 use pkg.opt.static_data.values.{Frozen, evaluate}
 use pkg.opt.unroll.scope_forwarders
@@ -42,22 +43,14 @@ pub fn stored_globals(b: &Body, work: &mut usize) -> Map[u32, u32]:
             _ := out.insert(*def, *v)
     out
 
-# gap: `inline.args.value_sets` (lane E31) is `definitions(b, false)`; one of
-# the two goes when both are on main.
-## Per local, the value of its one whole store, or with `repeats` of its
-## whole stores when all give the same value: `NONE` for any other local, a
-## parameter or a local whose storage a `Ref` takes.
-pub fn definitions(b: &Body, repeats: bool) -> List[u32]:
+## [`value_sets`], but a local whose whole stores all give the same value has
+## that value too.
+pub fn repeated_sets(b: &Body) -> List[u32]:
     stores := local_stores(b)
-    let mut sets: List[u32] = List::with_capacity(b.local_ty.len())
-    for l in 0..b.local_ty.len():
-        v := if b.local_flags[l] & L_PARAM != 0:
-            NONE
-        else if repeats:
-            agreed(&stores, l)
-        else:
-            stores.unique(l).unwrap_or(NONE)
-        sets.push(v)
+    let mut sets: List[u32] = [for l in 0..b.local_ty.len() => if b.local_flags[l] & L_PARAM != 0:
+        NONE
+    else:
+        agreed(&stores, l)]
     for i in 0..b.len():
         if b.tags[i] == REF:
             match local_in_place(b, b.a[i]):
@@ -182,7 +175,7 @@ impl Source:
             match local_read(b, i):
                 .Some(l) =>
                     if index.sets.is_none():
-                        index.sets = .Some(definitions(b, false))
+                        index.sets = .Some(value_sets(b))
                     v = index.sets.as_ref()?.get(usize(l))?
                 .None =>
                     if b.tags[i] == SCOPE:
