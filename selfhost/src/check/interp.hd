@@ -321,7 +321,7 @@ fn by_address(ck: &mut Ck, t: u32) -> bool:
 # The binding a `$name` names, if there is one.
 fn named(ck: &mut Ck, name: string, n: usize) -> Result[Shown?, Declined]:
     sym := ck.names.sym(name)
-    match ck.bound_local(sym)?:
+    match ck.bound_local(sym, n)?:
         .Some(l) =>
             t := ck.b.body.local_ty[usize(l)]
             if by_address(ck, t):
@@ -567,7 +567,7 @@ fn read_count(ck: &mut Ck, count: &(Count?), n: usize) -> Result[u32?, Declined]
         .Some(.Literal(v)) => .Ok(.Some(ck.b.const_value(u32(USIZE), v)))
         .Some(.Name(name)) =>
             sym := ck.names.sym(name)
-            let (r, t) = match ck.bound_local(sym)?:
+            let (r, t) = match ck.bound_local(sym, n)?:
                 .Some(l) => ck.read_local(l, n)
                 .None =>
                     let .Some(v) = ck.global_value(name, n)? else:

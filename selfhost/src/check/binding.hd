@@ -13,6 +13,7 @@
 use pkg.check.body.{Ck, Declined, Patterns}
 use pkg.check.cover.check_let
 use pkg.check.decide.{Arm, Pattern}
+use pkg.check.report.report
 use pkg.check.unknown.is_lost
 use pkg.tir.body.word
 use pkg.tir.tag.MATCH
@@ -31,9 +32,12 @@ pub fn let_pattern(
     at: usize,
 ) -> Result[void, Declined]:
     let (v0, found) = ck.expr(rhs, annot)?
-    shown := ck.shallow(found)
-    if v0 == NONE || shown == NEVER || shown == VOID:
+    held := ck.shallow(found)
+    if v0 == NONE:
         return .Err("binding of no value")
+    # The pattern is checked, and it has no instructions yet.
+    if held == NEVER || held == VOID:
+        ck.later = .Some("binding of no value")
     let (v, t) = match annot:
         .Some(a) => (ck.coerce(v0, found, a, rhs)?, a)
         .None => (v0, found)
@@ -56,7 +60,12 @@ pub fn let_pattern(
             let (_, ty) = ck.block_value(ck.parts(clause)[0], .Some(VOID))?
             # `flow.let.else.falls-through`.
             if ty != NEVER:
-                return .Err("`else` that may complete")
+                report(
+                    ck,
+                    "let-else-falls-through",
+                    clause,
+                    "the `else` suite must leave the block",
+                )
             suites.push(ck.b.close_block(block, NONE, NEVER, ck.syn(clause)))
             # The names are read only where the pattern matched.
             ck.paths.rejoin(entry)
@@ -78,6 +87,8 @@ pub fn let_pattern(
 
 tests:
     use pkg.check.alone.judge
+    use std.testing.assert_equal
+    use pkg.check.report.errors
 
     it("takes a pattern that covers its value, or one with an else that leaves"):
         head := "enum Shape:\n    Dot\n    Line(n: i32)\n\nenum Only:\n    One(n: i32)\n\nstruct P:\n    x: i32\n    y: i32\n\n"
@@ -129,12 +140,12 @@ tests:
                 (
                     "flow.let.else.falls-through",
                     f("    let .Line(k) = s else:\n        pass\n    k\n"),
-                    "`else` that may complete",
+                    misses,
                 ),
                 (
                     "flow.let.else.falls-through",
                     f("    let .Line(k) = s else:\n        if b: return 1\n    k\n"),
-                    "`else` that may complete",
+                    misses,
                 ),
                 (
                     "names.let-else.not-in-else",
@@ -158,7 +169,7 @@ tests:
                     f(
                         "    c := b && (x := n) > 0\n    let .Line(k) = s else:\n        if b: return 1 else: return 2\n    x\n",
                     ),
-                    "binding a path may skip",
+                    misses,
                 ),
                 ("pattern names", f("    let (a, a) = (n, n)\n    a\n"), "refused"),
             ],
@@ -178,4 +189,39 @@ tests:
                     "taken",
                 ),
             ],
+        )
+
+    it("reports a binding of no value, and an `else` that may complete"):
+        source := """fn stop() -> never:
+    while true: pass
+
+enum Shape:
+    Dot
+    Line(n: i32)
+
+fn f(s: Shape, b: bool) -> i32:
+    x := stop()
+    let y = stop()
+    z := (w := stop())
+    let .Line(a) = s else:
+        pass
+    let .Line(c) = s else:
+        if b: return 1
+    let .Line(d) = s else: 3
+    let .Line(e) = s else:
+        if b: return 1 else: return 2
+    e
+
+fn g() -> i32:
+    let z: i32 = stop()
+    z
+"""
+        assert_equal(
+            errors(source),
+            """9 uninhabited-binding: `x` has no value to bind: the initializer has type `never`, which has no value
+10 uninhabited-binding: `y` has no value to bind: the initializer has type `never`, which has no value
+11 uninhabited-binding: `w` has no value to bind: the initializer has type `never`, which has no value
+12 let-else-falls-through: the `else` suite must leave the block
+14 let-else-falls-through: the `else` suite must leave the block
+16 let-else-falls-through: the `else` suite must leave the block""",
         )

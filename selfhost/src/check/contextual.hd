@@ -1,0 +1,284 @@
+## What a body builds from a type that is not one that can be built so: a
+## variant where no enum is expected (`missing-contextual-enum-type`), one
+## that the enum lacks (`unknown-variant`), one used without its values
+## (`unsaturated-enum-constructor`), and a literal of no struct
+## (`unknown-type`).
+##
+## An error gives a value of the type `POISON` (`check.unknown.lost`), and
+## what is written inside is not checked, as nothing says what it should be.
+##
+## Cost: nothing for a value that is built. An error costs one visit of the
+## enum's variants, or one of the names in scope.
+use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.misfit.{closest, typo_fix, variants_of}
+use pkg.check.report.{report, shown}
+use pkg.check.unknown.{is_lost, lost}
+use pkg.resolve.item.Item
+use pkg.resolve.lower.report_unknown_type
+use pkg.resolve.src.Span
+use pkg.resolve.state.Lower
+use pkg.resolve.suggest.did_you_mean
+use pkg.syntax.kind.{FIELD_EXPR, NAME_EXPR, TYPE_ARGS_EXPR}
+use pkg.types.pool.{POISON, TyData}
+
+## The enum type that `want` expects of the contextual variant `v`
+## (`expr.name.contextual`), or `.None` where an error is reported: here, or
+## where the type comes from.
+pub fn expected_enum(ck: &mut Ck, want: u32?, v: usize) -> Result[u32?, Declined]:
+    text := ck.src.text(ck.src.span_tokens(v)._1)
+    let more = ""
+    match want:
+        .Some(w) =>
+            t := ck.shallow(w)
+            if is_lost(ck, t):
+                return .Ok(.None)
+            match ck.names.pool.get(t):
+                .Adt(_, _) => return .Ok(.Some(t))
+                # What is around it may still say (`types.lct.contextual`).
+                .Infer(_) if !ck.expects_nothing(want) => return .Err("variant without a type")
+                .Fn(_, _, _, _, _, _) if text == "Some" || text == "None" =>
+                    more = "; an optional function is `(fn(...) -> T)?`, while `fn(...) -> T?` returns an optional value"
+                _ => pass
+        .None => pass
+    report(ck, "missing-contextual-enum-type", v, "`.$text` needs an expected enum type$more")
+    .Ok(.None)
+
+## Whether the name `base` is that of the enum `t`, all of whose members are
+## its variants.
+pub fn names_enum(ck: &mut Ck, base: usize, t: u32) -> bool:
+    if ck.src.kind(base) != NAME_EXPR || ck.src.text(ck.first(base)) == "Self":
+        return false
+    let .Some((def, _)) = ck.names.pool.adt(t) else:
+        return false
+    match ck.m.u.item(def):
+        .Some(item) =>
+            match &item.data:
+                .Enum(_, _, _) => true
+                _ => false
+        .None => false
+
+## Reports the variant at the token `name`, which the type `t` lacks.
+pub fn no_variant(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[Value, Declined]:
+    text := ck.src.text(name)
+    best := closest(text, &variants_of(ck, t))
+    report(ck, "unknown-variant", n, "no variant `$text` of ${shown(ck, t)}${did_you_mean(best)}")
+    typo_fix(ck, name, best)
+    .Ok(lost(ck, n))
+
+## Reports the variant at the token `name`, which takes `count` values and is
+## given none: a function value takes one (`data.enum.fn-value.arity`).
+pub fn unsaturated(ck: &mut Ck, name: u32, count: usize, n: usize) -> Value:
+    message := "`${ck.src.text(name)}` takes $count values, so it is not a function value; call it"
+    report(ck, "unsaturated-enum-constructor", n, message)
+    lost(ck, n)
+
+## Reports the literal `n` of the type `at`, which nothing declares.
+pub fn unknown_data(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]:
+    path := named_path(ck, at)
+    if ck.src.kind(path) == FIELD_EXPR:
+        if ck.module_named(ck.parts(path)[0]).is_some():
+            return .Err("literal of an unknown type")
+        message := "no type named `${path_text(ck, path)}`"
+        report(ck, "unknown-type", at, message)
+        return .Ok(lost(ck, n))
+    if ck.src.kind(path) != NAME_EXPR:
+        return .Err("literal of an unknown type")
+    token := ck.first(path)
+    text := ck.src.text(token)
+    if text == "Self" && ck.self_ty.is_some():
+        return .Err("literal of an unknown type")
+    sym := ck.sym(token)
+    if ck.m.locals.at(sym, ck.src.span(n).lo).is_some() || ck.scope.lookup(text).is_some():
+        return .Err("literal of an unknown type")
+    if ck.primitive(text).is_some():
+        report(ck, "unknown-type", at, "no type named `$text`: not a data type")
+        return .Ok(lost(ck, n))
+    span := ck.src.span(at)
+    _ := ck.lowering(at, false, fn(l: &mut Lower, _at: usize) -> u32:
+        report_unknown_type(l, text, token, span)
+        u32(POISON)
+    )?
+    .Ok(lost(ck, n))
+
+## Reports the literal `n` of the type `at`, whose declaration `item` is of
+## another kind.
+pub fn no_data(ck: &mut Ck, item: *Item, at: usize, n: usize) -> Result[Value, Declined]:
+    path := path_text(ck, named_path(ck, at))
+    primitive := ck.primitive(path).is_some()
+    match &item.data:
+        # What an alias stands for, and a type of the language, may have fields.
+        .Alias(_, _) if !primitive => return .Err("literal of no struct")
+        .Builtin(_) if !primitive => return .Err("literal of no struct")
+        _ => pass
+    message := "no type named `$path`: not a data type"
+    report(ck, "unknown-type", at, message)
+    .Ok(lost(ck, n))
+
+# The path at `at`, without its type arguments.
+fn named_path(ck: &Ck, at: usize) -> usize:
+    if ck.src.kind(at) == TYPE_ARGS_EXPR: ck.parts(at)[0] else: at
+
+fn path_text(ck: &Ck, path: usize) -> string:
+    [for t in ck.src.tokens(path) => ck.src.text(t)].join("")
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.report.{errors, errors_after}
+
+    it("reports a variant that the expected type has not"):
+        source := """enum Shape:
+    Dot
+    Line(n: i32)
+    Two(n: i32, m: i32)
+
+struct P:
+    x: i32
+
+fn f[T](t: T, n: i32) -> void:
+    _ := .Dot
+    _ := .Line(1)
+    let a: Shape = .Lin(1)
+    let b: P = .Dot
+    let c: i32 = .Dot
+    let d: T = .Dot
+    _ := Shape.Nope
+    _ := Shape.Two
+    let g: Shape = .Two
+    let h: Shape = .Line(.Dot)
+    let i: Shape = .Dot
+    let j: Shape = .Two(1, 2)
+    _ := .Dot == .Line(1)
+"""
+        assert_equal(
+            errors(source),
+            """10 missing-contextual-enum-type: `.Dot` needs an expected enum type
+11 missing-contextual-enum-type: `.Line` needs an expected enum type
+12 unknown-variant: no variant `Lin` of Shape; did you mean `Line`?
+  fix: let a: Shape = .Line(1)
+13 unknown-variant: no variant `Dot` of P
+14 missing-contextual-enum-type: `.Dot` needs an expected enum type
+15 missing-contextual-enum-type: `.Dot` needs an expected enum type
+16 unknown-variant: no variant `Nope` of Shape
+17 unsaturated-enum-constructor: `Two` takes 2 values, so it is not a function value; call it
+18 unsaturated-enum-constructor: `Two` takes 2 values, so it is not a function value; call it
+19 missing-contextual-enum-type: `.Dot` needs an expected enum type
+22 missing-contextual-enum-type: `.Dot` needs an expected enum type""",
+        )
+
+    it("says nothing of a variant beside an operand with an error"):
+        source := """fn f() -> void:
+    _ := nope == .None
+    _ := nope == (if 1 == 1: .None else: .Some(1))
+    _ := nope != -1
+"""
+        assert_equal(
+            errors(source),
+            """2 unknown-name: `nope` is not defined
+3 unknown-name: `nope` is not defined
+4 unknown-name: `nope` is not defined""",
+        )
+
+    it("reports a literal of what is no struct"):
+        source := """enum Shape:
+    Dot
+
+trait Show:
+    fn show(&self) -> i32
+
+struct Point:
+    x: i32
+
+struct Pair[A]:
+    a: A
+
+fn f[T](n: i32) -> void:
+    _ := Pont { x: 1 }
+    _ := Nope::[i32] { x: 1 }
+    _ := Shape { x: 1 }
+    _ := Show { x: 1 }
+    _ := f { x: 1 }
+    _ := i32 { x: 1 }
+    _ := Shape.Dot { x: 1 }
+    _ := Self { x: 1 }
+    _ := T { x: 1 }
+    _ := Pair { a: Pair { a: 1 } }
+"""
+        assert_equal(
+            errors(source),
+            """14 unknown-type: no type named `Pont`; did you mean `Point`?
+  fix: _ := Point { x: 1 }
+15 unknown-type: no type named `Nope`
+16 unknown-type: no type named `Shape`: not a data type
+17 unknown-type: no type named `Show`: not a data type
+18 unknown-type: no type named `f`: not a data type
+19 unknown-type: no type named `i32`: not a data type
+20 unknown-type: no type named `Shape.Dot`
+21 unknown-type: no type named `Self`
+22 unknown-type: no type named `T`""",
+        )
+
+    it("expects nothing of a value that only joins others"):
+        source := """enum Option:
+    None
+    Some(n: i32)
+
+type Form = Option
+
+fn f(c: bool, n: i32) -> i32:
+    a := if c: 1 else: .None
+    b := match n:
+        1 => .None
+        2 => .Some(1)
+        _ => Option.None
+    let d: Option = if c: .Some(1) else: .None
+    e := if c: Form.None else: Form.Nome
+    n
+"""
+        assert_equal(
+            errors(source),
+            """8 missing-contextual-enum-type: `.None` needs an expected enum type
+10 missing-contextual-enum-type: `.None` needs an expected enum type
+14 unknown-variant: no variant `Nome` of Option""",
+        )
+
+    it("reports what another module has not, or keeps private"):
+        lib := "pub struct Case:\n    pub seen: i32\n\nfn kept() -> i32: 1\n\npub fn open() -> i32: 1\n"
+        source := """use pkg.lib
+
+fn f() -> i32:
+    a := lib.kept
+    b := lib.closed
+    c := lib.open()
+    d := lib.closed()
+    e := lib.kept()
+    _ := lib.Case
+    c
+"""
+        assert_equal(
+            errors_after([("std.core", ""), ("std.ops", ""), ("app.lib", lib)], source),
+            """4 private-import: `app.lib` declares `kept` without `pub`
+5 unknown-import: `app.lib` declares no `closed`
+7 unknown-import: `app.lib` declares no `closed`
+8 private-import: `app.lib` declares `kept` without `pub`
+9 type-used-as-value: `lib.Case` is a type, not a value""",
+        )
+
+    it("reads a field's shorthand as a name"):
+        source := """struct P:
+    x: i32
+    y: i32
+
+let y: i32 = 1
+
+fn f(x: i32) -> i32:
+    a := P { x, y }
+    x
+
+struct Q:
+    z: i32
+
+fn g(x: i32) -> i32:
+    a := Q { z }
+    x
+"""
+        assert_equal(errors(source), "15 unknown-name: `z` is not defined")

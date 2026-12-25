@@ -4,7 +4,9 @@
 ## `compute_exhaustiveness_and_usefulness` does.
 ##
 ## A class of values splits on its first column: one class per variant or
-## literal its rows name, and one for the values none names. The question is
+## literal its rows name, and one for the values none names. Integers split at
+## the bounds that the rows name, literals and ranges alike, into segments
+## (`flow.match.cover.integer`). The question is
 ## exponential in the worst case (a match over a tuple of `bool`s encodes a
 ## SAT formula), so the pass has a budget, and counts what Rust hd counts:
 ## one plus its rows a class, and one plus the patterns read where a first
@@ -18,7 +20,7 @@
 ## classes on the stack, whose rows are counted before they are made, and
 ## the cells of the classes on the path to the one being split; the cells of
 ## a finished class are dropped, and fields a pattern omits are one cell.
-use pkg.check.decide.{Part, Pattern}
+use pkg.check.decide.{Part, Pattern, What}
 use pkg.tir.body.word
 use pkg.types.intern.NONE
 
@@ -42,18 +44,31 @@ pub struct Gaps:
     ## is taken by no arm. None when one arm takes every value.
     pub tops: List[(u32, bool)]
 
-# How a pattern tests its column: the value it names, `WILD` for every one
-# and `OPAQUE` for one unknown here; how many values the column has, 0 for
-# more than its rows can name; and the fields it opens, those written first
-# by number.
+## The values of a literal's type, as far as patterns name them.
+pub enum Domain:
+    ## So many values, each of which a literal names; 0 for more than a file
+    ## can name.
+    Named(count: u64)
+    ## The integers of `bits` bits, below zero too when `signed`.
+    Integer(bits: u32, signed: bool)
+
+# How a pattern tests its column: the value it names, `WILD` for every one,
+# `OPAQUE` for one unknown here and `SPAN` for the integers `lo` to `hi` of
+# those up to `most`, none when `lo` is more than `hi`; how many values the
+# column has, 0 for more than its rows can name; and the fields it opens,
+# those written first by number.
 struct Head:
     value: u32
     of: u64 = 0
     fields: u32 = 0
     parts: List[(u32, u32)] = []
+    lo: u64 = 1
+    hi: u64 = 0
+    most: u64 = 0
 
 let WILD: u32 = 4294967295
 let OPAQUE: u32 = 4294967294
+let SPAN: u32 = 4294967293
 
 # A row's patterns for the columns left: the cell, and how many of its
 # columns are gone.
@@ -85,13 +100,13 @@ struct Pass:
     tops: List[(u32, bool)] = []
 
 ## Whether the arms `rows`, each a pattern of `patterns` and whether it has a
-## guard, take every value and are each reached. `values` gives how many
-## values the type of a literal has (0 for more than a file can name); a
-## literal of another type is one whose value is not known.
+## guard, take every value and are each reached. `values` gives the values of
+## a literal's type; a literal of another type is one whose value is not
+## known.
 pub fn usefulness(
     patterns: &List[Pattern],
     rows: &List[(u32, bool)],
-    values: &Map[u32, u64],
+    values: &Map[u32, Domain],
     limit: u64,
 ) -> Verdict:
     let mut check = Pass { heads: heads_of(patterns, values), limit }
@@ -192,6 +207,8 @@ impl Pass:
     # Pushes the classes the first column of `class` splits it into. Their
     # work is taken before they are made; false when it passes the limit.
     fn split(&mut self, class: &Class, stack: &mut List[Class]) -> bool:
+        if class.rows.iter().any(fn(row): self.head(&row._1) == SPAN):
+            return self.split_spans(class, stack)
         let mut index: Map[u32, usize] = {}
         # A pattern that names each class's value.
         let mut names: List[u32] = []
@@ -241,9 +258,118 @@ impl Pass:
             stack.push(Class { rows, columns: class.columns - 1 + u64(fields), cells, top })
         true
 
+    # [`split`] for a column of integers: a class for each segment between
+    # the bounds the rows name that a row names, and one for the others.
+    # Cost: the sort of the bounds, and the rows of the classes, which are
+    # taken before they are made.
+    fn split_spans(&mut self, class: &Class, stack: &mut List[Class]) -> bool:
+        let mut spans: List[(u64, u64)?] = []
+        # The first integer of each segment.
+        let mut starts: List[u64] = [0]
+        for (_, rest) in &class.rows:
+            if self.head(&rest) != SPAN:
+                spans.push(.None)
+                continue
+            h := &self.heads[usize(self.cells[usize(rest.cell)].pattern)]
+            spans.push(.Some((h.lo, h.hi)))
+            if h.lo <= h.hi:
+                starts.push(h.lo)
+                if h.hi < h.most:
+                    starts.push(h.hi + 1)
+        starts.sort()
+        starts.dedup()
+        # The segments each span has, and how many spans begin less how many
+        # end at each segment.
+        let mut held: List[(usize, usize)] = []
+        let mut change: List[i64] = List::filled(starts.len() + 1, 0)
+        let named: u64 = 0
+        for span in &spans:
+            let (from, to) = match span:
+                .Some((lo, hi)) if lo <= hi =>
+                    (
+                        starts.partition_point(fn(s): *s < lo),
+                        starts.partition_point(fn(s): *s <= hi)
+                    )
+                _ => (0, 0)
+            if from < to:
+                change[from] += 1
+                change[to] -= 1
+                named += u64(to - from)
+            held.push((from, to))
+        # The class of each segment: the last one, of the segments that no row
+        # names, is only there when there are some.
+        let mut place: List[usize] = []
+        let count: usize = 0
+        let open: i64 = 0
+        let other = false
+        for k in 0..starts.len():
+            open += change[k]
+            if open > 0:
+                place.push(count)
+                count += 1
+            else:
+                place.push(starts.len())
+                other = true
+        classes := count + (if other: 1usize else: 0usize)
+        wild := [for (_, rest) in &class.rows if self.head(&rest) == WILD => 1].len()
+        if !self.take(u64(classes) * (1 + u64(wild)) + named):
+            return false
+        let mut made: List[List[(u32, Rest)]] = [for _ in 0..classes => []]
+        for i in 0..class.rows.len():
+            let (r, rest) = &class.rows[i]
+            next := self.tail(&rest)
+            if self.head(&rest) == WILD:
+                for at in 0..classes:
+                    made[at].push((r, next.clone()))
+                continue
+            let (from, to) = held[i]
+            for k in from..to:
+                made[place[k]].push((r, next.clone()))
+        cells := self.cells.len()
+        for rows in made:
+            top := if class.top == NONE:
+                self.tops.push((NONE, false))
+                word(self.tops.len() - 1)
+            else:
+                class.top
+            stack.push(Class { rows, columns: class.columns - 1, cells, top })
+        true
+
+## The integer that `text` writes in a type of `bits` bits, counted from the
+## type's least one and held within the type, and whether it is one of the
+## type: 0 if so, -1 for one below it and 1 for one above.
+pub fn counted(text: string, bits: u32, signed: bool) -> (u64, i32):
+    most := 18446744073709551615u64 >> (64 - bits)
+    zero := if signed: 1u64 << (bits - 1) else: 0u64
+    negative := text.starts_with("-")
+    digits := if negative: text.slice(1, text.len()) else: text
+    # Digits past every type's.
+    let .Ok(size) = digits.parse::[u64]() else:
+        return if negative: (0, -1) else: (most, 1)
+    if negative:
+        return if size > zero: (0, -1) else: (zero - size, 0)
+    if size > most - zero: (most, 1) else: (zero + size, 0)
+
+# The integers from `lo` to `hi`, either missing for an open end, of a type
+# of `bits` bits.
+fn span_of(lo: string, hi: string, inclusive: bool, bits: u32, signed: bool) -> Head:
+    most := 18446744073709551615u64 >> (64 - bits)
+    none := Head { value: SPAN, most }
+    let (from, below) = if lo.is_empty(): (0u64, 0i32) else: counted(lo, bits, signed)
+    if below > 0:
+        return none
+    if hi.is_empty():
+        return Head { value: SPAN, lo: from, hi: most, most }
+    let (to, above) = counted(hi, bits, signed)
+    if above < 0:
+        return none
+    if inclusive || above > 0:
+        return Head { value: SPAN, lo: from, hi: to, most }
+    if to == 0: none else: Head { value: SPAN, lo: from, hi: to - 1, most }
+
 # Each pattern's test. Equal literals get one value. Cost: the patterns, and
 # the sort of each one's parts.
-fn heads_of(patterns: &List[Pattern], values: &Map[u32, u64]) -> List[Head]:
+fn heads_of(patterns: &List[Pattern], values: &Map[u32, Domain]) -> List[Head]:
     let mut literals: Map[string, u32] = {}
     let mut out: List[Head] = []
     for p in patterns:
@@ -262,11 +388,16 @@ fn heads_of(patterns: &List[Pattern], values: &Map[u32, u64]) -> List[Head]:
                 fields.sort_by_key(fn(x: &(u32, u32)) -> u32: x._0)
                 Head { value: k, of: u64(of), fields: count, parts: fields }
             .Literal(key, ty) =>
-                match values.get(&ty).copied():
-                    .Some(of) =>
+                match values.get(&ty):
+                    .Some(.Named(of)) =>
                         fresh := word(literals.len())
                         Head { value: *literals.get_or_insert(key.clone(), fresh), of }
+                    .Some(.Integer(bits, signed)) => span_of(key, key, true, bits, signed)
                     .None => Head { value: OPAQUE }
+            .Range(lo, hi, inclusive, ty) =>
+                match values.get(&ty):
+                    .Some(.Integer(bits, signed)) => span_of(lo, hi, inclusive, bits, signed)
+                    _ => Head { value: OPAQUE }
         out.push(head)
     out
 
@@ -287,7 +418,20 @@ impl Arms:
         self.rows.push((word(self.patterns.len() - 1), false))
 
     fn decide(&self, of: u64, limit: u64) -> Verdict:
-        usefulness(&self.patterns, &self.rows, &{ 0: of }, limit)
+        usefulness(&self.patterns, &self.rows, &{ 0: Domain.Named(of) }, limit)
+
+    # The arms `from..to` with either bound, of `bits` bits.
+    fn spans(bits: u32, signed: bool, arms: &List[string]) -> string:
+        let mut m = Arms {}
+        for arm in arms:
+            what := match arm.split_once(".."):
+                .Some((lo, hi)) =>
+                    What.Range(lo, hi.strip_prefix("=").unwrap_or(hi), hi.starts_with("="), 0)
+                .None =>
+                    if *arm == "_": .Wild else: .Literal(*arm, 0)
+            m.patterns.push(Pattern { at: 0, what })
+            m.rows.push((word(m.patterns.len() - 1), false))
+        shown(&usefulness(&m.patterns, &m.rows, &{ 0: Domain.Integer(bits, signed) }, MATCH_WORK))
 
 fn shown(v: &Verdict) -> string:
     match v:
@@ -338,6 +482,37 @@ tests:
         m.arm(&[0, 0])
         assert_equal(shown(&m.decide(2, MATCH_WORK)), "unreached [3] left []")
         assert(shown(&m.decide(0, MATCH_WORK)).starts_with("covered"))
+
+    it("counts the integers that literals and ranges hold"):
+        whole := fn(bits: u32, signed: bool, arms: List[string]) -> bool:
+            Arms::spans(bits, signed, &arms).starts_with("covered")
+        assert(whole(8, false, ["0", "1..10", "10..=99", "100.."]))
+        assert(whole(8, true, ["..=-1", "0", "1.."]))
+        assert(whole(8, true, ["-128..0", "0..=127"]))
+        assert(whole(8, false, ["0..=255"]))
+        assert(whole(64, false, ["..5", "5..=18446744073709551615"]))
+        assert(whole(64, true, ["-9223372036854775808..=9223372036854775807"]))
+        assert(whole(64, true, ["..0", "0.."]))
+        assert(whole(32, false, ["0..=4294967295"]))
+        assert(whole(8, false, [for k in 0..256 => "$k"]))
+        assert_equal(Arms::spans(8, false, &[for k in 0..255 => "$k"]), "unreached [] left [_]")
+        assert_equal(Arms::spans(8, false, &["0..=127", "129.."]), "unreached [] left [_]")
+        assert_equal(Arms::spans(8, false, &["0..255"]), "unreached [] left [_]")
+        assert_equal(Arms::spans(64, true, &["-9223372036854775807.."]), "unreached [] left [_]")
+
+    it("finds the arms whose integers the ones before them take, or that have none"):
+        assert_equal(Arms::spans(32, true, &["0..=9", "3..5", "_"]), "unreached [1] left []")
+        assert_equal(
+            Arms::spans(32, true, &["0..5", "5..10", "0..=9", "_"]),
+            "unreached [2] left []",
+        )
+        assert_equal(Arms::spans(32, true, &["0..5", "3..8", "4", "_"]), "unreached [2] left []")
+        assert_equal(
+            Arms::spans(8, false, &["5..5", "3..=1", "..0", "256..", "_"]),
+            "unreached [0 1 2 3] left []",
+        )
+        assert_equal(Arms::spans(8, false, &["0..", "_"]), "unreached [1] left []")
+        assert_equal(Arms::spans(8, true, &["-1", "..0", "-1", "_"]), "unreached [2] left []")
 
     it("works no more for a match with an error than for one without"):
         for n in [10usize, 100, 1000]:

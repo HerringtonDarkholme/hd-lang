@@ -15,7 +15,7 @@ use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
 use pkg.check.lends.Lent
 use pkg.check.needs.row_at
-use pkg.check.unknown.type_as_value
+use pkg.check.unknown.{lost, type_as_value}
 use pkg.resolve.item.{FnSig, is_template}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.STATIC_LIFETIME
@@ -89,7 +89,8 @@ pub fn path_value(ck: &mut Ck, n: usize, written: List[u32], want: u32?) -> Resu
     name := ck.src.span_tokens(n)._1
     match ck.module_named(base):
         .Some(module) =>
-            def := ck.exported(module, name)?
+            let .Some(def) = ck.exported(module, name, n)? else:
+                return .Ok(lost(ck, n))
             return declaration(ck, def, written, want, n)
         .None => pass
     match trait_named(ck, base):

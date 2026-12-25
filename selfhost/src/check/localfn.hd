@@ -17,6 +17,7 @@
 use pkg.check.args.{Formals, arguments}
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.closures.{Parts, call_with, closure_value}
+use pkg.check.naming.{check_bindable, check_unbound}
 use pkg.resolve.item.{FnSig, Generic}
 use pkg.resolve.lower.generics
 use pkg.resolve.src.is_type
@@ -116,9 +117,8 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
     let .Some(at) = ck.src.name(n) else:
         return .Err("local function form")
     name := ck.sym(at)
-    ck.bindable(name, at)?
-    if ck.scopes[ck.scopes.len() - 1].contains_key(&name):
-        return .Err("duplicate binding")
+    check_bindable(ck, name, n)
+    check_unbound(ck, name, n, "is already bound in this scope")
     let ret: usize? = .None
     let mut nodes: List[usize] = []
     let params: usize? = .None
@@ -439,18 +439,12 @@ tests:
             ("    add(1)\n    fn add(x: i32) -> i32:\n        x\n    k\n", "refused"),
             ("    fn add(x: i32) -> i32:\n        x\n    add()\n", "missing argument"),
             ("    fn add(x: i32) -> i32:\n        x\n    add(true)\n", "refused"),
-            (
-                "    fn add(x: i32) -> i32:\n        x\n    add = add\n    1\n",
-                "assignment to a constant binding",
-            ),
+            ("    fn add(x: i32) -> i32:\n        x\n    add = add\n    1\n", "refused"),
             (
                 "    fn add(x: i32) -> i32:\n        x\n    fn add(x: i32) -> i32:\n        x\n    1\n",
-                "duplicate binding",
+                "refused",
             ),
-            (
-                "    fn add(x: i32 = y, y: i32 = 2) -> i32:\n        x + y\n    add()\n",
-                "later parameter in a default",
-            ),
+            ("    fn add(x: i32 = y, y: i32 = 2) -> i32:\n        x + y\n    add()\n", "refused"),
             (
                 "    fn add(x: i32 = 1, y: i32) -> i32:\n        x + y\n    add(1, 2)\n",
                 "parameter without a default after one with it",
@@ -552,7 +546,7 @@ tests:
                 "capture of a parameter's value",
             ),
             # The parameter's scope ends with the function.
-            ("    fn id[T](x: T) -> T:\n        x\n    let y: T = 1\n    y\n", "type error"),
+            ("    fn id[T](x: T) -> T:\n        x\n    let y: T = 1\n    y\n", "refused"),
         ]:
             head := "trait Shown:\n    fn show(&self) -> i32\n\nimpl Shown for i32:\n    fn show(&self) -> i32:\n        1\n\ntrait Needs[A < Shown]\n\nstruct Held[T]:\n    v: T\n    n: i32\n\n"
             source := "${head}fn f(k: i32) -> i32:\n$body"

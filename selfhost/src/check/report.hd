@@ -39,6 +39,7 @@ use pkg.syntax.kind.{
     INDEX_EXPR,
     LET_STMT,
     LIST_EXPR,
+    LITERAL_PATTERN,
     LOGICAL_AND_EXPR,
     LOGICAL_OR_EXPR,
     MAP_ENTRY,
@@ -47,8 +48,10 @@ use pkg.syntax.kind.{
     NAMED_ARGUMENT,
     PAREN_EXPR,
     RANGE_EXPR,
+    RANGE_PATTERN,
     RETURN_STMT,
     TUPLE_EXPR,
+    TUPLE_PATTERN,
     WHILE_EXPR,
 }
 use pkg.syntax.lexer.{Edit, Fix}
@@ -71,7 +74,8 @@ use pkg.types.pool.{
     is_unsigned,
 }
 use pkg.types.wire.writer
-use pkg.types.unify.{FLOAT_LIT, GENERAL}
+use pkg.types.solver.variables
+use pkg.types.unify.{FLOAT_LIT, GENERAL, literal_default}
 use std.mem.replace
 use std.testing.assert
 
@@ -116,6 +120,26 @@ pub fn shown(ck: &mut Ck, t: u32) -> string:
             literal := if class == FLOAT_LIT: "a floating-point literal" else: "an integer literal"
             return literal
     show_ty(ck.names, solved)
+
+## The type `t` as it is solved, with the default type of each literal whose
+## type is open still (`LiteralDefaults`); `.None` while more is open, or
+## where a projection or an opaque type may stand for more than it shows.
+pub fn settled(ck: &mut Ck, t: u32) -> u32?:
+    solved := ck.infer.resolve(&mut ck.names.pool, t)
+    if ck.names.pool.has_assoc(solved) || ck.names.pool.has_opaque(solved):
+        return .None
+    if !ck.names.pool.has_infer(solved):
+        return .Some(solved)
+    mark := ck.infer.snapshot()
+    let whole = true
+    for v in variables(&ck.names.pool, &[solved]):
+        var := ck.names.pool.intern_ty(&.Infer(v))
+        match literal_default(ck.class(var)):
+            .Some(d) => _ := ck.infer.unify(&mut ck.names.pool, var, d)
+            .None => whole = false
+    closed := ck.infer.resolve(&mut ck.names.pool, solved)
+    ck.infer.rollback(mark)
+    if whole: .Some(closed) else: .None
 
 ## Puts errors in source order, each once. The check goes by goals, some of
 ## which wait, so an error may be found after a later one. Cost: one sort.
@@ -264,7 +288,8 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
                 return .Err("type-mismatch: a task or a result")
             _ => pass
     if g == VOID || w == VOID:
-        return .Err("type-mismatch: `void`")
+        if position(ck, n) != "pattern":
+            return .Err("type-mismatch: `void`")
     plain_mismatch(ck, g, w, n)
     .Ok(())
 
@@ -337,6 +362,8 @@ let PLACES: List[(u16, string)] = [
 # the root to the node, over the children on the way.
 fn position(ck: &Ck, n: usize) -> string:
     src := ck.src
+    if [LITERAL_PATTERN, RANGE_PATTERN, TUPLE_PATTERN].contains(&src.kind(n)):
+        return "pattern"
     let mut path: List[usize] = []
     let at: usize = 0
     while at != n:
@@ -361,7 +388,11 @@ fn position(ck: &Ck, n: usize) -> string:
 # its errors with their lines, what was not checked, and what it is refused
 # for.
 pub fn errors(source: string) -> string:
-    let (bodies, _) = checked_after([("std.core", ""), ("std.ops", "")], source)
+    errors_after([("std.core", ""), ("std.ops", "")], source)
+
+## [`errors`] of a module that sees the modules `others`.
+pub fn errors_after(others: List[(string, string)], source: string) -> string:
+    let (bodies, _) = checked_after(others, source)
     let mut out: List[string] = []
     for c in &bodies:
         if c.refusal.is_none():

@@ -11,6 +11,7 @@ use pkg.check.body.{Ck, Declined, Spot, Value}
 use pkg.check.goals.judge
 use pkg.check.iterate.iterate
 use pkg.check.lends.Lent
+use pkg.check.unknown.is_lost
 use pkg.syntax.kind.{COMPREHENSION_FOR, COMPREHENSION_IF, MAP_ENTRY}
 use pkg.syntax.token.L_BRACE
 use pkg.tir.body.{L_ASSIGNED, READ_USE}
@@ -130,7 +131,7 @@ pub fn prepared(ck: &mut Ck, n: usize, map: bool, want: u32?) -> Result[Builder,
         _ => pass
     let mut targs: List[u32] = []
     match target:
-        .Some(t) if t != NEVER && t != VOID && !ck.is_open(t) =>
+        .Some(t) if t != NEVER && t != VOID && !ck.is_open(t) && !is_lost(ck, t) =>
             match ck.nominal(t):
                 .Some((def, args)) if def == of => targs = ck.names.pool.list_items(args)
                 _ => return .Err("literal of another collection")

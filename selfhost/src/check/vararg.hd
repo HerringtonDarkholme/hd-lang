@@ -128,10 +128,7 @@ tests:
                 "    let t: R = (1, 2)\n    match t:\n        (a, ys...) => total(a, ys...)\n",
                 "taken",
             ),
-            (
-                "    let t: R = (1, 2)\n    match t:\n        (a, b) => a\n",
-                "tuple pattern of another type",
-            ),
+            ("    let t: R = (1, 2)\n    match t:\n        (a, b) => a\n", "refused"),
             ("    let t: R = (1, 2)\n    match t:\n        (a, _...) => a\n", "taken"),
             # fn.vararg.collect.tuple-expr
             ("    label(\"a\", 1, 2) + label(\"b\") + label(\"c\", xs...)\n", "taken"),

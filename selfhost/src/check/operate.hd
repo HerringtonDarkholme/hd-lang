@@ -170,11 +170,14 @@ pub fn operation(
     left := match checked:
         .Some((v, t)) => read_ref(ck, op, Side { v, t, held: false, n: l })?
         .None =>
-            if is_equality(op) && contextual(ck, l):
+            # Two variants give each other no type
+            # (`expr.eq.contextual-both`).
+            if is_equality(op) && contextual(ck, l) && !contextual(ck, r):
                 return .Err("contextual left operand")
             operand(ck, op, l, .None, .None)?
     if is_lost(ck, left.t):
-        _ := ck.expr(r, .None)?
+        # Its type is expected, so what needs one says nothing of its own.
+        _ := ck.expr(r, .Some(left.t))?
         return .Ok(lost(ck, n))
     if op == KW_IS:
         right := operand(ck, op, r, .Some(left.t), .Some(left.t))?

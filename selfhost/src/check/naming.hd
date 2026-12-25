@@ -1,0 +1,400 @@
+## The errors of a name that a body binds, reads or assigns where it may not:
+## a name that is taken already (`duplicate-binding`,
+## `prelude-name-shadow`), one read where not every path has bound it or where
+## it is not visible yet (`possibly-uninitialized-binding`,
+## `binding-not-yet-visible`), and one that no statement may assign
+## (`non-reassignable-binding`, `non-reassignable-parameter-binding`).
+##
+## Each is certain once the name is found, and the name keeps its meaning, so
+## the check goes on as if it were right.
+##
+## Cost: nothing for a name used well but the lookup that tells it. An error
+## costs one visit of the declaration's node, and that of a parameter one of
+## its list.
+use pkg.check.body.{Ck, Declined}
+use pkg.check.report.report
+use pkg.resolve.known.{PRELUDE, TEST_PRELUDE}
+use pkg.resolve.scope.OWN
+use pkg.resolve.src.Span
+use pkg.resolve.uses.tests_block
+use pkg.syntax.kind.{
+    BINDING_EXPR,
+    BINDING_PATTERN,
+    CLOSURE_EXPR,
+    EXPR_STMT,
+    PARAMETER,
+    PARAMETER_LIST,
+    USING_STMT,
+}
+use pkg.syntax.lexer.{Edit, Fix}
+use pkg.syntax.token.{COLON_EQ, IDENT}
+use pkg.types.pool.TyData
+
+## Reports the name `sym`, bound at the node `n`, when it is that of a type
+## parameter in scope (`names.type-param.no-redeclare`,
+## `Ck::check_local_name`) or of the prelude (`module.prelude.no-shadow`,
+## `Ck::check_prelude_shadow`).
+pub fn check_bindable(ck: &mut Ck, sym: u32, n: usize) -> void:
+    name := ck.names.text(sym)
+    if ck.generics.contains(&sym):
+        report(ck, "duplicate-binding", n, "`$name` is a type parameter in scope")
+    let outside = match ck.scope.row(name):
+        .Some(row) => ck.scope.origin[usize(row)] != OWN && in_prelude(&PRELUDE, name)
+        .None => false
+    if !outside && in_prelude(&TEST_PRELUDE, name):
+        outside = in_test_code(ck, n)
+    if outside:
+        report(ck, "prelude-name-shadow", n, "`$name` shadows a prelude name")
+
+## Whether the node `n` stands in a `tests:` block or in a module of tests,
+## whose code has the test prelude (`module.prelude.test-assertions`).
+pub fn in_test_code(ck: &mut Ck, n: usize) -> bool:
+    if ck.m.u.r.world.test_only(ck.m.path):
+        return true
+    at := ck.src.span(n).lo
+    match tests_block(ck.src):
+        .Some(b) => b.lo <= at && at < b.hi
+        .None => false
+
+fn in_prelude(names: &List[(string, List[string])], name: string) -> bool:
+    names.iter().any(fn(from): from._1.contains(&name))
+
+## Whether the innermost scope has the name `sym`, which the node `n` binds
+## again: reports it in the words `why` (`names.bind.no-redeclare`).
+pub fn check_unbound(ck: &mut Ck, sym: u32, n: usize, why: string) -> void:
+    if ck.scopes[ck.scopes.len() - 1].contains_key(&sym):
+        report(ck, "duplicate-binding", n, "`${ck.names.text(sym)}` $why")
+
+## Whether the local type or trait that the statement `s` declares has a name
+## that is taken: a type parameter's (`names.type-param.no-redeclare.body`),
+## or one of its scope (`names.local-type.duplicate`), which is reported.
+pub fn report_declared(ck: &mut Ck, s: usize) -> bool:
+    let .Some(token) = ck.src.name(s) else:
+        return false
+    sym := ck.sym(token)
+    name := ck.names.text(sym)
+    if ck.generics.contains(&sym):
+        report(ck, "duplicate-binding", s, "`$name` is a type parameter in scope")
+        return true
+    lo := ck.src.span(s).lo
+    earlier := match ck.m.locals.index_at(sym, lo):
+        .Some(i) => ck.m.locals.items[i].lo == lo && ck.m.locals.declared_earlier(i)
+        .None => false
+    if !earlier && !ck.scopes[ck.scopes.len() - 1].contains_key(&sym):
+        return false
+    report(ck, "duplicate-binding", s, "`$name` is already declared in this scope")
+    true
+
+## The local `l`, which the node `n` reads, is a parameter that the default
+## it stands in does not see (`fn.default.later-parameter`).
+pub fn report_later(ck: &mut Ck, l: u32, n: usize) -> void:
+    name := ck.names.text(ck.b.body.local_name[usize(l)])
+    report(
+        ck,
+        "binding-not-yet-visible",
+        n,
+        "`$name` is a later parameter, so it is not visible in this default",
+    )
+
+## Whether the node `n` names the module's binding `name` where it is not
+## visible: in a function declared before it (`names.exec.not-before`), or in
+## a statement before its own (`module.init.definite`).
+pub fn report_unseen(ck: &mut Ck, name: string, n: usize) -> bool:
+    if !is_unseen(ck, name):
+        return false
+    if ck.top.is_some():
+        report(
+            ck,
+            "top-level-read-before-initialization",
+            n,
+            "`$name` is bound by a later statement, so this statement reads it before its initialization",
+        )
+        return true
+    report(
+        ck,
+        "binding-not-yet-visible",
+        n,
+        "`$name` is bound further down the module, so it is not visible here",
+    )
+    true
+
+## Whether the module's binding `name` is one that [`report_unseen`] reports.
+pub fn is_unseen(ck: &Ck, name: string) -> bool:
+    let .Some(at) = ck.m.tops.get(&name).copied() else:
+        return false
+    match ck.top:
+        .Some(top) => at > top.at
+        .None => at > ck.node
+
+## The local `l`, which the node `n` reads, is bound by an expression that a
+## path to here skips (`names.definite.reject`): one error a local.
+pub fn report_skipped(ck: &mut Ck, l: u32, n: usize) -> void:
+    if ck.unbound.insert(l):
+        report(
+            ck,
+            "possibly-uninitialized-binding",
+            n,
+            "this binding may not have been initialized on every path to here",
+        )
+
+## The local `l` is assigned by the name `lhs`, which `:=`, `using` or a
+## parameter without `mut` binds (`names.local.short`,
+## `flow.using.binding.v2`, `fn.param.no-reassign`).
+pub fn report_constant(ck: &mut Ck, l: u32, param: bool, lhs: usize) -> void:
+    name := ck.src.text(ck.first(lhs))
+    decl := usize(ck.b.body.local_syn[usize(l)])
+    if param:
+        report(
+            ck,
+            "non-reassignable-parameter-binding",
+            lhs,
+            "parameter `$name` cannot be reassigned",
+        )
+        mut_fix(ck, name, decl)
+        return
+    if decl > 0 && ck.src.kind(decl - 1) == USING_STMT:
+        report(
+            ck,
+            "non-reassignable-binding",
+            lhs,
+            "`$name` is bound with `using`, so it cannot be reassigned",
+        )
+        return
+    report_short(ck, name, lhs)
+    let_fix(ck, l, decl)
+
+## The name `name`, which `:=` binds, is assigned at `lhs`.
+pub fn report_short(ck: &mut Ck, name: string, lhs: usize) -> void:
+    report(
+        ck,
+        "non-reassignable-binding",
+        lhs,
+        "`$name` is bound with `:=`; use `let` to reassign it",
+    )
+
+# The fix that lets the parameter `name` of the function or the parameter
+# node `decl` be assigned: a `mut` before it.
+fn mut_fix(ck: &mut Ck, name: string, decl: usize) -> void:
+    let mut at = decl
+    if ck.src.kind(decl) != PARAMETER:
+        let .Some(list) = ck.src.child(decl, PARAMETER_LIST) else:
+            return
+        named := ck.src.children(list)
+            .find(fn(p: &usize) -> bool:
+                match ck.src.name(*p):
+                    .Some(t) => ck.src.text(t) == name
+                    .None => false
+            )
+        let .Some(p) = named else:
+            return
+        at = p
+    let .Some(token) = ck.src.name(at) else:
+        return
+    span := ck.src.token_span(token)
+    before := Span { file: span.file, lo: span.lo, hi: span.lo }
+    ck.m.reports.add_fix("mark `$name` with `mut`", true, before, "mut ")
+
+# The fix of an assignment to the local `l`, which the statement
+# `name := value` binds with the pattern `decl`: `let name = value`. A
+# closure's name stays, and so does one bound below another binding.
+fn let_fix(ck: &mut Ck, l: u32, decl: usize) -> void:
+    if decl < 2 || ck.src.kind(decl) != BINDING_PATTERN:
+        return
+    t := ck.infer.resolve(&mut ck.names.pool, ck.b.body.local_ty[usize(l)])
+    match ck.names.pool.get(t):
+        .Fn(_, _, _, _, _, _) => return
+        _ => pass
+    binding := decl - 1
+    if ck.src.kind(binding) != BINDING_EXPR || ck.src.kind(decl - 2) != EXPR_STMT:
+        return
+    kids := ck.src.children(binding)
+    if kids.len() < 2 || kids[0] != decl:
+        return
+    # The initializer is read once for all the assignments to the name.
+    if ck.letting.get(&l).is_none():
+        inner := [for k in kids[1]..ck.src.end(kids[1]) => ck.src.kind(k)]
+        ck.letting[l] = !inner.contains(&CLOSURE_EXPR) && !inner.contains(&BINDING_EXPR)
+    if ck.letting.get(&l) != .Some(&true):
+        return
+    let .Some(token) = ck.src.direct_token(binding, COLON_EQ) else:
+        return
+    at := ck.src.span(decl).lo
+    op := ck.src.token_span(token)
+    ck.m.reports.rows.last_mut()
+        .unwrap()
+        .fixes
+        .push(
+            Fix {
+                message: "declare the reassigned name with `let`",
+                exact: true,
+                edits: [
+                    Edit { lo: at, hi: at, text: "let " },
+                    Edit { lo: op.lo, hi: op.hi, text: "=" },
+                ],
+            },
+        )
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.report.errors
+
+    it("reports a name that is taken"):
+        source := """struct P:
+    x: i32
+
+fn f[T](v: T, n: i32) -> i32:
+    T := 1
+    let (T, a) = (1, 2)
+    g := fn(T: i32) -> i32: 1
+    fn T() -> i32: 1
+    let Option = 3
+    h := 3
+    h := 4
+    k := (h := 5)
+    fn h() -> i32: 1
+    fn twice(a: i32, a: i32) -> i32: a
+    m := fn(a: i32, a: i32) -> i32: a
+    if n > 0:
+        h := 6
+    n
+"""
+        assert_equal(
+            errors(source),
+            """5 duplicate-binding: `T` is a type parameter in scope
+6 duplicate-binding: `T` is a type parameter in scope
+7 duplicate-binding: `T` is a type parameter in scope
+8 duplicate-binding: `T` is a type parameter in scope
+8 duplicate-binding: `T` is already bound in this scope
+9 prelude-name-shadow: `Option` shadows a prelude name
+11 duplicate-binding: `h` is already bound in this scope
+12 duplicate-binding: `h` is already bound in this scope
+13 duplicate-binding: `h` is already bound in this scope
+14 duplicate-binding: `a` names an earlier parameter
+15 duplicate-binding: `a` names an earlier parameter""",
+        )
+
+    it("reports a name assigned or read where it may not be"):
+        source := """fn f(n: i32, b: bool) -> i32:
+    n = 3
+    n += 1
+    x := 1
+    x = 2
+    let y = 2
+    y = 3
+    z := (if n > 0: (q := n) else: 3)
+    z = 3
+    y
+
+fn g(mut n: i32) -> i32:
+    n = 2
+    f := fn(m: i32) -> i32:
+        m = 1
+        m
+    f(n)
+
+fn h(b: bool, n: i32) -> i32:
+    if b && (x := n) > 0:
+        x
+    else:
+        x
+    y := x
+    y
+
+fn k() -> i32:
+    fn a(a: i32 = b, b: i32 = 1) -> i32: a
+    fn c(a: i32 = a) -> i32: a
+    fn d(a: i32, b: i32 = a) -> i32: b
+    d(1)
+"""
+        assert_equal(
+            errors(source),
+            """2 non-reassignable-parameter-binding: parameter `n` cannot be reassigned
+  fix: n = 3
+3 non-reassignable-parameter-binding: parameter `n` cannot be reassigned
+  fix: n += 1
+5 non-reassignable-binding: `x` is bound with `:=`; use `let` to reassign it
+  fix: x = 2
+9 non-reassignable-binding: `z` is bound with `:=`; use `let` to reassign it
+15 non-reassignable-parameter-binding: parameter `m` cannot be reassigned
+  fix: m = 1
+23 possibly-uninitialized-binding: this binding may not have been initialized on every path to here
+28 binding-not-yet-visible: `b` is a later parameter, so it is not visible in this default
+29 binding-not-yet-visible: `a` is a later parameter, so it is not visible in this default""",
+        )
+
+    it("reports a module binding named before it is made"):
+        source := """fn f(k: i32) -> i32:
+    p := &limit
+    g := fn() -> i32: limit
+    q := point.x
+    limit + k
+
+fn g() -> void:
+    late = 2
+    late += 1
+
+struct Point:
+    x: i32
+
+let early = limit
+let own = own
+let limit = 3i32
+late := limit
+let point = Point { x: 1 }
+
+fn h() -> i32:
+    limit = 4
+    late = 5
+    limit + point.x
+"""
+        assert_equal(
+            errors(source),
+            """2 binding-not-yet-visible: `limit` is bound further down the module, so it is not visible here
+3 binding-not-yet-visible: `limit` is bound further down the module, so it is not visible here
+4 binding-not-yet-visible: `point` is bound further down the module, so it is not visible here
+5 binding-not-yet-visible: `limit` is bound further down the module, so it is not visible here
+8 non-reassignable-binding: `late` is bound with `:=`; use `let` to reassign it
+9 binding-not-yet-visible: `late` is bound further down the module, so it is not visible here
+9 non-reassignable-binding: `late` is bound with `:=`; use `let` to reassign it
+22 non-reassignable-binding: `late` is bound with `:=`; use `let` to reassign it
+14 top-level-read-before-initialization: `limit` is bound by a later statement, so this statement reads it before its initialization
+15 unknown-name: `own` is not defined""",
+        )
+
+    it("lets code that is no test bind a name of the test prelude"):
+        source := """fn f() -> i32:
+    let it = 3
+    let assert_equal = 4
+    it + assert_equal
+"""
+        assert_equal(errors(source), "")
+
+    it("reports a local type whose name is taken"):
+        source := """fn f[T](x: T) -> T:
+    struct T:
+        x: i32
+    x
+
+fn g() -> i32:
+    Item := 1
+    struct Item:
+        x: i32
+    Item
+
+fn h() -> i32:
+    fn Two() -> i32: 1
+    type Two = i32
+    enum Two:
+        A
+    trait Two:
+        fn f(&self) -> i32
+    Two()
+"""
+        assert_equal(
+            errors(source),
+            """2 duplicate-binding: `T` is a type parameter in scope
+8 duplicate-binding: `Item` is already declared in this scope
+14 duplicate-binding: `Two` is already declared in this scope
+15 duplicate-binding: `Two` is already declared in this scope
+17 duplicate-binding: `Two` is already declared in this scope""",
+        )

@@ -116,5 +116,5 @@ tests:
             assert_equal(verdict(head + text), want, reason=name)
         check("E.B", "taken")
         check(".B", "taken")
-        check("G.B", "variant pattern of another enum")
+        check("G.B", "pattern of another type")
         check("B", "refused")

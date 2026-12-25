@@ -405,7 +405,7 @@ tests:
             # loop, past a suite that never completes.
             (
                 "    let n = 0\n    _ := stop(k) && (x := 1) > 0\n    v := while stop(n):\n        break 1\n    else:\n        return 2\n    x + v\n",
-                "binding a path may skip",
+                "refused",
             ),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)

@@ -10,6 +10,7 @@
 ## Cost: nothing for a name that is found. An error costs one pass over the
 ## names in scope.
 use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.naming.in_test_code
 use pkg.check.report.{erring, report}
 use pkg.resolve.src.Span
 use pkg.resolve.hints.ImportHint
@@ -28,20 +29,26 @@ pub enum Role:
     ## It names a binding, as an assignment does.
     Binding
 
-# The names that only test code has without a `use`
-# (`module.prelude.test-assertions`). A registration outside a `tests:` block
-# has a message of its own.
-let IN_TESTS: List[string] = ["it", "it_each", "it_prop", "assert", "assert_equal"]
+# The names that register a test. One outside a `tests:` block has a message
+# of its own.
+let REGISTER: List[string] = ["it", "it_each", "it_prop"]
 
 # Why nothing certain can be said of `name` at the node `n`, which no local,
 # top-level binding or item of the scope has; `.None` when nothing declares
 # it.
-fn uncertain(ck: &mut Ck, name: string, n: usize) -> string?:
+fn uncertain(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
     sym := ck.names.sym(name)
-    if IN_TESTS.contains(&name):
+    asserts := name == "assert" || name == "assert_equal"
+    if REGISTER.contains(&name) || (asserts && in_test_code(ck, n)):
         return .Some("unknown-name: a name of test code")
-    if ck.generics.contains(&sym) || name == "Self" || name == "self":
+    # `Self` may build a newtype, a parameter of a number family converts as
+    # its types do, and a constant parameter has a value.
+    called := role == .Call && ck.generics.contains(&sym)
+    if (name == "Self" && ck.self_ty.is_some()) || called || ck.constants.contains(&sym):
         return .Some("unknown-name: a parameter as a value")
+    # An assignment sees bindings only.
+    if role == .Binding && !names_global(ck, name):
+        return .None
     if ck.m.locals.at(sym, ck.src.span(n).lo).is_some():
         return .Some("name of an item")
     # `Union._k` builds a value of the union that is expected
@@ -52,6 +59,18 @@ fn uncertain(ck: &mut Ck, name: string, n: usize) -> string?:
         return .Some("name of an item")
     .None
 
+## Whether the scope has `name` as a top-level binding.
+pub fn names_global(ck: &mut Ck, name: string) -> bool:
+    match ck.scope.lookup(name):
+        .Some(b) if b.kind == ITEM =>
+            match ck.m.u.item(b.value):
+                .Some(item) =>
+                    match &item.data:
+                        .Binding(_) => true
+                        _ => false
+                .None => true
+        _ => false
+
 # Whether `name` is a type of the language.
 fn names_builtin(ck: &Ck, name: string) -> bool:
     name == "never" || name == "void" || ck.primitive(name).is_some()
@@ -59,7 +78,7 @@ fn names_builtin(ck: &Ck, name: string) -> bool:
 ## Reports that nothing declares `name`, which `$name` writes at `at` in the
 ## string literal `n`. The literal goes on without it.
 pub fn unknown_in_literal(ck: &mut Ck, name: string, n: usize, at: Span) -> Result[void, Declined]:
-    match uncertain(ck, name, n):
+    match uncertain(ck, name, n, .Value):
         .Some(why) => return .Err(why)
         .None => pass
     best := misspelt(ck, name, n, .Binding)
@@ -72,7 +91,7 @@ pub fn unknown_in_literal(ck: &mut Ck, name: string, n: usize, at: Span) -> Resu
 ## Reports that nothing declares `name`, which the node `n` uses, and gives
 ## the value that stands for it.
 pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[Value, Declined]:
-    match uncertain(ck, name, n):
+    match uncertain(ck, name, n, role):
         .Some(why) => return .Err(why)
         .None => pass
     if name == "loop" && role == .Call:
@@ -267,7 +286,7 @@ fn f(n: i32) -> string:
         )
 
     it("declines a name that may be declared where the port does not look"):
-        assert_equal(errors("fn f[T](n: i32) -> i32:\n    a := T\n    n\n"), "")
+        assert_equal(errors("fn f[N < const usize](n: i32) -> i32:\n    a := N\n    n\n"), "")
         assert_equal(errors("fn f(n: i32) -> i32:\n    a := Union._0\n    n\n"), "")
 
     it("reports a type, an alias and a trait that stand where a value does"):
@@ -298,4 +317,33 @@ fn f(n: i32) -> i32:
 13 type-used-as-value: `User` is a type, not a value
 14 type-used-as-value: `i32` is a type, not a value
 15 type-used-as-value: `User` is a type, not a value""",
+        )
+
+    it("reports a parameter, a type and a function where a value or a binding goes"):
+        source := """struct P:
+    x: i32
+
+fn g() -> void:
+    pass
+
+fn f[T](x: T) -> void:
+    _ := T
+    _ := self
+    _ := Self
+    P = 1
+    g = 2
+    _ := P
+    _ := loop
+"""
+        assert_equal(
+            errors(source),
+            """8 unknown-name: `T` is not defined
+9 unknown-name: `self` is not defined
+10 unknown-name: `Self` is not defined
+11 unknown-name: `P` is not defined; did you mean `x`?
+  fix: x = 1
+12 unknown-name: `g` is not defined; did you mean `x`?
+  fix: x = 2
+13 type-used-as-value: `P` is a type, not a value
+14 unknown-name: `loop` is not defined""",
         )
