@@ -36,7 +36,7 @@ use pkg.check.deps.regions.{
     STATIC_VALUE,
     Solution,
 }
-use pkg.check.deps.sig.{ANY, DepSig, STATIC}
+use pkg.check.deps.sig.{ANON, ANY, DepSig, STATIC}
 use pkg.check.deps.var.{Link, Var}
 use pkg.resolve.src.Src
 use pkg.tir.body.{
@@ -529,7 +529,14 @@ impl['a] Gen['a]:
         v := self.local(l)
         lay := self.ls.of(v.ty)
         for k in 0..v.r.len():
-            if k >= lay.slots.len() || !lay.slots[k].fun || lay.slots[k].hold:
+            # A function value holds no local reference
+            # (`ref.local.fn-static`), but for a crossing parameter's, which
+            # lends for its written lifetime (`ref.frozen.lifetime`).
+            named := match self.f.own.params.get(usize(l)):
+                .Some(p) =>
+                    p._1.get(k).is_some_and(fn(id): id != 0 && id < ANON)
+                .None => false
+            if k >= lay.slots.len() || !lay.slots[k].fun || lay.slots[k].hold || named:
                 self.seed(v.r[k], .Param(l, k))
 
     # The region of the body's own lifetime `l`.

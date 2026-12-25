@@ -490,7 +490,9 @@ fn declared(
         let mut held: List[u32] = []
         let ok = true
         match data:
-            .Closure(_, _, _, _, captures, _) => held = pool.list_items(captures)
+            # For a marker it is a function value, which has none whatever it
+            # captures (`fn.crossing.fn-value`).
+            .Closure(_, _, _, _, captures, _) if w == .Copy => held = pool.list_items(captures)
             .Adt(id, args) =>
                 match id:
                     .Declared(d) =>
@@ -771,8 +773,11 @@ fn parts(
             path.stack.push(.Close(t))
         memo.work += 1
         match data:
-            # A closure is a value of its captures, as a tuple of them.
-            .Closure(_, _, _, _, captures, _) => path.enter_all(&pool.list_items(captures))
+            # A closure copies as a tuple of its captures does. For a marker it
+            # is a function value, which has none whatever it captures
+            # (`fn.crossing.fn-value`).
+            .Closure(_, _, _, _, captures, _) if walk == .Copy =>
+                path.enter_all(&pool.list_items(captures))
             .Adt(id, args) =>
                 let .Declared(def) = id else:
                     path.enter_all(&pool.list_items(args))

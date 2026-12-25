@@ -10,6 +10,7 @@
 ## parameters.
 use pkg.check.body.{Ck, Declined, Member}
 use pkg.check.closures.{bounded, wanted}
+use pkg.check.crossing.{crossing_argument, crossing_of, passed}
 use pkg.check.lends.Lent
 use pkg.check.localfn.local_default
 use pkg.check.vararg.vararg
@@ -136,8 +137,14 @@ fn argument(ck: &mut Ck, c: &Member, f: &Formals, k: usize, e: usize) -> Result[
     match &takes:
         .Some(w) if w.scoped && literal => ck.lending = .Some(e)
         _ => pass
+    let crosses: u32? = match crossing_of(&f.sig, k):
+        .Some(x) => .Some(crossing_argument(ck, &x, e)?)
+        .None => .None
     let (r, t) = ck.expr(e, .Some(hint))?
     ck.lending = around
+    match crosses:
+        .Some(marker) => r = passed(ck, marker, (r, t), e)?
+        .None => pass
     if ck.shallow(t) == NEVER || ck.shallow(t) == VOID:
         return .Err("argument without a value")
     match &takes:
