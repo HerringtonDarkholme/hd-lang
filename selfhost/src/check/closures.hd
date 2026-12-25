@@ -37,7 +37,16 @@ use pkg.tir.body.{
     is_const,
 }
 use pkg.tir.builder.SubMark
-use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, C_ROW_ADAPT, C_ROW_SUBSUME, ITEM_REF, READ}
+use pkg.tir.tag.{
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    C_ROW_ADAPT,
+    C_ROW_SUBSUME,
+    C_VARIANCE,
+    ITEM_REF,
+    READ,
+}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, FIXED, NEVER, NO_DEPS, TUPLE, TyData, VOID}
@@ -483,11 +492,10 @@ pub fn fitted(ck: &mut Ck, v: u32, got: u32, want: u32, n: usize) -> Result[u32,
 pub fn adapt_rows(ck: &mut Ck) -> Result[void, Declined]:
     let mut recipes: Map[(u32, u32), u32?] = {}
     for i in 0..ck.b.body.len():
-        if ck.b.body.tags[i] != COERCE:
+        kind := ck.b.body.coercion(i)
+        if kind != C_ROW_SUBSUME && kind != C_VARIANCE:
             continue
         at := usize(ck.b.body.b[i]) + 1
-        if ck.b.body.extra[at] != C_ROW_SUBSUME:
-            continue
         let .Some(got) = ck.b.body.value_ty(ck.b.body.a[i]) else:
             continue
         let (.Fn(_, _, source, _, _, _), .Fn(_, _, target, _, _, _)) = (

@@ -185,3 +185,78 @@ fn is_counted(pool: &Pool, t: u32) -> bool:
     match reference(pool, t):
         .Some((_, counted)) => counted
         .None => false
+
+tests:
+    use pkg.check.alone.judge
+
+    it("lends an argument for its call, and for the use of its result"):
+        judge(
+            [
+                (
+                    "ref.excl.call",
+                    "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := name(&v)\n    v.name = 3\n    *r\n",
+                    "conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.excl.call",
+                    "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := name(&v)\n    n := *r\n    v.name = 3\n    n\n",
+                    "taken",
+                ),
+                (
+                    "ref.excl.call",
+                    "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    r := slot(&mut v)\n    look(&v)\n    *r = 3\n",
+                    "conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.excl.args",
+                    "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    both(&mut v, &v)\n",
+                    "conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.excl.args",
+                    "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    let mut w = User { name: 3, age: 4 }\n    both(&mut v, &w)\n",
+                    "taken",
+                ),
+                (
+                    "ref.excl.args",
+                    "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    parts(&mut v.name, &v.age)\n",
+                    "taken",
+                ),
+                (
+                    "ref.excl.args",
+                    "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    parts(&mut v.name, &v.name)\n",
+                    "conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.excl.args.shared",
+                    "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    after(&v, count(&mut v))\n",
+                    "conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.excl.args.shared",
+                    "fn f() -> void:\n    let mut v = User { name: 1, age: 2 }\n    after(&v, look(&v))\n",
+                    "taken",
+                ),
+                (
+                    "ref.move.reborrow.excl",
+                    "fn f(u: &mut User) -> void:\n    change(u)\n    change(u)\n",
+                    "taken",
+                ),
+            ],
+        )
+
+    it("takes no guard that changes the matched place"):
+        judge(
+            [
+                (
+                    "flow.match.guard.borrow.matched",
+                    "fn clear(m: &mut Maybe[i32]) -> bool:\n    *m = Maybe.None\n    true\n\nfn f(m: Maybe[i32]) -> i32:\n    let mut n = m\n    match n:\n        .Some(x) if clear(&mut n) => x\n        _ => 0\n",
+                    "guard that changes the matched value",
+                ),
+                (
+                    "flow.match.guard.borrow.matched",
+                    "fn some(m: &Maybe[i32]) -> bool:\n    true\n\nfn f(m: Maybe[i32]) -> i32:\n    let mut n = m\n    match n:\n        .Some(x) if some(&n) => x\n        _ => 0\n",
+                    "taken",
+                ),
+            ],
+        )
