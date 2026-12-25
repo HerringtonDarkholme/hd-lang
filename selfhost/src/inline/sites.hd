@@ -7,10 +7,8 @@ use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
 use pkg.inline.args.{
     Origin,
-    captured_read_args,
     fresh_writer_args,
     reference_read_args,
-    weakened_read_args,
     writer_arguments,
     writer_origins,
     writer_uses,
@@ -63,6 +61,9 @@ pub struct Facts:
     arguments: Arguments? = .None
     # Built-once data the caller reads, for forwarders' loans.
     statics: Statics? = .None
+    ## Each local's one store ([`frame_stores`]), for the closures in the
+    ## caller's frame.
+    pub frame: List[u32]? = .None
 
 pub fn facts() -> Facts:
     Facts {}
@@ -196,17 +197,12 @@ fn bind_references[C < RowCost](
     let references: u64 = 0
     let bindings: u64 = 0
     if reads:
-        args |= captured_read_args(b, c)
         references = reference_read_args(b, c)
         facts.need_effects(p, b)
         match &facts.effects:
             .Some(e) =>
-                weakened := weakened_read_args(
-                    b,
-                    c,
-                    fn(b: &Body, i: usize, user: usize) -> bool: e.census.promotable_ref(b, i, user)
-                )
-                bindings = weakened | e.census.lent_shared_args(b, c)
+                args |= e.census.captured_read_args(b, c)
+                bindings = e.census.weakened_read_args(b, c) | e.census.lent_shared_args(b, c)
             .None => pass
     if promote.is_none():
         if !release:

@@ -44,6 +44,7 @@ use pkg.tir.tag.{
 use pkg.tir.topo.view
 use pkg.tir.verify.verify_checked
 use pkg.types.intern.NONE
+use pkg.types.room.make_room
 use pkg.types.pool.{I32, NEVER, VOID}
 
 # What a value comes from: nothing known (`NONE`), a quiet call or
@@ -171,6 +172,7 @@ fn lose_carriers(b: &Body, o: &Origins, carrier: &mut List[bool]) -> void:
         l := usize(lost.pop().unwrap_or(0))
         if carrier[l]:
             carrier[l] = false
+            make_room(&mut lost, fed[l].len())
             lost.append(&mut fed[l])
 
 ## Deletes every quiet call or constructor, as `quiet` says, that no
@@ -212,6 +214,7 @@ pub fn drop_unused(b: &mut Body, quiet: impl Fn(&Body, usize) -> bool) -> bool:
         match local_read(b, i):
             .Some(l) if c.carrier[usize(l)] =>
                 if !replace(&mut wanted[usize(l)], true):
+                    make_room(&mut work, into[usize(l)].len())
                     work.append(&mut into[usize(l)])
             _ => pass
     # Delete what nothing demands: the carriers' values and stores, and

@@ -273,6 +273,12 @@ pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
 pub(crate) fn precompile(wasm: &[u8]) -> Result<Vec<u8>, String> {
     hd_run_wasmtime::precompile(wasm, crate::default_jobs(), false)
 }
+pub(crate) fn precompile_stage(wasm: &[u8], metered: bool) -> Result<Vec<u8>, String> {
+    hd_run_wasmtime::precompile_stage(wasm, crate::default_jobs(), metered)
+}
+pub(crate) fn stage_key(metered: bool) -> Result<hd_base::Hash128, String> {
+    hd_run_wasmtime::stage_key(metered)
+}
 /// A build's release image (#2826): each function whose CLIF the last
 /// build of `out` compiled too takes that build's machine code from the
 /// code cache, so an edit recompiles only the functions it changed.

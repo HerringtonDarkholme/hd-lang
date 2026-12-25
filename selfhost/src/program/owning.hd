@@ -100,7 +100,7 @@ type CallKey = ((u32, u32, u32), (u32, u32, u32, u32))
 
 ## What a callee's summary may decide, by callee.
 struct Callees:
-    calls: *mut Map[CallKey, Kept[OwnCall]]
+    calls: *mut Map[CallKey, Kept[*OwnCall]]
     args: *mut Map[(CallKey, (u32, u32, u32)), Kept[u32]]
     reached: *mut Map[(CallKey, u32), Kept[List[u32]?]]
 
@@ -109,7 +109,7 @@ fn callees() -> Callees:
 
 ## What the stage keeps of types and declarations from one job to the next.
 pub struct OwnTypes:
-    types: *mut Map[u32, Kept[OwnType]]
+    types: *mut Map[u32, Kept[*OwnType]]
     # The parts and the parts of a drop, by type and variant or `NONE`.
     parts: *mut Map[(u32, u32), Kept[(List[u32]?, List[u32]?)]]
     pairs: *mut Map[(u32, u32), Kept[u32]]
@@ -174,17 +174,20 @@ fn words(r: &mut Reader) -> List[u32]?:
     .Some([for _ in 0..r.count() => r.u32()])
 
 impl Owning:
-    fn ty(&self, t: u32) -> OwnType:
+    # A type's record, shared by every question about it.
+    fn ty(&self, t: u32) -> *OwnType:
         # No value, as in `pkg.program.facts.no_value`.
         if t == POISON:
-            return OwnType {
-                drops: .No,
-                copies: .Yes,
-                by_address: .No,
-                own_drop: .No,
-                value: .Uncounted,
-                input: .Uncounted,
-            }
+            return box(
+                OwnType {
+                    drops: .No,
+                    copies: .Yes,
+                    by_address: .No,
+                    own_drop: .No,
+                    value: .Uncounted,
+                    input: .Uncounted,
+                },
+            )
         build := &self.build
         match build.kept(self.kept.types, &t):
             .Some(known) => return known
@@ -192,7 +195,7 @@ impl Owning:
         let mut tables = build.tables()
         let .Some(row) = tables.ty(&*build.pool, &*build.paths, t) else:
             build.decline("a type with no wire form")
-            return OwnType {}
+            return box(OwnType {})
         let (mut r, note) = build.ask("own_type", &tables, &[row])
         let mut out = OwnType { flags: r.u32() }
         out.drops = tri(r.u8())
@@ -212,7 +215,7 @@ impl Owning:
                 if r.u8() != 0:
                     out.empty = .Some([for _ in 0..r.count() => r.u8() != 0])
             .None => build.decline("a type the driver does not know")
-        build.keep(self.kept.types, t, out, &r, note, "a type the driver does not know")
+        build.keep(self.kept.types, t, box(out), &r, note, "a type the driver does not know")
 
     fn has(&self, t: u32, flag: u32) -> bool:
         self.ty(t).flags & flag != 0
@@ -304,7 +307,7 @@ impl Owning:
             out._1 = .Some(r.u64())
         build.keep(self.kept.fields, key, out, &r, note, "a type the driver does not know")
 
-    fn callee(&self, c: &Callee) -> OwnCall:
+    fn callee(&self, c: &Callee) -> *OwnCall:
         build := &self.build
         key := callee_key(c)
         match build.kept(self.callees.calls, &key):
@@ -313,7 +316,7 @@ impl Owning:
         let mut tables = build.tables()
         let .Some(words) = build.callee_words(&mut tables, c) else:
             build.decline("a callee with no wire form")
-            return OwnCall {}
+            return box(OwnCall {})
         let (mut r, note) = build.ask("own_call", &tables, &words)
         let mut out = OwnCall { flags: r.u32() }
         if r.u8() != 0:
@@ -324,7 +327,7 @@ impl Owning:
         external := r.u8() != 0
         parameters := r.u64()
         out.writes = Writes { external, parameters, handles: r.u64() }
-        build.keep(self.callees.calls, key, out, &r, note, "a callee the driver does not know")
+        build.keep(self.callees.calls, key, box(out), &r, note, "a callee the driver does not know")
 
     # The word a question of one argument of `c` gives.
     fn argument(&self, c: &Callee, which: u32, k: usize, n: usize) -> u32:
@@ -627,7 +630,7 @@ impl OwnCx for Owning:
         build.keep(self.callees.reached, key, fields, &r, note, "a callee the driver does not know")
 
     fn struct_fields(&self, ty: u32) -> List[u32]?:
-        self.ty(ty).fields
+        self.ty(ty).fields.clone()
 
     fn parts(&self, ty: u32, variant: u32?) -> List[u32]?:
         self.parts_of(ty, variant)._0
@@ -636,7 +639,7 @@ impl OwnCx for Owning:
         self.parts_of(ty, variant)._1
 
     fn empty_variants(&self, ty: u32) -> List[bool]?:
-        self.ty(ty).empty
+        self.ty(ty).empty.clone()
 
     # The last dereference may be of a shared local reference only when an
     # earlier one, or it, is: the walk ends at the first.

@@ -32,9 +32,19 @@ pub(crate) fn engine_with(
     reuse: bool,
     epochs: bool,
 ) -> Result<WasmtimeEngine, String> {
+    engine_of(jobs, reuse, epochs, false)
+}
+
+fn engine_of(
+    jobs: usize,
+    reuse: bool,
+    epochs: bool,
+    metered: bool,
+) -> Result<WasmtimeEngine, String> {
     let mut config = EngineConfig::pipeline(hd_base::OptLevel::Optimized);
     config.compilation_jobs = jobs;
     config.epochs = epochs;
+    config.metered = metered;
     let mut options = crate::engine::wasmtime_config(config);
     options.compiler_inlining(wasmtime::Inlining::No);
     if reuse {
@@ -54,9 +64,24 @@ pub fn precompile_key(epochs: bool) -> Result<Hash128, String> {
     engine(1, epochs).map(|engine| crate::code_cache::salt(&engine.engine))
 }
 
+/// [`precompile_key`] of a stage's image, whose code counts the
+/// instructions it runs when `metered` (`EngineConfig::metered`).
+pub fn stage_key(metered: bool) -> Result<Hash128, String> {
+    let engine = engine_of(1, false, false, metered)?;
+    Ok(crate::code_cache::salt(&engine.engine))
+}
+
 /// Compiles a release image, without the function cache.
 pub fn precompile(wasm: &[u8], jobs: usize, epochs: bool) -> Result<Vec<u8>, String> {
-    let engine = engine(jobs, epochs)?;
+    precompile_on(&engine(jobs, epochs)?, wasm, jobs)
+}
+
+/// [`precompile`] for a stage's image, of [`stage_key`]'s choice.
+pub fn precompile_stage(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u8>, String> {
+    precompile_on(&engine_of(jobs, false, false, metered)?, wasm, jobs)
+}
+
+fn precompile_on(engine: &WasmtimeEngine, wasm: &[u8], jobs: usize) -> Result<Vec<u8>, String> {
     let _trace = hd_base::trace::span("phase", || {
         format!("wasmtime precompile Speed Yes jobs={jobs}")
     });
@@ -102,13 +127,13 @@ pub fn precompile_reusing(
 pub unsafe fn load(native: &Native) -> Result<(WasmtimeEngine, Module), String> {
     crate::host::start_clock();
     let _trace = hd_base::trace::span("phase", || "wasmtime deserialize native image".into());
-    // An image is a plain run's, or has epoch checks; wasmtime refuses it
-    // in the other's engine, so the second engine is made only for an
-    // image with them.
+    // An image is a plain run's, or has epoch checks, or is a stage's that
+    // counts its work; wasmtime refuses it in another's engine, so the
+    // second and third engines are made only for an image with them.
     let mut first = None;
     let mut loaded = None;
-    for epochs in [false, true] {
-        let engine = engine(1, epochs)?;
+    for (epochs, metered) in [(false, false), (true, false), (false, true)] {
+        let engine = engine_of(1, false, epochs, metered)?;
         // SAFETY: the caller chose this native-code artifact, or hd produced
         // it. The open handle is the same file that supplied its metadata;
         // build/install publish new files instead of rewriting mapped images.

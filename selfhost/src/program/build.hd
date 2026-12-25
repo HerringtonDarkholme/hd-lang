@@ -47,9 +47,9 @@ pub struct Build:
     # The types the driver and this instance told each other.
     pub told: *mut Told
     asker: *mut dyn Asker
-    types: *mut Map[u32, Kept[TypeFacts]]
+    types: *mut Map[u32, Kept[*TypeFacts]]
     parts: *mut Map[(u32, u32, u32), Kept[u32]]
-    items: *mut Map[u32, Kept[ItemFacts]]
+    items: *mut Map[u32, Kept[*ItemFacts]]
     calls: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[CallFacts]]
     # The item `std`'s `Buffer` is, once asked.
     buffer: *mut (u32?)
@@ -207,28 +207,29 @@ impl Build:
         self.used(note)
         (r, note)
 
-    pub fn ty(&self, t: u32) -> TypeFacts:
+    ## A type's record, shared by every question about it.
+    pub fn ty(&self, t: u32) -> *TypeFacts:
         if t == POISON:
-            return no_value()
+            return box(no_value())
         let mut types = self.types
         match types.get(&t):
             .Some(known) =>
                 self.used(known.note)
-                return known.value.clone()
+                return known.value
             .None => pass
         let mut tables = self.tables()
         let .Some(row) = tables.ty(&*self.pool, &*self.paths, t) else:
             self.decline("a type with no wire form")
-            return unknown_type()
+            return box(unknown_type())
         let (mut r, note) = self.ask("type", &tables, &[row])
         let mut pool = self.pool
         let mut paths = self.paths
         let mut told = self.told
-        found := read_type(&mut r, &mut *pool, &mut *paths, &mut *told)
+        let found: *TypeFacts = box(read_type(&mut r, &mut *pool, &mut *paths, &mut *told))
         if !r.ok():
             self.decline("a type the driver does not know")
-            return unknown_type()
-        types[t] = Kept { value: found.clone(), note }
+            return box(unknown_type())
+        types[t] = Kept { value: found, note }
         found
 
     ## The type of field `field` of `t`, at `variant` or `NONE`, else `NONE`.
@@ -261,12 +262,12 @@ impl Build:
             .Some(tables) => tables.ty(r.u32()).unwrap_or(NONE)
             .None => NONE
 
-    pub fn item(&self, def: u32) -> ItemFacts:
+    pub fn item(&self, def: u32) -> *ItemFacts:
         let mut items = self.items
         match items.get(&def):
             .Some(known) =>
                 self.used(known.note)
-                return known.value.clone()
+                return known.value
             .None => pass
         let mut tables = self.tables()
         row := tables.def(&*self.paths, def)
@@ -274,11 +275,11 @@ impl Build:
         let mut pool = self.pool
         let mut paths = self.paths
         let mut told = self.told
-        found := read_item(&mut r, &mut *pool, &mut *paths, &mut *told)
+        let found: *ItemFacts = box(read_item(&mut r, &mut *pool, &mut *paths, &mut *told))
         if !r.ok():
             self.decline("an item the driver does not know")
-            return unknown_item()
-        items[def] = Kept { value: found.clone(), note }
+            return box(unknown_item())
+        items[def] = Kept { value: found, note }
         found
 
     pub fn call(&self, c: &Callee) -> CallFacts:
@@ -287,7 +288,7 @@ impl Build:
         match calls.get(&key):
             .Some(known) =>
                 self.used(known.note)
-                return known.value.clone()
+                return known.value
             .None => pass
         let mut tables = self.tables()
         let .Some(words) = self.callee_words(&mut tables, c) else:

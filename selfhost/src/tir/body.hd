@@ -451,9 +451,10 @@ impl Body:
 
     ## The kind word of `Coerce` `i`'s record, `NONE` for another tag.
     pub fn coercion(&self, i: usize) -> u32:
-        if self.tags.get(i) != .Some(COERCE):
+        if i >= self.tags.len() || self.tags[i] != COERCE:
             return NONE
-        self.at(usize(self.b[i]) + 1).unwrap_or(NONE)
+        at := usize(self.b[i]) + 1
+        if at < self.extra.len(): self.extra[at] else: NONE
 
     ## Whether `i` is a `Coerce` that keeps its operand's values.
     pub fn same_value_coercion(&self, i: usize) -> bool:

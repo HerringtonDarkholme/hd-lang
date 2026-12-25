@@ -11,6 +11,7 @@ pub use self.{
     pool,
     projection,
     replay,
+    room,
     sealed,
     show,
     solve_replay,

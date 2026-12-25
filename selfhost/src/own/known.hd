@@ -39,6 +39,7 @@ use pkg.tir.splice.{Edits, Insert}
 use pkg.tir.tag.{BLOCK, BOX, DROP, IF, MATCH, READ, REF, RELEASE, STORE, SWITCH_INT, SWITCH_TAG}
 use pkg.tir.topo.{Topology, is_await, view}
 use pkg.types.intern.NONE
+use pkg.types.room.make_room
 use pkg.types.pool.{NEVER, VOID}
 
 # A whole-local drop after a branch, and the normal arm that may need it. A
@@ -425,6 +426,7 @@ impl Known:
             return
         if self.out_at[usize(x)] == NONE:
             self.out_at[usize(x)] = word(self.outs.len())
+            make_room(&mut self.outs, 2 * words)
             self.outs.resize(self.outs.len() + 2 * words, 0)
             self.ways.push((x, self.sub))
         at := usize(self.out_at[usize(x)])
@@ -477,6 +479,7 @@ impl Known:
         if is_await(tag):
             if self.susp_at[i] == NONE:
                 self.susp_at[i] = word(self.susp.len())
+                make_room(&mut self.susp, s.words)
                 self.susp.resize(self.susp.len() + s.words, 0)
                 self.points.push(x)
             at := usize(self.susp_at[i])

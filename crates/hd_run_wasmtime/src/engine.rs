@@ -30,6 +30,10 @@ pub struct EngineConfig {
     /// an engine of the same choice: it is part of the engine's key and of
     /// wasmtime's compatibility hash, which keys every image.
     pub epochs: bool,
+    /// Whether compiled code counts the instructions it runs
+    /// (`Config::consume_fuel`), so that a stage's work can be reported
+    /// (`HD_WORK`'s `stage_fuel`). It is part of the same hash.
+    pub metered: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -57,6 +61,7 @@ impl EngineConfig {
             // frames grow, so deep recursion costs nothing until it runs.
             max_wasm_stack: 16 << 20,
             epochs: true,
+            metered: false,
         }
     }
 }
@@ -344,6 +349,7 @@ pub fn wasmtime_config(config: EngineConfig) -> wasmtime::Config {
         // not the proposal is on, so this changes no machine code.
         .wasm_tail_call(true)
         .epoch_interruption(config.epochs)
+        .consume_fuel(config.metered)
         // Guest faults use signal handlers on macOS too, as on Linux. The
         // Mach-port handler thread aborts the process when any handled
         // signal (tokio's SIGCHLD for `Process.run!`, Ctrl-C) lands on it

@@ -256,6 +256,10 @@ impl[T] List[T]:
     ## Makes room for `additional` more elements, so that many pushes cause no
     ## regrowth.
     ##
+    ## A list that must grow at least doubles, so growing it a few elements at
+    ## a time takes O(1) amortized time an element. For exact room, start with
+    ## [`List.with_capacity`].
+    ##
     ## # Examples
     ##
     ## ```hd
@@ -267,7 +271,7 @@ impl[T] List[T]:
     pub fn reserve(&mut self, additional: usize) -> void:
         minimum := collection_capacity_sum(self.len, additional)
         if minimum > self.capacity():
-            self.buffer.grow(minimum)
+            self.buffer.grow(growth_capacity(self.capacity(), minimum))
 
     ## Adds every item of `other` at the end of the list, in order.
     ##

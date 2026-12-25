@@ -17,7 +17,7 @@ use std.collections.Set
 use std.mem.replace
 use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
-use pkg.inline.args.{known_value, suspends as awaits, value_sets}
+use pkg.inline.args.{known_value, value_sets}
 use pkg.inline.callee.{
     Instantiated,
     KnownClosure,
@@ -70,6 +70,7 @@ use pkg.mono.folds.{
 }
 use pkg.mono.stable.stable
 use pkg.mono.value.Value
+use pkg.own.promote.suspends as awaits
 use pkg.tir.body.{Body, KIND_FN, word}
 use pkg.tir.facts.{call_lends, local_in_place, params}
 use pkg.tir.rechoose.rechoose
@@ -476,7 +477,7 @@ impl[C < RowCost] Inliner[C]:
         # A known closure's call is a direct call of its code, copied here,
         # as LLVM copies a callee's direct calls before its callers ask.
         let closure: KnownClosure? = if release && lifted.is_none() && b.tags[c] == CALL_VALUE:
-            closure_call(&self.policy, pool, b, c)
+            closure_call(&self.policy, pool, b, &mut round.facts.frame, c)
         else:
             .None
         let form: Form = .Item

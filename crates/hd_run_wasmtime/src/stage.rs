@@ -319,6 +319,10 @@ impl Core {
         });
         let mut store = crate::new_store(&self.engine.engine, host, self.engine.config.epochs)
             .map_err(|e| format!("{e:?}"))?;
+        let metered = self.engine.config.metered;
+        if metered {
+            store.set_fuel(u64::MAX).map_err(|e| format!("{e:#}"))?;
+        }
         let instance = match &self.linked {
             Linked::Shared(pre) => pre.instantiate(&mut store),
             Linked::Heap(linker) => {
@@ -344,6 +348,10 @@ impl Core {
             RunEnd::Exit(0) => hd_run::drive(&mut inst, usize::MAX),
             other => other,
         };
+        if metered {
+            let left = inst.store.get_fuel().map_err(|e| format!("{e:#}"))?;
+            hd_base::work::add(hd_base::work::Counter::StageFuel, u64::MAX - left);
+        }
         // Its end flushes the output the stage held.
         drop(inst);
         let run_ns = elapsed(started) - start_ns;

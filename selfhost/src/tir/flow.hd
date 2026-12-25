@@ -32,6 +32,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.{Topology, halts, is_await, runs_blocks}
 use pkg.types.intern.NONE
+use pkg.types.room.make_room
 
 ## Bitset states of `words` words each in one arena, by start offset,
 ## allocated and freed last in, first out.
@@ -57,6 +58,7 @@ impl BitArena:
     pub fn alloc(&mut self) -> usize:
         self.work += self.words
         at := self.cells.len()
+        make_room(&mut self.cells, self.words)
         self.cells.resize(at + self.words, 0)
         at
 
@@ -1007,6 +1009,7 @@ fn inst[A < Forward](
         for _ in 1..n:
             _ := s.arena.alloc()
         hit := s.hit.len()
+        make_room(&mut s.hit, n - 1)
         s.hit.resize(hit + n - 1, false)
         s.arms.push((arms, n - 1))
         tasks.push(.MatchStart(Arms { x, st, first, saved, arms, hit, next: 0, falls: false }))

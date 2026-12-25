@@ -224,10 +224,17 @@ impl Worklist:
     pub fn grew(&mut self, kind: u32, index: usize) -> void:
         key := self.key(kind, index)
         for k in 0..self.readers[key].len():
-            i := self.readers[key][k]
-            if !self.pending[usize(i)]:
-                self.pending[usize(i)] = true
-                self.queue.push(i)
+            self.queue_up(self.readers[key][k])
+
+    ## Queues every transfer.
+    pub fn wake(&mut self) -> void:
+        for i in 0..self.n:
+            self.queue_up(u32(i))
+
+    fn queue_up(&mut self, i: u32) -> void:
+        if !self.pending[usize(i)]:
+            self.pending[usize(i)] = true
+            self.queue.push(i)
 
     ## The next transfer to run; the run is over when there is none.
     pub fn next(&mut self) -> usize?:

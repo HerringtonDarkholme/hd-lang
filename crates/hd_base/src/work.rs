@@ -79,6 +79,7 @@ counters! {
     StageBodies = "stage_bodies",
     StageCopies = "stage_copies",
     StageCopiedBytes = "stage_copied_bytes",
+    StageFuel = "stage_fuel",
     StageParses = "stage_parses",
     StageKeyBytes = "stage_key_bytes",
 }
@@ -100,6 +101,12 @@ pub fn start() {
         count.store(0, Ordering::Relaxed);
     }
     ON.store(true, Ordering::Relaxed);
+}
+
+/// Whether the signal is on.
+#[must_use]
+pub fn on() -> bool {
+    ON.load(Ordering::Relaxed)
 }
 
 /// Runs `f` with the signal off, then restores it: work that is not a

@@ -35,6 +35,7 @@ use pkg.types.pool.{
     inputs_from_bits,
     inputs_word,
 }
+use pkg.types.room.make_room
 
 ## Reads little-endian fields and never panics (`hd_base::wire::Reader`): a
 ## read past the end yields zeros and marks the reader bad, which the
@@ -452,6 +453,7 @@ impl TableWriter:
     ## the range is kept across them.
     fn reserve_words(&mut self, len: usize) -> usize:
         start := self.ty_words.len()
+        make_room(&mut self.ty_words, len)
         self.ty_words.resize(start + len, 0)
         start
 

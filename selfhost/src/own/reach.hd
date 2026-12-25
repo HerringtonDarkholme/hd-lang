@@ -8,7 +8,10 @@
 ##
 ## Cost: a worklist over the body's transfers. A fact only grows, by at
 ## most one bit per candidate, and each growth runs only the transfers
-## that read it. A fact keeps only its nonzero words.
+## that read it. A fact keeps only its nonzero words. A body whose one local
+## may hold a reference to each of `n` others, as a writer that is lent every
+## field of a wide record, still costs `n` sets of `n`, as in any solver
+## that propagates whole sets.
 use pkg.own.addresses.{Addresses, address_read, addresses, holds, no_addresses, raw_address}
 use pkg.own.cx.OwnCx
 use pkg.own.origins.{
@@ -76,6 +79,10 @@ pub struct Reach:
     # The candidates no slot of which holds what a store through a pointer
     # writes.
     inert: Origins = NOWHERE
+    # The inert candidates that hold nothing yet, which `holdings` passes
+    # over a word at a time: a call that takes `n` plain values asks none of
+    # them what it holds.
+    quiet: Origins = NOWHERE
     ## The candidates found frame locals.
     pub frame: Origins = NOWHERE
     ## Projected places for a field-liveness query, as (local, place word).
@@ -159,6 +166,12 @@ impl Reach:
         column[index] = column[index].with(more)
         if self.work.on:
             self.work.grew(kind, index)
+        if kind == F_HELD && self.bit[index].meets(&self.quiet):
+            # Whoever passed it over read nothing of it, so all run again.
+            # A type that can hold no reference is not stored one.
+            self.quiet = self.quiet.without(&self.bit[index])
+            if self.work.on:
+                self.work.wake()
         true
 
     # Lets `more` escape; whether the set grew.
@@ -189,7 +202,7 @@ impl Reach:
     # What the candidates `m` hold.
     fn holdings(&self, m: &Origins) -> Origins:
         let mut out = NOWHERE
-        for k in m.bits():
+        for k in m.without(&self.quiet).bits():
             c := self.cands.get(k).unwrap_or(NONE)
             if c != NONE:
                 out = out.with(self.fact(F_HELD, usize(c)))
@@ -349,6 +362,7 @@ impl Reach:
             if l >= self.at.places.len() || self.at.places[l].is_empty():
                 inert.push(k)
         self.inert = origins_of(&inert)
+        self.quiet = self.inert
 
     # Whether argument `k` of call `i` lends its own reference to the
     # call's result: `.None` when the checker gave the result no rows. A

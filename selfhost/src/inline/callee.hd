@@ -115,11 +115,13 @@ pub fn lifted_call[C < RowCost](
 ## and captures only numbers, `bool`s and `char`s, by value, or through a
 ## cell the copy writes as the code would (#3141). A call through a
 ## reference passes no value the copy could read captures from, so it
-## copies only a closure with none.
+## copies only a closure with none. `frame` holds the caller's
+## [`frame_stores`] once a call asked.
 pub fn closure_call[C < RowCost](
     p: &Policy[C],
     pool: *mut Pool,
     b: &Body,
+    frame: &mut (List[u32]?),
     c: usize,
 ) -> KnownClosure?:
     if b.tags[c] != CALL_VALUE || !no_providers(b, c):
@@ -139,7 +141,10 @@ pub fn closure_call[C < RowCost](
     for t in &captures:
         if !is_scalar(pool, *t):
             return .None
-    if !captures.is_empty() && (through_ref || (p.env.closure_shares(ty) && !in_frame(b, c))):
+    if (
+        !captures.is_empty()
+        && (through_ref || (p.env.closure_shares(ty) && !in_frame(b, frame, c)))
+    ):
         return .None
     match pool.get(sig):
         .Fn(_, _, _, suspends, _, _) if !suspends => .Some(KnownClosure { ty, item, captures })

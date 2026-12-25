@@ -648,12 +648,15 @@ fn chains(b: &Body, t: &mut Moves) -> void:
                     row = other
                     continue
                 if row != 0:
-                    ends.append(&mut t.end_rows[usize(row)].clone())
+                    for end in &t.end_rows[usize(row)]:
+                        ends.push(*end)
                     row = 0
-                ends.append(&mut t.end_rows[usize(other)].clone())
+                for end in &t.end_rows[usize(other)]:
+                    ends.push(*end)
         if !ends.is_empty():
             if row != 0:
-                ends.append(&mut t.end_rows[usize(row)].clone())
+                for end in &t.end_rows[usize(row)]:
+                    ends.push(*end)
             t.work += ends.len()
             ends.sort()
             ends.dedup()

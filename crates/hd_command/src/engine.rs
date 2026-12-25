@@ -1050,16 +1050,18 @@ pub(crate) fn stage_image_key() -> Result<hd_base::Hash128, String> {
     if STAGES_ON_NODE {
         return Ok(hd_base::hash128(b"stage-wasm-v1"));
     }
-    native_key(false)
+    wasmtime::stage_key(hd_base::work::on())
 }
 
-/// The image of a stage's module, of key `key`. cost: one native compile,
+/// The image of a stage's module, of key `key`: under `HD_WORK`, one whose
+/// code counts the instructions it runs. cost: one native compile,
 /// or on Node one copy.
 pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
     if STAGES_ON_NODE {
         return Ok(wasm.to_vec());
     }
-    precompile(wasm).and_then(|native| hd_run::artifact::encode(native, wasm, key))
+    wasmtime::precompile_stage(wasm, hd_base::work::on())
+        .and_then(|native| hd_run::artifact::encode(native, wasm, key))
 }
 
 /// Whether `path`, which its key names, is the whole image of `key`. A
