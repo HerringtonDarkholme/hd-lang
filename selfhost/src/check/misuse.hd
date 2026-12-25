@@ -304,24 +304,11 @@ fn mentions(pool: &Pool, t: u32, def: u32) -> bool:
             _ => pool.children(at, &mut work)
     false
 
-## Whether `t` is the type that a template of `by Structure` stands for,
-## whose structure gives it methods that no bound names
-## (`annot.template.structure`).
-pub fn is_templated(ck: &Ck, t: u32) -> bool:
-    let .Param(owner, 0) = ck.names.pool.get(t) else:
-        return false
-    match ck.m.u.item(owner):
-        .Some(item) =>
-            match &item.data:
-                .Impl(data) => [TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE].contains(&data.kind)
-                _ => false
-        .None => false
-
 ## Whether a failed proof about `t` is of the type itself: neither a part of
 ## it nor an error's bound can be the cause.
 pub fn plainly(ck: &Ck, t: u32) -> bool:
     match ck.names.pool.get(t):
-        .Param(_, _) => !ck.m.bounds.is_broken(t) && !is_templated(ck, t)
+        .Param(_, _) => !ck.m.bounds.is_broken(t)
         .Prim(_) => t != NEVER && t != VOID && t != POISON
         .Adt(_, args) => ck.names.pool.list_len(args) == 0
         _ => false

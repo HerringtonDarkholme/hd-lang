@@ -42,8 +42,7 @@ pub let UNPROVED: Declined = "goal with no one proof"
 pub fn prove(ck: &mut Ck, goal: TraitRef) -> Result[Proved, Declined]:
     match judge(ck, goal)?:
         .Proves(p) =>
-            if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
-                return .Err(UNPROVED)
+            _ := ck.infer.unify_batch(&mut ck.names.pool, &p.learned)
             .Ok(p)
         _ => .Err(proofless(ck, goal))
 
@@ -191,8 +190,7 @@ pub fn choose(ck: &mut Ck, goal: TraitRef) -> Result[(u32, u32), Declined]:
             choice = p.choice
         .Waits(some) => learned = some
         _ => return .Err(proofless(ck, goal))
-    if ck.infer.unify_batch(&mut ck.names.pool, &learned).is_some():
-        return .Err(UNPROVED)
+    _ := ck.infer.unify_batch(&mut ck.names.pool, &learned)
     .Ok(choice)
 
 ## [`choose`] for the form at `n`, which needs `goal`: a trait that the type
@@ -208,8 +206,7 @@ pub fn required(ck: &mut Ck, goal: TraitRef, n: usize) -> Result[(u32, u32), Dec
 pub fn lacking(ck: &mut Ck, goal: TraitRef, n: usize) -> Result[Declined, Declined]:
     if goal_in_error(ck, goal):
         return .Ok(REPORTED)
-    if ck.names.pool.has_opaque(goal.self_ty):
-        return .Ok(UNPROVED)
+    ck.m.bounds.assume_opaque(goal.self_ty)
     match judge(ck, goal)?:
         .Fails(leaf, true) => derived_lacks(ck, leaf, n)
         .Fails(leaf, false) =>
@@ -222,7 +219,7 @@ pub fn lacking(ck: &mut Ck, goal: TraitRef, n: usize) -> Result[Declined, Declin
             )]
             said := TraitRef { ...goal, args: ck.names.pool.list(&args) }
             report(ck, "unsatisfied-trait-bound", n, lacks(ck, said, leaf))
-        _ => return .Ok(UNPROVED)
+        _ => return .Ok(proofless(ck, goal))
     .Ok(REPORTED)
 
 ## Reports at `n` that a derived implementation needs the bound `leaf` of one
@@ -278,7 +275,7 @@ fn in_param(ck: &Ck, goal: TraitRef) -> bool:
     pool.has_param(goal.self_ty) || pool.has_param(goal.args)
 
 ## What the solver says of `goal`, whose types are solved as far as they
-## are known. Nothing is learned.
+## are known. Nothing is learned, but all that a proof teaches can be.
 pub fn judge(ck: &mut Ck, goal: TraitRef) -> Result[Found, Declined]:
     ck.assume()
     let of = goal
@@ -292,7 +289,19 @@ pub fn judge(ck: &mut Ck, goal: TraitRef) -> Result[Found, Declined]:
         .Deep =>
             too_deep(ck, of)
             .Err(REPORTED)
+        # The solver takes a number's open type for any type.
+        .Proves(p) if !teaches(ck, &p.learned) => .Ok(.Fails(of, false))
+        .Waits(learned) if !teaches(ck, &learned) => .Ok(.Fails(of, false))
         found => .Ok(found)
+
+# Whether the open types can be what `learned` gives them.
+fn teaches(ck: &mut Ck, learned: &List[(u32, u32)]) -> bool:
+    if learned.is_empty():
+        return true
+    mark := ck.infer.snapshot()
+    failed := ck.infer.unify_batch(&mut ck.names.pool, learned)
+    ck.infer.rollback(mark)
+    failed.is_none()
 
 ## Reports the goal `of`, whose proof nests too many bounds, once a use, at the
 ## expression being checked (`trait.bound.depth.limit`).
@@ -608,3 +617,15 @@ tests:
     it("refuses a goal of a type that an implementation in error may give any trait"):
         source := "struct P:\n    n: i32\n\nimpl Lost for P:\n    fn f(&self) -> i32: 1\n\nfn same[T < Eq](a: T) -> T: a\n\nfn f(p: P) -> void:\n    let a: bool = 3\n    _ := same(p)\n    let b: bool = p == p\n    let c: bool = 3\n"
         assert_equal(told([], source), "10 type-mismatch")
+
+    it("proves nothing that an open type cannot be"):
+        head := "trait Of[A]:\n    fn of(&self, a: A) -> i32\n\nstruct S:\n    pass\n\nimpl Of[string] for S:\n    fn of(&self, a: string) -> i32: 1\n\nfn need[A, T < Of[A]](t: T, a: A) -> i32: 1\n\nfn same[T < Of[string]](t: T) -> void: pass\n\n"
+        for (body, says) in [
+            # `types.literal.int-not-float`
+            ("fn f() -> i32: need(S {}, 1)", "14 unsatisfied-trait-bound"),
+            ("fn f() -> i32: need(S {}, \"a\")", ""),
+            ("fn f() -> i32: need(1, \"a\")", "14 unsatisfied-trait-bound"),
+            ("fn f() -> void:\n    for x in 1: pass", "15 unsatisfied-trait-bound"),
+            ("fn op() -> impl Of[string]: S {}\n\nfn f() -> i32: op().lost()", "16 unknown-method"),
+        ]:
+            assert_equal(told([], "${head}$body\n"), says, reason=body)

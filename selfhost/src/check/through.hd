@@ -6,7 +6,7 @@
 ## declares a method of the name.
 use pkg.check.body.{Ck, Declined, Member, Through, Value}
 use pkg.check.bounds.{CHOICE_IMPL, CHOICE_TRAIT_VALUE}
-use pkg.check.goals.{choose, judge, trait_vars}
+use pkg.check.goals.{choose, judge, proofless, trait_vars}
 use pkg.check.methods.ambiguous
 use pkg.types.canon.TraitRef
 use pkg.types.unify.GENERAL
@@ -38,13 +38,17 @@ pub fn own_method(ck: &mut Ck, t: u32, name: u32, by_value: bool) -> Result[Memb
                     _ => return .Err("method of a reference no one proof gives")
             .Proves(_) => pass
             _ if applying(ck, trait_, t)?.is_some_and(fn(all): all.is_empty()) => continue
-            _ => return .Err("method of a reference no one proof gives")
+            # The arguments of the call, or what is open of `t`, tell which.
+            .Waits(_) => pass
+            _ =>
+                goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) }
+                return .Err(proofless(ck, goal))
         match &found:
             .Some(first) => return .Err(ambiguous(ck, t, &[first.owner, trait_], name, ck.at)?)
             .None => pass
         let (choice, value) = match written:
             .Some(def) => (CHOICE_IMPL, def)
-            .None if !vars.is_empty() =>
+            .None if !vars.is_empty() || ck.names.pool.has_infer(t) =>
                 # The one implementation that fits fixes the trait's arguments.
                 choose(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) })?
             .None => ck.chosen_for(t, trait_).ok_or("method of an unproved trait")?
@@ -259,8 +263,8 @@ fn made() -> *Low: box(Low { n: 1 })
     it("leaves out an implementation for a reference whose bounds fail"):
         for (small, says) in [
             ("i64", "taken"),
-            # Either of the two may hold the method, which the key tells.
-            ("Bag", "method of a reference no one proof gives"),
+            # The key tells which of the two has the method.
+            ("Bag", "taken"),
         ]:
             source := """trait Small:
     fn small(&self) -> i64

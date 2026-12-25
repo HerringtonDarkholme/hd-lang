@@ -12,7 +12,7 @@ use pkg.check.report.{mismatch, need_known, no_common_type, spoiled, wrong_value
 use pkg.check.bounds.{CHOICE_IMPL, Head}
 use pkg.check.body.{Ck, Declined, Joined, Spot, Value}
 use pkg.check.closures.union_rows
-use pkg.check.goals.{UNPROVED, choose, judge, matched, proofless, trait_call, waits}
+use pkg.check.goals.{choose, judge, matched, proofless, trait_call, waits}
 use pkg.check.iterate.iterate
 use pkg.check.lends.Lent
 use pkg.syntax.kind.{COMPREHENSION_FOR, COMPREHENSION_IF, MAP_ENTRY}
@@ -146,8 +146,7 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
         .Waits(some) => some
         .Fails(_, _) => []
         _ => return .Err(proofless(ck, goal))
-    if ck.infer.unify_batch(&mut ck.names.pool, &learned).is_some():
-        return .Err(UNPROVED)
+    _ := ck.infer.unify_batch(&mut ck.names.pool, &learned)
     # `expr.list.spread.type`
     told := match ck.names.pool.get(item):
         .Infer(v) =>

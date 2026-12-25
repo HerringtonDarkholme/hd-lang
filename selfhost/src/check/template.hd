@@ -26,7 +26,7 @@ tests:
         for (line, beside, says) in [
             ("self.x", "", "unknown-field"),
             ("self.only()", only, "unknown-method"),
-            ("self.tag()", tag, "goal with no one proof"),
+            ("self.tag()", tag, "unknown-method"),
             (
                 "if *self == *self: 1 else: 2",
                 "impl Eq for Point:\n    fn eq(&self, other: &Point) -> bool: true\n",

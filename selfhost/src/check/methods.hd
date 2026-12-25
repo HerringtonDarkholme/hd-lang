@@ -4,18 +4,15 @@
 ## Cost: one solve for each trait in scope that declares the name.
 use std.collections.Set
 use pkg.check.body.{ABSENT, Ck, Declined, Member}
-use pkg.check.goals.{judge, trait_vars}
+use pkg.check.goals.{judge, proofless, trait_vars}
 use pkg.check.misuse.lookable
-use pkg.check.report.{REPORTED, report, shown}
+use pkg.check.report.{REPORTED, meet_declared, report, shown}
 use pkg.syntax.kind.PATH_EXPR
 use pkg.types.canon.TraitRef
 use pkg.types.impls.HeadKey
 use pkg.types.pool.{F64, I32, POISON, U32}
 use pkg.types.solver.variables
 use pkg.types.unify.GENERAL
-
-# Why a call of an opaque type's method is left to Rust.
-let OPAQUE: string = "method of an opaque type"
 
 ## The one of `found`, traits in scope with their methods, that the solved
 ## type `t` implements. A trait that the port cannot decide leaves the call to
@@ -103,14 +100,15 @@ pub fn opaque_method(ck: &mut Ck, t: u32, bound: u32, name: u32) -> Result[Decli
     ck.assume()
     ck.m.bounds.add_bound(t, bound)
     if ck.m.bounds.breaks():
-        return .Ok(OPAQUE)
+        meet_declared(ck)
+        return .Ok(REPORTED)
     for (trait_, _) in ck.traits_with(name):
         let .Some(vars) = trait_vars(ck, trait_) else:
-            return .Ok(OPAQUE)
-        args := ck.names.pool.list(&vars)
-        match judge(ck, TraitRef { trait_, self_ty: t, args })?:
+            return .Ok("trait in scope that cannot be read")
+        goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) }
+        match judge(ck, goal)?:
             .Fails(_, _) => pass
-            _ => return .Ok(OPAQUE)
+            _ => return .Ok(proofless(ck, goal))
     .Ok(ABSENT)
 
 ## The method `sym` that an implementation over a family of numbers, such as

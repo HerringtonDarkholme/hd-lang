@@ -21,7 +21,7 @@ use pkg.check.deps.escape.{
     holds_local_ref,
     message,
 }
-use pkg.check.goals.judge
+use pkg.check.goals.{judge, proofless}
 use pkg.check.report.{position, report, shown, soften}
 use pkg.syntax.kind.{
     ARGUMENT,
@@ -255,10 +255,11 @@ fn meets_static(ck: &mut Ck, t: u32) -> Result[bool, Declined]:
     ck.assume()
     if ck.m.bounds.holds(t, ck.names.pool.bare_trait(static_)):
         return .Ok(true)
-    match judge(ck, TraitRef { trait_: static_, self_ty: t, args: EMPTY_LIST })?:
+    goal := TraitRef { trait_: static_, self_ty: t, args: EMPTY_LIST }
+    match judge(ck, goal)?:
         .Fails(_, _) => .Ok(false)
         .Proves(_) => .Ok(true)
-        _ => .Err("capture of a parameter's value")
+        _ => .Err(proofless(ck, goal))
 
 ## Whether the type `t` that a call gives a parameter bounded by `'static`
 ## meets it (`ref.generic.static`), as far as a type says: a local reference

@@ -25,7 +25,7 @@ use pkg.check.bounds.CHOICE_BUILTIN
 use pkg.check.comprehend.Builder
 use pkg.check.cover.check_for
 use pkg.check.decide.{Arm, Part, Pattern}
-use pkg.check.goals.{UNPROVED, judge, projected, trait_call}
+use pkg.check.goals.{judge, projected, trait_call}
 use pkg.syntax.kind.{ELSE_CLAUSE, LITERAL_EXPR, PAREN_EXPR}
 use pkg.syntax.token.{DOT_DOT, DOT_DOT_EQ, KW_TRUE}
 use pkg.tir.body.{Callee, L_ASSIGNED, Providers, READ_COPY, READ_USE}
@@ -127,8 +127,7 @@ fn iterator_item(ck: &mut Ck, t: u32) -> Result[Cursor, Declined]:
     }
     match judge(ck, goal)?:
         .Proves(p) =>
-            if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
-                return .Err(UNPROVED)
+            _ := ck.infer.unify_batch(&mut ck.names.pool, &p.learned)
             .Ok(.Item(ck.infer.resolve(&mut ck.names.pool, item)))
         .Fails(_, _) => .Ok(.None)
         .Waits(_) => .Ok(.Waits)
