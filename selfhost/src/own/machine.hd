@@ -74,6 +74,7 @@ use pkg.tir.tag.{
     DROP,
     FLAG_CLEAR,
     FLAG_SET,
+    GUARD,
     HOLE,
     IF,
     IS,
@@ -85,6 +86,7 @@ use pkg.tir.tag.{
     LOAN_CLOSE,
     LOAN_END,
     LOOP,
+    MATCH,
     NEW_STRUCT,
     NEW_TUPLE,
     NEW_VARIANT,
@@ -107,6 +109,7 @@ use pkg.tir.tag.{
     SWITCH_INT,
     SWITCH_TAG,
     TAG_NAMES,
+    TO_ARM,
     UNREACHABLE,
     VECTOR,
     WITH,
@@ -148,6 +151,8 @@ enum End:
     Falls
     Leaves(label: u32, value: Held)
     Again(label: u32)
+    # A decision's leaf, for its match's arm.
+    Arm(k: u32)
     Returns(value: Held)
 
 impl End:
@@ -749,6 +754,20 @@ impl['a] Machine['a]:
             return self.within(x, w)
         if tag == SWITCH_TAG || tag == SWITCH_INT:
             return self.switch(x, tag == SWITCH_TAG)
+        if tag == MATCH:
+            blocks := b.record(w)
+            let (end, held) = self.block(blocks[0])?
+            match end:
+                .Arm(k) => return self.within(x, blocks[1 + usize(k)])
+                _ => return .Ok((end, held))
+        if tag == GUARD:
+            let (end, held) = self.block(a)?
+            if !end.falls():
+                return .Ok((end, held))
+            on := self.known(&held).unwrap_or(self.pick(2) == 1)
+            return self.within(x, b.record(w)[if on: 0usize else: 1])
+        if tag == TO_ARM:
+            return .Ok((.Arm(a), .Plain))
         if tag == BREAK:
             return .Ok((.Leaves(a, self.value(w)), .Plain))
         if tag == CONTINUE:

@@ -9,7 +9,7 @@ use pkg.own.machine.run_path
 use pkg.own.run.run
 use pkg.own.shape.is_borrow
 use pkg.own.test_cx.TestCx
-use pkg.tir.body.{BARE_LOCAL, Body, READ_COPY, REF_LOCAL, word}
+use pkg.tir.body.{BARE_LOCAL, Body, Proj, READ_BORROW, READ_COPY, REF_LOCAL, word}
 use pkg.tir.owned.verify.each_rule
 use pkg.tir.tag.{
     BLOCK,
@@ -18,6 +18,8 @@ use pkg.tir.tag.{
     DROP,
     IF,
     LOOP,
+    MATCH,
+    NEW_VARIANT,
     OPS_A,
     OP_PLACE,
     READ,
@@ -26,6 +28,8 @@ use pkg.tir.tag.{
     RELEASE,
     RETAIN,
     RETURN,
+    SWITCH_TAG,
+    TO_ARM,
 }
 use pkg.tir.splice.push_record
 use pkg.types.intern.NONE
@@ -39,7 +43,8 @@ let WRITES: u32 = 22
 
 ## The types of the programs, in a pool, and the facts about them: a struct
 ## of two strings; one with a `Drop` of its own; a struct that holds one and
-## a string; and local references to a string and to a pair.
+## a string; local references to a string and to a pair; counted ones;
+## and an enum that holds a string, a pair or nothing.
 pub struct World:
     pub pool: *mut Pool
     pub cx: *dyn OwnCx
@@ -48,6 +53,9 @@ pub struct World:
     holder: u32
     text_ref: u32
     pair_ref: u32
+    text_ptr: u32
+    pair_ptr: u32
+    choice: u32
 
 pub fn world() -> World:
     let mut pool = new_pool()
@@ -56,17 +64,26 @@ pub fn world() -> World:
     holder := pool.intern_ty(&.Adt(.Declared(3), 0))
     text_ref := pool.intern_ty(&.Ref(TEXT, false, false))
     pair_ref := pool.intern_ty(&.Ref(pair, false, false))
+    text_ptr := pool.intern_ty(&.Ref(TEXT, true, true))
+    pair_ptr := pool.intern_ty(&.Ref(pair, true, true))
+    choice := pool.intern_ty(&.Adt(.Declared(4), 0))
     cx := TestCx {
-        counted: [TEXT, pair, hooked, holder],
+        enums: [choice],
+        counted: [TEXT, pair, hooked, holder, choice, text_ptr, pair_ptr],
+        pointers: [text_ptr, pair_ptr],
+        mutable: [text_ptr, pair_ptr],
         hooked: [hooked, holder],
         own_hook: [hooked],
         structs: [pair, hooked],
         local_refs: [text_ref, pair_ref],
-        targets: { text_ref: TEXT, pair_ref: pair },
+        targets: { text_ref: TEXT, pair_ref: pair, text_ptr: TEXT, pair_ptr: pair },
         types: {
             (pair, NONE): [TEXT, TEXT],
             (hooked, NONE): [TEXT, TEXT],
             (holder, NONE): [hooked, TEXT],
+            (choice, 0): [TEXT],
+            (choice, 1): [pair],
+            (choice, 2): [],
         },
         takes: [TAKES],
         returns_loan: { LOAN: 0 },
@@ -75,7 +92,18 @@ pub fn world() -> World:
         writes: [WRITES],
         keeps_args: false,
     }
-    World { pool: box(pool), cx: box(cx), pair, hooked, holder, text_ref, pair_ref }
+    World {
+        pool: box(pool),
+        cx: box(cx),
+        pair,
+        hooked,
+        holder,
+        text_ref,
+        pair_ref,
+        text_ptr,
+        pair_ptr,
+        choice,
+    }
 
 struct Program:
     d: Draft
@@ -86,6 +114,9 @@ struct Program:
     texts: List[u32] = []
     pairs: List[u32] = []
     holders: List[u32] = []
+    text_ptrs: List[u32] = []
+    pair_ptrs: List[u32] = []
+    choices: List[u32] = []
     loops: List[u32] = []
 
 impl Program:
@@ -131,6 +162,124 @@ impl Program:
         l := self.one(&pairs)
         self.d.b.emit(REF, BARE_LOCAL | l, REF_LOCAL, self.world.pair_ref, 1)
 
+    # A counted reference to a string (`text`) or a pair: a copy of one, or
+    # a new object. That is a hidden local with one `Ref`, which nothing
+    # names again: no source makes one to a local (`ref.box.object`).
+    fn pointer(&mut self, text: bool) -> u32:
+        ty := if text: self.world.text_ptr else: self.world.pair_ptr
+        ptrs := if text: self.text_ptrs.clone() else: self.pair_ptrs.clone()
+        if !ptrs.is_empty() && self.pick(3) != 0:
+            p := self.one(&ptrs)
+            return self.d.b.get(p, READ_COPY, ty, 1)
+        l := self.d.binding(if text: TEXT else: self.world.pair)
+        v := if text: self.text() else: self.pair()
+        self.d.b.set(l, v, 1)
+        self.d.b.emit(REF, BARE_LOCAL | l, 0, ty, 1)
+
+    # A statement about counted references.
+    fn shares(&mut self) -> void:
+        text := self.pick(2) == 0
+        ptrs := if text: self.text_ptrs.clone() else: self.pair_ptrs.clone()
+        p := self.one(&ptrs)
+        match self.pick(5):
+            0 =>
+                v := self.pointer(text)
+                self.d.eat(v)
+            1 =>
+                v := self.pointer(text)
+                self.d.b.set(p, v, 1)
+            2 =>
+                v := if text: self.text() else: self.pair()
+                self.d.put(p, [.Deref], v)
+            3 =>
+                if text:
+                    v := self.d.part(p, [.Deref], READ_COPY, TEXT)
+                    self.d.eat(v)
+                else:
+                    f := word(self.pick(2))
+                    v := self.d.part(p, [.Deref, .Field(f)], READ_COPY, TEXT)
+                    self.d.eat(v)
+            _ =>
+                if text:
+                    v := self.d.part(p, [.Deref], READ_COPY, TEXT)
+                    self.d.look(v)
+                else:
+                    f := word(self.pick(2))
+                    v := self.text()
+                    self.d.put(p, [.Deref, .Field(f)], v)
+
+    # A value of the enum: a call's, a new one, or a copy.
+    fn choice(&mut self) -> u32:
+        ty := self.world.choice
+        match self.pick(5):
+            0 => self.d.make(ty)
+            1 =>
+                v := self.text()
+                self.variant(0, [v])
+            2 =>
+                v := self.pair()
+                self.variant(1, [v])
+            3 => self.variant(2, [])
+            _ =>
+                choices := self.choices.clone()
+                l := self.one(&choices)
+                self.d.b.get(l, READ_COPY, ty, 1)
+
+    fn variant(&mut self, k: u32, parts: List[u32]) -> u32:
+        record := self.d.b.record(&parts)
+        self.d.b.emit(NEW_VARIANT, k, record, self.world.choice, 1)
+
+    # A `match` of the enum as the checker writes one: a tree that binds the
+    # payloads of a value or of a local, and an arm for each variant.
+    fn matches(&mut self, depth: usize) -> void:
+        ty := self.world.choice
+        choices := self.choices.clone()
+        l := self.one(&choices)
+        named := self.pick(2) == 0
+        v := if named: self.d.b.get(l, READ_BORROW, ty, 1) else: self.choice()
+        tree := self.d.b.open_block()
+        let mut cases: List[u32] = []
+        let mut bound: List[u32] = []
+        # The last variant is the default.
+        for k in 0..3u32:
+            leaf := self.d.b.open_block()
+            let bind = NONE
+            if k < 2 && self.pick(4) != 0:
+                part := if k == 0: TEXT else: self.world.pair
+                let path: List[Proj] = [.Variant(k), .Field(0)]
+                read := if named:
+                    self.d.part(l, path, READ_COPY, part)
+                else:
+                    self.d.of(v, path, READ_COPY, part)
+                bind = self.d.binding(part)
+                self.d.b.set(bind, read, 1)
+            bound.push(bind)
+            _ := self.d.b.emit(TO_ARM, k, NONE, u32(NEVER), 1)
+            blk := self.d.b.close_block(leaf, NONE, u32(NEVER), 1)
+            if k < 2:
+                cases.push(k)
+            cases.push(blk)
+        record := self.d.b.record(&cases)
+        _ := self.d.b.emit(SWITCH_TAG, v, record, u32(NEVER), 1)
+        let mut blocks: List[u32] = [self.d.b.close_block(tree, NONE, u32(NEVER), 1)]
+        for k in 0..3usize:
+            arm := self.d.b.open_block()
+            if bound[k] != NONE:
+                part := if k == 0: TEXT else: self.world.pair
+                got := self.d.b.get(bound[k], READ_COPY, part, 1)
+                if self.pick(2) == 0:
+                    self.d.eat(got)
+                else:
+                    self.d.look(got)
+            n := self.pick(3)
+            self.block(n, depth)
+            if self.pick(8) == 0 && !self.loops.is_empty():
+                label := self.loops[self.loops.len() - 1]
+                _ := self.d.b.emit(BREAK, label, NONE, u32(NEVER), 1)
+            blocks.push(self.d.b.close_block(arm, NONE, NOTHING, 1))
+        list := self.d.b.record(&blocks)
+        _ := self.d.b.emit(MATCH, v, list, NOTHING, 1)
+
     fn block(&mut self, n: usize, depth: usize) -> void:
         for _ in 0..n:
             self.statement(depth)
@@ -139,8 +288,21 @@ impl Program:
         texts := self.texts.clone()
         pairs := self.pairs.clone()
         holders := self.holders.clone()
-        k := self.pick(16)
-        if k <= 1:
+        k := self.pick(24)
+        if k >= 22:
+            if depth > 0:
+                self.matches(depth - 1)
+        else if k >= 20:
+            choices := self.choices.clone()
+            v := self.choice()
+            l := self.one(&choices)
+            if self.pick(3) == 0:
+                self.d.eat(v)
+            else:
+                self.d.b.set(l, v, 1)
+        else if k >= 16:
+            self.shares()
+        else if k <= 1:
             v := self.text()
             self.d.eat(v)
         else if k == 2:
@@ -248,6 +410,19 @@ pub fn program(world: *World, seed: u32, size: usize) -> Body:
             p.pairs.push(l)
         else:
             p.holders.push(l)
+    for _ in 0..2:
+        l := p.d.binding(world.choice)
+        v := p.d.make(world.choice)
+        p.d.b.set(l, v, 1)
+        p.choices.push(l)
+    for text in [true, false]:
+        l := p.d.binding(if text: world.text_ptr else: world.pair_ptr)
+        v := p.pointer(text)
+        p.d.b.set(l, v, 1)
+        if text:
+            p.text_ptrs.push(l)
+        else:
+            p.pair_ptrs.push(l)
     p.block(size, 3)
     p.d.body()
 
@@ -332,10 +507,17 @@ pub fn dump(b: &Body) -> string:
             out += " $a, $more : ${b.ty[i]}"
             if b.tags[i] == LOOP:
                 stack.push((b.a[i], depth + 1))
-            if b.tags[i] == IF:
-                for arm in &[b.record(w)[1], b.record(w)[0]]:
+            if b.tags[i] == IF || b.tags[i] == MATCH:
+                let mut arms = b.record(w)
+                arms.reverse()
+                for arm in &arms:
                     if *arm != NONE:
                         stack.push((*arm, depth + 1))
+            if b.tags[i] == SWITCH_TAG:
+                cases := b.record(w)
+                for k in 0..cases.len():
+                    if k % 2 == 1 || k + 1 == cases.len():
+                        stack.push((cases[k], depth + 1))
         out += "\n"
     out
 
