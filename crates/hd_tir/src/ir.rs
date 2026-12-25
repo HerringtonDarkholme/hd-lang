@@ -38,7 +38,6 @@ mod lift;
 pub mod marks;
 mod nest;
 pub mod paths;
-mod repeat;
 mod root;
 mod slots;
 mod stores;
@@ -50,14 +49,15 @@ pub(crate) use copy::{
 };
 pub use lift::{Lifting, function_template, item_template, scopes as local_function_scopes};
 pub use nest::{Nest, buckets, csr};
-pub use repeat::Regions;
 pub use root::{RootTables, root_places};
-pub use slots::{Loc, Operand, Role, Word, operands, slot_words, slots, use_counts};
+pub(crate) use slots::slot_words;
+pub use slots::{Loc, Operand, Role, Word, operands, slots, use_counts};
 pub use stores::{FieldStores, LocalStores};
 pub use tag_map::{TagMap, TagTest};
 pub use topo::Topology;
 pub(crate) use topo::{for_blocks, inside};
-pub use view::{DEREF, PlaceView, Root, Steps, VARIANT};
+pub(crate) use view::PlaceView;
+pub use view::{Root, Steps, VARIANT};
 
 pub const NONE: u32 = u32::MAX;
 /// The bit of an anchor that names an inlined copy's instruction
@@ -1667,23 +1667,6 @@ impl Body {
         self.call_lends(i)
             .checked_shr(k)
             .is_some_and(|m| m & 1 != 0)
-    }
-
-    /// Marks call `i`, which takes no providers, as one whose argument
-    /// check a proof cleared ([`Body::call_check_cleared`]). The record
-    /// may be shared, so `i` gets a copy: the record's length in new words.
-    pub fn clear_call_check(&mut self, i: usize) {
-        let Some(at) = self.call_footer(i) else {
-            return;
-        };
-        if self.extra[at..at + 3] != [0, 0, 0] {
-            return;
-        }
-        let word = self.data[i][1] as usize;
-        let copy = self.extra.len();
-        self.extra.extend_from_within(word..at + 3);
-        self.extra[copy + (at + 2 - word)] = 1;
-        self.data[i][1] = u32_of(copy);
     }
 
     /// Replaces an existing call footer without changing argument records.

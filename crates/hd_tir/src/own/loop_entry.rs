@@ -61,14 +61,6 @@ pub fn loop_statements(b: &Body, l: u32) -> impl Iterator<Item = u32> + '_ {
         .filter(|&x| b.tags[x as usize] != Tag::Block)
 }
 
-/// The test of `Loop` `l`: the first `If` among its statements, how many
-/// statements stand before it, and whether each of its arms (then, else)
-/// only breaks out of the loop.
-#[must_use]
-pub fn loop_test(b: &Body, l: u32) -> Option<(u32, usize, [bool; 2])> {
-    loop_test_with(b, l, |_| false)
-}
-
 fn loop_test_with(
     b: &Body,
     l: u32,

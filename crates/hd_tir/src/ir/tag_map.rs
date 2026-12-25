@@ -103,44 +103,6 @@ impl TagMap {
         Some((source, plan))
     }
 
-    /// Evaluate a checked plan for one known logical variant in constant
-    /// work. Tables read only the selected constant, never clone/scan entries.
-    #[must_use]
-    pub fn at_record(b: &Body, record: u32, variant: u32) -> Option<u64> {
-        let (_, plan) = Self::preview(b, record)?;
-        Some(match plan {
-            Self::One(v) => v,
-            Self::Two { test, yes, no } => {
-                let holds = match test {
-                    TagTest::Is(v) => variant == v,
-                    TagTest::Mask(mask) => mask.checked_shr(variant)? & 1 != 0,
-                    TagTest::Below(v) => variant < v,
-                    TagTest::From(v) => variant >= v,
-                };
-                if holds { yes } else { no }
-            }
-            Self::Line { c, d } => c.wrapping_add(u64::from(variant).wrapping_mul(d)),
-            Self::Bits { map, w } => {
-                let shift = variant.checked_mul(w)?;
-                map.checked_shr(shift)? & ((1u64 << w) - 1)
-            }
-            Self::Table(_) => {
-                let length = *b.extra.get(record as usize)? as usize;
-                let index = (variant as usize).checked_add(2)?;
-                if index >= length {
-                    return None;
-                }
-                let position = (record as usize).checked_add(1)?.checked_add(index)?;
-                let word = *b.extra.get(position)?;
-                let &(ty, bits) = b.consts.get(word.checked_sub(Ref::CONST_BIT)? as usize)?;
-                if ty != Ty::prim(Prim::U64) {
-                    return None;
-                }
-                bits
-            }
-        })
-    }
-
     /// Return a record offset. Numeric fields are local constant references,
     /// never untyped metadata that an inliner might mistake for SSA rows.
     #[must_use]

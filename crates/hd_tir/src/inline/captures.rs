@@ -121,21 +121,6 @@ pub(crate) fn capture_exposure_with_work(b: &Body, visit: &mut impl FnMut()) -> 
     exposure_routes(b, visit).0
 }
 
-/// A borrow through a reference stored in a local addresses its referent.
-/// Unlike capture settling, a write to the enclosing slot cannot be
-/// observed that way. Closures and dynamic borrows remain conservative.
-#[must_use]
-pub fn storage_exposure(b: &Body, visit: &mut impl FnMut()) -> Vec<bool> {
-    let mut seen = HashSet::default();
-    exposure(b, visit, |word| {
-        if !seen.insert(word) {
-            return None;
-        }
-        b.local_in_place(word).map(hd_base::LocalId::raw)
-    })
-    .0
-}
-
 /// [`capture_exposure_with_work`], and per local the one `Ref` row that is
 /// its only route, or `NONE`: a local lent once, to one call, whose
 /// fields its caller still knows up to that lend
@@ -537,38 +522,5 @@ pub(crate) mod tests {
         let (mut b, xs) = body(1, CaptureMode::Copy, Before::Reference);
         inline(&mut b);
         assert!(super::capture_exposure(&b)[xs[0].idx()]);
-    }
-
-    #[test]
-    fn shared_dynamic_reference_records_are_scanned_once() {
-        for width in [100, 1000] {
-            let mut builder = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-            let root = builder.open_block();
-            let local = builder.local(Ty::BOOL, Symbol::NONE, 0, N);
-            let truth = builder.const_value(Ty::BOOL, 1);
-            builder.set(local, truth, N);
-            let read = builder.get(local, crate::ir::ReadMode::Copy, Ty::BOOL, N);
-            let root = builder.close_block(root, Some(read), Ty::BOOL, N);
-            let mut b = builder.finish(root, &[]).expect("census source");
-            // The current root member record is shared by many RefDyns.
-            // A census inspects that distinct record once, not width times.
-            let root = b.sub_root[0];
-            let words = b.record(b.data[root as usize][0]).len();
-            for _ in 0..width {
-                b.tags.push(Tag::RefDyn);
-                b.data.push([root, NONE]);
-                b.ty.push(Ty::VOID);
-                b.syn.push(NodeIdx::NONE);
-            }
-            let mut work = 0;
-            let exposure = super::capture_exposure_with_work(&b, &mut || {
-                work += 1;
-            });
-            assert!(exposure[local.idx()]);
-            let mut storage_work = 0;
-            assert!(super::storage_exposure(&b, &mut || storage_work += 1)[local.idx()]);
-            assert_eq!(work, storage_work);
-            assert_eq!(work, b.len() + b.local_ty.len() + b.cap_local.len() + words);
-        }
     }
 }

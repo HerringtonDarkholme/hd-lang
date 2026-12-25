@@ -14,7 +14,7 @@ use crate::ir::{
     flow, u32_of,
 };
 
-pub use loop_entry::{EntryTest, entry_test, loop_statements, loop_test};
+pub use loop_entry::entry_test;
 
 pub mod boundary;
 pub(crate) mod call_row;
@@ -36,10 +36,11 @@ pub mod promote;
 mod reason;
 pub(crate) mod retains;
 pub use cell_drop::cell_drop;
-pub use retains::{provider_view, took_source};
+pub use retains::provider_view;
 pub mod short;
 pub(crate) mod splice;
-pub use splice::{BatchInsert, compact_labels, edit_batch, insert_batch, reorder};
+pub(crate) use splice::edit_batch;
+pub use splice::{BatchInsert, compact_labels, insert_batch, reorder};
 mod storage;
 pub use storage::RecursiveBindings;
 pub use storage::captures as closure_captures;
@@ -1503,7 +1504,6 @@ impl<'a> AllocationOrigins<'a> {
 /// reads the current policy, including a recursive component's summaries.
 pub struct EffectIndex {
     places: effect_places::Places,
-    suspends: bool,
     lending_calls: std::sync::OnceLock<lending_calls::Calls>,
     aliases: std::sync::OnceLock<Vec<memory_effects::ValueSource>>,
 }
@@ -1512,13 +1512,8 @@ impl EffectIndex {
     #[must_use]
     pub fn new(body: &Body) -> Self {
         let places = effect_places::Places::new(body);
-        let suspends = body.tags.iter().any(|&tag| {
-            flow::charge(1);
-            tag.is_await()
-        });
         Self {
             places,
-            suspends,
             lending_calls: std::sync::OnceLock::new(),
             aliases: std::sync::OnceLock::new(),
         }
@@ -1542,7 +1537,6 @@ enum EffectIndexRef<'a> {
 pub struct WriteEffects<'a> {
     body: &'a Body,
     index: EffectIndexRef<'a>,
-    promotion: std::cell::OnceCell<promote::Census>,
 }
 
 impl std::ops::Deref for WriteEffects<'_> {
@@ -1561,7 +1555,6 @@ impl<'a> WriteEffects<'a> {
         Self {
             body,
             index: EffectIndexRef::Owned(Box::new(EffectIndex::new(body))),
-            promotion: std::cell::OnceCell::new(),
         }
     }
 
@@ -1572,7 +1565,6 @@ impl<'a> WriteEffects<'a> {
         Self {
             body,
             index: EffectIndexRef::Shared(index),
-            promotion: std::cell::OnceCell::new(),
         }
     }
 
@@ -2045,58 +2037,6 @@ pub(crate) mod tests {
                 work <= 64 + 16 * (body.len() + body.local_ty.len()),
                 "{width}x{depth}: {work}"
             );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn many_promotion_windows_share_one_linear_body_index() -> Result<(), String> {
-        use crate::ir::{Place, PlaceRoot, Proj, ref_word};
-        for (width, depth) in [(1, 1), (1000, 1), (1, 20), (1000, 20)] {
-            let n = NodeIdx::from_raw(1);
-            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-            let block = b.open_block();
-            let parameter = b.local(Ty::I32, Symbol::NONE, local_flags::PARAM, n);
-            let mut calls = Vec::new();
-            for _ in 0..width {
-                let word = b.place(&Place {
-                    root: PlaceRoot::Local(parameter),
-                    proj: vec![Proj::Deref],
-                });
-                let argument = b.emit(Tag::Ref, word, ref_word::LOCAL, Ty::I32, n);
-                let private = b.local(Ty::I32, Symbol::NONE, 0, n);
-                let word = b.place(&Place::local(private));
-                let mut address = b.emit(Tag::Ref, word, ref_word::LOCAL, Ty::I32, n);
-                for _ in 0..depth {
-                    let alias = b.local(Ty::I32, Symbol::NONE, 0, n);
-                    b.set(alias, address, n);
-                    address = b.get(alias, crate::ir::ReadMode::Copy, Ty::I32, n);
-                }
-                let word = b.place(&Place {
-                    root: PlaceRoot::Value(address),
-                    proj: vec![Proj::Deref],
-                });
-                let zero = b.const_value(Ty::I32, 0);
-                b.emit(Tag::Store, word, zero.0, Ty::VOID, n);
-                calls.push(call(&mut b, 8, &[argument], Ty::VOID).0 as usize);
-            }
-            let root = b.close_block(block, None, Ty::VOID, n);
-            let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-            let (effects, work) = crate::ir::flow::work::measure(|| {
-                let effects = super::WriteEffects::new(&body);
-                for call in calls {
-                    assert_eq!(
-                        super::promote::inline_args(&effects, call, 1, false, &|_| false),
-                        1
-                    );
-                }
-                effects
-            });
-            assert!(
-                work <= 16 * (body.len() + body.local_ty.len()),
-                "{width}x{depth}: {work}"
-            );
-            assert!(effects.promotion.get().is_some());
         }
         Ok(())
     }
