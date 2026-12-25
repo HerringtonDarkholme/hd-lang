@@ -531,7 +531,7 @@ fn a_hint_reads_the_import_index_the_front_stage_built_once() {
 /// Rust checker's. The program builds to the bytes it builds to without
 /// the stage, a binding that a ported function assigns is read again and not
 /// taken for a constant, a module's initialization order sees the calls of a ported
-/// body, and a body with an error is the Rust checker's to report.
+/// body, and hd reports the error of a wrong body as the Rust checker does.
 #[test]
 fn a_program_is_checked_and_built_through_the_ported_bodies() {
     let dir = empty_package("checker");
@@ -592,8 +592,8 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
         assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
         assert_eq!(ported.status.code(), rust.status.code());
         let report = std::fs::read_to_string(&work).unwrap();
-        // `through` and `limit`: `wrong` reports an error.
-        assert_eq!(counter(&report, "stage_bodies"), 2, "{report}");
+        // `through` and `limit`, and `wrong`, whose error hd reports.
+        assert_eq!(counter(&report, "stage_bodies"), 3, "{report}");
     }
 }
 
