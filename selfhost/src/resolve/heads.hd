@@ -5,6 +5,7 @@
 use pkg.resolve.names.{HIDDEN, IMPL_PATH, ITEM, MEMBER, MODULE, Names, PACKAGE}
 use pkg.resolve.src.{Span, Src, is_type}
 use pkg.syntax.kind.{
+    BINDING_EXPR,
     BINDING_PATTERN,
     BLOCK,
     DECORATOR,
@@ -13,6 +14,7 @@ use pkg.syntax.kind.{
     FN_DECL,
     GENERIC_PARAMETER,
     IMPL_DECL,
+    EXPR_STMT,
     LET_STMT,
     OPTIONAL_TYPE,
     REF_TYPE,
@@ -388,6 +390,29 @@ fn push_children(src: &Src, n: usize, stack: &mut List[(usize, usize)]) -> void:
     while k > 0:
         k -= 1
         stack.push((kids[k], n))
+
+## The names that the module's top-level statements bind, by `let` or `:=`.
+## Cost: one pass over the statements and the nodes of their patterns.
+pub fn bound_names(src: &Src) -> List[string]:
+    let mut out: List[string] = []
+    for stmt in &src.items:
+        if src.kind(*stmt) != LET_STMT && src.kind(*stmt) != EXPR_STMT:
+            continue
+        let node: usize? = if src.kind(*stmt) == LET_STMT: .Some(*stmt) else: src.first_child(*stmt)
+        # The bindings of a chain `a := b := e`, the last child of each.
+        while true:
+            let .Some(b) = node else:
+                break
+            if b != *stmt && src.kind(b) != BINDING_EXPR:
+                break
+            let .Some(pattern) = src.first_child(b) else:
+                break
+            for p in pattern..src.end(pattern):
+                let (lo, hi) = src.span_tokens(p)
+                if src.kind(p) == BINDING_PATTERN && lo != 0xFFFFFFFF && lo == hi:
+                    out.push(src.text(lo))
+            node = if b == *stmt: .None else: src.children(b).last()
+    out
 
 ## The names a module's broken top-level declarations and statements
 ## would bind (`grammar.recovery.item`): each is poison. An
