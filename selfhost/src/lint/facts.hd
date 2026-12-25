@@ -1,0 +1,181 @@
+## What the linter reads besides syntax: the checker's completed facts
+## (`hd_check::comparison::SourceFacts`), the module's resolved
+## declarations (`hd_resolve::facts::DeclView`) and the executable graph
+## (`hd_project::MainSite`).
+##
+## The hd checker records none of these yet. Each type below is the shape
+## the Rust checker gives, with the same fields, so the checker fills it
+## when it grows the facts, and the rules here read it unchanged. A node
+## is its preorder index in the module's tree (`pkg.resolve.src.Src`), a
+## primitive type its number in `pkg.types.pool` (`I8`..`STRING`), a
+## definition its `u32`.
+use pkg.resolve.src.Src
+
+## One ordering comparison: its binary node and each operand's checked
+## primitive type, when it is one.
+pub struct Comparison:
+    pub node: usize
+    pub left: u8?
+    pub right: u8?
+
+## Checked properties of a written `let mut` binding.
+pub struct Mutability:
+    pub primitive: bool
+    pub address_taken: bool
+    ## The binding's pattern, where `mut` is written.
+    pub pattern: usize
+
+## One source binding after body checking recorded every read and capture.
+pub struct Binding:
+    ## The body that holds it.
+    pub body: u32
+    ## Its index among the body's locals, in declaration order.
+    pub local: u32
+    ## The syntax the binding was declared by.
+    pub node: usize
+    ## The syntax whose first identifier is the binding's name.
+    pub name: usize
+    pub read: bool
+    ## Bound by `:=` or `let` to a value with a disposal protocol that no
+    ## `using` registration owns.
+    pub unbound_disposable: bool
+    pub mutability: Mutability?
+
+## The resolved payload layout of an enum pattern: the variant's field
+## names and, per field position, the sub-pattern written for it.
+pub struct VariantPattern:
+    pub node: usize
+    pub variant: string
+    pub fields: List[string]
+    pub subs: List[usize?]
+
+## A checked change to a `mut` parameter or `mut self` copy, or to a
+## pattern binding's copy below a reference (`ref.match.copy`).
+pub struct ParameterWrite:
+    ## The block whose statements see the copy.
+    pub body: usize
+    ## The `Parameter` node of the copy, or its binding's pattern node.
+    pub parameter: usize
+    ## The syntax recorded as the change itself.
+    pub write: usize
+
+## An implicit expression statement; an explicit `_ := ...` is not one.
+pub struct Discarded:
+    pub node: usize
+    ## A non-final, non-void statement whose checked operations have no
+    ## effect.
+    pub effect_free: bool
+    ## The item the call selected, when it has one.
+    pub selected: u32?
+    ## The selected item is `std.format.debug`.
+    pub prelude_debug: bool
+    ## The discarded value has a disposal protocol.
+    pub unbound_disposable: bool
+    ## For a `std.format.debug` call by a bare name: whether the bare names
+    ## `debug` and `dbg` resolve to their `std.format` items here.
+    pub standard_debug: bool
+    pub standard_dbg: bool
+
+## A declaration, or a member of one, named where source writes it: in a
+## header or a body, never in a `use` (`cli.lint.deprecated`).
+pub struct WrittenUse:
+    ## The item whose header or body writes the name.
+    pub owner: u32
+    pub def: u32
+    ## The member's names below `def`; empty for `def` itself.
+    pub member: List[string]
+    ## The written name's bytes.
+    pub lo: u32
+    pub hi: u32
+
+## The completed checker facts of one module, each family in the order
+## the checker records it.
+pub struct SourceFacts:
+    pub comparisons: List[Comparison] = []
+    pub bindings: List[Binding] = []
+    pub patterns: List[VariantPattern] = []
+    ## The statements after a diverging one in their suite.
+    pub unreachable: List[usize] = []
+    pub parameter_writes: List[ParameterWrite] = []
+    pub discarded: List[Discarded] = []
+    ## The calls of a step function written in a step's own body.
+    pub nested_steps: List[usize] = []
+    ## Written targets that carry a lifecycle mark.
+    pub uses: List[WrittenUse] = []
+
+## What kind of item a name binds to.
+@derive(Eq, Debug)
+pub enum ItemKind:
+    Struct
+    Enum
+    Trait
+    Other
+
+## The item a single written name binds in the module's scope.
+pub struct DeclItem:
+    pub def: u32
+    pub kind: ItemKind
+    ## The package that declares it.
+    pub package: u32
+
+## An ordinary `@derive` opt-in of the module's unit.
+pub struct Derived:
+    pub target: u32
+    pub package: u32
+    pub trait_: u32
+    ## The trait's declared name.
+    pub name: string
+
+## The `@deprecated` mark that a use names.
+pub struct Mark:
+    pub message: string?
+
+## The narrow resolution read-only tooling asks of a checked module: what
+## one written name binds, which declarations are derivation blocks, and
+## the unit's own `@derive` implementations.
+pub trait Decls:
+    ## Whether this name, an import alias included, names the prelude
+    ## `Clone`.
+    fn names_clone(&self, name: string) -> bool
+    ## Whether the declaration at `node` is a derivation block.
+    fn derivation_block(&self, node: usize) -> bool
+    ## The item a single written name binds in the module's scope.
+    fn item_named(&self, name: string) -> DeclItem?
+    ## The `@derive` implementations of the unit's nominal types.
+    fn derived(&self) -> List[Derived]
+    ## The `@deprecated` mark a use names, unless the use is inside the
+    ## marked item itself (`cli.lint.deprecated.own`).
+    fn deprecation(&self, used: &WrittenUse) -> Mark?
+    ## An item's name as a use writes it: a method's after its type's, as
+    ## `Tool.label`.
+    fn used_name(&self, def: u32) -> string
+    ## Whether `def` is a module's path.
+    fn is_module(&self, def: u32) -> bool
+
+## What kind of source a module is (`hd_project::Role`).
+@derive(Eq, Debug)
+pub enum Role:
+    Lib
+    Exe
+    Test
+    Task
+
+## A written top-level `main` and its module's discovered source role.
+pub struct MainSite:
+    ## The header's bytes.
+    pub lo: u32
+    pub hi: u32
+    pub public: bool
+    pub entry_module: bool
+    pub make_public_exact: bool
+    pub role: Role
+    pub entry: bool
+    pub source_root: bool
+
+## One verified module, as the driver hands it to the linter.
+pub struct Module:
+    pub src: *Src
+    ## `.None` when the module was not checked.
+    pub facts: *SourceFacts?
+    pub decls: *dyn Decls?
+    pub main_site: MainSite?
