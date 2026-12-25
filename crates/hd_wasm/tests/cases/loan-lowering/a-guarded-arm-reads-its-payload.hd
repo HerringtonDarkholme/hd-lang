@@ -1,0 +1,13 @@
+# @dump: wat
+# expected: one load of `p.n` serves the guard and the arm; no retain or release
+struct Part:
+    n: i32
+
+struct Whole:
+    part: Part?
+
+fn read(w: &Whole, k: i32?) -> i32:
+    # subject
+    match (&w.part, k):
+        (.Some(p), .Some(j)) if j > p.n => p.n + j
+        _ => 0

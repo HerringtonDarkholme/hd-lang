@@ -1,0 +1,96 @@
+## The jobs of the host bindings' stage (`src/bin/host_abi_stage.hd`), as
+## `crates/hd_stages/src/host_abi.rs` writes them.
+use pkg.host_abi.bytes.{Reader, Writer}
+use pkg.host_abi.c.{decode as decode_tables, header}
+use pkg.host_abi.javascript.javascript
+use pkg.host_abi.native_rust.native_rust
+use pkg.host_abi.schema.decode as decode_contract
+
+let JAVASCRIPT: u8 = 1
+let NATIVE_RUST: u8 = 2
+let C_HEADER: u8 = 3
+
+# The next length and that many bytes.
+fn block(r: &mut Reader) -> Result[List[u8], string]:
+    len := r.len()?
+    r.slice(len)
+
+## The text that `job` asks for, or why there is none. A job is its kind and
+## then:
+##
+## - for the JavaScript glue, the contract and the C tables, as their
+##   sections have them;
+## - for the Rust companion, the contract;
+## - for the C header, the package's name, the count of its C-bound traits,
+##   each one's path and library, and their tables in that order.
+pub fn answer(job: List[u8]) -> Result[string, string]:
+    let mut r = Reader { bytes: job }
+    kind := r.byte()?
+    let text = if kind == JAVASCRIPT:
+        contract := decode_contract(block(&mut r)?)?
+        tables := decode_tables(block(&mut r)?)?
+        javascript(&contract, &tables)
+    else if kind == NATIVE_RUST:
+        native_rust(&decode_contract(block(&mut r)?)?)?
+    else if kind == C_HEADER:
+        package := r.text()?
+        count := r.len()?
+        let mut names: List[(string, string)] = []
+        for _ in 0..count:
+            names.push((r.text()?, r.text()?))
+        tables := decode_tables(block(&mut r)?)?
+        if tables.len() != count:
+            return .Err("a C header's job has $count traits and ${tables.len()} tables")
+        rows := [for ((path, library), table) in names.into_iter().zip(tables) => (
+            path,
+            library,
+            table,
+        )]
+        header(package, &rows)
+    else:
+        return .Err("there is no job of kind $kind")
+    if !r.at_end():
+        return .Err("a job of kind $kind has bytes after its end")
+    .Ok(text)
+
+tests:
+    use pkg.host_abi.c.{Table, encode}
+    use pkg.host_abi.sample.sample
+
+    fn job(kind: u8, blocks: List[List[u8]]) -> List[u8]:
+        let mut w = Writer {}
+        w.byte(kind)
+        for b in blocks:
+            w.len(b.len())
+            w.bytes.extend(b)
+        w.bytes
+
+    fn calls() -> Table:
+        Table { module: "main.Calls", trait_name: "Calls", handle: false, methods: [] }
+
+    it("answers each kind of job"):
+        let tables: List[Table] = []
+        glue := answer(job(JAVASCRIPT, [sample().encode(), encode(&tables)])).unwrap()
+        assert_equal(glue, javascript(&sample(), &tables))
+        assert_equal(answer(job(NATIVE_RUST, [sample().encode()])), native_rust(&sample()))
+
+        let mut w = Writer {}
+        w.byte(C_HEADER)
+        w.text("my-pkg")
+        w.len(1)
+        w.text("main.Calls")
+        w.text("calls")
+        section := encode(&[calls()])
+        w.len(section.len())
+        w.bytes.extend(section)
+        text := answer(w.bytes).unwrap()
+        assert_equal(text, header("my-pkg", &[("main.Calls", "calls", calls())]))
+
+    it("says what is wrong with a job"):
+        assert_equal(answer([9]), .Err("there is no job of kind 9"))
+        assert(answer([]).is_err())
+        assert(answer(job(NATIVE_RUST, [[1, 2]])).is_err())
+        assert_equal(
+            answer(job(NATIVE_RUST, [sample().encode(), []])),
+            .Err("a job of kind 2 has bytes after its end"),
+        )

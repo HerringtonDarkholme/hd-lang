@@ -604,29 +604,24 @@ pub struct FixtureLayout {
     pub layout: hd_wasm::views::TypeLayout,
 }
 
-/// Generated host artifacts derived solely from the checked contract data.
+/// What a program's package host traits need of its host: the checked
+/// contract, and the C tables of its C-bound traits. The client asks the
+/// host bindings' stage for the text of either (`hd_stages::host_abi`).
 #[derive(Clone, Debug)]
 pub struct HostArtifacts {
     pub contract: hd_host_abi::schema::Contract,
-    pub javascript: String,
+    pub c_tables: Vec<hd_host_abi::c::Table>,
 }
 
-/// Read validated package host metadata and generate trusted glue. This
-/// also serves cached/prebuilt Wasm without executing artifact-supplied JS.
+/// Reads the validated package host metadata of a module, which may come
+/// from a cache or an artifact; `None` when it has no package host trait.
 pub fn host_artifacts(wasm: &[u8]) -> Result<Option<HostArtifacts>, &'static str> {
     let metadata = hd_host_abi::schema::module_metadata(wasm)?;
     let c_tables = metadata.c_tables;
-    metadata
+    let contract = metadata
         .contract
-        .filter(|contract| !contract.interfaces.is_empty())
-        .map(|contract| {
-            let javascript = hd_host_abi::javascript::generate(&contract, &c_tables)?;
-            Ok(HostArtifacts {
-                contract,
-                javascript,
-            })
-        })
-        .transpose()
+        .filter(|contract| !contract.interfaces.is_empty());
+    Ok(contract.map(|contract| HostArtifacts { contract, c_tables }))
 }
 
 /// The root entry whose checked requirement row needs a capability.
@@ -665,7 +660,8 @@ pub struct Output {
     /// program, which [`TestCase::chunk`] numbers, and `wasm` is `None`.
     /// Empty when the cases are one program.
     pub chunks: Vec<Vec<u8>>,
-    /// Generated glue when the default-enabled `host-artifacts` feature is on.
+    /// What the package host traits need when the default-enabled
+    /// `host-artifacts` feature is on.
     pub host_artifacts: Option<HostArtifacts>,
     /// Off-band instruction origins, when `Packages::instruction_origins` is enabled.
     pub instruction_origins: Vec<FunctionOrigins>,
