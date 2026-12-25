@@ -468,8 +468,6 @@ impl Calls:
         for l in &sig.fn_lifetimes:
             if l.any(fn(x): *x != 0):
                 return .Err("call with a lifetime in a function type")
-        if !sig.crossing.is_empty():
-            return .Err("call with a crossing parameter")
         for g in &sig.generics:
             match fn_bound(ls.u.names, g):
                 .Some((_, _, true)) => return .Err("call with a lifetime in a function type")

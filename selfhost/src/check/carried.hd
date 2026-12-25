@@ -24,7 +24,7 @@ pub struct Carried:
 # The deepest type the walk takes; Rust's `TYPE_DEPTH` is further.
 let DEPTH: u32 = 32
 
-# Whether `t` is solved, not deep, and names no function or opaque type.
+# Whether `t` is solved and not deep.
 fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
     if pool.has_assoc(t):
         return .Err("projection type")
@@ -32,8 +32,6 @@ fn closed(pool: &Pool, t: u32) -> Result[void, Refused]:
         return .Err("type in error")
     if pool.has_infer(t):
         return .Err("open type")
-    if pool.has_opaque(t):
-        return .Err("opaque type")
     if pool.depth(t) > DEPTH:
         return .Err("deep type")
     .Ok(())
@@ -137,6 +135,13 @@ impl Carried:
             .Closure(_, _, _, _, captures, _) =>
                 work.extend(pool.list_items(captures))
                 .Ok(true)
+            # The hidden type's copies do not leak (`ref.copy.opaque`).
+            .Opaque(_, _, borrows, _, bound) =>
+                if borrows:
+                    return .Err("opaque type that borrows")
+                match pool.trait_value(bound):
+                    .Some((trait_, _)) => .Ok(u.trait_implies(trait_, names.known.copy))
+                    .None => .Err("opaque type of no trait")
             _ => .Err("type")
 
     fn declared(

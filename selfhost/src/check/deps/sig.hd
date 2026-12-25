@@ -175,6 +175,7 @@ fn unnamed(pool: &Pool, s: &Slot, elided: &Elided) -> u32:
 pub fn dep_of(ls: &mut Layouts, sig: &FnSig) -> DepSig:
     let mut out = dep_sig(ls, &sig.params, sig.receiver, sig.ret, &sig.lifetimes)
     out.take_paths(ls, &sig.paths)
+    out.take_crossing(ls, &sig.crossing)
     out
 
 ## The layout slot of each result reference slot of `ret` that names a field
@@ -299,7 +300,7 @@ impl Header:
 impl DepSig:
     ## A crossing parameter's closure lends its captured references for the
     ## lifetime its marker bound names (`ref.frozen.lifetime`).
-    pub fn take_crossing(&mut self, ls: &mut Layouts, crossing: &List[Crossing]) -> void:
+    fn take_crossing(&mut self, ls: &mut Layouts, crossing: &List[Crossing]) -> void:
         for c in crossing:
             if c.lifetime == 0 || usize(c.param) >= self.params.len():
                 continue

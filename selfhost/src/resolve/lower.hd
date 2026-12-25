@@ -538,9 +538,9 @@ fn bare_in_row_slot(l: &mut Lower, n: usize, def: u32, position: usize) -> void:
 pub fn before(s: Span) -> Span:
     Span { file: s.file, lo: s.lo, hi: s.lo }
 
-# `types.simd.lane-count`: `N` of `Simd[T, N]` and `Mask[T, N]`, written
-# at `a` in `n`, is a power of two from 1 to 64.
-fn lane_count(l: &mut Lower, def: u32, t: u32, n: usize, a: usize) -> void:
+## `types.simd.lane-count`: `N` of `Simd[T, N]` and `Mask[T, N]`, written
+## at `a` in `n`, is a power of two from 1 to 64.
+pub fn lane_count(l: &mut Lower, def: u32, t: u32, n: usize, a: usize) -> void:
     if def != l.names.known.simd && def != l.names.known.mask:
         return
     match l.names.pool.get(t):
@@ -554,12 +554,12 @@ fn lane_count(l: &mut Lower, def: u32, t: u32, n: usize, a: usize) -> void:
                 )
         _ => pass
 
-# An argument in a const slot of declared type `want`
-# (`types.generic.const.argument`): a bare const parameter is its own
-# type, and a closed const expression its evaluated value
-# (`types.generic.const.evaluate`). A bare type or row parameter is a
-# kind error.
-fn const_arg(l: &mut Lower, argument: usize, want: u8?) -> u32:
+## An argument in a const slot of declared type `want`
+## (`types.generic.const.argument`): a bare const parameter is its own
+## type, and a closed const expression its evaluated value
+## (`types.generic.const.evaluate`). A bare type or row parameter is a
+## kind error.
+pub fn const_arg(l: &mut Lower, argument: usize, want: u8?) -> u32:
     span := l.src.span(argument)
     if l.src.kind(argument) == NAMED_TYPE:
         segs := segments(l, argument)

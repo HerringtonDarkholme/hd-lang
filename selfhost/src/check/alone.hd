@@ -28,11 +28,24 @@ let STD: List[(string, string)] = [
     ),
     (
         "std.meta",
-        "use std.collections.list.List\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n",
+        "use std.collections.list.List\n\npub trait Marker\n\npub trait Send < Marker\n\npub trait Sync < Marker\n\npub trait Wire < Marker\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n",
     ),
     (
         "std.error",
         "use std.format.Display\nuse std.meta.Inspectable\n\npub trait Error < Display & Inspectable:\n    fn source(&self) -> (&dyn Error)?:\n        .None\n",
+    ),
+    (
+        "std.ops",
+        "pub trait Tuple\n\npub trait FnMut[I < Tuple, O, \$ R = \$()]:\n    @intrinsic(\"fn_mut_call\")\n    fn call_mut(&mut self, args: I) -> O \$ R\n\npub trait Fn[I < Tuple, O, \$ R = \$()] < FnMut[I, O, \$ R]:\n    @intrinsic(\"fn_call\")\n    fn call(&self, args: I) -> O \$ R\n",
+    ),
+    (
+        "std.rt.memory",
+        "pub struct Ptr[T]:\n    pub address: usize\n\nimpl[T] Ptr[T]:\n    @intrinsic(\"ptr_read\")\n    pub fn read(self) -> T:\n        panic(\"\")\n\n    @intrinsic(\"ptr_write\")\n    pub fn write(self, value: T) -> void:\n        panic(\"\")\n",
+    ),
+    ("std.rt", "pub fn unique[T](value: &mut T) -> void: pass\n"),
+    (
+        "std.remote",
+        "use std.collections.list.List\n\npub fn crossing_frame[C](number: u64, captures: C) -> List[u8]: panic(\"\")\n\npub fn crossing_number[F](number: u64, code: F) -> u64: number\n",
     ),
     ("std.convert", "pub trait From[T]:\n    fn from(value: T) -> Self\n"),
     ("std.collections", "pub use std.collections.list.List\n"),
@@ -63,16 +76,18 @@ fn read_back(names: *mut Names, out: IfaceOut?) -> Iface:
 
 ## Every body of the module `source` over the few declarations of [`STD`],
 ## by its path and kind: its text (`tir.view`), or why it was declined.
-pub fn with_std(source: string) -> Map[string, string]:
+## `home` is the module's path; one in `std` may use what only std may.
+pub fn with_std(source: string, home: string = "app") -> Map[string, string]:
     store := new_store()
     let mut out: Map[string, string] = {}
-    for path in ["std", "app"]:
+    for path in ["std", home]:
         given := if path == "std": STD.clone() else: [(path, source)]
         let mut mods: List[ModIn] = []
         let mut answers = Answers {}
         for (at, text) in &given:
             src := box(Src::new(0, text.bytes().collect()))
-            roots := UseRoots { pkg: path, base: path, floor: path }
+            pkg := path.split(".").next().unwrap_or(path)
+            roots := UseRoots { pkg, base: pkg, floor: pkg }
             mods.push(ModIn { path: at, with_tests: false, src, roots })
             answers.unit[at] = path
         for (at, _) in &STD:
