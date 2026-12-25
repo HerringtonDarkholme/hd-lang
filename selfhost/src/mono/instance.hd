@@ -12,14 +12,17 @@
 use std.ops.FnMut
 use pkg.mono.env.ProgramEnv
 use pkg.mono.subst.{close, subst}
+use pkg.mono.templates.item_template
 use pkg.tir.body.{Body, word}
 use pkg.tir.rechoose.{Chosen, rechoose}
 use pkg.tir.retype.{is_open, substitute_body}
 use pkg.types.pool.{EMPTY_LIST, Pool, TyData, U32}
 
 ## Instance `(item, args)`'s body, made in place from `b`, its item's own
-## body as checked (without its generic local functions): types substituted
-## and bound calls chosen by `pick`, which answers as collection selects.
+## body as checked: types substituted and bound calls chosen by `pick`,
+## which answers as collection selects. A body with generic local functions
+## instantiates its own part, for each of them is an instance of its own. A
+## malformed body is left as it is, and the owned verifier rejects it.
 pub fn instantiate[F < FnMut(&mut Pool, u32, u32, u32) -> Chosen?](
     pool: &mut Pool,
     env: *dyn ProgramEnv,
@@ -28,6 +31,9 @@ pub fn instantiate[F < FnMut(&mut Pool, u32, u32, u32) -> Chosen?](
     b: &mut Body,
     mut pick: F,
 ) -> void:
+    match item_template(b):
+        .Ok(.Some(own)) => *b = own
+        _ => pass
     substitute_body(pool, b, fn(p: &mut Pool, t: u32): subst(p, env, item, args, t))
     if args != EMPTY_LIST:
         owner := env.generics_owner(item)

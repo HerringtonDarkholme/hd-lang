@@ -19,6 +19,7 @@ pub struct Probe {
     sum: unsafe extern "C" fn(*mut c_void, *const u8, usize) -> u32,
     fill: unsafe extern "C" fn(*mut c_void, *mut i32, usize, *mut u64, *const f64),
     count: unsafe extern "C" fn(*mut c_void) -> u32,
+    sizes: unsafe extern "C" fn(*mut c_void, *mut usize, usize) -> usize,
     many: unsafe extern "C" fn(*mut c_void, i8, u16, i32, i64, f32, f64, u8, i16, u32, usize, i8, u16, i32, i64, f32, f64, u8, i16, u32, usize, i8, u16, i32, i64, f32, f64, u8, i16, u32, usize, i8) -> f64,
 }
 
@@ -60,6 +61,14 @@ unsafe extern "C" fn count(this: *mut c_void) -> u32 {
     *n
 }
 
+/// The sum of `xs`, each of which it then doubles.
+unsafe extern "C" fn sizes(_: *mut c_void, xs: *mut usize, len: usize) -> usize {
+    let xs = unsafe { std::slice::from_raw_parts_mut(xs, len) };
+    let total = xs.iter().sum();
+    xs.iter_mut().for_each(|x| *x *= 2);
+    total
+}
+
 /// Thirty-one arguments of mixed types, which with the receiver are the
 /// most a function declares (`fn.limit.parameters`), most of them on the
 /// stack: each weighted by its position, so a misplaced one changes the
@@ -72,7 +81,7 @@ unsafe extern "C" fn many(_: *mut c_void, a0: i8, a1: u16, a2: i32, a3: i64, a4:
 static TABLE: Probe = Probe {
     abi_version: __ABI__,
     contract_hash: __HASH__,
-    create, destroy, ints, floats, half, flag, narrow, wide, text, sum, fill, count, many,
+    create, destroy, ints, floats, half, flag, narrow, wide, text, sum, fill, count, sizes, many,
 };
 
 #[unsafe(export_name = "__ENTRY__")]

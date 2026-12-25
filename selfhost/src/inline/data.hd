@@ -9,8 +9,8 @@
 ## Cost: one pass over the rows; each source's closure code is extracted
 ## once a body, and all copies splice in one rebuild. The dead reads take
 ## one count of the uses and a worklist each row enters once.
-use std.collections.Set
 use pkg.hash.xxh3.Hash128
+use pkg.inline.args.drop_dead_reads
 use pkg.inline.calls.{Site, copyable, inline_sites}
 use pkg.inline.cells.Cells
 use pkg.inline.extract.function_body
@@ -20,24 +20,10 @@ use pkg.inline.unused.drop_unused
 use pkg.mono.stable.stable
 use pkg.opt.static_data.statics.{Leaf, Statics, statics}
 use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, KIND_FN, READ_MOVE, ROOT_GLOBAL, is_const, word}
-use pkg.tir.facts.{is_value, params, use_counts}
+use pkg.tir.facts.params
 use pkg.tir.rechoose.rechoose
-use pkg.tir.slots.{Operand, slots}
 use pkg.tir.splice.push_record
-use pkg.tir.tag.{
-    BLOCK,
-    CALL,
-    CALL_VALUE,
-    CLOSURE,
-    COERCE,
-    C_IDENTITY,
-    ITEM_REF,
-    LOAN_BEGIN,
-    LOAN_CLOSE,
-    READ,
-    REF,
-    SWITCH_INT,
-}
+use pkg.tir.tag.{CALL, CALL_VALUE, CLOSURE, COERCE, C_IDENTITY, ITEM_REF, READ, SWITCH_INT}
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, Pool, STRING, VOID}
 
@@ -248,64 +234,3 @@ fn copy_codes[C < RowCost](
             if done.sites.contains(&true):
                 drop_dead_reads(b, &dead)
         .Err(_) => pass
-
-# Removes each read of the places `words` whose value nothing uses, and
-# every pure value only they used: reads that move nothing, references to
-# places and same-value coercions, with the loans those began. Each root
-# resolved to data that lives as long as the program, so no drop moves
-# (#3279).
-fn drop_dead_reads(b: &mut Body, words: &List[u32]) -> void:
-    n := b.len()
-    let mut uses = use_counts(b, true)
-    let mut asked: Set[u32] = Set::new()
-    for w in words:
-        _ := asked.insert(*w)
-    let mut work: List[usize] = []
-    for i in 0..n:
-        if b.tags[i] == READ && uses[i] == 0 && asked.contains(&b.a[i]):
-            work.push(i)
-    let mut gone: List[bool] = List::filled(n, false)
-    let mut ops: List[Operand] = []
-    while true:
-        let .Some(i) = work.pop() else:
-            break
-        if gone[i] || uses[i] != 0 || !pure(b, i):
-            continue
-        gone[i] = true
-        slots(b, i, &mut ops)
-        for op in &ops:
-            v := usize(op.value)
-            if !is_value(&op.slot) || is_const(op.value) || v >= n:
-                continue
-            uses[v] -= 1
-            if uses[v] == 0:
-                work.push(v)
-    for i in 0..n:
-        if b.tags[i] == LOAN_BEGIN || b.tags[i] == LOAN_CLOSE:
-            if gone.get(usize(b.a[i])) == .Some(true):
-                gone[i] = true
-    if !gone.contains(&true):
-        return
-    empty := push_record(b, &[])
-    for i in 0..n:
-        if gone[i]:
-            b.tags[i] = BLOCK
-            b.a[i] = empty
-            b.b[i] = NONE
-            b.ty[i] = VOID
-
-fn pure(b: &Body, i: usize) -> bool:
-    tag := b.tags[i]
-    if tag == REF:
-        return true
-    if tag == COERCE:
-        return b.same_value_coercion(i)
-    if tag != READ || b.b[i] == READ_MOVE:
-        return false
-    match b.decode_place(b.a[i]):
-        .Some(place) =>
-            match place.root:
-                .Value(_) => true
-                .Local(_) => true
-                _ => false
-        .None => false

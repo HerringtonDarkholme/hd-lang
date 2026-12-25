@@ -17,7 +17,7 @@ use pkg.resolve.hints.ImportHint
 use pkg.resolve.item.{AliasUse, Generic, Item, ResultPath}
 use pkg.resolve.locals.Locals
 use pkg.resolve.names.{MEMBER, Names}
-use pkg.resolve.resolver.{Res, Resolver}
+use pkg.resolve.resolver.{Res, Resolver, Written}
 use pkg.resolve.scope.{ITEM, ModuleScope, POISON}
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.variance.Variances
@@ -108,6 +108,8 @@ pub struct Unit:
     pub not_copy: Map[u32, bool] = {}
     pub not_clone: Map[u32, (u32, Span)] = {}
     pub inline_sites: Map[u32, Span] = {}
+    ## What the headers' written paths name (`ModOut::uses`).
+    pub written: List[Written] = []
     # The unit that holds each module, by the module's node.
     units: Map[u32, string?] = {}
     # Each module's top-level bindings and what was read of them.
@@ -152,8 +154,11 @@ impl Unit:
         self.use_slot = 0
         self.use_next = 1
 
-    ## Whether the unit declares `d`.
+    ## Whether the unit declares `d`; over a finished interface, whether
+    ## the module lowered does.
     pub fn is_own(&mut self, d: u32) -> bool:
+        if self.r.over:
+            return self.kinds.contains_key(&d)
         module := self.names.module_node(d)
         self.unit_of(module) == .Some(self.r.unit)
 

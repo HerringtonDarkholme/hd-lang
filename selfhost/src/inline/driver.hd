@@ -40,7 +40,9 @@ use pkg.inline.calls.{
 }
 use pkg.inline.closures.{inline_local_closures, remove_unused_instantiations}
 use pkg.inline.data.fold_static
+use pkg.inline.flag_fields.candidate
 use pkg.inline.flags.solve_flags
+use pkg.opt.unroll.{run as unroll}
 use pkg.inline.initializers.fold_initializers
 use pkg.inline.memo.{Candidate, Forward, Instance, Link, Memo, Solved, Step, memo}
 use pkg.inline.policy.{
@@ -56,7 +58,15 @@ use pkg.inline.price.{RowCost, leaf, sized}
 use pkg.inline.program.{Hashed, Hint}
 use pkg.inline.sites.{Asking, Facts, choose, facts}
 use pkg.inline.stack.{Stack, stack}
-use pkg.mono.folds.{collapse, collapse_quiet, constant, constant_copy, local_only, value_given}
+use pkg.mono.folds.{
+    specialize,
+    collapse,
+    collapse_quiet,
+    constant,
+    constant_copy,
+    local_only,
+    value_given,
+}
 use pkg.mono.stable.stable
 use pkg.mono.value.Value
 use pkg.tir.body.{Body, KIND_FN, word}
@@ -791,11 +801,7 @@ impl[C < RowCost] Inliner[C]:
     fn forwards_writer(&self, pool: &mut Pool, made: &Instantiated, nested: &Hashed) -> bool:
         p := &self.policy
         b := &made.copy.body
-        if (
-            !metadata_fits(&nested.body)
-            || !sized(b, INLINE_THRESHOLD, &p.rows)
-            || !copyable(b)
-        ):
+        if !metadata_fits(&nested.body) || !sized(b, INLINE_THRESHOLD, &p.rows) || !copyable(b):
             return false
         let calls: usize = 0
         for t in &b.tags:
@@ -920,7 +926,40 @@ impl[C < RowCost] Inliner[C]:
         always := self.policy.env.inline_hint(def) == .Always
         let mut active = stack(def, .Some(args), true, always, EMPTY_LIST)
         hash := self.run(pool, &mut b, ready.hash, &mut active)
-        if self.policy.passes.fold_flag(pool, &mut b, hash): .Some(box(b)) else: .None
+        if self.fold_flag(pool, &mut b, hash).is_some(): .Some(box(b)) else: .None
+
+    # Folds a flag's private copy: one expansion of its loops, priced on
+    # the copy, else the constants of its fields. `.None` where a pass
+    # refuses it.
+    fn fold_flag(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> void?:
+        passes := self.policy.passes
+        wasm64 := self.policy.env.wasm64()
+        passes.fold_lookups(pool, b)
+        if b.tags.contains(&LOOP) && b.ty.any(fn(t: &u32) -> bool: passes.fact_handle(*t)):
+            # The copied mutable loans go before the lengths are asked. No
+            # expanded copy is inlined again.
+            passes.clean_copy(pool, b)
+            _ := passes.simplify(pool, b, true, hash)?
+            passes.fold_lengths(pool, b)
+            match unroll(b, if wasm64: 64 else: 32):
+                .Ok(true) =>
+                    passes.clean_copy(pool, b)
+                    _ := passes.simplify(pool, b, true, hash)?
+                    passes.fold_fields(pool, b, true)
+                .Ok(false) => pass
+                .Err(_) => return .None
+            return .Some(())
+        found := candidate(b)
+        if found:
+            passes.fold_lengths(pool, b)
+        match specialize(b, &[], wasm64):
+            .Some(made) => *b = made
+            .None => pass
+        if found && candidate(b):
+            passes.clean_copy(pool, b)
+            _ := passes.simplify(pool, b, true, hash)?
+            passes.fold_fields(pool, b, false)
+        .Some(())
 
     fn flag_copy(&self, def: u32, b: &Body, v: bool) -> (*Hashed)?:
         bits := if v: 1u64 else: 0

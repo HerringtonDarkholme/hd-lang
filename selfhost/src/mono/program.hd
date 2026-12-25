@@ -554,3 +554,70 @@ fn calls_out(tag: u8) -> bool:
         || tag == AWAIT_VALUE
         || tag == AWAIT_ALL
     )
+
+tests:
+    use std.testing.assert_equal
+    use pkg.mono.instances.FRESH
+    use pkg.types.pool.EMPTY_LIST
+
+    fn at(item: u32) -> CallTarget:
+        key := Hash128 { hi: 0, lo: u64(item) }
+        CallTarget { key, item, args: EMPTY_LIST, ret: VOID, kind: .Instance }
+
+    fn note(seen: &mut List[(u32, u64)], calls: &List[CallTarget]) -> void:
+        for c in calls:
+            seen.push((c.item, c.lends))
+
+    # Every place collection keeps a target gets the mask of its item
+    # (#3309).
+    it("every recorded call carries its decided lending"):
+        let mut c = Collected {}
+        for k in 1u32..3:
+            _ := c.table.push(k, .Body(0), EMPTY_LIST, &[], &[], FRESH, NONE, at(k).key)
+        c.calls = [
+            {
+                0: .Call(at(3)),
+                1: .Default(at(4), false, false),
+                2: .CrossingNumber(at(5), 0),
+                3: .Dyn,
+            },
+        ]
+        let slots: List[CallTarget?] = [.Some(at(6)), .None]
+        c.vtables = [VTable { trait_: 0, slots, recv: [], parents: [], digest: ZERO }]
+        c.host_defaults[(0, u32(VOID))] = at(7)
+        c.boundary[u32(VOID)] = BoundaryCodecs {
+            seq: .Some(
+                SeqCodec {
+                    elem: VOID,
+                    span: [at(8), at(9)],
+                    build: [at(10), at(11), at(12), at(13)],
+                },
+            ),
+            table: .Some(
+                TableCodec {
+                    key: VOID,
+                    value: VOID,
+                    walk: [at(14), at(15), at(16)],
+                    build: [at(17), at(18)],
+                },
+            ),
+        }
+        c.decide_lending(fn(item: u32, _args: u32) -> u64: 1u64 << u64(item))
+        assert_equal(c.table.lent, [2, 4])
+        let mut seen: List[(u32, u64)] = []
+        for (_, target) in &c.calls[0]:
+            match target.call():
+                .Some(call) => note(&mut seen, &[call])
+                .None => pass
+        match c.vtables[0].slots[0]:
+            .Some(call) => note(&mut seen, &[call])
+            .None => pass
+        for (_, call) in &c.host_defaults:
+            seen.push((call.item, call.lends))
+        codecs := &c.boundary[&u32(VOID)]
+        seq := codecs.seq.as_ref().unwrap()
+        table := codecs.table.as_ref().unwrap()
+        for calls in [&seq.span, &seq.build, &table.walk, &table.build]:
+            note(&mut seen, calls)
+        seen.sort()
+        assert_equal(seen, [for k in 3u32..19 => (k, 1u64 << u64(k))])

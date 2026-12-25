@@ -530,3 +530,53 @@ tests:
         # A loan is no use: it goes with the reference that began it.
         for row in [lent, begin, closed]:
             assert_equal(b.tags[usize(row)], BLOCK)
+
+    it("keeps a reader's address unless its storage is independent"):
+        let origins: List[Origin?] = [
+            .Some(.Local(0)),
+            .Some(.Local(1)),
+            .Some(.Parameter(2)),
+            .Some(.Parameter(3)),
+            .None,
+        ]
+        let cases: List[(List[u32], u64)] = [
+            ([0, 1], 1),
+            # Two parts of one local may overlap.
+            ([0, 0], 0),
+            # An external parameter cannot point at a private local.
+            ([0, 2], 1),
+            ([2, 0], 1),
+            # Two parameters may point at the same storage.
+            ([2, 3], 0),
+            ([0, 4], 0),
+        ]
+        for (args, expected) in &cases:
+            assert_equal(independent_values(args, 1, 2, &origins), expected)
+
+    # `width` reads of a field through `depth` coercions of a parameter.
+    fn chains(width: usize, depth: usize) -> (Body, List[u32]):
+        let mut t = builder(1, KIND_FN)
+        block := t.open_block()
+        x := t.local(FN_TY, 0, L_PARAM, N)
+        same := t.record(&[u32(C_IDENTITY), NONE])
+        let mut words: List[u32] = []
+        for _ in 0..width:
+            let v = t.get(x, READ_COPY, FN_TY, N)
+            for _ in 0..depth:
+                v = t.emit(COERCE, v, same, FN_TY, N)
+            at := t.place(&Place { root: .Value(v), proj: [.Deref, .Field(0)] })
+            _ := t.emit(READ, at, READ_COPY, INT, N)
+            words.push(at)
+        (finished(&mut t, block), words)
+
+    it("deletes wide and deep chains only a dead read used"):
+        for (width, depth) in [(3usize, 4usize), (10_000, 20), (1, 50_000)]:
+            let (body, words) = chains(width, depth)
+            let mut b = body
+            drop_dead_reads(&mut b, &words)
+            assert(!b.tags.contains(&READ) && !b.tags.contains(&COERCE))
+        # A read no word names stays, with its operands.
+        let (body, _) = chains(1, 2)
+        let mut b = body
+        drop_dead_reads(&mut b, &[])
+        assert_equal([for t in &b.tags if *t == COERCE => 1].len(), 2)

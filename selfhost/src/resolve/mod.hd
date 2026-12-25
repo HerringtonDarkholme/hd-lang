@@ -22,6 +22,7 @@ pub use self.{
     literal,
     locals,
     lower,
+    module,
     names,
     resolver,
     online,

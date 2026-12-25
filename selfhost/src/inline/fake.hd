@@ -192,8 +192,17 @@ impl Passes for Fake:
     fn is_flag(&self, _pool: &mut Pool, _def: u32, _args: u32) -> bool:
         false
 
-    fn fold_flag(&self, _pool: &mut Pool, _b: &mut Body, _hash: Hash128) -> bool:
-        true
+    fn fold_lookups(&self, _pool: &mut Pool, _b: &mut Body) -> void:
+        pass
+
+    fn fact_handle(&self, _t: u32) -> bool:
+        false
+
+    fn fold_lengths(&self, _pool: &mut Pool, _b: &mut Body) -> void:
+        pass
+
+    fn fold_fields(&self, _pool: &mut Pool, _b: &mut Body, _facts: bool) -> void:
+        pass
 
     fn quiet_address(&self, _b: &Body, _i: usize) -> bool:
         false

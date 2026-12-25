@@ -131,6 +131,61 @@ pub fn pass<'p, R: Put>(
     }
 }
 
+/// [`pass`] over a body that `run` only reads.
+#[inline]
+pub fn observe<'p, R: Put>(
+    names: impl FnOnce() -> Option<Names<'p>>,
+    name: &'static str,
+    b: &Body,
+    run: impl FnOnce(&Body, &Rec<'p>) -> R,
+) -> R {
+    #[cfg(not(feature = "test-utils"))]
+    {
+        let _ = (names, name);
+        run(b, &Rec(std::marker::PhantomData))
+    }
+    #[cfg(feature = "test-utils")]
+    {
+        if recording() {
+            pass(names, name, &mut b.clone(), |_, rec| run(b, rec))
+        } else {
+            run(b, &Rec::new(None))
+        }
+    }
+}
+
+/// [`pass`] over a body that `run` makes another one from, or none: the
+/// recording's output is the body made, and its value whether one was.
+#[inline]
+pub fn remade<'p>(
+    names: impl FnOnce() -> Option<Names<'p>>,
+    name: &'static str,
+    b: &Body,
+    run: impl FnOnce(&Body, &Rec<'p>) -> Option<Body>,
+) -> Option<Body> {
+    #[cfg(not(feature = "test-utils"))]
+    {
+        let _ = (names, name);
+        run(b, &Rec(std::marker::PhantomData))
+    }
+    #[cfg(feature = "test-utils")]
+    {
+        if !recording() {
+            return run(b, &Rec::new(None));
+        }
+        let mut out = b.clone();
+        let made = pass(names, name, &mut out, |out, rec| {
+            let made = run(b, rec);
+            let some = made.is_some();
+            if let Some(made) = made {
+                *out = made;
+            }
+            some
+        });
+        made.then_some(out)
+    }
+}
+
 /// A value a recording writes, as words. An id is a row of the
 /// recording's tables: a type's, a type list's, a definition's path row, a
 /// symbol's row, a text as a symbol. A `u64` is its low word, then its
@@ -165,6 +220,7 @@ put_tuple!(A 0, B 1);
 put_tuple!(A 0, B 1, C 2);
 put_tuple!(A 0, B 1, C 2, D 3);
 put_tuple!(A 0, B 1, C 2, D 3, E 4);
+put_tuple!(A 0, B 1, C 2, D 3, E 4, F 5);
 
 macro_rules! put_word {
     ($($t:ty),*) => {$(

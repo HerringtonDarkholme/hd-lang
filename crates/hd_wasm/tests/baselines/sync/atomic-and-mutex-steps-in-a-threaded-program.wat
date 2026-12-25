@@ -7,8 +7,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl['s] Scope['s].spawn[u64]" (func $"impl['s] Scope['s].spawn[u64]" (param i32 i32) (result i32)))
-  (import "fixture" "adopt" (func $adopt (param i32) (result i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
+  (import "fixture" "impl[T < Send] Handle[T].join[u64]" (func $"impl[T < Send] Handle[T].join[u64]" (param i32) (result i64)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -16,7 +15,7 @@
   (import "fixture" "heap" (memory $heap 1 65536 shared))
   (import "fixture" "table0" (table $table0 10 funcref))
   (func $main#2 (param $env i32) (param $ctx i32) (result i64)
-    ;; 35 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
+    ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     call $bump
     i32.const 16 ;; &FLAG
     i32.atomic.load $heap
@@ -29,10 +28,10 @@
     i64.add
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining i64) (local $at i32) (local $t0 i32) (local $t1 i32)
-    ;; 35 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
+    ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     i32.const 6
     call $"scope[u64, main#closure1]"
-    ;; 36 |     println("$total")
+    ;; 38 |     println("$total")
     local.tee $remaining
     call $unsigned_width
     local.tee $at
@@ -78,7 +77,7 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    ;; 35 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
+    ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     local.get $t1
     global.get $heap_floor
     i32.ge_u
@@ -88,15 +87,15 @@
     end
   )
   (func $init.init
-    ;; 18 | HITS := Atomic::[u64]::new(0)
+    ;; 20 | HITS := Atomic::[u64]::new(0)
     i32.const 40 ;; &HITS
     i64.const 0
     i64.store $heap
-    ;; 19 | FLAG := Atomic::[u32]::new(0)
+    ;; 21 | FLAG := Atomic::[u32]::new(0)
     i32.const 16 ;; &FLAG
     i64.const 0
     i64.store $heap
-    ;; 20 | TOTAL := Mutex::[u64]::new(0)
+    ;; 22 | TOTAL := Mutex::[u64]::new(0)
     i32.const 24 ;; &TOTAL
     i32.const 0
     i32.store $heap offset=8
@@ -105,7 +104,7 @@
     i64.store $heap
   )
   (func $add (param $n i64) (result i64) (local $t0 i32) (local $at i32)
-    ;; 29 |     TOTAL.lock(fn(t: &mut u64) -> u64:
+    ;; 31 |     TOTAL.lock(fn(t: &mut u64) -> u64:
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -180,84 +179,32 @@
     global.set $stack
   )
   (func $add#1 (param $env i32) (param $t i32) (param $ctx i32) (result i64) (local $n i64)
-    ;; 29 |     TOTAL.lock(fn(t: &mut u64) -> u64:
+    ;; 31 |     TOTAL.lock(fn(t: &mut u64) -> u64:
     local.get $env
     i64.load $heap offset=8
     local.set $n
-    ;; 30 |         *t += n
+    ;; 32 |         *t += n
     local.get $t
     local.get $t
     i64.load $heap
     local.get $n
     i64.add
     i64.store $heap
-    ;; 31 |         *t
+    ;; 33 |         *t
     local.get $t
     i64.load $heap
   )
   (func $bump (result i64)
-    ;; 23 |     HITS.fetch_add(1, .Relaxed)
+    ;; 25 |     HITS.fetch_add(1, .Relaxed)
     i32.const 40 ;; &HITS
     i64.const 1
     i64.atomic.rmw.add
   )
   (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64)
-    ;; 35 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
+    ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     local.get $s
-    i32.const 720 ;; &vtable[main#2]
+    i32.const 764 ;; &vtable[main#2]
     call $"impl['s] Scope['s].spawn[u64]"
-    local.tee $env
-    local.tee $s
-    i32.const 16
-    i32.add
-    i32.atomic.load $heap
-    local.set $ctx
-    block
-      loop
-        local.get $ctx
-        i32.const 1
-        i32.and
-        br_if 1
-        local.get $s
-        i32.const 16
-        i32.add
-        local.get $ctx
-        i64.const -1
-        memory.atomic.wait32 $heap
-        drop
-        local.get $s
-        i32.const 16
-        i32.add
-        i32.atomic.load $heap
-        local.set $ctx
-        br 0
-      end
-    end
-    local.get $ctx
-    i32.const 2
-    i32.and
-    if
-      i32.const 145 ;; &"thread-stopped"
-      i32.const 14
-      i32.const 728 ;; &"a thread stopped before its closure returned"
-      i32.const 44
-      i32.const 5
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $env
-    i32.const 32
-    i32.add
-    i32.const 0
-    i32.atomic.rmw.xchg
-    call $adopt
-    drop
-    local.get $env
-    i32.const 3
-    i32.store $heap offset=28
-    local.get $env
-    i64.load $heap offset=48
-    local.get $env
-    call $rt:release_spilled
+    return_call $"impl[T < Send] Handle[T].join[u64]"
   )
 )

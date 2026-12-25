@@ -21,27 +21,22 @@ use hd_types::{InternPool, Ty, TyList};
 use super::{CopyReads, GeneratedHandle, InlineHint, InlineWork, Memo, OptEnv, Traversal};
 use crate::static_data::Constant;
 
-/// Runs `copy` over `body`, and a second, recorded run when recording is
-/// on.
-pub(super) fn run(
+/// Runs `copy`, pass `name`, over `body`, and a second, recorded run when
+/// recording is on. `given` are the pass's arguments besides the body. A
+/// run inside a recorded one has no tables, and is written nowhere.
+pub(super) fn run<A: Put, R: Put + PartialEq>(
     env: &dyn OptEnv,
+    name: &'static str,
     body: &mut Body,
-    args: TyList,
-    hash: Hash128,
-    copy: impl Fn(&dyn OptEnv, &mut Body) -> Hash128,
-) -> Hash128 {
-    if !recording() {
+    given: A,
+    copy: impl Fn(&dyn OptEnv, &mut Body) -> R,
+) -> R {
+    if !recording() || env.names().is_none() {
         return copy(env, body);
     }
     // The recording's input is the body before the build's own run.
     let mut made = body.clone();
-    let made_hash = copy(env, &mut made);
-    let release = env.memo().is_some();
-    let name = if release {
-        "inline_calls"
-    } else {
-        "inline_calls_dev"
-    };
+    let out = copy(env, &mut made);
     pass(
         || env.names(),
         name,
@@ -49,21 +44,20 @@ pub(super) fn run(
         |body, rec| {
             if rec.on() {
                 rec.in_order();
-                rec.given("args", args);
-                rec.given("hash", hash);
+                rec.given("given", given);
                 rec.given("sealed_copy", env.decls().sealed().copy);
                 let taped = Taped {
                     env,
                     rec,
-                    memo: release.then(Memo::default),
+                    memo: env.memo().is_some().then(Memo::default),
                 };
-                let taped_hash = copy(&taped, body);
-                if taped_hash != made_hash || *body != made {
+                let taped_out = copy(&taped, body);
+                if taped_out != out || *body != made {
                     rec.refuse("the shared memo changes the result");
                 }
             }
             *body = made;
-            made_hash
+            out
         },
     )
 }

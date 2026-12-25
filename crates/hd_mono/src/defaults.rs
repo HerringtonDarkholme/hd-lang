@@ -22,6 +22,16 @@ pub enum Value {
     Variant(u32),
 }
 
+/// 0 and the bits, or 1 and the variant.
+impl hd_tir::replay::Put for Value {
+    fn put(&self, s: &mut hd_tir::replay::Sink<'_>) {
+        match *self {
+            Self::Scalar(bits) => (0u32, bits).put(s),
+            Self::Variant(variant) => (1u32, variant).put(s),
+        }
+    }
+}
+
 impl Value {
     pub fn hash_into(self, h: &mut StableHasher) {
         match self {

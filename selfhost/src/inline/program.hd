@@ -190,9 +190,16 @@ pub trait Passes:
     ## Whether `def` at `args` is a flag method (`flags.is_flag_method`).
     fn is_flag(&self, pool: &mut Pool, def: u32, args: u32) -> bool
 
-    ## Folds the body of a flag method after its calls were copied, with its
-    ## fields' facts (`flag_fields`); false where a pass refuses it.
-    fn fold_flag(&self, pool: &mut Pool, b: &mut Body, hash: Hash128) -> bool
+    ## The folds a fact lookup takes once its handle is in place
+    ## (`fact_specialize`).
+    fn fold_lookups(&self, pool: &mut Pool, b: &mut Body) -> void
+    ## Whether `t` is a member's or a variant's fact handle.
+    fn fact_handle(&self, t: u32) -> bool
+    ## Folds the lengths of immutable lists (`flag_fields.lengths`).
+    fn fold_lengths(&self, pool: &mut Pool, b: &mut Body) -> void
+    ## Folds constants through local records (`flag_fields.fold`), with the
+    ## facts' own values when `facts`.
+    fn fold_fields(&self, pool: &mut Pool, b: &mut Body, facts: bool) -> void
     ## Whether `Call` `i` of a folded flag only makes an address.
     fn quiet_address(&self, b: &Body, i: usize) -> bool
 
