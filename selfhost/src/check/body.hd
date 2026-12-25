@@ -21,6 +21,7 @@
 ## the unifier's work.
 use std.mem.replace
 use std.collections.Set
+use pkg.check.through.{by_value, last_reference}
 use pkg.check.args.{Formals, arguments}
 use pkg.check.default.{DEFAULT, check_defaults}
 use pkg.check.error.check_errors
@@ -47,7 +48,7 @@ use pkg.check.closures.{
 }
 use pkg.check.conform.nonconforming
 use pkg.check.part.{FUNCTION, INITIALIZATION}
-use pkg.check.goals.settle_choice
+use pkg.check.goals.{choose, settle_choice}
 use pkg.check.index.{index_expr, index_place, through_index}
 use pkg.check.iterate.{for_expr, range_expr}
 use pkg.check.operate.operation
@@ -95,6 +96,7 @@ use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.Uses
 use pkg.check.skipped.Paths
 use pkg.check.promote.{Step, promoted_field}
+use pkg.check.store.element_store
 use pkg.check.suspend.{
     await_value,
     awaited,
@@ -335,6 +337,7 @@ use pkg.tir.tag.{
     STORE,
     SWITCH_TAG,
 }
+use pkg.types.canon.TraitRef
 use pkg.types.fuel.{BODY_FUEL, Fuel, fuel}
 use pkg.types.intern.{HIDDEN, MEMBER, NONE}
 use pkg.types.impls.{HeadKey, head_key}
@@ -807,6 +810,13 @@ pub struct Spot:
     pub path: List[(u32, u32)]
     pub ty: u32
 
+# What a place is for: reading it, a `&mut` to it, or a store to a part of
+# it (`refs::PlaceUse`).
+pub enum PlaceUse:
+    Read
+    Mut
+    Write
+
 # An expression as a place, or its value (`refs::Operand`).
 pub enum Operand:
     Place(p: Spot)
@@ -884,9 +894,10 @@ pub struct Ck:
     pub gn: Gen
     # The locals bound by `let mut` or a `mut` parameter.
     pub writable: Set[u32] = Set::new()
-    # The computed root of a receiver's place, checked before the place is
-    # (`place_root`): its node and value.
-    pub parked: (usize, Value)? = .None
+    # The operands of a place that were checked before the place is, by
+    # node: a receiver's computed root (`place_root`), and those of a store
+    # through an element.
+    pub parked: Map[usize, Value] = {}
     # The references that calls take, in the calls' order.
     pub lent: List[Lent] = []
     # The references that `box(..)` made.
@@ -922,6 +933,9 @@ pub struct Ck:
     # The bounds the body's uses of generic items have, each a type and a
     # trait value, proved once its types are solved.
     pub owed: List[(u32, u32)] = []
+    # The open types a pattern asked about, and whether a value of each was
+    # taken to move.
+    pub guessed: List[(u32, bool)] = []
     # The ranges of `owed` that calls took, each with its top-level
     # statement.
     pub called: List[(usize, usize, usize)] = []
@@ -1014,7 +1028,7 @@ pub fn check_fn(
             attrs := FnAttrs { call }
             outer := match &block.data:
                 .Impl(data) =>
-                    match nonconforming(m.u, data, def, item.name, sig):
+                    match nonconforming(m.u, block, def, item.name, sig):
                         .Some(why) => return .Err(why)
                         .None => pass
                     Owner { def: owner, self_ty: .Some(data.self_ty) }
@@ -1430,7 +1444,7 @@ impl Ck:
                         return .Ok(v)
                     return .Ok(self.b.coerce(C_WEAKEN, NONE, v, w, self.syn(n)))
                 if !counted:
-                    return .Err("escaping local reference")
+                    return .Err("local-reference-escapes: escaping local reference")
                 # A counted reference lends itself (`ref.convert.lend`).
                 spot := Spot { root: .Deref(v, g), path: [], ty: to }
                 return .Ok(self.make_ref(&spot, to_mut, false, self.syn(n)))
@@ -1880,22 +1894,25 @@ impl Ck:
     # An assignment to what a `&mut` or `*mut` refers to, or to a field of a
     # writable place (`Ck::deref_assign`, `Ck::field_store`).
     pub fn assign_place(&mut self, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
+        if through_index(self, lhs):
+            return element_store(self, s, lhs, rhs)
+        self.store_place(s, lhs, rhs)
+
+    # [`Ck.assign_place`] for a place whose operands are checked, where an
+    # element is on its path.
+    pub fn store_place(&mut self, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
         kind := self.src.kind(lhs)
         if kind != FIELD_EXPR && kind != DEREF_EXPR:
-            return .Err("assignment to an element")
-        # Its key and the value come before the reference to the element
-        # (`Ck::written_element`).
-        if through_index(self, lhs):
-            return .Err("assignment to an element")
+            return .Err("assignment to a value")
         if self.writes_global(lhs)?:
             return .Err("assignment to a global")
         base := self.parts(lhs)[0]
         target := if kind == FIELD_EXPR && self.named_type(base)?.is_none():
-            b := self.place_of(base, .None)?
+            b := self.place_for(base, .None, .Write)?
             # The base's node reads it (`Ck::field_store`).
             self.field_step(b, self.src.span_tokens(lhs)._1, base, base)?
         else:
-            self.place_of(lhs, .None)?
+            self.place_for(lhs, .None, .Write)?
         let .Place(p) = target else:
             return .Err("assignment to a value")
         match p.root:
@@ -1941,11 +1958,11 @@ impl Ck:
 
     pub fn expr_node(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         kind := self.src.kind(n)
-        match self.parked:
-            .Some((at, v)) if at == n =>
-                self.parked = .None
-                return .Ok(v)
-            _ => pass
+        # An operand that its place's check kept.
+        if self.parked.len() > 0:
+            match self.parked.remove(&n):
+                .Some(v) => return .Ok(v)
+                .None => pass
         if kind == LITERAL_EXPR:
             return self.literal(n)
         if kind == STRING_EXPR:
@@ -2340,9 +2357,14 @@ impl Ck:
     # The place `n` names, or its value (`Ck::place_of`): a name is not
     # read, and a field of a place extends it.
     pub fn place_of(&mut self, n: usize, want: u32?) -> Result[Operand, Declined]:
+        self.place_for(n, want, .Read)
+
+    # [`Ck.place_of`] for the use `use_`, which decides how an element on its
+    # path is lent.
+    pub fn place_for(&mut self, n: usize, want: u32?, use_: PlaceUse) -> Result[Operand, Declined]:
         kind := self.src.kind(n)
         if kind == PAREN_EXPR:
-            return self.place_of(self.parts(n)[0], want)
+            return self.place_for(self.parts(n)[0], want, use_)
         if kind == BINDING_EXPR:
             # `(name := e)` names its binding's place (`expr.bind.one-name`).
             return .Err("place of a binding expression")
@@ -2364,11 +2386,11 @@ impl Ck:
                 return .Err("dereference of no reference")
             return .Ok(.Place(Spot { root: .Deref(r, t), path: [], ty }))
         if kind == INDEX_EXPR:
-            return .Ok(.Place(index_place(self, n)?))
+            return .Ok(.Place(index_place(self, n, use_)?))
         if kind == FIELD_EXPR:
             base := self.parts(n)[0]
             if self.named_type(base)?.is_none():
-                b := self.place_of(base, .None)?
+                b := self.place_for(base, .None, use_)?
                 return self.field_step(b, self.src.span_tokens(n)._1, base, n)
         let (v, t) = self.expr(n, want)?
         .Ok(.Value(v, t))
@@ -2452,7 +2474,7 @@ impl Ck:
                 self.ref_inner(self.shallow(w))
                     .filter(fn(t: &u32): self.names.pool.trait_value(*t).is_none())
             .None => .None
-        let spot = match self.place_of(e, inner)?:
+        let spot = match self.place_for(e, inner, if mutable: .Mut else: .Read)?:
             .Place(p) =>
                 if mutable && !self.writable(&p):
                     return .Err("reference to a place not writable")
@@ -2594,10 +2616,9 @@ impl Ck:
             .None
         found := peeked.unwrap_or(op.map(fn(v): v._1).unwrap_or(POISON))
         self.settle_literal(found)?
-        outer := self.infer.resolve(&mut self.names.pool, found)
+        known := self.infer.resolve(&mut self.names.pool, found)
+        let (op, outer) = last_reference(self, base, self.sym(name), op, known)?
         vt := self.ref_inner(outer).unwrap_or(outer)
-        if self.ref_inner(vt).is_some():
-            return .Err("receiver behind two references")
         if self.names.pool.trait_value(vt).is_some() && self.inherent(vt, name)?.is_none():
             # The reference is read through, and the trait value passes what
             # it holds to the method itself (`trait.dyn.ref.member`).
@@ -2611,19 +2632,23 @@ impl Ck:
             return .Ok((c, held, outer))
         c := Member { ...self.method(vt, name)?, written }
         takes := self.receiver_kind(c.def)?
+        if by_value(self, outer, self.sym(name), takes)?.is_some():
+            return .Err("reference's own method beside its referent's")
         recv := match (self.names.pool.get(outer), takes):
             (.Ref(_, writable, counted), .Some((mutable, wants_counted))) =>
                 if (mutable && !writable) || (wants_counted && !counted):
                     return .Err("receiver of another reference kind")
-                # A computed reference's own methods come first when they
-                # take it by value.
-                if op.is_some() && (mutable, wants_counted) != (writable, counted):
-                    return .Err("method of a computed reference")
                 let (v, _) = match op:
                     .Some(v) => v
                     .None => self.expr(base, .None)?
                 self.retype(v, self.names.pool.reference(vt, mutable, counted), self.syn(base))
-            (.Ref(_, _, _), .None) => return .Err("receiver read through a reference")
+            (.Ref(_, _, _), .None) =>
+                if bound:
+                    return .Err("reference to a method that reads its receiver")
+                let (v, t) = match op:
+                    .Some(v) => v
+                    .None => self.expr(base, .None)?
+                self.deref(v, t, self.syn(base))._0
             (_, .None) =>
                 match op:
                     .Some((v, _)) => v
@@ -2637,7 +2662,8 @@ impl Ck:
                         spot := self.hold(v, t, self.syn(n))
                         self.make_ref(&spot, mutable, false, self.syn(n))
                     .None =>
-                        let .Place(p) = self.place_of(base, .None)? else:
+                        use_ := if mutable: PlaceUse.Mut else: .Read
+                        let .Place(p) = self.place_for(base, .None, use_)? else:
                             return .Err("receiver place")
                         if mutable && !self.writable(&p):
                             return .Err("receiver not writable")
@@ -2688,9 +2714,7 @@ impl Ck:
             if def == self.names.known.map:
                 return .Ok(.Some(self.names.pool.list_at(args, 1)))
             return .Ok(.None)
-        match self.parked:
-            .Some((at, (_, t))) if at == n => .Ok(.Some(t))
-            _ => .Ok(.None)
+        .Ok(self.parked.get(&n).map(fn(v): v._1))
 
     # The type of the receiver `n` when it is a place: what its path names,
     # or what it reaches through a computed reference, which is checked
@@ -2708,7 +2732,7 @@ impl Ck:
         if root == n || self.src.kind(root) == NAME_EXPR:
             return .Ok(.None)
         let (v, t) = self.expr(root, .None)?
-        self.parked = .Some((root, (v, t)))
+        self.parked[root] = (v, t)
         if self.ref_inner(t).is_none():
             return .Ok(.None)
         self.peek(n)
@@ -2790,7 +2814,7 @@ impl Ck:
     # make the call ambiguous.
     pub fn trait_method(&mut self, t0: u32, name: u32) -> Result[Member, Declined]:
         t := self.infer.resolve(&mut self.names.pool, t0)
-        if self.names.pool.has_infer(t):
+        if self.is_open(t):
             return .Err("method of an open type")
         match self.names.pool.adt(t):
             .Some((def, _)) =>
@@ -2812,8 +2836,24 @@ impl Ck:
         if found.len() > 1:
             return .Err("method several traits declare")
         let (trait_, def) = found[0]
-        if !self.m.u.item(trait_).is_some_and(fn(it): it.generics.is_empty()):
-            return .Err("method of a generic trait")
+        let .Some(arity) = self.m.u.item(trait_).map(fn(it): it.generics.len()) else:
+            return .Err("trait in scope that cannot be read")
+        # The one implementation that fits fixes the trait's arguments and
+        # what is open of the receiver.
+        if arity > 0 || self.names.pool.has_infer(t):
+            vars := [for _ in 0..arity => self.infer.fresh(&mut self.names.pool, GENERAL)]
+            args := self.names.pool.list(&vars)
+            let (choice, value) = choose(self, TraitRef { trait_, self_ty: t, args })?
+            owner_args := [for v in vars => self.infer.resolve(&mut self.names.pool, v)]
+            self_ty := self.infer.resolve(&mut self.names.pool, t)
+            return .Ok(
+                Member {
+                    def,
+                    owner: trait_,
+                    owner_args,
+                    through: .Some(Through { self_ty, choice, value }),
+                },
+            )
         let .Some((choice, value)) = self.chosen_for(t, trait_) else:
             return .Err("method of an unproved trait")
         .Ok(Member { def, owner: trait_, through: .Some(Through { self_ty: t, choice, value }) })
@@ -3777,7 +3817,10 @@ impl Ck:
     pub fn at_owner(&mut self, c: &Member, t: u32) -> u32:
         match c.through:
             .Some(by) =>
-                self.names.pool.subst_trait_params(t, c.owner, .Some(by.self_ty), &c.owner_args)
+                pool := &mut self.names.pool
+                at := pool.subst_trait_params(t, c.owner, .Some(by.self_ty), &c.owner_args)
+                # `Self::Out` leaves the trait's arguments to the call.
+                pool.with_assoc_args(at, c.owner, pool.list(&c.owner_args))
             .None =>
                 if c.owner_args.is_empty():
                     return t
@@ -4028,8 +4071,20 @@ impl Ck:
         n: usize,
     ) -> Result[u32, Declined]:
         block := self.b.open_block()
-        types := (seen.moving, seen.borrowed)
-        let mut tree = decision(&self.b, seen.list, arms, types, of, self.fuel.left())
+        # The arms may have solved a part's type since its pattern was read.
+        read := [for (t, _) in &seen.moving => *t]
+        let mut moving: Map[u32, bool] = {}
+        for t in read:
+            solved := self.infer.resolve(&mut self.names.pool, t)
+            moving[solved] = self.moves(solved)?
+        let mut tree = decision(
+            &self.b,
+            seen.list,
+            arms,
+            (moving, seen.borrowed),
+            of,
+            self.fuel.left(),
+        )
         while true:
             let .Some(ask) = tree.run(&mut self.b, &mut self.names.pool, &mut self.infer) else:
                 break
@@ -4078,11 +4133,25 @@ impl Ck:
         p.local().is_some() && !p.has_deref(&self.b.body)
 
     # Whether a value of type `t` moves, as far as `t` is solved here: an
-    # open number copies.
+    # open part copies, as Rust hd takes it. The end of the body holds the
+    # answer to the solved type (`Ck.finish`).
     pub fn moves(&mut self, t: u32) -> Result[bool, Declined]:
         if self.class(t) != GENERAL:
             return .Ok(false)
-        .Ok(!self.carry(t)?)
+        solved := self.infer.resolve(&mut self.names.pool, t)
+        if !self.names.pool.has_infer(solved):
+            return .Ok(!self.carry(solved)?)
+        # Each open part stands as a number for the question.
+        mark := self.infer.snapshot()
+        for v in variables(&self.names.pool, &[solved]):
+            var := self.names.pool.intern_ty(&.Infer(v))
+            as_ := literal_default(self.class(var)).unwrap_or(u32(I32))
+            _ := self.infer.unify(&mut self.names.pool, var, as_)
+        closed := self.infer.resolve(&mut self.names.pool, solved)
+        self.infer.rollback(mark)
+        moves := !self.carry(closed)?
+        self.guessed.push((solved, moves))
+        .Ok(moves)
 
     # Declares the pattern at `p` against the type `t0` and binds its names
     # in the innermost scope (`Ck::declare_pattern`); its number in `seen`.
@@ -4487,6 +4556,10 @@ impl Ck:
             if !ck.closer_locals.contains(&word(l)):
                 _ := ck.carry(z)?
             ck.b.body.local_ty[l] = z
+        for (t, moves) in replace(&mut ck.guessed, []):
+            z := ck.zonk(t)?
+            if ck.carry(z)? == moves:
+                return .Err("pattern of a type solved after it")
         *taken = ck.prove_owed()?
         settle_writes(&mut ck)?
         ck.check_ranges()?
@@ -4499,10 +4572,10 @@ impl Ck:
                 lends[(x.call, x.arg)] = true
         moved := mark_reads(&mut ck.b.body, ck.m.u, ck.src, &copied, &lends)
         if moves_out_of_place(&ck.b.body):
-            return .Err("move out of a place")
+            return .Err("move-out-of-place: move out of a place")
         # Each `copy` mark is of a type that copies.
         if !verify_marks(&ck.b.body, fn(t: u32) -> bool: t != NONE).is_empty():
-            return .Err("use of a moved value")
+            return .Err("use-of-moved-value: use of a moved value")
         if guard_changes(&ck.b.body, &ck.names.pool, &ck.guards):
             return .Err("guard that changes the matched value")
         if unread_suspension(&ck):
@@ -4664,11 +4737,10 @@ tests:
         assert_equal(of("a == true"), "type mismatch")
         assert_equal(of(".None == c"), "contextual left operand")
 
-    it("leaves a loop with an else clause, and one over a reference"):
+    it("leaves a loop with an else clause"):
         over := fn(ty: string, after: string) -> string:
             verdict("fn f(x: $ty) -> void:\n    for _ in x:\n        pass\n$after")
         assert_equal(over("i32", "    else:\n        pass\n"), "loop with else")
-        assert_equal(over("&i32", ""), "loop over a reference")
 
     it("leaves a method that differs from the trait's"):
         differs := "method that differs from the trait's"
@@ -4697,7 +4769,7 @@ tests:
                 "['a](e: &E[T], o: &'a S[T]) -> &'a S[T]",
                 "s",
                 "o",
-                "reference kept where it may not go",
+                "local-reference-escapes: reference kept where it may not go",
             ),
         ]:
             generics := if header.starts_with("["):
@@ -4724,7 +4796,10 @@ tests:
         # A result lasts as long as the trait's lifetime, or it is declined.
         for (body, says) in [
             ("fn two(&self, x: &'a i32) -> &'a i32:\n        x", "taken"),
-            ("fn two(&self, x: &i32) -> &'a i32:\n        x", "reference kept where it may not go"),
+            (
+                "fn two(&self, x: &i32) -> &'a i32:\n        x",
+                "local-reference-escapes: reference kept where it may not go",
+            ),
         ]:
             assert_equal(verdict("trait T['a]:\n    $body\n"), says, reason=body)
 

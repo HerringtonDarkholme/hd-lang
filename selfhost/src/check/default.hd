@@ -198,7 +198,10 @@ tests:
 
     it("borrows the parameters before it"):
         # `ref.move.out-of-place`.
-        assert_equal(defaults("fn f[T](a: T, b: T = a) -> i32:\n    1\n"), ["move out of a place"])
+        assert_equal(
+            defaults("fn f[T](a: T, b: T = a) -> i32:\n    1\n"),
+            ["move-out-of-place: move out of a place"],
+        )
 
     it("has the parameters of a method and of its block in scope"):
         assert_equal(

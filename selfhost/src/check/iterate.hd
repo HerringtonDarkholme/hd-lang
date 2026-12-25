@@ -89,48 +89,74 @@ pub fn for_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
     st := ck.infer.resolve(&mut ck.names.pool, found)
     if st == NEVER || st == VOID || ck.is_open(st):
         return .Err("loop over an open type")
-    if ck.ref_inner(st).is_some():
-        return .Err("loop over a reference")
     names := ck.names
     let cursor = sr
     let cursor_ty = st
     let item: u32 = NONE
-    match ck.nominal(st):
-        # The one implementation over every integer names std's cursor, so
-        # its type is known before the element's is (`flow.for.range.cursor`).
-        # The bound is proved once the body's uses fix the element.
-        .Some((def, args)) if def == names.known.range || def == names.known.range_from =>
-            item = ck.names.pool.list_at(args, 0)
-            iter := if def == names.known.range:
-                names.known.range_iter
-            else:
-                names.known.range_from_iter
-            cursor_ty = ck.applied(iter, args)
-            ck.owed.push(
-                (st, ck.names.pool.intern_ty(&.TraitValue(names.known.iterable, args, []))),
-            )
-            method := ck.names.child(names.known.iterable, MEMBER, "into_iter")
-            callee := Callee.TraitMethod(names.known.iterable, method, st, args, CHOICE_BUILTIN, 0)
-            let none: Providers = .None
-            cursor = ck.b.call(&callee, &[sr], &none, cursor_ty, ck.syn(source))
-        _ =>
-            match cursor_item(ck, st)?:
-                .Some(t) => item = t
-                .None =>
-                    made := trait_call(
-                        ck,
+    # A cursor behind a reference is the one the loop advances; a reference
+    # to anything else iterates as its own type says.
+    let advances = false
+    let through: (u32, u32)? = match ck.names.pool.get(st):
+        .Ref(inner, writable, _) =>
+            match cursor_item(ck, inner)?:
+                .Some(t) =>
+                    if !writable:
+                        return .Err("not-writable: loop over a shared reference to an iterator")
+                    advances = true
+                    .Some((inner, t))
+                .None => .None
+        _ => .None
+    match through:
+        .Some((inner, t)) =>
+            cursor_ty = inner
+            item = t
+        .None =>
+            match ck.nominal(st):
+                # The one implementation over every integer names std's cursor, so
+                # its type is known before the element's is (`flow.for.range.cursor`).
+                # The bound is proved once the body's uses fix the element.
+                .Some((def, args)) if def == names.known.range || def == names.known.range_from =>
+                    item = ck.names.pool.list_at(args, 0)
+                    iter := if def == names.known.range:
+                        names.known.range_iter
+                    else:
+                        names.known.range_from_iter
+                    cursor_ty = ck.applied(iter, args)
+                    ck.owed.push(
+                        (st, ck.names.pool.intern_ty(&.TraitValue(names.known.iterable, args, []))),
+                    )
+                    method := ck.names.child(names.known.iterable, MEMBER, "into_iter")
+                    callee := Callee.TraitMethod(
                         names.known.iterable,
-                        "into_iter",
-                        (sr, found),
-                        &[],
-                        source,
-                    )?
-                    cursor = made.value
-                    cursor_ty = made.ty
-                    item = made.args[0]
+                        method,
+                        st,
+                        args,
+                        CHOICE_BUILTIN,
+                        0,
+                    )
+                    let none: Providers = .None
+                    cursor = ck.b.call(&callee, &[sr], &none, cursor_ty, ck.syn(source))
+                _ =>
+                    match cursor_item(ck, st)?:
+                        .Some(t) => item = t
+                        .None =>
+                            made := trait_call(
+                                ck,
+                                names.known.iterable,
+                                "into_iter",
+                                (sr, found),
+                                &[],
+                                source,
+                            )?
+                            cursor = made.value
+                            cursor_ty = made.ty
+                            item = made.args[0]
     at := ck.syn(n)
-    own := ck.hold(cursor, cursor_ty, ck.syn(source))
-    held := ck.make_ref(&own, true, false, ck.syn(source))
+    held := if advances:
+        cursor
+    else:
+        own := ck.hold(cursor, cursor_ty, ck.syn(source))
+        ck.make_ref(&own, true, false, ck.syn(source))
     held_ty := ck.b.body.ty[usize(held)]
     iter := ck.b.local(held_ty, ck.names.sym("\$iter"), L_ASSIGNED, at)
     ck.b.set(iter, held, at)
@@ -174,3 +200,65 @@ pub fn for_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
     _ := ck.b.emit(MATCH, next.value, record, VOID, at)
     whole := ck.b.close_block(round, NONE, VOID, at)
     .Ok((ck.b.close_loop(label, whole, VOID, at), VOID))
+
+# A cursor, and a container whose reference is iterable, for the tests.
+let LOOPS: string = """struct Down:
+    left: i32
+
+impl Iterator[i32] for Down:
+    fn next(&mut self) -> i32?:
+        self.left -= 1
+        if self.left < 0: .None else: .Some(self.left)
+
+struct Bag:
+    n: i32
+
+impl Iterable[i32] for &Bag:
+    type IntoIter = Down
+    fn into_iter(self) -> Down:
+        Down { left: self.n }
+
+"""
+
+tests:
+    use pkg.check.alone.verdict_of_loop
+
+    it("advances the iterator that a `&mut` refers to"):
+        assert_equal(
+            verdict_of_loop(
+                LOOPS
+                + """fn f(d: &mut Down) -> i32:
+    let mut sum: i32 = 0
+    for x in d:
+        sum += x
+    sum
+""",
+            ),
+            "taken",
+        )
+
+    it("advances no iterator through a shared reference"):
+        assert_equal(
+            verdict_of_loop(
+                LOOPS
+                + """fn f(d: &Down) -> void:
+    for _ in d:
+        pass
+""",
+            ),
+            "not-writable: loop over a shared reference to an iterator",
+        )
+
+    it("takes a reference whose type is iterable"):
+        assert_equal(
+            verdict_of_loop(
+                LOOPS
+                + """fn f(b: &Bag) -> i32:
+    let mut sum: i32 = 0
+    for x in b:
+        sum += x
+    sum
+""",
+            ),
+            "taken",
+        )
