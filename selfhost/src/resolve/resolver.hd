@@ -1107,6 +1107,34 @@ fn public_names(
         out.push(names)
     out
 
+## Reports each use of `unit` whose root is wrong or whose module does not
+## exist. A run reports these of a unit it does not build, whose names stay
+## unread: whether a module gives a name takes that module's interface.
+## Cost: the uses, and one question to the driver for each.
+pub fn use_paths(unit: &mut UnitIn, store: *mut Store) -> Diags:
+    let mut diags = Diags::new()
+    let mut all_uses: List[List[UseDecl]] = []
+    for m in &unit.mods:
+        all_uses.push(use_decls(m.src, &m.roots))
+    # A path never depends on what the unit declares.
+    let mut r = Resolver::new(unit, &[for _ in &unit.mods => []], &all_uses, store)
+    for uses in &all_uses:
+        for u in uses:
+            if u.root_error != ROOT_OK:
+                let (code, message) = use_root_diagnostic(u.root_error, &u.path)
+                diags.error(code, u.span, message)
+                continue
+            path := u.module()
+            if r.world.holder(path).is_some():
+                continue
+            # A single use may name an item, so its module is the parent.
+            missing := if u.group.is_some(): path else: home_of(path)
+            if missing == path && u.group.is_none() || r.world.holder(missing).is_some():
+                continue
+            message := missing_module(&mut r, u, missing)
+            diags.error("unknown-module", u.span, message)
+    diags
+
 # What declares the names of `src/lib.hd` in a session.
 let LIBRARY: string = "src/lib.hd"
 
@@ -1324,7 +1352,7 @@ impl Exports:
 
 tests:
     use pkg.resolve.uses.UseRoots
-    use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
+    use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store, read_bundle}
 
     # A unit of `n` modules `app.m0` to `app.m{n-1}`, each `pub use`-ing
     # `x` from the next; the last declares it, or with `looping` re-exports
@@ -1380,3 +1408,25 @@ tests:
                 if d.code == "re-export-loop":
                     loops += 1
             assert_equal(loops, 1)
+
+    it("the paths of a unit that is not built name what does not exist"):
+        text := "use pkg.gone\nuse pkg.away.{x}\nuse pkg.here.y\nuse pkg.here\nuse dep.none.z\nuse super.super.q\n"
+        store := new_store()
+        let mut bundle = "unit app.m\nmodule app.m 0 ${text.len()}\n$text\nroots app app.m app none 0\n"
+        for (m, unit) in [("gone", "-"), ("away", "-"), ("here.y", "-"), ("here", "app.here")]:
+            bundle += "ask unit app.$m $unit\nask outside app.$m -\n"
+        bundle += "ask unit app app\nend\n"
+        units := match read_bundle(store.names, bundle.to_utf8()):
+            .Ok(units) => units
+            .Err(message) => panic(message)
+        let mut unit = units[0].clone()
+        found := use_paths(&mut unit, store)
+        # `pkg.gone` may be an item of `pkg`, which its interface decides.
+        assert_equal(
+            [for d in &found.rows => "${d.span.lo} ${d.message}"],
+            [
+                "13 no module named `app.away`",
+                "58 `dep.none` names no dependency of this package",
+                "73 the path goes above the root",
+            ],
+        )

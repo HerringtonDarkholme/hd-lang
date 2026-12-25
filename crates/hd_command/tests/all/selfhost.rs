@@ -795,3 +795,36 @@ fn a_deep_chain_of_calls_takes_one_optimizer_job_at_a_time() {
     assert!(long >= 3 * short, "{short} {long}");
     assert!(long <= 5 * short, "{short} {long}");
 }
+
+/// The uses of a module that `main` never reaches are judged by their
+/// paths, in hd, though no unit of it is built.
+#[test]
+fn a_wrong_use_path_of_an_unreached_module_is_an_error() {
+    let dir = empty_package("unbuilt");
+    std::fs::write(dir.join("src/main.hd"), "pub fn main() -> void: pass\n").unwrap();
+    let unreached = include_str!("programs/selfhost/unbuilt_uses.hd");
+    std::fs::write(dir.join("src/unreached.hd"), unreached).unwrap();
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    let work = dir.join("work.json");
+    let cache = dir.join("cache");
+    crate::own_objects(&cache);
+    let out = crate::hd_cmd(&dir, &cache)
+        .env("HD_SELFHOST", "syntax,resolve")
+        .env("HD_SELFHOST_PATH", package)
+        .env("HD_WORK", &work)
+        .env("HD_JOBS", "1")
+        .arg("run")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    for error in [
+        "src/unreached.hd:1:1: unknown-module: no module named `empty.nowhere`",
+        "src/unreached.hd:2:1: unknown-module: `dep.none` names no dependency of this package",
+        "src/unreached.hd:3:1: unknown-module: the path goes above the root",
+    ] {
+        assert!(stderr.contains(error), "{stderr}");
+    }
+    let report = std::fs::read_to_string(&work).unwrap();
+    assert_eq!(counter(&report, "stage_declined"), 0, "{report}");
+}

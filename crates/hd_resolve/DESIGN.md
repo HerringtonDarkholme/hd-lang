@@ -578,6 +578,7 @@ The driver's jobs, each the answer to `next`:
 | `syntax KEY` | the file's token and tree columns |
 | `goal entry`, then a unit | the unit's interface entry |
 | `goal uses`, then a unit | what its uses report (`use_diags`), for an interface the run reused |
+| `goal paths`, then a unit | which of its use paths name no module, for a unit the run does not build |
 | `goal hints`, then a unit of all std's modules | std's import index, column 14, for the Rust checker's hints |
 | `goal bodies`, then a unit | the check stage only: the unit's function bodies ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
 | `goal module`, then a unit of one module | that module, private items and all, for the Rust checks (`ModOut`) |

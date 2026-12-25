@@ -5452,63 +5452,26 @@ impl Run<'_> {
         // calls, whatever the program uses.
         let mut starts: Vec<UnitId> = Vec::new();
         let program = matches!(self.goal, Goal::Program { .. } | Goal::Scenario { .. });
+        let mut broken_paths: BTreeSet<usize> = BTreeSet::new();
         for (m, module) in self.table.modules.iter().enumerate() {
             // Declarations are skimmed even outside body reach. Retain
             // structural root and missing-module errors without parsing interfaces.
             // A built unit's HeaderCheck reports these itself.
             if program && module.package == 0 && !self.builds(module.unit) {
                 let skim = self.skim_of(m);
-                for &(line, error) in &skim.root_errors {
-                    let path: Vec<_> = skim.file.use_paths[line as usize].split('.').collect();
-                    let (code, message) = hd_resolve::lower::use_root_diagnostic(error, &path);
-                    let (lo, hi) = skim.file.use_lines[line as usize];
-                    lock(&self.diags).error(
-                        code,
-                        Span {
-                            file: FileId::from_raw(u32_of(m)),
-                            lo,
-                            hi,
-                        },
-                        &message,
-                    );
-                }
-                for use_ref in &skim.refs {
-                    let Some(line) = use_ref.line else { continue };
-                    if self.table.module(&use_ref.path).is_some() {
-                        continue;
-                    }
-                    let missing = if use_ref.grouped {
-                        use_ref.path.as_str()
-                    } else if let Some((parent, _)) = use_ref.path.rsplit_once('.') {
-                        if self.table.module(parent).is_some() {
-                            continue;
-                        }
-                        parent
-                    } else {
-                        continue;
-                    };
-                    let written = &skim.file.use_paths[line as usize];
-                    let message = hd_resolve::lower::missing_module_diagnostic(
-                        missing,
-                        written,
-                        false,
-                        "",
-                        self.table.outside_source(missing),
-                    );
-                    let (lo, hi) = skim.file.use_lines[line as usize];
-                    lock(&self.diags).error(
-                        Code::UnknownModule,
-                        Span {
-                            file: FileId::from_raw(u32_of(m)),
-                            lo,
-                            hi,
-                        },
-                        &message,
-                    );
+                let missing = |r: &hd_project::UseRef| self.missing_module(r).is_some();
+                if !skim.root_errors.is_empty() || skim.refs.iter().any(missing) {
+                    broken_paths.insert(module.unit.idx());
                 }
             }
             if module.package == 0 && self.builds_module(m) {
                 starts.extend(self.module_units(m));
+            }
+        }
+        for unit in broken_paths {
+            let found = self.unit_use_diags(unit, unit_stage::UnitGoal::Paths);
+            if let Some(found) = self.stage(Stage::HeaderCheck, found) {
+                lock(&self.diags).append(&found);
             }
         }
         for rt in rt_roots(&self.table, self.checked(), self.report()) {
@@ -6358,6 +6321,7 @@ impl Run<'_> {
                 hd_base::work::add(hd_base::work::Counter::StageModules, 1);
             }
             unit_stage::UnitGoal::Uses
+            | unit_stage::UnitGoal::Paths
             | unit_stage::UnitGoal::Bodies
             | unit_stage::UnitGoal::Hints => {}
         }
@@ -6576,17 +6540,82 @@ impl Run<'_> {
         })
     }
 
+    /// The module a use names that does not exist. `None` for a single use
+    /// of a name with no parent, which only its interface can judge.
+    fn missing_module<'a>(&self, r: &'a hd_project::UseRef) -> Option<&'a str> {
+        let gone = |path: &str| self.table.module(path).is_none();
+        r.line?;
+        if !gone(&r.path) {
+            return None;
+        }
+        let missing = if r.grouped {
+            r.path.as_str()
+        } else {
+            r.path.rsplit_once('.')?.0
+        };
+        gone(missing).then_some(missing)
+    }
+
+    /// The uses of module `m` whose root is wrong or whose module does not
+    /// exist, from its skim.
+    #[cfg(feature = "rust-resolve")]
+    fn rust_use_paths(&self, m: usize, found: &mut DiagBuf) {
+        let skim = self.skim_of(m);
+        for &(line, error) in &skim.root_errors {
+            let path: Vec<_> = skim.file.use_paths[line as usize].split('.').collect();
+            let (code, message) = hd_resolve::lower::use_root_diagnostic(error, &path);
+            let (lo, hi) = skim.file.use_lines[line as usize];
+            found.error(
+                code,
+                Span {
+                    file: FileId::from_raw(u32_of(m)),
+                    lo,
+                    hi,
+                },
+                &message,
+            );
+        }
+        for use_ref in &skim.refs {
+            let Some(line) = use_ref.line else { continue };
+            let Some(missing) = self.missing_module(use_ref) else {
+                continue;
+            };
+            let written = &skim.file.use_paths[line as usize];
+            let message = hd_resolve::lower::missing_module_diagnostic(
+                missing,
+                written,
+                false,
+                "",
+                self.table.outside_source(missing),
+            );
+            let (lo, hi) = skim.file.use_lines[line as usize];
+            found.error(
+                Code::UnknownModule,
+                Span {
+                    file: FileId::from_raw(u32_of(m)),
+                    lo,
+                    hi,
+                },
+                &message,
+            );
+        }
+    }
+
     /// What the uses of unit `fi` report when they name nothing
     /// (`hd_resolve::use_diags`), for an interface this run reused: from
     /// the ported resolve stage, when it runs.
-    fn unit_use_diags(&self, fi: usize) -> Result<DiagBuf, NotImplemented> {
+    /// Or which of its paths name no module, for a unit it does not build
+    /// ([`unit_stage::UnitGoal::Paths`]).
+    fn unit_use_diags(
+        &self,
+        fi: usize,
+        goal: unit_stage::UnitGoal,
+    ) -> Result<DiagBuf, NotImplemented> {
         let unit = &self.table.units[fi];
         let mut found = DiagBuf::default();
-        let ported = self.front(
-            &unit.path,
-            || self.unit_job(fi, unit_stage::UnitGoal::Uses),
-            &mut |request| self.unit_answer(fi, request),
-        )?;
+        let ported = self.front(&unit.path, || self.unit_job(fi, goal), &mut |request| {
+            self.unit_answer(fi, request)
+        })?;
         if let Some([.., uses, _]) = ported {
             let uses = uses
                 .and_then(|bytes| decode_iface_diags(&bytes))
@@ -6597,7 +6626,13 @@ impl Run<'_> {
             return Ok(found);
         }
         #[cfg(feature = "rust-resolve")]
-        self.rust_use_diags(fi, &mut found);
+        if matches!(goal, unit_stage::UnitGoal::Paths) {
+            for m in &unit.modules {
+                self.rust_use_paths(m.idx(), &mut found);
+            }
+        } else {
+            self.rust_use_diags(fi, &mut found);
+        }
         Ok(found)
     }
 
@@ -7852,13 +7887,14 @@ impl Run<'_> {
         // The uses' diagnostics (#248), reported whatever stage B finds:
         // the interface build's when it ran this run, else built here.
         let found = lock(&self.use_found[fi]).take();
-        let found_uses = match found.map_or_else(|| self.unit_use_diags(fi), Ok) {
-            Ok(found) => found,
-            Err(e) => {
-                self.stage::<()>(Stage::HeaderCheck, Err(e));
-                return;
-            }
-        };
+        let found_uses =
+            match found.map_or_else(|| self.unit_use_diags(fi, unit_stage::UnitGoal::Uses), Ok) {
+                Ok(found) => found,
+                Err(e) => {
+                    self.stage::<()>(Stage::HeaderCheck, Err(e));
+                    return;
+                }
+            };
         let uses = encode_iface_diags(&self.anchored_diags(fi, &found_uses));
         lock(&self.diags).append(&found_uses);
         let lookup = Lookup::new(
