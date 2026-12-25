@@ -348,9 +348,13 @@ pub fn derived_lacks(ck: &mut Ck, leaf: TraitRef, n: usize) -> void:
     says := "${shown(ck, leaf.self_ty)} does not implement $of, which the derived implementation requires of its type argument"
     report(ck, "missing-derived-bound", n, says)
 
-## Whether `t` is a map whose key type lacks the bound `leaf`: an error where
-## the map is made (`types.map-key.declared-bound`).
+## Whether `t` is a map whose key type lacks the bound `leaf`, one that every
+## map's key has: an error where the map is made
+## (`types.map-key.declared-bound`).
 pub fn keyed(ck: &mut Ck, t: u32, leaf: TraitRef) -> bool:
+    known := &ck.names.known
+    if leaf.trait_ != known.eq && leaf.trait_ != known.hash:
+        return false
     match ck.nominal(t):
         .Some((def, args)) if def == ck.names.known.map =>
             key := ck.names.pool.list_at(args, 0)

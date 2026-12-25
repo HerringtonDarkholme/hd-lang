@@ -813,7 +813,9 @@ tests:
             [
                 (
                     "use std.core.Listed\n\n@derive(Listed)\nstruct P:\n    a: i32\n",
-                    ["left member-not-derivable: ruled out: the bodies of a template of another package (checked before)"],
+                    [
+                        "left member-not-derivable: ruled out: the bodies of a template of another package (checked before)",
+                    ],
                 ),
             ],
             alone=true,
