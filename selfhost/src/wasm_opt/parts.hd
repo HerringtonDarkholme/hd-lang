@@ -184,6 +184,12 @@ let STATIC_COUNTS: u8 = 2
 let COUNTS: u8 = 3
 let RULES: u8 = 4
 
+# `Func.inlined` and `Func.frame_paths` of a function.
+@derive(Clone)
+struct Inlined:
+    frames: List[(u32, u32, u32)] = []
+    paths: List[string] = []
+
 ## The parts of one module, which run here or, two and more, with a crew.
 pub struct Parts:
     crew: (*mut dyn Crew)?
@@ -192,8 +198,8 @@ pub struct Parts:
     # The symbols of each part's functions.
     at: List[List[u32]] = []
     # What a crew is not told of each symbol's function, since no pass reads
-    # it: the calls that were inlined in it.
-    inlined: List[List[(string, u32, u32)]] = []
+    # it: the calls that were inlined in it, and the paths they name.
+    inlined: List[Inlined] = []
     # How many symbols the module has.
     symbols: usize
 
@@ -217,12 +223,15 @@ pub fn split(
         parts.at.push([])
         parts.here.push(Part { shared: shared.clone(), items: [], check: check.clone() })
     if n > 1:
-        parts.inlined.resize(symbols, [])
+        parts.inlined.resize_with(symbols, fn(): Inlined {})
     let mut held: List[usize] = List::filled(n, 0)
     for item in items:
         let mut item = item
         if n > 1:
-            parts.inlined[item.at] = replace(&mut item.f.inlined, [])
+            parts.inlined[item.at] = Inlined {
+                frames: replace(&mut item.f.inlined, []),
+                paths: replace(&mut item.f.frame_paths, []),
+            }
         let k: usize = 0
         for other in 1..n:
             if held[other] < held[k]:
@@ -326,7 +335,9 @@ impl Parts:
             for item in part.items:
                 let mut item = item
                 if !parts.inlined.is_empty():
-                    item.f.inlined = replace(&mut parts.inlined[item.at], [])
+                    kept := replace(&mut parts.inlined[item.at], Inlined {})
+                    item.f.inlined = kept.frames
+                    item.f.frame_paths = kept.paths
                 funcs[item.at] = .Some(item.f)
         for (k, statics) in made.into_iter().enumerate():
             if statics.is_empty():

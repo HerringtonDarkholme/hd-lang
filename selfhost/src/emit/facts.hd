@@ -7,7 +7,7 @@
 ## its sub-body and loop from its parent, which an explicit stack resolves
 ## first, so the nesting of the source takes no native depth.
 use pkg.own.call_row.transfers
-use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, L_SHORT, Proj, READ_MOVE, is_const}
+use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, L_PARAM, L_SHORT, Proj, READ_MOVE, is_const}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag
 use pkg.tir.topo.topology
@@ -34,6 +34,9 @@ pub struct Facts:
     ## Whether some use takes a value whole, not a part of it by a path of
     ## fields and variants or its tag (`drop_flags::part_read_only`).
     pub whole: List[bool]
+    ## How often each value is an operand, its `Drop`s among them: the
+    ## instructions first, then the constants ([`Facts.uses`]).
+    operands: List[u32]
     ## Whether every use of a value decides on its tag, reaches a part of a
     ## variant, or ends it.
     pub part_only: List[bool]
@@ -61,6 +64,14 @@ pub struct Facts:
     ## A number past every anchor the body names.
     pub anchor_len: u32
 
+impl Facts:
+    ## How often value `v` of body `b` is an operand.
+    pub fn uses(&self, b: &Body, v: u32) -> u32:
+        self.operands[operand_at(b, v)]
+
+fn operand_at(b: &Body, v: u32) -> usize:
+    if is_const(v): b.len() + usize(v & ~CONST_BIT) else: usize(v)
+
 pub fn facts(b: &Body) -> Facts:
     let mut f = Facts {
         blk: List::filled(b.len(), NONE),
@@ -72,6 +83,7 @@ pub fn facts(b: &Body) -> Facts:
         flagged: {},
         parted: {},
         whole: List::filled(b.len(), false),
+        operands: List::filled(b.len() + b.consts.len(), 0),
         part_only: List::filled(b.len(), true),
         rows: [for s in &b.sub_root => []],
         made_by: List::filled(b.sub_root.len(), NONE),
@@ -111,10 +123,10 @@ pub fn facts(b: &Body) -> Facts:
     for i in 0..b.len():
         t := b.tags[i]
         if t == tag.BLOCK:
-            members := b.record(b.a[i])
-            for k in 0..members.len():
-                f.blk[usize(members[k])] = u32(i)
-                f.pos[usize(members[k])] = u32(k)
+            for k in 0..b.record_len(b.a[i]):
+                m := usize(b.record_at(b.a[i], k))
+                f.blk[m] = u32(i)
+                f.pos[m] = u32(k)
         else if t == tag.STORE:
             match b.decode_place(b.a[i]):
                 .Some(p) =>
@@ -149,6 +161,8 @@ pub fn facts(b: &Body) -> Facts:
                 if t != tag.DEFER || owner[usize(w.value)] == NONE:
                     owner[usize(w.value)] = u32(i)
                 continue
+            if w.slot.is_value() && w.value != NONE:
+                f.operands[operand_at(b, w.value)] += 1
             if !w.slot.uses_value() || is_const(w.value):
                 continue
             if w.value != part:
