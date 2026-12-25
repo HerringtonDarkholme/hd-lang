@@ -521,7 +521,7 @@ fn hint_rows(path: &str, mods: &[ModIn<'_>], world: &dyn World, out: &mut String
         }
     }
     for name in names {
-        for row in crate::unit_stage::hint_rows(world, name).lines() {
+        for row in crate::unit_stage::hint_rows(world.import_hints().index(), name).lines() {
             let _ = writeln!(out, "ask {row}");
         }
     }

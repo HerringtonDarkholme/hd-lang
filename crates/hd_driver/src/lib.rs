@@ -72,6 +72,7 @@ mod dbg;
 mod diag_rows;
 pub mod diagnostics;
 pub mod ide;
+#[cfg(feature = "rust-resolve")]
 mod import_hints;
 pub mod opt_stage;
 mod own;
@@ -2175,6 +2176,8 @@ struct RunCaches {
     language_units: OnceLock<Vec<UnitId>>,
     language_context: OnceLock<contexts::UnitSet>,
     language_key: OnceLock<Option<Hash128>>,
+    /// Std's import index as the store holds it, once the front stage asked.
+    index_entry: OnceLock<Option<hd_resolve::iface::ImportIndex>>,
     /// For a REPL input's build, per unit: whether the input's closure or
     /// the runtime's holds it ([`Run::builds`]); `None` for every other
     /// run.
@@ -5792,6 +5795,27 @@ impl Run<'_> {
             .collect()
     }
 
+    /// The internal error for an interface of `fid` that names unit
+    /// `named`, which `fid` does not reach: `named` may be built later, or
+    /// wait for `fid`, so the run stops here instead. `None` when `fid`
+    /// reaches it, and its own build is what stopped.
+    ///
+    /// ruled out: `module-cycle` for a user's program. Every name of an
+    /// interface comes through a `use` or a `pub use`, which are edges of
+    /// the unit graph, or from a language unit, which is built first. Only
+    /// a language unit of std that names a later one gets here.
+    fn out_of_order(&self, fid: UnitId, named: &str) -> Option<NotImplemented> {
+        let f = self.table.unit_at(named)?;
+        if f == fid || self.closure(fid).contains(f.raw()) {
+            return None;
+        }
+        let path = &self.table.units[fid.idx()].path;
+        Some(selfhost::resolve_bug(
+            path,
+            &format!("its interface names an item of unit {named}, which it does not use"),
+        ))
+    }
+
     /// Reports each unit that `fid`'s interface names but does not reach:
     /// its interface can never be built after that unit's, so the two
     /// form a loop the unit graph does not show, and every unit that
@@ -5991,13 +6015,17 @@ impl Run<'_> {
             }
             return;
         }
-        let mut unbuilt = false;
-        let entry = self.files.stages.resolve(
+        let mut unbuilt: Option<String> = None;
+        let entry = self.front(
             &unit.path,
             || self.unit_job(fi, unit_stage::UnitGoal::Entry),
             &mut |request| {
                 let answer = self.unit_answer(fi, request);
-                unbuilt |= request.starts_with("deep ") && answer == b"-";
+                if let Some(named) = request.strip_prefix("deep ")
+                    && answer == b"-"
+                {
+                    unbuilt.get_or_insert_with(|| named.to_owned());
+                }
                 answer
             },
         );
@@ -6017,9 +6045,13 @@ impl Run<'_> {
                 let _ = self.iface[fi].set(None);
             }
             // As `mentions` for the Rust stage: a named unit has no
-            // interface, since its own build stopped.
-            Ok(Some(_)) if unbuilt => {
-                self.blocked(Stage::UnitIface);
+            // interface. Its own build stopped, or it is out of order.
+            Ok(Some(_)) if let Some(named) = &unbuilt => {
+                if let Some(bug) = self.out_of_order(fid, named) {
+                    self.stage::<()>(Stage::UnitIface, Err(bug));
+                } else {
+                    self.blocked(Stage::UnitIface);
+                }
                 let _ = self.iface[fi].set(None);
             }
             Ok(Some(entry)) => {
@@ -6305,7 +6337,9 @@ impl Run<'_> {
             unit_stage::UnitGoal::Module => {
                 hd_base::work::add(hd_base::work::Counter::StageModules, 1);
             }
-            unit_stage::UnitGoal::Uses | unit_stage::UnitGoal::Bodies => {}
+            unit_stage::UnitGoal::Uses
+            | unit_stage::UnitGoal::Bodies
+            | unit_stage::UnitGoal::Hints => {}
         }
         let unit = &self.table.units[fi];
         let mods: Vec<_> = mods
@@ -6389,7 +6423,10 @@ impl Run<'_> {
             "deep" => unit()
                 .and_then(|u| self.iface_of(u))
                 .map_or_else(none, |i| format!("{:032x}", i.deep_hash.0)),
-            "hints" => unit_stage::hint_rows(self, key),
+            "hints" => self
+                .held_index()
+                .map_or_else(|| "?".to_owned(), |index| unit_stage::hint_rows(index, key)),
+            "std" => return self.std_job(),
             // The units whose implementations neither their trait nor their
             // type leads to, in the closure of a unit under check. A unit
             // whose closure does not read is not checked.
@@ -6404,18 +6441,126 @@ impl Run<'_> {
         answer.into_bytes()
     }
 
+    /// One job of the front stage (`Session::resolve`). An import index it
+    /// built for a hint is kept.
+    fn front(
+        &self,
+        path: &str,
+        bundle: impl FnOnce() -> Vec<u8>,
+        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+    ) -> Result<Option<selfhost::UnitColumns>, NotImplemented> {
+        let (columns, hints) = self.files.stages.resolve(path, bundle, serve)?;
+        if let Some(rows) = hints {
+            let index = Self::read_index(&rows)?;
+            self.host.std.import_index(|| index);
+            self.put(EntryKind::Graph, self.index_key(), &[&rows]);
+        }
+        Ok(columns)
+    }
+
+    /// The front stage's job for std's import index: every module of std
+    /// that is no test, as one unit.
+    fn std_job(&self) -> Vec<u8> {
+        let std = self.table.packages.len() - 1;
+        let mods: Vec<_> = (self.table.modules.iter().enumerate())
+            .filter(|(_, m)| usize::from(m.package) == std && m.role != Role::Test)
+            .map(|(m, module)| {
+                let roots = self.table.use_roots(ModuleId::from_raw(u32_of(m)));
+                (module, roots, unit_stage::file_key(&self.texts[m]))
+            })
+            .collect();
+        let lines = mods
+            .iter()
+            .map(|(module, roots, key)| unit_stage::ModLines {
+                path: &module.path,
+                tests: false,
+                roots,
+                session: None,
+                source: unit_stage::Source::Key { key, asked: false },
+            });
+        let mut job = format!("goal {}\n", unit_stage::UnitGoal::Hints.word()).into_bytes();
+        job.extend(unit_stage::bundle(&self.names(), "std", lines));
+        job.extend_from_slice(b"end\n");
+        job
+    }
+
+    /// Where the store keeps std's import index.
+    fn index_key(&self) -> Hash128 {
+        let mut key = hd_base::StableHasher::new("import-index");
+        key.hash(self.host.std.hash);
+        key.finish()
+    }
+
+    fn read_index(rows: &[u8]) -> Result<hd_resolve::iface::ImportIndex, NotImplemented> {
+        std::str::from_utf8(rows)
+            .ok()
+            .and_then(hd_resolve::iface::ImportIndex::from_rows)
+            .ok_or_else(|| selfhost::resolve_bug("std", "its import index does not read"))
+    }
+
+    /// The import index a run or the store holds. The front stage asks
+    /// while its own job runs, so this starts no job and never waits for
+    /// [`Self::make_index`], whose job waits for that one. The stage builds
+    /// a missing index itself.
+    fn held_index(&self) -> Option<&hd_resolve::iface::ImportIndex> {
+        self.host.std.held_import_index().or_else(|| {
+            self.index_entry
+                .get_or_init(|| self.stored_index())
+                .as_ref()
+        })
+    }
+
+    fn stored_index(&self) -> Option<hd_resolve::iface::ImportIndex> {
+        let key = self.index_key();
+        let Some(sections) = self.fetch(EntryKind::Graph, key) else {
+            // No other build waits for this one's: each makes its own.
+            self.host.store.abandon(EntryKind::Graph, &key);
+            return None;
+        };
+        Self::read_index(sections.first()?.as_ref()).ok()
+    }
+
+    /// Std's import index for the Rust checker's hints: the front stage's,
+    /// when it runs.
+    fn make_index(&self) -> hd_resolve::iface::ImportIndex {
+        #[cfg(feature = "rust-resolve")]
+        if !selfhost::Session::resolves() {
+            return import_hints::build(self.host.std);
+        }
+        if let Some(index) = self.stored_index() {
+            return index;
+        }
+        let job = self
+            .files
+            .stages
+            .resolve("std", || self.std_job(), &mut |request| {
+                self.unit_answer(0, request)
+            });
+        let index = job.and_then(|(_, hints)| {
+            let rows =
+                hints.ok_or_else(|| selfhost::resolve_bug("std", "it gave no import index"))?;
+            let index = Self::read_index(&rows)?;
+            self.put(EntryKind::Graph, self.index_key(), &[&rows]);
+            Ok(index)
+        });
+        index.unwrap_or_else(|e| {
+            self.stage::<()>(Stage::Body, Err(e));
+            hd_resolve::iface::ImportIndex::default()
+        })
+    }
+
     /// What the uses of unit `fi` report when they name nothing
     /// (`hd_resolve::use_diags`), for an interface this run reused: from
     /// the ported resolve stage, when it runs.
     fn unit_use_diags(&self, fi: usize) -> Result<DiagBuf, NotImplemented> {
         let unit = &self.table.units[fi];
         let mut found = DiagBuf::default();
-        let ported = self.files.stages.resolve(
+        let ported = self.front(
             &unit.path,
             || self.unit_job(fi, unit_stage::UnitGoal::Uses),
             &mut |request| self.unit_answer(fi, request),
         )?;
-        if let Some([.., uses]) = ported {
+        if let Some([.., uses, _]) = ported {
             let uses = uses
                 .and_then(|bytes| decode_iface_diags(&bytes))
                 .ok_or_else(|| {
@@ -7462,7 +7607,7 @@ impl Run<'_> {
         let fi = module.unit.idx();
         let mid = [ModuleId::from_raw(u32_of(m))];
         let tests = self.role(m) == "test";
-        let columns = self.files.stages.resolve(
+        let columns = self.front(
             &module.path,
             || self.modules_job(fi, &mid, unit_stage::UnitGoal::Module, tests),
             &mut |request| self.unit_answer(fi, request),
@@ -7668,7 +7813,7 @@ impl Run<'_> {
             &[],
             &context,
             &self.iface_index,
-            hd_resolve::iface::ImportHints::Lazy(self.host.std),
+            hd_resolve::iface::ImportHints::Lazy(self),
         );
         let (universe, extra) = self.context_universe(&context);
         let arity = |d: DefId| lookup.item(d).map_or(0, |i| i.generics.len());
@@ -9088,7 +9233,7 @@ impl Run<'_> {
         let fi = self.table.modules[m].unit.idx();
         let unit = &self.table.units[fi];
         let given = self.ported[fi].get_or_init(|| {
-            selfhost::check(
+            self.files.stages.check(
                 &self.names(),
                 &unit.path,
                 unit.modules.len(),
@@ -9144,7 +9289,7 @@ impl Run<'_> {
             &own,
             &context,
             &self.iface_index,
-            hd_resolve::iface::ImportHints::Lazy(self.host.std),
+            hd_resolve::iface::ImportHints::Lazy(self),
         );
         let names = self.names();
         // A rendered body's fields by name (`hd_check::render`).
@@ -10472,7 +10617,7 @@ impl Run<'_> {
             &items,
             &context,
             &self.iface_index,
-            hd_resolve::iface::ImportHints::Lazy(self.host.std),
+            hd_resolve::iface::ImportHints::Lazy(self),
         );
         let (universe, extra) = self.context_universe(&context);
         let arity = |d: DefId| lookup.item(d).map_or(0, |i| i.generics.len());
@@ -10540,7 +10685,7 @@ impl Run<'_> {
             &tmod.items,
             &context,
             &self.iface_index,
-            hd_resolve::iface::ImportHints::Lazy(self.host.std),
+            hd_resolve::iface::ImportHints::Lazy(self),
         );
         let own_impls: Vec<&Item> = tmod
             .items
@@ -14647,9 +14792,15 @@ impl TuplePlans for Run<'_> {
     }
 }
 
+impl hd_resolve::iface::ImportIndexSource for Run<'_> {
+    fn import_index(&self) -> &hd_resolve::iface::ImportIndex {
+        self.host.std.import_index(|| self.make_index())
+    }
+}
+
 impl hd_resolve::World for Run<'_> {
     fn import_hints(&self) -> hd_resolve::iface::ImportHints<'_> {
-        hd_resolve::iface::ImportHints::Lazy(self.host.std)
+        hd_resolve::iface::ImportHints::Lazy(self)
     }
     fn module_path_node(&self, module: PathId) -> Option<&str> {
         self.module_nodes

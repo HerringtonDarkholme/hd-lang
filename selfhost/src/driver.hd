@@ -2,8 +2,12 @@
 ## gives, and its answers to what the stage asks, through the host trait
 ## (`crates/hd_resolve/DESIGN.md` §4.13).
 use pkg.host.Compiler
+use pkg.resolve.hints.ImportIndex
 use pkg.resolve.world.Questions
 use pkg.syntax.file.File
+
+# The column of std's import index, which any job may give.
+let HINTS: u32 = 14
 
 ## The driver, asked with a line of words. The answer is read back in a
 ## second call, once the list that takes it has its length.
@@ -11,6 +15,8 @@ pub struct Driver:
     compiler: *mut dyn Compiler
     # The run's parsed files, by the driver's key.
     files: Map[string, *File] = {}
+    # Std's import index, once a hint made this run build it.
+    index: (*ImportIndex)? = .None
 
 pub fn new_driver(compiler: *mut dyn Compiler) -> *mut Driver:
     box(Driver { compiler })
@@ -39,3 +45,10 @@ impl Questions for Driver:
 
     fn interface(&mut self, key: string) -> List[u8]:
         self.read("interface $key")
+
+    fn held_index(&mut self) -> (*ImportIndex)?:
+        self.index
+
+    fn keep_index(&mut self, index: *ImportIndex) -> void:
+        self.index = .Some(index)
+        self.compiler.bytes(HINTS, &index.rows().to_utf8())
