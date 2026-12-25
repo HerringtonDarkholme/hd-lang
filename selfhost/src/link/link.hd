@@ -70,6 +70,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
         origins.before(&mut l)
     choices.choose(&mut l, acyclic, input.asked.kinds, input.open)
     choices.settle(&mut l, &cold)
+    module.verify(&mut l.m, &"emission")
     settings := Settings {
         open: input.open,
         inline_counts: input.inline_counts,
@@ -79,9 +80,13 @@ pub fn link(input: Input) -> Result[Linked, string]:
     }
     optimize(&mut l, &settings)
     lower(&mut l)?
+    l.m.check.width = .Some(wide.WIDTH)
+    module.verify(&mut l.m, &"the last calls in place")
     anchors := match &input.audit:
         .Some(hooks) => audit.run(&mut l, &hooks)
         .None => []
+    if input.audit.is_some():
+        module.verify(&mut l.m, &"the count audit")
     match &input.session:
         .Some(epoch) =>
             match &epoch.previous:
@@ -91,12 +96,16 @@ pub fn link(input: Input) -> Result[Linked, string]:
                     l.reach()
                     session.import(&mut l, previous)?
                     session.relocate(&mut l)
+                    module.verify(&mut l.m, &"the session's imports")
                 .None => pass
         .None => pass
     if l.p.optimized:
         module.finish(&mut l.m)
     else:
         module.jumps(&mut l.m)
+    match replace(&mut l.m.check.failed, .None):
+        .Some(why) => return .Err(why)
+        .None => pass
     l.reach()
     if input.session.is_some():
         for g in [Global.Stack, Global.StackLimit]:
@@ -131,6 +140,7 @@ fn linker(input: &Input) -> Linker:
         _ := p.ready.insert(*key)
     let mut l = new_linker(p)
     l.p.tools = input.tools
+    l.m.check.on = input.verify
     for i in &input.insts:
         if i.flags & RUNTIME != 0:
             _ := l.p.rt_insts.insert(i.key)
@@ -279,7 +289,9 @@ impl['a] Helpers for Named['a]:
 # function what the final code has.
 fn lower(l: &mut Linker) -> Result[void, string]:
     bulk_operations(l)
+    module.verify(&mut l.m, &"bulk operations")
     wide.run(l)?
+    module.verify(&mut l.m, &"wide signatures")
     # A frame for many locals is filled with zeros.
     bulk_operations(l)
     l.reach()
@@ -424,3 +436,12 @@ tests:
         let .Err(why) = link(input) else:
             panic("it links")
         assert(why.contains("keeps an instance that has no code"))
+
+    it("a link that verifies names the function that a step broke"):
+        for optimized in [false, true]:
+            let mut input = request([unit("bad", [], [], "i32 1; Drop; Drop")], 1, optimized)
+            input.verify = true
+            match link(input):
+                .Ok(_) => panic("a body that pops nothing links")
+                .Err(why) =>
+                    assert_equal(why, "after emission, function bad: at 2: it pops 1 of 0 operands")

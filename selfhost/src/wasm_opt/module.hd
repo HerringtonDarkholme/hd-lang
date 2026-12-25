@@ -47,6 +47,7 @@ use pkg.wasm_opt.tables
 use pkg.wasm_opt.tables.Records
 use pkg.wasm_opt.tail
 use pkg.wasm_opt.tail.Results
+use pkg.wasm_opt.verify.Check
 
 ## What a build asks of the optimizer.
 pub struct Settings:
@@ -92,6 +93,14 @@ pub struct Module:
     pub folded: List[(u32, Ins)] = []
     pub fixed: List[List[bool]] = []
     pub quiet: List[u32?] = []
+    ## The check of every body after each step, in builds that verify.
+    pub check: Check = Check {}
+
+## Checks every body of `m` as `step` left them, in a build that verifies.
+pub fn verify(m: &mut Module, step: &string) -> void:
+    if m.check.on:
+        env := environment(m)
+        m.check.all(step, &m.funcs, &env)
 
 ## Optimizes `m`.
 pub fn optimize(m: Module, settings: &Settings) -> Module:
@@ -114,6 +123,7 @@ pub fn fold(m: &mut Module, settings: &Settings) -> void:
         env := environment(m)
         is_init := inits.init_symbols(&m.names, &m.inits)
         init_constants(m, &is_init, settings.skipped != NONE, &env)
+        m.check.all(&"the inits' constants", &m.funcs, &env)
         reach(m, settings)
 
 ## The passes of [`rules`] after [`fold`].
@@ -128,7 +138,9 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
         match f:
             .Some(f) if f.raw.is_none() =>
                 _ := constant.run(f, &[], settings.double)
+                m.check.after(&"constants", f, &env)
                 locals.run(f, &env)
+                m.check.after(&"locals", f, &env)
             _ => pass
     m.fixed = fixed(m, settings, &env)
     for k in 0..m.funcs.len():
@@ -137,6 +149,7 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
                 paired := !plain(&m.names[k]) && counts.pairs(f, &env)
                 if static_values.static_counts(f, &env, &m.fixed[k]) || paired:
                     locals.run(f, &env)
+                m.check.after(&"counts of static data and pairs", f, &env)
             _ => pass
     m.quiet = quiet(m, &is_init)
     inline := settings.inline_counts && !checked
@@ -147,6 +160,7 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
                     locals.run(f, &env)
                 if inline && counts.inline(f, &env, settings.acyclic):
                     locals.run(f, &env)
+                m.check.after(&"counts in place", f, &env)
             _ => pass
     # Without the calls of what does nothing, more may go.
     reach(m, settings)
@@ -156,7 +170,8 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
             .Some(f) if f.raw.is_none() =>
                 if !plain(&m.names[k]) && count_tests.run(f, &env, &kept):
                     locals.run(f, &env)
-                function(f, &m.vtables, settings.double, &env)
+                m.check.after(&"tests around counts", f, &env)
+                function(f, &m.vtables, settings.double, &env, &mut m.check)
             _ => pass
     for f in &mut m.funcs:
         match f:
@@ -164,6 +179,7 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
                 if tables.run(f, &mut m.records):
                     locals.run(f, &env)
                     coalesce.run(f)
+                m.check.after(&"tables", f, &env)
             _ => pass
     # A folded vtable word leaves its vtable unnamed.
     reach(m, settings)
@@ -174,6 +190,7 @@ pub fn share_locals(m: &mut Module) -> void:
         match f:
             .Some(f) if f.raw.is_none() && !f.coalesced => coalesce.run(f)
             _ => pass
+    verify(m, &"shared locals")
 
 ## The passes on the module's final signatures.
 pub fn finish(m: &mut Module) -> void:
@@ -182,11 +199,17 @@ pub fn finish(m: &mut Module) -> void:
         match f:
             .Some(f) if f.raw.is_none() =>
                 _ := bases.run(f, &env)
+                m.check.after(&"bases", f, &env)
                 _ := strides.run(f)
+                m.check.after(&"strides", f, &env)
                 _ := blocks.last(f, &env)
+                m.check.after(&"the last blocks", f, &env)
                 _ := fill.run(f)
+                m.check.after(&"fills", f, &env)
                 _ := rotate.run(f)
+                m.check.after(&"loop rotation", f, &env)
                 _ := minmax.run(f)
+                m.check.after(&"minima and maxima", f, &env)
             _ => pass
     jumps(m)
 
@@ -207,20 +230,34 @@ pub fn jumps(m: &mut Module) -> void:
         match &mut m.funcs[k]:
             .Some(f) if f.raw.is_none() => _ := tail.run(f, u32(k), &results, &env)
             _ => pass
+    m.check.jumps = true
+    m.check.all(&"tail calls", &m.funcs, &env)
 
 # The rules of one function, once its counts are final.
-fn function(f: &mut Func, vtables: &List[VTable], double: bool, env: &Env) -> void:
+fn function(
+    f: &mut Func,
+    vtables: &List[VTable],
+    double: bool,
+    env: &Env,
+    check: &mut Check,
+) -> void:
     if blocks.run(f, env):
         locals.run(f, env)
+    check.after(&"blocks", f, env)
     if constant.run(f, vtables, double):
         clean(f, env)
+    check.after(&"constants of vtables", f, env)
     if empty_loops.run(f):
         clean(f, env)
+    check.after(&"empty loops", f, env)
     if byte_search.run(f):
         clean(f, env)
+    check.after(&"byte searches", f, env)
     if shrink_wrap.run(f, env):
         clean(f, env)
+    check.after(&"shrink wrapping", f, env)
     coalesce.run(f)
+    check.after(&"shared locals", f, env)
     let mut cold: List[usize] = []
     versioned := bounds.run(f, &mut cold)
     peeled := peel.run(f, env, &cold)
@@ -229,6 +266,7 @@ fn function(f: &mut Func, vtables: &List[VTable], double: bool, env: &Env) -> vo
         if peeled:
             _ := blocks.run(f, env)
         coalesce.run(f)
+    check.after(&"loop versions", f, env)
     # Twice: the local rules after the first turn a leaf's sets whose last
     # read went into drops, which the second takes back.
     for _ in 0..2:
@@ -236,6 +274,7 @@ fn function(f: &mut Func, vtables: &List[VTable], double: bool, env: &Env) -> vo
         if !forward.drops(f) && !buried_:
             break
         locals.run(f, env)
+    check.after(&"buried values", f, env)
 
 fn clean(f: &mut Func, env: &Env) -> void:
     locals.run(f, env)

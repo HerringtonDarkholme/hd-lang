@@ -23,7 +23,7 @@ use hd_types::Ty;
 use std::collections::BTreeMap;
 
 /// The version of the form, which the linker checks.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 
 /// The bits of an instance's flags word.
 mod flags {
@@ -71,6 +71,7 @@ pub(crate) fn encode(
     let lends = o.w.bytes.len();
     false.put(&mut o);
     tools.put(&mut o);
+    m.gates.verifies().put(&mut o);
 
     // `address_globals` made them.
     let slots = m.slots.len();

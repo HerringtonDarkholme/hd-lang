@@ -102,7 +102,7 @@ function run(...args: string[]): { steps: number; out: string } {
 }
 
 for (const [shape, size] of Object.entries(SHAPES)) {
-  for (const level of ["debug", "release"]) {
+  for (const level of ["debug", "release", "verified"]) {
     test(`${shape}, ${level}: four times the program, about four times the steps`, (context) => {
       const [small, large] = [size, 4 * size].map((count) => {
         const linked = run(shape, String(count), level);

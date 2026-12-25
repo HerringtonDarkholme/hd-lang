@@ -15,7 +15,7 @@ use pkg.link.audit.Hooks
 use pkg.link.session.Epoch
 
 ## The version of the stored form.
-pub let VERSION: u32 = 3
+pub let VERSION: u32 = 4
 
 ## The flags of an instance: a `@cold` function; one whose calls stay
 ## (`@inline(.Never)` or `@cold`); one of the runtime's modules; and one of
@@ -68,6 +68,9 @@ pub struct Input:
     pub lends: bool = false
     ## Whether a tool asks what each function holds (`pkg.link.origins`).
     pub tools: bool = false
+    ## Whether each step of the link checks the bodies it leaves
+    ## (`pkg.wasm_opt.verify`).
+    pub verify: bool = false
     ## The instances, in content order.
     pub insts: List[Inst] = []
     ## The module inits, in the order they run.
@@ -163,6 +166,7 @@ impl Input:
             self.open,
             self.lends,
             self.tools,
+            self.verify,
         ]
         for f in &flags:
             f.put(&mut o)
@@ -200,6 +204,7 @@ pub fn decode_input(bytes: List[u8], tys: List[u32]) -> Input?:
         open: read(&mut i)?,
         lends: read(&mut i)?,
         tools: read(&mut i)?,
+        verify: read(&mut i)?,
         insts: read(&mut i)?,
         inits: read(&mut i)?,
         shims: read(&mut i)?,
@@ -236,6 +241,7 @@ tests:
         input.double = true
         input.release = true
         input.lends = true
+        input.verify = true
         input.insts[0].rank = 2
         input.insts[1].flags = COLD | RUNTIME
         input.insts[1].tables = [1]
@@ -255,7 +261,7 @@ tests:
         let (bytes, tys) = full().encode()
         again := decode_input(bytes.clone(), tys.clone()).unwrap()
         assert_equal(again.encode(), (bytes, tys))
-        assert(again.memory64 && again.optimized && again.release && again.lends)
+        assert(again.memory64 && again.optimized && again.release && again.lends && again.verify)
         assert(
             again.double
             && !again.inline_counts

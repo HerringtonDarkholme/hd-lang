@@ -3,8 +3,9 @@
 #
 #     link-steps SHAPE N LEVEL
 #
-# prints the module's length. LEVEL is `debug`, `release`, or `none`, which
-# makes the request and links nothing. `tests/link/steps.test.ts` runs it.
+# prints the module's length. LEVEL is `debug`, `release`, `verified`, a
+# release that checks every body after each step, or `none`, which makes the
+# request and links nothing. `tests/link/steps.test.ts` runs it.
 use std.cli.{Args, args}
 use std.console.eprintln
 use std.process.ExitCode
@@ -117,13 +118,14 @@ pub fn main() -> ExitCode $ Args + Console:
         eprintln("usage: link-steps SHAPE N LEVEL")
         return ExitCode(2)
     let (shape, level) = (given[0], given[2])
-    let .Some(input) = program(
+    let .Some(mut input) = program(
         shape,
         given[1].parse::[usize]().unwrap_or(1),
-        level == "release",
+        level == "release" || level == "verified",
     ) else:
         eprintln("no shape $shape")
         return ExitCode(2)
+    input.verify = level == "verified"
     if level == "none":
         println("${input.insts.len()}")
         return ExitCode(0)

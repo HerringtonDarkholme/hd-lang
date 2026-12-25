@@ -3096,7 +3096,15 @@ REPL input also get each function's map and the session's new tables.
   functions a walk visits, the relocations that the fold reads and the
   records that a mark follows, at growing sizes. `selfhost/tests/link/steps.test.ts`
   counts every call, loop turn and 16 bytes of a bulk copy of a whole link,
-  std's included, for five shapes of program at N and 4N in both builds.
+  std's included, for seven shapes of program at N and 4N in both builds.
+- **Bodies are checked between steps** (`selfhost/src/wasm_opt/verify.hd`,
+  #3299) in a build that verifies: a checked build, a test of the compiler, or
+  any build by a debug `hd`. After each step of the link and each pass of the
+  optimizer, every body keeps a stack height that its instructions, blocks,
+  branches and results agree with, and names only its own locals. The link
+  fails with the name of the first step and function that break this, where an
+  engine would refuse the finished module and not say why. The heights are
+  those of Wasm's validation algorithm without the types.
 - **Audits and origins** (`audit.hd`, `origins.hd`): a checked module's hooks
   and the map of each function's instructions for the development views are
   made here, since only the link knows the final code.
