@@ -4,6 +4,8 @@ use pkg.own.copy_modes.{copy_borrows, copy_captures, lend_places}
 use pkg.own.cx.{OwnCx, Recorded}
 use pkg.own.lent_moves
 use pkg.own.copy_struct.expand
+use pkg.own.drop_flags
+use pkg.own.elaborate.elaborate
 use pkg.own.insert
 use pkg.own.late
 use pkg.own.local_refs
@@ -15,6 +17,8 @@ use pkg.own.temporaries
 use pkg.own.values.{aliases, forward}
 use pkg.tir.body.Body
 use pkg.tir.recording.{Port, Recording}
+use pkg.tir.splice.edits
+use pkg.tir.topo.topology
 use pkg.types.intern.NONE
 
 # The recording's answers as the passes' environment.
@@ -107,5 +111,18 @@ pub fn ported(name: string) -> Port?:
                 match move_places(b, asked(r)):
                     .Ok(moves) => .Ok(with_list(r, [1], "empty_stores_out", &moves.empty_stores))
                     .Err(why) => .Err(why)
+            )
+        "own.drop_flags" =>
+            .Some(fn(r, b):
+                topo := topology(b)
+                let mut ed = edits()
+                drop_flags.run(b, asked(r), &topo, &mut ed)
+                done := ed.apply(b, &topo).map(fn(_rows) -> void: pass)
+                .Ok(r.answers.done(&done))
+            )
+        "own.elaborate" =>
+            .Some(fn(r, b):
+                done := elaborate(b, asked(r))
+                .Ok(r.answers.done(&done))
             )
         _ => .None

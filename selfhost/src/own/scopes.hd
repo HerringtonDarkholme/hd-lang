@@ -59,10 +59,10 @@ struct Suite:
 
 # New rows `first..end`, which go before their anchor's row; `NONE` keeps
 # them at the end.
-struct Span:
-    anchor: u32
-    first: u32
-    end: u32
+pub struct Span:
+    pub anchor: u32
+    pub first: u32
+    pub end: u32
 
 struct Copies:
     # Per local, how many source rows name it.
@@ -595,7 +595,7 @@ fn innermost_registered(open: &List[Open]) -> usize:
 ## Moves each span of new rows of `b`, whose first `n` rows are old, before
 ## its anchor's row (`NONE`: to the end), drops the old rows `gone` marks,
 ## and renumbers once: one permutation.
-fn place(b: &mut Body, n: usize, spans: &List[Span], gone: &List[bool]) -> Result[void, string]:
+pub fn place(b: &mut Body, n: usize, spans: &List[Span], gone: &List[bool]) -> Result[void, string]:
     let mut by: List[usize] = [for k in 0..spans.len() => k]
     by.sort_by_key(fn(k: &usize) -> u32: spans[*k].anchor)
     let mut order: List[u32] = List::with_capacity(b.len())

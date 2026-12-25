@@ -3,6 +3,8 @@ pub use self.{
     builder,
     captures,
     copy,
+    count,
+    exits,
     facts,
     finish,
     flow,
