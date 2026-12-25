@@ -19,6 +19,7 @@
 use std.collections.Set
 use pkg.check.normal.rigid
 use pkg.check.deps.layout.{Layouts, layouts}
+use pkg.check.inline.Inlines
 use pkg.resolve.item.{
     DELEGATED,
     DERIVATION,
@@ -61,6 +62,8 @@ struct Decls:
     traits: SealedTraits
     # The definitions whose unit is not open.
     missing: *mut Set[u32]
+    # The declarations that hold themselves.
+    inlines: *mut Inlines
 
 impl Decls:
     fn item(&self, d: u32) -> (*Item)?:
@@ -137,7 +140,7 @@ impl Declarations for Decls:
                 item.generics.get(index).is_some_and(fn(g): g.const_type.is_some())
             .None => false
 
-    fn copy_decl(&self, def: u32) -> CopyDecl:
+    fn copy_decl(&self, pool: &Pool, def: u32) -> CopyDecl:
         let .Some(item) = self.item(def) else:
             return .Copies
         let mut members: List[u32] = []
@@ -154,7 +157,12 @@ impl Declarations for Decls:
                 members = [base]
                 attrs.not_copy
             _ => return .Copies
-        if not_copy: .NotCopy(members) else: .Members(members)
+        if not_copy:
+            return .NotCopy(members)
+        # One that holds itself has its error where it is declared.
+        if self.inlines.cyclic(self.u, pool, def, self.missing):
+            return .Copies
+        .Members(members)
 
     fn excludes_auto_clone(&self, def: u32) -> bool:
         let .Some(item) = self.item(def) else:
@@ -374,7 +382,7 @@ pub fn bounds(u: *mut Unit, local_traits: bool = false) -> Bounds:
         u,
         local_traits,
         view: box(view),
-        decls: box(Decls { u, traits, missing: box(Set::new()) }),
+        decls: box(Decls { u, traits, missing: box(Set::new()), inlines: box(Inlines::new()) }),
         global: box(global_memo()),
         proofs: box(proofs()),
         env: box(param_env()),
@@ -524,6 +532,23 @@ impl Bounds:
     ## also when the port cannot tell.
     pub fn holds(&mut self, t: u32, bound: u32) -> bool:
         self.evidence(t, bound).is_some()
+
+    ## Whether a value of the declaration `def` holds another inline, which
+    ## is its declaration's error.
+    pub fn holds_itself(&mut self, def: u32) -> bool:
+        let (u, missing) = (self.u, self.decls.missing)
+        let mut inlines = self.decls.inlines
+        while true:
+            missing.clear()
+            # The pool is out of the names, as in a solve.
+            pool := u.names.pool.take()
+            found := inlines.cyclic(u, &pool, def, missing)
+            u.names.pool = pool
+            if !self.read_missing():
+                return found
+            # Its answers were for the units read before.
+            self.global.forget()
+        false
 
     ## [`Bounds.holds`], with what proves it.
     pub fn taken(&mut self, t: u32, bound: u32) -> Proof?:

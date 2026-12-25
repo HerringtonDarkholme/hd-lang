@@ -151,7 +151,7 @@ pub trait Declarations:
     ## (`types.generic.const.parameter`).
     fn is_const_slot(&self, def: u32, index: usize) -> bool
     ## What the `Copy` row reads of a nominal type (`ref.copy.structure`).
-    fn copy_decl(&self, def: u32) -> CopyDecl
+    fn copy_decl(&self, pool: &Pool, def: u32) -> CopyDecl
     ## The declaration opts out of `Clone` or owns a `Drop` hook.
     fn excludes_auto_clone(&self, def: u32) -> bool
     ## Whether the trait's `Self` is `Copy` (`ref.copy.trait.explicit`).
@@ -408,14 +408,14 @@ struct Graph:
 
 impl Graph:
     # The node of declaration `d` for walk `w`, opened on first use.
-    fn node(&mut self, decls: *dyn Declarations, w: Walk, d: u32) -> usize:
+    fn node(&mut self, pool: &Pool, decls: *dyn Declarations, w: Walk, d: u32) -> usize:
         match self.at.get(&(w, d)):
             .Some(n) => return *n
             .None => pass
         n := self.nodes.len()
         self.nodes.push(Node { def: d, cond: .Holds([]), seen: Set::new(), users: [] })
         self.at[(w, d)] = n
-        match decls.copy_decl(d):
+        match decls.copy_decl(pool, d):
             .Members(ms) => self.push_all(n, w, &ms)
             .NotCopy(ms) => self.push_all(n, w, &ms)
             .Copies => pass
@@ -459,7 +459,7 @@ fn declared(
         .None => pass
     s := decls.sealed()
     let mut g = Graph { nodes: [], at: {}, work: [] }
-    _ := g.node(decls, walk, def)
+    _ := g.node(pool, decls, walk, def)
     while true:
         let .Some((n, w, t)) = g.work.pop() else:
             break
@@ -494,7 +494,7 @@ fn declared(
             .Adt(id, args) =>
                 match id:
                     .Declared(d) =>
-                        match decls.copy_decl(d):
+                        match decls.copy_decl(pool, d):
                             # `Copy` copies a collection's buffer and a
                             # pointer's address alone
                             # (`module.rt.ptr.copy`).
@@ -516,7 +516,7 @@ fn declared(
                                 cond := match memo.decls.get(&(w, d)):
                                     .Some(c) => c.clone()
                                     .None =>
-                                        m := g.node(decls, w, d)
+                                        m := g.node(pool, decls, w, d)
                                         g.nodes[m].users.push((n, args))
                                         g.nodes[m].cond.clone()
                                 match cond:
@@ -777,7 +777,7 @@ fn parts(
                 let .Declared(def) = id else:
                     path.enter_all(&pool.list_items(args))
                     continue
-                match decls.copy_decl(def):
+                match decls.copy_decl(pool, def):
                     .Copies =>
                         if walk == .Copy:
                             continue
@@ -984,7 +984,7 @@ tests:
         fn is_const_slot(&self, def: u32, index: usize) -> bool:
             false
 
-        fn copy_decl(&self, def: u32) -> CopyDecl:
+        fn copy_decl(&self, pool: &Pool, def: u32) -> CopyDecl:
             match self.members.get(&def):
                 .Some(ts) => .Members(ts.clone())
                 .None => .Copies

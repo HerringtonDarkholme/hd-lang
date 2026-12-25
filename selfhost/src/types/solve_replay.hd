@@ -148,7 +148,7 @@ impl Declarations for Recorded:
     fn is_const_slot(&self, def: u32, index: usize) -> bool:
         self.fact(CONST_SLOT, def, u32(index))
 
-    fn copy_decl(&self, def: u32) -> CopyDecl:
+    fn copy_decl(&self, pool: &Pool, def: u32) -> CopyDecl:
         match self.copy_decls.get(&def):
             .Some(d) => return d.clone()
             .None => pass

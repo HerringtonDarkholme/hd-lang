@@ -218,6 +218,10 @@ impl Carried:
         # Its own mark answers for a type that does not copy.
         if !copies:
             return .Ok(false)
+        # A declaration that holds itself has the error, and the members of an
+        # instance may grow without end.
+        if b.holds_itself(def):
+            return .Ok(true)
         types := u.names.pool.list_items(args)
         for m in &members:
             of := u.names.pool.subst_owner(*m, def, &types)

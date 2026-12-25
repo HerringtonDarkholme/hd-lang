@@ -1,0 +1,218 @@
+## Which declarations hold a value of their own type inline: a port of the
+## value rule of `crates/hd_check/src/value.rs`
+## (`data.struct.no-recursion`, `data.enum.no-recursion`,
+## `types.newtype.no-recursion`).
+##
+## The declaration has the error, so nothing further is said of its
+## instances: `Copy` takes each as it is (`CopyDecl.Copies`). Its fields may
+## also grow without end, as in `struct G[T]: x: G[(T, T)]`, so a walk of an
+## instance's members that went in would not come back.
+##
+## Cost: each declaration is decided once a module, by one walk of its
+## fields' types and one more to a fixpoint over a component's parameters:
+## O(the types that the fields write, once for each member of a component
+## that they are met in).
+use std.cmp.min
+use std.collections.Set
+use pkg.resolve.item.{Item, ItemData}
+use pkg.resolve.scc.{components, is_cycle}
+use pkg.resolve.state.Unit
+use pkg.types.pool.{Pool, TyData}
+
+# What is known of a declaration.
+struct Decided:
+    # Its parameters that a value of it holds a value of.
+    held: List[bool]
+    cyclic: bool
+
+pub struct Inlines:
+    decided: Map[u32, Decided]
+
+# The types that a value of a declaration holds directly.
+fn fields_of(item: &Item) -> List[u32]:
+    match &item.data:
+        .Struct(fields, _) => [for f in fields => f.ty]
+        .Enum(shared, variants, _) =>
+            let mut out = [for f in shared => f.ty]
+            for v in variants:
+                for f in &v.fields:
+                    out.push(f.ty)
+            out
+        .Newtype(base, _) => [base]
+        _ => []
+
+# Adds to `out` the types that a value of type `t` holds directly: the
+# elements of a tuple, the members of a union, and the arguments of an
+# instance whose declaration holds that parameter, or each when `held` is
+# not known yet. A reference, a function and a trait value end containment
+# (`data.struct.contains.ends`).
+fn parts(pool: &Pool, t: u32, held: (&List[bool])?, out: &mut List[u32]) -> void:
+    match pool.product_parts(t):
+        .Some((elems, _)) =>
+            out.extend(elems)
+            return
+        .None => pass
+    let .Adt(_, args) = pool.get(t) else:
+        return
+    items := pool.list_items(args)
+    let .Some(held) = held else:
+        out.extend(items)
+        return
+    for k in 0..min(items.len(), held.len()):
+        if held[k]:
+            out.push(items[k])
+
+impl Inlines:
+    pub fn new() -> Inlines:
+        Inlines { decided: {} }
+
+    ## Whether a value of the declaration `root` holds another inline.
+    ## A declaration whose unit is not read goes to `missing`, and what is
+    ## decided without it is not kept: the ask that follows the read decides
+    ## it again.
+    pub fn cyclic(&mut self, u: *mut Unit, pool: &Pool, root: u32, missing: *mut Set[u32]) -> bool:
+        match self.decided.get(&root):
+            .Some(d) => return d.cyclic
+            .None => pass
+        # The declarations not decided yet, by number, with the types that
+        # each holds and the numbers of those that its fields may hold.
+        let mut defs = [root]
+        let mut ids: Map[u32, usize] = { root: 0 }
+        let mut fields: List[List[u32]] = []
+        let mut counts: List[usize] = []
+        let mut edges: List[List[usize]] = []
+        let whole = true
+        while edges.len() < defs.len():
+            def := defs[edges.len()]
+            let (read, found) = u.held_item(def)
+            if !read:
+                whole = false
+                _ := missing.insert(def)
+            own := found.map(fn(it): fields_of(it)).unwrap_or([])
+            counts.push(found.map(fn(it): it.generics.len()).unwrap_or(0))
+            let mut to: List[usize] = []
+            let mut work = own.clone()
+            fields.push(own)
+            let mut seen: Set[u32] = Set::new()
+            while true:
+                let .Some(t) = work.pop() else:
+                    break
+                if !seen.insert(t):
+                    continue
+                let .Some((def, _)) = pool.adt(t) else:
+                    parts(pool, t, .None, &mut work)
+                    continue
+                match self.decided.get(&def):
+                    .Some(d) => parts(pool, t, .Some(&d.held), &mut work)
+                    .None =>
+                        id := *ids.get_or_insert(def, defs.len())
+                        if id == defs.len():
+                            defs.push(def)
+                        to.push(id)
+                        parts(pool, t, .None, &mut work)
+            edges.push(to)
+        # Those that a component reaches are decided before it.
+        let mut made: List[u32] = []
+        for comp in components(&edges):
+            self.decide(pool, &comp, &defs, &fields, &counts)
+            made.extend([for m in &comp => defs[*m]])
+        out := self.decided[&root].cyclic
+        if !whole:
+            for def in &made:
+                _ := self.decided.remove(def)
+        out
+
+    # Decides the component `comp`. Which parameters each member holds is the
+    # least fixpoint: an argument of a member's instance waits on that
+    # member's parameter, and is walked once the parameter is found held.
+    fn decide(
+        &mut self,
+        pool: &Pool,
+        comp: &List[usize],
+        defs: &List[u32],
+        fields: &List[List[u32]],
+        counts: &List[usize],
+    ) -> void:
+        let mut place: Map[u32, usize] = {}
+        let mut held: List[List[bool]] = []
+        let mut holds: List[List[usize]] = []
+        let mut work: List[(usize, u32)] = []
+        for i in 0..comp.len():
+            place[defs[comp[i]]] = i
+            held.push([for _ in 0..counts[comp[i]] => false])
+            holds.push([])
+            work.extend([for t in &fields[comp[i]] => (i, *t)])
+        let mut waiting: Map[(usize, usize), List[(usize, u32)]] = {}
+        let mut seen: Set[(usize, u32)] = Set::new()
+        while true:
+            let .Some((i, t)) = work.pop() else:
+                break
+            if !seen.insert((i, t)):
+                continue
+            let mut below: List[u32] = []
+            match pool.get(t):
+                .Param(owner, index) if owner == defs[comp[i]] =>
+                    k := usize(index)
+                    if k < held[i].len() && !held[i][k]:
+                        held[i][k] = true
+                        work.extend(waiting.remove(&(i, k)).unwrap_or([]))
+                .Adt(.Declared(def), args) =>
+                    match place.get(&def).copied():
+                        .Some(j) =>
+                            holds[i].push(j)
+                            items := pool.list_items(args)
+                            for k in 0..items.len():
+                                if held[j].get(k) == .Some(true):
+                                    work.push((i, items[k]))
+                                else:
+                                    waiting.get_or_insert((j, k), []).push((i, items[k]))
+                        .None =>
+                            match self.decided.get(&def):
+                                .Some(d) => parts(pool, t, .Some(&d.held), &mut below)
+                                .None => pass
+                _ => parts(pool, t, .None, &mut below)
+            work.extend([for x in &below => (i, *x)])
+        # What the members may hold is not all of what they do.
+        for group in components(&holds):
+            cyclic := is_cycle(&holds, &group)
+            for i in &group:
+                self.decided[defs[comp[*i]]] = Decided { held: held[*i].clone(), cyclic }
+
+tests:
+    use pkg.check.alone.{functions, std_bodies}
+    use std.testing.assert_equal
+
+    # What the check says of a body that needs `$t` to be `Copy`, after the
+    # declarations `head`.
+    fn copies(head: string, t: string) -> string:
+        source := "use std.core.Copy\n\n$head\nfn need[X < Copy](v: X) -> void:\n    pass\n\nfn f[T](v: $t) -> void:\n    need(v)\n"
+        let (_, bodies) = std_bodies(source)
+        all := functions(bodies)
+        match &all[all.len() - 1].body:
+            .Ok(_) => "taken"
+            .Err(why) => why
+
+    it("says nothing further of a type that holds itself (`data.struct.no-recursion`)"):
+        two := "struct Two[T]:\n    a: T\n    b: T\n\n"
+        node := "struct Node[T]:\n    v: T\n    next: (Node[T], bool)\n"
+        assert_equal(copies("$two$node", "Node[T]"), "taken")
+        assert_equal(copies("$two$node", "Two[Node[T]]"), "taken")
+        # Beside it, a part of another type is still owed.
+        assert_equal(copies("$two$node", "Two[T]"), "refused")
+        # No walk of its members would end.
+        grows := "struct G[T]:\n    x: G[(T, T)]\n"
+        assert_equal(copies(grows, "G[i32]"), "taken")
+
+    it("takes a type to hold itself through what its fields' types hold"):
+        # `Tree` holds itself behind a reference alone. `A` and `B` are one
+        # group, and `C` holds itself only through the `T` of `B`.
+        head := "struct Tree[T]:\n    kids: *Tree[T]\n    v: T\n\nstruct U[T]:\n    t: Tree[U[T]]\n    v: T\n\nstruct A[T]:\n    b: B[T]\n\nstruct B[T]:\n    a: (A[T], bool)\n    v: T\n\nstruct C[T]:\n    a: A[C[T]]\n    v: T\n\nstruct Fine[T]:\n    r: *A[T]\n    v: T\n"
+        for (t, says) in [
+            ("Tree[T]", "refused"),
+            ("U[T]", "taken"),
+            ("A[T]", "taken"),
+            ("B[T]", "taken"),
+            ("C[T]", "taken"),
+            ("Fine[T]", "refused"),
+        ]:
+            assert_equal(copies(head, t), says, reason=t)

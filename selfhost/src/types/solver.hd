@@ -854,7 +854,7 @@ impl Solver:
         # clone method. Inference stalls and fuel limits stay.
         match (&copy.answer, form):
             (.Fails(_), .Adt(.Declared(def), args)) if !self.decls.excludes_auto_clone(def) =>
-                let mut members = match self.decls.copy_decl(def):
+                let mut members = match self.decls.copy_decl(pool, def):
                     .Members(ms) => ms
                     .NotCopy(ms) => ms
                     .Copies => return .Some(copy)
@@ -1418,7 +1418,7 @@ tests:
         fn is_const_slot(&self, def: u32, index: usize) -> bool:
             false
 
-        fn copy_decl(&self, def: u32) -> CopyDecl:
+        fn copy_decl(&self, pool: &Pool, def: u32) -> CopyDecl:
             *self.reads += 1
             match self.parts.get(&def):
                 .Some(ts) => .NotCopy(ts.clone())

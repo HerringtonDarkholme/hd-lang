@@ -96,7 +96,12 @@ impl Contained:
 
 # The types that a value of type `t` holds in place. A reference, a function
 # and a trait value hold theirs elsewhere.
+# The declaration of a type that holds itself has the error, and its members
+# may grow without end, so it is not entered.
 fn members(b: &mut Bounds, t: u32) -> List[u32]:
+    match b.u.names.pool.adt(t):
+        .Some((def, _)) if b.holds_itself(def) => return []
+        _ => pass
     let mut u = b.u
     match u.names.pool.get(t):
         .Adt(.Declared(def), args) =>
