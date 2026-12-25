@@ -81,14 +81,17 @@ fn count(declined: &mut Map[string, usize], why: string) -> void:
 pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     let mut r = reader(input)
     units := read_bundle(store.names, r.blob())?
-    let mut wanted: Map[string, List[u8]] = {}
+    let mut wanted: Map[string, List[List[u8]]] = {}
     for _ in 0..r.count():
         name := r.str()
         body := r.blob()
-        # The facts of a function come before those of its parameters, which
-        # are checked under the same name for their diagnostics only.
-        if !name.ends_with(".facts Default") || !wanted.contains_key(&name):
-            wanted[name] = body
+        # A declaration has a body of one name for the facts of each of its
+        # places, which both checkers make in one order; another body of a
+        # name is recorded in place of the one before it.
+        if !name.ends_with(".facts Default"):
+            wanted[name] = [body]
+        else:
+            wanted.get_or_insert(name, []).push(body)
     let mut same: usize = 0
     let mut refused: usize = 0
     let mut declined: Map[string, usize] = {}
@@ -118,8 +121,10 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
             _ := modules.insert(names.path(module))
             for c in check_module(built.unit, src, scope, u.mods[k].path, &built.heads[k]):
                 path := names.path(c.def)
-                let .Some(want) = wanted.remove(&"$path ${KINDS[usize(c.kind)]}") else:
-                    continue
+                name := "$path ${KINDS[usize(c.kind)]}"
+                want := match wanted.get_mut(&name):
+                    .Some(left) if !left.is_empty() => left.remove(0)
+                    _ => continue
                 match c.body:
                     .Ok(_) if want.is_empty() => out.push("accepts $path\n")
                     .Ok(body) =>
@@ -144,12 +149,15 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
                     .Err(why) => count(&mut declined, why)
     for path in &added:
         store.drop(*path)
-    for (name, _) in &wanted:
+    for (name, left) in &wanted:
+        if left.is_empty():
+            continue
         if name.ends_with(" Init"):
             count(&mut declined, "initialization with no statement")
             continue
         if name.ends_with(" Default") && (name.contains("facts") || name.contains(" check ")):
-            count(&mut declined, "facts of a declaration")
+            for _ in left:
+                count(&mut declined, "facts of a declaration")
             continue
         if !name.ends_with(" Fn") && !name.ends_with(" Default"):
             continue

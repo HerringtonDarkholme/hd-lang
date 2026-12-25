@@ -1,0 +1,262 @@
+## The fact expressions of a module's declarations that no program reads
+## there (`check_decl_facts`, `annot.metadata.eval-as-fact`,
+## `annot.fact.eval.unread`): the decorators of a type, its variants and
+## members, of a method and of a parameter, and the member lines of a
+## derivation block. Each is checked once where it is written, for its
+## errors only, so nothing calls the bodies made here.
+##
+## A declaration has one body for the facts of each place, and one for those
+## that no place holds. All of them are its hidden `facts`: the node of the
+## first fact tells them apart.
+##
+## Cost: one scan of each declaration outside its function bodies, and each
+## expression once.
+use pkg.check.body.{Checked, Declined, ImplUse, Member, Module}
+use pkg.check.derive.{declared_places, line_places}
+use pkg.check.facts.{Attached, FACT, Source, checker, facts_body}
+use pkg.check.default.DEFAULT
+use pkg.check.needs.taken_uses
+use pkg.check.part.{ANNOTATE_CHECK, DECLARATION_FACTS}
+use pkg.check.rows.solve.Uses
+use pkg.resolve.decorators.{annotate_lines, fact_lines}
+use pkg.resolve.heads.{FN, Head}
+use pkg.resolve.item.Item
+use pkg.resolve.src.Src
+use pkg.resolve.state.Lower
+use pkg.syntax.kind.{ARGUMENT_LIST, BLOCK, DECORATOR, FN_DECL, TYPE_ARGS_EXPR}
+use pkg.tir.body.{Body, word}
+use pkg.types.intern.{HIDDEN, NONE}
+use pkg.types.pool.VOID
+use std.collections.Set
+
+## Checks the facts of each declaration of `heads`, and adds their bodies to
+## `out`.
+pub fn check_declarations(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> void:
+    names := m.u.names
+    let mut times: Map[u32, usize] = {}
+    for h in heads:
+        *times.get_or_insert(h.def, 0) += 1
+    for h in heads:
+        places := decorated(m.src, h.node)
+        block := match m.u.item(h.def):
+            .Some(item) =>
+                match &item.data:
+                    .Impl(data) => data.by.is_some()
+                    _ => false
+            .None => false
+        if places.is_empty() && !block:
+            continue
+        # A function that each `@cfg` profile declares has facts of one name
+        # for each.
+        twice := times.get(&h.def).copied().unwrap_or(1) > 1
+        lines := annotations(m, h, &places)
+        if !lines.is_empty():
+            emit(m, h, twice, .Annotations(lines), out)
+        for group in groups(m, h, &places):
+            emit(m, h, twice, .Facts(group), out)
+
+# What one body checks: the `annotate` lines on a declaration, or a list of
+# facts.
+enum Work:
+    Annotations(lines: List[usize])
+    Facts(sources: List[Source])
+
+# Adds the body that checks `work` of `h`, which is declared `twice` or not.
+fn emit(m: *Module, h: &Head, twice: bool, work: Work, out: &mut List[Checked]) -> void:
+    names := m.u.names
+    let (name, node, part) = match &work:
+        .Annotations(_) => ("annotate check", h.node, ANNOTATE_CHECK)
+        .Facts(sources) =>
+            first := match &sources[0]:
+                .Value(e) => e
+                .Facts(e) => e
+            ("facts", first, DECLARATION_FACTS)
+    def := names.child(h.def, HIDDEN, name)
+    at := Attached { owner: h.def, node: h.node, label: "" }
+    let mut uses = Uses {}
+    let mut taken: List[ImplUse] = []
+    names.pool.begin_body()
+    let body: Result[Body, Declined] = match (m.u.item(h.def), &work):
+        (_, _) if twice => .Err("name declared twice")
+        (.None, _) => .Err("facts of a declaration with no item")
+        (.Some(item), .Annotations(lines)) =>
+            annotate_body(m, &at, item, def, lines, &mut uses, &mut taken)
+        (.Some(item), .Facts(sources)) =>
+            facts_body(m, &at, def, item.own_generics(), sources, &mut uses, &mut taken)
+    names.pool.end_body()
+    out.push(Checked { def, node, body, kind: FACT, part, uses, taken })
+
+## The nodes of the declaration `decl` that decorators precede, in source
+## order: itself, its members, variants, parameters and methods, but none
+## inside a function's body (`dupfacts::decorated`). Cost: one scan of the
+## nodes, which are in preorder, without those bodies.
+pub fn decorated(src: &Src, decl: usize) -> List[usize]:
+    let mut out: List[usize] = []
+    let mut bodies: Set[usize] = Set::new()
+    end := src.end(decl)
+    let at = decl
+    while at < end:
+        if bodies.contains(&at):
+            at = src.end(at)
+            continue
+        let found = false
+        is_fn := src.kind(at) == FN_DECL
+        for c in src.children(at):
+            kind := src.kind(c)
+            found = found || kind == DECORATOR
+            if is_fn && kind == BLOCK:
+                _ := bodies.insert(c)
+        if found:
+            out.push(at)
+        at += 1
+    out
+
+# The facts of `h`, whose decorated nodes are `places`, each list of them
+# checked as one: the type's, each variant's, each member's, then those of no
+# such place. The decorators of a function are its facts body's.
+fn groups(m: *Module, h: &Head, places: &List[usize]) -> List[List[Source]]:
+    slots := match m.u.item(h.def):
+        .Some(item) =>
+            match &item.data:
+                .Struct(_, _) => declared_places(m, &*item, h.node, .None)
+                .Enum(_, _, _) => declared_places(m, &*item, h.node, .None)
+                .Impl(data) if data.by.is_some() => line_places(m, data.self_ty, h.node)
+                _ => .None
+        .None => .None
+    let mut out: List[List[Source]] = []
+    let mut held: Set[usize] = Set::new()
+    match &slots:
+        .Some(all) =>
+            let mut each = [&all.of_type]
+            each.extend(&all.variants)
+            for ps in &all.members:
+                each.extend(ps)
+            for p in each:
+                for source in &p.sources:
+                    match source:
+                        .Value(e) => _ := held.insert(e)
+                        .Facts(_) => pass
+                if !p.sources.is_empty():
+                    out.push(p.sources.clone())
+        .None => pass
+    let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
+    let mut rest: List[Source] = []
+    for p in places:
+        if h.kind == FN && *p == h.node:
+            continue
+        for e in fact_lines(&mut l, *p):
+            if !held.contains(&e):
+                rest.push(.Value(e))
+    if !rest.is_empty():
+        out.push(rest)
+    out
+
+# The `annotate` lines on `h` itself, which attach nothing.
+fn annotations(m: *Module, h: &Head, places: &List[usize]) -> List[usize]:
+    if places.first() != .Some(h.node):
+        return []
+    let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
+    annotate_lines(&mut l, h.node)
+
+# The body `def` that calls `annotate` as each of `lines` writes it
+# (`check_annotate`, `annot.facts-of.result.compiler-decorators.v2`).
+fn annotate_body(
+    m: *Module,
+    at: &Attached,
+    item: *Item,
+    def: u32,
+    lines: &List[usize],
+    uses: &mut Uses,
+    taken: &mut List[ImplUse],
+) -> Result[Body, Declined]:
+    let mut ck = checker(m, at, def, item.own_generics(), u32(VOID))?
+    root := ck.b.open_block()
+    for e in lines:
+        ck.node = *e
+        callee := ck.src.first_child(*e)
+        if callee.is_some_and(fn(c): ck.src.kind(c) == TYPE_ARGS_EXPR):
+            # Its list is a pattern over the parameters of the fact's type
+            # (`annot.typed-fact.pattern.scope`).
+            return .Err("pattern of `annotate`")
+        args := match ck.src.child(*e, ARGUMENT_LIST):
+            .Some(list) => ck.src.children(list)
+            .None => []
+        _ := ck.call_member(&Member { def: ck.names.known.annotate }, .None, &args, *e, .None)?
+    end := ck.b.close_block(root, NONE, u32(VOID), word(at.node))
+    *uses = taken_uses(&mut ck)?
+    ck.finish(end, taken)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.std_bodies
+    use pkg.tir.tag.CALL
+
+    # The bodies made for the declarations `source`: the declaration of each
+    # and the functions `one` to `four` it calls, or why it is declined.
+    fn checked(source: string) -> List[string]:
+        let mut head = "use std.core.Listed\nuse std.meta.Structure\n\nstruct Fact:\n    n: i32\n\n"
+        for name in ["one", "two", "three", "four"]:
+            head += "fn $name() -> Fact:\n    Fact { n: 1 }\n\n"
+        let (unit, bodies) = std_bodies("$head$source")
+        names := unit.names
+        let mut out: List[string] = []
+        for c in &bodies:
+            if c.part != DECLARATION_FACTS:
+                continue
+            path := names.path(c.def).replace("app/", "").replace(".facts", "")
+            match &c.body:
+                .Ok(body) =>
+                    let mut called: List[string] = []
+                    for i in 0..body.tags.len():
+                        if body.tags[i] != CALL:
+                            continue
+                        match body.callee(i):
+                            .Some(.Item(def, _)) => called.push(names.path(def).replace("app/", ""))
+                            _ => pass
+                    out.push("$path: ${called.join(" ")}")
+                .Err(why) => out.push("$path: $why")
+        out
+
+    it("checks the facts of each place of a type, then those of no place"):
+        assert_equal(
+            checked("@one()\nenum E:\n    @two()\n    A(@three() i32)\n    @four()\n    B\n"),
+            ["E: one", "E: two", "E: four", "E: three"],
+        )
+        assert_equal(
+            checked("@one()\nstruct P:\n    @two()\n    @three()\n    x: i32\n    y: i32\n"),
+            ["P: one", "P: two three"],
+        )
+
+    it("checks the decorators of methods and parameters, and a function's own elsewhere"):
+        assert_equal(
+            checked("@one()\nfn f(@two() a: i32, @three() b: i32) -> i32: a\n"),
+            ["f: two three"],
+        )
+        assert_equal(checked("@one()\nfn f(a: i32) -> i32: a\n"), [])
+        assert_equal(
+            checked(
+                "struct P:\n    x: i32\n\nimpl P:\n    @one()\n    fn f(&self, @two() a: i32) -> i32: a\n",
+            ),
+            ["impl P: one two"],
+        )
+
+    it("keeps every line of a derivation block, by its place"):
+        head := "@derive(Listed)\nstruct P:\n    x: i32\n    y: i32\n\n"
+        assert_equal(
+            checked(
+                "${head}impl P by Structure:\n    y = [one()]\n    x = [two()]\n    y = [three()]\n    Self += [four()]\n",
+            ),
+            [
+                "impl P by Structure: four",
+                "impl P by Structure: two",
+                "impl P by Structure: one three",
+            ],
+        )
+
+    it("makes nothing for a declaration without facts"):
+        assert_equal(checked("struct P:\n    x: i32\n\nfn f() -> i32: 1\n"), [])
+
+    it("declines a fact that it cannot check, and only its own list"):
+        got := checked("@one()\nstruct P:\n    @two(1)\n    x: i32\n    @three()\n    y: i32\n")
+        assert_equal((got.len(), got[0], got[2]), (3, "P: one", "P: three"))
+        assert(got[1] != "P: two")

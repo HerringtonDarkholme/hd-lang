@@ -22,6 +22,7 @@
 use std.mem.replace
 use std.collections.Set
 use pkg.check.args.{Formals, arguments}
+use pkg.check.declared.check_declarations
 use pkg.check.derive.check_derivations
 use pkg.check.default.{DEFAULT, check_defaults}
 use pkg.check.error.check_errors
@@ -647,6 +648,8 @@ pub fn check_module(
         if unclear || named.get(&c.def).copied().unwrap_or(1) > 1:
             c.body = .Err("name declared twice")
     out.append(&mut defaults)
+    if !unclear:
+        check_declarations(m, heads, &mut out)
     settle(m, &mut out)
     out
 

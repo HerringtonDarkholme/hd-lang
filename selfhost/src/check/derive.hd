@@ -16,7 +16,7 @@ use pkg.check.body.{Checked, Declined, ImplUse, Module}
 use pkg.check.facts.{Attached, FACT, Source, facts_body}
 use pkg.check.part.DERIVED
 use pkg.check.rows.solve.Uses
-use pkg.resolve.decorators.fact_lines
+use pkg.resolve.decorators.{fact_lines, never_a_list}
 use pkg.resolve.checks.is_traitless
 use pkg.resolve.heads.Head
 use pkg.resolve.item.{DERIVATION as DERIVATION_BLOCK, DERIVED as DERIVED_IMPL, Field, Item}
@@ -388,6 +388,32 @@ pub fn declared_places(m: *Module, item: &Item, decl: usize, traitless: usize?) 
     match traitless:
         .Some(block) => edit(m, item, &mut out, &member_lines(src, block), false)
         .None => pass
+    .Some(out)
+
+## What the member lines of the derivation block `block` for the type
+## `target` write by themselves, every line kept (`block_facts`). A line that
+## can hold no list is an error of its form. `.None` when the target is no
+## struct or enum.
+pub fn line_places(m: *Module, target: u32, block: usize) -> Places?:
+    names := m.u.names
+    let (data, _) = names.pool.adt(target)?
+    item := m.u.item(data)?
+    sizes := match &item.data:
+        .Struct(fields, _) => [fields.len()]
+        .Enum(_, variants, _) => [for v in variants => v.fields.len()]
+        _ => return .None
+    let mut out = Places { of_type: Place { name: "", label: "" } }
+    for n in sizes:
+        out.variants.push(Place { name: "", label: "" })
+        out.members.push([for _ in 0..n => Place { name: "", label: "" }])
+    let mut lines: List[MemberLine] = []
+    for line in member_lines(m.src, block):
+        if line.list.is_some_and(fn(e): never_a_list(m.src.kind(e))):
+            continue
+        let mut kept = line
+        kept.extend = true
+        lines.push(kept)
+    edit(m, &*item, &mut out, &lines, true)
     .Some(out)
 
 fn written(l: &mut Lower, node: usize) -> List[Source]:

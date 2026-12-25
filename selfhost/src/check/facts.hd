@@ -84,37 +84,18 @@ pub struct Attached:
     pub node: usize
     pub label: string
 
-## The body `def` that makes the facts `sources` in order, in the scope of a
-## declaration with the parameters `generics` (`check_fact_list`).
-pub fn facts_body(
+## The check of the body `def` with the result `ty`, in the scope of the
+## declaration that `to` names, whose parameters are `generics`.
+pub fn checker(
     m: *Module,
     to: &Attached,
     def: u32,
     generics: &List[Generic],
-    sources: &List[Source],
-    uses: &mut Uses,
-    taken: &mut List[ImplUse],
-) -> Result[Body, Declined]:
-    names := m.u.names
+    ty: u32,
+) -> Result[Ck, Declined]:
     if !plain(generics):
         return .Err("lifetime, row or constant parameter")
-    # Each expression, and whether a bare name of a function calls it, as it
-    # does in a decorator only.
-    let mut values: List[(usize, bool)] = []
-    for source in sources:
-        match source:
-            .Value(e) => values.push((e, true))
-            .Facts(e) if m.src.kind(e) == LIST_EXPR =>
-                for item in m.src.children(e):
-                    if m.src.kind(item) == SPREAD_EXPR:
-                        return .Err("spread in a list of facts")
-                    values.push((item, false))
-            .Facts(_) => return .Err("list of facts that is no literal")
-    facts := names.known.facts
-    # `Facts` shares its list, its first field.
-    let .Some(items) = shared_items(m, facts) else:
-        return .Err("`Facts` without its items")
-    ty := names.pool.intern_ty(&.Adt(.Declared(facts), EMPTY_LIST))
+    names := m.u.names
     outer := Owner { def: NONE, self_ty: .None }
     let mut ck = Ck {
         m,
@@ -134,6 +115,38 @@ pub fn facts_body(
     scope_generics(&mut ck, &outer, &[], to.owner, generics)
     ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
     _ := ck.carry(ty)?
+    .Ok(ck)
+
+## The body `def` that makes the facts `sources` in order, in the scope of a
+## declaration with the parameters `generics` (`check_fact_list`).
+pub fn facts_body(
+    m: *Module,
+    to: &Attached,
+    def: u32,
+    generics: &List[Generic],
+    sources: &List[Source],
+    uses: &mut Uses,
+    taken: &mut List[ImplUse],
+) -> Result[Body, Declined]:
+    names := m.u.names
+    # Each expression, and whether a bare name of a function calls it, as it
+    # does in a decorator only.
+    let mut values: List[(usize, bool)] = []
+    for source in sources:
+        match source:
+            .Value(e) => values.push((e, true))
+            .Facts(e) if m.src.kind(e) == LIST_EXPR =>
+                for item in m.src.children(e):
+                    if m.src.kind(item) == SPREAD_EXPR:
+                        return .Err("spread in a list of facts")
+                    values.push((item, false))
+            .Facts(_) => return .Err("list of facts that is no literal")
+    facts := names.known.facts
+    # `Facts` shares its list, its first field.
+    let .Some(items) = shared_items(m, facts) else:
+        return .Err("`Facts` without its items")
+    ty := names.pool.intern_ty(&.Adt(.Declared(facts), EMPTY_LIST))
+    let mut ck = checker(m, to, def, generics, ty)?
     at := word(to.node)
     root := ck.b.open_block()
     tv := names.pool.bare_trait(names.known.inspectable)
