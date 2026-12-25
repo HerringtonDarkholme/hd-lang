@@ -24,6 +24,7 @@ use std.collections.Set
 use pkg.check.default.{DEFAULT, check_defaults}
 use pkg.check.error.check_errors
 use pkg.check.facts.check_facts
+use pkg.check.binding.let_pattern
 use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE, Proof, bounds}
 use pkg.check.caller.{caller_access, site_arg, site_param, takes_site}
 use pkg.check.carried.Carried
@@ -131,6 +132,7 @@ use pkg.syntax.kind.{
     ASSIGNMENT_STMT,
     BINDING_EXPR,
     BINDING_PATTERN,
+    SPREAD_PATTERN,
     BITWISE_AND_EXPR,
     BITWISE_OR_EXPR,
     BITWISE_XOR_EXPR,
@@ -675,9 +677,15 @@ pub fn top_bindings(src: &Src) -> Map[string, usize]:
                 patterns.push(kids[0])
                 at = kids.last()
         for p in &patterns:
-            for t in src.tokens(*p):
-                if src.tkind(t) == .Some(IDENT):
-                    out[src.text(t)] = *stmt
+            for n in *p..src.end(*p):
+                kind := src.kind(n)
+                # A field without a pattern binds its own name.
+                short := kind == DATA_PATTERN_FIELD && src.first_child(n).is_none()
+                if kind != BINDING_PATTERN && kind != SPREAD_PATTERN && !short:
+                    continue
+                match src.direct_token(n, IDENT):
+                    .Some(t) => out[src.text(t)] = *stmt
+                    .None => pass
     out
 
 pub fn check_one(m: *Module, def: u32, node: usize) -> Checked:
@@ -1557,10 +1565,12 @@ impl Ck:
     pub fn let_stmt(&mut self, s: usize, kids: &List[usize]) -> Result[u32, Declined]:
         annotated := kids.len() > 1 && is_type(self.src.kind(kids[1]))
         rest := if annotated: 2usize else: 1usize
-        if kids.len() != rest + 1:
-            return .Err("let else")
         let ty: u32? = if annotated: .Some(self.written_ty(kids[1])?) else: .None
-        _ := self.bind(kids[0], ty, kids[rest], s)?
+        let els: usize? = if kids.len() > rest + 1: .Some(kids[rest + 1]) else: .None
+        if self.src.kind(kids[0]) == BINDING_PATTERN && els.is_none():
+            _ := self.bind(kids[0], ty, kids[rest], s)?
+        else:
+            let_pattern(self, kids[0], ty, kids[rest], els, s)?
         .Ok(VOID)
 
     # The type written at `n` in the body.
