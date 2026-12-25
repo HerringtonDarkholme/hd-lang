@@ -2,12 +2,19 @@
 ## caller passes it: a port of `hd_opt::cleanup::fact_find_tir`.
 ##
 ## Cost: one scan of the template; the body built has a fixed size.
+use std.testing.{assert, assert_equal}
+
 use pkg.hash.xxh3.Hash128
+use pkg.inline.fake.Fake
+use pkg.inline.program.Hashed
+use pkg.mono.stable.ZERO
 use pkg.opt.structures.env.Cx
+use pkg.opt.structures.fake.Nothing
 use pkg.tir.body.{
     Body,
     CHOICE_BOUND,
     Callee,
+    KIND_FN,
     L_PARAM,
     Place,
     Proj,
@@ -15,13 +22,16 @@ use pkg.tir.body.{
     READ_COPY,
     READ_MOVE,
     REF_LOCAL,
+    word,
 }
 use pkg.tir.builder.builder
 use pkg.tir.facts.params
 use pkg.tir.rechoose.rechoose
-use pkg.tir.tag.{CALL, C_WEAKEN, NEW_VARIANT, READ, REF}
+use pkg.tir.tag.{CALL, COERCE, C_WEAKEN, NEW_VARIANT, READ, REF}
+use pkg.tir.topo.view
+use pkg.tir.verify.verify_checked
 use pkg.types.intern.NONE
-use pkg.types.pool.{Pool, USIZE}
+use pkg.types.pool.{I32, Pool, USIZE, new_pool}
 
 ## The declarations the body names: the list type, `Index`, `Option`, and the
 ## type of a `Facts` value's shared list.
@@ -133,3 +143,107 @@ pub fn fact_find(
         fn(trait_: u32, self_ty: u32, targs: u32): env.select_choice(trait_, self_ty, targs)
     )
     .Some((made, checked.hash))
+
+let FIND: u32 = 70
+let INDEX: u32 = 43
+let CAST: u32 = 90
+let LIST: u32 = 61
+let OPTION: u32 = 60
+let ELEM: u32 = 55
+let HOLDER: u32 = 56
+
+# A lookup over a list of facts: `find[I32](&holder)`, whose template asks
+# one element for its cast to type list `wanted`.
+struct Case:
+    pool: Pool
+    cx: Cx
+    names: Names
+    args: u32
+
+fn case(reads: bool, cast_wrong: bool, casts: bool) -> Case:
+    let mut pool = new_pool()
+    elem := pool.applied(ELEM, u32(I32))
+    items := pool.applied(LIST, elem)
+    holder := pool.applied(HOLDER, u32(I32))
+    fact := pool.reference(u32(I32), false, false)
+    found := pool.applied(OPTION, fact)
+    ret := if reads: pool.applied(OPTION, u32(I32)) else: found
+    receiver := pool.reference(holder, false, false)
+    lent := pool.reference(elem, false, false)
+    args := pool.list(&[u32(I32)])
+    cast_to := if cast_wrong: pool.list(&[u32(USIZE)]) else: args
+    let mut b = builder(FIND, KIND_FN)
+    _ := b.local(receiver, 0, L_PARAM, NONE)
+    item := b.local(lent, 0, L_PARAM, NONE)
+    root := b.open_block()
+    if casts:
+        read := b.get(item, READ_COPY, lent, NONE)
+        _ := b.call(&.Item(CAST, cast_to), &[read], &.None, found, NONE)
+    none := b.record(&[])
+    out := b.emit(NEW_VARIANT, 0, none, ret, NONE)
+    end := b.close_block(root, out, ret, NONE)
+    template := b.finish(end, &[], &[]).unwrap()
+    env := Fake {
+        bodies: { FIND: box(Hashed { body: template, hash: ZERO }) },
+        intrinsics: { CAST: "downcast_ref" },
+    }
+    known := Nothing { lookups: if reads: [FIND] else: [], index: INDEX }
+    Case {
+        pool,
+        cx: Cx { env: box(env), passes: box(Fake {}), items: box(known) },
+        names: Names { list: LIST, index: INDEX, option: OPTION, items: .Some(items) },
+        args,
+    }
+
+fn made(c: &mut Case, slot: usize?, by_value: bool) -> Body?:
+    match fact_find(&c.cx, &mut c.pool, &c.names, FIND, c.args, slot, by_value):
+        .Some((b, _)) => .Some(b)
+        .None => .None
+
+fn tagged(b: &Body, tag: u8) -> List[usize]:
+    [for i in 0..b.len() if b.tags[i] == tag => i]
+
+tests:
+    it("gives none for a fact the proof says is absent, and runs nothing"):
+        let mut c = case(true, false, true)
+        b := made(&mut c, .None, false).unwrap()
+        assert(verify_checked(&b).is_empty())
+        assert(tagged(&b, CALL).is_empty())
+        assert_equal([for i in &tagged(&b, NEW_VARIANT) => b.a[*i]], [0])
+
+    it("indexes the proved slot, then casts that element"):
+        for reads in [false, true]:
+            for by_value in [false, true]:
+                let mut c = case(reads, false, true)
+                b := made(&mut c, .Some(2), by_value).unwrap()
+                assert(verify_checked(&b).is_empty())
+                calls := tagged(&b, CALL)
+                assert_equal(calls.len(), 2)
+                # The index keeps its bounds check: it is `Index.index` of
+                # the shared list at the slot.
+                let .Some(.TraitMethod(_, method, _, _, _, _)) = b.callee(calls[0]) else:
+                    panic("the first call indexes")
+                assert_equal(method, INDEX)
+                assert_equal(b.const_of(b.call_args(calls[0])[1]), .Some((u32(USIZE), 2u64)))
+                let .Some(.Item(cast, _)) = b.callee(calls[1]) else:
+                    panic("the second call casts")
+                assert_equal(cast, CAST)
+                # The cast is asked of the element the index gave.
+                weak := usize(b.call_args(calls[1])[0])
+                assert_equal(b.tags[weak], COERCE)
+                assert_equal(b.a[weak], word(tagged(&b, READ)[0]))
+                # A borrowed receiver is one more step from its list.
+                list := view(&b, b.a[tagged(&b, REF)[0]])
+                assert_equal(list.to - list.from, if by_value: 2 else: 3)
+                # A copying lookup gives the fact, not a reference to it.
+                assert_equal(tagged(&b, NEW_VARIANT).len(), if reads: 1 else: 0)
+
+    it("leaves a lookup whose template it does not know"):
+        # No cast, a cast to another type, and no template at all.
+        let mut plain = case(true, false, false)
+        assert(made(&mut plain, .Some(0), false).is_none())
+        let mut other = case(true, true, true)
+        assert(made(&mut other, .Some(0), false).is_none())
+        c := &mut other
+        gone := fact_find(&c.cx, &mut c.pool, &c.names, FIND + 1, c.args, .None, false)
+        assert(gone.is_none())

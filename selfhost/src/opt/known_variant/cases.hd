@@ -25,10 +25,12 @@ use pkg.tir.tag.{
     AND,
     BREAK,
     COERCE,
+    GUARD,
     IF,
     INTRINSIC,
     I_TAG_MAP,
     MATCH,
+    NEW_TUPLE,
     NEW_VARIANT,
     P_GE,
     P_GT,
@@ -44,6 +46,7 @@ use pkg.tir.tag.{
     UNREACHABLE,
 }
 use pkg.tir.tag_map.TagMap
+use pkg.tir.verify.verify_checked
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, EMPTY_LIST, I32, I64, I8, NEVER, U64, U8, VOID}
 
@@ -345,6 +348,135 @@ fn decided(mut b: Body) -> (usize, usize, usize):
             n += 1
     (n, work, b.len())
 
+# A pair whose field 1 is stored `.1`, and with `overwrite` an unknown
+# value after it, then `match` on that field through a local.
+fn stored_field(overwrite: bool) -> Body:
+    let mut b = builder(3, 0)
+    root := b.open_block()
+    input := b.local(ENUM, 0, L_PARAM | L_READ, 1)
+    pair := b.local(9002, 1, BOTH, 1)
+    tested := b.local(ENUM, 2, BOTH, 1)
+    unknown := b.get(input, READ_COPY, ENUM, 1)
+    words := b.record(&[unknown, unknown])
+    made := b.emit(NEW_TUPLE, NONE, words, 9002, 1)
+    b.set(pair, made, 1)
+    none := b.record(&[])
+    one := b.emit(NEW_VARIANT, 1, none, ENUM, 1)
+    slot := b.place(&Place { root: .Local(pair), proj: [.Field(1)] })
+    _ := b.emit(STORE, slot, one, VOID, 1)
+    if overwrite:
+        _ := b.emit(STORE, slot, unknown, VOID, 1)
+    read := b.emit(READ, slot, READ_COPY, ENUM, 1)
+    b.set(tested, read, 1)
+    a0 := arm(&mut b, 1)
+    a1 := arm(&mut b, 0)
+    _ := test(&mut b, tested, false, a0, a1, INT)
+    end := b.close_block(root, NONE, VOID, 1)
+    b.finish(end, &[], &[]).unwrap()
+
+# `width` times: `x = .tag(k)`, then a switch on the value moved out of `x`,
+# whose arms give the payload; with `indirect`, a write through a `&mut` of
+# `x` between them. Each switch, its payload and the arm it takes.
+fn overwritten(width: u32, indirect: bool) -> (Body, List[(u32, u32, u32)]):
+    let mut b = builder(3, 0)
+    root := b.open_block()
+    x := b.local(ENUM, 0, BOTH, 1)
+    let mut out: List[(u32, u32, u32)] = []
+    for k in 0..width:
+        tag := k % 2
+        payload := b.const_value(INT, u64(k))
+        words := b.record(&[payload])
+        made := b.emit(NEW_VARIANT, tag, words, ENUM, 1)
+        b.set(x, made, 1)
+        if indirect:
+            alias := b.emit(REF, x | BARE_LOCAL, 0, 9001, 1)
+            to := b.place(&Place { root: .Value(alias), proj: [.Deref] })
+            other := b.emit(NEW_VARIANT, 1 - tag, words, ENUM, 1)
+            _ := b.emit(STORE, to, other, VOID, 1)
+        inner := b.open_block()
+        moved := b.get(x, READ_MOVE, ENUM, 1)
+        suite := b.close_block(inner, moved, ENUM, 1)
+        none := b.record(&[])
+        read := b.emit(SCOPE, suite, none, ENUM, 1)
+        let mut arms: List[u32] = []
+        for v in [1u32, 0]:
+            m := b.open_block()
+            from := b.place(&Place { root: .Value(read), proj: [.Variant(v), .Field(0)] })
+            value := b.emit(READ, from, READ_MOVE, INT, 1)
+            arms.push(b.close_block(m, value, INT, 1))
+        cases := b.record(&[1, arms[0], arms[1]])
+        out.push((b.emit(SWITCH_TAG, read, cases, INT, 1), payload, arms[usize(1 - tag)]))
+    end := b.close_block(root, NONE, VOID, 1)
+    (b.finish(end, &[], &[]).unwrap(), out)
+
+# `y := .1; match y: .1 if c => {c; 1}, _ => {c; 0}`, and its two arms.
+fn guarded() -> (Body, u32, u32):
+    let mut b = builder(3, 0)
+    root := b.open_block()
+    y := b.local(ENUM, 0, BOTH, 1)
+    c := b.local(u32(BOOL), 1, L_PARAM | L_READ, 1)
+    none := b.record(&[])
+    made := b.emit(NEW_VARIANT, 1, none, ENUM, 1)
+    b.set(y, made, 1)
+    let mut arms: List[u32] = []
+    for bits in [1u64, 0]:
+        m := b.open_block()
+        _ := b.get(c, READ_USE, u32(BOOL), 1)
+        v := b.const_value(INT, bits)
+        arms.push(b.close_block(m, v, INT, 1))
+    dec := b.open_block()
+    read := b.get(y, READ_USE, ENUM, 1)
+    outer := b.open_block()
+    cm := b.open_block()
+    held := b.get(c, READ_USE, u32(BOOL), 1)
+    cond := b.close_block(cm, held, u32(BOOL), 1)
+    let mut to: List[u32] = []
+    for k in [0u32, 1]:
+        m := b.open_block()
+        _ := b.emit(TO_ARM, k, NONE, NEVER, 1)
+        to.push(b.close_block(m, NONE, NEVER, 1))
+    ways := b.record(&to)
+    _ := b.emit(GUARD, cond, ways, NEVER, 1)
+    first := b.close_block(outer, NONE, NEVER, 1)
+    om := b.open_block()
+    _ := b.emit(TO_ARM, 1, NONE, NEVER, 1)
+    other := b.close_block(om, NONE, NEVER, 1)
+    cases := b.record(&[1, first, other])
+    _ := b.emit(SWITCH_TAG, read, cases, NEVER, 1)
+    decision := b.close_block(dec, NONE, NEVER, 1)
+    blocks := b.record(&[decision, arms[0], arms[1]])
+    _ := b.emit(MATCH, read, blocks, INT, 1)
+    end := b.close_block(root, NONE, VOID, 1)
+    (b.finish(end, &[], &[]).unwrap(), arms[0], arms[1])
+
+# `width` times: `n := *r; a = 0`, a call that may write when `call`, then
+# `if a < n: if a >= n: total = 1`.
+fn held(width: u32, called: bool) -> Body:
+    let mut b = builder(3, 0)
+    root := b.open_block()
+    r := b.local(9001, 0, L_PARAM | L_READ, 1)
+    a := b.local(LONG, 1, BOTH, 1)
+    total := b.local(LONG, 2, L_ASSIGNED, 1)
+    for k in 0..width:
+        n := b.local(LONG, k + 3, BOTH, 1)
+        from := at(&mut b, r, true)
+        v := b.emit(READ, from, READ_USE, LONG, 1)
+        b.set(n, v, 1)
+        zero := b.const_value(LONG, 0)
+        b.set(a, zero, 1)
+        if called:
+            _ := call(&mut b, 7, &[])
+        less := compare(&mut b, P_LT, a, n)
+        outer := b.open_block()
+        out := compare(&mut b, P_GE, a, n)
+        inner := b.open_block()
+        one := b.const_value(LONG, 1)
+        b.set(total, one, 1)
+        when(&mut b, out, inner)
+        when(&mut b, less, outer)
+    end := b.close_block(root, NONE, VOID, 1)
+    b.finish(end, &[], &[]).unwrap()
+
 tests:
     it("keeps one target of a test an outer test decides"):
         assert_equal(folded(nests(3, 4, false, .Nothing), true, &[])._0, 9)
@@ -450,3 +582,65 @@ tests:
         small := decided(tests_of(100, 2, P_LT, P_GE, false, NONE))
         assert(flat(small, decided(tests_of(1000, 2, P_LT, P_GE, false, NONE)), 11))
         assert(flat(small, decided(tests_of(50, 20, P_LT, P_GE, false, NONE)), 15))
+
+    it("decides a match on a field until another store of it"):
+        assert_equal(folded(stored_field(false), true, &[])._0, 1)
+        assert_equal(folded(stored_field(true), true, &[])._0, 0)
+
+    it("takes each moved value's own tag and payload until an alias writes"):
+        for indirect in [false, true]:
+            let previous: usize = 0
+            for width in [100u32, 1000]:
+                let (mut b, switches) = overwritten(width, indirect)
+                let found: Map[u32, u32] = match projections(&b, fn(c: &Callee): true):
+                    .Some((found, _)) => found
+                    .None => {}
+                let mut work: usize = 0
+                _ := counted(&mut b, fn(c: &Callee): true, .None, &[], 32, &mut work)
+                for (row, payload, expected) in &switches:
+                    forwarded := found.get(&row).copied()
+                    cases := b.record(b.b[usize(row)])
+                    if indirect:
+                        assert_equal(forwarded, .None)
+                        assert_equal(cases.len(), 3)
+                    else:
+                        assert_equal(forwarded, .Some(payload))
+                        assert_equal(cases, [expected])
+                assert(previous == 0 || work <= 10 * previous + 32)
+                previous = work
+
+    it("keeps an unwrap whose decided target never finishes"):
+        let mut b = builder(3, 0)
+        root := b.open_block()
+        y := b.local(ENUM, 0, BOTH, 1)
+        n := b.local(INT, 1, L_ASSIGNED, 1)
+        none := b.record(&[])
+        made := b.emit(NEW_VARIANT, 0, none, ENUM, 1)
+        b.set(y, made, 1)
+        read := b.get(y, READ_USE, ENUM, 1)
+        m := b.open_block()
+        _ := b.emit(UNREACHABLE, NONE, NONE, NEVER, 1)
+        leave := b.close_block(m, NONE, NEVER, 1)
+        cases := b.record(&[0, leave, NONE])
+        value := b.emit(SWITCH_TAG, read, cases, INT, 1)
+        b.set(n, value, 1)
+        end := b.close_block(root, NONE, VOID, 1)
+        let mut body = b.finish(end, &[], &[]).unwrap()
+        let mut work: usize = 0
+        assert(!counted(&mut body, fn(c: &Callee): true, .None, &[], 32, &mut work))
+        assert_equal(body.record(body.b[usize(value)]), [0, leave, NONE])
+        assert_equal(body.ty[usize(value)], INT)
+
+    it("goes to a decided arm's guard, which still reaches both arms"):
+        let (mut b, first, second) = guarded()
+        let mut work: usize = 0
+        assert(counted(&mut b, fn(c: &Callee): true, .None, &[], 32, &mut work))
+        assert_equal(narrowed(&b), 1)
+        for blk in [first, second]:
+            # Its statement still runs.
+            assert_equal(b.record_len(b.a[usize(blk)]), 1)
+        assert(verify_checked(&b).is_empty())
+
+    it("compares with a length read before its index was stored"):
+        assert_equal(decided(held(3, false))._0, 3)
+        assert_equal(decided(held(3, true))._0, 0)

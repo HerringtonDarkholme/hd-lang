@@ -563,6 +563,8 @@ impl Signs:
         else:
             self.refused[usize(self.round)] = true
             self.settle(&p.b, members, &first)
+            # What is evaluated from here on is not the refused round's.
+            self.next_round()
 
     fn settle(&mut self, b: &Body, members: &List[usize], spans: &List[Span?]) -> void:
         for k in 0..members.len():
