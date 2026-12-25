@@ -22,11 +22,12 @@
 use pkg.check.body.{Ck, Declined, Module, see_from}
 use pkg.check.goals.judge
 use pkg.check.registered.registered
-use pkg.check.report.above
+use pkg.check.report.{above, defaulted, shown}
 use pkg.lint.facts.{
     Binding,
     Comparison,
     Discarded,
+    Mention,
     Mutability,
     ParameterWrite,
     SourceFacts,
@@ -348,9 +349,10 @@ fn standard_name(ck: &Ck, name: string, def: u32, n: usize) -> bool:
 
 ## Notes the local `l`, which the pattern `at` names. `changes` says whether a
 ## `let mut` declares it.
-pub fn note_binding(ck: &Ck, l: u32, at: usize, changes: bool) -> void:
+pub fn note_binding(ck: &mut Ck, l: u32, at: usize, changes: bool) -> void:
     if !ck.m.notes.on:
         return
+    local_named(ck, l, at)
     let mutability: Mutability? = .None
     if changes:
         mutability = .Some(Mutability { primitive: false, address_taken: true, pattern: at })
@@ -365,6 +367,20 @@ pub fn note_binding(ck: &Ck, l: u32, at: usize, changes: bool) -> void:
             mutability,
         },
     )
+
+## Notes that the first identifier of the node `n` names the local `l`, when an
+## editor asks. Its type is the one known here until the body's end, which a
+## body with an error does not reach.
+pub fn local_named(ck: &mut Ck, l: u32, n: usize) -> void:
+    if !ck.m.notes.names:
+        return
+    ty := type_text(ck, l)
+    declared := usize(ck.b.body.local_syn[usize(l)])
+    ck.m.notes.draft.mentions.push(Mention { node: n, local: l, declared, ty })
+
+fn type_text(ck: &mut Ck, l: u32) -> string:
+    t := defaulted(ck, ck.b.body.local_ty[usize(l)])
+    shown(ck, t)
 
 ## How many bindings are noted so far.
 pub fn bindings_noted(ck: &Ck) -> usize:
@@ -444,23 +460,22 @@ fn names_scope(ck: &Ck, p: usize) -> usize?:
     .None
 
 ## Notes the `mut` parameters of the function `node`, each its own copy.
-pub fn note_params(ck: &Ck, node: usize) -> void:
+pub fn note_params(ck: &mut Ck, node: usize) -> void:
     if !ck.m.notes.on:
         return
     for list in ck.src.child(node, PARAMETER_LIST):
         for p in ck.src.children_of(list, PARAMETER):
-            if ck.src.direct_token(p, KW_MUT).is_none():
-                continue
             name := ck.src.name(p).unwrap_or(ck.src.span_tokens(p)._1)
             named := ck.src.direct_token(p, KW_SELF_VALUE).unwrap_or(name)
-            for l in ck.scopes[0].get(&ck.sym(named)):
-                if ck.writable.contains(l):
-                    note_param(ck, *l, p)
+            for l in ck.scopes[0].get(&ck.sym(named)).copied():
+                note_param(ck, l, p)
 
-## Notes that the `mut` parameter `p` of a function or a closure is the local
-## `l`.
-pub fn note_param(ck: &Ck, l: u32, p: usize) -> void:
+## Notes that the parameter `p` of a function or a closure is the local `l`.
+pub fn note_param(ck: &mut Ck, l: u32, p: usize) -> void:
     if !ck.m.notes.on:
+        return
+    local_named(ck, l, p)
+    if ck.src.direct_token(p, KW_MUT).is_none() || !ck.writable.contains(&l):
         return
     parents := above(ck)
     for body in ck.src.child(parents[parents[p]], BLOCK):
@@ -524,6 +539,11 @@ pub fn settle_notes(ck: &mut Ck) -> void:
         let (l, r) = x.operands[k]
         x.draft.comparisons[k].left = primitive(ck, l)
         x.draft.comparisons[k].right = primitive(ck, r)
+    let mut types: Map[u32, string] = {}
+    for m in &mut x.draft.mentions:
+        if !types.contains_key(&m.local):
+            types[m.local] = type_text(ck, m.local)
+        m.ty = types[&m.local]
     settle_bindings(ck, &mut x)
     settle_discarded(ck, &mut x)
     *ck.m.notes = x
@@ -696,6 +716,8 @@ tests:
             "step" => [for n in &f.nested_steps => at(*n)]
             "use" =>
                 [for u in &f.uses => "${line(src, u.lo)} ${src.text.slice(usize(u.lo), usize(u.hi))} ${u.member.join(".")}"]
+            "local" =>
+                [for m in &f.mentions => "${at(m.node)}: ${m.ty} from ${line(src, src.span(m.declared).lo)}"]
             _ => panic(family)
 
     # Each case is a source and the facts of `family` recorded of it, in a unit
@@ -1046,4 +1068,25 @@ tests:
         assert_equal(
             told("use", &facts, src),
             ["5 n n", "7 S ", "7 n n", "9 make ", "9 get ", "9 make ", "9 n n"],
+        )
+
+    it("records each name of a local, and its type, when an editor asks"):
+        source := "fn f(a: i32) -> string:\n    b := [a]\n    c := fn(d: i32): b[0] + d\n    let e: string = c(1)\n    zzz(e)\n    b := 1\n    e\n"
+        let (facts, src) = asked_after(source)
+        assert_equal(
+            told("local", &facts, src),
+            [
+                "1 `a: i32`: i32 from 1",
+                "2 `a`: i32 from 1",
+                "2 `b`: List[i32] from 2",
+                "3 `d: i32`: i32 from 3",
+                "3 `b`: List[i32] from 2",
+                "3 `d`: i32 from 3",
+                # Its result is open until the body's end.
+                "3 `c`: closure fn(i32) -> _ from 3",
+                "4 `c`: closure fn(i32) -> _ from 3",
+                "4 `e`: string from 4",
+                "6 `b`: usize from 6",
+                "7 `e`: string from 4",
+            ],
         )

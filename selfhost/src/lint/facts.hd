@@ -105,6 +105,18 @@ pub struct Offered:
     ## The field, or the method's declaration.
     pub def: u32
 
+## A written name of a local, where a body declares or uses it.
+@derive(Debug, Eq)
+pub struct Mention:
+    ## The syntax whose first identifier is the name.
+    pub node: usize
+    ## Its index among the body's locals.
+    pub local: u32
+    ## The syntax that declared it.
+    pub declared: usize
+    ## Its type as an error prints it.
+    pub ty: string
+
 ## The completed checker facts of one module, each family in the order
 ## the checker records it.
 @derive(Debug, Eq)
@@ -122,6 +134,8 @@ pub struct SourceFacts:
     pub uses: List[WrittenUse] = []
     ## The members of the value that a completion asks about.
     pub members: List[Offered] = []
+    ## The names of locals, which only an editor asks for.
+    pub mentions: List[Mention] = []
 
 impl SourceFacts:
     ## Adds the facts `more` after these.
@@ -135,6 +149,7 @@ impl SourceFacts:
         self.nested_steps.extend(more.nested_steps.clone())
         self.uses.extend(more.uses.clone())
         self.members.extend(more.members.clone())
+        self.mentions.extend(more.mentions.clone())
 
 ## What kind of item a name binds to.
 @derive(Eq, Debug)

@@ -250,6 +250,10 @@ impl SourceFacts {
                 ty: r.str().to_owned(),
             });
         }
+        // The names of locals, which no reader here takes.
+        for _ in 0..r.count() {
+            let _ = (r.u32(), r.u32(), r.u32(), r.str());
+        }
         (r.ok() && r.at_end()).then_some(out)
     }
 
