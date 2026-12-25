@@ -11,6 +11,7 @@
 use std.testing.{assert, assert_equal}
 use pkg.opt.control.contexts.declaration
 use pkg.opt.control.returns.{escapes, merge, untouched}
+use pkg.mono.folds.known_values
 use pkg.mono.value.Value
 use pkg.tir.body.{Body, L_PARAM, Providers, READ_COPY, word}
 use pkg.tir.builder.{TirBuilder, builder}
@@ -23,6 +24,7 @@ use pkg.tir.tag.{
     COERCE,
     C_IDENTITY,
     IF,
+    NEW_VARIANT,
     OPS_A,
     OPS_B,
     OP_LABEL,
@@ -32,8 +34,9 @@ use pkg.tir.tag.{
     SWITCH_TAG,
 }
 use pkg.tir.topo.topology
+use pkg.tir.verify.verify_checked
 use pkg.types.intern.NONE
-use pkg.types.pool.{BOOL, I32, NEVER, VOID}
+use pkg.types.pool.{BOOL, CHAR, F64, I32, I8, NEVER, U64, VOID}
 
 ## Merges constant returns, then redirects void breaks through proven
 ## forwarding scopes and drops the labels nothing names. `values` gives
@@ -263,7 +266,9 @@ fn chain(depth: usize, width: usize, barrier: bool) -> (Body, u32):
 
 # `if c: f(); break 'l 9 else: g(); break 'l 7` inside `depth` scopes.
 # `mode` 1: the second arm falls through to the break after the scopes; 2:
-# there is an effect before that break.
+# there is an effect before that break; 3: the second arm leaves with an
+# unknown value; 4: there is no second arm; 5: the scope ends with a suite;
+# 6: an earlier `if` leaves it too.
 fn diamond(depth: usize, mode: u8) -> Body:
     i := u32(I32)
     let mut b = builder(94, 0)
@@ -273,21 +278,37 @@ fn diamond(depth: usize, mode: u8) -> Body:
     yes := b.const_value(i, 9)
     no := b.const_value(i, 7)
     b.body.label_inst.push(NONE)
+    other := b.local(i, 0, L_PARAM, 0)
+    asked := b.get(other, READ_COPY, i, 0)
     scope := b.open_scope()
     block := b.open_block()
+    if mode == 5:
+        sb := b.open_block()
+        effect(&mut b, 9100)
+        suite := b.close_block(sb, NONE, VOID, 0)
+        b.defer(suite, 0)
+    if mode == 6:
+        pb := b.open_block()
+        _ := b.emit(BREAK, 0, yes, NEVER, 0)
+        early := b.close_block(pb, NONE, NEVER, 0)
+        ways := b.record(&[early, NONE])
+        _ := b.emit(IF, cond, ways, VOID, 0)
     let mut wrappers: List[(usize, usize)] = []
     for _ in 0..depth:
         wrappers.push((b.open_scope(), b.open_block()))
-    falls := if mode == 0: NEVER else: VOID
+    late := mode == 1 || mode == 2 || mode == 4
+    falls := if late: VOID else: NEVER
     ab := b.open_block()
     effect(&mut b, 9101)
     _ := b.emit(BREAK, 0, yes, NEVER, 0)
     x := b.close_block(ab, NONE, NEVER, 0)
-    zb := b.open_block()
-    effect(&mut b, 9102)
-    if mode == 0:
-        _ := b.emit(BREAK, 0, no, NEVER, 0)
-    z := b.close_block(zb, NONE, falls, 0)
+    let z = NONE
+    if mode != 4:
+        zb := b.open_block()
+        effect(&mut b, 9102)
+        if !late:
+            _ := b.emit(BREAK, 0, if mode == 3: asked else: no, NEVER, 0)
+        z = b.close_block(zb, NONE, falls, 0)
     arms := b.record(&[x, z])
     _ := b.emit(IF, cond, arms, falls, 0)
     let k = depth
@@ -297,13 +318,90 @@ fn diamond(depth: usize, mode: u8) -> Body:
         _ := b.close_scope(wrappers[k]._0, done, falls, 0)
     if mode == 2:
         effect(&mut b, 9104)
-    if mode != 0:
+    if late:
         _ := b.emit(BREAK, 0, no, NEVER, 0)
     done := b.close_block(block, NONE, i, 0)
     b.body.label_inst[0] = done
     result := b.close_scope(scope, done, i, 0)
     root := b.close_block(rb, result, i, 0)
     b.finish(root, &[], &[]).unwrap()
+
+# `if c: break 'l x else: break 'l y`: `made` builds the two values, each in
+# its own arm. The body, and the values.
+fn choice(ty: u32, made: fn(&mut TirBuilder, usize) -> u32) -> (Body, List[u32]):
+    let mut b = builder(96, 0)
+    rb := b.open_block()
+    input := b.local(u32(BOOL), 0, L_PARAM, 0)
+    cond := b.get(input, READ_COPY, u32(BOOL), 0)
+    b.body.label_inst.push(NONE)
+    scope := b.open_scope()
+    block := b.open_block()
+    let mut arms: List[u32] = []
+    let mut values: List[u32] = []
+    for k in 0..2usize:
+        ab := b.open_block()
+        v := made(&mut b, k)
+        values.push(v)
+        _ := b.emit(BREAK, 0, v, NEVER, 0)
+        arms.push(b.close_block(ab, NONE, NEVER, 0))
+    ways := b.record(&arms)
+    _ := b.emit(IF, cond, ways, NEVER, 0)
+    done := b.close_block(block, NONE, ty, 0)
+    b.body.label_inst[0] = done
+    result := b.close_scope(scope, done, ty, 0)
+    root := b.close_block(rb, result, ty, 0)
+    (b.finish(root, &[], &[]).unwrap(), values)
+
+# `if c: f(); break 'inner else: g(); break 'l 7` in `depth` scopes, then a
+# break with 9, after an effect with `effect_after`.
+fn landing(depth: usize, effect_after: bool) -> Body:
+    i := u32(I32)
+    let mut b = builder(100, 0)
+    rb := b.open_block()
+    input := b.local(u32(BOOL), 0, L_PARAM, 0)
+    cond := b.get(input, READ_COPY, u32(BOOL), 0)
+    yes := b.const_value(i, 9)
+    no := b.const_value(i, 7)
+    b.body.label_inst.push(NONE)
+    result := b.open_scope()
+    body := b.open_block()
+    let mut marks: List[(u32, usize, usize)] = []
+    for _ in 0..depth:
+        label := b.open_loop()
+        scope := b.open_scope()
+        marks.push((label, scope, b.open_block()))
+    ab := b.open_block()
+    effect(&mut b, 9101)
+    _ := b.emit(BREAK, marks[depth - 1]._0, NONE, NEVER, 0)
+    x := b.close_block(ab, NONE, NEVER, 0)
+    zb := b.open_block()
+    effect(&mut b, 9102)
+    _ := b.emit(BREAK, 0, no, NEVER, 0)
+    z := b.close_block(zb, NONE, NEVER, 0)
+    arms := b.record(&[x, z])
+    _ := b.emit(IF, cond, arms, NEVER, 0)
+    while true:
+        let .Some((label, scope, block)) = marks.pop() else:
+            break
+        suite := b.close_block(block, NONE, VOID, 0)
+        b.body.label_inst[usize(label)] = suite
+        _ := b.close_scope(scope, suite, VOID, 0)
+    if effect_after:
+        effect(&mut b, 9104)
+    made := b.open_scope()
+    lb := b.open_block()
+    literal := b.close_block(lb, yes, i, 0)
+    value := b.close_scope(made, literal, i, 0)
+    _ := b.emit(BREAK, 0, value, NEVER, 0)
+    done := b.close_block(body, NONE, i, 0)
+    b.body.label_inst[0] = done
+    out := b.close_scope(result, done, i, 0)
+    root := b.close_block(rb, out, i, 0)
+    b.finish(root, &[], &[]).unwrap()
+
+# What each coercion that stands for a merged value holds, in order.
+fn merged(b: &Body) -> List[u32]:
+    [for i in 0..b.len() if b.tags[i] == COERCE => b.a[i]]
 
 fn count(b: &Body, tag: u8) -> usize:
     [for t in &b.tags if *t == tag => *t].len()
@@ -336,15 +434,71 @@ tests:
         assert_equal(run(&mut direct, unknown), .Ok(false))
 
     it("merges constant returns without moving either effect"):
-        for mode in [0u8, 1]:
+        for (mode, calls) in [(0u8, 2usize), (1, 2), (4, 1)]:
             let mut b = diamond(4, mode)
             assert_equal(run(&mut b, unknown), .Ok(true))
             assert_equal(count(&b, BREAK), 0)
-            assert_equal(count(&b, CALL), 2)
+            assert_equal(count(&b, CALL), calls)
+            assert(verify_checked(&b).is_empty())
+            let mut values = [for v in &merged(&b) => b.const_of(*v).unwrap()._1]
+            values.sort()
+            assert_equal(values, [7u64, 9])
             assert_equal(b.label_inst.len(), 0)
             assert_equal(run(&mut b, unknown), .Ok(false))
-        let mut kept = diamond(4, 2)
-        assert_equal(run(&mut kept, unknown), .Ok(false))
+
+    it("keeps an unknown value, a suite, an earlier exit and a late effect"):
+        for mode in [2u8, 3, 5, 6]:
+            let mut b = diamond(2, mode)
+            before := diamond(2, mode)
+            assert_equal(run(&mut b, unknown), .Ok(false))
+            assert(b.tags == before.tags && b.a == before.a && b.b == before.b)
+            assert(b.label_inst == before.label_inst)
+
+    it("keeps the bits of each literal, a NaN's payload too"):
+        for (ty, x, y) in [
+            (u32(I8), u64(0xFFFF_FFFF_FFFF_FFFF), u64(0x7F)),
+            (u32(U64), 0xFFFF_FFFF_FFFF_FFFF, 0x8000_0000_0000_0000),
+            (u32(F64), 0x8000_0000_0000_0000, 0x7FF8_0000_0000_0017),
+            (u32(CHAR), 0x10_FFFF, 0x41),
+            (u32(BOOL), 1, 0),
+        ]:
+            bits := [x, y]
+            let (mut b, _) = choice(
+                ty,
+                fn(t: &mut TirBuilder, k: usize): t.const_value(ty, bits[k])
+            )
+            assert_equal(run(&mut b, unknown), .Ok(true))
+            got := [for v in &merged(&b) => b.const_of(*v)]
+            assert_equal(got, [.Some((ty, x)), .Some((ty, y))])
+
+    it("keeps each fieldless constructor in its own arm"):
+        let (mut b, values) = choice(9001, fn(t: &mut TirBuilder, k: usize) -> u32:
+            none := t.record(&[])
+            t.emit(NEW_VARIANT, u32(k), none, 9001, 0)
+        )
+        before := [for v in &values => b.a[usize(*v)]]
+        assert_equal(run(&mut b, fn(x: &Body): known_values(x, false)), .Ok(true))
+        assert_equal([for v in &values => b.a[usize(*v)]], before)
+        for v in &values:
+            assert_equal(b.tags[usize(*v)], NEW_VARIANT)
+        assert_equal(merged(&b), values)
+
+    it("gives a void landing the literal after it, in linear work"):
+        let previous: usize = 0
+        for depth in [100usize, 1000]:
+            let mut b = landing(depth, false)
+            let mut work: usize = 0
+            assert_equal(counted(&mut b, unknown, &mut work), .Ok(true))
+            assert(work < 64 * b.len())
+            assert(previous == 0 || work <= 11 * previous)
+            previous = work
+            assert_equal(count(&b, CALL), 2)
+            assert(verify_checked(&b).is_empty())
+        let mut kept = landing(4, true)
+        _ := run(&mut kept, unknown)
+        # The late effect runs on the first arm's way only.
+        assert_equal(count(&kept, CALL), 3)
+        assert(kept.tags.contains(&BREAK))
 
     it("merges through deep wrappers with linear work"):
         let previous: usize = 0
