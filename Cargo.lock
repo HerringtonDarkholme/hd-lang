@@ -799,7 +799,6 @@ dependencies = [
  "hd_diag",
  "hd_driver",
  "hd_host_abi",
- "hd_lint",
  "hd_lsp",
  "hd_project",
  "hd_resolve",
@@ -925,23 +924,6 @@ dependencies = [
  "hd_base",
  "hd_mono",
  "hd_tir",
- "hd_types",
-]
-
-[[package]]
-name = "hd_lint"
-version = "0.0.14"
-dependencies = [
- "hd_base",
- "hd_cache",
- "hd_check",
- "hd_diag",
- "hd_driver",
- "hd_project",
- "hd_resolve",
- "hd_sched",
- "hd_syntax",
- "hd_testkit",
  "hd_types",
 ]
 
@@ -1164,7 +1146,6 @@ dependencies = [
 name = "hd_wasm"
 version = "0.0.14"
 dependencies = [
- "hashbrown 0.17.2",
  "hd_base",
  "hd_host_abi",
  "hd_intern",

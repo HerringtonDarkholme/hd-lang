@@ -40,8 +40,7 @@ struct State {
 unsafe extern "C" {
     safe fn nfc_utf8(input: *const u8, input_len: usize, output: *mut u8, capacity: usize)
     -> usize;
-    safe fn run_stage(module: *const u8, module_len: usize, source: *const u8, len: usize)
-    -> usize;
+    safe fn stage(module: *const u8, module_len: usize, input: *const u8, len: usize) -> usize;
     safe fn take_answer(output: *mut u8);
     safe fn start(module: *const u8, module_len: usize) -> u32;
     // The page gives `asker` back to `hd_answer` and does nothing else with
@@ -104,14 +103,16 @@ fn taken(len: usize) -> Vec<u8> {
     answer
 }
 
-/// Has the page run the stage `module` on `source` (`stage.rs`). The page
-/// reads both and writes the answer into a buffer of the length it gave.
-fn answer_of(module: &[u8], source: &[u8]) -> Vec<u8> {
-    taken(run_stage(
+/// Has the page run the stage `module` on `input` (`stage.rs`). The page
+/// reads both and writes the answer into a buffer of the length it gave. It
+/// knows a module it compiled by its address, so the module stays where it
+/// is for the whole process.
+fn run_stage(module: &'static [u8], input: &[u8]) -> Vec<u8> {
+    taken(stage(
         module.as_ptr(),
         module.len(),
-        source.as_ptr(),
-        source.len(),
+        input.as_ptr(),
+        input.len(),
     ))
 }
 
@@ -129,9 +130,9 @@ fn normalize_nfc(text: &str) -> String {
 impl Default for State {
     fn default() -> Self {
         hd_syntax::set_nfc_normalizer(normalize_nfc);
-        // The state is made once, so no stage is installed before.
+        // The state is made once, so no stages are installed before.
         let host = crate::stage::Host {
-            text: answer_of,
+            text: run_stage,
             start: |module| start(module.as_ptr(), module.len()),
             job: run_job,
             close: |instance| close(instance),

@@ -3,9 +3,9 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl Command.new" (func $"impl Command.new" (param i32 i32) (result i32)))
   (import "fixture" "impl Command.spawn" (func $"impl Command.spawn" (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
@@ -196,7 +196,7 @@
                 i32.ge_u
                 if
                   local.get $provider0
-                  call $rt:release_ref'1
+                  call $rt:release_ref
                 end
               end
               br 1
@@ -221,7 +221,7 @@
               i32.ge_u
               if
                 local.get $program.0
-                call $rt:release_ref'1
+                call $rt:release_ref
               end
             end
             local.get $t1
@@ -236,7 +236,7 @@
               i32.or
               if
                 local.get $program.0
-                call $rt:release_ref'2
+                call $rt:release_known
               end
             end
             local.get $t1
@@ -268,7 +268,7 @@
             i32.or
             if
               local.get $program.0
-              call $rt:release_ref'2
+              call $rt:release_known
             end
           end
           local.get $t1
@@ -307,16 +307,13 @@
           end
           local.get $t4
           local.get $program.0
-          local.set $child.control.1
-          local.tee $child.control.0
     ;; 9 |     _ := child.id()
-          local.get $child.control.1
           i32.load $heap
           call_indirect $table0 (param i32) (result i32)
           drop
-          local.get $child.control.0
-          local.get $child.control.1
     ;; 8 |     child := Command::new(program).spawn!()?
+          local.get $t4
+          local.get $program.0
           local.get $t1
     ;; 9 |     _ := child.id()
           call $rt:release_spilled
@@ -628,7 +625,7 @@
       i32.ge_u
       if
         local.get $t1
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
     local.get $t0
@@ -638,7 +635,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t0
     i32.load $heap offset=16
@@ -650,7 +647,7 @@
       i32.ge_u
       if
         local.get $t0
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
     end
   )
@@ -713,7 +710,7 @@
         i32.ge_u
         if
           local.get $t1
-          call $rt:release_ref'1
+          call $rt:release_ref
         end
       end
     end

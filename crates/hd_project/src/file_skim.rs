@@ -2,7 +2,7 @@
 //! native std manifest generation and the driver's module graph/cache.
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use hd_syntax::{HeaderKind, HeaderSkeleton, Lexed, TokenBuf, skim_lexed};
+use hd_syntax::{HeaderKind, HeaderSkeleton, Lexed, TokenBuf};
 use std::sync::OnceLock;
 
 /// A byte range of a text: start and end.
@@ -111,7 +111,7 @@ impl UseShape {
     }
 }
 
-/// What `hd_syntax::skim` gives a file's text, before its module's uses
+/// What a file's skeleton and tokens say of it, before its module's uses
 /// are resolved against the module table: a function of the text alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileSkim {
@@ -193,15 +193,6 @@ fn only_uses(lines: &[u32], use_lines: &[(u32, u32)]) -> bool {
 }
 
 impl FileSkim {
-    /// The skim of `text` by the Rust skimmer, for the build script that
-    /// embeds std's.
-    #[must_use]
-    pub fn of(text: &str) -> FileSkim {
-        let lexed = crate::lex(text.as_bytes());
-        let skeleton = skim_lexed(text.as_bytes(), &lexed);
-        Self::of_syntax(text, &lexed, skeleton)
-    }
-
     /// The skim of a text that nothing reads, for a module whose own is not
     /// known: an empty file's, lexed by nothing.
     #[must_use]
@@ -209,8 +200,9 @@ impl FileSkim {
         Self::of_syntax("", &Lexed::default(), HeaderSkeleton::empty())
     }
 
-    /// The skim of `text` from what the syntax stage gave of it: its
-    /// tokens, which the parse takes next (#2625), and its skeleton.
+    /// The skim of `text` from its tokens and its skeleton: those the syntax
+    /// stage gave, whose tokens the parse takes next (#2625), or for std
+    /// those its build read (`hd_syntax::columns::read_files`).
     #[must_use]
     pub fn of_syntax(text: &str, lexed: &Lexed, sk: HeaderSkeleton) -> FileSkim {
         let path_of = |&(lo, hi): &(u32, u32)| {

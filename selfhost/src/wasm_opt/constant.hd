@@ -1,0 +1,730 @@
+## Local constant propagation and executable-arm selection after inlining. Like
+## LLVM `InstCombine`, it folds operations where their operands become
+## literals.
+##
+## A literal written to a local holds at a later read when the write
+## dominates it and no other write may reach it, as LLVM's `EarlyCSE` keeps a
+## value per dominator-tree scope: the write's frame is still open
+## (structured control enters a frame only at its start), it is the local's
+## last write in walk order, and no loop entered after it writes the local,
+## whose back edge would reach the read. A declared local starts zero: its
+## zero is a write before the body's first instruction, so a local that only
+## ever holds 0 reads as 0, and a branch on it folds.
+##
+## Cost: O(instructions + locals + branch-table entries), plus per folded
+## read a binary search of the open loops and of its local's writes. Two walks
+## of the body and one compaction walk of at most three times it; there is no
+## retry that depends on nesting.
+use std.ops.Fn
+use pkg.emit.codec.{Coded, In, Out, read}
+use pkg.emit.op
+
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.ins.{
+    ABSOLUTE,
+    NONE,
+    NOWHERE,
+    PENDING,
+    Remap,
+    STATIC,
+    TABLE_SLOT,
+    VTABLE,
+    arg,
+    code,
+    code_at,
+    get,
+    i32c,
+    i64c,
+    ins,
+    leaves,
+    nonzero_address,
+    number_const,
+    opens,
+    relabel,
+    remap,
+    set,
+    static_const,
+    sum,
+    tee,
+    typed,
+    word,
+    writes_local,
+    zero,
+}
+use pkg.wasm_opt.structure.structure
+use pkg.wasm_opt.wide.form
+
+struct Frame:
+    start: usize = 0
+    end: usize = 0
+    is_loop: bool = false
+    # A `block`, whose end joins nothing unless a branch names it.
+    plain: bool = false
+    targeted: bool = false
+    other: usize? = .None
+    selected: bool = false
+    # A selected `if` no branch names: its arm takes its place, with no label
+    # of its own.
+    unwrapped: bool = false
+
+# A local's last write, when what it wrote is a literal: the literal, the
+# write, the frame it holds in, and that frame's arm then: an `else` arm is
+# not dominated by its `then` arm.
+struct Fact:
+    value: Ins
+    at: usize
+    frame: u32
+    arm: u32
+
+# The body being written, and which of its literals stand for a read of a
+# local, by position.
+struct Written:
+    out: List[Ins]
+    origins: Remap
+    exposed: List[(usize, u32)] = []
+
+impl Written:
+    # Takes the last instruction back, and gives its origin.
+    fn pop(&mut self) -> u32?:
+        _ := self.out.pop()
+        match self.exposed.last():
+            .Some((at, _)) if at == self.out.len() => _ := self.exposed.pop()
+            _ => pass
+        self.origins.pop()
+
+    # Replaces the last `n` instructions and source row `at` with `made`.
+    fn fold(&mut self, n: usize, at: usize, made: &List[Ins]) -> void:
+        let source = self.origins.first(at, at + 1)
+        for _ in 0..n:
+            source = self.pop().or(source)
+        for i in made:
+            self.out.push(*i)
+        self.origins.repeat(source, made.len())
+
+## A constant: a number, or an address or a table slot the link fixes.
+pub fn literal(i: &Ins) -> bool:
+    c := code(i)
+    number_const(c) || c == VTABLE || c == TABLE_SLOT || static_const(c)
+
+## A vtable or function object of the static data: `i32` words, its functions'
+## table slots, then its parents' addresses, then the slots of its drives.
+@derive(Eq, Hash)
+pub struct VTable:
+    pub slots: List[u32] = []
+    ## The parents, by number.
+    pub parents: List[u32] = []
+    pub drives: List[u32] = []
+
+impl Coded for VTable:
+    fn put(&self, o: &mut Out) -> void:
+        self.slots.put(o)
+        self.parents.put(o)
+        self.drives.put(o)
+
+    fn get(i: &mut In) -> VTable?:
+        .Some(VTable { slots: read(i)?, parents: read(i)?, drives: read(i)? })
+
+impl VTable:
+    # The word at `offset` as the instruction that pushes it.
+    fn word(&self, offset: u64) -> Ins?:
+        if offset % 4 != 0:
+            return .None
+        let at = offset / 4
+        if at < u64(self.slots.len()):
+            return .Some(.TableSlot(self.slots[at]))
+        at -= u64(self.slots.len())
+        if at < u64(self.parents.len()):
+            return .Some(.VTable(u64(self.parents[at])))
+        at -= u64(self.parents.len())
+        if at < u64(self.drives.len()): .Some(.TableSlot(self.drives[at])) else: .None
+
+## Folds `f`'s constants. A load from one of `vtables`, by number, becomes the
+## word stored there; a vtable past them is not known. With `double`, a float
+## times 2.0 of a local's value becomes an add ([`doubled`]).
+pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
+    s := structure(f)
+    if !s.valid:
+        return false
+    ids := s.frames()
+    n := f.body.len()
+    np := f.params.len()
+    let mut frames: List[Frame] = [Frame { end: n }]
+    let mut writes: List[List[usize]] = []
+    writes.resize(np + f.locals.len(), [])
+    for at in 0..n:
+        c := code(&f.body[at])
+        if opens(c):
+            frames.push(
+                Frame {
+                    start: at,
+                    end: s.end[at],
+                    is_loop: c == op.LOOP,
+                    plain: c == op.BLOCK,
+                    targeted: s.targeted[at],
+                    other: s.otherwise(at),
+                },
+            )
+        else if writes_local(c):
+            writes[arg(&f.body[at])].push(at)
+    let mut facts: List[Fact?] = List::filled(np, .None)
+    # A declared local's zero, written at entry in the body's own frame.
+    for v in &f.locals:
+        value := zero(*v)
+        facts.push(if literal(&value): .Some(Fact { value, at: 0, frame: 0, arm: 0 }) else: .None)
+    # Per open frame, the nearest frame around it, or itself, whose end joins
+    # another path; and the open loops, each its start and end.
+    let mut joins: List[u32] = [0]
+    let mut loops: List[(usize, usize)] = []
+    # Per open frame, how many frames up to it lost their label, so a branch
+    # out of an unwrapped arm names one label fewer per frame gone.
+    let mut gone: List[u32] = [0]
+    let mut arm: List[u32] = List::filled(frames.len(), 0)
+    let mut w = Written { out: List::with_capacity(n), origins: remap(f) }
+    let changed = false
+    let expanded = false
+    # After an unconditional branch, what follows up to its frame's `else` or
+    # `end` never runs, as LLVM's `SimplifyCFG` drops a block no edge
+    # reaches: a selected arm that ends in a branch leaves the rest of the
+    # frame around it dead too, since the arm's `end` no longer joins.
+    let dead = false
+    let at: usize = 0
+    while at < n:
+        let i = f.body[at]
+        c := code(&i)
+        id := ids[at]
+        if dead:
+            if opens(c):
+                at = frames[id].end + 1
+                changed = true
+                continue
+            if c != op.ELSE && c != op.END:
+                at += 1
+                changed = true
+                continue
+            dead = frames[id].unwrapped || (frames[id].selected && c == op.ELSE)
+        if opens(c):
+            frame := &frames[id]
+            plain := frame.plain && !frame.targeted
+            joins.push(if plain: joins[joins.len() - 1] else: id)
+            if frame.is_loop:
+                loops.push((frame.start, frame.end))
+            gone.push(gone[gone.len() - 1])
+        else if c == op.END:
+            _ := joins.pop()
+            _ := gone.pop()
+            if frames[id].is_loop:
+                _ := loops.pop()
+        else if c == op.ELSE:
+            arm[id] += 1
+        # The labels gone between a branch and its target.
+        if gone[gone.len() - 1] != 0:
+            top := gone[gone.len() - 1]
+            i = relabel(f, i, fn(d): d - (top - gone[gone.len() - 1 - usize(d)]))
+        if c == op.LOCAL_GET:
+            l := arg(&i)
+            match facts[l]:
+                .Some(fact) if (
+                    arm[fact.frame] == fact.arm
+                    && holds(frames[fact.frame].end, &loops, &writes[l], fact.at, at)
+                ) =>
+                    w.exposed.push((w.out.len(), l))
+                    w.out.push(fact.value)
+                    changed = true
+                _ => w.out.push(i)
+        else if writes_local(c):
+            l := arg(&i)
+            let mut value: Ins? = .None
+            match w.out.last():
+                .Some(last) =>
+                    if literal(&last):
+                        value = .Some(last)
+                .None => pass
+            # A plain block no branch names ends only by falling through, so
+            # what it writes holds past its end: the fact belongs to the
+            # nearest frame around that joins.
+            frame := joins[joins.len() - 1]
+            facts[l] = value.map(fn(value): Fact { value, at, frame, arm: arm[frame] })
+            match value:
+                .Some(value) if c == op.LOCAL_TEE =>
+                    # Keep the write, but expose the tee's literal result.
+                    let local: u32? = .None
+                    match w.exposed.last():
+                        .Some((k, of)) if k == w.out.len() - 1 => local = .Some(of)
+                        _ => pass
+                    source := w.pop().or(w.origins.first(at, at + 1))
+                    match local:
+                        .Some(of) => w.exposed.push((w.out.len(), of))
+                        .None => pass
+                    w.out.push(value)
+                    w.out.push(set(l))
+                    w.out.push(value)
+                    w.origins.repeat(source, 3)
+                    at += 1
+                    expanded = true
+                    continue
+                _ => w.out.push(i)
+        else if c == op.IF:
+            match known(w.out.last()):
+                .Some(then) =>
+                    _ := w.pop()
+                    if frames[id].targeted:
+                        w.out.push(typed(op.BLOCK, &i))
+                        w.origins.copy(at, at + 1)
+                    else:
+                        frames[id].unwrapped = true
+                        gone[gone.len() - 1] += 1
+                        joins[joins.len() - 1] = joins[joins.len() - 2]
+                    frames[id].selected = true
+                    changed = true
+                    at = if then:
+                        at + 1
+                    else:
+                        match frames[id].other:
+                            .Some(e) => e + 1
+                            .None => frames[id].end
+                    continue
+                .None => w.out.push(i)
+        else if c == op.END && frames[id].unwrapped:
+            at += 1
+            continue
+        else if c == op.ELSE && frames[id].selected:
+            at = frames[id].end
+            continue
+        else:
+            match folded(&w.out, &i, vtables, f.memory64, double):
+                .Some((n, made)) =>
+                    w.fold(n, at, &made)
+                    at += 1
+                    changed = true
+                    continue
+                .None => w.out.push(i)
+        dead = leaves(c)
+        w.origins.copy(at, at + 1)
+        at += 1
+    f.body = w.out
+    w.origins.finish(f)
+    if changed || expanded:
+        compact_tees(f, &w.exposed)
+    changed
+
+# Whether a test of the value `last` pushes always holds, or never does.
+fn known(last: Ins?) -> bool?:
+    match last:
+        .Some(.Static(at)) =>
+            if nonzero_address(&at): .Some(true) else: .None
+        .Some(i) =>
+            if code(&i) == op.I32_CONST: .Some(arg(&i) != 0) else: .None
+        .None => .None
+
+# What instruction `i` and the last few of `out` fold to: how many of `out`
+# go, and what takes their place and `i`'s.
+fn folded(
+    out: &List[Ins],
+    i: &Ins,
+    vtables: &List[VTable],
+    wide: bool,
+    double: bool,
+) -> (usize, List[Ins])?:
+    n := out.len()
+    c := code(i)
+    if n == 0 || c >= STATIC:
+        return .None
+    last := &out[n - 1]
+    match last:
+        # A load from immutable static data at a constant address is the word
+        # stored there: a closure object's code, a vtable's slot or parent.
+        .VTable(k) =>
+            if c != op.I32_LOAD || word2_memory(i) != 0:
+                return .None
+            made := stored(vtables, k, word(i))?
+            # A parent's address is an `i64` of a 64-bit heap, once the
+            # loaded word is extended.
+            if wide && code(&made) == VTABLE:
+                return .None
+            return .Some((1, [made]))
+        _ => pass
+    if wide && c == op.I64_EXTEND_I32_U && code(last) == op.I32_LOAD && n > 1:
+        match out[n - 2]:
+            .VTable(k) if word2_memory(last) == 0 =>
+                made := stored(vtables, k, word(last))?
+                return if code(&made) == VTABLE: .Some((2, [made])) else: .None
+            _ => pass
+    match evaluate(c, out).or(evaluate_static(c, out)):
+        .Some((n, made)) => return .Some((n, [made]))
+        .None => pass
+    if double:
+        match doubled(c, out):
+            .Some(made) => return .Some(made)
+            .None => pass
+    # Wasm masks shift and rotate counts to the operand width.
+    count := word(last)
+    let none = false
+    if c >= op.I32_SHL && c <= op.I32_SHR_U || c == op.I32_ROTL || c == op.I32_ROTR:
+        none = code(last) == op.I32_CONST && count & 31 == 0
+    else if c >= op.I64_SHL && c <= op.I64_SHR_U || c == op.I64_ROTL || c == op.I64_ROTR:
+        none = code(last) == op.I64_CONST && count & 63 == 0
+    if none: .Some((1, [])) else: .None
+
+# The memory instruction `i` accesses.
+fn word2_memory(i: &Ins) -> u64:
+    match i:
+        .Op(o) => o.b >> 32
+        _ => 0
+
+fn stored(vtables: &List[VTable], k: u64, offset: u64) -> Ins?:
+    at := usize(k)
+    if at < vtables.len(): vtables[at].word(offset) else: .None
+
+# Whether the literal that a local's write at `wrote` gave holds at a read at
+# `at`: the write's frame, which ends at `end`, is open, and no loop opened
+# after the write writes the local after the read (`writes`, its writes in walk
+# order). Of the open `loops`, the outermost one opened after the write covers
+# the others.
+fn holds(
+    end: usize,
+    loops: &List[(usize, usize)],
+    writes: &List[usize],
+    wrote: usize,
+    at: usize,
+) -> bool:
+    if end < at:
+        return false
+    around := loops.partition_point(fn(l): l._0 < wrote)
+    if around >= loops.len():
+        return true
+    after := writes.partition_point(fn(w): *w <= at)
+    after >= writes.len() || writes[after] > loops[around]._1
+
+## Restores exposed tee results and surviving local-to-local copies: a copy's
+## source keeps its local, while arithmetic users still receive the literal,
+## so a dead constant local disappears.
+fn compact_tees(f: &mut Func, exposed: &List[(usize, u32)]) -> void:
+    let mut out: List[Ins] = List::with_capacity(f.body.len())
+    let mut origins = remap(f)
+    let top: Ins? = .None
+    let stored: Ins? = .None
+    let x: usize = 0
+    for at in 0..f.body.len():
+        i := f.body[at]
+        c := code(&i)
+        let made = i
+        if x < exposed.len() && exposed[x]._0 == at:
+            if writes_local(code_at(&f.body, at + 1)):
+                made = get(exposed[x]._1)
+            x += 1
+        if literal(&i):
+            if stored == .Some(i) && code(&out[out.len() - 1]) == op.LOCAL_SET:
+                last := out.len() - 1
+                out[last] = tee(arg(&out[last]))
+                top = .Some(i)
+                stored = .None
+                continue
+            top = .Some(i)
+            stored = .None
+        else if c == op.LOCAL_SET:
+            stored = top
+            top = .None
+        else if c == op.LOCAL_TEE:
+            stored = .None
+        else:
+            top = .None
+            stored = .None
+        out.push(made)
+        origins.copy(at, at + 1)
+    f.body = out
+    origins.finish(f)
+
+let NUMBER_ZERO: DataAddr = DataAddr { data: NONE, offset: 0 }
+
+# The words of `i64` constant `i`, low then high. A number stands as an
+# address of no symbol.
+fn words64(i: &Ins) -> (DataAddr, DataAddr)?:
+    match i:
+        .Static64(words) => .Some((number(words._0), number(words._1)))
+        _ =>
+            if code(i) != op.I64_CONST:
+                return .None
+            v := word(i)
+            .Some(
+                (
+                    DataAddr { data: NONE, offset: u32(v & 0xFFFF_FFFF) },
+                    DataAddr { data: NONE, offset: u32(v >> 32) },
+                ),
+            )
+
+# `at` with absolute addresses, which are numbers, as [`words64`] has them.
+fn number(at: DataAddr) -> DataAddr:
+    if at.data == ABSOLUTE: DataAddr { data: NONE, offset: at.offset } else: at
+
+# The two words as one instruction.
+fn wide(lo: DataAddr, hi: DataAddr) -> Ins:
+    .Static64((stored_word(lo), stored_word(hi)))
+
+fn stored_word(at: DataAddr) -> DataAddr:
+    if at.data == NONE: DataAddr { data: ABSOLUTE, offset: at.offset } else: at
+
+# `c` of the `i64` constants on top of `out`, one holding a static address:
+# an address widened, narrowed, or moved a word by a shift of 32, and two
+# constants whose words are each 0 in one of them joined by `|` or `+`, word
+# by word, as a pair is packed into one `i64`.
+fn evaluate_static64(c: u8, out: &List[Ins]) -> (usize, Ins)?:
+    n := out.len()
+    last := &out[n - 1]
+    if c == op.I64_EXTEND_I32_U:
+        return match last:
+            # A binding literal's address moves into its reads first.
+            .Static(at) if at.data & PENDING == 0 => .Some((1, wide(at, NUMBER_ZERO)))
+            _ => .None
+    if c == op.I32_WRAP_I64:
+        return match last:
+            .Static64(words) =>
+                lo := number(words._0)
+                .Some((1, if lo.data == NONE: i32c(lo.offset) else: .Static(lo)))
+            _ => .None
+    if c != op.I64_SHL && c != op.I64_SHR_U && c != op.I64_OR && c != op.I64_ADD || n < 2:
+        return .None
+    first := &out[n - 2]
+    let has_static = false
+    match first:
+        .Static64(_) => has_static = true
+        _ => pass
+    match last:
+        .Static64(_) => has_static = true
+        _ => pass
+    if !has_static:
+        return .None
+    a := words64(first)?
+    b := words64(last)?
+    by_word := b._0 == DataAddr { data: NONE, offset: 32 } && b._1 == NUMBER_ZERO
+    if c == op.I64_SHL:
+        if by_word && a._1 == NUMBER_ZERO: .Some((2, wide(NUMBER_ZERO, a._0))) else: .None
+    else if c == op.I64_SHR_U:
+        if by_word: .Some((2, wide(a._1, NUMBER_ZERO))) else: .None
+    else:
+        .Some((2, wide(join(a._0, b._0)?, join(a._1, b._1)?)))
+
+fn join(x: DataAddr, y: DataAddr) -> DataAddr?:
+    if y == NUMBER_ZERO: .Some(x) else if x == NUMBER_ZERO: .Some(y) else: .None
+
+## `c` of the static addresses on top of `out`, folded as LLVM folds a
+## `GlobalValue` plus an offset: an offset added or subtracted moves the
+## address within its symbol, two addresses of one symbol subtract and compare
+## by their offsets, and an address inside its symbol is not 0. The address
+## itself stays the symbol's until the layout fixes it.
+fn evaluate_static(c: u8, out: &List[Ins]) -> (usize, Ins)?:
+    n := out.len()
+    let wide_: (usize, Ins)? = evaluate_static64(c, out)
+    if wide_.is_some():
+        return wide_
+    last := &out[n - 1]
+    a_static := n >= 2 && code(&out[n - 2]) == STATIC
+    b_static := code(last) == STATIC
+    # An address is an `i64` on a 64-bit heap, as what it joins then is.
+    let (c, wide) = form(c)
+    if c == op.I32_EQZ && b_static && nonzero_word(last):
+        return .Some((1, i32c(0)))
+    if !a_static && !b_static || n < 2:
+        return .None
+    first := &out[n - 2]
+    if c == op.I32_ADD || c == op.I32_SUB:
+        return .Some((2, sum(first, last, c == op.I32_SUB, wide)?))
+    if c != op.I32_EQ && c != op.I32_NE:
+        return .None
+    if a_static && b_static:
+        difference := sum(first, last, true, wide)?
+        return .Some((2, i32c(if (word(&difference) == 0) == (c == op.I32_EQ): 1 else: 0)))
+    let (address, other) = if a_static: (first, last) else: (last, first)
+    if form(code(other))._0 == op.I32_CONST && word(other) == 0 && nonzero_word(address):
+        return .Some((2, i32c(if c == op.I32_NE: 1 else: 0)))
+    .None
+
+fn nonzero_word(i: &Ins) -> bool:
+    match i:
+        .Static(at) => nonzero_address(&at)
+        _ => false
+
+## A float multiply by 2.0 of a local's value, on either side, as that value
+## plus itself, as LLVM's `DAGCombiner` folds `fmul X, 2.0` to `fadd X, X` and
+## V8's `MachineOperatorReducer` `x * 2.0` to `x + x`. It is exact for every
+## `x`: IEEE 754 rounds both the same real `2x`, and Wasm gives a NaN operand
+## the same NaN result set under either. A value read twice must come from a
+## local, so a `local.get` is read again and a `local.tee`'s value read back.
+fn doubled(c: u8, out: &List[Ins]) -> (usize, List[Ins])?:
+    n := out.len()
+    if c != op.F64_MUL && c != op.F32_MUL || n < 2:
+        return .None
+    let (add, constant, bits) = if c == op.F64_MUL:
+        (op.F64_ADD, op.F64_CONST, 0x4000_0000_0000_0000)
+    else:
+        (op.F32_ADD, op.F32_CONST, 0x4000_0000)
+    first := &out[n - 2]
+    last := &out[n - 1]
+    two := fn(i: &Ins): code(i) == constant && word(i) == bits
+    if code(first) == op.LOCAL_GET && two(last):
+        .Some((2, [*first, *first, ins(add)]))
+    else if code(last) == op.LOCAL_GET && two(first):
+        .Some((2, [*last, *last, ins(add)]))
+    else if code(first) == op.LOCAL_TEE && two(last):
+        .Some((1, [get(arg(first)), ins(add)]))
+    else:
+        .None
+
+## Integer operation `c` of the literals on top of `out`: how many it takes
+## and the result; `.None` where it traps or reads no literal.
+pub fn evaluate(c: u8, out: &List[Ins]) -> (usize, Ins)?:
+    n := out.len()
+    last := &out[n - 1]
+    narrow := code(last) == op.I32_CONST
+    if !narrow && code(last) != op.I64_CONST:
+        return .None
+    b := word(last)
+    if c == op.I32_EQZ || c == op.I64_EQZ:
+        return .Some((1, i32c(if b == 0: 1 else: 0)))
+    if c == op.I64_EXTEND_I32_U:
+        return .Some((1, i64c(b)))
+    if c == op.I64_EXTEND_I32_S:
+        return .Some((1, i64c(if b >> 31 == 0: b else: b | 0xFFFF_FFFF_0000_0000)))
+    if c == op.I32_WRAP_I64:
+        return .Some((1, i32c(u32(b & 0xFFFF_FFFF))))
+    if n < 2 || code(&out[n - 2]) != code(last):
+        return .None
+    a := word(&out[n - 2])
+    let (v, truth) = binary(c, a, b, if narrow: 32 else: 64)?
+    .Some((2, if narrow || truth: i32c(u32(v)) else: i64c(v)))
+
+## Integer operation `c` of words `a` and `b` of `bits` bits, and whether it
+## is a comparison, whose result is an `i32`; `.None` where it traps.
+pub fn binary(c: u8, a: u64, b: u64, bits: u32) -> (u64, bool)?:
+    match compare(c, a, b, 1 << (bits - 1)):
+        .Some(holds) =>
+            .Some((if holds: 1 else: 0, true))
+        .None => .Some((arithmetic(c, a, b, bits)?, false))
+
+# Whether comparison `c` holds of `a` and `b`, whose sign bit is `sign`.
+fn compare(c: u8, a: u64, b: u64, sign: u64) -> bool?:
+    if c == op.I32_EQ || c == op.I64_EQ:
+        return .Some(a == b)
+    if c == op.I32_NE || c == op.I64_NE:
+        return .Some(a != b)
+    # Flipping the sign bits orders signed words as unsigned ones.
+    if c == op.I32_LT_S || c == op.I64_LT_S:
+        return .Some(a ^ sign < b ^ sign)
+    if c == op.I32_LE_S || c == op.I64_LE_S:
+        return .Some(a ^ sign <= b ^ sign)
+    if c == op.I32_GT_S || c == op.I64_GT_S:
+        return .Some(a ^ sign > b ^ sign)
+    if c == op.I32_GE_S || c == op.I64_GE_S:
+        return .Some(a ^ sign >= b ^ sign)
+    if c == op.I32_LT_U || c == op.I64_LT_U:
+        return .Some(a < b)
+    if c == op.I32_LE_U || c == op.I64_LE_U:
+        return .Some(a <= b)
+    if c == op.I32_GT_U || c == op.I64_GT_U:
+        return .Some(a > b)
+    if c == op.I32_GE_U || c == op.I64_GE_U:
+        return .Some(a >= b)
+    .None
+
+# The word `c` makes of words `a` and `b` of `bits` bits.
+fn arithmetic(c: u8, a: u64, b: u64, bits: u32) -> u64?:
+    let mask: u64 = if bits == 32: 0xFFFF_FFFF else: 0xFFFF_FFFF_FFFF_FFFF
+    let sign: u64 = 1 << (bits - 1)
+    if c == op.I32_ADD || c == op.I64_ADD:
+        return .Some(a.wrapping_add(b) & mask)
+    if c == op.I32_SUB || c == op.I64_SUB:
+        return .Some(a.wrapping_sub(b) & mask)
+    if c == op.I32_MUL || c == op.I64_MUL:
+        return .Some(a.wrapping_mul(b) & mask)
+    if c == op.I32_AND || c == op.I64_AND:
+        return .Some(a & b)
+    if c == op.I32_OR || c == op.I64_OR:
+        return .Some(a | b)
+    if c == op.I32_XOR || c == op.I64_XOR:
+        return .Some(a ^ b)
+    if c == op.I32_DIV_U || c == op.I64_DIV_U:
+        return if b == 0: .None else: .Some(a / b)
+    if c == op.I32_REM_U || c == op.I64_REM_U:
+        return if b == 0: .None else: .Some(a % b)
+    quotient := c == op.I32_DIV_S || c == op.I64_DIV_S
+    if quotient || c == op.I32_REM_S || c == op.I64_REM_S:
+        if b == 0 || (quotient && a == sign && b == mask):
+            return .None
+        negate := fn(v: u64): (0u64).wrapping_sub(v) & mask
+        x := if a & sign == 0: a else: negate(a)
+        y := if b & sign == 0: b else: negate(b)
+        # A quotient is negative when the signs differ, a remainder when the
+        # dividend is.
+        v := if quotient: x / y else: x % y
+        down := if quotient: a & sign != b & sign else: a & sign != 0
+        return .Some(if down: negate(v) else: v)
+    n := u32(b & u64(bits - 1))
+    if c == op.I32_SHL || c == op.I64_SHL:
+        return .Some(a << n & mask)
+    if c == op.I32_SHR_U || c == op.I64_SHR_U:
+        return .Some(a >> n)
+    if c == op.I32_SHR_S || c == op.I64_SHR_S:
+        fill := if a & sign == 0: 0 else: ~(mask >> n) & mask
+        return .Some(a >> n | fill)
+    if c == op.I32_ROTL || c == op.I64_ROTL:
+        return .Some(if n == 0: a else: (a << n | a >> (bits - n)) & mask)
+    if c == op.I32_ROTR || c == op.I64_ROTR:
+        return .Some(if n == 0: a else: (a >> n | a << (bits - n)) & mask)
+    .None
+
+tests:
+    use pkg.emit.op.Op
+    use pkg.wasm_opt.case.{case, text}
+
+    fn ran(params: usize, locals: usize, body: string) -> string:
+        let mut f = case(params, locals, body)
+        _ := run(&mut f, &[], false)
+        text(&f)
+
+    it("a literal local folds what reads it"):
+        assert_equal(
+            ran(0, 1, "i32 3; set 0; get 0; i32 4; I32Mul; call 0"),
+            "i32 3; set 0; i32 12; call 0",
+        )
+
+    it("an arm a constant rules out goes"):
+        assert_equal(
+            ran(1, 1, "i32 0; set 1; get 1; If; get 0; call 0; Else; get 0; call 1; End"),
+            "i32 0; set 1; get 0; call 1",
+        )
+
+    it("a local the loop writes later is not its first value"):
+        assert_equal(
+            ran(1, 1, "i32 3; set 1; Loop; get 1; call 0; get 0; set 1; get 0; BrIf 0; End"),
+            "i32 3; set 1; Loop; get 1; call 0; get 0; set 1; get 0; BrIf 0; End",
+        )
+
+    it("a division by a literal zero still traps"):
+        assert_equal(ran(0, 1, "i32 3; i32 0; I32DivU; call 0"), "i32 3; i32 0; I32DivU; call 0")
+
+    it("a word of a vtable folds, a parent's address in the heap's own class"):
+        vtables := [VTable { slots: [7], parents: [1], drives: [8] }, VTable { slots: [9] }]
+        load := fn(offset: u64) -> Ins: .Op(Op { code: op.I32_LOAD, a: offset, b: 2, simd: 0 })
+        run_on := fn(body: List[Ins], memory64: bool) -> List[Ins]:
+            let mut f = Func { memory64, body }
+            _ := run(&mut f, &vtables, false)
+            f.body
+        assert(run_on([.VTable(0), load(0)], false) == [.TableSlot(7)])
+        assert(run_on([.VTable(0), load(4), load(0)], false) == [.TableSlot(9)])
+        assert(run_on([.VTable(0), load(8)], true) == [.TableSlot(8)])
+        parent := [Ins.VTable(0), load(4), ins(op.I64_EXTEND_I32_U), load(0)]
+        assert(run_on(parent, true) == [.TableSlot(9)])
+        assert(run_on([.VTable(0), load(4)], true) == [.VTable(0), load(4)])
+        assert(run_on([.VTable(0), load(12)], false) == [.VTable(0), load(12)])
+
+    it("a 64-bit heap's address folds as an i64"):
+        wide := fn(body: string) -> string:
+            let mut f = case(0, 1, body)
+            f.memory64 = true
+            f.locals = [1]
+            _ := run(&mut f, &[], false)
+            text(&f)
+        assert_equal(wide("static 3 4; i64 8; I64Add; I32Load 0 2 0"), "static 3+12; I32Load 0 2 0")
+        assert_equal(wide("static 3 12; static 3 4; I64Sub; call 0"), "i64 8; call 0")
+        assert_equal(wide("static 3 4; I64Eqz; call 0"), "i32 0; call 0")
+        assert_equal(wide("static 3 4; i64 8; I64Sub; call 0"), "static 3+4; i64 8; I64Sub; call 0")

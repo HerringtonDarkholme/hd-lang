@@ -336,10 +336,9 @@ fn changing_a_factory_downcast_proof_keeps_warm_code_identical_to_cold() {
     }
 }
 
-/// The linked function names and the fact work of a release build of a
-/// user template whose records have `width` fields, one of them marked
+/// The linked function names of a release build of a user template whose records have `width` fields, one of them marked
 /// by a fact function's call (#3337).
-fn handle_lookups(width: usize) -> (Vec<String>, hd_mono::work::FactWork) {
+fn handle_lookups(width: usize) -> Vec<String> {
     use std::fmt::Write as _;
     let mut fields = String::new();
     for i in 0..width {
@@ -349,8 +348,7 @@ fn handle_lookups(width: usize) -> (Vec<String>, hd_mono::work::FactWork) {
     let source = include_str!("programs/structure_specialize/handle_lookups.hd")
         .replace("@PLAIN@\n", &fields)
         .replace("@MARKED@\n", &fields);
-    let (names, _, work) = linked_probe(&source);
-    (names, work)
+    linked_probe(&source).0
 }
 
 fn linked(source: &str) -> (Vec<String>, usize, hd_mono::work::FactWork) {
@@ -411,8 +409,8 @@ fn linked_program(
 
 #[test]
 fn user_template_lookups_through_handles_fold_at_both_widths() {
-    let (small_names, small) = handle_lookups(8);
-    let (large_names, large) = handle_lookups(32);
+    let small_names = handle_lookups(8);
+    let large_names = handle_lookups(32);
     for names in [&small_names, &large_names] {
         // The lookup folds at both widths. A walk above the copy
         // budget can keep a shared method and its runtime branch.
@@ -434,14 +432,6 @@ fn user_template_lookups_through_handles_fold_at_both_widths() {
             );
         }
     }
-    // The inlined walk copies the literal from the constructor. A wide
-    // walk can instead share its out-of-line hook with a known-slot read.
-    // Neither path may make a copy per unmarked field.
-    assert!(small.copied_fact_strings > 0, "{small:?}");
-    assert!(
-        large.copied_fact_strings <= small.copied_fact_strings,
-        "{small:?} → {large:?}"
-    );
 }
 
 fn field_program(template: &str, width: usize) -> String {

@@ -16,11 +16,11 @@
   (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] AsSpan[T] for List[T].span_base[i32]" (func $"impl[T] AsSpan[T] for List[T].span_base[i32]" (param i32) (result i32)))
+  (import "fixture" "hd:pkg:d2049c31b0716124222c6f4dd5572a83/total" (func $hd:pkg:d2049c31b0716124222c6f4dd5572a83/total (param i32 i32) (result i32)))
+  (import "fixture" "rt:dec'1" (func $rt:dec'1 (param i32) (result i32 i32)))
   (import "fixture" "hd:pkg:d2049c31b0716124222c6f4dd5572a83/fill" (func $hd:pkg:d2049c31b0716124222c6f4dd5572a83/fill (param i32 i32)))
   (import "fixture" "hd:pkg:d2049c31b0716124222c6f4dd5572a83/read" (func $hd:pkg:d2049c31b0716124222c6f4dd5572a83/read (param i32) (result i32)))
-  (import "fixture" "rt:dec'1" (func $rt:dec'1 (param i32) (result i64 i32)))
-  (import "fixture" "hd:pkg:d2049c31b0716124222c6f4dd5572a83/total" (func $hd:pkg:d2049c31b0716124222c6f4dd5572a83/total (param i32 i32) (result i32)))
-  (import "fixture" "rt:dec'2" (func $rt:dec'2 (param i32) (result i32 i32)))
+  (import "fixture" "rt:dec'2" (func $rt:dec'2 (param i32) (result i64 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -431,6 +431,18 @@
     i32.add
     global.set $stack
   )
+  (func $rt:hd:pkg:d2049c31b0716124222c6f4dd5572a83/total (param $t1 i32) (param $t0 i32) (result i32)
+    ;; (no span)
+    local.get $t0
+    call $"impl[T] AsSpan[T] for List[T].span_base[i32]"
+    local.get $t0
+    call $"impl[T] List[T].len[u32]"
+    call $hd:pkg:d2049c31b0716124222c6f4dd5572a83/total
+    drop
+    i32.const 0
+    call $rt:dec'1
+    drop
+  )
   (func $rt:hd:pkg:d2049c31b0716124222c6f4dd5572a83/fill (param $t1 i32) (param $t0 i32)
     ;; (no span)
     local.get $t0
@@ -443,18 +455,6 @@
     ;; (no span)
     local.get $t0
     call $hd:pkg:d2049c31b0716124222c6f4dd5572a83/read
-    drop
-    i32.const 0
-    call $rt:dec'1
-    drop
-  )
-  (func $rt:hd:pkg:d2049c31b0716124222c6f4dd5572a83/total (param $t1 i32) (param $t0 i32) (result i32)
-    ;; (no span)
-    local.get $t0
-    call $"impl[T] AsSpan[T] for List[T].span_base[i32]"
-    local.get $t0
-    call $"impl[T] List[T].len[u32]"
-    call $hd:pkg:d2049c31b0716124222c6f4dd5572a83/total
     drop
     i32.const 0
     call $rt:dec'2

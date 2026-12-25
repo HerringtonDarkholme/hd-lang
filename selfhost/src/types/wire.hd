@@ -35,7 +35,6 @@ use pkg.types.pool.{
     inputs_from_bits,
     inputs_word,
 }
-use pkg.types.room.make_room
 
 ## Reads little-endian fields and never panics (`hd_base::wire::Reader`): a
 ## read past the end yields zeros and marks the reader bad, which the
@@ -165,11 +164,24 @@ impl Writer:
         for x in b:
             self.bytes.push(*x)
 
+    ## `bytes` as they are, in one copy.
+    pub fn append(&mut self, bytes: List[u8]) -> void:
+        let mut bytes = bytes
+        self.bytes.append(&mut bytes)
+
     pub fn str(&mut self, s: string) -> void:
-        self.blob(&s.to_utf8())
+        bytes := s.to_utf8()
+        self.u32(u32(bytes.len()))
+        self.append(bytes)
 
     pub fn len(&mut self, n: usize) -> void:
         self.u32(u32(n))
+
+    ## Makes a blob of what comes after the length at `at`, which was unknown
+    ## when it was written.
+    pub fn close(&mut self, at: usize) -> void:
+        for (k, b) in u32(self.bytes.len() - at - 4).to_le_bytes().into_iter().enumerate():
+            self.bytes[at + k] = b
 
 ## The type-row tags (`wire::tag`). Retired numbers are never reused: 3
 ## was the declaration-only ADT row, 4 and 11 tuple rows, 5 an optional,
@@ -453,8 +465,10 @@ impl TableWriter:
     ## the range is kept across them.
     fn reserve_words(&mut self, len: usize) -> usize:
         start := self.ty_words.len()
-        make_room(&mut self.ty_words, len)
-        self.ty_words.resize(start + len, 0)
+        # Not `resize`, which would move all rows each time: it makes room for
+        # no more than it adds.
+        for _ in 0..len:
+            self.ty_words.push(0)
         start
 
     ## Gives the row its number after its dependencies, wherever its words

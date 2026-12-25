@@ -5,11 +5,7 @@
 use hd_base::DefId;
 use hd_types::Ty;
 
-use super::{Body, NONE, Proj, Ref, Tag, place};
-
-/// The step codes [`PlaceView::push_steps`] writes: a field's index, a
-/// variant's index with `VARIANT` set, and `DEREF`.
-pub const DEREF: u32 = NONE - 2;
+use super::{Body, Proj, Ref, Tag, place};
 pub const VARIANT: u32 = 1 << 30;
 
 /// What a place starts at.

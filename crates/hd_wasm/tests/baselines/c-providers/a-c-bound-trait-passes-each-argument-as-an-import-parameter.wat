@@ -7,9 +7,9 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
   (import "fixture" "impl Display for bool.to_string" (func $"impl Display for bool.to_string" (param i32) (result i32 i32)))
@@ -30,14 +30,14 @@
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
+  (import "fixture" "impl[T] AsSpan[T] for List[T].span_base[u8]" (func $"impl[T] AsSpan[T] for List[T].span_base[u8]" (param i32) (result i32)))
+  (import "fixture" "hd:pkg:4a5136287679f55232773dc2d414152a/write" (func $hd:pkg:4a5136287679f55232773dc2d414152a/write (param i32 i32 i32 i32 i32 f32) (result i32)))
+  (import "fixture" "impl[T] AsSpan[T] for List[T].span_base[i32]" (func $"impl[T] AsSpan[T] for List[T].span_base[i32]" (param i32) (result i32)))
+  (import "fixture" "hd:pkg:4a5136287679f55232773dc2d414152a/fill" (func $hd:pkg:4a5136287679f55232773dc2d414152a/fill (param i32 i32) (result i32)))
   (import "fixture" "hd:pkg:4a5136287679f55232773dc2d414152a/wait.start" (func $hd:pkg:4a5136287679f55232773dc2d414152a/wait.start (param i32) (result i32 i32)))
   (import "fixture" "rt:hd:pkg:4a5136287679f55232773dc2d414152a/wait" (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/wait (param i32 i32) (result i32)))
   (import "fixture" "rt:wake_register" (func $rt:wake_register (param i32)))
   (import "fixture" "rt:dec" (func $rt:dec (param i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "impl[T] AsSpan[T] for List[T].span_base[i32]" (func $"impl[T] AsSpan[T] for List[T].span_base[i32]" (param i32) (result i32)))
-  (import "fixture" "hd:pkg:4a5136287679f55232773dc2d414152a/fill" (func $hd:pkg:4a5136287679f55232773dc2d414152a/fill (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] AsSpan[T] for List[T].span_base[u8]" (func $"impl[T] AsSpan[T] for List[T].span_base[u8]" (param i32) (result i32)))
-  (import "fixture" "hd:pkg:4a5136287679f55232773dc2d414152a/write" (func $hd:pkg:4a5136287679f55232773dc2d414152a/write (param i32 i32 i32 i32 i32 f32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -372,7 +372,7 @@
             i32.const 0
             local.set $provider1
             local.get $t6
-            call $rt:release_ref'1
+            call $rt:release_known
             i32.const 0
             local.set $t6
     ;; 18 |     disk := $.use(Disk)
@@ -521,7 +521,7 @@
                   i32.const 0
                   i32.store $heap offset=16
                   local.get $provider1.vtable
-                  call $rt:release_ref'2
+                  call $rt:release_ref
                 end
               end
               i32.const 0
@@ -546,13 +546,13 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $provider1.vtable
-              call $rt:release_ref'2
+              call $rt:release_ref
             end
             i32.const 0
             local.set $t3
             local.get $t1
             i32.load $heap offset=32
-            call $rt:release_ref'2
+            call $rt:release_ref
             i32.const 0
             local.set $provider1
             local.get $t1
@@ -565,23 +565,23 @@
             i32.store $heap offset=36
             local.get $t1
             i32.load $heap offset=16
-            call $rt:release_ref'1
+            call $rt:release_known
             local.get $t1
             i32.load $heap offset=20
-            call $rt:release_ref'1
+            call $rt:release_known
             local.get $t1
             i32.load $heap offset=24
-            call $rt:release_ref'1
+            call $rt:release_known
             local.get $t1
             i32.load $heap offset=28
-            call $rt:release_ref'1
+            call $rt:release_known
             i32.const 1
             local.set $t9
             br 1
           end
           local.get $t1
           i32.load $heap offset=32
-          call $rt:release_ref'2
+          call $rt:release_ref
           i32.const 0
           local.set $provider1
           local.get $t1
@@ -1102,16 +1102,16 @@
           end
     ;; 18 |     disk := $.use(Disk)
           local.get $provider0
-          call $rt:release_ref'1
+          call $rt:release_known
           i32.const 0
           local.set $provider0
           local.get $provider1
-          call $rt:release_ref'1
+          call $rt:release_known
           i32.const 0
           local.set $provider1
           local.get $t1
           i32.load $heap offset=28
-          call $rt:release_ref'1
+          call $rt:release_known
           i32.const 0
           local.set $provider1
           local.get $t1
@@ -1119,7 +1119,7 @@
           i32.store $heap offset=28
           local.get $t1
           i32.load $heap offset=24
-          call $rt:release_ref'1
+          call $rt:release_known
           i32.const 0
           local.set $provider1
           local.get $t1
@@ -1127,7 +1127,7 @@
           i32.store $heap offset=24
           local.get $t1
           i32.load $heap offset=20
-          call $rt:release_ref'1
+          call $rt:release_known
           i32.const 0
           local.set $provider1
           local.get $t1
@@ -1135,7 +1135,7 @@
           i32.store $heap offset=20
           local.get $t1
           i32.load $heap offset=16
-          call $rt:release_ref'1
+          call $rt:release_known
           i32.const 0
           local.set $provider1
           local.get $t1
@@ -1361,16 +1361,16 @@
     end
     local.get $t0
     i32.load $heap offset=72
-    call $rt:release_ref'2
+    call $rt:release_ref
     local.get $t0
     i32.load $heap offset=80
-    call $rt:release_ref'2
+    call $rt:release_ref
     local.get $t0
     i32.load $heap offset=16
     if
       local.get $t0
       i32.load $heap offset=16
-      call $rt:release_ref'2
+      call $rt:release_ref
     end
   )
   (func $main'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32)
@@ -1395,43 +1395,6 @@
     call $retain
     local.get $t0
   )
-  (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/wait.drive (param $t3 i32) (param $t0 i32) (result i32 i32 i32 i32 i32) (local $t2 i32) (local $t1 i32)
-    ;; (no span)
-    local.get $t0
-    call $hd:pkg:4a5136287679f55232773dc2d414152a/wait.start
-    local.set $t1
-    local.set $t2
-    local.get $t2
-    if
-      local.get $t3
-      local.get $t0
-      call $rt:hd:pkg:4a5136287679f55232773dc2d414152a/wait
-      local.set $t3
-      local.get $t3
-      local.get $t1
-      i32.store $heap offset=24
-      local.get $t1
-      call $rt:wake_register
-      local.get $t3
-      i32.const 0
-      i32.const 0
-      i32.const 0
-      i32.const 0
-      return
-    end
-    i32.const 0
-    i32.const 0
-    call $rt:dec
-    drop
-  )
-  (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/fill (param $t1 i32) (param $t0 i32) (result i32)
-    ;; (no span)
-    local.get $t0
-    call $"impl[T] AsSpan[T] for List[T].span_base[i32]"
-    local.get $t0
-    call $"impl[T] List[T].len[u8]"
-    call $hd:pkg:4a5136287679f55232773dc2d414152a/fill
-  )
   (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/write (param $t5 i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 f32) (result i32)
     ;; (no span)
     local.get $t0
@@ -1443,6 +1406,41 @@
     local.get $t3
     local.get $t4
     call $hd:pkg:4a5136287679f55232773dc2d414152a/write
+  )
+  (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/fill (param $t1 i32) (param $t0 i32) (result i32)
+    ;; (no span)
+    local.get $t0
+    call $"impl[T] AsSpan[T] for List[T].span_base[i32]"
+    local.get $t0
+    call $"impl[T] List[T].len[u8]"
+    call $hd:pkg:4a5136287679f55232773dc2d414152a/fill
+  )
+  (func $rt:hd:pkg:4a5136287679f55232773dc2d414152a/wait.drive (param $t2 i32) (param $t0 i32) (result i32 i32 i32 i32 i32) (local $t1 i32)
+    ;; (no span)
+    local.get $t0
+    call $hd:pkg:4a5136287679f55232773dc2d414152a/wait.start
+    local.set $t1
+    if
+      local.get $t2
+      local.get $t0
+      call $rt:hd:pkg:4a5136287679f55232773dc2d414152a/wait
+      local.set $t2
+      local.get $t2
+      local.get $t1
+      i32.store $heap offset=24
+      local.get $t1
+      call $rt:wake_register
+      local.get $t2
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      i32.const 0
+      return
+    end
+    i32.const 0
+    i32.const 0
+    call $rt:dec
+    drop
   )
   (func $rt:frame_ensure (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
     ;; 18 |     disk := $.use(Disk)

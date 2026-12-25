@@ -1,0 +1,412 @@
+## Rule 24 at every site in one rebuild (#2926): a tag that a condition picks
+## and a branch then tests is the condition's branch. Emission builds an
+## optional or an enum value as a tag and a payload in locals. A producer that
+## decides the variant from a condition sets the tag to a constant in each arm
+## of an `if`; a `match`, an `unwrap_or` or a `let... else` then tests that
+## tag.
+##
+## The site is `T; if A else B end; R; block*; local.get x; i32.eqz*; (br_if |
+## br_table)`, where each of `A` and `B` leaves `x` a constant where it falls
+## through and `x` changes nowhere else. `R` is a straight-line run of at most
+## [`SHARED`] instructions; for an `if (result i32)` it takes the value into
+## `x`. Each arm's constant decides the test, so the arm runs its own copy of
+## `R` and branches straight to its target, and the test goes: `block*; T; if
+## A R [br t_A] else B R [br t_B] end`. Block openers have no effect, so the
+## producer moves inside them, its condition `T` with it. Where the value
+## feeds the test with no `R`, a `drop` takes the value.
+##
+## This is LLVM's `JumpThreading` over a phi of constants
+## (`processThreadableEdges`), and rustc's MIR `JumpThreading`. Wasm has no
+## `goto`, so an arm reaches the target by a `br` from inside the structured
+## `if`; that needs the target's block opened before the producer, so only
+## block openers may follow `R`. And the test is removed, not kept for other
+## predecessors: every path into it comes from one of the two arms.
+##
+## Cost: one pass over the sites' tails, then, only when one has the shape,
+## one for the locals' writes. Each arm walks its own top level, skipping a
+## nested block in one step, so an instruction is walked for one site only.
+## One rebuild rewrites every site, those inside another's too, from a list of
+## the ranges still to write: linear in the body.
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.{Env, stack}
+use pkg.wasm_opt.ins.{
+    NONE,
+    NOWHERE,
+    arg,
+    block_results,
+    code,
+    code_at,
+    counts,
+    gives,
+    ins,
+    ins1,
+    is_void,
+    leaves,
+    opens,
+    take_body,
+    void_block,
+    writes_local,
+}
+use pkg.wasm_opt.names.{Out, out, regions, takes_values}
+use pkg.wasm_opt.operands.lazy
+use pkg.wasm_opt.shapes.{Ifs, Site}
+use pkg.wasm_opt.structure.Structure
+
+# Where an arm goes when it ends: nowhere, as it branches, returns or traps
+# first, or to its end with this constant in the tested local.
+@derive(Eq)
+enum Falls:
+    Never
+    With(value: u32)
+
+# How many instructions between the producer and the test each arm takes a
+# copy of, as LLVM's `BBDupThreshold` (6) bounds the block that
+# `JumpThreading` duplicates.
+let SHARED: usize = 6
+
+# A site's tail after its `end`: the tested local, where the shared run `R`
+# starts, the first opener, the `local.get` that starts the test, and the
+# branch that ends it.
+struct Tail:
+    x: u32?
+    after: usize
+    openers: usize
+    get: usize
+    test: usize
+
+# A site to rewrite: the condition's start, its `if`, its tail, and how each
+# arm ends and where it branches, if anywhere.
+struct Plan:
+    j: usize
+    site: Site
+    other: usize
+    tail: Tail
+    then: (Falls, u32?)
+    otherwise: (Falls, u32?)
+
+fn branches(b: &List[Ins], at: usize) -> bool:
+    c := code_at(b, at)
+    c == op.BR_IF || c == op.BR_TABLE
+
+# The tail of the `if` that ends at `n`, if it is a tag test. `R` leaves the
+# stack as it found it, except that it takes an `if (result i32)`'s value,
+# with a `local.set x` while that value is alone on the stack. Or the value
+# feeds the test directly, with no `R`.
+fn tail(b: &List[Ins], result: bool, n: usize, env: &Env) -> Tail?:
+    after := n + 1
+    if result:
+        test := eqz_end(b, after)
+        if branches(b, test):
+            return .Some(Tail { x: .None, after, openers: after, get: after, test })
+    # The values `R` holds, the `if`'s own value at the bottom until a
+    # `local.set` takes it into `x`.
+    let depth: usize = if result: 1 else: 0
+    let x: u32? = .None
+    let at = after
+    while true:
+        if depth == 0:
+            found := test_at(b, x, after, at)
+            if found.is_some():
+                return found
+        if at - after == SHARED || at >= b.len():
+            return .None
+        # A control instruction has no effect here: `R` ends before it.
+        let (pops, pushes) = stack(&b[at], env)?
+        if result && x.is_none() && pops >= depth:
+            if code(&b[at]) != op.LOCAL_SET || depth != 1:
+                return .None
+            x = .Some(arg(&b[at]))
+        if pops > depth:
+            return .None
+        depth = depth - pops + pushes
+        at += 1
+
+# The test that starts with the block openers at `openers`, if one.
+fn test_at(b: &List[Ins], x: u32?, after: usize, openers: usize) -> Tail?:
+    let at = openers
+    while void_block(b, at):
+        at += 1
+    if code_at(b, at) != op.LOCAL_GET:
+        return .None
+    y := arg(&b[at])
+    if x.unwrap_or(y) != y:
+        return .None
+    test := eqz_end(b, at + 1)
+    if branches(b, test): .Some(Tail { x: .Some(y), after, openers, get: at, test }) else: .None
+
+# The first instruction at or past `from` that is no `i32.eqz`.
+fn eqz_end(b: &List[Ins], from: usize) -> usize:
+    let at = from
+    while code_at(b, at) == op.I32_EQZ:
+        at += 1
+    at
+
+# How arm `from..to` ends: the constant it leaves in local `x`, or as its one
+# result where `x` is `.None`, when it falls through. `.None` when that is
+# not a known constant. Each top-level write of `x` adds one to `wrote`; a
+# nested one is the caller's to rule out by count.
+fn arm(
+    b: &List[Ins],
+    ends: &List[usize],
+    from: usize,
+    to: usize,
+    x: u32?,
+    wrote: &mut u32,
+    env: &Env,
+) -> Falls?:
+    # Each stack slot: the constant pushed into it, if one.
+    let mut slots: List[u32?] = []
+    let mut last: (u32?)? = .None
+    let at = from
+    while at < to:
+        c := code(&b[at])
+        let pops: usize = 0
+        let pushes: usize = 0
+        if c == op.I32_CONST:
+            slots.push(.Some(arg(&b[at])))
+        else if writes_local(c):
+            value := slots.last()?
+            if c == op.LOCAL_SET:
+                _ := slots.pop()
+            if x == .Some(arg(&b[at])):
+                *wrote += 1
+                last = .Some(value)
+        else if opens(c):
+            pops = if c == op.IF: 1 else: 0
+            pushes = block_results(&b[at])?
+            at = ends[at]
+        else if leaves(c):
+            return .Some(.Never)
+        else if c == op.BR_IF:
+            pops = 1
+        else:
+            let (takes, gives_) = stack(&b[at], env)?
+            pops = takes
+            pushes = gives_
+        if pops > slots.len():
+            return .None
+        slots.truncate(slots.len() - pops)
+        for _ in 0..pushes:
+            slots.push(.None)
+        at += 1
+    let value: u32? = if x.is_some(): last? else if slots.len() == 1: slots[0usize] else: .None
+    value.map(fn(v): Falls::With(v))
+
+# The label name the test at `test`, after `eqz` flips, picks for `c`;
+# `.None` when it falls through.
+fn target(b: &List[Ins], names: &Structure, test: usize, eqz: usize, c: u32) -> u32?:
+    let v: u32 = if eqz == 0: c else if (c == 0) == (eqz % 2 == 1): 1 else: 0
+    if code(&b[test]) == op.BR_IF:
+        return if v != 0: .Some(names.of[test]) else: .None
+    # A `br_table`: its entry for `v`, else its default.
+    let (list, default) = &names.tables[names.of[test]]
+    .Some(if usize(v) < list.len(): list[v] else: default)
+
+# How an arm that ends as `falls` leaves the site: the label it branches to,
+# if any; `.None` where it cannot.
+fn pick(f: &Func, names: &Structure, tail: &Tail, falls: Falls) -> (Falls, u32?)?:
+    match falls:
+        .Never => .Some((falls, .None))
+        .With(c) =>
+            eqz := tail.test - tail.get - (if tail.x.is_some(): 1 else: 0)
+            t := target(&f.body, names, tail.test, eqz, c)
+            match t:
+                # Inside the `if`, a branch reaches no stack values.
+                .Some(name) =>
+                    if takes_values(f, name): .None else: .Some((falls, t))
+                .None => .Some((falls, t))
+
+## Whether it rewrote a site of `group`. Of two sites that share instructions,
+## one lies in the other's condition or arms, as a site's run and openers hold
+## no `if`. The one inside keeps what its arm leaves in the outer one's tag.
+pub fn run(f: &mut Func, group: &Ifs, env: &Env) -> bool:
+    b := &f.body
+    names := &group.names
+    let mut candidates: List[(Site, usize, bool, Tail)] = []
+    for site in &group.items:
+        result := gives(&b[site.open], 0)
+        # A branch to the producer's own `if` reaches the test with whatever
+        # the arm held.
+        if site.targeted || !(result || is_void(&b[site.open])):
+            continue
+        let .Some(other) = site.other else:
+            continue
+        match tail(b, result, site.end, env):
+            .Some(tail) => candidates.push((*site, other, result, tail))
+            .None => pass
+    if candidates.is_empty():
+        return false
+    let (_, writes) = counts(f)
+    let mut ops = lazy()
+    let mut plans: List[Plan] = []
+    for (site, other, result, tail) in &candidates:
+        # `R` runs after the arm's constant as before, so it must leave the
+        # tested local alone, but for the set that takes an `if (result
+        # i32)`'s value.
+        if !result && tail.x.is_some():
+            let clobbered = false
+            for at in tail.after..tail.openers:
+                if writes_local(code(&b[at])) && tail.x == .Some(arg(&b[at])):
+                    clobbered = true
+            if clobbered:
+                continue
+        let mut wrote: u32 = 0
+        let tested: u32? = if result: .None else: tail.x
+        let .Some(first) = arm(b, &names.end, site.open + 1, other, tested, &mut wrote, env) else:
+            continue
+        let .Some(second) = arm(b, &names.end, other + 1, site.end, tested, &mut wrote, env) else:
+            continue
+        # The arms' top-level writes are the tag's only ones; for an `if
+        # (result i32)`, the set in `R` is.
+        only := if result: 1 else: wrote
+        match tail.x:
+            .Some(x) =>
+                if writes[x] != only:
+                    continue
+            .None => pass
+        let .Some(then) = pick(f, names, &tail, first) else:
+            continue
+        let .Some(otherwise) = pick(f, names, &tail, second) else:
+            continue
+        # The producer moves into the openers: its condition with it.
+        let j = site.open
+        if tail.get > tail.openers:
+            let .Some(start) = ops.start(b, env, site.open) else:
+                continue
+            j = start
+        plans.push(Plan { j, site, other, tail, then, otherwise })
+    if plans.is_empty():
+        return false
+    let mut inside = regions([for p in &plans => (p.j, p.tail.test)], f.body.len())
+    let mut made = out(f, 2 * plans.len())
+    body := take_body(f)
+    let mut steps: List[Step] = [.Range(0, body.len())]
+    while true:
+        let .Some(step) = steps.pop() else:
+            break
+        match step:
+            .Add(i, name, origin) => made.add(i, name, origin)
+            .Range(from, to) =>
+                match inside.take(from, to):
+                    .Some((at, k)) =>
+                        made.copy(&body, names, from, at)
+                        p := &plans[k]
+                        steps.push(.Range(p.tail.test + 1, to))
+                        rewrite(&mut steps, &made, &body, p)
+                    .None => made.copy(&body, names, from, to)
+    made.settle(f, body.len())
+    true
+
+# What is still to write: a range of the old body, with the sites in it, or
+# an instruction.
+enum Step:
+    Range(from: usize, to: usize)
+    Add(i: Ins, name: u32, origin: u32?)
+
+# The end of an arm that reaches it: its copy of `R`, then the branch the
+# test took for its constant.
+fn arm_end(steps: &mut List[Step], tail: &Tail, ends: &(Falls, u32?), origin: u32?) -> void:
+    if ends._0 != .Never:
+        steps.push(.Range(tail.after, tail.openers))
+    match ends._1:
+        .Some(t) => steps.push(.Add(ins1(op.BR, 0), t, origin))
+        .None => pass
+
+# Puts plan `p`'s site next in `steps`, the last of which is written first.
+fn rewrite(steps: &mut List[Step], o: &Out, body: &List[Ins], p: &Plan) -> void:
+    t := &p.tail
+    s := p.site.open
+    n := p.site.end
+    origin := o.origins.first(t.get, t.test + 1)
+    let mut next: List[Step] = [.Range(t.openers, t.get), .Range(p.j, s)]
+    # An `if (result i32)` whose value `R` takes is void once each arm runs
+    # its own `R`.
+    if t.x.is_some() && !is_void(&body[s]):
+        next.push(.Add(ins(op.IF), u32(s), o.origins.first(s, s + 1)))
+    else:
+        next.push(.Range(s, s + 1))
+    next.push(.Range(s + 1, p.other))
+    arm_end(&mut next, t, &p.then, origin)
+    next.push(.Range(p.other, n))
+    arm_end(&mut next, t, &p.otherwise, origin)
+    next.push(.Range(n, t.after))
+    # The test took the result; no instruction takes it now.
+    if t.x.is_none():
+        next.push(.Add(ins(op.DROP), NONE, origin))
+    let at = next.len()
+    while at > 0:
+        at -= 1
+        steps.push(next[at])
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+    use pkg.wasm_opt.shapes.ifs
+
+    # Whether the rule rewrites `body`, with its locals after one parameter.
+    fn rewrites(locals: usize, body: string) -> bool:
+        let mut f = case(1, locals, body)
+        group := ifs(&f)
+        run(&mut f, &group, &Env {})
+
+    fn tag() -> string:
+        "get 0; If; i32 1; set 1; Else; i32 0; set 1; End"
+    fn tested() -> string:
+        "Block; get 1; I32Eqz; BrIf 0; get 0; Drop; End"
+
+    it("each arm branches where its constant sends the test"):
+        let mut f = case(1, 2, "${tag()}; i32 7; set 2; ${tested()}")
+        group := ifs(&f)
+        assert(run(&mut f, &group, &Env {}))
+        assert_equal(
+            text(&f),
+            "Block; get 0; If; i32 1; set 1; i32 7; set 2; Else; i32 0; set 1; i32 7; set 2; Br 1; End; get 0; Drop; End",
+        )
+
+    it("a value the shared run takes moves into each arm"):
+        let mut f = case(
+            1,
+            1,
+            "get 0; If result 0; i32 0; Else; i32 1; End; set 1; Block; get 1; BrIf 0; get 0; Drop; End",
+        )
+        group := ifs(&f)
+        assert(run(&mut f, &group, &Env {}))
+        assert_equal(
+            text(&f),
+            "Block; get 0; If; i32 0; set 1; Else; i32 1; set 1; Br 1; End; get 0; Drop; End",
+        )
+
+    it("a tag written anywhere else stays tested"):
+        assert(rewrites(1, "${tag()}; ${tested()}"))
+        # Before the site, after it, and on one path inside an arm.
+        assert(!rewrites(1, "i32 1; set 1; ${tag()}; ${tested()}"))
+        assert(!rewrites(1, "${tag()}; ${tested()}; get 0; set 1"))
+        assert(
+            !rewrites(
+                1,
+                "get 0; If; i32 1; set 1; get 0; If; get 0; set 1; End; Else; i32 0; set 1; End; ${tested()}",
+            ),
+        )
+        assert(!rewrites(1, "${tag()}; i32 1; set 1; ${tested()}"))
+
+    it("a tag of no constant, a long shared run and a branch to the `if` stay"):
+        assert(!rewrites(1, "get 0; If; get 0; set 1; Else; i32 0; set 1; End; ${tested()}"))
+        pair := "i32 7; set 2"
+        assert(rewrites(2, "${tag()}; $pair; $pair; $pair; ${tested()}"))
+        assert(!rewrites(2, "${tag()}; $pair; $pair; $pair; $pair; ${tested()}"))
+        assert(
+            !rewrites(
+                1,
+                "get 0; If; get 0; BrIf 0; i32 1; set 1; Else; i32 0; set 1; End; ${tested()}",
+            ),
+        )
+
+    it("sites inside a site's condition and arms go in the same rebuild"):
+        # Site `x` holds one of its own local in its `then` arm and, before
+        # its condition, one more.
+        site := fn(x: usize, condition: string, arm: string) -> string:
+            "$condition; If; $arm; i32 1; set $x; Else; i32 0; set $x; End; Block; get $x; I32Eqz; BrIf 0; get 0; Drop; End"
+        let mut f = case(1, 3, site(1, "get 0", site(2, "get 0", site(3, "get 0", "get 0; Drop"))))
+        group := ifs(&f)
+        assert(run(&mut f, &group, &Env {}))
+        assert(!text(&f).contains("BrIf"))

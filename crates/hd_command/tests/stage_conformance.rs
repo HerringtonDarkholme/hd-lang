@@ -3,7 +3,7 @@
 //! specification says, not that its output equals the Rust stage's.
 //!
 //! ```sh
-//! HD_SELFHOST=emit HD_CONFORMANCE_ONLY=ref. HD_CONFORMANCE_ENGINE=wasmtime-only \
+//! HD_SELFHOST=opt HD_CONFORMANCE_ONLY=ref. HD_CONFORMANCE_ENGINE=wasmtime-only \
 //!     cargo test -p hd_command --features stage-conformance --test stage_conformance
 //! ```
 //!
@@ -18,10 +18,10 @@ use hd_base::work::{Counter, start, totals};
 mod conformance;
 
 fn main() {
-    // std/process's output-pipe case starts this executable with `--help`,
-    // which a test harness would answer.
-    if std::env::args_os().nth(1).is_some_and(|a| a == "--help") {
-        println!("usage: stage_conformance, configured by HD_CONFORMANCE_* variables");
+    // The process cases run this executable with `--help` as their child.
+    // Without an answer of its own, each child would judge the suite again.
+    if std::env::args().skip(1).any(|arg| arg == "--help") {
+        println!("Judges the ported stages named by HD_SELFHOST with the conformance suite.");
         return;
     }
     if std::env::var_os("HD_SELFHOST").is_none_or(|stages| stages.is_empty()) {
@@ -41,6 +41,9 @@ fn main() {
         of(Counter::StageCalls),
         of(Counter::StageDeclined)
     );
+    for (why, n) in hd_driver::opt_stage::declined() {
+        println!("  {n} declined: {why}");
+    }
     if let Err(why) = judged {
         std::panic::resume_unwind(why);
     }

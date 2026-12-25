@@ -770,7 +770,7 @@ pub fn damage_sweep(from: u32, count: u32, size: usize, ways: u32) -> Damage:
         let .Ok(b) = finished(world, seed, size) else:
             continue
         at := picked(&b, seed)
-        x := b.record(b.a[usize(at._0)])[at._1]
+        x := b.record_at(b.a[usize(at._0)], at._1)
         let mut less = b.clone()
         damage(&mut less, at, false)
         refused := !verified(world, &less).broken.is_empty()
@@ -907,7 +907,7 @@ tests:
             let .Ok(b) = finished(world, seed, 14) else:
                 continue
             at := picked(&b, seed)
-            x := b.record(b.a[usize(at._0)])[at._1]
+            x := b.record_at(b.a[usize(at._0)], at._1)
             # A drop run again finds its place empty, so only the verifier
             # tells; it trusts the exit set, so only a path tells the other.
             let mut more = b.clone()

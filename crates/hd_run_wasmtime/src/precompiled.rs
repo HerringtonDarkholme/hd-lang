@@ -14,6 +14,25 @@ pub(crate) fn engine(jobs: usize, epochs: bool) -> Result<WasmtimeEngine, String
     engine_with(jobs, false, epochs)
 }
 
+/// The engine of the compiler's own stages: a plain run's, without the
+/// program's profiler (`EngineConfig::profiler`).
+pub(crate) fn stage_engine(jobs: usize, metered: bool) -> Result<WasmtimeEngine, String> {
+    let config = EngineConfig {
+        profiler: None,
+        metered,
+        ..release(jobs, false)
+    };
+    engine_of(config, false)
+}
+
+fn release(jobs: usize, epochs: bool) -> EngineConfig {
+    EngineConfig {
+        compilation_jobs: jobs,
+        epochs,
+        ..EngineConfig::pipeline(hd_base::OptLevel::Optimized)
+    }
+}
+
 /// The release engine; `reuse` turns Cranelift's function cache on, which
 /// leaves its compatibility hash, and so the image, unchanged.
 ///
@@ -32,19 +51,10 @@ pub(crate) fn engine_with(
     reuse: bool,
     epochs: bool,
 ) -> Result<WasmtimeEngine, String> {
-    engine_of(jobs, reuse, epochs, false)
+    engine_of(release(jobs, epochs), reuse)
 }
 
-fn engine_of(
-    jobs: usize,
-    reuse: bool,
-    epochs: bool,
-    metered: bool,
-) -> Result<WasmtimeEngine, String> {
-    let mut config = EngineConfig::pipeline(hd_base::OptLevel::Optimized);
-    config.compilation_jobs = jobs;
-    config.epochs = epochs;
-    config.metered = metered;
+fn engine_of(config: EngineConfig, reuse: bool) -> Result<WasmtimeEngine, String> {
     let mut options = crate::engine::wasmtime_config(config);
     options.compiler_inlining(wasmtime::Inlining::No);
     if reuse {
@@ -64,11 +74,9 @@ pub fn precompile_key(epochs: bool) -> Result<Hash128, String> {
     engine(1, epochs).map(|engine| crate::code_cache::salt(&engine.engine))
 }
 
-/// [`precompile_key`] of a stage's image, whose code counts the
-/// instructions it runs when `metered` (`EngineConfig::metered`).
+/// [`precompile_key`] of a compiler stage's image ([`precompile_stage`]).
 pub fn stage_key(metered: bool) -> Result<Hash128, String> {
-    let engine = engine_of(1, false, false, metered)?;
-    Ok(crate::code_cache::salt(&engine.engine))
+    stage_engine(1, metered).map(|engine| crate::code_cache::salt(&engine.engine))
 }
 
 /// Compiles a release image, without the function cache.
@@ -76,9 +84,11 @@ pub fn precompile(wasm: &[u8], jobs: usize, epochs: bool) -> Result<Vec<u8>, Str
     precompile_on(&engine(jobs, epochs)?, wasm, jobs)
 }
 
-/// [`precompile`] for a stage's image, of [`stage_key`]'s choice.
+/// Compiles the image of a compiler stage, which [`crate::Stage::load`]
+/// loads. Its code counts the instructions it runs when `metered`
+/// (`EngineConfig::metered`).
 pub fn precompile_stage(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u8>, String> {
-    precompile_on(&engine_of(jobs, false, false, metered)?, wasm, jobs)
+    precompile_on(&stage_engine(jobs, metered)?, wasm, jobs)
 }
 
 fn precompile_on(engine: &WasmtimeEngine, wasm: &[u8], jobs: usize) -> Result<Vec<u8>, String> {
@@ -125,15 +135,41 @@ pub fn precompile_reusing(
 /// The image must be produced by a compatible native compiler and remain
 /// unchanged while its code is mapped.
 pub unsafe fn load(native: &Native) -> Result<(WasmtimeEngine, Module), String> {
+    // An image is a plain run's, or has epoch checks; wasmtime refuses it
+    // in the other's engine, so the second engine is made only for an
+    // image with them.
+    // SAFETY: the caller's contract.
+    unsafe { load_on(native, &[|| engine(1, false), || engine(1, true)]) }
+}
+
+/// Loads the image of a compiler stage ([`precompile_stage`]).
+///
+/// # Safety
+/// As [`load`].
+pub(crate) unsafe fn load_stage(native: &Native) -> Result<(WasmtimeEngine, Module), String> {
+    // SAFETY: the caller's contract.
+    unsafe {
+        load_on(
+            native,
+            &[|| stage_engine(1, false), || stage_engine(1, true)],
+        )
+    }
+}
+
+/// Loads `native` on the first of `engines` that takes it.
+///
+/// # Safety
+/// As [`load`].
+unsafe fn load_on(
+    native: &Native,
+    engines: &[fn() -> Result<WasmtimeEngine, String>],
+) -> Result<(WasmtimeEngine, Module), String> {
     crate::host::start_clock();
     let _trace = hd_base::trace::span("phase", || "wasmtime deserialize native image".into());
-    // An image is a plain run's, or has epoch checks, or is a stage's that
-    // counts its work; wasmtime refuses it in another's engine, so the
-    // second and third engines are made only for an image with them.
     let mut first = None;
     let mut loaded = None;
-    for (epochs, metered) in [(false, false), (true, false), (false, true)] {
-        let engine = engine_of(1, false, epochs, metered)?;
+    for engine in engines {
+        let engine = engine()?;
         // SAFETY: the caller chose this native-code artifact, or hd produced
         // it. The open handle is the same file that supplied its metadata;
         // build/install publish new files instead of rewriting mapped images.

@@ -1,9 +1,8 @@
-## Constant-result enum matches before inline pricing: a port of
-## `hd_opt::tag_map`. As LLVM `SimplifyCFG`'s `SwitchToLookupTable`, it
-## sinks identical destinations first, then picks a constant, a select, a
-## linear map, a bitmap or a dense table. A plan maps logical variant
-## numbers; a sparse decision never expands past a constant times its
-## cases. The decision's reads stay in order.
+## Constant-result enum matches before inline pricing. As LLVM `SimplifyCFG`'s
+## `SwitchToLookupTable`, it sinks identical destinations first, then picks a
+## constant, a select, a linear map, a bitmap or a dense table. A plan maps
+## logical variant numbers; a sparse decision never expands past a constant
+## times its cases. The decision's reads stay in order.
 ##
 ## Cost: one topology, disjoint decision chains and arm statements, one
 ## rewrite of each parent's list and one reorder.

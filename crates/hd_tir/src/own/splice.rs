@@ -153,11 +153,6 @@ impl Tables {
         u32::try_from(self.edits.len() - 1).expect("edits")
     }
 
-    /// Points operand `at` of instruction `inst` at edit `edit`'s value.
-    pub(crate) fn rewrite(&mut self, inst: u32, at: Loc, edit: u32) {
-        self.rewrites.push((inst, at, edit));
-    }
-
     /// Deletes statement `inst`, which no instruction uses.
     pub(crate) fn remove(&mut self, inst: u32) {
         self.removed.push(inst);

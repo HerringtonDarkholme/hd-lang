@@ -82,21 +82,19 @@
     else
       call $skipped_test
     end
-    local.get $provider0
     local.get $provider0.vtable
     i32.load $heap
-    local.set $provider0
     local.set $provider0.vtable
     local.get $value
-    local.get $provider0.vtable
     local.get $provider0
+    local.get $provider0.vtable
     i32.const 13
     call_indirect $table0 (param i32 i32 i32) (result i32)
-    local.get $provider0.vtable
+    local.get $provider0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $provider0.vtable
+      local.get $provider0
       call $rt:release_ref
     else
       call $skipped_test

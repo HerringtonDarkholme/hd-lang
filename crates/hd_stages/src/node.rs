@@ -10,7 +10,7 @@ mod job;
 mod stages;
 
 pub use job::{NodeChild, spawn};
-pub use stages::NodeStages;
+pub use stages::{NodeStages, keep_host};
 
 include!(concat!(env!("OUT_DIR"), "/host.rs"));
 

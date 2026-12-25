@@ -10,7 +10,7 @@
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i32]" (func $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i32]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert[string, i32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert[string, i32]" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
@@ -235,7 +235,7 @@
       i32.const 65536
       i32.add
       local.set $t6
-      i32.const 904
+      i32.const 904 ;; &bytes[8]
       local.set $alias
       local.get $t7
       if
@@ -342,7 +342,7 @@
       i32.const 0
       local.set $t3
       local.get $stock
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $stock
     end
@@ -399,7 +399,7 @@
       i32.store $heap
     ;; 7 |     _ := stock.get_or_insert("pear", 1)
       local.get $stock
-      call $rt:release_ref
+      call $rt:release_known
     end
   )
 )

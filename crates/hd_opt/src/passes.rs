@@ -16,8 +16,21 @@ use hd_mono::plan::{BodyPlan, Planner, Source};
 use hd_tir::ir::{Body, Callee, Tag};
 use hd_tir::replay::observe;
 
-use crate::sroa::ColdSpill;
 use crate::value_flow::ValueFlow;
+
+/// Which loops may trade a persistent address for scalar locals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColdSpill {
+    Off,
+    On,
+    LowPressure,
+}
+
+impl hd_tir::replay::Put for ColdSpill {
+    fn put(&self, s: &mut hd_tir::replay::Sink<'_>) {
+        s.word(*self as u32);
+    }
+}
 
 /// What a pipeline runs besides suspension lowering, which every
 /// pipeline runs ([`Pipeline::flags`]).

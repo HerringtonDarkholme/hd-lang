@@ -40,7 +40,6 @@ use hd_tir::ir::{
 };
 use hd_types::Ty;
 
-mod mapping;
 mod switch;
 #[cfg(test)]
 mod tests;
@@ -159,17 +158,6 @@ pub fn run(b: &mut Body, copies: &dyn Fn(Ty) -> bool, temp: Symbol) -> Result<bo
     hd_tir::own::reorder(b, &order, &mut Vec::new())?;
     hd_tir::own::compact_labels(b);
     Ok(true)
-}
-
-/// Translate a pure tag mapping through a single-use constructor join.
-/// `no_drop` must exclude counted ownership as well as a user Drop hook.
-pub fn map_returns(
-    b: &mut Body,
-    copies: &dyn Fn(Ty) -> bool,
-    no_drop: &dyn Fn(Ty) -> bool,
-    target: hd_base::WasmTarget,
-) -> bool {
-    mapping::run(b, copies, no_drop, target)
 }
 
 /// The instructions in evaluation order from the body's root: each

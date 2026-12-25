@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $plain (result i32)
@@ -44,7 +44,7 @@
       i32.or
       if
         local.get $count
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     ;; 6 |     fn() -> usize:

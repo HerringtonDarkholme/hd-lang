@@ -88,7 +88,7 @@ pub fn in_place_empty_variants[F < FnMut(u32) -> bool](
     let .Some(vs) = cx.variants(t) else:
         return []
     let mut out: List[bool] = List::with_capacity(vs.len())
-    for fields in &vs:
+    for fields in &*vs:
         let mut empty = true
         for f in fields:
             if counted(*f):

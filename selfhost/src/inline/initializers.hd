@@ -1,8 +1,8 @@
 ## Folds the loads of module initializers and built-once items the copies
-## expose: a port of `hd_opt::inline::initializers`. LLVM's `GlobalOpt`
-## evaluates initializers before `ConstantFoldLoadFromConstPtr` consults
-## them. Here the inliner exposes the constructor, and the static data
-## resolver proves each load. Only an analysis copy changes.
+## expose. LLVM's `GlobalOpt` evaluates initializers before
+## `ConstantFoldLoadFromConstPtr` consults them. Here the inliner exposes the
+## constructor, and the static data resolver proves each load. Only an analysis
+## copy changes.
 ##
 ## Cost: the walk enters each initializer once a run, however many reads
 ## share it, and replays only the direct edges of one done before. So it is

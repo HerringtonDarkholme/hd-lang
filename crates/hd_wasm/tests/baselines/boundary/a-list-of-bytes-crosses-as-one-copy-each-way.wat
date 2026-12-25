@@ -210,32 +210,27 @@
     global.set $stack
     local.get $t5
   )
-  (func $rt:dec (param $t1 i32) (result i32 i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t8 i32) (local $t7 i32) (local $t9 i32)
+  (func $rt:dec (param $t0 i32) (result i32 i32 i32 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t8 i32) (local $t7 i32) (local $t9 i32) (local $t10 i32)
     ;; (no span)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
+    local.get $t0
+    call $rt:leb_get
+    local.set $t0
+    local.set $t1
+    local.get $t1
+    i64.const 4294967295
+    i64.gt_u
     if
-      call $rt:panic'1
+      call $rt:panic'2
       unreachable
     end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
     local.get $t1
-    call $rt:leb_get
-    local.set $t1
     i32.wrap_i64
     local.set $t2
     local.get $t2
     memory.size $buf
     i32.const 16
     i32.shl
-    local.get $t1
+    local.get $t0
     i32.sub
     i32.gt_u
     if
@@ -248,13 +243,13 @@
     call $room
     local.set $t3
     local.get $t3
-    local.get $t1
+    local.get $t0
     local.get $t2
     call $rt:memory_copy/1/0
-    local.get $t1
+    local.get $t0
     local.get $t2
     i32.add
-    local.set $t1
+    local.set $t0
     local.get $t3
     local.get $t2
     call $"run_of_room[u8]"
@@ -267,38 +262,52 @@
     local.set $t2
     local.set $t7
     local.set $t8
-    local.get $t0
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t9
+    global.set $stack
+    local.get $t9
     i64.const 0
     i64.store $heap
-    local.get $t0
+    local.get $t9
     i32.const 8
     i32.add
-    local.set $t9
-    local.get $t9
+    local.set $t10
+    local.get $t10
     local.get $t8
     i32.store $heap
-    local.get $t9
+    local.get $t10
     local.get $t7
     i32.store $heap offset=4
-    local.get $t9
+    local.get $t10
     local.get $t2
     i32.store $heap offset=8
-    local.get $t9
+    local.get $t10
     local.get $t6
     local.get $t5
     local.get $t4
     local.get $t3
     call $"impl[T] FromListLiteral[T] for List[T].literal_extend_run[u8]"
-    local.get $t9
+    local.get $t10
     i32.load $heap
-    local.get $t9
+    local.get $t10
     i32.load $heap offset=4
-    local.get $t9
+    local.get $t10
     i32.load $heap offset=8
-    local.get $t0
+    local.get $t9
     i32.const 24
     i32.add
     global.set $stack
-    local.get $t1
+    local.get $t0
   )
 )

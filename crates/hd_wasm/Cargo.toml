@@ -18,9 +18,6 @@ checked-report = []
 # What `tests/unit` reaches inside the backend, and the work counters its
 # cost tests read; the dev-dependency on itself below turns it on.
 testing = []
-# The decision ledger (`src/ledger.rs`, `tools/tasks/ledger.hd`): counts each
-# emitter decision as it fires. Off in every shipped, web and test build.
-ledger = []
 
 [dependencies]
 hd_base = { workspace = true }
@@ -33,12 +30,6 @@ hd_layout = { workspace = true }
 hd_host_abi = { workspace = true }
 hd_sched = { workspace = true }
 wasm-encoder = { version = "0.261.0", default-features = false, features = ["std"] }
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-hashbrown = { version = "0.17.1", default-features = false }
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-hashbrown = { version = "0.17.1", default-features = false, features = ["inline-more"] }
 
 [dev-dependencies]
 hd_wasm = { path = ".", features = ["testing"] }

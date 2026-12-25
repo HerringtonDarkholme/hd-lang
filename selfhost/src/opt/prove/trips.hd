@@ -301,7 +301,7 @@ pub fn exact(p: &Facts, l: u32, bits: u32) -> Trip?:
     exit := match &route:
         .Some(r) => r.exit_arm
         .None =>
-            b.record(b.b[usize(ind.test)]).get(if ind.outcome: 1usize else: 0usize).unwrap_or(NONE)
+            b.record_get(b.b[usize(ind.test)], if ind.outcome: 1usize else: 0usize).unwrap_or(NONE)
     let mut reads: List[(u32, u32)] = []
     for i in &own:
         p.scan(1)

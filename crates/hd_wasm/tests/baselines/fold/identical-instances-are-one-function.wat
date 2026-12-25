@@ -35,6 +35,7 @@
         end
       end
     end
+    ;; (no span)
     local.get $t0
     i32.add
   )

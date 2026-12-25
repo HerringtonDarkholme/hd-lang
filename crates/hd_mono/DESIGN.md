@@ -423,7 +423,7 @@ pipeline runs the passes (§12.6).
    10x) guards how slow dev code may get.
 
 **Budgets.** `hd_opt::inline` prices each site's copy by the Wasm it
-lowers to (`hd_wasm::cost`) against LLVM's thresholds scaled to Wasm
+lowers to (`selfhost/src/program/cost.hd`) against LLVM's thresholds scaled to Wasm
 (`INLINE_THRESHOLD`, `HINT_THRESHOLD`, `LOCALLY_HOT_THRESHOLD`,
 `COLD_SITE_THRESHOLD`, `OPT_SIZE_THRESHOLD`), with at most four copy
 rounds; a wasmtime build's derived methods take `.Auto`, the hinted
@@ -799,7 +799,7 @@ There are no variadic generics. Tuples are ordinary types:
 
 `Link` folds two functions whose bodies would encode to
 the same bytes, as a linker's safe identical-code folding does
-(`crates/hd_wasm/src/module/fold.rs`). Every reference to the other then
+(`selfhost/src/link/fold.hd`). Every reference to the other then
 names the representative.
 
 **Where equal bodies come from.** Each instance is emitted with exact

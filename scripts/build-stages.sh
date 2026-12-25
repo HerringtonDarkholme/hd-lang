@@ -7,9 +7,12 @@
 #   NAME.wasm    the module, which runs on V8 and on Wasmtime
 #   NAME.inputs  stage0's pin and the inputs it was built from, which
 #                crates/hd_stages/build.rs compares with the checkout
+# and for a line with `of`, NAME.columns in place of the module: what
+# src/bin/columns.hd writes of the files after `of`.
 #
 # cost: one read of each input; a stage whose inputs are those of its module
-# builds nothing, and stage0 is not asked for.
+# builds nothing, and stage0 is not asked for. An edit of std lexes all of it
+# again, 0.2 s.
 set -euo pipefail
 root="$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)"
 [[ $# -eq 0 ]] || { echo "build-stages.sh: it takes no arguments" >&2; exit 1; }
@@ -22,10 +25,15 @@ hd=
 while read -r name inputs; do
   [[ "$name" == *: ]] || continue
   name="${name%:}"
+  entry="src/bin/${name}_stage.hd" made="$name.wasm" texts=
+  if [[ "$inputs" == *" of "* ]]; then
+    entry=src/bin/columns.hd made="$name.columns"
+    # shellcheck disable=SC2086 # the folders are words
+    texts="$(cd "$root" && find ${inputs##* of } -type f -name '*.hd' | LC_ALL=C sort)"
+    inputs="${inputs%% of *}"
+  fi
   # shellcheck disable=SC2086 # the inputs are words
-  found="$(printf '%s\n' $inputs | grep -v =)"
-  # shellcheck disable=SC2086
-  swaps="$(printf '%s\n' $inputs | grep = || true)"
+  found="$(printf '%s\n' $inputs | grep -v =)" swaps="$(printf '%s\n' $inputs | grep = || true)"
   # shellcheck disable=SC2086
   files="$(find $found -type f | LC_ALL=C sort)"
   record="$(mktemp "$out/.$name-XXXXXX")"
@@ -33,8 +41,12 @@ while read -r name inputs; do
     printf '== %s\n' "$file"
     cat "$file"
   done > "$record"
+  for text in $texts; do
+    printf '== %s\n' "$text"
+    cat "$root/$text"
+  done >> "$record"
   for swap in $swaps; do printf '== %s\n' "$swap"; done >> "$record"
-  if [[ -f "$out/$name.wasm" ]] && cmp -s "$record" "$out/$name.inputs"; then
+  if [[ -f "$out/$made" ]] && cmp -s "$record" "$out/$name.inputs"; then
     # Kept as it was, so its time does not change and cargo rebuilds nothing.
     mv "$record" "$out/.$name-last"
     continue
@@ -51,10 +63,17 @@ while read -r name inputs; do
   # Its manifest names no executable, since most of their modules are absent.
   awk '/^\[/ { skip = /^\[\[executable\]\]/ } !skip' hd.toml > "$package/hd.toml"
   [[ -n "$hd" ]] || hd="$(bash "$root/scripts/stage0.sh")"
-  echo "build-stages.sh: building the $name stage" >&2
+  echo "build-stages.sh: building $made" >&2
   # V8's build: a module for Wasmtime may use wide arithmetic, which V8 lacks.
-  (cd "$package" && HD_CACHE="$out/cache" "$hd" build --release --engine node --format wasm "src/bin/${name}_stage.hd")
+  (cd "$package" && HD_CACHE="$out/cache" "$hd" build --release --engine node --format wasm "$entry")
+  module="$package/build/release/files/$(basename "$entry" .hd).wasm"
+  if [[ -n "$texts" ]]; then
+    # From the root, so each path is the one its reader looks for.
+    # shellcheck disable=SC2086 # the paths are words
+    (cd "$root" && HD_CACHE="$out/cache" "$hd" --engine wasmtime "$module" -- "target/stages/.$made" $texts)
+    module="$out/.$made"
+  fi
   # The record last: a run that stops between the two builds again.
-  mv "$package/build/release/files/${name}_stage.wasm" "$out/$name.wasm"
+  mv "$module" "$out/$made"
   mv "$record" "$out/$name.inputs"
 done < <(tr -d '\r' < STAGES)

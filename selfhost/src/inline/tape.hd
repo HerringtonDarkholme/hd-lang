@@ -1,6 +1,5 @@
-## The inliner on its recordings (`hd_opt::inline::tape`): the program, the
-## backend's prices and the passes other modules own, answered from one
-## recorded run.
+## The inliner on its recordings: the program, the backend's prices and the
+## passes other modules own, answered from one recorded run.
 ##
 ## A question about the program is found by its arguments, and a pass that
 ## changes a body by the body it was given, so the port may ask them in any

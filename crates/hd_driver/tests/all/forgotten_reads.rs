@@ -139,6 +139,15 @@ fn edit(kind: ReadKind) -> Option<Edit> {
             include_str!("programs/forgotten_reads/body_decls_main.hd"),
             "own/main/main",
         ),
+        // `at` starts to pass the loan of an element to its caller.
+        ReadKind::LoanGuard => inlined(
+            [
+                include_str!("programs/forgotten_reads/guard_field.hd"),
+                include_str!("programs/forgotten_reads/guard_element.hd"),
+            ],
+            include_str!("programs/forgotten_reads/guard_main.hd"),
+            "own/main/main",
+        ),
         // The exclusive copy's mask moves with the lent bit, the `lent`
         // entry is read with it, and a `read` entry is a recursive
         // component's own.

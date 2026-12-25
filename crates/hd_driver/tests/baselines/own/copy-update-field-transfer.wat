@@ -138,7 +138,6 @@
   )
   (func $update (param $r.name.0 i32) (param $r.name.1 i32) (param $r.tags.buffer.ptr i32) (param $r.tags.buffer.capacity i32) (param $r.tags.len i32) (param $name.0 i32) (param $name.1 i32) (result i32 i32 i32 i32 i32)
     ;; 11 |     Rec { ...r, name }
-    i32.const 0
     local.get $r.name.0
     global.get $heap_floor
     i32.ge_u
@@ -146,7 +145,6 @@
       local.get $r.name.0
       call $rt:release_ref
     end
-    drop
     local.get $name.0
     local.get $name.1
     local.get $r.tags.buffer.ptr

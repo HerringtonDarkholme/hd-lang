@@ -30,6 +30,10 @@ pub struct EngineConfig {
     /// an engine of the same choice: it is part of the engine's key and of
     /// wasmtime's compatibility hash, which keys every image.
     pub epochs: bool,
+    /// What native symbols the program's code is registered with. A stage
+    /// of the compiler registers none ([`crate::Stage`]): `HD_PROFILE` asks
+    /// about the program, and a host may have no such profiler.
+    pub profiler: Option<hd_run::NativeProfiler>,
     /// Whether compiled code counts the instructions it runs
     /// (`Config::consume_fuel`), so that a stage's work can be reported
     /// (`HD_WORK`'s `stage_fuel`). It is part of the same hash.
@@ -61,6 +65,7 @@ impl EngineConfig {
             // frames grow, so deep recursion costs nothing until it runs.
             max_wasm_stack: 16 << 20,
             epochs: true,
+            profiler: hd_run::NativeProfiler::from_env(),
             metered: false,
         }
     }
@@ -329,7 +334,7 @@ fn host_of(setup: &HostSetup, io: HostIo) -> Host {
     )
 }
 
-/// Wasmtime settings, plus native symbol registration when `HD_PROFILE` selects it.
+/// Wasmtime settings, plus the native symbol registration `config` selects.
 #[must_use]
 pub fn wasmtime_config(config: EngineConfig) -> wasmtime::Config {
     let mut c = wasmtime::Config::new();
@@ -375,7 +380,7 @@ pub fn wasmtime_config(config: EngineConfig) -> wasmtime::Config {
             OptLevel::None => wasmtime::OptLevel::None,
             OptLevel::Speed => wasmtime::OptLevel::Speed,
         });
-    if let Some(profiler) = hd_run::NativeProfiler::from_env() {
+    if let Some(profiler) = config.profiler {
         c.profiler(match profiler {
             hd_run::NativeProfiler::PerfMap => wasmtime::ProfilingStrategy::PerfMap,
             hd_run::NativeProfiler::JitDump => wasmtime::ProfilingStrategy::JitDump,

@@ -1,12 +1,12 @@
-## The views of the syntax stage, as the Rust stage prints them for a
-## whole file: `hd_testkit::stages::whole_view` in
-## `crates/hd_testkit/src/stages.rs` is the reference.
+## The views of the syntax stage for a whole file, as
+## `hd_testkit::stages::whole_view` (`crates/hd_testkit/src/stages.rs`)
+## prints them from the columns of the stage that the last release built.
 ##
 ## - `tokens`: each token with bytes, its kind's name and its text.
 ## - `lexed`: every column of the lexer's [`TokenBuf`] and every
 ##   diagnostic with its fixes, one record per line.
-## - `skim`: the header skeleton (`hd_syntax::skim`), its hashes, code
-##   lines, bodies and `use` lines; the harness renders the Rust side.
+## - `skim`: the header skeleton, its hashes, code lines, bodies and `use`
+##   lines.
 use pkg.syntax.lexer.{Lexed, NONE, lex}
 use pkg.syntax.token.NAMES
 use pkg.syntax.skim.{render, skim_lexed}

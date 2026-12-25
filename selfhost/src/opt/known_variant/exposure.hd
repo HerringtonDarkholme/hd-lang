@@ -1,11 +1,10 @@
-## Whether a local may change behind a name other than its own
-## (`hd_opt::known_variant::exposure`): a closure captures it, a `&mut` of
-## it is taken, or a `&` of it escapes. A `&` lets the program write
-## nothing (`types.mut.no-upgrade.v2`), but std writes a `std.sync`
-## atomic's or lock's state through one, so a reference that reaches a
-## call, a return, a capture or a store into memory exposes its local. One
-## that only local copies and the tuples and structs holding it carry to
-## loads does not.
+## Whether a local may change behind a name other than its own: a closure
+## captures it, a `&mut` of it is taken, or a `&` of it escapes. A `&` lets the
+## program write nothing (`types.mut.no-upgrade.v2`), but std writes a
+## `std.sync` atomic's or lock's state through one, so a reference that reaches
+## a call, a return, a capture or a store into memory exposes its local. One
+## that only local copies and the tuples and structs holding it carry to loads
+## does not.
 ##
 ## This is LLVM's `CaptureTracking`, with the copies of a reference as one
 ## class of a union-find over the values and the locals, since TIR locals

@@ -6,14 +6,14 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "hd:Vault/keep" (func $hd:Vault/keep (param i32) (result i32)))
   (import "fixture" "rt:leb_put" (func $rt:leb_put (param i32 i64) (result i32)))
-  (import "fixture" "impl[T] AsSpan[T] for List[T].span_base[Token]" (func $"impl[T] AsSpan[T] for List[T].span_base[Token]" (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].len[Token]" (func $"impl[T] List[T].len[Token]" (param i32) (result i32)))
   (import "fixture" "rt:leb_get" (func $rt:leb_get (param i32) (result i64 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "run_of_room[Token]" (func $"run_of_room[Token]" (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_extend_run[Token]" (func $"impl[T] FromListLiteral[T] for List[T].literal_extend_run[Token]" (param i32 i32 i32 i32 i32)))
+  (import "fixture" "impl[T] AsSpan[T] for List[T].span_base[Token]" (func $"impl[T] AsSpan[T] for List[T].span_base[Token]" (param i32) (result i32)))
+  (import "fixture" "impl[T] List[T].len[Token]" (func $"impl[T] List[T].len[Token]" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -146,23 +146,6 @@
     local.get $t4
     call $rt:release_spilled
   )
-  (func $rt:enc'2 (param $t2 i32) (param $t0 i32) (result i32) (local $t1 i64)
-    ;; (no span)
-    local.get $t0
-    i64.extend_i32_s
-    local.set $t1
-    local.get $t2
-    local.get $t1
-    i64.const 1
-    i64.shl
-    local.get $t1
-    i64.const 63
-    i64.shr_s
-    i64.xor
-    call $rt:leb_put
-    local.set $t2
-    local.get $t2
-  )
   (func $rt:enc'1 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32)
     ;; (no span)
     local.get $t0
@@ -191,7 +174,227 @@
     end
     local.get $t0
   )
-  (func $rt:enc'3 (param $t5 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t6 i32)
+  (func $rt:dec'1 (param $t0 i32) (result i32 i32 i32 i32 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32)
+    ;; (no span)
+    local.get $t0
+    call $rt:leb_get
+    local.set $t0
+    local.set $t1
+    local.get $t1
+    i64.const 2
+    i64.ge_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t1
+    i32.wrap_i64
+    local.set $t2
+    local.get $t1
+    i64.const 0
+    i64.eq
+    if
+      local.get $t0
+      call $rt:dec'2
+      local.set $t0
+      local.set $t3
+    end
+    local.get $t1
+    i64.const 1
+    i64.eq
+    if
+      local.get $t0
+      call $rt:dec'3
+      local.set $t0
+      local.set $t4
+      local.set $t5
+      local.set $t3
+    end
+    local.get $t2
+    local.get $t3
+    local.get $t5
+    local.get $t4
+    local.get $t0
+  )
+  (func $rt:dec'2 (param $t0 i32) (result i32 i32) (local $t1 i64)
+    ;; (no span)
+    local.get $t0
+    call $rt:leb_get
+    local.set $t0
+    local.set $t1
+    local.get $t1
+    i64.const 1
+    i64.shr_u
+    i64.const 0
+    local.get $t1
+    i64.const 1
+    i64.and
+    i64.sub
+    i64.xor
+    local.set $t1
+    local.get $t1
+    i64.const 32
+    i64.shl
+    i64.const 32
+    i64.shr_s
+    local.get $t1
+    i64.ne
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    local.get $t1
+    i32.wrap_i64
+    local.get $t0
+  )
+  (func $rt:dec'3 (param $t0 i32) (result i32 i32 i32 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t10 i32)
+    ;; (no span)
+    local.get $t0
+    call $rt:leb_get
+    local.set $t0
+    local.set $t1
+    local.get $t1
+    i64.const 4294967295
+    i64.gt_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t1
+    i32.wrap_i64
+    local.set $t2
+    local.get $t2
+    memory.size $buf
+    i32.const 16
+    i32.shl
+    local.get $t0
+    i32.sub
+    i32.gt_u
+    if
+      call $rt:panic'2
+      unreachable
+    end
+    local.get $t2
+    i32.const 16
+    i32.const 4
+    call $room
+    local.set $t3
+    local.get $t3
+    local.set $t4
+    block
+      loop
+        local.get $t5
+        local.get $t2
+        i32.ge_u
+        br_if 1
+        local.get $t0
+        call $rt:dec'1
+        local.set $t0
+        local.set $t6
+        local.set $t7
+        local.set $t8
+        local.set $t9
+        local.get $t4
+        local.get $t9
+        i32.store $heap
+        local.get $t4
+        local.get $t8
+        i32.store $heap offset=4
+        local.get $t4
+        local.get $t7
+        i32.store $heap offset=8
+        local.get $t4
+        local.get $t6
+        i32.store $heap offset=12
+        local.get $t4
+        i32.const 16
+        i32.add
+        local.set $t4
+        local.get $t5
+        i32.const 1
+        i32.add
+        local.set $t5
+        br 0
+      end
+    end
+    local.get $t3
+    local.get $t2
+    call $"run_of_room[Token]"
+    local.set $t5
+    local.set $t3
+    local.set $t4
+    local.set $t6
+    local.get $t2
+    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Token]"
+    local.set $t2
+    local.set $t7
+    local.set $t8
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t9
+    global.set $stack
+    local.get $t9
+    i64.const 0
+    i64.store $heap
+    local.get $t9
+    i32.const 8
+    i32.add
+    local.set $t10
+    local.get $t10
+    local.get $t8
+    i32.store $heap
+    local.get $t10
+    local.get $t7
+    i32.store $heap offset=4
+    local.get $t10
+    local.get $t2
+    i32.store $heap offset=8
+    local.get $t10
+    local.get $t6
+    local.get $t4
+    local.get $t3
+    local.get $t5
+    call $"impl[T] FromListLiteral[T] for List[T].literal_extend_run[Token]"
+    local.get $t10
+    i32.load $heap
+    local.get $t10
+    i32.load $heap offset=4
+    local.get $t10
+    i32.load $heap offset=8
+    local.get $t9
+    i32.const 24
+    i32.add
+    global.set $stack
+    local.get $t0
+  )
+  (func $rt:enc'2 (param $t2 i32) (param $t0 i32) (result i32) (local $t1 i64)
+    ;; (no span)
+    local.get $t0
+    i64.extend_i32_s
+    local.set $t1
+    local.get $t2
+    local.get $t1
+    i64.const 1
+    i64.shl
+    local.get $t1
+    i64.const 63
+    i64.shr_s
+    i64.xor
+    call $rt:leb_put
+    local.set $t2
+    local.get $t2
+  )
+  (func $rt:enc'3 (param $t5 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -236,9 +439,8 @@
     local.set $t5
     block
       loop
-        local.get $t6
         local.get $t3
-        i32.ge_u
+        i32.eqz
         br_if 1
         local.get $t5
         local.get $t2
@@ -255,10 +457,10 @@
         i32.const 16
         i32.add
         local.set $t2
-        local.get $t6
+        local.get $t3
         i32.const 1
-        i32.add
-        local.set $t6
+        i32.sub
+        local.set $t3
         br 0
       end
     end
@@ -267,197 +469,5 @@
     i32.add
     global.set $stack
     local.get $t5
-  )
-  (func $rt:dec'2 (param $t0 i32) (result i32 i32) (local $t1 i64)
-    ;; (no span)
-    local.get $t0
-    call $rt:leb_get
-    local.set $t0
-    local.set $t1
-    local.get $t1
-    i64.const 1
-    i64.shr_u
-    i64.const 0
-    local.get $t1
-    i64.const 1
-    i64.and
-    i64.sub
-    i64.xor
-    local.set $t1
-    local.get $t1
-    i64.const 32
-    i64.shl
-    i64.const 32
-    i64.shr_s
-    local.get $t1
-    i64.ne
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    local.get $t1
-    i32.wrap_i64
-    local.get $t0
-  )
-  (func $rt:dec'1 (param $t0 i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32)
-    ;; (no span)
-    local.get $t0
-    call $rt:leb_get
-    local.set $t0
-    i32.wrap_i64
-    local.set $t1
-    local.get $t1
-    i32.const 2
-    i32.ge_u
-    if
-      call $rt:panic'3
-      unreachable
-    end
-    local.get $t1
-    i32.const 0
-    i32.eq
-    if
-      local.get $t0
-      call $rt:dec'2
-      local.set $t0
-      local.set $t2
-    end
-    local.get $t1
-    i32.const 1
-    i32.eq
-    if
-      local.get $t0
-      call $rt:dec'3
-      local.set $t0
-      local.set $t3
-      local.set $t4
-      local.set $t2
-    end
-    local.get $t1
-    local.get $t2
-    local.get $t4
-    local.get $t3
-    local.get $t0
-  )
-  (func $rt:dec'3 (param $t1 i32) (result i32 i32 i32 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32)
-    ;; (no span)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t1
-    call $rt:leb_get
-    local.set $t1
-    i32.wrap_i64
-    local.set $t2
-    local.get $t2
-    memory.size $buf
-    i32.const 16
-    i32.shl
-    local.get $t1
-    i32.sub
-    i32.gt_u
-    if
-      call $rt:panic'3
-      unreachable
-    end
-    local.get $t2
-    i32.const 16
-    i32.const 4
-    call $room
-    local.set $t3
-    local.get $t3
-    local.set $t4
-    block
-      loop
-        local.get $t5
-        local.get $t2
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        call $rt:dec'1
-        local.set $t1
-        local.set $t6
-        local.set $t7
-        local.set $t8
-        local.set $t9
-        local.get $t4
-        local.get $t9
-        i32.store $heap
-        local.get $t4
-        local.get $t8
-        i32.store $heap offset=4
-        local.get $t4
-        local.get $t7
-        i32.store $heap offset=8
-        local.get $t4
-        local.get $t6
-        i32.store $heap offset=12
-        local.get $t4
-        i32.const 16
-        i32.add
-        local.set $t4
-        local.get $t5
-        i32.const 1
-        i32.add
-        local.set $t5
-        br 0
-      end
-    end
-    local.get $t3
-    local.get $t2
-    call $"run_of_room[Token]"
-    local.set $t5
-    local.set $t3
-    local.set $t4
-    local.set $t6
-    local.get $t2
-    call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[Token]"
-    local.set $t2
-    local.set $t7
-    local.set $t8
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.set $t9
-    local.get $t9
-    local.get $t8
-    i32.store $heap
-    local.get $t9
-    local.get $t7
-    i32.store $heap offset=4
-    local.get $t9
-    local.get $t2
-    i32.store $heap offset=8
-    local.get $t9
-    local.get $t6
-    local.get $t4
-    local.get $t3
-    local.get $t5
-    call $"impl[T] FromListLiteral[T] for List[T].literal_extend_run[Token]"
-    local.get $t9
-    i32.load $heap
-    local.get $t9
-    i32.load $heap offset=4
-    local.get $t9
-    i32.load $heap offset=8
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
-    local.get $t1
   )
 )

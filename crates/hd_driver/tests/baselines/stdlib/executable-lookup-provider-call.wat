@@ -472,7 +472,42 @@
     call $retain
     local.get $t0
   )
-  (func $rt:hd:Process/which.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32)
+  (func $rt:frame_ensure (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
+    ;; 7 |     _ := which!("hd")
+    local.get $t0
+    i32.eqz
+    if
+      call $rt:frame
+      local.set $t0
+      local.get $t0
+      local.get $t0
+      i32.load $heap offset=12
+      i32.const 128
+      i32.or
+      i32.store $heap offset=12
+      local.get $t0
+      i32.const 24
+      i32.add
+      local.get $t1
+      i64.load $heap align=1
+      i64.store $heap align=1
+      i32.const 1
+      local.set $t2
+    end
+    local.get $t3
+    local.get $t2
+    i32.and
+    if
+      local.get $t0
+      i32.load $heap offset=24
+      call $retain
+      i32.const 0
+      local.set $t2
+    end
+    local.get $t0
+    local.get $t2
+  )
+  (func $rt:hd:Process/which.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
     if
@@ -530,8 +565,6 @@
       local.get $t1
       call $hd:Process/which.start
       local.set $t1
-      local.set $t3
-      local.get $t3
       if
         local.get $t0
         local.get $t1
@@ -617,41 +650,6 @@
       i32.store $heap offset=12
     end
   )
-  (func $rt:frame_ensure (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
-    ;; 7 |     _ := which!("hd")
-    local.get $t0
-    i32.eqz
-    if
-      call $rt:frame
-      local.set $t0
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 24
-      i32.add
-      local.get $t1
-      i64.load $heap align=1
-      i64.store $heap align=1
-      i32.const 1
-      local.set $t2
-    end
-    local.get $t3
-    local.get $t2
-    i32.and
-    if
-      local.get $t0
-      i32.load $heap offset=24
-      call $retain
-      i32.const 0
-      local.set $t2
-    end
-    local.get $t0
-    local.get $t2
-  )
 )
 == @build: release checked program
 (module
@@ -667,13 +665,13 @@
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "marking" (func $marking (result i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:to_buf" (func $rt:to_buf (param i32 i32) (result i32)))
   (import "fixture" "hd:Process/which.start" (func $hd:Process/which.start (param i32) (result i32 i32)))
   (import "fixture" "rt:wake_register" (func $rt:wake_register (param i32)))
   (import "fixture" "rt:wake_take" (func $rt:wake_take (param i32) (result i32)))
   (import "fixture" "hd:Process/which.finish" (func $hd:Process/which.finish (param i32) (result i32)))
   (import "fixture" "rt:dec" (func $rt:dec (param i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -1102,6 +1100,40 @@
     i32.store $heap offset=28
     local.get $t0
   )
+  (func $rt:frame_ensure (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
+    ;; 7 |     _ := which!("hd")
+    local.get $t0
+    i32.eqz
+    if
+      call $rt:frame
+      local.tee $t0
+      local.get $t0
+      i32.load $heap offset=12
+      i32.const 128
+      i32.or
+      i32.store $heap offset=12
+      local.get $t0
+      i32.const 24
+      i32.add
+      local.get $t1
+      i64.load $heap align=1
+      i64.store $heap align=1
+      i32.const 1
+      local.set $t2
+    end
+    local.get $t3
+    local.get $t2
+    i32.and
+    if
+      local.get $t0
+      i32.load $heap offset=24
+      call $retain
+      i32.const 0
+      local.set $t2
+    end
+    local.get $t0
+    local.get $t2
+  )
   (func $rt:hd:Process/which.poll (param $t0 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
@@ -1241,39 +1273,5 @@
       i32.or
       i32.store $heap offset=12
     end
-  )
-  (func $rt:frame_ensure (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)
-    ;; 7 |     _ := which!("hd")
-    local.get $t0
-    i32.eqz
-    if
-      call $rt:frame
-      local.tee $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 128
-      i32.or
-      i32.store $heap offset=12
-      local.get $t0
-      i32.const 24
-      i32.add
-      local.get $t1
-      i64.load $heap align=1
-      i64.store $heap align=1
-      i32.const 1
-      local.set $t2
-    end
-    local.get $t3
-    local.get $t2
-    i32.and
-    if
-      local.get $t0
-      i32.load $heap offset=24
-      call $retain
-      i32.const 0
-      local.set $t2
-    end
-    local.get $t0
-    local.get $t2
   )
 )

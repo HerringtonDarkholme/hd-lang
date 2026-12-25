@@ -1,7 +1,6 @@
-## A function's frame of slots on the local stack: a port of
-## `locals_frame` in `crates/hd_wasm/src/wide.rs`. The entry checks the
-## bytes left before it takes them, and every way out of the function gives
-## them back, as LLVM's prologue and epilogue insertion does for wasm's
+## A function's frame of slots on the local stack. The entry checks the bytes
+## left before it takes them, and every way out of the function gives them
+## back, as LLVM's prologue and epilogue insertion does for wasm's
 ## `__stack_pointer`.
 ##
 ## Cost: one pass over the body, plus the labels of its table branches.
@@ -10,14 +9,15 @@ use pkg.emit.op
 use pkg.emit.op.{Op, plain, with}
 use pkg.emit.sym.{Global, Helper, Sym}
 use pkg.emit.unit.{Ins, Site}
+use pkg.wasm_opt.ins.remap
 
 let EXHAUSTED: string = ("stack-exhausted: the call stack ran out; check for recursion that never ends")
 
 fn one(code: u8, a: u32) -> Ins:
     .Op(with(code, u64(a)))
 
-## The code that takes `size` bytes of the local stack and leaves their
-## address in local `base` (`wide::frame_enter`).
+## The code that takes `size` bytes of the local stack and leaves their address
+## in local `base`.
 fn enter(code: &mut Code, base: u32, size: u32) -> List[Ins]:
     top := code.global(.Stack)
     limit := code.global(.StackLimit)
@@ -44,7 +44,8 @@ fn enter(code: &mut Code, base: u32, size: u32) -> List[Ins]:
 
 ## Takes `size` bytes of the local stack here, their address in `base`.
 pub fn take(code: &mut Code, base: u32, size: u32) -> void:
-    code.f.body.extend(enter(code, base, size))
+    for ins in &enter(code, base, size):
+        code.push(ins.clone())
 
 ## Gives back the `size` bytes at `base` that [`take`] took.
 pub fn give(code: &mut Code, base: u32, size: u32) -> void:
@@ -57,6 +58,8 @@ pub fn give(code: &mut Code, base: u32, size: u32) -> void:
 ## holds.
 pub fn reserve(code: &mut Code, base: u32, size: u32) -> void:
     let mut out = enter(code, base, size)
+    let mut origins = remap(&code.f)
+    origins.repeat(code.f.origin_root, out.len())
     top := code.global(.Stack)
     wide := code.f.memory64
     selector := code.local(I32)
@@ -67,9 +70,12 @@ pub fn reserve(code: &mut Code, base: u32, size: u32) -> void:
         .GlobalSet(top),
     ]
     let depth: u64 = 0
-    for ins in &code.f.body:
+    for at in 0..code.f.body.len():
+        ins := &code.f.body[at]
+        before := out.len()
         let .Op(o) = ins else:
             out.push(ins.clone())
+            origins.copy(at, at + 1)
             continue
         c := o.code
         if c == op.BLOCK || c == op.LOOP || c == op.IF:
@@ -87,8 +93,11 @@ pub fn reserve(code: &mut Code, base: u32, size: u32) -> void:
         else if c == op.BR_TABLE:
             leaving(&mut out, &code.f.labels[usize(o.a)], &o, depth, selector, &restore)
         out.push(ins.clone())
+        origins.merged(at, at + 1, out.len() - before)
+    origins.repeat(code.f.origin_root, restore.len())
     out.extend(restore)
     code.f.body = out
+    origins.finish(&mut code.f)
 
 fn give_back(out: &mut List[Ins], restore: &List[Ins]) -> void:
     out.push(.Op(with(op.IF, 0)))

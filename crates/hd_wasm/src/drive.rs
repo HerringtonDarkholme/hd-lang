@@ -67,7 +67,7 @@ pub fn block_on_of(b: &Body, topo: &Topology, calls: &HashMap<u32, Target>, c: u
                 Tag::Block => {}
                 // A loan's statements run no program code; a fused drive
                 // runs the closes between the call and its `block_on` first
-                // (`Em::call_known_drive`), so the cold call's argument loans
+                // (`selfhost/src/emit/drive.hd`), so the cold call's argument loans
                 // end before the drive, as without fusion.
                 Tag::Release
                 | Tag::FlagSet

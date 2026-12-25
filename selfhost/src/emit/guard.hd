@@ -44,7 +44,7 @@ impl Guards:
             i := usize(*v)
             t := b.tags[i]
             next := if t == tag.PRIM && b.a[i] == tag.P_NOT:
-                x := at(&f, b.record(b.b[i]).first().unwrap_or(NONE))
+                x := at(&f, b.record_first(b.b[i]).unwrap_or(NONE))
                 Implies { on_true: x.on_false, on_false: x.on_true }
             else if t == tag.BLOCK:
                 at(&f, b.b[i])

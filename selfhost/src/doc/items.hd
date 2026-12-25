@@ -102,8 +102,8 @@ impl Draft:
         Draft { sig: head, text }
 
     fn done(self) -> Signature:
-        # Read whole, since v0.0.14 cannot lend a pointer that a wide value
-        # holds.
+        # Not `self.text.build()`: hd 0.0.14 panics where a large value lends
+        # the pointer in its field.
         text := self.text
         let mut sig = self.sig
         sig.text = text.build()

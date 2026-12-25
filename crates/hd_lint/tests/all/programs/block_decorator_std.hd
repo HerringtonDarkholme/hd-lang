@@ -1,8 +1,0 @@
-use std.meta.Structure
-
-struct Hidden:
-    id: i64
-
-@"internal"
-impl Hidden by Structure:
-    id += ["key"]

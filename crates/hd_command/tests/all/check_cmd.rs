@@ -94,27 +94,48 @@ fn an_unwritable_cache_warns_once_and_the_check_succeeds() {
     assert!(r.err.contains("check result: ok."), "{}", r.err);
 }
 
-/// A report whose words come from a program needs no place to keep that
-/// program's image. An `hd` without Wasmtime gives Node a file to read, and
-/// then shows the messages alone.
-#[cfg(feature = "wasmtime")]
+/// A cache changes no command's result (`cli.cache.obj.derived`). Where it
+/// takes no file, the programs of the compiler run from a folder that the
+/// command makes, and removes.
 #[test]
-fn a_cache_that_is_no_directory_leaves_the_report_whole() {
-    let dir = package(
-        "hd-check-cache-file",
-        include_str!("programs/unknown_name.hd"),
-    );
-    std::fs::write(dir.cache(), "").expect("cache");
-    for (args, line) in [
-        (&["--summary"][..], "error: main.hd: unknown-name: 1\n"),
+fn a_cache_that_is_no_directory_changes_no_result() {
+    let broken = include_str!("programs/unknown_name.hd");
+    for (name, source, args, status, line) in [
+        ("clean", CLEAN, &[][..], 0, "check result: ok."),
         (
+            "summary",
+            broken,
+            &["--summary"],
+            101,
+            "error: main.hd: unknown-name: 1\n",
+        ),
+        (
+            "json",
+            broken,
             &["--format", "json"],
+            101,
             "\"severity\":\"error\",\"message\":\"`y` is not defined\",\"file\":\"main.hd\"",
         ),
     ] {
-        let r = check(&dir, args);
-        assert_eq!(r.code, Some(101), "{}", r.err);
+        let dir = package(&format!("hd-check-cache-file-{name}"), source);
+        std::fs::write(dir.cache(), "").expect("cache");
+        let temp = scratch(&format!("hd-check-cache-file-{name}-temp"));
+        let mut command = crate::hd_cmd(&dir, &dir.cache());
+        for variable in ["TMPDIR", "TMP", "TEMP"] {
+            command.env(variable, &*temp);
+        }
+        let r: Ran = command
+            .arg("check")
+            .args(args)
+            .output()
+            .expect("run hd")
+            .into();
+        assert_eq!(r.code, Some(status), "{}", r.err);
+        let warning = "warning: cannot write the compiled cache";
+        assert_eq!(r.err.matches(warning).count(), 1, "{}", r.err);
         assert!((r.err + &r.out).contains(line), "{line}");
+        let left: Vec<_> = std::fs::read_dir(&*temp).expect("temp").collect();
+        assert!(left.is_empty(), "{left:?}");
     }
 }
 

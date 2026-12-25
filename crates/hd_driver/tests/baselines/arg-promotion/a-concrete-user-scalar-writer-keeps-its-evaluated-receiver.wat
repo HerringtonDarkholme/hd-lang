@@ -35,8 +35,8 @@
         local.get $a
         i64.const 4294967295
         i64.and
-        i64.const 256
-        i64.mul
+        i64.const 8
+        i64.shl
         local.get $a
         i64.const 32
         i64.shr_u
@@ -88,8 +88,8 @@
     local.get $value
     i64.const 4294967295
     i64.and
-    i64.const 256
-    i64.mul
+    i64.const 8
+    i64.shl
     local.get $value
     i64.const 32
     i64.shr_u
@@ -143,8 +143,8 @@
         local.get $state
         i64.const 4294967295
         i64.and
-        i64.const 256
-        i64.mul
+        i64.const 8
+        i64.shl
         local.get $state
         i64.const 32
         i64.shr_u

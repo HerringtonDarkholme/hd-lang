@@ -229,71 +229,73 @@ std/rt.alloc/set_head#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.encoding.json.Json]
 std/text/continuation_byte#0
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectIndex]]
+std/rt.alloc/release_value#0 [Map[string, usize]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, usize]]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectIndex]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.Json]]
-std/rt.alloc/release_value#0 [List[std.encoding.json.Json]]
-std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.Json]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, usize]]]
-std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, usize]]
+std/rt.alloc/release_value#0 [List[std.encoding.json.Json]]
+std/rt.alloc/release_value#0 [Map[usize, usize]]
+std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectIndex]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectIndex]]
+std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, usize]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonError]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [List[u8]]
-std/rt.alloc/release_value#0 [Map[usize, usize]]
-std/rt.alloc/release_value#0 [std.encoding.json.Json]
-std/rt.alloc/release_value#0 [std.encoding.json.Json]
-std/rt.alloc/release_value#0 [Map[string, usize]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
 std/rt.alloc/release_value#0 [List[u8]]
-rt:memory_copy/0/0
-rt:memory_copy/0/1
-rt:memory_fill/0/0
-rt:entry_init
-rt:entry_poll
-rt:collect_poll
+std/rt.alloc/release_value#0 [std.encoding.json.Json]
+std/rt.alloc/release_value#0 [std.encoding.json.Json]
+rt:dyn_slot
+rt:hd:Console/write_sync
 rt:panic#0
 rt:panic#1
 rt:panic#2
+rt:panic_with
+rt:release_ref
 rt:panic#3
 rt:panic#4
-rt:panic#5
-rt:panic#6
-rt:panic#7
-rt:panic#8
-rt:panic#9
 rt:panic_str
-rt:panic_with
-rt:to_buf
-rt:new
-rt:str
-rt:release_ref
-rt:release_drain
+rt:panic#5
+rt:bytes_index_set
+rt:str_eq
 rt:release_spilled#0
+rt:fmt_i64
+rt:bytes_mismatch
+rt:str
 rt:release_spilled#1
 rt:release_spilled#2
+rt:map_seed
+rt:fmt_u64
 rt:release_spilled#3
 rt:release_spilled#4
-rt:map_seed
-rt:dyn_slot
-rt:fmt_u64
-rt:fmt_i64
-rt:str_eq
-rt:hd:Console/write_sync
-rt:leb_get
+rt:entry_init
+rt:collect_poll
+rt:to_buf
 rt:dec#0
+rt:leb_get
+rt:panic#6
 rt:dec#1
 rt:dec#2
 rt:dec#3
+rt:panic#7
+rt:panic#8
+rt:release_drain
+rt:new
+rt:panic#9
+rt:entry_poll
+rt:memory_fill/0/0
+rt:memory_copy/0/0
+rt:memory_copy/0/1
 == @build: release
 std/encoding.json/render#0 [std.encoding.json.CompactLayout]
 std/float_text_internal/big_add_small#0
@@ -401,15 +403,17 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/rt.alloc/take#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.encoding.json.Json]
+std/rt.alloc/release_value#0 [Map[string, usize]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, usize]]]
 std/rt.alloc/release_value#0 [std.encoding.json.ObjectIndex]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
 std/rt.alloc/release_value#0 [List[std.encoding.json.Json]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.Json]]
+std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectIndex]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectIndex]]
-std/rt.alloc/release_value#0 [std.encoding.json.ObjectEntry]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.collections.map.MapSlot[string, usize]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
@@ -417,50 +421,50 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.encoding.json.ObjectEntry
 std/rt.alloc/release_value#0 [List[std.encoding.json.ObjectEntry]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonError]
 std/rt.alloc/release_value#0 [List[string]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[usize, usize]]]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/release_value#0 [std.encoding.json.Json]
-std/rt.alloc/release_value#0 [Map[string, usize]]
 std/rt.alloc/release_value#0 [List[u8]]
-rt:memory_copy/0/0
-rt:memory_copy/0/1
-rt:memory_fill/0/0
-rt:entry_init
-rt:entry_poll
-rt:collect_poll
+rt:dyn_slot
+rt:hd:Console/write_sync
+rt:release_ref
+rt:panic_with
 rt:panic#0
 rt:panic#1
-rt:panic#2
-rt:panic#3
-rt:panic#4
-rt:panic#5
-rt:panic#6
-rt:panic#7
-rt:panic_str
-rt:panic_with
-rt:to_buf
-rt:new
 rt:str
-rt:release_ref#0
-rt:release_drain
-rt:release_ref#1
+rt:panic_str
+rt:release_known
+rt:panic#2
+rt:bytes_index_set
+rt:panic#3
+rt:bytes_mismatch
+rt:str_eq
 rt:release_spilled#0
 rt:release_spilled#1
 rt:release_spilled#2
+rt:fmt_i64
 rt:release_spilled#3
 rt:release_spilled#4
+rt:map_seed
 rt:release_spilled#5
 rt:release_spilled#6
+rt:fmt_u64
 rt:release_spilled#7
 rt:release_spilled#8
-rt:map_seed
-rt:dyn_slot
-rt:fmt_u64
-rt:fmt_i64
-rt:str_eq
-rt:hd:Console/write_sync
-rt:leb_get
+rt:entry_init
+rt:collect_poll
+rt:to_buf
 rt:dec#0
+rt:leb_get
+rt:panic#4
 rt:dec#1
 rt:dec#2
 rt:dec#3
+rt:panic#5
+rt:panic#6
+rt:release_drain
+rt:new
+rt:panic#7
+rt:entry_poll
+rt:memory_copy/0/0
+rt:memory_fill/0/0
+rt:memory_copy/0/1

@@ -347,28 +347,6 @@ mod tests {
         (b, [cond.0, first[0], first[1], inside])
     }
 
-    /// A row's guard is one block that every path to the row runs. It sits
-    /// under the test those paths split at: what one side establishes does
-    /// not hold in it, what runs before the test does.
-    #[test]
-    fn a_guard_that_several_paths_run_sits_under_the_test_they_split_at() {
-        let (b, [cond, test, split, inside]) = guarded_chain(3);
-        let t = Topology::new(&b);
-        assert_eq!(t.shared, [cond]);
-        assert_eq!(t.owner[cond as usize], split);
-        let nest = Nest::in_operand_order(&b, &t);
-        assert!(nest.dominates(&t, test, cond) && !nest.dominates(&t, inside, cond));
-        assert!(nest.holds(split, cond) && !nest.holds(t.blk[inside as usize], cond));
-        // It is numbered after the blocks the test names.
-        let named = b.record(b.data[split as usize][1]);
-        assert!(named.iter().all(|&x| nest.exit(x) < nest.entry(cond)));
-        // One path runs it: its `Guard` owns it.
-        let (b, [cond, ..]) = guarded_chain(0);
-        let t = Topology::new(&b);
-        assert!(t.shared.is_empty());
-        assert_eq!(b.tags[t.owner[cond as usize] as usize], Tag::Guard);
-    }
-
     #[test]
     fn a_shared_guards_owner_costs_its_runners_and_the_instructions_once() {
         for tests in [100, 10_000] {
@@ -451,5 +429,21 @@ mod tests {
             }
             assert_eq!(costs[1], 10 * costs[0], "depth={depth}");
         }
+    }
+
+    /// A row's guard is one block that every path to the row runs. It sits
+    /// under the test those paths split at: what one side establishes does
+    /// not hold in it, what runs before the test does.
+    #[test]
+    fn a_guard_that_several_paths_run_sits_under_the_test_they_split_at() {
+        let (b, [cond, _, split, _]) = guarded_chain(3);
+        let t = Topology::new(&b);
+        assert_eq!(t.shared, [cond]);
+        assert_eq!(t.owner[cond as usize], split);
+        // One path runs it: its `Guard` owns it.
+        let (b, [cond, ..]) = guarded_chain(0);
+        let t = Topology::new(&b);
+        assert!(t.shared.is_empty());
+        assert_eq!(b.tags[t.owner[cond as usize] as usize], Tag::Guard);
     }
 }

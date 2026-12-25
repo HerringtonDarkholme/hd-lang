@@ -561,9 +561,9 @@ fn encode(
     let mut extra = b.extra.clone();
     for i in 0..b.len() {
         if b.tags[i] == Tag::Coerce {
-            // RowAdapt evidence is remapped by tag_ids, and that of a
-            // closure's object in the frame is a plain word. Other
-            // coercions carry no evidence.
+            // RowAdapt evidence is remapped by tag_ids. An in-frame
+            // closure's is a flag, which names nothing and is written as
+            // it is. Other coercions carry no evidence.
             if b.row_adaptation(i).is_none()
                 && !b.closure_to_frame_fn(i)
                 && b.record(b.data[i][1]).get(1).copied() != Some(crate::ir::NONE)
@@ -1314,8 +1314,8 @@ pub fn content_hash(bytes: &[u8]) -> Hash128 {
 mod tests {
     use super::{map_ids, read_body, tir_hash, write_body};
     use crate::ir::{
-        BodyKind, Callee, Place, PlaceRoot, Providers, ReadMode, Tag, TirBuilder, local_flags,
-        map_body_types,
+        BodyKind, Callee, Coercion, NONE, Place, PlaceRoot, Providers, ReadMode, Tag, TirBuilder,
+        local_flags, map_body_types,
     };
     use hd_base::NodeIdx;
     use hd_intern::{PathTable, ShardedInterner};
@@ -1354,6 +1354,43 @@ mod tests {
                     assert!(r.is_empty());
                 }
             }
+        }
+    }
+
+    /// Only an in-frame closure's flag and a row adapter's types are
+    /// evidence with a wire form.
+    #[test]
+    fn an_in_frame_closures_evidence_crosses_and_other_evidence_does_not() {
+        let (pool, paths, syms) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        let coerced = |kind: Coercion, evidence: u32| {
+            let mut b = TirBuilder::new(paths.item("app", "main", "value"), BodyKind::Fn);
+            let node = NodeIdx::from_raw(7);
+            let block = b.open_block();
+            let value = b.const_value(Ty::I32, 3);
+            let made = b.coerce(kind, evidence, value, Ty::I32, node);
+            let root = b.close_block(block, Some(made), Ty::I32, node);
+            b.finish(root, &[]).expect("a coercion's body")
+        };
+        let at = |b: &crate::ir::Body| (0..b.len()).position(|i| b.tags[i] == Tag::Coerce);
+        let whole = coerced(Coercion::ClosureToFn, NONE);
+        let whole = write_body(&whole, &pool, &paths, &syms).expect("a whole closure's form");
+        let body = coerced(Coercion::ClosureToFn, 1);
+        let bytes = write_body(&body, &pool, &paths, &syms).expect("an in-frame closure's form");
+        assert_ne!(tir_hash(&bytes), tir_hash(&whole), "the flag is hashed");
+        let back = read_body(&bytes, &pool, &paths, &syms).expect("reads back");
+        assert!(back.closure_to_frame_fn(at(&back).expect("the coercion")));
+        let again = write_body(&back, &pool, &paths, &syms).expect("writes again");
+        assert_eq!(again, bytes);
+        for (kind, evidence) in [(Coercion::ClosureToFn, 2), (Coercion::WrapSome, 1)] {
+            let refused = write_body(&coerced(kind, evidence), &pool, &paths, &syms);
+            assert_eq!(
+                refused.expect_err("no wire form").what,
+                "wire form of coercion evidence"
+            );
         }
     }
 
@@ -1497,33 +1534,6 @@ mod tests {
         assert_eq!(tir_hash(&bytes), tir_hash(&again));
         assert_eq!(back.item, paths2.item("app", "main", "f"));
     }
-
-    #[test]
-    fn a_closure_object_in_the_frame_round_trips_and_other_evidence_is_refused() {
-        use crate::ir::{CLOSURE_IN_FRAME, Coercion, NONE, u32_of};
-        let (pool, paths, syms) = (
-            InternPool::new(),
-            PathTable::new(),
-            ShardedInterner::default(),
-        );
-        let mut b = TirBuilder::new(paths.item("app", "main", "f"), BodyKind::Fn);
-        let n = NodeIdx::from_raw(0);
-        let blk = b.open_block();
-        let one = b.const_value(Ty::I32, 1);
-        b.coerce(Coercion::ClosureToFn, NONE, one, Ty::I32, n);
-        let root = b.close_block(blk, None, Ty::VOID, n);
-        let mut body = b.finish(root, &[]).expect("verifies");
-        let i = (body.tags.iter().position(|&t| t == Tag::Coerce)).expect("a coercion");
-        body.data[i][1] = u32_of(body.extra.len());
-        (body.extra).extend([2, Coercion::ClosureToFn as u32, CLOSURE_IN_FRAME]);
-        let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
-        let back = read_body(&bytes, &pool, &paths, &syms).expect("read");
-        assert!(back.closure_to_frame_fn(i));
-        let at = body.data[i][1] as usize + 2;
-        body.extra[at] = CLOSURE_IN_FRAME + 1;
-        assert!(write_body(&body, &pool, &paths, &syms).is_err());
-    }
-
     #[test]
     fn a_local_instantiations_enclosing_types_relocate_into_a_fresh_pool() {
         let (pool, paths, syms) = (

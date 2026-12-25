@@ -115,7 +115,8 @@ assert.equal(printerLoads, 1, "repeated WAT requests share the printer");
 await assert.rejects(printWat(Uint8Array.of(1)));
 assert.equal(await printWat(cold.wasm), printed, "printing errors do not poison later requests");
 
-// The shared host must be unused by entirely ASCII source and paths.
+// The syntax stage normalizes identifiers itself. The shared host serves the
+// paths of modules, and is unused by ASCII ones.
 let nfcCalls = 0;
 let nfcExports: CompilerExports | undefined;
 const imports = compilerImports(() => {
@@ -137,12 +138,12 @@ const checkFiles = (files: Record<string, string>) =>
 assert.equal(checkFiles({ "src/lib.hd": "pub fn value() -> i32: +1\n" }).status, STATUS.ok);
 assert.equal(nfcCalls, 0, "ASCII checking never calls normalization");
 assert.equal(checkFiles({ "src/lib.hd": "pub fn café() -> i32: +1\n" }).status, STATUS.ok);
-assert.equal(nfcCalls, 0, "the syntax stage checks an identifier's form itself");
 for (const name of ["cafe\u0301", "`cafe\u0301`"]) {
   const result = checkFiles({ "src/lib.hd": `pub fn ${name}() -> i32: +1\n` });
   assert.equal(result.status, STATUS.errors);
   assert.ok((result.json.diagnostics ?? []).some(({ code }) => code === "invalid-token"));
 }
+assert.equal(nfcCalls, 0, "the syntax stage asks the host for no normalization");
 // In-memory sources keep the host filesystem from merging distinct names.
 for (const names of [
   ["Cart", "cart"],
@@ -161,6 +162,7 @@ for (const names of [
     assert.ok(nfcCalls > 0, "a module path takes the page's normalization");
   }
 }
+assert.ok(nfcCalls > 0, "module paths are normalized by the host");
 console.log("NFC: ASCII host calls 0; identifiers and case-fold collisions passed");
 
 const broken = compile(

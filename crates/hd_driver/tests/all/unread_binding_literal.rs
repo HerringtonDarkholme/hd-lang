@@ -1,5 +1,5 @@
 //! A top-level binding's constant list is static data
-//! (`module.init.constant`, `crates/hd_wasm/src/emit/const_value.rs`),
+//! (`module.init.constant`, `selfhost/src/emit/constant.hd`),
 //! which the link places only when
 //! code reads the binding (`Module::binding_literal`): an unread table in
 //! a module every program reaches, as `std.hash` is, leaves the program's

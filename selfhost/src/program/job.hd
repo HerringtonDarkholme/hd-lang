@@ -22,6 +22,8 @@ use pkg.opt.structures.specialize.{specialize_shared_build, specialize_shared_wa
 use pkg.own.copy_modes.copy_captures
 use pkg.own.cx.OwnCx
 use pkg.own.elaborate.elaborate
+use pkg.own.promote.returned_param
+use pkg.own.return_loan.prepare
 use pkg.own.run.{Owned, run as own_body}
 use pkg.program.owning.{Job, OwnTypes, own_types, owning}
 use pkg.tir.owned.verify.verify_owned
@@ -34,9 +36,12 @@ use pkg.program.cost.Lowered
 use pkg.hash.xxh3.{Hash128}
 use pkg.inline.driver.{Work, inliner as inliner_of}
 use pkg.inline.policy.{Policy, Priced}
+use pkg.inline.price.RowCost
 use pkg.program.cleaning.Folder
-use pkg.tir.body.{ELABORATED, LOAN_RESULT, READ_COPY, Body, Place, word}
+use pkg.tir.body.{Body, Callee, ELABORATED, LOAN_RESULT, Place, READ_COPY, word}
 use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.root.root_across
+use pkg.tir.topo.topology
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
 use pkg.tir.wire.{read_told_body, tell_body, unwritable, write_body}
 use pkg.types.intern.{NONE, Paths}
@@ -63,6 +68,13 @@ let INSTANCE: u8 = 0
 let OWN: u8 = 1
 let KEPT: u8 = 2
 let VERIFY: u8 = 3
+let PRICE: u8 = 4
+
+# Whether a body becomes an instance body before it is owned: never, as a
+# generic item's own; always; or if it is a facts body whose types name no
+# parameter, which collection reaches as its one instance.
+let MARKED: u8 = 1
+let MARKED_CLOSED: u8 = 2
 
 # Which shared traversal an instance is; 0 for none.
 let SHARED_WALK: u8 = 1
@@ -152,12 +164,29 @@ fn owned_by(
     elaborate(b, cx)?
     .Ok(owned)
 
+# What the driver decided of a body before its ownership passes: whether it
+# is an instance body (`NEVER_MARKED` and the two after it), and whether its
+# result is borrowed.
+struct Settling:
+    instance: u8
+    lent: bool
+
 # What an ownership job says of its body, a byte each.
-fn owned_job(r: &mut Reader) -> Job:
+fn owned_job(r: &mut Reader) -> (Job, Settling):
     summarizes := r.u8() != 0
     checked := r.u8() != 0
     entry := r.u8() != 0
-    Job { summarizes, checked, entry, rechecks: r.u8() != 0 }
+    rechecks := r.u8() != 0
+    instance := r.u8()
+    (Job { summarizes, checked, entry, rechecks }, Settling { instance, lent: r.u8() != 0 })
+
+# Whether a type `b` records names a type parameter.
+fn names_param(pool: &Pool, b: &Body) -> bool:
+    for col in [&b.ty, &b.local_ty]:
+        for t in col:
+            if pool.has_param(*t):
+                return true
+    b.consts.iter().any(fn(c): pool.has_param(c._0))
 
 fn flagged(status: u8, why: string) -> List[u8]:
     let mut out = writer()
@@ -184,6 +213,8 @@ impl Stage:
             self.kept(&mut r)
         else if verifies() && kind == VERIFY:
             self.verify(&mut r)
+        else if verifies() && kind == PRICE:
+            self.price(&mut r)
         else:
             flagged(FAILED, "no such job")
         notes := self.build.take_notes()
@@ -253,13 +284,16 @@ impl Stage:
     # (`owned_job`), and the body. After the result's body come what the
     # passes tell of it (`Stage.told`).
     fn own(&self, r: &mut Reader) -> List[u8]:
-        job := owned_job(r)
+        let (job, settling) = owned_job(r)
         if !r.ok():
             return flagged(FAILED, "the job does not read")
         let .Some(taken) = self.build.read_body(r) else:
             return flagged(FAILED, "the job's body does not read")
         let mut body = taken
         cx := box(owning(&self.build, &self.types, job))
+        returns := match self.settle(&mut body, &settling, cx):
+            .Ok(returns) => returns
+            .Err(why) => return self.refused(why)
         let owned = match owned_by(&mut body, cx, cx, self.build.pool, &*self.folds.cleaner.gates):
             .Ok(owned) => owned
             .Err(why) => return self.refused(why)
@@ -274,9 +308,30 @@ impl Stage:
                 .Err(.Refused(why)) => stopped = why
         let mut out = self.made(&body, .Ok(ZERO))
         if out[0] == MADE:
-            out.append(&mut self.told(&owned))
+            out.append(&mut self.told(&owned, returns))
             out.append(&mut self.unlowered(&stopped))
         out
+
+    # Makes of `b` what the ownership passes take, and gives the parameter
+    # every result of it is, where the job has summaries. Its rows name
+    # themselves until the passes renumber them, so the line table's anchors
+    # stay the checked body's.
+    fn settle(&self, b: &mut Body, how: &Settling, cx: *dyn OwnCx) -> Result[u32, string]:
+        pool := self.build.pool
+        if how.instance == MARKED || how.instance == MARKED_CLOSED && !names_param(pool, b):
+            self.copies.mark_instance(pool, b)
+        if how.lent:
+            prepare(b)
+        if b.anchors.is_empty():
+            b.anchors = [for i in 0..b.len() => word(i)]
+        root_across(b, fn(c: &Callee) -> bool: !cx.may_write(c))?
+        if !cx.summarizes():
+            return .Ok(NONE)
+        .Ok(
+            match returned_param(b):
+                .Some(k) => word(k)
+                .None => NONE
+        )
 
     # Why the body did not lower, or an empty text: then its row at fault,
     # and its vector type, or `NONE` each.
@@ -301,7 +356,7 @@ impl Stage:
     # The owned verifier alone, on a body read back from the store: `own`'s
     # job, and no words when it holds.
     fn verify(&self, r: &mut Reader) -> List[u8]:
-        job := owned_job(r)
+        let (job, _) = owned_job(r)
         let (.Some(body), true) = (self.build.read_body(r), r.ok()) else:
             return flagged(FAILED, "the job does not read")
         cx := box(owning(&self.build, &self.types, job))
@@ -313,14 +368,34 @@ impl Stage:
                     return flagged(DECLINED, unknown)
                 [MADE]
 
+    # What every row of a body costs, as the inliner prices a copy's: `own`'s
+    # job, and the sum. A test holds it to the code the body becomes
+    # (`crates/hd_driver/tests/unit/lowered_cost.rs`).
+    fn price(&self, r: &mut Reader) -> List[u8]:
+        _ := owned_job(r)
+        let (.Some(body), true) = (self.build.read_body(r), r.ok()) else:
+            return flagged(FAILED, "the job does not read")
+        cost := Lowered { sizes: Layouts { build: self.build.clone() } }
+        t := topology(&body)
+        let price: usize = 0
+        for i in 0..body.len():
+            price += cost.row(&body, i, t.label_of[i] != NONE)
+        let mut out = writer()
+        out.u8(MADE)
+        out.u64(u64(price))
+        out.bytes
+
     # What the ownership passes alone tell of an instance, whose body they
     # make is dropped: `own`'s job, and `told`'s words after no body.
     fn kept(&self, r: &mut Reader) -> List[u8]:
-        job := owned_job(r)
+        let (job, settling) = owned_job(r)
         let (.Some(taken), true) = (self.build.read_body(r), r.ok()) else:
             return flagged(FAILED, "the job does not read")
         let mut body = taken
         cx := box(owning(&self.build, &self.types, job))
+        returns := match self.settle(&mut body, &settling, cx):
+            .Ok(returns) => returns
+            .Err(why) => return self.refused(why)
         match own_body(&mut body, cx, self.build.pool):
             .Err(why) => self.refused(why)
             .Ok(owned) =>
@@ -329,7 +404,7 @@ impl Stage:
                     return flagged(DECLINED, unknown)
                 let mut out = writer()
                 out.u8(MADE)
-                out.bytes.append(&mut self.told(&owned))
+                out.bytes.append(&mut self.told(&owned, returns))
                 out.bytes
 
     # A body a pass refused; a question with no answer yet explains it first.
@@ -341,10 +416,10 @@ impl Stage:
 
     # The exclusive parameters the borrows rely on; the count of reference
     # parameters, each its position and the fields reached, or 0 for any;
-    # the kept and the borrows bits, or 0; and the copies of values that do
+    # the kept and the borrows bits and `returns`, or 0; and the copies of values that do
     # not copy, each its row, its capture or `NONE`, whether it is a
     # `Retain`, whether every instance copies one, and its type.
-    fn told(&self, owned: &Owned) -> List[u8]:
+    fn told(&self, owned: &Owned, returns: u32) -> List[u8]:
         let mut out = writer()
         out.u64(owned.relies)
         out.len(owned.param_fields.len())
@@ -362,6 +437,7 @@ impl Stage:
                 out.u8(1)
                 out.u64(kept)
                 out.u64(borrows)
+                out.u32(returns)
             .None => out.u8(0)
         let mut tables = self.build.tables()
         rows := [for u in &owned.uncopied => tables.ty(&*self.build.pool, &*self.build.paths, u.ty)
@@ -708,7 +784,9 @@ tests:
             w.u8(kind)
             for _ in 0..3:
                 w.u8(1)
-            # No recheck.
+            # No recheck, and a body that is an instance's.
+            w.u8(0)
+            w.u8(MARKED)
             w.u8(0)
             talk.body(&body, &mut w)
             let (mut r, _) = made_by(&stage, w.bytes)

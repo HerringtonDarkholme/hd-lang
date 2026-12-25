@@ -274,11 +274,12 @@ mod tests {
             Self(root)
         }
         fn manifest(&self) -> Hash128 {
+            let [a, b] = ["contents", "missing"].map(hd_testkit::file_skim);
             let bytes = hd_project::std_bundle::encode_manifest(
                 &[
-                    ("a.hd", "contents", Kind::Source),
-                    ("b.hd", "missing", Kind::Source),
-                    ("guide.md", "A guide.", Kind::Document),
+                    ("a.hd", "contents", Some(&a)),
+                    ("b.hd", "missing", Some(&b)),
+                    ("guide.md", "A guide.", None),
                 ],
                 "0.0.1",
             )
@@ -350,7 +351,7 @@ mod tests {
         let sources = fixture.open(hash).expect("manifest opens");
         assert!(sources.0.files.iter().all(|file| file.skim.get().is_none()));
         let skim = sources.precomputed_skim("a.hd").expect("a.hd skim");
-        assert_eq!(*skim, FileSkim::of("contents"));
+        assert_eq!(*skim, hd_testkit::file_skim("contents"));
         assert!(Arc::ptr_eq(
             &skim,
             &sources.precomputed_skim("a.hd").expect("kept a.hd skim")

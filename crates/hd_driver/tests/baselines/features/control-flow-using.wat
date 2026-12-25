@@ -3,7 +3,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "release_value[Res]" (func $"release_value[Res]" (param i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
@@ -95,7 +95,7 @@
       i32.load $heap
       if
         local.get $self'2
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )
@@ -114,7 +114,7 @@
       end
     end
     ;; 21 |     first.name.len() + second.name.len()
-    local.set $a.0
+    drop
     local.get $a.1
     local.get $b.1
     i32.add
@@ -204,7 +204,7 @@
       i32.load $heap
       if
         local.get $t0
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     global.get $forbid
@@ -274,7 +274,6 @@
         i32.eqz
         br_if 1
     ;; 25 |         using r = Res { name: x, log: log }
-        local.get $xs.buffer.capacity
         local.get $log
         if
           local.get $log
@@ -290,7 +289,6 @@
         i32.const 1
         i32.add
         global.set $forbid
-        local.set $xs.buffer.capacity
         local.get $log
         i32.load $heap offset=8
         local.set $xs.len
@@ -360,7 +358,7 @@
       i32.load $heap
       if
         local.get $log
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
     local.get $t0

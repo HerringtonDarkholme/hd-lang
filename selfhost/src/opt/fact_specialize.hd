@@ -1,6 +1,5 @@
 ## Declaration-fact folds using the same source proof as collection's
-## argument-context specialization: a port of `hd_opt::fact_specialize`. Fact
-## values still evaluate normally.
+## argument-context specialization. Fact values still evaluate normally.
 ##
 ## Cost: one scan for lookups; a body with one takes the origin walk, a use
 ## count and one more scan. The constants a body gains are bounded by its own

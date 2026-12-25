@@ -7,7 +7,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "maybe_change" (func $maybe_change (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $probe (param $holder i32) (result i32) (local $t0 i32) (local $holder_copy i32) (local $held i32) (local $t1 i32) (local $t2 i32) (local $self i32) (local $t3 i64) (local $t4 i64)
     ;; 28 |     held := &holder.other
@@ -165,7 +165,7 @@
       local.set $t0
     ;; 28 |     held := &holder.other
       local.get $holder
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
   )
@@ -178,7 +178,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "maybe_change" (func $maybe_change (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $probe (param $holder i32) (result i32) (local $t0 i32) (local $holder_copy i32) (local $held i32) (local $t1 i32) (local $t2 i32) (local $self i32) (local $t3 i64) (local $t4 i64)
     ;; 28 |     held := &holder.other
@@ -336,7 +336,7 @@
       local.set $t0
     ;; 28 |     held := &holder.other
       local.get $holder
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t0
   )

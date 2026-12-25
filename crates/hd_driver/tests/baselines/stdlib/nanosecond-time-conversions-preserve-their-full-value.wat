@@ -3402,8 +3402,8 @@
     end
     ;; 32 |     start := Timestamp::from_unix_milliseconds(1)
     i64.const 0
-    ;; 33 |     assert_equal(moved(start, Duration::from_nanos(999999)), start)
     i32.const 1000000
+    ;; 33 |     assert_equal(moved(start, Duration::from_nanos(999999)), start)
     i64.const 999999
     call $moved
     local.set $actual.nanos
@@ -3781,8 +3781,7 @@
       unreachable
     end
     local.get $t2
-    i64.const 0
-    i64.eq
+    i64.eqz
     if (result i64)
       local.get $t3
     else
@@ -3792,8 +3791,7 @@
     end
     local.set $t1
     local.get $t2
-    i64.const 0
-    i64.eq
+    i64.eqz
     if (result i64)
       i64.const -1074
     else
@@ -3967,8 +3965,7 @@
       i64.eq
       if
         local.get $t3
-        i64.const 0
-        i64.eq
+        i64.eqz
         local.set $t4
       end
       local.get $t5
@@ -4289,8 +4286,7 @@
         local.get $t3
         i64.const 2
         i64.rem_s
-        i64.const 0
-        i64.eq
+        i64.eqz
         i32.eqz
         br_if 1
         local.get $t3
@@ -4311,8 +4307,7 @@
         local.get $t3
         i64.const 5
         i64.rem_s
-        i64.const 0
-        i64.eq
+        i64.eqz
         i32.eqz
         br_if 1
         local.get $t3

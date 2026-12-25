@@ -1,7 +1,6 @@
-## The locals a fact may rest on (`hd_opt::known_variant`): the tree the
-## walk follows, each local's one whole store, the stores that initialize a
-## local, the locals nothing else writes, and what each instruction may
-## change.
+## The locals a fact may rest on: the tree the walk follows, each local's one
+## whole store, the stores that initialize a local, the locals nothing else
+## writes, and what each instruction may change.
 ##
 ## Cost: one pass over the instructions each.
 use pkg.tir.body.{Body, Callee, L_PARAM, READ_MOVE, word}

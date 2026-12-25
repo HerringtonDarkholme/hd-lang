@@ -86,6 +86,7 @@ use pkg.own.frame.{FrameUse, Mark, Query, analyze, part_uses, roots}
 use pkg.own.reach.Reached
 use pkg.own.shape.{closure_to_frame_fn, is_borrow, is_loan_value, loan_read, owned_value, tracked}
 use pkg.resolve.scc.components
+use pkg.tir.bits.BitArena
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -108,7 +109,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.facts.{in_place, local_in_place, only_fields, shares}
-use pkg.tir.flow.{Backward, BitArena, backward, flow}
+use pkg.tir.flow.{Backward, backward, flow}
 use pkg.tir.path_bits.path_bits
 use pkg.tir.paths.{ROOT_PATH, paths}
 use pkg.tir.slots.{Operand, Use, operands}
@@ -758,18 +759,13 @@ fn reference_uses(b: &Body, cx: *dyn OwnCx, t: &Moves) -> (List[(u32, u32)], Lis
                     targets.push((l, b.a[i]))
                     bits.push(t.own[i])
             .None => pass
-    let from: usize = 0
-    while from < targets.len():
-        to := if from + 64 < targets.len(): from + 64 else: targets.len()
-        let mut found: List[Reached] = []
-        escaped := part_uses(b, cx, targets.slice(from, to), &mut found)
-        for r in &found:
-            if !r.drop_only:
-                uses.push((r.inst, bits[from + r.bit]))
-        for k in 0..to - from:
-            if escaped >> u64(k) & 1 != 0:
-                pinned[usize(bits[from + k])] = true
-        from = to
+    let mut found: List[Reached] = []
+    escaped := part_uses(b, cx, &targets, &mut found)
+    for r in &found:
+        if !r.drop_only:
+            uses.push((r.inst, bits[r.bit]))
+    for k in escaped.bits():
+        pinned[usize(bits[k])] = true
     (uses, pinned)
 
 # Whether `i` is a whole read of a frame local that the walk found last,

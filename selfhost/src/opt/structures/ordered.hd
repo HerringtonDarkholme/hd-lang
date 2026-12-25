@@ -254,7 +254,7 @@ pub fn starts_at_zero(b: &Body, call: usize, at: u32) -> bool:
         || b.tags[call - 1] != REF
     ):
         return false
-    let .Some(first) = b.record(b.b[call - 3]).get(usize(at)) else:
+    let .Some(first) = b.record_get(b.b[call - 3], usize(at)) else:
         return false
     let .Some(l) = local(b, word(call - 2)) else:
         return false

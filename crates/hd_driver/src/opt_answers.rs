@@ -8,13 +8,12 @@
 //! checked body notes that body, by which a later build knows when to build
 //! what used it again.
 
+use super::own::{Traversal, note_reads, reading};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId};
 use hd_mono::ProgramEnv;
 use hd_mono::facts::SourceEnv;
-use hd_opt::cleanup::CleanupEnv;
-use hd_opt::inline::{InlineHint, OptEnv};
-use hd_opt::structure_specialize::Traversal;
+use hd_opt::inline::InlineHint;
 use hd_resolve::ItemData;
 use hd_structure::GeneratedBody;
 use hd_tir::inline::Chosen;
@@ -218,7 +217,16 @@ impl Env<'_> {
             "item" => self.item_facts(t.def(r.u32())?, w)?,
             "call" => self.call_facts(&read_callee(r, t)?, w)?,
             "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
-            "may_write" => w.u8(u8::from(self.declared_write(&read_callee(r, t)?))),
+            "may_write" => {
+                let callee = read_callee(r, t)?;
+                let (writes, reads) = reading(|| self.declared_write(&callee));
+                // Its declaration decides. A release build records the
+                // declarations a body names; a dev build, the bodies.
+                if !self.run.summarizes() {
+                    note_reads(&reads);
+                }
+                w.u8(u8::from(writes));
+            }
             "effects" => self.effect_facts(&read_callee(r, t)?, w),
             "stream" => {
                 if let Some((action, through)) = opt(self.stream_summary(&read_callee(r, t)?), w) {
@@ -253,7 +261,7 @@ impl Env<'_> {
             OwnCx::tracked(self, ty),
             !open && self.own_drop(ty) != Tri::No,
         ]));
-        let variants = OptEnv::logical_variants(self, ty).and_then(|n| u32::try_from(n).ok());
+        let variants = Env::logical_variants(self, ty).and_then(|n| u32::try_from(n).ok());
         if let Some(n) = opt(variants, w) {
             w.u32(n);
         }
@@ -265,19 +273,16 @@ impl Env<'_> {
         // An open type has no layout: one value in a local, no referent.
         let (by_address, contains_memory) = self.memory_value(ty);
         w.u32(flags(&[
-            !open && OptEnv::reference(self, ty),
+            !open && Env::reference(self, ty),
             by_address,
             contains_memory,
             open || self.counted_referent(ty),
             self.fact_handle_type(ty),
         ]));
-        let (scalars, in_memory, closure_image) = self.with_lowered(|l| {
-            let shape = (l.shape)(ty);
-            (shape.scalars, shape.in_memory, (l.closure_image)(ty))
-        });
+        let (scalars, in_memory) = self.moved_shape(ty);
         w.u32(u32::try_from(scalars).ok()?);
         w.u8(u8::from(in_memory));
-        w.u32(u32::try_from(closure_image).ok()?);
+        w.u32(u32::try_from(self.closure_image(ty)).ok()?);
         let referents = [Self::lent_referent, Self::rooted_referent]
             .map(|of| if open { None } else { of(self, ty) });
         if let Some(referents) = opt(
@@ -302,7 +307,7 @@ impl Env<'_> {
         let data = |d: DefId| self.p.items.get(d).map(|i| &i.data);
         if data(def).is_none() {
             // A default's signature is its checked body's.
-            self.reads_bodies(&[def]);
+            note_reads(&[def]);
         }
         let owner = self.generics_owner(def);
         let up = self.parent(owner);
@@ -349,7 +354,7 @@ impl Env<'_> {
         let mut tables = self.blank(w);
         let owner = tables.def(owner);
         let up = up.map_or(NONE, |(up, _)| tables.def(up));
-        let result = match OptEnv::result(self, def) {
+        let result = match Env::result(self, def) {
             Some(ty) => tables.ty(ty).ok()?,
             None => NONE,
         };
@@ -378,7 +383,7 @@ impl Env<'_> {
         };
         w.u8(kind);
         w.u8(k);
-        if let Some(node) = opt(OptEnv::impl_target(self, callee), w) {
+        if let Some(node) = opt(Env::impl_target(self, callee), w) {
             self.write_node(node, w)?;
         }
         w.u32(u32::try_from(self.retained_call_cost(callee)).ok()?);
@@ -470,7 +475,7 @@ impl Env<'_> {
         if let "closure" | "closure_shares" = kind {
             let closure = t.ty(r.u32())?;
             if let hd_types::TyData::Closure { item, .. } = self.run.pool.get(closure) {
-                self.reads_bodies(&[item]);
+                note_reads(&[item]);
             }
             if kind == "closure_shares" {
                 w.u8(u8::from(self.closure_shares(closure)));
@@ -491,10 +496,20 @@ impl Env<'_> {
             self.write_def(self.sole_caller(def).unwrap_or(DefId::NONE), w);
             return Some(());
         }
-        self.reads_bodies(&[def]);
+        if kind == "once" {
+            let args = t.list(r.u32())?;
+            let (code, reads) = reading(|| self.once_body(def, args));
+            // A body keeps its kind over every edit, so that it is no
+            // factory reads nothing a build must check again.
+            if code.is_some() || !self.has_other_kind(def) {
+                note_reads(&reads);
+            }
+            return self.write_code(code.as_ref().map(|(b, h)| (&**b, *h)), w);
+        }
+        note_reads(&[def]);
         match kind {
             "body" => {
-                let code = OptEnv::checked_body(self, def);
+                let code = Env::checked_body(self, def);
                 self.write_code(code.map(|(b, h)| (b, *h)), w)
             }
             "lifted_args" => {
@@ -510,10 +525,6 @@ impl Env<'_> {
             "lifted" => {
                 let code = self.lifted_body(def, t.list(r.u32())?);
                 self.write_code(code.as_ref().map(|(b, h)| (b, *h)), w)
-            }
-            "once" => {
-                let code = self.once_body(def, t.list(r.u32())?);
-                self.write_code(code.as_ref().map(|(b, h)| (&**b, *h)), w)
             }
             "factory" => {
                 let code = self.fact_origin_source(def, t.list(r.u32())?);
@@ -547,7 +558,7 @@ impl Env<'_> {
                 let def = t.def(r.u32())?;
                 let args = t.list(r.u32())?;
                 if let Some((inert, hash)) = opt(self.inert_handle(def, args), w) {
-                    self.reads_bodies(&[def]);
+                    note_reads(&[def]);
                     w.u8(u8::from(inert));
                     w.hash(hash);
                 }

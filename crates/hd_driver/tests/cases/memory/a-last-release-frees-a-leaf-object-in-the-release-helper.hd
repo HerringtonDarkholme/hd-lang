@@ -1,8 +1,8 @@
 # @dump: wat stdout
 # @build: std release | std wasmtime release | std release checked
-# @helpers: release_ref
+# @helpers: release_ref release_known
 # A box of numbers holds no reference: its descriptor names no glue, so
-# the last release frees it in `rt:release_ref` itself, with the
+# the last release frees it in the release helper itself, with the
 # acyclic count inline and no call of std's release or of the drain
 # (#3216). The output checks the freed blocks come back.
 struct P3:

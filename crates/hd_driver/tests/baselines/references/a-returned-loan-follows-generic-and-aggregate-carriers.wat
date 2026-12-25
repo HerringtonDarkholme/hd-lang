@@ -13,7 +13,7 @@
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[string, usize]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $through_struct (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $held i32) (local $t0 i32) (local $value.1 i32) (local $self i32) (local $value.0 i32) (local $size i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
@@ -194,15 +194,11 @@
           i32.add
           local.set $value.1
           local.get $self
-          i32.const 8
-          i32.add
-          local.set $self
-          local.get $self
-          i32.load $heap
+          i32.load $heap offset=8
           local.set $value.0
           local.get $self
           local.get $value.1
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
         end
       end
@@ -248,9 +244,9 @@
       i32.const 0
       local.set $held
       local.get $p
-      call $rt:release_ref
+      call $rt:release_known
       local.get $alias
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $self
     local.get $value.1
@@ -516,15 +512,11 @@
           i32.add
           local.set $value.1
           local.get $self
-          i32.const 8
-          i32.add
-          local.set $self
-          local.get $self
-          i32.load $heap
+          i32.load $heap offset=8
           local.set $value.0
           local.get $self
           local.get $value.1
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
         end
       end
@@ -597,11 +589,11 @@
       i32.const 0
       local.set $held
       local.get $p
-      call $rt:release_ref
+      call $rt:release_known
       local.get $q
-      call $rt:release_ref
+      call $rt:release_known
       local.get $alias
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $self
     local.get $value.1
@@ -816,15 +808,11 @@
           i32.add
           local.set $value.1
           local.get $held.0
-          i32.const 8
-          i32.add
-          local.set $held.0
-          local.get $held.0
-          i32.load $heap
+          i32.load $heap offset=8
           local.set $value.0
           local.get $held.0
           local.get $value.1
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
         end
       end
@@ -872,9 +860,9 @@
       i32.const 0
       local.set $held.1
       local.get $p
-      call $rt:release_ref
+      call $rt:release_known
       local.get $alias
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $value.1
     local.get $value.0

@@ -4,8 +4,8 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "impl Held.text" (func $"impl Held.text" (param i32 i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $main (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32)
     ;; 23 |     _ := source.text(replace)
@@ -105,13 +105,13 @@
         local.set $t2
       end
       local.get $t0
-      call $rt:release_ref'1
+      call $rt:release_ref
       i32.const 0
       local.set $t0
       i32.const 0
       local.set $t0
       local.get $t1
-      call $rt:release_ref'2
+      call $rt:release_known
       i32.const 0
       local.set $t1
     end

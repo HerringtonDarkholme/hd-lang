@@ -297,7 +297,7 @@ panic: integer-division-by-zero: division by zero
 }
 
 /// A release call of a forwarder calls the chain's end
-/// (`hd_tir::inline::call_through`), and each forwarder it skips keeps
+/// (`selfhost/src/inline/calls.hd`), and each forwarder it skips keeps
 /// its frame, as its copy's would.
 #[test]
 fn a_call_through_forwarders_reports_each_frame() {

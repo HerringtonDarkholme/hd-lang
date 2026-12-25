@@ -5,20 +5,20 @@ mod docs;
 pub mod format_spec;
 mod green;
 pub mod highlight;
-mod lexer;
 mod names;
 mod parse;
 mod skim;
 mod texts;
+mod tokens;
 pub mod work;
 
 pub use docs::{doc_text, module_doc_text};
 pub use green::*;
-pub use lexer::{CommentKind, Lexed, LineFlags, TokenBuf, TokenKind, keyword, lex as rust_lex};
 pub use names::{function_names, top_level_names, top_level_names_from_tokens};
 pub use parse::{Parse, Parser, UseInsertion, install_parser, parse};
-pub use skim::{BodyRange, HeaderKind, HeaderSkeleton, skim, skim_lexed};
+pub use skim::{BodyRange, HeaderKind, HeaderSkeleton};
 pub use texts::{Lexer, install_lexer, lex};
+pub use tokens::{CommentKind, Lexed, LineFlags, TokenBuf, TokenKind, keyword};
 
 /// Normalizes text to NFC, using the installed host on wasm32.
 #[must_use]
@@ -29,8 +29,10 @@ pub fn normalize_nfc(text: &str) -> String {
     #[cfg(target_arch = "wasm32")]
     {
         NFC_NORMALIZER.with(|hook| {
+            // ruled out: none installed. The one caller on wasm32 is
+            // hd_web, whose exports install it with their state, first.
             hook.get()
-                .expect("install the web NFC normalizer before lexing")(text)
+                .expect("install the web NFC normalizer before compiling")(text)
         })
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -66,7 +68,7 @@ thread_local! {
     static NFC_NORMALIZER: std::cell::Cell<Option<NfcNormalizer>> = const { std::cell::Cell::new(None) };
 }
 
-/// Installs this worker's normalizer before it lexes any source.
+/// Installs this worker's normalizer before it reads any module path.
 #[cfg(target_arch = "wasm32")]
 pub fn set_nfc_normalizer(normalize: NfcNormalizer) {
     NFC_NORMALIZER.with(|hook| hook.set(Some(normalize)));

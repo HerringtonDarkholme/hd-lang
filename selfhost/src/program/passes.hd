@@ -6,10 +6,11 @@ use pkg.program.cost.{Size, Sizes}
 use pkg.hash.xxh3.Hash128
 use pkg.inline.flag_fields.{Declared, FactCx, fold, lengths, quiet_address}
 use pkg.inline.program.Passes
-use pkg.mono.instance.instantiate_asking
+use pkg.mono.instance.{close_asking, instantiate_asking}
 use pkg.mono.keys.canons
 use pkg.mono.origins.{Item, Sources}
 use pkg.mono.subst.substitute_in
+use pkg.mono.templates.item_template
 use pkg.opt.cleanup.Cleaner
 use pkg.opt.fact_specialize
 use pkg.opt.fact_specialize.Facts
@@ -187,6 +188,23 @@ impl Copies:
                 .Some(t) => self.build.choice(trait_, t, targs)
                 .None => .None
         )
+
+    ## Makes `b`, about to be owned, an instance body, which holds no generic
+    ## form (`Body.instance`). A generic instance's types were closed as they
+    ## were substituted. Any other body may still name an opaque result, and
+    ## the inliner may have copied one in: each is opened here, once, and a
+    ## trait call chosen through its bound is chosen again at its opened
+    ## receiver. A body with generic local functions keeps its own part, for
+    ## each of them is an instance of its own. A malformed body is left as it
+    ## is, and the owned verifier rejects it. Cost: one pass over the body.
+    pub fn mark_instance(&self, pool: *mut Pool, b: &mut Body) -> void:
+        if close_asking(pool, b, fn(t: u32) -> u32: self.closed(t)):
+            build := &self.build
+            _ := rechoose(b, fn(trait_, self_ty, targs): build.choice(trait_, self_ty, targs))
+        match item_template(b):
+            .Ok(.Some(own)) => *b = own
+            _ => pass
+        b.instance = true
 
     fn closed(&self, t: u32) -> u32:
         found := self.build.close(t, false)

@@ -41,6 +41,7 @@ use pkg.own.shape.{
     parameter_join_reads,
     provider_ref,
 }
+use pkg.tir.bits.BitArena
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -59,7 +60,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.exits.param_flag_starts
 use pkg.tir.facts.{is_value, local_in_place, only_fields, params, stored_local}
-use pkg.tir.flow.{Backward, BitArena, backward, flow}
+use pkg.tir.flow.{Backward, backward, flow}
 use pkg.tir.owned.alias.{Aliases, NOWHERE, Spot}
 use pkg.tir.path_bits.{PathBits, path_bits}
 use pkg.tir.paths.ROOT_PATH
@@ -643,24 +644,24 @@ impl['t] Live['t]:
     fn check(&mut self, x: u32, s: &mut BitArena, live: usize, how: Reach) -> void:
         if !self.record || self.reported.contains(&x):
             return
-        row := s.row(live)
-        for at in 0..row.len():
-            let bits = row[at]
-            while bits != 0:
-                k := self.domains[self.sub][at * 64 + usize(bits.trailing_zeros())]
-                bits &= bits - 1
-                self.work += 1
-                r := self.borrows[usize(k)].at
-                if r == x || !self.hits(&self.borrows[usize(k)], &how):
-                    continue
-                _ := self.reported.insert(x)
-                place := match self.b.decode_place(self.b.a[usize(r)]):
-                    .Some(p) => p.text()
-                    .None => "a malformed place"
-                name := TAG_NAMES[usize(self.b.tags[usize(x)])]
-                what := "a borrow of $place lives across `$name` at %$x"
-                self.errs.push(VerifyError { invariant: 23, inst: r, what })
+        let at: u32 = 0
+        while true:
+            let .Some(bit) = s.first(s.set_of(live), at, NONE) else:
                 return
+            at = bit + 1
+            k := self.domains[self.sub][usize(bit)]
+            self.work += 1
+            r := self.borrows[usize(k)].at
+            if r == x || !self.hits(&self.borrows[usize(k)], &how):
+                continue
+            _ := self.reported.insert(x)
+            place := match self.b.decode_place(self.b.a[usize(r)]):
+                .Some(p) => p.text()
+                .None => "a malformed place"
+            name := TAG_NAMES[usize(self.b.tags[usize(x)])]
+            what := "a borrow of $place lives across `$name` at %$x"
+            self.errs.push(VerifyError { invariant: 23, inst: r, what })
+            return
 
     fn hits(&self, r: &Borrow, how: &Reach) -> bool:
         match how:
@@ -771,7 +772,7 @@ impl['t] Backward for Live['t]:
         for k in &self.domains[sub]:
             self.number[usize(*k)] = bit
             bit += 1
-        s.words = (usize(bit) + 63) / 64
+        s.resize(usize(bit))
 
     fn recording(&mut self, record: bool) -> void:
         self.record = record

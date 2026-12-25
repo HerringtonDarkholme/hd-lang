@@ -1,8 +1,9 @@
-## Constant propagation through local records on a flag method's private
-## copy: a port of `hd_opt::inline::flag_fields`. Like rustc MIR's
-## `dataflow_const_prop`, it bounds the number of tracked places. The
-## structured forward walk handles jumps and joins, and runs no callee.
-## Only `folds.local_only` can authorize dropping the original evaluation.
+## Constant propagation through local records on a flag method's private copy.
+## Like rustc MIR's `dataflow_const_prop`, it bounds the number of tracked
+## places. The structured forward walk handles jumps and joins, and runs no
+## callee. Only `folds.local_only` can authorize dropping the original
+## evaluation.
+use std.cmp.max
 use std.collections.Set
 use pkg.mono.keys.Canons
 use pkg.mono.origins.{
@@ -15,8 +16,9 @@ use pkg.mono.origins.{
     prepare_sources,
 }
 use pkg.mono.scalar.{arithmetic, comparison, primitive}
+use pkg.tir.bits.BitArena
 use pkg.tir.body.{Body, CONST_BIT, is_const, word, Proj}
-use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward}
+use pkg.tir.flow.{Forward, Suites, flow, forward}
 use pkg.tir.nest.nest
 use pkg.tir.splice.push_record
 use pkg.tir.stores.{FieldStores, field_stores, field_stores_with}
@@ -245,7 +247,7 @@ impl['a, 'b] Walk['a, 'b]:
                 if f == NONE:
                     held = made
                 else if !is_const(made) && b.tags[usize(made)] == NEW_STRUCT:
-                    held = b.record(b.b[usize(made)]).get(usize(f)).unwrap_or(NONE)
+                    held = b.record_get(b.b[usize(made)], usize(f)).unwrap_or(NONE)
                 s.put(st, *slot, code(held))
         else if p.to - p.from == 1:
             match step(b.extra[p.from]):
@@ -390,7 +392,7 @@ impl['a, 'b] Walk['a, 'b]:
                 .Field(f) =>
                     if tag != NEW_VARIANT && tag != NEW_STRUCT && tag != NEW_TUPLE:
                         return .None
-                    v = self.word(b.record(b.b[j]).get(usize(f))?)
+                    v = self.word(b.record_get(b.b[j], usize(f))?)
         .Some(v)
 
     # Whether call `j` is a `ptr_ref` of a known cursor.
@@ -411,7 +413,7 @@ impl['a, 'b] Forward for Walk['a, 'b]:
             match self.bits_of(b, b.a[i]):
                 .Some(test) =>
                     arm := if test == 0: 1usize else: 0
-                    self.chosen[i] = .Some(b.record(b.b[i]).get(arm).unwrap_or(NONE))
+                    self.chosen[i] = .Some(b.record_get(b.b[i], arm).unwrap_or(NONE))
                 .None => pass
         if b.tags[i] != SWITCH_TAG:
             return
@@ -550,7 +552,7 @@ pub fn fold(cx: &mut FactCx, b: &mut Body, facts: bool) -> usize:
                         return 0
             .None => pass
     if !walk.slots.is_empty() || facts:
-        let mut s = flow(64 * walk.slots.len())
+        let mut s = flow(64 * max(walk.slots.len(), 1))
         st := s.arena.alloc()
         s.arena.fill(st, code(NONE))
         _ := forward(b, &topo, &mut s, &mut walk, b.sub_root[0], st)

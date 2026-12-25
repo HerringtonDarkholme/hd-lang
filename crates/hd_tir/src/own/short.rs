@@ -766,9 +766,6 @@ mod tests {
             fn holds_drop(&self, _: Ty) -> crate::own::Tri {
                 crate::own::Tri::No
             }
-            fn list_element(&self, ty: Ty) -> Option<Ty> {
-                (ty == LIST).then_some(Ty::I32)
-            }
             fn may_write(&self, callee: &Callee) -> bool {
                 matches!(callee, Callee::Item { def, .. } if *def == DefId::from_raw(8))
             }

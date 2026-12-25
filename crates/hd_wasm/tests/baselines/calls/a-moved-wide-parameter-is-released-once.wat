@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "poke[main#closure1]" (func $"poke[main#closure1]" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -62,7 +62,7 @@
         i32.load $heap
         local.set $holder.keep.0
         local.get $holder.keep.0
-        call $rt:release_ref
+        call $rt:release_known
       end
       i32.const 0
       local.set $holder.keep.0

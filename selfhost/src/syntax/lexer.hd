@@ -1,9 +1,7 @@
-## The lexer of the self-hosted compiler (#3384, step 1): a port of the
-## Rust lexer, `crates/hd_syntax/src/lexer.rs`, token for token and
-## diagnostic for diagnostic.
+## The compiler's lexer (#3384).
 ##
-## It keeps the Rust lexer's layout: [`TokenBuf`] is a struct of columns
-## of the same widths (`kind` a byte, offsets `u32`, the line tables, the
+## [`TokenBuf`] is a struct of columns, of the widths that
+## `hd_syntax::TokenBuf` has (`kind` a byte, offsets `u32`, the line tables, the
 ## comments and the resync points), never a list of token objects, so the
 ## driver can take each column with one copy (#3389).
 ##
@@ -14,9 +12,8 @@
 ## a stack and a binary search for the line of each column-0 item start,
 ## and the module documentation reads the leading comments. Strings and
 ## their interpolations nest without recursion: the lexer keeps a stack
-## of open strings and interpolations ([`Frame`]) where the Rust lexer
-## recurses, so no input drives the native stack. The stack is bounded
-## by the Rust lexer's own limit of 64 open strings.
+## of open strings and interpolations ([`Frame`]), so no input drives the
+## native stack. The stack is bounded by the limit of 64 open strings.
 use pkg.syntax.token.{
     AMP,
     AMP_EQ,
@@ -251,9 +248,7 @@ pub struct Lexed:
     pub tokens: TokenBuf
     pub diagnostics: List[Diagnostic]
 
-# An open string, or an open interpolation inside one: what the Rust
-# lexer keeps in the locals of `string` and `interpolation` as it
-# recurses. A string's fields are `start` to `escaped`; an
+# An open string, or an open interpolation inside one. A string's fields are `start` to `escaped`; an
 # interpolation's are `braces` and `brackets`.
 struct Frame:
     string: bool

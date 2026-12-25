@@ -11,6 +11,7 @@ use pkg.own.counts.{expected, key}
 use pkg.own.cx.OwnCx
 use pkg.own.draft.{TEXT, draft, table}
 use pkg.own.elaborate.elaborate
+use pkg.tir.bits.BitArena
 use pkg.tir.body.{Body, word}
 use pkg.tir.count.{
     AT_EXIT,
@@ -22,7 +23,7 @@ use pkg.tir.count.{
     member,
     read_info,
 }
-use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward}
+use pkg.tir.flow.{Forward, Suites, flow, forward}
 use pkg.tir.splice.edits
 use pkg.tir.tag.{RELEASE, RETAIN, RETURN}
 use pkg.tir.topo.{Topology, topology}

@@ -583,9 +583,9 @@ tests:
         # Each update's operand is its select, whose identity is a 0.
         for i in 0..b.len():
             if b.tags[i] == PRIM && b.a[i] == P_ADD:
-                rhs := usize(b.record(b.b[i])[1])
+                rhs := usize(b.record_at(b.b[i], 1))
                 assert_equal(b.a[rhs], P_SELECT)
-                assert_equal(b.const_of(b.record(b.b[rhs])[2]), .Some((u32(I32), 0)))
+                assert_equal(b.const_of(b.record_at(b.b[rhs], 2)), .Some((u32(I32), 0)))
 
     it("keeps the branch of a checked add but not of an or"):
         let mut add = updates(3, P_ADD)

@@ -38,8 +38,8 @@ A warm run reads only the source files whose stamps changed, through
 each source set's last-run record (crates/hd_cache/DESIGN.md §5.5). A
 warm run with no change replays its stored report instead: the
 key is `hd_driver::result_key` over the target's listed paths and
-stamps, with the scope, the FILE, the lint policy and the manifest's
-text; one lookup, no doc-test skim, source-allow parse, rendered docs
+stamps, with the scope, the FILE, the linter with its flags and the
+manifest's text; one lookup, no doc-test skim, source-allow parse, rendered docs
 or build. A report holding an internal or command-line error is not
 stored.
 
@@ -140,18 +140,43 @@ No type checking and no cache entries. On std and every fixture,
 `selfhost/src/bin/format.hd` checks that formatting keeps the tree and the
 comments and that a second run changes nothing (`selfhost/src/fmt/verify.hd`).
 
+**`hd lint`** (`lint_cmd.rs`, `check_cmd.rs`, `linter.rs`). The linter is
+an hd program (`selfhost/src/lint`), one instance per command, and its
+jobs are in `selfhost/src/lint/jobs.hd`. The package is checked first; a
+package with an error is not linted. Then:
+
+1. The program gives the package's levels: its `[lint]` table, under the
+   command's flags.
+2. `hd_driver` checks each root module again without a cached finding and
+   hands it to the linter (`AnalysisSink`): its text, its checked facts, and
+   the declarations its own decorators, `impl` headers and deprecated uses
+   name, never the whole unit's. The findings, before any level, are cached
+   under the module's Check key and the program's hash.
+3. The program judges all findings at once: the levels, then the
+   `# lint-allow:` comments of the selected files.
+
+A module's job costs its text, its facts and its own items, and one lookup
+per name it asks about; the unit's derives are indexed once per unit. The
+driver's threads take turns in the one instance.
+
 **Reporting** (`report.rs`). What a command says of a program, as text or
 as JSON lines, is worded by an hd program, `selfhost/src/diag`
 (`src/bin/diag_stage.hd`). `report.rs` sends it diagnostic records in the
 bytes of `hd_driver::diagnostics::encode`, prints what comes back, and
 picks the stream. One instance serves a command, and the first thing to
 report starts it, so a run with nothing to report does not pay for it.
-An error of the cache is itself something to report: with no place to keep
-the program's image, `hd` compiles it in memory. When it cannot run at all,
-as in a build that needs Node and finds none, the messages go to standard
-error without their places, and then why. rustc and Go link their printers
+When it cannot run at all, as in a build that needs Node and finds none, the
+messages go to standard error without their places, and then why. rustc and Go link their printers
 into the compiler; here the printer is a program beside it until the
 compiler that calls it is one too.
+
+**Where the programs' images are** (`selfhost.rs`). `hd` keeps the image of
+each hd program it runs in `selfhost/` of the cache directory, one file per
+program and version. A cache changes no command's result
+(`cli.cache.obj.derived`), so when it takes no file, the command warns once,
+keeps its images in a new folder of the system's temporary directory that
+only its user can open, and removes that folder when it ends. A folder
+serves both engines: Node reads a module only from a file.
 
 **Fixing** (`fix.rs`, `cli.check.fix.*`, `cli.lint.fix.*`). The same
 program picks the fix-its and runs the rounds (`selfhost/src/diag/fix.hd`).

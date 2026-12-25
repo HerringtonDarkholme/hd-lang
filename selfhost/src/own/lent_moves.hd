@@ -14,9 +14,10 @@
 ## `defer` keeps its borrows.
 use pkg.own.cx.{OwnCx, Tri}
 use pkg.own.shape.{is_borrow, loan_read, owned_value}
+use pkg.tir.bits.BitArena
 use pkg.tir.body.{Body, KIND_DEFAULT, L_PARAM, READ_BORROW, READ_MOVE, is_const, word}
 use pkg.tir.facts.local_in_place
-use pkg.tir.flow.{Backward, BitArena, backward, flow}
+use pkg.tir.flow.{Backward, backward, flow}
 use pkg.tir.path_bits.{PathBits, path_bits}
 use pkg.tir.paths.{Paths, ROOT_PATH, paths}
 use pkg.tir.slots.{Operand, Use, operands}

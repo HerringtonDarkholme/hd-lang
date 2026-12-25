@@ -84,32 +84,6 @@ pub fn place(
     insert_batch(b, &topo, &inserts).map(|_| ())
 }
 
-/// The pointer local an access's place, a loan site's among them, goes
-/// through: its root local, or the root local of the read its root value
-/// is (`&mut p.items` in a loop over it), where the step after that local
-/// dereferences it; or, for a loan site (`lent`), the local a whole read
-/// lends (`[$p]` passed as `&T`).
-#[must_use]
-pub fn site_pointer(b: &Body, site: u32, lent: bool) -> Option<u32> {
-    let tag = *b.tags.get(site as usize)?;
-    if !matches!(tag, Tag::Ref | Tag::Read | Tag::Store) {
-        return None;
-    }
-    let p = b.view(b.data[site as usize][0]);
-    let through = |q: crate::ir::PlaceView| match q.root {
-        Root::Local(l) if q.first(b) == Some(crate::ir::Proj::Deref) => Some(l),
-        _ => None,
-    };
-    match p.root {
-        Root::Local(l) if lent && tag == Tag::Read && p.whole() => Some(l),
-        Root::Local(_) => through(p),
-        Root::Value(v) if b.tags.get(v as usize) == Some(&Tag::Read) => {
-            through(b.view(b.data[v as usize][0]))
-        }
-        _ => None,
-    }
-}
-
 /// A close's position: after an instruction, before one, or at a block's
 /// start or end.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

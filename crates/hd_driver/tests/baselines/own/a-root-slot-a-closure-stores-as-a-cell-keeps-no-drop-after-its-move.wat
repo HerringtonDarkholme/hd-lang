@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
@@ -15,7 +15,7 @@
   (import "fixture" "impl TextBuffer.new" (func $"impl TextBuffer.new" (result i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Display] Display for &T.write[string]" (func $"impl[T < Display] Display for &T.write[string]" (param i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
@@ -83,7 +83,7 @@
         i32.load $heap offset=4
         local.set $s
         local.get $t1
-        call $rt:release_ref'1
+        call $rt:release_ref
       end
       i32.const 0
       local.set $s
@@ -197,15 +197,11 @@
           i32.add
           local.set $ctx
           local.get $env
-          i32.const 8
-          i32.add
-          local.set $env
-          local.get $env
-          i32.load $heap
+          i32.load $heap offset=8
           local.set $value.0
           local.get $env
           local.get $ctx
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
         end
       end
@@ -282,7 +278,7 @@
       i32.const 0
       local.set $t0
       local.get $x
-      call $rt:release_ref'2
+      call $rt:release_known
       i32.const 0
       local.set $x
       local.get $t4
@@ -296,7 +292,7 @@
       i32.const 0
       local.set $x
       local.get $t4
-      call $rt:release_ref'2
+      call $rt:release_known
       i32.const 0
       local.set $t4
       local.get $t1
@@ -583,15 +579,11 @@
               i32.eq
               local.set $self.end
               local.get $t4
-              i32.const 9
-              i32.add
+              i32.load8_u $heap offset=9
               local.set $self.start
-              local.get $self.start
-              i32.load8_u $heap
-              local.set $t3
-              local.get $self.start
+              local.get $t4
               local.get $self.end
-              i32.store8 $heap
+              i32.store8 $heap offset=9
               local.get $t4
               i32.load8_u $heap offset=9
               local.set $self.end
@@ -721,7 +713,7 @@
               local.get $self.start
               call $"impl StringBuilder.room_unsigned"
               local.get $tag.0
-              call $rt:release_ref'1
+              call $rt:release_ref
               local.get $t3
               local.set $tag.0
     ;; 15 |         xs = xs.map(fn(x): "$x$tag")
@@ -983,7 +975,7 @@
       local.set $self.end
     ;; 12 |     let mut xs: List[string] = ["a"]
       local.get $tag.0
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $n
     local.get $t0
@@ -1211,15 +1203,11 @@
               i32.eq
               local.set $self.end
               local.get $t3
-              i32.const 9
-              i32.add
+              i32.load8_u $heap offset=9
               local.set $self.start
-              local.get $self.start
-              i32.load8_u $heap
-              local.set $t2
-              local.get $self.start
+              local.get $t3
               local.get $self.end
-              i32.store8 $heap
+              i32.store8 $heap offset=9
               local.get $t3
               i32.load8_u $heap offset=9
               local.set $self.end
@@ -1295,7 +1283,7 @@
       i32.const 0
       local.set $t3
       local.get $add.1
-      call $rt:release_ref'2
+      call $rt:release_known
       i32.const 0
       local.set $add.0
       i32.const 0
@@ -1416,12 +1404,12 @@
       i32.const 0
       local.set $add.0
       local.get $t1
-      call $rt:release_ref'2
+      call $rt:release_known
       i32.const 0
       local.set $t1
     ;; 22 |     let mut xs: List[string] = ["a"]
       local.get $t1
-      call $rt:release_ref'2
+      call $rt:release_known
     end
     local.get $n
     local.get $t0

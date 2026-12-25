@@ -91,15 +91,11 @@
           i32.add
           local.set $value.1
           local.get $xs
-          i32.const 8
-          i32.add
-          local.set $xs
-          local.get $xs
-          i32.load $heap
+          i32.load $heap offset=8
           local.set $value.0
           local.get $xs
           local.get $value.1
-          i32.store $heap
+          i32.store $heap offset=8
           br 0
         end
       end
@@ -313,15 +309,11 @@
               i32.eq
               local.set $self.end
               local.get $t2
-              i32.const 9
-              i32.add
+              i32.load8_u $heap offset=9
               local.set $self.start
-              local.get $self.start
-              i32.load8_u $heap
-              local.set $t1
-              local.get $self.start
+              local.get $t2
               local.get $self.end
-              i32.store8 $heap
+              i32.store8 $heap offset=9
               local.get $t2
               i32.load8_u $heap offset=9
               local.set $self.end
@@ -694,15 +686,11 @@
               i32.eq
               local.set $self.end
               local.get $t2
-              i32.const 9
-              i32.add
+              i32.load8_u $heap offset=9
               local.set $self.start
-              local.get $self.start
-              i32.load8_u $heap
-              local.set $t1
-              local.get $self.start
+              local.get $t2
               local.get $self.end
-              i32.store8 $heap
+              i32.store8 $heap offset=9
               local.get $t2
               i32.load8_u $heap offset=9
               local.set $self.end
@@ -1066,15 +1054,11 @@
               i32.eq
               local.set $self.end
               local.get $t3
-              i32.const 9
-              i32.add
+              i32.load8_u $heap offset=9
               local.set $self.start
-              local.get $self.start
-              i32.load8_u $heap
-              local.set $t2
-              local.get $self.start
+              local.get $t3
               local.get $self.end
-              i32.store8 $heap
+              i32.store8 $heap offset=9
               local.get $t3
               i32.load8_u $heap offset=9
               local.set $self.end

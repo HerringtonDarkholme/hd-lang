@@ -3,7 +3,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "release_value[Guard]" (func $"release_value[Guard]" (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -96,7 +96,7 @@
       i32.load $heap
       if
         local.get $self'2
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )
@@ -191,7 +191,7 @@
       i32.load $heap
       if
         local.get $log
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )

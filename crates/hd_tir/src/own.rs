@@ -10,18 +10,12 @@
 use hd_types::Ty;
 
 use crate::ir::{
-    Body, Callee, CaptureMode, Coercion, IntrinsicOp, NONE, ReadMode, Ref, Root, Tag, Topology,
-    flow, u32_of,
+    Body, Callee, Coercion, IntrinsicOp, NONE, ReadMode, Ref, Root, Tag, Topology, flow, u32_of,
 };
 
-pub use loop_entry::{EntryTest, entry_test, loop_statements, loop_test};
-
 pub mod boundary;
-pub(crate) mod call_row;
-mod cell_drop;
 pub(crate) mod cold;
 pub(crate) mod derive;
-pub mod drop_flags;
 pub mod full_copy;
 #[cfg(test)]
 pub(crate) mod test_cx;
@@ -29,27 +23,22 @@ pub(crate) mod test_cx;
 mod effect_places;
 mod lending_calls;
 pub mod loans;
-pub(crate) mod loop_entry;
 
 pub mod pointer;
 pub mod promote;
 mod reason;
 pub(crate) mod retains;
-pub use cell_drop::cell_drop;
-pub use retains::{provider_view, took_source};
 pub mod short;
 pub(crate) mod splice;
-pub use splice::{BatchInsert, compact_labels, edit_batch, insert_batch, reorder};
+pub use splice::{BatchInsert, compact_labels, insert_batch, reorder};
 mod storage;
 pub use storage::RecursiveBindings;
 pub use storage::captures as closure_captures;
-pub use storage::{declarations, settle};
+pub use storage::settle;
 pub mod values;
 
 pub(crate) use reason::CANCELLED;
-#[cfg(not(target_arch = "wasm32"))]
-pub use reason::check_copy_reasons;
-pub use reason::{EXIT_DROP, OVERWRITTEN, Reason, copy_reasons, reason};
+pub use reason::{Reason, copy_reasons};
 
 /// Whether a value of a type may be copied ([`OwnCx::copies`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -266,11 +255,6 @@ pub trait OwnCx {
     fn thin_counted_reference(&self, _ty: Ty) -> bool {
         false
     }
-    /// Whether this place is reached through an immutable local reference.
-    /// The default supplies no type/projection proof.
-    fn shared_place(&self, _b: &Body, _word: u32) -> bool {
-        false
-    }
     /// Whether place `word` reads a `Buffer`'s room pointer, its `ptr`
     /// field or that field's `address`, through fields and dereferences
     /// only. The room has one owner, the storage holding the buffer
@@ -311,14 +295,6 @@ pub trait OwnCx {
     /// Whether `ty` is a mutable reference.
     fn mutable_ref(&self, _ty: Ty) -> bool {
         false
-    }
-    /// Whether `ty` is a map.
-    fn is_map(&self, _ty: Ty) -> bool {
-        false
-    }
-    /// The item type of list type `ty`, `None` for any other type.
-    fn list_element(&self, _ty: Ty) -> Option<Ty> {
-        None
     }
     /// Whether a call of `callee` adds its two integer arguments and
     /// wraps in every build (`int_wrapping_add`, `types.arith.always`).
@@ -569,14 +545,6 @@ pub trait OwnCx {
     fn shown(&self, ty: Ty) -> String {
         format!("{ty:?}")
     }
-}
-
-/// Structural candidate (scope, provider operand, final context call) triples.
-/// Lowering must also match the selected canonical provider and the scope's
-/// Release/Operand packet; a shadowed provider keeps its ordinary Drop.
-#[must_use]
-pub fn scoped_provider_transfers(b: &Body, topo: &Topology) -> Vec<(u32, u32, u32)> {
-    call_row::transfers(b, topo)
 }
 
 pub mod return_loan;
@@ -927,24 +895,6 @@ pub struct Uncopied {
     pub copies: Tri,
 }
 
-/// A capture the checker shares only because its type may not copy
-/// (`local_flags::COPY_CAPTURE`) is a copy in a body whose type for it
-/// copies, as an instance of `i32` does: no cell, no allocation. Nothing
-/// assigns or changes the local after the capture, so the copy reads what
-/// the cell would. Swift's SIL decides a closure's capture convention per
-/// specialization the same way. One pass over the captures.
-pub fn copy_captures(b: &mut Body, cx: &dyn OwnCx) {
-    for k in 0..b.cap_local.len() {
-        let l = b.cap_local[k].idx();
-        if b.cap_mode[k] == CaptureMode::Shared
-            && b.local_flags[l] & crate::ir::local_flags::COPY_CAPTURE != 0
-            && cx.copies(b.local_ty[l]) == Tri::Yes
-        {
-            b.cap_mode[k] = CaptureMode::Copy;
-        }
-    }
-}
-
 /// What the optimized pipeline reads of one body
 /// (`crates/hd_opt/DESIGN.md` §9, "What a summary says"): facts of
 /// its code, never of its signature, which type checking never reads.
@@ -1079,44 +1029,6 @@ pub fn forwarded_local(b: &Body, i: usize) -> Option<u32> {
         }
         _ => None,
     }
-}
-
-/// The parameter every result of `b` is ([`Summary::returns`]), read
-/// before the passes: each `Return` of its own sub-body and its root's
-/// tail are a whole read of that parameter, which no `Store`, `Ref`,
-/// change in place or shared capture touches. A root with no tail must
-/// never complete.
-#[must_use]
-pub fn returned_param(b: &Body) -> Option<u8> {
-    let whole = |v: u32| -> Option<u32> {
-        let i = Ref(v).as_inst()?.0 as usize;
-        let p = b.view(b.data[i][0]);
-        (b.tags[i] == Tag::Read && p.whole()).then_some(p.local()?)
-    };
-    let root = *b.sub_root.first()? as usize;
-    let mut at = match b.data[root][1] {
-        NONE if b.ty[root] == Ty::NEVER => NONE,
-        NONE => return None,
-        tail => whole(tail)?,
-    };
-    let topo = Topology::new(b);
-    for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::Return && topo.sub[i] == 0) {
-        let l = whole(b.data[i][0])?;
-        if at != NONE && at != l {
-            return None;
-        }
-        at = l;
-    }
-    let shared = |c: usize| b.cap_local[c].raw() == at && b.cap_mode[c].shares();
-    let touched = |i: usize| {
-        matches!(b.tags[i], Tag::Store | Tag::Ref)
-            && b.local_in_place(b.data[i][0]).map(hd_base::LocalId::raw) == Some(at)
-    };
-    if (0..b.cap_local.len()).any(shared) || (0..b.len()).any(touched) {
-        return None;
-    }
-    let k = params(b).iter().position(|&l| l == at)?;
-    u8::try_from(k).ok()
 }
 
 /// Which same-body allocation an address-like value comes from. `Many` keeps
@@ -1503,7 +1415,6 @@ impl<'a> AllocationOrigins<'a> {
 /// reads the current policy, including a recursive component's summaries.
 pub struct EffectIndex {
     places: effect_places::Places,
-    suspends: bool,
     lending_calls: std::sync::OnceLock<lending_calls::Calls>,
     aliases: std::sync::OnceLock<Vec<memory_effects::ValueSource>>,
 }
@@ -1512,13 +1423,8 @@ impl EffectIndex {
     #[must_use]
     pub fn new(body: &Body) -> Self {
         let places = effect_places::Places::new(body);
-        let suspends = body.tags.iter().any(|&tag| {
-            flow::charge(1);
-            tag.is_await()
-        });
         Self {
             places,
-            suspends,
             lending_calls: std::sync::OnceLock::new(),
             aliases: std::sync::OnceLock::new(),
         }
@@ -1542,7 +1448,6 @@ enum EffectIndexRef<'a> {
 pub struct WriteEffects<'a> {
     body: &'a Body,
     index: EffectIndexRef<'a>,
-    promotion: std::cell::OnceCell<promote::Census>,
 }
 
 impl std::ops::Deref for WriteEffects<'_> {
@@ -1561,7 +1466,6 @@ impl<'a> WriteEffects<'a> {
         Self {
             body,
             index: EffectIndexRef::Owned(Box::new(EffectIndex::new(body))),
-            promotion: std::cell::OnceCell::new(),
         }
     }
 
@@ -1572,7 +1476,6 @@ impl<'a> WriteEffects<'a> {
         Self {
             body,
             index: EffectIndexRef::Shared(index),
-            promotion: std::cell::OnceCell::new(),
         }
     }
 
@@ -2045,58 +1948,6 @@ pub(crate) mod tests {
                 work <= 64 + 16 * (body.len() + body.local_ty.len()),
                 "{width}x{depth}: {work}"
             );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn many_promotion_windows_share_one_linear_body_index() -> Result<(), String> {
-        use crate::ir::{Place, PlaceRoot, Proj, ref_word};
-        for (width, depth) in [(1, 1), (1000, 1), (1, 20), (1000, 20)] {
-            let n = NodeIdx::from_raw(1);
-            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-            let block = b.open_block();
-            let parameter = b.local(Ty::I32, Symbol::NONE, local_flags::PARAM, n);
-            let mut calls = Vec::new();
-            for _ in 0..width {
-                let word = b.place(&Place {
-                    root: PlaceRoot::Local(parameter),
-                    proj: vec![Proj::Deref],
-                });
-                let argument = b.emit(Tag::Ref, word, ref_word::LOCAL, Ty::I32, n);
-                let private = b.local(Ty::I32, Symbol::NONE, 0, n);
-                let word = b.place(&Place::local(private));
-                let mut address = b.emit(Tag::Ref, word, ref_word::LOCAL, Ty::I32, n);
-                for _ in 0..depth {
-                    let alias = b.local(Ty::I32, Symbol::NONE, 0, n);
-                    b.set(alias, address, n);
-                    address = b.get(alias, crate::ir::ReadMode::Copy, Ty::I32, n);
-                }
-                let word = b.place(&Place {
-                    root: PlaceRoot::Value(address),
-                    proj: vec![Proj::Deref],
-                });
-                let zero = b.const_value(Ty::I32, 0);
-                b.emit(Tag::Store, word, zero.0, Ty::VOID, n);
-                calls.push(call(&mut b, 8, &[argument], Ty::VOID).0 as usize);
-            }
-            let root = b.close_block(block, None, Ty::VOID, n);
-            let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-            let (effects, work) = crate::ir::flow::work::measure(|| {
-                let effects = super::WriteEffects::new(&body);
-                for call in calls {
-                    assert_eq!(
-                        super::promote::inline_args(&effects, call, 1, false, &|_| false),
-                        1
-                    );
-                }
-                effects
-            });
-            assert!(
-                work <= 16 * (body.len() + body.local_ty.len()),
-                "{width}x{depth}: {work}"
-            );
-            assert!(effects.promotion.get().is_some());
         }
         Ok(())
     }

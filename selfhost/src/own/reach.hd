@@ -113,14 +113,16 @@ pub struct Reach:
     quiet: Origins = NOWHERE
     ## The candidates found frame locals.
     pub frame: Origins = NOWHERE
-    ## Projected places for a field-liveness query, as (local, place word).
-    pub targets: List[(u32, u32)] = []
+    ## Projected places for a field-liveness query.
+    parts: Parts = Parts {}
     work: *mut Worklist
     ## Rule 5's roots: a value whose references are all counted keeps its
     ## own count of what it points into, so it carries no origin.
     pub roots: bool = false
-    ## The targets are whole locals.
-    pub whole: bool = false
+    ## The candidates are whole locals or values, not parts of locals.
+    pub whole: bool = true
+    # The candidates are [`origin_uses`]' targets.
+    targeted: bool = false
     ## Frame cells: a closure points into the locals it shares.
     pub cells: bool = false
     ## Frame cells only: the loop round around each local's first store,
@@ -240,27 +242,6 @@ impl Reach:
                 out = out.with(self.fact(F_HELD, usize(c)))
         out
 
-    # The candidates whose projected field a direct field path from local
-    # `l` may lie in.
-    fn field_mask(&self, b: &Body, l: u32, from: usize, to: usize) -> Origins:
-        let mut found: List[usize] = []
-        for k in self.bit[usize(l)].bits():
-            # A value's bit is past the targets'.
-            if k >= self.targets.len():
-                break
-            q := view(b, self.targets[k]._1)
-            let same = true
-            let i: usize = 0
-            while same && from + i < to && q.from + i < q.to:
-                x := b.extra[from + i]
-                if x & PROJ_KIND == PROJ_DEREF:
-                    break
-                same = x == b.extra[q.from + i]
-                i += 1
-            if same:
-                found.push(k)
-        origins_of(&found)
-
     # The candidates the place at `w` lies in and those the value there may
     # point into; `.None` for a place no local of the body holds.
     fn place(&self, b: &Body, w: u32) -> (Origins, Origins)?:
@@ -269,7 +250,11 @@ impl Reach:
         let mut held = NOWHERE
         match p.root:
             .Local(l) =>
-                lies = self.bit[usize(l)]
+                # A direct field reference lends just that field.
+                lies = if self.whole:
+                    self.bit[usize(l)]
+                else:
+                    self.parts.meeting(b, l, p.from, p.to)
                 held = self.fact(F_HELD, usize(l))
             # A read of all of a local is that local's storage, a borrow's,
             # or a copy sharing its buffer.
@@ -295,11 +280,6 @@ impl Reach:
                     .Some(l) => held = held.with(self.fact(F_HELD, usize(l)))
                     .None => pass
             _ => return .None
-        # A direct field reference lends just that field.
-        if !self.targets.is_empty() && !self.whole:
-            match p.root:
-                .Local(l) => lies = lies.within(&self.field_mask(b, l, p.from, p.to))
-                _ => pass
         for k in p.from..p.to:
             if b.extra[k] & PROJ_KIND != PROJ_DEREF:
                 continue
@@ -307,7 +287,7 @@ impl Reach:
             if !held.is_empty():
                 lies = held
                 held = self.holdings(&held)
-            else if !self.targets.is_empty():
+            else if self.targeted:
                 return .Some((lies, held))
             else:
                 # Through a reference no candidate holds.
@@ -537,8 +517,7 @@ impl Reach:
         if tag == STORE:
             match local_in_place(b, b.a[i]):
                 .Some(l) =>
-                    own := self.bit[usize(l)]
-                    m := self.lives_on(b.b[i]).without(&own)
+                    m := self.lives_on(b.b[i]).without(&self.bit[usize(l)])
                     if self.grow_fact(F_LOCAL_DEPENDENCY, usize(l), m):
                         changed = true
                 .None => pass
@@ -608,7 +587,7 @@ impl Reach:
             m = m.with(self.lent_from(b, cx, i))
         # An awaited call lends its arguments until it returns, but frame
         # planning keeps a candidate whose reference is awaited in its cell.
-        call := is_call_tag(tag) || is_await(tag) && !self.targets.is_empty()
+        call := is_call_tag(tag) || is_await(tag) && self.targeted
         if tag == RETURN || is_await(tag) && !call:
             return self.escapes(m)
         let changed = false
@@ -786,6 +765,74 @@ fn may_store(b: &Body, cx: *dyn OwnCx, i: usize, into: &Use, from: &Use) -> bool
         .Some(c) => cx.stores_arg(&c, usize(x), usize(y))
         .None => true
 
+# The projected places of a query, by the steps below their local: a node
+# for each prefix of one.
+struct Parts:
+    # The node one step below another; a local's own is below no node.
+    below: Map[(u32, u32), u32] = {}
+    # Per node: the places that end there, and those that end there or below.
+    here: List[Origins] = []
+    under: List[Origins] = []
+
+# The key of a local's own node, which no node has.
+let OF_LOCAL: u32 = NONE
+
+impl Parts:
+    ## The places that a direct path from local `l` with the steps
+    ## `from..to` may share storage with: those it lies in, and those in it.
+    ## Past a dereference a path is no part of the local. Cost: one probe a
+    ## step.
+    fn meeting(&self, b: &Body, l: u32, from: usize, to: usize) -> Origins:
+        let .Some(at) = self.below.get(&(OF_LOCAL, l)).copied() else:
+            return NOWHERE
+        let node = at
+        let mut out = NOWHERE
+        for k in from..to:
+            step := b.extra[k]
+            if step & PROJ_KIND == PROJ_DEREF:
+                break
+            out = out.with(self.here[usize(node)])
+            match self.below.get(&(node, step)):
+                .Some(next) => node = *next
+                .None => return out
+        out.with(self.under[usize(node)])
+
+# Per local, of `n`: which of `cands` it is. Cost: `n`, and one row for each
+# of `cands`.
+fn by_local(n: usize, cands: &List[u32]) -> List[Origins]:
+    let mut bits: Map[u32, List[usize]] = {}
+    for k in 0..cands.len():
+        bits.get_or_insert(cands[k], []).push(k)
+    let mut out: List[Origins] = List::filled(n, NOWHERE)
+    for (l, of) in &bits:
+        out[usize(*l)] = origins_of(of)
+    out
+
+# The nodes of `targets`, (local, place word). Cost: one row a step.
+fn parts_of(b: &Body, targets: &List[(u32, u32)]) -> Parts:
+    let mut t = Parts {}
+    let mut here: List[List[usize]] = []
+    let mut under: List[List[usize]] = []
+    for k in 0..targets.len():
+        let (l, w) = targets[k]
+        p := view(b, w)
+        let key = (OF_LOCAL, l)
+        let mut at = p.from
+        while true:
+            node := *t.below.get_or_insert(key, word(under.len()))
+            if usize(node) == under.len():
+                here.push([])
+                under.push([])
+            under[usize(node)].push(k)
+            if at == p.to:
+                here[usize(node)].push(k)
+                break
+            key = (node, b.extra[at])
+            at += 1
+    t.here = [for bits in &here => origins_of(bits)]
+    t.under = [for bits in &under => origins_of(bits)]
+    t
+
 ## The uses of what may point into each of `targets`, (local, place word),
 ## then into each of `values`, by bit in that order, onto `out`. A value
 ## target is a root value whose own parts are read in place, so what lives
@@ -795,22 +842,20 @@ pub fn origin_uses(
     cx: *dyn OwnCx,
     t: &mut Reach,
     at: &mut Shared,
-    targets: List[(u32, u32)],
+    targets: &List[(u32, u32)],
     values: &List[u32],
     out: &mut List[Reached],
 ) -> void:
     t.out = NOWHERE
     if targets.is_empty() && values.is_empty():
         return
-    t.bit = List::filled(b.local_ty.len(), NOWHERE)
-    t.cands = []
+    t.cands = [for of in targets => of._0]
     t.frame = NOWHERE
-    for k in 0..targets.len():
-        l := usize(targets[k]._0)
-        t.bit[l] = t.bit[l].with(origin_bit(k))
-        t.cands.push(targets[k]._0)
+    t.targeted = !targets.is_empty()
+    t.bit = by_local(b.local_ty.len(), &t.cands)
+    if !t.whole:
+        t.parts = parts_of(b, targets)
     first := targets.len()
-    t.targets = targets
     t.clear_facts(b)
     # A value has no local, so no slot holds it.
     for j in 0..values.len():
@@ -885,7 +930,7 @@ tests:
             box(cx),
             &mut t,
             &mut unfound(),
-            [(s, BARE_LOCAL | s)],
+            &[(s, BARE_LOCAL | s)],
             &[],
             &mut found,
         )
@@ -897,3 +942,28 @@ tests:
         # from the string is a loan of it for both.
         assert_equal(use_through(u32(USIZE), false), [false])
         assert_equal(use_through(1_000_010, true), [false])
+
+    it("each of many fields that a reference lends is solved in one run"):
+        fn work(n: usize) -> usize:
+            let mut cx = table()
+            cx.local_refs = [1_000_011]
+            cx.counted.push(1_000_011)
+            let mut d = draft()
+            s := d.local(TEXT)
+            let mut fields: List[(u32, u32)] = []
+            let mut calls: List[(u32, usize)] = []
+            for k in 0..n:
+                w := d.b.place(&Place { root: .Local(s), proj: [.Field(u32(k))] })
+                fields.push((s, w))
+                lent := d.b.emit(REF, w, REF_LOCAL, 1_000_011, 1)
+                calls.push((d.call(50, [lent], u32(USIZE)), k))
+            let mut found: List[Reached] = []
+            let mut t = new_reach()
+            t.whole = false
+            t.loans_only = true
+            let mut at = unfound()
+            origin_uses(&d.body(), box(cx), &mut t, &mut at, &fields, &[], &mut found)
+            assert_equal([for r in &found => (r.inst, r.bit)], calls)
+            assert(t.out.is_empty())
+            t.work.steps
+        assert(work(800) <= 4 * work(200) + 8)

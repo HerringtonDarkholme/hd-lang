@@ -3,7 +3,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
@@ -92,7 +92,7 @@
       i32.load $heap
       if
         local.get $self'2
-        call $rt:release_ref
+        call $rt:release_known
       end
     end
   )
@@ -156,23 +156,23 @@
     i32.ge_u
     if
       local.get $t.0
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $t.1
   )
-  (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $r.name.1 i32) (local $r.name.0 i32) (local $t0 i32)
+  (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $r.name.1 i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     using r = Res { name: s + "?", log: log }
     local.get $s.1
     i32.const 1
     i32.add
     local.tee $r.name.1
     call $rt:str
-    local.tee $r.name.0
     local.tee $t0
+    local.tee $t1
     local.get $s.0
     local.get $s.1
     call $rt:memory_copy/0/0
-    local.get $t0
+    local.get $t1
     local.get $s.1
     i32.add
     i32.const 63
@@ -196,7 +196,7 @@
     i32.add
     global.set $forbid
     local.get $log
-    local.get $r.name.0
+    local.get $t0
     local.get $r.name.1
     call $"impl[T] List[T].push[string]"
     global.get $forbid

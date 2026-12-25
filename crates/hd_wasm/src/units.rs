@@ -159,7 +159,15 @@ impl<'i, 'a> Bases<'i, 'a> {
             let env = input.env;
             let item = t.item[id.idx()];
             let mut h = StableHasher::new("emit-unit-base-v1");
-            let (body, names) = self.body_hash(id)?;
+            let (body, names) = match t.sub[id.idx()] {
+                // It has no body but where collection built its call: its
+                // code is one call of its target, which the calls below
+                // hold, over what the item's declaration says.
+                hd_mono::Sub::Adapter if (input.body)(id).is_none() => {
+                    (StableHasher::new("emit-adapter").finish(), &[][..])
+                }
+                _ => self.body_hash(id)?,
+            };
             // A generic owned form can name its arguments by position.
             // Keep their stable identities even when a caller reads this
             // base without the unit key. The declaration walk below also
@@ -269,9 +277,9 @@ impl<'i, 'a> Keys<'i, 'a> {
             cycle_insts: _,
             // ruled out: only the finish-time ThreadStart helper selects runtime initializers.
             rt_insts: _,
-            // ruled out: only Module::finish rewrites cold direct calls through the function table.
+            // ruled out: only the linker, after it, rewrites cold direct calls through the function table.
             cold_insts: _,
-            // ruled out: only Module::inline_leaves reads it, after the finish memo.
+            // ruled out: only the linker reads it, when it replaces calls.
             never_insts: _,
             threads,
             lent,
@@ -702,12 +710,9 @@ fn target_hash(
             h.u8(3);
             h.u64(*bits);
         }
-        Target::VTable(v) => {
-            // A unit that makes a vtable is emitted in order, never
-            // stored; its number keys it within the link.
-            h.u8(4);
-            h.len(v.0);
-        }
+        // The unit names the coercion, and each link's merge builds the
+        // table it takes there (`module::TraitTable`).
+        Target::VTable(_) => h.u8(4),
         Target::Dyn => h.u8(5),
         Target::Closure(k) => {
             h.u8(6);

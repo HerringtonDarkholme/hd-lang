@@ -15,9 +15,7 @@
 //! arguments. A build with no runtime has no slots; the emitter reads it.
 
 use super::OwnCx;
-use crate::ir::{
-    Body, BodyKind, CaptureMode, NONE, Root, Storage, Tag, box_word, local_flags, ref_word, u32_of,
-};
+use crate::ir::{Body, BodyKind, CaptureMode, Root, Storage, Tag, box_word, ref_word};
 use hd_base::LocalId;
 
 /// The local `Ref` `i` of `b` takes a reference to the storage of, or to
@@ -189,33 +187,6 @@ fn cell_kinds(b: &Body) -> Vec<Storage> {
             {
                 out[l.idx()] = Storage::Static;
             }
-        }
-    }
-    out
-}
-
-/// Each local's declaration, by instruction: its first whole store
-/// outside a closure that captures it, where it is initialized
-/// (`overwrites.rs`), or `NONE` (a parameter's value arrives with the
-/// call). `subs` is each instruction's sub-body. O(N + captures).
-#[must_use]
-pub fn declarations(b: &Body, subs: &[u32]) -> Vec<u32> {
-    let mut through_capture = hd_base::HashSet::default();
-    for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::Closure) {
-        let rec = b.record(b.data[i][1]);
-        let (start, len) = (rec[0] as usize, rec[1] as usize);
-        for l in &b.cap_local[start..start + len] {
-            through_capture.insert((b.data[i][0], l.raw()));
-        }
-    }
-    let mut out = vec![NONE; b.local_ty.len()];
-    for (i, &sub) in subs.iter().enumerate() {
-        if let Some((l, true)) = b.stored_local(i)
-            && out[l.idx()] == NONE
-            && b.local_flags[l.idx()] & local_flags::PARAM == 0
-            && !through_capture.contains(&(sub, l.raw()))
-        {
-            out[l.idx()] = u32_of(i);
         }
     }
     out

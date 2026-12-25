@@ -1,0 +1,300 @@
+## The constants that module inits store. A top-level binding that one
+## instruction writes, a constant stored by an init, is read as that constant,
+## and the store goes. An init runs before any code that reads its bindings
+## (`module.init.binding`), so every read sees the constant. A checked build's
+## teardown zeroes each binding after the program ends; that store is no write
+## the program reads. A binding whose global starts with its value
+## (`module.init.constant`) and that no function writes is read as that value.
+##
+## This is LLVM's `GlobalOpt` for an internal global stored once
+## (`optimizeOnceStoredGlobal`) and evaluated initializers.
+##
+## Cost: O(instructions + keys + globals): a walk of all bodies for the writes
+## and the reads, and one rebuild of each init that loses a store.
+use std.collections.Set
+use pkg.emit.op
+use pkg.emit.op.with
+use pkg.emit.sym.{Global, Sym}
+use pkg.emit.unit.{Func, Ins}
+use pkg.hash.xxh3.Hash128
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.ins.{
+    NONE,
+    PENDING,
+    code,
+    drop_rows,
+    i32c,
+    i64c,
+    index_of,
+    number_const,
+    static_const,
+    word,
+}
+use pkg.wasm_opt.locals
+use pkg.wasm_opt.operands.producers
+use pkg.wasm_opt.wide.number
+
+## The module inits, by their instances' keys, and what each binding of
+## constant storage starts with: its class and bits, by its key.
+pub struct Inits:
+    pub keys: List[Hash128] = []
+    pub starts: Map[Hash128, (u8, u64)] = {}
+
+## Which of the symbols `names` are inits: those that `inits` names, and those
+## that a program's entry helpers call.
+pub fn init_symbols(names: &List[Sym], inits: &Inits) -> List[bool]:
+    let mut keys: Set[Hash128] = Set::with_capacity(inits.keys.len())
+    for key in &inits.keys:
+        _ := keys.insert(*key)
+    for name in names:
+        match name:
+            .Helper(.EntryInit(all)) =>
+                for (key, _) in all:
+                    _ := keys.insert(key)
+            .Helper(.TestInit(units)) =>
+                for all in units:
+                    for (key, _) in all:
+                        _ := keys.insert(key)
+            .Helper(.EntryPoll(_, _, _, _, then, _, _)) =>
+                for (key, _) in then:
+                    _ := keys.insert(key)
+            _ => pass
+    let mut out: List[bool] = List::with_capacity(names.len())
+    for name in names:
+        let init = match name:
+            .Inst(key) => keys.contains(&key)
+            _ => false
+        out.push(init)
+    out
+
+# A binding's writes: how many, and the last one when an init stores a
+# constant: its function, the store, the constant's place, and the constant.
+struct Writes:
+    count: u32 = 0
+    last: (usize, usize, usize, Ins)? = .None
+
+fn is_storage(g: &Global) -> bool:
+    match g:
+        .Storage(_, _, _) => true
+        _ => false
+
+## Folds the constants of the inits, which `is_init` marks by symbol, into
+## the functions `funcs`, by symbol; gives each global it folded, with its
+## constant. It cleans
+## the locals of each init first: a value held across the old value's release
+## reaches its global through one.
+pub fn constants(
+    funcs: &mut List[Func?],
+    names: &List[Sym],
+    globals: &List[Global],
+    starts: &Map[Hash128, (u8, u64)],
+    is_init: &List[bool],
+    env: &Env,
+) -> List[(u32, Ins)]:
+    let mut writes: List[Writes] = []
+    writes.resize_with(globals.len(), fn(): Writes {})
+    # The reads of bindings: the function, the place and the global.
+    let mut reads: List[(u32, u32, u32)] = []
+    for id in 0..funcs.len():
+        let .Some(f) = &mut funcs[id] else:
+            continue
+        let counts = true
+        if is_init[id]:
+            locals.run(f, env)
+            stored(f, id, globals, env, &mut writes)
+            counts = false
+        match &names[id]:
+            .Helper(.Teardown) => counts = false
+            _ => pass
+        for (at, i) in f.body.iter().enumerate():
+            match i:
+                .GlobalSet(g) if counts =>
+                    writes[index_of(g)].count += 1
+                    writes[index_of(g)].last = .None
+                .GlobalGet(g) if is_storage(&globals[index_of(g)]) =>
+                    reads.push((u32(id), u32(at), g))
+                _ => pass
+    # What each global's reads become, by global.
+    let mut value: List[Ins?] = List::filled(globals.len(), .None)
+    let mut folded: List[(u32, Ins)] = []
+    for g in 0..globals.len():
+        let .Storage(key, at, class) = &globals[g] else:
+            continue
+        start := starts.get(&key)
+        w := &writes[g]
+        match start:
+            .Some(row) =>
+                # Code before a second write of one reads the start value.
+                if w.count == 0 && at == 0:
+                    value[g] = start_of(class, row._1)
+            .None =>
+                match w.last:
+                    .Some((_, _, _, constant)) if w.count == 1 => value[g] = .Some(constant)
+                    _ => pass
+        match value[g]:
+            .Some(constant) => folded.push((u32(g), constant))
+            .None => pass
+    if folded.is_empty():
+        return folded
+    for (id, at, g) in reads:
+        let .Some(constant) = value[index_of(g)] else:
+            continue
+        match &mut funcs[id]:
+            .Some(f) =>
+                f.body[at] = if early(&constant, &writes[index_of(g)], usize(id), usize(at)):
+                    number(0, f.memory64)
+                else:
+                    constant
+            .None => pass
+    # The stores that go, with their constants, by function.
+    let mut gone: List[List[usize]] = []
+    gone.resize(funcs.len(), [])
+    for (g, _) in &folded:
+        match writes[g].last:
+            .Some((id, store, from, _)) if writes[g].count == 1 =>
+                gone[id].push(store)
+                gone[id].push(from)
+            _ => pass
+    for id in 0..funcs.len():
+        if gone[id].is_empty():
+            continue
+        match &mut funcs[id]:
+            .Some(f) =>
+                let mut rows: List[bool] = List::filled(f.body.len(), false)
+                for at in &gone[id]:
+                    rows[*at] = true
+                drop_rows(f, &rows)
+            .None => pass
+    folded
+
+# The constant of value class `class` whose bits are `bits`; `.None` for a
+# vector, whose start does not fit.
+fn start_of(class: u8, bits: u64) -> Ins?:
+    low := bits & 0xFFFF_FFFF
+    match class:
+        0 => .Some(i32c(u32(low)))
+        1 => .Some(i64c(bits))
+        2 => .Some(.Op(with(op.F32_CONST, low)))
+        3 => .Some(.Op(with(op.F64_CONST, bits)))
+        _ => .None
+
+# Whether a read at `at` of function `id` comes before the store of a literal
+# that the link has not placed yet: it sees the global's start, 0, so it
+# keeps no literal.
+fn early(constant: &Ins, w: &Writes, id: usize, at: usize) -> bool:
+    match (constant, w.last):
+        (.Static(address), .Some((init, store, _, _))) =>
+            address.data & PENDING != 0 && init == id && at < store
+        _ => false
+
+# Adds the writes of init `f`, function `id`, to `writes`.
+fn stored(
+    f: &Func,
+    id: usize,
+    globals: &List[Global],
+    env: &Env,
+    writes: &mut List[Writes],
+) -> void:
+    from := producers(&f.body, env)
+    # The last `local.tee` before each place, which must not stand between a
+    # constant and its store: the store would leave its value behind.
+    let tee: usize = 0
+    for at in 0..f.body.len():
+        if code(&f.body[at]) == op.LOCAL_TEE:
+            tee = at + 1
+        let g = match f.body[at]:
+            .GlobalSet(g) if is_storage(&globals[index_of(g)]) => index_of(g)
+            _ => continue
+        w := &mut writes[g]
+        w.count += 1
+        w.last = .None
+        match from.source(from.top(at)):
+            .Some(.At(p, result)) =>
+                constant := f.body[p]
+                c := code(&constant)
+                if result == 0 && tee <= p && (number_const(c) || static_const(c)):
+                    w.last = .Some((id, at, p, constant))
+            _ => pass
+
+## Drops each release of null that a fold left in `f`; gives whether there was
+## one. A checked build observes even a release of null, so it keeps them.
+pub fn null_releases(f: &mut Func) -> bool:
+    let mut gone: List[bool] = List::filled(f.body.len(), false)
+    let any = false
+    for at in 1..f.body.len():
+        match f.body[at]:
+            .CallCount(count, _) if !count.retain && count.width == 1 =>
+                before := &f.body[at - 1]
+                if (
+                    (code(before) == op.I32_CONST || code(before) == op.I64_CONST)
+                    && word(before) == 0
+                ):
+                    gone[at - 1] = true
+                    gone[at] = true
+                    any = true
+            _ => pass
+    if any:
+        drop_rows(f, &gone)
+    any
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    fn key(k: u64) -> Hash128:
+        Hash128 { lo: k, hi: 0 }
+
+    # Function 0 is an init and 1 is not; global 0 is a binding, 1 another
+    # one of constant storage that starts at 41, and 2 no binding.
+    fn ran(init: string, other: string) -> (List[string], List[u32]):
+        let mut funcs: List[Func?] = [.Some(case(0, 1, init)), .Some(case(0, 1, other))]
+        names := [Sym.Inst(key(1)), .Inst(key(2))]
+        let globals: List[Global] = [.Storage(key(5), 0, 0), .Storage(key(6), 0, 0), .Tracing]
+        inits := Inits { keys: [key(1)], starts: { key(6): (0, 41) } }
+        marks := init_symbols(&names, &inits)
+        folded := constants(&mut funcs, &names, &globals, &inits.starts, &marks, &Env {})
+        let mut out: List[string] = []
+        for f in &funcs:
+            match f:
+                .Some(f) => out.push(text(f))
+                .None => pass
+        (out, [for (g, _) in &folded => g])
+
+    it("a constant that an init stores once is read as that constant"):
+        assert_equal(
+            ran("i32 7; global.set 0", "global.get 0; call 1"),
+            (["", "i32 7; call 1"], [0, 1]),
+        )
+
+    it("a constant held in a local across the release of the old value folds"):
+        let (bodies, folded) = ran(
+            "i32 7; set 0; global.get 0; release 5; get 0; global.set 0",
+            "global.get 0; call 1",
+        )
+        assert_equal(folded, [0, 1])
+        assert_equal(bodies[1usize], "i32 7; call 1")
+
+    it("a second write, a write elsewhere and a computed value stay"):
+        assert_equal(
+            ran("i32 7; global.set 0; i32 8; global.set 0", "global.get 0; call 1")._1,
+            [1],
+        )
+        assert_equal(ran("i32 7; global.set 0", "i32 8; global.set 0")._1, [1])
+        assert_equal(ran("call 2; global.set 0", "global.get 0; call 1")._1, [1])
+
+    it("constant storage that nothing writes reads as its start"):
+        assert_equal(ran("", "global.get 1; call 1")._0, ["", "i32 41; call 1"])
+        assert_equal(ran("i32 3; global.set 1", "global.get 1; call 1")._1, [])
+
+    it("a start is a constant of its own class"):
+        codes := [for class in [0u8, 1, 2, 3] => start_of(class, 0x4000_0000).map(fn(i): code(&i))]
+        assert_equal(
+            codes,
+            [.Some(op.I32_CONST), .Some(op.I64_CONST), .Some(op.F32_CONST), .Some(op.F64_CONST)],
+        )
+        assert(start_of(4, 0).is_none())
+
+    it("a release of null goes"):
+        let mut f = case(0, 1, "i32 0; release 5; i32 3; set 0")
+        assert(null_releases(&mut f))
+        assert_equal(text(&f), "i32 3; set 0")
+        assert(!null_releases(&mut f))
