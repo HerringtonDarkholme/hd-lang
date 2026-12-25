@@ -14,7 +14,15 @@ use pkg.check.index.through_index
 use pkg.check.naming.is_unseen
 use pkg.check.shared.shared_param
 use pkg.check.store.operands
-use pkg.syntax.kind.{DEREF_EXPR, FIELD_EXPR, INDEX_EXPR, NAME_EXPR, PAREN_EXPR, RANGE_EXPR}
+use pkg.syntax.kind.{
+    BINDING_PATTERN,
+    DEREF_EXPR,
+    FIELD_EXPR,
+    INDEX_EXPR,
+    NAME_EXPR,
+    PAREN_EXPR,
+    RANGE_EXPR,
+}
 
 ## The type of a link, kept by its node. It holds for as long as the names of
 ## the chain mean the same: no local was made since, as one is when a
@@ -80,10 +88,16 @@ pub fn peek(ck: &mut Ck, n: usize) -> Result[u32?, Declined]:
         ck.links[link] = Link { ty, root, held, locals }
     .Ok(.Some(ty))
 
+# Whether `n` names a binding: a name, or that of a binding expression, which
+# is checked.
+fn is_name(ck: &Ck, n: usize) -> bool:
+    kind := ck.src.kind(n)
+    kind == NAME_EXPR || kind == BINDING_PATTERN
+
 # The type of the chain's root `n`: a binding's, or that of the value that
 # waits there.
 fn root_ty(ck: &mut Ck, n: usize) -> Result[u32?, Declined]:
-    if ck.src.kind(n) != NAME_EXPR:
+    if !is_name(ck, n):
         # A value that waits is a place only behind a reference.
         held := waiting(ck, n)
         return .Ok(if held.is_some_and(fn(t): ck.ref_inner(t).is_some()): held else: .None)
@@ -153,7 +167,7 @@ pub fn keep_link(ck: &mut Ck, n: usize, ty: u32, root: usize) -> void:
 ## or what an index of another type than a list or a map gives, whose operands
 ## are checked here and parked (`expr.index.trait.nested`).
 pub fn receiver_place_ty(ck: &mut Ck, n: usize) -> Result[u32?, Declined]:
-    if before(ck, n).is_none() && ck.src.kind(n) != NAME_EXPR:
+    if before(ck, n).is_none() && !is_name(ck, n):
         return .Ok(.None)
     found := peek(ck, n)?
     if found.is_some():
@@ -165,7 +179,7 @@ pub fn receiver_place_ty(ck: &mut Ck, n: usize) -> Result[u32?, Declined]:
         root = base
     if root == n:
         return .Ok(.None)
-    if ck.src.kind(root) == NAME_EXPR:
+    if is_name(ck, root):
         # The check of a name that is unknown reports it.
         t := ck.first(root)
         if ck.find_local(ck.sym(t)).is_none() && is_unseen(ck, ck.src.text(t)):

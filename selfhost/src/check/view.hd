@@ -65,7 +65,7 @@ impl Questions for Resolved:
         if question == "unit":
             return self.holder.get(&key).copied().unwrap_or("-")
         # Every unit there is: more than a run in the compiler gives.
-        if question == "universe":
+        if question == "universe" || question == "closure":
             let mut names = [for u in &self.units => *u]
             names.sort()
             return names.join(",")

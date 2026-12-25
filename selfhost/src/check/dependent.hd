@@ -7,6 +7,7 @@
 ## body that keeps or lends a reference the constraints' solve (`deps/`).
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
+use pkg.check.closing.Marker
 use pkg.check.deps.asked.{Asked, Stands, asks, of_bound, of_method, of_value, slot_origins}
 use pkg.check.deps.bound.Lives
 use pkg.check.deps.call.{CallSig, Calls}
@@ -18,7 +19,7 @@ use pkg.check.deps.gen.{Facts, Gen, Results, Static, direct}
 use pkg.check.deps.layout.{SlotCounts, Layouts, layouts, referent}
 use pkg.check.deps.path.{Named, own_paths}
 use pkg.check.deps.place.{Path, Places, is_mut}
-use pkg.check.deps.regions.{STATIC_PARAM, STATIC_PROOF, TOP_LEVEL}
+use pkg.check.deps.regions.{MARKED, STATIC_PARAM, STATIC_PROOF, TOP_LEVEL}
 use pkg.check.deps.run_loans.{no_loans, run_loans, runtime_sites}
 use pkg.check.deps.sig.{DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig}
 use pkg.check.deps.words.{Row, Words, lifetime_names}
@@ -312,15 +313,29 @@ fn annotated(ck: &Ck, ls: &mut Layouts) -> Map[u32, List[u32]]:
 # slots of each value made or converted by one come back.
 #
 # Cost: one visit of the instructions of a body whose proofs ask something.
-fn proved(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls) -> Result[List[Static], Declined]:
+# A marker that asks for nothing holds, and is reported here.
+fn proved(
+    ck: &mut Ck,
+    ls: &mut Layouts,
+    calls: &mut Calls,
+    markers: &List[Marker],
+) -> Result[List[Static], Declined]:
     let mut out: List[Static] = []
+    why := "unproved bound: a proof of a template's member"
+    for x in markers:
+        let (asked, held) = of_value(ls, x.goal, x.proof)
+        found := asks(ls, &mut calls.prover, &asked, held).ok_or(why)?
+        if found.is_empty():
+            report(ck, "unregistered-auto-closing", usize(x.node), x.says)
+        else:
+            slots := [for k in 0..ls.count(x.goal.self_ty) if found.contains(&u32(k)) => k]
+            out.push(Static { value: x.value, slots, cat: MARKED })
     if !ck.m.bounds.regional && ck.regions.is_empty() && ck.value_regions.is_empty():
         return .Ok(out)
     # The header of a delegating block answers for the lifetimes of the field
     # that its methods forward to (`trait.by.part-impl`).
     if ck.forwards:
         return .Ok(out)
-    why := "unproved bound: a proof of a template's member"
     for (v, goal, proof) in &ck.value_regions:
         if is_const(v):
             continue
@@ -383,7 +398,14 @@ fn proved(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls) -> Result[List[Stati
 
 ## The run-time loans of the finished body whose root block is `root` and
 ## whose result has type `ret`.
-pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans, Declined]:
+## `markers` are the uses of values that may be auto-closing ones.
+pub fn dependent(
+    ck: &mut Ck,
+    root: u32,
+    ret: u32,
+    moved: Moved,
+    markers: List[Marker],
+) -> Result[Loans, Declined]:
     let mut slots = SlotCounts::new(ck.names.known.suspend)
     for t in &ck.b.body.ty:
         if ck.names.pool.has_ref(*t) && slots.over(&ck.names.pool, *t):
@@ -397,7 +419,11 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     ls := box(layouts(ck.m.u, ck.names.known.suspend))
     let mut calls = Calls::new(fn_values(ck, &mut *ls, root)?, ck.m.bounds.prover())
     calls.bounds = ck.fn_bounds.clone()
-    let mut statics = proved(ck, &mut *ls, &mut calls)?
+    let mut statics = proved(ck, &mut *ls, &mut calls, &markers)?
+    let mut waiting: Set[u32] = Set::new()
+    for x in &statics:
+        if x.cat == MARKED:
+            _ := waiting.insert(x.value)
     found := scan(ck, &mut *ls, &mut calls, root)?
     ls.u.work += calls.values.work
     let mut held: List[(u32, u32)] = []
@@ -553,6 +579,9 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
     words := Words::new(b, ck.names, &g.f.own, ck.src, fun, spelled)
     out := misplaced(&g, &sol, &results, &words)
     errors.extend(out.rows)
+    for x in &markers:
+        if waiting.contains(&x.value) && !out.unmarked.contains(&x.value):
+            errors.push((x.node, "unregistered-auto-closing", x.says))
     errors.extend(unscoped(&g, &sol, &skip, base, &out.returned, &words))
     errors.extend(conflicts(&g, &sol, &words))
     if errors.is_empty():
@@ -1146,7 +1175,7 @@ tests:
                 (
                     "fn.trait.read-only.through",
                     "pub fn run[F < Fn() -> i32](g: F) -> i32:\n    g()\n\nfn f(u: &mut User) -> i32:\n    run(fn() -> i32:\n        u.age = 2\n        1\n    )\n",
-                    "closure that changes a capture for an `Fn` bound",
+                    "not-writable",
                 ),
                 (
                     "ref.generic.static.capture.scoped",

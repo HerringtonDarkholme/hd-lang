@@ -611,6 +611,13 @@ impl Bounds:
             .None => pass
         out
 
+    ## The arguments that each assumed bound of `t` on `trait_` gives the
+    ## trait. Cost: one visit of each bound of `t`.
+    pub fn clause_args(&self, t: u32, trait_: u32) -> List[u32]:
+        let .Some(all) = self.env.clauses_of(t) else:
+            return []
+        [for i in all if self.env.clause_trait[*i] == trait_ => self.env.clause_args[*i]]
+
     ## The method `name` that the assumed bounds of `t` give it: the first
     ## clause whose trait declares it, that trait with its arguments, and
     ## the method (`Ck::bound_clause`). Cost: a type's first ask visits
@@ -974,12 +981,7 @@ impl Bounds:
         for a in self.u.names.pool.list_items(goal.args):
             self.assume_opaque(a)
         let grew = self.read_goal(goal)
-        if !self.universe:
-            self.universe = true
-            for t in self.u.poisoned_targets():
-                _ := self.poisoned.insert(head_of(&self.u.names.pool, t))
-            for unit in self.u.universe():
-                grew = self.read_impls(self.u.impls_in(unit)) || grew
+        grew = self.read_universe() || grew
         while true:
             if grew:
                 self.global.forget()
@@ -1349,6 +1351,41 @@ impl Bounds:
                 .None => pass
             self.u.names.pool.children(t, &mut work)
         grew
+
+    # Reads the units that hold an implementation no lookup's trait or type
+    # leads to, once; whether any was new.
+    fn read_universe(&mut self) -> bool:
+        if replace(&mut self.universe, true):
+            return false
+        for t in self.u.poisoned_targets():
+            _ := self.poisoned.insert(head_of(&self.u.names.pool, t))
+        let grew = false
+        for unit in self.u.universe():
+            grew = self.read_impls(self.u.impls_in(unit)) || grew
+        grew
+
+    ## The traits that some implementation in the units read gives a type with
+    ## the head of `t`. With `all`, every unit of the closure is read first.
+    pub fn traits_of(&mut self, t: u32, all: bool) -> List[u32]:
+        let grew = self.read_universe()
+        if all:
+            for unit in self.u.closure():
+                grew = self.read_impls(self.u.impls_in(unit)) || grew
+        k := head_key(&self.u.names.pool, t)
+        match k:
+            .Ctor(d) => grew = self.read_unit(d) || grew
+            _ => pass
+        match self.u.home_of(k):
+            .Some(d) => grew = self.read_unit(d) || grew
+            .None => pass
+        if grew:
+            self.global.forget()
+        let mut out: List[u32] = []
+        for (_, unit) in &self.view.units:
+            unit.table.traits_at(k, &mut out)
+        out.sort()
+        out.dedup()
+        out
 
     # Reads the implementations of the unit that declares `d`; whether they
     # are new, or a solve can tell `d` only now: its unit may have been read

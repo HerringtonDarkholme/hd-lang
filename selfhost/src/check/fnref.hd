@@ -336,13 +336,21 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
         .Some(k) if !ck.plain_intrinsic(c.def, ck.names.text(k)) =>
             return .Err("value of an intrinsic")
         _ => pass
-    if !declared.crossing.is_empty() || !declared.wheres.is_empty():
-        return .Err("value of a function with a crossing parameter or a condition")
+    if !declared.crossing.is_empty():
+        # Every closure it gets is checked at a call (`fn.crossing.no-value`).
+        says := "a function with a crossing parameter is only called, never a value: a value's caller could pass any closure"
+        report(ck, "crossing-closure-not-literal", ck.at, says)
+        return .Err(REPORTED)
     ret := result_of(ck, c.def, declared.ret)?
     sig := FnSig { ...declared.clone(), ret }
     owed := ck.owed.len()
     solvable(ck, &sig, c.def, c.written.len())?
     vars := ck.fresh_vars(&sig.generics, c.def, &c.written)?
+    # The bounds on the parameters of the method's owner (`trait.where.call`).
+    for (t, bound) in &sig.wheres:
+        of := ck.instance(c, t, &vars)
+        needs := ck.instance(c, bound, &vars)
+        ck.owe_one(of, needs, .Used, ck.at)
     ck.owed_by_call(owed, .None)
     if c.owner != NONE:
         for k in owed..ck.owed.len():
@@ -486,7 +494,7 @@ fn bound(
     v := ck.b.close_sub(&mark, root, f.ty, syn)
     # A `&mut self` method changes its receiver (`fn.trait.read-only.bound-ref`).
     if kind == .Some((true, false)):
-        _ := ck.writing.insert(v)
+        ck.writing[v] = l
     .Ok((v, f.ty))
 
 tests:

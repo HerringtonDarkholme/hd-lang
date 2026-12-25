@@ -1,0 +1,202 @@
+## A value of an `AutoClosing` type exists only to be registered for cleanup
+## (`flow.auto-closing.only-registration`): it is bound to no name, stored in
+## nothing and returned by no function but an `@auto_closing` one. A port of
+## `Ck::check_auto_closing` and `Ck::check_stored_value`
+## (`crates/hd_check/src/using.rs`), which ask at each expression that may do
+## so. Here one pass over the finished body asks, as rustc's MIR checks do,
+## so no form of a store is left out.
+##
+## A marker whose proof needs a lifetime to be `'static` holds only for a value
+## that borrows from nothing local, which the region check answers.
+##
+## Cost: one lookup for each distinct type, and nothing more in a body without
+## such a value.
+use std.collections.Set
+use pkg.check.body.Ck
+use pkg.check.report.report
+
+use pkg.syntax.kind.USING_STMT
+use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, is_const, word}
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.tag.{AWAIT, BLOCK, CALL, COPY_STRUCT, NEW_STRUCT, NEW_TUPLE, NEW_VARIANT, RETURN, STORE}
+use pkg.tir.topo.{topology, view}
+use pkg.types.canon.TraitRef
+use pkg.types.intern.NONE
+use pkg.types.answer.NO_PROOF
+
+## A use of the value `value` at the node `node` that is an error if what
+## `proof` asks to be `'static` for `goal` is.
+pub struct Marker:
+    pub value: u32
+    pub goal: TraitRef
+    pub proof: u32
+    pub node: u32
+    pub says: string
+
+let BOUND: string = "an AutoClosing value cannot be bound with `:=` or `let`; call its `@auto_closing` constructor as a statement"
+let RETURNED: string = "an AutoClosing value can be returned only from an `@auto_closing` function"
+
+fn stored(place: string) -> string:
+    "an AutoClosing value cannot be stored $place; call its `@auto_closing` constructor as a statement"
+
+## Reports each use of an auto-closing value in the body, whose root block is
+## `root`, that does not register it, and gives the ones that wait for the
+## region check.
+pub fn unregistered(ck: &mut Ck, root: u32) -> List[Marker]:
+    let mut closing: Map[u32, u32] = {}
+    let mut seen: Set[u32] = Set::new()
+    for t in ck.b.body.ty.clone():
+        if seen.insert(t):
+            for proof in marked(ck, t):
+                closing[t] = proof
+    let mut out: List[Marker] = []
+    if closing.is_empty():
+        return out
+    closes := ck.m.u.item(ck.b.body.item)
+        .is_some_and(fn(it):
+            match &it.data:
+                .Fn(_, attrs) => attrs.auto_closing
+                _ => false
+        )
+    sub := topology(&ck.b.body).sub
+    let mut roots: Map[u32, u32] = {}
+    for k in 0..ck.b.body.sub_root.len():
+        roots[ck.b.body.sub_root[k]] = word(k)
+    let mut found: List[(u32, string)] = []
+    let mut ops: List[Operand] = []
+    for i in 0..ck.b.body.len():
+        slots(&ck.b.body, i, &mut ops)
+        for op in &ops:
+            v := op.value
+            if is_const(v) || usize(v) >= ck.b.body.len() || ck.closers.contains(&v):
+                continue
+            if !closing.contains_key(&ck.b.body.ty[usize(v)]):
+                continue
+            for says in keeps(ck, i, op, (&roots, sub[i], closes)):
+                found.push((v, says))
+    for (v, says) in found:
+        t := ck.b.body.ty[usize(v)]
+        proof := closing.get(&t).copied().unwrap_or(NO_PROOF)
+        node := ck.b.body.syn[usize(v)]
+        if proof == NO_PROOF:
+            report(ck, "unregistered-auto-closing", usize(node), says)
+        else:
+            goal := TraitRef {
+                trait_: ck.names.known.auto_closing,
+                self_ty: t,
+                args: ck.names.pool.list(&[]),
+            }
+            out.push(Marker { value: v, goal, proof, node, says })
+    out
+
+# What proves the lifetimes that the marker of the type `t` asks for, or
+# `NO_PROOF`; `.None` for a type that is not marked.
+fn marked(ck: &mut Ck, t: u32) -> u32?:
+    trait_ := ck.names.known.auto_closing
+    may := match ck.names.pool.get(t):
+        .Param(_, _) => ck.m.bounds.bounded(t, trait_)
+        _ =>
+            match ck.names.pool.adt(t):
+                .Some((def, _)) => ck.m.u.implements(def, trait_)
+                .None => false
+    if !may:
+        return .None
+    bound := ck.names.pool.bare_trait(trait_)
+    .Some(ck.m.bounds.taken(t, bound)?._1)
+
+# How instruction `i` keeps its operand `op`, an auto-closing value, in the
+# words of the error; `.None` when it does not. `at` is the root of each
+# sub-body, the one that `i` is in, and whether the function is an
+# `@auto_closing` one.
+fn keeps(ck: &Ck, i: usize, op: &Operand, at: (&Map[u32, u32], u32, bool)) -> string?:
+    b := &ck.b.body
+    let (roots, sub, closes) = at
+    tag := b.tags[i]
+    if tag == RETURN:
+        return if closes && sub == 0: .None else: .Some(RETURNED)
+    if tag == BLOCK:
+        k := roots.get(&word(i)).copied()?
+        # A block's other words are its instructions.
+        return match op.slot:
+            .Tail if !(closes && k == 0) => .Some(RETURNED)
+            _ => .None
+    if tag == STORE:
+        let .Data(1) = op.at else:
+            return .None
+        p := view(b, b.a[i])
+        for l in p.local():
+            if p.from == p.to:
+                name := ck.names.text(b.local_name[usize(l)])
+                decl := usize(b.local_syn[usize(l)])
+                using_ := decl > 0 && ck.src.kind(decl - 1) == USING_STMT
+                return if name.starts_with("\$") || using_: .None else: .Some(BOUND)
+        return .Some(stored(if p.has_deref(b): "through this reference" else: "in this field"))
+    if tag == NEW_TUPLE:
+        return .Some(stored("in this tuple"))
+    if tag == NEW_VARIANT || b.wraps_some(i):
+        return .Some(stored("in this enum payload"))
+    if tag == NEW_STRUCT || tag == COPY_STRUCT:
+        let (def, _) = ck.names.pool.adt(b.ty[i])?
+        newtype := match &ck.m.u.item(def)?.data:
+            .Newtype(_, _) => true
+            _ => false
+        return .Some(stored(if newtype: "in this newtype" else: "in this field"))
+    if tag == CALL || tag == AWAIT:
+        let .Some(.TraitMethod(trait_, _, _, _, _, _)) = b.callee(i) else:
+            return .None
+        known := &ck.names.known
+        let .Arg(k) = op.slot else:
+            return .None
+        if trait_ == known.from_list_literal:
+            return .Some(stored("in this list"))
+        if trait_ == known.from_map_literal:
+            return .Some(stored(if k == 1: "as this map key" else: "as this map value"))
+        if trait_ == known.index_set && k == 2:
+            return .Some(stored("through this index"))
+    .None
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.told
+
+    fn says(source: string) -> string:
+        ops := "pub trait Disposable[\$ R = \$()]:\n    fn dispose(&mut self) -> void \$ R\n\npub trait AsyncDisposable[\$ R = \$()]:\n    fn dispose!(&mut self) -> void \$ R\n\npub trait AutoClosing:\n    pass\n"
+        told([("std.ops", ops)], source)
+
+    it("keeps an auto-closing value out of every store"):
+        head := "use std.ops.{AutoClosing, Disposable}\n\nstruct Guard:\n    n: i32\n\nimpl Disposable for Guard:\n    fn dispose(&mut self) -> void: pass\n\nimpl AutoClosing for Guard:\n    pass\n\nstruct Has:\n    g: Guard\n\ntype New(Guard)\n\nenum Pick:\n    A(g: Guard)\n    B\n\n@auto_closing\nfn guard() -> Guard: Guard { n: 1 }\n\n"
+        code := "25 unregistered-auto-closing"
+        for (body, want) in [
+            # flow.auto-closing.statement
+            ("guard()", ""),
+            ("_ := g.n", ""),
+            ("using h = g", ""),
+            # flow.auto-closing.call-value
+            ("_ := guard().n", code),
+            # flow.auto-closing.binding
+            ("h := g", code),
+            ("let h: Guard = g", code),
+            # flow.auto-closing.storage
+            ("_ := Has { g }", code),
+            ("_ := Has { g: g }", code),
+            ("has.g = g", code),
+            ("*at = g", code),
+            ("let p: Pick = .A(g=g)", code),
+            ("_ := New(g)", code),
+            ("let o: Guard? = g", code),
+            ("_ := (g, 1)", code),
+            # flow.auto-closing.return
+            ("f := fn() -> Guard: g", code),
+        ]:
+            source := "${head}fn f(g: Guard, has: &mut Has, at: &mut Guard) -> void:\n    $body\n"
+            assert_equal(says(source), want, reason=body)
+
+    it("takes the marker of a value that is `'static`"):
+        head := "use std.ops.{AutoClosing, Disposable}\n\nstruct Held[T]:\n    x: T\n\nimpl[T < 'static] Disposable for Held[T]:\n    fn dispose(&mut self) -> void: pass\n\nimpl[T < 'static] AutoClosing for Held[T]:\n    pass\n\n"
+        for (row, t, want) in [
+            ("", "i32", "14 unregistered-auto-closing"),
+            ("", "&'static i32", "14 unregistered-auto-closing"),
+            ("['a]", "&'a i32", ""),
+        ]:
+            source := "${head}\nfn f$row(g: Held[$t]) -> void:\n    h := g\n"
+            assert_equal(says(source), want, reason=t)

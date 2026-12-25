@@ -228,10 +228,6 @@ impl Carried:
         let mut u = b.u
         let .Some(item) = u.item(def) else:
             return .Err("type without a declaration")
-        # No binding, field or argument takes a value of an auto-closing type
-        # (`flow.auto-closing.binding`).
-        if u.implements(def, u.names.known.auto_closing):
-            return .Err("auto-closing type")
         let mut members: List[u32] = []
         copies := match &item.data:
             .Struct(fields, attrs) =>

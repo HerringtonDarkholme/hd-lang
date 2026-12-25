@@ -13,7 +13,7 @@
 use std.collections.Set
 use std.mem.replace
 use pkg.check.args.{Formals, arguments}
-use pkg.check.body.{Ck, Declined, Member, Value}
+use pkg.check.body.{Ck, Declined, Member, Spot, Value}
 use pkg.check.crossing.{close_literal, value_call}
 use pkg.check.callable.apply_call
 use pkg.check.deps.escape.{Escapes, holds_local_ref}
@@ -27,6 +27,7 @@ use pkg.check.opaque.{close_result, leave_result, open_result}
 use pkg.check.pipe.suspending_step
 use pkg.check.report.{REPORTED, error_value, is_unknown, mismatch, report, shown, stand_in, spoiled}
 use pkg.check.suspend.{await_cold, awaits, cold}
+use pkg.check.writable.{no_callee_place, place_writable}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.resolve.lower.{row_of, ty as lower_ty}
 use pkg.resolve.src.is_type
@@ -57,13 +58,8 @@ use pkg.tir.body.{
     L_READ,
     L_SHORT,
     L_VIEW,
-    PROJ_DEREF,
-    PROJ_FIELD,
-    PROJ_KIND,
     READ_MOVE,
     READ_USE,
-    ROOT_LOCAL,
-    ROOT_VALUE,
     is_const,
 }
 use pkg.tir.builder.SubMark
@@ -100,7 +96,7 @@ pub struct OpenSub:
     pub base: u32
     ## The local of the closure's own name, which its body captures.
     pub own: u32 = NONE
-    pub writes: bool = false
+    pub writes: u32? = .None
     ## Whether its result type is written, and one past the innermost open
     ## one whose is, zero for none.
     pub written: bool = false
@@ -162,7 +158,7 @@ pub fn note_use(ck: &mut Ck, l: u32, flags: u16) -> u16:
             captured = true
             ck.b.capture(&s.mark, l)
             if writes:
-                s.writes = true
+                s.writes = .Some(s.writes.unwrap_or(l))
     if !captured:
         return flags
     out := flags | L_CAPTURED
@@ -186,7 +182,7 @@ pub fn note_store_through(ck: &mut Ck, r: u32) -> void:
         return
     for k in 0..ck.subs.len():
         if l < ck.subs[k].base:
-            ck.subs[k].writes = true
+            ck.subs[k].writes = .Some(ck.subs[k].writes.unwrap_or(l))
 
 ## The closure expression at `n` (`Ck::closure`). It has a type of its own
 ## unless a function type is expected (`fn.closure.own-type`).
@@ -434,8 +430,8 @@ pub fn closure_value(
     r := ck.b.close_sub(&sub.mark, root, ty, ck.syn(n))
     if lends:
         _ := ck.scoped_closures.insert(r)
-    if sub.writes:
-        _ := ck.writing.insert(r)
+    for l in sub.writes:
+        ck.writing[r] = l
     _ := ck.scopes.pop()
     if joins:
         ck.close_join(ret)
@@ -636,7 +632,7 @@ fn own_type(ck: &mut Ck, r: u32, sig: u32) -> u32:
     held := [for k in start..start + count => ck.b.body.local_ty[usize(ck.b.body.cap_local[k])]]
     args := own_args(ck)
     captures := ck.names.pool.list(&held)
-    writes := ck.writing.contains(&r)
+    writes := ck.writing.contains_key(&r)
     own := ck.names.pool.intern_ty(
         &.Closure(ck.b.body.item, ck.b.body.a[i], args, sig, captures, writes),
     )
@@ -782,10 +778,8 @@ pub fn bounded(
     let (r, t) = v
     let .Fn(_, got, _, _, _, _) = ck.shape(t) else:
         return .Ok(v)
-    if f.read_only && ck.writing.contains(&r):
-        return .Err("closure that changes a capture for an `Fn` bound")
-    if f.read_only && !literal && !reads_only(ck, r):
-        return .Err("function value for an `Fn` bound")
+    if f.read_only && changes(ck, v, e):
+        return .Ok((r, u32(POISON)))
     # A suspending closure keeps its type: its lowered constructor meets the
     # bound (`fn.trait.suspend-weaken`).
     if literal && open && ck.src.kind(e) != BLOCK:
@@ -836,16 +830,42 @@ fn spread_inputs(ck: &mut Ck, whole: usize, input: u32) -> Result[List[u32], Dec
         .Some(_) => .Err("spread of a rest tuple")
         .None => .Ok([v])
 
-# Whether the function value `r` is a function's name or a closure, not a
-# value of unknown captures (`Ck::check_read_only_fn`).
-fn reads_only(ck: &Ck, r: u32) -> bool:
-    let v = r
-    while !is_const(v) && ck.b.body.tags[usize(v)] == COERCE:
-        v = ck.b.body.a[usize(v)]
-    if is_const(v):
+# Whether the function value `v`, given at `e` where an `Fn` bound is, may
+# change a capture, which is reported (`fn.trait.read-only`). A function's
+# name and a closure that changes none implement `Fn`; a closure that changes
+# one, and any other `fn(..)` value, implement only `FnMut`. A value of a
+# closure's own type implements what its closure does.
+fn changes(ck: &mut Ck, v: Value, e: usize) -> bool:
+    let (r, t) = v
+    solved := ck.infer.resolve(&mut ck.names.pool, t)
+    let owned: bool? = match ck.names.pool.get(solved):
+        .Closure(_, _, _, _, _, writes) => .Some(writes)
+        _ => .None
+    if owned == .Some(false):
         return false
-    tag := ck.b.body.tags[usize(v)]
-    tag == ITEM_REF || tag == CLOSURE
+    let at = r
+    while !is_const(at) && ck.b.body.tags[usize(at)] == COERCE:
+        at = ck.b.body.a[usize(at)]
+    tag := if is_const(at): READ else: ck.b.body.tags[usize(at)]
+    if tag == ITEM_REF:
+        return false
+    if tag == CLOSURE:
+        let .Some(l) = ck.writing.get(&at).copied() else:
+            return false
+        name := ck.names.text(ck.b.body.local_name[usize(l)])
+        what := if name == "\$receiver":
+            "this method reference changes its receiver"
+        else:
+            "this closure changes its capture `$name`"
+        says := "$what, but a value passed for an `Fn` bound only reads its captures; the parameter's bound must be `FnMut` to allow it"
+        report(ck, "not-writable", e, says)
+        return true
+    says := if owned.is_some():
+        "this value's closure changes a capture, so its type implements only `FnMut`, but this parameter's bound is `Fn`; the bound must be `FnMut` to allow it"
+    else:
+        "a ${shown(ck, solved)} value implements only `FnMut`, since it may change its captures, but this parameter's bound is `Fn`; pass a function by name or write the closure here"
+    report(ck, "unsatisfied-trait-bound", e, says)
+    true
 
 ## A call of the function value `f` (`Ck::call_value_form`).
 pub fn call_value(ck: &mut Ck, f0: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
@@ -886,14 +906,14 @@ pub fn call_with(
             own = true
             held = true
             if writes:
-                changed_callee(ck, f)?
+                changed_callee(ck, f, n)
             sig = inner
         .Param(owner, index) =>
             # What its `Fn` or `FnMut` bound exposes (`Ck::fn_bound_type`).
             match bound_fn(ck, &bounds_of(ck, owner, usize(index)), &[])?:
                 .Some(found) =>
                     if !found.read_only:
-                        changed_callee(ck, f)?
+                        changed_callee(ck, f, n)
                     sig = found.ty
                     held = true
                     ck.fn_bounds[whole_ty] = sig
@@ -1149,44 +1169,47 @@ pub fn union_rows(ck: &mut Ck, var: u32, types: (u32, u32)) -> Result[void, Decl
             .Ok(())
         _ => .Err("functions without a common type")
 
-# A closure that changes a capture is called through a place that may change
-# (`Ck::fn_mut_callee`).
-fn changed_callee(ck: &mut Ck, f: u32) -> Result[void, Declined]:
-    # A new value has a place of its own.
-    if is_const(f) || ck.b.body.tags[usize(f)] != READ:
-        return .Ok(())
-    let l = f
+# A call of the value `f`, whose bound is `FnMut` alone, changes it: `f` is
+# read from a place that may change, or is a new value (`fn.trait.mut.call`,
+# `Ck::fn_mut_callee`). The local it changes counts as changed, and each open
+# closure that captures the local changes a capture. Reports any other callee.
+fn changed_callee(ck: &mut Ck, f: u32, n: usize) -> void:
+    let v = f
+    let whole = true
     while true:
-        if is_const(l) || ck.b.body.tags[usize(l)] != READ:
-            return .Err("call of a closure that changes a capture")
-        at := ck.b.body.a[usize(l)]
-        if at & BARE_LOCAL != 0:
-            l = at & ~BARE_LOCAL
-            break
-        n := usize(ck.b.body.extra[usize(at)])
-        words := ck.b.body.extra.slice(usize(at) + 1, usize(at) + 1 + n)
-        l = words[1]
-        behind := words[0] == ROOT_VALUE && n > 2 && words[2] == PROJ_DEREF
-        for w in words.slice(if behind: 3usize else: 2usize, n):
-            if w & PROJ_KIND != PROJ_FIELD:
-                return .Err("call of a closure that changes a capture")
-        if behind:
-            # A field that a `&mut` reaches. In a closure the reference may be
-            # a capture, which the call then changes.
-            return match ck.names.pool.get(ck.b.body.ty[usize(l)]):
-                .Ref(_, true, _) if ck.subs.is_empty() => .Ok(())
-                _ => .Err("call of a closure that changes a capture")
-        if words[0] == ROOT_LOCAL:
-            break
-        if words[0] != ROOT_VALUE:
-            return .Err("call of a closure that changes a capture")
-    if !ck.writable.contains(&l):
-        return .Err("call of a closure that changes a capture")
-    _ := ck.changed.insert(l)
-    for k in 0..ck.subs.len():
-        if l < ck.subs[k].base:
-            ck.subs[k].writes = true
-    .Ok(())
+        while !is_const(v) && ck.b.body.tags[usize(v)] == COERCE:
+            v = ck.b.body.a[usize(v)]
+        # A new value has a place of its own.
+        if is_const(v) || ck.b.body.tags[usize(v)] != READ:
+            return
+        p := view(&ck.b.body, ck.b.body.a[usize(v)])
+        for l in p.local():
+            if whole && p.from == p.to:
+                spot := Spot { root: .Local(l), path: [], ty: ck.b.body.local_ty[usize(l)] }
+                if !place_writable(ck, &spot, .Call, n):
+                    return
+            else if !ck.writable.contains(&l):
+                no_callee_place(ck, n)
+                return
+            _ := ck.changed.insert(l)
+            for k in 0..ck.subs.len():
+                if l < ck.subs[k].base:
+                    ck.subs[k].writes = .Some(ck.subs[k].writes.unwrap_or(l))
+            return
+        match p.root:
+            .Global(def, _) =>
+                if !ck.mutable_global(def):
+                    no_callee_place(ck, n)
+                return
+            .Value(of) if p.has_deref(&ck.b.body) =>
+                match ck.shape(ck.b.body.value_ty(of).unwrap_or(NEVER)):
+                    .Ref(_, true, _) => note_store_through(ck, of)
+                    _ => no_callee_place(ck, n)
+                return
+            # A part of a value is in the value's place.
+            .Value(of) => v = of
+            _ => return
+        whole = false
 
 ## How each closure takes each of its captures, once the body's types are
 ## solved and its reads are marked: by copy when it copies or holds a local
@@ -1251,7 +1274,7 @@ tests:
             ("fn f(n: i32) -> i32:\n    g := fn(x: i32) -> i32: g(x)\n    g(n)\n", "taken"),
             (
                 "fn f(n: i32) -> i32:\n    let k = n\n    g := fn() -> void: k = 1\n    g()\n    k\n",
-                "call of a closure that changes a capture",
+                "not-writable",
             ),
         ]:
             assert_equal(verdict(source), says, reason=source)
@@ -1266,10 +1289,7 @@ tests:
         for (body, says) in [
             # fn.trait.read-only
             ("read(fn(x): x + k)", "taken"),
-            (
-                "read(fn(x):\n        k += 1\n        x\n    )",
-                "closure that changes a capture for an `Fn` bound",
-            ),
+            ("read(fn(x):\n        k += 1\n        x\n    )", "not-writable"),
             ("change(fn(x): x + k)", "taken"),
             ("change(fn(x):\n        k += 1\n        x\n    )", "taken"),
             # fn.type.ctor.inputs
@@ -1283,22 +1303,13 @@ tests:
             ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g(1)\n", "taken"),
             ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g(true)\n", "type-mismatch"),
             ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    g()\n", "argument-count"),
-            (
-                "fn f[F < FnMut(i32) -> i32](g: F) -> i32:\n    g(1)\n",
-                "call of a closure that changes a capture",
-            ),
+            ("fn f[F < FnMut(i32) -> i32](g: F) -> i32:\n    g(1)\n", "not-writable"),
             ("fn f[F < FnMut(i32) -> i32](g: F) -> i32:\n    read(g)\n", "unsatisfied-trait-bound"),
             # fn.trait.mut.call
             ("fn f[F < FnMut(i32) -> i32](h: &mut Has[F]) -> i32:\n    (h.g)(1)\n", "taken"),
-            (
-                "fn f[F < FnMut(i32) -> i32](h: &Has[F]) -> i32:\n    (h.g)(1)\n",
-                "call of a closure that changes a capture",
-            ),
+            ("fn f[F < FnMut(i32) -> i32](h: &Has[F]) -> i32:\n    (h.g)(1)\n", "not-writable"),
             ("fn f[F < FnMut(i32) -> i32](mut h: Has[F]) -> i32:\n    (h.g)(1)\n", "taken"),
-            (
-                "fn f[F < FnMut(i32) -> i32](h: Has[F]) -> i32:\n    (h.g)(1)\n",
-                "call of a closure that changes a capture",
-            ),
+            ("fn f[F < FnMut(i32) -> i32](h: Has[F]) -> i32:\n    (h.g)(1)\n", "not-writable"),
             ("fn f[F < Fn(i32) -> i32](g: F) -> i32:\n    change(g)\n", "taken"),
             ("fn f[F](g: F) -> i32:\n    g(1)\n", "not-callable"),
         ]:

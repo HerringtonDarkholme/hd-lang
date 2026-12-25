@@ -38,6 +38,8 @@ pub let TOP_LEVEL: u8 = 11
 ## A scoped closure's returned value at a position of a type parameter
 ## bounded by `'static`.
 pub let SCOPED_STATIC: u8 = 12
+## A value whose type is marked if it is `'static`: no error when it is not.
+pub let MARKED: u8 = 13
 ## A captured function value passed for a type parameter with no position for
 ## captures.
 pub let FORWARD: u8 = 13

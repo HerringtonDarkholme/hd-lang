@@ -67,7 +67,7 @@ use pkg.tir.body.{
 use pkg.check.deps.regions.{FIELD_CAPTURE, FLOW, FORWARD, STATIC_PARAM, STATIC_PROOF}
 use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, REF}
 use pkg.types.intern.NONE
-use pkg.types.pool.Pool
+use pkg.types.pool.{Pool, VOID}
 
 ## A call's map over the types it instantiates.
 pub struct CallSig:
@@ -457,6 +457,15 @@ pub fn sig_of(item: &Item) -> FnSig?:
         .Method(_, sig, _, _) => .Some(sig.clone())
         _ => .None
 
+# The function type of the values that call `i` takes and gives. A constant
+# holds no origin, whatever its type.
+fn engine_type(ls: &mut Layouts, b: &Body, i: usize) -> u32:
+    pool := &mut ls.u.names.pool
+    params := pool.list(
+        &[for a in b.call_args(i) => if is_const(a) || a == NONE: VOID else: b.ty[usize(a)]]
+    )
+    pool.joining(params, b.ty[i], false)
+
 fn intrinsic(item: &Item) -> bool:
     match &item.data:
         .Fn(_, attrs) => attrs.call.intrinsic.is_some()
@@ -493,7 +502,8 @@ impl Calls:
         if !holds:
             return .Ok(.None)
         if b.tags[i] == CALL_VALUE:
-            return self.of_value(ls, b, i)
+            function := b.ty[usize(b.a[i])]
+            return self.of_value(ls, b, i, function)
         let .Some(callee) = b.callee(i) else:
             return .Err("callee")
         let mut links: List[Link] = []
@@ -502,7 +512,11 @@ impl Calls:
             .TraitMethod(_, method, _, targs, _, _) => (method, targs)
         by := self.through(ls, &callee, &mut links)?
         let .Some(item) = ls.u.item(def) else:
-            return .Err("callee")
+            # A private engine of std that a form calls, such as `all_list`,
+            # is in no interface: its map is that of the function type which
+            # this call has.
+            function := engine_type(ls, b, i)
+            return self.of_value(ls, b, i, function)
         let .Some(sig) = sig_of(item) else:
             return .Err("callee")
         let mut sig = sig
@@ -535,10 +549,15 @@ impl Calls:
         self.finish(ls, b, i, &mut out)
         .Ok(.Some(out))
 
-    # The map of the call `i` of a function value, that of its type
+    # The map of the call `i` of a function value, that of its type `own`
     # (`DepSig::of_fn`), and the lifetimes that its declaration writes.
-    fn of_value(&mut self, ls: &mut Layouts, b: &Body, i: usize) -> Result[CallSig?, string]:
-        own := b.ty[usize(b.a[i])]
+    fn of_value(
+        &mut self,
+        ls: &mut Layouts,
+        b: &Body,
+        i: usize,
+        own: u32,
+    ) -> Result[CallSig?, string]:
         function := match self.bounds.get(&own):
             .Some(t) => *t
             .None => ls.u.names.pool.fn_view(own)

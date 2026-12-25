@@ -544,9 +544,7 @@ impl InferTable:
                 .Infer(w) =>
                     if self.root(w) == v:
                         return true
-                # No variable is looked for inside a trait value, a
-                # projection or a row.
-                .TraitValue(_, _, _) => pass
+                # No variable is looked for inside a projection or a row.
                 .Assoc(_, _, _, _) => pass
                 .Row(_) => pass
                 .Context(_) => pass
@@ -730,7 +728,6 @@ impl InferTable:
                     match pool.get(ty):
                         # The scalar occurs check's adjacency: these stay
                         # opaque.
-                        .TraitValue(_, _, _) => pass
                         .Assoc(_, _, _, _) => pass
                         .Row(_) => pass
                         .Context(_) => pass
@@ -930,11 +927,17 @@ impl InferTable:
                     queue_unify_list(pool, a1, a2, a, b, stack)
                 else:
                     .Some(.Mismatch(a, b))
-            (.TraitValue(d1, a1, _), .TraitValue(d2, a2, _)) =>
-                if d1 == d2:
-                    queue_unify_list(pool, a1, a2, a, b, stack)
-                else:
-                    .Some(.Mismatch(a, b))
+            # The associated types that both bind are equal too
+            # (`trait.dyn.binding.identity`).
+            (.TraitValue(d1, a1, b1), .TraitValue(d2, a2, b2)) =>
+                names := [for x in &b1 => x._0]
+                if d1 != d2 || names != [for x in &b2 => x._0]:
+                    return .Some(.Mismatch(a, b))
+                let k = b1.len()
+                while k > 0:
+                    k -= 1
+                    stack.push(.Pair(b1[k]._1, b2[k]._1, .Some((a, b, false))))
+                queue_unify_list(pool, a1, a2, a, b, stack)
             (.Assoc(x1, _, s1, a1), .Assoc(x2, _, s2, a2)) =>
                 if x1 == x2:
                     stack.push(.Items(a1, a2, a, b))

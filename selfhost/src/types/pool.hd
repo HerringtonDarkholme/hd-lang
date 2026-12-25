@@ -749,6 +749,18 @@ impl Pool:
             )
         RowData { keys, params }
 
+    ## The function type of a join that takes `params`, tasks or a list of
+    ## them, and gives `result`: each reference of the result is the one that
+    ## the task in its place gives (`Ck::join_fn_ty`).
+    pub fn joining(&mut self, params: u32, result: u32, suspends: bool) -> u32:
+        let slots: usize = 0
+        for t in self.list_items(params):
+            slots += self.ref_slots(t)
+        ids := [for k in 0..slots => u32(k + 1)]
+        same := slots != 0 && self.ref_slots(result) == slots
+        deps := if same: self.fn_deps(&ids, &ids) else: NO_DEPS
+        self.intern_ty(&.Fn(params, result, EMPTY_ROW, suspends, FIXED, deps))
+
     ## Interns a dependency map (`FnDeps`): `ins` gives each input slot's
     ## lifetime and `outs` each result slot's, any nonzero word naming one,
     ## 0 for a result slot with no source. Only what the result depends on

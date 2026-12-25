@@ -45,6 +45,7 @@ use pkg.check.bounds.{
 use pkg.check.caller.{Lines, caller_access, site_arg, site_param, takes_site}
 use pkg.check.carried.Carried
 use pkg.check.projected.Projected
+use pkg.check.closing.unregistered
 use pkg.check.closures.{
     OpenSub,
     adapt_rows,
@@ -86,6 +87,7 @@ use pkg.check.crossing.{
     crossings_of,
     declarable,
     finish_crossings,
+    misused,
     mark_once,
     note_call,
     unmark,
@@ -99,7 +101,7 @@ use pkg.check.union.{
     union_declaration,
     union_named,
 }
-use pkg.check.remote.{public_exit, public_result}
+use pkg.check.remote.{public_exit, public_result, served_root}
 use pkg.check.late.refuse_late
 use pkg.check.misuse.{
     discarded,
@@ -244,6 +246,7 @@ use pkg.check.needs.{
     context_expr,
     converted,
     dyn_method,
+    kept_provider,
     has_main,
     settle,
     taken_uses,
@@ -1488,7 +1491,7 @@ pub struct Ck:
     # The types that what is not checked yet, a default or a projection may
     # solve, where the Rust checker has solved them.
     pub vague: List[u32] = []
-    pub writing: Set[u32] = Set::new()
+    pub writing: Map[u32, u32] = {}
     pub changed: Set[u32] = Set::new()
     # The parameters of each local function, by the local of its name.
     pub forms: Map[u32, Form] = {}
@@ -3206,6 +3209,8 @@ impl Ck:
         .Ok(VOID)
 
     pub fn read_local(&mut self, l: u32, n: usize) -> Value:
+        if misused(self, l, n):
+            return error_value(self, n)
         self.add_flags(l, L_READ)
         if !self.owns.is_empty():
             reads_own(self, l)
@@ -3250,7 +3255,8 @@ impl Ck:
             v := self.expr(inner, want)?
             self.paths.wrap(inner, n, false)
             return .Ok(v)
-        if kind == NAME_EXPR:
+        # A binding's own name, once [`Ck.bound_name`] checked the binding.
+        if kind == NAME_EXPR || kind == BINDING_PATTERN:
             match self.visible_local(self.sym(self.first(n)), n):
                 .Some(l) if self.templates.contains_key(&l) => return instance_value(self, l, n)
                 .Some(l) => return .Ok(self.read_local(l, n))
@@ -3806,11 +3812,13 @@ impl Ck:
         if kind == PAREN_EXPR:
             return self.place_for(self.parts(n)[0], want, use_)
         if kind == BINDING_EXPR:
-            # `(name := e)` names its binding's place (`expr.bind.one-name`).
-            return .Err("place of a binding expression")
-        if kind == NAME_EXPR:
+            return self.place_for(self.bound_name(n)?, want, use_)
+        if kind == NAME_EXPR || kind == BINDING_PATTERN:
             match self.bound_local(self.sym(self.first(n)), n)?:
                 .Some(l) =>
+                    if misused(self, l, n):
+                        let (v, t) = error_value(self, n)
+                        return .Ok(.Value(v, t))
                     ty := self.b.body.local_ty[usize(l)]
                     return .Ok(.Place(Spot { root: .Local(l), path: [], ty }))
                 .None => pass
@@ -4152,6 +4160,18 @@ impl Ck:
             return call_value(self, (recv, of), args, n)
         self.call_member(&c, .Some(recv), args, n, want)
 
+    # The expression whose value a method of `base` takes, or whose place is
+    # that of `base`. `(name := e)` is checked here, as a statement, and stands
+    # for its name, a place that holds the value (`expr.bind.one-name`): read
+    # as a temporary, it would move the value out. Any other `base` stands for
+    # itself (`Ck::bound_name`).
+    fn bound_name(&mut self, base: usize) -> Result[usize, Declined]:
+        e := self.unwrapped(base)
+        if self.src.kind(e) != BINDING_EXPR:
+            return .Ok(base)
+        _ := self.expr(e, .Some(VOID))?
+        .Ok(self.parts(e)[0])
+
     # The method `name` of the value that `base` names, its receiver, and
     # the type of `base`: for a call of it, or for a reference to it when
     # `bound`. The method is `NONE` where an error left no receiver.
@@ -4165,11 +4185,11 @@ impl Ck:
     ) -> Result[(Member, u32, u32), Declined]:
         # A place's type is known before it is checked, as the receiver's
         # kind says whether to read it or take its address.
+        base := self.bound_name(base)?
         peeked := self.receiver_place_ty(base)?
-        if self.src.kind(self.unwrapped(base)) == BINDING_EXPR:
-            return .Err("place of a binding expression")
         let op: Value? = if peeked.is_none():
-            let (v, t) = self.expr(base, .None)?
+            keeps := kept_provider(self, base, self.sym(name))?
+            let (v, t) = self.expr(base, keeps)?
             .Some((v, t))
         else:
             .None
@@ -5258,6 +5278,10 @@ impl Ck:
         # `s!()` of a stored suspension; a name a member may have is looked
         # up first.
         if bang && no_args && (local || (callee != NAME_EXPR && callee != VARIANT_EXPR && !member)):
+            if local:
+                match self.find_local(self.sym(self.first(path))):
+                    .Some(l) => note_call(self, l, path, n)
+                    .None => pass
             return await_value(self, path, n)
         if callee == SUSPEND_EXPR || callee == TYPE_ARGS_EXPR:
             return .Err("call of $callee")
@@ -5546,7 +5570,9 @@ impl Ck:
             .Fn(sig, attrs) =>
                 closes = attrs.auto_closing
                 if closes && self.direct != .Some(n):
-                    return .Err("call of an auto-closing function")
+                    # `flow.auto-closing.call-value`
+                    says := "an `@auto_closing` function is called only as a statement, where its result is registered for cleanup"
+                    report(self, "unregistered-auto-closing", n, says)
                 tracked = takes_site(&attrs)
                 texts = attrs.reads_args
                 must_use = attrs.must_use.is_some()
@@ -5589,12 +5615,7 @@ impl Ck:
         if within != "" && self.subs.is_empty() && c.def == self.names.item("std.task", "block_on"):
             why := "`block_on` cannot be called directly in $within"
             report(self, "suspension-forbidden-context", n, why)
-        # Its root implements a remote trait (`module.remote.handle-call.root`).
-        if (
-            self.names.module_of(c.def) == "std.remote"
-            && self.names.text(item.name) == "handle_call"
-        ):
-            return .Err("call that serves a remote root")
+        serves := c.def == self.names.item("std.remote", "handle_call")
         # The intrinsic whose call has a form of its own.
         let form: string? = .None
         boxes := match call.intrinsic:
@@ -5687,6 +5708,8 @@ impl Ck:
             solved := self.shallow(*t)
             if self.names.pool.trait_value(solved).is_some():
                 return .Err("parameter that is a trait value")
+        if serves:
+            served_root(self, vars[0], n)?
         through := chosen(self, c, n)?
         call_needs(self, c, &sig.generics, &vars, sig.row, n)?
         # The result has the types its arguments solved
@@ -6828,7 +6851,8 @@ impl Ck:
         viewed_in_guards(&mut ck, &matched)
         _ := unread_suspension(&mut ck)
         ret := ck.zonk(ck.ret)?
-        loans := dependent(&mut ck, root, ret, moved)?
+        markers := unregistered(&mut ck, root)
+        loans := dependent(&mut ck, root, ret, moved, markers)?
         if erring(&ck):
             return .Err(REFUSED)
         finish_places(&mut ck.b.body, &loans)?

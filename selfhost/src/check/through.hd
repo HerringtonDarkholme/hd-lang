@@ -89,13 +89,11 @@ pub fn last_reference(
         let .Some(inner) = ck.ref_inner(t) else:
             break
         match ck.names.pool.get(inner):
-            .Ref(_, writable, counted) =>
+            .Ref(_, _, _) =>
                 # A call stops at a level whose referent has the method
                 # itself (`ref.read.auto.method-level`).
                 if own_method(ck, inner, name, false)?.is_some():
                     return .Err("method of a reference behind a reference")
-                if writable && !counted:
-                    return .Err("receiver behind a reference to a `&mut`")
             _ => break
         let (v, of) = match at:
             .Some(v) => v
@@ -115,7 +113,7 @@ pub fn by_value(ck: &mut Ck, t: u32, name: u32, takes: (bool, bool)?) -> Result[
         _ => .Ok(.None)
 
 tests:
-    use pkg.check.alone.verdict
+    use pkg.check.alone.{told, verdict}
 
     it("reads a receiver taken by value through a reference"):
         head := """struct Tag:
@@ -206,3 +204,28 @@ fn f(b: &Bag) -> i64:
     b.tell(1)
 """
             assert_equal(verdict(source), says, reason=small)
+
+    it("takes the place that a binding expression names"):
+        for (body, says) in [
+            # expr.bind.one-name
+            ("_ := (b := make()).see()\n    b.n", ""),
+            ("n := (b := make()).n\n    b.n + n", ""),
+            ("x := &(b := make())\n    x.n + b.n", ""),
+            ("(b := make()).eat()", ""),
+            ("(b := make()).change()\n    b.n", "12 not-writable"),
+            ("(b := make()).n = 3\n    b.n", "12 non-reassignable-binding"),
+        ]:
+            source := """struct Big:
+    n: i32
+
+impl Big:
+    fn see(&self) -> i32: self.n
+    fn change(&mut self) -> void: pass
+    fn eat(self) -> i32: 1
+
+fn make() -> Big: Big { n: 1 }
+
+fn f() -> i32:
+    $body
+"""
+            assert_equal(told([], source), says, reason=body)

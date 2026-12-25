@@ -237,6 +237,10 @@ impl Unit:
     pub fn universe(&mut self) -> List[string]:
         self.r.world.universe(self.r.unit)
 
+    ## Every unit of the closure.
+    pub fn closure(&mut self) -> List[string]:
+        self.r.world.closure(self.r.unit)
+
     ## [`Unit.trait_impls`] of the unit `unit`.
     pub fn impls_in(&mut self, unit: string) -> (string, List[u32], List[*Item])?:
         if unit == self.r.unit:

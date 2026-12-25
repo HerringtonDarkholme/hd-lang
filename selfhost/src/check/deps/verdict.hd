@@ -14,6 +14,7 @@ use pkg.check.deps.layout.{Layouts, referent}
 use pkg.check.deps.origin.Origin
 use pkg.check.deps.place.{is_mut, is_uncounted}
 use pkg.check.deps.regions.{
+    MARKED,
     BOUND,
     CALLER_PLACE,
     Edge,
@@ -159,6 +160,7 @@ impl['a] Rules['a]:
             || cat == TOP_LEVEL
             || cat == STATIC_PARAM
             || cat == STATIC_PROOF
+            || cat == MARKED
             || cat == SCOPED_STATIC
         ):
             return self.statik(o)
@@ -427,6 +429,8 @@ impl Told:
 pub struct Misplaced:
     pub rows: List[Row] = []
     pub returned: Set[u32] = Set::new()
+    ## The values that [`MARKED`] asks about and that are not `'static`.
+    pub unmarked: Set[u32] = Set::new()
 
 ## The errors of the references that a body keeps where they may not go.
 ## `words` makes the messages, and is asked for only when there is one.
@@ -444,6 +448,10 @@ pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results], words: &Words
     let mut done: List[bool] = [for _ in &judged.bad => false]
     for x in &judged.broken:
         cat := x.edge.cat
+        if cat == MARKED:
+            _ := out.unmarked.insert(x.edge.inst)
+            of_closure.push(false)
+            continue
         closes := (
             cat == RESULT
             && (match rules.results.get(&x.edge.to):
@@ -495,7 +503,7 @@ pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results], words: &Words
     for k in 0..judged.broken.len():
         x := &judged.broken[k]
         cat := x.edge.cat
-        if cat == BOUND:
+        if cat == BOUND || cat == MARKED:
             continue
         let least: u32? = .None
         match first.get(&x.bad):

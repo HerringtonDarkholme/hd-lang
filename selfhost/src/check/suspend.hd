@@ -172,8 +172,6 @@ fn join_list(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Decline
     let .Some(result) = result_of(ck, task) else:
         no_task(ck, tasks, args[0], "in spread: expected a list of cold suspensions")?
         return .Ok(error_value(ck, n))
-    if ck.names.pool.has_infer(result) || ck.names.pool.ref_slots(result) != 0:
-        return .Err("join of an open type")
     joined := ck.names.pool.applied(ck.names.known.list, result)
     engine := ck.names.item("std.task", "all_list")
     targs := ck.names.pool.list(&[result])
@@ -184,7 +182,7 @@ fn join_list(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Decline
         ck.b.body.tags[usize(call)] = AWAIT
         return .Ok((call, joined))
     inputs := ck.names.pool.list(&[tasks])
-    callable := ck.names.pool.intern_ty(&.Fn(inputs, joined, EMPTY_ROW, true, FIXED, NO_DEPS))
+    callable := ck.names.pool.joining(inputs, joined, true)
     item := ck.b.record(&[engine])
     types := ck.b.record(&[targs])
     function := ck.b.emit(ITEM_REF, item, types, callable, syn)
@@ -203,8 +201,6 @@ fn cold_join(
     n: usize,
 ) -> Result[Value, Declined]:
     syn := ck.syn(n)
-    if ck.names.pool.has_infer(result) || ck.names.pool.ref_slots(result) != 0:
-        return .Err("join of an open type")
     let mut params: List[u32] = []
     for k in 0..inputs.len():
         name := ck.names.sym("\$join$k")
@@ -218,7 +214,7 @@ fn cold_join(
     joined := ck.b.emit(AWAIT_ALL, NONE, tasks, result, syn)
     root := ck.b.close_block(block, joined, result, syn)
     list := ck.names.pool.list(inputs)
-    callable := ck.names.pool.intern_ty(&.Fn(list, result, EMPTY_ROW, true, FIXED, NO_DEPS))
+    callable := ck.names.pool.joining(list, result, true)
     function := ck.b.close_sub(&sub, root, callable, syn)
     _ := ck.cold_joins.insert(function)
     suspension := ck.names.pool.applied(ck.names.known.suspend, result)
@@ -403,6 +399,18 @@ tests:
                 ),
             ],
         )
+
+    it("lends what the tasks of a join borrow for as long as its results"):
+        # `ref.dep.suspension.result`: a list, awaited and cold, and a tuple.
+        lent := "struct Cell:\n    n: i32\n\nfn pick!(x: &Cell) -> &i32:\n    &x.n\n\nfn keep(xs: List[&i32]) -> void:\n    pass\n\nfn both(xs: (&i32, &i32)) -> void:\n    pass\n\nfn f!() -> void:\n    let mut c = Cell { n: 1 }\n"
+        for (made, used) in [
+            ("got := join!([pick(&c)]...)", "keep(got)"),
+            ("got := join([pick(&c)]...)", "keep(got!())"),
+            ("got := join(pick(&c), pick(&c))", "both(got!())"),
+        ]:
+            assert_equal(points("$lent    $made\n    c.n = 2\n    $used\n"), "refused", reason=made)
+            after := points("$lent    $made\n    $used\n    c.n = 2\n")
+            assert(after.starts_with("Await") || after.starts_with("CallValue"), reason=after)
 
     it("joins at most 31 children in a tuple"):
         # `req.combinator.join-arity`.

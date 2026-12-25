@@ -216,6 +216,18 @@ pub fn fills_from(ck: &mut Ck, t: u32, bound: u32, held: &Set[u32]) -> bool:
         taken := [for x in learned if wanted.contains(&x._0) => x]
         if !taken.is_empty():
             _ := ck.infer.unify_batch(&mut ck.names.pool, &taken)
+    else if ck.names.pool.has_infer(args):
+        # Only a row is open. The one bound that gives `of` the trait says it.
+        ck.assume()
+        given := ck.m.bounds.clause_args(of, trait_)
+        if given.len() == 1:
+            mark := ck.infer.snapshot()
+            let fits = true
+            for k in 0..ck.names.pool.list_len(args):
+                let (a, b) = (ck.names.pool.list_at(given[0], k), ck.names.pool.list_at(args, k))
+                fits = fits && ck.infer.unify(&mut ck.names.pool, b, a).is_none()
+            if !fits:
+                ck.infer.rollback(mark)
     for (assoc, want) in &bindings:
         to := ck.infer.resolve(&mut ck.names.pool, want)
         given := projected(ck, of, (trait_, args), assoc)
@@ -226,7 +238,9 @@ pub fn fills_from(ck: &mut Ck, t: u32, bound: u32, held: &Set[u32]) -> bool:
             ck.infer.rollback(mark)
     # A variable that another replaced is no more known.
     now := [for t in [of, at] => ck.infer.resolve(&mut ck.names.pool, t)]
-    variables(&ck.names.pool, &now).len() < variables(&ck.names.pool, &[of, at]).len()
+    before := variables(&ck.names.pool, &[of, at]).len()
+    left := variables(&ck.names.pool, &now).len()
+    left < before || (ck.names.pool.has_infer(at) && !ck.names.pool.has_infer(now[1]))
 
 # The type that `of` binds `assoc` of the trait `goal` to, normalized.
 fn projected(ck: &mut Ck, of: u32, goal: (u32, u32), assoc: u32) -> u32:
@@ -335,3 +349,26 @@ tests:
         ]:
             source := "${head}fn f() -> void:\n    $body\n"
             assert_equal(told([], source), says, reason=body)
+
+    it("takes an open row from the one bound of the callback"):
+        # `req.row.infer.bound`: `each` passes its callback on with its own row.
+        ops := "pub trait Tuple\n\npub trait FnMut[I < Tuple, O, \$ R = \$()]:\n    fn call_mut(&mut self, args: I) -> O \$ R\n"
+        head := "use std.ops.FnMut\n\npub trait Log:\n    fn log(&self) -> void\n\nfn each[F < FnMut(i32) -> void \$ R, \$ R](f: F) -> void \$ R:\n    pass\n\n"
+        for (needs, says) in [
+            ("fn f[F < FnMut(i32) -> void \$ R, \$ R](g: F) -> void \$ R:", ""),
+            ("fn f[F < FnMut(i32) -> void \$ Log](g: F) -> void \$ Log:", ""),
+            ("pub fn f[F < FnMut(i32) -> void \$ Log](g: F) -> void:", "10 missing-requirement"),
+        ]:
+            source := "${head}$needs\n    each(g)\n"
+            assert_equal(told([("std.ops", ops)], source), says, reason=needs)
+
+    it("tells a trait value from one that binds another type"):
+        # `trait.dyn.binding.identity`
+        head := "trait Sink:\n    type Error\n    fn put(&mut self) -> Error?\n\nstruct Held[E]:\n    out: *mut dyn Sink[Error = E]\n    last: E?\n\nfn texts(x: *mut dyn Sink[Error = string]) -> void:\n    pass\n\n"
+        for (line, says) in [
+            ("texts(x)", ""),
+            ("let e: string? = Held { out: x, last: .None }.last", ""),
+            ("let e: i32? = Held { out: x, last: .None }.last", "13 type-mismatch"),
+        ]:
+            source := "${head}fn f(x: *mut dyn Sink[Error = string], y: *mut dyn Sink[Error = i32]) -> void:\n    $line\n"
+            assert_equal(told([], source), says, reason=line)

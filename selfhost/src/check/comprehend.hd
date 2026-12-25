@@ -263,8 +263,8 @@ tests:
 
     it("joins the values of a list, and spreads only lists"):
         for (body, says) in [
-            # expr.list.spread.type; the test's `List` has no loop to insert it
-            ("_x := [1, xs...]", "callee"),
+            # expr.list.spread.type
+            ("_x := [1, xs...]", "taken"),
             ("_x := [1, k...]", "type-mismatch"),
             ("_x := [true, xs...]", "no-common-type"),
             # types.lct.no-common

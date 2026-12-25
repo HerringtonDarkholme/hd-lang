@@ -277,10 +277,10 @@ tests:
         refused(
             [
                 # `flow.auto-closing.call-value`, `flow.auto-closing.binding`.
-                ("fn f() -> void:\n    a := guard(1)\n", "call of an auto-closing function"),
-                ("fn f() -> void:\n    _ := guard(1)\n", "call of an auto-closing function"),
-                ("fn f() -> void:\n    using a = guard(1)\n", "call of an auto-closing function"),
-                ("fn f() -> i32:\n    guard(1).n\n", "call of an auto-closing function"),
+                ("fn f() -> void:\n    a := guard(1)\n", "refused"),
+                ("fn f() -> void:\n    _ := guard(1)\n", "refused"),
+                ("fn f() -> void:\n    using a = guard(1)\n", "refused"),
+                ("fn f() -> i32:\n    guard(1).n\n", "refused"),
                 ("fn f() -> void:\n    slow(1)\n", "refused"),
             ],
         )

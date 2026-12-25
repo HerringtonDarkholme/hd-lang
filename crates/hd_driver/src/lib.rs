@@ -6488,6 +6488,14 @@ impl Run<'_> {
                     let units: Vec<String> = c.metadata.universe.iter().map(path).collect();
                     units.join(",")
                 }),
+            // Every unit of the closure, for a rule over all the traits a
+            // type implements.
+            "closure" => unit()
+                .and_then(|u| self.check_view([u]))
+                .map_or_default(|c| {
+                    let units: Vec<String> = c.metadata.reach.iter().map(path).collect();
+                    units.join(",")
+                }),
             _ => String::new(),
         };
         answer.into_bytes()

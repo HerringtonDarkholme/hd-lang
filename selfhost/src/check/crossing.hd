@@ -16,6 +16,7 @@
 ## a body with a crossing parameter one pass over its instructions, with one
 ## lookup for each place.
 use std.collections.Set
+use pkg.check.report.report
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.closures.OpenSub
 use pkg.resolve.item.{Crossing, FnSig}
@@ -121,8 +122,24 @@ pub fn crossing_argument(ck: &mut Ck, c: &Crossing, e: usize) -> Result[u32, Dec
             .Some(l) if ck.crossings.params.get(&l).copied() == .Some(c.marker) =>
                 _ := ck.crossings.uses.insert(ck.syn(e))
                 return .Ok(c.marker)
-            _ => pass
-    .Err("crossing-closure-not-literal: crossing argument that is no closure")
+            # One report: the read below is this argument's.
+            _ => _ := ck.crossings.uses.insert(ck.syn(e))
+    says := "a crossing parameter takes a closure written at the call; a function value hides its captures"
+    report(ck, "crossing-closure-not-literal", e, says)
+    .Ok(c.marker)
+
+## Whether the use of local `l` at `n` is refused, which is reported: a crossing
+## parameter is called or passed on whole, never kept or captured
+## (`fn.crossing.parameter.uses`).
+pub fn misused(ck: &mut Ck, l: u32, n: usize) -> bool:
+    if !ck.crossings.params.contains_key(&l):
+        return false
+    captured := ck.subs.iter().any(fn(s): l < s.base)
+    if !captured && ck.crossings.uses.contains(&ck.syn(n)):
+        return false
+    says := "a crossing parameter may only be called, or passed on whole to another crossing parameter"
+    report(ck, "crossing-closure-not-literal", n, says)
+    true
 
 ## Notes the call at `n` of local `l`, whose name is at `path`.
 pub fn note_call(ck: &mut Ck, l: u32, path: usize, n: usize) -> void:
@@ -214,8 +231,11 @@ pub fn passed(ck: &mut Ck, marker: u32, v: Value, e: usize) -> Result[u32, Decli
     let (r, t) = v
     if is_const(r) || ck.b.body.tags[usize(r)] != CLOSURE:
         return .Ok(r)
-    if ck.writing.contains(&r):
-        return .Err("crossing-capture-written: crossing closure that changes a capture")
+    # `fn.crossing.no-write`
+    for l in ck.writing.get(&r).copied():
+        name := ck.names.text(ck.b.body.local_name[usize(l)])
+        says := "this crossing closure changes its capture `$name`, which changes only its own copy; return the new value instead"
+        report(ck, "crossing-capture-written", e, says)
     send := marker == ck.names.known.send
     ck.crossings.closures.push((r, send))
     let mut types: List[u32] = []
@@ -371,7 +391,7 @@ pub fn finish_crossings(ck: &mut Ck) -> Result[void, Declined]:
     let mut codes: Map[u32, u32] = {}
     for (l, marker) in x.params.clone():
         if ck.b.body.local_flags[usize(l)] & L_CAPTURED != 0:
-            return .Err("crossing-closure-not-literal: capture of a crossing parameter")
+            return .Err("capture of a crossing parameter")
         f := ck.b.body.local_ty[usize(l)]
         codes[l] = if marker == ck.names.known.wire: crossing_code(ck, f) else: f
     for i in 0..ck.b.body.len():
@@ -384,7 +404,7 @@ pub fn finish_crossings(ck: &mut Ck) -> Result[void, Declined]:
         let .Some(code) = codes.get(&l).copied() else:
             continue
         if tag != READ || !p.whole() || !ck.crossings.uses.contains(&ck.b.body.syn[i]):
-            return .Err("crossing-closure-not-literal: another use of a crossing parameter")
+            return .Err("another use of a crossing parameter")
         ck.b.body.ty[i] = code
     for (l, code) in &codes:
         ck.b.body.local_ty[usize(*l)] = *code
@@ -476,9 +496,6 @@ fn plain(code: fn() -> i32) -> i32:
                 wrong.push("$rule: $found, not $says:\n$source")
         assert_equal(wrong.join("\n"), "")
 
-    fn not_literal(what: string) -> string:
-        "crossing-closure-not-literal: $what"
-
     it("takes only a literal, or the callee's own parameter of that marker"):
         all_say(
             [
@@ -495,7 +512,7 @@ fn plain(code: fn() -> i32) -> i32:
                 (
                     "fn.crossing.literal",
                     "fn f(n: i32) -> i32:\n    read := fn() -> i32: n\n    wire(read)\n",
-                    not_literal("crossing argument that is no closure"),
+                    "crossing-closure-not-literal",
                 ),
                 (
                     "fn.crossing.literal",
@@ -505,18 +522,18 @@ fn plain(code: fn() -> i32) -> i32:
                 (
                     "fn.crossing.literal",
                     "fn f(code: fn() -> i32 + Send) -> i32:\n    wire(code)\n",
-                    not_literal("crossing argument that is no closure"),
+                    "crossing-closure-not-literal",
                 ),
                 (
                     "fn.crossing.literal",
                     "fn f(code: fn() -> i32) -> i32:\n    wire(code)\n",
-                    not_literal("crossing argument that is no closure"),
+                    "crossing-closure-not-literal",
                 ),
             ],
         )
 
     it("calls a crossing parameter once, and uses it no other way"):
-        stored := not_literal("another use of a crossing parameter")
+        stored := "crossing-closure-not-literal"
         all_say(
             [
                 (
@@ -562,8 +579,29 @@ fn plain(code: fn() -> i32) -> i32:
                 (
                     "fn.crossing.parameter.uses",
                     "fn f(code: fn() -> i32 + Send) -> i32:\n    plain(fn() -> i32: code())\n",
-                    not_literal("capture of a crossing parameter"),
+                    stored,
                 ),
+                (
+                    "fn.crossing.parameter.uses",
+                    "fn f(code: fn() -> i32 + Send) -> i32:\n    r := &code\n    r()\n",
+                    stored,
+                ),
+                (
+                    "fn.crossing.parameter.uses",
+                    "fn f(code: fn() -> i32 + Send) -> i32:\n    send(fn() -> i32: code())\n",
+                    stored,
+                ),
+                (
+                    "fn.crossing.once",
+                    "fn f!(code: fn!() -> i32 + Send) -> i32:\n    code!()\n",
+                    "taken",
+                ),
+                (
+                    "fn.crossing.once",
+                    "fn f!(code: fn!() -> i32 + Wire) -> i32:\n    code!() + code!()\n",
+                    "use-of-moved-value",
+                ),
+                ("fn.crossing.no-value", "fn f() -> i32:\n    g := send::[i32]\n    1\n", stored),
             ],
         )
 

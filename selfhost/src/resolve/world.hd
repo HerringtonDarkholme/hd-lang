@@ -173,7 +173,14 @@ impl Answers:
     ## The units of the closure of `unit` that hold an implementation which
     ## neither its trait nor its type leads to.
     pub fn universe(&mut self, unit: string) -> List[string]:
-        found := self.answer("universe", unit).unwrap_or("")
+        self.units("universe", unit)
+
+    ## Every unit of the closure of `unit`.
+    pub fn closure(&mut self, unit: string) -> List[string]:
+        self.units("closure", unit)
+
+    fn units(&mut self, question: string, unit: string) -> List[string]:
+        found := self.answer(question, unit).unwrap_or("")
         [for u in found.split(",") if !u.is_empty() => u]
 
     ## The unit of `module`, if it has one.
