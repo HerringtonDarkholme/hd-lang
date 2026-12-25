@@ -1,0 +1,47 @@
+## Each value's uses, in compressed rows by value: `use_rows` of
+## `hd_tir::own`. Cost: the body's operands, twice.
+use std.ops.Fn
+use pkg.tir.body.{Body, word}
+use pkg.tir.slots.{Operand, Use, operands}
+
+pub struct UseRows:
+    at: List[u32]
+    ## The instruction of each use, and how it uses the value.
+    pub user: List[u32]
+    pub how: List[Use]
+
+## The uses `keep` keeps, each value's in instruction order.
+pub fn use_rows(b: &Body, keep: impl Fn(&Use) -> bool) -> UseRows:
+    n := b.len()
+    let mut at: List[u32] = List::filled(n + 1, 0)
+    let mut found: List[Use] = []
+    let mut by: List[u32] = []
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            if keep(op):
+                at[usize(op.value) + 1] += 1
+                found.push(Use { value: op.value, role: op.role, at: op.at })
+                by.push(word(i))
+    for v in 0..n:
+        at[v + 1] += at[v]
+    let mut fill = at.clone()
+    let mut order: List[u32] = List::filled(found.len(), 0)
+    for k in 0..found.len():
+        v := usize(found[k].value)
+        order[usize(fill[v])] = word(k)
+        fill[v] += 1
+    UseRows {
+        at,
+        user: [for k in &order => by[usize(*k)]],
+        how: [for k in &order => found[usize(*k)]],
+    }
+
+impl UseRows:
+    pub fn from(&self, v: u32) -> usize:
+        usize(self.at[usize(v)])
+
+    pub fn to(&self, v: u32) -> usize:
+        usize(self.at[usize(v) + 1])

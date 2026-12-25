@@ -1,0 +1,397 @@
+## The checker's read marks: a port of `hd_tir::ir::marks` (invariant 26).
+## The checker writes `copy`, `move` or `borrow` on each read, as rustc's
+## MIR has `Copy` and `Move` operands, and [`verify_marks`] holds a body
+## to them:
+##
+## 1. a `copy` read's type copies;
+## 2. no read, reference or store into a part of a place follows a `move`
+##    of it on some path, until a `Store` refills it;
+## 3. no use of a `borrow` read's value follows, on some path, a `move` of
+##    its place or a `Store` into it.
+##
+## A place is a local and its leading field and variant steps; one behind
+## a dereference is not moved out of, so it is no move path.
+##
+## Cost: one forward walk a sub-body, a bit for each move path and each
+## `borrow` read: the instructions times `bits / 64`, and at each access
+## the bits of its local.
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_MOVE,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    READ_BORROW,
+    READ_COPY,
+    READ_MOVE,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward}
+use pkg.tir.paths.{Paths, ROOT_PATH, paths}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.tag.{BLOCK, CLOSURE, COPY_STRUCT, READ, REF, STORE}
+use pkg.tir.topo.{topology, view}
+use pkg.tir.verify.VerifyError
+use pkg.types.intern.NONE
+use pkg.types.pool.{I32, VOID}
+
+let INVARIANT: u8 = 26
+
+# The local and path a place names, and whether the place is that path
+# itself rather than behind a dereference in it.
+struct Access:
+    local: u32
+    path: u32
+    exact: bool
+
+fn is_access(tag: u8) -> bool:
+    tag == READ || tag == REF || tag == STORE
+
+# The access of each instruction, in order: a place rooted at an exact
+# read of a local's path is that path's.
+fn accesses(b: &Body, table: &mut Paths) -> List[Access?]:
+    let mut out: List[Access?] = List::with_capacity(b.len())
+    for i in 0..b.len():
+        let found: Access? = .None
+        if is_access(b.tags[i]):
+            p := view(b, b.a[i])
+            let from: (u32, u32)? = .None
+            match p.root:
+                .Local(l) => from = .Some((l, ROOT_PATH))
+                .Value(v) =>
+                    match out.get(usize(v)):
+                        .Some(.Some(a)) =>
+                            if a.exact && b.tags[usize(v)] == READ:
+                                from = .Some((a.local, a.path))
+                        _ => pass
+                _ => pass
+            match from:
+                .Some((local, base)) =>
+                    let (path, exact) = table.in_place(b, base, &p)
+                    found = .Some(Access { local, path, exact })
+                .None => pass
+        out.push(found)
+    out
+
+# The instruction whose value roots access `i`'s place, or `NONE`.
+fn root_value(b: &Body, i: usize) -> u32:
+    if is_access(b.tags[i]): view(b, b.a[i]).value().unwrap_or(NONE) else: NONE
+
+# What the uses of each value say of the read that makes it.
+struct ReadUses:
+    # Every use is the root of a place, so the read is no use of its own.
+    link: List[bool]
+    # Every use is the base of a copy update, and the fields each such
+    # update replaces, which it never takes from its base.
+    base_only: List[bool]
+    replaced: Map[u32, List[u32]]
+
+fn read_uses(b: &Body, acc: &List[Access?]) -> ReadUses:
+    n := b.len()
+    let mut used: List[bool] = List::filled(n, false)
+    let mut rooted: List[bool] = List::filled(n, true)
+    let mut base_only: List[bool] = List::filled(n, true)
+    let mut replaced: Map[u32, List[u32]] = {}
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        operands(b, i, &mut scratch, &mut ops)
+        root := root_value(b, i)
+        for op in &ops:
+            v := usize(op.value)
+            used[v] = true
+            if root != op.value:
+                rooted[v] = false
+            if b.tags[i] == COPY_STRUCT && b.a[i] == op.value:
+                rec := b.record(b.b[i])
+                let mut fields: List[u32] = [for k in 0..rec.len() / 2 => rec[2 * k]]
+                match replaced.get(&op.value):
+                    .Some(had) => fields = [for f in &fields if had.contains(f) => *f]
+                    .None => pass
+                replaced[op.value] = fields
+            else if root != op.value:
+                base_only[v] = false
+    link := [for i in 0..n => b.tags[i] == READ && acc[i].is_some() && used[i] && rooted[i]]
+    ReadUses { link, base_only, replaced }
+
+# The mark walk: a move path's bit is set while the path may have moved, a
+# borrow's while its place may have changed since the read.
+struct Walk:
+    table: Paths
+    acc: List[Access?]
+    link: List[bool]
+    # Each instruction's move or borrow bit, or `NONE`.
+    move_bit: List[u32]
+    borrow_bit: List[u32]
+    # Each move path's local and path, and each borrow's, with the fields
+    # of its place its uses do not take.
+    moves: List[(u32, u32)]
+    borrows: List[(u32, u32)]
+    kept_out: List[List[u32]]
+    # Each local's move bits and borrow numbers.
+    moves_of: Map[u32, List[u32]]
+    borrows_of: Map[u32, List[u32]]
+    closure_moves: Map[u32, List[u32]]
+    scratch: List[Operand]
+    ops: List[Use]
+    # The first finding of each local, by instruction.
+    found: Map[u32, (u32, string)]
+
+fn row_push(rows: &mut Map[u32, List[u32]], key: u32, value: u32) -> void:
+    match rows.get_mut(&key):
+        .Some(row) =>
+            row.push(value)
+            return
+        .None => pass
+    rows[key] = [value]
+
+impl Walk:
+    # Borrow `k`'s bit, past the move paths'.
+    fn borrowed(&self, k: u32) -> u32:
+        word(self.moves.len()) + k
+
+    fn find(&mut self, l: u32, x: u32, what: string) -> void:
+        earlier := match self.found.get(&l):
+            .Some(at) => at._0 <= x
+            .None => false
+        if !earlier:
+            self.found[l] = (x, what)
+
+    # A use of `path` of `l` after a move of a path that overlaps it; with
+    # `strict`, of one that holds it, as a `Store` into a part of a moved
+    # value is.
+    fn use_of(&mut self, l: u32, path: u32, strict: bool, x: u32, s: &BitArena, st: usize) -> void:
+        let hit = false
+        match self.moves_of.get(&l):
+            .Some(moves) =>
+                for k in moves:
+                    p := self.moves[usize(*k)]._1
+                    overlaps := if strict:
+                        p != path && self.table.covers(p, path)
+                    else:
+                        self.table.may_alias(p, path)
+                    if overlaps && s.get(st, *k):
+                        hit = true
+                        break
+            .None => pass
+        if hit:
+            self.find(l, x, "a use of `\$$l` after a `move` of it")
+
+    # A `move` of or a `Store` into `path` of `l` changes the place of
+    # each borrow that overlaps it, but for borrow `through`: a part moved
+    # out through the borrowed value itself leaves its other parts. So
+    # does a change of a field a copy update replaces.
+    fn change(&self, l: u32, path: u32, through: u32, s: &mut BitArena, st: usize) -> void:
+        let .Some(borrows) = self.borrows_of.get(&l) else:
+            return
+        for k in borrows:
+            place := self.borrows[usize(*k)]._1
+            let untaken = false
+            match self.table.after(place, path):
+                .Some(step) =>
+                    if step & PROJ_KIND == PROJ_FIELD:
+                        untaken = self.kept_out[usize(*k)].contains(&(step & PROJ_INDEX))
+                .None => pass
+            if *k != through && !untaken && self.table.may_alias(place, path):
+                s.set(st, self.borrowed(*k), true)
+
+    # Each operand of `x` that is a `borrow` read uses its value, whose
+    # place must not have changed since.
+    fn operands(&mut self, b: &Body, x: u32, s: &BitArena, st: usize) -> void:
+        operands(b, usize(x), &mut self.scratch, &mut self.ops)
+        for j in 0..self.ops.len():
+            v := self.ops[j].value
+            k := self.borrow_bit[usize(v)]
+            if k != NONE && s.get(st, self.borrowed(k)):
+                l := self.borrows[usize(k)]._0
+                self.find(l, x, "a use of `borrow` read %$v after its place `\$$l` changed")
+
+    fn access(&mut self, b: &Body, x: u32, a: Access, s: &mut BitArena, st: usize) -> void:
+        i := usize(x)
+        if b.tags[i] == STORE && a.exact:
+            self.use_of(a.local, a.path, true, x, s, st)
+            self.change(a.local, a.path, NONE, s, st)
+            match self.moves_of.get(&a.local):
+                .Some(moves) =>
+                    for k in moves:
+                        if self.table.covers(a.path, self.moves[usize(*k)]._1):
+                            s.set(st, *k, false)
+                .None => pass
+            return
+        self.use_of(a.local, a.path, false, x, s, st)
+        if self.move_bit[i] != NONE:
+            v := root_value(b, i)
+            through := if v == NONE: NONE else: self.borrow_bit[usize(v)]
+            self.change(a.local, a.path, through, s, st)
+            s.set(st, self.move_bit[i], true)
+        if self.borrow_bit[i] != NONE:
+            s.set(st, self.borrowed(self.borrow_bit[i]), false)
+
+impl Forward for Walk:
+    fn suites_from(&self) -> Suites:
+        .FromExits
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        i := usize(x)
+        self.operands(b, x, s, st)
+        match self.acc[i]:
+            .Some(a) =>
+                if !self.link[i]:
+                    self.access(b, x, a, s, st)
+            .None => pass
+        if b.tags[i] == CLOSURE && !b.is_instantiation(i):
+            for l in &closure_locals(b, i):
+                self.use_of(*l, ROOT_PATH, false, x, s, st)
+            match self.closure_moves.get(&x):
+                .Some(moves) =>
+                    for k in moves:
+                        self.change(self.moves[usize(*k)]._0, ROOT_PATH, NONE, s, st)
+                        s.set(st, *k, true)
+                .None => pass
+
+    fn enter(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        self.operands(b, x, s, st)
+
+# The locals closure `i` captures.
+fn closure_locals(b: &Body, i: usize) -> List[u32]:
+    r := b.record(b.b[i])
+    if r.len() < 2:
+        return []
+    from := usize(r[0])
+    b.cap_local.slice(from, from + usize(r[1]))
+
+# The number of move path `key`, new or known.
+fn path_bit(moves: &mut List[(u32, u32)], known: &mut Map[(u32, u32), u32], key: (u32, u32)) -> u32:
+    match known.get(&key).copied():
+        .Some(k) => return k
+        .None => pass
+    k := word(moves.len())
+    moves.push(key)
+    known[key] = k
+    k
+
+## The findings of invariant 26 on `b`, by instruction; `copies` says
+## whether a value of a type copies.
+pub fn verify_marks(b: &Body, copies: fn(u32) -> bool) -> List[VerifyError]:
+    n := b.len()
+    let mut errs: List[VerifyError] = []
+    let mut last = (VOID, true)
+    for i in 0..n:
+        if b.tags[i] == READ && b.b[i] == READ_COPY:
+            if last._0 != b.ty[i]:
+                last = (b.ty[i], copies(b.ty[i]))
+            if !last._1:
+                what := "a `copy` read of a type that does not copy"
+                errs.push(VerifyError { invariant: INVARIANT, inst: word(i), what })
+    let mut table = paths()
+    acc := accesses(b, &mut table)
+    let mut uses = read_uses(b, &acc)
+    let mut moves: List[(u32, u32)] = []
+    let mut known: Map[(u32, u32), u32] = {}
+    let mut move_bit: List[u32] = List::filled(n, NONE)
+    let mut borrow_bit: List[u32] = List::filled(n, NONE)
+    let mut borrows: List[(u32, u32)] = []
+    let mut kept_out: List[List[u32]] = []
+    let mut closure_moves: Map[u32, List[u32]] = {}
+    for i in 0..n:
+        if b.tags[i] == READ && !uses.link[i]:
+            let .Some(a) = acc[i] else:
+                continue
+            if !a.exact:
+                continue
+            if b.b[i] == READ_MOVE:
+                move_bit[i] = path_bit(&mut moves, &mut known, (a.local, a.path))
+            else if b.b[i] == READ_BORROW:
+                borrow_bit[i] = word(borrows.len())
+                borrows.push((a.local, a.path))
+                left := uses.replaced.remove(&word(i)).unwrap_or([])
+                kept_out.push(if uses.base_only[i]: left else: [])
+        else if b.tags[i] == CLOSURE && !b.is_instantiation(i):
+            r := b.record(b.b[i])
+            for c in usize(r[0])..usize(r[0]) + usize(r[1]):
+                if b.cap_mode.get(c) == .Some(CAP_MOVE):
+                    k := path_bit(&mut moves, &mut known, (b.cap_local[c], ROOT_PATH))
+                    row_push(&mut closure_moves, word(i), k)
+    if moves.is_empty() && borrows.is_empty():
+        return errs
+    let mut moves_of: Map[u32, List[u32]] = {}
+    for k in 0..moves.len():
+        row_push(&mut moves_of, moves[k]._0, word(k))
+    let mut borrows_of: Map[u32, List[u32]] = {}
+    for k in 0..borrows.len():
+        row_push(&mut borrows_of, borrows[k]._0, word(k))
+    topo := topology(b)
+    let mut s = flow(moves.len() + borrows.len())
+    let mut walk = Walk {
+        table,
+        acc,
+        link: uses.link,
+        move_bit,
+        borrow_bit,
+        moves,
+        borrows,
+        kept_out,
+        moves_of,
+        borrows_of,
+        closure_moves,
+        scratch: [],
+        ops: [],
+        found: {},
+    }
+    for root in &b.sub_root:
+        if b.tags.get(usize(*root)) == .Some(BLOCK):
+            st := s.arena.alloc()
+            _ := forward(b, &topo, &mut s, &mut walk, *root, st)
+            s.arena.free(st)
+    let mut found: List[(u32, string)] = [for (_, at) in &walk.found => (at._0, at._1)]
+    found.sort_by_key(fn(f: &(u32, string)) -> u32: f._0)
+    for (inst, what) in &found:
+        errs.push(VerifyError { invariant: INVARIANT, inst, what })
+    errs
+
+# A body whose local `$0` is read with each mode of `modes` in turn, a
+# store of it after read `refill`.
+fn reads(modes: &List[u32], refill: usize) -> Body:
+    let mut t = builder(1, 0)
+    block := t.open_block()
+    l := t.local(u32(I32), 0, 0, 0)
+    one := t.const_value(u32(I32), 1)
+    for k in 0..modes.len():
+        _ := t.get(l, modes[k], u32(I32), 0)
+        if k == refill:
+            t.set(l, one, 0)
+    root := t.close_block(block, NONE, VOID, 0)
+    t.finish(root, &[], &[]).unwrap()
+
+fn yes(t: u32) -> bool:
+    true
+fn no(t: u32) -> bool:
+    false
+
+tests:
+    it("finds a use after a move, unless a store refills the place"):
+        errs := verify_marks(&reads(&[READ_MOVE, READ_COPY], 9), yes)
+        assert_equal(errs.len(), 1)
+        assert_equal(errs[0].inst, 1)
+        assert_equal(errs[0].what, "a use of `\$0` after a `move` of it")
+        assert(verify_marks(&reads(&[READ_MOVE, READ_COPY], 0), yes).is_empty())
+
+    it("finds a copy of a type that does not copy"):
+        assert_equal(verify_marks(&reads(&[READ_COPY], 9), no).len(), 1)
+
+    it("finds a borrowed value used after its place changed"):
+        let mut t = builder(1, 0)
+        block := t.open_block()
+        l := t.local(u32(I32), 0, 0, 0)
+        r := t.get(l, READ_BORROW, u32(I32), 0)
+        one := t.const_value(u32(I32), 1)
+        t.set(l, one, 0)
+        sum := t.prim(0, &[r, one], u32(I32), 0)
+        root := t.close_block(block, NONE, VOID, 0)
+        b := t.finish(root, &[], &[]).unwrap()
+        errs := verify_marks(&b, yes)
+        assert_equal(errs.len(), 1)
+        assert_equal(errs[0].inst, sum)

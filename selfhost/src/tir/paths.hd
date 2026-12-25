@@ -1,0 +1,120 @@
+## Projections below a root, interned: a port of `hd_tir::ir::paths`. As
+## in rustc's `MovePathLookup`, one edge per (parent, projection), so
+## extending a chain never copies its prefix. The caller keeps the roots:
+## a loan and an owned value have different notions of the same root.
+use std.cmp.min
+use std.testing.{assert, assert_equal}
+use pkg.tir.body.{Body, PROJ_KIND, PROJ_DEREF, PROJ_VARIANT}
+use pkg.tir.topo.PlaceView
+
+## The empty path.
+pub let ROOT_PATH: u32 = 0
+
+# An interned path: its parent, its last projection word and its length.
+struct Node:
+    parent: u32
+    step: u32
+    depth: u32
+
+## One body's interned projections. A step is its projection word
+## (`PROJ_FIELD | k`, `PROJ_VARIANT | k`, `PROJ_DEREF`).
+pub struct Paths:
+    edges: Map[(u32, u32), u32]
+    nodes: List[Node]
+
+pub fn paths() -> Paths:
+    Paths { edges: {}, nodes: [] }
+
+# Whether two steps at one depth name separate storage: two fields, or
+# two variants, which cannot both be live. Mixed kinds prove nothing.
+fn separates(a: u32, b: u32) -> bool:
+    a & PROJ_KIND == b & PROJ_KIND && a != b
+
+impl Paths:
+    fn node(&self, id: u32) -> Node:
+        self.nodes[usize(id) - 1]
+
+    fn depth(&self, id: u32) -> u32:
+        if id == ROOT_PATH: 0 else: self.node(id).depth
+
+    ## The path `id`, not the empty one, extends, and its last step.
+    pub fn link(&self, id: u32) -> (u32, u32):
+        node := self.node(id)
+        (node.parent, node.step)
+
+    ## `parent` extended by one step.
+    pub fn push(&mut self, parent: u32, step: u32) -> u32:
+        key := (parent, step)
+        match self.edges.get(&key).copied():
+            .Some(id) => return id
+            .None => pass
+        self.nodes.push(Node { parent, step, depth: self.depth(parent) + 1 })
+        id := u32(self.nodes.len())
+        self.edges[key] = id
+        id
+
+    ## `id` extended by the steps of `p` before its first dereference, and
+    ## whether that is the whole place. Cost: one probe a step.
+    pub fn in_place(&mut self, b: &Body, base: u32, p: &PlaceView) -> (u32, bool):
+        let id = base
+        for k in p.from..p.to:
+            step := b.extra[k]
+            if step & PROJ_KIND == PROJ_DEREF:
+                return (id, false)
+            id = self.push(id, step)
+        (id, true)
+
+    # Cost: each parent link lowers the depth by one.
+    fn cut(&self, from: u32, depth: u32) -> u32:
+        let id = from
+        while self.depth(id) > depth:
+            id = self.node(id).parent
+        id
+
+    ## Whether `prefix` is `id` or one of its prefixes.
+    pub fn covers(&self, prefix: u32, id: u32) -> bool:
+        self.cut(id, self.depth(prefix)) == prefix
+
+    ## The first step after a strict prefix; `.None` for no such prefix.
+    pub fn after(&self, prefix: u32, id: u32) -> u32?:
+        at := self.cut(id, self.depth(prefix) + 1)
+        if at == ROOT_PATH:
+            return .None
+        node := self.node(at)
+        if node.parent == prefix: .Some(node.step) else: .None
+
+    ## Whether a live value of one path can be observed through the other,
+    ## under one root. Cost: the shorter path's length past their shared
+    ## prefix, and the longer one's surplus.
+    pub fn may_alias(&self, x: u32, y: u32) -> bool:
+        if x == y:
+            return true
+        common := min(self.depth(x), self.depth(y))
+        let a = self.cut(x, common)
+        let b = self.cut(y, common)
+        while a != b:
+            m := self.node(a)
+            n := self.node(b)
+            if separates(m.step, n.step):
+                return false
+            a = m.parent
+            b = n.parent
+        true
+
+tests:
+    it("tells overlapping paths from separate ones"):
+        let mut t = paths()
+        a := t.push(ROOT_PATH, 0)
+        ab := t.push(a, 1)
+        ac := t.push(a, 2)
+        v := t.push(a, PROJ_VARIANT | 1)
+        assert_equal(t.push(a, 1), ab)
+        assert(t.covers(a, ab) && t.covers(ab, ab) && !t.covers(ab, a))
+        assert(t.may_alias(a, ab) && !t.may_alias(ab, ac))
+        # A field against a variant proves nothing.
+        assert(t.may_alias(ab, v))
+        w := t.push(a, PROJ_VARIANT | 2)
+        assert(!t.may_alias(v, w))
+        assert_equal(t.after(a, ac), .Some(2))
+        assert_equal(t.after(ab, ac), .None)
+        assert_equal(t.after(ab, a), .None)

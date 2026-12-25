@@ -78,6 +78,7 @@ use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, POISON as POISON_TY, U64, is_local}
 
 ## A finding: the invariant's number and the instruction, or `NONE`.
+@derive(Debug)
 pub struct VerifyError:
     pub invariant: u8
     pub inst: u32

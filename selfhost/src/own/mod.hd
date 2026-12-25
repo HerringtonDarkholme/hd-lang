@@ -1,0 +1,18 @@
+pub use self.{
+    addresses,
+    copy_modes,
+    copy_struct,
+    cx,
+    frame,
+    frame_cells,
+    insert,
+    late,
+    lent,
+    lent_moves,
+    local_refs,
+    origins,
+    places,
+    reach,
+    replay,
+}
+pub use self.{return_loan, scopes, shape, share_counters, storage, temporaries, uses, values}

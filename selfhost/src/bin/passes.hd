@@ -1,6 +1,6 @@
 # Runs the ported passes on recorded ones (#3384, `hd_tir::replay`).
 #
-#     passes PATH...
+#     passes [--texts] PATH...
 #
 # Each PATH is a recording file, or a directory whose `.rec` files are read
 # in order. `cargo test -p hd_driver --test selfhost` with
@@ -11,13 +11,17 @@
 # port is checked for its bodies alone: each must read and write back to
 # the same bytes. The exit status is 1 when a recording differs.
 #
-# To add a pass, add its row to `ported`: a function that runs it on `b`,
+# With `--texts` the first difference is shown as three whole bodies: the
+# input, Rust's output and hd's.
+#
+# To add a pass, name it in a `ported` function: one that runs it on `b`,
 # asking `r.answers`, and gives its value's words.
 use std.cli.{Args, args}
 use std.console.{eprintln, println}
 use std.fs.{FsRead, list_dir, read_bytes, stat}
 use std.path.Path
 use std.process.ExitCode
+use pkg.own.replay as own
 use pkg.tir.body.Body
 use pkg.tir.recording.{Port, Recording, read_recording}
 use pkg.tir.render.{TYPE_BYTES, render}
@@ -28,8 +32,7 @@ use pkg.types.wire.reader
 
 # The ported passes, by the recorder's name for each.
 fn ported(name: string) -> Port?:
-    match name:
-        _ => .None
+    if name.starts_with("own"): own.ported(name) else: .None
 
 # What a replay of one recording found.
 enum Outcome:
@@ -57,10 +60,13 @@ fn text_of(r: &mut Recording, bytes: &List[u8]) -> string:
     render(&body, &mut types, fn(t: u32, k: u32) -> (string, u32)?: .None)
 
 # Where the port's body first differs from the recorded one.
-fn difference(r: &mut Recording, ours: &List[u8]) -> string:
+fn difference(r: &mut Recording, ours: &List[u8], texts: bool) -> string:
     theirs := r.output.clone()
     mine := text_of(r, ours)
     rust := text_of(r, &theirs)
+    if texts:
+        input := r.input.clone()
+        return "\n--- input\n${text_of(r, &input)}--- rust\n$rust--- hd\n$mine"
     let ours_lines: List[string] = mine.lines().collect()
     let rust_lines: List[string] = rust.lines().collect()
     for k in 0..rust_lines.len():
@@ -74,7 +80,7 @@ fn difference(r: &mut Recording, ours: &List[u8]) -> string:
         at += 1
     "the text agrees and byte $at of ${theirs.len()} does not (${ours.len()} in hd)"
 
-fn replay(r: &mut Recording) -> Outcome:
+fn replay(r: &mut Recording, texts: bool) -> Outcome:
     let .Some(b) = read_body(r.input.clone(), &mut r.pool, &mut r.paths) else:
         return .Differs("the input does not read")
     let mut b = b
@@ -98,7 +104,7 @@ fn replay(r: &mut Recording) -> Outcome:
     let .Some(bytes) = write_body(&b, &r.pool, &r.paths) else:
         return .Differs("the output has no wire form")
     if bytes != r.output:
-        return .Differs(difference(r, &bytes))
+        return .Differs(difference(r, &bytes, texts))
     recorded := r.answers.result()
     if value != recorded:
         return .Differs("the value: rust ${debug(&recorded)}, hd ${debug(&value)}")
@@ -156,9 +162,10 @@ fn files_of!(path: string) -> Result[List[string], string] $ FsRead:
         .Err(error) => .Err("$path: $error")
 
 pub fn main!() -> ExitCode $ Args + Console + FsRead:
-    values := args()
+    texts := args().contains(&"--texts")
+    let values: List[string] = args().filter(fn(a: &string) -> bool: *a != "--texts")
     if values.is_empty():
-        eprintln("usage: passes PATH...")
+        eprintln("usage: passes [--texts] PATH...")
         return ExitCode(2)
     let mut tallies: Map[string, Tally] = {}
     let malformed: usize = 0
@@ -180,7 +187,7 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
                 match read_recording(one):
                     .Some(recording) =>
                         let mut recording = recording
-                        found := replay(&mut recording)
+                        found := replay(&mut recording, texts)
                         add(&mut tallies, &recording, found)
                     .None => malformed += 1
     let differs: usize = 0

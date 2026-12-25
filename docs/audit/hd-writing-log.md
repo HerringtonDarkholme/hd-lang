@@ -1164,3 +1164,17 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-24 | self-host resolve (#3384) | semantics | A top-level `let` below the functions that read it. | `binding-not-yet-visible: `NO_KIND` is bound further down the module, so it is not visible here` | Yes | Moved it above them. | Opus 5.6 |
 | 2026-12-24 | self-host resolve (#3384) | api | `map.entry(k).or_insert([]).push(x)`. | `unknown-method: no method `entry` on Map[usize, List[Diag]]` | No: it names no other method; found it in `lib/std/collections/map.hd`. | `map.get_or_insert(k, []).push(x)`. | Opus 5.6 |
 | 2026-12-24 | self-host resolve (#3384) | syntax | A parameter named `tests`. | `syntax-error: expected a parameter name; 'tests' is reserved: write `tests` between backticks` | Yes | Named it `with_tests`. | Opus 5.6 |
+| 2026-12-24 | self-host ownership (#3384) | api | `.Ok(void)` for a `Result[void, E]`. | `type-used-as-value: `void` is a type, not a value` | Partly: it names no value to write | `.Ok(())`. | Opus 5.6 |
+| 2026-12-24 | self-host ownership (#3384) | syntax | `owned: List[bool] := [..]`. | `missing-let: a binding with a type annotation must begin with 'let'` | Yes | `let owned: List[bool] = [..]`. | Opus 5.6 |
+| 2026-12-24 | self-host ownership (#3384) | syntax | `(a, b) := f()`. | `missing-let` | Yes | `let (a, b) = f()`. | Opus 5.6 |
+| 2026-12-24 | self-host ownership (#3384) | syntax | A function named `is`, a local named `tests`. | `syntax-error`: the word is reserved | Yes | Other names. | Opus 5.6 |
+| 2026-12-24 | self-host ownership (#3384) | syntax | `.Item(def, ..)` as a pattern. | `expected an integer literal, found ')'` | No: it reads `..` as a range | One `_` for each field. | Opus 5.6 |
+| 2026-12-24 | self-host ownership (#3384) | types | `@derive(Copy)`. | `underivable-trait: `Copy` has no template` | Yes | Removed it: the structure is `Copy` by itself. | Opus 5.6 |
+| 2026-12-24 | self-host ownership (#3384) | syntax | `A \| B =>`. | `match patterns do not use '\|'` | Yes | One arm each, or `if` with `\|\|`. | Opus 5.6 |
+| 2026-12-24 | self-host ownership (#3384) | semantics | Module constants as match patterns. | `unreachable-match-arm` | No: it does not say that the name binds a variable | `if tag == CONST`. | Opus 5.6 |
+| 2026-12-24 | self-host ownership (#3384) | syntax | `x + if c: a else: b`. | `syntax-error` | Yes | Parentheses around the `if`. | Opus 5.6 |
+| 2026-12-24 | self-host ownership (#3384) | api | `impl Fn(u32) -> bool` with no import. | `unknown-trait: no trait named `Fn`; add `use std.ops.Fn`` | Yes | Added the import. | Opus 5.6 |
+| 2026-12-24 | self-host ownership (#3384) | borrow | A stored closure that captures a local reference. | `local-reference-escapes` | Yes | Computed a column before, and stored that. | Opus 5.6 |
+| 2026-12-24 | self-host ownership (#3384) | types | A call with a value as the last line of a `void` function. | `type-mismatch: in result: expected void, found u32` | Yes | `_ := f()`. | Opus 5.6 |
+| 2026-12-24 | self-host ownership (#3384) | syntax | `_ = f()`. | `invalid-assignment-target` | Partly | `_ := f()`. | Opus 5.6 |
+| 2026-12-24 | self-host ownership (#3384) | borrow | `let at = Reach {..}`, then `at.root = l`. | `not-writable: `at` is not `let mut`, so it may only be reassigned as a whole; bind it with `let mut` to change a field` | Yes | `let mut at`. | Opus 5.6 |
