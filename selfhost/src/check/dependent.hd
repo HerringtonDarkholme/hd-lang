@@ -159,14 +159,14 @@ fn any_written(lifetimes: &List[List[u16]]) -> bool:
         l.any(fn(x): *x != 0)
     )
 
-# Whether place `w` may go through a field whose declared function type
-# writes a lifetime.
+# Whether place `w` may go through a field, or start at a top-level binding,
+# whose declared function type writes a lifetime.
 fn through_written(ls: &mut Layouts, b: &Body, w: u32) -> bool:
     let .Some(p) = b.decode_place(w) else:
         return false
     let ty = match &p.root:
         .Local(l) => b.local_ty[usize(l)]
-        .Global(_, t) => t
+        .Global(_, _) => return true
         .Value(v) => b.value_ty(v).unwrap_or(VOID)
         _ => return false
     let variant = NONE
@@ -184,7 +184,7 @@ fn through_written(ls: &mut Layouts, b: &Body, w: u32) -> bool:
     false
 
 # Whether the body may read a function value whose declaration writes a
-# lifetime: a field of a type, or a call's result.
+# lifetime: a field of a type, a top-level binding, or a call's result.
 # gap: `Ck::written_inputs` finds at which lifetime a call of such a value
 # passes each argument.
 fn written_values(ls: &mut Layouts, b: &Body) -> bool:
@@ -276,6 +276,11 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
         .Some(declared) =>
             if !declared.paths.is_empty() || !declared.crossing.is_empty():
                 return .Err("result that names a path")
+            # gap: the lifetimes that a returned function's type writes are
+            # not compared (`fn.type.lifetime.input`).
+            for l in &declared.fn_lifetimes:
+                if l.any(fn(x): *x != 0):
+                    return .Err("function type that writes a lifetime")
             let mut sig = declared
             sig.ret = ret
             own = dep_of(&mut *ls, &sig)
@@ -720,6 +725,73 @@ tests:
                     "ref.excl.call",
                     "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    g := fn(u: &User) -> &i32: &u.name\n    r := g(&v)\n    v.name = 3\n    *r\n",
                     "conflicting use of a borrowed place",
+                ),
+            ],
+        )
+
+    it("lends a trait value of what a parameter lends"):
+        judge(
+            [
+                (
+                    "ref.dep.return",
+                    "trait Face:\n    fn say(&self) -> i32\n\nimpl Face for User:\n    fn say(&self) -> i32: self.name\n\nfn f(u: &User) -> &dyn Face: u\n",
+                    "taken",
+                ),
+                (
+                    "ref.dep.return",
+                    "trait Face:\n    fn say(&self) -> i32\n\nimpl Face for User:\n    fn say(&self) -> i32: self.name\n\nstruct Two:\n    u: User\n\nfn f(t: &Two) -> (&dyn Face)?: .Some(&t.u)\n",
+                    "taken",
+                ),
+            ],
+        )
+
+    it("follows what a closure for a generic parameter captures"):
+        judge(
+            [
+                (
+                    "ref.generic.outlives.argument",
+                    "pub fn run[F < Fn() -> i32](g: F) -> i32:\n    g()\n\nfn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v.name\n    run(fn() -> i32: *r)\n",
+                    "taken",
+                ),
+                (
+                    "ref.local.escape.fn-capture",
+                    "fn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v.name\n    g := fn() -> i32: *r\n    g()\n",
+                    "capture of a local reference",
+                ),
+                (
+                    "ref.generic.outlives.argument",
+                    "fn keep[F < 'static & Fn() -> i32](g: F) -> i32:\n    g()\n\nfn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v.name\n    keep(fn() -> i32: *r)\n",
+                    "capture of a local reference",
+                ),
+                (
+                    "ref.generic.outlives.argument-result",
+                    "pub fn give[R, F < Fn() -> R](g: F) -> R:\n    g()\n\nfn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v.name\n    p := give(fn() -> &i32: r)\n    n := *p\n    v.name = 3\n    n\n",
+                    "taken",
+                ),
+                (
+                    "ref.generic.outlives.argument-result",
+                    "pub fn give[R, F < Fn() -> R](g: F) -> R:\n    g()\n\nfn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v.name\n    p := give(fn() -> &i32: r)\n    v.name = 3\n    *p\n",
+                    "conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.generic.outlives.argument-result",
+                    "pub fn give[R, F < Fn() -> R](g: F) -> R:\n    g()\n\nfn f(u: &User) -> &i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v.name\n    give(fn() -> &i32: r)\n",
+                    "reference kept where it may not go",
+                ),
+                (
+                    "fn.closure.lifetime.return.scoped.own",
+                    "pub fn give[R, F < Fn() -> R](g: F) -> R:\n    g()\n\nfn f() -> i32:\n    let mut v = User { name: 1, age: 2 }\n    r := &v.name\n    p := give(fn() -> &i32: &v.name)\n    *p\n",
+                    "reference kept where it may not go",
+                ),
+                (
+                    "ref.generic.static.capture",
+                    "fn f[T](x: T) -> fn() -> T:\n    fn() -> T: x\n",
+                    "capture of a parameter's value",
+                ),
+                (
+                    "ref.generic.static.capture.scoped",
+                    "pub fn run[F < Fn() -> i32](g: F) -> i32:\n    g()\n\nfn f[T](x: T) -> i32:\n    run(fn() -> i32:\n        _ := &x\n        1\n    )\n",
+                    "taken",
                 ),
             ],
         )

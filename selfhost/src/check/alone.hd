@@ -1,31 +1,66 @@
 ## Checks a module on its own, for the checker's tests.
 use std.testing.{assert, assert_equal}
 use pkg.check.body.{Checked, check_module}
-use pkg.check.init.INIT
 use pkg.resolve.src.Src
 use pkg.resolve.unit.build_unit
 use pkg.resolve.uses.UseRoots
 use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
 
-## `bodies` without the module's initialization.
+## `bodies` without the module's initialization and default values.
 pub fn functions(bodies: List[Checked]) -> List[Checked]:
-    [for c in bodies if c.kind != INIT => c]
+    [for c in bodies if c.kind == 0 => c]
 
 ## The functions of the module `source`, which uses no std item, and what their
 ## lookups looked at.
 pub fn checked_alone(source: string) -> (List[Checked], usize):
+    let (bodies, work) = all_alone(source)
+    (functions(bodies), work)
+
+## Every body of the module `source`, and what the lookups looked at.
+pub fn all_alone(source: string) -> (List[Checked], usize):
+    checked_after([], source)
+
+# Every body of the module `source` in a unit with the modules `others`,
+# each a path and a source, and what the lookups looked at.
+fn checked_after(others: List[(string, string)], source: string) -> (List[Checked], usize):
     store := new_store()
-    src := box(Src::new(0, source.bytes().collect()))
-    roots := UseRoots { pkg: "app", base: "app", floor: "app" }
-    mods := [ModIn { path: "app", with_tests: false, src, roots }]
+    k := others.len()
+    let mut mods: List[ModIn] = []
     let mut answers = Answers {}
-    answers.unit["app"] = "app"
+    for (path, text) in [others..., ("app", source)]:
+        src := box(Src::new(mods.len(), text.bytes().collect()))
+        roots := UseRoots { pkg: "app", base: "app", floor: "app" }
+        mods.push(ModIn { path, with_tests: false, src, roots })
+        answers.unit[path] = "app"
+        answers.usable[path] = true
     let mut unit = UnitIn { path: "app", mods, answers }
     built := build_unit(&mut unit, store)
+    # What the source itself breaks is its test's concern.
+    for d in &built.diags.rows:
+        assert(usize(d.span.file) == k, reason=d.message)
     u := built.unit
     u.work = 0
-    out := functions(check_module(u, src, built.scopes[0].scope, "app", &built.heads[0]))
+    out := check_module(u, unit.mods[k].src, built.scopes[k].scope, "app", &built.heads[k])
     (out, u.work)
+
+## The functions of the module `source`, which uses only `Suspend`, `List`,
+## and the `join` and `race` of `std.task`.
+pub fn checked_with_tasks(source: string) -> List[Checked]:
+    list := "pub struct List[T]:\n    len: usize\n"
+    # What builds the list of a variadic call's arguments.
+    iter := "pub trait FromListLiteral[T]:\n    fn literal_with_capacity(capacity: usize) -> Self\n    fn literal_push(&mut self, item: T) -> void\n\n@literal_default\nimpl[T] FromListLiteral[T] for List[T]:\n    fn literal_with_capacity(capacity: usize) -> List[T]:\n        List { len: 0 }\n\n    fn literal_push(&mut self, item: T) -> void:\n        pass\n"
+    # The signatures of `lib/std/task.hd`; `join` has none.
+    task := "pub fn race![T](tasks...: List[Suspend[T]]) -> T:\n    race!(tasks...)\n\npub fn all_list![T](tasks: List[Suspend[T]]) -> List[T]:\n    all_list!(tasks)\n"
+    let (bodies, _) = checked_after(
+        [
+            ("std.collections.list", list),
+            ("std.iter", iter),
+            ("std.collections", "pub use std.collections.list.{List}\n"),
+            ("std.task", task),
+        ],
+        source,
+    )
+    functions(bodies)
 
 ## The work of the bodies of `source(n)`, which are all taken. A trait's
 ## methods are listed too, though these have no body.
@@ -43,15 +78,19 @@ pub fn linear(source: fn(usize) -> string, per_line: usize) -> void:
     assert_equal(works[1] - works[0], 500 * per_line)
     assert_equal(works[2] - works[1], 1000 * per_line)
 
-## What the check says of the last body of `source`.
+## What the check says of the last body of `source`, which uses only what the
+## compiler supplies of `std.core` and `std.ops`.
 pub fn verdict(source: string) -> string:
-    let (bodies, _) = checked_alone(source)
+    let (every, _) = checked_after([("std.core", ""), ("std.ops", "")], source)
+    bodies := functions(every)
     match &bodies[bodies.len() - 1].body:
         .Ok(_) => "taken"
         .Err(why) => why
 
 ## The types and functions that the programs of [`judge`] use.
-pub let HEAD: string = """struct User:
+pub let HEAD: string = """use std.ops.Fn
+
+struct User:
     name: i32
     age: i32
 

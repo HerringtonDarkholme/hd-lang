@@ -10,8 +10,9 @@
 ##
 ## Cost: each form adds a constant number of instructions an argument.
 use std.collections.Set
+use pkg.check.closures.call_value
 use pkg.check.body.{Ck, Declined, Value}
-use pkg.syntax.kind.{CALL_EXPR, SPREAD_EXPR, SUSPEND_EXPR, TYPE_ARGS_EXPR}
+use pkg.syntax.kind.{CALL_EXPR, SPREAD_EXPR, SUSPEND_EXPR, TRAILING_CALL_EXPR, TYPE_ARGS_EXPR}
 use pkg.tir.body.{L_PARAM, L_READ, Providers, READ_USE, is_const, takes_call_loans}
 use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, CALL_VALUE, ITEM_REF}
 use pkg.types.intern.NONE
@@ -24,7 +25,7 @@ let JOIN_CHILDREN: usize = 31
 ## `f!::[T](..)`, whose bang is before the type arguments
 ## (`grammar.expr.bang-suffix`).
 pub fn awaits(ck: &Ck, n: usize) -> bool:
-    if ck.src.kind(n) != CALL_EXPR:
+    if ck.src.kind(n) != CALL_EXPR && ck.src.kind(n) != TRAILING_CALL_EXPR:
         return false
     let .Some(callee) = ck.src.first_child(n) else:
         return false
@@ -59,11 +60,16 @@ fn result_of(ck: &mut Ck, t: u32) -> u32?:
     solved := ck.infer.resolve(&mut ck.names.pool, t)
     ck.names.pool.sole_arg(solved, ck.names.known.suspend)
 
-## `s!()`: awaits the suspension that the callee `at` holds.
+## `s!()`: awaits the suspension that the callee `at` holds, or calls the
+## suspending function that it is.
 pub fn await_value(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]:
     let (v, t) = ck.expr(at, .None)?
-    let .Some(result) = result_of(ck, t) else:
-        return .Err("call of a value")
+    match result_of(ck, t):
+        .Some(result) => await_cold(ck, v, result, n)
+        .None => call_value(ck, (v, t), &[], n)
+
+## Awaits the suspension `v`, whose awaited result is `result`.
+pub fn await_cold(ck: &mut Ck, v: u32, result: u32, n: usize) -> Result[Value, Declined]:
     bang_context(ck)?
     let none: Providers = .None
     args := ck.b.call_args_record(&[], &none)
@@ -157,6 +163,7 @@ fn cold_join(
     list := ck.names.pool.list(inputs)
     callable := ck.names.pool.intern_ty(&.Fn(list, result, EMPTY_ROW, true, FIXED, NO_DEPS))
     function := ck.b.close_sub(&sub, root, callable, syn)
+    _ := ck.cold_joins.insert(function)
     suspension := ck.names.pool.applied(ck.names.known.suspend, result)
     let none: Providers = .None
     args := ck.b.call_args_record(children, &none)
@@ -173,3 +180,162 @@ pub fn unread_suspension(ck: &Ck) -> bool:
         ):
             return true
     false
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.checked_with_tasks
+    use pkg.tir.tag.TAG_NAMES
+    use pkg.tir.verify.verify_checked
+
+    # Two suspending functions and `join`, before the function under test.
+    fn head() -> string:
+        "use std.task.{join, race}\n\npub fn one!() -> i32:\n    1\n\npub fn yes!(x: i32) -> bool:\n    true\n\n"
+
+    # The suspension points of the last function of `source` and its cold
+    # calls of a value, in order, or why it is declined. The verifier takes
+    # the body.
+    fn points(source: string) -> string:
+        bodies := checked_with_tasks("${head()}$source")
+        match &bodies[bodies.len() - 1].body:
+            .Ok(b) =>
+                broken := [for e in &verify_checked(b) => (*e).what]
+                assert_equal(broken, [], reason=source)
+                points := [AWAIT, AWAIT_ALL, AWAIT_VALUE, CALL_VALUE]
+                [for t in &b.tags if points.contains(t) => TAG_NAMES[usize(*t)]].join(" ")
+            .Err(why) => why
+
+    fn says(rows: List[(string, string)]) -> void:
+        for (source, want) in rows:
+            assert_equal(points(source), want, reason=source)
+
+    # `source` is refused, for whatever reason.
+    fn refused(sources: List[string]) -> void:
+        for source in sources:
+            bodies := checked_with_tasks("${head()}$source")
+            assert(bodies[bodies.len() - 1].body.is_err(), reason=source)
+
+    it("awaits a bang call and leaves a plain call cold"):
+        says(
+            [
+                # `req.suspend.bang`: the call has the function's result type.
+                ("fn f!() -> i32:\n    one!()\n", "Await"),
+                ("fn f!() -> bool:\n    yes!(one!())\n", "Await Await"),
+                # `req.suspend.cold`: a plain call is a suspension, anywhere.
+                ("fn f() -> Suspend[i32]:\n    one()\n", ""),
+                # `req.bang.driver-forms`: a stored one runs where it is awaited.
+                ("fn f!() -> i32:\n    s := one()\n    s!()\n", "AwaitValue"),
+                ("fn f!(s: Suspend[bool]) -> bool:\n    s!()\n", "AwaitValue"),
+            ],
+        )
+        refused(
+            [
+                "fn f!() -> Suspend[i32]:\n    one!()\n",
+                "fn f!() -> i32:\n    one()\n",
+                "fn f() -> i32:\n    one()\n",
+            ],
+        )
+
+    it("takes a bang call only in a driver context"):
+        # `req.bang.top-level-module`, and `req.suspend.closure.trailing-only`:
+        # a closure without the marker is none, even in a suspending function.
+        refused(
+            [
+                "fn f() -> i32:\n    one!()\n",
+                "fn f(s: Suspend[i32]) -> i32:\n    s!()\n",
+                "fn f() -> (i32, bool):\n    join!(one(), yes(1))\n",
+                "fn f!() -> i32:\n    g := fn() -> i32: one!()\n    g()\n",
+            ],
+        )
+        says([("fn f() -> void:\n    _ := fn!() -> i32: one!()\n", "Await")])
+
+    it("takes a bang call only of what suspends"):
+        # `req.suspend.type.not-suspending`.
+        refused(
+            [
+                "pub fn g() -> i32:\n    1\n\nfn f!() -> i32:\n    g!()\n",
+                "fn f!(g: fn() -> i32) -> i32:\n    g!()\n",
+                "fn f!(n: i32) -> i32:\n    n!()\n",
+            ],
+        )
+
+    it("calls a suspending function value with and without a bang"):
+        # `req.suspend.type.plain-call`, `req.suspend.type.bang`.
+        says(
+            [
+                ("fn f!(g: fn!(i32) -> bool) -> bool:\n    g!(1)\n", "CallValue AwaitValue"),
+                ("fn f(g: fn!(i32) -> bool) -> Suspend[bool]:\n    g(1)\n", "CallValue"),
+            ],
+        )
+        refused(["fn f!(g: fn!(i32) -> bool) -> bool:\n    g(1)\n"])
+
+    it("joins suspensions of different types to the tuple of their results"):
+        says(
+            [
+                # `req.combinator.all-typing`.
+                ("fn f!() -> (i32, bool):\n    join!(one(), yes(1))\n", "AwaitAll"),
+                # A bang call among a child's arguments is awaited before the join.
+                ("fn f!() -> (bool, i32):\n    join!(yes(one!()), one())\n", "Await AwaitAll"),
+                # `req.combinator.join-cold-tuple`: nothing is polled here.
+                (
+                    "fn f() -> Suspend[(i32, bool)]:\n    join(one(), yes(1))\n",
+                    "AwaitAll CallValue",
+                ),
+            ],
+        )
+        refused(
+            [
+                "fn f!() -> (bool, i32):\n    join!(one(), yes(1))\n",
+                "fn f!() -> (i32, bool):\n    join(one(), yes(1))\n",
+                # `req.combinator.all-argument`, `req.combinator.join-bang-child`.
+                "fn f!() -> (i32, i32):\n    join!(one(), 1)\n",
+                "fn f!() -> (i32, i32):\n    join!(one!(), one())\n",
+                # `req.combinator.all-direct`.
+                "fn f!() -> (i32, i32):\n    join!::[i32, i32](one(), one())\n",
+                "fn f!() -> (i32, i32):\n    join!(a=one(), b=one())\n",
+                "fn f() -> void:\n    _ := join\n",
+                # `req.combinator.join-list.only`.
+                "fn f!(t: List[Suspend[i32]]) -> List[i32]:\n    join!(one(), t...)\n",
+                "fn f!(t: List[i32]) -> List[i32]:\n    join!(t...)\n",
+            ],
+        )
+
+    it("joins a list to the list of its results"):
+        # `req.combinator.join-list`, `req.combinator.join-cold-list`.
+        says(
+            [
+                ("fn f!(t: List[Suspend[i32]]) -> List[i32]:\n    join!(t...)\n", "Await"),
+                (
+                    "fn f(t: List[Suspend[i32]]) -> Suspend[List[i32]]:\n    join(t...)\n",
+                    "CallValue",
+                ),
+            ],
+        )
+
+    it("joins at most 31 children in a tuple"):
+        # `req.combinator.join-arity`.
+        joined := fn(n: usize) -> string:
+            types := [for _ in 0..n => "i32"].join(", ")
+            tasks := [for _ in 0..n => "one()"].join(", ")
+            points("fn f!() -> ($types):\n    join!($tasks)\n")
+        assert_equal(joined(31), "AwaitAll")
+        assert_equal(joined(32), "join of too many tasks")
+
+    it("types a race as the plain variadic function it is"):
+        # `req.combinator.race-signature`.
+        says(
+            [
+                ("fn f!() -> i32:\n    race!(one(), one())\n", "Await"),
+                ("fn f!(t: List[Suspend[bool]]) -> bool:\n    race!(t...)\n", "Await"),
+                ("fn f() -> Suspend[i32]:\n    race(one(), one())\n", ""),
+            ],
+        )
+        refused(
+            [
+                "fn f!() -> i32:\n    race!(one(), yes(1))\n",
+                "fn f!() -> i32:\n    race!(one(), 1)\n",
+                "fn f!() -> bool:\n    race!(one(), one())\n",
+                # `req.combinator.race-empty`, `req.combinator.race-empty-literal`.
+                "fn f!() -> i32:\n    race!::[i32]()\n",
+                "fn f!() -> i32:\n    race!::[i32](tasks=[])\n",
+            ],
+        )

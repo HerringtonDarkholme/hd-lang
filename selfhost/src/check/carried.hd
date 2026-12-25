@@ -125,10 +125,7 @@ impl Carried:
                         work.extend(pool.list_items(args))
                         .Ok(true)
                     .Sum => .Err("union type")
-            .Fn(_, _, _, suspends, _, _) =>
-                if suspends:
-                    return .Err("suspension type")
-                .Ok(true)
+            .Fn(_, _, _, _, _, _) => .Ok(true)
             # A closure copies when its captures do.
             .Closure(_, _, _, _, captures, _) =>
                 work.extend(pool.list_items(captures))

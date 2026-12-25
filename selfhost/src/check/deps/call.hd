@@ -44,11 +44,14 @@ use pkg.check.deps.sig.{ANON, ANY, DepSig, Elided, NO_SOURCE, dep_of, dep_of_fn,
 use pkg.check.deps.var.{Link, Var}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.tir.body.{
+    BARE_LOCAL,
     Body,
     CHOICE_BOUND,
     CHOICE_IMPL,
     CHOICE_TRAIT_VALUE,
     Callee,
+    L_CAPTURED_ASSIGNED,
+    L_MUTATED,
     LoanSlot,
     is_const,
     word,

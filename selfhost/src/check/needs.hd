@@ -257,6 +257,13 @@ fn edge_of(ck: &mut Ck, c: &Member, vars: &List[u32]) -> Edge:
     pool := &mut ck.names.pool
     Edge { callee: c.def, args: pool.list(vars), owner: c.owner, owner_args: pool.list(&outer) }
 
+## The row of `c`, which writes `written`, at the type arguments `vars`;
+## `.None` when its row is found with this body's.
+pub fn row_at(ck: &mut Ck, c: &Member, vars: &List[u32], written: u32) -> u32?:
+    row := if ck.m.open_rows.contains(&c.def): row_now(ck, c.def)? else: written
+    edge := edge_of(ck, c, vars)
+    .Some(at_args(&mut ck.names.pool, &edge, row))
+
 ## The needs of a call of `c`, whose row is `written` and whose type
 ## arguments are `vars` (`Ck::call_row`, `Ck::callee_row`). A row variable
 ## that no argument fixed is the empty row (`req.row.least.examples`).
@@ -295,7 +302,9 @@ fn open_needs(ck: &mut Ck, edge: Edge) -> Result[void, Declined]:
             continue
         # A closure's row is part of its type, which is needed now.
         if k > 0:
-            return .Err("closure that calls a function of its own group")
+            let .Some(row) = row_now(ck, edge.callee) else:
+                return .Err("closure that calls a function of its own group")
+            return check_row(ck, at_args(&mut ck.names.pool, &edge, row))
         let mut e = edge
         e.minus = ck.names.pool.row(&minus)
         if f.kind == INFERRED:
@@ -304,6 +313,45 @@ fn open_needs(ck: &mut Ck, edge: Edge) -> Result[void, Declined]:
             ck.uses.waits.push((e, f.row))
         return .Ok(())
     .Err("missing requirement")
+
+## The least row of the function `def`, which writes none, when it and each
+## one its row depends on are checked (`results::row_now`). Cost: the edges
+## of the rows found for the first time; one that is not found is not looked
+## for again.
+pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
+    known := &mut *ck.m.known_rows
+    match known.get(&def).copied():
+        .Some(row) =>
+            return if row == NONE: .None else: .Some(row)
+        .None => pass
+    let mut group: List[u32] = [def]
+    let mut seen: Set[u32] = Set::new()
+    _ := seen.insert(def)
+    let mut uses: List[Uses] = []
+    let k: usize = 0
+    let complete = true
+    while complete && k < group.len():
+        match ck.m.used_rows.get(&group[k]):
+            .Some(of) =>
+                for e in &of.edges:
+                    match known.get(&e.callee):
+                        .Some(row) => complete = complete && *row != NONE
+                        .None =>
+                            if seen.insert(e.callee):
+                                group.push(e.callee)
+                uses.push(of.clone())
+            .None => complete = false
+        k += 1
+    found := if complete:
+        least_rows(&mut *ck.m.u, &mut *ck.m.keys, &group, &uses, known)
+    else:
+        .None
+    let .Some(rows) = found else:
+        known[def] = NONE
+        return .None
+    for i in 0..group.len():
+        known[group[i]] = rows[i]
+    known.get(&def).copied()
 
 ## What the body needs, once its types are solved: each call once.
 pub fn taken_uses(ck: &mut Ck) -> Result[Uses, Declined]:
