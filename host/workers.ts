@@ -164,7 +164,7 @@ async function runThread(thread: {
 }): Promise<void> {
   const { module, heap, block, endFile } = thread;
   const { createHost } = await import("./node.ts");
-  const { blockingStack } = await import("./core.ts");
+  const { blockingStack, memory64 } = await import("./core.ts");
   const { writeFileSync, writeSync } = process.getBuiltinModule("node:fs");
   let reported = false;
   const sink = {
@@ -177,15 +177,17 @@ async function runThread(thread: {
   const host = createHost(sink, { module, heap });
   const instance = await WebAssembly.instantiate(module, host.imports);
   host.prime(instance);
-  const start = instance.exports["hd.thread"] as (block: number, stopped: number) => void;
+  // `hd.thread` takes the block as an address: a BigInt on Wasm64.
+  const start = instance.exports["hd.thread"] as (block: number | bigint, stopped: number) => void;
+  const at = memory64(module) ? BigInt(block) : block;
   const held = instance.exports["hd.held_locks"] as WebAssembly.Global | undefined;
   // A `block_on` in the thread that waits for the host suspends this stack
   // through `hd:rt` `block`, which JSPI links as `Suspending` when the
   // engine has it; such a call needs a `promising` entry.
   const stack = blockingStack(module);
-  const enter = stack ? stack.promising(start as (...args: number[]) => void) : start;
+  const enter = stack ? stack.promising(start as (...args: (number | bigint)[]) => void) : start;
   try {
-    await enter(block, 0);
+    await enter(at, 0);
   } catch (error) {
     if (held && Number(held.value) > 0) {
       if (error instanceof RangeError && /call stack size/i.test(error.message)) {
@@ -198,7 +200,7 @@ async function runThread(thread: {
       }
       process.kill(process.pid, "SIGKILL");
     }
-    start(block, 2);
+    start(at, 2);
   } finally {
     host.close();
   }

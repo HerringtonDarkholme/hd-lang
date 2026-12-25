@@ -544,10 +544,10 @@ fn borrow<'a>(
         let at =
             usize_arg(params, r.at).map_err(|_| "a lent reference's address is not a number")?;
         let len = match r.len {
-            Len::Fixed(n) => n as usize,
+            Len::Fixed(n) => n,
             Len::Count { count, width } => usize_arg(params, count)
                 .ok()
-                .and_then(|n| n.checked_mul(width as usize))
+                .and_then(|n| n.checked_mul(width))
                 .ok_or("a lent list's length is past the guest heap")?,
         };
         if at.checked_add(len).is_none_or(|end| end > size) {
@@ -602,7 +602,7 @@ fn define_c(
     linker: &mut Linker<Host>,
     defined: &mut HashSet<(String, String)>,
     (m, n): (&str, &str),
-    ty: wasmtime::FuncType,
+    (ty, memory64): (wasmtime::FuncType, bool),
     (interface, index, on_handle, slot, label): (usize, usize, bool, usize, String),
     (row, returned): (&hd_host_abi::c::Method, Option<usize>),
 ) -> Result<(), StartError> {
@@ -646,7 +646,7 @@ fn define_c(
     } else {
         Form::Call
     };
-    let regions = c_regions(&params_of, on_handle);
+    let regions = c_regions(&params_of, on_handle, memory64);
     boundary::define(
         linker,
         defined,
@@ -656,13 +656,22 @@ fn define_c(
         move |caller, params, out| {
             let fail = |why: &str| Stop::Contract(format!("{label}: {why}"));
             let (base, size) = heap(caller)?;
-            let int = |k: usize| params.get(k).and_then(wasmtime::Val::i32).unwrap_or(0);
+            // An integer or address argument's bits: a Wasm64 address or
+            // `usize` is an `i64` (`types.usize.targets`).
+            let word = |k: usize| match params.get(k) {
+                Some(wasmtime::Val::I32(v)) => u64::from(v.cast_unsigned()),
+                Some(wasmtime::Val::I64(v)) => v.cast_unsigned(),
+                // ruled out: the import's signature was checked above, and
+                // floats are read by their own arms.
+                _ => 0,
+            };
             let host = caller.data_mut();
             // The slot and its `self`: the root's provider, or the handle
             // object of a live number this instance issued for this trait
             // (`native-handle-check`).
             let (table, this) = if on_handle {
-                let number = u32::try_from(int(0)).unwrap_or(0);
+                // The registry issues positive `i32` numbers only.
+                let number = u32::try_from(word(0)).unwrap_or(0);
                 let handle = host
                     .handles
                     .host::<crate::native::c::Handle>(number, interface_index)
@@ -685,13 +694,12 @@ fn define_c(
             };
             let mut args = Vec::with_capacity(plan_len(&params_of) + 2);
             args.push(this as u64);
-            let int = |k: usize| int(k + usize::from(on_handle));
+            let word = |k: usize| word(k + usize::from(on_handle));
             // An offset `at` of `bytes` bytes of a number `align` bytes wide,
             // aligned for it and inside the heap, as an address: C may not
             // read a misaligned number (`module.host.package.c-aligned`).
             // The message is the JavaScript glue's.
-            let place = |at: i32, bytes: u64, align: u8| -> Result<u64, Stop> {
-                let at = u64::from(at.cast_unsigned());
+            let place = |at: u64, bytes: u64, align: u8| -> Result<u64, Stop> {
                 if !at.is_multiple_of(u64::from(align)) {
                     return Err(Stop::Contract(
                         crate::native::wire::fail("misaligned C pointer argument").0,
@@ -705,7 +713,7 @@ fn define_c(
             let mut k = 0;
             for p in &params_of {
                 match *p {
-                    Param::Bool => args.push(u64::from(int(k) != 0)),
+                    Param::Bool => args.push(u64::from(word(k) != 0)),
                     Param::Num(Num::F32) => {
                         // `Val::f32` gives the value; the trampoline reads
                         // its bits from the low half of the word.
@@ -716,29 +724,23 @@ fn define_c(
                         let x = params.get(k).and_then(wasmtime::Val::f64).unwrap_or(0.0);
                         args.push(x.to_bits());
                     }
-                    Param::Num(Num::I64 | Num::U64) => args.push(
-                        params
-                            .get(k)
-                            .and_then(wasmtime::Val::i64)
-                            .unwrap_or(0)
-                            .cast_unsigned(),
-                    ),
-                    Param::Num(num) => args.push(extend(num, int(k))),
+                    Param::Num(num) => args.push(extend(num, word(k))),
                     Param::Ref { num, .. } => {
-                        args.push(place(int(k), u64::from(num.bytes()), num.bytes())?);
+                        let bytes = num.bytes(memory64);
+                        args.push(place(word(k), u64::from(bytes), bytes)?);
                     }
                     Param::List { num, .. } => {
-                        let len = u64::from(int(k + 1).cast_unsigned());
+                        let len = word(k + 1);
                         let bytes = len
-                            .checked_mul(u64::from(num.bytes()))
+                            .checked_mul(u64::from(num.bytes(memory64)))
                             .ok_or_else(|| fail("a list argument leaves the guest heap"))?;
-                        args.push(place(int(k), bytes, num.bytes())?);
+                        args.push(place(word(k), bytes, num.bytes(memory64))?);
                         args.push(len);
                         k += 1;
                     }
                     Param::Str => {
-                        let len = u64::from(int(k + 1).cast_unsigned());
-                        args.push(place(int(k), len, 1)?);
+                        let len = word(k + 1);
+                        args.push(place(word(k), len, 1)?);
                         args.push(len);
                         k += 1;
                     }
@@ -804,7 +806,7 @@ fn define_c(
                 return Ok(Delivery::default());
             }
             if let Some(slot) = out.first_mut() {
-                *slot = c_result(&result, raw);
+                *slot = c_result(&result, raw, memory64);
             }
             Ok(Delivery::default())
         },
@@ -813,10 +815,19 @@ fn define_c(
     Ok(())
 }
 
+/// Whether `module`'s heap is a 64-bit memory, a Wasm64 program's, where a
+/// `usize` is 8 bytes too (`types.usize.targets`). A module whose host reads
+/// its heap exports it. Cost: one export lookup.
+fn memory64(module: &wasmtime::Module) -> bool {
+    module
+        .get_export("hd.heap")
+        .is_some_and(|heap| heap.memory().is_some_and(wasmtime::MemoryType::is_64))
+}
+
 /// The guest heap regions a C call with `params` reads, and writes when
 /// mutable, as `define_c` passes them: each reference, list and string
 /// argument by its Wasm parameters, after a handle method's handle.
-fn c_regions(params: &[Param], on_handle: bool) -> Vec<Region> {
+fn c_regions(params: &[Param], on_handle: bool, memory64: bool) -> Vec<Region> {
     let mut regions = Vec::new();
     let mut k = usize::from(on_handle);
     for p in params {
@@ -825,11 +836,11 @@ fn c_regions(params: &[Param], on_handle: bool) -> Vec<Region> {
                 k += 1;
                 continue;
             }
-            Param::Ref { num, mutable } => (Len::Fixed(u32::from(num.bytes())), mutable),
+            Param::Ref { num, mutable } => (Len::Fixed(usize::from(num.bytes(memory64))), mutable),
             Param::List { num, mutable } => (
                 Len::Count {
                     count: k + 1,
-                    width: u32::from(num.bytes()),
+                    width: usize::from(num.bytes(memory64)),
                 },
                 mutable,
             ),
@@ -862,37 +873,40 @@ fn plan_len(params: &[Param]) -> usize {
         .sum()
 }
 
-/// A narrow integer argument, from its Wasm `i32`, extended to 64 bits by
+/// An integer argument, from its Wasm value's bits, extended to 64 bits by
 /// its type's signedness. Each cast keeps the bits of the narrow type, as
 /// meant.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn extend(num: Num, value: i32) -> u64 {
+fn extend(num: Num, value: u64) -> u64 {
     match num {
         Num::I8 => i64::from(value as i8).cast_unsigned(),
         Num::I16 => i64::from(value as i16).cast_unsigned(),
-        Num::I32 => i64::from(value).cast_unsigned(),
+        Num::I32 => i64::from(value as i32).cast_unsigned(),
         Num::U8 => u64::from(value as u8),
         Num::U16 => u64::from(value as u16),
-        _ => u64::from(value.cast_unsigned()),
+        // Unsigned and zero-extended already, or 64 bits wide.
+        _ => value,
     }
 }
 
 /// A C slot's result register `raw` as its Wasm value: `bool` from its low
 /// byte, a narrow integer truncated and extended by its signedness, a
-/// 64-bit one whole, a float from its register's bits. Each cast keeps the
+/// 64-bit one, as a `usize` of a 64-bit heap is, whole, a
+/// float from its register's bits. Each cast keeps the
 /// bits of the result's type, as meant.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_possible_wrap
 )]
-fn c_result(result: &Ret, raw: u64) -> wasmtime::Val {
+fn c_result(result: &Ret, raw: u64, memory64: bool) -> wasmtime::Val {
     let low = raw as u32;
     match result {
         Ret::Bool => wasmtime::Val::I32(i32::from(raw as u8 != 0)),
         Ret::Num(Num::F32) => wasmtime::Val::F32(low),
         Ret::Num(Num::F64) => wasmtime::Val::F64(raw),
         Ret::Num(Num::I64 | Num::U64) => wasmtime::Val::I64(raw.cast_signed()),
+        Ret::Num(Num::Usize) if memory64 => wasmtime::Val::I64(raw.cast_signed()),
         Ret::Num(Num::I8) => wasmtime::Val::I32(i32::from(raw as i8)),
         Ret::Num(Num::I16) => wasmtime::Val::I32(i32::from(raw as i16)),
         Ret::Num(Num::U8) => wasmtime::Val::I32(i32::from(raw as u8)),
@@ -965,6 +979,7 @@ pub(crate) fn define(
     let Some(package) = package else {
         return Ok(());
     };
+    let memory64 = memory64(module);
     for import in module.imports() {
         let (m, n) = (import.module(), import.name());
         let (Some((interface, index, part)), Some(ty)) =
@@ -994,7 +1009,7 @@ pub(crate) fn define(
                 &mut *linker,
                 defined,
                 (m, n),
-                ty,
+                (ty, memory64),
                 (interface, index, declared.handle, slot, label),
                 (row, returned),
             )?;
@@ -1023,7 +1038,7 @@ pub(crate) fn define(
             .params
             .iter()
             .any(|p| !matches!(p.value, Value::Lent(_)));
-        let regions = c_regions(&lent, on_handle);
+        let regions = c_regions(&lent, on_handle, memory64);
         let length_at = usize::from(on_handle) + plan_len(&lent);
         let takes = match part {
             Part::Finish | Part::Release => 1,
@@ -1204,7 +1219,7 @@ mod tests {
 
     /// A list whose address is parameter `at` and whose element count is
     /// parameter `count`.
-    fn list(at: usize, count: usize, width: u32, mutable: bool) -> Region {
+    fn list(at: usize, count: usize, width: usize, mutable: bool) -> Region {
         Region {
             at,
             len: Len::Count { count, width },

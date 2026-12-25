@@ -1,5 +1,5 @@
 //! Function-row adapters consume checked evidence, never ambient providers.
-use super::{Em, Instruction as I, Sym, Target, Val};
+use super::{Em, Instruction as I, Sym, Target};
 use crate::layout::strip_newtype;
 use crate::module::{HEAP, mem};
 use crate::rt::{Helper, RowAdapter, RowEntry};
@@ -46,13 +46,16 @@ impl Em<'_, '_, '_> {
                 "a row adapter's original is not a function",
             ));
         };
-        let mut abi = vec![Val::I32];
+        // The closure's environment, its context and a suspending call's
+        // frame are addresses.
+        let ptr = self.m.ptr();
+        let mut abi = vec![ptr];
         for ty in self.pool().list_items(params).to_vec() {
             abi.extend(self.vals(ty)?);
         }
-        abi.push(Val::I32);
+        abi.push(ptr);
         let results = if suspends {
-            vec![Val::I32]
+            vec![ptr]
         } else {
             self.vals(result)?
         };
@@ -101,10 +104,7 @@ impl Em<'_, '_, '_> {
         self.f.get(at);
         self.f.table_slot(Sym::Helper(helper));
         self.f.op(I::I32Store(mem(HEAP, 0, 2)));
-        self.f.get(at);
-        self.src(&original_value, 0)?;
-        self.f
-            .op(I::I32Store(mem(HEAP, u64::from(parts[0].offset), 2)));
+        self.store_part(at, &layout, parts[0], &original_value)?;
         self.f.get(at);
         self.store(i)
     }

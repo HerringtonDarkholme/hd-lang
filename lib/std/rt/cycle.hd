@@ -55,12 +55,15 @@ use std.rt.alloc.{alloc, block_bytes, block_of, free_block, orphan_candidates}
 use std.rt.alloc.{owner_of, release_block}
 use std.rt.hint.{allocator, cold, inline}
 use std.rt.memory.{
-    atomic_compare_exchange_u32,
-    atomic_load_u32,
-    atomic_swap_u32,
+    atomic_compare_exchange_usize,
+    atomic_load_usize,
+    atomic_swap_usize,
     copy,
     load_u32,
+    load_usize,
     store_u32,
+    store_usize,
+    word,
 }
 
 # The color bits of the descriptor word, and the mask of both.
@@ -157,11 +160,11 @@ pub fn suspect(block: usize) -> void:
     if (desc & BUFFERED) != 0:
         return
     # A full buffer first closes the gaps a collection left.
-    if roots != 0 && length(roots) == usize(load_u32(roots + 4)) && candidates < length(roots):
+    if roots != 0 && length(roots) == load_usize(roots + word()) && candidates < length(roots):
         compact()
     roots = push(roots, block)
     if threaded():
-        store_u32(slot(block), u32(length(roots)))
+        store_usize(slot(block), length(roots))
     candidates = candidates + 1
     store_u32(block + 4, u32(desc | BUFFERED))
 
@@ -374,11 +377,11 @@ fn sweep(free: fn(usize) -> void) -> void:
             else:
                 set_item(roots, j, s)
                 if threaded():
-                    store_u32(slot(s), u32(j + 1))
+                    store_usize(slot(s), j + 1)
                 j = j + 1
         i = i + 1
     if roots != 0:
-        store_u32(roots, u32(j))
+        store_usize(roots, j)
     candidates = j
     dead = 0
 
@@ -391,11 +394,11 @@ fn compact() -> void:
         if s != 0:
             set_item(roots, j, s)
             if threaded():
-                store_u32(slot(s), u32(j + 1))
+                store_usize(slot(s), j + 1)
             j = j + 1
         i = i + 1
     if roots != 0:
-        store_u32(roots, u32(j))
+        store_usize(roots, j)
     candidates = j
 
 # Whether the object at `block` takes part: its descriptor has the CYCLIC
@@ -414,43 +417,44 @@ fn paint(block: usize, c: usize) -> void:
     store_u32(block + 4, u32((usize(load_u32(block + 4)) & ~COLORS) | c))
 
 # An array is a block of the allocator: its length, its capacity, then its
-# items, 4 bytes each; 0 is the empty array before its first push. A push
-# may move it, so it gives the array's new address.
+# items, one address word (`word()`) each; 0 is the empty array before its
+# first push. A push may move it, so it gives the array's new address.
 fn push(array: usize, value: usize) -> usize:
+    w := word()
     let at = array
     if at == 0:
-        at = alloc(8 + 4 * 64)
-        store_u32(at, 0)
-        store_u32(at + 4, 64)
-    n := usize(load_u32(at))
-    cap := usize(load_u32(at + 4))
+        at = alloc(2 * w + w * 64)
+        store_usize(at, 0)
+        store_usize(at + w, 64)
+    n := load_usize(at)
+    cap := load_usize(at + w)
     if n == cap:
-        bigger := alloc(8 + 8 * cap)
-        copy(bigger, at, 8 + 4 * cap)
-        store_u32(bigger + 4, u32(2 * cap))
+        bigger := alloc(2 * w + 2 * w * cap)
+        copy(bigger, at, 2 * w + w * cap)
+        store_usize(bigger + w, 2 * cap)
         free_block(at)
         at = bigger
-    store_u32(at + 8 + 4 * n, u32(value))
-    store_u32(at, u32(n + 1))
+    store_usize(at + 2 * w + w * n, value)
+    store_usize(at, n + 1)
     at
 
 fn pop(array: usize) -> usize:
-    n := usize(load_u32(array)) - 1
-    store_u32(array, u32(n))
+    n := load_usize(array) - 1
+    store_usize(array, n)
     item(array, n)
 
 fn length(array: usize) -> usize:
-    if array == 0: 0 else: usize(load_u32(array))
+    if array == 0: 0 else: load_usize(array)
 
 fn item(array: usize, i: usize) -> usize:
-    usize(load_u32(array + 8 + 4 * i))
+    load_usize(array + 2 * word() + word() * i)
 
 fn set_item(array: usize, i: usize, value: usize) -> void:
-    store_u32(array + 8 + 4 * i, u32(value))
+    store_usize(array + 2 * word() + word() * i, value)
 
 fn clear(array: usize) -> void:
     if array != 0:
-        store_u32(array, 0)
+        store_usize(array, 0)
 
 # The collector's free callback runs either during the zero-count sweep,
 # when garbage is empty, or over the white objects it just traced. Only
@@ -489,7 +493,7 @@ pub fn adopt(buffer: usize) -> usize:
         if block != 0:
             roots = push(roots, block)
             if threaded():
-                store_u32(slot(block), u32(length(roots)))
+                store_usize(slot(block), length(roots))
             candidates += 1
             if load_u32(block) == 0:
                 dead += 1
@@ -513,9 +517,9 @@ pub fn defer_candidates(buffer: usize) -> void:
         return
     at := orphan_candidates(false)
     while true:
-        head := atomic_load_u32(at)
-        store_u32(buffer + 4, head)
-        if atomic_compare_exchange_u32(at, head, u32(buffer)) == head:
+        head := atomic_load_usize(at)
+        store_usize(buffer + word(), head)
+        if atomic_compare_exchange_usize(at, head, buffer) == head:
             return
 
 pub fn adopt_deferred() -> usize:
@@ -523,16 +527,17 @@ pub fn adopt_deferred() -> usize:
     if at == 0:
         return 0
     let visits: usize = 0
-    let buffer = usize(atomic_swap_u32(at, 0))
+    let buffer = atomic_swap_usize(at, 0)
     while buffer != 0:
-        next := usize(load_u32(buffer + 4))
+        next := load_usize(buffer + word())
         visits += adopt(buffer)
         buffer = next
     visits
 
 # Nim ORC's RefHeader.rootIdx and unregisterCycle (lib/system/arc.nim,
 # lib/system/orc.nim) use a one-based dense-root index and swap removal.
-# hd puts its u32 index in a reserved allocator-block trailer so the
+# hd puts its index, one address word, in a reserved allocator-block
+# trailer (`rt:new/cycle`'s) so the
 # existing 8-byte counted header and payload offsets do not change.
 # The index is valid only while BUFFERED is set. Ordinary removal clears
 # that flag; suspect overwrites a stale slot before buffering again.
@@ -540,7 +545,7 @@ pub fn adopt_deferred() -> usize:
 # allocator is initialized: block_bytes does its constant-time page lookup,
 # never the first-allocation scan for a retired heap.
 fn slot(block: usize) -> usize:
-    block + block_bytes(block) - 4
+    block + block_bytes(block) - word()
 
 ## Removes a live allocation from this instance's candidates before it crosses; returns one when it removed an entry, zero when it was not buffered.
 pub fn unregister(block: usize) -> usize:
@@ -549,7 +554,7 @@ pub fn unregister(block: usize) -> usize:
     desc := usize(load_u32(block + 4))
     if (desc & BUFFERED) == 0:
         return 0
-    index := usize(load_u32(slot(block))) - 1
+    index := load_usize(slot(block)) - 1
     # cost: one indexed entry and at most one moved entry; no candidate
     # scan, capacity scan, graph traversal or input-controlled recursion.
     # A collector keeps stable scan indices until its final compaction.
@@ -560,11 +565,11 @@ pub fn unregister(block: usize) -> usize:
         moved := item(roots, last)
         set_item(roots, index, moved)
         if index != last && moved != 0:
-            store_u32(slot(moved), u32(index + 1))
-        store_u32(roots, u32(last))
+            store_usize(slot(moved), index + 1)
+        store_usize(roots, last)
         candidates -= 1
         store_u32(block + 4, u32(desc & ~BUFFERED))
-    store_u32(slot(block), 0)
+    store_usize(slot(block), 0)
     if load_u32(block) == 0:
         dead -= 1
     1

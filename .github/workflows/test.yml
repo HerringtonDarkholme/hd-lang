@@ -1032,6 +1032,9 @@ jobs:
   # paths Cargo embeds in CARGO_BIN_EXE_hd and CARGO_MANIFEST_DIR.
   # Keep the hosts job ID in the rust-cache key so branch builds can
   # restore the main-branch dependencies after the split.
+  #
+  # One job per OS, not one matrix: a dependent job waits for every entry
+  # of a matrix, so a run with no macOS machine never tested Windows.
   hosts:
     name: Build host crates on ${{ matrix.os }}
     needs: [dedupe, lint]
@@ -1039,10 +1042,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
-    steps:
+    steps: &host-build-steps
       - name: Check out
         uses: actions/checkout@v7
 
@@ -1211,22 +1214,28 @@ jobs:
           key: ${{ steps.cranelift.outputs.cache-primary-key }}
           path: *host-cranelift-paths
 
+  macos-hosts:
+    name: Build host crates on ${{ matrix.os }}
+    needs: [dedupe, lint]
+    if: needs.dedupe.outputs.run == 'true'
+    strategy:
+      matrix:
+        os: [macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps: *host-build-steps
+
   host-tests:
     name: Host tests on ${{ matrix.os }} (${{ matrix.shard }})
     needs: hosts
     strategy:
       fail-fast: false
       matrix:
-        # Share one macOS allocation and artifact download. Separate jobs
-        # repeatedly exhausted hosted arm64 runner capacity (#3336).
         os: [windows-latest]
         shard: [command, runtime]
-        include:
-          - os: macos-latest
-            shard: both
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
-    steps:
+    steps: &host-test-steps
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
@@ -1308,6 +1317,19 @@ jobs:
             export HD_CONFORMANCE_ONLY="$(echo "$cases" | paste -sd, -)"
           fi
           bash scripts/ci-tests.sh '^crates/hd_command/' ${args[@]+"${args[@]}"}
+
+  macos-host-tests:
+    name: Host tests on ${{ matrix.os }} (${{ matrix.shard }})
+    needs: macos-hosts
+    strategy:
+      matrix:
+        os: [macos-latest]
+        # Share one macOS allocation and artifact download. Separate jobs
+        # repeatedly exhausted hosted arm64 runner capacity (#3336).
+        shard: [both]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps: *host-test-steps
 
   # Split from the tests so the longest suite overlaps with the rest. Each
   # mode runs the Build job's conformance binary.
