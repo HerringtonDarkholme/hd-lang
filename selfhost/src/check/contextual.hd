@@ -19,6 +19,7 @@ use pkg.resolve.state.Lower
 use pkg.resolve.suggest.did_you_mean
 use pkg.syntax.kind.{FIELD_EXPR, NAME_EXPR, TYPE_ARGS_EXPR}
 use pkg.types.pool.{POISON, TyData}
+use pkg.types.unify.GENERAL
 
 ## The enum type that `want` expects of the contextual variant `v`
 ## (`expr.name.contextual`), or `.None` where an error is reported: here, or
@@ -33,9 +34,16 @@ pub fn expected_enum(ck: &mut Ck, want: u32?, v: usize) -> Result[u32?, Declined
                 return .Ok(.None)
             match ck.names.pool.get(t):
                 .Adt(_, _) => return .Ok(.Some(t))
-                # What is around it may still say (`types.lct.contextual`).
-                .Infer(_) if !ck.expects_nothing(want) && may_follow(ck, text, w) =>
-                    return .Err("variant without a type")
+                .Infer(_) if !ck.expects_nothing(want) =>
+                    # An optional or a `Result` is its own, which what is
+                    # around it may solve, but where values join it takes
+                    # no type from them (`types.lct.contextual.error`).
+                    let own: u32? = if ck.joins.contains_key(&w): .None else: own_enum(ck, text)
+                    if own.is_some():
+                        return .Ok(own)
+                    # What is around it may still say (`types.lct.contextual`).
+                    if waits(ck):
+                        return .Err("variant without a type")
                 .Fn(_, _, _, _, _, _) if text == "Some" || text == "None" =>
                     more = "; an optional function is `(fn(...) -> T)?`, while `fn(...) -> T?` returns an optional value"
                 _ => pass
@@ -43,12 +51,16 @@ pub fn expected_enum(ck: &mut Ck, want: u32?, v: usize) -> Result[u32?, Declined
     report(ck, "missing-contextual-enum-type", v, "`.$text` needs an expected enum type$more")
     .Ok(.None)
 
-# Whether the open type `w` may be solved yet, or by the variant `text`: an
-# optional or a `Result` is its own, but where values join it takes no type
-# from them (`types.lct.contextual.error`).
-fn may_follow(ck: &mut Ck, text: string, w: u32) -> bool:
-    own := ["Some", "None", "Ok", "Err"].contains(&text)
-    (own && !ck.joins.contains_key(&w)) || waits(ck)
+# The enum of the prelude whose variant `text` is, with new variables for
+# its arguments: an optional or a `Result`.
+fn own_enum(ck: &mut Ck, text: string) -> u32?:
+    optional := ["Some", "None"].contains(&text)
+    if !optional && !["Ok", "Err"].contains(&text):
+        return .None
+    def := if optional: ck.names.known.option else: ck.names.known.result
+    let takes: usize = if optional: 1 else: 2
+    args := [for _ in 0..takes => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+    .Some(ck.applied(def, ck.names.pool.list(&args)))
 
 ## Reports the variant at the token `name`, which takes `count` values and is
 ## given none: a function value takes one (`data.enum.fn-value.arity`).
@@ -148,6 +160,24 @@ fn f[T](t: T, n: i32) -> void:
 18 unsaturated-enum-constructor: `Two` takes 2 values, so it is not a function value; call it
 19 missing-contextual-enum-type: `.Dot` needs an expected enum type
 22 missing-contextual-enum-type: `.Dot` needs an expected enum type""",
+        )
+
+    it("gives an optional and a `Result` their own types where none is known yet"):
+        source := """fn same[T](t: T) -> T: t
+
+fn f(n: i32) -> void:
+    let a: i32? = same(.Some(n))
+    let b: Result[i32, bool] = same(.Err(true))
+    let c: bool? = same(.Some(n))
+    let d: (i32?)? = same(.Some(n))
+    _ := if n == 1: .Some(1) else: .None
+    let e: i32? = same(.Dot)
+"""
+        assert_equal(
+            errors(source),
+            """6 type-mismatch: in argument: expected bool, found i32
+8 missing-contextual-enum-type: `.Some` needs an expected enum type
+9 unknown-variant: no variant `Dot` of i32?""",
         )
 
     it("says nothing of a variant beside an operand with an error"):

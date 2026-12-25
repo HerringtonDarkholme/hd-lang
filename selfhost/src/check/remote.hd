@@ -148,3 +148,14 @@ tests:
             assert_equal(found, says, reason=body)
         generic := "${head}fn f[S](r: &mut S) -> void:\n    handle_call(r)\n"
         assert_equal(told([("std.remote", remote)], generic), "")
+
+    it("takes a trait that extends Remote as the argument of `remote`"):
+        # `module.remote.builtin.remote.trait`
+        remote := "pub trait Remote:\n    pass\n\npub fn remote[T < Remote](at: i32) -> *mut T:\n    panic(\"\")\n"
+        head := "use std.remote.{Remote, remote}\n\ntrait Plain:\n    pass\n\ntrait Orders < Remote:\n    pass\n\n"
+        for (name, says) in [("Orders", ""), ("Plain", "10 unsatisfied-trait-bound")]:
+            found := told(
+                [("std.remote", remote)],
+                "${head}fn f() -> void:\n    _ := remote::[$name](1)\n",
+            )
+            assert_equal(found, says, reason=name)

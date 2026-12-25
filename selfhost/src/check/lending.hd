@@ -78,14 +78,10 @@ tests:
         for (from, to, says) in [
             ("(*i32, *i32)", "(&i32, &i32)", "taken"),
             ("(*mut i32, string)", "(&mut i32, string)", "taken"),
-            ("(&i32, i32)", "(*i32, i32)", "type-mismatch: types that a conversion may join"),
+            ("(&i32, i32)", "(*i32, i32)", "type-mismatch"),
             ("Box[*i32]", "Box[&i32]", "type-mismatch"),
             ("fn(&i32) -> i32", "fn(*i32) -> i32", "taken"),
-            (
-                "fn(*i32) -> i32",
-                "fn(&i32) -> i32",
-                "type-mismatch: types that a conversion may join",
-            ),
+            ("fn(*i32) -> i32", "fn(&i32) -> i32", "type-mismatch"),
         ]:
             line := "struct Box[T]:\n    x: T\n\npub fn f(x: $from) -> void:\n    let y: $to = x\n"
             assert_equal(verdict(line), says, reason=line)

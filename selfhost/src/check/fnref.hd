@@ -12,6 +12,9 @@ use pkg.check.normal.rigid
 use pkg.check.body.{Ck, Declined, Member, Through, Value, ABSENT, UNCLEAR}
 use pkg.check.bounds.{BY_BOUND, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE}
 use pkg.check.binds.default_of
+use pkg.check.caller.{caller_access, takes_site, value_site}
+use pkg.check.localfn.instance_value
+use pkg.check.intrinsic.{has_form, lowered as form_call}
 use pkg.check.consts.solvable
 use pkg.check.unsolved.{OpenSelf, open_name}
 use pkg.check.deps.layout.layouts
@@ -24,6 +27,7 @@ use pkg.check.goals.{PENDING, choose, judge}
 use pkg.check.report.{Failed, erring, REPORTED, error_value, is_unknown, report, shown, spoiled}
 use pkg.check.results.result_of
 use pkg.resolve.item.{FnSig, is_template}
+use pkg.check.localfn.instance_value
 use pkg.check.misuse.no_method
 use pkg.resolve.lower.outer_args
 use pkg.resolve.scope.ITEM
@@ -90,12 +94,11 @@ pub fn explicit(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
         return path_value(ck, kids[0], written, want)
     let .Some((def, _)) = ck.item_path(kids[0])? else:
         head := ck.src.kind(kids[0])
-        # A local function with type parameters is no value.
-        valued := match ck.find_local(ck.sym(ck.first(kids[0]))):
-            .Some(l) if head == NAME_EXPR => !ck.templates.contains_key(&l)
-            _ => head == FIELD_EXPR
-        if !valued:
-            return .Err("type arguments of a value")
+        if head == NAME_EXPR:
+            match ck.visible_local(ck.sym(ck.first(kids[0])), kids[0]):
+                .Some(l) if ck.templates.contains_key(&l) =>
+                    return instance_value(ck, l, written, n)
+                _ => pass
         f := ck.expr(kids[0], .None)?
         if !spoiled(ck, f._1):
             # `expr.call.generic.targets`
@@ -261,6 +264,11 @@ pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
         # What the call's own arguments leave open, a later use may tell
         # (`trait.assoc-call.trait.undetermined`).
         ck.opens.selves.push(OpenSelf { var: t, at: n, trait_: c.owner })
+        if !c.owner_args.is_empty():
+            # Once it is told, its implementation tells the trait's arguments.
+            args := ck.names.pool.list(&c.owner_args)
+            bound := ck.names.pool.intern_ty(&.TraitValue(c.owner, args, []))
+            ck.owe_one(t, bound, .Used, n)
         return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BUILTIN, value: PENDING }))
     if ck.names.pool.has_infer(t):
         return .Err("trait member of an open type")
@@ -320,20 +328,15 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
     let .Some(item) = ck.m.u.item(c.def) else:
         return .Err("callee")
     let (declared, call) = match &item.data:
-        .Fn(sig, attrs) =>
-            if attrs.auto_closing || attrs.track_caller || attrs.reads_site || attrs.reads_args:
-                return .Err("value of an attributed function")
-            (sig, attrs.call.clone())
+        .Fn(sig, attrs) => (sig, attrs.call.clone())
         .Method(_, sig, _, call) => (sig, call.clone())
         _ => return .Err("name of an item")
-    if call.configured || call.builtin.is_some():
-        return .Err("value of an attributed function")
     if ck.names.module_of(c.def) == "std.meta":
         return .Err("value of a structure's handle")
     if registers(ck, c.def):
         return .Err("value of a test registration")
     match call.intrinsic:
-        .Some(k) if !ck.plain_intrinsic(c.def, ck.names.text(k)) =>
+        .Some(k) if ["facts_of", "task_all", "test_case"].contains(&ck.names.text(k)) =>
             return .Err("value of an intrinsic")
         _ => pass
     if !declared.crossing.is_empty():
@@ -428,14 +431,69 @@ fn unbound(ck: &mut Ck, c: Member, want: u32?, n: usize) -> Result[Value, Declin
         .Some(by) => targs.push(by.self_ty)
         .None => pass
     targs.extend(c.owner_args.clone())
-    targs.extend(f.vars)
+    targs.extend(f.vars.clone())
     # A call site's record names the function (`module.dbg.value.function`).
     ck.named[n] = c.def
     a := ck.b.record(&[c.def])
     solved := [for t in &targs => ck.infer.resolve(&mut ck.names.pool, *t)]
+    match own_form(ck, &c):
+        .Some(form) => return .Ok((formed(ck, &c, &f, form, n)?, f.ty))
+        .None => pass
     list := ck.names.pool.list(&solved)
     b := ck.b.record(&[list])
     .Ok((ck.b.emit(ITEM_REF, a, b, f.ty, ck.syn(n)), f.ty))
+
+# What a call of a function is when no function of its own runs, so that a
+# value of it must hold the call.
+enum Form:
+    ## It takes the record of its call site.
+    Site
+    ## The intrinsic of this key, which checking gives a form.
+    Key(key: string)
+
+fn own_form(ck: &Ck, c: &Member) -> Form?:
+    item := ck.m.u.item(c.def)?
+    call := match &item.data:
+        .Fn(_, attrs) if takes_site(&attrs) => return .Some(.Site)
+        .Fn(_, attrs) => attrs.call.clone()
+        .Method(_, _, _, call) => call.clone()
+        _ => return .None
+    key := ck.names.text(call.intrinsic?)
+    if key == "box" || key == "caller_args" || key == "caller_location" || has_form(key):
+        .Some(.Key(key))
+    else:
+        .None
+
+# The function `c` of the type `f` as a closure whose body is its call `form`
+# with the closure's parameters (`Ck::lowered_ref`).
+fn formed(ck: &mut Ck, c: &Member, f: &MemberFn, form: Form, n: usize) -> Result[u32, Declined]:
+    syn := ck.syn(n)
+    let mut locals: List[u32] = []
+    for i in 0..f.params.len():
+        locals.push(ck.b.local(f.params[i], ck.names.sym("\$$i"), L_PARAM, syn))
+    mark := ck.b.open_sub(&locals)
+    open := ck.b.open_block()
+    let mut refs: List[u32] = []
+    for i in 0..locals.len():
+        refs.push(ck.b.get(locals[i], READ_USE, f.params[i], syn))
+    r := match form:
+        # The record is that of the place that makes the value
+        # (`fn.caller.value`).
+        .Site =>
+            refs.push(value_site(ck, n))
+            targs := ck.names.pool.list(&f.vars)
+            ck.b.call(&.Item(c.def, targs), &refs, &.None, f.result, syn)
+        .Key(key) if key == "box" =>
+            spot := ck.hold(refs[0], f.params[0], syn)
+            made := ck.make_ref(&spot, true, true, syn)
+            _ := ck.boxes.insert(made)
+            made
+        .Key(key) if has_form(key) => form_call(ck, key, &refs, f.result, n)?
+        .Key(key) => caller_access(ck, key, f.result, n)?._0
+    if f.suspends:
+        ck.b.body.tags[usize(r)] = AWAIT
+    root := ck.b.close_block(open, r, f.result, syn)
+    .Ok(ck.b.close_sub(&mark, root, f.ty, syn))
 
 # `value::name`: a closure that holds the receiver, evaluated once
 # (`Ck::bound_ref`).

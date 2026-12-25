@@ -33,6 +33,7 @@ use pkg.check.report.{
     REFUSED,
     Refusal,
     in_order,
+    meet_declared,
     mismatch,
     no_conversion,
     position,
@@ -98,6 +99,9 @@ pub let INFERRED: u8 = 2
 ## A `$.with` block, which adds its keys to those around it.
 pub let WITH: u8 = 3
 
+# What `requirement-in-default` says.
+let IN_DEFAULT: string = "a default cannot use a provider"
+
 pub struct Frame:
     pub kind: u8
     pub row: u32 = EMPTY_ROW
@@ -105,13 +109,15 @@ pub struct Frame:
     pub used: RowData = RowData { keys: [], params: [] }
     ## Whether the body is a default's, which has no caller to name a key.
     pub default: bool = false
+    ## That default's node.
+    pub of: u32 = NONE
 
 # Whether the row parameters of `owner` are the body's own.
 fn owns(ck: &Ck, owner: u32) -> bool:
     ck.row_owners.contains(&owner)
 
-# Whether `row` supplies the key `want`.
-fn supplies(ck: &mut Ck, row: u32, want: u32) -> bool:
+## Whether `row` supplies the key `want`.
+pub fn supplies(ck: &mut Ck, row: u32, want: u32) -> bool:
     index := ck.m.keys.index(&mut *ck.m.u, row)
     index.supplier(&ck.names.pool, want).is_some()
 
@@ -168,7 +174,7 @@ fn missing(ck: &mut Ck, what: string, n: usize) -> Result[void, Declined]:
         k -= 1
     if ck.rows[k].default:
         if ck.rows[k].kind != ANY:
-            report(ck, "requirement-in-default", n, "a default cannot use a provider")
+            report(ck, "requirement-in-default", n, IN_DEFAULT)
             ck.rows[k].kind = ANY
         return .Ok(())
     if k > 0:
@@ -243,7 +249,8 @@ pub fn require_key(ck: &mut Ck, key0: u32, n: usize) -> Result[void, Declined]:
         if kind == DECLARED:
             break
     if ck.names.pool.has_poison(key):
-        return .Err("type of an error")
+        meet_declared(ck)
+        return .Ok(())
     what := "`\$ ${shown(ck, key)}`"
     missing(ck, what, n)
 
@@ -522,7 +529,8 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
                     return check_row(ck, less, n)
                 .None => pass
             if ck.rows[k].default:
-                return .Err("default that calls a function of an open row")
+                ck.uses.defaults.push((e, ck.rows[k].of, ck.syn(n)))
+                return .Ok(())
             if ck.rows[k].kind == INFERRED:
                 row := ck.m.pending.stand(&mut ck.names.pool, e)
                 ck.rows[k].used.params.extend(ck.names.pool.row_data(row).params)
@@ -590,6 +598,8 @@ pub fn taken_uses(ck: &mut Ck) -> Result[Uses, Declined]:
         solved := (solved_edge(ck, e)?, row, n)
         if waits.insert(solved.clone()):
             out.waits.push(solved)
+    for (e, of, n) in replace(&mut ck.uses.defaults, []):
+        out.defaults.push((solved_edge(ck, e)?, of, n))
     for (e, row, n, place) in replace(&mut ck.uses.fits, []):
         out.fits.push(
             (solved_edge(ck, e)?, ck.infer.resolve_row(&mut ck.names.pool, row), n, place),
@@ -687,6 +697,18 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
                     src.span(usize(n)),
                     "in $place: the function's row lists `$what`, which the expected row does not",
                 )
+        # One error is enough for a default.
+        let mut asking: Set[u32] = Set::new()
+        for (e, default, n) in &c.uses.defaults:
+            let .Some(callee) = rows.get(&e.callee).copied() else:
+                why = .Some("callee left to Rust")
+                break
+            whole := through(u, keys, &e, callee)
+            let .Some(need) = put_row(&mut u.names.pool, whole, held) else:
+                why = .Some("callee left to Rust")
+                break
+            if !keys.entails(u, EMPTY_ROW, need) && asking.insert(default):
+                said.error("requirement-in-default", src.span(usize(n)), IN_DEFAULT)
         for (e, row, n) in &c.uses.waits:
             let .Some(callee) = rows.get(&e.callee).copied() else:
                 why = .Some("callee left to Rust")
@@ -1310,9 +1332,29 @@ pub fn as_dyn(
             ck.erased.push(r)
         return .Ok(dyn_ref(ck, r, got, tv, to, C_REF_TO_TRAIT_VALUE, n))
     if !reaches(ck, inner, tv)?:
-        mismatch(ck, got0, to, n)?
+        # The way may go over an edge that a reported cycle lost.
+        if broken_supers(ck, inner):
+            meet_declared(ck)
+        else:
+            mismatch(ck, got0, to, n)?
         return stand_in(ck, r, to, n)
     .Ok(dyn_ref(ck, r, got, tv, to, C_SUPERTRAIT, n))
+
+# Whether a supertrait of the trait value `from` is in error, as one that would
+# close a cycle is (`trait.super.acyclic`).
+fn broken_supers(ck: &mut Ck, from: u32) -> bool:
+    let mut all = [from]
+    all.extend(ck.m.keys.supers_of(&mut *ck.m.u, from).clone())
+    for k in all:
+        let .Some((trait_, _)) = ck.names.pool.trait_value(k) else:
+            continue
+        match ck.m.u.item(trait_):
+            .Some(item) =>
+                match &item.data:
+                    .Trait(data) if data.supers.contains(&POISON) => return true
+                    _ => pass
+            .None => pass
+    false
 
 # Whether the trait value `from` has the supertrait `to`
 # (`trait.dyn.ref.widen`): of the instances of that trait which it reaches,
@@ -1649,3 +1691,11 @@ tests:
         ]:
             source := "${head}\nfn f($params) -> i32$row:\n    $body\n"
             assert_equal(told([], source), says, reason="$params: $body")
+
+    it("holds a default to no key once the rows it reads are known"):
+        head := "trait K\n\nfn free() -> i32: 7\n\nfn asks() -> i32:\n    _ := \$.use(K)\n    1\n\n"
+        for (body, says) in [
+            ("enum S(at: i32 = free()):\n    A -> S()\n", ""),
+            ("enum S(at: i32 = asks() + asks()):\n    A -> S()\n", "9 requirement-in-default"),
+        ]:
+            assert_equal(told([], "$head$body"), says, reason=body)

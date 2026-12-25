@@ -44,7 +44,7 @@ use pkg.check.bounds.{
     bounds,
 }
 use pkg.check.caller.{Lines, caller_access, site_arg, site_param, takes_site}
-use pkg.check.carried.Carried
+use pkg.check.carried.{Carried, IN_ERROR}
 use pkg.check.projected.Projected
 use pkg.check.closing.unregistered
 use pkg.check.closures.{
@@ -56,13 +56,12 @@ use pkg.check.closures.{
     capture_modes,
     closure,
     fitted,
-    varies,
     note_store_through,
     takes_closure,
     union_rows,
     named_closure,
     note_use,
-    reads_own,
+    name_type,
     wanted,
     lowered,
 }
@@ -81,6 +80,7 @@ use pkg.check.soft.{
 }
 use pkg.check.consts.{is_constant, open as open_constant, settle as settle_constants, solvable}
 use pkg.check.opaque.{Opened, close_result, constrain, is_hidden, open_result}
+use pkg.check.converts.converts
 use pkg.check.crossing.{
     Crossings,
     crossing_modes,
@@ -188,7 +188,7 @@ use pkg.check.pipe.{pipe, suspending_step}
 use pkg.check.index.{index_expr, index_place, through_index}
 use pkg.check.intrinsic.{has_form, lowered as form_call}
 use pkg.check.iterate.{for_loop, loop_site, range_expr, while_loop}
-use pkg.check.operate.{built_in, no_operator, operation, read_operand, sign}
+use pkg.check.operate.{Side, built_in, no_operator, operation, read_operand, sign, with_left}
 use pkg.check.decide.{Arm, Ask, Part, Pattern, Twin, What, decision}
 use pkg.check.guards.GuardView
 use pkg.check.delegate.check_forwarders
@@ -261,7 +261,14 @@ use pkg.check.rows.pending.Pending
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.Uses
 use pkg.check.skipped.Paths
-use pkg.check.promote.{Step, promoted_field, beside_promoted, promoted_method}
+use pkg.check.promote.{
+    PROMOTED,
+    Step,
+    beside_promoted,
+    part_receiver,
+    promoted_field,
+    promoted_part,
+}
 use pkg.check.store.{element_store, tuple_store}
 use pkg.check.step.step_body
 use pkg.check.suspend.{
@@ -274,7 +281,7 @@ use pkg.check.suspend.{
     unread_suspension,
 }
 use pkg.check.contextual.{expected_enum, no_data, unknown_data, unsaturated}
-use pkg.check.unknown.{item_as_value, names_global, type_as_value, unknown_name}
+use pkg.check.unknown.{failed_use, item_as_value, names_global, type_as_value, unknown_name}
 use pkg.check.using.{direct_call, register, using_stmt}
 use pkg.check.vararg.{rest_tuple, vararg}
 use pkg.check.cover.{Row, check_match, spans}
@@ -446,8 +453,6 @@ use pkg.syntax.token.{
     EQ_EQ,
     GT,
     GT_EQ,
-    IDENT,
-    RAW_IDENT,
     KW_FALSE,
     KW_MUT,
     KW_SELF_VALUE,
@@ -1163,7 +1168,7 @@ pub fn top_bindings(src: &Src) -> Map[string, usize]:
                 short := kind == DATA_PATTERN_FIELD && src.first_child(n).is_none()
                 if kind != BINDING_PATTERN && kind != SPREAD_PATTERN && !short:
                     continue
-                match src.direct_token(n, IDENT):
+                match src.name(n):
                     .Some(t) => out[src.text(t)] = *stmt
                     .None => pass
     out
@@ -1230,7 +1235,7 @@ pub fn call_groups(
         match src.child(nodes[i]._1, BLOCK):
             .Some(body) =>
                 for t in src.tokens(body):
-                    if src.tkind(t) == .Some(IDENT) || src.tkind(t) == .Some(RAW_IDENT):
+                    if src.is_ident(t):
                         match by_name.get(&src.text(t)):
                             .Some(k) => edges[i].push(*k)
                             .None => pass
@@ -1252,6 +1257,8 @@ pub fn withdraw(out: &mut List[Checked]) -> void:
         for e in &out[i].uses.edges:
             callers.get_or_insert(e.callee, []).push(i)
         for (e, _, _) in &out[i].uses.waits:
+            callers.get_or_insert(e.callee, []).push(i)
+        for (e, _, _) in &out[i].uses.defaults:
             callers.get_or_insert(e.callee, []).push(i)
     while !failed.is_empty():
         let .Some(d) = failed.pop() else:
@@ -1383,6 +1390,16 @@ pub struct Through:
     pub self_ty: u32
     pub choice: u32
     pub value: u32
+
+# How many of each are open: names, loops, cleanup scopes, rows, functions
+# and blocks.
+struct Nesting:
+    scopes: usize
+    loops: usize
+    cleanups: usize
+    rows: usize
+    subs: usize
+    blocks: usize
 
 pub struct Ck:
     pub m: *Module
@@ -1847,7 +1864,7 @@ pub fn fn_body(
     if !ck.fuel.charge(NODE_FUEL * u64(src.end(node) - node)):
         return .Err(PAST_FUEL)
     if !omitted:
-        _ := ck.carry(sig.ret)?
+        _ := ck.carry(ret)?
     root := ck.b.open_block()
     # The parameters written `mut`, each the function's own changeable copy
     # (`Ck::mark_mut_params`).
@@ -1963,12 +1980,20 @@ impl Ck:
             return .Ok(true)
         self.assume()
         self.m.projected.check(&mut *self.m.bounds, t)?
-        self.m.carried.check(&mut *self.m.bounds, t)
+        self.excused_part(self.m.carried.check(&mut *self.m.bounds, t), true)
+
+    # `found` of a type, and `other` when a type it holds has an error.
+    fn excused_part[T](&mut self, found: Result[T, Declined], other: T) -> Result[T, Declined]:
+        match found:
+            .Err(why) if why == IN_ERROR =>
+                meet_declared(self)
+                .Ok(other)
+            _ => found
 
     ## The first part of the solved type `t` that does not copy.
     pub fn not_copied(&mut self, t: u32) -> Result[u32?, Declined]:
         self.assume()
-        self.m.carried.blocker(&mut *self.m.bounds, t)
+        self.excused_part(self.m.carried.blocker(&mut *self.m.bounds, t), .None)
 
     pub fn shallow(&self, t: u32) -> u32:
         self.infer.shallow(&mut self.names.pool, t)
@@ -2021,7 +2046,7 @@ impl Ck:
 
     # [`bound_local`], which may be a generic local function's name: it holds
     # no value.
-    fn visible_local(&mut self, name: u32, n: usize) -> u32?:
+    pub fn visible_local(&mut self, name: u32, n: usize) -> u32?:
         l := self.find_local(name)?
         flags := self.b.body.local_flags[usize(l)]
         if flags & L_NOT_YET != 0:
@@ -2305,23 +2330,26 @@ impl Ck:
                 tv := self.infer.resolve(pool, to)
                 if !same && !one_trait && pool.trait_value(tv).is_some():
                     return as_dyn(self, (v, g), tv, w, .Dyn, n)
-                if self.infer.unify(pool, from, to).is_some():
+                if !converts(self, g, w)?:
                     mismatch(self, g, whole, n)?
                     return stand_in(self, v, w, n)
-                # Types that meet and still differ hold function types of
-                # other rows or lifetimes, which are not compared yet.
-                if self.infer.resolve(pool, from) != self.infer.resolve(pool, to):
-                    return .Err("function type behind a reference")
+                weakens := (
+                    self.infer.resolve(&mut self.names.pool, from)
+                    != self.infer.resolve(&mut self.names.pool, to)
+                )
                 if counted == other:
                     # A shared reference to a type still open here is a
                     # conversion, though none may be left once it is solved
                     # (`ref.convert.readonly-covariant`).
-                    if from_mut == to_mut && (to_mut || same || literal):
+                    if from_mut == to_mut && !weakens && (to_mut || same || literal):
                         return .Ok(v)
                     return .Ok(self.b.coerce(C_WEAKEN, NONE, v, w, self.syn(n)))
                 # A counted reference lends itself (`ref.convert.lend`).
-                spot := Spot { root: .Deref(v, g), path: [], ty: to }
-                return .Ok(self.make_ref(&spot, to_mut, false, self.syn(n)))
+                spot := Spot { root: .Deref(v, g), path: [], ty: if weakens: from else: to }
+                r := self.make_ref(&spot, to_mut, false, self.syn(n))
+                if weakens:
+                    return .Ok(self.b.coerce(C_WEAKEN, NONE, r, w, self.syn(n)))
+                return .Ok(r)
             _ => pass
         open := pool.has_infer(g) && self.class(g) == GENERAL && self.is_open(g)
         if !open && self.option_layers(g) + 1 == self.option_layers(w):
@@ -2348,13 +2376,12 @@ impl Ck:
             if from != to && lends_kind(&self.names.pool, from, to):
                 return lent_parts(self, v, from, to, n)
         mark := self.infer.snapshot()
-        if self.infer.unify(&mut self.names.pool, g, w).is_some():
-            functions := match (self.names.pool.get(g), self.names.pool.get(w)):
-                (.Fn(_, _, _, _, _, _), .Fn(_, _, _, _, _, _)) => true
-                _ => false
-            if functions:
-                self.infer.rollback(mark)
-            if !functions || !varies(self, g, w)?:
+        met := self.infer.unify(&mut self.names.pool, g, w).is_none()
+        # Two that unify may still hold function types that differ in a row or
+        # in their lifetimes.
+        if !met || self.names.pool.has_fn(g) || self.names.pool.has_fn(w):
+            self.infer.rollback(mark)
+            if !converts(self, g, w)?:
                 mismatch(self, g, whole, n)?
                 return stand_in(self, v, w, n)
         fitted(self, v, g, w, n)
@@ -2469,7 +2496,12 @@ impl Ck:
                         tail = .Some(r)
                         ty = t
                 continue
-            t := self.stmt(s, last && !valued && self.fn_body == block)?
+            opened := self.nesting()
+            out := self.stmt(s, last && !valued && self.fn_body == block)
+            kind := self.src.kind(s)
+            # The names that a declaration would have made are unknown.
+            declares := kind == LET_STMT || kind == USING_STMT || kind == FN_DECL
+            t := if out == .Err(REPORTED) && !declares && self.leave(&opened): VOID else: out?
             if t == NEVER:
                 diverged = true
             if last && diverged:
@@ -2498,12 +2530,13 @@ impl Ck:
     pub fn stmt(&mut self, s: usize, void_tail: bool) -> Result[u32, Declined]:
         names := self.opens.names.len()
         before := self.m.reports.len()
+        owed := self.owed.len()
         out := self.stmt_node(s, void_tail)
         match &out:
             # What declined the statement may be what decides them.
             .Err(why) if why != REPORTED => pass
             _ if self.later.is_some() => pass
-            _ => settle_names(self, names, before)
+            _ => settle_names(self, names, owed, before)
         out
 
     fn stmt_node(&mut self, s: usize, void_tail: bool) -> Result[u32, Declined]:
@@ -3106,7 +3139,7 @@ impl Ck:
     pub fn bind(&mut self, pat: usize, want: u32?, rhs: usize, at: usize) -> Result[u32, Declined]:
         if self.src.kind(pat) != BINDING_PATTERN:
             return .Err("binding pattern")
-        let .Some(t) = self.src.direct_token(pat, IDENT) else:
+        let .Some(t) = self.src.name(pat) else:
             return .Err("binding pattern")
         name := self.sym(t)
         statics := if want.is_some(): self.take_static() else: []
@@ -3193,12 +3226,9 @@ impl Ck:
     ) -> Result[u32, Declined]:
         let .Some(op) = compound_op(self.assign_op(lhs)) else:
             return .Err("shift")
-        let want: u32? = if op == SHL || op == SHR: .None else: .Some(t)
-        let (r, rt) = self.expr(rhs, want)?
-        if spoiled(self, t) || spoiled(self, rt):
-            return .Ok(error_value(self, s)._0)
-        right := read_operand(self, op, (r, rt), rhs)?
-        let (v, vt) = self.operate(op, (cur, t), right, rhs, s)?
+        let (v, vt) = with_left(self, op, Side { v: cur, t, held: false, n: lhs }, rhs, s)?
+        if spoiled(self, vt):
+            return .Ok(v)
         self.coerce(v, vt, t, s)
 
     # An assignment to what a `&mut` or `*mut` refers to, or to a field of a
@@ -3280,9 +3310,7 @@ impl Ck:
         if misused(self, l, n):
             return error_value(self, n)
         self.add_flags(l, L_READ)
-        if !self.owns.is_empty():
-            reads_own(self, l)
-        t := self.b.body.local_ty[usize(l)]
+        t := name_type(self, l, self.b.body.local_ty[usize(l)])
         (self.b.get(l, READ_USE, t, self.syn(n)), t)
 
     # The expression `n` where a value of type `want` is expected. Its type
@@ -3290,12 +3318,37 @@ impl Ck:
     # made of the value has the solved type.
     pub fn expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         around := replace(&mut self.at, n)
-        names := self.scopes.len()
+        opened := self.nesting()
         v := self.expr_node(n, want)
         self.at = around
-        # What an expression that stopped at an error declared ends with it.
-        self.scopes.truncate(names)
+        self.scopes.truncate(opened.scopes)
+        if v == .Err(REPORTED) && !self.leave(&opened):
+            return v
         self.settled(n, v)
+
+    # What is open around the node to check next.
+    fn nesting(&self) -> Nesting:
+        Nesting {
+            scopes: self.scopes.len(),
+            loops: self.loops.len(),
+            cleanups: self.cleanups.len(),
+            rows: self.rows.len(),
+            subs: self.subs.len(),
+            blocks: self.b.depth(),
+        }
+
+    # Ends what a node that stopped at an error left open since `opened`, so
+    # that what follows it is checked too. A function that it left open is not
+    # ended here: that error ends what is around it as well.
+    fn leave(&mut self, opened: &Nesting) -> bool:
+        if self.subs.len() != opened.subs:
+            return false
+        self.scopes.truncate(opened.scopes)
+        self.loops.truncate(opened.loops)
+        self.cleanups.truncate(opened.cleanups)
+        self.rows.truncate(opened.rows)
+        self.b.leave(opened.blocks)
+        true
 
     # The value `v` that the check of the expression `n` gave.
     pub fn settled(&mut self, n: usize, v: Result[Value, Declined]) -> Result[Value, Declined]:
@@ -3326,7 +3379,7 @@ impl Ck:
         # A binding's own name, once [`Ck.bound_name`] checked the binding.
         if kind == NAME_EXPR || kind == BINDING_PATTERN:
             match self.visible_local(self.sym(self.first(n)), n):
-                .Some(l) if self.templates.contains_key(&l) => return instance_value(self, l, n)
+                .Some(l) if self.templates.contains_key(&l) => return instance_value(self, l, [], n)
                 .Some(l) => return .Ok(self.read_local(l, n))
                 .None => return self.item_name(n, want)
         if kind == TYPE_ARGS_EXPR:
@@ -3685,8 +3738,6 @@ impl Ck:
                     .Some(t) => return .Ok(.Some(t))
                     .None => pass
         let .Some((def, written)) = self.item_path(base)? else:
-            if self.src.kind(base) == TYPE_ARGS_EXPR:
-                return .Err("type arguments of a value")
             return .Ok(.None)
         let .Some(item) = self.m.u.item(def) else:
             return .Err("member of a type")
@@ -3935,25 +3986,14 @@ impl Ck:
         n: usize,
         use_: PlaceUse,
     ) -> Result[Operand, Declined]:
-        let mut spot = match base:
-            .Place(p) if self.ref_inner(p.ty).is_none() => p
-            .Place(p) =>
-                let (v, t) = self.read_spot(&p, self.syn(n))
-                ty := self.ref_inner(t).unwrap_or(t)
-                Spot { root: .Deref(v, t), path: [], ty }
+        let mut spot = match self.opened(base, n):
+            .Place(p) => p
             .Value(v, t) =>
-                let .Some(ty) = self.ref_inner(t) else:
-                    whole := self.infer.resolve(&mut self.names.pool, t)
-                    for f in shared_param(self, whole, name):
-                        return self.shared_step((v, t), &f, name, n, use_)
-                    let (r, ft) = self.field_of(v, t, name, (at, n))?
-                    return .Ok(.Value(r, ft))
-                Spot { root: .Deref(v, t), path: [], ty }
-        while true:
-            let .Some(ty) = self.ref_inner(spot.ty) else:
-                break
-            let (v, t) = self.read_spot(&spot, self.syn(n))
-            spot = Spot { root: .Deref(v, t), path: [], ty }
+                whole := self.infer.resolve(&mut self.names.pool, t)
+                for f in shared_param(self, whole, name):
+                    return self.shared_step((v, t), &f, name, n, use_)
+                let (r, ft) = self.field_of(v, t, name, (at, n))?
+                return .Ok(.Value(r, ft))
         for f in shared_param(self, spot.ty, name):
             v := self.read_spot(&spot, self.syn(n))
             return self.shared_step(v, &f, name, n, use_)
@@ -3961,6 +4001,22 @@ impl Ck:
             spot.path.push((k, ft))
             spot.ty = ft
         .Ok(.Place(spot))
+
+    # The operand `base` with each reference around it read: a place of no
+    # reference, or a value that is none.
+    pub fn opened(&mut self, base: Operand, n: usize) -> Operand:
+        let mut spot = match base:
+            .Place(p) => p
+            .Value(v, t) =>
+                let .Some(ty) = self.ref_inner(t) else:
+                    return .Value(v, t)
+                Spot { root: .Deref(v, t), path: [], ty }
+        while true:
+            let .Some(ty) = self.ref_inner(spot.ty) else:
+                break
+            let (v, t) = self.read_spot(&spot, self.syn(n))
+            spot = Spot { root: .Deref(v, t), path: [], ty }
+        .Place(spot)
 
     # The shared field `f`, written `name`, of the enum value `v`: the place
     # that holds its variant's, or for a write its value.
@@ -4324,8 +4380,10 @@ impl Ck:
             .Some(own) => own
             .None =>
                 match self.method(vt, name, n):
-                    .Err(why) if why == ABSENT =>
+                    .Err(why) if why == ABSENT || why == PROMOTED =>
                         let .Some(own) = by_value(self, outer, self.sym(name), .None)? else:
+                            if why == PROMOTED:
+                                return part_receiver(self, (base, op), vt, name, written, n)
                             return .Err(no_method(self, vt, name, n, true))
                         whole = true
                         own
@@ -4524,8 +4582,8 @@ impl Ck:
         t := self.infer.resolve(&mut self.names.pool, t0)
         if self.is_open(t):
             return .Err("method of an open type")
-        match promoted_method(self, t, name):
-            .Some(path) => return .Err(beside_promoted(self, t, &path, name, n)?)
+        match promoted_part(self, t, name):
+            .Some((_, path)) => return .Err(beside_promoted(self, t, &path, name, n)?)
             .None => pass
         if !self.m.knows_traits:
             return .Err("trait in scope that cannot be read")
@@ -4847,13 +4905,21 @@ impl Ck:
                 return []
         words
 
+    # Whether `want` is a tuple type that is a rest alone, which `()` builds.
+    fn wants_rest(&self, want: u32?) -> bool:
+        let .Some(w) = want else:
+            return false
+        match self.names.pool.product_parts(self.shallow(w)):
+            .Some((elems, rest)) => elems.is_empty() && rest != NONE
+            .None => false
+
     # `(a, b)`, each element against the expected tuple's
     # (`Ck::tuple_expr`).
     pub fn tuple_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         kids := self.parts(n)
-        if kids.is_empty():
+        if kids.is_empty() && !self.wants_rest(want):
             return .Ok((NONE, VOID))
-        spread := self.src.kind(kids[kids.len() - 1]) == SPREAD_EXPR
+        spread := kids.last().is_some_and(fn(k): self.src.kind(k) == SPREAD_EXPR)
         plain := kids.slice(0, kids.len() - (if spread: 1usize else: 0usize))
         let mut wants: List[u32] = []
         # The expected rest tuple, and its rest's list type.
@@ -5388,13 +5454,26 @@ impl Ck:
             written = self.written_args(inner[1])?
         if self.src.kind(path) == SUSPEND_EXPR:
             path = self.parts(path)[0]
+        else if bang && self.src.kind(path) == PAREN_EXPR:
+            # `((f!::[T]))()` names the function as `f!::[T]()` does.
+            path = self.unwrapped(path)
+            if self.src.kind(path) == TYPE_ARGS_EXPR:
+                inner := self.parts(path)
+                path = inner[0]
+                written = self.written_args(inner[1])?
+            path = self.parts(path)[0]
         callee := self.src.kind(path)
         member := callee == FIELD_EXPR || callee == PATH_EXPR
         no_args := given.is_empty() && block.is_none()
         local := callee == NAME_EXPR && self.find_local(self.sym(self.first(path))).is_some()
         # `s!()` of a stored suspension; a name a member may have is looked
         # up first.
-        if bang && no_args && (local || (callee != NAME_EXPR && callee != VARIANT_EXPR && !member)):
+        if (
+            bang
+            && no_args
+            && written.is_empty()
+            && (local || (callee != NAME_EXPR && callee != VARIANT_EXPR && !member))
+        ):
             if local:
                 match self.find_local(self.sym(self.first(path))):
                     .Some(l) => note_call(self, l, path, n)
@@ -5472,8 +5551,7 @@ impl Ck:
             .None => pass
         match self.named_item(name):
             .Some(def) => return self.call_item(&Member { def, written }, args, n, want)
-            .None if self.scope.lookup(text).is_some() =>
-                return .Err("call of a name that is no item")
+            .None if failed_use(self, text) => return .Ok(error_value(self, n))
             .None => pass
         match self.primitive(text):
             .Some(to) if written.is_empty() => self.conversion(to, args, n)
@@ -5819,12 +5897,6 @@ impl Ck:
             r := self.make_ref(&spot, true, true, self.syn(n))
             _ := self.boxes.insert(r)
             return .Ok((r, self.b.body.ty[usize(r)]))
-        # An argument never solves a parameter to a bare trait value
-        # (`types.generic.infer.no-bare-dyn`).
-        for t in &vars:
-            solved := self.shallow(*t)
-            if self.names.pool.trait_value(solved).is_some():
-                return .Err("parameter that is a trait value")
         if serves:
             served_root(self, vars[0], n)?
         through := chosen(self, c, n)?
@@ -6346,7 +6418,7 @@ impl Ck:
             bare := self.stripped(t)
             # `mut` marks a binding, never a variant.
             binds := self.src.direct_token(p, KW_MUT).is_some()
-            match self.src.direct_token(p, IDENT):
+            match self.src.name(p):
                 .Some(name) if !binds && self.has_variant(bare, name) =>
                     bare_variant(self, p, name, seen)?
                 .Some(name) => .Bind(self.bind_part(name, p, t0, below, seen)?)
@@ -6561,7 +6633,7 @@ impl Ck:
             parts.push(Part { k: word(k), ty: elems[k], at: word(subs[k]), pattern })
         if spread:
             let what: What = .Wild
-            match self.src.direct_token(last, IDENT):
+            match self.src.name(last):
                 .Some(name) if self.src.text(name) != "_" =>
                     seen.moving[self.infer.resolve(&mut self.names.pool, rest)] = self.moves(rest)?
                     what = .Bind(self.bind_part(name, last, rest, below, seen)?)
@@ -6579,7 +6651,7 @@ impl Ck:
         seen: &mut Patterns,
     ) -> Result[What, Declined]:
         list := self.src.child(p, PATTERN_ARGUMENT_LIST)
-        idents := [for t in self.src.direct_tokens(p) if self.src.tkind(t) == .Some(IDENT) => t]
+        idents := self.src.idents(p)
         let .Some(name) = idents.last() else:
             return .Err("variant pattern")
         if self.src.direct_token(p, DOT).is_none():
@@ -6648,7 +6720,7 @@ impl Ck:
     # The token of the variant that the pattern `p` of an enum `def` names,
     # alone or after the enum (`flow.match.variant.shorthand`).
     fn variant_name(&mut self, p: usize, def: u32) -> Result[u32, Declined]:
-        names := [for t in self.src.direct_tokens(p) if self.src.tkind(t) == .Some(IDENT) => t]
+        names := self.src.idents(p)
         if names.is_empty() || self.src.direct_token(p, DOT).is_none():
             return .Err("bare variant pattern")
         last := names[names.len() - 1]
@@ -6712,9 +6784,7 @@ impl Ck:
                     .Some(item) =>
                         match &item.data:
                             .Struct(fields, _) =>
-                                written := [for x in self.src.direct_tokens(p) if self.src.tkind(
-                                    x,
-                                ) == .Some(IDENT) => x]
+                                written := self.src.idents(p)
                                 self.names_subject(&written, def)?
                                 .Some(fields.len())
                             .Enum(_, _, _) => .None
@@ -6724,7 +6794,7 @@ impl Ck:
         for f in self.src.children(p):
             if self.src.kind(f) != DATA_PATTERN_FIELD:
                 continue
-            let .Some(name) = self.src.direct_token(f, IDENT) else:
+            let .Some(name) = self.src.name(f) else:
                 return .Err("struct pattern")
             if !named.insert(self.sym(name)):
                 repeated_field(self, name, f)
@@ -6879,7 +6949,7 @@ impl Ck:
             .None => pass
         if !erring(self):
             ambiguous_calls(self)
-        settle_names(self, 0, 0)
+        settle_names(self, 0, 0, 0)
         settle_calls(self)
         if !erring(self):
             untyped(self)

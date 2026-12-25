@@ -19,7 +19,9 @@ use pkg.check.report.{
     stand_in,
     is_unknown,
 }
+use std.collections.Set
 use pkg.check.body.{Ck, Declined, Member, Value}
+use pkg.resolve.show.show_ty
 use pkg.check.closures.{bounded, wanted}
 use pkg.check.crossing.{crossing_argument, passed}
 use pkg.check.lends.Lent
@@ -372,8 +374,13 @@ fn argument(
     let crosses: u32? = match f.crossing.get(&k):
         .Some(x) => .Some(crossing_argument(ck, x, e)?)
         .None => .None
+    # Whether a function type that hints has given a closure its type.
+    let fixed = false
     let (r, t) = match f.soft.get(k).flatten().filter(fn(h): fits(ck, *h, hint)):
-        .Some(soft) => contextual(ck, softly(ck, e, soft)?, soft, e)?
+        .Some(soft) =>
+            v := contextual(ck, softly(ck, e, soft)?, soft, e)?
+            fixed = v._1 == soft
+            v
         .None => ck.expr(e, .Some(hint))?
     ck.lending = around
     if spoiled(ck, t):
@@ -384,7 +391,7 @@ fn argument(
     match &takes:
         .Some(w) =>
             open := ck.is_open(formal)
-            let (v, own) = bounded(ck, (r, t), &w, e, literal, open)?
+            let (v, own) = bounded(ck, (r, t), &w, e, literal && !fixed, open)?
             r = v
             t = own
         .None => pass
@@ -398,12 +405,52 @@ fn argument(
         if joins && !joined(ck, t, formal, met.get(&of).copied(), e)?:
             return .Ok((stand_in(ck, r, formal, e)?, true))
         said := ck.m.reports.len()
-        v := ck.coerce(r, t, formal, e)?
+        v := fitted(ck, (r, t), formal, e)?
         # One that does not fit is no argument that another joins.
         if ck.m.reports.len() == said && !met.contains_key(&of):
             met[of] = t
         return .Ok((v, false))
-    .Ok((ck.coerce(r, t, formal, e)?, false))
+    .Ok((fitted(ck, (r, t), formal, e)?, false))
+
+# The argument `v` at `e` as one of the type `formal`. It never solves a type
+# parameter to a bare `dyn Tr`, as `&dyn Tr` for `&T` would
+# (`types.generic.infer.no-bare-dyn`): each such one is unknown from here on.
+fn fitted(ck: &mut Ck, v: Value, formal: u32, e: usize) -> Result[u32, Declined]:
+    referents := open_referents(ck, formal)
+    r := ck.coerce(v._0, v._1, formal, e)?
+    let found: u32? = .None
+    for at in referents:
+        t := ck.infer.resolve(&mut ck.names.pool, at)
+        if ck.names.pool.trait_value(t).is_some():
+            found = found.or(.Some(t))
+            ck.infer.rebind(&mut ck.names.pool, at, POISON)
+    for t in found:
+        shown := show_ty(ck.names, t)
+        says := "pass a concrete reference, or write the reference type argument: `f::[&dyn $shown](...)`"
+        report(ck, "cannot-infer-type", e, says)
+    .Ok(r)
+
+# The types that are open in `formal` and stand directly behind a reference,
+# as `T` in `&T`: the only place where an argument can solve one to a trait
+# value (`Ck::open_referents`). Cost: each part that holds both a reference and
+# an open type once, and nothing for a type without a reference.
+fn open_referents(ck: &mut Ck, formal: u32) -> List[u32]:
+    let mut out: List[u32] = []
+    let mut stack = [ck.infer.resolve(&mut ck.names.pool, formal)]
+    let mut seen: Set[u32] = Set::new()
+    pool := &ck.names.pool
+    while true:
+        let .Some(t) = stack.pop() else:
+            break
+        if !pool.has_infer(t) || !pool.has_ref(t) || !seen.insert(t):
+            continue
+        match pool.get(t):
+            .Ref(inner, _, _) =>
+                match pool.get(inner):
+                    .Infer(_) => out.push(inner)
+                    _ => stack.push(inner)
+            _ => pool.children(t, &mut stack)
+    out
 
 # The call of the default of the parameter after `earlier`.
 fn default(

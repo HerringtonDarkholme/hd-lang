@@ -200,10 +200,7 @@ pub fn call_indexed(
             _ := type_as_value(ck, base)
             alone(ck, args)?
             return .Ok(error_value(ck, n))
-    f := ck.expr(path, .None)?
-    match ck.shape(f._1):
-        .Fn(_, _, _, _, _, _) => .Err("call of an element")
-        _ => call_value(ck, f, args, n)
+    call_value(ck, ck.expr(path, .None)?, args, n)
 
 # Checks the arguments of a call that has no parameters for them.
 fn alone(ck: &mut Ck, args: &List[usize]) -> Result[void, Declined]:

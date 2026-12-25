@@ -11,7 +11,8 @@ use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.report.{REPORTED, report}
 use pkg.resolve.item.{FnSig, Generic}
-use pkg.resolve.lower.{before, const_arg, lane_count}
+use pkg.check.remote.is_remote
+use pkg.resolve.lower.{before, const_arg, lane_count, trait_value}
 use pkg.resolve.state.Lower
 use pkg.syntax.kind.{CONST_ARGUMENT, NAMED_TYPE, PAREN_TYPE, TYPE_ARGS_EXPR, UNION_TYPE}
 use pkg.types.intern.NONE
@@ -83,7 +84,9 @@ pub fn settle(
                 ck.m.reports.add_fix("insert `\$` before the key", true, before(at), "\$ ")
                 return .Err(REPORTED)
             (.Some(n), _) if ck.src.kind(n) == NAMED_TYPE && !is_constant(ck, n) =>
-                return .Err("trait as a type argument")
+                _ := ck.const_args.remove(&written[k])
+                t := trait_argument(ck, def, n)?
+                _ := ck.infer.unify(&mut ck.names.pool, written[k], t)
             (.Some(n), .Some(prim)) =>
                 _ := ck.const_args.remove(&written[k])
                 v := ck.lowered(n, fn(l: &mut Lower, at: usize) -> u32:
@@ -112,6 +115,26 @@ pub fn settle(
                     )
                     return .Err(REPORTED)
     .Ok(())
+
+# The type that the trait written at `n` is as a type argument of `def`.
+# `remote::[T]` names one as `$.use(K)` names a key
+# (`module.remote.builtin.remote.trait`), and any other is no type.
+fn trait_argument(ck: &mut Ck, def: u32, n: usize) -> Result[u32, Declined]:
+    if def != ck.names.item("std.remote", "remote"):
+        return ck.lowered_ty(n)
+    t := ck.lowered(
+        n,
+        fn(l: &mut Lower, at: usize) -> u32: trait_value(l, at, .None).unwrap_or(u32(POISON))
+    )?
+    let .Some((trait_, _)) = ck.names.pool.trait_value(t) else:
+        return .Ok(t)
+    match is_remote(ck.m.u, trait_):
+        .Some(true) => return .Ok(t)
+        .Some(false) => pass
+        .None => return .Err("supertrait of a remote trait")
+    says := "`${ck.names.display_name(trait_)}` is not a remote trait: `remote::[T]` takes a trait that extends `Remote`"
+    report(ck, "unsatisfied-trait-bound", n, says)
+    .Ok(POISON)
 
 # Reports a type in the slot of a row parameter, and a row in a type's
 # (`fn.generic.explicit.row-dollar`).

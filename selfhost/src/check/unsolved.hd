@@ -109,11 +109,13 @@ pub fn open_name(ck: &mut Ck, var: u32, default: u32?, n: usize) -> void:
         ck.opens.names.push(Open { var, at: n, default })
 
 ## Decides the function names of the statement that began when `from` of them
-## were open and the body had `before` errors: each takes its default, then
+## were open, and the body owed `owed` bounds and had `before` errors: each is
+## what those bounds say, or takes its default, then
 ## one with none is an error (`fn.type.generic.default`).
-pub fn settle_names(ck: &mut Ck, from: usize, before: usize) -> void:
+pub fn settle_names(ck: &mut Ck, from: usize, owed: usize, before: usize) -> void:
     if ck.opens.names.len() <= from:
         return
+    ck.fill_from_bounds(owed)
     asked := ck.opens.names.split_off(from)
     for x in &asked:
         for d in x.default:

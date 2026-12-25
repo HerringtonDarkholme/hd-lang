@@ -79,6 +79,9 @@ fn needs_none(ck: &Ck, def: u32) -> bool:
 ## (`expr.member.field-read.method`).
 pub fn no_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
     called := ck.src.text(name)
+    if ck.names.pool.has_poison(t):
+        meet_declared(ck)
+        return
     match method_there(ck, t, name, n):
         .Some(def) =>
             says := "no field `$called` on ${shown(ck, t)}; `$called` is a method: call it as `$called(…)`"
@@ -150,8 +153,12 @@ pub fn hidden_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
 pub fn no_method(ck: &mut Ck, t: u32, name: u32, n: usize, valued: bool) -> Declined:
     called := ck.src.text(name)
     # A type may have any method that a bound or an implementation with an
-    # error would give it.
-    if ck.m.bounds.bounded(t, NONE) || ck.m.u.poisons(head_key(&ck.names.pool, t)):
+    # error would give it, and so may one that holds a type in error.
+    if (
+        ck.names.pool.has_poison(t)
+        || ck.m.bounds.bounded(t, NONE)
+        || ck.m.u.poisons(head_key(&ck.names.pool, t))
+    ):
         meet_declared(ck)
         return REPORTED
     match ck.own_method(t, ck.sym(name)):
@@ -620,6 +627,15 @@ tests:
             ),
         ]:
             assert_equal(wrong(body), says, reason=body)
+
+    it("says nothing of a member of a type that holds one in error"):
+        head := "struct Held:\n    v: (i32, Gone)\n    w: List[Gone]\n    x: Gone\n\n"
+        for line in ["_ := h.v.nope()", "_ := h.w.nope", "_ := h.x.nope", "_ := h.x.nope()"]:
+            assert_equal(
+                errors("${head}fn f(h: &Held) -> void:\n    $line\n"),
+                "line 13: refused for another",
+                reason=line,
+            )
 
     it("reports type arguments that a value, a variant or a function does not take"):
         for (body, says) in [

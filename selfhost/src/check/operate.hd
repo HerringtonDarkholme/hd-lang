@@ -9,6 +9,7 @@
 use pkg.check.body.{Ck, Declined, Value, prim_op}
 use pkg.check.apart.apart
 use pkg.check.report.{
+    is_unknown,
     defaulted,
     error_value,
     reference_equality,
@@ -185,11 +186,18 @@ pub fn operation(
     left := match checked:
         .Some((v, t)) => read_ref(ck, op, Side { v, t, held: false, n: l })?
         .None =>
-            # Two variants give each other no type
+            # A variant on the left takes the type of the right operand
+            # (`expr.eq.contextual-operand`). Two give each other none
             # (`expr.eq.contextual-both`).
+            let want: u32? = .None
             if is_equality(op) && contextual(ck, l) && !contextual(ck, r):
-                return .Err("contextual left operand")
-            operand(ck, op, l, .None, .None)?
+                want = .Some(ck.infer.fresh(&mut ck.names.pool, GENERAL))
+            operand(ck, op, l, .None, want)?
+    with_left(ck, op, left, r, n)
+
+## `left op r` at the node `n`: the operand `r` is checked against what the
+## left one takes (`expr.op.left-dispatch`).
+pub fn with_left(ck: &mut Ck, op: u8, left: Side, r: usize, n: usize) -> Result[Value, Declined]:
     if spoiled(ck, left.t):
         _ := ck.expr(r, .Some(POISON))?
         return .Ok(error_value(ck, n))
@@ -210,6 +218,10 @@ pub fn operation(
     right := operand(ck, op, r, .Some(left.t), want)?
     if spoiled(ck, right.t):
         return .Ok(error_value(ck, n))
+    # A number on the right decides an open left operand, but a shift count
+    # says nothing of what it shifts.
+    if op != SHL && op != SHR && is_unknown(ck, left.t) && ck.numeric(right.t):
+        ck.meet(left.t, right.t)
     if !by_ref(op) && by_method(ck, op, left.t, right.t):
         # A plain operand also fits an optional one: two implementations then
         # apply (`trait.resolve.many-apply`).
@@ -381,8 +393,18 @@ fn no_identity(ck: &mut Ck, left: &Side, right: &Side, n: usize) -> Result[Value
             return .Ok(error_value(ck, n))
     a := settled_type(ck, left.t)?
     c := settled_type(ck, right.t)?
-    if !apart(ck, a, c):
-        return .Err("identity of a value")
+    # `expr.is.compatible.referent`, `expr.is.compatible.trait-value`
+    mark := ck.infer.snapshot()
+    let same = ck.infer.unify(&mut ck.names.pool, a, c).is_none()
+    if !same:
+        ck.infer.rollback(mark)
+        for (t, tv) in [(a, c), (c, a)]:
+            match ck.names.pool.trait_value(tv):
+                .Some((trait_, args)) =>
+                    same = same || !unmet(ck, trait_, t, ck.names.pool.list_items(args))
+                .None => pass
+    if same:
+        return .Ok((ck.b.emit(IS, left.v, right.v, u32(BOOL), ck.syn(n)), u32(BOOL)))
     incompatible(ck, a, c, n)
     .Ok(error_value(ck, n))
 
@@ -512,7 +534,7 @@ fn equal(ck: &mut Ck, op: u8, left: &Side, right0: &Side, n: usize) -> Result[Va
     trait_ := ck.names.known.eq
     # `Option`'s `Eq` only tests the tag when an operand is `None`.
     match ck.nominal(left.t):
-        .Some((def, args)) if def == ck.names.known.option =>
+        .Some((def, _)) if def == ck.names.known.option =>
             let tested: &Side? = if is_none(ck, &right):
                 .Some(left)
             else if is_none(ck, left):
@@ -521,14 +543,11 @@ fn equal(ck: &mut Ck, op: u8, left: &Side, right0: &Side, n: usize) -> Result[Va
                 .None
             match tested:
                 .Some(s) =>
-                    item := ck.names.pool.list_at(args, 0)
-                    held := ck.infer.resolve(&mut ck.names.pool, item)
-                    match ck.names.pool.get(held):
-                        .Prim(_) => pass
-                        # What its `Eq` initializes is not in the body.
-                        _ => return .Err("test for no value of a declared type")
-                    t := ck.infer.resolve(&mut ck.names.pool, left.t)
-                    _ := prove(ck, TraitRef { trait_, self_ty: t, args: EMPTY_LIST })?
+                    # Its `Eq` is not in the body, but is asked for, and what
+                    # that initializes counts, as for any other `==`.
+                    from := ck.owed.len()
+                    ck.owe_one(left.t, ck.names.pool.bare_trait(trait_), .Used, n)
+                    ck.owed_by_call(from, .None)
                     return .Ok((none_test(ck, s, op == EQ_EQ, n), u32(BOOL)))
                 .None => pass
         _ => pass
@@ -601,7 +620,7 @@ fn ordered(ck: &mut Ck, op: u8, left: &Side, right0: &Side, n: usize) -> Result[
     .Ok((ck.b.emit(SWITCH_TAG, v, cases, u32(BOOL), syn), u32(BOOL)))
 
 tests:
-    use std.testing.{assert, assert_equal}
+    use std.testing.assert_equal
     use pkg.check.alone.{checked_after, functions, told}
     use pkg.tir.tag.{CALL, IS, PRIM}
     use pkg.tir.verify.verify_checked
@@ -726,6 +745,18 @@ tests:
         ]:
             source := "${head}fn f($takes) -> bool:\n    $compares\n"
             assert_equal(told([], source), says, reason="$takes: $compares")
+
+    it("tests a value of any payload against `.None`"):
+        head := "use std.core.Eq\n\nstruct P:\n    n: i32\n\nimpl Eq for P:\n    fn eq(&self, other: &P) -> bool: true\n\nstruct Q:\n    n: i32\n\n"
+        core := "pub trait Eq:\n    fn eq(&self, other: &Self) -> bool\n\nimpl Eq for i32:\n    fn eq(&self, other: &i32) -> bool: true\n\npub enum Option[T]:\n    None\n    Some(value: T)\n\nimpl[T < Eq] Eq for T?:\n    fn eq(&self, other: &(T?)) -> bool: true\n"
+        for (takes, says) in [("i32", ""), ("P", ""), ("Q", "13 type-mismatch")]:
+            source := "${head}fn f(a: $takes?) -> bool:\n    a == .None\n"
+            assert_equal(told([("std.core", core)], source), says, reason=takes)
+        # A variant on the left takes the type on its right
+        # (`expr.eq.contextual-operand`).
+        for left in [".None", ".Some(1)"]:
+            source := "${head}fn f(a: i32?) -> bool:\n    $left == a\n"
+            assert_equal(told([("std.core", core)], source), "", reason=left)
 
     it("reports an operator that no implementation takes"):
         head := "struct V:\n    n: i32\n\nstruct W:\n    n: i32\n\nimpl Mul[i32] for V:\n    type Output = V\n    fn mul(self, by: i32) -> V: self\n\nimpl Neg for V:\n    type Output = V\n    fn neg(self) -> V: self\n\n"

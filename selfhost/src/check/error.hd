@@ -156,8 +156,6 @@ fn error_body(
     uses: &mut Uses,
     taken: &mut Taken,
 ) -> Result[Body, Declined]:
-    if !plain(generics):
-        return .Err("lifetime, row or constant parameter")
     # Two variants of one name are an error.
     if t.shape.len() != t.fields.len():
         return .Err("name declared twice")

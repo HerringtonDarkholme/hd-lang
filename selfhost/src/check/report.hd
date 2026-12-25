@@ -23,6 +23,7 @@
 use std.testing.assert
 use pkg.check.alone.checked_after
 use pkg.check.apart.apart
+use pkg.check.converts.changes_elements
 use pkg.check.body.{Ck, Declined, Literal, Module, SCRIPT}
 use pkg.check.goals.{judge, refuted, unmet}
 use pkg.check.normal.rigid
@@ -49,6 +50,7 @@ use pkg.syntax.kind.{
     DATA_EXPR,
     DATA_FIELD_INIT,
     DEFAULT_VALUE,
+    DERIVATION,
     DEREF_EXPR,
     FIELD_EXPR,
     NAME_EXPR,
@@ -70,6 +72,7 @@ use pkg.syntax.kind.{
     REF_EXPR,
     RANGE_PATTERN,
     RETURN_STMT,
+    SPREAD_EXPR,
     TUPLE_EXPR,
     TUPLE_PATTERN,
     WHILE_EXPR,
@@ -302,10 +305,10 @@ fn fit(got: u8, want: u8) -> Fit:
 
 ## What stands for the value `v` after an error at `n`: one of the type
 ## `want`, so that no error follows from this one. A type that holds
-## `POISON` while the body has no error is one of the resolver's: declined.
+## `POISON` while the body has no error is one of a declaration's.
 pub fn stand_in(ck: &mut Ck, v: u32, want: u32, n: usize) -> Result[u32, Declined]:
     if !erring(ck):
-        return .Err("type of an error")
+        meet_declared(ck)
     .Ok(ck.b.coerce(C_IDENTITY, NONE, v, want, ck.syn(n)))
 
 ## The value at `n` has the type `got`, where one of `want` stands, and
@@ -387,10 +390,12 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
         (_, .Ref(inner, mutable, counted)) =>
             return no_reference(ck, (g, w), (inner, mutable, counted), n)
         _ => pass
-    # Another conversion may join them, or the step between them has an error
-    # of its own (`types.variance.no-insertion`).
-    if !apart(ck, g, w):
-        return .Err("type-mismatch: types that a conversion may join")
+    # `types.variance.no-insertion`, `fn.type.variance-repr.excluded`
+    if changes_elements(ck, g, w)?:
+        let (to, found) = (shown(ck, w), shown(ck, g))
+        says := "in $what: expected $to, found $found; variance never changes an element's representation, so convert the element yourself"
+        report(ck, "variance-representation-change", n, says)
+        return .Ok(())
     plain_mismatch(ck, g, w, n)
     .Ok(())
 
@@ -423,9 +428,14 @@ pub fn error_value(ck: &mut Ck, n: usize) -> (u32, u32):
     (ck.b.emit(ERROR_TAG, NONE, NONE, POISON, ck.syn(n)), POISON)
 
 ## Whether `t` is the type of a value that a reported error leaves without
-## one: nothing is reported of it.
+## one: nothing is reported of it. Where the body has none, the error is that
+## of a declaration it uses.
 pub fn spoiled(ck: &Ck, t: u32) -> bool:
-    erring(ck) && ck.shallow(t) == POISON
+    if ck.shallow(t) != POISON:
+        return false
+    if !erring(ck):
+        *ck.m.met = .Some(NONE)
+    true
 
 ## Whether nothing has solved or narrowed the type `t`: it is not known.
 pub fn is_unknown(ck: &mut Ck, t: u32) -> bool:
@@ -1017,6 +1027,8 @@ let PLACES: List[(u16, string)] = [
     (MAP_EXPR, "map"),
     (MAP_ENTRY, "map"),
     (TUPLE_EXPR, "tuple element"),
+    (DERIVATION, "member line list"),
+    (SPREAD_EXPR, "list spread"),
     (INDEX_EXPR, "index"),
     (RANGE_EXPR, "range bound"),
 ]
@@ -1487,10 +1499,7 @@ tests:
 
     it("adds no error to a type that the resolver refused in part"):
         # The parameter may have any trait: `Missing` is the one error.
-        for (bound, says) in [
-            (" < K", "3 identity-requires-references"),
-            (" < Missing", "declined: identity of a value"),
-        ]:
+        for (bound, says) in [(" < K", "3 identity-requires-references"), (" < Missing", "")]:
             source := "trait K\n\nfn f[T$bound](a: T, b: T) -> bool: a is b\n"
             assert_equal(told([], source), says, reason=bound)
 
@@ -1525,3 +1534,7 @@ tests:
         # fn.closure.type.distinct
         source := "fn f() -> void:\n    let g = fn(): 1\n    g = fn(): 2\n"
         assert_equal(told([], source), "3 type-mismatch")
+
+    it("checks what follows a statement that stops at an error"):
+        source := "struct P:\n    n: i32\n\nfn f(p: P, on: bool) -> i32:\n    if on:\n        missing[0] = 1\n        other[0] = 1\n    let a: bool = 3\n    1\n"
+        assert_equal(told([], source), "6 unknown-name, 7 unknown-name, 8 type-mismatch")

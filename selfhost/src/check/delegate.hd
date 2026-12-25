@@ -113,8 +113,6 @@ fn forwarder(
     taken: &mut Taken,
 ) -> Result[Body, Declined]:
     names := m.u.names
-    if !plain(generics) || !plain(&sig.generics):
-        return .Err("lifetime, row or constant parameter")
     method := names.child(part.trait_def, MEMBER, names.text(m.u.item(def).ok_or("no item")?.name))
     let .Some(declared) = m.u.item(method) else:
         return .Err("no item")
@@ -144,14 +142,17 @@ fn forwarder(
     scope_generics(&mut ck, outer, generics, def, &sig.generics)
     ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
     at := word(part.node)
-    _ := ck.carry(sig.ret)?
+    gives := ck.normal(sig.ret)
+    ck.ret = gives
+    _ := ck.carry(gives)?
     root := ck.b.open_block()
     let mut locals: List[u32] = []
-    for (name, t) in &sig.params:
+    for (name, declared) in &sig.params:
+        t := ck.normal(declared)
         _ := ck.carry(t)?
         locals.push(ck.b.local(t, name, L_PARAM, at))
     # The receiver `self.E`, with the access `self` has.
-    own := sig.params[0]._1
+    own := ck.b.body.local_ty[usize(locals[0])]
     me := ck.b.get(locals[0], READ_USE, own, at)
     let mut refs = match names.pool.get(own):
         .Ref(_, mutable, _) =>
@@ -159,7 +160,7 @@ fn forwarder(
             [ck.make_ref(&spot, mutable, false, at)]
         _ => [ck.b.field(me, part.field, READ_USE, part.ty, at)]
     for k in 1..locals.len():
-        refs.push(ck.b.get(locals[k], READ_USE, sig.params[k]._1, at))
+        refs.push(ck.b.get(locals[k], READ_USE, ck.b.body.local_ty[usize(locals[k])], at))
     # `Tr::m` at the part: the trait's arguments, then the method's own
     # parameters as the forwarder's.
     given := names.pool.list_items(part.trait_args)
@@ -171,7 +172,7 @@ fn forwarder(
     out := names.pool.subst_trait_params(wanted.ret, part.trait_def, .Some(part.ty), &given)
     # `Self::Out` leaves the trait's arguments to the use.
     of := names.pool.with_assoc_args(out, part.trait_def, part.trait_args)
-    ret := names.pool.subst_owner(of, method, &vars)
+    ret := ck.normal(names.pool.subst_owner(of, method, &vars))
     let mut targs = given
     targs.extend(vars)
     callee := Callee.TraitMethod(
@@ -189,8 +190,8 @@ fn forwarder(
             .Ref(_, excl, false) =>
                 ck.lent.push(Lent { arg: refs[k], call: v, excl, receiver: k == 0 })
             _ => pass
-    r := ck.coerce(v, ret, sig.ret, part.node)?
-    end := ck.b.close_block(root, r, sig.ret, at)
+    r := ck.coerce(v, ret, gives, part.node)?
+    end := ck.b.close_block(root, r, gives, at)
     ck.finish(end, uses, taken)
 
 tests:
@@ -209,3 +210,12 @@ tests:
         # The reference to the part of `*self`, a read of `k`, the call and
         # the block.
         assert_equal(found, ["l2 i4"])
+
+    it("forwards a result that the part's implementation names"):
+        source := "trait T:\n    type Out\n    fn one(&self, x: Self::Out) -> Self::Out\n\nstruct P[A]:\n    value: A\n\nimpl[A] T for P[A]:\n    type Out = A\n    fn one(&self, x: A) -> A:\n        x\n\nstruct C[A]:\n    P[A]\n\nimpl[A] T for C[A] by P\n"
+        let (bodies, _) = all_alone(source)
+        found := [for c in &bodies => match &c.body:
+            .Ok(_) => "taken"
+            .Err(why) => why]
+        # The trait's method, the part's and the forwarding one.
+        assert_equal(found, ["no body", "taken", "taken", "taken"])

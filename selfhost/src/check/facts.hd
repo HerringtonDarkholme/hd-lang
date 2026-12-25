@@ -9,7 +9,7 @@
 ##
 ## Cost: each decorator's expression once, and a call for each.
 use pkg.check.fnref.{member_of_trait, member_of_type, trait_named}
-use pkg.check.report.{REPORTED, error_value, outcome, report, shown, spoiled}
+use pkg.check.report.{REPORTED, error_value, outcome, report, settled_type, shown, spoiled}
 use pkg.check.body.{
     Checked,
     Ck,
@@ -26,8 +26,8 @@ use pkg.check.body.{
     move_to,
     Taken,
 }
+use pkg.check.comprehend.{Builder, Spread}
 use pkg.check.default.DEFAULT
-use pkg.check.lends.Lent
 use pkg.check.part.FACTS
 use pkg.check.goals.unmet
 use pkg.check.needs.{DECLARED, Frame, as_dyn, dyn_ref, taken_uses}
@@ -112,8 +112,6 @@ pub fn checker(
     generics: &List[Generic],
     ty: u32,
 ) -> Result[Ck, Declined]:
-    if !plain(generics):
-        return .Err("lifetime, row or constant parameter")
     names := m.u.names
     outer := Owner { def: NONE, self_ty: .None }
     move_to(m, to.node)
@@ -172,14 +170,16 @@ pub fn facts_body(
     root := ck.b.open_block()
     tv := names.pool.bare_trait(names.known.inspectable)
     erased := names.pool.reference(tv, false, true)
-    let mut made: List[u32] = []
+    let mut made: List[Made] = []
     for i in 0..values.len():
         found := match values[i]:
-            .One(e, single) => one_fact(&mut ck, to, generics, e, single, tv, erased)
-            .Whole(e, code) => fact_list(&mut ck, e, items, code)
+            .One(e, single) =>
+                one_fact(&mut ck, to, generics, e, single, tv, erased).map(fn(v): (v, false, e))
+            .Whole(e, code) =>
+                fact_list(&mut ck, e, items, code).map(fn(v): (v, true, e))
         match found:
-            .Ok(.Some(v)) => made.push(v)
-            .Ok(.None) => pass
+            .Ok((.Some(value), whole, node)) => made.push(Made { value, whole, node })
+            .Ok(_) => pass
             .Err(why) =>
                 # The facts after it have errors of their own.
                 rest(m, to, generics, &values.slice(i + 1, values.len()), items)
@@ -199,34 +199,30 @@ enum Part:
     One(e: usize, single: bool)
     Whole(e: usize, code: string)
 
+# A checked part: a reference to a fact, or a `whole` list of them.
+@derive(Clone)
+struct Made:
+    value: u32
+    whole: bool
+    node: usize
+
 # The list of facts that `e` is, of the type `items`
-# (`annot.line.right-typed`).
+# (`annot.line.right-typed`); none for one that is in error.
 fn fact_list(ck: &mut Ck, e: usize, items: u32, code: string) -> Result[u32?, Declined]:
     ck.node = e
-    let (_, t) = ck.expr(e, .Some(items))?
-    found := ck.infer.resolve(&mut ck.names.pool, t)
-    if found == NEVER || ck.names.pool.has_poison(found):
-        return .Err("list of facts that is no literal")
-    is_list := ck.names.pool.adt(found).is_some_and(fn(a): a._0 == ck.names.known.list)
-    if is_list && ck.infer.unify(&mut ck.names.pool, found, items).is_none():
-        # gap: a spread in the list of facts.
-        return .Err("list of facts that is no literal")
-    pool := &ck.names.pool
-    if (
-        pool.has_assoc(found)
-        || pool.has_opaque(found)
-        || pool.has_infer(found) && !ck.is_open(found)
-    ):
-        return .Err("list of facts that is no literal")
-    if ck.is_open(found) && ck.class(found) == GENERAL:
-        return .Err("list of facts that is no literal")
-    got := shown(ck, found)
-    if is_list:
-        want := shown(ck, items)
-        report(ck, "type-mismatch", e, "in member line list: expected $want, found $got")
-    else:
-        report(ck, code, e, "expected a list of facts, found $got")
-    .Ok(.None)
+    let (r, t) = ck.expr(e, .Some(items))?
+    found := ck.shallow(t)
+    if found != NEVER && !spoiled(ck, found):
+        if ck.is_open(found) && ck.class(found) == GENERAL:
+            return .Err("list of facts of an open type")
+        if ck.names.pool.adt(found).is_none_or(fn(a): a._0 != ck.names.known.list):
+            # `annot.line.right.not-list`
+            _ := settled_type(ck, found)?
+            report(ck, code, e, "expected a list of facts, found ${shown(ck, found)}")
+            return .Ok(.None)
+    before := ck.m.reports.len()
+    v := ck.coerce(r, t, items, e)?
+    .Ok(if ck.m.reports.len() == before && !spoiled(ck, found): .Some(v) else: .None)
 
 # The fact `e` as a reference to an inspectable value; none for one that
 # another error rejects.
@@ -421,21 +417,23 @@ fn is_function(ck: &Ck, def: u32) -> bool:
         _ => false
 
 # A list of type `ty` that holds `values` (`Ck::list_of_parts`).
-fn listed(ck: &mut Ck, values: &List[u32], ty: u32, at: u32) -> Result[u32, Declined]:
+fn listed(ck: &mut Ck, parts: &List[Made], ty: u32, at: u32) -> Result[u32, Declined]:
     let .Some((_, args)) = ck.nominal(ty) else:
         return .Err("`Facts` without its items")
     targs := ck.names.pool.list_items(args)
-    trait_ := ck.names.known.from_list_literal
     choice := ck.builder_choice(false)?
-    count := ck.b.const_value(u32(USIZE), u64(values.len()))
-    l := ck.b.local(ty, ck.names.sym("\$ref"), L_ASSIGNED, at)
-    made := ck.builder_call("literal_with_capacity", trait_, ty, &targs, choice, [count], at)
-    ck.b.set(l, made, at)
-    for v in values:
-        recv := ck.make_ref(&Spot { root: .Local(l), path: [], ty }, true, false, at)
-        call := ck.builder_call("literal_push", trait_, ty, &targs, choice, [recv, *v], at)
-        ck.lent.push(Lent { arg: recv, call, excl: true, receiver: true })
-    .Ok(ck.b.get(l, READ_USE, ty, at))
+    local := ck.b.local(ty, ck.names.sym("\$ref"), L_ASSIGNED, at)
+    list := Builder { local, ty, targs, map: false, choice }
+    # A whole list makes its own room.
+    room := parts.iter().filter(fn(p): !(*p).whole).count()
+    count := ck.b.const_value(u32(USIZE), u64(room))
+    list.start(ck, count, at)
+    for p in parts:
+        if p.whole:
+            list.extend(ck, &Spread { value: p.value, ty, item: list.targs[0], at: p.node })?
+        else:
+            list.add(ck, [p.value], at)
+    .Ok(ck.b.get(local, READ_USE, ty, at))
 
 tests:
     use std.testing.{assert, assert_equal}
@@ -518,7 +516,7 @@ tests:
             assert_equal(placed_errors(library(), head, source), says, reason=source)
     it("a member line's right side is a list of facts (annot.line.right.not-list)"):
         head := "use std.core.Listed\nuse std.meta.{Inspectable, Structure}\n\nstruct Tag:\n    n: i32\n\nfn tag(n: i32) -> Tag: Tag { n }\n\nfn one() -> string: \"\"\n\nfn many() -> List[*dyn Inspectable]: []\n\nfn words() -> List[string]: []\n\nstruct S:\n    a: i32\n\nimpl Listed for S by Structure:\n"
-        left := "left list of facts that is no literal"
+        spread := "unsatisfied-trait-bound 19 List[*dyn Inspectable] does not implement Iterable[*dyn Inspectable]"
         judge_fact_bodies(
             [
                 (
@@ -539,7 +537,8 @@ tests:
                         "type-mismatch 19 in member line list: expected List[*dyn Inspectable], found List[string]",
                     ],
                 ),
-                ("$head    a = many()\n", [left]),
-                ("$head    a = [many()..., tag(1)]\n", [left]),
+                # This std has no iterable list for the spread.
+                ("$head    a = many()\n", [spread]),
+                ("$head    a = [many()..., tag(1)]\n", [spread]),
             ],
         )

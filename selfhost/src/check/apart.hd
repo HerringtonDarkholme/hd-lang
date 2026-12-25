@@ -254,7 +254,7 @@ fn other_row(ck: &mut Ck, x: u32, y: u32) -> bool:
 # The variance of the argument `k` of the declared type `def`: 1 covariant,
 # -1 contravariant, 0 neither. An enum's argument that is a whole payload
 # weakens below a read-only reference (`ref.convert.readonly-payload`).
-fn variance(ck: &Ck, def: u32, k: usize, shared: bool) -> i8:
+pub fn variance(ck: &Ck, def: u32, k: usize, shared: bool) -> i8:
     known := &ck.names.known
     if def == known.list || (def == known.map && k == 1):
         return 1
@@ -286,8 +286,8 @@ fn variance(ck: &Ck, def: u32, k: usize, shared: bool) -> i8:
         pool.children(t, &mut within)
     1
 
-# What the check says where it is not certain.
-let LEFT: string = "declined: type-mismatch: types that a conversion may join"
+# What the check says where only an element would change its representation.
+let CHANGES: string = "25 variance-representation-change"
 
 let HEAD: string = """struct S:
     n: i32
@@ -336,12 +336,12 @@ tests:
             # types.variance.no-insertion
             ("Kept[i32]", "Kept[i32?]", "apart"),
             ("Way[i32]", "Way[i32?]", "apart"),
-            ("Grow[*mut S]", "Grow[*S]", LEFT),
+            ("Grow[*mut S]", "Grow[*S]", "taken"),
             ("Grow[S]", "Grow[Other]", "apart"),
-            # An error of its own, `variance-representation-change`.
-            ("Grow[i32]", "Grow[i32?]", LEFT),
-            ("fn() -> i32", "fn() -> i32?", LEFT),
-            ("(i32, i32)", "(i32, i32?)", LEFT),
+            # types.variance.no-insertion, fn.type.variance-repr.excluded
+            ("Grow[i32]", "Grow[i32?]", CHANGES),
+            ("fn() -> i32", "fn() -> i32?", CHANGES),
+            ("(i32, i32)", "(i32, i32?)", "apart"),
             ("S", "Other", "apart"),
             ("Kept[S]", "Kept[Other]", "apart"),
             ("Way[S]", "Way[Other]", "apart"),
@@ -352,6 +352,27 @@ tests:
             ("*S", "*Other", "apart"),
             ("Kept[*S]", "Kept[*mut S]", "apart"),
             ("*mut Kept[*mut S]", "*mut Kept[*S]", "apart"),
+            # ref.convert.readonly-covariant, ref.convert.readonly-payload
+            ("*Kept[*mut S]", "*Kept[*S]", "apart"),
+            ("*Grow[*mut S]", "*Grow[*S]", "taken"),
+            ("*mut Grow[*mut S]", "*Grow[*S]", "taken"),
+            ("*mut Grow[*mut S]", "*mut Grow[*S]", "apart"),
+            ("Way[*mut S]", "Way[*S]", "apart"),
+            ("*Way[*mut S]", "*Way[*S]", "taken"),
+            ("*(*mut S, i32)", "*(*S, i32)", "taken"),
+            ("Kept[*mut S]", "Kept[*S]", "apart"),
+            # types.variance.function
+            ("fn(fn(*mut S) -> i32) -> i32", "fn(fn(*S) -> i32) -> i32", "taken"),
+            ("fn(fn(*S) -> i32) -> i32", "fn(fn(*mut S) -> i32) -> i32", "apart"),
+            ("fn() -> *mut S", "fn() -> *S", "taken"),
+            ("Grow[fn() -> *mut S]", "Grow[fn() -> *S]", "taken"),
+            ("Kept[fn() -> *mut S]", "Kept[fn() -> *S]", "apart"),
+            ("*mut (fn() -> *mut S)", "*mut (fn() -> *S)", "apart"),
+            ("Grow[fn() -> void]", "Grow[fn() -> void \$ Low]", "apart"),
+            ("Grow[*S]", "Grow[*dyn Low]", CHANGES),
+            ("Grow[*Other]", "Grow[*dyn Low]", "apart"),
+            ("Kept[*S]", "Kept[*dyn Low]", "apart"),
+            ("fn(*dyn Low) -> void", "fn(*S) -> void", CHANGES),
             # types.never.not-structural
             ("(never, i32)", "(i32, i32)", "apart"),
             ("i32", "never", "apart"),
@@ -367,7 +388,7 @@ tests:
             ("Kept[fn() -> void]", "Kept[fn() -> void \$ Low]", "apart"),
             ("fn(i32) -> i32", "fn(i32) -> bool", "apart"),
             ("fn(i32) -> i32", "fn(i32, i32) -> i32", "apart"),
-            ("fn(*S) -> i32", "fn(*mut S) -> i32", LEFT),
+            ("fn(*S) -> i32", "fn(*mut S) -> i32", "taken"),
             ("fn(*mut S) -> i32", "fn(*S) -> i32", "apart"),
             ("fn(i32) -> i32", "i32", "apart"),
             # fn.type.suspend.weaken goes one way
