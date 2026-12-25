@@ -11,7 +11,7 @@ use pkg.check.closing.Marker
 use pkg.check.deps.asked.{Asked, Stands, asks, of_bound, of_method, of_value, slot_origins}
 use pkg.check.deps.bound.Lives
 use pkg.check.deps.call.{CallSig, Calls}
-use pkg.check.deps.defaults.{borrowed_twice, default_map, field_map}
+use pkg.check.deps.defaults.{borrowed_twice, default_map, field_map, omitted_map}
 use pkg.check.deps.escape.{Escapes, NOWHERE, escape_in, message}
 use pkg.check.deps.exclusive.conflicts
 use pkg.check.deps.fn_flows.Spot
@@ -20,7 +20,15 @@ use pkg.check.deps.gen.{Facts, Gen, Results, Static, direct}
 use pkg.check.deps.layout.{SlotCounts, Layouts, layouts, referent}
 use pkg.check.deps.path.{Named, own_paths}
 use pkg.check.deps.place.{Path, Places, is_mut}
-use pkg.check.deps.regions.{ERASED, MARKED, STATIC_PARAM, STATIC_PROOF, STATIC_VALUE, TOP_LEVEL}
+use pkg.check.deps.regions.{
+    ERASED,
+    MARKED,
+    Solution,
+    STATIC_PARAM,
+    STATIC_PROOF,
+    STATIC_VALUE,
+    TOP_LEVEL,
+}
 use pkg.check.deps.run_loans.{no_loans, run_loans, runtime_sites}
 use pkg.check.deps.sig.{ANY, DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_fn, dep_sig}
 use pkg.check.deps.words.{Row, Words, lifetime_names}
@@ -442,6 +450,17 @@ pub fn dependent(
     ls := box(layouts(ck.m.u, ck.names.known.suspend))
     let mut calls = Calls::new(fn_values(ck, &mut *ls, root)?, ck.m.bounds.prover())
     calls.bounds = ck.fn_bounds.clone()
+    # The map of each default of a local function, by its sub-body: that of
+    # the function says what a caller may do with the value.
+    let mut omitted: Map[u32, (DepSig, bool)] = {}
+    for d in &ck.local_defaults:
+        t := ck.b.body.local_ty[usize(d.owner)]
+        match dep_of_fn(&mut *ls, t):
+            .Some(own) if ls.holds(own.params[d.at]._0) =>
+                map := omitted_map(&mut *ls, own, d.at)
+                calls.defaults[d.own] = (map.clone(), d.makes)
+                omitted[d.sub] = (map, d.makes)
+            _ => pass
     let mut static_locals: List[(u32, List[usize])] = []
     if !ck.static_args.is_empty():
         calls.written = written_static(ck)?
@@ -450,7 +469,9 @@ pub fn dependent(
     for x in &statics:
         if x.cat == MARKED:
             _ := waiting.insert(x.value)
-    found := scan(ck, &mut *ls, &mut calls, root)?
+    let mut found = scan(ck, &mut *ls, &mut calls, root)?
+    found.closures.retain(fn(c): !omitted.contains_key(&c._0))
+    seen_by := [for d in &ck.local_defaults if omitted.contains_key(&d.sub) => d.sub]
     ls.u.work += calls.values.work
     let mut held: List[(u32, u32)] = []
     let mut rows: List[LoanSlot] = []
@@ -463,11 +484,18 @@ pub fn dependent(
     rows.sort_by_key(fn(r: &LoanSlot): (r.call, r.arg, r.origin))
     ck.b.body.held_args = held
     ck.b.body.loan_slots = rows
-    # Whether each parameter that a default sees copies.
-    let mut copies: List[bool] = []
+    # The parameters that a default sees and whose value does not copy.
+    let mut taken: Set[u32] = Set::new()
+    let mut sees: List[u32] = []
     if ck.b.body.kind == DEFAULT && ls.holds(ret):
-        for t in ck.b.body.local_ty.clone():
-            copies.push(ck.not_copied(t)?.is_none())
+        sees = [for l in 0..ck.b.body.local_ty.len() if ck.b
+            .body
+            .local_flags[l] & L_PARAM != 0 => u32(l)]
+    for sub in &seen_by:
+        sees.extend(ck.b.body.sub_param_locals(usize(*sub)))
+    for l in &sees:
+        if ck.not_copied(ck.b.body.local_ty[usize(*l)])?.is_some():
+            _ := taken.insert(*l)
     b := &ck.b.body
     runtime := runtime_sites(b, &ck.names.pool)
     let mut lent: List[(u32, bool, u32)] = []
@@ -499,7 +527,14 @@ pub fn dependent(
     for (l, places) in &ck.static_locals:
         at := ls.of(b.local_ty[usize(l)]).written_slots()
         static_locals.push((l, [for k in places if *k < at.len() => at[*k]]))
-    if !returns && !found.keeps && !lends && found.closures.is_empty() && statics.is_empty():
+    if (
+        !returns
+        && !found.keeps
+        && !lends
+        && found.closures.is_empty()
+        && omitted.is_empty()
+        && statics.is_empty()
+    ):
         return .Ok(no_loans())
     let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
     let base = ck.node
@@ -623,10 +658,18 @@ pub fn dependent(
         # (`fn.closure.lifetime.return`).
         of := dep.result_ids(&mut *ls, dep.ret)
         asked.push((sub, .Some(dep), of))
+    for sub in &seen_by:
+        for (map, _) in omitted.get(sub):
+            asked.push((*sub, .Some(map.clone()), [for l in &map.outs => [*l]]))
     values := returned(b, &topology(b).sub, root)
     for (sub, dep, of) in asked:
+        local := omitted.get(&sub)
+        given := local.is_some() || default && sub == 0
+        own := match local:
+            .Some((_, own)) => own
+            .None => given && makes
         for v in &values[usize(sub)]:
-            if !default || sub != 0:
+            if !given:
                 _ := skip.insert(*v)
         results.push(
             Results {
@@ -634,8 +677,8 @@ pub fn dependent(
                 dep,
                 scoped: scoped.remove(&sub),
                 ids: of,
-                deep: default && sub == 0,
-                fresh: default && sub == 0 && makes,
+                deep: given,
+                fresh: own,
                 values: values[usize(sub)].clone(),
             },
         )
@@ -649,8 +692,17 @@ pub fn dependent(
             errors.push((x.node, "unregistered-auto-closing", x.says))
     errors.extend(unscoped(&g, &sol, &skip, base, &out.returned, &words))
     errors.extend(conflicts(&g, &sol, &words))
-    if default && returns:
-        errors.extend(borrowed_twice(&g, &sol, &results[0], &copies))
+    for of in &results:
+        if of.deep:
+            errors.extend(borrowed_twice(&g, &sol, of, &sees, &taken))
+        # A reference to a variable that closures share holds its object, and
+        # no row passes that loan to the caller
+        # (`ref.excl.alias.shared-variable`).
+        if of.deep && of.sub != 0:
+            for v in &of.values:
+                for l in held_by(&g, &sol, *v):
+                    if ck.writable.contains(&l) && !sees.contains(&l):
+                        return .Err("default that lends a shared variable")
     loans := if errors.is_empty(): run_loans(&g, &sol) else: no_loans()
     if stated:
         meet_declared(ck)
@@ -660,6 +712,17 @@ pub fn dependent(
         if !kept || code != "local-reference-escapes":
             report(ck, code, usize(node), text)
     .Ok(loans)
+
+# The locals that value `v` may point into.
+fn held_by(g: &Gen, sol: &Solution, v: u32) -> List[u32]:
+    let mut out: List[u32] = []
+    for view in g.val(v):
+        for r in &view.r:
+            for l in sol.loans(*r):
+                match g.loans[usize(l)]:
+                    .Local(p) => out.push(p)
+                    _ => pass
+    out
 
 # The error of a result slot that depends on no parameter
 # (`ref.dep.elide.none`, `ref.dep.elide.ambiguous`): its code and message.
@@ -1656,6 +1719,57 @@ tests:
                     "ref.static.source.error",
                     "${STATICS}fn f(u: &User) -> i32:\n    r := &u.name\n    s := r\n    need(s)\n",
                     "static-reference-source",
+                ),
+            ],
+        )
+
+    it("lends a call what a local function's default refers to"):
+        judge(
+            [
+                (
+                    "fn.default.earlier-borrows",
+                    "fn f(a: i32) -> i32:\n    fn g(x: i32, y: &i32 = &x) -> i32: x + *y\n    g(a) + g(a, &3)\n",
+                    "taken",
+                ),
+                (
+                    "fn.default.earlier-borrows",
+                    "fn f(a: i32) -> i32:\n    fn g(x: i32, y: &User = &User { name: x, age: 1 }) -> &User: y\n    g(a).name\n",
+                    "taken",
+                ),
+                (
+                    "fn.default.earlier-borrows",
+                    "fn f(u: &User) -> i32:\n    fn g(x: &User, y: &User = x) -> i32: x.name + y.name\n    g(u)\n",
+                    "taken",
+                ),
+                (
+                    "fn.default.earlier-borrows",
+                    "fn f() -> i32:\n    u := User { name: 1, age: 2 }\n    fn g(x: i32, y: &User = &u) -> i32: x + y.name\n    g(1)\n",
+                    "taken",
+                ),
+                (
+                    "fn.default.earlier-borrows",
+                    "fn f(u: &User) -> &User:\n    fn g(x: i32, y: &User = &User { name: x, age: 1 }) -> &User: y\n    g(1)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.default.earlier-borrows",
+                    "fn f(a: i32) -> i32:\n    fn g(x: i32, y: &i32 = &x) -> &i32: y\n    *g(a)\n",
+                    "local-reference-escapes",
+                ),
+                (
+                    "fn.default.earlier-borrows",
+                    "fn f(a: i32) -> i32:\n    fn g(x: i32, y: &i32 = &(x + 1)) -> &i32: y\n    let last = &3\n    let i = 0\n    while i < a:\n        last = g(i)\n        i += 1\n    *last\n",
+                    "local-reference-outlives-local",
+                ),
+                (
+                    "fn.default.earlier-borrows",
+                    "fn f(u: &mut User) -> i32:\n    fn g(x: &mut User, y: &User = x) -> i32: y.name\n    g(u)\n",
+                    "conflicting-access",
+                ),
+                (
+                    "fn.default.earlier-borrows",
+                    "fn f[T](a: T) -> i32:\n    fn g(x: T, y: &T = &x) -> i32: 1\n    g(a)\n",
+                    "conflicting-access",
                 ),
             ],
         )

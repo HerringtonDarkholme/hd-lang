@@ -866,7 +866,7 @@ impl['a] Gen['a]:
         self.call_with(&sig, i, me)
         # What a default makes lives in its caller, as `&e` written there
         # would (`ref.dep.scope.temporary`).
-        if self.f.b.tags[i] == DEFAULT_CALL:
+        if sig.default:
             lay := self.ls.of(me.ty)
             for k in 0..lay.slots.len():
                 if (sig.fresh || sig.outs[k].is_empty()) && !lay.slots[k].fun:

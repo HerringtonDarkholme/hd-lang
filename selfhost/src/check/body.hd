@@ -265,6 +265,7 @@ use pkg.check.literals.{SUFFIX, literal_call}
 use pkg.check.localfn.{
     Form,
     LateCaptures,
+    LocalDefault,
     OwnUse,
     Template,
     call_instance,
@@ -1589,6 +1590,8 @@ pub struct Ck:
     pub changed: Set[u32] = Set::new()
     # The parameters of each local function, by the local of its name.
     pub forms: Map[u32, Form] = {}
+    ## The defaults of their parameters whose type holds a reference.
+    pub local_defaults: List[LocalDefault] = []
     # What each type parameter whose value is called takes and gives, by its
     # `Fn` or `FnMut` bound.
     pub fn_bounds: Map[u32, u32] = {}

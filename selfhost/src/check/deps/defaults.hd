@@ -21,7 +21,6 @@ use pkg.check.deps.regions.Solution
 use pkg.check.deps.sig.{ANY, DepSig, NO_SOURCE, STATIC, dep_of}
 use pkg.check.deps.words.Row
 use pkg.resolve.item.FnSig
-use pkg.tir.body.L_PARAM
 
 # A lifetime that no parameter has: that of a field, whose default has
 # nothing to borrow from.
@@ -33,6 +32,11 @@ let OWNER: u32 = STATIC - 1
 pub fn default_map(ls: &mut Layouts, lives: &mut Lives, sig: &FnSig, k: usize) -> DepSig:
     let mut own = dep_of(ls, sig)
     lives.with_wholes(ls, &mut own)
+    omitted_map(ls, own, k)
+
+## The map of the default of parameter `k` of a function whose own map is
+## `own`: as [`default_map`], which a declaration has.
+pub fn omitted_map(ls: &mut Layouts, own: DepSig, k: usize) -> DepSig:
     let mut seen: Set[u32] = Set::new()
     for l in &own.outs:
         _ := seen.insert(*l)
@@ -67,9 +71,15 @@ pub fn field_map(ls: &mut Layouts, ret: u32) -> DepSig:
     DepSig { params: [], outs, ret, elided: .Missing }
 
 ## The value of a default borrows an argument that the call moves, or lends
-## as `&mut` (`ref.excl.move`, `ref.excl.args`). `copies` says by parameter
-## whether its value copies.
-pub fn borrowed_twice(g: &Gen, sol: &Solution, of: &Results, copies: &List[bool]) -> List[Row]:
+## as `&mut` (`ref.excl.move`, `ref.excl.args`). `taken` has the locals of the
+## parameters whose value the call moves, and `mine` those of all it sees.
+pub fn borrowed_twice(
+    g: &Gen,
+    sol: &Solution,
+    of: &Results,
+    mine: &List[u32],
+    taken: &Set[u32],
+) -> List[Row]:
     b := g.f.b
     let mut seen: Set[u32] = Set::new()
     for v in &of.values:
@@ -80,9 +90,8 @@ pub fn borrowed_twice(g: &Gen, sol: &Solution, of: &Results, copies: &List[bool]
                 continue
             for l in sol.loans(*r):
                 let (p, how) = match &g.loans[usize(l)]:
-                    .Local(p) if (b.local_flags[usize(p)] & L_PARAM != 0 && !copies[usize(p)]) =>
-                        (p, "takes")
-                    .Param(p, s) if lent(g, p, s) => (p, "takes as `&mut`")
+                    .Local(p) if taken.contains(&p) => (p, "takes")
+                    .Param(p, s) if mine.contains(&p) && lent(g, p, s) => (p, "takes as `&mut`")
                     _ => continue
                 name := g.ls.u.names.text(b.local_name[usize(p)])
                 return [
