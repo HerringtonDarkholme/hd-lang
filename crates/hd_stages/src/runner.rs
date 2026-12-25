@@ -36,6 +36,10 @@ pub trait StageRunner: Send + Sync {
 
     /// Starts an instance of the formatter, whose job is a source.
     fn format(&self) -> Result<Box<dyn Front>, String>;
+
+    /// Starts an instance of the package stage, whose first job is its
+    /// settings (`hd_deps::stage`).
+    fn packages(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String>;
 }
 
 /// One running front stage: an instance that takes jobs, one at a time,
@@ -53,7 +57,7 @@ pub trait Front: Send {
         &mut self,
         job: Vec<u8>,
         given: Given,
-        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Given, String>;
 }
 

@@ -52,6 +52,10 @@ impl StageRunner for Page {
     fn format(&self) -> Result<Box<dyn Front>, String> {
         Err(absent("fmt"))
     }
+
+    fn packages(&self, _: Vec<u8>) -> Result<Box<dyn Front>, String> {
+        Err(absent("packages"))
+    }
 }
 
 fn absent(stage: &str) -> String {

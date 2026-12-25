@@ -2365,9 +2365,7 @@ fn build(root: &Path, stage: &Stage) -> Vec<u8> {
         package: 0,
         identity: "selfhost".to_owned(),
         versioned_source: None,
-        declarations: hd_project::parse_manifest(&manifest)
-            .expect("selfhost/hd.toml parses")
-            .host,
+        declarations: hd_testkit::manifest(&manifest).host,
         manifest: "hd.toml".to_owned(),
     }];
     let packages = hd_driver::Packages {

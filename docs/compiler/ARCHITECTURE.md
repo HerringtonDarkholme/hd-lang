@@ -43,8 +43,9 @@ Front half:
 
 - `hd_syntax`: lexer, layout, skim, parser and green tree.
   [DESIGN.md](../../crates/hd_syntax/DESIGN.md)
-- `hd_project`: manifests, source discovery, modules, units and the
-  package graph.
+- `hd_project`: a manifest's data, source discovery, modules, units and
+  the package graph. `selfhost/src/project` reads and edits the `hd.toml`
+  text, in the package stage that `hd_deps` runs.
 - `hd_resolve`: name resolution, unit interfaces, interface blobs and
   their hashes, visibility. [DESIGN.md](../../crates/hd_resolve/DESIGN.md)
 - `hd_structure`: the compiler-supplied `Structure` generator that writes
@@ -92,8 +93,12 @@ Tools and front ends:
   std's sources in `~/.hd/std/<hash>/`. Release binaries are built directly
   from `hd_command` with `dist`.
 - `hd_lint`: read-only advice over checked source facts, behind `hd lint`.
-- `hd_deps`: version selection, fetching with `git`, tree hashes, `hd.sum`,
-  and lazy native std source loading from its generated manifest.
+- `selfhost/src/deps`: version selection, fetching with `git`, tree
+  hashes, `hd.sum` and the version cache, an hd program that `hd_stages`
+  holds. `hd_deps` runs it, does the file and process work it asks for,
+  and keeps its answers in the compiled cache beside the reads that prove
+  them; it also loads native std sources lazily from their generated
+  manifest.
 - `selfhost/src/fmt`: the formatter, an hd program that `hd_stages` holds.
 - `hd_doc`: documentation pages for `hd doc`.
 - `hd_lsp`: the language server's core, with no I/O, behind `hd lsp`.

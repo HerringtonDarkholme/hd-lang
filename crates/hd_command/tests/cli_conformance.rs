@@ -40,6 +40,8 @@ mod lsp;
 mod native_release;
 #[path = "support/std_lines.rs"]
 mod std_lines;
+#[path = "support/tree_sum.rs"]
+mod tree_sum;
 use std_lines::normalize_std_lines;
 
 const LIMIT: Duration = Duration::from_mins(1);

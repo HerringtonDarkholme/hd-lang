@@ -170,14 +170,10 @@ struct BarFacts {
 impl BarFacts {
     fn of(root: &Path) -> BarFacts {
         // A version git cannot tell leaves the bar without one.
-        let version = hd_deps::git::Git::new()
-            .package_version(root)
+        let version = hd_deps::package_version(root).ok().flatten();
+        let Some(read) = std::fs::read_to_string(root.join("hd.toml"))
             .ok()
-            .flatten()
-            .map(|v| v.to_string());
-        let Some(m) = std::fs::read_to_string(root.join("hd.toml"))
-            .ok()
-            .and_then(|text| hd_project::parse_manifest(&text).ok())
+            .and_then(|text| crate::disk::parse_manifest(&text).ok())
         else {
             return BarFacts {
                 version,
@@ -186,11 +182,9 @@ impl BarFacts {
         };
         BarFacts {
             version,
-            repository: m
-                .repository
-                .and_then(|(path, _)| hd_project::host_path(&path?).ok())
-                .map(|h| repository_url(&h)),
-            links: m
+            repository: read.repository.as_ref().map(repository_url),
+            links: read
+                .manifest
                 .doc_links
                 .into_iter()
                 .filter_map(|l| Some((l.name?, l.url?)))

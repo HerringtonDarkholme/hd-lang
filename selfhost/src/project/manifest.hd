@@ -412,3 +412,65 @@ impl Reader:
                 "the $of names no provider; write `c = \"NAME\"`, `js = \"FILE\"`, or both",
             )
         p
+
+tests:
+    ## The manifest of a text that parses.
+    fn manifest(text: string) -> Manifest:
+        parse_manifest(text).unwrap()
+
+    it("tables and keys come with their lines, the unknown ones in order"):
+        m := manifest(
+            "[profile]\n[package]\nname = \"shop\"\nversion = \"1.0\"\n[source]\nroot = \"lib/\"\n",
+        )
+        assert(m.declares_package)
+        assert_equal(m.name, "shop")
+        assert_equal(m.name_line, 3)
+        assert_equal(m.source_directory(), "lib")
+        assert_equal(m.source_root.map(fn(at): at.line), .Some(6))
+        assert_equal(
+            m.unknown.map(fn(u): "${u.path} ${u.line}"),
+            ["profile 1", "package.version 4"],
+        )
+
+    it("a workspace alone declares no package"):
+        m := manifest("[workspace]\nmembers = [\"app\", 1]\nx = 1\n")
+        assert(!m.declares_package)
+        assert_equal(m.workspace.map(fn(w): w.members), .Some(["app"]))
+        assert_equal(m.unknown.map(fn(u): "${u.path} ${u.line}"), ["workspace.x 3"])
+
+    it("requirements come by key: a path, a version or neither"):
+        m := manifest(
+            "[dependencies]\nmy-money = { path = \"money\" }\njson = \"github.com/acme/json@2.1.0\"\n[dev-dependencies]\nfx = 1\n",
+        )
+        assert_equal(
+            m.dependencies.map(fn(r): "${r.name()} ${r.path.unwrap_or("-")} ${r.line}"),
+            ["json - 3", "my_money money 2"],
+        )
+        assert_equal(m.dev_dependencies.map(fn(r): "${r.key} ${r.text}"), ["fx 1"])
+
+    it("arrays of tables keep their order, and their items' lines"):
+        m := manifest(
+            "[[executable]]\nname = \"a\"\nmodule = \"bin.a\"\n[[executable]]\nname = \"b\"\n[[doc.link]]\nurl = \"u\"\n",
+        )
+        assert_equal(
+            m.executables.map(
+                fn(e): "${e.name.unwrap_or("-")} ${e.module.unwrap_or("-")} ${e.line}"
+            ),
+            ["a bin.a 1", "b - 4"],
+        )
+        assert_equal(m.doc_links.map(fn(d): "${d.name.unwrap_or("-")} ${d.line}"), ["- 6"])
+
+    it("a host entry names a file, a library or both, or says what is wrong"):
+        m := manifest(
+            "[host]\n\"pkg.A\" = \"a.js\"\n\"pkg.B\" = { c = \"b\", js = \"b.js\" }\n\"pkg.C\" = {}\n\"pkg.D\" = { c = 1 }\n",
+        )
+        providers := m.host.unwrap().providers.unwrap()
+        assert_equal(
+            providers.map(fn(p): "${p.path.unwrap_or("-")} ${p.c.unwrap_or("-")}"),
+            ["a.js -", "b.js b", "- -", "- -"],
+        )
+        assert_equal(providers.map(fn(p): p.malformed.is_some()), [false, false, true, true])
+
+    it("a syntax error is at its line and character"):
+        e := parse_manifest("[package]\nname = \"é\" x\n").err().unwrap()
+        assert_equal((e.line, e.column), (2, 12))

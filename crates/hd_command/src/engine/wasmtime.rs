@@ -300,6 +300,7 @@ struct Stages {
     check: Option<stage::front::FrontStage>,
     opt: Option<stage::front::FrontStage>,
     format: Option<stage::front::FrontStage>,
+    packages: Option<stage::front::FrontStage>,
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
@@ -347,6 +348,13 @@ impl hd_driver::selfhost::StageRunner for Stages {
         };
         Ok(Box::new(loaded.start()?))
     }
+
+    fn packages(&self, settings: Vec<u8>) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+        let Some(loaded) = &self.packages else {
+            return Err("the package stage is not loaded".to_owned());
+        };
+        Ok(Box::new(loaded.start_with(settings)?))
+    }
 }
 
 #[allow(unsafe_code)]
@@ -360,6 +368,7 @@ pub(crate) fn stage_runner(
         check: None,
         opt: None,
         format: None,
+        packages: None,
     };
     for (stage, path) in stages {
         let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
@@ -385,6 +394,9 @@ pub(crate) fn stage_runner(
             }
             hd_stages::Program::Format => {
                 loaded.format = Some(stage::front::FrontStage::new("fmt", image)?);
+            }
+            hd_stages::Program::Packages => {
+                loaded.packages = Some(stage::front::FrontStage::new("packages", image)?);
             }
         }
     }

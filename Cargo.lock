@@ -834,8 +834,10 @@ dependencies = [
  "hd_cache",
  "hd_diag",
  "hd_project",
+ "hd_stages",
  "hd_testkit",
- "sha2",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1014,8 +1016,6 @@ dependencies = [
  "hd_stages",
  "hd_syntax",
  "serde",
- "toml",
- "toml_writer",
  "unicode-ident",
 ]
 

@@ -98,7 +98,7 @@ mod tests {
             &mut self,
             job: Vec<u8>,
             mut given: Given,
-            _: &mut dyn FnMut(&str) -> Vec<u8>,
+            _: &mut dyn FnMut(&[u8]) -> Vec<u8>,
         ) -> Result<Given, String> {
             self.ended |= job == b"trap";
             if self.ended {

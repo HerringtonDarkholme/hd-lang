@@ -34,6 +34,9 @@ pub enum Program {
     /// The formatter, an instance per command. No
     /// stage of a build, so `HD_SELFHOST` does not name it.
     Format,
+    /// What `hd` does with `hd.toml`, `hd.sum` and the version cache, an
+    /// instance per command that needs one. No stage of a build either.
+    Packages,
 }
 
 impl Program {
@@ -47,6 +50,7 @@ impl Program {
             Program::Opt => "opt",
             Program::Emit => "emit",
             Program::Format => "fmt",
+            Program::Packages => "packages",
         }
     }
 }
