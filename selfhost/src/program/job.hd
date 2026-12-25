@@ -1,0 +1,192 @@
+## One job of the optimizer's stage: a body in, and the body the passes make
+## of it out (`crates/hd_driver/src/opt_stage.rs` writes the one and reads
+## the other).
+##
+## Cost: the body's passes, one read and one write of its wire form, and the
+## questions no earlier job of the instance asked (`pkg.program.build`).
+use std.testing.{assert, assert_equal}
+
+use pkg.mono.stable.ZERO
+use pkg.opt.cleanup.{Cleaner, Cleanup}
+use pkg.opt.pipeline.{Knobs, Pipeline}
+use pkg.opt.sroa.ColdSpill
+use pkg.opt.steps.gates
+use pkg.opt.structures.env.Cx
+use pkg.program.asker.Asker
+use pkg.program.build.{Build, new_build}
+use pkg.program.cleaning.Cleaning
+use pkg.program.stubs.Env
+use pkg.tir.body.LOAN_RESULT
+use pkg.tir.builder.builder
+use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE}
+use pkg.tir.wire.{read_body, write_body}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{EMPTY_LIST, VOID, new_pool}
+use pkg.types.wire.{reader, writer}
+
+# What a result begins with.
+let DECLINED: u8 = 0
+let MADE: u8 = 1
+let FAILED: u8 = 2
+
+## The stage: its passes, over one build.
+pub struct Stage:
+    build: Build
+    cleaner: Cleaner
+
+fn spill(w: u32) -> ColdSpill:
+    if w == 0:
+        return .Off
+    if w == 1: .On else: .LowPressure
+
+## The stage for the build `settings` describes: its target, profile,
+## overflow mode and pipeline.
+pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
+    let mut r = reader(settings)
+    wasm64 := r.u8() != 0
+    release := r.u8() != 0
+    checked := r.u8() != 0
+    verify := r.u8() != 0
+    flags := r.u32()
+    max_insts := r.u32()
+    max_depth := r.u32()
+    cold_spill := spill(r.u32())
+    pipeline := Pipeline { name: "stage", flags, knobs: Knobs { max_insts, max_depth, cold_spill } }
+    build := new_build(asker, release, wasm64)
+    Stage {
+        cleaner: Cleaner {
+            cx: Cx {
+                env: box(Env { build: build.clone() }),
+                passes: box(Env { build: build.clone() }),
+                items: box(Env { build: build.clone() }),
+            },
+            ask: box(Cleaning { build: build.clone() }),
+            gates: box(gates(&pipeline, release, checked, verify)),
+        },
+        build,
+    }
+
+fn flagged(status: u8, why: string) -> List[u8]:
+    let mut out = writer()
+    out.u8(status)
+    out.str(why)
+    out.bytes
+
+impl Stage:
+    ## Runs `job` and gives its result: the new body with its hash; or why
+    ## the job is declined, or why a pass refused the body.
+    pub fn run(&self, job: List[u8]) -> List[u8]:
+        let mut r = reader(job)
+        instance := r.u8() != 0
+        inlined := r.u8() != 0
+        decided := r.u8() != 0
+        clone_read := r.u8() != 0
+        hash := r.hash()
+        bytes := r.blob()
+        if !r.ok():
+            return flagged(FAILED, "the job does not read")
+        let mut pool = self.build.pool
+        let mut paths = self.build.paths
+        let .Some(taken) = read_body(bytes, &mut *pool, &mut *paths) else:
+            return flagged(FAILED, "the job's body does not read")
+        let mut body = taken
+        kind := if instance: Cleanup.Instance(inlined, decided, clone_read) else: .Copy(inlined)
+        made := self.cleaner.simplify_inlined(self.build.pool, &mut body, &kind, hash)
+        # A pass that went on past an answer it did not get proves nothing.
+        why := self.build.take_declined()
+        if !why.is_empty():
+            return flagged(DECLINED, why)
+        match made:
+            .Err(why) => flagged(FAILED, why)
+            .Ok(hash) =>
+                let .Some(bytes) = write_body(&body, &*self.build.pool, &*self.build.paths) else:
+                    return flagged(DECLINED, "a body with no wire form")
+                let mut out = writer()
+                out.u8(MADE)
+                out.hash(hash)
+                out.blob(&bytes)
+                out.bytes
+
+# A driver of tables: each kind's one answer, and how often it was asked.
+struct Table:
+    answers: Map[string, List[u8]] = {}
+    asked: Map[string, usize] = {}
+
+impl Asker for Table:
+    fn ask(&mut self, kind: string, _request: &List[u8]) -> List[u8]:
+        self.asked[kind] = self.asked.get(&kind).copied().unwrap_or(0) + 1
+        match self.answers.get(&kind):
+            .Some(bytes) => bytes.clone()
+            .None => []
+
+# A release build on wasm32 with no pipeline flag.
+fn plain_settings() -> List[u8]:
+    let mut w = writer()
+    for on in [0u8, 1, 0, 0]:
+        w.u8(on)
+    for _ in 0..4:
+        w.u32(0)
+    w.bytes
+
+# An item that is an ordinary function, which gives no guard back.
+fn plain_item() -> List[u8]:
+    let mut w = writer()
+    w.u32(0)
+    w.u8(0)
+    w.bytes
+
+# `n` calls of one function, each result's loan closed after it.
+fn guarded(n: usize) -> List[u8]:
+    let mut pool = new_pool()
+    let mut paths = Paths::new()
+    item := paths.item("app", "main", "f")
+    callee := paths.item("app", "main", "g")
+    let mut b = builder(item, 0)
+    root := b.open_block()
+    for _ in 0..n:
+        call := b.call(&.Item(callee, EMPTY_LIST), &[], &.None, VOID, 0)
+        begin := b.emit(LOAN_BEGIN, call, LOAN_RESULT, VOID, 0)
+        _ := b.emit(LOAN_CLOSE, begin, NONE, VOID, 0)
+    end := b.close_block(root, NONE, VOID, 0)
+    body := b.finish(end, &[], &[]).unwrap()
+    let mut w = writer()
+    for _ in 0..4:
+        w.u8(0)
+    w.hash(ZERO)
+    w.blob(&write_body(&body, &pool, &paths).unwrap())
+    w.bytes
+
+tests:
+    it("cleans a body and asks about each callee once for all its jobs"):
+        table := box(Table { answers: { "item": plain_item() } })
+        stage := new_stage(table, plain_settings())
+        for n in [3usize, 2000]:
+            let mut r = reader(stage.run(guarded(n)))
+            assert_equal(r.u8(), MADE)
+            assert(r.hash() != ZERO)
+            let mut pool = new_pool()
+            let mut paths = Paths::new()
+            made := read_body(r.blob(), &mut pool, &mut paths).unwrap()
+            assert(r.ok() && r.at_end())
+            assert_equal(made.len(), n + 1)
+        assert_equal(table.asked.get(&"item").copied(), .Some(1))
+
+    it("gives the same bytes whatever the instance took before"):
+        fresh := new_stage(box(Table { answers: { "item": plain_item() } }), plain_settings())
+        used := new_stage(box(Table { answers: { "item": plain_item() } }), plain_settings())
+        _ := used.run(guarded(7))
+        assert_equal(used.run(guarded(3)), fresh.run(guarded(3)))
+
+    it("declines a job whose question has no answer, and only that one"):
+        table := box(Table {})
+        stage := new_stage(table, plain_settings())
+        let mut r = reader(stage.run(guarded(1)))
+        assert_equal(r.u8(), DECLINED)
+        assert_equal(r.str(), "an item the driver does not know")
+        let mut answered = table
+        answered.answers["item"] = plain_item()
+        assert_equal(reader(stage.run(guarded(1))).u8(), MADE)
+
+    it("refuses a job that does not read"):
+        stage := new_stage(box(Table {}), plain_settings())
+        assert_equal(reader(stage.run([1, 2])).u8(), FAILED)

@@ -1,0 +1,134 @@
+## The build's answers to the cleanup of copies and instances
+## (`pkg.opt.cleanup`).
+use pkg.hash.xxh3.Hash128
+use pkg.inline.allocations.CallMemory
+use pkg.mono.lanes.Shape
+use pkg.opt.cleanup.Questions
+use pkg.program.build.Build
+use pkg.tir.body.{Body, Callee, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, PROJ_VARIANT}
+use pkg.tir.tag.{READ, REF}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{Pool, TyData}
+
+pub struct Cleaning:
+    pub build: Build
+
+impl Questions for Cleaning:
+    fn holds_drop(&self, t: u32) -> bool:
+        self.build.ty(t).drops()
+
+    fn counted(&self, t: u32) -> bool:
+        self.build.ty(t).counted()
+
+    fn copies(&self, t: u32) -> bool:
+        self.build.ty(t).copies()
+
+    fn is_open(&self, t: u32) -> bool:
+        self.build.ty(t).open()
+
+    fn tracked(&self, t: u32) -> bool:
+        self.build.ty(t).tracked()
+
+    fn variants(&self, t: u32) -> usize?:
+        self.build.ty(t).variants
+
+    fn lane_shape(&self, t: u32) -> Shape?:
+        self.build.ty(t).shape
+
+    # Each step checks nothing at run time but a counted reference's, whose
+    # target something may hold.
+    fn dead_access(&self, b: &Body, w: u32) -> bool:
+        p := view(b, w)
+        let ty = match p.root:
+            .Local(l) => b.local_ty[usize(l)]
+            .Value(v) => b.ty[usize(v)]
+            .Global(_, t) => t
+            _ => return true
+        let variant = NONE
+        for k in p.from..p.to:
+            step := b.extra[k]
+            kind := step & PROJ_KIND
+            if kind == PROJ_DEREF:
+                match self.data(ty):
+                    .Ref(inner, _, false) => ty = inner
+                    _ => return true
+                variant = NONE
+            else if kind == PROJ_VARIANT:
+                variant = step & PROJ_INDEX
+            else:
+                ty = self.build.part(ty, variant, step & PROJ_INDEX)
+                variant = NONE
+                if ty == NONE:
+                    return true
+        false
+
+    fn room_pointer(&self, b: &Body, w: u32) -> bool:
+        p := view(b, w)
+        let ty = match p.root:
+            .Local(l) => b.local_ty[usize(l)]
+            .Value(v) => b.ty[usize(v)]
+            _ => return false
+        # Steps since the buffer's `ptr`: 1 at it, 2 at its `address`.
+        let since: u32 = 0
+        for k in p.from..p.to:
+            step := b.extra[k]
+            kind := step & PROJ_KIND
+            data := self.data(ty)
+            if kind == PROJ_DEREF:
+                match data:
+                    .Ref(inner, _, _) => ty = inner
+                    _ => return false
+                since = 0
+            else if kind == PROJ_FIELD:
+                field := step & PROJ_INDEX
+                buffer := match data:
+                    .Adt(.Declared(def), _) => def == self.build.buffer_item()
+                    _ => false
+                if buffer && field == 0:
+                    since = 1
+                else:
+                    since = if since == 1: 2 else: 0
+                ty = self.build.part(ty, NONE, field)
+                if ty == NONE:
+                    # The last step may have no type of its own.
+                    return k + 1 == p.to && since != 0
+            else:
+                return false
+        since != 0
+
+    fn returns_guard(&self, def: u32) -> bool:
+        self.build.item(def).guards()
+
+    fn stream_summary(&self, _callee: &Callee) -> (bool, u64)?:
+        self.build.decline("whether a call appends")
+        .None
+
+    fn declared_write(&self, callee: &Callee) -> bool:
+        self.build.call(callee).writes
+
+    fn call_memory(&self, callee: &Callee) -> CallMemory:
+        self.build.call(callee).memory
+
+    fn facts_factory(&self, def: u32) -> bool:
+        self.build.item(def).factory()
+
+    # Folding a global's load needs its initializer's body, which the job
+    # does not hold.
+    fn fold_initializers(&self, _pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
+        for i in 0..b.len():
+            if b.tags[i] == READ || b.tags[i] == REF:
+                match view(b, b.a[i]).root:
+                    .Global(_, _) =>
+                        self.build.decline("a load of a module's initializer")
+                        return hash
+                    _ => pass
+        hash
+
+    fn ctor_payload(&self) -> u32:
+        let mut paths = self.build.paths
+        paths.symbols.intern("\$payload")
+
+impl Cleaning:
+    fn data(&self, t: u32) -> TyData:
+        self.build.pool.get(t)
