@@ -28,7 +28,7 @@ let STD: List[(string, string)] = [
     ),
     (
         "std.meta",
-        "use std.collections.list.List\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n",
+        "use std.collections.list.List\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n",
     ),
     (
         "std.error",
@@ -304,6 +304,106 @@ tests:
             ),
         ]:
             found := verdict("$HEAD$head$rest")
+            if found != says:
+                wrong.push("$what: $found")
+        assert_equal(wrong, [])
+
+    it("knows which paths skip a binding, whatever leaves the others"):
+        # `x` is bound only where `a` holds; each `rest` reads it or not.
+        skip := "binding a path may skip"
+        head := "fn stop() -> never:\n    while true: pass\n\nfn f(a: bool, b: bool, n: i32) -> i32:\n    c := a && (x := n) > 0\n"
+        guard := "fn stop() -> never:\n    while true: pass\n\nfn f(a: bool, b: bool, n: i32) -> i32:\n"
+        let mut wrong: List[string] = []
+        for (what, source, says) in [
+            # One branch leaves: the other still has the paths without `x`.
+            ("return in then", "${head}    if b:\n        return 1\n    x\n", skip),
+            ("return in else", "${head}    if b: pass\n    else:\n        return 1\n    x\n", skip),
+            (
+                "return in one arm",
+                "${head}    match n:\n        1 =>\n            return 1\n        _ => pass\n    x\n",
+                skip,
+            ),
+            (
+                "return in every arm but the reader",
+                "${head}    match n:\n        1 =>\n            return 1\n        2 =>\n            return 2\n        _ => x\n",
+                skip,
+            ),
+            # Both branches leave, inside another construct.
+            (
+                "if in if",
+                "${head}    if b:\n        if n > 1: return 1 else: return 2\n    else: pass\n    x\n",
+                skip,
+            ),
+            (
+                "if in else",
+                "${head}    if b: pass\n    else:\n        if n > 1: return 1 else: return 2\n    x\n",
+                skip,
+            ),
+            (
+                "match in match",
+                "${head}    match n:\n        1 =>\n            match b:\n                true => return 1\n                false => return 2\n        _ => x\n",
+                skip,
+            ),
+            (
+                "after match in match",
+                "${head}    match n:\n        1 =>\n            match b:\n                true =>\n                    if a: return 1 else: return 2\n                false => pass\n        _ => pass\n    x\n",
+                skip,
+            ),
+            (
+                "if in a guarded arm",
+                "${head}    match n:\n        k if k > 1 =>\n            if b: return 1 else: return 2\n        _ => x\n",
+                skip,
+            ),
+            # What leaves is a loop without `break`, or a call.
+            ("endless loop in then", "${head}    if b:\n        while true: pass\n    x\n", skip),
+            (
+                "endless loop in both",
+                "${head}    match n:\n        1 =>\n            if b:\n                while true: pass\n            else:\n                while true: pass\n        _ => x\n",
+                skip,
+            ),
+            (
+                "call in both",
+                "${head}    match n:\n        1 =>\n            if b: stop() else: stop()\n        _ => x\n",
+                skip,
+            ),
+            (
+                "break in both",
+                "${head}    while b:\n        if n > 1: break else: break\n    x\n",
+                skip,
+            ),
+            (
+                "continue in both",
+                "${head}    while b:\n        if n > 1: continue else: continue\n    x\n",
+                skip,
+            ),
+            # Only the paths that made `x` are left (`names.definite.diverging`).
+            (
+                "guard returns",
+                "${guard}    if !(a && (x := n) > 0):\n        return 0\n    x\n",
+                "taken",
+            ),
+            (
+                "guard returns in both",
+                "${guard}    if !(a && (x := n) > 0):\n        if b: return 1 else: return 2\n    x\n",
+                "taken",
+            ),
+            (
+                "guard matches",
+                "${guard}    if !(a && (x := n) > 0):\n        match n:\n            1 => return 1\n            _ => return 2\n    x\n",
+                "taken",
+            ),
+            (
+                "guard loops",
+                "${guard}    if !(a && (x := n) > 0):\n        while true: pass\n    x\n",
+                "taken",
+            ),
+            (
+                "guard calls",
+                "${guard}    if !(a && (x := n) > 0):\n        stop()\n    x\n",
+                "taken",
+            ),
+        ]:
+            found := verdict("$HEAD$source")
             if found != says:
                 wrong.push("$what: $found")
         assert_equal(wrong, [])

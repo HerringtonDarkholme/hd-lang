@@ -24,7 +24,8 @@ use std.collections.Set
 use pkg.check.args.{Formals, arguments}
 use pkg.check.default.{DEFAULT, check_defaults}
 use pkg.check.error.check_errors
-use pkg.check.facts.check_facts
+use pkg.check.facts.{check_facts, facts_of_call}
+use pkg.check.binding.let_pattern
 use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE, Proof, bounds}
 use pkg.check.caller.{caller_access, site_arg, site_param, takes_site}
 use pkg.check.carried.Carried
@@ -45,6 +46,7 @@ use pkg.check.closures.{
     wanted,
 }
 use pkg.check.conform.nonconforming
+use pkg.check.part.{FUNCTION, INITIALIZATION}
 use pkg.check.goals.settle_choice
 use pkg.check.index.{index_expr, index_place, through_index}
 use pkg.check.iterate.{for_expr, range_expr}
@@ -138,6 +140,7 @@ use pkg.syntax.kind.{
     ASSIGNMENT_STMT,
     BINDING_EXPR,
     BINDING_PATTERN,
+    SPREAD_PATTERN,
     BITWISE_AND_EXPR,
     BITWISE_OR_EXPR,
     BITWISE_XOR_EXPR,
@@ -469,6 +472,8 @@ pub struct Checked:
     pub body: Result[Body, Declined]
     ## The body's kind (`BodyKind`): a function's, or the module's `Init`.
     pub kind: u8 = 0
+    ## What it is of `def` (`check.part`).
+    pub part: u8 = FUNCTION
     # The keys the body uses and the rows it needs of the functions whose
     # rows are found with it.
     pub uses: Uses = Uses {}
@@ -595,7 +600,17 @@ pub fn check_module(
             out.push(check_one(m, def, node))
     out.sort_by_key(fn(c): c.node)
     init := out.len()
-    out.push(Checked { def: init_def, node: 0, body: init_body, kind: INIT, uses, taken })
+    out.push(
+        Checked {
+            def: init_def,
+            node: 0,
+            body: init_body,
+            kind: INIT,
+            part: INITIALIZATION,
+            uses,
+            taken,
+        },
+    )
     # A name declared twice is one definition, whose item is one of the two
     # declarations (`names.module.unique`).
     let mut times: Map[u32, usize] = {}
@@ -672,9 +687,15 @@ pub fn top_bindings(src: &Src) -> Map[string, usize]:
                 patterns.push(kids[0])
                 at = kids.last()
         for p in &patterns:
-            for t in src.tokens(*p):
-                if src.tkind(t) == .Some(IDENT):
-                    out[src.text(t)] = *stmt
+            for n in *p..src.end(*p):
+                kind := src.kind(n)
+                # A field without a pattern binds its own name.
+                short := kind == DATA_PATTERN_FIELD && src.first_child(n).is_none()
+                if kind != BINDING_PATTERN && kind != SPREAD_PATTERN && !short:
+                    continue
+                match src.direct_token(n, IDENT):
+                    .Some(t) => out[src.text(t)] = *stmt
+                    .None => pass
     out
 
 pub fn check_one(m: *Module, def: u32, node: usize) -> Checked:
@@ -1593,7 +1614,14 @@ impl Ck:
 
     # `let x = e`: the plain name, which may be assigned later.
     pub fn let_stmt(&mut self, s: usize, kids: &List[usize]) -> Result[u32, Declined]:
-        _ := self.let_parts(s, kids)?
+        annotated := kids.len() > 1 && is_type(self.src.kind(kids[1]))
+        rest := if annotated: 2usize else: 1usize
+        if self.src.kind(kids[0]) == BINDING_PATTERN && kids.len() == rest + 1:
+            _ := self.let_parts(s, kids)?
+            return .Ok(VOID)
+        let ty: u32? = if annotated: .Some(self.written_ty(kids[1])?) else: .None
+        let els: usize? = if kids.len() > rest + 1: .Some(kids[rest + 1]) else: .None
+        let_pattern(self, kids[0], ty, kids[rest], els, s)?
         .Ok(VOID)
 
     # The local that the parts `kids` of the binding statement `s` bind.
@@ -3575,12 +3603,14 @@ impl Ck:
                 (sig, attrs.call.clone())
             .Method(_, sig, _, call) => (sig, call.clone())
             _ => return .Err("call of another item")
-        # A handle's calls relate its member's type to what they write
-        # (`annot.handle.*`).
         accessor := call.intrinsic.map(fn(k): self.names.text(k))
             .filter(fn(k: &string): *k == "caller_location" || *k == "caller_args")
-        if self.names.module_of(c.def) == "std.meta" && accessor.is_none():
-            return .Err("call of a structure's handle")
+        if self.names.module_of(c.def) == "std.meta":
+            # A handle's `fact` relates its member's type to the fact's
+            # (`annot.handle.fact.typed`), and what a template walks,
+            # describes or builds is read again where a type opts in.
+            if self.names.text(item.name) == "fact" || c.owner == self.names.known.structure:
+                return .Err("call of a structure's handle")
         if c.def == self.names.item("std.task", "race"):
             if args.is_empty():
                 return .Err("race of no tasks")
@@ -3611,6 +3641,10 @@ impl Ck:
                     if !c.written.is_empty():
                         return .Err("type arguments of a join")
                     return join_tasks(self, args, n)
+                if key == "facts_of":
+                    if !c.written.is_empty():
+                        return .Err("form of `facts_of`")
+                    return facts_of_call(self, args, n)
                 if key != "box" && accessor.is_none() && !self.plain_intrinsic(c.def, key):
                     return .Err("call of an intrinsic")
                 key == "box"

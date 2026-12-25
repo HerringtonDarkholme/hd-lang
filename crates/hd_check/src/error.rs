@@ -35,6 +35,7 @@ use hd_types::solver::TraitRef;
 use hd_types::{ParamRef, RowId, Ty, TyData, TyList};
 
 use crate::body::{BodyCx, Ck, ExpectPosition, is_out_of_fuel, new_ck, too_complex};
+use crate::ported::Part;
 
 /// The error type a body is generated for.
 pub(crate) struct Target<'s, 't> {
@@ -101,7 +102,15 @@ pub fn error_bodies(
         let Some(sig) = cx.lookup.item(method).and_then(|i| i.sig()).cloned() else {
             continue;
         };
-        out.push(target.body(cx, g, def, method, &sig, diags)?);
+        let part = match g {
+            Generated::Display => Part::ErrorMessage,
+            Generated::Error => Part::ErrorCause,
+            Generated::From { .. } => Part::ErrorFrom,
+        };
+        out.push(match crate::ported::generated(cx, method, part)? {
+            Some(body) => body,
+            None => target.body(cx, g, def, method, &sig, diags)?,
+        });
     }
     Ok(out)
 }
