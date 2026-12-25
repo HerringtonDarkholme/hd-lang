@@ -537,7 +537,7 @@ fn plain(code: fn() -> i32) -> i32:
                 (
                     "fn.crossing.once",
                     "fn f(code: fn() -> i32 + Wire) -> i32:\n    a := code()\n    a + code()\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "fn.crossing.once",
@@ -547,12 +547,12 @@ fn plain(code: fn() -> i32) -> i32:
                 (
                     "fn.crossing.once",
                     "fn f(code: fn() -> void + Send, c: bool) -> void:\n    while c:\n        code()\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "fn.crossing.once",
                     "fn f(code: fn() -> i32 + Wire) -> i32:\n    a := code()\n    a + wire(code)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "fn.crossing.parameter.uses",
@@ -583,12 +583,12 @@ fn plain(code: fn() -> i32) -> i32:
                 (
                     "fn.crossing.mode.move",
                     "fn f[T < Send & Wire & 'static](p: Image[T]) -> i32:\n    n := send(fn() -> i32: p.width)\n    n + p.width\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "fn.crossing.mode.move",
                     "fn f[T < Send & Wire & 'static](p: Image[T]) -> i32:\n    n := wire(fn() -> i32: p.width)\n    n + p.width\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "fn.crossing.mode.copy",
@@ -608,7 +608,7 @@ fn plain(code: fn() -> i32) -> i32:
                 (
                     "fn.crossing.move-out",
                     "fn f[T < Send & Wire & 'static](p: Image[T]) -> (Image[T], Image[T]):\n    send(fn() -> (Image[T], Image[T]): (p, p))\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
             ],
         )
@@ -655,12 +655,12 @@ fn plain(code: fn() -> i32) -> i32:
                 (
                     "ref.frozen.write",
                     "${head}fn f(q: Image[i32]) -> i32:\n    let mut p = q\n    let mut s = Scope { first: &q.width }\n    at := &p.width\n    s.spawn(fn() -> i32: *at)\n    p.width = 9\n    s.spawn(fn() -> i32: 0)\n    p.width\n",
-                    "conflicting use of a borrowed place",
+                    "conflicting-access: conflicting use of a borrowed place",
                 ),
                 (
                     "ref.frozen.no-lifetime",
                     "fn f(p: Image[i32]) -> i32:\n    at := &p.width\n    send(fn() -> i32: *at)\n",
-                    "capture of a local reference",
+                    "local-reference-escapes: capture of a local reference",
                 ),
             ],
         )

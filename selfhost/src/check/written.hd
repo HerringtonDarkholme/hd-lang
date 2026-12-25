@@ -20,7 +20,7 @@ use pkg.resolve.state.STATIC_LIFETIME
 use pkg.types.answer.{Answer, NO_PROOF}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, POISON, TYPE_DEPTH, is_float}
+use pkg.types.pool.{EMPTY_LIST, NEVER, POISON, TYPE_DEPTH, is_float}
 
 ## Written arguments against their bounds: each argument's position, the
 ## argument, and one bound of its parameter.
@@ -65,7 +65,9 @@ pub fn goals_of(h: &mut Heads, def: u32, self_ty: u32?, args: &List[u32]) -> Goa
 ## proof past the depth limit (`trait.bound.depth.limit`), or a header that
 ## needs too much work (`fn.limit.complexity.error`).
 pub fn ask(h: &mut Heads, t: u32, bound: u32, slot: u32) -> Answer?:
-    if h.too_complex:
+    # There is no value of type `never`, so it breaks no bound
+    # (`types.never`).
+    if h.too_complex || t == NEVER:
         return .None
     let (trait_, args) = h.names.pool.trait_value(bound)?
     if h.names.pool.has_poison(t) || h.names.pool.has_poison(args):
@@ -251,7 +253,12 @@ fn walk(h: &mut Heads, first: Step) -> void:
                 t = of
                 slot = to
         pool := &h.names.pool
-        closed := !(pool.has_param(t) || pool.has_infer(t) || pool.has_assoc(t) || pool.has_opaque(t))
+        closed := !(
+            pool.has_param(t)
+            || pool.has_infer(t)
+            || pool.has_assoc(t)
+            || pool.has_opaque(t)
+        )
         # No environment changes a closed type's answer.
         env := if closed: NONE else: h.bounds.env_key()
         if h.clean.contains(&(t, env)):
@@ -371,14 +378,24 @@ pub fn check_defaults(h: &mut Heads, generics: &List[Generic]) -> void:
                         message := "the default ${h.show(d)} does not implement ${h.show(*b)}$note"
                         h.report(0, "unsatisfied-trait-bound", message)
                         break
-                    # Its lifetimes are to meet the proof's.
-                    .Some(.Holds(p, _, _)) if p != NO_PROOF && borrows(h, d, &g.default_lifetimes) =>
+                    # The default itself is to be `'static`.
+                    .Some(.Holds(p, .Builtin(_), _)) if (
+                        p != NO_PROOF
+                        && borrows(h, d, &g.default_lifetimes)
+                    ) =>
                         h.report(
                             0,
                             "local-reference-escapes",
                             "the default ${h.show(d)} does not outlive the lifetime required by its bound",
                         )
                         break
+                    # An implementation asks it of one part of the default,
+                    # and the port does not follow which one.
+                    .Some(.Holds(p, _, _)) if (
+                        p != NO_PROOF
+                        && borrows(h, d, &g.default_lifetimes)
+                    ) =>
+                        h.leave("local-reference-escapes: a default proved for a lifetime")
                     _ => pass
 
 # Whether the type `t` holds a local reference whose written lifetime, in
@@ -406,6 +423,9 @@ fn containment(h: &mut Heads, t: u32, slot: u32) -> void:
     let mut todo = [(t, false)]
     while true:
         let .Some((raw, leave)) = todo.pop() else:
+            # No type met leads back to itself, whatever type leads to it.
+            for of in &done:
+                _ := h.whole.insert(*of)
             return
         if leave:
             match path.pop():
@@ -415,7 +435,7 @@ fn containment(h: &mut Heads, t: u32, slot: u32) -> void:
                 .None => pass
             _ := done.insert(raw)
             continue
-        if done.contains(&raw):
+        if done.contains(&raw) || h.whole.contains(&raw):
             continue
         let at = raw
         if h.names.pool.has_assoc(raw):

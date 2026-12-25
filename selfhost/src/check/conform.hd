@@ -90,9 +90,9 @@ pub fn is_remote(u: &mut Unit, trait_def: u32) -> bool?:
                 _ => return .None
     .Some(false)
 
-# Whether `t` mentions the parameter `index` of `owner`. Cost: each type
-# in `t` once.
-fn mentions(pool: &Pool, t: u32, owner: u32, index: u16) -> bool:
+## Whether `t` mentions the parameter `index` of `owner`. Cost: each type
+## in `t` once.
+pub fn mentions(pool: &Pool, t: u32, owner: u32, index: u16) -> bool:
     let mut work = [t]
     let mut seen: Set[u32] = Set::new()
     while true:

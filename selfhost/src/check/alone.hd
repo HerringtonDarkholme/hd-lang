@@ -1,12 +1,13 @@
 ## Checks a module on its own, for the checker's tests.
 use std.testing.{assert, assert_equal}
 use pkg.check.body.{Checked, check_module}
+use pkg.check.header.unit_errors
 use pkg.check.view.from_store
 use pkg.resolve.iface.{IfaceOut, write_iface}
 use pkg.resolve.names.Names
 use pkg.types.wire.writer
 use pkg.resolve.src.Src
-use pkg.resolve.unit.build_unit
+use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.uses.UseRoots
 use pkg.resolve.world.{Answers, Iface, ModIn, UnitIn, decode_iface, new_store}
 use pkg.tir.view as tir_view
@@ -74,18 +75,17 @@ fn read_back(names: *mut Names, out: IfaceOut?) -> Iface:
     w.hash(iface.deep)
     decode_iface(names, w.bytes).expect("the interface of std is malformed")
 
-## Every body of the module `source` over the few declarations of [`STD`],
-## by its path and kind: its text (`tir.view`), or why it was declined.
-## `home` is the module's path; one in `std` may use what only std may.
-pub fn with_std(source: string, home: string = "app") -> Map[string, string]:
+# The module `source`, whose path is `home`, resolved over the few declarations
+# of [`STD`], and what resolving it reports.
+fn over_std(source: string, home: string) -> (UnitIn, UnitOut):
     store := new_store()
-    let mut out: Map[string, string] = {}
     for path in ["std", home]:
         given := if path == "std": STD.clone() else: [(path, source)]
         let mut mods: List[ModIn] = []
         let mut answers = Answers {}
         for (at, text) in &given:
             src := box(Src::new(0, text.bytes().collect()))
+            assert(path == "std" || src.broken.is_empty(), reason="a syntax error in $text")
             pkg := path.split(".").next().unwrap_or(path)
             roots := UseRoots { pkg, base: pkg, floor: pkg }
             mods.push(ModIn { path: at, with_tests: false, src, roots })
@@ -98,28 +98,54 @@ pub fn with_std(source: string, home: string = "app") -> Map[string, string]:
         answers.iface["std"] = true
         let mut unit = UnitIn { path, mods, answers }
         built := build_unit(&mut unit, store)
-        assert_equal([for d in &built.diags.rows => d.code], [])
-        assert_equal([for d in &built.use_diags.rows => d.message], [])
         if path == "std":
+            assert_equal([for d in &built.diags.rows => d.code], [])
             r := built.unit.r
             iface := write_iface(&unit, &built, &mut r.world, store)
             store.add(path, read_back(store.names, iface))
             continue
         built.unit.r.world.live = .Some(from_store(store))
-        names := store.names
-        for c in check_module(
-            built.unit,
-            unit.mods[0].src,
-            built.scopes[0].scope,
-            path,
-            &built.heads[0],
-        ):
-            text := match &c.body:
-                .Ok(b) =>
-                    bytes := write_body(b, &names.pool, &names.paths).unwrap_or([])
-                    tir_view.read(bytes)
-                .Err(why) => why
-            out["${names.path(c.def)} ${c.kind}"] = text
+        return (unit, built)
+    panic("no module is checked")
+
+## The errors of the module `source` that belong to no body, over the few
+## declarations of [`STD`], each as `CODE LINE MESSAGE`, then what the port
+## could not tell; and the types walked.
+pub fn declarations(source: string) -> (List[string], usize):
+    let (unit, built) = over_std(source, "app")
+    assert_equal([for d in &built.diags.rows => d.message], [])
+    src := unit.mods[0].src
+    found := unit_errors(&built, &unit.mods)
+    let mut out: List[string] = []
+    for d in &found[0].rows:
+        line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
+        out.push("${d.code} $line ${d.message}")
+    for why in &found[0].left:
+        out.push("left $why")
+    (out, found[0].work)
+
+## Every body of the module `source` over the few declarations of [`STD`],
+## by its path and kind: its text (`tir.view`), or why it was declined.
+## `home` is the module's path; one in `std` may use what only std may.
+pub fn with_std(source: string, home: string = "app") -> Map[string, string]:
+    let mut out: Map[string, string] = {}
+    let (unit, built) = over_std(source, home)
+    assert_equal([for d in &built.diags.rows => d.code], [])
+    assert_equal([for d in &built.use_diags.rows => d.message], [])
+    names := built.unit.names
+    for c in check_module(
+        built.unit,
+        unit.mods[0].src,
+        built.scopes[0].scope,
+        home,
+        &built.heads[0],
+    ):
+        text := match &c.body:
+            .Ok(b) =>
+                bytes := write_body(b, &names.pool, &names.paths).unwrap_or([])
+                tir_view.read(bytes)
+            .Err(why) => why
+        out["${names.path(c.def)} ${c.kind}"] = text
     out
 
 ## `bodies` without the module's initialization and default values.
