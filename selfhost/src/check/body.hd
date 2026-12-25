@@ -972,7 +972,10 @@ pub fn checked_module(
             registers = [for s in &stmts if registers_case(m, *s) => *s]
             stmts.retain(fn(s): !registers.contains(&*s))
         if at.with_tests:
-            registers.extend(block_statements(m, tests_items(src)))
+            # A second block is an error of its own (`grammar.tests.once`).
+            for block in tests_block(src):
+                items := [for n in tests_items(src) if src.span(n).lo < block.hi => n]
+                registers.extend(block_statements(m, items))
     m.reads.bodies = Bodies::new(src, &first)
     let mut starts: List[usize] = []
     let mut uses = Uses {}

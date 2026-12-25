@@ -131,10 +131,14 @@ fn take(m: &Module, def: u32, key: u32, only: u32?, f: &mut Facts) -> void:
     let .Impl(data) = &item.data else:
         f.dispatch.push(key)
         return
-    for (name, method) in &data.methods:
-        if only.is_none() || only == .Some(name):
-            f.calls.push(method)
     names := m.u.names
+    # A method that the trait fills has its body there, and one of another
+    # module may call each method of the implementation.
+    filled := !data.methods.any(fn(x: &(u32, u32)): only == .Some(x._0))
+    outside := names.module_node(data.trait_def) != names.module(m.path)
+    for (name, method) in &data.methods:
+        if only.is_none() || only == .Some(name) || filled && outside:
+            f.calls.push(method)
     written := data.kind == WRITTEN || data.kind == ERROR_IMPL
     own := names.module_node(def) == names.module(m.path)
     if written && (own || item.generics.is_empty()):
@@ -299,6 +303,17 @@ tests:
             "a := g()\n\nfn g() -> i32:\n    1\n\nfn f() -> i32:\n    a + f()\n",
         ]:
             assert_equal(late(source), "", reason=source)
+
+    it("follows what a filled method of another module calls"):
+        # `module.init.definite.implicit`
+        say := "pub trait Say:\n    fn say(&self) -> i32\n    fn twice(&self) -> i32:\n        self.say() + self.say()\n"
+        for (value, wrong) in [("late", true), ("1", false)]:
+            source := "use std.ops.Say\n\nfirst := Tag { n: 1 }.twice()\nlate := two()\n\nfn two() -> i32:\n    2\n\nstruct Tag:\n    n: i32\n\nimpl Say for Tag:\n    fn say(&self) -> i32:\n        $value\n"
+            want := if wrong:
+                "3:1 top-level-read-before-initialization: this statement reads `late` before its initialization"
+            else:
+                ""
+            assert_equal(placed_errors([("std.ops", say)], "", source), want, reason=value)
 
     it("follows each implementation that a call may take"):
         # `module.init.definite.dispatch`, `module.init.definite.implicit`

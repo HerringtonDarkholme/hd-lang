@@ -1,0 +1,484 @@
+## Generic calls that lead a type parameter back to itself inside a larger
+## type (`types.generic.polymorphic-recursion`), a port of
+## `crates/hd_check/src/inst_cycles.rs`: the instantiations along such a cycle
+## never end, whatever the parameter's layout is.
+##
+## The graph's nodes are type parameters, each as one function's body sees it:
+## a parameter of an implementation is a node per method. A call in the body
+## of `f` whose callee `g` is fixed passes an argument `A` for each parameter
+## `Q` of `g`: every parameter `P` of `f` that `A` holds gives an edge
+## `P -> Q`, which grows when `A` is not `P` itself. A growing edge with both
+## ends in one component is on such a cycle, as in Go's check for them.
+##
+## A callee is fixed when the call names a function, a method or a generic
+## local function, or when the check selected the implementation. A call
+## through a bound or a trait value adds no edge, and neither does a parameter
+## in a projection, whose size the implementation decides: such a cycle ends
+## at the limit of the depth (`types.generic.instantiation-depth.error`).
+##
+## The calls of a cycle are in one unit. The modules of a unit are not always
+## checked in one run, so each gives its [`Part`], and [`growing`] judges them
+## together.
+##
+## Cost: one pass over the bodies, one visit of each type that a call passes
+## and that holds a parameter, and a walk over the edges. Each error is written
+## with the shortest cycle through its call, one more walk.
+use std.collections.Set
+use pkg.check.body.Checked
+use pkg.resolve.scc.components
+use pkg.resolve.show.show_ty
+use pkg.resolve.src.{Span, Src}
+use pkg.resolve.state.Unit
+use pkg.tir.body.{Body, CHOICE_IMPL, is_call}
+use pkg.tir.tag.CLOSURE
+use pkg.types.intern.NONE
+use pkg.types.matching.matcher
+use pkg.types.pool.{EMPTY_LIST, Pool}
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+## The code of the error.
+pub let CODE: string = "instantiation-too-deep"
+
+# A type parameter: the item that declares it, and its index.
+type Param = (u32, u16)
+
+## A call whose argument holds a parameter: the parameter's node, the callee's,
+## and which of [`Part.calls`] it is, `NONE` when it does not grow.
+@derive(Eq, Clone, Debug)
+struct Edge:
+    from: u32
+    to: u32
+    call: u32
+
+## What the bodies of one module give the graph.
+@derive(Eq, Clone, Debug)
+pub struct Part:
+    # The name of each function that the nodes are of.
+    names: List[string] = []
+    # Each node's function, and what the node is called in every module.
+    nodes: List[(u32, string)] = []
+    edges: List[Edge] = []
+    ## Each call that passes a larger type: where it is, and what it passes.
+    pub calls: List[(Span, string)] = []
+
+## The part of a module that passes no parameter on.
+pub fn no_part() -> Part:
+    Part {}
+
+impl Part:
+    ## Whether some call of the module passes a parameter on.
+    pub fn has_edges(&self) -> bool:
+        !self.edges.is_empty()
+
+struct Reading:
+    u: *mut Unit
+    src: *Src
+    out: Part
+    functions: Map[u32, u32]
+    nodes: Map[(u32, Param), u32]
+    # The parameters that each type read so far holds.
+    held: Map[u32, List[Param]]
+
+## The part of the module `src` of the unit `u`, whose bodies are `bodies`.
+pub fn part_of(u: *mut Unit, src: *Src, bodies: &List[Checked]) -> Part:
+    let mut reading = Reading { u, src, out: Part {}, functions: {}, nodes: {}, held: {} }
+    for c in bodies:
+        match &c.body:
+            .Ok(body) => reading.body(body)
+            # It reports its errors first.
+            .Err(_) => pass
+    reading.out
+
+impl Reading:
+    fn body(&mut self, b: &Body) -> void:
+        for i in 0..b.len():
+            let (callee, slots) = match self.passed(b, i):
+                .Some(found) => found
+                .None => continue
+            node := b.syn[i]
+            if node == NONE:
+                continue
+            for (to, arg) in &slots:
+                let mut call = NONE
+                for from in self.params_in(arg):
+                    grows := bare(&self.u.names.pool, arg) != .Some(from)
+                    if grows:
+                        call = self.call(usize(node), arg, to, from)
+                    edge := Edge {
+                        from: self.node(b.item, from),
+                        to: self.node(callee, to),
+                        call: if grows: call else: NONE
+                    }
+                    self.out.edges.push(edge)
+
+    # The callee of instruction `i` when it is fixed, and the argument for each
+    # of its parameters; `.None` where no argument holds a parameter.
+    fn passed(&self, b: &Body, i: usize) -> (u32, List[(Param, u32)])?:
+        tag := b.tags[i]
+        if tag == CLOSURE && b.is_instantiation(i):
+            # The parameters of a local function are its body's.
+            row := b.record(b.b[i])
+            return .Some((b.item, slots_of(&self.u.names.pool, b.item, row[2], row[3])))
+        if !is_call(tag):
+            return .None
+        match b.callee(i)?:
+            .Item(def, targs) =>
+                if !holds(&self.u.names.pool, targs):
+                    return .None
+                let (owner, n) = self.owner(def)
+                given := self.u.names.pool.list_items(targs)
+                slots := [for (k, a) in given.iter().enumerate() => (
+                    if k < n: (owner, u16(k)) else: (def, u16(k - n)),
+                    *a,
+                )]
+                .Some((def, slots))
+            .TraitMethod(trait_, method, self_ty, targs, choice, value) =>
+                pool := &self.u.names.pool
+                if choice != CHOICE_IMPL || !(pool.has_param(self_ty) || holds(pool, targs)):
+                    return .None
+                self.selected(trait_, method, value, self_ty, targs)
+
+    # What owns the first parameters of `def`, and how many it has: a method's
+    # implementation or type, or its trait, whose `Self` is the first.
+    fn owner(&self, def: u32) -> (u32, usize):
+        let .Some(item) = self.u.item(def) else:
+            return (def, 0)
+        let .Method(owner, _, _, _) = &item.data else:
+            return (def, 0)
+        let .Some(o) = self.u.item(owner) else:
+            return (def, 0)
+        match &o.data:
+            .Impl(_) => (owner, o.generics.len())
+            .Struct(_, _) => (owner, o.generics.len())
+            .Enum(_, _, _) => (owner, o.generics.len())
+            .Trait(_) => (owner, o.generics.len() + 1)
+            _ => (def, 0)
+
+    # The method of the implementation `imp` that a call of `method` runs, and
+    # its parameters: those of the implementation that its head fixes, then the
+    # method's own.
+    fn selected(
+        &self,
+        trait_: u32,
+        method: u32,
+        imp: u32,
+        self_ty: u32,
+        targs: u32,
+    ) -> (u32, List[(Param, u32)])?:
+        name := self.u.item(method)?.name
+        item := self.u.item(imp)?
+        let .Impl(data) = &item.data else:
+            return .None
+        let (_, to) = data.methods.iter().find(fn(m): m._0 == name)?
+        n := self.u.item(trait_)?.generics.len()
+        pool := &mut self.u.names.pool
+        given := pool.list_items(targs)
+        let mut m = matcher(imp)
+        _ := m.ty(pool, data.self_ty, self_ty)
+        for (k, head) in pool.list_items(data.trait_args).iter().enumerate():
+            if k < given.len():
+                _ := m.ty(pool, *head, given[k])
+        let mut slots: List[(Param, u32)] = []
+        for (k, bound) in m.binds.iter().enumerate():
+            for t in *bound:
+                slots.push(((imp, u16(k)), t))
+        for k in n..given.len():
+            slots.push(((to, u16(k - n)), given[k]))
+        .Some((to, slots))
+
+    fn node(&mut self, function: u32, p: Param) -> u32:
+        for k in self.nodes.get(&(function, p)).copied():
+            return k
+        names := self.u.names
+        next := u32(self.out.names.len())
+        f := *self.functions.get_or_insert(function, next)
+        if f == next:
+            self.out.names.push(names.display_name(function))
+        k := u32(self.out.nodes.len())
+        let (owner, index) = p
+        key := "${names.path(function)} ${names.path(owner)} $index"
+        self.out.nodes.push((f, key))
+        self.nodes[(function, p)] = k
+        k
+
+    # The call at `node`, which passes `arg`, a type that holds `from`, for the
+    # parameter `to`.
+    fn call(&mut self, node: usize, arg: u32, to: Param, from: Param) -> u32:
+        names := self.u.names
+        shown := show_ty(names, arg)
+        message := "this call passes `$shown` for `${names.param_name(to._0, to._1)}`, a larger type that holds `${names.param_name(from._0, from._1)}`, around the generic call cycle"
+        self.out.calls.push((self.src.span(node), message))
+        u32(self.out.calls.len() - 1)
+
+    # The parameters that `t` holds outside projections, each once and in order.
+    # What an earlier argument held is known: `wrap(wrap(x))` passes a type
+    # that holds the one before it.
+    fn params_in(&mut self, t: u32) -> List[Param]:
+        for known in self.held.get(&t):
+            return known.clone()
+        pool := &self.u.names.pool
+        let mut out: Set[Param] = Set::new()
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [t]
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            if !pool.has_param(at) || !seen.insert(at):
+                continue
+            match self.held.get(&at):
+                .Some(known) =>
+                    out.extend(known.clone())
+                    continue
+                .None => pass
+            let row: u32? = .None
+            match pool.get(at):
+                .Param(owner, index) =>
+                    _ := out.insert((owner, index))
+                    continue
+                .Assoc(_, _, _, _) => continue
+                .Row(r) => row = .Some(r)
+                .Context(r) => row = .Some(r)
+                .Fn(_, _, r, _, _, _) => row = .Some(r)
+                _ => pass
+            for r in row:
+                for p in &pool.row_data(r).params:
+                    _ := out.insert((p.owner, p.index))
+            pool.children(at, &mut work)
+        let mut found: List[Param] = out.into_iter().collect()
+        found.sort()
+        self.held[t] = found.clone()
+        found
+
+# Whether one of the types of the list `l` holds a parameter.
+fn holds(pool: &Pool, l: u32) -> bool:
+    l != EMPTY_LIST && pool.list_items(l).any(fn(t: &u32): pool.has_param(*t))
+
+fn slots_of(pool: &Pool, owner: u32, first: u32, args: u32) -> List[(Param, u32)]:
+    [for (k, a) in pool.list_items(args).iter().enumerate() => ((owner, u16(usize(first) + k)), *a)]
+
+# The parameter that `t` is and nothing more: a type's, or a row's alone.
+fn bare(pool: &Pool, t: u32) -> Param?:
+    match pool.get(t):
+        .Param(owner, index) => .Some((owner, index))
+        .Row(r) =>
+            row := pool.row_data(r)
+            if row.keys.is_empty() && row.params.len() == 1:
+                .Some((row.params[0].owner, row.params[0].index))
+            else:
+                .None
+        _ => .None
+
+## An error of the joined parts: the number of its part, that of its call there,
+## and what is wrong.
+pub type Finding = (usize, usize, string)
+
+## The calls of the parts `parts` of a unit that a cycle makes grow without
+## end, each once.
+pub fn growing(parts: &List[Part]) -> List[Finding]:
+    if parts.all(fn(p: &Part): p.calls.is_empty()):
+        return []
+    # One number for each node, whichever parts have it.
+    let mut ids: Map[string, usize] = {}
+    let mut names: List[string] = []
+    # Each edge: its ends, its part and its call there.
+    let mut edges: List[(usize, usize, usize, u32)] = []
+    for (k, part) in parts.iter().enumerate():
+        let mut at: List[usize] = []
+        for (f, key) in &part.nodes:
+            next := names.len()
+            id := *ids.get_or_insert(key, next)
+            if id == next:
+                names.push(part.names[usize(f)])
+            at.push(id)
+        for e in &part.edges:
+            edges.push((at[usize(e.from)], at[usize(e.to)], k, e.call))
+    let mut after: List[List[usize]] = [for _ in &names => []]
+    let mut to: List[List[usize]] = [for _ in &names => []]
+    for (k, e) in edges.iter().enumerate():
+        after[e._0].push(k)
+        to[e._0].push(e._1)
+    let mut component: List[usize] = [for _ in &names => 0]
+    for (k, nodes) in components(&to).iter().enumerate():
+        for v in nodes:
+            component[*v] = k
+    let mut seen: Set[(usize, u32, u32)] = Set::new()
+    let mut out: List[Finding] = []
+    for e in &edges:
+        let (from, end, k, call) = *e
+        if call == NONE || component[from] != component[end]:
+            continue
+        let (span, message) = &parts[k].calls[usize(call)]
+        if !seen.insert((k, span.lo, span.hi)):
+            continue
+        let mut cycle = [names[from], names[end]]
+        for step in path(&edges, &after, end, from):
+            cycle.push(names[edges[step]._1])
+        whole := cycle.join(" -> ")
+        out.push((k, usize(call), "$message `$whole`: its instantiations grow without end"))
+    out.sort_by_key(fn(x): (x._0, parts[x._0].calls[x._1]._0.lo))
+    out
+
+# The edges of a shortest path from node `from` to node `to`.
+fn path(
+    edges: &List[(usize, usize, usize, u32)],
+    after: &List[List[usize]],
+    from: usize,
+    to: usize,
+) -> List[usize]:
+    let mut via: Map[usize, usize] = {}
+    let mut queue = [from]
+    let next: usize = 0
+    while next < queue.len() && queue[next] != to:
+        for e in &after[queue[next]]:
+            w := edges[*e]._1
+            if w != from && !via.contains_key(&w):
+                via[w] = *e
+                queue.push(w)
+        next += 1
+    let mut out: List[usize] = []
+    let at = to
+    while at != from:
+        let .Some(e) = via.get(&at).copied() else:
+            break
+        out.push(e)
+        at = edges[e]._0
+    out.reverse()
+    out
+
+## Writes the part `p`, but for where its calls are: the reader keeps that.
+pub fn write_part(p: &Part, w: &mut Writer) -> void:
+    w.len(p.names.len())
+    for name in &p.names:
+        w.str(*name)
+    w.len(p.nodes.len())
+    for (f, key) in &p.nodes:
+        w.u32(f)
+        w.str(key)
+    w.len(p.edges.len())
+    for e in &p.edges:
+        for x in [e.from, e.to, e.call]:
+            w.u32(x)
+    w.len(p.calls.len())
+    for (_, message) in &p.calls:
+        w.str(message)
+
+## Reads what [`write_part`] wrote. Each call is at its own number.
+pub fn read_part(r: &mut Reader) -> Part:
+    let mut out = Part {}
+    for _ in 0..r.count():
+        out.names.push(r.str())
+    for _ in 0..r.count():
+        f := r.u32()
+        out.nodes.push((f, r.str()))
+    for _ in 0..r.count():
+        from := r.u32()
+        to := r.u32()
+        out.edges.push(Edge { from, to, call: r.u32() })
+    for k in 0..r.count():
+        out.calls.push((Span { file: 0, lo: u32(k), hi: u32(k) }, r.str()))
+    out
+
+## The first bytes of a job that asks which calls of a unit grow.
+let JOB: string = "cycles\n"
+
+## Whether `job` is one for [`cycles`].
+pub fn asks_cycles(job: &List[u8]) -> bool:
+    job.starts_with(&JOB.to_utf8())
+
+## Does the job `job`: after its first line a count, and for each module of a
+## unit a blob, what [`write_part`] gave. The answer is a count, and for each
+## call that grows without end the module's number, the call's there, and what
+## is wrong.
+pub fn cycles(job: &List[u8]) -> List[u8]:
+    let mut r = reader(job.slice(JOB.len(), job.len()))
+    let mut parts: List[Part] = []
+    for _ in 0..r.count():
+        parts.push(read_part(&mut reader(r.blob())))
+    found := growing(&parts)
+    let mut out = writer()
+    out.len(found.len())
+    for (part, call, message) in &found:
+        out.len(part)
+        out.len(call)
+        out.str(message)
+    out.bytes
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.std_bodies
+
+    fn part(source: string) -> Part:
+        let (u, bodies) = std_bodies(source)
+        part_of(u, box(Src::new(0, source.bytes().collect())), &bodies)
+
+    # The errors of `source`, each with its line.
+    fn judge(cases: List[(string, List[string])]) -> void:
+        for (source, want) in cases:
+            p := part(source)
+            got := [for (_, call, message) in growing(
+                &[p.clone()],
+            ) => "${source.slice(0, usize(p.calls[call]._0.lo)).split("\n").count()} $message"]
+            assert_equal(got, want, reason=source)
+
+    fn grows(line: usize, arg: string, slot: string, held: string, cycle: string) -> string:
+        "$line this call passes `$arg` for `$slot`, a larger type that holds `$held`, around the generic call cycle `$cycle`: its instantiations grow without end"
+
+    it(
+        "finds each call that grows a parameter around a cycle (types.generic.polymorphic-recursion)",
+    ):
+        judge(
+            [
+                (
+                    "fn wrap[T](x: T, n: i32) -> i32:\n    if n == 0: 0 else: wrap((x, 1), n)\n",
+                    [grows(2, "(T, usize)", "T", "T", "wrap -> wrap")],
+                ),
+                # The parameter comes back as it was.
+                ("fn same[T](x: T, n: i32) -> i32:\n    if n == 0: 0 else: same(x, n)\n", []),
+                # A larger one that does not come back.
+                (
+                    "fn end[T](x: T) -> i32: 1\n\nfn once[T](x: T, n: i32) -> i32:\n    end((x, n))\n",
+                    [],
+                ),
+                (
+                    "fn even[T](x: T, n: i32) -> i32:\n    if n == 0: 0 else: odd(x, n)\n\nfn odd[T](x: T, n: i32) -> i32:\n    if n == 0: 1 else: even(.Some(x), n)\n",
+                    [grows(5, "T?", "T", "T", "odd -> even -> odd")],
+                ),
+                # A method's parameters are its implementation's.
+                (
+                    "struct Box[T]:\n    x: T\n\nimpl[T] Box[T]:\n    fn dig(self) -> i32:\n        Box { x: Box { x: self.x } }.dig()\n",
+                    [grows(6, "Box[T]", "T", "T", "dig -> dig")],
+                ),
+                (
+                    "struct Box[T]:\n    x: T\n\ntrait Dig:\n    fn dig(self) -> i32\n\nimpl[T] Dig for Box[T]:\n    fn dig(self) -> i32:\n        Box { x: Box { x: self.x } }.dig()\n",
+                    [grows(9, "Box[T]", "T", "T", "dig -> dig")],
+                ),
+                # A local function's are its body's.
+                (
+                    "fn outer() -> i32:\n    fn grow[T](x: T, n: i32) -> i32:\n        if n == 0: 0 else: grow((x, 1), n)\n    grow(1, 2)\n",
+                    [grows(3, "(T, usize)", "T", "T", "outer -> outer")],
+                ),
+            ],
+        )
+
+    it("finds a cycle through the parts of two modules"):
+        whole := part(
+            "fn even[T](x: T, n: i32) -> i32:\n    if n == 0: 0 else: odd(x, n)\n\nfn odd[T](x: T, n: i32) -> i32:\n    if n == 0: 1 else: even(.Some(x), n)\n",
+        )
+        let mut parts: List[Part] = []
+        let mut job = writer()
+        job.bytes = JOB.to_utf8()
+        job.len(whole.edges.len())
+        for e in &whole.edges:
+            let mut w = writer()
+            let mut one = whole.clone()
+            one.edges = [e.clone()]
+            write_part(&one, &mut w)
+            job.blob(&w.bytes)
+            let mut r = reader(w.bytes)
+            parts.push(read_part(&mut r))
+            assert_equal(r.at_end(), true)
+        assert_equal([for (k, call, _) in growing(&parts) => (k, call)], [(1, 0)])
+        assert_equal(growing(&[parts[0].clone()]), [])
+        assert_equal(asks_cycles(&job.bytes), true)
+        let mut r = reader(cycles(&job.bytes))
+        assert_equal((r.count(), r.u32(), r.u32()), (1, 1, 0))
