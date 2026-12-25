@@ -1,0 +1,96 @@
+## What the tests of [`shim`] and of the type facts build: a layout context
+## over a few hand-made types.
+use pkg.emit.layout.{Cx, DROP, ENUM, NEWTYPE, new_cx, new_env}
+use pkg.layout.answers.STRUCT
+use pkg.layout.shims.{Request, Way, shim}
+use pkg.tir.body.Body
+use pkg.tir.tag.{BLOCK, CALL, READ, REF, RELEASE, RETAIN, SWITCH_TAG}
+use pkg.types.pool.{STRING, TyData, new_pool}
+
+pub fn cx(wasm64: bool) -> Cx:
+    new_cx(new_pool(), new_env(), wasm64)
+
+pub fn tuple(cx: &mut Cx, tys: &List[u32]) -> u32:
+    args := cx.pool.list(tys)
+    t := cx.pool.intern_ty(&.Adt(.Product(false), args))
+    cx.env.add(t, t, 0, [], tys.clone())
+    t
+
+fn declared(cx: &mut Cx, def: u32) -> u32:
+    args := cx.pool.list(&[])
+    cx.pool.intern_ty(&.Adt(.Declared(def), args))
+
+pub fn enum_of(cx: &mut Cx, def: u32, variants: List[List[u32]]) -> u32:
+    t := declared(cx, def)
+    cx.env.add(t, t, ENUM, variants, [])
+    t
+
+pub fn newtype(cx: &mut Cx, def: u32, base: u32) -> u32:
+    t := declared(cx, def)
+    cx.env.add(t, cx.strip(base), NEWTYPE, [], [base])
+    t
+
+pub fn dropped(cx: &mut Cx, def: u32, fields: List[u32]) -> u32:
+    t := declared(cx, def)
+    cx.env.add(t, t, DROP | STRUCT, [], fields)
+    t
+
+## How a value of `t` counts, of the types above: strings alone count.
+pub fn way(cx: &mut Cx, t: u32) -> Way:
+    s := cx.strip(t)
+    if s == u32(STRING):
+        return .Address
+    if cx.holds_drop(t):
+        return .Call
+    let mut found: List[Way] = []
+    for p in &cx.parts_of(s):
+        w := way(cx, *p)
+        if w != .Nothing:
+            found.push(w)
+    if found.is_empty():
+        .Nothing
+    else if cx.is_sum(s) || cx.by_address(s):
+        .Call
+    else if found.len() == 1 && found[0] == .Address:
+        .Address
+    else:
+        .Parts
+
+## The shim of `t`, a release that counts every part.
+pub fn release(cx: &mut Cx, t: u32, by_value: bool) -> Body?:
+    let hooks: List[u32] = []
+    ask := Request { item: 7, ty: t, release: true, portion: 0, by_value }
+    made := shim(cx, &ask, way, fn(layer: u32) -> (u32, u32)?: .Some((layer + 1000, 0)))
+    match made:
+        .Ok(b) => b
+        .Err(why) => panic(why)
+
+## What a shim's body does, one line per instruction.
+pub fn shown(b: &Body) -> List[string]:
+    let mut out: List[string] = []
+    for i in 0..b.len():
+        x := b.a[i]
+        y := b.b[i]
+        tag := b.tags[i]
+        line := if tag == READ || tag == REF:
+            "${(if tag == READ: "read" else: "ref")} ${place(b, x)}"
+        else if tag == RETAIN || tag == RELEASE:
+            "count %$x for ${b.record(y)[3]}"
+        else if tag == CALL:
+            "hook ${b.record(x)[1]}(%${b.record(y)[0]})"
+        else if tag == SWITCH_TAG:
+            "switch %$x ${words(&b.record(y))}"
+        else if tag == BLOCK:
+            "block ${words(&b.record(x))}"
+        else:
+            "tag $tag"
+        out.push("%$i $line")
+    out
+
+fn place(b: &Body, w: u32) -> string:
+    match b.decode_place(w):
+        .Some(p) => p.text()
+        .None => "?"
+
+fn words(list: &List[u32]) -> string:
+    [for w in list => "$w"].join(", ")

@@ -1,0 +1,60 @@
+## The type and call facts the loop proofs read, which the layout and the
+## call record decide (`hd_opt::prove::Cx`). A default proves nothing.
+use pkg.tir.body.{Body, Callee}
+use pkg.types.intern.NONE
+
+pub trait Cx:
+    ## A `usize`'s bits, 32 or 64.
+    fn usize_bits(&self) -> u32
+    ## Whether the ownership passes track a value of `t`.
+    fn tracked(&self, t: u32) -> bool
+    ## Whether releasing a value can run a finalizer or release storage.
+    fn release_effect(&self, t: u32) -> bool:
+        self.tracked(t)
+    ## The name of a hidden local that holds a load taken out of a loop.
+    fn load_name(&self) -> u32:
+        NONE
+    fn tuple(&self, t: u32) -> bool:
+        false
+    ## The type reference type `t` refers to, and whether it is fat.
+    fn ref_target(&self, t: u32) -> (u32, bool)?:
+        .None
+    ## The type of struct, tuple or newtype field `k` of `t`.
+    fn field(&self, t: u32, k: u32) -> u32?:
+        .None
+    ## The intrinsic `callee` names, or "".
+    fn intrinsic(&self, callee: &Callee) -> string:
+        ""
+    ## Whether `t` is `&T`: the borrow kind, not immutability.
+    fn shared_ref(&self, t: u32) -> bool:
+        false
+    ## Whether `t` is `&mut T`, and not a counted pointer.
+    fn mutable_ref(&self, t: u32) -> bool:
+        false
+    ## Whether a call of `callee` may write memory its caller reaches.
+    fn call_writes(&self, callee: &Callee) -> bool:
+        true
+    ## The lane count of vector or mask type `t`.
+    fn vector_lanes(&self, t: u32) -> u32?:
+        .None
+    ## Whether place word `w` names a `Buffer`'s room pointer.
+    fn room_pointer(&self, b: &Body, w: u32) -> bool:
+        false
+    ## Whether the body's integer `+`, `-`, `*` and `-x` panic on overflow.
+    fn checked_arithmetic(&self, b: &Body) -> bool:
+        false
+    ## The largest value field `k` of a `t` can hold, where a library
+    ## invariant bounds it below its type's range.
+    fn field_max(&self, t: u32, k: u32) -> u64?:
+        .None
+
+## The facts of a pass that asks about no type: only the target's width.
+pub struct Plain:
+    pub bits: u32
+
+impl Cx for Plain:
+    fn usize_bits(&self) -> u32:
+        self.bits
+
+    fn tracked(&self, t: u32) -> bool:
+        true

@@ -1,0 +1,3 @@
+## Loads from data the program builds once and never changes: a port of
+## `hd_opt::static_data`.
+pub use self.{cases, env, source, statics, values}

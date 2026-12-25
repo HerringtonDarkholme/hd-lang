@@ -1,0 +1,49 @@
+## The stable hasher (`hd_base::StableHasher`): XXH3-128 over
+## little-endian fields after a tag that separates the domains. rustc's
+## `StableHasher` likewise fixes the byte order of each field, so a key is
+## the same on every host.
+##
+## Cost: linear in the bytes written.
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.types.wire.{Writer, writer}
+
+pub struct Stable:
+    w: Writer
+
+## A hasher of the domain `tag`.
+pub fn stable(tag: string) -> Stable:
+    let mut w = writer()
+    w.str(tag)
+    Stable { w }
+
+pub let ZERO: Hash128 = Hash128 { lo: 0, hi: 0 }
+
+impl Stable:
+    pub fn u8(&mut self, v: u8) -> void:
+        self.w.u8(v)
+
+    pub fn u16(&mut self, v: u16) -> void:
+        self.w.u8(u8(v & 0xFF))
+        self.w.u8(u8(v >> 8))
+
+    pub fn u32(&mut self, v: u32) -> void:
+        self.w.u32(v)
+
+    pub fn u64(&mut self, v: u64) -> void:
+        self.w.u64(v)
+
+    pub fn hash(&mut self, h: Hash128) -> void:
+        self.w.hash(h)
+
+    pub fn str(&mut self, s: string) -> void:
+        self.w.str(s)
+
+    pub fn len(&mut self, n: usize) -> void:
+        self.w.len(n)
+
+    pub fn finish(&self) -> Hash128:
+        xxh3_128(&self.w.bytes)
+
+## The order of hashes as 128-bit numbers.
+pub fn hash_order(a: &Hash128, b: &Hash128) -> Ordering:
+    if a.hi == b.hi: a.lo.cmp(&b.lo) else: a.hi.cmp(&b.hi)

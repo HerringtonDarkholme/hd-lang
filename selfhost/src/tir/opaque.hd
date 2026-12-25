@@ -1,0 +1,296 @@
+## Opens opaque results from body facts, outside head-only checking: a port
+## of `hd_tir::opaque`.
+##
+## Cost: [`facts`] visits each declared part once, whatever the hidden type
+## repeats. [`reveal`] opens each distinct opaque type once and nests at most
+## [`MAX_CHAIN`] levels, past which it refuses, so its native depth is
+## bounded by that and not by the program.
+use std.collections.Set
+use pkg.tir.body.Body
+use pkg.tir.tag.CLOSURE
+use pkg.types.intern.NONE
+use pkg.types.pool.{Pool, RowData, TyData, TyMap}
+
+## The instantiation chain limit shared by opaque results and layout.
+pub let MAX_CHAIN: u32 = 256
+
+@derive(Eq, Debug)
+pub enum OpaqueError:
+    ## The declarations and sites of a type that would contain itself.
+    Recursive(cycle: List[(u32, u32)])
+    Missing(owner: u32)
+    TooComplex(owner: u32)
+
+## The hidden result of `(owner, site)` at arguments: its declared argument
+## templates and its concrete type.
+pub type Hidden = fn(&mut Pool, u32, u32, u32) -> (u32, u32)?
+
+## A result descriptor and the corresponding sub-body result.
+pub struct Fact:
+    pub site: u32
+    pub opaque: u32
+    pub hidden: u32
+    pub syn: u32
+
+## The result facts of `b`, whose item declares the result `declared`.
+pub fn facts(pool: &mut Pool, b: &Body, declared: u32?) -> List[Fact]:
+    let mut out: List[Fact] = []
+    match declared:
+        .Some(d) => record(pool, b, d, 0, &mut out)
+        .None => pass
+    for i in 0..b.len():
+        if b.tags[i] != CLOSURE || b.is_instantiation(i):
+            continue
+        # A closure's own type declares its signature's result.
+        let .Fn(_, result, _, _, _, _) = pool.get(pool.fn_view(b.ty[i])) else:
+            continue
+        record(pool, b, result, usize(b.a[i]), &mut out)
+    out
+
+fn record(pool: &Pool, b: &Body, declared: u32, sub: usize, out: &mut List[Fact]) -> void:
+    if !pool.has_opaque(declared):
+        return
+    match b.sub_root.get(sub):
+        .Some(root) =>
+            i := usize(root)
+            _ := walk(pool, declared, b.ty[i], b.syn[i], out)
+        .None => pass
+
+## A selected implementation's result at a declared occurrence.
+pub fn result_at(pool: &Pool, declared: u32, result: u32, site: u32) -> u32?:
+    let mut out: List[Fact] = []
+    _ := walk(pool, declared, result, NONE, &mut out)
+    for f in &out:
+        if f.site == site:
+            return .Some(f.hidden)
+    .None
+
+fn pairs(pool: &Pool, declared: u32, hidden: u32, work: &mut List[(u32, u32)]) -> void:
+    let n = pool.list_len(declared)
+    m := pool.list_len(hidden)
+    n = if m < n: m else: n
+    while n > 0:
+        n -= 1
+        work.push((pool.list_at(declared, n), pool.list_at(hidden, n)))
+
+# Each declared subtree gives its facts once: repeated occurrences have the
+# same hidden type (`fn.opaque.occurrence-same-type`), so shared subtrees
+# don't multiply the work. The steps taken: the counted test's work.
+fn walk(pool: &Pool, declared: u32, hidden: u32, syn: u32, out: &mut List[Fact]) -> usize:
+    let mut work = [(declared, hidden)]
+    let mut seen: Set[u32] = Set::new()
+    let popped: usize = 0
+    while true:
+        let .Some((d, h)) = work.pop() else:
+            break
+        popped += 1
+        if !pool.has_opaque(d) || !seen.insert(d):
+            continue
+        match (pool.get(d), pool.get(h)):
+            (.Opaque(_, site, _, _, _), _) => out.push(Fact { site, opaque: d, hidden: h, syn })
+            (.Adt(a, args), .Adt(b, actual)) =>
+                if a == b:
+                    pairs(pool, args, actual, &mut work)
+            (.Ref(inner, _, _), .Ref(actual, _, _)) => work.push((inner, actual))
+            (.Fn(params, result, _, _, _, _), .Fn(actual, ret, _, _, _, _)) =>
+                work.push((result, ret))
+                pairs(pool, params, actual, &mut work)
+            (.TraitValue(def, args, bindings), .TraitValue(other, actual, values)) =>
+                if def != other:
+                    continue
+                let n = if values.len() < bindings.len(): values.len() else: bindings.len()
+                while n > 0:
+                    n -= 1
+                    if bindings[n]._0 == values[n]._0:
+                        work.push((bindings[n]._1, values[n]._1))
+                pairs(pool, args, actual, &mut work)
+            # No declared opaque result position in the other shapes.
+            _ => pass
+    popped
+
+struct Reveal:
+    hidden: Hidden
+    prefix: fn(&mut Pool, u32, u32) -> usize
+    # The opaque types being opened, with their declarations and sites.
+    stack: List[(u32, u32, u32)] = []
+    memo: Map[u32, u32] = {}
+    depth: u32 = 0
+    # The first failure: the rebuild of every enclosing type then interns
+    # nothing.
+    err: OpaqueError? = .None
+
+## `t` with every opaque result in it opened, however far. `prefix` says how
+## many leading arguments of `(owner, site)` choose a trait implementation
+## and so are opened before `hidden` is asked; the others stay lazy, so an
+## unused argument does not make a result recursive by naming an opaque type.
+pub fn reveal(
+    pool: &mut Pool,
+    t: u32,
+    hidden: Hidden,
+    prefix: fn(&mut Pool, u32, u32) -> usize,
+) -> Result[u32, OpaqueError]:
+    let mut r = Reveal { hidden, prefix }
+    out := r.ty(pool, t)
+    match r.err:
+        .Some(e) => .Err(e)
+        .None => .Ok(out)
+
+impl Reveal:
+    fn fail(&mut self, e: OpaqueError, t: u32) -> u32:
+        self.err = .Some(e)
+        t
+
+    # The hidden type of opaque type `t`, itself opened.
+    fn open(&mut self, pool: &mut Pool, t: u32, owner: u32, site: u32, args: u32) -> u32:
+        for k in 0..self.stack.len():
+            if self.stack[k]._0 == t:
+                cycle := [for f in &self.stack.slice(k, self.stack.len()) => (f._1, f._2)]
+                return self.fail(.Recursive(cycle), t)
+        self.stack.push((t, owner, site))
+        first := (self.prefix)(pool, owner, site)
+        let mut actual = pool.list_items(args)
+        for k in 0..actual.len():
+            if k >= first:
+                break
+            actual[k] = self.ty(pool, actual[k])
+            if self.err.is_some():
+                return t
+        at := pool.list(&actual)
+        let .Some((templates, result)) = (self.hidden)(pool, owner, site, at) else:
+            return self.fail(.Missing(owner), t)
+        formal := pool.list_items(templates)
+        if formal.len() != actual.len():
+            return self.fail(.Missing(owner), t)
+        # Each parameter a template names, whole or as a row of its own.
+        let mut named: Map[(u32, u16), u32] = {}
+        for k in 0..formal.len():
+            let key: (u32, u16)? = match pool.get(formal[k]):
+                .Param(o, index) => .Some((o, index))
+                .Row(row) =>
+                    d := pool.row_data(row)
+                    if d.keys.is_empty() && d.params.len() == 1:
+                        .Some((d.params[0].owner, d.params[0].index))
+                    else:
+                        .None
+                _ => .None
+            match key:
+                .Some(p) =>
+                    if !named.contains_key(&p):
+                        named[p] = actual[k]
+                .None => pass
+        shown := pool.subst(result, fn(o: u32, index: u16) -> u32?: named.get(&(o, index)).copied())
+        out := self.ty(pool, shown)
+        if self.err.is_none():
+            _ := self.stack.pop()
+        out
+
+impl TyMap for Reveal:
+    fn ty(&mut self, pool: &mut Pool, t: u32) -> u32:
+        if self.err.is_some() || !pool.has_opaque(t):
+            return t
+        match self.memo.get(&t):
+            .Some(done) => return *done
+            .None => pass
+        if self.depth >= MAX_CHAIN:
+            owner := match self.stack.last():
+                .Some(f) => f._1
+                .None => NONE
+            return self.fail(.TooComplex(owner), t)
+        self.depth += 1
+        out := match pool.get(t):
+            .Opaque(owner, site, _, args, _) => self.open(pool, t, owner, site, args)
+            _ => pool.map_children(t, self)
+        self.depth -= 1
+        if self.err.is_some():
+            return t
+        self.memo[t] = out
+        out
+
+    fn row(&mut self, pool: &mut Pool, r: u32) -> u32:
+        d := pool.row_data(r)
+        keys := [for k in &d.keys => self.ty(pool, *k)]
+        if self.err.is_some(): r else: pool.row(&RowData { keys, params: d.params.clone() })
+
+    fn keeps_deps(&self) -> bool:
+        true
+
+    fn failed(&self) -> bool:
+        self.err.is_some()
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.types.pool.{BOOL, I32, new_pool}
+
+    fn opaque(pool: &mut Pool, owner: u32, site: u32, args: &List[u32]) -> u32:
+        list := pool.list(args)
+        pool.intern_ty(&.Opaque(owner, site, false, list, u32(BOOL)))
+
+    fn none(_p: &mut Pool, _owner: u32, _site: u32) -> usize:
+        0
+
+    it("the facts of a shared declared type cost its width and depth"):
+        let mut pool = new_pool()
+        hidden_result := opaque(&mut pool, 41, 0, &[])
+        let mut declared = hidden_result
+        let mut hidden = u32(I32)
+        for _ in 0..20:
+            wide := pool.list(&List::filled(1000, declared))
+            declared = pool.intern_ty(&.Adt(.Product(false), wide))
+            wide_hidden := pool.list(&List::filled(1000, hidden))
+            hidden = pool.intern_ty(&.Adt(.Product(false), wide_hidden))
+        let mut out: List[Fact] = []
+        assert_equal(walk(&pool, declared, hidden, NONE, &mut out), 20001)
+        assert_equal(out.len(), 1)
+        assert_equal((out[0].opaque, out[0].hidden), (hidden_result, u32(I32)))
+
+    it("a result opens at its arguments, and a cycle is named"):
+        let mut pool = new_pool()
+        t := pool.intern_ty(&.Param(41, 0))
+        formal := pool.list(&[t])
+        empty := pool.list(&[])
+        identity := fn(_p: &mut Pool, _o: u32, _s: u32, _a: u32) -> (u32, u32)?: .Some((formal, t))
+        applied := opaque(&mut pool, 41, 0, &[u32(I32)])
+        nested := opaque(&mut pool, 41, 0, &[applied])
+        assert_equal(reveal(&mut pool, applied, identity, none), .Ok(u32(I32)))
+        assert_equal(reveal(&mut pool, nested, identity, none), .Ok(u32(I32)))
+        a := opaque(&mut pool, 41, 0, &[])
+        b := opaque(&mut pool, 42, 0, &[])
+        turn := fn(_p: &mut Pool, o: u32, _s: u32, _a: u32) -> (u32, u32)?:
+            .Some((empty, if o == 41: b else: a))
+        assert_equal(reveal(&mut pool, a, turn, none), .Err(.Recursive([(41, 0), (42, 0)])))
+        nothing := fn(_p: &mut Pool, _o: u32, _s: u32, _a: u32) -> (u32, u32)?: .None
+        assert_equal(reveal(&mut pool, a, nothing, none), .Err(.Missing(41)))
+        # Distinct occurrences of one declaration keep their sites.
+        first := opaque(&mut pool, 41, 3, &[])
+        second := opaque(&mut pool, 41, 9, &[])
+        sites := fn(_p: &mut Pool, _o: u32, s: u32, _a: u32) -> (u32, u32)?:
+            .Some((empty, if s == 3: second else: first))
+        assert_equal(reveal(&mut pool, first, sites, none), .Err(.Recursive([(41, 3), (41, 9)])))
+        # An argument the hidden result doesn't use is not opened.
+        unused := opaque(&mut pool, 41, 0, &[a])
+        constant := fn(_p: &mut Pool, _o: u32, _s: u32, _a: u32) -> (u32, u32)?:
+            .Some((formal, u32(I32)))
+        assert_equal(reveal(&mut pool, unused, constant, none), .Ok(u32(I32)))
+
+    it("a long chain of results stops at the limit"):
+        let mut pool = new_pool()
+        empty := pool.list(&[])
+        start := opaque(&mut pool, 1, 0, &[])
+        next := fn(p: &mut Pool, o: u32, _s: u32, _a: u32) -> (u32, u32)?:
+            .Some((empty, opaque(p, o + 1, 0, &[])))
+        assert_equal(reveal(&mut pool, start, next, none), .Err(.TooComplex(MAX_CHAIN)))
+
+    it("a repeated result is opened once"):
+        let mut pool = new_pool()
+        empty := pool.list(&[])
+        start := opaque(&mut pool, 30, 0, &[])
+        let reads: *mut usize = box(0)
+        halves := fn(p: &mut Pool, o: u32, _s: u32, _a: u32) -> (u32, u32)?:
+            *reads += 1
+            if o == 1:
+                return .Some((empty, u32(I32)))
+            child := opaque(p, o - 1, 0, &[])
+            list := p.list(&[child, child])
+            .Some((empty, p.product(list, NONE)))
+        assert(reveal(&mut pool, start, halves, none).is_ok())
+        assert_equal(*reads, 30)

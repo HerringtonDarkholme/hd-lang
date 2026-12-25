@@ -1,0 +1,268 @@
+## Tests of [`pkg.own.full_copy.motion`]: the Rust unit tests, over bodies
+## built here.
+use std.testing.{assert, assert_equal}
+
+use pkg.own.full_copy.motion.forward
+use pkg.own.full_copy.scan.{Memory, analyze}
+use pkg.tir.body.{Body, Callee, Proj, READ_BORROW, READ_COPY, READ_USE}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{BREAK, CALL, IF, LOOP, P_DIV, P_EQ, READ}
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, EMPTY_LIST, I32, NEVER, STRING, U8, USIZE, VOID}
+
+# The helpers' declarations.
+let FRESH: u32 = 1
+let BASE: u32 = 2
+let LENGTH: u32 = 3
+let COPY: u32 = 4
+let EFFECT: u32 = 5
+let WRITE: u32 = 6
+let RESERVE: u32 = 7
+let COMMIT: u32 = 8
+
+fn classify(c: &Callee) -> Memory:
+    match c:
+        .Item(def, _) =>
+            match def:
+                1 => .Fresh
+                2 => .Base
+                3 => .Length
+                4 => .Copy
+                6 => .Write
+                _ => .Other
+        _ => .Other
+
+fn no_room(_b: &Body, _w: u32) -> bool:
+    false
+
+fn call(b: &mut TirBuilder, def: u32, args: &List[u32], ty: u8) -> u32:
+    b.call(&.Item(def, EMPTY_LIST), args, &.None, u32(ty), 0)
+
+# The first byte's address of the string `v`.
+fn address(b: &mut TirBuilder, v: u32) -> u32:
+    p := call(b, BASE, &[v], I32)
+    b.field(p, 0, READ_USE, u32(USIZE), 0)
+
+fn finish(b: TirBuilder, root: u32) -> Body:
+    b.finish(root, &[], &[]).unwrap()
+
+# Whether the transfer moves, over a body that stays well formed.
+fn moves(b: &mut Body) -> bool:
+    out := forward(b, classify, no_room).unwrap()
+    assert(verify_checked(b).is_empty())
+    out
+
+# `count` transfers: an allocation, a private fill, a reservation, the full
+# copy and its commit. `barrier` puts an effect among the private writes, and
+# `leak` shows the address.
+fn transfers(count: usize, barrier: bool, leak: bool) -> Body:
+    let mut b = builder(15, 0)
+    block := b.open_block()
+    n := b.const_value(u32(USIZE), 1)
+    byte := b.const_value(u32(U8), 65)
+    for _ in 0..count:
+        owner := call(&mut b, FRESH, &[n], STRING)
+        ptr := address(&mut b, owner)
+        if barrier:
+            _ := call(&mut b, EFFECT, &[], u8(VOID))
+        _ := call(&mut b, WRITE, &[ptr, byte], u8(VOID))
+        if leak:
+            _ := call(&mut b, EFFECT, &[ptr], u8(VOID))
+        close(&mut b, owner)
+    root := b.close_block(block, NONE, u32(VOID), 0)
+    finish(b, root)
+
+# The length, reservation, full copy and commit of `owner`.
+fn close(b: &mut TirBuilder, owner: u32) -> void:
+    length := call(b, LENGTH, &[owner], USIZE)
+    dst := call(b, RESERVE, &[length], USIZE)
+    src := address(b, owner)
+    _ := call(b, COPY, &[dst, src, length], u8(VOID))
+    _ := call(b, COMMIT, &[length], u8(VOID))
+
+fn called(b: &Body) -> List[u32]:
+    let mut out: List[u32] = []
+    for i in 0..b.len():
+        if b.tags[i] == CALL:
+            match b.callee(i):
+                .Some(.Item(def, _)) => out.push(def)
+                _ => pass
+    out
+
+# A producer that writes digits while `x` is not zero; `stop` keeps the test
+# for zero, without which the loop may not end.
+fn digits(stop: bool, divisor: u64) -> Body:
+    us := u32(USIZE)
+    let mut b = builder(15, 0)
+    block := b.open_block()
+    n := b.const_value(us, 20)
+    zero := b.const_value(us, 0)
+    ten := b.const_value(us, divisor)
+    byte := b.const_value(u32(U8), 65)
+    input := call(&mut b, EFFECT, &[], USIZE)
+    owner := call(&mut b, FRESH, &[n], STRING)
+    ptr := address(&mut b, owner)
+    x := b.local(us, 0, 0, 0)
+    b.set(x, input, 0)
+    label := b.open_loop()
+    turn := b.open_block()
+    old := b.get(x, READ_COPY, us, 0)
+    next := b.prim(P_DIV, &[old, ten], us, 0)
+    b.set(x, next, 0)
+    _ := call(&mut b, WRITE, &[ptr, byte], u8(VOID))
+    now := b.get(x, READ_COPY, us, 0)
+    against := if stop: zero else: ten
+    done := b.prim(P_EQ, &[now, against], u32(BOOL), 0)
+    yes := b.open_block()
+    _ := b.emit(BREAK, label, NONE, u32(NEVER), 0)
+    leave := b.close_block(yes, NONE, u32(NEVER), 0)
+    arms := b.record(&[leave, NONE])
+    _ := b.emit(IF, done, arms, u32(VOID), 0)
+    body := b.close_block(turn, NONE, u32(VOID), 0)
+    _ := b.close_loop(label, body, u32(VOID), 0)
+    _ := call(&mut b, WRITE, &[ptr, byte], u8(VOID))
+    close(&mut b, owner)
+    root := b.close_block(block, NONE, u32(VOID), 0)
+    finish(b, root)
+
+tests:
+    it("finds a whole transfer through private locals, and asks each call once"):
+        for depth in [0usize, 1, 1024]:
+            for twice in [false, true]:
+                let mut b = builder(15, 0)
+                block := b.open_block()
+                n := b.const_value(u32(USIZE), 12)
+                dst := b.const_value(u32(USIZE), 64)
+                let v = call(&mut b, FRESH, &[n], STRING)
+                for _ in 0..depth:
+                    l := b.local(u32(STRING), 0, 0, 0)
+                    b.set(l, v, 0)
+                    v = b.get(l, READ_USE, u32(STRING), 0)
+                _ := address(&mut b, v)
+                length := call(&mut b, LENGTH, &[v], USIZE)
+                src := address(&mut b, v)
+                _ := call(&mut b, COPY, &[dst, src, length], u8(VOID))
+                if twice:
+                    _ := call(&mut b, LENGTH, &[v], USIZE)
+                root := b.close_block(block, NONE, u32(VOID), 0)
+                body := finish(b, root)
+                asked := box(0usize)
+                s := analyze(&body, fn(c: &Callee) -> Memory:
+                    let mut count = asked
+                    *count += 1
+                    classify(c)
+                , no_room)
+                    .unwrap()
+                assert_equal(s.transfers.len(), if twice: 0 else: 1)
+                assert_equal(*asked, if twice: 6 else: 5)
+
+    it("writes run after the reservation and before the commit"):
+        for count in [1usize, 1024]:
+            let mut b = transfers(count, false, false)
+            assert(moves(&mut b))
+            defs := called(&b)
+            assert_equal(defs.len(), 3 * count)
+            for k in 0..count:
+                assert_equal(defs.slice(3 * k, 3 * k + 3), [RESERVE, WRITE, COMMIT])
+
+    it("an effect or a shown address keeps the order"):
+        for (barrier, leak) in [(true, false), (false, true)]:
+            let mut b = transfers(1, barrier, leak)
+            before := b.clone()
+            assert(!moves(&mut b))
+            assert(b.a == before.a && b.b == before.b)
+
+    it("a loop moves only when it must end"):
+        for (stop, divisor, expected) in [
+            (true, 10u64, true),
+            (false, 10, false),
+            (true, 1, false),
+        ]:
+            let mut b = digits(stop, divisor)
+            assert_equal(moves(&mut b), expected)
+            assert(b.tags.contains(&LOOP))
+
+    it("a conditional store stays guarded, and an effect prevents the motion"):
+        for effect in [false, true]:
+            let mut b = builder(15, 0)
+            block := b.open_block()
+            n := b.const_value(u32(USIZE), 1)
+            byte := b.const_value(u32(U8), 65)
+            test := call(&mut b, EFFECT, &[], BOOL)
+            owner := call(&mut b, FRESH, &[n], STRING)
+            ptr := address(&mut b, owner)
+            _ := call(&mut b, WRITE, &[ptr, byte], u8(VOID))
+            empty := b.open_block()
+            _ := b.close_block(empty, NONE, u32(VOID), 0)
+            arm := b.open_block()
+            if effect:
+                _ := call(&mut b, EFFECT, &[], u8(VOID))
+            _ := call(&mut b, WRITE, &[ptr, byte], u8(VOID))
+            yes := b.close_block(arm, NONE, u32(VOID), 0)
+            arms := b.record(&[yes, NONE])
+            _ := b.emit(IF, test, arms, u32(VOID), 0)
+            close(&mut b, owner)
+            root := b.close_block(block, NONE, u32(VOID), 0)
+            let mut body = finish(b, root)
+            assert_equal(moves(&mut body), !effect)
+            assert_equal([for t in &body.tags if *t == IF => 1].len(), 1)
+
+    it("a snapshot needs a live copy and a disjoint room"):
+        for (mode, room, expected) in [
+            (NONE, true, true),
+            (NONE, false, false),
+            (READ_COPY, true, true),
+            (READ_BORROW, true, false),
+            (READ_COPY, false, false),
+        ]:
+            let mut b = builder(15, 0)
+            block := b.open_block()
+            n := b.const_value(u32(USIZE), 1)
+            record := call(&mut b, EFFECT, &[], I32)
+            input := if mode == NONE:
+                call(&mut b, EFFECT, &[], STRING)
+            else:
+                b.field(record, 0, mode, u32(STRING), 0)
+            owner := call(&mut b, FRESH, &[n], STRING)
+            ptr := address(&mut b, owner)
+            source := address(&mut b, input)
+            _ := call(&mut b, COPY, &[ptr, source, n], u8(VOID))
+            length := call(&mut b, LENGTH, &[owner], USIZE)
+            buffer := call(&mut b, RESERVE, &[length], I32)
+            dst := b.field(buffer, 0, READ_COPY, u32(USIZE), 0)
+            place := b.body.a[usize(dst)]
+            src := address(&mut b, owner)
+            _ := call(&mut b, COPY, &[dst, src, length], u8(VOID))
+            root := b.close_block(block, NONE, u32(VOID), 0)
+            let mut body = finish(b, root)
+            got := forward(&mut body, classify, fn(_b: &Body, w: u32): room && w == place)
+            assert_equal(got, .Ok(expected))
+            assert(verify_checked(&body).is_empty())
+
+    it("every input of a join must be immutable"):
+        for (depth, dynamic) in [(1usize, false), (1024, false), (1024, true)]:
+            let mut b = builder(15, 0)
+            block := b.open_block()
+            n := b.const_value(u32(USIZE), 1)
+            condition := call(&mut b, EFFECT, &[], BOOL)
+            let input = if dynamic: call(&mut b, EFFECT, &[], STRING) else: b.const_str("a")
+            for _ in 0..depth:
+                first := b.open_block()
+                yes := b.close_block(first, input, u32(STRING), 0)
+                second := b.open_block()
+                other := b.const_str("b")
+                no := b.close_block(second, other, u32(STRING), 0)
+                arms := b.record(&[yes, no])
+                choice := b.emit(IF, condition, arms, u32(STRING), 0)
+                l := b.local(u32(STRING), 0, 0, 0)
+                b.set(l, choice, 0)
+                input = b.get(l, READ_USE, u32(STRING), 0)
+            owner := call(&mut b, FRESH, &[n], STRING)
+            ptr := address(&mut b, owner)
+            source := address(&mut b, input)
+            _ := call(&mut b, COPY, &[ptr, source, n], u8(VOID))
+            close(&mut b, owner)
+            root := b.close_block(block, NONE, u32(VOID), 0)
+            let mut body = finish(b, root)
+            assert_equal(moves(&mut body), !dynamic)

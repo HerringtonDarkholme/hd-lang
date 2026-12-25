@@ -1,6 +1,9 @@
 # Runs the ported passes on recorded ones (#3384, `hd_tir::replay`).
 #
-#     passes PATH...
+#     passes [show=ITEM] PATH...
+#
+# `show=ITEM` prints the input, the recorded output and the port's of each
+# recording of that item that differs.
 #
 # Each PATH is a recording file, or a directory whose `.rec` files are read
 # in order. `cargo test -p hd_driver --test selfhost` with
@@ -18,6 +21,10 @@ use std.console.{eprintln, println}
 use std.fs.{FsRead, list_dir, read_bytes, stat}
 use std.path.Path
 use std.process.ExitCode
+use pkg.inline.replay as inline
+use pkg.layout.replay as layout
+use pkg.mono.replay as mono
+use pkg.opt.replay as opt
 use pkg.tir.body.Body
 use pkg.tir.recording.{Port, Recording, read_recording}
 use pkg.tir.render.{TYPE_BYTES, render}
@@ -28,8 +35,10 @@ use pkg.types.wire.reader
 
 # The ported passes, by the recorder's name for each.
 fn ported(name: string) -> Port?:
-    match name:
-        _ => .None
+    for found in [inline.ported(name), mono.port(name), layout.port(name), opt.ported(name)]:
+        if found.is_some():
+            return found
+    .None
 
 # What a replay of one recording found.
 enum Outcome:
@@ -40,6 +49,8 @@ enum Outcome:
 
 struct Tally:
     same: usize = 0
+    # The identical ones the pass changed.
+    changed: usize = 0
     differs: usize = 0
     declined: usize = 0
     unported: usize = 0
@@ -104,12 +115,31 @@ fn replay(r: &mut Recording) -> Outcome:
         return .Differs("the value: rust ${debug(&recorded)}, hd ${debug(&value)}")
     .Same
 
+fn show(r: &mut Recording) -> void $ Console:
+    input := r.input.clone()
+    println("== input ${r.item}\n${text_of(r, &input)}")
+    output := r.output.clone()
+    println("== rust\n${text_of(r, &output)}")
+    let .Some(b) = read_body(input, &mut r.pool, &mut r.paths) else:
+        return
+    let mut b = b
+    match ported(r.pass_name):
+        .Some(run) =>
+            _ := run(r, &mut b)
+            match write_body(&b, &r.pool, &r.paths):
+                .Some(bytes) => println("== hd\n${text_of(r, &bytes)}")
+                .None => pass
+        .None => pass
+
 fn add(tallies: &mut Map[string, Tally], r: &Recording, found: Outcome) -> void:
     if !tallies.contains_key(&r.pass_name):
         tallies[r.pass_name] = Tally {}
     t := &mut tallies[&r.pass_name]
     match found:
-        .Same => t.same += 1
+        .Same =>
+            t.same += 1
+            if r.changed:
+                t.changed += 1
         .Differs(what) =>
             if t.differs == 0:
                 t.first = "${r.item}, wasm${r.width}, $what"
@@ -130,7 +160,9 @@ fn report(name: string, t: &Tally) -> void $ Console:
             "$name: not ported, ${t.unported} read, ${t.differs} with a body that differs when written back",
         )
     else:
-        println("$name: ${t.same} identical, ${t.differs} different, ${t.declined} declined")
+        println(
+            "$name: ${t.same} identical (${t.changed} changed, ${t.same - t.changed} unchanged), ${t.differs} different, ${t.declined} declined",
+        )
     if t.differs > 0:
         println("    first: ${t.first}")
     for (why, n) in &t.reasons:
@@ -162,7 +194,11 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
         return ExitCode(2)
     let mut tallies: Map[string, Tally] = {}
     let malformed: usize = 0
+    let shown = ""
     for path in &values:
+        if path.starts_with("show="):
+            shown = path.slice(5, path.len())
+            continue
         files := match files_of!(*path):
             .Ok(files) => files
             .Err(why) =>
@@ -181,6 +217,9 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
                     .Some(recording) =>
                         let mut recording = recording
                         found := replay(&mut recording)
+                        match &found:
+                            .Differs(_) if recording.item == shown => show(&mut recording)
+                            _ => pass
                         add(&mut tallies, &recording, found)
                     .None => malformed += 1
     let differs: usize = 0

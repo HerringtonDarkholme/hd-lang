@@ -1,0 +1,596 @@
+## One loop's table of interval facts, and the vector bounds checks that
+## read it: a port of `hd_opt::prove`'s `table`, `clamp` and `vectors`,
+## whose module comments give the soundness of each row. As LLVM's
+## `ConstraintElimination`, each row bounds a `usize` local where some
+## reads of it see the value the fact describes, and a check decomposes its
+## index into reads, constants, `+` and `- 1` and adds up their bounds.
+##
+## Cost: a loop, one pass over its test's conjuncts; an access, at most 32
+## terms of its index, each with its local's rows and a binary search for
+## its stores in the loop.
+use pkg.opt.prove.facts.{Facts, Induction, read_local, value_field}
+use pkg.opt.wide.{Wide, ZERO, wide}
+use pkg.tir.body.{BARE_LOCAL, Body, L_CAPTURED, L_CAPTURED_ASSIGNED, is_const, word}
+use pkg.tir.spans.block_path
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    IF,
+    LOOP,
+    NEW_TUPLE,
+    OR,
+    PRIM,
+    P_ADD,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_SUB,
+    VECTOR,
+    V_LANE,
+    V_LOAD_STR,
+    V_TEST,
+    V_WITH_LANE,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, USIZE}
+
+## The bit of a `Vector` word that says a proof cleared its bounds check
+## (`VecOp::UNCHECKED`).
+pub let UNCHECKED: u32 = 0x8000_0000
+
+## The operands of `root`'s conjunction under a true outcome, or of its
+## disjunction under a false one, each once.
+pub fn terms(b: &Body, root: u32, outcome: bool, work: &mut usize) -> List[u32]:
+    let mut pending: List[u32] = [root]
+    let mut seen: Map[u32, bool] = {}
+    let mut out: List[u32] = []
+    while true:
+        let .Some(t) = pending.pop() else:
+            break
+        *work += 1
+        if seen.contains_key(&t):
+            continue
+        seen[t] = true
+        if !is_const(t) && b.tags[usize(t)] == (if outcome: AND else: OR):
+            pending.push(b.a[usize(t)])
+            pending.push(b.b[usize(b.b[usize(t)])])
+        else:
+            out.push(t)
+    out
+
+# What bounds a `usize` value from above: a constant, or a string local's
+# byte length.
+@derive(Eq)
+enum Upper:
+    Const(value: u64)
+    Text(local: usize)
+
+# Where the fact holds, `local + slack <= upper` and `local >= low`.
+struct Fact:
+    local: usize
+    upper: Upper?
+    slack: u64
+    low: u64
+    # The block inside which any read of the local has the value; `NONE` for
+    # a read in the loop after its test, with every store of the local in
+    # the loop after the read.
+    arm: u32
+
+struct Table:
+    l: u32
+    test: u32
+    outcome: bool
+    facts: List[Fact] = []
+    # The rows of the `If`s around the loop, built when a term has none.
+    arms: List[Fact] = []
+    armed: bool = false
+
+## Loop `l`'s accesses that its table bounds within the vector or string.
+pub fn proofs(p: &Facts, l: u32, release: bool) -> List[u32]:
+    b := &p.b
+    guard := p.loop_guard(l)
+    if guard.is_none() && !release:
+        return []
+    accesses := if guard.is_some(): p.loop_accesses(l) else: p.nest.own(l)
+    let mut out: List[u32] = []
+    if accesses.is_empty():
+        return out
+    let (test, exits_on_true) = guard.unwrap_or((NONE, false))
+    let mut table = Table { l, test, outcome: !exits_on_true }
+    if test != NONE:
+        let mut work: usize = 0
+        for c in terms(b, b.a[usize(test)], table.outcome, &mut work):
+            test_facts(p, l, c, table.outcome, &mut table.facts)
+        p.scan(work)
+    # A saved scalar can leave the block with the comparison: the loop's
+    # induction is found once, when the table misses.
+    let asked = false
+    let ind: Induction? = .None
+    for x in &accesses:
+        i := usize(*x)
+        if b.tags[i] != VECTOR:
+            continue
+        op := b.a[i] & ~UNCHECKED
+        args := b.record(b.b[i])
+        if args.len() < 2:
+            continue
+        let proven = false
+        if op == V_LANE || op == V_WITH_LANE || op == V_TEST:
+            match p.cx.vector_lanes(p.ty_of(args[0])):
+                .Some(n) =>
+                    proven = within(p, &mut table, args[1], &.Const(u64(n)), 1)
+                    if !proven:
+                        if !asked:
+                            asked = true
+                            ind = p.induction(l)
+                        proven = match &ind:
+                            .Some(ind) => below(p, &ind, args[1], *x, n)
+                            .None => false
+                .None => pass
+        else if op == V_LOAD_STR && args.len() == 2:
+            match (text_local(p, args[0]), p.cx.vector_lanes(b.ty[i])):
+                (.Some(t), .Some(w)) => proven = within(p, &mut table, args[1], &.Text(t), u64(w))
+                _ => pass
+        if proven:
+            out.push(*x)
+    out
+
+fn below(p: &Facts, ind: &Induction, index: u32, access: u32, capacity: u32) -> bool:
+    match p.const_usize(ind.len):
+        .Some(limit) =>
+            limit <= u64(capacity) && p.guarded_by(ind, access) && p.induction_index(ind, index)
+        .None => false
+
+# The local a `usize` read of which a test's fact may bound.
+fn tested(p: &Facts, r: u32) -> usize?:
+    l := read_local(&p.b, r)?
+    if p.ty_of(r) != u32(USIZE) || p.b.local_flags[l] & L_CAPTURED_ASSIGNED != 0 || p.cell(r, l):
+        return .None
+    .Some(l)
+
+# The rows conjunct `c` of loop `l`'s test gives.
+fn test_facts(p: &Facts, l: u32, c: u32, holds: bool, out: &mut List[Fact]) -> void:
+    match p.positive_operand(c, holds):
+        .Some(n) =>
+            match tested(p, n):
+                .Some(local) => out.push(Fact { local, upper: .None, slack: 0, low: 1, arm: NONE })
+                .None => pass
+        .None => pass
+    if holds:
+        match offset_cond(p, c):
+            .Some((at, text, slack)) =>
+                if rises_within(p, at, text):
+                    out.push(
+                        Fact { local: at, upper: .Some(.Text(text)), slack, low: 0, arm: NONE },
+                    )
+                return
+            .None => pass
+    let .Some((cur, end, slack)) = p.bound_of(c, holds) else:
+        return
+    let .Some(local) = tested(p, cur) else:
+        return
+    match upper_of(p, l, end):
+        .Some(n) => out.push(Fact { local, upper: .Some(.Const(n)), slack, low: 0, arm: NONE })
+        .None => pass
+
+# The constant the bound `end` of loop `l`'s test stands for: one, read
+# from a local set once before the loop, or a clamp's.
+fn upper_of(p: &Facts, l: u32, end: u32) -> u64?:
+    b := &p.b
+    if p.ty_of(end) != u32(USIZE):
+        return .None
+    let len = end
+    match read_local(b, end):
+        .Some(x) =>
+            if b.local_flags[x] & L_CAPTURED_ASSIGNED != 0 || p.cell(end, x):
+                return .None
+            n := p.sets.stores.count(x)
+            if n < 2:
+                let (set, value) = p.sets.stores.only(x)?
+                if !p.dominates(set, l):
+                    return .None
+                len = p.source(value)
+        .None => len = p.source(end)
+    # A clamped bound stays at or below its clamp's value on every round.
+    p.const_usize(clamped(p, l, len).unwrap_or(len))
+
+# Whether `index + need <= want`: `index` is a sum of at most 32 terms,
+# each a constant or a read the table bounds; one term bounded by `want`
+# itself when `want` is a string's length, every other by a constant. No
+# partial sum wraps: each term is at least zero, a `- 1` applies to a read
+# at least 1, and each partial sum is at most the whole.
+fn within(p: &Facts, table: &mut Table, index: u32, want: &Upper, need: u64) -> bool:
+    b := &p.b
+    let slack: u64? = .None
+    let konst = ZERO
+    # Each term, and whether a `- 1` applies to it.
+    let mut pending: List[(u32, u64)] = [(index, 0)]
+    for _ in 0..32:
+        let .Some((t, minus)) = pending.pop() else:
+            cap := match (want, slack):
+                (.Const(n), .None) => wide(n)
+                (.Text(_), .Some(s)) => wide(s)
+                _ => return false
+            return !cap.less(&konst.add(&wide(need)))
+        v := p.source(t)
+        match p.const_usize(v):
+            .Some(c) =>
+                if c < minus:
+                    return false
+                konst = konst.add(&wide(c - minus))
+                continue
+            .None => pass
+        if minus == 0:
+            if p.is_prim(v, P_ADD):
+                for r in b.record(b.b[usize(v)]):
+                    pending.push((r, 0))
+                continue
+            match p.minus_one_of(v):
+                .Some(r) =>
+                    pending.push((r, 1))
+                    continue
+                .None => pass
+        let .Some(local) = read_local(b, v) else:
+            return false
+        let (low, mine, cap) = bound(p, table, &table.facts, local, v, want)
+        if mine.is_none() && cap.is_none():
+            if !table.armed:
+                table.armed = true
+                table.arms = offset_bounds(p, table.l)
+            let (more, text, konst_cap) = bound(p, table, &table.arms, local, v, want)
+            if more > low:
+                low = more
+            mine = text
+            cap = konst_cap
+        if low < minus:
+            return false
+        konst = konst.sub(&wide(minus))
+        if mine.is_some() && slack.is_none():
+            slack = mine
+        else:
+            match cap:
+                .Some(c) => konst = konst.add(&c)
+                .None => return false
+    false
+
+# What the facts that hold at read `v` of `local` give it: its least value,
+# the most slack of a bound by `want`, and its least constant bound.
+fn bound(
+    p: &Facts,
+    table: &Table,
+    facts: &List[Fact],
+    local: usize,
+    v: u32,
+    want: &Upper,
+) -> (u64, u64?, Wide?):
+    let low: u64 = 0
+    let mine: u64? = .None
+    let cap: Wide? = .None
+    for f in facts:
+        if f.local != local || !holds(p, table, f.arm, local, v):
+            continue
+        if f.low > low:
+            low = f.low
+        match f.upper:
+            .Some(.Const(c)) =>
+                here := wide(c).sub(&wide(f.slack))
+                cap = match cap:
+                    .Some(k) => .Some(k.min(&here))
+                    .None => .Some(here)
+            .Some(u) =>
+                if u == *want && f.slack >= mine.unwrap_or(0):
+                    mine = .Some(f.slack)
+            .None => pass
+    (low, mine, cap)
+
+fn holds(p: &Facts, table: &Table, arm: u32, local: usize, v: u32) -> bool:
+    if arm != NONE:
+        return p.nest.child_above(arm, v).is_some()
+    l := table.l
+    if !p.nest.in_loop(v, l) || !p.after_test(table.test, table.outcome, v):
+        return false
+    # The loop's instructions lie in `first[l]..l`, and a local's stores are
+    # in instruction order.
+    stores := &p.sets.stores
+    let k = stores.before(local, p.topo.first[usize(l)])
+    while k < stores.count(local):
+        let (s, _) = stores.get(local, k)
+        if s >= l:
+            break
+        p.scan(1)
+        if p.nest.in_loop(s, l) && (p.topo.loop_of[usize(s)] != l || !p.dominates(v, s)):
+            return false
+        k += 1
+    true
+
+# The rows of the `If`s around loop `l`: `k < c` or `k <= c`, an operand of
+# the `&&` condition of an `If` whose first arm holds the loop, `k` a plain
+# `usize` local every store of which comes before that `If`.
+fn offset_bounds(p: &Facts, l: u32) -> List[Fact]:
+    b := &p.b
+    topo := &p.topo
+    let mut out: List[Fact] = []
+    let cur = l
+    while !topo.is_root[usize(cur)] && topo.blk[usize(cur)] != NONE:
+        arm := topo.blk[usize(cur)]
+        test := topo.owner[usize(arm)]
+        cur = arm
+        if (
+            test == NONE
+            || b.tags[usize(test)] != IF
+            || b.record(b.b[usize(test)]).get(0) != .Some(arm)
+        ):
+            continue
+        let mut work: usize = 0
+        for t in terms(b, b.a[usize(test)], true, &mut work):
+            strict := p.is_prim(t, P_LT)
+            if !strict && !p.is_prim(t, P_LE) || b.record_len(b.b[usize(t)]) != 2:
+                continue
+            read := b.extra[usize(b.b[usize(t)]) + 1]
+            match (read_local(b, read), p.const_usize(b.extra[usize(b.b[usize(t)]) + 2])):
+                (.Some(k), .Some(c)) =>
+                    if b.local_ty[k] != u32(USIZE) || !p.plain_index_local(read, k):
+                        continue
+                    let before = true
+                    for s in 0..p.sets.stores.count(k):
+                        before = before && p.dominates(p.sets.stores.get(k, s)._0, test)
+                    if before:
+                        out.push(
+                            Fact {
+                                local: k,
+                                upper: .Some(.Const(c)),
+                                slack: if strict: 1 else: 0,
+                                low: 0,
+                                arm,
+                            }
+                        )
+                _ => pass
+        p.scan(work)
+    out
+
+# The source of `n` when `r` reads a `usize` local `e` whose every store
+# that reaches `r` passes through `if e > n: e = n`, and `n` stands for one
+# value on every round of loop `l`; then `e <= n` where `r` reads it.
+# Walking out from `r`, the last statement before `r`'s that stores `e` must
+# be the clamp, and each loop crossed on the way must store no `e`.
+fn clamped(p: &Facts, l: u32, r: u32) -> u32?:
+    b := &p.b
+    topo := &p.topo
+    e := read_local(b, r)?
+    if p.ty_of(r) != u32(USIZE) || !p.plain_index_local(r, e):
+        return .None
+    stores := &p.sets.stores
+    n := stores.count(e)
+    if n == 0:
+        return .None
+    for (blk, pos) in block_path(topo, b, r)?:
+        p.scan(n)
+        let last = NONE
+        for k in 0..n:
+            match p.nest.child_above(blk, stores.get(e, k)._0):
+                .Some(h) =>
+                    at := topo.pos[usize(h)]
+                    if usize(at) < pos && (last == NONE || at >= topo.pos[usize(last)]):
+                        last = h
+                .None => pass
+        if last != NONE:
+            limit := clamp_of(p, blk, last, e)?
+            return if held_value(p, l, limit): .Some(limit) else: .None
+        owner := topo.owner[usize(blk)]
+        if owner != NONE && b.tags[usize(owner)] == LOOP:
+            for k in 0..n:
+                if p.nest.in_loop(stores.get(e, k)._0, owner):
+                    return .None
+    .None
+
+# The source of `n` when statement `h` of block `blk` is `if e > n: e = n`,
+# in any of the four comparisons: its condition reads `e` in `blk` with no
+# store of `e` between that read and `h`; its first arm, a block nothing
+# breaks to, ends its stores of `e` with a statement `e = n`; its second
+# arm, if any, stores no `e`.
+fn clamp_of(p: &Facts, blk: u32, h: u32, e: usize) -> u32?:
+    b := &p.b
+    topo := &p.topo
+    if b.tags[usize(h)] != IF:
+        return .None
+    c := p.source(b.a[usize(h)])
+    if is_const(c) || b.tags[usize(c)] != PRIM || b.record_len(b.b[usize(c)]) != 2:
+        return .None
+    x := b.extra[usize(b.b[usize(c)]) + 1]
+    y := b.extra[usize(b.b[usize(c)]) + 2]
+    greater := p.is_prim(c, P_GT) || p.is_prim(c, P_GE)
+    if !greater && !p.is_prim(c, P_LT) && !p.is_prim(c, P_LE):
+        return .None
+    read := if greater: x else: y
+    if read_local(b, read) != .Some(e) || topo.blk[usize(read)] != blk:
+        return .None
+    arms := b.record(b.b[usize(h)])
+    if arms.is_empty() || arms.len() > 2:
+        return .None
+    then := arms[0]
+    other := arms.get(1).unwrap_or(NONE)
+    if b.tags[usize(then)] != BLOCK || topo.label_of[usize(then)] != NONE:
+        return .None
+    from := topo.pos[usize(read)]
+    to := topo.pos[usize(h)]
+    let last: (u32, u32, u32) = (NONE, NONE, NONE)
+    for i in 0..p.sets.stores.count(e):
+        let (s, value) = p.sets.stores.get(e, i)
+        match p.nest.child_above(blk, s):
+            .Some(k) if from <= topo.pos[usize(k)] && topo.pos[usize(k)] < to => return .None
+            _ => pass
+        if other != NONE && p.nest.child_above(other, s).is_some():
+            return .None
+        match p.nest.child_above(then, s):
+            .Some(k) =>
+                if last._0 == NONE || topo.pos[usize(k)] >= topo.pos[usize(last._0)]:
+                    last = (k, s, value)
+            .None => pass
+    let (k, s, value) = last
+    if k == NONE || k != s || b.a[usize(s)] != (word(e) | BARE_LOCAL) || value == NONE:
+        return .None
+    n := p.source(if greater: y else: x)
+    if one_source(p, p.source(value), n): .Some(n) else: .None
+
+# Whether local `x`, read by `at`, is never stored.
+fn never_stored(p: &Facts, at: u32, x: usize) -> bool:
+    p.sets.stores.count(x) == 0 && p.plain_index_local(at, x)
+
+# Whether sources `a` and `c` are one value: the same instruction or
+# constant, or reads of one local nothing stores.
+fn one_source(p: &Facts, a: u32, c: u32) -> bool:
+    if a == c:
+        return true
+    match read_local(&p.b, a):
+        .Some(x) =>
+            if read_local(&p.b, c) == .Some(x):
+                return never_stored(p, a, x)
+        .None => pass
+    p.const_usize(a).is_some() && p.const_usize(a) == p.const_usize(c)
+
+# Whether value `n` is one value on every round of loop `l`.
+fn held_value(p: &Facts, l: u32, n: u32) -> bool:
+    if p.const_usize(n).is_some():
+        return true
+    match read_local(&p.b, n):
+        .Some(x) => never_stored(p, n, x)
+        .None => !is_const(n) && p.computed_before(n, l)
+
+# The local `at`, the string local and `C` of condition `cond` when it is
+# `len - at >= C`.
+fn offset_cond(p: &Facts, cond: u32) -> (usize, usize, u64)?:
+    b := &p.b
+    if !p.is_prim(cond, P_GE) || b.record_len(b.b[usize(cond)]) != 2:
+        return .None
+    diff := b.extra[usize(b.b[usize(cond)]) + 1]
+    if !p.is_prim(diff, P_SUB) || b.record_len(b.b[usize(diff)]) != 2:
+        return .None
+    read := b.extra[usize(b.b[usize(diff)]) + 2]
+    at := read_local(b, read)?
+    if b.local_ty[at] != u32(USIZE) || !p.plain_index_local(read, at):
+        return .None
+    text := length_of(p, b.extra[usize(b.b[usize(diff)]) + 1])?
+    .Some((at, text, p.const_usize(b.extra[usize(b.b[usize(cond)]) + 2])?))
+
+# The string local whose byte length `len` is, through single stores and
+# inlined results.
+fn length_of(p: &Facts, len: u32) -> usize?:
+    call := p.source(len)
+    if is_const(call) || p.intrinsic(call) != "bytes_len":
+        return .None
+    text_local(p, p.b.call_args(usize(call)).get(0)?)
+
+# The string local value `s` reads, when no store changes it.
+fn text_local(p: &Facts, s: u32) -> usize?:
+    r := p.source(s)
+    t := read_local(&p.b, r)?
+    if (
+        p.sets.stores.count(t) == 0
+        && p.b.local_flags[t] & (L_CAPTURED | L_CAPTURED_ASSIGNED) == 0
+        && !p.cell(r, t)
+    ):
+        return .Some(t)
+    .None
+
+# Whether `at <= bytes_len(text)` wherever `at` is read: each store of `at`
+# keeps it.
+fn rises_within(p: &Facts, at: usize, text: usize) -> bool:
+    for k in 0..p.sets.stores.count(at):
+        let (st, value) = p.sets.stores.get(at, k)
+        if value == NONE || (!stepped(p, st, at, text, value) && !started(p, st, text, value)):
+            return false
+    true
+
+# Whether store `st` of `value` is `at + k` under a test of a loop around.
+fn stepped(p: &Facts, st: u32, at: usize, text: usize, value: u32) -> bool:
+    let l = p.topo.loop_of[usize(st)]
+    while l != NONE:
+        if guarded_step(p, l, at, text, value):
+            return true
+        up := p.topo.loop_of[usize(l)]
+        l = if up == l: NONE else: up
+    false
+
+# Whether store `st`'s value is a start: 0, or a local a dominating test
+# bounds, perhaps through a tuple a `let` destructures.
+fn started(p: &Facts, st: u32, text: usize, value: u32) -> bool:
+    start := p.source(tuple_part(p, p.source(value)))
+    if p.const_usize(start) == .Some(0):
+        return true
+    match read_local(&p.b, start):
+        .Some(from) => bounded_start(p, st, start, from, text)
+        .None => false
+
+# Element `k` of a tuple literal that read `v` reads as `.k`, else `v`.
+fn tuple_part(p: &Facts, v: u32) -> u32:
+    b := &p.b
+    if is_const(v):
+        return v
+    match value_field(b, usize(v)):
+        .Some((from, k)) =>
+            base := p.source(from)
+            if !is_const(base) && b.tags[usize(base)] == NEW_TUPLE && b.a[usize(base)] == NONE:
+                return b.record(b.b[usize(base)]).get(usize(k)).unwrap_or(v)
+            v
+        .None => v
+
+# Whether `value`, stored to `at` in loop `l`, is `at + k` read in the
+# loop's own statements after a test `len - at >= C` with `k <= C`, before
+# any other change of `at` in the loop.
+fn guarded_step(p: &Facts, l: u32, at: usize, text: usize, value: u32) -> bool:
+    b := &p.b
+    let .Some((test, false)) = p.loop_guard(l) else:
+        return false
+    let cond = b.a[usize(test)]
+    while !is_const(cond) && b.tags[usize(cond)] == AND:
+        cond = b.a[usize(cond)]
+    let .Some((guarded, of, c)) = offset_cond(p, cond) else:
+        return false
+    if guarded != at || of != text || !p.is_prim(value, P_ADD):
+        return false
+    if b.record_len(b.b[usize(value)]) != 2:
+        return false
+    r := b.extra[usize(b.b[usize(value)]) + 1]
+    match p.const_usize(b.extra[usize(b.b[usize(value)]) + 2]):
+        .Some(k) if k <= c && read_local(b, r) == .Some(at) => pass
+        _ => return false
+    if p.topo.loop_of[usize(r)] != l || !p.after_test(test, true, r):
+        return false
+    for k in 0..p.sets.stores.count(at):
+        s := p.sets.stores.get(at, k)._0
+        if p.nest.in_loop(s, l) && !p.dominates(r, s):
+            return false
+    true
+
+# Whether store `st` of local `from`'s value follows, in a block around it,
+# a test `from >= len` or `from > len` whose first arm never finishes.
+fn bounded_start(p: &Facts, st: u32, read: u32, from: usize, text: usize) -> bool:
+    b := &p.b
+    if !never_stored(p, read, from):
+        return false
+    let cur = st
+    while true:
+        blk := p.topo.blk[usize(cur)]
+        if blk == NONE:
+            return false
+        at := usize(b.a[usize(blk)]) + 1
+        n := usize(p.topo.pos[usize(cur)])
+        p.scan(n)
+        for k in 0..n:
+            if sends_away(p, b.extra[at + k], from, text):
+                return true
+        cur = blk
+
+fn sends_away(p: &Facts, g: u32, from: usize, text: usize) -> bool:
+    b := &p.b
+    if b.tags[usize(g)] != IF:
+        return false
+    cond := b.a[usize(g)]
+    if !p.is_prim(cond, P_GE) && !p.is_prim(cond, P_GT):
+        return false
+    match b.record(b.b[usize(g)]).get(0):
+        .Some(arm) if arm != NONE && b.ty[usize(arm)] == NEVER => pass
+        _ => return false
+    args := b.record(b.b[usize(cond)])
+    args.len() == 2 && read_local(b, args[0]) == .Some(from) && length_of(p, args[1]) == .Some(text)

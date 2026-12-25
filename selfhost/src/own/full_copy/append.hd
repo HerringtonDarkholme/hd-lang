@@ -1,0 +1,245 @@
+## Which mutable parameters a component of the call graph only appends to: a
+## port of `hd_tir::own::full_copy::append`. As in LLVM's `FunctionAttrs`,
+## each parameter starts with the property and loses it at the first use that
+## breaks it, so a cycle keeps it only when all its uses do. What is lost is a
+## may-effect, which [`pkg.own.memory_effects.solve`] spreads.
+##
+## Cost: linear in rows, operand words and members, and at most 64 lost bits
+## over each call.
+use std.testing.{assert, assert_equal}
+
+use pkg.own.memory_effects.{Call, Equation, Origin, Transfer, Writes, solve}
+use pkg.tir.body.{
+    Body,
+    KIND_FN,
+    L_CAPTURED,
+    L_PARAM,
+    Place,
+    READ_BORROW,
+    READ_COPY,
+    REF_LOCAL,
+    REF_MUT,
+    word,
+}
+use pkg.tir.builder.builder
+use pkg.tir.copy.local_words
+use pkg.tir.facts.{local_read, params}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.tag.{CALL, CALL_VALUE, READ, REF}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, I32, VOID}
+
+## A callee: a member of this component, or a finished one with the mask of
+## parameters it only appends to (0 for an unknown call).
+pub enum Target:
+    Member(k: usize)
+    Known(mask: u64)
+
+## One member's candidates, and what its own body takes away from them.
+pub struct Append:
+    eligible: u64
+    equation: Equation
+
+impl Append:
+    pub fn new(eligible: u64) -> Self:
+        Append { eligible, equation: Equation { direct: Writes {}, calls: [] } }
+
+    ## A read, an escape or an unknown use of a candidate.
+    pub fn observe(&mut self, parameter: u32) -> void:
+        if parameter < 64:
+            _ := self.equation.direct.join(&Writes::parameter(parameter))
+
+    ## A call of member `callee`. Each argument is the parameter passed on
+    ## unchanged there, or `.None`. Nothing is proved of a position past the
+    ## mask's width.
+    pub fn call(&mut self, callee: usize, args: &List[u32?]) -> void:
+        let mut references: List[Origin] = []
+        for k in 0..args.len():
+            match args[k]:
+                .Some(p) if k >= 64 => self.observe(p)
+                .Some(p) if p < 64 => references.push(.Parameter(p))
+                _ if k < 64 => references.push(.Private)
+                _ => pass
+        self.equation.calls.push(Call { callee, transfer: .Arguments(references) })
+
+## The mask of each member, in order. A position the callee cannot append to
+## fails at each call that passes a candidate there.
+pub fn component(members: List[Append], work: &mut usize) -> List[u64]:
+    eligible := [for m in &members => m.eligible]
+    let mut equations: List[Equation] = []
+    for m in members:
+        let mut equation = m.equation
+        for call in &equation.calls.clone():
+            let .Arguments(references) = &call.transfer else:
+                continue
+            for k in 0..references.len():
+                match references[k]:
+                    .Parameter(p) if (eligible[call.callee] >> u64(k)) & 1 == 0 =>
+                        _ := equation.direct.join(&Writes::parameter(p))
+                    _ => pass
+        equations.push(equation)
+    lost := solve(&equations, work)
+    [for k in 0..lost.len() => if lost[k].external: 0u64 else: eligible[k] & ~lost[k].parameters]
+
+## Follows the whole mutable references `b` takes as parameters. Neither a
+## read of a part nor a store of the address passes one on: a read of the
+## used length between two calls breaks the proof even if it goes nowhere.
+pub fn infer(b: &Body, mutable: fn(u32) -> bool, target: fn(usize) -> Target) -> Append:
+    let mut locals: List[u32?] = List::filled(b.local_ty.len(), .None)
+    let eligible: u64 = 0
+    let k: u32 = 0
+    for l in params(b):
+        at := usize(l)
+        if k < 64 && b.local_flags[at] & L_CAPTURED == 0 && mutable(b.local_ty[at]):
+            eligible |= 1u64 << u64(k)
+            locals[at] = .Some(k)
+        k += 1
+    let mut result = Append::new(eligible)
+    if eligible == 0:
+        return result
+    let mut values: List[u32?] = List::filled(b.len(), .None)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        w := b.b[i]
+        let passed: u32? = .None
+        if tag == READ:
+            match local_read(b, i):
+                .Some(l) => passed = locals[usize(l)]
+                .None => pass
+        else if tag == REF && w & REF_MUT != 0 && w & REF_LOCAL != 0:
+            p := view(b, b.a[i])
+            if p.to - p.from == 1 && p.first_is_deref(b):
+                match p.local():
+                    .Some(l) => passed = locals[usize(l)]
+                    .None => pass
+        let mut named: List[u32] = []
+        local_words(b, i, fn(l): named.push(l))
+        for l in &named:
+            match locals[usize(*l)]:
+                .Some(p) if passed != .Some(p) => result.observe(p)
+                _ => pass
+        values[i] = passed
+        operands(b, i, &mut scratch, &mut ops)
+        let forwards = false
+        for op in &ops:
+            match (values[usize(op.value)], op.role):
+                (.Some(p), .Arg(_)) if tag == CALL => forwards = true
+                (.Some(p), _) => result.observe(p)
+                _ => pass
+        if !forwards:
+            continue
+        args := [for v in b.call_args(i) => values.get(usize(v)).unwrap_or(.None)]
+        match target(i):
+            .Member(m) => result.call(m, &args)
+            .Known(mask) =>
+                for k in 0..args.len():
+                    match args[k]:
+                        .Some(p) if k >= 64 || (mask >> u64(k)) & 1 == 0 => result.observe(p)
+                        _ => pass
+    result
+
+enum Kind:
+    Forward
+    Inspect
+    Store
+    Indirect
+
+# A function of one reference that calls item 8 with it before and after
+# another use.
+fn forwarder(kind: Kind) -> Body:
+    int := u32(I32)
+    let mut b = builder(7, KIND_FN)
+    out := b.local(int, 0, L_PARAM, NONE)
+    root := b.open_block()
+    for turn in 0..2:
+        arg := b.get(out, READ_BORROW, int, NONE)
+        _ := b.call(&.Item(8, EMPTY_LIST), &[arg], &.None, VOID, NONE)
+        if turn == 1:
+            break
+        match kind:
+            .Forward => pass
+            .Inspect =>
+                place := b.place(&Place { root: .Local(out), proj: [.Deref, .Field(1)] })
+                _ := b.emit(READ, place, READ_COPY, int, NONE)
+            .Store =>
+                l := b.local(int, 0, 0, NONE)
+                v := b.get(out, READ_BORROW, int, NONE)
+                b.set(l, v, NONE)
+            .Indirect =>
+                v := b.get(out, READ_BORROW, int, NONE)
+                args := b.call_args_record(&[v], &.None)
+                func := b.const_value(int, 0)
+                _ := b.emit(CALL_VALUE, func, args, VOID, NONE)
+    end := b.close_block(root, NONE, VOID, NONE)
+    b.finish(end, &[], &[]).unwrap()
+
+fn masks(members: List[Append]) -> List[u64]:
+    let mut work: usize = 0
+    component(members, &mut work)
+
+tests:
+    it("only whole forwarding to proved callees keeps a parameter"):
+        for (kind, expected) in [
+            (Kind.Forward, 1u64),
+            (Kind.Inspect, 0),
+            (Kind.Store, 0),
+            (Kind.Indirect, 0),
+        ]:
+            b := forwarder(kind)
+            for (target, mask) in [
+                (Target.Member(0), expected),
+                (Target.Known(1), expected),
+                (Target.Known(0), 0),
+            ]:
+                member := infer(&b, fn(_t: u32): true, fn(_i: usize) -> Target: target)
+                assert_equal(masks([member]), [mask])
+
+    it("a cycle keeps an argument only when every use does"):
+        for observer in [false, true]:
+            let mut first = Append::new(1)
+            first.call(1, &[.None, .Some(0)])
+            let mut second = Append::new(2)
+            second.call(0, &[.Some(1)])
+            if observer:
+                second.observe(1)
+            assert_equal(masks([first, second]), if observer: [0, 0] else: [1, 2])
+
+    it("ineligible and untracked arguments are not forwarded"):
+        let mut member = Append::new(3)
+        let mut args: List[u32?] = List::filled(65, .None)
+        args[2] = .Some(0)
+        args[64] = .Some(1)
+        member.call(0, &args)
+        assert_equal(masks([member]), [0])
+
+    it("a wide component carries each lost argument once"):
+        args := [for k in 0..64u32 => Option.Some(k)]
+        for width in [100usize, 1000]:
+            let mut root = Append::new(~0u64)
+            let mut members: List[Append] = []
+            for i in 0..width:
+                let mut callee = Append::new(~0u64)
+                callee.observe(63)
+                callee.call(width, &args)
+                root.call(i, &args)
+                members.push(callee)
+            members.push(root)
+            let mut work: usize = 0
+            assert_equal(component(members, &mut work), List::filled(width + 1, ~0u64 >> 1))
+            assert(width <= work && work <= 10 * width)
+
+    it("one use invalidates a deep cycle in linear work"):
+        for size in [100usize, 1000]:
+            let mut members: List[Append] = []
+            for i in 0..size:
+                let mut member = Append::new(3)
+                member.call((i + 1) % size, &[.Some(0), .Some(1)])
+                if i == 0:
+                    member.observe(0)
+                members.push(member)
+            let mut work: usize = 0
+            assert_equal(component(members, &mut work), List::filled(size, 2u64))
+            assert(size <= work && work <= 6 * size)
