@@ -14,6 +14,7 @@ use pkg.tir.body.{
     Body,
     CAP_COPY,
     CAP_SHARED,
+    Place,
     Proj,
     READ_BORROW,
     READ_COPY,
@@ -56,7 +57,8 @@ let WRITES: u32 = 22
 ## The types of the programs, in a pool, and the facts about them: a struct
 ## of two strings; one with a `Drop` of its own; a struct that holds one and
 ## a string; local references to a string and to a pair; counted ones;
-## an enum that holds a string, a pair or nothing; and a function type.
+## an enum that holds a string, a pair or nothing; a function type;
+## and a type that is not copied, with a struct that holds one and a string.
 pub struct World:
     pub pool: *mut Pool
     pub cx: *dyn OwnCx
@@ -69,6 +71,9 @@ pub struct World:
     pair_ptr: u32
     choice: u32
     action: u32
+    once: u32
+    once_ref: u32
+    crate: u32
 
 pub fn world() -> World:
     let mut pool = new_pool()
@@ -82,21 +87,26 @@ pub fn world() -> World:
     choice := pool.intern_ty(&.Adt(.Declared(4), 0))
     empty := pool.list(&[])
     action := pool.intern_ty(&.Fn(empty, NOTHING, EMPTY_ROW, false, 0, NO_DEPS))
+    once := pool.intern_ty(&.Adt(.Declared(5), 0))
+    crate := pool.intern_ty(&.Adt(.Declared(6), 0))
+    once_ref := pool.intern_ty(&.Ref(once, false, false))
     cx := TestCx {
+        unique: [once, crate],
         enums: [choice],
         functions: [action],
-        counted: [TEXT, pair, hooked, holder, choice, action, text_ptr, pair_ptr],
+        counted: [TEXT, pair, hooked, holder, choice, action, once, crate, text_ptr, pair_ptr],
         pointers: [text_ptr, pair_ptr],
         mutable: [text_ptr, pair_ptr],
         hooked: [hooked, holder],
         own_hook: [hooked],
-        structs: [pair, hooked],
-        local_refs: [text_ref, pair_ref],
-        targets: { text_ref: TEXT, pair_ref: pair, text_ptr: TEXT, pair_ptr: pair },
+        structs: [pair, hooked, crate],
+        local_refs: [text_ref, pair_ref, once_ref],
+        targets: { once_ref: once, text_ref: TEXT, pair_ref: pair, text_ptr: TEXT, pair_ptr: pair },
         types: {
             (pair, NONE): [TEXT, TEXT],
             (hooked, NONE): [TEXT, TEXT],
             (holder, NONE): [hooked, TEXT],
+            (crate, NONE): [once, TEXT],
             (choice, 0): [TEXT],
             (choice, 1): [pair],
             (choice, 2): [],
@@ -120,6 +130,9 @@ pub fn world() -> World:
         pair_ptr,
         choice,
         action,
+        once,
+        once_ref,
+        crate,
     }
 
 struct Program:
@@ -287,6 +300,54 @@ impl Program:
                 args := self.d.b.call_args_record(&[], &.None)
                 _ := self.d.b.emit(CALL_VALUE, v, args, NOTHING, 1)
 
+    # Gives a value that is not copied away: a local, or its part 0.
+    fn give(&mut self, l: u32, part: bool) -> void:
+        v := if part:
+            self.d.part(l, [.Field(0)], READ_COPY, self.world.once)
+        else:
+            self.d.b.get(l, READ_COPY, self.world.once, 1)
+        self.d.eat(v)
+
+    # A local of the block whose value, or whose part 0, is not copied: it is
+    # lent, given away once, in an arm perhaps, and perhaps filled again. The
+    # checker lets nothing read it after that.
+    fn unique(&mut self) -> void:
+        part := self.pick(2) == 0
+        ty := if part: self.world.crate else: self.world.once
+        l := self.d.binding(ty)
+        v := self.d.make(ty)
+        self.d.b.set(l, v, 1)
+        if self.pick(2) == 0:
+            let path: List[Proj] = if part: [.Field(0)] else: []
+            w := self.d.b.place(&Place { root: .Local(l), proj: path })
+            r := self.d.b.emit(REF, w, REF_LOCAL, self.world.once_ref, 1)
+            self.d.look(r)
+        match self.pick(4):
+            0 => self.give(l, part)
+            1 =>
+                conds := self.conds.clone()
+                c := self.one(&conds)
+                cond := self.d.b.get(c, READ_COPY, u32(BOOL), 1)
+                then := self.d.b.open_block()
+                self.give(l, part)
+                first := self.d.b.close_block(then, NONE, NOTHING, 1)
+                other := self.d.b.open_block()
+                self.block(1, 0)
+                second := self.d.b.close_block(other, NONE, NOTHING, 1)
+                arms := self.d.b.record(&[first, second])
+                _ := self.d.b.emit(IF, cond, arms, NOTHING, 1)
+            2 =>
+                self.give(l, part)
+                new := self.d.make(ty)
+                self.d.b.set(l, new, 1)
+            _ => pass
+        if part:
+            left := self.d.part(l, [.Field(1)], READ_COPY, TEXT)
+            if self.pick(2) == 0:
+                self.d.eat(left)
+            else:
+                self.d.look(left)
+
     # A value of the enum: a call's, a new one, or a copy.
     fn choice(&mut self) -> u32:
         ty := self.world.choice
@@ -367,7 +428,10 @@ impl Program:
         texts := self.texts.clone()
         pairs := self.pairs.clone()
         holders := self.holders.clone()
-        k := self.pick(27)
+        k := self.pick(29)
+        if k >= 27:
+            self.unique()
+            return
         if k >= 24:
             self.acts()
             return
@@ -526,7 +590,9 @@ pub struct Checked:
 ## refused it.
 pub fn finished(world: *World, seed: u32, size: usize) -> Result[Body, string]:
     let mut b = program(world, seed, size)
-    _ := run(&mut b, world.cx, world.pool)?
+    owned := run(&mut b, world.cx, world.pool)?
+    if !owned.uncopied.is_empty():
+        return .Err("copies a value that is not copied")
     elaborate(&mut b, world.cx)?
     .Ok(b)
 
@@ -567,6 +633,41 @@ pub fn damage(b: &mut Body, at: (u32, usize), twice: bool) -> void:
     else:
         _ := list.remove(k)
     b.a[usize(block)] = push_record(b, &list)
+
+## What a sweep of generated programs found.
+pub struct Sweep:
+    pub paths: usize = 0
+    ## The paths that ran to the end, and the statements of them all.
+    pub whole: usize = 0
+    pub steps: usize = 0
+    ## What a pass, the verifier or a path says is wrong, by seed.
+    pub wrong: List[string] = []
+
+## Takes the programs of `count` seeds from `from` through the pipeline and
+## the verifier, and runs `ways` paths of each with its parameters owned and
+## as many with them lent. `passes programs=FROM,COUNT,SIZE,WAYS` runs it.
+pub fn sweep(from: u32, count: u32, size: usize, ways: u32) -> Sweep:
+    world := box(world())
+    let mut out = Sweep {}
+    for seed in from..from + count:
+        b := match finished(world, seed, size):
+            .Ok(b) => b
+            .Err(why) =>
+                out.wrong.push("$seed: $why")
+                continue
+        for (rule, what) in &verified(world, &b).broken:
+            out.wrong.push("$seed breaks $rule: $what")
+        for lent in [false, true]:
+            for way in 0..ways:
+                path := run_path(&b, world.cx, lent, way.wrapping_mul(40_503))
+                out.paths += 1
+                out.steps += path.steps
+                match path.stop:
+                    .None => out.whole += 1
+                    .Some(.Ends) => pass
+                    .Some(.Fault(what)) => out.wrong.push("$seed lent $lent way $way: $what")
+                    .Some(.Skip(what)) => out.wrong.push("$seed is not run: $what")
+    out
 
 # Whether `x` drops a whole local that the exit set drops too.
 fn dropped_again(b: &Body, x: u32) -> bool:
@@ -640,26 +741,13 @@ tests:
         assert(lends > 100 && guarded > 100, "$lends lend, $guarded branch on a flag")
 
     it("every path of a generated program frees each object once"):
-        world := box(world())
-        let mut found: List[string] = []
-        let steps: usize = 0
-        for seed in 0..300u32:
-            let .Ok(b) = finished(world, seed, 14) else:
-                continue
-            for lent in [true, false]:
-                for way in 0..8u32:
-                    path := run_path(&b, world.cx, lent, way.wrapping_mul(40_503))
-                    steps += path.steps
-                    match path.stop:
-                        .Some(.Fault(what)) => found.push("$seed lent $lent way $way: $what")
-                        .Some(.Skip(what)) => found.push("$seed is not run: $what")
-                        .Some(.Ends) => pass
-                        .None => pass
+        got := sweep(0, 300, 14, 8)
         let shown = ""
-        for k in 0..found.len():
+        for k in 0..got.wrong.len():
             if k < 25:
-                shown += "\n${found[k]}"
-        assert(found.is_empty(), "${found.len()} faults in $steps steps:$shown")
+                shown += "\n${got.wrong[k]}"
+        assert(got.wrong.is_empty(), "${got.wrong.len()} wrong in ${got.paths} paths:$shown")
+        assert(got.whole * 10 > got.paths * 9, "${got.whole} of ${got.paths} paths ran to the end")
 
     it("a count or drop too few faults on a path, and one too many is refused"):
         world := box(world())

@@ -19,10 +19,15 @@
 # that meet it, how many of those the pass changed and how many have a
 # borrow, and those it refuses.
 #
+# `programs=FROM,COUNT,SIZE,WAYS` in place of a PATH runs generated programs
+# (`pkg.own.programs.sweep`) and prints what is wrong, by seed. 8,000
+# programs are `programs=0,8000,22,8`.
+#
 # To add a pass, name it in a `ported` function: one that runs it on `b`,
 # asking `r.answers`, and gives its value's words.
 use std.cli.{Args, args}
 use std.console.{eprintln, println}
+use std.text.Parse
 use std.fs.{FsRead, list_dir, read_bytes, stat}
 use std.path.Path
 use std.process.ExitCode
@@ -31,6 +36,7 @@ use pkg.layout.replay as layout
 use pkg.mono.replay as mono
 use pkg.opt.replay as opt
 use pkg.own.judge.{Word, judge}
+use pkg.own.programs.sweep
 use pkg.own.replay as own
 use pkg.tir.body.Body
 use pkg.tir.recording.{Port, Recording, read_recording}
@@ -264,6 +270,18 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
     for path in &values:
         if path.starts_with("show="):
             shown = path.slice(5, path.len())
+            continue
+        if path.starts_with("programs="):
+            let mut n: List[u32] = [0, 300, 14, 8]
+            for (k, w) in path.slice(9, path.len()).split(",").enumerate():
+                n[k] = u32::parse(w).unwrap_or(n[k])
+            got := sweep(n[0], n[1], usize(n[2]), n[3])
+            println(
+                "${n[1]} programs: ${got.paths} paths, ${got.whole} to the end, ${got.steps} statements, ${got.wrong.len()} wrong",
+            )
+            for what in &got.wrong:
+                println("  ${*what}")
+            malformed += got.wrong.len()
             continue
         files := match files_of!(*path):
             .Ok(files) => files

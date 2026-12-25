@@ -119,7 +119,7 @@ use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, NEVER, VOID}
 
 let TRUTH: u32 = u32(BOOL)
-let LONGEST: usize = 20_000
+let LONGEST: usize = 2_000
 
 # What a value or a place holds.
 enum Held:
@@ -1282,3 +1282,63 @@ fn hollow(held: &Held) -> bool:
         .Parts(_, parts) =>
             parts.any(fn(p): hollow(p))
         _ => false
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.own.draft.{Draft, POINTER, TEXT, draft, table}
+    use pkg.tir.body.{BARE_LOCAL, READ_BORROW, REF_LOCAL}
+
+    fn fault(d: Draft, jumps: List[u32]) -> string:
+        let mut b = d.body()
+        b.tail_calls = jumps
+        let mut cx = table()
+        cx.takes = [9]
+        cx.targets = { POINTER: TEXT }
+        path := run_path(&b, box(cx), false, 1)
+        assert(path.skipped().is_none(), "not run: ${path.skipped().unwrap_or("")}")
+        path.fault().unwrap_or("")
+
+    it("a value read after its place is dropped is a freed one"):
+        let mut d = draft()
+        l := d.binding(TEXT)
+        v := d.make(TEXT)
+        d.b.set(l, v, 1)
+        seen := d.b.get(l, READ_BORROW, TEXT, 1)
+        _ := d.drop_local(l)
+        d.look(seen)
+        assert(fault(d, []).contains("uses freed object 0"))
+
+    it("what a cell holds goes with its last count"):
+        for late in [false, true]:
+            let mut d = draft()
+            l := d.binding(POINTER)
+            v := d.make(POINTER)
+            d.b.set(l, v, 1)
+            seen := d.part(l, [.Deref], READ_BORROW, TEXT)
+            if late:
+                _ := d.drop_local(l)
+            d.look(seen)
+            if !late:
+                _ := d.drop_local(l)
+            assert_equal(fault(d, []).contains("uses freed object"), late)
+
+    it("an object that nothing releases is left at the end"):
+        let mut d = draft()
+        _ := d.make(TEXT)
+        assert(fault(d, []).contains("ends with 1 counts"))
+
+    it("nothing is released after a tail call"):
+        let mut d = draft()
+        l := d.binding(TEXT)
+        v := d.make(TEXT)
+        d.b.set(l, v, 1)
+        last := d.call(8, [], u32(VOID))
+        _ := d.drop_local(l)
+        assert(fault(d, [last]).contains("releases after tail call"))
+
+    it("a tail call takes no reference into the frame"):
+        let mut d = draft()
+        l := d.binding(TEXT)
+        r := d.b.emit(REF, BARE_LOCAL | l, REF_LOCAL, 1_000_050, 1)
+        last := d.call(8, [r], u32(VOID))
+        assert(fault(d, [last]).contains("hands its frame"))
