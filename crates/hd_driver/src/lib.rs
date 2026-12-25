@@ -14556,7 +14556,7 @@ impl Run<'_> {
                 ready: &ready.instances,
                 ready_slots: &ready.slots,
                 units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
-                ported: Some(&ported),
+                ported: &ported,
             };
             // The `own` view shows an item's plain instance's final rows.
             let t = &c.collected.table;

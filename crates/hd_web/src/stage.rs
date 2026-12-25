@@ -1,33 +1,37 @@
-//! The syntax stage of the page's compiler: the module that `hd_stages`
-//! holds, which the page runs beside this one (`compiler-host.ts`), since a
-//! Wasm module cannot run another.
+//! The stages of the page's compiler, the parser and the linker: the modules
+//! that `hd_stages` holds, which the page runs beside this one
+//! (`compiler-host.ts`), since a Wasm module cannot run another.
 
 use std::sync::Arc;
 
 use hd_driver::selfhost::{self, Front, Ported, StageRunner};
 use hd_syntax::columns::{Column, Columns, Syntax, Tag};
 
-/// Runs the stage `module` on a text: the page's answer, `stageAnswer`'s.
+/// Runs the stage `module` on a text or a request: the page's answer,
+/// `stageAnswer`'s.
 pub type Run = fn(module: &[u8], source: &[u8]) -> Vec<u8>;
 
 struct Page {
-    module: &'static [u8],
+    syntax: &'static [u8],
+    link: &'static [u8],
     run: Run,
 }
 
-/// Selects the stage for the rest of the process.
+/// Selects the stages.
 ///
 /// # Errors
-/// This build has no stage, or one is selected already.
+/// This build lacks one.
 pub fn install(run: Run) -> Result<(), String> {
-    let module = hd_stages::PAGE_SYNTAX?;
-    let page = Arc::new(Page { module, run });
-    selfhost::install(page, &[(Ported::Syntax, hd_base::hash128(module))])
+    let (syntax, link) = (hd_stages::PAGE_SYNTAX?, hd_stages::LINK?);
+    let keys = [(Ported::Syntax, syntax), (Ported::Link, link)]
+        .map(|(stage, module)| (stage, hd_base::hash128(module)));
+    selfhost::install(Arc::new(Page { syntax, link, run }), &keys);
+    Ok(())
 }
 
 impl StageRunner for Page {
     fn syntax(&self, source: &Arc<str>) -> Result<Option<Syntax>, String> {
-        let answer = (self.run)(self.module, source.as_bytes());
+        let answer = (self.run)(self.syntax, source.as_bytes());
         columns(source.as_bytes(), &answer)?
             .finish()
             .map_err(|e| e.0)
@@ -37,8 +41,12 @@ impl StageRunner for Page {
         Err(absent("emit"))
     }
 
-    fn link(&self, _: &Arc<[u8]>) -> Result<Vec<u8>, String> {
-        Err(absent("link"))
+    fn link(&self, request: &Arc<[u8]>) -> Result<Vec<u8>, String> {
+        // Its one column is its answer.
+        match given(&(self.run)(self.link, request))?.as_slice() {
+            [(1, 1, answer)] => Ok(answer.to_vec()),
+            other => Err(format!("the linker gave {} columns, not 1", other.len())),
+        }
     }
 
     fn front(&self) -> Result<Box<dyn Front>, String> {
@@ -62,21 +70,33 @@ fn absent(stage: &str) -> String {
     format!("the page's compiler has no `{stage}` stage")
 }
 
-/// The columns of an answer (`stageAnswer`'s form), or why the stage failed.
-/// cost: one pass over the answer and one copy of each column.
-fn columns(source: &[u8], answer: &[u8]) -> Result<Columns, String> {
+/// A column a stage gave: its tag, its element width and its bytes.
+type Given<'a> = (u32, u32, &'a [u8]);
+
+/// What an answer (`stageAnswer`'s form) holds, or why the stage failed.
+fn given(answer: &[u8]) -> Result<Vec<Given<'_>>, String> {
     let cut = || "the page cut a stage's answer short".to_owned();
     let (&status, mut rest) = answer.split_first().ok_or_else(cut)?;
     if status != 0 {
         return Err(String::from_utf8_lossy(rest).into_owned());
     }
-    let mut columns = Columns::new(source);
+    let mut columns = Vec::new();
     while !rest.is_empty() {
         let (head, after) = rest.split_first_chunk::<12>().ok_or_else(cut)?;
         let (words, _) = head.as_chunks::<4>();
         let [tag, width, len] = [0, 1, 2].map(|k| u32::from_le_bytes(words[k]));
         let (bytes, after) = after.split_at_checked(len as usize).ok_or_else(cut)?;
         rest = after;
+        columns.push((tag, width, bytes));
+    }
+    Ok(columns)
+}
+
+/// The syntax columns of an answer, or why the stage failed.
+/// cost: one pass over the answer and one copy of each column.
+fn columns(source: &[u8], answer: &[u8]) -> Result<Columns, String> {
+    let mut columns = Columns::new(source);
+    for (tag, width, bytes) in given(answer)? {
         let tag = Tag::of(tag)
             .ok_or_else(|| format!("the stage gave column tag {tag}, which is no column"))?;
         let put = match width {

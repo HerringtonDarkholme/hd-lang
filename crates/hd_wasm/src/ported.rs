@@ -521,20 +521,27 @@ pub trait Emitter: Sync {
     /// Keeps `link` and the Rust emitter's units, before the dev build's
     /// local sharing, for a comparison.
     fn record(&self, _link: &Link<'_>, _units: &[Option<Unit>]) {}
-    /// Whether this link's module comes from [`Emitter::link`].
-    fn links(&self) -> bool {
-        false
-    }
     /// The module of the link that `request` asks for
-    /// (`crate::module::request`). Not called unless [`Emitter::links`].
-    fn link(&self, _request: Vec<u8>) -> StageResult<Vec<u8>> {
-        Err(NotImplemented::bug(Stage::Link, "no linker is installed"))
-    }
+    /// (`crate::module::request`).
+    fn link(&self, request: Vec<u8>) -> StageResult<Vec<u8>>;
 }
 
-/// What links `input`'s module in place of the Rust linker.
-pub(crate) fn linker<'a>(input: &Input<'a>) -> Option<&'a dyn Emitter> {
-    input.ported.filter(|p| p.links())
+/// The linker of another [`Emitter`], for a link whose units the Rust
+/// emitter makes.
+#[cfg(feature = "testing")]
+pub(crate) struct LinkOnly<'a>(pub(crate) &'a dyn Emitter);
+
+#[cfg(feature = "testing")]
+impl Emitter for LinkOnly<'_> {
+    fn emit(&self, link: &Link<'_>) -> StageResult<Vec<Option<Unit>>> {
+        Ok(vec![None; link.len()])
+    }
+    fn emits(&self) -> bool {
+        false
+    }
+    fn link(&self, request: Vec<u8>) -> StageResult<Vec<u8>> {
+        self.0.link(request)
+    }
 }
 
 impl<'a> Link<'a> {

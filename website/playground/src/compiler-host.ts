@@ -40,13 +40,15 @@ export function stageAnswer(
 // buffer. A zero-capacity call queries the required UTF-8 length; a later
 // call fills that buffer.
 //
-// The syntax stage, which is written in hd: Rust lends the stage's module,
-// which its own data holds, and a text. The first call compiles the module.
-// The answer waits here until Rust takes it into a buffer of its length.
+// A stage written in hd (the parser, the linker): Rust lends the stage's
+// module, which its own data holds, and a text or a request. A module's first
+// call compiles it. The answer waits here until Rust takes it into a buffer
+// of its length.
 export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembly.Imports {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const encoder = new TextEncoder();
-  let stage: WebAssembly.Module | undefined;
+  // By the address of its bytes, which are constants of the compiler.
+  const stages = new Map<number, WebAssembly.Module>();
   let answer = new Uint8Array(0);
   return {
     hd_web: {
@@ -58,12 +60,16 @@ export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembl
         }
         return bytes.length;
       },
-      syntax(module: number, moduleLength: number, source: number, length: number): number {
+      stage(module: number, moduleLength: number, source: number, length: number): number {
         // A copy each: the stage runs while the compiler's memory waits.
         const lent = (at: number, bytes: number) =>
           new Uint8Array(getMemory().buffer, at >>> 0, bytes >>> 0).slice();
-        stage ??= new WebAssembly.Module(lent(module, moduleLength));
-        answer = stageAnswer(stage, lent(source, length));
+        let compiled = stages.get(module);
+        if (compiled === undefined) {
+          compiled = new WebAssembly.Module(lent(module, moduleLength));
+          stages.set(module, compiled);
+        }
+        answer = stageAnswer(compiled, lent(source, length));
         return answer.length;
       },
       take_answer(output: number): void {

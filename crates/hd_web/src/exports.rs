@@ -40,14 +40,15 @@ struct State {
 unsafe extern "C" {
     safe fn nfc_utf8(input: *const u8, input_len: usize, output: *mut u8, capacity: usize)
     -> usize;
-    safe fn syntax(module: *const u8, module_len: usize, source: *const u8, len: usize) -> usize;
+    safe fn stage(module: *const u8, module_len: usize, source: *const u8, len: usize) -> usize;
     safe fn take_answer(output: *mut u8);
 }
 
-/// Has the page run the stage `module` on `source` (`stage.rs`). The page
+/// Has the page run the stage `module` on `source`, its text or its request
+/// (`stage.rs`). The page
 /// reads both and writes the answer into a buffer of the length it gave.
 fn run_stage(module: &[u8], source: &[u8]) -> Vec<u8> {
-    let len = syntax(module.as_ptr(), module.len(), source.as_ptr(), source.len());
+    let len = stage(module.as_ptr(), module.len(), source.as_ptr(), source.len());
     let mut answer = vec![0; len];
     take_answer(answer.as_mut_ptr());
     answer

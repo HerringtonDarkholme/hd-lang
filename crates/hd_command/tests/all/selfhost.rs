@@ -699,14 +699,14 @@ fn built(dir: &Path) -> PathBuf {
 fn an_unknown_stage_name_is_refused() {
     let dir = empty_package("unknown");
     let out = crate::hd_cmd(&dir, &dir.join("cache"))
-        .env("HD_SELFHOST", "link")
+        .env("HD_SELFHOST", "assemble")
         .arg("check")
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(101), "{out:?}");
     assert!(
         String::from_utf8_lossy(&out.stderr).contains(
-            "HD_SELFHOST names `link`, which is no ported stage; the stages are: syntax, resolve, check, opt, emit"
+            "HD_SELFHOST names `assemble`, which is no ported stage; the stages are: syntax, resolve, check, opt, emit, link"
         ),
         "{out:?}"
     );

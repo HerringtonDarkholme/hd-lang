@@ -395,9 +395,9 @@ pub struct Input<'a> {
     /// The store of emitted units a dev link reads and fills (#2423),
     /// `None` where a link may not share one.
     pub units: Option<&'a dyn UnitStore>,
-    /// The ported emitter that makes this link's units, where the build
-    /// selects one ([`ported`], #3384).
-    pub ported: Option<&'a dyn ported::Emitter>,
+    /// The stages written in hd ([`ported`], #3384): the linker, and the
+    /// emitter of this link's units, where the build selects one.
+    pub ported: &'a dyn ported::Emitter,
 }
 
 /// The store of emitted units (#2423): what one instance's emission made,
@@ -1030,7 +1030,7 @@ fn link_hooked(
         // The store's body hashes are of the bodies before the hook.
         units: None,
         // Nor does the ported emitter see the hook's bodies.
-        ported: None,
+        ported: &ported::LinkOnly(input.ported),
     };
     link_prepared(&test_input, track_origins, session, previous)
 }
@@ -1218,10 +1218,9 @@ fn link_prepared(
         })
         .collect();
     drop(cells);
-    let ported = input.ported;
     // A recording holds each unit as the Rust emitter makes it.
-    let recording = ported.is_some_and(ported::Emitter::records);
-    let ported = ported.filter(|p| p.emits() || recording);
+    let recording = input.ported.records();
+    let ported = Some(input.ported).filter(|p| p.emits() || recording);
     let keys = bases
         .filter(|_| !recording)
         .map(|bases| units::Keys::new(bases, &facts, targets.as_deref()));
@@ -1353,110 +1352,39 @@ fn link_prepared(
     });
     report_units(input, keys.as_ref(), &units);
     drop(facts);
-    if let Some(linker) = ported::linker(input).filter(|_| recorded.is_none()) {
-        drop(span);
-        let units = (units.into_iter())
-            // ruled out: `par_each_mut` ran every unit.
-            .map(|made| (made.id, emit::required(made.unit, "an emitted unit")))
-            .collect();
-        let span = hd_base::trace::span("phase", || "link: request".to_owned());
-        let failed = |id, error| locate_unit_error(input, id, error);
-        let epoch = (session.is_some()).then(|| module::request::Epoch {
-            previous,
-            kept: session_runtime(input),
-        });
-        let request = module::request::encode(
-            input,
-            &mut m,
-            keys.as_ref(),
-            ported,
-            units,
-            track_origins,
-            epoch,
-            failed,
-        )?;
-        drop(span);
-        let _span = hd_base::trace::span("phase", || "link: finish".to_owned());
-        let answer = linker.link(request)?;
-        let Some(session) = session else {
-            return module::request::decode(answer, track_origins, None);
-        };
-        let mut linked = previous.cloned().unwrap_or_default();
-        let mapped = module::request::decode(answer, track_origins, Some(&mut linked))?;
-        linked.complete(&input.entry);
-        *session = linked;
-        return Ok(mapped);
-    }
-    for made in units {
-        let id = made.id;
-        // ruled out: `par_each_mut` runs every unit.
-        let emitted = emit::required(made.unit, "an emitted unit");
-        // A serial unit's body is emitted again on the module.
-        let emission = made.emission.filter(|_| !emitted.serial());
-        let rank = (input.data_rank)(input.collected.table.item[id.idx()]);
-        let f = m
-            .merge(
-                emitted,
-                rank,
-                |m| emit::instance(input, m, id),
-                |m, ask| emit::dyn_value::trait_table(input, m, id, ask),
-            )
-            .map_err(|error| locate_unit_error(input, id, error))?;
-        let inst = input.collected.table.key[id.idx()];
-        if let Some(key) = emission {
-            m.unit_emissions.insert(inst, key);
-        }
-        m.define(Sym::Inst(inst), f);
-    }
     drop(span);
-    let span = hd_base::trace::span("phase", || "link: entry, shims".to_owned());
-    rt::entry(input, &mut m)?;
-    emit::shims(input, &mut m, keys.as_ref(), ported, recorded)?;
-    #[cfg(feature = "checked-report")]
-    if let Some(r) = m.runtime.report()
-        && m.count_audit
-    {
-        let h = r.count_audit;
-        m.retain_instances(&[
-            h.mark,
-            h.generated,
-            h.observe,
-            h.header,
-            h.escape,
-            h.escape_range,
-        ]);
-    }
-    if let Some(session) = session {
-        let runtime = session_runtime(input);
-        m.retain_instances(&runtime);
-        if previous.is_none() {
-            // Extension constants are static storage, not counted heap
-            // objects. The private bump allocator owns pages outside std's
-            // object allocator, so block_of never retains or frees them.
-            m.export("hd.session.alloc", Sym::Helper(Helper::Alloc));
-        }
-        let (mapped, mut linked) = if let Some(previous) = previous {
-            m.finish_extension(previous)?
-        } else {
-            m.finish_session(true)?
-        };
-        linked.complete(&input.entry);
-        *session = linked;
-        return Ok(mapped);
-    }
+    let units = (units.into_iter())
+        // ruled out: `par_each_mut` ran every unit.
+        .map(|made| (made.id, emit::required(made.unit, "an emitted unit")))
+        .collect();
+    let span = hd_base::trace::span("phase", || "link: request".to_owned());
+    let failed = |id, error| locate_unit_error(input, id, error);
+    let epoch = (session.is_some()).then(|| module::request::Epoch {
+        previous,
+        kept: session_runtime(input),
+    });
+    let request = module::request::encode(
+        input,
+        &mut m,
+        keys.as_ref(),
+        ported,
+        recorded,
+        units,
+        track_origins,
+        epoch,
+        failed,
+    )?;
     drop(span);
     let _span = hd_base::trace::span("phase", || "link: finish".to_owned());
-    let store = input.units.filter(|_| previous.is_none());
-    m.finish_stored(store).map(|mapped| {
-        if track_origins {
-            mapped
-        } else {
-            MappedModule {
-                wasm: mapped.wasm,
-                functions: Vec::new(),
-            }
-        }
-    })
+    let answer = input.ported.link(request)?;
+    let Some(session) = session else {
+        return module::request::decode(answer, track_origins, None);
+    };
+    let mut linked = previous.cloned().unwrap_or_default();
+    let mapped = module::request::decode(answer, track_origins, Some(&mut linked))?;
+    linked.complete(&input.entry);
+    *session = linked;
+    Ok(mapped)
 }
 
 /// Attach the requesting item's position when layout has no finer source
