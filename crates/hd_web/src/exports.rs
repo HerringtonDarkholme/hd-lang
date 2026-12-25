@@ -42,15 +42,76 @@ unsafe extern "C" {
     -> usize;
     safe fn syntax(module: *const u8, module_len: usize, source: *const u8, len: usize) -> usize;
     safe fn take_answer(output: *mut u8);
+    safe fn start(module: *const u8, module_len: usize) -> u32;
+    // The page gives `asker` back to `hd_answer` and does nothing else with
+    // it, during this call only.
+    #[allow(improper_ctypes)]
+    safe fn job(instance: u32, job: *const u8, len: usize, asker: &mut Asker<'_>) -> usize;
+    safe fn close(instance: u32);
+}
+
+/// What answers the questions of a running job.
+pub struct Asker<'a> {
+    serve: &'a mut dyn FnMut(&str) -> Vec<u8>,
+}
+
+thread_local! {
+    /// A stage's question, then its answer. It is apart from `STATE`, which
+    /// the running `hd_compile` holds.
+    static ASKED: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Makes the buffer of a stage's question `len` bytes long and returns its
+/// address, for JS to write the question into.
+#[unsafe(no_mangle)]
+pub extern "C" fn hd_request(len: usize) -> *mut u8 {
+    ASKED.with_borrow_mut(|asked| {
+        asked.clear();
+        asked.resize(len, 0);
+        asked.as_mut_ptr()
+    })
+}
+
+/// Answers the question that JS wrote into [`hd_request`]'s buffer, and
+/// returns the answer's address: JS calls it while it runs the `job` that
+/// `asker` came with. It is null for a question that is not text.
+#[unsafe(no_mangle)]
+#[allow(improper_ctypes_definitions)]
+pub extern "C" fn hd_answer(asker: &mut Asker<'_>) -> *const u8 {
+    let question = ASKED.take();
+    let answer = std::str::from_utf8(&question).map_or_else(|_| Vec::new(), |q| (asker.serve)(q));
+    ASKED.set(answer);
+    ASKED.with_borrow(|answer| answer.as_ptr())
+}
+
+/// The length of [`hd_answer`]'s answer.
+#[unsafe(no_mangle)]
+pub extern "C" fn hd_answer_len() -> usize {
+    ASKED.with_borrow(Vec::len)
+}
+
+/// Has the page run `job` on `instance` of a stage that takes jobs.
+fn run_job(instance: u32, bytes: &[u8], serve: &mut dyn FnMut(&str) -> Vec<u8>) -> Vec<u8> {
+    let mut asker = Asker { serve };
+    taken(job(instance, bytes.as_ptr(), bytes.len(), &mut asker))
+}
+
+/// The page's answer, of `len` bytes.
+fn taken(len: usize) -> Vec<u8> {
+    let mut answer = vec![0; len];
+    take_answer(answer.as_mut_ptr());
+    answer
 }
 
 /// Has the page run the stage `module` on `source` (`stage.rs`). The page
 /// reads both and writes the answer into a buffer of the length it gave.
 fn run_stage(module: &[u8], source: &[u8]) -> Vec<u8> {
-    let len = syntax(module.as_ptr(), module.len(), source.as_ptr(), source.len());
-    let mut answer = vec![0; len];
-    take_answer(answer.as_mut_ptr());
-    answer
+    taken(syntax(
+        module.as_ptr(),
+        module.len(),
+        source.as_ptr(),
+        source.len(),
+    ))
 }
 
 fn normalize_nfc(text: &str) -> String {
@@ -68,7 +129,13 @@ impl Default for State {
     fn default() -> Self {
         hd_syntax::set_nfc_normalizer(normalize_nfc);
         // The state is made once, so no stage is installed before.
-        crate::stage::install(run_stage).unwrap_or_else(|why| panic!("{why}"));
+        let host = crate::stage::Host {
+            text: run_stage,
+            start: |module| start(module.as_ptr(), module.len()),
+            job: run_job,
+            close: |instance| close(instance),
+        };
+        crate::stage::install(host).unwrap_or_else(|why| panic!("{why}"));
         Self {
             session: None,
             input: Vec::new(),

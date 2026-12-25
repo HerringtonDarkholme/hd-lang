@@ -44,6 +44,8 @@ pub struct ClosureCode:
     pub code: Hashed
     pub shared: List[bool]
 
+## What the three questions of the build's kind gate only an optimized build
+## runs, so each is asked after `optimizes` (`pkg.opt.builds`).
 pub trait Program:
     ## Whether the build walks the whole program with summaries, as an
     ## optimized one does in any profile: it copies ordinary functions and

@@ -8,6 +8,7 @@
 ## share it, and replays only the direct edges of one done before. So it is
 ## linear in the initializers reached, their edges and reads, and the
 ## inliner's own work on each.
+use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
 use pkg.inline.callee.instance
 use pkg.inline.calls.{Site, copyable, inline_sites, known_call, loan_sites}
@@ -362,7 +363,7 @@ pub fn fold_initializers[C < RowCost](
     hash: Hash128,
 ) -> Hash128:
     env := work.policy.env
-    if !env.release() || !env.const_fold():
+    if !(optimizes() && env.release() && env.const_fold()):
         return hash
     let originals: *mut Map[u32, (*Body, Hash128)] = box({})
     readers := reader_sites(&work.memo, b)

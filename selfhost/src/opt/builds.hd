@@ -1,0 +1,15 @@
+## The kinds of build this stage makes. The playground's stage makes dev
+## builds alone, so it is built with `opt/dev_builds.hd` in this module's
+## place (`selfhost/STAGES`), and holds none of the code that only other
+## builds run: a call of a constant function is folded where it is copied, so
+## what only its other answer reaches is not in the module.
+##
+## The build's settings still decide what runs. A stage refuses settings that
+## ask for what it leaves out (`pkg.program.job.new_stage`).
+
+## Whether the stage holds the passes of an optimized build.
+pub fn optimizes() -> bool:
+    true
+## Whether it holds the owned verifier.
+pub fn verifies() -> bool:
+    true

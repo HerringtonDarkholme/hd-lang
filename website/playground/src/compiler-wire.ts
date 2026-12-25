@@ -46,6 +46,11 @@ export interface CompilerExports {
   /** Builds the property engine's module (std.testing.engine) into output 1. */
   hd_engine(): number;
   hd_output(kind: number): number;
+  /** Sizes the buffer of a stage's question, during `hd_compile`. */
+  hd_request(len: number): number;
+  /** Answers it, for the asker that `hd_web.job` was given. */
+  hd_answer(asker: number): number;
+  hd_answer_len(): number;
   hd_output_len(kind: number): number;
 }
 

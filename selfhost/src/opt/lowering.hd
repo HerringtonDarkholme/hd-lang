@@ -1,5 +1,6 @@
 ## An elaborated body as a backend emits it and the store keeps it: its
 ## vectors legalized and its tail calls marked.
+use pkg.opt.builds.{optimizes, verifies}
 use pkg.opt.census.{added, census}
 use pkg.opt.simd_legalize.{Refused, Vectors, simd_legalize, vector_at}
 use pkg.opt.steps.{CENSUS, Gates, H_VECTORS, SIMD_LEGALIZE, TAIL_CALLS, VERIFY_ELABORATED}
@@ -31,7 +32,7 @@ pub fn lowering(
     gates: &Gates,
 ) -> Result[void, Unlowered]:
     let mut pool = pool
-    checks := gates.runs(CENSUS)
+    checks := verifies() && gates.runs(CENSUS)
     decided := if checks: census(b) else: Map::new()
     # A body with no vector pays one scan, a type test per `Prim`.
     has := vectors_in(b, &*pool, vectors)
@@ -40,12 +41,12 @@ pub fn lowering(
             .Ok(_) => pass
             .Err(why) => return .Err(.Refused(why))
     # Last, as every statement after a call is final (#2422).
-    if gates.runs(TAIL_CALLS):
+    if optimizes() && gates.runs(TAIL_CALLS):
         _ := mark(b, cx, gates.reads(TAIL_CALLS, .Release))
     # Held to the owned verifier as the passes' output is, so a lowering that
     # breaks an invariant fails the cold build, not only a warm one that takes
     # the body from the store (#2860, #2861).
-    if gates.runs(VERIFY_ELABORATED):
+    if verifies() && gates.runs(VERIFY_ELABORATED):
         match finding("the elaborated form", &verify_owned(b, cx, pool)):
             .Some(why) => return .Err(.Broken(why))
             .None => pass

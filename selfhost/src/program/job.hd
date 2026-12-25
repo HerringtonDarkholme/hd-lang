@@ -7,6 +7,7 @@
 use std.mem.replace
 use std.testing.{assert, assert_equal}
 
+use pkg.opt.builds.{optimizes, verifies}
 use pkg.mono.stable.ZERO
 use pkg.opt.cleanup.{Cleaner, Cleanup}
 use pkg.opt.pipeline.{Knobs, Pipeline}
@@ -70,8 +71,10 @@ pub struct Stage:
     inliner: Folder
     # What the ownership passes asked of types, kept between jobs.
     types: OwnTypes
-    # Whether the settings read.
+    # Whether the settings read, and whether they ask only for what this
+    # stage holds (`pkg.opt.builds`).
     ready: bool
+    holds: bool
 
 fn spill(w: u32) -> ColdSpill:
     if w == 0:
@@ -94,6 +97,7 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
     max_depth := r.u32()
     cold_spill := spill(r.u32())
     pipeline := Pipeline { name: "stage", flags, knobs: Knobs { max_insts, max_depth, cold_spill } }
+    holds := (optimizes() || !(whole || pipeline.optimizes())) && (verifies() || !verify)
     build := new_build(asker, whole, wasm64)
     ready := build.learn(&mut r)
     steps := box(gates(&pipeline, release, checked, verify))
@@ -117,7 +121,7 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
             },
         ),
     )
-    Stage { cleaner, inliner: folder, build, types: own_types(), ready }
+    Stage { cleaner, inliner: folder, build, types: own_types(), ready, holds }
 
 # The ownership passes over `b`, the proofs and the conditional moves; the
 # verifier over what they made, whose first finding is a compiler bug; and
@@ -134,7 +138,7 @@ fn owned_by(
     if !owned.uncopied.is_empty():
         return .Ok(owned)
     after_own(b, proof, gates)?
-    if gates.runs(VERIFY_OWNED):
+    if verifies() && gates.runs(VERIFY_OWNED):
         match finding("the ownership passes' output", &verify_owned(b, cx, pool)):
             .Some(why) => return .Err(why)
             .None => pass
@@ -162,6 +166,8 @@ impl Stage:
         kind := r.u8()
         let mut made = if !self.ready:
             flagged(FAILED, "the settings do not read")
+        else if !self.holds:
+            flagged(FAILED, "this stage makes dev builds alone, and verifies none")
         else if kind == CLEAN:
             self.clean(&mut r)
         else if kind == INLINE_CALLS:

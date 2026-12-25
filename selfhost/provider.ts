@@ -13,4 +13,6 @@ export default {
   bytes(_tag: number, _column: Uint8Array): void {},
   halves(_tag: number, _column: Uint16Array): void {},
   words(_tag: number, _column: Uint32Array): void {},
+  // `host.Page`'s.
+  async ready(): Promise<void> {},
 };

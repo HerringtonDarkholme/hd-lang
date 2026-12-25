@@ -1,6 +1,7 @@
 ## The body a call copies, at the call's types: a port of `instance`,
 ## `inline_callee`, `lifted_call`, `closure_call`, `closure_code` and
 ## `constant_intrinsic` of `hd_opt::inline`.
+use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
 use pkg.inline.args.{in_frame, known_value}
 use pkg.inline.calls.{copyable, known_call}
@@ -240,7 +241,7 @@ fn inline_callee[C < RowCost](p: &Policy[C], pool: *mut Pool, def: u32) -> (*Has
     hint := p.hint(pool, &Key { def, args: EMPTY_LIST, form: .Item })
     decorated := hint == .Auto || hint == .Always
     if (
-        !(p.env.release() || decorated)
+        !(optimizes() && p.env.release() || decorated)
         || p.env.intrinsic(def).is_some()
         || hint == .Never
         || p.env.frees(def)
@@ -276,7 +277,7 @@ pub fn instance[C < RowCost](p: &Policy[C], pool: *mut Pool, key: &Key) -> Insta
         .Lifted => p.env.lifted_body(key.def, key.args)?
         .Closure => closure_code(p, pool, key.args)?
         .Item =>
-            name := if p.env.const_fold(): p.env.intrinsic(key.def) else: .None
+            name := if optimizes() && p.env.const_fold(): p.env.intrinsic(key.def) else: .None
             match name:
                 .Some(name) => constant_intrinsic(p, pool, key, name)?
                 .None =>
@@ -290,7 +291,7 @@ pub fn instance[C < RowCost](p: &Policy[C], pool: *mut Pool, key: &Key) -> Insta
         return .None
     if !p.passes.promote_inputs(pool, &mut copy.body):
         return .None
-    if p.env.const_fold() && !p.passes.map_tags(pool, &mut copy.body):
+    if optimizes() && p.env.const_fold() && !p.passes.map_tags(pool, &mut copy.body):
         return .None
     if key.local():
         if (

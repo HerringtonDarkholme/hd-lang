@@ -81,15 +81,15 @@ impl Env<'_> {
         returns: Option<u8>,
     ) -> StageResult<Decided> {
         let job = self.own_job(opt_stage::OWN, body);
-        let (_, (decided, unlowered)) = self.stage(body, job, |r, told| {
+        let (_, (decided, lowered)) = self.stage(body, job, |r, told| {
             Some((
                 self.read_decided(r, told, summarize, returns)?,
                 self.read_unlowered(r, told)?,
             ))
         })?;
-        match unlowered {
-            Some(why) => Err(self.unlowered(body, why)),
-            None => Ok(decided),
+        match lowered {
+            Ok(()) => Ok(decided),
+            Err(why) => Err(self.unlowered(body, why)),
         }
     }
 
@@ -103,8 +103,8 @@ impl Env<'_> {
         })
     }
 
-    /// `None` for a body that lowered.
-    fn read_unlowered(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<Option<Unlowered>> {
+    /// Whether the body lowered.
+    fn read_unlowered(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<Result<(), Unlowered>> {
         let what = r.str().to_owned();
         let at = Some(r.u32()).filter(|&at| at != NONE);
         let tables = self.read_told(r, told)?;
@@ -112,7 +112,11 @@ impl Env<'_> {
             NONE => None,
             row => Some(tables.ty(row)?),
         };
-        Some((!what.is_empty()).then_some(Unlowered { what, at, ty }))
+        Some(if what.is_empty() {
+            Ok(())
+        } else {
+            Err(Unlowered { what, at, ty })
+        })
     }
 
     /// The error of a vector the target has no form for, which only an

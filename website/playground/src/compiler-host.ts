@@ -1,37 +1,81 @@
-import { runStage } from "../../../host/stage.ts";
+import { runStage, startStage } from "../../../host/stage.ts";
+import type { CompilerExports } from "./compiler-wire.ts";
 
 /** What a stage gave: a status byte, 0, and each column as its tag, its
  * element width and its length in bytes, `u32`s, and its bytes; or 1 and why
  * the stage failed. `hd_web`'s `stage.rs` reads it. */
-export function stageAnswer(
-  module: WebAssembly.Module,
-  source: Uint8Array,
-): Uint8Array<ArrayBuffer> {
-  const parts: Uint8Array[] = [Uint8Array.of(0)];
-  try {
-    runStage(module, {
-      source,
-      column(tag, width, bytes) {
-        const head = new DataView(new ArrayBuffer(12));
-        head.setUint32(0, tag, true);
-        head.setUint32(4, width, true);
-        head.setUint32(8, bytes.length, true);
-        // The view is the stage's memory, valid during this call only.
-        parts.push(new Uint8Array(head.buffer), bytes.slice());
-      },
-      hashSeed: () => crypto.getRandomValues(new BigInt64Array(1))[0]!,
+class Answer {
+  #parts: Uint8Array[] = [Uint8Array.of(0)];
+
+  column(tag: number, width: number, bytes: Uint8Array): void {
+    const head = new DataView(new ArrayBuffer(12));
+    head.setUint32(0, tag, true);
+    head.setUint32(4, width, true);
+    head.setUint32(8, bytes.length, true);
+    // The view is the stage's memory, valid during this call only.
+    this.#parts.push(new Uint8Array(head.buffer), bytes.slice());
+  }
+
+  /** What was given since the last call, once `run` ends. */
+  of(run: () => void): Uint8Array<ArrayBuffer> {
+    try {
+      run();
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      this.#parts = [Uint8Array.of(1), new TextEncoder().encode(why)];
+    }
+    const parts = this.#parts;
+    this.#parts = [Uint8Array.of(0)];
+    const answer = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+    let at = 0;
+    for (const part of parts) {
+      answer.set(part, at);
+      at += part.length;
+    }
+    return answer;
+  }
+}
+
+const hashSeed = (): bigint => crypto.getRandomValues(new BigInt64Array(1))[0]!;
+
+/** Runs a job of one stage's instance: the job's bytes, and the answer to
+ * each question it asks. */
+type RunJob = (
+  job: Uint8Array,
+  answers: (request: Uint8Array) => Uint8Array,
+) => Uint8Array<ArrayBuffer>;
+
+/** Starts an instance of `module`, which keeps what it learns between jobs. */
+export function startJobs(module: WebAssembly.Module): RunJob {
+  const answer = new Answer();
+  const next = new TextDecoder();
+  let waiting: Uint8Array | undefined;
+  let ask: (request: Uint8Array) => Uint8Array;
+  let advance: (() => boolean) | undefined;
+  return (job, answers) =>
+    answer.of(() => {
+      ask = answers;
+      waiting = job;
+      if (!advance) {
+        advance = startStage(module, {
+          column: (tag, width, bytes) => answer.column(tag, width, bytes),
+          ask(request) {
+            if (waiting && next.decode(request) === "next") {
+              const taken = waiting;
+              waiting = undefined;
+              return taken;
+            }
+            return ask(request);
+          },
+          hashSeed,
+        });
+        // To where it first waits.
+        advance();
+      }
+      if (!advance() || waiting) {
+        throw new Error("the stage ended before its jobs did");
+      }
     });
-  } catch (error) {
-    const why = error instanceof Error ? error.message : String(error);
-    parts.splice(0, parts.length, Uint8Array.of(1), new TextEncoder().encode(why));
-  }
-  const answer = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-  let at = 0;
-  for (const part of parts) {
-    answer.set(part, at);
-    at += part.length;
-  }
-  return answer;
 }
 
 // The compiler's web host operations.
@@ -43,10 +87,29 @@ export function stageAnswer(
 // The syntax stage, which is written in hd: Rust lends the stage's module,
 // which its own data holds, and a text. The first call compiles the module.
 // The answer waits here until Rust takes it into a buffer of its length.
-export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembly.Imports {
+//
+// The optimizer's stage takes jobs, so an instance of it lives here from its
+// first job until Rust closes it. A question it asks during a job goes to
+// `hd_answer`, with the word Rust gave for the job.
+export function compilerImports(getExports: () => CompilerExports): WebAssembly.Imports {
+  const getMemory = (): WebAssembly.Memory => getExports().memory;
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const encoder = new TextEncoder();
-  let stage: WebAssembly.Module | undefined;
+  const lent = (at: number, bytes: number): Uint8Array<ArrayBuffer> =>
+    // A copy: the compiler's memory may grow while a stage runs.
+    new Uint8Array(getMemory().buffer, at >>> 0, bytes >>> 0).slice();
+  // Each stage's module, by its address in the compiler's data.
+  const modules = new Map<number, WebAssembly.Module>();
+  const stageAt = (at: number, bytes: number): WebAssembly.Module => {
+    let module = modules.get(at);
+    if (!module) {
+      module = new WebAssembly.Module(lent(at, bytes));
+      modules.set(at, module);
+    }
+    return module;
+  };
+  const instances = new Map<number, RunJob>();
+  let started = 0;
   let answer = new Uint8Array(0);
   return {
     hd_web: {
@@ -59,12 +122,34 @@ export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembl
         return bytes.length;
       },
       syntax(module: number, moduleLength: number, source: number, length: number): number {
-        // A copy each: the stage runs while the compiler's memory waits.
-        const lent = (at: number, bytes: number) =>
-          new Uint8Array(getMemory().buffer, at >>> 0, bytes >>> 0).slice();
-        stage ??= new WebAssembly.Module(lent(module, moduleLength));
-        answer = stageAnswer(stage, lent(source, length));
+        const given = new Answer();
+        answer = given.of(() =>
+          runStage(stageAt(module, moduleLength), {
+            source: lent(source, length),
+            column: (tag, width, bytes) => given.column(tag, width, bytes),
+            hashSeed,
+          }),
+        );
         return answer.length;
+      },
+      start(module: number, moduleLength: number): number {
+        started += 1;
+        instances.set(started, startJobs(stageAt(module, moduleLength)));
+        return started;
+      },
+      job(instance: number, job: number, length: number, asker: number): number {
+        const run = instances.get(instance)!;
+        answer = run(lent(job, length), (request) => {
+          const { hd_request, hd_answer, hd_answer_len } = getExports();
+          const at = hd_request(request.length) >>> 0;
+          new Uint8Array(getMemory().buffer, at, request.length).set(request);
+          const given = hd_answer(asker);
+          return lent(given, hd_answer_len());
+        });
+        return answer.length;
+      },
+      close(instance: number): void {
+        instances.delete(instance);
       },
       take_answer(output: number): void {
         new Uint8Array(getMemory().buffer, output >>> 0, answer.length).set(answer);
@@ -75,16 +160,16 @@ export function compilerImports(getMemory: () => WebAssembly.Memory): WebAssembl
 }
 
 function linker() {
-  let memory: WebAssembly.Memory | undefined;
+  let exports: CompilerExports | undefined;
   return {
     imports: compilerImports(() => {
-      if (memory === undefined) {
-        throw new Error("the compiler called NFC before its memory was ready");
+      if (exports === undefined) {
+        throw new Error("the compiler called its page before its memory was ready");
       }
-      return memory;
+      return exports;
     }),
     attach(instance: WebAssembly.Instance): void {
-      memory = instance.exports.memory as WebAssembly.Memory;
+      exports = instance.exports as unknown as CompilerExports;
     },
   };
 }
@@ -111,7 +196,7 @@ export function instantiateCompilerModule(
 }
 
 export function initializeStd(instance: WebAssembly.Instance, source: BufferSource): void {
-  const exports = instance.exports as unknown as import("./compiler-wire.ts").CompilerExports;
+  const exports = instance.exports as unknown as CompilerExports;
   const bytes = ArrayBuffer.isView(source)
     ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
     : new Uint8Array(source);

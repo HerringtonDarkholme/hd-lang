@@ -53,7 +53,12 @@ fn main() {
         // A copy, so a later build of the stage cannot change what this
         // crate's unchanged source embeds.
         let kept = out.join(format!("{name}.wasm"));
-        std::fs::copy(&path, &kept).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let mut module = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        if name.starts_with("page_") {
+            module = without_positions(&module)
+                .unwrap_or_else(|| panic!("{}: not a Wasm module", path.display()));
+        }
+        std::fs::write(&kept, module).unwrap_or_else(|e| panic!("{}: {e}", kept.display()));
         let value = format!("include_bytes!({:?})", kept.display().to_string());
         let _ = writeln!(
             code,
@@ -68,6 +73,48 @@ fn main() {
     std::fs::write(out.join("stages.rs"), code).expect("write stages.rs");
 }
 
+/// `module` without the sections that place a panic in its source, which
+/// the page has no use for and would download: it reports the panic's words.
+///
+/// cost: one walk of the sections' headers and one copy.
+fn without_positions(module: &[u8]) -> Option<Vec<u8>> {
+    // LEB128, as every length in a module.
+    fn length(module: &[u8], at: &mut usize) -> Option<usize> {
+        let (mut value, mut shift) = (0u64, 0);
+        loop {
+            let byte = *module.get(*at)?;
+            *at += 1;
+            value |= u64::from(byte & 0x7f).checked_shl(shift)?;
+            shift += 7;
+            if byte < 0x80 {
+                return usize::try_from(value).ok();
+            }
+        }
+    }
+    let mut out = module.get(..8)?.to_vec();
+    let mut at = 8;
+    while at < module.len() {
+        let start = at;
+        let custom = module[at] == 0;
+        at += 1;
+        let size = length(module, &mut at)?;
+        let end = at.checked_add(size)?;
+        let named = custom.then(|| {
+            let mut name = at;
+            let size = length(module, &mut name)?;
+            module.get(name..name.checked_add(size)?)
+        });
+        if !matches!(
+            named.flatten(),
+            Some(b"hd.lines" | b"hd.positions" | b"name")
+        ) {
+            out.extend_from_slice(module.get(start..end)?);
+        }
+        at = end;
+    }
+    Some(out)
+}
+
 fn watch(path: &Path) {
     println!("cargo::rerun-if-changed={}", path.display());
 }
@@ -80,7 +127,9 @@ fn built(root: &Path, name: &str, inputs: &str) -> Result<PathBuf, String> {
     watch(&recorded);
     // The script's order: `LC_ALL=C sort`, by bytes.
     let mut files = BTreeSet::new();
-    let mut pending: Vec<String> = inputs.split_whitespace().map(str::to_owned).collect();
+    let (swaps, inputs): (Vec<&str>, Vec<&str>) =
+        inputs.split_whitespace().partition(|i| i.contains('='));
+    let mut pending: Vec<String> = inputs.into_iter().map(str::to_owned).collect();
     while let Some(input) = pending.pop() {
         let path = selfhost.join(&input);
         watch(&path);
@@ -100,6 +149,10 @@ fn built(root: &Path, name: &str, inputs: &str) -> Result<PathBuf, String> {
     for file in std::iter::once(&pin).chain(&files) {
         now.extend_from_slice(format!("== {file}\n").as_bytes());
         now.extend(std::fs::read(selfhost.join(file)).map_err(|e| format!("{file}: {e}"))?);
+    }
+    // The file each takes is among those above, as its folder is an input.
+    for swap in swaps {
+        now.extend_from_slice(format!("== {swap}\n").as_bytes());
     }
     match std::fs::read(&recorded) {
         Ok(then) if then == now && module.is_file() => Ok(module),

@@ -1,6 +1,6 @@
-//! The syntax stage of the page's compiler: the module that `hd_stages`
-//! holds, which the page runs beside this one (`compiler-host.ts`), since a
-//! Wasm module cannot run another.
+//! The stages of the page's compiler: the modules that `hd_stages` holds,
+//! which the page runs beside this one (`compiler-host.ts`), since a Wasm
+//! module cannot run another.
 
 use std::sync::Arc;
 
@@ -8,30 +8,71 @@ use hd_driver::selfhost::{self, Front, Ported, StageRunner};
 use hd_stages::{Given, Program};
 use hd_syntax::columns::{Columns, Syntax};
 
-/// Runs the stage `module` on a text: the page's answer, `stageAnswer`'s.
-pub type Run = fn(module: &[u8], source: &[u8]) -> Vec<u8>;
-
-struct Page {
-    module: &'static [u8],
-    run: Run,
+/// What the page does for a stage. An answer is in `Answer`'s form.
+#[derive(Clone, Copy)]
+pub struct Host {
+    /// Runs a fresh instance of a module on a text.
+    pub text: fn(module: &[u8], source: &[u8]) -> Vec<u8>,
+    /// Starts an instance of a module that takes jobs, and gives its number.
+    pub start: fn(module: &'static [u8]) -> u32,
+    /// Runs a job on an instance, whose questions the last argument answers.
+    pub job: RunJob,
+    /// Drops an instance.
+    pub close: fn(instance: u32),
 }
 
-/// Selects the stage for the rest of the process.
+type RunJob = fn(instance: u32, job: &[u8], serve: &mut dyn FnMut(&str) -> Vec<u8>) -> Vec<u8>;
+
+struct Page {
+    host: Host,
+}
+
+/// Selects the stages for the rest of the process.
 ///
 /// # Errors
-/// A stage is selected already.
-pub fn install(run: Run) -> Result<(), String> {
-    let module = hd_stages::PAGE_SYNTAX;
-    let page = Arc::new(Page { module, run });
-    selfhost::install(page, &[(Ported::Syntax, hd_base::hash128(module))])
+/// Stages are selected already.
+pub fn install(host: Host) -> Result<(), String> {
+    let keys = [
+        (Ported::Syntax, hd_base::hash128(hd_stages::PAGE_SYNTAX)),
+        (Ported::Opt, hd_base::hash128(hd_stages::PAGE_OPT)),
+    ];
+    selfhost::install(Arc::new(Page { host }), &keys)
+}
+
+/// An instance that takes jobs, in the page's keeping.
+struct Running {
+    host: Host,
+    instance: u32,
+}
+
+impl Front for Running {
+    /// cost: the stage's work, and two copies of the job, of each question
+    /// and answer, and of each column.
+    fn run(
+        &mut self,
+        job: Vec<u8>,
+        given: Given,
+        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+    ) -> Result<Given, String> {
+        columns(given, &(self.host.job)(self.instance, &job, serve))
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        (self.host.close)(self.instance);
+    }
 }
 
 impl StageRunner for Page {
     fn syntax(&self, source: &Arc<str>) -> Result<Option<Syntax>, String> {
-        let answer = (self.run)(self.module, source.as_bytes());
-        columns(source.as_bytes(), &answer)?
-            .finish()
-            .map_err(|e| e.0)
+        let answer = (self.host.text)(hd_stages::PAGE_SYNTAX, source.as_bytes());
+        let given = Given::Syntax(Box::new(Columns::new(source.as_bytes())));
+        match columns(given, &answer)? {
+            Given::Syntax(columns) => columns.finish().map_err(|e| e.0),
+            // ruled out: a job's columns stay the kind it was given.
+            Given::Unit(_) => Err("a text's columns are a unit's".to_owned()),
+        }
     }
 
     fn emit(&self, _: &Arc<[u8]>) -> Result<Vec<u8>, String> {
@@ -46,8 +87,14 @@ impl StageRunner for Page {
         Err(absent("check"))
     }
 
-    fn opt(&self, _: Vec<u8>) -> Result<Box<dyn Front>, String> {
-        Err(absent("opt"))
+    fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
+        let mut running = Running {
+            host: self.host,
+            instance: (self.host.start)(hd_stages::PAGE_OPT),
+        };
+        let none = Given::Unit(Box::default());
+        running.run(settings, none, &mut |_| Vec::new())?;
+        Ok(Box::new(running))
     }
 
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
@@ -59,15 +106,16 @@ fn absent(stage: &str) -> String {
     format!("the page's compiler has no `{stage}` stage")
 }
 
-/// The columns of an answer (`stageAnswer`'s form), or why the stage failed.
+/// `given` with the columns of an answer (the page's `Answer`), or why the
+/// stage failed.
 /// cost: one pass over the answer and one copy of each column.
-fn columns(source: &[u8], answer: &[u8]) -> Result<Columns, String> {
+fn columns(given: Given, answer: &[u8]) -> Result<Given, String> {
     let cut = || "the page cut a stage's answer short".to_owned();
     let (&status, mut rest) = answer.split_first().ok_or_else(cut)?;
     if status != 0 {
         return Err(String::from_utf8_lossy(rest).into_owned());
     }
-    let mut given = Ok(Given::Syntax(Box::new(Columns::new(source))));
+    let mut given = Ok(given);
     while !rest.is_empty() {
         let (head, after) = rest.split_first_chunk::<12>().ok_or_else(cut)?;
         let (words, _) = head.as_chunks::<4>();
@@ -78,20 +126,21 @@ fn columns(source: &[u8], answer: &[u8]) -> Result<Columns, String> {
         let width = u8::try_from(width).unwrap_or(u8::MAX);
         hd_stages::columns::take(&mut given, tag, width, bytes);
     }
-    match given? {
-        Given::Syntax(columns) => Ok(*columns),
-        // ruled out: a job's columns stay the kind it was given.
-        Given::Unit(_) => Err("a text's columns are a unit's".to_owned()),
-    }
+    given
 }
 
 #[cfg(test)]
 mod tests {
-    use super::columns;
+    use hd_stages::Given;
+    use hd_syntax::columns::Columns;
+
+    fn columns(answer: &[u8]) -> Result<Given, String> {
+        super::columns(Given::Syntax(Box::new(Columns::new(b""))), answer)
+    }
 
     #[test]
     fn an_answer_the_page_cut_or_a_stage_that_failed_is_an_error() {
-        let why = |answer: &[u8]| columns(b"", answer).err().expect("an error");
+        let why = |answer: &[u8]| columns(answer).err().expect("an error");
         assert_eq!(why(b"\x01out of memory"), "out of memory");
         assert!(why(b"").contains("cut"));
         assert!(why(b"\0abc").contains("cut"));
@@ -103,6 +152,6 @@ mod tests {
         assert!(why(&head([1, 1, 5])).contains("cut"));
         assert!(why(&head([99, 1, 0])).contains("tag 99"));
         assert!(why(&head([1, 3, 0])).contains("width 3"));
-        assert!(columns(b"", &[0]).is_ok());
+        assert!(columns(&[0]).is_ok());
     }
 }

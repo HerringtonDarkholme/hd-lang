@@ -6,6 +6,7 @@
 ## Cost: at most four fixed phases per traversal, each adding at most one
 ## copy budget per input call, and one extra level of derivation: never a
 ## fixpoint, whatever recursion the user's methods hold.
+use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
 use pkg.inline.calls.{Site, inline_sites, known_call, plain_call}
 use pkg.inline.policy.{COPY_METADATA_BUDGET, bounded_metadata, lends_by_kind}
@@ -68,7 +69,7 @@ fn keyed(tag: string, first: Hash128, rest: &List[Hash128]) -> Hash128:
 ## Specializes hooks in one shared concrete generated traversal. The caller's
 ## admission budget stays as it is: an overbudget walk stays a call.
 pub fn specialize_shared_walk(cx: &Cx, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
-    if !cx.env.release():
+    if !(optimizes() && cx.env.release()):
         return hash
     let mut hashes = copy_methods(cx, pool, b, .Shared, .WalkerData)
     hashes.append(&mut copy_methods(cx, pool, b, .Shared, .Walker))
@@ -80,7 +81,7 @@ pub fn specialize_shared_walk(cx: &Cx, pool: *mut Pool, b: &mut Body, hash: Hash
 ## Resolves the shared build's two `Source` bridge layers, only for a counted
 ## source: a keyed reader keeps its shared dispatch.
 pub fn specialize_shared_build(cx: &Cx, pool: *mut Pool, b: &mut Body, hash: Hash128) -> Hash128:
-    if !cx.env.release():
+    if !(optimizes() && cx.env.release()):
         return hash
     let .Some((_, proof)) = source_cursor(cx, pool, b) else:
         return hash
@@ -94,7 +95,7 @@ pub fn specialize_shared_build(cx: &Cx, pool: *mut Pool, b: &mut Body, hash: Has
 ## folds have run over its copies. Gives `hash`, extended by the handle bodies
 ## that decided it when the body calls any. Linear in the body.
 pub fn drop_unread_records(cx: &Cx, b: &mut Body, hash: Hash128) -> Hash128:
-    if !cx.env.release():
+    if !(optimizes() && cx.env.release()):
         return hash
     hashes := drop_unused_records(cx, b)
     if hashes.is_empty(): hash else: keyed("unread-structure-records-v1", hash, &hashes)
@@ -108,7 +109,7 @@ pub fn specialize_calls(cx: &Cx, pool: *mut Pool, b: &mut Body, hash: Hash128) -
 # A nested copy cannot ask for its own nested expansion, even for recursive
 # derives.
 fn specialize(cx: &Cx, pool: *mut Pool, b: &mut Body, hash: Hash128, nested: bool) -> Hash128:
-    if !cx.env.release():
+    if !(optimizes() && cx.env.release()):
         return hash
     let mut sites: List[Site] = []
     let mut hashes: List[Hash128] = []

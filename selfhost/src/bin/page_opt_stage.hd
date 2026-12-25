@@ -1,0 +1,16 @@
+# The optimizer's stage of the playground's compiler (`crates/hd_web`): the
+# one `hd` runs (`opt_stage.hd`), which waits for each job suspended. The page
+# drops the instance when it has no more.
+use pkg.host.{Compiler, Page}
+use pkg.program.asker.Host
+use pkg.program.job.new_stage
+
+pub fn main!() -> void $ Compiler + Page:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    let page: *mut dyn Page = $.use(Page)
+    let mut host = Host { compiler }
+    page.ready!()
+    stage := new_stage(box(host.clone()), host.next())
+    while true:
+        page.ready!()
+        compiler.bytes(1, &stage.run(host.next()))

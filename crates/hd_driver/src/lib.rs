@@ -2932,22 +2932,23 @@ pub fn build(host: &Host<'_>, package: &str, goal: &Goal) -> Output {
 }
 
 /// The property engine's module (`std.testing.engine`, [`Goal::Engine`]):
-/// std alone, optimized, built once per toolchain and std and kept in
-/// `host.store` under that key, so a later run reads it back. A failed
+/// std alone, built once per toolchain, std and `level` and kept in
+/// `host.store` under that key, so a later run reads it back. `hd` builds it
+/// optimized; the playground's compiler makes dev builds alone. A failed
 /// build is an error that names its diagnostics.
-pub fn engine_wasm(host: &Host<'_>) -> Result<Arc<[u8]>, String> {
+pub fn engine_wasm(host: &Host<'_>, level: OptLevel) -> Result<Arc<[u8]>, String> {
     // The property engine is a module of its own, which talks to the
     // program under test through the host, so it is Wasm32 for programs of
     // either target.
     let key = toolchain(
         WasmTarget::Wasm32,
-        &format!("engine;std={:032x}", host.std.hash.0),
+        &format!("engine;std={:032x};{level:?}", host.std.hash.0),
     );
     if let Some(wasm) = host.store.get(EntryKind::Link, &key) {
         return Ok(wasm);
     }
     let packages = Packages {
-        level: OptLevel::Optimized,
+        level,
         ..Packages::default()
     };
     let none = MemorySources::default();

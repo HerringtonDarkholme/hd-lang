@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { compilerImports } from "../src/compiler-host.ts";
+import { compilerImports, startJobs } from "../src/compiler-host.ts";
+import type { CompilerExports } from "../src/compiler-wire.ts";
+
+/** The exports of a compiler that is only its memory. */
+const only = (memory: WebAssembly.Memory) => () => ({ memory }) as CompilerExports;
 
 test("NFC uses a sized owned output, including expansion and memory growth", () => {
   const memory = new WebAssembly.Memory({ initial: 1, maximum: 2 });
-  const imports = compilerImports(() => memory);
+  const imports = compilerImports(only(memory));
   const normalize = imports.hd_web!.nfc_utf8 as (
     input: number,
     length: number,
@@ -38,7 +42,8 @@ test("NFC uses a sized owned output, including expansion and memory growth", () 
   }
 });
 
-const stage = join(import.meta.dirname, "../../../target/stages/syntax.wasm");
+const built = (name: string) => join(import.meta.dirname, `../../../target/stages/${name}.wasm`);
+const stage = built("syntax");
 
 test("a lent text's syntax is taken whole, and a stage that fails says why", (context) => {
   if (!existsSync(stage)) {
@@ -46,7 +51,7 @@ test("a lent text's syntax is taken whole, and a stage that fails says why", (co
     return;
   }
   const memory = new WebAssembly.Memory({ initial: 64 });
-  const { syntax, take_answer: take } = compilerImports(() => memory).hd_web as {
+  const { syntax, take_answer: take } = compilerImports(only(memory)).hd_web as {
     syntax(module: number, moduleLength: number, source: number, length: number): number;
     take_answer(output: number): void;
   };
@@ -75,7 +80,7 @@ test("a lent text's syntax is taken whole, and a stage that fails says why", (co
   assert.ok(tags.size > 5);
 
   // Not a stage: an empty module has no `hd.init` to call.
-  const empty = compilerImports(() => memory).hd_web as {
+  const empty = compilerImports(only(memory)).hd_web as {
     syntax: typeof syntax;
     take_answer: typeof take;
   };
@@ -84,4 +89,29 @@ test("a lent text's syntax is taken whole, and a stage that fails says why", (co
   empty.take_answer(out);
   assert.equal(new Uint8Array(memory.buffer)[out], 1);
   assert.ok(failed > 1);
+});
+
+test("one instance takes each job, and gives the page control between them", (context) => {
+  if (!existsSync(built("page_opt"))) {
+    context.skip("run scripts/build-stages.sh");
+    return;
+  }
+  const run = startJobs(new WebAssembly.Module(readFileSync(built("page_opt"))));
+  const none = () => {
+    throw new Error("no job here asks anything");
+  };
+  // Settings that do not read: the stage takes them, and says so of each job.
+  const [settings, first, second] = [Uint8Array.of(0), Uint8Array.of(9), Uint8Array.of(9)].map(
+    (job) => new TextDecoder().decode(run(job, none)),
+  );
+  assert.equal(settings, "\0");
+  assert.match(first!, /the settings do not read/);
+  assert.equal(second, first);
+
+  // A module that is no stage fails its job, and the next.
+  const empty = new WebAssembly.Module(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
+  const broken = startJobs(empty);
+  for (const job of [settings, first]) {
+    assert.equal(broken(new TextEncoder().encode(job), none)[0], 1);
+  }
 });

@@ -24,6 +24,12 @@ module = "bin.syntax_stage"
 name = "page-syntax-stage"
 module = "bin.page_syntax_stage"
 
+# The optimizer's stage for the playground, whose page takes control back
+# between jobs.
+[[executable]]
+name = "page-opt-stage"
+module = "bin.page_opt_stage"
+
 # The emit stage `hd` runs before its Rust emitter when `HD_SELFHOST=emit`
 # names it (#3384), through the same trait.
 [[executable]]
@@ -102,6 +108,7 @@ module = "bin.format"
 
 [host]
 "host.Compiler" = "provider.ts"
+"host.Page" = "provider.ts"
 
 [capabilities]
 Args = true
@@ -110,6 +117,7 @@ Console = true
 FsRead = true
 FsWrite = true
 "pkg.host.Compiler" = true
+"pkg.host.Page" = true
 
 [dev-capabilities]
 FsRead = true

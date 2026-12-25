@@ -3,6 +3,7 @@
 ## known. The copy is priced as this site's arguments simplify it, as
 ## LLVM's `CallAnalyzer` prices a callee.
 use std.collections.Set
+use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
 use pkg.inline.args.{
     Origin,
@@ -156,7 +157,7 @@ fn bind_references[C < RowCost](
     borrowed_writer: bool,
 ) -> Binding?:
     c := a.call
-    release := p.env.release()
+    release := optimizes() && p.env.release()
     promote := p.by_value(pool, copy)
     let (whole, counted, rooted) = match &promote:
         .Some(v) => (v.mask, v.counted, v.rooted)
@@ -282,7 +283,7 @@ pub fn choose[C < RowCost](
         .Single(_) => true
         _ => false
     always := a.hint == .Always
-    release := p.env.release()
+    release := optimizes() && p.env.release()
     borrowed_writer := release && p.borrowed_writer(pool, &copy)
     if !p.bind_call(pool, b, c, &mut copy, true):
         return .None
@@ -331,7 +332,10 @@ pub fn choose[C < RowCost](
             threshold += 1 + CALL_PENALTY
         small := p.fits_size(pool, &copy, threshold, &SlotArgs { cost: &p.rows, slots })
         # A copy that is one known value costs nothing.
-        if !small && !(p.env.const_fold() && collapse(&copy, p.env.wasm64()).is_some()):
+        if (
+            !small
+            && !(optimizes() && p.env.const_fold() && collapse(&copy, p.env.wasm64()).is_some())
+        ):
             if release && lent != 0:
                 match &facts.lends:
                     .Some(lends) =>

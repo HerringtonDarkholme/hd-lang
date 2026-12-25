@@ -26,9 +26,22 @@ export interface StageCaller {
 
 type Memory = WebAssembly.Memory;
 
+/** What `hd.poll` gives while the program waits. */
+const PENDING = -1;
+
 /** Runs one fresh instance of `module` to its end. Throws, with the
  * stage's own panic report when there is one, if it does not end well. */
 export function runStage(module: WebAssembly.Module, caller: StageCaller): void {
+  if (startStage(module, caller)()) {
+    throw new Error("the stage waits for a job, and it had its last");
+  }
+}
+
+/** Starts an instance of `module` that takes jobs (`host.Page`), and gives
+ * what runs it until it waits for the next job, which `caller.ask` answers
+ * once this is called again: true, or false when the stage ended. Throws as
+ * `runStage` does. */
+export function startStage(module: WebAssembly.Module, caller: StageCaller): () => boolean {
   let heap: Memory;
   let exchange: Memory;
   let reported = "";
@@ -106,10 +119,15 @@ export function runStage(module: WebAssembly.Module, caller: StageCaller): void 
       held = new Uint8Array(0);
       return fill(at, length, answer);
     },
+    // Pending, as operation 0: one wait at a time.
+    "ready.start": () => [1, 0],
+    "ready.finish": () => 0,
   };
   const imports: WebAssembly.Imports = {
     "hd:rt": {
       hash_seed: () => caller.hashSeed(),
+      // A stage's one wait is for a job, which nothing cancels.
+      abort: () => {},
       // The report follows on standard error, until the trap.
       panic: () => {
         reported += "panic: ";
@@ -128,17 +146,34 @@ export function runStage(module: WebAssembly.Module, caller: StageCaller): void 
       imports[name] = trait;
     }
   }
-  let status: number;
-  try {
-    const { exports } = new WebAssembly.Instance(module, imports);
-    heap = exports["hd.heap"] as Memory;
-    exchange = exports["hd.x"] as Memory;
-    (exports["hd.init"] as () => void)();
-    status = (exports["hd.poll"] as (context: number) => number)(0);
-  } catch (error) {
-    throw new Error(reported.trim() || String(error), { cause: error });
-  }
-  if (status !== 0) {
-    throw new Error(`${reported}the stage ended with poll status ${status}`);
-  }
+  const attempt = <T>(step: () => T): T => {
+    try {
+      return step();
+    } catch (error) {
+      throw new Error(reported.trim() || String(error), { cause: error });
+    }
+  };
+  let waits = false;
+  const exports = attempt(() => {
+    const instance = new WebAssembly.Instance(module, imports);
+    heap = instance.exports["hd.heap"] as Memory;
+    exchange = instance.exports["hd.x"] as Memory;
+    (instance.exports["hd.init"] as () => void)();
+    return instance.exports;
+  });
+  return () => {
+    const status = attempt(() => {
+      if (waits) {
+        // The wait is over: its number goes in the exchange memory.
+        new DataView(exchange.buffer).setInt32(0, 0, true);
+        (exports["hd.wake"] as (count: number) => void)(1);
+      }
+      return (exports["hd.poll"] as (context: number) => number)(0);
+    });
+    waits = status === PENDING;
+    if (!waits && status !== 0) {
+      throw new Error(`${reported}the stage ended with poll status ${status}`);
+    }
+    return waits;
+  };
 }

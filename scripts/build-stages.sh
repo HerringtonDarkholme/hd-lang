@@ -23,12 +23,17 @@ while read -r name inputs; do
   [[ "$name" == *: ]] || continue
   name="${name%:}"
   # shellcheck disable=SC2086 # the inputs are words
-  files="$(find $inputs -type f | LC_ALL=C sort)"
+  found="$(printf '%s\n' $inputs | grep -v =)"
+  # shellcheck disable=SC2086
+  swaps="$(printf '%s\n' $inputs | grep = || true)"
+  # shellcheck disable=SC2086
+  files="$(find $found -type f | LC_ALL=C sort)"
   record="$(mktemp "$out/.$name-XXXXXX")"
   for file in STAGE0 $files; do
     printf '== %s\n' "$file"
     cat "$file"
   done > "$record"
+  for swap in $swaps; do printf '== %s\n' "$swap"; done >> "$record"
   if [[ -f "$out/$name.wasm" ]] && cmp -s "$record" "$out/$name.inputs"; then
     # Kept as it was, so its time does not change and cargo rebuilds nothing.
     mv "$record" "$out/.$name-last"
@@ -42,6 +47,7 @@ while read -r name inputs; do
     mkdir -p "$package/$(dirname "$file")"
     cp "$file" "$package/$file"
   done
+  for swap in $swaps; do cp "${swap#*=}" "$package/${swap%%=*}"; done
   # Its manifest names no executable, since most of their modules are absent.
   awk '/^\[/ { skip = /^\[\[executable\]\]/ } !skip' hd.toml > "$package/hd.toml"
   [[ -n "$hd" ]] || hd="$(bash "$root/scripts/stage0.sh")"
