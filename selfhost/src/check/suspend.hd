@@ -176,9 +176,10 @@ fn join_list(ck: &mut Ck, args: &List[usize], n: usize) -> Result[Value, Decline
     syn := ck.syn(n)
     let (v, t) = ck.expr(ck.parts(args[0])[0], .None)?
     tasks := ck.infer.resolve(&mut ck.names.pool, t)
-    let .Some(task) = ck.names.pool.sole_arg(tasks, ck.names.known.list) else:
-        return .Err("task list that is no list")
-    let .Some(result) = result_of(ck, task) else:
+    let found: u32? = match ck.names.pool.sole_arg(tasks, ck.names.known.list):
+        .Some(task) => result_of(ck, task)
+        .None => .None
+    let .Some(result) = found else:
         no_task(ck, tasks, args[0], "in spread: expected a list of cold suspensions")?
         return .Ok(error_value(ck, n))
     joined := ck.names.pool.applied(ck.names.known.list, result)
@@ -394,6 +395,7 @@ tests:
                 # `req.combinator.join-list.only`.
                 "fn f!(t: List[Suspend[i32]]) -> List[i32]:\n    join!(one(), t...)\n",
                 "fn f!(t: List[i32]) -> List[i32]:\n    join!(t...)\n",
+                "fn f!(t: (Suspend[i32], Suspend[i32])) -> void:\n    _ := join!(t...)\n",
             ],
         )
 

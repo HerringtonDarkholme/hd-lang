@@ -378,6 +378,108 @@ impl Held<'_> {
     }
 }
 
+/// An error of several modules (`selfhost/src/check/joined.hd`, `Told`): the
+/// module's index among the job's parts, that of the place there, and what is
+/// wrong.
+pub(crate) struct Told {
+    pub part: usize,
+    pub place: usize,
+    pub code: hd_diag::Code,
+    pub message: String,
+}
+
+/// A run of the statements of one module of a cycle: the module's index among
+/// the job's parts, its statements, and their instructions.
+pub(crate) struct OrderRun {
+    pub part: usize,
+    pub stmts: std::ops::Range<u32>,
+    pub insts: std::ops::Range<u32>,
+}
+
+/// Reads what `write_told` of `selfhost/src/check/joint.hd` wrote.
+fn read_told(r: &mut hd_base::wire::Reader<'_>) -> Option<Vec<Told>> {
+    (0..r.count())
+        .map(|_| {
+            Some(Told {
+                part: r.u32() as usize,
+                place: r.u32() as usize,
+                code: hd_diag::Code::from_name(r.str())?,
+                message: r.str().to_owned(),
+            })
+        })
+        .collect()
+}
+
+impl Held<'_> {
+    /// The errors of several modules, where `parts` holds what the check stage
+    /// gave of each: for `unit`, [`hd_check::ported::Joint::part`] of the
+    /// modules of a unit; for `reach`, [`hd_check::ported::Flow::part`] of
+    /// those of a package.
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn judge(
+        &mut self,
+        ask: &str,
+        parts: &[&[u8]],
+    ) -> Result<Vec<Told>, NotImplemented> {
+        self.ask(ask, parts, read_told)
+    }
+
+    /// How the statements of the modules of a cycle run, whose
+    /// [`hd_check::ported::Flow::part`]s are `parts`, or why none can run next.
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn order(
+        &mut self,
+        parts: &[&[u8]],
+    ) -> Result<Result<Vec<OrderRun>, Vec<Told>>, NotImplemented> {
+        self.ask("order", parts, |r| {
+            if r.u8() != 0 {
+                return read_told(r).map(Err);
+            }
+            let run = |r: &mut hd_base::wire::Reader<'_>| OrderRun {
+                part: r.u32() as usize,
+                stmts: r.u32()..r.u32(),
+                insts: r.u32()..r.u32(),
+            };
+            Some(Ok((0..r.count()).map(|_| run(r)).collect()))
+        })
+    }
+
+    /// The answer to the job `ask` about `parts`, which `read` reads.
+    fn ask<T>(
+        &mut self,
+        ask: &str,
+        parts: &[&[u8]],
+        read: impl FnOnce(&mut hd_base::wire::Reader<'_>) -> Option<T>,
+    ) -> Result<T, NotImplemented> {
+        let mut job = hd_base::wire::Writer::default();
+        job.bytes.extend_from_slice(ask.as_bytes());
+        job.bytes.push(b'\n');
+        job.len_of(parts);
+        for part in parts {
+            job.blob(part);
+        }
+        let bug = |why: &str| {
+            let what = format!("the front stage failed on the job `{ask}`: {why}");
+            NotImplemented::bug(Stage::PackageResult, what)
+        };
+        let given = Given::Unit(Box::default());
+        let Given::Unit(columns) = self.run(job.bytes, given, &mut |_| Vec::new(), bug)? else {
+            // ruled out: a job's columns stay the kind it was given.
+            return Err(bug("a job of modules gave a file"));
+        };
+        let [answer, ..] = *columns;
+        let bytes = answer.ok_or_else(|| bug(NOTHING))?;
+        let mut r = hd_base::wire::Reader::new(&bytes);
+        read(&mut r)
+            .filter(|_| r.ok() && r.at_end())
+            .ok_or_else(|| bug("its answer does not read"))
+    }
+}
+
 impl Session {
     /// At most `most` instances, for a run on that many threads.
     pub(crate) fn holding(most: usize) -> Session {

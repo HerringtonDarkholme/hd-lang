@@ -23,6 +23,7 @@
 use std.collections.Set
 use pkg.check.body.{Declined, Module}
 use pkg.check.derive.{FactBodies, OptIn, member_lines, structure_target}
+use pkg.check.layers.earlier_type
 use pkg.check.members.{Asks, compared}
 use pkg.check.report.REFUSED
 use pkg.resolve.heads.Head
@@ -103,7 +104,8 @@ fn every_derivation(
             # The declaration's check reports what is wrong with a fact.
             .Some(.Err(why)) if why == REFUSED => continue
             .Some(.Err(why)) => return .Err("facts of a derivation: $why")
-            .None => return .Err("derivation for a type of another module")
+            # A misplaced one has its error (`annot.block.module`).
+            .None => continue
         let .Some(bodies) = template_bodies(m, *it, opt.template, asks)? else:
             continue
         if !called.contains_key(&owner):
@@ -177,7 +179,7 @@ fn opt_in_of(m: *Module, it: *Item, block: usize?) -> Result[OptIn?, Declined]:
                 trait_def: data.trait_def,
                 data: def,
                 target: data.self_ty,
-                lines: !lines.is_empty(),
+                lines: !lines.is_empty() || earlier_type(m, def).is_some(),
                 omitted,
                 fills_defaults: settled.fills_defaults,
                 skipped: settled.skipped,

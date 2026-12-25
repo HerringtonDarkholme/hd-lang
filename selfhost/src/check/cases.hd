@@ -15,7 +15,7 @@
 ## Cost: one check of each registration, and one lookup of its name.
 use std.collections.Set
 use pkg.check.args.Formals
-use pkg.check.body.{Checked, Ck, Declined, Module, NODE_FUEL, PAST_FUEL, Taken, move_to, seen_at}
+use pkg.check.body.{Checked, Ck, Declined, Module, Taken, move_to, seen_at}
 use pkg.check.closures.call_value
 use pkg.check.init.{close_literals, has_try, script_result}
 use pkg.check.needs.{Frame, INFERRED}
@@ -51,7 +51,7 @@ use pkg.syntax.kind.{
 use pkg.tir.body.{Body, Callee, KIND_TEST_CASE, READ_USE, word}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{AWAIT, SWITCH_TAG}
-use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.fuel.fuel
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, POISON, RowData, VOID}
 
@@ -381,7 +381,7 @@ fn check_case(
     m.u.names.pool.begin_body()
     checked := case_body(m, case, node, body, timeout, binds, &mut uses, &mut taken)
     m.u.names.pool.end_body()
-    let (body, refusal) = outcome(m, case.def, checked, &mut taken)
+    let (body, refusal) = outcome(m, (case.def, node), checked, &mut taken)
     Checked {
         def: case.def,
         node,
@@ -437,13 +437,11 @@ fn case_body(
         stmt_at: usize(NONE),
         self_ty: .None,
         gn: Gen::new(),
-        fuel: fuel(BODY_FUEL),
+        fuel: fuel(m.u.r.world.fuel),
         suspends: [true],
         registering: body == .Call,
     }
     ck.rows.push(Frame { kind: INFERRED, row: binds, runner: true })
-    if !ck.fuel.charge(NODE_FUEL * u64(m.src.end(node) - node)):
-        return .Err(PAST_FUEL)
     _ := ck.carry(ret)?
     root := ck.b.open_block()
     match (body, timeout):
@@ -694,6 +692,11 @@ tests:
             ),
             # The runner binds `TestRunner` and no other key.
             ("    it(\"a\"):\n        \$.use(TestRunner).report_timeout(5)\n", ["a it \$test0"]),
+            # `grammar.tests.once`: a second block is an error, and has no case.
+            (
+                "    it(\"a\"):\n        pass\n\ntests:\n    it(\"b\"):\n        pass\n",
+                ["a it \$test0"],
+            ),
             (
                 "    it(\"a\"):\n        assert(asks() == 1)\n",
                 ["a it \$test0 2 missing-requirement"],

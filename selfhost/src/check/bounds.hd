@@ -37,7 +37,7 @@ use pkg.resolve.state.{STATIC_LIFETIME, Unit}
 use pkg.types.answer.{Answer, Evidence, NO_PROOF, Proofs, proofs}
 use pkg.types.canon.{IMPLEMENTS, INSTANTIATIONS, TraitRef}
 use pkg.types.context_map.context_maps
-use pkg.types.fuel.{BODY_FUEL, Fuel, fuel}
+use pkg.types.fuel.{Fuel, fuel}
 use pkg.types.impls.{
     ImplOrigin,
     HeadKey,
@@ -56,7 +56,7 @@ use pkg.types.impls.{
 }
 use pkg.types.intern.NONE
 use pkg.types.param_env.{ParamEnv, param_env}
-use pkg.types.projection.reads
+use pkg.types.projection.{reads, self_fixed_args}
 use pkg.types.pool.{EMPTY_LIST, POISON, Pool, is_local}
 use pkg.types.sealed.{CopyDecl, Declarations, SealedTraits, TypeDecl, may_copy}
 use pkg.types.solver.{GlobalMemo, Solver, global_memo, solver}
@@ -376,6 +376,8 @@ pub struct Bounds:
     ## that its region check looks at what each call takes
     ## (`ref.generic.static.impl`).
     pub regional: bool = false
+    ## Whether a goal of the body took more steps than it may.
+    pub spent: bool = false
     # The types whose opaque parts have their bounds as clauses.
     opaques: Set[u32] = Set::new()
     # The steps for each member of the tuple and union templates met so far,
@@ -471,7 +473,7 @@ pub fn bounds(u: *mut Unit, holding: *mut Contained = box(contained())) -> Bound
         global,
         proofs: kept,
         solver: box(solver(shared, decls, global, kept)),
-        left: fuel(BODY_FUEL),
+        left: fuel(u.r.world.fuel),
         env: box(param_env()),
         plans,
         unplanned,
@@ -507,7 +509,7 @@ impl Bounds:
     # that `global` holds.
     fn new_body(&mut self) -> void:
         self.solver.end_body()
-        self.left = fuel(BODY_FUEL)
+        self.left = fuel(self.u.r.world.fuel)
         self.tier = self.u.names.pool.tier
 
     ## Whether the local implementation `def` is not seen here.
@@ -686,6 +688,13 @@ impl Bounds:
             return .None
         let (i, method) = self.methods.get(&(t, name)).copied()?
         .Some((i, self.env.clause_trait[i], self.env.clause_args[i], method))
+
+    ## The names of the methods that the bounds of `t` give it. Cost: one visit
+    ## for each method of their traits.
+    pub fn method_names(&mut self, t: u32) -> List[u32]:
+        # The question fills the index.
+        _ := self.bound_method(t, NONE)
+        [for (of, sym) in self.methods.keys() if of == t => sym]
 
     ## Assumes the bounds of the opaque types in `t`
     ## (`Ck::add_opaque_bounds`). An opaque type's arguments, not its bound,
@@ -966,6 +975,16 @@ impl Bounds:
             first := self.u.names.pool.list_items(c.args).first()?
             out.push((def, self.u.names.pool.list_items(c.impl_args).len(), first))
         .Some(out)
+
+    ## The arguments that the implementations of `trait_` for `self_ty` fix from
+    ## the type alone (`module.boundary.sequence`), a list, and `.None` in it
+    ## when they fix none. `.None` when the port cannot tell.
+    pub fn fixed_args(&mut self, trait_: u32, self_ty: u32) -> (u32?)?:
+        _ := self.settle(INSTANTIATIONS, TraitRef { trait_, self_ty, args: EMPTY_LIST })?
+        let mut pool = self.u.names.pool.take()
+        found := self_fixed_args(&mut pool, self.view, trait_, self_ty)
+        self.u.names.pool = pool
+        .Some(found)
 
     ## The heads of the implementations of the goal's trait that its types may
     ## have: those of the units its answer reads, by the solver's own index.
@@ -1350,7 +1369,9 @@ impl Bounds:
                     }
                     grew = self.read_goal(leaf) || grew
                 _ => pass
-            if !grew:
+            # Neither the trait nor the type leads to an implementation that
+            # an input of a REPL session gives those of two others.
+            if !grew && !self.read_universe():
                 return .None
             # Its answers were for the units read before.
             self.forget()
@@ -1382,6 +1403,7 @@ impl Bounds:
         let mut pool = self.u.names.pool.take()
         answer := self.solver.solve(&mut pool, &mut *self.env, kind, goal, true, &mut self.left)
         self.u.names.pool = pool
+        self.spent = self.spent || answer == .OutOfFuel
         answer
 
     # Reads the units that declare what `goal` names; whether one is new. Cost:

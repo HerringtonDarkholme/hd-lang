@@ -25,9 +25,12 @@ use pkg.check.noted.end_notes
 use pkg.check.alone.checked_after
 use pkg.check.apart.apart
 use pkg.check.converts.changes_elements
-use pkg.check.body.{Ck, Declined, Literal, Module, SCRIPT, Taken}
+use pkg.check.distinct.distinct
+use pkg.check.escapes.not_static
+use pkg.check.body.{Ck, Declined, Literal, Module, PAST_FUEL, SCRIPT, Taken}
 use pkg.check.goals.{judge, refuted, unmet}
 use pkg.check.normal.rigid
+use pkg.check.repair.{boxed, made_at, missing_else, one_element, other_family, void_try}
 use pkg.check.rows.pending.{named, put_type, unnamed, waits_name}
 use pkg.check.rows.solve.Lacking
 use pkg.types.intern.NONE
@@ -52,6 +55,7 @@ use pkg.syntax.kind.{
     BREAK_STMT,
     CALL_EXPR,
     CLOSURE_EXPR,
+    CONTEXT_ENTRY,
     DATA_EXPR,
     DATA_FIELD_INIT,
     DEFAULT_VALUE,
@@ -86,7 +90,7 @@ use pkg.syntax.lexer.{Edit, Fix}
 use pkg.syntax.token.NOT_EQ
 use pkg.tir.body.{is_const, word, CONST_BIT}
 use pkg.tir.tag.{CALL, C_IDENTITY, POISON as ERROR_TAG, UNREACHABLE}
-use pkg.types.canon.TraitRef
+use pkg.types.canon.{TraitRef, numbering, unshared}
 use pkg.types.solver.variables
 use pkg.types.unify.{literal_default, FLOAT_LIT, GENERAL}
 use pkg.types.intern.NONE
@@ -118,6 +122,9 @@ use std.mem.replace
 ## The reason of a body that is refused, where a `Declined` stands.
 pub let REFUSED: string = "refused"
 
+## What `item-too-complex` says.
+pub let TOO_COMPLEX: string = "checking this item needs more steps than the compiler allows; split it into smaller items"
+
 ## The reason of an expression that has no value because of an error in it
 ## that is reported: `Ck.expr` gives such a one the value of an error, so the
 ## rest of the body is still checked.
@@ -137,6 +144,12 @@ pub struct Refusal:
 impl Refusal:
     pub fn is_none(&self) -> bool:
         self.rows.is_empty() && self.cause.is_none()
+
+## Whether an error is reported within the node `n`. Cost: one look at each error
+## of the body.
+pub fn told_within(ck: &Ck, n: usize) -> bool:
+    at := ck.src.span(n)
+    ck.m.reports.rows.iter().any(fn(d): at.lo <= d.span.lo && d.span.hi <= at.hi)
 
 ## Reports the error `code` at the node `n`. The caller has made sure of
 ## it, and that no type it names holds `POISON`.
@@ -176,7 +189,7 @@ pub fn meet_in(m: *Module) -> void:
 pub fn shown(ck: &mut Ck, t: u32) -> string:
     solved := ck.infer.resolve(&mut ck.names.pool, t)
     if ck.m.pending.in_type(&mut ck.names.pool, solved):
-        return unnamed(solved)
+        return unnamed(lasting(ck, solved))
     if ck.is_open(solved):
         class := ck.class(solved)
         if class != GENERAL:
@@ -184,6 +197,14 @@ pub fn shown(ck: &mut Ck, t: u32) -> string:
             return literal
     # An open number inside another type has its default there.
     show_ty(ck.names, defaulted(ck, solved))
+
+# The type `t` for a message whose types are named after the body: with the
+# defaults of its open numbers, and a placeholder for each other open part.
+fn lasting(ck: &mut Ck, t: u32) -> u32:
+    whole := defaulted(ck, t)
+    if !ck.names.pool.has_infer(whole):
+        return whole
+    numbering().ty(&mut ck.names.pool, whole, &mut unshared()).unwrap_or(POISON)
 
 ## The type `t` with the default type of each literal class that is open in
 ## it. Nothing is solved.
@@ -207,7 +228,8 @@ pub fn shown_pair(ck: &mut Ck, a: u32, b: u32) -> (string, string):
     s := ck.infer.resolve(&mut ck.names.pool, a)
     t := ck.infer.resolve(&mut ck.names.pool, b)
     if waits_name(x) || waits_name(y):
-        return (unnamed(s, t), unnamed(t, s))
+        let (a, b) = (lasting(ck, s), lasting(ck, t))
+        return (unnamed(a, b), unnamed(b, a))
     told_apart(ck.names, (s, x), (t, y))
 
 # The two types with their forms, or the longer ones that differ.
@@ -255,19 +277,33 @@ pub fn in_order(rows: &mut List[Diag]) -> void:
     rows.sort_by_key(fn(d: &Diag): (d.span.lo, d.span.hi, d.code, d.message))
     rows.dedup_by_key(fn(d: &Diag): (d.span.lo, d.span.hi, d.code, d.message))
 
-## Ends the check of the body of `def`: `body` as it came out, and its
-## refusal when it has an error. `taken` gets what the linter reads of it.
+## Ends the check of a body, given by its definition and the node of its item:
+## `body` as it came out, and its refusal when it has an error. `taken` gets
+## what the linter reads of it.
 pub fn outcome[T](
     m: *Module,
-    def: u32,
+    of: (u32, usize),
     body: Result[T, Declined],
     taken: &mut Taken,
 ) -> (Result[T, Declined], Refusal):
-    let (ended, refusal) = ended(m, def, body)
+    let (ended, refusal) = ended(m, of, body)
     taken.facts = end_notes(m, ended.is_ok())
     (ended, refusal)
 
-fn ended[T](m: *Module, def: u32, body: Result[T, Declined]) -> (Result[T, Declined], Refusal):
+fn ended[T](
+    m: *Module,
+    of: (u32, usize),
+    body: Result[T, Declined],
+) -> (Result[T, Declined], Refusal):
+    let (def, node) = of
+    why := match &body:
+        .Err(why) => why
+        .Ok(_) => ""
+    # `fn.limit.complexity.error`: the errors before that stay.
+    past := why == PAST_FUEL || (why != "" && m.bounds.spent)
+    m.bounds.spent = false
+    if past:
+        m.reports.error("item-too-complex", m.src.span(node), TOO_COMPLEX)
     let mut rows = replace(&mut m.reports.rows, [])
     m.pending.end_body()
     let cause: u32? = match replace(&mut *m.met, .None):
@@ -278,14 +314,14 @@ fn ended[T](m: *Module, def: u32, body: Result[T, Declined]) -> (Result[T, Decli
     # refused for that one (`grammar.recovery.item`).
     excused := replace(&mut m.bounds.excused, false)
     m.bounds.regional = false
-    if excused && cause.is_none() && body.is_err():
+    # So is one refused without an error of its own, whose declaration has
+    # one.
+    if cause.is_none() && ((excused && why != "") || (why == REFUSED && rows.is_empty())):
         cause = .Some(def)
     if rows.is_empty() && cause.is_none():
         return (body, Refusal {})
     in_order(&mut rows)
-    let partial: Declined? = match &body:
-        .Err(why) if why != REFUSED => .Some(why)
-        _ => .None
+    let partial: Declined? = if why == "" || why == REFUSED || past: .None else: .Some(why)
     let cause = if rows.is_empty(): cause else: .None
     match cause:
         .Some(root) => m.roots[def] = root
@@ -339,6 +375,9 @@ fn fit(got: u8, want: u8) -> Fit:
         return .Unrelated
     if is_float(got) != is_float(want) || is_unsigned(got) != is_unsigned(want):
         return .Unrelated
+    # Neither of these is the wider on every target (`types.usize.convert`).
+    if got == U32 && want == USIZE:
+        return .Unknown
     let (least, most) = bits(got)
     let (floor, room) = bits(want)
     if room < least:
@@ -395,11 +434,21 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
                 "in $what: expected $to, found ${shown(ck, g)}; $hint",
             )
             convert_fix(ck, w, n, false)
+            other_family(ck, g, w, n)
             return .Ok(())
         (.Prim(a), .Prim(b)) =>
             match fit(a, b):
                 .Narrower if operand => pass
-                .Narrower =>
+                .Unknown if operand => pass
+                # `types.usize.convert`, on every target.
+                .Unknown if a == U32 || b == U32 => pass
+                .Wider =>
+                    plain_mismatch(ck, g, w, n)
+                    convert_fix(ck, w, n, true)
+                    return .Ok(())
+                .Unrelated => pass
+                # One size on some targets, and narrower on others.
+                _ =>
                     to := shown(ck, w)
                     report(
                         ck,
@@ -408,20 +457,12 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
                         "converting to a narrower type in $what: expected $to, found ${shown(ck, g)}; write the conversion",
                     )
                     return .Ok(())
-                .Unknown if operand => pass
-                # `types.usize.convert`, on every target.
-                .Unknown if a == U32 || b == U32 => pass
-                .Unknown => return .Err("implicit-narrowing: `usize` and a type of its size")
-                .Wider =>
-                    plain_mismatch(ck, g, w, n)
-                    convert_fix(ck, w, n, true)
-                    return .Ok(())
-                .Unrelated => pass
-        (.TraitValue(_, _, _), _) => return .Err("type-mismatch: trait value")
-        (_, .TraitValue(_, _, _)) => return .Err("type-mismatch: trait value")
         # A closure's type is its own, so no other value has it
         # (`fn.closure.type.distinct`).
         (_, .Closure(_, _, _, sig, _, _)) =>
+            # Only an assignment changes the value of one place.
+            if distinct(ck, g, w, n, what != "assignment"):
+                return .Ok(())
             let (to, found) = (shown(ck, sig), shown(ck, g))
             what := position(ck, n)
             report(
@@ -487,6 +528,16 @@ pub fn is_unknown(ck: &mut Ck, t: u32) -> bool:
     found := ck.infer.resolve(&mut ck.names.pool, t)
     ck.is_open(found) && ck.class(found) == GENERAL
 
+## The type `t` of a value, `what`, is not known at `n`, which uses what only
+## a known type says. A later use does not tell it, as for a method's
+## receiver (`trait.resolve.lookup.unknown-receiver`). Said once: the type is
+## an error's from here on.
+pub fn not_known(ck: &mut Ck, t: u32, what: string, n: usize) -> Declined:
+    says := "the type of this $what is not known here: annotate the value it comes from"
+    report(ck, "cannot-infer-type", n, says)
+    _ := ck.infer.unify(&mut ck.names.pool, t, POISON)
+    REPORTED
+
 # The type `t` as it is solved, when it says what a value is: one with a
 # projection that an implementation may still give is not known to differ
 # from another, nor is one with an error.
@@ -516,8 +567,6 @@ pub fn settled_type(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
 ## `expr.power.int.exponent`).
 pub fn not_unsigned(ck: &mut Ck, t: u32, n: usize, what: string) -> Result[void, Declined]:
     found := settled_type(ck, t)?
-    if ck.ref_inner(found).is_some():
-        return .Err("type-mismatch: a reference as a count")
     report(ck, "type-mismatch", n, "$what must be unsigned, found ${shown(ck, found)}")
     .Ok(())
 
@@ -533,8 +582,8 @@ pub fn power_base(ck: &mut Ck, t: u32, n: usize) -> Result[(u32, u32), Declined]
 ## `*e` at `n` reads through a value of the type `t`, which is no reference
 ## (`ref.deref.not-reference`).
 pub fn no_deref(ck: &mut Ck, t: u32, n: usize) -> Result[(u32, u32), Declined]:
-    if ck.is_open(ck.shallow(t)) && ck.class(t) == GENERAL:
-        return .Err("dereference of no reference")
+    if is_unknown(ck, t):
+        return .Err(not_known(ck, t, "reference", ck.parts(n)[0]))
     wrong_value(ck, t, "`*` reads through a reference", ck.parts(n)[0])
 
 ## The tuple `n` has `count` elements before its spread, if any, which do not
@@ -612,7 +661,10 @@ pub fn joined(ck: &mut Ck, got: u32, solved: u32, first: u32?, n: usize) -> Resu
     b := ck.infer.resolve(&mut ck.names.pool, before)
     if meets(ck, b, g):
         return .Ok(true)
-    let (to, found) = shown_pair(ck, settled_type(ck, b)?, settled_type(ck, g)?)
+    let (one, other) = (settled_type(ck, b)?, settled_type(ck, g)?)
+    if distinct(ck, other, one, n, true):
+        return .Ok(false)
+    let (to, found) = shown_pair(ck, one, other)
     what := position(ck, n)
     report(
         ck,
@@ -653,6 +705,7 @@ pub fn no_result(ck: &mut Ck, want: u32, n: usize) -> Result[void, Declined]:
         n,
         "this path ends without a ${shown(ck, to)} value; end it with one, with a `return` or with an `else`",
     )
+    missing_else(ck, to, n)
     .Ok(())
 
 ## The block `n` ends without the value of the type `want` that its place
@@ -725,6 +778,8 @@ pub fn no_propagation(ck: &mut Ck, t: u32, ret: u32, n: usize) -> Result[(u32, u
         n,
         "`?` needs a Result or an optional in a function returning one; ${is_}in a function returning ${shown(ck, to)}",
     )
+    if to == VOID:
+        void_try(ck, t, n)
     .Ok(error_value(ck, n))
 
 ## `?` at `n` returned to an inferred result that became `ret`, which has
@@ -739,26 +794,13 @@ pub fn no_target(ck: &mut Ck, optional: bool, ret: u32, n: usize) -> void:
     )
 
 ## The error of type `error` that `?` at `n` propagates is not of the type
-## `into` that its function returns. Reports it when it certainly neither is
-## assignable nor converts by `From` (`expr.try.convert.none`).
+## `into` that its function returns, and neither is assignable to it nor
+## converts by `From` (`expr.try.convert.none`).
 pub fn no_conversion(ck: &mut Ck, error: u32, into: u32, n: usize) -> Result[void, Declined]:
     if spoiled(ck, error) || spoiled(ck, into):
         return .Ok(())
     from := settled_type(ck, error)?
     to := settled_type(ck, into)?
-    behind := ck.ref_inner(to).unwrap_or(to)
-    shares := match ck.names.pool.trait_value(behind):
-        # `expr.try.convert.erased-reference`: a value is copied into an
-        # object of its own.
-        .Some((trait_, args)) =>
-            source := ck.ref_inner(from).unwrap_or(from)
-            (
-                ck.names.pool.trait_value(source).is_some()
-                || !unmet(ck, trait_, source, ck.names.pool.list_items(args))
-            )
-        .None => !apart(ck, from, to)
-    if shares || !unmet(ck, ck.names.known.from, to, [from]):
-        return .Err("propagation that converts the error")
     let (e, f) = shown_pair(ck, from, to)
     report(
         ck,
@@ -770,7 +812,7 @@ pub fn no_conversion(ck: &mut Ck, error: u32, into: u32, n: usize) -> Result[voi
 
 ## The value at `n`, of the type `got`, has no common type with those before
 ## it, whose place has the type `var` so far (`types.lct.no-common`). Declines
-## types that may meet by a conversion that this port does not make.
+## types that are still open and may meet.
 pub fn no_common_type(ck: &mut Ck, got: u32, var: u32, n: usize) -> Result[void, Declined]:
     here := ck.infer.resolve(&mut ck.names.pool, got)
     before := ck.infer.resolve(&mut ck.names.pool, var)
@@ -789,8 +831,6 @@ pub fn no_common_type(ck: &mut Ck, got: u32, var: u32, n: usize) -> Result[void,
             return .Ok(())
         _ => pass
     for t in [here, before]:
-        if ck.names.pool.has_assoc(t) || ck.names.pool.has_opaque(t):
-            return .Err("no-common-type: projection or opaque type")
         if (
             ck.names.pool.has_infer(t)
             && !(ck.is_open(t) && ck.class(t) != GENERAL)
@@ -829,6 +869,8 @@ fn no_reference(
         _ => target == g
     if !fits:
         plain_mismatch(ck, g, w, n)
+        if mutable && !counted:
+            one_element(ck, g, target, n)
         return .Ok(())
     mark := if mutable: "&mut " else: "&"
     advice := if counted: "box it, as `box(value)`" else: "write `${mark.trim()}` before it"
@@ -848,19 +890,11 @@ fn no_reference(
     let .Some(at) = value else:
         return .Ok(())
     span := ck.src.span(at)
-    if ck.src.kind(at) == DATA_EXPR && counted:
-        fix(
-            ck,
-            Fix {
-                message: "box the new value",
-                exact: false,
-                edits: [
-                    Edit { lo: span.lo, hi: span.lo, text: "box(" },
-                    Edit { lo: span.hi, hi: span.hi, text: ")" },
-                ],
-            },
-        )
-    else if !counted && REFERABLE.contains(&ck.src.kind(at)):
+    if counted:
+        match made_at(ck, at):
+            .Some(made) => boxed(ck, made)
+            .None => pass
+    else if REFERABLE.contains(&ck.src.kind(at)):
         edits := [Edit { lo: span.lo, hi: span.lo, text: mark }]
         fix(ck, Fix { message: "write `${mark.trim()}`", exact: true, edits })
     .Ok(())
@@ -980,41 +1014,41 @@ pub struct Failed:
     told: Set[(usize, u32)] = Set::new()
     # Each failed bound of a type, the first time.
     first: Set[(u32, u32)] = Set::new()
-    # The types that a written type may not have as arguments. What is made at
-    # such a type owes the same bounds and repeats nothing.
-    written: Set[u32] = Set::new()
+    # The types that a type written in a statement may not have as arguments.
+    # What that statement makes at such a type owes the same bounds and repeats
+    # nothing.
+    written: Set[(usize, u32)] = Set::new()
 
 impl Failed:
     pub fn new() -> Failed:
         Failed {}
 
     ## The bound `goal`, a solved type and a trait value, which nothing is
-    ## known to prove, is owed at the node `at`. Reports that the type lacks
-    ## the trait, or declines what may be another error or a bound that this
-    ## port does not prove. Cost: one solve, which the solver remembers.
+    ## known to prove, is owed at the node `at`, in the statement it names.
+    ## Reports that the type lacks the trait, or declines what may be another
+    ## error or a bound that this port does not prove. Cost: one solve, which
+    ## the solver remembers.
     pub fn unmet(
         &mut self,
         ck: &mut Ck,
         goal: (u32, u32),
-        at: (usize, Owing),
+        at: (usize, Owing, usize),
     ) -> Result[void, Declined]:
         let (t, bound) = goal
-        let (n, why) = at
+        let (n, why, stmt) = at
         if why == .Projected:
             return .Ok(())
         let .TraitValue(trait_, args, bindings) = ck.names.pool.get(bound) else:
             # A bound that names no trait, which its declaration's check reports.
             meet_declared(ck)
             return .Ok(())
-        if trait_ == ck.names.known.static_bound:
-            return .Err("local-reference-escapes: bound by `'static`")
-        # Only the arguments or the row of such a bound can differ.
-        if ck.m.bounds.bounded(t, trait_):
-            return .Err("unsatisfied-trait-bound: type with a bound on the trait")
         for part in [t, bound]:
             if ck.names.pool.has_poison(part):
                 meet_declared(ck)
                 return .Ok(())
+        if trait_ == ck.names.known.static_bound:
+            not_static(ck, t, n)
+            return .Ok(())
         ck.at = n
         # A closure literal that changes a capture is told of the change.
         if trait_ == ck.names.known.fn_trait:
@@ -1024,14 +1058,14 @@ impl Failed:
                     return .Ok(())
                 .None => pass
             # Nor does a closure with an error of its own have one more.
-            let (lo, hi) = (ck.src.span(n).lo, ck.src.span(n).hi)
-            if ck.m.reports.rows.iter().any(fn(d): lo <= d.span.lo && d.span.hi <= hi):
+            if told_within(ck, n):
                 return .Ok(())
         let .Some(leaf) = refuted(ck, TraitRef { trait_, self_ty: t, args })? else:
             if !bindings.is_empty():
                 return .Err("unsatisfied-trait-bound: bound with a binding")
             return .Err("unproved bound")
-        if self.written.contains(&t) || !self.told.insert((n, t)):
+        told := why != .Written && self.written.contains(&(stmt, t))
+        if told || !self.told.insert((n, t)):
             return .Ok(())
         if !self.first.insert((t, bound)) && why == .Method:
             return .Ok(())
@@ -1041,7 +1075,7 @@ impl Failed:
             message = "this value's closure changes a capture, so its type implements only `FnMut`, but the bound is `Fn`; the bound must be `FnMut` to allow it"
         code := match why:
             .Written =>
-                _ := self.written.insert(t)
+                _ := self.written.insert((stmt, t))
                 "unsatisfied-trait-bound"
             .Used => "unsatisfied-trait-bound"
             .Method => "unsatisfied-trait-bound"
@@ -1151,6 +1185,7 @@ let PLACES: List[(u16, string)] = [
     (DATA_FIELD_INIT, "field"),
     (DATA_EXPR, "field"),
     (DEFAULT_VALUE, "default"),
+    (CONTEXT_ENTRY, "provider"),
     (LIST_EXPR, "list element"),
     (MAP_EXPR, "map"),
     (MAP_ENTRY, "map"),
@@ -1177,6 +1212,11 @@ pub fn position(ck: &Ck, n: usize) -> string:
         # A label and its value are one place.
         if kind == PAREN_EXPR || kind == ARGUMENT_LIST:
             continue
+        # A spread is a part of what takes it.
+        if kind == SPREAD_EXPR && ck.src.kind(parents[at]) == ARGUMENT_LIST:
+            continue
+        if kind == SPREAD_EXPR && ck.src.kind(parents[at]) == DATA_EXPR:
+            return "copy-update source"
         return PLACES.find(fn(p): p._0 == kind).map(fn(p): p._1).unwrap_or("result")
     "value"
 
@@ -1261,6 +1301,16 @@ tests:
     use pkg.check.alone.{checked_after, std_bodies}
 
     use pkg.check.alone.told
+
+    it("wants a `'static` type of a struct and a variant whose parameter does"):
+        # ref.generic.static.error
+        head := "struct Kept[T < 'static]:\n    x: T\n\nenum One[T < 'static]:\n    A(T)\n\n"
+        for (line, says) in [
+            ("fn f[T](x: T) -> void:\n    _ := Kept { x }", "8 local-reference-escapes"),
+            ("fn f[T](x: T) -> void:\n    _ := One.A(x)", "8 local-reference-escapes"),
+            ("fn f[T < 'static](x: T) -> void:\n    _ := Kept { x }", ""),
+        ]:
+            assert_equal(told([], "$head$line\n"), says, reason=line)
 
     it("wants an `else` of an `if` whose value is used"):
         source := """fn id[T](t: T) -> T: t
@@ -1386,7 +1436,7 @@ fn closure(c: bool) -> void:
             ),
             (
                 "if c:\n        return 1",
-                "missing-return-value: this path ends without a i32 value; end it with one, with a `return` or with an `else`",
+                "missing-return-value: this path ends without a i32 value; end it with one, with a `return` or with an `else`\n  fix: if c:",
             ),
             (
                 "let _x = 1",
@@ -1438,7 +1488,7 @@ fn closure(c: bool) -> void:
         assert_equal(found.join("\n"), "")
         assert_equal(
             of("i == u"),
-            "2 mixed-signedness: in operand: expected i32, found u32; convert this operand explicitly with `i32(u)`\n  fix: _x := i == i32(u)",
+            "2 mixed-signedness: in operand: expected i32, found u32; convert this operand explicitly with `i32(u)`\n  fix: _x := i == i32(u)\n  fix: _x := u32(i) == u",
         )
         # An error of an operand is no error of what it is an operand of.
         assert_equal(of("(i + s) + b == u").split("\n").count(), 1)

@@ -21,7 +21,7 @@ use pkg.check.consts.{Slots, settle as settle_constants, unsolvable}
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.closures.{Parts, call_with, closure_value, name_type}
 use pkg.check.needs.solve_pending
-use pkg.check.report.report
+use pkg.check.report.{report, shown}
 use pkg.check.unsolved.open_name
 use pkg.check.naming.{check_bindable, check_unbound}
 use pkg.check.soft.{finish, hint_of, hints_of}
@@ -42,8 +42,8 @@ use pkg.syntax.kind.{
     PARAMETER_LIST,
     REQUIREMENT_ROW,
 }
-use pkg.syntax.token.{BANG, LIFETIME}
-use pkg.tir.body.{KIND_FN, KIND_TEST_CASE, L_READ, L_VIEW, S_GENERIC, word}
+use pkg.syntax.token.{BANG, ELLIPSIS, LIFETIME}
+use pkg.tir.body.{L_READ, L_VIEW, S_GENERIC, word}
 use pkg.tir.tag.{CALL_VALUE, CLOSURE}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_ROW, POISON, Pool, TyMap, VOID}
@@ -58,6 +58,8 @@ pub struct Form:
     ## For each default, the local that holds its closure and a bit for each
     ## earlier parameter it views; `NONE` where there is no default.
     pub defaults: List[(u32, u32)]
+    ## Whether the last parameter is a vararg (`fn.vararg.form`).
+    pub variadic: bool = false
     ## The generic function that a call instantiates, its type arguments,
     ## and the type expected of the call.
     pub over: (Template, List[u32])? = .None
@@ -114,6 +116,7 @@ impl Form:
                     generics,
                     params,
                     defaults: [for d in &self.defaults => d._0 != NONE],
+                    variadic: self.variadic,
                     ret: VOID,
                     row: EMPTY_ROW,
                 },
@@ -128,11 +131,11 @@ impl Form:
         match &self.over:
             .Some((made, given)) =>
                 ck.result_hint(ret, self.want, given)
-                refs := arguments(ck, &Member { def: ck.b.body.item }, &f, .None, args, n)?._0
+                refs := arguments(ck, &Member { def: ck.env }, &f, .None, args, n)?._0
                 for h in hint:
                     finish(ck, ret, h)
                 whole := numbered(ck, made, given)
-                fill_defaults(ck, &made.gs, given, ck.b.body.item, &whole)
+                fill_defaults(ck, &made.gs, given, ck.env, &whole)
                 .Ok(refs)
             .None => .Ok(arguments(ck, &Member { def: NONE }, &f, .None, args, n)?._0)
 
@@ -224,6 +227,12 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
             return .Err("closure parameter form")
         let .Some(t) = ck.src.name(*p) else:
             return .Err("closure parameter form")
+        # `fn.vararg.final`
+        if form.variadic:
+            name := ck.names.text(form.names[form.names.len() - 1])
+            says := "`$name` is a vararg, so it must be the last parameter"
+            report(ck, "nonfinal-vararg", nodes[form.names.len() - 1], says)
+        form.variadic = ck.src.direct_token(*p, ELLIPSIS).is_some()
         form.names.push(ck.sym(t))
         form.defaults.push((NONE, 0))
     scope := ck.gn.mark()
@@ -340,11 +349,7 @@ fn type_params(
     list: usize?,
     hidden: &List[usize],
 ) -> Result[(List[Generic], usize), Declined]:
-    # The parameters of a default's body, or of a binding's, are numbered as
-    # another body's are.
-    if ck.b.body.kind != KIND_FN && ck.b.body.kind != KIND_TEST_CASE:
-        return .Err("generic local function outside a function")
-    owner := ck.b.body.item
+    owner := ck.env
     first := own_count(ck) + ck.added.len()
     let made: *mut List[Generic] = box([])
     match list:
@@ -398,7 +403,7 @@ fn is_row(ck: &Ck, k: usize) -> bool:
     own := own_count(ck)
     if k >= own:
         return ck.added[k - own].row
-    ck.m.u.item(ck.b.body.item)
+    ck.m.u.item(ck.env)
         .is_some_and(fn(it):
             match &it.data:
                 .Fn(sig, _) => sig.generics[k].row
@@ -406,9 +411,9 @@ fn is_row(ck: &Ck, k: usize) -> bool:
                 _ => it.generics[k].row
         )
 
-## How many type parameters the body's item declares.
+## How many type parameters the body has in scope before it declares any.
 pub fn own_count(ck: &Ck) -> usize:
-    let .Some(item) = ck.m.u.item(ck.b.body.item) else:
+    let .Some(item) = ck.m.u.item(ck.env) else:
         return 0
     match &item.data:
         .Fn(sig, _) => sig.generics.len()
@@ -444,12 +449,12 @@ fn instance_vars(
         vars.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
     whole := numbered(ck, made, &vars)
     for k in 0..vars.len():
-        default := default_of(ck, &made.gs[k], ck.b.body.item, &whole)
+        default := default_of(ck, &made.gs[k], ck.env, &whole)
         open_name(ck, vars[k], default, n)
     from := ck.owed.len()
     for k in 0..vars.len():
         for b in &made.gs[k].bounds:
-            bound := ck.names.pool.subst_owner(*b, ck.b.body.item, &whole)
+            bound := ck.names.pool.subst_owner(*b, ck.env, &whole)
             ck.owe_one(vars[k], bound, .Used, ck.at)
     ck.owed_by_call(from, .None)
     .Ok(vars)
@@ -464,7 +469,7 @@ fn numbered(ck: &mut Ck, made: &Template, vars: &List[u32]) -> List[u32]:
 ## The first `count` type parameters of the body's, and of the generic local
 ## functions open around this place.
 pub fn own_params(ck: &mut Ck, count: usize) -> List[u32]:
-    [for k in 0..count => ck.names.pool.generic_param(ck.b.body.item, u16(k), is_row(ck, k))]
+    [for k in 0..count => ck.names.pool.generic_param(ck.env, u16(k), is_row(ck, k))]
 
 # A closure of the generic local function `l` at `vars`
 # (`Ck::local_generic_inst`).
@@ -497,7 +502,7 @@ fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, De
         )]
         ck.own_uses.push(OwnUse { of: made.sub, crossed })
     whole := numbered(ck, &made, vars)
-    item := ck.b.body.item
+    item := ck.env
     ty := ck.m.pending.put(&mut ck.names.pool, of, fn(owner: u32, index: u16) -> u32?:
         if owner == item: whole.get(usize(index)) else: .None
     )
@@ -530,7 +535,7 @@ pub fn call_instance(
     vars := instance_vars(ck, &made, written, n)?
     match ck.names.pool.get(made.ty):
         .Fn(params, _, _, _, _, _) =>
-            of := Slots { owner: ck.b.body.item, first: made.first, written: given }
+            of := Slots { owner: ck.env, first: made.first, written: given }
             unsolvable(ck, &made.gs, ck.names.pool.list_items(params), &of, &vars, n)
         _ => pass
     f := instance(ck, l, &vars, path)?
@@ -573,10 +578,17 @@ pub fn capture_late(ck: &mut Ck) -> Result[void, Declined]:
                 if (l < base || l == own) && held.insert((sub, l)):
                     late.get_or_insert(sub, []).push((had, k, l))
                     work.push((sub, l))
+    let crossing: Set[u32] = ck.crossings.closures.iter().map(fn(c): c._0).collect()
     for (sub, more) in &mut late:
         i := at[sub]
-        if ck.crossings.closures.iter().any(fn(c): c._0 == word(i)):
-            return .Err("late capture of a crossing closure")
+        if crossing.contains(&word(i)):
+            # A crossing closure captures no function value
+            # (`fn.crossing.fn-value`), which one around the use is here.
+            of := ck.own_uses[more[0]._1].of
+            for t in ck.templates.values().find(fn(t): t.sub == of).map(fn(t): t.ty):
+                says := "${shown(ck, t)} does not cross into another domain"
+                report(ck, "unsatisfied-trait-bound", usize(ck.b.body.syn[i]), says)
+            continue
         more.sort()
         let mut caps: List[u32] = []
         next := box(0usize)
@@ -651,7 +663,7 @@ pub fn local_default(
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.told
+    use pkg.check.alone.{library, told}
     use pkg.check.alone.verdict
 
     it("checks a local function as a closure bound to its name"):
@@ -729,6 +741,50 @@ tests:
             ),
         ]:
             assert_equal(verdict("fn f(k: i32) -> i32:\n$body"), says, reason=body)
+
+    it("collects the arguments of a local function's vararg (fn.vararg)"):
+        for (source, says) in [
+            (
+                """fn f() -> i32:
+    fn go(a: i32, xs...: List[i32]) -> i32: a
+    h := go
+    go(1) + go(1, 2, 3) + go(1, [+1, 2]...) + go(a=3, xs=[1]) + h(1, 2, 3) + h(1)
+""",
+                "",
+            ),
+            (
+                """fn f() -> i32:
+    fn go(xs...: (i32, string)) -> i32: xs._0
+    go(1, "a")
+""",
+                "",
+            ),
+            (
+                """fn f() -> i32:
+    fn go[T](a: T, xs...: List[T]) -> i32: 1
+    go(1, 2) + go("a", "b", "c") + go("a")
+""",
+                "",
+            ),
+            (
+                """fn f() -> i32:
+    fn go(n: i32, xs...: List[i32]) -> i32:
+        if n == 0: n else: go(n - 1, 1, 2)
+    go(3)
+""",
+                "",
+            ),
+            ("fn f() -> void:\n    fn go(xs...: i32) -> i32: 3\n    pass\n", "2 type-mismatch"),
+            (
+                "fn f() -> void:\n    fn go(xs...: List[i32], a: i32) -> i32: 3\n    pass\n",
+                "2 nonfinal-vararg",
+            ),
+            (
+                "fn f() -> void:\n    fn go(xs...: List[i32]) -> i32: 3\n    _ := go(\"a\")\n    _ := go([+1]..., 2)\n",
+                "3 type-mismatch, 4 duplicate-argument",
+            ),
+        ]:
+            assert_equal(told(library(), source), says, reason=source)
 
     it("gives a local function constant and row parameters"):
         head := "trait Log:\n    fn log(&self) -> i32\n\nfn quiet() -> i32: 1\n\nfn loud() -> i32 \$ Log: 1\n\n"

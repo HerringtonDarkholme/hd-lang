@@ -22,6 +22,7 @@ use pkg.syntax.kind.{
     BITWISE_OR_EXPR,
     BITWISE_XOR_EXPR,
     BLOCK,
+    CALL_EXPR,
     COMPARISON_EXPR,
     ELSE_CLAUSE,
     ELSE_IF_CLAUSE,
@@ -42,6 +43,7 @@ use pkg.syntax.kind.{
 }
 use pkg.syntax.token.DOT
 
+use pkg.tir.body.is_const
 use pkg.tir.tag.{AWAIT, CALL, POISON as POISON_TAG}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
@@ -247,10 +249,16 @@ pub fn ambiguous_calls(ck: &mut Ck) -> void:
         let (trait_, method) = (ck.b.body.extra[from + 1], ck.b.body.extra[from + 2])
         t := ck.infer.resolve(&mut ck.names.pool, ck.b.body.extra[from + 3])
         count := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
-        args := [for a in ck.names.pool.list_items(ck.b.body.extra[from + 4])
-            .slice(0, count) => ck.infer.resolve(&mut ck.names.pool, a)]
-        if ck.names.pool.has_infer(t) || !args.iter().any(fn(a): ck.names.pool.has_infer(*(*a))):
+        given := ck.names.pool.list_items(ck.b.body.extra[from + 4]).slice(0, count)
+        let mut args = [for a in &given => ck.infer.resolve(&mut ck.names.pool, *a)]
+        if ck.names.pool.has_infer(t):
             continue
+        if !args.iter().any(fn(a): ck.names.pool.has_infer(*(*a))):
+            # A literal that the result met took its default, which none of
+            # them has: the call was left to choose among them.
+            if !guessed(ck, trait_, t, &given) || takes_literal(ck, i):
+                continue
+            args = [for _ in 0..count => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
         fit := fitting(ck, trait_, t, &args)
         if fit.len() < 2:
             continue
@@ -260,11 +268,41 @@ pub fn ambiguous_calls(ck: &mut Ck) -> void:
             continue
         shows := [for f in &fit => ck.names.pool.intern_ty(&.TraitValue(trait_, *f, []))]
         named := [for v in shows => shown(ck, v)].join(", ")
-        advice := choices(ck, trait_, method, &fit, n)
-        report(ck, "ambiguous-method", n, "${shown(ck, t)}: $named fit this call: $advice")
+        if trait_ == ck.names.known.iterable && !calls_by_name(ck, n):
+            says := "nothing says which items this loop takes from ${shown(ck, t)}, which implements $named; use an item where its type is known"
+            report(ck, "cannot-infer-type", n, says)
+        else:
+            advice := choices(ck, trait_, method, &fit, n)
+            report(ck, "ambiguous-method", n, "${shown(ck, t)}: $named fit this call: $advice")
         for a in args:
             for v in open_parts(ck, &[a]):
                 _ := ck.infer.unify(&mut ck.names.pool, v, POISON)
+
+# Whether the default type of a literal decided one of `given`, the arguments
+# of `trait_`, and the type `t` lacks the trait for it.
+fn guessed(ck: &mut Ck, trait_: u32, t: u32, given: &List[u32]) -> bool:
+    if !given.iter().any(fn(a): ck.by_default(*(*a))):
+        return false
+    args := [for a in given => ck.infer.resolve(&mut ck.names.pool, *a)]
+    match judge(ck, TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&args) }):
+        .Ok(.Fails(_, _)) => true
+        _ => false
+
+# Whether an argument of the call `i` is of a type that a literal's default
+# decided: that one chose the implementation (`trait.resolve.literal-arg`).
+fn takes_literal(ck: &mut Ck, i: usize) -> bool:
+    for r in ck.b.body.call_args(i).into_iter().skip(1):
+        if is_const(r) || ck.by_default(ck.b.ty_of(r)):
+            return true
+    false
+
+# Whether the node `n` is a call written with `into_iter`, and not the source
+# of a loop that calls it.
+fn calls_by_name(ck: &mut Ck, n: usize) -> bool:
+    if ck.src.kind(n) != CALL_EXPR:
+        return false
+    callee := ck.parts(n)[0]
+    ck.src.idents(callee).any(fn(t): ck.src.text(*t) == "into_iter")
 
 # The arguments of `trait_` in each implementation for the known `t` that
 # `args`, some of them open, allow.
@@ -520,6 +558,12 @@ tests:
         ]:
             source := "fn f(p: Money) -> void:\n    $body\n"
             assert_equal(placed_errors([], head, source), says, reason=body)
+
+    it("does not let a literal's default choose between two instantiations"):
+        head := "trait Pick[T]:\n    fn pick(self) -> T\n\npub struct Money: pass\n\nimpl Pick[i32] for Money:\n    fn pick(self) -> i32: 1\n\nimpl Pick[bool] for Money:\n    fn pick(self) -> bool: true\n\n"
+        source := "fn f(p: Money) -> i32:\n    match p.pick():\n        1 => 2\n        _ => 3\n"
+        says := "2:11 ambiguous-method: Money: Pick[i32], Pick[bool] fit this call: choose `Pick::[bool]::pick(p)` or `Pick::[i32]::pick(p)`"
+        assert_equal(placed_errors([], head, source), says)
 
     it("gives a type that only bounds know its literal default"):
         made := fn(marks: (string, string)) -> string:

@@ -14,9 +14,12 @@
 use std::fmt::Write as _;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, FileId, NodeIdx};
+use hd_base::{DefId, FileId, HashMap, ModuleId, NodeIdx};
 use hd_check::comparison::SourceFacts;
-use hd_check::ported::{Cases, Derivations, Given, Heading, Key, Part, Ported, Refusal, read_rows};
+use hd_check::ported::{
+    Cases, Derivations, Given, Heading, Hosts, Joint, Key, Part, Ported, Refusal, Summary,
+    read_rows,
+};
 use hd_iface::UnitIface;
 use hd_iface::iface::{ImportIndex, Names};
 use hd_project::UseRoots;
@@ -237,6 +240,58 @@ pub(crate) fn host_rows(names: &Names<'_>, profile: &[DefId]) -> String {
     out
 }
 
+/// What a unit's job says of the hosts of the traits that its modules `mods`
+/// declare (`selfhost/src/check/boundary.hd`): a `bounds MODULE NAME` row for
+/// each host capability trait of the run's profile among them, and only when
+/// there is one a `provides MODULE NAME LIBRARY` row for each trait of a
+/// package's `[host]` table, `-` for one that no C library provides.
+pub(crate) struct BoundRows {
+    /// The first rows, by the module that declares the traits.
+    by_module: HashMap<ModuleId, String>,
+    provided: String,
+}
+
+impl BoundRows {
+    /// The rows of the profile's traits `bound`, each a module and a name,
+    /// and of the packages' traits `provided`, each its path and its library.
+    pub(crate) fn new<'a>(
+        module: impl Fn(&str) -> Option<ModuleId>,
+        bound: impl Iterator<Item = &'a str>,
+        provided: impl Iterator<Item = (String, Option<&'a str>)>,
+    ) -> Self {
+        let mut by_module = HashMap::<ModuleId, String>::default();
+        for path in bound {
+            if let Some((at, name)) = path.rsplit_once('.')
+                && let Some(m) = module(at)
+            {
+                let _ = writeln!(by_module.entry(m).or_default(), "bounds {at} {name}");
+            }
+        }
+        let mut rows = String::new();
+        for (path, library) in provided {
+            if let Some((at, name)) = path.rsplit_once('.') {
+                let library = library.unwrap_or("-");
+                let _ = writeln!(rows, "provides {at} {name} {library}");
+            }
+        }
+        Self {
+            by_module,
+            provided: rows,
+        }
+    }
+
+    /// The rows of a job of the modules `mods`.
+    pub(crate) fn of(&self, mods: impl Iterator<Item = ModuleId>) -> String {
+        let mut out: String = mods
+            .filter_map(|m| self.by_module.get(&m).map(String::as_str))
+            .collect();
+        if !out.is_empty() {
+            out.push_str(&self.provided);
+        }
+        out
+    }
+}
+
 /// What the roots of a module's use paths name: a `roots` row, then a
 /// `dep` or `dev` row per dependency.
 fn roots(r: &UseRoots, out: &mut String) {
@@ -350,12 +405,18 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
         } else {
             None
         };
+        let hosts = Hosts::read(&mut r, &tables)?;
+        let joint = Joint::read(&mut r);
+        let summary = Summary::read(r.blob(), &tables)?;
         out.push(Ported::new(Heading {
             errors,
             left,
             derived,
             cases,
             noted,
+            hosts,
+            joint,
+            summary,
         }));
     }
     while !r.at_end() {
@@ -393,7 +454,11 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
             return None;
         }
     }
-    out.iter().all(Ported::refusals_shown).then_some(out)
+    if !out.iter().all(Ported::refusals_shown) {
+        return None;
+    }
+    Ported::settle(&mut out);
+    Some(out)
 }
 
 #[cfg(test)]
@@ -438,6 +503,10 @@ mod tests {
                 w.blob(errors);
                 w.str("");
                 w.str("no derivations");
+                // No generic call, and nothing in its summary.
+                w.u32(0);
+                w.blob(b"");
+                w.blob(&[0; 28]);
             }
             for &(of, part, end) in ends {
                 w.u32(1);
@@ -464,7 +533,7 @@ mod tests {
         };
         let both = [module(0), module(1)];
         let one = frame(&[0]);
-        assert_eq!(bodies(&names, &one, &both).unwrap().len(), both.len());
+        assert_eq!(bodies(&names, &one, &both).unwrap().len(), 2);
         assert!(bodies(&names, &one, &both[..1]).is_none());
         assert!(bodies(&names, &one[..one.len() - 1], &both).is_none());
         // A definition has a body of each part, and one of each.

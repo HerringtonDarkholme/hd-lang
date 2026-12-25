@@ -1,14 +1,14 @@
 ## What the derive templates of tuples and unions ask of each member: the
 ## member steps of a proof that goes through one (`TuplePlans`,
 ## `crates/hd_check/DESIGN.md` §3.9).
-use pkg.check.body.{Checked, Module, checked_templates}
+use pkg.check.body.{Checked, Module, checked_templates, read_module, template_bodies}
 use pkg.check.members.{no_asks, template_method}
 use pkg.resolve.heads.Head
 use pkg.resolve.scope.ModuleScope
 use pkg.resolve.src.Src
 use pkg.resolve.state.{MemberPlans, Unit}
-use pkg.resolve.unit.{UnitOut, build_unit}
-use pkg.resolve.world.{Questions, Store, UnitIn, read_job}
+use pkg.resolve.unit.UnitOut
+use pkg.resolve.world.{Questions, Store, UnitIn}
 use pkg.types.impls.MemberStep
 
 # What the templates of a module are checked over.
@@ -87,12 +87,8 @@ pub fn templates_of(
     store: *mut Store,
     plans: *mut dyn MemberPlans,
 ) -> (*Module, List[Checked]):
-    let (_, taken) = read_job(store.names, live, live.ask("module", path).to_utf8())
-    let mut of = taken
-    of.over = true
-    built := build_unit(&mut of, store)
-    built.unit.plans = .Some(plans)
-    checked_templates(built.unit, of.mods[0].src, built.scopes[0].scope, path, &built.heads[0])
+    let (m, heads, first) = read_module(path, live, store, .Some(plans))
+    (m, template_bodies(m, &heads, first))
 
 tests:
     use std.testing.{assert, assert_equal}

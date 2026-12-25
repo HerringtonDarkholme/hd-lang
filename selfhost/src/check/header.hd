@@ -24,6 +24,7 @@
 use std.collections.Set
 use std.mem.replace
 use std.testing.{assert, assert_equal}
+use pkg.check.boundary.{Lent, boundary}
 use pkg.check.bounds.{Bounds, bounds}
 use pkg.check.coherence.overlaps
 use pkg.check.conflicts.promotions
@@ -34,7 +35,7 @@ use pkg.check.entry.{Entries, entry_point}
 use pkg.check.expose.{Private, binding_leaks, exposed, header_leaks, leak}
 use pkg.check.fulfil.{check_impl, missing_members}
 use pkg.check.marked.{check_marked, marked}
-use pkg.check.report.in_order
+use pkg.check.report.{TOO_COMPLEX, in_order}
 use pkg.check.optin.opt_in
 use pkg.check.signature.{check_signature, result_paths, row_patterns}
 use pkg.check.stored.stored_references
@@ -78,6 +79,9 @@ pub struct Fault:
     pub refs: List[u32] = []
     ## Its bytes, when it is not at a slot.
     pub span: Span? = .None
+    ## The implementation that it conflicts with, which may be another
+    ## module's.
+    pub beside: u32 = NONE
 
 ## The check of one module's declarations, and of the one it is at.
 pub struct Heads:
@@ -144,22 +148,26 @@ impl Heads:
         if self.too_complex:
             return
         self.too_complex = true
-        self.report(
-            0,
-            "item-too-complex",
-            "checking this item needs more steps than the compiler allows; split it into smaller items",
-        )
+        self.report(0, "item-too-complex", TOO_COMPLEX)
 
     ## Notes that the port cannot tell whether an error is there.
     pub fn leave(&mut self, why: string) -> void:
         _ := self.left.insert(why)
 
-    fn enter(&mut self, it: *Item) -> void:
+    ## Takes up the declaration `it`: its own bounds hold from here on.
+    pub fn enter(&mut self, it: *Item) -> void:
         self.item = it
         self.too_deep = false
         self.too_complex = false
         self.deep = Set::new()
         self.bounds.assume_header(it.def)
+
+## An error at a declaration of another module, or of an implementation that
+## conflicts with another: with the spans of both where this module has them.
+pub struct Apart:
+    pub fault: Fault
+    pub at: Span? = .None
+    pub beside: Span? = .None
 
 ## What the check of a module's declarations found.
 pub struct Declared:
@@ -167,6 +175,11 @@ pub struct Declared:
     pub rows: List[Diag]
     ## Why it is not checked in full, when it is not.
     pub left: List[string]
+    ## Its errors that are at a declaration of another module, and those of two
+    ## implementations that conflict.
+    pub elsewhere: List[Apart] = []
+    ## What the methods of its host capability traits lend.
+    pub lent: List[Lent] = []
     ## The types walked, for cost tests.
     pub work: usize
 
@@ -306,13 +319,22 @@ fn module_errors(
                 scope := if tested: scopes.test_scope.unwrap_or(scopes.scope) else: scopes.scope
                 let mut l = Lower::new(u, src, path, scope, locals)
                 check_marked(&mut h, &mut l, node, *it)
+    lent := if entries.hosts.roots.is_empty(): [] else: boundary(&mut h, items, entries.hosts)
     let mut at = places(src, anchors)
-    for f in &h.found:
-        rows.push(placed(&mut at, src, f))
+    let mut elsewhere: List[Apart] = []
+    for f in replace(&mut h.found, []):
+        own := u.names.module_of(f.item) == path
+        if own && f.beside == NONE:
+            rows.push(placed(&mut at, src, &f))
+        else:
+            span := if own: at.at(f.item, f.slot) else: .None
+            other := f.beside != NONE && u.names.module_of(f.beside) == path
+            beside := if other: at.at(f.beside, 0) else: .None
+            elsewhere.push(Apart { fault: f, at: span, beside })
     in_order(&mut rows)
     let mut left = [for why in &h.left => *why]
     left.sort()
-    Declared { rows, left, work: h.work + h.bounds.contained().work }
+    Declared { rows, left, elsewhere, lent, work: h.work + h.bounds.contained().work }
 
 # The diagnostic of a fault, with its fix-its.
 fn placed(at: &mut Places, src: &Src, f: &Fault) -> Diag:
@@ -609,14 +631,14 @@ tests:
                 (
                     "${head}impl[T] Show for Box[T]\n\nimpl Show for Box[bool]\n",
                     [
-                        "overlapping-impl 8 conflicting `Show` implementations for Box[bool]; remove one implementation",
+                        "overlapping-impl 8 beside 6 conflicting `Show` implementations for Box[bool]; remove one implementation",
                     ],
                 ),
                 # A bound tells no two of them apart.
                 (
                     "${head}impl[T < Show] Show for Box[T]\n\nimpl Show for Box[bool]\n",
                     [
-                        "overlapping-impl 8 conflicting `Show` implementations for Box[bool]; remove one implementation",
+                        "overlapping-impl 8 beside 6 conflicting `Show` implementations for Box[bool]; remove one implementation",
                     ],
                 ),
             ],

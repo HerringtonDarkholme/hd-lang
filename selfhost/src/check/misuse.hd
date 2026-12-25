@@ -7,13 +7,14 @@
 ##
 ## Cost: an error costs its message; a missing field also one comparison
 ## with each field of the struct (`suggest.near`).
+use pkg.check.advice.unknown_method
 use pkg.check.body.{Ck, Declined}
 use pkg.check.normal.rigid
-use pkg.check.report.{REPORTED, meet_declared, report, shown}
+use pkg.check.report.{REPORTED, above, meet_declared, report, shown}
 use pkg.resolve.item.{Field, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.src.Span
 use pkg.resolve.suggest.{best_of, did_you_mean, near}
-use pkg.syntax.kind.PATH_EXPR
+use pkg.syntax.kind.{ASSIGNMENT_STMT, PATH_EXPR, TYPE_ARGS_EXPR}
 use pkg.types.impls.head_key
 use pkg.types.intern.NONE
 use pkg.types.pool.{CHAR, EMPTY_LIST, NEVER, POISON, Pool, VOID}
@@ -87,8 +88,14 @@ pub fn no_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
         .Some(def) =>
             says := "no field `$called` on ${shown(ck, t)}; `$called` is a method: call it as `$called(…)`"
             report(ck, "unknown-field", n, says)
-            if needs_none(ck, def):
-                at := ck.src.token_span(name)
+            # A store asks for its base's field.
+            access := if ck.src.span_tokens(n)._1 == name: n else: above(ck)[n]
+            over := above(ck)[access]
+            written := ck.src.kind(over) == ASSIGNMENT_STMT && ck.parts(over)[0] == access
+            if needs_none(ck, def) && !written:
+                # A call goes after the type arguments.
+                last := if ck.src.kind(over) == TYPE_ARGS_EXPR: over else: access
+                at := ck.src.span(last)
                 ck.m.reports.add_fix("call `$called()`", true, Span { ...at, lo: at.hi }, "()")
             return
         .None => pass
@@ -103,7 +110,9 @@ pub fn no_such_part(ck: &mut Ck, def: u32, name: u32, n: usize) -> void:
     best := meant(called, &fields_of(ck, def))
     did := did_you_mean(best)
     report(ck, "unknown-field", n, "no field `$called`$did")
-    respell(ck, name, best)
+    # A part with no value of its own names a binding too.
+    if ck.src.first_child(n).is_some():
+        respell(ck, name, best)
 
 ## The type `t` has no variant that the token `name` names
 ## (`data.enum.unknown-variant`).
@@ -186,10 +195,7 @@ pub fn no_method(ck: &mut Ck, t: u32, name: u32, n: usize, valued: bool) -> Decl
         hint := "; to call the field, write `(x.$called)(..)`"
         report(ck, "unknown-method", n, "$says$hint")
         return REPORTED
-    ranked := near(called, &own_names(ck, t, valued))
-    best := best_of(&ranked, &[for _ in 0..ranked.len() => true])
-    report(ck, "unknown-method", n, "$says${did_you_mean(best)}")
-    respell(ck, name, best)
+    unknown_method(ck, t, name, n, valued, says)
     REPORTED
 
 ## The function that the token `name` names of the type `t` takes no
@@ -203,19 +209,6 @@ pub fn no_receiver(ck: &mut Ck, t: u32, name: u32, n: usize, bound: bool) -> Dec
         "`$called` is an associated function, not a method"
     report(ck, "unknown-method", n, what)
     REPORTED
-
-# The names of the methods that the type `t` declares and this module may
-# call, those with a receiver when `valued`. Cost: one probe for each, when
-# an error asks.
-fn own_names(ck: &mut Ck, t: u32, valued: bool) -> List[string]:
-    let mut out: List[string] = []
-    for block in ck.m.u.inherent_of(head_key(&ck.names.pool, t)):
-        let .Impl(data) = &block.data else:
-            continue
-        for (name, def) in &data.methods:
-            if ck.may_call(def) && (!valued || ck.receiver_kind(def).is_ok()):
-                out.push(ck.names.text(name))
-    out
 
 ## Whether `t` is a function type.
 pub fn is_function(ck: &Ck, t: u32) -> bool:
@@ -262,7 +255,6 @@ pub fn refutable(ck: &Ck, t: u32) -> bool:
         _ =>
             !(
                 pool.has_poison(t)
-                || pool.has_infer(t)
                 || (pool.has_assoc(t) && !rigid(pool, t))
                 || pool.has_opaque(t)
                 || ck.m.bounds.breaks()
@@ -390,6 +382,26 @@ tests:
         ]:
             assert_equal(of(body), says, reason=body)
 
+    it("offers the call or the name that a field access means"):
+        head := "struct P:\n    x: i32\n\nimpl P:\n    fn norm(self) -> i32: 1\n    fn sized[N < const usize](self) -> usize: 1\n\n"
+        none := "no field `norm` on P; `norm` is a method: call it as `norm(…)`"
+        for (body, says) in [
+            ("_ := p.norm", "9 unknown-field: $none\n  fix: _ := p.norm()"),
+            # A call takes no store.
+            ("p.norm = 1", "9 unknown-field: $none"),
+            (
+                "_ := p.sized::[3]",
+                "9 unknown-field: no field `sized` on P; `sized` is a method: call it as `sized(…)`\n  fix: _ := p.sized::[3]()",
+            ),
+            (
+                "_ := P { y: 1, x: 1 }.x",
+                "9 unknown-field: no field `y`; did you mean `x`?\n  fix: _ := P { x: 1, x: 1 }.x",
+            ),
+            # The name is a binding's too.
+            ("y := 1\n    _ := P { y, x: 1 }", "10 unknown-field: no field `y`; did you mean `x`?"),
+        ]:
+            assert_equal(errors("${head}fn f(mut p: P) -> void:\n    $body\n"), says, reason=body)
+
     it("reports a field or a method that a type lacks"):
         for (body, says) in [
             ("_ := u.nam", "17 unknown-field: no field `nam` on User; did you mean `name`?"),
@@ -509,6 +521,19 @@ tests:
             library(),
             world(),
             "fn f[T < Shape](u: User, k: Kind, n: i32, x: T, s: &dyn Shape, t: (i32, i32), g: fn(i32) -> i32) -> void:\n    $body\n",
+        )
+
+    it("calls a type's own method where a part of the type is open still"):
+        # No type `V` gives the receiver the trait's method, so its own is meant,
+        # whose bound fails (`names.method-lookup.inherent.bounds`).
+        head := "trait Show:\n    fn show(&self) -> i32\n\ntrait Sized:\n    fn len(&self) -> i32\n\nstruct Kept[K, V]:\n    k: K\n    v: V?\n\nimpl[K < Show, V] Kept[K, V]:\n    fn len(&self) -> i32: 1\n\nimpl Sized for i32:\n    fn len(&self) -> i32: 1\n\nenum Option[T]:\n    Some(T)\n    None\n\nfn keep[K, V](k: K) -> Kept[K, V]: keep(k)\n\n"
+        assert_equal(
+            placed_errors(
+                [],
+                head,
+                "fn f() -> i32:\n    let mut q = keep(true)\n    n := q.len()\n    q.v = .Some(1)\n    n\n",
+            ),
+            "3:10 unsatisfied-trait-bound: bool does not implement Show",
         )
 
     it("reports a member that a type lacks or that is none of a value"):

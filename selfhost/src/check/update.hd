@@ -47,11 +47,10 @@ pub fn update_source(
             continue
         declared := ck.names.pool.subst_owner(fields[k].ty, def, &types)
         ty := ck.infer.resolve(&mut ck.names.pool, declared)
-        if !runs:
-            if ck.names.pool.has_infer(ty):
-                return .Err("open type")
-            if ck.carry(ty)?:
-                continue
+        # A field whose type is still open is read by itself, which a copy of
+        # the whole does not tell from its own.
+        if !runs && !ck.names.pool.has_infer(ty) && ck.carry(ty)?:
+            continue
         values[k] = ck.b.field(source, u32(k), READ_USE, ty, ck.syn(at))
     .Ok(source)
 

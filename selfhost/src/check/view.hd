@@ -11,13 +11,13 @@
 ##
 ## Cost: the units' resolution, one check and one write of each body.
 use std.collections.Set
-use pkg.check.always.always_errors
 use pkg.check.body.{Checked, Module, checked_module}
 use pkg.check.bounds.BY_BOUND
 use pkg.check.entry.entries_of
 use pkg.check.header.unit_errors
 use pkg.check.held.fact_errors
 use pkg.check.instance.derived_bodies
+use pkg.check.joint.{joints_of, judged}
 use pkg.check.members.Asks
 use pkg.check.plans.{Plans, plans_of}
 use pkg.check.report.{REFUSED, Refusal}
@@ -207,8 +207,8 @@ pub fn view(input: List[u8], store: *mut Store, asks: *mut Asks) -> Result[strin
             asks.read(m, &bodies)
             checked.push((m, bodies))
         sites := [for (def, at) in &built.unit.inline_sites => (*def, *at)]
-        let (always, kept) = always_errors(built.unit, sites, &[for (_, b) in &checked => b])
-        for d in &always.rows:
+        let (parts, always, kept) = joints_of(built.unit, sites, &checked)
+        for d in [always.rows..., judged(&names.pool, &parts).rows...]:
             m := &u.mods[d.span.file]
             at := place(m.src, d.span.lo)
             out.push("report ${d.code} ${m.path}:$at ${d.message}\n")

@@ -5,15 +5,13 @@
 ##
 ## Cost: each default expression once, and a local for each parameter of its
 ## function, as in Rust hd.
-use pkg.check.report.outcome
+use pkg.check.report.{REFUSED, outcome}
 use pkg.check.body.{
     Checked,
     Ck,
     Declined,
     Module,
-    NODE_FUEL,
     Owner,
-    PAST_FUEL,
     generic_scope,
     scope_generics,
     move_to,
@@ -27,7 +25,7 @@ use pkg.resolve.item.{Generic, ItemData}
 use pkg.syntax.kind.{BLOCK, DATA_FIELD, DEFAULT_VALUE, PARAMETER_LIST}
 use pkg.tir.body.{Body, L_NOT_YET, L_PARAM, word}
 use pkg.tir.builder.builder
-use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.fuel.fuel
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{EMPTY_ROW, NEVER}
 
@@ -92,7 +90,7 @@ fn each(m: *Module, slots: &Slots, nodes: &List[usize], out: &mut List[Checked])
         let mut taken = Taken {}
         checked := default_body(m, def, slots, k, e, &mut uses, &mut taken)
         names.pool.end_body()
-        let (body, refusal) = outcome(m, def, checked, &mut taken)
+        let (body, refusal) = outcome(m, (def, e), checked, &mut taken)
         out.push(
             Checked { def, node: e, body, refusal, kind: DEFAULT, part: DEFAULT_PART, uses, taken },
         )
@@ -106,14 +104,15 @@ fn default_body(
     uses: &mut Uses,
     taken: &mut Taken,
 ) -> Result[Body, Declined]:
+    # A declaration that is refused gives its unit no item.
     let .Some(item) = m.u.item(slots.owner) else:
-        return .Err("no item")
+        return .Err(REFUSED)
     let mut outer = Owner { def: NONE, self_ty: .None }
     let mut outer_generics: List[Generic] = []
     match &item.data:
         .Method(owner, _, _, _) =>
             let .Some(block) = m.u.item(owner) else:
-                return .Err("no item")
+                return .Err(REFUSED)
             match &block.data:
                 .Impl(data) => outer = Owner { def: owner, self_ty: .Some(data.self_ty) }
                 .Trait(_) =>
@@ -142,12 +141,10 @@ fn default_body(
         stmt_at: e,
         self_ty: outer.self_ty,
         gn: generic_scope(m, &outer, &outer_generics, slots.owner, own),
-        fuel: fuel(BODY_FUEL),
+        fuel: fuel(m.u.r.world.fuel),
     }
     scope_generics(&mut ck, &outer, &outer_generics, slots.owner, own)
     ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW, default: true, of: word(e) })
-    if !ck.fuel.charge(NODE_FUEL * u64(m.src.end(e) - e)):
-        return .Err(PAST_FUEL)
     _ := ck.carry(ty)?
     root := ck.b.open_block()
     if slots.sees:
@@ -165,8 +162,7 @@ fn default_body(
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.check.report.REFUSED
-    use pkg.check.alone.{all_alone, end_of}
+    use pkg.check.alone.{all_alone, end_of, told}
 
     # Each default of `source`: why it is declined, or its locals and
     # instructions.
@@ -300,3 +296,15 @@ tests:
             ),
             ["l5 i2", "l5 i2"],
         )
+
+    it("checks a generic local function in a default and in a binding"):
+        local := "fn(x):\n    fn id[T](t: T) -> T: t\n    id(x)\n"
+        for source in [
+            "let made: fn(i32) -> i32 = $local",
+            "fn f(k: string, f: fn(i32) -> i32 = $local) -> i32: f(1)\n",
+            "struct Holder[A]:\n    a: A\n    f: fn(i32) -> i32 = (${local.replace("\n", "\n    ")})\n",
+        ]:
+            assert_equal(told([], source), "", reason=source)
+        # The parameters before it are borrowed all the same.
+        source := "fn f[T](a: T, f: fn() -> T = fn(): a) -> T: f()\n"
+        assert_equal(told([], source), "1 local-reference-escapes, 1 move-out-of-place")

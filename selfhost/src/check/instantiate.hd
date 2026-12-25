@@ -14,7 +14,7 @@ use pkg.check.converts.assignable
 use pkg.check.fnref.CHOICE_OPEN
 use pkg.check.goals.{meet_all, open_parts}
 use pkg.check.normal.rigid
-use pkg.check.report.{REPORTED, defaulted, report, shown, spoiled}
+use pkg.check.report.{REPORTED, defaulted, report, shown, spoiled, told_within}
 use pkg.check.unsolved.{choices, fitting}
 use pkg.types.pool.VOID
 use pkg.types.unify.GENERAL
@@ -35,7 +35,7 @@ pub struct Contest:
     # each with what its parameter takes.
     variants: List[(u32, u32)] = []
     # Whether an argument is an error's value, which fits any.
-    spoilt: bool = false
+    pub spoilt: bool = false
     # The callee with the trait's arguments unknown, for the types of its
     # parameters.
     apart: Member
@@ -161,7 +161,8 @@ impl Contest:
         if fit.len() == 1:
             take(ck, &self.owner, fit[0])
             return .Ok(())
-        if self.spoilt:
+        # What an argument with an error is, no choice tells.
+        if self.spoilt || told_within(ck, n):
             return .Err(REPORTED)
         listed := if fit.is_empty(): &self.fit else: &fit
         shows := [for args in listed => ck.names.pool.intern_ty(&.TraitValue(c.owner, *args, []))]

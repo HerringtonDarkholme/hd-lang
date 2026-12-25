@@ -10,12 +10,14 @@
 ##
 ## Cost: one pass over the bodies of the marked functions, and one walk over
 ## the calls between them.
+use std.collections.Set
 use pkg.check.body.Checked
 use pkg.check.report.REFUSED
+use pkg.check.joined.Told
 use pkg.resolve.diag.Diags
 use pkg.resolve.item.FnSig
-use pkg.resolve.scc.components
-use pkg.resolve.src.Span
+use pkg.resolve.scc.{components, is_cycle}
+use pkg.resolve.src.{Span, Src}
 use pkg.resolve.state.Unit
 use pkg.tir.body.{Body, CHOICE_IMPL, is_call}
 use pkg.tir.tag.{CLOSURE, DEFAULT_CALL, DEFER, WITH}
@@ -23,75 +25,92 @@ use pkg.types.pool.EMPTY_ROW
 
 let CODE: string = "inline-always-uncopyable"
 
-# One marked function.
-struct Marked:
-    def: u32
-    at: Span
-    bad: bool
+## One marked function: its mark, whether one of its errors is reported, and
+## the functions that each of its calls copies.
+@derive(Clone)
+pub struct Marked:
+    pub def: u32
+    pub at: Span
+    pub bad: bool = false
+    pub calls: List[u32] = []
 
-## The errors of the marked functions `sites` of the unit `u`, each with its
-## decorator, whose modules have the bodies `modules`, in source order, and why
-## the port leaves one. `sites` has every function that a cycle runs through.
-pub fn always_errors(
+## The marked functions `sites`, each with its decorator, by module of the unit
+## `u`, whose modules have the bodies `modules`, each with its source; the
+## errors of each function alone, in source order; and why the port leaves one.
+pub fn marked_in(
     u: *mut Unit,
     sites: List[(u32, Span)],
-    modules: &List[&List[Checked]],
-) -> (Diags, List[string]):
+    modules: &List[(*Src, &List[Checked])],
+) -> (List[List[Marked]], Diags, List[string]):
     let mut errors = Diags::new()
     let mut left: List[string] = []
-    let mut marked: List[Marked] = [for (def, at) in sites => Marked { def, at, bad: false }]
-    marked.sort_by_key(fn(x): (x.at.file, x.at.lo))
-    let mut index: Map[u32, usize] = {}
-    for k in 0..marked.len():
-        index[marked[k].def] = k
-    let mut found: List[(&Checked)?] = [for _ in &marked => .None]
-    for bodies in modules:
-        for c in *bodies:
-            if c.kind == 0:
-                for k in index.get(&c.def).copied():
-                    found[k] = .Some(c)
-    let mut calls: List[List[usize]] = [for _ in &marked => []]
-    for k in 0..marked.len():
-        x := &mut marked[k]
-        let .Some(sig) = signature(u, x.def) else:
-            left.push("$CODE: a function of each profile")
-            continue
-        let why = declared(&sig)
-        match found[k]:
-            .Some(c) =>
-                match &c.body:
-                    .Ok(body) =>
-                        # A row that it does not write is its body's.
-                        if why.is_none() && c.row != EMPTY_ROW:
-                            why = .Some("it has a requirement row")
-                        why = why.or(uncopyable(body))
-                        calls[k] = called(body, &index)
-                    # Once its errors are mended, its body is read.
-                    .Err(reason) if reason == REFUSED => pass
-                    .Err(reason) => left.push("$CODE: $reason")
-            .None => pass
-        for reason in why:
-            x.bad = true
-            message := "`@inline(.Always)` cannot copy this function because $reason"
-            errors.error(CODE, x.at, message)
-    for component in components(&calls):
-        first := component[0]
-        if component.len() == 1 && !calls[first].contains(&first):
-            continue
-        for k in component:
-            if !marked[k].bad:
-                message := "`@inline(.Always)` functions cannot form a call cycle"
-                errors.error(CODE, marked[k].at, message)
+    let mut out: List[List[Marked]] = [for _ in modules => []]
+    # Where the mark of each is.
+    let mut marks: Map[u32, Span] = {}
+    for (def, at) in sites:
+        marks[def] = at
+    if marks.is_empty():
+        return (out, errors, left)
+    for (m, (src, bodies)) in modules.iter().enumerate():
+        for c in bodies.iter():
+            if c.kind != 0:
+                continue
+            let .Some(at) = marks.get(&c.def).copied() else:
+                continue
+            # Of the two declarations of a `@cfg` pair, the marked one.
+            span := src.span(c.node)
+            if span.lo > at.lo || at.hi > span.hi:
+                continue
+            let mut x = Marked { def: c.def, at }
+            let why = signature(u, c.def).map(fn(sig): declared(&sig)).unwrap_or(.None)
+            match &c.body:
+                .Ok(body) =>
+                    # A row that it does not write is its body's.
+                    if why.is_none() && c.row != EMPTY_ROW:
+                        why = .Some("it has a requirement row")
+                    why = why.or(uncopyable(body))
+                    x.calls = called(body)
+                # Once its errors are mended, its body is read.
+                .Err(reason) if reason == REFUSED => pass
+                .Err(reason) => left.push("$CODE: $reason")
+            for reason in why:
+                x.bad = true
+                message := "`@inline(.Always)` cannot copy this function because $reason"
+                errors.error(CODE, at, message)
+            out[m].push(x)
     errors.rows.sort_by_key(fn(d): (d.span.file, d.span.lo))
-    (errors, left)
+    (out, errors, left)
 
-# The signature of `def`; none for one that each `@cfg` profile declares.
-fn signature(u: *mut Unit, def: u32) -> FnSig?:
+## The functions of a unit, whose modules' marked ones are `parts`, that only
+## such functions call around a cycle: the module, the function's number there
+## and what is wrong. One with an error of its own has no other.
+pub fn copied_around(parts: &List[&List[Marked]]) -> List[Told]:
+    let mut place: List[(usize, usize)] = []
+    let mut index: Map[u32, usize] = {}
+    for (m, part) in parts.iter().enumerate():
+        for (k, x) in part.iter().enumerate():
+            index[x.def] = place.len()
+            place.push((m, k))
+    calls := [for (m, k) in &place => [for d in &parts[m][k].calls for at in index.get(d)
+        .copied() => at]]
+    let mut out: List[Told] = []
+    for component in components(&calls):
+        if !is_cycle(&calls, &component):
+            continue
+        for at in component:
+            let (m, k) = place[at]
+            if !parts[m][k].bad:
+                message := "`@inline(.Always)` functions cannot form a call cycle"
+                out.push(Told { part: m, place: k, code: CODE, message })
+    out
+
+## The signature of `def`, which both declarations of a `@cfg` pair have.
+pub fn signature(u: *mut Unit, def: u32) -> FnSig?:
     let .Some(item) = u.item(def) else:
         return .None
     match &item.data:
-        .Fn(sig, attrs) if !attrs.call.configured => .Some(sig.clone())
-        .Method(_, sig, _, call) if !call.configured => .Some(sig.clone())
+        .Fn(sig, _) => .Some(sig.clone())
+        .Method(_, sig, _, _) => .Some(sig.clone())
         _ => .None
 
 # Why the signature `sig` keeps a call from being copied.
@@ -113,10 +132,11 @@ fn unprovided(body: &Body, i: usize) -> bool:
         .None => true
         _ => false
 
-# The functions of `index` that `body` calls and passes no provider: each
-# such call is copied.
-fn called(body: &Body, index: &Map[u32, usize]) -> List[usize]:
-    let mut out: List[usize] = []
+# The functions that `body` calls and passes no provider, each once: each such
+# call is copied.
+fn called(body: &Body) -> List[u32]:
+    let mut met: Set[u32] = Set::new()
+    let mut out: List[u32] = []
     for i in 0..body.len():
         tag := body.tags[i]
         let def: u32? = .None
@@ -129,8 +149,8 @@ fn called(body: &Body, index: &Map[u32, usize]) -> List[usize]:
                     def = .Some(value)
                 _ => pass
         for d in def:
-            for k in index.get(&d).copied():
-                out.push(k)
+            if met.insert(d):
+                out.push(d)
     out
 
 tests:
@@ -142,12 +162,16 @@ tests:
         for (source, want) in cases:
             text := "$head$source"
             let (u, bodies) = std_bodies(text)
-            sites := [for (def, at) in &u.inline_sites => (*def, *at)]
-            let (errors, left) = always_errors(u, sites, &[&bodies])
-            let mut got: List[string] = []
-            for d in &errors.rows:
-                line := text.slice(0, usize(d.span.lo)).split("\n").count() - 1
-                got.push("$line ${d.message}")
+            let (marked, errors, left) = marked_in(
+                u,
+                [for (def, at) in &u.inline_sites => (*def, *at)],
+                &[(box(Src::new(0, text.bytes().collect())), &bodies)],
+            )
+            line := fn(at: Span) -> usize: text.slice(0, usize(at.lo)).split("\n").count() - 1
+            let mut got = [for d in &errors.rows => "${line(d.span)} ${d.message}"]
+            for t in copied_around(&[&marked[0]]):
+                got.push("${line(marked[0][t.place].at)} ${t.message}")
+            got.sort()
             got.extend(left)
             assert_equal(got, want, reason=source)
 
@@ -173,6 +197,15 @@ tests:
                 (
                     "struct S: pass\n\nimpl S:\n    @inline(.Always)\n    fn m!(&self) -> void: pass\n",
                     [why(4, "it suspends")],
+                ),
+                # annot.cfg.pair: the marked body of a pair.
+                (
+                    "@cfg(.Debug)\nfn f() -> i32:\n    g := fn(x: i32) -> i32: x\n    g(1)\n\n@cfg(.Release)\n@inline(.Always)\nfn f() -> i32: 1\n",
+                    [],
+                ),
+                (
+                    "@cfg(.Debug)\n@inline(.Always)\nfn f() -> i32:\n    g := fn(x: i32) -> i32: x\n    g(1)\n\n@cfg(.Release)\nfn f() -> i32: 1\n",
+                    [why(2, "it makes a closure")],
                 ),
                 # Another choice promises nothing.
                 ("@inline\nfn f!() -> void: pass\n", []),

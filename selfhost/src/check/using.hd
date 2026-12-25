@@ -12,7 +12,7 @@ use pkg.check.body.{ABSENT, Ck, Declined, Member, Spot, Through}
 use pkg.check.bounds.Found
 use pkg.check.goals.{UNPROVED, derived_lacks, judge, prove, unmet}
 use pkg.check.needs.{call_needs, dyn_method}
-use pkg.check.report.{REPORTED, report, shown, spoiled}
+use pkg.check.report.{REPORTED, is_unknown, not_known, report, shown, spoiled}
 use pkg.check.suspend.bang_context
 use pkg.check.writable.read_only_receiver
 use pkg.syntax.kind.{BINDING_PATTERN, CALL_EXPR, PAREN_EXPR, TRAILING_CALL_EXPR}
@@ -59,7 +59,12 @@ pub fn register(ck: &mut Ck, v: u32, t0: u32, at: usize) -> Result[void, Decline
     _ := ck.closers.insert(v)
     _ := ck.closer_locals.insert(l)
     ck.add_flags(l, L_SHORT | L_READ)
+    ck.settle_literal(t0)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
+    if spoiled(ck, t):
+        return .Ok(())
+    if is_unknown(ck, t):
+        return .Err(not_known(ck, t, "auto-closing value", at))
     # The synchronous protocol is taken where the type has both.
     awaits := match judge(ck, goal(ck, t, "Disposable"))?:
         .Proves(_) => false
@@ -121,6 +126,7 @@ fn undisposable(ck: &mut Ck, shown: string, name: string, s: usize) -> void:
 # of `dispose` on the local's own place, or on the reference that it holds
 # (`flow.using.place.v2`, `flow.using.reference.v2`).
 fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result[void, Declined]:
+    ck.settle_literal(t0)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
     name := if awaits: "AsyncDisposable" else: "Disposable"
     let of = t
@@ -132,6 +138,9 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
         _ => pass
     if spoiled(ck, of):
         return .Ok(())
+    if is_unknown(ck, of):
+        value := ck.src.children(s).last().unwrap_or(s)
+        return .Err(not_known(ck, of, "auto-closing value", value))
     at := ck.src.child(s, BINDING_PATTERN).unwrap_or(s)
     if unmet(ck, ck.names.item("std.ops", name), of, []):
         undisposable(ck, shown(ck, of), name, s)
@@ -225,6 +234,28 @@ tests:
     fn says(rows: List[(string, string)]) -> void:
         for (source, want) in rows:
             assert_equal(shape(source), want, reason=source)
+
+    it("runs the suites of a function and of a closure in it each by its own scope"):
+        says(
+            [
+                (
+                    "fn f() -> i32:\n    guard(1)\n    f := fn() -> void:\n        guard(2)\n    f()\n    3\n",
+                    "call call defer call call defer scope scope",
+                ),
+                # A nested block's suites are listed by the scope around it.
+                (
+                    "fn f() -> i32:\n    guard(1)\n    if true:\n        guard(2)\n    3\n",
+                    "call call defer call call defer scope scope",
+                ),
+            ],
+        )
+
+    it("names the value that `using` cannot dispose, and goes on"):
+        source := "fn f() -> void:\n    using a = 5\n    using b = Plain { n: 1 }\n"
+        assert_equal(
+            placed_errors([("std.ops", ops())], head(), source),
+            "2:5 unsatisfied-trait-bound: usize does not implement Disposable, so `using` cannot dispose it\n3:5 unsatisfied-trait-bound: Plain does not implement Disposable, so `using` cannot dispose it",
+        )
 
     # Why each source is declined: every row that says otherwise is listed.
     fn refused(rows: List[(string, string)]) -> void:

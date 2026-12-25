@@ -1,0 +1,13 @@
+# test: a newtype over a function type keeps the lifetimes it writes
+# Spec 07 Function Types: fn.type.lifetime.call.written.
+struct Point:
+    x: i32
+
+type Reads(fn(&'static Point) -> i32)
+
+type Free = fn(&Point) -> i32
+
+fn local(h: Reads) -> i32:
+    q := Point { x: 1 }
+    f := Free(h)
+    f(&q) # diagnostic: static-reference-source

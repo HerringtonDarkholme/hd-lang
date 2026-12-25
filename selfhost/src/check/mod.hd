@@ -13,6 +13,8 @@ pub use self.{
     error,
     facts,
     give,
+    grow,
+    joint,
     header,
     init,
     lends,

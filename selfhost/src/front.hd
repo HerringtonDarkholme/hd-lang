@@ -66,6 +66,7 @@ impl Held:
     fn part(&mut self, asked: UnitIn) -> (UnitIn, UnitOut):
         self.share()
         let mut asked = asked
+        asked.whole = asked.mods.len() == self.unit.mods.len()
         whole := &self.built
         let mut built = UnitOut {
             modules: [],
@@ -83,6 +84,8 @@ impl Held:
         for m in &mut asked.mods:
             k := self.place(m.path)
             m.src = self.unit.mods[k].src
+            # The build took the session's names.
+            m.session = self.unit.mods[k].session
             built.modules.push(whole.modules[k].clone())
             built.scopes.push(whole.scopes[k].clone())
             built.heads.push(whole.heads[k].clone())
@@ -161,6 +164,7 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
                 compiler.bytes(1, &(front.bodies)(&asked, &built, parts, store))
             _ =>
                 unit.over = true
+                unit.whole = false
                 built := build_unit(&mut unit, store)
                 compiler.bytes(1, &(front.bodies)(&unit, &built, &parts_of(&built), store))
         return

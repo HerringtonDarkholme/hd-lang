@@ -987,6 +987,10 @@ impl Tables {
         self.rows.get(row as usize).map(|&x| TyList(x))
     }
     #[must_use]
+    pub fn row(&self, row: u32) -> Option<RowId> {
+        self.rows.get(row as usize).map(|&x| RowId(x))
+    }
+    #[must_use]
     pub fn sym(&self, row: u32) -> Option<Symbol> {
         self.syms.get(row as usize).copied()
     }

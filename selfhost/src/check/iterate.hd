@@ -7,7 +7,17 @@
 ##
 ## Cost: two solves of the loop's goals, two more when the source holds open
 ## literals, and the pattern's match.
-use pkg.check.report.{REPORTED, error_value, meet_declared, wrong_value, report, shown, spoiled}
+use pkg.check.report.{
+    REPORTED,
+    error_value,
+    is_unknown,
+    meet_declared,
+    not_known,
+    wrong_value,
+    report,
+    shown,
+    spoiled,
+}
 use pkg.check.body.{Ck, Declined, Patterns, Value}
 use pkg.check.bounds.CHOICE_BUILTIN
 use pkg.check.comprehend.Builder
@@ -103,6 +113,10 @@ fn iterator_item(ck: &mut Ck, t: u32) -> Result[Cursor, Declined]:
             .Ok(.Item(ck.infer.resolve(&mut ck.names.pool, item)))
         .Fails(_, _) => .Ok(.None)
         .Waits(_) => .Ok(.Waits)
+        # The items of a declaration in error, which its own check reports.
+        _ if ck.names.pool.has_poison(goal.self_ty) =>
+            meet_declared(ck)
+            .Err(REPORTED)
         _ => .Err("loop over an open type")
 
 # The open literals of `t`, each with the default type it takes.
@@ -285,11 +299,11 @@ pub fn iterate(
     st := ck.infer.resolve(&mut ck.names.pool, found)
     if spoiled(ck, st):
         return .Err(REPORTED)
+    if is_unknown(ck, st):
+        return .Err(not_known(ck, st, "loop's source", source))
     # No implementation is for a number, whichever type a literal has.
-    if st != NEVER && st != VOID && ck.is_open(st) && ck.class(st) != GENERAL:
-        return no_items(ck, st, source)
     if st == NEVER || st == VOID || ck.is_open(st):
-        return .Err("loop over an open type")
+        return no_items(ck, st, source)
     names := ck.names
     let cursor = sr
     let cursor_ty = st
@@ -472,6 +486,49 @@ tests:
 """,
             ),
             "taken",
+        )
+
+    it("takes from a type with items of several types those that its body uses"):
+        head := """struct Ints: pass
+
+impl Iterator[i32] for Ints:
+    fn next(&mut self) -> i32?: .None
+
+struct Flags: pass
+
+impl Iterator[bool] for Flags:
+    fn next(&mut self) -> bool?: .None
+
+struct Both: pass
+
+impl Iterable[i32] for Both:
+    type IntoIter = Ints
+    fn into_iter(self) -> Ints: Ints {}
+
+impl Iterable[bool] for Both:
+    type IntoIter = Flags
+    fn into_iter(self) -> Flags: Flags {}
+
+"""
+        for (body, says) in [
+            ("for x in Both {}:\n        let y: i32 = x\n        _ := y", "taken"),
+            ("for x in Both {}:\n        let y: bool = x\n        _ := y", "taken"),
+            (
+                "for x in Both {}:\n        let y: string = x\n        _ := y",
+                "unsatisfied-trait-bound",
+            ),
+            ("for x in Both {}:\n        _ := x", "cannot-infer-type"),
+            ("for x in Both {}: pass", "cannot-infer-type"),
+        ]:
+            assert_equal(verdict_of_loop("${head}fn f() -> void:\n    $body\n"), says, reason=body)
+
+    it("leaves the items of a type in error to that type's error"):
+        assert_equal(
+            told(
+                [],
+                "struct List[T]:\n    one: T\n\nfn items() -> List[Nope]: items()\n\nfn f() -> void:\n    for x in items():\n        _ := x\n",
+            ),
+            "",
         )
 
     it("advances the iterator that a `&mut` to a trait value refers to"):

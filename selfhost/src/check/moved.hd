@@ -86,6 +86,12 @@ pub fn moves_out_of_place(
     # reads once.
     n := ck.b.body.len()
     captures := captures_of(ck)
+    # The parameters of a default's closures are their own.
+    of_default := ck.b.body.kind == DEFAULT
+    let mut inner: Set[u32] = Set::new()
+    if of_default:
+        for sub in 0..ck.b.body.sub_flags.len():
+            inner.extend(ck.b.body.sub_param_locals(sub))
     let mut from: List[From] = List::with_capacity(n)
     let mut seen: Set[Base] = Set::new()
     for i in 0..n:
@@ -96,7 +102,7 @@ pub fn moves_out_of_place(
         let kept = match p.root:
             .Local(l) =>
                 flags := ck.b.body.local_flags[usize(l)]
-                by_default := ck.b.body.kind == DEFAULT && flags & L_PARAM != 0
+                by_default := of_default && flags & L_PARAM != 0 && !inner.contains(&l)
                 lent := flags & L_VIEW != 0 || by_default
                 if is_twin(flags):
                     From.Guard

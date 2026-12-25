@@ -1,0 +1,469 @@
+## What the driver keeps of a checked module besides its bodies: what each of
+## its statements and bodies reads and runs, which orders the statements of a
+## module cycle (`module.init.cycle.dependency`); what its crossing closures
+## read and run (`fn.crossing.global`); its top-level bindings; and where it
+## names `dbg` (`module.dbg.release`). A port of `hd_check::init::summary` and
+## `hd_check::crossing::summary`.
+##
+## Both questions are about several modules, so the driver keeps each
+## module's part, a [`Flow`], and a job joins them (`check.joined`). No other
+## package reaches the bindings that they ask about, so a call of one is left
+## out.
+##
+## It also has the results and rows of the callables that write none, which the
+## module's items take from their bodies (`hd_check::results::inferred`), and
+## the results that a remote implementation's callers see
+## (`hd_check::remote::public_results`).
+##
+## Cost: what the bodies' facts hold (`check.late`), one pass over a body for
+## each of its crossing closures, and two solves for a binding.
+use std.collections.Set
+use pkg.check.body.{Checked, Module}
+use pkg.check.init.INIT
+use pkg.check.joined.{CONSTANT, Does, Flow, MUTABLE, OWN, SHORT, UNSHARED, WRITTEN, write_flow}
+use pkg.check.late.{Facts, add_facts}
+use pkg.check.part.FUNCTION
+use pkg.check.remote.public_result
+use pkg.resolve.known.runtime_module
+use pkg.resolve.names.Names
+use pkg.resolve.src.Span
+use pkg.syntax.kind.EXPR_STMT
+use pkg.tir.body.is_call
+use pkg.tir.tag.{CLOSURE, ITEM_REF}
+use pkg.tir.topo.topology
+use pkg.types.intern.NONE
+use pkg.types.wire.{TableWriter, Writer, writer}
+
+struct Binding:
+    def: u32
+    ty: u32
+    stmt: usize
+    flags: u8
+
+# What some code reads, runs and dispatches on, each once.
+struct Part:
+    reads: List[u32]
+    calls: List[u32]
+    dispatch: List[u32]
+
+impl Part:
+    fn is_empty(&self) -> bool:
+        self.reads.is_empty() && self.calls.is_empty() && self.dispatch.is_empty()
+
+# A crossing closure: where it is, whether its marker is `Send`, and what it
+# reads and runs.
+struct Root:
+    at: Span
+    send: bool
+    part: Part
+
+# The paths that a module's [`Flow`] names, each once.
+struct Paths:
+    names: *mut Names
+    number: Map[u32, u32] = {}
+    list: List[string] = []
+
+impl Paths:
+    fn of(&mut self, def: u32) -> u32:
+        next := u32(self.list.len())
+        k := *self.number.get_or_insert(def, next)
+        if k == next:
+            self.list.push(self.names.path(def))
+        k
+
+    fn all(&mut self, defs: &List[u32]) -> List[u32]:
+        [for d in defs => self.of(*d)]
+
+    fn does(&mut self, part: &Part) -> Does:
+        reads := self.all(&part.reads)
+        calls := self.all(&part.calls)
+        Does { reads, calls, dispatch: self.all(&part.dispatch) }
+
+## Writes the summary of the module `m`, whose bodies are `bodies`. Each part is
+## a count and its rows, in which a definition or a type is a row of `tables`:
+##
+## - the bindings, each a definition, a type or `NONE`, its statement and its
+##   flags ([`Flow.bindings`]);
+## - where each statement is, and where each crossing closure is, by which the
+##   jobs number them;
+## - a blob, its [`Flow`];
+## - the names of `dbg`, each where it is and whether it is called;
+## - the callables whose items take a result or a row, each its definition, the
+##   result or `NONE`, and the row or `NONE`.
+pub fn write_summary(
+    m: *Module,
+    bodies: &List[Checked],
+    tables: &mut TableWriter,
+    w: &mut Writer,
+) -> void:
+    names := m.u.names
+    gathered := &*m.gathered
+    let (found, own) = bindings(m, bodies)
+    module := names.module(m.path)
+    package := names.package_node(module)
+    let none: Set[u32] = Set::new()
+    let mut stmts: List[Part] = []
+    for (k, (_, _, f)) in gathered.stmts.iter().enumerate():
+        stmts.push(part_of(m, package, f, &own[k]))
+    let mut fns: List[(u32, Part)] = []
+    for (def, f) in &gathered.bodies:
+        part := part_of(m, package, f, &none)
+        if !part.is_empty():
+            fns.push((def, part))
+    let mut roots: List[Root] = []
+    for c in bodies:
+        if !c.taken.crossing.is_empty():
+            roots_of(m, package, c, &mut roots)
+    let mut keys: Set[u32] = Set::new()
+    for part in &stmts:
+        keys.extend(part.dispatch.clone())
+    for (_, part) in &fns:
+        keys.extend(part.dispatch.clone())
+    for root in &roots:
+        keys.extend(root.part.dispatch.clone())
+    let mut index: Map[u32, usize] = {}
+    let mut answers: List[(u32, List[u32])] = []
+    for (key, method) in &gathered.answers:
+        if keys.contains(&key):
+            at := *index.get_or_insert(key, answers.len())
+            if at == answers.len():
+                answers.push((key, []))
+            answers[at]._1.push(method)
+    w.len(found.len())
+    for x in &found:
+        w.u32(tables.def(&names.paths, x.def))
+        ty := tables.ty(&names.pool, &names.paths, x.ty).unwrap_or(NONE)
+        w.u32(ty)
+        w.len(x.stmt)
+        w.u8(x.flags)
+    w.len(stmts.len())
+    for (_, node, _) in &gathered.stmts:
+        put_span(m.src.span(node), w)
+    w.len(roots.len())
+    for root in &roots:
+        put_span(root.at, w)
+    let mut paths = Paths { names }
+    let mut flow = Flow {}
+    for x in &found:
+        flow.bindings.push((paths.of(x.def), u32(x.stmt), x.flags))
+    for (k, part) in stmts.iter().enumerate():
+        flow.stmts.push((u32(gathered.stmts[k]._0), paths.does(part)))
+    for (def, part) in &fns:
+        name := paths.of(def)
+        flow.fns.push((name, paths.does(part)))
+    for (key, methods) in &answers:
+        name := paths.of(key)
+        flow.answers.push((name, paths.all(methods)))
+    for root in &roots:
+        flow.roots.push((root.send, paths.does(&root.part)))
+    flow.names = paths.list
+    let mut bytes = writer()
+    write_flow(&flow, &mut bytes)
+    w.blob(&bytes.bytes)
+    uses := dbg_uses(m, bodies)
+    w.len(uses.len())
+    for (at, called) in &uses:
+        put_span(at, w)
+        w.u8(if called: 1 else: 0)
+    taken := inferred(m, bodies)
+    w.len(taken.len())
+    for (def, ret, row) in &taken:
+        w.u32(tables.def(&names.paths, def))
+        result := match ret:
+            .Some(t) => tables.ty(&names.pool, &names.paths, t)
+            .None => .None
+        w.u32(result.unwrap_or(NONE))
+        keys := match row:
+            .Some(r) => tables.row_id(&names.pool, &names.paths, r)
+            .None => .None
+        w.u32(keys.unwrap_or(NONE))
+
+fn put_span(at: Span, w: &mut Writer) -> void:
+    w.u32(at.lo)
+    w.u32(at.hi)
+
+# The top-level bindings of `m`, in the order of their statements, and those
+# of each statement.
+fn bindings(m: *Module, bodies: &List[Checked]) -> (List[Binding], List[Set[u32]]):
+    gathered := &*m.gathered
+    let mut number: Map[usize, usize] = {}
+    for (k, (_, node, _)) in gathered.stmts.iter().enumerate():
+        number[node] = k
+    let mut constant: Set[u32] = Set::new()
+    for c in bodies:
+        match &c.body:
+            .Ok(b) if c.kind == INIT =>
+                for x in &b.const_inits:
+                    _ := constant.insert(x._0)
+                for x in &b.const_values:
+                    _ := constant.insert(x._0)
+            _ => pass
+    let mut own: List[Set[u32]] = [for _ in &gathered.stmts => Set::new()]
+    let mut out: List[Binding] = []
+    for (name, node) in &m.tops:
+        let .Some(stmt) = number.get(node).copied() else:
+            continue
+        let .Some(.Some((def, ty))) = m.globals.get(name).copied() else:
+            continue
+        _ := own[stmt].insert(def)
+        let flags: u8 = 0
+        if m.src.kind(*node) == EXPR_STMT:
+            flags += SHORT
+        if m.mutable_tops.contains(name):
+            flags += MUTABLE
+        if constant.contains(&def):
+            flags += CONSTANT
+        if runtime_module(m.path):
+            flags += OWN
+        else if !shared(m, ty):
+            flags += UNSHARED
+        out.push(Binding { def, ty, stmt, flags })
+    let mut written: Set[u32] = Set::new()
+    for (k, (_, _, f)) in gathered.stmts.iter().enumerate():
+        for d in &f.writes:
+            if !own[k].contains(d):
+                _ := written.insert(*d)
+    for (_, f) in &gathered.bodies:
+        for d in &f.writes:
+            _ := written.insert(*d)
+    for x in &mut out:
+        if written.contains(&x.def):
+            x.flags += WRITTEN
+    names := m.u.names
+    out.sort_by_key(fn(x): (x.stmt, names.path(x.def)))
+    (out, own)
+
+# Whether threads may share a binding of the type `t`: it is `Send` and
+# `Sync`.
+fn shared(m: *Module, t: u32) -> bool:
+    known := &m.u.names.known
+    [known.send, known.sync].all(fn(of: &u32): *of == NONE || m.bounds.choice(t, *of).is_some())
+
+# What `f` says of the package `package`, each once and without the bindings
+# `own`.
+fn part_of(m: *Module, package: u32, f: &Facts, own: &Set[u32]) -> Part:
+    names := m.u.names
+    Part {
+        reads: once([for d in &f.reads if names.package_node(*d) == package => *d], own),
+        calls: once([for d in &f.calls if names.package_node(*d) == package => *d], own),
+        # An implementation here may answer a trait of another package.
+        dispatch: once(f.dispatch.clone(), own),
+    }
+
+fn once(found: List[u32], but: &Set[u32]) -> List[u32]:
+    let mut met: Set[u32] = Set::new()
+    [for d in found if !but.contains(&d) && met.insert(d) => d]
+
+# Adds the crossing closures of the body `c`. What one reads and runs is what
+# its instructions do, those of the closures within it too.
+fn roots_of(m: *Module, package: u32, c: &Checked, out: &mut List[Root]) -> void:
+    let .Ok(b) = &c.body else:
+        return
+    topo := topology(b)
+    # The sub-body around each, and the closure that makes each.
+    let mut around: List[u32] = List::filled(b.sub_root.len(), NONE)
+    let mut made: List[u32] = List::filled(b.sub_root.len(), NONE)
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE && !b.is_instantiation(i):
+            around[usize(b.a[i])] = topo.sub[i]
+            made[usize(b.a[i])] = b.syn[i]
+    let none: Set[u32] = Set::new()
+    for (sub, send) in &c.taken.crossing:
+        within := below(&around, sub)
+        let mut f = Facts {}
+        for i in 0..b.len():
+            if within[usize(topo.sub[i])]:
+                add_facts(&*m, b, i, &mut f)
+        out.push(
+            Root {
+                at: m.src.span(usize(made[usize(sub)])),
+                send,
+                part: part_of(m, package, &f, &none),
+            },
+        )
+
+# Whether each sub-body is `sub` or in it, where `around` is the one around
+# each. Cost: one step for each.
+fn below(around: &List[u32], sub: u32) -> List[bool]:
+    let mut known: List[bool?] = List::filled(around.len(), .None)
+    known[usize(sub)] = .Some(true)
+    for k in 0..around.len():
+        let mut path = [k]
+        let at = k
+        while known[at].is_none() && around[at] != NONE:
+            at = usize(around[at])
+            path.push(at)
+        found := known[at].unwrap_or(false)
+        for x in &path:
+            known[*x] = .Some(found)
+    [for x in &known => x.unwrap_or(false)]
+
+# The callables whose items take the result or the row that their bodies give,
+# each once, and the methods of remote implementations with the result that
+# their callers see (`module.remote.r2.public`).
+fn inferred(m: *Module, bodies: &List[Checked]) -> List[(u32, u32?, u32?)]:
+    let mut met: Set[u32] = Set::new()
+    let mut out: List[(u32, u32?, u32?)] = []
+    for c in bodies:
+        # A refused body gives neither, and one of a configured pair does.
+        if c.part != FUNCTION || c.body.is_err() || met.contains(&c.def):
+            continue
+        ret := if m.open_results.contains(&c.def):
+            m.results.get(&c.def).copied()
+        else:
+            public(m, c.def)
+        let row: u32? = if m.open_rows.contains(&c.def): .Some(c.row) else: .None
+        if ret.is_some() || row.is_some():
+            _ := met.insert(c.def)
+            out.push((c.def, ret, row))
+    out
+
+# What the callers of `def` see of its result, when it is a method of a remote
+# implementation.
+fn public(m: *Module, def: u32) -> u32?:
+    item := m.u.item(def)?
+    let .Method(owner, sig, _, _) = &item.data else:
+        return .None
+    ret := sig.ret
+    block := m.u.item(owner)?
+    public_result(m.u, block, ret)
+
+# Where the bodies name `dbg`, and whether they call it there.
+fn dbg_uses(m: *Module, bodies: &List[Checked]) -> List[(Span, bool)]:
+    gathered := &*m.gathered
+    printer := m.u.names.item("std.format", "dbg")
+    let mut out: List[(Span, bool)] = []
+    let mut naming: Set[u32] = Set::new()
+    for (def, f) in &gathered.bodies:
+        if f.calls.contains(&printer):
+            _ := naming.insert(def)
+    first := gathered.stmts.iter().any(fn(s): s._2.calls.contains(&printer))
+    for c in bodies:
+        let .Ok(b) = &c.body else:
+            continue
+        if !(if c.kind == INIT: first else: naming.contains(&c.def)):
+            continue
+        for i in 0..b.len():
+            called := is_call(b.tags[i])
+            named := if called:
+                match b.callee(i):
+                    .Some(.Item(def, _)) => def == printer
+                    _ => false
+            else:
+                b.tags[i] == ITEM_REF && b.record(b.a[i])[0] == printer
+            if named && b.syn[i] != NONE:
+                out.push((m.src.span(usize(b.syn[i])), called))
+    out
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.module_after
+    use pkg.resolve.show.show_ty
+    use pkg.check.joined.read_flow
+    use pkg.types.wire.{Reader, Tables, read_tables, reader, table_writer}
+
+    # The names of what some code does.
+    fn part(flow: &Flow, of: &Does) -> string:
+        let mut out: List[string] = []
+        for list in [&of.reads, &of.calls, &of.dispatch]:
+            out.push([for k in list => flow.names[usize(*k)]].join(" "))
+        out.join(" | ")
+
+    fn name(m: *Module, t: &Tables, r: &mut Reader) -> string:
+        m.u.names.path(t.def(r.u32()).unwrap())
+
+    # The summary of `source`, a line for each row, whose places are lines.
+    fn summary(source: string) -> List[string]:
+        let (m, bodies) = module_after([], source)
+        for c in &bodies:
+            for d in &c.refusal.rows:
+                panic("${d.code} ${d.message}")
+        let mut tables = table_writer()
+        let mut w = writer()
+        write_summary(m, &bodies, &mut tables, &mut w)
+        let mut head = writer()
+        tables.write(&m.u.names.paths, &mut head)
+        let mut t = reader(head.bytes)
+        names := m.u.names
+        let .Some(read) = read_tables(&mut t, &mut names.pool, &mut names.paths, &[]) else:
+            panic("the tables do not read")
+        let mut r = reader(w.bytes)
+        line := fn(r: &mut Reader) -> usize:
+            lo := usize(r.u32())
+            _ := r.u32()
+            source.slice(0, lo).split("\n").count()
+        let mut out: List[string] = []
+        for _ in 0..r.count():
+            def := name(m, &read, &mut r)
+            _ := r.u32()
+            stmt := r.u32()
+            # `Send` is not declared here.
+            out.push("bind $def $stmt ${r.u8() - UNSHARED}")
+        stmts := [for _ in 0..r.count() => line(&mut r)]
+        roots := [for _ in 0..r.count() => line(&mut r)]
+        flow := read_flow(&mut reader(r.blob()))
+        for (k, (_, does)) in flow.stmts.iter().enumerate():
+            out.push("stmt ${stmts[k]} ${part(&flow, does)}")
+        for (def, does) in &flow.fns:
+            out.push("body ${flow.names[usize(def)]} ${part(&flow, does)}")
+        for (key, methods) in &flow.answers:
+            let mut row = ["key", flow.names[usize(key)]]
+            for d in methods:
+                row.push(flow.names[usize(*d)])
+            out.push(row.join(" "))
+        for (k, (send, does)) in flow.roots.iter().enumerate():
+            out.push("root ${roots[k]} $send ${part(&flow, does)}")
+        assert_equal(r.count(), 0)
+        for _ in 0..r.count():
+            def := name(m, &read, &mut r)
+            ret := r.u32()
+            row := r.u32()
+            shown := if ret == NONE: "" else: show_ty(names, read.ty(ret).unwrap())
+            out.push("gives $def $shown ${(if row == NONE: "written" else: "row")}")
+        assert_equal(r.at_end(), true)
+        out
+
+    it("lists what each statement and body reads and runs"):
+        source := "a := 1\nb := f()\nlet mut c = (b, 1)\nlet d = f()\n\nfn f() -> usize:\n    a\n\nfn g() -> void:\n    d = f()\n"
+        assert_equal(
+            summary(source),
+            [
+                "bind app/a 0 5",
+                "bind app/b 1 1",
+                "bind app/c 2 2",
+                "bind app/d 3 8",
+                "stmt 1  |  | ",
+                "stmt 2  | app/f | ",
+                "stmt 3 app/b |  | ",
+                "stmt 4  | app/f | ",
+                "body app/f app/a |  | ",
+                "body app/g  | app/f | ",
+                "gives app/f  row",
+                "gives app/g  row",
+            ],
+        )
+
+    it("lists the methods that answer a trait that some code dispatches on"):
+        source := "trait Tr:\n    fn go(&self) -> i32\n\nstruct S: pass\n\nimpl Tr for S:\n    fn go(&self) -> i32: 1\n\nfn f[T < Tr](x: &T) -> i32: x.go()\n"
+        assert_equal(
+            summary(source),
+            [
+                "body app/f  | app/Tr.go | app/Tr.go",
+                "key app/Tr.go app/impl Tr for S.go",
+                "gives app/f  row",
+            ],
+        )
+
+    it("lists the results and rows that bodies give their callables"):
+        source := "fn f() -> i32: 1\n\nfn g(): f()\n\npub fn h() -> i32: g()\n"
+        assert_equal(
+            [for line in summary(source) if line.starts_with("gives") => line],
+            ["gives app/f  row", "gives app/g i32 row"],
+        )
+
+    it("lists a binding of a function whose row is inferred"):
+        source := "job := f\n\nfn f() -> i32: 1\n\npub fn g() -> i32: job()\n"
+        assert_equal(
+            [for line in summary(source) if line.contains("app/job") => line],
+            ["bind app/job 0 1", "body app/g app/job |  | "],
+        )

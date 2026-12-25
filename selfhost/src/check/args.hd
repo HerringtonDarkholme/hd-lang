@@ -31,7 +31,7 @@ use pkg.check.localfn.local_default
 use pkg.check.misuse.{no_trailing, takes}
 use pkg.check.normal.stood
 use pkg.check.soft.softly
-use pkg.check.vararg.vararg
+use pkg.check.vararg.{takes_of, vararg}
 use pkg.resolve.item.{Crossing, Field, FnSig}
 use pkg.resolve.names.HIDDEN
 use pkg.syntax.kind.{
@@ -266,6 +266,25 @@ pub fn arguments(
     args: &List[usize],
     n: usize,
 ) -> Result[(List[u32], bool), Declined]:
+    base := ck.scopes.len()
+    out := given_values(ck, c, f, recv, args, n)
+    # The names that the arguments after a closure that waited bound.
+    for names in ck.scopes.split_off(base):
+        for (name, l) in names:
+            ck.scopes[base - 1][name] = l
+    out
+
+# As `arguments`. The names bound after each closure that waits are left in a
+# scope of their own, since the closure does not see them
+# (`names.scope.start`).
+fn given_values(
+    ck: &mut Ck,
+    c: &Member,
+    f: &Formals,
+    recv: u32?,
+    args: &List[usize],
+    n: usize,
+) -> Result[(List[u32], bool), Declined]:
     # A given value of the type `()` is `NONE`, so a parameter left out is
     # `.None`.
     let mut slots: List[u32?] = List::filled(f.types.len(), .None)
@@ -293,25 +312,27 @@ pub fn arguments(
     # What the arguments that choose an instantiation gave.
     let mut first = First {}
     let settled = c.through.is_none() || c.owner_args.is_empty()
-    # The closures that wait, each with its parameter and the place it runs in.
-    let mut late: List[(usize, usize, usize)] = []
+    # The closures that wait, each with its parameter and the place it runs in,
+    # and how many scopes it sees.
+    let mut late: List[(usize, usize, usize, usize)] = []
     plain := last_plain(ck, args)
-    names := ck.scopes[ck.scopes.len() - 1].len()
     for i in 0..args.len():
         e := args[i]
         if !rest.is_empty() && !is_positional(ck, e):
-            slots[fixed] = .Some(vararg(ck, &rest, f.types[fixed], n)?)
+            slots[fixed] = .Some(vararg(ck, &rest, f.types[fixed], &mut first, n)?)
             rest = []
+        if !settled && !m.wrong && chooses(ck, c, f, &m.gives[i]):
+            settled = true
+            first = chosen_first(ck, c, f, (&m, args, i), &mut met, n)?
         given := value_of(ck, e)
         match &m.gives[i]:
             .One(k) =>
-                if !settled && !m.wrong && names_open(ck, &c.owner_args, f.types[k]):
-                    settled = true
-                    first = chosen_first(ck, c, f, (&m, args, i), &mut met, n)?
                 chosen := first.done.contains_key(&given) || first.early.contains_key(&given)
                 if i < plain && !chosen && is_literal_fn(ck, given) && is_vague(ck, c, f, k)?:
                     place := first.places.remove(&given)
-                    late.push((k, given, place.unwrap_or_else(fn(): ck.b.keep_place())))
+                    at := place.unwrap_or_else(fn(): ck.b.keep_place())
+                    late.push((k, given, at, ck.scopes.len()))
+                    ck.scopes.push({})
                     continue
                 from := ck.b.here()
                 let (v, bad) = match first.done.remove(&given):
@@ -324,7 +345,10 @@ pub fn arguments(
             .Rest => rest.push(e)
             .Each(free) =>
                 types := [for k in free => f.types[*k]]
-                values := spread(ck, e, &types, sig.variadic)?
+                parts := match first.spreads.remove(&e):
+                    .Some(done) => done
+                    .None => spread_parts(ck, e, types.len(), sig.variadic)?
+                values := spread_into(ck, e, parts, &types)?
                 for k in 0..free.len():
                     slots[free[k]] = .Some(values[k])
             .Nothing(.Some(k)) => _ := argument(ck, c, f, &mut met, k, given, .None)?
@@ -337,12 +361,14 @@ pub fn arguments(
             if x.narrow(ck, f, n)? == 0:
                 x.decide(ck, f, c, n)?
     if sig.variadic && slots[fixed].is_none():
-        slots[fixed] = .Some(vararg(ck, &rest, f.types[fixed], n)?)
-    if !late.is_empty() && ck.scopes[ck.scopes.len() - 1].len() != names:
-        return .Err("closure before an argument that binds a name")
-    for (k, e, place) in late:
+        slots[fixed] = .Some(vararg(ck, &rest, f.types[fixed], &mut first, n)?)
+    for (k, e, place, sees) in late:
         from := ck.b.here()
-        let (v, bad) = argument(ck, c, f, &mut met, k, e, .None)?
+        unseen := ck.scopes.split_off(sees)
+        made := argument(ck, c, f, &mut met, k, e, .None)
+        ck.scopes.truncate(sees)
+        ck.scopes.extend(unseen)
+        let (v, bad) = made?
         ck.b.put_in_place(place, from)
         slots[k] = .Some(v)
         spoils = spoils || bad
@@ -362,11 +388,45 @@ fn value_of(ck: &Ck, e: usize) -> usize:
 # The arguments of a call that chooses an instantiation of its trait, checked
 # before the choice: those that chose, with the types of their own, and the
 # others.
-struct First:
-    early: Map[usize, Value] = {}
+pub struct First:
+    pub early: Map[usize, Value] = {}
     done: Map[usize, (u32, bool)] = {}
+    # What each spread holds, `.None` for an error's.
+    spreads: Map[usize, List[Value]?] = {}
     # The places where the closures that are not checked yet run.
-    places: Map[usize, usize] = {}
+    pub places: Map[usize, usize] = {}
+
+# A closure among the arguments that choose, which waits for the others.
+struct Waiting:
+    e: usize
+    place: usize
+    # Its parameter, unless it is a part of the vararg.
+    k: usize?
+    part: Part = Part {}
+
+# What a part of the vararg is checked against while the trait's arguments are
+# not known, and what it goes into.
+struct Part:
+    hint: u32? = .None
+    formal: u32? = .None
+
+fn is_rest(gives: &Gives) -> bool:
+    match gives:
+        .Rest => true
+        _ => false
+
+# Whether what an argument gives names what the call of `c` leaves open of its
+# trait's arguments.
+fn chooses(ck: &mut Ck, c: &Member, f: &Formals, gives: &Gives) -> bool:
+    match gives:
+        .One(k) => names_open(ck, &c.owner_args, f.types[k])
+        .Rest => names_open(ck, &c.owner_args, f.types[f.types.len() - 1])
+        .Each(free) =>
+            for k in free:
+                if names_open(ck, &c.owner_args, f.types[*k]):
+                    return true
+            false
+        _ => false
 
 # Checks the arguments of the call `n` of `c` from the first on that names the
 # trait's open arguments, and chooses the instantiation that they all fit
@@ -386,31 +446,89 @@ fn chosen_first(
     let .Some(found) = contest(ck, c) else:
         return .Ok(out)
     let mut x = found
-    let mut closures: List[(usize, usize, usize)] = []
+    let mut closures: List[Waiting] = []
+    # The parts of the vararg, what they are checked against and what they go
+    # into, and the types that they have.
+    last := f.types.len() - 1
+    rest := [for i in start..args.len() if is_rest(&m.gives[i]) => args[i]]
+    hint := if rest.is_empty(): VOID else: x.hint(ck, f, last)
+    hints := takes_of(ck, hint, &rest)
+    formals := takes_of(ck, f.types[last], &rest)
+    let mut types: List[u32] = []
+    let at: usize = 0
     for i in start..args.len():
-        let .One(k) = m.gives[i] else:
-            return .Err(
-                "ambiguous-method: spread or variadic arguments that choose an instantiation",
-            )
-        e := value_of(ck, args[i])
-        if is_literal_fn(ck, e):
-            closures.push((k, e, ck.b.keep_place()))
-        else if variant_at(ck, e).is_some() && x.names(ck, f.types[k]):
-            # Its enum is known once the choice is made.
-            for name in variant_at(ck, e):
-                x.needs(name, f.types[k])
-        else:
-            look(ck, c, f, &mut x, (k, e), met, &mut out)?
+        match &m.gives[i]:
+            .One(k) =>
+                e := value_of(ck, args[i])
+                if is_literal_fn(ck, e):
+                    closures.push(Waiting { e, place: ck.b.keep_place(), k: .Some(k) })
+                else if variant_at(ck, e).is_some() && x.names(ck, f.types[k]):
+                    # Its enum is known once the choice is made.
+                    for name in variant_at(ck, e):
+                        x.needs(name, f.types[k])
+                else:
+                    look(ck, c, f, &mut x, (k, e), met, &mut out)?
+            .Each(free) =>
+                parts := spread_parts(ck, args[i], free.len(), f.sig.variadic)?
+                match &parts:
+                    .Some(values) =>
+                        for j in 0..free.len():
+                            if x.names(ck, f.types[free[j]]):
+                                x.gives(ck, values[j]._1, f.types[free[j]])
+                    .None => x.spoilt = true
+                out.spreads[args[i]] = parts
+            .Rest =>
+                spread := ck.src.kind(args[i]) == SPREAD_EXPR
+                if spread && hints.misplaced(at, rest.len()):
+                    # The vararg's check reports it.
+                    return .Ok(out)
+                e := if spread: ck.parts(args[i])[0] else: args[i]
+                part := Part { hint: hints.at(at, spread), formal: formals.at(at, spread) }
+                at += 1
+                if part.hint.is_some() && is_literal_fn(ck, e):
+                    closures.push(Waiting { e, place: ck.b.keep_place(), k: .None, part })
+                else:
+                    types.push(look_part(ck, &mut x, e, &part, &mut out)?)
+            _ => pass
+    apart := rest.first().is_some_and(fn(e): ck.src.kind(e) != SPREAD_EXPR)
+    if apart && hints.at(0, false).is_none():
+        # Each is of the type that it has alone (`fn.vararg.tuple-param.infer`).
+        x.gives(ck, ck.names.pool.product(ck.names.pool.list(&types), NONE), f.types[last])
     if x.narrow(ck, f, n)? != 1:
-        for (k, e, place) in closures:
+        for w in closures:
             from := ck.b.here()
-            look(ck, c, f, &mut x, (k, e), met, &mut out)?
-            ck.b.put_in_place(place, from)
+            match w.k:
+                .Some(k) => look(ck, c, f, &mut x, (k, w.e), met, &mut out)?
+                .None => _ := look_part(ck, &mut x, w.e, &w.part, &mut out)?
+            ck.b.put_in_place(w.place, from)
         x.decide(ck, f, c, n)?
     else:
-        for (_, e, place) in closures:
-            out.places[e] = place
+        for w in closures:
+            out.places[w.e] = w.place
     .Ok(out)
+
+# Checks the part `e` of the vararg into `out`, and gives its type.
+fn look_part(
+    ck: &mut Ck,
+    x: &mut Contest,
+    e: usize,
+    part: &Part,
+    out: &mut First,
+) -> Result[u32, Declined]:
+    names := match part.formal:
+        .Some(t) => x.names(ck, t)
+        .None => false
+    if names && variant_at(ck, e).is_some():
+        for name in variant_at(ck, e):
+            for t in part.formal:
+                x.needs(name, t)
+        return .Ok(POISON)
+    v := ck.expr(e, part.hint)?
+    if names:
+        for t in part.formal:
+            x.gives(ck, v._1, t)
+    out.early[e] = v
+    .Ok(v._1)
 
 # The token that names the variant that the value `e` is or builds, when what
 # is expected there says of which enum (`expr.name.contextual`).
@@ -464,7 +582,7 @@ fn is_vague(ck: &mut Ck, c: &Member, f: &Formals, k: usize) -> Result[bool, Decl
     .Ok(open_parts(ck, &takes).iter().any(fn(v): ck.class(*(*v)) == GENERAL))
 
 # Whether the parameter `k` may take a trailing block: a function without
-# parameters. A type that is still open is left to the closure's check.
+# parameters.
 fn takes_block(ck: &mut Ck, c: &Member, f: &Formals, k: usize) -> Result[bool, Declined]:
     formal := match wanted(ck, c, &*f.sig, f.sig.params[k]._1, &f.vars, true)?:
         .Some(w) => w.ty
@@ -472,15 +590,12 @@ fn takes_block(ck: &mut Ck, c: &Member, f: &Formals, k: usize) -> Result[bool, D
     .Ok(is_callback(ck, formal))
 
 # Whether a trailing block may have the type `formal`: that of a function
-# without parameters, or one not known yet.
+# without parameters (`fn.trailing.form`), or an error's.
 fn is_callback(ck: &mut Ck, formal: u32) -> bool:
     t := ck.infer.resolve(&mut ck.names.pool, formal)
     match ck.names.pool.get(t):
         .Fn(params, _, _, _, inputs, _) => inputs != TUPLE && ck.names.pool.list_len(params) == 0
-        .Prim(_) => t == POISON
-        .Adt(_, _) => false
-        .Ref(_, _, _) => false
-        _ => true
+        _ => t == POISON
 
 # Whether `e` is `x::name` for a local `x` (`Ck::bound_local_ref`).
 fn bound_local(ck: &Ck, e: usize) -> bool:
@@ -490,8 +605,8 @@ fn bound_local(ck: &Ck, e: usize) -> bool:
         .Some(x) => ck.src.kind(x) == NAME_EXPR && ck.find_local(ck.sym(ck.first(x))).is_some()
         .None => false
 
-# Whether `a` and `b` can be one type.
-fn fits(ck: &mut Ck, a: u32, b: u32) -> bool:
+## Whether `a` and `b` can be one type.
+pub fn fits(ck: &mut Ck, a: u32, b: u32) -> bool:
     mark := ck.infer.snapshot()
     can := ck.infer.unify(&mut ck.names.pool, a, b).is_none()
     ck.infer.rollback(mark)
@@ -662,8 +777,18 @@ pub fn spread(
     types: &List[u32],
     vararg: bool,
 ) -> Result[List[u32], Declined]:
+    parts := spread_parts(ck, whole, types.len(), vararg)?
+    spread_into(ck, whole, parts, types)
+
+# The values `parts` of the spread `whole`, as values of the types `types`.
+fn spread_into(
+    ck: &mut Ck,
+    whole: usize,
+    parts: List[Value]?,
+    types: &List[u32],
+) -> Result[List[u32], Declined]:
     e := ck.parts(whole)[0]
-    let .Some(elems) = spread_parts(ck, whole, types.len(), vararg)? else:
+    let .Some(elems) = parts else:
         lost := error_value(ck, e)._0
         return .Ok([for _ in types => lost])
     let mut out: List[u32] = []
@@ -683,7 +808,8 @@ fn spread_parts(
     let (r, t0) = ck.expr(e, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
     if t == NEVER:
-        return .Err("spread of a value that never is")
+        # It stands for each input, and none of them ever is.
+        return .Ok(.Some(List::filled(count, (r, NEVER))))
     if spoiled(ck, t):
         return .Ok(.None)
     # `expr.call.spread.unknown`
@@ -696,8 +822,6 @@ fn spread_parts(
             says := "a list spreads only at a vararg parameter"
             report(ck, "positional-spread-needs-vararg", e, says)
             return .Ok(.None)
-        if ck.names.pool.has_assoc(t) || ck.names.pool.has_opaque(t):
-            return .Err("type-mismatch: spread of a projection or opaque type")
         report(ck, "type-mismatch", e, "in spread: expected a tuple, found ${shown(ck, t)}")
         return .Ok(.None)
     let mut elems = fixed
@@ -811,7 +935,7 @@ fn block_fits(ck: &mut Ck, args: &List[usize], wants: &List[u32], takes: &List[F
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{told, verdict, verdict_with_fns, work_of}
+    use pkg.check.alone.{FN_TRAITS, list_modules, told, verdict, verdict_with_fns, work_of}
 
     it("gives a constructor the block that its parameter's bound takes"):
         head := "use std.ops.{Fn, FnMut}\n\ntype Stored[F < Fn() -> i32](F)\n\ntype Counter[F < FnMut() -> i32](F)\n\ntype One[F < Fn(i32) -> i32](F)\n\ntype Whole[T](T)\n\nenum Call[F < Fn() -> i32]:\n    Run(job: F)\n    Two(n: i32, job: F)\n\nfn f() -> void:\n    let n = +0\n"
@@ -910,3 +1034,85 @@ fn both[T](a: T, b: T) -> T: a
             "${waiting()}fn f() -> void:\n    _ := $out\n"
         works := [for n in [5usize, 10, 20] => work_of(nest(n))]
         assert_equal(works[2] - works[1], 2 * (works[1] - works[0]))
+
+    it("hides what a later argument binds from a closure that waits"):
+        head := "fn two[T](f: fn(T) -> T, x: T) -> T: f(x)\n\n"
+        for (body, says) in [
+            # names.scope.start
+            ("two(fn(v): v + 1, (n := +3)) + n", ""),
+            ("two(fn(v): v + n, (n := +3))", "4 unknown-name"),
+        ]:
+            source := "${head}fn f() -> i32:\n    $body\n"
+            assert_equal(told([], source), says, reason=body)
+
+    it("chooses an instantiation by a vararg and by a spread"):
+        head := """use std.collections.List
+use std.ops.Tuple
+
+trait Put[T]:
+    fn put(&self, xs...: List[T]) -> i32
+    fn two(&self, a: T, b: i32) -> i32
+    fn tup(&self, xs...: (i32, T)) -> i32
+    fn run(&self, fs...: List[fn(i32) -> T]) -> i32
+
+struct S: pass
+
+impl Put[i32] for S:
+    fn put(&self, xs...: List[i32]) -> i32: 1
+    fn two(&self, a: i32, b: i32) -> i32: 1
+    fn tup(&self, xs...: (i32, i32)) -> i32: 1
+    fn run(&self, fs...: List[fn(i32) -> i32]) -> i32: 1
+
+impl Put[bool] for S:
+    fn put(&self, xs...: List[bool]) -> i32: 2
+    fn two(&self, a: bool, b: i32) -> i32: 2
+    fn tup(&self, xs...: (i32, bool)) -> i32: 2
+    fn run(&self, fs...: List[fn(i32) -> bool]) -> i32: 2
+
+trait Go[A < Tuple]:
+    fn go(&self, xs...: A) -> i32
+
+impl Go[(i32, i32)] for S:
+    fn go(&self, xs...: (i32, i32)) -> i32: 1
+
+impl Go[(bool,)] for S:
+    fn go(&self, xs...: (bool,)) -> i32: 2
+
+"""
+        for (call, says) in [
+            # trait.resolve.one-applies
+            ("s.put(+1, k)", ""),
+            ("s.put(true)", ""),
+            ("s.put([k]...)", ""),
+            ("s.put(xs=[true])", ""),
+            ("s.two((k, k)...)", ""),
+            ("s.two(true, (k,)...)", ""),
+            ("s.tup(k, true)", ""),
+            ("s.tup((k, k)...)", ""),
+            ("s.run(fn(x): x + 1, fn(y): y)", ""),
+            ("s.run(fn(x): x > 1)", ""),
+            ("s.go(k, k)", ""),
+            ("s.go(true)", ""),
+            ("s.go((k, k)...)", ""),
+            # trait.resolve.many-apply
+            ("s.put()", "ambiguous-method"),
+            # trait.resolve.no-apply
+            ("s.put(k, true)", "type-mismatch"),
+            ("s.put(1.5)", "type-mismatch"),
+            ("s.put([()]...)", "type-mismatch"),
+            ("s.two(((), k)...)", "type-mismatch"),
+            ("s.two((k,)...)", "type-mismatch"),
+            ("s.go(true, k)", "type-mismatch"),
+            # An argument with an error of its own chooses nothing.
+            ("s.put(nope)", "unknown-name"),
+            ("s.two(nope...)", "unknown-name"),
+            # expr.call.spread.vararg-duplicate
+            ("s.put(k, [k]...)", "duplicate-argument"),
+            ("s.put([k]..., k)", "duplicate-argument"),
+        ]:
+            source := "${head}fn f(s: &S, k: i32) -> i32:\n    $call\n"
+            let mut std = list_modules()
+            std.push(("std.ops", FN_TRAITS))
+            line := source.split("\n").count() - 1
+            want := if says == "": "" else: "$line $says"
+            assert_equal(told(std, source), want, reason=call)

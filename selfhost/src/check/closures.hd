@@ -47,7 +47,7 @@ use pkg.check.writable.{no_callee_place, place_writable}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.resolve.lower.{row_of, ty as lower_ty}
 use pkg.resolve.src.is_type
-use pkg.resolve.state.{FN_PARAMS, Lower, Unit}
+use pkg.resolve.state.{FN_PARAMS, Lower, STATIC_LIFETIME, Unit}
 use pkg.syntax.kind.{
     BLOCK,
     CLOSURE_EXPR,
@@ -300,16 +300,12 @@ pub fn closure_value(
             if inputs != TUPLE:
                 formals = ck.names.pool.list_items(params)
             if trailing:
-                if inputs != FIXED || !formals.is_empty():
-                    return .Err("trailing block for a parameter that takes none")
                 # It suspends when the parameter does
                 # (`fn.trailing.suspending`).
                 suspends = awaited
             expected_ret = .Some(result)
             wanted = .Some(Wanted { params: formals.clone(), result, deps, lends: lends && argued })
-        # One that no parameter takes, which an error says.
-        .Poison if trailing => pass
-        _ if trailing => return .Err("trailing block for a parameter that takes none")
+        # A trailing block that no parameter takes comes with an error.
         _ => pass
     spoilt := want.is_some_and(fn(w): ck.shallow(w) == POISON)
     base := u32(ck.b.body.local_ty.len())
@@ -375,10 +371,15 @@ pub fn closure_value(
         .None => pass
     written := row.unwrap_or(EMPTY_ROW)
     let own = NONE
+    # `fn.type.vararg-rest`: a tuple vararg is an ordinary input.
+    rest := (
+        p.form.as_ref().is_some_and(fn(f): f.variadic)
+        && types.last().is_some_and(fn(t): list_type(ck, t))
+    )
     if p.name != NONE:
         # The name's type before the body: a result that it does not write
         # is what the body joins to.
-        t := signature(ck, &types, declared, written, suspends, &wanted, n)?
+        t := signature(ck, &types, (declared, written), suspends, rest, &wanted, n)?
         own = ck.b.local(t, p.name, if p.fixed: L_ASSIGNED | L_SHORT else: L_ASSIGNED, ck.syn(n))
         ck.scopes[around_params][p.name] = own
     # A row that it does not write is found where its body ends.
@@ -457,16 +458,17 @@ pub fn closure_value(
     if frame.kind == INFERRED && callee == NONE:
         given = ck.names.pool.row(&frame.used)
     else if frame.kind == INFERRED:
-        let .Some(least) = close_row(ck, callee, in_scope, &frame.used) else:
-            report(ck, "instantiation-too-deep", n, KEY_TOO_DEEP)
-            return .Err(REPORTED)
-        given = least
+        match close_row(ck, callee, in_scope, &frame):
+            .Ok(least) => given = least
+            .Err(call) =>
+                report(ck, "instantiation-too-deep", call, KEY_TOO_DEEP)
+                return .Err(REPORTED)
     captured := own != NONE && ck.b.body.local_flags[usize(own)] & L_CAPTURED != 0
     recurs := captured || ck.templates.get(&own).is_some_and(fn(made): made.used)
     circular := !wrote && calls_itself(ck, &sub, recurs, n)?
     # Its callers have nothing to say of a type that an error left out.
     result := if circular: POISON else: declared
-    sig := signature(ck, &types, result, given, suspends, &wanted, n)?
+    sig := signature(ck, &types, (result, given), suspends, rest, &wanted, n)?
     if recurs && !circular:
         # What its body read of its type is its type but for the row.
         read := ck.zonk(ck.b.body.local_ty[usize(own)])?
@@ -504,7 +506,7 @@ pub fn name_type(ck: &mut Ck, l: u32, t0: u32) -> u32:
         own := Edge {
             callee: ck.subs[at].callee,
             args: EMPTY_LIST,
-            owner: ck.b.body.item,
+            owner: ck.env,
             owner_args: ck.subs[at].own_params,
         }
         row := ck.m.pending.stand(&mut ck.names.pool, own)
@@ -567,19 +569,37 @@ fn circular_result(name: string) -> string:
 fn signature(
     ck: &mut Ck,
     types: &List[u32],
-    ret: u32,
-    row: u32,
+    gives: (u32, u32),
     suspends: bool,
+    rest: bool,
     wanted: &(Wanted?),
     n: usize,
 ) -> Result[u32, Declined]:
+    let (ret, row) = gives
     deps := dependency_map(ck, types, ret, wanted, n)?
     # The map is that of the types as solved so far: over a variable, solving
     # it would add the slots again.
     solved := [for t in types => ck.infer.resolve(&mut ck.names.pool, *t)]
     result := ck.infer.resolve(&mut ck.names.pool, ret)
     params := ck.names.pool.list(&solved)
-    .Ok(ck.names.pool.intern_ty(&.Fn(params, result, row, suspends, FIXED, deps)))
+    inputs := if rest: REST else: FIXED
+    .Ok(ck.names.pool.intern_ty(&.Fn(params, result, row, suspends, inputs, deps)))
+
+fn list_type(ck: &Ck, t: u32) -> bool:
+    at := ck.shallow(t)
+    ck.names.pool.adt(at).is_some_and(fn(a): a._0 == ck.names.known.list)
+
+# Whether a vararg may have the type `t0` (`fn.vararg.type.kinds`).
+fn vararg_type(ck: &mut Ck, t0: u32) -> bool:
+    t := ck.shallow(t0)
+    if list_type(ck, t) || ck.names.pool.has_poison(t):
+        return true
+    match ck.names.pool.get(t):
+        .Adt(.Product(_), _) => true
+        .Param(_, _) =>
+            ck.assume()
+            ck.m.bounds.bounded(t, ck.names.known.tuple)
+        _ => false
 
 # Declares the parameter `p`, and gives what its type writes at each
 # reference slot where that is a lifetime. `how` is whether the body sees it,
@@ -608,6 +628,12 @@ fn parameter(
             t = match own:
                 .Some(t) => t
                 .None => ck.lowered_ty(c)?
+            # An alias may write `'static` in its place (`ref.static.value`).
+            statics := ck.take_static()
+            if own.is_none() && seen == SEEN && !statics.is_empty():
+                written = List::filled(ck.names.pool.ref_slots(t), 0u16)
+                for k in statics:
+                    written[k] = STATIC_LIFETIME
         else if records:
             let (lowered, slots) = ck.annotated(c, lower_ty)?
             t = lowered
@@ -628,8 +654,9 @@ fn parameter(
     let .Some(at) = ck.src.name(p) else:
         return .Err("closure parameter form")
     name := ck.sym(at)
-    if ck.src.direct_token(p, ELLIPSIS).is_some():
-        return .Err("vararg of a local function")
+    if ck.src.direct_token(p, ELLIPSIS).is_some() && !vararg_type(ck, t):
+        says := "a vararg's type must be a `List`, a tuple type, or a type parameter bounded by `Tuple`"
+        report(ck, "type-mismatch", p, says)
     if seen == NOT_SEEN:
         hidden := ck.b.local(t, name, L_NOT_YET, ck.syn(p))
         ck.scopes[ck.scopes.len() - 1][name] = hidden
@@ -713,6 +740,7 @@ fn own_type(ck: &mut Ck, r: u32, sig: u32) -> u32:
     own := ck.names.pool.intern_ty(
         &.Closure(ck.b.body.item, ck.b.body.a[i], args, sig, captures, writes),
     )
+    ck.m.closures[(ck.b.body.item, ck.b.body.a[i])] = usize(ck.b.body.syn[i])
     ck.b.body.ty[i] = own
     own
 
@@ -851,7 +879,7 @@ fn bounds_of(ck: &Ck, owner: u32, index: usize) -> (List[u32], List[List[u16]]):
     let .Some(item) = ck.m.u.item(owner) else:
         return ([], [])
     gs := item.own_generics()
-    g := if owner == ck.b.body.item && index >= gs.len():
+    g := if owner == ck.env && index >= gs.len():
         ck.added.get_ref(index - gs.len())
     else:
         gs.get_ref(index)
@@ -956,8 +984,6 @@ fn spread_inputs(ck: &mut Ck, whole: usize, input: u32) -> Result[List[u32], Dec
     e := ck.parts(whole)[0]
     let (r, t0) = ck.expr(e, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
-    if t == NEVER:
-        return .Err("spread of a value that never is")
     # `expr.call.spread.unknown`
     if is_unknown(ck, t):
         says := "the type of this spread operand is not known here: annotate the value"
@@ -1019,9 +1045,13 @@ pub fn call_with(
     if spoiled(ck, t):
         # Its arguments are still checked.
         for a in args:
-            if ck.src.kind(*a) == NAMED_ARGUMENT || ck.src.kind(*a) == SPREAD_EXPR:
-                return .Err("form of an argument after an error")
-            _ := ck.expr(*a, .Some(u32(POISON)))?
+            kind := ck.src.kind(*a)
+            if kind == NAMED_ARGUMENT:
+                _ := ck.expr(ck.src.children(*a)[0], .Some(u32(POISON)))?
+            else if kind == SPREAD_EXPR:
+                _ := ck.expr(ck.src.children(*a)[0], .None)?
+            else:
+                _ := ck.expr(*a, .Some(u32(POISON)))?
         return .Ok(error_value(ck, n))
     match ck.ref_inner(t):
         .Some(inner) =>
