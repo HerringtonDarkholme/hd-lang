@@ -11,7 +11,9 @@
 ## Cost: that of the pattern's `match`, and one move of each name into the
 ## scope around it.
 use pkg.check.body.{Ck, Declined, Patterns}
+use pkg.check.cover.check_let
 use pkg.check.decide.{Arm, Pattern}
+use pkg.check.unknown.is_lost
 use pkg.tir.body.word
 use pkg.tir.tag.MATCH
 use pkg.types.intern.NONE
@@ -40,7 +42,9 @@ pub fn let_pattern(
     # The names have a scope of their own until the statement ends: `else`
     # does not see them (`names.let-else.not-in-else`).
     ck.scopes.push({})
+    before := ck.m.reports.len()
     first := ck.pattern(pat, t, .None, &mut seen)?
+    fits := ck.m.reports.len() == before && !is_lost(ck, t)
     names := ck.scopes.pop().unwrap_or({})
     empty := ck.b.open_block()
     let mut suites = [ck.b.close_block(empty, NONE, VOID, ck.syn(pat))]
@@ -61,7 +65,8 @@ pub fn let_pattern(
         .None => pass
     # Alone, a pattern takes every value (`flow.let.refutable.else`); before
     # an `else`, it does not (`flow.let.else.unreachable`).
-    ck.covered(&seen.list, &arms)?
+    if fits:
+        check_let(ck, &seen.list, first, pat, els)?
     let mut record = [ck.decided(seen, arms, (v, subject, false), at)?]
     record.extend(suites)
     made := ck.b.record(&record)
@@ -76,7 +81,7 @@ tests:
 
     it("takes a pattern that covers its value, or one with an else that leaves"):
         head := "enum Shape:\n    Dot\n    Line(n: i32)\n\nenum Only:\n    One(n: i32)\n\nstruct P:\n    x: i32\n    y: i32\n\n"
-        misses := "arms that miss a value or are never reached"
+        misses := "refused"
         f := fn(lines: string) -> string:
             "${head}fn f(s: Shape, o: Only, p: P, b: bool, n: i32) -> i32:\n$lines"
         judge(

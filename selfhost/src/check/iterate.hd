@@ -8,7 +8,9 @@
 ## Cost: two solves of the loop's goals, and the pattern's match.
 use pkg.check.body.{Ck, Declined, Patterns, Value}
 use pkg.check.bounds.CHOICE_BUILTIN
+use pkg.check.cover.check_for
 use pkg.check.decide.{Arm, Part, Pattern}
+use pkg.check.unknown.is_lost
 use pkg.check.goals.{judge, projected, trait_call}
 use pkg.syntax.kind.ELSE_CLAUSE
 use pkg.syntax.token.{DOT_DOT, DOT_DOT_EQ}
@@ -145,7 +147,8 @@ pub fn for_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
     let mut seen = Patterns {}
     bound := ck.pattern(pattern, item, .None, &mut seen)?
     # `flow.for.pattern.irrefutable`: it matches every item.
-    ck.covered(&seen.list, &[Arm { pattern: bound, guard: NONE }])?
+    if !seen.rejected && !is_lost(ck, item):
+        check_for(ck, &seen.list, bound, pattern)?
     block := ck.b.open_block()
     entry := ck.paths.here()
     _ := ck.block_value(body, .Some(VOID))?

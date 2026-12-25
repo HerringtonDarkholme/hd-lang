@@ -11,7 +11,8 @@
 ## row is asked whether it takes everything. The two totals are equal on a
 ## match that passes both checks. Neither pass then skips a class, so the
 ## order of the classes, which differs, changes nothing. So a match the pass
-## completes within Rust hd's limit is one Rust hd completes too.
+## completes within Rust hd's limit is one Rust hd completes too. Once a
+## match has an error, a class that could only repeat it is skipped.
 ##
 ## Classes come from a work stack. Cost: at most `limit` steps. Memory: the
 ## classes on the stack, whose rows are counted before they are made, and
@@ -27,10 +28,19 @@ pub let MATCH_WORK: u64 = 1 << 22
 pub enum Verdict:
     ## Every value is taken and every arm reached, in `work` steps.
     Covered(work: u64)
-    ## A value no arm takes, or an arm no value reaches.
-    Gap
+    ## A value no arm takes, or an arm no value reaches, in `work` steps.
+    Gaps(found: Gaps, work: u64)
     ## The work passes the limit.
     TooComplex
+
+## What the arms leave, for the errors of their match.
+pub struct Gaps:
+    ## Whether some value reaches each arm before an arm above takes it.
+    pub useful: List[bool]
+    ## The classes of the matched value itself: a pattern that names each, or
+    ## `NONE` for the values that none names, and whether one of its values
+    ## is taken by no arm. None when one arm takes every value.
+    pub tops: List[(u32, bool)]
 
 # How a pattern tests its column: the value it names, `WILD` for every one
 # and `OPAQUE` for one unknown here; how many values the column has, 0 for
@@ -58,18 +68,21 @@ struct Cell:
     run: u32
     next: Rest
 
-# The rows that match each value of a class, its columns left, and the cells
-# that were there when it was made.
+# The rows that match each value of a class, its columns left, the cells
+# that were there when it was made, and the class of the matched value it is
+# a part of, `NONE` for that of every value.
 struct Class:
     rows: List[(u32, Rest)]
     columns: u64
     cells: usize
+    top: u32 = NONE
 
 struct Pass:
     heads: List[Head]
     cells: List[Cell] = []
     limit: u64
     work: u64 = 0
+    tops: List[(u32, bool)] = []
 
 ## Whether the arms `rows`, each a pattern of `patterns` and whether it has a
 ## guard, take every value and are each reached. `values` gives how many
@@ -93,9 +106,12 @@ pub fn usefulness(
         let .Some(class) = stack.pop() else:
             break
         check.cells.truncate(class.cells)
-        if class.rows.is_empty():
-            return .Gap
-        if class.columns == 0:
+        # A class can show no more once a value of its part of the matched
+        # one is known to be left and each of its rows to be reached.
+        known := class.top != NONE && check.tops[usize(class.top)]._1
+        if known && class.rows.iter().all(fn(row): useful[usize(row._0)]):
+            continue
+        if class.columns == 0 || (class.rows.is_empty() && class.top != NONE):
             let taken = false
             for (r, _) in &class.rows:
                 useful[usize(r)] = true
@@ -103,11 +119,11 @@ pub fn usefulness(
                     taken = true
                     break
             if !taken:
-                return .Gap
+                check.tops[usize(class.top)]._1 = true
             continue
         # A first row that takes every value of the class ends it.
-        let (top, rest) = class.rows[0].clone()
-        if !rows[usize(top)]._1:
+        if !class.rows.is_empty() && !rows[usize(class.rows[0]._0)]._1:
+            let (top, rest) = class.rows[0].clone()
             let (read, all) = check.all_wild(rest)
             if !check.take(1 + read):
                 return .TooComplex
@@ -119,7 +135,9 @@ pub fn usefulness(
                 useful[usize(r)] = true
         if !check.split(&class, &mut stack):
             return .TooComplex
-    if useful.iter().all(fn(u): *(*u)): .Covered(check.work) else: .Gap
+    if useful.iter().all(fn(u): *(*u)) && !check.tops.iter().any(fn(t): t._1):
+        return .Covered(check.work)
+    .Gaps(Gaps { useful, tops: check.tops }, check.work)
 
 impl Pass:
     fn take(&mut self, steps: u64) -> bool:
@@ -215,7 +233,12 @@ impl Pass:
         for at in 0..made.len():
             fields := if at < names.len(): self.heads[usize(names[at])].fields else: 0
             rows := made[at].clone()
-            stack.push(Class { rows, columns: class.columns - 1 + u64(fields), cells })
+            top := if class.top == NONE:
+                self.tops.push((if at < names.len(): names[at] else: NONE, false))
+                word(self.tops.len() - 1)
+            else:
+                class.top
+            stack.push(Class { rows, columns: class.columns - 1 + u64(fields), cells, top })
         true
 
 # Each pattern's test. Equal literals get one value. Cost: the patterns, and
@@ -269,7 +292,12 @@ impl Arms:
 fn shown(v: &Verdict) -> string:
     match v:
         .Covered(work) => "covered in $work"
-        .Gap => "gap"
+        .Gaps(found, _) =>
+            unreached := [for k in 0..found.useful.len() if !found.useful[k] => "$k"].join(" ")
+            left := [for (p, open) in &found.tops if open => (if p == NONE: "_" else: "$p")].join(
+                " ",
+            )
+            "unreached [$unreached] left [$left]"
         .TooComplex => "too complex"
 
 # The match of `match_of_work` (`crates/hd_driver/tests/all/match_work.rs`),
@@ -302,14 +330,29 @@ tests:
         let (yes, no) = (m.literal("true"), m.literal("false"))
         m.arm(&[yes, 0])
         m.arm(&[no, yes])
-        assert_equal(shown(&m.decide(2, MATCH_WORK)), "gap")
+        assert_equal(shown(&m.decide(2, MATCH_WORK)), "unreached [] left [3]")
         m.arm(&[no, no])
         assert(shown(&m.decide(2, MATCH_WORK)).starts_with("covered"))
         # The same names of a type with more values miss some.
-        assert_equal(shown(&m.decide(0, MATCH_WORK)), "gap")
+        assert_equal(shown(&m.decide(0, MATCH_WORK)), "unreached [] left [3]")
         m.arm(&[0, 0])
-        assert_equal(shown(&m.decide(2, MATCH_WORK)), "gap")
+        assert_equal(shown(&m.decide(2, MATCH_WORK)), "unreached [3] left []")
         assert(shown(&m.decide(0, MATCH_WORK)).starts_with("covered"))
+
+    it("works no more for a match with an error than for one without"):
+        for n in [10usize, 100, 1000]:
+            let (whole, work) = match_of(0, n, n)
+            let mut left = whole
+            # The last arm takes the rest: without it values are left, and
+            # an arm after the same one again is never reached.
+            _ := left.rows.pop()
+            again := left.rows[n]
+            left.rows.push(again)
+            let .Gaps(found, spent) = left.decide(0, MATCH_WORK) else:
+                panic("a match with an error")
+            assert_equal([for u in &found.useful if !(*u) => 1].len(), 1)
+            assert(found.tops.iter().any(fn(t): t._1))
+            assert(spent <= 2 * work, reason="$spent steps, and $work")
 
     it("stops an exponential match with few cells kept"):
         # The 3-SAT match of `match_work.rs`, 129 clauses over 30 columns.
