@@ -120,8 +120,48 @@ pub struct Heading {
     /// What the linter reads of its headers and of the bodies that the stage
     /// checked, when the job asked for it.
     pub noted: Option<SourceFacts>,
+    pub hosts: Hosts,
     pub growth: Growth,
     pub summary: Summary,
+}
+
+/// What the check of a module's host capability traits gives beside the
+/// module's own errors (`selfhost/src/check/give.hd`, `write_hosts`).
+#[derive(Debug, Default)]
+pub struct Hosts {
+    /// The errors at another module's traits, each at a slot of a definition.
+    pub elsewhere: Vec<(DefId, u32, Code, String)>,
+    /// The sequences that the methods' parameters lend, by method
+    /// ([`Inferred::spans`]).
+    pub lent: Vec<Inferred>,
+}
+
+impl Hosts {
+    /// Reads what `write_hosts` wrote. `None` when it does not read.
+    #[must_use]
+    pub fn read(r: &mut Reader<'_>, tables: &Tables) -> Option<Hosts> {
+        let mut out = Hosts::default();
+        for _ in 0..r.count() {
+            let (def, slot) = (tables.def(r.u32())?, r.u32());
+            let code = Code::from_name(r.str())?;
+            out.elsewhere.push((def, slot, code, r.str().to_owned()));
+        }
+        for _ in 0..r.count() {
+            let def = tables.def(r.u32())?;
+            let lent = (u16::try_from(r.u32()).ok()?, tables.ty(r.u32())?);
+            // A method's parameters follow each other.
+            match out.lent.last_mut().filter(|i| i.def == def) {
+                Some(i) => i.spans.push(lent),
+                None => out.lent.push(Inferred {
+                    def,
+                    ret: None,
+                    row: None,
+                    spans: vec![lent],
+                }),
+            }
+        }
+        r.ok().then_some(out)
+    }
 }
 
 /// A module's part of its unit's generic calls (`selfhost/src/check/grow.hd`),
@@ -480,6 +520,13 @@ impl Ported {
     #[must_use]
     pub fn left(&self) -> Option<&str> {
         self.head.left.as_deref()
+    }
+
+    /// What the check of its host capability traits gives beside its own
+    /// errors, when the stage judged the module.
+    #[must_use]
+    pub fn hosts(&self) -> Option<&Hosts> {
+        self.judged().then_some(&self.head.hosts)
     }
 
     /// Reports the module's errors that belong to no body. With one, the

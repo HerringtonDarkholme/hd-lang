@@ -324,6 +324,12 @@ pub struct UnitIn:
     ## The host capability traits of the run's profile, each a module and a
     ## name (`module.profile.definition`), for a unit with an entry module.
     pub host: List[(string, string)] = []
+    ## The host capability traits that `mods` declare, each a module and a
+    ## name, for a unit with one (`module.boundary.direction`).
+    pub bounds: List[(string, string)] = []
+    ## The traits of the packages' `[host]` tables, each a module, a name and
+    ## the C library that provides it, or `-`, for the same unit.
+    pub provided: List[(string, string, string)] = []
 
 ## A frozen unit interface, as name resolution reads one
 ## (`UnitIface::export`, `is_private`, `loop_names`, `broken_names`).
@@ -662,6 +668,8 @@ fn read_units(
         let mut mods: List[ModIn] = []
         let mut answers = Answers { live }
         let mut host: List[(string, string)] = []
+        let mut bounds: List[(string, string)] = []
+        let mut provided: List[(string, string, string)] = []
         while true:
             if c.done():
                 return .Err("unit ${w[1]}: no end line")
@@ -726,6 +734,10 @@ fn read_units(
                 mods[mods.len() - 1].asked = false
             else if v[0] == "host" && v.len() == 3:
                 host.push((v[1], v[2]))
+            else if v[0] == "bounds" && v.len() == 3:
+                bounds.push((v[1], v[2]))
+            else if v[0] == "provides" && v.len() == 4:
+                provided.push((v[1], v[2], v[3]))
             else if v[0] == "dep" && v.len() == 3 && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].roots.deps.push((v[1], v[2]))
@@ -773,5 +785,5 @@ fn read_units(
                     answers.iface[key] = answer == "1"
             else:
                 return .Err("unit ${w[1]}: unexpected line '$next'")
-        units.push(UnitIn { path: w[1], mods, answers, host })
+        units.push(UnitIn { path: w[1], mods, answers, host, bounds, provided })
     .Ok(units)

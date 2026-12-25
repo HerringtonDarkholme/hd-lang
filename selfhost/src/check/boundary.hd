@@ -1,0 +1,1005 @@
+## The host boundary of a module's host capability traits
+## (`module.boundary.*`, `module.host.package.*`), a port of `boundary` in
+## `crates/hd_check/src/header.rs`. A method's arguments cross out of hd and
+## its result crosses in (`module.boundary.direction`), and so do those of
+## every program trait whose values a method returns as host handles, and of
+## the traits above them. Each type of such a signature has to be one that can
+## cross there.
+##
+## A package's trait that its `[host]` table binds to a C library is held to
+## the C value table instead (`module.host.package.c-types`), and so are the
+## handle traits it returns, which share its library.
+##
+## The driver's job says which traits a host binds ([`hosts_of`]).
+##
+## Cost: each trait the walk reaches once, and each distinct type of a
+## signature once.
+use std.collections.Set
+use pkg.check.header.{Fault, Heads}
+use pkg.check.written.{fails, normal}
+use pkg.host_abi.table.{BRIDGES, TABLE}
+use pkg.resolve.item.{FnSig, Item, TraitData}
+use pkg.resolve.names.Names
+use pkg.resolve.world.UnitIn
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, EMPTY_LIST, F64, I32, NEVER, STRING, TyData, U8, VOID}
+
+## The traits that a host binds, by the job's rows: `bounds MODULE NAME`, a host
+## capability trait of the run's profile, and `provides MODULE NAME LIBRARY`,
+## a trait of a package's `[host]` table with the C library that it names, or
+## `-`.
+pub struct Hosts:
+    ## Those of both kinds that the job's modules declare.
+    pub roots: Set[u32] = Set::new()
+    ## A package's traits, each with its C library.
+    pub provided: Map[u32, string?] = {}
+    ## The C-bound trait of each package, library and name.
+    pub entries: Map[(u32, string, string), u32] = {}
+
+impl Hosts:
+    ## Notes that a package's `[host]` table lists the trait `def`.
+    pub fn provide(&mut self, names: &Names, def: u32, library: string?) -> void:
+        _ := self.provided.get_or_insert(def, library)
+        for of in library:
+            key := (names.package_node(def), of, names.display_name(def))
+            # A second one is an error of the manifest
+            # (`cli.host.c.entry-unique`).
+            _ := self.entries.get_or_insert(key, def)
+
+## What the job of `unit` says of its hosts.
+pub fn hosts_of(names: *mut Names, unit: &UnitIn) -> Hosts:
+    let mut out = Hosts {}
+    for (module, name) in &unit.bounds:
+        _ := out.roots.insert(names.item(module, name))
+    for (module, name, library) in &unit.provided:
+        def := names.item(module, name)
+        out.provide(&*names, def, if library == "-": .None else: .Some(library))
+    out
+
+## A parameter that lends its provider the numbers of a sequence
+## (`module.host.package.native-references`): its method, its place in the
+## signature and the type of the sequence's items.
+@derive(Eq, Debug)
+pub struct Lent:
+    pub method: u32
+    pub param: u16
+    pub item: u32
+
+# What a trait is to its host, in a message.
+let CAPABILITY: string = "host capability"
+let HANDLE: string = "host handle"
+
+# The walk over the traits that the roots reach.
+struct Walk:
+    hosts: *Hosts
+    lent: List[Lent] = []
+
+## Checks what crosses to the host in the host capability traits among `items`,
+## the declarations of the module that `h` checks, and gives what their
+## methods lend. An error of a trait that another module declares is at that
+## trait too.
+pub fn boundary(h: &mut Heads, items: &List[*Item], hosts: *Hosts) -> List[Lent]:
+    let mut plain: List[u32] = []
+    let mut bound: List[(u32, string)] = []
+    let mut met: Set[u32] = Set::new()
+    for it in items:
+        if !it.is_trait() || !hosts.roots.contains(&it.def) || !met.insert(it.def):
+            continue
+        match hosts.provided.get(&it.def).copied().flatten():
+            .Some(library) => bound.push((it.def, library))
+            .None => plain.push(it.def)
+    let mut w = Walk { hosts }
+    c_bound(h, &mut w, bound)
+    crossing(h, &mut w, plain)
+    w.lent
+
+# The methods of the trait `def` and the traits right above it.
+fn trait_of(h: &Heads, def: u32) -> TraitData?:
+    item := h.u.item(def)?
+    match &item.data:
+        .Trait(data) => .Some(data.clone())
+        _ => .None
+
+fn refuse(h: &mut Heads, def: u32, slot: u32, message: string) -> void:
+    h.found.push(Fault { item: def, slot, code: "boundary-not-safe", message })
+
+# `module.host.package.not-generic`: the host binds one provider for a trait,
+# or one object behind a handle, and no instance of a generic trait would
+# choose it. The mark on a package's own trait has this error already.
+fn not_generic(h: &mut Heads, def: u32, what: string) -> void:
+    if h.u.item(def).is_some_and(fn(it): !it.generics.is_empty()):
+        refuse(h, def, 1, "a $what trait declares no type parameters")
+
+# `module.host.package.no-assoc` and `module.host.package.one-instance`: a
+# provider's members are the methods of the trait and of those above it, by
+# name. An associated type would need a binding per key of the row, and one
+# trait at two argument lists two members of one name.
+fn one_shape(h: &mut Heads, def: u32, what: string) -> void:
+    this := h.names.pool.intern_ty(&.Param(def, 0))
+    let mut work = [(def, EMPTY_LIST)]
+    let mut seen: Map[u32, u32] = {}
+    while true:
+        let .Some((at, args)) = work.pop() else:
+            break
+        match seen.get(&at).copied():
+            .Some(before) if before == args => continue
+            .Some(_) =>
+                name := h.names.display_name(at)
+                refuse(
+                    h,
+                    def,
+                    0,
+                    "a $what trait reaches each trait at one argument list at most, but this one reaches `$name` at two",
+                )
+                return
+            .None => seen[at] = args
+        let .Some(data) = trait_of(h, at) else:
+            continue
+        if !data.assoc.is_empty():
+            above := if at == def:
+                ""
+            else:
+                ", and its supertrait `${h.names.display_name(at)}` declares one"
+            refuse(h, def, 0, "a $what trait declares no associated types$above")
+            return
+        known := h.names.pool.list_items(args)
+        for s in &data.supers:
+            of := h.names.pool.subst_trait_params(*s, at, .Some(this), &known)
+            for next in h.names.pool.trait_value(of):
+                work.push(next)
+
+# The traits `roots` and those that they reach, whose values cross as data.
+fn crossing(h: &mut Heads, w: &mut Walk, roots: List[u32]) -> void:
+    let mut queued: Set[u32] = Set::new()
+    let mut handles: Set[u32] = Set::new()
+    for def in &roots:
+        _ := queued.insert(*def)
+        _ := handles.insert(*def)
+        if !w.hosts.provided.contains_key(def):
+            not_generic(h, *def, CAPABILITY)
+        one_shape(h, *def, CAPABILITY)
+    let mut work = roots
+    let next = 0usize
+    while next < work.len():
+        def := work[next]
+        next += 1
+        let .Some(data) = trait_of(h, def) else:
+            continue
+        for s in &data.supers:
+            for (above, _) in h.names.pool.trait_value(*s):
+                if queued.insert(above):
+                    work.push(above)
+        lends := w.hosts.provided.contains_key(&def)
+        for (_, method) in &data.methods:
+            for t in method_crosses(h, w, method, lends):
+                if handles.insert(t):
+                    not_generic(h, t, HANDLE)
+                    one_shape(h, t, HANDLE)
+                if queued.insert(t):
+                    work.push(t)
+
+# Checks the signature of `method`, whose trait lends its provider references
+# when `lends`, with one error at most, and gives the traits whose values it
+# returns as host handles.
+fn method_crosses(h: &mut Heads, w: &mut Walk, method: u32, lends: bool) -> List[u32]:
+    let mut returned: List[u32] = []
+    let .Some(item) = h.u.item(method) else:
+        return returned
+    let .Some(sig) = item.sig() else:
+        return returned
+    h.enter(item)
+    let mut lent: List[Lent] = []
+    let first = if sig.receiver: 1usize else: 0
+    for k in first..sig.params.len() + 1:
+        out := k < sig.params.len()
+        t := if out: sig.params[k]._1 else: sig.ret
+        if out && lends:
+            let (is_lent, span) = lent_param(h, t)
+            if is_lent && sig.suspends:
+                # `module.host.package.native-references-suspend`
+                refuse(
+                    h,
+                    method,
+                    0,
+                    "${h.show(t)} cannot cross out of hd here: a suspending host method is lent no reference, since its call outlives the caller's frame",
+                )
+                break
+            if is_lent:
+                for of in span:
+                    lent.push(Lent { method, param: u16(k), item: of })
+                continue
+        let .Some((bad, why)) = crossing_fault(h, t, out, &mut returned) else:
+            continue
+        way := if out: "out of" else: "into"
+        match why:
+            .Some(why) => refuse(h, method, 0, "${h.show(bad)} cannot cross $way hd here: $why")
+            .None =>
+                needs := h.names.display_name(codec(h, out))
+                message := "${h.show(bad)} has a private field and does not implement $needs, so it cannot cross $way hd here"
+                h.report(0, "boundary-private-field", message)
+        break
+    w.lent.extend(lent)
+    returned
+
+# The trait by which a type with a private field crosses out of hd, or into it
+# (`module.boundary.out`, `module.boundary.in`).
+fn codec(h: &Heads, out: bool) -> u32:
+    if out: h.names.known.serialize else: h.names.known.deserialize
+
+# Whether a parameter of type `t` is a local reference that a package's
+# method lends its provider (`module.host.package.native-references`): to a
+# number, to a list of numbers or to an `AsSpan` of numbers. With it, the item
+# type of an `AsSpan` one.
+fn lent_param(h: &mut Heads, t: u32) -> (bool, u32?):
+    match h.names.pool.get(t):
+        .Ref(_, _, false) =>
+            span := span_item(h, t)
+            (c_param(h, t, false, span).is_none(), span)
+        _ => (false, .None)
+
+# The item of the sequence that a parameter of type `t`, a local reference,
+# lends through `std.rt.AsSpan` (`module.host.package.c-references`).
+fn span_item(h: &mut Heads, t: u32) -> u32?:
+    let .Ref(inner, _, false) = h.names.pool.get(t) else:
+        return .None
+    as_span := h.names.item("std.rt.memory", "AsSpan")
+    let .Some(args) = fixed(h, as_span, inner, 1) else:
+        return .None
+    if implements(h, inner, as_span, &args): .Some(args[0]) else: .None
+
+# The `n` arguments that `t` itself fixes for the trait `trait_`.
+fn fixed(h: &mut Heads, trait_: u32, t: u32, n: usize) -> List[u32]?:
+    # The traits of a boundary have no implementation for a type parameter or
+    # for a trait value.
+    match h.names.pool.get(t):
+        .Adt(_, _) if !h.names.pool.has_poison(t) => pass
+        .Prim(_) => pass
+        _ => return .None
+    match h.bounds.fixed_args(trait_, t):
+        .Some(.Some(args)) if h.names.pool.list_len(args) == n =>
+            .Some(h.names.pool.list_items(args))
+        .Some(_) => .None
+        .None =>
+            h.leave("boundary-not-safe: the port cannot tell")
+            .None
+
+fn implements(h: &mut Heads, t: u32, trait_: u32, args: &List[u32]) -> bool:
+    of := h.names.pool.list(args)
+    bound := h.names.pool.intern_ty(&.TraitValue(trait_, of, []))
+    !fails(h, t, bound, 0)
+
+# Whether a value of the trait `def` that a host method returns is a host
+# handle: the program's own trait, whose methods cross too, or one of std's
+# whose methods the host ABI fixes.
+enum Returned:
+    Program
+    Std
+    Neither
+
+fn returned_as(h: &Heads, def: u32) -> Returned:
+    path := h.names.qualified_name(def)
+    if !path.starts_with("std."):
+        return .Program
+    for (_, traits) in &TABLE.groups():
+        if traits.iter().any(fn(t): t.std_path == path):
+            return .Std
+    if BRIDGES.iter().any(fn(b): b.public_path == path): .Std else: .Neither
+
+# The types inside `t` when it crosses as a sequence or as a map
+# (`module.boundary.collection-first`), or why it does not cross this way.
+enum Parts:
+    Other
+    Inside(parts: List[u32])
+    Not(why: string)
+
+fn collection(h: &mut Heads, t: u32, out: bool) -> Parts:
+    # `module.boundary.sequence`
+    as_span := h.names.item("std.rt.memory", "AsSpan")
+    for args in fixed(h, as_span, t, 1):
+        if implements(h, t, as_span, &args):
+            from_list := h.names.item("std.iter", "FromListLiteral")
+            if !out && !implements(h, t, from_list, &args):
+                return .Not(
+                    "it implements `AsSpan` but not `FromListLiteral`, so hd cannot build it from the host's items",
+                )
+            return .Inside(args)
+    # `module.boundary.map-traits`
+    from_map := h.names.item("std.iter", "FromMapLiteral")
+    let .Some(args) = fixed(h, from_map, t, 2) else:
+        return .Other
+    if !implements(h, t, from_map, &args):
+        return .Other
+    if !out:
+        return .Inside(args)
+    pool := &mut h.names.pool
+    pair := [pool.reference(args[0], false, false), pool.reference(args[1], false, false)]
+    of := pool.list(&pair)
+    entry := [pool.product(of, NONE)]
+    map := pool.reference(t, false, false)
+    iterable := h.names.known.iterable
+    if !implements(h, map, iterable, &entry):
+        return .Not(
+            "it implements `FromMapLiteral[K, V]`, but a reference to it does not implement `Iterable[(&K, &V)]`, so hd cannot read its entries",
+        )
+    exact := h.names.item("std.iter", "ExactSizeIterator")
+    for data in trait_of(h, iterable):
+        for (_, cursor) in data.assoc.first():
+            each := h.names.pool.list(&entry)
+            open := h.names.pool.intern_ty(&.Assoc(cursor, iterable, map, each))
+            for c in normal(h, open):
+                if implements(h, c, exact, &entry):
+                    return .Inside(args)
+    .Not(
+        "the cursor over a reference to it is not an `ExactSizeIterator`, so hd cannot write its entry count first",
+    )
+
+# The first type in `whole` that cannot cross out of hd, or into it, and why:
+# `.None` for one with a field that is not `pub` and without its trait
+# (`module.boundary.error`), else what `module.boundary.not-safe.error` says of
+# it. One that has the trait crosses as that writes or builds it
+# (`module.boundary.serialize.exact`, `module.boundary.deserialize.exact`),
+# so its fields do not cross. The program's traits whose values a result
+# returns go to `handles`.
+#
+# Cost: each distinct type in `whole` once.
+fn crossing_fault(h: &mut Heads, whole: u32, out: bool, handles: &mut List[u32]) -> (u32, string?)?:
+    known := (h.names.known.suspend, h.names.item("std.meta", "TypeId"))
+    let mut work = [whole]
+    let mut seen: Set[u32] = Set::new()
+    while true:
+        t := work.pop()?
+        if !seen.insert(t):
+            continue
+        h.work += 1
+        let mut parts: List[u32] = []
+        match h.names.pool.get(t):
+            .Fn(_, _, _, _, _, _) =>
+                return .Some((t, .Some("a function or closure is not boundary-safe")))
+            # `module.boundary.never-result`
+            .Never if out || t != whole =>
+                return .Some((t, .Some("`never` crosses only as a host method's whole result")))
+            # `module.boundary.rows`
+            .Context(_) =>
+                return .Some(
+                    (
+                        t,
+                        .Some(
+                            "a provider context bundles requirement bindings, not data, so it is not boundary-safe",
+                        ),
+                    ),
+                )
+            .Ref(inner, _, counted) =>
+                match h.names.pool.trait_value(inner):
+                    # `module.boundary.tree`
+                    .None if counted => parts.push(inner)
+                    .None => return .Some((t, .Some("a local reference is not boundary-safe")))
+                    .Some(_) if out =>
+                        return .Some(
+                            (
+                                t,
+                                .Some(
+                                    "no trait value crosses to the host, neither the program's own nor a host handle",
+                                ),
+                            ),
+                        )
+                    .Some((def, _)) =>
+                        match returned_as(h, def):
+                            .Program => handles.push(def)
+                            .Std => pass
+                            .Neither =>
+                                return .Some(
+                                    (
+                                        t,
+                                        .Some(
+                                            "its trait is not a host handle trait, so it is not boundary-safe",
+                                        ),
+                                    ),
+                                )
+            .Adt(.Declared(def), _) if def == known._0 =>
+                return .Some(
+                    (t, .Some("a suspension is a live runtime handle, which is not boundary-safe")),
+                )
+            .Adt(.Declared(def), _) if def == known._1 =>
+                return .Some(
+                    (
+                        t,
+                        .Some(
+                            "a type's identity means nothing outside its program, so it is not boundary-safe",
+                        ),
+                    ),
+                )
+            .Adt(.Declared(def), args) =>
+                match declared_parts(h, t, def, args, out):
+                    .Private => return .Some((t, .None))
+                    .Not(why) => return .Some((t, .Some(why)))
+                    .Inside(inside) => parts = inside
+            .Adt(_, args) => parts = h.names.pool.list_items(args)
+            _ => pass
+        # In source order: the first part is taken first.
+        parts.reverse()
+        work.extend(parts)
+    .None
+
+# How a declared type crosses.
+enum Declared:
+    Private
+    Not(why: string)
+    Inside(parts: List[u32])
+
+fn declared_parts(h: &mut Heads, t: u32, def: u32, args: u32, out: bool) -> Declared:
+    given := h.names.pool.list_items(args)
+    if def == h.names.known.list || def == h.names.known.map:
+        return .Inside(given)
+    let .Some(item) = h.u.item(def) else:
+        return .Inside([])
+    let mut parts: List[u32] = []
+    match &item.data:
+        .Struct(fields, _) =>
+            match collection(h, t, out):
+                .Inside(inside) => return .Inside(inside)
+                .Not(why) => return .Not(why)
+                .Other => pass
+            if fields.iter().any(fn(f): !f.public && !f.embedded):
+                needs := codec(h, out)
+                return if implements(h, t, needs, &[]): .Inside([]) else: .Private
+            for f in fields:
+                parts.push(f.ty)
+        # Its payloads have no visibility (`module.boundary.public`).
+        .Enum(shared, variants, _) =>
+            for f in shared:
+                parts.push(f.ty)
+            for v in variants:
+                for f in &v.fields:
+                    parts.push(f.ty)
+        # `data.struct.contains`
+        .Newtype(base, _) => parts.push(base)
+        _ => pass
+    .Inside([for of in &parts => h.names.pool.subst_owner(*of, def, &given)])
+
+# The traits that a C library provides, and the handle traits that their
+# methods return (`module.host.package.c-handles`), each checked once with the
+# library of the trait that returns it.
+fn c_bound(h: &mut Heads, w: &mut Walk, roots: List[(u32, string)]) -> void:
+    hosts := w.hosts
+    let mut library: Map[u32, string] = {}
+    # The trait that takes a library's entry name in this walk.
+    let mut entries: Map[(string, string), u32] = {}
+    let mut work: List[(u32, string, string)] = []
+    for (def, of) in &roots:
+        library[def] = of
+        entries[(of, h.names.display_name(def))] = def
+        work.push((def, of, CAPABILITY))
+    while true:
+        let .Some((def, of, what)) = work.pop() else:
+            break
+        if what == HANDLE:
+            not_generic(h, def, what)
+        one_shape(h, def, what)
+        for (handle, method) in c_trait(h, w, def):
+            shown := relative(h.names, handle)
+            # `cli.host.c.handle-library`
+            match library.get(&handle).copied():
+                .Some(other) =>
+                    if other != of:
+                        refuse(
+                            h,
+                            method,
+                            0,
+                            "the handle trait `$shown` is returned by C providers of two libraries, `$other` and `$of`; a returned handle's table comes from the one library of the traits that return it",
+                        )
+                    continue
+                .None => pass
+            # `cli.host.c.handle-entry`
+            name := h.names.display_name(handle)
+            package := h.names.package_node(method)
+            taken := entries.get(&(of, name))
+                .copied()
+                .or(hosts.entries.get(&(package, of, name)).copied())
+            for by in taken:
+                refuse(
+                    h,
+                    method,
+                    0,
+                    "the handle trait `$shown` would export the entry symbol `${of}_$name`, which `${relative(h.names, by)}` exports from library `$of`; rename one of the traits",
+                )
+            entries[(of, name)] = handle
+            library[handle] = of
+            work.push((handle, of, HANDLE))
+
+# The path of `def` below its package, as a `[host]` table writes it.
+fn relative(names: &Names, def: u32) -> string:
+    path := names.qualified_name(def)
+    match path.split_once("."):
+        .Some((_, rest)) => rest
+        .None => path
+
+# Holds each method of the trait `def`, which a C library provides, to the C
+# value table (`module.host.package.c-types`), with one error at most each,
+# and gives the handle traits that they return, each with its method.
+fn c_trait(h: &mut Heads, w: &mut Walk, def: u32) -> List[(u32, u32)]:
+    let mut handles: List[(u32, u32)] = []
+    let .Some(data) = trait_of(h, def) else:
+        return handles
+    # `module.host.package.c-no-supertraits`
+    if !data.supers.is_empty():
+        refuse(
+            h,
+            def,
+            0,
+            "a trait bound to a C provider has no supertraits: its function table holds its own methods, in source order",
+        )
+    for (_, method) in &data.methods:
+        let .Some(item) = h.u.item(method) else:
+            continue
+        let .Some(sig) = item.sig() else:
+            continue
+        h.enter(item)
+        if !sig.suspends:
+            for handle in c_handle(h, sig.ret):
+                handles.push((handle, method))
+        c_method(h, w, method, sig)
+    handles
+
+fn c_method(h: &mut Heads, w: &mut Walk, method: u32, sig: &FnSig) -> void:
+    let mut spans: List[u32?] = []
+    for k in 0..sig.params.len():
+        span := span_item(h, sig.params[k]._1)
+        spans.push(span)
+        for item in span:
+            w.lent.push(Lent { method, param: u16(k), item })
+    let first = if sig.receiver: 1usize else: 0
+    for k in first..sig.params.len():
+        t := sig.params[k]._1
+        for why in c_param(h, t, sig.suspends, spans[k]):
+            refuse(h, method, 0, "${h.show(t)} cannot cross to a C provider here: $why")
+            return
+    for why in c_result(h, sig.ret, sig.suspends):
+        refuse(h, method, 0, "${h.show(sig.ret)} cannot cross from a C provider here: $why")
+
+# The trait of a returned host handle that a C function may give: a program's
+# own, not std's.
+fn c_handle(h: &Heads, t: u32) -> u32?:
+    let .Ref(inner, _, _) = h.names.pool.get(t) else:
+        return .None
+    let (def, _) = h.names.pool.trait_value(inner)?
+    if h.names.module_of(def).starts_with("std."): .None else: .Some(def)
+
+fn is_number(h: &Heads, t: u32) -> bool:
+    t <= u32(F64)
+
+# The item of a `List`.
+fn list_item(h: &Heads, t: u32) -> u32?:
+    let (def, args) = h.names.pool.adt(t)?
+    if def == h.names.known.list: h.names.pool.list_items(args).first() else: .None
+
+# Why a parameter of type `t` has no row in the C value table
+# (`module.host.package.c-types`, `module.host.package.c-references`). `span`
+# is the item of the sequence that a reference lends.
+fn c_param(h: &Heads, t: u32, suspends: bool, span: u32?) -> string?:
+    if t == u32(BOOL) || is_number(h, t):
+        return .None
+    # `module.host.package.c-suspend`
+    if suspends:
+        return .Some(
+            "a suspending method of a C-bound trait takes only numbers and `bool`, since the instance runs on while C works",
+        )
+    if t == u32(STRING):
+        return .None
+    match h.names.pool.get(t):
+        .Ref(inner, _, false) =>
+            item := list_item(h, inner).or(span)
+            if is_number(h, inner) || item.is_some_and(fn(i): is_number(h, i)):
+                return .None
+            .Some(
+                "a local reference crosses to C only to a number, or to a list or an `AsSpan` sequence of numbers",
+            )
+        _ =>
+            .Some(
+                "a C function takes `bool`, numbers, `string`, and local references to numbers and to lists of numbers",
+            )
+
+# Why a result of type `t` has no row in the C value table.
+fn c_result(h: &Heads, t: u32, suspends: bool) -> string?:
+    if suspends:
+        let value = t
+        for (def, args) in h.names.pool.adt(t):
+            given := h.names.pool.list_items(args)
+            if def == h.names.known.result && given.len() == 2 && given[1] == u32(I32):
+                value = given[0]
+        if is_number(h, value) || list_item(h, value) == .Some(u32(U8)):
+            return .None
+        return .Some(
+            "a C completion is a number, `List[u8]`, or a `Result` of one of them with an `i32` error",
+        )
+    if t == VOID || t == u32(BOOL) || is_number(h, t) || c_handle(h, t).is_some():
+        return .None
+    match h.names.pool.get(t):
+        .Ref(inner, _, _) if h.names.pool.trait_value(inner).is_some() =>
+            .Some("a C provider returns a handle of a program's own trait, not of std's")
+        _ =>
+            .Some(
+                "a C function returns `void`, `bool` or a number; a string or a list comes back from a suspending method's completion",
+            )
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{judge_hosts, lent_by, walked_by}
+
+    # The errors of the method `keep` of a host capability trait.
+    fn keep(sig: string, line: usize, why: string) -> (string, List[string]):
+        rows := if why.is_empty(): [] else: ["boundary-not-safe $line $why"]
+        ("pub trait Vault:\n    fn keep(&self$sig\n", rows)
+
+    it("holds a signature to what may cross (module.boundary.not-safe.error)"):
+        function := "a function or closure is not boundary-safe"
+        alone := "`never` crosses only as a host method's whole result"
+        reference := "a local reference is not boundary-safe"
+        judge_hosts(
+            [
+                keep(", n: i32, s: string) -> void", 0, ""),
+                keep(
+                    ", f: fn(i32) -> i32) -> i32",
+                    2,
+                    "fn(i32) -> i32 cannot cross out of hd here: $function",
+                ),
+                keep(") -> fn() -> i32", 2, "fn() -> i32 cannot cross into hd here: $function"),
+                keep(
+                    ") -> i32 | fn() -> i32",
+                    2,
+                    "fn() -> i32 cannot cross into hd here: $function",
+                ),
+                keep(
+                    ") -> (i32, (string, fn() -> i32))",
+                    2,
+                    "fn() -> i32 cannot cross into hd here: $function",
+                ),
+                # `module.boundary.never-result`
+                keep(") -> never", 0, ""),
+                keep(", n: never) -> void", 2, "never cannot cross out of hd here: $alone"),
+                keep(") -> never?", 2, "never cannot cross into hd here: $alone"),
+                keep(", n: &i32) -> i32", 2, "&i32 cannot cross out of hd here: $reference"),
+                keep(", n: List[&i32]) -> i32", 2, "&i32 cannot cross out of hd here: $reference"),
+                # `module.boundary.tree`
+                keep(", n: *i32) -> *mut List[string]", 0, ""),
+                keep(") -> *(fn() -> i32)", 2, "fn() -> i32 cannot cross into hd here: $function"),
+                # `module.boundary.rows`
+                keep(
+                    ") -> \$.Context[\$ Vault]",
+                    2,
+                    "\$.Context[\$ Vault] cannot cross into hd here: a provider context bundles requirement bindings, not data, so it is not boundary-safe",
+                ),
+                keep(
+                    ", s: Suspend[i32]) -> void",
+                    2,
+                    "Suspend[i32] cannot cross out of hd here: a suspension is a live runtime handle, which is not boundary-safe",
+                ),
+            ],
+        )
+
+    it("gives one error for each signature"):
+        source := "pub trait Vault:\n    fn a(&self, f: fn() -> i32, g: &i32) -> &i32\n    fn b(&self) -> &i32\n"
+        judge_hosts(
+            [
+                (
+                    source,
+                    [
+                        "boundary-not-safe 2 fn() -> i32 cannot cross out of hd here: a function or closure is not boundary-safe",
+                        "boundary-not-safe 3 &i32 cannot cross into hd here: a local reference is not boundary-safe",
+                    ],
+                ),
+                # A trait that no host binds.
+                ("pub trait Other:\n    fn a(&self) -> &i32\n", []),
+            ],
+        )
+
+    it("reads what a declared type holds (module.boundary.allowed)"):
+        head := "pub struct Pair[T]:\n    pub a: T\n    pub b: i32\n\npub enum Either:\n    One(f: fn() -> i32)\n    Two\n\npub type Act(fn() -> i32)\n\npub struct Tree:\n    pub left: (*Tree)?\n    pub kids: List[*Tree]\n\n"
+        why := "boundary-not-safe 16 fn() -> i32 cannot cross into hd here: a function or closure is not boundary-safe"
+        case := fn(t: string, bad: bool):
+            ("${head}pub trait Vault:\n    fn keep(&self) -> $t\n", if bad: [why] else: [])
+        judge_hosts(
+            [
+                case("Pair[i32]", false),
+                case("Pair[fn() -> i32]", true),
+                case("Either", true),
+                # `data.struct.contains`
+                case("Act", true),
+                case("Tree", false),
+            ],
+        )
+
+    it("asks the trait of its direction of a type with a private field (module.boundary.error)"):
+        head := "use std.encoding.serde.{Deserialize, Serialize}\n\npub struct Bare:\n    n: i32\n\npub struct Out:\n    n: i32\n    pub f: fn() -> i32\n\nimpl Serialize for Out:\n    fn written(&self) -> i32: 0\n\npub struct In:\n    n: i32\n\nimpl Deserialize for In:\n    fn read(&self) -> i32: 0\n\npub struct Holds:\n    pub b: Bare\n\npub type Wrapped(Bare)\n\n"
+        out := fn(t: string):
+            "boundary-private-field 25 $t has a private field and does not implement Serialize, so it cannot cross out of hd here"
+        into := fn(t: string):
+            "boundary-private-field 25 $t has a private field and does not implement Deserialize, so it cannot cross into hd here"
+        case := fn(sig: string, rows: List[string]):
+            ("${head}pub trait Vault:\n    fn keep(&self$sig\n", rows)
+        judge_hosts(
+            [
+                case(", v: Bare) -> void", [out("Bare")]),
+                case(") -> Bare", [into("Bare")]),
+                # `module.boundary.out`: what it holds does not cross.
+                case(", v: Out) -> void", []),
+                case(") -> Out", [into("Out")]),
+                # `module.boundary.in`
+                case(") -> In", []),
+                case(", v: In) -> void", [out("In")]),
+                case(", v: Holds) -> void", [out("Bare")]),
+                case(") -> Wrapped", [into("Bare")]),
+                case(") -> Result[i32, Bare]", [into("Bare")]),
+            ],
+        )
+
+    it("never gives a type's identity to a host (module.boundary.not-safe)"):
+        judge_hosts(
+            [
+                (
+                    "use std.meta.TypeId\n\npub trait Vault:\n    fn keep(&self, t: TypeId) -> void\n",
+                    [
+                        "boundary-not-safe 4 TypeId cannot cross out of hd here: a type's identity means nothing outside its program, so it is not boundary-safe",
+                    ],
+                ),
+            ],
+        )
+
+    it("takes a program's trait value from a host, and gives it none"):
+        given := "no trait value crosses to the host, neither the program's own nor a host handle"
+        neither := "its trait is not a host handle trait, so it is not boundary-safe"
+        judge_hosts(
+            [
+                ("pub trait Node\n\npub trait Vault:\n    fn node(&self) -> *dyn Node\n", []),
+                (
+                    "pub trait Node\n\npub trait Vault:\n    fn node(&self, n: *dyn Node) -> i32\n",
+                    ["boundary-not-safe 4 *dyn Node cannot cross out of hd here: $given"],
+                ),
+                # `module.boundary.erased-error`
+                (
+                    "use std.error.Error\n\npub trait Vault:\n    fn node(&self) -> *dyn Error\n",
+                    ["boundary-not-safe 4 *dyn Error cannot cross into hd here: $neither"],
+                ),
+                # The host ABI fixes the methods of these.
+                (
+                    "use std.process.Process\nuse std.http.HttpServer\n\npub trait Vault:\n    fn a(&self) -> *dyn Process\n    fn b(&self) -> *mut dyn HttpServer\n",
+                    [],
+                ),
+            ],
+        )
+
+    it("holds the methods of a returned handle and of the traits above"):
+        why := "&i32 cannot cross out of hd here: a local reference is not boundary-safe"
+        judge_hosts(
+            [
+                (
+                    "pub trait Node:\n    fn a(&self, n: &i32) -> i32\n\npub trait Vault:\n    fn node(&self) -> Result[*dyn Node, string]\n",
+                    ["boundary-not-safe 2 $why"],
+                ),
+                (
+                    "pub trait Base:\n    fn a(&self, n: &i32) -> i32\n\npub trait Vault < Base:\n    fn b(&self) -> i32\n",
+                    ["boundary-not-safe 2 $why"],
+                ),
+                # Each trait once.
+                (
+                    "pub trait Node:\n    fn a(&self, n: &i32) -> *dyn Node\n\npub trait Vault:\n    fn a(&self) -> *dyn Node\n    fn b(&self) -> *dyn Node\n",
+                    ["boundary-not-safe 2 $why"],
+                ),
+            ],
+        )
+
+    it("takes no type parameter (module.host.package.not-generic)"):
+        judge_hosts(
+            [
+                (
+                    "pub trait Vault[T]:\n    fn a(&self) -> i32\n",
+                    ["boundary-not-safe 1 a host capability trait declares no type parameters"],
+                ),
+                (
+                    "pub trait Holder[T]:\n    fn a(&self) -> i32\n\npub trait Vault:\n    fn a(&self) -> *dyn Holder[i32]\n",
+                    ["boundary-not-safe 1 a host handle trait declares no type parameters"],
+                ),
+            ],
+        )
+
+    it("has one member a name (module.host.package.no-assoc, module.host.package.one-instance)"):
+        judge_hosts(
+            [
+                (
+                    "pub trait Vault:\n    type Item\n    fn a(&self) -> i32\n",
+                    ["boundary-not-safe 1 a host capability trait declares no associated types"],
+                ),
+                (
+                    "pub trait Source:\n    type Item\n    fn a(&self) -> i32\n\npub trait Handle < Source[Item = i32]:\n    fn b(&self) -> void\n\npub trait Vault:\n    fn c(&self) -> *dyn Handle\n",
+                    [
+                        "boundary-not-safe 5 a host handle trait declares no associated types, and its supertrait `Source` declares one",
+                    ],
+                ),
+                (
+                    "pub trait Base[T]:\n    fn put(&self, x: T) -> i32\n\npub trait Vault < Base[i32] & Base[string]:\n    fn a(&self) -> i32\n",
+                    [
+                        "boundary-not-safe 4 a host capability trait reaches each trait at one argument list at most, but this one reaches `Base` at two",
+                    ],
+                ),
+                (
+                    "pub trait Base[T]:\n    fn put(&self, x: T) -> i32\n\npub trait Left < Base[i32]\n\npub trait Right < Base[i32]\n\npub trait Vault < Left & Right:\n    fn a(&self) -> i32\n",
+                    [],
+                ),
+            ],
+        )
+
+    it("reads a sequence and a map through their traits (module.boundary.collection-first)"):
+        head := "use std.core.Clone\nuse std.iter.{ExactSizeIterator, FromListLiteral, FromMapLiteral, Iterable, Iterator}\nuse std.rt.memory.AsSpan\n\npub struct Run[T]:\n    at: T\n\nimpl[T] AsSpan[T] for Run[T]:\n    fn span_len(&self) -> usize: 0\n\npub struct Row[T]:\n    at: T\n\nimpl[T] AsSpan[T] for Row[T]:\n    fn span_len(&self) -> usize: 0\n\nimpl[T] FromListLiteral[T] for Row[T]:\n    fn literal_with_capacity(capacity: usize) -> Row[T]: panic(\"\")\n    fn literal_push(&mut self, value: T) -> void: pass\n\npub struct Table[K, V]:\n    k: K\n    v: V\n\nimpl[K, V] FromMapLiteral[K, V] for Table[K, V]:\n    fn literal_insert(&mut self, key: K, value: V) -> void: pass\n\npub struct Walk['a, K, V]:\n    at: &'a Table[K, V]\n\nimpl['a, K, V] Iterator[(&'a K, &'a V)] for Walk['a, K, V]:\n    fn next(&mut self) -> (&'a K, &'a V)?: .None\n\nimpl['a, K, V] ExactSizeIterator[(&'a K, &'a V)] for Walk['a, K, V]:\n    fn len(&self) -> usize: 0\n\npub struct Counted[K, V]:\n    k: K\n    v: V\n\nimpl[K, V] FromMapLiteral[K, V] for Counted[K, V]:\n    fn literal_insert(&mut self, key: K, value: V) -> void: pass\n\nimpl['a, K, V] Iterable[(&'a K, &'a V)] for &'a Counted[K, V]:\n    type IntoIter = Walk['a, K, V]\n    fn into_iter(self) -> Walk['a, K, V]: panic(\"\")\n\npub struct Slow['a, K, V]:\n    at: &'a Table[K, V]\n\nimpl['a, K, V] Iterator[(&'a K, &'a V)] for Slow['a, K, V]:\n    fn next(&mut self) -> (&'a K, &'a V)?: .None\n\npub struct Loose[K, V]:\n    k: K\n    v: V\n\nimpl[K, V] FromMapLiteral[K, V] for Loose[K, V]:\n    fn literal_insert(&mut self, key: K, value: V) -> void: pass\n\nimpl['a, K, V] Iterable[(&'a K, &'a V)] for &'a Loose[K, V]:\n    type IntoIter = Slow['a, K, V]\n    fn into_iter(self) -> Slow['a, K, V]: panic(\"\")\n\n"
+        why := fn(t: string, way: string, why: string):
+            ["boundary-not-safe 66 $t cannot cross $way hd here: $why"]
+        case := fn(sig: string, rows: List[string]):
+            ("${head}pub trait Vault:\n    fn keep(&self$sig\n", rows)
+        judge_hosts(
+            [
+                case(", v: Run[i32]) -> void", []),
+                case(
+                    ") -> Run[i32]",
+                    why(
+                        "Run[i32]",
+                        "into",
+                        "it implements `AsSpan` but not `FromListLiteral`, so hd cannot build it from the host's items",
+                    ),
+                ),
+                case(") -> Row[i32]", []),
+                case(
+                    ") -> Row[&i32]",
+                    why("&i32", "into", "a local reference is not boundary-safe"),
+                ),
+                case(") -> Table[i32, string]", []),
+                case(
+                    ", v: Table[i32, string]) -> void",
+                    why(
+                        "Table[i32, string]",
+                        "out of",
+                        "it implements `FromMapLiteral[K, V]`, but a reference to it does not implement `Iterable[(&K, &V)]`, so hd cannot read its entries",
+                    ),
+                ),
+                case(", v: Counted[i32, string]) -> void", []),
+                case(
+                    ", v: Counted[i32, fn() -> i32]) -> void",
+                    why("fn() -> i32", "out of", "a function or closure is not boundary-safe"),
+                ),
+                case(") -> Loose[i32, string]", []),
+                case(
+                    ", v: Loose[i32, string]) -> void",
+                    why(
+                        "Loose[i32, string]",
+                        "out of",
+                        "the cursor over a reference to it is not an `ExactSizeIterator`, so hd cannot write its entry count first",
+                    ),
+                ),
+            ],
+            home="std.app",
+        )
+
+    it("lends a package's provider numbers (module.host.package.native-references)"):
+        source := "pub trait Vault:\n    fn a(&self, n: &i32, mut_: &mut List[u8], all: &List[f64]) -> void\n    fn b(&self, s: &string) -> void\n    fn c(&self, s: &List[string]) -> void\n    fn d!(&self, s: &i32) -> void\n    fn e(&self, s: &dyn Vault) -> void\n"
+        reference := "cannot cross out of hd here: a local reference is not boundary-safe"
+        judge_hosts(
+            [
+                (
+                    source,
+                    [
+                        "boundary-not-safe 3 &string $reference",
+                        "boundary-not-safe 4 &List[string] $reference",
+                        "boundary-not-safe 5 &i32 cannot cross out of hd here: a suspending host method is lent no reference, since its call outlives the caller's frame",
+                        "boundary-not-safe 6 &dyn Vault cannot cross out of hd here: no trait value crosses to the host, neither the program's own nor a host handle",
+                    ],
+                ),
+            ],
+            bound=[("Vault", "-")],
+        )
+
+    it("holds a C-bound trait to the C value table (module.host.package.c-types)"):
+        head := "pub struct Row:\n    pub id: i32\n\npub trait Vault:\n"
+        to := "cannot cross to a C provider here"
+        from := "cannot cross from a C provider here"
+        takes := "a C function takes `bool`, numbers, `string`, and local references to numbers and to lists of numbers"
+        lends := "a local reference crosses to C only to a number, or to a list or an `AsSpan` sequence of numbers"
+        returns := "a C function returns `void`, `bool` or a number; a string or a list comes back from a suspending method's completion"
+        waits := "a suspending method of a C-bound trait takes only numbers and `bool`, since the instance runs on while C works"
+        ends := "a C completion is a number, `List[u8]`, or a `Result` of one of them with an `i32` error"
+        let mut cases: List[(string, List[string])] = []
+        for (sig, why) in [
+            ("a(&self, a: bool, b: i8, c: usize, d: f64, e: string) -> void", ""),
+            ("a(&self, a: &u8, b: &mut f32, c: &List[u16], d: &mut List[i64]) -> bool", ""),
+            ("a(&self) -> f32", ""),
+            ("a!(&self, a: bool, b: u64) -> i32", ""),
+            ("a!(&self) -> List[u8]", ""),
+            ("a!(&self) -> Result[List[u8], i32]", ""),
+            ("a!(&self) -> Result[f64, i32]", ""),
+            ("a(&self, r: Row) -> void", "Row $to: $takes"),
+            ("a(&self, c: char) -> void", "char $to: $takes"),
+            ("a(&self, c: *i32) -> void", "*i32 $to: $takes"),
+            ("a(&self, c: &string) -> void", "&string $to: $lends"),
+            ("a(&self, c: &List[string]) -> void", "&List[string] $to: $lends"),
+            ("a(&self) -> string", "string $from: $returns"),
+            ("a(&self) -> &u8", "&u8 $from: $returns"),
+            ("a!(&self, c: string) -> i32", "string $to: $waits"),
+            ("a!(&self, c: &mut List[u8]) -> i32", "&mut List[u8] $to: $waits"),
+            ("a!(&self) -> void", "() $from: $ends"),
+            ("a!(&self) -> bool", "bool $from: $ends"),
+            ("a!(&self) -> List[u16]", "List[u16] $from: $ends"),
+            ("a!(&self) -> Result[i32, string]", "Result[i32, string] $from: $ends"),
+        ]:
+            rows := if why.is_empty(): [] else: ["boundary-not-safe 5 $why"]
+            cases.push(("${head}    fn $sig\n", rows))
+        judge_hosts(cases, bound=[("Vault", "disk")])
+
+    it("holds what a C-bound trait returns and is made of"):
+        judge_hosts(
+            [
+                # `module.host.package.c-no-supertraits`
+                (
+                    "pub trait Base\n\npub trait Vault < Base:\n    fn a(&self) -> void\n",
+                    [
+                        "boundary-not-safe 3 a trait bound to a C provider has no supertraits: its function table holds its own methods, in source order",
+                    ],
+                ),
+                # `module.host.package.c-handles`
+                (
+                    "pub trait Node:\n    fn a(&self) -> string\n\npub trait Vault:\n    fn node(&self) -> *dyn Node\n",
+                    [
+                        "boundary-not-safe 2 string cannot cross from a C provider here: a C function returns `void`, `bool` or a number; a string or a list comes back from a suspending method's completion",
+                    ],
+                ),
+                (
+                    "use std.process.Process\n\npub trait Vault:\n    fn node(&self) -> *dyn Process\n",
+                    [
+                        "boundary-not-safe 4 *dyn Process cannot cross from a C provider here: a C provider returns a handle of a program's own trait, not of std's",
+                    ],
+                ),
+                # A cycle of handles is read once.
+                (
+                    "pub trait Node:\n    fn next(&self) -> *dyn Node\n\npub trait Vault:\n    fn node(&self) -> *dyn Node\n",
+                    [],
+                ),
+            ],
+            bound=[("Vault", "disk")],
+        )
+
+    it(
+        "gives each handle trait one library and one entry (cli.host.c.handle-library, cli.host.c.handle-entry)",
+    ):
+        judge_hosts(
+            [
+                (
+                    "pub trait Node:\n    fn a(&self) -> void\n\npub trait Vault:\n    fn node(&self) -> *dyn Node\n\npub trait Net:\n    fn node(&self) -> *dyn Node\n",
+                    [
+                        "boundary-not-safe 5 the handle trait `Node` is returned by C providers of two libraries, `net` and `disk`; a returned handle's table comes from the one library of the traits that return it",
+                    ],
+                ),
+            ],
+            bound=[("Vault", "disk"), ("Net", "net")],
+        )
+        judge_hosts(
+            [
+                (
+                    "pub trait Node:\n    fn a(&self) -> void\n\npub trait Vault:\n    fn node(&self) -> *dyn Node\n",
+                    [
+                        "boundary-not-safe 5 the handle trait `Node` would export the entry symbol `disk_Node`, which `other.Node` exports from library `disk`; rename one of the traits",
+                    ],
+                ),
+            ],
+            bound=[("Vault", "disk"), ("app.other.Node", "disk")],
+        )
+
+    it("notes the sequences that a method lends (module.host.package.c-span)"):
+        source := "use std.collections.List\n\npub trait Vault:\n    fn a(&self, n: &i32, all: &List[u8]) -> void\n"
+        assert_equal(lent_by(source, [("Vault", "disk")]), ["a 2 u8"])
+        assert_equal(lent_by(source, [("Vault", "-")]), ["a 2 u8"])
+        assert_equal(lent_by(source, []), [])
+
+    it("reads each type of a signature once"):
+        # Each struct holds the next one twice.
+        work := fn(n: usize) -> usize:
+            let mut source = ""
+            for i in 0..n:
+                source += "pub struct S$i:\n    pub a: *S${i + 1}\n    pub b: *S${i + 1}\n\n"
+            source += "pub struct S$n:\n    pub a: i32\n\npub trait Vault:\n    fn keep(&self) -> S0\n"
+            walked_by(source)
+        assert_equal(work(80) - work(40), 40 * 2)

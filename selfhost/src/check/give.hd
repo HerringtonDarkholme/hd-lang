@@ -7,11 +7,13 @@
 ## ([`ModIn.binds`]) those ([`write_cases`]), and only when the job
 ## asks for its facts ([`ModIn.facts`]) a length and their bytes
 ## (`check.facts_wire`): those of its headers and of its bodies that ended as
-## `CHECKED`, or as `REFUSED` when it asks for these too. After them its part of
-## the unit's generic calls ([`write_growth`]): a count, where each call that
-## passes a larger type starts and ends, and a blob that a `cycles` job reads,
-## which is empty when the module is its whole unit: its errors are then among
-## its own. Last a blob, its summary (`check.summary`).
+## `CHECKED`, or as `REFUSED` when it asks for these too. After them what the
+## check of its host capability traits gives beside its own errors
+## ([`write_hosts`]), and its part of the unit's generic calls
+## ([`write_growth`]): a count, where each call that passes a larger type starts
+## and ends, and a blob that a `cycles` job reads, which is empty when the
+## module is its whole unit: its errors are then among its own. Last a blob, its
+## summary (`check.summary`).
 ##
 ## Then for each body the index of its module in the unit, the row of its
 ## definition, what it is of that (`pkg.check.part`) in a byte, its node or
@@ -74,7 +76,7 @@ use pkg.resolve.world.{Store, UnitIn}
 use pkg.tir.body.word
 use pkg.tir.wire.write_body
 use pkg.types.intern.NONE
-use pkg.types.wire.{Writer, table_writer, write_beside, writer}
+use pkg.types.wire.{TableWriter, Writer, table_writer, write_beside, writer}
 
 # How a body ended (`hd_check::ported::Given`): what follows its key.
 let CHECKED: u8 = 0
@@ -158,6 +160,7 @@ pub fn checked_bodies(
                     rows.u8(DECLINED)
                     rows.str(why)
     noted := [for f in &facts => write_facts(f, &mut tables, &names.paths)]
+    hosts := [for e in &errors => write_hosts(e, &mut tables, names)]
     let mut summaries: List[List[u8]] = []
     for (m, bodies) in &modules:
         let mut w = writer()
@@ -183,6 +186,7 @@ pub fn checked_bodies(
             write_cases(names, cases, &mut out)
         if unit.mods[k].facts.is_some():
             out.blob(&noted[k])
+        out.bytes.extend(hosts[k].clone())
         write_growth(&parts[k], &mut out)
         out.blob(&summaries[k])
     out.bytes.append(&mut rows.bytes)
@@ -241,6 +245,31 @@ fn write_derived(names: *mut Names, derived: &Derived, out: &mut Writer) -> void
             for bytes in &bodies:
                 out.blob(bytes)
         _ => out.str("type with no wire form")
+
+# Writes the errors that the check of the module's declarations has at another
+# module's, each its definition, its slot, its code and its message; and what
+# the methods of its host capability traits lend a provider (`FnSig.spans`),
+# each the method, the parameter's place and the type of an item.
+fn write_hosts(found: &Declared, tables: &mut TableWriter, names: *mut Names) -> List[u8]:
+    let mut out = writer()
+    out.len(found.elsewhere.len())
+    for f in &found.elsewhere:
+        out.u32(tables.def(&names.paths, f.item))
+        out.u32(f.slot)
+        out.str(f.code)
+        out.str(f.message)
+    let mut lent = writer()
+    let count = 0usize
+    for l in &found.lent:
+        # An item with no form is no number, and its method has an error.
+        for item in tables.ty(&names.pool, &names.paths, l.item):
+            count += 1
+            lent.u32(tables.def(&names.paths, l.method))
+            lent.u32(u32(l.param))
+            lent.u32(item)
+    out.len(count)
+    out.bytes.append(&mut lent.bytes)
+    out.bytes
 
 # Writes where the calls of `part` are, and then the part itself.
 fn write_growth(part: &Part, out: &mut Writer) -> void:

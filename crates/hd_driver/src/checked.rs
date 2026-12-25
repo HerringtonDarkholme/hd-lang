@@ -6,7 +6,8 @@
 use hd_base::{DefId, Hash128, HashMap, SliceSort as _, Span, Stage, StageResult};
 use hd_check::crossing::{Reach, ReachRoot};
 use hd_check::init::{InitFacts, InitSummary, InputBinding, StmtSummary};
-use hd_check::ported::{Ported, Summary};
+use hd_check::ported::{Hosts, Ported, Summary};
+use hd_check::results::Inferred;
 use hd_diag::{Code, DiagBuf};
 use hd_project::{Role, Root};
 use hd_resolve::{Lookup, ModOut, Src};
@@ -38,6 +39,10 @@ impl Run<'_> {
         diags.append(&lowered.test_diags);
         self.tests_blocks(m, &src, &mut diags);
         let whole = given.module(&names, (&module.path, &src), self.verify_tir, &mut diags)?;
+        let mut inferred = given.summary().inferred.clone();
+        if let Some(hosts) = given.hosts() {
+            inferred.extend(self.host_findings(hosts, &mut diags));
+        }
         let mut bodies = whole.bodies;
         bodies.extend(whole.derived.bodies);
         {
@@ -83,7 +88,7 @@ impl Run<'_> {
             configured: whole.configured,
             diags,
             derived: whole.derived.items,
-            inferred: summary.inferred.clone(),
+            inferred,
             summary: self.init_summary(m, summary, shared),
             dbg: (summary.dbg.iter())
                 .map(|&(at, call)| hd_check::DbgRef {
@@ -107,6 +112,16 @@ impl Run<'_> {
             growth: given.growth().clone(),
             reach: self.reach_of(summary, span),
         })
+    }
+
+    /// What the stage's check of the module's host capability traits found
+    /// beside the module's own errors: reports what is wrong with another
+    /// module's traits, and gives what the methods lend.
+    pub(crate) fn host_findings(&self, hosts: &Hosts, diags: &mut DiagBuf) -> Vec<Inferred> {
+        for (def, slot, code, message) in &hosts.elsewhere {
+            diags.error(*code, self.item_span(*def, *slot), message);
+        }
+        hosts.lent.clone()
     }
 
     /// What `InitOrder` reads of module `m`, whose summary is `of`
