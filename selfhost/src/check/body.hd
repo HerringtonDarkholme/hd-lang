@@ -658,6 +658,9 @@ pub struct Patterns:
     # that moves.
     pub names: Set[u32] = Set::new()
     pub moves: bool = false
+    # The type of each name that takes a reference to its payload, and
+    # whether that is a `&mut` (`ref.match.borrow`).
+    pub borrowed: Map[u32, (u32, bool)] = {}
 
 # What a place starts from (`refs::Root`): a local, a top-level binding and
 # its type, or what a reference value of a type refers to.
@@ -3438,7 +3441,7 @@ impl Ck:
             self.scopes.push({})
             seen.names.clear()
             seen.moves = false
-            pattern := self.pattern(parts[0], st, false, &mut seen)?
+            pattern := self.pattern(parts[0], st, .None, &mut seen)?
             if self.src.kind(parts[0]) == BINDING_PATTERN && seen.moves:
                 whole = true
             let guard = NONE
@@ -3470,7 +3473,8 @@ impl Ck:
         self.covered(&seen.list, &arms)?
         block := self.b.open_block()
         of := (sr, subject, whole)
-        let mut tree = decision(&self.b, seen.list, arms, seen.moving, of, self.fuel.left())
+        types := (seen.moving, seen.borrowed)
+        let mut tree = decision(&self.b, seen.list, arms, types, of, self.fuel.left())
         while true:
             let .Some(ask) = tree.run(&mut self.b, &mut self.names.pool, &mut self.infer) else:
                 break
@@ -3534,13 +3538,14 @@ impl Ck:
 
     # Declares the pattern at `p` against the type `t0` and binds its names
     # in the innermost scope (`Ck::declare_pattern`); its number in `seen`.
-    # `lent` is whether it is below a local reference, where a payload that
-    # moves is borrowed.
+    # `lent` is, below a local reference, whether that is a `&mut`: a payload
+    # there that moves is borrowed by a reference of that kind, a shared one
+    # once a `&` is crossed (`ref.match.borrow`).
     pub fn pattern(
         &mut self,
         p: usize,
         t0: u32,
-        lent: bool,
+        lent: bool?,
         seen: &mut Patterns,
     ) -> Result[u32, Declined]:
         kind := self.src.kind(p)
@@ -3549,9 +3554,10 @@ impl Ck:
         let below = lent
         if kind != WILDCARD_PATTERN && kind != BINDING_PATTERN:
             while true:
-                let .Ref(inner, _, counted) = self.names.pool.get(t) else:
+                let .Ref(inner, mutable, counted) = self.names.pool.get(t) else:
                     break
-                below = below || !counted
+                if !counted:
+                    below = .Some(below.unwrap_or(true) && mutable)
                 t = self.infer.resolve(&mut self.names.pool, inner)
             seen.moving[t] = self.moves(t)?
         let what: What = if kind == WILDCARD_PATTERN:
@@ -3596,20 +3602,27 @@ impl Ck:
         &mut self,
         name: u32,
         p: usize,
-        t: u32,
-        below: bool,
+        t0: u32,
+        below: bool?,
         seen: &mut Patterns,
     ) -> Result[u32, Declined]:
-        solved := self.infer.resolve(&mut self.names.pool, t)
+        solved := self.infer.resolve(&mut self.names.pool, t0)
         moves := self.moves(solved)?
-        if moves && below:
-            return .Err("payload borrowed by a pattern")
-        seen.moves = seen.moves || moves
+        let t = t0
+        let borrows = false
+        match below:
+            .Some(mutable) if moves =>
+                t = self.names.pool.reference(solved, mutable, false)
+                borrows = true
+            _ => pass
+        seen.moves = seen.moves || (moves && !borrows)
         sym := self.sym(name)
         if !seen.names.insert(sym):
             return .Err("name bound twice")
         self.bindable(sym, name)?
         l := self.b.local(t, sym, L_ASSIGNED, self.syn(p))
+        if borrows:
+            seen.borrowed[l] = (t, below == .Some(true))
         self.scopes[self.scopes.len() - 1][sym] = l
         .Ok(l)
 
@@ -3652,7 +3665,7 @@ impl Ck:
         &mut self,
         p: usize,
         t: u32,
-        below: bool,
+        below: bool?,
         seen: &mut Patterns,
     ) -> Result[What, Declined]:
         subs := self.src.children(p)
@@ -3672,7 +3685,7 @@ impl Ck:
         &mut self,
         p: usize,
         t: u32,
-        below: bool,
+        below: bool?,
         seen: &mut Patterns,
     ) -> Result[What, Declined]:
         list := self.src.child(p, PATTERN_ARGUMENT_LIST)
@@ -3728,7 +3741,7 @@ impl Ck:
         &mut self,
         p: usize,
         t: u32,
-        below: bool,
+        below: bool?,
         seen: &mut Patterns,
     ) -> Result[What, Declined]:
         let .Some((def, _)) = self.names.pool.adt(t) else:
@@ -4086,6 +4099,29 @@ tests:
         ]:
             source := "trait Get:\n    fn get(&self, by: i32) -> i32\n\nstruct S:\n    x: i32\n\n"
             assert_equal(verdict("${source}impl Get for S:\n    $method\n"), says, reason=method)
+
+    it("borrows a payload that moves below a reference"):
+        # A payload of type `T` moves. Below a `&` the name is shared.
+        source := "struct S[T]:\n    y: T\n    x: i32\n\nenum E[T]:\n    A(s: S[T])\n    B\n\n"
+        for (header, arm, other, says) in [
+            ("(e: &E[T]) -> i32", "s.x", "0", "taken"),
+            ("(e: &E[T], o: &S[T]) -> i32", "o.x", "0", "taken"),
+            ("(e: &mut E[T]) -> void", "s.x = 1", "pass", "taken"),
+            ("(e: &E[T]) -> void", "s.x = 1", "pass", "place not writable"),
+            ("['a](e: &'a E[T], o: &'a S[T]) -> &'a S[T]", "s", "o", "taken"),
+            (
+                "['a](e: &E[T], o: &'a S[T]) -> &'a S[T]",
+                "s",
+                "o",
+                "reference kept where it may not go",
+            ),
+        ]:
+            generics := if header.starts_with("["):
+                "['a, T]${header.slice(4, header.len())}"
+            else:
+                "[T]$header"
+            f := "fn f$generics:\n    match e:\n        .A(s) =>\n            $arm\n        .B => $other\n"
+            assert_equal(verdict("$source$f"), says, reason=f)
 
     it("takes a default method, whose `Self` the trait bounds"):
         assert_equal(
