@@ -589,6 +589,11 @@ struct Life:
     local: u32 = NONE
     scope: u32 = NONE
 
+# Each value's life, and the links followed: the counted test's work.
+struct Lives:
+    of: List[Life]
+    work: usize = 0
+
 # Per call whose result shares an argument's storage, the `Drop` that ends
 # the result, when no count is needed until there, or `NONE`.
 #
@@ -619,7 +624,7 @@ fn shared_ends(
     if shared.is_empty() || found.awaits:
         return answer
     let (holds, mut ends) = local_holds(b, cx, found)
-    lives := value_lives(b, cx, found)
+    let mut lives = value_lives(b, cx, found)
     writes := may_write_behind(b, cx)
     entry := nest(b, topo).entry
     for (_, x) in &ends:
@@ -645,7 +650,7 @@ fn shared_ends(
         held := if param: hold.stores == 0 && hold.ends == 0 else: hold.stores == 1
         if hold.unstable || !held:
             continue
-        last := life_end(&lives, &holds, found, word(i))
+        last := life_end(&mut lives, &holds, found, word(i))
         if last == NONE:
             continue
         if !param:
@@ -748,7 +753,7 @@ fn may_write_behind(b: &Body, cx: *dyn OwnCx) -> bool:
     false
 
 # How each value ends.
-fn value_lives(b: &Body, cx: *dyn OwnCx, found: &Uses) -> List[Life]:
+fn value_lives(b: &Body, cx: *dyn OwnCx, found: &Uses) -> Lives:
     let mut out: List[Life] = List::filled(b.len(), Life {})
     # The wrapper scope of each block that is one's.
     let mut wrapper: Map[u32, u32] = {}
@@ -776,7 +781,7 @@ fn value_lives(b: &Body, cx: *dyn OwnCx, found: &Uses) -> List[Life]:
                 at.scope = scope
             else if tag == REF || tag == CLOSURE || tag != RETAIN && !only_reads(b, cx, i, op):
                 at.broken = true
-    out
+    Lives { of: out }
 
 # Whether the use lends: a call's argument by the callee's convention.
 fn only_reads(b: &Body, cx: *dyn OwnCx, i: usize, op: &Use) -> bool:
@@ -795,13 +800,14 @@ fn only_reads(b: &Body, cx: *dyn OwnCx, i: usize, op: &Use) -> bool:
 # The one statement that ends value `v`: its drop as a temporary, through
 # the wrapper scopes that pass it on, or the drop of the one local it
 # fills, when no way out releases that too. `NONE` when there is none.
-fn life_end(lives: &List[Life], holds: &List[Hold], found: &Uses, v: u32) -> u32:
+fn life_end(lives: &mut Lives, holds: &List[Hold], found: &Uses, v: u32) -> u32:
     let x = usize(v)
-    while lives[x].scope != NONE:
-        if lives[x].broken || lives[x].end != NONE || lives[x].local != NONE:
+    while lives.of[x].scope != NONE:
+        if lives.of[x].broken || lives.of[x].end != NONE || lives.of[x].local != NONE:
             return NONE
-        x = usize(lives[x].scope)
-    life := &lives[x]
+        lives.work += 1
+        x = usize(lives.of[x].scope)
+    life := &lives.of[x]
     if life.broken:
         return NONE
     if life.local == NONE:
@@ -819,6 +825,8 @@ struct Donors:
     # Per value: the value its count comes from through coercions, wrapper
     # scopes and moves of locals with one store; `NONE` when not asked.
     base: List[u32]
+    # Links followed: the counted test's work.
+    work: usize = 0
 
 impl Donors:
     # Whether argument `arg` holds a count that `drop`, the next
@@ -868,6 +876,7 @@ impl Donors:
         let x = usize(v)
         while self.base[x] == NONE:
             chain.push(x)
+            self.work += 1
             # Itself, so that a cycle ends here.
             self.base[x] = word(x)
             next := step_back(b, holds, found, x)
@@ -1060,3 +1069,43 @@ tests:
         for _ in 0..100:
             assert(o.owns(&b, cx, &counted, v))
         assert_equal(o.work, 201)
+
+    it("a donor's chain is followed once for all that share it"):
+        for n in [200usize, 2000]:
+            let mut d = draft()
+            let v = d.make(TEXT)
+            for _ in 0..n:
+                v = d.coerce(C_IDENTITY, v, TEXT)
+            let mut cases: List[(u32, u32)] = []
+            for _ in 0..n:
+                arg := d.coerce(C_IDENTITY, v, TEXT)
+                _ := d.call(LOAN, [arg], TEXT)
+                cases.push((arg, d.drop_value(arg)))
+            b := d.body()
+            let cx: *dyn OwnCx = box(facts(false))
+            found := uses(&b)
+            holds := local_holds(&b, cx, &found)._0
+            let mut donors = Donors {
+                owned: [for t in &b.tags => *t == CALL],
+                base: List::filled(b.len(), NONE),
+            }
+            for (arg, drop) in &cases:
+                assert(donors.gives(&b, &holds, &found, arg, drop))
+            # The call and its chain, then one link for each argument.
+            assert_equal(donors.work, 2 * n + 1)
+
+    it("a result's end is found through any number of wrapper scopes"):
+        for n in [20usize, 2000]:
+            let mut d = draft()
+            p := d.param(TEXT)
+            lent := d.part(p, [], READ_BORROW, TEXT)
+            let (call, out) = d.wrapped(LOAN, lent, n)
+            d.look(out)
+            end := d.drop_value(out)
+            b := d.body()
+            let cx: *dyn OwnCx = box(facts(false))
+            found := uses(&b)
+            holds := local_holds(&b, cx, &found)._0
+            let mut lives = value_lives(&b, cx, &found)
+            assert_equal(life_end(&mut lives, &holds, &found, call), end)
+            assert_equal(lives.work, n)

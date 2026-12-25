@@ -4,9 +4,9 @@ use pkg.own.cx.OwnCx
 use pkg.own.test_cx.TestCx
 use pkg.tir.body.{BARE_LOCAL, Body, CAP_COPY, L_PARAM, Place, Proj, READ_COPY}
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.tag.{AWAIT, CLOSURE, DROP, PROVIDER_GET, READ, REF}
+use pkg.tir.tag.{AWAIT, BREAK, CLOSURE, DROP, PROVIDER_GET, READ, REF, SCOPE}
 use pkg.types.intern.NONE
-use pkg.types.pool.{STRING, VOID}
+use pkg.types.pool.{NEVER, STRING, VOID}
 
 pub let TEXT: u32 = u32(STRING)
 let NOTHING: u32 = u32(VOID)
@@ -137,6 +137,24 @@ impl Draft:
     ## A call of `def`, which the test's facts describe.
     pub fn call(&mut self, def: u32, args: List[u32], ty: u32) -> u32:
         self.b.call(&.Item(def, 0), &args, &.None, ty, 1)
+
+    ## A call of `def` with `arg` inside `n` wrapper scopes, each of which
+    ## its value leaves by one `Break`: the call and the outermost scope.
+    pub fn wrapped(&mut self, def: u32, arg: u32, n: usize) -> (u32, u32):
+        let mut open: List[(u32, usize)] = []
+        for _ in 0..n:
+            label := self.b.open_loop()
+            open.push((label, self.b.open_block()))
+        call := self.call(def, [arg], TEXT)
+        let v = call
+        open.reverse()
+        for (label, mark) in &open:
+            _ := self.b.emit(BREAK, label, v, u32(NEVER), 1)
+            blk := self.b.close_block(mark, NONE, TEXT, 1)
+            self.b.body.label_inst[usize(label)] = blk
+            none := self.b.record(&[])
+            v = self.b.emit(SCOPE, blk, none, TEXT, 1)
+        (call, v)
 
     pub fn coerce(&mut self, kind: u32, v: u32, ty: u32) -> u32:
         self.b.coerce(kind, NONE, v, ty, 1)
