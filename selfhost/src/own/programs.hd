@@ -1,0 +1,440 @@
+## Generated programs for the ownership passes: function bodies as the
+## checker leaves them, over the types of [`pkg.own.draft`], through the
+## whole pipeline and the owned verifier. A body is a function of its seed.
+use pkg.own.cx.OwnCx
+use pkg.own.draft.{Draft, TEXT, draft}
+use pkg.own.elaborate.elaborate
+use pkg.own.machine.{Setting, run_path}
+use pkg.own.run.run
+use pkg.own.shape.is_borrow
+use pkg.own.test_cx.TestCx
+use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, READ_COPY, REF_LOCAL, word}
+use pkg.tir.count.{AT_ENTRY, read_info}
+use pkg.tir.owned.verify.each_rule
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    DROP,
+    IF,
+    LOOP,
+    OPS_A,
+    OP_PLACE,
+    READ,
+    TAG_NAMES,
+    REF,
+    RELEASE,
+    RETAIN,
+    RETURN,
+}
+use pkg.tir.splice.push_record
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, Pool, VOID, new_pool}
+
+let NOTHING: u32 = u32(VOID)
+let TAKES: u32 = 9
+let LOAN: u32 = 20
+let VIEW: u32 = 21
+let WRITES: u32 = 22
+
+## The types of the programs, in a pool, and the facts about them: a struct
+## of two strings; one with a `Drop` of its own; a struct that holds one and
+## a string; and local references to a string and to a pair.
+pub struct World:
+    pub pool: Pool
+    pub cx: *dyn OwnCx
+    pair: u32
+    hooked: u32
+    holder: u32
+    text_ref: u32
+    pair_ref: u32
+
+pub fn world() -> World:
+    let mut pool = new_pool()
+    pair := pool.intern_ty(&.Adt(.Declared(1), 0))
+    hooked := pool.intern_ty(&.Adt(.Declared(2), 0))
+    holder := pool.intern_ty(&.Adt(.Declared(3), 0))
+    text_ref := pool.intern_ty(&.Ref(TEXT, false, false))
+    pair_ref := pool.intern_ty(&.Ref(pair, false, false))
+    cx := TestCx {
+        counted: [TEXT, pair, hooked, holder],
+        hooked: [hooked, holder],
+        own_hook: [hooked],
+        structs: [pair, hooked],
+        local_refs: [text_ref, pair_ref],
+        targets: { text_ref: TEXT, pair_ref: pair },
+        types: {
+            (pair, NONE): [TEXT, TEXT],
+            (hooked, NONE): [TEXT, TEXT],
+            (holder, NONE): [hooked, TEXT],
+        },
+        takes: [TAKES],
+        returns_loan: { LOAN: 0 },
+        returns_view: { VIEW: 0 },
+        retained: [LOAN, VIEW],
+        writes: [WRITES],
+        keeps_args: false,
+    }
+    World { pool, cx: box(cx), pair, hooked, holder, text_ref, pair_ref }
+
+struct Program:
+    d: Draft
+    world: *World
+    seed: u32
+    conds: List[u32]
+    # The initialized locals of each type, and the open loops.
+    texts: List[u32] = []
+    pairs: List[u32] = []
+    holders: List[u32] = []
+    loops: List[u32] = []
+
+impl Program:
+    # Numerical Recipes' generator, whose high bits are used.
+    fn pick(&mut self, n: usize) -> usize:
+        self.seed = self.seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223)
+        usize(self.seed >> 12) % n
+
+    fn one(&mut self, list: &List[u32]) -> u32:
+        list[self.pick(list.len())]
+
+    fn text(&mut self) -> u32:
+        texts := self.texts.clone()
+        pairs := self.pairs.clone()
+        holders := self.holders.clone()
+        match self.pick(5):
+            0 => self.d.make(TEXT)
+            1 =>
+                l := self.one(&pairs)
+                f := word(self.pick(2))
+                self.d.part(l, [.Field(f)], READ_COPY, TEXT)
+            2 =>
+                l := self.one(&holders)
+                self.d.part(l, [.Field(1)], READ_COPY, TEXT)
+            _ =>
+                l := self.one(&texts)
+                self.d.b.get(l, READ_COPY, TEXT, 1)
+
+    fn pair(&mut self) -> u32:
+        pairs := self.pairs.clone()
+        if self.pick(3) == 0:
+            return self.d.make(self.world.pair)
+        l := self.one(&pairs)
+        self.d.b.get(l, READ_COPY, self.world.pair, 1)
+
+    # A local reference to a string or a pair.
+    fn reference(&mut self) -> u32:
+        texts := self.texts.clone()
+        pairs := self.pairs.clone()
+        if self.pick(2) == 0:
+            l := self.one(&texts)
+            return self.d.b.emit(REF, BARE_LOCAL | l, REF_LOCAL, self.world.text_ref, 1)
+        l := self.one(&pairs)
+        self.d.b.emit(REF, BARE_LOCAL | l, REF_LOCAL, self.world.pair_ref, 1)
+
+    fn block(&mut self, n: usize, depth: usize) -> void:
+        for _ in 0..n:
+            self.statement(depth)
+
+    fn statement(&mut self, depth: usize) -> void:
+        texts := self.texts.clone()
+        pairs := self.pairs.clone()
+        holders := self.holders.clone()
+        k := self.pick(16)
+        if k <= 1:
+            v := self.text()
+            self.d.eat(v)
+        else if k == 2:
+            v := self.pair()
+            self.d.eat(v)
+        else if k <= 4:
+            v := self.text()
+            l := self.one(&texts)
+            self.d.b.set(l, v, 1)
+        else if k == 5:
+            v := self.pair()
+            l := self.one(&pairs)
+            self.d.b.set(l, v, 1)
+        else if k == 6:
+            v := self.text()
+            l := self.one(&pairs)
+            f := word(self.pick(2))
+            self.d.put(l, [.Field(f)], v)
+        else if k == 7:
+            v := self.d.make(self.world.holder)
+            l := self.one(&holders)
+            self.d.b.set(l, v, 1)
+        else if k == 8:
+            r := self.reference()
+            if self.pick(2) == 0:
+                v := self.text()
+                self.d.eat(v)
+            self.d.look(r)
+        else if k == 9:
+            r := self.reference()
+            v := self.d.call(LOAN, [r], TEXT)
+            self.d.look(v)
+        else if k == 10:
+            r := self.reference()
+            v := self.d.call(VIEW, [r], TEXT)
+            l := self.one(&texts)
+            self.d.b.set(l, v, 1)
+        else if k == 11:
+            v := self.d.make(self.world.hooked)
+            self.d.eat(v)
+        else if k == 12:
+            _ := self.d.call(WRITES, [], NOTHING)
+        else if k == 13:
+            if depth > 0:
+                self.branch(depth - 1)
+        else if k == 14:
+            if depth > 0:
+                self.round(depth - 1)
+        else:
+            # A local of the block.
+            l := self.d.binding(TEXT)
+            v := self.text()
+            self.d.b.set(l, v, 1)
+            seen := self.d.b.get(l, READ_COPY, TEXT, 1)
+            self.d.look(seen)
+
+    # An `If`, whose first arm may leave the function or a loop.
+    fn branch(&mut self, depth: usize) -> void:
+        conds := self.conds.clone()
+        c := self.one(&conds)
+        cond := self.d.b.get(c, READ_COPY, u32(BOOL), 1)
+        let mut arms: List[u32] = []
+        for k in 0..2:
+            mark := self.d.b.open_block()
+            n := self.pick(4)
+            self.block(n, depth)
+            how := self.pick(6)
+            if k == 0 && how == 0:
+                unit := self.d.b.const_value(NOTHING, 0)
+                _ := self.d.b.emit(RETURN, unit, NONE, u32(NEVER), 1)
+            if k == 0 && how == 1 && !self.loops.is_empty():
+                label := self.loops[self.loops.len() - 1]
+                _ := self.d.b.emit(BREAK, label, NONE, u32(NEVER), 1)
+            arms.push(self.d.b.close_block(mark, NONE, NOTHING, 1))
+        record := self.d.b.record(&arms)
+        _ := self.d.b.emit(IF, cond, record, NOTHING, 1)
+
+    fn round(&mut self, depth: usize) -> void:
+        label := self.d.b.open_loop()
+        self.loops.push(label)
+        mark := self.d.b.open_block()
+        n := self.pick(4) + 1
+        self.block(n, depth)
+        conds := self.conds.clone()
+        c := self.one(&conds)
+        self.d.choose(c, fn(d): _ := d.b.emit(BREAK, label, NONE, u32(NEVER), 1), fn(_d): pass)
+        blk := self.d.b.close_block(mark, NONE, NOTHING, 1)
+        _ := self.d.b.close_loop(label, blk, NOTHING, 1)
+        _ := self.loops.pop()
+
+## The body of program `seed`, of `size` statements at its root.
+pub fn program(world: *World, seed: u32, size: usize) -> Body:
+    let mut d = draft()
+    conds := [d.param(u32(BOOL)), d.param(u32(BOOL))]
+    given := d.param(TEXT)
+    let mut p = Program { d, world, seed, conds }
+    p.texts.push(given)
+    for ty in [TEXT, TEXT, world.pair, world.pair, world.holder]:
+        l := p.d.binding(ty)
+        v := p.d.make(ty)
+        p.d.b.set(l, v, 1)
+        if ty == TEXT:
+            p.texts.push(l)
+        else if ty == world.pair:
+            p.pairs.push(l)
+        else:
+            p.holders.push(l)
+    p.block(size, 3)
+    p.d.body()
+
+## What the passes and the verifier say of a program.
+pub struct Checked:
+    ## The borrows, the counts and the flag reads of the finished body.
+    pub borrows: usize = 0
+    pub counts: usize = 0
+    pub guarded: usize = 0
+    ## The rules that find something, each with its first finding.
+    pub broken: List[(string, string)] = []
+
+## Runs the pipeline on program `seed`; the finished body, or why a pass
+## refused it.
+pub fn finished(world: *World, seed: u32, size: usize) -> Result[Body, string]:
+    let mut b = program(world, seed, size)
+    _ := run(&mut b, world.cx, &world.pool)?
+    elaborate(&mut b, world.cx)?
+    .Ok(b)
+
+## Verifies finished body `b`.
+pub fn verified(world: *World, b: &Body) -> Checked:
+    let mut out = Checked {}
+    for i in 0..b.len():
+        out.borrows += if is_borrow(b, word(i)): 1 else: 0
+        out.counts += if b.tags[i] == RETAIN || b.tags[i] == RELEASE: 1 else: 0
+        out.guarded += if b.tags[i] == READ && b.ty[i] == u32(BOOL): 1 else: 0
+    each_rule(b, world.cx, &world.pool, fn(rule, errs):
+        if !errs.is_empty():
+            out.broken.push((rule, "${errs[0].inst}: ${errs[0].what}"))
+    )
+    out
+
+## Each statement of `b` that counts or drops, as its block and its place
+## there.
+pub fn releases(b: &Body) -> List[(u32, usize)]:
+    let mut out: List[(u32, usize)] = []
+    for i in 0..b.len():
+        if b.tags[i] != BLOCK:
+            continue
+        list := b.record(b.a[i])
+        for k in 0..list.len():
+            tag := b.tags[usize(list[k])]
+            if tag == RETAIN || tag == RELEASE || tag == DROP:
+                out.push((word(i), k))
+    out
+
+## Takes statement `at` out of its block, or writes it twice.
+pub fn damage(b: &mut Body, at: (u32, usize), twice: bool) -> void:
+    let (block, k) = at
+    let mut list = b.record(b.a[usize(block)])
+    x := list[k]
+    if twice:
+        list.insert(k, x)
+    else:
+        _ := list.remove(k)
+    b.a[usize(block)] = push_record(b, &list)
+
+## The program around a generated body, for [`pkg.own.machine`].
+pub fn setting(world: &World, b: &Body, owns: bool) -> Setting:
+    let mut conds: List[u32] = []
+    let mut params: List[u32] = []
+    for l in 0..b.local_ty.len():
+        if b.local_flags[l] & L_PARAM != 0:
+            if b.local_ty[l] == TEXT:
+                params.push(word(l))
+            else:
+                conds.push(word(l))
+    let copied = false
+    for i in 0..b.len():
+        if b.tags[i] == RETAIN:
+            match read_info(b, i):
+                .Some(info) => copied = copied || info.at == AT_ENTRY
+                .None => pass
+    Setting {
+        roles: { TAKES: .Takes, LOAN: .Lends, VIEW: .Lends },
+        leaves: { TEXT: 1, world.pair: 2, world.hooked: 2, world.holder: 3 },
+        hooks: { world.hooked: [(0, 2)], world.holder: [(0, 2)] },
+        fields: {
+            world.pair: [TEXT, TEXT],
+            world.hooked: [TEXT, TEXT],
+            world.holder: [world.hooked, TEXT],
+        },
+        conds,
+        params,
+        # A parameter with no entry copy is the caller's in every instance.
+        owns: owns && copied,
+    }
+
+## Its statements, one a line, as rows.
+pub fn dump(b: &Body) -> string:
+    let mut out = ""
+    let mut stack: List[(u32, usize)] = [(b.sub_root[0], 0)]
+    while true:
+        let .Some((x, depth)) = stack.pop() else:
+            return out
+        i := usize(x)
+        for _ in 0..depth:
+            out += "  "
+        out += "%$x ${TAG_NAMES[usize(b.tags[i])]}"
+        if b.tags[i] == BLOCK:
+            list := b.record(b.a[i])
+            for k in 0..list.len():
+                stack.push((list[list.len() - 1 - k], depth + 1))
+        else:
+            a := if OPS_A[usize(b.tags[i])] == OP_PLACE: place_text(b, b.a[i]) else: "${b.a[i]}"
+            w := b.b[i]
+            let more = "$w"
+            if b.tags[i] == CALL:
+                more = "${debug(b.record(b.a[i]))} ${debug(b.call_args(i))}"
+            if b.tags[i] == RETAIN || b.tags[i] == RELEASE:
+                more = "${debug(b.record(w))}"
+            out += " $a, $more : ${b.ty[i]}"
+            if b.tags[i] == LOOP:
+                stack.push((b.a[i], depth + 1))
+            if b.tags[i] == IF:
+                for arm in &[b.record(w)[1], b.record(w)[0]]:
+                    if *arm != NONE:
+                        stack.push((*arm, depth + 1))
+        out += "\n"
+    out
+
+fn place_text(b: &Body, w: u32) -> string:
+    if w & BARE_LOCAL != 0:
+        return "\$${w & ~BARE_LOCAL}"
+    "${debug(b.record(w))}"
+
+tests:
+    it("generated programs meet every rule"):
+        world := box(world())
+        let lends: usize = 0
+        let guarded: usize = 0
+        for seed in 0..400u32:
+            match finished(world, seed, 14):
+                .Ok(b) =>
+                    got := verified(world, &b)
+                    lends += if got.borrows > 0: 1 else: 0
+                    guarded += if got.guarded > 0: 1 else: 0
+                    assert(got.broken.is_empty(), "$seed: ${debug(got.broken)}")
+                .Err(why) => assert(false, "$seed: $why")
+        # Enough of them have something to judge.
+        assert(lends > 100 && guarded > 100, "$lends lend, $guarded branch on a flag")
+
+    it("every path of a generated program frees each object once"):
+        world := box(world())
+        let mut found: List[string] = []
+        let steps: usize = 0
+        for seed in 0..300u32:
+            let .Ok(b) = finished(world, seed, 14) else:
+                continue
+            for owns in [true, false]:
+                on := setting(world, &b, owns)
+                for way in 0..8u32:
+                    path := run_path(&b, &on, way.wrapping_mul(40_503))
+                    steps += path.steps
+                    match path.fault:
+                        .Some(what) => found.push("$seed owns $owns way $way: $what")
+                        .None => pass
+        let shown = ""
+        for k in 0..found.len():
+            if k < 25:
+                shown += "\n${found[k]}"
+        assert(found.is_empty(), "${found.len()} faults in $steps steps:$shown")
+
+    it("a count or drop too few faults on a path, and one too many is refused"):
+        world := box(world())
+        let tried: usize = 0
+        for seed in 0..300u32:
+            let .Ok(b) = finished(world, seed, 14) else:
+                continue
+            on := setting(world, &b, false)
+            sites := releases(&b)
+            at := sites[usize(seed.wrapping_mul(7_919) >> 3) % sites.len()]
+            x := b.record(b.a[usize(at._0)])[at._1]
+            # A drop run again finds its place empty, so only the verifier
+            # tells; it trusts the exit set, so only a path tells the other.
+            let mut more = b.clone()
+            damage(&mut more, at, true)
+            assert(!verified(world, &more).broken.is_empty(), "$seed: %$x twice")
+            let mut less = b.clone()
+            damage(&mut less, at, false)
+            let ran = false
+            let caught = false
+            for way in 0..8u32:
+                pick := way.wrapping_mul(40_503)
+                ran = ran || run_path(&b, &on, pick).ran.contains_key(&x)
+                caught = caught || run_path(&less, &on, pick).fault.is_some()
+            tried += if ran: 1 else: 0
+            assert(caught || !ran, "$seed: without %$x")
+        assert(tried > 200, "only $tried statements ran")

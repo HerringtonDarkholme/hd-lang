@@ -1,0 +1,501 @@
+## Runs a finished body on an abstract heap, one path at a time: each
+## counted leaf is an object with a count, and each test of a program's
+## condition goes a way the path's seed picks. The owned verifier trusts the
+## exit set and the stated counts; this follows what the statements do, as
+## Miri runs Rust's MIR and `docs/compiler/tir-v2.md` gives each its
+## meaning. A path is wrong when it uses or counts a freed object, runs the
+## hook of an empty value, or ends with an object still counted.
+##
+## It knows the statements that [`pkg.own.programs`] and the passes write,
+## and refuses any other. Cost: the statements of the path, each times the
+## leaves it moves.
+use std.mem.replace
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    Callee,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    READ_MOVE,
+    is_const,
+}
+use pkg.tir.count.{
+    AT_ENTRY,
+    AT_OPERATION,
+    AT_VALUE,
+    Info,
+    OLD_VALUE,
+    PART_LOCAL,
+    PART_OPERAND,
+    PART_RESULT,
+    read_info,
+}
+use pkg.tir.exits.param_owned
+use pkg.tir.tag.{
+    BLOCK,
+    BOX,
+    BREAK,
+    CALL,
+    COERCE,
+    CONTINUE,
+    DROP,
+    FLAG_CLEAR,
+    FLAG_SET,
+    IF,
+    INTRINSIC,
+    I_EMPTY,
+    LOAN_END,
+    LOOP,
+    PRIM,
+    P_AND,
+    READ,
+    REF,
+    RELEASE,
+    RETAIN,
+    RETURN,
+    SCOPE,
+    STORE,
+    TAG_NAMES,
+}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+
+## What a callee does with the counts it is given and returns.
+@derive(Eq)
+pub enum Role:
+    ## Takes its arguments' counts and frees them; its result is new.
+    Takes
+    ## Uses its arguments; its result is new.
+    Uses
+    ## Its result is the first leaf its argument refers to, uncounted.
+    Lends
+
+## The program around a body.
+pub struct Setting:
+    pub roles: Map[u32, Role]
+    ## Per type its count of leaves, and where a value with a `Drop` of its
+    ## own lies in them; a type with neither row has no leaf.
+    pub leaves: Map[u32, usize]
+    pub hooks: Map[u32, List[(usize, usize)]] = {}
+    ## Per struct type its fields' types.
+    pub fields: Map[u32, List[u32]] = {}
+    ## The local whose reads pick a way.
+    pub conds: List[u32]
+    ## The counted parameters, and whether the instance owns them.
+    pub params: List[u32]
+    pub owns: bool
+
+# Leaves `from..to` of a local or a value (`BARE_LOCAL` set for a local),
+# and the type there.
+@derive(Eq)
+struct Spot:
+    root: u32
+    from: usize
+    to: usize
+    ty: u32
+
+# What an instruction gave: leaves, each an object or `NONE` for empty, a
+# reference, or a truth value.
+struct Value:
+    leaves: List[u32] = []
+    spot: Spot? = .None
+    truth: bool = false
+
+# How a block ends.
+@derive(Eq)
+enum End:
+    Falls
+    Leaves(label: u32)
+    Again(label: u32)
+    Returns
+
+struct Machine['a]:
+    b: &'a Body
+    on: &'a Setting
+    seed: u32
+    counts: List[i64] = []
+    locals: Map[u32, List[u32]] = {}
+    refs: Map[u32, Spot] = {}
+    flags: Map[u32, bool] = {}
+    values: Map[u32, Value] = {}
+    moved: Spot? = .None
+    steps: usize = 0
+    # The statements that counted or released an object, by row.
+    ran: Map[u32, bool] = {}
+
+## What a path did: its fault, if any, and the rows that counted or
+## released an object on it.
+pub struct Path:
+    pub fault: string?
+    pub ran: Map[u32, bool]
+    pub steps: usize
+
+## Runs `b` once, the way `seed` picks.
+pub fn run_path(b: &Body, on: &Setting, seed: u32) -> Path:
+    let mut m = Machine { b, on, seed }
+    let fault: string? = .None
+    match m.whole():
+        .Ok(_) => pass
+        .Err(what) => fault = .Some(what)
+    Path { fault, ran: m.ran, steps: m.steps }
+
+impl['a] Machine['a]:
+    fn whole(&mut self) -> Result[void, string]:
+        for l in 0..self.b.local_ty.len():
+            n := self.width(self.b.local_ty[l])
+            self.locals[u32(l)] = List::filled(n, NONE)
+        params := self.on.params.clone()
+        for l in &params:
+            given := self.fresh(self.b.local_ty[usize(*l)])
+            self.locals[*l] = given
+        end := self.block(self.b.sub_root[0])?
+        if end != .Falls && end != .Returns:
+            return .Err("the body leaves by no way out")
+        # What the caller still owns.
+        let mut owned: List[u32] = []
+        if !self.on.owns:
+            for k in 0..self.on.params.len():
+                owned.push(u32(k))
+        for k in 0..self.counts.len():
+            want := if owned.contains(&u32(k)): 1i64 else: 0
+            if self.counts[k] != want:
+                return .Err("object $k ends with ${self.counts[k]} counts, not $want")
+        .Ok(())
+
+    fn width(&self, ty: u32) -> usize:
+        self.on.leaves.get(&ty).copied().unwrap_or(0)
+
+    fn fresh(&mut self, ty: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        for _ in 0..self.width(ty):
+            out.push(u32(self.counts.len()))
+            self.counts.push(1)
+        out
+
+    fn live(&self, x: u32, leaves: &List[u32]) -> Result[void, string]:
+        for o in leaves:
+            if *o == NONE:
+                return .Err("%$x uses an empty value")
+            if self.counts[usize(*o)] <= 0:
+                return .Err("%$x uses freed object $o")
+        .Ok(())
+
+    fn retain(&mut self, x: u32, leaves: &List[u32]) -> Result[void, string]:
+        for o in leaves:
+            if *o == NONE:
+                continue
+            if self.counts[usize(*o)] <= 0:
+                return .Err("%$x counts freed object $o")
+            self.ran[x] = true
+            self.counts[usize(*o)] += 1
+        .Ok(())
+
+    fn release(&mut self, x: u32, leaves: &List[u32]) -> Result[void, string]:
+        for o in leaves:
+            if *o == NONE:
+                continue
+            if self.counts[usize(*o)] <= 0:
+                return .Err("%$x releases freed object $o")
+            self.ran[x] = true
+            self.counts[usize(*o)] -= 1
+        .Ok(())
+
+    # Leaves `leaves` of type `ty` are dropped: a hook in it runs, so what
+    # it runs on is whole.
+    fn hooks(&self, x: u32, ty: u32, leaves: &List[u32]) -> Result[void, string]:
+        let .Some(list) = self.on.hooks.get(&ty) else:
+            return .Ok(())
+        for (from, to) in list:
+            for k in from..to:
+                if leaves[k] == NONE:
+                    return .Err("%$x runs the hook of an empty value")
+        .Ok(())
+
+    fn leaves_at(&self, at: &Spot) -> List[u32]:
+        if at.root & BARE_LOCAL != 0:
+            return self.locals[&(at.root & ~BARE_LOCAL)].slice(at.from, at.to)
+        self.values[&at.root].leaves.slice(at.from, at.to)
+
+    fn put(&mut self, at: &Spot, leaves: &List[u32]) -> void:
+        if at.root & BARE_LOCAL != 0:
+            let mut all = self.locals[&(at.root & ~BARE_LOCAL)].clone()
+            for k in 0..leaves.len():
+                all[at.from + k] = leaves[k]
+            self.locals[at.root & ~BARE_LOCAL] = all
+            return
+        match self.values.get_mut(&at.root):
+            .Some(v) =>
+                for k in 0..leaves.len():
+                    v.leaves[at.from + k] = leaves[k]
+            .None => pass
+
+    fn spot(&self, x: u32, w: u32) -> Result[Spot, string]:
+        p := view(self.b, w)
+        let mut at = match p.root:
+            .Local(l) =>
+                ty := self.b.local_ty[usize(l)]
+                Spot { root: BARE_LOCAL | l, from: 0, to: self.width(ty), ty }
+            .Value(v) =>
+                ty := self.b.ty[usize(v)]
+                Spot { root: v, from: 0, to: self.width(ty), ty }
+            _ => return .Err("%$x names no local or value")
+        for k in p.from..p.to:
+            s := self.b.extra[k]
+            if s & PROJ_KIND == PROJ_DEREF:
+                let target: Spot? = if at.root & BARE_LOCAL != 0:
+                    self.refs.get(&(at.root & ~BARE_LOCAL)).copied()
+                else:
+                    self.values[&at.root].spot
+                match target:
+                    .Some(t) => at = t
+                    .None => return .Err("%$x follows no reference")
+                continue
+            if s & PROJ_KIND != PROJ_FIELD:
+                return .Err("%$x takes a payload")
+            let .Some(fields) = self.on.fields.get(&at.ty) else:
+                return .Err("%$x takes a field of type ${at.ty}")
+            for f in 0..usize(s & PROJ_INDEX):
+                at.from += self.width(fields[f])
+            at.ty = fields[usize(s & PROJ_INDEX)]
+            at.to = at.from + self.width(at.ty)
+        .Ok(at)
+
+    fn truth(&self, v: u32) -> bool:
+        if is_const(v):
+            return self.b.consts[usize(v & ~BARE_LOCAL)]._1 != 0
+        self.values[&v].truth
+
+    fn leaves_of(&self, v: u32) -> List[u32]:
+        if is_const(v): [] else: self.values[&v].leaves.clone()
+
+    # The next way a condition goes.
+    fn picks(&mut self) -> bool:
+        self.seed = self.seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223)
+        (self.seed >> 16) & 1 == 1
+
+    fn block(&mut self, blk: u32) -> Result[End, string]:
+        if blk == NONE:
+            return .Ok(.Falls)
+        list := self.b.record(self.b.a[usize(blk)])
+        for k in 0..list.len():
+            x := list[k]
+            # The counts of an operation run with it, not after it.
+            let mut bundle: List[(u32, Info)] = []
+            let j = k + 1
+            while j < list.len():
+                let .Some(info) = read_info(self.b, usize(list[j])) else:
+                    break
+                if self.b.a[usize(list[j])] != x:
+                    break
+                if info.at == AT_OPERATION:
+                    bundle.push((list[j], info))
+                j += 1
+            end := self.one(x, &bundle)?
+            if end != .Falls:
+                return .Ok(end)
+        .Ok(.Falls)
+
+    fn one(&mut self, x: u32, bundle: &List[(u32, Info)]) -> Result[End, string]:
+        self.steps += 1
+        if self.steps > 100_000:
+            return .Err("a path of 100,000 statements")
+        b := self.b
+        i := usize(x)
+        tag := b.tags[i]
+        a := b.a[i]
+        w := b.b[i]
+        ty := b.ty[i]
+        # What the operation counts of its operands.
+        for (row, info) in bundle:
+            if info.part == PART_OPERAND && b.tags[usize(row)] == RETAIN:
+                return .Err("%$row counts an operand")
+        if tag == RETAIN || tag == RELEASE:
+            self.count(x)?
+            return .Ok(.Falls)
+        if tag == BLOCK:
+            # The statement that owns it runs it.
+            return .Ok(.Falls)
+        if tag == IF:
+            arms := b.record(w)
+            end := self.block(arms[if self.truth(a): 0 else: 1])?
+            return .Ok(end)
+        if tag == LOOP:
+            while true:
+                match self.block(a)?:
+                    .Falls => pass
+                    .Leaves(l) =>
+                        if b.label_inst[usize(l)] == x:
+                            return .Ok(.Falls)
+                        return .Ok(.Leaves(l))
+                    .Again(l) =>
+                        if b.label_inst[usize(l)] != x:
+                            return .Ok(.Again(l))
+                    .Returns => return .Ok(.Returns)
+        if tag == SCOPE:
+            match self.block(a)?:
+                .Leaves(l) =>
+                    if b.label_inst[usize(l)] == x:
+                        return .Ok(.Falls)
+                    return .Ok(.Leaves(l))
+                end => return .Ok(end)
+        if tag == BREAK:
+            return .Ok(.Leaves(a))
+        if tag == CONTINUE:
+            return .Ok(.Again(a))
+        if tag == RETURN:
+            self.exits(x)?
+            return .Ok(.Returns)
+        if tag == DROP:
+            at := self.spot(x, a)?
+            leaves := self.leaves_at(&at)
+            self.hooks(x, at.ty, &leaves)?
+            self.release(x, &leaves)?
+            self.put(&at, &List::filled(leaves.len(), NONE))
+            return .Ok(.Falls)
+        if tag == FLAG_SET || tag == FLAG_CLEAR:
+            self.flags[w] = tag == FLAG_SET
+            return .Ok(.Falls)
+        if tag == STORE:
+            self.store(x, a, w, bundle)?
+            return .Ok(.Falls)
+        if tag == BOX:
+            # A new cell, whose one count is the local's: a local reference
+            # counts nothing. The cell of the round before goes; a
+            # parameter's takes the value that arrived.
+            if self.on.params.contains(&a):
+                return .Ok(.Falls)
+            at := self.spot(x, BARE_LOCAL | a)?
+            old := self.leaves_at(&at)
+            self.release(x, &old)?
+            self.put(&at, &List::filled(old.len(), NONE))
+            return .Ok(.Falls)
+        if tag == LOAN_END:
+            return .Ok(.Falls)
+        let mut out = Value {}
+        if tag == READ:
+            let .Local(l) = view(b, a).root else:
+                at := self.spot(x, a)?
+                out.leaves = self.leaves_at(&at)
+                out.spot = .None
+                if w == READ_MOVE:
+                    self.moved = .Some(at)
+                self.values[x] = out
+                return .Ok(.Falls)
+            if self.on.conds.contains(&l):
+                out.truth = self.picks()
+            else if self.flags.contains_key(&l):
+                out.truth = self.flags[&l]
+            else:
+                at := self.spot(x, a)?
+                out.leaves = self.leaves_at(&at)
+                if view(b, a).whole():
+                    out.spot = self.refs.get(&l).copied()
+                if w == READ_MOVE:
+                    self.moved = .Some(at)
+        else if tag == REF:
+            out.spot = .Some(self.spot(x, a)?)
+        else if tag == COERCE:
+            out = Value { leaves: self.leaves_of(a) }
+            if !is_const(a):
+                out.spot = self.values[&a].spot
+        else if tag == CALL:
+            out.leaves = self.call(x, ty)?
+        else if tag == PRIM && a == P_AND:
+            args := b.record(w)
+            out.truth = self.truth(args[0]) && self.truth(args[1])
+        else if tag == INTRINSIC && a == I_EMPTY:
+            match replace(&mut self.moved, .None):
+                .Some(at) => self.put(&at, &List::filled(at.to - at.from, NONE))
+                .None => return .Err("%$x empties no move")
+        else if param_owned(b, x).is_some():
+            out.truth = self.on.owns
+        else:
+            return .Err("%$x is a ${TAG_NAMES[usize(tag)]}, which the machine does not run")
+        self.values[x] = out
+        .Ok(.Falls)
+
+    # The way out that `Return` `x` takes: its chain, each node once.
+    fn exits(&mut self, x: u32) -> Result[void, string]:
+        let node = NONE
+        for (at, n) in &self.b.exits:
+            if at == x:
+                node = n
+        while node != NONE:
+            let (_, blk, next) = self.b.exit_tree[usize(node)]
+            _ := self.block(blk)?
+            node = next
+        .Ok(())
+
+    fn store(&mut self, x: u32, a: u32, v: u32, bundle: &List[(u32, Info)]) -> Result[void, string]:
+        leaves := self.leaves_of(v)
+        match view(self.b, a).root:
+            .Local(l) =>
+                if !is_const(v):
+                    match self.values[&v].spot:
+                        .Some(at) =>
+                            if view(self.b, a).whole():
+                                self.refs[l] = at
+                        .None => pass
+                    if param_owned(self.b, v).is_some() || self.flags.contains_key(&l):
+                        self.flags[l] = self.values[&v].truth
+            _ => pass
+        if is_const(v) && self.width(self.b.consts[usize(v & ~BARE_LOCAL)]._0) == 0:
+            match view(self.b, a).root:
+                .Local(l) => self.flags[l] = self.truth(v)
+                _ => pass
+            return .Ok(())
+        at := self.spot(x, a)?
+        if at.to == at.from:
+            return .Ok(())
+        old := self.leaves_at(&at)
+        self.put(&at, &leaves)
+        for (row, info) in bundle:
+            if self.b.tags[usize(row)] == RELEASE && info == OLD_VALUE:
+                self.hooks(x, at.ty, &old)?
+                self.release(row, &old)?
+        .Ok(())
+
+    # A count that stands alone, at a value or where the body begins.
+    fn count(&mut self, x: u32) -> Result[void, string]:
+        i := usize(x)
+        let .Some(info) = read_info(self.b, i) else:
+            return .Err("%$x has no count record")
+        if info.at == AT_OPERATION:
+            return .Ok(())
+        # A copy of a parameter that arrives lent.
+        if info.at == AT_ENTRY && self.on.owns:
+            return .Ok(())
+        let mut leaves: List[u32] = []
+        if info.part == PART_LOCAL && info.at == AT_ENTRY:
+            leaves = self.locals[&info.index].clone()
+        else if info.part == PART_RESULT && info.at == AT_VALUE:
+            leaves = self.leaves_of(self.b.a[i])
+        else:
+            return .Err("%$x counts part ${info.part} at ${info.at}")
+        if self.b.tags[i] == RETAIN: self.retain(x, &leaves) else: self.release(x, &leaves)
+
+    fn call(&mut self, x: u32, ty: u32) -> Result[List[u32], string]:
+        let def = NONE
+        match self.b.callee(usize(x)):
+            .Some(.Item(d, _)) => def = d
+            _ => pass
+        role := self.on.roles.get(&def).copied().unwrap_or(.Uses)
+        args := self.b.call_args(usize(x))
+        for v in &args:
+            leaves := self.leaves_of(*v)
+            self.live(x, &leaves)?
+            if !is_const(*v):
+                match self.values[v].spot:
+                    .Some(at) =>
+                        leaves := self.leaves_at(&at)
+                        self.live(x, &leaves)?
+                    .None => pass
+            if role == .Takes:
+                self.release(x, &leaves)?
+        if role != .Lends:
+            return .Ok(self.fresh(ty))
+        let .Some(at) = self.values[&args[0]].spot else:
+            return .Err("%$x lends of no reference")
+        .Ok(self.leaves_at(&at).slice(0, self.width(ty)))
