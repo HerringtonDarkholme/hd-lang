@@ -17,6 +17,7 @@ use pkg.check.report.{
     stops,
 }
 use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.bounds.CHOICE_BUILTIN
 use pkg.check.lends.Lent
 use pkg.check.unknown.unknown_in_literal
 use pkg.resolve.src.Span
@@ -547,6 +548,9 @@ pub fn settle_writes(ck: &mut Ck) -> Result[void, Declined]:
         let .Some((choice, value)) = ck.m.bounds.choice(ck.b.body.extra[at + 3], w.trait_) else:
             of := ck.b.body.extra[at + 3]
             unshown(ck, of, w.written, usize(ck.b.body.syn[usize(w.call)]))?
+            # The rows of the module decide it, and no pass over this body
+            # looks for the implementation before them.
+            ck.b.body.extra[at + 5] = CHOICE_BUILTIN
             continue
         ck.b.body.extra[at + 5] = choice
         ck.b.body.extra[at + 6] = value

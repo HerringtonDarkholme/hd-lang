@@ -693,7 +693,7 @@ impl Calls:
             function := b.ty[usize(b.a[i])]
             return .Ok(.Some(shared(self.of_value(ls, b, i, function)?)))
         let .Some(callee) = b.callee(i) else:
-            return .Err("callee")
+            return .Err("ruled out: callee (name resolution gives each one it names)")
         let mut shape: List[u32] = []
         if self.plain_call(i):
             shape = call_shape(b, i, &callee, &args, ret)
@@ -712,7 +712,7 @@ impl Calls:
             function := engine_type(ls, b, i)
             return .Ok(.Some(shared(self.of_value(ls, b, i, function)?)))
         let .Some(known) = self.called(ls, item, ret) else:
-            return .Err("callee")
+            return .Err("ruled out: callee (name resolution gives each one it names)")
         let mut out = self.mapped(ls, b, i, &known.dep, &by, (def, .Some(known)), links)?
         self.bound_links(ls, &callee, item, &*known.sig, targs, &mut out.links)
         # A call through a bound passes at the trait's lifetimes the ones the
@@ -815,7 +815,7 @@ impl Calls:
             .Some(bound) => bound.ty
             .None => ls.u.names.pool.fn_view(own)
         let .Some(dep) = dep_of_fn(ls, function) else:
-            return .Err("call of a value that is no function")
+            return .Err("ruled out: call of a value that is no function (checked before)")
         by := Through { trait_def: NONE }
         let mut out = self.mapped(ls, b, i, &dep, &by, (NONE, .None), [])?
         out.links.extend(self.values.links(i, &inputs_of(ls, &dep)))
@@ -1065,7 +1065,7 @@ impl Calls:
             by.slots[*at] = ids
         by.lives = u32(vars.len())
         let .Some(found) = all_ask(ls, &mut self.prover, bounds, &by) else:
-            return .Err("unproved bound: a proof of a template's member")
+            return .Err("ruled out: proof of a bound by what no unit has (the solver reads each one)")
         for k in found:
             _ := out.insert(if k < by.lives: vars[usize(k)] else: .Life(k - by.lives))
         .Ok(out)
@@ -1084,9 +1084,9 @@ impl Calls:
                 by.trait_def = trait_def
                 if choice == CHOICE_IMPL:
                     let .Some(imp) = ls.u.item(value) else:
-                        return .Err("implementation")
+                        return .Err("ruled out: implementation that is none (the choice names one)")
                     let .Impl(data) = &imp.data else:
-                        return .Err("implementation")
+                        return .Err("ruled out: implementation that is none (the choice names one)")
                     key := (value, self_ty, targs)
                     known := match self.known.headers.get(&key):
                         .Some(known) => *known

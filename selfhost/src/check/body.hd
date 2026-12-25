@@ -5457,10 +5457,13 @@ impl Ck:
             .Prim(p) => .Prim(p)
             .Param => return family_method(self, solved, sym)
             .Any =>
-                match self.names.pool.get(solved):
-                    # A closure's own type has the methods of its traits.
-                    .Closure(_, _, _, _, _, _) => return .Ok(.None)
-                    _ => return .Err(not_known(self, solved, "receiver", self.at))
+                # A closure's own type has the methods of its traits.
+                own := match self.names.pool.get(solved):
+                    .Closure(_, _, _, _, _, _) => true
+                    _ => solved == NEVER
+                if own:
+                    return .Ok(.None)
+                return .Err(not_known(self, solved, "receiver", self.at))
             # Only a nominal type is the target of an implementation without
             # a trait (`trait.own.inherent.target-forms`).
             _ => return .Ok(.None)
@@ -6356,7 +6359,10 @@ impl Ck:
             .Some(to) if written.is_empty() => self.conversion(to, args, n)
             .Some(_) => .Err("ruled out: callee (name resolution gives each one it names)")
             .None =>
-                match self.gn.ty_named(self.sym(name)):
+                # `Self` builds its type as the type's own name does
+                # (`names.self-type.impl`).
+                named := if text == "Self": self.self_ty else: self.gn.ty_named(self.sym(name))
+                match named:
                     .Some(to) => self.type_call(to, args, n, want)
                     # The arguments of a call of nothing are not checked.
                     .None => unknown_name(self, text, path, .Call)

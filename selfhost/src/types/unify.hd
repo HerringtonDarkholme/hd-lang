@@ -57,13 +57,13 @@ pub fn literal_default(kind: u8) -> u32?:
     .None
 
 # Sharing a right-hand side does not erase each equation's literal class.
-# Poison and never accept otherwise disjoint kinds.
+# Poison accepts otherwise disjoint kinds. `never` has no value, a literal's
+# neither (`types.never.assignable`).
 fn accepts_kind(pool: &Pool, kind: u8, t: u32) -> bool:
     if kind == GENERAL:
         return true
     match pool.get(t):
         .Poison => true
-        .Never => true
         .Prim(p) =>
             if kind == FLOAT_LIT: is_float(p) else: is_integer(p)
         _ => false
