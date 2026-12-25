@@ -41,7 +41,7 @@ pub fn element_store(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
     done := if ck.src.kind(lhs) == INDEX_EXPR: whole(ck, s, lhs, rhs) else: part(ck, s, lhs, rhs)
     # One that is left would answer for its node when that is checked again.
     if done.is_ok() && ck.parked.len() > from:
-        return .Err("operand of a place not used")
+        return .Err("ruled out: operand of a place not used (checked before)")
     done
 
 # A store to a field of an element, or to what an element refers to: the
@@ -64,7 +64,7 @@ fn no_place(ck: &mut Ck, rhs: usize) -> Result[u32, Declined]:
 fn whole(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
     kids := ck.parts(lhs)
     if kids.len() != 2:
-        return .Err("index of several keys")
+        return .Err("ruled out: index of several keys (the parser builds no other)")
     let (base, key) = (kids[0], kids[1])
     let .At(found, _) = reach(ck, base, .Write)? else:
         _ := ck.expr(key, .None)?
@@ -201,7 +201,7 @@ fn reach(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Reached, Declined]:
         if kind == FIELD_EXPR || kind == INDEX_EXPR:
             kids := ck.parts(at)
             if kind == INDEX_EXPR && kids.len() != 2:
-                return .Err("index of several keys")
+                return .Err("ruled out: index of several keys (the parser builds no other)")
             # A member of a type is a value, and one of a module a name.
             if kind == FIELD_EXPR && ck.names_part(kids[0])?:
                 break

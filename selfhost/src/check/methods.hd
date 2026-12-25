@@ -4,7 +4,7 @@
 ## Cost: one solve for each trait in scope that declares the name.
 use std.collections.Set
 use pkg.check.body.{ABSENT, Ck, Declined, Member}
-use pkg.check.goals.{judge, trait_vars}
+use pkg.check.goals.{UNPROVED, judge, trait_vars}
 use pkg.check.misuse.lookable
 use pkg.check.report.{REPORTED, report, shown}
 use pkg.syntax.kind.PATH_EXPR
@@ -35,14 +35,16 @@ pub fn sole_trait(
     let one: (u32, u32)? = .None
     for (trait_, def) in found:
         let .Some(vars) = trait_vars(ck, trait_) else:
-            return .Err("trait in scope that cannot be read")
+            return .Err(
+                "ruled out: trait in scope that cannot be read (name resolution gives each one it names)",
+            )
         args := ck.names.pool.list(&vars)
         match judge(ck, TraitRef { trait_, self_ty: t, args })?:
             .Fails(_, _) => continue
             .Waits(_) => depends = true
             .Proves(p) =>
                 depends = depends || p.learned.iter().any(fn(l): open.contains(&l._0))
-            _ => return .Err("method several traits declare")
+            _ => return .Err(UNPROVED)
         match one:
             .Some(_) if depends => return .Err(undecided(ck, &open, name, n))
             .Some((first, _)) => return .Err(ambiguous(ck, t, &[first, trait_], name, n)?)
@@ -131,10 +133,12 @@ pub fn family_method(ck: &mut Ck, t: u32, sym: u32) -> Result[Member?, Declined]
     for p in [I32, U32, F64]:
         head := HeadKey.Prim(p)
         if !ck.m.u.reads_inherent(head):
-            return .Err("type whose methods cannot be read")
+            return .Err(
+                "ruled out: type whose methods cannot be read (name resolution gives each one it names)",
+            )
         for (block, method) in ck.m.u.inherent_named(head, sym):
             let .Impl(data) = &block.data else:
-                return .Err("callee")
+                return .Err("ruled out: callee (name resolution gives each one it names)")
             let .Param(_, _) = ck.names.pool.get(data.self_ty) else:
                 continue
             if one.as_ref().is_some_and(fn(m): m.def == method):
@@ -146,7 +150,7 @@ pub fn family_method(ck: &mut Ck, t: u32, sym: u32) -> Result[Member?, Declined]
             if !holds:
                 continue
             if one.is_some():
-                return .Err("several methods of one name")
+                return .Err("ruled out: several methods of one name (checked before)")
             one = .Some(Member { def: method, owner: block.def, owner_args: [t] })
     .Ok(one)
 

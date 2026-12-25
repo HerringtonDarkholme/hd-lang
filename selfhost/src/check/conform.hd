@@ -270,7 +270,9 @@ fn differs(
 # trait's method of the name `name`. `got` has its types as `differs` reads
 # them.
 fn fit(u: *mut Unit, block: &Item, def: u32, name: u32, sig: &FnSig, got: &List[u32]) -> Fit:
-    unread := Fit.Unsure("method of an unread trait")
+    unread := Fit.Unsure(
+        "ruled out: method of an unread trait (name resolution gives each one it names)",
+    )
     let .Impl(data) = &block.data else:
         return .Same
     if data.trait_def == NONE || (data.kind != WRITTEN && data.kind != DELEGATED):
@@ -348,7 +350,7 @@ pub fn check_method(h: &mut Heads, src: &Src, node: usize, it: &Item) -> void:
         .Borrows =>
             message := "`$name` differs from the trait's declaration: its result borrows from other parameters"
             h.report(0, code, message)
-        .Unsure(why) => h.leave("$code: $why")
+        .Unsure(why) => h.leave(why)
 
 # What to write instead, where the difference `why` has a known cause.
 fn difference_note(h: &mut Heads, data: &ImplData, sig: &FnSig, name: u32, why: string) -> string:

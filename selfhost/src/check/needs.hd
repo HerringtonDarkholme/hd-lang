@@ -29,8 +29,9 @@ use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_TRAIT_VALUE}
 use pkg.check.apart.apart
 use pkg.check.deps.escape.{IN_COUNTED, IN_COUNTED_SELF}
 use pkg.check.escapes.{counted as counted_escape, escaping}
-use pkg.check.goals.{PENDING, choose, judge, trait_vars, unmet}
+use pkg.check.goals.{PENDING, UNPROVED, choose, judge, trait_vars, unmet}
 use pkg.check.repair.writable_dyn
+use pkg.check.results.unlike_pair
 use pkg.check.report.{
     Owing,
     REFUSED,
@@ -334,7 +335,7 @@ pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
         if spoiled(ck, *key):
             continue
         if ck.names.pool.trait_value(*key).is_none():
-            return .Err("key that names no trait ${shown(ck, *key)}")
+            return .Err("ruled out: key that names no trait ${shown(ck, *key)} (checked before)")
         require_key(ck, *key, n)?
     for p in &d.params:
         match ck.m.pending.edge(p):
@@ -343,7 +344,7 @@ pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
                 continue
             .None => pass
         if !owns(ck, p.owner):
-            return .Err("row of an uninstantiated callee")
+            return .Err("ruled out: row of an uninstantiated callee (checked before)")
         require_param(ck, p, n)?
     .Ok(())
 
@@ -356,7 +357,7 @@ pub fn key_among(ck: &mut Ck, keys: &List[u32], want: u32) -> Result[bool, Decli
     if supplies(ck, row, want) || spoiled(ck, want):
         return .Ok(true)
     let .Some((def, _)) = ck.names.pool.trait_value(want) else:
-        return .Err("key that names no trait")
+        return .Err("ruled out: key that names no trait (checked before)")
     let same: u32? = .None
     for k in keys:
         if ck.names.pool.trait_value(*k).is_some_and(fn(t: (u32, u32)): t._0 == def):
@@ -446,7 +447,8 @@ pub fn fit_row(
             continue
         if !key_among(ck, &known, *k)?:
             if open.is_empty() && open_key(ck, *k, &known):
-                return .Err("requirement of a function value")
+                ck.m.bounds.open_at = .Some(n)
+                return .Err(UNPROVED)
             beyond.push(*k)
     let mut params: List[RowParam] = []
     for p in &g.params:
@@ -472,18 +474,17 @@ pub fn fit_row(
 ## Whether the row patterns of a function's parameters each have one solution
 ## (`req.row.least.ambiguous`, `Ck::check_row_patterns`).
 pub fn one_solution(pool: &Pool, sig: &FnSig) -> bool:
-    ambiguous_patterns(pool, sig, false).is_empty()
+    ambiguous_patterns(pool, sig).is_empty()
 
 ## The parameters of `sig` whose type holds a row pattern that lists two or
 ## more row parameters which no other pattern fixes
 ## (`req.row.least.ambiguous`), in order. A pattern that lists one parameter
-## not fixed yet fixes it (`req.row.least.fixed`). `deep` reads each part of
-## a parameter's type, and otherwise the type itself is read alone, as Rust
-## hd does.
+## not fixed yet fixes it (`req.row.least.fixed`). Each part of a parameter's
+## type is read.
 ##
 ## Cost: a visit to each distinct part of each parameter's type, and two to
 ## each row parameter that a pattern lists.
-pub fn ambiguous_patterns(pool: &Pool, sig: &FnSig, deep: bool) -> List[usize]:
+pub fn ambiguous_patterns(pool: &Pool, sig: &FnSig) -> List[usize]:
     # Each pattern: the parameter that holds it, and what it lists.
     let mut patterns: List[(usize, List[RowParam])] = []
     for k in 0..sig.params.len():
@@ -506,8 +507,7 @@ pub fn ambiguous_patterns(pool: &Pool, sig: &FnSig, deep: bool) -> List[usize]:
                 listed := pool.row_data(r).params
                 if !listed.is_empty():
                     patterns.push((k, listed))
-            if deep:
-                pool.children(t, &mut work)
+            pool.children(t, &mut work)
     if patterns.is_empty():
         return []
     # The patterns that list each row parameter, and how many of its own each
@@ -630,7 +630,7 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
         else:
             ck.uses.waits.push((e, ck.rows[k].row, ck.syn(n), k > 0))
         return .Ok(())
-    .Err("call without a row")
+    .Err("ruled out: call without a row (checked before)")
 
 ## The least row of the function `def`, which writes none, when it and each
 ## one its row depends on are checked (`results::row_now`). Cost: the edges
@@ -804,7 +804,7 @@ fn solved_row(ck: &mut Ck, row: u32) -> Result[u32, Declined]:
     z := ck.zonk(t)?
     match ck.names.pool.get(z):
         .Row(solved) => .Ok(solved)
-        _ => .Err("row that is no row")
+        _ => .Err("ruled out: row that is no row (checked before)")
 
 fn solved_list(ck: &mut Ck, list: u32) -> Result[u32, Declined]:
     if list == EMPTY_LIST:
@@ -830,14 +830,19 @@ fn still_lacking(
             put_type(pool, x.t, held),
             put_type(pool, x.bound, held),
         ) else:
-            return .Err("callee left to Rust")
+            return .Err(
+                "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
+            )
         let .Some((trait_, args)) = pool.trait_value(bound) else:
             continue
         move_to(m, usize(x.node))
         match m.bounds.judge(TraitRef { trait_, self_ty, args }):
             .Fails(_, _) => out.push(x.clone())
             # Its instructions lack the proof.
-            _ => return .Err("unproved bound")
+            _ =>
+                return .Err(
+                    "ruled out: unproved bound (an error of a body it reads, which has its own)",
+                )
     .Ok(out)
 
 ## Finds the rows that the module's functions omit, once every body is
@@ -852,7 +857,6 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     let mut uses: List[Uses] = []
     let mut at: List[usize] = []
     let mut seen: Set[u32] = Set::new()
-    # The other body of each `@cfg` pair that writes no row.
     let mut others: List[usize] = []
     for i in 0..out.len():
         # One with an error has the row of what it used before that.
@@ -897,17 +901,23 @@ fn hold(
     u := &mut *m.u
     keys := &mut *m.keys
     let failed = false
-    # A pair has one signature (`annot.cfg.signature`): the row of its first
-    # body, which the other's needs are held to.
+    # A pair has one signature (`annot.cfg.signature`), so its bodies need the
+    # same row. An error of a body's own comes before a difference it makes.
     for i in others:
         c := &mut out[*i]
         row := rows[&c.def]
         c.row = row
-        let mut needs = [u.names.pool.row(&c.uses.used)]
+        let mut need = c.uses.used.clone()
         for (e, _) in &c.uses.edges:
-            needs.push(through(u, keys, &e, rows.get(&e.callee).copied().unwrap_or(EMPTY_ROW)))
-        if needs.iter().any(fn(r): !keys.entails(u, row, *(*r))):
-            c.body = .Err("configured pair whose bodies need different rows")
+            of := rows.get(&e.callee).copied().unwrap_or(EMPTY_ROW)
+            more := through(u, keys, &e, of)
+            part := u.names.pool.row_data(more)
+            need.keys.extend(part.keys)
+            need.params.extend(part.params)
+        whole := u.names.pool.row(&need)
+        if c.body.is_ok() && !(keys.entails(u, row, whole) && keys.entails(u, whole, row)):
+            c.body = .Err(REFUSED)
+            c.refusal = Refusal { rows: [unlike_pair(src.span(c.node))] }
             failed = true
     for i in 0..out.len():
         c := &mut out[i]
@@ -917,20 +927,25 @@ fn hold(
                     .Some(rows) => c.refusal.rows = rows
                     .None =>
                         c.refusal = Refusal {}
-                        c.body = .Err("callee left to Rust")
+                        c.body = .Err(
+                            "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
+                        )
                         failed = true
             continue
         let mut said = Diags::new()
         for n in endless.get(&i).map(fn(l): l.clone()).unwrap_or([]):
             said.error("instantiation-too-deep", src.span(usize(n)), KEY_TOO_DEEP)
         let why: string? = .None
+        let excused = false
         for (got, want, n, place) in &c.uses.fits:
             pool := &mut u.names.pool
             let (.Some(need), .Some(row)) = (
                 put_row(pool, got, held),
                 put_row(pool, want, held),
             ) else:
-                why = .Some("callee left to Rust")
+                why = .Some(
+                    "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
+                )
                 break
             for what in unsupplied(u, keys, row, need).get(0):
                 said.error("type-mismatch", src.span(usize(n)), unfit(place, what))
@@ -944,11 +959,15 @@ fn hold(
         let mut asking: Set[u32] = Set::new()
         for (e, default, n) in &c.uses.defaults:
             let .Some(callee) = m.pending.local(e.callee).or(rows.get(&e.callee).copied()) else:
-                why = .Some("callee left to Rust")
+                why = .Some(
+                    "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
+                )
                 break
             pool := &mut u.names.pool
             let .Some(whole) = put_row(pool, m.pending.at_args(pool, &e, callee), held) else:
-                why = .Some("callee left to Rust")
+                why = .Some(
+                    "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
+                )
                 break
             need := keys.less(u, whole, e.minus)
             if !keys.entails(u, EMPTY_ROW, need) && asking.insert(default):
@@ -958,7 +977,9 @@ fn hold(
             for (a, b) in &s.rows:
                 pool := &mut u.names.pool
                 let (.Some(x), .Some(y)) = (put_row(pool, a, held), put_row(pool, b, held)) else:
-                    why = .Some("callee left to Rust")
+                    why = .Some(
+                        "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
+                    )
                     break
                 equal = equal && keys.entails(u, x, y) && keys.entails(u, y, x)
             if equal:
@@ -973,14 +994,18 @@ fn hold(
             )
         for (e, row, n, closure) in &c.uses.waits:
             let .Some(callee) = m.pending.local(e.callee).or(rows.get(&e.callee).copied()) else:
-                why = .Some("callee left to Rust")
+                why = .Some(
+                    "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
+                )
                 break
             pool := &mut u.names.pool
             let (.Some(whole), .Some(row)) = (
                 put_row(pool, m.pending.at_args(pool, &e, callee), held),
                 put_row(pool, row, held),
             ) else:
-                why = .Some("callee left to Rust")
+                why = .Some(
+                    "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
+                )
                 break
             need := keys.less(u, whole, e.minus)
             if keys.entails(u, row, need):
@@ -989,7 +1014,8 @@ fn hold(
                 for what in unsupplied(u, keys, row, need):
                     said.error("missing-requirement", src.span(usize(n)), unbound(what))
             else if c.uses.node != NONE && unresolved_entry(u.names, src, usize(c.uses.node), row):
-                why = .Some("missing-requirement: row with an unresolved name")
+                # The row's own error is its declaration's.
+                excused = true
             else:
                 lacking(u, keys, src, &mut said, (c.uses.node, usize(n), closure), row, need)
         if said.len() != 0:
@@ -997,12 +1023,19 @@ fn hold(
             c.body = .Err(REFUSED)
             match named_rows(u.names, said.rows, held):
                 .Some(rows) => c.refusal = Refusal { rows }
-                .None => c.body = .Err("callee left to Rust")
+                .None =>
+                    c.body = .Err(
+                        "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
+                    )
             failed = true
             continue
         match why:
             .Some(w) =>
                 c.body = .Err(w)
+                failed = true
+            .None if excused =>
+                c.body = .Err(REFUSED)
+                c.refusal = Refusal { cause: .Some(c.def) }
                 failed = true
             .None => pass
     fill(m, out, held)
@@ -1062,7 +1095,9 @@ fn fill(m: *Module, out: &mut List[Checked], found: *List[u32]) -> void:
                     b.const_values[k]._1 = put(pool, b.const_values[k]._1)
             .Err(_) => pass
         if *left:
-            c.body = .Err("callee left to Rust")
+            c.body = .Err(
+                "ruled out: callee left to Rust (an error of a body it reads, which has its own)",
+            )
     for c in &mut *out:
         adapted := match &mut c.body:
             .Ok(b) => adapt_body(&mut *m.u, &mut *m.keys, b)
@@ -1130,7 +1165,7 @@ pub fn key_node(ck: &mut Ck, n: usize) -> Result[(u32, u32), Declined]:
             meet_declared(ck)
         return .Err(REPORTED)
     let .Some((def, _)) = ck.names.pool.trait_value(found) else:
-        return .Err("key that names no trait")
+        return .Err("ruled out: key that names no trait (checked before)")
     .Ok((found, def))
 
 ## Whether a trait, or one of its supertraits, has a method that changes
@@ -1287,7 +1322,7 @@ fn provider_get(ck: &mut Ck, kn: usize, n: usize, counted: bool) -> Result[Value
     require_key(ck, key, n)?
     supplier := selected(ck, key)
     let .Some((of, _)) = ck.names.pool.trait_value(supplier) else:
-        return .Err("key that names no trait")
+        return .Err("ruled out: key that names no trait (checked before)")
     syn := ck.syn(n)
     at := ck.b.record(&[supplier])
     pt := provider_ty(ck, key, def, counted)
@@ -1305,7 +1340,7 @@ fn with_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
         report(ck, "missing-requirement", n, at_top("this enters a provider scope"))
     parts := ck.parts(n)
     if parts.len() != 2:
-        return .Err("form of a provider block")
+        return .Err("ruled out: form of a provider block (the parser builds no other)")
     if ck.rows.last().is_some_and(fn(f): f.default):
         # `fn.default.requirement-free.syntax`
         missing(ck, "a provider scope", n)?
@@ -1492,7 +1527,7 @@ pub fn dyn_ref(ck: &mut Ck, src: u32, src_ty: u32, tv: u32, to: u32, kind: u32, 
 # (`trait.dyn.ref.convert.impl`).
 fn binds_as(ck: &mut Ck, s: u32, tv: u32, n: usize) -> Result[bool, Declined]:
     let .TraitValue(trait_, args, bindings) = ck.names.pool.get(tv) else:
-        return .Err("trait value")
+        return .Err("ruled out: trait value (checked before)")
     # A literal in `s` may still take the type that a binding needs.
     if bindings.is_empty() || ck.names.pool.has_infer(s):
         return .Ok(true)
@@ -1529,7 +1564,7 @@ pub fn converted(ck: &mut Ck, v: Value, into0: u32, n: usize) -> Result[u32, Dec
                 v
             else:
                 let .Ref(_, mutable, _) = ck.names.pool.get(into) else:
-                    return .Err("propagation that converts the error")
+                    return .Err("ruled out: propagation that converts the error (checked before)")
                 spot := ck.hold(r, from, ck.syn(at))
                 held := ck.names.pool.reference(from, mutable, true)
                 (ck.make_ref(&spot, mutable, true, ck.syn(at)), held)
@@ -1580,7 +1615,7 @@ pub fn as_dyn(
         ck.names.pool.get(got0),
         ck.names.pool.get(to),
     ) else:
-        return .Err("value where a trait value reference goes")
+        return .Err("ruled out: value where a trait value reference goes (checked before)")
     behind := ck.infer.resolve(&mut ck.names.pool, inner0)
     if (
         ck.names.pool.trait_value(behind).is_none()
@@ -1722,7 +1757,9 @@ fn members(ck: &mut Ck, t: u32, sym: u32) -> Result[List[(u32, u32, u32)], Decli
         let .Some((def, args)) = ck.names.pool.trait_value(of) else:
             continue
         let .Some(item) = ck.m.u.item(def) else:
-            return .Err("trait that cannot be read")
+            return .Err(
+                "ruled out: trait that cannot be read (name resolution gives each one it names)",
+            )
         let .Trait(data) = &item.data else:
             continue
         for (name, method) in &data.methods:
@@ -1764,9 +1801,9 @@ pub fn dyn_method(
             return .Err(ambiguous(ck, t, &[def, other], sym, n)?)
     several := found.len() > 1
     let .Some(item) = ck.m.u.item(method) else:
-        return .Err("callee")
+        return .Err("ruled out: callee (name resolution gives each one it names)")
     let .Method(_, sig, _, _) = &item.data else:
-        return .Err("callee")
+        return .Err("ruled out: callee (name resolution gives each one it names)")
     if unavailable(ck, sym, sig, n):
         return .Err(REPORTED)
     pool := &ck.names.pool
@@ -2127,3 +2164,24 @@ fn any[T](s: &dyn Src[T]) -> T: s.get()
             ("fn f(b: &dyn Both) -> u8:\n    x := any(b)\n    x", "13 type-mismatch"),
         ]:
             assert_equal(told([], "$head$body\n"), says, reason=body)
+
+    it("gives the two bodies of a `@cfg` pair one row"):
+        # annot.cfg.signature
+        head := "trait L:\n    fn l(&self) -> i32\n\n"
+        for (one, other, says) in [
+            ("1", "2", ""),
+            ("\$.use(L).l()", "\$.use(L).l() + 1", ""),
+            ("\$.use(L).l()", "1", "8 invalid-cfg-declaration"),
+            ("1", "\$.use(L).l()", "8 invalid-cfg-declaration"),
+        ]:
+            pair := "@cfg(.Debug)\nfn f():\n    $one\n\n@cfg(.Release)\nfn f():\n    $other\n"
+            assert_equal(told([], "$head$pair"), says, reason="$one, $other")
+        # `annot.cfg.checked`: of a pair that writes no result, both.
+        for (one, other, says) in [
+            ("1", "true", "5 invalid-cfg-declaration"),
+            ("1", "x", "7 unknown-name"),
+            ("x", "1", "3 unknown-name"),
+            ("1", "if false: g() else: 2", "6 recursive-function-needs-result-type"),
+        ]:
+            pair := "@cfg(.Debug)\nfn f():\n    $one\n\n@cfg(.Release)\nfn f():\n    $other\n\nfn g(): f()\n"
+            assert_equal(told([], pair), says, reason="$one, $other")

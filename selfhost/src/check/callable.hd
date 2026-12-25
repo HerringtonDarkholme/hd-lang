@@ -34,7 +34,7 @@ use pkg.types.unify.GENERAL
 fn callable(ck: &mut Ck, t: u32, name: string) -> Result[bool, Declined]:
     trait_ := ck.names.item("std.ops", name)
     let .Some(arity) = ck.m.u.item(trait_).map(fn(it): it.generics.len()) else:
-        return .Err("call of a value that is no function")
+        return .Err("ruled out: call of a value that is no function (std declares it)")
     vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
     goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&vars) }
     match judge(ck, goal)?:
@@ -84,7 +84,7 @@ fn no_place(ck: &mut Ck, lhs: usize) -> Result[u32, Declined]:
 fn changed(ck: &mut Ck, callee: usize, op: Value?, t: u32) -> Result[u32?, Declined]:
     let .Some((v, vt)) = op else:
         let .Place(p) = ck.place_for(callee, .None, .Mut)? else:
-            return .Err("receiver place")
+            return .Err("ruled out: receiver place (checked before)")
         if !place_writable(ck, &p, .Receiver("update"), callee):
             return .Ok(.None)
         return .Ok(.Some(ck.make_ref(&p, true, false, ck.syn(callee))))
@@ -151,7 +151,7 @@ pub fn call_place(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, 
         return .Ok(VOID)
     ops := (ck.names.item("std.ops", "Apply"), ck.names.item("std.ops", "Update"))
     if ck.m.u.item(ops._0).is_none() || ck.m.u.item(ops._1).is_none():
-        return .Err("assignment to a call")
+        return .Err("ruled out: assignment to a call (std declares it)")
     let (v, vt) = if !compound:
         ck.expr(rhs, .None)?
     else:

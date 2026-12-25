@@ -166,10 +166,11 @@ fn holds(src: &Src, n: usize, kind: u16) -> bool:
 pub fn global_read(ck: &Ck, top: &TopLevel, name: string) -> Result[(u32, u32)?, Declined]:
     match top.globals.get(&name):
         .Some(g) if g.stmt < top.stmt => .Ok(.Some((g.def, g.ty)))
-        .Some(_) => .Err("binding of this statement")
+        .Some(_) => .Err("ruled out: binding of this statement (checked before)")
         # Its own statement does not see it (`names.scope.not-in-initializer`).
         .None if ck.m.tops.get(&name) == .Some(&top.at) => .Ok(.None)
-        .None if ck.m.tops.contains_key(&name) => .Err("binding further down")
+        .None if ck.m.tops.contains_key(&name) =>
+            .Err("ruled out: binding further down (checked before)")
         .None => .Ok(.None)
 
 # Reports the type `t` of a top-level binding, written at `n`, that holds a
@@ -224,7 +225,7 @@ pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
         _ := ck.expr(rhs, .None)?
         return .Ok(VOID)
     let .Some((def, ty)) = ck.global(name)? else:
-        return .Err("assignment to a global")
+        return .Err("ruled out: assignment to a global (checked before)")
     name_used(ck, def, ck.first(lhs))
     v := if ck.assign_op(lhs) == EQ:
         ck.stored(rhs, ty)?
@@ -292,7 +293,7 @@ fn init_steps(
     let failed: Declined? = .None
     root := ck.b.open_block()
     let .Some(top) = ck.top else:
-        return .Err("no top level")
+        return .Err("ruled out: no top level (checked before)")
     top.shown = shown_statement(m, stmts)
     for i in 0..stmts.len():
         top.stmt = i
@@ -512,12 +513,12 @@ fn top_pattern(
 # (`data.shared.module-init`). Cost: each argument and default once.
 fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
     let .Some(t) = ck.src.name(s) else:
-        return .Err("shared constructor data")
+        return .Err("ruled out: shared constructor data (the parser builds no other)")
     enum_name := ck.src.text(t)
     let .Some(item) = ck.m.u.item(ck.names.item(ck.m.path, enum_name)) else:
-        return .Err("shared constructor data")
+        return .Err("ruled out: shared constructor data (the parser builds no other)")
     let .Enum(shared, variants, _) = &item.data else:
-        return .Err("shared constructor data")
+        return .Err("ruled out: shared constructor data (the parser builds no other)")
     let mut by_name: Map[u32, u32] = {}
     for v in variants:
         if by_name.insert(v.name, v.def).is_some():
@@ -535,14 +536,14 @@ fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
                 )
         .None => pass
     if defaults.len() != shared.len():
-        return .Err("shared constructor data")
+        return .Err("ruled out: shared constructor data (the parser builds no other)")
     for v in s..ck.src.end(s):
         if ck.src.kind(v) != ENUM_VARIANT:
             continue
         let .Some(named) = ck.src.name(v) else:
-            return .Err("shared constructor data")
+            return .Err("ruled out: shared constructor data (the parser builds no other)")
         let .Some(variant) = by_name.get(&ck.sym(named)).copied() else:
-            return .Err("shared constructor data")
+            return .Err("ruled out: shared constructor data (the parser builds no other)")
         let .Some(call) = ck.src.child(v, VARIANT_SHARED_DATA) else:
             # `data.shared.constructor`
             name := ck.src.text(named)
@@ -586,7 +587,7 @@ fn shared_args(
         .None => []
     for a in args:
         let .Some(e) = ck.src.first_child(a) else:
-            return .Err("named argument")
+            return .Err("ruled out: named argument (the parser builds no other)")
         if ck.src.kind(a) == NAMED_ARGUMENT:
             named.push(a)
         else if spread_at.is_some():
@@ -662,9 +663,9 @@ fn shared_value(ck: &mut Ck, e: usize, want: u32) -> Result[u32, Declined]:
 # The name a top-level pattern binds, when it is one plain name.
 fn bound_name(ck: &mut Ck, pat: usize) -> Result[string, Declined]:
     if ck.src.kind(pat) != BINDING_PATTERN || ck.src.first_child(pat).is_some():
-        return .Err("binding pattern")
+        return .Err("ruled out: binding pattern (the parser builds no other)")
     let .Some(t) = ck.src.name(pat) else:
-        return .Err("binding pattern")
+        return .Err("ruled out: binding pattern (the parser builds no other)")
     check_bindable(ck, ck.sym(t), pat)
     name := ck.src.text(t)
     met_twice(ck, name, pat)
@@ -697,7 +698,7 @@ fn top_chain(ck: &mut Ck, s: usize, outer: usize, start: usize) -> Result[void, 
     while ck.src.kind(at) == BINDING_EXPR:
         kids := ck.parts(at)
         if kids.len() != 2:
-            return .Err("binding pattern")
+            return .Err("ruled out: binding pattern (the parser builds no other)")
         chain.push((kids[0], kids[1]))
         at = kids[1]
     if chain.len() == 1:

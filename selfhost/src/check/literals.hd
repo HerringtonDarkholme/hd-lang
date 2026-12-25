@@ -73,7 +73,7 @@ pub fn prefixed(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
         return template(ck, n, want)
     first := ck.src.text(ck.first(n))
     let .Some(at) = first.find("\"") else:
-        return .Err("form of a prefixed string")
+        return .Err("ruled out: form of a prefixed string (the parser builds no other)")
     literal_call(ck, n, first.slice(0, at), PREFIX, want)
 
 # A piece of a prefixed string's raw text, kept as written
@@ -115,10 +115,10 @@ fn split_raw(raw: string) -> List[Raw]:
 fn template(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     def := ck.names.item("std.ops", "Template")
     let .Some(w) = want else:
-        return .Err("template without a type")
+        return .Err("ruled out: template without a type (checked before)")
     asked := ck.infer.resolve(&mut ck.names.pool, w)
     let .Some(elem) = ck.names.pool.sole_arg(asked, def) else:
-        return .Err("template without a type")
+        return .Err("ruled out: template without a type (checked before)")
     let mut texts: List[u32] = []
     let mut values: List[u32] = []
     let cur = ""
@@ -133,7 +133,7 @@ fn template(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
             next += 1
             inner := ck.src.children(ip)
             if ck.src.kind(ip) != INTERPOLATION || inner.is_empty():
-                return .Err("interpolation form")
+                return .Err("ruled out: interpolation form (the parser builds no other)")
             match ck.src.direct_token(ip, FORMAT_SPEC):
                 # `expr.interp.spec.template`
                 .Some(spec) =>
@@ -176,7 +176,7 @@ fn template_value(ck: &mut Ck, v: Value, elem: u32, n: usize) -> Result[u32, Dec
     let (r, t0) = v
     found := ck.shallow(t0)
     if found == NEVER || found == VOID:
-        return .Err("interpolated value")
+        return .Err("ruled out: interpolated value (checked before)")
     let erased = false
     match ck.ref_inner(elem):
         .Some(inner) => erased = ck.names.pool.trait_value(inner).is_some()
@@ -227,5 +227,5 @@ tests:
         source := "use std.ops.Template\n\n@str_prefix\nfn sql(t: Template[i32]) -> i32: 1\n\nfn f(n: i32) -> void:\n    _ := sql\"a \${n:>4}\"\n"
         assert_equal(
             told([("std.ops", ops)], source),
-            "7 invalid-string-prefix, declined: `Facts` without its items",
+            "7 invalid-string-prefix, declined: ruled out: `Facts` without its items (std declares it)",
         )

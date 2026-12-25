@@ -260,7 +260,9 @@ fn fixed(h: &mut Heads, trait_: u32, t: u32, n: usize) -> List[u32]?:
             .Some(h.names.pool.list_items(args))
         .Some(_) => .None
         .None =>
-            h.leave("boundary-not-safe: the port cannot tell")
+            h.leave(
+                "ruled out: a declaration that a proof needs (name resolution gives each one it names)",
+            )
             .None
 
 fn implements(h: &mut Heads, t: u32, trait_: u32, args: &List[u32]) -> bool:

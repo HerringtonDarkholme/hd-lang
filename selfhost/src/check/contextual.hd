@@ -115,18 +115,24 @@ pub fn unknown_data(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]
     path := named_path(ck, at)
     if ck.src.kind(path) == FIELD_EXPR:
         if ck.module_named(ck.parts(path)[0]).is_some():
-            return .Err("literal of an unknown type")
+            return .Err(
+                "ruled out: literal of an unknown type (name resolution gives each one it names)",
+            )
         message := "no type named `${path_text(ck, path)}`"
         report(ck, "unknown-type", at, message)
         return .Ok(error_value(ck, n))
     if ck.src.kind(path) != NAME_EXPR:
-        return .Err("literal of an unknown type")
+        return .Err(
+            "ruled out: literal of an unknown type (name resolution gives each one it names)",
+        )
     token := ck.first(path)
     text := ck.src.text(token)
     if failed_use(ck, text):
         return .Ok(error_value(ck, n))
     if ck.scope.lookup(text).is_some():
-        return .Err("literal of an unknown type")
+        return .Err(
+            "ruled out: literal of an unknown type (name resolution gives each one it names)",
+        )
     if ck.primitive(text).is_some():
         report(ck, "unknown-type", at, "no type named `$text`: not a data type")
         return .Ok(error_value(ck, n))
@@ -144,7 +150,7 @@ pub fn no_data(ck: &mut Ck, item: *Item, at: usize, n: usize) -> Result[Value, D
     primitive := ck.primitive(path).is_some()
     match &item.data:
         # A type of the language may have fields.
-        .Builtin(_) if !primitive => return .Err("literal of no struct")
+        .Builtin(_) if !primitive => return .Err("ruled out: literal of no struct (checked before)")
         _ => pass
     message := "no type named `$path`: not a data type"
     report(ck, "unknown-type", at, message)

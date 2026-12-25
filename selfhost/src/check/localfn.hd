@@ -18,6 +18,7 @@ use std.collections.Set
 use pkg.check.args.{Formals, arguments}
 use pkg.check.binds.{default_of, fill_defaults}
 use pkg.check.consts.{Slots, settle as settle_constants, unsolvable}
+use pkg.check.goals.UNPROVED
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.closures.{Parts, call_with, closure_value, name_type, no_receiver}
 use pkg.check.needs.solve_pending
@@ -195,7 +196,7 @@ impl['a] TyMap for LateCaptures['a]:
 ## The statement `fn name(params) -> R: body` at `n`.
 pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
     let .Some(at) = ck.src.name(n) else:
-        return .Err("local function form")
+        return .Err("ruled out: local function form (the parser builds no other)")
     name := ck.sym(at)
     check_bindable(ck, name, n)
     check_unbound(ck, name, n, "is already bound in this scope")
@@ -218,13 +219,13 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
         else if is_type(kind) && ret.is_none():
             ret = .Some(c)
         else:
-            return .Err("attributed local function")
+            return .Err("ruled out: attributed local function (the parser builds no other)")
     let .Some(block) = body else:
-        return .Err("local function form")
+        return .Err("ruled out: local function form (the parser builds no other)")
     let mut form = Form { called: name, names: [], defaults: [] }
     for p in &nodes:
         if ck.src.kind(*p) != PARAMETER:
-            return .Err("closure parameter form")
+            return .Err("ruled out: closure parameter form (the parser builds no other)")
         let .Some(t) = ck.src.name(*p) else:
             return .Err(no_receiver(ck, *p))
         # `fn.vararg.final`
@@ -327,7 +328,7 @@ fn default(
             ret = .Some(c)
     kids := ck.src.children(d)
     if kids.len() != 1 || ret.is_none():
-        return .Err("default form")
+        return .Err("ruled out: default form (the parser builds no other)")
     # No name written in source has a `.`.
     name := ck.names.sym("_default.${ck.names.text(of._0)}.${ck.names.text(of._1)}")
     parts := Parts { name, params, ret, body: kids[0], upto: .Some(k), fixed: true, generic }
@@ -475,7 +476,7 @@ pub fn own_params(ck: &mut Ck, count: usize) -> List[u32]:
 # (`Ck::local_generic_inst`).
 fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, Declined]:
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
-        return .Err("local function form")
+        return .Err("ruled out: local function form (the parser builds no other)")
     let of = made.ty
     match &made.caps:
         .Some(caps) =>
@@ -488,7 +489,8 @@ fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, De
             of = ck.infer.resolve(&mut ck.names.pool, read)
             # What its body joins to may name its own type parameters.
             if ck.names.pool.has_infer(of):
-                return .Err("recursive use of a generic function whose result is open")
+                ck.m.bounds.open_at = .Some(ck.at)
+                return .Err(UNPROVED)
             match ck.templates.get_mut(&l):
                 .Some(t) => t.used = true
                 .None => pass
@@ -513,7 +515,7 @@ fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, De
 ## arguments `written` (`Ck::local_generic_value`).
 pub fn instance_value(ck: &mut Ck, l: u32, written: List[u32], n: usize) -> Result[Value, Declined]:
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
-        return .Err("local function form")
+        return .Err("ruled out: local function form (the parser builds no other)")
     vars := instance_vars(ck, &made, written, n)?
     instance(ck, l, &vars, n)
 
@@ -529,7 +531,7 @@ pub fn call_instance(
 ) -> Result[Value, Declined]:
     let (l, path) = of
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
-        return .Err("local function form")
+        return .Err("ruled out: local function form (the parser builds no other)")
     let mut form = ck.forms.get(&l).map(fn(f): f.clone())
     given := written.len()
     vars := instance_vars(ck, &made, written, n)?
@@ -624,7 +626,7 @@ pub fn settle_instances(ck: &mut Ck) -> Result[void, Declined]:
             continue
         at := usize(ck.b.body.b[i])
         let .Some((start, len)) = caps.get(&ck.b.body.a[i]).copied() else:
-            return .Err("local function form")
+            return .Err("ruled out: local function form (the parser builds no other)")
         ck.b.body.extra[at + 1] = start
         ck.b.body.extra[at + 2] = len
         let mut solved: List[u32] = []
@@ -954,7 +956,7 @@ tests:
             ),
             (
                 "    fn a[T](x: T):\n        g := fn() -> i32: a(1)\n        if k == 0: 1 else: g()\n    a(k)\n",
-                "recursive use of a generic function whose result is open",
+                "cannot-infer-type",
             ),
             # Its captures are those of its declaration, at each use.
             ("    fn of[T](x: T) -> i32:\n        k\n    of(1) + of(true)\n", "taken"),

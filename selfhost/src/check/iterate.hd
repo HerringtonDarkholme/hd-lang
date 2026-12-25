@@ -117,10 +117,10 @@ fn iterator_item(ck: &mut Ck, t: u32) -> Result[Cursor, Declined]:
         _ if ck.names.pool.has_poison(goal.self_ty) =>
             meet_declared(ck)
             .Err(REPORTED)
-        _ => .Err("loop over an open type")
+        _ => .Err(not_known(ck, goal.self_ty, "loop's sequence", ck.at))
 
-# The open literals of `t`, each with the default type it takes.
-fn open_literals(ck: &mut Ck, t: u32) -> List[(u32, u32)]:
+## The open literals of `t`, each with the default type it takes.
+pub fn open_literals(ck: &mut Ck, t: u32) -> List[(u32, u32)]:
     let mut out: List[(u32, u32)] = []
     of := ck.infer.resolve(&mut ck.names.pool, t)
     for v in variables(&ck.names.pool, &[of]):
@@ -130,8 +130,8 @@ fn open_literals(ck: &mut Ck, t: u32) -> List[(u32, u32)]:
             .None => pass
     out
 
-# Gives each of `lits` its default type.
-fn default_literals(ck: &mut Ck, lits: &List[(u32, u32)]) -> void:
+## Gives each of `lits` its default type.
+pub fn default_literals(ck: &mut Ck, lits: &List[(u32, u32)]) -> void:
     for (var, d) in lits:
         ck.note_fallback(var)
         _ := ck.infer.unify(&mut ck.names.pool, var, d)
