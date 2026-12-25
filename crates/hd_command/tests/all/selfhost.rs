@@ -712,8 +712,10 @@ fn optimized_in(dir: &Path, main: &str, jobs: &str) -> (Vec<u8>, String) {
 
 /// An edit to a callee's body changes what the ownership passes know of it:
 /// `keep` first reads its row, then holds it, and `down` and `up`, which
-/// call each other, reach it. A build over the last one's cache takes fewer
-/// jobs than a clean one and makes the same module.
+/// call each other, reach it. A build over the last one's cache makes the
+/// module of a clean one, and takes fewer jobs. An `hd` with debug
+/// assertions makes each stored body again to compare the two
+/// (`CacheVerification::Always`), so there the units it reuses show it.
 #[test]
 fn a_rebuild_after_a_callees_edit_makes_the_module_of_a_clean_build() {
     let reads = include_str!("programs/selfhost/shelf.hd");
@@ -725,8 +727,15 @@ fn a_rebuild_after_a_callees_edit_makes_the_module_of_a_clean_build() {
     let (clean, cold) = optimized("opt-edit-clean", &holds, "1");
     assert!(before != after, "the edit is not seen");
     assert!(after == clean, "the rebuild differs from a clean build");
+    assert_eq!(counter(&cold, "units_reused"), 0, "{cold}");
+    assert!(counter(&warm, "units_reused") > 0, "{warm}");
     let (warm, cold) = (counter(&warm, "stage_calls"), counter(&cold, "stage_calls"));
-    assert!((1..cold).contains(&warm), "{warm} of {cold}");
+    let most = if cfg!(debug_assertions) {
+        cold
+    } else {
+        cold - 1
+    };
+    assert!((1..=most).contains(&warm), "{warm} of {cold}");
 }
 
 /// The optimizer's stage gives a body that no other job shaped: one
