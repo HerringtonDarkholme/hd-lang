@@ -8,6 +8,11 @@ const MAIN: &str = include_str!("programs/work_report/main.hd");
 
 fn package(name: &str) -> Scratch {
     let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
+    fill(&dir);
+    dir
+}
+
+fn fill(dir: &Scratch) {
     std::fs::write(
         dir.join("hd.toml"),
         "[package]\nname = \"shop\"\n\n[capabilities]\nConsole = true\n",
@@ -15,7 +20,6 @@ fn package(name: &str) -> Scratch {
     .expect("write");
     std::fs::create_dir_all(dir.join("src")).expect("src");
     std::fs::write(dir.join("src/main.hd"), MAIN).expect("write");
-    dir
 }
 
 fn check(dir: &Scratch, work: &std::path::Path) -> std::process::Output {
@@ -91,11 +95,11 @@ fn two_runs_from_copies_of_one_warm_cache_count_the_same_work() {
     assert!(check(&warm, &warm.join("work.json")).status.success());
     let parens = format!("{}1{}", "(".repeat(40), ")".repeat(40));
     let run = |name: &str| {
-        let dir = package(name);
-        // Before the saves, which the run must read as just made.
+        let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
         copy_tree(&warm.cache(), &dir.cache());
-        let manifest = std::fs::read(dir.join("hd.toml")).expect("manifest");
-        std::fs::write(dir.join("hd.toml"), manifest).expect("write");
+        // Saved last: a run reads a file saved within `disk::SETTLE` another
+        // way, and on a slow machine the copy takes longer than that.
+        fill(&dir);
         std::fs::write(
             dir.join("src/main.hd"),
             format!("pub fn main() -> void $ Console:\n    println(\"${{{parens}}}\")\n"),
