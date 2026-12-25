@@ -488,7 +488,7 @@ exit retains its meaning even when its code matches a host status.
   contract to that artifact boundary. See
   [compile caches](../../docs/compiler/engines-and-test-runner.md#182-compile-caches).
 
-- A ported compiler stage (#3389, `stage.rs`) is a release image that
+- A ported compiler stage (#3384, `stage.rs`) is a release image that
   `hd_driver::selfhost` calls per file. `Stage` links its imports once
   into an `InstancePre`, as the test engine does, and each call
   instantiates it afresh on a reused thread with a run's stack, with the
