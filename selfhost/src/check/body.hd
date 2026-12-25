@@ -22,6 +22,9 @@
 use std.mem.replace
 use std.collections.Set
 use pkg.check.args.{Formals, arguments}
+use pkg.check.default.{DEFAULT, check_defaults}
+use pkg.check.error.check_errors
+use pkg.check.facts.check_facts
 use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_TRAIT_VALUE, bounds}
 use pkg.check.caller.{caller_access, site_arg, site_param, takes_site}
 use pkg.check.carried.Carried
@@ -41,6 +44,7 @@ use pkg.check.closures.{
 }
 use pkg.check.conform.nonconforming
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
+use pkg.check.delegate.check_forwarders
 use pkg.check.dependent.dependent
 use pkg.check.fnref.{
     chosen,
@@ -238,6 +242,7 @@ use pkg.tir.body.{
     L_CAPTURED,
     L_CAPTURED_ASSIGNED,
     L_MUTATED,
+    L_NOT_YET,
     L_PARAM,
     L_READ,
     L_SHORT,
@@ -582,6 +587,20 @@ pub fn check_module(
     for k in late_reads(&*m, heads, &out, init, &starts, &stmts):
         if out[k].body.is_ok():
             out[k].body = .Err("binding read before its initialization")
+    # A function that each `@cfg` profile declares has a default of one name
+    # for each.
+    let mut defaults: List[Checked] = []
+    check_defaults(m, heads, &mut defaults)
+    check_errors(m, heads, &mut defaults)
+    check_forwarders(m, heads, &mut defaults)
+    check_facts(m, heads, &mut defaults)
+    let mut named: Map[u32, usize] = {}
+    for c in &defaults:
+        named[c.def] = named.get(&c.def).copied().unwrap_or(0) + 1
+    for c in &mut defaults:
+        if unclear || named.get(&c.def).copied().unwrap_or(1) > 1:
+            c.body = .Err("name declared twice")
+    out.append(&mut defaults)
     settle(m, &mut out)
     out
 
@@ -721,6 +740,9 @@ pub struct Patterns:
     # that moves.
     pub names: Set[u32] = Set::new()
     pub moves: bool = false
+    # The type of each name that takes a reference to its payload, and
+    # whether that is a `&mut` (`ref.match.borrow`).
+    pub borrowed: Map[u32, (u32, bool)] = {}
 
 # What a place starts from (`refs::Root`): a local, a top-level binding and
 # its type, or what a reference value of a type refers to.
@@ -775,6 +797,8 @@ pub struct Ck:
     pub src: *Src
     pub scope: *ModuleScope
     pub b: TirBuilder
+    # The item whose parameters and bounds are in scope.
+    pub env: u32
     pub infer: InferTable = infer_table()
     # The block scopes, innermost last: a name's symbol to its local.
     pub scopes: List[Map[u32, u32]] = [{}]
@@ -838,7 +862,7 @@ pub struct Ck:
     pub assumes: bool = false
     # Whether the function and each closure around the code being checked
     # suspends, innermost last (`req.bang.driver-forms`).
-    pub suspends: List[bool]
+    pub suspends: List[bool] = []
     # The statements checked so far, in the module's `Init` body.
     pub top: (*mut TopLevel)? = .None
 
@@ -952,6 +976,44 @@ pub fn type_params(m: *Module, owner: u32, gs: &List[Generic], first: usize) -> 
             out.push(TyParam { name: g.name, ty })
     out
 
+## The type and row parameters that a body of `def`, whose own are `own`,
+## names in a type: its owner's before them.
+pub fn generic_scope(
+    m: *Module,
+    outer: &Owner,
+    outer_generics: &List[Generic],
+    def: u32,
+    own: &List[Generic],
+) -> Gen:
+    let mut gn = Gen::new()
+    gn.self_ty = outer.self_ty
+    if outer.first == 1:
+        gn.self_trait = .Some((outer.def, EMPTY_LIST))
+    for (of, gs, first) in [(outer.def, outer_generics, outer.first), (def, own, 0)]:
+        for p in type_params(m, of, gs, first):
+            m.u.work += 1
+            _ := gn.tys.push(p)
+        for k in 0..gs.len():
+            if gs[k].row:
+                _ := gn.rows.push(RowEntry { name: gs[k].name, owner: of, index: u16(first + k) })
+    gn
+
+## The names of the same parameters, which no local may take, and the
+## declarations whose row parameters are the body's own.
+pub fn scope_generics(
+    ck: &mut Ck,
+    outer: &Owner,
+    outer_generics: &List[Generic],
+    def: u32,
+    own: &List[Generic],
+) -> void:
+    ck.row_owners.push(def)
+    if outer_generics.iter().any(fn(g): (*g).row):
+        ck.row_owners.push(outer.def)
+    for gs in [outer_generics, own]:
+        for g in gs:
+            _ := ck.generics.insert(g.name)
+
 pub fn fn_body(
     m: *Module,
     at: (u32, usize),
@@ -962,10 +1024,7 @@ pub fn fn_body(
     uses: &mut Uses,
 ) -> Result[Body, Declined]:
     src := m.src
-    let (owner, self_ty) = (outer.def, outer.self_ty)
     let (def, node) = at
-    let mut params = type_params(m, owner, outer_generics, outer.first)
-    params.extend(type_params(m, def, &sig.generics, 0))
     let .Some(body) = src.child(node, BLOCK) else:
         return .Err("no body")
     omitted := src.type_child(node).is_none()
@@ -977,42 +1036,24 @@ pub fn fn_body(
         return .Err("crossing parameter")
     if !one_solution(&m.u.names.pool, sig):
         return .Err("row patterns with two solutions")
-    let mut gn = Gen::new()
-    gn.self_ty = self_ty
-    if outer.first == 1:
-        gn.self_trait = .Some((owner, EMPTY_LIST))
-    m.u.work += params.len()
-    for p in params:
-        _ := gn.tys.push(p)
-    for (of, gs, first) in [(owner, outer_generics, outer.first), (def, &sig.generics, 0)]:
-        for k in 0..gs.len():
-            if gs[k].row:
-                _ := gn.rows.push(RowEntry { name: gs[k].name, owner: of, index: u16(first + k) })
-    let mut row_owners = [def]
-    for g in outer_generics:
-        if g.row:
-            row_owners.push(owner)
-            break
     let mut ck = Ck {
         m,
         names: m.u.names,
         src,
         scope: m.scope,
         b: builder(def, 0),
+        env: def,
         ret: sig.ret,
         fn_body: body,
         node,
-        self_ty,
-        gn,
+        self_ty: outer.self_ty,
+        gn: generic_scope(m, outer, outer_generics, def, &sig.generics),
         fuel: fuel(BODY_FUEL),
-        row_owners,
         suspends: [sig.suspends],
     }
+    scope_generics(&mut ck, outer, outer_generics, def, &sig.generics)
     base := if m.open_rows.contains(&def): INFERRED else: DECLARED
     ck.rows.push(Frame { kind: base, row: sig.row })
-    for gs in [outer_generics, &sig.generics]:
-        for g in gs:
-            _ := ck.generics.insert(g.name)
     if !ck.fuel.charge(NODE_FUEL * u64(src.end(node) - node)):
         return .Err(PAST_FUEL)
     if !omitted:
@@ -1125,6 +1166,8 @@ impl Ck:
     pub fn bound_local(&self, name: u32) -> Result[u32?, Declined]:
         found := self.find_local(name)
         match found:
+            .Some(l) if self.b.body.local_flags[usize(l)] & L_NOT_YET != 0 =>
+                .Err("later parameter in a default")
             .Some(l) if self.b.body.local_flags[usize(l)] & L_SHORT != 0 && self.paths.skips(l) =>
                 .Err("binding a path may skip")
             _ => .Ok(found)
@@ -1573,7 +1616,7 @@ impl Ck:
     pub fn assume(&mut self) -> void:
         if !self.assumes:
             self.assumes = true
-            self.m.bounds.assume(self.b.body.item)
+            self.m.bounds.assume(self.env)
 
     # Proves the bounds the body owes, each distinct one once. Cost: a
     # solve for each.
@@ -1632,7 +1675,10 @@ impl Ck:
         let .Some(l) = self.find_local(self.sym(self.first(lhs))) else:
             return assign_global(self, s, lhs, rhs)
         flags := self.b.body.local_flags[usize(l)]
-        if flags & L_SHORT != 0 || (flags & L_PARAM != 0 && !self.writable.contains(&l)):
+        if (
+            flags & (L_SHORT | L_NOT_YET) != 0
+            || (flags & L_PARAM != 0 && !self.writable.contains(&l))
+        ):
             return .Err("assignment to a constant binding")
         lt := self.b.body.local_ty[usize(l)]
         v := if self.assign_op(lhs) == EQ:
@@ -1691,10 +1737,6 @@ impl Ck:
             return .Err("assignment to a global")
         let .Place(p) = self.place_of(lhs, .None)? else:
             return .Err("assignment to a value")
-        held := self.infer.resolve(&mut self.names.pool, p.ty)
-        match self.names.pool.get(held):
-            .Ref(_, _, false) => return .Err("assignment of a local reference")
-            _ => pass
         match p.root:
             .Local(l) => self.add_flags(l, L_READ)
             .Global(_, _) => return .Err("assignment to a global")
@@ -2083,10 +2125,13 @@ impl Ck:
         n: usize,
         want: u32?,
     ) -> Result[Value, Declined]:
-        # A variant's call solves the expected type, its enum generic or not.
+        # A variant with a payload meets the expected type before the
+        # payload, one that values join included.
         match want:
-            .Some(w) if !args.is_empty() && self.is_open(w) && !self.joins.contains_key(&w) =>
-                _ := self.infer.unify(&mut self.names.pool, w, t)
+            .Some(w) if !args.is_empty() && w != VOID =>
+                mark := self.infer.snapshot()
+                if self.infer.unify(&mut self.names.pool, t, w).is_some():
+                    self.infer.rollback(mark)
             _ => self.hint(t, want)
         self.variant(t, name, args, n)
 
@@ -2574,10 +2619,15 @@ impl Ck:
         let (trait_, def) = found[0]
         if !self.m.u.item(trait_).is_some_and(fn(it): it.generics.is_empty()):
             return .Err("method of a generic trait")
-        self.assume()
-        let .Some((choice, value)) = self.m.bounds.choice(t, trait_) else:
+        let .Some((choice, value)) = self.chosen_for(t, trait_) else:
             return .Err("method of an unproved trait")
         .Ok(Member { def, owner: trait_, through: .Some(Through { self_ty: t, choice, value }) })
+
+    # What gives the type `t` the trait `trait_`, which has no parameters, as
+    # a call names it.
+    pub fn chosen_for(&mut self, t: u32, trait_: u32) -> (u32, u32)?:
+        self.assume()
+        self.m.bounds.choice(t, trait_)
 
     # The own method or function `name` of the type `t`, if it has one
     # (`Ck::find_inherent`). More than one candidate leaves the choice to
@@ -3333,6 +3383,14 @@ impl Ck:
                 return .Err("race of no tasks")
             if self.src.kind(args[0]) == NAMED_ARGUMENT:
                 return .Err("race of a named list")
+        # A default may hold a call of `block_on` only inside a closure
+        # (`req.drive.block-on.direct`).
+        if (
+            self.b.body.kind == DEFAULT
+            && self.subs.is_empty()
+            && c.def == self.names.item("std.task", "block_on")
+        ):
+            return .Err("driver called in a default")
         # Its root implements a remote trait (`module.remote.handle-call.root`).
         if (
             self.names.module_of(c.def) == "std.remote"
@@ -3401,12 +3459,6 @@ impl Ck:
         # The result has the types its arguments solved
         # (`Ck::open_projections`).
         ret = self.infer.resolve(&mut self.names.pool, ret)
-        # Through a bound, the caller's lifetimes in the trait's arguments
-        # reach the result (`Ck::bound_ids`), which the port does not map.
-        by_bound := through.is_some_and(fn(by): by.choice == CHOICE_BOUND)
-        if by_bound && c.owner_args.iter().any(fn(t): self.names.pool.has_param(*(*t))):
-            if self.names.pool.has_param(ret):
-                return .Err("result that names an argument of a bound's trait")
         let mut targs = c.owner_args.clone()
         targs.extend(vars)
         list := self.names.pool.list(&targs)
@@ -3647,7 +3699,7 @@ impl Ck:
             self.scopes.push({})
             seen.names.clear()
             seen.moves = false
-            pattern := self.pattern(parts[0], st, false, &mut seen)?
+            pattern := self.pattern(parts[0], st, .None, &mut seen)?
             if self.src.kind(parts[0]) == BINDING_PATTERN && seen.moves:
                 whole = true
             let guard = NONE
@@ -3679,7 +3731,8 @@ impl Ck:
         self.covered(&seen.list, &arms)?
         block := self.b.open_block()
         of := (sr, subject, whole)
-        let mut tree = decision(&self.b, seen.list, arms, seen.moving, of, self.fuel.left())
+        types := (seen.moving, seen.borrowed)
+        let mut tree = decision(&self.b, seen.list, arms, types, of, self.fuel.left())
         while true:
             let .Some(ask) = tree.run(&mut self.b, &mut self.names.pool, &mut self.infer) else:
                 break
@@ -3743,13 +3796,14 @@ impl Ck:
 
     # Declares the pattern at `p` against the type `t0` and binds its names
     # in the innermost scope (`Ck::declare_pattern`); its number in `seen`.
-    # `lent` is whether it is below a local reference, where a payload that
-    # moves is borrowed.
+    # `lent` is, below a local reference, whether that is a `&mut`: a payload
+    # there that moves is borrowed by a reference of that kind, a shared one
+    # once a `&` is crossed (`ref.match.borrow`).
     pub fn pattern(
         &mut self,
         p: usize,
         t0: u32,
-        lent: bool,
+        lent: bool?,
         seen: &mut Patterns,
     ) -> Result[u32, Declined]:
         kind := self.src.kind(p)
@@ -3758,9 +3812,10 @@ impl Ck:
         let below = lent
         if kind != WILDCARD_PATTERN && kind != BINDING_PATTERN:
             while true:
-                let .Ref(inner, _, counted) = self.names.pool.get(t) else:
+                let .Ref(inner, mutable, counted) = self.names.pool.get(t) else:
                     break
-                below = below || !counted
+                if !counted:
+                    below = .Some(below.unwrap_or(true) && mutable)
                 t = self.infer.resolve(&mut self.names.pool, inner)
             seen.moving[t] = self.moves(t)?
         let what: What = if kind == WILDCARD_PATTERN:
@@ -3805,20 +3860,27 @@ impl Ck:
         &mut self,
         name: u32,
         p: usize,
-        t: u32,
-        below: bool,
+        t0: u32,
+        below: bool?,
         seen: &mut Patterns,
     ) -> Result[u32, Declined]:
-        solved := self.infer.resolve(&mut self.names.pool, t)
+        solved := self.infer.resolve(&mut self.names.pool, t0)
         moves := self.moves(solved)?
-        if moves && below:
-            return .Err("payload borrowed by a pattern")
-        seen.moves = seen.moves || moves
+        let t = t0
+        let borrows = false
+        match below:
+            .Some(mutable) if moves =>
+                t = self.names.pool.reference(solved, mutable, false)
+                borrows = true
+            _ => pass
+        seen.moves = seen.moves || (moves && !borrows)
         sym := self.sym(name)
         if !seen.names.insert(sym):
             return .Err("name bound twice")
         self.bindable(sym, name)?
         l := self.b.local(t, sym, L_ASSIGNED, self.syn(p))
+        if borrows:
+            seen.borrowed[l] = (t, below == .Some(true))
         self.scopes[self.scopes.len() - 1][sym] = l
         .Ok(l)
 
@@ -3861,7 +3923,7 @@ impl Ck:
         &mut self,
         p: usize,
         t: u32,
-        below: bool,
+        below: bool?,
         seen: &mut Patterns,
     ) -> Result[What, Declined]:
         subs := self.src.children(p)
@@ -3881,7 +3943,7 @@ impl Ck:
         &mut self,
         p: usize,
         t: u32,
-        below: bool,
+        below: bool?,
         seen: &mut Patterns,
     ) -> Result[What, Declined]:
         list := self.src.child(p, PATTERN_ARGUMENT_LIST)
@@ -3937,7 +3999,7 @@ impl Ck:
         &mut self,
         p: usize,
         t: u32,
-        below: bool,
+        below: bool?,
         seen: &mut Patterns,
     ) -> Result[What, Declined]:
         let .Some((def, _)) = self.names.pool.adt(t) else:
@@ -4302,6 +4364,29 @@ tests:
         ]:
             source := "trait Get:\n    fn get(&self, by: i32) -> i32\n\nstruct S:\n    x: i32\n\n"
             assert_equal(verdict("${source}impl Get for S:\n    $method\n"), says, reason=method)
+
+    it("borrows a payload that moves below a reference"):
+        # A payload of type `T` moves. Below a `&` the name is shared.
+        source := "struct S[T]:\n    y: T\n    x: i32\n\nenum E[T]:\n    A(s: S[T])\n    B\n\n"
+        for (header, arm, other, says) in [
+            ("(e: &E[T]) -> i32", "s.x", "0", "taken"),
+            ("(e: &E[T], o: &S[T]) -> i32", "o.x", "0", "taken"),
+            ("(e: &mut E[T]) -> void", "s.x = 1", "pass", "taken"),
+            ("(e: &E[T]) -> void", "s.x = 1", "pass", "place not writable"),
+            ("['a](e: &'a E[T], o: &'a S[T]) -> &'a S[T]", "s", "o", "taken"),
+            (
+                "['a](e: &E[T], o: &'a S[T]) -> &'a S[T]",
+                "s",
+                "o",
+                "reference kept where it may not go",
+            ),
+        ]:
+            generics := if header.starts_with("["):
+                "['a, T]${header.slice(4, header.len())}"
+            else:
+                "[T]$header"
+            f := "fn f$generics:\n    match e:\n        .A(s) =>\n            $arm\n        .B => $other\n"
+            assert_equal(verdict("$source$f"), says, reason=f)
 
     it("takes a default method, whose `Self` the trait bounds"):
         assert_equal(

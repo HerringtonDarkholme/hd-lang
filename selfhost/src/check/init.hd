@@ -169,6 +169,7 @@ fn init_steps(
         src: m.src,
         scope: m.scope,
         b: builder(item, INIT),
+        env: item,
         ret: VOID,
         # No block of a statement is the body's own.
         fn_body: usize(NONE),
@@ -176,7 +177,6 @@ fn init_steps(
         self_ty: .None,
         gn: Gen::new(),
         fuel: fuel(BODY_FUEL),
-        suspends: [false],
         top: .Some(box(TopLevel {})),
     }
     # A module's initialization uses no key

@@ -471,10 +471,11 @@ pub fn auto_closing(l: &Lower, n: usize) -> bool:
 pub fn track_caller(l: &Lower, n: usize) -> bool:
     has_line(l, n, "track_caller")
 
-## Whether a function has a line that attaches a value, a fact
+## The expressions of the lines before `n` that attach a value, a fact
 ## (annotations, "Function Facts"): not one the compiler reads itself, nor
 ## a literal marker or std's `inline`, `cold`, `allocator` or `annotate`.
-pub fn has_facts(l: &mut Lower, n: usize) -> bool:
+pub fn fact_lines(l: &mut Lower, n: usize) -> List[usize]:
+    let mut out: List[usize] = []
     for d in decorators(l, n):
         let .Some(c) = callee(l.src, d) else:
             continue
@@ -495,8 +496,14 @@ pub fn has_facts(l: &mut Lower, n: usize) -> bool:
                 ):
                     continue
             .None => pass
-        return true
-    false
+        match l.src.first_child(d):
+            .Some(e) => out.push(e)
+            .None => pass
+    out
+
+## Whether a function has a line that attaches a value.
+pub fn has_facts(l: &mut Lower, n: usize) -> bool:
+    !fact_lines(l, n).is_empty()
 
 ## `@num_suffix` or `@str_prefix` before a function, by the callee's
 ## declaration.

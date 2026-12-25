@@ -25,6 +25,8 @@ pub enum Message:
 
 ## One variant; an error struct is one variant.
 pub struct ErrVariant:
+    ## The variant's node, or the struct's.
+    pub node: usize
     pub message: Message
     ## Each member's node.
     pub members: List[usize]
@@ -90,7 +92,7 @@ fn variant(l: &Lower, n: usize, nodes: &List[usize]) -> ErrVariant:
             from := line.name == "from" && nodes.len() == 1
             if (from || line.name == "source") && line.bare && cause.is_none():
                 cause = .Some((i, from))
-    ErrVariant { message: text, members: nodes.clone(), cause }
+    ErrVariant { node: n, message: text, members: nodes.clone(), cause }
 
 ## The type's own `@error` line, where `Display` and `Error` sit.
 pub fn error_line(l: &Lower, decl: usize) -> usize?:

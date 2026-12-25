@@ -1,7 +1,8 @@
 //! Bodies a ported check stage gave (#3384, `crates/hd_tir/DESIGN.md`
 //! §4.13.1 "The Check Stage Frame"). The stage hands back finished TIR in
 //! its wire form, and [`crate::body::check_fn_body`], which every check of
-//! a declared function goes through, takes it in place of its own check.
+//! a declared function goes through, takes it in place of its own check, as
+//! [`crate::body::check_default`] does for a default value.
 //! So a caller, the inference of omitted rows and the module's summaries
 //! read a ported body as they read a Rust one.
 
@@ -20,7 +21,8 @@ use crate::results::RowFacts;
 const ROOT: NodeIdx = NodeIdx::from_raw(0);
 
 /// The wire forms of the bodies a stage checked in one module, by the
-/// declaration's node: a `@cfg` pair shares its definition.
+/// declaration's node, or a default's by its expression's: a `@cfg` pair
+/// shares its definition.
 #[derive(Debug, Default)]
 pub struct Ported {
     bodies: HashMap<NodeIdx, Vec<u8>>,
