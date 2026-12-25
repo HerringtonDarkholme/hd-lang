@@ -72,6 +72,9 @@ pub struct Crossings:
     ## marker is `Send`.
     pub closures: List[(u32, bool)] = []
     pub lifted: Lifted? = .None
+    ## The locals whose values each parameter that [`lift`] made holds, in the
+    ## order of its fields.
+    pub holds: Map[u32, List[u32]] = {}
 
 ## A `Wire` literal whose captures were lifted: the local that holds them in
 ## one tuple, and their types.
@@ -210,6 +213,7 @@ fn lift(ck: &mut Ck, m: &SubMark, from: usize, sig: u32, syn: u32) -> u32:
     tuple := ck.names.pool.product(list, NONE)
     p := hidden(ck, tuple, "\$captures", L_PARAM, syn)
     ck.b.lift_captures(m, from, &caps, p)
+    ck.crossings.holds[p] = caps.clone()
     reads := [for k in 0..caps.len() => ck.b.get(caps[k], READ_USE, types[k], syn)]
     record := ck.b.record(&reads)
     made := ck.b.emit(NEW_TUPLE, NONE, record, tuple, syn)

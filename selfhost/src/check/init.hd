@@ -35,7 +35,7 @@ use pkg.check.deps.escape.{IN_TOP_LEVEL, holds_local_ref, message}
 use pkg.check.misuse.takes
 use pkg.check.naming.{check_bindable, is_unseen, report_short, report_unseen}
 use pkg.check.needs.{ANY, DECLARED, Frame, taken_uses}
-use pkg.check.report.{error_value, meet_declared, report}
+use pkg.check.report.{REPORTED, error_value, meet_declared, report}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.diag.Diag
 use pkg.types.pool.OpenBody
@@ -47,6 +47,7 @@ use pkg.resolve.scope.ITEM
 use pkg.resolve.src.{Src, is_type}
 use pkg.resolve.state.{Gen, top_bindings as constant_bindings}
 use pkg.syntax.kind.{
+    LITERAL_EXPR,
     ARGUMENT,
     ARGUMENT_LIST,
     DEFAULT_VALUE,
@@ -784,7 +785,11 @@ fn const_scalar(ck: &mut Ck, n: usize, want: u8) -> Result[u64?, Declined]:
     read := m.u.const_read(m.path)
     match const_initializer(&mut scope, m.src, n, want, m.u.ptr_bits, read):
         .Ok(bits) => .Ok(bits)
-        .Err(_) => .Err("constant that fails")
+        # The check of a literal has the error of its range.
+        .Err(_) if m.src.kind(n) == LITERAL_EXPR => .Ok(.None)
+        .Err(e) =>
+            report(ck, e.code, n, e.message)
+            .Err(REPORTED)
 
 ## What the module holds of a body whose check stops for that of another
 ## ([`set_aside`]).
@@ -795,7 +800,6 @@ pub struct Aside:
     notes: Notes
     open: List[usize]
     fresh: List[usize]
-    named: bool
     excused: bool
     regional: bool
     place: u32
@@ -809,7 +813,6 @@ pub fn set_aside(m: *Module) -> Aside:
         notes: begin_again(m),
         open: replace(&mut m.pending.open, []),
         fresh: replace(&mut m.pending.fresh, []),
-        named: replace(&mut m.pending.named, false),
         excused: replace(&mut m.bounds.excused, false),
         regional: replace(&mut m.bounds.regional, false),
         place: m.bounds.seen_from(),
@@ -825,7 +828,6 @@ pub fn take_back(ck: &mut Ck, held: Aside) -> void:
     *m.notes = held.notes
     m.pending.open = held.open
     m.pending.fresh = held.fresh
-    m.pending.named = held.named
     m.bounds.excused = held.excused
     m.bounds.regional = held.regional
     see_from(m, held.place)

@@ -7,13 +7,13 @@
 ##
 ## Cost: two solves of the loop's goals, two more when the source holds open
 ## literals, and the pattern's match.
-use pkg.check.report.{error_value, wrong_value, report, shown, spoiled}
+use pkg.check.report.{REPORTED, error_value, meet_declared, wrong_value, report, shown, spoiled}
 use pkg.check.body.{Ck, Declined, Patterns, Value}
 use pkg.check.bounds.CHOICE_BUILTIN
 use pkg.check.comprehend.Builder
 use pkg.check.cover.check_for
 use pkg.check.decide.{Arm, Part, Pattern}
-use pkg.check.goals.{judge, projected, trait_call}
+use pkg.check.goals.{UNPROVED, judge, projected, trait_call}
 use pkg.syntax.kind.{ELSE_CLAUSE, LITERAL_EXPR, PAREN_EXPR}
 use pkg.syntax.token.{DOT_DOT, DOT_DOT_EQ, KW_TRUE}
 use pkg.tir.body.{Callee, L_ASSIGNED, Providers, READ_COPY, READ_USE}
@@ -99,11 +99,14 @@ fn iterator_item(ck: &mut Ck, t: u32) -> Result[Cursor, Declined]:
     match judge(ck, goal)?:
         .Proves(p) =>
             if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
-                return .Err("goal with no one proof")
+                return .Err(UNPROVED)
             .Ok(.Item(ck.infer.resolve(&mut ck.names.pool, item)))
         .Fails(_, _) => .Ok(.None)
         .Waits(_) => .Ok(.Waits)
-        .Unsure => .Err("loop over an open type")
+        _ if ck.names.pool.has_poison(t) =>
+            meet_declared(ck)
+            .Err(REPORTED)
+        _ => .Err("loop over an open type")
 
 # The open literals of `t`, each with the default type it takes.
 fn open_literals(ck: &mut Ck, t: u32) -> List[(u32, u32)]:
@@ -282,6 +285,8 @@ pub fn iterate(
     let (pattern, source) = of
     let (sr, found) = ck.expr(source, .None)?
     st := ck.infer.resolve(&mut ck.names.pool, found)
+    if spoiled(ck, st):
+        return .Err(REPORTED)
     # No implementation is for a number, whichever type a literal has.
     if st != NEVER && st != VOID && ck.is_open(st) && ck.class(st) != GENERAL:
         return no_items(ck, st, source)
@@ -299,7 +304,10 @@ pub fn iterate(
             match cursor_item(ck, inner)?:
                 .Some(t) =>
                     if !writable:
-                        return .Err("not-writable: loop over a shared reference to an iterator")
+                        # `flow.for.iterator.shared-reference`
+                        says := "a loop cannot advance an iterator through a shared reference; use `&mut`"
+                        report(ck, "not-writable", source, says)
+                        return .Err(REPORTED)
                     advances = true
                     .Some((inner, t))
                 .None => .None
@@ -320,6 +328,10 @@ pub fn iterate(
                     else:
                         names.known.range_from_iter
                     cursor_ty = ck.applied(iter, args)
+                    trait_ := names.known.iterable
+                    match judge(ck, TraitRef { trait_, self_ty: st, args })?:
+                        .Fails(_, _) => return no_items(ck, st, source)
+                        _ => pass
                     bound := ck.names.pool.intern_ty(&.TraitValue(names.known.iterable, args, []))
                     ck.owe_one(st, bound, .Used, source)
                     method := ck.names.child(names.known.iterable, MEMBER, "into_iter")
@@ -448,6 +460,7 @@ impl Iterable[i32] for &Bag:
 tests:
     use std.testing.assert_equal
     use pkg.check.alone.{told, verdict, verdict_of_loop}
+    use pkg.check.report.placed_errors
 
     it("advances the iterator that a `&mut` refers to"):
         assert_equal(
@@ -486,7 +499,7 @@ tests:
         pass
 """,
             ),
-            "not-writable: loop over a shared reference to an iterator",
+            "not-writable",
         )
 
     it("takes a reference whose type is iterable"):
@@ -544,6 +557,30 @@ tests:
         ]:
             source := "fn f(s: string, c: char) -> void:\n    _x := $e\n"
             assert_equal(told([], source), says, reason=e)
+
+    it("reports a source without items at the source"):
+        for (source, says) in [
+            # flow.for.range.float, once
+            (
+                "0.0..2.0",
+                "5:14 unsatisfied-trait-bound: Range[f64] does not implement Iterable: `for` has no items",
+            ),
+            (
+                "p",
+                "5:14 unsatisfied-trait-bound: P does not implement Iterable: `for` has no items",
+            ),
+            (
+                "1",
+                "5:14 unsatisfied-trait-bound: an integer literal does not implement Iterable: `for` has no items",
+            ),
+            ("nope", "5:14 unknown-name: `nope` is not defined"),
+        ]:
+            found := placed_errors(
+                [],
+                "",
+                "struct P:\n    n: i32\n\nfn f(p: P) -> void:\n    for _ in $source:\n        pass\n",
+            )
+            assert_equal(found, says, reason=source)
 
     it("gives the open literals of a source their default types"):
         # A cursor, whose implementation waits on the type of the literal.

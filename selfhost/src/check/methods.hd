@@ -5,7 +5,7 @@
 use std.collections.Set
 use pkg.check.body.{ABSENT, Ck, Declined, Member}
 use pkg.check.goals.{judge, trait_vars}
-use pkg.check.misuse.{lookable, waits}
+use pkg.check.misuse.lookable
 use pkg.check.report.{REPORTED, report, shown}
 use pkg.syntax.kind.PATH_EXPR
 use pkg.types.canon.TraitRef
@@ -39,16 +39,24 @@ pub fn sole_trait(
         args := ck.names.pool.list(&vars)
         match judge(ck, TraitRef { trait_, self_ty: t, args })?:
             .Fails(_, _) => continue
-            .Unsure => return .Err("method several traits declare")
             .Waits(_) => depends = true
             .Proves(p) =>
                 depends = depends || p.learned.iter().any(fn(l): open.contains(&l._0))
+            _ => return .Err("method several traits declare")
         match one:
             .Some(_) if depends => return .Err(undecided(ck, &open, name, n))
             .Some((first, _)) => return .Err(ambiguous(ck, t, &[first, trait_], name, n)?)
             .None => pass
         one = .Some((trait_, def))
     one.ok_or(if lookable(ck, t): ABSENT else: "method no trait gives the type")
+
+## Reports the use `n` of the method `name` of `trait_`, whose proof for the
+## receiver needs more nested bounds than the limit (`trait.bound.depth.limit`).
+pub fn too_deep(ck: &mut Ck, trait_: u32, name: u32, n: usize) -> Declined:
+    let (of, called) = (ck.names.display_name(trait_), ck.names.text(name))
+    says := "`$called` needs a proof that its receiver implements $of, and that proof needs more than 64 nested bounds"
+    report(ck, "trait-resolution-depth", n, says)
+    REPORTED
 
 ## Reports the use `n` of the method `name` of the type `t`, which each of
 ## `traits` supplies (`names.method-lookup.ambiguous`).
@@ -77,8 +85,6 @@ pub fn ambiguous(
 ## the receiver decide (`trait.resolve.lookup.unknown-argument`). They are an
 ## error's from here on, so that this is said once.
 pub fn undecided(ck: &mut Ck, open: &List[u32], name: u32, n: usize) -> Declined:
-    if waits(ck):
-        return "method of an open type"
     called := ck.names.text(name)
     says := "the receiver's type is not known enough here: annotate its binding before selecting `$called`"
     report(ck, "cannot-infer-type", n, says)

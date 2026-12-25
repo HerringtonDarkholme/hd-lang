@@ -222,17 +222,6 @@ pub fn is_function(ck: &Ck, t: u32) -> bool:
         .Fn(_, _, _, _, _, _) => true
         _ => false
 
-## Whether a type here is open that the Rust checker may have solved by now.
-##
-## Cost: a type of `vague` is looked at once, as the caller declines the body
-## when one is open.
-pub fn waits(ck: &mut Ck) -> bool:
-    for v in replace(&mut ck.vague, []):
-        solved := ck.infer.resolve(&mut ck.names.pool, v)
-        if ck.names.pool.has_infer(solved):
-            return true
-    false
-
 ## The type `t` of the receiver of the member that the token `name` names is
 ## not known where `n` stands: that of a method (`trait.resolve.lookup.unknown-receiver`)
 ## or of a field (`expr.member.field-read.unknown-receiver`). Said once: the type
@@ -240,8 +229,6 @@ pub fn waits(ck: &mut Ck) -> bool:
 pub fn unknown_receiver(ck: &mut Ck, t: u32, name: u32, n: usize, called: bool) -> Declined:
     if ck.joins.contains_key(&t):
         return "member of a type that several values decide"
-    if waits(ck):
-        return "member of a type not known yet"
     before := if called:
         "enough here: annotate its binding before selecting `${ck.src.text(name)}`"
     else:
@@ -263,24 +250,16 @@ pub fn no_variable(ck: &mut Ck, n: usize) -> void:
 ## Whether no trait proof of the solved type `t` waits or fails for an error
 ## elsewhere: a trait that it lacks gives it no method.
 pub fn lookable(ck: &Ck, t: u32) -> bool:
+    !ck.names.pool.has_infer(t) && refutable(ck, t)
+
+## Whether a trait that the type `t` lacks, whatever its open parts are, gives
+## it no method.
+pub fn refutable(ck: &Ck, t: u32) -> bool:
     pool := &ck.names.pool
     match pool.get(t):
         .Param(_, _) => plainly(ck, t)
         _ =>
-            !(
-                pool.has_poison(t)
-                || pool.has_infer(t)
-                || pool.has_assoc(t)
-                || pool.has_opaque(t)
-                || ck.m.bounds.breaks()
-            )
-
-## Whether `bound`, a trait value, has arguments or bindings, from which a
-## proof of it may solve types.
-pub fn teaches(pool: &Pool, bound: u32) -> bool:
-    match pool.get(bound):
-        .TraitValue(_, args, bindings) => args != EMPTY_LIST || !bindings.is_empty()
-        _ => true
+            !(pool.has_poison(t) || pool.has_assoc(t) || pool.has_opaque(t) || ck.m.bounds.breaks())
 
 ## Whether the method `def` of the structure protocol `trait_` takes a member
 ## of a type of its own, so that only generated code calls it

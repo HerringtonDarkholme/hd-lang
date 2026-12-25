@@ -11,8 +11,9 @@
 ## Cost: one check of each operand, one lookup and at most four solves for
 ## each step of the place, which the solver remembers.
 use pkg.check.body.{Ck, Declined, Value, compound_op}
-use pkg.check.goals.{choose, projected, trait_call}
-use pkg.check.index.{key_of, literal_key, place_receiver, writable}
+use pkg.check.goals.{UNPROVED, choose, lacking, projected, trait_call, unmet}
+use pkg.check.index.{key_of, literal_key, no_element, place_receiver, writable}
+use pkg.check.operate.untaken
 use pkg.check.peek.keep_link
 use pkg.check.report.{REPORTED, no_deref, report, shown, spoiled}
 use pkg.syntax.kind.{
@@ -30,7 +31,7 @@ use pkg.tir.body.{Place, word}
 use pkg.tir.tag.STORE
 use pkg.types.canon.TraitRef
 use pkg.types.intern.{MEMBER, NONE}
-use pkg.types.pool.{NEVER, STRING, VOID}
+use pkg.types.pool.{NEVER, POISON, STRING, VOID}
 use pkg.types.unify.GENERAL
 
 ## `lhs = rhs` or `lhs op= rhs`, statement `s`, for a place `lhs` that an
@@ -52,6 +53,11 @@ fn part(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
     value(ck, lhs, rhs, t)?
     ck.store_place(s, lhs, rhs)
 
+# Reports that the index `n` of a string, whose bytes are values, is no place
+# (`expr.index.trait.store-required`).
+fn no_byte_place(ck: &mut Ck, n: usize) -> void:
+    report(ck, "invalid-assignment-target", n, "this index cannot be assigned")
+
 # A store of `rhs` to a place that has an error.
 fn no_place(ck: &mut Ck, rhs: usize) -> Result[u32, Declined]:
     _ := ck.expr(rhs, .None)?
@@ -68,13 +74,22 @@ fn whole(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]
     if spoiled(ck, t):
         _ := ck.expr(key, .None)?
         return no_place(ck, rhs)
+    if t == u32(STRING):
+        no_byte_place(ck, lhs)
+        _ := ck.expr(key, .None)?
+        return no_place(ck, rhs)
     let (_, kt, _) = key_at(ck, t, key)?
+    if spoiled(ck, kt):
+        return no_place(ck, rhs)
     if ck.assign_op(lhs) != EQ:
         out := element_ty(ck, t, kt)?
         value(ck, lhs, rhs, out)?
         r := receiver(ck, base, "index_mut")?
         let (k, at) = ck.expr(key, .None)?
         index_mut := ck.names.known.index_mut
+        if untaken(ck, index_mut, t, at):
+            no_element(ck, t, true, lhs)
+            return .Err(REPORTED)
         lent := trait_call(ck, index_mut, "index_mut", (r, t), &[(k, at, key)], lhs)?
         let (cur, ct) = ck.deref(lent.value, lent.ty, ck.syn(lhs))
         v := ck.compound(cur, ct, lhs, rhs, s)?
@@ -83,7 +98,12 @@ fn whole(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]
         return .Ok(VOID)
     set := ck.names.known.index_set
     literal_key(ck, set, t, kt)?
-    want := set_value(ck, set, t, kt)?
+    want := match set_value(ck, set, t, kt, lhs)?:
+        .Set(want) => want
+        # The value still tells what the container holds.
+        .Unset(want) =>
+            _ := ck.stored(rhs, want)?
+            return .Err(REPORTED)
     value(ck, lhs, rhs, want)?
     r := receiver(ck, base, "index_set")?
     let (k, at) = ck.expr(key, .None)?
@@ -100,12 +120,28 @@ fn value(ck: &mut Ck, lhs: usize, rhs: usize, t: u32) -> Result[void, Declined]:
     .Ok(())
 
 # The type `V` that the implementation of `IndexSet[kt, V]` for `t` stores
-# (`Ck::index_set_value`).
-fn set_value(ck: &mut Ck, set: u32, t: u32, kt: u32) -> Result[u32, Declined]:
+# (`Ck::index_set_value`), or would where a bound of it does not hold.
+enum Element:
+    Set(u32)
+    Unset(u32)
+
+fn set_value(ck: &mut Ck, set: u32, t: u32, kt: u32, lhs: usize) -> Result[Element, Declined]:
     v := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     k := ck.infer.resolve(&mut ck.names.pool, kt)
-    _ := choose(ck, TraitRef { trait_: set, self_ty: t, args: ck.names.pool.list(&[k, v]) })?
-    .Ok(ck.infer.resolve(&mut ck.names.pool, v))
+    goal := TraitRef { trait_: set, self_ty: t, args: ck.names.pool.list(&[k, v]) }
+    match choose(ck, goal):
+        # `expr.index.trait.store-required`.
+        .Err(why) if why == UNPROVED && unmet(ck, set, t, [k]) =>
+            says := "${shown(ck, t)} does not implement `IndexSet`"
+            report(ck, "invalid-assignment-target", lhs, says)
+            return .Err(REPORTED)
+        .Err(why) if why == UNPROVED =>
+            stopped := lacking(ck, goal, lhs)?
+            if stopped != REPORTED:
+                return .Err(stopped)
+            return .Ok(.Unset(ck.infer.resolve(&mut ck.names.pool, v)))
+        found => _ := found?
+    .Ok(.Set(ck.infer.resolve(&mut ck.names.pool, v)))
 
 # The type of the element that `Index` of the type `t` lends at a key of type
 # `kt` (`Ck::index_out`).
@@ -130,7 +166,7 @@ fn container(ck: &mut Ck, base: usize) -> Result[(u32, usize), Declined]:
     let (found, root) = reach(ck, base)?
     whole := ck.infer.resolve(&mut ck.names.pool, found)
     t := ck.ref_inner(whole).unwrap_or(whole)
-    if t == u32(STRING): .Err("assignment to a string's byte") else: .Ok((t, root))
+    .Ok((t, root))
 
 ## Checks the operands of the place `n` in source order, keeps each by its
 ## node, and gives the type of what the place holds (`Ck::place_operands`).
@@ -169,12 +205,18 @@ fn reach(ck: &mut Ck, n: usize) -> Result[(u32, usize), Declined]:
             continue
         key := ck.parts(link)[1]
         if t == u32(STRING):
-            return .Err("assignment to a string's byte")
+            no_byte_place(ck, link)
+            _ := ck.expr(key, .None)?
+            found = POISON
+            continue
         if spoiled(ck, t):
             _ := ck.expr(key, .None)?
             found = t
             continue
         k := key_at(ck, t, key)?
+        if spoiled(ck, k._1):
+            found = POISON
+            continue
         found = element_ty(ck, t, k._1)?
         keep_link(ck, link, found, root)
     .Ok((found, root))
@@ -443,6 +485,12 @@ tests:
             ("b: &mut Board", "b[0].nope[1].x = 1", "unknown-field"),
             ("b: &mut Board", "_ := b[0].nope[1]", "unknown-field"),
             ("b: &mut Board", "b[0].nope.touch()", "unknown-field"),
+            # expr.index.trait.set
+            ("b: &mut Board", "b[true] = b[0]", "invalid-assignment-target"),
+            ("b: &mut Board", "b[nope][0] = 1", "unknown-name"),
+            ("p: &mut Pool", "p[0] = p[1]", "invalid-assignment-target"),
+            ("n: &mut Pool", "n.one = 1", "type-mismatch"),
+            ("p: i32", "p[0] = 1", "invalid-assignment-target"),
         ]:
             want := if says == "": "" else: "46 $says"
             got := told([("std.ops", ops)], "${head}fn f($params) -> void:\n    $line\n")

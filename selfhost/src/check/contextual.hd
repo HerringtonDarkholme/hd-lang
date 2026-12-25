@@ -10,7 +10,6 @@
 ## Cost: nothing for a value that is built. An error costs one visit of the
 ## enum's variants, or one of the names in scope.
 use pkg.check.body.{Ck, Declined, Value}
-use pkg.check.misuse.waits
 use pkg.check.report.{report, shown, spoiled, error_value}
 use pkg.check.unknown.failed_use
 use pkg.resolve.item.Item
@@ -42,9 +41,6 @@ pub fn expected_enum(ck: &mut Ck, want: u32?, v: usize) -> Result[u32?, Declined
                     let own: u32? = if ck.joins.contains_key(&w): .None else: own_enum(ck, text)
                     if own.is_some():
                         return .Ok(own)
-                    # What is around it may still say (`types.lct.contextual`).
-                    if waits(ck):
-                        return .Err("variant without a type")
                 .Fn(_, _, _, _, _, _) if text == "Some" || text == "None" =>
                     more = "; an optional function is `(fn(...) -> T)?`, while `fn(...) -> T?` returns an optional value"
                 _ => pass

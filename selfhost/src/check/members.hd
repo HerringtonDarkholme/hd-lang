@@ -614,9 +614,8 @@ fn no_defaults(
                 why := "the positional member `${x.label}` is skipped but its type ${show_ty(names, x.ty)} does not implement `Default`, so `build` has no value to use and ${d.shown} cannot derive ${d.trait_}; implement `Default` for that type"
                 h.error_at("omitted-member-without-default", d.span, why)
             .Proves(p) => settled.skipped[x.place] = .Some(p.choice)
-            .Unsure =>
-                _ := h.left.insert("omitted-member-without-default: a goal the port cannot tell")
             .Waits(_) => pass
+            _ => _ := h.left.insert("omitted-member-without-default: a goal the port cannot tell")
 
 tests:
     use pkg.check.alone.judge_facts as judge

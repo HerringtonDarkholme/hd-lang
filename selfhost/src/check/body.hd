@@ -76,8 +76,9 @@ use pkg.check.bounds.{
     bounds,
 }
 use pkg.check.caller.{Lines, caller_access, site_arg, site_param, takes_site}
-use pkg.check.carried.{Carried, IN_ERROR}
-use pkg.check.projected.Projected
+use pkg.check.carried.{Carried, DEEP, IN_ERROR, UNNORMAL}
+use pkg.check.written.TOO_DEEP
+use pkg.check.projected.{CYCLE, HOLDS_ITSELF, Projected}
 use pkg.check.closing.unregistered
 use pkg.check.closures.{
     Built,
@@ -144,6 +145,7 @@ use pkg.check.misuse.{
     is_enum,
     is_templated,
     lookable,
+    refutable,
     no_cast,
     no_field,
     no_variable,
@@ -155,9 +157,7 @@ use pkg.check.misuse.{
     payload_of,
     plainly,
     takes,
-    teaches,
     unknown_receiver,
-    waits,
 }
 use pkg.check.typed.handle_fact
 use pkg.check.report.{
@@ -168,6 +168,7 @@ use pkg.check.report.{
     REFUSED,
     REPORTED,
     meet_declared,
+    wrong_value,
     is_unknown,
     Refusal,
     erring,
@@ -262,7 +263,7 @@ use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.normal.{default_projected, stood, normal, rigid}
 use pkg.check.meet.weaker
 use pkg.check.moved.{changed_in_guard, moved_uses, moves_out_of_place, viewed_in_guards}
-use pkg.check.methods.{ambiguous, sole_trait, opaque_method, family_method, undecided}
+use pkg.check.methods.{ambiguous, sole_trait, opaque_method, family_method, too_deep, undecided}
 use pkg.check.moves.mark_reads
 use pkg.check.literals.{SUFFIX, literal_call}
 use pkg.check.localfn.{
@@ -383,6 +384,7 @@ use pkg.resolve.state.{
 use pkg.resolve.uses.tests_block
 use pkg.resolve.world.ModIn
 use pkg.syntax.kind.{
+    ERROR_NODE,
     ADDITIVE_EXPR,
     ARGUMENT,
     NAMED_ARGUMENT,
@@ -1600,10 +1602,15 @@ pub struct Ck:
     # The place among `subs` of each closure that a name is bound to, by the
     # name's local.
     pub owns: Map[u32, usize] = {}
-    # The types that what is not checked yet, a default or a projection may
-    # solve, where the Rust checker has solved them.
-    pub vague: List[u32] = []
     pub writing: Map[u32, u32] = {}
+    # The bounds owed before number `taught` whose types were open still when
+    # an unknown receiver last asked them (`unsolved.learn`).
+    pub untaught: List[usize] = []
+    pub taught: usize = 0
+    # Whether a type of the body has a projection that nothing gives.
+    pub unnormal: bool = false
+    # That capture by the number of the closure's body, which its type names.
+    pub changing: Map[u32, u32] = {}
     pub changed: Set[u32] = Set::new()
     # The parameters of each local function, by the local of its name.
     pub forms: Map[u32, Form] = {}
@@ -1755,6 +1762,8 @@ pub fn prim_op(token: u8) -> u32?:
         if token == op:
             return .Some(prim)
     .None
+
+let NO_TARGET: string = "this expression is not a place that can be assigned"
 
 # Whether the kind of an argument is that of a positional value.
 pub fn is_plain(kind: u16) -> bool:
@@ -2071,6 +2080,9 @@ impl Ck:
         index.get(&def)?.get(&name).copied()
 
     # Whether a value of the solved type `t`, which the port checks, copies.
+    # One that holds itself by value (`data.enum.no-recursion`), or is past the
+    # depth limit (`types.limit.type-size.error`), is the error of the node at
+    # hand, once.
     pub fn carry(&mut self, t: u32) -> Result[bool, Declined]:
         if t == VOID || t == NEVER || spoiled(self, t):
             return .Ok(true)
@@ -2078,8 +2090,21 @@ impl Ck:
             meet_declared(self)
             return .Ok(true)
         self.assume()
-        self.m.projected.check(&mut *self.m.bounds, t)?
-        self.excused_part(self.m.carried.check(&mut *self.m.bounds, t), true)
+        found := match self.m.projected.check(&mut *self.m.bounds, t):
+            .Ok(_) => self.m.carried.check(&mut *self.m.bounds, t)
+            .Err(why) => .Err(why)
+        let (code, says) = match &found:
+            .Err(why) if why == UNNORMAL =>
+                # A bound that does not hold may leave it (`trait.assoc.projection`):
+                # that is the error then.
+                self.unnormal = true
+                return .Ok(true)
+            .Err(why) if why == CYCLE => ("recursive-value-type", HOLDS_ITSELF)
+            .Err(why) if why == DEEP => ("type-too-large", TOO_DEEP)
+            _ => return self.excused_part(found, true)
+        if !erring(self):
+            report(self, code, self.at, says)
+        .Ok(true)
 
     # `found` of a type, and `other` when a type it holds has an error.
     fn excused_part[T](&mut self, found: Result[T, Declined], other: T) -> Result[T, Declined]:
@@ -2923,7 +2948,6 @@ impl Ck:
                 bound = self.names.pool.subst_owner(bound, HOLES, &holes)
             if self.names.pool.trait_value(bound).is_some():
                 self.owe_one(arg, bound, .Written, at)
-        self.vague.extend(holes)
         if l.diags.len() != 0:
             for d in l.diags.rows:
                 self.m.reports.rows.push(d)
@@ -3044,6 +3068,8 @@ impl Ck:
     ## Undoes what a trial owed since number `from`, with the types that stood
     ## for projections there.
     pub fn forgive(&mut self, from: usize) -> void:
+        self.untaught.retain(fn(k): *k < from)
+        self.taught = min(self.taught, from)
         for x in self.owed.split_off(from):
             if x.why != .Projected:
                 continue
@@ -3385,7 +3411,14 @@ impl Ck:
         if kind == TUPLE_EXPR && self.assign_op(lhs) == EQ:
             return tuple_store(self, s, lhs, rhs)
         if kind != FIELD_EXPR && kind != DEREF_EXPR:
-            return .Err("assignment to a value")
+            # `expr.assign.tuple.no-compound`, `grammar.stmt.assign-place`
+            says := if kind == TUPLE_EXPR:
+                "a compound assignment changes one place, not a tuple of places"
+            else:
+                NO_TARGET
+            report(self, "invalid-assignment-target", lhs, says)
+            _ := self.expr(rhs, .None)?
+            return .Ok(error_value(self, s)._0)
         base := self.parts(lhs)[0]
         target := if kind == FIELD_EXPR && self.named_type(base)?.is_none():
             b := self.place_for(base, .None, .Write)?
@@ -3411,11 +3444,21 @@ impl Ck:
         let p = match target:
             .Place(p) => p
             .Value(_, t) =>
-                if kind != FIELD_EXPR || self.named_type(base)?.is_some():
-                    return .Err("assignment to a value")
                 if !spoiled(self, t):
-                    no_variable(self, lhs)
+                    if kind == FIELD_EXPR && self.named_type(base)?.is_none():
+                        no_variable(self, lhs)
+                    else:
+                        report(self, "invalid-assignment-target", lhs, NO_TARGET)
                 return .Ok(error_value(self, s)._0)
+        stored := self.infer.resolve(&mut self.names.pool, p.ty)
+        if self.names.pool.trait_value(stored).is_some():
+            # `trait.dyn.ref.no-store`
+            whole := match p.root:
+                .Deref(_, t) => t
+                _ => p.ty
+            says := "this replaces the whole value behind a trait value reference ${shown(self, whole)}, whose type the reference does not know; change it through a `&mut self` method instead"
+            report(self, "type-mismatch", lhs, says)
+            return .Ok(error_value(self, s)._0)
         match p.root:
             .Local(l) => self.add_flags(l, L_READ)
             _ => pass
@@ -3577,6 +3620,9 @@ impl Ck:
             says := "`_` stands for a pipe's value only in its step"
             report(self, "placeholder-outside-pipe", n, says)
             return .Ok(error_value(self, n))
+        if kind == ERROR_NODE:
+            meet_declared(self)
+            return .Ok(error_value(self, n))
         .Err("expression ${kind}")
 
     # The link `n` of a chain of [`is_postfix`], where the values that it goes
@@ -3607,7 +3653,10 @@ impl Ck:
         let .Some(inner) = self.ref_inner(t) else:
             return no_deref(self, t, n)
         if self.names.pool.trait_value(inner).is_some():
-            return .Err("trait value read whole")
+            # `trait.dyn.reference-no-bare-read`
+            says := "a trait value referent cannot be read as a bare value"
+            report(self, "trait-used-as-type", n, says)
+            return .Ok(error_value(self, n))
         .Ok(self.deref(r, t, self.syn(n)))
 
     # The place `*e` at `n` for the value `v` of `e`.
@@ -3948,6 +3997,15 @@ impl Ck:
             .Failed(code) if code == "private-import" =>
                 report(self, code, n, "`$module` declares `$text` without `pub`")
                 .Ok(.None)
+            .Found(def, _) if self.declared_here(def) =>
+                # A binding of this module is one of its names, and this one is
+                # not visible here (`names.scope.not-in-initializer`).
+                _ := unknown_name(self, text, n, .Value)?
+                .Ok(.None)
+            # The `use` that names the module has the error.
+            .Failed(_) =>
+                meet_declared(self)
+                .Ok(.None)
             _ => .Err("member of a module")
 
     # The type the alias `item`, which `head` names, stands for, at new
@@ -4013,11 +4071,6 @@ impl Ck:
             else:
                 self.infer.fresh(&mut self.names.pool, GENERAL)
             out.push(t)
-        for k in written.len()..gs.len():
-            taught := gs[k].bounds.iter().any(fn(b): teaches(&self.names.pool, *(*b)))
-            if gs[k].default.is_some() || taught:
-                self.vague.extend(out.slice(written.len(), out.len()))
-                break
         self.owe(gs, def, &out)
         .Ok(out)
 
@@ -4806,7 +4859,8 @@ impl Ck:
                     # The types of the call are open, and the trait has no
                     # implementation for `t` with any of them.
                     match judge(self, TraitRef { trait_, self_ty: t, args })?:
-                        .Fails(_, _) if lookable(self, t) => return .Err(ABSENT)
+                        .Fails(_, _) if refutable(self, t) => return .Err(ABSENT)
+                        .Deep => return .Err(too_deep(self, trait_, name, n))
                         _ => return .Err(why)
                 found => found?
             owner_args := [for v in vars => self.infer.resolve(&mut self.names.pool, v)]
@@ -4823,6 +4877,7 @@ impl Ck:
             # Nothing gives a plain type the trait, so it lacks the method.
             match judge(self, TraitRef { trait_, self_ty: t, args: EMPTY_LIST })?:
                 .Fails(_, _) if lookable(self, t) => return .Err(ABSENT)
+                .Deep => return .Err(too_deep(self, trait_, name, n))
                 _ => return .Err("method of an unproved trait")
         .Ok(Member { def, owner: trait_, through: .Some(Through { self_ty: t, choice, value }) })
 
@@ -5170,8 +5225,13 @@ impl Ck:
             if tail == NONE:
                 # `expr.tuple.rest.spread.list`
                 tail = self.infer.resolve(&mut self.names.pool, t)
+                if tail == NEVER:
+                    return .Ok((r, NEVER))
                 if self.names.pool.sole_arg(tail, self.names.known.list).is_none():
-                    return .Err("spread of no list")
+                    if is_unknown(self, tail):
+                        return .Err("spread of no list")
+                    needs := "in spread: expected a list"
+                    return wrong_value(self, tail, needs, operand)
                 last = .Some(r)
             else:
                 last = .Some(self.coerce(r, t, tail, operand)?)
@@ -5198,7 +5258,11 @@ impl Ck:
         want: u32?,
     ) -> Result[Value, Declined]:
         let .Some((def, item, targs)) = self.declared_type(t) else:
-            return .Err("variant without a type")
+            if self.is_open(t):
+                return .Err("variant without a type")
+            if !spoiled(self, t):
+                no_variant(self, t, name, n)
+            return .Ok(error_value(self, n))
         let .Enum(_, variants, _) = &item.data else:
             no_variant(self, t, name, n)
             return .Ok(error_value(self, n))
@@ -6049,7 +6113,9 @@ impl Ck:
                 key := self.names.text(k)
                 if key == "task_all":
                     if !c.written.is_empty():
-                        return .Err("type arguments of a join")
+                        says := "`join` takes no type arguments; its result type is the tuple of its tasks, or the list of their results"
+                        report(self, "type-mismatch", n, says)
+                        return .Ok(error_value(self, n))
                     return join_tasks(self, args, n)
                 if key == "facts_of":
                     if !c.written.is_empty():
@@ -7260,7 +7326,9 @@ impl Ck:
             z := ck.zonk(t)?
             ck.b.body.ty[i] = z
             tag := ck.b.body.tags[i]
-            ck.move_to(usize(ck.b.body.syn[i]))
+            if ck.b.body.syn[i] != NONE:
+                ck.at = usize(ck.b.body.syn[i])
+                ck.move_to(ck.at)
             if ck.closers.contains(&word(i)):
                 copied.push(false)
             else:
@@ -7299,6 +7367,9 @@ impl Ck:
             if ck.carry(z)? == moves:
                 return .Err("pattern of a type solved after it")
         taken.impls = ck.prove_owed()?
+        uses.bounds = replace(&mut ck.uses.bounds, [])
+        if ck.unnormal && !erring(&ck):
+            return .Err(UNNORMAL)
         taken.crossing = crossing_subs(&ck)
         settle_writes(&mut ck)?
         ck.fallback_rows(&open)
@@ -7867,3 +7938,57 @@ fn f[T](n: i32, t: T) -> i32:
 21 unknown-type: no type named `Pq`; did you mean `P`?
   fix: fn l(x: Nope, y: U) -> P: x""",
         )
+
+    it("reports what an assignment cannot change"):
+        for (body, says) in [
+            # expr.assign.tuple.no-compound
+            (
+                "(a, b) += (1, 2)",
+                "5 invalid-assignment-target: a compound assignment changes one place, not a tuple of places",
+            ),
+            # grammar.stmt.assign-place
+            (
+                "g() = 2",
+                "5 invalid-assignment-target: this call is not a place: its callee's type does not implement `Update`",
+            ),
+            (
+                "(a + b) = 2",
+                "5 invalid-assignment-target: this expression is not a place that can be assigned",
+            ),
+            (
+                "1 += 2",
+                "5 invalid-assignment-target: this expression is not a place that can be assigned",
+            ),
+        ]:
+            source := "fn g() -> i32: 1\nfn f() -> void:\n    let a = 1\n    let b = 2\n    $body\n"
+            assert_equal(errors(source), says, reason=body)
+
+    it("reports what a trait value behind a reference does not give"):
+        head := "trait Say:\n    fn say(&self) -> i32\nstruct P:\n    n: i32\nimpl Say for P:\n    fn say(&self) -> i32: 1\n"
+        for (body, says) in [
+            # trait.dyn.ref.no-store
+            (
+                "*d = P { n: 1 }",
+                "8 type-mismatch: this replaces the whole value behind a trait value reference &mut dyn Say, whose type the reference does not know; change it through a `&mut self` method instead",
+            ),
+            # trait.dyn.reference-no-bare-read
+            (
+                "x := *d",
+                "8 trait-used-as-type: a trait value referent cannot be read as a bare value",
+            ),
+        ]:
+            source := "${head}fn f(d: &mut dyn Say) -> void:\n    $body\n"
+            assert_equal(errors(source), says, reason=body)
+
+    it("reports a name that a binding's own value reads, and a variant of no enum"):
+        for (body, says) in [
+            # names.scope.not-in-initializer
+            (
+                "let x = x + 1",
+                "4 unknown-name: `x` is not defined; did you mean `f`?\n  fix: let x = f + 1",
+            ),
+            ("let x: P = .A", "4 unknown-variant: no variant `A` of P"),
+            ("let x: i32 = .A", "4 missing-contextual-enum-type: `.A` needs an expected enum type"),
+        ]:
+            source := "struct P:\n    n: i32\nfn f() -> void:\n    $body\n"
+            assert_equal(errors(source), says, reason=body)

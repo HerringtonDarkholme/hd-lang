@@ -34,13 +34,6 @@ impl Broken:
             .Unknown(_, _) => "unknown-field"
             _ => "references-not-yet-checked"
 
-    ## Why a body with the path is not checked.
-    pub fn why(&self) -> string:
-        match self:
-            .Unknown(_, _) => "unknown-field: step of a result path"
-            .Through(_) => "references-not-yet-checked: result path through a local reference"
-            .Inner => "references-not-yet-checked: result path on an inner reference"
-
 # The index of the tuple element that `name` writes, as `_1`.
 fn element(name: string) -> usize?:
     if !name.starts_with("_"):
@@ -230,28 +223,29 @@ tests:
         )
 
     it("refuses a step that names no field it may"):
-        unknown := "unknown-field: step of a result path"
+        # The check of the header has the error.
+        refused := "refused"
         judge(
             [
                 (
                     "ref.result.path.fields",
                     "fn f(u: &User) -> &'u.nothing i32:\n    &u.name\n",
-                    unknown,
+                    refused,
                 ),
                 (
                     "ref.result.path.fields",
                     "fn f(u: &(i32, i32)) -> &'u._2 i32:\n    &u._1\n",
-                    unknown,
+                    refused,
                 ),
                 (
                     "ref.result.path.not-yet",
                     "fn f(p: &Pair[&User, i32]) -> &'p.a.name i32:\n    &p.a.name\n",
-                    "references-not-yet-checked: result path through a local reference",
+                    refused,
                 ),
                 (
                     "ref.result.path.public",
                     "pub fn f(u: &User) -> &'u.name i32:\n    &u.name\n",
-                    "private-type-leak: step of a result path",
+                    refused,
                 ),
             ],
         )

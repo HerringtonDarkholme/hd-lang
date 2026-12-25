@@ -6,7 +6,7 @@
 ##
 ## Cost: a visit a method, and its parameters.
 use std.collections.Set
-use pkg.check.report.outcome
+use pkg.check.report.{REPORTED, meet_declared, outcome}
 use pkg.check.body.{
     Member,
     Through,
@@ -172,7 +172,9 @@ fn forwarder(
     bound := names.pool.intern_ty(&.TraitValue(part.trait_def, part.trait_args, []))
     ck.assume()
     let .Some((choice, value)) = m.bounds.chosen(part.ty, bound) else:
-        return .Err("part of an unproved trait")
+        # The check of the delegation has the error (`trait.by.part-impl`).
+        meet_declared(&mut ck)
+        return .Err(REPORTED)
     out := names.pool.subst_trait_params(wanted.ret, part.trait_def, .Some(part.ty), &given)
     # `Self::Out` leaves the trait's arguments to the use.
     of := names.pool.with_assoc_args(out, part.trait_def, part.trait_args)

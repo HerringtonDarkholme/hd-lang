@@ -25,6 +25,9 @@ use pkg.syntax.kind.{
     TRAIT_DECL,
 }
 use pkg.tir.body.{
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
     L_PARAM,
     L_VIEW,
     PROJ_DEREF,
@@ -35,7 +38,7 @@ use pkg.tir.body.{
     READ_MOVE,
 }
 use pkg.tir.body.{Body, is_const, word}
-use pkg.tir.marks.{Reuse, reuses}
+use pkg.tir.marks.{Part, Reuse, reuses}
 use pkg.tir.tag.{CLOSURE, READ, REF, STORE}
 use pkg.tir.topo.{PlaceView, topology, view}
 use pkg.types.intern.NONE
@@ -248,16 +251,33 @@ fn out_of_place(ck: &mut Ck, i: usize, from: From) -> Result[void, Declined]:
         _ => copy_bound_fix(ck, t, n)
     .Ok(())
 
+# The use `x` as the source has it: that of a lifted literal's captures, which
+# are one parameter in the body, is of the binding captured there
+# (`fn.crossing.lift`).
+fn captured(ck: &Ck, x: &Reuse) -> Reuse:
+    b := &ck.b.body
+    tag := b.tags[usize(x.inst)]
+    match ck.crossings.holds.get(&x.local):
+        .Some(held) if tag == READ || tag == REF =>
+            p := view(b, b.a[usize(x.inst)])
+            step := if p.from < p.to: b.extra[p.from] else: NONE
+            if step != NONE && step & PROJ_KIND == PROJ_FIELD:
+                part := if p.to == p.from + 1: Part.Whole else: x.part
+                return Reuse { ...x.clone(), local: held[usize(step & PROJ_INDEX)], part }
+        _ => pass
+    x.clone()
+
 ## Reports the first use of each binding after a move of it.
 pub fn moved_uses(ck: &mut Ck, life: CaptureLife) -> Result[void, Declined]:
     let .Some(found) = reuses(&ck.b.body, life.uses) else:
         return .Err("use-of-moved-value: a borrowed value whose place changed")
-    for r in &found:
+    for x in &found:
+        r := captured(ck, x)
         name := ck.names.text(ck.b.body.local_name[usize(r.local)])
         syn := ck.b.body.syn[usize(r.inst)]
         if syn == NONE || name.starts_with("\$"):
             return .Err("use-of-moved-value: a value with no name in the source")
-        reused(ck, r, name, usize(syn))?
+        reused(ck, &r, name, usize(syn))?
     .Ok(())
 
 ## Reports that a guard mutably borrows, with instruction `i`, the value that

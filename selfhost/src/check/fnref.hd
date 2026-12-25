@@ -25,7 +25,7 @@ use pkg.check.lends.Lent
 use pkg.check.needs.{dyn_method, row_at, unavailable}
 use pkg.check.unknown.item_as_value
 use pkg.check.instantiate.candidates
-use pkg.check.goals.{PENDING, choose, judge, meet_all}
+use pkg.check.goals.{PENDING, choose, judge, lacking, meet_all}
 use pkg.check.report.{Failed, erring, REPORTED, error_value, is_unknown, report, shown, spoiled}
 use pkg.check.results.result_of
 use pkg.resolve.item.{FnSig, is_template}
@@ -39,7 +39,7 @@ use pkg.tir.tag.{AWAIT, ITEM_REF, NEW_STRUCT}
 use pkg.types.intern.NONE
 use pkg.types.canon.TraitRef
 use pkg.types.unify.GENERAL
-use pkg.types.pool.{EMPTY_ROW, FIXED, NO_DEPS, REST, TUPLE}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, NO_DEPS, REST, TUPLE}
 
 ## A trait's member whose `Self` the arguments still solve.
 pub let CHOICE_OPEN: u32 = NONE
@@ -316,7 +316,9 @@ pub fn chosen(ck: &mut Ck, c: &Member, n: usize) -> Result[Through?, Declined]:
             return .Err("method of a parameter no bound declares")
         return .Ok(.Some(Through { self_ty: t, choice: CHOICE_BOUND, value: BY_BOUND }))
     let .Some((choice, value)) = ck.m.bounds.choice(t, c.owner) else:
-        return .Err("method of an unproved trait")
+        # `trait.bound.unsatisfied`
+        goal := TraitRef { trait_: c.owner, self_ty: t, args: EMPTY_LIST }
+        return .Err(lacking(ck, goal, n)?)
     .Ok(.Some(Through { self_ty: t, choice, value }))
 
 # What gives the type `t` the generic trait that declares `c`: the arguments
@@ -374,7 +376,11 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
         return .Err("value of a test registration")
     match call.intrinsic:
         .Some(k) if ["facts_of", "task_all", "test_case"].contains(&ck.names.text(k)) =>
-            return .Err("value of an intrinsic")
+            if ck.names.text(k) == "test_case":
+                return .Err("value of an intrinsic")
+            says := "`join` is only the callee of a direct call, not a function value"
+            report(ck, "type-mismatch", ck.at, says)
+            return .Err(REPORTED)
         _ => pass
     if !declared.crossing.is_empty():
         # Every closure it gets is checked at a call (`fn.crossing.no-value`).
