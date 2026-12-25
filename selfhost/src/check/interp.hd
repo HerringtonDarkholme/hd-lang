@@ -460,7 +460,9 @@ fn display_call(
         return .Err("ruled out: Display that cannot be read (std declares it)")
     let .Some((_, method)) = data.methods.iter().find(fn(m): m._0 == sym).copied() else:
         return .Err("ruled out: Display that cannot be read (std declares it)")
-    open := ck.names.pool.has_infer(t)
+    # A row that is not known yet may still decide it.
+    pending := &ck.m.pending
+    open := ck.names.pool.has_infer(t) || pending.in_type(&mut ck.names.pool, t)
     let choice: (u32, u32) = (0, 0)
     if !open:
         ck.assume()
