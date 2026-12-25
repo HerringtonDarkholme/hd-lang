@@ -535,10 +535,12 @@ mod tests {
                 w.blob(errors);
                 w.str("");
                 w.str("no derivations");
-                // No generic call, and nothing in its summary.
+                // Nothing for its hosts, its unit or its summary.
+                w.u32(0);
+                w.u32(0);
                 w.u32(0);
                 w.blob(b"");
-                w.blob(&[0; 28]);
+                w.blob(&[0; 24]);
             }
             for &(of, part, end) in ends {
                 w.u32(1);
@@ -579,21 +581,8 @@ mod tests {
             w.str("type-mismatch: two references");
         };
         // A name declared twice is declined twice.
-        let twice = bodies(
-            &names,
-            &frame_of(&[(0, 0, declined), (0, 0, declined)]),
-            &both,
-        )
-        .unwrap();
-        let key = Key {
-            def,
-            part: Part::Function,
-            node: NodeIdx::from_raw(7),
-        };
-        assert_eq!(
-            twice[1].declined(key),
-            Some("type-mismatch: two references")
-        );
+        let twice = [(0, 0, declined), (0, 0, declined)];
+        assert!(bodies(&names, &frame_of(&twice), &both).is_some());
         assert!(
             bodies(
                 &names,

@@ -405,10 +405,9 @@ pub enum Given {
     /// Its TIR's wire form, and that of what it has beside it
     /// ([`Beside`]). It has no diagnostic: hd's checker gives no warnings.
     Checked { tir: Vec<u8>, beside: Vec<u8> },
-    /// The body has an error. The refusal is final: the Rust checker does
-    /// not check it again.
+    /// The body has an error.
     Refused(Refusal),
-    /// Why the Rust checker takes the body.
+    /// The form of the body that the checker does not support.
     Declined(String),
 }
 
@@ -574,8 +573,8 @@ impl Ported {
     /// `@cfg` function.
     ///
     /// # Errors
-    /// The module has a form that the checker does not support, or a body or a
-    /// record does not read, which is a bug of the stage.
+    /// The module has no error and a form that the checker does not support, or
+    /// a body or a record does not read, which is a bug of the stage.
     pub fn module(
         &self,
         names: &Names<'_>,
@@ -614,7 +613,10 @@ impl Ported {
         if let Some(cases) = &self.head.cases {
             report(file, &cases.errors, diags);
         }
-        if let Some((node, what)) = self.unsupported(names, path) {
+        // One in a module with an error may owe it to that.
+        if !diags.has_errors()
+            && let Some((node, what)) = self.unsupported(names, path)
+        {
             let span = src.span(match node {
                 NodeIdx::NONE => src.root(),
                 node => src.parse.tree.node(node),
@@ -632,9 +634,7 @@ impl Ported {
         for (_, key) in &keys {
             let body = match &self.bodies[key] {
                 Given::Checked { tir, .. } => decode(names, *key, tir, verify)?,
-                Given::Refused(_) => refused(*key, verify)?,
-                // ruled out: `unsupported` found none.
-                Given::Declined(why) => return Err(bug(names, key.def, why)),
+                Given::Refused(_) | Given::Declined(_) => refused(*key, verify)?,
             };
             let of = match key.part {
                 Part::Function | Part::Facts if !configured.is_empty() => {

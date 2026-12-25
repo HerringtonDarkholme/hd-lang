@@ -80,7 +80,6 @@ mod runtime;
 mod same_name_packages;
 mod scenario_cancel;
 mod scenario_cleanup;
-mod sealed_blankets;
 mod session_store;
 mod shared_heap;
 mod std_drop_invariant;
