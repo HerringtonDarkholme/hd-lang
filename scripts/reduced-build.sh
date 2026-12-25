@@ -68,7 +68,6 @@ HD_SELFHOST=check expect 0 "ran" "$hd" "$work/run.hd"
 export HD_SELFHOST_PATH="$PWD/$declines"
 expect 101 "the ported \`syntax\` stage has no result for" "$hd" check "$work/run.hd"
 expect 101 "it declined it, and this build has no Rust \`syntax\` stage" "$hd" check "$work/run.hd"
-expect 101 "this build has no Rust \`syntax\` stage" "$hd" fmt --check "$work/whole.hd"
 # This one has no check stage, and this `hd` cannot build it.
 HD_SELFHOST=check expect 101 "it cannot build its \`check\` stage" "$hd" check "$work/run.hd"
 export HD_SELFHOST_PATH="$work/app"

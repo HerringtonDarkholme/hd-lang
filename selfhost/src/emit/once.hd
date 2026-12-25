@@ -11,7 +11,9 @@ use pkg.emit.own.count_locals
 use pkg.emit.request.CHECKED
 use pkg.emit.sym.{Global, Helper, Import, Sym}
 use pkg.emit.unit.StoredBinding
+use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.tir.body.{KIND_FACT, KIND_HANDLE}
+use pkg.types.wire.writer
 
 ## Where a count statement stands (`ir::count::At`), and its part.
 let AT_READ: u32 = 5
@@ -88,3 +90,33 @@ pub fn leave(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
     for l in &held:
         em.code.get(*l)
     .Ok(())
+
+# A flag method on a call cycle (`Reentry`): a call that finds its own
+# instance evaluating answers `true` at once, co-SLD resolution's rule,
+# whose fixpoint is the greatest.
+
+## The flag's cell: 1 while the method runs.
+fn evaluating(em: &Em) -> Hash128:
+    let mut h = writer()
+    h.str("coinductive-flag")
+    h.hash(em.key)
+    xxh3_128(&h.bytes)
+
+pub fn enter_flagged(em: &mut Em) -> void:
+    cell := evaluating(em)
+    if em.link.on(CHECKED):
+        # A checked run's teardown clears the flag between test cases.
+        binding := StoredBinding { vals: [I32], counted: .None, slot: .None }
+        em.code.unit.edits.push(.Stored(cell, binding))
+    em.code.global_get(.Storage(cell, 0, I32))
+    em.code.block(op.IF)
+    em.code.i32(1)
+    em.code.op(op.RETURN)
+    em.code.op(op.END)
+    em.code.i32(1)
+    em.code.global_set(.Storage(cell, 0, I32))
+
+## At the common exit, with the result on the stack: the run is over.
+pub fn leave_flagged(em: &mut Em) -> void:
+    em.code.i32(0)
+    em.code.global_set(.Storage(evaluating(em), 0, I32))

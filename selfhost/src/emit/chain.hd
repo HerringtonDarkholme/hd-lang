@@ -162,7 +162,7 @@ pub fn chain(em: &mut Em, i: u32) -> Chain?:
         return .None
     em.chains.walked[i] = true
     head := test_of(em, i)?
-    ty := em.b.ty[usize(i)]
+    ty := em.ty_of(i)
     let mut cases: List[(u64, u32, u32)] = []
     let mut seen: Map[u64, bool] = {}
     let cur = i
@@ -182,7 +182,7 @@ pub fn chain(em: &mut Em, i: u32) -> Chain?:
 
 ## The next test of a chain and its constant: the one test block `e` holds.
 fn link(em: &mut Em, head: &Test, e: u32, ty: u32) -> (u32, u64)?:
-    if !plain(em, e) || em.b.ty[usize(e)] != ty:
+    if !plain(em, e) || em.ty_of(e) != ty:
         return .None
     items := em.items(em.b.a[usize(e)])
     tail := em.b.b[usize(e)]
@@ -191,7 +191,7 @@ fn link(em: &mut Em, head: &Test, e: u32, ty: u32) -> (u32, u64)?:
         return .None
     t := test_of(em, j)?
     own := own_test(em, head, &t)?
-    if items.slice(0, items.len() - 1) != own || (tail != NONE && em.b.ty[usize(j)] != ty):
+    if items.slice(0, items.len() - 1) != own || (tail != NONE && em.ty_of(j) != ty):
         return .None
     .Some((j, t.bits))
 

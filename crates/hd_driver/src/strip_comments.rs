@@ -8,16 +8,20 @@
 //! build drops them too.
 
 use hd_diag::{Diagnostic, Severity};
-use hd_syntax::{SyntaxKind, TokenBuf, parse};
+use hd_syntax::{HeaderKind, TokenBuf, lex, skim_lexed};
 
 /// Browser std is a dependency of the playground package, so its own
 /// `tests:` blocks never run (`module.test.integration.view`). Keep every
-/// ordinary token and every newline; use parsed spans, not text matching.
-/// cost: O(B+C+T) time, O(B) parser/output storage, constant iterator storage
-/// for B bytes, C comments and T test blocks. No second lex or recursive walk.
+/// ordinary token and every newline; use the skim's spans, not text matching.
+/// An error is one the lexer finds: what only the parser reports, std's
+/// checks do.
+/// cost: O(B + K log K) time and O(B) storage for B bytes and K tokens: one
+/// lexing, one skim, and one search of the tokens per test block.
 pub fn strip_browser_source(source: &str) -> Result<String, Vec<Diagnostic>> {
-    let parsed = parse(source.as_bytes());
-    let errors: Vec<_> = parsed
+    let lexed = lex(source.as_bytes());
+    let skeleton = skim_lexed(source.as_bytes(), &lexed);
+    let tokens = &lexed.tokens;
+    let errors: Vec<_> = lexed
         .diagnostics
         .into_iter()
         .filter(|d| d.severity == Severity::Error)
@@ -25,19 +29,15 @@ pub fn strip_browser_source(source: &str) -> Result<String, Vec<Diagnostic>> {
     if !errors.is_empty() {
         return Err(errors);
     }
-    let tokens = &parsed.tokens;
-    let tests = parsed
-        .tree
-        .root()
-        .children()
-        .filter(|node| node.kind() == SyntaxKind::TestsBlock)
-        .map(|node| {
-            // ruled out: a diagnostic-free TestsBlock always contains its
-            // keyword and a nonempty suite, so both token IDs are present.
-            (
-                tokens.start[node.first_token().idx()] as usize,
-                tokens.end[node.last_token().idx()] as usize,
-            )
+    // The skim's body runs on to the next line at the block's level, past the
+    // comments and blank lines after the block, which stay: a test block ends
+    // at its last token.
+    let tests = (skeleton.bodies.iter())
+        .filter(|body| body.kind == HeaderKind::Tests && body.header_indent == 0)
+        .filter_map(|body| {
+            let past = tokens.start.partition_point(|&at| at < body.body_end);
+            let last = *tokens.end.get(past.checked_sub(1)?)?;
+            Some((body.header_start as usize, last as usize))
         });
     let mut comments = comment_ranges(tokens).peekable();
     let mut tests = tests.peekable();

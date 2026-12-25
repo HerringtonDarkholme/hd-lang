@@ -44,7 +44,9 @@ pub fn unmark(md: string) -> string:
             .None =>
                 match fence:
                     .Some((at, true)) =>
-                        if at <= line.len():
+                        # The marker is one byte, so a line that has it at
+                        # `at` starts a character there.
+                        if line.to_utf8().get(at) == .Some(0x5C):
                             match hidden_line(line.slice(at, line.len())):
                                 .Some(code) =>
                                     out += line.slice(0, at)
@@ -57,12 +59,11 @@ pub fn unmark(md: string) -> string:
 
 # An ATX heading's level, when `line` is one.
 fn heading_level(line: string) -> usize?:
-    let level: usize = 0
-    while level < line.len() && line.slice(level, level + 1) == "#":
-        level += 1
+    rest := line.trim_start_matches("#")
+    level := line.len() - rest.len()
     if level < 1 || level > 6:
         return .None
-    if line.slice(level, line.len()).starts_with(" "): .Some(level) else: .None
+    if rest.starts_with(" "): .Some(level) else: .None
 
 ## `md` with each ATX heading outside code fences moved `by` levels down,
 ## at most to level 6, so a documentation text's `# Examples` sits under
@@ -90,7 +91,8 @@ pub fn nest_headings(md: string, by: usize) -> string:
 ## Keeps the author's Markdown, dropping link destinations and replacing
 ## documentation shortcuts `` [`NAME`] `` with the name `resolve` gives
 ## (`markup::plain`). Fenced code is copied as written. A scan over the
-## lines and, within each, over its characters: linear in the text.
+## lines and, within each, over its characters; an opening bracket or
+## backtick run with no end is looked for once more to the line's end.
 pub fn plain(text: string, resolve: fn(string) -> string?) -> string:
     if !text.contains("["):
         return text
@@ -420,6 +422,13 @@ tests:
         assert_equal(
             nest_headings("#hashtag and # not a heading", 1),
             "#hashtag and # not a heading",
+        )
+
+    it("reads lines that start with a character of several bytes"):
+        assert_equal(nest_headings("é one\n# Two\n— three", 1), "é one\n## Two\n— three")
+        assert_equal(
+            unmark("- a\n\n ```hd\né\n \\ x := 1\n ```\n"),
+            "- a\n\n ```hd\né\n x := 1\n ```\n",
         )
 
     it("drops link destinations and names shortcuts in full"):

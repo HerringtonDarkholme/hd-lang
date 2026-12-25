@@ -799,7 +799,6 @@ dependencies = [
  "hd_diag",
  "hd_doc",
  "hd_driver",
- "hd_fmt",
  "hd_host_abi",
  "hd_lint",
  "hd_lsp",
@@ -874,7 +873,6 @@ dependencies = [
  "hd_check",
  "hd_diag",
  "hd_driver",
- "hd_fmt",
  "hd_host_abi",
  "hd_intern",
  "hd_layout",
@@ -885,6 +883,7 @@ dependencies = [
  "hd_run",
  "hd_run_wasmtime",
  "hd_sched",
+ "hd_stages",
  "hd_structure",
  "hd_syntax",
  "hd_testkit",
@@ -922,21 +921,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "hd_fmt"
-version = "0.0.14"
-dependencies = [
- "hd_base",
- "hd_diag",
- "hd_sched",
- "hd_syntax",
-]
-
-[[package]]
 name = "hd_host_abi"
 version = "0.0.14"
 dependencies = [
  "hd_base",
  "hd_node",
+ "hd_stages",
  "hd_syntax",
 ]
 
@@ -982,7 +972,6 @@ dependencies = [
  "hd_cache",
  "hd_doc",
  "hd_driver",
- "hd_fmt",
  "hd_project",
  "hd_syntax",
  "hd_testkit",
@@ -1022,6 +1011,7 @@ version = "0.0.14"
 dependencies = [
  "hd_base",
  "hd_diag",
+ "hd_stages",
  "hd_syntax",
  "serde",
  "toml",
@@ -1116,6 +1106,18 @@ dependencies = [
 [[package]]
 name = "hd_stages"
 version = "0.0.14"
+dependencies = [
+ "hd_base",
+ "hd_node",
+ "hd_run",
+ "hd_stages",
+ "hd_syntax",
+ "libc",
+ "nix",
+ "process-wrap",
+ "rustix",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "hd_structure"
@@ -1153,6 +1155,7 @@ dependencies = [
  "hd_node",
  "hd_project",
  "hd_sched",
+ "hd_stages",
  "hd_syntax",
  "serde",
  "shlex",
@@ -1216,6 +1219,7 @@ dependencies = [
  "hd_lsp",
  "hd_project",
  "hd_run",
+ "hd_stages",
  "hd_syntax",
  "wasmprinter 0.261.0",
 ]

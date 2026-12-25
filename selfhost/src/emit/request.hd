@@ -9,7 +9,7 @@
 use pkg.emit.codec.{In, read}
 use pkg.emit.layout.{Cx, new_cx, new_env}
 use pkg.emit.sym.Reason
-use pkg.emit.unit.Address
+use pkg.emit.unit.{Address, Unit, decode}
 use pkg.hash.xxh3.Hash128
 use pkg.tir.body.{Body, PlaceRoot}
 use pkg.tir.wire.read_body
@@ -18,7 +18,7 @@ use pkg.types.pool.new_pool
 use pkg.types.wire.{Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 5
+pub let VERSION: u32 = 6
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -45,6 +45,8 @@ pub let ROW_PARAMS: u32 = 64
 pub let INDIRECT: u32 = 128
 pub let INIT: u32 = 256
 pub let COLD: u32 = 512
+## Its held poll flags the frame active.
+pub let HELD_ACTIVE: u32 = 1024
 
 ## What a parameter's entry does with its count.
 pub enum Entry:
@@ -101,6 +103,56 @@ pub struct Callee:
     ## Whether its worker takes each parameter, then gives its result, by
     ## address; empty when it has the leaf ABI alone.
     pub by_address: List[bool]
+    ## For a suspending one, whether its cold call takes each declared
+    ## parameter with its count.
+    pub transfers: List[bool]
+
+## What a call of a trait method through a trait value reaches: words of
+## the method's trait's vtable, which the program's calls lay out
+## (`crate::drive::index`).
+pub struct DynCall:
+    pub slot: u32
+    ## The slot an await steps through, and `block_on`'s.
+    pub drive: u32?
+    pub blocking: u32?
+    ## Whether every implementation completes at once.
+    pub ready: bool
+    pub suspends: bool
+    ## Whether the method gives a counted trait value.
+    pub owned: bool
+    ## Whether the slot takes each declared parameter with its count.
+    pub transfers: List[bool]
+    ## The keys of the context the slot takes, if it does.
+    pub row: Row?
+    ## The parent pointers from the receiver's vtable to the trait's.
+    pub steps: List[u32]
+
+## By instruction, the parent pointers it follows from one vtable to
+## another; for a row adaptation, one walk for each key it supplies.
+pub type Walks = Map[u32, List[List[u32]]]
+
+## A constant-initialized binding of several values
+## (`crate::module::InitValue`).
+pub struct Aggregate:
+    pub binding: Hash128
+    pub ty: u32
+    ## Its value's words (`hd_tir::ir::const_value`).
+    pub words: List[u32]
+    ## Whether some code writes the binding or a place in it, and whether
+    ## its init runs again.
+    pub written: bool
+    pub reruns: bool
+
+## What a function value's adapter gives: a call of the instance its one
+## call reaches, or of a function of its own that makes that call.
+pub struct Adapts:
+    ## The parameters of the target, as the function value takes them.
+    pub params: List[u32]
+    ## Whether the result borrows a parameter, so the adapter counts it.
+    pub borrowed_result: bool
+    ## The function that makes the call, when the call has code of its own:
+    ## one of [`SUSPENDS`] gives the call's cold frame.
+    pub call: Inst?
 
 ## What a call reaches: an instance by its position among the link's
 ## callees, an intrinsic at its type arguments, or a builtin operation at
@@ -123,7 +175,8 @@ pub enum Target:
     Default(call: Call, bracket: bool, owned: bool)
     ConstDefault(bits: u64)
     VTable(id: u64)
-    Dyn
+    ## A slot of a vtable, or a function value's code.
+    Dyn(call: (*DynCall)?)
     Closure(key: Hash128)
     KnownClosure(key: Hash128)
     Dead
@@ -150,15 +203,18 @@ pub struct Inst:
     ## As [`Callee.by_address`].
     pub by_address: List[bool]
     pub calls: Map[u32, Target]
+    pub paths: Walks
     ## The pointer loans elision keeps: the instruction that takes one, and
     ## the step it lies at.
     pub kept: List[(u32, u32)]
     pub crossed: Map[u32, Crossed]
     ## The constant bindings in memory that an initializer starts, with
-    ## each one's bits; and how many of several values, which this stage
-    ## does not start.
+    ## each one's bits; and those of several values.
     pub consts: List[(Hash128, u32, u64)]
-    pub aggregates: u32
+    pub aggregates: List[Aggregate]
+    ## The host leaf each `task_step_frame` call makes, as a unit that
+    ## names it.
+    pub leaves: Map[u32, Unit]
 
 ## One link's request.
 pub struct Link:
@@ -171,6 +227,8 @@ pub struct Link:
     pub cx: Cx
     pub paths: Paths
     bodies: List[List[u8]]
+    ## The vtable walks of each body's coercions.
+    pub body_paths: List[Walks]
     pub boundaries: List[*Boundary]
     pub callees: List[Callee]
     ## The top-level bindings that live in memory.
@@ -186,11 +244,19 @@ pub struct Link:
     pub lent: Map[u32, bool]
     pub dyn_lent: Map[u32, bool]
     pub lent_names: Map[u32, string]
-    ## The row of each function type a body makes or calls a value of, and
-    ## the id a context gives each key.
+    ## The row of each function type a body makes, adapts or calls a value
+    ## of, and of each context type it makes or opens; and the id a context
+    ## gives each key.
     pub fn_rows: Map[u32, Row]
     pub key_ids: Map[u32, u64]
+    ## The name of each type a type test or a `TypeId` names, and the name
+    ## it shows.
+    pub type_ids: Map[u32, (string, string)]
+    ## The runtime's test for a collection that traces a frame.
+    pub marking: Hash128
     pub insts: List[Inst]
+    ## What each adapter among them gives, by its position.
+    pub adapts: Map[usize, Adapts]
 
 impl Inst:
     ## An instance of body `body` with nothing to say about it.
@@ -208,10 +274,12 @@ impl Inst:
             row: [],
             by_address: [],
             calls: {},
+            paths: {},
             kept: [],
             crossed: {},
             consts: [],
-            aggregates: 0,
+            aggregates: [],
+            leaves: {},
         }
 
 impl Link:
@@ -224,6 +292,7 @@ impl Link:
             cx,
             paths,
             bodies: [],
+            body_paths: [],
             boundaries: [],
             callees: [],
             addressed: {},
@@ -235,7 +304,10 @@ impl Link:
             lent_names: {},
             fn_rows: {},
             key_ids: {},
+            type_ids: {},
+            marking: Hash128 { lo: 0, hi: 0 },
             insts: [],
+            adapts: {},
         }
 
     pub fn on(&self, option: u32) -> bool:
@@ -300,7 +372,40 @@ impl Asked:
         row := self.tys()?
         param_row := self.row()?
         by_address := self.flags()
-        .Some(Callee { key, item, flags, promoted, args, params, row, param_row, by_address })
+        transfers := self.flags()
+        .Some(
+            Callee {
+                key,
+                item,
+                flags,
+                promoted,
+                args,
+                params,
+                row,
+                param_row,
+                by_address,
+                transfers,
+            },
+        )
+
+    fn slot(&mut self) -> DynCall?:
+        slot := self.i.r.u32()
+        let drive: u32? = read(&mut self.i)?
+        let blocking: u32? = read(&mut self.i)?
+        ready := self.i.r.u8() != 0
+        suspends := self.i.r.u8() != 0
+        owned := self.i.r.u8() != 0
+        transfers := self.flags()
+        let row: Row? = if self.i.r.u8() != 0: .Some(self.row()?) else: .None
+        let steps: List[u32] = read(&mut self.i)?
+        .Some(DynCall { slot, drive, blocking, ready, suspends, owned, transfers, row, steps })
+
+    fn paths(&mut self) -> Walks?:
+        let mut out: Walks = {}
+        for _ in 0..self.i.r.count():
+            at := self.i.r.u32()
+            out[at] = read(&mut self.i)?
+        .Some(out)
 
     fn call(&mut self) -> Call?:
         ret := self.i.ty()?
@@ -330,7 +435,10 @@ impl Asked:
                 .Some(.Default(call, bracket, self.i.r.u8() != 0))
             3 => .Some(.ConstDefault(self.i.r.u64()))
             4 => .Some(.VTable(self.i.r.u64()))
-            5 => .Some(.Dyn)
+            5 =>
+                if self.i.r.u8() == 0:
+                    return .Some(.Dyn(.None))
+                .Some(.Dyn(.Some(box(self.slot()?))))
             6 => .Some(.Closure(self.i.r.hash()))
             7 => .Some(.KnownClosure(self.i.r.hash()))
             8 => .Some(.Dead)
@@ -372,6 +480,7 @@ impl Asked:
         for _ in 0..self.i.r.count():
             at := self.i.r.u32()
             calls[at] = self.target()?
+        paths := self.paths()?
         let kept: List[(u32, u32)] = read(&mut self.i)?
         let mut crossed: Map[u32, Crossed] = {}
         for _ in 0..self.i.r.count():
@@ -382,6 +491,19 @@ impl Asked:
             h := self.i.r.hash()
             t := self.i.ty()?
             consts.push((h, t, self.i.r.u64()))
+        let mut aggregates: List[Aggregate] = []
+        for _ in 0..self.i.r.count():
+            binding := self.i.r.hash()
+            ty := self.i.ty()?
+            let words: List[u32] = read(&mut self.i)?
+            written := self.i.r.u8() != 0
+            aggregates.push(Aggregate { binding, ty, words, written, reruns: self.i.r.u8() != 0 })
+        let mut leaves: Map[u32, Unit] = {}
+        for _ in 0..self.i.r.count():
+            at := self.i.r.u32()
+            if self.i.r.u8() != 0:
+                tys := self.tys()?
+                leaves[at] = decode(self.i.r.blob(), tys)?
         .Some(
             Inst {
                 key,
@@ -396,12 +518,21 @@ impl Asked:
                 row,
                 by_address,
                 calls,
+                paths,
                 kept,
                 crossed,
                 consts,
-                aggregates: self.i.r.u32(),
+                aggregates,
+                leaves,
             },
         )
+
+    ## What the instance just read gives, when it is an adapter.
+    fn adapts(&mut self) -> Adapts?:
+        params := self.tys()?
+        borrowed_result := self.i.r.u8() != 0
+        let call: Inst? = if self.i.r.u8() != 0: .Some(self.inst()?) else: .None
+        .Some(Adapts { params, borrowed_result, call })
 
 ## The rows of `t` that a list names, a type each.
 fn named(i: &mut In, t: &Tables) -> List[u32]?:
@@ -446,6 +577,9 @@ pub fn read_link(bytes: List[u8]) -> Link?:
     let mut bodies: List[List[u8]] = []
     for _ in 0..a.i.r.count():
         bodies.push(a.i.r.blob())
+    let mut body_paths: List[Walks] = []
+    for _ in 0..bodies.len():
+        body_paths.push(a.paths()?)
     let mut boundaries: List[*Boundary] = []
     for _ in 0..a.i.r.count():
         boundaries.push(box(a.boundary()?))
@@ -478,9 +612,18 @@ pub fn read_link(bytes: List[u8]) -> Link?:
     for _ in 0..a.i.r.count():
         k := a.i.ty()?
         key_ids[k] = a.i.r.u64()
-    let mut insts: List[Inst] = []
+    let mut type_ids: Map[u32, (string, string)] = {}
     for _ in 0..a.i.r.count():
+        t := a.i.ty()?
+        name := a.i.r.str()
+        type_ids[t] = (name, a.i.r.str())
+    marking := a.i.r.hash()
+    let mut insts: List[Inst] = []
+    let mut adapts: Map[usize, Adapts] = {}
+    for k in 0..a.i.r.count():
         insts.push(a.inst()?)
+        if a.i.r.u8() != 0:
+            adapts[k] = a.adapts()?
     if !a.i.r.ok() || !a.i.r.at_end():
         return .None
     cx := new_cx(pool, env, options & WASM64 != 0)
@@ -492,6 +635,7 @@ pub fn read_link(bytes: List[u8]) -> Link?:
             cx,
             paths,
             bodies,
+            body_paths,
             boundaries,
             callees,
             addressed,
@@ -503,6 +647,9 @@ pub fn read_link(bytes: List[u8]) -> Link?:
             lent_names,
             fn_rows,
             key_ids,
+            type_ids,
+            marking,
             insts,
+            adapts,
         },
     )

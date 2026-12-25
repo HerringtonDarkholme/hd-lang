@@ -1,5 +1,5 @@
 # The runtime's tasks, wakes and boundary codecs as modules an engine can run
-# (#3384), for `tests/tasks.test.mjs`. Like `rt`, it prints `NAME HEX` a
+# (#3384), for `tests/tasks.test.ts`. Like `rt`, it prints `NAME HEX` a
 # module.
 use std.console.Console
 use std.process.ExitCode

@@ -356,6 +356,7 @@ impl Columns {
         if self.put.iter().all(|p| !p) {
             return Ok(None);
         }
+        crate::work::lexed_bytes(self.len as usize);
         if let Some(tag) = TOKEN_TAGS.iter().find(|t| !self.put[**t as usize]) {
             return bad(format!("the stage gave no {tag:?} column"));
         }
@@ -492,6 +493,15 @@ fn le32(b: &[u8]) -> u32 {
 
 fn to_u32(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// The diagnostics a stage gives of a source of `source_len` bytes, from
+/// one record list ([`encode_diagnostics`]).
+///
+/// # Errors
+/// A list the encoding never makes.
+pub fn decode_diagnostics(list: &[u8], source_len: u32) -> Result<Vec<Diagnostic>, ColumnError> {
+    records(Tag::ParseDiagnostics, Column::Bytes(list), source_len)
 }
 
 /// A record list column ([`encode_diagnostics`]), each span inside the

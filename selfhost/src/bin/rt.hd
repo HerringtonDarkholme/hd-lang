@@ -3,7 +3,7 @@
 #     rt
 #
 # prints a line `NAME HEX` a module, one for each kind of program. The test
-# `tests/rt.test.mjs` gives each module std's functions and the program's.
+# `tests/rt.test.ts` gives each module std's functions and the program's.
 use std.console.Console
 use std.process.ExitCode
 use pkg.emit.code.{ABSOLUTE, I32, I64}

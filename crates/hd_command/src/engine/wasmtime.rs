@@ -299,6 +299,7 @@ struct Stages {
     front: Option<stage::front::FrontStage>,
     check: Option<stage::front::FrontStage>,
     opt: Option<stage::front::FrontStage>,
+    format: Option<stage::front::FrontStage>,
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
@@ -339,11 +340,18 @@ impl hd_driver::selfhost::StageRunner for Stages {
         };
         Ok(Box::new(loaded.start_with(settings)?))
     }
+
+    fn format(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+        let Some(loaded) = &self.format else {
+            return Err("the formatter is not loaded".to_owned());
+        };
+        Ok(Box::new(loaded.start()?))
+    }
 }
 
 #[allow(unsafe_code)]
 pub(crate) fn stage_runner(
-    stages: &[(crate::selfhost::Program, &std::path::Path)],
+    stages: &[(hd_stages::Program, &std::path::Path)],
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
     let mut loaded = Stages {
         syntax: None,
@@ -351,6 +359,7 @@ pub(crate) fn stage_runner(
         front: None,
         check: None,
         opt: None,
+        format: None,
     };
     for (stage, path) in stages {
         let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
@@ -359,20 +368,23 @@ pub(crate) fn stage_runner(
         // publishes a new file for every build, never rewriting a mapped one.
         let image = unsafe { hd_run_wasmtime::Stage::load(stage.name(), &native) }?;
         match stage {
-            crate::selfhost::Program::Syntax => {
+            hd_stages::Program::Syntax => {
                 loaded.syntax = Some(stage::SyntaxStage::new(image)?);
             }
-            crate::selfhost::Program::Emit => {
+            hd_stages::Program::Emit => {
                 loaded.emit = Some(stage::EmitStage::new(image)?);
             }
-            crate::selfhost::Program::Front => {
+            hd_stages::Program::Front => {
                 loaded.front = Some(stage::front::FrontStage::new("front", image)?);
             }
-            crate::selfhost::Program::Check => {
+            hd_stages::Program::Check => {
                 loaded.check = Some(stage::front::FrontStage::new("check", image)?);
             }
-            crate::selfhost::Program::Opt => {
+            hd_stages::Program::Opt => {
                 loaded.opt = Some(stage::front::FrontStage::new("opt", image)?);
+            }
+            hd_stages::Program::Format => {
+                loaded.format = Some(stage::front::FrontStage::new("fmt", image)?);
             }
         }
     }

@@ -35,7 +35,7 @@ use hd_run_wasmtime::native::{
 };
 use hd_syntax::columns::{Column, ColumnError, Columns, Syntax};
 
-use crate::engine::given::{column_tag, copied};
+use hd_stages::columns::{column_tag, copied};
 
 /// What one of the stage trait's methods does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

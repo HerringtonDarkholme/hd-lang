@@ -46,7 +46,7 @@ use pkg.resolve.uses.{
     test_use_decls,
     use_decls,
 }
-use pkg.resolve.world.{Answers, Iface, ModIn, Store, UnitIn}
+use pkg.resolve.world.{Answers, Iface, Library, ModIn, Questions, Session, Store, UnitIn, read_job}
 use pkg.syntax.kind.IMPL_DECL
 use pkg.types.intern.NONE
 
@@ -1107,8 +1107,70 @@ fn public_names(
         out.push(names)
     out
 
+# What declares the names of `src/lib.hd` in a session.
+let LIBRARY: string = "src/lib.hd"
+
+## The scope of the library's module `path`, bound over its unit's finished
+## interface, which a REPL input's build finds built. Cost: the module's
+## heads and uses, once a run.
+fn library(store: *mut Store, live: *mut dyn Questions, path: string) -> *Library:
+    match store.lib:
+        .Some(known) => return known
+        .None => pass
+    let (_, taken) = read_job(store.names, live, live.ask("module", path).to_utf8())
+    let mut unit = taken
+    unit.over = true
+    s := bind_scopes(&mut unit, store, true)
+    let mut kinds = s.r.kinds.clone()
+    for h in &s.heads[0]:
+        kinds[h.def] = h.kind
+    found := box(Library { scope: s.scopes[0].scope, kinds })
+    store.lib = .Some(found)
+    found
+
+## Gives the session `s` of a REPL input its names
+## (`cli.repl.package.lib`): the scope of `src/lib.hd`, with the top-level
+## names of each earlier input nested in it, the newest last. An input
+## exports every top-level name it declares or uses, so its interface's
+## exports and module uses are those names. Cost: the names of the session.
+fn nest_session(world: &mut Answers, store: *mut Store, s: *mut Session) -> void:
+    outer := s.outer.clone()
+    s.outer.clear()
+    for (by, module, holder) in &outer:
+        let mut inner = ModuleScope.new()
+        if by == LIBRARY:
+            let .Some(live) = world.live else:
+                continue
+            lib := library(store, live, module)
+            for (def, kind) in &lib.kinds:
+                s.kinds[*def] = *kind
+            for k in 0..lib.scope.name.len():
+                if lib.scope.origin[k] != FROM_PRELUDE:
+                    s.declared_by[lib.scope.name[k]] = by
+            s.scope.nest(lib.scope)
+            continue
+        if !store.open(world, holder):
+            continue
+        let .Some(i) = store.units.get(&holder) else:
+            continue
+        for ((home, name), (def, kind)) in &i.exports:
+            if home == module:
+                bind_item(&mut inner, name, def, USE, NO_ROW)
+                s.kinds[def] = kind
+                s.declared_by[name] = by
+        for (_, local, target) in &i.module_uses:
+            inner.modules.push(target)
+            at := Binding { kind: MODULE, value: u32(inner.modules.len() - 1) }
+            inner.bind(local, at, USE, NO_ROW)
+            s.declared_by[local] = by
+        s.scope.nest(&inner)
+
 ## Binds the scopes of one unit's modules (`module_scopes`).
 pub fn bind_scopes(unit: &mut UnitIn, store: *mut Store, split: bool) -> Scoping:
+    for m in &unit.mods:
+        match m.session:
+            .Some(s) => nest_session(&mut unit.answers, store, s)
+            .None => pass
     let mut all_heads: List[List[Head]] = []
     let mut all_uses: List[List[UseDecl]] = []
     for m in &unit.mods:

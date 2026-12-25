@@ -132,12 +132,13 @@ accepted and ignored):
 1. Full parse. A file with a syntax error is not formatted; its first
    syntax error is printed.
 2. Lower the green tree to a Wadler-style document and print it within
-   the line width (`hd_fmt::format`). Comments are trivia in gaps and are
-   kept.
+   the line width (`selfhost/src/fmt`, an hd program, one instance per
+   command). Comments are trivia in gaps and are kept.
 3. Write changed files. `--check` lists files that would change.
 
-No type checking and no cache entries. Idempotence is tested on every
-fixture (`fmt(fmt(x)) == fmt(x)`).
+No type checking and no cache entries. On std and every fixture,
+`selfhost/src/bin/format.hd` checks that formatting keeps the tree and the
+comments and that a second run changes nothing (`selfhost/src/fmt/verify.hd`).
 
 **Fixing** (`fix.rs`, `cli.check.fix.*`, `cli.lint.fix.*`). `hd check
 --fix` and `hd lint --fix` are package mode only; they take

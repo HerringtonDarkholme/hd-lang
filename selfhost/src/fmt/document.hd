@@ -1,4 +1,4 @@
-## The formatter's document and its printer, as `hd_fmt::document`: a
+## The formatter's document and its printer: a
 ## flat list of commands (text, groups, indents, line breaks) that one
 ## pass prints, each group flat when it fits the line and broken when not.
 ##

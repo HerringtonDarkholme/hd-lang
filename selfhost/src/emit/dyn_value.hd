@@ -1,0 +1,269 @@
+## Trait values: a port of `crates/hd_wasm/src/emit/dyn_value.rs` and of
+## the dynamic calls of `crates/hd_wasm/src/emit.rs`. A trait value is the
+## address of its data and of its vtable: a slot for each method some call
+## names, then the vtables of its trait's direct supertraits, as rustc lays
+## a trait object's out. A call loads the slot past the supertraits' tables
+## on its way; the walks come with the request, which knows the slots the
+## program keeps. The tables themselves are the link's, so a coercion that
+## makes one never gets here.
+##
+## Cost: O(1) lookups a value, plus the steps of each walk.
+use pkg.emit.code.{Code, HEAP, I32}
+use pkg.emit.emitter.Em
+use pkg.emit.layout.{COUNTED, TRACKED}
+use pkg.emit.op
+use pkg.emit.op.mem
+use pkg.emit.own.{
+    PART_OPERAND,
+    consume,
+    count_locals,
+    operation,
+    result_retained,
+    retain_copy,
+    take,
+}
+use pkg.emit.place.memory
+use pkg.emit.provider
+use pkg.emit.request.DynCall
+use pkg.emit.sym.{Helper, TypeIdParts}
+use pkg.emit.value.{From, new_variant, variant_from}
+use pkg.tir.body.is_const
+use pkg.tir.tag
+use pkg.types.intern.NONE
+
+## The count statement's part that a receiver read through a reference is
+## (`ir::count::Part::DynamicReceiver`).
+let PART_RECEIVER: u32 = 10
+
+fn is_dyn(em: &Em, t: u32) -> bool:
+    match em.link.cx.pool.get(t):
+        .TraitValue(_, _, _) => true
+        _ => false
+
+## A trait value found through references: its type, the locals of its data
+## and its vtable, and whether they were loaded.
+struct Found:
+    ty: u32
+    ls: List[u32]
+    loaded: bool
+
+## The trait value that value `r`, perhaps through more references, reaches
+## (`Em::read_dyn_value`). A load borrows it.
+fn reached(em: &mut Em, r: u32) -> Result[Found, string]:
+    let mut found = Found { ty: em.ty_of(r), ls: em.computed(r), loaded: false }
+    while true:
+        match em.link.cx.reference(found.ty):
+            .Some((next, false)) =>
+                # Each thin reference is the address of the next one.
+                m := memory(em, next)?
+                found.ls = em.code.load_locals(found.ls[0], &m.leaves)
+                found.ty = next
+                found.loaded = true
+            .Some((next, true)) =>
+                found.ty = next
+                break
+            .None => break
+    .Ok(found)
+
+fn walk(code: &mut Code, steps: &List[u32]) -> void:
+    for off in steps:
+        code.vtable_step(*off)
+
+# Calls.
+
+## Call `i` of a trait method through the trait value `args[0]`
+## (`Em::call_dyn`).
+pub fn call(em: &mut Em, i: u32, to: &DynCall, args: &List[u32]) -> Result[void, string]:
+    t := em.ty_of(i)
+    results := em.classes_of(t)?
+    through(em, i, to, args, results, .None, to.slot)?
+    em.results(i, t)?
+    # A method that gives a counted trait value the checker typed as a
+    # local reference gives its count too.
+    if to.owned && em.link.cx.local_ref(t, true):
+        em.owned_refs[i] = true
+    .Ok(())
+
+## Pushes `results` of slot `slot` of the method `to` names, called with
+## `args`, the receiver first, and with the address in `buffer` last
+## (`Em::push_dyn`).
+pub fn through(
+    em: &mut Em,
+    i: u32,
+    to: &DynCall,
+    args: &List[u32],
+    results: List[u8],
+    buffer: u32?,
+    slot: u32,
+) -> Result[void, string]:
+    receiver := args[0]
+    let found: Found? = if is_dyn(em, em.ty_of(receiver)): .None else: .Some(reached(em, receiver)?)
+    let mut params = [em.code.ptr()]
+    match &found:
+        .Some(v) =>
+            if v.loaded:
+                if !operation(em, i, tag.RETAIN, PART_RECEIVER, 0):
+                    return .Err("a loaded receiver that states no count")
+                count_locals(em, &v.ls, v.ty, true)?
+            em.code.get(v.ls[0])
+        .None => em.comp(receiver, 0)?
+    for k in 1..args.len():
+        params.extend(em.classes_of(em.ty_of(args[k]))?)
+        cold_operand(em, i, k, args[k], to.transfers.get(k).unwrap_or(false))?
+    let made: u32? = .None
+    match &to.row:
+        .Some(row) =>
+            params.push(em.code.ptr())
+            made = provider.pass_row(em, i, row.copy())?
+        .None => pass
+    match buffer:
+        .Some(l) =>
+            em.code.get(l)
+            params.push(em.code.ptr())
+        .None => pass
+    match &found:
+        .Some(v) => em.code.get(v.ls[1])
+        .None => em.comp(receiver, 1)?
+    walk(&mut em.code, &to.steps)
+    em.code.put(mem(op.I32_LOAD, 4 * u64(slot), 2, HEAP))
+    em.code.call_indirect(params, results)
+    match &found:
+        .Some(v) =>
+            if v.loaded:
+                if !operation(em, i, tag.RELEASE, PART_RECEIVER, 0):
+                    return .Err("a loaded receiver that states no release")
+                em.code.get(v.ls[0])
+                em.code.count(false, .Address, 1, .Helper(Helper.ReleaseRef))
+        .None => pass
+    provider.release(em, made)
+    .Ok(())
+
+## Pushes operand `k`, `r`, of cold call `i`, which `transfers` its count
+## into the frame (`Em::push_cold_operand`).
+pub fn cold_operand(em: &mut Em, i: u32, k: usize, r: u32, transfers: bool) -> Result[void, string]:
+    if transfers:
+        if !take(em, r, i) && r != NONE && !is_const(r) && em.link.cx.holds(em.ty_of(r), TRACKED):
+            if !operation(em, i, tag.RETAIN, PART_OPERAND, u32(k)):
+                return .Err("a cold operand that states no count")
+            retain_copy(em, r)?
+    else if em.link.cx.holds_drop(em.ty_of(r)):
+        consume(em, r, i)?
+    em.push(r)
+
+# Coercions and references.
+
+## `Coerce` `i` of trait value `a`, perhaps through references, to a
+## supertrait's (`Em::widen`): the data as it is, and the supertrait's
+## vtable read off the value's.
+pub fn widen(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
+    let .Some(path) = em.link.body_paths[usize(em.body_at)].get(&i).map(fn(w): w[0].clone()) else:
+        return .Err("a trait value of a new vtable")
+    from := em.ty_of(a)
+    let found: Found? = if is_dyn(em, from): .None else: .Some(reached(em, a)?)
+    retained := result_retained(em, i)
+    let borrowed = !retained
+    match &found:
+        .Some(v) =>
+            if v.loaded && retained:
+                # A loaded pair takes its count before the vtable's loads.
+                count_locals(em, &v.ls, v.ty, true)?
+                em.pre_retained[i] = true
+            em.code.get(v.ls[0])
+            em.code.get(v.ls[1])
+            borrowed = borrowed && (v.loaded || !em.link.cx.holds(from, COUNTED))
+        .None =>
+            em.comp(a, 0)?
+            em.comp(a, 1)?
+            borrowed = borrowed && em.loans.contains_key(&a)
+    walk(&mut em.code, &path)
+    if borrowed:
+        em.loans[i] = true
+    em.store(i)
+
+## Notes that `i`, a `&dyn` made from value `made` that it or `user`
+## consumes, owns the trait value it is (`Em::own_dyn_value`).
+pub fn own_made(em: &mut Em, i: u32, made: u32, user: u32) -> void:
+    if !em.link.cx.local_ref(em.ty_of(i), true) || made == NONE || is_const(made):
+        return
+    by := em.consumer(made)
+    if by != user && by != i || em.loans.contains_key(&made):
+        return
+    if em.link.cx.holds(em.ty_of(made), COUNTED):
+        em.owned_refs[i] = true
+
+# Types at run time.
+
+fn parts(em: &Em, t: u32) -> Result[TypeIdParts, string]:
+    match em.link.type_ids.get(&t):
+        .Some((name, shown)) => .Ok(TypeIdParts { name, shown })
+        .None => .Err("a type of no name")
+
+## Calls the `runtime_type` slot of the trait value on the stack, whose
+## type `i` reads.
+fn recorded(em: &mut Em, i: u32) -> Result[void, string]:
+    let .Some(steps) = em.paths.get(&i).map(fn(w): w[0].clone()) else:
+        return .Err("a trait value of no recorded type")
+    walk(&mut em.code, &steps)
+    em.code.put(mem(op.I32_LOAD, 0, 2, HEAP))
+    ptr := em.code.ptr()
+    em.code.call_indirect([ptr], [ptr])
+    .Ok(())
+
+## Builtin `runtime_type` of `r`, a `t` (`Em::runtime_type`): a trait
+## value's is its vtable's, another's is `t`.
+pub fn runtime_type(em: &mut Em, i: u32, t: u32, r: u32) -> Result[void, string]:
+    if !is_dyn(em, t):
+        return type_id_of(em, i, t)
+    em.comp(r, 0)?
+    em.comp(r, 1)?
+    recorded(em, i)?
+    em.store(i)
+
+pub fn type_id_of(em: &mut Em, i: u32, t: u32) -> Result[void, string]:
+    em.code.helper(.TypeIdOf(parts(em, t)?))
+    em.store(i)
+
+## Call `i` of `downcast_ref` or `downcast_mut` to `t` (`Em::downcast`): the
+## reference trait value `r` was made from, after a test of its type unless
+## it is `proven`.
+pub fn downcast(em: &mut Em, i: u32, t: u32, r: u32, proven: bool) -> Result[void, string]:
+    let .Some(vs) = em.link.cx.variants(em.ty_of(i)) else:
+        return .Err("a downcast to no option")
+    let .Some(target) = vs.get(1).and_then(fn(v): v.first()) else:
+        return .Err("a downcast to no option")
+    from := em.ty_of(r)
+    held := match em.link.cx.reference(from):
+        .Some((inner, _)) => inner
+        .None => from
+    if !is_dyn(em, held):
+        same := parts(em, from)?.name == parts(em, target)?.name
+        return if same: new_variant(em, i, 1, &[r]) else: new_variant(em, i, 0, &[])
+    data := em.code.local(em.code.ptr())
+    table := em.code.local(em.code.ptr())
+    em.comp(r, 0)?
+    em.code.set(data)
+    em.comp(r, 1)?
+    em.code.set(table)
+    same := em.code.local(I32)
+    if proven:
+        em.code.i32(1)
+    else:
+        want := parts(em, t)?
+        em.code.get(data)
+        em.code.get(table)
+        recorded(em, i)?
+        em.code.helper(.TypeInfo(want))
+        em.code.addr_op(op.I32_EQ, op.I64_EQ)
+    em.code.set(same)
+    # The payload as the coercion kept it: the data itself, or a box of the
+    # target's layout.
+    m := memory(em, target)?
+    direct := em.link.cx.direct(target)
+    em.code.get(same)
+    em.open_if()
+    ls := if direct: [data] else: em.code.load_locals(data, &m.leaves)
+    variant_from(em, i, 1, &From.Locals(ls))?
+    em.code.op(op.ELSE)
+    variant_from(em, i, 0, &From.Locals([]))?
+    em.close()
+    .Ok(())

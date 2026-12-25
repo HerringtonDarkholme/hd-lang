@@ -14,7 +14,7 @@ mod tests {
     /// line/column. The parser supplies the declaration boundary, not the
     /// build-time remover's merged spans. Each parse shares one line index.
     fn normal_tokens(source: &str) -> Result<Vec<NormalToken>, String> {
-        let parsed = hd_syntax::parse(source.as_bytes());
+        let parsed = hd_testkit::parse(source.as_bytes());
         if !parsed.diagnostics.is_empty() {
             return Err(format!("{:#?}", parsed.diagnostics));
         }
@@ -69,7 +69,7 @@ mod tests {
             let out = strip_browser_source(source).map_err(|d| format!("{path}: {d:?}"))?;
             assert_eq!(normal_tokens(source)?, normal_tokens(&out)?, "{path}");
             assert_eq!(line_count(source), line_count(&out), "{path}");
-            let parsed = hd_syntax::parse(out.as_bytes());
+            let parsed = hd_testkit::parse(out.as_bytes());
             assert!(
                 parsed
                     .tree

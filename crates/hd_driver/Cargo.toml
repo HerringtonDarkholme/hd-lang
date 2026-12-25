@@ -19,7 +19,7 @@ test = false
 [features]
 # What `tests/unit` reaches inside the driver; the dev-dependency on itself
 # below turns it on for test builds.
-testing = ["hd_check/testing", "hd_types/testing", "hd_layout/testing", "hd_tir/test-utils", "hd_opt/test-utils"]
+testing = ["hd_stages/testing", "hd_check/testing", "hd_types/testing", "hd_layout/testing", "hd_tir/test-utils", "hd_opt/test-utils"]
 # Lets `Executor::Pool` run the graph on a rayon thread pool. Without it the
 # driver is serial only, which is what the browser build uses.
 threads = ["hd_sched/threads"]
@@ -63,6 +63,7 @@ hd_project = { workspace = true }
 hd_resolve = { workspace = true }
 hd_run_wasmtime = { workspace = true, optional = true }
 hd_sched = { workspace = true }
+hd_stages = { workspace = true }
 hd_structure = { workspace = true }
 hd_syntax = { workspace = true }
 hd_tir = { workspace = true }
@@ -74,8 +75,7 @@ hd_wasm = { workspace = true }
 hd_base = { workspace = true }
 hd_diag = { workspace = true }
 hd_project = { workspace = true }
-# The build script parses std, and no stage runs in it.
-hd_syntax = { workspace = true, features = ["rust-syntax"] }
+hd_syntax = { workspace = true }
 
 [[example]]
 name = "count_audit"
@@ -95,7 +95,6 @@ workspace = true
 [dev-dependencies]
 hd_driver = { path = ".", features = ["testing"] }
 hd_tir = { path = "../hd_tir", features = ["test-utils"] }
-hd_fmt = { path = "../hd_fmt" }
 hd_run = { path = "../hd_run" }
 hd_testkit = { path = "../hd_testkit" }
 # A pool build called from another rayon pool's worker (`tests/all/recursive_layouts.rs`).

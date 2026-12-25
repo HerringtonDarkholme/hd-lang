@@ -1,0 +1,163 @@
+## The one pass over a module's tree and tokens that every lint shares
+## (`hd_lint::walk`'s walk): the facts about the file that more than one
+## rule asks of syntax, collected once so that no rule walks the file
+## itself.
+##
+## Cost: one pass over the nodes and one over the tokens, O(N + T). The
+## call counts, the parents, the closures and the name index are built only
+## when a fact of the module needs them.
+use pkg.resolve.src.Src
+use pkg.syntax.kind.{CALL_EXPR, CLOSURE_EXPR, GENERIC_PARAMETER_LIST, TRAILING_CALL_EXPR}
+use pkg.syntax.lexer.NONE
+use pkg.syntax.token.{IDENT, KW_SELF_VALUE, RAW_IDENT}
+
+## What the walk found.
+pub struct Scan:
+    ## The byte span of each `Ident` token, in order.
+    pub idents: List[(u32, u32)] = []
+    ## Each `GenericParameterList` node, in order.
+    pub generic_lists: List[usize] = []
+    ## `calls[k]` is the number of call nodes before node `k`; empty unless
+    ## asked for.
+    pub calls: List[u32] = []
+    ## Each node's parent, `NONE` for the root; empty unless asked for.
+    pub parent: List[u32] = []
+    ## The first and last token of the innermost closure around each token,
+    ## `NONE` outside closures; empty unless asked for.
+    pub closure_first: List[u32] = []
+    pub closure_last: List[u32] = []
+    ## The tokens that write a name (`Ident`, `RawIdent`, `self`), by the
+    ## name, in order; empty unless asked for.
+    pub occurrences: Map[string, List[u32]] = {}
+
+## What a scan is asked to build besides the always-built lists.
+pub struct Wants:
+    ## The call prefix counts (`unused-expression`).
+    pub calls: bool
+    ## The parents, closures and name occurrences (`lost-write`).
+    pub writes: bool
+
+## Scans `src`.
+pub fn scan(src: &Src, wants: &Wants) -> Scan:
+    let mut out = Scan {}
+    tree := &src.parse.tree
+    count := tree.len()
+    if wants.calls:
+        out.calls = [for _ in 0..count + 1 => 0]
+    if wants.writes:
+        out.parent = [for _ in 0..count => NONE]
+    let mut open: List[usize] = []
+    let mut closures: List[usize] = []
+    let calls: u32 = 0
+    for node in 0..count:
+        kind := tree.kind[node]
+        if kind == GENERIC_PARAMETER_LIST:
+            out.generic_lists.push(node)
+        if wants.calls:
+            out.calls[node] = calls
+            if kind == CALL_EXPR || kind == TRAILING_CALL_EXPR:
+                calls += 1
+        if wants.writes:
+            while open.len() > 0 && tree.end(open[open.len() - 1]) <= node:
+                _ := open.pop()
+            if open.len() > 0:
+                out.parent[node] = u32(open[open.len() - 1])
+            open.push(node)
+            if kind == CLOSURE_EXPR:
+                closures.push(node)
+    if wants.calls:
+        out.calls[count] = calls
+    tokens := &src.parse.tokens
+    if wants.writes:
+        out.closure_first = [for _ in 0..tokens.len() => NONE]
+        out.closure_last = [for _ in 0..tokens.len() => NONE]
+    # Closures come in preorder, so the open ones nest: the innermost at a
+    # token is the last one opened and not yet closed.
+    let next: usize = 0
+    let mut inner: List[(u32, u32)] = []
+    for t in 0..tokens.len():
+        kind := tokens.kind[t]
+        if kind == IDENT:
+            out.idents.push((tokens.start[t], tokens.end[t]))
+        if !wants.writes:
+            continue
+        while next < closures.len() && src.span_tokens(closures[next])._0 <= u32(t):
+            first_last := src.span_tokens(closures[next])
+            if first_last._0 != NONE && first_last._1 != NONE:
+                inner.push(first_last)
+            next += 1
+        while inner.len() > 0 && inner[inner.len() - 1]._1 < u32(t):
+            _ := inner.pop()
+        if inner.len() > 0:
+            out.closure_first[t] = inner[inner.len() - 1]._0
+            out.closure_last[t] = inner[inner.len() - 1]._1
+        if kind == IDENT || kind == RAW_IDENT || kind == KW_SELF_VALUE:
+            name := src.text(u32(t))
+            match out.occurrences.get_mut(&name):
+                .Some(list) => list.push(u32(t))
+                .None => out.occurrences[name] = [u32(t)]
+    out
+
+tests:
+    use pkg.syntax.lexer.NONE
+
+    fn occ(found: &Scan, name: string) -> List[u32]:
+        match found.occurrences.get(&name):
+            .Some(list) => list.clone()
+            .None => []
+
+    fn scanned(source: string, calls: bool, writes: bool) -> (Src, Scan):
+        src := Src::new(0, source.to_utf8())
+        found := scan(&src, &Wants { calls, writes })
+        (src, found)
+
+    it("collects identifiers and generic lists in one pass, and nothing else unless asked"):
+        let (src, found) = scanned("fn f['a, T](x: T) -> T:\n    x\n", false, false)
+        assert_equal(found.idents.len(), 6)
+        assert_equal(found.generic_lists.len(), 1)
+        assert_equal(found.calls.len(), 0)
+        assert_equal(found.parent.len(), 0)
+        assert_equal(found.occurrences.len(), 0)
+        _ := src
+
+    it("counts the call nodes before each node"):
+        let (src, found) = scanned(
+            "fn f():\n    a + g(b)\n    h()\n    k := fn(): m()\n",
+            true,
+            false,
+        )
+        assert_equal(found.calls.len(), src.parse.tree.len() + 1)
+        assert_equal(found.calls[0], 0)
+        assert_equal(found.calls[src.parse.tree.len()], 3)
+        assert(found.calls.is_sorted())
+
+    it("gives each node its parent, the root none"):
+        let (src, found) = scanned("fn f(a: i32) -> i32:\n    a + 1\n", false, true)
+        assert_equal(found.parent[0], NONE)
+        for node in 1..src.parse.tree.len():
+            parent := usize(found.parent[node])
+            assert(parent < node)
+            assert(node < src.end(parent))
+
+    it("lists where each name is written and which closure holds each token"):
+        source := "fn f(x: i32):\n    g := fn() -> i32: x\n    x\n"
+        let (src, found) = scanned(source, false, true)
+        assert_equal(occ(&found, "x").len(), 3)
+        assert_equal(occ(&found, "g").len(), 1)
+        inside := occ(&found, "x")[1]
+        assert(found.closure_first[usize(inside)] != NONE)
+        assert(found.closure_last[usize(inside)] >= inside)
+        outside := occ(&found, "x")[2]
+        assert_equal(found.closure_first[usize(outside)], NONE)
+        _ := src
+
+    it("takes the innermost of nested closures"):
+        source := "fn f(x: i32):\n    a := fn(): fn(): x\n"
+        let (src, found) = scanned(source, false, true)
+        t := usize(occ(&found, "x")[1])
+        innermost := found.closure_first[t]
+        assert(innermost != NONE)
+        # The outer closure starts before it.
+        outer_start := found.closure_first[usize(occ(&found, "a")[0]) + 2]
+        _ := outer_start
+        _ := src

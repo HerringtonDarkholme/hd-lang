@@ -5,8 +5,7 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-# `tools/src/publish_crates.hd` stages `host/` into the package (`build.rs`).
-include = ["/src/**", "/build.rs", "/host/**"]
+include = ["/src/**", "/build.rs"]
 description = "The `hd` command as a library: commands, disk sources and cache, the Node engine and the REPL (hd compiler internals, no stable API; install `hd-lang`)"
 
 [[bin]]
@@ -54,7 +53,6 @@ hd_deps = { workspace = true }
 hd_diag = { workspace = true }
 hd_doc = { workspace = true }
 hd_driver = { workspace = true, features = ["threads", "checked-report", "analysis"] }
-hd_fmt = { workspace = true }
 # `native-rust`: the Rust companion of `hd build --engine wasmtime`.
 hd_host_abi = { workspace = true, features = ["native-rust"] }
 hd_project = { workspace = true }
@@ -62,7 +60,7 @@ hd_run = { workspace = true }
 hd_run_wasmtime = { workspace = true, optional = true }
 hd_sched = { workspace = true, features = ["threads"] }
 hd_resolve = { workspace = true }
-hd_stages = { workspace = true }
+hd_stages = { workspace = true, features = ["node"] }
 hd_syntax = { workspace = true }
 # The global allocator under `work::Counting` (#1802 draft 07). Its `v2`
 # C library, as uv pins it: v3.3.2 crashes on x86 CPUs without POPCNT.

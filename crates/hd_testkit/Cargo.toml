@@ -17,6 +17,7 @@ hd_features = { path = "../hd_features" }
 hd_node = { path = "../hd_node" }
 hd_project = { path = "../hd_project" }
 hd_sched = { path = "../hd_sched" }
+hd_stages = { path = "../hd_stages", features = ["testing"] }
 hd_syntax = { path = "../hd_syntax" }
 wasmparser = { version = "0.261.0", default-features = false, features = ["std", "validate", "features"] }
 wasmprinter = { version = "0.261.0", default-features = false }

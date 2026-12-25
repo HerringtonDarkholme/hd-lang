@@ -9,14 +9,8 @@
 # Cost: the parse, O(the file's bytes), then one call per column and an
 # encoding of the diagnostics, O(their text).
 use pkg.host.Compiler
-use pkg.syntax.columns.{encode, give}
-use pkg.syntax.lexer.lex
-use pkg.syntax.parser.parse_lexed
+use pkg.syntax.columns.run
+use pkg.syntax.parser.MAX_CHAIN_LINKS
 
 pub fn main() -> void $ Compiler:
-    let compiler: *mut dyn Compiler = $.use(Compiler)
-    let mut source = List::filled(compiler.source_len(), u8(0))
-    compiler.source(&mut source)
-    lexed := lex(source)
-    diagnostics := encode(&lexed.diagnostics)
-    give(compiler, &parse_lexed(lexed), &diagnostics)
+    run($.use(Compiler), MAX_CHAIN_LINKS)
