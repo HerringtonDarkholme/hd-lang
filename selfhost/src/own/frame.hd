@@ -1,0 +1,415 @@
+## Frame locals: which locals the references into them never leave, so the
+## backend keeps them in a slot of the function's frame, and every use of
+## a local through what may point into it. A port of `hd_tir::own::frame`,
+## whose module doc numbers the rules; `pkg.own.reach` solves the origins
+## and `pkg.own.frame_cells` plans the locals closures share.
+##
+## Cost: the solver's, once each for the frame and cell locals, the roots
+## and the remaining cells.
+use pkg.own.addresses.{address_read, addresses, no_addresses}
+use pkg.own.cx.OwnCx
+use pkg.own.frame_cells.cell_uses
+use pkg.own.origins.{NOWHERE, origins_below, origins_of}
+use pkg.own.places.{read_roots, root_local}
+use pkg.own.reach.{Reach, Reached, new_reach, origin_uses}
+use pkg.own.shape.{lending_read, lent_values}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_FRAME,
+    KIND_DEFAULT,
+    L_VIEW,
+    REF_FRAME,
+    REF_LOCAL,
+    S_FRAME_ENV,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{in_place, local_in_place}
+use pkg.tir.slots.{Operand, Use}
+use pkg.tir.tag.{C_CLOSURE_TO_FN, CALL, READ, REF}
+use pkg.tir.topo.{Topology, is_await, view}
+use pkg.types.intern.NONE
+
+## A use of local `local` at `inst` through what may point into it.
+## `drop_only`: through raw addresses alone (rule 7), so only the local's
+## drop waits for it, and no move of it.
+pub struct FrameUse:
+    pub inst: u32
+    pub local: u32
+    ## Whether the local is a frame local.
+    pub framed: bool
+    pub drop_only: bool
+
+## What the analysis marks in the body.
+pub enum Mark:
+    ## A `Ref` of a frame local.
+    Reference(inst: u32)
+    ## A capture row of a frame cell.
+    Capture(row: u32)
+    ## A sub-body whose closure keeps its environment in the frame.
+    Env(sub: u32)
+    ## A `ClosureToFn` coercion that makes its object in the frame.
+    Object(inst: u32)
+
+## Which uses a pass reads.
+@derive(Eq)
+pub enum Query:
+    ## Before copy elision, also place closure environments (rule 8).
+    Insertion
+    ## All uses after insertion, including roots and cells.
+    All
+    ## Only frame results.
+    Frames
+
+## Whether a run of the body may span a suspension: its root awaits, or it
+## belongs to a suspending item that no entry runs.
+pub fn runs_framed(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> bool:
+    for i in 0..b.len():
+        if is_await(b.tags[i]) && topo.sub[i] == 0:
+            return true
+    b.kind != KIND_DEFAULT && cx.suspending(b.item) && !cx.entry_root(b.item)
+
+## The sub-body whose frame holds each local's view slot, or `NONE`. A match
+## guard's view holds its payload with no count, so no counted cell can keep
+## it: when every `Ref` of it is a local reference in one sub-body and no
+## closure captures it, it lives in a slot of that sub-body's frame.
+pub fn view_homes(b: &Body, topo: &Topology) -> List[u32]:
+    n := b.local_ty.len()
+    let mut home: List[u32] = List::filled(n, NONE)
+    let mut bad: List[bool] = [for f in &b.local_flags => *f & L_VIEW == 0]
+    if bad.all(fn(x) -> bool: *x):
+        return home
+    for c in &b.cap_local:
+        bad[usize(*c)] = true
+    for i in 0..b.len():
+        if b.tags[i] != REF:
+            continue
+        let .Some(local) = local_in_place(b, b.a[i]) else:
+            continue
+        l := usize(local)
+        if b.b[i] & REF_LOCAL == 0 || home[l] != NONE && home[l] != topo.sub[i]:
+            bad[l] = true
+        else:
+            home[l] = topo.sub[i]
+    for l in 0..n:
+        if bad[l]:
+            home[l] = NONE
+    home
+
+fn view_slots(b: &Body, topo: &Topology, marks: &mut List[Mark]) -> void:
+    home := view_homes(b, topo)
+    if home.all(fn(h) -> bool: *h == NONE):
+        return
+    for i in 0..b.len():
+        if b.tags[i] == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) =>
+                    if home[usize(l)] != NONE:
+                        marks.push(.Reference(word(i)))
+                .None => pass
+
+# Each call that makes a reference from an address one local's own storage
+# owns, with that local: the reference lends the local as a `Ref` would.
+fn lent_owners(b: &Body, cx: *dyn OwnCx, t: &mut Reach) -> List[(u32, u32)]:
+    let mut calls: List[(u32, usize)] = []
+    for i in 0..b.len():
+        if b.tags[i] != CALL:
+            continue
+        let .Some(c) = b.callee(i) else:
+            continue
+        mask := cx.raw_addresses(&c)
+        if cx.plain_result(&c) && mask != 0 && mask & (mask - 1) == 0:
+            calls.push((word(i), usize(mask.trailing_zeros())))
+    let mut out: List[(u32, u32)] = []
+    if calls.is_empty():
+        return out
+    t.at = addresses(b, cx)
+    for (i, k) in &calls:
+        let .Some(v) = b.call_args(usize(i)).get(k) else:
+            continue
+        match t.at.owner_of(v):
+            .Some(l) => out.push((i, l))
+            .None => pass
+    out
+
+## The analysis: the uses onto `uses` and the marks onto `marks`, and the
+## solver's tables, whose `is_frame` names the frame locals.
+pub fn analyze(
+    b: &Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    query: Query,
+    uses: &mut List[FrameUse],
+    marks: &mut List[Mark],
+) -> Reach:
+    n := b.len()
+    locals := b.local_ty.len()
+    let mut t = new_reach()
+    t.undecided = query == .Insertion
+    t.bit = List::filled(locals, NOWHERE)
+    view_slots(b, topo, marks)
+    # A suspending root keeps its locals in its frame object, so none is a
+    # frame slot but a view's.
+    if runs_framed(b, topo, cx):
+        if query != .Frames:
+            extra_cell_uses(b, cx, &t, false, uses)
+            root_uses(b, cx, t.undecided, uses)
+        return t
+    cell_uses(b, topo, cx, t.undecided, uses, marks)
+    let mut bad: List[bool] = List::filled(locals, false)
+    for c in &b.cap_local:
+        bad[usize(*c)] = true
+    # The locals references lend: each `Ref` of a local's storage, then
+    # each reference made from an address in one.
+    let mut lends: List[(u32, u32)] = []
+    for i in 0..n:
+        if b.tags[i] != REF:
+            continue
+        let .Some(l) = local_in_place(b, b.a[i]) else:
+            continue
+        lends.push((word(i), l))
+        if b.b[i] & REF_LOCAL == 0 || topo.sub[i] != 0:
+            bad[usize(l)] = true
+    made := lent_owners(b, cx, &mut t)
+    for (i, l) in &made:
+        if topo.sub[usize(i)] != 0:
+            bad[usize(l)] = true
+        lends.push((i, l))
+    # The frame candidates take the first bits, then the cell locals of
+    # every sub-body. Only the root may use frame slots.
+    for cells in [false, true]:
+        for (i, l) in &lends:
+            if !cells && topo.sub[usize(i)] != 0:
+                continue
+            if bad[usize(l)] == cells && t.bit[usize(l)].is_empty():
+                t.candidate(l)
+    if t.cands.is_empty():
+        if query != .Frames:
+            root_uses(b, cx, t.undecided, uses)
+        return t
+    let mut escaped: List[usize] = []
+    for k in 0..t.cands.len():
+        if bad[usize(t.cands[k])]:
+            escaped.push(k)
+    t.out = origins_of(&escaped)
+    t.clear_facts(b)
+    if made.is_empty():
+        t.at = addresses(b, cx)
+    t.prepare(b, cx)
+    t.solve_in_rounds(b, cx)
+    t.frame = origins_below(t.cands.len()).without(&t.out)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        let (used, raw) = t.used_at(b, cx, i, &mut scratch, &mut ops)
+        for k in used.bits():
+            uses.push(
+                FrameUse {
+                    inst: word(i),
+                    local: t.cands[k],
+                    framed: t.frame.contains(k),
+                    drop_only: raw.contains(k),
+                },
+            )
+        if b.tags[i] == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) =>
+                    if t.is_frame(usize(l)):
+                        marks.push(.Reference(word(i)))
+                .None => pass
+    if query != .Frames:
+        extra_cell_uses(b, cx, &t, false, uses)
+        root_uses(b, cx, t.undecided, uses)
+    t
+
+## Finds the frame locals and marks their references; for insertion also
+## the closure environments kept in the frame (rule 8).
+pub fn run(
+    b: &mut Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    query: Query,
+    uses: &mut List[FrameUse],
+) -> Reach:
+    let mut marks: List[Mark] = []
+    t := analyze(b, topo, cx, query, uses, &mut marks)
+    for m in &marks:
+        match m:
+            .Reference(i) => b.b[usize(i)] |= REF_FRAME
+            .Capture(c) => b.cap_mode[usize(c)] = CAP_FRAME
+            .Env(sub) =>
+                if query == .Insertion:
+                    b.sub_flags[usize(sub)] |= S_FRAME_ENV
+            .Object(i) =>
+                if query == .Insertion && !closure_in_frame(b, usize(i)):
+                    set_closure_in_frame(b, usize(i))
+    t
+
+fn closure_in_frame(b: &Body, i: usize) -> bool:
+    b.closure_to_fn(i) && b.at(usize(b.b[i]) + 2) == .Some(1)
+
+fn set_closure_in_frame(b: &mut Body, i: usize) -> void:
+    at := word(b.extra.len())
+    b.extra.push(2)
+    b.extra.push(C_CLOSURE_TO_FN)
+    b.extra.push(1)
+    b.b[i] = at
+
+## Rules 4 and 5 alone, for the move pass: each use of a cell local or a
+## root local through what may point into it.
+pub fn roots(b: &Body, cx: *dyn OwnCx, uses: &mut List[FrameUse]) -> void:
+    t := new_reach()
+    extra_cell_uses(b, cx, &t, true, uses)
+    root_uses(b, cx, false, uses)
+
+fn whole_targets(locals: &mut List[u32]) -> List[(u32, u32)]:
+    locals.sort()
+    locals.dedup()
+    [for l in locals => (*l, *l | BARE_LOCAL)]
+
+fn report(found: &List[Reached], locals: &List[u32], uses: &mut List[FrameUse]) -> void:
+    for r in found:
+        uses.push(
+            FrameUse { inst: r.inst, local: locals[r.bit], framed: false, drop_only: r.drop_only },
+        )
+
+# Rule 5: a counted local whose value a place dereferences, or that a
+# coercion or a call lends, is the root of what a reference or a borrowed
+# read through it points into, which holds no count of that object.
+fn root_uses(b: &Body, cx: *dyn OwnCx, undecided: bool, uses: &mut List[FrameUse]) -> void:
+    chains := read_roots(b)
+    let mut lent: List[bool] = List::filled(b.len(), false)
+    for c in 0..b.len():
+        for v in lent_values(b, cx, c):
+            lent[usize(v)] = true
+        # A call whose result is an address into its argument's memory
+        # lends that argument as a raw view.
+        if b.tags[c] != CALL:
+            continue
+        let .Some(callee) = b.callee(c) else:
+            continue
+        match cx.call_memory(&callee):
+            .Derive(k) =>
+                match b.call_args(c).get(usize(k)):
+                    .Some(v) =>
+                        if !is_const(v):
+                            lent[usize(v)] = true
+                    .None => pass
+            _ => pass
+    at := addresses(b, cx)
+    let mut locals: List[u32] = []
+    for i in 0..b.len():
+        if b.tags[i] != REF && b.tags[i] != READ:
+            continue
+        # A local that owns what an address read out of it points to.
+        if at.addr[i] && address_read(b, cx, i):
+            match view(b, b.a[i]).local():
+                .Some(l) =>
+                    ty := b.local_ty[usize(l)]
+                    if cx.counted(ty) || cx.holds_drop(ty) != .No:
+                        locals.push(l)
+                .None => pass
+        lends := b.tags[i] == READ && (lent[i] || lending_read(b, cx, i))
+        match root_local(b, &chains, b.a[i]):
+            .Some(l) =>
+                if (lends || view(b, b.a[i]).has_deref(b)) && cx.counted(b.local_ty[usize(l)]):
+                    locals.push(l)
+            .None => pass
+    targets := whole_targets(&mut locals)
+    let mut t = new_reach()
+    t.roots = true
+    t.whole = true
+    t.read_roots = chains
+    t.undecided = undecided
+    t.at = at
+    let mut found: List[Reached] = []
+    origin_uses(b, cx, &mut t, targets, &[], &mut found)
+    report(&found, &locals, uses)
+
+# Cell liveness of the locals no candidate tracked: a local view of a cell
+# needs the local's count to outlive its uses.
+fn extra_cell_uses(
+    b: &Body,
+    cx: *dyn OwnCx,
+    of: &Reach,
+    cells_only: bool,
+    uses: &mut List[FrameUse],
+) -> void:
+    let mut locals: List[u32] = []
+    for i in 0..b.len():
+        if b.tags[i] != REF || b.b[i] & REF_LOCAL == 0:
+            continue
+        if cells_only && b.b[i] & REF_FRAME != 0:
+            continue
+        match local_in_place(b, b.a[i]):
+            .Some(l) =>
+                if of.bit.get(usize(l)).unwrap_or(NOWHERE).is_empty():
+                    locals.push(l)
+            .None => pass
+    targets := whole_targets(&mut locals)
+    let mut t = new_reach()
+    t.whole = true
+    t.undecided = of.undecided
+    let mut found: List[Reached] = []
+    origin_uses(b, cx, &mut t, targets, &[], &mut found)
+    report(&found, &locals, uses)
+
+# How many values one run of `viewed_values` follows, as the Rust pass.
+let VIEWED: usize = 64
+
+## Rule 7 for a value no local holds: each value whose own memory a call
+## views as an address, and each use of what may point into it, as (value,
+## instruction), sorted.
+pub fn viewed_values(b: &Body, cx: *dyn OwnCx) -> List[(u32, u32)]:
+    let mut viewed: List[u32] = []
+    for c in 0..b.len():
+        if b.tags[c] != CALL:
+            continue
+        let .Some(callee) = b.callee(c) else:
+            continue
+        k := match cx.call_memory(&callee):
+            .Derive(k) => k
+            _ => continue
+        x := b.call_args(c).get(usize(k)).unwrap_or(NONE)
+        if is_const(x):
+            continue
+        # The argument itself, or the value whose in-place part it reads.
+        if b.tags[usize(x)] != READ && b.tags[usize(x)] != REF:
+            viewed.push(x)
+            continue
+        p := view(b, b.a[usize(x)])
+        match p.root:
+            .Value(v) =>
+                if in_place(b, &p):
+                    viewed.push(v)
+            _ => pass
+    viewed.sort()
+    viewed.dedup()
+    let mut out: List[(u32, u32)] = []
+    let from: usize = 0
+    while from < viewed.len():
+        to := if from + VIEWED < viewed.len(): from + VIEWED else: viewed.len()
+        chunk := viewed.slice(from, to)
+        let mut t = new_reach()
+        t.whole = true
+        let mut found: List[Reached] = []
+        origin_uses(b, cx, &mut t, [], &chunk, &mut found)
+        for r in &found:
+            out.push((chunk[r.bit], r.inst))
+        from = to
+    out.sort()
+    out.dedup()
+    out
+
+## The uses through references into up to 64 projected places, `(local,
+## place word)`, and by bit the places that escaped the body's locals.
+pub fn part_uses(
+    b: &Body,
+    cx: *dyn OwnCx,
+    targets: List[(u32, u32)],
+    out: &mut List[Reached],
+) -> u64:
+    let mut t = new_reach()
+    origin_uses(b, cx, &mut t, targets, &[], out)
+    t.out.first_word()

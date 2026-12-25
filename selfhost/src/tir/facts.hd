@@ -165,6 +165,8 @@ pub fn buckets(n: usize, keys: &List[u32]) -> Rows:
 ## its own binding is a copy, not a shared cell.
 pub struct RecursiveBindings:
     recursive: List[bool]
+    # Per closure, its own binding, or `NONE`.
+    own: List[u32]
 
 pub fn recursive_bindings(b: &Body) -> RecursiveBindings:
     let mut addressed: List[bool] = List::filled(b.local_ty.len(), false)
@@ -176,6 +178,7 @@ pub fn recursive_bindings(b: &Body) -> RecursiveBindings:
                 .Some(l) => addressed[usize(l)] = true
                 .None => pass
     let mut recursive: List[bool] = List::filled(b.local_ty.len(), false)
+    let mut own: List[u32] = List::filled(b.len(), NONE)
     for ci in 0..b.len():
         if b.tags[ci] != CLOSURE || b.syn[ci] == NONE:
             continue
@@ -185,9 +188,14 @@ pub fn recursive_bindings(b: &Body) -> RecursiveBindings:
             l := usize(b.cap_local[k])
             if b.local_flags[l] & L_SHORT != 0 && b.local_syn[l] == b.syn[ci] && !addressed[l]:
                 recursive[l] = true
+                own[ci] = b.cap_local[k]
                 break
-    RecursiveBindings { recursive }
+    RecursiveBindings { recursive, own }
 
 impl RecursiveBindings:
     pub fn capture_mode(&self, local: u32, mode: u8) -> u8:
         if shares(mode) && self.recursive[usize(local)]: CAP_COPY else: mode
+
+    ## The capture of closure `ci` that is its own binding.
+    pub fn self_local(&self, ci: usize) -> u32?:
+        if self.own[ci] == NONE: .None else: .Some(self.own[ci])

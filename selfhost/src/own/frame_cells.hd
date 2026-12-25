@@ -1,0 +1,341 @@
+## Frame cells and frame environments (rules 6 and 8 of
+## `hd_tir::own::frame`): the locals a closure of the root shares, and the
+## environments and function objects of closures, that may live in a slot
+## of the frame, because the closure never leaves it.
+##
+## Cost: one pass to number the candidates, then the worklist of
+## `pkg.own.reach`: O(candidates a fact holds * (instructions + reads)).
+use pkg.own.addresses.addresses
+use pkg.own.cx.OwnCx
+use pkg.own.frame.{FrameUse, Mark}
+use pkg.own.origins.{NOWHERE, Origins, origins_below}
+use pkg.own.reach.{Reach, new_reach}
+use pkg.own.shape.{closure_to_frame_fn, is_loan_value}
+use pkg.tir.body.{
+    Body,
+    CAP_COPY,
+    CAP_MOVE,
+    CAP_SHARED,
+    L_PARAM,
+    REF_LOCAL,
+    S_FRAME_ENV,
+    S_GENERIC,
+    S_ONCE,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{local_in_place, recursive_bindings, shares}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.tag.{CLOSURE, COPY_STRUCT, NEW_STRUCT, NEW_TUPLE, NEW_VARIANT, READ, REF, STORE}
+use pkg.tir.topo.{Topology, view}
+use pkg.types.intern.NONE
+
+# A loop round: the first instruction of the innermost loop, and the
+# loop's; `NONE` twice for none.
+type Round = (u32, u32)
+
+# The capture rows of closure `i`.
+fn caps(b: &Body, i: usize) -> (usize, usize):
+    rec := usize(b.b[i]) + 1
+    start := usize(b.extra[rec])
+    (start, start + usize(b.extra[rec + 1]))
+
+# The innermost loop of `i`'s sub-body around it.
+fn loop_round(topo: &Topology, i: usize) -> Round:
+    lp := topo.loop_of[i]
+    if lp != NONE && topo.sub[usize(lp)] == topo.sub[i]:
+        (topo.first[usize(lp)], lp)
+    else:
+        (NONE, NONE)
+
+# Each local's first store in the sub-body that declares it, and the loop
+# round around it. Cost: one pass, and a map of the captures.
+fn rounds(b: &Body, topo: &Topology, t: &mut Reach) -> void:
+    locals := b.local_ty.len()
+    t.round = List::filled(locals, (NONE, NONE))
+    t.decl = List::filled(locals, NONE)
+    let mut captured: Map[(u32, u32), bool] = {}
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE:
+            let (start, end) = caps(b, i)
+            for c in start..end:
+                captured[(b.a[i], b.cap_local[c])] = true
+    let i = b.len()
+    while i > 0:
+        i -= 1
+        if b.tags[i] != STORE:
+            continue
+        let .Some(local) = view(b, b.a[i]).local() else:
+            continue
+        l := usize(local)
+        if b.local_flags[l] & L_PARAM != 0 || captured.contains_key(&(topo.sub[i], local)):
+            continue
+        t.decl[l] = word(i)
+        t.round[l] = loop_round(topo, i)
+
+# Rule 8's candidates in order: each closure of the root that makes a
+# closure object with a capture, of a plain sub-body, that alone reads its
+# capture range, names itself nowhere and moves nothing in. One a pass
+# already keeps in the frame is always one.
+fn env_closures(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> List[u32]:
+    let mut readers: List[u32] = List::filled(b.cap_local.len(), 0)
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE:
+            let (start, end) = caps(b, i)
+            if end > start && start < readers.len():
+                readers[start] += 1
+    recursive := recursive_bindings(b)
+    let mut out: List[u32] = []
+    for i in 0..b.len():
+        if b.tags[i] != CLOSURE:
+            continue
+        sub := usize(b.a[i])
+        flags := b.sub_flags.get(sub).unwrap_or(0)
+        # An instantiation of a generic local function has a longer record.
+        if b.record_len(b.b[i]) != 2:
+            continue
+        if flags & S_FRAME_ENV != 0:
+            out.push(word(i))
+            continue
+        let (start, end) = caps(b, i)
+        let plain = (
+            topo.sub[i] == 0
+            && sub != 0
+            && end > start
+            && flags & (S_GENERIC | S_ONCE) == 0
+            && readers[start] == 1
+            && recursive.self_local(i).is_none()
+        )
+        if !plain || !cx.closure_object(b.ty[i]) || cx.function_suspends(b.ty[i]):
+            continue
+        for c in start..end:
+            if b.cap_mode[c] == CAP_MOVE:
+                plain = false
+        if plain:
+            out.push(word(i))
+    out
+
+# Rule 8's coercions: each `ClosureToFn` of the root whose operand is a
+# whole read of a local that one `Store` declares and nothing else writes,
+# as (coercion, local). One already made in the frame is always one.
+fn closure_coercions(b: &Body, topo: &Topology) -> List[(u32, u32)]:
+    let mut stores: List[u32] = List::filled(b.local_ty.len(), 0)
+    for i in 0..b.len():
+        if b.tags[i] != STORE && b.tags[i] != REF:
+            continue
+        match local_in_place(b, b.a[i]):
+            .Some(l) =>
+                # A loan bound to the local owns no count of what it holds.
+                many := b.tags[i] == REF || is_loan_value(b, b.b[i])
+                stores[usize(l)] += if many: 2 else: 1
+            .None => pass
+    let mut out: List[(u32, u32)] = []
+    for i in 0..b.len():
+        made := closure_to_frame_fn(b, i)
+        if !made && (topo.sub[i] != 0 || !b.closure_to_fn(i)):
+            continue
+        if is_const(b.a[i]) || b.tags[usize(b.a[i])] != READ:
+            continue
+        p := view(b, b.a[usize(b.a[i])])
+        match p.local():
+            .Some(l) =>
+                if p.whole() && (made || stores[usize(l)] == 1):
+                    out.push((word(i), l))
+            .None => pass
+    out
+
+# The origins of every value an aggregate holds: an operand of a
+# constructor, or the value stored into a part of a place or through a
+# reference.
+fn aggregated(b: &Body, t: &Reach) -> Origins:
+    let mut held = NOWHERE
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        let into = tag == NEW_STRUCT || tag == COPY_STRUCT || tag == NEW_VARIANT || tag == NEW_TUPLE
+        if tag == STORE:
+            p := view(b, b.a[i])
+            into = !p.whole() || p.local().is_none()
+        if into:
+            operands(b, i, &mut scratch, &mut ops)
+            for op in &ops:
+                held = held.with(t.of(op.value))
+    held
+
+# What the closures and coercions of the root say of each local.
+struct Plan:
+    # The local rules rule it out.
+    bad: List[bool]
+    # The round of the rule 8 closure or coercion that copies it.
+    lent: List[Round?]
+
+fn set_lent(p: &mut Plan, l: usize, round: Round) -> void:
+    match p.lent[l]:
+        .Some(old) =>
+            if old != round:
+                p.bad[l] = true
+        .None => pass
+    p.lent[l] = .Some(round)
+
+fn classify(b: &Body, topo: &Topology, envs: &List[u32], coerces: &List[(u32, u32)]) -> Plan:
+    locals := b.local_ty.len()
+    let mut p = Plan { bad: List::filled(locals, false), lent: List::filled(locals, .None) }
+    let mut shared: List[bool] = List::filled(locals, false)
+    # A copy by a root closure outside rule 8 is no frame cell's, but
+    # leaves a value a rule 8 closure lends.
+    let mut plain: List[bool] = List::filled(locals, false)
+    for (i, l) in coerces:
+        set_lent(&mut p, usize(l), loop_round(topo, usize(i)))
+    let next: usize = 0
+    for i in 0..b.len():
+        if b.tags[i] == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) =>
+                    if b.b[i] & REF_LOCAL == 0 || topo.sub[i] != 0:
+                        p.bad[usize(l)] = true
+                .None => pass
+        if b.tags[i] != CLOSURE:
+            continue
+        env := next < envs.len() && envs[next] == word(i)
+        if env:
+            next += 1
+        let (start, end) = caps(b, i)
+        for c in start..end:
+            l := usize(b.cap_local[c])
+            copy := b.cap_mode[c] == CAP_COPY
+            if topo.sub[i] == 0 && copy && !env:
+                plain[l] = true
+            else if topo.sub[i] != 0 || !shares(b.cap_mode[c]) && !copy:
+                p.bad[l] = true
+            else if copy:
+                set_lent(&mut p, l, loop_round(topo, i))
+            else:
+                shared[l] = true
+    for l in 0..locals:
+        if shared[l] && p.lent[l].is_some() || plain[l] && p.lent[l].is_none():
+            p.bad[l] = true
+    for (sub, capture) in &b.inlined.shared:
+        if sub != 0:
+            p.bad[usize(b.cap_local[usize(capture)])] = true
+    p
+
+fn propose(t: &mut Reach, p: &Plan, l: u32) -> void:
+    if !p.bad[usize(l)] && t.bit[usize(l)].is_empty():
+        t.candidate(l)
+
+# Numbers the candidates: shared locals first, so frame cells keep their
+# bits, then the locals rule 8's closures copy.
+fn number(b: &Body, topo: &Topology, t: &mut Reach, p: &Plan, coerces: &List[(u32, u32)]) -> void:
+    for copies in [false, true]:
+        for i in 0..b.len():
+            if b.tags[i] != CLOSURE || topo.sub[i] != 0:
+                continue
+            let (start, end) = caps(b, i)
+            for c in start..end:
+                l := b.cap_local[c]
+                if p.lent[usize(l)].is_some() == copies:
+                    propose(t, p, l)
+        if copies:
+            for (_, l) in coerces:
+                propose(t, p, l)
+        else:
+            for (sub, capture) in &b.inlined.shared:
+                if sub == 0:
+                    propose(t, p, b.cap_local[usize(capture)])
+
+## Rules 6 and 8 in a body with no suspension point in its root: marks the
+## captures of each frame cell, the environments and the objects kept in
+## the frame, and gives each use of what may point into one of those
+## locals.
+pub fn cell_uses(
+    b: &Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    undecided: bool,
+    uses: &mut List[FrameUse],
+    marks: &mut List[Mark],
+) -> void:
+    if b.cap_local.is_empty():
+        return
+    let mut t = new_reach()
+    t.cells = true
+    t.undecided = undecided
+    t.bit = List::filled(b.local_ty.len(), NOWHERE)
+    rounds(b, topo, &mut t)
+    envs := env_closures(b, topo, cx)
+    coerces := closure_coercions(b, topo)
+    t.coerce_src = List::filled(b.len(), NONE)
+    for (i, l) in &coerces:
+        t.coerce_src[usize(i)] = l
+    plan := classify(b, topo, &envs, &coerces)
+    number(b, topo, &mut t, &plan, &coerces)
+    if t.cands.is_empty():
+        return
+    # A copied local's slot is its closure's environment.
+    let mut lent_bits = NOWHERE
+    for l in &t.cands:
+        match plan.lent[usize(*l)]:
+            .Some(round) =>
+                t.round[usize(*l)] = round
+                lent_bits = lent_bits.with(t.bit[usize(*l)])
+            .None => pass
+    t.clear_facts(b)
+    t.at = addresses(b, cx)
+    t.prepare(b, cx)
+    t.solve(b, cx)
+    kept := origins_below(t.cands.len()).without(&t.out)
+    # A frame environment is a function value only locals and calls hold.
+    kept_env := kept.without(&aggregated(b, &t))
+    let mut staying = NOWHERE
+    # A closure keeps its environment in the frame when every local it
+    # captures stays there; one a pass already moved there stays.
+    let mut in_frame: List[u32] = []
+    for i in &envs:
+        let (start, end) = caps(b, usize(*i))
+        let stays = true
+        if b.sub_flags[usize(b.a[usize(*i)])] & S_FRAME_ENV == 0:
+            for c in start..end:
+                if !t.bit[usize(b.cap_local[c])].meets(&kept_env):
+                    stays = false
+        if !stays:
+            continue
+        in_frame.push(*i)
+        for c in start..end:
+            l := usize(b.cap_local[c])
+            if plan.lent[l].is_some():
+                staying = staying.with(t.bit[l])
+    # A coercion's object stays in the frame with the local it reads.
+    let mut objects: List[u32] = []
+    for (i, l) in &coerces:
+        if closure_to_frame_fn(b, usize(i)) || t.bit[usize(l)].meets(&kept_env):
+            objects.push(i)
+            staying = staying.with(t.bit[usize(l)])
+    frame := kept.without(&lent_bits).with(staying)
+    if frame.is_empty():
+        return
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        let (used, raw) = t.used_at(b, cx, i, &mut scratch, &mut ops)
+        for k in used.within(&frame).bits():
+            uses.push(
+                FrameUse {
+                    inst: word(i),
+                    local: t.cands[k],
+                    framed: true,
+                    drop_only: raw.contains(k),
+                },
+            )
+        if b.tags[i] == CLOSURE:
+            let (start, end) = caps(b, i)
+            for c in start..end:
+                if b.cap_mode[c] == CAP_SHARED && t.bit[usize(b.cap_local[c])].meets(&frame):
+                    marks.push(.Capture(word(c)))
+    for (_, c) in &b.inlined.shared:
+        if t.bit[usize(b.cap_local[usize(c)])].meets(&frame):
+            marks.push(.Capture(c))
+    for i in &in_frame:
+        marks.push(.Env(b.a[usize(*i)]))
+    for i in &objects:
+        marks.push(.Object(*i))

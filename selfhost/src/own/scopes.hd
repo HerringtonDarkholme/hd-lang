@@ -1,0 +1,615 @@
+## Cleanup scopes and cancel exits lowered to blocks: a port of
+## `hd_tir::own::scopes`. A `Scope` with suites becomes a plain wrapper.
+## Its body's end runs a copy of each suite registered so far, last in,
+## first out; each way out breaks to a chain shared per (target,
+## registered count), a labelled block whose end runs the suites and takes
+## the jump, as rustc's drop tree shares a drop chain per target. A
+## `Defer` registers its suite where it stands, so no flag is needed; a
+## suite no `Defer` names runs on every way out. Each suspension point
+## gets its cancel block (`Body.cancel`): the suites around it, then a
+## cancelled `Return`. A shielded point in a waiting suite's copy gets the
+## scope's cancel exit.
+##
+## Cost: one walk of the instructions, plus the copies: exit sites, targets
+## times suites, and points times the suites around them; one snapshot of a
+## body with a point or a cleanup scope, and one renumbering. The walk and
+## the copies' block nests are on the heap; a suite's own cancel exits are
+## one level deep.
+use std.collections.Set
+use pkg.tir.body.{Body, L_PARAM, Place, RETURN_CANCELLED, word}
+use pkg.tir.copy.{Remap, SideRows, copy_rows, grow, local_words}
+use pkg.tir.labels.compact_labels
+use pkg.tir.slots.{Operand, for_blocks}
+use pkg.tir.splice.{push_record, reorder}
+use pkg.tir.tag.{BLOCK, BREAK, CONTINUE, DEFER, RETURN, SCOPE}
+use pkg.tir.topo.{Topology, halts, is_await, topology}
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, POISON, VOID}
+
+# The bit that tells a chain's `Continue` target from a `Break`'s.
+let CONTINUES: u32 = 0x80000000
+
+# A shared exit chain: what a way out breaks to (`label`, carrying a value
+# of type `ty`), the jump it then takes (`exit`, a source row), the
+# outermost scope it leaves (`from`) and how many of this scope's suites
+# ran (`registered`). Its key is (`target`, `registered`).
+struct Chain:
+    target: u32
+    label: u32
+    ty: u32
+    exit: u32
+    from: usize
+    registered: usize
+
+# One open cleanup scope: its suites, how many its body registered, and
+# the exit chains of the ways out that leave this scope as their innermost.
+struct Open:
+    body: u32
+    suites: List[u32]
+    registered: usize
+    exits: List[Chain] = []
+
+# A suite's source rows, ascending, its side rows, and the locals only its
+# rows name, which each copy after the first names afresh.
+struct Suite:
+    rows: List[u32]
+    side: SideRows
+    own: List[u32]
+    copied: bool = false
+
+# New rows `first..end`, which go before their anchor's row; `NONE` keeps
+# them at the end.
+struct Span:
+    anchor: u32
+    first: u32
+    end: u32
+
+struct Copies:
+    # Per local, how many source rows name it.
+    named: List[u32]
+    suites: Map[u32, Suite] = {}
+    spans: List[Span] = []
+    # Each point's cancel block, as (point, block).
+    cancel: List[(u32, u32)] = []
+    # The suites a `Defer` registers.
+    deferred: Set[u32]
+
+# A copy's tables: row `rows[k]` becomes `base + k`, any other word stays.
+struct Rows['r]:
+    rows: &'r List[u32]
+    base: u32
+    # The source's label rows, and the copy's own label for each label a
+    # copied row is the target of.
+    labels: &'r List[u32]
+    fresh: Map[u32, u32] = {}
+    # The suite's first copy keeps its labels, which then name it.
+    first: bool
+    locals: Map[u32, u32]
+    # Whether only copied rows have a number: the side rows.
+    only: bool = false
+
+fn row_of(rows: &List[u32], base: u32, w: u32) -> u32?:
+    match rows.binary_search(&w):
+        .Ok(k) => .Some(base + word(k))
+        .Err(_) => .None
+
+impl['r] Remap for Rows['r]:
+    fn inst(&self, w: u32) -> u32?:
+        found := row_of(self.rows, self.base, w)
+        if found.is_none() && !self.only: .Some(w) else: found
+
+    fn konst(&mut self, out: &mut Body, c: u32) -> u32?:
+        .Some(c)
+
+    fn local(&self, l: u32) -> u32?:
+        .Some(self.locals.get(&l).copied().unwrap_or(l))
+
+    fn label(&mut self, out: &mut Body, l: u32) -> u32?:
+        let .Some(old) = self.labels.get(usize(l)) else:
+            return .Some(l)
+        let .Some(target) = row_of(self.rows, self.base, old) else:
+            return .Some(l)
+        if self.first:
+            out.label_inst[usize(l)] = target
+            return .Some(l)
+        match self.fresh.get(&l).copied():
+            .Some(known) => return .Some(known)
+            .None => pass
+        out.label_inst.push(target)
+        made := word(out.label_inst.len() - 1)
+        self.fresh[l] = made
+        .Some(made)
+
+## Every instruction the blocks `roots` hold, nested blocks included; a
+## child block, listed and run by its owner, is met twice.
+pub fn inside(b: &Body, roots: &List[u32]) -> List[u32]:
+    let mut out: List[u32] = []
+    let mut stack = roots.clone()
+    let mut scratch: List[Operand] = []
+    while true:
+        let .Some(x) = stack.pop() else:
+            break
+        i := usize(x)
+        if i >= b.len():
+            continue
+        out.push(x)
+        if b.tags[i] == BLOCK:
+            stack.extend(b.record(b.a[i]))
+        for_blocks(b, i, &mut scratch, &mut stack)
+    out
+
+# The suites of `open` from scope `from` on, innermost scope first and each
+# scope's last registered first, `registered` of the innermost.
+fn order(open: &List[Open], from: usize, registered: usize) -> List[u32]:
+    let mut out: List[u32] = []
+    let k = open.len()
+    while k > from:
+        k -= 1
+        let j = if k + 1 == open.len(): registered else: open[k].registered
+        while j > 0:
+            j -= 1
+            out.push(open[k].suites[j])
+    out
+
+impl Copies:
+    # Suite `s`'s rows and what a copy of them needs.
+    fn suite_rows(&self, src: &Body, s: u32) -> Suite:
+        let mut rows = inside(src, &[s])
+        rows.sort()
+        rows.dedup()
+        let mut side = SideRows {}
+        for row in &src.inlined.borrowed:
+            if rows.binary_search(&row._1).is_ok():
+                side.borrowed.push(*row)
+        for row in &src.fallback:
+            if rows.binary_search(&row._0).is_ok():
+                side.fallback.push(*row)
+        for row in &src.held_args:
+            if rows.binary_search(&row._0).is_ok():
+                side.held.push(*row)
+        for row in &src.loan_slots:
+            if rows.binary_search(&row.call).is_ok():
+                side.loan_slots.push(row.clone())
+        # The locals no row outside the suite names, but a parameter,
+        # which the entry binds.
+        let mut counts: Map[u32, u32] = {}
+        for r in &rows:
+            local_words(src, usize(*r), fn(l: u32) -> void: *counts.get_or_insert(l, 0) += 1)
+        let mut own: List[u32] = []
+        for (l, n) in &counts:
+            if self.named[usize(*l)] == *n && src.local_flags[usize(*l)] & L_PARAM == 0:
+                own.push(*l)
+        own.sort()
+        Suite { rows, side, own }
+
+    # Appends a copy of suite `s` and its wrapper `Scope` to `b`, before
+    # `anchor`: the copy's block and the wrapper, as a list holds them.
+    fn copy(&mut self, src: &Body, b: &mut Body, s: u32, anchor: u32) -> Result[(u32, u32), string]:
+        if !self.suites.contains_key(&s):
+            self.suites[s] = self.suite_rows(src, s)
+        suite := &mut self.suites[&s]
+        base := word(b.len())
+        len := word(suite.rows.len())
+        grow(b, usize(base + len + 1))
+        let mut pairs: List[(u32, u32)] = []
+        for k in 0..suite.rows.len():
+            pairs.push((suite.rows[k], base + word(k)))
+        first := !suite.copied
+        suite.copied = true
+        let mut locals: Map[u32, u32] = {}
+        if !first:
+            for own in &suite.own:
+                l := usize(*own)
+                locals[*own] = word(b.local_ty.len())
+                b.local_ty.push(b.local_ty[l])
+                b.local_name.push(b.local_name[l])
+                b.local_syn.push(b.local_syn[l])
+                b.local_flags.push(b.local_flags[l])
+        let mut map = Rows { rows: &suite.rows, base, labels: &src.label_inst, first, locals }
+        copy_rows(src, &pairs, b, &mut map)?
+        map.only = true
+        suite.side.copy(b, &mut map)?
+        blk := row_of(&suite.rows, base, s).unwrap_or(base)
+        wrap := base + len
+        # A dispose suite's suites word is `NONE` (`Body.is_suite`); an
+        # inlined closure's environment reads are no dispose suite.
+        w := usize(wrap)
+        b.tags[w] = SCOPE
+        b.a[w] = blk
+        b.b[w] = if self.deferred.contains(&s): NONE else: push_record(b, &[])
+        b.syn[w] = src.syn[usize(s)]
+        self.spans.push(Span { anchor, first: base, end: wrap + 1 })
+        .Ok((blk, wrap))
+
+    # Copies, before `anchor`, of the suites `mine`, the first of `outer`.
+    # Each point of a copy is shielded. On a way out that is not a
+    # cancellation (`exits`) it gets the cancel exit a scope takes once its
+    # suites ran in a cancelled task: the rest of the suites, every outer
+    # scope's, then out as cancelled; on one, an empty block.
+    fn run(
+        &mut self,
+        src: &Body,
+        b: &mut Body,
+        mine: &List[u32],
+        outer: &List[u32],
+        anchor: u32,
+        exits: bool,
+        list: &mut List[u32],
+    ) -> Result[void, string]:
+        for j in 0..mine.len():
+            start := b.len()
+            let (blk, wrap) = self.copy(src, b, mine[j], anchor)?
+            list.push(blk)
+            list.push(wrap)
+            for p in start..usize(wrap):
+                if !is_await(b.tags[p]):
+                    continue
+                let mut exit: List[u32] = []
+                if exits:
+                    for k in j + 1..outer.len():
+                        self.shielded(src, b, outer[k], &mut exit)?
+                leave := self.leave(b, exit, exits, NONE)
+                self.cancel.push((word(p), leave))
+        .Ok(())
+
+    # A copy of suite `s` on a cancellation, whose own points run nothing.
+    fn shielded(
+        &mut self,
+        src: &Body,
+        b: &mut Body,
+        s: u32,
+        list: &mut List[u32],
+    ) -> Result[void, string]:
+        start := b.len()
+        let (blk, wrap) = self.copy(src, b, s, NONE)?
+        list.push(blk)
+        list.push(wrap)
+        for p in start..usize(wrap):
+            if is_await(b.tags[p]):
+                leave := self.leave(b, [], false, NONE)
+                self.cancel.push((word(p), leave))
+        .Ok(())
+
+    # Appends instruction `tag` before `anchor`.
+    fn row(
+        &mut self,
+        b: &mut Body,
+        anchor: u32,
+        tag: u8,
+        data: (u32, u32),
+        ty: u32,
+        syn: u32,
+    ) -> u32:
+        r := b.len()
+        grow(b, r + 1)
+        b.tags[r] = tag
+        b.a[r] = data._0
+        b.b[r] = data._1
+        b.ty[r] = ty
+        b.syn[r] = syn
+        self.spans.push(Span { anchor, first: word(r), end: word(r) + 1 })
+        word(r)
+
+    # Scope `s`'s body `body` with its shared exit chains: each chain is
+    # the end of a labelled block its ways out break to, which runs the
+    # suites and takes the jump; the body's own end breaks past them all.
+    # Returns the new body.
+    fn chains(
+        &mut self,
+        src: &Body,
+        b: &mut Body,
+        s: u32,
+        body: u32,
+        open: &List[Open],
+    ) -> Result[u32, string]:
+        syn := src.syn[usize(s)]
+        ty := src.ty[usize(s)]
+        b.label_inst.push(NONE)
+        out := word(b.label_inst.len() - 1)
+        empty := push_record(b, &[])
+        w := self.row(b, s, SCOPE, (body, empty), ty, syn)
+        past := self.row(b, s, BREAK, (out, w), NEVER, syn)
+        let mut list = [body, w, past]
+        for c in &open[open.len() - 1].exits:
+            rec := push_record(b, &list)
+            x := self.row(b, s, BLOCK, (rec, NONE), c.ty, syn)
+            b.label_inst[usize(c.label)] = x
+            none := push_record(b, &[])
+            scope := self.row(b, s, SCOPE, (x, none), c.ty, syn)
+            list = [x, scope]
+            mine := order(open, c.from, c.registered)
+            outer := order(open, 0, c.registered)
+            self.run(src, b, &mine, &outer, s, true, &mut list)?
+            e := usize(c.exit)
+            let first = src.a[e]
+            let second = src.b[e]
+            if src.tags[e] == RETURN && first != NONE:
+                first = scope
+            else if src.tags[e] == BREAK && second != NONE:
+                second = scope
+            list.push(self.row(b, s, src.tags[e], (first, second), src.ty[e], src.syn[e]))
+        rec := push_record(b, &list)
+        outer := self.row(b, s, BLOCK, (rec, NONE), ty, syn)
+        b.label_inst[usize(out)] = outer
+        .Ok(outer)
+
+    # Appends a cancel block of `list` and, when it leaves, a cancelled
+    # `Return`, at the body's end: no list holds it, its point runs it.
+    fn leave(&mut self, b: &mut Body, items: List[u32], leaves: bool, syn: u32) -> u32:
+        let mut list = items
+        if leaves:
+            list.push(self.row(b, NONE, RETURN, (NONE, RETURN_CANCELLED), NEVER, syn))
+        rec := push_record(b, &list)
+        self.row(b, NONE, BLOCK, (rec, NONE), if leaves: NEVER else: VOID, NONE)
+
+# A block the walk is in: its place in the block's list, the new list, and
+# the scope whose body it is, or `NONE`.
+struct Frame:
+    blk: u32
+    scope: u32
+    k: usize = 0
+    list: List[u32] = []
+    changed: bool = false
+
+# Whether `i` is a cleanup scope: a `Scope` with suites.
+fn cleanup(b: &Body, i: usize) -> bool:
+    b.tags[i] == SCOPE && b.record_len(b.b[i]) != 0
+
+## Lowers every cleanup scope of `b`. An error is a suite's copy that names
+## a word outside the suite, or a malformed scope.
+pub fn lower(b: &mut Body) -> Result[void, string]:
+    let any = false
+    for i in 0..b.len():
+        if is_await(b.tags[i]) || cleanup(b, i):
+            any = true
+            break
+    if !any:
+        return .Ok(())
+    src := b.clone()
+    n := src.len()
+    if b.anchors.is_empty():
+        b.anchors = [for i in 0..n => word(i)]
+    let mut named: List[u32] = List::filled(src.local_ty.len(), 0)
+    let mut deferred: Set[u32] = Set::new()
+    # A suite runs only as its copies; a list may hold its block before the
+    # walk reaches its scope.
+    let mut gone: List[bool] = List::filled(n, false)
+    for i in 0..n:
+        local_words(&src, i, fn(l: u32) -> void: named[usize(l)] += 1)
+        if src.tags[i] == DEFER:
+            _ := deferred.insert(src.a[i])
+        if cleanup(&src, i):
+            for r in &inside(&src, &src.record(src.b[i])):
+                gone[usize(*r)] = true
+    let mut w = Walk {
+        topo: topology(&src),
+        copies: Copies { named, deferred },
+        gone,
+        depth: List::filled(n, 0),
+    }
+    for root in &src.sub_root:
+        if *root != NONE:
+            w.sub_body(&src, b, *root)?
+    # The copies' rows go before their anchors and the cancel blocks after
+    # the body.
+    b.cancel = w.copies.cancel.clone()
+    place(b, n, &w.copies.spans, &w.gone)?
+    # A suite no way out runs has no copy: its labels go with it.
+    compact_labels(b)
+    b.cancel.sort()
+    .Ok(())
+
+struct Walk:
+    topo: Topology
+    copies: Copies
+    gone: List[bool]
+    # Per instruction, how many cleanup scopes are open around it.
+    depth: List[u32]
+    open: List[Open] = []
+    stack: List[Frame] = []
+
+impl Walk:
+    fn sub_body(&mut self, src: &Body, b: &mut Body, root: u32) -> Result[void, string]:
+        self.open.clear()
+        self.stack.push(Frame { blk: root, scope: NONE })
+        while true:
+            let .Some(f) = self.stack.pop() else:
+                break
+            let mut top = f
+            items := src.a[usize(top.blk)]
+            if top.k >= src.record_len(items):
+                self.close(src, b, top)?
+                continue
+            x := src.extra[usize(items) + 1 + top.k]
+            top.k += 1
+            self.item(src, b, x, top)?
+        .Ok(())
+
+    # The end of block `f`: a scope's body runs its suites there, unless it
+    # leaves by its last item.
+    fn close(&mut self, src: &Body, b: &mut Body, frame: Frame) -> Result[void, string]:
+        let mut f = frame
+        blk := usize(f.blk)
+        if f.scope != NONE:
+            let ends = false
+            match f.list.last():
+                .Some(l) =>
+                    tag := b.tags[usize(l)]
+                    ends = tag == BREAK || tag == CONTINUE || halts(b, l)
+                .None => pass
+            innermost := self.open.len() - 1
+            if !ends:
+                registered := self.open[innermost].registered
+                mine := order(&self.open, innermost, registered)
+                outer := order(&self.open, 0, registered)
+                self.copies.run(src, b, &mine, &outer, f.blk, true, &mut f.list)?
+                f.changed = true
+            if f.changed:
+                b.a[blk] = push_record(b, &f.list)
+                f.changed = false
+            if !self.open[innermost].exits.is_empty():
+                outer := self.copies.chains(src, b, f.scope, f.blk, &self.open)?
+                b.a[usize(f.scope)] = outer
+                # A scope's body is listed beside it.
+                let listed = false
+                if !self.stack.is_empty():
+                    up := self.stack.len() - 1
+                    match self.stack[up].list.index_of(&f.blk):
+                        .Some(k) =>
+                            self.stack[up].list[k] = outer
+                            self.stack[up].changed = true
+                            listed = true
+                        .None => pass
+                if !listed:
+                    return .Err("scope %${f.scope}'s body is listed apart from it")
+            _ := self.open.pop()
+        if f.changed:
+            b.a[blk] = push_record(b, &f.list)
+        .Ok(())
+
+    # Item `x` of the block `top` walks; puts `top` back on the stack, under
+    # the blocks `x` runs.
+    fn item(&mut self, src: &Body, b: &mut Body, x: u32, frame: Frame) -> Result[void, string]:
+        let mut top = frame
+        i := usize(x)
+        tag := src.tags[i]
+        # A list holds a child block for its owner, which may stand
+        # anywhere: the walk enters a block from its owner.
+        if tag == BLOCK:
+            if self.gone[i]:
+                top.changed = true
+            else:
+                top.list.push(x)
+            self.stack.push(top)
+            return .Ok(())
+        if tag == DEFER:
+            # ruled out: the checker emits each `Defer` as a statement of
+            # its cleanup scope's body.
+            k := self.open.len()
+            if k == 0 || self.open[k - 1].body != top.blk:
+                return .Err("Defer %$x stands outside its scope's body")
+            self.open[k - 1].registered += 1
+            top.changed = true
+            self.gone[i] = true
+            self.stack.push(top)
+            return .Ok(())
+        if tag == BREAK || tag == CONTINUE || tag == RETURN:
+            if self.exit(src, b, x, &mut top)?:
+                self.stack.push(top)
+                return .Ok(())
+        else if is_await(tag):
+            # The point's cancel exit: the suites registered around it,
+            # then out of the body as cancelled.
+            let mut list: List[u32] = []
+            all := order(&self.open, 0, innermost_registered(&self.open))
+            self.copies.run(src, b, &all, &all, NONE, false, &mut list)?
+            blk := self.copies.leave(b, list, true, src.syn[i])
+            self.copies.cancel.push((x, blk))
+        top.list.push(x)
+        self.stack.push(top)
+        self.enter(src, b, x)
+        .Ok(())
+
+    # The blocks `x` runs, onto the stack, the first on top.
+    fn enter(&mut self, src: &Body, b: &mut Body, x: u32) -> void:
+        i := usize(x)
+        d := word(self.open.len())
+        self.depth[i] = d
+        let mut scratch: List[Operand] = []
+        let mut blocks: List[u32] = []
+        for_blocks(src, i, &mut scratch, &mut blocks)
+        scope := cleanup(src, i)
+        if scope:
+            b.b[i] = push_record(b, &[])
+        blocks.reverse()
+        for blk in &blocks:
+            if self.gone[usize(*blk)] || self.topo.is_root[usize(*blk)]:
+                continue
+            self.depth[usize(*blk)] = d
+            body := scope && src.a[i] == *blk
+            if body:
+                # A suite no `Defer` registers runs on every way out: an
+                # inlined closure's environment reads.
+                suites := src.record(src.b[i])
+                let registered: usize = 0
+                while registered < suites.len():
+                    if self.copies.deferred.contains(&suites[registered]):
+                        break
+                    registered += 1
+                self.open.push(Open { body: *blk, suites, registered })
+            self.stack.push(Frame { blk: *blk, scope: if body: x else: NONE })
+
+    # A way out `x`: whether it became a break to its scope's shared chain.
+    fn exit(&mut self, src: &Body, b: &mut Body, x: u32, top: &mut Frame) -> Result[bool, string]:
+        i := usize(x)
+        tag := src.tags[i]
+        let from: usize = 0
+        let own = false
+        if tag != RETURN:
+            target := src.label_inst[usize(src.a[i])]
+            from = usize(self.depth[usize(target)])
+            # A break to the scope's own body (an inlined call's root) ends
+            # the body: its suites run before it.
+            if tag == BREAK && !self.open.is_empty():
+                own = self.open[self.open.len() - 1].body == target
+        if own:
+            registered := innermost_registered(&self.open)
+            mine := order(&self.open, from, registered)
+            outer := order(&self.open, 0, registered)
+            self.copies.run(src, b, &mine, &outer, x, true, &mut top.list)?
+            top.changed = true
+            return .Ok(false)
+        let runs = false
+        for k in from..self.open.len():
+            if self.open[k].registered > 0:
+                runs = true
+        if !runs:
+            return .Ok(false)
+        # To the scope's shared chain for this target and this many
+        # registered suites.
+        let target = NONE
+        if tag != RETURN:
+            target = if tag == CONTINUE: src.a[i] | CONTINUES else: src.a[i]
+        value := if tag == RETURN: src.a[i] else if tag == BREAK: src.b[i] else: NONE
+        innermost := self.open.len() - 1
+        registered := self.open[innermost].registered
+        let label = NONE
+        for c in &self.open[innermost].exits:
+            if c.target == target && c.registered == registered:
+                label = c.label
+                break
+        if label == NONE:
+            b.label_inst.push(NONE)
+            label = word(b.label_inst.len() - 1)
+            ty := if value == NONE: VOID else: src.value_ty(value).unwrap_or(POISON)
+            self.open[innermost].exits.push(Chain { target, label, ty, exit: x, from, registered })
+        brk := self.copies.row(b, x, BREAK, (label, value), NEVER, src.syn[i])
+        self.gone[i] = true
+        top.list.push(brk)
+        top.changed = true
+        .Ok(true)
+
+fn innermost_registered(open: &List[Open]) -> usize:
+    if open.is_empty(): 0 else: open[open.len() - 1].registered
+
+## Moves each span of new rows of `b`, whose first `n` rows are old, before
+## its anchor's row (`NONE`: to the end), drops the old rows `gone` marks,
+## and renumbers once: one permutation.
+fn place(b: &mut Body, n: usize, spans: &List[Span], gone: &List[bool]) -> Result[void, string]:
+    let mut by: List[usize] = [for k in 0..spans.len() => k]
+    by.sort_by_key(fn(k: &usize) -> u32: spans[*k].anchor)
+    let mut order: List[u32] = List::with_capacity(b.len())
+    let k: usize = 0
+    for i in 0..=n:
+        while k < by.len() && spans[by[k]].anchor == word(i):
+            for r in spans[by[k]].first..spans[by[k]].end:
+                order.push(r)
+            k += 1
+        if i < n && !gone[i]:
+            order.push(word(i))
+    while k < by.len():
+        for r in spans[by[k]].first..spans[by[k]].end:
+            order.push(r)
+        k += 1
+    _ := reorder(b, &order)?
+    .Ok(())

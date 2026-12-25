@@ -1,0 +1,409 @@
+## Where each local lives: a frame slot or a cell for a local whose address
+## a thin reference takes or a closure shares, per sub-body, and Wasm
+## locals for every other, which has no row. A port of
+## `hd_tir::own::storage`; `run` follows `pkg.own.frame.run`, whose
+## `REF_FRAME` marks it reads.
+use pkg.own.cx.OwnCx
+use pkg.own.frame.view_homes
+use pkg.own.shape.arg_of
+use pkg.tir.body.{Body, CAP_FRAME, KIND_HANDLE, KIND_INIT, L_PARAM, REF_FRAME, REF_LOCAL, word}
+use pkg.tir.facts.{
+    RecursiveBindings,
+    buckets,
+    local_in_place,
+    recursive_bindings,
+    shares,
+    stored_local,
+}
+use pkg.tir.nest.{Nest, nest}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.{Edits, Insert}
+use pkg.tir.tag.{
+    AWAIT,
+    BLOCK,
+    BOX,
+    BREAK,
+    CALL,
+    CLOSURE,
+    COERCE,
+    CONTINUE,
+    LOAN_END,
+    OPS_A,
+    OPS_B,
+    OP_PLACE,
+    READ,
+    REF,
+    REF_DYN,
+    RETURN,
+    SCOPE,
+    STORE,
+    WITH,
+}
+use pkg.tir.topo.{Topology, csr, is_await, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, VOID}
+
+## The kinds of a storage row.
+pub let IN_SLOT: u8 = 0
+pub let IN_CELL: u8 = 1
+pub let IN_STATIC: u8 = 2
+## In a `Box`'s word: its cell is cleared before the first store.
+pub let BOX_ZERO: u32 = 0x100
+
+type InSub = Map[(u32, u32), bool]
+
+# The local whose storage `Ref` `i` is a root of a cell or a slot of: one
+# a thin reference takes.
+fn root_of(b: &Body, cx: *dyn OwnCx, i: usize) -> usize?:
+    if b.tags[i] != REF:
+        return .None
+    l := local_in_place(b, b.a[i])?
+    match cx.reference_target(b.ty[i]):
+        .Some(t) =>
+            if cx.trait_value(t):
+                return .None
+        .None => pass
+    .Some(usize(l))
+
+# The captures of closure `ci` but its own binding: each local, and
+# whether it is shared through a cell.
+fn captures(b: &Body, ci: usize, recursive: &RecursiveBindings) -> List[(usize, bool)]:
+    at := usize(b.b[ci]) + 1
+    from := usize(b.extra[at])
+    own := recursive.self_local(ci)
+    let mut out: List[(usize, bool)] = []
+    for c in from..from + usize(b.extra[at + 1]):
+        l := b.cap_local[c]
+        if own != .Some(l):
+            out.push((usize(l), shares(recursive.capture_mode(l, b.cap_mode[c]))))
+    out
+
+# The locals of `roots` that live in a slot of the root's frame: every
+# `Ref` of their storage is a local reference of a frame local in the
+# root, and no closure captures them, or each capture is a frame cell's.
+fn slots(b: &Body, topo: &Topology, roots: &List[bool]) -> List[bool]:
+    let mut out = roots.clone()
+    let mut cell: List[bool] = List::filled(roots.len(), false)
+    for c in &b.cap_local:
+        out[usize(*c)] = false
+        cell[usize(*c)] = true
+    for k in 0..b.cap_local.len():
+        if b.cap_mode[k] != CAP_FRAME:
+            cell[usize(b.cap_local[k])] = false
+    for i in 0..b.len():
+        if b.tags[i] != REF:
+            continue
+        let .Some(local) = local_in_place(b, b.a[i]) else:
+            continue
+        l := usize(local)
+        if b.b[i] & REF_LOCAL == 0 || topo.sub[i] != 0:
+            out[l] = false
+            cell[l] = false
+        else if b.b[i] & REF_FRAME == 0:
+            out[l] = false
+    [for l in 0..roots.len() => out[l] || cell[l]]
+
+# What became of a `Ref` of a candidate, or of a coercion of one.
+@derive(Eq)
+enum Passing:
+    Untracked
+    Unseen
+    ## Passed once: to an await, a narrow call or a coercion.
+    Passed
+    Other
+
+# The locals of `roots` that live in a slot of a suspending root's frame
+# object: no parameter, captured by no closure, and each `Ref` a local one
+# of the root with one use through same-value coercions, an argument of an
+# `Await` or of a `Call` that returns `void` or `bool`. The Rust doc says
+# why nothing then points into the slot too long.
+fn framed_slots(b: &Body, topo: &Topology, roots: &List[bool]) -> List[bool]:
+    let mut out: List[bool] = [for l in 0..roots.len() => roots[l] && b.local_flags[
+        l
+    ] & L_PARAM == 0]
+    for c in &b.cap_local:
+        out[usize(*c)] = false
+    if !out.any(fn(o) -> bool: *o):
+        return out
+    n := b.len()
+    let mut state: List[Passing] = List::filled(n, Passing.Untracked)
+    for i in 0..n:
+        if b.tags[i] != REF:
+            continue
+        let .Some(l) = local_in_place(b, b.a[i]) else:
+            continue
+        if b.b[i] & REF_LOCAL == 0 || topo.sub[i] != 0:
+            out[usize(l)] = false
+        else if out[usize(l)]:
+            state[i] = .Unseen
+    # The `Ref` each tracked value starts from. Operands precede their
+    # users, so one forward scan.
+    let mut origin: List[usize] = [for i in 0..n => i]
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for j in 0..n:
+        operands(b, j, &mut scratch, &mut ops)
+        for op in &ops:
+            v := usize(op.value)
+            if state[v] == .Untracked:
+                continue
+            arg := topo.sub[j] == 0 && arg_of(op).is_some()
+            passes := if b.tags[j] == AWAIT:
+                arg
+            else if b.tags[j] == CALL:
+                arg && (b.ty[j] == VOID || b.ty[j] == u32(BOOL))
+            else:
+                b.same_value_coercion(j)
+            state[v] = if passes && state[v] == .Unseen: .Passed else: .Other
+            if b.tags[j] == COERCE && state[v] == .Passed:
+                state[j] = .Unseen
+                origin[j] = origin[v]
+    for i in 0..n:
+        if state[i] == .Unseen || state[i] == .Other:
+            match local_in_place(b, b.a[origin[i]]):
+                .Some(l) => out[usize(l)] = false
+                .None => pass
+    out
+
+# The kind of each local's cell in sub-body 0: static data for every one
+# of a handle body, which runs once per instance, and in a top-level
+# initializer for each local an `&e` takes; else a heap cell.
+fn cell_kinds(b: &Body) -> List[u8]:
+    let mut out: List[u8] = List::filled(
+        b.local_ty.len(),
+        if b.kind == KIND_HANDLE: IN_STATIC else: IN_CELL
+    )
+    if b.kind == KIND_INIT:
+        for i in 0..b.len():
+            if b.tags[i] == REF && b.b[i] & REF_LOCAL != 0:
+                match local_in_place(b, b.a[i]):
+                    .Some(l) => out[usize(l)] = IN_STATIC
+                    .None => pass
+    out
+
+# The local a place operand of `i` is rooted at goes to `uses`, by
+# sub-body.
+fn place_uses(b: &Body, i: usize, sub: u32, uses: &mut List[(u32, u32)]) -> void:
+    tag := usize(b.tags[i])
+    if OPS_A[tag] == OP_PLACE:
+        match view(b, b.a[i]).local():
+            .Some(l) => uses.push((l, sub))
+            .None => pass
+    if OPS_B[tag] == OP_PLACE:
+        match view(b, b.b[i]).local():
+            .Some(l) => uses.push((l, sub))
+            .None => pass
+
+## Writes `b.storage`, sorted by sub-body and local. A sub-body has a row
+## only for a local it names. `framed`: the root runs over a suspension
+## frame, whose slots are its locals'. Cost: linear in the instructions,
+## locals, captures and rows.
+pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, framed: bool) -> void:
+    n := b.local_ty.len()
+    recursive := recursive_bindings(b)
+    let mut roots: List[bool] = List::filled(n, false)
+    let mut shared: List[bool] = List::filled(n, false)
+    let mut uses: List[(u32, u32)] = []
+    # The sub-bodies that hold a local by value; those whose own closures
+    # share one; and those where a shared local needs its cell: one whose
+    # closures share it, one that receives it shared, and one that takes a
+    # reference of it.
+    let mut copies: InSub = {}
+    let mut made_shared: InSub = {}
+    let mut needs_cell: InSub = {}
+    for i in 0..b.len():
+        if b.tags[i] != CLOSURE:
+            continue
+        let (sub, child) = (topo.sub[i], b.a[i])
+        for (l, shares) in captures(b, i, &recursive):
+            uses.push((word(l), sub))
+            uses.push((word(l), child))
+            if shares:
+                shared[l] = true
+                made_shared[(sub, word(l))] = true
+                needs_cell[(sub, word(l))] = true
+                needs_cell[(child, word(l))] = true
+            else:
+                copies[(child, word(l))] = true
+    for i in 0..b.len():
+        sub := topo.sub[i]
+        place_uses(b, i, sub, &mut uses)
+        match root_of(b, cx, i):
+            .Some(l) =>
+                needs_cell[(sub, word(l))] = true
+                # A closure's reference to a capture it copies takes the
+                # copy in its environment.
+                if !copies.contains_key(&(sub, word(l))):
+                    roots[l] = true
+            .None => pass
+    for (sub, capture) in &b.inlined.shared:
+        l := b.cap_local[usize(capture)]
+        shared[usize(l)] = true
+        uses.push((l, sub))
+        needs_cell[(sub, l)] = true
+    b.storage = []
+    if !roots.any(fn(x) -> bool: *x) && !shared.any(fn(x) -> bool: *x):
+        return
+    slot := if framed: framed_slots(b, topo, &roots) else: slots(b, topo, &roots)
+    # A view's slot is in the frame of the one sub-body that takes its
+    # address; every other slot is the root's.
+    views := view_homes(b, topo)
+    kinds := cell_kinds(b)
+    subs := b.sub_root.len()
+    let mut seen: List[u32] = List::filled(subs, NONE)
+    let (at, by) = csr(n, &uses)
+    let mut rows: List[(u32, u32, u8)] = []
+    for l in 0..n:
+        if !roots[l] && !shared[l]:
+            continue
+        for k in usize(at[l])..usize(at[l + 1]):
+            sub := by[k]
+            s := usize(sub)
+            key := (sub, word(l))
+            if s >= subs || seen[s] == word(l):
+                continue
+            if copies.contains_key(&key) && !made_shared.contains_key(&key):
+                continue
+            if shared[l] && !needs_cell.contains_key(&key):
+                continue
+            seen[s] = word(l)
+            kind := if views[l] == sub || s == 0 && slot[l]:
+                IN_SLOT
+            else if s == 0:
+                kinds[l]
+            else:
+                IN_CELL
+            rows.push((sub, word(l), kind))
+    # In the order of locals, so grouping them by sub-body sorts them.
+    by_sub := buckets(subs, &rows.map(fn(r: &(u32, u32, u8)) -> u32: r._0))
+    b.storage = [for k in &by_sub.items => rows[usize(*k)]]
+
+## Each local's declaration: its first whole store outside a closure that
+## captures it, or `NONE`, as for a parameter.
+pub fn declarations(b: &Body, subs: &List[u32]) -> List[u32]:
+    let mut through: InSub = {}
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE:
+            at := usize(b.b[i]) + 1
+            from := usize(b.extra[at])
+            for c in from..from + usize(b.extra[at + 1]):
+                through[(b.a[i], b.cap_local[c])] = true
+    let mut out: List[u32] = List::filled(b.local_ty.len(), NONE)
+    for i in 0..b.len():
+        match stored_local(b, i):
+            .Some((l, whole)) =>
+                if (
+                    whole
+                    && out[usize(l)] == NONE
+                    && b.local_flags[usize(l)] & L_PARAM == 0
+                    && !through.contains_key(&(subs[i], l))
+                ):
+                    out[usize(l)] = word(i)
+            .None => pass
+    out
+
+# How many conditional blocks hold each instruction, and how many
+# instructions that leave their block come before each preorder number.
+struct Paths:
+    conditional: List[u32]
+    leaves: List[u32]
+
+fn paths(b: &Body, topo: &Topology, t: &Nest) -> Paths:
+    let mut leaves: List[u32] = [0]
+    let mut conditional: List[u32] = List::filled(b.len(), 0)
+    for x in &t.order:
+        i := usize(*x)
+        tag := b.tags[i]
+        if !topo.is_root[i]:
+            p := usize(t.parent[i])
+            # Only these edges enter their block on every normal path.
+            q := b.tags[p]
+            always := (q == SCOPE || q == REF_DYN) && b.a[p] == *x || q == WITH && b.b[p] == *x
+            conditional[i] = conditional[p] + (if tag == BLOCK && !always: 1 else: 0)
+        out := tag == RETURN || tag == BREAK || tag == CONTINUE || is_await(tag)
+        leaves.push(leaves[leaves.len() - 1] + (if out: 1 else: 0))
+    Paths { conditional, leaves }
+
+# Each use of a local's storage, as (instruction, local). A `Drop` accepts
+# an absent cell, so it is none.
+fn storage_uses(b: &Body) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == READ || tag == STORE || tag == REF || tag == LOAN_END:
+            match view(b, b.a[i]).local():
+                .Some(l) => out.push((word(i), l))
+                .None => pass
+        else if tag == CLOSURE:
+            at := usize(b.b[i]) + 1
+            from := usize(b.extra[at])
+            for c in from..from + usize(b.extra[at + 1]):
+                out.push((word(i), b.cap_local[c]))
+    out
+
+## One `Box` per cell of a sub-body: right before the first statement that
+## holds the local's declaration or a use, in the innermost block that
+## holds them all; at its sub-body's root for a parameter and for a
+## capture held by value that the sub-body's closures share. A shared
+## capture's cell arrives in the environment and gets none. `BOX_ZERO` is
+## set when control may leave between the box and the declaration, or may
+## skip the declaration. Cost: linear, plus a binary search per use; a
+## block only rises.
+pub fn boxes(b: &Body, topo: &Topology, t: &Nest, edits: &mut Edits) -> void:
+    if b.storage.is_empty():
+        return
+    locals := b.local_ty.len()
+    decl := declarations(b, &topo.sub)
+    recursive := recursive_bindings(b)
+    let mut by_value: InSub = {}
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE:
+            for (l, shares) in captures(b, i, &recursive):
+                if !shares:
+                    by_value[(b.a[i], word(l))] = true
+    let mut param_sub: List[u32] = List::filled(locals, 0)
+    for s in 1..b.sub_params.len():
+        for l in b.sub_param_locals(s):
+            param_sub[usize(l)] = word(s)
+    ways := paths(b, topo, t)
+    let mut at: List[u32] = List::filled(locals, NONE)
+    for (_, l, _) in &b.storage:
+        if decl[usize(l)] != NONE:
+            at[usize(l)] = topo.blk[usize(decl[usize(l)])]
+    let mut uses = storage_uses(b)
+    uses.retain(fn(u: &(u32, u32)) -> bool:
+        l := usize(u._1)
+        at[l] != NONE && topo.sub[usize(u._0)] == topo.sub[usize(decl[l])]
+    )
+    for (i, local) in &uses:
+        l := usize(local)
+        while !topo.is_root[usize(at[l])] && t.child_above(at[l], i).is_none():
+            at[l] = topo.blk[usize(topo.owner[usize(at[l])])]
+    let mut first: List[(u32, u32)] = List::filled(locals, (NONE, 0))
+    for (i, l) in &uses:
+        match t.child_above(at[usize(l)], i):
+            .Some(k) =>
+                entry := t.entry[usize(k)]
+                if entry < first[usize(l)]._0:
+                    first[usize(l)] = (entry, topo.pos[usize(k)])
+            .None => pass
+    for (s, local, kind) in &b.storage:
+        l := usize(local)
+        root := b.sub_root[usize(s)]
+        let (blk, pos, w) = (root, u32(0), u32(kind))
+        if b.local_flags[l] & L_PARAM != 0:
+            if param_sub[l] != s:
+                continue
+        else if s == 0 || !by_value.contains_key(&(s, local)):
+            d := decl[l]
+            if d == NONE || topo.sub[usize(d)] != s:
+                continue
+            blk = at[l]
+            pos = first[l]._1
+            skipped := ways.conditional[usize(d)] > ways.conditional[usize(blk)]
+            left := ways.leaves[usize(t.entry[usize(d)])] > ways.leaves[usize(first[l]._0)]
+            if skipped || left:
+                w |= BOX_ZERO
+        edits.insert(
+            Insert { block: blk, pos, tag: BOX, a: local, b: w, ty: VOID, syn: b.syn[usize(blk)] },
+        )
