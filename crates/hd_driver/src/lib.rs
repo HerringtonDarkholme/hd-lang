@@ -2050,6 +2050,9 @@ struct Run<'a> {
     /// The first body found to hold poison when no error was reported yet
     /// ([`Run::settle_poison`]).
     unexplained_poison: Mutex<Option<String>>,
+    /// Per module, a form of its bodies that the checker does not support,
+    /// until every error is known ([`Run::settle_unsupported`]).
+    unsupported: Mutex<std::collections::BTreeMap<usize, NotImplemented>>,
     /// With [`Packages::resolve_trace`], each built unit's trace, and a
     /// front stage that builds no unit.
     resolve_traces: Option<(Mutex<Vec<ResolveTrace>>, selfhost::Session)>,
@@ -3804,6 +3807,7 @@ fn run_setup<'r>(
         ported: (0..n).map(|_| OnceLock::new()).collect(),
         together: (0..nf).map(|_| OnceLock::new()).collect(),
         unexplained_poison: Mutex::default(),
+        unsupported: Mutex::default(),
         resolve_traces: packages.resolve_trace.then(Default::default),
         template_plans: (0..n).map(|_| OnceLock::new()).collect(),
         unit_templates: (0..nf).map(|_| OnceLock::new()).collect(),
@@ -5079,6 +5083,19 @@ impl Run<'_> {
             Stage::ModuleFinish,
             Err(NotImplemented::bug(Stage::ModuleFinish, what)),
         );
+    }
+
+    /// Reports the forms that the checker does not support, in a program
+    /// without errors: with one, the form may be what an error left of a
+    /// declaration. Asked where [`Run::settle_poison`] is.
+    fn settle_unsupported(&self) {
+        let left = std::mem::take(&mut *lock(&self.unsupported));
+        if lock(&self.diags).has_errors() {
+            return;
+        }
+        for e in left.into_values() {
+            self.stage::<()>(Stage::Body, Err(e));
+        }
     }
 
     /// Reports a stop at the construct, or at the sentinel span when the
@@ -8867,7 +8884,15 @@ impl Run<'_> {
             return;
         }
         let out = (self.ported_bodies(m)).and_then(|given| self.body_given(m, given, lowered));
-        let _ = self.body[m].set(self.stage(Stage::Body, out));
+        let out = match out {
+            Err(e) if !e.bug && !e.out_of_fuel && e.limit.is_none() => {
+                lock(&self.unsupported).insert(m, e);
+                self.blocked(Stage::Body);
+                None
+            }
+            out => self.stage(Stage::Body, out),
+        };
+        let _ = self.body[m].set(out);
     }
 
     /// `ModuleFinish(m)`: writes the `check` entry and, for an analysis
@@ -9398,6 +9423,7 @@ impl Run<'_> {
         if self.metadata_only {
             return;
         }
+        self.settle_unsupported();
         self.settle_poison();
         self.unit_errors();
         self.crossing_errors();
