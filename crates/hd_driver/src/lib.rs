@@ -74,6 +74,7 @@ pub mod diagnostics;
 pub mod ide;
 #[cfg(feature = "rust-resolve")]
 mod import_hints;
+mod opt_answers;
 pub mod opt_stage;
 mod own;
 mod package_result;

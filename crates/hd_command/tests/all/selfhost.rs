@@ -576,8 +576,8 @@ fn the_optimizers_stage_makes_the_same_module_on_any_number_of_threads() {
 }
 
 /// A chain of calls thousands deep starts no job inside another, so it
-/// takes neither native stack nor an instance per link, and its jobs grow
-/// with its functions.
+/// takes neither native stack nor an instance per link, nor a job per copied
+/// link, and its jobs grow with its functions.
 #[test]
 fn a_deep_chain_of_calls_takes_one_optimizer_job_at_a_time() {
     use std::fmt::Write as _;
@@ -600,6 +600,10 @@ fn a_deep_chain_of_calls_takes_one_optimizer_job_at_a_time() {
         counter(&report, "stage_calls")
     };
     let (short, long) = (calls(1000), calls(4000));
-    assert!(short >= 1000, "{short}");
+    // The caller's job cleans the links it copies: fewer jobs than links.
+    // A job that starts another fails the build.
+    assert!(short < 1000, "{short} {long}");
+    // Four times the links, about four times the jobs.
+    assert!(long >= 3 * short, "{short} {long}");
     assert!(long <= 5 * short, "{short} {long}");
 }

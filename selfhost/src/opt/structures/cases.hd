@@ -151,7 +151,7 @@ impl Sources for Factories:
         .Some(finish(b, end))
 
 # `n` times: `test(&factory())`, where the lookup asks for `targs`.
-fn asked(pool: &mut Pool, n: usize, factory: u32, test: u32, targs: u32, ty: u32) -> Body:
+fn asked(pool: *mut Pool, n: usize, factory: u32, test: u32, targs: u32, ty: u32) -> Body:
     given := if factory == 80: 6u32 else: 5
     borrowed := pool.reference(given, false, false)
     let mut b = builder(1, KIND_FN)
@@ -167,7 +167,7 @@ fn asked(pool: &mut Pool, n: usize, factory: u32, test: u32, targs: u32, ty: u32
 fn facts() -> Facts[Factories]:
     Facts {
         sources: Factories {},
-        paths: Paths::new(),
+        paths: box(Paths::new()),
         canons: canons(),
         shape: Shape { items: .Some(5), facts: .Some(6) },
         factory_shape: Shape {
@@ -201,10 +201,10 @@ tests:
             walk := caller(WALK, WALK)
             env := Fake { release, bodies: { WALK: box(Hashed { body: walk, hash: ZERO }) } }
             cx := context(env, Nothing { walks: [WALK] })
-            let mut pool = new_pool()
+            let pool: *mut Pool = box(new_pool())
             let mut b = caller(1, WALK)
             before := b.len()
-            hash := specialize_calls(&cx, &mut pool, &mut b, ZERO)
+            hash := specialize_calls(&cx, pool, &mut b, ZERO)
             assert_equal(hash != ZERO, release)
             assert_equal(b.len() > before, release)
             assert_equal(defs(&b), [WALK])
@@ -215,18 +215,18 @@ tests:
     it("a lookup in an empty list and its emptiness test fold"):
         for n in [1usize, 100]:
             cx := context(Fake {}, Nothing { lookups: [FIND], empties: [EMPTY] })
-            let mut pool = new_pool()
+            let pool: *mut Pool = box(new_pool())
             want := pool.list(&[u32(I32)])
             let mut env = facts()
-            let mut b = asked(&mut pool, n, 80, FIND, want, INT)
-            assert(fold_facts(&cx, &mut pool, &mut env, &mut b, ZERO) != ZERO)
+            let mut b = asked(pool, n, 80, FIND, want, INT)
+            assert(fold_facts(&cx, pool, &mut env, &mut b, ZERO) != ZERO)
             # The factory and the lookup itself, once each.
             assert_equal(env.sources.asked, 2)
             # The factory still runs: only an inert one may go later.
             assert_equal(defs(&b), List::filled(n, 80u32))
             assert_equal([for t in &b.tags if *t == NEW_VARIANT => 1].len(), n)
-            let mut c = asked(&mut pool, n, 81, EMPTY, EMPTY_LIST, u32(BOOL))
-            assert(fold_facts(&cx, &mut pool, &mut env, &mut c, ZERO) != ZERO)
+            let mut c = asked(pool, n, 81, EMPTY, EMPTY_LIST, u32(BOOL))
+            assert(fold_facts(&cx, pool, &mut env, &mut c, ZERO) != ZERO)
             assert_equal(defs(&c), List::filled(n, 81u32))
             for i in 0..c.len():
                 if c.tags[i] == PRIM:
@@ -234,8 +234,8 @@ tests:
 
     it("a body with no lookup keeps its hash and asks for no factory"):
         cx := context(Fake {}, Nothing {})
-        let mut pool = new_pool()
+        let pool: *mut Pool = box(new_pool())
         let mut env = facts()
-        let mut b = asked(&mut pool, 3, 80, FIND, EMPTY_LIST, INT)
-        assert_equal(fold_facts(&cx, &mut pool, &mut env, &mut b, ZERO), ZERO)
+        let mut b = asked(pool, 3, 80, FIND, EMPTY_LIST, INT)
+        assert_equal(fold_facts(&cx, pool, &mut env, &mut b, ZERO), ZERO)
         assert_equal(env.sources.asked, 0)

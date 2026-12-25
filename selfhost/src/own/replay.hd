@@ -4,21 +4,25 @@ use pkg.own.copy_modes.{copy_borrows, copy_captures, lend_places}
 use pkg.own.cx.{OwnCx, Recorded}
 use pkg.own.lent_moves
 use pkg.own.copy_struct.expand
-use pkg.own.drop_flags
+use pkg.own.counts.state_counts
 use pkg.own.elaborate.elaborate
 use pkg.own.insert
 use pkg.own.late
 use pkg.own.local_refs
 use pkg.own.place_moves.move_places
 use pkg.own.return_loan.forward_places
+use pkg.own.run.{Owned, derive_modes, place_drop_flags}
+use pkg.own.run.run as passes
 use pkg.own.scopes.lower
+use pkg.own.lend_parameters
+use pkg.own.loan_ends.loan_ends
+use pkg.own.self_store
 use pkg.own.share_counters.share_counters
+use pkg.own.tail
 use pkg.own.temporaries
 use pkg.own.values.{aliases, forward}
 use pkg.tir.body.Body
 use pkg.tir.recording.{Port, Recording}
-use pkg.tir.splice.edits
-use pkg.tir.topo.topology
 use pkg.types.intern.NONE
 
 # The recording's answers as the passes' environment.
@@ -33,6 +37,40 @@ fn with_list(r: &Recording, value: List[u32], name: string, list: &List[u32]) ->
     for x in list:
         same = same && want.word() == *x
     if same: value else: [NONE]
+
+fn low_high(x: u64) -> List[u32]:
+    [u32(x & 0xFFFFFFFF), u32(x >> 32)]
+
+# Whether the recording's facts of the body are `found`.
+fn tells(r: &Recording, found: &Owned) -> bool:
+    let mut kept: List[u32] = [0]
+    match found.kept:
+        .Some((k, borrows)) =>
+            kept = [1]
+            kept.append(&mut low_high(k))
+            kept.append(&mut low_high(borrows))
+        .None => pass
+    let mut fields: List[u32] = [u32(found.param_fields.len())]
+    for (k, touched) in &found.param_fields:
+        fields.push(k)
+        match touched:
+            .Some(list) =>
+                fields.push(1)
+                fields.push(u32(list.len()))
+                for f in list:
+                    fields.push(*f)
+            .None => fields.push(0)
+    for (name, words) in [
+        ("relies", low_high(found.relies)),
+        ("kept", kept),
+        ("param_fields", fields),
+        ("uncopied", [u32(found.uncopied.len())]),
+    ]:
+        let mut want = r.answers.given(name)
+        for x in &words:
+            if want.word() != *x:
+                return false
+    true
 
 pub fn ported(name: string) -> Port?:
     match name:
@@ -112,13 +150,56 @@ pub fn ported(name: string) -> Port?:
                     .Ok(moves) => .Ok(with_list(r, [1], "empty_stores_out", &moves.empty_stores))
                     .Err(why) => .Err(why)
             )
+        "own.self_store" =>
+            .Some(fn(r, b):
+                let mut empty = r.answers.given("empty_stores").sequence()
+                match self_store.run(b, asked(r), &mut empty):
+                    .Ok(_) => .Ok(with_list(r, [1], "empty_stores_out", &empty))
+                    .Err(why) => .Err(why)
+            )
+        "own.lend_parameters" =>
+            .Some(fn(r, b):
+                fixed := [for w in r.answers.given("unlendable").sequence() => w != 0]
+                let mut empty = r.answers.given("empty_stores").sequence()
+                match lend_parameters.run(b, asked(r), &fixed, &mut empty):
+                    .Ok(_) => .Ok(with_list(r, [1], "empty_stores_out", &empty))
+                    .Err(why) => .Err(why)
+            )
+        "own.loan_ends" =>
+            .Some(fn(r, b):
+                loan_ends(b, asked(r))
+                .Ok([])
+            )
+        "own.counts" =>
+            .Some(fn(r, b):
+                empty := r.answers.given("empty_stores").sequence()
+                done := state_counts(b, asked(r), &empty)
+                .Ok(r.answers.done(&done))
+            )
+        "own.tail" =>
+            .Some(fn(r, b):
+                wraps := r.answers.given("wraps").word() != 0
+                _ := tail.mark(b, asked(r), wraps)
+                .Ok([])
+            )
         "own.drop_flags" =>
             .Some(fn(r, b):
-                topo := topology(b)
-                let mut ed = edits()
-                drop_flags.run(b, asked(r), &topo, &mut ed)
-                done := ed.apply(b, &topo).map(fn(_rows) -> void: pass)
+                done := place_drop_flags(b, asked(r))
                 .Ok(r.answers.done(&done))
+            )
+        "own.derive" =>
+            .Some(fn(r, b):
+                let mut empty = r.answers.given("empty_stores").sequence()
+                match derive_modes(b, asked(r), &r.pool, &mut empty):
+                    .Ok(_) => .Ok(with_list(r, [1], "empty_stores_out", &empty))
+                    .Err(why) => .Err(why)
+            )
+        "own" =>
+            .Some(fn(r, b):
+                match passes(b, asked(r), &r.pool):
+                    .Ok(found) =>
+                        .Ok(if tells(r, &found): [1] else: [NONE])
+                    .Err(why) => .Err(why)
             )
         "own.elaborate" =>
             .Some(fn(r, b):
