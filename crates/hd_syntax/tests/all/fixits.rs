@@ -4,7 +4,8 @@
 //! `crates/hd_check/tests/cases/syntax-fix-its/`.
 
 use hd_base::SliceSort as _;
-use hd_syntax::{UseInsertion, parse};
+use hd_syntax::UseInsertion;
+use hd_testkit::parse;
 
 use super::corpus::{blocks, stage_cases};
 

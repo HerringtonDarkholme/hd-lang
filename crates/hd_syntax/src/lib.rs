@@ -5,24 +5,18 @@ mod docs;
 pub mod format_spec;
 mod green;
 pub mod highlight;
-mod layout;
 mod lexer;
 mod names;
 mod parse;
-#[cfg(feature = "rust-syntax")]
-mod parser;
 mod skim;
 mod texts;
 pub mod work;
 
 pub use docs::{doc_text, module_doc_text};
 pub use green::*;
-pub use layout::{Layout, LayoutCursor, SuiteKind, TokenOrLayout};
 pub use lexer::{CommentKind, Lexed, LineFlags, TokenBuf, TokenKind, keyword, lex as rust_lex};
 pub use names::{function_names, top_level_names, top_level_names_from_tokens};
 pub use parse::{Parse, Parser, UseInsertion, install_parser, parse};
-#[cfg(feature = "rust-syntax")]
-pub use parser::parse_lexed;
 pub use skim::{BodyRange, HeaderKind, HeaderSkeleton, skim, skim_lexed};
 pub use texts::{Lexer, install_lexer, lex};
 

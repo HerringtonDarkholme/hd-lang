@@ -20,7 +20,7 @@ pub fn main() -> void $ Compiler:
     let mut source = List::filled(compiler.source_len(), u8(0))
     compiler.source(&mut source)
     let mut tag: u32 = 1
-    while tag <= 20:
+    while tag <= 21:
         n := compiler.input_len(tag)
         if width(tag) == 1:
             let mut column = List::filled(n, u8(0))

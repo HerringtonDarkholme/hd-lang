@@ -172,6 +172,7 @@ which embeds the Node host during the build:
 ```sh
 git clone https://github.com/HerringtonDarkholme/hd-lang
 cd hd-lang
+bash scripts/build-stages.sh   # the last release compiles the parser
 cargo build -j 2 -p hd_command --features wasmtime
 target/debug/hd --engine wasmtime examples/contracts.hd
 ```

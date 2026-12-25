@@ -4,7 +4,8 @@ use std::hint::black_box;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use hd_syntax::{lex, parse, skim};
+use hd_syntax::{rust_lex as lex, skim};
+use hd_testkit::parse;
 
 fn files(root: &Path, output: &mut Vec<PathBuf>) {
     for entry in

@@ -160,24 +160,22 @@ impl<'a> FileSkims<'a> {
                     .store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let text = text();
-            let Some(kept) = &self.lexed else {
-                // A set that keeps no tokens serves a tool outside the
-                // pipeline (`package_skims`), which has no diagnostics to
-                // report a ported stage's stop in: it reads the Rust
-                // stage's, as the other tools do (`crate::selfhost`).
-                return Arc::new(FileSkim::of(&text));
-            };
-            let syntax = self.stages.syntax(&text, path);
-            let skim = if let Ok(syntax) = &syntax {
-                FileSkim::of_lexed(&text, &syntax.lexed)
+            let mut syntax = self.stages.syntax(&text, path);
+            let skim = if let Ok(syntax) = &mut syntax {
+                let skeleton = std::mem::take(&mut syntax.skeleton);
+                FileSkim::of_syntax(&text, &syntax.lexed, skeleton)
             } else {
                 // The parse reports the stop; the skim holds nothing.
                 self.failed[m].store(true, std::sync::atomic::Ordering::Relaxed);
                 FileSkim::empty()
             };
-            *kept[m]
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((text, syntax));
+            // A set that keeps no tokens serves a tool that parses nothing
+            // (`package_skims`).
+            if let Some(kept) = &self.lexed {
+                *kept[m]
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((text, syntax));
+            }
             Arc::new(skim)
         }))
     }

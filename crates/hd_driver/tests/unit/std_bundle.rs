@@ -131,11 +131,13 @@ fn build_emits_native_manifest_without_source_payload() -> Result<(), String> {
             documents.push(file.path);
             continue;
         }
+        // The build script's skim is the one the stage gives.
+        let text = std::str::from_utf8(&raw).map_err(|error| error.to_string())?;
         assert_eq!(
             decode_skim(&bytes[file.metadata.clone()])?,
-            hd_project::file_skim::FileSkim::of(
-                std::str::from_utf8(&raw).map_err(|error| error.to_string())?
-            )
+            hd_testkit::file_skim(text),
+            "{}",
+            file.path
         );
         docs += raw.windows(2).filter(|window| *window == b"##").count();
     }

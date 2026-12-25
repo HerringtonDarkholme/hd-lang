@@ -9,6 +9,7 @@ use std::ffi::OsStr;
 use std::sync::{Arc, OnceLock};
 
 use hd_base::Hash128;
+use hd_syntax::columns::Syntax;
 use hd_syntax::{Lexed, Lexer, Parse};
 
 use crate::node::{NodeStages, publish};
@@ -17,8 +18,7 @@ use crate::{Program, StageRunner as _, Texts};
 /// The runner of the embedded stage, and the stage's key.
 ///
 /// # Panics
-/// The build holds no stage (`scripts/build-stages.sh`), or its file cannot
-/// be written.
+/// The stage's file cannot be written.
 #[must_use]
 pub fn embedded() -> &'static (Arc<NodeStages>, Hash128) {
     static STAGE: OnceLock<(Arc<NodeStages>, Hash128)> = OnceLock::new();
@@ -26,7 +26,7 @@ pub fn embedded() -> &'static (Arc<NodeStages>, Hash128) {
 }
 
 fn start() -> Result<(Arc<NodeStages>, Hash128), String> {
-    let wasm = crate::SYNTAX?;
+    let wasm = crate::SYNTAX;
     let key = hd_base::hash128(wasm);
     // Every test process shares the files, which their bytes name.
     let dir = std::env::temp_dir().join("hd-test-stages");
@@ -39,7 +39,7 @@ fn start() -> Result<(Arc<NodeStages>, Hash128), String> {
         Ok::<_, String>(module)
     };
     let module = file("syntax", wasm)?;
-    let lexer = file("lex", crate::LEX?)?;
+    let lexer = file("lex", crate::LEX)?;
     let modules = [
         (Program::Syntax, module.as_path()),
         (Program::Lex, lexer.as_path()),
@@ -60,8 +60,18 @@ pub fn install_parser() {
     hd_syntax::install_parser(|text| {
         let syntax = embedded().0.syntax(&Arc::from(text))?;
         let syntax = syntax.ok_or("the syntax stage declined the text")?;
-        Ok(syntax.into_parse(text.as_bytes()))
+        Ok(syntax.into_parse())
     });
+}
+
+/// What the embedded syntax stage gives of `text`.
+///
+/// # Panics
+/// The stage fails or declines it.
+#[must_use]
+pub fn syntax(text: &str) -> Syntax {
+    let given = embedded().0.syntax(&Arc::from(text));
+    given.expect("the syntax stage").expect("its columns")
 }
 
 /// `hd_syntax::parse`, with the parser installed.

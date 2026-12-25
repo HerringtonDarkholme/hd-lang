@@ -2000,6 +2000,38 @@ tests:
     it("owns many comments in a long chain in linear work"):
         linear(fn(n): "x := (\n    1\n" + "    # step\n    + 1\n".repeat(n) + ")\n")
 
+    # The same for nests of 8 and 32 levels, where a walk to the top from
+    # each level would take 16 times the steps. The text itself is
+    # quadratic in the depth, as each level's lines are indented once more.
+    fn linear_nest(make: fn(usize) -> string) -> void:
+        let (small, small_tokens) = work_of(make(8))
+        let (large, large_tokens) = work_of(make(32))
+        assert(small <= small_tokens)
+        assert(large <= large_tokens)
+        assert(large <= 5 * small)
+
+    # `depth` lines of `head`, each inside the one before, then `body`.
+    fn suites(head: string, depth: usize, body: string) -> string:
+        let mut text = ""
+        for level in 0..depth:
+            text += "    ".repeat(level) + head + "\n"
+        text + "    ".repeat(depth) + body + "\n"
+
+    it("formats nested brackets in linear work"):
+        linear_nest(fn(n): "x := " + "(".repeat(n) + "t" + " + 1)".repeat(n) + "\n")
+        linear_nest(fn(n): "x := " + "f(".repeat(n) + "1" + ")".repeat(n) + "\n")
+        linear_nest(fn(n): "x := " + "a[".repeat(n) + "0" + "]".repeat(n) + "\n")
+        linear_nest(fn(n): "x := " + "(1, ".repeat(n) + "1" + ")".repeat(n) + "\n")
+        linear_nest(fn(n): "let x: " + "List[".repeat(n) + "i32" + "]".repeat(n) + " = y\n")
+        linear_nest(fn(n): "x := " + "(if a: 1 else: ".repeat(n) + "2" + ")".repeat(n) + "\n")
+
+    it("formats nested suites in linear work"):
+        linear_nest(fn(n): "fn f():\n" + suites("    if a:", n, "    pass"))
+        linear_nest(fn(n): suites("fn f():", n, "pass"))
+        linear_nest(fn(n): suites("for a in b:", n, "pass"))
+        linear_nest(fn(n): suites("while a:", n, "pass"))
+        linear_nest(fn(n): suites("x := fn():", n, "1"))
+
     it("formats a call and a block"):
         parsed := parse("fn  f( a:i32 )->i32 :\n  a+1\n".to_utf8())
         assert_equal(format_parsed(parsed), "fn f(a: i32) -> i32:\n    a + 1\n")

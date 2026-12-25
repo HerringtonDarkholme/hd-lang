@@ -1,6 +1,9 @@
+//! What the parser accepts, reports and recovers from, by its public result.
+
 use std::fmt::Write;
 
-use crate::{SyntaxKind, parse};
+use hd_syntax::{NodeRef, SyntaxKind};
+use hd_testkit::parse;
 
 #[test]
 fn an_else_if_chain_is_one_flat_node() {
@@ -19,7 +22,7 @@ fn an_else_if_chain_is_one_flat_node() {
         .descendants()
         .find(|node| node.kind() == SyntaxKind::IfExpr)
         .expect("if");
-    let kinds: Vec<SyntaxKind> = chain.children().map(crate::NodeRef::kind).collect();
+    let kinds: Vec<SyntaxKind> = chain.children().map(NodeRef::kind).collect();
     assert_eq!(kinds.len(), 2 + 9_999 + 1);
     assert_eq!(kinds[2], SyntaxKind::ElseIfClause);
     assert_eq!(kinds.last(), Some(&SyntaxKind::ElseClause));
@@ -277,7 +280,7 @@ fn broken_kinds(source: &str) -> Vec<SyntaxKind> {
         .root()
         .children()
         .filter(|c| parsed.is_broken(c.index()))
-        .map(crate::green::NodeRef::kind)
+        .map(NodeRef::kind)
         .collect()
 }
 
@@ -303,39 +306,6 @@ fn a_name_missing_before_the_next_item_breaks_the_item_that_lacks_it() {
         broken_kinds(include_str!("stray_indent_between_items.hd")).len(),
         1
     );
-}
-
-/// Recovery can revisit an exhausted token stream.
-/// Empty-token queries and suppressed diagnostic fixes must not mutate it.
-#[test]
-fn exhausted_parser_queries_and_suppressed_fixes_are_noops() {
-    let lexed = crate::lex(b"");
-    let mut parser = super::Parser::new("", &lexed.tokens, &lexed.diagnostics);
-    assert_eq!(parser.nth_text(0), "");
-    assert_eq!(parser.nth_text(1), "");
-    assert!(parser.current().is_none());
-    let events = parser.events.len();
-    parser.bump();
-    parser.bump();
-    parser.attach_docs();
-    parser.fix_error(0, "a suppressed diagnostic has no fix", &[]);
-    assert_eq!(parser.events.len(), events);
-    assert_eq!(parser.errors, [] as [hd_diag::Diagnostic; 0]);
-    assert!(parser.attached.iter().all(|attached| !attached));
-}
-
-/// An exhausted stream terminates line/block recovery without consuming any
-/// token or manufacturing a diagnostic. These are internal cursor contracts.
-#[test]
-fn exhausted_parser_recovery_terminates_without_consuming_tokens() {
-    let lexed = crate::lex(b"");
-    let mut parser = super::Parser::new("", &lexed.tokens, &lexed.diagnostics);
-    parser.recover_line();
-    let events = parser.events.len();
-    parser.statements(false);
-    assert_eq!(parser.events.len(), events);
-    assert_eq!(parser.pos(), 0);
-    assert_eq!(parser.errors, [] as [hd_diag::Diagnostic; 0]);
 }
 
 /// `lex.interp.spec.grammar`: a spec is checked in the parser, its error

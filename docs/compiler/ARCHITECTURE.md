@@ -41,7 +41,8 @@ Shared base:
 
 Front half:
 
-- `hd_syntax`: lexer, layout, skim, parser and green tree.
+- `hd_syntax`: lexer, skim, green tree and the frame of the parser, which is
+  written in hd (`selfhost/src/syntax/`).
   [DESIGN.md](../../crates/hd_syntax/DESIGN.md)
 - `hd_project`: manifests, source discovery, modules, units and the
   package graph.

@@ -709,7 +709,7 @@ fn subject(code: &str) -> Result<Option<(usize, usize)>, String> {
     Ok(None)
 }
 
-/// View `name` (`tokens` or `tree`) of the whole of `text`, flat: the
+/// View `name` (`tokens` or `lexed`) of the whole of `text`, flat: the
 /// text a ported syntax stage prints for a file (`selfhost/`, #3388), so
 /// the equivalence harness compares it with the stage view's own
 /// rendering. `None` for any other view.
@@ -718,7 +718,6 @@ pub fn whole_view(name: &str, text: &str) -> Option<String> {
     let program = Program::whole(text);
     match name {
         "tokens" => Some(tokens(&program)),
-        "tree" => Some(tree(&program)),
         "lexed" => Some(lexed(text)),
         _ => None,
     }

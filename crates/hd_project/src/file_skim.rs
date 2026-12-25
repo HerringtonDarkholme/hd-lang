@@ -2,7 +2,7 @@
 //! native std manifest generation and the driver's module graph/cache.
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use hd_syntax::{HeaderKind, Lexed, TokenBuf, skim_lexed};
+use hd_syntax::{HeaderKind, HeaderSkeleton, Lexed, TokenBuf, skim_lexed};
 use std::sync::OnceLock;
 
 /// A byte range of a text: start and end.
@@ -193,24 +193,26 @@ fn only_uses(lines: &[u32], use_lines: &[(u32, u32)]) -> bool {
 }
 
 impl FileSkim {
+    /// The skim of `text` by the Rust skimmer, for the build script that
+    /// embeds std's.
     #[must_use]
     pub fn of(text: &str) -> FileSkim {
-        Self::of_lexed(text, &crate::lex(text.as_bytes()))
+        let lexed = crate::lex(text.as_bytes());
+        let skeleton = skim_lexed(text.as_bytes(), &lexed);
+        Self::of_syntax(text, &lexed, skeleton)
     }
 
     /// The skim of a text that nothing reads, for a module whose own is not
     /// known: an empty file's, lexed by nothing.
     #[must_use]
     pub fn empty() -> FileSkim {
-        Self::of_lexed("", &Lexed::default())
+        Self::of_syntax("", &Lexed::default(), HeaderSkeleton::empty())
     }
 
-    /// [`Self::of`] over `lexed`, `text`'s tokens, which a caller that
-    /// parses the text next keeps: one lexing for the skim, its
-    /// documentation hash and the parse (#2625).
+    /// The skim of `text` from what the syntax stage gave of it: its
+    /// tokens, which the parse takes next (#2625), and its skeleton.
     #[must_use]
-    pub fn of_lexed(text: &str, lexed: &Lexed) -> FileSkim {
-        let sk = skim_lexed(text.as_bytes(), lexed);
+    pub fn of_syntax(text: &str, lexed: &Lexed, sk: HeaderSkeleton) -> FileSkim {
         let path_of = |&(lo, hi): &(u32, u32)| {
             written_path(text.get(lo as usize..hi as usize).unwrap_or("")).to_owned()
         };
@@ -475,22 +477,27 @@ fn main_visibility(text: &str, t: &TokenBuf, header: (usize, usize)) -> Option<b
 
 #[cfg(test)]
 mod tests {
-    use super::UseShape;
+    use super::{FileSkim, UseShape};
+
+    fn skim(text: &str) -> FileSkim {
+        let syntax = hd_stages::testing::syntax(text);
+        FileSkim::of_syntax(text, &syntax.lexed, syntax.skeleton)
+    }
 
     #[test]
     fn include_discovery_uses_doc_comments_and_survives_the_skim_wire() {
         let source = include_str!("file_skim_doc_include.hd");
-        let skim = super::FileSkim::of(source);
-        assert!(skim.doc_includes);
-        assert!(!skim.fences);
+        let found = skim(source);
+        assert!(found.doc_includes);
+        assert!(!found.fences);
         let mut w = hd_base::wire::Writer::default();
-        skim.write(&mut w);
+        found.write(&mut w);
         let mut r = hd_base::wire::Reader::new(&w.bytes);
-        let restored = super::FileSkim::read(&mut r);
+        let restored = FileSkim::read(&mut r);
         assert!(r.ok() && r.at_end());
         assert!(restored.doc_includes);
         assert!(!restored.fences);
-        assert!(!super::FileSkim::of(include_str!("file_skim_doc_include_string.hd")).doc_includes);
+        assert!(!skim(include_str!("file_skim_doc_include_string.hd")).doc_includes);
     }
 
     /// Each attached documentation block is hashed once: the bytes hashed
@@ -514,14 +521,14 @@ mod tests {
     #[test]
     fn documentation_declares_nothing() {
         let only_uses = |text: &str| {
-            let skim = super::FileSkim::of(text);
+            let found = skim(text);
             let mut w = hd_base::wire::Writer::default();
-            skim.write(&mut w);
+            found.write(&mut w);
             let mut r = hd_base::wire::Reader::new(&w.bytes);
-            let restored = super::FileSkim::read(&mut r);
+            let restored = FileSkim::read(&mut r);
             assert!(r.ok() && r.at_end());
-            assert_eq!(restored.only_uses, skim.only_uses, "{text}");
-            skim.only_uses
+            assert_eq!(restored.only_uses, found.only_uses, "{text}");
+            found.only_uses
         };
         assert!(only_uses(include_str!("file_skim_facade.hd")));
         assert!(only_uses(include_str!("file_skim_documented_facade.hd")));
@@ -530,7 +537,7 @@ mod tests {
 
     #[test]
     fn the_empty_skim_is_an_empty_files() {
-        assert_eq!(super::FileSkim::empty(), super::FileSkim::of(""));
+        assert_eq!(FileSkim::empty(), skim(""));
     }
 
     fn names(line: &str) -> Vec<(String, String)> {

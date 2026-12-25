@@ -1,6 +1,8 @@
 //! What [`crate::lex`] and [`crate::highlight`] call: the hd program that
-//! [`install_lexer`] gave, or for the tokens the Rust lexer in a build that
-//! has it (`rust-syntax`).
+//! [`install_lexer`] gave.
+
+use hd_base::{FileId, Span};
+use hd_diag::{Code, Diagnostic, Severity};
 
 use crate::Lexed;
 use crate::highlight::Spans;
@@ -15,8 +17,7 @@ pub struct Lexer {
 static LEXER: std::sync::OnceLock<Lexer> = std::sync::OnceLock::new();
 
 /// Gives [`lex`] and [`crate::highlight`] what they call, for the rest of
-/// the process. The first one stays. A build with the Rust lexer takes only
-/// the highlighter.
+/// the process. The first one stays.
 pub fn install_lexer(lexer: Lexer) {
     let _ = LEXER.set(lexer);
 }
@@ -25,19 +26,29 @@ pub fn install_lexer(lexer: Lexer) {
 /// a diagnostic that is an internal error saying why.
 #[must_use]
 pub fn lex(source: &[u8]) -> Lexed {
-    #[cfg(feature = "rust-syntax")]
-    {
-        crate::rust_lex(source)
-    }
-    #[cfg(not(feature = "rust-syntax"))]
-    {
-        let lexed = core::str::from_utf8(source)
-            .map_err(|why| format!("the text to lex is not UTF-8: {why}"))
-            .and_then(|text| (installed()?.lex)(text));
-        lexed.unwrap_or_else(|why| Lexed {
-            diagnostics: vec![crate::parse::internal_error(&why)],
-            ..Lexed::default()
-        })
+    // A stage takes text, so what is none is reported here.
+    let Ok(text) = core::str::from_utf8(source) else {
+        return no_tokens(Diagnostic {
+            code: Code::InvalidToken,
+            severity: Severity::Error,
+            primary: Span {
+                file: FileId::from_raw(0),
+                lo: 0,
+                hi: u32::try_from(source.len()).unwrap_or(u32::MAX),
+            },
+            message: "source text is not valid UTF-8".to_owned(),
+            fixes: Vec::new(),
+        });
+    };
+    installed()
+        .and_then(|lexer| (lexer.lex)(text))
+        .unwrap_or_else(|why| no_tokens(crate::parse::internal_error(&why)))
+}
+
+fn no_tokens(why: Diagnostic) -> Lexed {
+    Lexed {
+        diagnostics: vec![why],
+        ..Lexed::default()
     }
 }
 

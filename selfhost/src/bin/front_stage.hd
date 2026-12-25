@@ -77,7 +77,7 @@ pub fn main() -> void $ Compiler:
         match file_key(&job):
             .Some(key) =>
                 file := driver.file(key, "-")
-                give(compiler, file.parse, &file.diagnostics)
+                give(compiler, file.parse, &file.diagnostics, &file.skeleton)
             .None => resolve(compiler, driver, store, &mut built, job)
 
 # The key of a file's job, `.None` for a unit's.
