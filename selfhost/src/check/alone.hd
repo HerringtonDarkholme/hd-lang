@@ -417,6 +417,14 @@ pub fn linear(source: fn(usize) -> string, per_line: usize) -> void:
     assert_equal(works[1] - works[0], 500 * per_line)
     assert_equal(works[2] - works[1], 1000 * per_line)
 
+## The most expressions whose checks were open at once in the module `source`
+## beside the modules `others`.
+pub fn deepest(others: List[(string, string)], source: string) -> usize:
+    let (unit, built) = unit_after(others, source, false, .None)
+    u := built.unit
+    _ := checked_in(&unit, &built, unit.mods.len() - 1)
+    u.deepest
+
 ## How the check of the module `source` beside the modules `others` ended for
 ## each body that it did not take: the line and code of each error, or why it
 ## was declined.

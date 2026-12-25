@@ -350,6 +350,7 @@ fn lent_by_defaults(ck: &Ck, omitted: &Map[u32, (DepSig, bool)]) -> Map[u32, (u3
             continue
         n := b.syn[usize(literal)]
         end := word(ck.src.end(usize(n)))
+        ck.m.u.work += b.captures(usize(literal)).len()
         lent := [for l in b.captures(usize(literal)) if (made.get(
             made.partition_point(fn(x): *x < (l, n))
         )
@@ -1871,6 +1872,13 @@ tests:
         ]:
             text := with_std("$head$body").get(&"app/f 0").copied().unwrap_or("")
             assert_equal(text.contains("result"), says, reason="$body$text")
+
+    it("follows a chain of defaults once"):
+        # Each function's default calls the function before it.
+        linear(
+            fn(n: usize) -> string: "fn f() -> void:\n    x := 1\n    fn a0(v: &i32 = &x) -> &i32: v\n${[for k in 1..n + 1 => "    fn a$k(v: &i32 = a${k - 1}()) -> &i32: v\n"].join("")}    _ := *a$n()\n",
+            9,
+        )
 
     it("lends a call the variables that a local function's default captures"):
         at := "    fn at(x: &i32 = &n) -> &i32: x\n"

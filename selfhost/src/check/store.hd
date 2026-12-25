@@ -141,32 +141,48 @@ pub fn operands(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
 
 # [`operands`], and the root of the chain `n`: a name, or a value that is kept.
 fn reach(ck: &mut Ck, n: usize) -> Result[(u32, usize), Declined]:
-    ck.m.u.work += 1
-    kind := ck.src.kind(n)
-    if kind == PAREN_EXPR:
-        return reach(ck, ck.parts(n)[0])
-    if kind == INDEX_EXPR:
-        kids := ck.parts(n)
-        if kids.len() != 2:
-            return .Err("index of several keys")
-        let (t, root) = container(ck, kids[0])?
-        if spoiled(ck, t):
-            _ := ck.expr(kids[1], .None)?
-            return .Ok((t, root))
-        k := key_at(ck, t, kids[1])?
-        out := element_ty(ck, t, k._1)?
-        keep_link(ck, n, out, root)
-        return .Ok((out, root))
-    if kind == FIELD_EXPR:
-        base := ck.parts(n)[0]
-        if ck.named_type(base)?.is_some():
-            return .Err("assignment to a value")
-        let (found, root) = reach(ck, base)?
-        if spoiled(ck, found):
-            return .Ok((found, root))
+    let mut links: List[usize] = []
+    let at = n
+    while true:
+        ck.m.u.work += 1
+        kind := ck.src.kind(at)
+        if kind == FIELD_EXPR || kind == INDEX_EXPR:
+            kids := ck.parts(at)
+            if kind == INDEX_EXPR && kids.len() != 2:
+                return .Err("index of several keys")
+            if kind == FIELD_EXPR && ck.named_type(kids[0])?.is_some():
+                return .Err("assignment to a value")
+            links.push(at)
+        else if kind != PAREN_EXPR:
+            break
+        at = ck.parts(at)[0]
+    let (ty, root) = started(ck, at)?
+    let found = ty
+    while true:
+        let .Some(link) = links.pop() else:
+            break
         whole := ck.infer.resolve(&mut ck.names.pool, found)
         t := ck.ref_inner(whole).unwrap_or(whole)
-        return .Ok((ck.field_named(t, ck.src.span_tokens(n)._1, n)?._1, root))
+        if ck.src.kind(link) == FIELD_EXPR:
+            if !spoiled(ck, found):
+                found = ck.field_named(t, ck.src.span_tokens(link)._1, link)?._1
+            continue
+        key := ck.parts(link)[1]
+        if t == u32(STRING):
+            return .Err("assignment to a string's byte")
+        if spoiled(ck, t):
+            _ := ck.expr(key, .None)?
+            found = t
+            continue
+        k := key_at(ck, t, key)?
+        found = element_ty(ck, t, k._1)?
+        keep_link(ck, link, found, root)
+    .Ok((found, root))
+
+# The type of what the root `n` of a chain names, or of the value that it is,
+# which is kept, and the node of that.
+fn started(ck: &mut Ck, n: usize) -> Result[(u32, usize), Declined]:
+    kind := ck.src.kind(n)
     if kind == NAME_EXPR:
         for l in ck.bound_local(ck.sym(ck.first(n)), n)?:
             return .Ok((ck.b.body.local_ty[usize(l)], n))
