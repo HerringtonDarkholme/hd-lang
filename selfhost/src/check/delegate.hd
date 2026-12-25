@@ -113,8 +113,6 @@ fn forwarder(
     taken: &mut Taken,
 ) -> Result[Body, Declined]:
     names := m.u.names
-    if !plain(generics) || !plain(&sig.generics):
-        return .Err("lifetime, row or constant parameter")
     method := names.child(part.trait_def, MEMBER, names.text(m.u.item(def).ok_or("no item")?.name))
     let .Some(declared) = m.u.item(method) else:
         return .Err("no item")

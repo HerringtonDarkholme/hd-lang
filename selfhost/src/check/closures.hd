@@ -999,76 +999,29 @@ pub fn lowered(ck: &mut Ck, got: u32, want: u32) -> u32?:
 
 ## The function value `v`, whose type `got` has met `want`, as a value of
 ## `want` (`Ck::coerce`): a row it does not need widens its own
-## (`req.row.subsume`). Any other difference of the two types, which they may
-## only have inside, is left to Rust hd.
+## (`req.row.subsume`).
 pub fn fitted(ck: &mut Ck, v: u32, got: u32, want: u32, n: usize) -> Result[u32, Declined]:
     let g = ck.infer.resolve(&mut ck.names.pool, got)
     let w = ck.infer.resolve(&mut ck.names.pool, want)
-    if g == w || (!ck.names.pool.has_fn(g) && !ck.names.pool.has_fn(w)):
+    if g == w:
         return .Ok(v)
     let (.Fn(_, _, from, _, _, _), .Fn(_, _, to, _, _, _)) = (
         ck.names.pool.get(g),
         ck.names.pool.get(w),
     ) else:
-        # A row inside a type stays as it is (`types.variance.row`).
-        mismatch(ck, g, w, n)?
-        return stand_in(ck, v, w, n)
+        return .Ok(ck.b.coerce(C_VARIANCE, NONE, v, want, ck.syn(n)))
     if !fit_row(ck, from, to, n)?:
         return stand_in(ck, v, w, n)
     g = ck.infer.resolve(&mut ck.names.pool, got)
     w = ck.infer.resolve(&mut ck.names.pool, want)
     if g == w:
         return .Ok(v)
-    if ck.names.pool.has_infer(g) || ck.names.pool.has_infer(w):
-        return .Err("function type still open")
-    if !varies(ck, g, w)?:
-        mismatch(ck, g, w, n)?
-        return stand_in(ck, v, w, n)
     .Ok(ck.b.coerce(C_ROW_SUBSUME, NONE, v, want, ck.syn(n)))
 
-## Whether a value of the function type `got` goes where one of `want` is
-## expected (`fn.type.lifetime.subtype`, `types.variance.function`): its result
-## may depend on fewer inputs, each input takes what the other's does, and so
-## for the function types in them. Types that differ in more are left to Rust
-## hd. Cost: one step for each pair of parts, by an explicit stack.
-pub fn varies(ck: &mut Ck, got: u32, want: u32) -> Result[bool, Declined]:
-    let mut work = [(got, want, true)]
-    let fits = true
-    while true:
-        let .Some((a, b, top)) = work.pop() else:
-            break
-        from := ck.infer.resolve(&mut ck.names.pool, a)
-        to := ck.infer.resolve(&mut ck.names.pool, b)
-        if from == to:
-            continue
-        match (ck.names.pool.get(from), ck.names.pool.get(to)):
-            (.Fn(ps, r, row, s, inputs, deps), .Fn(qs, t, other, u, js, wants)) =>
-                xs := ck.names.pool.list_items(ps)
-                ys := ck.names.pool.list_items(qs)
-                if s != u || inputs != js || xs.len() != ys.len():
-                    return .Ok(false)
-                fits = fits && deps_fit(&ck.names.pool, deps, wants)
-                if !top && row != other:
-                    return .Ok(false)
-                work.push((r, t, false))
-                for k in 0..xs.len():
-                    work.push((ys[k], xs[k], false))
-            _ if top => return .Ok(false)
-            _ =>
-                if ck.infer.unify(&mut ck.names.pool, from, to).is_some():
-                    return .Ok(false)
-                same := (
-                    ck.infer.resolve(&mut ck.names.pool, from)
-                    == ck.infer.resolve(&mut ck.names.pool, to)
-                )
-                if !same:
-                    return .Err("function type of another variance")
-    .Ok(fits)
-
-# Whether the map `got` of a function value is at least as general as `want`:
-# each result may borrow from a subset of the inputs that the expected result
-# may (`Ck::fn_deps_fit`).
-fn deps_fit(pool: &Pool, got: u32, want: u32) -> bool:
+## Whether the map `got` of a function value is at least as general as `want`:
+## each result may borrow from a subset of the inputs that the expected result
+## may (`Ck::fn_deps_fit`).
+pub fn deps_fit(pool: &Pool, got: u32, want: u32) -> bool:
     if got == want:
         return true
     let none: (List[u32], List[u32]) = ([], [])
@@ -1390,6 +1343,6 @@ tests:
             ("fn() -> (fn() -> void \$ Db)", "fn() -> (fn() -> void \$ Db + Clock)", other),
             ("fn(fn() -> void \$ Db) -> void", "fn(fn() -> void) -> void", other),
             ("fn(fn() -> void) -> void", "fn(fn() -> void \$ Db) -> void", other),
-            ("*(fn() -> void)", "*(fn() -> void \$ Db)", "function type behind a reference"),
+            ("*(fn() -> void)", "*(fn() -> void \$ Db)", "type-mismatch"),
         ]:
             assert_equal(verdict("${head}fn f(m: $got) -> $want:\n    m\n"), says, reason=got)

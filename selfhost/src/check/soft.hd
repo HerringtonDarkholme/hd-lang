@@ -136,8 +136,8 @@ pub fn settles(ck: &mut Ck, var: u32, got: u32) -> bool:
     true
 
 tests:
-    use std.testing.assert_equal
-    use pkg.check.alone.verdict
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.{verdict, with_std}
 
     fn head() -> string:
         """type Name(string)
@@ -180,3 +180,9 @@ fn tried[T](x: T) -> Result[T, bool]:
             ("fn f() -> Action:\n    Action(same(fn(x): \"\"))\n", "type-mismatch"),
         ]:
             assert_equal(verdict("${head()}$body"), says, reason=body)
+
+    it("gives closures that one bounded parameter joins the type that hints"):
+        source := "use std.ops.Fn\n\ntype Action(fn(u8) -> u8)\n\nfn first[F < Fn(u8) -> u8](a: F, b: F) -> F: a\n\nfn f() -> Action:\n    Action(first(fn(x): x + 1, fn(x): x))\n"
+        assert(
+            with_std(source).get(&"app/f 0").is_some_and(fn(b): b.starts_with("reencode identical"))
+        )

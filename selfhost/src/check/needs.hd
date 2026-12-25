@@ -33,6 +33,7 @@ use pkg.check.report.{
     REFUSED,
     Refusal,
     in_order,
+    meet_declared,
     mismatch,
     no_conversion,
     position,
@@ -110,8 +111,8 @@ pub struct Frame:
 fn owns(ck: &Ck, owner: u32) -> bool:
     ck.row_owners.contains(&owner)
 
-# Whether `row` supplies the key `want`.
-fn supplies(ck: &mut Ck, row: u32, want: u32) -> bool:
+## Whether `row` supplies the key `want`.
+pub fn supplies(ck: &mut Ck, row: u32, want: u32) -> bool:
     index := ck.m.keys.index(&mut *ck.m.u, row)
     index.supplier(&ck.names.pool, want).is_some()
 
@@ -1309,9 +1310,29 @@ pub fn as_dyn(
             return .Err("trait value that holds a reference")
         return .Ok(dyn_ref(ck, r, got, tv, to, C_REF_TO_TRAIT_VALUE, n))
     if !reaches(ck, inner, tv)?:
-        mismatch(ck, got0, to, n)?
+        # The way may go over an edge that a reported cycle lost.
+        if broken_supers(ck, inner):
+            meet_declared(ck)
+        else:
+            mismatch(ck, got0, to, n)?
         return stand_in(ck, r, to, n)
     .Ok(dyn_ref(ck, r, got, tv, to, C_SUPERTRAIT, n))
+
+# Whether a supertrait of the trait value `from` is in error, as one that would
+# close a cycle is (`trait.super.acyclic`).
+fn broken_supers(ck: &mut Ck, from: u32) -> bool:
+    let mut all = [from]
+    all.extend(ck.m.keys.supers_of(&mut *ck.m.u, from).clone())
+    for k in all:
+        let .Some((trait_, _)) = ck.names.pool.trait_value(k) else:
+            continue
+        match ck.m.u.item(trait_):
+            .Some(item) =>
+                match &item.data:
+                    .Trait(data) if data.supers.contains(&POISON) => return true
+                    _ => pass
+            .None => pass
+    false
 
 # Whether the trait value `from` has the supertrait `to`
 # (`trait.dyn.ref.widen`): of the instances of that trait which it reaches,

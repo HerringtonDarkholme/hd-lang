@@ -2132,7 +2132,7 @@ tests:
                 (
                     "fn.type.lifetime.subtype.error",
                     "${WRITTEN}fn use_['a, 'b](g: fn(&'a User, &'b User) -> &'a User) -> void:\n    pass\n\nfn either['a](a: &'a User, b: &'a User) -> &'a User:\n    a\n\nfn f() -> void:\n    use_(either)\n",
-                    "type-mismatch: types that a conversion may join",
+                    "type-mismatch",
                 ),
                 (
                     "fn.type.lifetime.subtype",
@@ -2142,7 +2142,7 @@ tests:
                 (
                     "fn.type.lifetime.subtype.error",
                     "${WRITTEN}fn use_['a, 'b](g: fn(&'a User, &'b User) -> &'a User) -> void:\n    pass\n\nfn right['a, 'b](a: &'a User, b: &'b User) -> &'b User:\n    b\n\nfn f() -> void:\n    use_(right)\n",
-                    "type-mismatch: types that a conversion may join",
+                    "type-mismatch",
                 ),
                 (
                     "fn.type.lifetime.result.param",

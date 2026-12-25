@@ -9,6 +9,7 @@
 use pkg.check.body.{Ck, Declined, Value, prim_op}
 use pkg.check.apart.apart
 use pkg.check.report.{
+    is_unknown,
     defaulted,
     error_value,
     reference_equality,
@@ -190,6 +191,11 @@ pub fn operation(
             if is_equality(op) && contextual(ck, l) && !contextual(ck, r):
                 return .Err("contextual left operand")
             operand(ck, op, l, .None, .None)?
+    with_left(ck, op, left, r, n)
+
+## `left op r` at the node `n`: the operand `r` is checked against what the
+## left one takes (`expr.op.left-dispatch`).
+pub fn with_left(ck: &mut Ck, op: u8, left: Side, r: usize, n: usize) -> Result[Value, Declined]:
     if spoiled(ck, left.t):
         _ := ck.expr(r, .Some(POISON))?
         return .Ok(error_value(ck, n))
@@ -210,6 +216,10 @@ pub fn operation(
     right := operand(ck, op, r, .Some(left.t), want)?
     if spoiled(ck, right.t):
         return .Ok(error_value(ck, n))
+    # A number on the right decides an open left operand, but a shift count
+    # says nothing of what it shifts.
+    if op != SHL && op != SHR && is_unknown(ck, left.t) && ck.numeric(right.t):
+        ck.meet(left.t, right.t)
     if !by_ref(op) && by_method(ck, op, left.t, right.t):
         # A plain operand also fits an optional one: two implementations then
         # apply (`trait.resolve.many-apply`).
@@ -381,8 +391,18 @@ fn no_identity(ck: &mut Ck, left: &Side, right: &Side, n: usize) -> Result[Value
             return .Ok(error_value(ck, n))
     a := settled_type(ck, left.t)?
     c := settled_type(ck, right.t)?
-    if !apart(ck, a, c):
-        return .Err("identity of a value")
+    # `expr.is.compatible.referent`, `expr.is.compatible.trait-value`
+    mark := ck.infer.snapshot()
+    let same = ck.infer.unify(&mut ck.names.pool, a, c).is_none()
+    if !same:
+        ck.infer.rollback(mark)
+        for (t, tv) in [(a, c), (c, a)]:
+            match ck.names.pool.trait_value(tv):
+                .Some((trait_, args)) =>
+                    same = same || !unmet(ck, trait_, t, ck.names.pool.list_items(args))
+                .None => pass
+    if same:
+        return .Ok((ck.b.emit(IS, left.v, right.v, u32(BOOL), ck.syn(n)), u32(BOOL)))
     incompatible(ck, a, c, n)
     .Ok(error_value(ck, n))
 

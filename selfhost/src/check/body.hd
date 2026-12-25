@@ -55,7 +55,6 @@ use pkg.check.closures.{
     capture_modes,
     closure,
     fitted,
-    varies,
     note_store_through,
     takes_closure,
     union_rows,
@@ -80,6 +79,7 @@ use pkg.check.soft.{
 }
 use pkg.check.consts.{is_constant, open as open_constant, settle as settle_constants, solvable}
 use pkg.check.opaque.{Opened, close_result, constrain, is_hidden, open_result}
+use pkg.check.converts.converts
 use pkg.check.crossing.{
     Crossings,
     crossing_modes,
@@ -187,7 +187,7 @@ use pkg.check.pipe.{pipe, suspending_step}
 use pkg.check.index.{index_expr, index_place, through_index}
 use pkg.check.intrinsic.{has_form, lowered as form_call}
 use pkg.check.iterate.{for_loop, loop_site, range_expr, while_loop}
-use pkg.check.operate.{built_in, no_operator, operation, read_operand, sign}
+use pkg.check.operate.{Side, built_in, no_operator, operation, read_operand, sign, with_left}
 use pkg.check.decide.{Arm, Ask, Part, Pattern, Twin, What, decision}
 use pkg.check.guards.GuardView
 use pkg.check.delegate.check_forwarders
@@ -2269,23 +2269,26 @@ impl Ck:
                 tv := self.infer.resolve(pool, to)
                 if !same && !one_trait && pool.trait_value(tv).is_some():
                     return as_dyn(self, (v, g), tv, w, .Dyn, n)
-                if self.infer.unify(pool, from, to).is_some():
+                if !converts(self, g, w)?:
                     mismatch(self, g, whole, n)?
                     return stand_in(self, v, w, n)
-                # Types that meet and still differ hold function types of
-                # other rows or lifetimes, which are not compared yet.
-                if self.infer.resolve(pool, from) != self.infer.resolve(pool, to):
-                    return .Err("function type behind a reference")
+                weakens := (
+                    self.infer.resolve(&mut self.names.pool, from)
+                    != self.infer.resolve(&mut self.names.pool, to)
+                )
                 if counted == other:
                     # A shared reference to a type still open here is a
                     # conversion, though none may be left once it is solved
                     # (`ref.convert.readonly-covariant`).
-                    if from_mut == to_mut && (to_mut || same || literal):
+                    if from_mut == to_mut && !weakens && (to_mut || same || literal):
                         return .Ok(v)
                     return .Ok(self.b.coerce(C_WEAKEN, NONE, v, w, self.syn(n)))
                 # A counted reference lends itself (`ref.convert.lend`).
-                spot := Spot { root: .Deref(v, g), path: [], ty: to }
-                return .Ok(self.make_ref(&spot, to_mut, false, self.syn(n)))
+                spot := Spot { root: .Deref(v, g), path: [], ty: if weakens: from else: to }
+                r := self.make_ref(&spot, to_mut, false, self.syn(n))
+                if weakens:
+                    return .Ok(self.b.coerce(C_WEAKEN, NONE, r, w, self.syn(n)))
+                return .Ok(r)
             _ => pass
         open := pool.has_infer(g) && self.class(g) == GENERAL && self.is_open(g)
         if !open && self.option_layers(g) + 1 == self.option_layers(w):
@@ -2312,13 +2315,12 @@ impl Ck:
             if from != to && lends_kind(&self.names.pool, from, to):
                 return lent_parts(self, v, from, to, n)
         mark := self.infer.snapshot()
-        if self.infer.unify(&mut self.names.pool, g, w).is_some():
-            functions := match (self.names.pool.get(g), self.names.pool.get(w)):
-                (.Fn(_, _, _, _, _, _), .Fn(_, _, _, _, _, _)) => true
-                _ => false
-            if functions:
-                self.infer.rollback(mark)
-            if !functions || !varies(self, g, w)?:
+        met := self.infer.unify(&mut self.names.pool, g, w).is_none()
+        # Two that unify may still hold function types that differ in a row or
+        # in their lifetimes.
+        if !met || self.names.pool.has_fn(g) || self.names.pool.has_fn(w):
+            self.infer.rollback(mark)
+            if !converts(self, g, w)?:
                 mismatch(self, g, whole, n)?
                 return stand_in(self, v, w, n)
         fitted(self, v, g, w, n)
@@ -3125,12 +3127,9 @@ impl Ck:
     ) -> Result[u32, Declined]:
         let .Some(op) = compound_op(self.assign_op(lhs)) else:
             return .Err("shift")
-        let want: u32? = if op == SHL || op == SHR: .None else: .Some(t)
-        let (r, rt) = self.expr(rhs, want)?
-        if spoiled(self, t) || spoiled(self, rt):
-            return .Ok(error_value(self, s)._0)
-        right := read_operand(self, op, (r, rt), rhs)?
-        let (v, vt) = self.operate(op, (cur, t), right, rhs, s)?
+        let (v, vt) = with_left(self, op, Side { v: cur, t, held: false, n: lhs }, rhs, s)?
+        if spoiled(self, vt):
+            return .Ok(v)
         self.coerce(v, vt, t, s)
 
     # An assignment to what a `&mut` or `*mut` refers to, or to a field of a

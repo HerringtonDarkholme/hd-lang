@@ -9,8 +9,9 @@
 ## Cost: one visit a node, as the loops it stands for.
 use pkg.check.apart.apart
 use pkg.check.report.{mismatch, no_common_type, spoiled, wrong_value}
+use pkg.check.bounds.CHOICE_IMPL
 use pkg.check.body.{Ck, Declined, Spot, Value}
-use pkg.check.goals.judge
+use pkg.check.goals.{choose, judge, meet_all}
 use pkg.check.iterate.iterate
 use pkg.check.lends.Lent
 use pkg.syntax.kind.{COMPREHENSION_FOR, COMPREHENSION_IF, MAP_ENTRY}
@@ -129,13 +130,56 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
             return .Ok(Spread { value, ty: POISON, item: POISON, at: e })
     .Ok(Spread { value, ty, item, at: e })
 
+# How the type `t` is built from a literal, where it is (`expr.list.builder`,
+# `expr.map.builder`): what the builder trait's arguments are for it, and the
+# implementation. An implementation whose bounds do not hold builds it all the
+# same, and owes them.
+fn builds(
+    ck: &mut Ck,
+    trait_: u32,
+    t: u32,
+    arity: usize,
+) -> Result[(List[u32], (u32, u32))?, Declined]:
+    targs := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+    goal := TraitRef { trait_, self_ty: t, args: ck.names.pool.list(&targs) }
+    match judge(ck, goal)?:
+        .Fails(leaf, _) if leaf == goal => return .Ok(.None)
+        .Fails(_, _) => pass
+        _ => return .Ok(.Some((targs, choose(ck, goal)?)))
+    heads := ck.m.bounds.heads(goal).ok_or("literal builder of a trait value")?
+    let mut met: List[(u32, List[u32])] = []
+    for h in &heads:
+        vars := [for _ in 0..h.params => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+        of := ck.names.pool.subst_owner(h.self_ty, h.def, &vars)
+        mark := ck.infer.snapshot()
+        if ck.infer.unify(&mut ck.names.pool, of, t).is_none():
+            let mut pairs: List[(u32, u32)] = []
+            for (k, a) in ck.names.pool.list_items(h.args).into_iter().enumerate():
+                pairs.push((targs[k], ck.names.pool.subst_owner(a, h.def, &vars)))
+            if meet_all(ck, &pairs):
+                met.push((h.def, vars))
+                continue
+        ck.infer.rollback(mark)
+    let .Some((def, vars)) = met.pop() else:
+        return .Ok(.None)
+    if !met.is_empty():
+        return .Err("literal that two implementations build")
+    let .Some(block) = ck.m.u.item(def) else:
+        return .Err("literal std does not build")
+    from := ck.owed.len()
+    ck.owe(&block.generics, def, &vars)
+    # As a written type's: what uses the value later repeats no error.
+    for k in from..ck.owed.len():
+        ck.owed[k].why = .Written
+    .Ok(.Some((targs, (CHOICE_IMPL, def))))
+
 ## What the literal or comprehension `n` builds where a `want` is expected
-## (`Ck::literal_target`). A literal of another collection than std's own is
-## left to Rust hd.
+## (`Ck::literal_target`): the expected type, or what its optional holds, if
+## that is built from literals, and std's own collection if not.
 pub fn prepared(ck: &mut Ck, n: usize, map: bool, want: u32?) -> Result[Builder, Declined]:
     of := if map: ck.names.known.map else: ck.names.known.list
     arity := if map: 2usize else: 1usize
-    choice := ck.builder_choice(map)?
+    trait_ := if map: ck.names.known.from_map_literal else: ck.names.known.from_list_literal
     # An optional expects its payload, and another value's join nothing.
     let target: u32? = .None
     match want:
@@ -152,8 +196,14 @@ pub fn prepared(ck: &mut Ck, n: usize, map: bool, want: u32?) -> Result[Builder,
         .Some(t) if t != NEVER && t != VOID && !ck.is_open(t) && !spoiled(ck, t) =>
             match ck.nominal(t):
                 .Some((def, args)) if def == of => targs = ck.names.pool.list_items(args)
-                _ => return .Err("literal of another collection")
+                _ =>
+                    match builds(ck, trait_, t, arity)?:
+                        .Some((targs, choice)) =>
+                            local := ck.b.local(t, ck.names.sym("\$ref"), L_ASSIGNED, ck.syn(n))
+                            return .Ok(Builder { local, ty: t, targs, map, choice })
+                        .None => pass
         _ => pass
+    choice := ck.builder_choice(map)?
     if targs.is_empty():
         while targs.len() < arity:
             targs.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))

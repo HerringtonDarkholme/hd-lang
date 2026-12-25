@@ -23,6 +23,7 @@
 use std.testing.assert
 use pkg.check.alone.checked_after
 use pkg.check.apart.apart
+use pkg.check.converts.changes_elements
 use pkg.check.body.{Ck, Declined, Literal, Module, SCRIPT}
 use pkg.check.goals.{judge, refuted, unmet}
 use pkg.check.normal.rigid
@@ -49,6 +50,7 @@ use pkg.syntax.kind.{
     DATA_EXPR,
     DATA_FIELD_INIT,
     DEFAULT_VALUE,
+    DERIVATION,
     DEREF_EXPR,
     FIELD_EXPR,
     NAME_EXPR,
@@ -387,10 +389,12 @@ pub fn mismatch(ck: &mut Ck, got: u32, want: u32, n: usize) -> Result[void, Decl
         (_, .Ref(inner, mutable, counted)) =>
             return no_reference(ck, (g, w), (inner, mutable, counted), n)
         _ => pass
-    # Another conversion may join them, or the step between them has an error
-    # of its own (`types.variance.no-insertion`).
-    if !apart(ck, g, w):
-        return .Err("type-mismatch: types that a conversion may join")
+    # `types.variance.no-insertion`, `fn.type.variance-repr.excluded`
+    if changes_elements(ck, g, w)?:
+        let (to, found) = (shown(ck, w), shown(ck, g))
+        says := "in $what: expected $to, found $found; variance never changes an element's representation, so convert the element yourself"
+        report(ck, "variance-representation-change", n, says)
+        return .Ok(())
     plain_mismatch(ck, g, w, n)
     .Ok(())
 
@@ -1017,6 +1021,7 @@ let PLACES: List[(u16, string)] = [
     (MAP_EXPR, "map"),
     (MAP_ENTRY, "map"),
     (TUPLE_EXPR, "tuple element"),
+    (DERIVATION, "member line list"),
     (INDEX_EXPR, "index"),
     (RANGE_EXPR, "range bound"),
 ]

@@ -372,8 +372,13 @@ fn argument(
     let crosses: u32? = match f.crossing.get(&k):
         .Some(x) => .Some(crossing_argument(ck, x, e)?)
         .None => .None
+    # Whether a function type that hints has given a closure its type.
+    let fixed = false
     let (r, t) = match f.soft.get(k).flatten().filter(fn(h): fits(ck, *h, hint)):
-        .Some(soft) => contextual(ck, softly(ck, e, soft)?, soft, e)?
+        .Some(soft) =>
+            v := contextual(ck, softly(ck, e, soft)?, soft, e)?
+            fixed = v._1 == soft
+            v
         .None => ck.expr(e, .Some(hint))?
     ck.lending = around
     if spoiled(ck, t):
@@ -384,7 +389,7 @@ fn argument(
     match &takes:
         .Some(w) =>
             open := ck.is_open(formal)
-            let (v, own) = bounded(ck, (r, t), &w, e, literal, open)?
+            let (v, own) = bounded(ck, (r, t), &w, e, literal && !fixed, open)?
             r = v
             t = own
         .None => pass
