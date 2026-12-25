@@ -151,7 +151,7 @@ pub struct Parts:
     pub form: Form? = .None
 
 ## What an error says of a requirement key that a recursive call grows.
-let KEY_TOO_DEEP: string = "this recursive call grows an inferred requirement key past the instantiation depth limit; write the function's `\$` clause"
+pub let KEY_TOO_DEEP: string = "this recursive call grows an inferred requirement key past the instantiation depth limit; write the function's `\$` clause"
 
 # How a closure's body sees a parameter: as its own, or as a default sees
 # the ones before its own, lent unless copied

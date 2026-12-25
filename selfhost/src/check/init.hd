@@ -82,18 +82,7 @@ use pkg.syntax.kind.{
 use pkg.syntax.token.{AMP, EQ, LIFETIME, KW_MUT}
 use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, Place, READ_USE, ROOT_GLOBAL, word}
 use pkg.tir.builder.builder
-use pkg.tir.tag.{
-    CALL,
-    DEFAULT_CALL,
-    ITEM_REF,
-    NEW_TUPLE,
-    NEW_VARIANT,
-    READ,
-    REF,
-    REF_DYN,
-    STORE,
-    WITH,
-}
+use pkg.tir.tag.{CALL, DEFAULT_CALL, ITEM_REF, NEW_TUPLE, NEW_VARIANT, READ, REF, REF_DYN, STORE}
 use pkg.types.fuel.{BODY_FUEL, fuel}
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{EMPTY_ROW, NEVER, STRING, VOID, is_float}
@@ -304,9 +293,6 @@ fn init_steps(
         payload := ck.b.record(&[done])
         last = ck.b.emit(NEW_VARIANT, 0, payload, ret, NONE)
     end := ck.b.close_block(root, last, ret, NONE)
-    # `module.init.requirement-free.operations`.
-    if !script && ck.b.body.tags.contains(&WITH):
-        return .Err("provider scope at the top level")
     ck.settle()?
     # An init stores its bindings before their types are settled
     # (`global_place_types`).

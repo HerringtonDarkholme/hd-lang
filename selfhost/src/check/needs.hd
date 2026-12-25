@@ -9,7 +9,7 @@
 use std.collections.Set
 use std.mem.replace
 use pkg.check.binds.fills_from
-use pkg.check.closures.adapt_body
+use pkg.check.closures.{KEY_TOO_DEEP, adapt_body}
 use pkg.check.body.{
     ABSENT,
     Checked,
@@ -571,7 +571,7 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
                 ck.rows[k].used.params.extend(ck.names.pool.row_data(row).params)
                 return .Ok(())
         if ck.rows[k].kind != DECLARED:
-            ck.uses.edges.push(e)
+            ck.uses.edges.push((e, ck.syn(n)))
         else:
             ck.uses.waits.push((e, ck.rows[k].row, ck.syn(n), k > 0))
         return .Ok(())
@@ -598,7 +598,7 @@ pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
     while complete && k < group.len():
         match ck.m.used_rows.get(&group[k]):
             .Some(of) =>
-                for e in &of.edges:
+                for (e, _) in &of.edges:
                     match known.get(&e.callee):
                         .Some(row) => complete = complete && *row != NONE
                         .None =>
@@ -607,11 +607,11 @@ pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
                 uses.push(of.clone())
             .None => complete = false
         k += 1
-    found := if complete:
+    let (rows, deep) = if complete:
         least_rows(&mut *ck.m.u, &mut *ck.m.keys, &*ck.m.pending, &group, &uses, known)
     else:
-        .None
-    let .Some(rows) = found else:
+        ([], [])
+    if !complete || !deep.is_empty():
         known[def] = NONE
         return .None
     for i in 0..group.len():
@@ -702,10 +702,10 @@ pub fn taken_uses(ck: &mut Ck) -> Result[Uses, Declined]:
         solved := solved_row(ck, row)?
         ck.m.pending.solve(callee, solved)
     let mut edges: Set[Edge] = Set::new()
-    for e in replace(&mut ck.uses.edges, []):
+    for (e, n) in replace(&mut ck.uses.edges, []):
         solved := solved_edge(ck, e)?
         if edges.insert(solved.clone()):
-            out.edges.push(solved)
+            out.edges.push((solved, n))
     let mut waits: Set[(Edge, u32, u32, bool)] = Set::new()
     for (e, row, n, closure) in replace(&mut ck.uses.waits, []):
         solved := (solved_edge(ck, e)?, row, n, closure)
@@ -777,19 +777,15 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
             group.push(out[i].def)
             uses.push(replace(&mut out[i].uses, Uses {}))
             at.push(i)
-    found := least_rows(u, keys, &*m.pending, &group, &uses, &{})
+    let (found, deep) = least_rows(u, keys, &*m.pending, &group, &uses, &{})
     let mut rows: Map[u32, u32] = {}
     for k in 0..group.len():
-        match &found:
-            .Some(list) =>
-                rows[group[k]] = list[k]
-                out[at[k]].row = list[k]
-            .None if out[at[k]].body.is_ok() => out[at[k]].body = .Err("key that grows without end")
-            .None => pass
+        rows[group[k]] = found[k]
+        out[at[k]].row = found[k]
         out[at[k]].uses = replace(&mut uses[k], Uses {})
-    if found.is_none():
-        withdraw(out)
-        return
+    let mut endless: Map[usize, List[u32]] = {}
+    for (k, n) in deep:
+        endless.get_or_insert(at[k], []).push(n)
     held := pending_rows(u, keys, &mut *m.pending, &rows)
     let failed = false
     # A pair has one signature (`annot.cfg.signature`): the row of its first
@@ -799,15 +795,18 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
         row := rows[&c.def]
         c.row = row
         let mut needs = [u.names.pool.row(&c.uses.used)]
-        for e in &c.uses.edges:
-            needs.push(through(u, keys, e, rows.get(&e.callee).copied().unwrap_or(EMPTY_ROW)))
+        for (e, _) in &c.uses.edges:
+            needs.push(through(u, keys, &e, rows.get(&e.callee).copied().unwrap_or(EMPTY_ROW)))
         if needs.iter().any(fn(r): !keys.entails(u, row, *(*r))):
             c.body = .Err("configured pair whose bodies need different rows")
             failed = true
-    for c in &mut *out:
+    for i in 0..out.len():
+        c := &mut out[i]
         if c.body.is_err():
             continue
         let mut said = Diags::new()
+        for n in endless.get(&i).map(fn(l): l.clone()).unwrap_or([]):
+            said.error("instantiation-too-deep", src.span(usize(n)), KEY_TOO_DEEP)
         let why: string? = .None
         for (got, want, n, place) in &c.uses.fits:
             pool := &mut u.names.pool

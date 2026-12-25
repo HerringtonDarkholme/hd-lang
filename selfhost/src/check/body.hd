@@ -1305,7 +1305,7 @@ pub fn withdraw(out: &mut List[Checked]) -> void:
     for i in 0..out.len():
         if out[i].is_left():
             failed.push(out[i].def)
-        for e in &out[i].uses.edges:
+        for (e, _) in &out[i].uses.edges:
             callers.get_or_insert(e.callee, []).push(i)
         for (e, _, _, _) in &out[i].uses.waits:
             callers.get_or_insert(e.callee, []).push(i)
@@ -1480,6 +1480,9 @@ pub struct Ck:
     # The block scopes, innermost last: a name's symbol to its local.
     pub scopes: List[Map[u32, u32]] = [{}]
     pub ret: u32
+    ## The result of the function itself, which writes none, where a local
+    ## function that writes its own calls it first.
+    pub own_result: (u32, usize)? = .None
     # The result of a remote implementation's method as it is written, and as
     # its callers see it, which the function's exits make (`check.remote`).
     pub public_ret: (u32, u32)? = .None
@@ -1923,9 +1926,9 @@ pub fn fn_body(
     let .Some(body) = src.child(node, BLOCK) else:
         return .Err("no body")
     omitted := src.type_child(node).is_none()
-    public := omitted && m.reads.unstated.contains(&def)
-    if omitted && !public && !m.open_results.contains(&def):
-        return .Err("omitted result")
+    # A public function or a trait's method that writes no result, which is an
+    # error of its declaration (`fn.decl.result-required-pub`).
+    public := omitted && !m.open_results.contains(&def)
     if !one_solution(&m.u.names.pool, sig):
         return .Err("row patterns with two solutions")
     move_to(m, node)
@@ -2009,6 +2012,8 @@ pub fn fn_body(
     ck.settle_bounds()
     if omitted:
         ck.close_join(ck.ret)
+        for (t, call) in ck.own_result:
+            ck.expect_at(ck.ret, t, call)?
     let gives = ck.ret
     last := match tail:
         .Some(r) => public_exit(&mut ck, r, gives, word(body))
@@ -3689,8 +3694,8 @@ impl Ck:
                         found := self.written_global(name, *at)
                         m.globals[name] = found
                         found
-                let .Some((def, ty)) = found else:
-                    return .Err("binding of an inferred type")
+                # One with no type yet is made by a statement that has an error.
+                let (def, ty) = found.unwrap_or((self.names.item(m.path, name), u32(POISON)))
                 if self.names.pool.has_poison(ty):
                     # The module's initialization has the error.
                     init := self.names.item(m.path, "init")
@@ -3917,9 +3922,9 @@ impl Ck:
             .Struct(_, _) => pass
             .Newtype(_, _) => pass
             .Builtin(_) => pass
-            .Binding(_) => return .Ok(.None)
             .Alias(_, _) => return .Ok(.Some(self.alias(item, &written, base)?))
-            _ => return .Err("member of a type")
+            # The name of a function or a binding is a value.
+            _ => return .Ok(.None)
         args := self.type_args(&item.generics, def, &written)?
         .Ok(.Some(self.applied(def, self.names.pool.list(&args))))
 
