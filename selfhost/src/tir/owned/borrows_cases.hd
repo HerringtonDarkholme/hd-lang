@@ -20,13 +20,13 @@ pub let RAW: u32 = 31
 
 ## Reference types over a string.
 pub struct Types:
-    pub pool: Pool
+    pub pool: *mut Pool
     pub shared: u32
     pub unique: u32
     pub counted: u32
 
 pub fn types() -> Types:
-    let mut pool = new_pool()
+    pool := box(new_pool())
     shared := pool.reference(TEXT, false, false)
     unique := pool.reference(TEXT, true, false)
     counted := pool.reference(TEXT, false, true)
@@ -50,7 +50,7 @@ impl Types:
         al := aliases(b, cx, reference_uses(b, cx).escaping)
         origins := frame_reference_origins(b, &rc_sources(b, cx)).roots
         let mut errs: List[VerifyError] = []
-        work := borrows(b, &topology(b), cx, &self.pool, &al, &origins, &mut errs)
+        work := borrows(b, &topology(b), cx, self.pool, &al, &origins, &mut errs)
         ([for e in errs => e.what], work)
 
     ## What crosses a borrow of field 0 of a local, used after `between`.
