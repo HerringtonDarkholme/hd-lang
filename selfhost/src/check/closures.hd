@@ -260,6 +260,12 @@ pub fn closure_value(
     ck.scopes.push({})
     match p.params:
         .Some(list) =>
+            # `fn.limit.parameters.error`: the first past the limit is reported.
+            all := ck.src.children(list)
+            if all.len() > FN_PARAMS:
+                says := "this is parameter ${FN_PARAMS + 1}, past the limit of $FN_PARAMS value parameters"
+                report(ck, "too-many-parameters", all[FN_PARAMS], says)
+                return .Err("closure with too many parameters")
             let at: usize = 0
             for c in ck.src.children(list):
                 if ck.src.kind(c) != PARAMETER:
@@ -995,6 +1001,7 @@ pub fn capture_modes(ck: &mut Ck) -> Result[List[u8], Declined]:
 tests:
     use std.testing.assert_equal
     use pkg.check.alone.{checked_alone, verdict, verdict_with_fns}
+    use pkg.check.report.errors
 
     # How each sub-body of the last body of `source` takes its captures.
     fn captures(source: string) -> string:
@@ -1089,3 +1096,12 @@ tests:
             "fn f() -> void:\n    kept := id(fn!(v: i64) -> i32: 1)\n",
             "type-mismatch: a place without its node",
         )
+
+    it("reports the closure parameter past the limit"):
+        for (count, says) in [
+            (32usize, ""),
+            (33, "2 too-many-parameters: this is parameter 33, past the limit of 32 value parameters\n  then: closure with too many parameters"),
+        ]:
+            params := [for k in 0..count => "p$k: i32"].join(", ")
+            source := "fn f() -> void:\n    g := fn($params) -> i32: 1\n"
+            assert_equal(errors(source), says, reason="$count")

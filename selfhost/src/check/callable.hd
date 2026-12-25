@@ -5,17 +5,32 @@
 ##
 ## Cost: that of the one or two calls.
 use pkg.check.body.{Ck, Declined, Value}
-use pkg.check.goals.{judge, trait_call}
+use pkg.check.goals.{judge, keys, trait_call}
 use pkg.check.report.{error_value, report, shown}
-use pkg.syntax.kind.{FIELD_EXPR, PATH_EXPR, SUSPEND_EXPR, TYPE_ARGS_EXPR, VARIANT_EXPR}
+use pkg.syntax.kind.{
+    FIELD_EXPR,
+    NAME_EXPR,
+    PATH_EXPR,
+    SUSPEND_EXPR,
+    TYPE_ARGS_EXPR,
+    VARIANT_EXPR,
+}
 use pkg.syntax.token.EQ
 use pkg.types.canon.TraitRef
 use pkg.types.pool.{EMPTY_LIST, NEVER, VOID}
 
 ## `f()` for a value `f` that is no function (`Ck::apply_call`).
 pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
-    t := ck.infer.resolve(&mut ck.names.pool, f._1)
-    if t == NEVER || t == VOID || ck.is_open(t) || ck.ref_inner(t).is_some():
+    let t = ck.infer.resolve(&mut ck.names.pool, f._1)
+    # Through a reference: only a value that is no callable at all is an
+    # error (`expr.call.apply.not-callable`).
+    let through = false
+    while true:
+        let .Some(inner) = ck.ref_inner(t) else:
+            break
+        t = inner
+        through = true
+    if t == NEVER || t == VOID || ck.is_open(t):
         return .Err("call of a value that is no function")
     apply := ck.names.item("std.ops", "Apply")
     if ck.m.u.item(apply).is_none():
@@ -26,12 +41,32 @@ pub fn apply_call(ck: &mut Ck, f: Value, args: &List[usize], n: usize) -> Result
             return .Ok(error_value(ck, n))
         .Unsure => return .Err("call of a value that is no function")
         _ => pass
+    if through:
+        return .Err("call of a value through a reference")
     # `expr.call.apply.arguments`
     if !args.is_empty():
         report(ck, "argument-count", n, "a callable value takes no arguments")
         return .Ok(error_value(ck, n))
     made := trait_call(ck, apply, "apply", (f._0, t), &[], n)?
     .Ok((made.value, made.ty))
+
+# Whether the solved type `t` is a function's.
+fn is_function(ck: &mut Ck, t: u32) -> bool:
+    solved := ck.infer.resolve(&mut ck.names.pool, t)
+    match ck.names.pool.get(solved):
+        .Fn(_, _, _, _, _, _) => true
+        _ => false
+
+# `f() = x` for a call that is no place: the call is checked for its own
+# errors, then it is one (`expr.call.apply.place`).
+fn not_a_place(ck: &mut Ck, lhs: usize, rhs: usize) -> Result[u32, Declined]:
+    before := ck.m.reports.len()
+    _ := ck.expr(lhs, .None)?
+    if ck.m.reports.len() == before:
+        says := "this call is not a place: its callee's type does not implement `Update`"
+        report(ck, "invalid-assignment-target", lhs, says)
+    _ := ck.expr(rhs, .None)?
+    .Ok(VOID)
 
 ## `v() = x` and `v() op= x`: the callee once, then the value, which a
 ## compound one computes from `Apply::apply(v)` (`Ck::call_place`).
@@ -47,20 +82,55 @@ pub fn call_place(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, 
         || kind == TYPE_ARGS_EXPR
         || kind == SUSPEND_EXPR
     ):
-        return .Err("assignment to a call")
+        return not_a_place(ck, lhs, rhs)
     let .Place(p) = ck.place_of(callee, .None)? else:
-        return .Err("assignment to a call of a value")
-    t := ck.infer.resolve(&mut ck.names.pool, p.ty)
-    if t == NEVER || ck.is_open(t) || ck.ref_inner(t).is_some():
+        # A function's name is no place, and no value that `Update` writes.
+        if kind != NAME_EXPR:
+            return .Err("assignment to a call of a value")
+        let (_, named) = ck.expr(callee, .None)?
+        if !is_function(ck, named):
+            return .Err("assignment to a call of a value")
+        return not_a_place(ck, lhs, rhs)
+    let t = ck.infer.resolve(&mut ck.names.pool, p.ty)
+    # What a reference refers to takes part in the rules, and a call through
+    # one is left to Rust.
+    let through = false
+    while true:
+        let .Some(inner) = ck.ref_inner(t) else:
+            break
+        t = inner
+        through = true
+    if t == NEVER || ck.is_open(t):
         return .Err("assignment to a call")
+    # A function value has no `Update` (`expr.call.apply.place`).
+    if is_function(ck, t):
+        return not_a_place(ck, lhs, rhs)
+    apply := ck.names.item("std.ops", "Apply")
+    update := ck.names.item("std.ops", "Update")
     if kids.len() > 1 && !ck.src.children(kids[1]).is_empty():
-        apply := ck.names.item("std.ops", "Apply")
         match judge(ck, TraitRef { trait_: apply, self_ty: t, args: EMPTY_LIST })?:
             .Fails => return .Err("invalid-assignment-target: call of a value")
             .Unsure => return .Err("assignment to a call")
             _ => pass
         report(ck, "argument-count", lhs, "a callable value takes no arguments")
         return .Ok(VOID)
+    if ck.m.u.item(apply).is_some() && ck.m.u.item(update).is_some():
+        impls := keys(ck, update, t)?
+        if impls.is_empty():
+            says := "this call is not a place: its callee's type does not implement `Update`"
+            report(ck, "invalid-assignment-target", lhs, says)
+            return .Ok(VOID)
+        # `expr.assign.compound.call-read-apply`
+        if ck.assign_op(lhs) != EQ:
+            match judge(ck, TraitRef { trait_: apply, self_ty: t, args: EMPTY_LIST })?:
+                .Fails =>
+                    says := "${shown(ck, t)} does not implement `Apply`, so this compound assignment cannot read the call place"
+                    report(ck, "not-callable", lhs, says)
+                    return .Ok(VOID)
+                .Unsure => return .Err("assignment to a call")
+                _ => pass
+    if through:
+        return .Err("assignment to a call through a reference")
     if !ck.writable(&p):
         return .Err("place not writable")
     at := ck.make_ref(&p, true, false, ck.syn(callee))
@@ -91,6 +161,7 @@ tests:
             "use std.ops.{Apply, Update}\n\nstruct Cell[T]:\n    value: T\n\n"
             + "impl[T] Apply for Cell[T]:\n    type Out = T\n    fn apply(self) -> T:\n        self.value\n\n"
             + "impl[T] Update[T] for Cell[T]:\n    fn update(&mut self, value: T) -> void:\n        self.value = value\n\n"
+            + "struct Sink:\n    n: i32\n\nimpl Update[i32] for Sink:\n    fn update(&mut self, value: i32) -> void:\n        self.n = value\n\n"
             + "struct Fixed:\n    n: i32\n\nimpl Apply for Fixed:\n    type Out = i32\n    fn apply(self) -> i32:\n        self.n\n\n"
         )
         for (body, says) in [
@@ -99,6 +170,19 @@ tests:
             ("fn f(c: Cell[i32]) -> bool:\n    c()\n", "refused"),
             ("fn f[T](c: Cell[T]) -> T:\n    c()\n", "taken"),
             ("fn f[C < Apply](c: C) -> C::Out:\n    c()\n", "projection type"),
+            # expr.call.apply.not-callable, through a reference
+            ("fn f(v: &i32) -> i32:\n    v()\n", "refused"),
+            ("fn f(c: &Cell[i32]) -> i32:\n    c()\n", "call of a value through a reference"),
+            # expr.call.apply.place
+            ("fn g() -> i32: 1\n\nfn f() -> void:\n    g() = 1\n", "refused"),
+            ("fn f(g: fn() -> i32) -> void:\n    g() = 1\n", "refused"),
+            ("fn f(mut c: Fixed) -> void:\n    c() = 1\n", "refused"),
+            ("fn f(c: &mut Fixed) -> void:\n    c() = 1\n", "refused"),
+            ("fn f(c: &mut Cell[i32]) -> void:\n    c() = 1\n", "assignment to a call through a reference"),
+            ("fn f(mut c: Cell[i32]) -> i32:\n    c.value() = 1\n    1\n", "refused"),
+            # expr.call.apply.not-callable, for a compound store's read
+            ("fn f(mut s: Sink) -> void:\n    s() += 1\n", "refused"),
+            ("fn f(s: &mut Sink) -> void:\n    s() += 1\n", "refused"),
             # expr.call.apply.arguments
             ("fn f(c: Cell[i32]) -> i32:\n    c(1)\n", "refused"),
             # expr.call.apply.write-ref
@@ -111,8 +195,6 @@ tests:
             assert_equal(verdict_after([("std.ops", ops)], "$head$body"), says, reason=body)
         for body in [
             # expr.call.apply.place
-            "fn f(mut c: Fixed) -> void:\n    c() = 1\n",
-            "fn g() -> i32: 1\n\nfn f() -> void:\n    g() = 1\n",
             "fn f(n: i32) -> i32:\n    n()\n",
         ]:
             assert(verdict_after([("std.ops", ops)], "$head$body") != "taken", reason=body)
