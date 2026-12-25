@@ -4,9 +4,9 @@
 ## single-use locals go first, so the store walk sees the stack order they
 ## leave.
 ##
-## Cost: linear in the body: each instruction adds at most one stack boundary
-## and one offset, each popped once, and the edits are links committed in one
-## walk.
+## Cost: linear in the body: each instruction adds at most one stack boundary,
+## one value set aside and one offset, each popped once, and the edits are links
+## committed in one walk.
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.facts.{Env, facts, stack}
@@ -175,12 +175,14 @@ fn pure_push(c: u8) -> bool:
         || static_const(c)
     )
 
-# A local's last write: where; for a `local.tee`, the depth it left; and the
-# local it copied, if any, which may have been written since.
+# A local's last write: where; for a `local.tee`, the depth it left; the local
+# it copied, if any, which may have been written since; and for a value set
+# aside, its place in the list of these, while that holds it.
 struct Write:
     at: usize = NOWHERE
     depth: usize = NOWHERE
     copied: u32 = NONE
+    held: usize = NOWHERE
 
 # The last writes that a push may read.
 struct Writes:
@@ -269,20 +271,19 @@ fn schedule_locals(f: &mut Func, env: &Env, uses: &Uses) -> bool:
                 .None => pass
         if pure_push(c) && read_after_push(&f.body, i + 1, np, reads, writes):
             t := arg(&f.body[i + 1])
-            match held.iter().position(fn(h): h.local == t):
-                .Some(k) if held[k].start.depth == stack_.depth =>
-                    start := held[k].start
-                    if last.precede(&f.body[i], start.before):
-                        order.start(n)
-                        order.move_before(i, start.at)
-                        order.remove(held[k].set)
-                        order.remove(i + 1)
-                        stack_.kept(i, start)
-                        held.truncate(k)
-                        moved = i
-                        i += 2
-                        continue
-                _ => pass
+            k := last.locals[t].held
+            if k < held.len() && held[k].local == t && held[k].start.depth == stack_.depth:
+                start := held[k].start
+                if last.precede(&f.body[i], start.before):
+                    order.start(n)
+                    order.move_before(i, start.at)
+                    order.remove(held[k].set)
+                    order.remove(i + 1)
+                    stack_.kept(i, start)
+                    held.truncate(k)
+                    moved = i
+                    i += 2
+                    continue
         a := arg(&f.body[i])
         effect := stack(&f.body[i], env)
         let value: Boundary? = .None
@@ -310,7 +311,9 @@ fn schedule_locals(f: &mut Func, env: &Env, uses: &Uses) -> bool:
             _ => held.clear()
         stack_.advance(i, effect)
         match value:
-            .Some(start) => held.push(Held { local: a, set: i, start })
+            .Some(start) =>
+                last.locals[a].held = held.len()
+                held.push(Held { local: a, set: i, start })
             .None => pass
         i += 1
     order.finish(f)
