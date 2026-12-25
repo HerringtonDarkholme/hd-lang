@@ -1268,7 +1268,7 @@ impl Bounds:
             return .None
         if !bindings.is_empty() || pool.has_infer(t) || pool.has_infer(args):
             return .None
-        if !rigid(pool, t) || !rigid(pool, args):
+        if [t, pool.list_items(args)...].iter().any(fn(a): !rigid(pool, *(*a))):
             return .None
         self.assume_projections(t)
         for a in self.u.names.pool.list_items(args):

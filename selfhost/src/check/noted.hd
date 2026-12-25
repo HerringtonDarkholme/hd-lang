@@ -136,10 +136,10 @@ pub fn end_notes(m: *Module, ok: bool) -> SourceFacts:
     done := begin_again(m)
     if ok || done.always: done.draft else: SourceFacts {}
 
-# The facts recorded so far, and none after.
-fn begin_again(m: *Module) -> Notes:
-    always := m.notes.always
-    replace(&mut *m.notes, Notes { on: true, always })
+## The facts recorded so far, and none after.
+pub fn begin_again(m: *Module) -> Notes:
+    let (on, always) = (m.notes.on, m.notes.always)
+    replace(&mut *m.notes, Notes { on, always })
 
 ## The names that the headers of each module of `unit` write, which the
 ## resolver records before the bodies are checked. Cost: one step a name.

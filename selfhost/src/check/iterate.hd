@@ -58,9 +58,7 @@ pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     match hint:
         .Some(h) if ck.is_open(element) && ck.class(element) != GENERAL => ck.expect_ty(element, h)?
         _ => pass
-    if !ck.numeric(element) || ck.shallow(element) == u32(CHAR):
-        if ck.is_number(element) && ck.shallow(element) != u32(CHAR):
-            return .Err("range of a parameter")
+    if !takes_range(ck, element):
         # `expr.range.bound.numeric`
         return wrong_value(ck, element, "a range's bounds are integers or floats", kids[0])
     if of != names.known.range_from:
@@ -69,6 +67,18 @@ pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     t := ck.applied(of, ck.names.pool.list(&[element]))
     record := ck.b.record(&values)
     .Ok((ck.b.emit(NEW_STRUCT, NONE, record, t, ck.syn(n)), t))
+
+# Whether a range may have bounds of the type `t`: a number, or a parameter
+# that `Integer` or `Float` bounds.
+fn takes_range(ck: &mut Ck, t0: u32) -> bool:
+    if ck.numeric(t0):
+        return ck.shallow(t0) != u32(CHAR)
+    t := ck.infer.resolve(&mut ck.names.pool, t0)
+    let .Param(_, _) = ck.names.pool.get(t) else:
+        return false
+    ck.assume()
+    known := &ck.names.known
+    ck.m.bounds.bounded(t, known.integer) || ck.m.bounds.bounded(t, known.float)
 
 # What the probe of a loop's source for a cursor finds (`CursorItem`).
 enum Cursor:

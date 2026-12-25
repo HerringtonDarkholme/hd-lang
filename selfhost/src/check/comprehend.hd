@@ -126,7 +126,12 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
     joins := ck.joins.contains_key(&elem)
     let (value, found) = ck.expr(e, if joins: .None else: .Some(list))?
     ty := ck.infer.resolve(&mut ck.names.pool, found)
-    if ty == NEVER || (ck.is_open(ty) && ck.class(ty) == GENERAL):
+    if ty == NEVER:
+        # It stands for a list, which never exists.
+        whole := ck.names.pool.list(&[elem])
+        of := ck.applied(ck.names.known.list, whole)
+        return .Ok(Spread { value: ck.coerce(value, NEVER, of, e)?, ty: of, item: elem, at: e })
+    if ck.is_open(ty) && ck.class(ty) == GENERAL:
         return .Err("spread of an unknown type")
     item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     args := ck.names.pool.list(&[item])
@@ -357,6 +362,10 @@ tests:
             # expr.list.spread.type
             ("_x := [1, xs...]", "taken"),
             ("_x := [1, k...]", "type-mismatch"),
+            # One that never completes is of every type (`types.never.coerce`).
+            ("_x := [1, panic(\"\")...]", "taken"),
+            ("_x := [k, xs..., panic(\"\")...]", "taken"),
+            ("let _x: List[bool] = [panic(\"\")...]", "taken"),
             ("_x := [true, xs...]", "no-common-type"),
             # types.lct.optional
             ("_x := [none, xs...]", "taken"),

@@ -82,20 +82,14 @@ pub struct Lifted:
     pub held: u32
     pub types: List[u32]
 
-## The crossing parameters of `sig` by their index.
-pub fn crossings_of(sig: &FnSig) -> Map[usize, Crossing]:
+## The crossing parameters of `sig` by their index. One whose marker is in
+## error (`fn.crossing.parameter.marker`) is as any other.
+pub fn crossings_of(u: *mut Unit, sig: &FnSig) -> Map[usize, Crossing]:
     let mut out: Map[usize, Crossing] = {}
     for c in &sig.crossing:
-        out[usize(c.param)] = c.clone()
+        if c.marker != NONE && is_marker(u, c.marker):
+            out[usize(c.param)] = c.clone()
     out
-
-## Whether the crossings of `sig` can be checked here. Each marker names
-## `Marker` among its supertraits (`fn.crossing.parameter.marker`).
-pub fn declarable(u: *mut Unit, sig: &FnSig) -> Result[void, Declined]:
-    for c in &sig.crossing:
-        if c.marker == NONE || !is_marker(u, c.marker):
-            return .Err("invalid-marker-trait: crossing parameter of no marker")
-    .Ok(())
 
 fn is_marker(u: *mut Unit, trait_: u32) -> bool:
     let .Some(item) = u.item(trait_) else:

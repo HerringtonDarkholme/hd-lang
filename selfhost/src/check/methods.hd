@@ -4,7 +4,7 @@
 ## Cost: one solve for each trait in scope that declares the name.
 use std.collections.Set
 use pkg.check.body.{ABSENT, Ck, Declined, Member}
-use pkg.check.goals.{judge, keys, waits as asks}
+use pkg.check.goals.judge
 use pkg.check.misuse.{lookable, waits}
 use pkg.check.report.{REPORTED, report, shown}
 use pkg.syntax.kind.PATH_EXPR
@@ -98,24 +98,6 @@ pub fn opaque_method(ck: &mut Ck, t: u32, bound: u32, name: u32) -> Result[Decli
             _ => return .Ok(OPAQUE)
     .Ok(ABSENT)
 
-## A call that chooses its trait's instantiation by its arguments
-## (`trait.resolve.applies`) is taken only where no value fits two of them
-## by a conversion, as a `T` fits `T` and `T?` (`trait.resolve.many-apply`).
-## The rest wait for the port of `trial.rs`.
-pub fn one_applies(ck: &mut Ck, trait_: u32, t: u32, choice: u32) -> Result[void, Declined]:
-    if !asks(choice) || ck.m.u.item(trait_).is_some_and(fn(it): it.generics.is_empty()):
-        return .Ok(())
-    let mut seen: Set[u32] = Set::new()
-    each := keys(ck, trait_, t)?
-    for k in &each:
-        plain := match ck.names.pool.get(*k):
-            .Prim(_) => true
-            .Adt(_, _) => ck.option_arg(*k).is_none()
-            _ => false
-        if each.len() > 1 && !(plain && seen.insert(*k)):
-            return .Err("ambiguous-method: instantiations that one argument may fit")
-    .Ok(())
-
 ## The method `sym` that an implementation over a family of numbers, such as
 ## `impl[N < Integer] N`, gives the type parameter `t`: its bounds hold for
 ## the parameter by the parameter's own (`Ck::inherent_where`).
@@ -192,20 +174,43 @@ tests:
             for f in [body, named]:
                 says([("trait.resolve.lookup.unknown-argument", "$head$impls$f", code)])
 
-    it("leaves a call whose argument may fit two instantiations"):
-        head := "trait Take[A]:\n    fn take(&self, a: A) -> i32\n\nstruct X: pass\n\nimpl Take[i32] for X:\n    fn take(&self, a: i32) -> i32: a\n\n"
-        with := fn(other: string) -> string:
-            "${head}impl Take[$other] for X:\n    fn take(&self, a: $other) -> i32: 0\n\nfn f(x: X, k: i32) -> i32:\n    x.take(k)\n"
-        says(
-            [
-                ("trait.resolve.one-applies", with("bool"), "taken"),
-                (
-                    "trait.resolve.many-apply",
-                    with("i32?"),
-                    "ambiguous-method: instantiations that one argument may fit",
-                ),
-            ],
-        )
+    it("checks an argument against the one instantiation that a type has"):
+        head := """trait Layer[W]:
+    type Output
+    fn wrap(self, work: W) -> Self::Output
+
+struct AddCon: pass
+
+impl[T, \$ R] Layer[fn() -> T \$ R] for AddCon:
+    type Output = fn() -> T \$ R + Con
+    fn wrap(self, work: fn() -> T \$ R) -> (fn() -> T \$ R + Con):
+        fn() -> T \$ R + Con: work()
+
+struct Keep: pass
+
+impl[T, \$ R] Layer[fn() -> T \$ R] for Keep:
+    type Output = fn() -> T \$ R
+    fn wrap(self, work: fn() -> T \$ R) -> (fn() -> T \$ R):
+        work
+
+struct Stack[I, O]:
+    inner: I
+    outer: O
+
+impl[W, I < Layer[W], O < Layer[I::Output]] Layer[W] for Stack[I, O]:
+    type Output = O::Output
+    fn wrap(self, work: W) -> O::Output:
+        self.outer.wrap(self.inner.wrap(work))
+
+trait Con
+
+"""
+        for call in [
+            "Keep {}.wrap(fn() -> usize: 8)",
+            "Keep {}.wrap(fn(): 8)",
+            "AddCon {}.wrap(fn() -> usize: 8)",
+        ]:
+            assert_equal(told([], "${head}fn f() -> void:\n    _ := $call\n"), "", reason=call)
 
     it("gives a parameter the methods of its family of numbers"):
         # The blocks are those of `alone.STD`; an interface has no private
