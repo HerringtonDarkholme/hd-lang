@@ -18,7 +18,7 @@ use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.bounds.Bounds
 use pkg.check.goals.{judge, one_impl, open_parts}
-use pkg.check.report.{meet_declared, report, shown}
+use pkg.check.report.{REPORTED, meet_declared, report, shown}
 use pkg.check.written.unsettled_message
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
@@ -177,6 +177,8 @@ fn baseless(ck: &mut Ck, t: u32) -> bool:
     for (trait_, self_ty, args) in stuck(&ck.names.pool, t):
         match judge(ck, TraitRef { trait_, self_ty, args }):
             .Ok(.Fails(_, _)) => return true
+            # The proof is past its limit.
+            .Err(why) if why == REPORTED => return true
             _ => pass
     false
 
@@ -303,7 +305,8 @@ fn endless(ck: &mut Ck, head: u32, cycle: bool) -> u32:
     POISON
 
 tests:
-    use std.testing.assert_equal
+    use pkg.check.report.placed_errors
+    use std.testing.{assert, assert_equal}
     use pkg.check.alone.{checked_alone, told, with_std}
 
     it("reads what a projection stands for"):
@@ -483,3 +486,10 @@ fn read[S < Source](s: &S) -> S::Out:
         signature := source.replace("(_value: T) -> void", "(_value: T, _b: T::Out) -> void")
             .replace("    let _b: T::Out = none()\n    let _c: T::Out = none()\n", "")
         assert_equal(told([], signature), "")
+
+    it("reports a proof past the limit once, and not its projection"):
+        deep := "S[".repeat(64) + "i32" + "]".repeat(64)
+        source := "struct S[T]:\n    t: T\n\ntrait Walk:\n    type Out\n\nimpl Walk for i32:\n    type Out = i32\n\nimpl[T < Walk] Walk for S[T]:\n    type Out = T::Out\n\nfn g[U < Walk](u: U) -> U::Out:\n    panic(\"\")\n\nfn h(x: $deep) -> i32:\n    g(x)\n"
+        says := placed_errors([], source, "")
+        assert(says.starts_with("0:5 trait-resolution-depth: the proof that S["), reason=says)
+        assert(!says.contains("\n"), reason=says)
