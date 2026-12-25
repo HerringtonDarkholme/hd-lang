@@ -489,6 +489,8 @@ pub struct Pool:
     generation: u32
     ## Whether a body is open, so its variables may be interned.
     in_body: bool
+    # The pool left where [`Pool.take`] took one from.
+    taken: bool
     ## Type nodes the walks have rebuilt or visited, one per node not
     ## answered by a memo (`hd_types::work::type_node`): what the
     ## generated cost tests count.
@@ -505,6 +507,7 @@ pub fn new_pool() -> Pool:
         local_index: id_table(),
         generation: 0,
         in_body: false,
+        taken: false,
         work: 0,
     }
     for prim in 0..PRIMS:
@@ -517,6 +520,24 @@ pub fn new_pool() -> Pool:
     p
 
 impl Pool:
+    ## Takes the pool out of its place, for one owner to change while the
+    ## place is reached another way. What stays has no item, so a read of it
+    ## panics, and it takes none: the pool has to come back first.
+    pub fn take(&mut self) -> Pool:
+        replace(
+            self,
+            Pool {
+                global: cols(),
+                global_index: id_table(),
+                local: cols(),
+                local_index: id_table(),
+                generation: 0,
+                in_body: false,
+                taken: true,
+                work: 0,
+            },
+        )
+
     ## Starts a body's local tier: the last body's local items are dropped,
     ## and the next generation numbers the new ones, so a stale local id
     ## reads as another body's.
@@ -580,6 +601,8 @@ impl Pool:
         meta: u32,
         slot_word: u64,
     ) -> u32:
+        if self.taken:
+            panic("a type interned where the pool was taken from")
         h32 := u32(content_hash(tag, data, head, tys) & 0xFFFFFFFF)
         if meta & HAS_INFER == 0:
             return find_or_push(
@@ -2250,3 +2273,21 @@ tests:
         assert(p.names_trait_self(p.applied(9, p.intern_ty(&.Param(30, 0))), 30))
         assert(!p.names_trait_self(nest, 30))
         assert(!p.names_trait_self(p.intern_ty(&.Param(30, 1)), 30))
+
+    it("comes back whole after it was taken"):
+        let mut p = new_pool()
+        t := p.intern_ty(&.Param(7, 0))
+        let mut taken = p.take()
+        assert_equal(taken.intern_ty(&.Param(7, 0)), t)
+        p = taken
+        assert_equal(p.intern_ty(&.Param(7, 0)), t)
+
+    it("takes no type where it was taken from", expect_panic="explicit-panic"):
+        let mut p = new_pool()
+        _ := p.take()
+        _ := p.intern_ty(&.Param(7, 0))
+
+    it("reads no type where it was taken from", expect_panic="index-out-of-bounds"):
+        let mut p = new_pool()
+        _ := p.take()
+        _ := p.get(u32(I32))

@@ -1,0 +1,133 @@
+## The `bodies` view: every body this port checks, compared with the bytes
+## the Rust checker's body has. One `same COUNT` line, one
+## `declined COUNT REASON` line for each reason a body was left to the
+## Rust checker, then `differs NAME` with both text forms for each body
+## that is not the same, `accepts NAME` for each the Rust checker reported
+## something of and this port did not decline, `unvisited NAME` for each
+## function body no head of the unit led to, and `unreached NAME` for each
+## of a module that is not in the bundle.
+##
+## Cost: the units' resolution, one check and one write of each body.
+use std.collections.Set
+use pkg.check.body.check_module
+use pkg.resolve.iface.{unit_iface, write_iface}
+use pkg.resolve.unit.{UnitOut, build_unit}
+use pkg.resolve.world.{Questions, Store, UnitIn, read_bundle}
+use pkg.syntax.file.File
+use pkg.tir.view as tir_view
+use pkg.tir.wire.write_body
+use pkg.types.wire.reader
+
+## Whether a unit path names a unit of std, which stays for the inputs
+## after it.
+fn is_std_unit(path: string) -> bool:
+    path == "std" || path.starts_with("std.") || path.starts_with("std/")
+
+# Whether the body `name` is of one of `modules`, whose path starts it. A
+# package's root module has the path that every module of the package starts
+# with, so a body is the root's only when no other part follows.
+fn in_modules(modules: &Set[string], name: string) -> bool:
+    let at: usize = 0
+    while true:
+        let .Some(k) = name.slice(at, name.len()).find("/") else:
+            return false
+        found := modules.contains(&name.slice(0, at + k))
+        root := at == 0
+        at += k + 1
+        if found && (!root || name.slice(at, name.len()).find("/").is_none()):
+            return true
+    false
+
+# Answers a body's questions from the units resolved, where the bundle, which
+# holds what resolving them asked, does not.
+struct Resolved:
+    # The unit that holds each module.
+    holder: Map[string, string]
+    units: Set[string]
+
+impl Questions for Resolved:
+    fn ask(&mut self, question: string, key: string) -> string:
+        if question == "unit":
+            return self.holder.get(&key).copied().unwrap_or("-")
+        if question == "iface" && self.units.contains(&key): "1" else: "0"
+
+    fn file(&mut self, key: string, module: string) -> *File:
+        panic("the file $key of $module is not in the bundle")
+
+    fn interface(&mut self, key: string) -> List[u8]:
+        panic("the interface of $key is not resolved")
+
+fn count(declined: &mut Map[string, usize], why: string) -> void:
+    declined[why] = declined.get(&why).copied().unwrap_or(0) + 1
+
+pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
+    let mut r = reader(input)
+    units := read_bundle(store.names, r.blob())?
+    let mut wanted: Map[string, List[u8]] = {}
+    for _ in 0..r.count():
+        name := r.str()
+        wanted[name] = r.blob()
+    let mut same: usize = 0
+    let mut declined: Map[string, usize] = {}
+    let mut out: List[string] = []
+    let mut added: List[string] = []
+    names := store.names
+    let mut modules: Set[string] = Set::new()
+    # Every interface is there before a body is checked, as in the compiler:
+    # a method of a language type may be in a unit that no `use` leads to.
+    let mut resolved: List[(UnitIn, UnitOut)] = []
+    for unit in units:
+        let mut u = unit
+        built := build_unit(&mut u, store)
+        r := built.unit.r
+        iface := write_iface(&u, &built, &mut r.world, store)
+        store.add(u.path, unit_iface(&u, &built, &iface))
+        if !is_std_unit(u.path):
+            added.push(u.path)
+        resolved.push((u, built))
+    let mut held: Set[string] = Set::new()
+    for (unit, _) in &store.units:
+        _ := held.insert(*unit)
+    let world: *mut dyn Questions = box(Resolved { holder: store.module_unit.clone(), units: held })
+    for (u, built) in &resolved:
+        built.unit.r.world.live = .Some(world)
+        for k in 0..u.mods.len():
+            src := u.mods[k].src
+            scope := built.scopes[k].scope
+            module := names.module(u.mods[k].path)
+            _ := modules.insert(names.path(module))
+            for c in check_module(built.unit, src, scope, u.mods[k].path, &built.heads[k]):
+                path := names.path(c.def)
+                let .Some(want) = wanted.remove(&"$path Fn") else:
+                    continue
+                match c.body:
+                    .Ok(_) if want.is_empty() => out.push("accepts $path\n")
+                    .Ok(body) =>
+                        match write_body(&body, &names.pool, &names.paths):
+                            .Some(bytes) =>
+                                if bytes == want:
+                                    same += 1
+                                else:
+                                    out.push("differs $path\n")
+                                    out.push(tir_view.read(bytes))
+                                    out.push("rust\n")
+                                    out.push(tir_view.read(want))
+                            .None => out.push("unwritten $path\n")
+                    .Err(why) => count(&mut declined, why)
+    for path in &added:
+        store.drop(*path)
+    for (name, _) in &wanted:
+        if !name.ends_with(" Fn"):
+            continue
+        # `@error`, `@derive` and `impl T for S by field` write bodies.
+        written := !name.contains("/error ") && !name.contains("/derive ") && !name.contains(" by ")
+        if !written:
+            count(&mut declined, "generated with no source")
+        else if in_modules(&modules, *name):
+            out.push("unvisited $name\n")
+        else:
+            out.push("unreached $name\n")
+    let mut counts = "same $same\n"
+    for (why, n) in &declined:
+        counts += "declined $n $why\n"
+    .Ok(counts + out.join(""))

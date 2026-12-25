@@ -4,8 +4,8 @@
 //! `HD_SELFHOST` is a comma list of stage names. `syntax` runs the
 //! executable `syntax-stage` of the one `selfhost` package. `resolve` runs
 //! `front-stage`, which holds the parser too, so `syntax,resolve` runs
-//! that one program. The package's other executables print the views the
-//! equivalence harness compares. The package ships beside `hd` as std
+//! that one program. `check` runs `check-stage`. The package's other
+//! executables print the views the equivalence harness compares. The package ships beside `hd` as std
 //! does: `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped
 //! executable, else the checkout's. A program's release image is built
 //! once, by this `hd`'s Rust stages, and kept in `<cache>/selfhost/` under
@@ -15,9 +15,10 @@
 //! image; it compiles nothing.
 //!
 //! A build that leaves the Rust implementation of a stage out
-//! (`Ported::alone`) always runs the ported one, and cannot build it: its
-//! module comes from another `hd`, at [`built_module`], and only the native
-//! image is made here and cached. A path, not bytes in the binary, so an
+//! (`Ported::alone`) always runs the ported one, and can build no program
+//! before that one runs, the program of a stage it has in Rust included:
+//! each program's module comes from another `hd`, at [`built_module`], and
+//! only the native image is made here and cached. A path, not bytes in the binary, so an
 //! edit of the stage needs no Rust build, and Wasm, not a native image, so
 //! the `hd` that built it need not have this one's Wasmtime.
 
@@ -55,32 +56,49 @@ pub(crate) fn install() -> Result<(), String> {
     if stages.is_empty() {
         return Ok(());
     }
-    let program = Program::of(&stages);
-    let (key, image) = if alone() {
-        given_image(program)?
-    } else {
-        image(program)?
-    };
-    let runner = crate::engine::stage_runner(&[(program, &image)])?;
-    let keys: Vec<_> = stages.iter().map(|s| (*s, key)).collect();
+    // Each program is built once, whichever of its stages are selected.
+    let mut images: Vec<(Program, hd_base::Hash128, PathBuf)> = Vec::new();
+    let mut keys = Vec::new();
+    for stage in &stages {
+        let program = Program::of(*stage, &stages);
+        let known = images.iter().find(|(p, ..)| *p == program);
+        let key = if let Some((_, key, _)) = known {
+            *key
+        } else {
+            let (key, path) = if alone() {
+                given_image(program)?
+            } else {
+                image(program)?
+            };
+            images.push((program, key, path));
+            key
+        };
+        keys.push((*stage, key));
+    }
+    let paths: Vec<_> = images.iter().map(|(p, _, path)| (*p, &**path)).collect();
+    let runner = crate::engine::stage_runner(&paths)?;
     hd_driver::selfhost::install(runner, &keys)
 }
 
-/// The one program that runs the selected stages.
+/// A program of the package that runs selected stages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Program {
     /// The syntax stage alone, an instance per file.
     Syntax,
     /// The parser and the resolver, an instance per run.
     Front,
+    /// The check stage, an instance per unit.
+    Check,
 }
 
 impl Program {
-    fn of(stages: &[Ported]) -> Program {
-        if stages.contains(&Ported::Resolve) {
-            Program::Front
-        } else {
-            Program::Syntax
+    /// The program that runs `stage` when `selected` are selected.
+    fn of(stage: Ported, selected: &[Ported]) -> Program {
+        match stage {
+            Ported::Check => Program::Check,
+            Ported::Resolve => Program::Front,
+            Ported::Syntax if selected.contains(&Ported::Resolve) => Program::Front,
+            Ported::Syntax => Program::Syntax,
         }
     }
 
@@ -88,6 +106,7 @@ impl Program {
         match self {
             Program::Syntax => "syntax",
             Program::Front => "front",
+            Program::Check => "check",
         }
     }
 }
@@ -123,7 +142,7 @@ fn given_image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> 
     let module = built_module(&dir, program);
     let refuse = |why: String| {
         format!(
-            "this hd is built without the Rust stages its `{name}` stage replaces, and {}: {why}; in {}, run another hd: `hd build --release --engine wasmtime --format wasm src/bin/{name}_stage.hd`",
+            "this hd is built without some Rust stages, so it cannot build its `{name}` stage, and {}: {why}; in {}, run another hd: `hd build --release --engine wasmtime --format wasm src/bin/{name}_stage.hd`",
             module.display(),
             dir.display()
         )

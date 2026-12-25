@@ -1,0 +1,328 @@
+## Which values the arms of a `match` take: a port of `Ck::usefulness`
+## (`crates/hd_check/src/pat.rs`), one pass over the matrix of patterns that
+## finds both a value no arm takes and an arm no value reaches, as rustc's
+## `compute_exhaustiveness_and_usefulness` does.
+##
+## A class of values splits on its first column: one class per variant or
+## literal its rows name, and one for the values none names. The question is
+## exponential in the worst case (a match over a tuple of `bool`s encodes a
+## SAT formula), so the pass has a budget, and counts what Rust hd counts:
+## one plus its rows a class, and one plus the patterns read where a first
+## row is asked whether it takes everything. The two totals are equal on a
+## match that passes both checks. Neither pass then skips a class, so the
+## order of the classes, which differs, changes nothing. So a match the pass
+## completes within Rust hd's limit is one Rust hd completes too.
+##
+## Classes come from a work stack. Cost: at most `limit` steps. Memory: the
+## classes on the stack, whose rows are counted before they are made, and
+## the cells of the classes on the path to the one being split; the cells of
+## a finished class are dropped, and fields a pattern omits are one cell.
+use pkg.check.decide.{Part, Pattern}
+use pkg.tir.body.word
+use pkg.types.intern.NONE
+
+## The work of one match's checks (`hd_base::limits::MATCH_WORK`).
+pub let MATCH_WORK: u64 = 1 << 22
+
+pub enum Verdict:
+    ## Every value is taken and every arm reached, in `work` steps.
+    Covered(work: u64)
+    ## A value no arm takes, or an arm no value reaches.
+    Gap
+    ## The work passes the limit.
+    TooComplex
+
+# How a pattern tests its column: the value it names, `WILD` for every one
+# and `OPAQUE` for one unknown here; how many values the column has, 0 for
+# more than its rows can name; and the fields it opens, those written first
+# by number.
+struct Head:
+    value: u32
+    of: u64 = 0
+    fields: u32 = 0
+    parts: List[(u32, u32)] = []
+
+let WILD: u32 = 4294967295
+let OPAQUE: u32 = 4294967294
+
+# A row's patterns for the columns left: the cell, and how many of its
+# columns are gone.
+@derive(Clone)
+struct Rest:
+    cell: u32
+    gone: u32 = 0
+
+# The pattern of a column, or `run` columns that take everything.
+struct Cell:
+    pattern: u32
+    run: u32
+    next: Rest
+
+# The rows that match each value of a class, its columns left, and the cells
+# that were there when it was made.
+struct Class:
+    rows: List[(u32, Rest)]
+    columns: u64
+    cells: usize
+
+struct Pass:
+    heads: List[Head]
+    cells: List[Cell] = []
+    limit: u64
+    work: u64 = 0
+
+## Whether the arms `rows`, each a pattern of `patterns` and whether it has a
+## guard, take every value and are each reached. `values` gives how many
+## values the type of a literal has (0 for more than a file can name); a
+## literal of another type is one whose value is not known.
+pub fn usefulness(
+    patterns: &List[Pattern],
+    rows: &List[(u32, bool)],
+    values: &Map[u32, u64],
+    limit: u64,
+) -> Verdict:
+    let mut check = Pass { heads: heads_of(patterns, values), limit }
+    let mut useful: List[bool] = List::filled(rows.len(), false)
+    let mut first: List[(u32, Rest)] = []
+    for r in 0..rows.len():
+        first.push((word(r), check.under(rows[r]._0, 1, Rest { cell: NONE })))
+    if !check.take(1 + u64(rows.len())):
+        return .TooComplex
+    let mut stack = [Class { rows: first, columns: 1, cells: check.cells.len() }]
+    while true:
+        let .Some(class) = stack.pop() else:
+            break
+        check.cells.truncate(class.cells)
+        if class.rows.is_empty():
+            return .Gap
+        if class.columns == 0:
+            let taken = false
+            for (r, _) in &class.rows:
+                useful[usize(r)] = true
+                if !rows[usize(r)]._1:
+                    taken = true
+                    break
+            if !taken:
+                return .Gap
+            continue
+        # A first row that takes every value of the class ends it.
+        let (top, rest) = class.rows[0].clone()
+        if !rows[usize(top)]._1:
+            let (read, all) = check.all_wild(rest)
+            if !check.take(1 + read):
+                return .TooComplex
+            if all:
+                useful[usize(top)] = true
+                continue
+        for (r, rest) in &class.rows:
+            if check.head(&rest) == OPAQUE:
+                useful[usize(r)] = true
+        if !check.split(&class, &mut stack):
+            return .TooComplex
+    if useful.iter().all(fn(u): *(*u)): .Covered(check.work) else: .Gap
+
+impl Pass:
+    fn take(&mut self, steps: u64) -> bool:
+        self.work += steps
+        self.work <= self.limit
+
+    # The value the first column of `rest` tests for.
+    fn head(&self, rest: &Rest) -> u32:
+        p := self.cells[usize(rest.cell)].pattern
+        if p == NONE: WILD else: self.heads[usize(p)].value
+
+    # `rest` without its first column.
+    fn tail(&self, rest: &Rest) -> Rest:
+        c := &self.cells[usize(rest.cell)]
+        if rest.gone + 1 < c.run:
+            return Rest { cell: rest.cell, gone: rest.gone + 1 }
+        c.next.clone()
+
+    # `next` under `run` columns of pattern `p`; `NONE` takes everything.
+    fn under(&mut self, p: u32, run: u32, next: Rest) -> Rest:
+        if run == 0:
+            return next
+        self.cells.push(Cell { pattern: p, run, next })
+        Rest { cell: word(self.cells.len() - 1) }
+
+    # `next` under the fields of pattern `p`.
+    fn opened(&mut self, p: u32, next: Rest) -> Rest:
+        let rest = next
+        let above = self.heads[usize(p)].fields
+        let k = self.heads[usize(p)].parts.len()
+        while k > 0:
+            k -= 1
+            let (field, pattern) = self.heads[usize(p)].parts[k]
+            rest = self.under(NONE, above - field - 1, rest)
+            rest = self.under(pattern, 1, rest)
+            above = field
+        self.under(NONE, above, rest)
+
+    # The patterns read to see whether `rest` takes everything, and whether
+    # it does.
+    fn all_wild(&self, from: Rest) -> (u64, bool):
+        let rest = from
+        let read: u64 = 0
+        while rest.cell != NONE:
+            c := &self.cells[usize(rest.cell)]
+            if self.head(&rest) != WILD:
+                return (read + 1, false)
+            read += u64(c.run - rest.gone)
+            rest = c.next.clone()
+        (read, true)
+
+    # Pushes the classes the first column of `class` splits it into. Their
+    # work is taken before they are made; false when it passes the limit.
+    fn split(&mut self, class: &Class, stack: &mut List[Class]) -> bool:
+        let mut index: Map[u32, usize] = {}
+        # A pattern that names each class's value.
+        let mut names: List[u32] = []
+        let of: u64 = 0
+        let wild: u64 = 0
+        let named: u64 = 0
+        for (_, rest) in &class.rows:
+            value := self.head(&rest)
+            if value == WILD:
+                wild += 1
+            else if value != OPAQUE:
+                named += 1
+                p := self.cells[usize(rest.cell)].pattern
+                of = self.heads[usize(p)].of
+                if !index.contains_key(&value):
+                    index[value] = names.len()
+                    names.push(p)
+        other := names.is_empty() || u64(names.len()) != of
+        count := u64(names.len()) + (if other: 1 else: 0)
+        if !self.take(count * (1 + wild) + named):
+            return false
+        let mut made: List[List[(u32, Rest)]] = [for _ in 0..usize(count) => []]
+        for (r, rest) in &class.rows:
+            value := self.head(&rest)
+            if value == OPAQUE:
+                continue
+            next := self.tail(&rest)
+            if value != WILD:
+                p := self.cells[usize(rest.cell)].pattern
+                at := index.get(&value).copied().unwrap_or(0)
+                row := self.opened(p, next)
+                made[at].push((r, row))
+                continue
+            for at in 0..made.len():
+                fields := if at < names.len(): self.heads[usize(names[at])].fields else: 0
+                row := self.under(NONE, fields, next.clone())
+                made[at].push((r, row))
+        cells := self.cells.len()
+        for at in 0..made.len():
+            fields := if at < names.len(): self.heads[usize(names[at])].fields else: 0
+            rows := made[at].clone()
+            stack.push(Class { rows, columns: class.columns - 1 + u64(fields), cells })
+        true
+
+# Each pattern's test. Equal literals get one value. Cost: the patterns, and
+# the sort of each one's parts.
+fn heads_of(patterns: &List[Pattern], values: &Map[u32, u64]) -> List[Head]:
+    let mut literals: Map[string, u32] = {}
+    let mut out: List[Head] = []
+    for p in patterns:
+        head := match &p.what:
+            .Wild => Head { value: WILD }
+            .Bind(_) => Head { value: WILD }
+            .Tuple(parts) =>
+                fields := [for x in parts => (x.k, x.pattern)]
+                Head { value: 0, of: 1, fields: word(parts.len()), parts: fields }
+            .Data(count, parts) =>
+                let mut fields = [for x in parts => (x.k, x.pattern)]
+                fields.sort_by_key(fn(x: &(u32, u32)) -> u32: x._0)
+                Head { value: 0, of: 1, fields: count, parts: fields }
+            .Variant(k, of, count, parts) =>
+                let mut fields = [for x in parts => (x.k, x.pattern)]
+                fields.sort_by_key(fn(x: &(u32, u32)) -> u32: x._0)
+                Head { value: k, of: u64(of), fields: count, parts: fields }
+            .Literal(key, ty) =>
+                match values.get(&ty).copied():
+                    .Some(of) =>
+                        fresh := word(literals.len())
+                        Head { value: *literals.get_or_insert(key.clone(), fresh), of }
+                    .None => Head { value: OPAQUE }
+        out.push(head)
+    out
+
+# The patterns of a match, by number: 0 is `_`.
+struct Arms:
+    patterns: List[Pattern] = [Pattern { at: 0, what: .Wild }]
+    rows: List[(u32, bool)] = []
+
+impl Arms:
+    fn literal(&mut self, key: string) -> u32:
+        self.patterns.push(Pattern { at: 0, what: .Literal(key, 0) })
+        word(self.patterns.len() - 1)
+
+    # The arm `(cells)`.
+    fn arm(&mut self, cells: &List[u32]) -> void:
+        parts := [for k in 0..cells.len() => Part { k: word(k), ty: 0, at: 0, pattern: cells[k] }]
+        self.patterns.push(Pattern { at: 0, what: .Tuple(parts) })
+        self.rows.push((word(self.patterns.len() - 1), false))
+
+    fn decide(&self, of: u64, limit: u64) -> Verdict:
+        usefulness(&self.patterns, &self.rows, &{ 0: of }, limit)
+
+fn shown(v: &Verdict) -> string:
+    match v:
+        .Covered(work) => "covered in $work"
+        .Gap => "gap"
+        .TooComplex => "too complex"
+
+# The match of `match_of_work` (`crates/hd_driver/tests/all/match_work.rs`),
+# whose work in Rust hd is exactly the number returned.
+fn match_of(g: usize, a: usize, b: usize) -> (Arms, u64):
+    let mut m = Arms {}
+    for _ in 0..g:
+        m.rows.push((0, true))
+    zero := m.literal("0")
+    for k in 0..a + b:
+        key := m.literal("k$k")
+        m.arm(&[zero, key, if k < a: 0 else: zero])
+    m.rows.push((0, false))
+    (m, u64((2 * g + 9) * a + (3 * g + 11) * b + 8 * g + 16))
+
+tests:
+    it("counts the work Rust hd counts, to the step"):
+        for (g, a, b) in &[(1usize, 1usize, 1usize), (1, 7, 3), (5, 20, 11), (40, 60, 30)]:
+            let (m, work) = match_of(g, a, b)
+            assert_equal(shown(&m.decide(0, work)), "covered in $work")
+            assert_equal(shown(&m.decide(0, work - 1)), "too complex")
+        # Without a guard before them, each class also reads its first row
+        # to ask whether it takes everything.
+        let (m, _) = match_of(0, 1, 1)
+        assert_equal(shown(&m.decide(0, 42)), "covered in 42")
+        assert_equal(shown(&m.decide(0, 41)), "too complex")
+
+    it("finds a missing value and an arm no value reaches"):
+        let mut m = Arms {}
+        let (yes, no) = (m.literal("true"), m.literal("false"))
+        m.arm(&[yes, 0])
+        m.arm(&[no, yes])
+        assert_equal(shown(&m.decide(2, MATCH_WORK)), "gap")
+        m.arm(&[no, no])
+        assert(shown(&m.decide(2, MATCH_WORK)).starts_with("covered"))
+        # The same names of a type with more values miss some.
+        assert_equal(shown(&m.decide(0, MATCH_WORK)), "gap")
+        m.arm(&[0, 0])
+        assert_equal(shown(&m.decide(2, MATCH_WORK)), "gap")
+        assert(shown(&m.decide(0, MATCH_WORK)).starts_with("covered"))
+
+    it("stops an exponential match with few cells kept"):
+        # The 3-SAT match of `match_work.rs`, 129 clauses over 30 columns.
+        let mut m = Arms {}
+        let (yes, no) = (m.literal("true"), m.literal("false"))
+        let seed: u64 = 11400714819323198485
+        for _ in 0..129:
+            let mut cells: List[u32] = List::filled(30, 0)
+            for _ in 0..3:
+                seed ^= seed << 13
+                seed ^= seed >> 7
+                seed ^= seed << 17
+                cells[usize(seed % 30)] = if seed % 2 == 0: yes else: no
+            m.arm(&cells)
+        m.rows.push((0, false))
+        assert_equal(shown(&m.decide(2, 1 << 18)), "too complex")

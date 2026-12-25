@@ -96,6 +96,8 @@ pub struct BodyCx<'a> {
     pub fuel: u64,
     /// Run the checked-body invariant verifier, selected once per compiler run.
     pub verify_tir: bool,
+    /// The module's bodies a ported check stage gave.
+    pub ported: Option<&'a crate::ported::Ported>,
 }
 
 /// A module's `tests:` block, when its items are checked: its extent (a
@@ -746,7 +748,7 @@ pub(crate) struct Ck<'a, 'c> {
 
 /// One recording body's sink ([`hd_types::replay`]): its name, its
 /// table's and its solver goals' recorders, the wire form of its finished
-/// TIR, and the pools and tables its recording is written with when the
+/// TIR and what the last steps made it from ([`finish_input`]), and the pools and tables its recording is written with when the
 /// checker drops.
 #[cfg(feature = "testing")]
 pub(crate) struct ReplaySink<'c> {
@@ -754,6 +756,9 @@ pub(crate) struct ReplaySink<'c> {
     rec: std::rc::Rc<hd_types::replay::Recorder>,
     goals: std::sync::Arc<std::sync::Mutex<hd_types::solve_replay::Recorder>>,
     tir: Vec<u8>,
+    finish: Vec<u8>,
+    /// How many diagnostics the module had before this body.
+    before: usize,
     global: &'c hd_types::InternPool,
     local: &'c hd_types::LocalPool,
     paths: &'c hd_intern::PathTable,
@@ -774,8 +779,59 @@ impl Drop for ReplaySink<'_> {
             unify,
             solve,
             tir: std::mem::take(&mut self.tir),
+            finish: std::mem::take(&mut self.finish),
         });
     }
+}
+
+/// What [`Ck::finish_with`]'s last steps read, for the replay of the
+/// `tir-finish` view: the body before its loans are placed and its places
+/// rooted, its capture modes, its run-time loans, and last its
+/// [`hd_types::replay::Ending`]. Empty for a body with no wire form.
+#[cfg(feature = "testing")]
+fn finish_input(
+    sink: &ReplaySink<'_>,
+    body: &Body,
+    modes: &[hd_tir::ir::CaptureMode],
+    loans: Option<&crate::dep_results::RunLoans>,
+    ending: hd_types::replay::Ending,
+) -> Vec<u8> {
+    use hd_tir::own::loans::Holder;
+    let Ok(bytes) = hd_tir::wire::write_body(body, sink.global, sink.paths, sink.syms) else {
+        return Vec::new();
+    };
+    let mut w = hd_base::wire::Writer::default();
+    w.blob(&bytes);
+    w.len_of(modes);
+    for &m in modes {
+        w.u8(m as u8);
+    }
+    let empty = (Vec::new(), Vec::new(), hd_base::HashSet::default());
+    let (sites, rows, transfers) = loans.unwrap_or(&empty);
+    w.len_of(sites);
+    for s in sites {
+        w.u32(s.at);
+        w.u32(s.word);
+        w.u32(s.activate);
+    }
+    w.len_of(rows);
+    for &(holder, site) in rows {
+        let (local, at) = match holder {
+            Holder::Value(v) => (0, v),
+            Holder::Local(l) => (1, l),
+        };
+        w.u8(local);
+        w.u32(at);
+        w.u32(site);
+    }
+    let mut transfers: Vec<u32> = transfers.iter().copied().collect();
+    transfers.sort_stable();
+    w.len_of(&transfers);
+    for v in transfers {
+        w.u32(v);
+    }
+    w.u8(ending as u8);
+    w.bytes
 }
 
 /// A node index kept for a later diagnostic.
@@ -1092,6 +1148,8 @@ pub(crate) fn new_ck<'a, 'c>(
             rec,
             goals,
             tir: Vec::new(),
+            finish: Vec::new(),
+            before: ck.diags.len(),
             global: cx.names.pool,
             local,
             paths: cx.names.paths,
@@ -1601,6 +1659,14 @@ fn check_fn_body_as(
     infer: Infer,
     inferred: Option<(Option<Ty>, Option<RowId>)>,
 ) -> StageResult<(Body, Ty, crate::results::RowFacts)> {
+    // A template's method and a configured pair's second body are checked
+    // against more than their declarations, which no stage was given.
+    if matches!(hooks, (None, None))
+        && inferred.is_none()
+        && let Some(done) = crate::ported::body(cx, def, node.index())?
+    {
+        return Ok(done);
+    }
     // A `pub` callable without its result type is checked as an omitted
     // private result is, so its report names the type (`unstated_result`).
     let unstated = cx.src.is_pub(node) && Src::type_child(node).is_none();
@@ -7378,9 +7444,24 @@ impl Ck<'_, '_> {
         }
         // The run-time loans, in the body as the checks left it, before
         // the places are rooted (`ref.excl.alias.loan`).
-        if let Some((sites, rows, transfers)) = self.run_loans.take()
-            && !errors
-        {
+        let found = self.run_loans.take();
+        #[cfg(feature = "testing")]
+        let unplaced = errors && found.as_ref().is_some_and(|loans| !loans.0.is_empty());
+        let loans = found.filter(|_| !errors);
+        #[cfg(feature = "testing")]
+        if let Some(sink) = &mut self.replay {
+            use hd_types::replay::Ending;
+            // The module's bodies share one buffer.
+            let ending = if self.spec.read_poison_name || self.diags.len() != sink.before {
+                Ending::Reported
+            } else if unplaced {
+                Ending::Unfinished
+            } else {
+                Ending::Clean
+            };
+            sink.finish = finish_input(sink, body, &modes, loans.as_ref(), ending);
+        }
+        if let Some((sites, rows, transfers)) = loans {
             hd_tir::own::loans::place(body, &sites, &rows, &transfers)
                 .map_err(|e| NotImplemented::bug(Stage::Body, format!("loan placement: {e}")))?;
         }

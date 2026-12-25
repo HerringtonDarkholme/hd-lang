@@ -13,6 +13,7 @@ use pkg.resolve.error_type.{Generated, error_shape, has_cause, interpolated, lab
 use pkg.resolve.headers.{AssocDecl, duplicate_members, members, own_generics}
 use pkg.resolve.heads.{ALIAS, ENUM, Head, IMPL, NEWTYPE, STRUCT, TRAIT, impl_segment}
 use pkg.resolve.hints.ImportHint
+use pkg.resolve.inherent.builtin_home
 use pkg.resolve.item.{
     CallAttrs,
     DELEGATED,
@@ -47,6 +48,7 @@ use pkg.resolve.state.{Gen, Lower}
 use pkg.resolve.variance.{Variances, unseen, walk}
 use pkg.syntax.kind.{ASSOCIATED_TYPE_DECL, BLOCK, FN_DECL, NAMED_TYPE}
 use pkg.syntax.token.{BANG, IDENT}
+use pkg.types.impls.head_key
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, CHAR, EMPTY_LIST, EMPTY_ROW, POISON, PRIM_NAMES, STRING}
 use std.mem.replace
@@ -108,16 +110,7 @@ fn inherent_home(names: &Names, t: u32, numeric_family: bool) -> string:
     match names.pool.get(t):
         .Param(_, _) =>
             if numeric_family: "std.num" else: ""
-        .Prim(p) =>
-            if p == BOOL: "std.core" else if p == CHAR || p == STRING: "std.text" else: "std.num"
-        .Adt(.Declared(def), _) =>
-            if def == names.known.option:
-                "std.option"
-            else if def == names.known.result:
-                "std.result"
-            else:
-                ""
-        _ => ""
+        _ => builtin_home(names, head_key(&names.pool, t)).unwrap_or("")
 
 ## The placement error of an implementation head in `module`, if it is
 ## outside its owners (`trait.own.*`): `orphan-impl` when no owner is in

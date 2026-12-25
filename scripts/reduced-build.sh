@@ -10,11 +10,12 @@ cd "$(dirname "$0")/.."
 
 other="${1:-hd}"
 build_stage() {
-  (cd "$1" && "$other" build --release --engine wasmtime --format wasm src/bin/front_stage.hd)
+  (cd "$1" && "$other" build --release --engine wasmtime --format wasm "src/bin/$2_stage.hd")
 }
 declines=crates/hd_driver/tests/programs/selfhost_front_declines
-build_stage selfhost
-build_stage "$declines"
+build_stage selfhost front
+build_stage selfhost check
+build_stage "$declines" front
 hd="${2:-}"
 if [[ -z "$hd" ]]; then
   cargo build --release --locked -p hd_command --no-default-features --features wasmtime
@@ -59,11 +60,16 @@ expect 101 "unknown-name" "$hd" check "$work/name.hd"
 expect 101 "unclosed-delimiter" "$hd" check "$work/syntax.hd"
 expect 0 "" "$hd" fmt --check "$work/whole.hd"
 (cd "$work/app" && expect 0 "1 passed" "$hd" test)
+# The check stage beside the front stage, both given: `run.hd` is cached by
+# neither, since a stage's key is part of the compiler's.
+HD_SELFHOST=check expect 0 "ran" "$hd" "$work/run.hd"
 # A file the ported stage declines has no Rust stage to go to.
 export HD_SELFHOST_PATH="$PWD/$declines"
 expect 101 "the ported \`syntax\` stage has no result for" "$hd" check "$work/run.hd"
 expect 101 "it declined it, and this build has no Rust \`syntax\` stage" "$hd" check "$work/run.hd"
 expect 101 "this build has no Rust \`syntax\` stage" "$hd" fmt --check "$work/whole.hd"
+# This one has no check stage, and this `hd` cannot build it.
+HD_SELFHOST=check expect 101 "it cannot build its \`check\` stage" "$hd" check "$work/run.hd"
 export HD_SELFHOST_PATH="$work/app"
-expect 101 "run another hd" "$hd" check "$work/run.hd"
+expect 101 "so it cannot build its \`front\` stage" "$hd" check "$work/run.hd"
 echo "the reduced build passes"

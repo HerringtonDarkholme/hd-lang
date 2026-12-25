@@ -230,7 +230,10 @@ pub fn parse(source: &[u8]) -> Parse {
     }
     #[cfg(not(feature = "rust-syntax"))]
     {
-        let text = core::str::from_utf8(source).unwrap_or_default();
+        let text = match core::str::from_utf8(source) {
+            Ok(text) => text,
+            Err(why) => return Parse::failed(&format!("the text to parse is not UTF-8: {why}")),
+        };
         match PARSER.get().map(|parser| parser(text)) {
             Some(Ok(parse)) => parse,
             Some(Err(why)) => Parse::failed(&why),
