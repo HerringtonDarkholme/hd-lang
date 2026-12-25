@@ -1,0 +1,574 @@
+## What the facts of `std.encoding` ask of the declarations that hold them
+## (`crates/hd_check/src/facts.rs`): the tag names of an enum are known at
+## compile time and none is a member's name (`std-serde.enum-tagging.*`), an
+## internally tagged variant can hold its tag, only the declaration tags an
+## enum, and no two members of a derivation have one wire name
+## (`annot.serde.unique-wire-name`).
+##
+## Cost: the facts of an enum once and once for each of its `Serialize` and
+## `Deserialize` blocks, and for each derivation of either trait one visit a
+## member, with the bytes of its name.
+use std.collections.Set
+use pkg.check.derive.{Place, Places, edit, member_lines, member_sites, shown}
+use pkg.check.held.{Held, Written, declaration}
+use pkg.resolve.decorators.{named_def, named_variant}
+use pkg.resolve.error_type.label
+use pkg.resolve.heads.Head
+use pkg.resolve.item.{DERIVATION, DERIVED, Field, Item, Variant}
+use pkg.resolve.literal.literal_text
+use pkg.resolve.show.show_ty
+use pkg.resolve.src.{Span, Src}
+use pkg.syntax.kind.{
+    ARGUMENT,
+    ARGUMENT_LIST,
+    DATA_EXPR,
+    DATA_FIELD_INIT,
+    LIST_EXPR,
+    NAMED_ARGUMENT,
+    SPREAD_EXPR,
+    VARIANT_EXPR,
+}
+use pkg.syntax.token.IDENT
+use pkg.types.intern.NONE
+use pkg.types.pool.{STRING, TyData}
+
+# --- What a fact says, read from its expression ---
+
+# The arguments of the call `e`, each with its name when it has one.
+fn arguments(src: &Src, e: usize) -> List[(string?, usize)]:
+    let mut out: List[(string?, usize)] = []
+    for list in src.child(e, ARGUMENT_LIST):
+        for a in src.children(list):
+            named := src.kind(a) == NAMED_ARGUMENT
+            if !named && src.kind(a) != ARGUMENT:
+                continue
+            for value in src.first_child(a):
+                name := if named: src.first_ident(a).map(fn(t: u32): src.text(t)) else: .None
+                out.push((name, value))
+    out
+
+# What the fact `f` gives the field `name`: the first argument of a call of
+# `make`, or the field of a literal.
+fn given(h: &mut Held, f: &Written, make: u32, name: string) -> usize?:
+    src := h.m.src
+    if named_def(&mut h.l, f.node) == .Some(make):
+        return .Some(arguments(src, f.node).first()?._1)
+    if src.kind(f.node) != DATA_EXPR:
+        return .None
+    for field in src.children_of(f.node, DATA_FIELD_INIT):
+        if src.first_ident(field).is_some_and(fn(t: u32): src.text(t) == name):
+            return src.first_child(field)
+    .None
+
+# The case that a `RenameAll` fact names, when it names one itself.
+fn style_of(h: &mut Held, f: &Written) -> string?:
+    names := h.m.u.names
+    src := h.m.src
+    at := given(h, f, names.known.rename_all, "style")?
+    named := named_variant(&mut h.l, at).is_some_and(fn(v): v._0 == names.known.rename_case)
+    if src.kind(at) != VARIANT_EXPR && !named:
+        return .None
+    let last: string? = .None
+    for t in src.tokens(at):
+        if src.tkind(t) == .Some(IDENT):
+            last = .Some(src.text(t))
+    last
+
+# The wire name that the case `style` gives the member `source`.
+fn renamed(source: string, style: string?) -> string:
+    match style:
+        .Some("Uppercase") => source.to_ascii_uppercase()
+        .Some("ScreamingSnakeCase") => source.to_ascii_uppercase()
+        .Some("KebabCase") => source.replace("_", "-")
+        .Some("ScreamingKebabCase") => source.to_ascii_uppercase().replace("_", "-")
+        .Some("PascalCase") => joined(source, false)
+        .Some("CamelCase") => joined(source, true)
+        _ => source
+
+fn joined(source: string, camel: bool) -> string:
+    let mut parts: List[string] = []
+    for word in source.split("_"):
+        let mut chars = word.chars()
+        let .Some(first) = chars.next() else:
+            continue
+        size := "$first".len()
+        head := word.slice(0, size)
+        # The first word is the one before every `_`, even when others are
+        # empty.
+        lower := camel && parts.is_empty()
+        parts.push(if lower: head.to_ascii_lowercase() else: head.to_ascii_uppercase())
+        parts.push(word.slice(size, word.len()))
+    parts.join("")
+
+# --- Tagged enums ---
+
+# How an enum is tagged by name: its tag, and the name of its content beside
+# it.
+struct Tagged:
+    tag: string
+    content: string?
+
+## Checks the tags of the enum that `head` declares, and those of its
+## `Serialize` and `Deserialize` blocks.
+pub fn tags(h: &mut Held, head: &Head, it: &Item) -> void:
+    let .Some(own) = declaration(h, head.def, it) else:
+        return
+    blocks := match h.traitless.get(&head.def):
+        .Some(def) => [*def]
+        .None => []
+    facts := h.written(&own.of_type.sources, head.def, &blocks)
+    enum_tagging := h.m.u.names.known.enum_tagging
+    tagged := tagging(h, &facts)
+    for t in tagged.as_ref():
+        if t.content.is_none():
+            members(h, head, it, t, &own, &blocks, .None)
+    has_tags := h.any_of(&facts, enum_tagging)
+    for (view, view_node) in h.views_of(head.def):
+        lines := member_lines(h.m.src, view_node)
+        let direct = false
+        for line in &lines:
+            for list in line.list:
+                if line.name != "Self":
+                    continue
+                for f in h.written(&[.Facts(list)], view, &[]):
+                    if h.is_a(&f, enum_tagging):
+                        direct = true
+                        why := "enum tagging belongs on the enum declaration or its no-trait metadata block"
+                        h.error("enum-tagging-not-on-declaration", f.node, why)
+        replacement := lines.iter().find(fn(line): line.name == "Self" && !line.extend)
+        if has_tags && !direct:
+            for line in replacement:
+                why := "a per-trait replacement cannot remove the enum declaration's tagging fact"
+                h.error("enum-tagging-not-on-declaration", line.list.unwrap_or(view_node), why)
+        if !has_tags || replacement.is_some():
+            continue
+        let mut seen = own.clone()
+        edit(h.m, it, &mut seen, &lines, true)
+        for t in tagged.as_ref():
+            let mut from = [view]
+            from.extend(blocks.clone())
+            members(h, head, it, t, &seen, &from, .Some(view))
+
+# The tags that the facts of an enum's declaration name, when they name them
+# as they must: a string literal each, given to `tag` or to a variant of
+# `EnumTagging` (`std-serde.enum-tagging.static-names`).
+fn tagging(h: &mut Held, facts: &List[Written]) -> Tagged?:
+    src := h.m.src
+    names := h.m.u.names
+    code := "enum-tag-name-not-static"
+    let found: usize? = .None
+    for f in facts:
+        def := named_def(&mut h.l, f.node)
+        if def == .Some(names.known.untagged):
+            return .None
+        if def == .Some(names.known.tag):
+            found = .Some(f.node)
+            break
+        if !h.is_a(f, names.known.enum_tagging):
+            continue
+        variant := match named_variant(&mut h.l, f.node):
+            .Some((owner, name)) if owner == names.known.enum_tagging => name
+            _ => ""
+        if variant == "Internal" || variant == "Adjacent":
+            found = .Some(f.node)
+            break
+        if variant != "Untagged":
+            why := "enum tagging must use `tag`, `untagged`, or an `EnumTagging` variant directly"
+            h.error(code, f.node, why)
+        return .None
+    let mut places: List[usize] = []
+    let tag: usize? = .None
+    let content: usize? = .None
+    for (name, value) in arguments(src, found?):
+        match name:
+            .Some("tag") => tag = .Some(value)
+            .Some("content") => content = .Some(value)
+            .Some(_) => pass
+            .None => places.push(value)
+    if places.len() > 0:
+        tag = .Some(places[0])
+    if places.len() > 1:
+        content = .Some(places[1])
+    tag_at := tag?
+    let .Some(tag_name) = literal_text(src, tag_at) else:
+        h.error(code, tag_at, "the enum tag name must be a string literal")
+        return .None
+    let .Some(content_at) = content else:
+        return .Some(Tagged { tag: tag_name, content: .None })
+    let .Some(content_name) = literal_text(src, content_at) else:
+        h.error(code, content_at, "the adjacent content name must be a string literal")
+        return .None
+    if content_name == tag_name:
+        why := "the adjacent tag and content names must be distinct"
+        h.error("enum-tag-name-conflict", content_at, why)
+    .Some(Tagged { tag: tag_name, content: .Some(content_name) })
+
+# No member of a variant whose tag is beside it has the wire name of the tag,
+# nor of the content where a block names one. `places` holds the facts as the
+# declaration has them, or as the block `view` sees them, whose errors are the
+# ones that its own facts make; `blocks` are the blocks they come from.
+fn members(
+    h: &mut Held,
+    head: &Head,
+    it: &Item,
+    tagged: &Tagged,
+    places: &Places,
+    blocks: &List[u32],
+    view: u32?,
+) -> void:
+    let .Enum(_, variants, _) = &it.data else:
+        return
+    src := h.m.src
+    names := h.m.u.names
+    data := head.def
+    of_type := h.written(&places.of_type.sources, data, blocks)
+    let .Ok(named) = h.first_of(&of_type, names.known.rename_all_type) else:
+        return
+    let style: string? = .None
+    for f in named.as_ref():
+        style = style_of(h, f)
+        if style.is_none() && view == .Some(f.owner):
+            at := given(h, f, names.known.rename_all, "style").unwrap_or(f.node)
+            why := "a per-trait rename style on a tagged enum must name a `RenameCase` variant directly"
+            h.error("enum-tag-name-not-static", at, why)
+            return
+    sites := member_sites(src, it, head.node)
+    for k in 0..variants.len():
+        v := &variants[k]
+        let (at, payloads) = &sites[k]
+        node := at.unwrap_or(head.node)
+        nameless := v.fields.iter().all(fn(f): label(names, *f) != names.text(f.name))
+        if nameless && view.is_none() && !v.fields.is_empty():
+            nameless_payload(h, v, node, payloads)
+            continue
+        for j in 0..v.fields.len():
+            facts := h.written(&places.members[k][j].sources, data, blocks)
+            let .Ok(rename) = h.first_of(&facts, names.known.rename_type) else:
+                continue
+            wire := match &rename:
+                .Some(f) =>
+                    # The declaration names it, not the block.
+                    if view.is_some() && view != .Some(f.owner):
+                        continue
+                    let .Some(name) = static_name(h, &f) else:
+                        continue
+                    name
+                .None if named.is_some() && style.is_none() => continue
+                .None => renamed(label(names, &v.fields[j]), style)
+            if wire != tagged.tag && tagged.content != .Some(wire):
+                continue
+            # Where the block names the member, or its style does.
+            let by: Written? = match &rename:
+                .Some(f) => .Some(f.clone())
+                .None => named.clone()
+            why := "the member `$wire` conflicts with the tagged enum field name"
+            match (view, by):
+                (.None, _) => h.error_at("enum-tag-name-conflict", name_span(src, payloads[j]), why)
+                (.Some(own), .Some(f)) if f.owner == own =>
+                    h.error("enum-tag-name-conflict", f.node, why)
+                _ => pass
+
+# An internally tagged variant without member names wraps one struct or map,
+# whose entries its tag is beside.
+fn nameless_payload(h: &mut Held, v: &Variant, node: usize, payloads: &List[usize]) -> void:
+    names := h.m.u.names
+    src := h.m.src
+    name := names.text(v.name)
+    code := "invalid-internal-tagged-variant"
+    if v.fields.len() > 1:
+        why := "`$name` has multiple positional members; internal tagging cannot represent it"
+        h.error(code, node, why)
+        return
+    ty := v.fields[0].ty
+    if holds_entries(h, ty):
+        return
+    at := payloads.first().and_then(fn(p) -> usize?: src.type_child(p)).unwrap_or(node)
+    why := "`$name` wraps ${show_ty(names, ty)}; an internally tagged newtype must wrap a struct or Map"
+    h.error(code, at, why)
+
+fn holds_entries(h: &Held, ty: u32) -> bool:
+    names := h.m.u.names
+    let t = ty
+    while true:
+        let .Ref(inner, _, _) = names.pool.get(t) else:
+            break
+        t = inner
+    let .Some((def, args)) = names.pool.adt(t) else:
+        return false
+    if def == names.known.map:
+        return names.pool.list_at(args, 0) == u32(STRING)
+    if def == names.known.list:
+        return false
+    match h.m.u.item(def):
+        .Some(item) =>
+            match &item.data:
+                .Struct(_, _) => true
+                _ => false
+        .None => false
+
+# The name that a `Rename` fact on a member of a tagged enum gives, which is a
+# string literal.
+fn static_name(h: &mut Held, f: &Written) -> string?:
+    at := given(h, f, h.m.u.names.known.rename, "name")
+    match at:
+        .Some(e) =>
+            match literal_text(h.m.src, e):
+                .Some(name) => return .Some(name)
+                .None => pass
+        .None => pass
+    why := "a tagged enum member rename must be a string literal"
+    h.error("enum-tag-name-not-static", at.unwrap_or(f.node), why)
+    .None
+
+fn name_span(src: &Src, node: usize) -> Span:
+    match src.name(node):
+        .Some(t) => src.token_span(t)
+        .None => src.span(node)
+
+# --- Wire names ---
+
+# How facts name what they are on: they do not, by a literal, or by a value
+# known only when the program runs.
+enum Naming:
+    Absent
+    Static(name: string)
+    Dynamic
+
+# What the facts `facts` of the type `def` say, the last of them.
+fn naming(h: &mut Held, facts: &List[Written], def: u32) -> Naming:
+    names := h.m.u.names
+    src := h.m.src
+    let mut out = Naming.Absent
+    for f in facts:
+        if !h.is_a(f, def):
+            continue
+        said := if def == names.known.rename_type:
+            given(h, f, names.known.rename, "name")
+                .and_then(fn(e: usize) -> string?: literal_text(src, e))
+        else:
+            style_of(h, f)
+        out = match said:
+            .Some(name) => .Static(name)
+            .None => .Dynamic
+    out
+
+# Whether some fact of `p` is known only when the program runs, or has a type
+# that the port cannot tell.
+fn open(h: &mut Held, p: &Place, facts: &List[Written]) -> bool:
+    src := h.m.src
+    for s in &p.sources:
+        match s:
+            .Facts(list) =>
+                if src.kind(list) != LIST_EXPR || src.child(list, SPREAD_EXPR).is_some():
+                    return true
+            .Value(_) => pass
+    for f in facts:
+        if h.unknown(f):
+            return true
+    false
+
+## No two members of one derivation of `Serialize` or `Deserialize` have one
+## wire name, in the module's derivations.
+pub fn wire_names(h: &mut Held) -> void:
+    m := h.m
+    names := m.u.names
+    let mut shared: Map[u32, Places?] = {}
+    for d in m.u.derivations_in(names.module(m.path)):
+        let .Impl(data) = &d.data else:
+            continue
+        if data.trait_def != names.known.serialize && data.trait_def != names.known.deserialize:
+            continue
+        if data.kind != DERIVED && data.kind != DERIVATION:
+            continue
+        let .Some((def, _)) = names.pool.adt(data.self_ty) else:
+            continue
+        let (.Some(decl), .Some(it)) = (h.nodes.get(&def).copied(), m.u.item(def)) else:
+            continue
+        if !shared.contains_key(&def):
+            shared[def] = declaration(h, def, &*it)
+        let .Some(.Some(own)) = shared.get(&def) else:
+            continue
+        lines := match h.nodes.get(&d.def).copied():
+            .Some(block) if data.kind == DERIVATION => member_lines(m.src, block)
+            _ => []
+        let mut places = own.clone()
+        edit(m, &*it, &mut places, &lines, true)
+        let mut blocks = [d.def]
+        blocks.extend(h.traitless.get(&def).copied())
+        let mut omitted: Set[string] = Set::new()
+        for line in &lines:
+            if line.list.is_none():
+                _ := omitted.insert(line.name)
+        one_name_each(h, data.trait_def, &*it, decl, &places, &blocks, &omitted)
+
+fn one_name_each(
+    h: &mut Held,
+    trait_: u32,
+    it: &Item,
+    decl: usize,
+    places: &Places,
+    blocks: &List[u32],
+    omitted: &Set[string],
+) -> void:
+    names := h.m.u.names
+    lists := match &it.data:
+        .Struct(fields, _) => [fields]
+        .Enum(_, variants, _) => [for v in variants => &v.fields]
+        _ => return
+    of_type := h.written(&places.of_type.sources, it.def, blocks)
+    container := naming(h, &of_type, names.known.rename_all_type)
+    style_open := open(h, &places.of_type, &of_type)
+    sites := member_sites(h.m.src, it, decl)
+    for k in 0..lists.len():
+        let mut seen: Map[string, string] = {}
+        for j in 0..lists[k].len():
+            f := &lists[k][j]
+            name := shown(names.text(f.name))
+            if name != names.text(f.name) || omitted.contains(&name):
+                continue
+            p := &places.members[k][j]
+            facts := h.written(&p.sources, it.def, blocks)
+            if open(h, p, &facts):
+                continue
+            if (
+                h.any_of(&facts, names.known.serde_skip)
+                || h.any_of(&facts, names.known.serde_flatten)
+                || h.any_of(&facts, names.known.serde_rest)
+            ):
+                continue
+            wire := match naming(h, &facts, names.known.rename_type):
+                .Static(s) => s
+                .Dynamic => continue
+                .Absent =>
+                    match &container:
+                        .Static(style) => renamed(name, .Some(style))
+                        .Dynamic => continue
+                        .Absent if style_open => continue
+                        .Absent => name
+            match seen.get(&wire).copied():
+                .Some(first) =>
+                    why := "fields `$first` and `$name` both use the wire name `$wire` when deriving ${names.display_name(trait_)}"
+                    h.error_at("duplicate-wire-name", name_span(h.m.src, sites[k]._1[j]), why)
+                .None => seen[wire] = name
+
+tests:
+    use pkg.check.alone.judge_facts as judge
+
+    it("a tag is a string literal that no member is named by (std-serde.enum-tagging)"):
+        head := "use std.encoding.serde.{EnumTagging, Rename, RenameAll, RenameCase, Serialize, rename, rename_all, tag, untagged}\nuse std.meta.Structure\n\nfn made() -> EnumTagging: .Untagged\n\nstruct Data: pass\n\n"
+        conflict := "conflicts with the tagged enum field name"
+        for (lines, want) in [
+            ("@tag(\"kind\")\nenum E:\n    A(size: i32)\n    B(Data)\n    C\n", []),
+            (
+                "@tag(\"kind\")\nenum E:\n    A(kind: i32)\n",
+                ["enum-tag-name-conflict 10 the member `kind` $conflict"],
+            ),
+            (
+                "@EnumTagging.Internal(\"kind\")\nenum E:\n    A(@rename(\"kind\") size: i32)\n",
+                ["enum-tag-name-conflict 10 the member `kind` $conflict"],
+            ),
+            ("@tag(\"kind\")\nenum E:\n    A(@rename(\"size\") kind: i32)\n", []),
+            (
+                "@tag(\"aB\")\n@rename_all(.CamelCase)\nenum E:\n    A(a_b: i32)\n",
+                ["enum-tag-name-conflict 11 the member `aB` $conflict"],
+            ),
+            # The content beside a tag holds the members.
+            (
+                "@tag(\"kind\", content=\"c\")\nenum E:\n    A(kind: i32, c: i32)\n    B(i32, i32)\n",
+                [],
+            ),
+            (
+                "@tag(\"c\", content=\"c\")\nenum E:\n    A\n",
+                ["enum-tag-name-conflict 8 the adjacent tag and content names must be distinct"],
+            ),
+            ("@untagged()\nenum E:\n    A(i32, i32)\n", []),
+            (
+                "@made()\nenum E:\n    A\n",
+                [
+                    "enum-tag-name-not-static 8 enum tagging must use `tag`, `untagged`, or an `EnumTagging` variant directly",
+                ],
+            ),
+            (
+                "@tag(\"\" + \"\")\nenum E:\n    A\n",
+                ["enum-tag-name-not-static 8 the enum tag name must be a string literal"],
+            ),
+            (
+                "@tag(\"kind\", content=\"\" + \"\")\nenum E:\n    A\n",
+                ["enum-tag-name-not-static 8 the adjacent content name must be a string literal"],
+            ),
+            (
+                "@tag(\"kind\")\nenum E:\n    A(i32, i32)\n    B(i32)\n",
+                [
+                    "invalid-internal-tagged-variant 10 `A` has multiple positional members; internal tagging cannot represent it",
+                    "invalid-internal-tagged-variant 11 `B` wraps i32; an internally tagged newtype must wrap a struct or Map",
+                ],
+            ),
+        ]:
+            judge([("$head$lines", want)])
+
+    it("only the declaration tags an enum (std-serde.enum-tagging.declaration)"):
+        head := "use std.encoding.serde.{RenameAll, RenameCase, Serialize, rename, tag}\nuse std.meta.Structure\n\nfn style() -> RenameCase: .CamelCase\n\n"
+        code := "enum-tagging-not-on-declaration"
+        block := "impl Serialize for E by Structure:\n"
+        for (lines, want) in [
+            ("enum E:\n    A\n\nimpl E by Structure:\n    Self += [tag(\"kind\")]\n", []),
+            (
+                "enum E:\n    A\n\n$block    Self += [tag(\"kind\")]\n",
+                [
+                    "$code 10 enum tagging belongs on the enum declaration or its no-trait metadata block",
+                ],
+            ),
+            (
+                "@tag(\"kind\")\nenum E:\n    A\n\n$block    Self = []\n",
+                [
+                    "$code 11 a per-trait replacement cannot remove the enum declaration's tagging fact",
+                ],
+            ),
+            # A block's names meet the tag and the content too.
+            (
+                "@tag(\"kind\", content=\"aB\")\nenum E:\n    A(a_b: i32)\n\n$block    Self += [RenameAll { style: .CamelCase }]\n",
+                [
+                    "enum-tag-name-conflict 11 the member `aB` conflicts with the tagged enum field name",
+                ],
+            ),
+            (
+                "@tag(\"kind\")\nenum E:\n    A(a: i32)\n\n$block    Self += [RenameAll { style: style() }]\n",
+                [
+                    "enum-tag-name-not-static 11 a per-trait rename style on a tagged enum must name a `RenameCase` variant directly",
+                ],
+            ),
+        ]:
+            judge([("$head$lines", want)])
+
+    it("no two members of a derivation have one wire name (annot.serde.unique-wire-name)"):
+        head := "use std.encoding.serde.{Deserialize, Serialize, rename, rename_all, skip}\nuse std.meta.Structure\n\n"
+        for (lines, want) in [
+            ("@derive(Serialize)\nstruct S:\n    @rename(\"b\")\n    a: i32\n    c: i32\n", []),
+            (
+                "@derive(Serialize)\nstruct S:\n    @rename(\"b\")\n    a: i32\n    b: i32\n",
+                [
+                    "duplicate-wire-name 8 fields `a` and `b` both use the wire name `b` when deriving Serialize",
+                ],
+            ),
+            # Without a derivation there is no wire.
+            ("struct S:\n    @rename(\"b\")\n    a: i32\n    b: i32\n", []),
+            (
+                "@derive(Serialize)\nstruct S:\n    @rename(\"b\")\n    a: i32\n    @skip()\n    b: i32\n",
+                [],
+            ),
+            (
+                "@derive(Serialize)\n@rename_all(.CamelCase)\nstruct S:\n    a_b: i32\n    a__b: i32\n",
+                [
+                    "duplicate-wire-name 8 fields `a_b` and `a__b` both use the wire name `aB` when deriving Serialize",
+                ],
+            ),
+            (
+                "struct S:\n    a: i32\n    b: i32\n\nimpl Deserialize for S by Structure:\n    b = [rename(\"a\")]\n",
+                [
+                    "duplicate-wire-name 6 fields `a` and `b` both use the wire name `a` when deriving Deserialize",
+                ],
+            ),
+            # Each variant has its own names.
+            ("@derive(Serialize)\nenum E:\n    A(@rename(\"b\") a: i32)\n    B(b: i32)\n", []),
+        ]:
+            judge([("$head$lines", want)])

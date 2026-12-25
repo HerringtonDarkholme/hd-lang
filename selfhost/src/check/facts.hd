@@ -172,6 +172,42 @@ pub fn facts_body(
     body.label = to.label.clone()
     .Ok(body)
 
+## The type of the fact `e`, written in the scope of a declaration with the
+## parameters `generics`; none when `e` has an error, which the check of the
+## declaration's facts reports (`Ck::fact_type`). `single` marks a
+## decorator's value.
+pub fn fact_type(
+    m: *Module,
+    to: &Attached,
+    generics: &List[Generic],
+    e: usize,
+    single: bool,
+) -> Result[u32?, Declined]:
+    m.u.names.pool.begin_body()
+    found := typed(m, to, generics, e, single)
+    m.u.names.pool.end_body()
+    erring := m.reports.len() != 0 || m.met.is_some()
+    m.reports.rows = []
+    *m.met = .None
+    if erring:
+        return .Ok(.None)
+    t := found?
+    .Ok(if m.u.names.pool.has_poison(t): .None else: .Some(t))
+
+fn typed(
+    m: *Module,
+    to: &Attached,
+    generics: &List[Generic],
+    e: usize,
+    single: bool,
+) -> Result[u32, Declined]:
+    def := m.u.names.child(to.owner, HIDDEN, "fact type")
+    let mut ck = checker(m, to, def, generics, u32(VOID))?
+    ck.node = e
+    _ := ck.b.open_block()
+    let (_, t) = fact_value(&mut ck, e, single)?
+    ck.zonk(t)
+
 # The `Facts` of type `ty` that shares the list `list` of type `items`
 # (`Ck::facts_of_list`).
 fn facts_value(ck: &mut Ck, list: u32, items: u32, ty: u32, at: u32) -> u32:

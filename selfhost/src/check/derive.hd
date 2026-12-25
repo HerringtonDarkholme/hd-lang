@@ -377,6 +377,20 @@ fn member_nodes(src: &Src, decl: usize) -> List[usize]:
         &src.kind(c),
     ) => c]
 
+## The nodes of the members of the struct or enum declared at `decl`, by
+## variant: the variant's own node, none for a struct's one, and its members'.
+pub fn member_sites(src: &Src, item: &Item, decl: usize) -> List[(usize?, List[usize])]:
+    nodes := member_nodes(src, decl)
+    match &item.data:
+        .Enum(_, _, _) =>
+            [for v in nodes => (
+                .Some(v),
+                match src.child(v, PARAMETER_LIST):
+                    .Some(list) => src.children_of(list, PARAMETER)
+                    .None => []
+            )]
+        _ => [(.None, nodes)]
+
 ## The facts that the declaration `decl` of the struct or enum `item` attaches
 ## by decorators (`annot.fact.type-level-decorator`,
 ## `annot.fact.member-metadata`, `annot.fact.payload`), edited by the block
@@ -387,7 +401,7 @@ pub fn declared_places(m: *Module, item: &Item, decl: usize, traitless: usize?) 
     src := m.src
     let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
     ty := names.text(item.name)
-    nodes := member_nodes(src, decl)
+    sites := member_sites(src, item, decl)
     of_type := Place { name: "type facts", label: ty, sources: written(&mut l, decl) }
     let mut out = Places { of_type }
     match &item.data:
@@ -395,18 +409,14 @@ pub fn declared_places(m: *Module, item: &Item, decl: usize, traitless: usize?) 
             # The one variant of a struct has no facts of its own
             # (`annot.variant.data-facts`).
             out.variants.push(Place { name: "variant facts 0", label: ty })
-            out.members.push(member_places(&mut l, 0, ty, fields, &nodes))
+            out.members.push(member_places(&mut l, 0, ty, fields, &sites[0]._1))
         .Enum(_, variants, _) =>
             for k in 0..variants.len():
                 label := "$ty.${names.text(variants[k].name)}"
-                node := nodes[k]
-                out.variants.push(
-                    Place { name: "variant facts $k", label, sources: written(&mut l, node) },
-                )
-                payloads := match src.child(node, PARAMETER_LIST):
-                    .Some(list) => [for c in src.children(list) if src.kind(c) == PARAMETER => c]
-                    .None => []
-                out.members.push(member_places(&mut l, k, label, &variants[k].fields, &payloads))
+                let (node, payloads) = &sites[k]
+                sources := node.map(fn(n: usize): written(&mut l, n)).unwrap_or([])
+                out.variants.push(Place { name: "variant facts $k", label, sources })
+                out.members.push(member_places(&mut l, k, label, &variants[k].fields, payloads))
         _ => return .None
     match traitless:
         .Some(block) => edit(m, item, &mut out, &member_lines(src, block), false)

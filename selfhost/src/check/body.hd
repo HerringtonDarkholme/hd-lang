@@ -545,6 +545,17 @@ pub fn check_module(
     path: string,
     heads: &List[Head],
 ) -> List[Checked]:
+    checked_module(u, src, scope, path, heads)._1
+
+## What [`check_module`] gives, and before it what the bodies were checked
+## against, which holds the results found for the functions that write none.
+pub fn checked_module(
+    u: *mut Unit,
+    src: *Src,
+    scope: *ModuleScope,
+    path: string,
+    heads: &List[Head],
+) -> (*Module, List[Checked]):
     let mut open_results: Set[u32] = Set::new()
     let mut open_rows: Set[u32] = Set::new()
     let mut open_methods: Set[u32] = Set::new()
@@ -697,7 +708,7 @@ pub fn check_module(
     if !unclear:
         check_declarations(m, heads, &mut out)
     settle(m, &mut out)
-    out
+    (m, out)
 
 # The methods of the traits that `scope` binds, by name, and whether each
 # name could be read: one that could not may be a trait. Cost: the bindings

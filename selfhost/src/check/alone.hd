@@ -1,7 +1,8 @@
 ## Checks a module on its own, for the checker's tests.
 use std.testing.{assert, assert_equal}
-use pkg.check.body.{Checked, check_module}
+use pkg.check.body.{Checked, check_module, checked_module}
 use pkg.check.header.unit_errors
+use pkg.check.held.fact_errors
 use pkg.check.view.from_store
 use pkg.resolve.iface.{IfaceOut, write_iface}
 use pkg.resolve.names.Names
@@ -35,6 +36,10 @@ let STD: List[(string, string)] = [
     (
         "std.error",
         "use std.format.Display\nuse std.meta.Inspectable\n\npub trait Error < Display & Inspectable:\n    fn source(&self) -> (&dyn Error)?:\n        .None\n",
+    ),
+    (
+        "std.encoding.serde",
+        "use std.meta.Structure\n\npub trait Serialize:\n    fn written(&self) -> i32\n\nimpl[T] Serialize for T by Structure:\n    fn written(&self) -> i32: 0\n\npub trait Deserialize:\n    fn read(&self) -> i32\n\nimpl[T] Deserialize for T by Structure:\n    fn read(&self) -> i32: 0\n\npub struct Skip: pass\n\npub fn skip() -> Skip: Skip {}\n\npub struct Flatten: pass\n\npub struct Rest: pass\n\npub struct Rename:\n    pub name: string\n\npub fn rename(name: string) -> Rename: Rename { name }\n\npub enum RenameCase:\n    CamelCase\n    KebabCase\n\npub struct RenameAll:\n    pub style: RenameCase\n\npub fn rename_all(style: RenameCase) -> RenameAll: RenameAll { style }\n\npub enum EnumTagging:\n    Internal(tag: string)\n    Adjacent(tag: string, content: string)\n    Untagged\n\npub fn tag(name: string, content: string = \"\") -> EnumTagging: .Internal(name)\n\npub fn untagged() -> EnumTagging: .Untagged\n",
     ),
     ("std.durable", "pub struct Step: pass\n\npub fn step() -> Step: Step {}\n"),
     (
@@ -131,6 +136,24 @@ pub fn declarations(source: string, home: string = "app") -> (List[string], usiz
     for why in &found[0].left:
         out.push("left $why")
     (out, found[0].work)
+
+## The errors of the facts that the declarations of the module `source` hold,
+## as [`declarations`] gives them.
+pub fn judge_facts(cases: List[(string, List[string])]) -> void:
+    for (source, want) in cases:
+        let (unit, built) = over_std(source, "app")
+        assert_equal([for d in &built.diags.rows => d.message], [])
+        assert_equal([for d in &built.use_diags.rows => d.message], [])
+        src := unit.mods[0].src
+        heads := &built.heads[0]
+        let (m, _) = checked_module(built.unit, src, built.scopes[0].scope, "app", heads)
+        found := fact_errors(m, heads)
+        let mut got: List[string] = []
+        for d in &found.rows:
+            line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
+            got.push("${d.code} $line ${d.message}")
+        got.extend([for why in &found.left => "left $why"])
+        assert_equal(got, want, reason=source)
 
 ## Each case is a source, and the errors of its declarations as [`declarations`]
 ## gives them. A fault it does not name is a failure.

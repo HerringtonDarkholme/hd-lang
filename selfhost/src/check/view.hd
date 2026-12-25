@@ -10,8 +10,9 @@
 ##
 ## Cost: the units' resolution, one check and one write of each body.
 use std.collections.Set
-use pkg.check.body.check_module
+use pkg.check.body.checked_module
 use pkg.check.header.unit_errors
+use pkg.check.held.fact_errors
 use pkg.check.report.{REFUSED, Refusal}
 use pkg.resolve.names.Names
 use pkg.resolve.src.Src
@@ -171,13 +172,21 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
             scope := built.scopes[k].scope
             module := names.module(u.mods[k].path)
             _ := modules.insert(names.path(module))
-            own := &errors[k]
-            for d in &own.rows:
-                at := place(src, d.span.lo)
-                out.push("report ${d.code} ${u.mods[k].path}:$at ${d.message}\n")
-            for why in &own.left:
-                out.push("left ${u.mods[k].path} $why\n")
-            for c in check_module(built.unit, src, scope, u.mods[k].path, &built.heads[k]):
+            let (m, bodies) = checked_module(
+                built.unit,
+                src,
+                scope,
+                u.mods[k].path,
+                &built.heads[k],
+            )
+            held := fact_errors(m, &built.heads[k])
+            for own in [&errors[k], &held]:
+                for d in &own.rows:
+                    at := place(src, d.span.lo)
+                    out.push("report ${d.code} ${u.mods[k].path}:$at ${d.message}\n")
+                for why in &own.left:
+                    out.push("left ${u.mods[k].path} $why\n")
+            for c in bodies:
                 path := names.path(c.def)
                 name := "$path ${KINDS[usize(c.kind)]}"
                 want := match wanted.get_mut(&name):
