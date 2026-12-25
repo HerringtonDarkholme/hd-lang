@@ -1,19 +1,23 @@
 ## Checks a module on its own, for the checker's tests.
 use std.testing.{assert, assert_equal}
 use pkg.check.body.{Checked, check_module}
-use pkg.check.init.INIT
 use pkg.resolve.src.Src
 use pkg.resolve.unit.build_unit
 use pkg.resolve.uses.UseRoots
 use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
 
-## `bodies` without the module's initialization.
+## `bodies` without the module's initialization and default values.
 pub fn functions(bodies: List[Checked]) -> List[Checked]:
-    [for c in bodies if c.kind != INIT => c]
+    [for c in bodies if c.kind == 0 => c]
 
 ## The functions of the module `source`, which uses no std item, and what their
 ## lookups looked at.
 pub fn checked_alone(source: string) -> (List[Checked], usize):
+    let (bodies, work) = all_alone(source)
+    (functions(bodies), work)
+
+## Every body of the module `source`, and what the lookups looked at.
+pub fn all_alone(source: string) -> (List[Checked], usize):
     store := new_store()
     src := box(Src::new(0, source.bytes().collect()))
     roots := UseRoots { pkg: "app", base: "app", floor: "app" }
@@ -24,7 +28,7 @@ pub fn checked_alone(source: string) -> (List[Checked], usize):
     built := build_unit(&mut unit, store)
     u := built.unit
     u.work = 0
-    out := functions(check_module(u, src, built.scopes[0].scope, "app", &built.heads[0]))
+    out := check_module(u, src, built.scopes[0].scope, "app", &built.heads[0])
     (out, u.work)
 
 ## The work of the bodies of `source(n)`, which are all taken. A trait's

@@ -16,6 +16,7 @@ use pkg.resolve.unit.build_unit
 use pkg.resolve.world.{new_store, read_job}
 use pkg.tir.body.word
 use pkg.tir.wire.write_body
+use pkg.types.intern.NONE
 use pkg.types.pool.EMPTY_ROW
 use pkg.types.wire.writer
 
@@ -40,6 +41,10 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
         m := &unit.mods[k]
         for c in check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k]):
             let .Ok(body) = c.body else:
+                continue
+            # gap: a generated body has no node, by which the Rust checker
+            # asks for one, so that checker writes its own.
+            if c.node == usize(NONE):
                 continue
             # gap: the driver takes the least row of a body in the frame to
             # be empty, so the Rust checker takes one that uses keys.

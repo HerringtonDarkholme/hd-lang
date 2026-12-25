@@ -151,3 +151,14 @@ pub fn again() -> u32:
 
 pub fn bound() -> u64:
     first * 10 + second
+
+# Default values: a field's, and parameters' that see those before them.
+struct Scale:
+    by: u64 = 3
+    base: u64
+
+fn scaled(x: u64, by: u64 = x + 1, scale: Scale = Scale { base: by }) -> u64:
+    x * by * scale.by + scale.base
+
+pub fn scales() -> u64:
+    scaled(2) + scaled(2, 5) + scaled(2, 5, Scale { by: 1, base: 7 })
