@@ -5,7 +5,8 @@
 use std::sync::Arc;
 
 use hd_driver::selfhost::{self, Front, Ported, StageRunner};
-use hd_syntax::columns::{Column, Columns, Syntax, Tag};
+use hd_stages::Given;
+use hd_syntax::columns::{Columns, Syntax};
 
 /// Runs the stage `module` on a text: the page's answer, `stageAnswer`'s.
 pub type Run = fn(module: &[u8], source: &[u8]) -> Vec<u8>;
@@ -18,9 +19,9 @@ struct Page {
 /// Selects the stage for the rest of the process.
 ///
 /// # Errors
-/// This build has no stage, or one is selected already.
+/// A stage is selected already.
 pub fn install(run: Run) -> Result<(), String> {
-    let module = hd_stages::PAGE_SYNTAX?;
+    let module = hd_stages::PAGE_SYNTAX;
     let page = Arc::new(Page { module, run });
     selfhost::install(page, &[(Ported::Syntax, hd_base::hash128(module))])
 }
@@ -52,6 +53,10 @@ impl StageRunner for Page {
     fn format(&self) -> Result<Box<dyn Front>, String> {
         Err(absent("fmt"))
     }
+
+    fn lex(&self) -> Result<Box<dyn Front>, String> {
+        Err(absent("lex"))
+    }
 }
 
 fn absent(stage: &str) -> String {
@@ -66,32 +71,22 @@ fn columns(source: &[u8], answer: &[u8]) -> Result<Columns, String> {
     if status != 0 {
         return Err(String::from_utf8_lossy(rest).into_owned());
     }
-    let mut columns = Columns::new(source);
+    let mut given = Ok(Given::Syntax(Box::new(Columns::new(source))));
     while !rest.is_empty() {
         let (head, after) = rest.split_first_chunk::<12>().ok_or_else(cut)?;
         let (words, _) = head.as_chunks::<4>();
         let [tag, width, len] = [0, 1, 2].map(|k| u32::from_le_bytes(words[k]));
         let (bytes, after) = after.split_at_checked(len as usize).ok_or_else(cut)?;
         rest = after;
-        let tag = Tag::of(tag)
-            .ok_or_else(|| format!("the stage gave column tag {tag}, which is no column"))?;
-        let put = match width {
-            1 => columns.put(tag, Column::Bytes(bytes)),
-            2 => {
-                let (halves, _) = bytes.as_chunks::<2>();
-                let halves: Vec<u16> = halves.iter().map(|b| u16::from_le_bytes(*b)).collect();
-                columns.put(tag, Column::Halves(&halves))
-            }
-            4 => {
-                let (words, _) = bytes.as_chunks::<4>();
-                let words: Vec<u32> = words.iter().map(|b| u32::from_le_bytes(*b)).collect();
-                columns.put(tag, Column::Words(&words))
-            }
-            _ => return Err(format!("the stage gave a column of width {width}")),
-        };
-        put.map_err(|e| e.0)?;
+        // No column is 255 bytes wide, so `take` refuses it.
+        let width = u8::try_from(width).unwrap_or(u8::MAX);
+        hd_stages::columns::take(&mut given, tag, width, bytes);
     }
-    Ok(columns)
+    match given? {
+        Given::Syntax(columns) => Ok(*columns),
+        // ruled out: a job's columns stay the kind it was given.
+        Given::Unit(_) => Err("a text's columns are a unit's".to_owned()),
+    }
 }
 
 #[cfg(test)]

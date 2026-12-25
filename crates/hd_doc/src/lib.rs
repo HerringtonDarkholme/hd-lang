@@ -118,6 +118,20 @@ pub struct DocFile {
     pub text: String,
 }
 
+/// The tokens of a signature or another short text.
+fn lex(source: &[u8]) -> hd_syntax::Lexed {
+    #[cfg(test)]
+    hd_testkit::install_parser();
+    hd_syntax::lex(source)
+}
+
+/// The highlighting of a line of code.
+fn highlighted(line: &str) -> hd_syntax::highlight::Spans {
+    #[cfg(test)]
+    hd_testkit::install_parser();
+    hd_syntax::highlight::spans(line)
+}
+
 /// The parse of a text the documentation holds.
 fn parse(source: &[u8]) -> hd_syntax::Parse {
     #[cfg(test)]

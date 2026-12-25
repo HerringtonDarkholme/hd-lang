@@ -12,8 +12,7 @@ module = "bin.syntax"
 name = "resolve"
 module = "bin.resolve"
 
-# The syntax stage `hd` runs in place of its Rust lexer when
-# `HD_SELFHOST=syntax` names it (`crates/hd_command/src/selfhost.rs`).
+# The syntax stage, `hd`'s parser (`crates/hd_command/src/selfhost.rs`).
 # It reaches the compiler only through `host.Compiler`, which `hd`
 # provides natively; `provider.ts` stands in for it elsewhere.
 [[executable]]
@@ -42,6 +41,11 @@ module = "bin.front_stage"
 [[executable]]
 name = "fmt-stage"
 module = "bin.fmt_stage"
+
+# The lexer for texts outside a file's parse, an instance per process.
+[[executable]]
+name = "lex-stage"
+module = "bin.lex_stage"
 
 [[executable]]
 name = "check"

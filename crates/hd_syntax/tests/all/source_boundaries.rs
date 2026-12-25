@@ -1,9 +1,9 @@
 //! Source queries remain usable at empty, truncated and non-UTF-8 boundaries.
 
 use hd_base::{Hash128, TokenIdx};
-use hd_syntax::{
-    GreenTree, LayoutCursor, TokenOrLayout, doc_text, lex, parse, skim, top_level_names,
-};
+use hd_syntax::{GreenTree, doc_text, skim, top_level_names};
+use hd_testkit::lex;
+use hd_testkit::parse;
 
 #[test]
 fn a_default_tree_is_empty_but_an_empty_source_has_a_root() {
@@ -34,29 +34,6 @@ fn absent_declaration_tokens_have_no_documentation() {
 }
 
 #[test]
-fn bumping_an_exhausted_layout_cursor_preserves_eof() {
-    for source in ["", "# comment\n", "name"] {
-        let lexed = lex(source.as_bytes());
-        let mut cursor = LayoutCursor::new(&lexed.tokens, source);
-        // A cursor emits at most one token and two layout markers per source token.
-        for _ in 0..3 * lexed.tokens.len() + 3 {
-            if cursor.peek() == TokenOrLayout::Eof {
-                break;
-            }
-            cursor.bump();
-        }
-        assert_eq!(cursor.peek(), TokenOrLayout::Eof);
-        let position = cursor.pos();
-        for _ in 0..3 {
-            cursor.bump();
-            assert_eq!(cursor.peek(), TokenOrLayout::Eof);
-            assert_eq!(cursor.pos(), position);
-            assert_eq!(cursor.pending(), [] as [hd_syntax::Layout; 0]);
-        }
-    }
-}
-
-#[test]
 fn invalid_utf8_skim_has_no_reusable_skeleton() {
     for source in [
         b"\xff".as_slice(),
@@ -78,6 +55,7 @@ fn invalid_utf8_skim_has_no_reusable_skeleton() {
 
 #[test]
 fn an_unfinished_annotation_does_not_invent_a_declaration_name() {
+    hd_testkit::install_parser();
     for tail in ["@derive(", "@derive(Eq", "@derive((Eq)"] {
         let source = format!("fn earlier() -> void: pass\n{tail}");
         assert_eq!(top_level_names(&source), ["earlier"]);

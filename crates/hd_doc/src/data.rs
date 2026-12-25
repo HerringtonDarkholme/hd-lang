@@ -437,7 +437,7 @@ fn signature_block(text: &str, module: &str, outer: &[String], links: &Links<'_>
             borrows: None,
         });
     }
-    let lexed = hd_syntax::lex(text.as_bytes());
+    let lexed = crate::lex(text.as_bytes());
     let toks = &lexed.tokens;
     let mut i = 0;
     while i < toks.kind.len() {
@@ -710,7 +710,7 @@ fn implementors(links: &Links<'_>, builtins: &HashMap<String, String>) -> Vec<Va
 /// Replace nominal paths in one type with public symbol ids.
 /// cost: scan tokens once with one lookup per path, copying untouched syntax (including lifetimes) verbatim.
 fn search_type(text: &str, resolve: impl Fn(&str) -> Option<String>) -> String {
-    let lexed = hd_syntax::lex(text.as_bytes());
+    let lexed = crate::lex(text.as_bytes());
     let toks = &lexed.tokens;
     let mut out = String::new();
     let mut start = 0;
@@ -783,12 +783,12 @@ fn callable(signature: &str, self_ty: &str) -> Option<(bool, Vec<String>, String
 /// the pages' `tok` classes: the lexer's classes, each generic and
 /// lifetime the block binds, and the `!` of a suspending function.
 fn highlight(text: &str, block: &Block) -> Vec<Value> {
-    use hd_syntax::highlight::{Class, spans};
+    use hd_syntax::highlight::Class;
     let units = Units::new(text);
     let mut runs = BTreeMap::<u32, (u32, &str)>::new();
     let mut at = 0;
     for line in text.split('\n') {
-        for (lo, hi, class) in spans(line) {
+        for (lo, hi, class) in crate::highlighted(line).colored {
             let name = match class {
                 Class::Literal if &line[lo..hi] == "self" => "self",
                 Class::Keyword | Class::Literal => "kw",
@@ -815,7 +815,7 @@ fn highlight(text: &str, block: &Block) -> Vec<Value> {
         }
     }
     // `fn sleep!(…)`: the marker after the name.
-    let lexed = hd_syntax::lex(text.as_bytes());
+    let lexed = crate::lex(text.as_bytes());
     let (kind, start) = (&lexed.tokens.kind, &lexed.tokens.start);
     for i in 2..kind.len() {
         if kind[i] == TokenKind::Bang

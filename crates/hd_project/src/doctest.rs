@@ -514,7 +514,7 @@ impl DocTest {
         let mut input = String::with_capacity(self.program.len() + 32);
         input.push_str(head);
         if self.statements > 1 {
-            let lexed = hd_syntax::lex(head.as_bytes());
+            let lexed = crate::lex(head.as_bytes());
             let taken = hd_syntax::top_level_names_from_tokens(head, &lexed.tokens);
             // One of the first `taken.len() + 1` names is free.
             let name = (0..=taken.len())
@@ -559,7 +559,7 @@ fn testing_import(text: &str) -> &'static str {
     if !text.contains("assert") {
         return "";
     }
-    let lexed = hd_syntax::lex(text.as_bytes());
+    let lexed = crate::lex(text.as_bytes());
     let tokens = &lexed.tokens;
     let mut needed = [false; 2];
     for (i, pair) in tokens.kind.windows(2).enumerate() {

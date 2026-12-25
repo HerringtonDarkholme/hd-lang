@@ -6,7 +6,7 @@
 //! clean and runs is
 //! `spec/conformance/lang/lexical/physical-and-logical-lines/crlf-line-endings.hd`.
 
-use hd_syntax::parse;
+use hd_testkit::parse;
 
 /// The 1-based line and column of each diagnostic, with its code.
 fn diagnostics(source: &str) -> Vec<(usize, u32, &'static str)> {

@@ -137,7 +137,9 @@ impl SourceSet for StandardLibrary {
         if path == crate::ENTRY_PATH {
             static ENTRY: OnceLock<Arc<hd_project::file_skim::FileSkim>> = OnceLock::new();
             Some(Arc::clone(ENTRY.get_or_init(|| {
-                Arc::new(hd_project::file_skim::FileSkim::of(crate::RT_SOURCE))
+                let skim = include_bytes!(concat!(env!("OUT_DIR"), "/rt_entry.skim"));
+                // ruled out: bytes that do not decode; build.rs decoded them.
+                Arc::new(hd_project::std_bundle::decode_skim(skim).expect("the entry's skim"))
             })))
         } else {
             self.source.precomputed_skim(path)

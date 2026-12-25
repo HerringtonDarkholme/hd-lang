@@ -1,7 +1,7 @@
 //! Embeds the modules `scripts/build-stages.sh` wrote to `target/stages/`,
 //! or those a published package holds in `stages/`. A module whose recorded
-//! inputs are not the checkout's is not used. In CI a missing or old one
-//! fails the build, so no job can run without the stages.
+//! inputs are not the checkout's is not used: a missing or old one fails the
+//! build, since `hd` has no other parser.
 //!
 //! It embeds the Node host that runs them too (`host/*.ts`).
 //!
@@ -21,7 +21,6 @@ fn main() {
     }
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
-    println!("cargo::rerun-if-env-changed=CI");
     let staged = manifest.join("stages");
     let root = manifest.join("../..");
     let published = staged.is_dir();
@@ -39,38 +38,32 @@ fn main() {
         let Some((name, inputs)) = line.split_once(':') else {
             continue;
         };
-        let module = if published {
-            Ok(staged.join(format!("{name}.wasm")))
+        let path = if published {
+            staged.join(format!("{name}.wasm"))
         } else {
-            built(&root, name, inputs)
+            built(&root, name, inputs).unwrap_or_else(|why| {
+                panic!(
+                    "hd's `{name}` stage: {why}\n\
+                     in a checkout, run this and build again: bash scripts/build-stages.sh\n\
+                     to install hd, run: cargo install --locked hd-lang"
+                )
+            })
         };
         let item = name.to_uppercase();
-        let value = match module {
-            Ok(path) => {
-                // A copy, so a later build of the stage cannot change what
-                // this crate's unchanged source embeds.
-                let kept = out.join(format!("{name}.wasm"));
-                std::fs::copy(&path, &kept).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-                format!("Ok(include_bytes!({:?}))", kept.display().to_string())
-            }
-            Err(why) => {
-                let why = format!(
-                    "this build has no `{name}` stage: {why}; run scripts/build-stages.sh and build again"
-                );
-                assert!(std::env::var_os("CI").is_none(), "{why}");
-                println!("cargo::warning={why}");
-                format!("Err({why:?})")
-            }
-        };
+        // A copy, so a later build of the stage cannot change what this
+        // crate's unchanged source embeds.
+        let kept = out.join(format!("{name}.wasm"));
+        std::fs::copy(&path, &kept).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let value = format!("include_bytes!({:?})", kept.display().to_string());
         let _ = writeln!(
             code,
-            "/// The `{name}` stage (`selfhost/src/bin/{name}_stage.hd`).\npub const {item}: Stage = {value};"
+            "/// The `{name}` stage (`selfhost/src/bin/{name}_stage.hd`).\npub const {item}: &[u8] = {value};"
         );
         let _ = write!(all, "({name:?}, {item}), ");
     }
     let _ = writeln!(
         code,
-        "/// Every stage by its name.\npub const ALL: &[(&str, Stage)] = &[{all}];"
+        "/// Every stage by its name.\npub const ALL: &[(&str, &[u8])] = &[{all}];"
     );
     std::fs::write(out.join("stages.rs"), code).expect("write stages.rs");
 }

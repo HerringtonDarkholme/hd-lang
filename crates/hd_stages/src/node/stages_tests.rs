@@ -21,7 +21,7 @@ fn module() -> &'static Path {
     static MODULE: OnceLock<PathBuf> = OnceLock::new();
     MODULE.get_or_init(|| {
         let path = folder("module").join("syntax.wasm");
-        std::fs::write(&path, crate::SYNTAX.unwrap()).unwrap();
+        std::fs::write(&path, crate::SYNTAX).unwrap();
         path
     })
 }
@@ -57,11 +57,8 @@ fn error(stages: &NodeStages, text: &str) -> String {
 fn parses(stages: &NodeStages, text: &str) -> Result<bool, String> {
     let text: Arc<str> = Arc::from(text);
     let syntax = stages.syntax(&text)?.ok_or("declined")?;
-    if !syntax.has_tree() {
-        return Err("declined the tree".to_owned());
-    }
     let lexed = !syntax.lexed.diagnostics.is_empty();
-    let parse = syntax.into_parse(text.as_bytes());
+    let parse = syntax.into_parse();
     if parse.tree.reconstruct(&parse.tokens, &text) != *text {
         return Err("the tree is not the text's".to_owned());
     }

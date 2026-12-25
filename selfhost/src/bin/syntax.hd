@@ -1,6 +1,6 @@
 # The syntax stage of the self-hosted compiler (#3384).
 #
-#     syntax --view VIEW FILE   prints one view of FILE: tokens, tree or lexed
+#     syntax --view VIEW FILE   prints one view of FILE: tokens, lexed or skim
 #     syntax --batch FILE...           prints every view of every FILE
 #     syntax --time N FILE...          lexes each FILE N times
 #
@@ -26,7 +26,7 @@ use pkg.syntax.parser.parse_lexed
 use pkg.syntax.view
 
 fn usage() -> ExitCode $ Console:
-    eprintln("usage: syntax --view tokens|tree|lexed FILE, or syntax --batch FILE...")
+    eprintln("usage: syntax --view tokens|lexed|skim FILE, or syntax --batch FILE...")
     ExitCode(2)
 
 fn record(name: string, status: string, text: string) -> void $ Console:

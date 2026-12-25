@@ -117,6 +117,7 @@ fn build_emits_native_manifest_without_source_payload() -> Result<(), String> {
     let bytes = std::fs::read(hd_driver::DEV_STD_MANIFEST).map_err(|error| error.to_string())?;
     let manifest = decode_manifest(&bytes).map_err(str::to_owned)?;
     assert_eq!(manifest.hash, hd_driver::NATIVE_STD_HASH);
+    hd_testkit::install_parser();
     let mut docs = 0;
     let mut source_bytes = 0;
     let mut documents = Vec::new();
@@ -130,11 +131,13 @@ fn build_emits_native_manifest_without_source_payload() -> Result<(), String> {
             documents.push(file.path);
             continue;
         }
+        // The build script's skim is the one the stage gives.
+        let text = std::str::from_utf8(&raw).map_err(|error| error.to_string())?;
         assert_eq!(
             decode_skim(&bytes[file.metadata.clone()])?,
-            hd_project::file_skim::FileSkim::of(
-                std::str::from_utf8(&raw).map_err(|error| error.to_string())?
-            )
+            hd_testkit::file_skim(text),
+            "{}",
+            file.path
         );
         docs += raw.windows(2).filter(|window| *window == b"##").count();
     }
