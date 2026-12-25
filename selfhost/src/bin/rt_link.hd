@@ -1,0 +1,131 @@
+# The runtime's functions that take no type, as one module to link into a
+# compiled program (#3384).
+#
+#     rt-link STATICS SLOT [FLAG...]
+#
+# prints the line `rt HEX`. Its static data starts at the address STATICS and
+# its table slots at SLOT; each export has the name that the function has in a
+# program. The test `tests/std.test.mjs` puts them in place of the ones that
+# the compiler wrote, and runs the program with the real std.
+use std.cli.{Args, args}
+use std.collections.Set
+use std.console.{Console, eprintln}
+use std.process.ExitCode
+use pkg.emit.code.I32
+use pkg.emit.rt.helper
+use pkg.emit.rt.probe.{Base, module_at, runtime, show, std_given}
+use pkg.emit.rt.program.{Masks, Program}
+use pkg.emit.sym.Helper
+
+# The largest object that has a small class of its own, in words of 8 bytes.
+let WORDS: u32 = 256
+
+fn wanted(p: &Program) -> List[(string, Helper)]:
+    let mut all: List[Helper] = [
+        .MemoryCopy(0, 0),
+        .MemoryCopy(0, 1),
+        .MemoryCopy(1, 0),
+        .MemoryFill(0),
+        .CanCancel,
+        .CancellationRoot,
+        .Collect,
+        .CycleTrace,
+        .CycleRelease,
+        .CycleFree,
+        .Opaque,
+        .PanicStr,
+        .PanicWith,
+        .ToBuf,
+        .New,
+        .NewCycle,
+        .FreeClass,
+        .FreeClassLoaded,
+        .FreeFrame,
+        .Str,
+        .ReleaseRef,
+        .ReleaseKnown,
+        .ReleaseDrain,
+        .RetainKnown,
+        .RetainAny,
+        .CtxFind,
+        .CtxNew,
+        .MapSeed,
+        .StrAppend,
+        .FmtInt(true),
+        .FmtInt(false),
+        .StrEq,
+        .BytesIndex,
+        .BytesIndexPair,
+        .BytesMismatch,
+        .PathIsWindows,
+        .ForbidCheck,
+        .Fit,
+        .LebPut,
+        .LebGet,
+        .HostCancel,
+        .PollCheck,
+        .CancelCheck,
+        .CancelEnter,
+        .CancelLeave,
+        .CancelChild,
+        .ChildDrop,
+        .WakeMark,
+        .WakeTake,
+        .WakeSlot,
+        .WakeRegister,
+        .WakeRemove,
+        .WakeSignal,
+        .WakerNew,
+        .WakerParent,
+        .WakerSlot,
+        .WakerLive,
+        .WakerDrop,
+        .WakeLink,
+        .WakeNotify,
+        .EntryCancel(false),
+        .CleanupCold,
+        .CleanupPoll,
+        .CleanupCancel,
+        .WaitCell,
+        .WaitCold,
+        .WaitPoll,
+        .WaitSignal,
+        .IdleHook,
+        .IdleWake,
+        .IdleBlock,
+    ]
+    for n in 1..WORDS + 1:
+        all.push(.NewFixed(8 * n))
+        all.push(.NewFixedCycle(8 * n))
+    # Sizes of one class name one function.
+    let mut seen: Set[string] = Set::new()
+    let mut out: List[(string, Helper)] = []
+    for h in all:
+        name := helper(&h, p).main.name
+        if seen.insert(name.clone()):
+            out.push((name, h))
+    out
+
+pub fn main() -> ExitCode $ Args + Console:
+    given := args()
+    if given.len() < 2:
+        eprintln("usage: rt-link STATICS SLOT [FLAG...]")
+        return ExitCode(2)
+    on := fn(flag: string) -> bool: given.contains(&flag)
+    p := Program {
+        runtime: runtime(false),
+        acyclic: on("acyclic"),
+        fixed_allocations: on("fixed"),
+        optimized: on("optimized"),
+        wakers: on("wakers"),
+        cancellable: on("cancellable"),
+        idle: on("idle"),
+        # Any mask a program's descriptors may hold is walked bit by bit.
+        masks: Masks { unrolled: [], walked: true, traced: true },
+    }
+    base := Base {
+        statics: u32::parse_radix(given[0], 10).unwrap(),
+        slot: u32::parse_radix(given[1], 10).unwrap(),
+    }
+    linked := module_at(&p, &std_given(I32), &wanted(&p), &[], &[], base)
+    ExitCode(if show(&"rt", linked): 0 else: 1)

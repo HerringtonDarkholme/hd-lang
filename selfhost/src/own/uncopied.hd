@@ -44,13 +44,13 @@ fn retained(b: &Body, i: usize) -> u32?:
         return .None
     b.value_ty(v)
 
-fn counted_reference(pool: &Pool, ty: u32) -> bool:
+fn counted_reference(pool: *mut Pool, ty: u32) -> bool:
     match pool.get(ty):
         .Ref(_, _, counted) => counted
         _ => false
 
 ## Every copy of a value that does not copy, in instruction order.
-pub fn uncopied(b: &Body, cx: *dyn OwnCx, pool: &Pool) -> List[Uncopied]:
+pub fn uncopied(b: &Body, cx: *dyn OwnCx, pool: *mut Pool) -> List[Uncopied]:
     n := b.len()
     let mut out: List[Uncopied] = []
     # The reads whose copy a closure's object in the frame holds.
@@ -96,8 +96,8 @@ tests:
         _ := d.copy(text, TEXT)
         d.closure([l])
         b := d.body()
-        pool := new_pool()
-        found := uncopied(&b, facts(), &pool)
+        pool := box(new_pool())
+        found := uncopied(&b, facts(), pool)
         assert_equal(found.len(), 2)
         assert(found[0].inst == copied && found[0].copies == .No)
         assert(found[1].capture == .Some(0) && found[1].ty == ONCE)

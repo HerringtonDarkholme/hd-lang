@@ -10,6 +10,7 @@ pub use self.{
     pipeline,
     prove,
     replay,
+    stage,
     select,
     simd_reference,
     sroa,

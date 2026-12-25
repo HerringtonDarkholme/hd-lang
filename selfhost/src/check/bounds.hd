@@ -17,6 +17,7 @@
 ## Cost: each unit's implementations once, the solver's work, and one more
 ## solve for each time a goal needs a unit not read yet.
 use std.collections.Set
+use pkg.check.normal.rigid
 use pkg.check.deps.layout.{Layouts, layouts}
 use pkg.resolve.item.{
     DELEGATED,
@@ -284,7 +285,10 @@ pub struct Proved:
     by: (ImplRef, u32)?
 
 pub struct Bounds:
-    u: *mut Unit
+    pub u: *mut Unit
+    ## Whether a body of the module declares a trait or an implementation,
+    ## which the units read leave out.
+    local_traits: bool
     view: *mut ImplView
     decls: *Decls
     global: *mut GlobalMemo
@@ -292,6 +296,11 @@ pub struct Bounds:
     proofs: *mut Proofs
     # What the body being checked assumes of its type parameters.
     env: *mut ParamEnv
+    ## The number of the body being checked, and whether its method bounds
+    ## its owner's parameters (`trait.where.body`), so that a type which
+    ## names one may mean something else in the next body.
+    pub body: usize = 0
+    pub wheres: bool = false
     # The methods the assumed bounds of a type declare, by the type and the
     # name: the first clause that declares each, and the method. A type is
     # indexed when it is first asked about.
@@ -315,7 +324,7 @@ pub struct Bounds:
     ## The solves so far, for cost tests.
     pub solves: usize = 0
 
-pub fn bounds(u: *mut Unit) -> Bounds:
+pub fn bounds(u: *mut Unit, local_traits: bool = false) -> Bounds:
     known := &u.names.known
     traits := SealedTraits {
         any: known.any,
@@ -363,6 +372,7 @@ pub fn bounds(u: *mut Unit) -> Bounds:
     Bounds {
         slots: layouts(u, known.suspend),
         u,
+        local_traits,
         view: box(view),
         decls: box(Decls { u, traits, missing: box(Set::new()) }),
         global: box(global_memo()),
@@ -378,6 +388,8 @@ impl Bounds:
     ## `where` conditions.
     pub fn assume(&mut self, def: u32) -> void:
         self.env = box(param_env())
+        self.body += 1
+        self.wheres = false
         self.methods = {}
         self.unclear = Set::new()
         self.indexed = Set::new()
@@ -391,8 +403,14 @@ impl Bounds:
             .Fn(sig, _) => sig.wheres.clone()
             .Method(_, sig, _, _) => sig.wheres.clone()
             _ => []
+        self.wheres = !wheres.is_empty()
         for (t, bound) in &wheres:
             self.add_bound(t, bound)
+
+    ## Whether the body assumes that `t` implements `trait_`. A bound's
+    ## supertraits are assumed with it.
+    pub fn assumes(&self, t: u32, trait_: u32) -> bool:
+        self.env.first_clause(t, trait_).is_some()
 
     # The bounds of `owner`'s parameters. A trait's `Self`, its parameter 0,
     # is bound by the trait over its own parameters, which come after it.
@@ -449,6 +467,7 @@ impl Bounds:
     ## the method (`Ck::bound_clause`). Cost: a type's first ask visits
     ## each method of its clauses' traits, and each ask is one probe.
     pub fn bound_method(&mut self, t: u32, name: u32) -> (usize, u32, u32, u32)?:
+        self.assume_projections(t)
         if self.indexed.insert(t):
             clauses := match self.env.clauses_of(t):
                 .Some(list) => list.clone()
@@ -538,6 +557,9 @@ impl Bounds:
     ## lookup asks for are read, and those that hold an implementation no
     ## lookup's trait or type leads to, before an answer stands.
     pub fn judge(&mut self, goal: TraitRef) -> Found:
+        self.assume_projections(goal.self_ty)
+        for a in self.u.names.pool.list_items(goal.args):
+            self.assume_projections(a)
         let .Some(answer) = self.settle(IMPLEMENTS, goal) else:
             return .Unsure
         # An open type itself fits every head.
@@ -645,6 +667,209 @@ impl Bounds:
                 return .Some(self.u.names.pool.subst_owner(t, table.def[at], &items))
         .None
 
+    ## Adds the bounds that the declarations of the projections in `t` give
+    ## them to the environment (`trait.assoc.bound-use`), each once. Cost:
+    ## each part of `t` with a projection, until a clause it waits on comes.
+    pub fn assume_projections(&mut self, t: u32) -> void:
+        if !self.u.names.pool.has_assoc(t):
+            return
+        let mut work = [(t, false)]
+        let mut parts: List[u32] = []
+        while true:
+            let .Some((at, finish)) = work.pop() else:
+                break
+            if finish:
+                self.projection_bounds(at)
+                self.env.projection_scan_done(at)
+                continue
+            if !self.u.names.pool.has_assoc(at) || !self.env.projection_scan_enter(at):
+                continue
+            work.push((at, true))
+            parts.clear()
+            self.u.names.pool.children(at, &mut parts)
+            for k in 0..parts.len():
+                p := parts[parts.len() - 1 - k]
+                if self.u.names.pool.has_assoc(p):
+                    self.env.projection_scan_child(p, at)
+                    work.push((p, false))
+
+    # The clauses of the projection `t` itself, where a clause gives its own
+    # type the trait it names.
+    fn projection_bounds(&mut self, t: u32) -> void:
+        let .Assoc(assoc, trait_, self_ty, args0) = self.u.names.pool.get(t) else:
+            return
+        if self.env.elaborated(t):
+            return
+        let args = args0
+        if self.u.names.pool.list_len(args) < self.arity(trait_):
+            match self.env.first_clause(self_ty, trait_):
+                .Some(i) => args = self.env.clause_args[i]
+                .None =>
+                    self.env.projection_scan_wait(t, self_ty, trait_, .None)
+                    return
+        else if !self.env.contains(self_ty, trait_, args):
+            self.env.projection_scan_wait(t, self_ty, trait_, .Some(args))
+            return
+        match self.u.item(assoc):
+            .Some(item) =>
+                match &item.data:
+                    .AssocType(_, bounds, _) =>
+                        known := self.u.names.pool.list_items(args)
+                        for b in bounds:
+                            pool := &mut self.u.names.pool
+                            of := pool.subst_trait_params(*b, trait_, .Some(self_ty), &known)
+                            self.add_bound(t, of)
+                    _ => pass
+            .None => pass
+        self.env.mark_elaborated(t)
+
+    fn arity(&self, trait_: u32) -> usize:
+        match self.u.item(trait_):
+            .Some(item) => item.generics.len()
+            .None => 0
+
+    # The arguments at which `self_ty: trait_[args]` gives the trait `wanted`,
+    # which is `trait_` or above it. Cost: each trait it reaches once.
+    fn above(&mut self, self_ty: u32, trait_: u32, args: u32, wanted: u32) -> u32?:
+        let mut work = [(trait_, args)]
+        let mut seen: Set[u32] = Set::new()
+        while true:
+            let .Some((def, of)) = work.pop() else:
+                break
+            if def == wanted:
+                return .Some(of)
+            if !seen.insert(def):
+                continue
+            let .Some(item) = self.u.item(def) else:
+                continue
+            let .Trait(data) = &item.data else:
+                continue
+            known := self.u.names.pool.list_items(of)
+            for s in data.supers.iter().rev():
+                pool := &mut self.u.names.pool
+                at := pool.subst_trait_params(*s, def, .Some(self_ty), &known)
+                match pool.trait_value(at):
+                    .Some(next) => work.push(next)
+                    .None => pass
+        .None
+
+    # What a clause on `t` binds `assoc` of `trait_[args]` to
+    # (`trait.binding.inside`).
+    fn clause_binding(&mut self, t: u32, trait_: u32, args: u32, assoc: u32) -> u32?:
+        clauses := match self.env.clauses_of(t):
+            .Some(list) => list.clone()
+            .None => return .None
+        pool := &self.u.names.pool
+        any := pool.has_infer(args) || pool.list_len(args) < self.arity(trait_)
+        for i in clauses:
+            let bound: u32? = .None
+            for (a, b) in &self.env.clause_bindings[i]:
+                if a == assoc:
+                    bound = .Some(b)
+            if bound.is_none():
+                continue
+            if any:
+                return bound
+            match self.above(t, self.env.clause_trait[i], self.env.clause_args[i], trait_):
+                .Some(of) if of != args && !self.u.names.pool.has_infer(of) => pass
+                _ => return bound
+        .None
+
+    ## What the projection `t`, whose parts are normalized, stands for, and
+    ## whether that is another type to normalize (`Ck::normalize`); `learned`
+    ## gets what a proof fixes of its open types.
+    pub fn project(&mut self, t: u32, learned: &mut List[(u32, u32)]) -> (u32, bool):
+        let .Assoc(assoc, named, self_ty, args0) = self.u.names.pool.get(t) else:
+            return (t, false)
+        # The trait that declares it, which the named one may only extend.
+        let trait_ = named
+        match self.u.item(assoc):
+            .Some(item) =>
+                match &item.data:
+                    .AssocType(owner, _, _) => trait_ = owner
+                    _ => pass
+            .None => pass
+        let .Some(args) = self.above(self_ty, named, args0, trait_) else:
+            return (t, false)
+        value := match self.u.names.pool.get(self_ty):
+            .Ref(inner, _, _) => inner
+            _ => self_ty
+        match self.u.names.pool.trait_value_bindings(value):
+            .Some(bindings) =>
+                for (a, b) in &bindings:
+                    if a == assoc:
+                        return (b, true)
+                return (t, false)
+            .None => pass
+        stays := match self.u.names.pool.get(self_ty):
+            .Param(_, _) => true
+            .Opaque(_, _, _, _, _) => true
+            .Assoc(_, _, _, _) => true
+            .Infer(_) => return (t, false)
+            _ => false
+        if stays:
+            self.assume_projections(self_ty)
+            match self.clause_binding(self_ty, trait_, args, assoc):
+                .Some(b) => return (b, true)
+                .None => pass
+            # Implicit trait arguments are the bound's own.
+            let full = args
+            if self.u.names.pool.list_len(args) < self.arity(trait_):
+                match self.env.first_clause(self_ty, trait_):
+                    .Some(i) => full = self.env.clause_args[i]
+                    .None => pass
+            of := self.u.names.pool.intern_ty(&.Assoc(assoc, trait_, self_ty, full))
+            return (of, false)
+        if self.local_traits:
+            return (t, false)
+        if self.u.names.pool.list_len(args) >= self.arity(trait_):
+            match self.judge(TraitRef { trait_, self_ty, args }):
+                .Proves(p) =>
+                    match self.binding(&p, assoc):
+                        .Some(b) =>
+                            learned.extend(p.learned.clone())
+                            return (b, true)
+                        .None => return (t, false)
+                .Waits(_) => pass
+                _ => return (t, false)
+        match self.only_binding(self_ty, trait_, assoc):
+            .Some(b) => (b, true)
+            .None => (t, false)
+
+    # What the one implementation whose head fits `self_ty` binds `assoc` to,
+    # whatever its bounds wait on, where that reads no parameter that the head
+    # leaves open: under `impl[T < Integer] Iterable[T] for Range[T]`,
+    # `Range[?]::IntoIter` is `RangeIter[?]`.
+    fn only_binding(&mut self, self_ty: u32, trait_: u32, assoc: u32) -> u32?:
+        goal := TraitRef { trait_, self_ty, args: EMPTY_LIST }
+        let .Candidates(found) = self.settle(INSTANTIATIONS, goal)? else:
+            return .None
+        if found.len() != 1:
+            return .None
+        c := &found[0]
+        table := self.view.units.get(&c.row.module)?.table
+        at := usize(c.row.row)
+        def := table.def[at]
+        pool := &mut self.u.names.pool
+        items := pool.list_items(c.impl_args)
+        for (k, bound) in &table.assoc[at]:
+            if k != assoc:
+                continue
+            of := pool.subst_owner(bound, def, &items)
+            # An open parameter stands for itself.
+            let mut work = [of]
+            let mut seen: Set[u32] = Set::new()
+            while true:
+                let .Some(x) = work.pop() else:
+                    break
+                if !pool.has_param(x) || !seen.insert(x):
+                    continue
+                match pool.get(x):
+                    .Param(owner, _) if owner == def => return .None
+                    _ => pool.children(x, &mut work)
+            return .Some(of)
+        .None
+
     # What proves that the solved type `t` implements `bound`, if it is
     # known to.
     fn evidence(&mut self, t: u32, bound: u32) -> Evidence?:
@@ -653,6 +878,11 @@ impl Bounds:
             return .None
         if !bindings.is_empty() || pool.has_infer(t) || pool.has_infer(args):
             return .None
+        if !rigid(pool, t) || !rigid(pool, args):
+            return .None
+        self.assume_projections(t)
+        for a in self.u.names.pool.list_items(args):
+            self.assume_projections(a)
         goal := TraitRef { trait_, self_ty: t, args }
         _ := self.read_goal(goal)
         while true:

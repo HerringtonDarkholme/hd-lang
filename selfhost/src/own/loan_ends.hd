@@ -95,6 +95,22 @@ fn origins(b: &Body) -> Origins:
     let (row, from) = csr(n + owning.len(), &flows)
     Origins { row, from, owning, captured }
 
+# Whether an instruction may give a reference that owns nothing.
+fn carries(tag: u8) -> bool:
+    (
+        tag == REF
+        || tag == CALL
+        || tag == READ
+        || tag == COERCE
+        || tag == NEW_VARIANT
+        || tag == NEW_TUPLE
+        || tag == NEW_STRUCT
+        || tag == SCOPE
+        || tag == BLOCK
+        || tag == IF
+        || tag == MATCH
+    )
+
 # Onto `out`, the nodes whose references node `k` holds, of those its own
 # instruction names; false when it may own something whatever they are.
 fn sources(b: &Body, cx: *dyn OwnCx, o: &Origins, k: usize, out: &mut List[u32]) -> bool:
@@ -103,9 +119,9 @@ fn sources(b: &Body, cx: *dyn OwnCx, o: &Origins, k: usize, out: &mut List[u32])
         # No store means a parameter or a capture's copy.
         l := k - n
         return !o.owning[l] && o.row[k] != o.row[k + 1] && cx.plain_reference(b.local_ty[l])
-    if !cx.plain_reference(b.ty[k]):
-        return false
     tag := b.tags[k]
+    if !carries(tag) || !cx.plain_reference(b.ty[k]):
+        return false
     if tag == REF:
         if b.b[k] & REF_TAKES != 0:
             return false
@@ -167,11 +183,8 @@ pub fn loan_ends(b: &mut Body, cx: *dyn OwnCx) -> usize:
     let mut drops: List[(usize, usize)] = []
     for i in 0..n:
         match dropped(b, i):
-            .Some(k) =>
-                ty := if k < n: b.ty[k] else: b.local_ty[k - n]
-                if cx.plain_reference(ty):
-                    drops.push((i, k))
-            .None => pass
+            .Some(k) if k >= n || carries(b.tags[k]) => drops.push((i, k))
+            _ => pass
     if drops.is_empty():
         return 0
     o := origins(b)

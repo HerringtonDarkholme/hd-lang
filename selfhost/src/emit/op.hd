@@ -592,6 +592,17 @@ pub struct Op:
     pub b: u64
     pub simd: u32
 
+## What an encoder writes after most opcodes: nothing, one integer, or a
+## memory argument.
+pub enum Shape:
+    Plain
+    Word
+    Memory
+
+pub fn shape(code: u8) -> Shape:
+    s := SHAPES[usize(code)]
+    if s == N32: .Word else if s == MEM: .Memory else: .Plain
+
 ## An instruction with no operand.
 pub fn plain(code: u8) -> Op:
     Op { code, a: 0, b: 0, simd: 0 }
