@@ -13,6 +13,7 @@ use pkg.tir.body.{
     BARE_LOCAL,
     Body,
     CAP_SHARED,
+    CONST_BIT,
     Callee,
     GENERATED_PIECE,
     PROJ_FIELD,
@@ -21,6 +22,7 @@ use pkg.tir.body.{
     Providers,
     ROOT_LOCAL,
     ROOT_VALUE,
+    is_const,
     word,
 }
 use pkg.tir.tag.{
@@ -49,6 +51,7 @@ pub struct Checkpoint:
     insts: usize
     extra: usize
     scratch: usize
+    kept: usize
     locals: usize
     captures: usize
     subs: usize
@@ -66,6 +69,9 @@ pub struct TirBuilder:
     pub body: Body
     scratch: List[u32] = []
     open: List[usize] = []
+    # What goes where an open block keeps a place, whose word on `scratch` is
+    # its number here with `CONST_BIT` ([`keep_place`]).
+    kept: List[List[u32]] = []
     open_caps: List[(u32, u32)] = []
     # The entries of `open_caps`: a sub-body and the local it captures.
     captured: Set[(u32, u32)] = Set::new()
@@ -219,6 +225,40 @@ impl TirBuilder:
         self.open.push(self.scratch.len())
         self.open.len()
 
+    ## Keeps a place in the open block for what is emitted later but runs
+    ## here, and gives its number: a call checks an argument after those that
+    ## solve its type, and still evaluates them in order.
+    pub fn keep_place(&mut self) -> usize:
+        k := self.kept.len()
+        self.kept.push([])
+        self.scratch.push(word(k) | CONST_BIT)
+        k
+
+    ## Where the open block goes on, for [`put_in_place`].
+    pub fn here(&self) -> usize:
+        self.scratch.len()
+
+    ## Moves what the open block runs from `from` on to the kept place `k`.
+    pub fn put_in_place(&mut self, k: usize, from: usize) -> void:
+        self.kept[k] = self.scratch.split_off(from)
+
+    # The instructions of `list` with those of its kept places where they
+    # run. Cost: one step for each, whatever is kept inside a kept place.
+    fn in_places(&self, list: List[u32]) -> List[u32]:
+        if self.kept.is_empty() || !list.iter().any(fn(x): is_const(*(*x))):
+            return list
+        let mut out: List[u32] = List::with_capacity(list.len())
+        let mut work = [list.into_iter()]
+        while true:
+            let .Some(last) = work.last_mut() else:
+                break
+            match last.next():
+                .None => _ := work.pop()
+                .Some(x) if is_const(x) =>
+                    work.push(self.kept[usize(x & ~CONST_BIT)].clone().into_iter())
+                .Some(x) => out.push(x)
+        out
+
     ## How many blocks are open.
     pub fn depth(&self) -> usize:
         self.open.len()
@@ -237,7 +277,7 @@ impl TirBuilder:
         assert_equal(mark, self.open.len())
         start := self.open.pop().unwrap_or(0)
         list := self.scratch.split_off(start)
-        r := self.record(&list)
+        r := self.record(&self.in_places(list))
         self.emit(BLOCK, r, tail, ty, syn)
 
     ## Where a scope begins, for [`TirBuilder.close_scope`].
@@ -493,6 +533,7 @@ impl TirBuilder:
             insts: b.len(),
             extra: b.extra.len(),
             scratch: self.scratch.len(),
+            kept: self.kept.len(),
             locals: b.local_ty.len(),
             captures: self.open_caps.len(),
             subs: b.sub_root.len(),
@@ -523,6 +564,7 @@ impl TirBuilder:
         b.strings.truncate(c.strings)
         b.cap_local.truncate(c.cap_local)
         self.scratch.truncate(c.scratch)
+        self.kept.truncate(c.kept)
         while self.scans.last().is_some_and(fn(s): s.hi > c.insts):
             _ := self.scans.pop()
         while self.open_caps.len() > c.captures:
@@ -597,6 +639,20 @@ tests:
         # The rolled-back capture is open again, not remembered as made.
         t.capture(&m, other)
         assert_equal(t.open_captures(&m), [l, other])
+
+    it("runs what is emitted late in the place that was kept for it"):
+        let (mut t, block, l) = body_with_local()
+        outer := t.keep_place()
+        last := t.get(l, 0, u32(I32), 0)
+        from := t.here()
+        inner := t.keep_place()
+        second := t.get(l, 0, u32(I32), 0)
+        at := t.here()
+        first := t.get(l, 0, u32(I32), 0)
+        t.put_in_place(inner, at)
+        t.put_in_place(outer, from)
+        r := t.close_block(block, last, u32(I32), 0)
+        assert_equal(t.body.record(t.body.a[usize(r)]), [first, second, last])
 
     it("captures each local once, in first-read order, at any count"):
         let mut t = builder(1, 0)
