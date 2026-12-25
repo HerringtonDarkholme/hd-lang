@@ -38,6 +38,8 @@ pub struct Fake:
     pub references: List[u32] = []
     ## The referent of each reference a copy may take by value.
     pub referents: Map[u32, u32] = {}
+    ## The references whose referent holds a counted part.
+    pub counted_referents: List[u32] = []
     ## What the ownership facts say of a copy, whatever it is.
     pub written: List[usize] = []
     pub read_only: u64 = 0
@@ -115,8 +117,8 @@ impl Program for Fake:
     fn rooted_referent(&self, _t: u32) -> u32?:
         .None
 
-    fn counted_referent(&self, _t: u32) -> bool:
-        false
+    fn counted_referent(&self, t: u32) -> bool:
+        self.counted_referents.contains(&t)
 
     fn impl_target(&self, _callee: &Callee) -> (u32, u32)?:
         .None

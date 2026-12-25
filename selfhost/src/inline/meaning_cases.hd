@@ -8,10 +8,13 @@
 ## read and write through their references, branch, loop, return early, call
 ## each other, cycles too, and call `900`, which notes its argument.
 ##
-## Not covered yet: counted pointers, globals and closures. A write through
-## another pointer to a lent object panics (`ref.excl.alias.conflict`), so
-## false write facts (`Passes.writes`) can lose a panic, which no program
-## here has.
+## Two globals hold counted pointers to pairs, which a function writes, and
+## lends to a call, through the global or a handle it read from it. Each such
+## call is inside a run-time loan, as the checker places it: a write to the
+## object before the loan closes panics (`ref.excl.alias.conflict`). So a
+## copy must panic where its call would, after the same notes.
+##
+## Not covered yet: closures.
 use std.testing.{assert, assert_equal}
 use pkg.hash.xxh3.Hash128
 use pkg.inline.driver.inliner
@@ -22,7 +25,7 @@ use pkg.inline.program.{Hashed, Hint, Passes, Signature}
 use pkg.mono.folds.known_values
 use pkg.opt.control.forward as control
 use pkg.own.promote.{promote, read_only_params, read_through_params, returned_param}
-use pkg.own.writes.{Writes, writes_of}
+use pkg.own.writes.{Writes, writes_at, writes_of}
 use pkg.tir.body.{
     Body,
     Callee,
@@ -38,8 +41,10 @@ use pkg.tir.body.{
     REF_MUT,
     is_const,
     word,
+    PlaceRoot,
 }
 use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.tag.{
     AND,
     OR,
@@ -65,7 +70,10 @@ use pkg.tir.tag.{
     STORE,
     TAG_NAMES,
     P_NOT,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
 }
+use pkg.tir.topo.{Root, topology}
 use pkg.tir.verify.verify_checked
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, EMPTY_LIST, I32, NEVER, Pool, VOID, new_pool}
@@ -73,12 +81,19 @@ use pkg.types.pool.{BOOL, EMPTY_LIST, I32, NEVER, Pool, VOID, new_pool}
 let INT: u32 = u32(I32)
 # The function that notes its argument.
 let NOTE: u32 = 900
+# The globals: each holds a counted pointer to a pair.
+let GLOBALS: u32 = 950
+# The cell of the first, and that of the first pair.
+let HANDLES: usize = 3
+let OBJECTS: usize = 5
 
 # The passes the inliner takes facts from, as the compiler runs them.
 struct Real:
     calls: *Fake
     # The first flag method; every later function is one.
     flags: u32 = NONE
+    # Whether the write facts are wrong: no row writes.
+    blind: bool = false
 
 impl Passes for Real:
     fn instantiate(&self, _pool: *mut Pool, _def: u32, _args: u32, _b: &mut Body) -> void:
@@ -127,7 +142,7 @@ impl Passes for Real:
         false
 
     fn writes(&self, b: &Body) -> Writes:
-        writes_of(b)
+        if self.blind: writes_at(b.len(), &[]) else: writes_of(b)
 
     fn read_only_params(&self, b: &Body, mask: u64) -> u64:
         read_only_params(b, mask, fn(_c: &Callee) -> u64?: .None)
@@ -175,6 +190,10 @@ struct Machine['a]:
     flags: u32 = NONE
     # The flags running: a call of one of them reads `true`.
     active: List[u32] = []
+    # The live loans: the depth and row of each one's `LoanBegin`, and its
+    # object's cell.
+    loans: List[(usize, usize, usize)] = []
+    panicked: bool = false
 
 struct Frame['b]:
     b: &'b Body
@@ -207,7 +226,8 @@ impl['a] Machine['a]:
         let mut s: Spot = match p.root:
             .Local(l) => .Cell(f.at[usize(l)])
             .Value(v) => .Held(f.value(v))
-            _ => panic("a global")
+            .Global(def, _) => .Cell(HANDLES + usize(def - GLOBALS))
+            _ => panic("another root")
         for step in &p.proj:
             s = match (step, s):
                 (.Field(k), .Cell(at)) => .Cell(at + usize(k))
@@ -237,7 +257,11 @@ impl['a] Machine['a]:
                 self.cells[at + 1] = .Int(b)
             _ => self.cells[at] = v
 
-    # Runs function `def`; `.None` when it ran out of steps.
+    # Whether a live loan holds the object cell `at` is in.
+    fn lent(&self, at: usize) -> bool:
+        self.loans.any(fn(l: &(usize, usize, usize)) -> bool: at >= l._2 && at < l._2 + 2)
+
+    # Runs function `def`; `.None` when it ran out of steps or panicked.
     fn call(&mut self, def: u32, args: &List[Value], depth: usize) -> Value?:
         if def == NOTE:
             self.notes.push(int(args[0]))
@@ -262,6 +286,7 @@ impl['a] Machine['a]:
                 self.store(.Cell(f.at[l]), args[next])
                 next += 1
         flow := self.block(&mut f, usize(b.sub_root[0]), depth)
+        self.loans.retain(fn(l): l._0 < depth)
         # A reference to a dead local must not read a later one.
         for at in base..self.cells.len():
             self.cells[at] = .Nothing
@@ -301,11 +326,27 @@ impl['a] Machine['a]:
         if tag == READ:
             f.values[i] = self.load(self.spot(f, b.a[i]), b.ty[i])
         else if tag == STORE:
-            self.store(self.spot(f, b.a[i]), f.value(b.b[i]))
+            to := self.spot(f, b.a[i])
+            match to:
+                .Cell(at) if self.lent(at) =>
+                    self.panicked = true
+                    return .Stop
+                _ => pass
+            self.store(to, f.value(b.b[i]))
         else if tag == REF:
             f.values[i] = match self.spot(f, b.a[i]):
                 .Cell(at) => .At(at)
                 .Held(_) => panic("the address of a value")
+        else if tag == LOAN_BEGIN:
+            # The emitter opens a loan where it makes the reference: one a
+            # copy turned into a read of the value holds nothing.
+            match f.value(b.a[i]):
+                .At(at) if at >= OBJECTS =>
+                    self.loans.push((depth, i, OBJECTS + (at - OBJECTS) / 2 * 2))
+                _ => pass
+        else if tag == LOAN_CLOSE:
+            from := usize(b.a[i])
+            self.loans.retain(fn(l): l._0 != depth || l._1 != from)
         else if tag == COERCE:
             f.values[i] = f.value(b.a[i])
         else if tag == NEW_STRUCT:
@@ -362,6 +403,10 @@ impl['a] Machine['a]:
             panic("no rule for ${TAG_NAMES[usize(tag)]}")
         .Next
 
+# The order of `i32` values: the sign bit turned over.
+fn signed(bits: u32) -> u32:
+    bits ^ 0x8000_0000
+
 fn primitive(op: u32, a: u32, b: u32) -> u32:
     wide := match op:
         k if k == P_ADD => u64(a) + u64(b)
@@ -369,10 +414,10 @@ fn primitive(op: u32, a: u32, b: u32) -> u32:
         k if k == P_MUL => u64(a) * u64(b)
         k if k == P_BIT_XOR => u64(a ^ b)
         k if k == P_LT =>
-            if a < b: 1 else: 0
+            if signed(a) < signed(b): 1 else: 0
         k if k == P_NOT => u64(1 - a)
         k if k == P_GE =>
-            if a >= b: 1 else: 0
+            if signed(a) >= signed(b): 1 else: 0
         _ => panic("no rule for operator $op")
     u32(wide & 0xFFFFFFFF)
 
@@ -392,6 +437,7 @@ struct Kinds:
     pair: u32
     change: u32
     share: u32
+    handle: u32
 
 # Which references a function takes after its `i32`.
 struct Shape:
@@ -420,6 +466,8 @@ struct Maker['r]:
     x: u32
     q: u32
     y: u32
+    # A handle read from a global.
+    h: u32
     # What the body may still add.
     room: u32
 
@@ -439,8 +487,17 @@ impl['r] Maker['r]:
         at := self.t.place(&Place { root: .Local(root), proj })
         self.t.emit(REF, at, REF_LOCAL | mutable, ty, NONE)
 
+    # A place in an object: through the handle, or a global.
+    fn object(&mut self, proj: List[Proj]) -> u32:
+        k := self.random.below(4)
+        let root: PlaceRoot = if k < 2:
+            .Local(self.h)
+        else:
+            .Global(GLOBALS + k - 2, self.kinds.handle)
+        self.t.place(&Place { root, proj })
+
     fn expression(&mut self, depth: u32) -> u32:
-        k := self.random.below(if depth == 0: 7 else: 11)
+        k := self.random.below(if depth == 0: 8 else: 12)
         match k:
             0 =>
                 bits := self.random.below(9)
@@ -460,10 +517,13 @@ impl['r] Maker['r]:
             6 =>
                 field := self.random.below(2)
                 self.load(self.q, [.Field(field)], INT)
+            7 =>
+                at := self.object([.Deref, .Field(self.random.below(2))])
+                self.t.emit(READ, at, READ_COPY, INT, NONE)
             _ =>
                 a := self.expression(depth - 1)
                 b := self.expression(depth - 1)
-                op := [P_ADD, P_SUB, P_MUL, P_BIT_XOR][usize(k - 7)]
+                op := [P_ADD, P_SUB, P_MUL, P_BIT_XOR][usize(k - 8)]
                 self.t.prim(op, &[a, b], INT, NONE)
 
     fn arm(&mut self, depth: u32, leaves: bool) -> u32:
@@ -482,7 +542,7 @@ impl['r] Maker['r]:
             self.statement(depth)
 
     fn statement(&mut self, depth: u32) -> void:
-        match self.random.below(if depth == 0: 7 else: 10):
+        match self.random.below(if depth == 0: 8 else: 11):
             0 =>
                 v := self.expression(2)
                 self.t.set(self.x, v, NONE)
@@ -498,7 +558,11 @@ impl['r] Maker['r]:
             3 =>
                 v := self.expression(1)
                 _ := self.t.call(&.Item(NOTE, EMPTY_LIST), &[v], &.None, VOID, NONE)
-            7 =>
+            4 =>
+                v := self.expression(1)
+                at := self.object([.Deref, .Field(self.random.below(2))])
+                _ := self.t.emit(STORE, at, v, VOID, NONE)
+            8 =>
                 a := self.expression(1)
                 b := self.expression(1)
                 test := self.t.prim(P_LT, &[a, b], u32(BOOL), NONE)
@@ -507,7 +571,7 @@ impl['r] Maker['r]:
                 no := self.arm(depth - 1, false)
                 arms := self.t.record(&[yes, no])
                 _ := self.t.emit(IF, test, arms, VOID, NONE)
-            8 => self.repeat(depth)
+            9 => self.repeat(depth)
             _ => self.call()
 
     # `i = 0; loop { if i >= n { break }; i = i + 1; .. }`.
@@ -553,13 +617,20 @@ impl['r] Maker['r]:
                     _ => self.lend(self.x, [], self.kinds.change)
             )
         let holds = false
+        # The loan of an object, open until the call returns.
+        let loan: u32? = .None
         if shape.share:
-            k := self.random.below(3)
-            holds = k == 2 || self.share == .None
+            k := self.random.below(5)
+            holds = k == 2 || (k < 2 && self.share == .None)
             args.push(
                 match self.share:
                     .Some(p) if k == 0 => self.lend(p, [.Deref], self.kinds.share)
                     .Some(p) if k == 1 => self.t.get(p, READ_COPY, self.kinds.share, NONE)
+                    _ if k > 2 =>
+                        at := self.object([.Deref])
+                        lent := self.t.emit(REF, at, REF_LOCAL, self.kinds.share, NONE)
+                        loan = .Some(self.t.emit(LOAN_BEGIN, lent, 0, VOID, NONE))
+                        lent
                     _ => self.lend(self.q, [], self.kinds.share)
             )
         # A write between the loans and the call, of what the call does not
@@ -569,7 +640,16 @@ impl['r] Maker['r]:
             late := self.t.const_value(INT, u64(bits))
             field := self.random.below(2)
             self.store(self.q, [.Field(field)], late)
+        # One through another pointer is legal, and panics where the call holds
+        # that object.
+        if loan.is_some() && self.random.below(6) == 0:
+            late := self.expression(0)
+            at := self.object([.Deref, .Field(self.random.below(2))])
+            _ := self.t.emit(STORE, at, late, VOID, NONE)
         got := self.t.call(&.Item(def, EMPTY_LIST), &args, &.None, INT, NONE)
+        match loan:
+            .Some(begin) => _ := self.t.emit(LOAN_CLOSE, begin, NONE, VOID, NONE)
+            .None => pass
         self.t.set(self.y, got, NONE)
 
 fn function(def: u32, shapes: &List[Shape], random: &mut Random, kinds: &Kinds) -> Body:
@@ -594,8 +674,11 @@ fn function(def: u32, shapes: &List[Shape], random: &mut Random, kinds: &Kinds) 
     fields := t.record(&[first, second])
     made := t.emit(NEW_STRUCT, NONE, fields, kinds.pair, NONE)
     t.set(q, made, NONE)
+    h := t.local(kinds.handle, NONE, READ_WRITE, NONE)
+    from := t.read_global(GLOBALS + random.below(2), READ_COPY, kinds.handle, NONE)
+    t.set(h, from, NONE)
     room := 1 + random.below(8)
-    let mut m = Maker { t, random, kinds, shapes, change, share, x, q, y, room }
+    let mut m = Maker { t, random, kinds, shapes, change, share, x, q, y, h, room }
     m.statements(2)
     v := m.expression(2)
     root := m.t.close_block(block, v, INT, NONE)
@@ -609,11 +692,45 @@ struct Outcome:
     result: Value
     notes: List[u32]
     left: List[Value]
+    panicked: bool
 
-fn run(bodies: &Map[u32, Body], pair: u32, steps: usize) -> Outcome?:
-    let mut m = Machine { bodies, pair, cells: [.Int(3), .Int(5), .Int(7)], notes: [], steps }
-    result := m.call(1, &[.Int(2), .At(0), .At(1)], 0)?
-    .Some(Outcome { result, notes: m.notes.clone(), left: m.cells.slice(0, 3) })
+fn run(bodies: &Map[u32, Body], kinds: &Kinds, steps: usize) -> Outcome?:
+    let mut cells: List[Value] = [.Int(3), .Int(5), .Int(7), .At(OBJECTS), .At(OBJECTS + 2)]
+    for k in 0u32..4:
+        cells.push(.Int(20 + k))
+    held := cells.len()
+    let mut m = Machine { bodies, pair: kinds.pair, cells, notes: [], steps }
+    match m.call(1, &[.Int(2), .At(0), .At(1)], 0):
+        .Some(result) =>
+            left := m.cells.slice(0, held)
+            .Some(Outcome { result, notes: m.notes.clone(), left, panicked: false })
+        .None if m.panicked =>
+            .Some(Outcome { result: .Nothing, notes: m.notes.clone(), left: [], panicked: true })
+        .None => .None
+
+# The functions of `bodies` whose calls may write memory their caller
+# reaches: through a reference or a counted pointer, or by a call of one.
+fn writers(bodies: &Map[u32, Body]) -> List[u32]:
+    let mut out: List[u32] = []
+    let grew = true
+    while grew:
+        grew = false
+        for (def, b) in bodies:
+            if out.contains(def):
+                continue
+            let writes = false
+            for i in 0..b.len():
+                if b.tags[i] == STORE:
+                    p := b.decode_place(b.a[i]).expect("a place")
+                    writes = writes || p.proj.contains(&Proj.Deref)
+                else if b.tags[i] == CALL:
+                    match b.callee(i):
+                        .Some(.Item(to, _)) => writes = writes || out.contains(&to)
+                        _ => pass
+            if writes:
+                out.push(*def)
+                grew = true
+    out
 
 # A random answer over the flags `2` to `last`.
 fn condition(t: &mut TirBuilder, random: &mut Random, last: u32, depth: u32) -> u32:
@@ -667,75 +784,103 @@ fn notes(bodies: &Map[u32, Body]) -> List[u32]:
     _ := m.call(1, &[], 0).expect("flags end")
     m.notes.clone()
 
+# What running random programs found.
+@derive(Debug)
+struct Tally:
+    ran: usize = 0
+    # The functions that took copies, and the programs that panicked.
+    copied: usize = 0
+    panicked: usize = 0
+    differ: usize = 0
+
+# Runs `programs` programs as written and inlined; `blind` with write facts
+# that name no write.
+fn programs(programs: usize, blind: bool) -> Tally:
+    let mut random = Random { state: 0x9E37_79B9_7F4A_7C15 }
+    let mut out = Tally {}
+    for seed in 0..programs:
+        let pool: *mut Pool = box(new_pool())
+        list := pool.list(&[INT, INT])
+        pair := pool.intern_ty(&.Adt(.Product(false), list))
+        kinds := Kinds {
+            pair,
+            change: pool.reference(INT, true, false),
+            share: pool.reference(pair, false, false),
+            handle: pool.reference(pair, true, true),
+        }
+        functions := 1 + random.below(5)
+        # The first takes both, as the caller of the program lends them.
+        let mut shapes = [Shape { change: true, share: true }]
+        for _ in 1..functions:
+            shapes.push(Shape { change: random.below(2) == 0, share: random.below(3) != 0 })
+        let mut before: Map[u32, Body] = {}
+        let mut world = Fake {
+            release: random.below(4) != 0,
+            local_readers: random.below(2) == 0,
+            references: [kinds.change, kinds.share, kinds.handle],
+            counted: [kinds.handle],
+            referents: { kinds.change: INT, kinds.share: pair },
+            counted_referents: if random.below(2) == 0: [kinds.share] else: []
+        }
+        for def in 1..functions + 1:
+            body := function(def, &shapes, &mut random, &kinds)
+            for e in &verify_checked(&body):
+                panic("the generator: ${debug(e)}")
+            before[def] = body.clone()
+            world.bodies[def] = box(Hashed { body, hash: NO_HASH })
+            world.results[def] = INT
+            world.signatures[def] = Signature {
+                params: shapes[usize(def) - 1].params(&kinds),
+                suspends: false,
+                row: false,
+            }
+            let hint: Hint = match random.below(6):
+                0 => .Auto
+                1 => .Always
+                2 => .Never
+                _ => .Default
+            world.hints[def] = hint
+        world.writers = writers(&before)
+        let .Some(expected) = run(&before, &kinds, 20_000) else:
+            continue
+        shared := box(world)
+        let mut work = inliner(
+            Policy {
+                env: shared,
+                passes: box(Real { calls: shared, blind }),
+                rows: Priced { cost: EachRow {} },
+            },
+        )
+        let mut after: Map[u32, Body] = {}
+        for def in 1..functions + 1:
+            let mut b = before[&def].clone()
+            _ := work.inline_calls(pool, &mut b, EMPTY_LIST, NO_HASH)
+            b.anchors.clear()
+            for e in &verify_checked(&b):
+                panic("program $seed, function $def: ${debug(e)}")
+            if b.inlined.frames.len() > 0:
+                out.copied += 1
+            after[def] = b
+        got := run(&after, &kinds, 400_000)
+        if !blind:
+            assert_equal(got.clone(), .Some(expected.clone()), reason="program $seed")
+        if got != .Some(expected.clone()):
+            out.differ += 1
+        out.ran += 1
+        if expected.panicked:
+            out.panicked += 1
+    out
+
 tests:
     it("runs an inlined program as the program it was"):
-        let mut random = Random { state: 0x9E37_79B9_7F4A_7C15 }
-        let ran: usize = 0
-        let copied: usize = 0
-        for seed in 0u32..3000:
-            let pool: *mut Pool = box(new_pool())
-            list := pool.list(&[INT, INT])
-            pair := pool.intern_ty(&.Adt(.Product(false), list))
-            kinds := Kinds {
-                pair,
-                change: pool.reference(INT, true, false),
-                share: pool.reference(pair, false, false),
-            }
-            functions := 1 + random.below(5)
-            # The first takes both, as the caller of the program lends them.
-            let mut shapes = [Shape { change: true, share: true }]
-            for _ in 1..functions:
-                shapes.push(Shape { change: random.below(2) == 0, share: random.below(3) != 0 })
-            let mut before: Map[u32, Body] = {}
-            let mut world = Fake {
-                release: random.below(4) != 0,
-                local_readers: random.below(2) == 0,
-                references: [kinds.change, kinds.share],
-                referents: { kinds.change: INT, kinds.share: pair },
-            }
-            for def in 1..functions + 1:
-                body := function(def, &shapes, &mut random, &kinds)
-                for e in &verify_checked(&body):
-                    panic("the generator: ${debug(e)}")
-                before[def] = body.clone()
-                world.bodies[def] = box(Hashed { body, hash: NO_HASH })
-                world.results[def] = INT
-                world.writers.push(def)
-                world.signatures[def] = Signature {
-                    params: shapes[usize(def) - 1].params(&kinds),
-                    suspends: false,
-                    row: false,
-                }
-                let hint: Hint = match random.below(6):
-                    0 => .Auto
-                    1 => .Always
-                    2 => .Never
-                    _ => .Default
-                world.hints[def] = hint
-            let .Some(expected) = run(&before, pair, 20_000) else:
-                continue
-            shared := box(world)
-            let mut work = inliner(
-                Policy {
-                    env: shared,
-                    passes: box(Real { calls: shared }),
-                    rows: Priced { cost: EachRow {} },
-                },
-            )
-            let mut after: Map[u32, Body] = {}
-            for def in 1..functions + 1:
-                let mut b = before[&def].clone()
-                _ := work.inline_calls(pool, &mut b, EMPTY_LIST, NO_HASH)
-                b.anchors.clear()
-                for e in &verify_checked(&b):
-                    panic("program $seed, function $def: ${debug(e)}")
-                if b.inlined.frames.len() > 0:
-                    copied += 1
-                after[def] = b
-            got := run(&after, pair, 400_000)
-            assert_equal(got, .Some(expected), reason="program $seed")
-            ran += 1
-        assert(ran > 1500 && copied > 1000, reason="$ran ran, $copied functions took copies")
+        got := programs(3000, false)
+        assert_equal(got.differ, 0)
+        assert(got.ran > 1500 && got.copied > 1000 && got.panicked > 100, reason=debug(&got))
+
+    # The programs tell a wrong fact from a right one.
+    it("shows a write the facts miss as a panic a copy lost"):
+        got := programs(3000, true)
+        assert(got.differ > 0, reason=debug(&got))
 
     it("folds a flag method to the answer it gives at run time"):
         let mut random = Random { state: 0xD1B5_4A32_D192_ED03 }
