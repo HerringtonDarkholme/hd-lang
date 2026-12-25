@@ -10,6 +10,11 @@
 ## Rust pass did not ask has no answer: it is noted in `Answers.missing`,
 ## and the replay declines the recording instead of comparing.
 ##
+## A pass whose questions are about bodies it is changing is recorded in the
+## order it asks (`Rec::in_order`): its port walks the rows with
+## `Answers.step`, and a step that asks something else than the next row
+## names both, which is where the port went another way.
+##
 ## Cost: one table read per recording, one pass over its question words,
 ## and one map lookup per question.
 use pkg.tir.body.{Body, CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee, word}
@@ -35,6 +40,9 @@ pub struct Answers:
     sym_rows: Map[u32, u32]
     symbols: List[string]
     bodies: List[List[u8]]
+    body_rows: Map[List[u8], u32]
+    # The next row of a recording in order, as a word offset.
+    at: usize
     ## The questions asked that the recording does not hold.
     pub missing: List[string]
 
@@ -127,6 +135,9 @@ fn read_answers(bytes: List[u8], pool: &mut Pool, paths: &mut Paths) -> Answers?
             ty_rows[id] = u32(k)
     def_rows := rows_of(&tables.paths)
     sym_rows := rows_of(&tables.syms)
+    let mut body_rows: Map[List[u8], u32] = {}
+    for k in 0..bodies.len():
+        body_rows[bodies[k].clone()] = u32(k)
     symbols := [for s in &tables.syms => paths.symbols.resolve(*s)]
     .Some(
         Answers {
@@ -141,6 +152,8 @@ fn read_answers(bytes: List[u8], pool: &mut Pool, paths: &mut Paths) -> Answers?
             sym_rows,
             symbols,
             bodies,
+            body_rows,
+            at: 0,
             missing: [],
         },
     )
@@ -204,6 +217,15 @@ impl Question:
 
     pub fn sym(&mut self, a: &Answers, s: u32) -> void:
         self.row(a.sym_rows.get(&s).copied())
+
+    ## A body, by the bytes [`write_body`] gives.
+    pub fn body(&mut self, a: &Answers, bytes: &List[u8]) -> void:
+        self.row(a.body_rows.get(bytes).copied())
+
+    ## The two words of a hash's or a mask's half.
+    pub fn wide(&mut self, w: u64) -> void:
+        self.words.push(u32(w & 0xFFFFFFFF))
+        self.words.push(u32(w >> 32))
 
     ## An option of a word.
     pub fn maybe(&mut self, w: u32?) -> void:
@@ -299,6 +321,48 @@ impl Answers:
             .None =>
                 self.missing.push(q.name)
                 Answer { words: [], pos: 0 }
+
+    # The name of the row at word `at`.
+    fn row_name(&self, at: usize) -> string:
+        if at >= self.words.len():
+            return "nothing"
+        for (name, k) in &self.names:
+            if *k == self.words[at]:
+                return *name
+        "nothing"
+
+    ## The answer to `q`, which must be the next row of a recording in
+    ## order. When it is not, every later answer is missing as well, so
+    ## `missing` starts with the first place the port asks otherwise.
+    pub fn step(&mut self, q: &Question) -> Answer:
+        at := self.at
+        n := q.words.len()
+        name := self.names.get(&q.name).copied()
+        let same = (
+            self.missing.is_empty()
+            && q.known
+            && at < self.words.len()
+            && name == .Some(self.words[at])
+            && usize(self.words[at + 1]) == n
+        )
+        if same:
+            for k in 0..n:
+                if self.words[at + 3 + k] != q.words[k]:
+                    same = false
+                    break
+        if !same:
+            if self.missing.is_empty():
+                next := self.row_name(at)
+                self.missing.push("${q.name} at word $at, where the recording asks $next")
+            return Answer { words: [], pos: 0 }
+        from := at + 3 + n
+        self.at = from + usize(self.words[at + 2])
+        Answer { words: self.words.slice(from, self.at), pos: 0 }
+
+    ## Whether every question of a recording in order was asked: the row
+    ## left is the value's.
+    pub fn walked(&self) -> bool:
+        self.row_name(self.at) == "result"
 
     ## An input of the pass that is no body, by its name.
     pub fn given(&mut self, name: string) -> Answer:
@@ -433,6 +497,19 @@ tests:
         assert_equal(a.missing.clone(), ["counted"])
         assert_equal(a.result(), [7])
         assert(!a.holds("counted"))
+
+    it("walks the questions in order and names the first that differs"):
+        let .Some(r) = read_recording(probe(false)) else:
+            panic("a recording")
+        let mut a = r.answers
+        fn counted(a: *mut Answers, t: u8) -> bool:
+            let mut q = question("counted")
+            q.ty(&*a, u32(t))
+            a.step(&q).flag()
+        assert(counted(a, STRING))
+        assert(!a.walked())
+        assert(!counted(a, STRING))
+        assert_equal(a.missing.clone(), ["counted at word 5, where the recording asks counted"])
 
     it("reads an answer's ids as this run's"):
         let .Some(r) = read_recording(probe(true)) else:

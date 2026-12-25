@@ -797,9 +797,19 @@ pub fn rechoose_closed(env: &dyn OptEnv, body: &mut Body) {
 /// each parameter bound by its pass mode, and returns the body's hash with
 /// each copied callee's TIR hash.
 pub fn inline_calls(env: &dyn OptEnv, body: &mut Body, args: TyList, hash: Hash128) -> Hash128 {
-    let h = inline_raw(env, body, args, hash);
-    initializers::fold(env, body, h)
+    let copy = |env: &dyn OptEnv, body: &mut Body| {
+        let h = inline_raw(env, body, args, hash);
+        initializers::fold(env, body, h)
+    };
+    #[cfg(feature = "test-utils")]
+    let hash = tape::run(env, body, args, hash, copy);
+    #[cfg(not(feature = "test-utils"))]
+    let hash = copy(env, body);
+    hash
 }
+
+#[cfg(feature = "test-utils")]
+mod tape;
 
 mod initializers;
 mod readers;
