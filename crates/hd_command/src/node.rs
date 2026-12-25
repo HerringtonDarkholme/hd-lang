@@ -510,11 +510,16 @@ fn execute(wasm: &[u8], host: &HostSetup, providers: &[HostProvider]) -> RunEnd 
         // Nothing ran: name the engine that is missing, which `hd` may
         // have chosen for a package host trait
         // (`cli.host.package.native-cli-no-node`).
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => RunEnd::Internal(format!(
-            "the Node engine cannot start: no `node` program is on PATH ({e}); install Node.js {NODE_ENGINE} or later"
-        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => RunEnd::Internal(no_node(&e)),
         Err(e) => RunEnd::Internal(format!("node: {e}")),
     }
+}
+
+/// What to say when there is no `node` to start.
+pub(crate) fn no_node(error: &std::io::Error) -> String {
+    format!(
+        "the Node engine cannot start: no `node` program is on PATH ({error}); install Node.js {NODE_ENGINE} or later"
+    )
 }
 
 /// The file where `hd run`'s Node host records the process groups of the
@@ -1140,7 +1145,7 @@ pub(crate) fn node_program() -> &'static std::ffi::OsStr {
 
 /// The test host's exit status when `node` is older than [`NODE_ENGINE`]
 /// (`host/test.ts`).
-const OLD_NODE: i32 = 78;
+pub(crate) const OLD_NODE: i32 = 78;
 
 /// Runs `cases` of a test program in one Node process, each in a fresh
 /// instance, and hands each result to `done` as it ends.

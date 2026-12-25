@@ -58,6 +58,7 @@ jobs:
       # checks (website/src/learn-check.ts) run on this commit's `hd` (#3105).
       - name: Build hd
         run: |
+          bash scripts/build-stages.sh
           cargo build -j 2 --locked -p hd_command --features wasmtime
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
 

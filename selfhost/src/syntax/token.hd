@@ -241,9 +241,10 @@ pub fn keyword(bytes: &List[u8], start: usize, end: usize) -> u8:
         k += 1
     0
 
-## Whether `kind` is a reserved word.
+## Whether `kind` is a reserved word. The parser's value for no token is
+## past the last one, and is none.
 pub fn is_keyword(kind: u8) -> bool:
-    kind >= KW_SELF_TYPE
+    kind >= KW_SELF_TYPE && kind < KW_SELF_TYPE + 26
 
 ## Whether `kind` opens a bracket: `(`, `[` or `{`.
 pub fn is_open_delimiter(kind: u8) -> bool:
@@ -258,6 +259,9 @@ tests:
         for k in 0..26:
             word := NAMES[usize(KW_SELF_TYPE) + k]
             assert(word.starts_with("Kw"))
+            assert(is_keyword(KW_SELF_TYPE + u8(k)))
+        assert(!is_keyword(KW_SELF_TYPE + 26))
+        assert(!is_keyword(255))
         spellings := [
             "Self", "break", "continue", "dyn", "else", "enum", "false", "fn", "for", "if", "impl",
             "in", "is", "let", "match", "mut", "pass", "pub", "return", "self", "struct", "tests",
