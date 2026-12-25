@@ -1,6 +1,6 @@
 //! Ported stages (#3389, the stage-by-stage port of #3384): a compiler
 //! stage written in hd, run in place of the Rust stage it replaces. The
-//! parser is one, and the only parser there is.
+//! parser and the resolver are the only ones there are.
 //!
 //! The driver calls a stage through a [`StageRunner`], which the client
 //! supplies (`hd_command`'s runs a release image on Wasmtime or a module on
@@ -15,24 +15,22 @@
 //! be: [`install`] runs once, before any run, and its stages' keys join
 //! the compiler's identity in every toolchain key ([`identity`]), so
 //! results a Rust stage produced are never read back as a ported one's,
-//! and the other way round. The last release built the syntax stage, and
-//! that one parses the others while this compiler builds them
+//! and the other way round. The last release built the front stage, and
+//! that one resolves the others while this compiler builds them
 //! ([`install_first`]), as a bootstrap's stage 0 builds its stage 1.
 //!
-//! `syntax` alone is a program called once per file. `resolve` is the
-//! front stage, one instance that lives for a run of the driver
-//! ([`Session`]) and holds the parser and the resolver: a unit is resolved
-//! from the trees that instance parsed, and from the interfaces it built,
-//! so neither crosses back into hd. With both selected it gives each
-//! file's syntax too, so each file is parsed once. What crosses out is
-//! what the next Rust stage reads, once: a file's columns, a unit's
+//! The front stage always runs: one instance that lives for a run of the
+//! driver ([`Session`]) and holds the parser, the resolver and the checker.
+//! A unit is resolved from the trees that instance parsed, and from the
+//! interfaces it built, so neither crosses back into hd. What crosses out
+//! is what the Rust stages after it read, once: a file's columns, a unit's
 //! interface entry and a module's items and scopes.
 //!
-//! A stage declines what it has no result for, and a Rust stage takes it
-//! where there is one ([`Ported::alone`]), so a stage can be ported, and
-//! switched on, one part at a time. Tools that parse text outside the
-//! pipeline (import hints, docs, the language server) call
-//! `hd_syntax::parse`, which runs the same stage.
+//! A stage of [`Ported`] declines what it has no result for, and its Rust
+//! version takes it, so a stage can be ported, and switched on, one part at
+//! a time. Tools that parse text outside the pipeline (import hints, docs,
+//! the language server) call `hd_syntax::parse`, which runs the front stage
+//! too.
 
 use std::fmt::Write as _;
 
@@ -43,7 +41,7 @@ use std::thread::ThreadId;
 use hd_base::Hash128;
 use hd_base::SliceSort as _;
 use hd_base::work::Counter;
-use hd_resolve::iface::Names;
+use hd_iface::iface::Names;
 use hd_syntax::columns::{Columns, Syntax};
 
 use crate::unit_stage::file_key;
@@ -51,17 +49,13 @@ use crate::unit_stage::file_key;
 pub use crate::unit_stage::UnitEntry;
 pub use hd_stages::{Front, Given, StageRunner, UnitColumns};
 
-/// A stage that can run ported.
+/// A stage that is written in hd and still has a Rust version, which takes
+/// what the hd one declines. The parser and the resolver have none: the
+/// front stage always runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Ported {
-    /// `hd_syntax`: source bytes in; token columns, and the tree's when it
-    /// parses, out.
-    Syntax,
-    /// `hd_resolve::build_unit`: a unit's modules and its dependencies'
-    /// interfaces in; the unit's interface entry out.
-    Resolve,
-    /// `hd_check::check_fn`: a unit, as the resolve stage reads it, in;
-    /// the finished TIR of the function bodies it checked out.
+    /// `hd_check::check_fn`, a job of the front stage: the finished TIR of
+    /// the function bodies it checked.
     Check,
     /// `hd_opt::cleanup`: an instance's body, or an inlined copy, in; the
     /// body its passes make out.
@@ -72,34 +66,12 @@ pub enum Ported {
 }
 
 impl Ported {
-    pub const ALL: [Ported; 5] = [
-        Ported::Syntax,
-        Ported::Resolve,
-        Ported::Check,
-        Ported::Opt,
-        Ported::Emit,
-    ];
+    pub const ALL: [Ported; 3] = [Ported::Check, Ported::Opt, Ported::Emit];
 
-    /// Whether this build leaves the stage's Rust implementation out: the
-    /// ported one then always runs.
-    #[must_use]
-    pub fn alone(self) -> bool {
-        match self {
-            Ported::Syntax => true,
-            Ported::Resolve => !cfg!(feature = "rust-resolve"),
-            // The Rust checker takes the bodies the stage leaves out.
-            Ported::Check | Ported::Opt => false,
-            // The Rust emitter takes the instances the stage refuses.
-            Ported::Emit => false,
-        }
-    }
-
-    /// The name `HD_SELFHOST` and the `selfhost/` package use.
+    /// The name `HD_SELFHOST` uses.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Ported::Syntax => "syntax",
-            Ported::Resolve => "resolve",
             Ported::Check => "check",
             Ported::Opt => "opt",
             Ported::Emit => "emit",
@@ -114,8 +86,6 @@ impl Ported {
 
 struct Installed {
     runner: Arc<dyn StageRunner>,
-    syntax: bool,
-    resolve: bool,
     check: bool,
     opt: bool,
     emit: bool,
@@ -127,25 +97,29 @@ static INSTALLED: OnceLock<Installed> = OnceLock::new();
 /// What runs until [`INSTALLED`] is set ([`install_first`]).
 static FIRST: OnceLock<Installed> = OnceLock::new();
 
-/// Selects `stages` for the rest of the process, each with the key of its
-/// build (its image's input hash), run by `runner`. Refused when stages
-/// are already installed.
-pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Result<(), String> {
+/// Runs the front stage of key `front` for the rest of the process, and
+/// `stages`, each with the key of its build (its image's input hash), by
+/// `runner`. Refused when stages are already installed.
+pub fn install(
+    runner: Arc<dyn StageRunner>,
+    front: Hash128,
+    stages: &[(Ported, Hash128)],
+) -> Result<(), String> {
     INSTALLED
-        .set(installs(runner, stages))
+        .set(installs(runner, front, stages))
         .map_err(|_| "ported stages are already selected for this process".to_owned())?;
     install_syntax();
     Ok(())
 }
 
-/// Runs the syntax stage of key `syntax` until [`install`]: it parses the
-/// programs of the other stages that `hd` builds, and each one's key holds
-/// this one's ([`identity`]).
+/// Runs the front stage of key `front` until [`install`]: it parses and
+/// resolves the programs of the other stages that `hd` builds, and each
+/// one's key holds this one's ([`identity`]).
 ///
 /// # Errors
 /// Stages are already selected.
-pub fn install_first(runner: Arc<dyn StageRunner>, syntax: Hash128) -> Result<(), String> {
-    let first = installs(runner, &[(Ported::Syntax, syntax)]);
+pub fn install_first(runner: Arc<dyn StageRunner>, front: Hash128) -> Result<(), String> {
+    let first = installs(runner, front, &[]);
     if INSTALLED.get().is_some() || FIRST.set(first).is_err() {
         return Err("ported stages are already selected for this process".to_owned());
     }
@@ -153,27 +127,28 @@ pub fn install_first(runner: Arc<dyn StageRunner>, syntax: Hash128) -> Result<()
     Ok(())
 }
 
-fn installs(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Installed {
-    let identity = stages
-        .iter()
-        .fold(String::from("selfhost"), |mut id, (stage, key)| {
-            let _ = write!(id, " {}={:032x}", stage.name(), key.0);
-            id
-        });
+fn installs(
+    runner: Arc<dyn StageRunner>,
+    front: Hash128,
+    stages: &[(Ported, Hash128)],
+) -> Installed {
+    let mut identity = format!("selfhost front={:032x}", front.0);
+    for (stage, key) in stages {
+        let _ = write!(identity, " {}={:032x}", stage.name(), key.0);
+    }
+    let selected = |stage| stages.iter().any(|(s, _)| *s == stage);
     Installed {
         runner,
-        syntax: stages.iter().any(|(s, _)| *s == Ported::Syntax),
-        resolve: stages.iter().any(|(s, _)| *s == Ported::Resolve),
-        check: stages.iter().any(|(s, _)| *s == Ported::Check),
-        opt: stages.iter().any(|(s, _)| *s == Ported::Opt),
-        emit: stages.iter().any(|(s, _)| *s == Ported::Emit),
+        check: selected(Ported::Check),
+        opt: selected(Ported::Opt),
+        emit: selected(Ported::Emit),
         identity,
     }
 }
 
 /// The stages this process runs. A test build, whose tests call the driver
-/// with nothing selected, takes the embedded syntax stage on one Node
-/// process: `node` on PATH, started by the first file.
+/// with nothing selected, takes the embedded front stage on Node
+/// processes: `node` on PATH, started by the first file.
 fn installed() -> Option<&'static Installed> {
     if let Some(installed) = INSTALLED.get() {
         return Some(installed);
@@ -181,8 +156,8 @@ fn installed() -> Option<&'static Installed> {
     #[cfg(feature = "testing")]
     FIRST.get_or_init(|| {
         hd_stages::testing::install_parser();
-        let (runner, key) = hd_stages::testing::embedded();
-        installs(Arc::clone(runner) as _, &[(Ported::Syntax, *key)])
+        let (runner, key) = hd_stages::testing::front();
+        installs(Arc::clone(runner) as _, *key, &[])
     });
     FIRST.get()
 }
@@ -215,11 +190,11 @@ pub(crate) struct Session {
 impl Session {
     fn run(
         &self,
-        installed: &Installed,
         job: Vec<u8>,
         given: Given,
         serve: &mut dyn FnMut(&str) -> Vec<u8>,
     ) -> Result<Given, String> {
+        let installed = installed().ok_or("it is not installed")?;
         let here = std::thread::current().id();
         let serving = || self.serving.lock().unwrap_or_else(PoisonError::into_inner);
         if *serving() == Some(here) {
@@ -233,55 +208,40 @@ impl Session {
         *serving() = Some(here);
         let ran = front.run(job, given, serve);
         *serving() = None;
-        hd_base::work::add(Counter::StageCalls, u64::from(ran.is_ok()));
+        hd_base::work::add(Counter::StageJobs, u64::from(ran.is_ok()));
         ran
     }
 
-    /// The syntax of module text `text`, of file `path`. The front stage
-    /// gives it when it runs, and keeps the parse for the unit's
-    /// resolution; else the syntax stage does. `HD_WORK`'s `stage_calls`
-    /// counts the calls, `stage_parses` the files parsed, and
-    /// `stage_declined` those declined.
+    /// The syntax of module text `text`, of file `path`, whose parse the
+    /// front stage keeps for the unit's resolution. `HD_WORK`'s
+    /// `stage_jobs` counts the stage's jobs, and `stage_parses` the files
+    /// parsed.
     ///
     /// # Errors
-    /// A stage that is not installed, fails, declines the file (it gives no
-    /// column), or gives columns that do not make a syntax, is a compiler
-    /// bug: the caller records the stop at [`Stage::Parse`] (`report_stop`).
+    /// A stage that is not installed, fails, or gives columns that do not
+    /// make a syntax, is a compiler bug: the caller records the stop at
+    /// [`Stage::Parse`] (`report_stop`).
     pub(crate) fn syntax(&self, text: &Arc<str>, path: &str) -> Result<Syntax, NotImplemented> {
-        let none = |why| no_result(Ported::Syntax, Stage::Parse, path, why);
-        let installed = (installed().filter(|i| i.syntax)).ok_or_else(|| none(NOT_INSTALLED))?;
-        let ported = if installed.resolve {
-            let job = format!("syntax {}", file_key(text)).into_bytes();
-            let given = Given::Syntax(Box::new(Columns::new(text.as_bytes())));
-            self.run(installed, job, given, &mut |_| source(text))
-                .and_then(|given| match given {
-                    Given::Syntax(columns) => columns.finish().map_err(|e| e.0),
-                    // ruled out: a job's columns stay the kind it was given.
-                    Given::Unit(_) => Err("a file's job gave a unit".to_owned()),
-                })
-        } else {
-            let ran = installed.runner.syntax(text);
-            hd_base::work::add(Counter::StageCalls, u64::from(ran.is_ok()));
-            hd_base::work::add(Counter::StageParses, u64::from(ran.is_ok()));
-            ran
-        };
-        let ported = ported.map_err(|why| {
-            NotImplemented::bug(
-                Stage::Parse,
-                format!("the ported `syntax` stage failed on {path}: {why}"),
-            )
-        })?;
-        ported.ok_or_else(|| {
-            hd_base::work::add(Counter::StageDeclined, 1);
-            none(DECLINED)
-        })
+        let job = format!("syntax {}", file_key(text)).into_bytes();
+        let given = Given::Syntax(Box::new(Columns::new(text.as_bytes())));
+        self.run(job, given, &mut |_| source(text))
+            .and_then(|given| match given {
+                Given::Syntax(columns) => columns.finish().map_err(|e| e.0),
+                // ruled out: a job's columns stay the kind it was given.
+                Given::Unit(_) => Err("a file's job gave a unit".to_owned()),
+            })
+            .and_then(|syntax| syntax.ok_or_else(|| NOTHING.to_owned()))
+            .map_err(|why| {
+                NotImplemented::bug(
+                    Stage::Parse,
+                    format!("the front stage failed on {path}: {why}"),
+                )
+            })
     }
 
-    /// The front stage's columns for the unit at `path`, or `None` when it
-    /// is not selected or declines the unit, which the Rust stage then
-    /// resolves; `HD_WORK` counts both as for [`Self::syntax`]. `bundle`
-    /// makes the unit's job, and `serve` answers its requests. The second
-    /// part is std's import index, when a hint made the stage build it.
+    /// The front stage's columns for the unit at `path`. `bundle` makes the
+    /// unit's job, and `serve` answers its requests. The last column is
+    /// std's import index, when a hint made the stage build it.
     ///
     /// # Errors
     /// As [`Self::syntax`]'s.
@@ -290,46 +250,22 @@ impl Session {
         path: &str,
         bundle: impl FnOnce() -> Vec<u8>,
         serve: &mut dyn FnMut(&str) -> Vec<u8>,
-    ) -> Result<(Option<UnitColumns>, Option<Vec<u8>>), NotImplemented> {
-        let rust = |why| {
-            if Ported::Resolve.alone() {
-                return Err(no_result(Ported::Resolve, Stage::UnitIface, path, why));
-            }
-            Ok(None)
-        };
-        let Some(installed) = installed().filter(|i| i.resolve) else {
-            return rust(NOT_INSTALLED).map(|none| (none, None));
-        };
-        let mut columns = match self.run(installed, bundle(), Given::Unit(Box::default()), serve) {
-            Ok(Given::Unit(columns)) => *columns,
-            Ok(Given::Syntax(_)) => return Err(resolve_bug(path, "a unit's job gave a file")),
-            Err(why) => return Err(resolve_bug(path, &why)),
-        };
-        let [.., hints] = &mut columns;
-        let hints = hints.take();
-        let given = crate::unit_stage::given(columns);
-        // A job for the index alone gives no other column.
-        if given.is_none() && hints.is_some() {
-            return Ok((None, hints));
-        }
-        hd_base::work::add(Counter::StageDeclined, u64::from(given.is_none()));
-        given
-            .map_or_else(|| rust(DECLINED), |given| Ok(Some(given)))
-            .map(|given| (given, hints))
+    ) -> Result<UnitColumns, NotImplemented> {
+        let ran = self.run(bundle(), Given::Unit(Box::default()), serve);
+        ran.and_then(|given| match given {
+            Given::Unit(columns) if columns.iter().any(Option::is_some) => Ok(*columns),
+            Given::Unit(_) => Err(NOTHING.to_owned()),
+            // ruled out: a job's columns stay the kind it was given.
+            Given::Syntax(_) => Err("a unit's job gave a file".to_owned()),
+        })
+        .map_err(|why| resolve_bug(path, &why))
     }
 
-    /// Whether the front stage runs.
-    #[cfg(feature = "rust-resolve")]
-    pub(crate) fn resolves() -> bool {
-        installed().is_some_and(|i| i.resolve)
-    }
-
-    /// The bodies the ported check stage gives of the unit at `path`, one
-    /// table for each of its `modules` modules, or `None` when no such stage
-    /// is selected. The front stage gives them when it runs, from the build
-    /// it holds of the unit; else an instance of the check stage does. The
-    /// Rust checker takes every body a table leaves out; `HD_WORK`'s
-    /// `stage_bodies` counts those the stage gave.
+    /// The bodies the ported checker gives of the unit at `path`, one
+    /// table for each of its `modules` modules, or `None` when it is not
+    /// selected. The front stage makes them from the build it holds of the
+    /// unit. The Rust checker takes every body a table leaves out;
+    /// `HD_WORK`'s `stage_bodies` counts those the stage gave.
     ///
     /// # Errors
     /// As [`Self::syntax`]'s.
@@ -341,23 +277,15 @@ impl Session {
         bundle: impl FnOnce() -> Vec<u8>,
         serve: &mut dyn FnMut(&str) -> Vec<u8>,
     ) -> Result<Option<Vec<hd_check::ported::Ported>>, NotImplemented> {
-        let Some(installed) = installed().filter(|i| i.check) else {
+        if !installed().is_some_and(|i| i.check) {
             return Ok(None);
-        };
-        let columns = Given::Unit(Box::default());
-        let ran = if installed.resolve {
-            self.run(installed, bundle(), columns, serve)
-        } else {
-            let stage = installed.runner.check();
-            let ran = stage.and_then(|mut stage| stage.run(bundle(), columns, serve));
-            hd_base::work::add(Counter::StageCalls, u64::from(ran.is_ok()));
-            ran
-        };
+        }
+        let ran = self.run(bundle(), Given::Unit(Box::default()), serve);
         let given = ran
             .and_then(|given| match given {
                 Given::Unit(columns) => {
                     let [bodies, ..] = *columns;
-                    bodies.ok_or_else(|| "the stage gave no column 1".to_owned())
+                    bodies.ok_or_else(|| NOTHING.to_owned())
                 }
                 // ruled out: a job's columns stay the kind it was given.
                 Given::Syntax(_) => Err("a unit's job gave a file".to_owned()),
@@ -369,26 +297,14 @@ impl Session {
         given.map(Some).map_err(|why| {
             NotImplemented::bug(
                 Stage::Body,
-                format!("the ported `check` stage failed on unit {path}: {why}"),
+                format!("the front stage failed on the bodies of unit {path}: {why}"),
             )
         })
     }
 }
 
-const NOT_INSTALLED: &str = "it is not installed";
-const DECLINED: &str = "it declined it";
-
-/// The stop of a build that leaves `stage`'s Rust implementation out, when
-/// the ported one has no result for `path`: nothing stands in for it.
-fn no_result(stage: Ported, at: Stage, path: &str, why: &str) -> NotImplemented {
-    let name = stage.name();
-    NotImplemented::bug(
-        at,
-        format!(
-            "the ported `{name}` stage has no result for {path}: {why}, and this build has no Rust `{name}` stage"
-        ),
-    )
-}
+/// Why a job that gave no column failed.
+const NOTHING: &str = "it gave nothing";
 
 /// Gives `hd_syntax` the parser and the lexer its callers use.
 fn install_syntax() {
@@ -417,11 +333,11 @@ pub(crate) fn source(text: &str) -> Vec<u8> {
     text.as_bytes().to_vec()
 }
 
-/// The stop of a resolve stage that failed on the unit at `path`.
+/// The stop of a front stage that failed on the unit at `path`.
 pub(crate) fn resolve_bug(path: &str, why: &str) -> NotImplemented {
     NotImplemented::bug(
         Stage::UnitIface,
-        format!("the ported `resolve` stage failed on unit {path}: {why}"),
+        format!("the front stage failed on unit {path}: {why}"),
     )
 }
 

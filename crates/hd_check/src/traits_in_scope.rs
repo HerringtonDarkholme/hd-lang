@@ -11,21 +11,21 @@
 //! Local extents nest or are disjoint (each runs from a declaration to the
 //! end of its suite), so the local traits of one method name form a forest:
 //! the innermost extent holding a byte is one binary search
-//! ([`hd_resolve::Innermost`]), and the others holding it are its
+//! ([`hd_iface::Innermost`]), and the others holding it are its
 //! ancestors.
 
 use std::sync::{Arc, Mutex, OnceLock};
 
 use hd_base::SliceSort as _;
 use hd_base::{DefId, HashMap, HashSet, Symbol};
-use hd_resolve::{BindingKind, HeadKind, ItemData, Locals, Lookup, ModuleScope};
+use hd_iface::{BindingKind, HeadKind, ItemData, Locals, Lookup, ModuleScope};
 
 /// The local traits declaring one method name.
 struct LocalDeclarers {
     /// (trait, method, start, end, the nearest enclosing entry), sorted by
     /// start.
     traits: Vec<(DefId, DefId, u32, u32, usize)>,
-    innermost: hd_resolve::Innermost,
+    innermost: hd_iface::Innermost,
 }
 
 const NO_PARENT: usize = usize::MAX;
@@ -49,7 +49,7 @@ impl LocalDeclarers {
             .enumerate()
             .map(|(i, &(_, _, lo, hi, _))| (i, lo, hi))
             .collect();
-        let innermost = hd_resolve::Innermost::new(&extents);
+        let innermost = hd_iface::Innermost::new(&extents);
         LocalDeclarers { traits, innermost }
     }
 

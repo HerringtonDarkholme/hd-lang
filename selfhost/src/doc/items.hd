@@ -511,7 +511,7 @@ impl Reader:
             return .None
         self.name(kids[0])
 
-## `callee_of` (`hd_resolve::facts`): expression `e` without its call and
+## `callee_of` (`hd_iface::facts`): expression `e` without its call and
 ## type-argument wrappers.
 pub fn callee_of(src: &Src, e: usize) -> usize?:
     let callee = e

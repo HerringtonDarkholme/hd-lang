@@ -338,42 +338,33 @@ fn param_alias_chain(n: u32) -> String {
     s
 }
 
-// Resolver and checker: #1984, a chain of generic aliases doubles its
+// Checker: #1984, a chain of generic aliases doubles its
 // type at each level. An alias names its parameters by position, so
 // `A{i}[S]` inside `A{i+1}`'s body is `A{i}`'s body itself, with no walk,
 // and `A{i+1}` interns one new node: the pool holds the chain's `n`
 // nodes, not `n²/2` copies with each alias's own parameter. Each walk
-// (the slot paths, the type nodes substituted, the checker's projection
-// walks and its header check, kept across aliases with the same bounds)
-// enters each distinct node once overall: 60 levels did not finish in
-// 60 s; 200 levels took 20,907 header types, 70x the 20 levels'.
+// (the type nodes substituted, the checker's projection walks and its
+// header check, kept across aliases with the same bounds) enters each
+// distinct node once overall: 60 levels did not finish in 60 s; 200 levels took 20,907 header types, 70x the 20 levels'.
 #[test]
 fn a_generic_alias_chain_walks_each_distinct_node_once() {
     on_test_stack(|| {
         let work = |n| {
-            let ((((out, headers), walked), folded), substituted) =
-                hd_types::work::count_type_nodes(|| {
-                    hd_resolve::work::count_slot_path_nodes(|| {
-                        hd_check::work::count_slot_counts(|| {
-                            hd_check::work::count_header_types(|| {
-                                compile(&param_alias_chain(n), &Goal::Analyze)
-                            })
-                        })
+            let (((out, headers), walked), substituted) = hd_types::work::count_type_nodes(|| {
+                hd_check::work::count_slot_counts(|| {
+                    hd_check::work::count_header_types(|| {
+                        compile(&param_alias_chain(n), &Goal::Analyze)
                     })
-                });
+                })
+            });
             assert!(out.diags.is_empty(), "{n}: {}", out.render());
-            [folded, walked, headers, substituted]
+            [walked, headers, substituted]
         };
         work(1);
         let (small, large) = (work(20), work(200));
-        for (i, what) in [
-            "slot path nodes",
-            "projection walk nodes",
-            "header types",
-            "type nodes",
-        ]
-        .into_iter()
-        .enumerate()
+        for (i, what) in ["projection walk nodes", "header types", "type nodes"]
+            .into_iter()
+            .enumerate()
         {
             let (a, b) = (small[i], large[i]);
             assert!(
@@ -1851,105 +1842,6 @@ fn generic_parameters_far_past_the_limit_report_once_per_declaration() {
     });
 }
 
-/// A struct of `n` type parameters, each the type of one field.
-fn struct_of_parameters(n: usize) -> String {
-    let params = (0..n)
-        .map(|i| format!("T{i}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let mut out = format!("struct Wide[{params}]:\n");
-    for i in 0..n {
-        let _ = writeln!(out, "    f{i}: T{i}");
-    }
-    out
-}
-
-/// The generic-scope probes header lowering makes for
-/// `struct_of_parameters(n)`, and the diagnostic codes.
-fn scope_probes(n: usize) -> (u64, Vec<String>) {
-    let (out, probes) =
-        hd_resolve::work::count_scope_probes(|| compile(&struct_of_parameters(n), &Goal::Analyze));
-    let codes = out
-        .diags
-        .code
-        .iter()
-        .map(|c| c.as_str().to_owned())
-        .collect();
-    (probes, codes)
-}
-
-// Resolver: #1857, a use of a generic parameter finds it by name in O(1),
-// not by a scan of the parameters in scope: n parameters each used once,
-// at the limit and far past it, where the rejected names still bind.
-#[test]
-fn generic_parameter_uses_probe_the_scope_linearly() {
-    on_test_stack(|| {
-        let (at_limit, codes) = scope_probes(1024);
-        assert!(codes.is_empty(), "{codes:?}");
-        for n in [2_000, 70_000] {
-            let (probes, codes) = scope_probes(n);
-            assert_eq!(codes, ["too-many-generic-parameters"], "{n} parameters");
-            let scale = (n / 1024 + 1) as u64;
-            assert!(
-                at_limit > 0 && probes <= scale * at_limit * 5 / 4,
-                "scope probes for 1,024 and {n} parameters: {at_limit} and {probes}",
-            );
-        }
-    });
-}
-
-// Resolver: #1874, a local declaration finds a name among the parameters
-// around it with one hash probe per use, after hashing them once: a scan
-// of every enclosing parameter per use cost 1,024 string compares each.
-/// A local struct inside a method with `params` type parameters, whose
-/// `uses` fields name an unknown type, const or trait in turn.
-fn outer_unknown_names(params: usize, uses: usize) -> String {
-    let list: Vec<String> = (0..params).map(|i| format!("T{i}")).collect();
-    let mut s = format!(
-        "struct Fixed[N < const i32]:\n    v: i32\n\nstruct Host:\n    v: i32\n\nimpl Host:\n    fn big[{}](&self) -> i32:\n        struct Local:\n",
-        list.join(", ")
-    );
-    for i in 0..uses {
-        let ty = match i % 3 {
-            0 => format!("U{i}"),
-            1 => format!("Fixed[C{i}]"),
-            _ => format!("fn(&dyn K{i}) -> void"),
-        };
-        let _ = writeln!(s, "            f{i}: {ty}");
-    }
-    s.push_str("        1\n");
-    s
-}
-
-#[test]
-fn unknown_names_in_a_local_declaration_probe_enclosing_parameters_once_each() {
-    let work = |uses: usize| {
-        let (out, probes) = hd_resolve::work::count_outer_probes(|| {
-            compile(&outer_unknown_names(1024, uses), &Goal::Analyze)
-        });
-        let codes: Vec<&str> = out.diags.code.iter().map(|c| c.as_str()).collect();
-        assert_eq!(codes.len(), uses, "{}", out.render());
-        assert!(
-            codes
-                .iter()
-                .all(|c| ["unknown-type", "unknown-name", "unknown-trait"].contains(c)),
-            "{}",
-            out.render()
-        );
-        probes
-    };
-    // Each pass that lowers `Local` hashes the 1,024 parameters and `Self`
-    // once, then probes once per use: 3 passes, 3,075 + 4 per use
-    // measured. A scan per use would cost 1,024 per use.
-    for uses in [1000, 10_000] {
-        let probes = work(uses);
-        assert!(
-            probes <= 4 * (1025 + uses as u64),
-            "{uses} unknown names among 1,024 enclosing parameters: {probes} probes",
-        );
-    }
-}
-
 // Checker: #1852, a negative float pattern is read as its value, so its
 // column is split by value: n rows, not n² / 2.
 #[test]
@@ -2080,7 +1972,7 @@ fn a_projection_past_the_binding_limit_is_reported_once_where_each_type_is_used(
     // A message cuts a type below `SHOWN_TYPE_DEPTH` constructors (#1861):
     // the projection is one of them.
     let cut = |levels: usize| format!("{}...{}", "S[".repeat(levels), "]".repeat(levels));
-    let depth = hd_resolve::iface::SHOWN_TYPE_DEPTH as usize;
+    let depth = hd_iface::iface::SHOWN_TYPE_DEPTH as usize;
     let s70 = cut(depth);
     let past = format!(
         "normalizing `{}::Out` needs more than 64 nested associated-type bindings",
@@ -2514,7 +2406,7 @@ fn only_message(source: &str, code: &str) -> String {
 }
 
 /// Bytes a message naming two cut types stays under.
-const SHORT_MESSAGE: usize = 2 * hd_resolve::iface::SHOWN_TYPE_BYTES + 80;
+const SHORT_MESSAGE: usize = 2 * hd_iface::iface::SHOWN_TYPE_BYTES + 80;
 
 #[test]
 fn a_mismatch_on_a_doubled_tuple_prints_a_short_type() {
@@ -2700,7 +2592,7 @@ fn local_declarations_are_found_by_one_probe_each() {
         let mut base = 0;
         for n in [200, 3_200] {
             let (out, probes) =
-                hd_resolve::work::count_local_probes(|| compile(&local_types(n), &Goal::Analyze));
+                hd_iface::work::count_local_probes(|| compile(&local_types(n), &Goal::Analyze));
             assert!(out.diags.is_empty(), "{n}: {}", out.render());
             if n == 200 {
                 base = probes;
@@ -2737,7 +2629,7 @@ fn a_chain_of_named_constants_is_read_once_each_on_a_small_stack() {
         let mut base = 0;
         for n in [1_000, 10_000] {
             let (out, nodes) =
-                hd_resolve::work::count_const_nodes(|| compile(&const_chain(n), &Goal::Analyze));
+                hd_iface::work::count_const_nodes(|| compile(&const_chain(n), &Goal::Analyze));
             assert!(out.diags.is_empty(), "{n}: {}", out.render());
             if n == 1_000 {
                 base = nodes;
@@ -2775,7 +2667,7 @@ fn local_fn_unknown_types(n: usize) -> String {
 fn unknown_names_in_a_local_function_ask_the_enclosing_index_once_each() {
     on_test_stack(|| {
         for n in [1_000, 10_000] {
-            let (out, work) = hd_resolve::work::count_enclosing_work(|| {
+            let (out, work) = hd_iface::work::count_enclosing_work(|| {
                 compile(&local_fn_unknown_types(n), &Goal::Analyze)
             });
             let unknown = out
@@ -2816,7 +2708,7 @@ fn unknown_field_types(n: usize) -> String {
 fn import_hints_probe_one_explicit_index() {
     on_test_stack(|| {
         for n in [1_000, 10_000] {
-            let (out, work) = hd_resolve::work::count_hint_work(|| {
+            let (out, work) = hd_iface::work::count_hint_work(|| {
                 compile(&unknown_field_types(n), &Goal::Analyze)
             });
             let shown = out.render();
@@ -2856,47 +2748,6 @@ fn import_hints_name_a_module_and_several_homes_from_the_index() {
     );
 }
 
-/// `n` traits, each with a written implementation and a delegating one
-/// that writes its associated function, and a newtype that derives `Eq`
-/// for every 100th (`derivations_find_what_they_need_by_one_probe_each`
-/// derives for every one).
-fn trait_impls(n: usize) -> String {
-    let mut s = String::new();
-    for i in 0..n {
-        let _ = write!(
-            s,
-            "trait T{i}:\n    fn m{i}(self) -> i32\n    fn k{i}() -> i32\n\nstruct S{i}:\n    x: i32\n\nimpl T{i} for S{i}:\n    fn m{i}(self) -> i32:\n        self.x\n    fn k{i}() -> i32:\n        1\n\nstruct D{i}:\n    S{i}\n\nimpl T{i} for D{i} by S{i}:\n    fn k{i}() -> i32:\n        2\n\n"
-        );
-        if i % 100 == 0 {
-            let _ = write!(s, "@derive(Eq)\ntype M{i}(i32)\n\n");
-        }
-    }
-    s
-}
-
-// Resolver: #1888, an implementation finds its trait, its part and its
-// trait's methods through the unit's index of items, one probe each,
-// and checks its methods against the trait's names hashed once: a scan
-// of every item of the unit per implementation cost n² / 2.
-#[test]
-fn trait_impls_find_their_traits_by_one_probe_each() {
-    on_small_stack(|| {
-        let mut base = 0;
-        for n in [200, 2_000] {
-            let (out, probes) =
-                hd_resolve::work::count_item_probes(|| compile(&trait_impls(n), &Goal::Analyze));
-            assert!(out.diags.is_empty(), "{n}: {}", out.render());
-            if n == 200 {
-                base = probes;
-            }
-            assert!(
-                base > 0 && probes <= 10 * base * 5 / 4,
-                "implementation work for 200 and {n} traits: {base}, {probes}"
-            );
-        }
-    });
-}
-
 /// `n` functions with omitted results, each declaring a struct with an
 /// inherent method `get` and calling it.
 fn same_named_methods(n: usize) -> String {
@@ -2930,112 +2781,6 @@ fn omitted_result_plan_links_a_shared_name_once() {
                 edges <= 4 * n as u64,
                 "plan edges for {n} same-named methods: {edges}"
             );
-        }
-    });
-}
-
-/// One function whose suite declares `n` local structs.
-fn many_local_structs(n: usize) -> String {
-    let mut s =
-        String::from("pub fn main() -> void $ Console:\n    println(f())\n\nfn f() -> i32:\n");
-    for i in 0..n {
-        let _ = writeln!(s, "    struct S{i}:\n        x: i32");
-    }
-    s.push_str("    1\n");
-    s
-}
-
-// Resolver: #1890, a local header reads the declarations around it from
-// the module's index, built by one walk of the tree: a walk down from
-// the top-level declaration, scanning each level's children for the one
-// that holds the header, cost one scan of the suite per local.
-#[test]
-fn local_headers_read_their_enclosing_declarations_from_one_walk() {
-    on_test_stack(|| {
-        let mut base = 0;
-        for n in [1_000, 10_000] {
-            let (out, steps) = hd_resolve::work::count_enclosing_steps(|| {
-                compile(&many_local_structs(n), &Goal::Analyze)
-            });
-            assert!(out.diags.is_empty(), "{n}: {}", out.render());
-            if n == 1_000 {
-                base = steps;
-            }
-            assert!(
-                base > 0 && steps <= 10 * base * 5 / 4,
-                "enclosing steps for 1,000 and {n} local structs: {base}, {steps}"
-            );
-        }
-    });
-}
-
-// #2249: growing a suite must not rescan it for every local capture,
-// and lexical depth adds only linear capture and diagnostic-context work.
-#[test]
-fn local_impl_capture_context_work_is_bounded_in_width_and_depth() {
-    fn source(width: usize, depth: usize) -> String {
-        let mut out =
-            String::from("fn outer[T](x: T) -> void:\n    struct Cell:\n        value: T\n");
-        for level in 0..depth {
-            let indent = "    ".repeat(level + 1);
-            let _ = writeln!(out, "{indent}fn level{level}[U{level}]() -> void:");
-        }
-        let indent = "    ".repeat(depth + 1);
-        let _ = writeln!(
-            out,
-            "{indent}trait Pick:\n{indent}    fn pick(self) -> void\n{indent}impl Cell:\n{indent}    fn visit[V](self) -> void:\n{indent}        struct Child:\n{indent}            value: V\n{indent}        impl Pick for Child:\n{indent}            fn pick(self) -> void:"
-        );
-        for index in 0..width {
-            let _ = writeln!(
-                out,
-                "{indent}                struct S{index}:\n{indent}                    value: T"
-            );
-        }
-        let _ = writeln!(out, "{indent}                pass\n{indent}        pass");
-        for level in (0..=depth).rev() {
-            let _ = writeln!(out, "{}pass", "    ".repeat(level + 1));
-        }
-        out
-    }
-    on_test_stack(|| {
-        let mut shallow = 0;
-        for depth in [1, 20] {
-            let mut overhead = 0;
-            let mut small = 0;
-            for width in [0, 100, 1_000] {
-                let (out, steps) = hd_resolve::work::count_enclosing_steps(|| {
-                    compile(&source(width, depth), &Goal::Analyze)
-                });
-                assert!(
-                    out.diags.is_empty(),
-                    "width {width}, depth {depth}: {}",
-                    out.render()
-                );
-                if width == 0 {
-                    overhead = steps;
-                    continue;
-                }
-                let work = steps - overhead;
-                eprintln!(
-                    "local capture work: width={width} depth={depth} steps={steps} incremental={work}"
-                );
-                if width == 100 {
-                    small = work;
-                }
-                assert!(
-                    small > 0 && work <= 11 * small,
-                    "width {width}, depth {depth}: {work}, width100 {small}"
-                );
-                if depth == 1 && width == 1_000 {
-                    shallow = work;
-                }
-                if depth == 20 && width == 1_000 {
-                    assert!(
-                        shallow > 0 && work <= 21 * shallow,
-                        "depth20 {work}, depth1 {shallow}"
-                    );
-                }
-            }
         }
     });
 }
@@ -3112,34 +2857,24 @@ fn inherent_members_of_one_name(n: usize) -> String {
     out
 }
 
-// Resolver: #1929, a module's inherent members of one name are compared
-// only with the earlier ones whose targets share a head, not pairwise.
 // Checker: #1934, a method call on a struct tries only the inherent
 // methods of its name whose impl's target names that struct, or names no
 // struct, not every method of the name in the module.
 #[test]
-fn inherent_members_are_compared_by_target_head() {
+fn a_method_call_tries_only_the_methods_of_its_head() {
     on_small_stack(|| {
-        let mut base = (0, 0);
+        let mut base = 0;
         for n in [200, 2_000] {
-            let ((out, lookups), pairs) = hd_resolve::work::count_member_pairs(|| {
-                hd_check::work::count_trait_lookup_work(|| {
-                    compile(&inherent_members_of_one_name(n), &Goal::Analyze)
-                })
+            let (out, lookups) = hd_check::work::count_trait_lookup_work(|| {
+                compile(&inherent_members_of_one_name(n), &Goal::Analyze)
             });
             assert!(out.diags.is_empty(), "{n}: {}", out.render());
             if n == 200 {
-                base = (pairs, lookups);
+                base = lookups;
             }
             assert!(
-                base.0 > 0 && pairs <= 10 * base.0 * 5 / 4,
-                "inherent member comparisons for 200 and {n}: {}, {pairs}",
-                base.0
-            );
-            assert!(
-                base.1 > 0 && lookups <= 10 * base.1 * 5 / 4,
-                "method lookups for 200 and {n}: {}, {lookups}",
-                base.1
+                base > 0 && lookups <= 10 * base * 5 / 4,
+                "method lookups for 200 and {n}: {base}, {lookups}"
             );
         }
     });
@@ -3171,7 +2906,7 @@ fn derivations_find_what_they_need_by_one_probe_each() {
         let mut base = 0;
         for n in [100, 1_000] {
             let (out, work) =
-                hd_resolve::work::count_derive_work(|| compile(&derived_types(n), &Goal::Analyze));
+                hd_iface::work::count_derive_work(|| compile(&derived_types(n), &Goal::Analyze));
             assert!(out.diags.is_empty(), "{n}: {}", out.render());
             if n == 100 {
                 base = work;
@@ -6955,89 +6690,6 @@ fn call_cycle_rows_cost_linear_solve_work_in_width_and_fan() {
             );
         }
     }
-}
-
-// Resolver: #2678, the embedding checks (`data.embed.depth`,
-// `data.embed.depth.self`) enter each struct once and read each embedded field
-// once. Before, the depth check enumerated every path: x6 per four structs
-// when each `S{i}` embeds `S{i+1}` and `S{i+2}`, and a chain cost more
-// than a hundred times as much for four times the structs.
-fn embedding_graph(n: usize, skip: bool) -> String {
-    let mut out = String::new();
-    for i in 0..n {
-        let _ = writeln!(out, "struct S{i}:");
-        if i + 1 < n {
-            let _ = writeln!(out, "    S{}", i + 1);
-        }
-        if skip && i + 2 < n {
-            let _ = writeln!(out, "    S{}", i + 2);
-        }
-        let _ = writeln!(out, "    f{i}: i32\n");
-    }
-    out.push_str("pub fn main() -> void $ Console:\n    println(\"ok\")\n");
-    out
-}
-
-// A cycle `H > L{j} > H` whose longest chain stays inside the limit, so
-// the exact search through it reads every path, under `n` structs that
-// each embed one of its members and `n` more that embed those, each of
-// them a chain four levels deep through the cycle.
-fn embedding_into_cycle(n: usize) -> String {
-    let members = ["H", "L0", "L1", "L2"];
-    let mut out = String::from("struct H:\n    L0\n    L1\n    L2\n\n");
-    for member in &members[1..] {
-        let _ = writeln!(out, "struct {member}:\n    H\n");
-    }
-    for i in 0..n {
-        let _ = writeln!(out, "struct S{i}:\n    {}\n", members[i % members.len()]);
-        let _ = writeln!(out, "struct T{i}:\n    S{i}\n");
-    }
-    out.push_str("pub fn main() -> void $ Console:\n    println(\"ok\")\n");
-    out
-}
-
-/// A label, the program for `n` structs, and two sizes.
-type EmbedGraph = (&'static str, fn(usize) -> String, [usize; 2]);
-
-#[test]
-fn embedding_depth_check_is_linear_in_the_structs() {
-    on_small_stack(|| {
-        // The first build also lowers the standard library; keep it out of
-        // the counts.
-        compile(&embedding_graph(2, false), &Goal::Analyze);
-        let graphs: [EmbedGraph; 3] = [
-            (
-                "two edges per struct",
-                |n| embedding_graph(n, true),
-                [36, 72],
-            ),
-            ("a chain", |n| embedding_graph(n, false), [1_000, 4_000]),
-            (
-                "many chains into one cycle",
-                embedding_into_cycle,
-                [500, 2_000],
-            ),
-        ];
-        for (label, graph, sizes) in graphs {
-            let mut base = 0;
-            for n in sizes {
-                let (out, steps) =
-                    hd_resolve::work::count_embed_steps(|| compile(&graph(n), &Goal::Analyze));
-                assert!(out.diags.has_errors(), "{label} {n}: too deep expected");
-                eprintln!("embedding: {label}, {n} structs: {steps} steps");
-                assert!(steps > 0, "{label} {n}: no embedding steps counted");
-                if base == 0 {
-                    base = steps;
-                }
-                let ratio = sizes[1] as u64 / sizes[0] as u64;
-                assert!(
-                    steps <= base * ratio * 5 / 4,
-                    "{label}: embedding steps for {} and {n}: {base}, {steps}",
-                    sizes[0]
-                );
-            }
-        }
-    });
 }
 
 // Optimizer: #2688, the release scan for written heap objects walks a

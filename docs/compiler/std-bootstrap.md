@@ -28,18 +28,18 @@ Both providers add the compiler's virtual `rt/entry/mod.hd` from
 
 | Origin | Names every ordinary module sees | Source |
 | --- | --- | --- |
-| `std.core` | `never`, `bool`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `usize`, `f32`, `f64`, `char`, `string`, `void`, `Any`, `AnyVal`, `AnyRef`, `Option`, `Result`, `panic`, `box` | `hd_resolve::seed` and `core/mod.hd`; `Option` and `Result` also have methods in `option.hd` and `result.hd` |
+| `std.core` | `never`, `bool`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `usize`, `f32`, `f64`, `char`, `string`, `void`, `Any`, `AnyVal`, `AnyRef`, `Option`, `Result`, `panic`, `box` | `selfhost/src/resolve/seed.hd` and `core/mod.hd`; `Option` and `Result` also have methods in `option.hd` and `result.hd` |
 | `std.collections` | `List`, `Map` | `collections/` |
 | `std.format` | `Display`, `Debug`, `debug`, `dbg` | `format.hd`; `dbg` is `@track_caller` hd over `debug_texts` |
 | `std.cmp` | `Eq`, `PartialOrd`, `Ord`, `Ordering` | `cmp.hd`; `Eq` is declared in `core/mod.hd` and re-exported; primitive impls use intrinsic methods |
 | `std.hash` | `Hash` | declared in `core/mod.hd`, re-exported by `hash.hd` |
 | `std.iter` | `Iterator`, `Iterable`, `DoubleEndedIterator`, `ExactSizeIterator` | `iter.hd` |
 | `std.console` | `Console`, `ConsoleError`, `println` | `console.hd`; `println` calls `Console.write_sync` |
-| `std.task` | `Suspend` | `hd_resolve::seed` |
+| `std.task` | `Suspend` | `selfhost/src/resolve/seed.hd` |
 | `std.ops` | `Copy`, `Clone` | `ops.hd` |
-| `std.testing` | `it`, test code only | `hd_resolve::seed` |
+| `std.testing` | `it`, test code only | `selfhost/src/resolve/seed.hd` |
 
-Built-in inherent methods use the fixed homes in `hd_resolve::known::BUILTIN_HOMES`.
+Built-in inherent methods use the fixed homes in `hd_iface::known::BUILTIN_HOMES`.
 Numeric primitives use `std.num`, and `char` and `string` use `std.text`.
 `List` and `Map` use their collection children; `Option` and `Result` use their own modules, while `bool` stays in `std.core`.
 
@@ -65,7 +65,7 @@ wins.
 
 ## Primitive Functions
 
-`hd_resolve::intrinsics::INTRINSICS` lists every `@intrinsic("key")` std
+`hd_iface::intrinsics::INTRINSICS` lists every `@intrinsic("key")` std
 may name and the signature shapes the compiler implements for it
 (`trait.impl.intrinsic.shape`); lowering reports a declaration of another
 key or shape as `invalid-intrinsic`. The emitter writes the code of most
@@ -182,7 +182,7 @@ Module loops follow the sibling-group rule. `testing.hd` and
 `testing/arbitrary.hd` are a parent and its child, so their loop is legal
 ([`module.cycle.sibling-group.siblings`](../../spec/lang/10-modules.md#r-module.cycle.sibling-group.siblings)).
 The compiler's units are module groups, not these layers
-(`crates/hd_resolve/DESIGN.md` §4.8); the table shows std's layers.
+(`crates/hd_iface/DESIGN.md` §4.8); the table shows std's layers.
 
 `std.core` declares the traits that `List` and `Map` name, which `std.ops`,
 `std.cmp` and `std.hash` re-export. It follows ordinary module imports.

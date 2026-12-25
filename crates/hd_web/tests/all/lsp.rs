@@ -10,7 +10,7 @@ const SHAPES: &str = include_str!("inputs/lsp_shapes.hd");
 /// A session with a Node process in place of the page that runs its
 /// documentation's stage.
 fn session() -> Session {
-    hd_web::stage::select(hd_stages::testing::page_documentation);
+    hd_web::stage::document_with(hd_stages::testing::documentation);
     Session::new(crate::std_fixture::std().clone())
 }
 

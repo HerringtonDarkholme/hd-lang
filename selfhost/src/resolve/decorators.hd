@@ -1,6 +1,6 @@
 ## Decorator lines: what each names, what the compiler reads of it, and
-## whether it may stand on its target, as `crates/hd_resolve/src/facts.rs`
-## and `lower/decorators.rs` (`annot.target.*`, `annot.error.form.*`).
+## whether it may stand on its target (`annot.target.*`,
+## `annot.error.form.*`).
 ##
 ## Like rustc's `check_attr` pass, the target check is one walk over a
 ## module's declarations once every header is lowered: a decorator's fact

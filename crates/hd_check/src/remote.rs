@@ -5,7 +5,7 @@
 
 use hd_base::{DefId, StageResult};
 use hd_diag::Code;
-use hd_resolve::{FnSig, ItemData, KnownItems, Lookup};
+use hd_iface::{FnSig, ItemData, KnownItems, Lookup};
 use hd_syntax::NodeRef;
 use hd_tir::ir::ReadMode;
 use hd_tir::ir::{Ref, Tag};

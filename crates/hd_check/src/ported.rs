@@ -9,7 +9,7 @@
 
 use hd_base::work::Counter;
 use hd_base::{DefId, HashMap, NodeIdx, NotImplemented, Stage, StageResult, Symbol};
-use hd_resolve::{ImplKind, ItemData};
+use hd_iface::{ImplKind, ItemData};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::Body;
 use hd_tir::ir::{Callee, ChoiceKind, PlaceRoot, Tag, VerifyError};

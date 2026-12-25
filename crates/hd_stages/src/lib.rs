@@ -25,12 +25,11 @@ pub use texts::Texts;
 /// A program of the package that runs selected stages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Program {
-    /// The syntax stage alone, an instance per file.
-    Syntax,
     /// The parser, the resolver and the checker, an instance per run.
     Front,
-    /// The check stage alone, an instance per unit.
-    Check,
+    /// The parser alone, an instance per text, which only tests run
+    /// ([`testing`]).
+    Syntax,
     /// The optimizer's stage, an instance per thread that cleans bodies.
     Opt,
     /// The emit stage, an instance per link.
@@ -63,7 +62,6 @@ impl Program {
         match self {
             Program::Syntax => "syntax",
             Program::Front => "front",
-            Program::Check => "check",
             Program::Opt => "opt",
             Program::Emit => "emit",
             Program::Format => "fmt",

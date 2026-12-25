@@ -1,8 +1,8 @@
 //! Package-owned host traits and their manifest declarations.
 use hd_base::{FileId, Span};
 use hd_diag::{Code, DiagBuf};
+use hd_iface::Src;
 use hd_project::{ModuleTable, SourceSet};
-use hd_resolve::Src;
 use hd_syntax::{NodeRef, Parse, SyntaxKind, TokenKind};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};

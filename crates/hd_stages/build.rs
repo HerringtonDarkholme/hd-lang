@@ -62,7 +62,13 @@ fn main() {
         // A copy, so a later build of the stage cannot change what this
         // crate's unchanged source embeds.
         let kept = out.join(&made);
-        std::fs::copy(&path, &kept).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let bytes = if name.starts_with("page_") {
+            without_places(&bytes)
+        } else {
+            bytes
+        };
+        std::fs::write(&kept, bytes).unwrap_or_else(|e| panic!("{}: {e}", kept.display()));
         if !texts.is_empty() {
             println!("cargo::metadata={name}_columns={}", kept.display());
             continue;
@@ -80,6 +86,34 @@ fn main() {
         "/// Every stage by its name.\npub const ALL: &[(&str, &[u8])] = &[{all}];"
     );
     std::fs::write(out.join("stages.rs"), code).expect("write stages.rs");
+}
+
+/// `module` without the custom sections that place a panic in its source,
+/// a seventh of its compressed bytes: the page's host reads neither, since
+/// `hd`'s own Node host is what prints a stage's backtrace.
+fn without_places(module: &[u8]) -> Vec<u8> {
+    let (mut kept, mut rest) = (module[..8].to_vec(), &module[8..]);
+    // The `u32` at the start of `bytes`, and what follows it.
+    let leb = |bytes: &[u8]| {
+        let len = 1 + bytes.iter().take_while(|b| **b >= 0x80).count();
+        let digits = bytes[..len].iter().rev();
+        let n = digits.fold(0, |n, b| n << 7 | usize::from(b & 0x7f));
+        (n, len)
+    };
+    while let Some((&id, after)) = rest.split_first() {
+        let (size, digits) = leb(after);
+        let (section, next) = rest.split_at(1 + digits + size);
+        let body = &section[1 + digits..];
+        let named = |name: &str| {
+            let (len, digits) = leb(body);
+            id == 0 && body[digits..][..len] == *name.as_bytes()
+        };
+        if !named("hd.lines") && !named("hd.positions") {
+            kept.extend_from_slice(section);
+        }
+        rest = next;
+    }
+    kept
 }
 
 fn watch(path: &Path) {

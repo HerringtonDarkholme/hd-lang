@@ -4597,7 +4597,7 @@ impl Em<'_, '_, '_> {
             // The list's count goes to the helper, which takes over an
             // unshared buffer: the moved-in argument's, else one of its own.
             // ruled out: another form. Lowering checks each std declaration
-            // against the intrinsic table (`hd_resolve::intrinsics`), whose
+            // against the intrinsic table (`hd_iface::intrinsics`), whose
             // three `string_from_bytes` shapes differ in arity: `(List)`,
             // `(Buffer, usize)` and `(string, usize, usize)`.
             "string_from_bytes" if args.len() == 3 => {
@@ -4757,7 +4757,7 @@ impl Em<'_, '_, '_> {
             "mem_atomic_wait_u32" => I::MemoryAtomicWait32(mem(HEAP, 0, 2)),
             "mem_atomic_notify" => I::MemoryAtomicNotify(mem(HEAP, 0, 2)),
             // ruled out: any other key. The intrinsic table
-            // (`hd_resolve::intrinsics`) has no `mem_` key but the ones above.
+            // (`hd_iface::intrinsics`) has no `mem_` key but the ones above.
             _ => I::I64Store(mem(HEAP, 0, 3)),
         };
         for a in args {

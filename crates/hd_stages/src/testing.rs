@@ -1,6 +1,7 @@
 //! The embedded stages in a test process, each in a Node process, `node` on
 //! PATH, which its first job starts: the syntax stage, for
-//! `hd_syntax::parse` and for the driver (`hd_driver::selfhost`), the host
+//! `hd_syntax::parse`, the front stage, for the driver
+//! (`hd_driver::selfhost`), the host
 //! bindings' generators, and the ABI model's program.
 //!
 //! cost: one start of Node in a test process that parses; per text one
@@ -18,27 +19,37 @@ use crate::host_abi::{HostAbi, answer, block, number};
 use crate::node::{NodeStages, publish};
 use crate::{Given, Program, StageRunner as _, Texts};
 
-/// The runner of the embedded stage, and the stage's key.
+/// The runner of the embedded front stage, and the stage's key.
 ///
 /// # Panics
 /// The stage's file cannot be written.
 #[must_use]
-pub fn embedded() -> &'static (Arc<NodeStages>, Hash128) {
+pub fn front() -> &'static (Arc<NodeStages>, Hash128) {
     static STAGE: OnceLock<(Arc<NodeStages>, Hash128)> = OnceLock::new();
-    STAGE.get_or_init(|| start().unwrap_or_else(|why| panic!("{why}")))
+    STAGE.get_or_init(|| {
+        let front = runner(Program::Front, crate::FRONT);
+        front.map_or_else(
+            |why| panic!("{why}"),
+            |(stages, key)| (Arc::new(stages), key),
+        )
+    })
 }
 
-fn start() -> Result<(Arc<NodeStages>, Hash128), String> {
-    let wasm = crate::SYNTAX;
-    let key = hd_base::hash128(wasm);
-    let (module, dir) = written("syntax", wasm)?;
+/// The runner of the embedded parser and of the lexer of short texts.
+fn texts() -> &'static NodeStages {
+    static STAGE: OnceLock<NodeStages> = OnceLock::new();
+    STAGE.get_or_init(|| start_texts().unwrap_or_else(|why| panic!("{why}")))
+}
+
+fn start_texts() -> Result<NodeStages, String> {
+    let (module, dir) = written("syntax", crate::SYNTAX)?;
     let (lexer, _) = written("lex", crate::LEX)?;
     let modules = [
         (Program::Syntax, module.as_path()),
         (Program::Lex, lexer.as_path()),
     ];
-    let stages = NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ());
-    Ok((Arc::new(stages), key))
+    let node = OsStr::new("node");
+    Ok(NodeStages::new(&modules, &dir, node, |_| ()))
 }
 
 /// A runner of the embedded `module` of `program`, and the module's key.
@@ -54,7 +65,7 @@ fn runner(program: Program, module: &[u8]) -> Result<(NodeStages, Hash128), Stri
 /// their own.
 ///
 /// # Panics
-/// As [`embedded`].
+/// As [`front`].
 #[must_use]
 pub fn host_abi() -> HostAbi {
     static STAGE: OnceLock<NodeStages> = OnceLock::new();
@@ -77,7 +88,7 @@ fn start_on(program: Program, module: &[u8]) -> NodeStages {
 /// The host call table does not fit the sources.
 ///
 /// # Panics
-/// As [`embedded`], or the program gives something else.
+/// As [`front`], or the program gives something else.
 pub fn abi_model(sources: &[(String, String)]) -> Result<Vec<(String, String)>, String> {
     let mut job = Vec::new();
     number(&mut job, sources.len());
@@ -134,21 +145,6 @@ pub fn documentation(job: Vec<u8>) -> Result<Vec<u8>, String> {
     }
 }
 
-/// The documentation's answer to `job` as a page gives it
-/// (`stageAnswer` of `compiler-host.ts`), for the web compiler's native
-/// tests. The stage is `doc`, which answers all that `page_doc` does.
-#[must_use]
-pub fn page_documentation(_page_doc: &[u8], job: &[u8]) -> Vec<u8> {
-    match documentation(job.to_vec()) {
-        Ok(bytes) => {
-            let len = u32::try_from(bytes.len()).expect("a page's memory holds it");
-            let head = [1, 1, len].map(u32::to_le_bytes);
-            [&[0], head.as_flattened(), &bytes].concat()
-        }
-        Err(why) => [&[1], why.as_bytes()].concat(),
-    }
-}
-
 /// Writes the module of `name` where every test process finds it, and
 /// gives its folder too.
 fn written(name: &str, wasm: &[u8]) -> Result<(PathBuf, PathBuf), String> {
@@ -162,7 +158,7 @@ fn written(name: &str, wasm: &[u8]) -> Result<(PathBuf, PathBuf), String> {
     Ok((module, dir))
 }
 
-static TEXTS: Texts = Texts::new(|| embedded().0.tool(Program::Lex));
+static TEXTS: Texts = Texts::new(|| texts().tool(Program::Lex));
 
 /// Gives `hd_syntax::parse`, `lex` and `highlight` the embedded stages, in
 /// a test whose subject calls them.
@@ -172,7 +168,7 @@ pub fn install_parser() {
         highlight: |line| TEXTS.highlight(line),
     });
     hd_syntax::install_parser(|text| {
-        let syntax = embedded().0.syntax(&Arc::from(text))?;
+        let syntax = texts().syntax(text)?;
         let syntax = syntax.ok_or("the syntax stage declined the text")?;
         Ok(syntax.into_parse())
     });
@@ -184,7 +180,7 @@ pub fn install_parser() {
 /// The stage fails or declines it.
 #[must_use]
 pub fn syntax(text: &str) -> Syntax {
-    let given = embedded().0.syntax(&Arc::from(text));
+    let given = texts().syntax(text);
     given.expect("the syntax stage").expect("its columns")
 }
 

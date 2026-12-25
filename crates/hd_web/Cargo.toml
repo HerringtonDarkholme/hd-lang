@@ -17,7 +17,7 @@ hd_base = { path = "../hd_base" }
 hd_cache = { path = "../hd_cache" }
 hd_diag = { path = "../hd_diag" }
 hd_project = { path = "../hd_project" }
-hd_driver = { path = "../hd_driver", default-features = false, features = ["rust-resolve"] }
+hd_driver = { path = "../hd_driver", default-features = false }
 hd_stages = { path = "../hd_stages" }
 # The language server core, for the editor's hover (`src/lsp.rs`, #3265).
 hd_lsp = { path = "../hd_lsp" }

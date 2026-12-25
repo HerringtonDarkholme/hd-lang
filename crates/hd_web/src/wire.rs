@@ -622,7 +622,7 @@ mod tests {
     #[test]
     fn a_completion_answers_its_items() {
         let main = include_str!("../tests/all/inputs/lsp_hover.hd");
-        crate::stage::select(hd_stages::testing::page_documentation);
+        crate::stage::document_with(hd_stages::testing::documentation);
         let mut session = Session::new(crate::std_fixture::std().clone());
         // `area` in `println(area(3)...)`, its first two letters written.
         let mut bytes = request(&[("src/main.hd", main)], "src/main.hd", 9);

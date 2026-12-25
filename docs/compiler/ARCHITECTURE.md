@@ -12,8 +12,9 @@ or the spec, the code and the spec win.
 `hd_driver` runs one task graph per package. Each source file is skimmed
 for its imports and header, and parsed on demand into a green tree
 (`hd_syntax`). `hd_project` maps files to modules, units and packages.
-`hd_resolve` builds each unit's interface: names, signatures, impl
-tables and content hashes. `hd_check` checks each module's bodies against
+The front stage's resolver (`selfhost/src/resolve`) builds each unit's
+interface: names, signatures, impl tables and content hashes, which
+`hd_iface` holds for the Rust stages. `hd_check` checks each module's bodies against
 those interfaces and emits one typed IR (TIR, `hd_tir`) per body; the
 driver's `Coherence` and `InitOrder` tasks add the overlap and
 initialization-order results. For a program, `hd_mono` collects the
@@ -48,8 +49,11 @@ Front half:
   [DESIGN.md](../../crates/hd_syntax/DESIGN.md)
 - `hd_project`: manifests, source discovery, modules, units and the
   package graph.
-- `hd_resolve`: name resolution, unit interfaces, interface blobs and
-  their hashes, visibility. [DESIGN.md](../../crates/hd_resolve/DESIGN.md)
+- `selfhost/src/resolve`: name resolution, header lowering, coherence of
+  heads, visibility, and the interface's encoding and hashes, in the front
+  stage's program that `hd_stages` holds.
+- `hd_iface`: a unit's interface and a module's scope as the Rust stages
+  read them, and the overlap check. [DESIGN.md](../../crates/hd_iface/DESIGN.md)
 - `hd_structure`: the compiler-supplied `Structure` generator that writes
   TIR bodies for derivations and tuples.
 - `hd_check`: body checking, exhaustiveness, facts, header checks and
@@ -122,7 +126,7 @@ Tools and front ends:
 
 - **TIR is the contract between the halves.** The back half (`hd_mono`,
   `hd_opt`, `hd_wasm`) depends on `hd_tir` and `hd_types`, never on
-  `hd_syntax`, `hd_resolve` or `hd_check`.
+  `hd_syntax`, `hd_iface` or `hd_check`.
 - **Deterministic output.** Diagnostics are reported in a sorted order,
   and Wasm bytes do not depend on the executor, the thread count
   or task order. `hd_testkit`'s matrix compares the bytes.
@@ -134,7 +138,8 @@ Tools and front ends:
   the tests share one driver.
 - **`unsafe_code` is denied** workspace-wide. It is allowed per item only
   where code touches memory or the OS directly: `hd_base`'s `AppendVec`;
-  the wasm exports of `hd_web` and `hd_wat`; in `hd_run`, its run lock files, signal handlers and group slots; in `hd_command`, the counting
+  the wasm exports of `hd_web` and `hd_wat`, and in `hd_web` the borrow
+  that a running stage's questions are answered from; in `hd_run`, its run lock files, signal handlers and group slots; in `hd_command`, the counting
   allocator (`work.rs`), the load average and the Wasmtime run; in
   `hd_stages`, the Node process's owner (`node/job.rs`); and in `hd_run_wasmtime`, running
   compiled code, host replies, the native C providers and the code cache.

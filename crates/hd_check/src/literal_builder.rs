@@ -116,7 +116,7 @@ impl Ck<'_, '_> {
         let session = !self.cx.session.is_empty()
             && (self.cx.session).contains(&self.cx.names.module_node(trait_));
         let imp = self.cx.lookup.literal_default_of(trait_, session)?;
-        let hd_resolve::ItemData::Impl {
+        let hd_iface::ItemData::Impl {
             self_ty,
             trait_args,
             ..

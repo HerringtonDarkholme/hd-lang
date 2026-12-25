@@ -160,7 +160,7 @@ fn a_units_derives_are_indexed_once_for_its_modules() {
         let host = hd_testkit::serial_host(&sources, &store);
         let packages = Packages::default();
         let count = |run: &dyn Fn() -> Output| {
-            let (out, work) = hd_resolve::work::count_derive_work(run);
+            let (out, work) = hd_iface::work::count_derive_work(run);
             assert!(!out.diags.has_errors(), "{}", out.render());
             work
         };

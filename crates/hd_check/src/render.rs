@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use hd_resolve::{Names, show_ty_within};
+use hd_iface::{Names, show_ty_within};
 use hd_tir::Body;
 use hd_tir::ir::ReadMode;
 use hd_tir::ir::{Callee, Coercion, NONE, Op, Ref, Tag, slots};

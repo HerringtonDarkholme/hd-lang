@@ -1,6 +1,5 @@
 ## Generic parameters in scope while a header or body is lowered, indexed
-## by name and, for a type parameter, by its type, as
-## `crates/hd_resolve/src/generic_scope.rs` (#1857).
+## by name and, for a type parameter, by its type (#1857).
 ##
 ## Lowering pushes a declaration's parameters, looks names up at each use,
 ## and truncates back to the enclosing scope's length when the

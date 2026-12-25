@@ -1,7 +1,6 @@
-## A unit's interface, as `crates/hd_resolve/src/iface.rs` and the
-## driver's `unit_iface` write it (`crates/hd_resolve/DESIGN.md` §4.10):
-## the items other units may see, the hashes that key their checks, and
-## the sections beside them.
+## A unit's interface (`crates/hd_iface/DESIGN.md` §4.10), which
+## `crates/hd_iface/src/iface.rs` reads: the items other units may see, the
+## hashes that key their checks, and the sections beside them.
 ##
 ## rustc's metadata and its `crate_hash` serve one reader; hd follows
 ## Swift's `.swiftinterface` fingerprints in keeping several, one per kind
@@ -367,7 +366,7 @@ fn visible_hash(
     items: &List[*Item],
     exports: &List[Export],
     uses: &List[u8],
-) -> Hash128?:
+) -> Hash128:
     let mut own: Map[u32, bool] = {}
     let mut reached: List[*Item] = []
     for it in items:
@@ -378,18 +377,17 @@ fn visible_hash(
             _ => reached.push(*it)
     outside := [for e in exports if !own.contains_key(&e.def) => e.clone()]
     let mut w = tagged("iface-transitive")
-    w.bytes.extend(encode_items(names, &reached, &outside, &[])?)
+    w.bytes.extend(encode_items(names, &reached, &outside, &[]))
     w.bytes.extend(uses.clone())
-    .Some(finish(&w))
+    finish(&w)
 
-## The interface of the resolved unit `built`; `.None` when a type of it
-## has no wire form. `world` is what its lowering read.
+## The interface of the resolved unit `built`. `world` is what its lowering read.
 pub fn write_iface(
     unit: &UnitIn,
     built: &UnitOut,
     world: &mut Answers,
     store: *mut Store,
-) -> IfaceOut?:
+) -> IfaceOut:
     names := store.names
     let mut all: List[*Item] = []
     for list in &built.modules:
@@ -405,19 +403,19 @@ pub fn write_iface(
         hidden = private_impl_items(&names.pool, &items)
         items = interface_items(&names.pool, &items)
     exports := &built.names.exports
-    blob := encode_items(names, &items, exports, &built.module_marks)?
+    blob := encode_items(names, &items, exports, &built.module_marks)
     api_items := [for it in &items if !hidden.contains_key(&it.def) => *it]
     let heads = xxh3_128(&blob)
     let api = heads
     let mut hidden_hash = writer()
     if !hidden.is_empty():
-        api = xxh3_128(&encode_items(names, &api_items, exports, &built.module_marks)?)
+        api = xxh3_128(&encode_items(names, &api_items, exports, &built.module_marks))
         hidden_hash.hash(api)
     module_uses := encode_module_uses(&built.names.module_uses)
     if !built.names.module_uses.is_empty():
         heads = uses_hash(heads, &module_uses)
         api = uses_hash(api, &module_uses)
-    let visible = visible_hash(names, &api_items, exports, &module_uses)?
+    let visible = visible_hash(names, &api_items, exports, &module_uses)
     let mut mentions: List[(string, Hash128)] = []
     for u in units_of(store, world, unit.path, &mentioned_defs(&names.pool, &items, exports)):
         match store.deep_of(world, u):
@@ -447,27 +445,25 @@ pub fn write_iface(
     let mut both = tagged("iface-names")
     both.bytes.extend(private_names.clone())
     both.bytes.extend(loop_names.clone())
-    .Some(
-        IfaceOut {
-            blob,
-            anchors: encode_anchors(&items, &built.anchors),
-            private_names,
-            loop_names,
-            module_uses,
-            hidden: hidden_hash.bytes,
-            mentions: named.bytes,
-            docs: encode_docs(&items),
-            diags: encode_diags(&[for m in &unit.mods => m.src], &built.diags),
-            transitive: transitive.bytes,
-            reads: encode_reads(store, unit.path, world),
-            api,
-            heads,
-            deep: deep_hash(api, &mentions),
-            visible,
-            names: finish(&both),
-            items,
-        },
-    )
+    IfaceOut {
+        blob,
+        anchors: encode_anchors(&items, &built.anchors),
+        private_names,
+        loop_names,
+        module_uses,
+        hidden: hidden_hash.bytes,
+        mentions: named.bytes,
+        docs: encode_docs(&items),
+        diags: encode_diags(&[for m in &unit.mods => m.src], &built.diags),
+        transitive: transitive.bytes,
+        reads: encode_reads(store, unit.path, world),
+        api,
+        heads,
+        deep: deep_hash(api, &mentions),
+        visible,
+        names: finish(&both),
+        items,
+    }
 
 # The module-use section (`encode_module_uses`).
 fn encode_module_uses(rows: &List[(string, string, string)]) -> List[u8]:
@@ -488,20 +484,12 @@ fn uses_hash(h: Hash128, uses: &List[u8]) -> Hash128:
 
 ## The interface a dependent unit reads of a resolved one: what
 ## [`decode_iface`] makes of the entry `out`, whose items it shares.
-pub fn unit_iface(unit: &UnitIn, built: &UnitOut, out: &(IfaceOut?)) -> Iface:
+pub fn unit_iface(unit: &UnitIn, built: &UnitOut, out: &IfaceOut) -> Iface:
     let mut i = built.names.iface()
     i.modules = [for m in &unit.mods => m.path]
     i.module_uses = built.names.module_uses.clone()
-    let mut items: List[*Item] = []
-    match out:
-        .Some(o) =>
-            i.deep = o.deep
-            items = o.items.clone()
-        # An entry with no wire form, which only the views go on without.
-        .None =>
-            for list in &built.modules:
-                items.extend(list.clone())
-    for it in items:
+    i.deep = out.deep
+    for it in out.items.clone():
         if i.items.contains_key(&it.def):
             continue
         i.keep(it)
@@ -552,7 +540,7 @@ tests:
             name := names.sym("T$i")
             all.push(box(Item { def, name, public: true, data: .Struct([], TypeAttrs {}) }))
         let mut w = writer()
-        w.blob(&encode_items(names, &all, &[], &[]).unwrap())
+        w.blob(&encode_items(names, &all, &[], &[]))
         for _ in 0..3:
             w.bytes.extend(encode_names(&[("app", "hidden")]))
         w.bytes.extend(encode_module_uses(&[("app", "local", "std.text")]))

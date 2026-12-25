@@ -1,17 +1,17 @@
-//! `HD_SELFHOST` (#3389): the ported compiler stages this `hd` runs in
-//! place of its Rust ones (`hd_driver::selfhost`).
+//! The compiler's stages that are written in hd (#3389), as this `hd` runs
+//! them (`hd_driver::selfhost`).
 //!
-//! `HD_SELFHOST` is a comma list of stage names, whose programs are
-//! executables of the one `selfhost` package. `syntax` always runs, from the
-//! module in the binary (`hd_stages`). `resolve` runs
-//! `front-stage`, which holds the parser too, so `syntax,resolve` runs
-//! that one program; it does `check` too. `check` alone runs `check-stage`,
-//! `opt` runs `opt-stage` and `emit` runs `emit-stage`. The package's other
+//! The front stage, the parser and the resolver, always runs, from the
+//! module in the binary (`hd_stages`). `HD_SELFHOST` is a comma list of the
+//! stages that run in place of the Rust ones this build still has: `check`,
+//! which the front stage does too, and `opt` and `emit`, whose programs are
+//! executables of the one `selfhost` package. The package's other
 //! executables print the views the equivalence harness compares or replay
 //! recorded inputs. The package ships beside `hd` as std does:
 //! `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped executable, else
 //! the checkout's. A program's release image is built
-//! once, by this `hd`'s Rust stages, and kept in `<cache>/selfhost/` under
+//! once, by this `hd` (`hd_driver::selfhost::install_first`), and kept in
+//! `<cache>/selfhost/` under
 //! the key of the build's inputs (its sources, std and this compiler,
 //! `hd_driver::result_key`), the key `hd build --release` keeps its
 //! `.cwasm` under. A warm run reads the sources' stamps and maps the
@@ -19,15 +19,6 @@
 //! a Node process (`hd_stages::node`), and its image is the Wasm. When the
 //! cache takes no file, the command keeps its images in a folder of its own
 //! ([`keep`]): a cache changes no command's result (`cli.cache.obj.derived`).
-//!
-//! A build that leaves the Rust implementation of a stage out
-//! (`Ported::alone`) always runs the ported one. The syntax stage is one, and
-//! it parses the programs of the others, which this `hd` builds as above
-//! (`hd_driver::selfhost::install_first`). A build without the Rust resolver
-//! can build none of them: each module comes from another `hd`, at
-//! [`built_module`], and only the native image is made here and cached. Wasm,
-//! not a native image, so the `hd` that built it need not have this one's
-//! Wasmtime.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -40,9 +31,8 @@ use crate::disk;
 use crate::node::exit_unusable;
 use crate::report::Reporter;
 
-/// Selects the stages `HD_SELFHOST` names, and those this build has no
-/// Rust implementation of, building any whose image is missing. Nothing
-/// when there are none.
+/// Selects the front stage and those `HD_SELFHOST` names, building any whose
+/// image is missing.
 pub(crate) fn install() -> Result<(), String> {
     hd_syntax::install_lexer(hd_syntax::Lexer {
         lex: |text| TEXTS.lex(text),
@@ -50,7 +40,7 @@ pub(crate) fn install() -> Result<(), String> {
     });
     let value = std::env::var_os("HD_SELFHOST").unwrap_or_default();
     let value = value.to_string_lossy();
-    let mut stages: Vec<Ported> = Ported::ALL.into_iter().filter(|s| s.alone()).collect();
+    let mut stages: Vec<Ported> = Vec::new();
     for name in value.split(',').map(str::trim).filter(|n| !n.is_empty()) {
         let Some(stage) = Ported::from_name(name) else {
             let known: Vec<&str> = Ported::ALL.iter().map(|p| p.name()).collect();
@@ -63,42 +53,29 @@ pub(crate) fn install() -> Result<(), String> {
             stages.push(stage);
         }
     }
-    if stages.is_empty() {
-        return Ok(());
-    }
-    // The programs this build compiles need its parser, which is one of them.
-    if !Ported::Resolve.alone()
-        && stages
-            .iter()
-            .any(|s| program_of(*s, &stages) != Program::Syntax)
-    {
-        let (key, path) = module_image(Program::Syntax, hd_stages::SYNTAX)?;
-        let runner = runner(&[(Program::Syntax, &path)], exit_unusable)?;
-        hd_driver::selfhost::install_first(runner, key)?;
-    }
-    // Each program is built once, whichever of its stages are selected.
-    let mut images: Vec<(Program, hd_base::Hash128, PathBuf)> = Vec::new();
+    let (front, path) = module_image(Program::Front, hd_stages::FRONT)?;
+    let mut images: Vec<(Program, PathBuf)> = vec![(Program::Front, path)];
     let mut keys = Vec::new();
-    for stage in &stages {
-        let program = program_of(*stage, &stages);
-        let known = images.iter().find(|(p, ..)| *p == program);
-        let key = if let Some((_, key, _)) = known {
-            *key
-        } else {
-            let (key, path) = if program == Program::Syntax {
-                module_image(program, hd_stages::SYNTAX)?
-            } else if Ported::Resolve.alone() {
-                given_image(program)?
-            } else {
-                image(program)?
-            };
-            images.push((program, key, path));
-            key
+    for stage in stages {
+        let program = match stage {
+            Ported::Check => {
+                keys.push((stage, front));
+                continue;
+            }
+            Ported::Opt => Program::Opt,
+            Ported::Emit => Program::Emit,
         };
-        keys.push((*stage, key));
+        if images.len() == 1 {
+            // It resolves the programs that this `hd` builds.
+            let first = runner(&[(Program::Front, &images[0].1)], exit_unusable)?;
+            hd_driver::selfhost::install_first(first, front)?;
+        }
+        let (key, path) = image(program)?;
+        images.push((program, path));
+        keys.push((stage, key));
     }
-    let paths: Vec<_> = images.iter().map(|(p, _, path)| (*p, &**path)).collect();
-    hd_driver::selfhost::install(runner(&paths, exit_unusable)?, &keys)
+    let paths: Vec<_> = images.iter().map(|(p, path)| (*p, &**path)).collect();
+    hd_driver::selfhost::install(runner(&paths, exit_unusable)?, front, &keys)
 }
 
 /// The runner of `images`, each a program and its image's path.
@@ -108,19 +85,6 @@ fn runner(
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
     let dir = keep(crate::engine::keep_stage_host)?;
     crate::engine::stage_runner(images, &dir, unusable)
-}
-
-/// The program that runs `stage` when `selected` are selected.
-fn program_of(stage: Ported, selected: &[Ported]) -> Program {
-    match stage {
-        Ported::Opt => Program::Opt,
-        Ported::Resolve => Program::Front,
-        // The front stage holds what these two read.
-        Ported::Syntax | Ported::Check if selected.contains(&Ported::Resolve) => Program::Front,
-        Ported::Check => Program::Check,
-        Ported::Syntax => Program::Syntax,
-        Ported::Emit => Program::Emit,
-    }
 }
 
 /// Starts the formatter.
@@ -180,57 +144,6 @@ fn package_dir() -> PathBuf {
                 .and_then(|exe| exe.parent().map(|dir| dir.join("selfhost")))
         })
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost"))
-}
-
-/// Where another `hd` puts the module of `program`, by the command
-/// [`given_image`]'s errors name.
-fn built_module(dir: &Path, program: Program) -> PathBuf {
-    dir.join(format!("build/release/files/{}_stage.wasm", program.name()))
-}
-
-/// The key and path of the native image of the module another `hd` built
-/// of `program`. A module older than a source of the package is refused.
-///
-/// cost: one stat of each file and folder of the package's `src`, and one
-/// read and hash of the module; the native compile runs once per module.
-fn given_image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> {
-    let dir = package_dir();
-    let dir = hd_base::path::canonicalize(&dir).unwrap_or(dir);
-    let name = program.name();
-    let module = built_module(&dir, program);
-    let refuse = |why: String| {
-        format!(
-            "this hd is built without some Rust stages, so it cannot build its `{name}` stage, and {}: {why}; in {}, run another hd: `hd build --release --engine {} --format wasm src/bin/{name}_stage.hd`",
-            module.display(),
-            dir.display(),
-            crate::engine::STAGE_ENGINE.name()
-        )
-    };
-    let modified = |path: &Path| {
-        std::fs::metadata(path)
-            .and_then(|m| m.modified())
-            .map_err(|e| format!("{}: {e}", path.display()))
-    };
-    let built = std::fs::metadata(&module)
-        .and_then(|m| m.modified())
-        .map_err(|e| refuse(e.to_string()))?;
-    let mut paths = vec![dir.join("hd.toml"), dir.join("src")];
-    while let Some(path) = paths.pop() {
-        if modified(&path)? > built {
-            return Err(refuse(format!("it is older than {}", path.display())));
-        }
-        if path.is_dir() {
-            // cost: one listing of each folder of `src`, about 100 entries, in a
-            // build without the Rust stages only.
-            let entries =
-                std::fs::read_dir(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            for entry in entries {
-                paths.push(entry.map_err(|e| e.to_string())?.path());
-            }
-        }
-    }
-    let wasm = std::fs::read(&module).map_err(|e| refuse(e.to_string()))?;
-    module_image(program, &wasm)
 }
 
 /// The key and path of the image of `wasm`, the module of `program`.

@@ -125,8 +125,10 @@ exports are `hd_input(len) -> ptr`, `hd_std() -> status`, `hd_compile() -> statu
 `hd_engine() -> status` (the property engine's module for the held std,
 built once by the web build), `hd_output(kind) -> ptr` and
 `hd_output_len(kind) -> len`. They work over
-buffers the crate owns, so Rust needs no raw-pointer `unsafe` blocks
-(§6).
+buffers the crate owns, so Rust reads through no raw pointer (§6).
+While a compile runs, the page answers the front stage through three more:
+`hd_ask_input(len) -> ptr`, `hd_ask() -> len` and `hd_ask_output() -> ptr`
+([Web Front Stage](#web-front-stage)).
 
 **Hover** (goal 8) takes the playground's files, the hovered file as the
 entry, then its 0-based line and UTF-16 character, and answers
@@ -252,29 +254,45 @@ browser must support the emitted multi-memory and multi-value features.
 
 ## 6. Exports
 
-The six hand-written exports carry `#[unsafe(no_mangle)]` in one
+The nine hand-written exports carry `#[unsafe(no_mangle)]` in one
 `exports` module of `hd_web`, the only module with
-`#[allow(unsafe_code)]`; it has no unsafe blocks. No wasm-bindgen.
+`#[allow(unsafe_code)]`. No wasm-bindgen. Its one pair of unsafe blocks is
+`front_job` and `hd_ask`: JS calls the second inside the first, which lends
+it the closure that answers a stage, and no safe type spans that call.
 
-## Web Syntax Stage
+## Web Front Stage
 
-The parser is an hd program (`selfhost/`), whose module `hd_stages` embeds
-in this one's data, so the page downloads and versions one file. A Wasm
-module cannot run another, so the page does, through two imports:
+The parser and the resolver are an hd program (`selfhost/`), whose module
+`page_front_stage.hd` `hd_stages` embeds in this one's data, so the page
+downloads and versions one file. A Wasm module cannot run another, so the
+page does, through four imports:
 
-- `hd_web.syntax(module, module_len, source, len)` runs a fresh instance of
-  the stage on the text and returns the length of its answer. The first call
-  compiles the module, in the worker, and keeps it.
+- `hd_web.start_stage(module, module_len) -> instance` starts an instance.
+  The first call compiles the module, in the worker, and keeps it. A compile
+  starts one instance and keeps it to its end, so the parse of a file and
+  what its unit's resolution reads stay in the stage.
+- `hd_web.run_job(instance, job, len) -> len` gives the instance its next
+  job and returns the length of the answer. The stage waits for a job in
+  `Page.next!()` (`selfhost/src/host.hd`).
 - `hd_web.take_answer(output)` writes the answer into a buffer of that
   length: each column as its tag, element width, length and bytes, or why
   the stage failed, which is an internal error of the compiler.
+- `hd_web.end_stage(instance)` drops the instance.
+
+**Questions.** A job asks the compiler for a file's text or another unit's
+interface while it runs. The page writes the question into the buffer that
+`hd_ask_input` gives, `hd_ask` answers it inside the call of `run_job`, and
+`hd_ask_output` is the answer's address. An answer never asks another.
+
+**Hover.** A job that begins `doc ` gives the documentation's entries of a
+file, as the `doc` stage gives `hd lsp`.
 
 `host/stage.ts` is the stage's own host, the one an `hd` without Wasmtime
-runs in Node. `src/stage.rs` reads the answer.
+runs in Node (`startStage`). `src/stage.rs` reads the answer.
 
 ## Web Unicode Normalization
 
-The syntax stage checks identifiers with its own tables
+The front stage checks identifiers with its own tables
 (`selfhost/src/unicode/`). On wasm32, module-path checks use `hd_syntax`'s
 installed NFC callback. The existing exports state installs it before
 compiling. Native builds keep `unicode-normalization`; the web build's Rust

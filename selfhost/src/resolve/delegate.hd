@@ -1,8 +1,7 @@
 ## What implementations take from outside their own text once every item of
-## a unit is lowered, as `crates/hd_resolve/src/lower.rs`'s
-## `drop_extra_methods`, `delegations` and `caller_chains`: a trait's
-## undeclared methods go, a delegating implementation gains its part's
-## members, and call-site reads follow the unit's calls.
+## a unit is lowered: a trait's undeclared methods go, a delegating
+## implementation gains its part's members, and call-site reads follow the
+## unit's calls.
 use pkg.resolve.item.{
     CallAttrs,
     DELEGATED,

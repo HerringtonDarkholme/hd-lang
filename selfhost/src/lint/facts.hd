@@ -1,6 +1,6 @@
 ## What the linter reads besides syntax: the checker's completed facts
 ## (`hd_check::comparison::SourceFacts`), the module's resolved
-## declarations (`hd_resolve::facts::DeclView`) and the executable graph
+## declarations (`hd_iface::facts::DeclView`) and the executable graph
 ## (`hd_project::MainSite`).
 ##
 ## The hd checker records none of these yet. Each type below is the shape

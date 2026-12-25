@@ -81,8 +81,8 @@ use Lowering::{Call, Free, Ops};
 
 /// Each intrinsic key the emitter lowers, sorted, with its lowering
 /// (`Em::intrinsic`, `Em::ptr`, `Em::ptr_ref`): every key of
-/// `hd_resolve::intrinsics::INTRINSICS` and the seeded ones
-/// (`hd_resolve::seed`), which a test holds to.
+/// `hd_iface::intrinsics::INTRINSICS` and the seeded ones
+/// (`selfhost/src/resolve/seed.hd`), which a test holds to.
 pub const INTRINSICS: &[(&str, Lowering)] = &[
     ("block_on", Ops(12)),
     ("box", Call),

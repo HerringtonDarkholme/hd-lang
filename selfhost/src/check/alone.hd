@@ -47,10 +47,8 @@ let STD: List[(string, string)] = [
 
 # The interface `out` of std as the compiler's other units have it: read
 # from its bytes, not from the items that this process holds.
-fn read_back(names: *mut Names, out: IfaceOut?) -> Iface:
-    let .Some(iface) = out else:
-        panic("std has no interface")
-    bytes := encode_dependency(&iface, &[], &[for (at, _) in &STD => at])
+fn read_back(names: *mut Names, out: &IfaceOut) -> Iface:
+    bytes := encode_dependency(out, &[], &[for (at, _) in &STD => at])
     decode_iface(names, bytes).expect("the interface of std is malformed")
 
 ## Every body of the module `source` over the few declarations of [`STD`],
@@ -80,7 +78,7 @@ pub fn with_std(source: string) -> Map[string, string]:
         if path == "std":
             r := built.unit.r
             iface := write_iface(&unit, &built, &mut r.world, store)
-            store.add(path, read_back(store.names, iface))
+            store.add(path, read_back(store.names, &iface))
             continue
         built.unit.r.world.live = .Some(from_store(store))
         names := store.names

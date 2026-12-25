@@ -30,7 +30,7 @@
 
 use hd_base::{DefId, HashMap, HashSet, NotImplemented, Stage, StageResult};
 use hd_diag::DiagBuf;
-use hd_resolve::{Item, ItemData};
+use hd_iface::{Item, ItemData};
 use hd_structure::{Mem, Shape, Shared, Target, Var, hidden_method};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::Body;
@@ -135,7 +135,7 @@ impl<'t> FactLines<'t> {
 /// The member nodes of a struct, or the variant nodes of an enum, in
 /// declaration order, which their item's fields and variants follow.
 pub(crate) fn member_nodes(decl: NodeRef<'_>) -> Vec<NodeRef<'_>> {
-    hd_resolve::Src::child(decl, SyntaxKind::Block)
+    hd_iface::Src::child(decl, SyntaxKind::Block)
         .into_iter()
         .flat_map(NodeRef::children)
         .filter(|c| {
@@ -171,7 +171,7 @@ pub(crate) fn member_sites<'t>(item: &Item, decl: NodeRef<'t>) -> MemberSites<'t
             .into_iter()
             .zip(variants)
             .map(|(v, var)| {
-                let members = hd_resolve::Src::child(v, SyntaxKind::ParameterList)
+                let members = hd_iface::Src::child(v, SyntaxKind::ParameterList)
                     .into_iter()
                     .flat_map(NodeRef::children)
                     .filter(|c| c.kind() == SyntaxKind::Parameter)
@@ -304,7 +304,7 @@ fn block_view<'t>(
         .into_iter()
         .filter(|l| {
             l.list
-                .is_none_or(|list| !hd_resolve::facts::never_a_list(list.kind()))
+                .is_none_or(|list| !hd_iface::facts::never_a_list(list.kind()))
         })
         .collect();
     let replaced: Vec<Slot> = lines
@@ -380,7 +380,7 @@ pub fn layered_facts<'t>(
 fn place_labels(cx: &BodyCx<'_>, item: &Item, ty: &str) -> (Vec<String>, Vec<Vec<String>>) {
     let names = &cx.names;
     let label =
-        |parent: &str, field: &hd_resolve::Field| format!("{parent}.{}", names.text(field.name));
+        |parent: &str, field: &hd_iface::Field| format!("{parent}.{}", names.text(field.name));
     match &item.data {
         ItemData::Struct(fields, _) => (
             vec![ty.to_owned()],
@@ -522,10 +522,10 @@ pub fn fact_bodies(
 
 /// A selected declaration's borrowed fields, without non-data item kinds.
 pub(crate) enum StructureMembers<'a> {
-    Struct(&'a [hd_resolve::Field]),
+    Struct(&'a [hd_iface::Field]),
     Enum {
-        shared: &'a [hd_resolve::Field],
-        variants: &'a [hd_resolve::Variant],
+        shared: &'a [hd_iface::Field],
+        variants: &'a [hd_iface::Variant],
     },
 }
 
@@ -655,7 +655,7 @@ fn variants(
         }
     };
     let self_refs = SelfRefs::new(cx, data);
-    let member = |v: usize, i: usize, f: &hd_resolve::Field, omitted: bool| {
+    let member = |v: usize, i: usize, f: &hd_iface::Field, omitted: bool| {
         let declared = names.text(f.name).to_owned();
         let t = sub(f.ty);
         Mem {

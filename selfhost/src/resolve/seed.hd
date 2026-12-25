@@ -1,5 +1,5 @@
-## Compiler-supplied std declarations as interface items, as
-## `crates/hd_resolve/src/seed.rs`: `std.core`'s primitives, `Option`,
+## Compiler-supplied std declarations as interface items
+## (`docs/compiler/std-bootstrap.md`, "Prelude"): `std.core`'s primitives, `Option`,
 ## `Result`, the `Any` traits, `panic` and `box`; `std.task`'s suspension
 ## protocol; `std.ops`'s function trait; `std.meta`'s `Structure`; and
 ## `std.testing.it`. Each is an ordinary item of its module, so uses, the
@@ -61,7 +61,7 @@ fn seed(names: *mut Names, module: string, name: string, data: ItemData) -> Item
     def := names.item(module, name)
     Item { def, name: names.sym(name), public: true, data }
 
-## The seeded items of `module` (`seed::items`), their parameter names
+## The seeded items of `module`, their parameter names
 ## recorded.
 pub fn seed_items(names: *mut Names, module: string) -> List[Item]:
     let mut out = match module:

@@ -1,8 +1,0 @@
-# A front stage that ports nothing: it takes each job and gives no column.
-
-use pkg.host.Compiler
-
-pub fn main() -> void $ Compiler:
-    compiler := $.use(Compiler)
-    while compiler.ask(&"next".to_utf8()) > 0:
-        pass

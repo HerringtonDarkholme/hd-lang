@@ -1,5 +1,4 @@
-## Implementation headers, as the `impl_item` part of
-## `crates/hd_resolve/src/lower.rs`: the target and the trait, where the
+## Implementation headers: the target and the trait, where the
 ## implementation may stand (`trait.own.*`), what its head must satisfy
 ## (`trait.overlap.*`), and the heads that `@derive` and `@error` generate.
 ##
@@ -221,7 +220,7 @@ impl Constrained:
 # A binding or a callable's parts in a constrained parameter's bound
 # constrain the parameters they name
 # (`trait.overlap.constrained-binding`): a worklist reads each parameter's
-# bounds once, where the Rust loop rescans every parameter per round.
+# bounds once.
 fn head_rules(
     l: &mut Lower,
     h: &Head,

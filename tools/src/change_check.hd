@@ -7,7 +7,7 @@ use std.text.r
 
 CORE := [
     "hd_syntax",
-    "hd_resolve",
+    "hd_iface",
     "hd_types",
     "hd_check",
     "hd_tir",
@@ -378,7 +378,7 @@ fn audit_step!(context: &mut Context) -> Result[void, ToolError] $ Process:
     # Every std item the compiler singles out is one entry in known.rs,
     # and each new entry is reviewed: the compiler optimizes language
     # forms, never one std function (owner, 2026-12-10).
-    known := context.added!(["crates/hd_resolve/src/known.rs"])?
+    known := context.added!(["crates/hd_iface/src/known.rs"])?
     context.report(
         "NEW KNOWN STD ITEM: an entry here lets the compiler single out one std item. Only a language rule may (an operator trait, a runtime entry point), never an optimization. Name that rule in a `Known-item-OK:` trailer",
         [for row in known if !row.in_test
@@ -389,10 +389,10 @@ fn audit_step!(context: &mut Context) -> Result[void, ToolError] $ Process:
     std_text := pattern("\"std[./][A-Za-z]")?
     named := context.added!(
         [for name in &CORE => "crates/$name/src/**"],
-        ["crates/hd_resolve/src/known.rs", "**/tests.rs", "**/tests/**", "**/testing.rs"],
+        ["crates/hd_iface/src/known.rs", "**/tests.rs", "**/tests/**", "**/testing.rs"],
     )?
     context.report(
-        "STD ITEM NAMED OUTSIDE known.rs: reach a std item through `KnownItems` (crates/hd_resolve/src/known.rs), never by its path text",
+        "STD ITEM NAMED OUTSIDE known.rs: reach a std item through `KnownItems` (crates/hd_iface/src/known.rs), never by its path text",
         [for row in named if !row.in_test
         && std_text.is_match(row.body)
         && !comment(row.body) => show(&row)],

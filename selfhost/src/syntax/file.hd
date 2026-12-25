@@ -3,7 +3,7 @@
 ## reported and its skeleton, as the columns hold them.
 use pkg.syntax.columns.{encode, skeleton_words}
 use pkg.syntax.lexer.lex
-use pkg.syntax.parser.{Parse, parse_lexed}
+use pkg.syntax.parser.{Parse, parse_within}
 use pkg.syntax.skim.skim_lexed
 
 pub struct File:
@@ -13,10 +13,11 @@ pub struct File:
     pub skeleton: List[u32]
 
 impl File:
-    ## Lexes and parses `source`.
-    pub fn new(source: List[u8]) -> File:
+    ## Lexes and parses `source`, whose chains have at most `chain_limit`
+    ## links.
+    pub fn new(source: List[u8], chain_limit: u32) -> File:
         text := string::from_utf8_lossy(source.clone())
         lexed := lex(source)
         diagnostics := encode(&lexed.diagnostics)
         skeleton := skeleton_words(&skim_lexed(&lexed))
-        File { parse: box(parse_lexed(lexed)), text, diagnostics, skeleton }
+        File { parse: box(parse_within(lexed, chain_limit)), text, diagnostics, skeleton }

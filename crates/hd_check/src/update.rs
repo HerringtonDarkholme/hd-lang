@@ -5,7 +5,7 @@
 //! run code (`expr.update.copy-time`).
 
 use hd_diag::Code;
-use hd_resolve::ItemData;
+use hd_iface::ItemData;
 use hd_syntax::NodeRef;
 use hd_tir::ir::ReadMode;
 use hd_tir::ir::{NONE, Ref};

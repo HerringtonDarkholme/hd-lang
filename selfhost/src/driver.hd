@@ -1,10 +1,11 @@
 ## The compiler's driver as a stage that `hd` runs sees it: the jobs it
 ## gives, and its answers to what the stage asks, through the host trait
-## (`crates/hd_resolve/DESIGN.md` §4.13).
+## (`crates/hd_iface/DESIGN.md` §4.13).
 use pkg.host.Compiler
 use pkg.resolve.hints.ImportIndex
 use pkg.resolve.world.Questions
 use pkg.syntax.file.File
+use pkg.syntax.parser.MAX_CHAIN_LINKS
 
 # The column of std's import index, which any job may give.
 let HINTS: u32 = 14
@@ -13,6 +14,8 @@ let HINTS: u32 = 14
 ## second call, once the list that takes it has its length.
 pub struct Driver:
     compiler: *mut dyn Compiler
+    ## The longest chain a file's parser takes.
+    pub chain_limit: u32 = MAX_CHAIN_LINKS
     # The run's parsed files, by the driver's key.
     files: Map[string, *File] = {}
     # Std's import index, once a hint made this run build it.
@@ -36,7 +39,7 @@ impl Questions for Driver:
         match self.files.get(&key).copied():
             .Some(file) => return file
             .None => pass
-        file := box(File::new(self.read("source $module")))
+        file := box(File::new(self.read("source $module"), self.chain_limit))
         self.files[key] = file
         file
 

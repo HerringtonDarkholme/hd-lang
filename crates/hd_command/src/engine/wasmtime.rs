@@ -291,29 +291,17 @@ pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
     hd_run_wasmtime::thread_stack(&hd_run_wasmtime::EngineConfig::pipeline(level))
 }
 
-/// The ported stages of `HD_SELFHOST` (`crate::selfhost`), each loaded
+/// The stages written in hd (`crate::selfhost`), each loaded
 /// and linked once for the process.
 struct Stages {
-    syntax: Option<stage::SyntaxStage>,
     emit: Option<stage::EmitStage>,
     front: Option<stage::front::FrontStage>,
-    check: Option<stage::front::FrontStage>,
     opt: Option<stage::front::FrontStage>,
     /// The one program of a tool, when it runs one.
     tool: Option<(hd_stages::Program, stage::front::FrontStage)>,
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
-    fn syntax(
-        &self,
-        source: &std::sync::Arc<str>,
-    ) -> Result<Option<hd_syntax::columns::Syntax>, String> {
-        let Some(loaded) = &self.syntax else {
-            return Err("the `syntax` stage is not loaded".to_owned());
-        };
-        loaded.syntax(source)
-    }
-
     fn emit(&self, request: &std::sync::Arc<[u8]>) -> Result<Vec<u8>, String> {
         let Some(loaded) = &self.emit else {
             return Err("the `emit` stage is not loaded".to_owned());
@@ -324,13 +312,6 @@ impl hd_driver::selfhost::StageRunner for Stages {
     fn front(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
         let Some(loaded) = &self.front else {
             return Err("the front stage is not loaded".to_owned());
-        };
-        Ok(Box::new(loaded.start()?))
-    }
-
-    fn check(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
-        let Some(loaded) = &self.check else {
-            return Err("the check stage is not loaded".to_owned());
         };
         Ok(Box::new(loaded.start()?))
     }
@@ -358,10 +339,8 @@ pub(crate) fn stage_runner(
     stages: &[(hd_stages::Program, &std::path::Path)],
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
     let mut loaded = Stages {
-        syntax: None,
         emit: None,
         front: None,
-        check: None,
         opt: None,
         tool: None,
     };
@@ -373,17 +352,11 @@ pub(crate) fn stage_runner(
         // publishes a new file for every build, never rewriting a mapped one.
         let image = unsafe { hd_run_wasmtime::Stage::load(stage.name(), &native) }?;
         match stage {
-            hd_stages::Program::Syntax => {
-                loaded.syntax = Some(stage::SyntaxStage::new(image)?);
-            }
             hd_stages::Program::Emit => {
                 loaded.emit = Some(stage::EmitStage::new(image)?);
             }
             hd_stages::Program::Front => {
                 loaded.front = Some(stage::front::FrontStage::new("front", image)?);
-            }
-            hd_stages::Program::Check => {
-                loaded.check = Some(stage::front::FrontStage::new("check", image)?);
             }
             hd_stages::Program::Opt => {
                 loaded.opt = Some(stage::front::FrontStage::new("opt", image)?);
@@ -397,8 +370,8 @@ pub(crate) fn stage_runner(
                 let tool = stage::front::FrontStage::new(stage.name(), image)?;
                 loaded.tool = Some((*stage, tool));
             }
-            hd_stages::Program::AbiModel => {
-                return Err("only a test runs the `abi_model` program".to_owned());
+            hd_stages::Program::Syntax | hd_stages::Program::AbiModel => {
+                return Err(format!("only a test runs the `{}` program", stage.name()));
             }
         }
     }

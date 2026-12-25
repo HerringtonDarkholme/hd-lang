@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use hd_base::HashMap;
-use hd_resolve::Named;
+use hd_iface::Named;
 use hd_stages::fields::{Answer, Job};
 
 use crate::selfhost::start_doc;

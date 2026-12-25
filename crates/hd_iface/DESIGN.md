@@ -1,0 +1,671 @@
+# Resolution And Interfaces
+
+Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
+
+Name resolution, header lowering and the interface's encoding run in hd:
+`selfhost/src/resolve/`, in the front stage (§4.13). This crate is what the
+Rust stages after it read of the result: the interface and its items
+(`src/iface.rs`), a module's scope (`src/module_wire.rs`), the names and
+literals a body writes (`src/written.rs`, `src/literal.rs`,
+`src/const_eval.rs`), and the queries the checker and the tools share. It
+goes when the checker runs in hd (#3384).
+
+### 4.7 Discovery, Module Identity And Units
+
+`hd_project` maps the file list to modules from paths only:
+
+1. Walk the source root, the test root and `tasks` through `SourceSet`.
+2. Apply the module rules: `mod.hd`, `lib.hd`, `main.hd`, `_test.hd`,
+   `tests/` programs and shared modules
+   ([Path-Inferred Modules](../../spec/lang/10-modules.md#path-inferred-modules),
+   [Test Modules](../../spec/lang/10-modules.md#test-modules)).
+3. Validate identities: NFC identifiers and case-folding collisions
+   (`duplicate-module-name`, `invalid-module-path`, `reserved-module-name`).
+4. Start each module as its own compile unit; the module graph groups
+   them (§4.8).
+
+**Use roots.** `hd_project` owns one mapping, `module_path` (with
+`module_below` for the path below the root): the package identifier
+(each `-` as `_`, e.g. `acme-shop` → `acme_shop`), then the path below
+the source root. `src/lib.hd` is the root module itself, `src/x/mod.hd`
+is `x`, and a flat `main.hd` is `main`. Integration test programs,
+shared test modules and tasks have no user-visible module path
+(`module.test.integration.no-path`, `cli.task.no-path`):
+`src/tests/checkout.hd` is `pkg.tests.checkout`, and `tests/checkout.hd`
+is named by its file. Internally they get segments no source path can
+spell (`$tests`, `$tasks`), and `user_text` names them by file in
+messages.
+
+Each module also records its relative base (its root for a root file:
+`src/lib.hd`, `src/main.hd`, or a file directly under `tests/` or
+`tasks`), so `self` starts there, and its floor (the package root, or the
+test/task root), which a root `super` must stay within. Entry modules
+(`src/main.hd`, test programs, tasks) are their own program, which no
+`use` reaches. `UseRoots::absolute` maps `pkg`, `std`, `dep.NAME`, `self`
+and `super` and rejects any other first segment; an unknown `dep.NAME`,
+a `super` above the floor, and a dev dependency named from non-test code
+are their own errors. Dependencies load only their library (test code
+and executables never build), `requires` maps each `dep.NAME` to its
+package, and a manifest loop is `package-cycle`. A package with `src/`
+takes files only from `src`, `tests` and `tasks`.
+
+Module privacy (`module.vis.parent`) is a fact of the module table:
+`ModuleGraph::build` marks each module whose parent writes
+`pub use PARENT.{child}`, and the resolver asks the world `published(path)`
+for each segment of a use path past the second (`hd_project::hidden_prefix`),
+O(segments) per use. That fact lives in the parent's text, which the user's
+unit may not depend on, so a unit's reads key hashes the facts its uses read
+(`Run::hash_publication`), and a lowering's read answers hash them too. A
+refused use still binds its names; the diagnostic is reported with the
+interface, as `std-only-use` is.
+
+The module set always comes from this scan, never from cache entries, so a
+deleted file is never served from the cache (Gleam #4320).
+
+### 4.8 Module Graph And Units
+
+`ModuleGraph::build` (`crates/hd_project/src/lib.rs`) runs before the task
+graph, on every module's skim (`hd_driver`'s `module_graph`). Each `use`
+line names a module: the module of a grouped path, the module a single
+path names, or the module holding the declaration it names. The graph has
+module dependencies, interface prerequisites, and cycle-policy edges:
+
+1. **Module dependencies** are the library uses in each skim, including
+   prelude and REPL prerequisites. They order initialization
+   (`module.init.use-graph`). A facade's own `pub use` of a child namespace
+   publishes it without adding an initialization edge; an item re-export
+   reaches the module that declares the item.
+2. **Interface prerequisites** include the real-use closure of fixed prelude,
+   compiler-known item modules, and built-in inherent homes. The driver
+   adds this closure to checking and its keys without source-cycle edges.
+   A written package-namespace import shares child library interfaces at
+   the package root, independently of initialization dependencies.
+   Import advice uses an explicit immutable public-name index rather than
+   the checked interface closure.
+3. **Policy edges** are the written library uses of one package, a
+   `pub use` making none
+   ([`module.cycle.edge`](../../spec/lang/10-modules.md#r-module.cycle.edge)).
+   Each strongly connected group of them is checked against "one sibling
+   group holds every module": module P's group is P and its children, so
+   the two candidate groups are the first module's parent's and its own,
+   each answered by a parent lookup. A forbidden group reports
+   `module-cycle` once, with shortest paths found by breadth-first search
+   inside the group
+   ([Cycle Diagnostic](../../spec/lang/10-modules.md#cycle-diagnostic)).
+
+**Units.** Discovery starts each module as its own unit, every test module
+of a package in one unit, `PKG.$tests`, so no library unit holds test code.
+The strongly connected groups of the dependency edges, one Tarjan walk over
+the units, become the units, each named after its first module in path
+order, in path order. An illegal loop is just a unit with an error: its
+modules resolve together and their bodies still check, with no recovery
+step. `closure(U)` is a lazy fold over the unit edges, each unit's reach
+computed once as a shared persistent set
+([crates/hd_sched/DESIGN.md §6.1](../hd_sched/DESIGN.md#61-tasks)); the whole-run scopes (a REPL input's, `hd check FILE`'s,
+the std modules a program reaches) are one mask each.
+
+`tests:` blocks make no edges: they and doc tests are checked by the
+module's test-role `ModulePrep` after the units they use
+(`crates/hd_tir/DESIGN.md` §4.13.9). A use of a test module from non-test
+code is an error and makes no edge, and no unit outside the test unit reads
+its interface. Integration test programs are their own roots. The package
+graph comes from manifests, and `package-cycle` is found the same way.
+
+### 4.9 Name Resolution
+
+Resolution runs inside the `UnitIface` task for headers, and inside
+`ModulePrep` for the module's private signatures and bodies. What a use
+reports when it names nothing is reported by `HeaderCheck(F)`
+(§4.10.1), which takes it from the interface build of the same run, or
+builds the module scopes again (`use_diags`) when the interface was
+reused.
+
+**Module scope.** The prelude, the module's uses, and its own top-level
+declarations, with the shadowing and duplicate rules of
+[Module Scope](../../spec/lang/03-names-and-scopes.md#module-scope).
+`ModuleScope` (`resolve/scope.hd`; `src/lib.rs` for the checker) holds
+`(name, binding, origin)` rows; a
+binding is 8 bytes, a kind (`Item`, `Module`, `Prelude`, `Ambiguous`,
+`Poison`) and a value.
+
+**Uses into other units.** The target unit's interface is complete and
+frozen. Its export index maps a name to the **real declaration**: a
+`pub use` re-export is followed to its end when the interface is built.
+A dependent never follows chains. The unit that declares the item is
+a mention of the re-exporting interface, so the deep hash covers it
+(TypeScript #64386).
+
+**Uses inside the unit** may loop, and `pub use` chains may run through
+several sibling modules. One serial worklist per unit resolves them:
+
+```text
+exports[m] = own pub declarations of m  ∪  { name -> Pending(use) : each pub use in m }
+for each pending entry, in (module path, source order):
+    follow its path through sibling exports or external interfaces,
+    marking each pub use passed; reaching a marked one is re-export-loop
+```
+
+- Every `pub use` on a loop gets `re-export-loop`, and so does a plain use
+  whose name leads into one
+  ([`module.pub-use.chain.loop-use`](../../spec/lang/10-modules.md#r-module.pub-use.chain.loop-use)).
+  The interface keeps the looping names (`loop_names`), so a use through
+  another unit fails quietly.
+- The work is bounded by the unit's uses times the chain length.
+- Other use errors: `unknown-module`, `unknown-import`, `private-import`,
+  `direct-variant-use`, `ambiguous-import`, `test-only-use`.
+
+**Failed uses bind poison.** A failed use (unknown module, unknown
+import, private import, bad root, ambiguous import) still binds every
+name it would have bound, as `BindingKind::Poison`, so later references
+resolve to something and stay quiet. `ModuleScope::bind` gives poison
+both directions of precedence: a poison binding never overwrites a real
+one, and a real binding replaces poison. The checker reports nothing at
+a poison reference: one error at the `use`, silence after.
+
+**Private-name index.** Each interface carries the `(module path, name)`
+of every top-level declaration without `pub` (`private_names`), as its
+own cache-entry section outside every hash. A failed export lookup
+checks it: a matching row reports `private-import`; no row reports
+`unknown-import`. Dependents never see private items, and a private
+header edit does not invalidate their checks. It does rebuild the
+interface of a unit whose header lowering opened this one, and rerun
+the `HeaderCheck` of a unit whose closure holds it: their keys take the
+names hash, since a failed lookup reads these names
+([crates/hd_cache/DESIGN.md §5.3](../hd_cache/DESIGN.md#53-key-composition)).
+
+**Paths in types and expressions** resolve through the module scope:
+module aliases, qualified names, `Self`, type parameters, and the names
+behind literal suffixes and string prefixes
+([Forms Resolved By Name](../../spec/lang/02-grammar.md#forms-resolved-by-name)).
+
+**Ownership.** `impl_placement` (`resolve/impls.hd`) takes the module of the
+trait, of the target's outer constructor and of each trait argument's
+outer constructor. No owner in the impl's module is `nonlocal-impl` when
+an owner is in the package, `orphan-impl` otherwise
+([Implementation Ownership](../../spec/lang/09-traits.md#implementation-ownership)).
+The same facts make trait lookup local (§4.12.1).
+
+### 4.10 Unit Interface Construction
+
+`UnitIface` (`src/iface.rs`) holds the unit path, `Items`, exports,
+lookup indexes, the blob and its API, heads and deep hashes. It also
+keeps diagnostic anchors, private and looping names, and REPL module uses.
+`Items` keeps the blob, which hd wrote in this run or the cache held, and
+decodes each item into its `OnceLock` slot on first use
+(`decode_lazy_in`). In hd an interface built in this run is its items
+themselves (`resolve/world.hd`'s `Iface`).
+
+**Algorithm** for unit `F`, once the interfaces of the units it uses
+are frozen (`build_unit`, `resolve/unit.hd`):
+
+1. Collect the items of `F`'s modules.
+2. Resolve uses (§4.9). The run records each module path asked about
+   and each other unit whose interface is opened (`Answers`), from
+   here to step 5, and keys the interface by those reads
+   ([crates/hd_cache/DESIGN.md §5.3](../hd_cache/DESIGN.md#53-key-composition)).
+   A use's own reads are held while it binds. The scope notes each name
+   looked up, and once the headers are lowered, each use that binds a
+   looked-up name is resolved again with its reads recorded
+   (`reread_uses`). So a use only bodies need adds nothing to the key.
+   A use that names nothing binds poison here and is reported in
+   `HeaderCheck(F)` (§4.10.1).
+3. Lower every header to interface types: generics with bounds, variance
+   and defaults; parameters with default presence; results; rows,
+   normalized after alias expansion; `!`; fields; variants with payloads;
+   trait members, associated types, supertraits and default presence;
+   impl heads with `by` delegation; aliases and newtypes.
+   While lowering a written trait reference, fill omitted trailing trait
+   arguments from the declaration's defaults in declaration order
+   (`fill_trait_args`). Substitute earlier arguments and the reference's
+   `Self`: the bounded type in a bound, or the target type in an impl
+   head. Thus a bound or head written `Add` lowers as `Add[Self]` for the
+   declared `Rhs = Self` default.
+4. Build derived heads. For `@derive(X)`, the impl of `X` with `T < X` for
+   each type parameter in a walked member
+   ([Derived Bounds](../../spec/lang/14-annotations.md#derived-bounds)). For
+   `@error`, `@from` and `@source`, the `Display`, `Error` and `From`
+   heads.
+5. Run the header checks of stage A in §4.10.1: everything that reads
+   only headers, F's own and its dependencies'.
+6. Write the blob, then compute `api_hash` and `deep_hash`.
+
+Each run builds a unit's impl table and its `arg_impls` rows from the
+interface's impl items (`impl_table`, `src/iface.rs`; `UnitImpls` in
+`crates/hd_types/src/lookup.rs`), including each impl's bound plan. A
+trait's `dyn` availability is computed on demand from its items. Both
+are cheap to derive, so the interface does not store them.
+
+After step 6 the interface is usable: dependents may read it. The
+stage-B checks of §4.10.1 run next, in their own task, and no dependent
+reads their result.
+
+**Alias parameters are positional.** An alias item's body, generics'
+bounds and defaults name the alias's own parameters as
+`ParamRef { owner: KnownItems::alias_params, index }`, one owner for
+every alias (a path no source names, `std.core.'alias`), as rustc's
+`ParamTy` is `{ index, name }` with no owner. So a use of an alias at
+another alias's own parameters in order, as `A[S]` in
+`type B[S] = (A[S], A[S])`, is `A`'s body itself (`instantiate_alias`,
+rustc's `EarlyBinder::instantiate_identity`), and a chain of `n` aliases
+interns `n` nodes, not each body again with each alias's parameter.
+Every other use substitutes by position. Parameter names stay
+recorded under the alias itself; the alias's lowering and its header
+check hold a `ShowAlias` scope, so their messages show the parameters by
+those names, and anywhere else one shows by position (`'alias#0`). An
+alias's parameters are written as that path in the blob.
+
+**Row aliases and context types in interfaces.** A row alias is an alias
+item whose body is a row (`TyData::Row`). Every use in a header expands
+first (`req.row.alias.expand.first`), recursively, so headers store only
+expanded normalized rows; all aliases of a unit lower first, in
+dependency order. At use sites the same expansion runs before
+normalization, entailment and solving. Cycles are `alias-cycle`
+regardless of declaration order. `$.Context[$ R]` is its own type form,
+`TyData::Context(RowId)`, with its row argument expanded. Expanded rows
+hash by stable-sorted content, so two spellings of one row share cache
+entries. Diagnostics print the row as written plus the expanded keys,
+naming the missing one (`req.row.union.literal.diagnostics`,
+`req.row.alias.diagnostics.expanded`).
+
+**What the interface holds.** Public items, all impl heads, template
+heads (their bodies are read from source), hidden items, and per parameter and field whether it has a
+default. It holds no private item record except hidden ones. It holds no
+ordinary body, doc comment or fact value.
+
+**Top-level bindings.** An ordinary top-level binding is
+module-initialization state, not an interface item kind. Bodies in its
+declaring module may read it, where the body checker assigns its global
+slot and type, but another module cannot import or refer to it. So
+`UnitIface` carries neither its declaration nor its initializer.
+
+**Declaration locations.** Every item, impl head and stored header
+diagnostic carries an anchor (`src/anchor.rs`) relative to its
+declaration, kept in its own entry section outside every semantic hash.
+Stage B and coherence resolve an anchor through the current file, never
+the module file's zero offset.
+
+- **Defaults are not in the interface as expressions.** A caller emits a
+  call of the default's own body with the earlier arguments
+  ([crates/hd_check/DESIGN.md (type checking) §1.7](../hd_check/DESIGN.md#17-body-tasks-and-the-exactly-once-rule)),
+  so it needs only the parameter's type and the fact that a default
+  exists.
+- **Facts carry their type only.** A check needs only a fact's type.
+  Values are computed by runtime getter bodies.
+
+Interfaces carry no template bodies or their hidden-helper closure;
+template bodies are read from source. Keys cover those reads: a module's
+check key and `HeaderCheck` key take the template
+text hash of each user template module in the closure
+(`template_hashes`, `crates/hd_driver/src/lib.rs`). That hash
+(`template_text_hash`, `selfhost/src/syntax/skim.hd`) covers the
+module's API text and top-level statements, every method body of an
+implementation written with `by` (the template's own), and every body
+whose function a caller sees inferred parts of: an omitted result, or a
+private function's omitted row. A check key takes a derivation
+template's hash only when the module's text names `derive` or
+`Structure` and a name of the template's trait; it takes every tuple
+template's. The hidden-helper result rule is
+checked in the template module's body task (`Results::template_names`,
+`crates/hd_check/src/results.rs`), not in stage A. The row rule is
+not: a hidden helper's omitted row is inferred from its body, so the
+hash keeps such bodies. A header edit anywhere in a
+template's module, or a body edit of a private helper that omits its
+row, rechecks every module that derives one of the module's templates.
+A body edit elsewhere in the module rechecks no other module.
+
+**Two hashes, two readers.** The blob carries every impl.
+`heads_hash` hashes the whole blob; `api_hash` hashes it re-encoded
+without `private_impl_items`: impls whose trait or target head is a
+private declaration of the unit, and their members. Coherence and the
+unit's own header check read `heads_hash` too. A private type inside
+an impl argument still contributes to `api_hash`.
+
+The blob also carries each private type declaration that a kept item's
+header reaches, at any depth (`interface_items`, `resolve/iface.hd`): a dependent's solver
+walks a public type's fields into it for `Copy` and the markers, as
+rustc's crate metadata keeps every ADT, so a public struct with a
+private field type is not read as a built-in. Such a declaration binds no name, since only `exports` do, and
+`HeaderCheck` leaves it to its module's check (`InterfaceCheck::checks`).
+Its fields are in `api_hash`, so a field change there rechecks dependents.
+
+The rule covers impls owned through a trait argument too.
+`impl Pick[Product] for Receiver` in `Product`'s module has a nameable
+trait and target, whatever `Product`'s visibility, so its head is in
+`api_hash`. A module's `check` key holds the deep hash of every unit in
+its dependency closure, the same closure that filters the candidate
+directory (§4.12.1). So the deep hashes already cover every
+argument-owned impl a check can see.
+
+**Complexity.** Linear in the unit's header tokens plus the use worklist.
+A unit task cannot be split, so one very large unit bounds the wall
+time of a cold run.
+
+#### 4.10.1 Header Validation Stages
+
+Every header rule runs in exactly one of three stages:
+
+| Stage | Task | Reads | Rules |
+| --- | --- | --- | --- |
+| A | `UnitIface(F)`, step 5 | F's headers, its dependencies' interfaces | duplicate declarations; `private-type-leak`; `orphan-impl`; `nonlocal-impl`; `bare-parameter-impl-target`, `trait-value-impl-target`, `invalid-impl-target`; `unconstrained-impl-parameter` (projections included); `sealed-trait-implementation`; `ambiguous-row-pattern`; `misplaced-derivation`; a second template or a derive beside a written impl (`overlapping-impl`); `mixed-derived-law`; `duplicate-inherent-member`; `missing-result-type`; `default-order`; `generic-kind-mismatch`; cycles of aliases and supertraits (`supertrait-cycle`); `ambiguous-associated-type`; declared variance against every use in fields, payloads and methods, private inherent methods included; impl members against the trait: completeness (`missing-trait-method`), signature equality, associated-type bindings complete |
+| B | `HeaderCheck(F)`, after F's interface and its dependencies' interfaces | the solver over frozen impl tables | written types against their declared bounds, for every type written in a header (a `Set[K]` needs `K: Hash` from the item's own bounds: [`trait.bound.no-implied`](../../spec/lang/09-traits.md#r-trait.bound.no-implied)); supertraits of each impl and supertrait bindings (`missing-supertrait-implementation`); a derived newtype's base impl; a delegation target's impl |
+| C | body tasks | bodies | derive-instance member obligations; local impls; everything in [crates/hd_check/DESIGN.md (type checking)](../hd_check/DESIGN.md) |
+
+- **Why stage B is a task of its own.** Its goals need the impl tables of
+  F and of every dependency. Its answers never change what a dependent's
+  check reports, so dependents do not wait for it, nor do F's own body
+  tasks. A run with a stage-B
+  error fails as any run with an error does, and codegen waits for every
+  `HeaderCheck` task of the program graph.
+- **Dependencies are checked too.** Stages A and B run for every unit
+  of the program graph, std and dependencies included, whether or not
+  the run checks that unit's bodies. So an imported impl that misses a
+  member or a supertrait is reported, in the dependency's file, even by
+  `hd check`.
+- **Private items.** The interface holds no private item record, so
+  `HeaderCheck(F)` checks only the items whose header names nothing but
+  interface items. A private item, and an impl or public item that names
+  one, gets its stage-B checks in its module's body task
+  (`hd_check::header::private_items`). Each item is checked in exactly
+  one of the two places.
+- **Caching.** Stage A's diagnostics are their own section of the
+  interface entry, outside every hash. Stage B's are the `HeaderCheck(F)`
+  task's result; its key is F's interface hashes plus the deep hashes of
+  the units in F's dependency closure
+  ([crates/hd_cache/DESIGN.md](../hd_cache/DESIGN.md)).
+- **Use diagnostics.** `unknown-import`, `private-import`,
+  `unknown-module`, `ambiguous-import`, `test-only-use` and
+  `cyclic-test-dependency` at a `use` are no stage-A rule: they read every
+  unit F's uses reach, and F's interface key holds only the units its
+  headers read. `HeaderCheck(F)` reports them: `build_unit` returns them
+  apart from its diagnostics
+  (its last column, §4.13), which the driver hands from the interface build
+  to the same run's `HeaderCheck`, so a cold build builds each module
+  scope once. A run that reuses the interface builds F's module
+  scopes again for them (`goal uses`, §4.13). Its key adds F's own API text
+  and use roots, so a body-only use edit still reports. A module's
+  `ModulePrep` builds its scope too and notes whether a use reported an
+  error, so its `Body` and `ModuleFinish` know the file has one without
+  waiting for `HeaderCheck`.
+  `re-export-loop` stays in stage A: it reads only F's own source. The
+  same codes at a path in a header, such as `p.T`, are stage A's.
+- **Fuel.** Each item's stage-B goals share one fuel budget, as a body's
+  do, so one pathological header fails only itself.
+- **The hidden-helper rule.** A private function that a template body
+  names must write its result type (`missing-result-type`), and without
+  a `$` clause it has the empty row, as a public function does. A
+  template may not name a private top-level binding.
+
+### 4.11 The Interface Blob
+
+#### 4.11.1 Layout
+
+The driver stores ten interface sections (`Run::unit_iface`): the
+items blob, stage-A diagnostics, anchors, private names, loop names,
+REPL module uses, the API hash, mentioned-unit hashes, documentation,
+and the transitive section: the hash of what a unit reads without
+naming this one (`visible_hash`), then the units whose functions or
+bindings the interface names (`value_units`).
+The items blob holds entry-local string, path and type tables, an item
+index and variable-length item records, followed by exports.
+
+- **Lazy decode.** `decode_lazy_in` reads tables, item indexes and
+  exports; `Items::get` decodes each record once, on demand.
+- **Diagnostic data.** Private names, anchors and documentation stay
+  outside semantic hashes. REPL module uses affect later name resolution
+  and contribute to the API hash when present.
+- **Canonical bytes.** Records are ordered by stable content, never
+  by run IDs or hash-map iteration. Equal inputs produce equal bytes.
+- **Templates.** Bodies are loaded from source and checked again at
+  each opt-in in their defining scope (§4.10).
+
+#### 4.11.3 The Deep Hash
+
+```text
+deep_hash(F) = H("deep", api_hash(F), sorted [(path(G), deep_hash(G)) for G in mentions(F)])
+```
+
+- `mentions(F)` is every other unit, in any package or in std, whose
+  items `F`'s interface names: in signatures, field types, bounds, impl
+  heads and re-export targets (`mentioned_defs`, `resolve/iface.hd`).
+- The unit and package graphs are acyclic, so this is a Merkle hash
+  computed bottom-up in the order the tasks already run. A merged cycle
+  is one unit.
+- **What it fixes.** A module that calls `service.load_user()` and reads
+  `.name` never names `user/types`. Its key holds the deep hash of
+  `service`'s unit, which mentions `user/types`. An edit to `User`
+  changes the key.
+
+### 4.12 Traits, Impls And Coherence
+
+#### 4.12.1 Owner-Module Impl Tables
+
+hd's ownership rules say exactly where an impl may live: the module that
+declares the trait, the target's outer constructor, or a trait argument's
+outer constructor ([Implementation Modules](../../spec/lang/09-traits.md#implementation-modules)).
+So no global impl index is needed. Each unit gets an `ImplTable`
+(`crates/hd_types/src/solver.rs`), built once per run from its interface:
+
+```rust
+pub struct ImplTable {                    // per unit, SoA
+    pub trait_: Vec<DefId>,
+    pub def: Vec<DefId>,
+    pub head_key: Vec<HeadKey>,
+    pub n_params: Vec<u8>,
+    pub head_self: Vec<Ty>,
+    pub head_args: Vec<TyList>,
+    pub head_outlives: Vec<bool>,         // written head slots need positional outlives checks
+    pub self_head_params: Vec<bool>,      // every parameter occurs in the self head
+    pub plan: Vec<Vec<PlanStep>>,         // the bound plan
+    pub assoc: Vec<Vec<(DefId, Ty)>>,     // associated-type bindings
+    pub origin: Vec<ImplOrigin>,          // Written | Derived | Delegated | Error | NumericFamily | TupleTemplate | UnionTemplate
+    pub rank: Vec<u64>,                   // content rank
+    pub by_trait: BTreeMap<u32, (u32, u32)>,  // trait -> range of rows
+    pub by_key: Vec<u32>,                 // head index: rows per trait sorted by head key
+    pub traits_by_key: HashMap<u64, Vec<DefId>>,  // inverse head index: each key's traits
+    pub names: OnceLock<NameIndex>,       // traits_by_key by method name, on first ask
+}
+pub enum HeadKey { Ctor(DefId), Prim(Prim), Tuple(u32), TupleAny, UnionAny, Fn, SuspendFn, Ref(u8), Param, Any }   // fast reject
+```
+
+Rows are sorted by the trait's path hash, then the impl's, so candidate
+order is content order. `candidates(trait, key)` returns the exact
+head-key bucket plus the `Param` rows and, for a tuple, the `TupleAny`
+rows. The column layout is in
+[docs/compiler/data-structures.md §3.17](../../docs/compiler/data-structures.md#317-impl-tables).
+
+To solve `Target: Trait[Args]` with known arguments, look in the tables
+of at most `2 + len(Args)` units: the trait's, the target
+constructor's, and each argument constructor's. Blanket impls
+(`impl[T] Tr for T`) can only be in the trait's module. Block-local
+impls are rows of their module's own table, hidden from contexts that do
+not see them. `UnitImpls` (`crates/hd_types/src/lookup.rs`) sorts each
+unit's other rows into two lists that cover what owner lookup misses:
+
+- **Unowned rows.** std's impls for built-in targets kept in another std
+  unit, and impls the ownership check rejected, which stay visible so
+  their uses add no second error.
+- **Open trait arguments.** An impl owned only through a trait argument
+  is in its unit's `arg_impls` list.
+
+An **impl universe** merges both lists over the units of a dependency
+closure that hold any (`UniverseImpls`): the synthetic unowned table and
+the per-trait **candidate directory**. A goal with an open argument reads
+the directory of its own closure. The `check` key's closure part, each
+unit's `visible_hash` (every item but a free function or a public
+binding, `crates/hd_cache/DESIGN.md` §5.3), already covers those heads
+(§4.10, "Two hashes, two readers"), so it needs no extra hash. The solver memo keys the view by its
+`ImplUniverseId`.
+
+Every unit consulted declares something the goal mentions, or is in
+the asking module's dependency closure. Trait lookup therefore reads
+nothing that the module's cache key does not cover. And the table a goal
+needs is ready as soon as its one unit's interface is, so bodies can
+run while unrelated units are still being resolved.
+
+#### 4.12.2 Solving
+
+The solver is designed in
+[crates/hd_check/DESIGN.md (trait solver)](../hd_check/DESIGN.md#the-trait-solver)
+and built in `crates/hd_types/src/solver.rs`. Candidates come, in order,
+from the parameter environment, a trait value as self, compiler-supplied
+impls of sealed traits, owner tables and the candidate directory, and
+local impls. The solver commits on the one head that matches and never
+backtracks among impls. A goal already on the stack is `Overflow`,
+reported as `trait-resolution-depth`.
+
+#### 4.12.3 Coherence
+
+- Overlap is decided per trait from heads alone
+  ([Overlap](../../spec/lang/09-traits.md#overlap)).
+- One `Coherence` task covers every trait with more than one impl in
+  the program's graph (root package, dependencies, std). A trait's input
+  is its heads from the `heads` sections of every unit interface,
+  derived, generated and delegated heads and tuple templates included.
+  Its key is the trait's stable path plus the sorted head hashes, and a
+  head hash covers the head and its content rank, since the rank picks
+  the reported impl. The task checks again only the traits whose key
+  changed, and reads the others' findings from the package's coherence
+  rows (`Universe::trait_overlaps`, `Universe::coh_key`;
+  [crates/hd_cache/DESIGN.md §5.3](../hd_cache/DESIGN.md#53-key-composition)).
+- **Candidate filtering.** `Universe::trait_overlaps` filters heads
+  by their outer constructors before unification (`src/header.rs`).
+  - **Keys.** It sorts each trait's heads in content order and keys each
+    head by the outer constructor of its target and of its first trait
+    argument (`head_key`). A parameter, or a tuple with a rest, is a
+    wildcard.
+  - **Candidates.** It unifies a head only with the earlier heads whose
+    keys can match its own, in the same order, so it reports the
+    pairwise result.
+  - **Cost.** Many impls for distinct types cost near-linear time.
+    Generic targets still compare with every earlier head.
+- An overlap is reported once, at the later impl in content order (std
+  first, then generated `@error` impls, written impls, `@derive`,
+  derivation blocks; then module path and position), naming the earlier
+  one and a **witness** type that both heads match, such as "both apply
+  to `Box[Plain]`". A head written for a tuple also overlaps a tuple
+  template.
+- `hd check` runs coherence over the whole graph, not only at link time
+  ([`module.interface.coherence`](../../spec/lang/10-modules.md#r-module.interface.coherence)).
+  It is cached and cheap, and agents see the error one command earlier.
+
+### 4.13 The Stage Frame
+
+The front stage (#3384, `hd_driver::selfhost`) is one hd program that
+holds the parser, the resolver and, when `HD_SELFHOST` names `check`, the
+ported checker: the `selfhost` package's executable `front-stage`, whose
+jobs are in `selfhost/src/front.hd`. Every build has it: `hd` holds the one
+that the last release built from the same sources (`hd_stages`), and nothing
+stands in for it. It
+gives a unit's interface entry, and the driver reads that as it reads a
+stored one, so the Rust checker sees the bytes hd wrote.
+
+**In a page** it is `page-front-stage`: the same jobs without the checker,
+and the editor's documentation. A page's Wasm cannot wait inside a call for
+its next job, so `main!` suspends for it (`Page.next!`); see
+[crates/hd_web/DESIGN.md](../hd_web/DESIGN.md).
+
+**One instance per run.** The program lives from the run's first job to
+its end (`selfhost::Session`), and takes jobs in a loop: it asks for
+`next`, does what the answer says, and asks again, until the answer is
+empty. A language server's main loop is the model, with the driver as its
+client. What a job makes stays on the instance's heap, in the resolver's
+own types, for the jobs after it:
+
+- **A file's parse**, under the hash of its text, which the driver names it
+  by. The parse is a function of the text alone, so two modules of one
+  text share one. A unit's job names its modules' files, and the resolver
+  reads their trees through ordinary references. A file the instance has
+  not parsed, as one whose clean parse the cache recorded, it asks for by
+  `source` and parses then. So a file's text goes in once a run, and no
+  token or tree column ever does.
+- **A unit's interface**, under its path, which its dependents read. An
+  interface the cache held crosses in once, when a unit first opens it.
+
+What crosses out is what the Rust stages after it read: a file's columns
+([crates/hd_syntax/DESIGN.md §4.7](../hd_syntax/DESIGN.md#47-the-stage-frame)),
+and a unit's entry. The ported checker reads both in place, in the same
+program; the boundary stays per file and per unit.
+
+The driver's jobs, each the answer to `next`:
+
+| Job | What the stage gives |
+| --- | --- |
+| `syntax KEY` | the file's token and tree columns |
+| `goal entry`, then a unit | the unit's interface entry |
+| `goal uses`, then a unit | what its uses report (`use_diags`), for an interface the run reused |
+| `goal paths`, then a unit | which of its use paths name no module, for a unit the run does not build |
+| `goal hints`, then a unit of all std's modules | std's import index, column 14, for the Rust checker's hints |
+| `goal bodies`, then a unit | the check stage only: the unit's function bodies ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
+| `goal module`, then a unit of one module | that module, private items and all, for the Rust checks (`ModOut`) |
+
+A unit is a bundle's lines (`hd_driver`'s `unit_stage.rs`): each module's
+path, file key and use roots, and what a REPL input's session is made of
+(below). The stage asks with
+`Compiler.ask`, a line of words, and takes the answer with
+`Compiler.answer` (`Run::unit_answer`). A path answer is `-` for none, a
+flag `0` or `1`:
+
+| Request | Answer |
+| --- | --- |
+| `source M` | the text of module `M`'s file; a `syntax` job's is its only file, asked for as `source -` |
+| `unit M`, `usable M`, `test M`, `published M`, `outside M` | what the project says of module `M`: its unit, whether a `use` may name it, whether it is test code, whether its parent publishes it, and the file outside the source root that would be it |
+| `iface U` | whether unit `U` has an interface |
+| `interface U` | its item blob, private, looping and broken names, module uses, modules and deep hash |
+| `deep U`, `rank U` | its deep hash; its place in the build order |
+| `hints N` | std's exports and modules named `N` |
+| `module M` | the job for `src/lib.hd`, module `M`, whose scope a REPL input's session starts with |
+| `std names` | the job for std's import index, when `hints` answered `?`: the driver holds none |
+| `universe U` | the units in the closure of the unit `U` with an implementation that neither its trait nor its type leads to |
+
+A unit's columns of `Compiler.bytes` are, from 1: the read list; the
+entry's ten sections (items, diagnostics, anchors, private names, looping
+names, module uses, hidden hash, mentions, documentation, transitive
+hash); the broken names; and the uses' diagnostics, the one column of
+`goal uses`. A module's are its items, as an entry holds them; their
+documentation; its scopes, anchors, inline sites, derivation blocks and
+written names (`module_wire.rs`); what its uses report; and what its
+`tests:` block reports. A stage that gives no column, or an entry with one
+missing, is a compiler bug.
+
+**A module's job never builds a unit.** When this run built the unit, the
+instance holds that build, and the module is read out of it. Otherwise
+the module alone is lowered over the unit's finished interface
+(`Run::lower_module`): every name of the unit, the
+module's own public ones too, is read through the interface, and only the
+module's own scope holds its private names. A module in the test role
+always takes the second way, since a unit's build leaves its `tests:`
+block out. So a run builds a unit at most once, however many of its
+modules are asked for, and none for an edit that leaves the interface.
+`HD_WORK`'s `stage_ifaces` and `stage_modules` count both. The first module
+read from a build groups the build's records by module once, so a cycle's
+modules cost their own size each.
+
+This goes when the checks are ported: they read the build in place, as
+rustc's read the resolver's tables.
+
+- **Cost.** One parse per file, one resolution per unit, and at most one
+  lowering per module checked. One request per module or unit asked
+  about, never per token, node or item; an interface's records decode
+  when asked for (`selfhost/src/resolve/item.hd`, `Records`), as
+  `decode_lazy_in`'s do.
+- **Memory.** The instance holds the text, tokens and tree of every file
+  it parsed and the items of every unit it resolved or opened. Nothing is
+  freed before the run ends, since a later unit, and the checker once it
+  joins, may read any of it; the instance and its heap go with the run.
+- **Serial.** One instance does one job at a time, so jobs from the run's
+  threads take turns, and a run on several threads parses and resolves on
+  one, as rustc's front end does by default. Independent units could
+  resolve at once, which this gives up.
+- **Failure.** A stage that stops fails its job, and each job after it,
+  with an internal error.
+- **Sessions.** A REPL input's unit also lists the modules its scope is
+  nested in, in order: `src/lib.hd`, when the session holds it, then each
+  earlier input, a row `nest BY MODULE UNIT` each. The stage nests them
+  (`nest_session`): the library's scope, private names included, bound
+  once a run over its finished interface, then the exports and module uses
+  of each input's interface. Each input is a run, so an instance.
+  So each input nests the whole session again. To nest only the new
+  input's names, once the port is done: the REPL session owns the instance
+  and lends it to each run; the stage holds an interface by its unit and
+  its content's hash; and it keeps the scope after input n under that
+  input's hash, which the next job names instead of the session.

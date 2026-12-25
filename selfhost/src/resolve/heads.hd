@@ -1,5 +1,4 @@
-## Item heads of one module, as `crates/hd_resolve/src/lower.rs`'s
-## `heads`: the top-level declarations, each followed by the block-local
+## Item heads of one module: the top-level declarations, each followed by the block-local
 ## declarations of its bodies, then with `tests` its `tests:` block's
 ## items; and the names its broken declarations would bind
 ## (`broken_names`).
