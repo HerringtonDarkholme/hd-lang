@@ -17,6 +17,7 @@ pub use self.{
     frame_lends,
     full_copy,
     insert,
+    known,
     late,
     lent,
     lent_moves,
