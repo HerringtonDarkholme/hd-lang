@@ -45,22 +45,33 @@ pub fn sole_trait(
                 depends = depends || p.learned.iter().any(fn(l): open.contains(&l._0))
         match one:
             .Some(_) if depends => return .Err(undecided(ck, &open, name, n))
-            .Some((first, _)) =>
-                a := ck.names.display_name(first)
-                b := ck.names.display_name(trait_)
-                called := ck.names.text(name)
-                path := ck.src.kind(n) == PATH_EXPR
-                call := if path: "" else: "(..)"
-                # `Type::name` names no value.
-                at := if path: n else: ck.parts(n).first().unwrap_or(n)
-                typed := ck.src.kind(at) == PATH_EXPR && ck.named_type(ck.parts(at)[0])?.is_some()
-                of := if typed: "`${shown(ck, t)}::$called`" else: "`$called` on ${shown(ck, t)}"
-                says := "$of is ambiguous: the traits `$a` and `$b` each supply it; write `Trait::$called$call`"
-                report(ck, "ambiguous-method", n, says)
-                return .Err(REPORTED)
+            .Some((first, _)) => return .Err(ambiguous(ck, t, &[first, trait_], name, n)?)
             .None => pass
         one = .Some((trait_, def))
     one.ok_or(if lookable(ck, t): ABSENT else: "method no trait gives the type")
+
+## Reports the use `n` of the method `name` of the type `t`, which each of
+## `traits` supplies (`names.method-lookup.ambiguous`).
+pub fn ambiguous(
+    ck: &mut Ck,
+    t: u32,
+    traits: &List[u32],
+    name: u32,
+    n: usize,
+) -> Result[Declined, Declined]:
+    let mut names = [for d in traits => "`${ck.names.display_name(*d)}`"]
+    names.sort()
+    by := names.join(" and ")
+    called := ck.names.text(name)
+    path := ck.src.kind(n) == PATH_EXPR
+    call := if path: "" else: "(..)"
+    # `Type::name` names no value.
+    at := if path: n else: ck.parts(n).first().unwrap_or(n)
+    typed := ck.src.kind(at) == PATH_EXPR && ck.named_type(ck.parts(at)[0])?.is_some()
+    of := if typed: "`${shown(ck, t)}::$called`" else: "`$called` on ${shown(ck, t)}"
+    says := "$of is ambiguous: the traits $by each supply it; write `Trait::$called$call`"
+    report(ck, "ambiguous-method", n, says)
+    .Ok(REPORTED)
 
 ## Reports the call `n` of the method `name`, whose trait the types `open` of
 ## the receiver decide (`trait.resolve.lookup.unknown-argument`). They are an
@@ -244,19 +255,39 @@ trait Con
             ),
             (
                 "    _ := T::go(&x)\n",
-                "1:10 ambiguous-method: `T::go` is ambiguous: the bounds `Left` and `Right` each declare it; write one bound's trait explicitly",
+                "1:10 ambiguous-method: `T::go` is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
             ),
             (
                 "    _ := T::make()\n",
-                "1:10 ambiguous-method: `T::make` is ambiguous: the bounds `Left` and `Right` each declare it; write one bound's trait explicitly",
+                "1:10 ambiguous-method: `T::make` is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::make(..)`",
             ),
             ("    _ := Left::go(&b)\n", ""),
+            (
+                "    _ := x.go()\n",
+                "1:10 ambiguous-method: `go` on T is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
+            ),
             (
                 "    _ := b.go(1)\n",
                 "1:10 ambiguous-method: `go` on Both is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
             ),
         ]:
             assert_equal(placed_errors([], head, source), says, reason=source)
+
+    it("reports a method that two traits of a trait value or of a reference supply"):
+        # `names.method-lookup.ambiguous`
+        head := "trait Left:\n    fn go(&self) -> i32\n\ntrait Right:\n    fn go(&self) -> i32\n\ntrait Both < Left & Right:\n    fn both(&self) -> i32\n\ntrait One:\n    fn by(self) -> i32\n\ntrait Two:\n    fn by(self) -> i32\n\nstruct P: pass\n\nimpl One for &P:\n    fn by(self) -> i32: 1\n\nimpl Two for &P:\n    fn by(self) -> i32: 2\n\n"
+        for (function, says) in [
+            ("fn f(b: &dyn Both) -> i32:\n    b.both()\n", ""),
+            (
+                "fn f(b: &dyn Both) -> i32:\n    b.go()\n",
+                "2:5 ambiguous-method: `go` on Both is ambiguous: the traits `Left` and `Right` each supply it; write `Trait::go(..)`",
+            ),
+            (
+                "fn f(p: &P) -> i32:\n    p.by()\n",
+                "2:5 ambiguous-method: `by` on &P is ambiguous: the traits `One` and `Two` each supply it; write `Trait::by(..)`",
+            ),
+        ]:
+            assert_equal(placed_errors([], head, function), says, reason=function)
 
     it("calls the methods of types, traits and implementations that a body declares"):
         types := "trait Listed_:\n    fn listed_(&self) -> i32\n\nfn f[T](x: T) -> i32:\n    struct Cell:\n        value: T\n    let c = Cell { value: x }\n"
