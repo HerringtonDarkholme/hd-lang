@@ -503,7 +503,8 @@ pub fn retain_captures(
     lent: &Map[u32, bool],
     params: &Map[u32, bool],
 ) -> Result[void, string]:
-    held := em.locals.numbers()
+    let mut held = em.locals.numbers()
+    held.sort()
     takes := em.b.sub_flags[usize(em.sub)] & S_ONCE != 0
     let copies: Reason? = if takes:
         .None

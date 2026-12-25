@@ -56,12 +56,9 @@ impl[T] Dense[T]:
         self.held -= 1
         replace(&mut self.rows[usize(*k)], .None)
 
-    ## The numbers with a row, ascending.
+    ## The numbers with a row, each at its first write since the last clear.
     pub fn numbers(&self) -> List[u32]:
-        let mut out = [for k in &self.written if self.contains_key(k) => *k]
-        out.sort()
-        out.dedup()
-        out
+        [for k in &self.written if self.contains_key(k) => *k].unique()
 
     pub fn clear(&mut self) -> void:
         while true:
@@ -93,6 +90,7 @@ tests:
         d[3] = "b"
         d[1] = "c"
         assert_equal(d[&3], "b")
+        assert_equal(d.numbers(), [3, 1])
         assert_equal(d.get(&2).is_none(), true)
         assert_equal(d.get(&9).is_none(), true)
         assert_equal(d.remove(&3), .Some("b"))
