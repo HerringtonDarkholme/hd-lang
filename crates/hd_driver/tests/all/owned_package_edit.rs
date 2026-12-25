@@ -48,6 +48,9 @@ fn program(k: usize, bump: u32) -> Vec<(String, String)> {
     files
 }
 
+/// Makes a dev build copy the function after it into its callers.
+const INLINED: &str = "use std.meta.inline\n\n@inline(.Always)\n";
+
 fn build(store: &MemoryStore, files: &[(String, String)]) -> Output {
     let mut src = MemorySources::default();
     for (path, text) in files {
@@ -62,10 +65,11 @@ fn build(store: &MemoryStore, files: &[(String, String)]) -> Output {
     out
 }
 
-/// After an edit to `m0.run`'s body, a warm build owns `m0.run` and
-/// `main`, whose inliner reads it, and no other body of the 525. The set
-/// is exact, so a body owned per module shows at any `k`; #2028's 100
-/// modules proved nothing more (3.5 s). Its module is the cold build's.
+/// After an edit to `m0.run`'s body, a warm build owns `m0.run` and no
+/// other body of the 525: `main`, which a dev build copies no such callee
+/// into, reads its declaration alone. The set is exact, so a body owned per
+/// module shows at any `k`; #2028's 100 modules proved nothing more
+/// (3.5 s). Its module is the cold build's.
 fn edit_owns_only_the_edit(k: usize) {
     let store = MemoryStore::default();
     let cold = build(&store, &program(k, 1));
@@ -76,15 +80,11 @@ fn edit_owns_only_the_edit(k: usize) {
     let warm = build(&store, &edited);
     let fresh = build(&MemoryStore::default(), &edited);
     assert_eq!(warm.wasm, fresh.wasm);
-    assert_eq!(
-        warm.counters.bodies_owned,
-        ["own/m0/run", "own/main/main"],
-        "k = {k}"
-    );
+    assert_eq!(warm.counters.bodies_owned, ["own/m0/run"], "k = {k}");
 }
 
 #[test]
-fn a_body_edit_owns_its_module_and_inliners_at_25_modules() {
+fn a_body_edit_owns_that_body_alone_at_25_modules() {
     edit_owns_only_the_edit(25);
 }
 
@@ -124,8 +124,8 @@ fn a_declaration_edit_in_another_module_owns_the_bodies_that_read_it() {
 }
 
 /// `main` inlines `m1.bump`: after an edit to `bump`'s body alone, the
-/// warm build owns `main` again, with the new copy, and its module is the
-/// cold build's.
+/// warm build owns `main` again, with the new copy, and not `bump`, which
+/// no call reaches any more; its module is the cold build's.
 #[test]
 fn an_edit_to_an_inlined_package_callee_owns_its_caller() {
     let main = "use pkg.m1.bump\n\npub fn main() -> void $ Console:\n    println(bump(41))\n";
@@ -133,7 +133,7 @@ fn an_edit_to_an_inlined_package_callee_owns_its_caller() {
         vec![
             (
                 "m1.hd".to_owned(),
-                format!("pub fn bump(x: i64) -> i64:\n    {ret}\n"),
+                format!("{INLINED}pub fn bump(x: i64) -> i64:\n    {ret}\n"),
             ),
             ("main.hd".to_owned(), main.to_owned()),
         ]
@@ -143,7 +143,7 @@ fn an_edit_to_an_inlined_package_callee_owns_its_caller() {
     let warm = build(&store, &files("x + 2"));
     let fresh = build(&MemoryStore::default(), &files("x + 2"));
     assert_eq!(warm.wasm, fresh.wasm);
-    assert_eq!(warm.counters.bodies_owned, ["own/m1/bump", "own/main/main"]);
+    assert_eq!(warm.counters.bodies_owned, ["own/main/main"]);
 }
 
 /// `m1.pick` is generic, and `main` and `m0.use_pick` call it at `i64`:
@@ -159,7 +159,7 @@ fn an_edit_to_a_generic_package_callee_owns_each_caller() {
             ("m0.hd".to_owned(), m0.to_owned()),
             (
                 "m1.hd".to_owned(),
-                format!("pub fn pick[T](a: T, b: T) -> T:\n    {body}\n"),
+                format!("{INLINED}pub fn pick[T](a: T, b: T) -> T:\n    {body}\n"),
             ),
             ("main.hd".to_owned(), main.to_owned()),
         ]
