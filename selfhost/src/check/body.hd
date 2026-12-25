@@ -1642,7 +1642,7 @@ pub struct Through:
 
 # How many of each are open: names, loops, cleanup scopes, rows, functions
 # and blocks.
-struct Nesting:
+pub struct Nesting:
     scopes: usize
     loops: usize
     cleanups: usize
@@ -3718,12 +3718,10 @@ impl Ck:
         self.open -= 1
         self.at = around
         self.scopes.truncate(opened.scopes)
-        if v == .Err(REPORTED) && !self.leave(&opened):
-            return v
-        self.settled(n, v)
+        self.settled(n, v, &opened)
 
     # What is open around the node to check next.
-    fn nesting(&self) -> Nesting:
+    pub fn nesting(&self) -> Nesting:
         Nesting {
             scopes: self.scopes.len(),
             loops: self.loops.len(),
@@ -3746,10 +3744,19 @@ impl Ck:
         self.b.leave(opened.blocks)
         true
 
-    # The value `v` that the check of the expression `n` gave.
-    pub fn settled(&mut self, n: usize, v: Result[Value, Declined]) -> Result[Value, Declined]:
+    # The value `v` that the check of the expression `n` gave, begun when
+    # `opened` was open.
+    pub fn settled(
+        &mut self,
+        n: usize,
+        v: Result[Value, Declined],
+        opened: &Nesting,
+    ) -> Result[Value, Declined]:
         let (r, t) = match v:
-            .Err(why) if why == REPORTED => error_value(self, n)
+            .Err(why) if why == REPORTED =>
+                if !self.leave(opened):
+                    return v
+                error_value(self, n)
             other => other?
         found := self.infer.shallow_or_closed(&mut self.names.pool, t)
         # A projection whose base is known by now is read as what it is.
@@ -3989,6 +3996,7 @@ impl Ck:
     pub fn field_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         # The fields before the last, which nest in the tree.
         let mut links: List[usize] = []
+        opened := self.nesting()
         let at = n
         let v: Value = (0, 0)
         while true:
@@ -3997,10 +4005,10 @@ impl Ck:
             match self.named_member(at, base, if at == n: want else: .None):
                 .Ok(.None) => pass
                 .Ok(.Some(named)) =>
-                    v = self.settled(at, .Ok(named))?
+                    v = self.settled(at, .Ok(named), &opened)?
                     break
                 .Err(why) =>
-                    v = self.settled(at, .Err(why))?
+                    v = self.settled(at, .Err(why), &opened)?
                     break
             links.push(at)
             at = base
@@ -4013,7 +4021,7 @@ impl Ck:
             self.at = link
             name := self.src.span_tokens(link)._1
             found := self.field_of(v._0, v._1, name, (at, link))
-            v = self.settled(link, found)?
+            v = self.settled(link, found, &opened)?
             at = link
         .Ok(v)
 
